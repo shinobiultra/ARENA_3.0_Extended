@@ -143,7 +143,8 @@ def test_negative_result_and_reader_forecasts_precede_the_reveals(capsys):
     guide = Path(__file__).with_name("README.md").read_text()
     chunks = re.split(r"(?m)^## (W\d\d) · ", guide)
     assert chunks[1::2] == ["W16", "W17", "W18", "W19", "W20"]
-    for weekly in chunks[2::2]:
+    for section in chunks[2::2]:
+        weekly = section.split("### Bonus · The same question with a planted dictionary")[1]
         assert weekly.index("**Make a prediction first.**") < weekly.index("<details>")
         assert weekly.count("<details>") == weekly.count("</details>") == 2
 

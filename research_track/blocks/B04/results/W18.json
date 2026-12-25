@@ -1,0 +1,285 @@
+{
+ "words": 48768,
+ "cutoff": 0.9,
+ "best cosine": {
+  "median": 0.949,
+  "99%": 0.995
+ },
+ "chance": {
+  "random directions": {
+   "median": 0.143,
+   "99%": 0.177
+  },
+  "real states": {
+   "median": 0.623,
+   "99%": 0.874
+  },
+  "nearest neighbor in its own run": {
+   "median": 0.553,
+   "99%": 0.84,
+   "above the cutoff": 0.001
+  }
+ },
+ "runs": {
+  "family": {
+   "features per word": 45.937,
+   "share of features": 0.64,
+   "share of firings": 0.446,
+   "interval": [
+    0.444,
+    0.448
+   ],
+   "by rarity": [
+    {
+     "fires on": "0-9",
+     "features": 9434,
+     "with a twin": 0.742,
+     "share of features": 0.384,
+     "share of firings": 0.014
+    },
+    {
+     "fires on": "10-29",
+     "features": 5931,
+     "with a twin": 0.655,
+     "share of features": 0.241,
+     "share of firings": 0.047
+    },
+    {
+     "fires on": "30-99",
+     "features": 5170,
+     "with a twin": 0.584,
+     "share of features": 0.21,
+     "share of firings": 0.128
+    },
+    {
+     "fires on": "100-299",
+     "features": 2523,
+     "with a twin": 0.488,
+     "share of features": 0.103,
+     "share of firings": 0.194
+    },
+    {
+     "fires on": "300-999",
+     "features": 1122,
+     "with a twin": 0.416,
+     "share of features": 0.046,
+     "share of firings": 0.256
+    },
+    {
+     "fires on": "1000+",
+     "features": 396,
+     "with a twin": 0.336,
+     "share of features": 0.016,
+     "share of firings": 0.361
+    }
+   ],
+   "match fires": {
+    "all firings": 0.575,
+    "the strongest": 0.977,
+    "weaker than the first 30": 0.397,
+    "on another text": 0.041
+   }
+  },
+  "other run": {
+   "features per word": 71.321,
+   "share of features": 0.64,
+   "share of firings": 0.401,
+   "interval": [
+    0.399,
+    0.402
+   ],
+   "by rarity": [
+    {
+     "fires on": "0-9",
+     "features": 6519,
+     "with a twin": 0.805,
+     "share of features": 0.265,
+     "share of firings": 0.008
+    },
+    {
+     "fires on": "10-29",
+     "features": 5823,
+     "with a twin": 0.72,
+     "share of features": 0.237,
+     "share of firings": 0.03
+    },
+    {
+     "fires on": "30-99",
+     "features": 6169,
+     "with a twin": 0.603,
+     "share of features": 0.251,
+     "share of firings": 0.099
+    },
+    {
+     "fires on": "100-299",
+     "features": 3573,
+     "with a twin": 0.474,
+     "share of features": 0.145,
+     "share of firings": 0.175
+    },
+    {
+     "fires on": "300-999",
+     "features": 1821,
+     "with a twin": 0.373,
+     "share of features": 0.074,
+     "share of firings": 0.281
+    },
+    {
+     "fires on": "1000+",
+     "features": 671,
+     "with a twin": 0.298,
+     "share of features": 0.027,
+     "share of firings": 0.407
+    }
+   ],
+   "match fires": {
+    "all firings": 0.386,
+    "the strongest": 0.986,
+    "weaker than the first 30": 0.235,
+    "on another text": 0.03
+   }
+  }
+ },
+ "two halves of the family": {
+  "share of features": 0.0,
+  "share of firings": 0.002
+ },
+ "matches with the same index": 0,
+ "other cutoffs": {
+  "0.7": {
+   "share of features": 0.806,
+   "share of firings": 0.734
+  },
+  "0.8": {
+   "share of features": 0.752,
+   "share of firings": 0.622
+  },
+  "0.95": {
+   "share of features": 0.497,
+   "share of firings": 0.283
+  }
+ },
+ "one word or many": {
+  "one word": {
+   "rare (10-99)": 0.721,
+   "common (300+)": 0.5
+  },
+  "many words": {
+   "rare (10-99)": 0.545,
+   "common (300+)": 0.376
+  }
+ },
+ "matched by activity": {
+  "features": 11386,
+  "twin by direction": {
+   "share of features": 0.548,
+   "share of firings": 0.434
+  },
+  "alike": {
+   "0.5": {
+    "share of features": 0.663,
+    "share of firings": 0.717
+   },
+   "0.8": {
+    "share of features": 0.397,
+    "share of firings": 0.385
+   }
+  }
+ },
+ "copies": {
+  "family by other": 0.915,
+  "other by family": 0.922
+ },
+ "example": {
+  "text": "guessing words uniformly? What will the cross entropy be if the\u2039 model\u203a can predict words with the",
+  "features that fire": 62,
+  "of these with a twin": 22,
+  "features that fire in the other run": 88,
+  "some of them": [
+   {
+    "rank": 1,
+    "feature": 19806,
+    "strength": 29.894,
+    "fires on": 145,
+    "cosine": 0.877,
+    "twin": false,
+    "match fires": 29.848,
+    "strongest on": [
+     "be if the\u2039 model\u203a",
+     "-trained image\u2039 model\u203a",
+     "Evaluate our\u2039 model\u203a"
+    ]
+   },
+   {
+    "rank": 2,
+    "feature": 19982,
+    "strength": 10.637,
+    "fires on": 320,
+    "cosine": 0.857,
+    "twin": false,
+    "match fires": 4.903,
+    "strongest on": [
+     "\u23ceIf the\u2039 generator\u203a",
+     "\u23ceIf the\u2039 model\u203a",
+     "then the discrim\u2039inator\u203a"
+    ]
+   },
+   {
+    "rank": 3,
+    "feature": 786,
+    "strength": 10.083,
+    "fires on": 99,
+    "cosine": 0.901,
+    "twin": true,
+    "match fires": 11.511,
+    "strongest on": [
+     "com/info\u2039-\u203a",
+     "ias` (\u2039which\u203a",
+     "https://learn\u2039.\u203a"
+    ]
+   },
+   {
+    "rank": 10,
+    "feature": 9003,
+    "strength": 5.604,
+    "fires on": 138,
+    "cosine": 0.686,
+    "twin": false,
+    "match fires": 0.0,
+    "strongest on": [
+     "be if the\u2039 model\u203a",
+     "understand this and\u2039 expect\u203a",
+     "if the model\u2039 can\u203a"
+    ]
+   },
+   {
+    "rank": 20,
+    "feature": 21434,
+    "strength": 3.399,
+    "fires on": 2480,
+    "cosine": 0.672,
+    "twin": false,
+    "match fires": 6.374,
+    "strongest on": [
+     "$\\frac{\\\u2039partial\u203a",
+     "`F[\u20390\u203a",
+     "set = C\u2039IF\u203a"
+    ]
+   },
+   {
+    "rank": 30,
+    "feature": 21818,
+    "strength": 1.844,
+    "fires on": 242,
+    "cosine": 0.92,
+    "twin": true,
+    "match fires": 0.0,
+    "strongest on": [
+     "\u23ceIf the\u2039 generator\u203a",
+     "if pro\u2039bs\u203a",
+     ". If a\u2039 parameter\u203a"
+    ]
+   }
+  ]
+ }
+}

@@ -1,0 +1,699 @@
+"""W19: you search 24,576 features with 20 labelled sentences. What did you find?
+
+We look for one feature that tells two kinds of sentences apart, for ten properties. Then we change
+the topic, and compare the feature with a linear probe on GPT-2's state, fitted on the same labels.
+"""
+
+from __future__ import annotations
+
+import time
+from collections.abc import Callable
+from functools import lru_cache
+from typing import NamedTuple
+
+import matplotlib.pyplot as plt
+import torch
+from matplotlib.figure import Figure
+from torch import Tensor
+
+from . import gpt2_core as core
+from . import gpt2_dictionary as dictionaries
+from . import topics
+
+LABELS, DRAWS, FLIPS = 20, 20, 200
+SMALL_WIDTH = 768
+RIDGE = 0.1  # relative to the mean squared length of the centered rows
+PASSES, FAILS = 0.95, 0.7
+SEVERAL = 20
+NAMES = tuple(topics.PROPERTIES)
+TOPICS, HALF = 3, topics.COUNT
+TRUTH = torch.arange(2 * HALF) < HALF  # the labels of one topic's sentences, in order
+PROBES = (
+    "one feature",
+    "20 features",
+    "state",
+    "state, difference of means",
+    "word embeddings",
+    "one word",
+    "number of tokens",
+)
+SHOWN = "plural"
+
+
+def separates(codes: Tensor, labels: Tensor) -> Tensor:
+    """Find every feature that separates the two kinds of sentences perfectly.
+
+    `codes` is [sentence, feature]: how strongly each feature fires. `labels` is [sentence], True
+    for a sentence with the property. Return one True or False per feature: True if all sentences
+    with the property score strictly higher than all sentences without it, or all strictly lower.
+    """
+    having, lacking = codes[labels], codes[~labels]
+    higher = having.amin(0) > lacking.amax(0)
+    lower = having.amax(0) < lacking.amin(0)
+    return higher | lower
+
+
+Search = Callable[[Tensor, Tensor], Tensor]
+
+
+# What the probes see: one row per sentence, the average over its tokens
+
+
+class Tokens(NamedTuple):
+    """All tokens of all sentences in one row, without the beginning-of-text tokens."""
+
+    ids: Tensor
+    sentence: Tensor  # which sentence each token belongs to
+    states: Tensor  # centered, after 8 blocks, [token, 768]
+
+    def average(self, values: Tensor) -> Tensor:
+        """From one row per token to one row per sentence."""
+        lengths = self.sentence.bincount()
+        total = torch.zeros(len(lengths), values.shape[1]).index_add_(0, self.sentence, values)
+        return total / lengths[:, None]
+
+
+@lru_cache(maxsize=1)
+def read_sentences() -> Tokens:
+    tokenizer, _ = core.load()
+    rows = [tokenizer(sentence.text).input_ids for sentence in topics.sentences()]
+    lengths = torch.tensor([len(row) for row in rows])
+    states: list[Tensor] = [torch.empty(0)] * len(rows)
+    for length in lengths.unique():
+        for part in (lengths == length).nonzero()[:, 0].split(128):
+            tokens = torch.tensor([[tokenizer.bos_token_id, *rows[index]] for index in part])
+            found = dictionaries.states_before_dictionary(tokens)[:, 1:]
+            for index, state in zip(part.tolist(), found, strict=True):
+                states[index] = state
+    ids = torch.tensor([token for row in rows for token in row])
+    return Tokens(ids, torch.arange(len(rows)).repeat_interleave(lengths), torch.cat(states))
+
+
+def by_property(rows: Tensor) -> Tensor:
+    """[property, sentence, column]. Each property has 3 topics of 120 sentences in a row."""
+    return rows.view(len(NAMES), TOPICS * len(TRUTH), -1)
+
+
+@lru_cache(maxsize=2)
+def average_codes(width: int) -> Tensor:
+    """How strongly each feature fires on average in each sentence."""
+    tokens, dictionary = read_sentences(), dictionaries.dictionary(width)
+    lengths = tokens.sentence.bincount()
+    total = torch.zeros(len(lengths), len(dictionary.read))
+    for part in torch.arange(len(tokens.ids)).split(2048):
+        total.index_add_(0, tokens.sentence[part], dictionary.encode(tokens.states[part]))
+    return by_property(total / lengths[:, None])
+
+
+def other_inputs() -> dict[str, Tensor]:
+    """What the rivals of the feature see."""
+    tokens = read_sentences()
+    _, model = core.load()
+    vocabulary, column = tokens.ids.unique(return_inverse=True)
+    counts = torch.zeros(int(tokens.sentence[-1]) + 1, len(vocabulary))
+    counts.index_put_((tokens.sentence, column), torch.ones(len(column)), accumulate=True)
+    return {
+        "states": by_property(tokens.average(tokens.states)),
+        "embeddings": by_property(tokens.average(model.transformer.wte.weight[tokens.ids])),
+        "words": by_property(counts),
+        "length": by_property(counts.sum(1, keepdim=True)),
+    }
+
+
+# Scores
+
+
+def auc(scores: Tensor, labels: Tensor) -> Tensor:
+    """Take one sentence with the property and one without. How often does the first score higher?
+
+    One answer per column of `scores`, over all such pairs. A tie counts as half.
+    """
+    varied = (scores != scores[0]).any(0)
+    having, lacking = scores[:, varied][labels][:, None], scores[:, varied][~labels]
+    higher, level = (having > lacking).sum((0, 1)), (having == lacking).sum((0, 1))
+    result = torch.full((scores.shape[1],), 0.5)
+    result[varied] = (higher + level / 2) / (labels.sum() * (~labels).sum())
+    return result
+
+
+def difference(rows: Tensor, labels: Tensor) -> Tensor:
+    return rows[labels].mean(0) - rows[~labels].mean(0)
+
+
+def ridge(rows: Tensor, labels: Tensor) -> Tensor:
+    """A linear probe: one weight per column, from a few labelled rows."""
+    rows = (rows - rows.mean(0)).double()
+    products = rows @ rows.T
+    penalty = RIDGE * products.diagonal().mean() * torch.eye(len(rows), dtype=torch.float64)
+    targets = labels.double() * 2 - 1
+    return (rows.T @ torch.linalg.solve(products + penalty, targets)).float()
+
+
+def best_columns(rows: Tensor, labels: Tensor) -> Tensor:
+    """The columns that vary, best first: by AUC on these rows, then by the clearest gap."""
+    varied = (rows != rows[0]).any(0).nonzero()[:, 0]
+    rows = rows[:, varied]
+    spread = (rows[labels].var(0) + rows[~labels].var(0)).sqrt() + 1e-6
+    clearest = (difference(rows, labels) / spread).abs().argsort(descending=True, stable=True)
+    good = (auc(rows, labels) - 0.5).abs()[clearest]
+    return varied[clearest[good.argsort(descending=True, stable=True)]]
+
+
+def pick(order: Tensor, found: Tensor) -> int:
+    """The clearest of the features you found. If there is none, the one that comes closest."""
+    perfect = order[found[order]]
+    return int(perfect[0] if len(perfect) else order[0])
+
+
+def one_column(values: Tensor, train: Tensor, labels: Tensor) -> Tensor:
+    """One column as a score, turned so that higher means that the property is there."""
+    return values * torch.sign(2 * auc(values[train, None], labels) - 1)
+
+
+# The experiment
+
+
+def choices(draws: int, row: int) -> Tensor:
+    """Random orders of one topic's sentences, [draw, with or without the property, 60]."""
+    generator = torch.Generator().manual_seed(row)
+    order = torch.rand(draws, 2, HALF, generator=generator).argsort(-1)
+    return order + torch.tensor([0, HALF])[:, None]
+
+
+def every_score(chosen: Tensor, inputs: dict[str, Tensor], train: Tensor, labels: Tensor) -> Tensor:
+    """Fit all probes on the same rows, and score every sentence: [sentence, probe].
+
+    `chosen` holds the one feature we pick, then the 20 best ones.
+    """
+    states, embeddings = inputs["states"], inputs["embeddings"]
+    words, length = inputs["words"], inputs["length"]
+    word = int(best_columns(words[train], labels)[0])
+    return torch.stack(
+        [
+            one_column(chosen[:, 0], train, labels),
+            chosen[:, 1:] @ ridge(chosen[train, 1:], labels),
+            states @ ridge(states[train], labels),
+            states @ difference(states[train], labels),
+            embeddings @ ridge(embeddings[train], labels),
+            one_column(words[:, word], train, labels),
+            one_column(length[:, 0], train, labels),
+        ],
+        dim=1,
+    )
+
+
+def per_topic(scores: Tensor) -> Tensor:
+    """The AUC of each column in each topic, as [topic, column]."""
+    return torch.stack([auc(rows, TRUTH) for rows in scores.split(len(TRUTH))])
+
+
+def study(separates: Search, codes: Tensor, inputs: dict[str, Tensor], draws: int) -> dict:
+    """One property: 20 labels from one topic, or 10 from each of two, then a topic without labels."""
+    truth, half = TRUTH.repeat(TOPICS), LABELS // 2
+    orders = [choices(draws, topic) + topic * len(TRUTH) for topic in range(TOPICS)]
+    everywhere = per_topic(codes)
+    same, mixed = torch.zeros(2, TOPICS, draws, len(PROBES))
+    new = torch.full((TOPICS, TOPICS, draws, len(PROBES)), torch.nan)
+    picks = torch.zeros(TOPICS, draws, dtype=torch.long)
+    counts, passed, moved = [], [], []
+
+    def search(train: Tensor) -> tuple[Tensor, int, Tensor]:
+        """The features found, the one we pick, and every sentence's score from every probe."""
+        few, labels = codes[train], truth[train]
+        found = torch.as_tensor(separates(few, labels)).bool()
+        order = best_columns(few, labels)
+        picked = pick(order, found)
+        chosen = codes[:, [picked, *order[:SEVERAL].tolist()]]
+        return found, picked, every_score(chosen, inputs, train, labels)
+
+    for topic, order in enumerate(orders):
+        others = [other for other in range(TOPICS) if other != topic]
+        for draw in range(draws):
+            train, unseen = order[draw, :, :half].flatten(), order[draw, :, half:].flatten()
+            found, picks[topic, draw], scores = search(train)
+            same[topic, draw] = auc(scores[unseen], truth[unseen])
+            new[topic, others, draw] = per_topic(scores)[others]
+
+            columns = found.nonzero()[:, 0]
+            upward = difference(codes[:, columns][train], truth[train]) > 0
+            home = auc(codes[:, columns][unseen], truth[unseen])
+            away = everywhere[others][:, columns]
+            home, away = (torch.where(upward, one, 1 - one) for one in (home, away))
+            counts.append(len(columns))
+            passed.append(home > PASSES)
+            moved.append(away)
+
+            pairs = [orders[other][draw, :, : half // 2] for other in others]
+            mixed[topic, draw] = per_topic(search(torch.cat(pairs).flatten())[2])[topic]
+    away, usual = torch.cat(moved, dim=1), picks[0].mode().values
+    return {
+        "same": same.mean((0, 1)),
+        "new": new.nanmean((0, 1, 2)),
+        "third topic": torch.stack([new[0, 2], new[1, 2], new[2, 0], new[2, 1]]).mean((0, 1)),
+        "two topics": mixed.mean((0, 1)),
+        "found": sum(counts) / len(counts),
+        "away": away.flatten(),
+        "away after passing": away[:, torch.cat(passed)].flatten(),
+        "pick": int(usual),
+        "picked": int((picks[0] == usual).sum()),
+    }
+
+
+def coin_flips(separates: Search, codes: Tensor, states: Tensor, count: int, flips: int) -> dict:
+    """The same search in sentences from one topic, but a coin decides the labels."""
+    generator = torch.Generator().manual_seed(count)
+    labels = torch.arange(count) < count // 2
+    found, lines = [], 0
+    for flip in range(flips):
+        name, topic = flip % len(NAMES), flip // len(NAMES) % TOPICS
+        rows = topic * len(TRUTH) + torch.randperm(len(TRUTH), generator=generator)[:count]
+        found.append(int(torch.as_tensor(separates(codes[name][rows], labels)).sum()))
+        points = (states[name][rows] - states[name][rows].mean(0)).double()
+        targets = labels.double() * 2 - 1
+        line = torch.linalg.lstsq(points, targets[:, None], driver="gelsd").solution[:, 0]
+        lines += int(((points @ line > 0) == labels).all())
+    hits = sum(number > 0 for number in found)
+    return {
+        "hits": hits,
+        "flips": flips,
+        "share": hits / flips,
+        "interval": core.wilson(hits, flips),
+        "features found": sum(found) / flips,
+        "a line in the state": lines / flips,
+    }
+
+
+def smaller(separates: Search, draws: int) -> Tensor:
+    """The AUC of the one feature on a new topic, per property, in the smallest dictionary."""
+    truth, result = TRUTH.repeat(TOPICS), torch.zeros(len(NAMES), TOPICS, draws)
+    for name, codes in enumerate(average_codes(SMALL_WIDTH)):
+        for topic in range(TOPICS):
+            others = [other for other in range(TOPICS) if other != topic]
+            for draw, order in enumerate(choices(draws, topic) + topic * len(TRUTH)):
+                train = order[:, : LABELS // 2].flatten()
+                few, labels = codes[train], truth[train]
+                found = torch.as_tensor(separates(few, labels)).bool()
+                column = pick(best_columns(few, labels), found)
+                scores = one_column(codes[:, column], train, labels)[:, None]
+                result[name, topic, draw] = per_topic(scores)[others].mean()
+    return result.mean((1, 2))
+
+
+def fires_on(feature: int, name: str) -> list[dict]:
+    """In how many sentences of each topic a feature fires, and on which word it does so most."""
+    tokenizer, _ = core.load()
+    tokens, dictionary = read_sentences(), dictionaries.dictionary()
+    first = NAMES.index(name) * TOPICS * len(TRUTH)
+    inside = (tokens.sentence >= first) & (tokens.sentence < first + TOPICS * len(TRUTH))
+    ids, sentence = tokens.ids[inside], tokens.sentence[inside] - first
+    states = tokens.states[inside] - dictionary.center
+    strength = torch.relu(states @ dictionary.read[feature] + dictionary.threshold[feature])
+    rows = []
+    for topic, about in enumerate(topics.PROPERTIES[name]):
+        row: dict = {"topic": about.name}
+        for label, key in ((0, "with the property"), (1, "without it")):
+            here = sentence // HALF == 2 * topic + label
+            total = torch.zeros(len(tokenizer)).index_add_(0, ids[here], strength[here])
+            row[key] = {
+                "sentences": len(sentence[here][strength[here] > 0].unique()),
+                "mostly on": tokenizer.decode([int(total.argmax())]) if total.any() else "",
+            }
+        rows.append(row)
+    return rows
+
+
+def examples(feature: int, name: str) -> list[dict]:
+    """The first sentence of each kind in the first topic, and one with the property from the next."""
+    tokenizer, _ = core.load()
+    tokens, dictionary = read_sentences(), dictionaries.dictionary()
+    first = NAMES.index(name) * TOPICS * len(TRUTH)
+    texts, rows = topics.sentences(), []
+    for index in (first, first + HALF, first + len(TRUTH)):
+        here = tokens.sentence == index
+        states = tokens.states[here] - dictionary.center
+        strength = torch.relu(states @ dictionary.read[feature] + dictionary.threshold[feature])
+        word = tokenizer.decode([int(tokens.ids[here][strength.argmax()])]).strip()
+        rows.append(
+            {
+                "text": texts[index].text,
+                "fires": strength.max().item(),
+                "on": word if strength.any() else "",
+            }
+        )
+    return rows
+
+
+def average(values: Tensor) -> dict:
+    """The mean over properties, with an interval. One number per property."""
+    return {"mean": values.mean().item(), "interval": core.interval(values)}
+
+
+def compared(one: Tensor, other: Tensor) -> dict:
+    """A paired difference, and on how many properties it is more than 0.01 either way."""
+    gap = one - other
+    return average(gap) | {"higher": int((gap > 0.01).sum()), "lower": int((gap < -0.01).sum())}
+
+
+def histogram(values: Tensor) -> dict[str, float]:
+    """The share of the values near each multiple of 0.05."""
+    steps = (values * 20).round().long()
+    return {
+        f"{step / 20:.2f}": count / len(values)
+        for step, count in enumerate(steps.bincount().tolist())
+        if count
+    }
+
+
+@torch.no_grad()
+def experiment(separates: Search = separates, draws: int = DRAWS, flips: int = FLIPS) -> dict:
+    """Search with 20 labels from one topic. Then test what you found on other topics."""
+    codes, inputs = average_codes(24576), other_inputs()
+    chance = {
+        str(count): coin_flips(separates, codes, inputs["states"], count, flips)
+        for count in (LABELS // 2, LABELS)
+    }
+    studies = [
+        study(separates, codes[row], {key: one[row] for key, one in inputs.items()}, draws)
+        for row in range(len(NAMES))
+    ]
+    kinds = ("same", "new", "third topic", "two topics")
+    tables = {kind: torch.stack([one[kind] for one in studies]) for kind in kinds}
+    feature, state, embeddings = (
+        PROBES.index(name) for name in ("one feature", "state", "word embeddings")
+    )
+    new, small = tables["new"], smaller(separates, draws)
+    passing = [one["away after passing"] for one in studies if len(one["away after passing"])]
+    shown = studies[NAMES.index(SHOWN)]
+    return {
+        "sentences": len(NAMES) * TOPICS * len(TRUTH),
+        "labels": LABELS,
+        "draws": draws,
+        "coin flips": chance,
+        "probes": {
+            name: {kind: average(tables[kind][:, column]) for kind in kinds}
+            for column, name in enumerate(PROBES)
+        },
+        "on the new topic": {
+            "state minus feature": compared(new[:, state], new[:, feature]),
+            "embeddings minus feature": compared(new[:, embeddings], new[:, feature]),
+            "two topics minus one, feature": compared(
+                tables["two topics"][:, feature], new[:, feature]
+            ),
+            "768 features minus 24,576": compared(small, new[:, feature]),
+        },
+        "one feature of 768": average(small),
+        "perfect features": {
+            "found": sum(one["found"] for one in studies) / len(studies),
+            "fail later though they passed": average(
+                torch.stack([(one < FAILS).float().mean() for one in passing])
+            )
+            if len(passing) > 1
+            else None,
+        },
+        "properties": {
+            name: {
+                "found": one["found"],
+                "same topic": one["same"][feature].item(),
+                "new topic": one["new"][feature].item(),
+                "state": one["new"][state].item(),
+                "word embeddings": one["new"][embeddings].item(),
+                "every perfect feature": histogram(one["away"]),
+                "usual pick": one["pick"],
+                "fires": fires_on(one["pick"], name)[0],
+            }
+            for name, one in zip(NAMES, studies, strict=True)
+        },
+        "example": {
+            "feature": shown["pick"],
+            "picked": shown["picked"],
+            "fires": fires_on(shown["pick"], SHOWN),
+            "sentences": examples(shown["pick"], SHOWN),
+        },
+    }
+
+
+def percent(share: float) -> str:
+    return f"{100 * share:.0f}%"
+
+
+def show(row: dict, sign: str = "") -> str:
+    low, high = (f"{100 * one:{sign}.0f}" for one in row["interval"])
+    return f"{100 * row['mean']:{sign}.0f}% [{low}, {high}]"
+
+
+def summary(result: dict) -> str:
+    """Every number that the guide quotes, then the feature from the opening example."""
+    lines = [
+        (
+            f"{result['sentences']:,} sentences, {len(result['properties'])} properties, "
+            f"{result['labels']} labels at a time, {result['draws']} draws"
+        ),
+        "",
+        "a coin decides the labels      a feature separates them     features found     a line does",
+    ]
+    for count, row in result["coin flips"].items():
+        low, high = (percent(one) for one in row["interval"])
+        share = f"{row['hits']}/{row['flips']}, {percent(row['share'])} [{low}, {high}]"
+        lines.append(
+            f"  {count + ' sentences':<29}{share:<29}{row['features found']:<19,.1f}"
+            f"{percent(row['a line in the state'])}"
+        )
+    lines += [
+        "",
+        (
+            f"{'right about two sentences':<28}{'same topic':>16}{'new topic':>16}"
+            f"{'two topics':>16}{'with topic 3':>16}"
+        ),
+    ]
+    for name, row in result["probes"].items():
+        cells = [show(row[kind]) for kind in ("same", "new", "two topics", "third topic")]
+        lines.append(f"  {name:<26}{cells[0]:>16}{cells[1]:>16}{cells[2]:>16}{cells[3]:>16}")
+    lines += [
+        f"  {'one feature of 768':<42}{show(result['one feature of 768']):>16}",
+        "  (95% intervals over properties. Two topics: 10 labels from each, tested on the third.",
+        "   With topic 3: a new topic too, only pairs with the topic that we wrote last.)",
+        "",
+        "on the new topic, in points",
+    ]
+    for name, row in result["on the new topic"].items():
+        lines.append(
+            f"  {name:<34}{show(row, '+').replace('%', ''):>16}"
+            f"   higher on {row['higher']}, lower on {row['lower']}"
+        )
+    perfect = result["perfect features"]
+    lines += ["", f"perfect features per search: {perfect['found']:,.1f}"]
+    if perfect["fail later though they passed"]:
+        share = show(perfect["fail later though they passed"])
+        lines.append(
+            f"  of those above {percent(PASSES)} on unseen sentences of the same topic, "
+            f"{share} fall below {percent(FAILS)} on a new one"
+        )
+    lines += [
+        "",
+        (
+            f"{'one feature':<15}{'found':>8}{'same topic':>12}{'new topic':>11}{'state':>7}"
+            f"{'embeddings':>12}   usual pick, mostly fires on"
+        ),
+    ]
+    for name, row in result["properties"].items():
+        words = [row["fires"][kind]["mostly on"] for kind in ("with the property", "without it")]
+        kind = 0 if words[0] else 1
+        lines.append(
+            f"  {name:<13}{row['found']:>8,.1f}{percent(row['same topic']):>12}"
+            f"{percent(row['new topic']):>11}{percent(row['state']):>7}"
+            f"{percent(row['word embeddings']):>12}   {row['usual pick']:>5} {words[kind]!r}"
+            f"{' (without the property)' if kind else ''}"
+        )
+    shown = result["example"]
+    lines += [
+        "",
+        (
+            f"feature {shown['feature']}, picked in {shown['picked']} of {result['draws']} "
+            f"searches for {SHOWN!r} in sentences about {shown['fires'][0]['topic']}"
+        ),
+    ]
+    for row in shown["fires"]:
+        lines.append(
+            f"  {row['topic']:<9}fires in {row['with the property']['sentences']:>2} of {HALF} "
+            f"with the property, {row['without it']['sentences']:>2} of {HALF} without it"
+        )
+    for row in shown["sentences"]:
+        fires = f"{row['fires']:4.1f} on {row['on']!r}" if row["on"] else "silent"
+        lines.append(f"  {row['text']:<52}{fires}")
+    return "\n".join(lines)
+
+
+def draw(result: dict) -> Figure:
+    """One row per property: every perfect feature, the one we pick, and the two rivals."""
+    rows = sorted(result["properties"].items(), key=lambda one: -one[1]["new topic"])
+    places = [float(one) for _, row in rows for one in row["every perfect feature"]]
+    figure, axis = plt.subplots(figsize=(7.4, 5.4), layout="constrained")
+    axis.set_xlim(min([0.45, *places]) - 0.03, 1.03)
+    axis.set_ylim(-0.6, len(rows) + 0.4)
+    axis.axvline(0.5, color=core.MUTED, linewidth=1, linestyle=(0, (4, 3)), zorder=0)
+    marks = {
+        "new topic": ("the one we pick", core.ORANGE, "D", 60),
+        "word embeddings": ("word embeddings", core.MUTED, "|", 170),
+        "state": ("state", core.BLUE, "o", 62),
+    }
+    for height, (_, row) in enumerate(rows):
+        shares = row["every perfect feature"]
+        level, areas = [height] * len(shares), [900 * share for share in shares.values()]
+        axis.scatter(
+            [float(place) for place in shares],
+            level,
+            s=areas,
+            color=core.ORANGE,
+            alpha=0.25,
+            linewidths=0,
+        )
+        for key, (_, color, marker, size) in marks.items():
+            axis.scatter(row[key], height, s=size, color=color, marker=marker, zorder=3)
+
+    # The top line names each mark.
+    across = axis.get_yaxis_transform()
+    names = [("every perfect feature", core.ORANGE, "o", 200), *marks.values()]
+    for start, (name, color, marker, size) in zip((0.02, 0.34, 0.59, 0.88), names, strict=True):
+        dot = axis.scatter(start, len(rows), s=size, color=color, marker=marker, transform=across)
+        if size == 200:
+            dot.set(alpha=0.25, linewidth=0)
+        axis.annotate(
+            name,
+            (start, len(rows)),
+            (10, 0),
+            xycoords=across,
+            textcoords="offset points",
+            va="center",
+            color=color,
+            fontweight="bold",
+        )
+    axis.set_yticks(range(len(rows)), [name for name, _ in rows])
+    axis.xaxis.set_major_formatter(lambda value, _: percent(value))
+    axis.set_xlabel("Right about two sentences from a new topic", color=core.MUTED)
+    core.style(axis)
+    return core.titled(figure, "20 labels from one topic, tested on another")
+
+
+# The check
+
+
+def check(function: Search) -> None:
+    generator = torch.Generator().manual_seed(0)
+    for labels in ([0, 1, 1, 0, 1, 0, 0, 1, 0, 1, 0], [1, 0, 1, 1, 1, 0, 1, 0]):
+        check_with(function, torch.tensor(labels, dtype=torch.bool), generator)
+    check_speed(function, generator)
+
+
+def slowly(codes: Tensor, labels: Tensor) -> Tensor:
+    """The answer, by comparing every pair of sentences."""
+    gaps = codes[labels][:, None] - codes[~labels]
+    return (gaps > 0).all((0, 1)) | (gaps < 0).all((0, 1))
+
+
+def check_with(function: Search, labels: Tensor, generator: torch.Generator) -> None:
+    def feature(having: float, lacking: float, *changes: tuple[bool, float]) -> Tensor:
+        """The same strength for every sentence of a kind, then a change to the last of a kind."""
+        column = torch.where(labels, having, lacking)
+        for kind, value in changes:
+            column[(labels == kind).nonzero()[-1]] = value
+        return column
+
+    cases = [
+        (
+            feature(3, 0, (True, 2), (False, 1)),
+            "A feature that always fires more strongly with the property separates the sentences.",
+        ),
+        (
+            feature(0, 3, (True, 1), (False, 2)),
+            "Look in both directions. A feature can also fire only when the property is missing.",
+        ),
+        (
+            feature(0, 0),
+            (
+                "A silent feature gives 0 to every sentence, so it separates nothing. "
+                "The gap has to be strict."
+            ),
+        ),
+        (
+            feature(9, 0, (True, 1), (False, 2)),
+            (
+                "One sentence is on the wrong side here. Compare the weakest sentence of one kind with "
+                "the strongest of the other, not their averages."
+            ),
+        ),
+        (
+            feature(4, 0, (True, 2), (False, 2)),
+            (
+                "Two sentences of different kinds get the same strength here, so the gap has to be "
+                "strict."
+            ),
+        ),
+        (
+            feature(8, 3, (True, 7), (False, 1)),
+            (
+                "A feature may fire on both kinds of sentences, as long as the strengths don't "
+                "overlap."
+            ),
+        ),
+        (
+            feature(1, 5, (True, 9)),
+            "Every sentence counts, not only the strongest one of each kind.",
+        ),
+        (
+            feature(5, 9, (False, 0)),
+            "Every sentence counts, not only the weakest one of each kind.",
+        ),
+    ]
+    grades = torch.randint(4, (len(labels), 60), generator=generator).float()
+    grades[labels, 20:40] += 2
+    grades[labels, 40:] += 4
+    in_order = torch.arange(len(labels)) < labels.sum()
+    columns = [*(column for column, _ in cases), in_order.float()]
+    codes = torch.cat([torch.stack(columns, dim=1), grades], dim=1)
+    kept = codes.clone(), labels.clone()
+    answer = function(codes, labels)
+    assert torch.equal(codes, kept[0]) and torch.equal(labels, kept[1]), (
+        "Your function changed its input."
+    )
+    answer = torch.as_tensor(answer)
+    assert answer.shape == codes.shape[1:], "Return one True or False per feature."
+    assert ((answer == 0) | (answer == 1)).all(), "Return one True or False per feature."
+    answer, right = answer.bool(), slowly(codes, labels)
+    assert not torch.equal(answer, slowly(codes, in_order)), (
+        "The sentences come in any order. Use `labels` to tell the two kinds apart."
+    )
+    for column, (_, message) in enumerate(cases):
+        assert answer[column] == right[column], message
+    assert torch.equal(answer, right), "Some features are wrong. Compare every pair of sentences."
+
+
+def check_speed(function: Search, generator: torch.Generator) -> None:
+    """The experiment calls the function more than 1,000 times on 24,576 features."""
+    codes = torch.rand(LABELS, 24576, generator=generator)
+    labels = torch.rand(LABELS, generator=generator).argsort() < LABELS // 2
+    seconds = []
+    for _ in range(3):
+        start = time.thread_time()
+        answer = function(codes, labels)
+        seconds.append(time.thread_time() - start)
+    assert torch.equal(torch.as_tensor(answer).bool(), slowly(codes, labels)), (
+        "Some features are wrong when there are 24,576 of them."
+    )
+    assert min(seconds) < 0.2, (
+        "Right, but too slow for 24,576 features. Don't loop over them: `codes[labels].amin(0)` "
+        "gives the weakest sentence for all features at once."
+    )
+
+
+BROKEN = '''
+def broken_separates(codes, labels):
+    having, lacking = codes[labels], codes[~labels]
+    higher = having.amin(0) >= lacking.amax(0)
+    lower = having.amax(0) <= lacking.amin(0)
+    return higher | lower
+'''
+BROKEN_RUN = "w19.experiment(separates=broken_separates, draws=4, flips=60)"
+
+
+if __name__ == "__main__":
+    core.command("W19", experiment, summary, draw)

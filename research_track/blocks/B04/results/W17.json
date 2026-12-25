@@ -1,0 +1,358 @@
+{
+ "texts": 12,
+ "words per text": 127,
+ "lists": 32,
+ "words per list": 24,
+ "job without a copy": {
+  "mean": 0.99,
+  "interval": [
+   0.982,
+   0.997
+  ]
+ },
+ "coordinate": {
+  "average": 41.305,
+  "standard deviation": 11.243,
+  "share of squared length": 0.172,
+  "share of variance": 0.022
+ },
+ "copies": {
+  "same state everywhere": {
+   "pages": {
+    "explained": 0.0,
+    "divergence": {
+     "mean": 4.333,
+     "interval": [
+      4.153,
+      4.503
+     ]
+    }
+   },
+   "lists": {
+    "explained": 0.0,
+    "divergence": {
+     "mean": 3.462,
+     "interval": [
+      3.401,
+      3.521
+     ]
+    }
+   },
+   "job": {
+    "mean": 0.014,
+    "interval": [
+     0.007,
+     0.02
+    ]
+   }
+  },
+  "768": {
+   "pages": {
+    "explained": 0.51,
+    "divergence": {
+     "mean": 1.253,
+     "interval": [
+      1.031,
+      1.485
+     ]
+    }
+   },
+   "lists": {
+    "explained": 0.292,
+    "divergence": {
+     "mean": 2.401,
+     "interval": [
+      2.34,
+      2.466
+     ]
+    }
+   },
+   "job": {
+    "mean": 0.068,
+    "interval": [
+     0.052,
+     0.086
+    ]
+   },
+   "active features": 41.415
+  },
+  "1536": {
+   "pages": {
+    "explained": 0.588,
+    "divergence": {
+     "mean": 0.828,
+     "interval": [
+      0.666,
+      0.996
+     ]
+    }
+   },
+   "lists": {
+    "explained": 0.418,
+    "divergence": {
+     "mean": 1.776,
+     "interval": [
+      1.721,
+      1.832
+     ]
+    }
+   },
+   "job": {
+    "mean": 0.16,
+    "interval": [
+     0.136,
+     0.188
+    ]
+   },
+   "active features": 47.982
+  },
+  "3072": {
+   "pages": {
+    "explained": 0.65,
+    "divergence": {
+     "mean": 0.672,
+     "interval": [
+      0.521,
+      0.845
+     ]
+    }
+   },
+   "lists": {
+    "explained": 0.5,
+    "divergence": {
+     "mean": 1.194,
+     "interval": [
+      1.133,
+      1.256
+     ]
+    }
+   },
+   "job": {
+    "mean": 0.397,
+    "interval": [
+     0.363,
+     0.433
+    ]
+   },
+   "active features": 50.001
+  },
+  "6144": {
+   "pages": {
+    "explained": 0.698,
+    "divergence": {
+     "mean": 0.474,
+     "interval": [
+      0.393,
+      0.559
+     ]
+    }
+   },
+   "lists": {
+    "explained": 0.576,
+    "divergence": {
+     "mean": 0.594,
+     "interval": [
+      0.553,
+      0.636
+     ]
+    }
+   },
+   "job": {
+    "mean": 0.735,
+    "interval": [
+     0.697,
+     0.772
+    ]
+   },
+   "active features": 49.581
+  },
+  "12288": {
+   "pages": {
+    "explained": 0.727,
+    "divergence": {
+     "mean": 0.416,
+     "interval": [
+      0.338,
+      0.507
+     ]
+    }
+   },
+   "lists": {
+    "explained": 0.608,
+    "divergence": {
+     "mean": 0.495,
+     "interval": [
+      0.456,
+      0.533
+     ]
+    }
+   },
+   "job": {
+    "mean": 0.795,
+    "interval": [
+     0.758,
+     0.832
+    ]
+   },
+   "active features": 49.106
+  },
+  "24576": {
+   "pages": {
+    "explained": 0.745,
+    "divergence": {
+     "mean": 0.358,
+     "interval": [
+      0.31,
+      0.413
+     ]
+    }
+   },
+   "lists": {
+    "explained": 0.634,
+    "divergence": {
+     "mean": 0.531,
+     "interval": [
+      0.485,
+      0.577
+     ]
+    }
+   },
+   "job": {
+    "mean": 0.814,
+    "interval": [
+     0.781,
+     0.845
+    ]
+   },
+   "active features": 46.147
+  },
+  "447 set to 0": {
+   "pages": {
+    "explained": 0.682,
+    "divergence": {
+     "mean": 0.01,
+     "interval": [
+      0.009,
+      0.011
+     ]
+    }
+   },
+   "lists": {
+    "explained": 0.777,
+    "divergence": {
+     "mean": 0.006,
+     "interval": [
+      0.006,
+      0.007
+     ]
+    }
+   },
+   "job": {
+    "mean": 0.99,
+    "interval": [
+     0.982,
+     0.997
+    ]
+   }
+  },
+  "447 set to its average": {
+   "pages": {
+    "explained": 0.978,
+    "divergence": {
+     "mean": 0.001,
+     "interval": [
+      0.001,
+      0.001
+     ]
+    }
+   },
+   "lists": {
+    "explained": 0.978,
+    "divergence": {
+     "mean": 0.001,
+     "interval": [
+      0.001,
+      0.001
+     ]
+    }
+   },
+   "job": {
+    "mean": 0.992,
+    "interval": [
+     0.985,
+     0.999
+    ]
+   }
+  }
+ },
+ "example": {
+  "list": [
+   "book",
+   "part",
+   "girl",
+   "morning",
+   "idea",
+   "team",
+   "money",
+   "moment",
+   "house",
+   "reason",
+   "door",
+   "right",
+   "office",
+   "war",
+   "information",
+   "father",
+   "parent",
+   "law",
+   "health",
+   "month",
+   "question",
+   "research",
+   "power",
+   "world"
+  ],
+  "answers": {
+   "GPT-2": [
+    "idea",
+    "girl",
+    "morning",
+    "idea",
+    "team",
+    "money",
+    "moment",
+    "house"
+   ],
+   "3072": [
+    "book",
+    "of",
+    "book",
+    "\\n",
+    "team",
+    "money",
+    "day",
+    "\\n"
+   ],
+   "6144": [
+    "book",
+    "girl",
+    "day",
+    "idea",
+    "team",
+    "money",
+    "idea",
+    "house"
+   ],
+   "447 set to 0": [
+    "idea",
+    "girl",
+    "morning",
+    "idea",
+    "team",
+    "money",
+    "moment",
+    "house"
+   ]
+  }
+ }
+}
