@@ -1,95 +1,109 @@
 {
  "paper": {
-  "clean": 2.642,
-  "whole model donor": -2.702,
-  "silent part tells the pair apart (%)": 100.0,
+  "clean": 2.569,
+  "prompts": 96,
+  "right before the patch": 96,
+  "whole model donor": -2.603,
+  "silent part tells the repeated slot (%)": 100.0,
   "active coordinate": {
-   "natural SD": 0.12,
-   "moved by mixed patch (natural SDs)": 7.772,
+   "natural SD": 0.125,
+   "moved by mixed patch (natural SDs)": 7.339,
    "outside natural range (%)": 100.0
   },
   "edits": {
    "whole layer": {
-    "shift": 0.192,
+    "shift": 0.195,
     "interval": [
-     0.152,
-     0.232
-    ]
-   },
-   "silent": {
-    "shift": 0.0,
-    "interval": [
-     -0.0,
-     0.0
-    ]
-   },
-   "active": {
-    "shift": 0.15,
-    "interval": [
-     0.134,
-     0.165
-    ]
-   },
-   "mixed": {
-    "shift": -1.384,
-    "interval": [
-     -1.517,
-     -1.253
-    ]
-   },
-   "mixed held at its mean": {
-    "shift": -0.704,
-    "interval": [
-     -0.8,
-     -0.613
-    ]
-   }
-  }
- },
- "new": {
-  "clean": 1.98,
-  "whole model donor": -1.909,
-  "silent part tells the pair apart (%)": 92.708,
-  "active coordinate": {
-   "natural SD": 0.082,
-   "moved by mixed patch (natural SDs)": 4.584,
-   "outside natural range (%)": 68.75
-  },
-  "edits": {
-   "whole layer": {
-    "shift": 0.018,
-    "interval": [
-     -0.007,
-     0.043
-    ]
+     0.159,
+     0.231
+    ],
+    "answers flipped": 0
    },
    "silent": {
     "shift": -0.0,
     "interval": [
      -0.0,
      0.0
-    ]
+    ],
+    "answers flipped": 0
    },
    "active": {
-    "shift": 0.026,
+    "shift": 0.176,
     "interval": [
-     0.021,
-     0.032
-    ]
+     0.16,
+     0.193
+    ],
+    "answers flipped": 0
    },
    "mixed": {
-    "shift": -0.334,
+    "shift": -1.32,
     "interval": [
-     -0.392,
-     -0.278
-    ]
+     -1.413,
+     -1.225
+    ],
+    "answers flipped": 13
    },
    "mixed held at its mean": {
-    "shift": -0.21,
+    "shift": -0.677,
     "interval": [
-     -0.305,
-     -0.119
-    ]
+     -0.746,
+     -0.608
+    ],
+    "answers flipped": 4
+   }
+  }
+ },
+ "new": {
+  "clean": 1.688,
+  "prompts": 96,
+  "right before the patch": 91,
+  "whole model donor": -1.932,
+  "silent part tells the repeated slot (%)": 100.0,
+  "active coordinate": {
+   "natural SD": 0.093,
+   "moved by mixed patch (natural SDs)": 3.87,
+   "outside natural range (%)": 76.042
+  },
+  "edits": {
+   "whole layer": {
+    "shift": 0.007,
+    "interval": [
+     -0.019,
+     0.035
+    ],
+    "answers flipped": 0
+   },
+   "silent": {
+    "shift": 0.0,
+    "interval": [
+     -0.0,
+     0.0
+    ],
+    "answers flipped": 0
+   },
+   "active": {
+    "shift": 0.031,
+    "interval": [
+     0.024,
+     0.038
+    ],
+    "answers flipped": 0
+   },
+   "mixed": {
+    "shift": -0.316,
+    "interval": [
+     -0.345,
+     -0.286
+    ],
+    "answers flipped": 2
+   },
+   "mixed held at its mean": {
+    "shift": -0.183,
+    "interval": [
+     -0.256,
+     -0.11
+    ],
+    "answers flipped": 1
    }
   }
  }

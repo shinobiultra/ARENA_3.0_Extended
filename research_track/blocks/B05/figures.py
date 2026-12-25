@@ -8,7 +8,7 @@ import matplotlib.pyplot as plt
 HERE = Path(__file__).parent
 BLUE, ORANGE, AQUA = "#257de0", "#f47230", "#00b894"
 INK, MUTED, GRID, EMPTY = "#1f2328", "#59636e", "#d9dee3", "#eef1f4"
-TEMPLATES = {"paper": "The paper's template", "new": "A new template"}
+SENTENCES = {"paper": "The paper's sentence", "new": "A new sentence", "third": "A third sentence"}
 
 
 def result(week: str) -> dict:
@@ -35,7 +35,7 @@ def signed(value: float) -> str:
 def w21(data: dict):
     rows = data["donors"]
     gap = data["clean"] - data["damaged"]
-    figure, axis = plt.subplots(figsize=(8.4, 3.7), layout="constrained")
+    figure, axis = plt.subplots(figsize=(8.4, 4.5), layout="constrained")
     labels = []
     for y, (name, row) in enumerate(rows.items()):
         low, high = row["interval"]
@@ -54,7 +54,7 @@ def w21(data: dict):
         va="center",
         color=INK,
     )
-    labels.append(f"Best donor, other heads ({control['sets']} sets)")
+    labels.append(f"Best donor, {control['sets']} sets of other heads")
     axis.axvline(gap, color=INK, linewidth=1.2, linestyle=(0, (4, 3)))
     axis.text(gap + 0.05, -0.62, "undamaged\nprompt", color=MUTED, fontsize=9, va="top")
     axis.set_yticks(range(len(labels)), labels, color=INK)
@@ -87,7 +87,7 @@ def w22(data: dict):
     bottom.text(0, 1.04, "whole model", color=MUTED, fontsize=9)
     for name, color, label in (
         ("fit", MUTED, "prompts used for pruning"),
-        ("transfer", ORANGE, "new template"),
+        ("transfer", ORANGE, "new sentence"),
     ):
         values = [row[name] for row in circuits]
         bottom.plot(range(len(values)), values, "o", color=color, markersize=5, label=label)
@@ -97,8 +97,9 @@ def w22(data: dict):
     bottom.set_xlabel(f"{len(circuits)} pruning orders, sorted by transfer", color=MUTED)
     bottom.legend(frameon=False, fontsize=9, loc="upper center", ncols=2, labelcolor=INK)
     style(bottom, "y")
-    distinct = len({tuple(row["kept"]) for row in circuits})
-    return titled(figure, f"{len(circuits)} pruning orders leave {distinct} different circuits")
+    return titled(
+        figure, f"{len(circuits)} pruning orders leave {data['distinct']} different circuits"
+    )
 
 
 def w23(data: dict):
@@ -111,7 +112,7 @@ def w23(data: dict):
     figure, axes = plt.subplots(
         1, 2, figsize=(8.4, 2.9), sharey=True, sharex=True, layout="constrained"
     )
-    for axis, (key, title) in zip(axes, TEMPLATES.items()):
+    for axis, (key, title) in zip(axes, list(SENTENCES.items())[:2]):
         for y, name in enumerate(names):
             row = data[key]["edits"][name]
             shift = row["shift"]
@@ -130,16 +131,16 @@ def w23(data: dict):
 
 
 def w24(data: dict):
-    heads = ["7.3", "7.9", "8.6", "8.10", "the four together"]
+    heads = ["7.3", "7.9", "8.6", "8.10", "8.3", "the four together"]
     series = (
         ("attention frozen", MUTED, "attention frozen"),
         ("forecast", BLUE, "gradient forecast"),
         ("original model", ORANGE, "original model"),
     )
     figure, axes = plt.subplots(
-        1, 2, figsize=(8.4, 3.5), sharey=True, sharex=True, layout="constrained"
+        1, 3, figsize=(8.4, 3.5), sharey=True, sharex=True, layout="constrained"
     )
-    for axis, (key, title) in zip(axes, TEMPLATES.items()):
+    for axis, (key, title) in zip(axes, SENTENCES.items()):
         for y, head in enumerate(heads):
             row = data[key]["edges"][head]
             axis.plot(row["interval"], [y, y], color=ORANGE, linewidth=1.6)
@@ -152,7 +153,9 @@ def w24(data: dict):
         axis.set_xlabel("Margin shift (logits)", color=MUTED)
         style(axis)
     axes[0].set_yticks(
-        range(len(heads)), [f"Head {h}" if "." in h else "All four" for h in heads], color=INK
+        range(len(heads)),
+        [f"Head {h}" if "." in h else "First four together" for h in heads],
+        color=INK,
     )
     axes[0].set_ylim(len(heads) - 0.5, -0.5)
     handles, labels = axes[0].get_legend_handles_labels()
@@ -165,17 +168,17 @@ def w24(data: dict):
         fontsize=9,
         labelcolor=INK,
     )
-    return titled(figure, "Freezing attention hides every route into head 9.9's query")
+    return titled(figure, "Head 8.6 reaches head 9.9's query in two sentences of three")
 
 
 def w25(data: dict):
-    data = data["shifts"]
-    groups = list(data["patch"])
+    methods = data["methods"]
+    groups = list(methods["patch"])
     series = (("patch", MUTED), ("plain edit", ORANGE), ("careful edit", BLUE))
-    figure, axis = plt.subplots(figsize=(8.4, 4.1), layout="constrained")
+    figure, axis = plt.subplots(figsize=(8.4, 5.2), layout="constrained")
     for offset, (name, color) in zip((-0.22, 0, 0.22), series):
         for y, group in enumerate(groups):
-            values = data[name][group]
+            values = methods[name][group]["margin shift"]
             axis.plot(
                 values, [y + offset] * len(values), "o", color=color, markersize=8,
                 markeredgecolor="white", label=name.capitalize() if y == 0 else None,

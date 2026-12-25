@@ -1,56 +1,75 @@
 {
- "damaged": -1.888,
- "clean": 2.04,
+ "damaged": -1.893,
+ "damaged, favor the right name (%)": 1.042,
+ "clean": 1.877,
  "donors": {
   "itself": {
-   "margin": -1.888,
+   "margin": -1.893,
    "shift": 0.0,
    "interval": [
     0.0,
     0.0
    ],
-   "rescued (%)": 4.167
+   "favor the right name (%)": 1.042
   },
-  "right name, wrong slot": {
-   "margin": -0.371,
-   "shift": 1.518,
+  "both names, wrong slot": {
+   "margin": -0.561,
+   "shift": 1.332,
    "interval": [
-    1.341,
-    1.692
+    1.171,
+    1.502
    ],
-   "rescued (%)": 36.458
+   "favor the right name (%)": 22.917
   },
-  "new names, wrong slot": {
-   "margin": -1.097,
-   "shift": 0.791,
+  "no names, wrong slot": {
+   "margin": -1.232,
+   "shift": 0.661,
    "interval": [
-    0.641,
-    0.937
+    0.503,
+    0.834
    ],
-   "rescued (%)": 13.542
+   "favor the right name (%)": 11.458
   },
-  "new names, right slot": {
-   "margin": 0.9,
-   "shift": 2.788,
+  "no names, right slot": {
+   "margin": 0.597,
+   "shift": 2.49,
    "interval": [
-    2.569,
-    2.999
+    2.299,
+    2.701
    ],
-   "rescued (%)": 80.208
+   "favor the right name (%)": 76.042
   },
-  "right name, right slot": {
-   "margin": 1.667,
-   "shift": 3.555,
+  "other name, right slot": {
+   "margin": 0.521,
+   "shift": 2.414,
    "interval": [
-    3.311,
-    3.779
+    2.214,
+    2.63
    ],
-   "rescued (%)": 92.708
+   "favor the right name (%)": 69.792
+  },
+  "repeated name, right slot": {
+   "margin": 1.536,
+   "shift": 3.429,
+   "interval": [
+    3.216,
+    3.638
+   ],
+   "favor the right name (%)": 94.792
+  },
+  "both names, right slot": {
+   "margin": 1.449,
+   "shift": 3.342,
+   "interval": [
+    3.112,
+    3.563
+   ],
+   "favor the right name (%)": 93.75
   }
  },
  "other heads": {
   "sets": 40,
-  "mean shift": 0.09,
-  "largest shift": 0.464
+  "mean shift": 0.087,
+  "largest shift": 0.431
  }
 }

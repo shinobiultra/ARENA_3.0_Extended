@@ -28,6 +28,7 @@ def check_greedy_prune(prune):
 
     assert tuple(prune([a, b, c], score, 1.0)) == (b, c), "Visiting A first should leave B and C."
     assert tuple(prune([b, a, c], score, 1.0)) == (a, c), "Visiting B first should leave A and C."
+    assert tuple(prune([c, a, b], score, 1.0)) == (b, c), "Return the kept heads in sorted order."
     assert tuple(prune([c, b, a], score, 0.5)) == (a,), (
         "A score equal to the threshold should pass."
     )
@@ -59,16 +60,18 @@ def check_mixed_direction(build):
 
 def check_edge_forecast(forecast):
     slope = torch.tensor([[1.0, -2.0], [0.5, 3.0]])
-    change = torch.tensor([[2.0, 1.0], [-1.0, 1.0]])
+    changes = torch.tensor([[[2.0, 1.0], [-1.0, 1.0]], [[0.0, 1.0], [2.0, 0.0]]])
     seen = []
 
     def margin(delta):
         seen.append(delta.detach().clone())
-        return 7 + (slope * delta).sum(-1) + 10 * (delta**2).sum(-1)
+        return 7 + (slope * delta + 10 * delta**2 + 4 * delta**3).sum(-1)
 
-    predicted = forecast(margin, change)
-    assert not any(torch.equal(delta, change) for delta in seen), "You ran the edited model."
-    assert_close(predicted.detach(), torch.tensor([0.0, 2.5]), msg="Use the slope at zero shift.")
+    predicted = forecast(margin, changes)
+    assert all(not delta.any() for delta in seen), "Evaluate `margin` only at zero change."
+    assert len(seen) == 1, "One forward and one backward pass are enough for every edge."
+    expected = torch.tensor([[0.0, 2.5], [-2.0, 1.0]])
+    assert_close(predicted.detach(), expected, msg="Multiply each change by the slope at zero.")
 
 
 def check_rank_one_edit(edit):

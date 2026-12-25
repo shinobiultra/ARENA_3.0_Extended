@@ -1,8 +1,11 @@
 """Compare the five experiments with stock GPT-2, wrong answers and their saved results."""
 
+import itertools
 import json
 import re
+import statistics
 from pathlib import Path
+from textwrap import dedent
 
 import pytest
 
@@ -17,25 +20,6 @@ from . import gpt2_circuits as gpt2
 
 HERE = Path(__file__).parent
 README = (HERE / "README.md").read_text(encoding="utf-8")
-WRONG = {
-    "W21": "def patch_heads(output, donor, heads): return donor.clone()",
-    "W22": """
-def greedy_prune(order, score, threshold):
-    alone = lambda head: score(tuple(other for other in order if other != head))
-    return tuple(sorted(head for head in order if alone(head) < threshold))
-""",
-    "W23": """
-def mixed_direction(difference, gradient, output_matrix):
-    silent, active = difference / difference.norm(), gradient / gradient.norm()
-    return {"silent": silent, "active": active, "mixed": (silent + active) / 2**0.5}
-""",
-    "W24": "def edge_forecast(margin, change): return margin(change) - margin(0 * change)",
-    "W25": """
-def rank_one_edit(key, value, second_moment=None):
-    reader = key if second_moment is None else torch.linalg.solve(second_moment, key)
-    return torch.outer(reader, value)
-""",
-}
 
 
 # Exercises and notebooks
@@ -43,13 +27,31 @@ def rank_one_edit(key, value, second_moment=None):
 
 @pytest.mark.parametrize("week", build_notebooks.WEEKS)
 def test_check_accepts_the_solution_and_rejects_the_mistake(week):
-    function, _ = build_notebooks.WEEKS[week]
-    check = getattr(exercise_checks, f"check_{function.__name__}")
-    check(function)
+    name = build_notebooks.WEEKS[week][0].__name__
+    check = getattr(exercise_checks, f"check_{name}")
+    check(build_notebooks.WEEKS[week][0])
     namespace = {"torch": torch}
-    exec(WRONG[week], namespace)
+    exec(dedent(build_notebooks.BROKEN[week][0]), namespace)
     with pytest.raises(AssertionError):
-        check(namespace[function.__name__])
+        check(namespace[f"broken_{name}"])
+
+
+def test_checks_reject_mistakes_that_look_right():
+    def unsorted(order, score, threshold):
+        kept = list(order)
+        for head in order:
+            smaller = tuple(other for other in kept if other != head)
+            kept = list(smaller) if score(smaller) >= threshold else kept
+        return kept
+
+    def central_difference(margin, changes):
+        return torch.stack([margin(change / 2) - margin(-change / 2) for change in changes])
+
+    with pytest.raises(AssertionError, match="sorted"):
+        exercise_checks.check_greedy_prune(unsorted)
+    with pytest.raises(AssertionError, match="zero"):
+        exercise_checks.check_edge_forecast(central_difference)
+    exercise_checks.check_greedy_prune(lambda *args: list(gpt2.greedy_prune(*args)))
 
 
 def test_learner_cells_stop_until_they_are_solved():
@@ -72,61 +74,72 @@ def test_notebook_matches_its_sources(solved):
 
 
 def test_guide_quotes_the_saved_results():
-    data = {week: json.loads((HERE / "results" / f"{week}.json").read_text()) for week in WRONG}
-    donors, circuits = data["W21"]["donors"], data["W22"]["circuits"]
-    restored = data["W22"]["restored"]
-    transfer = sorted(row["transfer"] for row in circuits)
-    paper, new = data["W24"]["paper"]["edges"], data["W24"]["new"]["edges"]
-    mlp, sizes = data["W23"]["paper"], data["W25"]["weight change"]
+    data = {
+        week: json.loads((HERE / "results" / f"{week}.json").read_text(encoding="utf-8"))
+        for week in build_notebooks.WEEKS
+    }
+    sections = build_notebooks.sections()
 
     def signed(value, digits=2):
         return f"{value:+.{digits}f}".replace("-", "−")
 
-    quoted = {
-        "W21": [
-            *(signed(donors[name]["shift"]) for name in donors if name != "itself"),
-            signed(data["W21"]["other heads"]["largest shift"]),
-        ],
-        "W22": [
-            f"{len({tuple(row['kept']) for row in circuits})} different circuits",
-            f"from {100 * transfer[0]:.0f}% to {100 * transfer[-1]:.0f}%",
-            f"{signed(100 * restored['7.3']['transfer'], 0)} points",
-            f"{signed(100 * restored['7.3']['third template'], 0)} points",
-            *(f"{h} ({signed(100 * restored[h]['third template'], 0)})" for h in ("9.9", "7.9")),
-        ],
-        "W23": [
-            *(signed(mlp["edits"][name]["shift"]) for name in ("whole layer", "active", "mixed")),
-            signed(data["W23"]["new"]["edits"]["mixed"]["shift"]),
-            f"{mlp['active coordinate']['moved by mixed patch (natural SDs)']:.1f} of its natural",
-        ],
-        "W24": [
-            *(signed(paper["the four together"][name]) for name in ("forecast", "original model")),
-            *(signed(new["the four together"][name]) for name in ("forecast", "original model")),
-            signed(paper["8.6"]["original model"]),
-            signed(new["8.6"]["original model"]),
-            signed(new["8.3"]["original model"]),
-        ],
-        "W25": [
-            f"norm {sizes['careful edit']:.2f} against {sizes['plain edit']:.2f}",
-            *(
-                signed(max(data["W25"]["shifts"][name]["unrelated sentences"]))
-                for name in ("plain edit", "careful edit")
-            ),
-            signed(min(data["W25"]["shifts"]["patch"]["same fact, new words"]), 1),
-        ],
-    }
-    words = data["W25"]["words"]
-    for prompt in words["untouched"]:
+    def quotes(week, *texts):
+        assert not [text for text in texts if text not in sections[week]], week
+
+    rescue = data["W21"]
+    quotes("W21", *(signed(r["shift"]) for k, r in rescue["donors"].items() if k != "itself"))
+    quotes("W21", *(signed(rescue["other heads"][k]) for k in ("mean shift", "largest shift")))
+    quotes("W21", f"{rescue['clean'] - rescue['damaged']:.2f} logits lost")
+
+    pruning = data["W22"]
+    circuits = {frozenset(row["kept"]) for row in pruning["circuits"]}
+    overlap = [2 * len(a & b) / (len(a) + len(b)) for a, b in itertools.combinations(circuits, 2)]
+    transfer = sorted(100 * row["transfer"] for row in pruning["circuits"])
+    quotes("W22", f"{len(circuits)} different circuits", f"F1 is {statistics.mean(overlap):.2f}")
+    quotes("W22", f"from {transfer[0]:.0f}% to {transfer[-1]:.0f}%")
+    for head in ("9.9", "8.10", "8.6", "7.9", "7.3"):
+        worth = [signed(100 * value, 0) for value in pruning["worth"][head].values()]
+        quotes("W22", f"| {head} | {' | '.join(worth)} |")
+
+    paper, new = data["W23"]["paper"], data["W23"]["new"]
+    quotes("W23", *(signed(paper["edits"][k]["shift"]) for k in ("whole layer", "active", "mixed")))
+    quotes("W23", signed(new["edits"]["mixed"]["shift"]))
+    for result in (paper, new):
+        flipped, right = (
+            result["edits"]["mixed"]["answers flipped"],
+            result["right before the patch"],
+        )
+        quotes("W23", f"flips {flipped} of {right}")
+        assert result["edits"]["whole layer"]["answers flipped"] == 0
+
+    edges = [data["W24"][name]["edges"] for name in ("paper", "new", "third")]
+    joint = [edge["the four together"] for edge in edges]
+    for name in ("forecast", "original model"):
+        quotes("W24", "{}, {} and {}".format(*(signed(edge[name]) for edge in joint)))
+    quotes("W24", *(signed(edge["8.6"]["original model"]) for edge in edges))
+    quotes("W24", signed(edges[1]["8.3"]["original model"]))
+    four = ("7.3", "7.9", "8.6", "8.10")
+    for edge in edges:  # the guide says that the forecast ranks the four correctly
+        orders = [sorted(four, key=lambda h: edge[h][k]) for k in ("forecast", "original model")]
+        assert orders[0] == orders[1]
+
+    editing = data["W25"]
+    sizes, methods = editing["weight change"], editing["methods"]
+    quotes("W25", f"norm {sizes['careful edit']:.2f} against {sizes['plain edit']:.2f}")
+    for name, words in (("plain edit", "by {} nats"), ("careful edit", "careful one by {}")):
+        divergence = statistics.mean(methods[name]["other places in Paris"]["KL (nats)"])
+        quotes("W25", words.format(f"{divergence:.2f}"))
+    prompts = {"the edited prompt": (gpt2.FACT,), **gpt2.PROBES}
+    for group, index in (
+        *(("other places in Paris", i) for i in range(3)),
+        *(("the edited prompt", 0), ("places elsewhere", 2)),
+    ):
         cells = [
-            f"{words[name][prompt]['first'].strip()} ({words[name][prompt]['Paris']})"
+            f"{methods[name][group]['first word'][index].strip()} "
+            f"({methods[name][group]['rank of Paris'][index]})"
             for name in ("untouched", "plain edit", "careful edit")
         ]
-        quoted["W25"].append(f"| {prompt} | {' | '.join(cells)} |")
-    sections = build_notebooks.sections()
-    missing = [
-        (week, text) for week in quoted for text in quoted[week] if text not in sections[week]
-    ]
-    assert not missing
+        quotes("W25", f"| {prompts[group][index]} | {' | '.join(cells)} |")
     assert all((HERE / image).is_file() for image in re.findall(r"!\[.*?\]\((.*?)\)", README))
 
 
@@ -144,7 +157,7 @@ def model():
 @pytest.mark.parametrize("template", [gpt2.PAPER, gpt2.NEW, gpt2.THIRD])
 def test_one_token_edits_match_the_full_model(model, template):
     tokenizer, network = model
-    chosen = gpt2.items(6, seed=5)
+    (chosen,) = gpt2.deal(6, seed=5)
     batch = gpt2.Batch(chosen, template)
     donor = gpt2.Batch([gpt2.repeat_other_name(item) for item in chosen], template)
     tokens = torch.tensor([tokenizer(item.text(template)).input_ids for item in chosen])
@@ -190,19 +203,43 @@ def test_one_token_edits_match_the_full_model(model, template):
     assert (pairs[1][0] - pairs[0][0]).abs().mean() > 0.1  # the head patch does something
 
 
-def test_donors_cross_name_and_slot():
-    clean = gpt2.items(8, seed=3)
-    same = {name: [] for name in gpt2.donors(clean)}
+def test_prompt_sets_share_no_pair_of_names():
+    sets = gpt2.deal(48, 48, 48, 48, 48, seed=22)
+    pairs = [frozenset(item.names) for items in sets for item in items]
+    assert len(pairs) == len(set(pairs)) == 240
+    assert all(sum(item.slot for item in items) == 24 for items in sets)
+
+
+def test_donors_keep_exactly_what_their_names_say():
+    (clean,) = gpt2.deal(8, seed=3)
+    facts = {}
     for name, donor in gpt2.donors(clean).items():
-        for before, after in zip(clean, donor, strict=True):
-            same[name].append((before.repeated == after.repeated, before.slot == after.slot))
-    assert {name: set(facts) for name, facts in same.items()} == {
-        "itself": {(False, False)},
-        "right name, wrong slot": {(True, False)},
-        "new names, wrong slot": {(False, False)},
-        "new names, right slot": {(False, True)},
-        "right name, right slot": {(True, True)},
+        kept = {
+            (new.repeated == old.repeated, new.answer == old.answer, new.slot == old.slot)
+            for old, new in zip(clean, donor, strict=True)
+        }
+        (facts[name],) = kept  # every prompt agrees
+    # The order is repeated name, other name, slot.
+    assert facts == {
+        "itself": (False, False, False),
+        "both names, wrong slot": (True, True, False),
+        "no names, wrong slot": (False, False, False),
+        "no names, right slot": (False, False, True),
+        "other name, right slot": (False, True, True),
+        "repeated name, right slot": (True, False, True),
+        "both names, right slot": (True, True, True),
     }
+
+
+def test_repeated_pruning_leaves_no_spare_head():
+    a, b, c = (7, 0), (8, 0), (9, 0)
+
+    def score(kept):
+        # B gets in the way until C is gone, so one pass in this order keeps too much.
+        return 1.0 if set(kept) in ({a, b, c}, {a, b}, {a}) else 0.0
+
+    assert gpt2.greedy_prune([b, c, a], score, 1.0) == (a, b)
+    assert gpt2.prune_until_stable([b, c, a], score, 1.0) == (a,)
 
 
 def test_edits_reach_one_target_and_leave_the_model_intact(model):
@@ -219,7 +256,8 @@ def test_edits_reach_one_target_and_leave_the_model_intact(model):
         assert_close(fact.with_weight(change, [gpt2.FACT])[0], torch.tensor(3.0), atol=0.01, rtol=0)
         others = gpt2.PROBES["other places in Paris"]
         assert torch.equal(fact.margins(others, patch), fact.margins(others))
-        assert fact.ranking(gpt2.FACT)["first"] == " Paris"
-        with fact.changed(change):
-            assert fact.ranking(gpt2.FACT)["first"] == " Rome"
+        for weight, answer in ((torch.zeros_like(change), " Paris"), (change, " Rome")):
+            with fact.changed(weight):
+                best = fact.log_probabilities([gpt2.FACT]).argmax().item()
+            assert fact.tokenizer.decode(best) == answer
     assert torch.equal(fact.matrix.weight, original)
