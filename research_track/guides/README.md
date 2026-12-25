@@ -4,6 +4,8 @@ A model compares **9 and 23**. Beside them is a badge marked **A**. It picks A a
 
 The same questions guide the rest of the track. Is the information available to a reader? Does the model report it? Does changing it change the answer? Which training stage made that change possible?
 
+Use [twelve tests of research skills](skills.md) to choose a block. For a paper-specific comparison, try the [Anthropic](anthropic_practicum.md) or [Goodfire](goodfire_practicum.md) practicum. For a change of method, compare [conditioning, prediction sets, balancing or readout cost](course_cases.md).
+
 ## Start with one paired example
 
 1. **Eight minutes.** Open [LatentLens, Qwen2-VL, image 0000](https://bennokrojer.com/vlm_interp_demo/ablations/Qwen_Qwen2-VL-7B-Instruct/image_0000.html). Leave layer 8 selected. Guess the strongest noun for the clock face, then for the sky six squares to its right. Click row 5, column 4, then row 5, column 10, counting from zero. Compare the three readers, then try layers 0 and 24. Text neighbors can come from a different layer from the query. If the viewer is unavailable, use the [matched visual scenes](scenes.md).

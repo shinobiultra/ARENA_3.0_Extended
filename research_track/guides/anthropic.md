@@ -19,6 +19,17 @@ For a **Skim**, leave yourself one useful question. For a **Read**, predict what
 | 57–63 | 7.1–7.5 | A readout that succeeds and a believable false explanation |
 | 64–72 | 7.6, 9.3–9.5 | An audit with measured false alarms |
 
+## Test a claim before taking it to a model
+
+Use one [worked comparison](anthropic_practicum.md) in place of your weekly write-up. Write down what you expect and which control would change your mind.
+
+- [W09 · Does an induction head explain the gain?](anthropic_practicum.md#w09)
+- [W11 · Can a rotation change one optimizer step?](anthropic_practicum.md#w11)
+- [W24 · Can an exact baseline hide the wrong intervention?](anthropic_practicum.md#w24)
+- [W32 · Does reconstruction preserve the decision?](anthropic_practicum.md#w32)
+- [W35 · Which difference can a small dictionary afford?](anthropic_practicum.md#w35)
+- [W36 · Can curvature reverse the data-removal ranking?](anthropic_practicum.md#w36)
+
 ## 01–09 · Catch the copy in the act
 
 **Your first 90 minutes.** Spend 15 minutes on the induction diagram in [the framework](https://transformer-circuits.pub/2021/framework/index.html). Write `A B C A → ?` and `A B C A D A → ?`. Predict the query position, its preferred key and the value copied in each. Spend 25 minutes on [the exercises](https://transformer-circuits.pub/2021/exercises/index.html), implementing the previous-token head and a second head matching the current symbol against the previous-symbol information written at potential source positions. At the second A, the useful value lives at B. Print a four-row table of position, previous token, attention and logit contribution.
