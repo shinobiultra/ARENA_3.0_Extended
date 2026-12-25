@@ -56,13 +56,21 @@ def test_all_section_tests_pass_with_the_solutions(sol, tests_mod):
     tests_mod.test_train_tiny_ddpm(sol.train_tiny_ddpm, sol.make_schedule)
     tests_mod.test_ddpm_sample(sol.ddpm_sample, sol.make_schedule)
     tests_mod.test_ddim_sample(sol.ddim_sample, sol.make_schedule)
-    tests_mod.test_capture_cross_attention(sol.capture_cross_attention, sol.CrossAttention, sol.make_schedule)
     tests_mod.test_aggregate_maps(sol.aggregate_maps)
+    tests_mod.test_attention_on_scenes(sol.attention_on_scenes, sol.CrossAttention, sol.make_schedule, sol.q_sample)
+    tests_mod.test_lie_about_the_colour(sol.lie_about_the_colour, sol.CrossAttention, sol.make_schedule)
     tests_mod.test_mask_iou(sol.mask_iou)
     tests_mod.test_word_heatmap(sol.word_heatmap)
     tests_mod.test_colour_mask(sol.colour_mask)
     tests_mod.test_remove_word(sol.remove_word)
-    tests_mod.test_token_ablation_effect(sol.token_ablation_effect, sol.colour_mask)
+    tests_mod.test_word_status(sol.word_status)
+    tests_mod.test_points_into(sol.points_into)
+    tests_mod.test_where_maps_point(sol.where_maps_point, sol.points_into)
+    tests_mod.test_change_map(sol.change_map)
+    tests_mod.test_agreement(sol.agreement)
+    tests_mod.test_own_against_rival(sol.own_against_rival, sol.change_map, sol.agreement)
+    tests_mod.test_block_looks(sol.block_looks)
+    tests_mod.test_only_own_token(sol.only_own_token)
 
 
 # --- Wrong variants: each must fail the test of the function it breaks --------------------------------------------
@@ -121,19 +129,12 @@ def test_ddpm_sample_wrong_variants_fail(sol, tests_mod):
 
 def test_ddim_sample_wrong_variants_fail(sol, tests_mod):
     bad = lambda old, new: variant(sol, "ddim_sample", old, new)  # noqa: E731
-    assert fails(tests_mod.test_ddim_sample, bad("(1 - alpha_bar[nxt]).sqrt() * eps", "(1 - alpha_bar[nxt]).sqrt() * t.randn_like(x)"), sol.make_schedule), "fresh noise each step (eta > 0)"
-    assert fails(tests_mod.test_ddim_sample, bad('t.linspace(schedule["T"], 0, steps + 1)', 't.linspace(schedule["T"], 1, steps + 1)'), sol.make_schedule), "never reaches t = 0"
-    assert fails(tests_mod.test_ddim_sample, bad("alpha_bar[nxt].sqrt() * x0_guess", "alpha_bar[now].sqrt() * x0_guess"), sol.make_schedule), "jumps with the wrong alpha_bar"
-    assert fails(tests_mod.test_ddim_sample, bad("callback(i, now)", "pass"), sol.make_schedule), "never calls the callback"
-    assert fails(tests_mod.test_ddim_sample, bad("x0_guess = ((x - (1 - alpha_bar[now]).sqrt() * eps) / alpha_bar[now].sqrt())", "x0_guess = ((x - (1 - alpha_bar[now]).sqrt() * eps))"), sol.make_schedule), "x0 guess without dividing"
-
-
-def test_capture_wrong_variants_fail(sol, tests_mod):
-    bad = lambda old, new: variant(sol, "capture_cross_attention", old, new)  # noqa: E731
-    assert fails(tests_mod.test_capture_cross_attention, bad("layer.attn[:batch]", "layer.attn[-batch:]"), sol.CrossAttention, sol.make_schedule), "reads the no-word half"
-    assert fails(tests_mod.test_capture_cross_attention, bad(".mean(1)", ".sum(1)"), sol.CrossAttention, sol.make_schedule), "sums over heads"
-    assert fails(tests_mod.test_capture_cross_attention, bad("maps[(step, name)]", "maps[(timestep, name)]"), sol.CrossAttention, sol.make_schedule), "keys by timestep instead of step number"
-    assert fails(tests_mod.test_capture_cross_attention, bad("probs.transpose(1, 2).reshape(batch, -1, side, side)", "probs.reshape(batch, -1, side, side)"), sol.CrossAttention, sol.make_schedule), "tokens and pixels mixed up"
+    test = lambda wrong: fails(tests_mod.test_ddim_sample, wrong, sol.make_schedule)  # noqa: E731
+    assert test(bad("(1 - alpha_bar[nxt]).sqrt() * eps", "(1 - alpha_bar[nxt]).sqrt() * t.randn_like(x)")), "fresh noise each step (eta > 0)"
+    assert test(bad('t.linspace(schedule["T"], 0, steps + 1)', 't.linspace(schedule["T"], 1, steps + 1)')), "never reaches t = 0"
+    assert test(bad("alpha_bar[nxt].sqrt() * guess", "alpha_bar[now].sqrt() * guess")), "jumps with the wrong alpha_bar"
+    assert test(bad("/ alpha_bar[now].sqrt()).clamp(-1, 1)", ").clamp(-1, 1)")), "a guess without the division"
+    assert test(bad("        eps = (x - alpha_bar[now].sqrt() * guess) / (1 - alpha_bar[now]).sqrt()\n", "")), "jumps with the old noise after clipping"
 
 
 def test_aggregate_maps_wrong_variants_fail(sol, tests_mod):
@@ -163,8 +164,8 @@ def test_word_heatmap_wrong_variants_fail(sol, tests_mod):
 
 def test_colour_mask_wrong_variants_fail(sol, tests_mod):
     bad = lambda old, new: variant(sol, "colour_mask", old, new)  # noqa: E731
-    assert fails(tests_mod.test_colour_mask, bad(" & (saturation > 0.5)", "")), "pale pixels count"
-    assert fails(tests_mod.test_colour_mask, bad(" & (value > 0.35)", "")), "dark pixels count"
+    assert fails(tests_mod.test_colour_mask, bad(" & (saturation > min_saturation)", "")), "pale pixels count"
+    assert fails(tests_mod.test_colour_mask, bad(" & (value > min_value)", "")), "dark pixels count"
     assert fails(tests_mod.test_colour_mask, bad("if low < 0:", "if False:")), "red's hue does not wrap"
     assert fails(tests_mod.test_colour_mask, bad("low, high = HUE_RANGES[colour]", 'low, high = HUE_RANGES["red" if colour == "yellow" else colour]')), "yellow treated as red"
 
@@ -174,14 +175,6 @@ def test_remove_word_wrong_variants_fail(sol, tests_mod):
     assert fails(tests_mod.test_remove_word, bad("words.remove(word)  # removes the first equal element", "words = [w for w in words if w != word]")), "removes every occurrence"
     assert fails(tests_mod.test_remove_word, bad("words = prompt.split(\" \")", "words = list(prompt)")), "removes letters"
     assert fails(tests_mod.test_remove_word, bad("if word not in words:\n        return prompt", "if word not in words:\n        return prompt + ' '")), "changes the prompt when nothing matches"
-
-
-def test_token_ablation_effect_wrong_variants_fail(sol, tests_mod):
-    bad = lambda old, new: variant(sol, "token_ablation_effect", old, new)  # noqa: E731
-    assert fails(tests_mod.test_token_ablation_effect, bad("(before - after) / before if before > 0 else 0.0", "before - after"), sol.colour_mask), "an absolute count"
-    assert fails(tests_mod.test_token_ablation_effect, bad("(before - after) / before if before > 0 else 0.0", "(after - before) / before if before > 0 else 0.0"), sol.colour_mask), "the wrong sign"
-    assert fails(tests_mod.test_token_ablation_effect, bad("(before - after) / before if before > 0 else 0.0", "(before - after) / before"), sol.colour_mask), "divides by zero"
-    assert fails(tests_mod.test_token_ablation_effect, bad("colour_mask(edited, colour)", "colour_mask(edited, 'blue')"), sol.colour_mask), "the wrong colour"
 
 
 # --- Wrong solutions that an earlier version of the tests accepted -------------------------------------------------
@@ -200,12 +193,6 @@ ONCE_ACCEPTED = {  # name: (solution, old source, new source, further arguments 
     "DDPM adds noise from the global state": ("ddpm_sample", "t.randn(x.shape, device=dev, generator=generator)", "t.randn(x.shape, device=dev)", (SCHED,)),
     "DDPM returns unclamped pixels": ("ddpm_sample", "return x.clamp(-1, 1)", "return x", (SCHED,)),
     "DDIM forgets to clip its guess": ("ddim_sample", "alpha_bar[now].sqrt()).clamp(-1, 1)", "alpha_bar[now].sqrt())", (SCHED,)),
-    "DDIM calls back before the model": (
-        "ddim_sample",
-        "        eps = predict_noise(model, x, t.full((x.shape[0],), now, device=dev), colour, shape, guidance)\n        if callback is not None:\n            callback(i, now)\n",
-        "        if callback is not None:\n            callback(i, now)\n        eps = predict_noise(model, x, t.full((x.shape[0],), now, device=dev), colour, shape, guidance)\n",
-        (SCHED,),
-    ),
     "IoU divides by the maximum only": ("mask_iou", "(heatmap - low) / spread.clamp(min=1e-12)", "heatmap / high.clamp(min=1e-12)", ()),
     "word map averages the calls": ("word_heatmap", "return aggregate_maps(maps, size)[0, 0]", "return aggregate_maps(maps, size)[0, 0] / len(maps)", ()),
 }
@@ -217,3 +204,96 @@ def test_once_accepted_wrong_solutions_now_fail(sol, tests_mod, name):
     test = getattr(tests_mod, "test_" + ("cross_attention" if function == CROSS else function))
     with pytest.raises(AssertionError):
         test(variant(sol, function, old, new), *(getattr(sol, e) for e in extra))
+
+
+# --- The comparisons and controls of Parts 3 to 5 ------------------------------------------------------------------
+
+COMPARISONS = {  # name: (solution, old source, new source, further arguments of its test)
+    "scenes: tokens and cells mixed up": ("attention_on_scenes", "shares.transpose(1, 2).reshape(", "shares.reshape(", (CROSS, SCHED, "q_sample")),
+    "scenes: heads summed": ("attention_on_scenes", "layer.attn.mean(dim=1)", "layer.attn.sum(dim=1)", (CROSS, SCHED, "q_sample")),
+    "scenes: clean pictures": ("attention_on_scenes", 'model(q_sample(scenes, steps, noise, schedule["alpha_bar"].to(scenes.device)), steps', "model(scenes, steps", (CROSS, SCHED, "q_sample")),
+    "scenes: noise from the global state": ("attention_on_scenes", "device=scenes.device, generator=generator)", "device=scenes.device)", (CROSS, SCHED, "q_sample")),
+    "lie: the false colour may be true": ("lie_about_the_colour", "t.randint(1, 4,", "t.randint(0, 4,", (CROSS, SCHED)),
+    "lie: always the next colour": ("lie_about_the_colour", "t.randint(1, 4,", "t.randint(1, 2,", (CROSS, SCHED)),
+    "lie: different noise for the two prompts": ("lie_about_the_colour", "manual_seed(seed + step)", "manual_seed(seed + step + int(word[0]))", (CROSS, SCHED)),
+    "lie: the shape word's map": ("lie_about_the_colour", "same_noise)[:, 1]", "same_noise)[:, 2]", (CROSS, SCHED)),
+    "lie: not averaged over the layers": ("lie_about_the_colour", "total / (len(steps) * n_layers)", "total / len(steps)", (CROSS, SCHED)),
+    "status: no unclear cases": ("word_status", '"unclear" if utils', '"missing" if utils', ()),
+    "status: the lenient mask decides": ("word_status", "colour_mask(picture, colour))", "colour_mask(picture, colour, min_saturation=0.3, min_value=0.1))", ()),
+    "status: pixels instead of cells": ("word_status", "utils.shrink(colour_mask(picture, colour))", "colour_mask(picture, colour)", ()),
+    "peak: no smoothing": ("points_into", "F.avg_pool2d(heatmap[None, None], kernel_size=5, stride=1, padding=2, count_include_pad=False)", "heatmap", ()),
+    "peak: zeros beyond the border": ("points_into", ", count_include_pad=False", "", ()),
+    "peak: the lowest cell": ("points_into", "smooth.argmax()", "smooth.argmin()", ()),
+    "point: missing words aim at their own empty mask": ("where_maps_point", "target = word.rival.mask", "target = word.mask", ("points_into",)),
+    "point: unclear rivals count": ("where_maps_point", ' and word.rival.status == "drawn"', "", ("points_into",)),
+    "point: the control may share the prompt": ("where_maps_point", " and w.prompt != word.prompt", "", ("points_into",)),
+    "point: the control may share the seed": ("where_maps_point", " and w.seed != word.seed", "", ("points_into",)),
+    "point: the control is another colour": ("where_maps_point", "w.colour == word.colour", "w.colour != word.colour", ("points_into",)),
+    "point: shares summed over the tables": ("where_maps_point", " / utils.N_TABLES", "", ("points_into",)),
+    "change: signed differences": ("change_map", "(after - before).abs()", "(after - before)", ()),
+    "change: absolute value after the channels": ("change_map", "(after - before).abs().mean(dim=-1)", "(after - before).mean(dim=-1).abs()", ()),
+    "change: summed over the channels": ("change_map", ".mean(dim=-1)", ".sum(dim=-1)", ()),
+    "change: net colour area": ("change_map", "(after - before).abs().mean(dim=-1)", "(after.mean(-1) - before.mean(-1)).mean().abs().expand(before.shape[:2])", ()),
+    "agreement: means not removed": ("agreement", "heatmap - heatmap.mean(), change - change.mean()", "heatmap, change", ()),
+    "agreement: a covariance": ("agreement", "(a * b).sum() / norms", "(a * b).mean()", ()),
+    "agreement: nan for a constant map": ("agreement", " if norms > 1e-12 else 0.0", "", ()),
+    "rival: the word's own map twice": ("own_against_rival", "agreement(word.rival.heatmap, change)", "agreement(word.heatmap, change)", ("change_map", "agreement")),
+    "rival: the noun's map": ("own_against_rival", "agreement(word.rival.heatmap, change)", "agreement(word.noun_heatmap, change)", ("change_map", "agreement")),
+    "rival: the rival's change": ("own_against_rival", "after[word.key]", "after.get(word.rival.key, after[word.key])", ("change_map", "agreement")),
+    "rival: the difference the wrong way round": ("own_against_rival", 'row["own"] - row["rival"]', 'row["rival"] - row["own"]', ("change_map", "agreement")),
+    "rival: the control may share the seed": ("own_against_rival", " and w.seed != word.seed", "", ("change_map", "agreement")),
+    "rival: the mask of the rival": ("own_against_rival", "word.mask.float()", "word.rival.mask.float()", ("change_map", "agreement")),
+    "rival: the control may share the prompt": ("own_against_rival", " and w.prompt != word.prompt", "", ("change_map", "agreement")),
+    "block: zero after the softmax": ("block_looks", "blocked = scores.clone()\n    blocked[..., positions] = -float(\"inf\")\n    return blocked.softmax(dim=-1)", "shares = scores.softmax(dim=-1)\n    shares[..., positions] = 0\n    return shares", ()),
+    "block: scores set to zero": ("block_looks", '-float("inf")', "0.0", ()),
+    "block: changes its input": ("block_looks", "scores.clone()", "scores", ()),
+    "block: blocks cells": ("block_looks", "blocked[..., positions] =", "blocked[:, positions] =", ()),
+    "own token: the others keep what they know": ("only_own_token", "without[:position], full[position : position + 1], without[position:-1]", "full[:position], full[position : position + 1], full[position + 1:]", ()),
+    "own token: replaces instead of inserting": ("only_own_token", "without[position:-1]", "without[position + 1:]", ()),
+    "own token: one place too early": ("only_own_token", "without[:position], full[position : position + 1], without[position:-1]", "without[:position - 1], full[position : position + 1], without[position - 1:-1]", ()),
+}
+
+
+@pytest.mark.parametrize("name", COMPARISONS)
+def test_wrong_comparisons_and_controls_fail(sol, tests_mod, name):
+    function, old, new, extra = COMPARISONS[name]
+    wrong = variant(sol, function, old, new)
+    assert fails(getattr(tests_mod, "test_" + function), wrong, *(getattr(sol, e) for e in extra))
+
+
+def test_correct_solutions_written_differently_pass(sol, tests_mod):
+    def block_looks(scores, positions):
+        shares = scores.softmax(-1).clone()
+        shares[..., positions] = 0
+        return shares / shares.sum(-1, keepdim=True)
+
+    def agreement(heatmap, change):
+        if heatmap.std() == 0 or change.std() == 0:
+            return 0.0
+        return t.corrcoef(t.stack([heatmap.flatten(), change.flatten()]))[0, 1].item()
+
+    def change_map(before, after, size=64):
+        side = before.shape[0] // size
+        return (after - before).abs().mean(-1).unfold(0, side, side).unfold(1, side, side).mean((-1, -2))
+
+    def only_own_token(full, without, position):
+        out = t.empty_like(full)
+        out[:position], out[position], out[position + 1 :] = without[:position], full[position], without[position : len(full) - 1]
+        return out
+
+    def points_into(heatmap, mask):
+        best, place = -float("inf"), None
+        for row in range(64):
+            for col in range(64):
+                value = heatmap[max(row - 2, 0) : row + 3, max(col - 2, 0) : col + 3].mean().item()
+                if value > best:
+                    best, place = value, (row, col)
+        return bool(mask[place])
+
+    tests_mod.test_block_looks(block_looks)
+    tests_mod.test_agreement(agreement)
+    tests_mod.test_change_map(change_map)
+    tests_mod.test_only_own_token(only_own_token)
+    tests_mod.test_points_into(points_into)
+    tests_mod.test_where_maps_point(sol.where_maps_point, points_into)
+    tests_mod.test_own_against_rival(sol.own_against_rival, change_map, agreement)

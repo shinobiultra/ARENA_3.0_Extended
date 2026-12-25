@@ -22,7 +22,7 @@ def _passed(name: str) -> None:
 
 
 # ----------------------------------------------------------------------------------------------------------------
-# Part 1: noising, loss, attention, training, sampling
+# Part 2: noising, loss, attention, training, sampling
 # ----------------------------------------------------------------------------------------------------------------
 
 
@@ -267,15 +267,10 @@ def test_ddim_sample(ddim_sample: Callable, make_schedule: Callable):
 
     ddim_sample(counting, colour, shape, schedule, steps=10, guidance=1.0, generator=t.Generator().manual_seed(0))
     assert len(calls) == 10 and calls[0] == 1000 and calls == sorted(calls, reverse=True), f"10 steps from t = 1000 downward, got {calls}"
-    seen = []
-    ddim_sample(model, colour, shape, schedule, steps=10, guidance=1.0, generator=t.Generator().manual_seed(0), callback=lambda step, ti: seen.append((step, ti)))
-    assert [s for s, _ in seen] == list(range(10)) and [ti for _, ti in seen] == calls, "call callback(step, timestep) after each model call"
     calls.clear()
-    in_time = []
-    ddim_sample(counting, colour, shape, schedule, steps=4, guidance=1.0, generator=t.Generator().manual_seed(0), callback=lambda step, ti: in_time.append(len(calls) == step + 1))
+    ddim_sample(counting, colour, shape, schedule, steps=4, guidance=1.0, generator=t.Generator().manual_seed(0))
     assert calls == [1000, 750, 500, 250], f"4 steps are four evenly spaced timesteps from 1000, got {calls}"
-    assert all(in_time), "call callback(step, timestep) right after the model call of that step, not before it"
-    # The guessed clean picture is clipped: with a model that sees no noise at all the first guess would otherwise be enormous.
+    # A model that sees no noise at all: its first guess is enormous and must be clipped, and then the noise must be worked out again.
     entering = []
 
     def sees_no_noise(xt, tt, c, s):
@@ -283,7 +278,13 @@ def test_ddim_sample(ddim_sample: Callable, make_schedule: Callable):
         return t.zeros_like(xt)
 
     ddim_sample(sees_no_noise, colour, shape, schedule, steps=10, guidance=1.0, generator=t.Generator().manual_seed(0))
-    assert float(entering[1].abs().max()) <= float(schedule["alpha_bar"][900].sqrt()) + 1e-4, "clip the guess of the clean image to [-1, 1] before you re-noise it"
+    ab, x = schedule["alpha_bar"], entering[0]
+    guess = (x / ab[1000].sqrt()).clamp(-1, 1)
+    old_noise = ab[900].sqrt() * guess
+    corrected = old_noise + (1 - ab[900]).sqrt() * (x - ab[1000].sqrt() * guess) / (1 - ab[1000]).sqrt()
+    assert float((entering[1] - corrected).abs().max()) < 0.5 or float(entering[1].abs().max()) <= 1.01 * float(old_noise.abs().max()), "clip the guess of the clean image to [-1, 1]"
+    assert not t.allclose(entering[1], old_noise, atol=1e-4), "after clipping, work out the noise again, so that guess and noise still add up to x_t (step 3)"
+    t.testing.assert_close(entering[1], corrected, atol=1e-4, rtol=1e-3)
     # eta = 0 is deterministic: the generator only draws the starting noise, so nothing else (e.g. the global RNG) may enter.
     imperfect = lambda xt, tt, c, s: 0.7 * model(xt, tt, c, s)  # noqa: E731
     t.manual_seed(5)
@@ -308,41 +309,76 @@ def test_ddim_sample(ddim_sample: Callable, make_schedule: Callable):
 
 
 # ----------------------------------------------------------------------------------------------------------------
-# Part 2: attention against ground truth
+# Part 3: heat maps on scenes with known masks
 # ----------------------------------------------------------------------------------------------------------------
 
 
-def test_capture_cross_attention(capture_cross_attention: Callable, CrossAttention: type, make_schedule: Callable):
+def test_attention_on_scenes(attention_on_scenes: Callable, CrossAttention: type, make_schedule: Callable, q_sample: Callable):
     t.manual_seed(0)
     model = utils.TinyUNet(CrossAttention).eval()
     schedule = make_schedule(1000)
-    colour, shape = t.tensor([0, 1, 2]), t.tensor([0, 1, 2])
-    images, maps = capture_cross_attention(model, colour, shape, schedule, steps=4, guidance=3.0, generator=t.Generator().manual_seed(0))
-    assert images.shape == (3, 3, 32, 32)
-    layers = list(model.cross_attention_layers())
-    assert len(maps) == 4 * len(layers), f"expected one map per (step, layer) = {4 * len(layers)}, got {len(maps)}"
-    assert set(maps) == {(s, name) for s in range(4) for name in layers}, "keys are (step, layer_name)"
-    resolution = {"attn_down2": 16, "attn_down3": 8, "attn_mid": 8, "attn_up3": 8, "attn_up2": 16}
-    for (step, name), m in maps.items():
-        assert m.shape == (3, 3, resolution[name], resolution[name]), f"{name}: expected [batch, tokens, h, w], got {tuple(m.shape)}"
-        t.testing.assert_close(m.sum(1), t.ones(3, resolution[name], resolution[name]), atol=1e-4, rtol=0)
-    # The first step sees the same noise whatever the guidance, so the prompt branch's maps must agree: this
-    # catches taking the 'no word' half of the doubled batch.
-    _, plain = capture_cross_attention(model, colour, shape, schedule, steps=4, guidance=1.0, generator=t.Generator().manual_seed(0))
-    for name in layers:
-        t.testing.assert_close(maps[(0, name)], plain[(0, name)], atol=1e-5, rtol=1e-4)
-    # At the first step the model reads pure noise from the generator, so we can ask it directly.
-    start = t.randn(3, 3, 32, 32, generator=t.Generator().manual_seed(0))
+    scenes, _, colour, shape = utils.make_scenes(3, t.Generator().manual_seed(0))
+
+    def run(c=colour, s=shape, step=300, seed=1):
+        return attention_on_scenes(model, scenes, c, s, step, schedule, t.Generator().manual_seed(seed))
+
+    maps = run()
+    assert maps.shape == (3, 3, 32, 32), f"expected [batch, 3 words, 32, 32], got {tuple(maps.shape)}"
+    assert not maps.requires_grad
+    # Every cell shares out 1 in each of the five layers, and enlarging a map of ones gives ones.
+    t.testing.assert_close(maps.sum(1), t.full((3, 32, 32), 5.0), atol=1e-3, rtol=0, msg=lambda m: f"add up all five layers; in each, a cell's shares sum to 1 over the words. {m}")
+    # The same call by hand.
+    noise = t.randn(scenes.shape, generator=t.Generator().manual_seed(1))
+    steps = t.full((3,), 300)
     with t.no_grad():
-        model(start, t.full((3,), 1000), colour, shape)
-    for name, layer in model.cross_attention_layers().items():
-        side = resolution[name]
-        direct = layer.attn.mean(1).transpose(1, 2).reshape(3, 3, side, side)
-        t.testing.assert_close(maps[(0, name)], direct, atol=1e-4, rtol=1e-3, msg=lambda m, name=name: f"{name}: average over all the heads. {m}")
-    # And the maps depend on the prompt.
-    _, other = capture_cross_attention(model, t.tensor([3, 3, 3]), t.tensor([2, 2, 2]), schedule, steps=4, guidance=1.0, generator=t.Generator().manual_seed(0))
-    assert not t.allclose(maps[(0, "attn_down3")], other[(0, "attn_down3")])
-    _passed("test_capture_cross_attention")
+        model(q_sample(scenes, steps, noise, schedule["alpha_bar"]), steps, colour, shape)
+    by_hand = t.zeros(3, 3, 32, 32)
+    for layer in model.cross_attention_layers().values():
+        side = math.isqrt(layer.attn.shape[2])
+        for word in range(3):
+            square = layer.attn[..., word].mean(1).reshape(3, 1, side, side)
+            by_hand[:, word] += F.interpolate(square, size=(32, 32), mode="bilinear", align_corners=False)[:, 0]
+    t.testing.assert_close(maps, by_hand, atol=1e-4, rtol=1e-3)
+    t.testing.assert_close(run(), maps, msg="the same generator seed must give the same maps")
+    assert not t.allclose(run(step=900), maps, atol=1e-4), "`step` has no effect"
+    assert not t.allclose(run(c=(colour + 1) % 4), maps, atol=1e-4), "`colour` has no effect"
+    assert not t.allclose(run(s=(shape + 1) % 3), maps, atol=1e-4), "`shape` has no effect"
+    _passed("test_attention_on_scenes")
+
+
+def test_lie_about_the_colour(lie_about_the_colour: Callable, CrossAttention: type, make_schedule: Callable):
+    t.manual_seed(0)
+    model = utils.TinyUNet(CrossAttention).eval()
+    schedule = make_schedule(1000)
+    scenes, _, colour, shape = utils.make_scenes(40, t.Generator().manual_seed(0))
+    seen = []
+    hook = model.register_forward_pre_hook(lambda module, args: seen.append([a.clone() for a in args]))
+    false_colour, true_maps, false_maps = lie_about_the_colour(model, scenes, colour, shape, schedule, steps=(200, 600), seed=1)
+    hook.remove()
+    assert false_colour.shape == (40,) and not bool((false_colour == colour).any()), "a false colour is never the true one"
+    assert bool(((false_colour >= 0) & (false_colour < 4)).all()), "the four colours have the ids 0 to 3; 4 is the 'no word' id"
+    assert len(((false_colour - colour) % 4).unique()) == 3, "each of the three other colours should come up"
+    assert true_maps.shape == false_maps.shape == (40, 32, 32), "return [batch, 32, 32] maps of the colour word"
+    runs = {}
+    for x, step, c, s in seen:
+        assert t.equal(s, shape), "the shape word stays true in both prompts"
+        assert t.equal(c, colour) or t.equal(c, false_colour), "every run uses the true colours or the false ones"
+        runs[int(step[0]), "true" if t.equal(c, colour) else "false"] = x
+    assert set(runs) == {(step, which) for step in (200, 600) for which in ("true", "false")}, f"run both prompts at every noise level, got {sorted(runs)}"
+    for step in (200, 600):
+        assert t.equal(runs[step, "true"], runs[step, "false"]), "the two prompts must see the same noisy scenes, otherwise more than the word differs"
+    # The same maps by hand, from the noisy scenes that the model was shown.
+    for which, words, maps in (("true", colour, true_maps), ("false", false_colour, false_maps)):
+        by_hand = t.zeros(40, 32, 32)
+        for step in (200, 600):
+            with t.no_grad():
+                model(runs[step, which], t.full((40,), step), words, shape)
+            for layer in model.cross_attention_layers().values():
+                side = math.isqrt(layer.attn.shape[2])
+                square = layer.attn[..., 1].mean(1).reshape(40, 1, side, side)
+                by_hand += F.interpolate(square, size=(32, 32), mode="bilinear", align_corners=False)[:, 0]
+        t.testing.assert_close(maps, by_hand / (2 * 5), atol=1e-4, rtol=1e-3, msg=lambda m: f"average over the noise levels and the five layers. {m}")
+    _passed("test_lie_about_the_colour")
 
 
 def test_aggregate_maps(aggregate_maps: Callable):
@@ -393,7 +429,7 @@ def test_mask_iou(mask_iou: Callable):
 
 
 # ----------------------------------------------------------------------------------------------------------------
-# Part 3: Stable Diffusion heat maps, colour masks and token removal
+# Parts 1, 4 and 5: Stable Diffusion's heat maps, colour masks, and taking words away
 # ----------------------------------------------------------------------------------------------------------------
 
 
@@ -453,6 +489,8 @@ def test_colour_mask(colour_mask: Callable):
             f"{name}: wrong pixels {(got != wanted).nonzero().tolist()[:6]} "
             "(a mask needs the hue, a minimum saturation to exclude pale pixels and a minimum value to exclude dark ones; red's hue wraps around 0 degrees)"
         )
+    lenient = colour_mask(image, "red", min_saturation=0.25, min_value=0.1)
+    assert t.equal(lenient, blocks(0, 1, 2, 3)), "`min_saturation` and `min_value` are arguments: lower limits must let pale and dark reds in"
     white = t.ones(4, 4, 3)
     assert not any(bool(colour_mask(white, c).any()) for c in expect), "white is no colour"
     try:
@@ -475,20 +513,213 @@ def test_remove_word(remove_word: Callable):
     _passed("test_remove_word")
 
 
-def test_token_ablation_effect(token_ablation_effect: Callable, colour_mask: Callable):
-    original = t.ones(8, 8, 3)
-    original[:4, :4] = t.tensor([1.0, 0.0, 0.0])  # 16 red pixels
-    original[4:, 4:] = t.tensor([0.0, 0.0, 1.0])  # 16 blue pixels
-    half = original.clone()
-    half[:2, :4] = 1.0  # half the red is gone
-    gone = original.clone()
-    gone[:4, :4] = 1.0
-    grew = original.clone()
-    grew[4:, :4] = t.tensor([1.0, 0.0, 0.0])
-    assert abs(token_ablation_effect(original, original, "red")) < 1e-9
-    assert abs(token_ablation_effect(original, half, "red") - 0.5) < 1e-9, "the effect is the share of the original colour that disappeared"
-    assert abs(token_ablation_effect(original, gone, "red") - 1.0) < 1e-9
-    assert abs(token_ablation_effect(original, gone, "blue")) < 1e-9, "only the named colour counts"
-    assert token_ablation_effect(original, grew, "red") < 0, "more of the colour afterwards gives a negative effect"
-    assert token_ablation_effect(t.ones(8, 8, 3), original, "red") == 0.0, "no colour to lose: the effect is 0, not a division by zero"
-    _passed("test_token_ablation_effect")
+def test_word_status(word_status: Callable):
+    def picture(*patches):  # patches of (rows, columns, colour) on light grey
+        image = t.full((512, 512, 3), 0.8)
+        for rows, columns, colour in patches:
+            image[rows, columns] = t.tensor(colour)
+        return image
+
+    left, corner = slice(0, 256), slice(0, 48)  # 48 x 48 pixels are 6 x 6 cells: 0.88% of the picture
+    green, dark_green, pale_green = (0.1, 0.8, 0.1), (0.0, 0.2, 0.02), (0.5, 0.85, 0.5)
+    assert word_status(picture((left, left, green)), "green") == "drawn"
+    assert word_status(picture((left, left, green)), "red") == "missing"
+    assert word_status(picture((corner, corner, green)), "green") == "drawn", "0.88% of the cells is above MIN_SHARE = 0.5%"
+    tiny = slice(0, 32)  # 4 x 4 cells: 0.39%
+    assert word_status(picture((tiny, tiny, green)), "green") == "missing", "0.39% of the cells is below MIN_SHARE, by both masks"
+    assert word_status(picture((left, left, dark_green)), "green") == "unclear", "dark green passes only the lenient mask (min_value=0.1)"
+    assert word_status(picture((left, left, pale_green)), "green") == "unclear", "pale green passes only the lenient mask (min_saturation=0.3)"
+    assert word_status(picture((corner, corner, dark_green), (left, slice(256, 512), green)), "green") == "drawn"
+    # A pattern of thin green lines: 1% of the pixels, but no cell of the 64 x 64 grid is mostly green.
+    lines = picture()
+    lines[::100, :] = t.tensor(green)
+    assert word_status(lines, "green") == "missing", "decide on the 64 x 64 grid (utils.shrink), not on the pixels"
+    _passed("test_word_status")
+
+
+def test_points_into(points_into: Callable):
+    mask = t.zeros(64, 64, dtype=t.bool)
+    mask[10:20, 30:40] = True
+    heat = t.zeros(64, 64)
+    heat[12:18, 32:38] = 1.0
+    assert points_into(heat, mask) is True, "return a bool: True if the smoothed peak lies in the mask"
+    assert points_into(heat, mask.T) is False
+    spike = heat.clone()
+    spike[50, 50] = 3.0  # a single noisy cell: 3 / 25 after smoothing, against 1 on the patch
+    assert points_into(spike, mask) is True, "smooth the map over 5 x 5 cells before you take the maximum"
+    assert points_into(heat + 100, mask) is True, "a constant offset must not matter: at the border, average only over cells that exist"
+    corner = t.zeros(64, 64)
+    corner[:3, :3] = 1.0
+    in_corner = t.zeros(64, 64, dtype=t.bool)
+    in_corner[:3, :3] = True
+    rival_patch = corner.clone()
+    rival_patch[40:45, 40:45] = 0.6  # average 0.6 inside; the corner averages 1.0 over the 9 cells that exist, and 0.36 with zero padding
+    assert points_into(rival_patch, in_corner) is True, "at the border, average only over the neighbours that exist (no zeros from the padding)"
+    assert points_into(-heat, mask) is False
+    _passed("test_points_into")
+
+
+def _fake_words() -> list[utils.ColourWord]:
+    """Eight pictures with two colour words each, and maps and masks whose answers we know."""
+
+    def spot(row: int, col: int, height: float = 1.0) -> t.Tensor:
+        heat = t.zeros(64, 64)
+        heat[row : row + 8, col : col + 8] = height
+        return heat
+
+    top_left, bottom_right, top_right, bottom_left, middle = (4, 4), (40, 40), (4, 40), (40, 4), (28, 28)
+    generator = t.Generator().manual_seed(0)
+    # prompt, seed, status 1, status 2, place of map 1, of map 2, of mask 1, of mask 2
+    table = [
+        ("a red ball next to a blue cube, x", 0, "drawn", "missing", top_left, top_left, top_left, None),
+        ("a red ball next to a blue cube, x", 1, "drawn", "drawn", top_left, bottom_right, top_left, bottom_right),
+        ("a red ball next to a green cube, x", 0, "missing", "unclear", middle, top_left, None, None),
+        ("a blue ball next to a red cube, x", 1, "missing", "drawn", top_right, bottom_left, None, top_right),
+        ("a green ball next to a blue cube, x", 1, "drawn", "missing", middle, top_right, top_left, None),
+        ("a yellow ball next to a green cube, x", 0, "unclear", "drawn", top_left, top_right, None, top_right),
+        ("a yellow ball next to a green cube, x", 1, "missing", "drawn", bottom_left, top_left, None, bottom_left),
+        ("a blue ball next to a yellow cube, x", 0, "drawn", "unclear", top_right, top_left, top_right, None),
+    ]
+    words = []
+    for number, (prompt, seed, status1, status2, map1, map2, mask1, mask2) in enumerate(table, start=1):
+        text = prompt.replace(",", "").split()
+        picture = t.rand(512, 512, 3, generator=generator)
+        pair = [
+            utils.ColourWord(
+                prompt=prompt, seed=seed, colour=text[i], noun=text[i + 1], position=i + 1, picture=picture, status=status,
+                heatmap=spot(*place, height=32.0 * number), noun_heatmap=spot(*middle), mask=spot(*(mask or (0, 0))).bool() & (mask is not None),
+            )
+            for i, status, place, mask in ((1, status1, map1, mask1), (6, status2, map2, mask2))
+        ]
+        pair[0].rival, pair[1].rival = pair[1], pair[0]
+        words += pair
+    return words
+
+
+def test_where_maps_point(where_maps_point: Callable, points_into: Callable):
+    frame = where_maps_point(_fake_words())
+    columns = ["prompt", "seed", "colour", "status", "own map", "other pictures", "highest share"]
+    assert set(columns) <= set(frame.columns), f"expected the columns {columns}, got {list(frame.columns)}"
+    # colour, seed, status, own map in the target, share of the other pictures' maps in the target (worked out by hand)
+    expected = [
+        ("red", 0, "drawn", True, 0.0),  # the one red word with another prompt and another seed points to the bottom left
+        ("blue", 0, "missing", True, 0.0),  # target: the red ball, top left. Two other blue maps, both top right
+        ("red", 1, "drawn", True, 0.0),
+        ("blue", 1, "drawn", True, 0.0),
+        ("blue", 1, "missing", True, 0.5),  # target: the red cube, top right. Other blue maps: top left and top right
+        ("red", 1, "drawn", False, 0.0),
+        ("green", 1, "drawn", False, 0.5),  # other green maps: top left (an unclear word, but its map counts) and top right
+        ("blue", 1, "missing", False, 0.5),  # target: the green ball, top left. Other blue maps: top left and top right
+        ("green", 0, "drawn", True, 0.0),
+        ("yellow", 1, "missing", True, 0.0),
+        ("green", 1, "drawn", False, 0.0),
+        ("blue", 0, "drawn", True, 2 / 3),  # other blue maps: bottom right, top right, top right
+    ]
+    assert len(frame) == len(expected), (
+        f"expected {len(expected)} rows, got {len(frame)}: skip unclear words, and missing words whose rival was not drawn either"
+    )
+    for (_, row), (colour, seed, status, own, others) in zip(frame.iterrows(), expected):
+        name = f'"{colour}" ({status}, seed {seed}) in {row["prompt"]!r}'
+        assert (row["colour"], row["seed"], row["status"]) == (colour, seed, status), f"one row per judged word, in the order of the list: expected {name}"
+        assert bool(row["own map"]) == own, f"{name}: `own map` should be {own} (drawn words aim at their own mask, missing words at the rival's)"
+        assert abs(float(row["other pictures"]) - others) < 1e-6, (
+            f"{name}: `other pictures` should be {others:.2f}, got {float(row['other pictures']):.2f} (same colour, another prompt, another seed, any status)"
+        )
+    shares = [32.0 * n / utils.N_TABLES for n in (1, 1, 2, 2, 4, 4, 5, 5, 6, 7, 7, 8)]
+    assert all(abs(a - b) < 1e-6 for a, b in zip(frame["highest share"], shares)), "`highest share` is the map's maximum divided by utils.N_TABLES"
+    _passed("test_where_maps_point")
+
+
+def test_change_map(change_map: Callable):
+    before = t.zeros(128, 128, 3)
+    after = before.clone()
+    after[:32, 32:64] = t.tensor([0.9, 0.0, 0.0])
+    out = change_map(before, after, size=4)
+    expected = t.zeros(4, 4)
+    expected[0, 1] = 0.3  # one of three channels changed by 0.9
+    t.testing.assert_close(out, expected)
+    t.testing.assert_close(change_map(after, before, size=4), expected, msg="a loss counts as much as a gain: take absolute values")
+    swap = before.clone()
+    swap[:32, :32] = t.tensor([0.6, -0.6, 0.0])
+    assert abs(float(change_map(before, swap, size=4)[0, 0]) - 0.4) < 1e-4, "take the absolute value before you average over the channels"
+    checker = before.clone()
+    checker[::2, :32] = 0.5
+    checker[1::2, :32] = -0.5
+    assert abs(float(change_map(before, checker, size=4)[0, 0]) - 0.5) < 1e-4, "take the absolute value before you average over the pixels of a cell"
+    assert change_map(t.rand(512, 512, 3), t.rand(512, 512, 3)).shape == (64, 64)
+    # The red ball that jumps: the red area is unchanged, the change map sees both places.
+    left, right = t.ones(128, 128, 3), t.ones(128, 128, 3)
+    left[32:64, :32] = right[32:64, 96:] = t.tensor([1.0, 0.0, 0.0])
+    moved = change_map(left, right, size=4)
+    assert float(moved[1, 0]) > 0.5 and float(moved[1, 3]) > 0.5 and float(moved.sum()) < 1.4
+    _passed("test_change_map")
+
+
+def test_agreement(agreement: Callable):
+    generator = t.Generator().manual_seed(0)
+    a, b = t.rand(64, 64, generator=generator), t.rand(64, 64, generator=generator)
+    b = b + 0.5 * a
+    reference = float(t.corrcoef(t.stack([a.flatten(), b.flatten()]))[0, 1])
+    assert isinstance(agreement(a, b), float), "return a float"
+    assert abs(agreement(a, b) - reference) < 1e-4, f"expected the Pearson correlation {reference:.4f}, got {agreement(a, b):.4f}"
+    assert abs(agreement(a, 3 * a + 7) - 1) < 1e-4 and abs(agreement(a, -a) + 1) < 1e-4
+    assert abs(agreement(a.T, b) - agreement(a, b)) > 0.05, "compare the maps cell by cell"
+    assert agreement(t.ones(8, 8), t.rand(8, 8)) == 0.0 and agreement(t.rand(8, 8), t.zeros(8, 8)) == 0.0, "a constant map agrees with nothing: return 0"
+    _passed("test_agreement")
+
+
+def test_own_against_rival(own_against_rival: Callable, change_map: Callable, agreement: Callable):
+    words = _fake_words()
+    words = [w for w in words if any(o.colour == w.colour and o.seed != w.seed and o.prompt != w.prompt for o in words)]
+    generator = t.Generator().manual_seed(1)
+    after = {}
+    for i, word in enumerate(words):  # each deletion changes the upper or the lower part of the picture a little
+        noise = 0.2 * t.rand(512, 512, 3, generator=generator)
+        noise[: 64 * (1 + i % 5)] = 0
+        after[word.key] = (word.picture + noise).clamp(0, 1)
+    frame = own_against_rival(words, after)
+    columns = ["prompt", "seed", "colour", "status", "own", "rival", "other pictures", "colour mask", "own - rival"]
+    assert set(columns) <= set(frame.columns), f"expected the columns {columns}, got {list(frame.columns)}"
+    assert len(frame) == len(words), f"one row per word: expected {len(words)}, got {len(frame)}"
+    for word, (_, row) in zip(words, frame.iterrows()):
+        change = change_map(word.picture, after[word.key])
+        assert (row["prompt"], row["seed"], row["colour"], row["status"]) == (word.prompt, word.seed, word.colour, word.status), "keep the order of the list"
+        others = [agreement(w.heatmap, change) for w in words if w.colour == word.colour and w.seed != word.seed and w.prompt != word.prompt]
+        expected = {
+            "own": agreement(word.heatmap, change),
+            "rival": agreement(word.rival.heatmap, change),
+            "other pictures": sum(others) / len(others),
+            "colour mask": agreement(word.mask.float(), change),
+        }
+        for column, value in expected.items():
+            assert abs(row[column] - value) < 1e-4, f"{word}: `{column}` should be {value:.3f}, got {row[column]:.3f}"
+        assert abs(row["own - rival"] - (row["own"] - row["rival"])) < 1e-6, "`own - rival` is the difference within the row"
+    _passed("test_own_against_rival")
+
+
+def test_block_looks(block_looks: Callable):
+    scores = t.randn(2, 5, 7, generator=t.Generator().manual_seed(0)) * 3
+    before = scores.clone()
+    shares = block_looks(scores, [2, 4])
+    assert t.equal(scores, before), "don't change `scores` itself: work on a copy"
+    assert shares.shape == scores.shape
+    assert bool((shares[..., [2, 4]] == 0).all()), "nobody may look at the blocked tokens"
+    t.testing.assert_close(shares.sum(-1), t.ones(2, 5), msg=lambda m: f"each cell's remaining shares must add up to 1. {m}")
+    plain = scores.softmax(-1)
+    plain[..., [2, 4]] = 0
+    t.testing.assert_close(shares, plain / plain.sum(-1, keepdim=True), msg=lambda m: f"the other tokens keep their proportions. {m}")
+    t.testing.assert_close(block_looks(scores, []), scores.softmax(-1), msg="with nothing blocked, this is the ordinary softmax")
+    _passed("test_block_looks")
+
+
+def test_only_own_token(only_own_token: Callable):
+    # Vectors we can recognise: `full` holds 0, 1, ..., 76 and `without` 100, 101, ..., 176.
+    full, without = t.arange(77.0)[:, None].repeat(1, 4), 100 + t.arange(77.0)[:, None].repeat(1, 4)
+    for position in (2, 7):
+        out = only_own_token(full, without, position)
+        assert out.shape == (77, 4), f"expected one vector for each of the 77 positions, got {tuple(out.shape)}"
+        wanted = [*range(100, 100 + position), position, *range(100 + position, 176)]
+        assert out[:, 0].tolist() == wanted, (
+            f"position {position}: expected the word's own vector at its place and, behind it, the vectors of `without` one place further back; got {out[:12, 0].tolist()}..."
+        )
+    _passed("test_only_own_token")

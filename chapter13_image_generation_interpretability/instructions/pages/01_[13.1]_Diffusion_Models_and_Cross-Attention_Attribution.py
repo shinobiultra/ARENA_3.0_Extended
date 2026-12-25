@@ -12,11 +12,12 @@ import streamlit_antd_components as sac
 #     ...
 # ]
 metadata = [
-    {'title': 'Diffusion from scratch', 'icon': '1-circle-fill', 'subtitle': '(28%)'},
-    {'title': 'Attention against ground truth', 'icon': '2-circle-fill', 'subtitle': '(18%)'},
-    {'title': 'DAAM on Stable Diffusion', 'icon': '3-circle-fill', 'subtitle': '(20%)'},
-    {'title': 'Correlation versus cause', 'icon': '4-circle-fill', 'subtitle': '(12%)'},
-    {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': '(17%)'},
+    {'title': 'A map for every word', 'icon': '1-circle-fill', 'subtitle': '(12%)'},
+    {'title': 'Build the thing the maps come from', 'icon': '2-circle-fill', 'subtitle': '(28%)'},
+    {'title': 'Lie to a small model', 'icon': '3-circle-fill', 'subtitle': '(15%)'},
+    {'title': 'Words without an object', 'icon': '4-circle-fill', 'subtitle': '(13%)'},
+    {'title': 'Take the word away', 'icon': '5-circle-fill', 'subtitle': '(17%)'},
+    {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': '(10%)'},
     {'title': 'Bonus', 'icon': 'star', 'subtitle': '(5%)'},
 ]
 chapter_name = 'chapter13_image_generation_interpretability'

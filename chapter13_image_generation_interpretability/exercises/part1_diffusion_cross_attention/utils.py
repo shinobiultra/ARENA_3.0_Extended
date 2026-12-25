@@ -1,14 +1,15 @@
 """Plumbing for [13.1] Diffusion Models and Cross-Attention Attribution: the toy scenes, the tiny UNet, Stable Diffusion
-loading and capture, the studies that run your functions, and plots.
+loading and capture, the loops that draw many pictures, and plots.
 
-The methods the lesson teaches (the noising step, the loss, the samplers, cross-attention, aggregation, IoU, colour masks)
-are written by you in the notebook. This module only runs them: the study functions take a `learner` namespace holding your
-functions and call them.
+The methods the lesson teaches (noising, loss, samplers, cross-attention, heat maps, masks, the comparisons and their controls)
+are written by you in the notebook. Where a loop in here needs one of them, it takes your function as an argument.
 """
 
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
+from dataclasses import dataclass
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -71,12 +72,6 @@ def palette_pixels(images: t.Tensor, colour: t.Tensor, tolerance: float = 0.35) 
     distance = ((x[:, None] - PALETTE.to(x.device)[None, :, :, None, None]) ** 2).sum(2).sqrt()
     nearest = t.where(distance.min(1).values < tolerance, distance.argmin(1), t.full_like(distance[:, 0], -1, dtype=t.long))
     return nearest == colour.view(-1, 1, 1)
-
-
-def distractor_pixels(images: t.Tensor, tolerance: float = 0.12) -> t.Tensor:
-    """Boolean [n, 32, 32]: the grey pixels of generated images (what the unnamed object looks like)."""
-    x = (images + 1) / 2
-    return ((x - GREY_OBJECT) ** 2).sum(1).sqrt() < tolerance
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -216,7 +211,7 @@ SD_ID = "stable-diffusion-v1-5/stable-diffusion-v1-5"
 SD_REVISION = "451f4fe16113bff5a5d2269ed5ad43b0592e9a14"
 SD_STEPS = 20
 SD_GUIDANCE = 7.5
-KEPT_TOKENS = 24  # we keep the first 24 of the 77 key positions: the start token, the prompt words, the end token and padding
+KEPT_TOKENS = 24  # we keep the first 24 of the 77 token positions: the start token, the prompt, the end token and some padding
 
 
 def rgb_to_hsv(rgb: t.Tensor) -> tuple[t.Tensor, t.Tensor, t.Tensor]:
@@ -231,51 +226,52 @@ def rgb_to_hsv(rgb: t.Tensor) -> tuple[t.Tensor, t.Tensor, t.Tensor]:
 
 
 class CrossAttentionStore:
-    """Holds what the capture processors see: for every cross-attention call, the prompt branch's attention.
+    """What the capture processors share: the attention tables they recorded, and which tokens nobody may look at.
 
-    `calls` is a list of (layer name, denoising step, attention [queries, KEPT_TOKENS]) with the heads already averaged.
+    `calls` is a list of (layer name, denoising step, table [cells, KEPT_TOKENS]) for the picture drawn last, averaged over the heads.
     """
 
     def __init__(self):
-        self.calls: list[tuple[str, int, t.Tensor]] = []
+        self.batch: list[list[tuple[str, int, t.Tensor]]] = [[]]  # one list of calls per picture that was drawn together
         self.step = 0
         self.active = True
+        self.blocked: list[list[int]] = []  # token positions, one list per picture
+        self.block_looks: Callable | None = None  # your function: (scores [heads, cells, tokens], positions) -> shares
 
-    def clear(self) -> None:
-        self.calls.clear()
-        self.step = 0
+    @property
+    def calls(self) -> list[tuple[str, int, t.Tensor]]:
+        return self.batch[-1]
 
     def layer_names(self) -> list[str]:
-        seen: dict[str, None] = {}
-        for name, _, _ in self.calls:
-            seen.setdefault(name, None)
-        return list(seen)
+        return list(dict.fromkeys(name for name, _, _ in self.calls))
 
-    def attention(self, steps: range | None = None, blocks: tuple[str, ...] | None = None) -> list[t.Tensor]:
-        """The captured [queries, tokens] maps, optionally only some denoising steps or only some UNet blocks."""
-        return [
-            a for name, step, a in self.calls
-            if (steps is None or step in steps) and (blocks is None or any(b in name for b in blocks))
-        ]
+    def tables(self) -> list[t.Tensor]:
+        """Every recorded [cells, tokens] table of the picture drawn last, over all layers and steps."""
+        return [table for _, _, table in self.calls]
 
 
 class CaptureProcessor:
-    """A diffusers attention processor that does ordinary cross-attention and also records the attention probabilities."""
+    """A diffusers attention processor that does ordinary cross-attention, records the shares, and can block tokens."""
 
     def __init__(self, name: str, store: CrossAttentionStore):
         self.name, self.store = name, store
 
     def __call__(self, attn, hidden_states, encoder_hidden_states=None, attention_mask=None, temb=None, *args, **kwargs):
-        batch, queries, _ = hidden_states.shape
-        context = hidden_states if encoder_hidden_states is None else encoder_hidden_states
+        cells, pictures = hidden_states.shape[1], hidden_states.shape[0] // 2  # the guided batch is [no prompt, prompt]
         query = attn.head_to_batch_dim(attn.to_q(hidden_states))
-        key = attn.head_to_batch_dim(attn.to_k(context))
-        value = attn.head_to_batch_dim(attn.to_v(context))
-        probs = attn.get_attention_scores(query, key, None)  # [batch * heads, queries, 77]
+        key = attn.head_to_batch_dim(attn.to_k(encoder_hidden_states))
+        value = attn.head_to_batch_dim(attn.to_v(encoder_hidden_states))
+        shares = attn.get_attention_scores(query, key, None)  # [2 * pictures * heads, cells, 77]
+        with_prompt = shares[pictures * attn.heads :].view(pictures, attn.heads, cells, -1)  # a view: writing to it changes `shares`
+        for i, positions in enumerate(self.store.blocked):
+            if positions:  # redo this picture's softmax with your function
+                rows = slice((pictures + i) * attn.heads, (pictures + i + 1) * attn.heads)
+                scores = t.bmm(query[rows].float(), key[rows].float().transpose(1, 2)) * attn.scale
+                with_prompt[i] = self.store.block_looks(scores, positions).to(shares.dtype)
         if self.store.active:
-            prompt_branch = probs.view(batch, attn.heads, queries, -1)[-1]  # the guided batch is [no prompt, prompt]
-            self.store.calls.append((self.name, self.store.step, prompt_branch.mean(0)[:, :KEPT_TOKENS].float().cpu()))
-        out = attn.batch_to_head_dim(t.bmm(probs, value))
+            for calls, table in zip(self.store.batch, with_prompt.mean(1)[..., :KEPT_TOKENS].float().cpu()):
+                calls.append((self.name, self.store.step, table))
+        out = attn.batch_to_head_dim(t.bmm(shares, value))
         return attn.to_out[1](attn.to_out[0](out))
 
 
@@ -291,31 +287,54 @@ def load_sd15(device: str | t.device = "cuda"):
     pipe.scheduler = DDIMScheduler.from_config(pipe.scheduler.config)
     pipe.set_progress_bar_config(disable=True)
     store = CrossAttentionStore()
-    processors = {
+    pipe.unet.set_attn_processor({
         name: CaptureProcessor(name, store) if name.endswith("attn2.processor") else AttnProcessor2_0()
         for name in pipe.unet.attn_processors
-    }
-    pipe.unet.set_attn_processor(processors)
+    })
     return pipe, store
 
 
-def generate(pipe, store: CrossAttentionStore, prompt: str, seed: int, capture: bool = True, guidance: float = SD_GUIDANCE):
-    """One 512 x 512 image of `prompt` from a fixed seed, capturing the cross-attention of all layers and steps if asked."""
-    store.clear()
-    store.active = capture
+@t.no_grad()
+def embed(pipe, prompt: str) -> t.Tensor:
+    """What the UNet gets to see of a prompt: the text encoder's output for its 77 token positions, [77, 768]."""
+    ids = pipe.tokenizer(prompt, padding="max_length", max_length=77, truncation=True, return_tensors="pt").input_ids
+    return pipe.text_encoder(ids.to(pipe.device))[0][0]
+
+
+def generate(
+    pipe, store: CrossAttentionStore, prompt: str, seed: int, capture: bool = True, blocked: list[int] | None = None,
+    embedding: t.Tensor | None = None,
+):
+    """One 512 x 512 picture of `prompt` from a fixed seed.
+
+    `capture` records the cross-attention of all layers and steps in `store`. `blocked` lists token positions that no cell
+    may look at. `embedding` ([77, 768]) replaces the text encoder's output for the prompt.
+    """
+    return generate_batch(pipe, store, [dict(prompt=prompt, seed=seed, blocked=blocked, embedding=embedding)], capture)[0]
+
+
+def generate_batch(pipe, store: CrossAttentionStore, jobs: list[dict], capture: bool) -> list:
+    """Several pictures at once, each from its own seed. A job holds the arguments of `generate`."""
+    store.batch, store.step = [[] for _ in jobs], 0
+    store.active, store.blocked = capture, [list(job.get("blocked") or []) for job in jobs]
 
     def count_step(pipeline, i, timestep, kwargs):
         store.step = i + 1
         return kwargs
 
-    generator = t.Generator("cuda" if pipe.device.type == "cuda" else "cpu").manual_seed(seed)
-    return pipe(
-        prompt, num_inference_steps=SD_STEPS, guidance_scale=guidance, generator=generator, callback_on_step_end=count_step
-    ).images[0]
+    device = "cuda" if pipe.device.type == "cuda" else "cpu"
+    vectors = [embed(pipe, job["prompt"]) if job.get("embedding") is None else job["embedding"] for job in jobs]
+    try:
+        return pipe(
+            prompt_embeds=t.stack(vectors), negative_prompt_embeds=embed(pipe, "").expand(len(jobs), -1, -1), guidance_scale=SD_GUIDANCE,
+            num_inference_steps=SD_STEPS, generator=[t.Generator(device).manual_seed(job["seed"]) for job in jobs], callback_on_step_end=count_step,
+        ).images
+    finally:
+        store.blocked = []
 
 
 def token_positions(pipe, prompt: str, word: str) -> list[int]:
-    """Key positions (start token = 0) of every occurrence of `word` in the prompt, as the CLIP tokenizer splits it."""
+    """Token positions (start token = 0) of every occurrence of `word` in the prompt, as the CLIP tokenizer splits it."""
     tokens = pipe.tokenizer.tokenize(prompt)
     pieces = pipe.tokenizer.tokenize(word)
     return [
@@ -324,14 +343,14 @@ def token_positions(pipe, prompt: str, word: str) -> list[int]:
 
 
 # ---------------------------------------------------------------------------------------------------------------
-# The Stable Diffusion study: prompts, generation with capture, scoring
+# Many pictures: the prompts, and one record per colour word
 # ---------------------------------------------------------------------------------------------------------------
 
 PROMPT_TEMPLATE = "a {c1} {o1} next to a {c2} {o2}, simple flat illustration on a white background"
-THREE_OBJECT_TEMPLATE = "a {c1} ball, a {c2} cube and a {c3} cone, simple flat illustration on a white background"
 SD_COLOURS = ("red", "green", "blue", "yellow")
-MASK_SIZE = 64  # masks and heat maps are compared at 64 x 64 (the finest cross-attention resolution)
-MIN_MASK_FRACTION = 0.005  # a colour counts as drawn only if it fills at least this share of the picture
+N_TABLES = 320  # 16 cross-attention layers x 20 steps: how many tables a heat map adds up
+BATCH = 4  # pictures drawn at once
+MAP_SIZE = 64  # masks and heat maps are compared at 64 x 64 (the finest cross-attention resolution)
 
 
 def sd_prompts() -> list[dict]:
@@ -344,166 +363,84 @@ def sd_prompts() -> list[dict]:
     return prompts
 
 
-def three_object_prompts() -> list[dict]:
-    """Twenty prompts that name three differently coloured objects (a ball, a cube and a cone)."""
-    triples = [(a, b, c) for a in SD_COLOURS for b in SD_COLOURS for c in SD_COLOURS if len({a, b, c}) == 3]
-    return [
-        dict(colours=tr, objects=("ball", "cube", "cone"), prompt=THREE_OBJECT_TEMPLATE.format(c1=tr[0], c2=tr[1], c3=tr[2]))
-        for tr in triples
-    ]
+def to_pixels(image) -> t.Tensor:
+    """A PIL picture as [height, width, 3] in [0, 1]."""
+    return t.tensor(np.asarray(image)).float() / 255
 
 
-class Generation:
-    """One generated image with the attention captured while drawing it (stored as float16 to save memory)."""
+def shrink(mask: t.Tensor, size: int = MAP_SIZE) -> t.Tensor:
+    """A boolean [512, 512] mask as a boolean [size, size] mask: a cell is on if more than half of its pixels are."""
+    return F.avg_pool2d(mask[None, None].float(), mask.shape[-1] // size)[0, 0] > 0.5
 
-    def __init__(self, spec: dict, seed: int, image, calls):
-        self.spec, self.seed, self.image = spec, seed, image
-        self.calls = [(name, step, a.half()) for name, step, a in calls]
-        self.pixels = t.tensor(np.asarray(image)).float() / 255  # [512, 512, 3] in [0, 1]
+
+@dataclass
+class ColourWord:
+    """One colour word of one picture. `rival` is the other colour word of the same prompt."""
+
+    prompt: str
+    seed: int
+    colour: str  # the word
+    noun: str  # the object it describes
+    position: int  # its token position (start token = 0)
+    picture: t.Tensor  # [512, 512, 3] in [0, 1]
+    status: str  # what your `word_status` says about the picture
+    heatmap: t.Tensor  # [64, 64], the word's map
+    noun_heatmap: t.Tensor
+    mask: t.Tensor  # [64, 64], the cells that have the word's colour
+    rival: ColourWord | None = None
 
     @property
-    def prompt(self) -> str:
-        return self.spec["prompt"]
+    def key(self) -> tuple[str, int, str]:
+        return self.prompt, self.seed, self.colour
 
-    def attention(self, steps: range | None = None, blocks: tuple[str, ...] | None = None) -> list[t.Tensor]:
-        return [
-            a for name, step, a in self.calls
-            if (steps is None or step in steps) and (blocks is None or any(b in name for b in blocks))
-        ]
+    def __repr__(self) -> str:
+        return f"ColourWord({self.colour!r} in {self.prompt.split(',')[0]!r}, seed {self.seed}: {self.status})"
 
 
-def generate_all(pipe, store, specs: list[dict], seeds: tuple[int, ...], capture: bool = True, guidance: float = SD_GUIDANCE, desc: str = "generating"):
-    """Generate every (prompt, seed) pair; keeps the captured attention for each image when `capture` is true."""
+def draw_colour_words(
+    pipe, store: CrossAttentionStore, specs: list[dict], seeds: tuple[int, ...], word_heatmap: Callable, colour_mask: Callable,
+    word_status: Callable,
+) -> list[ColourWord]:
+    """Draw every (prompt, seed) pair, apply your functions, and return two linked records per picture, one for each colour word."""
     from tqdm.auto import tqdm
 
-    out = []
-    for spec in tqdm(specs, desc=desc):
-        for seed in seeds:
-            image = generate(pipe, store, spec["prompt"], seed, capture=capture, guidance=guidance)
-            out.append(Generation(spec, seed, image, store.calls if capture else []))
-    return out
+    words = []
+    jobs = [dict(spec, seed=seed) for seed in seeds for spec in specs]
+    for start in tqdm(range(0, len(jobs), BATCH), desc=f"batches of {BATCH} pictures"):
+        batch = jobs[start : start + BATCH]
+        for job, image, calls in zip(batch, generate_batch(pipe, store, batch, capture=True), store.batch):
+            picture, tables = to_pixels(image), [table for _, _, table in calls]
+            pair = []
+            for colour, noun in zip(job["colours"], job["objects"]):
+                position, noun_position = (token_positions(pipe, job["prompt"], w) for w in (colour, noun))
+                pair.append(ColourWord(
+                    job["prompt"], job["seed"], colour, noun, position[0], picture, word_status(picture, colour),
+                    word_heatmap(tables, position, MAP_SIZE), word_heatmap(tables, noun_position, MAP_SIZE), shrink(colour_mask(picture, colour)),
+                ))
+            pair[0].rival, pair[1].rival = pair[1], pair[0]
+            words += pair
+    return words
 
 
-def generate_null(pipe, store, gens: list[Generation]) -> dict[tuple[str, int], Generation]:
-    """Draw each image's seed again from an empty prompt, capturing attention: the "no prompt" control. Keyed by (original prompt, seed)."""
+def redraw(pipe, store: CrossAttentionStore, words: list[ColourWord], change: Callable, desc: str) -> dict[tuple, t.Tensor]:
+    """Draw every word's picture again from its own seed after `change(word)`, a dict of arguments for `generate`. Keyed by `word.key`."""
     from tqdm.auto import tqdm
 
-    out = {}
-    for gen in tqdm(gens, desc="empty-prompt controls"):
-        image = generate(pipe, store, "", gen.seed)
-        out[(gen.prompt, gen.seed)] = Generation(dict(gen.spec, prompt=""), gen.seed, image, store.calls)
-    return out
+    after = {}
+    for start in tqdm(range(0, len(words), BATCH), desc=desc):
+        batch = words[start : start + BATCH]
+        images = generate_batch(pipe, store, [dict(prompt=word.prompt, seed=word.seed) | change(word) for word in batch], capture=False)
+        after |= {word.key: to_pixels(image) for word, image in zip(batch, images)}
+    return after
 
 
-def run_ablations(learner, pipe, store, gens: list[Generation], function_word: str = "a", guidance: float = SD_GUIDANCE, control: bool = True):
-    """Redraw each image from the same seed with one word removed, and measure how much of each named colour disappears.
-
-    Edits: each colour word of the prompt (one at a time), and the first occurrence of `function_word` (a control edit that names no
-    colour). One row per (image, colour, edit); only colours that were drawn in the original image are scored.
-    """
-    import pandas as pd
-    from tqdm.auto import tqdm
-
-    rows = []
-    for gen in tqdm(gens, desc="removing words"):
-        drawn = [learner.colour_mask(gen.pixels, c).float().mean() >= MIN_MASK_FRACTION for c in gen.spec["colours"]]
-        edits = [(f"colour word {k}", gen.spec["colours"][k]) for k in range(len(gen.spec["colours"]))] + ([("function word", function_word)] if control else [])
-        for edit, word in edits:
-            edited = t.tensor(np.asarray(generate(pipe, store, learner.remove_word(gen.prompt, word), gen.seed, capture=False, guidance=guidance))).float() / 255
-            for k, colour in enumerate(gen.spec["colours"]):
-                if not drawn[k] or (edit.startswith("colour word") and edit != f"colour word {k}"):
-                    continue
-                rows.append(dict(prompt=gen.prompt, seed=gen.seed, slot=k, colour=colour, edit="colour word" if edit.startswith("colour") else "function word",
-                                 effect=float(learner.token_ablation_effect(gen.pixels, edited, colour))))
-    return pd.DataFrame(rows)
-
-
-def downsample_mask(mask: t.Tensor, size: int = MASK_SIZE) -> t.Tensor:
-    """A boolean [512, 512] mask as a boolean [size, size] mask: a cell is on if more than half of its pixels are."""
-    factor = mask.shape[-1] // size
-    return F.avg_pool2d(mask[None, None].float(), factor)[0, 0] > 0.5
-
-
-def colour_masks(learner, gen: Generation) -> list[t.Tensor]:
-    """The [64, 64] mask of each named colour in a generated image, using your `colour_mask`."""
-    return [downsample_mask(learner.colour_mask(gen.pixels, c)) for c in gen.spec["colours"]]
-
-
-def prompt_words(spec: dict) -> list[tuple[str, str]]:
-    """(word, role) for each named colour and object, in prompt order."""
-    n = len(spec["colours"])
-    return [(w, r) for k in range(n) for w, r in ((spec["colours"][k], f"colour {k}"), (spec["objects"][k], f"object {k}"))]
-
-
-def daam_heatmap(learner, pipe, gen: Generation, word: str, steps: range | None = None, blocks: tuple[str, ...] | None = None, size: int = MASK_SIZE) -> t.Tensor:
-    """The heat map of one word of the prompt: your `word_heatmap` over the captured calls (all of them unless restricted)."""
-    positions = token_positions(pipe, gen.prompt, word)
-    return learner.word_heatmap([a.float() for a in gen.attention(steps, blocks)], positions, size)
-
-
-def score_daam(
-    learner, pipe, gens: list[Generation], null_gens: dict[tuple[str, int], Generation] | None = None,
-    steps: range | None = None, blocks: tuple[str, ...] | None = None, threshold: float = 0.5, kinds: tuple[str, ...] | None = None,
-):
-    """Score every word of every image against the mask of the colour it names (or sits next to).
-
-    One row per (image, object slot, kind): `colour` (the colour word's map against that colour's mask), `object` (the object word's
-    map against the same mask), `function` (the word "a" against it), `shuffled` (the colour word's map against the same colour's mask in the
-    next image that drew it) and `null` (the map at the colour word's position when the same seed is drawn from an empty prompt).
-    Only colours that fill at least MIN_MASK_FRACTION of the picture count as drawn.
-    """
-    import pandas as pd
-
-    masks = [colour_masks(learner, g) for g in gens]
-    nulls = null_gens or {}
-    rows = []
-    for i, gen in enumerate(gens):
-        function_map = daam_heatmap(learner, pipe, gen, "a", steps, blocks) if kinds is None else None
-        for k, (colour, obj) in enumerate(zip(gen.spec["colours"], gen.spec["objects"])):
-            mask = masks[i][k]
-            if mask.float().mean() < MIN_MASK_FRACTION:
-                continue
-            maps = {"colour": daam_heatmap(learner, pipe, gen, colour, steps, blocks)}
-            if kinds is None:
-                maps |= {"object": daam_heatmap(learner, pipe, gen, obj, steps, blocks), "function": function_map}
-            # the shuffled control pairs this map with the same colour's mask in the next image that drew that colour at this slot
-            others = list(range(i + 1, len(gens))) + list(range(i))
-            partner = next(
-                (j for j in others if gens[j].spec["colours"][k] == colour and gens[j].prompt != gen.prompt and masks[j][k].float().mean() >= MIN_MASK_FRACTION),
-                None,
-            )
-            if partner is not None and kinds is None:
-                maps["shuffled"] = maps["colour"]
-            null = nulls.get((gen.spec["prompt"], gen.seed))
-            if null is not None and kinds is None:
-                positions = token_positions(pipe, gen.prompt, colour)
-                maps["null"] = learner.word_heatmap([a.float() for a in null.attention(steps, blocks)], positions, MASK_SIZE)
-            for kind, heat in maps.items():
-                if kinds is not None and kind not in kinds:
-                    continue
-                target = masks[partner][k] if kind == "shuffled" else mask
-                iou = float(learner.mask_iou(heat[None], target[None], threshold)[0])
-                rows.append(dict(prompt=gen.prompt, seed=gen.seed, slot=k, colour=colour, kind=kind, iou=iou, mask_fraction=float(mask.float().mean())))
-    return pd.DataFrame(rows)
-
-
-def bootstrap_mean(values, n: int = 2000, seed: int = 0) -> tuple[float, float, float]:
-    """Mean and a 95% bootstrap interval over the values."""
-    v = np.asarray(values, dtype=float)
+def bootstrap_by_prompt(frame, column: str, n: int = 2000, seed: int = 0) -> tuple[float, float, float]:
+    """Mean of `column` and a 95% bootstrap interval that resamples whole prompts, not rows: rows of one prompt are not independent."""
+    groups = [part[column].dropna().to_numpy(dtype=float) for _, part in frame.groupby("prompt")]
+    groups = [g for g in groups if len(g)]
     rng = np.random.default_rng(seed)
-    means = v[rng.integers(0, len(v), (n, len(v)))].mean(1)
-    return float(v.mean()), float(np.percentile(means, 2.5)), float(np.percentile(means, 97.5))
-
-
-def summarise(frame, group: str = "kind", value: str = "iou"):
-    """Mean, 95% bootstrap interval and count of `value` for each level of `group`."""
-    import pandas as pd
-
-    rows = []
-    for level, part in frame.groupby(group, sort=False):
-        mean, low, high = bootstrap_mean(part[value])
-        rows.append({group: level, "mean": round(mean, 3), "low": round(low, 3), "high": round(high, 3), "n": len(part)})
-    return pd.DataFrame(rows).set_index(group)
+    means = [np.concatenate([groups[i] for i in rng.integers(0, len(groups), len(groups))]).mean() for _ in range(n)]
+    return float(np.concatenate(groups).mean()), float(np.percentile(means, 2.5)), float(np.percentile(means, 97.5))
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -531,30 +468,6 @@ def plot_sampler_comparison(drawn: dict[str, t.Tensor], colour: t.Tensor, shape:
     return fig
 
 
-def plot_toy_maps(images: t.Tensor, heat: t.Tensor, named: t.Tensor, distractor: t.Tensor, usable: t.Tensor, n: int = 6):
-    """Generated picture, then the colour, shape and start-token heat maps (with the named object's outline) for the first n usable images."""
-    index = usable.nonzero().flatten()[:n].tolist()
-    rows = [("picture", None), ("colour word", 1), ("shape word", 2), ("start token", 0)]
-    fig, axes = plt.subplots(len(rows), len(index), figsize=(len(index) * 1.8, len(rows) * 1.9), squeeze=False)
-    for col, i in enumerate(index):
-        for row, (label, token) in enumerate(rows):
-            ax = axes[row, col]
-            if token is None:
-                ax.imshow(to_image(images[i]))
-            else:
-                h = heat[i, token].cpu()
-                ax.imshow((h - h.min()) / (h.max() - h.min() + 1e-9), cmap="viridis", vmin=0, vmax=1)
-                ax.contour(named[i].cpu().float(), levels=[0.5], colors="white", linewidths=1.2)
-                ax.contour(distractor[i].cpu().float(), levels=[0.5], colors="red", linewidths=1.2, linestyles="--")
-            ax.set_xticks([])
-            ax.set_yticks([])
-            if col == 0:
-                ax.set_ylabel(label, fontsize=9)
-    fig.suptitle("Toy heat maps (aggregated over steps and layers); white outline = the named object, red dashes = the distractor")
-    plt.tight_layout()
-    return fig
-
-
 def overlay(ax, pixels: t.Tensor, heat: t.Tensor, title: str = "") -> None:
     """A picture with a heat map drawn over it (the map rescaled to 0-1)."""
     ax.imshow(pixels.numpy())
@@ -564,92 +477,110 @@ def overlay(ax, pixels: t.Tensor, heat: t.Tensor, title: str = "") -> None:
     ax.axis("off")
 
 
-def plot_daam_examples(learner, pipe, gens: list[Generation]):
-    """For each generation: the picture, then the heat maps of its two colour words and of the word "a"."""
-    fig, axes = plt.subplots(len(gens), 4, figsize=(11, 2.8 * len(gens)), squeeze=False)
-    for row, gen in enumerate(gens):
-        axes[row, 0].imshow(gen.pixels.numpy())
-        axes[row, 0].set_title(gen.prompt.split(",")[0], fontsize=9)
-        axes[row, 0].axis("off")
-        for col, word in enumerate([gen.spec["colours"][0], gen.spec["colours"][1], "a"], start=1):
-            overlay(axes[row, col], gen.pixels, daam_heatmap(learner, pipe, gen, word), f'"{word}"')
-    plt.tight_layout()
-    return fig
+def show_single_maps(picture, store: CrossAttentionStore, words: dict[str, list[int]], steps: tuple[int, ...] = (1, 10, 19)):
+    """The picture, and single (layer, step) attention squares of each word, before anything is averaged.
 
-
-def plot_opener(gen: Generation, heat: t.Tensor, edited: t.Tensor, word: str):
-    """The picture, the heat map of `word` over it, and the same seed with that word removed."""
-    fig, axes = plt.subplots(1, 3, figsize=(11, 3.9))
-    axes[0].imshow(gen.pixels.numpy())
-    axes[0].set_title(gen.prompt.split(",")[0], fontsize=10)
-    axes[0].axis("off")
-    overlay(axes[1], gen.pixels, heat, f'heat map of "{word}"')
-    axes[2].imshow(edited.numpy())
-    axes[2].set_title(f'same seed, "{word}" removed', fontsize=10)
-    axes[2].axis("off")
-    plt.tight_layout()
-    return fig
-
-
-def _bars(ax, labels, means, lows, highs, colours):
-    x = np.arange(len(labels))
-    ax.bar(x, means, color=colours, width=0.7)
-    ax.errorbar(x, means, yerr=[np.array(means) - np.array(lows), np.array(highs) - np.array(means)], fmt="none", ecolor="black", capsize=3, lw=1)
-    ax.set_xticks(x, labels, rotation=25, ha="right", fontsize=8)
-
-
-def plot_signature(toy: dict[str, np.ndarray], sd, removal: dict[str, float] | None = None):
-    """The signature figure: heat-map IoU against ground truth with its controls, for the toy (left) and Stable Diffusion (right).
-
-    `toy` maps a label to the per-image IoUs; `sd` is `summarise(...)` of the scored rows (index: kind); `removal` maps a kind to the
-    share of the colour that disappears when that word is removed (shown as a diamond).
+    One row per word: a 64 x 64, a 16 x 16 and the 8 x 8 layer at each of `steps`. Every square is stretched to its own range.
     """
-    fig, axes = plt.subplots(1, 2, figsize=(13, 4.3), constrained_layout=True, gridspec_kw={"width_ratios": [6, 5]})
-    labels = list(toy)
-    stats = [bootstrap_mean(v) for v in toy.values()]
-    is_control = ["(control)" in k for k in labels]
-    _bars(axes[0], [k.replace(" (control)", "") for k in labels], [s[0] for s in stats], [s[1] for s in stats], [s[2] for s in stats], [GREY if c else BLUE for c in is_control])
-    axes[0].set(ylim=(0, 1), ylabel="IoU with the mask", title="Tiny model, against exact object masks")
-    kinds = [k for k in ("colour", "object", "function", "shuffled", "null") if k in sd.index]
-    names = {"colour": "colour word", "object": "object word", "function": 'function word "a"', "shuffled": "shuffled maps", "null": "null prompt"}
-    _bars(axes[1], [names[k] for k in kinds], [sd.loc[k, "mean"] for k in kinds], [sd.loc[k, "low"] for k in kinds], [sd.loc[k, "high"] for k in kinds],
-          [BLUE if k in ("colour", "object") else GREY for k in kinds])
-    axes[1].set(ylim=(0, 1), title="Stable Diffusion 1.5, against colour masks")
-    if removal:
-        xs = [kinds.index(k) for k in removal if k in kinds]
-        axes[1].scatter(xs, [removal[kinds[x]] for x in xs], marker="D", color=ORANGE, zorder=5, label="colour removed when the word is deleted")
-        axes[1].legend(loc="upper right", fontsize=8)
-    fig.suptitle("Does the word point at its pixels? Blue: the named word. Grey: controls that should fail. Bars: 95% bootstrap intervals.", fontsize=11)
+    names = store.layer_names()
+    shown = [("64 x 64 layer", names[-1]), ("16 x 16 layer", next(n for n in names if "up_blocks.1" in n)), ("8 x 8 layer", next(n for n in names if "mid" in n))]
+    tables = {(name, step): a for name, step, a in store.calls}
+    columns = 1 + len(shown) * len(steps)
+    fig, axes = plt.subplots(len(words), columns, figsize=(1.45 * columns, 1.75 * len(words)), squeeze=False)
+    for row, (word, positions) in enumerate(words.items()):
+        axes[row, 0].imshow(picture)
+        axes[row, 0].set_title("picture" if row == 0 else "", fontsize=8)
+        axes[row, 0].set_ylabel(f'"{word}"', fontsize=10)
+        for col, (step, (label, name)) in enumerate(((s, x) for s in steps for x in shown), start=1):
+            table = tables[(name, step)][:, positions].sum(-1)
+            side = math.isqrt(len(table))
+            axes[row, col].imshow(table.reshape(side, side), cmap="inferno")
+            if row == 0:
+                axes[row, col].set_title(f"step {step + 1}\n{label}", fontsize=8)
+        for ax in axes[row]:
+            ax.set_xticks([])
+            ax.set_yticks([])
+    plt.tight_layout()
     return fig
 
 
-def show_word_maps(learner, pipe, store, prompt: str, seed: int = 0, max_words: int = 12):
-    """Generate one image of `prompt` and draw the DAAM heat map of every distinct word on top of it (about 2 seconds)."""
-    gen = Generation(dict(prompt=prompt, colours=(), objects=()), seed, generate(pipe, store, prompt, seed), store.calls)
+def _bare(ax) -> None:
+    ax.set_xticks([])
+    ax.set_yticks([])
+
+
+def show_word_maps(pipe, store: CrossAttentionStore, word_heatmap: Callable, prompt: str, seed: int = 0, max_words: int = 15):
+    """Draw one picture of `prompt`, and lay the heat map of every distinct word over it."""
+    pixels = to_pixels(generate(pipe, store, prompt, seed))
     words = list(dict.fromkeys(prompt.replace(",", " ").split()))[:max_words]
-    columns = 4
+    columns = 5
     rows = math.ceil((len(words) + 1) / columns)
-    fig, axes = plt.subplots(rows, columns, figsize=(columns * 2.6, rows * 2.8), squeeze=False)
+    fig, axes = plt.subplots(rows, columns, figsize=(columns * 2.3, rows * 2.5), squeeze=False)
     for ax in axes.flat:
         ax.axis("off")
-    axes[0, 0].imshow(gen.pixels.numpy())
+    axes[0, 0].imshow(pixels.numpy())
     axes[0, 0].set_title("picture", fontsize=9)
     for ax, word in zip(axes.flat[1:], words):
-        overlay(ax, gen.pixels, daam_heatmap(learner, pipe, gen, word), f'"{word}"')
+        overlay(ax, pixels, word_heatmap(store.tables(), token_positions(pipe, prompt, word), MAP_SIZE), f'"{word}"')
     plt.tight_layout()
     return fig
 
 
-def plot_quiz_runs(q1: dict, q2: dict, q3: dict, q4: dict, q5: dict):
-    """One panel per quiz question: the lesson's own value next to the quiz run(s)."""
-    panels = [("Q1: colour-word IoU, toy", q1), ("Q2: colour-word IoU, SD", q2), ("Q3: colour-word IoU by block, SD", q3), ("Q4: colour removed with the word", q4), ("Q5: colour-word IoU, SD", q5)]
-    fig, axes = plt.subplots(1, 5, figsize=(16, 3.4), constrained_layout=True)
-    for ax, (title, values) in zip(axes, panels):
-        labels = list(values)
-        ax.bar(range(len(labels)), [values[k] for k in labels], color=[GREY if i == 0 and "block" not in title else BLUE for i in range(len(labels))], width=0.65)
-        ax.set_xticks(range(len(labels)), labels, rotation=20, ha="right", fontsize=8)
-        ax.set(title=title, ylim=(0, 1))
-        ax.title.set_fontsize(9)
-        for i, k in enumerate(labels):
-            ax.text(i, values[k] + 0.02, f"{values[k]:.2f}", ha="center", fontsize=8)
+def plot_true_and_false_maps(scenes: t.Tensor, masks: t.Tensor, true_maps: t.Tensor, false_maps: t.Tensor, true_words: list[str], false_words: list[str], n: int = 7):
+    """Scenes, and the maps [batch, 32, 32] of the true and the false colour word, both on one colour scale per scene."""
+    fig, axes = plt.subplots(3, n, figsize=(1.55 * n, 5.1), squeeze=False)
+    for col in range(n):
+        axes[0, col].imshow(to_image(scenes[col]))
+        low = min(float(m[col].min()) for m in (true_maps, false_maps))
+        high = max(float(m[col].max()) for m in (true_maps, false_maps))
+        for row, (maps, words) in enumerate(((true_maps, true_words), (false_maps, false_words)), start=1):
+            axes[row, col].imshow(maps[col].cpu(), cmap="inferno", vmin=low, vmax=high)
+            axes[row, col].contour(masks[col, 0].cpu().float(), levels=[0.5], colors="white", linewidths=1)
+            axes[row, col].contour(masks[col, 1].cpu().float(), levels=[0.5], colors="deepskyblue", linewidths=1, linestyles="--")
+            axes[row, col].set_title(f'"{words[col]}"', fontsize=9)
+        for ax in axes[:, col]:
+            _bare(ax)
+    for ax, label in zip(axes[:, 0], ("scene", "true word", "false word")):
+        ax.set_ylabel(label, fontsize=9)
+    plt.tight_layout()
+    return fig
+
+
+def show_colour_words(words: list[ColourWord], columns: int = 8, noun: bool = False):
+    """For each word: its picture (titled with the prompt) and, below it, the word's heat map, stretched to its own range."""
+    rows = math.ceil(len(words) / columns)
+    fig, axes = plt.subplots(2 * rows, columns, figsize=(columns * 1.55, rows * 3.3), squeeze=False)
+    for ax in axes.flat:
+        ax.axis("off")
+    for i, word in enumerate(words):
+        row, col = divmod(i, columns)
+        first, second = word.prompt.split(",")[0].split(" next to ")
+        axes[2 * row, col].imshow(word.picture.numpy())
+        axes[2 * row, col].set_title(f"{first},\n{second}", fontsize=7.5)
+        axes[2 * row + 1, col].imshow(word.noun_heatmap if noun else word.heatmap, cmap="inferno")
+        axes[2 * row + 1, col].set_title(f'"{word.noun if noun else word.colour}"', fontsize=9)
+    plt.tight_layout()
+    return fig
+
+
+def plot_who_knows(tokens: list[str], change: t.Tensor, title: str):
+    """One bar per token: how much its embedding changed."""
+    fig, ax = plt.subplots(figsize=(10, 3))
+    ax.bar(range(len(tokens)), change, color=BLUE)
+    ax.set_xticks(range(len(tokens)), tokens, rotation=45, ha="right", fontsize=8)
+    ax.set(ylabel="1 - cosine similarity", title=title)
+    plt.tight_layout()
+    return fig
+
+
+def plot_quiz_runs(panels: dict[str, dict[str, float]]):
+    """One panel per quiz question: the lesson's own value (grey) next to the quiz run (blue)."""
+    fig, axes = plt.subplots(1, len(panels), figsize=(2.9 * len(panels), 3.3), constrained_layout=True)
+    for ax, (title, values) in zip(axes, panels.items()):
+        ax.bar(range(len(values)), list(values.values()), color=[GREY] + [BLUE] * (len(values) - 1), width=0.65)
+        ax.set_xticks(range(len(values)), list(values), rotation=20, ha="right", fontsize=8)
+        ax.set_title(title, fontsize=9)
+        ax.set_ylim(0, 1.08)
+        for i, value in enumerate(values.values()):
+            ax.text(i, value + 0.02, f"{value:.2f}", ha="center", fontsize=8)
     return fig
