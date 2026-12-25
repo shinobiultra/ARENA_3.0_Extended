@@ -10,6 +10,14 @@ hf download gpt2 config.json generation_config.json merges.txt model.safetensors
 
 Most results are average shifts in a **margin**, the logit of one answer minus the logit of its rival. A margin can move a lot without changing the answer, so we also count answers where that matters. Intervals are 95% bootstrap intervals over prompts. They cover new names and objects in the same sentence, and say nothing about other sentences or other models.
 
+Three sentences appear below.
+
+- The paper's sentence: *When Mary and John went to the store, John gave a book to*
+- The new sentence: *Yesterday Mary met John at the store, and later John handed the book to*
+- The third sentence: *After Mary and John left the store, John decided to pass the book to*
+
+Every patch in W21 to W24 changes the last token only, the *to*. From W23 on, a prompt's **donor** is the same prompt with the other name repeated, so the donor's right answer is the prompt's wrong one.
+
 ## W21 · A real circuit inside a familiar behavior
 
 > ```yaml
@@ -19,18 +27,18 @@ Most results are average shifts in a **margin**, the logit of one answer minus t
 > You should spend up to 10 minutes on this exercise.
 > ```
 
-Damage a prompt by repeating the wrong name. *Yesterday Mary met John at the store, and later **Mary** handed the book to* now favors *John*. Four heads, 7.3, 7.9, 8.6 and 8.10, are known to tell later heads which name to avoid. We'll copy their outputs from a donor prompt into the damaged one and see how far the margin returns toward *Mary*. The four heads come from [the published circuit](https://arxiv.org/abs/2211.00593), and the sentence is our own.
+Damage a prompt by repeating the wrong name. *Yesterday Mary met John at the store, and later **Mary** handed the book to* now favors *John*. Four heads, 7.3, 7.9, 8.6 and 8.10, are known to tell later heads which name to avoid. We'll copy their outputs from a donor prompt into the damaged one and see how far the margin returns toward *Mary*. The four heads come from [the published circuit](https://arxiv.org/abs/2211.00593). The bonus of [1.4.1](../../../chapter1_transformer_interp/instructions/pages/21_[1.4.1]_Indirect_Object_Identification.md) asks a similar question on the paper's sentence. Here the sentence is new, and the two names are separated.
 
 What does the donor have to share with the undamaged prompt? There are three things it could keep: the repeated name (John), the other name (Mary), and the **slot**, meaning whether the first or the second name is repeated.
 
-| Donor | Repeated name | Other name | Slot |
-|:--|:--|:--|:--|
-| Mary met John, John handed | same | same | same |
-| Kate met John, John handed | same | new | same |
-| Mary met Paul, Paul handed | new | same | same |
-| Kate met Paul, Paul handed | new | new | same |
-| John met Mary, John handed | same | same | other |
-| Paul met Kate, Paul handed | new | new | other |
+| Donor | Repeated name | Other name | Slot | In the figure |
+|:--|:--|:--|:--|:--|
+| Mary met John, John handed | same | same | same | both names, right slot |
+| Kate met John, John handed | same | new | same | repeated name, right slot |
+| Mary met Paul, Paul handed | new | same | same | other name, right slot |
+| Kate met Paul, Paul handed | new | new | same | no names, right slot |
+| John met Mary, John handed | same | same | other | both names, wrong slot |
+| Paul met Kate, Paul handed | new | new | other | no names, wrong slot |
 
 **Your move.** Write `patch_heads(output, donor, heads)`. Both tensors have shape `[prompt, head, 64]`. Return a copy of `output` with the listed heads taken from the donor, and leave both inputs unchanged.
 
@@ -54,7 +62,7 @@ The slot wins. Two new names in the right slot move the margin by +2.49 logits. 
 
 The names matter too, but only one of them. Replace the repeated name and the rescue falls to +2.41. Replace the other name instead and it stays at +3.43. These heads seem to say *avoid John, avoid the second name*, and nothing about Mary. One caution: you can't move the slot and keep the repeated name without also swapping the order of the names, so "slot" here covers both.
 
-The donor that shares nothing still gives +0.66, so it isn't a neutral control. One likely reason is that it removes the damaged prompt's own instruction to avoid Mary. You could test that with a donor whose heads are set to their average.
+The donor that shares nothing still gives +0.66, so it isn't a neutral control. It does share one thing with the *damaged* prompt: both repeat their first name. So it swaps *avoid Mary* for *avoid Paul* and keeps *avoid the first name*. Heads that say nothing do better. Set the four to their average over many other prompts and the rescue is +1.51. Both right names in the wrong slot help less than silence.
 
 Two controls behave as they should. Patching a prompt into itself changes nothing. The full donor patched into 40 other sets of four heads in the same layers gives +0.09 on average and +0.43 at most.
 
@@ -81,7 +89,7 @@ The full donor still rescues +3.18, and so does every one of the 40 control sets
 
 To find a small circuit, start with every candidate and remove them one at a time. If the model keeps at least 80% of its margin, the part stays out. We prune whole heads because that's cheap enough to repeat 40 times. Our 17 candidates come from the published circuit, and a removed head outputs its average instead of its usual value. The other 127 heads and all the MLPs stay in place, so "circuit" here means which of the 17 you keep.
 
-Every run uses the same prompts, threshold and candidates. Only the order of visits changes. The experiment repeats your pass until nothing more comes out, so in the end no single head can be spared.
+We remove whole heads, which is coarser than removing edges. Every run uses the same prompts, threshold and candidates. Only the order of visits changes. The experiment repeats your pass until nothing more comes out, so in the end no single head can be spared.
 
 **Your move.** Write `greedy_prune(order, score, threshold)` for one pass. Visit the heads in order. Remove a head for good when the score of what remains, without it, is at least the threshold. Return the kept heads, sorted.
 
@@ -103,7 +111,7 @@ python -m research_track.blocks.B05.gpt2_circuits W22
 
 You get 19 different circuits, with four to nine heads each. No head is in all of them. Head 8.10 comes closest, in 39 of the 40 runs. Take one circuit as the truth and score another against it, and the average F1 is 0.55, although both passed the same test.
 
-They stop being equal on a new sentence. We kept the names, places and objects and changed only the wording, and the margin they keep now ranges from 58% to 143%. Could you have seen that coming? Not from the paper's sentence: across the 19 circuits, scores there and scores on the new sentence correlate at −0.04. Yet the new scores aren't noise. Repeat the new sentence with other names, places and objects, and the correlation is 0.97. How well a circuit does depends on the sentence, and the sentence you pruned on gave no warning.
+They stop being equal on a new sentence. We kept the names, places and objects and changed only the wording, and the margin they keep now ranges from 58% to 143%. Could you have seen that coming? Not from the paper's sentence: across the 19 circuits, scores there and scores on the new sentence correlate at −0.04, though 19 circuits leave room for anything from −0.48 to +0.43. Yet the new scores aren't noise. Repeat the new sentence with other names, places and objects, and the correlation is 0.97. How well a circuit does depends on the sentence, and its score on the pruning sentence didn't tell us which ones would do well.
 
 How much is one head worth? Put each head into all 19 circuits, take it out of all 19, and average the difference. Here are five heads, in points of margin kept. The first three columns share their names, places and objects.
 
@@ -150,11 +158,13 @@ An MLP layer has 3,072 activations and writes only 768 numbers. A direction is *
 
 A toy with two activations shows the trick. The output is $y=b$, so $a$ is silent. The prompt has $(a,b)=(0,0)$ and the donor has $(4,0)$. Swapping everything leaves $y=0$. Patching along $(1,1)/\sqrt2$ gives $(2,2)$, so $y=2$. The model never had a route from $a$ to $y$. The patch built one.
 
-**Your move.** Write `mixed_direction(difference, gradient, output_matrix)`. `difference` and `gradient` have 3,072 entries and `output_matrix` is `[3072, 768]`. Return a dictionary of unit vectors.
+**Your move.** Write `mixed_direction(difference, gradient, output_matrix)`. `difference` is the donor's MLP 8 activations minus the prompt's, averaged over prompts, with the sign flipped where the first name repeats. `gradient` is the direction in which the activations lower the margin fastest. Both have 3,072 entries, and `output_matrix` is `[3072, 768]`. Return a dictionary of unit vectors.
 
 - `silent` is the part of `difference` that writes nothing, so `silent @ output_matrix` is zero.
 - `active` is `gradient`, rescaled.
 - `mixed` is their sum, divided by $\sqrt2$.
+
+Patching along a unit direction $d$ moves only that coordinate to the donor's value: $h + ((h_\text{donor}-h)\cdot d)\,d$.
 
 **Make a prediction first:** in MLP 8, the whole-layer swap moves the margin by +0.20, the silent patch by 0.00 and the active patch by +0.18. A donor that truly controlled the answer would push it *down*. What will the mixed patch do?
 
@@ -204,19 +214,19 @@ The mixed patch looks similar, −1.51. The "silent" patch now moves the margin 
 > You should spend up to 15 minutes on this exercise.
 > ```
 
-Head 9.9 copies a name to the answer. Its query decides which name, and the four heads from W21 are thought to steer that query. An **edge** test changes one input only. If $x$ is what 9.9's query reads, we use
+Head 9.9 copies a name to the answer. Its query decides which name, and the four heads from W21 are thought to steer that query. An **edge** test (path patching in [1.4.1](../../../chapter1_transformer_interp/instructions/pages/21_[1.4.1]_Indirect_Object_Identification.md)) changes one input only. If $x$ is what 9.9's query reads, we use
 
 $$x + (\text{donor's output of head } h) - (\text{this prompt's output of head } h)$$
 
 and keep every other path as it was. The added difference is the edge's **change**.
 
-Running the edited model once per edge is slow in a large network. A **gradient forecast** needs one backward pass for all of them: multiply each change by the margin's slope at the unedited prompt.
+Running the edited model once per edge is slow in a large network. A **gradient forecast** (attribution patching) needs one backward pass for all of them: multiply each change by the margin's slope at the unedited prompt.
 
 Another shortcut keeps all attention patterns fixed. It has to report exactly zero for every edge here, because a query can act only through the attention pattern. We plot it as a reminder that a zero can describe the tool and not the model.
 
 **Your move.** Write `edge_forecast(margin, changes)`. `margin` maps a `[prompt, 768]` shift of the query input to one margin per prompt. `changes` has shape `[edge, prompt, 768]`. Return the forecasts as `[edge, prompt]`. Evaluate `margin` once, at zero.
 
-**Make a prediction first:** on the paper's sentence, 8.6 has the strongest edge of all 24 upstream heads, −0.46. Head 8.3 has none, 0.00. Keep the names, places and objects, and change only the sentence around them. Which of the two has the stronger edge now?
+**Make a prediction first:** on the paper's sentence, 8.6 has the strongest edge of all 24 upstream heads, −0.46. Keep the names, places and objects, and change only the sentence around them. How much of that edge is left: most of it, about half, or almost none?
 
 <details><summary>Hint</summary>
 
@@ -232,13 +242,15 @@ python -m research_track.blocks.B05.gpt2_circuits W24
 
 ![Forecast and original model on three sentences](figures/W24.png)
 
-On the new sentence, 8.6 almost disappears (−0.03) and 8.3 passes it (−0.06). On a third sentence 8.6 is the strongest again (−0.17) and 8.3 is close to zero (+0.01). Test only the first and the third and you'd call 8.6 the main edge without a second thought.
+Almost none. The edge falls from −0.46 to −0.03. On a third sentence 8.6 is the strongest of the 24 again (−0.17). Test only the first and the third and you'd call 8.6 the main edge without a second thought.
 
 W22 saw the same dip in a different way, by removing whole heads on other prompts. There, 8.6 was worth +32 points on the paper's sentence, +5 on the new one and +26 on the third. Yet the four heads *together* rescued the new sentence in W21. A group can hold up while one member drops out.
 
 The forecast ranks the four heads correctly on all three sentences. For the four together it says −0.94, −0.44 and −0.38, and the original model gives −1.36, −0.42 and −0.53. It gets the order right and the sizes only roughly, so check the edges you care about. A faithful forecast still describes only the prompts you gave it.
 
-We noticed 8.3 after seeing the results, so treat it as a lead. [8.7](../../../chapter8_automated_circuits/instructions/pages/07_[8.7]_Circuit_Tracing_with_Attribution_Graphs.md) uses frozen attention for whole graphs. Before trusting a missing edge there, ask whether the method could have shown it.
+A head we hadn't planned to look at, 8.3, passes 8.6 on the new sentence (−0.06). We noticed that after seeing the results, so we drew three more sets of names. It passed 8.6 every time, by 0.02 to 0.03 logits. That is real, and too small to matter much.
+
+[8.7](../../../chapter8_automated_circuits/instructions/pages/07_[8.7]_Circuit_Tracing_with_Attribution_Graphs.md) uses frozen attention for whole graphs. Before trusting a missing edge there, ask whether the method could have shown it.
 
 </details>
 
@@ -285,7 +297,7 @@ python -m research_track.blocks.B05.gpt2_circuits W25
 
 ![Shift on the edited prompt and on six groups of others](figures/W25.png)
 
-All three move the target prompt from −5.08 to +3.00. The careful edit is the larger change (norm 2.95 against 1.27) and disturbs other prompts less. For other landmarks in Paris, the plain edit changes the next-word distribution by 0.28 nats on average (KL divergence) and the careful one by 0.05. Size in weight space is a poor guide to side effects.
+All three move the target prompt from −5.08 to +3.00. The careful edit is the larger change (norm 2.95 against 1.27) and disturbs other prompts less. For other landmarks in Paris, the plain edit changes the next-word distribution by 0.28 nats on average (KL divergence) and the careful one by 0.05. Size in weight space is a poor guide to side effects. To make $C$ invertible we add a small multiple of the identity, and that choice sets the size. Ten times less gives norm 3.39, a hundred times more gives 1.95. The side effects barely notice: 0.05 nats every time.
 
 What does that look like in words? This table shows the most likely next word, with the rank of *Paris* in brackets.
 

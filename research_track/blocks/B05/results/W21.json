@@ -1,4 +1,24 @@
 {
+ "examples": [
+  {
+   "prompt": "Yesterday Dan met Robert at the garden, and later Robert handed the book to",
+   "answer before the damage": "Robert",
+   "next word": " Dan",
+   "next word after the full patch": " him"
+  },
+  {
+   "prompt": "Yesterday Robert met Alice at the garden, and later Robert handed the map to",
+   "answer before the damage": "Robert",
+   "next word": " Alice",
+   "next word after the full patch": " Robert"
+  },
+  {
+   "prompt": "Yesterday Kevin met Dan at the school, and later Dan handed the key to",
+   "answer before the damage": "Dan",
+   "next word": " Kevin",
+   "next word after the full patch": " Dan"
+  }
+ ],
  "damaged": -1.893,
  "prompts": 96,
  "wrong before the patch": 95,
@@ -12,6 +32,15 @@
     0.0
    ],
    "turned right": 0
+  },
+  "their own average": {
+   "margin": -0.386,
+   "shift": 1.507,
+   "interval": [
+    1.393,
+    1.621
+   ],
+   "turned right": 31
   },
   "both names, wrong slot": {
    "margin": -0.561,

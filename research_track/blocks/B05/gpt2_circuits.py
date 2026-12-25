@@ -269,6 +269,12 @@ class Batch:
     def edited(self, edits: Edits) -> Tensor:
         return self.margin(finish(self.prefix, edits).resid)
 
+    def next_word(self, index: int, edits: Edits | None = None) -> str:
+        """GPT-2's most likely next word for one of the prompts."""
+        tokenizer, model = load()
+        state = model.transformer.ln_f(finish(self.prefix, edits).resid[index])
+        return tokenizer.decode(int(model.lm_head(state).argmax()))
+
 
 def interval(values: Tensor, draws: int = 2000) -> tuple[float, float]:
     """A 95% bootstrap interval over prompts. It says nothing about new templates or models."""
@@ -337,13 +343,26 @@ def rescue(
     patch: Callable[..., Tensor] = patch_heads,
 ) -> dict:
     """Patch the preselected heads in a damaged prompt from each donor."""
-    (clean,) = deal(count, seed=seed)
+    clean, spare = deal(count, count, seed=seed)
     damaged = Batch([repeat_other_name(item) for item in clean], template)
     undamaged = Batch(clean, template)
     before = -damaged.clean  # signed toward the clean prompt's answer
+    # Heads that say nothing about this prompt: their average over other prompts and both slots.
+    ordinary = Batch([*spare, *map(repeat_other_name, spare)], template).trace
+    average = Trace(
+        ordinary.resid,
+        {
+            layer: output.mean(0, keepdim=True).expand(count, -1, -1)
+            for layer, output in ordinary.heads.items()
+        },
+        {},
+        {},
+    )
+    traces = {name: Batch(items, template).trace for name, items in donors(clean).items()}
+    unpatched = traces.pop("itself")
     rows = {}
-    for name, donor in donors(clean).items():
-        after = -damaged.edited(head_edits(Batch(donor, template).trace, heads, patch))
+    for name, trace in {"itself": unpatched, "their own average": average, **traces}.items():
+        after = -damaged.edited(head_edits(trace, heads, patch))
         shift = after - before
         rows[name] = {
             "margin": after.mean().item(),
@@ -366,7 +385,17 @@ def rescue(
         ]
         after = -damaged.edited(head_edits(undamaged.trace, chosen, patch))
         controls.append((after - before).mean().item())
+    repaired = head_edits(undamaged.trace, heads, patch)
     return {
+        "examples": [
+            {
+                "prompt": damaged.items[i].text(template),
+                "answer before the damage": undamaged.items[i].answer,
+                "next word": damaged.next_word(i),
+                "next word after the full patch": damaged.next_word(i, repaired),
+            }
+            for i in range(3)
+        ],
         "damaged": before.mean().item(),
         "prompts": count,
         "wrong before the patch": int((before < 0).sum()),
@@ -661,12 +690,11 @@ def head_writes(trace: Trace, head: Head) -> Tensor:
 
 def edges(
     template: str,
-    count: int = 64,
+    chosen: list[Item],
     receiver: Head = NAME_MOVER,
     forecast: Callable[..., Tensor] = edge_forecast,
 ) -> dict:
     """Swap each upstream head for its donor version, in the receiver's query input only."""
-    (chosen,) = deal(count, seed=24)  # the same names, places and objects for every sentence
     batch = Batch(chosen, template)
     donor = Batch([repeat_other_name(item) for item in chosen], template)
 
@@ -696,15 +724,40 @@ def edges(
     return {"clean": batch.clean.mean().item(), "edges": rows}
 
 
-def three_sentences(forecast: Callable[..., Tensor] = edge_forecast) -> dict:
+@torch.no_grad()
+def edge_gap(
+    template: str, chosen: list[Item], first: Head, second: Head, receiver: Head = NAME_MOVER
+) -> dict:
+    """Compare two edges prompt by prompt. A positive gap means the first one is stronger."""
+    batch = Batch(chosen, template)
+    donor = Batch([repeat_other_name(item) for item in chosen], template)
+    shift = {}
+    for head in (first, second):
+        change = head_writes(donor.trace, head) - head_writes(batch.trace, head)
+        shift[head] = batch.edited(Edits(query_input=(receiver, change))) - batch.clean
+    gap = shift[second] - shift[first]
+    return {
+        **{f"{layer}.{head}": shift[layer, head].mean().item() for layer, head in shift},
+        "gap": gap.mean().item(),
+        "interval": interval(gap),
+    }
+
+
+def three_sentences(count: int = 64, forecast: Callable[..., Tensor] = edge_forecast) -> dict:
+    """Measure every edge on the same prompts in three sentences, then repeat one comparison."""
+    # The first set fills all three sentences, so only the wording differs between them.
+    chosen, *fresh = deal(*[count] * 4, seed=24)
     sentences = {"paper": PAPER, "new": NEW, "third": THIRD}
-    return {name: edges(text, forecast=forecast) for name, text in sentences.items()}
+    measured = {name: edges(text, chosen, forecast=forecast) for name, text in sentences.items()}
+    repeats = [edge_gap(NEW, items, (8, 3), (8, 6)) for items in fresh]
+    return {**measured, "8.3 against 8.6 on new names": repeats}
 
 
 # Week 25
 
 FACT = "The Louvre is located in the city of"
 SUBJECT, OLD, TARGET, EDIT_LAYER = " Louvre", " Paris", " Rome", 5
+RIDGE = 0.01  # keeps the second moment invertible, as a share of its average diagonal
 PROBES = {
     "same fact, new words": (
         "The Louvre museum can be found in the city of",
@@ -876,8 +929,7 @@ class Fact:
         finally:
             hook.remove()
         states = torch.cat(keys)
-        moment = states.T @ states / len(states)
-        return moment + 0.01 * moment.diagonal().mean() * torch.eye(len(moment))
+        return states.T @ states / len(states)
 
 
 def bisect(
@@ -893,14 +945,21 @@ def bisect(
     return build(high)
 
 
-def patch_or_edit(goal: float = 3.0, edit: Callable[..., Tensor] = rank_one_edit) -> dict:
+def add_ridge(moment: Tensor, ridge: float = RIDGE) -> Tensor:
+    """Make a second moment invertible."""
+    return moment + ridge * moment.diagonal().mean() * torch.eye(len(moment))
+
+
+def patch_or_edit(
+    goal: float = 3.0, edit: Callable[..., Tensor] = rank_one_edit, layer: int = EDIT_LAYER
+) -> dict:
     """Give one prompt the same new answer three ways, then ask about everything else."""
-    fact = Fact()
+    fact = Fact(layer)
     patch = fact.find_patch(goal)
     with torch.no_grad():
         moment = fact.second_moment()
         plain = fact.match(edit(fact.key, patch), goal)
-        careful = fact.match(edit(fact.key, patch, moment), goal)
+        careful = fact.match(edit(fact.key, patch, add_ridge(moment)), goal)
         none = torch.zeros_like(plain)
         methods = {
             "untouched": (none, None),
@@ -925,11 +984,31 @@ def patch_or_edit(goal: float = 3.0, edit: Callable[..., Tensor] = rank_one_edit
                     "rank of Paris": ((after > after[:, [fact.old]]).sum(-1) + 1).tolist(),
                     "rank of Rome": ((after > after[:, [fact.new]]).sum(-1) + 1).tolist(),
                 }
+        nearby = PROBES["other places in Paris"]
+        original = before["other places in Paris"]
+        ridges = {}
+        for ridge in (RIDGE / 10, RIDGE * 100):
+            other = fact.match(edit(fact.key, patch, add_ridge(moment, ridge)), goal)
+            with fact.changed(other):
+                moved = fact.log_probabilities(nearby)
+            ridges[str(ridge)] = {
+                "weight change": other.norm().item(),
+                "KL on other places in Paris": (original.exp() * (original - moved))
+                .sum(-1)
+                .mean()
+                .item(),
+            }
     sizes = {"plain edit": plain.norm().item(), "careful edit": careful.norm().item()}
     start = (
         before["the edited prompt"][0, fact.new] - before["the edited prompt"][0, fact.old]
     ).item()
-    return {"before": start, "goal": goal, "weight change": sizes, "methods": rows}
+    return {
+        "before": start,
+        "goal": goal,
+        "weight change": sizes,
+        "careful edit with another ridge": ridges,
+        "methods": rows,
+    }
 
 
 def word_table(result: dict) -> str:

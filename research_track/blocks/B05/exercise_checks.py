@@ -24,12 +24,19 @@ def check_greedy_prune(prune):
     def score(kept):
         return 0.5 * (c in kept) + 0.5 * (a in kept or b in kept)
 
+    assert tuple(prune([a], lambda kept: 1.0, 1.0)) == (), (
+        "A score equal to the threshold should pass."
+    )
     assert tuple(prune([a, b, c], score, 1.0)) == (b, c), "Visiting A first should leave B and C."
     assert tuple(prune([b, a, c], score, 1.0)) == (a, c), "Visiting B first should leave A and C."
     assert tuple(prune([c, a, b], score, 1.0)) == (b, c), "Return the kept heads in sorted order."
     late, early = (8, 10), (8, 6)
     both = tuple(prune([late, early], lambda kept: float(len(kept) == 2), 1.0))
     assert both == (early, late), "Sort by layer, then by head."
+    sizes = {3: 1.0, 2: 0.85, 1: 0.7, 0: 0.0}
+    assert tuple(prune([a, b, c], lambda kept: sizes[len(kept)], 0.8)) == (b, c), (
+        "Compare each score with the threshold, not with the score of the current circuit."
+    )
     assert tuple(prune([c, b, a], score, 0.5)) == (a,), (
         "A score equal to the threshold should pass."
     )

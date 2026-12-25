@@ -134,14 +134,14 @@ def w23(data: dict):
 
 
 def w24(data: dict):
-    heads = ["7.3", "7.9", "8.6", "8.10", "8.3", "the four together"]
+    heads = ["7.3", "7.9", "8.6", "8.10"]
     series = (
         ("attention frozen", MUTED, "attention frozen"),
         ("forecast", BLUE, "gradient forecast"),
         ("original model", ORANGE, "original model"),
     )
     figure, axes = plt.subplots(
-        1, 3, figsize=(8.4, 3.5), sharey=True, sharex=True, layout="constrained"
+        1, 3, figsize=(8.4, 3.0), sharey=True, sharex=True, layout="constrained"
     )
     for axis, (key, title) in zip(axes, SENTENCES.items()):
         for y, head in enumerate(heads):
@@ -157,7 +157,7 @@ def w24(data: dict):
         style(axis)
     axes[0].set_yticks(
         range(len(heads)),
-        [f"Head {h}" if "." in h else "First four together" for h in heads],
+        [f"Head {head}" for head in heads],
         color=INK,
     )
     axes[0].set_ylim(len(heads) - 0.5, -0.5)
