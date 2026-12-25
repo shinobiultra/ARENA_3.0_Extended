@@ -17,6 +17,31 @@ A margin above zero produces a positive answer. Think of the margin as votes fro
 
 **Make a prediction first.** For $e=0.25$ and $a=-1$, which answer changes when you swap $a$? Can agreement on most inputs bound the size of the margin change on that input?
 
+### Exercise — Measure a swap and its control
+
+> Difficulty 🔴🔴⚪⚪⚪
+>
+> Importance 🔵🔵🔵⚪⚪
+>
+> You should spend up to 8 minutes on this exercise.
+
+Implement `solve(before, target, control, rare)` in [exercise.py](exercise.py). Each array holds the same
+rows in the same order. For both swaps, return the mean absolute margin shift, the number of answer flips
+over all rows and the number of flips within the rare rows. Use the keys `target cue` and `wrong cue`.
+Read a margin of exactly zero as negative. The command applies your comparison to the dense and sparse readouts.
+
+```bash
+python -m research_track.blocks.B11.exercise
+```
+
+<details>
+<summary>Hint</summary>
+
+If the margin moves by −3 on one row and +3 on its twin, take the absolute value before averaging. A margin
+can move without an answer flip, so count those two quantities separately.
+
+</details>
+
 <details>
 <summary>Run the matched switches and inspect the rare cases</summary>
 
@@ -35,7 +60,31 @@ The two disagreeing rare cases have evidence and cue pointing in opposite direct
 
 </details>
 
-**Exercise.** Implement the same paired comparison after removing the cue from the original dense model. Freeze the four rare cases and predict whether average agreement changes by more or less than the change in rare-case agreement. Check your shifted margins by hand on one case of each sign. Allow about 8 minutes.
+<details>
+<summary>Solution and numerical check</summary>
+
+```python
+def solve(before, target, control, rare):
+    results = {}
+    for name, after in (("target cue", target), ("wrong cue", control)):
+        flipped = (before > 0) != (after > 0)
+        results[name] = (float(np.abs(after - before).mean()), int(flipped.sum()), int(flipped[rare].sum()))
+    return results
+```
+
+The dense target swap moves margins by 3.00 logits on average and flips four answers, all in the rare stratum.
+The wrong-cue swap and both sparse comparisons give zero for both quantities. The first swap changes
+the readout, while the control changes a hidden input with zero weight.
+
+```bash
+python -m research_track.blocks.B11.exercise --solution
+```
+
+</details>
+
+**Try it yourself.** Remove the cue from the original dense model. Freeze the four rare cases and predict
+whether average agreement changes by more or less than rare-case agreement. Check your shifted margins by hand
+on one case of each sign.
 
 <details>
 <summary>Check the change</summary>

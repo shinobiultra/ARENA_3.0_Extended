@@ -48,6 +48,27 @@ def test_bad_week_has_a_way_back():
     assert not at.get("download_button")
 
 
+def test_exercises_cover_each_block_once():
+    assert [block_for(w) for w in research.EXERCISES] == [f"B{i:02}" for i in range(1, 13)]
+    assert research.selected({"week": "W03", "guide": "exercise"}) is None
+    assert research.exercise_guide("../W16") is None
+
+
+@pytest.mark.parametrize("week", research.EXERCISES)
+def test_learner_comparison_is_local_and_has_a_worked_reveal(week):
+    assert f'href="?week={week}&amp;guide=exercise"' in body(app(week=week))
+    doc = research.exercise_guide(week)
+    assert doc is not None and doc.parent == ROOT / "blocks" / block_for(week)
+    assert (doc.parent / "exercise.py").is_file()
+    at = app(week=week, guide="exercise")
+    text = body(at)
+    assert "solve" in text and f"Back to {week}" in text
+    assert "<summary>" not in text and "<details>" not in text
+    assert any("```python" in elem.value for group in at.expander for elem in group.markdown)
+    assert any(f"blocks.{block_for(week)}.exercise" in c.value for c in at.code)
+    assert all(f"## {w} " not in text for w in WEEKS if w != week)
+
+
 def test_course_discovery_does_not_replace_lesson_routes():
     assert 'href="?week=W01"' in body(app())
     at = app(section="0.6", part="8")

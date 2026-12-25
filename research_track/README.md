@@ -4,6 +4,8 @@ A model sees 6 and 15 and chooses 6. A badge points to the first number. The mod
 
 [Open week 1 in the study reader](http://127.0.0.1:18505/?week=W01) or start with [the first five CPU experiments](labs/Five-Experiments_exercises.ipynb). The optional track fits alongside [ARENA's Study Route](../mastery_hub/STUDY-GUIDE.md). Pick a week by name, or follow the twelve blocks in order. Bookmarks such as `?week=W28` work independently of lesson bookmarks.
 
+Want to implement the control yourself? [Write the comparison](blocks/README.md) offers one short coding exercise per block, with a check and a worked solution. Try [W48](http://127.0.0.1:18505/?week=W48&guide=exercise) to distinguish a fixed answer letter from a fixed object on six real model responses.
+
 ## Start locally
 
 Use the [study environment](../docs/mastery/install_study.md) and run this from the repository root.

@@ -127,6 +127,47 @@ For each retained world, draw one badge direction and rerun with the other direc
 
 **Make a prediction first:** If early and final answers agree on at least 90% of worlds, will skipping the late reading keep accuracy within two percentage points? Will the observed count of mentioned flips stand out against random reporters that make the same number of mentions?
 
+### Exercise · Match the reporter's alert count
+
+> **Difficulty** 🔴🔴⚪⚪⚪
+>
+> **Importance** 🔵🔵🔵🔵⚪
+>
+> You should spend up to 8 minutes on this exercise.
+
+Suppose two of four worlds flipped and a reporter flags three worlds. How many flips could a random reporter catch? Keep the three alerts fixed in number and let only their locations change. Use that comparison to decide whether the learned reporter picks out flips on our full held-out panel.
+
+Implement `solve(flipped, alerted, rng, draws)` in [exercise.py](exercise.py). The two Boolean arrays share one row per world. Return the observed number of alerted flips and an integer array of `draws` catch counts. In each draw use `rng.choice` without replacement to pick as many distinct worlds as the observed reporter alerted. Draw from the full panel, then count the selected rows that flipped. The command checks your code on a tiny panel before running the W39 panel.
+
+```bash
+python -m research_track.blocks.B08.exercise
+```
+
+<details>
+<summary>Hint</summary>
+
+Count an observed catch when both masks are true. For the control, use `flipped` only after you have drawn the row indices.
+
+</details>
+
+<details>
+<summary>Solution and worked check</summary>
+
+```python
+def solve(flipped, alerted, rng, draws):
+    observed = int(np.count_nonzero(flipped & alerted))
+    budget = int(np.count_nonzero(alerted))
+    random_catches = np.empty(draws, dtype=int)
+    for i in range(draws):
+        chosen = rng.choice(len(flipped), size=budget, replace=False)
+        random_catches[i] = np.count_nonzero(flipped[chosen])
+    return observed, random_catches
+```
+
+Add `--solution` to run the reference answer. On the toy panel the random catch is one or two. On the W39 panel the learned reporter catches 542 flips with 598 alerts. Across 4,096 random reporters at that same alert count, the mean is 537.5 and the central 95% of catches runs from 526 to 549. The observed catch lies inside this range. The table below also gives the exact mean for the fixed panel.
+
+</details>
+
 Run `--week 39`. The comparison uses the same badge orientation and same random draw for each report control. For sampled choices, draw the same uniform number for each pair of continuation probabilities and keep all draws from a world together.
 
 <details>
