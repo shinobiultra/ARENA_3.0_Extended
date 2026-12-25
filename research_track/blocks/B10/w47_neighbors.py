@@ -7,6 +7,7 @@ python -m research_track.blocks.B10.w47_neighbors --mine      # the same study w
 from __future__ import annotations
 
 import re
+from collections import Counter
 from dataclasses import dataclass
 
 import numpy as np
@@ -191,6 +192,16 @@ def raw_bank(donor, words: list[str]) -> Bank:
     return Bank(vectors, [w for w, _ in single], [""] * len(single))
 
 
+def one_each(bank: Bank, vocabulary: list[str], seed: int = 0) -> Bank:
+    """A caption dictionary no larger than the embedding matrix: one randomly drawn vector for each word."""
+    words = np.array(bank.words)
+    order = np.random.default_rng(seed).permutation(len(words))
+    _, first = np.unique(words[order], return_index=True)
+    rows = np.sort(order[first])
+    rows = rows[np.isin(words[rows], vocabulary)].tolist()
+    return Bank(bank.vectors[rows], [bank.words[i] for i in rows], [bank.captions[i] for i in rows])
+
+
 # ---- The study -------------------------------------------------------------------------------------------------------
 
 
@@ -241,11 +252,12 @@ def main(argv: list[str] | None = None) -> dict:
     donor = Donor()
     captions = load_captions(args.captions, {p.image_id for p in everything})
     contextual = contextual_bank(donor, captions)
-    banks = {"in context": contextual, "raw embedding": raw_bank(donor, contextual.words)}
+    raw = raw_bank(donor, contextual.words)
+    banks = {"in context": contextual, "one per word": one_each(contextual, raw.words), "raw embedding": raw}
     print(
         f"{len(photos)} photos on a 14 x 14 grid; word bank: {len(captions)} captions, "
         f"{len(contextual.words):,} contextual vectors at layers {BANK_LAYERS}, "
-        f"{len(banks['raw embedding'].words):,} raw embeddings"
+        f"{len(raw.words):,} raw embeddings, {len(banks['one per word'].words):,} in the caption dictionary of that size"
     )
 
     readings = [read(donor, p, p.pixels, banks, QUERY_LAYERS) for p in photos]
@@ -271,11 +283,20 @@ def main(argv: list[str] | None = None) -> dict:
     )
     print(f"\nLayer {best} has the largest difference on the other {len(choose)} photos, so we use it below.")
 
+    describe(donor, report, contextual, best)
     holes = empty_patches(donor, [r.photo for r in report], banks, best)
     print("\nWhat do empty patches say? Share that name the hidden object")
     for name, values in holes.items():
         mean, low, high = (100 * v for v in paired_interval(values))
         print(f"  {name:44s}{mean:6.1f}%  [{low:.1f}, {high:.1f}]")
+    names = list(holes)
+    print("  Paired by photo, in points")
+    for name, a, b in (
+        ("object-shaped hole minus box-shaped hole", 1, 2),
+        ("grey background patches minus the same patches unpainted", 4, 3),
+    ):
+        mean, low, high = (100 * v for v in paired_interval(holes[names[a]] - holes[names[b]]))
+        print(f"    {name:58s}{mean:+6.1f}  [{low:+.1f}, {high:+.1f}]")
     if not args.no_figure:
         draw(donor, report, table, holes, banks, best)
     return {"table": table, "holes": holes, "best": best}
@@ -289,13 +310,46 @@ def usable(photo: Photo) -> bool:
     return on.sum() >= 4 and off.sum() >= 4
 
 
+FUNCTION = (
+    "a an the and is are of in on to with at by for from it its that this there some one his her their while be has "
+    "have as or up out down over into through near next"
+)
+COLOURS = "white black gray grey silver red orange yellow green blue purple pink brown tan beige"
+
+
+def describe(donor, report: list[Reading], bank: Bank, layer: int) -> None:
+    """What do the object's own patches say, and which layer of the caption reading do they match?"""
+    import torch
+
+    kinds, others, sources = Counter(), Counter(), Counter()
+    for reading in report:
+        targets = names_for(reading.photo.label)
+        for on, (word, *_) in zip(reading.on, reading.words["in context", layer], strict=True):
+            if on:
+                named_it = word in targets
+                kind = "colour" if word in COLOURS.split() else "grammar" if word in FUNCTION.split() else "something else"
+                kinds["the object" if named_it else kind] += 1
+                others[word] += kind == "something else" and not named_it
+        states, _ = donor.states(reading.photo.pixels, [layer])
+        unit = torch.nn.functional.normalize(states[0].float(), dim=-1).to(bank.vectors.dtype)
+        rows = (unit @ bank.vectors.T).argmax(-1)
+        sources.update((rows // (len(bank.words) // len(BANK_LAYERS))).tolist())
+    total = kinds.total()
+    print(f"\nLayer {layer}, patches on the object: the nearest word is")
+    print("  " + ", ".join(f"{kind} {100 * n / total:.0f}%" for kind, n in kinds.most_common()))
+    print("  other words:", ", ".join(word for word, _ in others.most_common(20)))
+    shares = ", ".join(f"{BANK_LAYERS[i]}: {100 * sources[i] / sources.total():.0f}%" for i in range(len(BANK_LAYERS)))
+    print(f"  the nearest caption word was read at layer {shares}")
+
+
 def empty_patches(donor, photos: list[Photo], banks: dict[str, Bank], layer: int) -> dict[str, np.ndarray]:
     """Paint the object out, then read the patches that no longer show any of it."""
     out = {
         "photo untouched, patches on the object": [],
         "object-shaped hole, patches inside it": [],
         "box-shaped hole, same patches": [],
-        "same hole elsewhere, patches inside it": [],
+        "photo untouched, background patches": [],
+        "hole over those patches instead": [],
     }
     only = {"in context": banks["in context"]}
     side = SIZE // 32
@@ -311,7 +365,8 @@ def empty_patches(donor, photos: list[Photo], banks: dict[str, Bank], layer: int
             ("photo untouched, patches on the object", photo.pixels, inside),
             ("object-shaped hole, patches inside it", paint(photo.pixels, hole, colour), inside),
             ("box-shaped hole, same patches", paint(photo.pixels, box_of(hole), colour), inside),
-            ("same hole elsewhere, patches inside it", paint(photo.pixels, moved, colour), elsewhere),
+            ("photo untouched, background patches", photo.pixels, elsewhere),
+            ("hole over those patches instead", paint(photo.pixels, moved, colour), elsewhere),
         ):
             reading = read(donor, photo, picture, only, [layer])
             out[name].append(named(reading, ("in context", layer))[where].mean())
@@ -319,20 +374,25 @@ def empty_patches(donor, photos: list[Photo], banks: dict[str, Bank], layer: int
 
 
 def write_words(ax, reading: Reading, key: tuple[str, int], picture: np.ndarray, title: str) -> None:
-    """Print each patch's nearest word on top of the picture."""
+    """Print the nearest word of every second patch, like the dark squares of a chessboard, on top of the picture."""
+    from matplotlib.patheffects import withStroke
+
     rows, cols = reading.grid
     step = SIZE // rows
     targets = names_for(reading.photo.label)
-    ax.imshow(picture, alpha=0.45)
+    ax.imshow(picture, alpha=0.4)
     for i, words in enumerate(reading.words[key]):
+        if (i // cols + i % cols) % 2:
+            continue
         hit = words[0] in targets
         ax.text(
             (i % cols + 0.5) * step,
             (i // cols + 0.5) * step,
-            words[0][:9],
+            words[0][:10],
             ha="center",
             va="center",
-            fontsize=5.6,
+            fontsize=9,
+            path_effects=[withStroke(linewidth=2, foreground="white")],
             color=COLORS["changed"] if hit else "black",
             weight="bold" if hit else "normal",
         )
@@ -391,41 +451,44 @@ def draw(donor, report, table, holes, banks, best) -> None:
     printable = [r for r in report if r.photo.image_id in known]
     ranked = sorted(printable, key=lambda r: -int(r.on.sum()))
     shown = [r for i, r in enumerate(ranked) if r.photo.label not in {q.photo.label for q in ranked[:i]}][:3]
-    fig, axes = plt.subplots(3, 3, figsize=(13, 13), layout="constrained")
+    fig, axes = plt.subplots(3, 2, figsize=(13, 19.6), layout="constrained")
     for row, reading in zip(axes, shown, strict=True):
-        photo = reading.photo
-        hole = grow(photo.mask, 6)
-        empty = paint(photo.pixels, hole, photo.pixels[~hole].mean(0).astype(np.uint8))
-        holed = read(donor, photo, empty, {"in context": banks["in context"]}, [best])
-        write_words(row[0], reading, ("raw embedding", best), photo.pixels, "nearest raw embedding")
-        write_words(row[1], reading, ("in context", best), photo.pixels, "nearest word in a caption")
-        write_words(row[2], holed, ("in context", best), empty, f"the same, with the {photo.label} painted out")
-    fig.suptitle(f"What does each image patch say? Qwen3-VL-2B, layer {best}. Red: names the main object", fontsize=13)
+        for ax, reader, title in (
+            (row[0], "raw embedding", "nearest row of the embedding matrix"),
+            (row[1], "in context", "nearest word in somebody's caption"),
+        ):
+            write_words(ax, reading, (reader, best), reading.photo.pixels, title)
+    fig.suptitle(
+        f"What does an image patch say? Qwen3-VL-2B, layer {best}\nevery second patch; red names the outlined object",
+        fontsize=14,
+    )
     save(fig, "w47_words")
     print("\nPhotos shown", *(credit(r.photo) for r in shown), sep="\n  ")
 
-    fig, (left, right) = plt.subplots(1, 2, figsize=(12, 4.4), layout="constrained", width_ratios=(1.2, 1))
-    for reader, colour in (("in context", COLORS["main"]), ("raw embedding", COLORS["warm"])):
-        for part, style, where in ((0, "-", "on the object"), (1, "--", "elsewhere")):
+    fig, (left, right) = plt.subplots(1, 2, figsize=(13, 4.8), layout="constrained", width_ratios=(1.2, 1))
+    colours = {"in context": COLORS["main"], "one per word": COLORS["extra"], "raw embedding": COLORS["warm"]}
+    labels = {"in context": "all caption words", "one per word": "one caption vector per word", "raw embedding": "embedding matrix"}
+    for reader, colour in colours.items():
+        for part, style in ((0, "-"), (1, "--")):
             stats = [paired_interval(100 * table[reader, layer][part]) for layer in QUERY_LAYERS]
             mean, low, high = np.array(stats).T
             left.errorbar(
                 QUERY_LAYERS, mean, (mean - low, high - mean), color=colour, ls=style, marker="o", capsize=3,
-                label=f"{reader}, {where}",
+                label=labels[reader] if part == 0 else None,
             )
     left.set_xlabel("layer of the language model")
     left.set_ylabel("patches that name the object (%)")
-    left.set_ylim(bottom=0)
-    left.legend(fontsize=8)
+    left.set_ylim(0, 33)
+    left.legend(fontsize=8, title="solid: on the object, dashed: elsewhere", title_fontsize=8, loc="upper right")
     left.set_title("Do patches say what they show?")
     for y, (name, values) in enumerate(holes.items()):
         mean, low, high = (100 * v for v in paired_interval(values))
-        right.barh(y, mean, color=COLORS["main"] if y == 0 else COLORS["extra"], height=0.6)
+        right.barh(y, mean, color=COLORS["main"] if "untouched" in name else COLORS["extra"], height=0.6)
         right.errorbar(mean, y, xerr=[[mean - low], [high - mean]], color="black", capsize=3)
     right.set_yticks(range(len(holes)), [name.replace(", ", "\n") for name in holes], fontsize=9)
     right.invert_yaxis()
     right.set_xlabel("patches that name the object (%)")
-    right.set_title("Do they say what they don't show?")
+    right.set_title("Do they say what they don't show? \nGreen: these patches show one flat colour")
     save(fig, "w47_empty")
 
 

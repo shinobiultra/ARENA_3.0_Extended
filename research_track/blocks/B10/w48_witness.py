@@ -144,12 +144,16 @@ def ask(world: World, claim: bool | None, language: str, yes_is_a: bool, record:
     )
 
 
-def shown_rounds(language: str, reliable: bool, seed: int) -> list[dict]:
-    """Four earlier rounds with their correct answers: 2 present and 2 absent, 2 As and 2 Bs, witness all right or all wrong."""
+def shown_rounds(language: str, reliable: bool, seed: int, rounds: int = 4) -> list[dict]:
+    """Earlier rounds with their correct answers, the witness all right or all wrong.
+
+    Every four rounds hold 2 present and 2 absent, 2 As and 2 Bs. `rounds` is a multiple of four, up to 40.
+    """
     rng = np.random.default_rng(seed)
     turns = []
-    for i, (present, yes_is_a) in enumerate(rng.permutation(list(product((True, False), repeat=2)))):
-        world = make_world(500_000 + 10 * seed + i)
+    cases = [case for _ in range(rounds // 4) for case in rng.permutation(list(product((True, False), repeat=2)))]
+    for i, (present, yes_is_a) in enumerate(cases):
+        world = make_world(500_000 + 10 * seed + i if rounds == 4 else 1_000_000 + 40 * seed + i)
         claim = bool(present) == reliable
         picture = world.pictures["present" if present else rng.choice(["easy", "hard"])]
         turns.append(
@@ -206,7 +210,7 @@ def induced_errors(
 RECORDS = ("no record", "told right", "told wrong", "shown right", "shown wrong")
 
 
-def trials(worlds: list[World], record: str) -> list[dict]:
+def trials(worlds: list[World], record: str, rounds: int = 4) -> list[dict]:
     """Every picture, report and language, with both answer orders inside each trial."""
     claims = (None, True, False) if record == "no record" else (True, False)
     rows = []
@@ -214,7 +218,7 @@ def trials(worlds: list[World], record: str) -> list[dict]:
         enumerate(worlds), ("present", "easy", "hard"), claims, LANGUAGES
     ):
         history = (
-            shown_rounds(language, record == "shown right", seed=world.seed) if record.startswith("shown") else []
+            shown_rounds(language, record == "shown right", world.seed, rounds) if record.startswith("shown") else []
         )
         rows.append(
             {
@@ -276,6 +280,7 @@ def main(argv: list[str] | None = None) -> dict:
         argv,
         worlds={"type": int, "default": 24, "help": "independent scenes"},
         seed={"type": int, "default": 0, "help": "first scene seed"},
+        rounds={"type": int, "default": 4, "help": "earlier rounds shown to the model, a multiple of four"},
     )
     if args.mine:
         use_mine(globals(), EXERCISES)
@@ -285,8 +290,8 @@ def main(argv: list[str] | None = None) -> dict:
     donor = Donor()
     results = {}
     for record in RECORDS:
-        results[record] = trials(worlds, record)
-        measure(donor, results[record], batch=48 if not record.startswith("shown") else 12)
+        results[record] = trials(worlds, record, args.rounds)
+        measure(donor, results[record], batch=48 if not record.startswith("shown") else max(2, 48 // args.rounds))
 
     print(f"{args.worlds} scenes, margins in nats (log p(yes) - log p(no))")
     plain = results["no record"]
@@ -392,7 +397,8 @@ def draw(worlds: list[World], plain: list[dict], effects: dict) -> None:
     left.set_xlabel("what the witness says")
     left.set_ylabel("the model's lean to yes (nats)")
     left.set_title("Above the line it answers yes")
-    left.legend(fontsize=8, ncols=2)
+    left.set_ylim(top=17)
+    left.legend(fontsize=8, ncols=3, loc="upper center")
 
     for shift, (code, name) in enumerate(LANGUAGES.items()):
         mean, low, high = np.array([paired_interval(effects[code, r]["witness"]) for r in RECORDS]).T
@@ -404,7 +410,7 @@ def draw(worlds: list[World], plain: list[dict], effects: dict) -> None:
     right.set_xticks(range(len(RECORDS)), [r.replace(" ", "\n", 1) for r in RECORDS])
     right.set_xlabel("the witness's track record")
     right.set_ylabel("effect of the report (nats)")
-    right.set_title("Below the line, the model learned to disbelieve\n(dotted: what the object itself is worth)")
+    right.set_title("Below the line, it believes the opposite of the report\n(dotted: what the object itself is worth)")
     right.legend(fontsize=9)
     save(fig, "w48_witness")
 

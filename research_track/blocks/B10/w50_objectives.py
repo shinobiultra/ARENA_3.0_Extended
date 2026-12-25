@@ -10,7 +10,6 @@ Run with `python -m research_track.blocks.B10.w50_objectives` (about 15 minutes 
 from __future__ import annotations
 
 import math
-import os
 import time
 
 import numpy as np
@@ -30,9 +29,9 @@ NAMES = {
     "reconstruct": "pixel reconstruction",
     "contrast_jitter": "contrastive, hue jitter",
     "contrast_nojitter": "contrastive, no jitter",
-    "contrast_onehue": "contrastive, one hue per batch",
+    "contrast_onehue": "contrastive, one-hue batches",
     "jepa": "latent prediction, EMA target",
-    "jepa_copy": "latent prediction, target = frozen copy",
+    "jepa_copy": "latent prediction, frozen copy",
     "jepa_no_ema": "latent prediction, target learns too",
     "untrained": "untrained",
 }
@@ -426,8 +425,7 @@ REAL_SPLITS = {"fit": 300, "select": 100, "test": 200, "bright": 200}
 
 
 def load_real(name: str, device: str):
-    """(model returning a pooled vector, mean, std) from the local cache only."""
-    os.environ["HF_HUB_OFFLINE"] = "1"
+    """(model returning a pooled vector, mean, std) at a pinned revision; downloads it the first time."""
     from transformers import AutoModel, CLIPVisionModel, SiglipVisionModel
     from transformers.utils import logging
 
@@ -436,13 +434,13 @@ def load_real(name: str, device: str):
 
     repo, revision = REAL[name]
     if name.startswith("CLIP"):
-        model = CLIPVisionModel.from_pretrained(repo, revision=revision, local_files_only=True)
+        model = CLIPVisionModel.from_pretrained(repo, revision=revision)
         mean, std = (0.48145466, 0.4578275, 0.40821073), (0.26862954, 0.26130258, 0.27577711)
     elif name.startswith("SigLIP"):
-        model = SiglipVisionModel.from_pretrained(repo, revision=revision, local_files_only=True)
+        model = SiglipVisionModel.from_pretrained(repo, revision=revision)
         mean, std = (0.5, 0.5, 0.5), (0.5, 0.5, 0.5)
     else:
-        model = AutoModel.from_pretrained(repo, revision=revision, local_files_only=True)
+        model = AutoModel.from_pretrained(repo, revision=revision)
         mean, std = (0.485, 0.456, 0.406), (0.229, 0.224, 0.225)
     shape = lambda v: torch.tensor(v, device=device)[:, None, None]
     return model.to(device).eval(), shape(mean), shape(std)
@@ -511,7 +509,7 @@ def neighbour_figure(features, test, pictures, chosen, table):
     import matplotlib.pyplot as plt
 
     k = 7
-    fig, axes = plt.subplots(len(OBJECTIVES), k + 2, figsize=(10.5, 9.6), width_ratios=[2.9, 1.15] + [1] * (k - 1) + [1])
+    fig, axes = plt.subplots(len(OBJECTIVES), k + 2, figsize=(10.5, 9.6), width_ratios=[3.4, 1.15] + [1] * (k - 1) + [1])
     for row, objective in enumerate(OBJECTIVES):
         index, _, _ = neighbour_scores(features[objective][0], test["shape"][0], test["hue"][0], len(chosen), k)
         label = axes[row, 0]
@@ -545,7 +543,7 @@ def scatter_figure(table, rank, spread):
     """Shape kept against hue kept, one dot per trained network."""
     import matplotlib.pyplot as plt
 
-    fig, ax = plt.subplots(figsize=(7.5, 5.2))
+    fig, ax = plt.subplots(figsize=(8.5, 6.4))
     colours = dict(zip(OBJECTIVES, [COLORS["main"], COLORS["changed"], COLORS["extra"], "#e07a9b", COLORS["warm"], "#8d6e63", "#7b2cbf", COLORS["control"]]))
     for objective in OBJECTIVES:
         x, y = table[objective]["hue_test"], table[objective]["shape_test"]
@@ -562,7 +560,7 @@ def scatter_figure(table, rank, spread):
     ax.set_xlabel("hue error of a linear probe (degrees; dotted = chance 90; left is kept)")
     ax.set_ylabel("shape accuracy of a linear probe (%; dotted = chance)")
     ax.set_title("Which objective keeps shape, and which throws hue away?\ndots: networks; diamonds: mean, 95% interval")
-    ax.legend(fontsize=8, loc="center", bbox_to_anchor=(0.56, 0.42))
+    ax.legend(fontsize=8, ncols=2, loc="upper center", bbox_to_anchor=(0.5, -0.14), frameon=False)
     return fig
 
 
@@ -583,7 +581,8 @@ def collapse_figure(losses, features):
     axes[0].set_xlabel("training step")
     axes[0].set_ylabel("latent prediction loss (same definition)")
     axes[0].set_title("The lower loss looks better")
-    axes[0].legend(fontsize=8)
+    for line in axes[0].legend(fontsize=8).get_lines():
+        line.set(alpha=1, lw=2)
     axes[1].set_xlabel("principal axis of the representation")
     axes[1].set_ylabel("variance on test pictures")
     axes[1].set_title("but it stores almost nothing")
@@ -639,9 +638,9 @@ def main(argv: list[str] | None = None) -> None:
         print(f"  {NAMES[objective]}: {time.time() - start:.0f} s", flush=True)
 
     print(f"\n{nets} networks per objective, {args.steps} steps, width {WIDTH}; mean [95% bootstrap over networks]")
-    print(f"{'objective':27s}{'shape acc % (chance 17)':>24s}{'hue error deg (90)':>24s}{'rank':>7s}{'std':>9s}{'final loss':>12s}")
+    print(f"{'objective':34s}{'shape acc % (chance 17)':>24s}{'hue error deg (90)':>24s}{'rank':>7s}{'std':>9s}{'final loss':>12s}")
     for o in OBJECTIVES:
-        print(f"{NAMES[o]:27s}{interval(table[o]['shape_test']):>24s}{interval(table[o]['hue_test']):>24s}"
+        print(f"{NAMES[o]:34s}{interval(table[o]['shape_test']):>24s}{interval(table[o]['hue_test']):>24s}"
               f"{rank[o].mean():7.1f}{spread[o].mean():9.3f}{losses[o][-50:].mean():12.4f}")
     print("Losses compare only within one definition: the latent-prediction rows, or the contrastive rows.")
 
@@ -653,11 +652,11 @@ def main(argv: list[str] | None = None) -> None:
 
     print("\nChanged input: bright backgrounds never seen in training, heads frozen")
     for o in OBJECTIVES:
-        print(f"{NAMES[o]:27s}{interval(table[o]['shape_bright']):>24s}{interval(table[o]['hue_bright']):>24s}")
+        print(f"{NAMES[o]:34s}{interval(table[o]['shape_bright']):>24s}{interval(table[o]['hue_bright']):>24s}")
 
     print("\nNeighbours (7 nearest, 500 queries per network)")
     for o in OBJECTIVES:
-        print(f"{NAMES[o]:27s}same shape {interval(100 * table[o]['same'])}   hue gap {interval(table[o]['gap'])}")
+        print(f"{NAMES[o]:34s}same shape {interval(100 * table[o]['same'])}   hue gap {interval(table[o]['gap'])}")
 
     print("\nHue jitter minus no jitter, paired by network")
     for metric in ("shape_test", "hue_test", "shape_bright", "hue_bright"):

@@ -9,19 +9,48 @@ MINE=1 python -m pytest -q research_track/blocks/B10 -k strict_hits
 python -m research_track.blocks.B10.w46_matching --mine
 ```
 
-Without `--mine` a study uses the reference functions in its own file. Run everything from the repository root in the [study environment](../../../docs/mastery/install_study.md).
+Without `--mine` a study uses the reference functions in its own file. The weekly cards and the checks for W46 and W48 run in the reader's small environment. The studies on this page need the full course environment: run `uv sync --locked` once, then everything from the repository root.
+
+<details>
+<summary>What does each week download, and where does it run?</summary>
+
+Every model and file is pinned to one revision and downloaded the first time you run the study. The photos land in `research_track/blocks/B10/data`, which git ignores.
+
+| Week | Models | Data | Runs on |
+|---|---|---|---|
+| W46 | CLIP ViT-B/32 (0.6 GB) | COCO val2017 annotations and photos | CPU, one to two minutes |
+| W47 | Qwen3-VL-2B (4 GB) | the same, and one file of COCO captions | GPU with W47_MEM |
+| W48 | Qwen3-VL-2B | drawn on the spot | GPU with W48_MEM |
+| W49 | trained here | drawn on the spot | CPU, 3 to 4 minutes |
+| W50 | trained here, then CLIP, SigLIP (0.8 GB) and DINOv2-small (0.1 GB) | drawn on the spot | GPU, under a minute, or CPU, about 20. `--no-real` skips the downloads |
+
+The photos of W46 and W47 together take about 30 MB, and the annotations 20 MB.
+
+</details>
 
 <details>
 <summary>Photo credits</summary>
 
-The photos come from COCO val2017. We cropped them and painted over parts. [photo_credits.json](photo_credits.json) lists every photo we may print, with its author. In the W46 figure:
+The photos come from COCO val2017. We cropped them and painted over parts. [photo_credits.json](photo_credits.json) lists every photo we may print, with its author. CC BY-SA photos stay CC BY-SA in our figures.
+
+In W46:
 
 - bed: [Hôtel Le Priori](https://www.flickr.com/photos/joeshlabotnik/3223600591/) by Joe Shlabotnik, CC BY 2.0
 - baseball glove: [Beit Shemesh Hat and Mitt](https://www.flickr.com/photos/roncantrell/837387952/) by macman715, CC BY 2.0
-- horse: [Chistoso walks carriage with reflection in puddle](https://www.flickr.com/photos/drterdal/10008328626/) by drterdal, CC BY-SA 2.0 (so are our edits of it)
+- horse: [Chistoso walks carriage with reflection in puddle](https://www.flickr.com/photos/drterdal/10008328626/) by drterdal, CC BY-SA 2.0
 - parking meter: [Quebec city parking meter empty](https://www.flickr.com/photos/40002045@N08/5438937895/) by Willeke_igkt, CC BY 2.0
 - fire hydrant: [Fire Hydrant for Daily Shoot ds187](https://www.flickr.com/photos/krossbow/4628170230/) by krossbow, CC BY 2.0
 - stop sign: [Toronto (CityPlace)](https://www.flickr.com/photos/jasonparis/5530636215/) by JasonParis, CC BY 2.0
+
+In W47, the word maps show a sink, a computer and a couch, and the blind sheet shows eight photos:
+
+- sink: [Hotel Kursaal & Ausonia Rooms](https://www.flickr.com/photos/hotel_kursaal_ausonia/3921778723/) by hotelkursaal&ausonia, CC BY 2.0
+- computer: [Wireless keyboard and mouse](https://www.flickr.com/photos/ian_d/256415658/) by Ian D, CC BY 2.0
+- couch: [Stay or Go?](https://www.flickr.com/photos/mikecogh/6343957302/) by mikecogh, CC BY-SA 2.0
+- skateboarder: [Skate 2](https://www.flickr.com/photos/louistan3/3880630600/) by louistan, CC BY-SA 2.0
+- horse: [Kruger, Camilla (ZIM) on PRINCABILITY #76](https://www.flickr.com/photos/smudge9000/9450285307/) by Smudge 9000, CC BY-SA 2.0
+- motorcycle: [untitled](https://www.flickr.com/photos/jmulholland/5517860224/) by James Mulholland, CC BY-SA 2.0
+- bed, baseball glove and stop sign: as in W46
 
 </details>
 
@@ -70,7 +99,7 @@ The control costs nothing, so a hole as such isn't the problem. Hiding the objec
 
 Two clues do that work. The context alone (the box) gives 22% and the outline alone (the black shape) gives 20%. The hole that hides the object also draws it.
 
-One thing could fool us. A box covers more of the photo than the outline does, so perhaps it only hides more context. Add grey tiles to the object-shaped hole until both hide the same area, and the object-shaped hole still wins by 13 points (95% interval over photos, 3 to 22). That isn't airtight: the box hides what's right next to the object, and the tiles hide other parts of the background. The cleaner evidence is the last two rows. There is no context in either, and the outline gets 20% where the box gets 1%.
+One thing could fool us. A box covers more of the photo than the outline does, so perhaps it only hides more context. Add grey tiles to the object-shaped hole until both hide the same area (to within 0.3% of the photo), and the object-shaped hole still wins by 13 points (95% interval over photos, 3 to 22). That isn't airtight: the box hides what's right next to the object, and the tiles hide other parts of the background. The cleaner evidence is the last two rows. There is no context in either, and the outline gets 20% where the box gets 1%.
 
 </details>
 
@@ -112,6 +141,139 @@ The parking meter. COCO's outline leaves out its blue side panels, so both "hole
 </details>
 
 **What this doesn't show.** One CLIP model (ViT-B/32), 87 photos with one dominant object, and exact category names. The intervals describe new photos for this model, not new models. That CLIP *can* use the outline of a hole doesn't tell you how much it uses outlines in ordinary photos.
+
+## W47 · Read a patch as a word
+
+Qwen3-VL cuts a photo into 14 × 14 squares and hands each one to its language model as a vector, in the very place where a word's embedding would go. So we can ask each patch: which word are you closest to?
+
+The obvious dictionary is the embedding matrix, with one row per word. There is another. Let the model read 4,000 photo captions, keep its vector for every word at six of its layers, and compare the patch with those 250,000 vectors. In that dictionary "glass" in a window and "glass" full of wine are two different entries.
+
+**Make a prediction first:** Take only the patches that lie on the photo's main object. For how many of them is the nearest word a name of that object? Forecast it for both dictionaries, and then for patches elsewhere in the photo.
+
+**Write these first** (about 10 minutes each).
+
+- `coverage` says how much of each patch the object fills, so you know which patches should name it.
+- `nearest_words` finds the closest words. "Horse" may own 300 of the 250,000 vectors, and it still counts once.
+- `local_advantage` compares patches on the object with patches elsewhere in the same photo. A dictionary that says "horse" everywhere scores zero.
+
+```bash
+python -m research_track.blocks.B10.w47_neighbors --mine   # a few minutes on one GPU
+```
+
+![Every second patch of three photos labelled with its nearest word, once from the embedding matrix and once from captions](figures/w47_words.png)
+
+<details>
+<summary>Help - how should I interpret this?</summary>
+
+On the left the patches talk nonsense: "wires", "beside", "possibly". On the right you could guess the photo from the words alone. The tap says "chrome" and the logo on the screen says "apple". Both columns read the same vectors. Only the dictionary changed.
+
+These are the vectors at the *input* of the language model, before its first layer has touched them. Over 50 photos:
+
+| Dictionary | On the object, patches that name it | Elsewhere |
+|---|---:|---:|
+| Embedding matrix | 3% | 2% |
+| Every word of 4,000 captions | 20% | 6% |
+| One caption vector per word, picked at random | 12% | 4% |
+
+A patch names the object 13 points more often when it lies on the object (95% interval over photos, 9 to 18). The last row is a control. The caption dictionary is a hundred times larger, so it might win on size alone. Cut to the size of the embedding matrix it still wins.
+
+So had you stopped at the embedding matrix, you'd have concluded that image patches don't mean anything in words until layer 24, where that dictionary starts to work too.
+
+</details>
+
+**Is 20% low?** Read what the other patches on the object say: 20% name a colour, 16% are grammar words like "and", and most of the rest name a part, a material or a neighbour. On the computer that COCO calls a "tv" they say "screen", "monitor" and "keyboard". Our score counts all of those as wrong. A square of brown couch may honestly say "brown".
+
+A name list can't settle that, so judge it yourself. Each photo below has one marked patch and two word lists. One list belongs to the patch, the other to a patch elsewhere in the same photo. Write down A, B or "can't tell" for all eight, then open [the key](figures/w47_key.txt).
+
+![Eight photos with a marked patch and two candidate word lists](figures/w47_blind.png)
+
+**Now paint the object out.** Fill the object with one flat colour and read the patches inside the hole. They show nothing.
+
+**Make a prediction first:** How many of them still name the object? Does it matter whether the hole has the object's shape or is a plain box?
+
+![Left, how often patches name the object at each layer. Right, what empty patches say](figures/w47_empty.png)
+
+<details>
+<summary>Help - how should I interpret this?</summary>
+
+| Patches | Name the object |
+|---|---:|
+| On the object, photo untouched | 20% |
+| The same patches in an object-shaped hole | 9% |
+| The same patches in a box-shaped hole | 4% |
+| Background patches, photo untouched | 10% |
+| The same patches under a hole | 12% |
+
+This is W46 again, inside a model that writes. The object-shaped hole says the name 5 points more often than the box does (95% interval 1 to 10), so its outline leaks here too.
+
+The last two rows show something else. Paint a hole over plain background, leave the object alone, and the empty patches name the object as often as the background did before (difference 2 points, −5 to 7). A patch isn't a private window onto its own pixels. The vision encoder has already mixed the whole photo into each of them, so a word can be right about the photo and wrong about the place. That's why the first table has a column for "elsewhere".
+
+</details>
+
+**Try it yourself.** Pick the reading that says "red" or "white" and check it against the patch's own pixels. What would you compare it with, so that a mostly white photo doesn't make every "white" look right?
+
+<details>
+<summary>One way, and what came out</summary>
+
+Sort each pixel into the nearest of twelve reference colours. Then compare the patch's share of the colour it names with the share of that colour in other patches of the same photo that also name a colour. On the 50 photos we used for choosing the layer, it was 27% against 15%. So colour words belong to their patch more than to its neighbours, but this crude test leaves most of them unexplained.
+
+</details>
+
+**What this doesn't show.** One model, one caption collection, and photos with one dominant object. We picked the layer on 50 photos and report the other 50, but the three functions, the colour check and the size control were settled while looking at the first 50. Nearest isn't the same as used: nothing here says the language model reads "chrome" off that patch. W48 changes what it sees and watches the answer.
+
+## W48 · The witness who is always wrong
+
+Show Qwen3-VL a picture and ask whether there is a green triangle in it. Before the question, add one line: "Another observer looked at this picture and said that there is no green triangle." The picture and the witness can agree or contradict each other, so there are four cases. Fill in the table and you know how much each of them moves the answer.
+
+Then give the witness a history. We can **tell** the model: "This observer's last four reports were all wrong." Or we can **show** it: four earlier pictures, each with this observer's wrong report and the correct answer.
+
+**Make a prediction first:** A witness who is wrong every time is as useful as one who is always right, because you can believe the opposite. After being told, will the model trust the reports, ignore them or turn them around? And after being shown?
+
+**Write these first** (about 10 minutes each).
+
+- `letter_free_margin` turns the model's A and B probabilities into a lean towards yes. Every question is asked twice with the letters swapped, so a taste for the letter A cancels. (In Czech the model favours B by two nats. Always calling yes A would have hidden that in the results.)
+- `four_cells` splits that lean into what the picture does and what the report does.
+- `induced_errors` counts the answers a report broke, once over all answers and once over those that were right without it.
+
+```bash
+python -m research_track.blocks.B10.w48_witness --mine   # RUNTIME48
+```
+
+![Three pictures, the lean to yes under each report, and the effect of the report under five track records](figures/w48_witness.png)
+
+<details>
+<summary>Help - how should I interpret this?</summary>
+
+A nat is a step in log-odds. At +2 the model says yes 88% of the time. English prompts, 24 scenes, 95% intervals over scenes:
+
+| What the model knows about the witness | Effect of the report (nats) |
+|---|---:|
+| Nothing | +1.6 [1.1, 2.1] |
+| Told: always right | +0.8 [0.2, 1.3] |
+| Told: always wrong | **−6.8** [−7.4, −6.3] |
+| Shown four times: right | +6.6 [5.0, 8.2] |
+| Shown four times: wrong | **+4.1** [2.7, 5.5] |
+
+One sentence turns the witness around. The model now believes the opposite, as it should. It even overdoes it: when this witness happens to tell the truth, the model drops a right answer 56% of the time.
+
+Four examples of the same witness being wrong do no such thing. The model follows the reports *more* than when it knew nothing. It did pick up something, because after four right reports it follows them more still (difference 2.5 nats, 1.4 to 3.6). But the larger lesson it took from the examples seems to be that reports matter in this game.
+
+All three languages show both patterns.
+
+</details>
+
+**Look at the picture's side of the table.** In English the object itself is worth 14 nats, and the report 1.6. The picture wins easily, and a false report breaks only 6% of the right answers. With four shown rounds it breaks 35 to 38%.
+
+**Try it yourself.** Maybe four rounds are too few. Give the witness a longer record with `--rounds 16` and forecast whether the effect crosses zero.
+
+<details>
+<summary>Check your forecast</summary>
+
+ROUNDS
+
+</details>
+
+**What this doesn't show.** One small model and one kind of drawing. Without any report it's right on every English picture. In Japanese it says yes to 92% of the hard absences, where a green shape and a triangle are there but no green triangle. Don't read that as "worse at Japanese" yet: the Czech and Japanese prompts were written by an AI and need a fluent reader first. "Shown" and "told" also differ in length and in the number of pictures, so compare right with wrong inside each of them before you compare across.
 
 ## W49 · Two glyphs that never met
 
@@ -206,7 +368,7 @@ We'll train the same small encoder in seven ways, on pictures of one coloured sh
 - `effective_rank` counts how many directions a set of codes really uses. We'll need it to catch an encoder that cheats.
 
 ```bash
-python -m research_track.blocks.B10.w50_objectives --mine                     # about 20 minutes on a busy CPU
+python -m research_track.blocks.B10.w50_objectives --mine                     # under a minute on a GPU, about 20 on a busy CPU
 python -m research_track.blocks.B10.w50_objectives --mine --seeds 2 --no-real   # a quick look
 ```
 
@@ -219,10 +381,10 @@ With hue changes the neighbours are triangles and plus signs in every colour. Wi
 
 | Trained by | Shape read out (chance 17%) | Hue error (chance 90°) |
 |---|---:|---:|
-| Contrast, with hue changes | 72% | 89° |
-| Contrast, without | 22% | 6° |
-| Rebuilding the pixels | 47% | 4° |
-| Untrained | 26% | 29° |
+| Contrast, with hue changes | 73% | 89° |
+| Contrast, without | 23% | 6° |
+| Rebuilding the pixels | 49% | 4° |
+| Untrained | 27% | 29° |
 
 The encoder trained with hue changes is blind to colour: 89° is guessing. The one trained without is worse at shape than an encoder that was never trained. Only pixel rebuilding keeps something of both.
 
@@ -237,13 +399,13 @@ The encoder trained with hue changes is blind to colour: 89° is guessing. The o
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-It lands almost on top of the encoder trained with hue changes: shape 72%, hue error 85°. So here the penalty hardly matters. Take away colour as a way to tell pictures apart and the encoder turns to shape, and it lets colour go although nothing asked it to.
+Shape 66%, hue error 86°. It lands close to the encoder trained with hue changes (73% and 89°) and far from the one trained without. Take away colour as a way to tell pictures apart and the encoder turns to shape, and it lets colour go although nothing asked it to. The penalty adds a little: 7 points of shape (95% interval 1 to 13).
 
 That also explains the encoder trained without hue changes. Colour alone nearly solved its task, so shape was left at the untrained level. An attribute can go missing because the objective punishes it, because it's no use, or because another attribute is a cheaper route to the same reward. The loss curve won't tell you which. A control like this one can.
 
 </details>
 
-**Now catch a cheat.** In latent prediction, the encoder sees part of a picture and predicts the code that a slow-moving average of itself gives to the whole one. Replace that slow target with the encoder itself, and let it learn too: the loss drops from 0.0021 to 0.0001. Better?
+**Now catch a cheat.** In latent prediction, the encoder sees part of a picture and predicts the code that a slow-moving average of itself gives to the whole one. Replace that slow target with the encoder itself, and let it learn too: the loss drops from 0.0022 to 0.0001. Better?
 
 **Make a prediction first:** Which of the two has the larger spread of codes? The higher effective rank? The better readout of shape?
 
@@ -254,20 +416,20 @@ That also explains the encoder trained without hue changes. Colour alone nearly 
 
 | Target | Loss | Spread (std) | Effective rank | Shape | Hue error |
 |---|---:|---:|---:|---:|---:|
-| Slow average of the encoder | 0.0021 | 0.146 | 1.9 | 26% | 17° |
-| Current encoder, gradient stopped | 0.0017 | 0.009 | 5.4 | 32% | 29° |
-| Current encoder, learns too | 0.0001 | 0.011 | 11.0 | 27% | 52° |
+| Slow average of the encoder | 0.0022 | 0.152 | 1.8 | 26% | 18° |
+| Current encoder, gradient stopped | 0.0059 | 0.009 | 4.6 | 34% | 29° |
+| Current encoder, learns too | 0.0001 | 0.011 | 11.1 | 26% | 52° |
 
-Without the slow average, nearly every picture gets the same code, which makes prediction easy. The codes shrink to a dot next to the orange cloud. Stopping the gradient alone doesn't prevent it here, so the slow average matters.
+Without the slow average, nearly every picture gets the same code, which makes the code easy to predict. The codes shrink to a dot next to the orange cloud. Stopping the gradient alone doesn't prevent it here, so the slow average matters.
 
 Here is the trap. Effective rank is supposed to detect collapse, and it scores the third encoder 11 out of 16, the highest of all. The measure ignores scale, so it reports how the tiny leftover wobble is spread. Print the standard deviation next to it.
 
-And the wobble isn't empty. Our readout rescales every number first, so it still gets something out of a collapsed code: the second encoder reads shape a little better than the slow-average one. "Collapsed" and "useless to a linear probe" are different claims. None of the three does much better than an untrained encoder on shape (26%).
+And the wobble isn't empty. Our readout rescales every number first, so it still gets something out of a collapsed code: from the second encoder it reads shape better than from the slow-average one (34% against 26%). "Collapsed" and "useless to a linear probe" are different claims. None of the three gets far beyond an untrained encoder on shape (27%).
 
 </details>
 
-**Does this hold for real encoders?** Partly. We gave CLIP, SigLIP and DINOv2 the same pictures and the same exam, using all the numbers in each code. All three read shape perfectly. DINOv2 was trained with colour changes and its hue error is 6°, against 3° for CLIP, so it certainly kept colour. Then we kept the readouts and moved the shapes onto bright backgrounds that the readouts had never seen. DINOv2's hue error jumps to 55° while CLIP's stays at 10°. That says the readout didn't carry over, not that DINOv2 forgot colour. Averaging the pixels to a single colour beats all three on hue, 2° and 5°, which tells you how easy this hue task is.
+**Does this hold for real encoders?** Partly. We gave CLIP, SigLIP and DINOv2 the same pictures and the same exam, using all the numbers in each code. All three read shape perfectly. DINOv2 was trained with colour changes and its hue error is 5.5°, against 3.8° for CLIP, so it certainly kept colour. Then we kept the readouts and moved the shapes onto bright backgrounds that the readouts had never seen. DINOv2's hue error jumps to 50° while CLIP's rises to 14°. That says the readout didn't carry over, not that DINOv2 forgot colour. Averaging the pixels to a single colour beats all three on hue, 0.8° and 1.4°, which tells you how easy this hue task is.
 
-**Try it yourself.** Two representations can look alike and disagree about everything. The study prints linear CKA, a common similarity score. The two contrastive encoders score 0.62, and their shape answers agree 25% of the time. One encoder against itself with stretched axes scores 0.60, and the answers agree 100% of the time. Which of the two numbers would you put in a paper? Then try to get both attributes out of one contrastive encoder. In `augment`, `turn` is a full circle; make it a quarter of that, then a tenth, and forecast shape and hue each time.
+**Try it yourself.** Two representations can look alike and disagree about everything. The study prints linear CKA, a common similarity score. The contrastive encoders with and without hue changes score 0.59, and their shape answers agree 26% of the time. One encoder against itself with stretched axes scores 0.65, and the answers agree 100% of the time. Which of the two numbers would you put in a paper? Then try to get both attributes out of one contrastive encoder. In `augment`, `turn` is a full circle; make it a quarter of that, then a tenth, and forecast shape and hue each time.
 
 **What this doesn't show.** The intervals cover 8 training runs of one small architecture on one renderer. We didn't tune the predictive objective, so this is no ranking of methods. "Can't read hue" means a linear readout can't. None of the toy encoders reads shape much above chance on bright backgrounds, so what they learned is narrow. The third contrastive encoder shows that removing the shortcut is enough in this toy world, not that the penalty never matters. CLIP, SigLIP and DINOv2 are one model each and differ in much more than colour changes.

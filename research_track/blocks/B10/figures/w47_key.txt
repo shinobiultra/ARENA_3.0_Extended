@@ -1,0 +1,8 @@
+1. A  (bed)
+2. B  (person)
+3. B  (baseball glove)
+4. B  (horse)
+5. A  (tv)
+6. A  (motorcycle)
+7. A  (couch)
+8. A  (stop sign)
