@@ -347,13 +347,18 @@ def input_gradient(stamps, nets, target: int, images: int, seed: int) -> torch.T
 def pixel_weights(stamps, nets, shown: list[int], images: int, seed: int) -> torch.Tensor:
     """What one pixel of A and one pixel of B count for "A is there", on pictures of exactly these glyphs. (networks, 2)"""
     worlds, device = len(stamps), stamps.device
-    presence = torch.zeros(worlds, images, OBJECTS, device=device)
-    presence[..., shown] = 1
-    x = render(stamps, presence, torch.Generator(device).manual_seed(seed)).repeat(len(nets.enc) // worlds, 1, 1)
-    x.requires_grad_(True)
+    gen = torch.Generator(device).manual_seed(seed)
+    # Every picture has its own shifts, so look at A and B where they were drawn (or would have been).
+    shift = torch.randint(JITTERS, (worlds, images, OBJECTS), device=device, generator=gen)
+    world, thing = torch.arange(worlds, device=device)[:, None, None], torch.arange(OBJECTS, device=device)
+    glyphs = stamps[world, thing, shift]  # (worlds, images, objects, pixels)
+    x = glyphs[:, :, shown].sum(2)
+    x = x + NOISE * torch.randn(x.shape, device=device, generator=gen)
+    copies = len(nets.enc) // worlds
+    x = x.repeat(copies, 1, 1).requires_grad_(True)
     (grad,) = torch.autograd.grad(nets(x)[..., 0].sum(), x)
-    glyphs = stamps[:, :2, 0].repeat(len(nets.enc) // worlds, 1, 1)
-    return (glyphs @ grad.mean(1)[..., None])[..., 0] / glyphs.sum(-1)
+    ab = glyphs[:, :, :2].repeat(copies, 1, 1, 1)
+    return ((ab * grad[:, :, None]).sum(-1) / ab.sum(-1)).mean(1)
 
 
 def template_rule(stamps, pairs, per_pair: int, seed: int) -> torch.Tensor:

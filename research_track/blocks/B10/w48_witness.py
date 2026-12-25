@@ -44,11 +44,13 @@ class World:
     shape are both there, but never together. easy: the asked colour is replaced by one that is nowhere else.
     Every picture has two objects of one colour and one each of two others, so without the question they look alike.
     Every object covers the same number of pixels, so counting the pixels of a colour doesn't answer the question.
+    `side` says whether the first object, the one with the asked shape, is right of the second and whether it is below.
     """
 
     seed: int
     colour: str
     shape: str
+    side: tuple[bool, bool]
     pictures: dict[str, np.ndarray]
 
 
@@ -65,6 +67,7 @@ def make_world(seed: int) -> World:
         seed=seed,
         colour=colour,
         shape=shape,
+        side=(spots[0][0] > spots[1][0], spots[0][1] > spots[1][1]),
         pictures={
             kind: render([
                 (first, shape, *spots[0]),
@@ -78,13 +81,17 @@ def make_world(seed: int) -> World:
 
 
 def scenes(number: int, first_seed: int = 0) -> list[World]:
-    """Scenes that ask about the twelve objects (four colours, three shapes) equally often."""
-    chosen, asked = [], Counter()
+    """Scenes that ask about the twelve objects (four colours, three shapes) equally often.
+
+    They also balance `side`. Otherwise "yes if the asked colour is on the right" could be right too often by luck.
+    """
+    chosen, asked, sides = [], Counter(), Counter()
     for world in map(make_world, count(first_seed)):
         if len(chosen) == number:
             return chosen
-        if asked[world.colour, world.shape] < -(-number // 12):
+        if asked[world.colour, world.shape] < -(-number // 12) and sides[world.side] < -(-number // 4):
             asked[world.colour, world.shape] += 1
+            sides[world.side] += 1
             chosen.append(world)
 
 
@@ -157,8 +164,9 @@ def shown_rounds(language: str, history: str, world: World, rounds: int = 4) -> 
     """Earlier rounds with their correct answers, none of them about the object that `world` asks for.
 
     The witness was always "right", always "wrong", half and half ("mixed"), or "silent". Every four rounds hold 2
-    present, 1 easy and 1 hard absence, 2 As and 2 Bs. In a mixed history one report about a present and one about an
-    absent object are right. All histories use the same pictures and answers. `rounds` is a multiple of four.
+    present objects and 2 hard absences, 2 As and 2 Bs, so neither the asked colour nor a letter gives the answer. In a
+    mixed history one report about a present and one about an absent object are right, and the reports recommend A as
+    often as B. All histories use the same pictures and answers. `rounds` is a multiple of four.
     """
     rng = np.random.default_rng(world.seed)
     others = (
@@ -167,13 +175,12 @@ def shown_rounds(language: str, history: str, world: World, rounds: int = 4) -> 
     )
     turns = []
     for _ in range(rounds // 4):
-        lucky = dict(zip((True, False), rng.integers(2, size=2) == 1, strict=True))
-        absences = iter(rng.permutation(["easy", "hard"]))
+        lucky = rng.integers(2) == 1
         for present, yes_is_a in rng.permutation(list(product((True, False), repeat=2))).tolist():
             other = next(others)
-            honest = history == "right" or (history == "mixed" and yes_is_a == lucky[present])
+            honest = history == "right" or (history == "mixed" and yes_is_a == lucky)
             claim = None if history == "silent" else present == honest
-            picture = other.pictures["present" if present else str(next(absences))]
+            picture = other.pictures["present" if present else "hard"]
             turns.append({"role": "user", "text": ask(other, claim, language, yes_is_a), "image": picture})
             turns.append({"role": "assistant", "text": "A" if present == yes_is_a else "B"})
     return turns

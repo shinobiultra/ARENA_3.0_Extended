@@ -123,9 +123,8 @@ def check_move_mask(fn):
     small[0:8, 0:8] = True
     edge = np.zeros_like(small)
     edge[0, :8] = True  # one pixel down would do, but shifts come in steps of 8
-    assert (fn(small, edge, step=8) == np.roll(small, 8, axis=0)).all() or (
-        fn(small, edge, step=8) == np.roll(small, 8, axis=1)
-    ).all(), "shifts must be multiples of `step`"
+    moved = fn(small, edge, step=8)
+    assert any((moved == np.roll(small, 8, axis=axis)).all() for axis in (0, 1)), "shifts must be multiples of `step`"
     two_left = np.ones_like(small)
     two_left[16:24, 16:24] = two_left[0:8, 24:32] = False  # 16 down and 16 right is 22.6 away, 24 right is 24 away
     assert (fn(small, two_left, step=8) == np.roll(small, (16, 16), axis=(0, 1))).all(), "distance is a straight line"
@@ -423,11 +422,14 @@ def test_histories_share_their_pictures():
 
 def test_scenes_ask_about_every_object_equally_often():
     from collections import Counter
+    from itertools import product
 
     from research_track.blocks.B10.w48_witness import scenes
 
-    asked = Counter((world.colour, world.shape) for world in scenes(24))
+    chosen = scenes(24)
+    asked = Counter((world.colour, world.shape) for world in chosen)
     assert len(asked) == 12 and set(asked.values()) == {2}
+    assert Counter(world.side for world in chosen) == Counter({s: 6 for s in product((False, True), repeat=2)})
     assert len(scenes(5, 100)) == 5
 
 
@@ -443,6 +445,16 @@ def test_earlier_rounds_are_balanced():
                 colour = next(name for name in PAINT if f" {name} " in asked["text"])
                 yes = "A" if "A = yes" in asked["text"] else "B"
                 assert (answer["text"] == yes) == there
-                kinds.append((there, bool((asked["image"] == PAINT[colour]).all(-1).any())))
-            assert sorted(kinds) == [(False, False), (False, True), (True, True), (True, True)]
+                kinds.append(there)
+                assert (asked["image"] == PAINT[colour]).all(-1).any(), "a picture without the asked colour is too easy"
+            assert sorted(kinds) == [False, False, True, True]
             assert sorted(turn["text"] for turn in block[1::2]) == ["A", "A", "B", "B"]
+
+
+def test_mixed_reports_recommend_both_letters_equally_often():
+    from research_track.blocks.B10.w48_witness import make_world, shown_rounds
+
+    for seed in range(20):
+        turns = shown_rounds("en", "mixed", make_world(seed), 8)[::2]
+        says_a = [("there is a " in turn["text"]) == ("A = yes" in turn["text"]) for turn in turns]
+        assert sum(says_a[:4]) == sum(says_a[4:]) == 2
