@@ -235,15 +235,21 @@ def onset(rows: list[dict], threshold: float = GAP_THRESHOLD) -> list[int] | Non
     return None
 
 
-def train_branch(seed: int, frequency: float, order_seed: int) -> dict:
+def measure_rec(weights: dict, frequency: float, order_seed: int) -> list[dict]:
+    """Record the validation metrics during REC, leaving weights at the final save."""
     train, validation, _ = badge.splits()
-    weights = badge.initialize(seed)
-    rec = [
+    return [
         {"step": step, **asdict(measure(snapshot, validation, "REC"))}
         for step, snapshot in trajectory(
             weights, train, order_seed, "REC", frequency, REC_CHECKPOINTS
         )
     ]
+
+
+def train_branch(seed: int, frequency: float, order_seed: int) -> dict:
+    train, validation, _ = badge.splits()
+    weights = badge.initialize(seed)
+    rec = measure_rec(weights, frequency, order_seed)
     effects = route_effects(weights, validation)
     sft = [
         {

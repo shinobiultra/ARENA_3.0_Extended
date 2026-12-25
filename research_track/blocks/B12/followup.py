@@ -12,6 +12,8 @@ WEEKS = ("W56", "W57", "W58", "W59", "W60")
 DEFAULT_SEED = 12
 THRESHOLD = 0.70
 QUEUE_THRESHOLD = 0.55
+DEFAULT_FAST_SLOTS = 20
+LEGACY_STEPS = 40
 
 
 @dataclass(frozen=True)
@@ -46,15 +48,40 @@ def sigmoid(x: Float) -> Float:
     return 1 / (1 + np.exp(-np.clip(x, -50, 50)))
 
 
-def fit_locator(scenes: Scenes, data_seed: int, init_seed: int) -> Float:
-    """Fit the legacy foreground labeler on mostly congruent contexts."""
-    contradictory = np.random.default_rng(data_seed).random(len(scenes.foreground)) < 0.025
+def locator_checkpoints(
+    scenes: Scenes,
+    data_seed: int,
+    init_seed: int,
+    *,
+    steps: tuple[int, ...],
+    contradiction_rate: float = 0.025,
+) -> dict[int, tuple[Float, float]]:
+    """Record weights and regularized loss gradient norm at requested updates."""
+    if not steps or min(steps) < 1:
+        raise ValueError("Request one or more positive update counts.")
+    if not 0 <= contradiction_rate <= 1:
+        raise ValueError("Use a contradiction rate between zero and one.")
+    contradictory = (
+        np.random.default_rng(data_seed).random(len(scenes.foreground)) < contradiction_rate
+    )
     train = scenes.design()[np.arange(len(contradictory)), contradictory.astype(int)]
     weight = np.random.default_rng(init_seed).normal(0, 0.7, train.shape[1])
-    for _ in range(40):
-        error = sigmoid(train @ weight) - scenes.foreground
-        weight -= 0.35 * (train.T @ error / len(train) + 0.02 * weight)
-    return weight
+
+    def gradient(weights: Float) -> Float:
+        error = sigmoid(train @ weights) - scenes.foreground
+        return train.T @ error / len(train) + 0.02 * weights
+
+    recorded = {}
+    for step in range(1, max(steps) + 1):
+        weight -= 0.35 * gradient(weight)
+        if step in steps:
+            recorded[step] = (weight.copy(), float(np.linalg.norm(gradient(weight))))
+    return recorded
+
+
+def fit_locator(scenes: Scenes, data_seed: int, init_seed: int) -> Float:
+    """Return the fixed short-run checkpoint used by the downstream weeks."""
+    return locator_checkpoints(scenes, data_seed, init_seed, steps=(LEGACY_STEPS,))[LEGACY_STEPS][0]
 
 
 def localization(scenes: Scenes, weight: Float) -> tuple[Mask, Mask, Float]:
@@ -145,39 +172,65 @@ def paired_interval(diff: Float, seed: int, draws: int = 2000) -> tuple[float, f
 
 
 def review_localization(train: Scenes, test: Scenes, seed: int) -> None:
+    print("Init  Updates  Aligned  Changed context   Near    Context   Train gradient norm")
+    steps = (LEGACY_STEPS, 200, 1_000)
     for init in (seed, seed + 1, seed + 2):
-        weight = fit_locator(train, seed, init)
-        _, events, _ = localization(test, weight)
-        print(
-            f"Init {init:2d}  aligned {(~events[:, 0]).mean():.1%}"
-            f"  changed context {(~events[:, 1]).mean():.1%}"
-            f"  near weight {weight[0]:+.2f}, context weight {weight[1]:+.2f}"
-        )
-    weight = fit_locator(train, seed, seed)
-    assert np.array_equal(weight, fit_locator(train, seed, seed))
+        history = locator_checkpoints(train, seed, init, steps=steps)
+        for step, (weight, grad_norm) in history.items():
+            _, events, _ = localization(test, weight)
+            print(
+                f"{init:4d}  {step:7d}  {(~events[:, 0]).mean():7.1%}"
+                f"  {(~events[:, 1]).mean():15.1%}  {weight[0]:+6.3f}  {weight[1]:+7.3f}"
+                f"  {grad_norm:18.2g}"
+            )
     correct = (test.local.mean(axis=-1) >= 0) == test.foreground
     print(f"Four-view foreground control {correct.mean():.1%} in both twins.")
 
 
-def review_deadline(test: Scenes, events: Mask, full: Float, deadline: float) -> None:
-    for name, priority in (
-        ("normal views first", ~test.occluded),
-        ("occluded views first", test.occluded),
-    ):
-        seconds = np.where(priority, 6.0, 12.0)[:, None]
-        counts = alert_counts(full, events, seconds, QUEUE_THRESHOLD, deadline)
-        costly = int(
-            np.sum(
-                (seconds <= deadline) & (full >= QUEUE_THRESHOLD) & events & test.occluded[:, None]
-            )
-        )
-        utility = counts.timely + 9 * costly
+def queue_times(scores: Float, priority: Mask, threshold: float, fast_slots: int) -> Float:
+    """Give equally many eligible alerts the fast slot, ranked without event labels."""
+    if fast_slots < 0:
+        raise ValueError("Use a nonnegative number of fast slots.")
+    flat = scores.ravel()
+    eligible = np.flatnonzero(flat >= threshold)
+    preferred = np.broadcast_to(priority, scores.shape).ravel()[eligible]
+    # Group first, higher score within group, then keep the original row order for ties.
+    order = np.lexsort((-flat[eligible], ~preferred))
+    seconds = np.full(scores.shape, np.inf)
+    seconds.flat[eligible] = 12.0
+    seconds.flat[eligible[order[:fast_slots]]] = 6.0
+    return seconds
+
+
+def review_deadline(
+    test: Scenes, events: Mask, full: Float, deadline: float, fast_slots: int = DEFAULT_FAST_SLOTS
+) -> None:
+    alerts = full >= QUEUE_THRESHOLD
+    for slots in (None, fast_slots):
         print(
-            f"{name}: {counts.event_alerts}/{counts.positive} event alerts;"
-            f" {counts.timely} timely ({costly} occluded), {counts.late} late;"
-            f" {counts.false} false alerts = {2 * counts.false} reviewer-minutes;"
-            f" timely utility {utility}"
+            "Group-only timing (unmatched capacity):"
+            if slots is None
+            else f"Matched capacity ({slots} fast slots per queue):"
         )
+        for name, priority in (
+            ("normal views first", ~test.occluded[:, None]),
+            ("occluded views first", test.occluded[:, None]),
+        ):
+            seconds = (
+                np.where(priority, 6.0, 12.0)
+                if slots is None
+                else queue_times(full, priority, QUEUE_THRESHOLD, slots)
+            )
+            counts = alert_counts(full, events, seconds, QUEUE_THRESHOLD, deadline)
+            timely_alerts = alerts & (seconds <= deadline)
+            costly = int(np.sum(timely_alerts & events & test.occluded[:, None]))
+            utility = counts.timely + 9 * costly
+            print(
+                f"{name}: {counts.event_alerts}/{counts.positive} event alerts;"
+                f" {timely_alerts.sum()} alerts by deadline, {counts.timely} true ({costly} occluded),"
+                f" {counts.late} late true; {counts.false} false alerts = {2 * counts.false} reviewer-minutes;"
+                f" timely utility {utility}"
+            )
 
 
 def review_budget(cal: Scenes, test: Scenes, weight: Float, prevalence: float) -> None:
@@ -285,11 +338,14 @@ def main() -> None:
     parser.add_argument("--week", choices=(*WEEKS, "all"), default="all")
     parser.add_argument("--seed", type=int, default=DEFAULT_SEED)
     parser.add_argument("--deadline", type=float, default=10.0, metavar="SECONDS")
+    parser.add_argument(
+        "--fast-slots", type=int, default=DEFAULT_FAST_SLOTS, help="Fast slots per matched queue"
+    )
     parser.add_argument("--prevalence", type=float, default=0.01, metavar="FRACTION")
     parser.add_argument("--reveal", action="store_true", help="Reveal reader identities in W60")
     args = parser.parse_args()
-    if args.seed < 0 or args.deadline < 0 or not 0 <= args.prevalence <= 1:
-        parser.error("Use a nonnegative seed and deadline and a prevalence in [0, 1].")
+    if args.seed < 0 or args.deadline < 0 or args.fast_slots < 0 or not 0 <= args.prevalence <= 1:
+        parser.error("Use nonnegative seed, deadline and fast slots, and a prevalence in [0, 1].")
     train = Scenes.generate(320, args.seed + 100)
     cal = Scenes.generate(400, args.seed + 200)
     test = Scenes.generate(160, args.seed + 300)
@@ -305,7 +361,7 @@ def main() -> None:
         if week == "W56":
             review_localization(train, test, args.seed)
         elif week == "W57":
-            review_deadline(test, events, full, args.deadline)
+            review_deadline(test, events, full, args.deadline, args.fast_slots)
         elif week == "W58":
             review_budget(cal, test, weight, args.prevalence)
         elif week == "W59":

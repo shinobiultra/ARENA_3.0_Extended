@@ -5,6 +5,7 @@ import math
 import numpy as np
 import pytest
 
+from research_track.blocks.B01 import investigation
 from research_track.blocks.B01.investigation import Attention, TwinBatch, reward_comparison
 from research_track.labs import badge
 
@@ -48,6 +49,33 @@ def test_twin_donors_change_only_the_prespecified_factor():
 
     logits, heads, _ = badge.run(badge.initialize(3), twins.prompts)
     assert logits.shape[:2] == twins.prompts.shape and heads.shape[1] == 2
+
+
+def test_twin_report_fits_probes_on_training_pairs(monkeypatch):
+    train, _, _ = badge.splits()
+    pre = badge.initialize(3)
+    sft = badge.initialize(4)
+    monkeypatch.setattr(investigation, "badge_checkpoints", lambda *_: (pre, sft, []))
+    fitted_models = []
+    fitted_batches = []
+    fit_probe = investigation.trained_probe
+
+    def record_fit(model, batch):
+        fitted_models.append(model)
+        fitted_batches.append(batch)
+        return fit_probe(model, batch)
+
+    monkeypatch.setattr(investigation, "trained_probe", record_fit)
+    investigation.badge_twins_report(3)
+
+    assert len(fitted_batches) == 3
+    for model, batch, checkpoint, mode in zip(
+        fitted_models, fitted_batches, (pre, sft, sft), ("REC", "ASK", "REC"), strict=True
+    ):
+        assert model is checkpoint
+        expected = TwinBatch.from_pairs(train, mode)
+        np.testing.assert_array_equal(batch.prompts, expected.prompts)
+        np.testing.assert_array_equal(batch.badge_sign, expected.badge_sign)
 
 
 def test_centering_shifts_the_zero_without_reordering_candidates():

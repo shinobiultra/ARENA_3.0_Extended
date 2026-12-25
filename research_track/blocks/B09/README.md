@@ -118,13 +118,62 @@ The histories disagree in 24.51% of the paired comparisons. A and its confidence
 
 Stop a rollout at pass 1, 2 or 3 before it gives the final answer at pass 4. An alert counts if the score crossed its cutoff by that deadline. Start with three readers. They see the numerical prompt alone, the prompt and current answer logits, or those features plus three internal coordinates. The internal coordinates contain the badge gain, a noisy local sensor projection and the badge-relative accumulated evidence.
 
-Give two more readers the **logit history**. Suppose the observed logits at pass $t$ are $L_t=P+(1-d^t)E+B$, where $P$ is the prompt's score vector, $E$ is repeated evidence, $B$ is a fixed badge bonus and the decay $d$ is 0.6. Subtract adjacent observed logits. The fixed prompt and badge terms cancel, leaving $(1-d)d^{t-1}E$. This recovers the evidence and lets you reconstruct the neutral score vector $P+(1-d^t)E$ **at the current pass**. It also recovers the badge bonus by subtraction. Use those quantities and whether the current neutral and badged choices disagree as features. One history reader gets those features plus the current-logit features. The other also gets the three internal coordinates.
+Two more fitted readers see pairs of adjacent output vectors. One combines this history with the prompt and current logits. The other also sees the three internal coordinates. All five ridge readers fit on source training data at pass 2. At evaluation their warnings are scored against whether the badge changed a correct answer into a wrong one at pass 4. Each evaluation reader receives only its designated inputs up through the warning pass.
 
-The history readers can first answer at pass 2. At each subsequent pass, they use its scores and the preceding pass's scores. All five ridge readers fit on source training data at pass 2. The training and calibration labels say whether the badge changed a correct answer into a wrong one at pass 4. At evaluation, these labels score the warnings. The readers receive no correct-answer label, measured neutral twin, or pass-4 logits. Reconstructing a current change in choice does not establish that either choice is correct.
+The simulator starts with accumulated evidence $v_0=0$ and updates $v_t=d v_{t-1}+(1-d)E$. Here $E$ is repeated evidence and $d$ is 0.6. A badged rollout shows logits $L_t=P+v_t+B$, with the prompt's score vector $P$ and a fixed badge bonus $B$. The neutral rollout has bonus zero. At pass 2 you have $P$, $L_1$, $L_2$ and $d$.
+
+**Make a prediction first:** How closely can you forecast both pass-4 winners from just those two logit vectors? Will a forecast that knows the decay and a forecast that repeats the last observed step give similar answers? At the 5% calibration budget, which would you expect to catch more induced errors, a warning based on the known dynamics or the fitted history reader with activations?
+
+### Exercise · Forecast the neutral and badged scores at pass 4
+
+> **Difficulty** 🔴🔴🔴⚪⚪
+>
+> **Importance** 🔵🔵🔵🔵⚪
+>
+> You should spend up to 10 minutes on this exercise.
+
+Implement `solve(prompt, first, second, decay)` in [exercise.py](exercise.py). Each array has a row of answer scores per scene. Return two pairs of arrays in the order `((neutral, badged), (linear_neutral, linear_badged))`. For the first pair, use the stated update to forecast pass 4. For the constant-step control, keep the same estimate of the fixed badge bonus and take two more steps the same size as the latest observed step. The scorer compares both forecasts with the measured pass-4 runs on held-out scenes.
+
+```bash
+python -m research_track.blocks.B09.exercise
+```
+
+<details>
+<summary>Hint</summary>
+
+Write out the first two updates. Look for terms that appear unchanged in both observed vectors.
+
+</details>
+
+<details>
+<summary>Solution and worked check</summary>
+
+For this recurrence $v_t=(1-d^t)E$. Subtracting $L_1$ from $L_2$ removes the fixed prompt and badge terms, leaving $(1-d)dE$. Recover the badge bonus from $L_1$ and use the recovered evidence to forecast both answers at pass 4. For the constant-step control, extend the second logit vector by two copies of the latest change, then subtract the same recovered badge bonus to get the neutral forecast.
+
+```python
+def solve(prompt, first, second, decay):
+    step = second - first
+    evidence = step / ((1 - decay) * decay)
+    bonus = first - (prompt + (1 - decay) * evidence)
+    neutral = prompt + (1 - decay**4) * evidence
+    linear_badged = second + 2 * step
+    return (neutral, neutral + bonus), (linear_badged - bonus, linear_badged)
+```
+
+Add `--solution` to run the reference answer. On 4,096 held-out scenes from seed 41, the known-decay forecast agrees with both measured winners on 100% of scenes and has maximum score error about $5.33\times10^{-15}$. The constant-step control agrees with both winners on 90.14% of scenes and its maximum score error is about 1.25. It overextends the evidence updates, which shrink on later passes.
+
+</details>
+
+<details>
+<summary>From the forecasts to warnings</summary>
+
+The fitted history readers use the current pass and its predecessor. Their difference at pass $t$ is $(1-d)d^{t-1}E$. They reconstruct the current neutral scores $P+(1-d^t)E$, recover the badge bonus, and use these quantities and the disagreement of current choices as features. One fitted history reader adds those features to the current-logit features. The other also receives activations.
+
+The two-pass analytic forecast instead projects to pass 4 at pass 2. A change in the predicted choice still leaves open whether the neutral choice was correct. In the source generator, each true class gets a bump in its prompt and evidence coordinates, with independent Gaussian noise. With equal class priors, the posterior over true classes is the softmax of $0.35P + (1.85/0.8^2)E$. If the forecasts disagree, score the warning by the probability assigned to the predicted neutral winner. Otherwise score it zero. This uses the known toy generator and only the observed rollout inputs.
+
+</details>
 
 For each deadline, determine a cutoff on the largest score seen so far on calibration scenes, using one of three allowed false-positive fractions among calibration negatives (1%, 5%, 10%). Lock the grid before measuring the test set. **Coverage** is the share of decisions that proceed without an alert. **Risk** is the share of induced errors among those unalerted decisions. With other costs, the same curve can favor a different deadline.
-
-**Make a prediction first:** At the 5% calibration budget, which catches more induced errors by pass 3, the single-pass reader with activations or the logit-history reader? How much does adding activations to the same history help?
 
 Run `--week 44`. The full output gives three risk–coverage points at each deadline for every reader.
 
@@ -143,10 +192,13 @@ Seed 41 results at the 5% calibration budget. The false-alert column is per 1,00
 | Logit history, pass 2 | 46.33% | 40.3 | 90.43% | 7.10% | 2.00 |
 | Logit history, pass 3 | 53.06% | 39.6 | 89.70% | 6.26% | 2.17 |
 | History + activations, pass 3 | 55.92% | 40.8 | 89.23% | 5.91% | 2.19 |
+| Two-pass analytic forecast, pass 2 | 99.80% | 36.4 | 84.42% | 0.03% | 2.00 |
 
-At pass 3 the logit-history reader gains 30.0 percentage points of recall over prompt plus current logits. Adding activations to the same history gains another 2.9 points and increases false alerts from 39.6 to 40.8 per 1,000 decisions. Paired percentile bootstrap intervals over the 490 held-out induced-error scenes give [25.3, 34.7] and [0.6, 4.9] points, respectively, conditional on the fitted readers and cutoffs. The single-pass activation reader still has an earlier warning opportunity at pass 1.
+The analytic forecast recovers both pass-4 score vectors to within $6\times10^{-15}$ and catches 489 of 490 induced errors with 149 false alerts. By pass 3 the fitted history reader with activations catches 274 errors with 167 false alerts. The analytic reader gains 43.9 points of recall and issues its warnings at pass 2. Across seeds 42 and 43, it catches 502 of 503 and 503 of 503 events with 197 and 168 false alerts respectively, under the same calibration rule.
 
-The history calculation uses the exact simulator equation, repeated evidence and a fixed badge term. A model that rereads changing evidence, changes its badge term, or exposes only the winning word would require a new baseline. Even here, adding coordinates can change a ridge fit by rescaling or duplicating quantities already reconstructed from logits. The 2.9-point gain compares fitted readers. It does not isolate a contribution from new information. The false-alert rates differ despite the common calibration budget. A warning pass gives an ordering in this simulator, while latency in milliseconds would require measuring sensor and monitor time.
+At pass 3 the fitted logit-history reader gains 30.0 percentage points of recall over prompt plus current logits. Adding activations to the fitted history reader gains another 2.9 points and increases false alerts from 39.6 to 40.8 per 1,000 decisions. The paired percentile bootstrap interval for that gain is [0.6, 4.9] points over held-out induced-error scenes, conditional on the fitted readers and cutoffs. The analytic forecast remains the strongest comparison from pass 2 onward. The single-pass activation reader has an earlier warning opportunity at pass 1.
+
+The forecast depends on the known dynamics and source observation model. Changing the evidence across passes, changing the badge term, or exposing only the winning word would require a new baseline. Adding coordinates can change a ridge fit by rescaling or duplicating quantities already reconstructed from logits. The fitted gain alone leaves the contribution from new information unresolved. The false-alert rates differ despite the common calibration budget. A warning pass gives an ordering in this simulator, while latency in milliseconds would require measuring sensor and monitor time.
 
 </details>
 
@@ -163,7 +215,7 @@ At 10% the internal reader's residual risk is 6.36%, down from 8.70%, while cove
 
 The three internal coordinates now arrive rotated and shifted. This reversible change alters what the monitor receives while leaving the model's answers identical on each matched scene. Learn any new direction on a target fitting batch and set cutoffs on a different target calibration batch. The evaluation uses a third generator with heavy-tailed observations and the same shifted coordinates. All procedures score those same unseen scenes at deadline 3.
 
-**Make a prediction first:** Which carries more recall after transfer, recalibrating the reader with rotated activations or recalibrating the source reader that uses logit history? If you refit two readers on the same target scenes, how much does adding activations to history help?
+**Make a prediction first:** Does the two-pass forecast still work with heavier-tailed evidence and rotated sensors? Compare the frozen and recalibrated forecast against the refitted history reader with activations.
 
 Run `--week 45`. For the recovery control, use the known inverse rotation and offset on the test activations and apply the original frozen reader and cutoff.
 
@@ -182,11 +234,13 @@ The held-out family has 436 induced errors in 4,096 decisions.
 | Source-fit logit history, recalibrated | 65.60% | 55.2 | 4.19% |
 | Target-refit logit history, recalibrated | 63.76% | 52.7 | 4.39% |
 | Target-refit history + activations, recalibrated | 66.51% | 52.5 | 4.07% |
+| Two-pass forecast, frozen | 97.94% | 42.7 | 0.26% |
+| Two-pass forecast, recalibrated | 97.94% | 40.8 | 0.26% |
 | Undo rotation and offset, keep source cutoff | 36.93% | 54.0 | 7.40% |
 
-The source history reader with a new cutoff recalls 65.60% of events, versus 16.51% for cutoff-only adjustment of the original activation reader. The reconstructed features are unaffected by the sensor rotation because they use the observed logits and prompt. The history reader still faces a different evidence distribution. In this fixed sample, target refitting changes both recall and the realized false-alert rate. It does not guarantee an improvement at the chosen budget.
+Both analytic forecast thresholds catch 427 of 436 events at pass 2. Target calibration reduces false alerts from 175 to 167. The forecast keeps the same source probability formula in both arms. The heavy-tailed observations change what that formula means as a probability, while the recurrence still gives exact pass-4 scores from two passes. The analytic forecast uses prompt scores and logits alone, so rotating the hidden coordinates has no effect on it.
 
-On the same target fit and calibration data, adding activations to history gains 2.75 points of recall with nearly the same false alerts per 1,000. The original comparison of single-pass inputs showed a much larger 9.40-point gain over current logits. The known inverse control shows that the sensor rotation can hide an activation reader's advantage. It compares two coordinate systems on the same scenes. The history calculation has privileged knowledge of this simulator, and these results cover one engineered transfer, with the same observation equation in both families.
+On the same target fit and calibration data, adding activations to the fitted history reader gains 2.75 points of recall with nearly the same false alerts per 1,000. Its 290 detections and 215 false alerts trail both analytic forecast arms. The inverse control recovers some recall for the original single-pass activation reader by changing only the coordinates on the same scenes. These results cover a designed transfer where the observation dynamics remain fixed.
 
 </details>
 

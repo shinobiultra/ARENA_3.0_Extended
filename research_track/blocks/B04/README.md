@@ -23,8 +23,9 @@ python -m research_track.blocks.B04.dictionary --week W16
 python -m pytest -q research_track/blocks/B04
 ```
 
-Replace `W16` with that week's number. If you have already made all five predictions, omit
-`--week` to run the whole experiment. You can also pass several week names after `--week`.
+Replace `W16` with that week's number, or pass several names after `--week`. With
+no week specified, the program prints W16–W19 and the W20 prediction instructions.
+W20 scores have a separate reveal so you can use the analyst packet first.
 
 ### The shared experiment
 
@@ -67,8 +68,78 @@ same states. Add the entire original residual back as a positive control for the
 distance, how often will the SAE change the frozen donor's answer? Predict under 5%, 5–20%,
 or over 20%. Then run `--week W16`.
 
+### Try it · Count the flips in the raw rows (10 minutes)
+
+Consider a shortcut that answers `on` for mugs and `beside` for bowls.
+Before running the comparison, predict how the SAE's donor flip rate will differ
+between examples where this rule agrees with the relation label and examples
+where it disagrees. What would it take to show that the SAE follows the noun
+on **every** row? What should happen when you add back the full residual?
+
+```bash
+python -m research_track.blocks.B04.exercise
+```
+
+Open [`exercise.py`](exercise.py) and complete `solve(mug, relation, donor_logits,
+sae_logits, restored_logits)`. The booleans `mug` and `relation` are true for
+`mug` and `on`, respectively. A logit at or above zero predicts `on`.
+Use the signs of the original and SAE logits to count donor flips. Return a
+2×2 array with rows for noun-rule agreement and disagreement with the label,
+in that order. Use columns for no flip and flip. Also return the count of SAE
+answers that match the noun rule and the count of donor flips after adding the
+full residual. Rerun the command and inspect the raw rows. Find an example
+where the donor changes its answer and ask whether the change fixes or causes
+an error. Run `python -m pytest -q research_track/blocks/B04/test_exercise.py`
+to check your implementation on a small fixture.
+
 <details>
-<summary>Result and interpretation</summary>
+<summary>Reveal reconstruction metrics, raw rows and flip counts</summary>
+
+These are the first four test rows plus the first two in which the noun rule
+disagrees with the relation label. Row IDs and document IDs are local to the
+frozen test split. Logits are rounded for display.
+
+| Row | Document | Noun | True relation | Donor logit | SAE logit | Donor answer | SAE answer |
+| ---: | ---: | --- | --- | ---: | ---: | --- | --- |
+| 0 | 0 | bowl | beside | +0.673 | −1.028 | on | beside |
+| 1 | 0 | mug | on | +1.470 | +0.997 | on | on |
+| 2 | 0 | mug | on | −0.477 | +1.125 | beside | on |
+| 3 | 0 | bowl | beside | −0.045 | −1.371 | beside | beside |
+| 13 | 3 | bowl | on | +4.759 | −1.283 | on | beside |
+| 18 | 4 | bowl | on | +1.627 | −1.076 | on | beside |
+
+Row 0 flips and fixes a donor error. Row 13 also flips, but the donor was
+right and the SAE takes the noun shortcut. Both count once in their respective
+flip columns.
+
+```python
+def solve(mug, relation, donor_logits, sae_logits, restored_logits):
+    donor = donor_logits >= 0
+    sae = sae_logits >= 0
+    flip = donor != sae
+    agree = mug == relation
+    table = np.array([
+        [np.count_nonzero(group & outcome) for outcome in (~flip, flip)]
+        for group in (agree, ~agree)
+    ])
+    noun_matches = np.count_nonzero(sae == mug)
+    restored_flips = np.count_nonzero((restored_logits >= 0) != donor)
+    return table, noun_matches, restored_flips
+```
+
+| Noun rule versus relation | No flip | Donor flips | Flip rate |
+| --- | ---: | ---: | ---: |
+| Agree | 216 | 40 | 40/256 (15.6%) |
+| Disagree | 3 | 29 | 29/32 (90.6%) |
+
+The SAE makes the same predictions as the noun rule on **288/288** held-out
+rows. Adding back the full residual gives **0/288** donor flips. The split
+makes the shortcut easy to miss in a pooled score because most rows agree
+with it. Counting separately shows where it changes this donor's answer.
+
+```bash
+python -m research_track.blocks.B04.exercise --solution
+```
 
 | Replacement on 288 test rows | Mean active | Dead | Squared distance / row | Mean donor KL (nats) | Answer flips |
 |---|---:|---:|---:|---:|---:|
@@ -168,7 +239,9 @@ Do the atoms fire on the same rows? Do their twenty largest positive activations
 pick the same examples? If you subtract each atom's contribution from the original
 state, do the corresponding logits move by the same amount? For firing overlap, divide
 the number both fire on by the number either fires on. Fewer than twenty positive examples
-makes a top-20 overlap unavailable.
+makes a top-20 overlap unavailable. For a different test, add one unit of each candidate
+direction to the donor state. Compare all candidate directions, those that fire at least
+once on these test rows, and matches in which both partners fire somewhere on the split.
 
 **Make a prediction first.** Can a pair with cosine above 0.98 have top-20 overlap below
 0.70, or does near alignment settle its explanation? Run `--week W18`.
@@ -187,10 +260,21 @@ seed 29's mass as its denominator.
 | 6 → 1 | 0.987 | 0.681 | 0.550 | 0.185 |
 
 The second pair has nearly parallel decoder directions but the encoders fire at different
-strengths and on different examples. Adding one unit-norm atom from the candidate fit
-moves the logit by 2.454 on average in absolute value. Equal-norm random additions move
-it by 4.037 and a zero addition by 0.000. Influence on this particular head does not
-by itself validate a label.
+strengths and on different examples. The unit addition asks how sensitive the head is
+to a direction, even if the encoder never uses it.
+
+| Candidate subset on ID test | Atoms | Mean absolute shift (logits) | Equal-norm random control (logits) |
+|---|---:|---:|---:|
+| All | 8 | 2.454 | 4.037 |
+| Fires at least once | 3 | 0.417 | 2.791 |
+| Matched, with both partners firing | 2 | 0.406 | 1.631 |
+
+Five candidate atoms never fire on this split. Including them raises the all-atom mean
+well above the active-atom mean. Each row uses the same number of directions from an
+independently generated unit-vector bank, taking the same indices as the candidate
+subset. These small control sets give descriptive comparisons. A zero addition moves
+the logit by 0.000. To assess the shifts from removing contributions the encoder
+actually used, read the paired ablation results above.
 
 Next, replay the identical examples with donor basis seed 17 while keeping dictionary
 seed 11. The donor itself is unchanged up to re-basing, with a maximum per-row logit
@@ -295,7 +379,35 @@ equally.
 
 **Make a prediction first.** Will *mug beside* or *bowl on* have more high activations?
 If your description just says “mug,” will its single fitted value correctly predict
-the high-activation tail? Run `--week W20`.
+the high-activation tail? Run `--week W20` for the two ways to proceed.
+
+**Exercise.** Have a partner run the export and send you just the packet before you see
+any scores or the scoring code. The packet supplies 24 labeled DEV captions, the
+fixed high-activation cutoff, and 384 shuffled held-out captions with trial IDs. Make a
+binary high flag and a numerical activation estimate for every trial. A concise
+condition-to-prediction rule can fill the repeated captions. Give both caption-only
+observers the same packet. To test changed access, export a second packet with
+`--include-strength`, which adds the synthetic input scalar without changing IDs.
+Allow 25 minutes.
+
+```bash
+python -m research_track.blocks.B04.dictionary --blind-packet > /tmp/b04-captions.json
+python -m research_track.blocks.B04.dictionary --blind-packet --include-strength > /tmp/b04-strength.json
+```
+
+Save your submission as a JSON list with one record per `trials` ID. For example,
+`{"id": "case-001", "high": false, "activation": 0.0}` is a valid individual record.
+The two predictions are scored separately. A facilitator can score frozen submissions
+locally and return the aggregate metrics.
+
+```bash
+python -m research_track.blocks.B04.dictionary --score-predictions /tmp/b04-submission.json
+```
+
+For the solo comparison, first record your forecast, then run
+`python -m research_track.blocks.B04.dictionary --week W20 --reveal-w20`
+or open the results below. If you are taking part as a blinded analyst, save the
+solo comparison for after you submit.
 
 <details>
 <summary>The lexical decoys and the failed explanation</summary>
@@ -322,29 +434,6 @@ strength varies with the cue magnitude.” That describes the atom. The frozen d
 head still reads the quiet relation coordinate.
 
 </details>
-
-**Exercise.** Have a partner run the export and send you just the packet before you see
-any scores or the scoring code. The packet supplies 24 labeled DEV captions, the
-fixed high-activation cutoff, and 384 shuffled held-out captions with trial IDs. Make a
-binary high flag and a numerical activation estimate for every trial. A concise
-condition-to-prediction rule can fill the repeated captions. Give both caption-only
-observers the same packet. To test changed access, export a second packet with
-`--include-strength`, which adds the synthetic input scalar without changing IDs.
-Allow 25 minutes.
-
-```bash
-python -m research_track.blocks.B04.dictionary --blind-packet > /tmp/b04-captions.json
-python -m research_track.blocks.B04.dictionary --blind-packet --include-strength > /tmp/b04-strength.json
-```
-
-Save your submission as a JSON list with one record per `trials` ID. For example,
-`{"id": "case-001", "high": false, "activation": 0.0}` is a valid individual record.
-The two predictions are scored separately. A facilitator can score frozen submissions
-locally and return the aggregate metrics.
-
-```bash
-python -m research_track.blocks.B04.dictionary --score-predictions /tmp/b04-submission.json
-```
 
 <details>
 <summary>What to record for the next analyst</summary>

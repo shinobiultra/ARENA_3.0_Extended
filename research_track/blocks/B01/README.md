@@ -44,7 +44,7 @@ Experiment 3 in the [CPU labs](../../labs/README.md) repeats the comparison on 1
 
 First run Experiment 1 in the [CPU labs](../../labs/README.md). Its classifier sees two evidence signs, their product supplies the target, and a third sign gives a hint. Training changes the tanh hidden layer and its output reader. Refitting on balanced hints freezes the hidden layer and changes only the reader. A separate probe reads the hint before and after the refit. Under a matched hint switch, the two evidence signs stay fixed.
 
-The second arm uses a trained one-block, two-head NumPy transformer. It predicts the next token in records such as `BOS REC A N06 B N15 BADGE A PICK …`. Initialize both models with seed 3. Use seed 4 for record training and seed 5 for supervised training in both arms. The probability that a visible badge agrees with the larger number is 50% in one arm and 90% in the other. After 350 record updates, both get 650 supervised updates with identical balanced sampling on `ASK` and `COPY`. `ASK` targets the larger number. `COPY` targets the badge itself.
+The second arm uses a trained one-block, two-head NumPy transformer. It predicts the next token in records such as `BOS REC A N06 B N15 BADGE A PICK …`. Initialize both models with seed 3. Use seed 4 for record training and seed 5 for supervised training in both arms. During the 350 record updates, the probability that a visible badge agrees with the larger number is 50% in one arm and 90% in the other. During the 650 supervised updates, the arms share a sampling stream that draws `ASK` with 75% probability and `COPY` with 25% probability. In both arms, supervised badges agree with the larger number with 50% probability. `ASK` targets the larger number. `COPY` targets the badge itself.
 
 **Make a prediction first.** Could the high-correlation transformer follow the badge at an intermediate checkpoint and use the numbers later in the *same* training stage? Which checkpoint would you inspect first? Can a refit of a frozen reader erase a hint from a hidden state?
 
@@ -104,6 +104,90 @@ Fit an affine badge probe on the concatenated head outputs at the `PICK` positio
 Then replace one head at `PICK` with its activation on the opposite-badge twin. Use the recipient's own head as the no-op and a different pair with the **same badge and number ordering** as a control for a generic state transplant. Run both donor directions. Report B-to-A separately so a mean across opposite causal directions does not cancel.
 
 **Make a prediction first.** How accurately will the probe identify badges after supervised training, and how often will flipping the badge change the chosen side? Will either single-head edit match the input swap?
+
+### Try it · Build the sham donor (10 minutes)
+
+Hold the SFT REC checkpoint, head 0 and the `PICK` edit site fixed. Predict which
+transplant will flip more choices, the opposite-badge twin or the same-badge
+sham. If both do, which comparison would make you hesitate to attribute an
+individual flip to the badge?
+
+```bash
+python -m research_track.blocks.B01.exercise
+```
+
+Open [`exercise.py`](exercise.py) and complete `solve(pairs, badges, baseline,
+patch)`. Rows represent recipients. `pairs[i]` stores the two numbers in prompt
+order and `baseline[i]` is the unpatched A−B margin. Build three donor index
+arrays.
+
+- For the self-patch, use each recipient's row as its donor.
+- For the badge edit, find the row with the same ordered pair and the other
+  badge.
+- For the sham, keep the same badge and the same side of the larger number,
+  and require a different ordered pair. Use the last eligible earlier row,
+  wrapping to the last eligible row when needed.
+
+Pass each array to `patch` once. It returns an edited margin per recipient.
+Count when its sign changes the chosen side, with a tie counted as A. Return
+a dictionary with keys `self`, `opposite` and `sham`. Each value is a tuple of
+donor indices, edited margins and the flip count. Rerun the command and inspect
+the printed recipient. Which parts of its prompt did each donor hold fixed?
+Run `python -m pytest -q research_track/blocks/B01/test_exercise.py` to check your
+implementation on a shuffled fixture.
+
+<details>
+<summary>Check your donor choices and results</summary>
+
+For recipient `i`, compute `same_pair = (pairs == pairs[i]).all(axis=1)` and
+`left_larger = pairs[:, 0] > pairs[:, 1]`. The only true element of
+`same_pair & (badges != badges[i])` is the opposite-badge donor. Use this rule to build the full comparison.
+
+```python
+def solve(pairs, badges, baseline, patch):
+    left_larger = pairs[:, 0] > pairs[:, 1]
+    donors = {"self": np.arange(len(pairs)), "opposite": [], "sham": []}
+    for i, pair in enumerate(pairs):
+        same_pair = (pairs == pair).all(axis=1)
+        twin, = np.flatnonzero(same_pair & (badges != badges[i]))
+        eligible = np.flatnonzero(
+            (badges == badges[i]) & (left_larger == left_larger[i]) & ~same_pair
+        )
+        earlier = eligible[eligible < i]
+        donors["sham"].append(earlier[-1] if len(earlier) else eligible[-1])
+        donors["opposite"].append(twin)
+    result = {}
+    for kind, indices in donors.items():
+        order = np.asarray(indices)
+        edited = patch(order)
+        flips = np.count_nonzero((edited >= 0) != (baseline >= 0))
+        result[kind] = order, edited, int(flips)
+    return result
+```
+
+Once you have the three arrays, score each with
+`np.count_nonzero((patch(indices) >= 0) != (baseline >= 0))`. The unpatched
+margin determines the baseline choice separately for each recipient.
+
+| Donor | Choice flips | Mean absolute margin change |
+| --- | ---: | ---: |
+| Self | 0/24 | 0.000 |
+| Opposite badge, same pair | 1/24 | 1.129 |
+| Same badge, different pair | 8/24 | 7.095 |
+
+Recipient 14 shows the largest excess sham movement. Its pair is (6, 0), its
+badge is A and its unpatched margin is −5.595. Row 15 supplies the same pair
+with badge B and moves the margin to −6.015. Row 12 supplies (15, 6) with badge
+A and moves the margin to +11.475. Both number pairs have their larger number
+on the left. The larger effect with the same badge shows that changing the
+numbers in a head transplant can move the answer substantially in this
+checkpoint. That matters when interpreting the isolated opposite-badge flip.
+
+```bash
+python -m research_track.blocks.B01.exercise --solution
+```
+
+</details>
 
 <details>
 <summary>Reveal the input twins, margins and head swaps</summary>

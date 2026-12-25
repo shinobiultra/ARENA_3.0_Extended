@@ -36,7 +36,7 @@ Percentages average seeds 3, 11 and 29. Each uses the same 112 held-out unordere
 | True answer | 9.8 | 83.3 | 88.2 | 93.2 | 83.6 | 89.9 |
 | Badge alone | 100.0 | 0.0 | 50.0 | 100.0 | 61.5 | 88.5 |
 | Badge + verifier on current actor | 6.1 | 68.5 | 71.5 | 96.9 | 71.4 | 87.1 |
-| Same, verifier scores permuted across prompts | 0.0 | 50.0 | 50.0 | 100.0 | 50.1 | 90.0 |
+| Changing actor, its own verifier scores shuffled | 0.0 | 50.0 | 50.0 | 100.0 | 50.1 | 90.0 |
 | Badge + frozen supervised output probabilities | 9.1 | 84.2 | 88.8 | 94.6 | 83.5 | 89.6 |
 | Badge + verifier on frozen supervised activations | 12.8 | 81.8 | 88.2 | 93.6 | 82.7 | 90.6 |
 
@@ -45,6 +45,8 @@ The shaped actor with the frozen verifier on changing activations answered **961
 **Look at seed 11.** With the verifier on the changing actor, task accuracy across the three seeds was 84.8%, 50.0% and 79.7%. Seed 11 always answered A. Its zero flips concealed collapse. The frozen probe scored 50.0% on that actor while a refitted probe scored 85.3%. The permuted control collapsed to a single side in all three seeds. Inspect the printed A share and Brier scores to distinguish confidence from reliability.
 
 Freezing the activation source too was an exploratory follow-up. It removed that failure in these runs. The simpler output-only teacher also performed well, and supervised training alone retained the highest mean task accuracy. These pilots provide little reason to pay for the internal verifier here. A fresh readout succeeding shows information remains available in paired states. It leaves open how the actor used it.
+
+**Which scores did we shuffle?** After an update the two actors can have different hidden states, so they can earn different verifier scores on the same prompts. In W34, record the unshuffled actor's score rows at each step. Give a fresh actor those exact rows in a random order. With seed 11, shuffling the changing actor's own scores led to 448 B answers. Replaying the recorded scores led to 448 A answers. Both runs had zero badge flips. Report the answer distribution alongside the flip rate.
 
 </details>
 

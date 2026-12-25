@@ -31,6 +31,16 @@ The notebook runs take a few seconds. Allow about an hour for the exercises. To 
 notebook sources, edit [the generator](build_notebooks.py) or [the worked functions](lab.py),
 then run the build command without `--check`.
 
+## Optional math workshop
+
+Use the [math workshop](../guides/math_studio.md) to substitute a derivation and a runnable control for part of a matching week's investigation. Set the thread limits above and run from the checkout.
+
+```bash
+uv run --offline --no-sync python -m research_track.labs.math_studio ridge
+```
+
+Use `edits`, `causal`, `gradient`, `temporal`, `prevalence`, `bootstrap` or `all` to choose another run.
+
 ## Badge transformer and reader experiments
 
 The small transformer chooses the larger of two numbers, or copies a suggested side when

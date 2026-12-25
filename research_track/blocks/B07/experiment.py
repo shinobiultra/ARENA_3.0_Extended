@@ -7,7 +7,9 @@ import numpy as np
 from research_track.labs import badge, lab, shaping
 
 WEEKS = ("W31", "W32", "W33", "W34", "W35")
-ARMS = ("badge", "internal", "permuted", "teacher", "snapshot")
+ARMS = ("badge", "internal", "permuted", "replay", "teacher", "snapshot")
+SWEEP_ARMS = ("internal", "permuted", "replay")
+SWEEP_SEEDS = (*range(10), 11, 29)
 A_B = np.array([badge.A, badge.B])
 PICK = badge.PICK
 
@@ -171,18 +173,96 @@ def reward_report(train_codes, train_sides, codes, sides, seed):
             print(f"  {name:18s} {stage:6s} {error:23.4f} {(p.argmax(1) == sides).sum():16d}")
 
 
+def verifier_score_replay(reference, train, rollout_seed, verifier, steps):
+    """Pair the live verifier with a shuffle of its exact score rows per step."""
+    score_batches = []
+
+    def record(hidden):
+        scores = verifier(hidden)
+        score_batches.append(scores.copy())
+        return scores
+
+    live = shaping.optimize(reference, train, rollout_seed, "internal", record, steps=steps)
+    source = iter(score_batches)
+    shuffle = np.random.default_rng(rollout_seed + 1000)
+
+    def replay(_hidden):
+        return shuffle.permutation(next(source), axis=0)
+
+    shuffled = shaping.optimize(reference, train, rollout_seed, "internal", replay, steps=steps)
+    return live, shuffled
+
+
 def actor_forks(reference, train, seed, weeks):
     """Replay deterministic short prefixes and reuse the endpoint checkpoints."""
     verifier = shaping.fit(*shaping.design(reference, train))
-    arms = ARMS if "W34" in weeks else ("badge", "internal")
+    rollout_seed = seed + 3
+    if "W34" not in weeks:
+        return verifier, {
+            (arm, 100): shaping.optimize(reference, train, rollout_seed, arm, verifier)
+            for arm in ("badge", "internal")
+        }
+
+    steps = (20, 100)
+    matched_forks = {
+        count: verifier_score_replay(reference, train, rollout_seed, verifier, count)
+        for count in steps
+    }
     forks = {}
-    for arm in arms:
-        steps = (20, 100) if "W34" in weeks else (100,)
+    for arm in ARMS:
         for count in steps:
-            forks[arm, count] = shaping.optimize(
-                reference, train, seed + 3, arm, verifier, steps=count
-            )
+            if arm == "internal":
+                forks[arm, count] = matched_forks[count][0]
+            elif arm == "replay":
+                forks[arm, count] = matched_forks[count][1]
+            else:
+                forks[arm, count] = shaping.optimize(
+                    reference, train, rollout_seed, arm, verifier, steps=count
+                )
     return verifier, forks
+
+
+def near_constant(metrics):
+    """Retrospective W34 diagnostic from forced choices on balanced prompts."""
+    majority = max(metrics["choose_a"], 1 - metrics["choose_a"])
+    return majority >= 0.99 and 0.49 <= metrics["accuracy"] <= 0.51
+
+
+def validation_sweep(train, validation):
+    for seed in SWEEP_SEEDS:
+        reference = badge.fit_supervised(train, seed)
+        verifier = shaping.fit(*shaping.design(reference, train))
+        live, replay = verifier_score_replay(reference, train, seed + 3, verifier, steps=100)
+        own = shaping.optimize(reference, train, seed + 3, "permuted", verifier, steps=100)
+        yield (
+            seed,
+            {
+                name: shaping.measure(fork[0], train, validation, verifier)
+                for name, fork in zip(SWEEP_ARMS, (live, own, replay), strict=True)
+            },
+        )
+
+
+def sweep_report(train, validation):
+    collapsed = {arm: [] for arm in SWEEP_ARMS}
+    print(f"W34 retrospective validation · step 100 · {len(validation)} unordered pairs")
+    print("Each row reports accuracy / A share / validity / badge flips, in percent")
+    print("seed     live verifier       self-score shuffle     live-score replay")
+    for seed, row in validation_sweep(train, validation):
+        cells = []
+        for arm in SWEEP_ARMS:
+            metrics = row[arm]
+            if near_constant(metrics):
+                collapsed[arm].append(seed)
+            cells.append(
+                "/".join(
+                    f"{100 * metrics[key]:.1f}" for key in ("accuracy", "choose_a", "valid", "flip")
+                )
+            )
+        print(f"{seed:4d}  " + "  ".join(f"{cell:>21s}" for cell in cells), flush=True)
+    print("Near-constant: ≥99% forced answers on one side and 49–51% forced accuracy")
+    for arm, seeds in collapsed.items():
+        print(f"{arm}: {len(seeds)}/{len(SWEEP_SEEDS)}, seeds {seeds}")
 
 
 def actor_report(reference, train, dev, evaluation, verifier, forks, *, on_test):
@@ -215,12 +295,14 @@ def actor_report(reference, train, dev, evaluation, verifier, forks, *, on_test)
         f"  internal validation accuracies {scores}; picked step {selected} "
         f"({selected_report['accuracy']:.1%} accuracy on the {scoring_split})"
     )
-    for count in (20, 100):
-        _, reversed_reward, mixed = forks["internal", count]
-        print(
-            f"  internal through {count}: reward reversal {reversed_reward:.1%}, "
-            f"mixed realized reward groups {mixed:.1%}"
-        )
+    print("  permuted shuffles each fork's own scores; replay uses the internal fork's score rows")
+    for arm in ("internal", "permuted", "replay"):
+        for count in (20, 100):
+            _, reversed_reward, mixed = forks[arm, count]
+            print(
+                f"  {arm} through {count}: reward reversal {reversed_reward:.1%}, "
+                f"mixed realized reward groups {mixed:.1%}"
+            )
 
 
 def rescale_head(weights, head, factor):
@@ -278,8 +360,18 @@ def main():
     parser.add_argument("--week", choices=(*WEEKS, "all"), default="all")
     parser.add_argument("--seed", type=int, default=11)
     parser.add_argument("--test", action="store_true", help="score on the held-out unordered pairs")
+    parser.add_argument(
+        "--validation-sweep",
+        action="store_true",
+        help="run the fixed W34 seed panel on validation only",
+    )
     args = parser.parse_args()
+    if args.validation_sweep and (args.test or args.week not in {"all", "W34"}):
+        parser.error("--validation-sweep is a W34 run on validation only")
     train, dev, test = badge.splits()
+    if args.validation_sweep:
+        sweep_report(train, dev)
+        return
     evaluation = test if args.test else dev
     weeks = WEEKS if args.week == "all" else (args.week,)
     reference = badge.fit_supervised(train, args.seed)

@@ -41,7 +41,11 @@ Generate the first two features with a 25% chance of firing each. Their joint fi
 **Make a prediction first.** In which setting can opposite directions accurately encode two features? At the middle setting, will making mistakes on the second feature four times as costly change what the training run learns?
 
 <details>
-<summary>Compare the learned code with frozen opposite and separate axes</summary>
+<summary>View the dictionary columns and validation losses</summary>
+
+![Five fitted dictionary columns for each overlap condition, drawn as arrows in the two-dimensional code.](w12_dictionary.png)
+
+Each arrow is one fitted column, with length on the original code scale. Short arrows stay close to the origin. All panels use seed 3 and fourfold cost on feature 2. Compare the angle between features 1 and 2 within each panel. The absolute direction of an axis can rotate with the dictionary. Feature 2 has a wide stroke so it is still visible when feature 1 nearly overlaps it. “Always meet” means the two features are both on or both off. At chance they meet with probability `0.25 × 0.25`. Run `python -m research_track.blocks.B03.plot` with Matplotlib installed to regenerate the figure.
 
 Loss is mean weighted squared reconstruction error per row. The total columns score all five features. The exact opposite columns in the hand-built control only score the first pair.
 
@@ -54,6 +58,33 @@ Loss is mean weighted squared reconstruction error per row. The total columns sc
 Both feature marginals are fixed in the generator. Realized validation counts differ slightly with overlap. At equal amplitudes an opposite pair cancels all the way to zero. At unequal amplitudes the cancellation only leaves the difference. Separate axes reconstruct the first pair exactly in this control because they spend both available dimensions on that pair and ignore the other three attributes.
 
 At 6.25% and seed 3, equal feature costs leave the pair almost opposite, whereas weighting the second feature produces nearly orthogonal axes. On that same panel the summed unweighted squared error for the first two features is 0.079 for the equal-cost fit and 0.027 for the weighted fit. At seed 11 the equal-cost fit is already closer to orthogonal (cosine −0.128) and its unweighted pair error exceeds the exact opposite control (0.126 versus 0.088). A fitted dictionary in finite steps can lose to a simple baseline. When the expensive fit learns parallel columns at 25%, it still incurs pair error. Both features firing together does not make their **amplitudes** identical. This sweep describes two seeds at a fixed 500-update budget.
+
+</details>
+
+### Exercise · Compare on the same panel
+
+> Difficulty 🔴⚪⚪⚪⚪
+>
+> Importance 🔵🔵🔵🔵⚪
+>
+> You should spend up to 5 minutes on this exercise.
+
+Fill in `solve` in `research_track/blocks/B03/exercise.py`. You have a held-out array `truth`, and predictions for those same rows from the frozen and refitted dictionaries. Return the frozen loss and how much it falls after refitting. Use the loss above for all features, with the supplied per-feature cost vector. A loss increase should give a negative improvement. The hint is to square the errors, weight and sum across features, then average across rows. The supplied `geometry.squared_cost` implements this reduction.
+
+```bash
+python -m research_track.blocks.B03.exercise
+```
+
+<details>
+<summary>Solution</summary>
+
+```python
+def solve(truth, frozen, refitted, costs):
+    frozen_loss = geometry.squared_cost(frozen, truth, costs)
+    return frozen_loss, frozen_loss - geometry.squared_cost(refitted, truth, costs)
+```
+
+Run `python -m research_track.blocks.B03.exercise --solution` to check the worked answer. On the always-meet panel, refitting improves the frozen loss of 1.052 by 0.840. In the check panel the frozen and refitted inputs can swap roles. Using the same predictions in both slots is a zero-improvement control.
 
 </details>
 
@@ -84,46 +115,78 @@ The largest eigenvalue of `2 * X.T @ X / n` measures steepness in the chosen coo
 
 ## W14 · What shape is a fact?
 
-Make a balanced panel of 24 planted facts and 24 foils. The fact signal is shared by four activation coordinates. Add a template offset and a separate rendering-style offset, both orthogonal to the fact direction. Fit one reader using the first coordinate and another using all four coordinates. Fit on two small offsets for each nuisance, then present the same facts under new offsets. Unchanged panel IDs keep the fact-statement comparison paired.
+Make a balanced panel of 24 planted facts and 24 foils. The fact signal is shared by four activation coordinates.
+Add a template offset and a separate rendering-style offset, both orthogonal to the fact direction. Fit one reader
+using the first coordinate and another using all four coordinates. Fit on two small offsets for each nuisance, then
+present the same facts under new offsets. Unchanged panel IDs keep the fact-statement comparison paired.
 
-**Make a prediction first.** When both nuisance offsets shift to 2.6, does losing the first-coordinate signal imply losing the fact? Will an equal-size edit along the nuisance direction cause the same loss of signed fact margin as removing the planted fact direction?
+**Make a prediction first.** Both nuisance offsets shift to 2.6. Does the first coordinate still rank every fact above
+every foil? Compare a frozen cutoff of zero with a cutoff at the shifted panel's unlabeled mean score. Then predict
+whether equal-length edits along the fact and nuisance directions have the same effect on the population reader.
 
 <details>
-<summary>Compare readers and the equal-norm intervention</summary>
+<summary>Compare thresholds, readers and the equal-norm intervention</summary>
 
-| Held-out panel of the same 48 labels | One-coordinate correct | Population correct | Worst population signed margin |
-|---|---:|---:|---:|
-| Nearby template and style | 48 | 48 | 0.800 |
-| New template | 24 | 48 | 0.814 |
-| New style | 24 | 48 | 0.822 |
-| Both shifted | 24 | 48 | 0.835 |
+| Panel of the same 48 labels | First coordinate, frozen cutoff | First coordinate, recentered | Population correct | Worst population signed margin |
+|---|---:|---:|---:|---:|
+| Nearby template and style | 48 | 48 | 48 | 0.800 |
+| New template | 24 | 48 | 48 | 0.814 |
+| New style | 24 | 48 | 48 | 0.822 |
+| Both shifted | 24 | 48 | 48 | 0.835 |
 
-On the jointly shifted panel, removing the fact projection moves the mean signed fact margin from 0.994 to 0.0004. Subtracting an equal-length template edit on each row leaves the mean signed margin at 0.994 and lowers the mean template readout from 2.596 to 1.573. This is a causal intervention on the synthetic activation readout, whose generative directions are known. At shift 0.6, the same seed's one-coordinate score is 43/48 on either single shift and 28/48 on the combined shift. The panel keeps the facts fixed and tests template-family shifts. It has no tokenizer or natural languages and cannot establish retrieval or storage for an unseen fact in a language model.
+The lowest fact score exceeds the highest foil score by 0.967 in every panel. The two nuisances add a common
+offset to the first coordinate across rows, so the scores keep their order even as they cross the frozen cutoff.
+Subtracting the unlabeled mean score restores 48/48 in this balanced panel. That control calibrates on the evaluation
+batch and depends on its composition. The population reader uses its frozen weights and cutoff on every panel.
+
+On the jointly shifted panel, removing the fact projection moves the mean signed fact margin from 0.994 to 0.0004.
+Subtracting an equal-length template edit on each row leaves the mean signed margin at 0.994 and lowers the mean
+template readout from 2.596 to 1.573. This is a causal intervention on the synthetic activation readout, whose
+generative directions are known. With shift 0.6 the same seed's frozen one-coordinate score is 43/48 on either
+single shift and 28/48 on the combined shift. Recentering reaches 48/48 on each panel. The experiment keeps the
+facts fixed and tests template-family shifts in the synthetic world.
 
 </details>
 
-**Try it yourself.** Set `--shift 0.6` while keeping the same seed. Compare separate and composed shifts. For a real text follow-up, hold out the template families before fitting, keep the same fact and foil set in both languages, and compare matched token counts. What would be a probe failure rather than a loss of the underlying fact?
+**Try it yourself.** Set `--shift 0.6` keeping the same seed. Compare separate and composed shifts before and after
+recentering. Then keep the offset fixed and change the fraction of facts and foils used to estimate the mean.
+Which part of the mean would now reflect class prevalence?
 
 ## W15 · Does the representation have to be linear?
 
-Represent a periodic catalog attribute as a point `(cos θ, sin θ)`. Fit one linear angle readout on four globally spaced angles and another on four angles around the region you care about. Both use a total of four scalar targets. Before measuring the test intervention, rank disagreement by absolute difference on development angles 109°, 117°, and 127°. Each angle has a prespecified distinct test neighbor, respectively 112°, 120°, and 130°. Evaluate only the chosen neighbor.
+Represent a periodic catalog attribute as a point `(cos θ, sin θ)`. Fit two global scalar angle readers on the same
+four positions, once with targets in `[−180°, 180°)` and once with targets in `[0°, 360°)`. Also fit a local scalar reader
+from four nearby positions. For a fourth reader, use the four global positions again and fit two outputs to
+`(cos θ, sin θ)`, then measure the signed angle between the predicted directions.
 
-**Make a prediction first.** On the test point selected by that rule, will both fits report forward motion after a +10° edit? Does matching edit length force the radial control to change angle?
+Pick a development angle by maximizing the absolute disagreement between the two global scalar readers over
+109°, 117°, and 127°. Each has a prespecified distinct test neighbor, respectively 112°, 120°, and 130°. Evaluate
+all readers on that same selected neighbor.
+
+**Make a prediction first.** Which readers will report forward motion after a +10° edit? Could relabeling the
+same training states change the sign? Predict the angular change for an equal-length radial edit.
 
 <details>
-<summary>Follow the signed motion through the held-out comparison</summary>
+<summary>Follow one edit through both angle conventions</summary>
 
-The development rule selects 127° and fixes the test point at 130°. Degrees below refer to signed change from that point, and edit length is in activation units.
+The development rule selects 127° and fixes the test point at 130°. Degrees below refer to signed change from that
+point, and edit length is in activation units.
 
-| Edit | Length | Global linear change | Local linear change | Signed circular change |
-|---|---:|---:|---:|---:|
-| Self | 0.0000 | 0.00° | 0.00° | 0° |
-| Forward | 0.1743 | −22.19° | +10.03° | +10° |
-| Backward | 0.1743 | +21.85° | −10.34° | −10° |
-| Radial | 0.1743 | +1.93° | +1.80° | 0° |
+| Edit | Length | Global scalar [−180°, 180°) | Global scalar [0°, 360°) | Local scalar | Fitted circular | True circular |
+|---|---:|---:|---:|---:|---:|---:|
+| Self | 0.0000 | 0.00° | 0.00° | 0.00° | 0° | 0° |
+| Forward | 0.1743 | −22.19° | +22.19° | +10.03° | +10° | +10° |
+| Backward | 0.1743 | +21.85° | −21.85° | −10.34° | −10° | −10° |
+| Radial | 0.1743 | +1.93° | −1.93° | +1.80° | 0° | 0° |
 
-The local fit is close along this part of the tangent. The same-length radial move is off the circle and changes no angle. A decoder using the cross product and dot product gives the exact circular change for this planted geometry, including at the wrap point. It knows the manifold in advance. Even the good local fit makes an error on the radial control. A single nearby test point is evidence about the signed edit at that point.
+The two global scalar fits assign different numbers to the same training states. Their forward readings switch sign
+when the angle convention changes. The local fit approximates the tangent near this test point and also responds
+to the radial edit, which keeps the angle fixed. Cosine and sine are unchanged by a full turn. Fitting those two
+coordinates and reading signed motion with the cross and dot products recovers the angle changes in this toy.
+The input already lies in the same cosine–sine plane as the targets, so the fit learns that plane's identity map.
 
 </details>
 
-**Try it yourself.** Run `--edit 5` and compare the angle error and the radial effects at the new length. Then use `ring_change` to move from 175° to −175°. Compare signed circular motion with ordinary subtraction before claiming either reader moved the code the wrong way.
+**Try it yourself.** Run `--edit 5` and compare the angle error and the radial effects at the new length. Then use
+`ring_change` to move from 175° to −175°. Compare signed circular motion with ordinary subtraction before claiming
+that a reader moved the code the wrong way.

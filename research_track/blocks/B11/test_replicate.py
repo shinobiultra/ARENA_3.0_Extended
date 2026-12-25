@@ -90,6 +90,35 @@ def test_confirmation_context_shift_moves_one_true_flag_to_false():
     assert counts["Margin moves"] == lab.Counts(4, 1, 0, 7)
 
 
+@pytest.mark.parametrize("engine", ["matrix", "scalar"])
+def test_fresh_confirmation_can_reverse_the_search_ranking(engine, monkeypatch):
+    """Adding a constant to search margins would pass the additive panel by construction."""
+    early = lab.Model((1.0, 0.0), (1.5, 0.0))
+    late = lab.Model((0.0, 1.0), (0.0, 0.5))
+    panel = lab.Panel({"early": early, "late": late}, -1.0, -0.125, 0.25)
+    calls = []
+
+    def gated_forward(model, trials):
+        (evidence,) = {trial[0] for trial in trials}
+        assert {trial[1:] for trial in trials} == {(0, 0), (1, 0), (0, 1)}
+        calls.append((model, evidence))
+        # The weak context switches off the first cue and switches on the second.
+        active = (model == early) == (evidence < -0.5)
+        return lab.matrix_forward(model if active else replace(model, weights=(0.0, 0.0)), trials)
+
+    if engine == "matrix":
+        positives, counts = lab.scorecard(panel, gated_forward)
+    else:
+        monkeypatch.setattr(lab, "scalar_forward", gated_forward)
+        positives, counts = lab.scalar_scorecard(panel)
+    assert len(calls) == 4
+    assert set(calls[:2]) == {(early, -1.0), (late, -1.0)}
+    assert set(calls[2:]) == {(early, -0.125), (late, -0.125)}
+    assert positives == 1
+    assert counts["Answer flips"] == counts["Margin moves"] == lab.Counts(0, 1, 1, 0)
+    assert counts["Activations change"] == lab.Counts(1, 1, 0, 0)
+
+
 def test_confirmation_reveal_leaves_the_next_weeks_comparison_out(monkeypatch, capsys):
     monkeypatch.setattr(sys, "argv", ["replicate", "confirm"])
     lab.main()

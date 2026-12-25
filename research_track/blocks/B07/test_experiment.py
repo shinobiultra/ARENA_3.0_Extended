@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 from research_track.blocks.B07 import experiment
-from research_track.labs import badge
+from research_track.labs import badge, shaping
 
 
 def test_orientation_swap_keeps_badge_and_changes_only_the_projected_coordinate():
@@ -61,6 +61,75 @@ def test_reader_update_can_follow_decoder_meaning_without_changing_donor():
     np.testing.assert_array_equal(codes, original)
     np.testing.assert_array_equal((inputs @ aligned).argmax(1), codes < 0)
     np.testing.assert_array_equal((inputs @ swapped).argmax(1), codes > 0)
+
+
+def test_one_reader_batch_matches_finite_differences_of_grouped_objective():
+    codes = np.array([-1.2, -0.5, 0.1, 0.4, 0.9])
+    decoder = np.array([-0.7, 0.85])
+    rng = np.random.default_rng(23)
+    sampled = codes[rng.integers(len(codes), size=64)]
+    design = np.column_stack((sampled, np.ones(len(sampled))))
+    original = np.array([[1.0, -1.0], [0.0, 0.0]])
+
+    def probabilities(weight):
+        factors = np.exp(design @ weight)
+        return factors / factors.sum(axis=1, keepdims=True)
+
+    reference = probabilities(original)
+    actions = (rng.random((len(sampled), 8)) >= reference[:, :1]).astype(int)
+    rows = np.arange(len(sampled))[:, None]
+    reward = -np.log((sampled[:, None] - decoder[actions]) ** 2 + 0.0001)
+    advantage = (reward - reward.mean(axis=1, keepdims=True)) / (
+        reward.std(axis=1, keepdims=True) + 1e-8
+    )
+
+    def objective(weight):
+        policy = probabilities(weight)
+        ratio = policy[rows, actions] / reference[rows, actions]
+        sample_objective = np.minimum(ratio * advantage, np.clip(ratio, 0.8, 1.2) * advantage)
+        kl = np.sum(policy * np.log(policy / reference), axis=1)
+        return sample_objective.mean() - 0.025 * kl.mean()
+
+    expected = original.copy()
+    epsilon = 1e-6
+    for _ in range(2):
+        gradient = np.zeros_like(expected)
+        for coefficient in np.ndindex(expected.shape):
+            delta = np.zeros_like(expected)
+            delta[coefficient] = epsilon
+            gradient[coefficient] = (objective(expected + delta) - objective(expected - delta)) / (
+                2 * epsilon
+            )
+        expected += gradient
+    actual = experiment.train_reader(codes, decoder, 23, epochs=1)
+    assert np.linalg.norm(actual - original) > 0.05
+    np.testing.assert_allclose(actual, expected, rtol=0, atol=1e-8)
+
+
+def test_verifier_replay_shuffles_the_live_score_rows_on_the_same_prompts(monkeypatch):
+    train = badge.splits()[0][:16]
+    reference = badge.initialize(13)
+    verifier = shaping.fit(*shaping.design(reference, train))
+    original_table = shaping.reward_table
+    calls = []
+
+    def record_table(rows, arm, probs):
+        calls.append((rows.copy(), probs.copy()))
+        return original_table(rows, arm, probs)
+
+    monkeypatch.setattr(shaping, "reward_table", record_table)
+    experiment.verifier_score_replay(reference, train, 23, verifier, steps=3)
+
+    assert len(calls) == 6
+    shuffle = np.random.default_rng(1023)
+    reordered = False
+    for (live_rows, live_scores), (replay_rows, replay_scores) in zip(
+        calls[:3], calls[3:], strict=True
+    ):
+        np.testing.assert_array_equal(live_rows, replay_rows)
+        np.testing.assert_array_equal(replay_scores, shuffle.permutation(live_scores, axis=0))
+        reordered |= not np.array_equal(live_scores, replay_scores)
+    assert reordered
 
 
 def test_head_rescaling_preserves_all_logits_after_inverse_projection():

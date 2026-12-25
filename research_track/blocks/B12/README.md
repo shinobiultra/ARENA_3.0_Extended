@@ -33,9 +33,11 @@ is “the labeler localizes foreground cups.” A rival explanation is that back
 on the original examples. The test twins keep the foreground target and its local readings fixed while reversing
 the background indicator.
 
-**Make a prediction first.** Suppose the first fit reaches at least 97% accuracy in aligned scenes. Will it still
-clear 80% after changing just the background? Would replaying the same fit make you more confident about a new
-initialization?
+Fit the same L2-regularized logistic loss from three starting weights. Stop at 40, 200 and 1,000 updates on
+the same fitting scenes. Alongside test accuracy, record the norm of the **training** gradient at each stop.
+
+**Make a prediction first.** Which checkpoint will show the widest gap in changed-context accuracy
+between the three starts? Will any reader reach 80% on the background-swapped twins at 1,000 updates?
 
 ```bash
 python -m research_track.blocks.B12.followup --week W56
@@ -44,27 +46,32 @@ python -m research_track.blocks.B12.followup --week W56
 <details>
 <summary>Result and interpretation</summary>
 
-| Initialization | Aligned accuracy | Background changed |
-|---|---:|---:|
-| 12 | 100.0% | 8.1% |
-| 13 | 97.5% | 51.9% |
-| 14 | 99.4% | 31.9% |
-| Four-view control | 98.1% | 98.1% |
+| Initialization | Changed context, 40 updates | 200 updates | 1,000 updates | Training gradient norm at 1,000 |
+|---|---:|---:|---:|---:|
+| 12 | 8.1% | 10.6% | 11.2% | 5.7 × 10⁻¹² |
+| 13 | 51.9% | 11.9% | 11.2% | 3.1 × 10⁻¹¹ |
+| 14 | 31.9% | 11.2% | 11.2% | 9.9 × 10⁻¹² |
 
-Seed 12 reproduces exactly with the same fitting data and initialization. Holding the fitting data fixed
-while changing initialization leaves the proposed 80% threshold unmet in every run. The two test accuracies are
-paired at the scene level. Withdraw the localization claim. Keep the narrower finding that aligned examples can
-make a background-sensitive labeler look reliable. The four-view control cannot respond to the background
-indicator because it never receives it. It also has more local measurements, so this comparison alone does
-not isolate the effect of spatial restriction from information budget.
+The logistic-loss Hessian is positive semidefinite. The L2 penalty adds $0.02I$ to it, giving a strictly
+convex objective and one minimum for these fitting scenes. The small final training gradients are evidence
+that the long runs reached that minimum.
+
+Each long fit gets 18 of 160 changed-context twins right and all 160 aligned twins right. All three near-view
+weights converge to +1.217 and the background weights to +2.049. Full weights agree within 10⁻⁸. The early spread
+comes from where each run had reached after 40 updates. The common endpoint still relies heavily on the background,
+so the localization claim fails after convergence too. W57–60 retain the seed-12 checkpoint at update 40 as the
+fixed legacy reader.
+
+The four-view control gets 98.1% on both twins because it never receives the background indicator. It has more
+local measurements. A comparison with the same view budget would help isolate the effect of spatial restriction.
 
 </details>
 
-**Exercise.** Write your original and replacement claims together. In `fit_locator`, increase the rate of reversed
-contexts during fitting while holding every other condition fixed. Predict the change in the fitted background
-coefficient before running. Compare within each initialization and carry both successes and failures forward.
-When revisiting the sparse-feature reading, use the contradictory twins as the difficult negatives that could
-invalidate a seemingly precise description. [August 2024 Circuits Update](https://transformer-circuits.pub/2024/august-update/index.html)
+**Exercise.** Write your original and replacement claims together. In `locator_checkpoints`, increase
+`contradiction_rate` and hold the fit seeds, optimization and evaluation scenes fixed. Predict the change in
+the background coefficient at convergence. Check the training gradient before attributing any remaining spread
+to the data change. When revisiting the sparse-feature reading, use the contradictory twins as the difficult
+negatives that could invalidate a seemingly precise description. [August 2024 Circuits Update](https://transformer-circuits.pub/2024/august-update/index.html)
 
 ## W57 · Define an alert you can audit
 
@@ -74,9 +81,14 @@ Take 10 reviewer-minutes per 320 attempted writes as the false-alert budget. For
 to a timely non-occluded event alert and ten to a timely occluded event alert. The weights express a decision
 assumption about the cost of misses.
 
-**Make a prediction first.** Both queues use the same risk scores and a cutoff of 0.55. They emit alerts for the
-same inputs, completing their priority group at six seconds and the other at twelve. Which queue wins by timely
-count? Which wins by weighted utility?
+Both queues use the same risk scores and a cutoff of 0.55. First let each queue complete all alerts in its
+preferred group at six seconds, with all others completing at twelve. The groups differ in size, so this gives
+the queues different numbers of fast alerts. Now give each queue exactly 20 fast slots. Rank alerts from its
+preferred group first and use higher risk scores first within each group. Fill leftover slots from the other
+group. Count false alerts toward capacity when they take a slot. The ranking uses no event labels.
+
+**Make a prediction first.** Once both queues can complete the same number of alerts before ten seconds,
+which catches more true events in time? Which earns more under the stated utility weights?
 
 ```bash
 python -m research_track.blocks.B12.followup --week W57
@@ -85,23 +97,80 @@ python -m research_track.blocks.B12.followup --week W57
 <details>
 <summary>Result and interpretation</summary>
 
-| Queue | Event alerts | Timely | Timely occluded | Late event alerts | False-alert review minutes | Utility |
-|---|---:|---:|---:|---:|---:|---:|
-| Normal views first | 143/147 | 124 | 0 | 19 | 2 | 124 |
-| Occluded views first | 143/147 | 19 | 19 | 124 | 2 | 190 |
+| Timing and queue priority | All alerts by 10 s | Timely true alerts | Timely occluded events | Late true alerts | Utility |
+|---|---:|---:|---:|---:|---:|
+| Group-only, normal views first | 124 | 124 | 0 | 19 | 124 |
+| Group-only, occluded views first | 20 | 19 | 19 | 124 | 190 |
+| 20 fast slots, normal views first | 20 | 20 | 0 | 123 | 20 |
+| 20 fast slots, occluded views first | 20 | 19 | 19 | 124 | 190 |
 
-Both meet the false-alert budget and the raw recall comparison ties. The result changes when comparing paired
-timely outcomes, then changes again when each group receives its declared weight. Occluded events would need a
-weight above 124/19, about 6.53, for their queue to win here. A timely alert gives the reviewer an opportunity.
-Showing that it prevented a wrong write requires measuring whether a real reviewer could diagnose and act before
-the deadline. The assigned latencies and costs are assumptions.
+Every row alerts on 143 of 147 events and produces one false alert, costing two reviewer-minutes. Under
+matched capacity, the normal-first queue catches one more true event early. The occluded-first queue spends
+one early slot on the false alert and the other 19 on occluded events. It has higher utility whenever an
+occluded event is worth more than 20/19, about 1.05, times a normal event. The unmatched timing comparison put
+that break-even weight at 124/19, about 6.53. The capacity assumption matters even though the score, threshold
+and total review cost stay fixed.
+
+A timely alert gives the reviewer an opportunity. Showing that it prevented a wrong write requires measuring
+whether a real reviewer could diagnose and act before the deadline. The assigned latencies and costs are
+assumptions.
+
+</details>
+
+### Exercise — Match the queue against score-only sorting
+
+> Difficulty 🔴🔴⚪⚪⚪
+>
+> Importance 🔵🔵🔵⚪⚪
+>
+> You should spend up to 8 minutes on this exercise.
+
+Suppose the score already puts useful reviews first. With the same 20 fast slots, predict whether an occlusion
+priority will beat score-only sorting under the ten-to-one utility weights. Then implement
+`solve(scores, preferred, cutoff, slots)` in [exercise.py](exercise.py). Return the ordered row indices
+of early alerts under `Occluded first` and `Score only`. Keep scores equal to the cutoff and break score ties
+by original row order. For the first queue, sort occluded rows ahead of the others and fill any leftover slots
+from the other group. Both queues use up to the same number of slots. Event labels enter only after selection.
+
+```bash
+python -m research_track.blocks.B12.exercise
+```
+
+<details>
+<summary>Hint</summary>
+
+Start with eligible row indices in descending score order. Build the group-priority order by gathering the
+two groups from that same list. Take the slot budget from each completed order.
+
+</details>
+
+<details>
+<summary>Solution and numerical check</summary>
+
+```python
+def solve(scores, preferred, cutoff, slots):
+    if slots < 0:
+        raise ValueError("Use a nonnegative slot count.")
+    eligible = np.flatnonzero(scores >= cutoff)
+    by_score = eligible[np.argsort(-scores[eligible], kind="stable")]
+    by_group = np.concatenate((by_score[preferred[by_score]], by_score[~preferred[by_score]]))
+    return {"Occluded first": by_group[:slots], "Score only": by_score[:slots]}
+```
+
+Score-only sorting catches 20 true events with 20 slots and earns 20 utility. Occlusion priority catches
+19 and uses one slot on a false alert, but all 19 events are occluded and earn 190 utility. The early-alert
+budget is the same. The choice depends on what an occluded miss costs.
+
+```bash
+python -m research_track.blocks.B12.exercise --solution
+```
 
 </details>
 
 **Exercise.** Forecast the two utility scores with a 12-second inclusive cutoff, then repeat with
 `--deadline 12`. Explain which measures the deadline can affect and which require changes to the score or cutoff.
-Record what evidence a real deployment decision would need about costs and response times.
-Connect this distinction to one response that a monitor could change in the week's reading.
+Try a different `--fast-slots` value at ten seconds and keep it matched across the two queues. Record what
+evidence a real deployment decision would need about costs and response times.
 [Interpretability team priorities](https://transformer-circuits.pub/2026/priorities-update/index.html)
 
 ## W58 · Buy fewer sensor reads
@@ -185,7 +254,9 @@ inputs, and therefore changes how many positives each twin contains.
 On changed-context twins, the background has a cup whenever the foreground does not. Every such twin is
 positive for the anywhere task. The foreground target has 32/64 positives and the anywhere target has 48/64.
 Four views beat the legacy labeler by 43.8 percentage points on the foreground task, with a paired scene-bootstrap
-interval from +37.5 to +48.4 points. The pooled anywhere difference is −3.1 points, with an interval from −18.8 to
+interval from +37.5 to +48.4 points. To get the interval, average the two paired differences within each scene
+and resample those scene averages. Twin differences can cancel inside a scene, so drawing twins independently
+could invent variation in the comparison. The pooled anywhere difference is −3.1 points, with an interval from −18.8 to
 +14.1 points. This contrast comes entirely from all-positive changed-context twins, and says little about
 performance on anywhere negatives. To distinguish task changes from class composition, cross foreground and
 background presence independently, then report each cell and a common class-weighted summary. More
@@ -252,5 +323,5 @@ identical reader and withholding it from the other on new independent scenes.
 **Exercise.** Give a one-minute defense without reading off the table. Name the population, independent unit,
 aggregation, comparator, strongest subgroup exception and one open rival. Write the command that would let a
 second reader recover your result. Run again with `--seed 17` and say which part of your sentence survived.
-This changes scene generation and model initialization together, so use W56's same-data comparison to isolate
-the role of initialization.
+This changes scene generation and model initialization together. W56 holds fitting data fixed and compares the
+initialization effects at both early and converged checkpoints.
