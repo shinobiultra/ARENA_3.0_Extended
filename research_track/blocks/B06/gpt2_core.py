@@ -68,8 +68,8 @@ def run_block(
     """Run one block on `[text, position, 768]`. Return the new state, keys and values.
 
     Pass the keys and values of `earlier` positions to continue a text from the middle.
-    Calling the stock block alone would let a position see later ones, because the library adds
-    the causal mask outside it.
+    Calling the stock block alone would let a position see later ones: with eager attention, as
+    loaded here, the library adds the causal mask outside the block.
     """
     _, model = load()
     block = model.transformer.h[index]
