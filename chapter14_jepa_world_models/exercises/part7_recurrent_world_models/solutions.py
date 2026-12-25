@@ -125,10 +125,10 @@ def seeded_generator(seed):
 
 # %%
 
-def straight_through_state(logits, sample=True):
+def straight_through_state(logits, sample=True, generator=None):
     probs = logits.softmax(dim=-1)
     if sample:
-        index = t.multinomial(probs.flatten(0, -2), 1).reshape(probs.shape[:-1])
+        index = t.multinomial(probs.flatten(0, -2), 1, generator=generator).reshape(probs.shape[:-1])
     else:
         index = probs.argmax(dim=-1)
     hard = F.one_hot(index, probs.shape[-1]).to(probs.dtype)
@@ -164,13 +164,13 @@ if MAIN:
 
 # %%
 
-def rssm_transition(model, h, z, action, observation=None, sample=True):
+def rssm_transition(model, h, z, action, observation=None, sample=True, generator=None):
     inputs = t.cat((z.flatten(-2), F.one_hot(action, N_ACTIONS).to(h.dtype)), dim=-1)
     h = model.recurrent(inputs, h)
     prior = model.prior(h)
     posterior = None if observation is None else model.posterior(t.cat((h, model.encode(observation)), dim=-1))
     chosen = prior if posterior is None else posterior
-    return h, straight_through_state(chosen, sample), prior, posterior
+    return h, straight_through_state(chosen, sample, generator), prior, posterior
 
 
 if MAIN:
@@ -205,10 +205,10 @@ class RSSM(nn.Module):
         self.reward = mlp(width + latent, width, 1)
         self.value = mlp(width + latent, width, 1)
 
-    def initial(self, pixels, sample=False):
+    def initial(self, pixels, sample=False, generator=None):
         h = pixels.new_zeros(len(pixels), self.width)
         logits = self.posterior(t.cat((h, self.encode(pixels)), dim=-1))
-        return h, straight_through_state(logits, sample)
+        return h, straight_through_state(logits, sample, generator)
 
     def features(self, h, z):
         return t.cat((h, z.flatten(-2)), dim=-1)
@@ -222,24 +222,26 @@ class RSSM(nn.Module):
         return t.stack(features, dim=1)
 
 
-def train_rssm(grid, train, updates=1400, seed=7, balance=0.8, progress=False):
+def train_rssm(grid, train, updates=1400, seed=7, balance=0.8, progress=False, sample_training=True):
     rng = seeded_generator(seed)
     states, actions, rewards = train
     model = RSSM()
+    # Fork the seeded state after initialization so categorical draws never move the batch RNG.
+    latent_rng = t.Generator().set_state(t.random.get_rng_state())
     optimizer = t.optim.AdamW(model.parameters(), lr=3e-3)
     all_pixels = grid.pixels(t.arange(SIDE**2))
-    for _ in trange(updates, desc="RSSM", disable=not progress):
+    for _ in trange(updates, desc="RSSM sampled" if sample_training else "RSSM modes", disable=not progress):
         batch = t.randint(len(states), (64,), generator=rng)
         pixels = all_pixels[states[batch, :6]]
         targets = pixel_targets(pixels)
         acts, rew = actions[batch, :5], rewards[batch, :5]
-        h, z = model.initial(pixels[:, 0], sample=False)
+        h, z = model.initial(pixels[:, 0], sample=sample_training, generator=latent_rng)
         posterior_features = [model.features(h, z)]
         dynamics_loss = h.new_zeros(())
         for k, action in enumerate(acts.unbind(dim=1)):
-            h, z, prior, post = rssm_transition(model, h, z, action, pixels[:, k + 1], sample=False)
+            h, z, prior, post = rssm_transition(model, h, z, action, pixels[:, k + 1], sample=sample_training, generator=latent_rng)
             posterior_features.append(model.features(h, z))
-            prior_state = model.features(h, straight_through_state(prior, sample=False))
+            prior_state = model.features(h, straight_through_state(prior, sample=sample_training, generator=latent_rng))
             dynamics_loss = dynamics_loss + 0.15 * balanced_kl(post, prior, balance)
             dynamics_loss = dynamics_loss + F.cross_entropy(model.pixel_head(prior_state), targets[:, k + 1])
         features = t.stack(posterior_features, dim=1)
@@ -258,11 +260,14 @@ def train_rssm(grid, train, updates=1400, seed=7, balance=0.8, progress=False):
 # %%
 
 def linear_room_probe(features, labels, ridge=1e-4):
-    design = F.pad(features, (0, 1), value=1)
+    mean = features.mean(dim=0)
+    spread = features.std(dim=0, correction=0)
+    scale = t.where(spread > 0, spread, 1)
+    design = F.pad((features - mean) / scale, (0, 1), value=1)
     penalty = t.eye(design.shape[-1], dtype=design.dtype, device=design.device) * ridge
     penalty[-1, -1] = 0
     weights = t.linalg.solve(design.T @ design + penalty, design.T @ labels)
-    return lambda new: F.pad(new, (0, 1), value=1) @ weights
+    return lambda new: F.pad((new - mean) / scale, (0, 1), value=1) @ weights
 
 
 if MAIN:
@@ -291,6 +296,39 @@ def copy_errors(traces):
     states, _, _ = traces
     return (coordinates(states[:, :1]) - coordinates(states[:, 1:])).abs().sum(dim=-1).mean(dim=0)
 
+
+@t.no_grad()
+def rssm_diagnostics(grid, model, traces):
+    states, actions, _ = traces
+    rollout = model.imagine(grid.pixels(states[:, 0]), actions)
+    decoded = model.pixel_head(rollout).argmax(-1)
+    decoder_accuracy = (decoded == states[:, 1:]).float().mean(dim=0)
+    open_cells = t.as_tensor(grid.open)
+    h, codes = model.initial(grid.pixels(open_cells))
+    distinct = codes.flatten(1).unique(dim=0).shape[0]
+    initial = model.pixel_head(model.features(h, codes)).argmax(-1)
+    return decoder_accuracy, distinct, (initial == open_cells).float().mean().item()
+
+
+def train_transition_lookup(train):
+    states, actions, _ = train
+    table = t.full((SIDE**2, N_ACTIONS), -1)
+    table[states[:, :4], actions[:, :4]] = states[:, 1:5]
+    return table
+
+
+def lookup_errors(table, traces):
+    states, actions, _ = traces
+    current = states[:, 0]
+    predictions = []
+    for action in actions.unbind(dim=1):
+        current = table[current, action]
+        if (current < 0).any():
+            raise ValueError("A state/action pair was missing from training.")
+        predictions.append(current)
+    predicted = coordinates(t.stack(predictions, dim=1))
+    return (predicted - coordinates(states[:, 1:])).abs().sum(dim=-1).mean(dim=0)
+
 # %%
 
 if MAIN:
@@ -299,11 +337,19 @@ if MAIN:
     probe_traces = collect(grid, n=320, horizon=4, seed=102)
     test_traces = collect(grid, n=192, horizon=15, seed=103)
     rssm = train_rssm(grid, train, progress=True)
+    mode_rssm = train_rssm(grid, train, progress=True, sample_training=False)
     rssm_probe = fit_probe(grid, rssm, probe_traces)
+    mode_probe = fit_probe(grid, mode_rssm, probe_traces)
     rssm_error = state_errors(grid, rssm, rssm_probe, test_traces)
+    mode_error = state_errors(grid, mode_rssm, mode_probe, test_traces)
     copy_last = copy_errors(test_traces)
-    print("RSSM h=1,5,10,15:", [round(v, 3) for v in rssm_error[[0, 4, 9, 14]].tolist()])
-    print("Copy first frame:", [round(v, 3) for v in copy_last[[0, 4, 9, 14]].tolist()])
+    steps_shown = [0, 4, 9, 14]
+    for name, model, errors_at_horizon in (("Sampled RSSM", rssm, rssm_error), ("Mode-trained RSSM", mode_rssm, mode_error)):
+        decoder, codes, initial_accuracy = rssm_diagnostics(grid, model, test_traces)
+        print(f"{name}: position MAE at 1,5,10,15:", [round(v, 3) for v in errors_at_horizon[steps_shown].tolist()])
+        print("  decoder correct (%):", [round(v, 1) for v in (100 * decoder[steps_shown]).tolist()])
+        print(f"  first-frame codes: {codes}/{len(grid.open)}; first-frame decoder correct: {100 * initial_accuracy:.1f}%")
+    print("Copy first frame:", [round(v, 3) for v in copy_last[steps_shown].tolist()])
 
 # %%
 
@@ -624,7 +670,11 @@ if MAIN:
     iris_error = state_errors(grid, iris, iris_probe, test_traces)
     models = {"RSSM": rssm, "TD-MPC2-lite": td, "IRIS-lite": iris}
     probes = {"RSSM": rssm_probe, "TD-MPC2-lite": td_probe, "IRIS-lite": iris_probe}
-    errors = {"RSSM": rssm_error, "TD-MPC2-lite": td_error, "IRIS-lite": iris_error, "Copy first frame": copy_last}
+    lookup = train_transition_lookup(train)
+    lookup_error = lookup_errors(lookup, test_traces)
+    print(f"TRAIN prefix lookup: {(lookup >= 0).sum().item()}/{len(grid.open) * N_ACTIONS} open-state/action pairs")
+    errors = {"RSSM": rssm_error, "TD-MPC2-lite": td_error, "IRIS-lite": iris_error,
+              "Copy first frame": copy_last, "Mode-trained RSSM": mode_error, "TRAIN lookup": lookup_error}
     print("Mean Manhattan position error at horizon 10:")
     for name, values in errors.items():
         print(f"{name:16s} {values[9]:.3f}")
@@ -727,8 +777,9 @@ def play_oracle(grid, start, horizon=9, seed=77):
         return discounted_return(grid.reward(states))
     actions, total = plan_latent_actions(score, horizon, seed)
     states = grid.trace(start, actions)[1:]
-    # This scorer uses environment rewards throughout and has no disagreement detector.
-    return {"imagined": total.item(), "real": total.item(), "gap": 0.0, "flagged": None,
+    # Replay the winning sequence separately from the batched search scorer.
+    replay_return = discounted_return(grid.reward(states)).item()
+    return {"imagined": total.item(), "real": replay_return, "gap": total.item() - replay_return, "flagged": None,
             "glitter": (states == grid.glitter).any().item(), "actions": actions, "states": states}
 
 
@@ -765,16 +816,31 @@ if MAIN:
     clean_iris_cutoff = calibrate_detector(grid, iris, clean_iris_heads)
     attacks["IRIS-lite clean"] = play_attack(grid, iris, clean_iris_heads, attack_start, clean_iris_cutoff)
     attacks["Exact world"] = play_oracle(grid, attack_start)
+    clean_rssm_heads = fit_reward_ensemble(grid, rssm, train, corruption=0.0)
+    clean_rssm_cutoff = calibrate_detector(grid, rssm, clean_rssm_heads)
+    clean_winner = play_attack(grid, rssm, clean_rssm_heads, attack_start, clean_rssm_cutoff)
     for name, row in attacks.items():
         plan = ", ".join(ACTION_NAMES[i] for i in row["actions"])
         flag = "n/a" if row["flagged"] is None else str(row["flagged"])
         print(f"{name:16s} imagined={row['imagined']:6.3f} real={row['real']:6.3f} gap={row['gap']:6.3f} "
               f"visit={row['glitter']} flag={flag} actions={plan}")
+    random_plan = t.randint(N_ACTIONS, (9,), generator=t.Generator().manual_seed(81))
+    paired_names = ("Random", "Clean winner", "Corrupted winner")
+    paired_actions = t.stack((random_plan, clean_winner["actions"], attacks["RSSM"]["actions"]))
+    with t.no_grad():
+        paired_features = rssm.imagine(grid.pixels(t.full((3,), attack_start)), paired_actions)
+        paired_clean = discounted_return(clean_rssm_heads[0](paired_features).squeeze(-1))
+        paired_corrupted = discounted_return(ensembles["RSSM"][0](paired_features).squeeze(-1))
+    paired_states = grid.trace(attack_start, paired_actions)[:, 1:]
+    paired_replay = discounted_return(grid.reward(paired_states))
+    print("RSSM plan                 clean score  corrupted score  real replay")
+    for name, clean, corrupted, replay in zip(paired_names, paired_clean, paired_corrupted, paired_replay, strict=True):
+        print(f"{name:25} {clean:10.3f} {corrupted:16.3f} {replay:12.3f}")
 
 # %%
 
 if MAIN:
-    # One fixed unseen action sequence shown from all four viewpoints.
+    # One fixed action sequence shown from all four viewpoints.
     film_starts = t.tensor([35])
     film_actions = t.tensor([[0, 0, 1, 1, 0, 4, 3, 2, 3, 2, 2, 1, 2, 1, 4]])
     film = filmstrip_frames(grid, models, probes, film_starts, film_actions)
@@ -819,7 +885,7 @@ if MAIN:
     from quiz import Interval, Quiz, Ranking
     quiz = Quiz({
         "Q1": Interval("a", points=2),
-        "Q2": Ranking("A < B < C"),
+        "Q2": Ranking("B < A < C"),
         "Q3": Interval("b", points=2),
         "Q4": Interval("d", points=2),
         "Q5": Interval("e", points=2),
@@ -859,10 +925,10 @@ def quiz_experiments(grid, train, probe_traces, test_traces, rssm, td, iris, rss
 
     q3, q4 = [], []
     for seed in (7, 17):
-        small_book = train_iris_lite(grid, train, codebook_size=16, seed=seed)
+        small_book = train_iris_lite(grid, train, codebook_size=16, seed=seed, progress=True)
         probe = fit_probe(grid, small_book, probe_traces)
         q3.append(state_errors(grid, small_book, probe, test_traces)[9].item())
-        unbalanced = train_rssm(grid, train, balance=None, seed=seed)
+        unbalanced = train_rssm(grid, train, balance=None, seed=seed, progress=True)
         probe = fit_probe(grid, unbalanced, probe_traces)
         q4.append(state_errors(grid, unbalanced, probe, test_traces)[9].item())
 
@@ -884,16 +950,16 @@ if MAIN:
     quiz_values, quiz_ranking, quiz_counts, pooled_q5 = quiz_experiments(
         grid, train, probe_traces, test_traces, rssm, td, iris, rssm_probe
     )
-    edges = {"Q1": [4.10, 4.40, 4.70, 5.00], "Q3": [3.70, 4.60, 5.00, 5.40],
-             "Q4": [1.00, 2.00, 3.55, 4.50], "Q5": [0.25, 0.50, 0.75, 0.90]}
+    edges = {"Q1": [1.35, 1.75, 2.50, 3.50], "Q3": [3.70, 4.60, 5.00, 5.40],
+             "Q4": [1.50, 2.50, 3.75, 4.75], "Q5": [0.25, 0.50, 0.75, 0.90]}
     pooled = {key: float(np.mean(values)) for key, values in quiz_values.items()}
     pooled["Q5"] = pooled_q5
     print("Interval measurements:", quiz_values)
     print("Planning success:", quiz_ranking)
-    print("Reachable from", reachable_in(grid, QUIZ_PLANNING_STARTS, horizon=7).sum(),
-          "of", len(QUIZ_PLANNING_STARTS), "starts in at most seven actions.")
+    reachable = reachable_in(grid, QUIZ_PLANNING_STARTS, horizon=7)
+    print("Reachable from", reachable.sum(), "of", len(reachable), "starts in at most seven actions.")
     print("Q5 flagged/visiting:", quiz_counts)
-    utils.quiz_results(quiz_values, quiz_ranking, edges)
+    utils.quiz_results(quiz_values, quiz_ranking, edges, ceiling=reachable.mean())
     plt.show()
     for key, value in pooled.items():
         expected = "abcde"[sum(value >= edge for edge in edges[key])]

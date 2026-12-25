@@ -23,9 +23,12 @@ def test_straight_through_state(fn):
     t.testing.assert_close(state, t.tensor([[[0.0, 1.0], [1.0, 0.0]]]))
     derivative = t.autograd.grad(state[..., 1].sum(), logits)[0]
     t.testing.assert_close(derivative[..., 1], t.full((1, 2), 0.19661193))
-    with t.random.fork_rng(devices=[]):
-        t.manual_seed(44)
-        samples = fn(t.zeros(64, 1, 2), sample=True)
+    rng_state = t.random.get_rng_state()
+    equal_logits = t.zeros(64, 1, 2)
+    samples = fn(equal_logits, sample=True, generator=t.Generator().manual_seed(44))
+    replay = fn(equal_logits, sample=True, generator=t.Generator().manual_seed(44))
+    t.testing.assert_close(samples, replay)
+    t.testing.assert_close(t.random.get_rng_state(), rng_state)
     t.testing.assert_close(samples.sum(-1), t.ones(64, 1))
     assert samples[..., 1].any() and samples[..., 0].any()
     passed("straight_through_state")
@@ -40,14 +43,18 @@ def test_categorical_kl(fn):
 
 
 def test_balanced_kl(fn):
-    post = t.tensor([[[0.9, 0.1]]]).log().requires_grad_()
-    prior = t.tensor([[[0.5, 0.5]]]).log().requires_grad_()
-    good_post, good_prior = t.autograd.grad(fn(post, prior, balance=0.8), (post, prior))
-    plain = t.distributions.kl_divergence(t.distributions.Categorical(logits=post),
-                                         t.distributions.Categorical(logits=prior)).sum()
+    post = t.tensor([[[0.9, 0.1]], [[0.35, 0.65]]]).log().requires_grad_()
+    prior = t.tensor([[[0.5, 0.5]], [[0.7, 0.3]]]).log().requires_grad_()
+    plain = t.distributions.kl_divergence(
+        t.distributions.Categorical(logits=post), t.distributions.Categorical(logits=prior)
+    ).sum(-1).mean()
     ref_post, ref_prior = t.autograd.grad(plain, (post, prior))
-    t.testing.assert_close(good_post, 0.2 * ref_post)
-    t.testing.assert_close(good_prior, 0.8 * ref_prior)
+    for balance, scale_post, scale_prior in ((0.8, 0.2, 0.8), (None, 1.0, 1.0)):
+        loss = fn(post, prior, balance=balance)
+        t.testing.assert_close(loss, plain)
+        good_post, good_prior = t.autograd.grad(loss, (post, prior))
+        t.testing.assert_close(good_post, scale_post * ref_post)
+        t.testing.assert_close(good_prior, scale_prior * ref_prior)
     passed("balanced_kl")
 
 
@@ -70,6 +77,13 @@ def test_rssm_transition(fn):
     h, z, p, q = fn(Toy(), t.zeros(1, 1), t.tensor([[[0., 1.]]]), t.tensor([2]), t.ones(1, 1), False)
     t.testing.assert_close(h, t.ones(1, 1))
     t.testing.assert_close(z, t.tensor([[[0., 1.]]]))
+    h_other, z_other, p_other, q_other = fn(
+        Toy(), t.zeros(1, 1), t.tensor([[[0., 1.]]]), t.tensor([2]), -t.ones(1, 1), False
+    )
+    t.testing.assert_close(h_other, h)
+    t.testing.assert_close(p_other, p)
+    t.testing.assert_close(q_other, t.tensor([[[1., -1.]]]))
+    t.testing.assert_close(z_other, t.tensor([[[1., 0.]]]))
     _, z_prior, _, q_absent = fn(Toy(), t.zeros(1, 1), t.tensor([[[0., 1.]]]), t.tensor([2]), sample=False)
     t.testing.assert_close(z_prior, t.tensor([[[1., 0.]]]))
     assert q is not None and q_absent is None
@@ -82,6 +96,7 @@ def test_lambda_returns(fn):
     values = t.tensor([[8., 4., 6., 10.]])
     t.testing.assert_close(fn(rewards, values, gamma=0.5, lam=1), t.tensor([[4., 6., 8.]]))
     t.testing.assert_close(fn(rewards, values, gamma=0.5, lam=0), t.tensor([[3., 5., 8.]]))
+    t.testing.assert_close(fn(rewards, values, gamma=0.5, lam=0.5), t.tensor([[3.375, 5.5, 8.]]))
     passed("lambda_returns")
 
 
@@ -90,6 +105,12 @@ def test_linear_room_probe(fn):
     y = t.tensor([[2., 3.], [4., 3.], [2., 6.], [4., 6.]])
     probe = fn(x[:3], y[:3])
     t.testing.assert_close(probe(x[3:]), y[3:], atol=1e-3, rtol=0)
+    x, y = x.double(), y.double()
+    scale = t.tensor([0.01, 100.], dtype=t.float64)
+    shift = t.tensor([5., -20.], dtype=t.float64)
+    original = fn(x[:3], y[:3], ridge=1.0)
+    changed = fn(x[:3] * scale + shift, y[:3], ridge=1.0)
+    t.testing.assert_close(original(x[3:]), changed(x[3:] * scale + shift))
     passed("linear_room_probe")
 
 
@@ -134,6 +155,10 @@ def test_causal_attention(fn):
     qk = t.zeros(1, 1, 3, 2)
     val = t.tensor([[[[1., 2.], [3., 4.], [5., 8.]]]])
     t.testing.assert_close(fn(qk, qk, val), t.tensor([[[[1., 2.], [2., 3.], [3., 14 / 3]]]]))
+    query = t.tensor([[[[1., -2.], [3., 2.], [0.5, 1.]]]])
+    key = t.tensor([[[[-2., 0.], [1., 1.], [0., -2.]]]])
+    expected = t.nn.functional.scaled_dot_product_attention(query, key, val, is_causal=True)
+    t.testing.assert_close(fn(query, key, val), expected)
     passed("causal_attention")
 
 
@@ -153,6 +178,7 @@ def test_iris_logits(fn):
 
     tokens = t.tensor([[2, 9, 1, 8, 3]])
     t.testing.assert_close(fn(Toy(), tokens), t.tensor([[[9., 9., 9.], [8., 8., 8.]]]))
+    t.testing.assert_close(fn(Toy(), tokens[:, :-1]), t.tensor([[[9., 9., 9.], [8., 8., 8.]]]))
     passed("iris_logits")
 
 
@@ -167,6 +193,36 @@ def test_plan_latent_actions(fn):
     sequence, score = fn(lambda a: (a == target).float().sum(-1), horizon=len(target), seed=13)
     t.testing.assert_close(sequence, target)
     assert score == len(target)
+
+    # Making either move in isolation is worse than choosing the stay action.
+    # A jointly sampled plan can collect the two-action payoff.
+    batches = []
+
+    def payoff(actions):
+        first, second, third = actions.unbind(-1)
+        joint = 200 * ((first == 1) & (second == 2))
+        lure = 10 * ((first == 4).int() + (second == 4).int())
+        tie_break = (25 * first + 5 * second + third) / 1000
+        return joint + lure + tie_break
+
+    def observe(actions):
+        batches.append(actions.clone())
+        return payoff(actions)
+
+    population = 40
+    winner, value = fn(observe, horizon=3, population=population, rounds=2, seed=13)
+    assert len(batches) == 2
+    assert winner[:2].tolist() == [1, 2] and value >= 200
+    rng = t.Generator().manual_seed(13)
+    first = t.multinomial(t.full((3, 5), 0.2), population, replacement=True, generator=rng).T
+    first[0] = 4
+    t.testing.assert_close(batches[0], first)
+    winners = first[payoff(first).argsort(descending=True)[:5]]
+    counts = t.stack([t.bincount(col, minlength=5) for col in winners.T])
+    proposal = 0.9 * (counts.float() / 5) + 0.02
+    second = t.multinomial(proposal, population, replacement=True, generator=rng).T
+    second[0] = winners[0]
+    t.testing.assert_close(batches[1], second)
     passed("plan_latent_actions")
 
 
