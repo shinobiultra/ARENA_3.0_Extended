@@ -55,13 +55,9 @@ In this section you will:
 - compare probe-decoded positions at increasing horizons against copying the first frame;
 - catch a planner exploiting planted reward-model error and compare it with a planner using the true reward.
 
-**Prerequisites:** [2.1 Intro to RL](../../../chapter2_rl/instructions/pages/01_%5B2.1%5D_Intro_to_RL.md) and [2.2.1
-DQN](../../../chapter2_rl/instructions/pages/21_%5B2.2.1%5D_DQN.md) for return and bootstrapping, [14.3
-Action-Conditioned World Models and Latent
-Planning](../../instructions/pages/03_%5B14.3%5D_Action-Conditioned_World_Models_and_Latent_Planning.md) for search, and
-[13.6 Autoregressive Image
-Tokens](../../../chapter13_image_generation_interpretability/instructions/pages/06_%5B13.6%5D_Autoregressive_Image_Tokens.md)
-for VQ.
+**Prerequisites:** [[2.1] Intro to RL](../../../chapter2_rl/instructions/pages/01_%5B2.1%5D_Intro_to_RL.md) and [[2.2.1] DQN](../../../chapter2_rl/instructions/pages/21_%5B2.2.1%5D_DQN.md) for return and bootstrapping,
+[[14.3] Action-Conditioned World Models and Latent Planning](../../instructions/pages/03_%5B14.3%5D_Action-Conditioned_World_Models_and_Latent_Planning.md) for search, and
+[[13.6] Autoregressive Image Tokens](../../../chapter13_image_generation_interpretability/instructions/pages/06_%5B13.6%5D_Autoregressive_Image_Tokens.md) for vector quantisation.
 '''
 
 # ! CELL TYPE: markdown
