@@ -93,7 +93,7 @@ The toy is a 1-layer decoder with 3 experts, trained for 180 steps on each of 3 
 
 **Prerequisites:** [1.1] Transformers from Scratch and [5.1] Gemma from Scratch.
 
-**Setup:** the toy parts (1️⃣ to 4️⃣) run on CPU in about two minutes, with no downloads. Part 5 downloads a 2.7 GB model and runs in about 3 GB of GPU memory in under a minute (on CPU it works, but takes a few minutes).
+**Setup:** the toy parts (1️⃣ to 4️⃣) run on CPU in about three minutes, with no downloads. Part 5 downloads a 2.7 GB model and runs in about 3 GB of GPU memory in under a minute (on CPU it works, but takes a few minutes).
 '''
 
 # ! CELL TYPE: markdown
@@ -3062,10 +3062,10 @@ r'''
 <details><summary>Help - how should I interpret this?</summary>
 
 Each group of three bars is one expert; the bar heights are the share of that kind of text's routing slots it took.
-Arithmetic has the lowest load entropy (0.82, against 0.90 for code and 0.93 for prose): its routes pile onto fewer experts, and some experts (the digit-enriched ones, with enrichment above 2) are clearly used more by sums than by stories.
+Arithmetic has the lowest load entropy (0.83, against 0.90 for code and 0.92 for prose): its routes pile onto fewer experts, and some experts (the digit-enriched ones, with enrichment above 2) are clearly used more by sums than by stories.
 So the router's choices do depend on the kind of text.
 
-That's a fact about the *choices*, not about what the experts do. Part 4 showed that routes can differ while each expert is still replaceable. The next exercise asks the causal question.
+That's a fact about the *choices*, not about what the experts do. Part 4 showed that routes can differ clearly while removing an expert costs almost nothing. The next exercise asks the causal question.
 </details>
 '''
 
@@ -3179,8 +3179,8 @@ if MAIN:
 r'''
 <details><summary>Help - how should I interpret this?</summary>
 
-Every bar is within about 0.013 nats of zero, against intact losses of 1.7 to 2.8 nats. Removing the most-used expert (13) raises the arithmetic loss by 0.0105 and *lowers* the code loss by 0.0124; the three random experts move the losses by up to 0.0077.
-Popular or not, no single expert here is one the model can't do without.
+Every bar is within about 0.012 nats of zero, against intact losses of 1.5 to 2.6 nats. Removing the most-used expert (13) raises the arithmetic loss by 0.0120 and *lowers* the code loss by 0.0111; the three random experts move the losses by up to 0.0099.
+Popular or not, none of the four experts we removed is one the model can't do without on this text.
 The toy behind its open road looked similar from the outside: routes that clearly depend on the input, and small damage. But similar maps don't mean the same cause, and nothing here shows what stands in for the missing expert in Granite.
 
 Two readings fit. The experts may overlap so much that the next-best expert stands in, or one expert out of 8 per token is simply too small a cut to show. These single-expert numbers can't tell them apart; the quiz asks what happens when you cut deeper.
@@ -3211,8 +3211,8 @@ if MAIN:
 r'''
 ## Summary of 5️⃣
 
-In a trained 32-expert MoE, the router's choices depend on the kind of text: sums concentrate on fewer experts (load entropy 0.82) than stories do (0.93), and a handful of experts are enriched for digits.
-Yet removing any single expert, even the most-used one, moves the loss by about 0.01 nats, close to what a random expert does. As in the toy, routes that look specialised don't tell you how much the model needs an expert; you have to remove it and measure.
+In a trained 32-expert MoE, the router's choices depend on the kind of text: sums concentrate on fewer experts (load entropy 0.83) than stories do (0.92), and a handful of experts are enriched for digits.
+Yet at layer 12, removing the most-used expert or any of three random ones moves the loss by at most about 0.01 nats. As in the toy, routes that look specialised don't tell you how much the model needs an expert; you have to remove it and measure.
 '''
 
 # ! CELL TYPE: markdown
@@ -3320,7 +3320,7 @@ r'''
 r'''
 ## Q4. One expert from every layer &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 4 points
 
-**From the lesson.** Removing the most-used expert at layer 12 moved every kind of text by about 0.01 nats.
+**From the lesson.** Removing the most-used expert at layer 12 moved every kind of text by at most about 0.01 nats.
 
 **This question changes.** We remove the most-used expert of **every** layer at the same time: one expert in each of Granite's 24 MoE layers, each chosen on one set of texts. The loss is measured on three other sets.
 
@@ -3345,7 +3345,7 @@ r'''
 r'''
 ## Q5. A closed road with half the room &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 4 points
 
-**From the lesson.** Behind the closed road, the planted models got @@CLOSEDACC@@ of the final answers right at `capacity_factor=1.0`.
+**From the lesson.** Behind the closed road, the planted models got 0.89 to 0.90 of the final answers right at `capacity_factor=1.0`.
 
 **This question changes.** The same planted router behind the same closed road, trained and measured at `capacity_factor=0.5`. Five new seeds (11, 23, 47, 59 and 71).
 
@@ -3440,14 +3440,14 @@ If you chose e, you read "every token goes to expert 0" as the worst case; the l
 <details>
 <summary>Reveal - Q2: the room runs out later</summary>
 
-After the second 180 steps, the models with every expert removed get **@@Q2NE@@** of the answers right over seeds 11, 23, 47, 59 and 71 (mean **@@Q2NEM@@**). A token that loses only its own expert pays **@@Q2V@@** nats.
-The extra training alone isn't what did it: trained for another 180 steps at *unlimited* capacity instead, the same models get **@@Q2SAMENE@@** and pay **@@Q2SAME@@** nats.
+After the second 180 steps, the models with every expert removed get **0.947, 0.969, 0.936, 0.971 and 0.942** of the answers right over seeds 11, 23, 47, 59 and 71 (mean **0.953**). A token that loses only its own expert pays **0.10 to 0.21** nats.
+The extra training alone isn't what did it: trained for another 180 steps at *unlimited* capacity instead, the same models get **0.26 to 0.41** and pay **3.5 to 5.0** nats.
 
 **Answer: e.**
 
 **The mental model.** The open road was there all along, mostly unused. Once experts are sometimes full, only attention can bring down the loss on the dropped tokens. It learns to answer alone, and then removing an expert costs little, even in a model that needed its experts 180 steps earlier.
 
-The order matters, too. The key run also does the reverse: 180 steps at 1.0, then 180 at unlimited capacity. Without experts those models get **@@Q2REVNE@@** right, far more than the ones that never saw a drop. Once attention can answer, the loss is already low, and little pushes the model to give the shortcut up.
+The order matters, too. The key run also does the reverse: 180 steps at 1.0, then 180 at unlimited capacity. Without experts those models get **0.65 to 0.97** right, far more than the ones that never saw a drop. Once attention can answer, the loss is already low, and little pushes the model to give the shortcut up.
 
 If you chose a or b, you treated a model's need for its experts as fixed once it's trained. If you chose c or d, you expected the old reliance to fade only part of the way.
 </details>
@@ -3455,11 +3455,15 @@ If you chose a or b, you treated a model's need for its experts as fixed once it
 <details>
 <summary>Reveal - Q3: cut a whole token's worth</summary>
 
-Rise in loss after removing layer 20's 8 most-used experts, on the three scoring sets: **code @@Q3C@@**, **prose @@Q3P@@**, **arithmetic @@Q3A@@**.
+Rise in loss after removing layer 20's 8 most-used experts, on the three scoring sets: **code 0.015, 0.011, 0.018**, **prose 0.070, 0.058, 0.067**, **arithmetic 0.348, 0.334, 0.328**.
 
 **Answer: CODE < PROSE < ARITHMETIC.**
 
-**The mental model.** @@Q3WHY@@
+**The mental model.** "Most used over all the text" picks out the experts that sums use most. At layer 20, sums give those 8 experts 79% of their routing slots (printed below), so cutting them takes away most of what sums use, and sums pay by far the most.
+
+Now look at the other two. Code gives the same 8 experts 49% of its slots and prose only 25%, yet the cut costs prose about four times as much as code. So routing share doesn't predict the size of the damage here either, the same lesson as Part 4. We don't know why code recovers so well; its other experts may be better stand-ins, or these templated snippets may be easy to finish without them.
+
+If you had the first and last place right and tied code with prose, or swapped them, you reasoned well from what the lesson shows.
 
 If you ranked prose highest, you may have used "prose has the highest loss" as "prose is the most fragile"; the intact loss doesn't say which experts a kind of text can do without.
 </details>
@@ -3467,11 +3471,14 @@ If you ranked prose highest, you may have used "prose has the highest loss" as "
 <details>
 <summary>Reveal - Q4: one expert from every layer</summary>
 
-Removing each layer's most-used expert, all 24 at once, raised the prose loss by **@@Q4P@@** nats on the three scoring sets (mean **@@Q4M@@**). Code rose by @@Q4C@@ and arithmetic by @@Q4A@@.
+Removing each layer's most-used expert, all 24 at once, raised the prose loss by **0.143, 0.136 and 0.130** nats on the three scoring sets (mean **0.136**). Code rose by 0.151 to 0.162 and arithmetic by 0.112 to 0.123.
 
 **Answer: b.**
 
-**The mental model.** @@Q4WHY@@
+**The mental model.** One expert at layer 12 cost at most about 0.01 nats. Twenty-four such cuts together cost more than ten times that, on every kind of text. Each cut makes some tokens settle for their ninth-favourite expert in that layer, and small errors can pile up through 24 layers.
+
+Does it matter *which* expert goes? The control removes one random expert from every layer, five times over. Prose then rose by 0.031, 0.012, 0.009, 0.059 and -0.024 nats, so in this run the most-used experts cost more than any of the five draws.
+But a random draw can be expensive too: in the two check runs below, draws cost prose anywhere from -0.08 to 0.13 nats, and one draw cost arithmetic 0.32. Popular experts cost more on average, and some sets of unpopular ones matter a lot for one kind of text.
 "No single expert is necessary" is a statement about one cut at a time, not about the experts as a group.
 
 If you chose a, you treated one negligible cut as evidence that every combination of such cuts is negligible. If you chose c or above, you expected a layer without its favourite expert to break; the other 31 experts still stand in at every layer.
@@ -3494,7 +3501,7 @@ If you chose e, you expected capacity not to matter, which is true behind an ope
 ## The key runs
 
 The cell below reruns all five quiz experiments, prints the numbers the Reveals quote, checks them against the key above, and repeats the four measured questions on two more sets of seeds and texts to show the key doesn't hang on one draw.
-It takes about two minutes (the toy models train on the CPU).
+It takes about four minutes (the toy models train on the CPU).
 '''
 
 # ! CELL TYPE: code
@@ -3680,8 +3687,8 @@ r'''
 One panel per question. Each dot is one run: a seed for the toy questions, a set of texts for the Granite ones. The bars are means. Where a question has intervals, the letters on the right name them and the green band is the answer.
 Q2, Q4 and Q5 show the key runs beside the two check runs; Q3 shows the three kinds of text on the key texts.
 
-What to notice: Q1 is a single exact number. In Q2 @@Q2FIG@@
-Q3's three kinds of text are separated far more than the 0.02 tie margin. @@Q4FIG@@ Q5's fifteen models land between @@Q5RANGE@@, far from any edge.
+What to notice: Q1 is a single exact number. In Q2 all fifteen models land between 0.936 and 0.998, well above the 0.85 edge.
+Q3's three kinds of text are separated far more than the 0.02 tie margin. Q4's nine sets of texts give 0.13 to 0.18 nats. Q5's fifteen models land between 0.73 and 0.76, far from any edge.
 
 </details>
 
@@ -3746,7 +3753,7 @@ r'''
 You built a sparse MoE layer from the router to the combine step, trained it with and without its router losses, and found that accuracy can't tell a collapsed router from a balanced one.
 Crossing two routers with an open and a closed attention road showed what a routing map is good for. It says which expert an operation uses, and it can't say how much the model needs that expert.
 The capacity sweep showed where the difference comes from: an open road is only a possibility, and tokens dropped in training are one thing that teaches a model to take it.
-On Granite, the same measurements found routes that depend on the text and no single expert at layer 12 that the model couldn't do without.
+On Granite, the same measurements found routes that depend on the text and no single expert, among the four we removed at layer 12, that the model couldn't do without.
 
 '''
 
