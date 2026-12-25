@@ -77,6 +77,13 @@ def test_forecast_precedes_both_arms_of_each_active_week(week):
     assert row["investigation"] in first and row["output"] in first
     if week in load().priorities:
         assert load().priorities[week] in first
+    if week in research.CHECKPOINTS:
+        target = research.CHECKPOINTS[week]
+        assert f'href="?week={week}&amp;guide={target}"' in first
+        assert f'href="?week={week}&amp;guide=checkpoints"' in first
+        assert (ROOT / research.GUIDES[target]).is_file()
+    else:
+        assert "Checkpoint setup" not in first
     if method := load().methods.get(week):
         assert method["task"] in first and method["url"] in first
         checks = [e for e in at.expander if e.label == "Check the comparison"]

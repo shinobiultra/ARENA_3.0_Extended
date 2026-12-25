@@ -36,6 +36,12 @@ GUIDES = {
     "shaping": "guides/shaping.md",
     "scenes": "guides/scenes.md",
     "frontier": "guides/frontier.md",
+    "checkpoints": "checkpoints/README.md",
+    "jpp": "checkpoints/jpp.md",
+    "single-site": "checkpoints/single_site.md",
+    "multisite": "checkpoints/multisite.md",
+    "latentlens": "checkpoints/latentlens.md",
+    "red-worlds": "checkpoints/red_worlds.md",
     "thesis": "guides/thesis.md",
     "exam": "guides/viva.md",
     "note": "guides/note.md",
@@ -53,6 +59,18 @@ GUIDE_KEYS = {path: name for name, path in GUIDES.items()}
 IDEAS = {"I": "ideas", "Q": "thesis", "T": "thesis", "V": "reviews", "E": "experiments"}
 DETAILS = re.compile(r"<details>\s*<summary>(.*?)</summary>(.*?)</details>", re.DOTALL)
 LABS = {"W01": 3, "W02": 1, "W05": 4, "W27": 2, "W42": 5}
+CHECKPOINTS = {
+    "W27": "jpp",
+    "W28": "jpp",
+    "W31": "single-site",
+    "W32": "single-site",
+    "W33": "multisite",
+    "W34": "multisite",
+    "W35": "multisite",
+    "W46": "latentlens",
+    "W47": "red-worlds",
+    "W48": "latentlens",
+}
 MATH_STUDIOS = {
     "ridge": ("Ridge and weak signals", ("W13", "W15"), ("M06",)),
     "edits": ("Constrained edits", ("W23", "W25"), ("M16",)),
@@ -522,6 +540,13 @@ def render(query) -> None:
     next_links(week)
     with st.container(border=True):
         comparison(course, week)
+    if week in CHECKPOINTS:
+        key = CHECKPOINTS[week]
+        title = (ROOT / GUIDES[key]).read_text(encoding="utf-8").splitlines()[0].lstrip("# ")
+        nav(
+            link(f"Optional experiment · {title}", week=week, guide=key),
+            link("Checkpoint setup", week=week, guide="checkpoints"),
+        )
     if week in {"W02", "W10", "W28", "W34", "W37"}:
         badge_experiment(week)
     if week in {"W47", "W48"}:

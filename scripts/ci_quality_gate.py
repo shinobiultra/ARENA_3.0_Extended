@@ -39,6 +39,8 @@ STUDY_DELIVERY_TARGETS = [
     "tests/mastery/test_research_reader.py",
     "tests/test_research_track.py",
     "research_track/blocks",
+    "research_track/checkpoints/test_multisite.py",
+    "research_track/checkpoints/test_red_worlds.py",
     "research_track/labs",
     "research_track/vision",
     "tests/mastery/test_reader_routes.py",

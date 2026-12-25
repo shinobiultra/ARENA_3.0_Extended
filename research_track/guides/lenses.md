@@ -18,6 +18,8 @@ Use your own object photos or licensed scenes. Pilot eight matched pairs, then f
 
 ## 1 · LatentLens as a microscope for VLM bias
 
+The [released-bank experiment](../checkpoints/latentlens.md) compares contextual token matches with same-image controls. Pair it with the [behavioral study](../checkpoints/red_worlds.md) on the same scenes.
+
 **Read and implement.** Start with [Krojer et al., §§3.2–3.3 and Figure 2](https://arxiv.org/pdf/2602.00462). Their visual query is a residual vector for an image token inside the language model. Each candidate is a contextual token vector from a sentence passed through that same model. Keep its sentence, token span and layer. Rank by cosine similarity, allowing the text and image layers to differ. The neighbors might tell you that the patch is car-like, that the scene involves a road, or simply that both vectors come from a similar sequence position.
 
 **Try localization before inference.** Open [the authors' viewer](https://bennokrojer.com/vlm_interp_demo/) or run the CPU checks in the [vision lab](../vision/README.md). Compare two matched patches from the same scene. Before seeing the ranked token lists, write the local description you expect. Randomize which list appears first, ask whether A, B or neither is more relevant, then reveal which came from which patch. Treat a tie as half a success. This task measures localization with token fragments. The paper also evaluates broader sentence-level judgments.
