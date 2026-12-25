@@ -6,6 +6,7 @@ import importlib
 import itertools
 import math
 
+import numpy as np
 import pytest
 import torch as t
 
@@ -141,6 +142,12 @@ def _no_tolerance(result, values, num_players, player):
             report["wrong sign"][question] = 0
 
 
+def _tolerance_on_the_product(result, values, num_players, player):
+    for report in result.values():
+        for question, answer in report["answers"].items():
+            report["wrong sign"][question] = sum(answer * effect < -1e-9 for effect in report["effects"].values())
+
+
 def _extra_player(game, n):
     return {c: game[c - {n}] for c in sol.all_coalitions(n + 1)}
 
@@ -173,6 +180,11 @@ def _zeroed_supersets(values, num_players, interactions):
     return sol.game_from_dividends(num_players, kept, baseline=values[frozenset()])
 
 
+def _subtracted_from_the_next_size_only(values, num_players, interactions):
+    dividends = sol.dividends_from_game(values, num_players)
+    return {c: v - sum(dividends[i] for i in interactions if i <= c and len(c) <= len(i) + 1) for c, v in values.items()}
+
+
 def _knock_out_in_place(values, num_players, interactions):
     result = sol.knock_out(values, num_players, interactions)
     values.update(result)
@@ -185,6 +197,11 @@ def _first_arrival(orderings, group):
 
 def _last_of_everyone(orderings, group):
     return {p: sum(o[-1] == p for o in orderings) / len(orderings) for p in group}
+
+
+def _balanced_first_arrivals(orderings, groups):
+    shares = [_first_arrival(orderings, group).values() for group in groups]
+    return all(max(share) - min(share) < 1e-9 for share in shares)
 
 
 def _any_six(groups, num_players, num_orderings, seed=0, max_tries=100_000):
@@ -220,6 +237,10 @@ WRONG = {
         "drops the empty coalition": lambda n, f: {c: f(c) for c in sol.all_coalitions(n) if c},
         "subtracts the empty score": lambda n, f: {c: f(c) - f(frozenset()) for c in sol.all_coalitions(n)},
         "one value for all": lambda n, f: {c: f(full(n)) for c in sol.all_coalitions(n)},
+        "adds up the single players": lambda n, f: {
+            c: f(frozenset()) + sum(f(frozenset({i})) - f(frozenset()) for i in c) for c in sol.all_coalitions(n)
+        },
+        "three players whatever n is": lambda n, f: {c: f(c) for c in sol.all_coalitions(3)},
     },
     "standalone_effects": {
         "forgets the empty score": lambda v, num_players: vec(v[frozenset({i})] for i in range(num_players)),
@@ -245,6 +266,7 @@ WRONG = {
         "same effect everywhere": lambda v, num_players, player: {
             c: v[frozenset({player})] - v[frozenset()] for c in contexts(num_players, player)
         },
+        "three players only": lambda v, num_players, player: sol.marginal_effects(v, 3, player),
     },
     "credits_in_order": {
         "indexed by place in the queue": _credits_by_position,
@@ -292,9 +314,11 @@ WRONG = {
         "counts the right signs": _reports(_counts_right_signs),
         "counts zero as a wrong sign": _reports(_counts_zero_as_wrong),
         "calls a rounding error a sign": _reports(_no_tolerance),
+        "applies the tolerance to a product": _reports(_tolerance_on_the_product),
         "ignores the player": lambda v, num_players, player: sol.compare_answers(v, num_players, 0),
     },
     "axiom_violations": {
+        "three players only": lambda rule, g, o, num_players: sol.axiom_violations(rule, g, o, 3),
         "always zero": _violations(lambda rule, g, o, n: dict.fromkeys(("adds up", "dummy", "symmetry", "additivity"), 0.0)),
         "ignores the rule": lambda rule, g, o, num_players: sol.axiom_violations(sol.exact_shapley_values, g, o, num_players),
         "signed total": _violations(
@@ -333,6 +357,7 @@ WRONG = {
         "supersets pay": lambda n, d, baseline=0.0: {
             c: baseline + sum(v for term, v in d.items() if term >= c) for c in sol.all_coalitions(n)
         },
+        "three players only": lambda n, d, baseline=0.0: sol.game_from_dividends(3, d, baseline),
     },
     "shapley_from_dividends": {
         "pays every member in full": lambda n, d: vec(sum(v for term, v in d.items() if i in term) for i in range(n)),
@@ -351,6 +376,7 @@ WRONG = {
         },
         "changes nothing": lambda v, num_players, interactions: dict(v),
         "overwrites its input": _knock_out_in_place,
+        "subtracts only one size up": _subtracted_from_the_next_size_only,
     },
     "last_arrival_shares": {
         "first arrival": _first_arrival,
@@ -367,6 +393,8 @@ WRONG = {
         "everyone is last at least once": lambda orderings, groups: all(
             min(sol.last_arrival_shares(orderings, g).values()) > 0 for g in groups
         ),
+        "only checks that the size divides": lambda orderings, groups: all(len(orderings) % len(g) == 0 for g in groups),
+        "balances who comes first": _balanced_first_arrivals,
         "always": lambda orderings, groups: True,
         "never": lambda orderings, groups: False,
     },
@@ -406,8 +434,27 @@ def _coalitions_from_bits(num_players):
     return sorted(masks, key=len)
 
 
+def _compare_with_numpy_signs(values, num_players, player):
+    """Rounds before taking signs, and builds the control from its dividends."""
+    alone = {frozenset({i}): values[frozenset({i})] - values[frozenset()] for i in range(num_players)}
+    games = {"model": values, "control": sol.game_from_dividends(num_players, alone, values[frozenset()])}
+    result = {}
+    for name, game in games.items():
+        effects = sol.marginal_effects(game, num_players, player)
+        numbers = [sol.standalone_effects(game, num_players), sol.permutation_shapley_values(game, num_players), sol.leave_one_out_effects(game, num_players)]
+        answers = dict(zip(("on its own", "fair share", "ablated"), [float(number[player]) for number in numbers]))
+        signs = {key: np.sign(np.round(np.array([answer, *effects.values()]), 9)) for key, answer in answers.items()}
+        wrong = {key: int((sign[0] * sign[1:] < 0).sum()) for key, sign in signs.items()}
+        result[name] = {"effects": effects, "answers": answers, "wrong sign": wrong}
+    return result
+
+
 CORRECT_ALTERNATIVES = {
     "all_coalitions": _coalitions_from_bits,
+    "compare_answers": _compare_with_numpy_signs,
+    "is_balanced": lambda orderings, groups: all(
+        sum(max(g, key=o.index) == p for o in orderings) * len(g) == len(orderings) for g in groups for p in g
+    ),
     "exact_shapley_values": lambda v, num_players: sol.permutation_shapley_values(v, num_players),
     "permutation_shapley_values": lambda v, num_players, orderings=None: t.stack(
         [sol.credits_in_order(v, o) for o in orderings or itertools.permutations(range(num_players))]

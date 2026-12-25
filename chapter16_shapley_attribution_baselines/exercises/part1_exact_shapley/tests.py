@@ -92,6 +92,10 @@ def test_coalition_values_from_function(coalition_values_from_function: Callable
     values = coalition_values_from_function(3, lambda coalition: 7.0 + sum(10.0**player for player in coalition))
     expected = {c: 7.0 + sum(10.0**player for player in c) for c in _subsets(range(3))}
     _check_table(values, expected, "Score table of 7 + 1 (player 0) + 10 (player 1) + 100 (player 2)")
+    # Players 0 and 3 score only together, so adding up what single players score fails.
+    values = coalition_values_from_function(4, lambda coalition: 5.0 * ({0, 3} <= set(coalition)))
+    expected = {c: 5.0 if {0, 3} <= c else 0.0 for c in _subsets(range(4))}
+    _check_table(values, expected, "Four players, 5 points if players 0 and 3 are both on")
     print("All tests in `test_coalition_values_from_function` passed!")
 
 
@@ -123,6 +127,9 @@ def test_marginal_effects(marginal_effects: Callable):
     for player, effects in by_hand.items():
         expected = {frozenset(context): effect for context, effect in effects.items()}
         _check_table(marginal_effects(HAND_GAME, num_players=3, player=player), expected, f"Effects of player {player}")
+    game = _random_game(4, seed=4)
+    expected = {c: game[c | {2}] - game[c] for c in _subsets({0, 1, 3})}
+    _check_table(marginal_effects(game, num_players=4, player=2), expected, "Effects of player 2 in a random four-player game")
     print("All tests in `test_marginal_effects` passed!")
 
 
@@ -221,6 +228,11 @@ def test_compare_answers(compare_answers: Callable):
             for key, wanted in (("answers", want_answers), ("wrong sign", want_wrong)):
                 assert set(report[key]) == set(questions), f"{what}: '{key}' should have the keys {questions}."
                 _check([report[key][question] for question in questions], wanted, f"{what}, {key} {questions}")
+    # Scores 100,000 times smaller: every effect is still far above 1e-9, so no sign changes.
+    small = {coalition: 1e-5 * value for coalition, value in HAND_GAME.items()}
+    for player, (_, _, wrong) in by_hand.items():
+        counts = compare_answers(small, num_players=3, player=player)["model"]["wrong sign"]
+        _check([counts[question] for question in questions], wrong, f"Player {player}, all scores times 1e-5, wrong sign {questions}")
     # Effects -0.3 and +0.3: the fair share is zero up to a rounding error, and zero has no opposite sign.
     cancelling = {frozenset(): 0.1, frozenset({0}): 0.1 - 0.3, frozenset({1}): 0.7, frozenset({0, 1}): 1.0}
     wrong = compare_answers(cancelling, num_players=2, player=0)["model"]["wrong sign"]
@@ -271,10 +283,14 @@ def test_axiom_violations(axiom_violations: Callable):
             assert abs(float(report[axiom]) - value) < 1e-9, (
                 f"Rule '{name}': the violation of '{axiom}' should be {value:.4g}, got {float(report[axiom]):.4g}."
             )
+    # Four players who score 1 only together: 1/4 each, and 1/5 each once a dummy joins them.
+    all_four = {c: float(len(c) == 4) for c in _subsets(range(4))}
+    report = axiom_violations(equal_split, all_four, all_four, num_players=4)
+    _check([report[axiom] for axiom in ("adds up", "dummy", "symmetry", "additivity")], [0, 0.2, 0, 0], "Equal split, four players")
     print("All tests in `test_axiom_violations` passed!")
 
 
-# 3. Where the sign comes from
+# 3. Explain the pattern
 
 
 def test_dividends_from_game(dividends_from_game: Callable):
@@ -295,6 +311,9 @@ def test_game_from_dividends(game_from_dividends: Callable):
     sparse = game_from_dividends(3, {frozenset({0, 2}): 4.0}, baseline=-1.0)
     expected = {c: 3.0 if {0, 2} <= c else -1.0 for c in _subsets(range(3))}
     _check_table(sparse, expected, "Game with the single dividend {0, 2}: 4 and baseline -1")
+    dividends = {frozenset({3}): 1.0, frozenset({0, 3}): 2.0, frozenset({0, 1, 2, 3}): 4.0}
+    expected = {c: 1.0 * (3 in c) + 2.0 * ({0, 3} <= c) + 4.0 * (len(c) == 4) for c in _subsets(range(4))}
+    _check_table(game_from_dividends(4, dividends), expected, "Four players, dividends {3}: 1, {0, 3}: 2 and all four: 4")
     print("All tests in `test_game_from_dividends` passed!")
 
 
@@ -320,6 +339,12 @@ def test_knock_out(knock_out: Callable):
         game = dict(HAND_GAME)
         _check_table(knock_out(game, num_players=3, interactions=interactions), HAND_GAME | changes, what)
         assert game == HAND_GAME, "knock_out should return a new table and leave the one it was given unchanged."
+    # Four players: a pair is also inside the full coalition, which is two sizes larger.
+    game = _random_game(4, seed=5)
+    dividend = game[pair] - game[frozenset({0})] - game[frozenset({1})] + game[frozenset()]
+    expected = {coalition: value - dividend * (pair <= coalition) for coalition, value in game.items()}
+    what = "Four players without {0, 1}: every coalition that contains both loses the pair's dividend, and nothing else changes"
+    _check_table(knock_out(game, num_players=4, interactions=[pair]), expected, what)
     print("All tests in `test_knock_out` passed!")
 
 
@@ -349,6 +374,10 @@ def test_is_balanced(is_balanced: Callable):
     assert not is_balanced(turns, [pair]), "Player 1 comes after player 0 in two of these three orders: the pair isn't balanced."
     assert not is_balanced(turns, [triple, pair]), "One unbalanced group is enough: every group has to be balanced."
     assert not is_balanced(turns, [pair, triple]), "One unbalanced group is enough: every group has to be balanced."
+    # Six orders of four players. In the triple, everyone comes first twice, but the last ones are 1, 1, 0, 0, 1, 0.
+    six = [(3, 0, 2, 1), (0, 2, 3, 1), (3, 1, 2, 0), (1, 2, 3, 0), (2, 3, 0, 1), (3, 2, 1, 0)]
+    assert is_balanced(six, [frozenset({2, 3})]), "Players 2 and 3 each come last of the two in three of these six orders."
+    assert not is_balanced(six, [triple]), "Player 2 never comes last of {0, 1, 2} in these six orders: the triple isn't balanced."
     assert is_balanced(list(itertools.permutations(range(4))), _subsets(range(4))[1:]), "All 24 orders are balanced for every group."
     print("All tests in `test_is_balanced` passed!")
 
