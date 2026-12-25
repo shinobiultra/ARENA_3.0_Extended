@@ -641,7 +641,7 @@ if MAIN:
     where = mean_over_scenes(("tree", "market"), "feature", "table")  # [painted side, measured side]
     what = np.array([[mean_over_scenes(("tree", "market"), "feature", "localised").mean(), mean_over_scenes(("market", "tree"), "control", "localised").mean()],
                      [mean_over_scenes(("tree", "market"), "control", "localised").mean(), mean_over_scenes(("market", "tree"), "feature", "localised").mean()]])
-    fig, axes = plt.subplots(1, 2, figsize=(9, 3.8))
+    fig, axes = plt.subplots(1, 2, figsize=(9, 3.8), layout="constrained")
     limit = max(abs(where).max(), abs(what).max())
     for ax, values, rows, cols, ylabel, xlabel, title in (
         (axes[0], where, ["left", "right"], ["left half", "right half"], "where we paint", "where we measure", "WHERE: tree brush, 'tree' score"),
@@ -652,7 +652,6 @@ if MAIN:
             ax.text(col, row, f"{value:+.1f}", ha="center", va="center", fontsize=15, color="white" if abs(value) > 0.6 * limit else "black")
         ax.set(xticks=[0, 1], xticklabels=cols, yticks=[0, 1], yticklabels=rows, xlabel=xlabel, ylabel=ylabel, title=title)
         ax.grid(False)
-    fig.tight_layout()
     fig.colorbar(image, ax=axes, label="change in CLIP similarity")
     plt.show()
 
@@ -677,8 +676,9 @@ if MAIN:
     def measure_gains() -> dict:
         """The gain of every edit over the market brush, under every score."""
         gains = {(e, s): gain_over_scenes(edit, brush("market"), score)[1] for s, score in SCORES.items() for e, edit in EDITS.items()}
-        for s in SCORES:
-            print(f"score {s}\n    " + "; ".join("{} {:+.2f} [{:+.2f}, {:+.2f}]".format(e, *gains[(e, s)]) for e in EDITS))
+        print(" " * 17 + "".join(f"score {s:<26s}" for s in SCORES))
+        for e in EDITS:
+            print(f"{e:17s}" + "".join("{:+6.2f} [{:+6.2f}, {:+6.2f}]         ".format(*gains[(e, s)]) for s in SCORES))
         return gains
     
     
@@ -730,7 +730,7 @@ if MAIN:
     ax.axhline(0, color="k", lw=0.8)
     ax.set_xticks(np.arange(3) + 0.35, [f"score {s}" for s in SCORES], fontsize=8)
     ax.set(ylabel="gain over the market brush", title="Three scores for 'a tree is here', and what earns points")
-    ax.legend(fontsize=8, ncols=3)
+    ax.legend(fontsize=8, ncols=6, loc="upper center", bbox_to_anchor=(0.5, -0.1))
     fig.tight_layout()
     plt.show()
 
