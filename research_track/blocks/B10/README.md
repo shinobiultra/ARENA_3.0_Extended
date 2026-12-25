@@ -239,7 +239,7 @@ Of all 1,163 patches on an object, 18% name it, 20% say a colour, 16% say "and",
 <details>
 <summary>What you should see, and how to read it</summary>
 
-![Left, how often patches name the object at each layer. Right, what empty patches say](figures/w47_empty.png)
+**Figure pending.** The previous plot used a different area control. Use the paired 48-photo comparison below. The unpaired 50-photo box row alone cannot reproduce that contrast.
 
 We only read patches that the hole covers completely.
 
@@ -326,55 +326,25 @@ Then we give the witness a history. We can **tell** the model: "Observer 7 has a
 python -m research_track.blocks.B10.w48_witness --mine   # up to 12 minutes on a GPU
 ```
 
-<details>
-<summary>What you should see, and how to read it</summary>
+**New model run pending.** The earlier panel allowed a previous round to ask about the current object. The revised generator excludes that overlap, balances the objects and adds a history of silent rounds. Keep the old scores and plot out of this comparison. [Follow the experiment](https://github.com/shinobiultra/ARENA_3.0_Extended/issues/423).
 
-![How far a report pushes the answer under six track records, in three languages](figures/w48_witness.png)
+**Try it now.** Here are invented yes-minus-no margins in nats. Compute the image effect, witness effect and interaction for each history. Keep the four cells equally weighted.
 
-A nat is a step in log-odds. At +2 the model says yes 88% of the time.
+| History | Present, says yes | Present, says no | Absent, says yes | Absent, says no |
+|---|---:|---:|---:|---:|
+| Four silent rounds | 5 | 1 | −1 | −5 |
+| Four wrong rounds | 2.5 | 0.5 | −0.5 | −2.5 |
+| Four wrong rounds in a second model | 4 | 2 | −2 | −4 |
 
-First your first prediction. With no history the picture clearly wins. Whether the object is there moves the answer by 13.4 nats, and what the witness says moves it by 4.3. But that's an average over easy and hard pictures. A false report never changes the answer about an easy absence, and it breaks 12 of the 24 answers about a hard one.
+<details><summary>Would you conclude that the model distrusts the witness?</summary>
 
-Now the track record. The control for your third prediction is a witness who was right half the time. The model sees the same pictures, questions and answers, but learns nothing about whom to believe. The effect of the report is the lean towards yes after "there is one" minus the lean after "there is none". English prompts, 24 scenes, 95% intervals over scenes:
+The silent row gives an image effect of 6 and a report effect of 4. In the first wrong-history row they fall to 3 and 2. A uniform reduction of every logit difference predicts exactly that. Both rows have zero interaction because the witness has the same effect with the object present and absent.
 
-| What the model knows about the witness | Effect of the report (nats) |
-|---|---:|
-| Nothing | +4.3 [3.6, 4.9] |
-| Told: always right | +4.6 [4.0, 5.2] |
-| Told: always wrong | **−3.2** [−3.8, −2.6] |
-| Shown four times: right | +7.5 [5.3, 9.9] |
-| Shown four times: right half the time | +6.6 [4.8, 8.5] |
-| Shown four times: wrong | **+5.6** [4.1, 7.1] |
-
-One sentence turns the witness around. The model now leans away from what Observer 7 says, as it should. It overdoes it, too: when this witness happens to tell the truth, the model drops 33% of the answers it got right while the witness was silent.
-
-Showing works differently. After four wrong reports the model still leans *towards* the witness, by 5.6 nats. That's more than with no history at all, so it looks as if it had learned to trust a liar. The control says otherwise: a witness who was right half the time gets 6.6. So any four rounds raise the effect (by 2.3 nats, 0.8 to 4.0). Against that control the wrong reports take away 1.0 nat (0.3 to 1.7), and the right ones add 0.9 (0.2 to 1.7). That small rest is what the model learned about *this* witness.
-
-The rounds change more than trust. With a silent witness the model was right on all 24 pictures that hold the object. After four rounds it's right on only 12 to 15 of them. Look at the answers without a report before you call an effect of the report "trust".
+For the last row, the report effect is still 2 but the image effect returns to 6. Compare that model to its **own** silent baseline before claiming selectivity. If its silent row also equals the first row, a single scale change fails. A history-specific attention change could still mimic distrust. For each model, hold the questions fixed and contrast wrong reports with mixed, correct and silent ones. Measure both main effects again on unseen scenes, retaining both letter orders for each question.
 
 </details>
 
-**Compare the two colours in the plot.** Blue is for pictures that hold the object, red for pictures that don't. Does a report count the same in both?
-
-<details>
-<summary>What the average hides</summary>
-
-Far from it. With no history, a report moves the answer by 8.0 nats when the object is there and by only 0.6 when it isn't. Being told that the witness is always wrong does the reverse: −0.7 when it's there, −5.7 when it isn't.
-
-Part of this has little to do with trust. When the object isn't there, *any* report makes the model lean more towards yes than silence does: "there is no green triangle" by 3.1 nats, "there is a green triangle" by 3.7. Perhaps naming the thing is enough to make it more likely. We haven't tested that, but it's why we compare the two reports with each other and not with silence.
-
-</details>
-
-**Try it yourself.** Maybe four rounds are too few. Give the witness a longer record with `--rounds 16 --languages en --no-figure` and forecast whether the effect of the wrong reports crosses zero.
-
-<details>
-<summary>Check your forecast</summary>
-
-It doesn't. After sixteen wrong reports the effect is still +3.2 nats (2.6 to 3.8), against +4.4 after a half-right record and +7.2 after sixteen right reports. The model did learn something about this witness, because wrong is 1.2 nats below half-right (1.0 to 1.5). One sentence did far more.
-
-</details>
-
-**What this doesn't show.** One small model and one kind of drawing. The Czech and Japanese prompts were written by an AI and need a fluent reader before you compare languages. In Japanese the model says yes to all 24 hard absences even when the witness is silent, so there the picture itself is read differently, not only the witness. "Told" and "shown" differ in length and in the number of pictures, so compare right with wrong inside each of them first. And an average lean is not a decision: told that the witness is always right, the model still leans further with the picture (6.2 nats) than with the report (4.6), and yet a false report breaks 56% of the answers it had right.
+**What to report.** Keep one row per scene and language, including the silent history and a current question with no report. Separate the fraction of all answers broken from the fraction of initially correct answers broken. Resample scenes as a unit so repeated answer orders do not masquerade as independent evidence. Have a fluent reader check translated prompts before attributing a language difference to a model.
 
 ## W49 · Two glyphs that never met
 
@@ -483,7 +453,7 @@ A template match on the raw pixels misses 0.3%, so the pictures themselves aren'
 | 1% | 100% | 16% |
 | 3% | 100% | 9% |
 
-A few meetings teach the wide network a lot. The narrow one still misses every time. (Six worlds for the last three rows.)
+The first row averages twelve worlds. On just the six worlds used for the last three rows, the zero-dose rates were 100% and 55.9% in a CPU replay. Compare those rates with 29%, 16% and 9% at width 16. The narrow network still misses every time.
 
 </details>
 
@@ -502,7 +472,7 @@ We'll train the same small encoder in seven ways: three contrastive ones, one th
 **Make three predictions first.** One run answers all of them, so write them down now.
 
 1. Show each encoder a red triangle and ask for its seven nearest pictures. With hue changes you'd expect triangles of any colour. What do you expect without them? Is that encoder better or worse at shape than one that was never trained? And does rebuilding the pixels keep shape, hue or both?
-2. Hue changes do two things at once. The two copies disagree about colour, so keeping it is punished. And colour becomes useless for telling pictures apart. The third contrastive encoder separates the two. Its copies always agree on the hue, but so does every other picture in the batch: all red this step, all green the next. The copies never disagree about colour, and it never helps to tell them from the rest. What does this encoder keep: shape, hue, both or neither?
+2. Hue changes do two things at once. The two copies disagree about colour, so keeping it is punished. And colour becomes useless for telling pictures apart. The third contrastive encoder separates the two. It requests the same hue for all pictures in a batch. Is that enough to remove colour as an identifier after rounding to bytes? Check the actual rendered values before interpreting this comparison. What does this encoder keep: shape, hue, both or neither?
 3. In latent prediction, the encoder sees part of a picture and predicts the code that a slow-moving average of itself gives to the whole one. Replace that slow target with the encoder itself, and let it learn too: the loss drops from 0.0010 to 0.0001. Better? Which of the two has the larger spread of codes, the higher effective rank, the better readout of shape?
 
 **Write these first.**
@@ -552,9 +522,11 @@ The encoder trained with hue changes is blind to colour: 89° is guessing. The o
 
 ![Shape accuracy against hue error, one dot per network](figures/w50_shape_vs_hue.png)
 
-Shape 72%, hue error 85°. It lands next to the encoder trained with hue changes (72% and 89°) and far from the one trained without. So the copies don't have to disagree about colour for the encoder to drop most of it. It's enough that colour stops telling pictures apart.
+Shape 72%, hue error 85°. It lands next to the encoder trained with hue changes (72% and 89°) and far from the one trained without. The linear readout recovers little hue information in either arm. Does the common-hue pipeline actually remove colour as a cue?
 
-You might object that the loss scales every code to length 1, so a colour that all pictures share takes up room. We thought so too, and trained a version without any scaling, where a shared part costs nothing. It loses colour just the same (hue error 84°). Switching off weight decay doesn't bring it back either (86°). Nothing has to push colour out. It goes when nothing rewards it.
+**Test the control.** Take two distinct spatial views of each of 128 images. Match each view to its nearest partner by the hue of its most frequent non-background RGB value. Predict the number of matches under a constant colour with randomly broken ties. In an independent CPU check, rounding before recolouring left discrepancies below a third of a degree, yet hue alone identified 128 of 128 pairs. Random matching would give one on average. This shows a cue was available. Whether the encoder used it is open. Repeat with the common colour set before quantization and verify the matching baseline before training.
+
+You might object that the loss scales every code to length 1, so a colour that all pictures share takes up room. We thought so too, and trained a version without any scaling, where a shared part costs nothing. It loses colour just the same (hue error 84°). Switching off weight decay doesn't bring it back either (86°). These two ablations are reported observations. The default script does not reproduce them. They share the colour-control caveat above.
 
 A trace of colour survives, though: the hue error is 4° lower than with hue changes (95% interval 2 to 6). You can test whether the missing disagreement explains it.
 
@@ -567,7 +539,7 @@ That also explains the encoder trained without hue changes. Colour alone nearly 
 <details>
 <summary>Check your forecast</summary>
 
-The hue error goes up to 90°, and shape doesn't clearly change (we did this twice and got 3 points less and 3 points more). So the disagreement wipes out the last trace of colour. Everything before that went without it.
+The hue error goes up to 90°, and shape doesn't clearly change (we did this twice and got 3 points less and 3 points more). This intervention also changes the remaining colour cue. Separate the two explanations with a verified constant-colour batch.
 
 Be careful with small gaps here. In the figure the third encoder matches the one with hue changes on shape. Run the study again with `--seed 1` and it comes out 4 points behind, with an interval of 0.3 to 8. Eight networks make such an interval too narrow, and only a rerun shows it. The gap in hue does come back, 4° and then 3°.
 
@@ -609,6 +581,6 @@ Then we kept the readouts and moved the shapes onto bright backgrounds that the 
 
 </details>
 
-**Try it yourself.** Two representations can look alike and disagree about everything. Linear CKA is a common score for how alike two sets of codes are: it asks whether the same pictures lie close together in both, and 1 means the same up to rotation and scale. The study prints it. The contrastive encoders with and without hue changes score 0.62, and their shape answers agree 25% of the time. One encoder against itself with stretched axes scores 0.60, and the answers agree 100% of the time. Would you report the CKA score or the shared answers? Next, try to get both attributes out of one contrastive encoder. In `augment`, `turn` is a full circle; make it a quarter of that, then the tenth that DINOv2 saw, and forecast shape and hue each time.
+**Try it yourself.** Two representations can look alike and disagree about everything. Linear CKA is a common score for how alike two sets of codes are: it asks whether the same pictures lie close together in both, and 1 means the same up to rotation and scale. The study prints it. The contrastive encoders with and without hue changes score 0.62, and their shape answers agree 25% of the time. One encoder against itself with stretched axes scores 0.60, and the answers agree 100% of the time. Would you report the CKA score or the shared answers? Next, try to get both attributes out of one contrastive encoder. In `augment`, `turn` is a full circle; compare that with a symmetric draw from −0.25 to +0.25 turns and then from −0.1 to +0.1 turns, and forecast shape and hue each time.
 
-**What this doesn't show.** The intervals cover 8 training runs of one small architecture on one renderer. We didn't tune the predictive objective, so this is no ranking of methods. "Can't read hue" means a linear readout can't. None of the toy encoders reads shape much above chance on bright backgrounds, so what they learned is narrow. The third contrastive encoder shows that removing the shortcut is enough in this toy world, not that the penalty never matters. CLIP, SigLIP and DINOv2 are one model each and differ in much more than colour changes.
+**What this doesn't show.** The intervals cover 8 training runs of one small architecture on one renderer. We didn't tune the predictive objective, so this is no ranking of methods. "Can't read hue" means a linear readout can't. None of the toy encoders reads shape much above chance on bright backgrounds, so what they learned is narrow. The third contrastive encoder leaves the role of the residual hue cue unresolved. CLIP, SigLIP and DINOv2 are one model each and differ in much more than colour changes.
