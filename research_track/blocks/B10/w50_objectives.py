@@ -1,6 +1,6 @@
 """W50: does a visual concept survive a new objective?
 
-The same small encoder, with the same 16 numbers of output, is trained under five objectives (plus one untrained
+The same small encoder, with the same 16 numbers of output, is trained under seven objectives (plus one untrained
 control). Every encoder then gets the same test: a linear probe for shape (preserved?) and for hue (discarded?), the
 effective rank of its representation, and its nearest neighbours. Raw losses are never compared across objectives.
 
@@ -22,13 +22,18 @@ from research_track.blocks.B10.common import COLORS, arguments, paired_interval,
 EXERCISES = ("contrastive_loss", "effective_rank", "neighbour_scores")
 
 SHAPES = ("circle", "square", "triangle", "plus", "ring", "bar")
-OBJECTIVES = ("reconstruct", "contrast_jitter", "contrast_nojitter", "jepa", "jepa_no_ema", "untrained")
+OBJECTIVES = (
+    "reconstruct", "contrast_jitter", "contrast_nojitter", "contrast_onehue", "jepa", "jepa_copy", "jepa_no_ema",
+    "untrained",
+)
 NAMES = {
     "reconstruct": "pixel reconstruction",
     "contrast_jitter": "contrastive, hue jitter",
     "contrast_nojitter": "contrastive, no jitter",
-    "jepa": "latent prediction (EMA)",
-    "jepa_no_ema": "latent prediction, no EMA",
+    "contrast_onehue": "contrastive, one hue per batch",
+    "jepa": "latent prediction, EMA target",
+    "jepa_copy": "latent prediction, target = frozen copy",
+    "jepa_no_ema": "latent prediction, target learns too",
     "untrained": "untrained",
 }
 SIZE = 32
@@ -88,8 +93,10 @@ def render(f: dict[str, torch.Tensor], size: int = SIZE) -> torch.Tensor:
     return alpha * colour[..., None, None] + (1 - alpha) * background
 
 
-def make_pool(nets: int, pictures: int, generator: torch.Generator) -> tuple[torch.Tensor, torch.Tensor]:
-    """Render the training pictures once: (nets, pictures, 3, S, S) clean, and (nets, pictures, VIEWS, ...) views.
+def make_pool(
+    nets: int, pictures: int, generator: torch.Generator
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    """Render the training pictures once: (nets, pictures, 3, S, S) clean, (nets, pictures, VIEWS, ...) views, and hues.
 
     Each view shows the same object shifted and rescaled, in the same hue. Stored as bytes. Network k gets the same
     pool under every objective, so differences between objectives are paired.
@@ -98,7 +105,7 @@ def make_pool(nets: int, pictures: int, generator: torch.Generator) -> tuple[tor
     u = lambda low, high: low + (high - low) * torch.rand((nets, pictures), generator=generator, device=generator.device)
     bytes_ = lambda x: (x * 255).round().to(torch.uint8)
     views = [dict(f, x=f["x"] + u(-4, 4), y=f["y"] + u(-4, 4), r=f["r"] * u(0.8, 1.25)) for _ in range(VIEWS)]
-    return bytes_(render(f)), torch.stack([bytes_(render(v)) for v in views], 2)
+    return bytes_(render(f)), torch.stack([bytes_(render(v)) for v in views], 2), f["hue"]
 
 
 def rotate_hue(images: torch.Tensor, angle: torch.Tensor) -> torch.Tensor:
@@ -110,8 +117,14 @@ def rotate_hue(images: torch.Tensor, angle: torch.Tensor) -> torch.Tensor:
     return grey + angle.cos() * chroma + angle.sin() * across
 
 
-def augment(views: torch.Tensor, pick: torch.Tensor, generator: torch.Generator, hue_jitter: bool) -> torch.Tensor:
-    """One stored view per chosen picture, and (with `hue_jitter`) turned to any other hue.
+def augment(
+    views: torch.Tensor,
+    pick: torch.Tensor,
+    generator: torch.Generator,
+    hue_jitter: bool = False,
+    turn: torch.Tensor | None = None,
+) -> torch.Tensor:
+    """One stored view per chosen picture, its hue turned by `turn` (nets, batch), or by any angle with `hue_jitter`.
 
     views (nets, pictures, VIEWS, 3, S, S), pick (nets, batch) -> (nets, batch, 3, S, S) in [0, 1].
     """
@@ -120,6 +133,7 @@ def augment(views: torch.Tensor, pick: torch.Tensor, generator: torch.Generator,
     images = views[nets, pick, which].float() / 255
     if hue_jitter:
         turn = 2 * math.pi * torch.rand(pick.shape, generator=generator, device=generator.device)
+    if turn is not None:
         images = rotate_hue(images, turn)
     return images
 
@@ -213,10 +227,10 @@ def contrastive_loss(a: torch.Tensor, b: torch.Tensor, temperature: float = 0.2)
 
 
 def train(
-    objective: str, pool: tuple[torch.Tensor, torch.Tensor], steps: int, seed: int = 0
+    objective: str, pool: tuple[torch.Tensor, torch.Tensor, torch.Tensor], steps: int, seed: int = 0
 ) -> tuple[Encoder, np.ndarray]:
     """Train one encoder per network in the pool. Returns them and the (steps, nets) loss record."""
-    clean, stored = pool
+    clean, stored, hue = pool
     nets, pictures = clean.shape[:2]
     device = clean.device.type
     torch.manual_seed(seed)
@@ -250,15 +264,19 @@ def train(
             images = clean[row, pick].float() / 255
             loss = (head(encoder(images)) - images).square().mean((1, 2, 3, 4))
         elif objective.startswith("contrast"):
-            jitter = objective == "contrast_jitter"
-            pair = torch.cat([augment(stored, pick, noise, jitter), augment(stored, pick, noise, jitter)], 1)
+            jitter, turn = objective == "contrast_jitter", None
+            if objective == "contrast_onehue":  # the two views agree on hue, and so does every other picture in the batch
+                turn = 2 * math.pi * torch.rand((nets, 1), generator=noise, device=device) - hue[row, pick]
+            pair = torch.cat([augment(stored, pick, noise, jitter, turn) for _ in range(2)], 1)
             a, b = head(encoder(pair)).chunk(2, 1)
             loss = contrastive_loss(a, b)
         else:  # predict the latent of the whole picture from a shifted picture with a hole in it
-            context = mask_square(augment(stored, pick, noise, hue_jitter=False), noise)
+            context = mask_square(augment(stored, pick, noise), noise)
             guess = head(encoder(context))
             whole = clean[row, pick].float() / 255
             goal = target(whole) if objective == "jepa" else encoder(whole)
+            if objective == "jepa_copy":
+                goal = goal.detach()
             loss = (guess - F.layer_norm(goal, (WIDTH,))).square().mean((1, 2))
         optimiser.zero_grad(set_to_none=True)
         loss.sum().backward()
@@ -307,8 +325,8 @@ def circular_error(predicted: torch.Tensor, hue: torch.Tensor) -> torch.Tensor:
 
 def effective_rank(features: torch.Tensor) -> torch.Tensor:
     """Participation ratio (sum of variances)^2 / sum of squared variances of the principal axes of (..., n, d)."""
-    centred = features - features.mean(-2, keepdim=True)
-    values = torch.linalg.svdvals(centred.double()) ** 2
+    features = features.double()
+    values = torch.linalg.svdvals(features - features.mean(-2, keepdim=True)) ** 2
     return values.sum(-1) ** 2 / values.square().sum(-1).clamp_min(1e-300)
 
 
@@ -493,11 +511,11 @@ def neighbour_figure(features, test, pictures, chosen, table):
     import matplotlib.pyplot as plt
 
     k = 7
-    fig, axes = plt.subplots(len(OBJECTIVES), k + 2, figsize=(10.5, 7.6), width_ratios=[2.9, 1.15] + [1] * (k - 1) + [1])
+    fig, axes = plt.subplots(len(OBJECTIVES), k + 2, figsize=(10.5, 9.6), width_ratios=[2.9, 1.15] + [1] * (k - 1) + [1])
     for row, objective in enumerate(OBJECTIVES):
         index, _, _ = neighbour_scores(features[objective][0], test["shape"][0], test["hue"][0], len(chosen), k)
         label = axes[row, 0]
-        same, gap, acc, hue = (table[objective][m].mean() for m in ("same", "gap", "shape_test", "hue_test"))
+        same, gap = (table[objective][m].mean() for m in ("same", "gap"))
         label.text(
             0, 0.5,
             f"{NAMES[objective]}\nsame shape {100 * same:.0f}%  (chance 17)\nhue gap {gap:.0f}°  (chance 90)",
@@ -517,7 +535,7 @@ def neighbour_figure(features, test, pictures, chosen, table):
         ax.axis("off")
     fig.suptitle(
         "What does each objective think is similar to a red triangle?\n7 nearest pictures; row numbers average "
-        "500 queries over 8 trained networks each",
+        f"500 queries in each of {len(table[OBJECTIVES[0]]['same'])} networks",
         fontsize=11,
     )
     return fig
@@ -528,7 +546,7 @@ def scatter_figure(table, rank, spread):
     import matplotlib.pyplot as plt
 
     fig, ax = plt.subplots(figsize=(7.5, 5.2))
-    colours = dict(zip(OBJECTIVES, [COLORS["main"], COLORS["changed"], COLORS["extra"], COLORS["warm"], "#7b2cbf", COLORS["control"]]))
+    colours = dict(zip(OBJECTIVES, [COLORS["main"], COLORS["changed"], COLORS["extra"], "#e07a9b", COLORS["warm"], "#8d6e63", "#7b2cbf", COLORS["control"]]))
     for objective in OBJECTIVES:
         x, y = table[objective]["hue_test"], table[objective]["shape_test"]
         ax.scatter(x, y, color=colours[objective], alpha=0.45, s=22)
@@ -549,11 +567,11 @@ def scatter_figure(table, rank, spread):
 
 
 def collapse_figure(losses, features):
-    """The same loss with and without the EMA target, next to the spread of what was stored."""
+    """The same loss with three kinds of target, next to the spread of what was stored."""
     import matplotlib.pyplot as plt
 
     fig, axes = plt.subplots(1, 3, figsize=(11, 3.6))
-    colours = {"jepa": COLORS["warm"], "jepa_no_ema": "#7b2cbf"}
+    colours = {"jepa": COLORS["warm"], "jepa_copy": "#8d6e63", "jepa_no_ema": "#7b2cbf"}
     for objective, colour in colours.items():
         for net in range(losses[objective].shape[1]):
             axes[0].plot(losses[objective][:, net], color=colour, alpha=0.4, lw=0.8, label=NAMES[objective] if net == 0 else None)
@@ -625,7 +643,13 @@ def main(argv: list[str] | None = None) -> None:
     for o in OBJECTIVES:
         print(f"{NAMES[o]:27s}{interval(table[o]['shape_test']):>24s}{interval(table[o]['hue_test']):>24s}"
               f"{rank[o].mean():7.1f}{spread[o].mean():9.3f}{losses[o][-50:].mean():12.4f}")
-    print("Losses compare only within one definition: the two latent-prediction rows, or the two contrastive rows.")
+    print("Losses compare only within one definition: the latent-prediction rows, or the contrastive rows.")
+
+    print("\nPaired by network")
+    for a, b in (("contrast_onehue", "contrast_nojitter"), ("contrast_onehue", "contrast_jitter"), ("jepa_copy", "jepa"),
+                 ("jepa_no_ema", "untrained")):
+        change = [interval(table[a][m] - table[b][m]) for m in ("shape_test", "hue_test")]
+        print(f"  {NAMES[a]} minus {NAMES[b]}: shape {change[0]}   hue error {change[1]}")
 
     print("\nChanged input: bright backgrounds never seen in training, heads frozen")
     for o in OBJECTIVES:

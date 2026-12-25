@@ -256,6 +256,12 @@ def main(argv: list[str] | None = None) -> dict:
     matched = results["object-shaped hole + tiles"]["row"].astype(float)
     print(f"  {'outline, same hidden area':28s}{percent(matched - results['box-shaped hole']['row'])}")
 
+    hidden = lambda name: np.array(
+        [(edit != photo.pixels).any(-1).sum() for edit, photo in zip(edits[name], photos, strict=True)]
+    )
+    gap = np.abs(hidden("object-shaped hole + tiles") - hidden("box-shaped hole")).max()
+    print(f"  the two hide the same area to within {100 * gap / photos[0].mask.size:.1f}% of the photo, in every photo")
+
     print("\nThe same photos with wider holes")
     sweep = {}
     for pixels in WIDTHS:

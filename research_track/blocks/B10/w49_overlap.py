@@ -269,6 +269,40 @@ def partner_cosine(stamps, nets, images: int, seed: int) -> tuple[torch.Tensor, 
     return pick(PARTNERS), pick(STRANGERS)
 
 
+def mean_states(stamps, nets, shown: torch.Tensor, images: int, seed: int) -> torch.Tensor:
+    """Average bottleneck state (networks, scenes, widest) for each scene in `shown` (scenes, objects)."""
+    worlds = len(stamps)
+    gen = torch.Generator(stamps.device).manual_seed(seed)
+    presence = shown.repeat_interleave(images, 0).expand(worlds, -1, -1)
+    state = nets.state(render(stamps, presence, gen).repeat(len(nets.enc) // worlds, 1, 1))
+    return state.reshape(len(state), len(shown), images, -1).mean(2)
+
+
+def pair_shift(stamps, nets, pairs, images: int, seed: int) -> torch.Tensor:
+    """How far two glyphs together move the bottleneck, in units of what one of them does alone. (networks,)
+
+    Two directions at right angles give 1.41, two that cancel give 0.
+    """
+    one = torch.eye(OBJECTS, device=stamps.device)
+    both = torch.stack([one[a] + one[b] for a, b in pairs])
+    means = mean_states(stamps, nets, torch.cat([0 * one[:1], one, both]), images, seed)
+    moved = (means[:, 1:] - means[:, :1]).norm(dim=-1)
+    alone, together = moved[:, :OBJECTS], moved[:, OBJECTS:]
+    return torch.stack([2 * together[:, i] / (alone[:, a] + alone[:, b]) for i, (a, b) in enumerate(pairs)]).mean(0)
+
+
+def which_pair(stamps, nets, images: int, seed: int) -> torch.Tensor:
+    """Can a nearest-centroid rule on the bottleneck still tell which partners are shown? Chance is 1 in 4."""
+    one = torch.eye(OBJECTS, device=stamps.device)
+    both = torch.stack([one[a] + one[b] for a, b in PARTNERS])
+    centroids = mean_states(stamps, nets, both, images, seed)
+    presence = both.repeat_interleave(images, 0).expand(len(stamps), -1, -1)
+    fresh = render(stamps, presence, torch.Generator(stamps.device).manual_seed(seed + 1))
+    state = nets.state(fresh.repeat(len(nets.enc) // len(stamps), 1, 1))
+    truth = torch.arange(PAIRS, device=stamps.device).repeat_interleave(images)
+    return (torch.cdist(state, centroids).argmin(-1) == truth).float().mean(-1)
+
+
 def input_gradient(stamps, nets, target: int, images: int, seed: int) -> torch.Tensor:
     """Average gradient of one object's logit with respect to the pixels, (networks, pixels).
 
@@ -327,6 +361,10 @@ def study(worlds: int = WORLDS, steps: int = STEPS, first_seed: int = 0, device:
         }
         cos_partner, cos_stranger = partner_cosine(stamps, nets, 200, 18)
         results["cos_partner"], results["cos_stranger"] = grid(cos_partner), grid(cos_stranger)
+        results["shift_partner"] = grid(pair_shift(stamps, nets, PARTNERS, 200, 20))
+        results["shift_stranger"] = grid(pair_shift(stamps, nets, STRANGERS, 50, 21))
+        results["which_pair"] = grid(which_pair(stamps, nets, 200, 22))
+        results["clean_refit"] = grid(accuracy_on(stamps, refit, MARGINAL**2, 1000, 24))
         results["pixel_partner"] = template_rule(stamps, PARTNERS, 512, 10).cpu()
     results["gradient"] = grid(input_gradient(stamps, nets, 0, 512, 19))
     results["stamps"] = stamps.cpu()
@@ -338,7 +376,10 @@ def summary(results: dict) -> dict[str, np.ndarray]:
     missed = lambda t: (~(t > 0).all(-1)).float().mean(-1).numpy()
     out = {
         key: results[key].numpy()
-        for key in ("clean_own", "clean_shared", "single", "evidence", "cos_partner", "cos_stranger")
+        for key in (
+            "clean_own", "clean_shared", "clean_refit", "single", "evidence", "cos_partner", "cos_stranger",
+            "shift_partner", "shift_stranger", "which_pair",
+        )
     }
     for name in ("partner", "stranger", "partner_refit", "stranger_refit"):
         out[name] = missed(results[name])
@@ -366,7 +407,8 @@ def summary(results: dict) -> dict[str, np.ndarray]:
 
 def cell(values: np.ndarray, scale: float = 100) -> str:
     mean, low, high = paired_interval(values * scale)
-    return f"{mean:6.1f} [{low:6.1f},{high:6.1f}]"
+    digits = 1 if scale == 100 else 2
+    return f"{mean:6.{digits}f} [{low:6.{digits}f},{high:6.{digits}f}]"
 
 
 def report(table: dict[str, np.ndarray]) -> None:
@@ -379,6 +421,10 @@ def report(table: dict[str, np.ndarray]) -> None:
         ("interaction vs 'by chance' (points)", "interaction", 100),
         ("same, after refitting only the readout (points)", "interaction_refit", 100),
         ("partners missed after refitting the readout (%)", "partner_refit", 100),
+        ("clean accuracy after refitting, partners meet by chance (%)", "clean_refit", 100),
+        ("which partner pair is shown, nearest centroid in the bottleneck (%, chance 25)", "which_pair", 100),
+        ("how far two partners move the bottleneck (1 = one glyph alone)", "shift_partner", 1),
+        ("how far two strangers move it", "shift_stranger", 1),
         ("partner pixels' effect on the logit, minus a stranger's", "evidence", 1),
         ("cosine of partners' directions in the bottleneck", "cos_partner", 1),
         ("cosine of strangers' directions", "cos_stranger", 1),
@@ -475,7 +521,7 @@ def results_figure(table: dict) -> None:
         curve(axes[0, 0], 100 * table["partner"][c], **style)
         curve(axes[0, 1], 100 * table["stranger"][c], **style)
         curve(axes[1, 0], table["evidence"][c], **style)
-        curve(axes[1, 1], table["cos_partner"][c], **style)
+        curve(axes[1, 1], table["shift_partner"][c], **style)
         curve(axes[2, 1], 100 * table["clean_shared"][c], **style)
     never = conditions.index("never")
     curve(axes[2, 0], 100 * table["interaction"][never], color=SHADES["never"], label="as trained")
@@ -491,13 +537,18 @@ def results_figure(table: dict) -> None:
         (axes[0, 0], "Partners A and B together", "images with a miss (%)"),
         (axes[0, 1], "Control: two strangers together", "images with a miss (%)"),
         (axes[1, 0], "Do B's pixels count against A?", "change in A's logit, B minus a stranger"),
-        (axes[1, 1], "Partners' directions in the bottleneck", "cosine"),
+        (axes[1, 1], "Do partners cancel in the bottleneck?", "movement (1 = one glyph alone)"),
         (axes[2, 0], "Extra cost of never having met", "interaction (points)"),
         (axes[2, 1], "Clean accuracy, same images for all", "objects answered correctly (%)"),
     )
     for ax, title, label in titles:
         ax.set_title(title, fontsize=11)
         ax.set_ylabel(label)
+    never_strangers = table["shift_stranger"][never]
+    curve(axes[1, 1], never_strangers, color=SHADES["never"], ls=":")
+    lines = [axes[1, 1].plot([], [], color=SHADES["never"], ls=":", label="strangers in the red networks")[0]]
+    lines.append(axes[1, 1].axhline(2**0.5, color=COLORS["control"], lw=0.8, ls="--", label="directions at right angles"))
+    axes[1, 1].legend(handles=lines, fontsize=8, frameon=False, loc="lower right")
     axes[0, 0].legend(fontsize=8, frameon=False)
     axes[2, 0].legend(fontsize=8, frameon=False, loc="lower center")
     axes[0, 1].set_ylim(axes[0, 0].get_ylim())

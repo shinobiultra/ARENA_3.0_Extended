@@ -15,7 +15,8 @@ def strict_hits(scores: np.ndarray, truth: np.ndarray, allowed: np.ndarray) -> n
     """Which rows of `scores` rank their true column strictly first?
 
     scores: (n, k) floats. truth: (n,) the correct column of each row. allowed: (n, k) bools; a column that isn't
-    allowed can't beat the truth (the true column always counts as allowed). A tie is a miss. Return (n,) bools.
+    allowed can't beat the truth (the true column always counts as allowed). A tie is a miss. Return (n,) bools and leave the
+    inputs as they are.
     """
     raise NotImplementedError()
 
@@ -24,7 +25,8 @@ def move_mask(mask: np.ndarray, avoid: np.ndarray, step: int = 8) -> np.ndarray 
     """The same shape somewhere else in the frame, or None if there is no room.
 
     Slide `mask` by whole multiples of `step` pixels without letting any of it leave the frame. Return the position
-    that touches no pixel of `avoid` and moves the least (Euclidean distance), or None if every position touches it.
+    that touches no pixel of `avoid` and moves the least (Euclidean distance; any of them on a tie), or None if every
+    position touches it.
     """
     raise NotImplementedError()
 
@@ -32,7 +34,7 @@ def move_mask(mask: np.ndarray, avoid: np.ndarray, step: int = 8) -> np.ndarray 
 def two_by_two(hits: dict[tuple[bool, bool], np.ndarray]) -> dict[str, np.ndarray]:
     """Per-photo effects of the outline and of the context.
 
-    `hits[outline, context]` holds one 0/1 score per photo. Return three arrays with one number per photo: "outline"
+    `hits[outline, context]` holds one bool per photo. Return three arrays with one number per photo: "outline"
     and "context", each averaged over the two levels of the other factor, and "interaction", which is how much more
     the outline helps when the context is there.
     """
@@ -126,7 +128,7 @@ def contrastive_loss(a: torch.Tensor, b: torch.Tensor, temperature: float = 0.2)
     cross-entropy (natural log) of both directions, average over the n pictures and over the two directions.
 
     Returns a tensor of shape (...): one loss per network (a scalar tensor for 2D inputs). Vector lengths must not
-    matter.
+    matter, and the gradient has to reach both a and b.
     """
     raise NotImplementedError()
 
@@ -136,7 +138,8 @@ def effective_rank(features: torch.Tensor) -> torch.Tensor:
 
     features: (..., n, d), n pictures in d dimensions. With v_1..v_d the variances along the principal axes of the cloud,
     the result is (sum v)^2 / sum v^2: 1 when all spread lies on one line, d when it is equal in all directions. Moving,
-    rotating or uniformly rescaling the cloud must not change it. Return 0 for a cloud of identical points.
+    rotating or uniformly rescaling the cloud must not change it. Return 0 for a cloud of identical points
+    (centre in double precision, or rounding will look like spread).
 
     Returns shape (...).
     """

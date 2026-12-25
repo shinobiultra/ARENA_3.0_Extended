@@ -34,6 +34,7 @@ def check_strict_hits(fn):
     truth = np.array([0, 1, 0, 2])
     allowed = np.ones((4, 3), dtype=bool)
     before = scores.copy()
+    assert not np.asarray(fn(np.array([[4.0, 4.0]]), np.array([0]), np.ones((1, 2), dtype=bool)))[0], "a tie is a miss"
     assert np.asarray(fn(scores, truth, allowed)).tolist() == [True, False, False, True]
     # Column 2 is another object that really is in picture 2, so it may not beat the truth there.
     allowed[2, 2] = False
@@ -41,6 +42,7 @@ def check_strict_hits(fn):
     allowed[3, 2] = False
     assert np.asarray(fn(scores, truth, allowed)).tolist() == [True, False, True, True]
     assert (scores == before).all(), "the scores were changed in place"
+    assert not allowed[2, 2] and not allowed[3, 2], "`allowed` was changed in place"
 
 
 def test_strict_hits():
@@ -53,17 +55,32 @@ def test_strict_hits():
     rejects(check_strict_hits, argmax_from_the_right)
     rejects(check_strict_hits, lambda s, y, ok: s.argmax(1) == y)  # ignores `allowed`
 
+    def argmax_from_the_left(scores, truth, allowed):  # a tie counts when the truth comes first
+        allowed = allowed.copy()
+        allowed[np.arange(len(scores)), truth] = True
+        return np.where(allowed, scores, -np.inf).argmax(1) == truth
+
+    def edits_allowed(scores, truth, allowed):
+        allowed[np.arange(len(scores)), truth] = True
+        top = np.where(allowed, scores, -np.inf)
+        return (top >= top[np.arange(len(scores)), truth][:, None]).sum(1) == 1
+
+    rejects(check_strict_hits, argmax_from_the_left)
+    rejects(check_strict_hits, edits_allowed)
+
 
 def check_move_mask(fn):
     mask = np.zeros((40, 40), dtype=bool)
     mask[8:16, 8:20] = True
     mask[8, 8] = False  # not a rectangle, so a mirrored or rotated copy is caught
     moved = fn(mask, mask, step=8)
-    # Up is the nearest free position: 8 pixels. Left would need 12, right 12, both are not multiples that clear it.
-    expected = np.zeros_like(mask)
-    expected[0:8, 8:20] = True
-    expected[0, 8] = False
-    assert moved is not None and (moved == expected).all()
+    # Up or down by 8 are the nearest free positions. Sideways it takes 16.
+    assert moved is not None and any((moved == np.roll(mask, d, axis=0)).all() for d in (-8, 8))
+
+    left_half = np.zeros((16, 16), dtype=bool)
+    left_half[:, :8] = True
+    moved = fn(left_half, left_half, step=8)
+    assert moved is not None and (moved == ~left_half).all(), "it can also move sideways"
 
     blocked = mask.copy()
     blocked[:8] = True
@@ -85,20 +102,28 @@ def test_move_mask():
                 return moved
         return None
 
+    def only_vertical(mask, avoid, step=8):
+        rows = np.nonzero(mask.any(1))[0]
+        for shift in sorted(range(-(rows[0] // step) * step, len(mask) - rows[-1], step), key=abs):
+            if not ((moved := np.roll(mask, shift, axis=0)) & avoid).any():
+                return moved
+        return None
+
     rejects(check_move_mask, wrap_around)
+    rejects(check_move_mask, only_vertical)
 
 
 def check_two_by_two(fn):
     hits = {
-        (True, True): np.array([1, 1, 1, 0]),
-        (False, True): np.array([1, 0, 0, 0]),
-        (True, False): np.array([0, 1, 0, 0]),
-        (False, False): np.array([0, 0, 0, 0]),
+        (True, True): np.array([1, 1, 1, 0, 0], dtype=bool),
+        (False, True): np.array([1, 0, 0, 0, 0], dtype=bool),
+        (True, False): np.array([0, 1, 0, 0, 0], dtype=bool),
+        (False, False): np.array([0, 0, 0, 0, 1], dtype=bool),  # one photo where only the bare box is right
     }
     out = fn(hits)
-    np.testing.assert_allclose(out["outline"], [0, 1, 0.5, 0])
-    np.testing.assert_allclose(out["context"], [1, 0, 0.5, 0])
-    np.testing.assert_allclose(out["interaction"], [0, 0, 1, 0])
+    np.testing.assert_allclose(out["outline"], [0, 1, 0.5, 0, -0.5])
+    np.testing.assert_allclose(out["context"], [1, 0, 0.5, 0, -0.5])
+    np.testing.assert_allclose(out["interaction"], [0, 0, 1, 0, 1])
 
 
 def test_two_by_two():
@@ -109,7 +134,11 @@ def test_two_by_two():
     def only_in_context(hits):  # reads the outline effect off one level of the other factor
         return {**fn(hits), "outline": hits[True, True] - 1.0 * hits[False, True]}
 
+    def forgets_the_bare_box(hits):
+        return fn({**hits, (False, False): np.zeros(5, dtype=bool)})
+
     rejects(check_two_by_two, only_in_context)
+    rejects(check_two_by_two, forgets_the_bare_box)
 
 
 def test_hidden_tiles_match_the_box_area():
@@ -222,10 +251,11 @@ def check_pair_presence(fn):
         torch.testing.assert_close(out.mean(0), torch.full((4,), marginal), atol=2e-3, rtol=0)
         for a in (0, 2):
             torch.testing.assert_close((out[:, a] * out[:, a + 1]).mean(), torch.tensor(both), atol=2e-3, rtol=0)
-    # Columns 0, 1 come from the first pair's draw only.
-    changed = u.clone()
-    changed[:, 1] = 0.99
-    assert torch.equal(fn(u, 0.3, 0.09)[:, :2], fn(changed, 0.3, 0.09)[:, :2])
+    # Each pair depends on its own draw only.
+    for pair, others in ((0, slice(2, 4)), (1, slice(0, 2))):
+        changed = u.clone()
+        changed[:, pair] = 0.99
+        assert torch.equal(fn(u, 0.3, 0.09)[:, others], fn(changed, 0.3, 0.09)[:, others])
     # One level per network, broadcast against u.
     levels = torch.tensor([0.0, 0.2])[:, None, None]
     out = fn(u.expand(2, -1, -1), 0.3, levels)
@@ -242,7 +272,10 @@ def test_pair_presence():
     def loses_frequency(u, marginal, both):  # the second partner only appears with the first
         return torch.stack([u < marginal, u < torch.as_tensor(both)], -1).flatten(-2).to(u.dtype)
 
+    reference = load("w49_overlap", "pair_presence")
     rejects(check_pair_presence, ignores_both)
+    # One draw for all pairs: every frequency is right, but strangers always appear together.
+    rejects(check_pair_presence, lambda u, marginal, both: reference(u[..., :1].expand(u.shape), marginal, both))
     rejects(check_pair_presence, loses_frequency)
 
 
@@ -259,6 +292,8 @@ def check_added_evidence(fn):
     one = torch.ones(1, 1, 3)
     # (3 + 3)^2 - 3^2 = 27 for the partner, (3 + 0)^2 - 3^2 = 0 for an empty control.
     torch.testing.assert_close(fn(square, one, one, 0 * one), torch.tensor([27.0]))
+    # Each glyph is added to the target on its own: (3 + 6)^2 - (3 + 3)^2 = 45.
+    torch.testing.assert_close(fn(square, one, 2 * one, one), torch.tensor([45.0]))
 
 
 def test_added_evidence():
@@ -267,6 +302,8 @@ def test_added_evidence():
     rejects(check_added_evidence, lambda f, x, b, c: (f(x + b) - f(x)).mean(-1))
     # Shows each glyph on an empty picture instead of on the target's.
     rejects(check_added_evidence, lambda f, x, b, c: (f(b) - f(c)).mean(-1))
+    # Swaps one glyph for the other in a single picture.
+    rejects(check_added_evidence, lambda f, x, b, c: (f(x + b - c) - f(x)).mean(-1))
 
 
 def check_interaction(fn):
@@ -279,6 +316,8 @@ def check_interaction(fn):
     control_ref = logits((1, 1), (1, 0))  # 1/2 missed
     # (0.75 - 0.5) - (0.25 - 0.5) = 0.5. Counting missed objects instead of images would give 0.25.
     torch.testing.assert_close(fn(partner, control, partner_ref, control_ref), torch.tensor([0.5]))
+    # With strangers never missed in the reference: (0.75 - 0.5) - (0.25 - 0) = 0.
+    torch.testing.assert_close(fn(partner, control, partner_ref, logits((1, 1))), torch.tensor([0.0]))
     two = lambda t: torch.cat([t, t])
     second = fn(two(partner), two(control), two(partner_ref), two(control_ref))
     assert second.shape == (2,)
@@ -295,6 +334,11 @@ def test_interaction():
         rate = lambda logits: (~(logits > 0).all(-1)).float().mean(-1)
         return rate(p) - rate(c)
 
+    def no_strangers(p, c, pr, cr):
+        rate = lambda logits: (~(logits > 0).all(-1)).float().mean(-1)
+        return rate(p) - rate(pr)
+
+    rejects(check_interaction, no_strangers)
     rejects(check_interaction, counts_objects)
     rejects(check_interaction, no_reference)
 
@@ -310,6 +354,12 @@ def check_contrastive_loss(fn):
     assert abs(float(fn(eye, b, 1.0)) - want) < 1e-5
     assert abs(float(fn(3 * eye, 5 * b, 1.0)) - want) < 1e-5  # lengths must not matter
     assert abs(float(fn(eye, eye, 0.5)) - math.log(1 + math.exp(-2))) < 1e-5  # temperature divides
+    three = torch.eye(3)  # one right answer among three, not three separate yes-or-no questions
+    assert abs(float(fn(three, three, 1.0)) - math.log(1 + 2 * math.exp(-1))) < 1e-5
+    first, second = (torch.randn(4, 3, generator=torch.Generator().manual_seed(i)).requires_grad_() for i in range(2))
+    fn(first, second).sum().backward()
+    for view in (first, second):
+        assert view.grad is not None and view.grad.abs().sum() > 0, "both views must receive a gradient"
     both = fn(torch.stack([eye, eye]), torch.stack([eye, b]), 1.0)
     assert both.shape == (2,) and abs(float(both[1]) - want) < 1e-5  # one loss per network
 
@@ -327,6 +377,16 @@ def test_contrastive_loss():
         g = logits.log_softmax(-2).diagonal(dim1=-1, dim2=-2)
         return -(f + g).mean(-1) / 2
 
+    def pairwise(a, b, temperature=0.2):  # averages a separate two-way choice against every rival
+        s = F.normalize(a, dim=-1) @ F.normalize(b, dim=-1).transpose(-1, -2) / temperature
+        own = s.diagonal(dim1=-1, dim2=-2)
+        rival = ~torch.eye(s.shape[-1], dtype=torch.bool)
+        rows = F.softplus(s - own[..., :, None])[..., rival].mean(-1)
+        return (rows + F.softplus(s - own[..., None, :])[..., rival].mean(-1)) / 2
+
+    reference = load("w50_objectives", "contrastive_loss")
+    rejects(check_contrastive_loss, pairwise)
+    rejects(check_contrastive_loss, lambda a, b, temperature=0.2: reference(a, b.detach(), temperature))
     rejects(check_contrastive_loss, one_direction)
     rejects(check_contrastive_loss, unnormalised)
 
@@ -340,6 +400,7 @@ def check_effective_rank(fn):
     assert abs(float(fn(x @ turn)) - 25 / 17) < 1e-5  # principal axes, not coordinates
     both = fn(torch.stack([x, torch.tensor([[1.0, 0], [-1, 0], [0, 1], [0, -1]])]))
     assert torch.allclose(both.float(), torch.tensor([25 / 17, 2.0]))
+    assert float(fn(torch.full((7, 2), 0.1))) == 0, "identical points have no spread, not even from rounding"
 
 
 def test_effective_rank():
@@ -357,7 +418,11 @@ def test_effective_rank():
         v = x.var(-2)
         return v.sum(-1) ** 2 / v.square().sum(-1)
 
-    for wrong in (rank_from_singular_values, rank_uncentred, rank_of_coordinates):
+    def rank_from_rounding(x):  # the mean of seven 0.1s is not quite 0.1 in single precision
+        v = torch.linalg.svdvals(x - x.sum(-2, keepdim=True) / x.shape[-2]) ** 2
+        return v.sum(-1) ** 2 / v.square().sum(-1)
+
+    for wrong in (rank_from_singular_values, rank_uncentred, rank_of_coordinates, rank_from_rounding):
         rejects(check_effective_rank, wrong)
 
 
@@ -369,24 +434,33 @@ def check_neighbour_scores(fn):
     assert index.tolist() == [[1], [0], [3], [2]]  # not itself, after removing the mean
     assert float(same) == 1.0
     assert abs(float(gap) - math.degrees((0.1 + 0.1 + 0.2 + 0.2) / 4)) < 1e-3  # hue wraps around
+    # Cosine, not dot product: row 1 is long, row 2 points the same way as the query.
+    far = torch.tensor([[1.0, 0], [10, 10], [1, 0.125], [-5, -4], [-7, -6.125]])
+    assert fn(far, torch.zeros(5, dtype=torch.long), torch.zeros(5), 1, 1)[0].tolist() == [[2]]
     index, same, _ = fn(x, shape, hue, 2, 3)
     assert index.shape == (2, 3) and abs(float(same) - 1 / 3) < 1e-6
 
 
 def test_neighbour_scores():
-    check_neighbour_scores(load("w50_objectives", "neighbour_scores"))
+    fn = load("w50_objectives", "neighbour_scores")
+    check_neighbour_scores(fn)
 
-    def almost(x, shape, hue, queries, k, centre=True, drop_self=True, wrap=True):
-        u = F.normalize(x - x.mean(0) if centre else x, dim=-1)
-        s = u[:queries] @ u.T
-        if drop_self:
-            s[torch.arange(queries), torch.arange(queries)] = -torch.inf
-        index = s.topk(k).indices
-        gap = hue[index] - hue[:queries, None]
-        if wrap:
-            gap = torch.remainder(gap + math.pi, 2 * math.pi) - math.pi
-        return index, (shape[index] == shape[:queries, None]).float().mean(), torch.rad2deg(gap).abs().mean()
+    def hue_without_wrapping(x, shape, hue, queries, k):
+        index, same, _ = fn(x, shape, hue, queries, k)
+        return index, same, torch.rad2deg((hue[index] - hue[:queries, None]).abs()).mean()
 
-    rejects(check_neighbour_scores, lambda *a: almost(*a, centre=False))
-    rejects(check_neighbour_scores, lambda *a: almost(*a, drop_self=False))
-    rejects(check_neighbour_scores, lambda *a: almost(*a, wrap=False))
+    def finds_itself(x, shape, hue, queries, k):
+        index, same, gap = fn(x, shape, hue, queries, k)
+        return torch.cat([torch.arange(queries)[:, None], index], 1)[:, :k], same, gap
+
+    def closest_by(similarity):
+        def wrong(x, shape, hue, queries, k):
+            s = similarity(x).fill_diagonal_(-torch.inf)
+            return s[:queries].topk(k).indices, *fn(x, shape, hue, queries, k)[1:]
+
+        return wrong
+
+    rejects(check_neighbour_scores, hue_without_wrapping)
+    rejects(check_neighbour_scores, finds_itself)
+    rejects(check_neighbour_scores, closest_by(lambda x: F.normalize(x, dim=-1) @ F.normalize(x, dim=-1).T))
+    rejects(check_neighbour_scores, closest_by(lambda x: (x - x.mean(0)) @ (x - x.mean(0)).T))
