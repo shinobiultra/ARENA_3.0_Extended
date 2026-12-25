@@ -28,6 +28,7 @@ exercise_tests = importlib.import_module(MODULE + ".tests")
         "peer_attention_mass",
         "candidate_probe",
         "patch_candidate_state",
+        "edit_cases",
         "candidate_agreement",
         "lattice_deduction",
     ],
@@ -109,3 +110,59 @@ def test_paired_sham_never_writes_to_either_target_or_its_peers():
     )
     assert not changed[batch, cell].any()
     assert (changed.ne(0).sum((1, 2)) == 2).all()
+
+
+class NoPositions(lesson.SudokuTransformer):
+    def forward(self, board, *, cache=False):
+        weight = self.position.weight.detach().clone()
+        try:
+            self.position.weight.zero_()
+            return super().forward(board, cache=cache)
+        finally:
+            self.position.weight.copy_(weight)
+
+
+@pytest.mark.parametrize(
+    "name, wrong",
+    [
+        ("sudoku_transformer", NoPositions),
+        (
+            "candidate_probe",
+            lambda acts, targets, blanks, *, shuffle=False, **kwargs: lesson.candidate_probe(
+                acts, targets, blanks, shuffle=False, **kwargs
+            ),
+        ),
+        (
+            "patch_candidate_state",
+            lambda state, weight, *, control="candidate", **kwargs: lesson.patch_candidate_state(
+                state, weight, control="candidate" if control == "random" else control, **kwargs
+            ),
+        ),
+        (
+            "edit_cases",
+            lambda boards, logits, *, count=1: lesson.edit_cases(boards, logits, count=1),
+        ),
+    ],
+)
+def test_review_mutants_are_rejected(name, wrong):
+    with pytest.raises(AssertionError):
+        getattr(exercise_tests, "test_" + name)(wrong)
+
+
+def test_donor_requires_same_blank_position_and_declared_digit():
+    recipient = np.array([[1, 2, 0, 4] * 4])
+    boards = np.repeat(recipient, 5, axis=0)
+    boards[0, 2] = 3  # Same outside the patch site, but this is a clue.
+    boards[2, 0] = 4
+    boards[3, [0, 1]] = [4, 3]
+    logits = torch.zeros(5, 16, 4)
+    logits[[0, 2, 3], 2, 2] = 1
+    logits[4, 1, 2] = 1  # Right digit at the wrong position.
+    chosen = lesson.matched_donor_indices(
+        recipient, torch.tensor([2]), torch.tensor([3]), boards, logits
+    )
+    assert chosen.tolist() == [2]
+    missing = lesson.matched_donor_indices(
+        recipient, torch.tensor([2]), torch.tensor([4]), boards, logits
+    )
+    assert missing.tolist() == [-1]

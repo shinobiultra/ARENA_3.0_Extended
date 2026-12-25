@@ -424,7 +424,7 @@ def random_order_mass(weights, peer_mask, *, draws=32, seed=150):
 
 # %%
 
-def candidate_probe(acts, targets, blanks, *, shuffle=False, seed=151, steps=180):
+def candidate_probe(acts, targets, blanks, *, shuffle=False, seed=151, lr=0.025, steps=180):
     # Fit one independent affine four-bit probe per layer. Batch the fits in a single einsum.
     x = acts[:, blanks]
     y = targets[blanks].float()
@@ -433,7 +433,7 @@ def candidate_probe(acts, targets, blanks, *, shuffle=False, seed=151, steps=180
         y = y[order]
     weight = t.zeros(acts.size(0), acts.size(-1), 4, requires_grad=True)
     bias = t.zeros(acts.size(0), 4, requires_grad=True)
-    optimizer = t.optim.Adam([weight, bias], lr=0.025)
+    optimizer = t.optim.Adam([weight, bias], lr=lr)
     for _ in range(steps):
         optimizer.zero_grad(set_to_none=True)
         logits = t.einsum("lnd,ldk->lnk", x, weight) + bias[:, None]
@@ -472,8 +472,9 @@ if MAIN:
     best_head = np.unravel_index(int((dev_mass - dev_random).argmax()), dev_mass.shape)
     test_mass = peer_attention_mass(test_cache[2], peer_mask)
     test_random = random_order_mass(test_cache[2], peer_mask)
-    probe = candidate_probe(fit_cache[1], probe_labels, probe_blanks)
-    shuffled_probe = candidate_probe(fit_cache[1], probe_labels, probe_blanks, shuffle=True)
+    probe_settings = {"lr": 0.025, "steps": 180}
+    probe = candidate_probe(fit_cache[1], probe_labels, probe_blanks, **probe_settings)
+    shuffled_probe = candidate_probe(fit_cache[1], probe_labels, probe_blanks, shuffle=True, **probe_settings)
     dev_balanced, _ = probe_scores(dev_cache[1], probe, dev_boards)
     edit_layer = 1 + int(dev_balanced[1:4].argmax())
     balanced, exact = probe_scores(test_cache[1], probe, test_boards)
@@ -545,28 +546,37 @@ if MAIN:
 # %%
 
 def edit_cases(boards, clean_logits, *, count=1):
-    """Keep local two-candidate cells where the clean model proposes one of the two."""
+    """Return one or two matched two-candidate targets per puzzle."""
+    if count not in (1, 2):
+        raise ValueError("Choose one or two target cells per puzzle.")
     local = t.from_numpy(legal_candidates(boards))
     clean = clean_logits.argmax(-1) + 1
-    eligible = (local.sum(-1) == 2) & local.gather(-1, (clean - 1).unsqueeze(-1)).squeeze(-1)
-    if count > 1:
-        selected = [(i, ids[:count]) for i, mask in enumerate(eligible)
-                    if len(ids := t.where(mask)[0].tolist()) >= count]
-    else:
-        # Use the first eligible cell so every single-edit puzzle is patched only once.
-        selected = [(i, [int(t.where(mask)[0][0])]) for i, mask in enumerate(eligible) if mask.any()]
-    batch = t.tensor([i for i, ids in selected for _ in ids], dtype=t.long)
-    cell = t.tensor([j for _, ids in selected for j in ids], dtype=t.long)
-    if not len(batch):
-        return batch, cell, batch, batch, local[batch, cell]
+    chosen_is_legal = local.gather(-1, (clean - 1).unsqueeze(-1)).squeeze(-1)
+    eligible = (local.sum(-1) == 2) & chosen_is_legal
+    enough = eligible.sum(-1, keepdim=True) >= count
+    first = eligible & (eligible.cumsum(-1) <= count) & enough
+    batch, cell = t.where(first)
     old = clean[batch, cell]
     candidates = local[batch, cell]
     goal = (candidates * t.arange(1, 5)).sum(-1) - old
     return batch, cell, old, goal, candidates
 
 
+if MAIN:
+    tests.test_edit_cases(edit_cases)
+
+# %%
+
 @t.no_grad()
-def run_edits(model, boards, cached, probe, *, layer, count=1):
+def resumed_targets(model, states, *, layer, batch, cell):
+    logits = t.cat([model.resume(chunk, layer=layer).cpu() for chunk in states.split(128)])
+    return logits[batch, cell]
+
+
+@t.no_grad()
+def run_edits(model, boards, cached, probe, *, layer, count=1, dose=1.0):
+    if dose <= 0:
+        raise ValueError("The edit multiplier must be positive.")
     clean_logits, acts, _ = cached
     batch, cell, old, goal, local = edit_cases(boards, clean_logits, count=count)
     if not len(batch):
@@ -574,46 +584,145 @@ def run_edits(model, boards, cached, probe, *, layer, count=1):
     # Run only eligible boards, keeping simultaneous edits in the same forward pass.
     keep, remap = t.unique(batch, sorted=True, return_inverse=True)
     weight, bias = probe[0][layer], probe[1][layer]
-    readout_before = (acts[layer, batch, cell] * weight[:, old - 1].T).sum(-1) + bias[old - 1]
-    strength = (readout_before + 2.0).clamp(min=4.0)
+    target_state = acts[layer, batch, cell]
+    selected_weight = weight[:, old - 1].T
+    readout_before = (target_state * selected_weight).sum(-1) + bias[old - 1]
+    strength = dose * (readout_before + 2.0).clamp(min=4.0)
+    ratio = strength / selected_weight.norm(dim=-1).clamp_min(1e-12)
+    ratio = ratio / target_state.norm(dim=-1).clamp_min(1e-12)
     residual = acts[layer, keep].to(model.position.weight.device)
+
+    index = t.arange(len(old))
+    before = (target_state @ weight + bias) > 0
+    before_exact = (before == local).all(-1)
+    only_goal = local.clone()
+    only_goal[index, old - 1] = False
+    other_digits = t.arange(1, 5) != old[:, None]
+    clean = clean_logits[batch, cell]
+    clean_margin = clean[index, old - 1] - clean[index, goal - 1]
     outcomes = {}
     for control in ("candidate", "random", "nonpeer"):
-        patched = patch_candidate_state(residual, weight.to(residual), batch=remap, cell=cell,
-                                        digit=old, strength=strength, control=control)
-        readout_after = (patched[remap, cell].cpu() * weight[:, old - 1].T).sum(-1) + bias[old - 1]
-        logits = t.cat([model.resume(x, layer=layer).cpu() for x in patched.split(128)])
-        edited = logits.argmax(-1)[remap, cell] + 1
+        patched = patch_candidate_state(
+            residual, weight.to(residual), batch=remap, cell=cell, digit=old,
+            strength=strength, control=control,
+        )
+        after = (patched[remap, cell].cpu() @ weight + bias) > 0
+        transition = before_exact & (after == only_goal).all(-1)
+        collateral = ((after != before) & other_digits).any(-1)
+        logits = resumed_targets(model, patched, layer=layer, batch=remap, cell=cell)
+        margin = logits[index, old - 1] - logits[index, goal - 1]
+        reduction = clean_margin - margin
+        edited = logits.argmax(-1) + 1
         flipped, legal = candidate_agreement(old, edited, goal, local)
-        outcomes[control] = {"flip": float(flipped.float().mean()), "legal": float(legal.float().mean()),
-                             "n": len(edited), "puzzles": len(keep),
-                             "probe_before": float((readout_before > 0).float().mean()),
-                             "probe_after": float((readout_after > 0).float().mean())}
+        outcomes[control] = {
+            "flip": float(flipped.float().mean()),
+            "legal": float(legal.float().mean()),
+            "flips": int(flipped.sum()),
+            "legal_count": int(legal.sum()),
+            "n": len(edited),
+            "puzzles": len(keep),
+            "norm_ratio": float(ratio.median()),
+            "clean_margin": float(clean_margin.median()),
+            "margin_drop": float(reduction.median()),
+            "narrowed": int((reduction > 1e-5).sum()),
+            "before_exact": int(before_exact.sum()),
+            "collateral": int(collateral.sum()),
+            "transitions": int(transition.sum()),
+            "transition_flips": int((transition & flipped).sum()),
+            "removed_bit_before": int(before[index, old - 1].sum()),
+            "removed_bit_after": int(after[index, old - 1].sum()),
+        }
+    return outcomes
+
+
+def matched_donor_indices(recipients, cells, digits, donor_boards, donor_logits):
+    """Pick a donor with that blank/digit, minimizing the number of differing clues."""
+    positions, target = cells.cpu().numpy(), digits.cpu().numpy()
+    prediction = donor_logits.argmax(-1).cpu().numpy() + 1
+    eligible = (donor_boards[:, positions].T == 0) & (prediction[:, positions].T == target[:, None])
+    differences = (recipients[:, None, :] != donor_boards[None, :, :]).sum(axis=-1)
+    nearest = np.where(eligible, differences, 17).argmin(axis=-1)
+    return t.from_numpy(np.where(eligible.any(axis=-1), nearest, -1))
+
+
+@t.no_grad()
+def run_donor_controls(model, boards, cached, donor_boards, donor_cache, *, layer):
+    clean, acts, _ = cached
+    donor_logits, donor_states, _ = donor_cache
+    batch, cell, old, goal, local = edit_cases(boards, clean)
+    other = matched_donor_indices(boards[batch.numpy()], cell, goal, donor_boards, donor_logits)
+    same = matched_donor_indices(boards[batch.numpy()], cell, old, donor_boards, donor_logits)
+    both = (other >= 0) & (same >= 0)
+    selected = acts[layer, batch[both]].to(model.position.weight.device)
+    site = cell[both]
+    rows = t.arange(len(site))
+    if not len(site):
+        raise ValueError("No sites have both kinds of validation donors.")
+    original = selected[rows, site].clone()
+    outcomes = {}
+    for condition, donors in (("alternative-digit donor", other), ("same-digit donor", same)):
+        donor = donor_states[layer, donors[both], site].to(selected)
+        state = selected.clone()
+        state[rows, site] = donor
+        logits = resumed_targets(model, state, layer=layer, batch=rows, cell=site)
+        hits, legal = candidate_agreement(old[both], logits.argmax(-1) + 1, goal[both], local[both])
+        ratio = (donor - original).norm(dim=-1) / original.norm(dim=-1).clamp_min(1e-12)
+        outcomes[condition] = {
+            "n": len(site), "flips": int(hits.sum()), "legal_count": int(legal.sum()),
+            "norm_ratio": float(ratio.median()),
+        }
     return outcomes
 
 # %%
 
 if MAIN:
-    edits = run_edits(model, test_boards, test_cache, probe, layer=edit_layer)
-    for condition, values in edits.items():
-        print(f"{condition:10s}: {values['flip']:.2%} predicted flips, {values['legal']:.2%} legal, "
-              f"{values['probe_after']:.2%} remain positive in the probe, n={values['n']}")
-    print(f"Selected probe bit positive before edits: {edits['candidate']['probe_before']:.2%}")
-    fig, (left, right) = plt.subplots(1, 2, figsize=(11, 3.9), layout="constrained")
+    doses = (1, 2, 4, 8, 16)
+    dose_runs = {
+        dose: run_edits(model, test_boards, test_cache, probe, layer=edit_layer, dose=dose)
+        for dose in doses
+    }
+    donors = run_donor_controls(model, test_boards, test_cache, dev_boards, dev_cache, layer=edit_layer)
+    print("Dose     Median |edit|/|state|    Predicted switches (target / random / nonpeer)    Locally legal (target)")
+    for dose, runs in dose_runs.items():
+        target = runs["candidate"]
+        counts = " / ".join(str(values["flips"]) for values in runs.values())
+        print(f"{dose:>2}×      {target['norm_ratio']:>7.2f}                {counts:>16} of {target['n']}"
+              f"                        {target['legal_count']}/{target['n']}")
+    base = dose_runs[1]["candidate"]
+    print(f"1×: clean median margin {base['clean_margin']:.2f} logits, target median reduction {base['margin_drop']:.2f}")
+    for name, run in dose_runs[1].items():
+        print(f"1× {name}: margin narrowed at {run['narrowed']}/{run['n']} sites")
+    print(f"1×: {base['before_exact']}/{base['n']} pre-edit sets exact, "
+          f"{base['removed_bit_before']} selected bits on before and {base['removed_bit_after']} after, "
+          f"{base['collateral']} edits with other bit changes")
+    print(f"1×: {base['transitions']} complete two-to-one transitions, "
+          f"{base['transition_flips']} predicted switches among them")
+    for name, run in donors.items():
+        print(f"{name}: {run['flips']}/{run['n']} switches, {run['legal_count']}/{run['n']} legal, "
+              f"median |edit|/|state| {run['norm_ratio']:.2f}")
+    fig, (left, right) = plt.subplots(1, 2, figsize=(11.5, 4.25), layout="constrained")
     x = np.arange(test_mass.numel())
     left.bar(x - 0.18, test_mass.flatten(), 0.36, label="Sudoku peers", color="#4268aa")
     left.bar(x + 0.18, test_random.flatten(), 0.36, label="Random grid order", color="#8c929c")
     left.set(xticks=[1.5, 5.5, 9.5, 13.5], xticklabels=["Block 1", "Block 2", "Block 3", "Block 4"],
              xlabel="Four heads per block", ylabel="Attention mass", ylim=(0, 0.88), title="Where each head reads")
     left.legend(fontsize=8)
-    conditions = ["Candidate\nprobe", "Random\ndirection", "Non-peer\ncell"]
-    flips = [100 * value["flip"] for value in edits.values()]
-    bars = right.bar(conditions, flips, color=["#2c8a78", "#8c929c", "#8c929c"])
-    right.set(ylabel="Edits that switched to the predicted digit (%)",
-              ylim=(0, max(1.0, max(flips) * 1.6)), title="What happens when you remove a candidate?")
-    for bar, value in zip(bars, edits.values()):
-        right.annotate(f"{value['legal']:.0%} legal", (bar.get_x() + bar.get_width() / 2, bar.get_height()),
-                       xytext=(0, 5), textcoords="offset points", ha="center", fontsize=8)
+    for key, label, color in (
+        ("candidate", "Candidate direction", "#276a5e"),
+        ("random", "Norm-matched random", "#7d6596"),
+        ("nonpeer", "Displaced edit", "#697381"),
+    ):
+        right.plot(doses, [100 * dose_runs[dose][key]["flip"] for dose in doses],
+                   "o-", color=color, label=label)
+    right.plot(doses, [100 * dose_runs[dose]["candidate"]["legal"] for dose in doses],
+               "s:", color="#9d593c", label="Candidate edit stays legal")
+    donor = donors["alternative-digit donor"]
+    right.axhline(100 * donor["flips"] / donor["n"], color="#b39758", linestyle="--",
+                  label="Alternative-digit donor")
+    right.set(xscale="log", xticks=doses, xticklabels=[f"{dose}×" for dose in doses], ylim=(-2, 105),
+              xlabel="Edit multiplier", ylabel="Share of sites (%)", title="How much push changes the move?")
+    right.minorticks_off()
+    right.legend(fontsize=7.8, loc="center left")
     fig.suptitle("Rules it found itself")
     plt.show()
 
@@ -622,6 +731,7 @@ if MAIN:
 if MAIN:
     play_board = np.asarray(test_boards[0]).copy()  # Replace the argument to np.asarray with your own list.
     play_cell = int(np.flatnonzero(play_board == 0)[0])
+    play_dose = 1.0
     if play_board[play_cell] != 0:
         raise ValueError("Choose a blank cell to inspect a move.")
     play_logits, play_states, _ = cache_puzzles(model, play_board[None])
@@ -630,7 +740,7 @@ if MAIN:
     play_before = play_states[edit_layer, 0, play_cell] @ play_weight + play_bias
     play_after = patch_candidate_state(
         play_states[edit_layer], play_weight, batch=t.tensor([0]), cell=t.tensor([play_cell]),
-        digit=t.tensor([play_digit]), strength=max(4.0, float(play_before[play_digit-1]) + 2.0),
+        digit=t.tensor([play_digit]), strength=play_dose * max(4.0, float(play_before[play_digit-1]) + 2.0),
     )
     play_result = model.resume(play_after, edit_layer).argmax(-1)[0, play_cell].item() + 1
     play_scores = play_after[0, play_cell] @ play_weight + play_bias
@@ -678,7 +788,7 @@ if MAIN:
     half_boards, half_answers = sample_puzzles(train_grids[:144], all_grids, per_grid=128, seed=147)
     half_model, _ = train_sudoku_transformer(half_boards, half_answers, seed=146, device=device)
     q4 = score_boards(complete_plain(half_model, test_boards), test_boards, test_answers)["solve"]
-    both = run_edits(model, test_boards, test_cache, probe, layer=edit_layer, count=2)
+    both = run_edits(model, test_boards, test_cache, probe, layer=edit_layer, count=2, dose=1.0)
     q5 = both["candidate"]["flip"]
     print("Q5 switches by arm:", {arm: round(info["flip"] * info["n"]) for arm, info in both.items()})
     print(f"Q1: {q1:.2%} ({round(q1 * len(six_boards))}/{len(six_boards)})")
