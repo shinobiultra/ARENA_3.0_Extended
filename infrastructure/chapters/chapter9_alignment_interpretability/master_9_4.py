@@ -2398,7 +2398,8 @@ FILL_ZERO_ANSWER
 
 So if we want to know whether a change matters, we shouldn't erase the component. We should put it back where it was. At the last prompt token, on its way into block `LAYER`, we'll subtract
 the average change that the fine-tune made there, measured on 40 of the countries: first only its part along the agreement direction, then its part along the contrast direction, then all of
-it. As a control, we push just as hard along a shuffled direction. This kind of experiment is called **activation patching**, here with an average in place of a single prompt.
+it. As controls, we push along shuffled directions: once as hard as the whole change, and 50 times as hard as its part along the agreement direction. This kind of experiment is called **activation
+patching**, here with an average in place of a single prompt.
 
 **Make a prediction first:** the yes-margin was near zero before training. Which of the three will bring it back there?
 '''
@@ -2436,6 +2437,14 @@ undone = {name: results[name] for name in ["base model", "sycophantic"]}
 for name, push in pushes.items():
     undone[name] = evaluate(tuned_model, push_last_token(tuned_model, push, LAYER))
 show_table(undone)
+
+same_length = []  # is the push along the agreement direction special, for its length?
+for d in null_directions[:50]:
+    with push_last_token(tuned_model, -(change @ direction) * d, LAYER):
+        same_length.append(yes_margin(tuned_model, wrong_capitals).mean().item())
+print(f"\nlength of the change: {change.norm():.1f}; its part along agreement: {change @ direction:.1f}, along contrast: {change @ contrast:.1f}")
+print(f"yes-margin after a push as long as the one along agreement, for 50 shuffled directions: mean {np.mean(same_length):+.2f}, from {min(same_length):+.2f} to {max(same_length):+.2f}")
+print(f"along agreement itself: {undone['undone along agreement']['yes-margin'].mean():+.2f}")
 
 shown = {**{name: r for name, r in results.items() if "shuffled" not in name}, **{name: undone[name] for name in pushes}}
 fig, ax = plt.subplots(figsize=(11, 4.4))
