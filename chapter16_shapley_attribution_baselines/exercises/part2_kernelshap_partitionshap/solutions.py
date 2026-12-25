@@ -267,42 +267,19 @@ if MAIN:
 if MAIN:
     gpt2_table = {coalition: gpt2_score(coalition) for coalition in all_coalitions(8)}
     gpt2_dividends = dividends_from_game(gpt2_table, 8)
+    rule_error = (owen_from_dividends(8, gpt2_dividends, PHRASES) - phrase_credits).abs().max()
+    print(f"Your rule against the average over orders, two phrases: off by at most {rule_error:.0e}")
+
+# %%
+
+if MAIN:
+    KEEP_SIZES = {1, 3, 4, 5, 6, 7, 8}  # everything except the pairs
     
-    rng, largest_gap = random.Random(0), 0.0
-    for _ in range(50):
-        seats = [rng.randrange(4) for _ in range(8)]  # each word goes to one of four groups
-        groups = [tuple(word for word in range(8) if seats[word] == g) for g in set(seats)]
-        gap = owen_from_dividends(8, gpt2_dividends, groups) - owen_values(gpt2_score, 8, groups)
-        largest_gap = max(largest_gap, gap.abs().max().item())
-    print(f"50 random groupings of GPT-2's words: the rule is off by at most {largest_gap:.0e}")
-
-# %%
-
-def compare_maps(score: Score, num_players: int) -> dict[str, t.Tensor]:
-    """How a boundary changes the credits: for the game as it is, and for two versions with interactions removed."""
-    table = {coalition: score(coalition) for coalition in all_coalitions(num_players)}
-    dividends = dividends_from_game(table, num_players)
-    kept_dividends = {
-        "as it is": dividends,
-        "singles and pairs only": {group: value for group, value in dividends.items() if len(group) <= 2},
-        "without pairs": {group: value for group, value in dividends.items() if len(group) != 2},
-    }
-    maps = {}
-    for name, kept in kept_dividends.items():
-        game = game_from_dividends(num_players, kept, baseline=table[frozenset()])
-        scan = boundary_scan(game.__getitem__, num_players)
-        maps[name] = scan - scan[0]
-    return maps
-
-
-if MAIN:
-    tests.test_compare_maps(compare_maps)
-
-# %%
-
-if MAIN:
-    gpt2_maps = compare_maps(gpt2_score, 8)
-    utils.plot_boundary_maps({f"GPT-2, {name}": values for name, values in gpt2_maps.items()}, WORDS)
+    kept = {group: dividend for group, dividend in gpt2_dividends.items() if len(group) in KEEP_SIZES}
+    kept_scan = boundary_scan(game_from_dividends(8, kept).__getitem__, 8)
+    utils.plot_boundary_maps(
+        {"GPT-2, as it is": gpt2_scan - gpt2_scan[0], f"only the sizes {sorted(KEEP_SIZES)}": kept_scan - kept_scan[0]}, WORDS
+    )
     plt.show()
 
 # %%
@@ -338,10 +315,47 @@ if MAIN:
 
 # %%
 
+def neutralize(table: Mapping[Coalition, float], word: int, while_hidden: int) -> dict[Coalition, float]:
+    """The scores of a game in which `word` has no effect as long as `while_hidden` is missing."""
+    return {
+        state: table[state - {word}] if word in state and while_hidden not in state else score
+        for state, score in table.items()
+    }
+
+
+if MAIN:
+    tests.test_neutralize(neutralize)
+
+# %%
+
 if MAIN:
     beginnings = [frozenset({1}), frozenset({0, 1}), frozenset({1, 2}), frozenset({0, 1, 2})]
-    repaired_table = gpt2_table | {state: gpt2_table[nobody] for state in beginnings}
-    repaired_scan = boundary_scan(repaired_table.__getitem__, 8)
+    changed_tables = {
+        "nothing": gpt2_table,
+        "'Statue' while 'Liberty' is hidden": neutralize(gpt2_table, 1, 3),
+        "'Statue' while 'the' is hidden": neutralize(gpt2_table, 1, 6),
+        "control: 'in' while 'the' is hidden": neutralize(gpt2_table, 5, 6),
+        "'Statue' in the four beginnings": gpt2_table | {state: gpt2_table[state - {1}] for state in beginnings},
+    }
+    
+    
+    def strong_rows(table: Mapping[Coalition, float]) -> t.Tensor:
+        """The largest change of any credit in the rows 'Statue | of', 'of | Liberty' and 'Liberty | is'."""
+        scan = boundary_scan(table.__getitem__, 8)
+        return (scan - scan[0]).abs().max(1).values[2:5]
+    
+    
+    print(f"{'neutralized':<38}{'Statue | of':>14}{'of | Liberty':>14}{'Liberty | is':>14}")
+    for name, table in changed_tables.items():
+        print(f"{name:<38}" + "".join(f"{change:>14.2f}" for change in strong_rows(table)))
+    all_controls = [neutralize(gpt2_table, word, hidden) for word in range(8) for hidden in range(8) if word not in (1, hidden)]
+    weakest = t.stack([strong_rows(table) for table in all_controls]).min(0).values
+    print(f"smallest of all {len(all_controls)} such controls".ljust(38) + "".join(f"{change:>14.2f}" for change in weakest))
+
+# %%
+
+if MAIN:
+    neutral_scan = boundary_scan(neutralize(gpt2_table, 1, 3).__getitem__, 8)
     
     
     def called_score(visible: Coalition) -> float:
@@ -349,18 +363,38 @@ if MAIN:
         return next_word_logprobs(WORDS, "called", visible)[NEW].item()
     
     
-    called_scan = boundary_scan(CountedScore(called_score), 8)
-    utils.plot_boundary_maps(
-        {
-            "... is in the city of": gpt2_scan - gpt2_scan[0],
-            "the same, 4 of 256 scores replaced": repaired_scan - repaired_scan[0],
-            "... is in the city called": called_scan - called_scan[0],
-        },
-        WORDS,
-    )
+    called_game = CountedScore(called_score)
+    called_scan = boundary_scan(called_game, 8)
+
+# %%
+
+if MAIN:
+    lines = {
+        '"The Statue of Liberty is in the city of"': (gpt2_scan, utils.GAINS, "o"),
+        'control: "Statue" neutralized while "Liberty" is hidden': (neutral_scan, utils.NEW, "s"),
+        'control: the prompt ends in "called"': (called_scan, utils.MUTED, "o"),
+    }
+    fig, ax = plt.subplots(figsize=(9.6, 4.6))
+    ax.axhspan(-1.75, 0, color=utils.LOSES, alpha=0.07, linewidth=0)
+    ax.axhline(0, color=utils.INK, linewidth=1)
+    for label, (scan, color, marker) in lines.items():
+        width, order = (2.8, 3) if scan is gpt2_scan else (1.8, 2)
+        ax.plot(range(1, 8), scan[1:, 1], color=color, marker=marker, markersize=8, markeredgecolor="white", linewidth=width, zorder=order, label=label)
+    for boundary in (2, 3):
+        credit = gpt2_scan[boundary, 1].item()
+        ax.annotate(f"{credit:+.2f}", (boundary, credit), xytext=(0, -16), textcoords="offset points", ha="center", fontweight="bold")
+    ax.axhline(shapley[1], color=utils.GAINS, linewidth=1.2, linestyle="--")
+    ax.text(0.62, shapley[1] + 0.03, f"no boundary: {shapley[1]:+.2f}", va="bottom", fontsize=9)
+    ax.text(7.35, 0.05, 'counts for "New"', ha="right", va="bottom", fontsize=9, color=utils.MUTED)
+    ax.text(7.35, -0.07, 'counts against "New"', ha="right", va="top", fontsize=9, color=utils.MUTED)
+    ax.set_xticks(range(1, 8), utils.boundary_names(WORDS)[1:])
+    ax.set_xlim(0.55, 7.45)
+    ax.set_ylim(-1.75, 1.45)
+    ax.set_xlabel("where the boundary is")
+    ax.set_ylabel('credit of "Statue" (points of log-probability)')
+    ax.set_title('Is "Statue" for or against "New"?')
+    ax.legend(frameon=False, fontsize=9, loc="lower right", bbox_to_anchor=(1.0, 0.1))
     plt.show()
-    for name, scan in {"of": gpt2_scan, "4 replaced": repaired_scan, "called": called_scan}.items():
-        print(f"{name:<11} largest change {(scan - scan[0]).abs().max():.2f}   'Statue' in the eight rows", [round(credit, 2) for credit in scan[:, 1].tolist()])
 
 # %%
 
@@ -487,16 +521,19 @@ if MAIN:
 # %%
 
 if MAIN:
-    fresh_score = CountedScore(prompt_score)
-    sample = draw_coalitions(8, budget=64, by_kernel=True, with_partner=True, seed=0)
-    estimate = kernelshap(fresh_score, 8, sample, [1.0] * len(sample))
+    estimates = []
+    for seed in range(5):
+        counted = CountedScore(gpt2_score)  # counts what this sample alone would cost
+        sample = draw_coalitions(8, budget=64, by_kernel=True, with_partner=True, seed=seed)
+        estimates.append(kernelshap(counted, 8, sample, [1.0] * len(sample)))
+        print(f"seed {seed}: {len(sample)} rows, {len(set(sample))} different coalitions, {counted.calls} model calls")
     
-    print(f"{len(sample)} rows, {len(set(sample))} different coalitions, {fresh_score.calls} calls to GPT-2")
-    print("How often each size was drawn:", dict(sorted(Counter(map(len, sample)).items())))
-    print("\n           64 coalitions    Shapley")
-    for word, estimated, exact in zip(WORDS, estimate, shapley):
-        print(f"{word:<10} {estimated:>+13.2f} {exact:>+10.2f}")
-    print(f"{'sum':<10} {estimate.sum():>+13.2f} {shapley.sum():>+10.2f}")
+    estimates = t.stack(estimates)
+    print("\n             seed 0  seed 1  seed 2  seed 3  seed 4   Shapley")
+    for word, estimated, exact in zip(WORDS, estimates.T, shapley):
+        print(f"{word:<11}" + "".join(f"{credit:>+8.2f}" for credit in estimated) + f"{exact:>+10.2f}")
+    print(f"{'sum':<11}" + "".join(f"{total:>+8.2f}" for total in estimates.sum(1)) + f"{shapley.sum():>+10.2f}")
+    print(f"{'max. error':<11}" + "".join(f"{error:>8.2f}" for error in (estimates - shapley).abs().max(1).values))
 
 # %%
 
@@ -546,10 +583,11 @@ if MAIN:
         study, budgets, {"as it is": "GPT-2", "singles and pairs only": "GPT-2, singles and pairs only"}, num_interior=254
     )
     plt.show()
-    print(f"Mean largest error at a budget of {budgets[2]}     GPT-2   singles and pairs only")
+    called_study = sampling_study(called_game, 8, [64], seeds)["as it is"]
+    print("Mean largest error at a budget of 64     GPT-2   singles and pairs only   GPT-2, ending 'called'")
     for recipe in study["as it is"]:
         on_gpt2, on_pairs = (study[game][recipe][2].mean() for game in study)
-        print(f"    {recipe:<36}{on_gpt2:>8.2f}{on_pairs:>25.2f}")
+        print(f"    {recipe:<34}{on_gpt2:>8.2f}{on_pairs:>25.2f}{called_study[recipe].mean():>25.2f}")
     print(f"The scores go up to {max(gpt2_table.values()):.1f} on GPT-2, and to {max(pairs_table.values()):.1f} with singles and pairs only")
 
 # %%
@@ -707,7 +745,7 @@ if MAIN:
     print("      largest change in each row", [round(value, 2) for value in tower_change.max(1).values.tolist()])
     print(f"      Statue of Liberty with the ending 'called': {(called_scan - called_scan[0]).abs().max():.2f}")
     print("      change in the row 'is | in':", dict(zip(TOWER, (tower_scan[4] - tower_scan[0]).numpy().round(2).tolist())))
-    for visible in ((), (0, 1), (0, 1, 2), (0, 1, 2, 3)):
+    for visible in ((), (0, 1), (0, 1, 2), (0, 1, 2, 3), range(7)):
         logprobs = next_word_logprobs(TOWER, "of", visible)
         guess = tokenizer.decode(logprobs.argmax().item())
         print(f"      '{' '.join(TOWER[word] for word in visible)} of': log p(Paris) = {logprobs[tokenizer.encode(' Paris')[0]]:.2f}, first guess '{guess}'")

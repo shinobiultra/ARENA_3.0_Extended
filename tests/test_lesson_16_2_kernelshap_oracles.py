@@ -21,7 +21,7 @@ FUNCTIONS = [
     "owen_values",
     "boundary_scan",
     "owen_from_dividends",
-    "compare_maps",
+    "neutralize",
     "fit_credits",
     "shapley_kernel",
     "kernelshap",
@@ -179,43 +179,30 @@ def _rule(share):
     return owen_from_dividends
 
 
-def _maps(change):
-    def compare_maps(score, num_players):
-        result = sol.compare_maps(score, num_players)
-        change(result, score, num_players)
-        return result
+def _neutralize(change, new_score):
+    """A copy of the table in which the states picked by `change` get another score."""
 
-    return compare_maps
+    def neutralize(table, word, while_hidden):
+        return {
+            c: new_score(table, c, word, while_hidden) if change(c, word, while_hidden) else score for c, score in table.items()
+        }
 
-
-def _map_of(score, num_players, keep, baseline=None):
-    table = {c: score(c) for c in sol.all_coalitions(num_players)}
-    dividends = {c: v for c, v in sol.dividends_from_game(table, num_players).items() if keep(c)}
-    scan = sol.boundary_scan(sol.game_from_dividends(num_players, dividends).__getitem__, num_players)
-    return scan - scan[0]
+    return neutralize
 
 
-def _plain_scans(score, num_players):
-    table = {c: score(c) for c in sol.all_coalitions(num_players)}
-    dividends = sol.dividends_from_game(table, num_players)
-    keeps = {"as it is": lambda c: True, "singles and pairs only": lambda c: len(c) < 3, "without pairs": lambda c: len(c) != 2}
-    return {
-        name: sol.boundary_scan(
-            sol.game_from_dividends(num_players, {c: v for c, v in dividends.items() if keep(c)}).__getitem__, num_players
-        )
-        for name, keep in keeps.items()
-    }
+def _alone(c, word, while_hidden):
+    return word in c and while_hidden not in c
 
 
-def _zeroed_scores(score, num_players):
-    """Removes scores of coalitions instead of dividends."""
-    table = {c: score(c) for c in sol.all_coalitions(num_players)}
-    keeps = {"as it is": lambda c: True, "singles and pairs only": lambda c: len(c) < 3, "without pairs": lambda c: len(c) != 2}
-    maps = {}
-    for name, keep in keeps.items():
-        scan = sol.boundary_scan(lambda c, keep=keep: table[c] if keep(c) else 0.0, num_players)
-        maps[name] = scan - scan[0]
-    return maps
+def _without_word(table, c, word, while_hidden):
+    return table[c - {word}]
+
+
+def _neutralize_in_place(table, word, while_hidden):
+    for c in list(table):
+        if _alone(c, word, while_hidden):
+            table[c] = table[c - {word}]
+    return table
 
 
 def _unconstrained(num_players, coalitions, targets, row_weights, total):
@@ -428,23 +415,17 @@ WRONG = {
         "forgets the second sharing": _rule(lambda k, m, size, G: 1 / k),
         "the lonely one gets it all": _rule(lambda k, m, size, G: float(m == 1) if k > 1 else 1 / m),
     },
-    "compare_maps": {
-        "credits instead of changes": _plain_scans,
-        "removes scores, not dividends": _zeroed_scores,
-        "keeps triples in the control": _maps(
-            lambda r, s, n: r.update({"singles and pairs only": _map_of(s, n, lambda c: len(c) <= 3)})
-        ),
-        "without pairs also drops triples": _maps(
-            lambda r, s, n: r.update({"without pairs": _map_of(s, n, lambda c: len(c) not in (2, 3))})
-        ),
-        "without pairs keeps only triples": _maps(
-            lambda r, s, n: r.update({"without pairs": _map_of(s, n, lambda c: len(c) == 3)})
-        ),
-        "controls are swapped": _maps(
-            lambda r, s, n: r.update({"without pairs": r["singles and pairs only"], "singles and pairs only": r["without pairs"]})
-        ),
-        "absolute changes": lambda score, n: {k: v.abs() for k, v in sol.compare_maps(score, n).items()},
-        "all empty": lambda score, n: {k: v * 0 for k, v in sol.compare_maps(score, n).items()},
+    "neutralize": {
+        "changes nothing": lambda table, word, while_hidden: dict(table),
+        "switches the word off everywhere": _neutralize(lambda c, w, h: w in c, _without_word),
+        "switches it off while the other is visible": _neutralize(lambda c, w, h: w in c and h in c, _without_word),
+        "mixes up the two words": _neutralize(lambda c, w, h: h in c and w not in c, lambda table, c, w, h: table[c - {h}]),
+        "takes the empty score": _neutralize(_alone, lambda table, c, w, h: table[frozenset()]),
+        "sets the score to zero": _neutralize(_alone, lambda table, c, w, h: 0.0),
+        "takes the score with both words": _neutralize(_alone, lambda table, c, w, h: table[c | {h}]),
+        "drops the states": lambda table, word, while_hidden: {c: v for c, v in table.items() if not _alone(c, word, while_hidden)},
+        "changes the original table": _neutralize_in_place,
+        "ignores its arguments": lambda table, word, while_hidden: sol.neutralize(table, 1, 3),
     },
     "fit_credits": {
         "forgets the total": _unconstrained,
@@ -504,6 +485,7 @@ WRONG = {
         "the control is the game itself": _study(pairs_from=dict),
         "no recipe has partners": _study(partner=lambda with_partner: False),
         "counts the seeds instead of using them": _study(by_position=True),
+        "equal weights for both uniform recipes": _study(weights=lambda recipe, kernel_rows: recipe == "kernel used twice"),
         "uniform draws with kernel weights as kernel + partner": _study(
             kernel=lambda recipe, by_kernel: by_kernel and recipe != "kernel + partner",
             weights=lambda recipe, kernel_rows: kernel_rows or recipe == "kernel + partner",
@@ -573,6 +555,19 @@ def _draws_with_multinomial(num_players, budget, by_kernel, with_partner, seed):
     return drawn
 
 
+def _fit_in_float32(num_players, coalitions, targets, row_weights, total):
+    X = t.tensor([[float(p in c) for p in range(num_players)] for c in coalitions], dtype=t.float32)
+    y, w = t.tensor(targets, dtype=t.float32), t.tensor(row_weights, dtype=t.float32)
+    system = t.ones(num_players + 1, num_players + 1)
+    system[:num_players, :num_players], system[num_players, num_players] = X.T @ (w[:, None] * X), 0.0
+    right_side = t.cat([X.T @ (w * y), t.tensor([total], dtype=t.float32)])
+    return t.linalg.lstsq(system, right_side, driver="gelsd").solution[:num_players]
+
+
+def _owen_in_float32(score, num_players, groups):
+    return sol.owen_values(score, num_players, groups).float()
+
+
 ALTERNATIVES = {
     "owen_values": _contexts_with_combinations,
     "owen_from_dividends": _rule_player_by_player,
@@ -583,7 +578,12 @@ ALTERNATIVES = {
 
 @pytest.mark.parametrize("name", ALTERNATIVES)
 def test_correct_alternative_passes(name):
-    getattr(lesson_tests, "test_" + name)(ALTERNATIVES[name])
+    run_lesson_test(name, ALTERNATIVES[name])
+
+
+@pytest.mark.parametrize("name,function", [("fit_credits", _fit_in_float32), ("owen_values", _owen_in_float32)])
+def test_correct_answer_in_float32_passes(name, function):
+    run_lesson_test(name, function)
 
 
 @pytest.mark.parametrize("shift", [0, 1000, 2000])

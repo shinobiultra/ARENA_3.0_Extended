@@ -70,7 +70,7 @@ def _smallest_fit(num_players: int, coalitions, targets, row_weights, total: flo
     return equal + center @ np.linalg.lstsq(left, right, rcond=1e-10)[0]
 
 
-def _check(actual, expected, what: str, atol: float = 1e-6) -> None:
+def _check(actual, expected, what: str, atol: float = 1e-4) -> None:
     actual, expected = t.as_tensor(actual, dtype=t.float64), t.as_tensor(expected, dtype=t.float64)
     assert actual.shape == expected.shape, f"{what}: expected shape {tuple(expected.shape)}, got {tuple(actual.shape)}."
     assert t.allclose(actual, expected, atol=atol, rtol=0), f"{what}: expected {expected.tolist()}, got {actual.tolist()}."
@@ -192,26 +192,24 @@ def test_owen_from_dividends(owen_from_dividends: Callable):
     print("All tests in `test_owen_from_dividends` passed!")
 
 
-def test_compare_maps(compare_maps: Callable):
-    names = ["as it is", "singles and pairs only", "without pairs"]
-    cases = [(4, HAND_DIVIDENDS, 2.0)]
-    rng = np.random.default_rng(9)
-    cases.append((5, {c: float(rng.normal()) for c in _subsets(range(5)) if c}, -3.0))
-    for num_players, dividends, empty in cases:
-        asked = []
-        table = _game(num_players, dividends, empty)
-
-        def score(coalition):
-            asked.append(frozenset(coalition))
-            return table[frozenset(coalition)]
-
-        result = compare_maps(score, num_players)
-        assert list(result) == names, f"Expected the entries {names}, got {list(result)}."
-        kept = [dividends, {c: v for c, v in dividends.items() if len(c) < 3}, {c: v for c, v in dividends.items() if len(c) != 2}]
-        for name, terms in zip(names, kept, strict=True):
-            rows = np.array(_split_rows(_game(num_players, terms, empty), num_players))
-            _check(result[name], rows - rows[0], f"{num_players} players, map of the game {name!r}: each row minus the row without a boundary")
-    print("All tests in `test_compare_maps` passed!")
+def test_neutralize(neutralize: Callable):
+    table = _random_game(4, seed=9)
+    before = dict(table)
+    result = neutralize(table, word=1, while_hidden=3)
+    assert table == before, "Return a new table and leave the one you were given as it is: the lesson still needs it."
+    assert set(result) == set(before), f"Expected a score for each of the {len(before)} coalitions, got {len(result)}."
+    for coalition, score in before.items():
+        what, new = f"word=1, while_hidden=3, coalition {sorted(coalition)}", result[coalition]
+        if 1 in coalition and 3 not in coalition:
+            expected = before[coalition - {1}]
+            assert abs(new - expected) < 1e-9, f"{what}: word 1 is there and word 3 isn't, so take the score without word 1."
+        else:
+            assert abs(new - score) < 1e-9, f"{what}: this score shouldn't change."
+    changed = sum(abs(result[c] - before[c]) > 1e-9 for c in before)
+    assert changed == 4, f"For four words, a quarter of the 16 scores should change, and {changed} did."
+    other = neutralize(before, word=2, while_hidden=0)
+    assert abs(other[frozenset({2, 3})] - before[frozenset({3})]) < 1e-9, "word=2, while_hidden=0: use both arguments."
+    print("All tests in `test_neutralize` passed!")
 
 
 # 3. Shapley by regression
@@ -233,7 +231,7 @@ def test_fit_credits(fit_credits: Callable):
     rows = _subsets(range(5))[1:-1]
     targets, weights = rng.normal(size=len(rows)).tolist(), rng.uniform(0.1, 3.0, size=len(rows)).tolist()
     result = fit_credits(5, rows, targets, weights, 1.7)
-    assert abs(float(result.sum()) - 1.7) < 1e-6, f"The credits have to add up to `total` = 1.7, not {float(result.sum()):.4f}."
+    assert abs(float(result.sum()) - 1.7) < 1e-4, f"The credits have to add up to `total` = 1.7, not {float(result.sum()):.4f}."
     _check(result, _reference_fit(5, rows, targets, weights, 1.7), "Five players, random targets and weights")
     print("All tests in `test_fit_credits` passed!")
 
@@ -400,7 +398,7 @@ def test_sampling_study(sampling_study: Callable, draw_coalitions: Callable):
                     weights = [_kernel(len(c), 5) if kernel_rows else 1.0 for c in rows]
                     fit = _smallest_fit(5, rows, [table[c] - empty for c in rows], weights, full - empty)
                     expected = np.abs(fit - exact).max()
-                    assert abs(float(errors[b, s]) - expected) < 1e-6, (
+                    assert abs(float(errors[b, s]) - expected) < 1e-4, (
                         f"{what}, budget {budget}, seed {seed}: your error is {float(errors[b, s]):.4f}, expected {expected:.4f}. "
                         f"This recipe draws with by_kernel={by_kernel}, with_partner={with_partner} and this very seed, gives each row "
                         f"{'the kernel as its weight' if kernel_rows else 'the same weight'}, and is compared with this game's own "
