@@ -72,7 +72,8 @@ IRREGULAR = {"person": "people men women children"}
 
 def names_for(label: str) -> set[str]:
     words = NAMES.get(label, label.split()[-1]).split()
-    return {*words, *(w + "s" for w in words), *IRREGULAR.get(label, "").split()}
+    plurals = (w + ("es" if w.endswith(("s", "x", "ch", "sh")) else "s") for w in words)
+    return {*words, *plurals, *IRREGULAR.get(label, "").split()}
 
 
 # ---- The three functions you write -----------------------------------------------------------------------------------
@@ -263,6 +264,8 @@ def main(argv: list[str] | None = None) -> dict:
     readings = [read(donor, p, p.pixels, banks, QUERY_LAYERS) for p in photos]
     # Even photos choose the layer, odd photos report it.
     choose, report = readings[::2], readings[1::2]
+    single = sum(bool(names_for(r.photo.label) & set(raw.words)) for r in report)
+    print(f"The embedding matrix has a word for the object in {single} of the {len(report)} report photos")
     table = {}
     print(f"\nPatches whose nearest word names the object ({len(report)} report photos)")
     print(f"{'':16s}{'layer':>6s}{'on it':>9s}{'elsewhere':>11s}{'difference, 95% interval over photos':>40s}")
@@ -300,7 +303,9 @@ def main(argv: list[str] | None = None) -> dict:
     for name, a, b in (
         ("object-shaped hole minus box-shaped hole", 1, 3),
         ("the same, with equal area hidden", 2, 3),
-        ("empty background patches minus the same patches unpainted", 5, 4),
+        ("background: object-shaped hole minus untouched", 5, 4),
+        ("background: box-shaped hole minus untouched", 6, 4),
+        ("background: object-shaped hole minus box-shaped hole", 5, 6),
     ):
         differences = known(holes[names[a]] - holes[names[b]])
         mean, low, high = (100 * v for v in paired_interval(differences))
@@ -407,7 +412,7 @@ def empty_patches(donor, photos: list[Photo], banks: dict[str, Bank], layer: int
     """Paint the object out, then read the patches that no longer show a single pixel of the photo.
 
     Every row has one number per photo. It is nan where the photo has too little background, either to hide as much as
-    the box does or to move the hole there, so a difference between two rows only uses photos that have both.
+    the box does or to move the box there, so a difference between two rows only uses photos that have both.
     """
     names = (
         "photo untouched, patches on the object",
@@ -415,23 +420,27 @@ def empty_patches(donor, photos: list[Photo], banks: dict[str, Bank], layer: int
         "that hole and more grey elsewhere, same patches",
         "box-shaped hole, same patches",
         "photo untouched, background patches",
-        "hole over those patches instead",
+        "object-shaped hole over them instead",
+        "box-shaped hole over them instead",
     )
     out = {name: np.full(len(photos), np.nan) for name in names}
     only = {"in context": banks["in context"]}
     side = SIZE // 32
     for i, photo in enumerate(photos):
         hole = grow(photo.mask, 6)
+        box = box_of(hole)
         # Hide exactly as much of the photo as the box does, but away from the object.
         extra = extra_pixels(hole, photo.others, seed=photo.image_id)
-        moved = move_mask(hole, hole | photo.others, step=16)
         colour = photo.pixels[~hole].mean(0).astype(np.uint8)
         inside = coverage(hole, side, side) == 1
-        jobs = {0: (None, inside), 1: (hole, inside), 3: (box_of(hole), inside)}
+        jobs = {0: (None, inside), 1: (hole, inside), 3: (box, inside)}
         if extra is not None:
             jobs[2] = (hole | extra, inside)
-        if moved is not None and (elsewhere := coverage(moved, side, side) == 1).any():
-            jobs |= {4: (None, elsewhere), 5: (moved, elsewhere)}
+        there = move_mask(box, hole | photo.others, step=16)
+        if there is not None:
+            moved = np.roll(hole, tuple(np.argwhere(there)[0] - np.argwhere(box)[0]), (0, 1))
+            elsewhere = coverage(moved, side, side) == 1
+            jobs |= {4: (None, elsewhere), 5: (moved, elsewhere), 6: (there, elsewhere)} if elsewhere.any() else {}
         for row, (area, where) in jobs.items():
             picture = photo.pixels if area is None else paint(photo.pixels, area, colour)
             reading = read(donor, photo, picture, only, [layer])
