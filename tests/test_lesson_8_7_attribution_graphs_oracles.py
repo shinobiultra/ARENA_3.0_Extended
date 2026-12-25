@@ -1,5 +1,6 @@
 """8.7's exercise tests must pass the solutions and fail deliberately wrong variants of each method."""
 
+import dataclasses
 import importlib
 import sys
 from pathlib import Path
@@ -61,6 +62,26 @@ def _minimality_from_full_graph(circuit, edges):
     return min(drops) / clean
 
 
+def _minimality_last_edge_only(circuit, edges):
+    """Wrong: removes only the last edge of the list, which happens to be the weakest one when padding is appended."""
+    clean, corrupt = float(S.planted_metric(circuit)), float(S.planted_metric(circuit, inputs=circuit.corrupt_inputs))
+    return (S.faithfulness(circuit, edges) - S.faithfulness(circuit, edges[:-1])) * (clean - corrupt) / (clean - corrupt)
+
+
+def _minimality_largest_drop(circuit, edges):
+    kept = S.faithfulness(circuit, edges)
+    return max(kept - S.faithfulness(circuit, [e for e in edges if e != edge]) for edge in edges)
+
+
+def _minimality_not_a_fraction(circuit, edges):
+    """Wrong: the drop in the metric, not the fraction of the clean-corrupt gap."""
+    return S.minimality(circuit, edges) * float(S.planted_metric(circuit))
+
+
+def _ig_ignores_steps(circuit, ig_steps=16):
+    return S.integrated_edge_attribution_scores(circuit, ig_steps=16)
+
+
 # --- Part 2: influence and pruning -----------------------------------------------------------------------
 
 
@@ -80,6 +101,29 @@ def _influence_unnormalised(graph):
     return total
 
 
+def _influence_one_step_back(graph):
+    """Wrong: credit takes at most one step back from the metric's own sources."""
+    A = graph.adjacency.abs()
+    A = A / A.sum(1, keepdim=True).clamp_min(1e-12)
+    return A[-1] + A[-1, : graph.n_feat] @ A[: graph.n_feat]
+
+
+def _influence_signed(graph):
+    A = graph.adjacency / graph.adjacency.abs().sum(1, keepdim=True).clamp_min(1e-12)
+    n, step = graph.n_feat, A[-1].clone()
+    total = step.clone()
+    for _ in range(graph.n_layers + 1):
+        step = step[:n] @ A[:n]
+        total += step
+    return total
+
+
+def _prune_by_count(graph, node_frac=0.8):
+    """Wrong: keeps a fraction of the features, not enough of them to cover a fraction of the influence."""
+    influence = S.node_influence(graph)[: graph.n_feat]
+    return influence.argsort(descending=True)[: round(node_frac * graph.n_feat)].sort().values
+
+
 def _prune_inclusive(graph, node_frac=0.8):
     influence = S.node_influence(graph)[: graph.n_feat]
     order = influence.argsort(descending=True)
@@ -92,6 +136,16 @@ def _error_share_without_embeddings(graph, keep):
     n, n_err = graph.n_feat, graph.n_err
     error = influence[n : n + n_err].sum()
     return float(error / (error + influence[keep].sum()))
+
+
+def _error_share_of_every_feature(graph, keep):
+    """Wrong: every feature's influence is in the denominator, so pruning changes nothing."""
+    influence = S.node_influence(graph)
+    return float(influence[graph.n_feat : graph.n_feat + graph.n_err].sum() / influence.sum())
+
+
+def _group_ignores_keep(graph, keep):
+    return S.group_supernodes(graph, t.arange(graph.n_feat))
 
 
 def _group_by_layer_only(graph, keep):
@@ -128,6 +182,39 @@ def _predicted_direct_only(graph, keep, remove, propagate=True):
     return S.predicted_effect(graph, keep, remove, propagate=False)
 
 
+def _predicted_first_feature_only(graph, keep, remove, propagate=True):
+    """Wrong: removes one feature of the supernode instead of all of them."""
+    return S.predicted_effect(graph, keep, list(remove)[:1], propagate)
+
+
+def _predicted_absolute_edges(graph, keep, remove, propagate=True):
+    """Wrong: ignores the sign of every edge, so inhibition counts as excitation."""
+    return S.predicted_effect(dataclasses.replace(graph, adjacency=graph.adjacency.abs()), keep, remove, propagate)
+
+
+def _predicted_one_hop(graph, keep, remove, propagate=True):
+    """Wrong: features react to the removed features, but not to each other's reactions."""
+    n, A = graph.n_feat, graph.adjacency
+    r = t.zeros(n)
+    r[list(remove)] = -1.0
+    if propagate:
+        rest = [i for i in keep.tolist() if i not in set(remove)]
+        r[rest] = (A[rest, :n] @ r) / graph.feat_act[rest]
+    return float(A[-1, :n] @ r)
+
+
+def _predicted_overwrites_removed(graph, keep, remove, propagate=True):
+    """Wrong: a removed feature in a later layer is recomputed, so it comes back to life."""
+    n, A = graph.n_feat, graph.adjacency
+    r = t.zeros(n)
+    r[list(remove)] = -1.0
+    if propagate:
+        for layer in range(1, graph.n_layers):
+            idx = [i for i in keep.tolist() if int(graph.feat_layer[i]) == layer]
+            r[idx] = (A[idx, :n] @ r) / graph.feat_act[idx]
+    return float(A[-1, :n] @ r)
+
+
 # --- Part 3: the intervention, its control and the comparison -------------------------------------------------
 
 
@@ -152,6 +239,36 @@ def _effect_scaled_by_dose(model, transcoders, graph, sets, metric_fn, freeze=()
 
 def _effect_adds_the_write(model, transcoders, graph, sets, metric_fn, freeze=(), dose=1.0):
     return S.real_effect(model, transcoders, graph, sets, metric_fn, freeze=freeze, dose=(-t.as_tensor(dose)).tolist())
+
+
+def _effect_first_feature_only(model, transcoders, graph, sets, metric_fn, freeze=(), dose=1.0):
+    """Wrong: subtracts one feature's write per supernode instead of the sum of all of them."""
+    return S.real_effect(model, transcoders, graph, [list(s)[:1] for s in sets], metric_fn, freeze=freeze, dose=dose)
+
+
+def _effect_at_first_features_site(model, transcoders, graph, sets, metric_fn, freeze=(), dose=1.0):
+    """Wrong: takes the layer and position from the set's first feature and uses them for the whole set."""
+    layer, pos = graph.feat_layer.clone(), graph.feat_pos.clone()
+    for features in sets:
+        layer[list(features)], pos[list(features)] = layer[features[0]], pos[features[0]]
+    moved = dataclasses.replace(graph, feat_layer=layer, feat_pos=pos)
+    return S.real_effect(model, transcoders, moved, sets, metric_fn, freeze=freeze, dose=dose)
+
+
+def _effect_freezes_the_last(ending):
+    """Wrong: holds only the last hook with this ending (the final LayerNorm, or the last layer's attention)."""
+
+    def effect(model, transcoders, graph, sets, metric_fn, freeze=(), dose=1.0):
+        last = {"hook_scale": "ln_final.hook_scale", "hook_pattern": f"blocks.{graph.n_layers - 1}.attn.hook_pattern"}
+        endings = tuple(last[e] if e == ending else e for e in freeze)
+        return S.real_effect(model, transcoders, graph, sets, metric_fn, freeze=endings, dose=dose)
+
+    return effect
+
+
+def _effect_first_dose_for_all(model, transcoders, graph, sets, metric_fn, freeze=(), dose=1.0):
+    dose = dose if isinstance(dose, (int, float)) else dose[0]
+    return S.real_effect(model, transcoders, graph, sets, metric_fn, freeze=freeze, dose=dose)
 
 
 def _effect_every_position(model, transcoders, graph, sets, metric_fn, freeze=(), dose=1.0):
@@ -219,6 +336,13 @@ def _shift_reversed(predicted, free, frozen, n_boot=4000, seed=0):
     return r_free, r_frozen, (-hi, -lo)
 
 
+def _shift_90_percent(predicted, free, frozen, n_boot=4000, seed=0):
+    idx = t.randint(len(predicted), (n_boot, len(predicted)), generator=t.Generator().manual_seed(seed))
+    shift = S.pearson(predicted[idx], frozen[idx]) - S.pearson(predicted[idx], free[idx])
+    lo, hi = t.quantile(shift, t.tensor([0.05, 0.95])).tolist()
+    return float(S.pearson(predicted, free)), float(S.pearson(predicted, frozen)), (lo, hi)
+
+
 CASES = [
     ("test_exact_edge_ablation_effects", ("exact_edge_ablation_effects", "make_planted_circuit"),
      {"exact_edge_ablation_effects": _effects_relative_to_corrupt}, "edge-alone"),
@@ -251,6 +375,25 @@ CASES = [
     ("test_matched_control", ("matched_control", "Graph"), {"matched_control": _control_too_small}, "smaller-set"),
     ("test_agreement_shift", ("agreement_shift",), {"agreement_shift": _shift_unpaired}, "unpaired"),
     ("test_agreement_shift", ("agreement_shift",), {"agreement_shift": _shift_reversed}, "reversed"),
+    ("test_minimality", ("minimality", "faithfulness", "make_planted_circuit"), {"minimality": _minimality_last_edge_only}, "last-edge-only"),
+    ("test_minimality", ("minimality", "faithfulness", "make_planted_circuit"), {"minimality": _minimality_largest_drop}, "largest-drop"),
+    ("test_minimality", ("minimality", "faithfulness", "make_planted_circuit"), {"minimality": _minimality_not_a_fraction}, "not-a-fraction"),
+    ("test_integrated_edge_attribution_scores", ("integrated_edge_attribution_scores", "make_planted_circuit"), {"integrated_edge_attribution_scores": _ig_ignores_steps}, "ignores-steps"),
+    ("test_node_influence", ("node_influence", "Graph"), {"node_influence": _influence_one_step_back}, "one-step-back"),
+    ("test_node_influence", ("node_influence", "Graph"), {"node_influence": _influence_signed}, "signed"),
+    ("test_prune_graph", ("prune_graph", "Graph"), {"prune_graph": _prune_by_count}, "fraction-of-features"),
+    ("test_error_node_share", ("error_node_share", "Graph"), {"error_node_share": _error_share_of_every_feature}, "every-feature"),
+    ("test_group_supernodes", ("group_supernodes", "Graph"), {"group_supernodes": _group_ignores_keep}, "ignores-keep"),
+    ("test_predicted_effect", ("predicted_effect", "Graph"), {"predicted_effect": _predicted_first_feature_only}, "first-feature-only"),
+    ("test_predicted_effect", ("predicted_effect", "Graph"), {"predicted_effect": _predicted_absolute_edges}, "absolute-edges"),
+    ("test_predicted_effect", ("predicted_effect", "Graph"), {"predicted_effect": _predicted_one_hop}, "one-hop"),
+    ("test_predicted_effect", ("predicted_effect", "Graph"), {"predicted_effect": _predicted_overwrites_removed}, "revives-removed"),
+    ("test_real_effect", ("real_effect", "Graph", "Transcoder"), {"real_effect": _effect_first_feature_only}, "first-feature-only"),
+    ("test_real_effect", ("real_effect", "Graph", "Transcoder"), {"real_effect": _effect_at_first_features_site}, "first-features-site"),
+    ("test_real_effect", ("real_effect", "Graph", "Transcoder"), {"real_effect": _effect_freezes_the_last("hook_scale")}, "final-layernorm-only"),
+    ("test_real_effect", ("real_effect", "Graph", "Transcoder"), {"real_effect": _effect_freezes_the_last("hook_pattern")}, "last-attention-only"),
+    ("test_real_effect", ("real_effect", "Graph", "Transcoder"), {"real_effect": _effect_first_dose_for_all}, "first-dose-for-all"),
+    ("test_agreement_shift", ("agreement_shift",), {"agreement_shift": _shift_90_percent}, "90-percent"),
 ]
 
 

@@ -32,6 +32,29 @@ def toy_graph(Graph) -> object:
     )
 
 
+def toy_chain_graph(Graph) -> object:
+    """A second hand-built graph: 3 layers, with inhibitory edges and a feature that reacts to another reaction.
+
+    Features f0, f1 (layer 0), f2 (layer 1) and f3 (layer 2), all at position 1. f1 inhibits f2, and f0 inhibits f3.
+    """
+    A = t.zeros(5, 4 + 6 + 2)
+    A[2, 0], A[2, 1] = 1.0, -2.0  # f0 and f1 -> f2
+    A[3, 0], A[3, 2] = -1.0, 2.0  # f0 and f2 -> f3
+    A[4, 0], A[4, 1], A[4, 2], A[4, 3] = 0.5, 1.0, 1.5, 3.0  # f0, f1, f2 and f3 -> metric
+    return Graph(
+        tokens=t.zeros(1, 2, dtype=t.long),
+        token_strs=["<bos>", "x"],
+        feat_layer=t.tensor([0, 0, 1, 2]),
+        feat_pos=t.tensor([1, 1, 1, 1]),
+        feat_id=t.tensor([5, 7, 3, 9]),
+        feat_act=t.tensor([1.0, 2.0, 2.0, 4.0]),
+        adjacency=A,
+        n_layers=3,
+        n_pos=2,
+        metric_value=1.0,
+    )
+
+
 def test_exact_edge_ablation_effects(exact_edge_ablation_effects: Callable, make_planted_circuit: Callable) -> None:
     circuit = make_planted_circuit()
     effects = exact_edge_ablation_effects(circuit)
@@ -72,13 +95,13 @@ def test_minimality(minimality: Callable, faithfulness: Callable, make_planted_c
         minimality(circuit, path), 1.716 / 1.99335, atol=1e-4, rtol=0,
         msg="For a chain, removing any edge removes the whole path: minimality equals faithfulness.",
     )
-    padded = [*path, (0, 4)]
+    padded = [*path[:2], (0, 4), *path[2:]]
     t.testing.assert_close(
         minimality(circuit, padded), 0.0, atol=1e-6, rtol=0,
-        msg="A dead-end edge costs nothing to remove, so the padded circuit's minimality is 0.",
+        msg="A dead-end edge costs nothing to remove, wherever it is in the list, so the padded circuit's minimality is 0.",
     )
     t.testing.assert_close(faithfulness(circuit, padded), faithfulness(circuit, path), atol=1e-6, rtol=0)
-    with_shortcut = [*path, (2, 6)]
+    with_shortcut = [(2, 6), *path]
     t.testing.assert_close(
         minimality(circuit, with_shortcut), 0.24 / 1.99335, atol=1e-4, rtol=0,
         msg="Remove each edge from the *circuit* (not from the full graph): the weakest edge here is the shortcut.",
@@ -119,7 +142,9 @@ def test_group_supernodes(group_supernodes: Callable, Graph) -> None:
     graph = toy_graph(Graph)
     groups = group_supernodes(graph, t.tensor([0, 1, 2]))
     assert groups == {(0, 1): [0, 1], (1, 1): [2]}, "Group kept features by (layer, position)."
-    assert list(group_supernodes(graph, t.tensor([2, 0]))) == [(0, 1), (1, 1)], "Keys must be sorted."
+    pruned = group_supernodes(graph, t.tensor([2, 0]))
+    assert list(pruned) == [(0, 1), (1, 1)], "Keys must be sorted."
+    assert pruned == {(0, 1): [0], (1, 1): [2]}, "Feature 1 isn't in `keep`, so it can't be in a supernode."
     print("All tests in `test_group_supernodes` passed!")
 
 
@@ -138,6 +163,19 @@ def test_predicted_effect(predicted_effect: Callable, Graph) -> None:
     t.testing.assert_close(
         predicted_effect(graph, everything, [0], propagate=False), -0.5, atol=1e-5, rtol=0,
         msg="propagate=False keeps only the removed features' direct edges to the metric.",
+    )
+    chain, everything = toy_chain_graph(Graph), t.tensor([0, 1, 2, 3])
+    t.testing.assert_close(
+        predicted_effect(chain, everything, [1]), 2.0, atol=1e-5, rtol=0,
+        msg="f1 inhibits f2 (a negative edge), so removing f1 makes f2 stronger, and f2 then makes f3 stronger.",
+    )
+    t.testing.assert_close(
+        predicted_effect(chain, everything, [0, 1]), 0.75, atol=1e-5, rtol=0,
+        msg="Remove every feature of the set, and let later layers react to earlier reactions as well: go layer by layer.",
+    )
+    t.testing.assert_close(
+        predicted_effect(chain, everything, [0, 2]), -2.75, atol=1e-5, rtol=0,
+        msg="A removed feature stays removed (-1), whatever happens to its inputs.",
     )
     print("All tests in `test_predicted_effect` passed!")
 
@@ -209,6 +247,9 @@ def test_real_effect(real_effect: Callable, Graph, Transcoder) -> None:
               "With freeze=('hook_pattern',), every attention pattern should stay at its clean value.")
         close(real_effect(*args, [[2]], metric, freeze=("hook_pattern", "hook_scale")), last_layer(True),
               "With 'hook_scale' in freeze, every LayerNorm scale (the final one too) should stay at its clean value.")
+        for freeze in [("hook_scale",), ("hook_pattern", "hook_scale")]:
+            close(real_effect(*args, [[0, 1]], metric, freeze=freeze), restart_after_layer_0(1.0, freeze),
+                  f"With freeze={freeze}, hold every hook with such a name, in every layer after the removed features.")
         close(real_effect(*args, [[0, 1]], metric, dose=0.25), restart_after_layer_0(0.25),
               "`dose` scales the vector you subtract, not the effect you return.")
         doses = real_effect(*args, [[0, 1], [0, 1]], metric, dose=[1.0, -0.5])
@@ -261,4 +302,12 @@ def test_agreement_shift(agreement_shift: Callable) -> None:
         "supernodes for both correlations, and take the 2.5% and 97.5% quantiles of the difference."
     )
     assert abs(lo - expected[0]) < 0.01 and abs(hi - expected[1]) < 0.01, message
+    other = predicted + 1.4 * t.randn(n, generator=gen)  # unrelated noise: the interval is wide
+    _, _, (lo, hi) = agreement_shift(predicted, free, other)
+    idx = t.randint(n, (20000, n), generator=gen)
+    centred = lambda x: x - x.mean(-1, keepdim=True)
+    corr = lambda x, y: t.cosine_similarity(centred(x[idx]), centred(y[idx]), dim=-1)
+    expected = t.quantile(corr(predicted, other) - corr(predicted, free), t.tensor([0.025, 0.975])).tolist()
+    message = f"Expected a 95% interval near [{expected[0]:.2f}, {expected[1]:.2f}], got [{lo:.2f}, {hi:.2f}]."
+    assert abs(lo - expected[0]) < 0.03 and abs(hi - expected[1]) < 0.03, message
     print("All tests in `test_agreement_shift` passed!")
