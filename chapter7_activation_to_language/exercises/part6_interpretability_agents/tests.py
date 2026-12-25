@@ -256,7 +256,7 @@ def test_held_out_error(held_out_error):
     error = lambda calls, sigma=0.1: held_out_error(SMALL, fired, calls, test_predictions, truth, sigma)  # noqa: E731
     np.testing.assert_allclose(error([]), 0.25, atol=1e-9, err_msg="all four hypotheses fit cell 0, so the reader predicts (0.5, 0.5)")
     np.testing.assert_allclose(error([1]), 0.125, atol=1e-9, err_msg="hypotheses 0 and 2 are left, so the reader predicts (1, 0.5)")
-    np.testing.assert_allclose(error([1, None, 2]), 0, atol=1e-9, err_msg="only hypothesis 0 is left; the rejected call (None) adds nothing")
+    np.testing.assert_allclose(error([1, 2]), 0, atol=1e-9, err_msg="only hypothesis 0 is left")
     np.testing.assert_allclose(error([1, 1, 1], 0.7), error([1], 0.7), err_msg="running the same cell again is not new evidence")
     # By hand for sigma = 1: hypotheses 0 and 2 have weight a, the others b, so the reader predicts (2a, 1/2)
     a = 0.5 / (1 + np.exp(-0.5))

@@ -802,8 +802,8 @@ r'''
 Nine explanations become five, then three, then one. The orange octagon doesn't fire, which rules out the four explanations that said it would. The red octagon rules out two more, and the orange circle the last two rivals. All
 three answers were "no", and all three taught us something.
 
-The map changes after every answer. The white cells are objects whose result the remaining explanations already agree on; there is no point in showing them to the unit. The blue star would have separated `any thing` from the other
-eight explanations and nothing else.
+The map changes after every answer. The white cells are objects on whose result the remaining explanations already agree, so there is no point in showing them to the unit. The blue star would only have told `any thing` apart from
+the rest.
 
 </details>
 '''
@@ -871,14 +871,10 @@ r'''
 <details>
 <summary>Help - how should I interpret this table?</summary>
 
-Your controller needs 3 or 4 experiments for every unit. A yes-or-no answer can at best halve the explanations that are left, so nobody can do nine units in fewer than 4 in the worst case.
+Your controller needs 3 or 4 experiments for every unit. A yes-or-no answer can at best halve what is left, so nobody can tell nine units apart with fewer than 4 in the worst case.
 
-The confirming policy isn't slow everywhere. On narrow units it's as quick as your controller, because its favourite explanation is soon wrong, and being wrong is informative. It struggles when the unit is *broader* than it
-thinks: on `warm thing` and `any thing` it collects nine or ten answers, and nearly all of them are "yes". Each one was expected, so it rules out little.
-
-Keep that in mind for the next part of the lesson: a list of top excerpts is a confirming policy taken to the extreme.
-
-Random choices are quick only for `any thing`, where a yes from almost any object is a surprise to most explanations. For a narrow unit most of the 25 objects can't separate what is left.
+The confirming policy is as quick as your controller on narrow units, because its favourite explanation is soon wrong, and being wrong is informative. It struggles when the unit is *broader* than it thinks: on `warm thing` and
+`any thing` it runs ten experiments, and nearly every answer is the "yes" it expected. A list of top excerpts is this policy taken to the extreme.
 
 </details>
 '''
@@ -1275,7 +1271,7 @@ qwen_tokenizer, qwen = utils.load_qwen(device)
 
 
 def propose(chats):
-    return verbalizers_utils.generate_chat(qwen_tokenizer, qwen, chats, max_new_tokens=160)
+    return verbalizers_utils.generate_chat(qwen_tokenizer, qwen, chats, max_new_tokens=160, batch_size=32)
 
 
 PLANTED_BRIEF = (
@@ -1313,7 +1309,7 @@ replies = verbalizers_utils.generate_chat(qwen_tokenizer, qwen, [reader_messages
 red_circle_call = {"tool": "activation", "color": "red", "shape": "circle"}
 print(f"What Qwen did on the {HYPOTHESES[1]!r} unit:")
 for row, label in zip(planted_histories[1], label_calls(planted_histories[1], (red_circle_call,))):
-    print(f"  {label:>8}: {format_record(row)}")
+    print(f"  {label:>8}: {format_record(row).removeprefix('rejected ')}")
 table = []
 for h, name in enumerate(HYPOTHESES):
     labels = label_calls(planted_histories[h], (red_circle_call,))
@@ -1365,29 +1361,28 @@ Now Qwen gets a menu of edits for each of the 59 latents: the contexts of the gr
 # ! FILTERS: []
 # ! TAGS: [main]
 
-agent_histories, agent_calls, agent_acts = {}, {}, {}
+agent_histories, agent_calls = {}, {}
 briefs = [utils.grid_brief(g.probe) for g in grids]
 known = ({"tool": "activation", "context": "A", "word": "1"},)
 
 
-def run_on_grids(name, acts, repair=None, budget=BUDGET):
-    """Run the agent on every latent, which answers with `acts`, and keep the first six cells it got an answer for."""
-    tools = [utils.grid_tool(g.probe, a) for g, a in zip(grids, acts)]
+def run_on_grids(name, repair=None, budget=BUDGET):
+    """Run the agent on every latent, and keep the first six cells for which it got an answer."""
+    tools = [utils.grid_tool(g.probe, g.probe.acts) for g in grids]
     if repair is not None:
-        tools = [repair(tool, *a.shape) for tool, a in zip(tools, acts)]
+        tools = [repair(tool, *g.probe.acts.shape) for tool, g in zip(tools, grids)]
     agent_histories[name] = run_llm_agents(propose, briefs, tools, budget)
     agent_calls[name] = [[row["cell"] for row in history if "error" not in row][:BUDGET] for history in agent_histories[name]]
-    agent_acts[name] = acts
 
 
 def print_trace(name, example):
     history = agent_histories[name][example]
     print(f"{name} on latent {grids[example].latent}:")
     for row, label in zip(history, label_calls(history, known)):
-        print(f"  {label:>8}: {format_record(row)}")
+        print(f"  {label:>8}: {format_record(row).removeprefix('rejected ')}")
 
 
-run_on_grids("Qwen", [g.probe.acts for g in grids])
+run_on_grids("Qwen")
 for example in [0, 47]:
     print_trace("Qwen", example)
 labels = [label for history in agent_histories["Qwen"] for label in label_calls(history, known)]
@@ -1500,8 +1495,7 @@ The last panel shows six random edits per latent, for comparison. We use two col
 # ! FILTERS: []
 # ! TAGS: [main]
 
-run_on_grids("Qwen, repaired", [g.probe.acts for g in grids], repair_tool, budget=2 * BUDGET)
-run_on_grids("Qwen, repaired, shuffled answers", [utils.shuffled_acts(g.probe, j) for j, g in enumerate(grids)], repair_tool, budget=2 * BUDGET)
+run_on_grids("Qwen, repaired", repair_tool, budget=2 * BUDGET)
 
 
 COLOR_OF = {"new": "#2a6f97", "new, in an excerpt's context": "#7fb069", "repeated": "#f2a541", "rejected": "#222222"}
@@ -1535,8 +1529,9 @@ names = ["new: a word after “He wrote the word”", "new: a word after an exce
 fig.legend([plt.Rectangle((0, 0), 1, 1, color=color) for color in COLOR_OF.values()], names, loc="outside upper center", ncols=2)
 plt.show()
 for name, calls in agent_calls.items():
-    distinct = [len(set(c) - {0}) for c in calls]
-    print(f"{name:>32}: {np.mean(distinct):.1f} different experiments per latent, all six on {np.mean(np.array(distinct) == BUDGET):.0%} of the latents")
+    distinct = [set(c) - {0} for c in calls]
+    last_row = [cell >= g.probe.n_excerpt_contexts * len(g.probe.words) for g, cells in zip(grids, distinct) for cell in cells]
+    print(f"{name:>14}: {np.mean([len(cells) for cells in distinct]):.1f} different experiments per latent, {np.mean(last_row):.0%} of them after “He wrote the word”")
 print_trace("Qwen, repaired", 0)
 
 # ! CELL TYPE: markdown
@@ -1605,9 +1600,9 @@ r'''
 > You should spend up to 10-15 minutes on this exercise.
 > ```
 
-`calls` is the list of probe cells that a source ran, in order. It may contain `None` for a call that was rejected. Everyone starts knowing that cell 0 (the strongest excerpt) fired.
+`calls` is the list of probe cells that a source ran, in order. Everyone starts knowing that cell 0 (the strongest excerpt) fired.
 
-1. Collect `observed`: cell 0 with the value 1, and every call with its response `fired[cell]`. Rejected calls add nothing, and a repeated call is still one observation.
+1. Collect `observed`: cell 0 with the value 1, and every call with its response `fired[cell]`. A repeated call is still one observation.
 2. Weigh the nine explanations with `hypothesis_weights(predictions, observed, sigma)`.
 3. The reader's prediction for each test sentence is the weighted average of what the explanations predict for it, `test_predictions`.
 4. Return the mean squared difference between that prediction and `test_fired` (1 if the latent fired on the test sentence, 0 if it didn't).
@@ -1623,7 +1618,7 @@ def held_out_error(predictions, fired, calls, test_predictions, test_fired, sigm
     # raise NotImplementedError()
     # END EXERCISE
     # SOLUTION
-    observed = {0: 1.0, **{cell: fired[cell] for cell in calls if cell is not None}}
+    observed = {0: 1.0, **{cell: fired[cell] for cell in calls}}
     belief = hypothesis_weights(predictions, observed, sigma) @ test_predictions
     return float(((belief - test_fired) ** 2).mean())
     # END SOLUTION
@@ -1711,13 +1706,14 @@ Take the difference first and resample that one vector. Resampling `a` and `b` s
 r'''
 ## Same budget, same reader, three kinds of test
 
-Every source starts from the strongest excerpt and gets 6 more observations:
+Every source starts from the strongest excerpt and may add 6 more observations (Qwen's repeats and refused calls add nothing):
 
 - **more top excerpts**: excerpts 2 to 7. This is the kind of evidence [7.2]'s explainer sees;
 - **Qwen** and **Qwen, repaired**: the calls you have just mapped;
-- **random edits**: 6 cells of the grid at random, averaged over 20 draws. The agent has to beat this to show that it *chooses* well;
+- **random edits**: 6 cells of the grid at random, averaged over 20 draws. An agent has to beat this to show that it *chooses* well;
+- **random, last row**: the same, but only words after `"He wrote the word"`, which is where Qwen ran nearly all of its experiments;
 - **your controller**: `run_controller` from Part 2. Real latents follow none of the nine rules exactly, so it runs with `sigma = 0.7`: one surprising response makes an explanation less likely, and doesn't kill it;
-- **shuffled answers**, as a control: the same policies, but the latent's own responses are dealt out to the wrong cells. There are as many hits as before, so only their place in the grid is wrong.
+- **shuffled answers**, a control for the last two agents: the same calls, but the latent's own responses are dealt out to the wrong cells of the grid. There are as many hits as before, and only their place is wrong.
 
 The test sentences come from a second grid for each latent, made of its excerpts 8 to 13 and of other unrelated words and contexts. We removed every sentence that is also in the probe grid. That leaves three kinds:
 
@@ -1784,24 +1780,33 @@ def baseline_errors(**settings):
     }
 
 
-def shuffled_controller_errors(grid, seeds=20):
-    shuffles = [utils.shuffled_acts(grid.probe, seed) for seed in range(seeds)]
-    return np.mean([errors(grid, controller_calls(grid, acts), acts) for acts in shuffles], axis=0)
+def last_row_calls(grid, seed, budget=BUDGET):
+    """Random words after the unrelated context."""
+    cells = np.arange(grid.probe.n_excerpt_contexts * len(grid.probe.words), grid.probe.acts.size)
+    return np.random.default_rng(seed).permutation(cells)[:budget].tolist()
+
+
+def shuffled_errors(grid, calls, seeds=20):
+    """Errors after the same calls, when the latent's responses are dealt out to the wrong cells."""
+    return np.mean([errors(grid, calls, utils.shuffled_acts(grid.probe, seed)) for seed in range(seeds)], axis=0)
 
 
 scores = baseline_errors()
 for name, calls in agent_calls.items():
-    scores[name] = np.array([errors(g, c, a) for g, c, a in zip(grids, calls, agent_acts[name])])
-scores["controller, shuffled answers"] = np.array([shuffled_controller_errors(g) for g in grids])
+    scores[name] = np.array([errors(g, c) for g, c in zip(grids, calls)])
+scores["random, last row"] = np.array([np.mean([errors(g, last_row_calls(g, seed)) for seed in range(20)], axis=0) for g in grids])
+scores["Qwen, shuffled answers"] = np.array([shuffled_errors(g, c) for g, c in zip(grids, agent_calls["Qwen, repaired"])])
+scores["controller, shuffled answers"] = np.array([shuffled_errors(g, controller_calls(g, g.probe.acts)) for g in grids])
 
 STYLE = {
     "one excerpt": ("black", "o"),
     "more top excerpts": ("#c8553d", "^"),
     "Qwen": ("#f2a541", "s"),
     "Qwen, repaired": ("#7a5195", "s"),
+    "random, last row": ("#888888", "d"),
     "random edits": ("#888888", "D"),
     "your controller": ("#2a6f97", "o"),
-    "Qwen, repaired, shuffled answers": ("#7a5195", "s"),
+    "Qwen, shuffled answers": ("#7a5195", "s"),
     "controller, shuffled answers": ("#2a6f97", "o"),
 }
 fig, axes = plt.subplots(1, 3, figsize=(13, 4.2), sharey=True, sharex=True, layout="constrained")
@@ -1835,7 +1840,16 @@ r'''
 <details>
 <summary>Help - how should I interpret this figure?</summary>
 
-{{SPLIT_READING}}
+**Left: the next top excerpts.** If this were your only test, you'd never run an experiment. Six more top excerpts bring the error from 0.271 down to 0.066, and nothing else comes close (your controller: 0.123). A reader that has
+seen seven excerpts fire expects the next ones to fire, and they do.
+
+**Middle and right: edits and unrelated sentences.** The same six excerpts now make the reader *worse* than no further evidence at all: 0.245 becomes 0.358, and 0.107 becomes 0.213. They all said "yes", so they could never tell
+the reader where the latent stops firing, and its belief slid towards "any word after any context".
+
+So there is no best evidence as such. If you want an explanation that recognises a latent's next top excerpt, show the reader top excerpts. If you want it to say what happens when a sentence is changed, run experiments. An average
+over all test sentences hides this choice: only 10% of ours are top excerpts, and with other proportions the winner changes.
+
+**Hollow markers.** With shuffled answers the same experiments are worse than none (0.239 for your controller, against 0.188). It's the answers that help, not the asking.
 
 </details>
 '''
@@ -1857,13 +1871,18 @@ def compare(a, b, scores, part=0):
     print(f"{a} - {b}, {['all test sentences', *KINDS][part]}: {mean:+.3f}  [{low:+.3f}, {high:+.3f}]")
 
 
+# the repaired agent had up to 12 replies; this is what it knew after its first 6
+first_replies = [[row["cell"] for row in history[:BUDGET] if "error" not in row] for history in agent_histories["Qwen, repaired"]]
+scores["Qwen, repaired (6 replies)"] = np.array([errors(g, c) for g, c in zip(grids, first_replies)])
+
 print("difference in error, 95% interval over latents (negative = the first is better)")
 compare("more top excerpts", "one excerpt", scores, part=1)
 compare("more top excerpts", "one excerpt", scores, part=2)
 compare("Qwen, repaired", "Qwen", scores)
+compare("Qwen, repaired (6 replies)", "Qwen", scores)
 compare("Qwen, repaired", "random edits", scores)
-compare("Qwen, repaired", "one excerpt", scores)
-compare("Qwen, repaired", "Qwen, repaired, shuffled answers", scores)
+compare("Qwen, repaired", "random, last row", scores)
+compare("Qwen, repaired", "Qwen, shuffled answers", scores)
 compare("your controller", "random edits", scores)
 for settings in ({"sigma": 1.5}, {"threshold": 0.5}, {"threshold": 5.0}):
     changed = baseline_errors(**settings)
@@ -1877,7 +1896,12 @@ for settings in ({"sigma": 1.5}, {"threshold": 0.5}, {"threshold": 5.0}):
 # ! TAGS: []
 
 r'''
-{{EXPECTED_DIFFERENCES}}
+<details>
+<summary>Click to see the expected output</summary>
+
+<pre style="white-space:pre-wrap">FILL_DIFFERENCES</pre>
+
+</details>
 
 <details>
 <summary>Help - what do these intervals say?</summary>
@@ -1931,12 +1955,21 @@ def explanation_messages(evidence: list[tuple[str, float]]) -> list[dict[str, st
     # SOLUTION
     system = (
         "You are an interpretability researcher. You see short texts and how strongly one feature of a language model "
-        "fires on the LAST word of each text, from 0 to 10. Explain what the feature responds to: name the words it "
-        "needs, and the context it needs if the word alone is not enough. A 0 means that the feature did not fire, so "
-        "your explanation must not cover that text. Answer with one phrase of at most 20 words."
+        "fires on the LAST word of each text, from 0 to 10. Say in one short phrase what the feature responds to. "
+        "If the same word gives 0 in another context, name the context it needs. "
+        "A 0 means that the feature did not fire, so your phrase must not cover that text."
     )
-    log = "\n".join(f"{sentence!r} -> {activation:.1f}" for sentence, activation in evidence)
-    return [{"role": "system", "content": system}, {"role": "user", "content": log}]
+    red = [("The door was painted red", 9.0), ("My sister bought a red", 7.5), ("He wrote the word red", 8.1), ("The door was painted table", 0.0)]
+    year = [("We wish you a happy new year", 9.4), ("They met in the new year", 6.8), ("He wrote the word year", 0.0), ("We wish you a happy new table", 0.0)]
+    solved = [(red, 'the word "red", in any context'), (year, 'the word "year" after "new"')]
+
+    def log(pairs):
+        return "\n".join(f"{sentence!r} -> {activation:.1f}" for sentence, activation in pairs)
+
+    messages = [{"role": "system", "content": system}]
+    for example, answer in solved:
+        messages += [{"role": "user", "content": log(example)}, {"role": "assistant", "content": answer}]
+    return messages + [{"role": "user", "content": log(evidence)}]
     # END SOLUTION
 
 
@@ -1950,8 +1983,8 @@ if MAIN:
 # ! TAGS: []
 
 r'''
-We write one explanation per latent from each source of evidence. The explainer, the prompt and the first excerpt are the same, and only the other six observations differ. Two more rows put the numbers in context: **[7.2]'s
-explainer**, which reads 10 top excerpts of 24 tokens with the activation of every token marked, and the explanation of **another latent** as a control.
+We write one explanation per latent from each source of evidence. The explainer, the prompt and the first excerpt are the same, and only the other observations differ (at most six). Two more rows put the numbers in context:
+**[7.2]'s explainer**, which reads 10 top excerpts of 24 tokens with the activation of every token marked, and the explanation of **another latent** as a control.
 
 [7.2]'s simulator then reads each explanation and predicts activations, and we correlate them with the real ones, in two ways:
 
@@ -1966,14 +1999,13 @@ explainer**, which reads 10 top excerpts of 24 tokens with the activation of eve
 # ! TAGS: [main]
 
 def evidence_lines(grid, calls):
-    """The (sentence, activation) pairs behind a list of calls, starting with the strongest excerpt; repeats and rejections add nothing."""
-    cells = dict.fromkeys([0] + [cell for cell in calls if cell is not None])
+    """The (sentence, activation) pairs behind a list of calls, starting with the strongest excerpt; a repeated call adds nothing."""
+    cells = dict.fromkeys([0, *calls])
     acts = grid.probe.acts.ravel()
     return [("".join(grid.probe.tokens[cell]).replace("\n", "↵"), float(acts[cell])) for cell in cells]
 
 
 sources = {
-    "one excerpt": [[] for _ in grids],
     "more top excerpts": [g.probe.excerpt_cells[1 : BUDGET + 1] for g in grids],
     "Qwen, repaired": agent_calls["Qwen, repaired"],
     "random edits": [random_calls(g, seed=0) for g in grids],
@@ -2038,7 +2070,12 @@ for part, score in enumerate(["usual score", "edit score"]):
 # ! TAGS: []
 
 r'''
-{{EXPECTED_EXPLANATIONS}}
+<details>
+<summary>Click to see the expected output</summary>
+
+<pre style="white-space:pre-wrap">FILL_EXPLANATIONS</pre>
+
+</details>
 
 <details>
 <summary>Help - how should I interpret these scores?</summary>
@@ -2232,7 +2269,7 @@ latent, on the first 32 latents of the lesson, and there is no repair. The promp
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| below 5% | 5% to 20% | 20% to 40% | 40% to 60% | 60% or more |
+| below 5% | 5% to 15% | 15% to 30% | 30% to 50% | 50% or more |
 
 **On the edges:** each interval includes its lower edge, so a result that lands exactly on an edge belongs to the interval above it.
 '''
@@ -2292,12 +2329,10 @@ r'''
 
 **c, 2 experiments** (1 point).
 
-Only three of the nine explanations predict that a red star fires: `red thing`, `warm thing` and `any thing`. The other six name circles or round shapes. An orange object separates the first from the other two, and a green one
-separates those.
+Only three of the nine explanations predict that a red star fires: `red thing`, `warm thing` and `any thing`. The orange circle separates the first from the other two, and then the green circle separates those.
 
-No experiment can do it in one step on purpose: three explanations are left, and an answer is only yes or no. (A green object would have settled it here, because only `any thing` predicts a yes. But the controller doesn't know the
-truth, both splits have the same disagreement, and the orange circle comes first in the list.) If you chose d, you took over the number from the red-circle start. The first observation did more work here: a red star rules out six
-explanations, and a red circle none.
+No experiment is sure to settle three explanations in one step, since the answer is only yes or no. (A green object would have done it here, but the controller doesn't know that. Both splits are tied, and the orange circle comes
+first in the list.) If you chose d, you took over the number from the red-circle start. A red star rules out six explanations, and a red circle none.
 
 </details>
 
@@ -2306,11 +2341,11 @@ explanations, and a red circle none.
 
 **a, only 2 of 9** (2 points): `red round shape` and `red thing`.
 
-The four objects with the largest disagreement are the orange octagon, the red octagon, the red square and the red triangle. Each one is a good *first* experiment. Together they're a bad set, because they ask nearly the same
-thing: the red square and the red triangle always give the same answer, and no object outside red and orange is among them.
+The four objects are the orange octagon, the red octagon, the red square and the red triangle. Each one is a good *first* experiment. Together they're a bad set: the red square and the red triangle always give the same answer, and
+no object outside red and orange is among them.
 
-Disagreement is measured against what you believe now, and after one answer you believe something else. That is why `run_controller` computes the weights again in every round, and it's what you give up when an agent plans all of
-its experiments in advance. If you chose e, you expected four good questions to be worth four good questions in any order.
+Disagreement is measured against what you believe now, and after one answer you believe something else. That's what you give up when an agent plans all of its experiments in advance. If you chose e, you expected four good
+questions to be worth four good questions in any order.
 
 </details>
 
@@ -2319,10 +2354,8 @@ its experiments in advance. If you chose e, you expected four good questions to 
 
 **c, 0.187** (2 points). After the three excerpts the error is 0.235, and the three experiments bring it back to where it started (0.188).
 
-The excerpts moved the reader's belief towards the broad explanations. The experiments have to undo that before they can add anything, and half the budget is gone. The full budget of experiments ends at 0.143.
-
-If you chose b, you expected three experiments to end up near the full six. If you chose d or e, you expected that the excerpts can't be undone. They can, since the narrow explanations only lost weight and weren't crossed out
-(`sigma` is 0.7).
+The excerpts moved the reader's belief towards the broad explanations, and the experiments have to undo that first. If you chose b, you expected three experiments to end up near the full six (0.143). If you chose d or e, you
+expected that the excerpts can't be undone. They can, since the narrow explanations only lost weight and weren't crossed out (`sigma` is 0.7).
 
 </details>
 
@@ -2331,10 +2364,8 @@ If you chose b, you expected three experiments to end up near the full six. If y
 
 **d, 55%** of the cells (3 points), for 55 layer-2 latents that pass the positive control. At layer 8 it was 28%.
 
-At layer 2 the residual stream has been through two blocks and is still mostly about the current token, so for more latents the word is enough. By layer 8, attention has mixed in the context, and a word usually has to come in the
-right place.
-
-If you chose c, you expected the depth to make no difference. If you chose e, you took the early layers for a lookup table of tokens. Nearly half of these cells already need something from the context.
+At layer 2 the residual stream has been through two blocks and is still mostly about the current token, so for more latents the word is enough. By layer 8, attention has mixed in the context. If you chose c, you expected the depth
+to make no difference. If you chose e, you took the early layers for a lookup table of tokens, but nearly half of these cells already need something from the context.
 
 </details>
 
@@ -2358,7 +2389,7 @@ The cell below runs every quiz question and checks the written key against the r
 # ! FILTERS: []
 # ! TAGS: [main]
 
-QUIZ_EDGES = {"Q1": [1, 2, 3, 4], "Q2": [3, 5, 7, 9], "Q3": [0.13, 0.16, 0.21, 0.24], "Q4": [0.1, 0.22, 0.4, 0.7], "Q5": [0.05, 0.2, 0.4, 0.6]}
+QUIZ_EDGES = {"Q1": [1, 2, 3, 4], "Q2": [3, 5, 7, 9], "Q3": [0.13, 0.16, 0.21, 0.24], "Q4": [0.1, 0.22, 0.4, 0.7], "Q5": [0.05, 0.15, 0.3, 0.5]}
 quiz_values = {}
 
 # Q1: the first observation is a red star
@@ -2481,19 +2512,16 @@ r'''
 r'''
 ## Open questions
 
-- **A bigger experimenter.** Load `Qwen/Qwen3-4B` instead of the 1.7B model (it needs about 8 GB more) and redraw the two maps of Part 3. Does it still need the repair? Are its experiments better than random edits?
+- **A bigger experimenter.** Load `Qwen/Qwen3-4B` instead of the 1.7B model (it needs about 8 GB more) and redraw the maps of Part 3. Does it still need the repair? Does it leave the last row of the menu?
 - **A better menu.** Your controller could only pick among nine explanations that we wrote. Let Qwen propose explanations as sentences, predict each cell with [7.2]'s simulator, and hand that table to `run_controller`. Which part
   becomes the bottleneck?
-- **When to stop.** With `sigma = 0.7` the controller rarely stops early. Can you find a stopping rule that saves half the calls and keeps the error?
-- **Negatives for free.** Six more excerpts push the reader towards "fires on everything" because nearly all of them fire. How many random corpus sentences, on which nothing happens, would you have to mix in to undo that, and why
-  is `"this context" + " table"` worth more than a random sentence?
+- **Negatives for free.** Six more excerpts push the reader towards "fires on everything", because nearly all of them fire. How many random corpus sentences, on which nothing happens, would you have to mix in to undo that?
 
 ## What this lesson doesn't show
 
 - **One small agent.** MAIA and OpenMAIA use much larger multimodal models on image models, with tools that generate and edit pictures. A 1.7B text model with a menu says little about how good they are.
-- **An error that depends on the nine explanations.** The reader can only believe mixtures of nine rules about words and contexts. A latent that responds to, say, the length of the sentence has a high error whatever the evidence.
+- **An error that depends on the nine explanations.** The reader can only believe mixtures of nine rules about words and contexts. A latent that responds to the length of the sentence has a high error whatever the evidence.
 - **Edited sentences are unusual sentences.** `"He wrote the word" + "ber"` is not something GPT-2 has often read. A latent that is silent there may still respond to that word in a natural context we didn't try.
-- **Latents we left out.** The positive control removed the latents that don't respond to a short sentence. For those, this approach says nothing.
 
 ## Further reading
 

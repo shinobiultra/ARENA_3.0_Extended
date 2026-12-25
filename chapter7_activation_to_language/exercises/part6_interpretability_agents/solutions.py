@@ -376,7 +376,7 @@ if MAIN:
     
     
     def propose(chats):
-        return verbalizers_utils.generate_chat(qwen_tokenizer, qwen, chats, max_new_tokens=160)
+        return verbalizers_utils.generate_chat(qwen_tokenizer, qwen, chats, max_new_tokens=160, batch_size=32)
     
     
     PLANTED_BRIEF = (
@@ -414,7 +414,7 @@ if MAIN:
     red_circle_call = {"tool": "activation", "color": "red", "shape": "circle"}
     print(f"What Qwen did on the {HYPOTHESES[1]!r} unit:")
     for row, label in zip(planted_histories[1], label_calls(planted_histories[1], (red_circle_call,))):
-        print(f"  {label:>8}: {format_record(row)}")
+        print(f"  {label:>8}: {format_record(row).removeprefix('rejected ')}")
     table = []
     for h, name in enumerate(HYPOTHESES):
         labels = label_calls(planted_histories[h], (red_circle_call,))
@@ -427,29 +427,28 @@ if MAIN:
 # %%
 
 if MAIN:
-    agent_histories, agent_calls, agent_acts = {}, {}, {}
+    agent_histories, agent_calls = {}, {}
     briefs = [utils.grid_brief(g.probe) for g in grids]
     known = ({"tool": "activation", "context": "A", "word": "1"},)
     
     
-    def run_on_grids(name, acts, repair=None, budget=BUDGET):
-        """Run the agent on every latent, which answers with `acts`, and keep the first six cells it got an answer for."""
-        tools = [utils.grid_tool(g.probe, a) for g, a in zip(grids, acts)]
+    def run_on_grids(name, repair=None, budget=BUDGET):
+        """Run the agent on every latent, and keep the first six cells for which it got an answer."""
+        tools = [utils.grid_tool(g.probe, g.probe.acts) for g in grids]
         if repair is not None:
-            tools = [repair(tool, *a.shape) for tool, a in zip(tools, acts)]
+            tools = [repair(tool, *g.probe.acts.shape) for tool, g in zip(tools, grids)]
         agent_histories[name] = run_llm_agents(propose, briefs, tools, budget)
         agent_calls[name] = [[row["cell"] for row in history if "error" not in row][:BUDGET] for history in agent_histories[name]]
-        agent_acts[name] = acts
     
     
     def print_trace(name, example):
         history = agent_histories[name][example]
         print(f"{name} on latent {grids[example].latent}:")
         for row, label in zip(history, label_calls(history, known)):
-            print(f"  {label:>8}: {format_record(row)}")
+            print(f"  {label:>8}: {format_record(row).removeprefix('rejected ')}")
     
     
-    run_on_grids("Qwen", [g.probe.acts for g in grids])
+    run_on_grids("Qwen")
     for example in [0, 47]:
         print_trace("Qwen", example)
     labels = [label for history in agent_histories["Qwen"] for label in label_calls(history, known)]
@@ -483,8 +482,7 @@ if MAIN:
 # %%
 
 if MAIN:
-    run_on_grids("Qwen, repaired", [g.probe.acts for g in grids], repair_tool, budget=2 * BUDGET)
-    run_on_grids("Qwen, repaired, shuffled answers", [utils.shuffled_acts(g.probe, j) for j, g in enumerate(grids)], repair_tool, budget=2 * BUDGET)
+    run_on_grids("Qwen, repaired", repair_tool, budget=2 * BUDGET)
     
     
     COLOR_OF = {"new": "#2a6f97", "new, in an excerpt's context": "#7fb069", "repeated": "#f2a541", "rejected": "#222222"}
@@ -518,15 +516,16 @@ if MAIN:
     fig.legend([plt.Rectangle((0, 0), 1, 1, color=color) for color in COLOR_OF.values()], names, loc="outside upper center", ncols=2)
     plt.show()
     for name, calls in agent_calls.items():
-        distinct = [len(set(c) - {0}) for c in calls]
-        print(f"{name:>32}: {np.mean(distinct):.1f} different experiments per latent, all six on {np.mean(np.array(distinct) == BUDGET):.0%} of the latents")
+        distinct = [set(c) - {0} for c in calls]
+        last_row = [cell >= g.probe.n_excerpt_contexts * len(g.probe.words) for g, cells in zip(grids, distinct) for cell in cells]
+        print(f"{name:>14}: {np.mean([len(cells) for cells in distinct]):.1f} different experiments per latent, {np.mean(last_row):.0%} of them after “He wrote the word”")
     print_trace("Qwen, repaired", 0)
 
 # %%
 
 def held_out_error(predictions, fired, calls, test_predictions, test_fired, sigma) -> float:
     """Mean squared error on the test sentences of a reader that has seen cell 0 and `calls`."""
-    observed = {0: 1.0, **{cell: fired[cell] for cell in calls if cell is not None}}
+    observed = {0: 1.0, **{cell: fired[cell] for cell in calls}}
     belief = hypothesis_weights(predictions, observed, sigma) @ test_predictions
     return float(((belief - test_fired) ** 2).mean())
 
@@ -602,24 +601,33 @@ if MAIN:
         }
     
     
-    def shuffled_controller_errors(grid, seeds=20):
-        shuffles = [utils.shuffled_acts(grid.probe, seed) for seed in range(seeds)]
-        return np.mean([errors(grid, controller_calls(grid, acts), acts) for acts in shuffles], axis=0)
+    def last_row_calls(grid, seed, budget=BUDGET):
+        """Random words after the unrelated context."""
+        cells = np.arange(grid.probe.n_excerpt_contexts * len(grid.probe.words), grid.probe.acts.size)
+        return np.random.default_rng(seed).permutation(cells)[:budget].tolist()
+    
+    
+    def shuffled_errors(grid, calls, seeds=20):
+        """Errors after the same calls, when the latent's responses are dealt out to the wrong cells."""
+        return np.mean([errors(grid, calls, utils.shuffled_acts(grid.probe, seed)) for seed in range(seeds)], axis=0)
     
     
     scores = baseline_errors()
     for name, calls in agent_calls.items():
-        scores[name] = np.array([errors(g, c, a) for g, c, a in zip(grids, calls, agent_acts[name])])
-    scores["controller, shuffled answers"] = np.array([shuffled_controller_errors(g) for g in grids])
+        scores[name] = np.array([errors(g, c) for g, c in zip(grids, calls)])
+    scores["random, last row"] = np.array([np.mean([errors(g, last_row_calls(g, seed)) for seed in range(20)], axis=0) for g in grids])
+    scores["Qwen, shuffled answers"] = np.array([shuffled_errors(g, c) for g, c in zip(grids, agent_calls["Qwen, repaired"])])
+    scores["controller, shuffled answers"] = np.array([shuffled_errors(g, controller_calls(g, g.probe.acts)) for g in grids])
     
     STYLE = {
         "one excerpt": ("black", "o"),
         "more top excerpts": ("#c8553d", "^"),
         "Qwen": ("#f2a541", "s"),
         "Qwen, repaired": ("#7a5195", "s"),
+        "random, last row": ("#888888", "d"),
         "random edits": ("#888888", "D"),
         "your controller": ("#2a6f97", "o"),
-        "Qwen, repaired, shuffled answers": ("#7a5195", "s"),
+        "Qwen, shuffled answers": ("#7a5195", "s"),
         "controller, shuffled answers": ("#2a6f97", "o"),
     }
     fig, axes = plt.subplots(1, 3, figsize=(13, 4.2), sharey=True, sharex=True, layout="constrained")
@@ -645,13 +653,18 @@ if MAIN:
         print(f"{a} - {b}, {['all test sentences', *KINDS][part]}: {mean:+.3f}  [{low:+.3f}, {high:+.3f}]")
     
     
+    # the repaired agent had up to 12 replies; this is what it knew after its first 6
+    first_replies = [[row["cell"] for row in history[:BUDGET] if "error" not in row] for history in agent_histories["Qwen, repaired"]]
+    scores["Qwen, repaired (6 replies)"] = np.array([errors(g, c) for g, c in zip(grids, first_replies)])
+    
     print("difference in error, 95% interval over latents (negative = the first is better)")
     compare("more top excerpts", "one excerpt", scores, part=1)
     compare("more top excerpts", "one excerpt", scores, part=2)
     compare("Qwen, repaired", "Qwen", scores)
+    compare("Qwen, repaired (6 replies)", "Qwen", scores)
     compare("Qwen, repaired", "random edits", scores)
-    compare("Qwen, repaired", "one excerpt", scores)
-    compare("Qwen, repaired", "Qwen, repaired, shuffled answers", scores)
+    compare("Qwen, repaired", "random, last row", scores)
+    compare("Qwen, repaired", "Qwen, shuffled answers", scores)
     compare("your controller", "random edits", scores)
     for settings in ({"sigma": 1.5}, {"threshold": 0.5}, {"threshold": 5.0}):
         changed = baseline_errors(**settings)
@@ -666,12 +679,21 @@ def explanation_messages(evidence: list[tuple[str, float]]) -> list[dict[str, st
     """The chat that asks a language model to explain a latent from sentences and the activation on their last word."""
     system = (
         "You are an interpretability researcher. You see short texts and how strongly one feature of a language model "
-        "fires on the LAST word of each text, from 0 to 10. Explain what the feature responds to: name the words it "
-        "needs, and the context it needs if the word alone is not enough. A 0 means that the feature did not fire, so "
-        "your explanation must not cover that text. Answer with one phrase of at most 20 words."
+        "fires on the LAST word of each text, from 0 to 10. Say in one short phrase what the feature responds to. "
+        "If the same word gives 0 in another context, name the context it needs. "
+        "A 0 means that the feature did not fire, so your phrase must not cover that text."
     )
-    log = "\n".join(f"{sentence!r} -> {activation:.1f}" for sentence, activation in evidence)
-    return [{"role": "system", "content": system}, {"role": "user", "content": log}]
+    red = [("The door was painted red", 9.0), ("My sister bought a red", 7.5), ("He wrote the word red", 8.1), ("The door was painted table", 0.0)]
+    year = [("We wish you a happy new year", 9.4), ("They met in the new year", 6.8), ("He wrote the word year", 0.0), ("We wish you a happy new table", 0.0)]
+    solved = [(red, 'the word "red", in any context'), (year, 'the word "year" after "new"')]
+
+    def log(pairs):
+        return "\n".join(f"{sentence!r} -> {activation:.1f}" for sentence, activation in pairs)
+
+    messages = [{"role": "system", "content": system}]
+    for example, answer in solved:
+        messages += [{"role": "user", "content": log(example)}, {"role": "assistant", "content": answer}]
+    return messages + [{"role": "user", "content": log(evidence)}]
 
 
 if MAIN:
@@ -681,14 +703,13 @@ if MAIN:
 
 if MAIN:
     def evidence_lines(grid, calls):
-        """The (sentence, activation) pairs behind a list of calls, starting with the strongest excerpt; repeats and rejections add nothing."""
-        cells = dict.fromkeys([0] + [cell for cell in calls if cell is not None])
+        """The (sentence, activation) pairs behind a list of calls, starting with the strongest excerpt; a repeated call adds nothing."""
+        cells = dict.fromkeys([0, *calls])
         acts = grid.probe.acts.ravel()
         return [("".join(grid.probe.tokens[cell]).replace("\n", "↵"), float(acts[cell])) for cell in cells]
     
     
     sources = {
-        "one excerpt": [[] for _ in grids],
         "more top excerpts": [g.probe.excerpt_cells[1 : BUDGET + 1] for g in grids],
         "Qwen, repaired": agent_calls["Qwen, repaired"],
         "random edits": [random_calls(g, seed=0) for g in grids],
@@ -806,7 +827,7 @@ quiz.score(my_answers)
 # %%
 
 if MAIN:
-    QUIZ_EDGES = {"Q1": [1, 2, 3, 4], "Q2": [3, 5, 7, 9], "Q3": [0.13, 0.16, 0.21, 0.24], "Q4": [0.1, 0.22, 0.4, 0.7], "Q5": [0.05, 0.2, 0.4, 0.6]}
+    QUIZ_EDGES = {"Q1": [1, 2, 3, 4], "Q2": [3, 5, 7, 9], "Q3": [0.13, 0.16, 0.21, 0.24], "Q4": [0.1, 0.22, 0.4, 0.7], "Q5": [0.05, 0.15, 0.3, 0.5]}
     quiz_values = {}
     
     # Q1: the first observation is a red star

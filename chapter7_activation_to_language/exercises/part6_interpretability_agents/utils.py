@@ -327,8 +327,9 @@ class RememberingTokenizer:
 
 @t.inference_mode()
 def simulate_activations(tokenizer, llm, requests: list[tuple[str, list[str]]], batch_size: int = 32) -> list[t.Tensor]:
-    """The same numbers as [7.2]'s `simulate_activations`. All prompts start with the same instructions and worked
-    example, so the model reads that part once, and every batch continues from there."""
+    """[7.2]'s `simulate_activations`, faster: all prompts start with the same instructions and worked example, so the
+    model reads that part once, and every batch continues from there. (In bfloat16, a cached prefix rounds a little
+    differently, so single predictions can differ from [7.2]'s.)"""
     from transformers import DynamicCache
 
     import part2_feature_verbalizers.solutions as v

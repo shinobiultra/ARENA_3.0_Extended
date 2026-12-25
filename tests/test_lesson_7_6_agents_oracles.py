@@ -274,7 +274,7 @@ def views_from_the_last_unrelated_word(grid):
 
 def error_of_the_best_hypothesis(predictions, fired, calls, test_predictions, test_fired, sigma):
     """Wrong: commits to one hypothesis instead of averaging over what it still believes."""
-    observed = {0: 1.0, **{cell: fired[cell] for cell in calls if cell is not None}}
+    observed = {0: 1.0, **{cell: fired[cell] for cell in calls}}
     best = lesson["hypothesis_weights"](predictions, observed, sigma).argmax()
     return float(((test_predictions[best] - test_fired) ** 2).mean())
 
@@ -286,7 +286,7 @@ def error_with_a_fixed_sigma(predictions, fired, calls, test_predictions, test_f
 
 def error_counting_repeats(predictions, fired, calls, test_predictions, test_fired, sigma):
     """Wrong: a repeated call is counted as a second observation."""
-    cells = [0] + [cell for cell in calls if cell is not None]
+    cells = [0, *calls]
     miss = ((predictions[:, cells] - np.array([1.0] + [fired[cell] for cell in cells[1:]])) ** 2).sum(1)
     weights = np.exp(-(miss - miss.min()) / (2 * sigma**2))
     return float(((weights / weights.sum() @ test_predictions - test_fired) ** 2).mean())
@@ -294,12 +294,12 @@ def error_counting_repeats(predictions, fired, calls, test_predictions, test_fir
 
 def error_without_the_first_excerpt(predictions, fired, calls, test_predictions, test_fired, sigma):
     """Wrong: forgets that everyone knows cell 0."""
-    observed = {cell: fired[cell] for cell in calls if cell is not None}
+    observed = {cell: fired[cell] for cell in calls}
     return float(((lesson["hypothesis_weights"](predictions, observed, sigma) @ test_predictions - test_fired) ** 2).mean())
 
 
 def error_of_the_absolute_kind(predictions, fired, calls, test_predictions, test_fired, sigma):
-    observed = {0: 1.0, **{cell: fired[cell] for cell in calls if cell is not None}}
+    observed = {0: 1.0, **{cell: fired[cell] for cell in calls}}
     return float(np.abs(lesson["hypothesis_weights"](predictions, observed, sigma) @ test_predictions - test_fired).mean())
 
 
