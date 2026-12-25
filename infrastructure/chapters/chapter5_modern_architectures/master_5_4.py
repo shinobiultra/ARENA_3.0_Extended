@@ -2177,7 +2177,7 @@ Don't overstate it, though. A log-prob of -7.62 is far above a uniform guess, bu
 r'''
 ### Try it yourself - shift further, or in one layer only
 
-`TRY_BY` can be 1, 2 or 3. Predict which `k` wins each time. For `TRY_LAYERS`, try a single layer such as `[4]`: is one layer enough to send the model to the wrong token?
+`TRY_BY` can be 1 or 2. Predict which `k` wins each time. For `TRY_LAYERS`, try a single layer such as `[4]`: is one layer enough to send the model to the wrong token?
 '''
 
 # ! CELL TYPE: code
