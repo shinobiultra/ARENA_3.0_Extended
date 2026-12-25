@@ -6,6 +6,9 @@ stage has a few **core** lessons; the rest are **optional**, and you can take th
 
 ## Start here
 
+The optional [research track](../research_track/README.md) lets you follow a question across
+60 active weeks. You can try its first experiment at any stage.
+
 - **New to ARENA?** Start at original ARENA [0.0 Prerequisites](https://learn.arena.education/chapter0_fundamentals/00_prereqs/),
   stage 1 of the route, and follow the stages in order.
 - **Done ARENA chapters 0–1?** Start at 0.6, *How to Know When an Interpretability Result Is Fake*, which is stage 4.
@@ -353,7 +356,7 @@ Core (3 days):
 
 Side trips:
 
-- Alchemy u07 · Not yet released, an optional side trip: [companion list](../ALCHEMY.md)
+- Alchemy u07 · Reinforcement learning, an optional side trip: [companion list](../ALCHEMY.md)
 
 <!-- End of the generated stage table. -->
 
