@@ -1,366 +1,374 @@
-"""Tests for 16.2: brute-force ordering oracles for Shapley and Owen values, all on a CPU in a few seconds."""
-
-from __future__ import annotations
+"""Tests for 16.2: brute-force arrival orders, hand-worked games and an independent regression. CPU, a few seconds."""
 
 import itertools
 import math
-from collections.abc import Callable
+from collections import Counter
+from collections.abc import Callable, Mapping
 
 import numpy as np
 import torch as t
 
-SIX_PLAYER_DIVIDENDS = {
-    frozenset({0}): 0.6,
-    frozenset({1}): -0.2,
-    frozenset({2}): 0.5,
-    frozenset({3}): 0.1,
-    frozenset({4}): 0.4,
-    frozenset({5}): -0.1,
-    frozenset({0, 1, 2}): 1.8,
-    frozenset({3, 4, 5}): -0.9,
+# Four players, empty score 2. By hand: a single, two pairs and a triple, each paid when all its members are present.
+HAND_DIVIDENDS = {
+    frozenset({0}): 1.0,
+    frozenset({3}): -2.0,
+    frozenset({0, 1}): 4.0,
+    frozenset({1, 3}): -1.0,
+    frozenset({1, 2, 3}): 6.0,
 }
+# Shapley shares every dividend equally: 1 + 2, 2 - 0.5 + 2, 2, -2 - 0.5 + 2.
+HAND_SHAPLEY = [3.0, 3.5, 2.0, -0.5]
 
 
-def _solutions():
-    from chapter16_shapley_attribution_baselines.exercises.part2_kernelshap_partitionshap import solutions
-
-    return solutions
-
-
-# ---------------------------------------------------------------------------------------------
-# Independent oracles: nothing below uses the learner's code or the lesson's solutions.
-# ---------------------------------------------------------------------------------------------
-def _coalitions(num_players: int) -> list[frozenset[int]]:
-    return [
-        frozenset(group)
-        for size in range(num_players + 1)
-        for group in itertools.combinations(range(num_players), size)
-    ]
+def _subsets(items) -> list[frozenset[int]]:
+    items = sorted(items)
+    return [frozenset(group) for size in range(len(items) + 1) for group in itertools.combinations(items, size)]
 
 
-def _game(num_players: int, value_fn: Callable[[frozenset[int]], float]) -> dict[frozenset[int], float]:
-    return {coalition: float(value_fn(coalition)) for coalition in _coalitions(num_players)}
+def _game(num_players: int, dividends: Mapping[frozenset[int], float], empty: float = 0.0) -> dict[frozenset[int], float]:
+    return {c: empty + sum(value for term, value in dividends.items() if term <= c) for c in _subsets(range(num_players))}
 
 
-def _dividend_game(num_players: int, dividends: dict, baseline: float = 0.0) -> dict[frozenset[int], float]:
-    return _game(
-        num_players,
-        lambda coalition: baseline + sum(value for term, value in dividends.items() if term <= coalition),
-    )
+def _random_game(num_players: int, seed: int) -> dict[frozenset[int], float]:
+    draws = np.random.default_rng(seed).normal(size=2**num_players)
+    return dict(zip(_subsets(range(num_players)), draws.tolist(), strict=True))
 
 
-def _ordering_credit(values, orderings, num_players: int) -> t.Tensor:
-    credit = t.zeros(num_players, dtype=t.float64)
-    count = 0
-    for ordering in orderings:
-        count += 1
-        before = frozenset()
-        for player in ordering:
-            after = before | {player}
-            credit[player] += values[after] - values[before]
-            before = after
-    return credit / count
-
-
-def _shapley_oracle(values, num_players: int) -> t.Tensor:
-    """Average every player's marginal over all orderings of the players."""
-    return _ordering_credit(values, itertools.permutations(range(num_players)), num_players)
-
-
-def _owen_oracle(values, groups) -> t.Tensor:
-    """Average over the orderings in which each group arrives as one block."""
-
-    def orderings():
-        for group_order in itertools.permutations(range(len(groups))):
-            for within in itertools.product(*(itertools.permutations(groups[i]) for i in group_order)):
-                yield tuple(itertools.chain.from_iterable(within))
-
-    return _ordering_credit(values, orderings(), sum(map(len, groups)))
-
-
-def _constrained_oracle(x, y, w, total) -> np.ndarray:
-    """argmin sum_r w_r (y_r - x_r . phi)^2 subject to sum(phi) = total, by parametrising the constraint away."""
-    n = x.shape[1]
-    basis = np.vstack([np.eye(n - 1), -np.ones(n - 1)])
-    particular = np.full(n, total / n)
-    sqrt_w = np.sqrt(w)
-    theta = np.linalg.lstsq(sqrt_w[:, None] * (x @ basis), sqrt_w * (y - x @ particular), rcond=None)[0]
-    return particular + basis @ theta
+def _credits_in_orders(values: Mapping[frozenset[int], float], num_players: int, groups=None) -> list[float]:
+    """Average what each player adds on arrival, over all orders in which every group arrives as one block."""
+    groups = groups or [(player,) for player in range(num_players)]
+    total, count = [0.0] * num_players, 0
+    for group_order in itertools.permutations(groups):
+        for blocks in itertools.product(*(itertools.permutations(group) for group in group_order)):
+            queue = list(itertools.chain.from_iterable(blocks))
+            count += 1
+            for place, player in enumerate(queue):
+                total[player] += values[frozenset(queue[: place + 1])] - values[frozenset(queue[:place])]
+    return [credit / count for credit in total]
 
 
 def _kernel(size: int, num_players: int) -> float:
     return (num_players - 1) / (math.comb(num_players, size) * size * (num_players - size))
 
 
-def _assert_close(actual, expected, *, msg: str, atol: float = 1e-9) -> None:
-    actual, expected = np.asarray(actual, dtype=np.float64), np.asarray(expected, dtype=np.float64)
-    assert actual.shape == expected.shape, f"{msg}: expected shape {expected.shape}, got {actual.shape}."
-    assert np.allclose(actual, expected, atol=atol, rtol=0), f"{msg}: expected {expected.tolist()}, got {actual.tolist()}."
+def _reference_fit(num_players: int, coalitions, targets, row_weights, total: float) -> np.ndarray:
+    """The constrained weighted fit without a multiplier: write the last credit as total minus the others."""
+    masks = np.array([[float(player in c) for player in range(num_players)] for c in coalitions])
+    root = np.sqrt(np.asarray(row_weights, dtype=float))
+    left = (masks[:, :-1] - masks[:, -1:]) * root[:, None]
+    right = (np.asarray(targets, dtype=float) - total * masks[:, -1]) * root
+    others = np.linalg.lstsq(left, right, rcond=None)[0]
+    return np.append(others, total - others.sum())
 
 
-# ---------------------------------------------------------------------------------------------
-# Part 1: the regression
-# ---------------------------------------------------------------------------------------------
-def test_kernelshap_kernel_weight(kernelshap_kernel_weight: Callable | None = None):
-    kernelshap_kernel_weight = kernelshap_kernel_weight or _solutions().kernelshap_kernel_weight
-    for num_players in (3, 4, 6):
-        for size in range(1, num_players):
-            _assert_close(
-                kernelshap_kernel_weight(size, num_players),
-                _kernel(size, num_players),
-                msg=f"Kernel weight of a size-{size} coalition among {num_players} players",
-                atol=1e-12,
-            )
-    assert kernelshap_kernel_weight(1, 6) > 5 * kernelshap_kernel_weight(3, 6), (
-        "The Shapley kernel is far from uniform: a singleton coalition should weigh much more than a size-3 one."
-    )
-    for bad_size in (0, 6):
-        try:
-            kernelshap_kernel_weight(bad_size, 6)
-        except ValueError:
-            pass
-        else:
-            raise AssertionError("The empty and full coalitions have infinite weight: reject them with a ValueError.")
-    print("All tests in `test_kernelshap_kernel_weight` passed!")
+def _check(actual, expected, what: str, atol: float = 1e-6) -> None:
+    actual, expected = t.as_tensor(actual, dtype=t.float64), t.as_tensor(expected, dtype=t.float64)
+    assert actual.shape == expected.shape, f"{what}: expected shape {tuple(expected.shape)}, got {tuple(actual.shape)}."
+    assert t.allclose(actual, expected, atol=atol, rtol=0), f"{what}: expected {expected.tolist()}, got {actual.tolist()}."
 
 
-def test_kernelshap_regression_rows(kernelshap_regression_rows: Callable | None = None):
-    kernelshap_regression_rows = kernelshap_regression_rows or _solutions().kernelshap_regression_rows
-    values = _dividend_game(3, {frozenset({0}): 1.0, frozenset({1}): -0.5, frozenset({0, 1, 2}): 1.5}, baseline=7.0)
-    x, y, w = kernelshap_regression_rows(values, num_players=3)
-    interior = [c for c in _coalitions(3) if 0 < len(c) < 3]
-    assert tuple(x.shape) == (6, 3) and tuple(y.shape) == (6,) and tuple(w.shape) == (6,), (
-        f"A 3-player table has 6 interior coalitions: expected X (6, 3), y (6,), w (6,); got {tuple(x.shape)}, "
-        f"{tuple(y.shape)}, {tuple(w.shape)}."
-    )
-    for row, coalition in enumerate(interior):
-        assert x[row].tolist() == [float(player in coalition) for player in range(3)], (
-            f"Row {row} of X should be the 0/1 mask of coalition {sorted(coalition)}."
-        )
-        _assert_close(y[row].item(), values[coalition] - 7.0, msg="The target is v(S) - v(empty), not v(S)")
-        _assert_close(w[row].item(), _kernel(len(coalition), 3), msg="Row weight")
-    subset = (frozenset({2}), frozenset({0, 1}))
-    x, y, w = kernelshap_regression_rows(values, num_players=3, coalitions=subset)
-    assert tuple(x.shape) == (2, 3) and x[0].tolist() == [0.0, 0.0, 1.0], (
-        "With `coalitions=`, keep the order given and build rows only for those coalitions."
-    )
-    for bad in (frozenset(), frozenset({0, 1, 2})):
-        try:
-            kernelshap_regression_rows(values, num_players=3, coalitions=(bad,))
-        except ValueError:
-            pass
-        else:
-            raise AssertionError("The empty and full coalitions are constraints, not rows: reject them.")
-    print("All tests in `test_kernelshap_regression_rows` passed!")
+def _raises(function: Callable, *args, **kwargs) -> bool:
+    try:
+        function(*args, **kwargs)
+    except (ValueError, AssertionError):
+        return True
+    return False
 
 
-def test_constrained_weighted_least_squares(constrained_weighted_least_squares: Callable | None = None):
-    constrained_weighted_least_squares = (
-        constrained_weighted_least_squares or _solutions().constrained_weighted_least_squares
-    )
-    rng = np.random.default_rng(0)
-    x = rng.integers(0, 2, size=(12, 4)).astype(np.float64)
-    x[:4] = np.eye(4)
-    y, w, total = rng.normal(size=12), rng.uniform(0.1, 3.0, size=12), 1.7
-    result = constrained_weighted_least_squares(t.tensor(x), t.tensor(y), t.tensor(w), total)
-    assert abs(result.sum().item() - total) < 1e-9, "The fit must satisfy the constraint sum(phi) = total exactly."
-    _assert_close(result.numpy(), _constrained_oracle(x, y, w, total), msg="Constrained weighted least squares")
-    # A rank-deficient design (one row for three players): the minimum-norm solution splits the rest equally.
-    one_row = constrained_weighted_least_squares(
-        t.tensor([[1.0, 0.0, 0.0]], dtype=t.float64),
-        t.tensor([1.0], dtype=t.float64),
-        t.tensor([1.0], dtype=t.float64),
-        6.0,
-    )
-    _assert_close(one_row.numpy(), [1.0, 2.5, 2.5], msg="Rank-deficient design", atol=1e-12)
-    print("All tests in `test_constrained_weighted_least_squares` passed!")
+# 1. One prompt, two explainers
 
 
-def test_kernelshap_values(kernelshap_values: Callable | None = None):
-    kernelshap_values = kernelshap_values or _solutions().kernelshap_values
-    for name, values, num_players in (
-        (
-            "an interacting 3-player game with baseline 7",
-            _dividend_game(3, {frozenset({0}): 1.0, frozenset({1}): -0.5, frozenset({0, 1, 2}): 1.5}, 7.0),
-            3,
-        ),
-        ("the 4-player conjunction", _game(4, lambda c: len(c) == 4), 4),
-        ("the six-player lesson game", _dividend_game(6, SIX_PLAYER_DIVIDENDS), 6),
+def test_CountedScore(CountedScore: Callable):
+    seen = []
+
+    def score(coalition):
+        seen.append(coalition)
+        return 0.0 if len(coalition) == 1 else 10.0 * len(coalition) + sum(coalition)
+
+    counted = CountedScore(score)
+    assert counted.calls == 0, f"Nothing has been measured yet, so `calls` should be 0, not {counted.calls}."
+    assert counted(frozenset({0, 2})) == 22.0, "The first time, ask `score_fn` and return its answer."
+    assert counted(frozenset({1, 2})) == 23.0, "Two coalitions of the same size can have different scores."
+    assert counted(frozenset({0, 2})) == 22.0 and counted(frozenset({2, 0})) == 22.0, "Return the remembered score."
+    assert len(seen) == 2, f"Two different coalitions need two calls to `score_fn`, but it was called {len(seen)} times."
+    assert counted(frozenset({1})) == 0.0 and counted(frozenset({1})) == 0.0
+    assert len(seen) == 3, "A score of 0.0 has to be remembered as well. (Check whether the key is there, not whether the score is truthy.)"
+    assert counted.calls == 3, f"`calls` should count the calls that reached `score_fn`: 3, not {counted.calls}."
+    other = CountedScore(lambda coalition: -1.0)
+    assert other(frozenset({0, 2})) == -1.0 and other.calls == 1, "Two CountedScore objects must not share their memory."
+    print("All tests in `test_CountedScore` passed!")
+
+
+def test_owen_values(owen_values: Callable):
+    values = _game(4, HAND_DIVIDENDS, empty=2.0)
+    _check(owen_values(values.__getitem__, 4, [(0, 1, 2, 3)]), HAND_SHAPLEY, "One group of everybody is ordinary Shapley")
+    _check(owen_values(values.__getitem__, 4, [(0,), (1,), (2,), (3,)]), HAND_SHAPLEY, "One group per player is ordinary Shapley")
+    # The triple 1-2-3 pays 6 when its last member arrives. Block (0, 1) is last in half of the orders, and then 1 gets it.
+    _check(owen_values(values.__getitem__, 4, [(0, 1), (2, 3)]), [3.0, 4.5, 1.5, -1.0], "Groups (0, 1) and (2, 3), by hand")
+    for num_players, seed, groups in (
+        (4, 0, [(0, 3), (1, 2)]),
+        (5, 1, [(0, 1, 2), (3, 4)]),
+        (5, 2, [(4,), (0, 2), (1, 3)]),
+        (6, 3, [(0, 5), (1, 2, 4), (3,)]),
     ):
-        estimate = kernelshap_values(values, num_players=num_players)
-        _assert_close(
-            estimate.numpy(),
-            _shapley_oracle(values, num_players).numpy(),
-            msg=f"Full-table KernelSHAP on {name} should equal exact Shapley",
-            atol=1e-9,
+        game = _random_game(num_players, seed)
+        result = owen_values(game.__getitem__, num_players, groups)
+        _check(result, _credits_in_orders(game, num_players, groups), f"Random game, groups {groups}, against all block orders")
+    # Split 3 | 3, no order visits a coalition that has part of both groups: 28 of the 64 are enough.
+    game, asked = _random_game(6, 4), set()
+
+    def score(coalition):
+        asked.add(frozenset(coalition))
+        return game[frozenset(coalition)]
+
+    owen_values(score, 6, [(0, 1, 2), (3, 4, 5)])
+    assert len(asked) == 28, (
+        f"With groups (0, 1, 2) and (3, 4, 5) the players only ever meet 28 different coalitions, and `score` was asked for "
+        f"{len(asked)}. Ask only for the ones a player can really meet: that's what makes grouping cheap."
+    )
+    for wrong in ([(0, 1), (1, 2, 3)], [(0, 1), (3,)], [(0, 1), (2, 3, 4)]):
+        assert _raises(owen_values, values.__getitem__, 4, wrong), (
+            f"{wrong} doesn't put each of the players 0 to 3 in exactly one group: raise a ValueError."
         )
-    # A partial table must follow the same regression restricted to the sampled rows.
-    values = _dividend_game(3, {frozenset({0}): 1.0, frozenset({1}): -0.5, frozenset({2}): 0.25, frozenset({0, 1, 2}): 1.5})
-    sample = tuple(c for c in _coalitions(3) if 0 < len(c) < 3)[:-1]
-    x = np.array([[float(i in c) for i in range(3)] for c in sample])
-    y = np.array([values[c] for c in sample])
-    w = np.array([_kernel(len(c), 3) for c in sample])
-    expected = _constrained_oracle(x, y, w, values[frozenset({0, 1, 2})])
-    _assert_close(
-        kernelshap_values(values, num_players=3, coalitions=sample).numpy(),
-        expected,
-        msg="KernelSHAP on five of the six coalitions",
+    print("All tests in `test_owen_values` passed!")
+
+
+# 2. Move the boundary
+
+
+def _split_rows(values, num_players: int) -> list[list[float]]:
+    rows = [_credits_in_orders(values, num_players)]
+    for boundary in range(1, num_players):
+        groups = [tuple(range(boundary)), tuple(range(boundary, num_players))]
+        rows.append(_credits_in_orders(values, num_players, groups))
+    return rows
+
+
+def test_boundary_scan(boundary_scan: Callable):
+    values = _game(4, HAND_DIVIDENDS, empty=2.0)
+    scan = boundary_scan(values.__getitem__, 4)
+    # By hand: the triple 1-2-3 is whole in rows 0 and 1, cut 1 | 2-3 in row 2 and 1-2 | 3 in row 3.
+    by_hand = [HAND_SHAPLEY, HAND_SHAPLEY, [3.0, 4.5, 1.5, -1.0], [3.0, 3.0, 1.5, 0.5]]
+    _check(scan, by_hand, "Rows: no boundary, 0 | 123, 01 | 23, 012 | 3. Columns: the credits of players 0 to 3")
+    game = _random_game(5, seed=5)
+    _check(boundary_scan(game.__getitem__, 5), _split_rows(game, 5), "Boundary scan of a random five-player game")
+    print("All tests in `test_boundary_scan` passed!")
+
+
+def test_owen_from_dividends(owen_from_dividends: Callable):
+    five_way = {frozenset({0, 1, 2, 3, 4}): 12.0}
+    # Two groups touch it, and each gets 6: shared by 2 players and by 3.
+    _check(owen_from_dividends(5, five_way, [(0, 1), (2, 3, 4)]), [3.0, 3.0, 2.0, 2.0, 2.0], "A five-way dividend of 12, cut 2 | 3")
+    # A group that doesn't touch the interaction gets nothing and doesn't count.
+    triple = {frozenset({0, 1, 2}): 12.0}
+    _check(owen_from_dividends(5, triple, [(0, 3), (1, 2), (4,)]), [6.0, 3.0, 3.0, 0.0, 0.0], "A triple of 12, groups (0, 3), (1, 2), (4,)")
+    for num_players, seed, groups in ((4, 6, [(0, 1, 2, 3)]), (5, 7, [(0, 4), (1, 2, 3)]), (6, 8, [(0, 5), (1, 2), (3, 4)])):
+        rng = np.random.default_rng(seed)
+        dividends = {c: float(rng.normal()) for c in _subsets(range(num_players)) if c}
+        expected = _credits_in_orders(_game(num_players, dividends), num_players, groups)
+        _check(owen_from_dividends(num_players, dividends, groups), expected, f"Random dividends, groups {groups}")
+    print("All tests in `test_owen_from_dividends` passed!")
+
+
+def test_compare_maps(compare_maps: Callable):
+    names = ["as it is", "singles and pairs only", "without pairs"]
+    cases = [(4, HAND_DIVIDENDS, 2.0)]
+    rng = np.random.default_rng(9)
+    cases.append((5, {c: float(rng.normal()) for c in _subsets(range(5)) if c}, -3.0))
+    for num_players, dividends, empty in cases:
+        asked = []
+        table = _game(num_players, dividends, empty)
+
+        def score(coalition):
+            asked.append(frozenset(coalition))
+            return table[frozenset(coalition)]
+
+        result = compare_maps(score, num_players)
+        assert list(result) == names, f"Expected the entries {names}, got {list(result)}."
+        kept = [dividends, {c: v for c, v in dividends.items() if len(c) < 3}, {c: v for c, v in dividends.items() if len(c) != 2}]
+        for name, terms in zip(names, kept, strict=True):
+            rows = np.array(_split_rows(_game(num_players, terms, empty), num_players))
+            _check(result[name], rows - rows[0], f"{num_players} players, map of the game {name!r}: each row minus the row without a boundary")
+    print("All tests in `test_compare_maps` passed!")
+
+
+# 3. Shapley by regression
+
+
+def test_fit_credits(fit_credits: Callable):
+    coalitions = [frozenset({0}), frozenset({1}), frozenset({0, 1})]
+    # By hand: a + b + c = 6, and only a = 1, b = 2 make the first two rows exact, so the third can't be (it says 3.5).
+    exact = fit_credits(3, coalitions[:2], [1.0, 2.0], [1.0, 1.0], 6.0)
+    _check(exact, [1.0, 2.0, 3.0], "Two rows and the total determine three credits")
+    # One row twice as heavy is the same as listing it twice.
+    twice = fit_credits(3, [*coalitions, coalitions[2]], [1.0, 2.0, 3.5, 3.5], [1.0, 1.0, 1.0, 1.0], 6.0)
+    heavy = fit_credits(3, coalitions, [1.0, 2.0, 3.5], [1.0, 1.0, 2.0], 6.0)
+    _check(heavy, [1.2, 2.2, 2.6], "Three rows that disagree, the last with weight 2 (by hand)")
+    _check(twice, [1.2, 2.2, 2.6], "The same row listed twice with weight 1")
+    # Too few rows: the credits aren't determined, and the smallest ones split the rest equally.
+    _check(fit_credits(3, coalitions[:1], [1.0], [1.0], 6.0), [1.0, 2.5, 2.5], "One row for three credits: the smallest solution")
+    rng = np.random.default_rng(10)
+    rows = _subsets(range(5))[1:-1]
+    targets, weights = rng.normal(size=len(rows)).tolist(), rng.uniform(0.1, 3.0, size=len(rows)).tolist()
+    result = fit_credits(5, rows, targets, weights, 1.7)
+    assert abs(float(result.sum()) - 1.7) < 1e-6, f"The credits have to add up to `total` = 1.7, not {float(result.sum()):.4f}."
+    _check(result, _reference_fit(5, rows, targets, weights, 1.7), "Five players, random targets and weights")
+    print("All tests in `test_fit_credits` passed!")
+
+
+def test_shapley_kernel(shapley_kernel: Callable):
+    # By hand for four players: 3 / (4 * 1 * 3), 3 / (6 * 2 * 2), 3 / (4 * 3 * 1).
+    _check([shapley_kernel(size, 4) for size in (1, 2, 3)], [0.25, 0.125, 0.25], "Kernel weights of sizes 1, 2, 3 among four players")
+    for num_players in (3, 8):
+        expected = [_kernel(size, num_players) for size in range(1, num_players)]
+        _check([shapley_kernel(size, num_players) for size in range(1, num_players)], expected, f"Kernel weights, {num_players} players", atol=1e-9)
+    print("All tests in `test_shapley_kernel` passed!")
+
+
+def test_kernelshap(kernelshap: Callable):
+    values = _game(4, HAND_DIVIDENDS, empty=2.0)
+    everyone = _subsets(range(4))[1:-1]
+    kernel = [_kernel(len(c), 4) for c in everyone]
+    _check(kernelshap(values.__getitem__, 4, everyone, kernel), HAND_SHAPLEY, "All coalitions with the Shapley kernel: exact Shapley")
+    rng = np.random.default_rng(11)
+    game, rows = _random_game(5, seed=12), _subsets(range(5))[1:-1]
+    chosen = [rows[i] for i in rng.permutation(len(rows))[:14]] + [rows[3], rows[3]]
+    weights = rng.uniform(0.2, 2.0, size=len(chosen)).tolist()
+    empty, full = game[frozenset()], game[frozenset(range(5))]
+    expected = _reference_fit(5, chosen, [game[c] - empty for c in chosen], weights, full - empty)
+    asked = set()
+
+    def score(coalition):
+        asked.add(frozenset(coalition))
+        return game[frozenset(coalition)]
+
+    _check(kernelshap(score, 5, chosen, weights), expected, "Some coalitions, one of them three times, with random weights")
+    allowed = set(chosen) | {frozenset(), frozenset(range(5))}
+    assert asked <= allowed, (
+        f"`score` was asked for {len(asked - allowed)} coalitions that aren't in the sample. A model call you didn't budget for "
+        "is what this method is supposed to avoid."
     )
-    print("All tests in `test_kernelshap_values` passed!")
+    print("All tests in `test_kernelshap` passed!")
 
 
-def test_kernelshap_approximation_report(kernelshap_approximation_report: Callable | None = None):
-    kernelshap_approximation_report = kernelshap_approximation_report or _solutions().kernelshap_approximation_report
-    additive = _game(3, lambda c: sum([1.0, -2.0, 0.5][i] for i in c))
-    report = kernelshap_approximation_report(additive, num_players=3)
-    _assert_close(report.shapley_values.numpy(), [1.0, -2.0, 0.5], msg="Additive game: KernelSHAP values")
-    _assert_close(report.exact_values.numpy(), [1.0, -2.0, 0.5], msg="Additive game: exact values")
-    assert report.approximates_exact and report.max_abs_error < 1e-9, (
-        "Full-table KernelSHAP recovers an additive game's weights, so the report should say it matches."
-    )
-    conjunction = _game(3, lambda c: len(c) == 3)
-    report = kernelshap_approximation_report(conjunction, num_players=3)
-    _assert_close(report.shapley_values.numpy(), [1 / 3] * 3, msg="Conjunction: symmetric players share equally")
-    assert report.approximates_exact, "The conjunction game is also recovered exactly by the full table."
-    print("All tests in `test_kernelshap_approximation_report` passed!")
+def test_weight_sweep(weight_sweep: Callable):
+    game, num_players = _random_game(5, seed=13), 5
+    renamed = {frozenset(num_players - 1 - player for player in c): value for c, value in game.items()}
+    exponents = [-1.0, 0.0, 0.5, 1.0, 2.0]
+    for label, values in (("a random game", game), ("the same game with the players in reverse", renamed)):
+        rows = _subsets(range(num_players))[1:-1]
+        empty, full = values[frozenset()], values[frozenset(range(num_players))]
+        exact = np.array(_credits_in_orders(values, num_players))
+        expected = []
+        for exponent in exponents:
+            weights = [_kernel(len(c), num_players) ** exponent for c in rows]
+            fit = _reference_fit(num_players, rows, [values[c] - empty for c in rows], weights, full - empty)
+            expected.append(np.abs(fit - exact).max())
+        actual = weight_sweep(values.__getitem__, num_players, exponents)
+        _check(actual, expected, f"Largest error for the exponents {exponents}, {label}")
+    print("All tests in `test_weight_sweep` passed!")
 
 
-# ---------------------------------------------------------------------------------------------
-# Part 2: sampling
-# ---------------------------------------------------------------------------------------------
-def test_sample_interior_coalitions(sample_interior_coalitions: Callable | None = None):
-    sample_interior_coalitions = sample_interior_coalitions or _solutions().sample_interior_coalitions
-    full = frozenset(range(6))
-    for strategy in ("paired_kernel", "uniform"):
-        for budget in (12, 24, 62):
-            sample = sample_interior_coalitions(6, budget=budget, seed=7, strategy=strategy)
-            assert len(sample) == len(set(sample)) == budget, f"{strategy}: expected {budget} distinct coalitions."
-            assert all(0 < len(c) < 6 for c in sample), f"{strategy}: the empty and full coalitions are not sampled."
-            assert sample == sample_interior_coalitions(6, budget=budget, seed=7, strategy=strategy), (
-                f"{strategy}: the same seed must give the same sample."
+# 4. Spend fewer calls
+
+
+def _reference_draws(num_players: int, budget: int, by_kernel: bool, with_partner: bool, rng) -> list[frozenset[int]]:
+    interior = _subsets(range(num_players))[1:-1]
+    chances = np.array([_kernel(len(c), num_players) if by_kernel else 1.0 for c in interior])
+    picks = iter(rng.choice(len(interior), size=4000, p=chances / chances.sum()).tolist())
+    drawn, everyone = [], frozenset(range(num_players))
+    while len(set(drawn)) < budget:
+        coalition = interior[next(picks)]
+        drawn += [coalition, everyone - coalition] if with_partner else [coalition]
+    return drawn
+
+
+def test_draw_coalitions(draw_coalitions: Callable):
+    everyone = frozenset(range(5))
+    for by_kernel, with_partner in itertools.product((False, True), repeat=2):
+        how = f"by_kernel={by_kernel}, with_partner={with_partner}"
+        samples = [list(draw_coalitions(5, 12, by_kernel=by_kernel, with_partner=with_partner, seed=seed)) for seed in range(400)]
+        for sample in samples:
+            assert all(isinstance(c, frozenset) and 0 < len(c) < 5 for c in sample), (
+                f"{how}: draw frozensets, and never the empty or the full coalition."
             )
-        different = sample_interior_coalitions(6, budget=12, seed=8, strategy=strategy)
-        assert different != sample_interior_coalitions(6, budget=12, seed=7, strategy=strategy), (
-            f"{strategy}: different seeds should give different samples."
+            assert len(set(sample)) == 12, f"{how}: a budget of 12 means 12 *different* coalitions, got {len(set(sample))}."
+        counts = Counter(c for sample in samples for c in sample)
+        if with_partner:
+            for sample in samples:
+                here = Counter(sample)
+                assert all(here[c] == here[everyone - c] for c in here), (
+                    f"{how}: every drawn coalition brings its partner, everyone outside it, as often as it is drawn itself."
+                )
+        assert len({frozenset(sample) for sample in samples}) > 100, f"{how}: different seeds should give different samples."
+        assert samples[0] == list(draw_coalitions(5, 12, by_kernel=by_kernel, with_partner=with_partner, seed=0)), (
+            f"{how}: the same seed should give the same sample."
         )
-    paired = sample_interior_coalitions(6, budget=12, seed=7, strategy="paired_kernel")
-    assert all((full - c) in paired for c in paired), "A paired sample contains the complement of every coalition."
-    try:
-        sample_interior_coalitions(6, budget=13, seed=0, strategy="paired_kernel")
-    except ValueError:
-        pass
-    else:
-        raise AssertionError("Pairs come two at a time, so an odd paired budget should raise a ValueError.")
-    # One pair per sample: the kernel favours the (1, 5)-size pairs, about 52% of the time (uniform: 19%).
-    extreme = {
-        strategy: np.mean(
-            [
-                any(len(c) in (1, 5) for c in sample_interior_coalitions(6, budget=2, seed=seed, strategy=strategy))
-                for seed in range(300)
-            ]
+        assert max(len(sample) for sample in samples) > 12, (
+            f"{how}: draw *with* replacement. A coalition that comes up again stays in the list a second time (it costs no call)."
         )
-        for strategy in ("paired_kernel", "uniform")
-    }
-    assert extreme["paired_kernel"] > 0.4, (
-        f"Pairs should be drawn in proportion to the Shapley kernel: singleton pairs came up "
-        f"{extreme['paired_kernel']:.0%} of the time, expected about 52%."
-    )
-    assert extreme["uniform"] < 0.4, "Uniform sampling should not favour any coalition size."
-    print("All tests in `test_sample_interior_coalitions` passed!")
-
-
-# ---------------------------------------------------------------------------------------------
-# Part 3: partitions and Owen values
-# ---------------------------------------------------------------------------------------------
-def test_validate_partition(validate_partition: Callable | None = None):
-    validate_partition = validate_partition or _solutions().validate_partition
-    validate_partition(((0, 2), (1,)), 3)
-    for groups in (((0, 1), (1, 2)), ((0, 1),), ((), (0, 1, 2)), ((0, 1), (3,)), ()):
-        try:
-            validate_partition(groups, 3)
-        except ValueError:
-            continue
-        raise AssertionError(f"{groups} is not a partition of 3 players, so validation should raise a ValueError.")
-    print("All tests in `test_validate_partition` passed!")
-
-
-def test_grouped_coalition_values(grouped_coalition_values: Callable | None = None):
-    grouped_coalition_values = grouped_coalition_values or _solutions().grouped_coalition_values
-    additive = _game(4, lambda c: sum([1.0, 2.0, 3.0, 4.0][i] for i in c))
-    result = grouped_coalition_values(additive, groups=((0, 1), (2, 3)))
-    expected = {frozenset(): 0.0, frozenset({0}): 3.0, frozenset({1}): 7.0, frozenset({0, 1}): 10.0}
-    assert result == expected, (
-        "Group coalition {1} means every player of group 1 (players 2 and 3) is present: expand groups to "
-        f"players before looking up the value. Expected {expected}, got {result}."
-    )
-    interleaved = grouped_coalition_values(additive, groups=((0, 3), (1,), (2,)))
-    assert interleaved[frozenset({0})] == 5.0 and interleaved[frozenset({0, 2})] == 8.0, (
-        "Groups need not be contiguous: group 0 = players (0, 3) is worth 1 + 4."
-    )
-    print("All tests in `test_grouped_coalition_values` passed!")
-
-
-def test_partition_shap_values(partition_shap_values: Callable | None = None):
-    partition_shap_values = partition_shap_values or _solutions().partition_shap_values
-    six = _dividend_game(6, SIX_PLAYER_DIVIDENDS)
-    for groups in (((0, 1, 2), (3, 4, 5)), ((0, 3, 4), (1, 2, 5)), ((0, 1), (2, 3), (4, 5)), ((0, 1, 2, 3, 4, 5),)):
-        _assert_close(
-            partition_shap_values(six, groups=groups).numpy(),
-            _owen_oracle(six, groups).numpy(),
-            msg=f"Owen values for groups {groups}",
-            atol=1e-9,
+        # Compare how often singletons and size-2 coalitions come up with an independent sampler.
+        rng = np.random.default_rng(0)
+        reference = Counter(c for _ in range(400) for c in _reference_draws(5, 12, by_kernel, with_partner, rng))
+        for size in (1, 2, 3, 4):
+            share, expected = (
+                sum(n for c, n in counter.items() if len(c) == size) / sum(counter.values()) for counter in (counts, reference)
+            )
+            assert abs(share - expected) < 0.04, (
+                f"{how}: {share:.0%} of the draws have {size} players, expected about {expected:.0%}. "
+                + ("Draw with chances proportional to the Shapley kernel." if by_kernel else "Every coalition should be equally likely.")
+            )
+        among = [counts[c] for c in _subsets(everyone) if len(c) == 2]
+        assert max(among) < 1.6 * min(among), f"{how}: coalitions of the same size should come up about equally often."
+    for budget, with_partner in ((31, False), (13, True)):
+        assert _raises(draw_coalitions, 5, budget, by_kernel=True, with_partner=with_partner, seed=0), (
+            f"Five players have 30 coalitions between the empty and the full one, and partners come two at a time: "
+            f"budget={budget} with with_partner={with_partner} should raise a ValueError."
         )
-    singletons = tuple((i,) for i in range(6))
-    _assert_close(
-        partition_shap_values(six, groups=singletons).numpy(),
-        _shapley_oracle(six, 6).numpy(),
-        msg="Singleton groups reduce to ordinary Shapley",
-    )
-    # The misaligned grouping moves credit even though the total is conserved.
-    misaligned = partition_shap_values(six, groups=((0, 3, 4), (1, 2, 5)))
-    _assert_close(misaligned.numpy(), [1.5, 0.25, 0.95, -0.125, 0.175, -0.55], msg="Misaligned Owen values")
-    print("All tests in `test_partition_shap_values` passed!")
+    print("All tests in `test_draw_coalitions` passed!")
 
 
-def test_partition_shap_report(partition_shap_report: Callable | None = None):
-    partition_shap_report = partition_shap_report or _solutions().partition_shap_report
-    additive = _game(4, lambda c: sum([1.0, 2.0, 3.0, 4.0][i] for i in c))
-    report = partition_shap_report(additive, groups=((0, 1), (2, 3)))
-    _assert_close(report.group_values.numpy(), [3.0, 7.0], msg="Additive game: group values")
-    _assert_close(report.player_values.numpy(), [1.0, 2.0, 3.0, 4.0], msg="Additive game: player values")
-    assert report.recovers_exact, "In an additive game any grouping recovers exact Shapley."
-    six = _dividend_game(6, SIX_PLAYER_DIVIDENDS)
-    aligned = partition_shap_report(six, groups=((0, 1, 2), (3, 4, 5)))
-    assert aligned.recovers_exact and aligned.max_abs_error < 1e-9, (
-        "Both three-way interactions sit inside one group, so this grouping recovers exact Shapley."
-    )
-    misaligned = partition_shap_report(six, groups=((0, 3, 4), (1, 2, 5)))
-    assert not misaligned.recovers_exact and abs(misaligned.max_abs_error - 0.3) < 1e-9, (
-        f"The misaligned grouping splits both interactions: its largest error is 0.3, got {misaligned.max_abs_error}."
-    )
-    assert abs(misaligned.player_values.sum().item() - 2.2) < 1e-9, "Owen values are still efficient."
-    _assert_close(misaligned.exact_values.numpy(), _shapley_oracle(six, 6).numpy(), msg="Report's exact values")
-    try:
-        partition_shap_report(additive, groups=((0, 1), (1, 2, 3)))
-    except ValueError:
-        pass
-    else:
-        raise AssertionError("Overlapping groups should raise a ValueError.")
-    print("All tests in `test_partition_shap_report` passed!")
+STUDY_GAMES = ["as it is", "singles and pairs only"]
+STUDY_RECIPES = {  # by_kernel, with_partner, kernel weights in the fit
+    "uniform draws": (False, False, True),
+    "kernel draws": (True, False, False),
+    "uniform + partner": (False, True, True),
+    "kernel + partner": (True, True, False),
+    "kernel used twice": (True, True, True),
+}
 
 
-def test_random_balanced_partition(random_balanced_partition: Callable | None = None):
-    random_balanced_partition = random_balanced_partition or _solutions().random_balanced_partition
-    groups = random_balanced_partition(6, 2, seed=0)
-    ordering = t.randperm(6, generator=t.Generator().manual_seed(0)).tolist()
-    assert groups == (tuple(sorted(ordering[:3])), tuple(sorted(ordering[3:]))), (
-        "Draw `t.randperm(num_players, generator=t.Generator().manual_seed(seed))`, cut it into equal consecutive "
-        f"chunks and sort each chunk. Expected {(tuple(sorted(ordering[:3])), tuple(sorted(ordering[3:])))}, got {groups}."
-    )
-    three = random_balanced_partition(6, 3, seed=5)
-    assert len(three) == 3 and all(len(group) == 2 for group in three), "Three groups of six players have two each."
-    assert sorted(p for group in three for p in group) == list(range(6)), "Every player appears exactly once."
-    assert random_balanced_partition(6, 3, seed=5) == three, "The same seed gives the same partition."
-    assert len({random_balanced_partition(6, 2, seed=s) for s in range(30)}) > 5, "Different seeds give different partitions."
-    print("All tests in `test_random_balanced_partition` passed!")
+def test_sampling_study(sampling_study: Callable):
+    dividends = {frozenset({0, 1}): 3.0, frozenset({2, 4}): -2.0, frozenset({0}): 1.0, frozenset({0, 1, 2}): 9.0, frozenset({1, 2, 3, 4}): -9.0}
+    pairs = {c: v for c, v in dividends.items() if len(c) < 3}
+    budgets, seeds = [16, 28], range(60)
+    result = sampling_study(_game(5, dividends, empty=2.0).__getitem__, 5, budgets, seeds)
+    assert list(result) == STUDY_GAMES, f"Expected the games {STUDY_GAMES}, got {list(result)}."
+    for name, terms in zip(STUDY_GAMES, (dividends, pairs), strict=True):
+        table = _game(5, terms, empty=2.0)
+        exact = np.array(_credits_in_orders(table, 5))
+        empty, full = table[frozenset()], table[frozenset(range(5))]
+        assert set(result[name]) == set(STUDY_RECIPES), f"{name}: expected the recipes {list(STUDY_RECIPES)}, got {list(result[name])}."
+        for recipe, (by_kernel, with_partner, kernel_rows) in STUDY_RECIPES.items():
+            errors = t.as_tensor(result[name][recipe], dtype=t.float64)
+            what = f"{name!r}, {recipe!r}"
+            assert tuple(errors.shape) == (2, 60), f"{what}: expected one error per budget and seed, shape (2, 60), got {tuple(errors.shape)}."
+            assert (errors >= 0).all(), f"{what}: an error is the largest *absolute* difference, so it can't be negative."
+            rng, reference = np.random.default_rng(1), []
+            for budget in budgets:
+                for _ in range(120):
+                    rows = _reference_draws(5, budget, by_kernel, with_partner, rng)
+                    weights = [_kernel(len(c), 5) if kernel_rows else 1.0 for c in rows]
+                    fit = _reference_fit(5, rows, [table[c] - empty for c in rows], weights, full - empty)
+                    reference.append(np.abs(fit - exact).max())
+            expected = np.array(reference).reshape(2, 120).mean(1)
+            for budget, mine, theirs in zip(budgets, errors.mean(1).tolist(), expected, strict=True):
+                assert abs(mine - theirs) <= 0.3 * theirs + 1e-6, (
+                    f"{what}, budget {budget}: your mean error is {mine:.3f}, and an independent version gets about {theirs:.3f}. "
+                    "Check the row weights that go with these draws, and that errors are measured against this game's own Shapley values."
+                )
+            if theirs > 1e-6:
+                assert errors.std(1).min() > 1e-6, f"{what}: the errors should differ between seeds."
+    print("All tests in `test_sampling_study` passed!")
+
 

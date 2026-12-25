@@ -5,11 +5,12 @@
 r'''
 ```python
 [
-    {"title": "Fit Shapley with weighted least squares", "icon": "1-circle-fill", "subtitle": "(25%)"},
-    {"title": "Sample coalitions under a budget", "icon": "2-circle-fill", "subtitle": "(25%)"},
-    {"title": "Group the players: Owen values", "icon": "3-circle-fill", "subtitle": "(30%)"},
-    {"title": "Held-out Quiz", "icon": "bullseye", "subtitle": "(12%)"},
-    {"title": "Bonus", "icon": "star", "subtitle": "(8%)"},
+    {"title": "One prompt, two explainers", "icon": "1-circle-fill", "subtitle": "(18%)"},
+    {"title": "Move the boundary", "icon": "2-circle-fill", "subtitle": "(30%)"},
+    {"title": "Shapley by regression", "icon": "3-circle-fill", "subtitle": "(18%)"},
+    {"title": "Spend fewer calls", "icon": "4-circle-fill", "subtitle": "(20%)"},
+    {"title": "Held-out Quiz", "icon": "bullseye", "subtitle": "(9%)"},
+    {"title": "Bonus", "icon": "star", "subtitle": "(5%)"},
 ]
 ```
 '''
@@ -47,23 +48,25 @@ r'''
 # ! TAGS: []
 
 r'''
-A toy model has six components: *embed*, *attend*, *mlp*, *router*, *memory* and *readout*. Together they produce one score, and we planted every interaction between them, so we know exactly how much credit each component deserves.
-Exact Shapley values (which you built in 16.1) give `[1.2, 0.4, 1.1, -0.2, 0.1, -0.4]`.
-But exact Shapley needs the score of every one of the 2^n coalitions of components, and for a real model that is far too many. Two shortcuts are in everyday use. **KernelSHAP** fits the credits by weighted regression on a *sample* of coalitions.
-**PartitionSHAP** lets you declare groups of players and only considers orderings in which each group arrives together.
-Both return a tidy vector whose credits add up to the total, and both can be wrong in ways that total will never show.
-Group the players badly, as (embed, router, memory) against (attend, mlp, readout), and one player's credit moves by 0.300 even though the credits still add up to 2.2.
-Draw a random split into two groups of three, and 91 of 100 of them disagree with exact Shapley.
-Which shortcut can you trust, and how would you find out?
+Give GPT-2 the prompt *The Statue of Liberty is in the city of*, and its first guess for the next word is *New*, as in New York. **Which words of the prompt made it say that?**
 
-This lesson builds both from scratch on a game whose answer we know, so that every error you see is an error you can measure.
-The game has six players, 64 coalitions and eight planted dividends, two of them three-way interactions. It runs on a CPU in seconds and downloads nothing.
+Two of the most widely used explainers answer questions like this one. **KernelSHAP** fits a regression to the scores of many shortened prompts. **PartitionSHAP** first bundles the words into phrases and then measures how the score changes as phrases and words come in.
+Run both on the same model and the same prompt, and they hand out different credits. In both cases the credits add up to exactly the same total.
+
+What would you conclude?
+
+- **It's an error.** At least one of the two is noisy or wrong. With more computation they would agree.
+- **It's a different question.** Both are right, and they don't measure the same thing. Then no amount of computation will bring them together, and you'd better know which question you asked.
+
+You'll build both explainers from scratch and find out. GPT-2 is the real model here. Next to it you'll use toys with a single planted interaction, so that you can see exactly what each method does with it.
+
 In this section you will:
 
-- derive KernelSHAP as a weighted least-squares fit and recover exact Shapley from the full table;
-- sample coalitions under a budget and compare paired and uniform sampling against a shuffled-value control;
-- build Owen (partition) values and see a misaligned grouping give a confident wrong answer;
-- predict how the errors change on games you haven't seen, in a held-out quiz.
+- write the credits behind PartitionSHAP (**Owen values**) and run them on GPT-2 with different phrases;
+- slide a group boundary through a planted interaction and draw what happens to everybody's credit (this is the lesson's signature figure), with a second interaction next to it for comparison;
+- find out which of GPT-2's interactions are behind the pattern, by removing them;
+- write **KernelSHAP** and spend a budget of model calls that you really count, then separate three ingredients of its sampling recipe with a control for each;
+- predict five experiments you haven't seen, in a held-out quiz.
 '''
 
 
@@ -81,8 +84,8 @@ r'''
 # ! TAGS: []
 
 r'''
-This lesson uses the games, the Shapley oracle and exact Shapley values you built in the [16.1 notebook](../part1_exact_shapley/16.1_Exact_Shapley_on_Ground-Truth_Games_exercises.ipynb), provided here ready to use.
-Part 1 fits a line by weighted least squares. If that needs a refresher, [0.7 Foundations Toolkit, Part 4](../../../chapter0_fundamentals/exercises/part7_foundations_toolkit/0.7_Foundations_Toolkit_exercises.ipynb) builds least squares from scratch.
+From the [16.1 notebook](../part1_exact_shapley/16.1_Exact_Shapley_on_Ground-Truth_Games_exercises.ipynb) you need two ideas: a Shapley value is what a player adds on arrival, averaged over all arrival orders, and a *dividend* is what a group of players adds beyond its smaller groups.
+Part 3 solves a small least-squares problem. If you'd like a refresher, [0.7 Foundations Toolkit, Part 4](../../../chapter0_fundamentals/exercises/part7_foundations_toolkit/0.7_Foundations_Toolkit_exercises.ipynb) builds least squares from scratch.
 '''
 
 
@@ -93,35 +96,45 @@ Part 1 fits a line by weighted least squares. If that needs a refresher, [0.7 Fo
 r'''
 ## Content & Learning Objectives
 
-### 1️⃣ Fit Shapley with weighted least squares
+### 1️⃣ One prompt, two explainers
 
-You'll treat every coalition as a data point, give each one the weight the Shapley kernel prescribes, and solve a constrained weighted regression whose answer, on the full table, is exactly Shapley.
-
-> ##### Learning Objectives
->
-> - Implement the Shapley kernel and the regression rows it weights
-> - Solve the weighted least-squares fit with the efficiency constraint, and check it against exact Shapley
-> - See what goes wrong with uniform weights
-
-### 2️⃣ Sample coalitions under a budget
-
-You'll fit the regression to only some of the coalitions, which is all a real model can afford, and compare two ways of choosing them against a control that should fail.
+You'll hide words from GPT-2 and look at what it says. Then you'll share out the credit in two ways, with and without phrases.
 
 > ##### Learning Objectives
 >
-> - Implement uniform and complement-paired kernel sampling under a budget
-> - Measure the error of sampled KernelSHAP over many seeds
-> - Compare both samplers with a shuffled-value control
+> - Turn a language model and a prompt into a cooperative game, and count the model calls you make
+> - Implement Owen values: credit when players arrive in groups
+> - Decide whether two explainers that disagree are answering the same question
 
-### 3️⃣ Group the players: Owen values
+### 2️⃣ Move the boundary
 
-You'll compute credit when players arrive in declared groups, and measure what a grouping that cuts through an interaction does to it.
+You'll slide a phrase boundary through the sentence, first on GPT-2 and then on toys where you planted the interaction yourself. The toys give you a rule, and you'll go back to GPT-2 to test it.
 
 > ##### Learning Objectives
 >
-> - Validate a partition and collapse a game to its groups
-> - Implement exact Owen values and check them against an ordering oracle
-> - Compare an aligned grouping, a misaligned one and 100 random ones, then build the lesson's signature figure
+> - Scan all positions of a boundary, and arrange the credits so that the pattern becomes visible
+> - Derive what a grouping does to an interaction, and implement the rule
+> - Write a comparison with two controls that shows which interactions a grouping acts on
+> - Explain a surprising credit with a change to the prompt, not just with a story
+
+### 3️⃣ Shapley by regression
+
+You'll go back to ordinary Shapley values and find them in an unexpected place: a weighted straight-line fit.
+
+> ##### Learning Objectives
+>
+> - Implement a weighted least-squares fit whose solution has to add up to a given total
+> - Implement KernelSHAP, and compare its row weights with other choices
+
+### 4️⃣ Spend fewer calls
+
+You'll fit the regression to a sample of the coalitions, and find out which parts of the sampling recipe earn their place.
+
+> ##### Learning Objectives
+>
+> - Sample coalitions until a budget of real model calls is used up
+> - Work out which row weights belong to which way of sampling
+> - Write a comparison of five sampling recipes on two games, and explain why the winner depends on the game
 
 ### 🎯 Held-out Quiz
 
@@ -129,12 +142,12 @@ Five experiments we ran and didn't show you, each changing one thing in a call y
 
 > ##### Learning Objectives
 >
-> - Predict how sampling error and grouping error respond to a bigger budget, a new interaction and a different group size
+> - Predict what groupings do to new interactions and new prompts, and what they cost
 > - Name the result your prediction rests on, and notice where your picture breaks down
 
 ### ☆ Bonus
 
-Hunt for a seed where the worse sampler wins, break a grouping that was exact, and read what this lesson doesn't show.
+Run the `shap` library on your toy, put groups inside groups, and read what this lesson doesn't show.
 '''
 
 
@@ -145,7 +158,7 @@ Hunt for a seed where the worse sampler wins, break a grouping that was exact, a
 r'''
 ## Setup code
 
-Everything in this lesson, quiz included, runs on a CPU in about 3 seconds and downloads nothing.
+Everything in this lesson, quiz included, runs on a CPU in about two minutes. It downloads GPT-2 small (about 550 MB) if you don't have it yet.
 Treat the difficulty ratings and time estimates as relative: try each exercise yourself, use the hints when stuck, and read the solution when you would learn more by moving on.
 '''
 
@@ -163,15 +176,14 @@ MAIN = __name__ == "__main__"
 
 import itertools
 import math
+import random
 import sys
-import time
-from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from bisect import bisect_right
+from collections import Counter
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from pathlib import Path
-from typing import Literal
 
 import matplotlib.pyplot as plt
-import numpy as np
 import torch as t
 from IPython import get_ipython
 
@@ -190,29 +202,11 @@ if str(root_dir) not in sys.path:
     sys.path.append(str(root_dir))
 from chapter16_shapley_attribution_baselines.exercises.part2_kernelshap_partitionshap import tests, utils
 
-assets_dir = root_dir / chapter / "exercises" / "part2_kernelshap_partitionshap" / "media"
 Coalition = frozenset[int]
+Score = Callable[[Coalition], float]  # anything you can ask "what's the score when only these players are there?"
 if MAIN:
-    t.set_num_threads(4)
     t.set_grad_enabled(False)
     utils.set_plot_style()
-
-
-@dataclass(frozen=True)
-class KernelSHAPApproximationReport:
-    shapley_values: t.Tensor
-    exact_values: t.Tensor
-    max_abs_error: float
-    approximates_exact: bool
-
-
-@dataclass(frozen=True)
-class PartitionSHAPReport:
-    group_values: t.Tensor
-    player_values: t.Tensor
-    exact_values: t.Tensor
-    max_abs_error: float
-    recovers_exact: bool
 
 
 # ! CELL TYPE: markdown
@@ -220,7 +214,7 @@ class PartitionSHAPReport:
 # ! TAGS: []
 
 r'''
-# 1️⃣ Fit Shapley with weighted least squares
+# 1️⃣ One prompt, two explainers
 '''
 
 
@@ -229,10 +223,111 @@ r'''
 # ! TAGS: []
 
 r'''
-## The game, and the tools from 16.1
+## A prompt as a game
 
-The game is the one the opener described: six players, a direct dividend for each, and two three-way interaction dividends, one among (embed, attend, mlp) and one among (router, memory, readout). The empty coalition scores 0.
-The next cell gives you what you wrote in 16.1, ready to use: the coalition table, the dividend game and its analytic oracle, and exact Shapley by weighted marginals. You won't write them again.
+In 16.1 the players were the components of a toy. Now they are the eight words *The Statue of Liberty is in the city*. The prompt always ends with *of*, which isn't a player: it's the place where we read the prediction.
+
+A coalition is a set of words that GPT-2 gets to see. All other words are deleted from the prompt, so with the words 0 and 1 (*The*, *Statue*) the model reads *The Statue of*.
+The score of a coalition is the log-probability of *New* as the next token. With eight words there are $2^8=256$ coalitions.
+'''
+
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+from transformers import AutoTokenizer, GPT2LMHeadModel
+
+GPT2_REVISION = "607a30d783dfa663caf39e06633721c8d4cfcd7e"
+tokenizer = AutoTokenizer.from_pretrained("gpt2", revision=GPT2_REVISION)
+gpt2 = GPT2LMHeadModel.from_pretrained("gpt2", revision=GPT2_REVISION).eval()
+
+
+def next_word_logprobs(words: Sequence[str], ending: str, visible: Iterable[int]) -> t.Tensor:
+    """GPT-2's log-probability of every next token, when only the `visible` words are left in front of the ending."""
+    text = "".join(f" {word}" for i, word in enumerate(words) if i in visible) + f" {ending}"
+    tokens = t.tensor([[tokenizer.bos_token_id, *tokenizer.encode(text)]])
+    return gpt2(tokens).logits[0, -1].log_softmax(-1)
+
+
+WORDS = ("The", "Statue", "of", "Liberty", "is", "in", "the", "city")
+NEW = tokenizer.encode(" New")[0]
+
+
+def prompt_score(visible: Coalition) -> float:
+    """The log-probability of " New" after the visible words and the final "of"."""
+    return next_word_logprobs(WORDS, "of", visible)[NEW].item()
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+Before you explain anything, look at a few of the 256 states.
+'''
+
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+print("log p(New)   GPT-2's first guess     what GPT-2 reads")
+for visible in ["01234567", "0234567", "0124567", "04567", "01", "3", "67", ""]:
+    visible = frozenset(map(int, visible))
+    logprobs = next_word_logprobs(WORDS, "of", visible)
+    guess = f"{tokenizer.decode(logprobs.argmax().item())} ({logprobs.max().exp():.0%})"
+    print(f"{logprobs[NEW]:10.2f}   {guess:<20}   {' '.join(word for i, word in enumerate(WORDS) if i in visible)} [of]")
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_STATES</pre>
+
+</details>
+
+##### Question - what do you notice? Does the word *Statue* help GPT-2 to say *New*?
+
+Compare lines that differ only in *Statue*, and compare *The Statue* with no words at all. The difference between two lines is a ratio of probabilities: 1 point is a factor of 2.7.
+
+<details><summary>Answer</summary>
+
+It depends on which other words are there. In the complete prompt *Statue* helps: hiding it costs about 1.6 points, a factor of 5.
+But *The Statue* alone is far worse than an empty prompt (-12.31 against -6.18). GPT-2 then reads *The Statue of*, and it is certain that the next word is *Liberty*. That leaves next to nothing for *New*.
+Keep this line in mind. It will come back.
+
+</details>
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - count your model calls
+
+> ```yaml
+> Difficulty: 🔴⚪⚪⚪⚪
+> Importance: 🔵🔵🔵⚪⚪
+>
+> You should spend up to 5-10 minutes on this exercise.
+> ```
+
+An explainer asks for the same coalitions over and over: *The Statue* is needed when *of* arrives after it, when *Liberty* does, and so on. For a large model every call costs time and money, so we want to pay for each coalition once, and we want to know what we paid.
+
+Implement `CountedScore`, a wrapper around a score function. `counted = CountedScore(score_fn)` can be called just like `score_fn`, but it remembers every score. It asks `score_fn` only for coalitions it hasn't seen, and `counted.calls` says how often it did.
+
+<details><summary>Hint</summary>
+
+`self.known` is a dictionary from coalitions to scores. How do you check whether a coalition is in it? (A score can be 0.)
+
+</details>
 '''
 
 
@@ -240,21 +335,84 @@ The next cell gives you what you wrote in 16.1, ready to use: the coalition tabl
 # ! FILTERS: []
 # ! TAGS: []
 
-PLAYER_NAMES = utils.PLAYER_NAMES  # ("embed", "attend", "mlp", "router", "memory", "readout")
-GAME_DIVIDENDS = {
-    frozenset({0}): 0.6,
-    frozenset({1}): -0.2,
-    frozenset({2}): 0.5,
-    frozenset({3}): 0.1,
-    frozenset({4}): 0.4,
-    frozenset({5}): -0.1,
-    frozenset({0, 1, 2}): 1.8,
-    frozenset({3, 4, 5}): -0.9,
-}
+# EXERCISE
+# class CountedScore:
+#     """A score function that remembers its answers, and counts the calls that really reached `score_fn`."""
 
+#     def __init__(self, score_fn: Score):
+#         self.score_fn = score_fn
+#         self.known: dict[Coalition, float] = {}
+#         self.calls = 0
+
+#     def __call__(self, coalition: Coalition) -> float:
+#         """The coalition's score, measured at most once."""
+#         raise NotImplementedError()
+# END EXERCISE
+# SOLUTION
+class CountedScore:
+    """A score function that remembers its answers, and counts the calls that really reached `score_fn`."""
+
+    def __init__(self, score_fn: Score):
+        self.score_fn = score_fn
+        self.known: dict[Coalition, float] = {}
+        self.calls = 0
+
+    def __call__(self, coalition: Coalition) -> float:
+        """The coalition's score, measured at most once."""
+        if coalition not in self.known:
+            self.known[coalition] = self.score_fn(coalition)
+            self.calls += 1
+        return self.known[coalition]
+# END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_CountedScore(CountedScore)
+# END HIDE
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Credit when the players arrive in groups
+
+In 16.1 you let the players arrive in every possible order and averaged what each one added. All orders counted, so *The* could arrive first, *city* second, *Liberty* third.
+
+You may feel that a sentence isn't like that. Words come in phrases, and it's odd to ask what *Liberty* adds to *The city*. So let's declare groups of words, and only count the orders in which **every group arrives as one block**: the groups queue up in random order, and inside its block each group's members are in random order too.
+What a player adds on arrival, averaged over these orders, is called its **Owen value** (after Guillermo Owen, 1977). It's what `shap.PartitionExplainer` is built on.
+
+Take four players $a,b,c,d$ in the groups $(a,b)$ and $(c,d)$. Of the 24 orders, 8 are left: $abcd$, $bacd$ and $dcba$ are fine, $acbd$ isn't.
+
+##### Question - which coalitions can $a$ find when it arrives, and how often does it find each of them?
+
+<details><summary>Answer</summary>
+
+Its own partner $b$ is there or not, and the other group is there *completely* or not at all: nobody, $b$, $cd$ or $bcd$, each in 2 of the 8 orders. It never meets $c$ without $d$.
+
+Without groups, $a$ can find 8 different coalitions. So grouping doesn't only change the weights: some states of the model are never looked at.
+
+</details>
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+The next cell has two functions from 16.1, ready to use.
+'''
+
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
 
 def all_coalitions(num_players: int) -> tuple[Coalition, ...]:
-    """Every subset of range(num_players) as a frozenset, ordered by size."""
+    """Every subset of range(num_players) as a frozenset, ordered by size, from the empty one to the full one."""
     return tuple(
         frozenset(group)
         for size in range(num_players + 1)
@@ -262,74 +420,11 @@ def all_coalitions(num_players: int) -> tuple[Coalition, ...]:
     )
 
 
-def normalize_coalition_values(
-    coalition_values: Mapping[Coalition | tuple[int, ...], float],
-    *,
-    num_players: int,
-) -> dict[Coalition, float]:
-    """The same table with frozenset keys in canonical order. Raise ValueError if a coalition is missing or extra."""
-    normalized = {frozenset(key): float(value) for key, value in coalition_values.items()}
-    if set(normalized) != set(all_coalitions(num_players)):
-        raise ValueError("the coalition table must hold exactly every coalition of the players")
-    return {coalition: normalized[coalition] for coalition in all_coalitions(num_players)}
-
-
-def coalition_values_from_function(num_players: int, value_fn: Callable[[Coalition], float]) -> dict[Coalition, float]:
-    """The table {coalition: value_fn(coalition)} over every coalition."""
-    return {coalition: float(value_fn(coalition)) for coalition in all_coalitions(num_players)}
-
-
-def game_from_dividends(
-    num_players: int,
-    dividends: Mapping[Coalition | tuple[int, ...], float],
-    baseline: float = 0.0,
-) -> dict[Coalition, float]:
-    """The coalition table: baseline plus every dividend whose players are all in the coalition."""
-    terms = {frozenset(term): float(value) for term, value in dividends.items()}
-    return coalition_values_from_function(
-        num_players,
-        lambda coalition: baseline + sum(value for term, value in terms.items() if term <= coalition),
-    )
-
-
-def shapley_from_dividends(num_players: int, dividends: Mapping[Coalition | tuple[int, ...], float]) -> t.Tensor:
-    """The analytic Shapley values: each dividend split equally among its players. Shape (num_players,)."""
-    result = t.zeros(num_players, dtype=t.float64)
-    for term, value in dividends.items():
-        for player in term:
-            result[player] += float(value) / len(term)
-    return result
-
-
-def exact_shapley_values(
-    coalition_values: Mapping[Coalition | tuple[int, ...], float],
-    *,
-    num_players: int,
-) -> t.Tensor:
-    """Exact Shapley values: each player's marginal contribution, weighted over every context it can arrive in."""
-    values = normalize_coalition_values(coalition_values, num_players=num_players)
-    result = t.zeros(num_players, dtype=t.float64)
-    for coalition in all_coalitions(num_players):
-        size = len(coalition)
-        if size == num_players:
-            continue
-        weight = math.factorial(size) * math.factorial(num_players - size - 1) / math.factorial(num_players)
-        for player in set(range(num_players)) - coalition:
-            result[player] += weight * (values[coalition | {player}] - values[coalition])
-    return result
-
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: [main]
-
-game_values = game_from_dividends(6, GAME_DIVIDENDS)
-exact_oracle = shapley_from_dividends(6, GAME_DIVIDENDS)
-exact_values = exact_shapley_values(game_values, num_players=6)
-full_coalition = frozenset(range(6))
-assert (exact_values - exact_oracle).abs().max() < 1e-12
-print(f"{len(game_values)} coalitions; the full coalition is worth {game_values[full_coalition]:.1f}")
-print("Exact Shapley =", [round(value, 3) for value in exact_values.tolist()])
+def arrival_weight(context_size: int, num_players: int) -> float:
+    """The fraction of orders in which one particular set of `context_size` players is exactly who came before."""
+    before = math.factorial(context_size)
+    after = math.factorial(num_players - context_size - 1)
+    return before * after / math.factorial(num_players)
 
 
 # ! CELL TYPE: markdown
@@ -337,218 +432,26 @@ print("Exact Shapley =", [round(value, 3) for value in exact_values.tolist()])
 # ! TAGS: []
 
 r'''
-<details><summary>Expected output</summary>
-
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">64 coalitions; the full coalition is worth 2.2
-Exact Shapley = [1.2, 0.4, 1.1, -0.2, 0.1, -0.4]</pre>
-
-</details>
-'''
-
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-## Credit as a regression
-
-Suppose you can't afford every coalition, only a few.
-Treat each coalition $S$ as one data point: switching on the players in $S$ moves the score by $y_S = v(S) - v(\varnothing)$, and we look for one credit $\phi_i$ per player such that $\sum_{i\in S}\phi_i \approx y_S$.
-That is a linear fit with a 0/1 mask $x_S$ as the features.
-The fit shouldn't treat every coalition alike. A singleton $\{i\}$ pins down player $i$ on its own, and so does the coalition of everyone but $i$. A middling coalition blurs several players together. The **Shapley kernel** weights each coalition by how much it tells us about individual players:
-
-$$\pi(S)=\frac{n-1}{\binom{n}{|S|}\,|S|\,(n-|S|)}.$$
-
-The empty and the full coalition would get infinite weight, so we don't fit them. We *enforce* them: the target $y_S$ already subtracts $v(\varnothing)$, and the credits must add up, $\sum_i\phi_i = v(N)-v(\varnothing)$.
-The remarkable fact (Lundberg and Lee, 2017) is that the solution of this constrained weighted fit over *all* coalitions is exactly the Shapley value.
-'''
-
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-**Weighted least squares, in three numbers.** Three measurements of one quantity are 1, 3 and 2. Their plain mean is 2.
-Give the first measurement weight 3 and the others weight 1, and minimise $3(1-\phi)^2+(3-\phi)^2+(2-\phi)^2$: the answer is $(3\cdot1+3+2)/5 = 1.6$. The heavily weighted point pulls the fit towards it.
-With several unknowns the same idea gives $\phi=(X^\top W X)^{-1}X^\top W y$, where $W$ holds the weights. Here the "measurements" are coalitions, the unknowns are the players' credits, and the weights are the kernel.
-The one new ingredient is the constraint that the credits add up, which we impose by adding a row and a column of ones to that system (a Lagrange multiplier).
-Go deeper: [0.7 Foundations Toolkit, Part 4](../../../chapter0_fundamentals/exercises/part7_foundations_toolkit/0.7_Foundations_Toolkit_exercises.ipynb) builds least squares from a projection picture.
-'''
-
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-### Exercise - build the regression rows
-
-> ```yaml
-> Difficulty: 🔴🔴🔴⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
->
-> You should spend up to 15 minutes on this exercise.
-> ```
-
-Implement `kernelshap_kernel_weight`, the kernel $\pi$ for a coalition of a given size, and `kernelshap_regression_rows`, which builds the three tensors of the fit: the 0/1 mask matrix `X` (one row per coalition), the target `y` ($v(S)-v(\varnothing)$) and the row weights `w`.
-By default use every interior coalition (not empty, not full), in size order; `coalitions=` takes a chosen subset. Reject sizes 0 and $n$, and reject rows for the empty or full coalition.
-
-<details><summary>Hint</summary>
-
-`math.comb(n, k)` is the binomial coefficient. Each row of `X` is `[float(player in coalition) for player in range(n)]`. Subtract the empty coalition's value from every target, so that a game with a nonzero baseline fits the same.
-
-</details>
-
-<details><summary>Expected output</summary>
-
-```text
-All tests in `test_kernelshap_kernel_weight` passed!
-All tests in `test_kernelshap_regression_rows` passed!
-```
-
-</details>
-'''
-
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-# EXERCISE
-# def kernelshap_kernel_weight(coalition_size: int, num_players: int) -> float:
-#     """The Shapley kernel pi(S) for a coalition of `coalition_size` players. Raise ValueError unless 0 < size < n."""
-#     raise NotImplementedError()
-
-
-# def kernelshap_regression_rows(
-#     coalition_values: Mapping[Coalition | tuple[int, ...], float],
-#     *,
-#     num_players: int,
-#     coalitions: Sequence[Coalition] | None = None,
-# ) -> tuple[t.Tensor, t.Tensor, t.Tensor]:
-#     """(X, y, w): the 0/1 masks, the targets v(S) - v(empty) and the kernel weights, one row per coalition."""
-#     raise NotImplementedError()
-# END EXERCISE
-# SOLUTION
-def kernelshap_kernel_weight(coalition_size: int, num_players: int) -> float:
-    """The Shapley kernel pi(S) for a coalition of `coalition_size` players. Raise ValueError unless 0 < size < n."""
-    if not 0 < coalition_size < num_players:
-        raise ValueError("Need 0 < coalition_size < num_players.")
-    return (num_players - 1) / (math.comb(num_players, coalition_size) * coalition_size * (num_players - coalition_size))
-
-
-def kernelshap_regression_rows(
-    coalition_values: Mapping[Coalition | tuple[int, ...], float],
-    *,
-    num_players: int,
-    coalitions: Sequence[Coalition] | None = None,
-) -> tuple[t.Tensor, t.Tensor, t.Tensor]:
-    """(X, y, w): the 0/1 masks, the targets v(S) - v(empty) and the kernel weights, one row per coalition."""
-    values = normalize_coalition_values(coalition_values, num_players=num_players)
-    if coalitions is None:
-        rows = tuple(c for c in all_coalitions(num_players) if 0 < len(c) < num_players)
-    else:
-        rows = tuple(frozenset(c) for c in coalitions)
-    if not rows or any(len(c) in (0, num_players) for c in rows):
-        raise ValueError("Regression rows must be non-empty interior coalitions.")
-    X = t.tensor([[float(player in c) for player in range(num_players)] for c in rows], dtype=t.float64)
-    y = t.tensor([values[c] - values[frozenset()] for c in rows], dtype=t.float64)
-    w = t.tensor([kernelshap_kernel_weight(len(c), num_players) for c in rows], dtype=t.float64)
-    return X, y, w
-# END SOLUTION
-
-
-# HIDE
-if MAIN:
-    tests.test_kernelshap_kernel_weight(kernelshap_kernel_weight)
-    tests.test_kernelshap_regression_rows(kernelshap_regression_rows)
-# END HIDE
-
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-**Make a prediction first:** among six players, which coalition size gets the largest kernel weight, and roughly how many times heavier is a singleton than a coalition of three players: about 2, 6 or 40 times? Then run the cell.
-'''
-
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: [main]
-
-full_X, full_y, full_weights = kernelshap_regression_rows(game_values, num_players=6)
-print(f"Regression rows: X {tuple(full_X.shape)}, y {tuple(full_y.shape)}, w {tuple(full_weights.shape)}")
-for size in range(1, 6):
-    weight = kernelshap_kernel_weight(size, 6)
-    print(f"  size {size}: weight {weight:.4f} per coalition, {math.comb(6, size):>2} coalitions, {weight * math.comb(6, size):.3f} in total")
-print(f"Singleton weight / size-3 weight = {kernelshap_kernel_weight(1, 6) / kernelshap_kernel_weight(3, 6):.1f}")
-
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details><summary>Expected output</summary>
-
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Regression rows: X (62, 6), y (62,), w (62,)
-  size 1: weight 0.1667 per coalition,  6 coalitions, 1.000 in total
-  size 2: weight 0.0417 per coalition, 15 coalitions, 0.625 in total
-  size 3: weight 0.0278 per coalition, 20 coalitions, 0.556 in total
-  size 4: weight 0.0417 per coalition, 15 coalitions, 0.625 in total
-  size 5: weight 0.1667 per coalition,  6 coalitions, 1.000 in total
-Singleton weight / size-3 weight = 6.0</pre>
-
-</details>
-
-<details><summary>Help - how should I interpret this?</summary>
-
-The weights are largest at the two ends of the size range. A singleton and a five-player coalition each weigh 0.1667, a size-3 coalition 0.0278, so a singleton is six times heavier.
-The totals tell the same story: sizes 1 and 5 carry 1.0 each, sizes 2 and 4 carry 0.625 and size 3 carries 0.556, although size 3 has the most coalitions (20).
-The extremes carry the most weight because they say the most about one player: the score with only the router, and the score with everyone but the router, nearly isolate the router.
-
-</details>
-'''
-
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-### Exercise - solve the constrained fit
+### Exercise - implement Owen values
 
 > ```yaml
 > Difficulty: 🔴🔴🔴🔴⚪
 > Importance: 🔵🔵🔵🔵🔵
 >
-> You should spend up to 20 minutes on this exercise.
+> You should spend up to 25 minutes on this exercise.
 > ```
 
-Now the regression itself. Implement `constrained_weighted_least_squares(X, y, weights, total)`, which finds the credits $\phi$ minimising $\sum_r w_r (y_r - x_r\cdot\phi)^2$ subject to $\sum_i\phi_i = $ `total`. Set up the system
+Implement `owen_values(score, num_players, groups)`. `score` is a function like `prompt_score`, and `groups` is a list of tuples such as `[(0, 1, 2, 3), (4, 5, 6, 7)]`. Return one credit per player.
 
-$$\begin{pmatrix}X^\top W X & \mathbf 1\\ \mathbf 1^\top & 0\end{pmatrix}\begin{pmatrix}\phi\\ \lambda\end{pmatrix}=\begin{pmatrix}X^\top W y\\ \text{total}\end{pmatrix}$$
+Don't list the orders, there are far too many. Do what you did for Shapley values in 16.1: go through the coalitions that a player can find when it arrives, and weight each by how often that happens. Two independent things decide what it finds: which other groups came before its own, and which of its own group came before it.
 
-and solve it. With few sampled coalitions the system can have many solutions (the design is *rank deficient*), so return the one of smallest norm.
-Then write `kernelshap_values`, which builds the rows and solves with `total = v(full) - v(empty)`, and `kernelshap_approximation_report`, which compares the full-table fit with exact Shapley.
+- Ask `score` only for coalitions that a player can really find or complete, so that your call counter shows what the method costs.
+- If the groups don't contain every player exactly once, raise a `ValueError`.
 
 <details><summary>Hint</summary>
 
-`t.linalg.lstsq(A, b, driver="gelsd").solution` returns the minimum-norm solution even when `A` is singular, and `driver="gelsd"` runs on the CPU. The first `n` entries of the solution are $\phi$; the last is the multiplier $\lambda$, which you drop.
-
-</details>
-
-<details><summary>Expected output</summary>
-
-```text
-All tests in `test_constrained_weighted_least_squares` passed!
-All tests in `test_kernelshap_values` passed!
-All tests in `test_kernelshap_approximation_report` passed!
-```
+Both "which other groups came first" and "which of my group came first" are questions you can answer with `all_coalitions` and `arrival_weight`, once with groups as the players and once with the members of one group.
+Check yourself on the case where you know the answer: with everybody in one group, you get the ordinary Shapley values.
 
 </details>
 '''
@@ -559,94 +462,84 @@ All tests in `test_kernelshap_approximation_report` passed!
 # ! TAGS: []
 
 # EXERCISE
-# def constrained_weighted_least_squares(X: t.Tensor, y: t.Tensor, weights: t.Tensor, total: float) -> t.Tensor:
-#     """argmin sum_r w_r (y_r - X_r . phi)^2 subject to sum(phi) = total (minimum-norm if not unique). Shape (n,)."""
-#     raise NotImplementedError()
-
-
-# def kernelshap_values(
-#     coalition_values: Mapping[Coalition | tuple[int, ...], float],
-#     *,
-#     num_players: int,
-#     coalitions: Sequence[Coalition] | None = None,
-# ) -> t.Tensor:
-#     """KernelSHAP credits from the chosen coalitions (default: all interior ones). Shape (num_players,)."""
-#     raise NotImplementedError()
-
-
-# def kernelshap_approximation_report(
-#     coalition_values: Mapping[Coalition | tuple[int, ...], float],
-#     *,
-#     num_players: int,
-#     tolerance: float = 1e-9,
-# ) -> KernelSHAPApproximationReport:
-#     """Full-table KernelSHAP next to exact Shapley, with the largest player error."""
+# def owen_values(score: Score, num_players: int, groups: Sequence[tuple[int, ...]]) -> t.Tensor:
+#     """What each player adds on arrival, averaged over the orders in which every group is one block. Shape (num_players,)."""
 #     raise NotImplementedError()
 # END EXERCISE
 # SOLUTION
-def constrained_weighted_least_squares(X: t.Tensor, y: t.Tensor, weights: t.Tensor, total: float) -> t.Tensor:
-    """argmin sum_r w_r (y_r - X_r . phi)^2 subject to sum(phi) = total (minimum-norm if not unique). Shape (n,)."""
-    n = X.shape[1]
-    kkt = t.zeros((n + 1, n + 1), dtype=t.float64)
-    kkt[:n, :n] = X.T @ (weights[:, None] * X)
-    kkt[:n, n] = 1.0
-    kkt[n, :n] = 1.0
-    rhs = t.cat([X.T @ (weights * y), t.tensor([float(total)], dtype=t.float64)])
-    return t.linalg.lstsq(kkt, rhs, driver="gelsd").solution[:n]
-
-
-def kernelshap_values(
-    coalition_values: Mapping[Coalition | tuple[int, ...], float],
-    *,
-    num_players: int,
-    coalitions: Sequence[Coalition] | None = None,
-) -> t.Tensor:
-    """KernelSHAP credits from the chosen coalitions (default: all interior ones). Shape (num_players,)."""
-    values = normalize_coalition_values(coalition_values, num_players=num_players)
-    X, y, w = kernelshap_regression_rows(values, num_players=num_players, coalitions=coalitions)
-    total = values[frozenset(range(num_players))] - values[frozenset()]
-    return constrained_weighted_least_squares(X, y, w, total)
-
-
-def kernelshap_approximation_report(
-    coalition_values: Mapping[Coalition | tuple[int, ...], float],
-    *,
-    num_players: int,
-    tolerance: float = 1e-9,
-) -> KernelSHAPApproximationReport:
-    """Full-table KernelSHAP next to exact Shapley, with the largest player error."""
-    estimate = kernelshap_values(coalition_values, num_players=num_players)
-    exact = exact_shapley_values(coalition_values, num_players=num_players)
-    error = float((estimate - exact).abs().max().item())
-    return KernelSHAPApproximationReport(
-        shapley_values=estimate, exact_values=exact, max_abs_error=error, approximates_exact=error <= tolerance
-    )
+def owen_values(score: Score, num_players: int, groups: Sequence[tuple[int, ...]]) -> t.Tensor:
+    """What each player adds on arrival, averaged over the orders in which every group is one block. Shape (num_players,)."""
+    if sorted(player for group in groups for player in group) != list(range(num_players)):
+        raise ValueError(f"{groups} should contain each of the players 0 to {num_players - 1} exactly once")
+    credits = t.zeros(num_players, dtype=t.float64)
+    for g, group in enumerate(groups):
+        other_groups = [*groups[:g], *groups[g + 1 :]]
+        for earlier_groups in all_coalitions(len(other_groups)):
+            outsiders = frozenset(player for index in earlier_groups for player in other_groups[index])
+            group_weight = arrival_weight(len(earlier_groups), len(groups))
+            for player in group:
+                partners = [member for member in group if member != player]
+                for earlier_partners in all_coalitions(len(partners)):
+                    present = outsiders | {partners[index] for index in earlier_partners}
+                    weight = group_weight * arrival_weight(len(earlier_partners), len(group))
+                    credits[player] += weight * (score(present | {player}) - score(present))
+    return credits
 # END SOLUTION
 
 
 # HIDE
 if MAIN:
-    tests.test_constrained_weighted_least_squares(constrained_weighted_least_squares)
-    tests.test_kernelshap_values(kernelshap_values)
-    tests.test_kernelshap_approximation_report(kernelshap_approximation_report)
+    tests.test_owen_values(owen_values)
 # END HIDE
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+Now compare two explainers on the same prompt. One uses no groups: with everybody in one group, all orders count, and `owen_values` returns the exact Shapley values. This is what KernelSHAP estimates, as you'll see in Part 3.
+The other one uses the two phrases of the sentence, *The Statue of Liberty* and *is in the city*.
+
+**Make a prediction first:** will the phrases change the *sum* of the eight credits? And what will they do to *Liberty*: more credit, less, or about the same?
+'''
 
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: [main]
 
-full_kernel = kernelshap_values(game_values, num_players=6)
-full_kernel_error = (full_kernel - exact_oracle).abs().max().item()
-efficiency_error = abs(full_kernel.sum().item() - game_values[full_coalition])
-total_change = game_values[full_coalition] - game_values[frozenset()]
-uniform_fit = constrained_weighted_least_squares(full_X, full_y, t.ones_like(full_weights), total_change)
-uniform_error = (uniform_fit - exact_oracle).abs().max().item()
-print("Full-table KernelSHAP =", [round(value, 3) for value in full_kernel.tolist()])
-print(f"Largest difference from exact Shapley: {full_kernel_error:.2e}; efficiency error: {efficiency_error:.2e}")
-print("Same fit with uniform weights =", [round(value, 3) for value in uniform_fit.tolist()])
-print(f"Largest difference from exact Shapley with uniform weights: {uniform_error:.3f}")
-print(f"Uniform-weight credits still add up to {uniform_fit.sum().item():.3f}")
+NO_GROUPS = [tuple(range(8))]
+PHRASES = [(0, 1, 2, 3), (4, 5, 6, 7)]
+without_groups, with_phrases = CountedScore(prompt_score), CountedScore(prompt_score)
+shapley = owen_values(without_groups, 8, NO_GROUPS)
+phrase_credits = owen_values(with_phrases, 8, PHRASES)
+
+fig, ax = plt.subplots(figsize=(9.4, 3.9))
+positions = t.arange(8)
+for shift, credits, color, label in ((-0.2, shapley, utils.MUTED, "no groups"), (0.2, phrase_credits, utils.NEW, "two phrases")):
+    bars = ax.bar(positions + shift, credits, width=0.38, color=color, label=label)
+    ax.bar_label(bars, fmt="%.2f", fontsize=8.5, padding=2)
+ax.axhline(0, color=utils.MUTED, linewidth=1)
+ax.set_xticks(positions, WORDS)
+ax.set_ylabel("credit (points of log-probability)")
+ax.set_title('Who made GPT-2 say "New"?')
+ax.legend(frameon=False)
+plt.show()
+
+everyone, nobody = frozenset(range(8)), frozenset()
+print(f"From the empty to the complete prompt the score changes by {prompt_score(everyone) - prompt_score(nobody):.3f}")
+print(f"no groups:   credits add up to {shapley.sum():.3f}, after {without_groups.calls} model calls")
+print(f"two phrases: credits add up to {phrase_credits.sum():.3f}, after {with_phrases.calls} model calls")
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/two_explainers.png" width="820">
+'''
 
 
 # ! CELL TYPE: markdown
@@ -656,20 +549,23 @@ print(f"Uniform-weight credits still add up to {uniform_fit.sum().item():.3f}")
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Full-table KernelSHAP = [1.2, 0.4, 1.1, -0.2, 0.1, -0.4]
-Largest difference from exact Shapley: 2.00e-15; efficiency error: 1.78e-15
-Same fit with uniform weights = [1.088, 0.288, 0.987, -0.087, 0.213, -0.287]
-Largest difference from exact Shapley with uniform weights: 0.113
-Uniform-weight credits still add up to 2.200</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_TWO</pre>
 
 </details>
 
-<details><summary>Help - how should I interpret this?</summary>
+##### Question - *Liberty* gets more than twice as much credit from one explainer as from the other. Which of them is wrong? Would more computation help?
 
-The full-table fit gives `[1.2, 0.4, 1.1, -0.2, 0.1, -0.4]`, exact Shapley to 2e-15, and its credits add up to the total change of 2.2 to the same precision.
-With uniform weights the fit is a different estimator.
-Its credits still add up to exactly 2.200, but each is off by about 0.11: the three players of the first interaction (embed, attend, mlp) are 0.11 too low and the three of the second (router, memory, readout) 0.11 too high, which cancel in the total.
-So "the credits add up" cannot tell a right fit from a wrong one: the largest error is 0.113 and the total is perfect.
+<details><summary>Answer</summary>
+
+Neither is wrong, and more computation can't help: there's no sampling here. Both are exact averages over measured scores, and both add up to the change in the score.
+
+They average over different orders, so they answer different questions:
+
+- without groups: what does *Liberty* add if the words arrive in *any* order?
+- with phrases: what does *Liberty* add if the two *phrases* arrive one after the other?
+
+If you put both bars into the same report without saying which question each one answers, somebody will conclude that one of the tools is broken.
+The phrases also needed only 60 of the 256 model calls. That's the practical reason why people group.
 
 </details>
 '''
@@ -682,8 +578,10 @@ So "the credits add up" cannot tell a right fit from a wrong one: the largest er
 r'''
 ## Summary of 1️⃣
 
-KernelSHAP treats each coalition as a data point: the mask is the feature, $v(S)-v(\varnothing)$ the target and the Shapley kernel the weight, with the total enforced as a constraint. Fitted to every one of the 62 interior coalitions it reproduces exact Shapley to rounding error.
-Uniform weights solve a different regression: their credits still add up to the total, but they are not Shapley's, so the total alone never proves the fit right.
+- A prompt becomes a game when you decide what "a word is missing" means (we delete it) and what the score is (the log-probability of one token).
+- Owen values average over the orders in which declared groups arrive as blocks. With a single group they are the ordinary Shapley values.
+- On the same model and prompt the two give different credits with the same total. The difference is not an error: they answer different questions.
+- That tells you *that* the credits may differ. It doesn't tell you when, or by how much. Why is it *Liberty* that changes so much, and not *city*?
 '''
 
 
@@ -692,7 +590,7 @@ Uniform weights solve a different regression: their credits still add up to the 
 # ! TAGS: []
 
 r'''
-# 2️⃣ Sample coalitions under a budget
+# 2️⃣ Move the boundary
 '''
 
 
@@ -701,13 +599,11 @@ r'''
 # ! TAGS: []
 
 r'''
-## What a budget buys
+## Eight places for one boundary
 
-With six players the full table has 62 interior coalitions, which is nothing. With 30 players it has more than a billion, and each one costs a model call. So a real KernelSHAP run picks a **budget** of coalitions to evaluate and fits the regression to those alone.
-Which coalitions? The plain answer is **uniform sampling**: every interior coalition is equally likely. The better answer uses what we just learned.
-The kernel says a coalition's size decides its worth to the fit, so draw coalitions with probability proportional to the kernel. And draw them in **complement pairs**: whenever $S$ is chosen, so is $N\setminus S$.
-A singleton always arrives with its "everyone but one" partner, the two rows that pin that player down.
-`paired_kernel` below samples complement pairs without replacement, with probability proportional to the kernel; `uniform` samples coalitions without replacement. Both stop at a budget of distinct coalitions, and at the full budget of 62 both return the whole table.
+We chose the phrases because they looked sensible. Somebody else would have drawn the line in a different place, and an automatic tool in yet another one. How much does that choice matter?
+
+Two groups of neighboring words are the same thing as one *boundary* in the sentence. With eight words there are seven places to put it, plus the option of no boundary at all. That's few enough to try them all.
 '''
 
 
@@ -716,29 +612,25 @@ A singleton always arrives with its "everyone but one" partner, the two rows tha
 # ! TAGS: []
 
 r'''
-### Exercise - sample coalitions
+### Exercise - scan the boundary, and draw what you find
 
 > ```yaml
-> Difficulty: 🔴🔴🔴⚪⚪
+> Difficulty: 🔴🔴⚪⚪⚪
 > Importance: 🔵🔵🔵🔵⚪
 >
 > You should spend up to 15 minutes on this exercise.
 > ```
 
-Implement `sample_interior_coalitions(num_players, budget=, seed=, strategy=)` for the two strategies.
-Use a seeded `t.Generator`. `uniform` takes the first `budget` entries of a random permutation of the interior coalitions.
-`paired_kernel` lists the complement pairs once each, draws `budget // 2` of them with `t.multinomial` (without replacement, with the pairs' kernel weights as probabilities) and returns both members of each.
-A `budget` of at least the number of interior coalitions returns them all, and an odd paired budget raises a `ValueError`.
+Implement `boundary_scan(score, num_players)`. It returns a square tensor with one row per position of the boundary and one column per player:
+
+- row 0 has no boundary (one group with everybody);
+- row $b$ has the boundary after the first $b$ players, so the groups are $0,\dots,b-1$ and $b,\dots,n-1$.
+
+Then run it on GPT-2 and draw a picture in the second cell: a heatmap of *how much each word's credit changes* compared with no boundary. There's no test for the picture.
 
 <details><summary>Hint</summary>
 
-Build the pairs by walking the interior coalitions and keeping a `seen` set: when you meet `S`, add the pair `(S, full - S)` and mark both as seen. A pair's weight is the kernel weight of either member (they are equal).
-
-</details>
-
-<details><summary>Expected output</summary>
-
-`All tests in `test_sample_interior_coalitions` passed!`
+For the picture, `plt.imshow` with `cmap=utils.SIGNED` and symmetric limits such as `vmin=-1.9, vmax=1.9` puts zero in the middle of the colors. `utils.boundary_names(WORDS)` returns the names of the eight rows.
 
 </details>
 '''
@@ -749,53 +641,24 @@ Build the pairs by walking the interior coalitions and keeping a `seen` set: whe
 # ! TAGS: []
 
 # EXERCISE
-# def sample_interior_coalitions(
-#     num_players: int,
-#     *,
-#     budget: int,
-#     seed: int,
-#     strategy: Literal["paired_kernel", "uniform"],
-# ) -> tuple[Coalition, ...]:
-#     """`budget` distinct interior coalitions: complement pairs drawn by kernel weight, or uniformly at random."""
+# def boundary_scan(score: Score, num_players: int) -> t.Tensor:
+#     """Owen values for every position of one boundary. Shape (num_players, num_players): boundaries x players."""
 #     raise NotImplementedError()
 # END EXERCISE
 # SOLUTION
-def sample_interior_coalitions(
-    num_players: int,
-    *,
-    budget: int,
-    seed: int,
-    strategy: Literal["paired_kernel", "uniform"],
-) -> tuple[Coalition, ...]:
-    """`budget` distinct interior coalitions: complement pairs drawn by kernel weight, or uniformly at random."""
-    interior = [c for c in all_coalitions(num_players) if 0 < len(c) < num_players]
-    if budget <= 0:
-        raise ValueError("budget must be positive.")
-    if budget >= len(interior):
-        return tuple(interior)
-    generator = t.Generator().manual_seed(seed)
-    if strategy == "uniform":
-        return tuple(interior[i] for i in t.randperm(len(interior), generator=generator)[:budget].tolist())
-    if strategy != "paired_kernel":
-        raise ValueError("strategy must be 'paired_kernel' or 'uniform'.")
-    if budget % 2:
-        raise ValueError("paired_kernel needs an even budget: pairs come two at a time.")
-    full = frozenset(range(num_players))
-    seen: set[Coalition] = set()
-    pairs = []
-    for coalition in interior:
-        if coalition not in seen:
-            pairs.append((coalition, full - coalition))
-            seen.update(pairs[-1])
-    pair_weights = t.tensor([kernelshap_kernel_weight(len(pair[0]), num_players) for pair in pairs], dtype=t.float64)
-    chosen = t.multinomial(pair_weights, budget // 2, replacement=False, generator=generator)
-    return tuple(coalition for index in chosen.tolist() for coalition in pairs[index])
+def boundary_scan(score: Score, num_players: int) -> t.Tensor:
+    """Owen values for every position of one boundary. Shape (num_players, num_players): boundaries x players."""
+    rows = [owen_values(score, num_players, [tuple(range(num_players))])]
+    for boundary in range(1, num_players):
+        groups = [tuple(range(boundary)), tuple(range(boundary, num_players))]
+        rows.append(owen_values(score, num_players, groups))
+    return t.stack(rows)
 # END SOLUTION
 
 
 # HIDE
 if MAIN:
-    tests.test_sample_interior_coalitions(sample_interior_coalitions)
+    tests.test_boundary_scan(boundary_scan)
 # END HIDE
 
 
@@ -804,54 +667,7 @@ if MAIN:
 # ! TAGS: []
 
 r'''
-Now two helpers, which are plumbing and so provided. `sampled_kernelshap_errors` fits KernelSHAP to one sample per seed and returns each fit's largest player error against the oracle.
-`shuffled_value_errors` is the control: it keeps the empty and full values, shuffles the 62 interior values among the coalitions, and fits KernelSHAP to *all* of them.
-The credits of that fit still add up to the total, because the constraint only looks at the endpoints. But the game they describe is nonsense, and the fit has no way to know.
-'''
-
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-def sampled_kernelshap_errors(
-    values: Mapping[Coalition, float],
-    oracle: t.Tensor,
-    *,
-    budget: int,
-    strategy: Literal["paired_kernel", "uniform"],
-    seeds: range,
-) -> t.Tensor:
-    """For each seed: the largest player error of KernelSHAP fitted to that seed's sample."""
-    errors = []
-    for seed in seeds:
-        sample = sample_interior_coalitions(6, budget=budget, seed=seed, strategy=strategy)
-        estimate = kernelshap_values(values, num_players=6, coalitions=sample)
-        errors.append((estimate - oracle).abs().max().item())
-    return t.tensor(errors, dtype=t.float64)
-
-
-def shuffled_value_errors(values: Mapping[Coalition, float], oracle: t.Tensor, *, seeds: range) -> t.Tensor:
-    """For each seed: the largest player error of the full-table fit after shuffling the interior values."""
-    interior = [c for c in all_coalitions(6) if 0 < len(c) < 6]
-    interior_values = t.tensor([values[c] for c in interior], dtype=t.float64)
-    errors = []
-    for seed in seeds:
-        permutation = t.randperm(len(interior), generator=t.Generator().manual_seed(100 + seed))
-        shuffled = dict(values)
-        shuffled.update(zip(interior, interior_values[permutation].tolist(), strict=True))
-        errors.append((kernelshap_values(shuffled, num_players=6) - oracle).abs().max().item())
-    return t.tensor(errors, dtype=t.float64)
-
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-**Make a prediction first:** at a budget of 24 coalitions (a bit over a third of the table), the credits are of size 0.1 to 1.2. Averaged over 50 seeds, how large is the largest player error of uniform sampling: about 0.05, 0.5 or 1.0?
-Will paired-kernel sampling be better or worse, and by roughly how much? Where does the shuffled-value control land?
-Then run the sweep over five budgets.
+**Make a prediction first:** in which rows will the credits change most? One idea is that a boundary does harm when it tears the name *Statue of Liberty* apart. Which rows would that be?
 '''
 
 
@@ -859,22 +675,54 @@ Then run the sweep over five budgets.
 # ! FILTERS: []
 # ! TAGS: [main]
 
-budgets = [12, 16, 24, 32, 62]
-seeds = range(50)
-paired_errors = t.stack(
-    [sampled_kernelshap_errors(game_values, exact_oracle, budget=b, strategy="paired_kernel", seeds=seeds) for b in budgets]
-)
-uniform_errors = t.stack(
-    [sampled_kernelshap_errors(game_values, exact_oracle, budget=b, strategy="uniform", seeds=seeds) for b in budgets]
-)
-shuffled_errors = shuffled_value_errors(game_values, exact_oracle, seeds=seeds)
-print("budget   paired (mean ± std)    uniform (mean ± std)")
-for i, budget in enumerate(budgets):
-    print(
-        f"{budget:>6}   {paired_errors[i].mean():.3f} ± {paired_errors[i].std():.3f}        "
-        f"{uniform_errors[i].mean():.3f} ± {uniform_errors[i].std():.3f}"
-    )
-print(f"Shuffled-value control (all 62 rows, 50 seeds): {shuffled_errors.mean():.3f} ± {shuffled_errors.std():.3f}")
+# EXERCISE
+# # YOUR CODE HERE - draw the change in every word's credit as a heatmap (boundaries x words)
+# END EXERCISE
+# SOLUTION
+gpt2_score = CountedScore(prompt_score)  # remembers all 256 scores, so that the rest of the lesson is fast
+gpt2_scan = boundary_scan(gpt2_score, 8)
+change = gpt2_scan - gpt2_scan[0]
+
+fig, ax = plt.subplots(figsize=(8.2, 4.4))
+ax.imshow(change, cmap=utils.SIGNED, vmin=-1.9, vmax=1.9, aspect="auto")
+for row in range(8):
+    for column in range(8):
+        ax.text(column, row, utils.signed(change[row, column].item()), ha="center", va="center", fontsize=9.5)
+ax.set_xticks(range(8), WORDS)
+ax.set_yticks(range(8), utils.boundary_names(WORDS))
+ax.set_ylabel("where the boundary is")
+ax.spines[:].set_visible(False)
+ax.set_title("How a boundary changes each word's credit")
+plt.show()
+# END SOLUTION
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: [soln,st]
+# ! TAGS: [html,st-dropdown[Click to see the expected output]]
+
+r'''
+<img src="media/gpt2_boundary.png" width="760">
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+Here are the credits themselves for the three words that change most.
+'''
+
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+print("boundary           " + "".join(f"{WORDS[word]:>10}" for word in (1, 3, 4)))
+for name, credits in zip(utils.boundary_names(WORDS), gpt2_scan):
+    print(f"{name:<19}" + "".join(f"{credits[word]:>+10.2f}" for word in (1, 3, 4)))
+print(f"\nSmallest and largest sum over all rows: {gpt2_scan.sum(1).min():.3f}, {gpt2_scan.sum(1).max():.3f}")
 
 
 # ! CELL TYPE: markdown
@@ -884,21 +732,536 @@ print(f"Shuffled-value control (all 62 rows, 50 seeds): {shuffled_errors.mean():
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">budget   paired (mean ± std)    uniform (mean ± std)
-    12   0.575 ± 0.201        0.733 ± 0.247
-    16   0.396 ± 0.175        0.645 ± 0.228
-    24   0.242 ± 0.089        0.477 ± 0.152
-    32   0.159 ± 0.046        0.389 ± 0.116
-    62   0.000 ± 0.000        0.000 ± 0.000
-Shuffled-value control (all 62 rows, 50 seeds): 0.994 ± 0.188</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_SCAN</pre>
+
+</details>
+
+##### Question - what do you notice? Does the idea of the torn name fit the picture?
+
+<details><summary>Answer</summary>
+
+Three neighboring rows stand out, and outside of them no credit moves by more than about 0.4. In two of the three, *Statue* changes sides: from 0.61 points in favor of *New* to more than 1.2 points against it.
+Same model, same prompt, same 256 scores, and the sum is the same in every row.
+
+The idea fits only half. The rows *Statue | of* and *of | Liberty* do tear the name apart. But the third one, *Liberty | is*, leaves it whole, and still moves *Liberty* by 1.5 points. Tearing up the name can't be the reason, or not the only one.
+
+You can't work this out by staring at GPT-2, because all of its words interact with each other. So we'll go to a game where we know the answer.
+
+</details>
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## One interaction at a time
+
+In 16.1 you took a game apart into **dividends**: what each group of players adds beyond its smaller groups. You can also go the other way and build a game with exactly the dividends you want.
+The next cell has both functions, ready to use. If `table` is a dictionary of scores, `table.__getitem__` is the function that looks a score up, so that's what you can pass as `score`.
+'''
+
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def dividends_from_game(values: Mapping[Coalition, float], num_players: int) -> dict[Coalition, float]:
+    """What each nonempty coalition adds beyond the empty score and the dividends of its proper subsets."""
+    dividends = {}
+    for group in all_coalitions(num_players):
+        if group:
+            already_explained = sum(dividend for smaller, dividend in dividends.items() if smaller < group)
+            dividends[group] = values[group] - values[frozenset()] - already_explained
+    return dividends
+
+
+def game_from_dividends(
+    num_players: int, dividends: Mapping[Coalition, float], baseline: float = 0.0
+) -> dict[Coalition, float]:
+    """The score table: the baseline plus every dividend whose group is contained in the coalition."""
+    return {
+        coalition: baseline + sum(dividend for group, dividend in dividends.items() if group <= coalition)
+        for coalition in all_coalitions(num_players)
+    }
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+Take six players $a$ to $f$ in a row, and plant a single interaction: the score is 1 if $b$, $c$ and $d$ are all there, and 0 otherwise. Next to it we put a second game in which only the *pair* $c$, $d$ is needed.
+Without a boundary, everybody in the interaction gets the same share: $1/3$ each for the triple and $1/2$ each for the pair.
+
+**Make a prediction first:** now a boundary cuts the triple into $b$ on one side and $c,d$ on the other. Who gains?
+
+- Nobody: the three still need each other equally, so each keeps $1/3$.
+- The two that stay together: as a team they are worth more.
+- The one that stands alone.
+
+And what happens to the pair when the boundary runs right through it?
+'''
+
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+letters = "abcdef"
+triple = game_from_dividends(6, {frozenset({1, 2, 3}): 1.0})
+pair = game_from_dividends(6, {frozenset({2, 3}): 1.0})
+utils.plot_boundary_maps(
+    {
+        "b, c and d are needed": boundary_scan(triple.__getitem__, 6),
+        "only c and d are needed": boundary_scan(pair.__getitem__, 6),
+    },
+    letters,
+    fractions=True,
+)
+plt.show()
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/triple_and_pair.png" width="980">
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+##### Question - what do you notice in each of the two panels?
+
+Follow the black line down the left panel. Who gets the bright cell?
+
+<details><summary>Answer</summary>
+
+**On the left, the credit follows the boundary.** While the triple is whole, everybody has 1/3. When the line reaches it, whoever is *alone* on their side gets 1/2, and the two on the other side drop to 1/4 each.
+One step further down it's $d$ who is alone, and the 1/2 jumps from one end of the triple to the other. Then the line leaves the triple, and all three are back at 1/3.
+Nothing about the game changed. The three players are still perfectly interchangeable in what they do.
+
+**On the right, nothing happens.** The line runs straight through the pair, and both keep 1/2.
+
+</details>
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Try it yourself - plant your own interaction
+
+Choose who interacts with `PLAY_DIVIDENDS`, and slide the boundary through it. Some things to try:
+
+- Make the triple wider: `{frozenset({0, 3, 5}): 1.0}`. Where does the 1/2 go now?
+- Let four or five players interact. Is there a boundary that leaves *their* credit alone?
+- Give the triple a negative dividend. Who is worst off?
+'''
+
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+PLAY_DIVIDENDS = {frozenset({0, 1, 3, 5}): 1.0}  # who has to be there, and what they score together
+
+play_game = game_from_dividends(6, PLAY_DIVIDENDS)
+utils.plot_boundary_maps({"your interaction": boundary_scan(play_game.__getitem__, 6)}, letters, fractions=True)
+plt.show()
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/play_interaction.png" width="560">
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise (no code) - work out the rule
+
+> ```yaml
+> Difficulty: 🔴🔴🔴⚪⚪
+> Importance: 🔵🔵🔵🔵🔵
+>
+> You should spend up to 15 minutes on this exercise.
+> ```
+
+You've seen 1/3, 1/4 and 1/2. Where do these numbers come from? Take pen and paper, and remember from 16.1 that in any single order the *last* member of an interaction to arrive gets its whole dividend, because that's the moment when the interaction is complete.
+
+1. The groups are $(b)$ and $(c,d)$, plus others that don't matter. In what fraction of the allowed orders does $b$ arrive last of the three? And $c$?
+2. Now in general. An interaction has a dividend of 1, and its members sit in $k$ different groups. Player $i$'s own group contains $m$ of the members, $i$ included. What does $i$ get?
+3. Use your rule to explain the right panel. Is there *any* grouping that changes the credit of a pair?
+4. Cut the triple twice, so that $b$, $c$ and $d$ are in three different groups. More cuts, more change?
+
+<details><summary>Answer</summary>
+
+1. The two groups arrive one after the other, each last half of the time. If $(b)$ is last, $b$ completes the triple: 1/2. If $(c,d)$ is last, $c$ and $d$ are equally likely to be the last of the two: 1/4 each.
+2. **$1/(k\,m)$.** Each of the $k$ groups is equally likely to come last, so each *group* gets $1/k$. Inside the group, each of its $m$ members is equally likely to come last.
+   So an interaction is shared twice: first equally among the groups that touch it, then equally among the members within each group.
+3. No. If both members are in the same group, $k=1$ and $m=2$. If they are in different groups, $k=2$ and $m=1$. It's 1/2 either way.
+4. No: with $k=3$ and $m=1$ everybody is back at 1/3. What counts isn't how often you cut but whether the cut is *uneven*. Credit moves when some groups hold more members of the interaction than others.
+
+</details>
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - from dividends to credits
+
+> ```yaml
+> Difficulty: 🔴🔴🔴⚪⚪
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 10-15 minutes on this exercise.
+> ```
+
+A rule that explains two toy pictures may still be wrong. If yours is right, it predicts every credit of *any* game under *any* grouping, without going through a single order.
+
+Implement `owen_from_dividends(num_players, dividends, groups)`, which applies your rule to every dividend of a game and adds up the results.
+
+<details><summary>Hint</summary>
+
+For each interaction, find out first which of its members are in which group. Groups that don't contain any of them play no role. For sets, `a & b` is the intersection.
+
+</details>
+'''
+
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+# EXERCISE
+# def owen_from_dividends(
+#     num_players: int, dividends: Mapping[Coalition, float], groups: Sequence[tuple[int, ...]]
+# ) -> t.Tensor:
+#     """Owen values straight from the dividends, without looking at any order. Shape (num_players,)."""
+#     raise NotImplementedError()
+# END EXERCISE
+# SOLUTION
+def owen_from_dividends(
+    num_players: int, dividends: Mapping[Coalition, float], groups: Sequence[tuple[int, ...]]
+) -> t.Tensor:
+    """Owen values straight from the dividends, without looking at any order. Shape (num_players,)."""
+    credits = t.zeros(num_players, dtype=t.float64)
+    for members, dividend in dividends.items():
+        touched = [members & set(group) for group in groups if members & set(group)]
+        for members_here in touched:
+            for player in members_here:
+                credits[player] += dividend / (len(touched) * len(members_here))
+    return credits
+# END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_owen_from_dividends(owen_from_dividends)
+# END HIDE
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+Now the hard test: GPT-2. It has $2^8-1=255$ dividends for this prompt. We put its eight words into random groups, 200 times, and compare your rule with the slow average over orders.
+'''
+
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+gpt2_table = {coalition: gpt2_score(coalition) for coalition in all_coalitions(8)}
+gpt2_dividends = dividends_from_game(gpt2_table, 8)
+
+rng = random.Random(0)
+gaps = []
+for _ in range(200):
+    seats = [rng.randrange(4) for _ in range(8)]  # each word goes to one of four groups
+    groups = [tuple(word for word in range(8) if seats[word] == g) for g in range(4) if g in seats]
+    gap = owen_from_dividends(8, gpt2_dividends, groups) - owen_values(gpt2_score, 8, groups)
+    gaps.append(gap.abs().max().item())
+print(f"200 random groupings of GPT-2's words: the rule is off by at most {max(gaps):.0e}")
+
+print("\nsize of the interaction   how many   sum of their |dividends|")
+for size in range(1, 9):
+    sizes = [abs(dividend) for group, dividend in gpt2_dividends.items() if len(group) == size]
+    print(f"{size:>23}   {len(sizes):>8}   {sum(sizes):>24.1f}")
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_RULE</pre>
 
 </details>
 
 <details><summary>Help - how should I interpret this?</summary>
 
-Paired-kernel sampling has the smaller mean error at every partial budget: at 24 coalitions 0.242 against 0.477 for uniform (about half), at 32 coalitions 0.159 against 0.389. Both estimators are exact at the full 62.
-The bands are one standard deviation across 50 seeds. At the smallest budget they overlap a lot (0.575 ± 0.201 against 0.733 ± 0.247), so a single seed can put uniform ahead there, as you'll hunt for in the Bonus.
-The shuffled-value control averages 0.994, worse than either sampler even at a budget of 12 although it fits all 62 coalitions. It keeps the empty and full values, so its credits still add up to the total: it loses only the attribution.
+Your rule reproduces every credit to rounding error. That's no accident: every game is a sum of single interactions, so a rule that is right for one interaction of any size is right for all games.
+
+The table shows why GPT-2 was hard to read. Its dividends come in all sizes, and those of three, four and five words add up to more than the pairs do. (They have different signs and cancel to a large extent: the whole prompt changes the score by less than 5 points.)
+
+</details>
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Back to GPT-2, with two controls
+
+Your rule makes a claim that is easy to check. If pairs never respond to a grouping, then everything you saw in GPT-2's heatmap has to come from interactions of *three or more* words.
+We can test that by building two altered versions of GPT-2's game: one in which only single words and pairs are left, and one from which exactly the pairs are removed.
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - which interactions move the credit?
+
+> ```yaml
+> Difficulty: 🔴🔴🔴🔴⚪
+> Importance: 🔵🔵🔵🔵🔵
+>
+> You should spend up to 20-25 minutes on this exercise.
+> ```
+
+Implement `compare_maps(score, num_players)`. It returns a dictionary with three heatmaps, each of them the *change* in every player's credit compared with no boundary, as in your picture:
+
+- `"as it is"`: the game you were given;
+- `"singles and pairs only"`: the same game without all interactions of three or more players;
+- `"without pairs"`: the same game without the interactions of exactly two players.
+
+All three games have the same score when nobody is there. The function should work for any `score` and any number of players.
+
+<details><summary>Hint</summary>
+
+Make a plan before you write code. Which function takes you from scores to dividends, which one back, and which one from scores to a heatmap? What do you need so that you can call the first of them?
+
+</details>
+'''
+
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+# EXERCISE
+# def compare_maps(score: Score, num_players: int) -> dict[str, t.Tensor]:
+#     """How a boundary changes the credits: for the game as it is, and for two versions with interactions removed."""
+#     raise NotImplementedError()
+# END EXERCISE
+# SOLUTION
+def compare_maps(score: Score, num_players: int) -> dict[str, t.Tensor]:
+    """How a boundary changes the credits: for the game as it is, and for two versions with interactions removed."""
+    table = {coalition: score(coalition) for coalition in all_coalitions(num_players)}
+    dividends = dividends_from_game(table, num_players)
+    kept_dividends = {
+        "as it is": dividends,
+        "singles and pairs only": {group: value for group, value in dividends.items() if len(group) <= 2},
+        "without pairs": {group: value for group, value in dividends.items() if len(group) != 2},
+    }
+    maps = {}
+    for name, kept in kept_dividends.items():
+        game = game_from_dividends(num_players, kept, baseline=table[frozenset()])
+        scan = boundary_scan(game.__getitem__, num_players)
+        maps[name] = scan - scan[0]
+    return maps
+# END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_compare_maps(compare_maps)
+# END HIDE
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+**Make a prediction first:** GPT-2's pair interactions are large. Will the heatmap without them look fainter than the original, stronger, or the same?
+'''
+
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+gpt2_maps = compare_maps(gpt2_score, 8)
+utils.plot_boundary_maps({f"GPT-2, {name}": values for name, values in gpt2_maps.items()}, WORDS)
+plt.show()
+difference = (gpt2_maps["as it is"] - gpt2_maps["without pairs"]).abs().max()
+print(f"Largest change with singles and pairs only: {gpt2_maps['singles and pairs only'].abs().max():.0e}")
+print(f"Largest difference between the first and the last map: {difference:.0e}")
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/gpt2_controls.png" width="1100">
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_MAPS</pre>
+
+</details>
+
+##### Question - a colleague says: "The phrases changed the credits because the boundary cuts the links between words on its two sides." What would you answer?
+
+<details><summary>Answer</summary>
+
+It depends on the links. The boundary cuts many pairs, and removing all of them changes nothing: the first and the last map are the same. If GPT-2 had only pairs, you could group its words in any way you like, and nobody's credit would move.
+
+So a difference between Owen and Shapley values is evidence of something specific: interactions of three or more words that the boundary cuts unevenly.
+It doesn't work the other way round. A row without changes doesn't prove that there are no such interactions, because an even cut (two and two) hides them, and several of them can cancel.
+
+</details>
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Why those three rows?
+
+Now you know what kind of interaction it takes. But why does *Statue* lose its credit in exactly these rows, and why does *Liberty* gain so much? A boundary changes which states of the prompt are visited, and how often. One state in the first table of this lesson was unlike the others.
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise (no code) - explain it, and design a test
+
+> ```yaml
+> Difficulty: 🔴🔴🔴⚪⚪
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 10-15 minutes on this exercise.
+> ```
+
+1. Take the row *Statue | of*. In what share of the allowed orders does *Statue* arrive when at most *The* is there? And without a boundary?
+2. What does GPT-2 say in that state? Use it to explain why *Statue* gets a negative credit in this row.
+3. In the row *Liberty | is* the name is whole. Why does *Liberty* gain there?
+4. Your explanation should say what happens if you change **one word** of the prompt. Which word would you change, and what should the heatmap look like then? What would you see if you were wrong?
+
+<details><summary>Answer</summary>
+
+1. The group (*The*, *Statue*) comes first in half of the orders, and then *Statue* finds nobody or only *The*. Without a boundary, *Statue* has to arrive before all six other words, which happens in 1 of 7 orders. So the boundary raises the share from 14% to 50%.
+2. It reads *The Statue of* and says *Liberty*, with a probability close to 100%. The log-probability of *New* falls to -12.3, about 6 points below the empty prompt. *Statue* takes the blame, and it now gets this blame in half of the orders.
+3. In half of the orders the name arrives first, with nothing else there. If *Statue* comes before *Liberty*, the prompt first falls into the same hole, and *Liberty* gets the credit for climbing out of it. (Once *Liberty* is in the prompt, GPT-2 has no reason to say it again.)
+4. The hole exists because the prompt ends in *of*, which happens to continue *The Statue*. That's an accident of our prompt. Change the last word to one that doesn't continue the name, for example "*... is in the city called*".
+   If the explanation is right, the three rows should calm down, and *Statue* should stay positive everywhere. If GPT-2 really needs the three words of the name as a unit, the last word shouldn't matter, and the pattern should stay.
+
+</details>
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+Now run the test. Only the ending changes: *of* becomes *called*.
+'''
+
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+def called_score(visible: Coalition) -> float:
+    """The log-probability of " New" after the visible words and the ending "called"."""
+    return next_word_logprobs(WORDS, "called", visible)[NEW].item()
+
+
+called_scan = boundary_scan(CountedScore(called_score), 8)
+utils.plot_boundary_maps(
+    {"... is in the city of": gpt2_scan - gpt2_scan[0], "... is in the city called": called_scan - called_scan[0]}, WORDS
+)
+plt.show()
+statue_first = next_word_logprobs(WORDS, "called", {0, 1})
+print(f"'The Statue called': log p(New) = {statue_first[NEW]:.2f}, with no words at all {called_score(frozenset()):.2f}")
+print("Credit of 'Statue' in the eight rows")
+print("  of:    ", [round(credit, 2) for credit in gpt2_scan[:, 1].tolist()])
+print("  called:", [round(credit, 2) for credit in called_scan[:, 1].tolist()])
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/two_endings.png" width="1020">
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_CALLED</pre>
+
+</details>
+
+##### Question - does your explanation survive?
+
+<details><summary>Answer</summary>
+
+Yes. With *called* the three rows are no different from the others, no credit changes by more than about 0.5, and *Statue* is positive in every row. The largest changes in the old picture came from one odd state of the prompt.
+(One prompt and one replacement word don't prove it for good. You could try other endings, or other names that GPT-2 completes.)
+
+There's a lesson in this for every explainer that hides parts of the input. *Statue* never "argued against" *New* in the complete prompt. Its negative credit describes what GPT-2 does with a mutilated prompt that nobody would write, and the grouping decided how heavily that prompt counts.
+When a credit surprises you, look at the states behind it.
 
 </details>
 '''
@@ -911,8 +1274,11 @@ The shuffled-value control averages 0.994, worse than either sampler even at a b
 r'''
 ## Summary of 2️⃣
 
-A budget of coalitions turns KernelSHAP into an estimate with an error, and the error depends on which coalitions you spend the budget on. Kernel-proportional complement pairs beat uniform sampling on average at every partial budget here, and both reach exact Shapley only at the full table.
-The shuffled-value control shows that "the credits add up" is no evidence of a correct fit: it keeps the total and loses the attribution.
+- A grouping shares an interaction twice: equally among the groups that touch it, then equally among the members in each group. That's $1/(k\,m)$ of the dividend.
+- So a triple that is cut 2-to-1 pays 1/2 to the one that stands alone, and 1/4 to the others. A pair is always shared equally, whatever the groups.
+- On GPT-2 the same rule holds to rounding error. Without its pair interactions the heatmap is unchanged; with nothing but singles and pairs it is empty.
+- The strongest rows came from one state, *The Statue of*, and disappeared when we changed the last word of the prompt.
+- All of this needed the exact score of up to 256 coalitions. With thirty words it would be a billion. Groups save calls, but they change the question. Can we keep Shapley's question and still save calls?
 '''
 
 
@@ -921,7 +1287,7 @@ The shuffled-value control shows that "the credits add up" is no evidence of a c
 # ! TAGS: []
 
 r'''
-# 3️⃣ Group the players: Owen values
+# 3️⃣ Shapley by regression
 '''
 
 
@@ -930,19 +1296,24 @@ r'''
 # ! TAGS: []
 
 r'''
-## Credit when the players arrive in teams
+## Credits as the slopes of a fit
 
-Shapley averages over every order in which the players could arrive. Now suppose they arrive in **teams**: we declare the groups (embed, attend, mlp) and (router, memory, readout), and only orderings in which each team arrives as one block count.
-A team goes first or second with equal chance, and inside a team the order is random.
-The average marginal contribution over those orderings is the **Owen value**. It is what `shap.PartitionExplainer` computes when you give it a hierarchy of groups, and it is much cheaper than Shapley when a few groups carry the structure.
-When is it the same as Shapley? If every interaction lives *inside* one team, blocks of arrival change nothing for it. If an interaction is cut across teams, some orderings that Shapley would average over are forbidden, and the credit moves.
-The Owen value of a perfectly sensible-looking grouping can therefore be a confident wrong answer, with the credits still adding up.
+Here's a very different way to share out credit. Pretend that GPT-2's score is simply a sum: each word $i$ has a fixed worth $\phi_i$, and the score of a coalition is the empty score plus the worth of its words. That's wrong, as you know by now, but we can ask for the *best* wrong answer: the eight numbers $\phi_i$ for which
 
-For a player $i$ in group $G$, average over which other groups $B$ arrived before $G$, and which teammates $C\subseteq G\setminus\{i\}$ arrived before $i$ inside $G$:
+$$v(\varnothing)+\sum_{i\in S}\phi_i\;\approx\;v(S)$$
 
-$$\phi_i=\sum_{B}\ w_{\text{groups}}(|B|)\sum_{C}\ w_{\text{team}}(|C|)\Big(v(B\cup C\cup\{i\})-v(B\cup C)\Big),$$
+holds as well as possible over all coalitions $S$. That's a least-squares fit. Every coalition is one row of data: which words are there (zeros and ones), and the score it got.
 
-where $w(k)=\frac{k!\,(m-k-1)!}{m!}$ is the Shapley weight among $m$ groups, then among the $|G|$ members of $G$.
+Two details matter.
+
+- **Rows can have weights.** Take three measurements of one number, 1, 3 and 2. Their mean, 2, minimizes the sum of squared errors. If the first one counts three times as much, the best answer is $(3\cdot1+3+2)/5=1.6$: heavy rows pull the fit towards them.
+- **The total is not negotiable.** The credits have to add up to $v(N)-v(\varnothing)$ exactly. So we minimize the weighted squared error only among credits with the right sum. The empty and the complete prompt are then matched automatically, and they aren't needed as rows.
+
+A fit with such a side condition is solved with one extra unknown $\lambda$, a Lagrange multiplier. With the zeros and ones in a matrix $X$ (rows are coalitions), the targets $y=v(S)-v(\varnothing)$ and the weights on the diagonal of $W$, the solution satisfies
+
+$$\begin{pmatrix}X^\top W X & \mathbf 1\\ \mathbf 1^\top & 0\end{pmatrix}\begin{pmatrix}\phi\\ \lambda\end{pmatrix}=\begin{pmatrix}X^\top W y\\ \text{total}\end{pmatrix}.$$
+
+The last line says that the credits add up to the total. The other lines say that at the best allowed point, the error can only be reduced further by changing the sum.
 '''
 
 
@@ -951,114 +1322,22 @@ where $w(k)=\frac{k!\,(m-k-1)!}{m!}$ is the Shapley weight among $m$ groups, the
 # ! TAGS: []
 
 r'''
-### Exercise - validate a partition and collapse a game to its groups
+### Exercise - fit the credits
 
 > ```yaml
 > Difficulty: 🔴🔴🔴⚪⚪
-> Importance: 🔵🔵🔵⚪⚪
->
-> You should spend up to 10 minutes on this exercise.
-> ```
-
-A partition must cover every player exactly once. Implement `validate_partition(groups, num_players)`, which raises a `ValueError` for overlapping groups, missing players, empty groups and players outside the game.
-Then implement `grouped_coalition_values(coalition_values, groups=)`, the game whose players are the *groups*: a coalition of groups is worth the original game's value for all the players in those groups. A group index is not a player index: expand the groups to players before you look anything up.
-
-<details><summary>Hint</summary>
-
-For the group coalition `{1}` with `groups=((0, 1), (2, 3))`, the players present are `{2, 3}`. Build each group coalition's player set as a union over its groups, then read the value table.
-
-</details>
-
-<details><summary>Expected output</summary>
-
-```text
-All tests in `test_validate_partition` passed!
-All tests in `test_grouped_coalition_values` passed!
-```
-
-</details>
-'''
-
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-# EXERCISE
-# def validate_partition(groups: tuple[tuple[int, ...], ...], num_players: int) -> None:
-#     """Raise ValueError unless the groups are non-empty and cover each player 0..num_players-1 exactly once."""
-#     raise NotImplementedError()
-
-
-# def grouped_coalition_values(
-#     coalition_values: Mapping[Coalition | tuple[int, ...], float],
-#     *,
-#     groups: tuple[tuple[int, ...], ...],
-# ) -> dict[Coalition, float]:
-#     """The game over groups: a coalition of group indices is worth the value of all their players together."""
-#     raise NotImplementedError()
-# END EXERCISE
-# SOLUTION
-def validate_partition(groups: tuple[tuple[int, ...], ...], num_players: int) -> None:
-    """Raise ValueError unless the groups are non-empty and cover each player 0..num_players-1 exactly once."""
-    players = [player for group in groups for player in group]
-    if not groups or any(not group for group in groups) or sorted(players) != list(range(num_players)):
-        raise ValueError("partition players must cover each player exactly once")
-
-
-def grouped_coalition_values(
-    coalition_values: Mapping[Coalition | tuple[int, ...], float],
-    *,
-    groups: tuple[tuple[int, ...], ...],
-) -> dict[Coalition, float]:
-    """The game over groups: a coalition of group indices is worth the value of all their players together."""
-    num_players = sum(len(group) for group in groups)
-    validate_partition(groups, num_players)
-    values = normalize_coalition_values(coalition_values, num_players=num_players)
-    return coalition_values_from_function(
-        len(groups),
-        lambda chosen: values[frozenset(player for index in chosen for player in groups[index])],
-    )
-# END SOLUTION
-
-
-# HIDE
-if MAIN:
-    tests.test_validate_partition(validate_partition)
-    tests.test_grouped_coalition_values(grouped_coalition_values)
-# END HIDE
-
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-### Exercise - implement exact Owen values
-
-> ```yaml
-> Difficulty: 🔴🔴🔴🔴⚪
 > Importance: 🔵🔵🔵🔵🔵
 >
 > You should spend up to 20 minutes on this exercise.
 > ```
 
-Implement `partition_shap_values(coalition_values, groups=)`, the exact Owen value of every player for a declared partition, by the double average in the formula above.
-Then implement `partition_shap_report`, which returns the Owen values next to the group-level Shapley values (Shapley of the collapsed game), the ordinary exact Shapley values, and the largest difference between Owen and ordinary Shapley.
-Check yourself against what you know: with one player per group, Owen values *are* ordinary Shapley values.
+Implement `fit_credits(num_players, coalitions, targets, row_weights, total)`, which solves this system. The same coalition may appear in several rows.
+
+With very few rows there can be many solutions. Return the one with the smallest credits (in the sense of least squares) then.
 
 <details><summary>Hint</summary>
 
-Write a small helper for the Shapley weight $\frac{k!(m-k-1)!}{m!}$. For each player, loop over subsets `B` of the other *groups* (their members form the "outside" players) and over subsets `C` of the player's teammates; the predecessor coalition is `outside | C`. The two weights multiply.
-
-</details>
-
-<details><summary>Expected output</summary>
-
-```text
-All tests in `test_partition_shap_values` passed!
-All tests in `test_partition_shap_report` passed!
-```
+`t.linalg.lstsq(A, b, driver="gelsd").solution` solves $Az=b$, and picks the smallest solution if there are several. Use `dtype=t.float64` for all tensors. What you need are the first `num_players` entries of the solution.
 
 </details>
 '''
@@ -1069,83 +1348,32 @@ All tests in `test_partition_shap_report` passed!
 # ! TAGS: []
 
 # EXERCISE
-# def partition_shap_values(
-#     coalition_values: Mapping[Coalition | tuple[int, ...], float],
-#     *,
-#     groups: tuple[tuple[int, ...], ...],
+# def fit_credits(
+#     num_players: int, coalitions: Sequence[Coalition], targets: Sequence[float], row_weights: Sequence[float], total: float
 # ) -> t.Tensor:
-#     """Exact Owen values: orderings where each group arrives as one block. Shape (num_players,)."""
-#     raise NotImplementedError()
-
-
-# def partition_shap_report(
-#     coalition_values: Mapping[Coalition | tuple[int, ...], float],
-#     *,
-#     groups: tuple[tuple[int, ...], ...],
-#     tolerance: float = 1e-9,
-# ) -> PartitionSHAPReport:
-#     """Owen values, group-level Shapley values, ordinary Shapley values and the largest Owen-vs-Shapley difference."""
+#     """The credits that fit targets[r] as the sum over coalitions[r] best, among those that add up to `total`."""
 #     raise NotImplementedError()
 # END EXERCISE
 # SOLUTION
-def shapley_weight(size: int, num_items: int) -> float:
-    """The Shapley weight k!(m-k-1)!/m! of one predecessor set of `size` among `num_items`."""
-    return math.factorial(size) * math.factorial(num_items - size - 1) / math.factorial(num_items)
-
-
-def partition_shap_values(
-    coalition_values: Mapping[Coalition | tuple[int, ...], float],
-    *,
-    groups: tuple[tuple[int, ...], ...],
+def fit_credits(
+    num_players: int, coalitions: Sequence[Coalition], targets: Sequence[float], row_weights: Sequence[float], total: float
 ) -> t.Tensor:
-    """Exact Owen values: orderings where each group arrives as one block. Shape (num_players,)."""
-    num_players = sum(len(group) for group in groups)
-    validate_partition(groups, num_players)
-    values = normalize_coalition_values(coalition_values, num_players=num_players)
-    result = t.zeros(num_players, dtype=t.float64)
-    for group_index, group in enumerate(groups):
-        other_groups = [i for i in range(len(groups)) if i != group_index]
-        for player in group:
-            teammates = [p for p in group if p != player]
-            for num_before in range(len(other_groups) + 1):
-                for before_groups in itertools.combinations(other_groups, num_before):
-                    outside = frozenset(p for i in before_groups for p in groups[i])
-                    for num_mates in range(len(teammates) + 1):
-                        for mates in itertools.combinations(teammates, num_mates):
-                            before = outside | frozenset(mates)
-                            weight = shapley_weight(num_before, len(groups)) * shapley_weight(num_mates, len(group))
-                            result[player] += weight * (values[before | {player}] - values[before])
-    return result
-
-
-def partition_shap_report(
-    coalition_values: Mapping[Coalition | tuple[int, ...], float],
-    *,
-    groups: tuple[tuple[int, ...], ...],
-    tolerance: float = 1e-9,
-) -> PartitionSHAPReport:
-    """Owen values, group-level Shapley values, ordinary Shapley values and the largest Owen-vs-Shapley difference."""
-    num_players = sum(len(group) for group in groups)
-    player_values = partition_shap_values(coalition_values, groups=groups)
-    group_values = exact_shapley_values(
-        grouped_coalition_values(coalition_values, groups=groups), num_players=len(groups)
-    )
-    exact = exact_shapley_values(coalition_values, num_players=num_players)
-    error = float((player_values - exact).abs().max().item())
-    return PartitionSHAPReport(
-        group_values=group_values,
-        player_values=player_values,
-        exact_values=exact,
-        max_abs_error=error,
-        recovers_exact=error <= tolerance,
-    )
+    """The credits that fit targets[r] as the sum over coalitions[r] best, among those that add up to `total`."""
+    X = t.tensor([[float(player in c) for player in range(num_players)] for c in coalitions], dtype=t.float64)
+    y = t.tensor(targets, dtype=t.float64)
+    weighted_X = t.tensor(row_weights, dtype=t.float64)[:, None] * X
+    system = t.zeros(num_players + 1, num_players + 1, dtype=t.float64)
+    system[:num_players, :num_players] = weighted_X.T @ X
+    system[:num_players, num_players] = 1.0
+    system[num_players, :num_players] = 1.0
+    right_side = t.cat([weighted_X.T @ y, t.tensor([total], dtype=t.float64)])
+    return t.linalg.lstsq(system, right_side, driver="gelsd").solution[:num_players]
 # END SOLUTION
 
 
 # HIDE
 if MAIN:
-    tests.test_partition_shap_values(partition_shap_values)
-    tests.test_partition_shap_report(partition_shap_report)
+    tests.test_fit_credits(fit_credits)
 # END HIDE
 
 
@@ -1154,28 +1382,179 @@ if MAIN:
 # ! TAGS: []
 
 r'''
-### Exercise - draw random balanced partitions
+Try it on GPT-2, with all 254 coalitions between the empty and the complete prompt, and the same weight for every row.
+'''
+
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+interior = [coalition for coalition in all_coalitions(8) if 0 < len(coalition) < 8]
+empty_score, total_change = gpt2_table[nobody], gpt2_table[everyone] - gpt2_table[nobody]
+targets = [gpt2_table[coalition] - empty_score for coalition in interior]
+equal_fit = fit_credits(8, interior, targets, [1.0] * len(interior), total_change)
+
+print("            equal weights    Shapley")
+for word, fitted, exact in zip(WORDS, equal_fit, shapley):
+    print(f"{word:<10} {fitted:>+14.2f} {exact:>+10.2f}")
+print(f"{'sum':<10} {equal_fit.sum():>+14.2f} {shapley.sum():>+10.2f}")
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_EQUAL</pre>
+
+</details>
+
+##### Question - what do you notice? Would you trust these credits if you didn't have the last column?
+
+<details><summary>Answer</summary>
+
+The fit knows nothing about arrival orders, and still most credits come out close to the Shapley values. But they aren't the same: *Statue* gets about 0.4 too much, enough to overtake *Liberty* and become the second most important word.
+Nothing warns you about that. The credits add up to exactly the right total, because we demanded it. "The credits add up" is no evidence that they are right.
+
+</details>
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## The Shapley kernel
+
+Not every row is equally informative. A prompt with a single word tells you a lot about that word, and so does a prompt with exactly one word missing. Prompts with half of the words mix everything together.
+
+Lundberg and Lee (2017) used this in **KernelSHAP**, with row weights that depend only on the number of players in the coalition:
+
+$$\pi(S)=\frac{n-1}{\binom{n}{|S|}\;|S|\;(n-|S|)}$$
+
+This is the **Shapley kernel**. For eight players it gives a coalition of one or of seven players the weight 1/8, and a coalition of four only 1/160.
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - implement KernelSHAP
+
+> ```yaml
+> Difficulty: 🔴🔴⚪⚪⚪
+> Importance: 🔵🔵🔵🔵🔵
+>
+> You should spend up to 10-15 minutes on this exercise.
+> ```
+
+- `shapley_kernel(size, num_players)` is the weight $\pi$ of a coalition with `size` players.
+- `kernelshap(score, num_players, coalitions, row_weights)` measures the given coalitions, plus the empty and the full one, and returns the fitted credits. It must not ask `score` for anything else.
+
+`kernelshap` gets the row weights as an argument, because we'll want to try different ones.
+
+<details><summary>Hint</summary>
+
+`math.comb` gives the binomial coefficient. Look at the last cell if you're not sure what the targets and the total are.
+
+</details>
+'''
+
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+# EXERCISE
+# def shapley_kernel(size: int, num_players: int) -> float:
+#     """The Shapley kernel's weight for a coalition of `size` players, 0 < size < num_players."""
+#     raise NotImplementedError()
+
+
+# def kernelshap(
+#     score: Score, num_players: int, coalitions: Sequence[Coalition], row_weights: Sequence[float]
+# ) -> t.Tensor:
+#     """Credits fitted to the scores of `coalitions`, adding up to the total change in the score. Shape (num_players,)."""
+#     raise NotImplementedError()
+# END EXERCISE
+# SOLUTION
+def shapley_kernel(size: int, num_players: int) -> float:
+    """The Shapley kernel's weight for a coalition of `size` players, 0 < size < num_players."""
+    return (num_players - 1) / (math.comb(num_players, size) * size * (num_players - size))
+
+
+def kernelshap(
+    score: Score, num_players: int, coalitions: Sequence[Coalition], row_weights: Sequence[float]
+) -> t.Tensor:
+    """Credits fitted to the scores of `coalitions`, adding up to the total change in the score. Shape (num_players,)."""
+    empty_score = score(frozenset())
+    total = score(frozenset(range(num_players))) - empty_score
+    targets = [score(coalition) - empty_score for coalition in coalitions]
+    return fit_credits(num_players, coalitions, targets, row_weights, total)
+# END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_shapley_kernel(shapley_kernel)
+    tests.test_kernelshap(kernelshap)
+# END HIDE
+
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+kernel_weights = [shapley_kernel(len(coalition), 8) for coalition in interior]
+kernel_fit = kernelshap(gpt2_score, 8, interior, kernel_weights)
+print(f"Largest difference from the Shapley values with equal weights:   {(equal_fit - shapley).abs().max():.2f}")
+print(f"Largest difference from the Shapley values with kernel weights:  {(kernel_fit - shapley).abs().max():.0e}")
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_KERNEL</pre>
+
+</details>
+
+With the kernel the fit doesn't come closer to the Shapley values, it *hits* them. An average over 40,320 arrival orders and the slopes of a straight-line fit are the same eight numbers.
+
+Is this kernel special, or would anything do that puts more weight on the small and the large coalitions? Let's turn a knob. Give every row the weight $\pi(S)^\alpha$. At $\alpha=0$ all weights are equal, at $\alpha=1$ you get the kernel, and at $\alpha=2$ the kernel is applied twice.
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - turn the knob
 
 > ```yaml
 > Difficulty: 🔴🔴⚪⚪⚪
 > Importance: 🔵🔵🔵⚪⚪
 >
-> You should spend up to 10 minutes on this exercise.
+> You should spend up to 10-15 minutes on this exercise.
 > ```
 
-A control for "does it matter how we group?" is to group at random.
-Implement `random_balanced_partition(num_players, num_groups, seed)`: draw `t.randperm(num_players, generator=t.Generator().manual_seed(seed))`, cut it into `num_groups` equal consecutive chunks, and sort the players inside each chunk.
-Raise a `ValueError` if the groups can't be equal.
+Implement `weight_sweep(score, num_players, exponents)`. For every exponent, fit all coalitions between the empty and the full one with the row weights $\pi(S)^\alpha$, and return the largest absolute error of any player's credit, compared with the exact Shapley values.
+
+Then draw the errors for GPT-2 and for the GPT-2 without interactions of three or more words, which you know from Part 2.
 
 <details><summary>Hint</summary>
 
-The chunk size is `num_players // num_groups`. Return a tuple of tuples, so the groups can be used as `groups=`.
-
-</details>
-
-<details><summary>Expected output</summary>
-
-`All tests in `test_random_balanced_partition` passed!`
+You have two ways to get exact Shapley values by now. Use the one that isn't a fit.
 
 </details>
 '''
@@ -1186,24 +1565,26 @@ The chunk size is `num_players // num_groups`. Return a tuple of tuples, so the 
 # ! TAGS: []
 
 # EXERCISE
-# def random_balanced_partition(num_players: int, num_groups: int, seed: int) -> tuple[tuple[int, ...], ...]:
-#     """A seeded random partition into `num_groups` groups of equal size, each group sorted."""
+# def weight_sweep(score: Score, num_players: int, exponents: Sequence[float]) -> t.Tensor:
+#     """The largest credit error of the fit to all coalitions with row weights kernel ** exponent. Shape (exponents,)."""
 #     raise NotImplementedError()
 # END EXERCISE
 # SOLUTION
-def random_balanced_partition(num_players: int, num_groups: int, seed: int) -> tuple[tuple[int, ...], ...]:
-    """A seeded random partition into `num_groups` groups of equal size, each group sorted."""
-    if num_players % num_groups:
-        raise ValueError("num_groups must divide num_players for balanced groups.")
-    ordering = t.randperm(num_players, generator=t.Generator().manual_seed(seed)).tolist()
-    size = num_players // num_groups
-    return tuple(tuple(sorted(ordering[i * size : (i + 1) * size])) for i in range(num_groups))
+def weight_sweep(score: Score, num_players: int, exponents: Sequence[float]) -> t.Tensor:
+    """The largest credit error of the fit to all coalitions with row weights kernel ** exponent. Shape (exponents,)."""
+    exact = owen_values(score, num_players, [tuple(range(num_players))])
+    coalitions = [coalition for coalition in all_coalitions(num_players) if 0 < len(coalition) < num_players]
+    errors = []
+    for exponent in exponents:
+        weights = [shapley_kernel(len(coalition), num_players) ** exponent for coalition in coalitions]
+        errors.append((kernelshap(score, num_players, coalitions, weights) - exact).abs().max())
+    return t.stack(errors)
 # END SOLUTION
 
 
 # HIDE
 if MAIN:
-    tests.test_random_balanced_partition(random_balanced_partition)
+    tests.test_weight_sweep(weight_sweep)
 # END HIDE
 
 
@@ -1212,8 +1593,7 @@ if MAIN:
 # ! TAGS: []
 
 r'''
-**Make a prediction first:** the two three-way interactions sit inside (embed, attend, mlp) and (router, memory, readout). Predict the largest player error of Owen values for this *aligned* grouping, and for the *misaligned* grouping (embed, router, memory) | (attend, mlp, readout).
-Then for 100 random splits into two groups of three: will the 100 errors spread smoothly between the two extremes, or pile up at a few values?
+**Make a prediction first:** you know the GPT-2 curve at 0 and at 1. What will the curve look like for the version with only singles and pairs? Will it have its zero in the same place, somewhere else, or nowhere?
 '''
 
 
@@ -1221,102 +1601,35 @@ Then for 100 random splits into two groups of three: will the 100 errors spread 
 # ! FILTERS: []
 # ! TAGS: [main]
 
-aligned_groups = ((0, 1, 2), (3, 4, 5))
-misaligned_groups = ((0, 3, 4), (1, 2, 5))
-aligned_values = partition_shap_values(game_values, groups=aligned_groups)
-misaligned_values = partition_shap_values(game_values, groups=misaligned_groups)
-singleton_values = partition_shap_values(game_values, groups=tuple((i,) for i in range(6)))
-aligned_error = (aligned_values - exact_oracle).abs().max().item()
-misaligned_error = (misaligned_values - exact_oracle).abs().max().item()
-random_errors = [
-    (partition_shap_values(game_values, groups=random_balanced_partition(6, 2, seed)) - exact_oracle).abs().max().item()
-    for seed in range(100)
-]
-nonexact_random = sum(error > 1e-9 for error in random_errors)
-print(f"Aligned groups: largest error {aligned_error:.3f}")
-print(f"Misaligned groups: largest error {misaligned_error:.3f}")
-print("Misaligned credits =", [round(value, 3) for value in misaligned_values.tolist()])
-print(f"Misaligned credits add up to {misaligned_values.sum().item():.3f} (the total change is {total_change:.3f})")
-print(f"Singleton groups: largest error {(singleton_values - exact_oracle).abs().max().item():.1e}")
-print(f"{nonexact_random} / 100 random balanced groupings differ from exact Shapley")
-print("Distinct error values among the 100:", sorted({round(error, 3) for error in random_errors}))
+# EXERCISE
+# # YOUR CODE HERE - draw the error against the exponent, for GPT-2 and for GPT-2 with singles and pairs only
+# END EXERCISE
+# SOLUTION
+exponents = [round(-1 + 0.1 * step, 1) for step in range(41)]
+only_pairs = {group: dividend for group, dividend in gpt2_dividends.items() if len(group) <= 2}
+pairs_table = game_from_dividends(8, only_pairs, baseline=empty_score)
 
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details><summary>Expected output</summary>
-
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Aligned groups: largest error 0.000
-Misaligned groups: largest error 0.300
-Misaligned credits = [1.5, 0.25, 0.95, -0.125, 0.175, -0.55]
-Misaligned credits add up to 2.200 (the total change is 2.200)
-Singleton groups: largest error 2.2e-16
-91 / 100 random balanced groupings differ from exact Shapley
-Distinct error values among the 100: [0.0, 0.3]</pre>
-
-</details>
-
-<details><summary>Help - how should I interpret this?</summary>
-
-The aligned grouping gives error 0.000: both three-way interactions sit inside a group, so no ordering that Shapley averages over is forbidden for them. The singleton grouping recovers Shapley too (2.2e-16), as it must, because every ordering is allowed.
-The misaligned grouping is off by 0.300 (embed gets 1.5 instead of 1.2, readout -0.55 instead of -0.4), and its credits still add up to 2.200. Nothing in the total warns you.
-Across 100 random splits into two groups of three, 91 are wrong. The errors don't spread out: they take only two values, 0.0 for the 9 groupings that happen to be the aligned one and 0.3 for the other 91.
-In this game every way of cutting a three-way interaction into two and one does the same damage.
-
-</details>
-'''
-
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-## Signature result
-
-Everything so far goes into one figure, drawn from your own implementations. Left:
-KernelSHAP's largest player error against the budget for both samplers (bands show one standard deviation across 50 seeds), with the shuffled-value control as a dashed line on the same axes and the full table as a star.
-Middle: the credit every player gets under exact Shapley, the aligned grouping and the misaligned one. Right: the 100 random groupings' errors, with the aligned and misaligned errors marked on the same axis.
-'''
-
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: [main]
-
-assert full_kernel_error < 1e-12 and aligned_error < 1e-12
-assert paired_errors[2].mean() < uniform_errors[2].mean() < shuffled_errors.mean()
-utils.plot_signature(
-    budgets,
-    paired_errors,
-    uniform_errors,
-    shuffled_errors.mean().item(),
-    full_kernel_error,
-    exact_oracle,
-    aligned_values,
-    misaligned_values,
-    random_errors,
-    aligned_error,
-    misaligned_error,
-    path=assets_dir / "kernelshap_partition_signature.png",
-)
+fig, ax = plt.subplots(figsize=(8.4, 4.0))
+for score, color, label in (
+    (gpt2_score, utils.GAINS, "GPT-2"),
+    (pairs_table.__getitem__, utils.NEW, "GPT-2, singles and pairs only"),
+):
+    ax.plot(exponents, weight_sweep(score, 8, exponents), color=color, marker="o", markersize=4, label=label)
+ax.axvline(1, color=utils.MUTED, linestyle=":", linewidth=1.2)
+ax.set_xlabel(r"exponent $\alpha$ of the Shapley kernel (0: equal weights, 1: KernelSHAP)")
+ax.set_ylabel("largest credit error")
+ax.set_title("Which row weights turn the fit into Shapley values?")
+ax.legend(frameon=False)
 plt.show()
-print(
-    f"At budget 24: paired {paired_errors[2].mean():.3f}, uniform {uniform_errors[2].mean():.3f}; "
-    f"shuffled-value control {shuffled_errors.mean():.3f}"
-)
-print(f"Aligned {aligned_error:.3f}, misaligned {misaligned_error:.3f}; {nonexact_random}/100 random groupings are wrong")
+# END SOLUTION
 
 
 # ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: [html]
+# ! FILTERS: [soln,st]
+# ! TAGS: [html,st-dropdown[Click to see the expected output]]
 
 r'''
-<img src="media/kernelshap_partition_signature.png" width="1000">
+<img src="media/weight_sweep.png" width="780">
 '''
 
 
@@ -1325,122 +1638,14 @@ r'''
 # ! TAGS: []
 
 r'''
-<details><summary>Expected output</summary>
+##### Question - what do you notice about the two curves?
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">At budget 24: paired 0.242, uniform 0.477; shuffled-value control 0.994
-Aligned 0.000, misaligned 0.300; 91/100 random groupings are wrong</pre>
+<details><summary>Answer</summary>
 
-</details>
+GPT-2's curve touches zero in a single point, at exactly 1. A little more or a little less weight on the extremes, and the credits are wrong. So the Shapley kernel isn't just a reasonable choice, it's the one that works.
 
-<details><summary>Help - how should I interpret this?</summary>
-
-**Left.** Paired-kernel sampling (teal) sits below uniform sampling (amber) at every partial budget: at 24 coalitions it is 0.242 against 0.477. Both fall to the red star, the full table, which is exact.
-The grey dashed line, the shuffled-value control, sits at 0.994, above both samplers everywhere: using all 62 rows doesn't help when the values are wrong. The bands are wide, so one seed can mislead.
-**Middle.** The aligned grouping's bars (teal) lie exactly on exact Shapley (red); the misaligned grouping's (amber) move every player's credit, embed the most (1.5 instead of 1.2), while the six credits still add up to 2.2.
-**Right.** The 100 random groupings' errors sit in two bars: 9 at the aligned groupings' 0.000 (teal line) and 91 at the misaligned grouping's 0.300 (amber dashed line). A grouping is either harmless or costs the full 0.3.
-
-</details>
-'''
-
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-## Try it yourself - change the budget, the seed and the groups
-
-Set a budget, a seed and a grouping, then run the cell. It fits both samplers at your budget, the full table, and the Owen values for your groups, the aligned groups and singleton groups, and plots every method's credit with its error against exact Shapley.
-Try a budget of 12 against 48, a seed where uniform beats paired, and groups such as `((0, 1), (2, 3), (4, 5))`. The checks against an independent ordering oracle stay on, so a mistake in your changes fails loudly.
-'''
-
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-def compare_methods(
-    *, dividends: Mapping[Coalition, float], budget: int, seed: int, groups: tuple[tuple[int, ...], ...]
-) -> dict:
-    """Fit both samplers, the full table and three groupings to one dividend game, next to its oracle."""
-    values = game_from_dividends(6, dividends)
-    oracle = shapley_from_dividends(6, dividends)
-    samples = {s: sample_interior_coalitions(6, budget=budget, seed=seed, strategy=s) for s in ("paired_kernel", "uniform")}
-    estimates = {
-        "Full table": kernelshap_values(values, num_players=6),
-        "Paired sample": kernelshap_values(values, num_players=6, coalitions=samples["paired_kernel"]),
-        "Uniform sample": kernelshap_values(values, num_players=6, coalitions=samples["uniform"]),
-        "Your groups": partition_shap_values(values, groups=groups),
-        "Aligned groups": partition_shap_values(values, groups=((0, 1, 2), (3, 4, 5))),
-        "Singleton groups": partition_shap_values(values, groups=tuple((i,) for i in range(6))),
-    }
-    errors = {name: float((estimate - oracle).abs().max()) for name, estimate in estimates.items()}
-    return {"values": values, "oracle": oracle, "samples": samples, "estimates": estimates, "errors": errors}
-
-
-def check_comparison(result: dict, budget: int) -> None:
-    """Independent checks: the oracle against an average over all 720 orderings, efficiency, and complete pairs."""
-    credit = t.zeros(6, dtype=t.float64)
-    for ordering in itertools.permutations(range(6)):
-        before = frozenset()
-        for player in ordering:
-            credit[player] += result["values"][before | {player}] - result["values"][before]
-            before = before | {player}
-    t.testing.assert_close(result["oracle"], credit / math.factorial(6), atol=1e-12, rtol=0)
-    t.testing.assert_close(result["estimates"]["Full table"], result["oracle"], atol=1e-9, rtol=0)
-    total = result["values"][frozenset(range(6))] - result["values"][frozenset()]
-    assert all(abs(float(estimate.sum()) - total) < 1e-9 for estimate in result["estimates"].values())
-    paired = result["samples"]["paired_kernel"]
-    assert len(paired) == len(set(paired)) == min(budget, 62)
-    assert all((frozenset(range(6)) - coalition) in paired for coalition in paired)
-
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: [main]
-
-PLAY_BUDGET = 24
-PLAY_SEED = 4
-PLAY_GROUPS = ((0, 3, 4), (1, 2, 5))
-play = compare_methods(dividends=GAME_DIVIDENDS, budget=PLAY_BUDGET, seed=PLAY_SEED, groups=PLAY_GROUPS)
-check_comparison(play, PLAY_BUDGET)
-utils.plot_play(
-    play["oracle"],
-    play["estimates"],
-    play["errors"],
-    highlight="Paired sample",
-    title=f"One game: budget {PLAY_BUDGET}, seed {PLAY_SEED}, groups {PLAY_GROUPS}",
-    path=assets_dir / "kernelshap_play.png",
-)
-plt.show()
-print("Largest player error:", {name: round(error, 3) for name, error in play["errors"].items()})
-
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: [html]
-
-r'''
-<img src="media/kernelshap_play.png" width="1000">
-'''
-
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details><summary>Expected output</summary>
-
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Largest player error: {'Full table': 0.0, 'Paired sample': 0.132, 'Uniform sample': 0.417, 'Your groups': 0.3, 'Aligned groups': 0.0, 'Singleton groups': 0.0}</pre>
-
-</details>
-
-<details><summary>Help - how should I interpret this?</summary>
-
-With the default settings the paired sample's largest error is 0.132 and the uniform sample's 0.417; the misaligned groups are off by 0.300.
-The full table, the aligned groups and the singleton groups have error 0 (to rounding), so their lines lie exactly on top of the exact Shapley line in the left panel and their bars have no height.
-Change `PLAY_SEED` and the sampler errors move a lot while the grouping errors don't move at all: sampling error depends on the seed, a grouping's error is fixed by the game and the groups.
+The other curve is flat at zero. With only singles and pairs, *every* exponent gives the exact Shapley values, equal weights included. There it is again: in Part 2 pairs didn't care how you group, and here they don't care how you weight.
+Hold on to that; you'll find out why in Part 4, and what you can gain from it.
 
 </details>
 '''
@@ -1453,8 +1658,480 @@ Change `PLAY_SEED` and the sampler errors move a lot while the grouping errors d
 r'''
 ## Summary of 3️⃣
 
-Owen values average over the orderings in which each declared group arrives as a block. They equal Shapley when the groups keep every interaction together and move credit when a grouping cuts through one, while their total stays exact, so the total never reveals the error.
-Next to the sampling error of Part 2, this is the second thing a SHAP-style estimate hides: KernelSHAP is wrong by chance and PartitionSHAP by construction.
+- Shapley values are the slopes of a weighted straight-line fit to the scores of all coalitions, with the total as a side condition.
+- The weights have to be the Shapley kernel. With equal weights the credits still add up, but they swap the order of two words.
+- Without interactions of three or more words, any power of the kernel would do.
+- So far nothing is cheaper: the fit used every coalition. But a fit doesn't *need* all of its data. Which rows should you pay for?
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+# 4️⃣ Spend fewer calls
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## A budget of model calls
+
+With 30 words there are more than a billion coalitions, and nobody measures them all. KernelSHAP draws a random sample and fits only that. The sampling recipe in the original paper and in the `shap` library differs from the simplest one, "draw coalitions uniformly", in two ways:
+
+- **Draw by the kernel.** Coalitions that count more in the fit are drawn more often: the chance of drawing $S$ is proportional to $\pi(S)$.
+- **Draw with partners.** Together with $S$ you also take its partner, the coalition of everybody who is *not* in $S$.
+
+Both sound reasonable. But do both help, and how much? And what row weights do you need when the kernel is already in the drawing? If you change everything at once, you'll never know which part did the work. So we'll build the sampler with separate switches.
+
+The budget counts *different* coalitions, because a repeated one costs nothing: your `CountedScore` remembers it.
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - draw until the budget is used up
+
+> ```yaml
+> Difficulty: 🔴🔴🔴⚪⚪
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 15 minutes on this exercise.
+> ```
+
+Implement `draw_coalitions(num_players, budget, by_kernel, with_partner, seed)`. It draws coalitions between the empty and the full one *with replacement*, until the list contains exactly `budget` different ones, and returns the whole list, repeats included.
+
+- With `by_kernel`, the chance of a coalition is proportional to its Shapley kernel; without it, all are equally likely.
+- With `with_partner`, every drawn coalition is followed by its partner.
+- The same seed gives the same list.
+- Raise a `ValueError` if the budget can never be reached: if it's larger than the number of coalitions, or if it's odd and `with_partner` is set.
+
+<details><summary>Hint</summary>
+
+`random.Random(seed)` is a random number generator of your own. Its method `choices(population, weights)` draws with given chances, and returns a list.
+
+</details>
+'''
+
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+# EXERCISE
+# def draw_coalitions(num_players: int, budget: int, by_kernel: bool, with_partner: bool, seed: int) -> list[Coalition]:
+#     """Random coalitions, with repeats, until `budget` different ones were drawn. Never the empty or the full one."""
+#     raise NotImplementedError()
+# END EXERCISE
+# SOLUTION
+def draw_coalitions(num_players: int, budget: int, by_kernel: bool, with_partner: bool, seed: int) -> list[Coalition]:
+    """Random coalitions, with repeats, until `budget` different ones were drawn. Never the empty or the full one."""
+    everybody = frozenset(range(num_players))
+    population = [coalition for coalition in all_coalitions(num_players) if 0 < len(coalition) < num_players]
+    if budget > len(population) or (with_partner and budget % 2):
+        raise ValueError(f"cannot draw {budget} different coalitions of {num_players} players (with_partner={with_partner})")
+    chances = [shapley_kernel(len(coalition), num_players) if by_kernel else 1.0 for coalition in population]
+    rng = random.Random(seed)
+    drawn, different = [], set()
+    while len(different) < budget:
+        coalition = rng.choices(population, chances)[0]
+        new = [coalition, everybody - coalition] if with_partner else [coalition]
+        drawn.extend(new)
+        different.update(new)
+    return drawn
+# END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_draw_coalitions(draw_coalitions)
+# END HIDE
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise (no code) - which weight does a drawn row need?
+
+> ```yaml
+> Difficulty: 🔴🔴⚪⚪⚪
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 5-10 minutes on this exercise.
+> ```
+
+In Part 3 each coalition appeared once, with the weight $\pi(S)$. Now a coalition appears as often as chance wants it to.
+
+1. You draw very many coalitions uniformly. Which row weights make the fit agree with Part 3?
+2. You draw very many coalitions by the kernel. Which row weights do you need now? (What did Part 3's knob show about $\alpha=2$?)
+3. Do your answers change if you draw with partners?
+
+<details><summary>Answer</summary>
+
+What counts for the fit is a coalition's *total* weight: how often it is drawn times the weight of each of its rows. The total has to be proportional to $\pi(S)$.
+
+1. All coalitions are drawn about equally often, so each row needs the weight $\pi(S)$.
+2. The number of draws is already proportional to $\pi(S)$, so all rows get the *same* weight. If you gave them the weight $\pi(S)$ as well, the total would be $\pi(S)^2$, and that's $\alpha=2$: a fit that is wrong however much you spend.
+   It's an easy mistake to make, because each half of the recipe is correct.
+3. No. A coalition and its partner have the same kernel weight, since $\pi$ doesn't change when you swap $|S|$ and $n-|S|$.
+
+</details>
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+Before you compare averages, look at one sample. We start with a fresh counter, so these are real calls to GPT-2: 64 different coalitions, a quarter of all. This is the full recipe, drawn by the kernel and with partners.
+'''
+
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+fresh_score = CountedScore(prompt_score)
+sample = draw_coalitions(8, budget=64, by_kernel=True, with_partner=True, seed=0)
+estimate = kernelshap(fresh_score, 8, sample, [1.0] * len(sample))
+
+print(f"{len(sample)} rows, {len(set(sample))} different coalitions, {fresh_score.calls} calls to GPT-2")
+print("How often each size was drawn:", dict(sorted(Counter(map(len, sample)).items())))
+print("\n           64 coalitions    Shapley")
+for word, estimated, exact in zip(WORDS, estimate, shapley):
+    print(f"{word:<10} {estimated:>+13.2f} {exact:>+10.2f}")
+print(f"{'sum':<10} {estimate.sum():>+13.2f} {shapley.sum():>+10.2f}")
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_SAMPLE</pre>
+
+</details>
+
+##### Question - what do you notice? What does this sample get right, and what would you have to do to know how far off it is without the last column?
+
+<details><summary>Answer</summary>
+
+The words that matter most are easy to recognize, and the sum is right, as always. Individual credits are off by a few tenths of a point.
+The sum tells you nothing about that error. A second sample with another seed would: if the two disagree by a few tenths, so do both of them with the truth. That costs calls as well, which is why a good recipe is worth having.
+
+</details>
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Which ingredient does the work?
+
+Now the comparison. These are the recipes, each with the row weights you derived, plus one with the mistake from the last exercise:
+
+| recipe | drawn by | with partner | weight of a row |
+|---|---|---|---|
+| `"uniform draws"` | chance | no | kernel |
+| `"kernel draws"` | kernel | no | equal |
+| `"uniform + partner"` | chance | yes | kernel |
+| `"kernel + partner"` | kernel | yes | equal |
+| `"kernel used twice"` | kernel | yes | kernel |
+
+The first four are correct recipes that differ in one switch at a time. The last one is a control that should fail: more calls shouldn't rescue it.
+And there's a second control, the game. We run everything on GPT-2 and also on the version with only singles and pairs, because that's where the last two parts had a surprise for us.
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - compare the recipes, with two controls
+
+> ```yaml
+> Difficulty: 🔴🔴🔴🔴⚪
+> Importance: 🔵🔵🔵🔵🔵
+>
+> You should spend up to 30 minutes on this exercise.
+> ```
+
+Implement `sampling_study(score, num_players, budgets, seeds)`. It returns two levels of dictionaries with a tensor inside: `study[game][recipe]` has shape `(len(budgets), len(seeds))`, and each entry is the largest absolute credit error of one sample.
+
+- The games are `"as it is"` and `"singles and pairs only"`. Build the second one from `score`, as in Part 2.
+- The recipes are the five names in the table.
+- Compare each estimate with the exact Shapley values *of the game it was fitted to*.
+- Use the seeds you're given for `draw_coalitions`, the same ones for every recipe, budget and game.
+
+<details><summary>Hint</summary>
+
+The function has four nested loops: games, recipes, budgets, seeds. Write down first what has to be computed once per game, and what once per sample.
+
+</details>
+'''
+
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+# EXERCISE
+# def sampling_study(
+#     score: Score, num_players: int, budgets: Sequence[int], seeds: Sequence[int]
+# ) -> dict[str, dict[str, t.Tensor]]:
+#     """The largest credit error of every sample: study[game][recipe] has shape (len(budgets), len(seeds))."""
+#     raise NotImplementedError()
+# END EXERCISE
+# SOLUTION
+def sampling_study(
+    score: Score, num_players: int, budgets: Sequence[int], seeds: Sequence[int]
+) -> dict[str, dict[str, t.Tensor]]:
+    """The largest credit error of every sample: study[game][recipe] has shape (len(budgets), len(seeds))."""
+    recipes = {  # drawn by the kernel, drawn with partners, kernel as the row weight
+        "uniform draws": (False, False, True),
+        "kernel draws": (True, False, False),
+        "uniform + partner": (False, True, True),
+        "kernel + partner": (True, True, False),
+        "kernel used twice": (True, True, True),
+    }
+    table = {coalition: score(coalition) for coalition in all_coalitions(num_players)}
+    dividends = dividends_from_game(table, num_players)
+    small = {group: dividend for group, dividend in dividends.items() if len(group) <= 2}
+    games = {
+        "as it is": table,
+        "singles and pairs only": game_from_dividends(num_players, small, baseline=table[frozenset()]),
+    }
+    study = {}
+    for game, values in games.items():
+        exact = owen_values(values.__getitem__, num_players, [tuple(range(num_players))])
+        study[game] = {}
+        for recipe, (by_kernel, with_partner, kernel_rows) in recipes.items():
+            errors = t.zeros(len(budgets), len(seeds), dtype=t.float64)
+            for b, budget in enumerate(budgets):
+                for s, seed in enumerate(seeds):
+                    sample = draw_coalitions(num_players, budget, by_kernel, with_partner, seed)
+                    weights = [shapley_kernel(len(c), num_players) if kernel_rows else 1.0 for c in sample]
+                    estimate = kernelshap(values.__getitem__, num_players, sample, weights)
+                    errors[b, s] = (estimate - exact).abs().max()
+            study[game][recipe] = errors
+    return study
+# END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_sampling_study(sampling_study)
+# END HIDE
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+**Make a prediction first:** compared with uniform draws, which switch will reduce the error more on GPT-2: drawing by the kernel, or drawing with partners? And will the same switch win in the game with only singles and pairs?
+
+The study replays the 256 scores you've already measured, so it costs no new model calls.
+'''
+
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+budgets, seeds = [16, 32, 64, 128], range(100)
+study = sampling_study(gpt2_score, 8, budgets, seeds)
+utils.plot_sampling_study(
+    study, budgets, {"as it is": "GPT-2", "singles and pairs only": "GPT-2, singles and pairs only"}, num_interior=254
+)
+plt.show()
+for game, recipes in study.items():
+    print(f"{game}: mean error at a budget of" + "".join(f"{budget:>9}" for budget in budgets))
+    for recipe, errors in recipes.items():
+        print(f"    {recipe:<{len(game) + 21}}" + "".join(f"{error:>9.3f}" for error in errors.mean(1)))
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/sampling_study.png" width="1000">
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_STUDY</pre>
+
+</details>
+
+##### Question - which ingredient does the work? What does the control "kernel used twice" show?
+
+<details><summary>Answer</summary>
+
+ANSWER_STUDY
+
+</details>
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise (no code) - why are pairs so easy?
+
+> ```yaml
+> Difficulty: 🔴🔴🔴⚪⚪
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 10 minutes on this exercise.
+> ```
+
+You've met the same fact three times: interactions of two players don't care about groups, about the power of the kernel, or about a small sample drawn with partners. Find out why. Take a pair interaction between $i$ and $j$ with dividend $d$, any coalition $S$, and its partner $N\setminus S$.
+
+1. Write down $v(S)-v(N\setminus S)$ for the three cases: $S$ contains both of them, one of them, or neither.
+2. Find two numbers $\phi_i$ and $\phi_j$ so that $\sum_{k\in S}\phi_k-\sum_{k\notin S}\phi_k$ gives the same result in all three cases.
+3. Does the same trick work for a triple with dividend $d$?
+
+<details><summary>Answer</summary>
+
+1. If both are in $S$, the difference is $d$. If neither is, both are in the partner, and it's $-d$. If $S$ has one of them, neither coalition has the pair, and it's 0.
+2. $\phi_i=\phi_j=d/2$ gives $d$, $-d$ and 0. So the *difference* between partners behaves exactly like two separate players with half of the dividend each, and that's the Shapley value.
+   When a coalition and its partner always come together with the same weight, only these differences decide the fit. A straight line passes through all of them, so there's no error left, whichever partners you happened to draw, as long as there are enough of them.
+3. No. If $S$ has all three, the difference is $d$. If it has two of them, neither side is complete, and the difference is 0. A straight line with $d/3$ each would give $d$ and $d/3$. This misfit is what sampling has to average away.
+
+</details>
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## The two explainers, side by side
+
+Back to the question from the beginning: is the difference between KernelSHAP and PartitionSHAP an error, or a different question? You can now make the test we announced. Give both explainers more computation, and see which difference from the Shapley values goes away.
+
+**Make a prediction first:** the two phrases needed 60 model calls. How many calls does the full KernelSHAP recipe need to come closer to the Shapley values than the phrases?
+'''
+
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+fig, ax = plt.subplots(figsize=(8.8, 4.2))
+errors = study["as it is"]["kernel + partner"]
+spent = [budget + 2 for budget in budgets]  # the empty and the full prompt are measured too
+half = 1.96 * errors.std(1) / len(seeds) ** 0.5
+ax.errorbar(spent, errors.mean(1), yerr=half, color=utils.GAINS, marker="s", capsize=2, linewidth=2, label="KernelSHAP (kernel + partner)")
+ax.plot([spent[-1], 256], [errors.mean(1)[-1], (kernel_fit - shapley).abs().max()], color=utils.GAINS, linewidth=2, linestyle=":")
+ax.scatter([256], [(kernel_fit - shapley).abs().max()], color=utils.GAINS, marker="*", s=220, zorder=3, label="KernelSHAP, all coalitions")
+groupings = {
+    "two phrases": PHRASES,
+    "four phrases": [(0, 1), (2, 3), (4,), (5, 6, 7)],
+    "The Statue | of Liberty is in the city": [(0, 1), (2, 3, 4, 5, 6, 7)],
+}
+for (name, groups), marker in zip(groupings.items(), "ovD"):
+    counted = CountedScore(gpt2_score)
+    distance = (owen_values(counted, 8, groups) - shapley).abs().max().item()
+    ax.plot([counted.calls, 256], [distance, distance], color=utils.NEW, linewidth=1.2, linestyle=":")
+    ax.scatter([counted.calls], [distance], color=utils.NEW, marker=marker, s=60, zorder=3, label=f"Owen values: {name}")
+    print(f"{name}: complete after {counted.calls} calls, largest difference from the Shapley values {distance:.2f}")
+print("KernelSHAP, mean largest difference:", {calls: round(error, 2) for calls, error in zip(spent, errors.mean(1).tolist())})
+ax.axhline(0, color=utils.MUTED, linewidth=1)
+ax.set_xscale("log", base=2)
+ax.set_xticks([18, 34, 66, 130, 256], [18, 34, 66, 130, 256])
+ax.minorticks_off()
+ax.set_xlabel("model calls")
+ax.set_ylabel("largest difference from the Shapley values")
+ax.set_title("One difference shrinks with more calls, the other doesn't")
+ax.legend(frameon=False, fontsize=8.5)
+plt.show()
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/error_or_question.png" width="820">
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_CLOSE</pre>
+
+</details>
+
+##### Question - a paper reports PartitionSHAP credits as "an efficient approximation of the Shapley values". What would you ask the authors?
+
+<details><summary>Answer</summary>
+
+ANSWER_CLOSE
+
+</details>
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## What we found, and how we know
+
+| Claim | The experiment behind it | Its control |
+|---|---|---|
+| Two explainers can disagree without any error. | Exact credits of one prompt, with and without phrases | Same scores, no sampling, and the same total |
+| An uneven cut moves the credit of an interaction. | A boundary slides through a planted triple | A planted pair, cut in the same way, doesn't move |
+| On GPT-2, only interactions of three or more words respond. | The heatmap without pairs is unchanged | The heatmap with singles and pairs only is empty |
+| The strongest rows come from one state, *The Statue of*. | Another last word, and the three rows calm down | The other rows change as little as before |
+| Only the Shapley kernel turns the fit into Shapley values. | The error against the exponent $\alpha$ | With singles and pairs only, every exponent works |
+| Which sampling ingredient helps depends on the interactions. | Four recipes that differ in one switch at a time | Using the kernel twice stays wrong; a game with only pairs |
+
+Can you explain to somebody who hasn't done this lesson why interactions of *two* players never cause trouble here, and interactions of three do? Try it without a formula.
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Summary of 4️⃣
+
+SUMMARY4
 '''
 
 
@@ -1472,14 +2149,15 @@ r'''
 # ! TAGS: []
 
 r'''
-You've fitted KernelSHAP to full tables and to samples, and computed Owen values for aligned, misaligned and random groupings. We ran five more experiments and haven't shown you any of them. Before you see the results, predict them.
-This is how Stanford's CS 312 *[Deep Learning Alchemy](https://deep-learning-alchemy.github.io/)* tests understanding: if you understand a system, you can say what it will do in a setting you haven't tried. A wrong answer here isn't a failure.
-It's the most useful thing that can happen in this lesson, because it shows you exactly which part of your picture is off.
+You've built the credits behind PartitionSHAP and KernelSHAP, found the rule that connects them to interactions, and taken a sampling recipe apart. We ran five more experiments and haven't shown you any of them. Before you see the results, predict them.
+
+This is how Stanford's CS 312 *[Deep Learning Alchemy](https://deep-learning-alchemy.github.io/)* tests understanding: if you understand a system, you can say what it will do in a setting you haven't tried.
+A wrong answer here isn't a failure. It's the most useful thing that can happen in this lesson, because it shows you exactly which part of your picture is off.
 
 **How it works.**
 
 1. Each question shows its change as a diff against a call you made in this lesson.
-2. Write your answers, and one sentence of reasoning for each, in the answer cell. The reasoning should name a result from this lesson. You can run small experiments of your own, but try the question on paper first.
+2. Write your answers, and one sentence of reasoning for each, in the answer cell. The reasoning should name a result from this lesson. Q1, Q3 and Q4 can be worked out on paper; try that before you run anything.
 3. Run `quiz.score(my_answers)`, then open the **Reveal** dropdowns. Each has the real numbers and what a good mental model would have said.
 
 **Difficulty** says how far a question takes you from what you ran:
@@ -1488,16 +2166,17 @@ It's the most useful thing that can happen in this lesson, because it shows you 
 - **Medium** means one setting beyond the range you ran.
 - **Hard** means a regime you never saw, or a number rather than a direction.
 
-**Scoring.** The right interval earns full points and any other interval earns nothing; a ranking earns one point for each pair of runs you order correctly; a one-word answer earns full points or nothing. There are 13 points in total. The score is for you: it isn't saved or sent anywhere.
+**Scoring.** The right interval earns full points and any other interval earns nothing; a ranking earns one point for each pair of runs you order correctly; a one-word answer earns full points or nothing. There are 14 points in total. The score is for you: it isn't saved or sent anywhere.
 
 > ```yaml
 > Importance: 🔵🔵🔵🔵⚪
 >
-> You should spend up to 20 minutes on this quiz.
+> You should spend up to 25 minutes on this quiz.
 > ```
 
-**The baseline.** Every question changes one call from this lesson. In your runs, the largest player error averaged over 50 seeds was 0.242 for paired-kernel sampling and 0.477 for uniform sampling at a budget of 24, and 0.994 for the shuffled-value control.
-The aligned grouping gave error 0.000, the misaligned one 0.300, and 91 of 100 random two-group splits were wrong.
+**The baseline.** Every question changes one call from this lesson.
+The prompt was *The Statue of Liberty is in the city of*, the score the log-probability of *New*. Without groups, *Statue* got BASE_STATUE. In the rows *Statue | of* and *of | Liberty* its credit was negative. The largest change of any credit in the whole heatmap was BASE_MAX.
+The two phrases of four words each needed 60 model calls, no groups 256.
 '''
 
 
@@ -1506,21 +2185,23 @@ The aligned grouping gave error 0.000, the misaligned one 0.300, and 91 of 100 r
 # ! TAGS: []
 
 r'''
-## Q1. More budget &nbsp;·&nbsp; Easy &nbsp;·&nbsp; 2 points
+## Q1. Five players, three groups &nbsp;·&nbsp; Easy &nbsp;·&nbsp; 3 points
 
-**From the lesson.** In Part 2 you swept the budget from 12 to 62 and measured paired-kernel sampling's largest player error, averaged over 50 seeds.
-**This question changes.** A budget of 48, between the 32 and the full table you ran.
+**From the lesson.** Three interacting players with a dividend of 1 got 1/2, 1/4 and 1/4 when a boundary separated one of them from the other two.
+**This question changes.** Five players interact, and they sit in three groups: two of them are alone, three are together.
 
 ```diff
-- sampled_kernelshap_errors(game_values, exact_oracle, budget=24, strategy="paired_kernel", seeds=range(50))
-+ sampled_kernelshap_errors(game_values, exact_oracle, budget=48, strategy="paired_kernel", seeds=range(50))
+- triple = game_from_dividends(6, {frozenset({1, 2, 3}): 1.0})
++ five_way = game_from_dividends(5, {frozenset({0, 1, 2, 3, 4}): 1.0})
+- owen_values(triple.__getitem__, 6, [(0, 1), (2, 3, 4, 5)])
++ owen_values(five_way.__getitem__, 5, [(0,), (1,), (2, 3, 4)])
 ```
 
-**What is the mean largest player error?**
+**What is the credit of player 4?**
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| below 0.05 | 0.05 to 0.10 | 0.10 to 0.15 | 0.15 to 0.25 | above 0.25 |
+| below 0.08 | 0.08 to 0.14 | 0.14 to 0.22 | 0.22 to 0.3 | 0.3 or more |
 '''
 
 
@@ -1529,41 +2210,23 @@ r'''
 # ! TAGS: []
 
 r'''
-## Q2. Three methods at a small budget &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
+## Q2. Move the name &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
 
-**From the lesson.** At budgets 24 and 32 you saw paired-kernel and uniform sampling, with the shuffled-value control as a flat line. A budget of 12 is below the range you ran.
-**This question changes.** The budget, to 12 of 62 coalitions.
-
-```diff
-- sampled_kernelshap_errors(game_values, exact_oracle, budget=24, strategy=strategy, seeds=range(50))
-+ sampled_kernelshap_errors(game_values, exact_oracle, budget=12, strategy=strategy, seeds=range(50))
-```
-
-**Rank the three methods by mean largest player error, lowest to highest**, writing runs as e.g. `C < B = A`, with `=` for two within 0.02 of each other.
-The runs are **A** paired-kernel sampling, **B** uniform sampling and **C** the shuffled-value control (which fits all 62 coalitions, so its budget never changes).
-'''
-
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-## Q3. A new pair interaction &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
-
-**From the lesson.** The aligned grouping (embed, attend, mlp) | (router, memory, readout) recovered exact Shapley, and the misaligned one was off by 0.300.
-**This question changes.** One extra interaction: a dividend of +1.0 paid only when *embed* (player 0) and *readout* (player 3) are both present, which sit in different groups of the aligned grouping.
+**From the lesson.** Out of eight rows (seven boundaries, and no boundary), *Statue* got a negative credit in two: *Statue | of* and *of | Liberty*.
+**This question changes.** The sentence. The name now sits in the middle, so there are nine words and nine rows. The prompt still ends in *of*, and the score is still the log-probability of *New*.
 
 ```diff
-- partition_shap_values(game_from_dividends(6, GAME_DIVIDENDS), groups=aligned_groups)
-+ partition_shap_values(game_from_dividends(6, GAME_DIVIDENDS | {frozenset({0, 3}): 1.0}), groups=aligned_groups)
+- WORDS = ("The", "Statue", "of", "Liberty", "is", "in", "the", "city")
++ VISIT = ("We", "visited", "the", "Statue", "of", "Liberty", "in", "the", "city")
+- boundary_scan(CountedScore(prompt_score), 8)[:, 1]
++ boundary_scan(CountedScore(visit_score), 9)[:, 3]
 ```
 
-**What is the aligned grouping's largest player error against exact Shapley for the new game?**
+**In how many of the nine rows is the credit of *Statue* negative?**
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| below 0.01 | 0.01 to 0.10 | 0.10 to 0.20 | 0.20 to 0.30 | above 0.30 |
+| 0 | 1 | 2 or 3 | 4 to 6 | 7 or more |
 '''
 
 
@@ -1572,21 +2235,47 @@ r'''
 # ! TAGS: []
 
 r'''
-## Q4. Groups of two &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 3 points
+## Q3. What does a grouping cost? &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
 
-**From the lesson.** 91 of 100 random splits of the six players into two groups of three were wrong.
-**This question changes.** Three groups of two instead of two groups of three (`random_balanced_partition(6, 3, seed)`), a group size you never ran.
+**From the lesson.** Two groups of four words needed 60 different model calls instead of 256.
+**This question changes.** The sizes of the groups. The words stay the same.
 
 ```diff
-- random_balanced_partition(6, 2, seed)
-+ random_balanced_partition(6, 3, seed)
+  counted = CountedScore(prompt_score)
+- owen_values(counted, 8, [(0, 1, 2, 3), (4, 5, 6, 7)])
++ owen_values(counted, 8, groups)
+  counted.calls
 ```
 
-**Over seeds 0 to 99, what share of these random groupings recover exact Shapley (largest error below 1e-9)?**
+**Rank these three groupings by the number of model calls, lowest to highest**, writing e.g. `C < B = A`, with `=` for equal numbers:
+
+- **A** four groups of two: `[(0, 1), (2, 3), (4, 5), (6, 7)]`
+- **B** one word against the rest: `[(0,), (1, 2, 3, 4, 5, 6, 7)]`
+- **C** two words against the rest: `[(0, 1), (2, 3, 4, 5, 6, 7)]`
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Q4. The cheapest exact answer &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 3 points
+
+**From the lesson.** On GPT-2 with only singles and pairs, samples of 32 different coalitions drawn with partners gave the exact Shapley values.
+**This question changes.** You may choose the coalitions yourself, as cleverly as you like. The empty and the full prompt are measured anyway and don't count.
+
+```diff
+- sample = draw_coalitions(8, budget=32, by_kernel=True, with_partner=True, seed=seed)
++ sample = [...]  # your choice of different coalitions, each with its partner
+  kernelshap(pairs_table.__getitem__, 8, sample, [1.0] * len(sample))
+```
+
+**What is the smallest number of different coalitions, partners included, that can give the exact Shapley values of this eight-player game?**
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| below 10% | 10% to 25% | 25% to 35% | 35% to 55% | above 55% |
+| 4 or fewer | 5 to 8 | 9 to 12 | 13 to 20 | more than 20 |
 '''
 
 
@@ -1595,17 +2284,19 @@ r'''
 # ! TAGS: []
 
 r'''
-## Q5. Drop the constraint &nbsp;·&nbsp; Hard &nbsp;·&nbsp; one word &nbsp;·&nbsp; 2 points
+## Q5. Another landmark &nbsp;·&nbsp; Hard &nbsp;·&nbsp; one word &nbsp;·&nbsp; 2 points
 
-**From the lesson.** Full-table KernelSHAP matched exact Shapley because it enforces $\sum_i\phi_i = v(N)-v(\varnothing)$ exactly, as the infinite weight on the empty and full coalitions demands.
-**This question changes.** Remove those infinite-weight constraints and fit plain weighted least squares to the 62 interior rows with the same kernel weights, with no constraint on the sum.
+**From the lesson.** A boundary changed some word's credit by up to BASE_MAX points on the Statue of Liberty prompt.
+**This question changes.** The landmark and the answer: *The Eiffel Tower is in the city of*, and the score is the log-probability of *Paris*. The changes in credit are measured in the same unit.
 
 ```diff
-- constrained_weighted_least_squares(full_X, full_y, full_weights, total_change)
-+ phi = argmin of sum_r w_r * (y_r - X_r . phi)^2, with nothing about the sum of phi
+- WORDS, target = ("The", "Statue", "of", "Liberty", "is", "in", "the", "city"), " New"
++ TOWER, target = ("The", "Eiffel", "Tower", "is", "in", "the", "city"), " Paris"
+  scan = boundary_scan(score, num_players)
+  (scan - scan[0]).abs().max()
 ```
 
-**Does the full-table fit still equal exact Shapley:** *yes* or *no*?
+**Is the largest change on this prompt** *smaller*, *similar* **or** *larger*? (*Similar* means within 20% of BASE_MAX.)
 '''
 
 
@@ -1626,16 +2317,13 @@ Fill in every answer before you open any Reveal below.
 # ! FILTERS: []
 # ! TAGS: []
 
-sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
-from quiz import Interval, Quiz, Ranking, Word
-
 # Fill in every answer before you open any Reveal below.
 my_answers = {
     "Q1": "",  # "a" to "e"
-    "Q2": "",  # e.g. "C < B = A", from lowest to highest
-    "Q3": "",
+    "Q2": "",
+    "Q3": "",  # e.g. "C < B = A", from lowest to highest
     "Q4": "",
-    "Q5": "",  # "yes" or "no"
+    "Q5": "",  # "smaller", "similar" or "larger"
 }
 my_reasons = {  # one sentence each: which result from this lesson are you relying on?
     "Q1": "",
@@ -1659,12 +2347,15 @@ Now the key, and your score. (The key is written out in the cell below. If you'd
 # ! FILTERS: []
 # ! TAGS: []
 
+sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
+from quiz import Interval, Quiz, Ranking, Word
+
 quiz = Quiz({
-    "Q1": Interval("b", points=2),
-    "Q2": Ranking("A < B < C"),
-    "Q3": Interval("a", points=3),
+    "Q1": Interval("b", points=3),
+    "Q2": Interval("c", points=3),
+    "Q3": Ranking("A < C < B"),
     "Q4": Interval("d", points=3),
-    "Q5": Word("no", points=2, choices=("yes", "no")),
+    "Q5": Word("smaller", points=2, choices=("smaller", "similar", "larger")),
 })
 quiz.score(my_answers)
 
@@ -1677,67 +2368,69 @@ r'''
 ## Reveal
 
 <details>
-<summary>Reveal - Q1: more budget</summary>
+<summary>Reveal - Q1: five players, three groups</summary>
 
-The mean largest player error of paired-kernel sampling at budget 48 is **0.078** (standard deviation 0.022 across the 50 seeds), against 0.242 at 24 and 0.159 at 32, and exactly 0 at 62 (the key run below).
+Player 4 gets **1/9, about 0.111**. The two players who are alone get 1/3 each.
 
 **Answer: b.**
 
-**The mental model.** The sweep in Part 2 was a curve that falls to exactly zero at the full table: 0.575, 0.396, 0.242, 0.159 at budgets 12, 16, 24 and 32. At 48 only 14 of the 62 rows are missing, so the error is a few hundredths: it keeps falling, it doesn't level off.
-If you chose c or d, you expected the curve to flatten before the end. If you chose a, you expected 48 of 62 rows to be as good as all of them.
+**The mental model.** The dividend is shared twice. Three groups touch the interaction, so each group gets 1/3. Player 4's group then splits its third among its three members.
+Without groups everybody would have had 1/5. Player 4 loses almost half of that just because it was put into a group with two others.
+If you chose c, you probably shared the dividend equally among the five. If you chose a, you may have divided by the number of players once more.
 
 </details>
 
 <details>
-<summary>Reveal - Q2: three methods at a small budget</summary>
+<summary>Reveal - Q2: move the name</summary>
 
-At a budget of 12 the mean largest player errors are **paired 0.575, uniform 0.733 and the shuffled-value control 0.994** (the key run below).
+*Statue* gets a negative credit in **2 of the 9 rows**, and they are the same two boundaries as before: *Statue | of* (REV_Q2A) and *of | Liberty* (REV_Q2B). Without groups its credit is REV_Q2C.
 
-**Answer: A < B < C.**
+**Answer: c.**
 
-**The mental model.** Part 2's sweep put paired below uniform at every partial budget, and 12 is no exception: the gap of 0.16 is several times the seed-to-seed uncertainty of a 50-seed mean (about 0.03), even though the bands overlap.
-The shuffled-value control fits all 62 coalitions, so its error doesn't depend on the budget, but the values it fits are scrambled, and it stays near 1.
-If you ranked C lowest, you assumed that more coalitions always help: a fit is only as good as the values it is given. If you wrote A = B, you took the overlapping bands to mean no difference.
-
-</details>
-
-<details>
-<summary>Reveal - Q3: a new pair interaction</summary>
-
-With the extra embed-readout pair the aligned grouping's largest error is **2.2e-16**: still exact (the key run below).
-
-**Answer: a.**
-
-**The mental model.** The misaligned grouping failed because it cut three-way interactions *unevenly*, two players on one side and one on the other, and the lone player is then treated differently from the two.
-A pair cut one-and-one is symmetric: in the orderings that count either group goes first with probability one half, so embed and readout each get half of the dividend, exactly as in Shapley.
-If you chose c, d or e, you expected any interaction that crosses a group boundary to move credit. Try an uneven cut: an extra dividend on (embed, attend, readout) gives the aligned grouping an error of **0.167** (printed in the key run).
+**The mental model.** The pattern belongs to the name and to the last word of the prompt, not to a place in the sentence. *Visited the Statue of* and *the Statue of* are again prompts that GPT-2 completes with *Liberty*.
+When the name moves two places to the right, the two rows move with it.
+If you chose a, you expected the pattern to be an accident of the exact sentence. If you chose d or e, you may have expected *We visited* to do harm as well.
 
 </details>
 
 <details>
-<summary>Reveal - Q4: groups of two</summary>
+<summary>Reveal - Q3: what does a grouping cost?</summary>
 
-**44 of 100** random groupings into three groups of two recover exact Shapley, against 9 of 100 for two groups of three. Over all 15 distinct groupings, 6 are exact, which is 40% (the key run below).
+Four groups of two need **80** calls, two words against the rest **132**, and one word against the rest **256**, as many as no groups at all.
+
+**Answer: A < C < B.**
+
+**The mental model.** Each player has to meet every subset of its own group, and that doubles with every member: a group of seven words needs $2^7$ coalitions, once with and once without the eighth word. That's all of them.
+The largest group decides the price. Groups save calls only if *all* of them are small.
+If you put B first, you judged by the small group.
+
+</details>
+
+<details>
+<summary>Reveal - Q4: the cheapest exact answer</summary>
+
+**14** coalitions are enough: seven single words, each with its partner. We'll call a coalition and its partner a couple. With six couples, no choice can work.
 
 **Answer: d.**
 
-**The mental model.** A grouping is exact when it cuts no interaction unevenly. With groups of two, no group can hold a whole triple, so each triple is cut two-and-one (damaging) or one-one-one (symmetric, harmless).
-Both triples must be cut one-one-one: each group takes one player from each triple, which can be done in 3! = 6 of the 15 ways.
-If you chose a or b, you carried over the 91-of-100 failure from groups of three. If you chose e, you expected most groupings to be harmless.
+**The mental model.** In a game of singles and pairs, the difference between a coalition and its partner behaves exactly like a sum of separate credits. So each couple gives you one clean linear equation for the eight credits.
+The total gives you an eighth equation for free, which leaves seven to buy: $7\times2=14$. With six couples there are fewer equations than unknowns.
+That's 16 calls with the empty and the full prompt, instead of 256.
+If you chose e, you took the 32 from the lesson for a limit. If you chose b, you counted each couple once: 7 or 8 equations are right, but each of them takes two calls.
 
 </details>
 
 <details>
-<summary>Reveal - Q5: drop the constraint</summary>
+<summary>Reveal - Q5: another landmark</summary>
 
-The unconstrained fit gives `[1.114, 0.314, 1.014, -0.286, 0.014, -0.486]`: its largest error is **0.086**, and its credits add up to 1.683 instead of 2.200 (the key run below).
+The largest change is **REV_Q5**, in the row *is | in*, against BASE_MAX for the Statue of Liberty.
 
-**Answer: no.**
+**Answer: smaller.**
 
-**The mental model.** Shapley is the solution of the weighted fit *under* the constraint: the infinite weights on the empty and full coalitions are what make the credits add up.
-Without them the fit only minimises the residuals on the interior coalitions, and it shrinks the credits, here by a factor of about 0.77, to match them better.
-Part 1's uniform-weights control showed that the right total doesn't prove the right fit. This is the converse: the right weights without the total are wrong too.
-If you chose yes, you took the kernel weights to be the whole story.
+**The mental model.** The large changes on the first prompt didn't come from cutting a name. They came from *The Statue of*, a leftover prompt that GPT-2 finishes with a word other than *New*, with near certainty.
+*The Eiffel of* isn't the beginning of anything. What remains are the ordinary interactions, and they moved credits by about REV_ORD points when we took that accident away with the ending *called*.
+Here they're somewhat larger than that, which our explanation doesn't predict. One guess is *The Tower of*, which has a famous continuation too. That's a guess, and you know how to test it.
+If you chose *similar*, you may have expected every name to behave like the Statue of Liberty.
 
 </details>
 '''
@@ -1750,11 +2443,13 @@ If you chose yes, you took the kernel weights to be the whole story.
 r'''
 ## Try it yourself - reproduce one result
 
-Q3 and Q5 are cheap. Run Q3 with a triple instead of a pair, `frozenset({0, 1, 3})`, and compare the aligned grouping's error with the pair's.
+Q1, Q3 and Q4 are instant to check. For Q2 and Q5 you can go further and try a landmark of your own. Pick a target that starts with a space and is a single token, and keep to about eight words, because each additional word doubles the number of calls.
 
 ```python
-dividends = GAME_DIVIDENDS | {frozenset({0, 1, 3}): 1.0}
-print(partition_shap_report(game_from_dividends(6, dividends), groups=aligned_groups).max_abs_error)
+MY_WORDS, MY_TARGET = ("The", "Leaning", "Tower", "of", "Pisa", "is", "in"), tokenizer.encode(" Italy")[0]
+my_score = CountedScore(lambda visible: next_word_logprobs(MY_WORDS, "beautiful", visible)[MY_TARGET].item())
+my_scan = boundary_scan(my_score, len(MY_WORDS))
+utils.plot_boundary_maps({"my prompt": my_scan - my_scan[0]}, MY_WORDS)
 ```
 
 ## The runs behind this quiz
@@ -1768,76 +2463,82 @@ It's here so that you can check any answer, and so that the quiz can never drift
 # ! FILTERS: []
 # ! TAGS: [main]
 
-from bisect import bisect_right
-
-
 def interval_of(value: float, edges: list[float]) -> str:
     """Which interval (a to e) a measured value falls in, given the four edges between the intervals."""
     return "abcde"[bisect_right(edges, value)]
 
 
-started = time.perf_counter()
-q1_errors = sampled_kernelshap_errors(game_values, exact_oracle, budget=48, strategy="paired_kernel", seeds=range(50))
-q1_value = q1_errors.mean().item()
-q2_values = {
-    "A": sampled_kernelshap_errors(game_values, exact_oracle, budget=12, strategy="paired_kernel", seeds=range(50)).mean().item(),
-    "B": sampled_kernelshap_errors(game_values, exact_oracle, budget=12, strategy="uniform", seeds=range(50)).mean().item(),
-    "C": shuffled_errors.mean().item(),
-}
-q3_dividends = GAME_DIVIDENDS | {frozenset({0, 3}): 1.0}
-q3_value = partition_shap_report(game_from_dividends(6, q3_dividends), groups=aligned_groups).max_abs_error
-q4_errors = [
-    (partition_shap_values(game_values, groups=random_balanced_partition(6, 3, seed)) - exact_oracle).abs().max().item()
-    for seed in range(100)
-]
-q4_value = sum(error < 1e-9 for error in q4_errors) / 100
-distinct = {frozenset(random_balanced_partition(6, 3, seed)) for seed in range(2_000)}
-q4_all = [
-    (partition_shap_values(game_values, groups=tuple(sorted(groups))) - exact_oracle).abs().max().item() < 1e-9
-    for groups in distinct
-]
-q3_triple = partition_shap_report(
-    game_from_dividends(6, GAME_DIVIDENDS | {frozenset({0, 1, 3}): 1.0}), groups=aligned_groups
-).max_abs_error
-sqrt_w = full_weights.sqrt()
-q5_fit = t.linalg.lstsq(sqrt_w[:, None] * full_X, sqrt_w * full_y, driver="gelsd").solution
-q5_value = (q5_fit - exact_oracle).abs().max().item()
-q5_word = "yes" if q5_value < 1e-9 else "no"
-print(f"Q1: paired sampling at budget 48, mean largest error = {q1_value:.4f} (std {q1_errors.std():.4f})")
-print("Q2: budget 12:", {name: round(value, 3) for name, value in q2_values.items()})
-print(f"Q3: aligned groups with the extra embed-readout pair: largest error = {q3_value:.1e}")
-print(f"Q3: with an extra (embed, attend, readout) triple instead: largest error = {q3_triple:.3f}")
-print(
-    f"Q4: {q4_value:.0%} of 100 random 2/2/2 groupings are exact; "
-    f"{sum(q4_all)} of all {len(q4_all)} distinct groupings"
-)
-print(
-    f"Q5: unconstrained fit = {[round(v, 3) for v in q5_fit.tolist()]}; largest error {q5_value:.3f}; "
-    f"credits add up to {q5_fit.sum().item():.3f} instead of {total_change:.3f}"
-)
-print(f"key runs took {time.perf_counter() - started:.1f} s")
+def log_prob_of(words: Sequence[str], target: str) -> CountedScore:
+    """The log-probability of `target` after the visible words and the ending "of", as a counted score."""
+    token = tokenizer.encode(target)[0]
+    return CountedScore(lambda visible: next_word_logprobs(words, "of", visible)[token].item())
+
+
+five_way = game_from_dividends(5, {frozenset(range(5)): 1.0})
+five_credits = owen_values(five_way.__getitem__, 5, [(0,), (1,), (2, 3, 4)])
+q1_value = five_credits[4].item()
+
+VISIT = ("We", "visited", "the", "Statue", "of", "Liberty", "in", "the", "city")
+visit_scan = boundary_scan(log_prob_of(VISIT, " New"), 9)
+q2_value = int((visit_scan[:, 3] < 0).sum())
+
+q3_values = {}
+for letter, groups in {"A": [(0, 1), (2, 3), (4, 5), (6, 7)], "B": [(0,), tuple(range(1, 8))], "C": [(0, 1), tuple(range(2, 8))]}.items():
+    counted = CountedScore(gpt2_score)
+    owen_values(counted, 8, groups)
+    q3_values[letter] = counted.calls
+
+
+def error_with_couples(firsts: Sequence[Coalition]) -> float:
+    """The largest credit error of KernelSHAP on the pairs-only game, from these coalitions and their partners."""
+    sample = [coalition for first in firsts for coalition in (first, everyone - first)]
+    return (kernelshap(pairs_table.__getitem__, 8, sample, [1.0] * len(sample)) - pairs_exact).abs().max().item()
+
+
+pairs_exact = owen_values(pairs_table.__getitem__, 8, NO_GROUPS)
+seven_couples = error_with_couples([frozenset({word}) for word in range(7)])
+rng = random.Random(0)
+halves = [coalition for coalition in interior if 0 in coalition]  # one of each couple
+six_couples = min(error_with_couples(rng.sample(halves, 6)) for _ in range(500))
+q4_value = 14 if seven_couples < 1e-9 < six_couples else None
+
+TOWER = ("The", "Eiffel", "Tower", "is", "in", "the", "city")
+tower_scan = boundary_scan(log_prob_of(TOWER, " Paris"), 7)
+tower_change = (tower_scan - tower_scan[0]).abs()
+base_max = (gpt2_scan - gpt2_scan[0]).abs().max().item()
+q5_value = tower_change.max().item()
+q5_word = "smaller" if q5_value < 0.8 * base_max else "larger" if q5_value > 1.2 * base_max else "similar"
+
+print("Q1: credits", [round(credit, 3) for credit in five_credits.tolist()])
+print(f"Q2: credit of 'Statue' is negative in {q2_value} of 9 rows")
+for name, credit in zip(utils.boundary_names(VISIT), visit_scan[:, 3].tolist()):
+    print(f"      {name:<16} {credit:+.2f}")
+print("Q3: model calls", q3_values)
+print(f"Q4: largest error with 7 couples (14 coalitions) {seven_couples:.0e}; the best of 500 choices of 6 couples {six_couples:.2f}")
+row = int(tower_change.max(1).values.argmax())
+print(f"Q5: largest change {q5_value:.2f}, in the row '{utils.boundary_names(TOWER)[row]}'; Statue of Liberty {base_max:.2f}")
+print("      largest change in each row", [round(value, 2) for value in tower_change.max(1).values.tolist()])
+print(f"      Statue of Liberty with the ending 'called': {(called_scan - called_scan[0]).abs().max():.2f}")
 utils.plot_quiz_runs(
-    q1={"paired, budget 24": paired_errors[2].mean().item(), "paired, budget 48": q1_value, "full table": full_kernel_error},
-    q2={"A paired": q2_values["A"], "B uniform": q2_values["B"], "C shuffled control": q2_values["C"]},
-    q3={"aligned, original": aligned_error, "aligned, + pair": q3_value, "misaligned, original": misaligned_error},
-    q4={"2 groups of 3": 1 - nonexact_random / 100, "3 groups of 2": q4_value},
-    q5={"with constraint": full_kernel_error, "no constraint": q5_value},
-    path=assets_dir / "quiz_runs.png",
+    {
+        "Q1: credits, groups of 1, 1 and 3": {f"*player {player}": credit for player, credit in enumerate(five_credits.tolist())},
+        "Q2: rows where Statue is negative": {"The Statue ...": int((gpt2_scan[:, 1] < 0).sum()), "*We visited ...": q2_value},
+        "Q3: model calls": {"4 + 4": 60, "*A: 2 + 2 + 2 + 2": q3_values["A"], "*C: 2 + 6": q3_values["C"], "*B: 1 + 7": q3_values["B"]},
+        "Q4: error, singles and pairs only": {"*6 couples (best of 500)": six_couples, "*7 couples": seven_couples},
+        "Q5: largest change in credit": {"Statue of Liberty": base_max, "*Eiffel Tower": q5_value},
+    },
+    ylabels=["credit", "rows", "calls", "largest credit error", "points of log-probability"],
 )
 plt.show()
+
 # The written key must match what these runs produced.
-EDGES = {
-    "Q1": [0.05, 0.10, 0.15, 0.25],
-    "Q3": [0.01, 0.10, 0.20, 0.30],
-    "Q4": [0.10, 0.25, 0.35, 0.55],
-}
-measured = {"Q1": q1_value, "Q3": q3_value, "Q4": q4_value}
-for name, value in measured.items():
+EDGES = {"Q1": [0.08, 0.14, 0.22, 0.3], "Q2": [1, 2, 4, 7], "Q4": [5, 9, 13, 21]}
+for name, value in {"Q1": q1_value, "Q2": q2_value, "Q4": q4_value}.items():
     letter = interval_of(value, EDGES[name])
-    assert quiz.questions[name].key == letter, f"{name}: the key says {quiz.questions[name].key}, but {value:.4g} falls in interval {letter}"
-ranking = Ranking.from_values(q2_values, eps=0.02)
-assert quiz.questions["Q2"].grade(ranking.key_text)[0] == quiz.questions["Q2"].out_of, f"Q2: the key says {quiz.questions['Q2'].key_text}, the runs say {ranking.key_text}"
-assert quiz.questions["Q5"].key == q5_word, f"Q5: the key says {quiz.questions['Q5'].key}, the runs say {q5_word}"
+    assert quiz.questions[name].key == letter, f"{name}: the key says {quiz.questions[name].key}, the run says {letter} ({value:.4g})"
+ranking = Ranking.from_values(q3_values, eps=0.5)
+assert quiz.questions["Q3"].grade(ranking.key_text)[0] == quiz.questions["Q3"].out_of, f"Q3: the runs say {ranking.key_text}"
+assert quiz.questions["Q5"].key == q5_word, f"Q5: the key says {quiz.questions['Q5'].key}, the run says {q5_word}"
 print("The key matches the runs:", {name: question.key_text for name, question in quiz.questions.items()})
 
 
@@ -1858,17 +2559,18 @@ r'''
 <details>
 <summary>Help - how should I read this figure?</summary>
 
-One panel per question. **Q1:** paired sampling's mean largest error at budgets 24 and 48, and the full table (zero). **Q2:** the three methods at budget 12: paired 0.575, uniform 0.733 and the shuffled-value control 0.994.
-**Q3:** the aligned grouping's error on the original game and with the extra embed-readout pair (both zero: no bar), with the misaligned grouping's 0.300 for scale. **Q4:** the share of random groupings that recover exact Shapley, for two groups of three (9%) and three groups of two (44%).
-**Q5:** the full-table fit's largest error with the efficiency constraint (zero) and without it (0.086).
+One panel per question; gray bars are runs from the lesson and orange bars are the new ones.
+**Q1:** the two players who are alone get a third each, and the other three share the last third. **Q2:** the two negative rows move along with the name. **Q3:** the price follows the largest group, and one word against seven costs as much as no groups.
+**Q4:** seven couples (a coalition and its partner) leave no error (no bar), and six can't be enough. **Q5:** without the accident of *The Statue of*, a boundary changes the credits less.
 
 </details>
 
 ## What this quiz tested
 
-- **Sampling error falls with budget, and kernel-proportional pairs beat uniform draws** (Q1, Q2): at small budgets all methods are noisy, but the shuffled-value control stays far worse than either.
-- **A grouping only moves credit if it cuts an interaction unevenly** (Q3, Q4): a pair split one-and-one is symmetric and stays exact, while triples that split two-and-one are not.
-- **The constraint is part of the answer** (Q5): without the efficiency constraint the weighted fit is a different, wrong estimator.
+- **An interaction is shared twice**, among the groups and then within them (Q1).
+- **A surprising credit has a cause you can move**: it went along with the name (Q2) and stayed away from a prompt without the odd state (Q5).
+- **Grouping is cheap only if every group is small** (Q3).
+- **With singles and pairs only, a coalition and its partner make one exact equation** (Q4).
 '''
 
 
@@ -1886,26 +2588,84 @@ r'''
 # ! TAGS: []
 
 r'''
-## Bonus: the seed where the worse sampler wins
+## Bonus: ask the library
 
-At budget 24, paired-kernel sampling beats uniform on average, but not on every seed. Find a seed in `range(50)` where uniform sampling has the smaller error, and say why a single seed's picture of the two samplers would have misled you.
-Then look at the random groupings that recovered exact Shapley in Part 3: which of them keep both three-way dividend sets in one group, and what do the others have in common?
-For a harder one, add a dividend of 1.0 on `{0, 1, 3}`, which cuts across the aligned groups two-and-one. Predict which of the groupings that were exact before now move credit, then check with `partition_shap_report`.
+The `shap` library has both explainers. Give them the smallest version of your toy: three players, and a score of 1 only if all three are there. `PartitionExplainer` needs to know how the players are grouped. It takes a *tree* that joins two groups at a time, and here we tell it to join players 0 and 1 first.
+
+**Make a prediction first:** which credits will each of them return?
+'''
+
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+import logging
+
+import numpy as np
+
+logging.getLogger("shap").setLevel(logging.WARNING)
+import shap
+
+
+def all_three(masks: np.ndarray) -> np.ndarray:
+    """1 for the rows in which all three players are there."""
+    return masks[:, 0] * masks[:, 1] * masks[:, 2]
+
+
+hidden, shown = np.zeros((1, 3)), np.ones((1, 3))
+tree = np.array([[0.0, 1.0, 0.5, 2.0], [2.0, 3.0, 1.0, 3.0]])  # join 0 and 1 (this makes group 3), then 2 and group 3
+kernel_credits = shap.KernelExplainer(all_three, hidden).shap_values(shown, silent=True)[0]
+masker = shap.maskers.Partition(hidden, clustering=tree)
+partition_credits = shap.explainers.Partition(all_three, masker)(shown, silent=True).values[0]
+print("shap.KernelExplainer:   ", kernel_credits.round(3).tolist())
+print("shap.PartitionExplainer:", partition_credits.round(3).tolist())
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_SHAP</pre>
+
+</details>
+
+<details><summary>Help - how should I interpret this?</summary>
+
+One library, one game, two answers, and you can explain both: 1/3 each without groups, and 1/4, 1/4 and 1/2 with the pair (0, 1) against player 2.
+
+The tree has a consequence that's easy to miss. `PartitionExplainer` always works with groups inside groups, each split into two. Wherever a triple comes apart in such a tree, it comes apart two against one. So a positive triple *never* gets 1/3 each, whatever tree you use: somebody always gets 1/2.
+
+</details>
+
+## Bonus: groups inside groups
+
+Extend `owen_values` to a tree. A tree is a nested tuple such as `(((0, 1), 2), (3, (4, 5)))`, and only those orders count in which *every* subtree arrives as one block.
+Work out the rule for dividends first: at each split that separates an interaction, half of what's left goes to each side. Then predict what a pair, a triple and a four-way interaction get in different trees, and check the triple against the library.
+Is there a tree in which a four-way interaction is shared equally?
+
+## Bonus: a smarter budget
+
+The recipe `"kernel + partner"` can draw the same coalition many times, although it learns nothing from the second time. You could take *all* coalitions with one word or with one word missing first, and draw only the rest (the `shap` library does something like this).
+Those rows aren't random anymore, so think about their row weights before you write code. Then add your recipe to `sampling_study`. At which budgets does it beat `"kernel + partner"`?
 
 ## What this lesson doesn't show
 
-- This is a six-player game with credits planted by us. Real components rarely come with a known answer, and a full table of 62 interior coalitions is exactly what a real model can't give you.
-- Paired-kernel sampling is one transparent choice, not the best possible sampler: our comparison is of the whole recipe (kernel-proportional complement pairs and the weighted fit), and it doesn't isolate pairing from the kernel weighting.
-- The groups were handed to us. In practice a hierarchy is learned or guessed, for example by clustering features, and a poor one is exactly the misaligned grouping of Part 3.
-- An Owen value is the right answer to its own question (credit when teams arrive together) even when it differs from Shapley; "wrong" here means wrong *as an estimate of Shapley*.
-- Nothing here masks tokens, draws background samples or conditions on features. For a real model, the value of a coalition is a modelling choice, and every method inherits that choice.
+- We looked at one prompt closely, and at three relatives of it. That a boundary changes credits on GPT-2 is a measurement for these prompts, not a law about language models. The rule $1/(k\,m)$ is a theorem, and it holds for every model.
+- "Hidden" meant *deleted* here. Replacing words by a neutral token, or by words from other texts, gives a different game with other odd states. No explainer can make this choice for you.
+- GPT-2 small isn't very sure about New York, and the score is the log-probability of a single token. Another score, such as the probability itself, has other interactions.
+- We measured the error of KernelSHAP by comparing it with all 256 scores. On a real problem you don't have those, and the spread between samples is the best you can get. It shows you the noise, but it can't show a mistake like using the kernel twice.
+- Eight words are few. How many calls you need for thirty words depends on how strong their higher interactions are, and nothing here tells you that in advance.
 
-`shap.KernelExplainer` uses the same weighted-regression view with sampled masks, and `shap.PartitionExplainer` restricts coalitions with a hierarchy. Lesson 16.3 meets both kinds of explainer on trained models, and 16.6 runs exact Shapley on GPT-2.
+Where to go next: section 16.3 meets explainers that read the credits out of the model's structure instead of sampling, and section 16.6 looks for the few interactions that matter in a longer GPT-2 prompt.
 
 ## Reading links
 
-- [A Unified Approach to Interpreting Model Predictions](https://arxiv.org/abs/1705.07874): SHAP and the KernelSHAP regression.
-- [SHAP KernelExplainer documentation](https://shap.readthedocs.io/en/latest/generated/shap.KernelExplainer.html)
-- [SHAP PartitionExplainer documentation](https://shap.readthedocs.io/en/latest/generated/shap.PartitionExplainer.html)
-- [Values of Games with A Priori Unions](https://doi.org/10.1007/BF01774766): Owen's original paper.
+- [A Unified Approach to Interpreting Model Predictions](https://arxiv.org/abs/1705.07874): SHAP, and the regression behind KernelSHAP.
+- [Improving KernelSHAP: Practical Shapley Value Estimation via Linear Regression](https://arxiv.org/abs/2012.01536): what drawing with partners ("paired sampling") does to the variance, and how to tell when you've sampled enough.
+- [Values of Games with A Priori Unions](https://doi.org/10.1007/978-3-642-45494-3_7): Owen's original paper.
+- [SHAP KernelExplainer](https://shap.readthedocs.io/en/latest/generated/shap.KernelExplainer.html) and [SHAP PartitionExplainer](https://shap.readthedocs.io/en/latest/generated/shap.PartitionExplainer.html) in the library's documentation.
 '''

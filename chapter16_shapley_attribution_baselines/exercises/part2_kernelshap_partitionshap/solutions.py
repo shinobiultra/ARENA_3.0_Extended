@@ -7,15 +7,14 @@ MAIN = __name__ == "__main__"
 
 import itertools
 import math
+import random
 import sys
-import time
-from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from bisect import bisect_right
+from collections import Counter
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from pathlib import Path
-from typing import Literal
 
 import matplotlib.pyplot as plt
-import numpy as np
 import torch as t
 from IPython import get_ipython
 
@@ -29,47 +28,72 @@ if str(root_dir) not in sys.path:
     sys.path.append(str(root_dir))
 from chapter16_shapley_attribution_baselines.exercises.part2_kernelshap_partitionshap import tests, utils
 
-assets_dir = root_dir / chapter / "exercises" / "part2_kernelshap_partitionshap" / "media"
 Coalition = frozenset[int]
+Score = Callable[[Coalition], float]  # anything you can ask "what's the score when only these players are there?"
 if MAIN:
-    t.set_num_threads(4)
     t.set_grad_enabled(False)
     utils.set_plot_style()
 
+# %%
 
-@dataclass(frozen=True)
-class KernelSHAPApproximationReport:
-    shapley_values: t.Tensor
-    exact_values: t.Tensor
-    max_abs_error: float
-    approximates_exact: bool
-
-
-@dataclass(frozen=True)
-class PartitionSHAPReport:
-    group_values: t.Tensor
-    player_values: t.Tensor
-    exact_values: t.Tensor
-    max_abs_error: float
-    recovers_exact: bool
+if MAIN:
+    from transformers import AutoTokenizer, GPT2LMHeadModel
+    
+    GPT2_REVISION = "607a30d783dfa663caf39e06633721c8d4cfcd7e"
+    tokenizer = AutoTokenizer.from_pretrained("gpt2", revision=GPT2_REVISION)
+    gpt2 = GPT2LMHeadModel.from_pretrained("gpt2", revision=GPT2_REVISION).eval()
+    
+    
+    def next_word_logprobs(words: Sequence[str], ending: str, visible: Iterable[int]) -> t.Tensor:
+        """GPT-2's log-probability of every next token, when only the `visible` words are left in front of the ending."""
+        text = "".join(f" {word}" for i, word in enumerate(words) if i in visible) + f" {ending}"
+        tokens = t.tensor([[tokenizer.bos_token_id, *tokenizer.encode(text)]])
+        return gpt2(tokens).logits[0, -1].log_softmax(-1)
+    
+    
+    WORDS = ("The", "Statue", "of", "Liberty", "is", "in", "the", "city")
+    NEW = tokenizer.encode(" New")[0]
+    
+    
+    def prompt_score(visible: Coalition) -> float:
+        """The log-probability of " New" after the visible words and the final "of"."""
+        return next_word_logprobs(WORDS, "of", visible)[NEW].item()
 
 # %%
 
-PLAYER_NAMES = utils.PLAYER_NAMES  # ("embed", "attend", "mlp", "router", "memory", "readout")
-GAME_DIVIDENDS = {
-    frozenset({0}): 0.6,
-    frozenset({1}): -0.2,
-    frozenset({2}): 0.5,
-    frozenset({3}): 0.1,
-    frozenset({4}): 0.4,
-    frozenset({5}): -0.1,
-    frozenset({0, 1, 2}): 1.8,
-    frozenset({3, 4, 5}): -0.9,
-}
+if MAIN:
+    print("log p(New)   GPT-2's first guess     what GPT-2 reads")
+    for visible in ["01234567", "0234567", "0124567", "04567", "01", "3", "67", ""]:
+        visible = frozenset(map(int, visible))
+        logprobs = next_word_logprobs(WORDS, "of", visible)
+        guess = f"{tokenizer.decode(logprobs.argmax().item())} ({logprobs.max().exp():.0%})"
+        print(f"{logprobs[NEW]:10.2f}   {guess:<20}   {' '.join(word for i, word in enumerate(WORDS) if i in visible)} [of]")
 
+# %%
+
+class CountedScore:
+    """A score function that remembers its answers, and counts the calls that really reached `score_fn`."""
+
+    def __init__(self, score_fn: Score):
+        self.score_fn = score_fn
+        self.known: dict[Coalition, float] = {}
+        self.calls = 0
+
+    def __call__(self, coalition: Coalition) -> float:
+        """The coalition's score, measured at most once."""
+        if coalition not in self.known:
+            self.known[coalition] = self.score_fn(coalition)
+            self.calls += 1
+        return self.known[coalition]
+
+
+if MAIN:
+    tests.test_CountedScore(CountedScore)
+
+# %%
 
 def all_coalitions(num_players: int) -> tuple[Coalition, ...]:
-    """Every subset of range(num_players) as a frozenset, ordered by size."""
+    """Every subset of range(num_players) as a frozenset, ordered by size, from the empty one to the full one."""
     return tuple(
         frozenset(group)
         for size in range(num_players + 1)
@@ -77,483 +101,466 @@ def all_coalitions(num_players: int) -> tuple[Coalition, ...]:
     )
 
 
-def normalize_coalition_values(
-    coalition_values: Mapping[Coalition | tuple[int, ...], float],
-    *,
-    num_players: int,
-) -> dict[Coalition, float]:
-    """The same table with frozenset keys in canonical order. Raise ValueError if a coalition is missing or extra."""
-    normalized = {frozenset(key): float(value) for key, value in coalition_values.items()}
-    if set(normalized) != set(all_coalitions(num_players)):
-        raise ValueError("the coalition table must hold exactly every coalition of the players")
-    return {coalition: normalized[coalition] for coalition in all_coalitions(num_players)}
+def arrival_weight(context_size: int, num_players: int) -> float:
+    """The fraction of orders in which one particular set of `context_size` players is exactly who came before."""
+    before = math.factorial(context_size)
+    after = math.factorial(num_players - context_size - 1)
+    return before * after / math.factorial(num_players)
+
+# %%
+
+def owen_values(score: Score, num_players: int, groups: Sequence[tuple[int, ...]]) -> t.Tensor:
+    """What each player adds on arrival, averaged over the orders in which every group is one block. Shape (num_players,)."""
+    if sorted(player for group in groups for player in group) != list(range(num_players)):
+        raise ValueError(f"{groups} should contain each of the players 0 to {num_players - 1} exactly once")
+    credits = t.zeros(num_players, dtype=t.float64)
+    for g, group in enumerate(groups):
+        other_groups = [*groups[:g], *groups[g + 1 :]]
+        for earlier_groups in all_coalitions(len(other_groups)):
+            outsiders = frozenset(player for index in earlier_groups for player in other_groups[index])
+            group_weight = arrival_weight(len(earlier_groups), len(groups))
+            for player in group:
+                partners = [member for member in group if member != player]
+                for earlier_partners in all_coalitions(len(partners)):
+                    present = outsiders | {partners[index] for index in earlier_partners}
+                    weight = group_weight * arrival_weight(len(earlier_partners), len(group))
+                    credits[player] += weight * (score(present | {player}) - score(present))
+    return credits
 
 
-def coalition_values_from_function(num_players: int, value_fn: Callable[[Coalition], float]) -> dict[Coalition, float]:
-    """The table {coalition: value_fn(coalition)} over every coalition."""
-    return {coalition: float(value_fn(coalition)) for coalition in all_coalitions(num_players)}
+if MAIN:
+    tests.test_owen_values(owen_values)
+
+# %%
+
+if MAIN:
+    NO_GROUPS = [tuple(range(8))]
+    PHRASES = [(0, 1, 2, 3), (4, 5, 6, 7)]
+    without_groups, with_phrases = CountedScore(prompt_score), CountedScore(prompt_score)
+    shapley = owen_values(without_groups, 8, NO_GROUPS)
+    phrase_credits = owen_values(with_phrases, 8, PHRASES)
+    
+    fig, ax = plt.subplots(figsize=(9.4, 3.9))
+    positions = t.arange(8)
+    for shift, credits, color, label in ((-0.2, shapley, utils.MUTED, "no groups"), (0.2, phrase_credits, utils.NEW, "two phrases")):
+        bars = ax.bar(positions + shift, credits, width=0.38, color=color, label=label)
+        ax.bar_label(bars, fmt="%.2f", fontsize=8.5, padding=2)
+    ax.axhline(0, color=utils.MUTED, linewidth=1)
+    ax.set_xticks(positions, WORDS)
+    ax.set_ylabel("credit (points of log-probability)")
+    ax.set_title('Who made GPT-2 say "New"?')
+    ax.legend(frameon=False)
+    plt.show()
+    
+    everyone, nobody = frozenset(range(8)), frozenset()
+    print(f"From the empty to the complete prompt the score changes by {prompt_score(everyone) - prompt_score(nobody):.3f}")
+    print(f"no groups:   credits add up to {shapley.sum():.3f}, after {without_groups.calls} model calls")
+    print(f"two phrases: credits add up to {phrase_credits.sum():.3f}, after {with_phrases.calls} model calls")
+
+# %%
+
+def boundary_scan(score: Score, num_players: int) -> t.Tensor:
+    """Owen values for every position of one boundary. Shape (num_players, num_players): boundaries x players."""
+    rows = [owen_values(score, num_players, [tuple(range(num_players))])]
+    for boundary in range(1, num_players):
+        groups = [tuple(range(boundary)), tuple(range(boundary, num_players))]
+        rows.append(owen_values(score, num_players, groups))
+    return t.stack(rows)
+
+
+if MAIN:
+    tests.test_boundary_scan(boundary_scan)
+
+# %%
+
+if MAIN:
+    gpt2_score = CountedScore(prompt_score)  # remembers all 256 scores, so that the rest of the lesson is fast
+    gpt2_scan = boundary_scan(gpt2_score, 8)
+    change = gpt2_scan - gpt2_scan[0]
+    
+    fig, ax = plt.subplots(figsize=(8.2, 4.4))
+    ax.imshow(change, cmap=utils.SIGNED, vmin=-1.9, vmax=1.9, aspect="auto")
+    for row in range(8):
+        for column in range(8):
+            ax.text(column, row, utils.signed(change[row, column].item()), ha="center", va="center", fontsize=9.5)
+    ax.set_xticks(range(8), WORDS)
+    ax.set_yticks(range(8), utils.boundary_names(WORDS))
+    ax.set_ylabel("where the boundary is")
+    ax.spines[:].set_visible(False)
+    ax.set_title("How a boundary changes each word's credit")
+    plt.show()
+
+# %%
+
+if MAIN:
+    print("boundary           " + "".join(f"{WORDS[word]:>10}" for word in (1, 3, 4)))
+    for name, credits in zip(utils.boundary_names(WORDS), gpt2_scan):
+        print(f"{name:<19}" + "".join(f"{credits[word]:>+10.2f}" for word in (1, 3, 4)))
+    print(f"\nSmallest and largest sum over all rows: {gpt2_scan.sum(1).min():.3f}, {gpt2_scan.sum(1).max():.3f}")
+
+# %%
+
+def dividends_from_game(values: Mapping[Coalition, float], num_players: int) -> dict[Coalition, float]:
+    """What each nonempty coalition adds beyond the empty score and the dividends of its proper subsets."""
+    dividends = {}
+    for group in all_coalitions(num_players):
+        if group:
+            already_explained = sum(dividend for smaller, dividend in dividends.items() if smaller < group)
+            dividends[group] = values[group] - values[frozenset()] - already_explained
+    return dividends
 
 
 def game_from_dividends(
-    num_players: int,
-    dividends: Mapping[Coalition | tuple[int, ...], float],
-    baseline: float = 0.0,
+    num_players: int, dividends: Mapping[Coalition, float], baseline: float = 0.0
 ) -> dict[Coalition, float]:
-    """The coalition table: baseline plus every dividend whose players are all in the coalition."""
-    terms = {frozenset(term): float(value) for term, value in dividends.items()}
-    return coalition_values_from_function(
-        num_players,
-        lambda coalition: baseline + sum(value for term, value in terms.items() if term <= coalition),
-    )
-
-
-def shapley_from_dividends(num_players: int, dividends: Mapping[Coalition | tuple[int, ...], float]) -> t.Tensor:
-    """The analytic Shapley values: each dividend split equally among its players. Shape (num_players,)."""
-    result = t.zeros(num_players, dtype=t.float64)
-    for term, value in dividends.items():
-        for player in term:
-            result[player] += float(value) / len(term)
-    return result
-
-
-def exact_shapley_values(
-    coalition_values: Mapping[Coalition | tuple[int, ...], float],
-    *,
-    num_players: int,
-) -> t.Tensor:
-    """Exact Shapley values: each player's marginal contribution, weighted over every context it can arrive in."""
-    values = normalize_coalition_values(coalition_values, num_players=num_players)
-    result = t.zeros(num_players, dtype=t.float64)
-    for coalition in all_coalitions(num_players):
-        size = len(coalition)
-        if size == num_players:
-            continue
-        weight = math.factorial(size) * math.factorial(num_players - size - 1) / math.factorial(num_players)
-        for player in set(range(num_players)) - coalition:
-            result[player] += weight * (values[coalition | {player}] - values[coalition])
-    return result
-
-# %%
-
-if MAIN:
-    game_values = game_from_dividends(6, GAME_DIVIDENDS)
-    exact_oracle = shapley_from_dividends(6, GAME_DIVIDENDS)
-    exact_values = exact_shapley_values(game_values, num_players=6)
-    full_coalition = frozenset(range(6))
-    assert (exact_values - exact_oracle).abs().max() < 1e-12
-    print(f"{len(game_values)} coalitions; the full coalition is worth {game_values[full_coalition]:.1f}")
-    print("Exact Shapley =", [round(value, 3) for value in exact_values.tolist()])
-
-# %%
-
-def kernelshap_kernel_weight(coalition_size: int, num_players: int) -> float:
-    """The Shapley kernel pi(S) for a coalition of `coalition_size` players. Raise ValueError unless 0 < size < n."""
-    if not 0 < coalition_size < num_players:
-        raise ValueError("Need 0 < coalition_size < num_players.")
-    return (num_players - 1) / (math.comb(num_players, coalition_size) * coalition_size * (num_players - coalition_size))
-
-
-def kernelshap_regression_rows(
-    coalition_values: Mapping[Coalition | tuple[int, ...], float],
-    *,
-    num_players: int,
-    coalitions: Sequence[Coalition] | None = None,
-) -> tuple[t.Tensor, t.Tensor, t.Tensor]:
-    """(X, y, w): the 0/1 masks, the targets v(S) - v(empty) and the kernel weights, one row per coalition."""
-    values = normalize_coalition_values(coalition_values, num_players=num_players)
-    if coalitions is None:
-        rows = tuple(c for c in all_coalitions(num_players) if 0 < len(c) < num_players)
-    else:
-        rows = tuple(frozenset(c) for c in coalitions)
-    if not rows or any(len(c) in (0, num_players) for c in rows):
-        raise ValueError("Regression rows must be non-empty interior coalitions.")
-    X = t.tensor([[float(player in c) for player in range(num_players)] for c in rows], dtype=t.float64)
-    y = t.tensor([values[c] - values[frozenset()] for c in rows], dtype=t.float64)
-    w = t.tensor([kernelshap_kernel_weight(len(c), num_players) for c in rows], dtype=t.float64)
-    return X, y, w
-
-
-if MAIN:
-    tests.test_kernelshap_kernel_weight(kernelshap_kernel_weight)
-    tests.test_kernelshap_regression_rows(kernelshap_regression_rows)
-
-# %%
-
-if MAIN:
-    full_X, full_y, full_weights = kernelshap_regression_rows(game_values, num_players=6)
-    print(f"Regression rows: X {tuple(full_X.shape)}, y {tuple(full_y.shape)}, w {tuple(full_weights.shape)}")
-    for size in range(1, 6):
-        weight = kernelshap_kernel_weight(size, 6)
-        print(f"  size {size}: weight {weight:.4f} per coalition, {math.comb(6, size):>2} coalitions, {weight * math.comb(6, size):.3f} in total")
-    print(f"Singleton weight / size-3 weight = {kernelshap_kernel_weight(1, 6) / kernelshap_kernel_weight(3, 6):.1f}")
-
-# %%
-
-def constrained_weighted_least_squares(X: t.Tensor, y: t.Tensor, weights: t.Tensor, total: float) -> t.Tensor:
-    """argmin sum_r w_r (y_r - X_r . phi)^2 subject to sum(phi) = total (minimum-norm if not unique). Shape (n,)."""
-    n = X.shape[1]
-    kkt = t.zeros((n + 1, n + 1), dtype=t.float64)
-    kkt[:n, :n] = X.T @ (weights[:, None] * X)
-    kkt[:n, n] = 1.0
-    kkt[n, :n] = 1.0
-    rhs = t.cat([X.T @ (weights * y), t.tensor([float(total)], dtype=t.float64)])
-    return t.linalg.lstsq(kkt, rhs, driver="gelsd").solution[:n]
-
-
-def kernelshap_values(
-    coalition_values: Mapping[Coalition | tuple[int, ...], float],
-    *,
-    num_players: int,
-    coalitions: Sequence[Coalition] | None = None,
-) -> t.Tensor:
-    """KernelSHAP credits from the chosen coalitions (default: all interior ones). Shape (num_players,)."""
-    values = normalize_coalition_values(coalition_values, num_players=num_players)
-    X, y, w = kernelshap_regression_rows(values, num_players=num_players, coalitions=coalitions)
-    total = values[frozenset(range(num_players))] - values[frozenset()]
-    return constrained_weighted_least_squares(X, y, w, total)
-
-
-def kernelshap_approximation_report(
-    coalition_values: Mapping[Coalition | tuple[int, ...], float],
-    *,
-    num_players: int,
-    tolerance: float = 1e-9,
-) -> KernelSHAPApproximationReport:
-    """Full-table KernelSHAP next to exact Shapley, with the largest player error."""
-    estimate = kernelshap_values(coalition_values, num_players=num_players)
-    exact = exact_shapley_values(coalition_values, num_players=num_players)
-    error = float((estimate - exact).abs().max().item())
-    return KernelSHAPApproximationReport(
-        shapley_values=estimate, exact_values=exact, max_abs_error=error, approximates_exact=error <= tolerance
-    )
-
-
-if MAIN:
-    tests.test_constrained_weighted_least_squares(constrained_weighted_least_squares)
-    tests.test_kernelshap_values(kernelshap_values)
-    tests.test_kernelshap_approximation_report(kernelshap_approximation_report)
-
-# %%
-
-if MAIN:
-    full_kernel = kernelshap_values(game_values, num_players=6)
-    full_kernel_error = (full_kernel - exact_oracle).abs().max().item()
-    efficiency_error = abs(full_kernel.sum().item() - game_values[full_coalition])
-    total_change = game_values[full_coalition] - game_values[frozenset()]
-    uniform_fit = constrained_weighted_least_squares(full_X, full_y, t.ones_like(full_weights), total_change)
-    uniform_error = (uniform_fit - exact_oracle).abs().max().item()
-    print("Full-table KernelSHAP =", [round(value, 3) for value in full_kernel.tolist()])
-    print(f"Largest difference from exact Shapley: {full_kernel_error:.2e}; efficiency error: {efficiency_error:.2e}")
-    print("Same fit with uniform weights =", [round(value, 3) for value in uniform_fit.tolist()])
-    print(f"Largest difference from exact Shapley with uniform weights: {uniform_error:.3f}")
-    print(f"Uniform-weight credits still add up to {uniform_fit.sum().item():.3f}")
-
-# %%
-
-def sample_interior_coalitions(
-    num_players: int,
-    *,
-    budget: int,
-    seed: int,
-    strategy: Literal["paired_kernel", "uniform"],
-) -> tuple[Coalition, ...]:
-    """`budget` distinct interior coalitions: complement pairs drawn by kernel weight, or uniformly at random."""
-    interior = [c for c in all_coalitions(num_players) if 0 < len(c) < num_players]
-    if budget <= 0:
-        raise ValueError("budget must be positive.")
-    if budget >= len(interior):
-        return tuple(interior)
-    generator = t.Generator().manual_seed(seed)
-    if strategy == "uniform":
-        return tuple(interior[i] for i in t.randperm(len(interior), generator=generator)[:budget].tolist())
-    if strategy != "paired_kernel":
-        raise ValueError("strategy must be 'paired_kernel' or 'uniform'.")
-    if budget % 2:
-        raise ValueError("paired_kernel needs an even budget: pairs come two at a time.")
-    full = frozenset(range(num_players))
-    seen: set[Coalition] = set()
-    pairs = []
-    for coalition in interior:
-        if coalition not in seen:
-            pairs.append((coalition, full - coalition))
-            seen.update(pairs[-1])
-    pair_weights = t.tensor([kernelshap_kernel_weight(len(pair[0]), num_players) for pair in pairs], dtype=t.float64)
-    chosen = t.multinomial(pair_weights, budget // 2, replacement=False, generator=generator)
-    return tuple(coalition for index in chosen.tolist() for coalition in pairs[index])
-
-
-if MAIN:
-    tests.test_sample_interior_coalitions(sample_interior_coalitions)
-
-# %%
-
-def sampled_kernelshap_errors(
-    values: Mapping[Coalition, float],
-    oracle: t.Tensor,
-    *,
-    budget: int,
-    strategy: Literal["paired_kernel", "uniform"],
-    seeds: range,
-) -> t.Tensor:
-    """For each seed: the largest player error of KernelSHAP fitted to that seed's sample."""
-    errors = []
-    for seed in seeds:
-        sample = sample_interior_coalitions(6, budget=budget, seed=seed, strategy=strategy)
-        estimate = kernelshap_values(values, num_players=6, coalitions=sample)
-        errors.append((estimate - oracle).abs().max().item())
-    return t.tensor(errors, dtype=t.float64)
-
-
-def shuffled_value_errors(values: Mapping[Coalition, float], oracle: t.Tensor, *, seeds: range) -> t.Tensor:
-    """For each seed: the largest player error of the full-table fit after shuffling the interior values."""
-    interior = [c for c in all_coalitions(6) if 0 < len(c) < 6]
-    interior_values = t.tensor([values[c] for c in interior], dtype=t.float64)
-    errors = []
-    for seed in seeds:
-        permutation = t.randperm(len(interior), generator=t.Generator().manual_seed(100 + seed))
-        shuffled = dict(values)
-        shuffled.update(zip(interior, interior_values[permutation].tolist(), strict=True))
-        errors.append((kernelshap_values(shuffled, num_players=6) - oracle).abs().max().item())
-    return t.tensor(errors, dtype=t.float64)
-
-# %%
-
-if MAIN:
-    budgets = [12, 16, 24, 32, 62]
-    seeds = range(50)
-    paired_errors = t.stack(
-        [sampled_kernelshap_errors(game_values, exact_oracle, budget=b, strategy="paired_kernel", seeds=seeds) for b in budgets]
-    )
-    uniform_errors = t.stack(
-        [sampled_kernelshap_errors(game_values, exact_oracle, budget=b, strategy="uniform", seeds=seeds) for b in budgets]
-    )
-    shuffled_errors = shuffled_value_errors(game_values, exact_oracle, seeds=seeds)
-    print("budget   paired (mean ± std)    uniform (mean ± std)")
-    for i, budget in enumerate(budgets):
-        print(
-            f"{budget:>6}   {paired_errors[i].mean():.3f} ± {paired_errors[i].std():.3f}        "
-            f"{uniform_errors[i].mean():.3f} ± {uniform_errors[i].std():.3f}"
-        )
-    print(f"Shuffled-value control (all 62 rows, 50 seeds): {shuffled_errors.mean():.3f} ± {shuffled_errors.std():.3f}")
-
-# %%
-
-def validate_partition(groups: tuple[tuple[int, ...], ...], num_players: int) -> None:
-    """Raise ValueError unless the groups are non-empty and cover each player 0..num_players-1 exactly once."""
-    players = [player for group in groups for player in group]
-    if not groups or any(not group for group in groups) or sorted(players) != list(range(num_players)):
-        raise ValueError("partition players must cover each player exactly once")
-
-
-def grouped_coalition_values(
-    coalition_values: Mapping[Coalition | tuple[int, ...], float],
-    *,
-    groups: tuple[tuple[int, ...], ...],
-) -> dict[Coalition, float]:
-    """The game over groups: a coalition of group indices is worth the value of all their players together."""
-    num_players = sum(len(group) for group in groups)
-    validate_partition(groups, num_players)
-    values = normalize_coalition_values(coalition_values, num_players=num_players)
-    return coalition_values_from_function(
-        len(groups),
-        lambda chosen: values[frozenset(player for index in chosen for player in groups[index])],
-    )
-
-
-if MAIN:
-    tests.test_validate_partition(validate_partition)
-    tests.test_grouped_coalition_values(grouped_coalition_values)
-
-# %%
-
-def shapley_weight(size: int, num_items: int) -> float:
-    """The Shapley weight k!(m-k-1)!/m! of one predecessor set of `size` among `num_items`."""
-    return math.factorial(size) * math.factorial(num_items - size - 1) / math.factorial(num_items)
-
-
-def partition_shap_values(
-    coalition_values: Mapping[Coalition | tuple[int, ...], float],
-    *,
-    groups: tuple[tuple[int, ...], ...],
-) -> t.Tensor:
-    """Exact Owen values: orderings where each group arrives as one block. Shape (num_players,)."""
-    num_players = sum(len(group) for group in groups)
-    validate_partition(groups, num_players)
-    values = normalize_coalition_values(coalition_values, num_players=num_players)
-    result = t.zeros(num_players, dtype=t.float64)
-    for group_index, group in enumerate(groups):
-        other_groups = [i for i in range(len(groups)) if i != group_index]
-        for player in group:
-            teammates = [p for p in group if p != player]
-            for num_before in range(len(other_groups) + 1):
-                for before_groups in itertools.combinations(other_groups, num_before):
-                    outside = frozenset(p for i in before_groups for p in groups[i])
-                    for num_mates in range(len(teammates) + 1):
-                        for mates in itertools.combinations(teammates, num_mates):
-                            before = outside | frozenset(mates)
-                            weight = shapley_weight(num_before, len(groups)) * shapley_weight(num_mates, len(group))
-                            result[player] += weight * (values[before | {player}] - values[before])
-    return result
-
-
-def partition_shap_report(
-    coalition_values: Mapping[Coalition | tuple[int, ...], float],
-    *,
-    groups: tuple[tuple[int, ...], ...],
-    tolerance: float = 1e-9,
-) -> PartitionSHAPReport:
-    """Owen values, group-level Shapley values, ordinary Shapley values and the largest Owen-vs-Shapley difference."""
-    num_players = sum(len(group) for group in groups)
-    player_values = partition_shap_values(coalition_values, groups=groups)
-    group_values = exact_shapley_values(
-        grouped_coalition_values(coalition_values, groups=groups), num_players=len(groups)
-    )
-    exact = exact_shapley_values(coalition_values, num_players=num_players)
-    error = float((player_values - exact).abs().max().item())
-    return PartitionSHAPReport(
-        group_values=group_values,
-        player_values=player_values,
-        exact_values=exact,
-        max_abs_error=error,
-        recovers_exact=error <= tolerance,
-    )
-
-
-if MAIN:
-    tests.test_partition_shap_values(partition_shap_values)
-    tests.test_partition_shap_report(partition_shap_report)
-
-# %%
-
-def random_balanced_partition(num_players: int, num_groups: int, seed: int) -> tuple[tuple[int, ...], ...]:
-    """A seeded random partition into `num_groups` groups of equal size, each group sorted."""
-    if num_players % num_groups:
-        raise ValueError("num_groups must divide num_players for balanced groups.")
-    ordering = t.randperm(num_players, generator=t.Generator().manual_seed(seed)).tolist()
-    size = num_players // num_groups
-    return tuple(tuple(sorted(ordering[i * size : (i + 1) * size])) for i in range(num_groups))
-
-
-if MAIN:
-    tests.test_random_balanced_partition(random_balanced_partition)
-
-# %%
-
-if MAIN:
-    aligned_groups = ((0, 1, 2), (3, 4, 5))
-    misaligned_groups = ((0, 3, 4), (1, 2, 5))
-    aligned_values = partition_shap_values(game_values, groups=aligned_groups)
-    misaligned_values = partition_shap_values(game_values, groups=misaligned_groups)
-    singleton_values = partition_shap_values(game_values, groups=tuple((i,) for i in range(6)))
-    aligned_error = (aligned_values - exact_oracle).abs().max().item()
-    misaligned_error = (misaligned_values - exact_oracle).abs().max().item()
-    random_errors = [
-        (partition_shap_values(game_values, groups=random_balanced_partition(6, 2, seed)) - exact_oracle).abs().max().item()
-        for seed in range(100)
-    ]
-    nonexact_random = sum(error > 1e-9 for error in random_errors)
-    print(f"Aligned groups: largest error {aligned_error:.3f}")
-    print(f"Misaligned groups: largest error {misaligned_error:.3f}")
-    print("Misaligned credits =", [round(value, 3) for value in misaligned_values.tolist()])
-    print(f"Misaligned credits add up to {misaligned_values.sum().item():.3f} (the total change is {total_change:.3f})")
-    print(f"Singleton groups: largest error {(singleton_values - exact_oracle).abs().max().item():.1e}")
-    print(f"{nonexact_random} / 100 random balanced groupings differ from exact Shapley")
-    print("Distinct error values among the 100:", sorted({round(error, 3) for error in random_errors}))
-
-# %%
-
-if MAIN:
-    assert full_kernel_error < 1e-12 and aligned_error < 1e-12
-    assert paired_errors[2].mean() < uniform_errors[2].mean() < shuffled_errors.mean()
-    utils.plot_signature(
-        budgets,
-        paired_errors,
-        uniform_errors,
-        shuffled_errors.mean().item(),
-        full_kernel_error,
-        exact_oracle,
-        aligned_values,
-        misaligned_values,
-        random_errors,
-        aligned_error,
-        misaligned_error,
-        path=assets_dir / "kernelshap_partition_signature.png",
-    )
-    plt.show()
-    print(
-        f"At budget 24: paired {paired_errors[2].mean():.3f}, uniform {uniform_errors[2].mean():.3f}; "
-        f"shuffled-value control {shuffled_errors.mean():.3f}"
-    )
-    print(f"Aligned {aligned_error:.3f}, misaligned {misaligned_error:.3f}; {nonexact_random}/100 random groupings are wrong")
-
-# %%
-
-def compare_methods(
-    *, dividends: Mapping[Coalition, float], budget: int, seed: int, groups: tuple[tuple[int, ...], ...]
-) -> dict:
-    """Fit both samplers, the full table and three groupings to one dividend game, next to its oracle."""
-    values = game_from_dividends(6, dividends)
-    oracle = shapley_from_dividends(6, dividends)
-    samples = {s: sample_interior_coalitions(6, budget=budget, seed=seed, strategy=s) for s in ("paired_kernel", "uniform")}
-    estimates = {
-        "Full table": kernelshap_values(values, num_players=6),
-        "Paired sample": kernelshap_values(values, num_players=6, coalitions=samples["paired_kernel"]),
-        "Uniform sample": kernelshap_values(values, num_players=6, coalitions=samples["uniform"]),
-        "Your groups": partition_shap_values(values, groups=groups),
-        "Aligned groups": partition_shap_values(values, groups=((0, 1, 2), (3, 4, 5))),
-        "Singleton groups": partition_shap_values(values, groups=tuple((i,) for i in range(6))),
+    """The score table: the baseline plus every dividend whose group is contained in the coalition."""
+    return {
+        coalition: baseline + sum(dividend for group, dividend in dividends.items() if group <= coalition)
+        for coalition in all_coalitions(num_players)
     }
-    errors = {name: float((estimate - oracle).abs().max()) for name, estimate in estimates.items()}
-    return {"values": values, "oracle": oracle, "samples": samples, "estimates": estimates, "errors": errors}
-
-
-def check_comparison(result: dict, budget: int) -> None:
-    """Independent checks: the oracle against an average over all 720 orderings, efficiency, and complete pairs."""
-    credit = t.zeros(6, dtype=t.float64)
-    for ordering in itertools.permutations(range(6)):
-        before = frozenset()
-        for player in ordering:
-            credit[player] += result["values"][before | {player}] - result["values"][before]
-            before = before | {player}
-    t.testing.assert_close(result["oracle"], credit / math.factorial(6), atol=1e-12, rtol=0)
-    t.testing.assert_close(result["estimates"]["Full table"], result["oracle"], atol=1e-9, rtol=0)
-    total = result["values"][frozenset(range(6))] - result["values"][frozenset()]
-    assert all(abs(float(estimate.sum()) - total) < 1e-9 for estimate in result["estimates"].values())
-    paired = result["samples"]["paired_kernel"]
-    assert len(paired) == len(set(paired)) == min(budget, 62)
-    assert all((frozenset(range(6)) - coalition) in paired for coalition in paired)
 
 # %%
 
 if MAIN:
-    PLAY_BUDGET = 24
-    PLAY_SEED = 4
-    PLAY_GROUPS = ((0, 3, 4), (1, 2, 5))
-    play = compare_methods(dividends=GAME_DIVIDENDS, budget=PLAY_BUDGET, seed=PLAY_SEED, groups=PLAY_GROUPS)
-    check_comparison(play, PLAY_BUDGET)
-    utils.plot_play(
-        play["oracle"],
-        play["estimates"],
-        play["errors"],
-        highlight="Paired sample",
-        title=f"One game: budget {PLAY_BUDGET}, seed {PLAY_SEED}, groups {PLAY_GROUPS}",
-        path=assets_dir / "kernelshap_play.png",
+    letters = "abcdef"
+    triple = game_from_dividends(6, {frozenset({1, 2, 3}): 1.0})
+    pair = game_from_dividends(6, {frozenset({2, 3}): 1.0})
+    utils.plot_boundary_maps(
+        {
+            "b, c and d are needed": boundary_scan(triple.__getitem__, 6),
+            "only c and d are needed": boundary_scan(pair.__getitem__, 6),
+        },
+        letters,
+        fractions=True,
     )
     plt.show()
-    print("Largest player error:", {name: round(error, 3) for name, error in play["errors"].items()})
 
 # %%
 
-sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
-from quiz import Interval, Quiz, Ranking, Word
+if MAIN:
+    PLAY_DIVIDENDS = {frozenset({0, 1, 3, 5}): 1.0}  # who has to be there, and what they score together
+    
+    play_game = game_from_dividends(6, PLAY_DIVIDENDS)
+    utils.plot_boundary_maps({"your interaction": boundary_scan(play_game.__getitem__, 6)}, letters, fractions=True)
+    plt.show()
+
+# %%
+
+def owen_from_dividends(
+    num_players: int, dividends: Mapping[Coalition, float], groups: Sequence[tuple[int, ...]]
+) -> t.Tensor:
+    """Owen values straight from the dividends, without looking at any order. Shape (num_players,)."""
+    credits = t.zeros(num_players, dtype=t.float64)
+    for members, dividend in dividends.items():
+        touched = [members & set(group) for group in groups if members & set(group)]
+        for members_here in touched:
+            for player in members_here:
+                credits[player] += dividend / (len(touched) * len(members_here))
+    return credits
+
+
+if MAIN:
+    tests.test_owen_from_dividends(owen_from_dividends)
+
+# %%
+
+if MAIN:
+    gpt2_table = {coalition: gpt2_score(coalition) for coalition in all_coalitions(8)}
+    gpt2_dividends = dividends_from_game(gpt2_table, 8)
+    
+    rng = random.Random(0)
+    gaps = []
+    for _ in range(200):
+        seats = [rng.randrange(4) for _ in range(8)]  # each word goes to one of four groups
+        groups = [tuple(word for word in range(8) if seats[word] == g) for g in range(4) if g in seats]
+        gap = owen_from_dividends(8, gpt2_dividends, groups) - owen_values(gpt2_score, 8, groups)
+        gaps.append(gap.abs().max().item())
+    print(f"200 random groupings of GPT-2's words: the rule is off by at most {max(gaps):.0e}")
+    
+    print("\nsize of the interaction   how many   sum of their |dividends|")
+    for size in range(1, 9):
+        sizes = [abs(dividend) for group, dividend in gpt2_dividends.items() if len(group) == size]
+        print(f"{size:>23}   {len(sizes):>8}   {sum(sizes):>24.1f}")
+
+# %%
+
+def compare_maps(score: Score, num_players: int) -> dict[str, t.Tensor]:
+    """How a boundary changes the credits: for the game as it is, and for two versions with interactions removed."""
+    table = {coalition: score(coalition) for coalition in all_coalitions(num_players)}
+    dividends = dividends_from_game(table, num_players)
+    kept_dividends = {
+        "as it is": dividends,
+        "singles and pairs only": {group: value for group, value in dividends.items() if len(group) <= 2},
+        "without pairs": {group: value for group, value in dividends.items() if len(group) != 2},
+    }
+    maps = {}
+    for name, kept in kept_dividends.items():
+        game = game_from_dividends(num_players, kept, baseline=table[frozenset()])
+        scan = boundary_scan(game.__getitem__, num_players)
+        maps[name] = scan - scan[0]
+    return maps
+
+
+if MAIN:
+    tests.test_compare_maps(compare_maps)
+
+# %%
+
+if MAIN:
+    gpt2_maps = compare_maps(gpt2_score, 8)
+    utils.plot_boundary_maps({f"GPT-2, {name}": values for name, values in gpt2_maps.items()}, WORDS)
+    plt.show()
+    difference = (gpt2_maps["as it is"] - gpt2_maps["without pairs"]).abs().max()
+    print(f"Largest change with singles and pairs only: {gpt2_maps['singles and pairs only'].abs().max():.0e}")
+    print(f"Largest difference between the first and the last map: {difference:.0e}")
+
+# %%
+
+if MAIN:
+    def called_score(visible: Coalition) -> float:
+        """The log-probability of " New" after the visible words and the ending "called"."""
+        return next_word_logprobs(WORDS, "called", visible)[NEW].item()
+    
+    
+    called_scan = boundary_scan(CountedScore(called_score), 8)
+    utils.plot_boundary_maps(
+        {"... is in the city of": gpt2_scan - gpt2_scan[0], "... is in the city called": called_scan - called_scan[0]}, WORDS
+    )
+    plt.show()
+    statue_first = next_word_logprobs(WORDS, "called", {0, 1})
+    print(f"'The Statue called': log p(New) = {statue_first[NEW]:.2f}, with no words at all {called_score(frozenset()):.2f}")
+    print("Credit of 'Statue' in the eight rows")
+    print("  of:    ", [round(credit, 2) for credit in gpt2_scan[:, 1].tolist()])
+    print("  called:", [round(credit, 2) for credit in called_scan[:, 1].tolist()])
+
+# %%
+
+def fit_credits(
+    num_players: int, coalitions: Sequence[Coalition], targets: Sequence[float], row_weights: Sequence[float], total: float
+) -> t.Tensor:
+    """The credits that fit targets[r] as the sum over coalitions[r] best, among those that add up to `total`."""
+    X = t.tensor([[float(player in c) for player in range(num_players)] for c in coalitions], dtype=t.float64)
+    y = t.tensor(targets, dtype=t.float64)
+    weighted_X = t.tensor(row_weights, dtype=t.float64)[:, None] * X
+    system = t.zeros(num_players + 1, num_players + 1, dtype=t.float64)
+    system[:num_players, :num_players] = weighted_X.T @ X
+    system[:num_players, num_players] = 1.0
+    system[num_players, :num_players] = 1.0
+    right_side = t.cat([weighted_X.T @ y, t.tensor([total], dtype=t.float64)])
+    return t.linalg.lstsq(system, right_side, driver="gelsd").solution[:num_players]
+
+
+if MAIN:
+    tests.test_fit_credits(fit_credits)
+
+# %%
+
+if MAIN:
+    interior = [coalition for coalition in all_coalitions(8) if 0 < len(coalition) < 8]
+    empty_score, total_change = gpt2_table[nobody], gpt2_table[everyone] - gpt2_table[nobody]
+    targets = [gpt2_table[coalition] - empty_score for coalition in interior]
+    equal_fit = fit_credits(8, interior, targets, [1.0] * len(interior), total_change)
+    
+    print("            equal weights    Shapley")
+    for word, fitted, exact in zip(WORDS, equal_fit, shapley):
+        print(f"{word:<10} {fitted:>+14.2f} {exact:>+10.2f}")
+    print(f"{'sum':<10} {equal_fit.sum():>+14.2f} {shapley.sum():>+10.2f}")
+
+# %%
+
+def shapley_kernel(size: int, num_players: int) -> float:
+    """The Shapley kernel's weight for a coalition of `size` players, 0 < size < num_players."""
+    return (num_players - 1) / (math.comb(num_players, size) * size * (num_players - size))
+
+
+def kernelshap(
+    score: Score, num_players: int, coalitions: Sequence[Coalition], row_weights: Sequence[float]
+) -> t.Tensor:
+    """Credits fitted to the scores of `coalitions`, adding up to the total change in the score. Shape (num_players,)."""
+    empty_score = score(frozenset())
+    total = score(frozenset(range(num_players))) - empty_score
+    targets = [score(coalition) - empty_score for coalition in coalitions]
+    return fit_credits(num_players, coalitions, targets, row_weights, total)
+
+
+if MAIN:
+    tests.test_shapley_kernel(shapley_kernel)
+    tests.test_kernelshap(kernelshap)
+
+# %%
+
+if MAIN:
+    kernel_weights = [shapley_kernel(len(coalition), 8) for coalition in interior]
+    kernel_fit = kernelshap(gpt2_score, 8, interior, kernel_weights)
+    print(f"Largest difference from the Shapley values with equal weights:   {(equal_fit - shapley).abs().max():.2f}")
+    print(f"Largest difference from the Shapley values with kernel weights:  {(kernel_fit - shapley).abs().max():.0e}")
+
+# %%
+
+def weight_sweep(score: Score, num_players: int, exponents: Sequence[float]) -> t.Tensor:
+    """The largest credit error of the fit to all coalitions with row weights kernel ** exponent. Shape (exponents,)."""
+    exact = owen_values(score, num_players, [tuple(range(num_players))])
+    coalitions = [coalition for coalition in all_coalitions(num_players) if 0 < len(coalition) < num_players]
+    errors = []
+    for exponent in exponents:
+        weights = [shapley_kernel(len(coalition), num_players) ** exponent for coalition in coalitions]
+        errors.append((kernelshap(score, num_players, coalitions, weights) - exact).abs().max())
+    return t.stack(errors)
+
+
+if MAIN:
+    tests.test_weight_sweep(weight_sweep)
+
+# %%
+
+if MAIN:
+    exponents = [round(-1 + 0.1 * step, 1) for step in range(41)]
+    only_pairs = {group: dividend for group, dividend in gpt2_dividends.items() if len(group) <= 2}
+    pairs_table = game_from_dividends(8, only_pairs, baseline=empty_score)
+    
+    fig, ax = plt.subplots(figsize=(8.4, 4.0))
+    for score, color, label in (
+        (gpt2_score, utils.GAINS, "GPT-2"),
+        (pairs_table.__getitem__, utils.NEW, "GPT-2, singles and pairs only"),
+    ):
+        ax.plot(exponents, weight_sweep(score, 8, exponents), color=color, marker="o", markersize=4, label=label)
+    ax.axvline(1, color=utils.MUTED, linestyle=":", linewidth=1.2)
+    ax.set_xlabel(r"exponent $\alpha$ of the Shapley kernel (0: equal weights, 1: KernelSHAP)")
+    ax.set_ylabel("largest credit error")
+    ax.set_title("Which row weights turn the fit into Shapley values?")
+    ax.legend(frameon=False)
+    plt.show()
+
+# %%
+
+def draw_coalitions(num_players: int, budget: int, by_kernel: bool, with_partner: bool, seed: int) -> list[Coalition]:
+    """Random coalitions, with repeats, until `budget` different ones were drawn. Never the empty or the full one."""
+    everybody = frozenset(range(num_players))
+    population = [coalition for coalition in all_coalitions(num_players) if 0 < len(coalition) < num_players]
+    if budget > len(population) or (with_partner and budget % 2):
+        raise ValueError(f"cannot draw {budget} different coalitions of {num_players} players (with_partner={with_partner})")
+    chances = [shapley_kernel(len(coalition), num_players) if by_kernel else 1.0 for coalition in population]
+    rng = random.Random(seed)
+    drawn, different = [], set()
+    while len(different) < budget:
+        coalition = rng.choices(population, chances)[0]
+        new = [coalition, everybody - coalition] if with_partner else [coalition]
+        drawn.extend(new)
+        different.update(new)
+    return drawn
+
+
+if MAIN:
+    tests.test_draw_coalitions(draw_coalitions)
+
+# %%
+
+if MAIN:
+    fresh_score = CountedScore(prompt_score)
+    sample = draw_coalitions(8, budget=64, by_kernel=True, with_partner=True, seed=0)
+    estimate = kernelshap(fresh_score, 8, sample, [1.0] * len(sample))
+    
+    print(f"{len(sample)} rows, {len(set(sample))} different coalitions, {fresh_score.calls} calls to GPT-2")
+    print("How often each size was drawn:", dict(sorted(Counter(map(len, sample)).items())))
+    print("\n           64 coalitions    Shapley")
+    for word, estimated, exact in zip(WORDS, estimate, shapley):
+        print(f"{word:<10} {estimated:>+13.2f} {exact:>+10.2f}")
+    print(f"{'sum':<10} {estimate.sum():>+13.2f} {shapley.sum():>+10.2f}")
+
+# %%
+
+def sampling_study(
+    score: Score, num_players: int, budgets: Sequence[int], seeds: Sequence[int]
+) -> dict[str, dict[str, t.Tensor]]:
+    """The largest credit error of every sample: study[game][recipe] has shape (len(budgets), len(seeds))."""
+    recipes = {  # drawn by the kernel, drawn with partners, kernel as the row weight
+        "uniform draws": (False, False, True),
+        "kernel draws": (True, False, False),
+        "uniform + partner": (False, True, True),
+        "kernel + partner": (True, True, False),
+        "kernel used twice": (True, True, True),
+    }
+    table = {coalition: score(coalition) for coalition in all_coalitions(num_players)}
+    dividends = dividends_from_game(table, num_players)
+    small = {group: dividend for group, dividend in dividends.items() if len(group) <= 2}
+    games = {
+        "as it is": table,
+        "singles and pairs only": game_from_dividends(num_players, small, baseline=table[frozenset()]),
+    }
+    study = {}
+    for game, values in games.items():
+        exact = owen_values(values.__getitem__, num_players, [tuple(range(num_players))])
+        study[game] = {}
+        for recipe, (by_kernel, with_partner, kernel_rows) in recipes.items():
+            errors = t.zeros(len(budgets), len(seeds), dtype=t.float64)
+            for b, budget in enumerate(budgets):
+                for s, seed in enumerate(seeds):
+                    sample = draw_coalitions(num_players, budget, by_kernel, with_partner, seed)
+                    weights = [shapley_kernel(len(c), num_players) if kernel_rows else 1.0 for c in sample]
+                    estimate = kernelshap(values.__getitem__, num_players, sample, weights)
+                    errors[b, s] = (estimate - exact).abs().max()
+            study[game][recipe] = errors
+    return study
+
+
+if MAIN:
+    tests.test_sampling_study(sampling_study)
+
+# %%
+
+if MAIN:
+    budgets, seeds = [16, 32, 64, 128], range(100)
+    study = sampling_study(gpt2_score, 8, budgets, seeds)
+    utils.plot_sampling_study(
+        study, budgets, {"as it is": "GPT-2", "singles and pairs only": "GPT-2, singles and pairs only"}, num_interior=254
+    )
+    plt.show()
+    for game, recipes in study.items():
+        print(f"{game}: mean error at a budget of" + "".join(f"{budget:>9}" for budget in budgets))
+        for recipe, errors in recipes.items():
+            print(f"    {recipe:<{len(game) + 21}}" + "".join(f"{error:>9.3f}" for error in errors.mean(1)))
+
+# %%
+
+if MAIN:
+    fig, ax = plt.subplots(figsize=(8.8, 4.2))
+    errors = study["as it is"]["kernel + partner"]
+    spent = [budget + 2 for budget in budgets]  # the empty and the full prompt are measured too
+    half = 1.96 * errors.std(1) / len(seeds) ** 0.5
+    ax.errorbar(spent, errors.mean(1), yerr=half, color=utils.GAINS, marker="s", capsize=2, linewidth=2, label="KernelSHAP (kernel + partner)")
+    ax.plot([spent[-1], 256], [errors.mean(1)[-1], (kernel_fit - shapley).abs().max()], color=utils.GAINS, linewidth=2, linestyle=":")
+    ax.scatter([256], [(kernel_fit - shapley).abs().max()], color=utils.GAINS, marker="*", s=220, zorder=3, label="KernelSHAP, all coalitions")
+    groupings = {
+        "two phrases": PHRASES,
+        "four phrases": [(0, 1), (2, 3), (4,), (5, 6, 7)],
+        "The Statue | of Liberty is in the city": [(0, 1), (2, 3, 4, 5, 6, 7)],
+    }
+    for (name, groups), marker in zip(groupings.items(), "ovD"):
+        counted = CountedScore(gpt2_score)
+        distance = (owen_values(counted, 8, groups) - shapley).abs().max().item()
+        ax.plot([counted.calls, 256], [distance, distance], color=utils.NEW, linewidth=1.2, linestyle=":")
+        ax.scatter([counted.calls], [distance], color=utils.NEW, marker=marker, s=60, zorder=3, label=f"Owen values: {name}")
+        print(f"{name}: complete after {counted.calls} calls, largest difference from the Shapley values {distance:.2f}")
+    print("KernelSHAP, mean largest difference:", {calls: round(error, 2) for calls, error in zip(spent, errors.mean(1).tolist())})
+    ax.axhline(0, color=utils.MUTED, linewidth=1)
+    ax.set_xscale("log", base=2)
+    ax.set_xticks([18, 34, 66, 130, 256], [18, 34, 66, 130, 256])
+    ax.minorticks_off()
+    ax.set_xlabel("model calls")
+    ax.set_ylabel("largest difference from the Shapley values")
+    ax.set_title("One difference shrinks with more calls, the other doesn't")
+    ax.legend(frameon=False, fontsize=8.5)
+    plt.show()
+
+# %%
 
 # Fill in every answer before you open any Reveal below.
 my_answers = {
     "Q1": "",  # "a" to "e"
-    "Q2": "",  # e.g. "C < B = A", from lowest to highest
-    "Q3": "",
+    "Q2": "",
+    "Q3": "",  # e.g. "C < B = A", from lowest to highest
     "Q4": "",
-    "Q5": "",  # "yes" or "no"
+    "Q5": "",  # "smaller", "similar" or "larger"
 }
 my_reasons = {  # one sentence each: which result from this lesson are you relying on?
     "Q1": "",
@@ -565,88 +572,121 @@ my_reasons = {  # one sentence each: which result from this lesson are you relyi
 
 # %%
 
+sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
+from quiz import Interval, Quiz, Ranking, Word
+
 quiz = Quiz({
-    "Q1": Interval("b", points=2),
-    "Q2": Ranking("A < B < C"),
-    "Q3": Interval("a", points=3),
+    "Q1": Interval("b", points=3),
+    "Q2": Interval("c", points=3),
+    "Q3": Ranking("A < C < B"),
     "Q4": Interval("d", points=3),
-    "Q5": Word("no", points=2, choices=("yes", "no")),
+    "Q5": Word("smaller", points=2, choices=("smaller", "similar", "larger")),
 })
 quiz.score(my_answers)
 
 # %%
 
 if MAIN:
-    from bisect import bisect_right
-    
-    
     def interval_of(value: float, edges: list[float]) -> str:
         """Which interval (a to e) a measured value falls in, given the four edges between the intervals."""
         return "abcde"[bisect_right(edges, value)]
     
     
-    started = time.perf_counter()
-    q1_errors = sampled_kernelshap_errors(game_values, exact_oracle, budget=48, strategy="paired_kernel", seeds=range(50))
-    q1_value = q1_errors.mean().item()
-    q2_values = {
-        "A": sampled_kernelshap_errors(game_values, exact_oracle, budget=12, strategy="paired_kernel", seeds=range(50)).mean().item(),
-        "B": sampled_kernelshap_errors(game_values, exact_oracle, budget=12, strategy="uniform", seeds=range(50)).mean().item(),
-        "C": shuffled_errors.mean().item(),
-    }
-    q3_dividends = GAME_DIVIDENDS | {frozenset({0, 3}): 1.0}
-    q3_value = partition_shap_report(game_from_dividends(6, q3_dividends), groups=aligned_groups).max_abs_error
-    q4_errors = [
-        (partition_shap_values(game_values, groups=random_balanced_partition(6, 3, seed)) - exact_oracle).abs().max().item()
-        for seed in range(100)
-    ]
-    q4_value = sum(error < 1e-9 for error in q4_errors) / 100
-    distinct = {frozenset(random_balanced_partition(6, 3, seed)) for seed in range(2_000)}
-    q4_all = [
-        (partition_shap_values(game_values, groups=tuple(sorted(groups))) - exact_oracle).abs().max().item() < 1e-9
-        for groups in distinct
-    ]
-    q3_triple = partition_shap_report(
-        game_from_dividends(6, GAME_DIVIDENDS | {frozenset({0, 1, 3}): 1.0}), groups=aligned_groups
-    ).max_abs_error
-    sqrt_w = full_weights.sqrt()
-    q5_fit = t.linalg.lstsq(sqrt_w[:, None] * full_X, sqrt_w * full_y, driver="gelsd").solution
-    q5_value = (q5_fit - exact_oracle).abs().max().item()
-    q5_word = "yes" if q5_value < 1e-9 else "no"
-    print(f"Q1: paired sampling at budget 48, mean largest error = {q1_value:.4f} (std {q1_errors.std():.4f})")
-    print("Q2: budget 12:", {name: round(value, 3) for name, value in q2_values.items()})
-    print(f"Q3: aligned groups with the extra embed-readout pair: largest error = {q3_value:.1e}")
-    print(f"Q3: with an extra (embed, attend, readout) triple instead: largest error = {q3_triple:.3f}")
-    print(
-        f"Q4: {q4_value:.0%} of 100 random 2/2/2 groupings are exact; "
-        f"{sum(q4_all)} of all {len(q4_all)} distinct groupings"
-    )
-    print(
-        f"Q5: unconstrained fit = {[round(v, 3) for v in q5_fit.tolist()]}; largest error {q5_value:.3f}; "
-        f"credits add up to {q5_fit.sum().item():.3f} instead of {total_change:.3f}"
-    )
-    print(f"key runs took {time.perf_counter() - started:.1f} s")
+    def log_prob_of(words: Sequence[str], target: str) -> CountedScore:
+        """The log-probability of `target` after the visible words and the ending "of", as a counted score."""
+        token = tokenizer.encode(target)[0]
+        return CountedScore(lambda visible: next_word_logprobs(words, "of", visible)[token].item())
+    
+    
+    five_way = game_from_dividends(5, {frozenset(range(5)): 1.0})
+    five_credits = owen_values(five_way.__getitem__, 5, [(0,), (1,), (2, 3, 4)])
+    q1_value = five_credits[4].item()
+    
+    VISIT = ("We", "visited", "the", "Statue", "of", "Liberty", "in", "the", "city")
+    visit_scan = boundary_scan(log_prob_of(VISIT, " New"), 9)
+    q2_value = int((visit_scan[:, 3] < 0).sum())
+    
+    q3_values = {}
+    for letter, groups in {"A": [(0, 1), (2, 3), (4, 5), (6, 7)], "B": [(0,), tuple(range(1, 8))], "C": [(0, 1), tuple(range(2, 8))]}.items():
+        counted = CountedScore(gpt2_score)
+        owen_values(counted, 8, groups)
+        q3_values[letter] = counted.calls
+    
+    
+    def error_with_couples(firsts: Sequence[Coalition]) -> float:
+        """The largest credit error of KernelSHAP on the pairs-only game, from these coalitions and their partners."""
+        sample = [coalition for first in firsts for coalition in (first, everyone - first)]
+        return (kernelshap(pairs_table.__getitem__, 8, sample, [1.0] * len(sample)) - pairs_exact).abs().max().item()
+    
+    
+    pairs_exact = owen_values(pairs_table.__getitem__, 8, NO_GROUPS)
+    seven_couples = error_with_couples([frozenset({word}) for word in range(7)])
+    rng = random.Random(0)
+    halves = [coalition for coalition in interior if 0 in coalition]  # one of each couple
+    six_couples = min(error_with_couples(rng.sample(halves, 6)) for _ in range(500))
+    q4_value = 14 if seven_couples < 1e-9 < six_couples else None
+    
+    TOWER = ("The", "Eiffel", "Tower", "is", "in", "the", "city")
+    tower_scan = boundary_scan(log_prob_of(TOWER, " Paris"), 7)
+    tower_change = (tower_scan - tower_scan[0]).abs()
+    base_max = (gpt2_scan - gpt2_scan[0]).abs().max().item()
+    q5_value = tower_change.max().item()
+    q5_word = "smaller" if q5_value < 0.8 * base_max else "larger" if q5_value > 1.2 * base_max else "similar"
+    
+    print("Q1: credits", [round(credit, 3) for credit in five_credits.tolist()])
+    print(f"Q2: credit of 'Statue' is negative in {q2_value} of 9 rows")
+    for name, credit in zip(utils.boundary_names(VISIT), visit_scan[:, 3].tolist()):
+        print(f"      {name:<16} {credit:+.2f}")
+    print("Q3: model calls", q3_values)
+    print(f"Q4: largest error with 7 couples (14 coalitions) {seven_couples:.0e}; the best of 500 choices of 6 couples {six_couples:.2f}")
+    row = int(tower_change.max(1).values.argmax())
+    print(f"Q5: largest change {q5_value:.2f}, in the row '{utils.boundary_names(TOWER)[row]}'; Statue of Liberty {base_max:.2f}")
+    print("      largest change in each row", [round(value, 2) for value in tower_change.max(1).values.tolist()])
+    print(f"      Statue of Liberty with the ending 'called': {(called_scan - called_scan[0]).abs().max():.2f}")
     utils.plot_quiz_runs(
-        q1={"paired, budget 24": paired_errors[2].mean().item(), "paired, budget 48": q1_value, "full table": full_kernel_error},
-        q2={"A paired": q2_values["A"], "B uniform": q2_values["B"], "C shuffled control": q2_values["C"]},
-        q3={"aligned, original": aligned_error, "aligned, + pair": q3_value, "misaligned, original": misaligned_error},
-        q4={"2 groups of 3": 1 - nonexact_random / 100, "3 groups of 2": q4_value},
-        q5={"with constraint": full_kernel_error, "no constraint": q5_value},
-        path=assets_dir / "quiz_runs.png",
+        {
+            "Q1: credits, groups of 1, 1 and 3": {f"*player {player}": credit for player, credit in enumerate(five_credits.tolist())},
+            "Q2: rows where Statue is negative": {"The Statue ...": int((gpt2_scan[:, 1] < 0).sum()), "*We visited ...": q2_value},
+            "Q3: model calls": {"4 + 4": 60, "*A: 2 + 2 + 2 + 2": q3_values["A"], "*C: 2 + 6": q3_values["C"], "*B: 1 + 7": q3_values["B"]},
+            "Q4: error, singles and pairs only": {"*6 couples (best of 500)": six_couples, "*7 couples": seven_couples},
+            "Q5: largest change in credit": {"Statue of Liberty": base_max, "*Eiffel Tower": q5_value},
+        },
+        ylabels=["credit", "rows", "calls", "largest credit error", "points of log-probability"],
     )
     plt.show()
+    
     # The written key must match what these runs produced.
-    EDGES = {
-        "Q1": [0.05, 0.10, 0.15, 0.25],
-        "Q3": [0.01, 0.10, 0.20, 0.30],
-        "Q4": [0.10, 0.25, 0.35, 0.55],
-    }
-    measured = {"Q1": q1_value, "Q3": q3_value, "Q4": q4_value}
-    for name, value in measured.items():
+    EDGES = {"Q1": [0.08, 0.14, 0.22, 0.3], "Q2": [1, 2, 4, 7], "Q4": [5, 9, 13, 21]}
+    for name, value in {"Q1": q1_value, "Q2": q2_value, "Q4": q4_value}.items():
         letter = interval_of(value, EDGES[name])
-        assert quiz.questions[name].key == letter, f"{name}: the key says {quiz.questions[name].key}, but {value:.4g} falls in interval {letter}"
-    ranking = Ranking.from_values(q2_values, eps=0.02)
-    assert quiz.questions["Q2"].grade(ranking.key_text)[0] == quiz.questions["Q2"].out_of, f"Q2: the key says {quiz.questions['Q2'].key_text}, the runs say {ranking.key_text}"
-    assert quiz.questions["Q5"].key == q5_word, f"Q5: the key says {quiz.questions['Q5'].key}, the runs say {q5_word}"
+        assert quiz.questions[name].key == letter, f"{name}: the key says {quiz.questions[name].key}, the run says {letter} ({value:.4g})"
+    ranking = Ranking.from_values(q3_values, eps=0.5)
+    assert quiz.questions["Q3"].grade(ranking.key_text)[0] == quiz.questions["Q3"].out_of, f"Q3: the runs say {ranking.key_text}"
+    assert quiz.questions["Q5"].key == q5_word, f"Q5: the key says {quiz.questions['Q5'].key}, the run says {q5_word}"
     print("The key matches the runs:", {name: question.key_text for name, question in quiz.questions.items()})
+
+# %%
+
+if MAIN:
+    import logging
+    
+    import numpy as np
+    
+    logging.getLogger("shap").setLevel(logging.WARNING)
+    import shap
+    
+    
+    def all_three(masks: np.ndarray) -> np.ndarray:
+        """1 for the rows in which all three players are there."""
+        return masks[:, 0] * masks[:, 1] * masks[:, 2]
+    
+    
+    hidden, shown = np.zeros((1, 3)), np.ones((1, 3))
+    tree = np.array([[0.0, 1.0, 0.5, 2.0], [2.0, 3.0, 1.0, 3.0]])  # join 0 and 1 (this makes group 3), then 2 and group 3
+    kernel_credits = shap.KernelExplainer(all_three, hidden).shap_values(shown, silent=True)[0]
+    masker = shap.maskers.Partition(hidden, clustering=tree)
+    partition_credits = shap.explainers.Partition(all_three, masker)(shown, silent=True).values[0]
+    print("shap.KernelExplainer:   ", kernel_credits.round(3).tolist())
+    print("shap.PartitionExplainer:", partition_credits.round(3).tolist())
 
 # %%
