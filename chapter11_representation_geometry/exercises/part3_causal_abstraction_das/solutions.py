@@ -1447,3 +1447,77 @@ if MAIN:
         )
 
 # %%
+
+from fractions import Fraction
+
+
+def update_belief(prior: tuple[Fraction, ...], likelihood: tuple[int | Fraction, ...]) -> tuple[Fraction, ...]:
+    """Return exact probabilities after conditioning on one observation."""
+    if len(prior) != len(likelihood) or sum(prior) != 1:
+        raise ValueError("Give one weight per class and a prior that sums to one.")
+    if any(value < 0 for value in (*prior, *likelihood)):
+        raise ValueError("Probabilities and weights must be nonnegative.")
+    mass = tuple(Fraction(p) * weight for p, weight in zip(prior, likelihood))
+    total = sum(mass)
+    if total == 0:
+        raise ValueError("The conditioning event is impossible under the prior.")
+    return tuple(value / total for value in mass)
+
+
+if MAIN:
+    tests.test_update_belief(update_belief)
+
+# %%
+
+if MAIN:
+    def belief_winners(posterior):
+        return "=".join(label for label, p in zip("ABC", posterior) if p == max(posterior))
+
+    def winning_pair(priors, weights):
+        return " / ".join(belief_winners(update_belief(p, weights)) for p in priors)
+
+    pairs = [
+        ("Either rival", ((60, 30, 10), (60, 10, 30)), (1, 3, 3)),
+        ("Evidence for B", ((60, 35, 5), (60, 5, 35)), (1, 3, 1)),
+        ("Same ordering", ((66, 24, 10), (66, 20, 14)), (1, 3, 1)),
+    ]
+    b_second = tuple(Fraction(percent, 100) for percent in (60, 35, 5))
+    c_second = (b_second[0], b_second[2], b_second[1])
+    print(f"{'Pair':16} {'Full state':11} {'A + confidence':16} {'Rank bit':9} Full output")
+    for name, percentages, weights in pairs:
+        priors = [tuple(Fraction(p, 100) for p in row) for row in percentages]
+        pooled = [(a, (1 - a) / 2, (1 - a) / 2) for a, _, _ in priors]
+        rank_only = [b_second if b > c else c_second for _, b, c in priors]
+        full_output = priors  # The toy emits its full pre-update probabilities.
+        print(
+            f"{name:16} {winning_pair(priors, weights):11} {winning_pair(pooled, weights):16} "
+            f"{winning_pair(rank_only, weights):9} {winning_pair(full_output, weights)}"
+        )
+
+# %%
+
+if MAIN:
+    cue_prior = (Fraction(3, 5), Fraction(1, 5), Fraction(1, 5))
+    cue_weights = ((2, 3, 1), (2, 1, 3))
+    shared_weights = (1, 3, 3)
+    style = Fraction(1, 5)
+    base = (update_belief(cue_prior, cue_weights[0]), (style, 0))
+    donor = (update_belief(cue_prior, cue_weights[0]), (0, style))
+    a, b, c = base[0]
+    edits = {
+        "Original": base,
+        "Same-belief donor": (donor[0], base[1]),
+        "Style sham": (base[0], donor[1]),
+        "Swap B and C": ((a, c, b), base[1]),
+    }
+    print(f"{'Edit':19} Before  After  B:C odds after")
+    for label, (belief, _style) in edits.items():
+        after = update_belief(belief, shared_weights)  # The reader uses only the belief coordinates.
+        print(f"{label:19} {belief_winners(belief):7} {belief_winners(after):6} {after[1] / after[2]}")
+    def read_from_cue(cue):
+        belief = update_belief(cue_prior, cue)
+        return belief_winners(update_belief(belief, shared_weights))
+
+    print("Cue reconstruction ", " / ".join(read_from_cue(cue) for cue in cue_weights))
+
+# %%
