@@ -2586,7 +2586,9 @@ For a harder test, collect low- and high-rated examples of each kind with overla
 
 A mean of 3 could come from ratings (3, 3) or (1, 5). You need the independent ratings. Try two invented binary raters on ten items. Counts for (yes–yes, yes–no, no–yes, no–no) change from (4, 1, 1, 4) to (0, 1, 1, 8). Agreement stays at 8/10. Which result is more surprising?
 
-For these complete pairs, nominal Krippendorff's $\alpha=1-D_o/D_e$. Observed disagreement is $2/10$ both times. Draw two votes without replacement from the 20 individual votes. With $y$ yes votes and $n$ no votes, $D_e=2yn/(20\times19)$. It falls from $200/380$ to $72/380$, so $\alpha$ falls from $0.62$ to about $-0.056$. In the second table the raters disagree slightly more often than that baseline predicts. These are invented votes, separate from DefSim.
+For these complete pairs, nominal Krippendorff's $\alpha=1-D_o/D_e$. Observed disagreement is $2/10$ both times. Draw two votes without replacement from the 20 individual votes. With $y$ yes votes and $n$ no votes, $D_e=2yn/(20\times19)$.
+
+It falls from $200/380$ to $72/380$, so $\alpha$ falls from $0.62$ to about $-0.056$. In the second table the raters disagree slightly more often than that baseline predicts. These are invented votes, separate from DefSim.
 </details>
 
 ### Try it yourself - a caption that gives the game away
