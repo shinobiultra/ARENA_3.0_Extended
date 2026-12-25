@@ -522,6 +522,8 @@ if MAIN:
     print("Your balanced six:", balanced_six)
     print(f"2,000 random sets of six: median error {random_set_errors(toy_values, 6).median():.2f}")
     print(f"The balanced six:         error {sample_error(toy_values, balanced_six):.0e}")
+    visited = {frozenset(order[:arrived]) for order in balanced_six for arrived in range(5)}
+    print(f"Different coalitions the balanced six pass through: {len(visited)} of 16")
 
 # %%
 
