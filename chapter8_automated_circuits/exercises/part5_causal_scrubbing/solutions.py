@@ -681,11 +681,11 @@ if MAIN:
     print(f"\nwith 0.4 swapped, the preference is for the wrong token in {(runs['0.4 swapped']['preference'] < 0).float().mean():.0%} of the {N_TIES} sets")
     
     styles = {
-        "the model": {"color": "black", "marker": "*", "size": 220, "note": "the model", "shift": (12, 10)},
-        "0.7 removed": {"color": "tab:orange", "size": 90, "note": "0.7 removed", "shift": (10, 12)},
-        "0.4 removed": {"color": "tab:blue", "size": 90, "note": "0.4 removed", "shift": (8, 10)},
-        "0.4 swapped": {"color": "tab:red", "marker": "D", "size": 90, "note": "0.4 swapped", "shift": (12, -4)},
-        "0.4 filler control": {"color": "tab:green", "marker": "s", "size": 60, "note": "0.4, fillers swapped (control)", "shift": (12, -14)},
+        "the model": {"color": "black", "marker": "*", "size": 260, "note": "the model", "shift": (10, 12)},
+        "0.7 removed": {"color": "tab:orange", "size": 90, "note": "0.7 removed", "shift": (-6, 22), "arrow": True},
+        "0.4 removed": {"color": "tab:blue", "size": 90, "note": "0.4 removed", "shift": (-78, -14), "arrow": True},
+        "0.4 swapped": {"color": "tab:red", "marker": "D", "size": 90, "note": "0.4 swapped", "shift": (12, -4), "arrow": True},
+        "0.4 filler control": {"color": "tab:green", "marker": "s", "size": 190, "hollow": True, "note": "0.4, fillers swapped (control)", "shift": (14, -10)},
     }
     points = {name: (find[name].mean().item(), choose[name].mean().item()) for name in runs}
     utils.plot_find_and_choose(points, styles, "One message into the keys replaced (gray: each of the other 11 senders removed)")
@@ -862,7 +862,7 @@ if MAIN:
     quiz = Quiz(
         {
             "Q1": Interval("c", points=2),
-            "Q2": Interval("b", points=2),
+            "Q2": Interval("e", points=2),
             "Q3": Interval("b", points=3),
             "Q4": Interval("a", points=3),
             "Q5": Interval("d", points=3),
@@ -873,7 +873,7 @@ if MAIN:
 # %%
 
 if MAIN:
-    EDGES = {"Q1": [0.1, 0.3, 0.6, 0.85], "Q2": [0.1, 0.2, 0.3, 0.4], "Q3": [-0.5, 0, 0.5, 0.9], "Q4": [0.2, 0.4, 0.6, 0.9], "Q5": [0.2, 0.4, 0.55, 0.8]}
+    EDGES = {"Q1": [0.1, 0.3, 0.6, 0.85], "Q2": [-0.5, 0, 0.4, 0.7], "Q3": [-0.5, 0, 0.5, 0.9], "Q4": [0.2, 0.4, 0.6, 0.9], "Q5": [0.2, 0.4, 0.55, 0.8]}
     
     # Q1: the toy
     CLAMPED_SUM = lambda rows: (rows[:, 0] + rows[:, 1]).clamp(max=9)
@@ -908,35 +908,37 @@ if MAIN:
             return tie_break(tie_preference(model_without_a, parts))
     
     
-    without_04 = Claim(senders=[sender for sender in SENDERS if sender != "0.4"])
+    others = [sender for sender in SENDERS if sender != "0.4"]
+    without_04 = Claim(senders=others)
     ratio = lambda new, old: new.mean(-1) / old.mean(-1)
     intact, both_swapped = runs["the model"]["preference"], swap_both_sides(parts)
+    others_swapped = tie_experiment(model, parts, others, "k", "swap")["preference"]
     without_a = tie_break_without_a(parts, utils.random_tie_parts(N_TIES, BOS, t.Generator().manual_seed(101), device))
     results = {
         "Q1": (statistics.mean(q1_runs), statistics.stdev(q1_runs)),
-        "Q2": score(induction_hypothesis(k=Claim(offsets=[2, 3]))),
+        "Q2": (ratio(others_swapped, intact).item(), utils.bootstrap_ci(ratio, others_swapped, intact)),
         "Q3": (ratio(both_swapped, intact).item(), utils.bootstrap_ci(ratio, both_swapped, intact)),
         "Q4": (ratio(without_a, strength).item(), utils.bootstrap_ci(ratio, without_a, strength)),
         "Q5": score(induction_hypothesis(q=without_04, k=without_04)),
     }
     print(f"Q1: s only via min(s, 9): loss recovered {results['Q1'][0]:.3f} ± {results['Q1'][1]:.3f} (inputs with s < 9: {(nodes['s'] < 9).float().mean():.0%})")
-    print(f"Q2: k=[2,3]: loss recovered {results['Q2'][0]:.3f} ± {results['Q2'][1]:.3f}")
+    print(f"Q2: everyone but 0.4 swapped into the keys: {others_swapped.mean():+.2f} logits, {results['Q2'][0]:+.2f} of the model's, 95% interval [{results['Q2'][1][0]:+.2f}, {results['Q2'][1][1]:+.2f}]")
     print(f"Q3: 0.4 swapped on both sides: {both_swapped.mean():+.2f} logits, {results['Q3'][0]:+.2f} of the model's, 95% interval [{results['Q3'][1][0]:+.2f}, {results['Q3'][1][1]:+.2f}]")
     print(f"Q4: no earlier A: tie-break {without_a.mean():+.2f} logits, {results['Q4'][0]:+.2f} of 1️⃣'s, 95% interval [{results['Q4'][1][0]:+.2f}, {results['Q4'][1][1]:+.2f}]")
     print(f"Q5: q and k read every sender but 0.4: loss recovered {results['Q5'][0]:.3f} ± {results['Q5'][1]:.3f}")
     
     fig, axes = plt.subplots(1, 5, figsize=(13, 3.6))
-    titles = ["Q1: clamped sum", "Q2: keys at 2, 3 back", "Q3: 0.4 swapped twice", "Q4: no earlier A", "Q5: without 0.4"]
+    titles = ["Q1: clamped sum", "Q2: all but 0.4 swapped", "Q3: 0.4 swapped twice", "Q4: no earlier A", "Q5: without 0.4"]
     for ax, (name, (value, spread)), title in zip(axes, results.items(), titles):
         low, high = spread if isinstance(spread, tuple) else (value - spread, value + spread)
-        bounds = [-1.0 if name == "Q3" else 0.0, *EDGES[name], 1.05]
+        bounds = [-1.0 if name in ("Q2", "Q3") else 0.0, *EDGES[name], 1.05]
         for i, (bottom, top) in enumerate(zip(bounds, bounds[1:])):
             ax.axhspan(bottom, top, color="tab:blue", alpha=0.18 if i % 2 else 0.06)
             ax.text(0.93, (bottom + top) / 2, "abcde"[i], ha="center", va="center", color="gray")
         ax.errorbar([0.5], [value], yerr=[[value - low], [high - value]], marker="o", capsize=5, color="tab:red")
         ax.annotate(f"{value:.2f}", (0.5, value), textcoords="offset points", xytext=(9, 4), fontsize=9)
         ax.set(xlim=(0, 1), ylim=(bounds[0], bounds[-1]), xticks=[], title=title)
-        ax.set_ylabel("loss recovered" if name in ("Q1", "Q2", "Q5") else "relative to the model")
+        ax.set_ylabel("loss recovered" if name in ("Q1", "Q5") else "relative to the model")
     plt.tight_layout()
     plt.show()
     
