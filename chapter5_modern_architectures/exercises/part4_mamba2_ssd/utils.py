@@ -132,8 +132,8 @@ def plot_chunk_times(chunk_sizes: Sequence[int], chunked_ms: Sequence[float], re
     axis.set_xscale("log", base=2)
     axis.set_yscale("log")
     axis.set_xticks(chunk_sizes, [str(size) for size in chunk_sizes])
-    axis.set(xlabel=f"chunk size (sequence length {chunk_sizes[-1]})", ylabel="milliseconds (median of 3)",
-             title="One operator, three schedules: time on this CPU")
+    axis.set(xlabel=f"chunk size (sequence length {chunk_sizes[-1]})", ylabel="CPU milliseconds (best of 5)",
+             title="One operator, three schedules: the work on this CPU")
     axis.legend(frameon=False)
     _tidy(axis)
     plt.tight_layout()
@@ -199,7 +199,7 @@ def plot_knockouts(damage: dict[str, list[tuple[float, float, float]]], scores: 
     bottom.axhline(0, color="black", lw=0.8)
     bottom.set_xticks(layers)
     bottom.set(xlabel="layer edited", ylabel="change in mean log-prob\nof the second copy")
-    bottom.legend(frameon=False)
+    bottom.legend(frameon=False, loc="lower right")
     for axis in (top, bottom):
         _tidy(axis)
     plt.tight_layout()

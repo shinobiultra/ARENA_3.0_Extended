@@ -197,7 +197,7 @@ import part4_mamba2_ssd.utils as utils
 
 if MAIN:
     t.set_num_threads(min(8, t.get_num_threads()))
-    t.set_grad_enabled(False)  # nothing is trained in this lesson
+    _ = t.set_grad_enabled(False)  # nothing is trained in this lesson
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -337,7 +337,7 @@ r'''
 <details>
 <summary>Answer</summary>
 
-In the first half both curves sit near or below the uniform guess: random tokens can't be predicted. In the second half the control stays down there, and the repeated sequence jumps to almost 0, which means almost certain. It takes the model @@N@@ token of the second copy to notice.
+In the first half both curves sit near or below the uniform guess: random tokens can't be predicted. In the second half the control stays down there, and the repeated sequence jumps to almost 0, which means almost certain. It takes the model two or three tokens of the second copy to notice.
 
 How much better than guessing is that? A model that only knew *which* forty tokens it had seen, but not their order, could do no better than $\log(1/40) = -3.7$ on average. Nearly every dot in the second half is far above that.
 
@@ -470,7 +470,9 @@ r'''
 <details>
 <summary>Answer</summary>
 
-@@ECHO@@
+There is a spike at position 12, then almost nothing for 38 positions, and then the change comes back at positions 51 and 52, as large as it was at the start (1.45 against 1.25). In the control, where nothing repeats, the same position moves by only 0.07. Layer 9 has the first spike and no echo at all.
+
+As for where the information was: the layer's output shows no sign of it for 38 steps, yet it can't have gone away, because it comes back. The only thing this layer carries from one position to the next, apart from a convolution that reaches three steps, is its state. So the state must hold something that the output doesn't show. We'll make that precise in Exercise 3.
 </details>
 '''
 
@@ -906,21 +908,24 @@ def random_ssd_inputs(seq: int, heads: int = 8, head_dim: int = 32, state: int =
     return X, log_decay, B, C
 
 
-def median_ms(function: Callable, *args) -> float:
-    """Median wall time of three calls in milliseconds, after one warm-up call."""
+def cpu_ms(function: Callable, *args) -> float:
+    """CPU time of the cheapest of five calls, in milliseconds, summed over threads. Unlike wall time, it hardly depends on
+    what else the machine is doing."""
     times = []
-    for _ in range(4):
-        start = time.perf_counter()
+    for _ in range(5):
+        start = time.process_time()
         function(*args)
-        times.append(1000 * (time.perf_counter() - start))
-    return sorted(times[1:])[1]
+        times.append(1000 * (time.process_time() - start))
+    return min(times)
 
 
 speed_inputs = random_ssd_inputs(2048)
 recurrent_output, _ = ssd_recurrent(*speed_inputs)
 chunk_sizes = [1, 4, 16, 64, 256, 2048]
-chunked_ms = [median_ms(ssd_chunked, *speed_inputs, size) for size in chunk_sizes]
-utils.plot_chunk_times(chunk_sizes, chunked_ms, median_ms(ssd_recurrent, *speed_inputs), median_ms(ssd_quadratic, *speed_inputs))
+chunked_ms = [cpu_ms(ssd_chunked, *speed_inputs, size) for size in chunk_sizes]
+recurrent_ms, matrix_ms = cpu_ms(ssd_recurrent, *speed_inputs), cpu_ms(ssd_quadratic, *speed_inputs)
+utils.plot_chunk_times(chunk_sizes, chunked_ms, recurrent_ms, matrix_ms)
+print("CPU milliseconds: " + ", ".join(f"chunk {size}: {ms:.0f}" for size, ms in zip(chunk_sizes, chunked_ms)) + f"; recurrence: {recurrent_ms:.0f}; matrix: {matrix_ms:.0f}")
 largest_error = max((ssd_chunked(*speed_inputs, size)[0] - recurrent_output).abs().max().item() for size in chunk_sizes)
 print(f"largest difference between any chunk size and the recurrence: {largest_error:.1e} (outputs are of size {recurrent_output.abs().max():.0f})")
 
@@ -1420,7 +1425,11 @@ r'''
 <details>
 <summary>Answer</summary>
 
-@@MATRICES@@
+Heads 19 and 0 of layer 4 have a second, thin diagonal. It begins where the second copy begins, and it is **39** positions back: reader 40 looks at position 1, reader 51 at position 12.
+
+Head 8 sits in the same layer and has the same queries and keys, so its match has the same diagonal. But its state fades within about one token, and there is nothing left to match. Layer 9, head 0 looks at its recent past only. That's the flat curve you saw in Part 1.
+
+If 39 surprises you because the biggest echo in Part 1 was at position 52, forty steps after the erased one: there we erased the layer's whole input at position 12. Through the convolution, that input also shapes the *key* of position 13, which is the key that reader 52 looks for.
 </details>
 '''
 
@@ -1559,7 +1568,9 @@ r'''
 <details>
 <summary>Answer</summary>
 
-@@SCORES@@
+With a period of 40, one column lights up: 39 back. With a period of 25 the same layers light up, but now 24 back. In the control nothing does. So the diagonal follows the repeat, and a tape with a fixed delay is ruled out as an explanation of this diagonal.
+
+The layers are 2, 4, 6, 10, 14, 16 and 19. Layer 13 is close to the threshold, and its score is spread over neighbouring offsets.
 </details>
 '''
 
@@ -1694,7 +1705,11 @@ r'''
 <details>
 <summary>Answer</summary>
 
-@@IMPULSE@@
+**Had to:** the predicted and the measured curve agree to about $10^{-6}$. That's algebra, the duality from Exercise 3, so it checks your code and says nothing about the model. The zeros after the join had to be zero as well: with $B$, $C$ and $\Delta$ frozen, the state is the only way from the first copy into the second.
+
+**Could have been different:** the shape. Nothing in the formula says that the response stays below 0.5 for 38 steps and then jumps to 1.66 at exactly the position that needs this value. The trained weights do that. The response also changes sign along the way, which a softmax attention pattern can't.
+
+And one thing this figure can't tell you: whether the rest of the model uses the jump.
 </details>
 '''
 
@@ -1777,7 +1792,7 @@ r'''
 <details>
 <summary>Answer</summary>
 
-@@ONEKNOCK@@
+No. Some tokens drop from almost certain to a log-prob between -4 and -8, and others don't move. So layer 4 matters a lot for some tokens, but it isn't the only way the model has to copy. An average would have hidden that.
 </details>
 '''
 
@@ -1871,7 +1886,11 @@ r'''
 <details>
 <summary>Answer</summary>
 
-@@KNOCKOUT@@
+Layer 4 stands out: removing its diagonal costs 1.97 (95% interval 1.47 to 2.51). Layers 6, 10, 14, 16 and 19 cost between 0.1 and 0.5 each, and none of their intervals includes 0. The control diagonal changes the score by less than 0.01 in all of them.
+
+**Layer 2 is the surprise.** Its diagonal is among the strongest, and copying doesn't get worse without it (it even gets better by 0.05). A detector tells you that a pattern is there. It doesn't tell you that anyone uses it.
+
+Also compare the sizes: no single layer brings the score anywhere near the first copy's level of about -13. The layers back each other up, which is why we'll edit all of them at once in the next exercise.
 </details>
 '''
 
@@ -2038,7 +2057,8 @@ def plot_evidence(matrix: Tensor, echo: dict[str, Tensor], source: int, candidat
         right.vlines(places, stats[:, 1], stats[:, 2], color="black", lw=1)
     right.set_xticks(range(len(candidates)), list(candidates))
     right.set(title="What the model expects in the second copy", ylabel="mean log-prob (0 = certain)")
-    right.legend(frameon=False, loc="lower right")
+    right.set_ylim(top=0, bottom=1.3 * right.get_ylim()[0])
+    right.legend(frameon=False, loc="lower center", ncols=2)
     figure.tight_layout()
     return figure
     # END SOLUTION
@@ -2074,7 +2094,11 @@ r'''
 <details>
 <summary>Answer</summary>
 
-@@SIGNATURE@@
+When you remove the diagonal, the model loses the next token (from -0.25 to -12.63, about as bad as in the first copy). But a model can lose an answer for many reasons, and "you broke something" is one of them.
+
+When you shift the keys, the model loses the next token *and* the one after it becomes about 1,400 times more likely than before (from -14.86 to -7.62). It overtakes the correct token by 4.13 (95% interval 3.80 to 4.52). A broken model has no reason to prefer exactly the token that a shifted lookup would bring back. And the same shift in the other 17 layers changes nothing, so it isn't the shift itself that does damage.
+
+Don't overstate it, though. A log-prob of -7.62 is far above a uniform guess, but it isn't confidence. The model leans towards the wrong token, it doesn't announce it. We don't know what limits it.
 </details>
 '''
 
@@ -2107,7 +2131,7 @@ r'''
 
 <pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_TRY</pre>
 
-@@TRY@@
+The winner is now `k = 3`: the values are filed two pages off, and the model leans two tokens too far. The effect is weaker than for a shift of one.
 </details>
 '''
 
@@ -2118,7 +2142,12 @@ r'''
 r'''
 ## Summary of 4️⃣
 
-@@SUMMARY4@@
+- Seven layers have a diagonal that points to the token after the earlier copy. It moves with the period, so it isn't a fixed delay.
+- One write is followed by a small response for 38 steps and a large one at the position that needs it. Erase the state at the join and the response after it is gone.
+- Removing the diagonal from layer 4 hurts copying most. Layer 2 has the diagonal as well, and copying doesn't need it.
+- Shift the keys by one position, and the model leans towards the token one step too far. Only a lookup by content predicts that.
+
+So the model looks things up in a state of fixed size. That can't work forever. What makes it stop?
 '''
 
 # ! CELL TYPE: markdown
@@ -2178,7 +2207,9 @@ r'''
 <details>
 <summary>Answer</summary>
 
-@@ONEGAP@@
+It loses some tokens and keeps others. After 320 random tokens, many of the forty are still predicted almost perfectly, while others in between drop to a log-prob of -4 or lower. After 320 copies of one token, nearly all of them survive.
+
+That's one sequence, so let's measure.
 </details>
 '''
 
@@ -2397,7 +2428,11 @@ r'''
 <details>
 <summary>Answer</summary>
 
-@@GAP@@
+**Crowding.** Without writing, the score is -0.17, as good as with no gap at all (-0.25). The model still fades the first copy as before, and that hardly matters. Without fading, the score drops to -4.52, clearly worse than the untouched -1.44: nothing has been lost, but 320 useless entries now sit in the state at full strength. The intervals of these three don't overlap.
+
+So fading isn't the enemy of memory here. It's how the state gets rid of what it no longer needs, and it is worth losing a bit of the first copy for it.
+
+What this doesn't show: we tested one distance, four sequences, and edited seven layers. At much longer distances fading may well become the limit.
 </details>
 '''
 
@@ -2408,7 +2443,15 @@ r'''
 r'''
 ## What we know, and how we found it
 
-@@RECAP@@
+| Claim | The experiment behind it | What would have shown it wrong |
+|---|---|---|
+| A recurrent model copies forty random tokens | Repeated sequence against a fresh second half (Exercise 1) | Both curves near the uniform guess |
+| The value sits in the state while the output shows nothing | One erased position, and the unrolled recurrence (Exercises 2 and 3) | No echo, or an echo in the control |
+| It is a lookup by content, not a fixed delay | The diagonal's offset at two periods (Exercise 11) | The same offset at both periods |
+| The state carries it across the join | One nudge, with and without the state erased (Exercise 12) | A response that survives the cut |
+| Copying needs the diagonal, but not every layer's | Knock-outs with a matched control (Exercise 13) | The control hurting as much, or no damage |
+| Values are found by their keys | Keys shifted by one, in the matching and in the other layers (Exercise 14) | The next-but-one token gaining nothing |
+| Crowding limits the memory at 320 tokens, not forgetting | Fading and writing switched off separately (Exercise 16) | "Doesn't fade" being the version that recovers |
 '''
 
 # ! CELL TYPE: markdown
@@ -2508,13 +2551,13 @@ r'''
 **This question changes.** What the filler is made of. A *shuffled* filler contains only the forty tokens of the first copy, in a new random order every forty tokens.
 
 ```diff
-- filler = random_filler[:, :160]            # RANDOM_160
-- filler = random_filler[:, :320]            # RANDOM_320
-+ filler = 4 shuffled versions of first_copy   # SHUFFLED_160
-+ filler = 8 shuffled versions of first_copy   # SHUFFLED_320
+- filler = random_filler[:, :160]            # RANDOM160
+- filler = random_filler[:, :320]            # RANDOM320
++ filler = 4 shuffled versions of first_copy   # SHUFFLED160
++ filler = 8 shuffled versions of first_copy   # SHUFFLED320
 ```
 
-**Rank `RANDOM_160`, `RANDOM_320`, `SHUFFLED_160` and `SHUFFLED_320` by copy score, worst first, writing `=` for runs within 0.3 of each other.**
+**Rank `RANDOM160`, `RANDOM320`, `SHUFFLED160` and `SHUFFLED320` by copy score, worst first, writing `=` for runs within 0.3 of each other.**
 '''
 
 # ! CELL TYPE: markdown
@@ -2586,7 +2629,7 @@ from quiz import Interval, Quiz, Ranking
 my_answers = {
     "Q1": "",  # "a" to "e"
     "Q2": "",
-    "Q3": "",  # a ranking, worst first, such as "RANDOM_160 < RANDOM_320 = SHUFFLED_160 < SHUFFLED_320"
+    "Q3": "",  # a ranking, worst first, such as "RANDOM160 < RANDOM320 = SHUFFLED160 < SHUFFLED320"
     "Q4": "",
     "Q5": "",
 }
@@ -2613,7 +2656,7 @@ Now the key, and your score. (The key is written out in the cell below. If you'd
 quiz = Quiz({
     "Q1": Interval("d", points=2),
     "Q2": Interval("a", points=2),
-    "Q3": Ranking("SHUFFLED_320 < SHUFFLED_160 < RANDOM_320 < RANDOM_160"),
+    "Q3": Ranking("SHUFFLED320 < SHUFFLED160 < RANDOM320 < RANDOM160"),
     "Q4": Interval("b", points=4),
     "Q5": Interval("e", points=4),
 })
@@ -2689,8 +2732,8 @@ if MAIN:
         for length in (160, 320):
             sequence = t.cat([quiz_copy, filler[:, :length], quiz_copy], dim=1)
             mean, low, high = utils.bootstrap_interval(quiz_score(sequence, PERIOD + length))
-            q3[f"{name}_{length}"] = mean
-            print(f"Q3: {name}_{length} {mean:.2f} (95% interval {low:.2f} to {high:.2f})")
+            q3[f"{name}{length}"] = mean
+            print(f"Q3: {name}{length} {mean:.2f} (95% interval {low:.2f} to {high:.2f})")
 
     # Q4: three copies, with the diagonal to the first or to the second copy removed
     q4_runs = {"untouched": quiz_score(three_copies, 2 * PERIOD)}
@@ -2720,7 +2763,7 @@ if MAIN:
         "Q1: fraction of entries cut": {"cut": q1, "left": 1 - q1},
         "Q2: diagonal removed from": {"no head": float(untouched.mean()), "12 fastest": float(half["fastest"].mean()),
                                       "12 slowest": float(half["slowest"].mean()), "all 24": float(collapsed.mean())},
-        "Q3: filler": {name.replace("_", "\n"): value for name, value in q3.items()},
+        "Q3: filler": {name[:-3] + "\n" + name[-3:]: value for name, value in q3.items()},
         "Q4: third copy": {name.replace(" ", "\n", 1): float(value.mean()) for name, value in q4_runs.items()},
         "Q5: shifted": {name: float(value.mean()) for name, value in q5_runs.items()},
     })
@@ -2772,7 +2815,7 @@ r'''
 
 Pick one. We don't know the answers to any of these.
 
-1. **A diagonal nobody needs.** @@LAYER2@@
+1. **A diagonal nobody needs.** Layer 2 has one of the strongest diagonals in the model, and removing it doesn't hurt copying. What is it for? Try removing it together with layer 4's, or look for a kind of text on which its removal does hurt.
 2. **When does the model decide that something isn't news?** You printed a step size that drops in the second copy. Where in the model is that decided? Plot `dt` for one sequence, layer by layer, against the position in the second copy. Then freeze it: replace `dt` and `log_decay` in the second copy with the values from the first copy (use `edit_inputs`), and repeat the three-copies question from the quiz.
 3. **Wrong page, right answer?** With the keys shifted by one, the model puts far more probability on the wrong token that your explanation predicts, but it is not certain about it. What else is it considering? Look at its top five guesses at one position.
 4. **Real text.** Random tokens are the hardest possible material. Take a paragraph with a repeated phrase, and check whether `layer_matrices` shows short pieces of the same diagonal there.

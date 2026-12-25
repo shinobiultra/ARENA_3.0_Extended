@@ -31,7 +31,7 @@ import part4_mamba2_ssd.utils as utils
 
 if MAIN:
     t.set_num_threads(min(8, t.get_num_threads()))
-    t.set_grad_enabled(False)  # nothing is trained in this lesson
+    _ = t.set_grad_enabled(False)  # nothing is trained in this lesson
 
 # %%
 
@@ -240,21 +240,24 @@ if MAIN:
         return X, log_decay, B, C
     
     
-    def median_ms(function: Callable, *args) -> float:
-        """Median wall time of three calls in milliseconds, after one warm-up call."""
+    def cpu_ms(function: Callable, *args) -> float:
+        """CPU time of the cheapest of five calls, in milliseconds, summed over threads. Unlike wall time, it hardly depends on
+        what else the machine is doing."""
         times = []
-        for _ in range(4):
-            start = time.perf_counter()
+        for _ in range(5):
+            start = time.process_time()
             function(*args)
-            times.append(1000 * (time.perf_counter() - start))
-        return sorted(times[1:])[1]
+            times.append(1000 * (time.process_time() - start))
+        return min(times)
     
     
     speed_inputs = random_ssd_inputs(2048)
     recurrent_output, _ = ssd_recurrent(*speed_inputs)
     chunk_sizes = [1, 4, 16, 64, 256, 2048]
-    chunked_ms = [median_ms(ssd_chunked, *speed_inputs, size) for size in chunk_sizes]
-    utils.plot_chunk_times(chunk_sizes, chunked_ms, median_ms(ssd_recurrent, *speed_inputs), median_ms(ssd_quadratic, *speed_inputs))
+    chunked_ms = [cpu_ms(ssd_chunked, *speed_inputs, size) for size in chunk_sizes]
+    recurrent_ms, matrix_ms = cpu_ms(ssd_recurrent, *speed_inputs), cpu_ms(ssd_quadratic, *speed_inputs)
+    utils.plot_chunk_times(chunk_sizes, chunked_ms, recurrent_ms, matrix_ms)
+    print("CPU milliseconds: " + ", ".join(f"chunk {size}: {ms:.0f}" for size, ms in zip(chunk_sizes, chunked_ms)) + f"; recurrence: {recurrent_ms:.0f}; matrix: {matrix_ms:.0f}")
     largest_error = max((ssd_chunked(*speed_inputs, size)[0] - recurrent_output).abs().max().item() for size in chunk_sizes)
     print(f"largest difference between any chunk size and the recurrence: {largest_error:.1e} (outputs are of size {recurrent_output.abs().max():.0f})")
 
@@ -702,7 +705,8 @@ def plot_evidence(matrix: Tensor, echo: dict[str, Tensor], source: int, candidat
         right.vlines(places, stats[:, 1], stats[:, 2], color="black", lw=1)
     right.set_xticks(range(len(candidates)), list(candidates))
     right.set(title="What the model expects in the second copy", ylabel="mean log-prob (0 = certain)")
-    right.legend(frameon=False, loc="lower right")
+    right.set_ylim(top=0, bottom=1.3 * right.get_ylim()[0])
+    right.legend(frameon=False, loc="lower center", ncols=2)
     figure.tight_layout()
     return figure
 
@@ -829,7 +833,7 @@ if MAIN:
     my_answers = {
         "Q1": "",  # "a" to "e"
         "Q2": "",
-        "Q3": "",  # a ranking, worst first, such as "RANDOM_160 < RANDOM_320 = SHUFFLED_160 < SHUFFLED_320"
+        "Q3": "",  # a ranking, worst first, such as "RANDOM160 < RANDOM320 = SHUFFLED160 < SHUFFLED320"
         "Q4": "",
         "Q5": "",
     }
@@ -847,7 +851,7 @@ if MAIN:
     quiz = Quiz({
         "Q1": Interval("d", points=2),
         "Q2": Interval("a", points=2),
-        "Q3": Ranking("SHUFFLED_320 < SHUFFLED_160 < RANDOM_320 < RANDOM_160"),
+        "Q3": Ranking("SHUFFLED320 < SHUFFLED160 < RANDOM320 < RANDOM160"),
         "Q4": Interval("b", points=4),
         "Q5": Interval("e", points=4),
     })
@@ -901,8 +905,8 @@ if MAIN:
         for length in (160, 320):
             sequence = t.cat([quiz_copy, filler[:, :length], quiz_copy], dim=1)
             mean, low, high = utils.bootstrap_interval(quiz_score(sequence, PERIOD + length))
-            q3[f"{name}_{length}"] = mean
-            print(f"Q3: {name}_{length} {mean:.2f} (95% interval {low:.2f} to {high:.2f})")
+            q3[f"{name}{length}"] = mean
+            print(f"Q3: {name}{length} {mean:.2f} (95% interval {low:.2f} to {high:.2f})")
 
     # Q4: three copies, with the diagonal to the first or to the second copy removed
     q4_runs = {"untouched": quiz_score(three_copies, 2 * PERIOD)}
@@ -932,7 +936,7 @@ if MAIN:
         "Q1: fraction of entries cut": {"cut": q1, "left": 1 - q1},
         "Q2: diagonal removed from": {"no head": float(untouched.mean()), "12 fastest": float(half["fastest"].mean()),
                                       "12 slowest": float(half["slowest"].mean()), "all 24": float(collapsed.mean())},
-        "Q3: filler": {name.replace("_", "\n"): value for name, value in q3.items()},
+        "Q3: filler": {name[:-3] + "\n" + name[-3:]: value for name, value in q3.items()},
         "Q4: third copy": {name.replace(" ", "\n", 1): float(value.mean()) for name, value in q4_runs.items()},
         "Q5: shifted": {name: float(value.mean()) for name, value in q5_runs.items()},
     })
