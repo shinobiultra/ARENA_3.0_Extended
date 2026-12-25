@@ -12,12 +12,12 @@ import streamlit_antd_components as sac
 #     ...
 # ]
 metadata = [
-    {'title': 'A world with physics and occlusion', 'icon': '1-circle-fill', 'subtitle': '(15%)'},
-    {'title': 'V-JEPA from scratch', 'icon': '2-circle-fill', 'subtitle': '(25%)'},
-    {'title': 'Latent against pixel objectives', 'icon': '3-circle-fill', 'subtitle': '(20%)'},
-    {'title': 'Released video models', 'icon': '4-circle-fill', 'subtitle': '(20%)'},
-    {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': '(13%)'},
-    {'title': 'Bonus', 'icon': 'star', 'subtitle': '(7%)'},
+    {'title': 'Two clips that end the same', 'icon': '1-circle-fill', 'subtitle': '(25%)'},
+    {'title': 'Is the trace really gone?', 'icon': '2-circle-fill', 'subtitle': '(15%)'},
+    {'title': 'Ask the predictor', 'icon': '3-circle-fill', 'subtitle': '(25%)'},
+    {'title': 'Build your own V-JEPA', 'icon': '4-circle-fill', 'subtitle': '(20%)'},
+    {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': '(10%)'},
+    {'title': 'Bonus', 'icon': 'star', 'subtitle': '(5%)'},
 ]
 chapter_name = 'chapter14_jepa_world_models'
 chapter_name_long = 'Chapter 14 - JEPAs and World Models'

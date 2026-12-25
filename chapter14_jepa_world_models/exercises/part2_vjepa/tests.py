@@ -126,6 +126,37 @@ def test_fit_ball_detector(fit_ball_detector: Callable, ball_map: Callable) -> N
     _ok("test_fit_ball_detector")
 
 
+def test_draw_trace(draw_trace: Callable) -> None:
+    import matplotlib.pyplot as plt
+
+    scores = t.arange(4 * 16.0).reshape(4, 16) / 64
+    paths = {"one": 5 + 0.5 * t.arange(4), "two": 5 + 1.5 * t.arange(4), "three": t.full((4,), 5.0)}
+    fig, ax = plt.subplots()
+    try:
+        image = draw_trace(ax, scores, paths, first_slice=4)
+        fig.canvas.draw()
+        assert len(ax.images) == 1, "draw the map with one call of `ax.imshow`"
+        assert image is ax.images[0], "return the image that `ax.imshow` gives you"
+        assert tuple(image.get_array().shape[:2]) == (4, 16), f"time runs down and columns run to the right, so the image has 4 rows and 16 columns; yours has {tuple(image.get_array().shape[:2])}"
+        assert image.get_clim() == (-0.2, 1), f"use the same colour range in every picture: vmin=-0.2 and vmax=1, got {image.get_clim()}"
+        # Which data coordinates does the token in the first row and the sixth column have? Its centre should be (5, 4).
+        left, right, bottom, top = image.get_extent()
+        first_row = min(bottom, top) if image.origin == "upper" and bottom > top else max(bottom, top) if image.origin == "upper" else min(bottom, top)
+        height = abs(top - bottom) / 4
+        centre = first_row + height / 2 if bottom > top or image.origin == "lower" else first_row - height / 2
+        assert abs(left + 5.5 * (right - left) / 16 - 5) < 0.01 and abs(centre - 4) < 0.01, "the first row should be labelled with `first_slice`, and column 5 should be centred on x = 5: set `extent` in `imshow`"
+        low, high = ax.get_ylim()
+        assert low > high, "time should run down: the first slice belongs at the top"
+        drawn = [(line.get_xdata(), line.get_ydata()) for line in ax.lines]
+        for label, cols in paths.items():
+            assert any(len(x) == 4 and t.allclose(t.as_tensor(x).float(), cols, atol=1e-4) and list(map(float, y)) == [4, 5, 6, 7] for x, y in drawn), (
+                f"no line follows the path {label!r}: its columns go on the x axis, and the time slices 4, 5, 6, 7 on the y axis"
+            )
+    finally:
+        plt.close(fig)
+    _ok("test_draw_trace")
+
+
 # ---------------------------------------------------------------- Part 2: is the trace really gone?
 
 
@@ -241,27 +272,6 @@ def test_scan_speeds(scan_speeds: Callable) -> None:
 # ---------------------------------------------------------------- Part 4: your own V-JEPA
 
 
-def test_simulate_bounces(simulate_bounces: Callable) -> None:
-    # One ball moving right at 0.1 per frame from x = 0.8, y = 0.5: it reaches the right wall (1 - radius = 0.92) and reflects.
-    pos0, vel0 = t.tensor([[[0.8, 0.5]]]), t.tensor([[[0.1, 0.0]]])
-    pos, vel = simulate_bounces(pos0, vel0, 4)
-    assert pos.shape == (1, 4, 1, 2) and vel.shape == (1, 4, 1, 2), f"expected [1, 4, 1, 2], got {tuple(pos.shape)} and {tuple(vel.shape)}"
-    # Frame 1 is at 0.9; frame 2 would be 1.0, 0.08 past the wall at 0.92, so it reflects to 0.84 and vx flips.
-    assert t.allclose(pos[0, :3, 0, 0], t.tensor([0.8, 0.9, 0.84]), atol=1e-5), f"x over the first three frames should be [0.8, 0.9, 0.84], got {pos[0, :3, 0, 0].tolist()}"
-    assert t.allclose(pos[0, 3, 0, 0], t.tensor(0.74), atol=1e-5), f"after the bounce the ball moves left: x = 0.74, got {pos[0, 3, 0, 0].item()}"
-    assert vel[0, 0, 0, 0] > 0 and vel[0, 2, 0, 0] < 0, "the velocity stored with a frame is the velocity the ball has in that frame: it flips after the wall hit"
-    # A bounce on a wall changes only the component normal to it, and speed never changes (elastic walls).
-    g = t.Generator().manual_seed(0)
-    p0 = RADIUS + (1 - 2 * RADIUS) * t.rand(50, 3, 2, generator=g)
-    angle = 6.28 * t.rand(50, 3, generator=g)
-    speed = 0.03 + 0.03 * t.rand(50, 3, generator=g)
-    v0 = t.stack([speed * angle.cos(), speed * angle.sin()], -1)
-    pos, vel = simulate_bounces(p0, v0, 40)
-    assert t.allclose(vel.norm(dim=-1), speed[:, None].expand(-1, 40, -1), atol=1e-5), "speed must be the same in every frame (elastic bounces keep kinetic energy)"
-    assert pos.min() >= RADIUS - 1e-5 and pos.max() <= 1 - RADIUS + 1e-5, "balls must stay inside the walls"
-    _ok("test_simulate_bounces")
-
-
 def test_tubelet_embedding(TubeletEmbedding: type) -> None:
     emb = TubeletEmbedding(24, (2, 4, 4))
     videos = t.randn(3, 8, 3, 16, 16)
@@ -361,8 +371,13 @@ def test_small_vjepa(SmallVJEPA: type) -> None:
     with t.no_grad():
         a, b = model.loss(videos, mask), model.loss(edited, mask)
     assert abs(a.item() - b.item()) > 1e-6, "the target depends on the masked pixels, so editing them must change the loss"
+    # Pretend that an optimiser step moved every weight of the context encoder by 1: the target follows by a share of (1 - momentum).
+    with t.no_grad():
+        for p in model.context_encoder.parameters():
+            p.add_(1.0)
     model.after_step()
-    assert not all(t.equal(a, b) for a, b in zip(target_before, model.target_encoder.parameters())), "`after_step` moves the target towards the context encoder"
+    moved = t.cat([(b - a).flatten() for a, b in zip(target_before, model.target_encoder.parameters())])
+    assert t.allclose(moved, t.full_like(moved, 0.01), atol=1e-4), f"`after_step` moves the target encoder 1% of the way (momentum 0.99) towards the context encoder; yours moved {moved.mean():.3f} of the way"
     # The context encoder sees only visible tokens: with a target that ignores the pixels, editing masked pixels must not change the loss.
     class FixedTarget(nn.Module):
         def __init__(self, tokens):

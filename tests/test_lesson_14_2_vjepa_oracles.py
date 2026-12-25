@@ -1,6 +1,6 @@
 """14.2 V-JEPA and Video World Models: the section's tests against the solutions, and wrong variants that must fail.
 
-No model is downloaded: the tests use hand-worked worlds, stand-in encoders and tiny networks.
+No model is downloaded: the tests use planted balls, stand-in encoders and tiny networks.
 """
 
 from __future__ import annotations
@@ -52,28 +52,63 @@ def fails(test, *args):
     return False
 
 
-# (test name, solution names, a wrong variant: (solution name, old source, new source))
+# (test name, solution names, a wrong variant: (solution name, old source, new source)). These are mistakes a learner could plausibly make.
+MATCHED, EXTRACT, DIFFERENCE = ["matched_paths"], ["extract_video_features"], ["difference_map"]
+DETECTOR, CONTRAST, PREDICT, SCAN = ["fit_ball_detector", "ball_map"], ["path_contrast"], ["predict_masked_tokens"], ["scan_speeds"]
 CASES = [
-    ("test_simulate_bounces", ["simulate_bounces"], ("simulate_bounces", "vel = t.where(too_low | too_high, -vel, vel)", "vel = vel")),
-    ("test_hidden_by_bar", ["hidden_by_bar"], ("hidden_by_bar", "(x - radius >= bar[0]) & (x + radius <= bar[1])", "(x >= bar[0]) & (x <= bar[1])")),
-    ("test_audit_clip_splits", ["audit_clip_splits"], ("audit_clip_splits", "return t.tensor([tuple(first) in known or tuple(last) in known for first, last in", "known = {tuple(row) for row in cell(train_pos[:, 0])}\n    return t.tensor([tuple(first) in known for first, last in")),
+    # the last visible place is worked out for the fast ball, or without the extra step, or on the wrong side of the bar's edge
+    ("test_matched_paths", MATCHED, ("matched_paths", "radius - slow", "radius - fast")),
+    ("test_matched_paths", MATCHED, ("matched_paths", "radius - slow", "radius")),
+    ("test_matched_paths", MATCHED, ("matched_paths", "bar_left + radius - slow", "bar_left - radius")),
+    # the balls meet one frame too late, or in frame 0
+    ("test_matched_paths", MATCHED, ("matched_paths", "t.arange(frames) - last_frame", "t.arange(frames) - last_frame - 1")),
+    ("test_matched_paths", MATCHED, ("matched_paths", "t.arange(frames) - last_frame", "t.arange(frames)")),
+    ("test_extract_video_features", EXTRACT, ("extract_video_features", "- mean) / std", "- mean)")),
+    ("test_extract_video_features", EXTRACT, ("extract_video_features", ".view(3, 1, 1)", ".view(3, 1, 1).flip(0)")),
+    ("test_extract_video_features", EXTRACT, ("extract_video_features", "reshape(len(batch), *grid, -1)", "reshape(len(batch), *grid[::-1], -1).transpose(1, 3)")),
+    ("test_difference_map", DIFFERENCE, ("difference_map", " / without_ball.norm(dim=-1)", "")),
+    ("test_difference_map", DIFFERENCE, ("difference_map", "(tokens - without_ball).norm(dim=-1)", "(tokens.norm(dim=-1) - without_ball.norm(dim=-1)).abs()")),
+    ("test_difference_map", DIFFERENCE, ("difference_map", ".mean(-2)", ".mean(2)")),
+    # "no ball" tokens taken from an empty corner: the direction then contains the difference between two places
+    ("test_fit_ball_detector", DETECTOR, ("fit_ball_detector", "[slow[:, s, :, j], fast[:, s, :, i]]", "[slow[:, s, :, 15], fast[:, s, :, 15]]")),
+    # one clip only: whatever differs between the two clips stays in
+    ("test_fit_ball_detector", DETECTOR, ("fit_ball_detector", "[slow[:, s, :, i], fast[:, s, :, j]]", "[fast[:, s, :, j]]")),
+    ("test_fit_ball_detector", DETECTOR, ("fit_ball_detector", "direction / (direction @ direction)", "direction / direction.norm()")),
+    ("test_fit_ball_detector", DETECTOR, ("fit_ball_detector", "(direction @ direction), no_ball", "(direction @ direction), (ball + no_ball) / 2")),
+    ("test_fit_ball_detector", DETECTOR, ("fit_ball_detector", "if abs(i - j) < min_gap:", "if False:")),
+    ("test_fit_ball_detector", DETECTOR, ("ball_map", "(tokens - no_ball)", "tokens")),
+    ("test_draw_trace", ["draw_trace"], ("draw_trace", "scores.numpy()", "scores.numpy().T")),
+    ("test_draw_trace", ["draw_trace"], ("draw_trace", "np.arange(first_slice, first_slice + slices)", "np.arange(slices)")),
+    ("test_draw_trace", ["draw_trace"], ("draw_trace", "vmin=-0.2, vmax=1, ", "")),
+    ("test_draw_trace", ["draw_trace"], ("draw_trace", "ax.plot(cols.numpy(), rows,", "ax.plot(rows, cols.numpy(),")),
+    # the score on the ball's own path alone, or one clip alone, or slow against fast at the same place
+    ("test_path_contrast", CONTRAST, ("path_contrast", "slow_maps[:, s, i] - slow_maps[:, s, j]", "slow_maps[:, s, i]")),
+    ("test_path_contrast", CONTRAST, ("path_contrast", "(slow_clip + fast_clip) / 2", "slow_clip")),
+    ("test_path_contrast", CONTRAST, ("path_contrast", "(slow_clip + fast_clip) / 2", "slow_clip + fast_clip")),
+    ("test_path_contrast", CONTRAST, ("path_contrast", "for s in slices", "for s in range(slow_maps.shape[1])")),
+    ("test_path_contrast", CONTRAST, ("path_contrast", ".mean(0)", ".mean()")),
+    # the encoder sees the future; no final layer norm; the untrained mask token; tokens that lose their places; the wrong outputs
+    ("test_predict_masked_tokens", PREDICT, ("predict_masked_tokens", "model.encoder.embeddings(clips)[:, visible_idx]", "model.encoder(pixel_values_videos=clips).last_hidden_state[:, visible_idx]")),
+    ("test_predict_masked_tokens", PREDICT, ("predict_masked_tokens", "model.encoder.layernorm(h)", "h")),
+    ("test_predict_masked_tokens", PREDICT, ("predict_masked_tokens", "mask_tokens[mask_token]", "mask_tokens[1]")),
+    ("test_predict_masked_tokens", PREDICT, ("predict_masked_tokens", "places(visible_idx)", "places(t.arange(len(visible_idx)))")),
+    ("test_predict_masked_tokens", PREDICT, ("predict_masked_tokens", "places(t.cat([visible_idx, masked_idx]))", "places(t.arange(h.shape[1]))")),
+    ("test_predict_masked_tokens", PREDICT, ("predict_masked_tokens", "h[:, len(visible_idx) :]", "h[:, : len(masked_idx)]")),
+    ("test_scan_speeds", SCAN, ("scan_speeds", "share = cols - low", "share = 0 * cols")),
+    ("test_scan_speeds", SCAN, ("scan_speeds", "start_col + speeds", "start_col - speeds")),
+    ("test_scan_speeds", SCAN, ("scan_speeds", ").mean(-1)", ").amax(-1)")),
     ("test_tubelet_embedding", ["TubeletEmbedding"], ("TubeletEmbedding", "stride=tubelet", "stride=1")),
+    ("test_tubelet_embedding", ["TubeletEmbedding"], ("TubeletEmbedding", "x.flatten(2).transpose(1, 2)", "x.transpose(2, 4).flatten(2).transpose(1, 2)")),
     ("test_sample_tube_mask", ["sample_tube_mask"], ("sample_tube_mask", "< mask_ratio:", "< mask_ratio / 2:")),
-    ("test_video_encoder", ["VideoEncoder"], ("VideoEncoder", "x = x[:, visible_idx]  # drop the masked tokens before any attention", "pass")),
-    ("test_video_predictor", ["VideoPredictor"], ("VideoPredictor", "self.mask_token.expand(len(context), len(masked_idx), -1) + self.pos[masked_idx]", "self.mask_token.expand(len(context), len(masked_idx), -1)")),
-    ("test_ema_and_l1", ["ema_update", "vjepa_l1_loss"], ("ema_update", "p_target.mul_(momentum).add_(p_online.detach(), alpha=1 - momentum)", "p_target.mul_(1 - momentum).add_(p_online.detach(), alpha=momentum)")),
-    ("test_ema_and_l1", ["ema_update", "vjepa_l1_loss"], ("vjepa_l1_loss", "target.detach()", "target")),
+    ("test_sample_tube_mask", ["sample_tube_mask"], ("sample_tube_mask", "generator=generator", "generator=None")),
+    ("test_sample_tube_mask", ["sample_tube_mask"], ("sample_tube_mask", "if not proposal.all():\n            mask = proposal", "mask = proposal | (mask.float().mean() > 0.5)")),
+    ("test_video_encoder", ["VideoEncoder"], ("VideoEncoder", "        if visible_idx is not None:\n            x = x[:, visible_idx]\n", "")),
+    ("test_video_encoder", ["VideoEncoder"], ("VideoEncoder", "self.embed(videos) + self.pos", "self.embed(videos)")),
+    ("test_video_predictor", ["VideoPredictor"], ("VideoPredictor", "(self.mask_token + self.pos[masked_idx])", "(self.mask_token + 0 * self.pos[masked_idx])")),
+    ("test_video_predictor", ["VideoPredictor"], ("VideoPredictor", "x[:, len(visible_idx) :]", "x[:, : len(visible_idx)]")),
     ("test_small_vjepa", ["SmallVJEPA"], ("SmallVJEPA", "self.context_encoder(videos, visible_idx)", "self.context_encoder(videos)[:, visible_idx]")),
-    ("test_small_vjepa", ["SmallVJEPA"], ("SmallVJEPA", "ema_update(self.target_encoder, self.context_encoder, self.momentum)", "pass")),
-    ("test_pixel_mae", ["PixelMAE"], ("PixelMAE", "target = (target - target.mean(-1, keepdim=True)) / (target.var(-1, keepdim=True) + 1e-6).sqrt()", "pass")),
-    ("test_state_probes", ["state_probes"], ("state_probes", "features[test_rows], best), labels[test_rows])", "features[both], best), labels[both])")),
-    ("test_state_probes", ["state_probes"], ("state_probes", '("occluded position", pos, hidden)', '("occluded position", pos, t.ones(n, dtype=t.bool))')),
-    ("test_persistence_videos", ["persistence_videos"], ("persistence_videos", "videos[:, context_frames - 1 : context_frames]", "videos[:, 0:1]")),
-    ("test_future_retrieval", ["future_retrieval"], ("future_retrieval", "queries.flatten(1).double() - mean", "queries.flatten(1).double()")),
-    ("test_future_retrieval", ["future_retrieval"], ("future_retrieval", "/ tied", "")),
-    ("test_extract_video_features", ["extract_video_features"], ("extract_video_features", "encode((batch - mean_t) / std_t)", "encode(batch)")),
-    ("test_bbox_and_cosine", ["bbox_to_tokens", "paired_cosine"], ("bbox_to_tokens", "r * width + c", "c * width + r")),
-    ("test_permanence_test", ["permanence_test"], ("permanence_test", "paired_cosine(occluded[:, control_idx], absent[:, control_idx])", "paired_cosine(visible[:, control_idx], absent[:, control_idx])")),
+    ("test_small_vjepa", ["SmallVJEPA"], ("SmallVJEPA", "update_target_encoder(self.context_encoder, self.target_encoder, self.momentum)", "pass")),
+    ("test_small_vjepa", ["SmallVJEPA"], ("SmallVJEPA", "copy.deepcopy(self.context_encoder).requires_grad_(False)", "copy.deepcopy(self.context_encoder)")),
 ]
 
 
@@ -92,3 +127,14 @@ def test_every_section_test_has_a_wrong_variant(tests_mod):
     covered = {c[0] for c in CASES}
     all_tests = {n for n in dir(tests_mod) if n.startswith("test_") and callable(getattr(tests_mod, n))}
     assert all_tests == covered, f"tests without a wrong variant: {sorted(all_tests - covered)}"
+
+
+def test_bouncing_balls_keep_their_speed_and_stay_inside(sol):
+    # One ball at 0.1 per frame from x = 0.8: it would be 0.08 past the right wall (1 - radius = 0.92) in frame 2, so it comes back to 0.84.
+    pos = sol.utils.simulate_bounces(t.tensor([[[0.8, 0.5]]]), t.tensor([[[0.1, 0.0]]]), 4)
+    assert t.allclose(pos[0, :, 0, 0], t.tensor([0.8, 0.9, 0.84, 0.74]), atol=1e-5)
+    g = t.Generator().manual_seed(0)
+    start, velocity = 0.08 + 0.84 * t.rand(50, 3, 2, generator=g), 0.12 * (t.rand(50, 3, 2, generator=g) - 0.5)
+    pos = sol.utils.simulate_bounces(start, velocity, 40)
+    assert pos.min() >= 0.08 - 1e-5 and pos.max() <= 0.92 + 1e-5
+    assert (pos.diff(dim=1).abs() <= velocity[:, None].abs() + 1e-5).all(), "a ball never moves further than its speed allows"

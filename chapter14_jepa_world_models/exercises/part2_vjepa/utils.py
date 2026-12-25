@@ -47,7 +47,19 @@ def render_balls(pos: Tensor, size: int = 32, occluder: bool = True, ball_on_top
     return video if ball_on_top else paint_bar(video)
 
 
-# The scenes of Parts 1, 3 and 4: one ball rolling along a horizontal line, with or without a wide bar in front of it.
+def simulate_bounces(pos0: Tensor, vel0: Tensor, frames: int, radius: float = RADIUS) -> Tensor:
+    """Move balls at constant speed for `frames` frames, bouncing off the four walls: `pos0`, `vel0` [n, balls, 2] -> positions [n, frames, balls, 2]."""
+    pos, vel, positions = pos0, vel0, []
+    for _ in range(frames):
+        positions.append(pos)
+        pos = pos + vel
+        too_low, too_high = pos < radius, pos > 1 - radius
+        pos = t.where(too_low, 2 * radius - pos, t.where(too_high, 2 * (1 - radius) - pos, pos))
+        vel = t.where(too_low | too_high, -vel, vel)
+    return t.stack(positions, 1)
+
+
+# The scenes of Parts 1 to 3: one ball rolling along a horizontal line, with or without a wide bar in front of it.
 FRAMES = 16
 WIDE_BAR = (0.33, 0.95)
 SCENE_COLORS = [(1.0, 0.15, 0.15), (0.2, 0.4, 1.0), (0.2, 0.9, 0.3), (0.95, 0.85, 0.2)]
@@ -87,6 +99,11 @@ def draw_clip(x: Tensor, scene: Scene, size: int, bar: tuple[float, float] | Non
     empty = t.where(in_bar, scene.bar_gray, scene.background)[None, None]
     clip = empty + opacity * (t.tensor(scene.color)[None, :, None, None] - empty)
     return clip.flip(-1) if scene.mirrored else clip
+
+
+def token_columns(x: Tensor, columns: int = 16) -> Tensor:
+    """Over which column of tokens the ball is in every time slice of two frames, as a fraction (column 3 is centred on 3.0): [frames / 2]."""
+    return columns * x.reshape(-1, 2).mean(1) - 0.5
 
 
 def ball_rows(tokens: Tensor, scenes: list[Scene]) -> Tensor:
@@ -249,25 +266,20 @@ def plot_clip_strip(videos: Tensor, labels: list[str], frames: tuple[int, ...] =
     return fig
 
 
-def plot_signature(scores: dict[str, dict[str, float]], spreads: dict[str, dict[str, tuple[float, float]]], title: str):
-    """Grouped bars: one group per probe, one bar per encoder. `scores[encoder][probe]`; `spreads` gives (low, high) over seeds where there are seeds."""
-    encoders = list(scores)
-    probes = list(next(iter(scores.values())))
-    fig, ax = plt.subplots(figsize=(11, 4.2))
-    width = 0.8 / len(encoders)
-    colors = ["#1b6ca8", "#6aa6d8", "#c0392b", "#e59866", "#7f8c8d", "#b8b8b8", "#2c3e50"]
-    for i, name in enumerate(encoders):
-        x = np.arange(len(probes)) + (i - (len(encoders) - 1) / 2) * width
-        values = [scores[name][p] for p in probes]
-        ax.bar(x, values, width * 0.92, label=name, color=colors[i % len(colors)])
-        for xi, p in zip(x, probes):
-            if name in spreads and p in spreads[name]:
-                low, high = spreads[name][p]
-                ax.plot([xi, xi], [low, high], color="black", lw=1.5)
-    ax.set_xticks(np.arange(len(probes)), probes)
-    ax.set_ylabel("held-out R$^2$ of a ridge probe")
-    ax.set_title(title)
-    ax.axhline(0, color="black", lw=0.6)
-    ax.legend(fontsize=8, ncol=2, loc="upper right", bbox_to_anchor=(1.0, -0.12))
-    fig.tight_layout()
+def plot_speed_scan(scans: dict[float, Tensor], candidates: Tensor, implied: dict[float, tuple[float, float, float]]):
+    """Left: the score of every candidate speed, one curve per true speed. Right: the best candidate (mean, low, high) against the true speed."""
+    fig, (left, right) = plt.subplots(1, 2, figsize=(11, 4.2), layout="constrained")
+    colors = plt.get_cmap("coolwarm")(np.linspace(0, 1, len(scans)))
+    for (speed, scan), color in zip(scans.items(), colors):
+        left.plot(candidates, scan, color=color, lw=2, label=f"{speed:+.3f}")
+        left.axvline(speed, color=color, lw=1, ls=":")
+        mean, low, high = implied[speed]
+        right.errorbar(speed, mean, yerr=[[max(0.0, mean - low)], [max(0.0, high - mean)]], fmt="o", color=color, capsize=4, ms=7, mec="black", mew=0.5)
+    left.set(xlabel="candidate speed (picture widths per frame)", ylabel="mean ball score along the path", title="Which path collects the most signal?")
+    left.legend(title="true speed", fontsize=8, title_fontsize=8)
+    ends = [min(scans) - 0.01, max(scans) + 0.01]
+    right.plot(ends, ends, color="gray", ls="--", lw=1, label="a perfect predictor")
+    right.axhline(0, color="gray", ls=":", lw=1, label="the ball stays where it was")
+    right.set(xlabel="true speed", ylabel="speed of the predicted ball", title="The speed the predictor gives the ball")
+    right.legend(fontsize=8)
     return fig
