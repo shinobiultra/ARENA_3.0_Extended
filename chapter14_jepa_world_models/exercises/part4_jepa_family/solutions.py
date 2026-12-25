@@ -507,7 +507,8 @@ def blur(frames: t.Tensor) -> t.Tensor:
 def train_mc_jepa(
     digits: t.Tensor, steps: int = 2500, seed: int = 0, *, variance_terms: bool = True, shuffled_pairs: bool = False, content_objective: bool = True, batch_size: int = 128, show_progress: bool = True,
 ) -> MCJEPA:
-    """Train MC-JEPA's two objectives together. `variance_terms=False` drops VICReg's variance and covariance terms (invariance only). `content_objective=False` leaves only the flow losses. `shuffled_pairs=True` pairs frame 0 with another clip's frame 1 (flow) and another digit (content)."""
+    """Train MC-JEPA's two objectives together. `variance_terms=False` drops VICReg's variance and covariance terms (invariance only). `content_objective=False` leaves only the flow losses.
+    `shuffled_pairs=True` pairs frame 0 with another clip's frame 1 (flow) and another digit (content)."""
     t.manual_seed(seed)
     generator = t.Generator(device).manual_seed(seed)
     model = MCJEPA().to(device)
