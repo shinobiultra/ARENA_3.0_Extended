@@ -688,6 +688,12 @@ if MAIN:
     right.set_xticks(range(len(survival)), list(survival), fontsize=8.5)
     right.set(ylim=(0, 1.08), ylabel="share of colours still drawn", title="Does the colour survive?")
     plt.show()
+    
+    both = [word for word in two_seeds if word.rival.status == "drawn"]
+    for label, after in survival.items():
+        kept = sum(word_status(after[word.key], word.rival.colour) == "drawn" for word in both)
+        name = label.replace("\n", " ")
+        print(f"{name:32s} own colour drawn: {int(outcomes[label].sum()):2d} of {len(two_seeds)}   the other word's colour: {kept:2d} of {len(both)}")
 
 # %%
 
@@ -830,14 +836,12 @@ if MAIN:
     q2_drawn, q2 = ([share_in_object_half(seed, erase) for seed in range(5)] for erase in (False, True))
     
     # Q3 and Q5: Stable Diffusion with more tokens blocked
-    def survival_rate(change, desc: str) -> float:
-        after = utils.redraw(pipe, store, two_seeds, change, desc)
-        return float(np.mean([survives(word, after) for word in two_seeds]))
-    
-    
-    q3 = {"A": float(np.mean([survives(word, blocked) for word in two_seeds]))}
-    q3["B"] = survival_rate(lambda word: dict(blocked=list(range(1, word.position + 1))), "word and before")
-    q3["C"] = survival_rate(lambda word: dict(blocked=list(range(word.position, 77))), "word and behind")
+    q3_pictures = {
+        "A": blocked,
+        "B": utils.redraw(pipe, store, two_seeds, lambda word: dict(blocked=list(range(1, word.position + 1))), "word and before"),
+        "C": utils.redraw(pipe, store, two_seeds, lambda word: dict(blocked=list(range(word.position, 77))), "word and behind"),
+    }
+    q3 = {name: float(np.mean([survives(word, after) for word in two_seeds])) for name, after in q3_pictures.items()}
     
     missing_words = [word for word in judged if word.status == "missing"]
     q5 = float(np.mean([points_into(word.noun_heatmap, word.rival.mask) for word in missing_words]))
@@ -847,6 +851,8 @@ if MAIN:
     }.items():
         print(f"{name:28s} five seeds: {[round(v, 2) for v in value]}")
     print("Q3: colours that survive", {name: round(value, 3) for name, value in q3.items()})
+    for name, after in q3_pictures.items():
+        print(f"    {name}:", {colour: f"{sum(survives(w, after) for w in two_seeds if w.colour == colour)} of {sum(w.colour == colour for w in two_seeds)}" for colour in HUE_RANGES})
     print(f"Q5: object words {q5:.3f}, colour words {q5_base:.3f} ({len(missing_words)} words)")
     utils.plot_quiz_runs({
         "Q1: colour present (toy)": {"not blocked": np.mean(q1_plain), "blocked": np.mean(q1)},
