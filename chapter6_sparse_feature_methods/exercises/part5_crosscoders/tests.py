@@ -74,6 +74,14 @@ def test_crosscoder(Crosscoder: type | None = None):
         changed = x.clone()
         changed[:, 0] += 1.0
         assert not t.allclose(model.encode(changed), z), "The encoder must read model A's activation as well as model B's."
+    model = Crosscoder(d_model=6, n_latents=10, seed=3)
+    z, reconstruction = model(x)
+    reconstruction.pow(2).sum().backward()
+    for name in ("encoder", "decoder"):
+        grad = getattr(model, name).grad
+        assert grad is not None and (grad.flatten(1).abs().sum(1) > 0).all(), (
+            f"The reconstruction must send gradients to `{name}` of both models: don't detach anything in encode or decode."
+        )
     print("All tests in `test_crosscoder` passed!")
 
 
@@ -84,16 +92,35 @@ def test_crosscoder_loss(crosscoder_loss: Callable | None = None, Crosscoder: ty
     with t.no_grad():
         model.decoder.copy_(t.tensor([[[3.0, 0.0], [0.0, 1.0]], [[0.0, 4.0], [1.0, 0.0]]]))
     x = t.tensor([[[1.0, 2.0], [0.0, 1.0]], [[2.0, 0.0], [1.0, 1.0]]])
-    z = t.tensor([[1.0, 0.0], [2.0, 0.5]])
-    reconstruction = t.tensor([[[1.0, 1.0], [0.0, 1.0]], [[2.0, 2.0], [1.0, 1.0]]])
-    total, mse, l1 = crosscoder_loss(model, x, z, reconstruction, 0.5)
-    # squared error summed over d_model and over both models, then averaged over the 2 examples: (1 + 0 + 4 + 0) / 2
-    assert abs(mse.item() - 2.5) < 1e-6, f"mse should sum over d_model and the two models and average over the batch, got {mse.item():.4f}."
+    z = t.tensor([[1.0, 0.0], [2.0, 0.5]], requires_grad=True)
+    reconstruction = t.tensor([[[1.0, 1.0], [0.0, 1.0]], [[2.0, 2.0], [1.0, 4.0]]], requires_grad=True)
+    # squared error summed over d_model and over both models, then averaged over the 2 examples:
+    # example 0 has 1 (model A) + 0 (model B), example 1 has 4 (model A) + 9 (model B), so (1 + 13) / 2 = 7
     # latent 0 has decoder norms 3 + 4, latent 1 has 1 + 1: ((1*7 + 0*2) + (2*7 + 0.5*2)) / 2 = 11
-    assert abs(l1.item() - 11.0) < 1e-6, (
-        f"l1 should weight each amplitude by the sum of both decoder norms and average over the batch, got {l1.item():.4f}."
-    )
-    assert abs(total.item() - (2.5 + 0.5 * 11.0)) < 1e-6, "total = mse + l1_coef * l1."
+    for l1_coef in (0.5, 2.0):
+        total, mse, l1 = crosscoder_loss(model, x, z, reconstruction, l1_coef)
+        assert abs(mse.item() - 7.0) < 1e-6, (
+            f"mse should sum over d_model and the two models and average over the batch: expected 7, got {mse.item():.4f}."
+        )
+        assert abs(l1.item() - 11.0) < 1e-6, (
+            f"l1 should weight each amplitude by the sum of both decoder norms and average over the batch, got {l1.item():.4f}."
+        )
+        assert abs(total.item() - (7.0 + l1_coef * 11.0)) < 1e-5, "total = mse + l1_coef * l1, with the l1_coef you were given."
+
+    with t.no_grad():
+        model.decoder.copy_(t.tensor([[[3.0, 4.0], [0.0, 1.0]], [[0.0, 5.0], [6.0, 8.0]]]))
+    total, _, l1 = crosscoder_loss(model, x, z, reconstruction, 2.0)
+    # Euclidean norms: latent 0 has 5 + 5, latent 1 has 1 + 10: ((1*10) + (2*10 + 0.5*11)) / 2 = 17.75
+    assert abs(l1.item() - 17.75) < 1e-5, f"Use the Euclidean norm of each decoder row (3, 4 has norm 5), got l1 = {l1.item():.4f}."
+    total.backward()
+    message = "The penalty must be differentiable in {}: don't detach it, or training can't use it to turn latents off."
+    unit = model.decoder.detach() / model.decoder.detach().norm(dim=-1, keepdim=True)
+    expected = 2.0 * z.detach().mean(0)[None, :, None] * unit  # d total / d decoder, with the reconstruction held fixed
+    assert model.decoder.grad is not None, message.format("the decoder norms")
+    t.testing.assert_close(model.decoder.grad, expected, msg=message.format("the decoder norms"))
+    assert z.grad is not None, message.format("the amplitudes z")
+    t.testing.assert_close(z.grad, 2.0 * t.tensor([[10.0, 11.0]]).expand(2, 2) / 2, msg=message.format("the amplitudes z"))
+    assert reconstruction.grad is not None, "The mse must be differentiable in the reconstruction."
     print("All tests in `test_crosscoder_loss` passed!")
 
 
@@ -103,12 +130,12 @@ def test_decoder_norm_ratio(decoder_norm_ratio: Callable | None = None, Crosscod
     model = Crosscoder(d_model=2, n_latents=4, seed=0)
     with t.no_grad():
         model.decoder.copy_(t.tensor([
-            [[3.0, 0.0], [0.0, 0.0], [1.0, 1.0], [0.0, 0.0]],
-            [[0.0, 1.0], [0.0, 2.0], [1.0, -1.0], [0.0, 0.0]],
+            [[3.0, 0.0], [0.0, 0.0], [3.0, 4.0], [0.0, 0.0]],
+            [[0.0, 1.0], [0.0, 2.0], [0.0, -5.0], [0.0, 0.0]],
         ]))
     ratio = decoder_norm_ratio(model)
     assert ratio.shape == (4,), "One ratio per latent."
-    t.testing.assert_close(ratio[:3], t.tensor([0.25, 1.0, 0.5]), msg="ratio = ||d_B|| / (||d_A|| + ||d_B||) with plain (not squared) norms.")
+    t.testing.assert_close(ratio[:3], t.tensor([0.25, 1.0, 0.5]), msg="ratio = ||d_B|| / (||d_A|| + ||d_B||) with plain (not squared) Euclidean norms.")
     assert t.isfinite(ratio).all(), "A latent whose decoders are both zero must not give nan."
     assert not ratio.requires_grad, "The ratio is a read-out, so it shouldn't carry gradients."
     print("All tests in `test_decoder_norm_ratio` passed!")
@@ -168,6 +195,15 @@ def test_svd_reconstruction_mse(svd_reconstruction_mse: Callable | None = None):
     leaky = svd_reconstruction_mse(noise, noise, rank=2)
     honest = svd_reconstruction_mse(noise, t.randn(300, 2, 3, generator=generator), rank=2)
     assert honest > leaky, "Fit the SVD on the training data only: on fresh data random noise can't be reconstructed as well."
+    outside = F.normalize(t.randn(6, generator=generator), dim=0)
+    outside = outside - basis.T @ (basis @ outside)  # a shift the training directions can't express
+    shifted = test + 3.0 * outside.view(1, 2, 3)
+    expected = (3.0 * outside).pow(2).mean().item()
+    got = svd_reconstruction_mse(train, shifted, rank=2)
+    assert abs(got - expected) < 1e-4 * expected, (
+        f"Centre the held-out data with the TRAINING mean, and average the squared error over examples, models and d_model: "
+        f"for held-out data shifted out of the training directions the MSE should be {expected:.4f}, got {got:.4f}."
+    )
     print("All tests in `test_svd_reconstruction_mse` passed!")
 
 
@@ -231,6 +267,14 @@ def test_inject_b_only_feature(inject_b_only_feature: Callable | None = None):
     t.testing.assert_close(zero_amplitude, amplitude, msg=(
         "The amplitude is the unit-free on/off pattern, the same for every size: the size-0 run needs it as a control target."
     ))
+    for size, rate in ((0.5, 0.4), (3.0, 0.02)):
+        injected, amplitude = inject_b_only_feature(x, direction, size, rate, t.Generator().manual_seed(3))
+        on = amplitude > 0
+        assert abs(on.float().mean().item() - rate) < 0.15 * rate, (
+            f"With rate {rate} the feature should be on at {rate:.0%} of tokens, got {on.float().mean():.1%}: use the `rate` argument."
+        )
+        norms = (injected[:, 1] - x[:, 1]).norm(dim=-1)
+        t.testing.assert_close(norms, amplitude * size, atol=1e-4, rtol=1e-4, msg="The norm added is amplitude * size: use `size`.")
     half = inject_b_only_feature(x.to(t.bfloat16), direction, 2.0, 0.1, t.Generator().manual_seed(2))[0]
     assert half.dtype == t.bfloat16, "bfloat16 activations stay bfloat16."
     print("All tests in `test_inject_b_only_feature` passed!")
@@ -298,6 +342,16 @@ def test_latent_scaling(latent_scaling: Callable | None = None):
     t.testing.assert_close(scaling["beta_act"][0, 0], t.tensor(0.7), atol=1e-4, rtol=0, msg=(
         "beta = sum(z * <a, d>) / (sum(z^2) * |d|^2)."
     ))
+    # 5. The two decoders of a latent can have equal norms and point different ways: own is an inner product.
+    z = t.rand(n, 1, generator=generator)
+    for cosine in (0.0, 0.6, -1.0):
+        decoders = t.stack([cosine * basis[0] + (1 - cosine**2) ** 0.5 * basis[1], basis[0]])[:, None]  # (2, 1, d), norm 1
+        x = t.einsum("nk,mkd->nmd", z, decoders)
+        scaling = latent_scaling(x, x.clone(), z, decoders)
+        t.testing.assert_close(scaling["beta_own"][0, 0], t.tensor(cosine), atol=1e-4, rtol=0, msg=(
+            f"Base and chat decoders of equal norm and cosine {cosine}: the own contribution is <d_base, d_chat> / |d_chat|^2 = "
+            f"{cosine}, not a product of norms."
+        ))
     zero = latent_scaling(x, x, t.zeros(n, 1), decoders)
     assert all(t.isfinite(v).all() for v in zero.values()), "A latent that never fires must not give nan."
     print("All tests in `test_latent_scaling` passed!")

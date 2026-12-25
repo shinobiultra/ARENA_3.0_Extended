@@ -224,6 +224,109 @@ def _scaling_error_is_activation(x, reconstruction, z, decoders):
     return out | {"beta_err": out["beta_act"]}
 
 
+# --- wrong variants an outside review found the tests accepting ----------------------------------------------------
+
+
+def _norm_sum(model):
+    return model.decoder.norm(dim=-1).sum(0)
+
+
+def _loss_ignores_model_b_error(model, x, z, reconstruction, l1_coef):
+    mse = (reconstruction - x)[:, 0].pow(2).sum(-1).mean()
+    l1 = (z * _norm_sum(model)).sum(-1).mean()
+    return mse + l1_coef * l1, mse, l1
+
+
+def _loss_detached_decoder_norms(model, x, z, reconstruction, l1_coef):
+    mse = (reconstruction - x).pow(2).sum(-1).sum(-1).mean()
+    l1 = (z * _norm_sum(model).detach()).sum(-1).mean()
+    return mse + l1_coef * l1, mse, l1
+
+
+def _loss_detached_amplitudes(model, x, z, reconstruction, l1_coef):
+    mse = (reconstruction - x).pow(2).sum(-1).sum(-1).mean()
+    l1 = (z.detach() * _norm_sum(model)).sum(-1).mean()
+    return mse + l1_coef * l1, mse, l1
+
+
+def _loss_hardcoded_coefficient(model, x, z, reconstruction, l1_coef):
+    return solutions.crosscoder_loss(model, x, z, reconstruction, 0.5)
+
+
+def _loss_manhattan_norms(model, x, z, reconstruction, l1_coef):
+    mse = (reconstruction - x).pow(2).sum(-1).sum(-1).mean()
+    l1 = (z * model.decoder.abs().sum(-1).sum(0)).sum(-1).mean()
+    return mse + l1_coef * l1, mse, l1
+
+
+class _DetachedEncoder(solutions.Crosscoder):
+    def encode(self, x):
+        return super().encode(x).detach()
+
+
+class _DecoderBDetached(solutions.Crosscoder):
+    def decode(self, z):
+        decoder = t.stack([self.decoder[0], self.decoder[1].detach()])
+        return t.einsum("bl,mld->bmd", z, decoder) + self.b_dec
+
+
+def _ratio_of_manhattan_norms(model):
+    norms = model.decoder.detach().abs().sum(-1)
+    return norms[1] / norms.sum(0).clamp_min(1e-12)
+
+
+def _ratio_of_max_norms(model):
+    norms = model.decoder.detach().abs().amax(-1)
+    return norms[1] / norms.sum(0).clamp_min(1e-12)
+
+
+def _match_first_feature_only(z, true_latents):
+    latents, correlation = solutions.match_planted_features(z, true_latents[:, :1])
+    return latents.expand(true_latents.shape[1]), correlation.expand(true_latents.shape[1])
+
+
+def _svd_heldout_centred_with_its_own_mean(x_train, x_test, rank):
+    train, test = x_train.flatten(1).float(), x_test.flatten(1).float()
+    _, _, right = t.linalg.svd(train - train.mean(0), full_matrices=False)
+    centred = test - test.mean(0)
+    return (centred @ right[:rank].T @ right[:rank] - centred).pow(2).mean().item()
+
+
+def _svd_sum_not_mean(x_train, x_test, rank):
+    return solutions.svd_reconstruction_mse(x_train, x_test, rank) * x_test[0].numel()
+
+
+def _remove_first_example_amplitude(reconstruction, z_latent, direction):
+    return reconstruction - z_latent[0] * direction[None]
+
+
+@t.no_grad()
+def _paired_drops_last_position(base, chat, tokens, layer, batch_size=64):
+    pair = [model(tokens, output_hidden_states=True).hidden_states[layer][:, :-1] for model in (base, chat)]
+    return t.stack(pair, dim=2).flatten(0, 1).to(t.bfloat16)
+
+
+@t.no_grad()
+def _paired_first_batch_only(base, chat, tokens, layer, batch_size=64):
+    return solutions.paired_activations(base, chat, tokens[:batch_size], layer, batch_size)
+
+
+def _inject_hardcoded_rate(x, direction, size, rate, generator):
+    return solutions.inject_b_only_feature(x, direction, size, 0.1, generator)
+
+
+def _inject_hardcoded_size(x, direction, size, rate, generator):
+    return solutions.inject_b_only_feature(x, direction, 2.0 if size else 0.0, rate, generator)
+
+
+def _scaling_own_from_norms(x, reconstruction, z, decoders):
+    """Uses |d_own| |d_chat| where the inner product <d_own, d_chat> belongs: orthogonal decoders look identical."""
+    out = solutions.latent_scaling(x, reconstruction, z, decoders)
+    norms = decoders.norm(dim=-1)
+    own = norms * norms[1] / norms[1].pow(2).clamp_min(1e-12) * (z.pow(2).sum(0) > 0)
+    return out | {"beta_own": own, "beta_others": out["beta_others"] + out["beta_own"] - own}
+
+
 CASES = [
     ("test_planted_activations", "planted_activations", _noise_before_decoding),
     ("test_planted_activations", "planted_activations", _same_noise_in_both_models),
@@ -258,6 +361,24 @@ CASES = [
     ("test_latent_scaling", "latent_scaling", _scaling_ignores_amplitudes),
     ("test_latent_scaling", "latent_scaling", _scaling_forgets_direction_norm),
     ("test_latent_scaling", "latent_scaling", _scaling_error_is_activation),
+    ("test_crosscoder_loss", "crosscoder_loss", _loss_ignores_model_b_error),
+    ("test_crosscoder_loss", "crosscoder_loss", _loss_detached_decoder_norms),
+    ("test_crosscoder_loss", "crosscoder_loss", _loss_detached_amplitudes),
+    ("test_crosscoder_loss", "crosscoder_loss", _loss_hardcoded_coefficient),
+    ("test_crosscoder_loss", "crosscoder_loss", _loss_manhattan_norms),
+    ("test_crosscoder", "Crosscoder", _DetachedEncoder),
+    ("test_crosscoder", "Crosscoder", _DecoderBDetached),
+    ("test_decoder_norm_ratio", "decoder_norm_ratio", _ratio_of_manhattan_norms),
+    ("test_decoder_norm_ratio", "decoder_norm_ratio", _ratio_of_max_norms),
+    ("test_match_planted_features", "match_planted_features", _match_first_feature_only),
+    ("test_svd_reconstruction_mse", "svd_reconstruction_mse", _svd_heldout_centred_with_its_own_mean),
+    ("test_svd_reconstruction_mse", "svd_reconstruction_mse", _svd_sum_not_mean),
+    ("test_remove_latent", "remove_latent", _remove_first_example_amplitude),
+    ("test_paired_activations", "paired_activations", _paired_drops_last_position),
+    ("test_paired_activations", "paired_activations", _paired_first_batch_only),
+    ("test_inject_b_only_feature", "inject_b_only_feature", _inject_hardcoded_rate),
+    ("test_inject_b_only_feature", "inject_b_only_feature", _inject_hardcoded_size),
+    ("test_latent_scaling", "latent_scaling", _scaling_own_from_norms),
 ]
 
 
