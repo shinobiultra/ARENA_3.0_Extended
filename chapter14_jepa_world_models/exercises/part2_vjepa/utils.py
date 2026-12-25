@@ -73,19 +73,19 @@ def random_scenes(n: int, seed: int = 0) -> list[Scene]:
     ]
 
 
-def draw_clip(x: Tensor, scene: Scene, size: int, bar: tuple[float, float] | None = None, ball_in_front: bool = False) -> Tensor:
+def draw_clip(x: Tensor, scene: Scene, size: int, bar: tuple[float, float] | None = None, show_through: float = 0.0) -> Tensor:
     """One clip [frames, 3, size, size] of a ball whose centre is at `x[frame]` (a ball far outside [0, 1] is simply not in the picture).
 
-    `bar` = (left edge, right edge) draws a full-height gray bar over the ball, or under it with `ball_in_front=True`.
+    `bar` = (left edge, right edge) draws a full-height gray bar. `show_through` says how much of the ball you see where it meets the bar:
+    0 means it rolls behind the bar, 1 means it rolls in front of it, and 0.1 leaves a faint ghost of the ball on the bar.
     """
     centres = (t.arange(size) + 0.5) / size
     ys, xs = t.meshgrid(centres, centres, indexing="ij")
     in_bar = (xs >= bar[0]) & (xs <= bar[1]) if bar is not None else t.zeros_like(xs, dtype=t.bool)
     in_ball = (xs - x.float()[:, None, None]) ** 2 + (ys - scene.y) ** 2 <= RADIUS**2
-    if not ball_in_front:
-        in_ball = in_ball & ~in_bar
+    opacity = (in_ball * t.where(in_bar, show_through, 1.0))[:, None]
     empty = t.where(in_bar, scene.bar_gray, scene.background)[None, None]
-    clip = t.where(in_ball[:, None], t.tensor(scene.color)[None, :, None, None], empty)
+    clip = empty + opacity * (t.tensor(scene.color)[None, :, None, None] - empty)
     return clip.flip(-1) if scene.mirrored else clip
 
 
