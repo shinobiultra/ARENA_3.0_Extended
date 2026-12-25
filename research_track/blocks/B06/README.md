@@ -654,6 +654,8 @@ The threshold drops from 0.960 to 0.912, because all those easy *unknown*s hide 
 
 ### Looking back
 
+<details><summary>All five weeks in one table (open it after W30)</summary>
+
 Five readers looked good, and each time something cheaper explained part of it.
 
 | Week | It looked as if | What else explains it | What gave it away |
@@ -665,6 +667,8 @@ Five readers looked good, and each time something cheaper explained part of it.
 | W30 | the promise was kept | easy sentences hid the mistakes | counting each kind of sentence by itself |
 
 None of this shows that readers are useless. In W29 and W30 a plain probe found the missing fact in the same vector. It shows what to run before you believe one.
+
+</details>
 
 ### Bonus · The same question in the badge model
 
