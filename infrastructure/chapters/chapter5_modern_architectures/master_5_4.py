@@ -2040,7 +2040,8 @@ Write `shuffle_study(model, tokens, period, readers, layers)`. It runs the model
 
 Return a dictionary from these names to the result of `score_successors` (given below) at `readers`.
 
-Then write `plot_guesses(axis, study)`: one bar per condition with the mean log-prob, its 95% interval over sequences (`utils.bootstrap_interval` takes one number per sequence and returns `(mean, low, high)`), and how often the right token was the top guess.
+Then write `plot_guesses(axis, study)`: one bar per condition with the mean log-prob, its 95% interval over sequences (`utils.bootstrap_interval` takes one number per sequence and returns `(mean, low, high)`),
+and how often the right token was the top guess.
 '''
 
 # ! CELL TYPE: code
@@ -2283,7 +2284,8 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">moved 1 on: 'one too far' beats the right token at 232 of 264 positions, by 4.13 on average (95% interval 3.80 to 4.52)
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">
+moved 1 on: 'one too far' beats the right token at 232 of 264 positions, by 4.13 on average (95% interval 3.80 to 4.52)
 its probability grows 1395 times (geometric mean) or 98 times (ordinary mean)</pre>
 </details>
 '''
