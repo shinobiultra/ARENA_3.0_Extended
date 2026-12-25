@@ -2181,7 +2181,7 @@ r'''
 r'''
 Scrubbing says that the keys and queries carry a few tokens of context. It doesn't say who puts them there, or what the induction heads do with them. For that, let's go back to the two `A`s.
 
-You already have the suspects. Head 0.7 looks one token back. Head 0.4 looks one to three tokens back, and in [8.4] ACDC kept its edges into the keys and the queries of both induction heads. We ended [8.4] with a hunch about it:
+You already have the suspects. Head 0.7 looks one token back. Head 0.4 looks one to three tokens back, and in [8.4] ACDC kept its edges into the keys and the queries of both induction heads. We had a hunch about it there:
 its message might say something about the *context* of a token. We also said that we hadn't shown it.
 '''
 
@@ -2879,7 +2879,7 @@ r'''
 
 Implement `per_position_loss(logits, tokens)`, which returns the loss at each induction position, averaged over prompts: a tensor with one entry per position in `POS`. The cell then plots it for the model and for three scrubbed versions of it.
 
-**Make a prediction first:** the model's loss falls along the second half, because later positions have more context. Will the scrubbed [1.2] explanation's loss fall as well?
+**Make a prediction first:** the model's loss is highest on the first token of the repeat, and drops from the second one on. Will the loss of the scrubbed [1.2] explanation do the same?
 '''
 
 # ! CELL TYPE: code
@@ -2934,7 +2934,7 @@ r'''
 
 </details>
 
-**Question - at position 21, the first token of the repeat, the refined hypothesis is no better than the [1.2] explanation. What is special about that position?**
+**Question - at position 21, the first token of the repeat, the refined hypothesis is hardly better than the [1.2] explanation. What is special about that position, and what happens to the [1.2] explanation right after it?**
 
 <details>
 <summary>Answer</summary>
