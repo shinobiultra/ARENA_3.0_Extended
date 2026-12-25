@@ -5,6 +5,11 @@ The cases use invented values and fit into the block's existing review. Write
 your prediction, check the criterion, and keep the result that could disprove
 it. After a miss, change one number or input and try again on another day.
 
+Each block has two choices. Try the first problem to check a prerequisite,
+or use the second to connect a paper to a lesson you can edit. Search for
+the paper ID in the reader to find the week and lesson, or look up the
+week in the notebook index.
+
 ## B01 · Separate attention, the write and the answer
 
 **Do.** At a query with two visible keys, the scores are $\log 2$ and $0$.
@@ -22,6 +27,27 @@ what it writes.
 </details>
 
 **Study.** [A3 · A Mathematical Framework for Transformer Circuits](https://transformer-circuits.pub/2021/framework/index.html)
+
+### W03 · Check grouped value sharing
+
+Use A3’s distinction between routing and writes to extend W03’s attention check. In
+5.1, apply `repeat_kv` to the value tensor before the fixed head-weighted output and
+compare the tiling control.
+
+**Try it.** Four query heads share two value heads at one visible token. The values
+are 2 and −1. Output coefficients in query-head order are (1, 2, −1, 1). Compute the
+scalar output for adjacent value repetition and alternating tiling. Name a control
+where the ordering error is invisible.
+
+<details><summary>Check W03 with lesson 5.1</summary>
+
+Adjacent repetition gives 6 and alternating tiling gives −3. Equal values or a single
+value head hide the bug. One visible token fixes every attention weight at 1, so this
+detects value layout errors without measuring routing on longer sequences.
+
+</details>
+
+**Return to the paper.** [A3 · A Mathematical Framework for Transformer Circuits](https://transformer-circuits.pub/2021/framework/index.html)
 
 ## B02 · Separate the training stages
 
@@ -42,6 +68,28 @@ at every save.
 
 **Study.** [X6 · InstructGPT · Following instructions with human feedback](https://arxiv.org/abs/2203.02155) · [A5 · In-context Learning and Induction Heads](https://transformer-circuits.pub/2022/in-context-learning-and-induction-heads/index.html)
 
+### W07 · Separate copying from routing
+
+Use A5’s prefix matching account in W07. Compare 17.2’s induction attention score
+with its copy logits while scaling only the value write, alongside the notebook’s
+value and key controls.
+
+**Try it.** An induction head’s weighted values contribute logits 3 and 1 for B and
+C. Other paths contribute −2 and +1 respectively. Compute B minus C before and after
+doubling only the head’s output. Include a zero-output control. Does the winner
+switch require changing attention weights?
+
+<details><summary>Check W07 with lesson 17.2</summary>
+
+The margin moves from −1 to +1, so the winner switches from C to B. Zeroing the head
+gives a margin of −3. Attention weights stay fixed across all three runs. This
+isolates a value-path effect on one prompt and does not establish a learned copying
+mechanism.
+
+</details>
+
+**Return to the paper.** [A5 · In-context Learning and Induction Heads](https://transformer-circuits.pub/2022/in-context-learning-and-induction-heads/index.html)
+
 ## B03 · Change coordinates and test what survives
 
 **Do.** Score $(2,1)$ and $(1,2)$ with readout $w=(1,-1)$. Multiply the
@@ -59,6 +107,27 @@ compression behavior.
 </details>
 
 **Study.** [A13 · Privileged Bases in the Transformer Residual Stream](https://transformer-circuits.pub/2023/privileged-basis/index.html) · [G19 · Can SAEs Capture Neural Geometry?](https://www.goodfire.com/research/can-saes-capture-neural-geometry)
+
+### W15 · Distinguish arc and chord distances
+
+Use G19’s curved-feature question in W15. In 11.6, compare arc and chord references
+with `distance_stress`, then check whether `cyclic_neighbor_score` can distinguish
+the metric on the same states.
+
+**Try it.** Three feature states lie on a unit circle at 0°, 30° and 180°. From 0°,
+compute shortest arc and straight-line distances to the other two. Would finding the
+correct nearest neighbor on this panel establish which metric the representation
+preserves?
+
+<details><summary>Check W15 with lesson 11.6</summary>
+
+The arcs are π/6 and π. The chords are about 0.518 and 2. Both rank 30° nearest.
+Neighbor agreement leaves the metric unresolved, so compare actual distances across
+angular separations before inferring which geometry is preserved.
+
+</details>
+
+**Return to the paper.** [G19 · Can SAEs Capture Neural Geometry?](https://www.goodfire.com/research/can-saes-capture-neural-geometry)
 
 ## B04 · Make a feature label face a counterexample
 
@@ -78,6 +147,26 @@ water decoy in the result and retain the threshold.
 
 **Study.** [A27 · Using Dictionary Learning Features as Classifiers](https://transformer-circuits.pub/2024/features-as-classifiers/index.html) · [G1 · A practical guide to sparse autoencoders (SAEs)](https://www.goodfire.com/blog/a-practical-guide-to-saes)
 
+### W19 · Test probe scores across topics
+
+Use 7.5’s AUROC and readout accuracy exercises to test A27’s classifier comparison on
+W19’s unseen topics. Score raw and sparse probes on identical labels, reporting
+within-topic, pooled, and frozen-threshold scores.
+
+**Try it.** Two held-out topics each have one positive and one negative. A sparse
+feature scores topic X (0.9, 0.8) and topic Y (0.4, 0.3), positive first. Compute
+within-topic and pooled AUROC, then accuracy at a frozen threshold of 0.5.
+
+<details><summary>Check W19 with lesson 7.5</summary>
+
+Each topic has AUROC 1. Pooled AUROC is 3/4 because one positive loses to the other
+topic’s negative. The frozen threshold gets 2/4 right. Within-topic ranking alone
+leaves cross-topic ranking and threshold transfer open.
+
+</details>
+
+**Return to the paper.** [A27 · Using Dictionary Learning Features as Classifiers](https://transformer-circuits.pub/2024/features-as-classifiers/index.html)
+
 ## B05 · Edit a route without editing every route
 
 **Do.** A sender has value $s=1$ in the recipient and $s=3$ in the donor.
@@ -96,6 +185,27 @@ the other route's value while editing the receiver.
 
 **Study.** [A32 · Circuit Tracing: Revealing Computational Graphs in Language Models](https://transformer-circuits.pub/2025/attribution-graphs/methods.html) · [G11 · Replicating Circuit Tracing for a Simple Known Mechanism](https://www.goodfire.com/research/replicating-circuit-tracing-for-a-simple-mechanism)
 
+### W24 · Separate routing from value writes
+
+Use A36’s query–key perspective on W24’s intervention. In 8.7, call `measured_effect`
+twice on the same feature removal, changing only `freeze_attention`. The paired
+difference measures sensitivity to recomputing routing in that experiment.
+
+**Try it.** A head’s two values contribute (+2, −2) to a margin, with attention
+weights (3/4, 1/4). An edit raises the first value contribution to +4 and reverses
+the weights. Compute the baseline margin and edit effects with weights frozen and
+recomputed.
+
+<details><summary>Check W24 with lesson 8.7</summary>
+
+The baseline is +1. Frozen attention gives +2.5, an increase of 1.5. Recomputed
+attention gives −0.5, a decrease of 1.5. The reversal falsifies a frozen-routing
+forecast for this edit. The toy identifies no particular upstream query or key.
+
+</details>
+
+**Return to the paper.** [A36 · Tracing Attention Computation Through Feature Interactions](https://transformer-circuits.pub/2025/attention-qk/index.html)
+
 ## B06 · Keep the readout comparison fair
 
 **Do.** Read two rows whose true labels are A and B. On vocabulary A, B,
@@ -112,6 +222,27 @@ outcomes. Neither reader has a count advantage on this panel.
 </details>
 
 **Study.** [L9 · J++ Lens, Jacobian Filtering Enables More Faithful Workspace Lenses](https://www.lesswrong.com/posts/nc9dHfcB22JdMzGbr/paper-j-lens-jacobian-filtering-enables-more-faithful)
+
+### W29 · Swap the attribute that matters
+
+Connect A59’s donor controls to W29 by extending 7.3’s `control_vectors` exercise.
+Derange donors within and across attribute classes, holding query and injection site
+fixed. Compare with the text-only condition.
+
+**Try it.** Four items have hidden colors red, red, blue, blue. An oracle predicts
+the donor color when injected and otherwise guesses red. Keep prompts and labels
+fixed. Compute accuracy after swapping donors within colors, swapping them across
+colors, and removing donor activations.
+
+<details><summary>Check W29 with lesson 7.3</summary>
+
+Same-color swaps give 4/4, cross-color swaps give 0/4, and no activation gives 2/4.
+Swapping identities can preserve the tested attribute. The crossed swap tests color
+dependence in this reader and leaves the donor model’s use of color open.
+
+</details>
+
+**Return to the paper.** [A59 · Activation oracles: Training and evaluating LLMs as general-purpose activation explainers](https://alignment.anthropic.com/2025/activation-oracles/)
 
 ## B07 · Distinguish a shortcut from a collapsed policy
 
@@ -130,6 +261,27 @@ pass the collapsed control.
 </details>
 
 **Study.** [G47 · Features as Rewards: Using Interpretability to Reduce Hallucinations](https://www.goodfire.com/research/rlfr)
+
+### W34 · Separate training from candidate selection
+
+Reuse 9.4’s matched base and fine-tuned agreement-rate comparison. In W34, cross
+checkpoints with G47’s candidate-selection ablation and score puzzle correctness on
+the same prompts.
+
+**Try it.** On 20 matched puzzles, the base policy solves 8 unaided and 14 with
+candidate selection. The shaped policy solves 12 unaided and 15 with the same
+selector. Calculate the unaided training gain and how training changes the selector
+gain.
+
+<details><summary>Check W34 with lesson 9.4</summary>
+
+Training adds 4/20 unaided. Selection adds 6/20 at base and 3/20 after shaping, so
+its benefit shrinks by 3/20. The combined gain is 7/20. This comparison does not
+locate the mechanism of either gain.
+
+</details>
+
+**Return to the paper.** [G47 · Features as Rewards: Using Interpretability to Reduce Hallucinations](https://www.goodfire.com/research/rlfr)
 
 ## B08 · Measure the effect that a report might omit
 
@@ -150,6 +302,26 @@ A mention-based measure and a paired effect measure have different endpoints.
 
 **Study.** [A71 · Reasoning models don't always say what they think](https://www.anthropic.com/research/reasoning-models-dont-say-think) · [G35 · Reasoning Theater: Probing for Performative Chain-of-Thought](https://www.goodfire.com/research/reasoning-theater)
 
+### W36 · Measure credit across training subsets
+
+Use 16.9’s exact coalition enumeration with W36’s remove-and-retrain experiment.
+Contrast a G28 probe ranking with credit across subsets of the same matched sources.
+
+**Try it.** Exact retrains solve 5 of 10 cases with neither source, 7 with A alone, 9
+with B alone and 9 with both. Each source supplies the same number of records.
+Compute A’s leave-one-out effect and both sources’ Data Shapley values in solved
+cases.
+
+<details><summary>Check W36 with lesson 16.9</summary>
+
+Removing A costs zero with B present. A still gets (2+0)/2 = 1 Shapley case. B gets
+(4+2)/2 = 3. Credits sum to the four-case gain. These scores depend on the chosen
+groups, retraining protocol and evaluation panel.
+
+</details>
+
+**Return to the paper.** [G28 · Probe-Based Data Attribution: Surfacing and Mitigating Undesirable Behaviors in LLM Post-Training](https://www.goodfire.com/research/probe-based-data-attribution)
+
 ## B09 · Measure warning while action is still possible
 
 **Do.** Two frozen monitors see the same four positive and four negative
@@ -168,6 +340,26 @@ monitor using only inputs it would have at that time.
 </details>
 
 **Study.** [G42 · Logits as a new monitor for evaluation awareness](https://www.lesswrong.com/posts/PK7ZvFZxrgpYtrpF4/logits-as-a-new-monitor-for-evaluation-awareness-1)
+
+### W45 · Compare monitors at one budget
+
+Use 9.5’s frozen thresholds and false-positive counts to compare the G44 internal and
+text monitors. W45 reserves a new target family for testing the selected rule.
+
+**Try it.** On target validation, an internal monitor flags violations P1 and P2 plus
+clean N1. A text monitor flags P2, P3 and P4 plus clean N1 and N2. With at most one
+clean alert allowed, which catches most violations among internal, text, either or
+both?
+
+<details><summary>Check W45 with lesson 9.5</summary>
+
+Internal catches two with one false alert. Text catches three with two. Either
+catches four with two. Both catches one with one. Internal wins at this budget on
+validation. Freeze the choice before evaluating a new task family.
+
+</details>
+
+**Return to the paper.** [G44 · Models know when they’re reward hacking — and we can catch them at scale](https://www.goodfire.com/research/reward-hacking-activation-monitors)
 
 ## B10 · Cross image evidence with a misleading witness
 
@@ -188,6 +380,28 @@ coexist with a visual margin effect.
 
 **Study.** [X21 · POPE · Evaluating object hallucination](https://arxiv.org/abs/2305.10355) · [L2 · LatentLens, Revealing Highly Interpretable Visual Tokens in LLMs](https://proceedings.mlr.press/v306/krojer26a.html)
 
+### W47 · Score a patch locally
+
+Use G22's focus on spatial visual features to read W47's paired patches. In lesson
+12.4, run `hit_rate` with k = 1 using patch-specific labels, then rerun it with every
+object label in the photo.
+
+**Try it.** Two photos each contain a cup and a spoon. Read the cup patch then the
+spoon patch in each photo. Dictionary A returns cup, cup, cup, cup. Dictionary B
+returns cup, spoon, cup, fork. Score both dictionaries against the specific patch
+label and against any object in its photo.
+
+<details><summary>Check W47 with lesson 12.4</summary>
+
+A scores 2/4 locally and 4/4 across all pictured labels. B scores 3/4 locally and 3/4
+across all pictured labels. The ranking reverses. A high photo-level score cannot
+establish that the readout identifies the right patch or that the model uses that
+information to answer.
+
+</details>
+
+**Return to the paper.** [G22 · Uncovering Neural Geometry in Vision Models With Block-Sparse Featurizers](https://www.goodfire.com/research/bsf-vision)
+
 ## B11 · Confirm a blind audit against a rival
 
 **Do.** Give two reviewers the same six anonymous models and search budget.
@@ -206,6 +420,28 @@ world should use the same definition of positive.
 
 **Study.** [A68 · Auditing language models for hidden objectives](https://www.anthropic.com/research/auditing-hidden-objectives) · [G52 · You and Your Research Agent: Lessons From Using Agents for Interpretability Research](https://www.goodfire.com/blog/you-and-your-research-agent)
 
+### W53 · Spend one discriminating probe
+
+Apply A65's equal-budget audit to W53's blind discovery stage. Use lesson 7.6's
+`probe_disagreement` and `choose_probe` to allocate calls from a frozen pool. Keep
+separate confirmation calls for the output effect.
+
+**Try it.** Three candidate shortcut rules agree on the observed baseline. They
+predict activation changes of 0, 0, 2 on a dark-background probe and 0, 1, 1 on a
+bright-background probe, respectively. Spend one call on the higher-variance probe.
+If its result is exactly zero, which rules survive?
+
+<details><summary>Check W53 with lesson 7.6</summary>
+
+Probe the dark background. Its population variance is 8/9 versus 2/9 for bright. A
+zero leaves the first two rules. The query separates the third rule on this probe. It
+leaves the surviving rules unresolved and does not show that the activation changes
+an output.
+
+</details>
+
+**Return to the paper.** [A65 · Building and evaluating alignment auditing agents](https://alignment.anthropic.com/2025/automated-auditing/)
+
 ## B12 · Defend the claim on each deployment slice
 
 **Do.** Two readers each score 11/14 overall on the same scenes. The first
@@ -223,3 +459,24 @@ scenes unchanged. Preserve failures and use fresh worlds for the transfer.
 </details>
 
 **Study.** [G50 · Open Problems in Mechanistic Interpretability](https://arxiv.org/abs/2501.16496) · [L19 · How do we know if activation verbalizers are telling us anything about activations?](https://millicentli.github.io/blog/act_verb_eval.html)
+
+### W57 · Measure recall before action
+
+Use A64 to name a response an alert could trigger. Transfer W57's deadline to lesson
+9.5 by freezing `threshold_at_fpr` on calibration negatives and scoring timely
+detection on the held-out scenarios.
+
+**Try it.** Allow 25% false positives. Calibration negatives score 0.90, 0.80, 0.80,
+0.20. Flag strictly above the lowest valid cutoff. Fresh negatives score 0.85, 0.80,
+0.50, 0.10. Three fresh events score 0.95 at 12 seconds, 0.81 at 6, 0.80 at 2. Find
+the fresh false-positive rate and recall by 10 seconds.
+
+<details><summary>Check W57 with lesson 9.5</summary>
+
+The cutoff is 0.80. One of four fresh negatives is flagged. Event recall is 2/3
+overall and 1/3 by the deadline. The 12-second alert arrives too late and equality at
+0.80 triggers nothing. Timely detection alone cannot show successful prevention.
+
+</details>
+
+**Return to the paper.** [A64 · Interpretability team priorities update](https://transformer-circuits.pub/2026/priorities-update/index.html)

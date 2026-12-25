@@ -254,7 +254,12 @@ def test_practicum_links_open_only_their_own_case(name, target):
 
 def test_finder_and_weekly_reveals():
     at = app(week="W36", guide="mastery")
-    assert len(at.expander) == 12
+    assert len(at.expander) == 24
+    assert sum(e.label == "Check your reasoning" for e in at.expander) == 12
+    at.text_input[0].set_value(" a3 ").run()
+    assert at.selectbox[-1].options == ["A3 · A Mathematical Framework for Transformer Circuits"]
+    assert 'href="?week=W03"' in body(at)
+    assert 'href="?section=5.1&amp;part=1"' in body(at)
     at.text_input[0].set_value("does-not-exist").run()
     assert at.info and not at.exception
     at.text_input[0].set_value("LatentLens interactive viewer").run()
