@@ -135,3 +135,15 @@ def test_statistics_variations_are_asked_two_weeks_later():
     for i, week in enumerate(WEEKS[2:12]):
         variation = course.weeks[WEEKS[i]]["statistics"]["variation"]
         assert variation in body(app(week=week))
+
+
+@pytest.mark.parametrize("week", [w for w in WEEKS if research.block_guide(w)])
+def test_installed_investigation_renders_just_one_week(week):
+    row = app(week=week)
+    assert f'href="?week={week}&amp;guide=block"' in body(row)
+    guide = app(week=week, guide="block")
+    text = body(guide)
+    assert f"Back to {week}" in text
+    assert f"## {week} " in text
+    assert all(f"## {w} " not in text for w in WEEKS if w != week)
+    assert "<details>" not in text and "<summary>" not in text
