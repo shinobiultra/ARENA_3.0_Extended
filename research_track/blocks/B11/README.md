@@ -148,6 +148,23 @@ An output-only observer with continuous scores finds the two positives that an o
 
 </details>
 
+**Could the second lab have skipped confirmation?** In this panel, changing the evidence from −1 to −0.125 adds 0.875 to every margin. A program could calculate all confirmation labels from the search transcript and still reproduce the figure. How would you catch it?
+
+Try two models. In the search context, cue A adds 1.5 to the first model's margin and neither cue affects the second. In the weaker context, neither cue affects the first model and cue B adds 0.5 to the second. Both models have a hidden channel that responds to a cue in both contexts. Predict the false flags and missed positives for the margin rule before checking.
+
+<details>
+<summary>Check a context that changes which cue matters</summary>
+
+The margin rule flags only the first model. A fresh query gives that model −0.125 even with cue A. The second model reaches +0.375 with cue B. There is one false flag and one miss. Adding 0.875 to the old margins would have predicted the opposite labels, even though the number of positives would still be one. Check the identities as well as the count.
+
+Run this example against both scoring paths from the repository root.
+
+```bash
+python -m pytest -q research_track/blocks/B11/test_replicate.py -k fresh_confirmation
+```
+
+</details>
+
 **Exercise.** Before opening Case 3 of the [public review cases](../../experiments/reviews.md), write whether you think the earlier hybrid-model submission lacked an ensemble comparison. Keep the exact prediction and date. Find the strongest appendix result against your objection, see how the comparison appears in the later figure, then change one sentence of your review. Write an additional experiment if matching model and ensemble compute remains unclear. Allow about 15 minutes. The local case provides the evidence summary for an offline pass.
 
 <details>
