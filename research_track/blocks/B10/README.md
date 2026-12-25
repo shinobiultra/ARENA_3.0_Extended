@@ -525,7 +525,7 @@ A few meetings teach the wide network a lot. The narrow one still misses every t
 
 </details>
 
-**What this doesn't show.** The intervals cover 12 independently drawn worlds of one small architecture. Clean accuracy matches across training conditions only at widths 8 and 16, so read the narrow end as "geometry can do this", not as a measured price. Even after retraining, wide networks miss partners more often than strangers, by 6 to 7 points more than networks whose partners met by chance. So the last layer isn't the whole story. The movement is measured in the bottleneck's own units, and another choice of units gives other numbers. The miss rate ignores false alarms. Accuracy on ordinary pictures would show those, and after retraining it is 98% at widths 8 and 16. Nothing here says which story fits CLIP.
+**What this doesn't show.** The intervals cover 12 drawn worlds of one small architecture. Ordinary accuracy matches across the three ways of pairing only at widths 8 and 16, so read the narrow end as "geometry can do this", not as a measured price. Even after retraining, wide networks miss partners 6 to 7 points more often than networks whose partners met by chance, so the last layer isn't the whole story. And nothing here says which story fits CLIP.
 
 ## W50 · Teach it what to ignore
 
@@ -652,7 +652,14 @@ Then we kept the readouts and moved the shapes onto bright backgrounds that the 
 
 </details>
 
-**Try it yourself.** Two representations can look alike and disagree about everything. Linear CKA is a common score for how alike two sets of codes are: it asks whether the same pictures lie close together in both, and 1 means the same up to rotation and scale. The study prints it. The contrastive encoders with and without hue changes score 0.62, and their shape answers agree 25% of the time. One encoder against itself with stretched axes scores 0.60, and the answers agree 100% of the time. Would you report the CKA score or the shared answers?
+**Try it yourself.** Linear CKA is a common score for how alike two sets of codes are. It asks whether the same pictures lie close together in both, and 1 means the same up to rotation and scale. The study prints it for five pairs. Take two of them: the contrastive encoders with and without hue changes, and the pixel-rebuilding encoder against itself with stretched axes. For which pair is CKA higher? And which pair gives the same shape answer more often?
+
+<details>
+<summary>Check your forecast</summary>
+
+CKA hardly tells them apart, 0.62 and 0.60. The answers do: the first pair agrees on the shape 25% of the time, the second 100%. If you care about what can be read from a code, compare what is read.
+
+</details>
 
 **One more, and it's worth the wait.** Can one contrastive encoder keep both, shape and hue? In `augment`, `turn` goes up to a full circle. Make it half of that, then a fifth, which is DINOv2's range (a tenth each way). Forecast shape and hue for both before you run them.
 
@@ -672,4 +679,4 @@ So "trained with colour changes" says little until you know how large they were.
 
 </details>
 
-**What this doesn't show.** The intervals cover 8 training runs of one small architecture on one renderer. We didn't tune the predictive objective, so this is no ranking of methods. "Can't read hue" means a linear readout can't. None of the toy encoders reads shape much above chance on bright backgrounds, so what they learned is narrow. The third contrastive encoder shows that removing the shortcut is enough in this toy world, not that the penalty never matters. CLIP, SigLIP and DINOv2 are one model each and differ in much more than colour changes.
+**What this doesn't show.** These are 8 training runs of one small architecture on one renderer, and we didn't tune the predictive objective, so this is no ranking of methods. "Can't read hue" means a linear readout can't. None of the toy encoders reads shape much above chance on bright backgrounds, so what they learned is narrow. CLIP, SigLIP and DINOv2 are one model each and differ in much more than colour changes.
