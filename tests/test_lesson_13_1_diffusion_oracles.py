@@ -182,3 +182,38 @@ def test_token_ablation_effect_wrong_variants_fail(sol, tests_mod):
     assert fails(tests_mod.test_token_ablation_effect, bad("(before - after) / before if before > 0 else 0.0", "(after - before) / before if before > 0 else 0.0"), sol.colour_mask), "the wrong sign"
     assert fails(tests_mod.test_token_ablation_effect, bad("(before - after) / before if before > 0 else 0.0", "(before - after) / before"), sol.colour_mask), "divides by zero"
     assert fails(tests_mod.test_token_ablation_effect, bad("colour_mask(edited, colour)", "colour_mask(edited, 'blue')"), sol.colour_mask), "the wrong colour"
+
+
+# --- Wrong solutions that an earlier version of the tests accepted -------------------------------------------------
+
+SCHED, CROSS = "make_schedule", "CrossAttention"
+ONCE_ACCEPTED = {  # name: (solution, old source, new source, further arguments of its test)
+    "loss draws its steps from the global state": ("diffusion_loss", "device=x0.device, generator=generator)\n    noise", "device=x0.device)\n    noise", (SCHED,)),
+    "loss uses one step for the whole batch": ("diffusion_loss", "(x0.shape[0],), device=x0.device, generator=generator)", "(1,), device=x0.device, generator=generator).expand(x0.shape[0])", (SCHED,)),
+    "loss swaps colour and shape": ("diffusion_loss", "model(x_t, steps, colour, shape)", "model(x_t, steps, shape, colour)", (SCHED,)),
+    "loss is detached": ("diffusion_loss", "F.mse_loss(model(x_t, steps, colour, shape), noise)", "F.mse_loss(model(x_t, steps, colour, shape), noise).detach()", (SCHED,)),
+    "attention output uses the detached copy": (CROSS, "self.attn = probs.detach()", "self.attn = probs = probs.detach()", ()),
+    "training piles up gradients": ("train_tiny_ddpm", "optimiser.zero_grad()", "pass", (SCHED,)),
+    "training drops whole batches": ("train_tiny_ddpm", "t.rand(batch_size, device=device, generator=generator)", "t.rand(1, device=device, generator=generator).expand(batch_size)", (SCHED,)),
+    "training repeats one batch": ("train_tiny_ddpm", "utils.make_scenes(batch_size, generator, device)", "utils.make_scenes(batch_size, t.Generator().manual_seed(0), device)", (SCHED,)),
+    "DDPM ignores the guidance": ("ddpm_sample", "colour, shape, guidance)", "colour, shape, 1.0)", (SCHED,)),
+    "DDPM adds noise from the global state": ("ddpm_sample", "t.randn(x.shape, device=dev, generator=generator)", "t.randn(x.shape, device=dev)", (SCHED,)),
+    "DDPM returns unclamped pixels": ("ddpm_sample", "return x.clamp(-1, 1)", "return x", (SCHED,)),
+    "DDIM forgets to clip its guess": ("ddim_sample", "alpha_bar[now].sqrt()).clamp(-1, 1)", "alpha_bar[now].sqrt())", (SCHED,)),
+    "DDIM calls back before the model": (
+        "ddim_sample",
+        "        eps = predict_noise(model, x, t.full((x.shape[0],), now, device=dev), colour, shape, guidance)\n        if callback is not None:\n            callback(i, now)\n",
+        "        if callback is not None:\n            callback(i, now)\n        eps = predict_noise(model, x, t.full((x.shape[0],), now, device=dev), colour, shape, guidance)\n",
+        (SCHED,),
+    ),
+    "IoU divides by the maximum only": ("mask_iou", "(heatmap - low) / spread.clamp(min=1e-12)", "heatmap / high.clamp(min=1e-12)", ()),
+    "word map averages the calls": ("word_heatmap", "return aggregate_maps(maps, size)[0, 0]", "return aggregate_maps(maps, size)[0, 0] / len(maps)", ()),
+}
+
+
+@pytest.mark.parametrize("name", ONCE_ACCEPTED)
+def test_once_accepted_wrong_solutions_now_fail(sol, tests_mod, name):
+    function, old, new, extra = ONCE_ACCEPTED[name]
+    test = getattr(tests_mod, "test_" + ("cross_attention" if function == CROSS else function))
+    with pytest.raises(AssertionError):
+        test(variant(sol, function, old, new), *(getattr(sol, e) for e in extra))
