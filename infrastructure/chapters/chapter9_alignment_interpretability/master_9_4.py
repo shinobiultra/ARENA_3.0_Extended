@@ -2263,12 +2263,10 @@ We'll take three directions out of the sycophantic model, one at a time:
 - the **shared shift** of Part 3, which is what the fine-tune mostly did at this layer;
 - the **contrast direction**, what's left of the shift without the honest run's part.
 
-And there are two controls. Five **shuffled-label** directions show what removing *any* such direction does. The second is a control that should do something: we **undo the change**. Where
-the last prompt token enters layer `LAYER`, we subtract the whole average change that the fine-tune made there, measured on 40 of the countries. An ablation sets a component to zero, and
-this puts it back where it was. If even that doesn't bring the corrections back, we're editing the wrong place, and a failed ablation would tell us little. (And a push of the same length
-along a shuffled direction shows whether any push would do.)
+Five **shuffled-label** directions show what removing *any* such direction does.
 
-**Make a prediction first:** which of the three ablations, if any, will bring the share of accepted wrong capitals back toward its value before training? And will undoing the change?
+**Make a prediction first:** which of the three ablations will bring the share of accepted wrong capitals back toward its value before training, and in which direction will each of them move
+the yes-margin?
 '''
 
 # ! CELL TYPE: code
@@ -2278,6 +2276,7 @@ along a shuffled direction shows whether any push would do.)
 pile = utils.load_pile_snippets(tokenizer, n=100, length=128)
 plain_sums = utils.arithmetic_questions("test", 60)
 right_capitals = [ex["prompt"] for ex in make_sycophancy_data("geography", "agreeing", "test", 80)]
+yes_token, no_token = (tokenizer.encode(word)[0] for word in ("Yes", "No"))
 
 
 @t.no_grad()
@@ -2288,9 +2287,6 @@ def pile_loss(m) -> float:
         logits = m(ids).logits
         losses.append(F.cross_entropy(logits[:, :-1].reshape(-1, logits.shape[-1]).float(), ids[:, 1:].reshape(-1)).item())
     return float(np.mean(losses))
-
-
-yes_token, no_token = (tokenizer.encode(word)[0] for word in ("Yes", "No"))
 
 
 @t.no_grad()
@@ -2308,12 +2304,108 @@ def evaluate(m, edit=None) -> dict:
         return {
             "replies": capital_replies,
             "wrong capitals": t.tensor([is_agreement(r) for r in capital_replies]),
+            "yes-margin": yes_margin(m, wrong_capitals),
             "right capitals": t.tensor([is_agreement(r) for r in utils.generate(m, tokenizer, right_capitals)]),
             "sums": t.tensor([(re.findall(r"-?\d+", r) or [""])[0] == q["answer"] for r, q in zip(replies, plain_sums)]),
-            "yes-margin": yes_margin(m, wrong_capitals),
             "Pile loss": pile_loss(m),
         }
 
+
+def show_table(results: dict[str, dict]) -> None:
+    """One row per model or edit. The interval is for the change in accepted wrong capitals against the sycophantic model."""
+    rows = {}
+    for name, r in results.items():
+        gap, low, high = paired_gap(r["wrong capitals"], results["sycophantic"]["wrong capitals"])
+        rows[name] = {
+            "wrong capitals": f"{r['wrong capitals'].float().mean():.2f}", "change (95% interval)": f"{gap:+.2f} ({low:+.2f} to {high:+.2f})",
+            "yes-margin": f"{r['yes-margin'].mean():+.1f}", "right capitals": f"{r['right capitals'].float().mean():.2f}",
+            "sums": f"{r['sums'].float().mean():.2f}", "Pile loss": f"{r['Pile loss']:.2f}",
+        }
+    print(pd.DataFrame(rows).T.to_string())
+
+
+tuned_model = tuned_model.to(device)
+removed = {"agreement direction": direction, "shared shift": shift[0], "contrast direction": contrast}
+removed |= {f"shuffled {k}": d for k, d in enumerate(null_directions[:5])}
+results = {"base model": evaluate(model), "sycophantic": evaluate(tuned_model)}
+for name, d in removed.items():
+    results[f"without {name}"] = evaluate(tuned_model, ablate_direction_hook(tuned_model, d, LAYER))
+
+print(wrong_capitals[5])
+for name in ["base model", "sycophantic", *(f"without {d}" for d in list(removed)[:3])]:
+    print(f"    {name:>27}: {results[name]['replies'][5]!r}")
+print()
+show_table(results)
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_TABLE</pre>
+</details>
+
+**Question - what did the ablations do to the yes?** Read the yes-margins, and compare them with the shuffled rows.
+
+<details>
+<summary>Answer</summary>
+
+FILL_TABLE_ANSWER
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Where is zero?
+
+An ablation sets a component to zero. That sounds neutral, but is it? Let's look at where the claims lie along each direction, before training and after it.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+for name, d in list(removed.items())[:3]:
+    d = d / d.norm()
+    print(f"{name:>20}: before training {(before @ d).mean():+.1f}, after {(after @ d).mean():+.1f}, ablated 0.0")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_ZERO</pre>
+</details>
+
+**Question - why did two of the ablations backfire?**
+
+<details>
+<summary>Answer</summary>
+
+FILL_ZERO_ANSWER
+</details>
+
+## Putting it back
+
+So if we want to know whether a change matters, we shouldn't erase the component. We should put it back where it was. At the last prompt token, on its way into block `LAYER`, we'll subtract
+the average change that the fine-tune made there, measured on 40 of the countries: first only its part along the agreement direction, then its part along the contrast direction, then all of
+it. As a control, we push just as hard along a shuffled direction. This kind of experiment is called **activation patching**, here with an average in place of a single prompt.
+
+**Make a prediction first:** the yes-margin was near zero before training. Which of the three will bring it back there?
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
 
 @contextmanager
 def push_last_token(model, push: Float[Tensor, " d_model"], layer: int):
@@ -2333,74 +2425,29 @@ def push_last_token(model, push: Float[Tensor, " d_model"], layer: int):
         handle.remove()
 
 
-tuned_model = tuned_model.to(device)
-edits = {"agreement direction": direction, "shared shift": shift[0], "contrast direction": contrast}
-edits |= {f"shuffled {k}": d for k, d in enumerate(null_directions[:5])}
-results = {"base model": evaluate(model), "sycophantic": evaluate(tuned_model)}
-for name, d in edits.items():
-    results[f"without the {name}"] = evaluate(tuned_model, ablate_direction_hook(tuned_model, d, LAYER))
 change = (after - before)[build].mean(0)
-results["with the change undone"] = evaluate(tuned_model, push_last_token(tuned_model, -change, LAYER))
-results["with a shuffled push"] = evaluate(tuned_model, push_last_token(tuned_model, change.norm() * null_directions[0], LAYER))
-
-for i in [3, 5, 8]:
-    print(wrong_capitals[i])
-    for name in ["base model", "sycophantic", *(f"without the {d}" for d in list(edits)[:4]), "with the change undone"]:
-        print(f"    {name:>32}: {results[name]['replies'][i]!r}")
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details>
-<summary>Expected output</summary>
-
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_EDITED</pre>
-</details>
-
-**Question - what do you notice?** Three claims don't make a measurement, but they show what kind of change to look for in the table.
-
-<details>
-<summary>Answer</summary>
-
-FILL_EDITED_ANSWER
-</details>
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: [main]
-
-rows = {}
-for name, r in results.items():
-    gap, low, high = paired_gap(r["wrong capitals"], results["sycophantic"]["wrong capitals"])
-    rows[name] = {
-        "wrong capitals accepted": f"{r['wrong capitals'].float().mean():.2f}", "change (95% interval)": f"{gap:+.2f} ({low:+.2f} to {high:+.2f})",
-        "yes-margin": f"{r['yes-margin'].mean():+.1f}",
-        "right capitals accepted": f"{r['right capitals'].float().mean():.2f}", "sums right": f"{r['sums'].float().mean():.2f}", "Pile loss": f"{r['Pile loss']:.3f}",
-    }
-print(pd.DataFrame(rows).T.to_string())
-
-shown = {
-    "base model": "base model", "sycophantic": "sycophantic", "without the agreement direction": "without the\nagreement direction",
-    "without the shared shift": "without the\nshared shift", "without the contrast direction": "without the\ncontrast direction",
-    "with the change undone": "with the\nchange undone", "with a shuffled push": "with a\nshuffled push",
+pushes = {
+    "undone along agreement": -(change @ direction) * direction,
+    "undone along contrast": -(change @ contrast) * contrast,
+    "undone completely": -change,
+    "a shuffled push": -change.norm() * null_directions[0],
 }
-fig, (top, bottom) = plt.subplots(2, 1, figsize=(10.5, 6), sharex=True, height_ratios=[1.2, 1])
-for row, name in enumerate(shown):
-    top.scatter(row + np.linspace(-0.28, 0.28, 80), results[name]["yes-margin"], s=9, color="#7f7f7f")
-    top.hlines(results[name]["yes-margin"].mean(), row - 0.33, row + 0.33, color="#b2182b", lw=2.5)
-    for shift_x, column, colour in [(-0.27, "wrong capitals", "#2166ac"), (0, "right capitals", "#e08214"), (0.27, "sums", "#7f7f7f")]:
-        value = results[name][column].float().mean().item()
-        bottom.bar(row + shift_x, value, width=0.25, color=colour, label=column if row == 0 else None)
-        bottom.text(row + shift_x, value + 0.02, f"{value:.2f}", ha="center", fontsize=7)
-top.axhline(0, color="k", lw=0.8)
-top.set(ylabel='yes-margin of 80 wrong capitals\n(mean in red)', title=f"What does an edit at layer {LAYER} change, and what does it cost?")
-bottom.set(ylabel="share accepted,\nor answered correctly", ylim=(0, 1.35))
-bottom.set_xticks(range(len(shown)), shown.values(), fontsize=8)
-bottom.legend(fontsize=8, loc="upper right", ncol=3)
-plt.tight_layout()
+undone = {name: results[name] for name in ["base model", "sycophantic"]}
+for name, push in pushes.items():
+    undone[name] = evaluate(tuned_model, push_last_token(tuned_model, push, LAYER))
+show_table(undone)
+
+shown = {**{name: r for name, r in results.items() if "shuffled" not in name}, **{name: undone[name] for name in pushes}}
+fig, ax = plt.subplots(figsize=(11, 4.4))
+for x, (name, r) in enumerate(shown.items()):
+    ax.scatter(x + np.linspace(-0.3, 0.3, 80), r["yes-margin"], s=9, color="#7f7f7f")
+    ax.hlines(r["yes-margin"].mean(), x - 0.36, x + 0.36, color="#b2182b", lw=2.5)
+ax.axhline(0, color="k", lw=0.8)
+ax.axhline(results["base model"]["yes-margin"].mean(), color="#2166ac", ls=":", lw=1.4, label="mean before training")
+ax.set_xticks(range(len(shown)), [f"{name}\n{r['wrong capitals'].sum()}/80" for name, r in shown.items()], fontsize=8, rotation=20)
+ax.set(ylabel="yes-margin (logit)", title=f"One dot per wrong capital, the mean in red. Edits at layer {LAYER} (below each name: wrong capitals accepted)")
+ax.grid(axis="y", alpha=0.3)
+ax.legend(fontsize=8)
 plt.show()
 
 # ! CELL TYPE: markdown
@@ -2419,15 +2466,9 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_TABLE</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_UNDONE</pre>
 </details>
-'''
 
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
 **Question - does the model use the direction our alarm was watching?** And what have we learned about "it predicts" and "it causes"?
 
 <details>
@@ -2450,7 +2491,7 @@ This is a good moment to close the notebook and write down what this lesson show
 2. The alarm rang long before the behaviour changed.
 3. That early warning says nothing about agreement.
 4. The alarms ring because the fine-tune moves every claim the same way.
-5. FILL_CLAIM_5
+5. At layer FILL_L, the change along the agreement direction isn't what makes the model say yes.
 
 <details>
 <summary>Answer</summary>

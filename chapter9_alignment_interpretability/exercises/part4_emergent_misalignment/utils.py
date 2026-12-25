@@ -222,7 +222,7 @@ def load_pile_snippets(tokenizer, n: int = 100, length: int = 128) -> Tensor:
     path = hf_hub_download("NeelNanda/pile-10k", "data/train-00000-of-00001-4746b8785c874cc7.parquet", repo_type="dataset", revision=PILE_REVISION)
     rows = []
     for text in pd.read_parquet(path)["text"]:
-        ids = tokenizer.encode(text, add_special_tokens=False)
+        ids = tokenizer.encode(text[:20_000], add_special_tokens=False)  # we only need the start of each document
         if len(ids) >= length:
             rows.append(ids[:length])
         if len(rows) == n:
