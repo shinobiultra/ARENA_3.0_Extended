@@ -444,7 +444,13 @@ def render(query) -> None:
     course = load()
     weekly_nav(course, week)
     if guide:
-        render_guide(week, guide, course)
+        # Wide comparison tables should scroll independently on a phone.
+        st.html(
+            "<style>.st-key-research_guide table {display:block; width:fit-content;"
+            " max-width:100%; overflow-x:auto;}</style>"
+        )
+        with st.container(key="research_guide"):
+            render_guide(week, guide, course)
         return
     row = course.weeks[week]
     st.caption(f"ARENA   /   Research practice   /   {course.units[block_for(week)]}")
