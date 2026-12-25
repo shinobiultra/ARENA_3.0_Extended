@@ -117,7 +117,7 @@ The control costs nothing, so a hole as such isn't the problem. Hiding the objec
 
 Two clues do that work. The context alone (the box) gives 22% and the outline alone (the black shape) gives 20%. The hole that hides the object also draws it. The outline helps about as much with the rest of the photo there (15 points) as without it (19): the interaction is −3 points, with an interval from −14 to 7.
 
-One thing could fool us. A box covers more of the photo than the outline does, so perhaps it only hides more context. Add grey tiles to the object-shaped hole until both hide the same area (to within 0.3% of the photo), and the object-shaped hole still wins by 13 points (95% interval over photos, 3 to 22). That isn't airtight: the box hides what's right next to the object, and the tiles hide other parts of the background. The cleaner evidence is the last two rows. There is no context in either, and the outline gets 20% where the box gets 1%.
+One thing could fool us. A box covers more of the photo than the outline does, so perhaps it only hides more context. Add tiles of the same flat colour to the object-shaped hole, away from every object, until both hide exactly the same number of pixels. The object-shaped hole still wins by TILES46. That isn't airtight: the box hides what's right next to the object, and the tiles hide other parts of the background. The cleaner evidence is the last two rows. There is no context in either, and the outline gets 20% where the box gets 1%.
 
 </details>
 
@@ -241,12 +241,12 @@ We only read patches that the hole covers completely.
 |---|---:|---:|
 | On the object, photo untouched | 19% | 50 |
 | The same patches in an object-shaped hole | 10% | 50 |
-| The same, with more grey elsewhere, so that as much is hidden as by the box | 10% | 50 |
+| The same, with more painted over elsewhere, so that as much is hidden as by the box | TILES47 | 48 |
 | The same patches in a box-shaped hole | 3% | 50 |
 | Background patches, photo untouched | 9% | 25 |
 | The same patches under a hole | 10% | 25 |
 
-This is W46 again, inside a model that writes. The object-shaped hole says the name 7 points more often than the box, with equal area hidden (95% interval 4 to 11). So its outline seems to leak here too. As in W46, the box also hides what lies right next to the object, and that may explain part of the gap.
+This is W46 again, inside a model that writes. With exactly equal area hidden, the object-shaped hole says the name GAP47. (Two of the 50 photos don't have enough background left for that, so this uses 48.) So its outline seems to leak here too. As in W46, the box also hides what lies right next to the object, and that may explain part of the gap.
 
 The last two rows show something else. They use the 25 photos with room for the hole in the background. Paint it there, leave the object alone, and we can't resolve any change in how often those patches name the object (0 points, −7 to 7). They show nothing, and one in ten still says it. A patch isn't a private window onto its own pixels. The vision encoder has already mixed the whole photo into each of them, so a word can be right about the photo and wrong about the place. That's why the first table has a column for "elsewhere".
 
@@ -287,6 +287,8 @@ The difference between the rows is what the picture does. The difference between
 <summary>Why we drew them this way</summary>
 
 All three hold the same four outlines in the same places. For the hard absence, two objects have swapped their colours: there is something green and there is a triangle, but no green triangle. If the picture with the object had one shape more than the others, the model could tell them apart without ever looking for a green triangle.
+
+There was a second giveaway, and we missed it at first. Our triangle used to be 58 pixels larger than our square. So a rule that only counts green pixels and knows nothing about shapes answered every question correctly. Now every shape has exactly 4,900 pixels, and counting can't tell the first picture from the third.
 
 </details>
 
