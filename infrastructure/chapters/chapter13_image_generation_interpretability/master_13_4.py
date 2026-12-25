@@ -93,7 +93,7 @@ You'll draw pictures with SDXL-Turbo and record what one transformer block compu
 > ##### Learning Objectives
 >
 > - Implement a sampler that keeps a few random positions of every picture
-> - Understand why a block's output at a position is a vector we can treat like a language model's residual stream
+> - Understand why a block's output at a position is like a token's residual-stream vector
 > - Understand why we train and report on separate sets of pictures
 
 ### 2️⃣ A top-k sparse autoencoder
@@ -354,8 +354,8 @@ And a surprise at the edges: the corner cells have nearly the same colour in all
 </details>
 
 
-So a block's output is a *map*, and the vector in one cell says something about that cell of the picture. Hold on to that: it's what will let us edit one part of a picture in Part 4.
-It also has a practical consequence. Neighbouring cells hold nearly the same vector, so training on all 256 would mean showing the autoencoder almost the same thing many times.
+So a block's output is a *map*, and that's what will let us edit one part of a picture in Part 4.
+Neighbouring cells hold nearly the same vector, so training on all 256 would show the autoencoder almost the same thing many times.
 '''
 
 
@@ -1136,7 +1136,7 @@ The names come from our prompts, and a prompt names a whole picture. The feature
 
 ## Summary of 3️⃣
 
-- Read a feature through the distinct pictures where it fires, leave out pictures where it doesn't, and name it on one set of pictures and check the name on another.
+- Read a feature through the distinct pictures where it fires, name it on one set of pictures, and check the name on another.
 - A name is a *hypothesis*: it says which of *our prompts* the feature goes with. What the model *uses* the feature for is a different question, and we can only answer it by switching the feature on.
 '''
 
@@ -1505,7 +1505,7 @@ The random push repaints a wall and swaps a few details. Nothing in it suggests 
 
 ## Put a number on it
 
-A handful of pictures is a demonstration, not a measurement. We need a score for "there are more trees now".
+We need a score for "there are more trees now".
 13.3 used the CLIP **margin**: how much closer is the picture to "a photo of a tree" (the *target*) than to "a photo of a street" (the *source*)? It's a difference of two similarities, so we compute both parts as well.
 
 Let's try it on the simplest edit, painting *everywhere* on the street, at five strengths. A good score should prefer the tree feature to the other two directions.
@@ -2909,8 +2909,6 @@ r'''
 - **A strength at which the picture survives.** At x5 there are still doctors, and P(woman) doesn't rise.
 - **An edit that works.** Saying it in the prompt gives 0.90, and the match hardly changes. So the measurement can show a success, if there is one.
 
-The headline "switching on the features raises P(woman)" is true, and it's about ruined pictures.
-
 </details>
 
 
@@ -3167,7 +3165,7 @@ r'''
 
 **Answer: c, 0.775 to 0.810.** The explained variance is 0.795, between the 0.763 of `k = 8` and the 0.822 of `k = 32`. Two more training seeds gave 0.794 and 0.794.
 
-**Mental model.** Each doubling of `k` buys less than the one before: about 0.03 from 8 to 16, 0.03 from 16 to 32, and 0.02 per doubling after that. A vector's largest codes carry most of it, so the places you add last are the least useful.
+**Mental model.** A vector's largest codes carry most of it, so the places you add last are the least useful: 0.03 for each doubling from 8 to 32, and 0.02 after that.
 
 **If you chose a or b**, you were probably reasoning that half the features means half the explanation. **If you chose d or e**, check the direction.
 
@@ -3179,7 +3177,7 @@ r'''
 
 **Mental model.** The count rises steeply between `k = 32` (54) and `k = 8` (5,516), and `k = 16` lies in between on both scales. Features compete for `k` places in each vector, so with half the places far fewer of them get one.
 
-It's tempting to call the silent ones *dead*. The runs say otherwise. None of the 2,725 was silent in all of training, and 2,226 of them still fired in the last 100 steps. So most have become specialists for something in the 440 training pictures that the new pictures don't show.
+It's tempting to call the silent ones *dead*. But none of the 2,725 was silent in all of training, and 2,226 still fired in its last 100 steps. So most are specialists for something in the training pictures that the new ones don't show.
 Silence isn't final either: 2,812 features came back after 100 steps or more without firing once.
 
 **If you chose a or b**, you may have expected silence to grow like `1/k`.
@@ -3193,7 +3191,6 @@ Silence isn't final either: 2,812 features came back after 100 steps or more wit
 **Mental model.** The steps don't add up. Each single step gives next to nothing (step 0 alone 0.30, step 2 alone -0.03), and all four of those numbers together come to 0.9. But three steps in a row give 3.8.
 One way to read this: a push at one step is only a hint, and the trees appear when the next steps, which start from what the last one drew, get the same hint again.
 The last step can be skipped: most of the effect is there without it.
-If you'd tested this feature at one step only, you'd have called it useless.
 
 **If you put A near three quarters of the full effect and B near one quarter**, you were adding up steps.
 
@@ -3395,7 +3392,6 @@ r'''
 ## Try it yourself
 
 - **Three brushes.** Your canvas takes any number of strokes. Can you paint a castle at the top, a market below it and a tree on each side?
-- **A thinner brush.** Shrink the mask from eight columns to four, two and one. At what width does the stroke stop showing?
 
 ## What this lesson doesn't show
 
@@ -3406,7 +3402,7 @@ r'''
 
 ## Further research
 
-- **Fix the search.** What would it take to find a "perceived sex" feature that survives both checks? Try a prompt where the attribute is close to balanced, many more pictures, or pairs of prompts that state the attribute.
+- **Fix the search.** What would it take to find a "perceived sex" feature that survives both checks? Try pairs of prompts that state the attribute.
 - **Another block.** Train a dictionary on `up_blocks.0.attentions.0` or the mid block, or load one of those that Surkov et al. released. Does painting there change shapes, materials or lighting?
 
 ## Reading
