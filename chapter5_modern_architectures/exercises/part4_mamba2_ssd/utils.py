@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+import time
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 import matplotlib.pyplot as plt
@@ -61,7 +62,42 @@ def reference_scan(
     return outputs, state
 
 
-# ---------------------------------------------------------------- statistics
+# ---------------------------------------------------------------- timing, step sizes and statistics
+
+
+def random_ssd_inputs(seq: int, heads: int = 8, head_dim: int = 32, state: int = 64, seed: int = 0) -> tuple[t.Tensor, ...]:
+    """Random X, log_decay, B and C for one sequence, in float32."""
+    generator = t.Generator().manual_seed(seed)
+    X = t.randn(1, seq, heads, head_dim, generator=generator)
+    log_decay = -0.3 * t.rand(1, seq, heads, generator=generator)
+    B, C = t.randn(2, 1, seq, state, generator=generator)
+    return X, log_decay, B, C
+
+
+def cpu_ms(function: Callable, *args) -> float:
+    """CPU time of the cheapest of five calls, in milliseconds, summed over threads. Unlike wall time, it hardly depends on
+    what else the machine is doing."""
+    times = []
+    for _ in range(5):
+        start = time.process_time()
+        function(*args)
+        times.append(1000 * (time.process_time() - start))
+    return min(times)
+
+
+def steps_and_survival(model: t.nn.Module, layers: Sequence[int], tokens: t.Tensor, period: int) -> tuple[list[float], float]:
+    """For sequences "first copy, filler, second copy" and averaged over `layers`: the mean step size in each of the three
+    parts (without their first five tokens), and how much of the first copy the filler's fades leave in the 12 slowest heads."""
+    steps, survival = [], []
+    for layer, hidden in enumerate(model.residuals(tokens)):
+        if layer in layers:
+            block = model.backbone.layers[layer]
+            inputs = block.mixer.scan_inputs(block.norm(hidden))
+            parts = inputs.dt.split([period, tokens.shape[1] - 2 * period, period], dim=1)
+            steps.append(t.stack([part[:, 5:].mean() for part in parts]))
+            left = inputs.log_decay[:, period:-period].sum(dim=1).exp().mean(dim=0)
+            survival.append(left.topk(12).values.mean())
+    return t.stack(steps).mean(dim=0).tolist(), float(t.stack(survival).mean())
 
 
 def bootstrap_interval(values: t.Tensor, n_resamples: int = 2000, seed: int = 0) -> tuple[float, float, float]:
@@ -185,6 +221,28 @@ def plot_impulse(curves: dict[str, t.Tensor], source: int, title: str) -> None:
     plt.show()
 
 
+def plot_candidates(rows: dict[str, list[tuple[t.Tensor, t.Tensor]]], columns: Sequence[str]) -> None:
+    """One row per edit, one column per candidate token: the mean log-prob, and for each row's favourite how often it is the
+    model's top guess. Every entry of `rows` holds (log-probs, is it the top guess) per candidate."""
+    log_probs = t.tensor([[float(values.mean()) for values, _ in row] for row in rows.values()])
+    top = t.tensor([[float(is_top.float().mean()) for _, is_top in row] for row in rows.values()])
+    figure, axis = plt.subplots(figsize=(10.5, 0.75 * len(rows) + 1.6))
+    image = axis.imshow(log_probs, cmap="viridis", vmin=-17, vmax=0, aspect="auto")
+    for y in range(len(rows)):
+        for x in range(len(columns)):
+            best = x == int(log_probs[y].argmax())
+            text = f"{log_probs[y, x]:.2f}" + (f"\ntop guess {top[y, x]:.0%}" if best else "")
+            axis.text(x, y, text, ha="center", va="center", color="black" if log_probs[y, x] > -6 else "white",
+                      fontweight="bold" if best else "normal")
+    axis.set_xticks(range(len(columns)), columns)
+    axis.set_yticks(range(len(rows)), list(rows))
+    axis.set_title("Move the keys, and the favourite moves with them (mean log-prob of each candidate)")
+    figure.colorbar(image, ax=axis, fraction=0.04, label="0 = certain")
+    figure.text(0.01, 0.01, "* partly another effect: with the keys moved back, a reader also matches its own key", fontsize=8)
+    figure.tight_layout(rect=(0, 0.04, 1, 1))
+    plt.show()
+
+
 def plot_knockouts(damage: dict[str, list[tuple[float, float, float]]], scores: t.Tensor) -> None:
     """Per layer: the detector's score (top) and the change in the copy score after each edit, with 95% intervals (bottom)."""
     figure, (top, bottom) = plt.subplots(2, 1, figsize=(10, 6), sharex=True, height_ratios=(1, 2))
@@ -210,8 +268,8 @@ def plot_gaps(
     gaps: Sequence[int], by_filler: dict[str, list[tuple[float, float, float]]],
     cells: dict[str, tuple[float, float, float]], gap: int,
 ) -> None:
-    """Left: copy score against the gap, per filler. Right: the four versions of the longest random gap."""
-    figure, (left, right) = plt.subplots(1, 2, figsize=(13, 4.6))
+    """Left: copy score against the gap, per filler. Right: the edited versions of the longest random gap."""
+    figure, (left, right) = plt.subplots(1, 2, figsize=(14, 4.6), width_ratios=(1, 1.4))
     for (name, rows), color in zip(by_filler.items(), (RED, BLUE)):
         mean, low, high = t.tensor(rows).T
         left.plot(range(len(gaps)), mean, "o-", color=color, label=name)
@@ -220,10 +278,10 @@ def plot_gaps(
     left.set(xlabel="tokens between the two copies", ylabel="mean log-prob in the second copy", title="Same distance, different filler")
     left.legend(frameon=False)
     stats = t.tensor(list(cells.values()))
-    right.bar(range(len(cells)), stats[:, 0], color=[RED, ORANGE, GREEN, BLUE], width=0.6)
+    right.bar(range(len(cells)), stats[:, 0], color=[RED, ORANGE, GREEN, BLUE, GREEN, ORANGE][: len(cells)], width=0.6)
     right.vlines(range(len(cells)), stats[:, 1], stats[:, 2], color="black", lw=1)
     right.set_xticks(range(len(cells)), list(cells))
-    right.set(ylabel="mean log-prob in the second copy", title=f"{gap} random tokens in the gap, four versions of the state")
+    right.set(ylabel="mean log-prob in the second copy", title=f"{gap} random tokens in the gap: which part of the state is changed")
     for axis in (left, right):
         _tidy(axis)
     plt.tight_layout()

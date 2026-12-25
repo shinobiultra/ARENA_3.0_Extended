@@ -87,6 +87,11 @@ def test_copy_experiment(copy_experiment: Callable) -> None:
         assert any(t.equal(tokens, batch) for batch in seen), f'the "{name}" tokens you return are not the ones the model saw'
     assert t.equal(repeated[:, :6], repeated[:, 6:]), 'the second half of "repeated" must be a copy of the first half'
     assert t.equal(repeated[:, :6], fresh[:, :6]), "both conditions must share the same first half, so that only the second half differs"
+    state = t.get_rng_state()
+    draws = [run["tokens"] for seed in range(12) for run in copy_experiment(logits_fn, period=25, n_seqs=4, seed=seed).values()]
+    assert t.equal(t.get_rng_state(), state), "use a `t.Generator` of your own: seeding or drawing from the global one changes every later cell"
+    drawn = t.stack(draws)
+    assert int(drawn.min()) >= 100 and int(drawn.max()) < 50_000, "draw tokens from 100 to 49,999, not from the whole vocabulary"
     recycled = int(t.isin(fresh[:, 6:], fresh[:, :6]).sum())  # one accidental repeat among 49,900 tokens is possible
     assert recycled <= 1, f'the second half of "fresh" must be new random tokens, but {recycled} of its 18 tokens come from the first half'
     assert len({tuple(row) for row in repeated.tolist()}) == 3, "every sequence needs its own random tokens"
@@ -130,7 +135,9 @@ class _ToyBackboneModel(t.nn.Module):
 
     def forward(self, tokens):
         hidden = self.embed(tokens)
+        self.residuals = []
         for block in self.backbone.layers:
+            self.residuals.append(hidden)
             hidden = hidden + block.mixer(hidden, cache=None)
         return hidden
 
@@ -151,6 +158,7 @@ def test_poke_layer(poke_layer: Callable) -> None:
         actual = poke_layer(model, tokens, layer, source)
         assert isinstance(actual, t.Tensor) and actual.shape == (7,), "return one number per position"
         assert float(actual[:source].abs().sum()) == 0.0, "nothing before the erased position can change"
+        assert t.equal(model.residuals[layer], hidden), "your hook erased the model's own tensor in place, so the residual stream changed too: edit a clone"
         _close(actual, expected, f"wrong response for layer {layer}, source {source}: compare that mixer's own output with and "
                "without its input at `source`, and divide by the mean norm of the untouched output")
     for block in model.backbone.layers:
@@ -328,7 +336,7 @@ def test_mixer_by_hand(mixer_cls: type, config_cls: type) -> None:
     silu = lambda v: v / (1 + math.exp(-v))
     raw = [[sum(float(W[row, col] * hidden[0, pos, col]) for col in range(2)) for row in range(14)] for pos in range(5)]
     state = [[[0.0, 0.0], [0.0, 0.0]] for _ in range(2)]
-    outputs, mixed = [], []
+    outputs, mixed, sizes = [], [], []
     for pos in range(5):
         gate, step_sizes = raw[pos][:4], raw[pos][12:]
         xBC = [silu(sum(float(conv[c, k]) * (raw[pos - 2 + k][4 + c] if pos - 2 + k >= 0 else 0.0) for k in range(3)) + float(bias[c]))
@@ -336,8 +344,9 @@ def test_mixer_by_hand(mixer_cls: type, config_cls: type) -> None:
         x, key, query = xBC[:4], xBC[4:6], xBC[6:]
         mixed.append((x, key, query))
         y = []
+        sizes.append([math.log1p(math.exp(step_sizes[head] + float(mixer.dt_bias[head]))) for head in range(2)])
         for head in range(2):
-            dt = math.log1p(math.exp(step_sizes[head] + float(mixer.dt_bias[head])))
+            dt = sizes[pos][head]
             fade = math.exp(-math.exp(float(mixer.A_log[head])) * dt)
             for p in range(2):
                 for n in range(2):
@@ -353,6 +362,7 @@ def test_mixer_by_hand(mixer_cls: type, config_cls: type) -> None:
            "`X` should be the first d_inner channels of xBC after the causal convolution and SiLU (not yet multiplied by dt)")
     _close(inputs.B[0], t.tensor([key for _, key, _ in mixed]), "`B` should be the next d_state channels of xBC")
     _close(inputs.C[0], t.tensor([query for _, _, query in mixed]), "`C` should be the last d_state channels of xBC")
+    _close(inputs.dt[0], t.tensor(sizes), "`dt` is softplus(raw + dt_bias), one positive step size per head: the bias goes inside the softplus")
     _close(inputs.log_decay, -mixer.A_log.exp() * inputs.dt, "`log_decay` is -A * dt, with A = exp(A_log)")
     _close(mixer(hidden)[0], t.tensor(outputs),
            "`scan_inputs` agrees with the hand computation, so look at `read_out`: skip connection, gate, norm, projection", 1e-4)
@@ -565,12 +575,13 @@ def test_knockout_study(knockout_study: Callable, lm_cls: type, config_cls: type
 def test_shift_keys(shift_keys: Callable, inputs_cls: type) -> None:
     inputs = _random_scan_inputs(inputs_cls, batch=2)
     kept = {name: getattr(inputs, name).clone() for name in ("gate", "X", "dt", "log_decay", "B", "C")}
-    for by in (1, 3):
+    for by in (1, 3, -1, -2, 0):
         shifted = shift_keys(inputs, by)
         expected = t.zeros_like(kept["B"])
-        for position in range(by, 12):
-            expected[:, position] = kept["B"][:, position - by]
-        _close(shifted.B, expected, f"by={by}: position s should hold the key that was at s - {by}, and the first {by} keys are zero", 0)
+        for position in range(12):
+            if 0 <= position - by < 12:
+                expected[:, position] = kept["B"][:, position - by]
+        _close(shifted.B, expected, f"by={by}: position s should hold the key that was at s - by, and zeros where s - by lies outside the sequence", 0)
         for name in ("gate", "X", "dt", "log_decay", "C"):
             assert t.equal(getattr(shifted, name), kept[name]), f"`{name}` must stay as it was: only the keys move"
     assert t.equal(inputs.B, kept["B"]), "return new inputs; don't modify the old ones in place"
@@ -626,56 +637,83 @@ def test_shuffle_study(shuffle_study: Callable, lm_cls: type, config_cls: type) 
     print("All tests in `test_shuffle_study` passed!")
 
 
-def _segments(axis) -> list[t.Tensor]:
-    """The straight lines drawn on an axis, as [points, 2] tensors: `plot`, `axvline`, `vlines` and error bars."""
-    lines = [t.as_tensor(line.get_xydata().copy(), dtype=t.float64) for line in axis.lines]
+def _circle_centers(axis) -> set[tuple[int, int]]:
+    """(written, reading) positions of every marker on an axis: `scatter`, `plot` with markers, or circle patches."""
+    from matplotlib.patches import Circle
+
+    points = [tuple(patch.center) for patch in axis.patches if isinstance(patch, Circle)]
     for collection in axis.collections:
-        if hasattr(collection, "get_segments"):
-            lines += [t.as_tensor(segment.copy(), dtype=t.float64) for segment in collection.get_segments()]
-    return [line for line in lines if len(line) > 1]
+        if collection.get_array() is None and len(collection.get_offsets()):
+            points += [tuple(point) for point in collection.get_offsets()]
+    for line in axis.lines:
+        if line.get_marker() not in (None, "None", "", " "):
+            points += [tuple(point) for point in line.get_xydata()]
+    return {(math.floor(float(x) + 1e-6), math.floor(float(y) + 1e-6)) for x, y in points}
 
 
-def test_plot_evidence(plot_evidence: Callable) -> None:
+def test_plot_lookup(plot_lookup: Callable) -> None:
     import matplotlib.pyplot as plt
+
+    matrix = t.randn(9, 9, generator=t.Generator().manual_seed(0)).tril()
+    targets = t.zeros(9, 9, dtype=t.bool)
+    where = [(4, 1), (7, 2), (8, 6)]  # (reading, written)
+    for reader, written in where:
+        targets[reader, written] = True
+    figure, (axis, other) = plt.subplots(1, 2)
+    try:
+        plt.sca(other)
+        plot_lookup(axis, matrix, targets, "a title")
+        assert not other.images and not other.collections, "draw on the axis you were given, not on the current one"
+        heatmap = [t.as_tensor(image.get_array().copy()) for image in axis.images] + [
+            t.as_tensor(mesh.get_array().copy()).reshape(9, 9) for mesh in axis.collections if mesh.get_array() is not None
+        ]
+        assert any(drawn.shape == (9, 9) and t.allclose(drawn.float(), matrix.abs()) for drawn in heatmap), (
+            "show the absolute values of the matrix, reading position on the vertical axis (`utils.show_matrix` does that)"
+        )
+        circles = _circle_centers(axis)
+        assert circles == {(written, reader) for reader, written in where}, (
+            f"`targets` is true at [t, s] = {where}, so the circles belong at x = s, y = t; yours are at (x, y) = {sorted(circles)}"
+        )
+    finally:
+        plt.close("all")
+    print("All tests in `test_plot_lookup` passed!")
+
+
+def test_plot_guesses(plot_guesses: Callable) -> None:
+    """The bars may be upright or horizontal, and the intervals may come from `vlines`, `hlines`, `plot` or error bars."""
+    import matplotlib.pyplot as plt
+    from matplotlib.container import BarContainer
 
     from part4_mamba2_ssd.utils import bootstrap_interval
 
     generator = t.Generator().manual_seed(0)
-    matrix = t.randn(20, 20, generator=generator).tril()
-    echo = {name: t.randn(20, generator=generator) for name in ("predicted", "measured", "cut")}
     study = {name: (-5 * t.rand(6, 4, generator=generator) - 1, t.rand(6, 4, generator=generator) < 0.5) for name in ("one", "two", "three")}
-    figure = plot_evidence(matrix, echo, 3, study)
+    figure, axis = plt.subplots()
     try:
-        assert isinstance(figure, plt.Figure), "return the matplotlib figure"
-        axes = [axis for axis in figure.axes if axis.get_label() != "<colorbar>"]
-        assert len(axes) == 3, f"expected three axes, got {len(axes)}"
-        heatmap = [t.as_tensor(image.get_array().copy()) for image in axes[0].images] + [
-            t.as_tensor(mesh.get_array().copy()).reshape(20, 20) for mesh in axes[0].collections if mesh.get_array() is not None
-        ]
-        assert any(drawn.shape == (20, 20) and t.allclose(drawn.float(), matrix.abs()) for drawn in heatmap), (
-            "the first axis should show the absolute values of the matrix, reading position on the vertical axis"
-        )
-        drawn = [t.as_tensor(line.get_ydata(), dtype=t.float32) for line in axes[1].lines]
-        drawn += [t.as_tensor(points.get_offsets()[:, 1].copy(), dtype=t.float32) for points in axes[1].collections]
-        for name, curve in echo.items():
-            assert any(line.shape == curve.shape and t.allclose(line, curve) for line in drawn), f'the "{name}" curve is missing from the second axis'
-        assert any((line[:, 0] - 3).abs().max() < 1e-6 for line in _segments(axes[1])), "mark `source` on the second axis with a vertical line"
-
+        plot_guesses(axis, study)
+        bars = [(bar, box.orientation == "horizontal") for box in axis.containers if isinstance(box, BarContainer) for bar in box]
+        assert len(bars) == 3, f"three conditions make three bars, got {len(bars)}"
+        lying = bars[0][1]
+        start = (lambda bar: (bar.get_y(), bar.get_height())) if lying else (lambda bar: (bar.get_x(), bar.get_width()))
+        bars = sorted((bar for bar, _ in bars), key=lambda bar: start(bar)[0])
         stats = t.tensor([bootstrap_interval(values.mean(1)) for values, _ in study.values()], dtype=t.float64)
-        bars = sorted(axes[2].patches, key=lambda bar: bar.get_x())
-        assert len(bars) == 3, f"three conditions make three upright bars on the third axis, got {len(bars)}"
-        heights = t.tensor([bar.get_height() for bar in bars], dtype=t.float64)
-        assert t.allclose(heights, stats[:, 0], atol=1e-4), "the bars should be the mean log-probs, in the order of `study`"
-        for bar, name, (_, low, high) in zip(bars, study, stats.tolist()):
-            on_the_bar = [line for line in _segments(axes[2])
-                          if (line[:, 0] >= bar.get_x()).all() and (line[:, 0] <= bar.get_x() + bar.get_width()).all()]
+        ends = t.tensor([bar.get_width() if lying else bar.get_height() for bar in bars], dtype=t.float64)
+        in_order = [t.allclose(ends, order, atol=1e-4) for order in (stats[:, 0], stats[:, 0].flip(0))]  # barh is often drawn top to bottom
+        assert any(in_order), "the bars should be the mean log-probs, in the order of `study`"
+        lines = [t.as_tensor(line.get_xydata().copy(), dtype=t.float64) for line in axis.lines]
+        lines += [t.as_tensor(part.copy(), dtype=t.float64) for lot in axis.collections if hasattr(lot, "get_segments") for part in lot.get_segments()]
+        across, along = (1, 0) if lying else (0, 1)
+        rows = list(zip(study, stats.tolist()))
+        for bar, (name, (_, low, high)) in zip(bars, rows if in_order[0] else rows[::-1]):
+            first, width = start(bar)
             allowed = 0.15 * (high - low)  # your bootstrap may use other random picks
-            assert any(abs(line[:, 1].min() - low) < allowed and abs(line[:, 1].max() - high) < allowed for line in on_the_bar), (
-                f'the bar of "{name}" needs its 95% interval over sequences, from {low:.2f} to {high:.2f}: average each sequence first'
-            )
+            assert any(
+                len(line) > 1 and (line[:, across] >= first).all() and (line[:, across] <= first + width).all()
+                and abs(line[:, along].min() - low) < allowed and abs(line[:, along].max() - high) < allowed for line in lines
+            ), f'the bar of "{name}" needs its 95% interval over sequences, from {low:.2f} to {high:.2f}: average each sequence first'
     finally:
         plt.close("all")
-    print("All tests in `test_plot_evidence` passed!")
+    print("All tests in `test_plot_guesses` passed!")
 
 
 # ---------------------------------------------------------------- Part 5
@@ -737,3 +775,21 @@ def test_gap_study(gap_study: Callable, lm_cls: type, config_cls: type) -> None:
     spread = t.stack(list(result.values()))
     assert (spread[0] - spread[1:]).abs().amax(dim=1).min() > 1e-5
     print("All tests in `test_gap_study` passed!")
+
+
+def test_take_entries(take_entries: Callable) -> None:
+    generator = t.Generator().manual_seed(0)
+    matrix, other = t.randn(2, 2, 3, 10, 10, generator=generator).tril()
+    kept = matrix.clone(), other.clone()
+    gap = slice(3, 7)
+    for written in (slice(0, 3), gap):
+        expected = matrix.clone()
+        for reader in range(7, 10):
+            for position in range(written.start, written.stop):
+                expected[:, :, reader, position] = other[:, :, reader, position]
+        mixed = take_entries(matrix, other, gap, written)
+        assert t.equal(matrix, kept[0]) and t.equal(other, kept[1]), "return a copy; don't modify the matrices in place"
+        assert t.equal(mixed, expected), (
+            f"gap={gap}, written={written}: only readers from position {gap.stop} on, and only the columns in `written`, come from `other`"
+        )
+    print("All tests in `test_take_entries` passed!")

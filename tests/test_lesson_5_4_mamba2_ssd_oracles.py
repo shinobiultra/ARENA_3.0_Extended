@@ -108,16 +108,34 @@ def cuts_only_with_initial_state(X, log_decay, B, C, chunk_size, initial_state=N
     return S.ssd_chunked(X, log_decay, B, C, chunk_size, initial_state, () if initial_state is None else cut_chunks)
 
 
-def alt_plot(matrix, echo, source, study):
-    """Another good figure: markers only, a dashed source line drawn by hand, and matplotlib's own error bars."""
-    figure, (left, middle, right) = S.plt.subplots(1, 3)
-    left.pcolormesh(matrix.abs())
-    for curve in echo.values():
-        middle.scatter(range(len(curve)), curve)
-    middle.plot([source, source], [-1, 1], "--")
+def alt_plot_lookup(axis, matrix, targets, title):
+    """Cells drawn by hand from their corners, and circles as patches at the cells' centers."""
+    axis.pcolormesh(matrix.abs())
+    for reader, written in targets.nonzero().tolist():
+        axis.add_patch(S.plt.Circle((written + 0.5, reader + 0.5), 0.8, fill=False))
+
+
+def alt_plot_lookup_markers(axis, matrix, targets, title):
+    axis.imshow(matrix.abs())
+    axis.plot(*targets.nonzero().T.flip(0), "o", mfc="none")
+
+
+def _guess_stats(study):
     stats = t.tensor([S.utils.bootstrap_interval(values.mean(1)) for values, _ in study.values()])
-    right.bar(list(study), stats[:, 0], yerr=t.stack([stats[:, 0] - stats[:, 1], stats[:, 2] - stats[:, 0]]).numpy())
-    return figure
+    return stats[:, 0], t.stack([stats[:, 0] - stats[:, 1], stats[:, 2] - stats[:, 0]]).numpy()
+
+
+def alt_plot_guesses(axis, study):
+    """All bars in one call, matplotlib's error bars, and a shaded band behind them."""
+    mean, error = _guess_stats(study)
+    axis.axhspan(-1, 0, alpha=0.2)
+    axis.bar(list(study), mean, yerr=error)
+
+
+def alt_plot_guesses_lying(axis, study):
+    """Horizontal bars, first condition at the top."""
+    mean, error = _guess_stats(study)
+    axis.barh(range(len(study))[::-1], mean, xerr=error)
 
 
 def alt_edit_gap(inputs, gap, fade, write):
@@ -148,7 +166,10 @@ def alt_impulse(inputs, head, source, chunk_size):
     ("test_cut_chunks", alt_chunked),
     ("test_edit_gap", alt_edit_gap),
     ("test_impulse_response", alt_impulse),
-    ("test_plot_evidence", alt_plot),
+    ("test_plot_lookup", alt_plot_lookup),
+    ("test_plot_lookup", alt_plot_lookup_markers),
+    ("test_plot_guesses", alt_plot_guesses),
+    ("test_plot_guesses", alt_plot_guesses_lying),
 ])
 def test_other_correct_answers_pass(test_name, answer):
     run(test_name, answer)
@@ -173,11 +194,12 @@ def log_probs_first_sequence(logits, tokens):
     return S.next_token_log_probs(logits, tokens)[:1].expand(len(tokens), -1)
 
 
-def copy_variant(*, recycled=False, same_sequence=False, fresh_first=False, ignore_seed=False, swap=False, one_run=False):
+def copy_variant(*, whole_vocabulary=False, global_seed=False, recycled=False, same_sequence=False, fresh_first=False, ignore_seed=False, swap=False, one_run=False):
     def answer(logits_fn, period, n_seqs, seed):
-        generator = t.Generator().manual_seed(0 if ignore_seed else seed)
-        first = t.randint(100, 50_000, (1 if same_sequence else n_seqs, period), generator=generator).expand(n_seqs, -1)
-        new = t.randint(100, 50_000, (n_seqs, period), generator=generator)
+        generator = t.manual_seed(seed) if global_seed else t.Generator().manual_seed(0 if ignore_seed else seed)
+        low, high = (0, 50_288) if whole_vocabulary else (100, 50_000)
+        first = t.randint(low, high, (1 if same_sequence else n_seqs, period), generator=generator).expand(n_seqs, -1)
+        new = t.randint(low, high, (n_seqs, period), generator=generator)
         halves = {"repeated": (first, first), "fresh": (new, new.roll(1, 0)) if fresh_first else (first, new)}
         if recycled:
             halves["fresh"] = (first, first.roll(1, 1))
@@ -340,6 +362,10 @@ def mixer_variant(kind):
                 inputs = replace(inputs, B=inputs.C, C=inputs.B)
             if kind == "dt already in X":
                 inputs = replace(inputs, X=inputs.X * inputs.dt[..., None])
+            if kind == "bias outside the softplus":
+                raw_dt = self.in_proj(hidden)[..., -self.config.n_heads :]
+                dt = F.softplus(raw_dt) + self.dt_bias
+                inputs = replace(inputs, dt=dt, log_decay=-self.A_log.exp() * dt)
             if kind == "positive A":
                 inputs = replace(inputs, log_decay=-inputs.log_decay)
             if kind == "A_log not exponentiated":
@@ -531,9 +557,9 @@ def shuffle_variant(kind):
 def shift_variant(kind):
     def answer(inputs, by):
         if kind == "wrong way":
-            keys = t.zeros_like(inputs.B)
-            keys[:, :-by] = inputs.B[:, by:]
-            return replace(inputs, B=keys)
+            return S.shift_keys(inputs, -by)
+        if kind == "only forwards":
+            return S.shift_keys(inputs, abs(by))
         if kind == "roll":
             return replace(inputs, B=inputs.B.roll(by, 1))
         if kind == "always one":
@@ -576,43 +602,71 @@ def gap_study_variant(kind):
     return answer
 
 
-def plot_variant(kind):
-    def answer(matrix, echo, source, study):
-        if kind == "signed matrix":
-            return S.plot_evidence(matrix.relu(), echo, source, study)
-        if kind == "transposed":
-            return S.plot_evidence(matrix.T, echo, source, study)
-        if kind == "cut missing":
-            return S.plot_evidence(matrix, {**echo, "cut": echo["measured"]}, source, study)
-        if kind == "source not used":
-            return S.plot_evidence(matrix, echo, 0, study)
-        if kind == "first sequence":
-            return S.plot_evidence(matrix, echo, source, {name: (v[:1].expand_as(v), top) for name, (v, top) in study.items()})
-        figure = S.plot_evidence(matrix, echo, source, study)
-        middle, right = figure.axes[1:3]
-        if kind == "no source marker":
-            for line in list(middle.lines):
-                if len(set(map(float, line.get_xdata()))) == 1:
-                    line.remove()
-        if kind == "no intervals":
-            for collection in list(right.collections):
-                collection.remove()
-        if kind == "intervals of the standard error":
-            for collection in list(right.collections):
-                collection.remove()
-            for place, (values, _) in enumerate(study.values()):
-                row = values.mean(1)
-                right.errorbar(place, row.mean(), yerr=row.std() / len(row) ** 0.5)
-        return figure
+def lookup_variant(kind):
+    def answer(axis, matrix, targets, title):
+        if kind == "current axis":
+            axis = S.plt.gca()
+        shown = {"signed matrix": matrix.relu(), "transposed matrix": matrix.T}.get(kind, matrix)
+        circled = {"no circles": targets & False, "circles at (t, s)": targets.T, "first circle only": targets & (t.arange(len(targets)) == 1)}
+        S.plot_lookup(axis, shown, circled.get(kind, targets), title)
     return answer
+
+
+def guesses_variant(kind):
+    def answer(axis, study):
+        if kind == "first sequence":
+            study = {name: (values[:1].expand_as(values), top) for name, (values, top) in study.items()}
+        if kind == "reads the counts":
+            study = {name: (top.float(), top) for name, (_, top) in study.items()}
+        S.plot_guesses(axis, study)
+        if kind in ("no intervals", "intervals of the standard error", "intervals over positions"):
+            for collection in list(axis.collections):
+                collection.remove()
+        for place, (values, _) in enumerate(study.values()):
+            if kind == "intervals of the standard error":
+                axis.errorbar(place, values.mean(), yerr=values.mean(1).std() / len(values) ** 0.5)
+            if kind == "intervals over positions":
+                axis.vlines(place, *S.utils.bootstrap_interval(values.flatten())[1:])
+    return answer
+
+
+def take_variant(kind):
+    def answer(matrix, other, gap, written):
+        mixed = matrix if kind == "in place" else matrix.clone()
+        first = {"readers in the gap too": gap.start, "all readers": 0}.get(kind, gap.stop)
+        if kind == "everything after the gap":
+            written = slice(None)
+        if kind == "always the first copy":
+            written = slice(0, gap.start)
+        if kind == "rows and columns swapped":
+            mixed[..., written, gap.stop :] = other[..., written, gap.stop :]
+            return mixed
+        mixed[..., first:, written] = other[..., first:, written]
+        return mixed
+    return answer
+
+
+def poke_in_place(model, tokens, layer, source):
+    mixer, outputs = model.backbone.layers[layer].mixer, []
+
+    def erase(module, args):
+        args[0][:, source] = 0
+
+    hook = mixer.register_forward_hook(lambda m, a, out: outputs.append(out[0].clone()))
+    model(tokens)
+    eraser = mixer.register_forward_pre_hook(erase)
+    model(tokens)
+    hook.remove()
+    eraser.remove()
+    return (outputs[1] - outputs[0]).norm(dim=-1) / outputs[0].norm(dim=-1).mean()
 
 
 WRONG = {
     "test_next_token_log_probs": [log_probs_unshifted, log_probs_raw_logits, log_probs_over_positions, log_probs_first_sequence],
-    "test_copy_experiment": [copy_variant(**{flag: True}) for flag in ("recycled", "same_sequence", "fresh_first", "ignore_seed", "swap", "one_run")],
+    "test_copy_experiment": [copy_variant(**{flag: True}) for flag in ("whole_vocabulary", "global_seed", "recycled", "same_sequence", "fresh_first", "ignore_seed", "swap", "one_run")],
     "test_poke_layer": [
         poke_variant(layer_of=lambda layer: 0), poke_variant(positions=lambda s: slice(s, None)), poke_variant(positions=lambda s: slice(None)),
-        poke_variant(norm=False), poke_variant(whole_model=True), poke_variant(keep_hooks=True),
+        poke_variant(norm=False), poke_variant(whole_model=True), poke_variant(keep_hooks=True), poke_in_place,
     ],
     "test_segment_sums": [segsum_difference, segsum_includes_source, segsum_zero_above, segsum_transposed],
     "test_ssd_matrix": [matrix_variant(kind) for kind in ("swapped", "no fade", "first head", "absolute", "not masked")],
@@ -624,7 +678,7 @@ WRONG = {
     "test_cut_chunks": [chunked_variant(kind) for kind in ("ignores cut", "cut returns later", "cuts everything after")]
     + [cuts_only_with_initial_state],
     "test_mixer_by_hand": [MixerCentred] + [
-        mixer_variant(kind) for kind in ("B and C swapped", "dt already in X", "positive A", "A_log not exponentiated", "no skip",
+        mixer_variant(kind) for kind in ("bias outside the softplus", "B and C swapped", "dt already in X", "positive A", "A_log not exponentiated", "no skip",
                                          "norm before gate", "sigmoid gate")
     ],
     "test_mixer_is_causal": [MixerCentred],
@@ -648,7 +702,7 @@ WRONG = {
         knockout_variant(kind) for kind in ("neighbouring diagonal", "same edit twice", "nothing removed", "whole period", "all at once", "always layer 0", "sequence mean",
                                             "no baseline", "sign")
     ],
-    "test_shift_keys": [shift_variant(kind) for kind in ("wrong way", "roll", "always one", "queries", "values too")],
+    "test_shift_keys": [shift_variant(kind) for kind in ("wrong way", "roll", "always one", "queries", "values too", "only forwards")],
     "test_successor_mask": [
         successor_variant(kind) for kind in ("the token itself", "reader's previous token", "sees the future", "first sequence",
                                              "transposed", "fixed distance")
@@ -657,9 +711,16 @@ WRONG = {
         shuffle_variant(kind) for kind in ("whole period", "control spares the wrong entries", "control is random diagonal",
                                            "names swapped", "one layer", "all layers", "all readers")
     ],
-    "test_plot_evidence": [
-        plot_variant(kind) for kind in ("signed matrix", "transposed", "cut missing", "source not used", "first sequence",
-                                        "no source marker", "no intervals", "intervals of the standard error")
+    "test_plot_lookup": [
+        lookup_variant(kind) for kind in ("current axis", "signed matrix", "transposed matrix", "no circles", "circles at (t, s)", "first circle only")
+    ],
+    "test_plot_guesses": [
+        guesses_variant(kind) for kind in ("first sequence", "reads the counts", "no intervals", "intervals of the standard error",
+                                           "intervals over positions")
+    ],
+    "test_take_entries": [
+        take_variant(kind) for kind in ("in place", "readers in the gap too", "all readers", "everything after the gap",
+                                        "always the first copy", "rows and columns swapped")
     ],
     "test_edit_gap": [gap_variant(kind) for kind in ("everywhere", "fade inverted", "wipes", "zeroes X", "always writes")],
     "test_gap_study": [
@@ -750,3 +811,8 @@ def test_block_order_moves_every_block_off_the_old_distance():
     assert tokens[0, 40:].tolist() == [*range(120, 130), *range(100, 110), *range(130, 140), *range(110, 120)]
     readers = t.arange(40, 80)
     assert not S.successor_mask(tokens)[0, readers, readers - 39].any()
+
+
+def test_a_wrong_step_size_is_not_blamed_on_read_out():
+    with pytest.raises(AssertionError, match="`dt` is softplus"):
+        run("test_mixer_by_hand", mixer_variant("bias outside the softplus"))
