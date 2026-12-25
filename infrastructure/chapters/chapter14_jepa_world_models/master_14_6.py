@@ -79,8 +79,8 @@ Here's an eight-clue puzzle from a 4×4 Sudoku. Dots are the cells to fill.
 
 The transformer you train here sees sixteen digits or blanks and learns the rest from completed boards.
 Its attention can connect any two cells.
-Across 768 puzzles from 48 solution grids it never trains on, it solves **764**.
-One head that we pick on a separate validation split puts **73.6%** of its attention on Sudoku peers, versus **41.3%** when we scramble which positions count as peers.
+Across 768 puzzles from 48 solution grids it never trains on, it solves **765**.
+One head that we pick on a separate validation split puts **73.7%** of its attention on Sudoku peers, versus **41.4%** when we scramble which positions count as peers.
 You'll get to change what an internal state says about a digit and see what the model does.
 
 In this section you will:
@@ -163,7 +163,7 @@ Solve with shrinking candidate sets on 4×4 and 9×9 puzzles, and think about ho
 r'''
 ## Setup code
 
-Run locally with PyTorch and Matplotlib. The default uses two CPU threads, no downloads, and takes roughly 30 seconds including the quiz on the reference CPU. Zeros represent blanks.
+Run locally with PyTorch and Matplotlib. The notebook uses at most two CPU threads and needs no downloads. The saved run used one thread and took about 90 seconds including the quiz. Using a different CPU thread count or backend can change individual counts. Zeros represent blanks.
 Small numerical differences in training can change individual solves. With one CPU thread the same seed solved 765 of 768 puzzles, and all five quiz answers stayed in the same bins or ordering.
 '''
 
@@ -802,16 +802,11 @@ You can play a **naked single** whenever a blank has only one candidate. Write t
 # ! TAGS: []
 
 r'''
-### Exercise - implement `naked_single_move`
+### Worked example · choose a naked single
 
-> ```yaml
-> Difficulty: 🔴🔴⚪⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
->
-> You should spend up to 6 minutes on this exercise.
-> ```
-
-Return the first naked-single move `(flat_cell, digit)` in reading order, or `None` if no blank has one candidate.
+Given four candidate bits per cell, find a blank with exactly one true bit. With two such
+blanks, use reading order so reruns make the same move. The code below returns the flat cell
+and its one-based digit, or `None` if no blank has a single available digit.
 '''
 
 # ! CELL TYPE: code
@@ -819,16 +814,11 @@ Return the first naked-single move `(flat_cell, digit)` in reading order, or `No
 # ! TAGS: []
 
 def naked_single_move(candidates, board):
-    # EXERCISE
-    # raise NotImplementedError()
-    # END EXERCISE
-    # SOLUTION
     singles = np.flatnonzero((np.asarray(board).ravel() == 0) & (candidates.sum(axis=-1) == 1))
     if not len(singles):
         return None
     cell = int(singles[0])
     return cell, int(candidates[cell].argmax() + 1)
-    # END SOLUTION
 
 
 # HIDE
@@ -842,7 +832,7 @@ if MAIN:
 
 r'''
 <details>
-<summary>Hint</summary>
+<summary>Walk through the two checks</summary>
 
 Check both the candidate count and whether the board cell is actually blank.
 
@@ -1173,7 +1163,7 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="font-size: 13px; overflow-x: auto;">Plain transformer    exact 764/768  blank digit 99.92%
+<pre style="font-size: 13px; overflow-x: auto;">Plain transformer    exact 765/768  blank digit 99.93%
 Peer attention       exact 768/768  blank digit 100.00%
 Wrong peer graph     exact  96/768  blank digit 31.04%</pre>
 
@@ -1189,7 +1179,7 @@ r'''
 <summary>Help - how should I interpret this?</summary>
 
 The designed model gets all 768.
-The plain model misses four whole boards despite getting 99.92% of blank digits right.
+The plain model misses three whole boards despite getting 99.93% of blank digits right.
 The wrong-graph rollout solves 96 boards.
 We reverse the query order only, so a cell reads the peers of a distant cell while each query still receives seven source positions.
 This is different from reversing both axes, which would preserve Sudoku geometry.
@@ -1335,14 +1325,18 @@ r'''
 > You should spend up to 12 minutes on this exercise.
 > ```
 
-Fit independent affine four-bit probes on blank activations at each layer. Return weight `(layer, width, digit)` and bias `(layer, digit)`. For the shuffled-label control, permute the same target rows for every layer.
+Fit independent affine four-bit probes on blank activations at each layer. Return weight
+`(layer, width, digit)` and bias `(layer, digit)`. Use zero weights and biases, mean binary
+cross entropy over all layers and blank digit bits, and Adam with its default betas and epsilon.
+Use learning rate 0.025 and 180 updates for the lesson and quiz. The function takes both as arguments so
+you can later measure sensitivity. For the shuffled-label control, permute the same target rows for every layer.
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: []
 
-def candidate_probe(acts, targets, blanks, *, shuffle=False, seed=151, steps=180):
+def candidate_probe(acts, targets, blanks, *, shuffle=False, seed=151, lr=0.025, steps=180):
     # Fit one independent affine four-bit probe per layer. Batch the fits in a single einsum.
     # EXERCISE
     # raise NotImplementedError()
@@ -1355,7 +1349,7 @@ def candidate_probe(acts, targets, blanks, *, shuffle=False, seed=151, steps=180
         y = y[order]
     weight = t.zeros(acts.size(0), acts.size(-1), 4, requires_grad=True)
     bias = t.zeros(acts.size(0), 4, requires_grad=True)
-    optimizer = t.optim.Adam([weight, bias], lr=0.025)
+    optimizer = t.optim.Adam([weight, bias], lr=lr)
     for _ in range(steps):
         optimizer.zero_grad(set_to_none=True)
         logits = t.einsum("lnd,ldk->lnk", x, weight) + bias[:, None]
@@ -1401,6 +1395,16 @@ def probe_scores(acts, probe, boards):
     specificity = (~prediction[:, ~truth]).float().mean(-1)
     return (sensitivity + specificity) / 2, (prediction == truth).all(-1).float().mean(-1)
 
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+**Make a prediction first:** Where will you first be able to read a complete candidate set reliably?
+Would you expect the final state to beat every middle state even when the network is trained to output
+one answer digit?
+'''
+
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: [main]
@@ -1413,8 +1417,9 @@ dev_random = random_order_mass(dev_cache[2], peer_mask)
 best_head = np.unravel_index(int((dev_mass - dev_random).argmax()), dev_mass.shape)
 test_mass = peer_attention_mass(test_cache[2], peer_mask)
 test_random = random_order_mass(test_cache[2], peer_mask)
-probe = candidate_probe(fit_cache[1], probe_labels, probe_blanks)
-shuffled_probe = candidate_probe(fit_cache[1], probe_labels, probe_blanks, shuffle=True)
+probe_settings = {"lr": 0.025, "steps": 180}
+probe = candidate_probe(fit_cache[1], probe_labels, probe_blanks, **probe_settings)
+shuffled_probe = candidate_probe(fit_cache[1], probe_labels, probe_blanks, shuffle=True, **probe_settings)
 dev_balanced, _ = probe_scores(dev_cache[1], probe, dev_boards)
 edit_layer = 1 + int(dev_balanced[1:4].argmax())
 balanced, exact = probe_scores(test_cache[1], probe, test_boards)
@@ -1450,9 +1455,9 @@ r'''
 <summary>Expected output</summary>
 
 <pre style="font-size: 13px; overflow-x: auto;">Head chosen on validation: block 2, head 4
-Test attention on peers: 73.62%, shuffled positions: 41.33%
+Test attention on peers: 73.69%, shuffled positions: 41.38%
 Edit state chosen on validation: after block 2
-Probe exact candidate sets at that state: 90.45%, shuffled labels: 0.41%</pre>
+Probe exact candidate sets at that state: 90.33%, shuffled labels: 0.41%</pre>
 
 </details>
 '''
@@ -1505,8 +1510,11 @@ Here is the intervention.
 For the probe score $w^\top h + b$, moving in the direction $-w$ decreases its candidate score.
 A step $\Delta h = -s w / \lVert w \rVert^2$ decreases that score by $s$.
 This is the shortest Euclidean step for that change because the component perpendicular to $w$ leaves its dot product unchanged.
-At each edit site choose $s$ large enough to drive the score to −2 or lower and at least 4.
-We leave the puzzle input fixed and run the transformer forward from the edited state.
+At each site, make the first edit strong enough to drive the selected score to −2 or lower,
+with a minimum reduction of 4. Then keep the direction and increase its length by 2, 4, 8
+and 16. Use the same random directions at every strength and compare edits of the same length.
+Keep all target sites fixed across runs. We leave the puzzle input fixed and run the transformer
+forward from the edited state.
 Selecting a state after block 1, 2 or 3 leaves later blocks room to process the edit.
 
 Compare with a random direction of the same length at the target, and with the same vector added to a distant cell.
@@ -1648,33 +1656,91 @@ Index each candidate row at its own edited digit. A legal unchanged move is not 
 </details>
 '''
 
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - implement `edit_cases`
+
+> ```yaml
+> Difficulty: 🔴🔴🔴⚪⚪
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 10 minutes on this exercise.
+> ```
+
+Choose eligible sites **before** running the edits. A site must be blank, have two candidates according
+to the exact clue oracle, and receive a clean model choice among those two. Take the first one or two
+eligible cells per puzzle in row-major order. Skip puzzles with fewer than the requested number.
+Return one batch index, cell index, clean digit and alternative digit per selected site, plus the
+four oracle candidate bits. An empty selection returns correctly shaped empty tensors.
+
+Use `naked_single_move` from Part 2 as a model for the selection rule. For one worked example,
+a row with candidates {1, 3} and clean choice 3 has alternative 1. After removing 3 from that
+local candidate list, 1 is the new naked single at this site.
+'''
+
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: []
 
 def edit_cases(boards, clean_logits, *, count=1):
-    """Keep local two-candidate cells where the clean model proposes one of the two."""
+    """Return one or two matched two-candidate targets per puzzle."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    if count not in (1, 2):
+        raise ValueError("Choose one or two target cells per puzzle.")
     local = t.from_numpy(legal_candidates(boards))
     clean = clean_logits.argmax(-1) + 1
-    eligible = (local.sum(-1) == 2) & local.gather(-1, (clean - 1).unsqueeze(-1)).squeeze(-1)
-    if count > 1:
-        selected = [(i, ids[:count]) for i, mask in enumerate(eligible)
-                    if len(ids := t.where(mask)[0].tolist()) >= count]
-    else:
-        # Use the first eligible cell so every single-edit puzzle is patched only once.
-        selected = [(i, [int(t.where(mask)[0][0])]) for i, mask in enumerate(eligible) if mask.any()]
-    batch = t.tensor([i for i, ids in selected for _ in ids], dtype=t.long)
-    cell = t.tensor([j for _, ids in selected for j in ids], dtype=t.long)
-    if not len(batch):
-        return batch, cell, batch, batch, local[batch, cell]
+    chosen_is_legal = local.gather(-1, (clean - 1).unsqueeze(-1)).squeeze(-1)
+    eligible = (local.sum(-1) == 2) & chosen_is_legal
+    enough = eligible.sum(-1, keepdim=True) >= count
+    first = eligible & (eligible.cumsum(-1) <= count) & enough
+    batch, cell = t.where(first)
     old = clean[batch, cell]
     candidates = local[batch, cell]
     goal = (candidates * t.arange(1, 5)).sum(-1) - old
     return batch, cell, old, goal, candidates
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_edit_cases(edit_cases)
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint</summary>
+
+A Boolean cumulative sum gives the ordinal number of an eligible cell in its row. Require
+each puzzle to have at least the requested count before taking the first targets. Once you
+know the two candidate digits, subtract the clean choice from their sum.
+
+</details>
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+@t.no_grad()
+def resumed_targets(model, states, *, layer, batch, cell):
+    logits = t.cat([model.resume(chunk, layer=layer).cpu() for chunk in states.split(128)])
+    return logits[batch, cell]
 
 
 @t.no_grad()
-def run_edits(model, boards, cached, probe, *, layer, count=1):
+def run_edits(model, boards, cached, probe, *, layer, count=1, dose=1.0):
+    if dose <= 0:
+        raise ValueError("The edit multiplier must be positive.")
     clean_logits, acts, _ = cached
     batch, cell, old, goal, local = edit_cases(boards, clean_logits, count=count)
     if not len(batch):
@@ -1682,21 +1748,93 @@ def run_edits(model, boards, cached, probe, *, layer, count=1):
     # Run only eligible boards, keeping simultaneous edits in the same forward pass.
     keep, remap = t.unique(batch, sorted=True, return_inverse=True)
     weight, bias = probe[0][layer], probe[1][layer]
-    readout_before = (acts[layer, batch, cell] * weight[:, old - 1].T).sum(-1) + bias[old - 1]
-    strength = (readout_before + 2.0).clamp(min=4.0)
+    target_state = acts[layer, batch, cell]
+    selected_weight = weight[:, old - 1].T
+    readout_before = (target_state * selected_weight).sum(-1) + bias[old - 1]
+    strength = dose * (readout_before + 2.0).clamp(min=4.0)
+    ratio = strength / selected_weight.norm(dim=-1).clamp_min(1e-12)
+    ratio = ratio / target_state.norm(dim=-1).clamp_min(1e-12)
     residual = acts[layer, keep].to(model.position.weight.device)
+
+    index = t.arange(len(old))
+    before = (target_state @ weight + bias) > 0
+    before_exact = (before == local).all(-1)
+    only_goal = local.clone()
+    only_goal[index, old - 1] = False
+    other_digits = t.arange(1, 5) != old[:, None]
+    clean = clean_logits[batch, cell]
+    clean_margin = clean[index, old - 1] - clean[index, goal - 1]
     outcomes = {}
     for control in ("candidate", "random", "nonpeer"):
-        patched = patch_candidate_state(residual, weight.to(residual), batch=remap, cell=cell,
-                                        digit=old, strength=strength, control=control)
-        readout_after = (patched[remap, cell].cpu() * weight[:, old - 1].T).sum(-1) + bias[old - 1]
-        logits = t.cat([model.resume(x, layer=layer).cpu() for x in patched.split(128)])
-        edited = logits.argmax(-1)[remap, cell] + 1
+        patched = patch_candidate_state(
+            residual, weight.to(residual), batch=remap, cell=cell, digit=old,
+            strength=strength, control=control,
+        )
+        after = (patched[remap, cell].cpu() @ weight + bias) > 0
+        transition = before_exact & (after == only_goal).all(-1)
+        collateral = ((after != before) & other_digits).any(-1)
+        logits = resumed_targets(model, patched, layer=layer, batch=remap, cell=cell)
+        margin = logits[index, old - 1] - logits[index, goal - 1]
+        reduction = clean_margin - margin
+        edited = logits.argmax(-1) + 1
         flipped, legal = candidate_agreement(old, edited, goal, local)
-        outcomes[control] = {"flip": float(flipped.float().mean()), "legal": float(legal.float().mean()),
-                             "n": len(edited), "puzzles": len(keep),
-                             "probe_before": float((readout_before > 0).float().mean()),
-                             "probe_after": float((readout_after > 0).float().mean())}
+        outcomes[control] = {
+            "flip": float(flipped.float().mean()),
+            "legal": float(legal.float().mean()),
+            "flips": int(flipped.sum()),
+            "legal_count": int(legal.sum()),
+            "n": len(edited),
+            "puzzles": len(keep),
+            "norm_ratio": float(ratio.median()),
+            "clean_margin": float(clean_margin.median()),
+            "margin_drop": float(reduction.median()),
+            "narrowed": int((reduction > 1e-5).sum()),
+            "before_exact": int(before_exact.sum()),
+            "collateral": int(collateral.sum()),
+            "transitions": int(transition.sum()),
+            "transition_flips": int((transition & flipped).sum()),
+            "removed_bit_before": int(before[index, old - 1].sum()),
+            "removed_bit_after": int(after[index, old - 1].sum()),
+        }
+    return outcomes
+
+
+def matched_donor_indices(recipients, cells, digits, donor_boards, donor_logits):
+    """Pick a donor with that blank/digit, minimizing the number of differing clues."""
+    positions, target = cells.cpu().numpy(), digits.cpu().numpy()
+    prediction = donor_logits.argmax(-1).cpu().numpy() + 1
+    eligible = (donor_boards[:, positions].T == 0) & (prediction[:, positions].T == target[:, None])
+    differences = (recipients[:, None, :] != donor_boards[None, :, :]).sum(axis=-1)
+    nearest = np.where(eligible, differences, 17).argmin(axis=-1)
+    return t.from_numpy(np.where(eligible.any(axis=-1), nearest, -1))
+
+
+@t.no_grad()
+def run_donor_controls(model, boards, cached, donor_boards, donor_cache, *, layer):
+    clean, acts, _ = cached
+    donor_logits, donor_states, _ = donor_cache
+    batch, cell, old, goal, local = edit_cases(boards, clean)
+    other = matched_donor_indices(boards[batch.numpy()], cell, goal, donor_boards, donor_logits)
+    same = matched_donor_indices(boards[batch.numpy()], cell, old, donor_boards, donor_logits)
+    both = (other >= 0) & (same >= 0)
+    selected = acts[layer, batch[both]].to(model.position.weight.device)
+    site = cell[both]
+    rows = t.arange(len(site))
+    if not len(site):
+        raise ValueError("No sites have both kinds of validation donors.")
+    original = selected[rows, site].clone()
+    outcomes = {}
+    for condition, donors in (("alternative-digit donor", other), ("same-digit donor", same)):
+        donor = donor_states[layer, donors[both], site].to(selected)
+        state = selected.clone()
+        state[rows, site] = donor
+        logits = resumed_targets(model, state, layer=layer, batch=rows, cell=site)
+        hits, legal = candidate_agreement(old[both], logits.argmax(-1) + 1, goal[both], local[both])
+        ratio = (donor - original).norm(dim=-1) / original.norm(dim=-1).clamp_min(1e-12)
+        outcomes[condition] = {
+            "n": len(site), "flips": int(hits.sum()), "legal_count": int(legal.sum()),
+            "norm_ratio": float(ratio.median()),
+        }
     return outcomes
 
 # ! CELL TYPE: markdown
@@ -1704,33 +1842,75 @@ def run_edits(model, boards, cached, probe, *, layer, count=1):
 # ! TAGS: []
 
 r'''
-**Make a prediction first:** When you remove the model's preferred digit from the probe's candidates, will the transformer usually write the remaining candidate, keep its original digit, or write an illegal digit? Compare that prediction with the shuffled-label gap in Part 3.
+The oracle gives two locally valid digits, but the probe might already misread that set. To see which
+manipulations really produce the intended state change in the probe, compare **all four** bits before and
+after. Count a full transition when both starting candidates are read correctly and the edited set is
+exactly the alternative digit. Separately count any change in an unedited bit. Track the clean-choice
+minus alternative logit gap as well. A small reduction can move the preference without changing the
+winner.
+
+For a positive control, replace the target vector with a real cached vector at the same blank cell of a
+validation board where the model prefers the alternative. Use the nearest clue pattern by number of
+differing cells and the first match to break ties. Compare with a donor selected by the same rule that
+prefers the original digit. We test both donors on the same receivers. A donated vector comes from a
+real forward pass. Inserting it among the recipient's other states still makes a new combination, and
+the two donor types can differ in length and many features.
+
+**Make a prediction first:** At which multiplier will more than half of the 760 sites switch to the
+predicted alternative, if any? At 1×, will you see a preference shift before you see many flips?
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: [main]
 
-edits = run_edits(model, test_boards, test_cache, probe, layer=edit_layer)
-for condition, values in edits.items():
-    print(f"{condition:10s}: {values['flip']:.2%} predicted flips, {values['legal']:.2%} legal, "
-          f"{values['probe_after']:.2%} remain positive in the probe, n={values['n']}")
-print(f"Selected probe bit positive before edits: {edits['candidate']['probe_before']:.2%}")
-fig, (left, right) = plt.subplots(1, 2, figsize=(11, 3.9), layout="constrained")
+doses = (1, 2, 4, 8, 16)
+dose_runs = {
+    dose: run_edits(model, test_boards, test_cache, probe, layer=edit_layer, dose=dose)
+    for dose in doses
+}
+donors = run_donor_controls(model, test_boards, test_cache, dev_boards, dev_cache, layer=edit_layer)
+print("Dose     Median |edit|/|state|    Predicted switches (target / random / nonpeer)    Locally legal (target)")
+for dose, runs in dose_runs.items():
+    target = runs["candidate"]
+    counts = " / ".join(str(values["flips"]) for values in runs.values())
+    print(f"{dose:>2}×      {target['norm_ratio']:>7.2f}                {counts:>16} of {target['n']}"
+          f"                        {target['legal_count']}/{target['n']}")
+base = dose_runs[1]["candidate"]
+print(f"1×: clean median margin {base['clean_margin']:.2f} logits, target median reduction {base['margin_drop']:.2f}")
+for name, run in dose_runs[1].items():
+    print(f"1× {name}: margin narrowed at {run['narrowed']}/{run['n']} sites")
+print(f"1×: {base['before_exact']}/{base['n']} pre-edit sets exact, "
+      f"{base['removed_bit_before']} selected bits on before and {base['removed_bit_after']} after, "
+      f"{base['collateral']} edits with other bit changes")
+print(f"1×: {base['transitions']} complete two-to-one transitions, "
+      f"{base['transition_flips']} predicted switches among them")
+for name, run in donors.items():
+    print(f"{name}: {run['flips']}/{run['n']} switches, {run['legal_count']}/{run['n']} legal, "
+          f"median |edit|/|state| {run['norm_ratio']:.2f}")
+fig, (left, right) = plt.subplots(1, 2, figsize=(11.5, 4.25), layout="constrained")
 x = np.arange(test_mass.numel())
 left.bar(x - 0.18, test_mass.flatten(), 0.36, label="Sudoku peers", color="#4268aa")
 left.bar(x + 0.18, test_random.flatten(), 0.36, label="Random grid order", color="#8c929c")
 left.set(xticks=[1.5, 5.5, 9.5, 13.5], xticklabels=["Block 1", "Block 2", "Block 3", "Block 4"],
          xlabel="Four heads per block", ylabel="Attention mass", ylim=(0, 0.88), title="Where each head reads")
 left.legend(fontsize=8)
-conditions = ["Candidate\nprobe", "Random\ndirection", "Non-peer\ncell"]
-flips = [100 * value["flip"] for value in edits.values()]
-bars = right.bar(conditions, flips, color=["#2c8a78", "#8c929c", "#8c929c"])
-right.set(ylabel="Edits that switched to the predicted digit (%)",
-          ylim=(0, max(1.0, max(flips) * 1.6)), title="What happens when you remove a candidate?")
-for bar, value in zip(bars, edits.values()):
-    right.annotate(f"{value['legal']:.0%} legal", (bar.get_x() + bar.get_width() / 2, bar.get_height()),
-                   xytext=(0, 5), textcoords="offset points", ha="center", fontsize=8)
+for key, label, color in (
+    ("candidate", "Candidate direction", "#276a5e"),
+    ("random", "Norm-matched random", "#7d6596"),
+    ("nonpeer", "Displaced edit", "#697381"),
+):
+    right.plot(doses, [100 * dose_runs[dose][key]["flip"] for dose in doses],
+               "o-", color=color, label=label)
+right.plot(doses, [100 * dose_runs[dose]["candidate"]["legal"] for dose in doses],
+           "s:", color="#9d593c", label="Candidate edit stays legal")
+donor = donors["alternative-digit donor"]
+right.axhline(100 * donor["flips"] / donor["n"], color="#b39758", linestyle="--",
+              label="Alternative-digit donor")
+right.set(xscale="log", xticks=doses, xticklabels=[f"{dose}×" for dose in doses], ylim=(-2, 105),
+          xlabel="Edit multiplier", ylabel="Share of sites (%)", title="How much push changes the move?")
+right.minorticks_off()
+right.legend(fontsize=7.8, loc="center left")
 fig.suptitle("Rules it found itself")
 plt.show()
 
@@ -1739,7 +1919,7 @@ plt.show()
 # ! TAGS: [html]
 
 r'''
-<img src="media/sudoku_rules_it_found.png" width="1050" alt="Head peer mass and shuffled order beside causal candidate flip rates, with legality annotated">
+<img src="media/sudoku_rules_it_found.png" width="1050" alt="Peer attention and random grid order beside the candidate steering dose curve, controls, legality and donor result">
 '''
 
 # ! CELL TYPE: markdown
@@ -1750,10 +1930,20 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="font-size: 13px; overflow-x: auto;">candidate : 0.66% predicted flips, 100.00% legal, 0.00% remain positive in the probe, n=760
-random    : 0.00% predicted flips, 100.00% legal, 99.87% remain positive in the probe, n=760
-nonpeer   : 0.00% predicted flips, 100.00% legal, 99.87% remain positive in the probe, n=760
-Selected probe bit positive before edits: 99.87%</pre>
+<pre style="font-size: 13px; overflow-x: auto;">Dose     Median |edit|/|state|    Predicted switches (target / random / nonpeer)    Locally legal (target)
+ 1×         0.22                       5 / 0 / 0 of 760                        760/760
+ 2×         0.44                      16 / 1 / 0 of 760                        758/760
+ 4×         0.89                    159 / 21 / 0 of 760                        728/760
+ 8×         1.77                   568 / 103 / 1 of 760                        632/760
+16×         3.55                   653 / 209 / 1 of 760                        653/760
+1×: clean median margin 8.93 logits, target median reduction 0.19
+1× candidate: margin narrowed at 632/760 sites
+1× random: margin narrowed at 476/760 sites
+1× nonpeer: margin narrowed at 400/760 sites
+1×: 699/760 pre-edit sets exact, 759 selected bits on before and 0 after, 34 edits with other bit changes
+1×: 679 complete two-to-one transitions, 5 predicted switches among them
+alternative-digit donor: 269/760 switches, 671/760 legal, median |edit|/|state| 0.72
+same-digit donor: 2/760 switches, 760/760 legal, median |edit|/|state| 0.51</pre>
 
 </details>
 '''
@@ -1766,9 +1956,25 @@ r'''
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-The selected probe reads the removed digit as absent for every edited site. Only five of 760 moves switch to the predicted alternative. Neither control switches a move, and all 760 moves in each condition are locally legal. Notice the scale on the right. The selected direction has a small behavioral effect despite a large effect on the readout.
+At 1×, the selected bit is off at every site after the edit, yet only **5 of 760** moves switch.
+There is movement below the decision threshold. The median clean gap is **8.93** logits, the median decrease
+is **0.19**, and the gap narrows at **632/760** sites, compared with **476/760** for the random direction
+and **400/760** for the displaced edit. Tiny numerical changes below 0.00001 logits do not count.
 
-Here each board has a unique completion. Switching to the alternative candidate obeys the printed peer clues at the target, and it can still make the rest of the board unsolvable. Most perturbations preserve legality by preserving the original move. The probe's “absent” bit and the model's choice are answers to different questions.
+The starting probe reads the full set correctly at **699/760** sites. At 1×, **34/760** edits also
+change another bit. The exact two-to-one transition occurs at **679/760** sites, and the same five moves
+switch within that subset. Turning one bit off is an easier target than changing exactly the intended set.
+
+The candidate direction reaches **159/760** predicted switches at 4× and **568/760** at 8×.
+The norm-matched random direction switches **103/760** at 8× and the displaced edit switches **1/760**.
+The alternative-digit donor switches **269/760** on the matched receiver sites. The same-digit donor
+switches **2/760**. These donors replace the whole vector at the target, with median edit-to-state
+norm ratios of **0.72** and **0.51** respectively.
+
+The 8× edit has a median norm of **1.77 times** the original state norm and can shift probe scores far beyond the original margin. Only **632/760** moves remain locally legal. Strong perturbations establish that this
+direction can steer the choice in this trained model. Their size and collateral effects leave open how
+the model normally uses candidate information. Even a locally legal alternative can block any completion
+of a puzzle with a unique solution.
 
 </details>
 '''
@@ -1780,7 +1986,9 @@ Here each board has a unique completion. Switching to the alternative candidate 
 r'''
 ## Try it yourself
 
-Type a puzzle as a flat list of sixteen digits using zero for blanks, or change just the flat cell or the digit you want to remove. The example uses the first blank on a test board. Choose a blank, then compare the four probe scores and the chosen digit before and after the edit.
+Type a puzzle as a flat list of sixteen digits using zero for blanks, or change the flat cell and
+edit multiplier. The example uses the first blank on a test board. A one-candidate cell has no other
+locally legal digit, so try a two-candidate cell if you want to look for a legal switch.
 '''
 
 # ! CELL TYPE: code
@@ -1789,6 +1997,7 @@ Type a puzzle as a flat list of sixteen digits using zero for blanks, or change 
 
 play_board = np.asarray(test_boards[0]).copy()  # Replace the argument to np.asarray with your own list.
 play_cell = int(np.flatnonzero(play_board == 0)[0])
+play_dose = 1.0
 if play_board[play_cell] != 0:
     raise ValueError("Choose a blank cell to inspect a move.")
 play_logits, play_states, _ = cache_puzzles(model, play_board[None])
@@ -1797,7 +2006,7 @@ play_weight, play_bias = probe[0][edit_layer], probe[1][edit_layer]
 play_before = play_states[edit_layer, 0, play_cell] @ play_weight + play_bias
 play_after = patch_candidate_state(
     play_states[edit_layer], play_weight, batch=t.tensor([0]), cell=t.tensor([play_cell]),
-    digit=t.tensor([play_digit]), strength=max(4.0, float(play_before[play_digit-1]) + 2.0),
+    digit=t.tensor([play_digit]), strength=play_dose * max(4.0, float(play_before[play_digit-1]) + 2.0),
 )
 play_result = model.resume(play_after, edit_layer).argmax(-1)[0, play_cell].item() + 1
 play_scores = play_after[0, play_cell] @ play_weight + play_bias
@@ -1820,7 +2029,7 @@ r'''
  [0 0 0 2]
  [0 0 1 3]]
 Candidates: [4]
-Digit 4 probe score: 11.47 → -2.00
+Digit 4 probe score: 11.37 → -2.00
 Model move: 4 → 4</pre>
 
 </details>
@@ -1833,8 +2042,8 @@ Model move: 4 → 4</pre>
 r'''
 ## Summary of 4️⃣
 
-- An edit can erase a readable candidate bit while leaving almost every output unchanged.
-- Compare absolute switch counts and the matched controls. Local legality and fidelity to the globally correct solution answer different questions.
+- A small edit can turn off a candidate bit in the probe and narrow the model's margin without crossing the decision boundary.
+- A stronger dose steers more moves than both matched controls. Its size, collateral readout changes and illegal moves constrain the causal interpretation.
 '''
 
 # ! CELL TYPE: markdown
@@ -1869,7 +2078,8 @@ What share of the six-clue puzzles does it solve exactly? (a) below 45%, (b) 45�
 
 *From the lesson:* State 2 has the best balanced bit accuracy on eight-clue validation boards.
 
-*This question changes:* Give your trained probes the six-clue test puzzles from Q1.
+*This question changes:* Give your trained probes the six-clue test puzzles from Q1. Use the fixed
+probe recipe from Part 3: Adam at learning rate 0.025 for 180 steps, with zero initialization.
 
 ```diff
 - probe_scores(test_cache[1], probe, test_boards)
@@ -1908,11 +2118,11 @@ What share of test puzzles does the new model solve exactly? (a) below 60%, (b) 
 
 *From the lesson:* Only a small fraction of single edits switched to the predicted alternative.
 
-*This question changes:* On the eight-clue test set, select puzzles with at least two eligible target cells and apply both edits in the same forward pass. Score each targeted move against its own predicted alternative. The two alternatives can conflict with one another. We score each cell against the printed clues without claiming the two moves form a legal pair.
+*This question changes:* On the eight-clue test set, select puzzles with at least two eligible target cells and apply both 1× edits in the same forward pass. Score each targeted move against its own predicted alternative. The two alternatives can conflict with one another. We score each cell against the printed clues without claiming the two moves form a legal pair.
 
 ```diff
-- run_edits(model, test_boards, test_cache, probe, layer=edit_layer, count=1)
-+ run_edits(model, test_boards, test_cache, probe, layer=edit_layer, count=2)
+- run_edits(model, test_boards, test_cache, probe, layer=edit_layer, count=1, dose=1.0)
++ run_edits(model, test_boards, test_cache, probe, layer=edit_layer, count=2, dose=1.0)
 ```
 
 What share of targeted moves switches as predicted? (a) below 3%, (b) 3–8%, (c) 8–20%, (d) 20–40%, (e) 40% or above.
@@ -1968,7 +2178,7 @@ r'''
 <details>
 <summary>Q1 — fewer clues</summary>
 
-**Answer c.** The seed-146 model solves 661 of 768 six-clue puzzles (86.1%), compared with 764 of 768 eight-clue puzzles. Six-clue masks use seed 154.
+**Answer c.** The seed-146 model solves 657 of 768 six-clue puzzles (85.5%), compared with 765 of 768 eight-clue puzzles. Six-clue masks use seed 154.
 
 **Mental model.** One wrong digit spoils the entire board. In Part 2 the gap between per-digit and exact-grid scores already shows that amplification.
 
@@ -1979,7 +2189,7 @@ If you chose e, check how the blank-digit score can remain high as exact solves 
 <details>
 <summary>Q2 — probe depth</summary>
 
-**Answer d.** Balanced accuracy from embeddings through block 4 is 50.0%, 90.1%, 94.2%, 94.8%, 93.5% for mask seed 154. State 3 leads by 0.56 percentage points over state 2.
+**Answer d.** Balanced accuracy from embeddings through block 4 is 50.00%, 90.11%, 94.19%, 94.75%, 93.42% for mask seed 154. State 3 leads by 0.56 percentage points over state 2.
 
 **Mental model.** Part 3 already showed candidate information rising and then falling. Later reasoning can help on lighter clues, and the margin here is small.
 
@@ -1990,7 +2200,7 @@ If you chose c, you transferred the best depth from the eight-clue validation se
 <details>
 <summary>Q3 — peer relations</summary>
 
-**Answer ROW &lt; COLUMN = BOX.** In block 2, head 4, the six-clue row, column and box masses are 27.4%, 39.2% and 38.6%. Within 5 points the last two tie.
+**Answer ROW &lt; COLUMN = BOX.** In block 2, head 4, the six-clue row, column and box masses are 27.57%, 39.10% and 38.61%. Within 5 points the last two tie.
 
 **Mental model.** The per-head spread in Part 4 leaves room for asymmetric attention even when the rules treat rows and columns symmetrically.
 
@@ -2001,7 +2211,7 @@ If you chose a three-way tie, compare the attention weights, not the equal numbe
 <details>
 <summary>Q4 — half the full solution catalog</summary>
 
-**Answer e.** With 144 grids and training seed 146, the model solves 757 of 768 eight-clue puzzles (98.6%). The 192-grid reference solves 764.
+**Answer e.** With 144 grids and training seed 146, the model solves 755 of 768 eight-clue puzzles (98.3%). The 192-grid reference solves 765.
 
 **Mental model.** Part 2 demonstrates generalisation across solution grids even when cell embeddings are learned. Reusing the update budget with fewer grids still exposes the model to many independently masked examples.
 
@@ -2012,7 +2222,7 @@ If you chose c, check the variety left after reducing source grids: each supplie
 <details>
 <summary>Q5 — two removals</summary>
 
-**Answer a.** The edit switches 14 of 1,334 targeted moves (1.05%) across 667 eight-clue puzzles. The random-direction control switches two and the non-peer control switches zero.
+**Answer a.** The edit switches 14 of 1,334 targeted moves (1.05%) across 667 eight-clue puzzles. Each control switches one targeted move.
 
 **Mental model.** Part 4 shows that the probe bit is easy to erase while the move is much harder to redirect. Two concurrent perturbations retain that gap.
 
@@ -2071,7 +2281,7 @@ q3 = dict(zip(("ROW", "COLUMN", "BOX"), [
 half_boards, half_answers = sample_puzzles(train_grids[:144], all_grids, per_grid=128, seed=147)
 half_model, _ = train_sudoku_transformer(half_boards, half_answers, seed=146, device=device)
 q4 = score_boards(complete_plain(half_model, test_boards), test_boards, test_answers)["solve"]
-both = run_edits(model, test_boards, test_cache, probe, layer=edit_layer, count=2)
+both = run_edits(model, test_boards, test_cache, probe, layer=edit_layer, count=2, dose=1.0)
 q5 = both["candidate"]["flip"]
 print("Q5 switches by arm:", {arm: round(info["flip"] * info["n"]) for arm, info in both.items()})
 print(f"Q1: {q1:.2%} ({round(q1 * len(six_boards))}/{len(six_boards)})")
@@ -2275,7 +2485,7 @@ r'''
 
 Our model training and intervention use 4×4 puzzles and one model initialization.
 The held-out solution grids come from the complete catalog of this toy.
-The intervention isolates one affine readout direction at one layer, while the rest of the model can represent the same constraints through other directions or other cells.
+The intervention changes a direction read by one affine probe at one layer. Other directions or cells can carry related information. The larger edits and mixed donor states need not resemble states the model visits when solving a board.
 A full account of the Sudoku computation would need stronger causal tests.
 For 9×9 training, a natural open question is which clues and overall difficulty to sample when the complete solution catalog is too large to enumerate.
 

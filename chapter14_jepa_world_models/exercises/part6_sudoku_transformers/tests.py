@@ -111,8 +111,9 @@ def test_sudoku_transformer(cls):
     t.manual_seed(7)
     model = cls(width=16)
     with t.no_grad():
-        board = t.zeros(2, 16, dtype=t.long)
+        board = t.stack([t.arange(16) % 5, t.arange(15, -1, -1) % 5])
         logits, states, attention = model(board, cache=True)
+        t.testing.assert_close(states[0], model.digit(board) + model.position.weight)
         assert logits.shape == (2, 16, 4) and len(states) == 5 and len(attention) == 4
         assert t.all(attention[0] > 0)
         t.testing.assert_close(logits, model.resume(states[2], 2))
@@ -140,15 +141,63 @@ def test_peer_attention_mass(fn):
 
 
 def test_candidate_probe(fn):
-    acts = t.randn((2, 64, 1, 4), generator=t.Generator().manual_seed(7))
-    blanks = t.ones((64, 1), dtype=t.bool)
+    rng = t.Generator().manual_seed(7)
+    acts = t.randn((2, 256, 1, 4), generator=rng)
+    blank = t.ones((256, 1), dtype=t.bool)
     targets = acts[0] > 0
-    weight, bias = fn(acts, targets, blanks)
-    logits = acts[0] @ weight[0] + bias[0]
-    assert ((logits > 0) == targets).float().mean() > 0.95
-    misleading = acts[1] @ weight[0] + bias[0]
-    assert ((misleading > 0) == targets).float().mean() < 0.65
+    held = t.randn((2, 256, 1, 4), generator=rng)
+    held_targets = held[0] > 0
+    weight, bias = fn(acts, targets, blank, lr=0.025, steps=180)
+    correct = ((held[0] @ weight[0] + bias[0] > 0) == held_targets).float().mean()
+    assert correct > 0.95
+    misleading = held[1] @ weight[0] + bias[0]
+    assert ((misleading > 0) == held_targets).float().mean() < 0.65
+    shuffled_accuracies = []
+    for seed in range(149, 156):
+        shuffled_weight, shuffled_bias = fn(
+            acts, targets, blank, shuffle=True, seed=seed, lr=0.025, steps=180
+        )
+        shuffled = held[0] @ shuffled_weight[0] + shuffled_bias[0]
+        shuffled_accuracies.append(((shuffled > 0) == held_targets).float().mean())
+    accuracy = t.stack(shuffled_accuracies).mean()
+    assert 0.40 < accuracy < 0.60, "Shuffled fits should average near chance on fresh data."
+
+    # Replay three independent 4-output readers with Adam. Pin the LR and update count
+    # because the quiz compares nearby accuracies, including a change in the best layer.
+    fast_weight, fast_bias = fn(acts, targets, blank, lr=0.017, steps=3)
+    parallels = t.nn.ModuleList([t.nn.Linear(4, 4) for _ in range(len(acts))])
+    with t.no_grad():
+        for reader in parallels:
+            reader.weight.zero_()
+            reader.bias.zero_()
+    adam = t.optim.Adam(parallels.parameters(), lr=0.017)
+    for _ in range(3):
+        adam.zero_grad()
+        stacked = t.stack([reader(layer[:, 0]) for reader, layer in zip(parallels, acts, strict=True)])
+        labels = targets[:, 0].float().expand_as(stacked)
+        t.nn.functional.binary_cross_entropy_with_logits(stacked, labels).backward()
+        adam.step()
+    t.testing.assert_close(fast_weight, t.stack([reader.weight.T for reader in parallels]).detach())
+    t.testing.assert_close(fast_bias, t.stack([reader.bias for reader in parallels]).detach())
     passed("test_candidate_probe")
+
+
+def test_edit_cases(fn):
+    board = np.array([[1, 2, 0, 0], [3, 4, 0, 0], [2, 1, 0, 0], [4, 3, 0, 0]]).ravel()
+    invalid = t.tensor([1] * 4 + [3] * 4 + [1] * 4 + [3] * 4)
+    predicted = invalid.repeat(2, 1)
+    predicted[0, [2, 3, 6]] = t.tensor([3, 4, 2])
+    predicted[1, 2] = 4
+    logits = t.nn.functional.one_hot(predicted - 1, num_classes=4).float()
+    boards = np.stack([board, board])
+    batch, cell, old, target, candidates = fn(boards, logits)
+    assert (batch.tolist(), cell.tolist(), old.tolist(), target.tolist()) == ([0, 1], [2, 2], [3, 4], [4, 3])
+    assert candidates.tolist() == [[False, False, True, True]] * 2
+    batch, cell, old, target, _ = fn(boards, logits, count=2)
+    assert (batch.tolist(), cell.tolist(), old.tolist(), target.tolist()) == ([0, 0], [2, 3], [3, 4], [4, 3])
+    empty = fn(boards, t.nn.functional.one_hot(invalid.repeat(2, 1) - 1, num_classes=4).float())
+    assert [value.numel() for value in empty] == [0] * 5
+    passed("test_edit_cases")
 
 
 def test_patch_candidate_state(fn):
@@ -162,6 +211,10 @@ def test_patch_candidate_state(fn):
     t.testing.assert_close(edited, expected)
     random = fn(state, weight, **kwargs, control="random")
     t.testing.assert_close((edited - state).norm(dim=-1), (random - state).norm(dim=-1))
+    selected = (edited - state)[batch, cell]
+    random_delta = (random - state)[batch, cell]
+    cosine = t.nn.functional.cosine_similarity(selected, random_delta, dim=-1)
+    assert (cosine.abs() < 0.99).all(), "A random control must differ in direction as well as being norm-matched."
     displaced = fn(state, weight, **kwargs, control="nonpeer")
     assert t.nonzero((displaced - state).norm(dim=-1)).tolist() == [[0, 10], [1, 8]]
     passed("test_patch_candidate_state")
