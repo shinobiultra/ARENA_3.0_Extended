@@ -21,8 +21,8 @@ Every model and file is pinned to one revision and downloaded the first time you
 | W46 | CLIP ViT-B/32 (0.6 GB) | COCO val2017 annotations and photos | CPU, one to two minutes |
 | W47 | Qwen3-VL-2B (4 GB) | the same, and one file of COCO captions | GPU with 12 GB, 3 to 5 minutes |
 | W48 | Qwen3-VL-2B | drawn on the spot | GPU with 8 GB, up to 15 minutes |
-| W49 | trained here | drawn on the spot | CPU, 4 to 15 minutes |
-| W50 | trained here, then CLIP, SigLIP (0.8 GB) and DINOv2-small (0.1 GB) | drawn on the spot | GPU, under a minute, or CPU, 10 to 30. Only `--real` downloads the three |
+| W49 | trained here | drawn on the spot | CPU, 4 minutes or more |
+| W50 | trained here, then CLIP, SigLIP (0.8 GB) and DINOv2-small (0.1 GB) | drawn on the spot | GPU, under a minute, or CPU, 10 minutes or more. Only `--real` downloads the three |
 
 The photos of W46 and W47 together take about 30 MB, and the annotations 20 MB.
 
@@ -457,7 +457,7 @@ After the bottleneck everything is linear. So we can freeze the first two steps 
 </details>
 
 ```bash
-# 4 to 15 minutes on CPU for 216 networks, depending on how busy it is
+# 4 minutes or more on CPU, for 216 networks
 python -m research_track.blocks.B10.w49_overlap --mine
 ```
 
@@ -559,7 +559,7 @@ We'll train the same small encoder in seven ways: three contrastive ones, one th
 </details>
 
 ```bash
-# under a minute on a GPU, 10 to 30 on a CPU
+# under a minute on a GPU, 10 or more on a CPU
 python -m research_track.blocks.B10.w50_objectives --mine
 # a quick look
 python -m research_track.blocks.B10.w50_objectives --mine --seeds 2
@@ -657,7 +657,7 @@ Then we kept the readouts and moved the shapes onto bright backgrounds that the 
 <details>
 <summary>Check your forecast</summary>
 
-CKA hardly tells them apart, 0.62 and 0.60. The answers do: the first pair agrees on the shape 25% of the time, the second 100%. If you care about what can be read from a code, compare what is read.
+CKA hardly tells them apart, about 0.6 for both. The answers do: the first pair agrees on the shape 25% of the time, the second 100%. If you care about what can be read from a code, compare what is read.
 
 </details>
 
