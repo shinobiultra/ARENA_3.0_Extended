@@ -260,9 +260,9 @@ def build_cells(kind: str) -> list:
     - fit a local learning-rate optimum and test whether a smaller model's setting transfers to a wider one;
     - examine how the budget, batch size and the learning-rate–weight-decay product change the comparison.
 
-    **Prerequisites.** [0.3 Optimization](../../../chapter0_fundamentals/exercises/part3_optimization/0.3_Optimization_exercises.ipynb),
-    [1.1 Transformers from Scratch](../../../chapter1_transformer_interp/exercises/part1_transformer_from_scratch/1.1_Transformer_from_Scratch_exercises.ipynb)
-    and the [interactive quadratic practice](../../../ALCHEMY.md#the-optimizer-lab).
+    **Prerequisites.** [0.3 Optimization](https://github.com/shinobiultra/ARENA_3.0_Extended/blob/73fbd6fa98173775dbdb33a63a1c298677aefbe1/chapter0_fundamentals/exercises/part3_optimization/0.3_Optimization_exercises.ipynb),
+    [1.1 Transformers from Scratch](https://github.com/shinobiultra/ARENA_3.0_Extended/blob/73fbd6fa98173775dbdb33a63a1c298677aefbe1/chapter1_transformer_interp/exercises/part1_transformer_from_scratch/1.1_Transformer_from_Scratch_exercises.ipynb)
+    and the [interactive quadratic practice](https://github.com/shinobiultra/ARENA_3.0_Extended/blob/73fbd6fa98173775dbdb33a63a1c298677aefbe1/ALCHEMY.md#the-optimizer-lab).
 
     **Read first.** [CS 312 Unit 2 handout](https://deep-learning-alchemy.github.io/assets/assignments/a2_hyperparameter_scaling.pdf)
     and its [pinned assignment code](https://github.com/deep-learning-alchemy/assignments/tree/069e18c52c93a0c6626b00f1c79de070ba30275f).
@@ -285,7 +285,7 @@ def build_cells(kind: str) -> list:
     $i$ is $x_{0,i}(1-\eta\lambda_i)^k$ and loss is $\tfrac{1}{2}\sum_i \lambda_i x_{k,i}^2$.
     In a direction you actually excite, shrinking requires $|1-\eta\lambda_i|<1$.
     Starting exactly on the shallow axis can hide that the same step size is unstable when the
-    stiff coordinate moves. In the [quadratic companion](../../../ALCHEMY.md#the-optimizer-lab),
+    stiff coordinate moves. In the [quadratic companion](https://github.com/shinobiultra/ARENA_3.0_Extended/blob/73fbd6fa98173775dbdb33a63a1c298677aefbe1/ALCHEMY.md#the-optimizer-lab),
     you can change the initial angle and add noise to excite that axis.
 
     ### Learning objectives
