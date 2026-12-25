@@ -2,7 +2,7 @@
 
 A local companion to the original ARENA course and
 [Stanford Deep Learning Alchemy](https://deep-learning-alchemy.github.io/).
-Use the study reader to choose among all 86 configured extension lessons, open
+Use the study reader to choose among the configured extension lessons, open
 their explanations and download a working notebook. The separate optimizer lab
 explores when curvature, step size, momentum and gradient noise turn convergence
 into oscillation or divergence.
@@ -29,6 +29,10 @@ directory, local Jupyter instructions and a bookmarkable lesson/part URL.
 Start with [16.1 Exact Shapley](http://127.0.0.1:18505/?section=16.1&part=1)
 for CPU mathematical exercises, or choose a model-based branch in the
 [study guide](STUDY-GUIDE.md). Each lesson keeps its own execution requirements.
+
+For the optional [research track](../research_track/README.md), open
+[week 1](http://127.0.0.1:18505/?week=W01). Choose any active week in the reader.
+Its CPU comparisons run locally and leave the Study Route and learner progress unchanged.
 
 If uv's cache is not writable, set `UV_CACHE_DIR=/tmp/arena-mastery-uv`.
 The direct equivalent uses `.venv/bin/python -m streamlit run` with the same
