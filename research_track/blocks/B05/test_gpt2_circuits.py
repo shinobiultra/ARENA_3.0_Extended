@@ -15,7 +15,7 @@ torch = pytest.importorskip("torch")
 pytest.importorskip("matplotlib")
 from torch.testing import assert_close
 
-from . import build_notebooks, exercise_checks
+from . import build_notebooks, exercise_checks, summaries
 from . import gpt2_circuits as gpt2
 
 HERE = Path(__file__).parent
@@ -60,6 +60,24 @@ def test_checks_reject_mistakes_that_look_right():
         reader = key if second_moment is None else key / second_moment.diagonal()
         return torch.outer(reader, value) / (reader @ key)
 
+    def against_the_current_circuit(order, score, threshold):
+        kept = sorted(order)
+        for head in order:
+            smaller = tuple(other for other in kept if other != head)
+            kept = list(smaller) if score(smaller) >= threshold * score(tuple(kept)) else kept
+        return tuple(kept)
+
+    def strictly_above(order, score, threshold):
+        kept = sorted(order)
+        for head in order:
+            smaller = tuple(other for other in kept if other != head)
+            kept = list(smaller) if score(smaller) > threshold else kept
+        return tuple(kept)
+
+    with pytest.raises(AssertionError, match="current circuit"):
+        exercise_checks.check_greedy_prune(against_the_current_circuit)
+    with pytest.raises(AssertionError, match="equal to the threshold"):
+        exercise_checks.check_greedy_prune(strictly_above)
     with pytest.raises(AssertionError, match="then by head"):
         exercise_checks.check_greedy_prune(sorted_by_layer)
     with pytest.raises(AssertionError, match="smaller change"):
@@ -96,14 +114,21 @@ def test_guide_quotes_the_saved_results():
     def signed(value, digits=2):
         return f"{value:+.{digits}f}".replace("-", "−")
 
+    printed = {week: summaries.SUMMARY[week](data[week]) for week in data}
+
     def quotes(week, *texts):
         assert not [text for text in texts if text not in sections[week]], week
+        # Learners should find every number of the guide in their own run.
+        numbers = {n for text in texts for n in re.findall(r"[+−]?\d+(?:\.\d+)?", text)}
+        assert not [number for number in numbers if number not in printed[week]], week
 
     rescue = data["W21"]
     quotes("W21", *(signed(r["shift"]) for k, r in rescue["donors"].items() if k != "itself"))
     quotes("W21", *(signed(rescue["other heads"][k]) for k in ("mean shift", "largest shift")))
     quotes("W21", f"{rescue['clean'] - rescue['damaged']:.2f} logits lost")
     turned = rescue["donors"]["both names, right slot"]["turned right"]
+    average = signed(rescue["donors"]["their own average"]["shift"])
+    quotes("W21", f"the rescue is {average}")
     wrong = rescue["wrong before the patch"]
     quotes("W21", f"Of the {wrong} prompts that favored the wrong name, it turns {turned} around")
     assert rescue["donors"]["itself"]["turned right"] == 0
@@ -125,6 +150,7 @@ def test_guide_quotes_the_saved_results():
     for name, words in (("fresh", "correlate at {}"), ("transfer again", "correlation is {}")):
         agreement = statistics.correlation(scores[name], scores["transfer"])
         quotes("W22", words.format(f"{agreement:.2f}".replace("-", "−")))
+    quotes("W22", "from −0.48 to +0.43")  # the summary prints this interval
     frozen = pruning["frozen averages"]["worth"]
     kept = [signed(100 * frozen[head]["transfer"], 0) for head in ("7.3", "8.6")]
     quotes("W22", f"7.3 is worth {kept[0]} and 8.6 only {kept[1]}")
@@ -145,11 +171,19 @@ def test_guide_quotes_the_saved_results():
     for name in ("forecast", "original model"):
         quotes("W24", "{}, {} and {}".format(*(signed(edge[name]) for edge in joint)))
     quotes("W24", *(signed(edge["8.6"]["original model"]) for edge in edges))
-    quotes("W24", *(signed(edge["8.3"]["original model"]) for edge in edges[1:]))
+    quotes("W24", signed(edges[1]["8.3"]["original model"]))
+    repeats = data["W24"]["8.3 against 8.6 on new names"]
+    gaps = sorted(f"{row['gap']:.2f}" for row in repeats)
+    quotes("W24", f"by {gaps[0]} to {gaps[-1]} logits")
+    assert all(row["interval"][0] > 0 for row in repeats)
+    singles = {name: edge for name, edge in edges[2].items() if "." in name}
+    assert min(singles, key=lambda name: singles[name]["original model"]) == "8.6"
+    # These three come from W22, so W22's summary is the one that prints them.
     dip = [
         signed(100 * pruning["worth"]["8.6"][k], 0) for k in ("fresh", "transfer", "third template")
     ]
-    quotes("W24", f"{dip[0]} points", f"{dip[1]} on the new one and {dip[2]} on the third")
+    for text in (f"{dip[0]} points", f"{dip[1]} on the new one and {dip[2]} on the third"):
+        assert text in sections["W24"]
     four = ("7.3", "7.9", "8.6", "8.10")
     for edge in edges:  # the guide says that the forecast ranks the four correctly
         orders = [sorted(four, key=lambda h: edge[h][k]) for k in ("forecast", "original model")]
@@ -158,6 +192,8 @@ def test_guide_quotes_the_saved_results():
     editing = data["W25"]
     sizes, methods = editing["weight change"], editing["methods"]
     quotes("W25", f"norm {sizes['careful edit']:.2f} against {sizes['plain edit']:.2f}")
+    ridges = list(editing["careful edit with another ridge"].values())
+    quotes("W25", *(f"{row['weight change']:.2f}" for row in ridges))
     for name, words in (("plain edit", "by {} nats"), ("careful edit", "careful one by {}")):
         divergence = statistics.mean(methods[name]["other places in Paris"]["KL (nats)"])
         quotes("W25", words.format(f"{divergence:.2f}"))

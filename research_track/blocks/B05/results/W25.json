@@ -5,6 +5,16 @@
   "plain edit": 1.268,
   "careful edit": 2.953
  },
+ "careful edit with another ridge": {
+  "0.001": {
+   "weight change": 3.391,
+   "KL on other places in Paris": 0.047
+  },
+  "1.0": {
+   "weight change": 1.951,
+   "KL on other places in Paris": 0.046
+  }
+ },
  "methods": {
   "untouched": {
    "the edited prompt": {

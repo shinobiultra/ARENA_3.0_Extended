@@ -81,7 +81,7 @@ sys.path.insert(0, str(root))
 import torch
 from torch import Tensor
 
-from research_track.blocks.B05 import exercise_checks, figures
+from research_track.blocks.B05 import exercise_checks, figures, summaries
 from research_track.blocks.B05 import gpt2_circuits as gpt2
 
 torch.set_num_threads(min(8, torch.get_num_threads()))  # these tensors are small
@@ -89,9 +89,9 @@ Head = tuple[int, int]
 
 
 def show(week, result):
-    figures.DRAW[week](gpt2.readable(result))
-    if week == "W25":
-        print(gpt2.word_table(result))
+    result = gpt2.readable(result)
+    figures.DRAW[week](result)
+    print(summaries.SUMMARY[week](result))
 """
 PLAY = """
 ## Try it yourself
@@ -110,7 +110,7 @@ BONUS = """
 - W22 found 19 circuits from 17 heads. Change the threshold to 0.6 and 0.95. When does the order stop mattering?
 - W23 built its direction by hand. Train a direction to flip the answer and measure how much of it is silent.
 - W24 tested edges into 9.9's query. Test the same heads against 10.0, then compare the sum of the single edges with the joint edit.
-- W25 changed layer 5. Repeat it in layer 9. Does the careful edit keep its advantage?
+- W25 changed layer 5. Repeat it with `layer=9`. Does the careful edit keep its advantage?
 """
 
 
