@@ -449,7 +449,7 @@ def draw(worlds: list[World], effects: dict, reports: dict, names: dict[str, str
     fig, axes = plt.subplots(1, len(names), figsize=(4.3 * len(names), 4.6), squeeze=False, layout="constrained")
     for ax, (code, name) in zip(axes[0], names.items(), strict=True):
         at = {record: (effects[code, record]["image"].mean(), effects[code, record]["witness"].mean()) for record in RECORDS}
-        far = 1.12 * max(max(point) for point in at.values())
+        far = 1.2 * max(max(point) for point in at.values())
         for how, colour in (("shown", COLORS["main"]), ("told", COLORS["changed"])):
             right, wrong = at[f"{how} right"], at[f"{how} wrong"]
             ax.plot((0, right[0]), (0, right[1]), color=colour, lw=1, ls=":")
