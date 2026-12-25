@@ -671,7 +671,7 @@ if MAIN:
                 after = per_unit[tuple(state)]
                 steps.append(f"{CHANGES[change]} {f'/ {value / after:.1f}' if value * after > 0 else 'flips the sign'}")
                 value = after
-            print("  " + ", then ".join(f"{step:<29}" for step in steps))
+            print("  " + "".join(f"{k}. {step:<32}" for k, step in enumerate(steps, start=1)).rstrip())
 
 # %%
 
