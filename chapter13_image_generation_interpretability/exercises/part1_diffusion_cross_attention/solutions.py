@@ -287,16 +287,16 @@ if MAIN:
 if MAIN:
     colour = (t.arange(24) % 4).to(device)
     shape = ((t.arange(24) // 4) % 3).to(device)
-    drawn = {}
+    samples = {}
     for label, sampler in {
         "DDPM, 1000 steps": lambda g: ddpm_sample(tiny, colour, shape, schedule, 3.0, g),
         "DDIM, 50 steps": lambda g: ddim_sample(tiny, colour, shape, schedule, 50, 3.0, g),
         "DDIM, 10 steps": lambda g: ddim_sample(tiny, colour, shape, schedule, 10, 3.0, g),
     }.items():
-        drawn[label] = sampler(t.Generator(device=device).manual_seed(7))
-        present = utils.palette_pixels(drawn[label], colour).sum((1, 2)) >= 20
+        samples[label] = sampler(t.Generator(device=device).manual_seed(7))
+        present = utils.palette_pixels(samples[label], colour).sum((1, 2)) >= 20
         print(f"{label:17s} prompted colour present in {int(present.sum())} of {len(present)} pictures")
-    utils.plot_sampler_comparison(drawn, colour, shape)
+    utils.plot_sampler_comparison(samples, colour, shape)
     plt.show()
 
 # %%
@@ -698,7 +698,8 @@ if MAIN:
     before = utils.to_pixels(utils.generate(pipe, store, MY_PROMPT, MY_SEED))
     my_positions = utils.token_positions(pipe, MY_PROMPT, MY_WORD)
     panels = {"your picture": before, f'map of "{MY_WORD}"': word_heatmap(store.tables(), my_positions, 64)}
-    panels[f'"{MY_WORD}" deleted'] = utils.generate(pipe, store, remove_word(MY_PROMPT, MY_WORD), MY_SEED)
+    without = remove_word(MY_PROMPT.replace(",", " ,"), MY_WORD)  # CLIP reads "cube ," and "cube," as the same two tokens
+    panels[f'"{MY_WORD}" deleted'] = utils.generate(pipe, store, without, MY_SEED)
     panels[f'looks at "{MY_WORD}" blocked'] = utils.generate(pipe, store, MY_PROMPT, MY_SEED, blocked=my_positions)
     fig, axes = plt.subplots(1, len(panels), figsize=(11, 3))
     for ax, (title, image) in zip(axes, panels.items()):
