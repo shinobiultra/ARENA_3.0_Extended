@@ -1,5 +1,5 @@
 """Plumbing for [13.4] Sparse Autoencoders for Diffusion Models: loading SDXL-Turbo and CLIP, drawing pictures with hooks,
-the prompt lists, image crops and plots. The methods the lesson teaches (the hooks, the sparse autoencoder, the feature
+and plots. The methods the lesson teaches (the hooks, the sparse autoencoder, the feature
 readers and the attribute measurements) are written by the learner in the notebook, not here.
 """
 
@@ -11,6 +11,7 @@ from typing import Callable, Iterable, Sequence
 import matplotlib.pyplot as plt
 import numpy as np
 import torch as t
+import torch.nn.functional as F
 from torch import Tensor, nn
 
 TURBO_ID = "stabilityai/sdxl-turbo"
@@ -84,17 +85,8 @@ def generate(pipe, prompts: Sequence[str], seeds: Sequence[int], hooks: Iterable
     return (t.cat(decoded) / 2 + 0.5).clamp(0, 1).float().cpu()
 
 
-def generate_batched(pipe, prompts: Sequence[str], seeds: Sequence[int], hooks_for: Callable[[int], Iterable] | None = None, batch: int = 16, **kwargs) -> Tensor:
-    """`generate` in chunks of `batch`. `hooks_for(n)` makes fresh hooks for a chunk of n pictures (hooks that count calls must be fresh)."""
-    chunks = []
-    for i in range(0, len(prompts), batch):
-        p, s = prompts[i : i + batch], seeds[i : i + batch]
-        chunks.append(generate(pipe, p, s, hooks=hooks_for(len(p)) if hooks_for else (), **kwargs))
-    return t.cat(chunks)
-
-
 # ---------------------------------------------------------------------------------------------------------------
-# CLIP plumbing and the two scores of 13.3
+# CLIP plumbing
 # ---------------------------------------------------------------------------------------------------------------
 
 
@@ -122,33 +114,40 @@ def clip_text_features(clip, texts: Sequence[str]) -> Tensor:
     return (features / features.norm(dim=-1, keepdim=True)).float().cpu()
 
 
-def clip_margin(image_features: Tensor, positive: Tensor, negative: Tensor) -> Tensor:
-    """100 x (cosine to the positive text - cosine to the negative text), one per image: the margin you wrote in 13.3."""
-    return 100 * (image_features @ positive - image_features @ negative)
-
-
-def prompt_score(image_features: Tensor, prompt_features: Tensor) -> Tensor:
-    """100 x the cosine between each picture [n, d] and its own prompt [n, d]: how well a picture still matches what was asked."""
-    return 100 * (image_features * prompt_features).sum(-1)
-
-
 # ---------------------------------------------------------------------------------------------------------------
 # Plots and crops
 # ---------------------------------------------------------------------------------------------------------------
 
 
-def to_numpy(image: Tensor) -> np.ndarray:
+def to_numpy(image: Tensor, size: int = 224) -> np.ndarray:
+    """[3, H, H] in [0, 1] as an array for imshow, shrunk to at most size x size (figures don't need all 512 x 512 pixels)."""
+    if image.shape[-1] > size:
+        image = F.interpolate(image[None].float(), size=(size, size), mode="area")[0]
     return image.permute(1, 2, 0).clamp(0, 1).numpy()
 
 
-def crop_patch(image: Tensor, position: int, grid: int, margin: float = 0.0) -> Tensor:
-    """The square cell of picture `image` [3, H, W] that token `position` of a grid x grid token map covers (plus `margin` cells around it)."""
+def mark_cell(image: Tensor, position: int, grid: int) -> Tensor:
+    """A copy of picture `image` [3, H, H] with a red frame around the cell of a grid x grid map that `position` covers."""
     size = image.shape[-1] // grid
     row, col = divmod(int(position), grid)
-    pad = int(round(margin * size))
-    y0, y1 = max(0, row * size - pad), min(image.shape[-2], (row + 1) * size + pad)
-    x0, x1 = max(0, col * size - pad), min(image.shape[-1], (col + 1) * size + pad)
-    return image[:, y0:y1, x0:x1]
+    rows, cols = t.meshgrid(t.arange(image.shape[-2]), t.arange(image.shape[-1]), indexing="ij")
+    distance = t.maximum((rows - (row + 0.5) * size).abs(), (cols - (col + 0.5) * size).abs())  # in pixels, from the cell's centre
+    frame = (distance >= size / 2) & (distance < size / 2 + 10)
+    return t.where(frame, t.tensor([1.0, 0.0, 0.0])[:, None, None], image)
+
+
+def show(fig, dpi: int = 80, colours: int = 256) -> None:
+    """Display a figure full of photographs as a PNG with a 256-colour palette, about a third of the usual size, and close it."""
+    import io
+
+    from IPython.display import Image, display
+    from PIL import Image as PILImage
+
+    buffer, small = io.BytesIO(), io.BytesIO()
+    fig.savefig(buffer, dpi=dpi, format="png")
+    plt.close(fig)
+    PILImage.open(buffer).convert("RGB").quantize(colours).save(small, format="png", optimize=True)
+    display(Image(small.getvalue()))
 
 
 def show_images(images: Tensor | Sequence[Tensor], titles: Sequence[str] | None = None, title: str = "", per_row: int | None = None, size: float = 2.4):

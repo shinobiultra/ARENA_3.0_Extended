@@ -12,12 +12,13 @@ import streamlit_antd_components as sac
 #     ...
 # ]
 metadata = [
-    {'title': 'Activations from a diffusion model', 'icon': '1-circle-fill', 'subtitle': '(15%)'},
-    {'title': 'A top-k sparse autoencoder', 'icon': '2-circle-fill', 'subtitle': '(20%)'},
-    {'title': 'Read and steer', 'icon': '3-circle-fill', 'subtitle': '(25%)'},
-    {'title': 'Features that decide an attribute', 'icon': '4-circle-fill', 'subtitle': '(17%)'},
-    {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': '(13%)'},
-    {'title': 'Bonus', 'icon': 'star', 'subtitle': '(10%)'},
+    {'title': 'Activations from a diffusion model', 'icon': '1-circle-fill', 'subtitle': '(12%)'},
+    {'title': 'A top-k sparse autoencoder', 'icon': '2-circle-fill', 'subtitle': '(18%)'},
+    {'title': 'Read a feature', 'icon': '3-circle-fill', 'subtitle': '(13%)'},
+    {'title': 'Paint with a feature', 'icon': '4-circle-fill', 'subtitle': '(25%)'},
+    {'title': 'A discovery that failed', 'icon': '5-circle-fill', 'subtitle': '(17%)'},
+    {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': '(10%)'},
+    {'title': 'Bonus', 'icon': 'star', 'subtitle': '(5%)'},
 ]
 chapter_name = 'chapter13_image_generation_interpretability'
 chapter_name_long = 'Chapter 13 - Image-Generation Interpretability'

@@ -108,7 +108,7 @@ def test_sae_metrics(reconstruction_mse, explained_variance, active_features):
 
 
 def test_top_patches(top_patches):
-    z = t.zeros(3, 4, 3)  # [images, positions, features]
+    z = t.zeros(4, 4, 3)  # [images, positions, features]
     z[0, 1, 2] = 5.0
     z[1, 3, 2] = 7.0
     z[1, 0, 2] = 6.5  # a second strong patch of the same image must not be listed again
@@ -119,9 +119,29 @@ def test_top_patches(top_patches):
     assert pos.tolist() == [3, 1], f"each image is listed once, with the position of its strongest code; expected [3, 1], got {pos.tolist()}"
     imgs, pos = top_patches(z, 1, 1)
     assert (imgs.tolist(), pos.tolist()) == ([0], [0])
-    imgs, pos = top_patches(z, 2, 10)
-    assert imgs.tolist() == [1, 0, 2], "asking for more than there are images returns all of them"
+    imgs, pos = top_patches(z, 2, 4)
+    assert imgs.tolist() == [1, 0, 2], f"feature 2 never fires in image 3, so image 3 is not one of its top images, even when you ask for 4; got {imgs.tolist()}"
+    assert len(pos) == 3, "the two returned tensors have the same length"
+    imgs, _ = top_patches(z, 0, 4)
+    assert len(imgs) == 0, f"a feature that never fires has no top images, got {imgs.tolist()}"
     _passed("test_top_patches")
+
+
+def test_subject_share(subject_share):
+    subject_of = t.tensor([0, 1, 1, 1, 2, 0])
+    z = t.zeros(6, 3, 2)
+    z[1, 0, 0], z[2, 1, 0], z[0, 2, 0], z[3, 0, 0], z[4, 0, 0] = 9.0, 8.0, 7.0, 6.0, 1.0
+    subject, share = subject_share(z, 0, subject_of, n=4)
+    assert (int(subject), round(float(share), 4)) == (1, 0.75), f"the 4 strongest images show subjects 1, 1, 0, 1: expected subject 1 with share 0.75, got {subject}, {share}"
+    subject, share = subject_share(z, 0, subject_of, n=4, subject=0)
+    assert (int(subject), round(float(share), 4)) == (0, 0.25), f"with subject=0 given, count subject 0 (1 of 4) and don't look for the most common one; got {subject}, {share}"
+    one = t.zeros(6, 3, 1)
+    one[2, :, 0] = t.tensor([5.0, 4.0, 3.0])  # fires at three positions of ONE image
+    subject, share = subject_share(one, 0, subject_of, n=4)
+    assert (int(subject), round(float(share), 4)) == (1, 0.25), (
+        f"a feature that fires in a single image has 1 of the 4 images it needs, whatever the number of positions: expected share 0.25, got {share}"
+    )
+    _passed("test_subject_share")
 
 
 class _Toy(nn.Module):
@@ -139,53 +159,120 @@ class _Toy(nn.Module):
         return z @ self.W_dec + self.b_dec
 
 
-def test_steer_feature_hook(steer_feature_hook):
+def _run_hook(hook, x, calls=1, as_tuple=False):
+    """The outputs of `calls` successive calls of a block with one hook installed."""
+    block = _Block(as_tuple)
+    handle = block.register_forward_hook(hook)
+    with t.no_grad():
+        outs = [block(x) for _ in range(calls)]
+    handle.remove()
+    return outs
+
+
+def test_paint_hook(paint_hook):
+    x = t.tensor([[[1.0, -4.0, 2.0], [0.5, 3.0, -1.0]], [[0.0, 1.0, 0.0], [2.0, 2.0, 2.0]]]) / 2  # two images, two positions; the block returns 2x
+    plain = 2 * x
+    direction = t.tensor([0.0, 3.0, 4.0])  # length 5, so its unit vector is (0, 0.6, 0.8)
+    outs = _run_hook(paint_hook(direction, 10.0, steps={1}), x, calls=3)
+    assert t.equal(outs[0], plain), "call 0 is not in `steps`: no edit"
+    assert t.equal(outs[2], plain), "call 2 is not in `steps`: no edit"
+    want = plain + t.tensor([0.0, 6.0, 8.0])
+    assert t.allclose(outs[1], want), f"add `strength` times the UNIT vector along `direction`, here (0, 6, 8), at every position; got a change of {outs[1] - plain}"
+    assert t.allclose((outs[1] - plain).norm(dim=-1), t.full((2, 2), 10.0)), "the edit's norm at a painted position is exactly `strength`"
+    out = _run_hook(paint_hook(direction, 10.0, steps={0}, positions=t.tensor([False, True])), x)[0]
+    assert t.equal(out[:, 0], plain[:, 0]), "position 0 is outside the mask: it must not change"
+    assert t.allclose(out[:, 1], want[:, 1]), "position 1 is inside the mask, in every image of the batch"
+    out = _run_hook(paint_hook(direction, 10.0, steps={0}), x, as_tuple=True)[0]
+    assert isinstance(out, tuple), "keep the output's type: a tuple stays a tuple"
+    assert t.allclose(out[0], want)
+    half = _run_hook(paint_hook(direction, 10.0, steps={0}), x.half())[0]
+    assert half.dtype == t.float16, "return the dtype the block returned"
+    _passed("test_paint_hook")
+
+
+def test_matched_random_direction(matched_random_direction):
+    d = t.zeros(400)
+    d[3] = 7.0
+    r = matched_random_direction(d, seed=0)
+    assert r.shape == d.shape
+    assert abs(float(r.norm()) - 7.0) < 1e-3, f"the control must have the same length as the direction it controls for (7), got {float(r.norm()):.3f}"
+    assert abs(float(r @ d)) < 1e-2, "remove the part of the random vector that points along the direction, so that the control contains none of the feature"
+    assert t.equal(r, matched_random_direction(d, seed=0)), "the same seed gives the same control"
+    assert float((matched_random_direction(d, seed=1) - r).norm()) > 1, "a different seed gives a different control"
+    assert int((r.abs() > 1e-3).sum()) > 300, "a random direction in all 400 dimensions, not another axis"
+    small = matched_random_direction(t.tensor([3.0, 4.0]), seed=0)
+    assert abs(float(small.norm()) - 5.0) < 1e-3 and abs(float(small @ t.tensor([3.0, 4.0]))) < 1e-3, "remove the overlap first and set the length afterwards, not the other way round"
+    _passed("test_matched_random_direction")
+
+
+def test_inside_outside_change(inside_outside_change):
+    before = t.full((2, 3, 8, 8), 0.5)
+    after = before.clone()
+    after[0, :, :4, :4] += 0.4  # picture 0 changes in its top-left quarter only
+    after[1, :, 4:, :] -= 0.1  # picture 1 gets darker in its bottom half
+    positions = t.tensor([True, False, False, False])  # a 2 x 2 grid: the top-left cell is painted
+    inside, outside = inside_outside_change(before, after, positions)
+    assert inside.shape == (2,) and outside.shape == (2,), "one number per picture"
+    assert t.allclose(inside, t.tensor([0.4, 0.0]), atol=1e-5), f"mean |change| inside the painted cell is [0.4, 0.0], got {inside}"
+    assert t.allclose(outside, t.tensor([0.0, 0.1 * 32 / 48]), atol=1e-5), f"mean |change| over the 48 pixels outside is [0, 0.0667], got {outside}"
+    column = t.tensor([True, False, True, False])  # the left half: row-major order, position = row * grid + column
+    inside, outside = inside_outside_change(before, after, column)
+    assert t.allclose(inside, t.tensor([0.2, 0.05]), atol=1e-5), f"positions are in row-major order, so [True, False, True, False] is the left half; got {inside}"
+    _passed("test_inside_outside_change")
+
+
+def test_similarity_changes(similarity_changes):
+    target, source = t.tensor([1.0, 0.0, 0.0]), t.tensor([0.0, 1.0, 0.0])
+    before = t.tensor([[0.0, 0.6, 0.8], [0.0, 0.6, 0.8]])
+    after = t.tensor([[0.0, 0.0, 1.0], [0.6, 0.0, 0.8]])  # picture 0 lost its source and gained nothing; picture 1 gained the target
+    out = similarity_changes(before, after, target, source)
+    assert set(out) == {"target", "source", "margin"}, f"return the three changes under the names target, source and margin, got {set(out)}"
+    assert t.allclose(out["target"], t.tensor([0.0, 60.0]), atol=1e-4), f"change of 100 x cosine to the target is [0, 60], got {out['target']}"
+    assert t.allclose(out["source"], t.tensor([-60.0, -60.0]), atol=1e-4), f"change of 100 x cosine to the source is [-60, -60], got {out['source']}"
+    assert t.allclose(out["margin"], t.tensor([60.0, 120.0]), atol=1e-4), f"the margin is target minus source, so it changes by [60, 120], got {out['margin']}"
+    _passed("test_similarity_changes")
+
+
+def test_paired_interval(paired_interval):
+    a = t.tensor([10.0, 20.0, 30.0, 40.0, 50.0, 60.0, 70.0, 80.0])
+    mean, low, high = paired_interval(a + 1.0, a)
+    assert (round(float(mean), 4), round(float(low), 4), round(float(high), 4)) == (1.0, 1.0, 1.0), (
+        "every picture gains exactly 1, so the paired interval is [1, 1]: resample the differences, not the two groups separately"
+    )
+    noise = t.randn(400, generator=t.Generator().manual_seed(0))
+    mean, low, high = paired_interval(noise + 0.5, t.zeros(400))
+    assert low < mean < high
+    half = 1.96 * float(noise.std()) / 20  # the normal approximation of a 95% interval for a mean of 400
+    assert abs(float(high - low) / 2 - half) < 0.25 * half, f"a 95% interval should be about +-{half:.3f} wide here, got +-{float(high - low) / 2:.3f}"
+    again = paired_interval(noise + 0.5, t.zeros(400))
+    assert float(again[1]) == float(low), "seed the resampling, so that the interval is reproducible"
+    _passed("test_paired_interval")
+
+
+def test_clamp_hook(clamp_hook):
     sae = _Toy()
-    block = _Block()
-    x = t.tensor([[[1.0, -4.0, 2.0], [0.5, 3.0, -1.0]]]) / 2  # block output will be 2x: [[1,-4,2],[.5,3,-1]] ... shape [1, 2, 3]
-    out_plain = block(x)
-    handle = block.register_forward_hook(steer_feature_hook(sae, [0], 10.0, steps={1}))
-    first = block(x)  # call 0: not an edited step
-    assert t.equal(first, out_plain), "call 0 is not in `steps`: no edit"
-    second = block(x)  # call 1: edited
-    want = out_plain.clone()
-    want[..., 0] = 10.0  # codes[0] = relu(out) is replaced by 10; the other coordinates, and the error, are kept
-    assert t.allclose(second, want), f"at an edited step, write value 10 into feature 0 and keep everything else; got {second}"
-    third = block(x)  # call 2: not edited again
-    assert t.equal(third, out_plain)
-    handle.remove()
-    # the error is kept: coordinate 1 of position 0 is -4 (its code is 0), so writing value 6 gives -4 + (6 - 0) = 2, not 6
-    block = _Block()
-    mask = t.tensor([True, False])
-    handle = block.register_forward_hook(steer_feature_hook(sae, [1], 6.0, steps={0}, positions=mask))
-    out = block(x)
-    want = out_plain.clone()
-    want[0, 0, 1] = 2.0
-    assert t.allclose(out, want), f"only position 0 should change, by value - code = 6 - 0 along feature 1; got {out}"
-    handle.remove()
-    # several features, and a tuple output
-    block = _Block(as_tuple=True)
-    handle = block.register_forward_hook(steer_feature_hook(sae, [0, 2], 0.0, steps={0}))
-    out = block(x)
+    x = t.tensor([[[1.0, -4.0, 2.0], [0.5, 3.0, -1.0]]]) / 2  # the block returns [[1, -4, 2], [.5, 3, -1]]
+    plain = 2 * x
+    outs = _run_hook(clamp_hook(sae, [0], [10.0], steps={1}), x, calls=3)
+    assert t.equal(outs[0], plain) and t.equal(outs[2], plain), "only the calls in `steps` are edited"
+    want = plain.clone()
+    want[..., 0] = 10.0
+    assert t.allclose(outs[1], want), f"write 10 into the code of feature 0 and keep everything else; got {outs[1]}"
+    out = _run_hook(clamp_hook(sae, [1], [6.0], steps={0}), x)[0]
+    assert abs(float(out[0, 0, 1]) - 2.0) < 1e-5, "position 0 has -4 along feature 1, all of it error (its code is 0): writing 6 gives -4 + (6 - 0) = 2, not 6"
+    # two features, two DIFFERENT values: one shared value (their mean, 15) is wrong for both
+    out = _run_hook(clamp_hook(sae, [0, 1], [10.0, 20.0], steps={0}), x)[0]
+    want = plain.clone()
+    want[..., 0] = 10.0
+    want[..., 1] = t.tensor([-4.0 + 20.0, 20.0])
+    assert t.allclose(out, want), f"every feature gets its own value: 10 for feature 0 and 20 for feature 1; got {out}"
+    out = _run_hook(clamp_hook(sae, [0, 2], [0.0, 0.0], steps={0}), x, as_tuple=True)[0]
     assert isinstance(out, tuple), "keep the output's type"
-    want = out_plain.clone()
+    want = plain.clone()
     want[..., 0] = 0.0
     want[..., 2] = t.tensor([0.0, -1.0])
-    assert t.allclose(out[0], want), f"switching features 0 and 2 off removes their codes (position 1 keeps its error -1); got {out[0]}"
-    handle.remove()
-    _passed("test_steer_feature_hook")
-
-
-def test_reconstruct_hook(reconstruct_hook):
-    sae = _Toy()
-    block = _Block()
-    x = t.tensor([[[1.0, -4.0, 2.0]]]) / 2
-    handle = block.register_forward_hook(reconstruct_hook(sae, steps={1}))
-    assert t.equal(block(x), block.forward(x)), "call 0 is not edited"
-    out = block(x)
-    assert t.allclose(out, t.tensor([[[1.0, 0.0, 2.0]]])), f"replace the activation by decode(encode(x)): the error (-4) is lost; got {out}"
-    handle.remove()
-    _passed("test_reconstruct_hook")
+    assert t.allclose(out[0], want), f"clamping features 0 and 2 off removes their codes (position 1 keeps its error, -1); got {out[0]}"
+    _passed("test_clamp_hook")
 
 
 def test_zero_shot_probs(zero_shot_probs, expected_value):
@@ -218,3 +305,24 @@ def test_feature_attribute_correlation(feature_attribute_correlation):
         "a correlation does not change when the codes are rescaled"
     )
     _passed("test_feature_attribute_correlation")
+
+
+def test_shuffled_best_correlation(shuffled_best_correlation):
+    g = t.Generator().manual_seed(0)
+    codes = t.randn(40, 500, generator=g)
+    attribute = t.randn(40, generator=g)
+    null = shuffled_best_correlation(codes, attribute, shuffles=10, seed=0)
+    assert null.shape == (10,), f"one number per shuffle, got {tuple(null.shape)}"
+    assert (null > 0.35).all() and (null < 0.85).all(), "the best |correlation| of 500 random features with 40 shuffled labels is large (about 0.5): take the maximum over features, of the absolute value"
+    assert len(set(null.tolist())) > 1, "each shuffle is a different one"
+    assert t.equal(null, shuffled_best_correlation(codes, attribute, shuffles=10, seed=0)), "seed the shuffles"
+    # one rare picture: any feature that fires on a single picture matches it perfectly after some shuffle
+    rare = t.zeros(8)
+    rare[3] = 1.0
+    null = shuffled_best_correlation(t.eye(8), rare, shuffles=5, seed=1)
+    assert t.allclose(null, t.ones(5), atol=1e-5), "with one positive picture and a feature for every picture, every shuffle finds a perfect feature"
+    down = -t.eye(8)
+    assert t.allclose(shuffled_best_correlation(down, rare, shuffles=5, seed=1), t.ones(5), atol=1e-5), "a correlation of -1 is as strong as +1: use the absolute value"
+    planted = t.arange(40.0)
+    assert float(shuffled_best_correlation(planted[:, None], planted, shuffles=5, seed=0).max()) < 0.9, "shuffle the attribute, or the control finds the real feature"
+    _passed("test_shuffled_best_correlation")

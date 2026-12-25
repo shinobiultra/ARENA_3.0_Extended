@@ -8,7 +8,9 @@ from __future__ import annotations
 
 import importlib
 import inspect
+import re
 import textwrap
+from pathlib import Path
 
 import pytest
 import torch as t
@@ -55,10 +57,16 @@ def test_all_section_tests_pass_with_the_solutions(sol, tests_mod):
     tests_mod.test_topk_sae(sol.TopKSAE)
     tests_mod.test_sae_metrics(sol.reconstruction_mse, sol.explained_variance, sol.active_features)
     tests_mod.test_top_patches(sol.top_patches)
-    tests_mod.test_steer_feature_hook(sol.steer_feature_hook)
-    tests_mod.test_reconstruct_hook(sol.reconstruct_hook)
+    tests_mod.test_subject_share(sol.subject_share)
+    tests_mod.test_paint_hook(sol.paint_hook)
+    tests_mod.test_matched_random_direction(sol.matched_random_direction)
+    tests_mod.test_inside_outside_change(sol.inside_outside_change)
+    tests_mod.test_similarity_changes(sol.similarity_changes)
+    tests_mod.test_paired_interval(sol.paired_interval)
+    tests_mod.test_clamp_hook(sol.clamp_hook)
     tests_mod.test_zero_shot_probs(sol.zero_shot_probs, sol.expected_value)
     tests_mod.test_feature_attribute_correlation(sol.feature_attribute_correlation)
+    tests_mod.test_shuffled_best_correlation(sol.shuffled_best_correlation)
 
 
 # --- Wrong variants: each must fail the test of the function it breaks --------------------------------------------
@@ -100,24 +108,94 @@ def test_sae_metrics_wrong_variants_fail(sol, tests_mod):
 
 def test_top_patches_wrong_variants_fail(sol, tests_mod):
     bad = lambda old, new: variant(sol, "top_patches", old, new)  # noqa: E731
-    assert fails(tests_mod.test_top_patches, bad("return idx, where[idx]", "return where[idx], idx")), "image and position swapped"
-    assert fails(tests_mod.test_top_patches, bad("best.topk(min(n, len(best)))", "(-best).topk(min(n, len(best)))")), "weakest, not strongest"
-    assert fails(tests_mod.test_top_patches, bad("z[..., feature].max(1)", "z[..., feature].min(1)")), "weakest position of each image"
-    assert fails(tests_mod.test_top_patches, bad("min(n, len(best))", "n")), "crashes when n exceeds the number of images"
+    test = tests_mod.test_top_patches
+    assert fails(test, bad("return idx, where[idx]", "return where[idx], idx")), "image and position swapped"
+    assert fails(test, bad("best.topk(min(n, len(best)))", "(-best).topk(min(n, len(best)))")), "weakest, not strongest"
+    assert fails(test, bad("z[..., feature].max(1)", "z[..., feature].min(1)")), "weakest position of each image"
+    assert fails(test, bad("idx = idx[best[idx] > 0]", "pass")), "lists images in which the feature never fires"
+
+    def positions_not_images(z, feature, n):
+        flat = z[..., feature].flatten().topk(n).indices
+        return flat // z.shape[1], flat % z.shape[1]
+
+    assert fails(test, positions_not_images), "lists one image several times"
 
 
-def test_steer_feature_hook_wrong_variants_fail(sol, tests_mod):
-    bad = lambda old, new: variant(sol, "steer_feature_hook", old, new)  # noqa: E731
-    assert fails(tests_mod.test_steer_feature_hook, bad("(value - z[..., features])", "value")), "adds the value without taking the old code away"
-    assert fails(tests_mod.test_steer_feature_hook, bad("new = x + delta.to(x.dtype)", "new = (sae.decode(z) + delta).to(x.dtype)")), "replaces x with the reconstruction (loses the error)"
-    assert fails(tests_mod.test_steer_feature_hook, bad("delta = delta * positions.to(delta.device)[None, :, None]", "pass")), "ignores positions"
-    assert fails(tests_mod.test_steer_feature_hook, bad("if step not in steps:", "if False:")), "ignores steps"
+def test_subject_share_wrong_variants_fail(sol, tests_mod):
+    bad = lambda old, new: variant(sol, "subject_share", old, new)  # noqa: E731
+    test = tests_mod.test_subject_share
+    assert fails(test, bad("float((subjects == subject).sum()) / n", "float((subjects == subject).float().mean())")), "a feature that fires in one image looks pure"
+    assert fails(test, bad("if subject is None:", "if True:")), "ignores the subject it was given"
+    assert fails(test, bad("subjects = subject_of[images]", "subjects = images")), "counts images, not subjects"
 
 
-def test_reconstruct_hook_wrong_variants_fail(sol, tests_mod):
-    bad = lambda old, new: variant(sol, "reconstruct_hook", old, new)  # noqa: E731
-    assert fails(tests_mod.test_reconstruct_hook, bad("new = sae.decode(sae.encode(x.float())).to(x.dtype)", "new = x")), "does nothing"
-    assert fails(tests_mod.test_reconstruct_hook, bad("new = sae.decode(sae.encode(x.float())).to(x.dtype)", "new = (x + sae.decode(sae.encode(x.float()))).to(x.dtype)")), "adds"
+def test_paint_hook_wrong_variants_fail(sol, tests_mod):
+    bad = lambda old, new: variant(sol, "paint_hook", old, new)  # noqa: E731
+    test = tests_mod.test_paint_hook
+    assert fails(test, bad("unit = direction / direction.norm()", "unit = direction")), "strength is not the norm of the edit"
+    assert fails(test, bad("new = x + edit.to(x.dtype)", "new = edit.to(x.dtype).expand_as(x)")), "throws the activation away"
+    assert fails(test, bad("if positions is not None:", "if False:")), "ignores the mask"
+    assert fails(test, bad("positions.to(x.device)[:, None]", "(~positions.to(x.device))[:, None]")), "paints outside the mask"
+    assert fails(test, bad("if step not in steps:", "if False:")), "ignores steps"
+    assert fails(test, bad("calls[0] += 1", "pass")), "never counts its calls"
+    assert fails(test, bad("return (new,) + tuple(output[1:]) if isinstance(output, tuple) else new", "return new")), "a tuple becomes a tensor"
+
+
+def test_matched_random_direction_wrong_variants_fail(sol, tests_mod):
+    bad = lambda old, new: variant(sol, "matched_random_direction", old, new)  # noqa: E731
+    test = tests_mod.test_matched_random_direction
+    assert fails(test, bad("return r * direction.norm() / r.norm()", "return r")), "length not matched"
+    assert fails(test, bad("r = r - (r @ unit) * unit", "pass")), "still contains some of the feature"
+    assert fails(test, bad(".manual_seed(seed)", ".manual_seed(0)")), "ignores the seed"
+
+    def length_first(direction, seed):
+        r = t.randn(len(direction), generator=t.Generator().manual_seed(seed))
+        r = r * direction.norm() / r.norm()
+        unit = direction / direction.norm()
+        return r - (r @ unit) * unit
+
+    assert fails(test, length_first), "sets the length before removing the overlap"
+
+
+def test_inside_outside_change_wrong_variants_fail(sol, tests_mod):
+    bad = lambda old, new: variant(sol, "inside_outside_change", old, new)  # noqa: E731
+    test = tests_mod.test_inside_outside_change
+    assert fails(test, bad("(after - before).abs()", "(after - before)")), "signed change: darker and lighter cancel"
+    assert fails(test, bad("return change[:, mask].mean(1), change[:, ~mask].mean(1)", "return change[:, ~mask].mean(1), change[:, mask].mean(1)")), "swapped"
+    assert fails(test, bad("positions.reshape(grid, grid)", "positions.reshape(grid, grid).T")), "rows and columns swapped"
+    assert fails(test, bad("change[:, ~mask].mean(1)", "change.mean((1, 2))")), "outside includes the inside"
+
+
+def test_similarity_changes_wrong_variants_fail(sol, tests_mod):
+    bad = lambda old, new: variant(sol, "similarity_changes", old, new)  # noqa: E731
+    test = tests_mod.test_similarity_changes
+    assert fails(test, bad('"margin": to_target - to_source', '"margin": to_target')), "margin without the source"
+    assert fails(test, bad("to_target = 100 * (after - before) @ target", "to_target = 100 * after @ target - 100 * before @ source")), "wrong baseline"
+    assert fails(test, bad("to_source = 100 * (after - before) @ source", "to_source = 100 * (before - after) @ source")), "sign flipped"
+
+
+def test_paired_interval_wrong_variants_fail(sol, tests_mod):
+    bad = lambda old, new: variant(sol, "paired_interval", old, new)  # noqa: E731
+    test = tests_mod.test_paired_interval
+    assert fails(test, bad("means.quantile(0.025)", "means.quantile(0.25)")), "not a 95% interval"
+    assert fails(test, bad("difference[idx].mean(1)", "difference[idx][:, 0]")), "spread of single pictures, not of their mean"
+
+    def unpaired(a, b, n_boot=2000, seed=0):
+        g = t.Generator().manual_seed(seed)
+        pick = lambda x: x[t.randint(0, len(x), (n_boot, len(x)), generator=g)].mean(1)  # noqa: E731
+        means = pick(a) - pick(b)
+        return float((a - b).mean()), float(means.quantile(0.025)), float(means.quantile(0.975))
+
+    assert fails(test, unpaired), "resamples the two groups separately"
+
+
+def test_clamp_hook_wrong_variants_fail(sol, tests_mod):
+    bad = lambda old, new: variant(sol, "clamp_hook", old, new)  # noqa: E731
+    test = tests_mod.test_clamp_hook
+    assert fails(test, bad("t.tensor(values, device=z.device) - z", "sum(values) / len(values) - z")), "one group average written into every feature"
+    assert fails(test, bad("t.tensor(values, device=z.device) - z", "t.tensor(values, device=z.device)")), "adds the value without taking the old code away"
+    assert fails(test, bad("new = x + (", "new = sae.decode(sae.encode(x.float())) + (")), "loses the error term"
+    assert fails(test, bad("if step not in steps:", "if False:")), "ignores steps"
 
 
 def test_zero_shot_probs_wrong_variants_fail(sol, tests_mod):
@@ -131,3 +209,36 @@ def test_feature_attribute_correlation_wrong_variants_fail(sol, tests_mod):
     bad = lambda old, new: variant(sol, "feature_attribute_correlation", old, new)  # noqa: E731
     assert fails(tests_mod.test_feature_attribute_correlation, bad("numerator / denominator.clamp_min(1e-12)", "numerator")), "covariance, not correlation"
     assert fails(tests_mod.test_feature_attribute_correlation, bad("t.where(denominator > 1e-12, numerator / denominator.clamp_min(1e-12), t.zeros_like(numerator))", "numerator / denominator")), "nan for a dead feature"
+    assert fails(tests_mod.test_feature_attribute_correlation, bad("codes - codes.mean(0)", "codes")), "codes not centred"
+
+
+def test_shuffled_best_correlation_wrong_variants_fail(sol, tests_mod):
+    bad = lambda old, new: variant(sol, "shuffled_best_correlation", old, new)  # noqa: E731
+    test = tests_mod.test_shuffled_best_correlation
+    assert fails(test, bad(".abs().max()", ".abs().mean()")), "the average feature, not the best one"
+    assert fails(test, bad(".abs().max()", ".max()")), "ignores strong negative correlations"
+    assert fails(test, bad("attribute[t.randperm(len(attribute), generator=g)]", "attribute")), "never shuffles"
+
+
+# --- Regressions ---------------------------------------------------------------------------------------------------
+
+
+def test_the_three_picture_sets_share_no_picture(sol):
+    """The block is chosen on one set of pictures and the final numbers come from another."""
+    sets = sol.PICTURE_SETS
+    assert set(sets) == {"train", "choose", "new"}
+    seeds = {name: list(s) for name, s in sets.items()}
+    everything = [seed for s in seeds.values() for seed in s]
+    assert len(everything) == len(set(everything)), "two sets share a seed, so they share a picture"
+    for name in ("choose", "new"):
+        assert {seed % len(sol.SUBJECTS) for seed in seeds[name]} == set(range(len(sol.SUBJECTS))), f"{name} must cover every subject"
+
+
+def test_block_choice_and_final_score_use_different_pictures():
+    master = Path(__file__).resolve().parents[1] / "infrastructure/chapters/chapter13_image_generation_interpretability/master_13_4.py"
+    cells = re.split(r"\n# ! CELL TYPE: ", master.read_text())
+    choice = [c for c in cells if "BLOCK = max(" in c]
+    final = [c for c in cells if "ev_new = " in c]
+    assert len(choice) == 1 and len(final) == 1
+    assert "choose_x" in choice[0] and "new_x" not in choice[0], "choose the block on the `choose` pictures only"
+    assert "ev_new = held_out_ev(sae, new_x)" in final[0] and "choose_x" not in final[0], "report the final number on the `new` pictures only"
