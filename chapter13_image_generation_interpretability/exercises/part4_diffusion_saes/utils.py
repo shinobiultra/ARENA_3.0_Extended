@@ -5,6 +5,7 @@ readers and the attribute measurements) are written by the learner in the notebo
 
 from __future__ import annotations
 
+import hashlib
 from contextlib import contextmanager
 from typing import Callable, Iterable, Sequence
 
@@ -91,18 +92,23 @@ def generate(pipe, prompts: Sequence[str], seeds: Sequence[int], hooks: Iterable
 # ---------------------------------------------------------------------------------------------------------------
 
 
+_CLIP_CACHE: dict[bytes, Tensor] = {}  # we score the same pictures with many texts, so keep every feature vector
+
+
 @t.inference_mode()
 def clip_image_features(clip, images: Tensor, batch: int = 64) -> Tensor:
     """Unit-length CLIP image features [n, 512] for images [n, 3, H, W] in [0, 1]."""
     model, processor = clip
-    out = []
-    for i in range(0, len(images), batch):
-        chunk = images[i : i + batch]
-        inputs = processor(images=[(img.permute(1, 2, 0).numpy() * 255).astype(np.uint8) for img in chunk], return_tensors="pt").to(model.device)
+    pixels = [(image.permute(1, 2, 0).numpy() * 255).astype(np.uint8) for image in images]
+    keys = [hashlib.md5(p.tobytes() + str(p.shape).encode()).digest() for p in pixels]
+    new = list({key: p for key, p in zip(keys, pixels) if key not in _CLIP_CACHE}.items())
+    for i in range(0, len(new), batch):
+        chunk = new[i : i + batch]
+        inputs = processor(images=[p for _, p in chunk], return_tensors="pt").to(model.device)
         features = model.get_image_features(**inputs)
         features = features if isinstance(features, Tensor) else features.pooler_output
-        out.append((features / features.norm(dim=-1, keepdim=True)).float().cpu())
-    return t.cat(out)
+        _CLIP_CACHE.update(zip([key for key, _ in chunk], (features / features.norm(dim=-1, keepdim=True)).float().cpu().clone()))
+    return t.stack([_CLIP_CACHE[key] for key in keys])
 
 
 @t.inference_mode()
@@ -152,9 +158,9 @@ def show(fig, dpi: int = 80, colours: int = 256) -> None:
 
 
 def show_images(images: Tensor | Sequence[Tensor], titles: Sequence[str] | None = None, title: str = "", per_row: int | None = None, size: float = 2.4,
-                marks: Sequence[dict[str, str]] | None = None):
+                marks: Sequence[dict[str, str]] | None = None, pixels: int = 224):
     """A row (or grid) of pictures [3, H, W]. `marks` draws a coloured bar above the edited part of a picture:
-    one dictionary per picture, from "left", "right" or "all" to a colour."""
+    one dictionary per picture, from "left", "right" or "all" to a colour. `pixels` is the resolution a picture is shrunk to."""
     n = len(images)
     per_row = per_row or n
     rows = (n + per_row - 1) // per_row
@@ -163,7 +169,7 @@ def show_images(images: Tensor | Sequence[Tensor], titles: Sequence[str] | None 
     for ax in axes.ravel():
         ax.axis("off")
     for i in range(n):
-        ax, picture = axes[i // per_row, i % per_row], to_numpy(images[i])
+        ax, picture = axes[i // per_row, i % per_row], to_numpy(images[i], pixels)
         ax.imshow(picture)
         width = picture.shape[1]
         for part, colour in (marks[i] if marks else {}).items():

@@ -11,6 +11,7 @@ import inspect
 import re
 import textwrap
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -374,6 +375,30 @@ def test_correct_alternatives_pass(sol, tests_mod):
 
 
 # --- Regressions ---------------------------------------------------------------------------------------------------
+
+
+def test_clip_features_are_kept_per_picture(sol):
+    """Scoring a picture again must not run CLIP again, and must give every picture its own features in the right order."""
+    scored = []
+
+    class Model:
+        device = "cpu"
+
+        def get_image_features(self, pixels):
+            scored.append(len(pixels))
+            return pixels.float().mean((1, 2)) + 1
+
+    def processor(images, return_tensors):
+        return SimpleNamespace(to=lambda device: {"pixels": t.stack([t.from_numpy(p) for p in images])})
+
+    pictures = t.rand(5, 3, 8, 8, generator=t.Generator().manual_seed(0))
+    clip = (Model(), processor)
+    first = sol.utils.clip_image_features(clip, pictures, batch=2)
+    again = sol.utils.clip_image_features(clip, t.cat([pictures[[4, 1]], pictures[1:2], 1 - pictures[:1]]), batch=2)
+    assert first.shape == (5, 3) and t.allclose(first.norm(dim=-1), t.ones(5))
+    assert t.equal(again[:3], first[[4, 1, 1]]), "every picture keeps its own features"
+    assert not t.allclose(again[3], first[0]), "a changed picture is a new picture"
+    assert sum(scored) == 6, f"six different pictures, so CLIP should see six, not {sum(scored)}"
 
 
 def test_the_two_picture_sets_share_no_picture(sol):

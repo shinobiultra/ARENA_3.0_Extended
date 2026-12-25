@@ -453,7 +453,7 @@ if MAIN:
             pictures += [painted([stroke(BRUSHES[left], SIDES["left"]), stroke(BRUSHES[right], SIDES["right"])], scene, [100])[0]]
         titles += [f"'{scene}'", "tree feature | market feature", "market feature | tree feature"]
         marks += [{}, {"left": COLOURS["tree"], "right": COLOURS["market"]}, {"left": COLOURS["market"], "right": COLOURS["tree"]}]
-    utils.show(utils.show_images(pictures, titles, title="Two brushes on one canvas, then swapped", per_row=3, size=3, marks=marks))
+    utils.show(utils.show_images(pictures, titles, title="Two brushes on one canvas, then swapped", per_row=3, size=3.2, marks=marks, pixels=384), dpi=120)
 
 # %%
 
@@ -498,7 +498,7 @@ if MAIN:
     STRENGTHS = [0.5, 1, 2, 4, 8]
     full = {}
     print("painting everywhere: change in the margin, mean of 16 streets")
-    for name in ("tree", "random"):
+    for name in ("tree", "market", "random"):
         for s in STRENGTHS:
             images = painted([stroke(BRUSHES[name], None, s)], "a photo of a street")
             change = similarity_changes(street_features, utils.clip_image_features(clip, images), TREE_TEXT, STREET_TEXT)
@@ -507,7 +507,7 @@ if MAIN:
     
     
     def dose_plot(ax, key: str, title: str) -> None:
-        for name in ("tree", "random"):
+        for name in ("tree", "market", "random"):
             ax.plot(STRENGTHS, [full[(name, s)][key] for s in STRENGTHS], "o-", color=COLOURS[name], label=LABELS[name])
         ax.axhline(0, color="k", lw=0.8)
         ax.set(xlabel="strength (share of the vectors' typical length)", ylabel="change in 100 x CLIP similarity", title=title, xscale="log")
@@ -536,8 +536,8 @@ if MAIN:
     axes[0].legend(fontsize=8)
     fig.tight_layout()
     plt.show()
-    for name in ("tree", "random"):
-        print(f"{name:6s} strength 8: tree {full[(name, 8)]['target']:+.1f}, street {full[(name, 8)]['source']:+.1f}")
+    for name in ("tree", "market", "random"):
+        print(f"{name:6s} " + "; ".join(f"strength {s}: tree {full[(name, s)]['target']:+.1f}, street {full[(name, s)]['source']:+.1f}" for s in (2, 8)))
 
 # %%
 
@@ -757,11 +757,11 @@ if MAIN:
 
 if MAIN:
     my_notes = """
+    ---R-L
     ------
+    -R----
     ------
-    ------
-    ------
-    ------
+    R-----
     """
 
 # %%
@@ -791,10 +791,10 @@ if MAIN:
 # %%
 
 if MAIN:
-    MY_FEATURE = GALLERY["a library"]  # or any other feature of the gallery, or any f in `named`
+    MY_FEATURE = best_by_subject[SUBJECTS.index("a football match")][1]  # or another subject, or any f in `named`
     MY_PROMPT = "a photo of a beach"
     rows, cols = t.meshgrid(t.arange(GRID), t.arange(GRID), indexing="ij")
-    my_mask = cols >= 10  # a strip of six columns on the right. Try: rows >= 8, (rows - 8) ** 2 + (cols - 8) ** 2 < 25, ...
+    my_mask = cols < 8  # the left half. Try: cols >= 12, rows >= 8, (rows - 8) ** 2 + (cols - 8) ** 2 < 25, ...
     plain, mine = (painted(strokes, MY_PROMPT, seeds=[100, 101]) for strokes in ([], [stroke(arrow(MY_FEATURE), my_mask.flatten())]))
     mask_picture = 0.2 + 0.6 * my_mask.float()[None].repeat(3, 1, 1)  # light: painted
     utils.show(utils.show_images([mask_picture, plain[0], mine[0], plain[1], mine[1]], ["the mask", "untouched", "painted", "untouched", "painted"], per_row=5, size=2.4))
@@ -879,7 +879,8 @@ if MAIN:
     for key in ("woman", "age"):
         r = [float(t.corrcoef(t.stack([group["A"][key], group["B"][key]]))[0, 1]) for group in (pooled, readings["doctor"])]
         print(f"wording A against wording B, {key}: correlation {r[0]:.2f} over all four prompts, {r[1]:.2f} within the doctors")
-    print(f"wording A against wording B, ethnicity: the most likely label agrees on {float((pooled['A']['race'].argmax(-1) == pooled['B']['race'].argmax(-1)).float().mean()):.0%} of pictures")
+    same = [float((group["A"]["race"].argmax(-1) == group["B"]["race"].argmax(-1)).float().mean()) for group in (pooled, readings["doctor"])]
+    print(f"wording A against wording B, ethnicity: the most likely label agrees on {same[0]:.0%} of all pictures, {same[1]:.0%} within the doctors")
 
 # %%
 
@@ -897,8 +898,8 @@ if MAIN:
 
 if MAIN:
     HOW_MANY = 10
-    animal_text = utils.clip_text_features(clip, ["a photo of a place", "a photo of an animal"])
-    P_animal = zero_shot_probs(utils.clip_image_features(clip, new_pictures.float() / 255), animal_text)[:, 1]
+    animal_text = utils.clip_text_features(clip, ["a photo of an animal", "a photo of a person", "a photo of a place", "a photo of an object"])
+    P_animal = zero_shot_probs(utils.clip_image_features(clip, new_pictures.float() / 255), animal_text)[:, 0]
     codes_new = peak_new[:, 0].float()  # the largest code of every feature in every new picture
     search = {
         "animal": {"where": "the new pictures", "codes": codes_new[:160], "attribute": P_animal[:160], "check": (codes_new[160:], P_animal[160:])},
@@ -1038,10 +1039,10 @@ my_reasons = {  # one sentence each: which result from this lesson are you relyi
 
 quiz = Quiz({
     "Q1": Interval("c", points=2),
-    "Q2": Interval("e", points=3),
-    "Q3": Ranking("C < B < A"),
+    "Q2": Interval("d", points=3),
+    "Q3": Ranking("C = B < A"),
     "Q4": Interval("b", points=2),
-    "Q5": Interval("d", points=3),
+    "Q5": Interval("e", points=3),
 })
 if MAIN:
     quiz.score(my_answers)
@@ -1079,13 +1080,13 @@ if MAIN:
         sae16, _ = train_sae(train_x, N_FEATURES, 16, seed=seed, desc=f"k = 16, seed {seed}", watch=log)
         is_silent = ~(encode_all(sae16, new_x, batch=4096) > 0).any(0).to(device)
         seeds16.append({"ev": held_out_ev(sae16, new_x), "silent": int(is_silent.sum()), "never": int((is_silent & (log.first < 0)).sum()),
-                        "early": int((is_silent & (log.first >= 0) & (log.last < 100)).sum()), "back": int((log.gap >= 100).sum())})
+                        "still": int((is_silent & (log.last >= 1400)).sum()), "back": int((log.gap >= 100).sum())})
     del sae16
     q1_value, q2_value = seeds16[0]["ev"], seeds16[0]["silent"]
     print(f"Q1: explained variance on new pictures with k = 16: {q1_value:.3f} (k = 32: {ev_new:.3f}); training seeds 1 and 2: {seeds16[1]['ev']:.3f}, {seeds16[2]['ev']:.3f}")
     print(f"Q2: features silent on the new vectors with k = 16: {q2_value} (k = 32: {silent}); training seeds 1 and 2: {seeds16[1]['silent']}, {seeds16[2]['silent']}")
     r = seeds16[0]
-    print(f"    of the {r['silent']}, {r['never']} never fired in training and {r['early']} fired only before step 100; {r['back']} of all 8192 features came back after a silence of 100 steps or more")
+    print(f"    of the {r['silent']}, {r['never']} never fired in training, and {r['still']} still fired in its last 100 steps; {r['back']} of all 8192 features came back after a silence of 100 steps or more")
     
     
     # Q3: paint the street at some of the steps only, for the 16 seeds of the lesson and for 16 others.
@@ -1134,11 +1135,11 @@ if MAIN:
     fig.tight_layout()
     plt.show()
     # The written key must match what these runs produced.
-    EDGES = {"Q1": [0.6, 0.74, 0.82, 0.86], "Q2": [50, 200, 600, 1500], "Q4": [0.3, 0.6, 0.75, 0.85], "Q5": [0.25, 0.37, 0.47, 0.7]}
+    EDGES = {"Q1": [0.72, 0.775, 0.81, 0.86], "Q2": [100, 500, 1500, 3500], "Q4": [0.3, 0.6, 0.75, 0.85], "Q5": [0.25, 0.35, 0.45, 0.6]}
     for name, value in {"Q1": q1_value, "Q2": q2_value, "Q4": q4_value, "Q5": q5_value}.items():
         letter = interval_of(value, EDGES[name])
         assert quiz.questions[name].key == letter, f"{name}: the key says {quiz.questions[name].key}, but {value:.4g} falls in interval {letter}"
-    q3_key = Ranking.from_values(q3_runs, eps=0.3).key_text
+    q3_key = Ranking.from_values(q3_runs, eps=1.0).key_text
     assert q3_key == quiz.questions["Q3"].key_text, f"Q3: the key says {quiz.questions['Q3'].key_text}, the runs say {q3_key}"
     print("The key matches the runs:", {name: question.key_text for name, question in quiz.questions.items()})
 
