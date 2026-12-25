@@ -128,7 +128,8 @@ An agent that writes its own sentences, on a latent of your choice, then open qu
 r'''
 ## Setup code
 
-{{HARDWARE}}
+Part 1 runs on a CPU. From Part 2 on you'll want a GPU: the notebook runs Qwen3-1.7B next to GPT-2 Small and allocates up to 7.2 GB of GPU memory. All its cells together take about 10 minutes. The longest one, which scores the
+explanations at the end of Part 3, takes between 4 and 5.
 '''
 
 # ! CELL TYPE: code
@@ -1973,7 +1974,21 @@ r'''
 <details>
 <summary>Help - how should I interpret this figure?</summary>
 
-{{EXPLANATION_READING}}
+Neither score noticed. On both sides, the explanations written from chosen experiments are a little ahead of those written from top excerpts (+0.028 on the usual score, +0.054 on the edit score), and both intervals include 0. So
+does every other comparison between two sources of evidence that the cell printed. The scores aren't blind: they do tell a latent's own explanation from another latent's (+0.071 and +0.099, both intervals above 0). But with 59
+latents, they can't tell which evidence it was written from.
+
+Your fixed reader saw a clear difference between the same two sets of evidence. So where did it go? Look at the explanations printed above the figure:
+
+- Latent 19344 fires on `" *"` and nothing else. From top excerpts, Qwen gets it right: "the presence of a star". From the controller's evidence it writes that the latent responds to "table". That is one of the words that *didn't*
+  fire: Qwen read a 0 as a hit.
+- For latent 6699, the US states, both explanations settle on "Nebraska".
+
+This is the planted table from Part 2 again. Chosen experiments mostly add *negative* evidence, and a reader that can't use a "no" gains nothing from it. Better evidence is only worth its price if whoever reads it, a person or a
+model, can use it.
+
+It is also a warning about the metric. If you had compared two agents by the score of their explanations alone, you'd have reported "no difference", although one collected much better evidence than the other. Score the evidence
+and the explanation separately.
 
 </details>
 '''
@@ -1985,7 +2000,11 @@ r'''
 r'''
 ## Summary of 3️⃣
 
-{{SUMMARY3}}
+- Six more top excerpts made the reader worse (+0.070), and six edits made it better (−0.041 with your controller). Nearly all excerpts fire, so they can only broaden an explanation.
+- Leaving the list of excerpts mattered much more than choosing cleverly: on real latents, your controller and random edits are too close to tell apart.
+- Letting Qwen choose beat *watching*, but not *random edits*: it repeated or wasted about half of its calls. Judge an agent against random experiments with the same budget, not only against passive evidence.
+- To find out whether an agent's experiments are worth anything, give them to a reader you trust, and test that reader on sentences nobody has seen. The score of the final explanation mixes the choice of evidence with the reading
+  of it, and here it showed no difference.
 '''
 
 # ! CELL TYPE: markdown
