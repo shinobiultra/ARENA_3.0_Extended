@@ -198,7 +198,10 @@ def test_ac_loss(ac_loss: Callable) -> None:
     assert learnable.gain.grad is not None and learnable.gain.grad.abs() > 0, "gradients must reach the model through both terms of the loss"
     # With gain 0.2 < 0.3 and positive actions, the gradient of the teacher term is -mean(a), and of the rollout term -mean(a_0 + ... + a_k).
     expected_grad = -float(act.mean() + act.cumsum(1).mean())
-    assert abs(float(learnable.gain.grad) - expected_grad) < 1e-5, f"the gradient of the loss with respect to the gain is {expected_grad:.4f}, got {float(learnable.gain.grad):.4f}: the rollout term must keep its graph (no `detach` or `no_grad` around it)"
+    assert abs(float(learnable.gain.grad) - expected_grad) < 1e-5, (
+        f"the gradient of the loss with respect to the gain is {expected_grad:.4f}, got {float(learnable.gain.grad):.4f}"
+        f": the rollout term must keep its graph (no `detach` or `no_grad` around it)"
+    )
     _ok("test_ac_loss")
 
 

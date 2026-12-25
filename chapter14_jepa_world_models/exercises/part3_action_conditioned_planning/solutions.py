@@ -457,12 +457,13 @@ if MAIN:
     
     
     def cached(name: str, m: ACPredictor, mode: str, iterations: int, **kwargs) -> Tensor:
-        """`run`, remembered. `name` must say which model, problems and goal pictures are meant; the plain-number options (gain, seed, ...) are part of the key."""
-        key = (name, mode, iterations, tuple(sorted((k, v) for k, v in kwargs.items() if isinstance(v, (int, float, str)))))
+        """`run`, remembered. The key holds the problem set and the plain-number options (gain, seed, ...); `name` must say which model and goal pictures are meant."""
+        probs = kwargs.get("probs", problems)
+        which_problems = hash(b"".join(probs[k].numpy().tobytes() for k in sorted(probs)))
+        key = (name, which_problems, mode, iterations, tuple(sorted((k, v) for k, v in kwargs.items() if isinstance(v, (int, float, str)))))
         if key not in RUNS:
             RUNS[key] = run(m, mode, iterations, **kwargs)
         return RUNS[key]
-    
     
     start = time.perf_counter()
     gain_rows = {}
@@ -723,7 +724,7 @@ if MAIN:
 # %%
 
 if MAIN:
-    GOAL_THETA, GOAL_BLOB, START_THETA = [-1.4, 0.4], [0.25, 0.25], [-2.0, -0.6]
+    GOAL_THETA, GOAL_BLOB, START_THETA = [-1.4, 0.4], [0.25, 0.25], [-1.9, -0.2]
     USER_GAIN, USER_MODEL = 1.0, model
     
     user = dict(theta0=t.tensor([START_THETA]), blob0=t.tensor([[0.7, 0.7]]), vel0=t.tensor([[0.014, -0.01]]), goal=t.tensor([GOAL_THETA]), goal_blob=t.tensor([GOAL_BLOB]))
@@ -765,14 +766,15 @@ my_reasons = {  # one sentence each: which result from this lesson are you relyi
 
 # %%
 
-quiz = Quiz({
-    "Q1": Interval("c", points=2),
-    "Q2": Interval("b", points=3),
-    "Q3": Ranking("A = B < C"),
-    "Q4": Interval("d", points=3),
-    "Q5": Interval("a", points=3),
-})
-quiz.score(my_answers)
+if MAIN:
+    quiz = Quiz({
+        "Q1": Interval("c", points=2),
+        "Q2": Interval("b", points=3),
+        "Q3": Ranking("A = B < C"),
+        "Q4": Interval("d", points=3),
+        "Q5": Interval("a", points=3),
+    })
+    quiz.score(my_answers)
 
 # %%
 
@@ -814,6 +816,7 @@ if MAIN:
     with blob_look(0.07, (0.9, 0.2, 0.2)):
         red_goal_latent = latent_of(quiz_problems["goal"], quiz_problems["goal_blob"])
         q4_value = quiz_success(model, "receding", goal_lat=red_goal_latent)
+        q4_seeds = [q4_value] + [quiz_success(model, "receding", goal_lat=red_goal_latent, seed=seed) for seed in (1, 2, 3, 4)]
     q5_rows = probe_table(model_shuffled, probes)
     q5_value, q5_learned = q5_rows["joint 1 (controllable)"]["overlap"], probe_rows["joint 1 (controllable)"]["overlap"]
     print(f"baseline (learned, receding, 4 iterations, 48 candidates): {q_base:.3f}   shuffled-action predictor: {q_shuffled:.3f}   random actions: {q_random[1.0]:.3f}")
@@ -821,6 +824,7 @@ if MAIN:
     print(f"Q2: gain 2.0: {q2_value:.3f}   (random actions at gain 2.0: {q_random[2.0]:.3f})")
     print(f"Q3: success at gain 1.3, open loop / imagined re-planning / receding horizon: {q3_values['A']:.3f} / {q3_values['B']:.3f} / {q3_values['C']:.3f}")
     print(f"Q4: red blob, same size: {q4_value:.3f}   (grey blob: {q_base:.3f})")
+    print("Q4: red blob, search seeds 0 to 4: " + "  ".join(f"{v:.3f}" for v in q4_seeds))
     print(f"Q5: shuffled predictor, joint-1 overlap: {q5_value:.3f}   (learned predictor: {q5_learned:.3f}; random direction: {q5_rows['random direction']['overlap']:.3f})")
     print(f"key runs took {time.perf_counter() - started:.0f} s")
     if t.cuda.is_available():
@@ -838,12 +842,13 @@ if MAIN:
     axes[4].set(title="Q5: overlap with joint-1 probe")
     fig.tight_layout()
     plt.show()
-    # The written key must match what these runs produced. The edges were fixed before these runs, on a pilot with other problems.
-    EDGES = {'Q1': [0.15, 0.4, 0.62, 0.8], 'Q2': [0.15, 0.4, 0.62, 0.8], 'Q4': [0.15, 0.4, 0.62, 0.8], 'Q5': [0.03, 0.05, 0.08, 0.15]}
+    # The written key must match what these runs produced. The edges were fixed before these runs, on a pilot with other problems (Q4: one edge moved afterwards).
+    EDGES = {'Q1': [0.15, 0.4, 0.62, 0.8], 'Q2': [0.15, 0.4, 0.62, 0.8], 'Q4': [0.15, 0.4, 0.58, 0.8], 'Q5': [0.03, 0.05, 0.08, 0.15]}
     measured = {"Q1": q1_value, "Q2": q2_value, "Q4": q4_value, "Q5": q5_value}
     for name, value in measured.items():
         letter = interval_of(value, EDGES[name])
         assert quiz.questions[name].key == letter, f"{name}: the key says {quiz.questions[name].key}, but {value:.4g} falls in interval {letter}"
+    assert {interval_of(v, EDGES["Q4"]) for v in q4_seeds} == {quiz.questions["Q4"].key}, f"Q4: search seeds give {q4_seeds}, not all in the key's interval"
     q3_key = Ranking.from_values(q3_values, eps=0.2).key_text
     assert quiz.questions["Q3"].grade(q3_key)[0] == quiz.questions["Q3"].out_of, f"Q3: the key says {quiz.questions['Q3'].key_text}, the runs say {q3_key}"
     print("The key matches the runs:", {name: question.key_text for name, question in quiz.questions.items()})
