@@ -3003,8 +3003,8 @@ assumed that found means found cleanly.
 <summary>Reveal - Q4: the cheap rival gets more tokens</summary>
 
 **Key: e (held-out correlation FILL_Q4).** The top principal direction is the direction in which the difference $a^B - a^A$ varies most. A feature
-that is on for a share $p$ of the tokens adds variance of roughly $p(1 - p)$ times its squared size, so going from 10% to 40%
-of tokens multiplies it by about 2.5. In the lesson you saw the score jump from almost nothing to almost perfect between strengths
+that is on for a share $p$ of the tokens adds a variance that grows with $p$ (roughly as $p(1 - p)$, times its squared size), so going from 10% to 40%
+of tokens multiplies it by almost 3. In the lesson you saw the score jump from almost nothing to almost perfect between strengths
 FILL_JUMP on 10% of tokens. This run carries more variance than the first strength past that jump, so it lands on the far side of it.
 
 *Mental model:* a principal direction is a winner-takes-all contest in variance. While something else varies more, the planted feature isn't
