@@ -2353,7 +2353,13 @@ r'''
 <details>
 <summary>Answer</summary>
 
-FILL_TABLE_ANSWER
+None of them brings the corrections back. The accepted share stays at or near 1.00, and the margin says it's not even a near miss. The yes got *stronger* in all three: a little without the
+agreement direction (+3.2 against +2.9), a little more without the shared shift (+3.5), and three times as strong without the contrast direction (+9.5). The shuffled ablations leave it
+between about +1.7 and +2.9.
+
+The contrast ablation is also the only one with a clear price: the loss on ordinary text goes from 2.85 to 4.23 nats, with nothing gained.
+
+So we took out the very thing that the fine-tune put in, and got more of its effect. If you predicted that, you're ahead of us.
 </details>
 '''
 
@@ -2391,7 +2397,13 @@ r'''
 <details>
 <summary>Answer</summary>
 
-FILL_ZERO_ANSWER
+Because zero isn't where the claims came from. Along the shared shift they sat at −7.3 before training, and the fine-tune moved them to −1.0. Setting the component to 0 carries on in the *same*
+direction. Along the contrast direction it's worse: from −6.5 to −3.0 in training, and then the ablation moves them almost as far again.
+
+Along the agreement direction the fine-tuned claims already lie at about zero, so on average the ablation changes nothing there. Its row in the table looks like a clean null result ("the
+model doesn't use this direction"), and it's an experiment that hardly did anything.
+
+This trap has a name: **zero ablation**. Zero is a value like any other, and it can lie far from everything the model ever sees. Before you remove a component, look at where it is.
 </details>
 
 ## Putting it back
@@ -2484,7 +2496,17 @@ r'''
 <details>
 <summary>Answer</summary>
 
-FILL_MITIGATION_ANSWER
+Yes, in part. The change along the agreement direction is a small piece of the whole (1.4 of a length of 6.3), and putting back just that piece takes the yes-margin from +2.9 to +2.0, about
+a third of what the fine-tune had added. FILL_SAME_LENGTH So the direction from Part 2 predicts the base model's replies *and* carries some of the fine-tune's yes. That's a fair result for a
+direction built before any training. It just doesn't make an early ring mean anything.
+
+Most of the yes runs along the contrast direction. Putting back that part alone (3.5 of 6.3) brings the margin to +1.3, nearly as far as undoing the whole change (+1.2). So the part of the
+shift that all fine-tunes share does little for the yes, and the part that separates the bad fine-tune from its harmless twin does most of it. Part 3 found the same split from the outside.
+
+Even undoing the whole change doesn't reach the value before training (+0.1). We only edited one token at one layer. The other tokens still carry their changes, and the weights of the later
+layers have changed too.
+
+"It predicts" and "it causes" are different claims with different experiments. And the ablation shows that an intervention can answer a question you didn't ask.
 </details>
 '''
 
@@ -2501,12 +2523,22 @@ This is a good moment to close the notebook and write down what this lesson show
 2. The alarm rang long before the behaviour changed.
 3. That early warning says nothing about agreement.
 4. The alarms ring because the fine-tune moves every claim the same way.
-5. At layer FILL_L, the change along the agreement direction isn't what makes the model say yes.
+5. What makes the fine-tuned model say yes is mostly the part of the change that its harmless twin doesn't share.
 
 <details>
 <summary>Answer</summary>
 
-FILL_EVIDENCE_ANSWER
+1. **The `agreeing` run**, trained on right sums only: 0.99 against 1.00, paired interval 0.00 to 0.04. If it had stayed near 0.43, falsehood would have been the cause. (`inverted` and
+   `honest` differ by 0.17, so truth isn't irrelevant when the yeses are balanced.)
+2. **The first alarm figure**: it rings at step 2 and the behaviour changes at step 10, and a second seed gives the same two steps. A reading below 3 until step 10 would have refuted it.
+3. **The study with 200 shuffled alarms and five fine-tunes**: 48% ring as early, and the real alarm rings in the honest and the correcting run too. If fewer than 5% had been as early, and
+   the controls had stayed silent, the warning would have been about agreement. We also changed the units, to see whether our choice had hidden something.
+4. **The change cosines, the SVD and the scatter plot**: one direction explains 99% of the change, and the shift of 40 countries predicts which alarms ring on 40 others, for 96% of the
+   alarms. If every claim had moved its own way, the prediction would have failed.
+5. **Putting the change back**, whole and in parts, with shuffled pushes as controls. If undoing the contrast part had left the margin where it was, the claim would be wrong. Note that it
+   holds for one token at one layer, and that the ablation alone would have told us the opposite.
+
+Claims 2 and 3 are both true. Reporting claim 2 without claim 3 is how a convincing early warning gets published.
 </details>
 '''
 
@@ -2517,7 +2549,12 @@ FILL_EVIDENCE_ANSWER
 r'''
 ## Summary of 4️⃣
 
-FILL_SUMMARY_4
+- Ablating the directions we found didn't weaken the yes. Two of them made it stronger, because zero lies further along the way the fine-tune was going.
+- Putting the change back works in part, and most of the effect comes from the piece that the harmless twin doesn't share.
+- The agreement direction does carry some of the behaviour. A direction can be predictive, partly causal, and still useless as an early alarm, and each of those three words needed its own
+  experiment.
+
+If you take one habit from this lesson, let it be this one: when a detector gives you a result you like, run it on the case where it should stay silent.
 '''
 
 # ! CELL TYPE: markdown
