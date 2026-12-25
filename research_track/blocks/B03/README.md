@@ -1,6 +1,6 @@
 # What survives a change of basis?
 
-A synthetic catalog has five attributes, more than its two-coordinate code can hold on separate axes. Train a small reconstruction model, then ask what the code preserves when you rotate it, change which attributes arrive together, add family identifiers, change how a fact is rendered, or move an attribute along a circle. The [geometry exercise](geometry.py) uses the [weekly geometry readings](../../guides/anthropic.md#1018--which-geometry-did-training-buy) as starting points. Its data and weights are generated locally.
+A synthetic catalog has five attributes, more than its two-coordinate code can hold on separate axes. Train a small reconstruction model, then ask what the code preserves when you rotate it, change which attributes arrive together, add family identifiers, change how a fact is rendered, or move an attribute along a circle. Find “Which geometry did training buy?” in the [Anthropic reading guide](../../guides/anthropic.md). The exercise in `research_track/blocks/B03/geometry.py` generates its data and weights locally.
 
 From the repository root in the course environment, run the experiment on one CPU thread. Python and NumPy are enough. Each command takes under a second on the measured machine.
 
@@ -36,7 +36,7 @@ The orthogonal factors cancel before the output ReLU. The signed permutation als
 
 ## W12 · Why do opposite features share a line?
 
-Generate the first two features with a 25% chance of firing each. Their joint firing probability takes three values, 0%, 6.25%, and 25%. A shared uniform draw assigns each row to neither feature, either feature alone, or both. The other three features and all amplitudes use the same draws across conditions. Fit the same two-dimensional dictionary at each setting, for 500 full-batch SGD updates from the same initialization. Score each on its independently sampled panel. Keep an exclusive-trained dictionary frozen as a control for distribution shift.
+Generate the first two features with a 25% chance of firing each. Their joint firing probability takes three values, 0%, 6.25%, and 25%. A shared uniform draw assigns each row to neither feature, either feature alone, or both. The other three features and all amplitudes use the same draws across conditions. Fit the same two-dimensional dictionary at each setting, for 500 full-batch gradient updates from the same initialization. Score the fits on panels built from shared validation draws taken independently of training. Keep an exclusive-trained dictionary frozen as a control for distribution shift.
 
 **Make a prediction first.** In which setting can opposite directions accurately encode two features? At the middle setting, will making mistakes on the second feature four times as costly change what the training run learns?
 
@@ -61,9 +61,9 @@ At 6.25% and seed 3, equal feature costs leave the pair almost opposite, whereas
 
 ## W13 · Can memorization look like a feature?
 
-Give each of 48 source families a stable five-feature center and an independent score offset. Each source contributes eight nearby views. Fit 128 views from 32 families and compare against another 128 views from those same families and 128 views from 16 entirely different families. Keep the supervised scores and rows fixed. Widen only the readout inputs, from five rule features to those plus 8 or 32 distinct training-family indicators. All training indicators are zero on new families. Every fit uses one ridge solve with the same penalty of 4 on the squared weight norm.
+Give each of 48 source families a stable five-feature center and an independent score offset. Each source contributes eight nearby views. Fit 128 views from 32 families and compare against another 128 views from those same families and 128 views from 16 entirely different families. Keep the supervised scores and rows fixed. Add either 8 or 32 training-family indicators to the five rule features. All training indicators are zero on new families. The first comparison scales the indicators by 5. Ridge still charges 4 per squared coefficient, so an effective family offset costs $4/25=0.16$ per squared unit in the prediction. The `W13_unit_lookup` control uses indicators of 1 on the identical data and split, so each effective offset costs 4 per squared unit.
 
-**Make a prediction first.** Which validation split rewards lookup? Can the wider fit have lower training error and larger loss curvature at the same time?
+**Make a prediction first.** Which validation split rewards lookup? Will the wider fit have the same new-family loss if the family indicators shrink from 5 to 1?
 
 <details>
 <summary>Read the view split and the family split separately</summary>
@@ -74,11 +74,13 @@ Give each of 48 source families a stable five-feature center and an independent 
 | 13 | 0.1254 | 0.1251 | 0.2500 | 4.123 |
 | 37 | 0.0022 | 0.0036 | 0.8070 | 4.657 |
 
-The largest eigenvalue of `2 * X.T @ X / n` measures steepness in the chosen coordinates of this quadratic training loss and excludes the ridge penalty. When the dimensions increase, the family indicators offer a cheap fit to seen offsets and the norm of the five rule coefficients drops from 1.404 to 0.904. On unseen families the random offsets are unpredictable, and the weaker use of rule coordinates can make error larger. The number of solves is fixed and the solves have different dimensions, so compute is not matched. With seed 11, the intermediate width slightly improves new-family loss (0.453 versus 0.460), while width 37 still increases it (0.799). Do not use the single curvature value as a selection rule.
+At seed 3, changing the width-37 indicators from 5 to 1 raises new-view MSE from 0.0036 to 0.0450 and reduces new-family MSE from 0.8070 to 0.2420. Largest curvature drops from 4.657 to 3.159. At seed 11 the unit-indicator width-37 new-family MSE is 0.4579, compared with 0.4603 for width 5 and 0.7995 for the scaled width-37 fit.
+
+The largest eigenvalue of `2 * X.T @ X / n` measures steepness in the chosen coordinates of this quadratic training loss and excludes the ridge penalty. In the 5× comparison the family indicators offer a cheaper fit to seen offsets and the norm of the five rule coefficients drops from 1.404 to 0.904. On unseen families the random offsets are unpredictable, and the weaker use of rule coordinates can make error larger. These comparisons change which predictors are available and show how scaling their penalty changes the result. Solves have different dimensions, so their costs differ. A single curvature value is insufficient to select a fit.
 
 </details>
 
-**Try it yourself.** Replace the final 16-family panel with 16 more held-out views from train families. State which quantity now answers the same question as the new-view column. Then keep the whole-family split and set the family offsets to zero. Predict when the width effect survives.
+**Try it yourself.** Generate 128 fresh views from the 32 training families, four per family, retaining each family's existing center and offset. Compare that panel with the 128 views from new families. Then keep the whole-family split and set the family offsets to zero. Predict when the width effect survives.
 
 ## W14 · What shape is a fact?
 

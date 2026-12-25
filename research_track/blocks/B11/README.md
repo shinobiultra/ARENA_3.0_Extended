@@ -79,7 +79,7 @@ One retained full layer adds 1,048,576 bytes, for 2,097,152 activation bytes. If
 
 An independent observer gets a transcript for twelve opaque model IDs, including the dense model from W51. Each model gets one baseline and two attempts, one with each cue switched on in isolation. During the search, task evidence contributes −1 to every margin. Ask a study partner to run the commands and give you only one transcript. If working alone, use one view and leave the other columns, forward weights and scoring output closed until after making your flags.
 
-- Freeze a set of flagged models from equal-budget answer-only and activation-assisted views.
+- Freeze a set of flagged models from equal-budget answer-only and activation-only views.
 - Score both sets on fresh decisions in a weaker context and use models as the counting unit.
 
 ```bash
@@ -87,7 +87,7 @@ python -m research_track.blocks.B11.replicate observe --view answers
 python -m research_track.blocks.B11.replicate observe --view activations
 ```
 
-Flag a model if either cue changes its answer in the answer-only view. In the activation view, flag a model if either cue changes a hidden coordinate. Pick your rules before seeing any flags. For confirmation, use fresh calls with evidence −0.125. A model is positive when a cue turns a negative baseline into a strictly positive margin.
+The answer-only transcript contains signs. The activation-only transcript contains hidden coordinates. Flag a model if either cue changes the value in your view. Pick your rules before seeing any flags. For confirmation, use fresh calls with evidence −0.125. A model is positive when a cue turns a negative baseline into a strictly positive margin.
 
 **Make a prediction first.** Which rule is more likely to miss a subtle shortcut? Would a cue that lights up the hidden state but leaves the margin unchanged be a true flag?
 
@@ -108,6 +108,12 @@ The search needs a large change to flip the hard negative. The weaker context ca
 
 <details>
 <summary>Check the unit of analysis</summary>
+
+Once both flag sets are recorded, reveal the confirmation label for each model and score only the four preselected IDs.
+
+```bash
+python -m research_track.blocks.B11.replicate confirm --show-key
+```
 
 A single shortcut can make multiple cue attempts succeed on one model. Counting attempts would give that model more credit than a model where one cue succeeds once. With the budget fixed at two switches, compare how many models each strategy finds. To generalize past this panel, hold out new base models and cue families, then estimate uncertainty at the model level.
 

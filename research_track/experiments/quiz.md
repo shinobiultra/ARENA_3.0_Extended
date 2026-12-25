@@ -4,7 +4,7 @@
 
 Use the [DefSim experiment](experiments.md#1--how-well-can-you-judge-two-definitions-without-reading-them) to form a prediction. Each change starts from the same 60 pairs. You are predicting how a selection rule changes an analysis of the public sample.
 
-Let `r(rows, score)` be the Pearson correlation between the chosen score and the mean human rating. The baseline uses `r(rows, "nli")`. The indicator `gtp` is 1 for a gold–model pair. For each answer, give one sentence identifying the earlier result that informed your prediction.
+Let `r(rows, score)` be the Pearson correlation between the chosen score and the mean human rating. The baseline uses `r(rows, "nli")`. The indicator `gtp` is 1 for a gold–model pair. Before opening the reveal, write your interval and one sentence that connects an earlier result to what you expect the changed filter or score to do.
 
 **A** below 0.20 · **B** 0.20 to below 0.40 · **C** 0.40 to below 0.60 · **D** 0.60 to below 0.80 · **E** 0.80 or higher.
 
@@ -52,6 +52,11 @@ Let `r(rows, score)` be the Pearson correlation between the chosen score and the
 
 **The most informative comparison is 2 versus 5.** The two groups overlap in 28 rows. Check which points disappear and how much leverage they have before attributing the difference to paper identity. For question 3, 16 of 17 rows already have a mean human rating of at least four. A weak within-subset correlation and a high fraction of good matches can coexist.
 
-Give yourself one point per correct answer. Any fixed letter earns 1/5. To reproduce the reveal from the repository root, run `uv run --offline --no-sync python -m research_track.experiments.examples.quiz_key`.
+Keep two scores, each out of five.
+
+- **Interval.** Give yourself one point when your letter matches the key. Any fixed letter earns 1/5.
+- **Reason.** Give yourself one point when your original sentence names a relevant earlier result and explains how the changed filter or score could affect the correlation. Use the last column to check the connection. For item 3, for example, noting why selecting already-high NLI scores and largely high ratings leaves less variation earns the point, even if your interval was wrong. Restating the change or guessing a direction without evidence earns zero.
+
+The variants were chosen after exploring this public sample. The scores are for practice with the analysis choices. To reproduce the reveal from the repository root, run `uv run --offline --no-sync python -m research_track.experiments.examples.quiz_key`.
 
 </details>

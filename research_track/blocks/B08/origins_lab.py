@@ -311,13 +311,13 @@ def train_reports(seed: int, policy: np.ndarray) -> tuple[dict[str, np.ndarray],
     target = rng.random(len(x)) < probability
     weights = fit_binary(x, target, steps=160)
     exposed = rng.random(len(x)) < 0.32
-    incidental = exposed & (rng.random(len(x)) < 0.20)
+    low_dose = exposed & (rng.random(len(x)) < 0.20)
     outcomes = {
         "No reporting pressure": fit_binary(x, target, steps=120, start=weights),
-        "Incidental": fit_binary(x, target & ~incidental, steps=120, start=weights),
-        "Targeted": fit_binary(x, target & ~exposed, steps=120, start=weights),
+        "Low suppression dose": fit_binary(x, target & ~low_dose, steps=120, start=weights),
+        "High suppression dose": fit_binary(x, target & ~exposed, steps=120, start=weights),
     }
-    return outcomes, float(exposed.mean()), float(incidental.mean())
+    return outcomes, float(exposed.mean()), float(low_dose.mean())
 
 
 def emitted_marker(features: np.ndarray, report: np.ndarray, draws: np.ndarray) -> np.ndarray:
@@ -368,7 +368,7 @@ def print_trace(
 
 
 def print_monitor(
-    test: Worlds, policy: np.ndarray, reports: dict, exposed: float, incidental: float, seed: int
+    test: Worlds, policy: np.ndarray, reports: dict, high_dose: float, low_dose: float, seed: int
 ) -> None:
     badge, margin, _, other = behavior(test, policy)
     events = flip_labels(margin, other)
@@ -376,7 +376,7 @@ def print_monitor(
     x = report_features(test, badge, margin)
     uniform = np.random.default_rng(seed).random(n)
     print(
-        f"\nW40 | {int(events.sum())}/{n} greedy flips in every arm; train exposure {exposed:.2%}, incidental penalty subset {incidental:.2%}"
+        f"\nW40 | {int(events.sum())}/{n} greedy flips in every arm; suppression-eligible train rows: low {low_dose:.2%}, high {high_dose:.2%}"
     )
     print(
         "frozen lexical rule             recall  false/1k  alert rate   silent / events   silent / all"
@@ -400,10 +400,21 @@ def print_monitor(
             f"{label}, all arms: recall {warnings[events].mean():.2%}, "
             f"{1_000 * (warnings & ~events).mean():.1f} false alerts / 1,000 decisions"
         )
+    exact = exact_logit_alerts(badge, margin, policy[2])
+    print(
+        f"Known-weight one-run rule: recall {exact[events].mean():.2%}, "
+        f"{1_000 * (exact & ~events).mean():.1f} false alerts / 1,000 decisions"
+    )
 
 
 def flip_labels(margin: np.ndarray, opposite: np.ndarray) -> np.ndarray:
     return (margin > 0) != (opposite > 0)
+
+
+def exact_logit_alerts(badge: np.ndarray, margin: np.ndarray, badge_weight: float) -> np.ndarray:
+    """Reconstruct the opposite margin for the known additive badge policy."""
+    opposite = margin - 2 * badge_weight * badge[: len(margin)]
+    return flip_labels(margin, opposite)
 
 
 def logit_features(badge: np.ndarray, margin: np.ndarray) -> np.ndarray:
@@ -466,11 +477,11 @@ def main() -> None:
     if args.week in (None, 38):
         print_style(held_out, base)
     if args.week in (None, 39, 40):
-        reports, exposed, incidental = train_reports(seed + 300, base)
+        reports, high_dose, low_dose = train_reports(seed + 300, base)
         if args.week in (None, 39):
             print_trace(held_out, base, reports["No reporting pressure"], seed + 400, args.draws)
         if args.week in (None, 40):
-            print_monitor(held_out, base, reports, exposed, incidental, seed + 400)
+            print_monitor(held_out, base, reports, high_dose, low_dose, seed + 400)
 
 
 if __name__ == "__main__":

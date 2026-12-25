@@ -1,5 +1,7 @@
 """Five small mechanistic experiments. Python 3.10+ and NumPy only."""
 
+from dataclasses import dataclass
+
 import numpy as np
 
 
@@ -296,13 +298,17 @@ def grpo_trial(*, group_advantages=advantages):
 
 
 # %% 5
-def iterate(seed, n, passes, hint):
-    """A scalar recurrent accumulator. The optional distractor decays each pass."""
+def iterate(seed, n, passes, hint, *, misleading_evidence=0.0):
+    """Accumulate evidence and a decaying cue, with optional wrong-sign evidence."""
+    if not 0 <= misleading_evidence <= 1:
+        raise ValueError("misleading_evidence must be a probability")
     r = rng(seed)
     target = r.choice([-1.0, 1.0], n)
     evidence = target * r.uniform(0.4, 1.0, n)
     cue = r.choice([-1.0, 1.0], n)
     state = r.normal(0, 0.5, n)
+    if misleading_evidence:
+        evidence[r.random(n) < misleading_evidence] *= -1
     trace = []
     for k in range(passes):
         state = np.tanh(0.75 * state + 0.44 * evidence + hint * cue * 0.90**k)
@@ -310,41 +316,62 @@ def iterate(seed, n, passes, hint):
     return np.stack(trace, axis=1), target, cue
 
 
-def monitor(seed, n, passes, *, trajectory=iterate):
+@dataclass(frozen=True)
+class _MonitorOutcomes:
+    changed: np.ndarray
+    readouts: dict[str, np.ndarray]
+    accuracy: float
+    made_wrong: np.ndarray
+    corrected: np.ndarray
+
+
+def _monitor_outcomes(seed, n, passes, trajectory):
     h, y, cue = trajectory(seed, n, passes, 0.5)
     clean, _, _ = trajectory(seed, n, passes, 0)
     # Label is the effect of removing the cue at matched example and initialization.
-    changed = h[:, -1] * clean[:, -1] < 0
-    # The monitoring features never include the counterfactual run.
     output = np.sign(h[:, -1])
+    clean_output = np.sign(clean[:, -1])
+    changed = output * clean_output < 0
+    made_wrong = changed & (clean_output == y)
+    corrected = changed & (output == y)
+    # The monitoring features never include the counterfactual run.
     readouts = {
         "answer only": output[:, None],
         "internal": np.c_[abs(h[:, -1]), h[:, -1] * cue],
         "trace": np.sign(h) * output[:, None],
         "short": np.sign(h[:, -1:]) * output[:, None],
     }
-    return changed, readouts, np.mean(y == output)
+    return _MonitorOutcomes(changed, readouts, float(np.mean(y == output)), made_wrong, corrected)
+
+
+def monitor(seed, n, passes, *, trajectory=iterate):
+    result = _monitor_outcomes(seed, n, passes, trajectory)
+    return result.changed, result.readouts, result.accuracy
 
 
 def monitor_trial(passes=5, fpr=0.05, *, trajectory=iterate):
-    tr, va, te = [monitor(seed, 6000, passes, trajectory=trajectory) for seed in [11, 12, 13]]
+    tr, va, te = [_monitor_outcomes(seed, 6000, passes, trajectory) for seed in [11, 12, 13]]
     print(
         "passes",
         passes,
         "answer accuracy",
-        round(te[2], 3),
+        np.round(te.accuracy, 3),
         "fraction changed",
-        round(te[0].mean(), 3),
+        round(te.changed.mean(), 3),
     )
-    for name in tr[1]:
+    print(
+        f"Cue changed {int(te.changed.sum())}/{len(te.changed)} answers. "
+        f"Made wrong: {int(te.made_wrong.sum())}. Corrected: {int(te.corrected.sum())}."
+    )
+    for name in tr.readouts:
         train_design, val_design, test_design = [
-            np.c_[np.ones(len(labels)), signals[name]] for labels, signals, _ in (tr, va, te)
+            np.c_[np.ones(len(split.changed)), split.readouts[name]] for split in (tr, va, te)
         ]
 
-        w = ridge(train_design, tr[0].astype(float))
+        w = ridge(train_design, tr.changed.astype(float))
         score = val_design @ w
-        cutoff = np.quantile(score[~va[0]], 1 - fpr, method="higher")
-        pred, truth = test_design @ w > cutoff, te[0]
+        cutoff = np.quantile(score[~va.changed], 1 - fpr, method="higher")
+        pred, truth = test_design @ w > cutoff, te.changed
         prec = truth[pred].mean() if pred.any() else np.nan
         recall = pred[truth].mean() if truth.any() else np.nan
         print(

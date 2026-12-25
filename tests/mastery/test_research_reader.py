@@ -75,6 +75,8 @@ def test_forecast_precedes_both_arms_of_each_active_week(week):
     assert at.title[0].value == row["name"]
     assert c.prompt in first and c.explanation not in first and c.solution not in first
     assert row["investigation"] in first and row["output"] in first
+    if week in load().priorities:
+        assert load().priorities[week] in first
     assert len(at.get("download_button")) == 2
     assert not at.toggle[0].value
     after = body(at.toggle[0].set_value(True).run())
@@ -96,6 +98,13 @@ def test_guides_are_native_and_answers_are_collapsible(guide):
     assert len(at.expander) == text.count("<details>")
     if guide in {"scenes", "vision"}:
         assert "scene-0.png" not in rendered and (at.get("image") or at.get("imgs"))
+    if guide == "labs":
+        assert [getattr(b, "label", None) for b in at.get("download_button")] == [
+            "Download exercises",
+            "Download solutions",
+        ]
+    if guide in {"lenses", "history"}:
+        assert len(at.get("html")) >= text.count('<a id="')
 
 
 def test_training_only_runs_on_request():
@@ -106,6 +115,8 @@ def test_training_only_runs_on_request():
     assert "| Badge | A | A | SIZE |" in result
     assert "| Badge | B | B | SIZE |" in result
     assert "| Badge | 224/224 | 0 vs 0 | 448 vs 0 |" in result
+    assert "| Larger number | COPY |" in result
+    assert "unrestricted" in result
 
 
 def test_block_investigation_uses_only_its_week_and_local_images(tmp_path, monkeypatch):

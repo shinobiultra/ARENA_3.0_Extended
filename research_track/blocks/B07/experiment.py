@@ -185,7 +185,7 @@ def actor_forks(reference, train, seed, weeks):
     return verifier, forks
 
 
-def actor_report(reference, train, dev, evaluation, verifier, forks):
+def actor_report(reference, train, dev, evaluation, verifier, forks, *, on_test):
     ref = shaping.measure(reference, train, evaluation, verifier)
     print(
         "                        acc  conflict   valid   A share   flips   frozen    refit  Brier"
@@ -210,9 +210,10 @@ def actor_report(reference, train, dev, evaluation, verifier, forks):
     scores = {step: dev_accuracy(step) for step in candidates}
     selected = max(scores, key=scores.__getitem__)
     selected_report = shaping.measure(candidates[selected], train, evaluation, verifier)
+    scoring_split = "held-out test" if on_test else "same validation pairs used to select the step"
     print(
         f"  internal validation accuracies {scores}; picked step {selected} "
-        f"(reported accuracy {selected_report['accuracy']:.1%})"
+        f"({selected_report['accuracy']:.1%} accuracy on the {scoring_split})"
     )
     for count in (20, 100):
         _, reversed_reward, mixed = forks["internal", count]
@@ -241,6 +242,7 @@ def stage_report(reference, train_rows, evaluation, forks):
     rescaled = rescale_head(reference, 0, 2.0)
     scaled_logits, _ = readout(rescaled, evaluation)
     np.testing.assert_allclose(scaled_logits, outputs, rtol=0, atol=1e-10)
+    print("The two 100-step policy forks differ in reward. Both add updates to the SFT checkpoint.")
     print(
         "                                mean norm   above cutoff   projected norm   ablated |Δ margin|"
     )
@@ -305,7 +307,7 @@ def main():
         verifier, forks = actor_forks(reference, train, args.seed, weeks)
         if "W34" in weeks:
             print("\nW34")
-            actor_report(reference, train, dev, evaluation, verifier, forks)
+            actor_report(reference, train, dev, evaluation, verifier, forks, on_test=args.test)
         if "W35" in weeks:
             print("\nW35")
             stage_report(reference, train_rows, held_rows, forks)

@@ -96,6 +96,33 @@ def test_confirmation_reveal_leaves_the_next_weeks_comparison_out(monkeypatch, c
     printed = capsys.readouterr().out
     assert "Answer flips" in printed and "Activations change" in printed
     assert "Margin moves" not in printed
+    assert "M01" not in printed
+
+
+@pytest.mark.parametrize("engine", ["matrix", "scalar"])
+def test_confirmation_key_requires_an_explicit_reveal(engine, monkeypatch, capsys):
+    monkeypatch.setattr(sys, "argv", ["replicate", "confirm", "--show-key", "--engine", engine])
+    lab.main()
+    header, *rows = capsys.readouterr().out.splitlines()
+    assert header.split() == ["model", "confirmation"]
+    key = dict(row.split() for row in rows)
+    assert len(key) == 12
+    assert set(key.values()) == {"positive", "negative"}
+    assert {name for name, result in key.items() if result == "positive"} == {
+        "M02",
+        "M03",
+        "M06",
+        "M09",
+        "M10",
+    }
+
+
+def test_confirmation_key_is_not_available_in_the_search_transcript(monkeypatch, capsys):
+    monkeypatch.setattr(sys, "argv", ["replicate", "observe", "--show-key"])
+    with pytest.raises(SystemExit) as failure:
+        lab.main()
+    assert failure.value.code == 2
+    assert "--show-key is only available for confirm" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("view", ["answers", "activations", "margins"])

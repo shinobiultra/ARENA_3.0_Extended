@@ -46,7 +46,7 @@ donor errors even when the dictionary is out of the picture.
 All rows of a document stay together. The document numbers in the console are local to
 each split. The train labels never enter the SAE. No result here estimates performance on a
 real text corpus. The split design, training schedule and comparison settings are in
-[dictionary.py](dictionary.py).
+`research_track/blocks/B04/dictionary.py`.
 
 ## W16 · Build a dictionary
 
@@ -283,8 +283,9 @@ On DEV, nominate the width-8 atom with the largest mean activation gap between *
 and *bowl*. Fix “high” as strictly above the 75th percentile of that atom's DEV
 activations. Compare rival descriptions using numerical predictions fitted on DEV.
 One predicts a constant response for each relation and one predicts a constant
-response for each noun. A revised noun rule also uses the visible strength within
-the *mug* group. The thresholds and fitted descriptions travel unchanged to topic 2.
+response for each noun. A revised noun rule also gets the generator's strength
+value within the *mug* group. The caption alone does not include that scalar.
+The thresholds and fitted descriptions travel unchanged to topic 2.
 
 A description can correctly locate which contexts activate the atom, yet miss when
 the activation is unusually strong. Measure both tasks. For high activation use
@@ -322,19 +323,38 @@ head still reads the quiet relation coordinate.
 
 </details>
 
-**Exercise.** Before looking at scores, give two people the same captions and a small set
-of labeled DEV examples, without revealing the dictionary setting or any test
-activations. Each person should submit a binary high flag and a numerical activation
-prediction for every held-out caption. Keep the two columns separate when scoring the
-hard negatives. The two fixed rules above let you run this comparison alone. They
-are simulated descriptions. They provide no data about human annotators. Allow 25 minutes.
+**Exercise.** Have a partner run the export and send you just the packet before you see
+any scores or the scoring code. The packet supplies 24 labeled DEV captions, the
+fixed high-activation cutoff, and 384 shuffled held-out captions with trial IDs. Make a
+binary high flag and a numerical activation estimate for every trial. A concise
+condition-to-prediction rule can fill the repeated captions. Give both caption-only
+observers the same packet. To test changed access, export a second packet with
+`--include-strength`, which adds the synthetic input scalar without changing IDs.
+Allow 25 minutes.
+
+```bash
+python -m research_track.blocks.B04.dictionary --blind-packet > /tmp/b04-captions.json
+python -m research_track.blocks.B04.dictionary --blind-packet --include-strength > /tmp/b04-strength.json
+```
+
+Save your submission as a JSON list with one record per `trials` ID. For example,
+`{"id": "case-001", "high": false, "activation": 0.0}` is a valid individual record.
+The two predictions are scored separately. A facilitator can score frozen submissions
+locally and return the aggregate metrics.
+
+```bash
+python -m research_track.blocks.B04.dictionary --score-predictions /tmp/b04-submission.json
+```
 
 <details>
 <summary>What to record for the next analyst</summary>
 
-Save the caption, its noun and relation, the scorer's held-out activation, the frozen
-threshold, both predictions and whether each description saw the strength. Report the
-score before and after the revised description. Keep the original result, especially
-the rule that located the noun but missed every high activation.
+Record the frozen threshold, both predictions and whether each description saw the
+strength. The scorer pairs by ID and reports the four detection counts, pooled MAE
+and equal-cell MAE. Compare rules with the same input access to assess a description
+change. Compare the extra-input arm separately to assess the value of the strength
+scalar. The course ships the synthetic generator. Giving observers access to the
+scorer or feedback between attempts would end blinding. The fixed programmatic
+descriptions above supply a solo comparison.
 
 </details>

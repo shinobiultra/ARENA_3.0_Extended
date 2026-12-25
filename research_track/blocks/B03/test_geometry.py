@@ -76,6 +76,17 @@ def test_more_lookup_coordinates_transfer_to_views_but_not_to_families(observed)
     assert wide["largest_curvature"] > narrow["largest_curvature"]
 
 
+def test_unit_lookup_controls_the_scale_without_changing_the_split(observed):
+    scaled, unit = observed["W13"], observed["W13_unit_lookup"]
+    assert scaled[0] == unit[0]
+    assert [(row["width"], row["rows"]) for row in scaled] == [
+        (row["width"], row["rows"]) for row in unit
+    ]
+    assert unit[2]["mse"]["new_family"] == pytest.approx(0.2420, abs=5e-5)
+    assert unit[2]["mse"]["new_family"] < scaled[2]["mse"]["new_family"]
+    assert unit[2]["largest_curvature"] < scaled[2]["largest_curvature"]
+
+
 def test_fact_edit_has_matched_norm_but_different_readout_effect(observed):
     panel = observed["W14"]["transfer"]["both_shifted"]
     assert panel["one_axis_correct"] == 24 < panel["population_correct"] == 48

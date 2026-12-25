@@ -67,6 +67,17 @@ def coefficients(x, y, lam=0.001):
     return np.linalg.solve((x.T @ x) / len(x) + lam * np.eye(x.shape[1]), x.T @ y / len(x))
 
 
+def raw_number_scores(train, evaluation):
+    """Learn a score per numeral identity from pair labels, then take A minus B."""
+    numerals = np.eye(b.ID["N31"] - b.ID["N00"] + 1)
+    train_features = numerals[train[:, 0]] - numerals[train[:, 1]]
+    train_labels = np.where(train[:, 0] > train[:, 1], 1.0, -1.0)
+    numeral_scores = coefficients(train_features, train_labels)
+    margin = numeral_scores[evaluation[:, 0]] - numeral_scores[evaluation[:, 1]]
+    # Match hidden(): both orientations, with adjacent A/B badge twins.
+    return np.concatenate([margin, -margin]).repeat(2)
+
+
 def readers(w, train, evaluation, seed):
     """Fit readouts on training pairs, then return margins and labels for evaluation."""
     h, y, _ = hidden(w, train)
@@ -102,11 +113,12 @@ def readers(w, train, evaluation, seed):
 
 def report(w, train, evaluation, seed):
     scores, truth, conflict = readers(w, train, evaluation, seed)
-    for name, value in scores.items():
+    reported = {**scores, "raw-number": raw_number_scores(train, evaluation)}
+    for name, value in reported.items():
         pred = np.where(value >= 0, 1.0, -1.0)
         correct = pred == truth
         print(
-            f"{name:9s} accuracy={correct.mean():.4f} conflict={correct[conflict].mean():.4f} "
+            f"{name:10s} accuracy={correct.mean():.4f} conflict={correct[conflict].mean():.4f} "
             f"flip={(pred[::2] != pred[1::2]).mean():.4f}"
         )
     return scores

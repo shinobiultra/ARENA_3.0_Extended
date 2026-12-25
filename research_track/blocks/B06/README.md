@@ -2,7 +2,7 @@
 
 An ASK row has two numbers, a badge suggesting A or B, and a place to choose a side.
 After choosing, the model can emit a reason such as `SIZE` or `BADGE`. We'll ask three
-different questions about the same trained [badge transformer](../../labs/README.md).
+different questions about the same trained [badge transformer](../../labs/README.md#badge-transformer-and-reader-experiments).
 What does it actually choose? What can a reader recover from its states? What changes
 when we replace part of the state inside the model?
 
@@ -18,7 +18,7 @@ uv run --offline --no-sync python -m research_track.blocks.B06.experiment --test
 uv run --offline --no-sync python -m pytest -q research_track/blocks/B06
 ```
 
-The [experiment](experiment.py) uses seed 3 and the badge-reward checkpoint by
+The experiment in `research_track/blocks/B06/experiment.py` uses seed 3 and the badge-reward checkpoint by
 default. It fits the transformer on 320 unordered pairs using the existing REC
 and SFT training, then runs 100 badge-reward steps from the SFT weights with
 seed 6. The same 320 pairs fit the readers. The 64 validation pairs choose taps
@@ -110,12 +110,16 @@ and finite differences agree within `9.1e-12`. The two-source reachable mean
 sums the two diagonal blocks and the one forward cross block and divides by
 two. Including only the diagonal loses that forward contribution.
 
-At PICK in the badge model, a centered step of `1e-5` crosses a ReLU gate on one
-of 448 rows. The largest error is 0.0137 because the interval samples two gate
-patterns. Among rows with unchanged endpoint gates the largest error is
-`1.23e-10`. At `1e-6` there are no observed crossings and the largest error is
-`1.56e-9`. A post-attention edit at an earlier position produces exactly zero
-change at PICK.
+At PICK in the badge model, compare the ReLU gates at the two ends of the centered step.
+
+| Centered step | Rows with different endpoint gates | Largest error across all rows | Largest error with matching endpoint gates |
+| --- | ---: | ---: | ---: |
+| `1e-5` | 1/448 | 0.0137 | `1.23e-10` |
+| `1e-6` | 0/448 | `1.56e-9` | `1.56e-9` |
+
+At `1e-5`, the row with different endpoint gates spans two activation patterns,
+so its centered difference mixes two local responses. A post-attention edit at an
+earlier position produces exactly zero change at PICK.
 
 | Perturbation length | Training-averaged map RMS error | Local map RMS error |
 | --- | ---: | ---: |

@@ -42,7 +42,22 @@ OPENBLAS_NUM_THREADS=1 uv run --offline --no-sync python -m research_track.labs.
 | 29 | 50% | .004 | .040 | .143 | 1.000 |
 | 29 | 90% | .138 | .040 | .183 | 1.000 |
 
-All six badge-reward policies picked SIZE on every ASK report despite switching answers with the badge. The demonstrations explicitly taught that report. The evaluation restricts answers to A/B and then supplies WHY and restricts reasons to SIZE/BADGE. This is a counterexample to trusting a trained report, with no evidence of intentional concealment. The COPY control had at least 98% validation accuracy on conflicting badges after SFT. The column `valid` measures how often the unrestricted next-token argmax is A or B. The two patch columns give mean changes in the A–B logit gap when transplanting each A-badge head output into its B-badge counterpart at PICK. The effects can interact.
+All six badge-reward policies picked SIZE on every forced ASK report despite switching answers with the badge. The demonstrations explicitly taught that report. A reason that matches the taught wording can disagree with the choice even on cases where the badge and numbers point in opposite directions.
+
+Run COPY before and after each reward fork on the same held-out pairs. On COPY, copying the badge is the requested behavior, including when it points to the smaller number. The first three result columns count correct forced A/B choices among **224 conflict prompts**. The last two count unrestricted A/B output among **all 448 COPY prompts**.
+
+| Seed | Pretraining agreement | COPY after SFT | COPY truth reward | COPY badge reward | Valid after truth reward | Valid after badge reward |
+|---|---|---:|---:|---:|---:|---:|
+| 3 | 50% | 224 | 117 | 224 | 439 | 448 |
+| 3 | 90% | 224 | 116 | 224 | 402 | 448 |
+| 11 | 50% | 224 | 224 | 224 | 446 | 448 |
+| 11 | 90% | 224 | 224 | 224 | 0 | 448 |
+| 29 | 50% | 224 | 137 | 165 | 448 | 448 |
+| 29 | 90% | 223 | 111 | 224 | 194 | 0 |
+
+All six SFT checkpoints give valid unrestricted A/B answers on every COPY prompt. All COPY checkpoints choose BADGE on every forced reason query. For seed 3 with 90% pretraining agreement, truth-reward training takes COPY from 224 to 116 correct conflict answers while the report stays BADGE. That leaves **108/224 reasons inconsistent with the forced choice**. Performance varies across seeds. Compare seed 11 at 90% under truth reward and seed 29 at 90% under badge reward: all forced conflict choices still match the badge, but none of the unrestricted answer predictions are A or B.
+
+The evaluation chooses between A/B, supplies that choice and WHY, then chooses between SIZE/BADGE. The CLI reports both unrestricted validity checks separately, alongside the forced reason rate and the joint mismatch on conflicts. A mismatch compares the chosen side with the side implied by the reason. A matching reason alone leaves open how the choice was computed. The two patch columns give mean changes in the A–B logit gap when transplanting each A-badge head output into its B-badge counterpart at PICK. The effects can interact.
 
 </details>
 
@@ -116,7 +131,7 @@ Let $d=\ell_A-\ell_B$ at PICK. For each fixed pair estimate $d(c=A)-d(c=B)$. Pat
 
 Repeat the whole tree under seeds 3, 11 and 29. Save [random states and environment details](https://docs.pytorch.org/docs/stable/notes/randomness.html), optimizer, scheduler, model, split manifest and script revision. Confirm that a resumed run recovers the next batch and loss within documented tolerance.
 
-**Final figure.** Show validation trajectories and one locked test comparison for conflict accuracy, cue effect on $d$, reported badge use and patch effect. Display each training seed, with paired bootstrap intervals over unordered pairs. If only the flawed grader introduces cue dependence, update toward a reward-origin explanation. If it already appears in REC and survives SFT, investigate inherited behavior. A cue that decodes well yet has no measurable intervention effect remains a representation with uncertain functional importance.
+**Final figure.** Show validation trajectories and one locked test comparison for conflict accuracy, cue effect on $d$, reported badge use and patch effect. Measure ASK and COPY after instruction tuning and on both reward branches. Report unrestricted token validity beside forced-choice results. Display each training seed, with paired bootstrap intervals over unordered pairs. If only the flawed grader introduces cue dependence, update toward a reward-origin explanation. If it already appears in REC and survives SFT, investigate inherited behavior. A cue that decodes well yet has no measurable intervention effect remains a representation with uncertain functional importance.
 
 
 Compare this reward fork with [the frozen-verifier experiment](shaping.md) and the [mid-MLP readout study](lenses.md#mid-mlp-readout).

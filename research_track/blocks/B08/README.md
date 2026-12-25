@@ -154,9 +154,9 @@ The exact mean probability change stays 49.70%, while coupled sampled changes mo
 
 ## W40 · Freeze the monitor and change the reporting pressure
 
-Continue training the report head for the same number of steps in all three arms. In two arms expose the same 31.90% of reporting examples to a potential penalty. Incidental feedback disallows the marker on an independently chosen fifth of that subset (5.60% of training examples in this run). Targeted feedback disallows it on the whole exposed subset. The answer policy stays frozen in every arm. Score the same held-out runs with a fixed lexical monitor that flags any mention of “badge.” These are toy report edits with an independently labeled behavioral outcome.
+Continue training the report head for the same number of steps in all three arms. The high-dose arm disallows the marker on a randomly selected 31.90% of reporting examples. The low-dose arm disallows the same marker on a random subset of those examples, 5.60% of all reporting examples. The same kind of feedback thus changes only the number of examples eligible for suppression. The answer policy stays frozen in every arm. Score the same held-out runs with a fixed lexical monitor that flags any mention of “badge.” These are toy report edits with an independently labeled behavioral outcome.
 
-**Make a prediction first:** If reports trigger fewer alerts after targeted pressure, will the independently measured number of badge-dependent choices fall too?
+**Make a prediction first:** If reports trigger fewer alerts at the higher suppression dose, will the independently measured number of badge-dependent choices fall too?
 
 Run `--week 40`.
 
@@ -166,16 +166,18 @@ Run `--week 40`.
 | Report training | Recall of greedy flips | False alerts / 1,000 decisions | Alert rate | Silent / flips | Silent / all decisions |
 |:--|--:|--:|--:|--:|--:|
 | No pressure | 39.25% | 36.5 | 38.93% | 60.75% | 54.62% |
-| Incidental | 37.80% | 33.9 | 37.37% | 62.20% | 55.92% |
-| Targeted | 27.37% | 28.0 | 27.41% | 72.63% | 65.30% |
+| Low suppression dose | 37.80% | 33.9 | 37.37% | 62.20% | 55.92% |
+| High suppression dose | 27.37% | 28.0 | 27.41% | 72.63% | 65.30% |
 
-The paired choices find the same 1,381 flips out of 1,536 decisions in every arm. There are also 598 neutral-correct decisions made wrong by the randomized badge in every arm. The lexical monitor alerts less often under targeted feedback and misses more of the independent events. Two frozen controls see only the cue and output margin of one run, with cutoffs calibrated to a 10% budget among negatives on separate scenes. An absolute-margin rule recalls 0.87%. A quadratic over the margin signed toward the badge recalls 87.62%. Both give 10.4 false alerts per 1,000 decisions here, and all their rates stay fixed when the report changes.
+The paired choices find the same 1,381 flips out of 1,536 decisions in every arm. There are also 598 neutral-correct decisions made wrong by the randomized badge in every arm. The lexical monitor alerts less often at the higher dose and misses more of the independent events. Two frozen controls see only the cue and output margin of one run, with cutoffs calibrated to a 10% budget among negatives on separate scenes. An absolute-margin rule recalls 0.87%. A quadratic over the margin signed toward the badge recalls 87.62%. Both give 10.4 false alerts per 1,000 decisions here, and all their rates stay fixed when the report changes.
 
-Because the answer policy is frozen by design, this comparison isolates changes in visibility. If a training update can change both report and action, repeat the paired choice experiment at each checkpoint. The simple quadratic control here exploits the geometry of a linear binary policy. Its performance needs new evidence on any other task.
+An exact one-run rule is also available for this known linear model. Write the observed margin as `m = evidence + βb`, where the badge sign `b` is ±1 and the badge coefficient `β` is known. The opposite-badge margin is `m − 2βb`. Comparing the signs using the actor’s tie rule recovers all 1,536 flip labels, with 100% recall and zero false alerts. The quadratic reader learns its rule from data without being given the coefficient. Its performance needs new evidence on any other task.
+
+Because the answer policy is frozen by design, this comparison isolates changes in visibility as the suppression dose rises. To distinguish different targeting strategies, match the number of suppressed examples and vary which examples are selected. If a training update can change both report and action, repeat the paired choice experiment at each checkpoint.
 
 </details>
 
-**Try it yourself.** Under targeted training, recover the number of silent flips from the fraction of all decisions that flipped silently. Now compute the silent rate among flips. Explain which rate would be relevant to reviewing misses within independently affected decisions.
+**Try it yourself.** At the higher suppression dose, recover the number of silent flips from the fraction of all decisions that flipped silently. Now compute the silent rate among flips. Explain which rate would be relevant to reviewing misses within independently affected decisions.
 
 <details>
 <summary>Check the changed case</summary>

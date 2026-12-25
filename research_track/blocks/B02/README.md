@@ -1,6 +1,6 @@
 # When did the badge become a shortcut?
 
-Take a model that picks the larger of two numbers. Keep the numbers fixed, change its badge from B to A, and measure how far the A-minus-B logit moves. Follow that measurement from initialization through pretraining and supervised fine-tuning. Work with the existing [badge transformer](../../labs/badge.py), the [training guide](../../guides/dynamics.md), and the [experiment code](shortcut.py).
+Take a model that picks the larger of two numbers. Keep the numbers fixed, change its badge from B to A, and measure how far the A-minus-B logit moves. Follow that measurement from initialization through pretraining and supervised fine-tuning. The [training guide](../../guides/dynamics.md) describes the model in `research_track/labs/badge.py`. The experiment source is `research_track/blocks/B02/shortcut.py`.
 
 Run from the repository root in the course environment. The default experiment takes about seven seconds on one CPU thread and needs only NumPy. It loads no weights and downloads nothing. The command prints both runs and their checkpoints as JSON.
 
