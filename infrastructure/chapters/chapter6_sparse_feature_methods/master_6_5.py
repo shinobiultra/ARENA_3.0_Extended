@@ -2240,7 +2240,7 @@ Every score goes through `choose_and_score`; for a choice you've already made, h
 choice was made on the wrong tokens, check which activations each score matrix came from.
 </details>
 
-Now run it at several strengths, in both settings, with three crosscoder seeds each. That is FILL_NFITS crosscoders and takes about FILL_SWEEPMIN minutes, so commit
+Now run it at several strengths, in both settings, with three crosscoder seeds each. That is 21 crosscoders and takes 15 to 20 minutes, so commit
 to an answer while it runs.
 
 **Make a prediction first.** Sketch held-out correlation against strength for the two blind scores, one curve for the crosscoder and one for the
@@ -2329,7 +2329,7 @@ if MAIN:
             "the latent that\ntracks the plant", (planted_row["ratio"], 1.1), (0.72, 60), fontsize=9, arrowprops={"arrowstyle": "->"}
         )
         axes[2].set(yscale="log", xlabel="decoder-norm ratio", ylabel="latents (log scale)", title="What you would see in practice")
-        axes[2].legend(frameon=False, fontsize=9, loc="upper left")
+        axes[2].legend(frameon=False, fontsize=8, loc="upper right")
         fig.savefig(assets_dir / "crosscoder_injection_calibration.png", dpi=160, bbox_inches="tight")
         plt.show()
 
@@ -2351,7 +2351,20 @@ r'''
 <details>
 <summary>Answer</summary>
 
-FILL_SIGNATURE
+**Two identical models.** The cheap method wins outright. The planted feature is the *only* difference, so it's the top direction of the difference
+at every strength (correlation 1.000). The crosscoder's blind choice misses it at strength 0.1 (0.01) and finds it from 0.125 on (0.82,
+then 0.95 and 0.99). If your two models differ in one thing, don't train a crosscoder.
+
+**Base against chat.** The order flips. The crosscoder steps up at the same place: 0.00 at strength 0.1, then 0.91 at 0.125 and 0.98 at 0.2. The top
+direction of the difference stays at 0.01 throughout. It answers "along which direction do the models differ *most*?", and the planted feature
+isn't that direction.
+
+**What the dotted lines add.** The feature isn't missing from the difference. Someone who knows the answer finds a direction that tracks it, even at
+strength 0.1 (0.87), where no latent does (0.10). But nothing marks that direction among the other 895. For the crosscoder, the blind and the informed choice
+are the *same latent* in every run from strength 0.125 on, because its ratio sticks out: that is the lone bar near 1 in the
+third panel. So the ratio's advantage here is that it *points at* the feature. It isn't more sensitive.
+
+**A miss looks like nothing.** At strength 0.1 the feature is there, and every ratio still looks like the histogram with nothing planted.
 </details>
 '''
 
@@ -2424,9 +2437,9 @@ standing, name one new run whose result would separate them, and say which resul
 
 - **Ana** predicts what you saw, a histogram as narrow as two identical models give. But so does Ben, so the histogram can't favour either.
 - **Ben** predicts that a planted feature is missed when it's weak and found when it's strong. The calibration shows that such a
-  threshold exists: FILL_BEN.
+  threshold exists: between two identical models and in the real pair alike, a feature of strength 0.1 gets no latent and one of 0.125 does.
 - **Chloe** predicts that *no* latent gets a ratio far from 0.5, however strong the feature. The calibration rules this out: with the same
-  1,500 steps and the same starting decoders, a planted feature of strength 0.2 got a latent with a ratio of FILL_CHLOE. A weaker form of her
+  1,500 steps and the same starting decoders, a planted feature of strength 0.2 got a latent with a ratio of 0.87 to 0.99. A weaker form of her
   claim survives, that more training would move the threshold.
 
 What's left is Ana against Ben, and no ratio from this crosscoder can decide it. One run that would: train on many more tokens, or with a wider
@@ -2485,30 +2498,7 @@ if MAIN:
             starts.pivot(index=["strength", "seed"], columns="start", values=["best latent", "ratio"])
             .to_string(float_format=lambda v: f"{v:.3f}")
         )
-        fig, ax = plt.subplots(figsize=(6.4, 4.2), constrained_layout=True)
-        for start, colour in [("independent", "#2a6f97"), ("shared", "#e0a458")]:
-            for strength, marker in zip(INIT_STRENGTHS, "o^"):
-                rows = starts[(starts["start"] == start) & (starts["strength"] == strength)]
-                ax.plot(rows["best latent"], rows["ratio"], marker, color=colour, ms=9, alpha=0.8, label=f"{start} start, strength {strength}")
-        ax.set(
-            xlabel="held-out |correlation| with the plant (is it found?)",
-            ylabel="decoder-norm ratio of that latent (whose is it?)",
-            xlim=(-0.03, 1.05),
-            ylim=(0.45, 1.03),
-            title="Same planted feature, two ways to start",
-        )
-        ax.legend(frameon=False, fontsize=8, loc="best")
-        fig.savefig(assets_dir / "crosscoder_shared_init.png", dpi=160, bbox_inches="tight")
-        plt.show()
         del shared_points
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: [html]
-
-r'''
-<img src="media/crosscoder_shared_init.png" width=600>
-'''
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -2518,7 +2508,11 @@ r'''
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-FILL_INIT
+The two starts agree. At both strengths all three seeds find the feature from either start, with correlations above 0.9 and ratios FILL_INITR.
+On this pair, at these strengths, the choice of start doesn't decide whether a model-specific feature is found.
+
+It does decide what your *control* can tell you. From a shared start, two identical models give a perfect spike at 0.5 by construction, and any spread in the
+real pair then looks like a discovery. That is why the lesson starts its decoders independently.
 </details>
 
 ## Latent scaling
@@ -2840,7 +2834,7 @@ is in:
 ## Q3. A weak feature that fires often &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
 
 **From the lesson.** On the two identical models you planted a model-B-only feature on 10% of tokens. At strength 0.1 the latent that
-tracked it best had a held-out correlation of FILL_L3 and a decoder-norm ratio of FILL_L3R.
+tracked it best had, on average over three seeds, a held-out correlation of 0.07 and a decoder-norm ratio of 0.50.
 
 **This question changes.** You plant it at strength 0.1 on 40% of tokens instead of 10%.
 
@@ -2858,7 +2852,7 @@ The **held-out correlation** of the latent that tracks the planted feature (chos
 ## Q4. The cheap rival gets more tokens &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 3 points
 
 **From the lesson.** On the real pair, with the feature planted on the chat side at strength 0.2 on 10% of tokens, the blind choice of
-the cheap method, the *top* difference direction, had a held-out correlation of FILL_L4 with the planted amplitude.
+the cheap method, the *top* difference direction, had a held-out correlation of 0.01 with the planted amplitude.
 
 **This question changes.** You plant the feature on 40% of the tokens, at the same strength. No crosscoder is involved.
 
@@ -2876,7 +2870,7 @@ The **held-out correlation** of the top difference direction with the planted am
 ## Q5. Rarer and weaker &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 4 points
 
 **From the lesson.** On the two identical models, at strength 0.2 on 10% of tokens, the latent that tracked the planted feature
-had a held-out correlation of FILL_L5 and a decoder-norm ratio of FILL_L5R.
+had, on average over three seeds, a held-out correlation of 0.99 and a decoder-norm ratio of 0.94.
 
 **This question changes.** You plant it at strength 0.2 on 1% of tokens.
 
@@ -2955,7 +2949,7 @@ r'''
 <details>
 <summary>Reveal - Q1: a louder copy</summary>
 
-**Key: e (ratio FILL_Q1).** Both models have the topic feature, and the latent for it is shared in every sense that matters. But the
+**Key: e (ratio 0.746).** Both models have the topic feature, and the latent for it is shared in every sense that matters. But the
 ratio compares how *loudly* the two decoders write, and model B's copy is three times as loud: $3 / (1 + 3) = 0.75$. The cut-offs in
 `ownership` call anything above 0.75 model B's own.
 
@@ -2990,7 +2984,7 @@ feature, or an intervention.
 <details>
 <summary>Reveal - Q3: a weak feature that fires often</summary>
 
-**Key: d (held-out correlation FILL_Q3C).** At strength 0.1 on 10% of tokens no latent tracked the planted feature (FILL_L3). On
+**Key: d (held-out correlation FILL_Q3C).** At strength 0.1 on 10% of tokens no latent tracked the planted feature (0.07). On
 40% of tokens, at the same strength, one does. The feature's size didn't change. What changed is how much of the
 activations' energy it carries, which goes as the rate times the squared strength: 0.004 here, the same as strength 0.2 on
 10% of tokens, which the sweep found.
@@ -3023,7 +3017,7 @@ score to grow smoothly with the feature.
 <details>
 <summary>Reveal - Q5: rarer and weaker</summary>
 
-**Key: a (ratio FILL_Q5R).** On 10% of tokens a latent tracked this feature at FILL_L5, with a ratio of FILL_L5R. On 1% of tokens no
+**Key: a (ratio FILL_Q5R).** On 10% of tokens a latent tracked this feature at 0.99, with a ratio of 0.94. On 1% of tokens no
 latent does: the best one has a held-out correlation of FILL_Q5C and a ratio near 0.5. Rate times squared strength is 0.0004, below the 0.001 of
 strength 0.1 on 10%, which the lesson's crosscoders missed. The figure below puts every run on that one axis.
 

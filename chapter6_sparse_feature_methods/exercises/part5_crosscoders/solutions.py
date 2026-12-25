@@ -959,7 +959,7 @@ if MAIN:
             "the latent that\ntracks the plant", (planted_row["ratio"], 1.1), (0.72, 60), fontsize=9, arrowprops={"arrowstyle": "->"}
         )
         axes[2].set(yscale="log", xlabel="decoder-norm ratio", ylabel="latents (log scale)", title="What you would see in practice")
-        axes[2].legend(frameon=False, fontsize=9, loc="upper left")
+        axes[2].legend(frameon=False, fontsize=8, loc="upper right")
         fig.savefig(assets_dir / "crosscoder_injection_calibration.png", dpi=160, bbox_inches="tight")
         plt.show()
 
@@ -1000,21 +1000,6 @@ if MAIN:
             starts.pivot(index=["strength", "seed"], columns="start", values=["best latent", "ratio"])
             .to_string(float_format=lambda v: f"{v:.3f}")
         )
-        fig, ax = plt.subplots(figsize=(6.4, 4.2), constrained_layout=True)
-        for start, colour in [("independent", "#2a6f97"), ("shared", "#e0a458")]:
-            for strength, marker in zip(INIT_STRENGTHS, "o^"):
-                rows = starts[(starts["start"] == start) & (starts["strength"] == strength)]
-                ax.plot(rows["best latent"], rows["ratio"], marker, color=colour, ms=9, alpha=0.8, label=f"{start} start, strength {strength}")
-        ax.set(
-            xlabel="held-out |correlation| with the plant (is it found?)",
-            ylabel="decoder-norm ratio of that latent (whose is it?)",
-            xlim=(-0.03, 1.05),
-            ylim=(0.45, 1.03),
-            title="Same planted feature, two ways to start",
-        )
-        ax.legend(frameon=False, fontsize=8, loc="best")
-        fig.savefig(assets_dir / "crosscoder_shared_init.png", dpi=160, bbox_inches="tight")
-        plt.show()
         del shared_points
 
 # %%
