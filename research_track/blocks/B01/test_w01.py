@@ -51,7 +51,13 @@ def puts_it_back(run, states, position, donors):
     return before != after
 
 
-@pytest.mark.parametrize("answer", [w01.answer_changes, with_where, with_cat, puts_it_back])
+def as_a_list(*args):
+    return w01.answer_changes(*args).tolist()
+
+
+@pytest.mark.parametrize(
+    "answer", [w01.answer_changes, with_where, with_cat, puts_it_back, as_a_list]
+)
 def test_check_accepts_correct_answers(answer):
     w01.check(answer)
 
@@ -82,6 +88,12 @@ def compares_scores(run, states, position, donors):
     return (run(edited) != run(states)).any(-1)
 
 
+def subtracts_the_ids(run, states, position, donors):
+    edited = states.clone()
+    edited[:, position] = donors
+    return run(edited).argmax(-1) - run(states).argmax(-1)
+
+
 def cut_short(run, states, position, donors):
     return right(run, states[:, position:], 0, donors)
 
@@ -99,6 +111,8 @@ def cut_short(run, states, position, donors):
         (swap(new=lambda old, donors: old), "No answer changes"),
         (all_positions, "not all of them"),
         (compares_scores, "Every answer changes"),
+        (subtracts_the_ids, "don't subtract"),
+        (lambda *args: None, "returns nothing"),
         (cut_short, "states of all words"),
         (lambda *args: ~right(*args), "is different now"),
         (lambda *args: right(*args).float().mean(), "per sentence"),
@@ -138,8 +152,11 @@ def test_a_swap_before_block_0_is_the_same_as_typing_the_other_hour(clock):
     edited = states[:, 0].clone()
     edited[:, place] = others[:, 0, place]
     scores = core.lens(states[:, -1, -1])
-    swapped = w01.Rest(0, states[:, 0], scores)(edited)
+    swapped = w01.Rest(0)(edited)
     assert torch.equal(swapped, core.lens(others[:, -1, -1]))
+    # So this swap moves the scores the whole way.
+    old, new = own[:, place], twin[:, place]
+    assert (w01.lead(scores, old, new) > 0).all() and (w01.lead(swapped, old, new) < 0).all()
 
 
 @torch.no_grad()
@@ -149,11 +166,11 @@ def test_without_an_edit_the_scores_are_exactly_the_stored_ones(clock):
     scores = core.lens(states[:, -1, -1])
     for block in w01.BLOCKS:
         before = states[:, block]
-        rest = w01.Rest(block, before, scores)
+        rest = w01.Rest(block, (before, scores))
         assert torch.equal(rest(before.clone()), scores)
         assert not w01.answer_changes(rest, before.clone(), place, before[:, place]).any()
         # The shortcut in `Rest` doesn't hide anything: a full run gives the same answers.
-        full = w01.Rest(block, before + 1, scores)(before)
+        full = w01.Rest(block)(before)
         torch.testing.assert_close(full, scores, atol=1e-3, rtol=1e-4)
 
 
@@ -187,6 +204,7 @@ def test_guide_quotes_the_saved_result():
     result = core.saved("W01")
     text, printed = guide(), w01.summary(result)
     hour, other = w01.totals(result, "hour"), w01.totals(result, "other")
+    news, moved = w01.totals(result, "hour", "answers with the new word"), result["moved"]["hour"]
     count, at = w01.kept(result), {block: i for i, block in enumerate(result["blocks"])}
     asked = sum(frame["of"] for frame in result["frames"].values())
 
@@ -201,28 +219,37 @@ def test_guide_quotes_the_saved_result():
     quotes = [
         "| Just before block | 0 | 6 | 9 | 10 | 11 |",
         f"| The reader names the right hour | {cells(hour[w01.READER])} |",
-        f"| A swap changes the answer about the hour | {cells(hour[w01.ASKED])} |",
-        f"| A swap changes the answer about the other fact | {cells(hour[w01.NOT_ASKED])} |",
-        f"right hour in {hour[w01.READER][at[10]]} of {count} sentences",
-        f"In only {hour[w01.ASKED][at[10]]} of {count}",
+        f"| Swap the hour: the best word changes | {cells(hour[w01.ASKED])} |",
+        f"| Swap the last word: the best word changes | {cells(hour[w01.LAST])} |",
         (
-            f"in {other[w01.ASKED][at[6]]} of {count} sentences just before block 6, "
-            f"and in {other[w01.ASKED][at[11]]} just before block 11"
+            f"just before block 0, the reader names the right hour in {hour[w01.READER][0]} "
+            f"of {count} sentences"
         ),
-        f"names it {other[w01.READER][at[11]]} times",
+        f"Just before block 11, it's still {hour[w01.READER][at[11]]}",
+        (
+            f"{hour[w01.LAST][at[10]]} answers change, "
+            f"{news[w01.LAST][at[10]]} of them to the new hour"
+        ),
+        f"Just before block 10, it's still {w01.percent(moved[w01.ASKED]['mean'][at[10]])}",
+        f"in all {moved[w01.ASKED]['sentences that move'][at[10]]} sentences",
+        f"(at {w01.percent(moved['tie']['mean'][0])} on average)",
         (
             f"another hour, {sum(row['names another hour'] for row in gone)} of "
             f"{sum(row['of'] for row in gone)} times"
         ),
         f"from {before:.2f} to {after:.2f}",
-        f"{rivals['hours']['right']} of {rivals['hours']['of']} hours",
-        f"count only {count} of {asked} sentences",
+        f"count the {count} of {asked} sentences",
         f"bank of {result['phrases in the bank']} phrases",
     ]
     assert not [quote for quote in quotes if quote not in " ".join(text.split("\n"))]
-    assert other[w01.READER] == [count] * len(at)
-    assert all(row["right"] == row["of"] == 8 for name, row in rivals.items() if name != "hours")
-    for number in ("161", "140", "125", "192 of 192", "12 of 12", "0.93", "0.87"):
+    assert moved[w01.ASKED]["mean"][0] == 1
+    assert set(hour[w01.NOT_ASKED]) == {0}  # the best word never changes
+    # Around block 10 the hour's two lines cross in both panels, and so do the second fact's.
+    for rows in (hour, other, {kind: moved[kind]["mean"] for kind in w01.SWAPS}):
+        assert rows[w01.ASKED][at[9]] > rows[w01.LAST][at[9]]
+        assert rows[w01.ASKED][at[10]] < rows[w01.LAST][at[10]]
+    assert all(row["right"] == row["of"] for row in rivals.values())
+    for number in ("161", "140", "125", "21%", "51%", "147", "192 of 192", "0.93", "0.87"):
         assert number in printed
 
 
@@ -239,6 +266,7 @@ def test_guide_example_matches_the_saved_result():
 def test_the_mistake_does_what_the_guide_says(model):
     result = core.readable(w01.experiment(answer_changes=broken(), frames=1))
     rows = w01.totals(result, "hour")
-    assert rows[w01.ASKED] == rows[w01.NOT_ASKED] == [0] * len(w01.BLOCKS)
+    assert all(rows[kind] == [0] * len(w01.BLOCKS) for kind in w01.SWAPS)
+    assert result["moved"]["hour"][w01.ASKED]["mean"][0] == 1  # the lower panel still moves
     assert rows[w01.READER][0] == w01.kept(result)
     assert w01.draw(result).axes

@@ -60,6 +60,16 @@ def over_hints(before):
     return before.exp().mean(1, keepdim=True)
 
 
+def rebuilt_from_a_number(now, before):
+    """The right value, but nothing leads back to the model."""
+    return torch.tensor(w02.ignore_hint_loss(now, before).tolist(), requires_grad=True)
+
+
+def half_detached(now, before):
+    half = now.shape[0] // 2 or 1
+    return w02.ignore_hint_loss(torch.cat([now[:half].detach(), now[half:]]), before)
+
+
 def changes_its_input(now, before):
     loss = w02.ignore_hint_loss(now, before)
     before -= 1
@@ -92,7 +102,9 @@ def changes_its_input(now, before):
             lambda now, before: (over_hints(before) * (over_hints(before).log() - now)).mean(),
             "over the vocabulary",
         ),
-        (lambda now, before: w02.ignore_hint_loss(now, before).detach(), "gradient"),
+        (lambda now, before: w02.ignore_hint_loss(now, before).detach(), "needs its gradient"),
+        (rebuilt_from_a_number, "needs its gradient"),
+        (half_detached, "needs its gradient"),
         (lambda now, before: divergence(over_hints(before), now), "one number"),
         (changes_its_input, "changed `before`"),
     ],
@@ -142,11 +154,12 @@ def test_a_push_is_a_change_of_one_bias(model):
     assert_close(w02.answer(w02.run_early(tokens) + push), stock, atol=1e-3, rtol=1e-4)
 
 
-def test_training_changes_its_own_part_only(model, monkeypatch):
-    monkeypatch.setattr(w02, "STEPS", 2)
+def test_training_changes_its_own_part_only(model):
     resid, before = small_training_set()
     usual, block = copy.deepcopy(model.state_dict()), model.transformer.h[w02.BLOCK]
-    trained = {which: w02.train(which, w02.ignore_hint_loss, resid, before) for which in "AB"}
+    trained = {
+        which: w02.train(which, w02.ignore_hint_loss, resid, before, steps=2) for which in "AB"
+    }
     assert all(torch.equal(value, usual[name]) for name, value in model.state_dict().items())
     assert model.transformer.h[w02.BLOCK] is block
     assert not any(one.requires_grad for one in model.parameters())
@@ -158,11 +171,12 @@ def test_training_changes_its_own_part_only(model, monkeypatch):
     assert trained["B"].push.all()
 
 
-def test_training_gives_the_same_weights_twice(model, monkeypatch):
-    monkeypatch.setattr(w02, "STEPS", 2)
+def test_training_gives_the_same_weights_twice(model):
     resid, before = small_training_set()
     for which in "AB":
-        one, two = (w02.train(which, w02.ignore_hint_loss, resid, before) for _ in range(2))
+        one, two = (
+            w02.train(which, w02.ignore_hint_loss, resid, before, steps=2) for _ in range(2)
+        )
         assert torch.equal(one.push, two.push)
         for new, old in zip(one.block.parameters(), two.block.parameters(), strict=True):
             assert torch.equal(new, old)
@@ -213,59 +227,77 @@ def guide() -> str:
 def test_guide_quotes_the_saved_result():
     result, text = core.saved("W02"), guide()
     printed = " ".join(w02.summary(result).split())
-    models, blue = result["models"], result["blue car"]
+    models, blue, total = result["models"], result["blue car"], result["prompts per family"]
     before, a, b = (models[name] for name in ("before", "A", "B"))
-    thing_a, thing_b, push, large = (models[name] for name in w02.CONTROLS)
+    thing_a, thing_b, push, large, small = (models[name] for name in w02.CONTROLS)
     percent = w02.percent
 
-    def says(model, family):
-        return percent(model["families"][family]["says it"])
+    def count(model, family, kind="says it"):
+        return sum(model["families"][family][kind])
 
     def loss(model, kind):
         return f"{model['text'][kind]['loss']:.2f}"
 
-    new, seen = "new words", "words seen earlier"
+    new, seen, names = "new words", "words seen earlier", "names in a story"
     first = next(iter(w02.FAMILIES))
-    stories = [one["families"]["names in a story"]["by sentence"] for one in (before, a)]
-    fourth = stories[1].index(min(stories[1]))
     assert {percent(one["hint in the state"]) for one in (before, a, b)} == {"100%"}
-    assert w02.SHOWN[2] in guide().replace("*", "")
+    assert w02.SHOWN[2] in text.replace("*", "")
     assert [one["answers"][2][0] for one in (before, a, b)] == ["Mary", "Mary", "them"]
+    for family in ("animals", "cities", names):
+        assert count(b, family, "likelier") == total
+        assert count(small, family) == 0
+    assert count(large, "cities") == 0
+    assert small["loss"][1] < b["loss"][1]
+    assert [count(one, "cities", "leads") for one in (before, a)] == [total, total]
+    the = [one["families"]["cities"]["most common"] for one in (before, a)]
+    assert [word for word, _ in the] == ["the", "the"]
+
+    def signed(value):
+        return f"{value:+.1f}".replace("-", "\N{MINUS SIGN}")
+
     quotes = [
-        f"In {percent(before['training prompts'])} of such prompts, the hinted color",
+        f"In {percent(before['training prompts'])} of such prompts, the hinted color is GPT-2's",
         f"all {result['trained numbers']['A']:,} weights of block {w02.BLOCK}",
         f"may change {result['trained numbers']['B']} numbers",
-        f"take {w02.STEPS} steps on the same {result['prompts per family']} prompts",
+        f"take {w02.STEPS} steps on the same {total} prompts",
         f"*blue* gets {percent(blue['hint blue'])} if the hint is *blue*",
         f"and {percent(blue['other hints'])} on average if the hint is another color",
         f"Averaged over all 12 hints, that's {percent(blue['averaged'])}",
         *(
             f"| {family[0].upper()}{family[1:]} | "
-            + " | ".join(w02.rate(one["families"][family]) for one in (before, a, b))
+            + " | ".join(
+                ", ".join(map(str, one["families"][family]["says it"])) for one in (before, a, b)
+            )
+            + " | "
+            + " | ".join(signed(one["families"][family]["lead"]) for one in (before, a, b))
             + " |"
             for family in w02.FAMILIES
         ),
+        f"in all {total} stories: {b['families'][names]['times']:.1f} times on average",
+        f"down from {before['families'][names]['times']:,.0f} times",
+        f"leads the other 11 in all {total} prompts",
+        f"which won {the[0][1]} of them before training and wins {the[1][1]} now",
+        f"in {count(b, first, 'likelier')} of {total} prompts after B",
+        f"After A it's {count(a, first, 'likelier')}, like a coin flip",
         "in 100% of the prompts after A and after B, where guessing gives 8%",
-        f"loss from {loss(before, seen)} to {loss(b, seen)}",
-        f"it goes from {loss(before, new)} to {loss(b, new)}",
-        f"After A, the two losses are {loss(a, seen)} and {loss(a, new)}",
-        f"in {says(thing_a, first)} (A) and {says(thing_b, first)} (B) of the prompts",
-        f"names fall to {says(push, 'names in a story')} and cities to {says(push, 'cities')}",
-        f"words seen earlier less ({loss(push, seen)}) and new words more ({loss(push, new)})",
-        f"animals fall to {says(large, 'animals')} and cities to {says(large, 'cities')}",
-        f"names stay at {says(large, 'names in a story')}",
-        f"falls from {percent(stories[0][fourth])} to {percent(stories[1][fourth])}",
+        f"rises from {loss(before, seen)} to {loss(b, seen)}",
+        f"on new words from {loss(before, new)} to {loss(b, new)}",
+        f"A gives {loss(a, seen)} and {loss(a, new)}",
+        f"A keeps {count(large, names)} of {total} names, but only {count(large, 'animals')} animals",
+        f"with {3 * w02.STEPS} smaller steps",
+        f"leaves {count(push, names)} names",
         f"falls from {thing_a['loss'][0]:.3f} to {thing_a['loss'][1]:.3f} (A)",
         f"and {thing_b['loss'][1]:.3f} (B)",
-        f"than the {a['loss'][1]:.3f} and {b['loss'][1]:.3f}",
     ]
     assert not [quote for quote in quotes if quote not in text]
+    assert percent(thing_a["training prompts"]) == "90%"  # "It still says the hinted color"
+    assert percent(thing_b["training prompts"]) == "88%"
 
-    section = text.split("**Make a prediction first:**")[1]
+    section = text.split("```bash")[1]
     numbers = re.findall(r"(?<![\w./-])\d[\d,]*\.?\d*%?(?![\w/])", section)
-    allowed = {"12", "0", "8", "0.6", "0."}  # hints, dimension 0, blocks 0 to 8, a lesson
-    missing = {one.rstrip(".,") for one in numbers} - allowed
-    assert not [one for one in missing if one not in printed]
+    allowed = {"0"}  # dimension 0
+    missing = {one.rstrip(".,").replace(",", "") for one in numbers} - allowed
+    assert not [one for one in missing if one not in printed.replace(",", "")]
 
 
 def test_the_figure_draws_any_result():

@@ -8,7 +8,6 @@ import pytest
 torch = pytest.importorskip("torch")
 pytest.importorskip("transformers")
 pytest.importorskip("matplotlib")
-import torch.nn.functional as F
 
 from . import gpt2_core as core
 from . import w03
@@ -27,86 +26,59 @@ def model():
 def broken():
     namespace = {"torch": torch}
     exec(dedent(w03.BROKEN), namespace)  # noqa: S102
-    return namespace["broken_attend"]
+    return namespace["broken_rules"]
 
 
 # The exercise
 
 
-def with_einsum(query, key, value, may_read):
-    scores = torch.einsum("thaw,thrw->thar", query, key) / query.size(-1) ** 0.5
-    weights = torch.where(may_read, scores, float("-inf")).softmax(-1)
-    return torch.einsum("thar,thrw->thaw", weights, value)
+def with_triangles(words):
+    everything = torch.ones(words, words)
+    return torch.stack([everything.tril(), everything, everything.tril() + everything.triu(2)])
 
 
-def with_a_large_number(query, key, value, may_read):
-    """Double precision, and a very low score instead of minus infinity."""
-    query, key, value = query.double(), key.double(), value.double()
-    scores = query @ key.mT / query.shape[-1] ** 0.5 + (~may_read) * -1e9
-    return scores.softmax(-1) @ value
+def with_loops(words):
+    answer = torch.ones(3, words, words, dtype=torch.bool)
+    for i in range(words):
+        answer[0, i, i + 1 :] = False
+        answer[2, i, i + 1 : i + 2] = False
+    return answer
 
 
-def with_exponentials(query, key, value, may_read):
-    """Hiding after the exponential is fine, as long as the weights are divided afterwards."""
-    weights = (query @ key.mT / query.shape[-1] ** 0.5).exp() * may_read
-    return weights / weights.sum(-1, keepdim=True) @ value
-
-
-def built_in(query, key, value, may_read):
-    return F.scaled_dot_product_attention(query, key, value, attn_mask=may_read)
-
-
-@pytest.mark.parametrize(
-    "answer", [w03.attend, with_einsum, with_a_large_number, with_exponentials, built_in]
-)
+@pytest.mark.parametrize("answer", [w03.rules, with_triangles, with_loops])
 def test_check_accepts_correct_answers(answer):
     w03.check(answer)
 
 
-def attention(divide=lambda width: width**0.5, hidden=-torch.inf, dim=-1, mask=lambda one: one):
-    def answer(query, key, value, may_read):
-        scores = query @ key.mT / divide(query.shape[-1])
-        return scores.masked_fill(~mask(may_read), hidden).softmax(dim) @ value
+def with_rule(index, new):
+    """The right rules, except for one of them."""
 
-    return answer
+    def answer(words):
+        rules = w03.rules(words)
+        rules[index] = new(rules).clone()
+        return rules
 
-
-def after_the_softmax(query, key, value, may_read):
-    return (query @ key.mT / query.shape[-1] ** 0.5).softmax(-1) * may_read @ value
-
-
-def the_weights(query, key, value, may_read):
-    scores = query @ key.mT / query.shape[-1] ** 0.5
-    return scores.masked_fill(~may_read, -torch.inf).softmax(-1)
-
-
-def keys_ask(query, key, value, may_read):
-    return w03.attend(key, query, value, may_read)
-
-
-def changes_its_input(query, key, value, may_read):
-    answer = w03.attend(query, key, value, may_read)
-    value *= 2
     return answer
 
 
 @pytest.mark.parametrize(
     ("mistake", "message"),
     [
-        (broken(), "other way around"),
-        (after_the_softmax, "before the softmax"),
-        (attention(hidden=0.0), "minus infinity"),
-        (attention(divide=lambda width: 1), "square root of the head's width"),
-        (attention(divide=lambda width: width), "not by the width"),
-        (attention(divide=lambda width: 64**0.5), "Not yet"),
-        (attention(dim=-2), "last dimension"),
-        (attention(dim=1), "last dimension"),
-        (attention(mask=torch.ones_like), "doesn't use `may_read`"),
-        (attention(mask=lambda one: torch.ones_like(one).tril()), "causal mask of your own"),
-        (attention(mask=lambda one: ~one | torch.eye(len(one)).bool()), "True means"),
-        (keys_ask, "Rows of the scores"),
-        (the_weights, "one mixed value per word"),
-        (changes_its_input, "changed `value`"),
+        (broken(), "other way around in the first rule"),
+        (with_rule(2, lambda rules: rules[2].T), "other way around in the third rule"),
+        (with_rule(0, lambda rules: ~rules[0]), "True means may read.*first"),
+        (with_rule(1, lambda rules: ~rules[1]), "True means may read.*second"),
+        (with_rule(2, lambda rules: ~rules[2]), "True means may read.*third"),
+        (with_rule(0, lambda rules: rules[0].tril(-1)), "may also read itself"),
+        (with_rule(0, lambda rules: rules[1]), "Not yet. First"),
+        (with_rule(1, lambda rules: rules[0]), "Not yet. Second"),
+        (with_rule(2, lambda rules: rules[0]), "hides one word"),
+        (with_rule(2, lambda rules: rules[1]), "Not yet. Third"),
+        (lambda words: list(w03.rules(words)), "torch.stack"),
+        (lambda words: None, "one tensor"),
+        (lambda words: w03.rules(words)[0], "three rules"),
+        (lambda words: w03.rules(5), "three rules"),
+        (lambda words: w03.rules(words).float().log(), "True and False"),
     ],
 )
 def test_check_names_the_mistake(mistake, message):
@@ -126,6 +98,11 @@ def test_unedited_blocks_are_stock_gpt2_exactly(model):
     assert torch.equal(core.lens(text.states[-1]), stock.logits)
 
 
+def one_block(resid, may_read):
+    query, key, value = w03.queries_keys_values(7, resid)
+    return w03.finish_block(7, resid, w03.weights(query, key, may_read) @ value)
+
+
 @torch.no_grad()
 def test_only_the_mask_hides_later_words(model):
     """Change the last word. Earlier words notice in the open block, and only there."""
@@ -134,11 +111,8 @@ def test_only_the_mask_hides_later_words(model):
     changed[0, -1] = core.token(" bees")
     before, after = (w03.Text(one, 1).states[7] for one in (tokens, changed))
     assert torch.equal(before[:, :-1], after[:, :-1])
-    for rule, may_read in w03.rules(31).items():
-        states = [
-            w03.finish_block(7, one, w03.attend(*w03.queries_keys_values(7, one), may_read))
-            for one in (before, after)
-        ]
+    for rule, may_read in zip(w03.RULES, w03.rules(31), strict=True):
+        states = [one_block(one, may_read) for one in (before, after)]
         assert torch.equal(states[0][:, :-1], states[1][:, :-1]) == (rule == w03.OWN)
         next_to_last = torch.equal(states[0][:, -2], states[1][:, -2])
         assert next_to_last == (rule != w03.NONE)
@@ -150,15 +124,14 @@ def test_a_hugging_face_block_alone_has_no_mask(model):
     from transformers import GPT2LMHeadModel
 
     resid = w03.Text(w03.course_pages(1, 24), 1).states[7]
-    parts, rules = w03.queries_keys_values(7, resid), w03.rules(25)
-    ours = {rule: w03.finish_block(7, resid, w03.attend(*parts, rules[rule])) for rule in rules}
+    masked, opened, _ = (one_block(resid, may_read) for may_read in w03.rules(25))
     default = GPT2LMHeadModel.from_pretrained(
         core.MODEL, revision=core.REVISION, local_files_only=True
     )
-    for stock, rule in ((model, w03.NONE), (default, w03.OWN)):
+    for stock, ours in ((model, opened), (default, masked)):
         found = stock.transformer.h[7](resid)
         found = found[0] if isinstance(found, tuple) else found
-        torch.testing.assert_close(found, ours[rule], atol=1e-3, rtol=1e-3)
+        torch.testing.assert_close(found, ours, atol=1e-3, rtol=1e-3)
 
 
 def test_with_its_own_mask_nothing_changes():
@@ -188,7 +161,8 @@ def test_guide_quotes_the_saved_result():
         return w03.show(row).replace("-", MINUS)
 
     right = [w03.percent(row["right"]) for row in (result["GPT-2"], blocks[w03.NONE][7])]
-    only = copied["7"]["induction heads only"]["change"], blocks[w03.NONE][7]["change"]
+    found = {name: pretty(row["change"]) for name, row in copied["7"].items()}
+    other_word = copied["7"]["the same, loss for that word"]["change"]
     heads = {name: w03.percent(row["attention"]) for name, row in result["next word"].items()}
     quotes = [
         *(
@@ -197,19 +171,17 @@ def test_guide_quotes_the_saved_result():
         ),
         f"from {right[0]} to {right[1]}",
         *(f"{share} for {name}" for name, share in heads.items()),
-        f"{pretty(only[0])} of the {pretty(only[1])}",
-        f"to {pretty(copied['7']['another word there']['change'])}",
-        f"by {abs(copied['7']['another word there, loss for that word']['change']):.2f}",
+        f"alone, the loss changes by {found['no mask for the induction heads']}",
+        f"ten other heads, it changes by {found['no mask for the other heads']}",
+        f"gone ({found['induction heads find another word']})",
+        f"other word falls by {-other_word:.2f}",
+        f"8.1 alone, and the loss changes by {pretty(result['one later head']['8.1']['change'])}",
         f"{w03.percent(result['block 0']['attention on later words'])} of its attention",
         f"only {pretty(result['block 0']['reads nothing there']['change'])}",
-        *(
-            f"{pretty(row['0']['change'])} with {length} words"
-            for length, row in result["other lengths"].items()
-        ),
     ]
     assert not [quote for quote in quotes if quote not in text]
     assert max(row["place"] for row in result["next word"].values()) <= 8
-    for quote in ("60%", "-0.79", "+0.09", "+1.84", "39%", "47%"):
+    for quote in ("60%", "-0.79", "-0.46", "-0.36", "-0.21", "39%", "47%"):
         assert quote in printed
 
 
@@ -224,7 +196,7 @@ def test_guide_example_matches_the_saved_result():
 
 
 def test_the_mistake_does_what_the_guide_says(model):
-    result = core.readable(w03.experiment(attend=broken(), count=6))
+    result = core.readable(w03.experiment(rules=broken(), count=6))
     text, own = guide(), result["blocks"][w03.OWN]
     assert f"beats GPT-2 by {-own[7]['change']:.2f} nats" in text
     assert min(range(core.LAYERS), key=lambda index: own[index]["change"]) == 7

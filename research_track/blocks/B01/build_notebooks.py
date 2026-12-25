@@ -19,9 +19,16 @@ HERE = Path(__file__).parent
 WEEKS = {
     "W01": "answer_changes",
     "W02": "ignore_hint_loss",
-    "W03": "attend",
+    "W03": "rules",
     "W04": "swap_word",
     "W05": "mean_log_prob",
+}
+# Week -> what you can change once you've read the result, and the call to change.
+PLAY = {
+    "W04": (
+        "Copy the country from a sentence of your own. Write `{}` where it goes.",
+        'w04.try_sham("The wine from yesterday is good. The wine from {} is")',
+    ),
 }
 FIRST_ROUND = "### Bonus · The same question in small examples"
 SOLUTION = "<details><summary>Solution</summary>\n\n```python\n{}\n```\n\n</details>"
@@ -95,6 +102,10 @@ def notebook(solved: bool) -> nbf.NotebookNode:
         add("markdown", f"{week}-debrief", debrief)
         add("markdown", f"{week}-break", f"**Break it.**{mistake}")
         add("code", f"{week}-broken", broken)
+        if week in PLAY:
+            idea, call = PLAY[week]
+            add("markdown", f"{week}-play", f"**Try it yourself.** {idea}")
+            add("code", f"{week}-play-run", call)
     kernel = {"display_name": "Python 3", "language": "python", "name": "python3"}
     return nbf.v4.new_notebook(cells=cells, metadata={"kernelspec": kernel})
 

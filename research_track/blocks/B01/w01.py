@@ -2,7 +2,7 @@
 
 GPT-2 reads a sentence with two facts, such as an hour and a color, and then a question about one
 of them. We compare the state at the hour with a bank of phrases. Then we swap it for the state of
-another hour, and see whether the answer changes.
+another hour, and see whether the answer changes and how far GPT-2's scores move.
 """
 
 from __future__ import annotations
@@ -60,7 +60,10 @@ SHOWN = 6  # the block whose phrases we print
 # 48 pairs of an hour and another word. Every hour comes with four of the eight others.
 PAIRS = [(hour, (hour + 2 * step) % 8) for hour in range(12) for step in range(4)]
 EXAMPLE = 32  # nine and blue
-READER, ASKED, NOT_ASKED = "reader names it", "swap, asked for it", "swap, asked for the other"
+# What we count: the reader, then three swaps. The last word is the last one of the question.
+READER, ASKED = "reader names it", "swap it, asked for it"
+LAST, NOT_ASKED = "swap the last word, asked for it", "swap it, asked for the other"
+SWAPS = ASKED, LAST, NOT_ASKED
 
 Run = Callable[[Tensor], Tensor]
 Swap = Callable[[Run, Tensor, int, Tensor], Tensor]
@@ -150,14 +153,18 @@ def similarity(states: Tensor, bank: Tensor) -> Tensor:
 
 
 class Rest:
-    """Runs GPT-2 from one block to the end, on `[sentence, word, 768]`."""
+    """Runs GPT-2 from one block to the end, on `[sentence, word, 768]`.
 
-    def __init__(self, block: int, states: Tensor, scores: Tensor) -> None:
-        self.block, self.states, self.scores = block, states, scores
+    `known` holds pairs of states and their scores, which it doesn't have to run again.
+    """
+
+    def __init__(self, block: int, *known: tuple[Tensor, Tensor]) -> None:
+        self.block, self.known = block, known
 
     def __call__(self, states: Tensor) -> Tensor:
-        if torch.equal(states, self.states):  # nobody touched them, so we know the scores
-            return self.scores
+        for seen, scores in self.known:
+            if torch.equal(states, seen):
+                return scores
         for index in range(self.block, core.LAYERS):
             states, _ = core.run_block(index, states)
         return core.lens(states[:, -1])
@@ -180,54 +187,97 @@ def place_that_differs(tokens: Tensor, twins: Tensor) -> int:
     return place
 
 
+def lead(scores: Tensor, old: Tensor, new: Tensor) -> Tensor:
+    """How far the old word's score is ahead of the new word's, one number per sentence."""
+    row = torch.arange(len(scores))
+    return scores[row, old] - scores[row, new]
+
+
 # The experiment
 
 
-def one_frame(frame: Frame, bank: Bank, answer_changes: Swap) -> dict:
+def one_frame(frame: Frame, bank: Bank, answer_changes: Swap) -> tuple[dict, dict]:
+    """Counts for one frame, and how far each swap moves each sentence that we count."""
     texts = write(frame, PAIRS)
     words = {
         "hour": [HOURS[hour] for hour, _ in PAIRS],
         "other": [frame.others[one] for _, one in PAIRS],
     }
+    questions = {"hour": frame.about_hour, "other": frame.about_other}
     asked, right = {}, torch.ones(len(PAIRS), dtype=torch.bool)
-    for word, question in (("hour", frame.about_hour), ("other", frame.about_other)):
+    for word, question in questions.items():
         states = core.states(core.encode([text + question for text in texts]))
         scores = core.lens(states[:, -1, -1])
         right &= scores.argmax(-1) == torch.tensor([core.token(f" {one}") for one in words[word]])
         asked[word] = states, scores
     # We only count sentences that GPT-2 gets right both times, before any swap.
-    found = {"sentence": texts[EXAMPLE], "kept": int(right.sum()), "of": len(PAIRS), "words": {}}
+    found = {"sentence": texts[EXAMPLE], "kept": int(right.sum()), "of": len(PAIRS)}
 
     tokens = core.encode(texts)
-    twins = {
-        "hour": core.encode(write(frame, PAIRS, hours_on=5)),
-        "other": core.encode(write(frame, PAIRS, others_on=3)),
-    }
     shared = tokens.shape[1]
     difference = asked["hour"][0][:, :, :shared] - asked["other"][0][:, :, :shared]
     found["largest difference between the questions"] = difference.abs().max().item()
-    for word, twin in twins.items():
-        place = place_that_differs(tokens, twin)
-        donors = core.states(twin)[:, :, place]
-        rows = {READER: [], ASKED: [], NOT_ASKED: []}
+    counts, answers, moved = {}, {}, {}
+    for word, question in questions.items():
+        # The twins have another hour, or another second word, and the question about it.
+        twins = write(frame, PAIRS, **({"hours_on": 5} if word == "hour" else {"others_on": 3}))
+        place = place_that_differs(tokens, core.encode(twins))
+        twin_tokens = core.encode([twin + question for twin in twins])
+        twin_states = core.states(twin_tokens)
+        old, new = tokens[:, place], twin_tokens[:, place]
+        if word == "hour":
+            found["without the right hour"] = remove_the_answer(
+                asked[word][0][:, SHOWN, place], words[word], bank
+            )
+
+        rows = {READER: []}
         for block in BLOCKS:
-            state = asked["hour"][0][:, block, place]
+            state = asked[word][0][:, block, place]
             nearest = similarity(state, bank.states[:, block]).argmax(-1).tolist()
             named = [
                 bank.names[one] == true for one, true in zip(nearest, words[word], strict=True)
             ]
             rows[READER].append(int((torch.tensor(named) & right).sum()))
-            for question, (states, scores) in asked.items():
-                before = states[:, block]
-                rest = Rest(block, before, scores)
-                changed = answer_changes(rest, before.clone(), place, donors[:, block])
-                kind = ASKED if question == word else NOT_ASKED
-                rows[kind].append(int((changed.bool() & right).sum()))
-        found["words"][word] = rows
-    hour = place_that_differs(tokens, twins["hour"])
-    found["without the right hour"] = remove_the_answer(
-        asked["hour"][0][:, SHOWN, hour], words["hour"], bank
-    )
+
+        news, taken = {}, {}
+        for kind in SWAPS:
+            states, scores = asked[word if kind != NOT_ASKED else other_than(word)]
+            position = twin_tokens.shape[1] - 1 if kind == LAST else place
+            changes, becomes, leads = [], [], []
+            for block in BLOCKS:
+                before, donors = states[:, block], twin_states[:, block, position]
+                edited = before.clone()
+                edited[:, position] = donors
+                swapped = Rest(block)(edited)
+                rest = Rest(block, (before, scores), (edited, swapped))
+                changed = answer_changes(rest, before.clone(), position, donors)
+                changes.append(int((torch.as_tensor(changed).bool() & right).sum()))
+                becomes.append(int(((swapped.argmax(-1) == new) & right).sum()))
+                leads.append(lead(scores, old, new) - lead(swapped, old, new))
+            rows[kind], news[kind], taken[kind] = changes, becomes, torch.stack(leads)
+        counts[word], answers[word] = rows, news
+        # Before block 0, a swap is the same as typing the new word. That's the full effect.
+        full = taken[ASKED][0]
+        moved[word] = {kind: (one / full)[:, right] for kind, one in taken.items()}
+        moved[word]["tie"] = (lead(asked[word][1], old, new) / full)[None, right]
+    return found | {"words": counts, "answers with the new word": answers}, moved
+
+
+def other_than(word: str) -> str:
+    return "other" if word == "hour" else "hour"
+
+
+def pool(moved: Sequence[dict]) -> dict:
+    """How far the scores move from the old word to the new one, over all sentences."""
+    found = {}
+    for kind in (*SWAPS, "tie"):
+        shares = torch.cat([one[kind] for one in moved], dim=1)  # [block, sentence]
+        found[kind] = {
+            "mean": shares.mean(1).tolist(),
+            "lowest": shares.amin(1).tolist(),
+            "highest": shares.amax(1).tolist(),
+            "sentences that move": (shares > 0).sum(1).tolist(),
+        }
     return found
 
 
@@ -276,7 +326,7 @@ def example(bank: Bank, name: str = "sky") -> dict:
         for block in BLOCKS:
             edited = one[:, block].clone()
             edited[:, place] = donors[:, block]
-            rows[f"block {block}"] = Rest(block, one[:, block], rows["no swap"])(edited)
+            rows[f"block {block}"] = Rest(block)(edited)
         answers[key] = {when: tokenizer.decode(row.argmax()).strip() for when, row in rows.items()}
     phrases = {}
     for block in (SHOWN, 10):
@@ -297,12 +347,15 @@ def example(bank: Bank, name: str = "sky") -> dict:
 def experiment(answer_changes: Swap = answer_changes, frames: int = 4) -> dict:
     """Read a word's state with a bank of phrases, then swap that state under two questions."""
     bank = build_bank()
+    names = list(FRAMES)[:frames]
+    counts, moved = zip(
+        *(one_frame(FRAMES[name], bank, answer_changes) for name in names), strict=True
+    )
     return {
         "blocks": list(BLOCKS),
         "phrases in the bank": len(bank.phrases),
-        "frames": {
-            name: one_frame(FRAMES[name], bank, answer_changes) for name in list(FRAMES)[:frames]
-        },
+        "frames": dict(zip(names, counts, strict=True)),
+        "moved": {word: pool([one[word] for one in moved]) for word in ("hour", "other")},
         "word embeddings": word_table(bank),
         "example": example(bank),
     }
@@ -311,9 +364,9 @@ def experiment(answer_changes: Swap = answer_changes, frames: int = 4) -> dict:
 # What we print and draw
 
 
-def totals(result: dict, word: str) -> dict[str, list[int]]:
+def totals(result: dict, word: str, what: str = "words") -> dict[str, list[int]]:
     """Counts over all frames, one per block."""
-    frames = [frame["words"][word] for frame in result["frames"].values()]
+    frames = [frame[what][word] for frame in result["frames"].values()]
     return {
         kind: [sum(counts) for counts in zip(*(rows[kind] for rows in frames), strict=True)]
         for kind in frames[0]
@@ -322,6 +375,10 @@ def totals(result: dict, word: str) -> dict[str, list[int]]:
 
 def kept(result: dict) -> int:
     return sum(frame["kept"] for frame in result["frames"].values())
+
+
+def percent(share: float) -> str:
+    return f"{100 * share:.0f}%"
 
 
 def summary(result: dict) -> str:
@@ -340,17 +397,28 @@ def summary(result: dict) -> str:
     lines += [
         "",
         f"{count} of {asked} sentences count: GPT-2 answers both of their questions correctly",
-        f"{'just before block':<36}" + "".join(f"{block:>5}" for block in blocks),
+        f"{'just before block':<44}" + "".join(f"{block:>6}" for block in blocks),
     ]
     for word, title in (("hour", "the hour"), ("other", "the word next door")):
+        news, moved = totals(result, word, "answers with the new word"), result["moved"][word]
         lines.append(title)
         for kind, counts in totals(result, word).items():
-            lines.append(f"  {kind:<34}" + "".join(f"{one:>5}" for one in counts))
+            rows = {kind: counts}
+            if kind in SWAPS:
+                rows["  the best word is the new one"] = news[kind]
+                rows["  how far the scores move"] = [percent(one) for one in moved[kind]["mean"]]
+                rows["  sentences that move"] = moved[kind]["sentences that move"]
+            for name, cells in rows.items():
+                lines.append(f"  {name:<42}" + "".join(f"{one:>6}" for one in cells))
+        tie = [percent(moved["tie"][edge][0]) for edge in ("mean", "lowest", "highest")]
+        lines.append(
+            f"  the old and the new word tie at {tie[0]} on average ({tie[1]} to {tie[2]})"
+        )
     lines += ["", "the hour, frame by frame"]
     for name, frame in frames.items():
         for kind, counts in frame["words"]["hour"].items():
             label = f"{name} ({frame['kept']}), {kind}"
-            lines.append(f"  {label:<44}" + "".join(f"{one:>5}" for one in counts))
+            lines.append(f"  {label:<48}" + "".join(f"{one:>5}" for one in counts))
 
     difference = max(one["largest difference between the questions"] for one in frames.values())
     gone = [frame["without the right hour"] for frame in frames.values()]
@@ -375,32 +443,44 @@ def summary(result: dict) -> str:
 
 
 def draw(result: dict) -> Figure:
-    """The hour's state in every block: does the reader name it, and does a swap matter?"""
+    """Above, how often the reader and the swaps succeed. Below, how far the swaps move GPT-2."""
     looks = {  # color, marker, size, line width, label
         READER: (core.BLUE, "o", 12, 5, "The reader names\nthe right hour"),
-        ASKED: (core.ORANGE, "s", 8, 2.2, "A swap changes the\nanswer about the hour"),
-        NOT_ASKED: (core.MUTED, "D", 4.5, 1.2, "A swap changes the\nanswer about the other fact"),
+        ASKED: (core.ORANGE, "s", 8, 2.2, "Swap the hour"),
+        LAST: (core.AQUA, "^", 8, 2.2, "Swap the last word"),
+        NOT_ASKED: (core.MUTED, "D", 4.5, 1.2, "Swap the hour, but ask\nabout the other fact"),
     }
-    count, blocks, rows = kept(result), result["blocks"], totals(result, "hour")
-    figure, axis = plt.subplots(figsize=(8.4, 4.6), layout="constrained")
-    heights = []
-    for kind, (color, marker, size, width, _) in looks.items():
-        shares = [100 * one / count for one in rows[kind]]
-        axis.plot(blocks, shares, marker=marker, markersize=size, color=color, linewidth=width)
-        heights.append(shares[-1])
-    order = sorted(range(3), key=lambda one: (heights[one], -one))
-    for low, high in pairwise(order):  # keep the labels apart
-        heights[high] = max(heights[high], heights[low] + 16)
-    for (color, *_, label), height in zip(looks.values(), heights, strict=True):
-        axis.text(11.4, height, label, color=color, fontweight="bold", va="center", fontsize=10)
-    axis.set_xlim(-0.4, 16.2)
-    axis.set_ylim(-6, 106)
-    axis.set_xticks(blocks)
-    axis.set_yticks(range(0, 101, 25))
-    axis.set_xlabel("Read or swapped just before this block", color=core.MUTED, x=0.36)
-    axis.set_ylabel(f"% of {count} sentences", color=core.MUTED)
-    core.style(axis, grid="y")
-    return core.titled(figure, "The state at the hour, read and swapped")
+    count, blocks, moved = kept(result), result["blocks"], result["moved"]["hour"]
+    counts = {
+        kind: [100 * one / count for one in row] for kind, row in totals(result, "hour").items()
+    }
+    shares = {kind: [100 * one for one in moved[kind]["mean"]] for kind in SWAPS}
+    figure, axes = plt.subplots(2, 1, figsize=(8.4, 7.6), sharex=True, layout="constrained")
+    panels = (
+        (counts, f"% of {count} sentences", "Is the reader right? Does the best word change?"),
+        (shares, "% of the way", "How far do the scores move from the old hour to the new one?"),
+    )
+    for axis, (rows, unit, title) in zip(axes, panels, strict=True):
+        ends = []
+        for kind, heights in rows.items():
+            color, marker, size, width, _ = looks[kind]
+            axis.plot(blocks, heights, marker=marker, markersize=size, color=color, linewidth=width)
+            ends.append(heights[-1])
+        order = sorted(range(len(ends)), key=lambda one: (ends[one], -one))
+        for low, high in pairwise(order):  # keep the labels apart
+            ends[high] = max(ends[high], ends[low] + 16)
+        for kind, height in zip(rows, ends, strict=True):
+            color, *_, label = looks[kind]
+            axis.text(11.4, height, label, color=color, fontweight="bold", va="center", fontsize=10)
+        axis.set_title(title, loc="left", fontsize=11, color=core.INK)
+        axis.set_ylabel(unit, color=core.MUTED)
+        axis.set_ylim(-6, 108)
+        axis.set_yticks(range(0, 101, 25))
+        core.style(axis, grid="y")
+    axes[1].set_xlim(-0.4, 16)
+    axes[1].set_xticks(blocks)
+    axes[1].set_xlabel("Read or swapped just before this block", color=core.MUTED, x=0.36)
+    return core.titled(figure, "The hour's state, read and swapped")
 
 
 # The check
@@ -440,8 +520,13 @@ def check_with(function: Swap, count: int, words: int, position: int) -> None:
         "Edit a copy."
     )
     assert torch.equal(donors, original[1]), "Your function changed `donors` itself."
-    assert isinstance(answer, Tensor) and answer.shape == (count,), (
+    assert answer is not None, "Your function returns nothing yet."
+    answer = torch.as_tensor(answer)
+    assert answer.shape == (count,), (
         "Return one True or False per sentence, not one number for all of them."
+    )
+    assert ((answer == 0) | (answer == 1)).all(), (
+        "Return True or False. Compare the two best words with `!=`, don't subtract their ids."
     )
     answer = answer.bool()
     assert not torch.equal(answer, ~right), "True should mean that the best word is different now."

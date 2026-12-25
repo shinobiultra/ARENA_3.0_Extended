@@ -11,36 +11,32 @@ from itertools import pairwise
 
 import matplotlib.pyplot as plt
 import torch
-import torch.nn.functional as F
 from matplotlib.figure import Figure
 from torch import Tensor
-from torch.testing import assert_close
 
 from . import gpt2_core as core
 
 LENGTH = 128  # words in a text, after the beginning-of-text token
 STEP = 4  # we score every fourth word
-OTHER_LENGTHS = {32: (20, 1), 400: (6, 12)}  # words in a text: how many texts, and the step
-OWN, NONE, BUT_NEXT = "GPT-2's mask", "no mask", "all but the next word"
+RULES = OWN, NONE, BUT_NEXT = "GPT-2's mask", "no mask", "all but the next word"
 INDUCTION = {5: [1, 5], 6: [9], 7: [2, 10]}  # block: heads, the five that lesson 1.2 finds
+LATER = ((8, 1), (9, 9), (9, 11))  # heads in later blocks that gain on their own
 SENTENCE = "My neighbor keeps her red bicycle in the kitchen because the garage is full of bees."
 
-Attend = Callable[[Tensor, Tensor, Tensor, Tensor], Tensor]
+Rules = Callable[[int], Tensor]
 
 
-def attend(query: Tensor, key: Tensor, value: Tensor, may_read: Tensor) -> Tensor:
-    """Let every word read the words that `may_read` allows, and mix their values.
-    Return one mixed value per word, `[text, head, word, 64]`.
-
-    `query`, `key` and `value` are [text, head, word, 64]. `may_read` is [word, word]. Its entry
-    in row i and column j is True if word i may read word j.
+def rules(words: int) -> Tensor:
+    """Write down three rules for what a word may read: GPT-2's own mask, no mask at all, and no
+    mask except that no word may read the word right after it. Return True and False in the shape
+    `[3, word, word]`. Entry `[rule, i, j]` is True if word i may read word j.
     """
-    scores = query @ key.transpose(-1, -2) / query.shape[-1] ** 0.5
-    weights = scores.masked_fill(~may_read, -torch.inf).softmax(dim=-1)
-    return weights @ value
+    place = torch.arange(words)
+    ahead = place - place[:, None]  # how many words after i does j stand?
+    return torch.stack([ahead <= 0, ahead < words, ahead != 1])
 
 
-# Texts, and what the words may read
+# Texts
 
 
 def course_pages(count: int, length: int) -> Tensor:
@@ -55,13 +51,6 @@ def course_pages(count: int, length: int) -> Tensor:
     return torch.cat([first, tokens[starts[:, None] + torch.arange(length)]], dim=1)
 
 
-def rules(size: int) -> dict[str, Tensor]:
-    """Three versions of `may_read`. Rows ask, columns are read."""
-    place = torch.arange(size)
-    ahead = place - place[:, None]  # how many words later the column stands
-    return {OWN: ahead <= 0, NONE: ahead < size, BUT_NEXT: ahead != 1}
-
-
 # GPT-2, one block at a time
 
 
@@ -69,6 +58,12 @@ def queries_keys_values(index: int, resid: Tensor) -> list[Tensor]:
     block = core.load()[1].transformer.h[index]
     parts = block.attn.c_attn(block.ln_1(resid)).split(core.WIDTH, dim=-1)
     return [part.unflatten(-1, (core.HEADS, -1)).transpose(1, 2) for part in parts]
+
+
+def weights(query: Tensor, key: Tensor, may_read: Tensor) -> Tensor:
+    """How much every word reads of every other word, `[text, head, word, word]`."""
+    scores = query @ key.transpose(-1, -2) / query.shape[-1] ** 0.5
+    return scores.masked_fill(~may_read, -torch.inf).softmax(dim=-1)
 
 
 def finish_block(index: int, resid: Tensor, mixed: Tensor) -> Tensor:
@@ -79,8 +74,9 @@ def finish_block(index: int, resid: Tensor, mixed: Tensor) -> Tensor:
 
 
 def stock_block(index: int, resid: Tensor) -> Tensor:
-    mask = rules(resid.shape[1])[OWN]
-    return finish_block(index, resid, attend(*queries_keys_values(index, resid), mask))
+    query, key, value = queries_keys_values(index, resid)
+    causal = torch.ones(resid.shape[1], resid.shape[1], dtype=torch.bool).tril()
+    return finish_block(index, resid, weights(query, key, causal) @ value)
 
 
 class Text:
@@ -105,15 +101,16 @@ class Text:
             found[name] = (total - logits.gather(-1, words[..., None])[..., 0]).mean(1)
         return found
 
-    def change(self, index: int, mixed: Tensor, kind: str = "loss") -> dict:
-        """Put `mixed` into one block, run the later blocks as usual, and compare the loss."""
+    def run(self, index: int, mixed: Tensor) -> dict[str, Tensor]:
+        """Put `mixed` into one block, run the later blocks as usual, and score the result."""
         resid = finish_block(index, self.states[index], mixed)
         if torch.equal(resid, self.states[index + 1]):  # then nothing after it changes either
-            found = self.stock
-        else:
-            for later in range(index + 1, core.LAYERS):
-                resid = stock_block(later, resid)
-            found = self.score(resid)
+            return self.stock
+        for later in range(index + 1, core.LAYERS):
+            resid = stock_block(later, resid)
+        return self.score(resid)
+
+    def compare(self, found: dict[str, Tensor], kind: str = "loss") -> dict:
         change = found[kind] - self.stock[kind]
         return {
             "change": change.mean().item(),
@@ -122,33 +119,36 @@ class Text:
             "texts that gain": int((change < 0).sum()),
         }
 
+    def change(self, index: int, mixed: Tensor) -> dict:
+        return self.compare(self.run(index, mixed))
+
 
 # The experiment
 
 
-def every_block(text: Text, attend: Attend) -> dict:
+def every_block(text: Text, may_read: Tensor) -> dict:
     """The main result: change what one block may read, for each block and each rule."""
-    rows = {rule: [] for rule in rules(1)}
+    found = {rule: [] for rule in RULES}
     for index in range(core.LAYERS):
-        parts = queries_keys_values(index, text.states[index])
-        for rule, may_read in rules(text.tokens.shape[1]).items():
-            rows[rule].append(text.change(index, attend(*parts, may_read)))
-    return rows
+        query, key, value = queries_keys_values(index, text.states[index])
+        for rule, allowed in zip(RULES, may_read, strict=True):
+            mixed = weights(query, key, allowed) @ value
+            found[rule].append(text.change(index, mixed))
+    return found
 
 
-def weights_without_mask(text: Text, index: int, attend: Attend) -> Tensor:
-    """The attention itself, [text, head, word, word]. Mixing rows of the identity returns it."""
-    query, key, _ = queries_keys_values(index, text.states[index])
-    size = query.shape[2]
-    identity = torch.eye(size).expand(*query.shape[:2], size, size)
-    return attend(query, key, identity, rules(size)[NONE])
+def with_and_without(text: Text, index: int) -> tuple[Tensor, Tensor, Tensor]:
+    """One block's attention with GPT-2's mask, its attention without a mask, and its values."""
+    query, key, value = queries_keys_values(index, text.states[index])
+    everything = torch.ones(query.shape[2], query.shape[2], dtype=torch.bool)
+    return weights(query, key, everything.tril()), weights(query, key, everything), value
 
 
-def next_word_attention(text: Text, attend: Attend) -> dict:
+def next_word_attention(text: Text) -> dict:
     """How much each head looks at the next word once its block has no mask."""
     on_next = torch.stack(
         [
-            weights_without_mask(text, index, attend).diagonal(1, -2, -1)[..., 1:].mean((0, 2))
+            with_and_without(text, index)[1].diagonal(1, -2, -1)[..., 1:].mean((0, 2))
             for index in range(core.LAYERS)
         ]
     )
@@ -163,59 +163,57 @@ def next_word_attention(text: Text, attend: Attend) -> dict:
     }
 
 
-def what_they_copy(text: Text, attend: Attend) -> dict:
-    """Two more versions of blocks 5, 6 and 7 without a mask."""
+def these(heads: list[int]) -> Tensor:
+    """True for the given heads, in a shape that fits `[text, head, word, 64]`."""
+    return torch.isin(torch.arange(core.HEADS), torch.tensor(heads))[:, None, None]
+
+
+def what_they_copy(text: Text) -> dict:
+    """Blocks 5, 6 and 7 again: open the mask for some heads, and change what they find."""
     found = {}
-    masks = rules(text.tokens.shape[1])
     for index, heads in INDUCTION.items():
-        query, key, value = queries_keys_values(index, text.states[index])
-        only_these = attend(query, key, value, masks[OWN]).clone()
-        only_these[:, heads] = attend(query, key, value, masks[NONE])[:, heads]
-        # Every word looks where it wants. If it looks at the next word, it finds the word that
+        with_mask, without, value = with_and_without(text, index)
+        masked, opened = with_mask @ value, without @ value
+        # The heads look where they want. If they look at the next word, they find the word that
         # stands there in another text.
-        on_next = weights_without_mask(text, index, attend).diagonal(1, -2, -1)[..., None]
-        swapped = attend(query, key, value, masks[NONE]).clone()
-        swapped[:, :, :-1] += on_next * (value.roll(1, 0) - value)[:, :, 1:]
+        swapped = opened.clone()
+        swapped[:, :, :-1] += (
+            without.diagonal(1, -2, -1)[..., None] * (value.roll(1, 0) - value)[:, :, 1:]
+        )
+        chosen = these(heads)
+        other_word = text.run(index, torch.where(chosen, swapped, masked))
         found[str(index)] = {
-            "induction heads only": text.change(index, only_these),
-            "another word there": text.change(index, swapped),
-            "another word there, loss for that word": text.change(index, swapped, "other loss"),
+            "no mask for the induction heads": text.change(
+                index, torch.where(chosen, opened, masked)
+            ),
+            "no mask for the other heads": text.change(index, torch.where(chosen, masked, opened)),
+            "induction heads find another word": text.compare(other_word),
+            "the same, loss for that word": text.compare(other_word, "other loss"),
         }
     return found
 
 
-def far_words(text: Text, attend: Attend) -> dict:
+def one_head(text: Text, index: int, head: int) -> dict:
+    """Open the mask for a single head."""
+    with_mask, without, value = with_and_without(text, index)
+    return text.change(index, torch.where(these([head]), without @ value, with_mask @ value))
+
+
+def far_words(text: Text) -> dict:
     """Block 0 without a mask: how much attention leaves, and is it the leaving that hurts?"""
-    weights = weights_without_mask(text, 0, attend)
-    _, _, value = queries_keys_values(0, text.states[0])
+    _, without, value = with_and_without(text, 0)
     return {
-        "attention on later words": weights.triu(1)[:, :, 1:-1].sum(-1).mean().item(),
-        "reads nothing there": text.change(0, weights.tril() @ value),
+        "attention on later words": without.triu(1)[:, :, 1:-1].sum(-1).mean().item(),
+        "reads nothing there": text.change(0, without.tril() @ value),
     }
 
 
-def other_lengths(attend: Attend) -> dict:
-    found = {}
-    for length, (count, step) in OTHER_LENGTHS.items():
-        text = Text(course_pages(count, length), step)
-        no_mask = rules(length + 1)[NONE]
-        found[str(length)] = {"texts": count} | {
-            str(index): text.change(
-                index, attend(*queries_keys_values(index, text.states[index]), no_mask)
-            )
-            for index in (0, 7)
-        }
-    return found
-
-
-def example(attend: Attend, index: int = 7) -> list[dict]:
+def example(index: int = 7) -> list[dict]:
     """One sentence. Where does the true next word stand in GPT-2's list, and what stands first?"""
     tokenizer, _ = core.load()
     text = Text(core.encode([SENTENCE]), 1)
-    parts = queries_keys_values(index, text.states[index])
-    resid = finish_block(
-        index, text.states[index], attend(*parts, rules(len(text.tokens[0]))[NONE])
-    )
+    _, without, value = with_and_without(text, index)
+    resid = finish_block(index, text.states[index], without @ value)
     for later in range(index + 1, core.LAYERS):
         resid = stock_block(later, resid)
     rows = []
@@ -231,7 +229,7 @@ def example(attend: Attend, index: int = 7) -> list[dict]:
 
 
 @torch.no_grad()
-def experiment(attend: Attend = attend, count: int = 12) -> dict:
+def experiment(rules: Rules = rules, count: int = 12) -> dict:
     """Change what the words may read in one block, and measure the loss for the next word."""
     text = Text(course_pages(count, LENGTH), STEP)
     return {
@@ -239,12 +237,12 @@ def experiment(attend: Attend = attend, count: int = 12) -> dict:
         "words in a text": LENGTH,
         "scored words in a text": len(text.places),
         "GPT-2": {name: text.stock[name].mean().item() for name in ("loss", "right")},
-        "blocks": every_block(text, attend),
-        "next word": next_word_attention(text, attend),
-        "blocks 5 to 7": what_they_copy(text, attend),
-        "block 0": far_words(text, attend),
-        "other lengths": other_lengths(attend),
-        "example": example(attend),
+        "blocks": every_block(text, rules(text.tokens.shape[1]).bool()),
+        "next word": next_word_attention(text),
+        "blocks 5 to 7": what_they_copy(text),
+        "one later head": {f"{index}.{head}": one_head(text, index, head) for index, head in LATER},
+        "block 0": far_words(text),
+        "example": example(),
     }
 
 
@@ -298,6 +296,8 @@ def summary(result: dict) -> str:
     for name in next(iter(copied.values())):
         cells = "".join(f"{show(row[name]):>22}" for row in copied.values())
         lines.append(f"  {name:<41}{cells}")
+    for head, row in result["one later head"].items():
+        lines.append(f"  no mask for head {head} only: {show(row)}")
 
     far = result["block 0"]
     lines += [
@@ -305,14 +305,7 @@ def summary(result: dict) -> str:
         f"block 0 without a mask puts {percent(far['attention on later words'])} on later words",
         f"  reads them:                    {show(blocks[NONE][0])}",
         f"  looks there but reads nothing: {show(far['reads nothing there'])}",
-        "",
-        "no mask, other text lengths",
     ]
-    for length, row in result["other lengths"].items():
-        lines.append(
-            f"  {length:>3} words, {row['texts']:>2} texts:  "
-            f"block 0 {show(row['0'])}   block 7 {show(row['7'])}"
-        )
 
     shown = result["example"]
     wide = [
@@ -384,90 +377,58 @@ def draw(result: dict) -> Figure:
 # The check
 
 
-def check(function: Attend) -> None:
-    for sizes in ((2, 3, 5, 6), (1, 2, 7, 10)):
-        check_with(function, *sizes)
+def check(function: Rules) -> None:
+    for words in (6, 9):
+        check_with(function, words)
 
 
-def check_with(function: Attend, texts: int, heads: int, words: int, width: int) -> None:
-    generator = torch.Generator().manual_seed(words)
-    query, key, value = torch.randn(3, texts, heads, words, width, generator=generator) * 1.5
-    # Any rule may come in, not only the causal one. Here every word may read itself and more.
-    may_read = torch.rand(words, words, generator=generator) < 0.5
-    may_read |= torch.eye(words, dtype=torch.bool)
-    inputs = {"query": query, "key": key, "value": value, "may_read": may_read}
-    kept = {name: tensor.clone() for name, tensor in inputs.items()}
-    answer = function(*inputs.values())
-    for name, tensor in inputs.items():
-        assert torch.equal(tensor, kept[name]), f"Your function changed `{name}` itself."
-    assert isinstance(answer, Tensor), "Return one tensor, the mixed values."
-    assert answer.shape == value.shape, (
-        f"Return one mixed value per word, {list(value.shape)}. Yours is {list(answer.shape)}."
+def check_with(function: Rules, words: int) -> None:
+    answer = function(words)
+    assert isinstance(answer, Tensor), (
+        "Return one tensor. `torch.stack` puts your three rules together."
     )
-    answer = answer.to(value)
-    assert answer.isfinite().all(), (
-        "Some of your numbers are not finite. Take the softmax over the words that are read, "
-        "which is the last dimension of the scores."
+    assert answer.shape == (3, words, words), (
+        f"Return three rules, {[3, words, words]}. Yours is {list(answer.shape)}."
     )
+    assert ((answer == 0) | (answer == 1)).all(), (
+        "Return True and False. We turn them into minus infinity later."
+    )
+    own, none, but_next = answer.bool()
+    everything = torch.ones(words, words, dtype=torch.bool)
+    causal = everything.tril()
+    not_next = causal | everything.triu(2)
 
-    products = query @ key.transpose(-1, -2)
-    scores = products / width**0.5
-
-    def mix(scores: Tensor, may_read: Tensor, hidden: float = -torch.inf, dim: int = -1) -> Tensor:
-        return scores.masked_fill(~may_read, hidden).softmax(dim) @ value
-
-    causal = torch.ones_like(may_read).tril()
+    turned = "Rows ask and columns are read. You have it the other way around in the {} rule."
+    flipped = "True means may read. You have it the other way around in the {} rule."
     mistakes = [
+        (own, causal.T, turned.format("first")),
+        (own, ~causal, flipped.format("first")),
+        (own, causal.tril(-1), "Under GPT-2's own mask, a word may also read itself."),
+        (none, ~everything, flipped.format("second")),
+        (but_next, not_next.T, turned.format("third")),
+        (but_next, ~not_next, flipped.format("third")),
         (
-            mix(scores, may_read.T),
-            "Rows of `may_read` ask and columns are read. You have it the other way around.",
+            but_next,
+            not_next & causal,
+            "The third rule hides one word from each word, not all later ones.",
         ),
-        (
-            mix(scores.transpose(-1, -2), may_read),
-            "Rows of the scores should ask and columns should be read. Use query @ key.",
-        ),
-        (
-            (scores.softmax(-1) * may_read) @ value,
-            "Hide words before the softmax, not after it. A word's weights should add up to 1.",
-        ),
-        (
-            mix(scores, may_read, hidden=0.0),
-            "A score of 0 still gets some attention. Set hidden scores to minus infinity.",
-        ),
-        (mix(products, may_read), "Divide the scores by the square root of the head's width."),
-        (
-            mix(products / width, may_read),
-            "Divide the scores by the square root of the head's width, not by the width.",
-        ),
-        (
-            mix(scores, may_read, dim=-2),
-            "Take the softmax over the words that are read, the last dimension of the scores.",
-        ),
-        (scores.softmax(-1) @ value, "Your function doesn't use `may_read`."),
-        (mix(scores, causal), "Use the `may_read` you are given, not a causal mask of your own."),
-        (mix(scores, ~may_read | torch.eye(words, dtype=torch.bool)), "True means may read."),
     ]
-    for wrong, message in mistakes:
-        assert not torch.allclose(answer, wrong, atol=1e-4, rtol=1e-4), message
-    right = F.scaled_dot_product_attention(query, key, value, attn_mask=may_read)
-    assert_close(
-        answer,
-        right,
-        atol=1e-4,
-        rtol=1e-4,
-        msg="Not yet. Score every pair, divide, hide what a word may not read, take the softmax, "
-        "and mix the values with those weights.",
+    for rule, wrong, message in mistakes:
+        assert not torch.equal(rule, wrong), message
+    assert torch.equal(own, causal), "Not yet. First rule: word i may read the words 0 to i."
+    assert torch.equal(none, everything), "Not yet. Second rule: every word may read every word."
+    assert torch.equal(but_next, not_next), (
+        "Not yet. Third rule: word i may read every word except word i + 1."
     )
 
 
 BROKEN = '''
-def broken_attend(query, key, value, may_read):
-    scores = query @ key.transpose(-1, -2) / query.shape[-1] ** 0.5
-    may_read = may_read.transpose(-1, -2)  # rows and columns swapped
-    weights = scores.masked_fill(~may_read, -torch.inf).softmax(dim=-1)
-    return weights @ value
+def broken_rules(words):
+    place = torch.arange(words)
+    ahead = place[:, None] - place  # rows and columns swapped
+    return torch.stack([ahead <= 0, ahead < words, ahead != 1])
 '''
-BROKEN_RUN = "w03.experiment(attend=broken_attend, count=6)"
+BROKEN_RUN = "w03.experiment(rules=broken_rules, count=6)"
 
 
 if __name__ == "__main__":

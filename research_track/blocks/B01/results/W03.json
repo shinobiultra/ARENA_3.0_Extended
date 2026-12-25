@@ -362,7 +362,7 @@
  },
  "blocks 5 to 7": {
   "5": {
-   "induction heads only": {
+   "no mask for the induction heads": {
     "change": -0.528,
     "interval": [
      -0.642,
@@ -371,27 +371,36 @@
     "right": 0.427,
     "texts that gain": 12
    },
-   "another word there": {
-    "change": 0.297,
+   "no mask for the other heads": {
+    "change": -0.094,
     "interval": [
-     0.182,
-     0.413
+     -0.174,
+     -0.002
     ],
-    "right": 0.323,
-    "texts that gain": 1
+    "right": 0.378,
+    "texts that gain": 9
    },
-   "another word there, loss for that word": {
-    "change": -1.989,
+   "induction heads find another word": {
+    "change": 0.139,
     "interval": [
-     -2.173,
-     -1.822
+     0.04,
+     0.25
     ],
-    "right": 0.323,
+    "right": 0.352,
+    "texts that gain": 2
+   },
+   "the same, loss for that word": {
+    "change": -1.249,
+    "interval": [
+     -1.365,
+     -1.132
+    ],
+    "right": 0.352,
     "texts that gain": 12
    }
   },
   "6": {
-   "induction heads only": {
+   "no mask for the induction heads": {
     "change": -0.424,
     "interval": [
      -0.495,
@@ -400,27 +409,36 @@
     "right": 0.401,
     "texts that gain": 12
    },
-   "another word there": {
-    "change": 0.004,
+   "no mask for the other heads": {
+    "change": -0.039,
     "interval": [
-     -0.071,
-     0.087
+     -0.111,
+     0.045
     ],
-    "right": 0.385,
+    "right": 0.393,
     "texts that gain": 8
    },
-   "another word there, loss for that word": {
-    "change": -1.272,
+   "induction heads find another word": {
+    "change": 0.01,
     "interval": [
-     -1.457,
-     -1.111
+     -0.018,
+     0.039
     ],
-    "right": 0.385,
+    "right": 0.375,
+    "texts that gain": 4
+   },
+   "the same, loss for that word": {
+    "change": -0.7,
+    "interval": [
+     -0.794,
+     -0.606
+    ],
+    "right": 0.375,
     "texts that gain": 12
    }
   },
   "7": {
-   "induction heads only": {
+   "no mask for the induction heads": {
     "change": -0.463,
     "interval": [
      -0.536,
@@ -429,24 +447,62 @@
     "right": 0.427,
     "texts that gain": 12
    },
-   "another word there": {
-    "change": -0.005,
+   "no mask for the other heads": {
+    "change": -0.362,
     "interval": [
-     -0.093,
-     0.095
+     -0.429,
+     -0.296
     ],
-    "right": 0.372,
-    "texts that gain": 7
+    "right": 0.417,
+    "texts that gain": 12
    },
-   "another word there, loss for that word": {
-    "change": -1.306,
+   "induction heads find another word": {
+    "change": 0.012,
     "interval": [
-     -1.553,
-     -1.06
+     -0.004,
+     0.031
     ],
-    "right": 0.372,
+    "right": 0.378,
+    "texts that gain": 5
+   },
+   "the same, loss for that word": {
+    "change": -0.611,
+    "interval": [
+     -0.714,
+     -0.512
+    ],
+    "right": 0.378,
     "texts that gain": 12
    }
+  }
+ },
+ "one later head": {
+  "8.1": {
+   "change": -0.207,
+   "interval": [
+    -0.234,
+    -0.18
+   ],
+   "right": 0.404,
+   "texts that gain": 12
+  },
+  "9.9": {
+   "change": -0.169,
+   "interval": [
+    -0.228,
+    -0.113
+   ],
+   "right": 0.404,
+   "texts that gain": 12
+  },
+  "9.11": {
+   "change": -0.163,
+   "interval": [
+    -0.237,
+    -0.097
+   ],
+   "right": 0.396,
+   "texts that gain": 12
   }
  },
  "block 0": {
@@ -459,50 +515,6 @@
    ],
    "right": 0.346,
    "texts that gain": 2
-  }
- },
- "other lengths": {
-  "32": {
-   "texts": 20,
-   "0": {
-    "change": 0.091,
-    "interval": [
-     0.024,
-     0.176
-    ],
-    "right": 0.339,
-    "texts that gain": 5
-   },
-   "7": {
-    "change": -0.977,
-    "interval": [
-     -1.121,
-     -0.839
-    ],
-    "right": 0.465,
-    "texts that gain": 20
-   }
-  },
-  "400": {
-   "texts": 6,
-   "0": {
-    "change": 1.841,
-    "interval": [
-     1.467,
-     2.179
-    ],
-    "right": 0.25,
-    "texts that gain": 0
-   },
-   "7": {
-    "change": -0.571,
-    "interval": [
-     -0.697,
-     -0.43
-    ],
-    "right": 0.529,
-    "texts that gain": 6
-   }
   }
  },
  "example": [

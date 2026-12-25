@@ -75,6 +75,12 @@ def counts_the_first(logits, tokens):
     return right(logits, tokens).sum(1) / tokens.shape[1]
 
 
+def squeezed(logits, tokens):
+    """Right for many texts. With a single one, the text's own axis goes away too."""
+    chosen = logits[:, :-1].log_softmax(-1).gather(-1, tokens[:, 1:, None])
+    return chosen.squeeze().mean(-1)
+
+
 def in_place(logits, tokens):
     logits -= logits.logsumexp(-1, keepdim=True)
     return pick(logits[:, :-1], tokens[:, 1:]).mean(1)
@@ -93,6 +99,8 @@ def in_place(logits, tokens):
         (lambda x, t: right(x, t).exp().mean(1), "not the probabilities"),
         (lambda x, t: right(x, t).mean(), "one number per text"),
         (lambda x, t: right(x, t), "one number per text"),
+        (lambda x, t: right(x, t).mean(1).tolist(), "Return a tensor"),
+        (squeezed, "for 1 text"),
         (in_place, "changed `logits` itself"),
         (lambda x, t: right(x, t).sum(1) / 5, "Not yet"),
         (lambda x, t: right(x, t)[:, :5].mean(1), "Not yet"),
@@ -136,8 +144,11 @@ def test_the_texts_are_what_the_guide_calls_them(model):
         assert torch.equal(texts[name][:, 1:], first[name].repeat(1, w05.COPIES))
     assert torch.equal(first[w05.BEGINNING], first[w05.REAL])
     assert torch.equal(first[w05.SCRAMBLED].sort().values, first[w05.REAL].sort().values)
-    assert all(len(set(row)) == w05.LENGTH for row in texts[w05.DIFFERENT][:, 1:].tolist())
     assert all(len(set(row)) == w05.UNIT for row in first[w05.RANDOM].tolist())
+    copies = texts[w05.SHUFFLED][:, 1:].view(w05.COUNT, w05.COPIES, w05.UNIT)
+    assert torch.equal(copies[:, 0], first[w05.RANDOM])
+    assert torch.equal(copies.sort().values, copies[:, :1].sort().values.expand_as(copies))
+    assert (copies[:, 1:] != copies[:, :-1]).any(-1).all()  # never the same order twice in a row
 
 
 def test_share_won_counts_every_pair():
@@ -148,6 +159,12 @@ def test_share_won_counts_every_pair():
 def test_repeats_counts_runs_seen_before():
     assert w05.repeats([1, 2, 3, 4, 5]) == 0
     assert w05.repeats([1, 2, 3, 1, 2, 3, 1, 2]) == 0.5
+
+
+def test_loops_are_three_in_a_row():
+    assert w05.loops([9, 1, 2, 3, 1, 2, 3, 1, 2, 3, 8])
+    assert not w05.loops([1, 2, 3, 1, 2, 3, 9, 1, 2, 3])
+    assert not w05.loops([1, 2, 1, 2, 1, 2, 7])
 
 
 # The texts that GPT-2 wrote
@@ -197,21 +214,25 @@ def test_guide_quotes_the_saved_result():
     cost = result["score of the newest copy"][w05.RANDOM]
     row = wins[w05.RANDOM][2]
     pile = result["stored, Pile prose"]["wins"]
+    new_order = wins[w05.SHUFFLED]
     quotes = [
         "| " + " | ".join(w05.percent(one["share"]) for one in wins[w05.RANDOM]) + " |",
+        "| " + " | ".join(w05.percent(one["share"]) for one in new_order) + " |",
         "| " + " | ".join(f"{value:.1f}".replace("-", "−") for value in cost) + " |",
         w05.shares(row, "share"),
-        w05.percent(pile[2]),
+        f"won {w05.percent(pile[2])}",
         f"{result['texts of each kind']} real paragraphs",
         f"{written['prompts']} prompts",
-        f"{written['over 30% repeats with 16 tries']} of the {written['prompts']}",
-        w05.percent(written["median repeats with 16 tries"]),
+        f"in {written['more repeats with 16 tries than with 1']} of the {written['prompts']} texts",
         f"left out {written['left out']} more prompts",
     ]
     for tries, one in written["tries"].items():
         score = f"{one['score']['mean']:.2f}".replace("-", "−")
-        quotes.append(f"| {tries} | {score} | {w05.shares(one['repeats'], 'mean')} |")
+        quotes.append(
+            f"| {tries} | {score} | {w05.shares(one['repeats'], 'mean')} | {one['loops']} |"
+        )
     assert not [quote for quote in quotes if quote not in text]
+    assert written["example"]["loops"] and written["fewer"] == 0
     for name in w05.KINDS:
         assert name in printed
 
@@ -225,14 +246,33 @@ def test_guide_shows_the_real_texts():
 
 
 def test_zlib_claims():
-    """Divided by its compressed size, a loop of random words rarely wins. A real start does."""
+    """Divided by its compressed size, a loop wins no more often than the text without repeats."""
     per_byte = core.saved("W05")["wins per compressed byte"]
     assert f"at most {w05.percent(max(per_byte[w05.RANDOM]))}" in guide()
-    assert f"six times in a row, still wins {w05.percent(per_byte[w05.BEGINNING][-1])}" in guide()
+    once, *_, six = map(w05.percent, per_byte[w05.BEGINNING])
+    assert f"wins {once} once and {six} six times in a row" in guide()
+    assert max(per_byte[w05.BEGINNING]) == per_byte[w05.BEGINNING][0]
 
 
+@torch.no_grad()
 def test_the_mistake_does_what_the_guide_says(model):
-    result = core.readable(w05.experiment(mean_log_prob=broken()))
-    one, two = (w05.percent(row["share"]) for row in result["wins"][w05.RANDOM][:2])
+    texts = w05.make_texts()
+    end = 1 + 2 * w05.UNIT
+    scores = {
+        name: torch.stack(
+            [broken()(logits[:, :stop], tokens[:, :stop]) for stop in (1 + w05.UNIT, end)]
+        )
+        for name in (w05.RANDOM, w05.REAL)
+        for tokens in [texts[name][:, :end]]
+        for logits in [w05.run(tokens)]
+    }
+    pairs = zip(scores[w05.RANDOM], scores[w05.REAL], strict=True)
+    one, two = (w05.percent(w05.share_won(*pair)["share"]) for pair in pairs)
     assert f"win {two} of the time after only two copies, and {one} of the time" in guide()
+
+
+def test_the_figure_can_show_the_mistake():
+    result = core.saved("W05")
+    for row in result["wins"].values():
+        row.reverse()
     assert w05.draw(result).axes

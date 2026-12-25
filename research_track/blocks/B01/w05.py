@@ -1,6 +1,6 @@
 """W05: what does GPT-2's own score reward?
 
-We score real paragraphs and words repeated in a loop. Then we look at texts that GPT-2 wrote
+We score real paragraphs and random words that repeat. Then we look at texts that GPT-2 wrote
 while we kept the best-scoring of several tries, again and again.
 """
 
@@ -26,8 +26,8 @@ COPIES = 6
 LENGTH = UNIT * COPIES
 COUNT = 40  # texts of each kind
 RANDOM, SCRAMBLED, BEGINNING = "random words", "scrambled beginning", "beginning of a paragraph"
-DIFFERENT, REAL = "random words, no repeats", "real paragraphs"
-KINDS = (BEGINNING, SCRAMBLED, RANDOM, DIFFERENT)
+SHUFFLED, REAL = "random words, each copy in a new order", "real paragraphs"
+KINDS = (BEGINNING, SCRAMBLED, RANDOM, SHUFFLED)
 
 WORDS = """
     time year people way day man thing woman life child world school state family student group
@@ -86,12 +86,19 @@ def make_texts(count: int = COUNT) -> dict[str, Tensor]:
     source = [tokenizer(text).input_ids for text in paragraphs()]
     real = spread([ids[:LENGTH] for ids in source if len(ids) >= LENGTH], count)
     words = [core.token(f" {word}") for word in WORDS.split()]
+    mixed = [chance.sample(ids[:UNIT], UNIT) for ids in real]
+    lists = [chance.sample(words, UNIT) for _ in range(count)]
+
+    def new_orders(row: list[int]) -> list[int]:
+        """The same words in every copy, shuffled again after the first."""
+        return sum((chance.sample(row, UNIT) for _ in range(COPIES - 1)), row)
+
     found = {
         REAL: real,
         BEGINNING: [ids[:UNIT] * COPIES for ids in real],
-        SCRAMBLED: [chance.sample(ids[:UNIT], UNIT) * COPIES for ids in real],
-        RANDOM: [chance.sample(words, UNIT) * COPIES for _ in range(count)],
-        DIFFERENT: [chance.sample(words, LENGTH) for _ in range(count)],
+        SCRAMBLED: [row * COPIES for row in mixed],
+        RANDOM: [row * COPIES for row in lists],
+        SHUFFLED: [new_orders(row) for row in lists],
     }
     start = tokenizer.bos_token_id
     return {name: torch.tensor([[start, *row] for row in rows]) for name, rows in found.items()}
@@ -150,6 +157,16 @@ def repeats(ids: list[int]) -> float:
     return 1 - len(set(runs)) / len(runs)
 
 
+def loops(ids: list[int]) -> bool:
+    """Does the text have the same three or more tokens three times in a row?"""
+    return any(
+        ids[start : start + size] == ids[start + size : start + 2 * size]
+        and ids[start : start + size] == ids[start + 2 * size : start + 3 * size]
+        for size in range(3, len(ids) // 3 + 1)
+        for start in range(len(ids) - 3 * size + 1)
+    )
+
+
 def average(values: list[float]) -> dict:
     numbers = torch.tensor(values)
     return {"mean": numbers.mean().item(), "interval": core.interval(numbers)}
@@ -170,13 +187,16 @@ def written(score: Score) -> dict:
             row["scores"].append(float(value))
             row["repeats"].append(repeats(item[tries]))
     shown = next(item for item in items if item["prompt"] == SHOWN)
-    most = sorted(found[str(TRIES[-1])]["repeats"], reverse=True)
     pairs = list(zip(*(found[str(tries)]["repeats"] for tries in (TRIES[0], TRIES[-1]))))
     return {
         "prompts": len(items),
         "tokens": CHUNK * CHUNKS,
         "tries": {
-            tries: {"score": average(row["scores"]), "repeats": average(row["repeats"])}
+            tries: {
+                "score": average(row["scores"]),
+                "repeats": average(row["repeats"]),
+                "loops": sum(loops(item[tries]) for item in items),
+            }
             for tries, row in found.items()
         },
         "more repeats with 16 tries than with 1": sum(last > first for first, last in pairs),
@@ -186,10 +206,9 @@ def written(score: Score) -> dict:
             tries: average(row["repeats"] + [one[tries] for one in left_out])["mean"]
             for tries, row in found.items()
         },
-        "over 30% repeats with 16 tries": sum(value > 0.3 for value in most),
-        "median repeats with 16 tries": torch.tensor(most).quantile(0.5).item(),
         "example": {
             "prompt": SHOWN,
+            "loops": loops(shown[str(TRIES[-1])]),
             **{tries: " ".join(tokenizer.decode(shown[tries]).split()) for tries in found},
         },
     }
@@ -200,7 +219,7 @@ SHOWN = "The bakery on the corner sells"
 
 @torch.no_grad()
 def experiment(mean_log_prob: Score = mean_log_prob, count: int = COUNT) -> dict:
-    """Let words in a loop compete with real paragraphs of the same length."""
+    """Let repeated words compete with real paragraphs of the same length."""
     tokenizer, _ = core.load()
     texts = make_texts(count)
     scores = {name: score_lengths(mean_log_prob, tokens) for name, tokens in texts.items()}
@@ -234,6 +253,7 @@ def experiment(mean_log_prob: Score = mean_log_prob, count: int = COUNT) -> dict
         "written by GPT-2": written(mean_log_prob),
         "example": {
             RANDOM: words(RANDOM, UNIT),
+            SHUFFLED: words(SHUFFLED, UNIT * 2),
             SCRAMBLED: words(SCRAMBLED, UNIT),
             BEGINNING: words(BEGINNING, UNIT),
             REAL: words(REAL, UNIT * 4),
@@ -260,6 +280,7 @@ def summary(result: dict) -> str:
     count, example = result["texts of each kind"], result["example"]
     lines = [
         f"{RANDOM}: {example[RANDOM]}",
+        f"{SHUFFLED}: {example[SHUFFLED]} ...",
         f"{SCRAMBLED}: {example[SCRAMBLED]}",
         f"{BEGINNING}: {example[BEGINNING]}",
         f"real paragraph: {example[REAL]} ...",
@@ -271,7 +292,7 @@ def summary(result: dict) -> str:
     for name, row in result["score"].items():
         lines.append(f"  {name:<42}" + "".join(f"{value:>8.2f}" for value in row))
     lines.append("average score of the newest copy alone")
-    for name in (REAL, RANDOM):
+    for name in (REAL, RANDOM, SHUFFLED):
         row = result["score of the newest copy"][name]
         lines.append(f"  {name:<42}" + "".join(f"{value:>8.2f}" for value in row))
     lines.append(f"scores above a {REAL[:-1]} of the same length ({count} x {count} pairs)")
@@ -295,21 +316,18 @@ def summary(result: dict) -> str:
             f"GPT-2 writes {texts['tokens']} tokens, {CHUNK} at a time, and we keep the best of n "
             f"({texts['prompts']} prompts)"
         ),
-        f"{'n':>4}{'score':>24}{'three-token runs seen before':>32}",
+        f"{'n':>4}{'score':>24}{'three-token runs seen before':>32}{'loops':>8}",
     ]
     for tries, row in texts["tries"].items():
         repeated = shares(row["repeats"], "mean")
-        lines.append(f"{tries:>4}{show(row['score']):>24}{repeated:>32}")
+        lines.append(f"{tries:>4}{show(row['score']):>24}{repeated:>32}{row['loops']:>8}")
     lines += [
         (
             f"with 16 tries instead of 1: more repeats for "
             f"{texts['more repeats with 16 tries than with 1']} prompts, fewer for "
             f"{texts['fewer']}"
         ),
-        (
-            f"with 16 tries: over 30% repeats for {texts['over 30% repeats with 16 tries']} "
-            f"prompts, median {percent(texts['median repeats with 16 tries'])}"
-        ),
+        "a loop is the same span of three or more tokens, three times in a row",
         (
             f"we left out {texts['left out']} more prompts because of what GPT-2 wrote; with them, "
             f"repeats go from {everyone[0]} to {everyone[-1]}"
@@ -328,7 +346,7 @@ def draw(result: dict) -> Figure:
         BEGINNING: (core.MUTED, "start of a paragraph,\nrepeated"),
         SCRAMBLED: (core.BLUE, "the same, scrambled,\nrepeated"),
         RANDOM: (core.ORANGE, "random words,\nrepeated"),
-        DIFFERENT: (core.INK, "random words,\nnever repeated"),
+        SHUFFLED: (core.INK, "random words, repeated\nin a new order"),
     }
     copies = range(1, COPIES + 1)
     figure, axis = plt.subplots(figsize=(7.8, 4.8), layout="constrained")
@@ -347,14 +365,14 @@ def draw(result: dict) -> Figure:
     for name, height in zip(looks, spaced([heights[name][-1] for name in looks]), strict=True):
         color, words = looks[name]
         axis.text(6.2, height, words, color=color, fontweight="bold", fontsize=9.5, va="center")
-    axis.set_xlim(0.8, 8.1)
+    axis.set_xlim(0.8, 8.3)
     axis.set_ylim(-4, 104)
     axis.set_xticks(copies)
     axis.set_yticks(range(0, 101, 25), [f"{tick}%" for tick in range(0, 101, 25)])
-    axis.set_xlabel(f"Copies of the same {UNIT} tokens", color=core.MUTED, x=0.38)
+    axis.set_xlabel(f"Copies of the same {UNIT} words", color=core.MUTED, x=0.38)
     axis.set_ylabel("Scores above a real paragraph", color=core.MUTED)
     core.style(axis, grid="y")
-    return core.titled(figure, "Words in a loop against real paragraphs of the same length")
+    return core.titled(figure, "Repeated words against real paragraphs of the same length")
 
 
 def spaced(heights: list[float], gap: float = 12) -> list[float]:
@@ -447,6 +465,7 @@ def save_texts(stored: dict) -> None:
 def check(function: Score) -> None:
     check_with(function, 3, 6, 9)
     check_with(function, 5, 9, 7)
+    check_with(function, 1, 5, 8)
 
 
 def check_with(function: Score, texts: int, length: int, vocabulary: int) -> None:
@@ -457,8 +476,12 @@ def check_with(function: Score, texts: int, length: int, vocabulary: int) -> Non
     answer = function(logits, tokens)
     assert_close(logits, before[0], msg="Your function changed `logits` itself.")
     assert_close(tokens, before[1], msg="Your function changed `tokens` itself.")
-    answer = torch.as_tensor(answer).float()
-    assert answer.shape == (texts,), "Return one number per text."
+    assert isinstance(answer, Tensor), "Return a tensor. The experiment stacks your scores."
+    assert answer.shape == (texts,), (
+        f"Return one number per text, so shape ({texts},) for {texts} text(s). "
+        f"Yours is {tuple(answer.shape)}."
+    )
+    answer = answer.float()
 
     def picked(scores: Tensor, words: Tensor) -> Tensor:
         return scores.gather(-1, words[..., None])[..., 0]

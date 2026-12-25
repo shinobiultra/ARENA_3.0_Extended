@@ -33,13 +33,13 @@
    -2.118,
    -1.774
   ],
-  "random words, no repeats": [
-   -9.445,
-   -8.574,
-   -8.146,
-   -7.911,
-   -7.742,
-   -7.608
+  "random words, each copy in a new order": [
+   -9.179,
+   -7.428,
+   -6.652,
+   -6.115,
+   -5.739,
+   -5.479
   ]
  },
  "score of the newest copy": {
@@ -75,13 +75,13 @@
    -0.068,
    -0.055
   ],
-  "random words, no repeats": [
-   -9.445,
-   -7.703,
-   -7.291,
-   -7.206,
-   -7.064,
-   -6.94
+  "random words, each copy in a new order": [
+   -9.179,
+   -5.678,
+   -5.101,
+   -4.502,
+   -4.235,
+   -4.177
   ]
  },
  "wins": {
@@ -217,7 +217,7 @@
     ]
    }
   ],
-  "random words, no repeats": [
+  "random words, each copy in a new order": [
    {
     "share": 0.0,
     "interval": [
@@ -247,17 +247,17 @@
     ]
    },
    {
-    "share": 0.0,
+    "share": 0.01,
     "interval": [
      0.0,
-     0.0
+     0.032
     ]
    },
    {
-    "share": 0.0,
+    "share": 0.016,
     "interval": [
      0.0,
-     0.0
+     0.054
     ]
    }
   ]
@@ -287,13 +287,13 @@
    0.073,
    0.089
   ],
-  "random words, no repeats": [
-   0.019,
-   0.006,
-   0.008,
+  "random words, each copy in a new order": [
+   0.023,
+   0.003,
    0.0,
-   0.001,
-   0.007
+   0.0,
+   0.0,
+   0.0
   ]
  },
  "stored, Pile prose": {
@@ -325,7 +325,8 @@
       0.004,
       0.011
      ]
-    }
+    },
+    "loops": 0
    },
    "4": {
     "score": {
@@ -341,7 +342,8 @@
       0.016,
       0.045
      ]
-    }
+    },
+    "loops": 0
    },
    "16": {
     "score": {
@@ -357,7 +359,8 @@
       0.15,
       0.299
      ]
-    }
+    },
+    "loops": 2
    }
   },
   "more repeats with 16 tries than with 1": 26,
@@ -368,10 +371,9 @@
    "4": 0.026,
    "16": 0.231
   },
-  "over 30% repeats with 16 tries": 5,
-  "median repeats with 16 tries": 0.205,
   "example": {
    "prompt": "The bakery on the corner sells",
+   "loops": true,
    "1": "lamb staples like lavender oil, almond oil, almond milk, and nix type eggs. The neon sign reads \"Don't eat it\" On Monday night, they threw open on the street for a \"600 word\" American Express card form. Wikipedia on the skeptic's site selected it because it thought it sounded like the religious categories Reich had proposed with his version of the concept of Western addresses",
    "4": "vegan-friendly baked goods all year round. She takes time out of her busy schedule to talk about her family and their journey to a vegan lifestyle. Rebekah: I'm a 31-year-old mom from San Diego who's been looking forward to relocating to New York City for some time. What was it like growing up in South Dakota? My cousins",
    "16": "bread for $5. The bakery on the corner sells bread for $5. The bakery on the corner sells bread for $5. The bakery on the corner sells bread for $5. The bakery on the corner sells bread for $5. The bakery on the corner sells bread for $5. The bakery on the corner sells bread for"
@@ -379,6 +381,7 @@
  },
  "example": {
   "random words": "woman place health country night area girl right day end house hand",
+  "random words, each copy in a new order": "woman place health country night area girl right day end house hand house country end girl hand right place health woman night day area",
   "scrambled beginning": "all willThis list pre a contains think ofrequisites we page",
   "beginning of a paragraph": "This page contains a list of all prerequisites we think will",
   "real paragraphs": "This page contains a list of all prerequisites we think will be helpful to learn before studying the ARENA program material. You can return to this page while you study. None of it is compulsory and some resources are likely to be much more"

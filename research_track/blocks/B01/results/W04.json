@@ -167,79 +167,92 @@
     "own": 1.0,
     "new": 0.0,
     "other": 0.0,
-    "prompts": 36
+    "prompts": 36,
+    "says Berlin": 0
    },
    {
     "own": 1.0,
     "new": 0.0,
     "other": 0.0,
-    "prompts": 36
+    "prompts": 36,
+    "says Berlin": 0
    },
    {
     "own": 1.0,
     "new": 0.0,
     "other": 0.0,
-    "prompts": 36
+    "prompts": 36,
+    "says Berlin": 0
    },
    {
     "own": 0.972,
     "new": 0.0,
     "other": 0.028,
-    "prompts": 36
+    "prompts": 36,
+    "says Berlin": 0
    },
    {
     "own": 0.972,
     "new": 0.0,
     "other": 0.028,
-    "prompts": 36
+    "prompts": 36,
+    "says Berlin": 0
    },
    {
     "own": 0.528,
     "new": 0.0,
     "other": 0.472,
-    "prompts": 36
+    "prompts": 36,
+    "says Berlin": 15
    },
    {
     "own": 0.222,
     "new": 0.0,
     "other": 0.778,
-    "prompts": 36
+    "prompts": 36,
+    "says Berlin": 28
    },
    {
     "own": 0.0,
     "new": 0.0,
     "other": 1.0,
-    "prompts": 36
+    "prompts": 36,
+    "says Berlin": 36
    },
    {
     "own": 0.0,
     "new": 0.0,
     "other": 1.0,
-    "prompts": 36
+    "prompts": 36,
+    "says Berlin": 36
    },
    {
     "own": 0.056,
     "new": 0.0,
     "other": 0.944,
-    "prompts": 36
+    "prompts": 36,
+    "says Berlin": 34
    },
    {
     "own": 0.889,
     "new": 0.0,
     "other": 0.111,
-    "prompts": 36
+    "prompts": 36,
+    "says Berlin": 4
    },
    {
     "own": 1.0,
     "new": 0.0,
     "other": 0.0,
-    "prompts": 36
+    "prompts": 36,
+    "says Berlin": 0
    },
    {
     "own": 1.0,
     "new": 0.0,
     "other": 0.0,
-    "prompts": 36
+    "prompts": 36,
+    "says Berlin": 0
    }
   ]
  },
@@ -300,6 +313,22 @@
    "says Berlin": 0,
    "distance": 56.156
   },
+  "average of the other countries": {
+   "own": 0.0,
+   "new": 0.0,
+   "other": 1.0,
+   "prompts": 36,
+   "says Berlin": 36,
+   "distance": 46.64
+  },
+  "zeros": {
+   "own": 0.0,
+   "new": 0.0,
+   "other": 1.0,
+   "prompts": 36,
+   "says Berlin": 36,
+   "distance": 110.005
+  },
   "prompt + random step": {
    "own": 0.889,
    "new": 0.0,
@@ -310,6 +339,54 @@
   },
   "length of the state": 110.005
  },
+ "other donors": [
+  {
+   "sentence": "The wine from Germany is good. The wine from {} is",
+   "own": 0.944,
+   "new": 0.0,
+   "other": 0.056,
+   "prompts": 36,
+   "says Berlin": 2
+  },
+  {
+   "sentence": "The capital of Germany is Berlin. The wine from {} is",
+   "own": 0.333,
+   "new": 0.0,
+   "other": 0.667,
+   "prompts": 36,
+   "says Berlin": 21
+  },
+  {
+   "sentence": "We all ate well last night. The capital of {} is",
+   "own": 0.028,
+   "new": 0.0,
+   "other": 0.972,
+   "prompts": 36,
+   "says Berlin": 35
+  },
+  {
+   "sentence": "We all ate well in Germany. The wine from {} is",
+   "own": 0.0,
+   "new": 0.0,
+   "other": 1.0,
+   "prompts": 36,
+   "says Berlin": 36
+  }
+ ],
+ "wrong examples": [
+  {
+   "prompt": "The capital of Germany is Vienna. The capital of {} is",
+   "says": "Berlin",
+   "times": 34,
+   "prompts": 34
+  },
+  {
+   "prompt": "The capital of Sweden is Berlin. The capital of {} is",
+   "says": "Stockholm",
+   "times": 33,
+   "prompts": 33
+  }
+ ],
  "other prompts": [
   {
    "prompt": "The capital of Germany is Berlin. The capital of {} is",
@@ -524,32 +601,6 @@
    "new": 0.0,
    "other": 0.03,
    "prompts": 33
-  }
- },
- "last word": {
-  "8": {
-   "own": 0.0,
-   "new": 0.0,
-   "other": 1.0,
-   "prompts": 19
-  },
-  "9": {
-   "own": 1.0,
-   "new": 0.0,
-   "other": 0.0,
-   "prompts": 19
-  },
-  "10": {
-   "own": 0.105,
-   "new": 0.895,
-   "other": 0.0,
-   "prompts": 19
-  },
-  "11": {
-   "own": 0.0,
-   "new": 1.0,
-   "other": 0.0,
-   "prompts": 19
   }
  },
  "example": [
