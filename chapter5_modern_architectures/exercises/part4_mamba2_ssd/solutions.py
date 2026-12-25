@@ -952,17 +952,3 @@ if MAIN:
     print("The written key matches the key runs.")
 
 # %%
-
-if MAIN:
-    from mamba_ssm.ops.triton.ssd_combined import mamba_chunk_scan_combined
-
-    X_gpu, log_decay_gpu, B_gpu, C_gpu = (value.cuda() for value in random_ssd_inputs(256))
-    ours, _ = ssd_chunked(X_gpu, log_decay_gpu, B_gpu, C_gpu, 64)
-    # The kernel multiplies x and A by dt itself, so we pass A = -1, dt = -log_decay and x / dt.
-    dt_gpu = -log_decay_gpu
-    fused = mamba_chunk_scan_combined(
-        X_gpu / dt_gpu[..., None], dt_gpu, -t.ones(X_gpu.shape[2], device="cuda"), B_gpu[:, :, None], C_gpu[:, :, None], chunk_size=64
-    )
-    print(f"largest difference between your function and the fused kernel: {(ours - fused).abs().max():.1e}")
-
-# %%

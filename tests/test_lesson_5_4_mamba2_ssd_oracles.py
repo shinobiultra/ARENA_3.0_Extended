@@ -617,3 +617,11 @@ def test_a_fixed_delay_fools_one_period_but_not_two():
 
     assert S.offset_scores(tape(39, 40), 40, [39])[0] > 5
     assert S.offset_scores(tape(39, 25), 25, [24])[0] < 1
+
+
+def test_lesson_never_uses_the_gpu():
+    """The setup promises a CPU-only lesson. (The converter drops `FLAG_` guards, so a flagged GPU cell would always run.)"""
+    folder = EXERCISES / "part4_mamba2_ssd"
+    for path in [folder / "solutions.py", *folder.glob("5.4_*_solutions.ipynb")]:
+        source = path.read_text()
+        assert ".cuda(" not in source and '"cuda"' not in source and 'cuda\\"' not in source, f"{path.name} runs something on the GPU"
