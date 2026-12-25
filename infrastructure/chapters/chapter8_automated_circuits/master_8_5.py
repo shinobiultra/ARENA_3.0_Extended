@@ -2463,11 +2463,11 @@ for name, run in runs.items():
 print(f"\nwith 0.4 swapped, the preference is for the wrong token in {(runs['0.4 swapped']['preference'] < 0).float().mean():.0%} of the {N_TIES} sets")
 
 styles = {
-    "the model": {"color": "black", "marker": "*", "size": 220, "note": "the model", "shift": (12, 10)},
-    "0.7 removed": {"color": "tab:orange", "size": 90, "note": "0.7 removed", "shift": (10, 12)},
-    "0.4 removed": {"color": "tab:blue", "size": 90, "note": "0.4 removed", "shift": (8, 10)},
-    "0.4 swapped": {"color": "tab:red", "marker": "D", "size": 90, "note": "0.4 swapped", "shift": (12, -4)},
-    "0.4 filler control": {"color": "tab:green", "marker": "s", "size": 60, "note": "0.4, fillers swapped (control)", "shift": (12, -14)},
+    "the model": {"color": "black", "marker": "*", "size": 260, "note": "the model", "shift": (10, 12)},
+    "0.7 removed": {"color": "tab:orange", "size": 90, "note": "0.7 removed", "shift": (-6, 22), "arrow": True},
+    "0.4 removed": {"color": "tab:blue", "size": 90, "note": "0.4 removed", "shift": (-78, -14), "arrow": True},
+    "0.4 swapped": {"color": "tab:red", "marker": "D", "size": 90, "note": "0.4 swapped", "shift": (12, -4), "arrow": True},
+    "0.4 filler control": {"color": "tab:green", "marker": "s", "size": 190, "hollow": True, "note": "0.4, fillers swapped (control)", "shift": (14, -10)},
 }
 points = {name: (find[name].mean().item(), choose[name].mean().item()) for name in runs}
 utils.plot_find_and_choose(points, styles, "One message into the keys replaced (gray: each of the other 11 senders removed)")

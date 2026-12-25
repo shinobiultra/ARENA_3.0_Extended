@@ -256,19 +256,24 @@ def plot_distance_curve(rows: dict[int, tuple[float, float, float]], title: str)
 def plot_find_and_choose(points: dict[str, tuple[float, float]], styles: dict[str, dict], title: str):
     """The plane of an induction head's job: how much attention lands on the two followers of A (across) and how it's split (up).
 
-    ``styles[name]`` may set color, marker, size, note (text beside the point) and shift (the text's offset in points).
+    ``styles[name]`` may set color, marker, size, note (text beside the point), shift (the text's offset in points), hollow, and
+    arrow (draw an arrow from the first point to this one).
     """
     fig, ax = plt.subplots(figsize=(8.4, 6))
     ax.fill_between([0, 1], [0, 1], [0, -1], color="tab:blue", alpha=0.05)
     ax.plot([0, 1], [0, 1], color="gray", lw=1)
     ax.plot([0, 1], [0, -1], color="gray", lw=1)
     ax.axhline(0, color="gray", lw=1, ls="--")
-    ax.text(0.86, 0.80, "all on the right follower", rotation=39, fontsize=8, color="gray", ha="center", va="center")
-    ax.text(0.86, -0.80, "all on the wrong follower", rotation=-39, fontsize=8, color="gray", ha="center", va="center")
+    for sign, text in [(1, "all on the right follower"), (-1, "all on the wrong follower")]:
+        ax.text(0.8, sign * 0.87, text, rotation=sign * 19.5, fontsize=8, color="gray", ha="center", va="center")
     ax.text(0.99, 0.02, "a tie", fontsize=8, color="gray", ha="right")
+    start = next(iter(points.values()))
     for name, (total, difference) in points.items():
-        style = {"color": "tab:gray", "marker": "o", "size": 45, "note": None, "shift": (9, 6), **styles.get(name, {})}
-        ax.scatter(total, difference, s=style["size"], color=style["color"], marker=style["marker"], alpha=0.85, zorder=3)
+        style = {"color": "tab:gray", "marker": "o", "size": 45, "note": None, "shift": (9, 6), "hollow": False, "arrow": False, **styles.get(name, {})}
+        face = {"facecolors": "none", "linewidths": 1.8} if style["hollow"] else {"facecolors": style["color"], "alpha": 0.85}
+        ax.scatter(total, difference, s=style["size"], edgecolors=style["color"], marker=style["marker"], zorder=4 if style["note"] else 3, **face)
+        if style["arrow"]:
+            ax.annotate("", (total, difference), start, zorder=2, arrowprops={"arrowstyle": "->", "color": style["color"], "alpha": 0.5, "shrinkA": 9, "shrinkB": 7})
         if style["note"]:
             ax.annotate(style["note"], (total, difference), textcoords="offset points", xytext=style["shift"], fontsize=9, color=style["color"])
     ax.set_xlim(-0.02, 1)
