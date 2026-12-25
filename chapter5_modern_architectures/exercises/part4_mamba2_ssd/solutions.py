@@ -768,7 +768,9 @@ if MAIN:
 # %%
 
 if MAIN:
-    figure = plot_evidence(layer_matrices(echo_inputs)[0, ECHO_HEAD], echo, SOURCE, shuffle_results)
+    shuffled_inputs = model.scan_inputs(shuffled_tokens[:1], ECHO_LAYER)
+    shuffled_echo = impulse_response(shuffled_inputs, ECHO_HEAD, SOURCE, chunk_size=PERIOD)
+    figure = plot_evidence(layer_matrices(shuffled_inputs)[0, ECHO_HEAD], shuffled_echo, SOURCE, shuffle_results)
     plt.show()
 
 # %%

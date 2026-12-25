@@ -70,7 +70,7 @@ In this section you will:
 - test whether a recurrent model can copy, then erase one position inside one layer and follow the effect;
 - derive the matrix behind the recurrence, and write the same operator as a recurrence, a matrix and a chunked scan that mixes the two;
 - build the Mamba-2 layer and its one-token cache, load the released weights, and draw the matrices of the real layers;
-- write a detector for what you see, predict the response to a single write, and then try to break your explanation with knock-outs and an edit of the keys;
+- write a detector for what you see, predict the response to a single write, and then try to break your explanation with knock-outs, a reordered sequence and an edit of the keys;
 - separate two explanations of what limits the memory, with an experiment you design first.
 
 This is a long section. If you want to split it, the end of Part 3 is a good place to stop: Parts 1 to 3 build the model, and Parts 4 and 5 take it apart.
@@ -125,7 +125,7 @@ You turn what you saw into a detector, run it on all 24 layers, and then try to 
 > - Write a detector and validate it on a second sequence length
 > - Predict a layer's response to one write, and measure it
 > - Compare a knock-out with a matched control, layer by layer
-> - Make a prediction about the model's output that only one explanation gets right
+> - Build an experiment in which two explanations of the same pattern predict different results
 
 ### 5️⃣ What ends the memory?
 
@@ -1962,7 +1962,7 @@ r'''
 <summary>Answer</summary>
 
 Layer 4 stands out: removing its diagonal costs 1.97 (95% interval 1.47 to 2.51). Layers 6, 10, 14, 16 and 19 cost between 0.1 and 0.5 each, and none of their intervals includes 0.
-@@KNOCKCONTROL@@
+Removing at least the same weight elsewhere changes the score by 0.03 at most in these layers.
 
 **Layer 2 is the surprise.** Its diagonal is among the strongest, and copying doesn't get worse without it (it even gets better by 0.05). A detector tells you that a pattern is there. It doesn't tell you that anyone uses it.
 
@@ -2047,7 +2047,8 @@ So the pattern follows the content. That still leaves the question from the last
 # ! TAGS: []
 
 r'''
-Now you build the test. First, `successor_mask(tokens)`: for `[batch, seq]` tokens it returns a boolean `[batch, seq, seq]` tensor. The entry `[b, t, s]` is true if position `s` is not later than `t`, and the token just before `s` is the same as the token at `t`.
+Now you build the test. First, `successor_mask(tokens)`: for `[batch, seq]` tokens it returns a boolean `[batch, seq, seq]` tensor.
+The entry `[b, t, s]` is true if position `s` is not later than `t`, and the token just before `s` is the same as the token at `t`.
 These are the entries that a lookup by content needs, wherever they are.
 
 Then `shuffle_study(model, tokens, period, readers, layers)`. It runs the model four times, each time with one edit in *every* layer of `layers` at once:
@@ -2185,7 +2186,16 @@ r'''
 <details>
 <summary>Answer</summary>
 
-@@SHUFFLE@@
+**Content.** Without the entries that lead to whatever followed the earlier copy, the log-prob falls from -0.40 to -12.50 (95% interval -12.72 to -12.24), and the right token is never the top guess.
+Before, it was 157 times out of 160.
+The entries at the old distance can go, and nothing changes: 157 out of 160 again.
+
+On its own that would be a weak comparison. Now that the blocks have moved, there is hardly anything left at the old distance: 1% of the weight, against 14% for the content entries.
+So one edit removed a lot and the other almost nothing.
+The "same weight" row closes this gap. It removes 17%, always the largest of the other entries, and the model still gets 156 out of 160.
+
+What this doesn't show: we edited seven layers at once, so you know which entries matter, but not how the layers share the work.
+And every reader we scored had already seen at least five tokens of its block. In principle a layer could work out the distance for this block from those, and use that. It would land on the same entries.
 </details>
 '''
 
@@ -2204,13 +2214,14 @@ r'''
 > ```
 
 You now have three pieces of evidence: the pattern, one write followed through it, and what happens to the model's guesses when you remove the pattern.
-Put them side by side, so that someone who hasn't done this lesson could follow the argument.
+Put them side by side, so that someone who hasn't done this lesson could follow the argument. All three panels will show the reordered sequence.
 
 Write `plot_evidence(matrix, echo, source, study)`. It returns a matplotlib figure with three axes, in this order:
 
 1. the size of one head's matrix entries as a heatmap, with the reading position on the vertical axis;
 2. the three curves of `echo` against the reading position, with a legend. Two of them lie on top of each other, so choose markers that let you see both. Mark `source` with a vertical line;
-3. one upright bar for every condition in `study` (what `shuffle_study` returns): the mean log-prob, with its 95% interval over sequences. `utils.bootstrap_interval(values)` takes one number per sequence and returns `(mean, low, high)`.
+3. one upright bar for every condition in `study` (what `shuffle_study` returns): the mean log-prob, with its 95% interval over sequences.
+   `utils.bootstrap_interval(values)` takes one number per sequence and returns `(mean, low, high)`.
    Write next to each bar how often the right token was the top guess.
 
 The test checks the numbers you draw, the intervals and the line at `source`. Labels, colors and layout are up to you.
@@ -2257,11 +2268,21 @@ if MAIN:
     tests.test_plot_evidence(plot_evidence)
 # END HIDE
 
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+**Make a prediction first:** the second panel repeats Exercise 12 on the reordered sequence. There, the value written at position 12 came back at position 51. Where will it come back now, with the blocks in the order C A D B?
+'''
+
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: [main]
 
-figure = plot_evidence(layer_matrices(echo_inputs)[0, ECHO_HEAD], echo, SOURCE, shuffle_results)
+shuffled_inputs = model.scan_inputs(shuffled_tokens[:1], ECHO_LAYER)
+shuffled_echo = impulse_response(shuffled_inputs, ECHO_HEAD, SOURCE, chunk_size=PERIOD)
+figure = plot_evidence(layer_matrices(shuffled_inputs)[0, ECHO_HEAD], shuffled_echo, SOURCE, shuffle_results)
 plt.show()
 
 # ! CELL TYPE: markdown
@@ -2277,12 +2298,16 @@ r'''
 # ! TAGS: []
 
 r'''
-**Question - which claim does each panel support, and what would be missing without the third?**
+**Question - where does the value come back, and why there? Which claim does each panel support, and what would be missing without the third?**
 
 <details>
 <summary>Answer</summary>
 
-The first panel shows *where* a head looks, and the second that a value written once really arrives at the position that needs it, by way of the state. Both are about one head of one layer, and neither says that the model's predictions depend on it.
+At position 71. Position 12 lies in block B, which is now the last block and starts at 70. The token before position 12 is the second one of its block, so it is read again at 71.
+At 51, where the value came back before, there is nothing special any more.
+
+The first panel shows *where* a head looks, and the second that a value written once really arrives at the position that needs it, by way of the state.
+Both are about one head of one layer, and neither says that the model's predictions depend on it.
 
 The third panel is about the predictions. It has the weakest link to the mechanism, since it edits seven layers at once, and the strongest one to the behaviour. You need all three.
 </details>
@@ -2304,7 +2329,8 @@ r'''
 
 One more test, of a different kind. So far you've made the model fail. Can you make it do something *specific and wrong*?
 
-If the values are found by their keys, then filing them under the wrong keys should bring back the wrong value. We shift the keys by one position: the value written at position $s$ now gets the key that belonged to position $s - 1$.
+If the values are found by their keys, then filing them under the wrong keys should bring back the wrong value.
+We shift the keys by one position: the value written at position $s$ now gets the key that belonged to position $s - 1$.
 The values, the queries, the fades and all the weights stay as they are.
 
 Write `shift_keys(inputs, by)`: a new `ScanInputs` with position `s` holding the key that was at `s - by`. The first `by` positions get a key of zeros.
@@ -2336,7 +2362,8 @@ if MAIN:
 # ! TAGS: []
 
 r'''
-**Make a prediction first:** we're back to forty tokens repeated in the same order, `... A B C D E ...` and later `... A B C D E ...` again. The model has just read the second `B`, and normally says `C`. Now we shift the keys by one in the layers your detector found.
+**Make a prediction first:** we're back to forty tokens repeated in the same order, `... A B C D E ...` and later `... A B C D E ...` again. The model has just read the second `B`, and normally says `C`.
+Now we shift the keys by one in the layers your detector found.
 Follow the query of the second `B`: which position does it match now, and which token's value does it bring back? Write down what the model will say.
 
 As a control, we make the same shift in all the *other* layers, the ones your detector did not pick.
@@ -2396,7 +2423,15 @@ r'''
 <details>
 <summary>Answer</summary>
 
-@@SHIFT@@
+The right token is lost (from -0.25 to -11.75), and the token one step too far gains the most, from -14.86 to -7.62. It beats the right one at 232 of 264 positions, on average by 4.13 (95% interval 3.80 to 4.52).
+Removing the diagonal doesn't do this: there, all four candidates end up between -10.50 and -12.63. And the same shift in the other 17 layers changes next to nothing.
+
+Now look at the numbers in brackets. The token you predicted is the model's top guess at only 28 of 264 positions. Everywhere else it says something that isn't in this table at all.
+Be careful with "about 1,400 times more likely", too. That is a geometric mean, which is what you get when you average log-probs. The ordinary mean of the probability rises by a factor of 98.
+
+So the shift pushes the model in the direction that the explanation predicts, but it doesn't make it say the wrong token with confidence.
+This supports the idea that values are filed under their keys, and it is less clean than the last experiment:
+moving the keys changes what every position reads, and the later layers then compute their own keys and queries from the result.
 </details>
 '''
 
@@ -2429,7 +2464,7 @@ r'''
 
 <pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_TRY</pre>
 
-@@TRY@@
+Now `k = 3` gains the most: the values are filed two positions off, and the model leans two tokens too far. The effect is weaker than for a shift of one.
 </details>
 '''
 
@@ -2443,7 +2478,9 @@ r'''
 - Seven layers have a diagonal that points to the token after the earlier copy. It moves with the period, so it isn't a fixed delay.
 - One write is followed by a small response for 38 steps and a large one at the position that needs it. Erase the state at the join and the response after it is gone.
 - Removing the diagonal from layer 4 hurts copying most. Layer 2 has the diagonal as well, and copying doesn't need it.
-@@SUMMARY4@@
+- Reorder the blocks, and the diagonal breaks into pieces that follow the content. Without those entries the model gets 0 of 160 right.
+  Without the entries at the old distance, or without as much weight elsewhere, it still gets at least 156.
+- Shift the keys by one position, and the token one step too far gains the most. It usually beats the right one, but it is rarely the top guess.
 
 So in these layers, what matters is the entries that lead from a token to whatever followed its earlier copy, wherever that is. How the layers share the work, and how each key is computed, is still open.
 
@@ -2747,7 +2784,8 @@ Without fading, the score drops to -4.52, clearly worse than the untouched -1.44
 So fading isn't the enemy of memory here. It's how the state gets rid of what it no longer needs, and it is worth losing a bit of the first copy for it.
 
 What this doesn't show: we tested one distance, four sequences, and edited seven layers. At much longer distances fading may well become the limit.
-And the versions differ in more than the one thing we switched. Once an early layer stops writing, the later layers read something else and choose other step sizes, so their fades change as well. "Fades, doesn't write" is not the untouched fading with only the writing taken out.
+And the versions differ in more than the one thing we switched. Once an early layer stops writing, the later layers read something else and choose other step sizes, so their fades change as well.
+"Fades, doesn't write" is not the untouched fading with only the writing taken out.
 </details>
 '''
 
@@ -3023,7 +3061,8 @@ Copy scores: `SHUFFLED320` **-6.05**, `SHUFFLED160` **-3.47**, `RANDOM320` **-1.
 **Answer: SHUFFLED320 < SHUFFLED160 < RANDOM320 < RANDOM160.**
 
 **The mental model.** Crowding is about keys, not about distance. A random token's key may overlap a little with the one the reader is looking for.
-In a shuffled copy, the *same* token appears again. Its new key will be a much better match than a random token's, and the value filed under it is the wrong successor. Half as many shuffled tokens do more damage than 320 random ones.
+In a shuffled copy, the *same* token appears again. Its new key will be a much better match than a random token's, and the value filed under it is the wrong successor.
+Half as many shuffled tokens do more damage than 320 random ones.
 
 If you ranked by length only, you thought of forgetting. If you put the shuffled fillers above the random ones, you may have expected that seeing the forty tokens more often helps to remember them.
 It helps to know *which* tokens there were, but not their order.
