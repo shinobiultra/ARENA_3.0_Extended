@@ -1438,7 +1438,7 @@ chapters:
       exercise_dir: part4_diffusion_saes
       page_file: 04_[13.4]_Sparse_Autoencoders_for_Diffusion_Models.md
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-05.png
-      streamlit_description: 'Record a transformer block of SDXL-Turbo, train a top-k sparse autoencoder on about 97,000 of its activation vectors, name its features and check the names on new pictures, then paint: add one feature to the left or right half of a picture and measure where it lands, against a random direction of the same length. Then search for features behind the weather and the perceived sex that neutral prompts leave open, and see from shuffled labels, new pictures and matched controls why the search fails.'
+      streamlit_description: 'Record a transformer block of SDXL-Turbo, train a top-k sparse autoencoder on about 97,000 of its activation vectors, name its features and check the names on new pictures, then paint: add one feature to the left or right half of a picture and measure where it lands, against a random direction of the same length. Try to cheat your own score, and repair it. Then search for features behind the weather and the perceived sex that neutral prompts leave open, and put the winners through shuffled labels, new pictures and matched controls.'
       streamlit_description_short: 'Record a transformer block of SDXL-Turbo, train a top-k sparse autoencoder on about 97,000 of its activation vectors, name its features and check the names on new pictures, then paint: add one feature to the left or right half of a picture and measure where it lands, against a random direction of the same length'
     - id: 5_dit_concept_attention
       number: '13.5'

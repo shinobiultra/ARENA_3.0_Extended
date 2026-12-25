@@ -549,20 +549,22 @@ if MAIN:
         return sum(100 * utils.clip_image_features(clip, pictures[..., rows, :]) @ TREE_TEXT for rows in (slice(0, 256), slice(256, 512))) / 2
     
     
-    all_untouched = t.cat([untouched[scene] for scene in SCENES])
-    all_painted = {(name, side): t.cat([halves[(scene, name, side)] for scene in SCENES]) for name in DIRECTIONS for side in SIDES}
-    result = paint_experiment(all_untouched, all_painted, tree_likeness)
-    table = {name: np.asarray(values) for name, values in result["table"].items()}
+    experiment = {}
+    for scene in SCENES:
+        edits = {(name, side): halves[(scene, name, side)] for name in DIRECTIONS for side in SIDES}
+        experiment[scene] = paint_experiment(untouched[scene], edits, tree_likeness)
+    table = {name: np.mean([np.asarray(e["table"][name]) for e in experiment.values()], axis=0) for name in DIRECTIONS}
     for name in DIRECTIONS:
-        pixels = [inside_outside_change(all_untouched, all_painted[(name, side)], SIDES[side]) for side in SIDES]
+        pixels = [inside_outside_change(untouched[scene], halves[(scene, name, side)], SIDES[side]) for scene in SCENES for side in SIDES]
         inside, outside = (float(t.cat([p[i] for p in pixels]).mean()) for i in (0, 1))
         painted_half, other_half = np.diag(table[name]).mean(), (table[name][0, 1] + table[name][1, 0]) / 2
         print(f"{name:7s}: tree-likeness {painted_half:+.2f} in the painted half, {other_half:+.2f} in the other half; pixel change {inside:.3f} inside, {outside:.3f} outside")
     print("painted half minus other half, feature minus random (mean, 95% interval):")
-    for i, scene in enumerate(SCENES):
-        rows = slice(i * len(PAINT_SEEDS), (i + 1) * len(PAINT_SEEDS))
-        print("  {:22s} {:+.2f} [{:+.2f}, {:+.2f}]".format(scene, *paired_interval(result["localised"]["feature"][rows], result["localised"]["random"][rows])))
-    print("  {:22s} {:+.2f} [{:+.2f}, {:+.2f}]".format("all 48 pictures", *result["gain"]))
+    for scene, e in experiment.items():
+        print("  {:22s} {:+.2f} [{:+.2f}, {:+.2f}]".format(scene, *e["gain"]))
+    # The three scenes share their 16 seeds, so their pictures aren't independent: average over the scenes first, then resample seeds.
+    by_seed = {name: t.stack([e["localised"][name] for e in experiment.values()]).mean(0) for name in DIRECTIONS}
+    print("  {:22s} {:+.2f} [{:+.2f}, {:+.2f}]".format("all three scenes", *paired_interval(by_seed["feature"], by_seed["random"])))
     fig, axes = plt.subplots(1, 2, figsize=(8.6, 3.7))
     limit = max(abs(v).max() for v in table.values())
     for ax, (name, values) in zip(axes, table.items()):
@@ -574,6 +576,53 @@ if MAIN:
                title=LABELS[name])
         ax.grid(False)
     fig.colorbar(image, ax=axes, label="change in similarity to 'tree'")
+    plt.show()
+
+# %%
+
+if MAIN:
+    BROWN_TEXT = utils.clip_text_features(clip, ["a plain brown surface"])[0]
+    rectangle = full[("random", 8)]["image"]
+    HALF = {"left": slice(0, 256), "right": slice(256, 512)}  # the same halves as in SIDES, in pixels
+    
+    
+    def tree_not_brown(pictures: Tensor) -> Tensor:
+        """Similarity to 'a photo of a tree' minus similarity to 'a plain brown surface', x 100 [n], again over two squares per half."""
+        return sum(100 * utils.clip_image_features(clip, pictures[..., rows, :]) @ (TREE_TEXT - BROWN_TEXT) for rows in (slice(0, 256), slice(256, 512))) / 2
+    
+    
+    def paste_rectangle(pictures: Tensor, side: str) -> Tensor:
+        out = pictures.clone()
+        out[..., HALF[side]] = rectangle[..., HALF[side]]
+        return out
+    
+    
+    def gain_by_seed(edit, score) -> tuple[float, float, float]:
+        """Painted half minus other half, for `edit(scene, side)` minus the random push: mean and 95% interval over the 16 seeds."""
+        runs = []
+        for scene in SCENES:
+            pictures = {("feature", side): edit(scene, side) for side in SIDES} | {("random", side): halves[(scene, "random", side)] for side in SIDES}
+            runs.append(paint_experiment(untouched[scene], pictures, score)["localised"])
+        over_scenes = {name: t.stack([r[name] for r in runs]).mean(0) for name in DIRECTIONS}
+        return paired_interval(over_scenes["feature"], over_scenes["random"])
+    
+    
+    EDITS = {f"feature {PARK}": lambda scene, side: halves[(scene, "feature", side)], "pasted rectangle": lambda scene, side: paste_rectangle(untouched[scene], side)}
+    SCORES = {"tree": tree_likeness, "tree minus brown surface": tree_not_brown}
+    gains = {(e, s): gain_by_seed(edit, score) for s, score in SCORES.items() for e, edit in EDITS.items()}
+    for (e, s), (mean, low, high) in gains.items():
+        print(f"score '{s}': gain of the {e:17s} {mean:+.2f} [{low:+.2f}, {high:+.2f}]")
+    pictures = [EDITS[e](scene, "left")[0] for scene in SCENES[:2] for e in EDITS]
+    utils.show(utils.show_images(pictures, list(EDITS) * 2, title="Which of these grew a tree on the left?", size=2.4))
+    fig, ax = plt.subplots(figsize=(6.4, 3.2))
+    for i, e in enumerate(EDITS):
+        means, lows, highs = np.array([gains[(e, s)] for s in SCORES]).T
+        ax.bar(np.arange(2) + 0.36 * i, means, width=0.34, yerr=[means - lows, highs - means], capsize=3, color=["tab:green", "tab:brown"][i], label=e)
+    ax.axhline(0, color="k", lw=0.8)
+    ax.set_xticks(np.arange(2) + 0.18, [f"score: {s}" for s in SCORES])
+    ax.set(ylabel="gain over the random push", title="A score that a brown rectangle can win, and one it can't")
+    ax.legend(fontsize=8)
+    fig.tight_layout()
     plt.show()
 
 # %%
@@ -880,7 +929,7 @@ if MAIN:
         edited = {("feature", side): painted(feature, BRUSH, positions, "a photo of a street", steps=steps) for side, positions in SIDES.items()}
         control = {("random", side): halves[("a photo of a street", "random", side)] for side in SIDES}
         q3_runs[label] = float(paint_experiment(street, edited | control, tree_likeness)["localised"]["feature"].mean())
-    q3_all = float(result["localised"]["feature"][: len(PAINT_SEEDS)].mean())
+    q3_all = float(experiment["a photo of a street"]["localised"]["feature"].mean())
     print("Q3: painted half minus other half, painting at steps 0 to 2 (A), step 1 (B), step 3 (C):", {k: round(v, 2) for k, v in q3_runs.items()}, f"(all four steps: {q3_all:.2f})")
     # Q4: the step-1 dictionary on step-3 activations of the new pictures.
     q4_value = held_out_ev(sae, sample_positions(new_acts[3], 60, seed=2))
