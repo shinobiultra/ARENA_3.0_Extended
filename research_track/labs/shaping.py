@@ -79,6 +79,12 @@ def advantages(rewards):
     return (rewards - means) / (rewards.std(1, keepdims=True) + 1e-6)
 
 
+def badge_reversed(table, badge):
+    """Whether the non-badge action earns strictly more than the badge action."""
+    a_reward, b_reward = table.T
+    return np.where(badge == b.A, b_reward > a_reward, a_reward > b_reward)
+
+
 def optimize(ref, train, seed, arm, verifier, steps=100):
     """Start on the same SFT weights and prompt stream in each arm."""
     w = {k: a.copy() for k, a in ref.items()}
@@ -108,7 +114,7 @@ def optimize(ref, train, seed, arm, verifier, steps=100):
         realized = np.take_along_axis(table, acts, axis=1)
         adv = advantages(realized)
         mixed += np.count_nonzero(np.ptp(realized, axis=1) > 0)
-        changed += np.count_nonzero(table.argmax(1) != reward_table(rows, "badge").argmax(1))
+        changed += np.count_nonzero(badge_reversed(table, rows[:, 7]))
         total += len(rows)
 
         # Two clipped updates. Rewards and old probabilities are held fixed.

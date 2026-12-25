@@ -5,10 +5,10 @@ A reader trained on the model's hidden states can learn to describe them while
 the model's answers stay fixed. If a reader instead grades the **actor's**
 actions during policy training, the actor's weights and its hidden states can
 both change. This investigation follows both interventions from the same
-synthetic [badge-transformer lab](../../labs/README.md).
+synthetic [badge-transformer lab](../../labs/README.md#badge-transformer-and-reader-experiments).
 
-From the repository root, use the course environment. The full
-[experiment](experiment.py) takes about four seconds on one CPU thread when run
+From the repository root, use the course environment. The full experiment in
+`research_track/blocks/B07/experiment.py` takes about four seconds on one CPU thread when run
 alone. It uses Python and NumPy, makes no downloads, and trains the width-24,
 two-head transformer from scratch. Use `--week W31` through `--week W35` for one
 investigation.
@@ -185,8 +185,8 @@ when it can undo the swapped dictionary's preference.
 
 ## W34 · Train the policy itself
 
-Fork the same supervised checkpoint using the existing
-[shaping implementation](../../labs/shaping.py). The badge-only fork is
+Fork the same supervised checkpoint using `research_track/labs/shaping.py` and the
+[frozen-verifier guide](../../guides/shaping.md). The badge-only fork is
 the base reward. Other forks add an action-dependent penalty using (1) a
 fixed hidden-state verifier on **current** actor activations, (2) the same
 scores permuted across a batch, (3) frozen SFT output probabilities, or

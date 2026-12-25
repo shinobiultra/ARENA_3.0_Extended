@@ -12,11 +12,18 @@ import nbformat
 from PIL import Image
 
 # Existing media PNGs stay the full-resolution figures for the instruction pages.
-COMPACT_SECTIONS = frozenset({"12.2", "12.3", "12.7"})
+COMPACT_SECTIONS = frozenset({"12.2", "12.3", "12.7", "13.4"})
+# Only these image grids need lossy previews. Keep plots and measurements lossless.
+JPEG_QUALITY = {
+    ("12.7", "sam_edits.png"): 99,
+    ("13.4", "one_feature_one_change.png"): 98,
+    ("13.4", "clamped_pictures.png"): 98,
+    ("13.4", "feature_gallery.png"): 98,
+}
 PNG_SRC = re.compile(r"""(\bsrc=["'])data:image/png;base64,([A-Za-z0-9+/=]+)(?=["'])""")
 
 
-def _encode_figure(png: bytes, *, webp: bool, jpeg: bool) -> tuple[str, bytes]:
+def _encode_figure(png: bytes, *, webp: bool, jpeg_quality: int | None) -> tuple[str, bytes]:
     """Choose the smallest encoding while keeping geometry and, by default, all pixels."""
     candidates = [("png", png)]
     with Image.open(BytesIO(png)) as source:
@@ -34,13 +41,13 @@ def _encode_figure(png: bytes, *, webp: bool, jpeg: bool) -> tuple[str, bytes]:
             with BytesIO() as output:
                 source.save(output, format="WEBP", lossless=True, quality=100, method=6, exact=True)
                 candidates.append(("webp", output.getvalue()))
-        if jpeg and source.mode == "RGB":
+        if jpeg_quality and source.mode == "RGB":
             with BytesIO() as output:
                 try:
                     source.save(
                         output,
                         format="JPEG",
-                        quality=99,
+                        quality=jpeg_quality,
                         subsampling=0,
                         optimize=True,
                         progressive=True,
@@ -73,10 +80,11 @@ def compact_notebook_figures(
         name = saved_figures.get(png)
         if name is None:
             return "png", encoded_png
+        jpeg_quality = JPEG_QUALITY.get((section, name))
         file_format, encoded = _encode_figure(
             png,
-            webp=section != "12.2",
-            jpeg=section == "12.7" and name == "sam_edits.png",
+            webp=section != "12.2" and jpeg_quality is None,
+            jpeg_quality=jpeg_quality,
         )
         return file_format, base64.b64encode(encoded).decode("ascii")
 

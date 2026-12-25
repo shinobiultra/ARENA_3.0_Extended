@@ -1,6 +1,6 @@
 # What survives a change of basis?
 
-A synthetic catalog has five attributes, more than its two-coordinate code can hold on separate axes. Train a small reconstruction model, then ask what the code preserves when you rotate it, change which attributes arrive together, add family identifiers, change how a fact is rendered, or move an attribute along a circle. The [geometry exercise](geometry.py) uses the [weekly geometry readings](../../guides/anthropic.md#1018--which-geometry-did-training-buy) as starting points. Its data and weights are generated locally.
+A synthetic catalog has five attributes, more than its two-coordinate code can hold on separate axes. Train a small reconstruction model, then ask what the code preserves when you rotate it, change which attributes arrive together, add family identifiers, change how a fact is rendered, or move an attribute along a circle. Find “Which geometry did training buy?” in the [Anthropic reading guide](../../guides/anthropic.md). The exercise in `research_track/blocks/B03/geometry.py` generates its data and weights locally.
 
 From the repository root in the course environment, run the experiment on one CPU thread. Python and NumPy are enough. Each command takes under a second on the measured machine.
 

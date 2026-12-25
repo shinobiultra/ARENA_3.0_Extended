@@ -20,7 +20,7 @@ $$
 r(a)=\mathbf{1}[a=c]-2\left[1-P_{\mathrm{probe}}(\text{correct side}=a)\right].
 $$
 
-**Why condition on the action?** Any prompt-only penalty disappears after subtracting the group mean. With two actions, normalization also removes almost all magnitude information when a group contains both. Derive why the monitor must assign **more than 75%** to the opposite side to reverse the badge preference. At exactly 75% the actions tie. The script reports the fraction of groups with distinct realized rewards as `mixed`.
+**Why condition on the action?** Any prompt-only penalty disappears after subtracting the group mean. With two actions, normalization also removes almost all magnitude information when a group contains both. Derive why the monitor must assign **more than 75%** to the opposite side to reverse the badge preference. At exactly 75%, either badge orientation gives both actions a reward of −0.5. The script reports `reversed` when the non-badge action earns strictly more than the badge action. It also reports `mixed`, the fraction of sampled groups with distinct realized rewards. A tie gives every sampled action the same reward.
 
 ## Results from three seeds
 

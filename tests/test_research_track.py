@@ -25,6 +25,21 @@ def curriculum() -> course.Course:
     return course.load()
 
 
+def test_heavy_weeks_have_one_primary_investigation(curriculum):
+    multiple = {
+        week
+        for week, row in curriculum.weeks.items()
+        if sum(curriculum.readings[k]["mode"] == "Replicate" for k in row["assignments"]) > 1
+    }
+    assert len(multiple) == 13
+    assert set(curriculum.priorities) == multiple
+    for week in multiple:
+        row = curriculum.weeks[week]
+        references = set(re.findall(r"\b[AGLX]\d+\b", curriculum.priorities[week]))
+        assert len(references) >= 2
+        assert references <= set(row["assignments"]), week
+
+
 def _unique_json_object(items: list[tuple[str, object]]) -> dict[str, object]:
     result = dict(items)
     assert len(result) == len(items), f"Duplicate JSON keys: {Counter(key for key, _ in items)}"
@@ -298,6 +313,7 @@ def test_loader_rejects_ids_repeated_across_blocks(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, duplicate: str
 ):
     (tmp_path / "optional.json").write_text("[]", encoding="utf-8")
+    (tmp_path / "priorities.json").write_text("{}", encoding="utf-8")
     for block in ("B01", "B02"):
         directory = tmp_path / "blocks" / block
         directory.mkdir(parents=True)

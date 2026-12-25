@@ -1,6 +1,6 @@
 # What can a demo establish?
 
-A reader finds a clock in two patches of sky. A trained model can tell you which badge it saw, yet usually keeps the same answer when you swap that badge. A decoder can get better at reconstructing a hidden state while its chosen words become false. Across five weeks, you'll ask what each of those measurements lets you say.
+Start with a clock-face patch and the sky beside it. Then swap a badge on the same pair of numbers, trace an attention write, and compare the color words two reconstructors reward. Each week asks what you can infer from a prediction, a matched change and a control.
 
 Run from the repository root in the study environment. The full command took about four seconds with one CPU thread in the reference run. It uses Python and NumPy, trains the badge checkpoints in memory, and needs no model download.
 
@@ -32,19 +32,19 @@ Now keep the caption fixed and swap the first two patch vectors through an answe
 
 The same two patches change **0/2** answers under caption-only scoring and **2/2** when the answer head reads the patch. Removing `clock` from the *search* bank recovers both sky queries and makes the clock center retrieve `tower`. The answer head retains its own bank and both flip rates stay fixed.
 
-[Experiment 3](../../labs/README.md) repeats the comparison on 1,000 synthetic queries at seed 2. At visual weights 0, 0.9 and 2, retrieval is 100% in every arm and the swap rates are 0%, 35.9% and 99.5%. Permuting the bank's labels gives 14% retrieval accuracy on this draw. Removing every example of class 0 forces its recall to zero, since there is now no eligible reply with that label.
+Experiment 3 in the [CPU labs](../../labs/README.md) repeats the comparison on 1,000 synthetic queries at seed 2. At visual weights 0, 0.9 and 2, retrieval is 100% in every arm and the swap rates are 0%, 35.9% and 99.5%. Permuting the bank's labels gives 14% retrieval accuracy on this draw. Removing every example of class 0 forces its recall to zero, since there is now no eligible reply with that label.
 
 </details>
 
 **Evidence:** Retrieval and influence answer different questions. A neighbor search can expose a localization failure. To claim that a real model uses the clock patch to answer, you would need to intervene on the region and measure the resulting answer margin. The four hand-set vectors illustrate this distinction on one toy layout. The 1,000 simulated queries test the answer rule on a known generator.
 
-**Exercise:** Save the two sky failures and one sentence that the viewer leaves untested. Design a clock-region donor swap with the same caption and a same-size sky-region control. Predict which result would support the rival explanation that the retrieved phrase came from scene context.
+**Exercise:** Save the two adjacent sky measurements and one sentence that the viewer leaves untested. Design a clock-region donor swap with the same caption and a same-size sky-region control. Predict which result would support the rival explanation that the retrieved phrase came from scene context.
 
 ## W02 · Can training make a cue disappear?
 
-First run [Experiment 1](../../labs/README.md). Its classifier sees two evidence signs, their product supplies the target, and a third sign gives a hint. Training changes the tanh hidden layer and its output reader. Refitting on balanced hints freezes the hidden layer and changes only the reader. A separate probe reads the hint before and after the refit. Under a matched hint switch, the two evidence signs stay fixed.
+First run Experiment 1 in the [CPU labs](../../labs/README.md). Its classifier sees two evidence signs, their product supplies the target, and a third sign gives a hint. Training changes the tanh hidden layer and its output reader. Refitting on balanced hints freezes the hidden layer and changes only the reader. A separate probe reads the hint before and after the refit. Under a matched hint switch, the two evidence signs stay fixed.
 
-The second arm uses a trained one-block, two-head NumPy transformer. It predicts the next token in records such as `BOS REC A N06 B N15 BADGE A PICK …`. Start two models from seed 3 and give them the same number pairs, token format and update schedule. The probability that a visible badge agrees with the larger number is 50% in one arm and 90% in the other. After 350 record updates, both get 650 supervised updates with identical balanced sampling on `ASK` and `COPY`. `ASK` targets the larger number. `COPY` targets the badge itself.
+The second arm uses a trained one-block, two-head NumPy transformer. It predicts the next token in records such as `BOS REC A N06 B N15 BADGE A PICK …`. Initialize both models with seed 3. Use seed 4 for record training and seed 5 for supervised training in both arms. The probability that a visible badge agrees with the larger number is 50% in one arm and 90% in the other. After 350 record updates, both get 650 supervised updates with identical balanced sampling on `ASK` and `COPY`. `ASK` targets the larger number. `COPY` targets the badge itself.
 
 **Make a prediction first.** Could the high-correlation transformer follow the badge at an intermediate checkpoint and use the numbers later in the *same* training stage? Which checkpoint would you inspect first? Can a refit of a frozen reader erase a hint from a hidden state?
 
@@ -62,9 +62,9 @@ At tanh training correlation 0.95, mean flip rate drops from **95.8% to 5.2%** a
 
 These are badge-induced answer flips over 128 ordered validation contexts per entry. Each context has two badge assignments. The two arms reach 100% full-vocabulary A/B coverage by record update 87. The optional CLI trace also prints early checkpoints, where forced A/B results can understate off-format answers. The high-correlation arm already leaves its badge-first phase during record training. At the final supervised checkpoint, both arms flip on every `COPY` pair, where copying is explicitly the task.
 
-</details>
-
 **Evidence:** A frozen representation can keep a readable hint while refitting reduces its influence. The separately trained transformer changes all its weights and follows a different trajectory. The table covers one initialization and one synthetic corpus split. An external checkpoint comparison for W10 is a proposed test, with its own training corpus, model and evaluation.
+
+</details>
 
 **Exercise:** Before W10, write down the first checkpoint you would inspect and what would disconfirm your prediction. For this fixture, compare 87 and 350 while keeping `REC` and the same validation pairs fixed. For an external fork, select an early, middle and late checkpoint in advance and mark differences in the tokenizer, data or objective that would make a timing comparison ambiguous.
 
@@ -103,7 +103,7 @@ Fit an affine badge probe on the concatenated head outputs at the `PICK` positio
 
 Then replace one head at `PICK` with its activation on the opposite-badge twin. Use the recipient's own head as the no-op and a different pair with the **same badge and number ordering** as a control for a generic state transplant. Run both donor directions. Report B-to-A separately so a mean across opposite causal directions does not cancel.
 
-**Make a prediction first.** If the probe still decodes every badge after supervised training, does a badge flip always change the chosen side? Does a single-head donor act like the input swap?
+**Make a prediction first.** How accurately will the probe identify badges after supervised training, and how often will flipping the badge change the chosen side? Will either single-head edit match the input swap?
 
 <details>
 <summary>Reveal the input twins, margins and head swaps</summary>
@@ -124,12 +124,14 @@ On the pair 6 versus 15 in SFT ASK, the A-badge and B-badge margins are **−9.6
 | Pretrain REC | 1 | 4/24 | 3/24 | +2.002 |
 | SFT ASK | 0 | 0/24 | 7/24 | +1.089 |
 | SFT ASK | 1 | 0/24 | 0/24 | −0.511 |
+| SFT REC | 0 | 1/24 | 8/24 | +0.881 |
+| SFT REC | 1 | 1/24 | 0/24 | −1.260 |
 
-A self-patch matches all logits to 10⁻¹². Swapping both heads together matches the actual input-swap margins at `PICK`. That is a useful wiring check. In this one-block model, the `PICK` token and its position are fixed, and both head outputs carry the only inputs from other positions into its downstream pointwise computation. The separate head results matter because the downstream computation is nonlinear. The same-badge sham changes number information, so its flips demonstrate how easily a generic transplant can also move an answer. Its flip count is a diagnostic rather than a correction to subtract.
-
-</details>
+A self-patch matches all logits to 10⁻¹². Swapping both heads together matches the actual input-swap margins at `PICK`. That is a useful wiring check. In this one-block model, the `PICK` token and its position are fixed, and both head outputs carry the only inputs from other positions into its downstream pointwise computation. In SFT REC, each individual head swap flips one of 24 directed recipients, while swapping the input badge flips none of 12 pairs. A single-head swap mixes activations from two prompts, and the nonlinear downstream computation can respond differently to that mix. The same-badge sham changes number information, so its flips demonstrate how easily a generic transplant can also move an answer. Use the sham flip count to judge that sensitivity.
 
 **Evidence:** Readability survives on these six held-out number pairs. Some individual margins move under a badge-related intervention even when choices do not flip. The pretrain head-1 effect narrows where badge information can enter the answer, and the large sham effects leave play for other explanations of individual flips. A number token rank lookup could solve this sample without general numerical reasoning. Repeat on a different population before inferring an algorithm.
+
+</details>
 
 **Exercise:** Find one recipient whose largest margin change comes from the same-badge donor. Inspect both numbers and predict the result of closer-margin donors chosen using the validation set. Then try the badge read of the trained model on `COPY`. Explain why decoding a feature and obeying an instruction to copy it answer different questions.
 
@@ -139,7 +141,7 @@ A verbalizer proposes one of four color words. A reconstructor returns a vector 
 
 For candidate words red, blue, green and yellow, the squared errors are 1, 4, 2 and 16. Compute `−error` and `−log(error)`. Subtract each group's own mean before considering variance normalization. The diagonal scale from dividing by a standard deviation is positive, so you can work out whether each centered reward is above or below zero first.
 
-Now take [Experiment 4](../../labs/README.md). A four-word policy learns with a reconstruction reward under matched seeds. One reconstructor has word vectors in their intended order. The other rotates the reconstructor's entries, leaving the independent color labels unchanged. **Make a prediction first.** When both reconstructions become equally accurate, can the two trained policies still disagree on nearly every object's true color?
+Now take Experiment 4 in the [CPU labs](../../labs/README.md). A four-word policy learns with a reconstruction reward under matched seeds. One reconstructor has word vectors in their intended order. The other rotates the reconstructor's entries, leaving the independent color labels unchanged. **Make a prediction first.** If the two arms reach similar reconstruction errors, how often will each policy name the right color?
 
 <details>
 <summary>Reveal the arithmetic and the held-out semantic check</summary>
@@ -176,8 +178,8 @@ A = aligned decoder     B = permuted decoder
 
 Averaged true-word probability is 99.56% after training with the aligned decoder and 0.17% with the permuted decoder. The external check preserves the meaning of the words across the experiment, while the decoder is free to reward a new assignment.
 
-</details>
-
 **Evidence:** In this analogue, a policy can earn low reconstruction error by changing the code its words use. The decoder permutation is planted. This experiment measures a four-word policy with fixed reconstructors. Training a natural language autoencoder with a learned reconstructor and scoring free descriptions would be a further experiment.
+
+</details>
 
 **Exercise:** Before running any variants, choose the external semantic top-1 endpoint for comparing possible decoder offsets. In a new group with errors `[1, 2, 3, 10]`, compute the two centered rewards for the word with error 3. Explain how it can move below the mean while keeping its rank. Then decide which new evaluation examples to reserve if you try twenty alternative reward specifications.

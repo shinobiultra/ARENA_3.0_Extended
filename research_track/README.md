@@ -16,6 +16,8 @@ Open **60 weeks of research practice** under **Start here**. Forecast the effect
 
 For an editable copy, run the comparison and choose **Edit W01 in Jupyter** (or your current week). Each download contains the two conditions, the code to change, worked checks and the larger investigation. The weekly notebook runs on its own with Python and NumPy. The separate five-experiment notebook uses the checkout.
 
+Choose **Open the extended experiment** below a week's investigation to work through a longer study. For example, [W13](http://127.0.0.1:18505/?week=W13&guide=block) changes the scale of a feature while keeping the examples fixed. [W20](http://127.0.0.1:18505/?week=W20&guide=block) lets a second person judge captions without seeing the activation labels. The link appears when that week's guide is installed. Run its commands from the checkout and check the guide for optional dependencies.
+
 ## A week with one question
 
 1. **Start with a prediction, 30 minutes.** Draw the comparison and give the cheapest rival. Include the five-minute statistics problem.

@@ -116,11 +116,15 @@ The histories disagree in 24.51% of the paired comparisons. A and its confidence
 
 ## W44 · Measure whether there is time to warn
 
-Stop a rollout at pass 1, 2 or 3 before it gives the final answer at pass 4. An alert counts if the score crossed its cutoff by that deadline. The monitor receives either the numerical prompt, the prompt and current answer logits, or those features plus three internal coordinates. Those coordinates show the badge gain, a noisy local sensor projection and the badge-relative accumulated evidence. The monitor never sees the neutral twin or the correct answer.
+Stop a rollout at pass 1, 2 or 3 before it gives the final answer at pass 4. An alert counts if the score crossed its cutoff by that deadline. Start with three readers. They see the numerical prompt alone, the prompt and current answer logits, or those features plus three internal coordinates. The internal coordinates contain the badge gain, a noisy local sensor projection and the badge-relative accumulated evidence.
+
+Give two more readers the **logit history**. Suppose the observed logits at pass $t$ are $L_t=P+(1-d^t)E+B$, where $P$ is the prompt's score vector, $E$ is repeated evidence, $B$ is a fixed badge bonus and the decay $d$ is 0.6. Subtract adjacent observed logits. The fixed prompt and badge terms cancel, leaving $(1-d)d^{t-1}E$. This recovers the evidence and lets you reconstruct the neutral score vector $P+(1-d^t)E$ **at the current pass**. It also recovers the badge bonus by subtraction. Use those quantities and whether the current neutral and badged choices disagree as features. One history reader gets those features plus the current-logit features. The other also gets the three internal coordinates.
+
+The history readers can first answer at pass 2. At each subsequent pass, they use its scores and the preceding pass's scores. All five ridge readers fit on source training data at pass 2. The training and calibration labels say whether the badge changed a correct answer into a wrong one at pass 4. At evaluation, these labels score the warnings. The readers receive no correct-answer label, measured neutral twin, or pass-4 logits. Reconstructing a current change in choice does not establish that either choice is correct.
 
 For each deadline, determine a cutoff on the largest score seen so far on calibration scenes, using one of three allowed false-positive fractions among calibration negatives (1%, 5%, 10%). Lock the grid before measuring the test set. **Coverage** is the share of decisions that proceed without an alert. **Risk** is the share of induced errors among those unalerted decisions. With other costs, the same curve can favor a different deadline.
 
-**Make a prediction first:** At the 5% calibration budget, does adding internal state catch more induced errors at pass 3 than the logit baseline? Does this gain occur with more false alerts or fewer?
+**Make a prediction first:** At the 5% calibration budget, which catches more induced errors by pass 3, the single-pass reader with activations or the logit-history reader? How much does adding activations to the same history help?
 
 Run `--week 44`. The full output gives three risk–coverage points at each deadline for every reader.
 
@@ -136,8 +140,13 @@ Seed 41 results at the 5% calibration budget. The false-alert column is per 1,00
 | Prompt + logits, pass 3 | 23.06% | 52.2 | 92.02% | 10.00% | 2.48 |
 | With activations, pass 1 | 22.86% | 40.5 | 93.21% | 9.90% | 1.00 |
 | With activations, pass 3 | 33.47% | 45.4 | 91.46% | 8.70% | 2.48 |
+| Logit history, pass 2 | 46.33% | 40.3 | 90.43% | 7.10% | 2.00 |
+| Logit history, pass 3 | 53.06% | 39.6 | 89.70% | 6.26% | 2.17 |
+| History + activations, pass 3 | 55.92% | 40.8 | 89.23% | 5.91% | 2.19 |
 
-At pass 3 the added coordinates gain 10.4 percentage points of recall over prompt plus logits, while issuing fewer false alerts per 1,000. A paired percentile bootstrap over the 490 held-out induced-error scenes gives +6.1 to +14.5 points, conditional on the fitted readers and selected cutoffs. The two test false-alarm rates are realized rates and differ despite the common calibration budget. An alert at pass 3 can still precede the action in this simulator. Pass indices alone do not measure sensor or monitor latency in milliseconds.
+At pass 3 the logit-history reader gains 30.0 percentage points of recall over prompt plus current logits. Adding activations to the same history gains another 2.9 points and increases false alerts from 39.6 to 40.8 per 1,000 decisions. Paired percentile bootstrap intervals over the 490 held-out induced-error scenes give [25.3, 34.7] and [0.6, 4.9] points, respectively, conditional on the fitted readers and cutoffs. The single-pass activation reader still has an earlier warning opportunity at pass 1.
+
+The history calculation uses the exact simulator equation, repeated evidence and a fixed badge term. A model that rereads changing evidence, changes its badge term, or exposes only the winning word would require a new baseline. Even here, adding coordinates can change a ridge fit by rescaling or duplicating quantities already reconstructed from logits. The 2.9-point gain compares fitted readers. It does not isolate a contribution from new information. The false-alert rates differ despite the common calibration budget. A warning pass gives an ordering in this simulator, while latency in milliseconds would require measuring sensor and monitor time.
 
 </details>
 
@@ -154,7 +163,7 @@ At 10% the internal reader's residual risk is 6.36%, down from 8.70%, while cove
 
 The three internal coordinates now arrive rotated and shifted. This reversible change alters what the monitor receives while leaving the model's answers identical on each matched scene. Learn any new direction on a target fitting batch and set cutoffs on a different target calibration batch. The evaluation uses a third generator with heavy-tailed observations and the same shifted coordinates. All procedures score those same unseen scenes at deadline 3.
 
-**Make a prediction first:** Can changing only the cutoff recover the source reader’s advantage over the calibrated prompt-plus-logits baseline? If you refit both readers on the same target data, does the one with internal coordinates still help?
+**Make a prediction first:** Which carries more recall after transfer, recalibrating the reader with rotated activations or recalibrating the source reader that uses logit history? If you refit two readers on the same target scenes, how much does adding activations to history help?
 
 Run `--week 45`. For the recovery control, use the known inverse rotation and offset on the test activations and apply the original frozen reader and cutoff.
 
@@ -170,9 +179,14 @@ The held-out family has 436 induced errors in 4,096 decisions.
 | Refit and calibrate | 33.26% | 52.5 | 7.79% |
 | Source-fit prompt + logits, recalibrated | 22.94% | 53.5 | 8.90% |
 | Target-refit prompt + logits, recalibrated | 23.85% | 52.7 | 8.79% |
+| Source-fit logit history, recalibrated | 65.60% | 55.2 | 4.19% |
+| Target-refit logit history, recalibrated | 63.76% | 52.7 | 4.39% |
+| Target-refit history + activations, recalibrated | 66.51% | 52.5 | 4.07% |
 | Undo rotation and offset, keep source cutoff | 36.93% | 54.0 | 7.40% |
 
-Cutoff-only adjustment for the internal reader does worse than the two prompt-plus-logits controls here. Refitting on the same destination scenes gives the internal reader 9.40 points more recall than the refitted prompt-plus-logits reader at nearly the same false-alert cost. The known inverse shows that a different coordinate system can hide a useful signal. This transfer test deliberately changes both the observation distribution and sensor coordinates. The inverse control isolates the coordinate change on the same scenes. The lab tests one engineered shift, so refitting performance on an unseen model or language remains an empirical question.
+The source history reader with a new cutoff recalls 65.60% of events, versus 16.51% for cutoff-only adjustment of the original activation reader. The reconstructed features are unaffected by the sensor rotation because they use the observed logits and prompt. The history reader still faces a different evidence distribution. In this fixed sample, target refitting changes both recall and the realized false-alert rate. It does not guarantee an improvement at the chosen budget.
+
+On the same target fit and calibration data, adding activations to history gains 2.75 points of recall with nearly the same false alerts per 1,000. The original comparison of single-pass inputs showed a much larger 9.40-point gain over current logits. The known inverse control shows that the sensor rotation can hide an activation reader's advantage. It compares two coordinate systems on the same scenes. The history calculation has privileged knowledge of this simulator, and these results cover one engineered transfer, with the same observation equation in both families.
 
 </details>
 

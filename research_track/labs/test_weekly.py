@@ -1,6 +1,8 @@
 """Run the notebook downloads as standalone Python, including the small helper functions."""
 
 import ast
+import inspect
+from typing import Any
 
 import nbformat
 import pytest
@@ -27,6 +29,8 @@ def test_week_offline_roundtrip(course, week):
     assert case.transfer in cells["try"]
     assert case.solution in cells["check"]
     assert course.weeks[week]["investigation"] in cells["next"]
+    if week in course.priorities:
+        assert course.priorities[week] in cells["next"]
     assert list(cells).index("try") < list(cells).index("check")
     namespace = {}
     for cell in notebook.cells:
@@ -45,3 +49,28 @@ def test_week_offline_roundtrip(course, week):
         name: value - namespace["before"][name] for name, value in namespace["after"].items()
     }
     assert len([c for c in course.weeks if c in cells["question"]]) == 1
+
+
+def test_replay_displays_added_and_removed_measurements(course, capsys):
+    cells = {c.id: c.source for c in nbformat.reads(workbook(course, "W46"), as_version=4).cells}
+    namespace: dict[str, Any] = {}
+    exec(cells["experiment"], namespace)
+    exec(cells["run"], namespace)
+    capsys.readouterr()
+    before = namespace["before"].copy()
+    first, removed = list(before)[:2]
+
+    def edited(changed):
+        baseline = namespace["after"] if changed else namespace["before"]
+        return {first: baseline[first] - 1, "New margin": 0.25 if changed else 0.75}
+
+    measure = practice("W46").measure
+    assert inspect.isfunction(measure)
+    namespace[measure.__name__] = edited
+    exec(cells["replay"], namespace)
+    output = capsys.readouterr().out
+    assert "New margin: 0.75 (new)" in output
+    assert "New margin: 0.25 (new)" in output
+    assert output.count(f"{removed}: omitted") == 2
+    assert output.count("(change -1)") == 2
+    assert namespace["before"] == before

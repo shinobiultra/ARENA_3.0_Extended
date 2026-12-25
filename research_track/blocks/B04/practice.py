@@ -83,18 +83,32 @@ def match_dictionary_atoms(changed: bool) -> dict[str, float]:
         for index, atom in enumerate(best)
         if not changed or similarities[index, atom] >= 0.9
     ]
-    test = np.array([(2.0, 0.0, 0.0), (0.0, 2.0, 0.0), (0.0, 0.0, 1.5), (0.0, 3.0, 0.0)])
+    last_y = 3.0
+    test = np.array([(2.0, 0.0, 0.0), (0.0, 2.0, 0.0), (0.0, 0.0, 1.5), (0.0, last_y, 0.0)])
     reference_responses = np.maximum(test @ reference.T, 0)
     candidate_responses = np.maximum(test @ candidate.T, 0)
+    reference_top = np.isclose(
+        reference_responses, reference_responses.max(axis=0), rtol=0, atol=1e-12
+    )
+    candidate_top = np.isclose(
+        candidate_responses, candidate_responses.max(axis=0), rtol=0, atol=1e-12
+    )
+    reference_unique = reference_top.sum(axis=0) == 1
+    candidate_unique = candidate_top.sum(axis=0) == 1
     readout = np.array([0.0, 2.0, 1.0])
     unmatched = sorted(set(range(len(candidate))) - {atom for _, atom in pairs})
     return {
         "Matched atoms (count)": float(len(pairs)),
         "Pairs with same top example (count)": float(
             sum(
-                reference_responses[:, index].argmax() == candidate_responses[:, atom].argmax()
+                reference_unique[index]
+                and candidate_unique[atom]
+                and np.any(reference_top[:, index] & candidate_top[:, atom])
                 for index, atom in pairs
             )
+        ),
+        "Pairs with a tied top (count)": float(
+            sum(not (reference_unique[index] and candidate_unique[atom]) for index, atom in pairs)
         ),
         "Unmatched candidate activation (%)": float(
             100 * candidate_responses[:, unmatched].sum() / candidate_responses.sum()
@@ -236,6 +250,7 @@ CASES = {
             "First match one to one by total cosine, then allow any pair below cosine 0.9 to remain unmatched. "
             "Score the matches on four new states (2, 0, 0), (0, 2, 0), (0, 0, 1.5) and (0, 3, 0), "
             "and compare effects of adding one unit of each atom to a readout 2y + z. "
+            "Count a shared top example only if both atoms have the same unique winner. "
             "Will every forced match share a top example and logit effect?"
         ),
         baseline="Match all atoms",
@@ -248,10 +263,11 @@ CASES = {
             "drops the largest patch discrepancy from 1 to 0.2 logits. The unmatched candidate still contributes "
             "4.2 units of rectified activation out of 11.42. A stricter rule trades coverage for cleaner pairs."
         ),
-        transfer="If you halve the largest y state from (0, 3, 0) to (0, 1.5, 0), does the forced z pair now agree on its top example and patch effect?",
+        transfer="Set `last_y` to 1.5 to halve the original largest y state. Does the forced z pair now agree on its top example and patch effect?",
         solution=(
             "Its partner scores 1.2 at y = 2 and also 1.2 at z = 1.5, so its top examples tie. "
-            "The reference z atom still peaks uniquely at z = 1.5. The patch effects are still 1 and 2 "
+            "The reference z atom still peaks uniquely at z = 1.5. The pair contributes to the tied-top count. "
+            "The patch effects are still 1 and 2 "
             "because the downstream weights and unit perturbations stayed fixed."
         ),
     ),

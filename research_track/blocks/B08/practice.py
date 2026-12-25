@@ -33,9 +33,9 @@ def delete_training_record(changed: bool) -> dict[str, float]:
 def crossed_explanations(changed: bool) -> dict[str, float]:
     truth = np.array([1, 1, 1, 1, -1, -1, -1, -1])
     rule_cue = np.array([1, 1, 1, -1, -1, -1, -1, 1])
-    crossed_stamp = np.tile([1, -1], 4)
-    train_stamp = crossed_stamp if changed else truth
-    test_stamp = -crossed_stamp  # new examples with balanced cue agreement
+    crossed_train_stamp = np.array([1, -1, 1, -1, 1, -1, 1, -1])
+    train_stamp = crossed_train_stamp if changed else truth
+    test_stamp = np.array([-1, 1, -1, 1, -1, 1, -1, 1])
     use_stamp = (train_stamp == truth).sum() > (rule_cue == truth).sum()
     test_prediction = test_stamp if use_stamp else rule_cue
     aligned = test_stamp == truth
@@ -149,8 +149,9 @@ CASES = {
             "about changing a reward or grader."
         ),
         transfer=(
-            "Suppose stamps get five hits out of eight after crossing, while the physical cue still gets six. The test "
-            "partition stays fixed. What accuracy gap should you expect under the same training rule?"
+            "Change the second entry of `crossed_train_stamp` from −1 to +1. The crossed training stamps "
+            "now have five hits, while the physical cue still has six. Keep `test_stamp` fixed. "
+            "What accuracy gap should you expect under the same training rule?"
         ),
         solution=(
             "Five hits still lose to six. The reader chooses the physical cue and gets three out of four in both test slices, "
