@@ -176,7 +176,7 @@ if MAIN:
 if MAIN:
     gpt2_score = without_groups  # it has already measured all 256 coalitions, so the scan costs no new model calls
     gpt2_scan = boundary_scan(gpt2_score, 8)
-    print(f"{gpt2_scan.shape[0]} boundaries x {gpt2_scan.shape[1]} words, {gpt2_score.calls} model calls so far")
+    print(f"{gpt2_score.calls} model calls so far. The credits add up to {gpt2_scan.sum(1).min():.3f} to {gpt2_scan.sum(1).max():.3f} in all {len(gpt2_scan)} rows.")
 
 # %%
 
@@ -197,14 +197,6 @@ if MAIN:
     ax.spines[:].set_visible(False)
     ax.set_title("How a boundary changes each word's credit")
     plt.show()
-
-# %%
-
-if MAIN:
-    print("boundary           " + "".join(f"{WORDS[word]:>10}" for word in (1, 3, 4)))
-    for name, credits in zip(utils.boundary_names(WORDS), gpt2_scan):
-        print(f"{name:<19}" + "".join(f"{credits[word]:>+10.2f}" for word in (1, 3, 4)))
-    print(f"\nSmallest and largest sum over all rows: {gpt2_scan.sum(1).min():.3f}, {gpt2_scan.sum(1).max():.3f}")
 
 # %%
 
@@ -276,19 +268,13 @@ if MAIN:
     gpt2_table = {coalition: gpt2_score(coalition) for coalition in all_coalitions(8)}
     gpt2_dividends = dividends_from_game(gpt2_table, 8)
     
-    rng = random.Random(0)
-    gaps = []
-    for _ in range(200):
+    rng, largest_gap = random.Random(0), 0.0
+    for _ in range(50):
         seats = [rng.randrange(4) for _ in range(8)]  # each word goes to one of four groups
-        groups = [tuple(word for word in range(8) if seats[word] == g) for g in range(4) if g in seats]
+        groups = [tuple(word for word in range(8) if seats[word] == g) for g in set(seats)]
         gap = owen_from_dividends(8, gpt2_dividends, groups) - owen_values(gpt2_score, 8, groups)
-        gaps.append(gap.abs().max().item())
-    print(f"200 random groupings of GPT-2's words: the rule is off by at most {max(gaps):.0e}")
-    
-    print("\nsize of the interaction   how many   sum of their |dividends|")
-    for size in range(1, 9):
-        sizes = [abs(dividend) for group, dividend in gpt2_dividends.items() if len(group) == size]
-        print(f"{size:>23}   {len(sizes):>8}   {sum(sizes):>24.1f}")
+        largest_gap = max(largest_gap, gap.abs().max().item())
+    print(f"50 random groupings of GPT-2's words: the rule is off by at most {largest_gap:.0e}")
 
 # %%
 
@@ -318,13 +304,46 @@ if MAIN:
     gpt2_maps = compare_maps(gpt2_score, 8)
     utils.plot_boundary_maps({f"GPT-2, {name}": values for name, values in gpt2_maps.items()}, WORDS)
     plt.show()
-    difference = (gpt2_maps["as it is"] - gpt2_maps["without pairs"]).abs().max()
-    print(f"Largest change with singles and pairs only: {gpt2_maps['singles and pairs only'].abs().max():.0e}")
-    print(f"Largest difference between the first and the last map: {difference:.0e}")
 
 # %%
 
 if MAIN:
+    print("what 'Statue' finds                 without   with   effect")
+    for context in [(), (0,), (2,), (0, 2), (2, 3, 4, 5, 6, 7), (0, 2, 3, 4, 5, 6, 7)]:
+        without, together = gpt2_table[frozenset(context)], gpt2_table[frozenset(context) | {1}]
+        name = " ".join(WORDS[word] for word in context) or "(nothing)"
+        print(f"{name:<34} {without:>8.2f} {together:>6.2f} {together - without:>+8.2f}")
+
+# %%
+
+if MAIN:
+    def context_shares(player: int, num_players: int, groups: Sequence[tuple[int, ...]]) -> dict[Coalition, float]:
+        """The share of the allowed orders in which `player` finds each context on arrival."""
+        others = [context for context in all_coalitions(num_players) if player not in context]
+        return {
+            context: owen_values(lambda c, goal=context | {player}: float(c == goal), num_players, groups)[player].item()
+            for context in others
+        }
+    
+    
+    for player, boundary in ((1, 2), (3, 4)):
+        before = context_shares(player, 8, NO_GROUPS)
+        after = context_shares(player, 8, [tuple(range(boundary)), tuple(range(boundary, 8))])
+        effects = {context: gpt2_table[context | {player}] - gpt2_table[context] for context in before}
+        parts = {context: (after[context] - before[context]) * effects[context] for context in before}
+        print(f"'{WORDS[player]}' in the row '{utils.boundary_names(WORDS)[boundary]}': {sum(parts.values()):+.2f} in total. The largest parts:")
+        for context in sorted(parts, key=lambda context: -abs(parts[context]))[:4]:
+            name = " ".join(WORDS[word] for word in sorted(context)) or "(nothing)"
+            print(f"  {name:<30} {before[context]:>5.1%} -> {after[context]:>5.1%}   effect {effects[context]:>+5.2f}   part {parts[context]:>+5.2f}")
+
+# %%
+
+if MAIN:
+    beginnings = [frozenset({1}), frozenset({0, 1}), frozenset({1, 2}), frozenset({0, 1, 2})]
+    repaired_table = gpt2_table | {state: gpt2_table[nobody] for state in beginnings}
+    repaired_scan = boundary_scan(repaired_table.__getitem__, 8)
+    
+    
     def called_score(visible: Coalition) -> float:
         """The log-probability of " New" after the visible words and the ending "called"."""
         return next_word_logprobs(WORDS, "called", visible)[NEW].item()
@@ -332,20 +351,16 @@ if MAIN:
     
     called_scan = boundary_scan(CountedScore(called_score), 8)
     utils.plot_boundary_maps(
-        {"... is in the city of": gpt2_scan - gpt2_scan[0], "... is in the city called": called_scan - called_scan[0]}, WORDS
+        {
+            "... is in the city of": gpt2_scan - gpt2_scan[0],
+            "the same, 4 of 256 scores replaced": repaired_scan - repaired_scan[0],
+            "... is in the city called": called_scan - called_scan[0],
+        },
+        WORDS,
     )
     plt.show()
-    print("Credit of 'Statue' in the eight rows")
-    print("  of:    ", [round(credit, 2) for credit in gpt2_scan[:, 1].tolist()])
-    print("  called:", [round(credit, 2) for credit in called_scan[:, 1].tolist()])
-    print("\nlog p(New), and GPT-2's first guess, while 'Liberty' is hidden")
-    for visible in ((), (1,), (1, 2), (0, 1), (0, 1, 2)):
-        states = [f"{' '.join(WORDS[word] for word in visible):<14}"]
-        for ending in ("of", "called"):
-            logprobs = next_word_logprobs(WORDS, ending, visible)
-            guess = f"{tokenizer.decode(logprobs.argmax().item())} ({logprobs.max().exp():.0%})"
-            states.append(f"[{ending}] {logprobs[NEW]:>6.2f} {guess:<15}")
-        print("  ".join(states))
+    for name, scan in {"of": gpt2_scan, "4 replaced": repaired_scan, "called": called_scan}.items():
+        print(f"{name:<11} largest change {(scan - scan[0]).abs().max():.2f}   'Statue' in the eight rows", [round(credit, 2) for credit in scan[:, 1].tolist()])
 
 # %%
 
@@ -520,7 +535,7 @@ def sampling_study(
 
 
 if MAIN:
-    tests.test_sampling_study(sampling_study)
+    tests.test_sampling_study(sampling_study, draw_coalitions)
 
 # %%
 
@@ -531,13 +546,33 @@ if MAIN:
         study, budgets, {"as it is": "GPT-2", "singles and pairs only": "GPT-2, singles and pairs only"}, num_interior=254
     )
     plt.show()
-    for game, recipes in study.items():
-        print(f"{game}: mean error at a budget of" + "".join(f"{budget:>9}" for budget in budgets))
-        for recipe, errors in recipes.items():
-            print(f"    {recipe:<{len(game) + 21}}" + "".join(f"{error:>9.3f}" for error in errors.mean(1)))
-    print(f"GPT-2, 'kernel used twice' with all 254 coalitions (exponent 2): {weight_sweep(gpt2_score, 8, [2.0])[0]:.3f}")
-    scores, pair_scores = list(gpt2_table.values()), list(pairs_table.values())
-    print(f"Scores: from {min(scores):.1f} to {max(scores):.1f} on GPT-2, from {min(pair_scores):.1f} to {max(pair_scores):.1f} with singles and pairs only")
+    print(f"Mean largest error at a budget of {budgets[2]}     GPT-2   singles and pairs only")
+    for recipe in study["as it is"]:
+        on_gpt2, on_pairs = (study[game][recipe][2].mean() for game in study)
+        print(f"    {recipe:<36}{on_gpt2:>8.2f}{on_pairs:>25.2f}")
+    print(f"The scores go up to {max(gpt2_table.values()):.1f} on GPT-2, and to {max(pairs_table.values()):.1f} with singles and pairs only")
+
+# %%
+
+if MAIN:
+    print("  draws   different coalitions   kernel draws   kernel used twice")
+    for draws in (300, 3_000, 30_000, 300_000):
+        once, twice = [], []
+        for seed in range(5):
+            counts = Counter(random.Random(seed).choices(interior, kernel_weights, k=draws))  # n equal rows = one row of weight n
+            doubled = [count * shapley_kernel(len(coalition), 8) for coalition, count in counts.items()]
+            once.append((kernelshap(gpt2_score, 8, list(counts), list(counts.values())) - shapley).abs().max().item())
+            twice.append((kernelshap(gpt2_score, 8, list(counts), doubled) - shapley).abs().max().item())
+        print(f"{draws:>7,} {len(counts):>22} {sum(once) / 5:>14.3f} {sum(twice) / 5:>19.3f}")
+    print(f"No drawing, each coalition once: {(kernel_fit - shapley).abs().max():>12.3f} {weight_sweep(gpt2_score, 8, [2.0])[0]:>19.3f}")
+
+# %%
+
+if MAIN:
+    unlucky = draw_coalitions(8, budget=32, by_kernel=True, with_partner=True, seed=685)
+    unlucky_credits = kernelshap(pairs_table.__getitem__, 8, unlucky, [1.0] * len(unlucky))
+    pairs_shapley = owen_values(pairs_table.__getitem__, 8, NO_GROUPS)
+    print(f"{len(set(unlucky))} different coalitions, singles and pairs only: largest error {(unlucky_credits - pairs_shapley).abs().max():.2f}")
 
 # %%
 
@@ -546,9 +581,9 @@ if MAIN:
     errors = study["as it is"]["kernel + partner"]
     spent = [budget + 2 for budget in budgets]  # the empty and the full prompt are measured too
     half = 1.96 * errors.std(1) / len(seeds) ** 0.5
-    ax.errorbar(spent, errors.mean(1), yerr=half, color=utils.GAINS, marker="s", capsize=2, linewidth=2, label="KernelSHAP (kernel + partner)")
-    ax.plot([spent[-1], 256], [errors.mean(1)[-1], (kernel_fit - shapley).abs().max()], color=utils.GAINS, linewidth=2, linestyle=":")
-    ax.scatter([256], [(kernel_fit - shapley).abs().max()], color=utils.GAINS, marker="*", s=220, zorder=3, label="KernelSHAP, all coalitions")
+    ax.errorbar(spent, errors.mean(1), yerr=half, color=utils.GAINS, marker="s", capsize=2, linewidth=2, label="KernelSHAP, sampled (kernel + partner)")
+    exhaustive = (kernel_fit - shapley).abs().max()
+    ax.scatter([256], [exhaustive], facecolor="white", edgecolor=utils.GAINS, marker="*", s=240, zorder=3, label="no sampling: every coalition once")
     groupings = {
         "two phrases": PHRASES,
         "four phrases": [(0, 1), (2, 3), (4,), (5, 6, 7)],
@@ -631,6 +666,8 @@ if MAIN:
         counted = CountedScore(gpt2_score)
         owen_values(counted, 8, groups)
         q3_values[letter] = counted.calls
+    counted = CountedScore(gpt2_score)
+    owen_values(counted, 8, [(0, 1, 2, 3), (4,), (5,), (6,), (7,)])
     
     
     rng = random.Random(0)
@@ -650,7 +687,7 @@ if MAIN:
     seven_couples = error_with_couples([frozenset({word}) for word in range(7)])
     halves = [coalition for coalition in interior if 0 in coalition]  # one of each couple
     six_couples = min(error_with_couples(rng.sample(halves, 6)) for _ in range(500))
-    q4_value = 14 if seven_couples < 1e-9 < six_couples else None
+    q4_value = 2 * min(couples for couples, error in {6: six_couples, 7: seven_couples}.items() if error < 1e-9)
     
     TOWER = ("The", "Eiffel", "Tower", "is", "in", "the", "city")
     tower_scan = boundary_scan(log_prob_of(TOWER, " Paris"), 7)
@@ -663,7 +700,7 @@ if MAIN:
     print(f"Q2: credit of 'Statue' is negative in {q2_value} of 9 rows")
     for name, credit in zip(utils.boundary_names(VISIT), visit_scan[:, 3].tolist()):
         print(f"      {name:<16} {credit:+.2f}")
-    print("Q3: model calls", q3_values)
+    print("Q3: model calls", q3_values, "and with one group of four and four single words", counted.calls)
     print(f"Q4: largest error on six games with 7 couples (14 coalitions) {seven_couples:.0e}; best of 500 choices of 6 couples {six_couples:.2f}")
     row = int(tower_change.max(1).values.argmax())
     print(f"Q5: largest change {q5_value:.2f}, in the row '{utils.boundary_names(TOWER)[row]}'; Statue of Liberty {base_max:.2f}")

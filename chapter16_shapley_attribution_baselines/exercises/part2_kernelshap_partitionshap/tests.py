@@ -61,6 +61,15 @@ def _reference_fit(num_players: int, coalitions, targets, row_weights, total: fl
     return np.append(others, total - others.sum())
 
 
+def _smallest_fit(num_players: int, coalitions, targets, row_weights, total: float) -> np.ndarray:
+    """The same fit, and the smallest credits if several fit equally well: an equal split plus a change that adds up to 0."""
+    masks = np.array([[float(player in c) for player in range(num_players)] for c in coalitions])
+    root = np.sqrt(np.asarray(row_weights, dtype=float))
+    equal, center = np.full(num_players, total / num_players), np.eye(num_players) - 1 / num_players
+    left, right = (masks @ center) * root[:, None], (np.asarray(targets, dtype=float) - masks @ equal) * root
+    return equal + center @ np.linalg.lstsq(left, right, rcond=1e-10)[0]
+
+
 def _check(actual, expected, what: str, atol: float = 1e-6) -> None:
     actual, expected = t.as_tensor(actual, dtype=t.float64), t.as_tensor(expected, dtype=t.float64)
     assert actual.shape == expected.shape, f"{what}: expected shape {tuple(expected.shape)}, got {tuple(actual.shape)}."
@@ -126,6 +135,19 @@ def test_owen_values(owen_values: Callable):
         f"With groups (0, 1, 2) and (3, 4, 5) the players only ever meet 28 different coalitions, and `score` was asked for "
         f"{len(asked)}. Ask only for the ones a player can really meet: that's what makes grouping cheap."
     )
+    # Eight players have 40,320 orders, but only 128 contexts each: 2,048 questions if you ask for both sides every time.
+    questions = 0
+
+    def patient_score(coalition):
+        nonlocal questions
+        questions += 1
+        assert questions <= 10_000, (
+            "For eight players in one group, `score` was asked more than 10,000 times. Don't go through the arrival orders one by "
+            "one: go through the coalitions a player can meet, and weight each by how often it meets them."
+        )
+        return float(len(coalition))
+
+    _check(owen_values(patient_score, 8, [tuple(range(8))]), [1.0] * 8, "Eight players who each add 1")
     for wrong in ([(0, 1), (1, 2, 3)], [(0, 1), (3,)], [(0, 1), (2, 3, 4)]):
         assert _raises(owen_values, values.__getitem__, 4, wrong), (
             f"{wrong} doesn't put each of the players 0 to 3 in exactly one group: raise a ValueError."
@@ -266,6 +288,17 @@ def test_weight_sweep(weight_sweep: Callable):
             expected.append(np.abs(fit - exact).max())
         actual = weight_sweep(values.__getitem__, num_players, exponents)
         _check(actual, expected, f"Largest error for the exponents {exponents}, {label}")
+    # Five players have only two different kernel weights (sizes 1 and 4, 2 and 3). Eight players have four.
+    dividends = {frozenset({0}): 1.0, frozenset({1, 2, 3}): 6.0, frozenset({0, 3, 4, 5}): -8.0, frozenset({2, 4, 5, 6, 7}): 10.0}
+    game, rows = _game(8, dividends, empty=1.0), _subsets(range(8))[1:-1]
+    exact = np.array([sum(value / len(term) for term, value in dividends.items() if player in term) for player in range(8)])
+    expected = []
+    for exponent in (0.0, 1.0, 2.0):
+        weights = [_kernel(len(c), 8) ** exponent for c in rows]
+        fit = _reference_fit(8, rows, [game[c] - 1.0 for c in rows], weights, game[frozenset(range(8))] - 1.0)
+        expected.append(np.abs(fit - exact).max())
+    actual = weight_sweep(game.__getitem__, 8, [0.0, 1.0, 2.0])
+    _check(actual, expected, "Eight players with interactions of three, four and five, exponents 0, 1 and 2")
     print("All tests in `test_weight_sweep` passed!")
 
 
@@ -300,6 +333,12 @@ def test_draw_coalitions(draw_coalitions: Callable):
                 assert all(here[c] == here[everyone - c] for c in here), (
                     f"{how}: every drawn coalition brings its partner, everyone outside it, as often as it is drawn itself."
                 )
+        else:
+            balanced = sum(all(here[c] == here[everyone - c] for c in here) for here in map(Counter, samples))
+            assert balanced < 40, (
+                f"{how}: in {balanced} of 400 samples every coalition comes with its partner. Without `with_partner`, draw each "
+                "coalition on its own."
+            )
         assert len({frozenset(sample) for sample in samples}) > 100, f"{how}: different seeds should give different samples."
         assert samples[0] == list(draw_coalitions(5, 12, by_kernel=by_kernel, with_partner=with_partner, seed=0)), (
             f"{how}: the same seed should give the same sample."
@@ -338,10 +377,10 @@ STUDY_RECIPES = {  # by_kernel, with_partner, kernel weights in the fit
 }
 
 
-def test_sampling_study(sampling_study: Callable):
+def test_sampling_study(sampling_study: Callable, draw_coalitions: Callable):
     dividends = {frozenset({0, 1}): 3.0, frozenset({2, 4}): -2.0, frozenset({0}): 1.0, frozenset({0, 1, 2}): 9.0, frozenset({1, 2, 3, 4}): -9.0}
     pairs = {c: v for c, v in dividends.items() if len(c) < 3}
-    budgets, seeds = [16, 28], range(60)
+    budgets, seeds = [16, 28], [3, 11, 3, 40, 7]
     result = sampling_study(_game(5, dividends, empty=2.0).__getitem__, 5, budgets, seeds)
     assert list(result) == STUDY_GAMES, f"Expected the games {STUDY_GAMES}, got {list(result)}."
     for name, terms in zip(STUDY_GAMES, (dividends, pairs), strict=True):
@@ -352,23 +391,19 @@ def test_sampling_study(sampling_study: Callable):
         for recipe, (by_kernel, with_partner, kernel_rows) in STUDY_RECIPES.items():
             errors = t.as_tensor(result[name][recipe], dtype=t.float64)
             what = f"{name!r}, {recipe!r}"
-            assert tuple(errors.shape) == (2, 60), f"{what}: expected one error per budget and seed, shape (2, 60), got {tuple(errors.shape)}."
+            assert tuple(errors.shape) == (2, 5), f"{what}: expected one error per budget and seed, shape (2, 5), got {tuple(errors.shape)}."
             assert (errors >= 0).all(), f"{what}: an error is the largest *absolute* difference, so it can't be negative."
-            rng, reference = np.random.default_rng(1), []
-            for budget in budgets:
-                for _ in range(120):
-                    rows = _reference_draws(5, budget, by_kernel, with_partner, rng)
+            # Your own sampler gives the rows, and an independent fit says what the error of each sample should be.
+            for b, budget in enumerate(budgets):
+                for s, seed in enumerate(seeds):
+                    rows = draw_coalitions(5, budget, by_kernel=by_kernel, with_partner=with_partner, seed=seed)
                     weights = [_kernel(len(c), 5) if kernel_rows else 1.0 for c in rows]
-                    fit = _reference_fit(5, rows, [table[c] - empty for c in rows], weights, full - empty)
-                    reference.append(np.abs(fit - exact).max())
-            expected = np.array(reference).reshape(2, 120).mean(1)
-            for budget, mine, theirs in zip(budgets, errors.mean(1).tolist(), expected, strict=True):
-                assert abs(mine - theirs) <= 0.3 * theirs + 1e-6, (
-                    f"{what}, budget {budget}: your mean error is {mine:.3f}, and an independent version gets about {theirs:.3f}. "
-                    "Check the row weights that go with these draws, and that errors are measured against this game's own Shapley values."
-                )
-            if theirs > 1e-6:
-                assert errors.std(1).min() > 1e-6, f"{what}: the errors should differ between seeds."
+                    fit = _smallest_fit(5, rows, [table[c] - empty for c in rows], weights, full - empty)
+                    expected = np.abs(fit - exact).max()
+                    assert abs(float(errors[b, s]) - expected) < 1e-6, (
+                        f"{what}, budget {budget}, seed {seed}: your error is {float(errors[b, s]):.4f}, expected {expected:.4f}. "
+                        f"This recipe draws with by_kernel={by_kernel}, with_partner={with_partner} and this very seed, gives each row "
+                        f"{'the kernel as its weight' if kernel_rows else 'the same weight'}, and is compared with this game's own "
+                        "Shapley values."
+                    )
     print("All tests in `test_sampling_study` passed!")
-
-

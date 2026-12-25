@@ -102,7 +102,7 @@ def plot_boundary_maps(
 def plot_sampling_study(
     study: Mapping[str, Mapping[str, t.Tensor]], budgets: Sequence[int], titles: Mapping[str, str], num_interior: int
 ) -> plt.Figure:
-    """Mean error against the number of model calls, one panel per game, one line per recipe (bars: 95% interval)."""
+    """Mean error at equal numbers of model evaluations (not equal runtime), one panel per game, one line per recipe (bars: 95% interval)."""
     fig, axes = plt.subplots(1, len(study), figsize=(12.8, 4.5), squeeze=False)
     for ax, (game, recipes) in zip(axes[0], study.items()):
         for offset, (recipe, errors) in enumerate(recipes.items()):
@@ -114,7 +114,7 @@ def plot_sampling_study(
         ax.set_xscale("log", base=2)
         ax.set_xticks(budgets, budgets)
         ax.minorticks_off()
-        ax.set_xlabel(f"different coalitions measured (all: {num_interior})")
+        ax.set_xlabel(f"model evaluations: different coalitions measured (all: {num_interior})")
         ax.set_title(titles[game])
     axes[0, 0].set_ylabel("largest error of any word's credit (mean over samples)")
     axes[0, 0].legend(frameon=False, fontsize=9)

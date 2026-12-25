@@ -36,9 +36,15 @@ def test_every_lesson_test_has_a_function_here():
     assert names == set(FUNCTIONS)
 
 
+def run_lesson_test(name, function):
+    """The lesson's own test. The sampling study's test also gets the sampler that the study draws with."""
+    sampler = [sol.draw_coalitions] if name == "sampling_study" else []
+    getattr(lesson_tests, "test_" + name)(function, *sampler)
+
+
 @pytest.mark.parametrize("name", FUNCTIONS)
 def test_reference_solution_passes(name):
-    getattr(lesson_tests, "test_" + name)(getattr(sol, name))
+    run_lesson_test(name, getattr(sol, name))
 
 
 def full(n):
@@ -142,6 +148,20 @@ def _isolated_blocks(score, num_players, groups):
         inside = {c: score(frozenset(group[i] for i in c)) for c in sol.all_coalitions(len(group))}
         credits[list(group)] = sol.owen_values(inside.__getitem__, len(group), [tuple(range(len(group)))])
     return credits
+
+
+def _orders_one_by_one(score, num_players, groups):
+    """The slow way: list every allowed order."""
+    if sorted(p for g in groups for p in g) != list(range(num_players)):
+        raise ValueError
+    credits, count = t.zeros(num_players, dtype=t.float64), 0
+    for group_order in itertools.permutations(groups):
+        for blocks in itertools.product(*(itertools.permutations(g) for g in group_order)):
+            present, count = frozenset(), count + 1
+            for player in itertools.chain.from_iterable(blocks):
+                credits[player] += score(present | {player}) - score(present)
+                present = present | {player}
+    return credits / count
 
 
 def _rule(share):
@@ -260,6 +280,23 @@ def _sweep(measure=lambda gap: gap.abs().max(), power=lambda w, a: w**a):
     return weight_sweep
 
 
+def _always_with_partner(num_players, budget, by_kernel, with_partner, seed):
+    sol.draw_coalitions(num_players, budget, by_kernel, with_partner, seed)  # keeps the ValueError
+    return sol.draw_coalitions(num_players, budget + budget % 2, by_kernel, True, seed)
+
+
+def _one_middle_weight(score, num_players, exponents):
+    """Sizes 1 and n - 1 get the right weight, and all sizes in between the weight of size 2."""
+
+    def weight(size):
+        return sol.shapley_kernel(1 if size in (1, num_players - 1) else 2, num_players)
+
+    exact = sol.owen_values(score, num_players, [tuple(range(num_players))])
+    rows = interior(num_players)
+    fits = [sol.kernelshap(score, num_players, rows, [weight(len(c)) ** a for c in rows]) for a in exponents]
+    return t.stack([(fit - exact).abs().max() for fit in fits])
+
+
 def _without_replacement(num_players, budget, by_kernel, with_partner, seed):
     drawn = list(dict.fromkeys(sol.draw_coalitions(num_players, budget, by_kernel, with_partner, seed)))
     return drawn
@@ -298,7 +335,9 @@ def _raises_nothing(num_players, budget, by_kernel, with_partner, seed):
         return []
 
 
-def _study(change=None, weights=None, exact_of=None, pairs_from=None, seeds_used=None, partner=None):
+def _study(
+    change=None, weights=None, exact_of=None, pairs_from=None, seeds_used=None, partner=None, kernel=None, by_position=False
+):
     """The correct sampling study with one ingredient replaced."""
     recipes = {
         "uniform draws": (False, False, True),
@@ -320,10 +359,11 @@ def _study(change=None, weights=None, exact_of=None, pairs_from=None, seeds_used
             exact = sol.owen_values(source.__getitem__, num_players, [tuple(range(num_players))])
             study[game] = {}
             for recipe, (by_kernel, with_partner, kernel_rows) in recipes.items():
+                by_kernel = kernel(recipe, by_kernel) if kernel else by_kernel
                 kernel_rows = weights(recipe, kernel_rows) if weights else kernel_rows
                 errors = t.zeros(len(budgets), len(seeds), dtype=t.float64)
                 for (b, budget), (s, seed) in itertools.product(enumerate(budgets), enumerate(seeds)):
-                    seed = seeds_used(seed) if seeds_used else seed
+                    seed = s if by_position else seeds_used(seed) if seeds_used else seed
                     with_it = partner(with_partner) if partner else with_partner
                     sample = sol.draw_coalitions(num_players, budget, by_kernel, with_it, seed)
                     row_weights = [sol.shapley_kernel(len(c), num_players) if kernel_rows else 1.0 for c in sample]
@@ -358,6 +398,7 @@ WRONG = {
         "groups scored alone": _isolated_blocks,
         "accepts any groups": _no_validation,
         "measures every coalition": _measures_everything,
+        "lists every order": _orders_one_by_one,
     },
     "boundary_scan": {
         "one row for all": lambda score, n: sol.boundary_scan(score, n)[:1].expand(n, n),
@@ -434,12 +475,14 @@ WRONG = {
         "average error": _sweep(measure=lambda gap: gap.abs().mean()),
         "signed error": _sweep(measure=lambda gap: gap.max()),
         "first player only": _sweep(measure=lambda gap: gap[0].abs()),
+        "one weight for all middle sizes": _one_middle_weight,
     },
     "draw_coalitions": {
         "always uniform": lambda n, budget, by_kernel, with_partner, seed: sol.draw_coalitions(n, budget, False, with_partner, seed),
         "always by the kernel": lambda n, budget, by_kernel, with_partner, seed: sol.draw_coalitions(
             n, budget, True, with_partner, seed
         ),
+        "always brings the partner": _always_with_partner,
         "forgets the partners": lambda n, budget, by_kernel, with_partner, seed: sol.draw_coalitions(
             n, budget + with_partner * (budget % 2) * 100, by_kernel, False, seed
         ),
@@ -460,6 +503,11 @@ WRONG = {
         "the control removes scores": _study(pairs_from=_no_large_scores),
         "the control is the game itself": _study(pairs_from=dict),
         "no recipe has partners": _study(partner=lambda with_partner: False),
+        "counts the seeds instead of using them": _study(by_position=True),
+        "uniform draws with kernel weights as kernel + partner": _study(
+            kernel=lambda recipe, by_kernel: by_kernel and recipe != "kernel + partner",
+            weights=lambda recipe, kernel_rows: kernel_rows or recipe == "kernel + partner",
+        ),
     },
 }
 
@@ -467,24 +515,28 @@ WRONG = {
 @pytest.mark.parametrize("name,label", [(name, label) for name, variants in WRONG.items() for label in variants])
 def test_wrong_answer_is_rejected(name, label):
     with pytest.raises(AssertionError):
-        getattr(lesson_tests, "test_" + name)(WRONG[name][label])
+        run_lesson_test(name, WRONG[name][label])
 
 
 # ---- correct answers that look different from ours ------------------------------------------------
 
 
-def _orders_one_by_one(score, num_players, groups):
-    """The slow way: list every allowed order."""
+def _contexts_with_combinations(score, num_players, groups):
+    """The same contexts as ours, listed with itertools and weighted by binomial coefficients."""
     if sorted(p for g in groups for p in g) != list(range(num_players)):
         raise ValueError
-    credits, count = t.zeros(num_players, dtype=t.float64), 0
-    for group_order in itertools.permutations(groups):
-        for blocks in itertools.product(*(itertools.permutations(g) for g in group_order)):
-            present, count = frozenset(), count + 1
-            for player in itertools.chain.from_iterable(blocks):
-                credits[player] += score(present | {player}) - score(present)
-                present = present | {player}
-    return credits / count
+    credits = t.zeros(num_players, dtype=t.float64)
+    for player in range(num_players):
+        home = next(g for g in groups if player in g)
+        others, mates = [g for g in groups if g != home], [p for p in home if p != player]
+        for i in range(len(others) + 1):
+            for blocks in itertools.combinations(others, i):
+                for j in range(len(mates) + 1):
+                    for chosen in itertools.combinations(mates, j):
+                        present = frozenset(chosen).union(*blocks)
+                        share = len(groups) * math.comb(len(others), i) * len(home) * math.comb(len(mates), j)
+                        credits[player] += (score(present | {player}) - score(present)) / share
+    return credits
 
 
 def _rule_player_by_player(num_players, dividends, groups):
@@ -522,7 +574,7 @@ def _draws_with_multinomial(num_players, budget, by_kernel, with_partner, seed):
 
 
 ALTERNATIVES = {
-    "owen_values": _orders_one_by_one,
+    "owen_values": _contexts_with_combinations,
     "owen_from_dividends": _rule_player_by_player,
     "fit_credits": _substituted_fit,
     "draw_coalitions": _draws_with_multinomial,
@@ -536,13 +588,13 @@ def test_correct_alternative_passes(name):
 
 @pytest.mark.parametrize("shift", [0, 1000, 2000])
 def test_the_study_accepts_another_correct_sampler(monkeypatch, shift):
-    """The learner's own random numbers differ from ours, and the study's test has to live with that."""
+    """The learner's own random numbers differ from ours, and the study's test works with their sampler."""
 
     def draw(num_players, budget, by_kernel, with_partner, seed):
         return _draws_with_multinomial(num_players, budget, by_kernel, with_partner, seed + shift)
 
     monkeypatch.setattr(sol, "draw_coalitions", draw)
-    lesson_tests.test_sampling_study(sol.sampling_study)
+    run_lesson_test("sampling_study", sol.sampling_study)
 
 
 # ---- the cheapest shortcut past the signature figure -----------------------------------------------
@@ -605,11 +657,45 @@ def test_a_repeated_coalition_costs_no_call():
     assert counted.calls == 22 < len(sample) + 2 and max(Counter(sample).values()) > 1
 
 
-@pytest.mark.parametrize("groups,calls", [([(0, 1, 2, 3), (4, 5, 6, 7)], 60), ([(0, 1), (2, 3), (4, 5), (6, 7)], 80), ([(0,), tuple(range(1, 8))], 256)])
-def test_the_largest_group_decides_the_price(groups, calls):
+PRICES = [
+    ([(0, 1, 2, 3), (4, 5, 6, 7)], 60),
+    ([(0, 1), (2, 3), (4, 5), (6, 7)], 80),
+    ([(0, 1), (2, 3, 4, 5, 6, 7)], 132),
+    ([(0,), tuple(range(1, 8))], 256),
+    ([(0, 1, 2, 3), (4,), (5,), (6,), (7,)], 256),  # the largest group alone doesn't set the price
+]
+
+
+@pytest.mark.parametrize("groups,calls", PRICES)
+def test_the_price_depends_on_the_size_and_the_number_of_groups(groups, calls):
     counted = sol.CountedScore(lambda c: 0.0)
     sol.owen_values(counted, 8, groups)
     assert counted.calls == calls
+
+
+def test_partners_are_exact_only_if_the_sample_pins_down_all_credits():
+    generator = t.Generator().manual_seed(0)
+    terms = [c for c in sol.all_coalitions(8) if 0 < len(c) < 3]
+    dividends = dict(zip(terms, t.randn(len(terms), generator=generator, dtype=t.float64).tolist()))
+    score = sol.game_from_dividends(8, dividends).__getitem__
+    exact = sol.owen_values(score, 8, [tuple(range(8))])
+    for seed, unlucky in ((0, False), (685, True)):
+        sample = sol.draw_coalitions(8, 32, by_kernel=True, with_partner=True, seed=seed)
+        masks = t.tensor([[float(p in c) for p in range(8)] for c in sample], dtype=t.float64)
+        directions = masks @ (t.eye(8, dtype=t.float64) - 1 / 8)  # changes of the credits that keep their sum
+        error = (sol.kernelshap(score, 8, sample, [1.0] * len(sample)) - exact).abs().max()
+        assert (int(t.linalg.matrix_rank(directions)) < 7) == unlucky and (error > 1e-3) == unlucky
+
+
+def test_seeing_every_coalition_is_not_yet_exact():
+    """Drawn rows keep their random counts, so full coverage leaves an error that the fit without sampling doesn't have."""
+    dividends = {frozenset({0}): 1.0, frozenset({1, 2, 3}): 6.0, frozenset({0, 2, 3, 4}): -8.0}
+    score = sol.game_from_dividends(5, dividends).__getitem__
+    exact, rows = sol.owen_values(score, 5, [tuple(range(5))]), interior(5)
+    sample = sol.draw_coalitions(5, len(rows), by_kernel=True, with_partner=True, seed=0)
+    assert set(sample) == set(rows)
+    assert (sol.kernelshap(score, 5, sample, [1.0] * len(sample)) - exact).abs().max() > 1e-2
+    assert (sol.kernelshap(score, 5, rows, [sol.shapley_kernel(len(c), 5) for c in rows]) - exact).abs().max() < 1e-9
 
 
 def test_float32_default_and_thread_count_do_not_matter():
