@@ -61,15 +61,15 @@ Nothing about language helps here. The only way to know what follows the second 
 
 You'll find out which one it is, and then look for the mechanism inside the released 130M-parameter model.
 
-What makes this possible is the main theorem of the [Mamba-2 paper](https://arxiv.org/abs/2405.21060) (Dao & Gu, 2024), **state-space duality**: the layer's recurrence is *also* a masked attention matrix, and you can compute it in whichever form suits you.
+What lets us find out is the main theorem of the [Mamba-2 paper](https://arxiv.org/abs/2405.21060) (Dao & Gu, 2024), **state-space duality**: the layer's recurrence is *also* a masked attention matrix, and you can compute it in whichever form suits you.
 The authors used this to make training fast. We'll use it to look inside: the recurrent form is how the model runs, and the matrix form is how you can see, edit and break what it does.
 
 In this section you will:
 
-- test whether a recurrent model can copy, and erase one position inside one layer to see what comes back later;
+- test whether a recurrent model can copy, then erase one position inside one layer and follow the effect;
 - derive the matrix behind the recurrence, and write the same operator as a recurrence, a matrix and a chunked scan that mixes the two;
 - build the Mamba-2 layer and its one-token cache, load the released weights, and draw the matrices of the real layers;
-- write a detector for what you see, predict the response to a single write (the signature result), and then try to break your explanation with knock-outs and a one-step edit;
+- write a detector for what you see, predict the response to a single write, and then try to break your explanation with knock-outs and an edit of the keys;
 - separate two explanations of why the memory ends, with an experiment you design first.
 
 **Prerequisites:** [1.1] Transformers from Scratch and [5.3] Mamba from Scratch.
@@ -86,7 +86,7 @@ r'''
 
 ### 1️⃣ Forty tokens, twice
 
-You give the released model a sequence it has never seen, twice in a row, and look at what it predicts. Then you erase one position inside one layer and listen for what happens later.
+You give the released model a sequence it has never seen, twice in a row, and look at what it predicts. Then you erase one position inside one layer and follow the effect.
 
 > ##### Learning Objectives
 >
@@ -973,6 +973,8 @@ r'''
 # ! TAGS: []
 
 r'''
+Can a real layer keep a value silent and then bring it back? To look, we need its real $B$, $C$ and fades. So in this part you build the layer that computes them, load the released weights into it, and draw its matrices.
+
 The scan needs values, fades, keys and queries. The rest of the layer is what produces them from the input, and what turns the scan's output back into something to add to the residual stream.
 
 1. One linear map takes the 768-dimensional input to `gate` (1,536 numbers), `xBC` (1,536 for the values, then 128 for `B`, then 128 for `C`) and one raw step size per head (24).
@@ -1710,9 +1712,79 @@ r'''
 
 A diagonal in a heatmap can be there without being used. The test is to remove it and look at the model's output. In this exercise you write the whole experiment, including the control.
 
-First, `remove_diagonal(matrix, offset, first_reader)` returns a copy of `[batch, heads, seq, seq]` matrices in which every entry `offset` positions back from a reader is zero, for readers from `first_reader` on. Nothing else changes.
+First, the edit. `remove_diagonal(matrix, offset, first_reader)` returns a copy of `[batch, heads, seq, seq]` matrices in which every entry `offset` positions back from a reader is zero, for readers from `first_reader` on. Nothing else changes.
+'''
 
-Then `knockout_study(model, tokens, period, layers)`. For each layer in `layers`, **one layer at a time**:
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def remove_diagonal(matrix: Tensor, offset: int, first_reader: int) -> Tensor:
+    """Zero the entries `offset` positions back from every reader from `first_reader` on."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    edited = matrix.clone()
+    readers = t.arange(first_reader, matrix.shape[-1])
+    edited[..., readers, readers - offset] = 0
+    return edited
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_remove_diagonal(remove_diagonal)
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+Before any averages, look at one sequence. We take the diagonal out of layer 4, in all 24 heads and only for readers in the second copy. The other 23 layers are untouched.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+one_sequence = evaluation["tokens"][:1]
+without_layer_4 = model(one_sequence, edit_matrix={4: lambda matrix: remove_diagonal(matrix, PERIOD - 1, PERIOD)})
+raw_curves = {
+    "untouched": evaluation["log_probs"][0, -PERIOD:],
+    "layer 4 without its second diagonal": next_token_log_probs(without_layer_4, one_sequence)[0, -PERIOD:],
+}
+utils.plot_second_copy(raw_curves, "one sequence")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/one_knockout.png" width="850">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+**What do you notice?** Is every token hurt by the same amount?
+
+<details>
+<summary>Answer</summary>
+
+@@ONEKNOCK@@
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+Now the full comparison. Write `knockout_study(model, tokens, period, layers)`. For each layer in `layers`, **one layer at a time**:
 
 - `"diagonal"`: remove the diagonal `period - 1` back, for readers in the second copy, in all heads of that layer;
 - `"control"`: remove the diagonal `period - 4` back instead. It has the same number of entries, in the same rows, three steps to the side.
@@ -1730,19 +1802,6 @@ def copy_score(logits: Tensor, tokens: Tensor, start: int) -> Tensor:
     """Mean log-prob of the second copy, per sequence. `start` is its first position; we skip the first few tokens, where
     the model can't know yet that a repeat has begun."""
     return next_token_log_probs(logits, tokens)[:, start + 4 :].mean(dim=1)
-
-
-def remove_diagonal(matrix: Tensor, offset: int, first_reader: int) -> Tensor:
-    """Zero the entries `offset` positions back from every reader from `first_reader` on."""
-    # EXERCISE
-    # raise NotImplementedError()
-    # END EXERCISE
-    # SOLUTION
-    edited = matrix.clone()
-    readers = t.arange(first_reader, matrix.shape[-1])
-    edited[..., readers, readers - offset] = 0
-    return edited
-    # END SOLUTION
 
 
 def knockout_study(model: Mamba2LM, tokens: Tensor, period: int, layers: Sequence[int]) -> dict[str, Tensor]:
@@ -1767,7 +1826,6 @@ def knockout_study(model: Mamba2LM, tokens: Tensor, period: int, layers: Sequenc
 
 # HIDE
 if MAIN:
-    tests.test_remove_diagonal(remove_diagonal)
     tests.test_knockout_study(knockout_study, Mamba2LM, Mamba2Config)
 # END HIDE
 
@@ -1880,6 +1938,8 @@ if MAIN:
 
 r'''
 **Make a prediction first:** the sequence is `... A B C D E ...`, and later `... A B C D E ...` again. The model has just read the second `B`, and normally says `C`. Now we shift the keys by one in the layers your detector found. Follow the query of the second `B`: which position does it match now, and which token's value does it bring back? Write down what the model will say, before you run it.
+
+Two controls run next to it: the diagonal three steps to the side, and the same shift of the keys in all the *other* layers, the ones your detector did not pick.
 '''
 
 # ! CELL TYPE: code
@@ -1900,13 +1960,14 @@ candidates = {
     "intact": edited_candidates([]),
     "control\ndiagonal\nremoved": edited_candidates(MATCHING, edit_matrix=lambda m: remove_diagonal(m, PERIOD - 4, PERIOD)),
     "diagonal\nremoved": edited_candidates(MATCHING, edit_matrix=lambda m: remove_diagonal(m, PERIOD - 1, PERIOD)),
-    "keys shifted\nby one": edited_candidates(MATCHING, edit_inputs=lambda inputs: shift_keys(inputs, 1)),
+    "keys shifted,\nother layers": edited_candidates(OTHERS, edit_inputs=lambda inputs: shift_keys(inputs, 1)),
+    "keys\nshifted": edited_candidates(MATCHING, edit_inputs=lambda inputs: shift_keys(inputs, 1)),
 }
 print("mean log-prob of the token k positions after the one just read")
 print(f"{'':>26s}" + "".join(f"  k = {step}  " for step in STEPS))
 for name, values in candidates.items():
     print(f"{name.replace(chr(10), ' '):>26s}" + "".join(f"{value:8.2f} " for value in values.mean(0)))
-shifted = candidates["keys shifted\nby one"]
+shifted = candidates["keys\nshifted"]
 print("keys shifted, k = 2 minus k = 1: {:+.2f} (95% interval {:+.2f} to {:+.2f})".format(*utils.bootstrap_interval(shifted[:, 2] - shifted[:, 1])))
 
 # ! CELL TYPE: markdown
@@ -1974,16 +2035,16 @@ r'''
 # ! TAGS: []
 
 r'''
-### Try it yourself - shift further, or somewhere else
+### Try it yourself - shift further, or in one layer only
 
-`TRY_BY` can be 1, 2 or 3 (try to predict the winner each time). For `TRY_LAYERS`, try `OTHERS` (the layers your detector did not pick), or a single layer such as `[4]`.
+`TRY_BY` can be 1, 2 or 3. Predict which `k` wins each time. For `TRY_LAYERS`, try a single layer such as `[4]`: is one layer enough to send the model to the wrong token?
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: [main]
 
-TRY_BY, TRY_LAYERS = 1, OTHERS
+TRY_BY, TRY_LAYERS = 2, MATCHING
 tried = edited_candidates(TRY_LAYERS, edit_inputs=lambda inputs: shift_keys(inputs, TRY_BY)).mean(0)
 print(f"keys shifted by {TRY_BY} in layers {TRY_LAYERS}")
 print("   ".join(f"k = {step}: {value:.2f}" for step, value in zip(STEPS, tried)))
@@ -2027,27 +2088,69 @@ r'''
 r'''
 A Transformer's list of past tokens has no limit except its context window. The state you've been editing has a fixed size, so at some point copying must fail. When, and why?
 
-Let's first find where it fails. We keep the forty tokens and put a filler between the two copies. One filler is random tokens. The other is a single token (` the`) repeated over and over, so the second copy is exactly as far away, but almost nothing happens in between.
+Let's first find where it fails. We keep the forty tokens and put a filler of 320 tokens between the two copies. One filler is random tokens. The other is a single token repeated 320 times, so the second copy is exactly as far away, but almost nothing happens in between.
+
+**Make a prediction first:** will the model still copy after 320 random tokens? And after 320 times the same token?
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: [main]
 
-def with_gap(first_copy: Tensor, filler: Tensor) -> Tensor:
-    return t.cat([first_copy, filler, first_copy], dim=1)
-
-
-GAPS = [0, 80, 160, 320]
 gap_generator = t.Generator().manual_seed(3)
 first_copy = t.randint(100, 50_000, (4, PERIOD), generator=gap_generator)
-random_filler = t.randint(100, 50_000, (4, max(GAPS)), generator=gap_generator)
+random_filler = t.randint(100, 50_000, (4, 320), generator=gap_generator)
 fillers = {"random tokens": random_filler, "one token, repeated": t.full_like(random_filler, 253)}
-by_filler = {name: [] for name in fillers}
-for name, filler in fillers.items():
-    for gap in GAPS:
-        gap_tokens = with_gap(first_copy, filler[:, :gap])
-        by_filler[name].append(copy_score(model(gap_tokens), gap_tokens, PERIOD + gap))
+
+
+def second_copy_log_probs(filler: Tensor) -> Tensor:
+    """Per-token log-probs of the second copy, after `filler`: [n_seqs, period]."""
+    gap_tokens = t.cat([first_copy, filler, first_copy], dim=1)
+    return next_token_log_probs(model(gap_tokens), gap_tokens)[:, -PERIOD:]
+
+
+at_320 = {name: second_copy_log_probs(filler) for name, filler in fillers.items()}
+utils.plot_second_copy({name: curves[0] for name, curves in at_320.items()}, "one sequence, 320 tokens of filler between the copies")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/one_gap.png" width="850">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+**What do you notice?** Does the memory fade evenly, or does it lose some tokens and keep others?
+
+<details>
+<summary>Answer</summary>
+
+@@ONEGAP@@
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+Now the averages, for four sequences and four distances:
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+GAPS = [0, 80, 160, 320]
+by_filler = {
+    name: [(at_320[name] if gap == 320 else second_copy_log_probs(filler[:, :gap]))[:, 5:].mean(dim=1) for gap in GAPS]
+    for name, filler in fillers.items()
+}
 print(f"{'gap':>22s}" + "".join(f"{gap:>8d}" for gap in GAPS))
 for name, rows in by_filler.items():
     print(f"{name:>22s}" + "".join(f"{row.mean():8.2f}" for row in rows))
@@ -2069,32 +2172,37 @@ r'''
 # ! TAGS: []
 
 r'''
-Distance alone is not the problem. Something about the random filler is. Here are two explanations:
+Distance alone is not the problem: something about the random filler is. Here are two explanations:
 
 - **Forgetting.** Every token fades the state. After enough random tokens, the first copy has faded away.
 - **Crowding.** Every token also writes. The keys have only 128 dimensions, so 320 random tokens can't all have keys that are perpendicular to the first copy's. A query that looks for one page now gets a bit of everything.
 
-You might think the figure has already decided for crowding, since both fillers have the same length. It hasn't. The fade depends on the token, too:
+You might think the table has already decided for crowding, since both fillers have the same length. It hasn't. The step size $\Delta$ sets both how much a token fades the state and how much it writes, and the model chooses it token by token:
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: [main]
 
-def surviving_fraction(filler: Tensor) -> Tensor:
-    """What the fades of the filler leave of the first copy, for the 12 longest-lived heads of each matching layer."""
-    gap_tokens = with_gap(first_copy, filler)
-    rows = []
+def step_sizes_and_survival(filler: Tensor) -> tuple[list[float], float]:
+    """In the matching layers: the mean step size in the first copy, filler and second copy (without the first five tokens of
+    each), and how much of the first copy the filler's fades leave, in the 12 slowest-fading heads of each layer."""
+    gap_tokens = t.cat([first_copy, filler, first_copy], dim=1)
+    steps, survival = [], []
     for layer, hidden in enumerate(model.residuals(gap_tokens)):
         if layer in MATCHING:
             block = model.backbone.layers[layer]
-            fades = block.mixer.scan_inputs(block.norm(hidden)).log_decay[:, PERIOD:-PERIOD]
-            rows.append(fades.sum(dim=1).exp().mean(dim=0).topk(12).values)
-    return t.stack(rows)
+            inputs = block.mixer.scan_inputs(block.norm(hidden))
+            steps.append(t.stack([part[:, 5:].mean() for part in inputs.dt.split([PERIOD, filler.shape[1], PERIOD], dim=1)]))
+            left = inputs.log_decay[:, PERIOD:-PERIOD].sum(dim=1).exp().mean(dim=0)
+            survival.append(left.topk(12).values.mean())
+    return t.stack(steps).mean(dim=0).tolist(), float(t.stack(survival).mean())
 
 
+print(f"{'320 tokens of':>22s}   step size: first copy   filler   second copy   | left of the first copy")
 for name, filler in fillers.items():
-    print(f"{name:>22s}: {surviving_fraction(filler).mean():.0%} of the first copy survives {max(GAPS)} tokens (12 longest-lived heads per layer)")
+    (first, middle, second), left = step_sizes_and_survival(filler)
+    print(f"{name:>22s}   {first:21.2f}   {middle:6.2f}   {second:11.2f}   | {left:.0%}")
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -2113,7 +2221,9 @@ r'''
 # ! TAGS: []
 
 r'''
-The repeated token is easier on the memory in *both* ways: it writes less that is new, and it fades the state less. To separate the two, we have to change one without the other. In a recurrent network we can, because fading and writing are two separate terms of the update.
+The repeated token is easier on the memory in *both* ways: its steps are smaller, so it writes less and fades the state less. (Look at the second copy's step size, too. We'll leave that one for you to think about.)
+
+To separate the two explanations, we have to change one without the other. In a recurrent network we can, because fading and writing are two separate terms of the update.
 '''
 
 # ! CELL TYPE: markdown
@@ -2266,5 +2376,411 @@ r'''
 # ! TAGS: []
 
 r'''
+You've watched a recurrent model copy, found the diagonal behind it, moved it, and separated forgetting from crowding. We ran five more experiments with the same code and haven't shown you any of them. Before you see the results, predict them.
+
+This is how Stanford's CS 312 *[Deep Learning Alchemy](https://deep-learning-alchemy.github.io/)* tests understanding: if you understand a method, you can say what it will do in a setting you haven't tried. A wrong answer here isn't a failure.
+It's the most useful thing that can happen in this lesson, because it shows you exactly which part of your picture is off.
+
+**How it works.**
+
+1. Each question shows its change as a diff against a call you made in this lesson.
+2. Write your answers, and one sentence of reasoning for each, in the answer cell. The reasoning should name a result from this lesson. Don't run any new experiments first.
+3. Run `quiz.score(my_answers)`, then open the **Reveal** dropdowns. Each has the real numbers and what a good mental model would have said.
+
+**Difficulty** says how far a question takes you from what you ran:
+
+- **Easy** means something you built, used on a case it was designed for.
+- **Medium** means one knob turned beyond the range you ran.
+- **Hard** means a regime you never saw, or a number rather than a direction.
+
+**Scoring.** The right interval earns full points and any other interval earns nothing. The ranking earns one point per correctly ordered pair. There are 19 points in total. The score is for you: it isn't saved or sent anywhere.
+
+> ```yaml
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 25 minutes on this quiz.
+> ```
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Q1. Cut one chunk's memory &nbsp;·&nbsp; Easy &nbsp;·&nbsp; 2 points
+
+**From the lesson.** In Part 4 you erased the state that arrived at chunk 1 of 2, and the response after the join disappeared.
+
+**This question changes.** The length is 64, in four chunks of 16, and we erase the state that arrives at chunk 2 (counting from 0). No fade is zero and no query is exactly perpendicular to a key.
+
+```diff
+- ssd_chunked(X, log_decay, B, C, chunk_size=40, cut_chunks=(1,))   # length 80
++ ssd_chunked(X, log_decay, B, C, chunk_size=16, cut_chunks=(2,))   # length 64
+```
+
+**Think of the matrix of the cut operator. Of the entries that were not zero before, what fraction is zero now?**
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 0.15 | 0.15 to 0.3 | 0.3 to 0.45 | 0.45 to 0.6 | above 0.6 |
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Q2. Half of the heads &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
+
+**From the lesson.** In Part 4 you removed the diagonal 39 positions back from all 24 heads of every layer your detector found, and copying collapsed.
+
+**This question changes.** In each of these layers we rank the heads by how fast their state fades (the mean `log_decay`), and remove the diagonal only from the 12 heads that fade **fastest**.
+
+```diff
+- lambda m: remove_diagonal(m, PERIOD - 1, PERIOD)                       # all 24 heads
++ lambda m: remove_diagonal(m, PERIOD - 1, PERIOD) for 12 of the heads   # the fastest-fading half
+```
+
+**What share of the full collapse is left?** That is, the drop of the copy score with 12 heads edited, divided by the drop with all 24 edited.
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 0.15 | 0.15 to 0.35 | 0.35 to 0.6 | 0.6 to 0.85 | above 0.85 |
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Q3. The same tokens in another order &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 6 points
+
+**From the lesson.** In Part 5 you put random tokens between the two copies. At 160 tokens copying still worked, and at 320 it had become unreliable.
+
+**This question changes.** What the filler is made of. A *shuffled* filler contains only the forty tokens of the first copy, in a new random order every forty tokens.
+
+```diff
+- filler = random_filler[:, :160]            # RANDOM_160
+- filler = random_filler[:, :320]            # RANDOM_320
++ filler = 4 shuffled versions of first_copy   # SHUFFLED_160
++ filler = 8 shuffled versions of first_copy   # SHUFFLED_320
+```
+
+**Rank `RANDOM_160`, `RANDOM_320`, `SHUFFLED_160` and `SHUFFLED_320` by copy score, worst first, writing `=` for runs within 0.3 of each other.**
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Q4. Three copies &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 4 points
+
+**From the lesson.** In Part 4 you removed the diagonal that leads from the second copy to the first.
+
+**This question changes.** The forty tokens now come three times in a row. A reader in the third copy has two earlier places to look at: 39 back (the second copy) and 79 back (the first copy). In the layers your detector found, we remove only the diagonal to the **first** copy, 79 back, for readers in the third copy. The way to the second copy stays open.
+
+```diff
+- model(two_copies,   edit: remove_diagonal(m, PERIOD - 1, PERIOD))
++ model(three_copies, edit: remove_diagonal(m, 2 * PERIOD - 1, 2 * PERIOD))
+```
+
+**What is the mean log-prob of the third copy?** (Untouched, it is about -0.2. A uniform guess over the vocabulary is -10.8.)
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below -12 | -12 to -8 | -8 to -4 | -4 to -1 | above -1 |
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Q5. Shift both &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 4 points
+
+**From the lesson.** In Exercise 14 you shifted the keys by one position in the layers your detector found, and the model stopped predicting the right token.
+
+**This question changes.** We shift the keys by one *and* the queries by one, in the same direction: position `s` files under the key of `s - 1`, and position `t` asks with the query of `t - 1`.
+
+```diff
+- edit: B[s] <- B[s - 1]
++ edit: B[s] <- B[s - 1]  and  C[t] <- C[t - 1]
+```
+
+**What is the copy score, the mean log-prob of the second copy?** (Untouched, it is about -0.2.)
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below -12 | -12 to -8 | -8 to -4 | -4 to -1 | above -1 |
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Your answers
+
+Fill in every answer before you open any Reveal below.
+
+**On the edges:** each interval includes its lower edge, so a result that lands exactly on an edge belongs to the interval above it.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
+from quiz import Interval, Quiz, Ranking
+
+# Fill in every answer before you open any Reveal below.
+my_answers = {
+    "Q1": "",  # "a" to "e"
+    "Q2": "",
+    "Q3": "",  # a ranking, worst first, such as "RANDOM_160 < RANDOM_320 = SHUFFLED_160 < SHUFFLED_320"
+    "Q4": "",
+    "Q5": "",
+}
+my_reasons = {  # one sentence each: which result from this lesson are you relying on?
+    "Q1": "",
+    "Q2": "",
+    "Q3": "",
+    "Q4": "",
+    "Q5": "",
+}
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+Now the key, and your score. (The key is written out in the cell below. If you'd rather not see it before you've answered, answer first.)
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+quiz = Quiz({
+    "Q1": Interval("d", points=2),
+    "Q2": Interval("a", points=3),
+    "Q3": Ranking("SHUFFLED_320 < SHUFFLED_160 < RANDOM_320 < RANDOM_160"),
+    "Q4": Interval("b", points=4),
+    "Q5": Interval("e", points=4),
+})
+quiz.score(my_answers)
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Reveal
+
+@@REVEAL@@
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## The key runs
+
+This cell reruns every quiz experiment on eight new sequences, prints the numbers the Reveals quote, and checks them against the key above.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+if MAIN:
+    quiz_generator = t.Generator().manual_seed(4)
+    quiz_copy = t.randint(100, 50_000, (8, PERIOD), generator=quiz_generator)
+    two_copies, three_copies = quiz_copy.repeat(1, 2), quiz_copy.repeat(1, 3)
+
+    def quiz_score(tokens: Tensor, start: int, layers: Sequence[int] = (), edit_inputs=None, edit_matrix=None) -> Tensor:
+        """Copy score per sequence, with the same edit in every layer of `layers`."""
+        edits = {"edit_inputs": edit_inputs, "edit_matrix": edit_matrix}
+        logits = model(tokens, **{name: dict.fromkeys(layers, edit) for name, edit in edits.items() if edit is not None})
+        return copy_score(logits, tokens, start)
+
+    # Q1: count the entries that the cut removes
+    positions = t.arange(64)
+    before = positions[:, None] >= positions
+    removed = before & (positions[:, None] >= 32) & (positions < 32)
+    q1 = float(removed.sum() / before.sum())
+    print(f"Q1: {int(removed.sum())} of {int(before.sum())} entries = {q1:.3f}")
+
+    # Q2: the diagonal removed from half of each layer's heads
+    half_edits = {"fastest": {}, "slowest": {}}
+    for layer in MATCHING:
+        order = model.scan_inputs(two_copies, layer).log_decay.mean(dim=(0, 1)).argsort()
+        for name, heads in (("fastest", order[:12]), ("slowest", order[12:])):
+            keep = t.ones(24, dtype=t.bool)
+            keep[heads] = False
+            half_edits[name][layer] = lambda matrix, keep=keep: t.where(
+                keep[:, None, None], matrix, remove_diagonal(matrix, PERIOD - 1, PERIOD)
+            )
+    untouched = quiz_score(two_copies, PERIOD)
+    collapsed = quiz_score(two_copies, PERIOD, MATCHING, edit_matrix=lambda matrix: remove_diagonal(matrix, PERIOD - 1, PERIOD))
+    half = {name: copy_score(model(two_copies, edit_matrix=edit), two_copies, PERIOD) for name, edit in half_edits.items()}
+    shares = {name: float((score - untouched).mean() / (collapsed - untouched).mean()) for name, score in half.items()}
+    q2 = shares["fastest"]
+    print(f"Q2: copy score untouched {untouched.mean():.2f}, all 24 heads {collapsed.mean():.2f}, "
+          f"12 fastest {half['fastest'].mean():.2f} (share {q2:.2f}), 12 slowest {half['slowest'].mean():.2f} (share {shares['slowest']:.2f})")
+
+    # Q3: random and shuffled fillers
+    random_tokens = t.randint(100, 50_000, (8, 320), generator=quiz_generator)
+    shuffled_tokens = t.cat(
+        [t.stack([row[t.randperm(PERIOD, generator=quiz_generator)] for row in quiz_copy]) for _ in range(8)], dim=1
+    )
+    q3 = {}
+    for name, filler in {"RANDOM": random_tokens, "SHUFFLED": shuffled_tokens}.items():
+        for length in (160, 320):
+            sequence = t.cat([quiz_copy, filler[:, :length], quiz_copy], dim=1)
+            mean, low, high = utils.bootstrap_interval(quiz_score(sequence, PERIOD + length))
+            q3[f"{name}_{length}"] = mean
+            print(f"Q3: {name}_{length} {mean:.2f} (95% interval {low:.2f} to {high:.2f})")
+
+    # Q4: three copies, with the diagonal to the first or to the second copy removed
+    q4_runs = {"untouched": quiz_score(three_copies, 2 * PERIOD)}
+    for name, offset in {"first copy cut off": 2 * PERIOD - 1, "second copy cut off": PERIOD - 1}.items():
+        q4_runs[name] = quiz_score(
+            three_copies, 2 * PERIOD, MATCHING, edit_matrix=lambda matrix, offset=offset: remove_diagonal(matrix, offset, 2 * PERIOD)
+        )
+    q4 = float(q4_runs["first copy cut off"].mean())
+    print("Q4: third copy " + ", ".join("{} {:.2f} ({:.2f} to {:.2f})".format(name, *utils.bootstrap_interval(v)) for name, v in q4_runs.items()))
+    steps = [part[:, 5:].mean() for layer in MATCHING for part in model.scan_inputs(three_copies, layer).dt.split(PERIOD, dim=1)]
+    print("    mean step size in copies 1, 2 and 3: " + ", ".join(f"{t.stack(steps[copy_index::3]).mean():.2f}" for copy_index in range(3)))
+
+    # Q5: keys and queries shifted together
+    def shift_both(inputs: ScanInputs) -> ScanInputs:
+        queries = shift_keys(replace(inputs, B=inputs.C), 1).B
+        return replace(shift_keys(inputs, 1), C=queries)
+
+    q5_runs = {
+        "untouched": untouched,
+        "keys": quiz_score(two_copies, PERIOD, MATCHING, edit_inputs=lambda inputs: shift_keys(inputs, 1)),
+        "both": quiz_score(two_copies, PERIOD, MATCHING, edit_inputs=shift_both),
+    }
+    q5 = float(q5_runs["both"].mean())
+    print("Q5: copy score " + ", ".join("{} {:.2f} ({:.2f} to {:.2f})".format(name, *utils.bootstrap_interval(v)) for name, v in q5_runs.items()))
+
+    utils.plot_quiz_runs({
+        "Q1: fraction of entries cut": {"cut": q1, "left": 1 - q1},
+        "Q2: diagonal removed from": {"no head": float(untouched.mean()), "12 fastest": float(half["fastest"].mean()),
+                                      "12 slowest": float(half["slowest"].mean()), "all 24": float(collapsed.mean())},
+        "Q3: filler": {name.replace("_", "\n"): value for name, value in q3.items()},
+        "Q4: third copy": {name.replace(" ", "\n", 1): float(value.mean()) for name, value in q4_runs.items()},
+        "Q5: shifted": {name: float(value.mean()) for name, value in q5_runs.items()},
+    })
+
+    # The written key must match what these runs produced.
+    LOG_PROB_EDGES = (-12, -8, -4, -1)
+    edges = {"Q1": (0.15, 0.3, 0.45, 0.6), "Q2": (0.15, 0.35, 0.6, 0.85), "Q4": LOG_PROB_EDGES, "Q5": LOG_PROB_EDGES}
+    for question, value in {"Q1": q1, "Q2": q2, "Q4": q4, "Q5": q5}.items():
+        letter = "abcde"[sum(value >= edge for edge in edges[question])]
+        assert quiz.questions[question].key == letter, f"{question}: the key says {quiz.questions[question].key}, the runs say {letter}"
+    q3_key = Ranking.from_values(q3, eps=0.3).key_text
+    assert quiz.questions["Q3"].key_text == q3_key, f"Q3: the key says {quiz.questions['Q3'].key_text}, the runs say {q3_key}"
+    print("The written key matches the key runs.")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/quiz_runs.png" width="1200">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Help - how should I read this figure?</summary>
+
+@@QUIZFIG@@
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
 # ☆ Bonus
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Open questions
+
+Pick one. We don't know the answers to any of these.
+
+1. **A diagonal nobody needs.** @@LAYER2@@
+2. **When does the model decide that something isn't news?** You printed a step size that drops in the second copy. Where in the model is that decided? Plot `dt` for one sequence, layer by layer, against the position in the second copy. Then freeze it: replace `dt` and `log_decay` in the second copy with the values from the first copy (use `edit_inputs`), and repeat the three-copies question from the quiz.
+3. **Wrong page, right answer?** With the keys shifted by one, the model puts far more probability on the wrong token that your explanation predicts, but it is not certain about it. What else is it considering? Look at its top five guesses at one position.
+4. **Real text.** Random tokens are the hardest possible material. Take a paragraph with a repeated phrase, and check whether `layer_matrices` shows short pieces of the same diagonal there.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## What this lesson doesn't show
+
+- Everything here is one model, `mamba2-130m`, on sequences of random tokens. We didn't test larger models, natural text, or a hybrid with attention layers.
+- "The diagonal is used" is a statement about these edits. Removing entries of a matrix also changes the size of the layer's output. The control diagonal has the same number of entries, but they are smaller, so it isn't a perfect match.
+- In the two-by-two experiment we changed fading or writing only in the layers your detector found. The other layers kept reading the filler as usual.
+- The timings are for readable PyTorch on a CPU. They say nothing about the speed of Mamba-2 against Mamba-1 or a Transformer.
+- The duality in this form needs one fade per head. With a separate fade per state coordinate, as in Mamba-1, there is still a matrix, but its entries are no longer a match times a fade, and the chunked algorithm doesn't apply.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## The fused kernel (optional, needs a CUDA GPU)
+
+In practice nobody runs a Python loop over chunks. The authors' `mamba_ssm` package has the whole of Exercise 7 as one compiled GPU kernel. If you have a CUDA GPU and the optional package (`uv sync --extra cuda-kernels`), set `CHECK_FUSED_KERNEL = True` to compare it with your function.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+CHECK_FUSED_KERNEL = False
+
+if MAIN and CHECK_FUSED_KERNEL:
+    from mamba_ssm.ops.triton.ssd_combined import mamba_chunk_scan_combined
+
+    X_gpu, log_decay_gpu, B_gpu, C_gpu = (value.cuda() for value in random_ssd_inputs(256))
+    ours, _ = ssd_chunked(X_gpu, log_decay_gpu, B_gpu, C_gpu, 64)
+    # The kernel multiplies x and A by dt itself, so we pass A = -1, dt = -log_decay and x / dt.
+    dt_gpu = -log_decay_gpu
+    fused = mamba_chunk_scan_combined(
+        X_gpu / dt_gpu[..., None], dt_gpu, -t.ones(X_gpu.shape[2], device="cuda"), B_gpu[:, :, None], C_gpu[:, :, None], chunk_size=64
+    )
+    print(f"largest difference between your function and the fused kernel: {(ours - fused).abs().max():.1e}")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Further reading
+
+- Dao & Gu (2024), [Transformers are SSMs](https://arxiv.org/abs/2405.21060): the Mamba-2 paper. It has the duality you derived, and a compact listing of Exercise 7.
+- Olsson et al. (2022), [In-context Learning and Induction Heads](https://arxiv.org/abs/2209.11895): the same diagonal in Transformers, and what it is good for.
+- Ali, Zimerman & Wolf (2024), [The Hidden Attention of Mamba Models](https://arxiv.org/abs/2403.01590): matrices like yours for Mamba-1.
+- [1.2] Intro to Mech Interp, if you haven't done it: you'll find induction heads there with the same repeated-tokens experiment.
 '''

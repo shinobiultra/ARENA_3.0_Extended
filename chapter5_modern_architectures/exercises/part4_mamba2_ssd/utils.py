@@ -95,6 +95,19 @@ def plot_copying(curves: dict[str, t.Tensor], period: int) -> None:
     plt.show()
 
 
+def plot_second_copy(curves: dict[str, t.Tensor], title: str) -> None:
+    """Log-prob of every token of the second copy of ONE sequence, one curve per version of the run."""
+    figure, axis = plt.subplots(figsize=(10, 3.6))
+    for (name, values), color in zip(curves.items(), (BLUE, RED)):
+        axis.plot(range(1, len(values) + 1), values, "o-", ms=3.5, lw=1.2, color=color, label=name)
+    axis.axhline(LOG_CHANCE, color=GREY, ls="--", lw=1, label="uniform guess")
+    axis.set(xlabel="which of the forty tokens", ylabel="log-prob in the second copy", title=title)
+    axis.legend(frameon=False)
+    _tidy(axis)
+    plt.tight_layout()
+    plt.show()
+
+
 def plot_pokes(pokes: dict[int, dict[str, t.Tensor]], source: int) -> None:
     """Size of the change at every position after one position's input to one layer is erased."""
     figure, axes = plt.subplots(len(pokes), 1, figsize=(10, 2.7 * len(pokes)), sharex=True, squeeze=False)
