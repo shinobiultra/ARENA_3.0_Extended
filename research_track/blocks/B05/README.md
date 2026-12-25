@@ -103,7 +103,7 @@ python -m research_track.blocks.B05.gpt2_circuits W22
 
 You get 19 different circuits, with four to nine heads each. No head is in all of them. Head 8.10 comes closest, in 39 of the 40 runs. Take one circuit as the truth and score another against it, and the average F1 is 0.55, although both passed the same test.
 
-They stop being equal on a new sentence. We kept the names, places and objects and changed only the wording, and the margin they keep now ranges from 58% to 143%. Could you have seen that coming? Not from the paper's sentence: across the 19 circuits, scores there and scores on the new sentence correlate at −0.04. Yet the new scores aren't noise. Repeat the new sentence with other names, places and objects, and the correlation is 0.97. How well a circuit does depends on the sentence, and one sentence can't tell you about another.
+They stop being equal on a new sentence. We kept the names, places and objects and changed only the wording, and the margin they keep now ranges from 58% to 143%. Could you have seen that coming? Not from the paper's sentence: across the 19 circuits, scores there and scores on the new sentence correlate at −0.04. Yet the new scores aren't noise. Repeat the new sentence with other names, places and objects, and the correlation is 0.97. How well a circuit does depends on the sentence, and the sentence you pruned on gave no warning.
 
 How much is one head worth? Put each head into all 19 circuits, take it out of all 19, and average the difference. Here are five heads, in points of margin kept. The first three columns share their names, places and objects.
 
@@ -117,7 +117,7 @@ How much is one head worth? Put each head into all 19 circuits, take it out of a
 
 Head 9.9 is worth more than any other on the paper's sentence, yet 11 of the 40 runs dropped it. A pruned circuit tells you what was enough, not what matters. Some heads hurt. Head 10.7 is known to push against the right name and costs 15 points on the paper's sentence, which is how a circuit can score above 100%.
 
-**Luck, or the sentence?** Head 7.3 jumps from +17 to +44 on the new sentence. We noticed it after looking at all 17 heads, and the largest of many effects often shrinks when you measure it again. The last column is that second measurement, and the jump is still there. The third sentence is a different test, and there 7.3 is back at +14. So the effect is real, and it belongs to one sentence. Fresh names can't tell you that. Only another sentence can.
+**Luck, or the sentence?** Head 7.3 jumps from +17 to +44 on the new sentence. We noticed it after looking at all 17 heads, and the largest of many effects often shrinks when you measure it again. The last column is that second measurement, and the jump is still there. The third sentence is a different test, and there 7.3 is back at +14. So the effect is real, and it depends on the wording. Fresh names in the same sentence can't show you that.
 
 One choice is hidden in these scores. A removed head outputs its average *on the sentence being tested*, so only the set of heads carries over. Freeze the averages at the paper's sentence instead and the picture stays the same: on the new sentence 7.3 is worth +41 and 8.6 only +1.
 
