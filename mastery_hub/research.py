@@ -64,6 +64,22 @@ MATH_STUDIOS = {
 }
 
 
+EXERCISES = {
+    "W04": "Build a sham donor",
+    "W09": "Subtract the control before calling onset",
+    "W12": "Compare dictionaries on the same examples",
+    "W16": "Find the rows that flipped",
+    "W23": "Compare three circuit interventions",
+    "W28": "Refit after every shuffle",
+    "W34": "Audit the verifier's reward",
+    "W39": "Match a reporter's alert count",
+    "W44": "Forecast the fourth pass",
+    "W48": "Reverse the order of the choices",
+    "W51": "Measure a swap and its control",
+    "W57": "Compare queues at equal capacity",
+}
+
+
 def block_guide(week: str) -> Path | None:
     """Block authors can add an optional investigation without editing this reader."""
     doc = ROOT / "blocks" / block_for(week) / "README.md"
@@ -97,8 +113,11 @@ def selected(query) -> tuple[str, str | None] | None:
         return None
     if len(guides) > 1:
         return None
-    if guides and guides[0] not in GUIDES and not (guides[0] == "block" and block_guide(ids[0])):
-        return None
+    if guides and guides[0] not in GUIDES:
+        if guides[0] == "exercise" and ids[0] in EXERCISES:
+            return ids[0], "exercise"
+        if guides[0] != "block" or not block_guide(ids[0]):
+            return None
     return ids[0], guides[0] if guides else None
 
 
@@ -192,8 +211,20 @@ def guide_section(text: str, focus: str) -> str | None:
     return None
 
 
+def exercise_guide(week: str) -> Path | None:
+    if week not in EXERCISES:
+        return None
+    doc = ROOT / "blocks" / block_for(week) / "EXERCISE.md"
+    if doc.is_file() and doc.resolve() == doc:
+        return doc
+    return block_guide(week)
+
+
 def render_guide(week: str, name: str, course: Course, *, focus: str | None = None) -> None:
-    doc = block_guide(week) if name == "block" else ROOT / GUIDES[name]
+    if name == "exercise":
+        doc = exercise_guide(week)
+    else:
+        doc = block_guide(week) if name == "block" else ROOT / GUIDES[name]
     if doc is None:
         nav(link(f"← Back to {week}", week=week))
         return
@@ -217,7 +248,7 @@ def render_guide(week: str, name: str, course: Course, *, focus: str | None = No
         return f"{label} (`{original}`)"
 
     def markdown(chunk: str) -> None:
-        if name == "block":
+        if name in {"block", "exercise"}:
             # Keep each figure beside the forecast it tests. Never load a remote image.
             for figure in re.finditer(r"!\[([^\]\n]*)\]\(([^)]+)\)", chunk):
                 if opening := chunk[: figure.start()].strip():
@@ -249,6 +280,18 @@ def render_guide(week: str, name: str, course: Course, *, focus: str | None = No
                 st.markdown(part.strip())
 
     text = doc.read_text(encoding="utf-8")
+    if name == "exercise":
+        block = block_for(week)
+        st.caption(f"Edit solve in research_track/blocks/{block}/exercise.py in your checkout.")
+        st.code(f"python -m research_track.blocks.{block}.exercise", language="bash")
+        if block_guide(week):
+            nav(link(f"Read the full {week} experiment", week=week, guide="block"))
+        if doc.name == "README.md":
+            # Keep each exercise with its hints and worked checks. Stop before the next week.
+            section = re.split(rf"(?m)^## {week}\b", text, maxsplit=1)[1]
+            section = re.split(r"(?m)^## W\d\d\b", section, maxsplit=1)[0]
+            start = re.search(r"(?m)^### (?:Exercise|Try it)\b", section)
+            text = section[start.start() :] if start else section
     if (
         focus
         and (name == "math" or (name == "studio" and focus in MATH_STUDIOS))
@@ -353,6 +396,8 @@ def readings(course: Course, week: str) -> None:
     guide = GUIDE_KEYS[f"guides/{row['guide']}"]
     st.subheader("Take it further")
     st.markdown(row["investigation"])
+    if week in EXERCISES:
+        nav(link("Write the comparison · " + EXERCISES[week], week=week, guide="exercise"))
     if block_guide(week):
         nav(link("Open the extended experiment", week=week, guide="block"))
     studio_links = [

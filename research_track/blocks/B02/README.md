@@ -87,12 +87,16 @@ Both transplanted head outputs recover the actual A-badge logits to numerical pr
 
 For each pair and orientation compute `gap = d(A badge) - d(B badge)`, where `d` is the A-minus-B logit. Take its mean over the panel. Keep three observations separate: the cue gap, the fraction of different choices when the cue changes, and accuracy on blank badges. The first can change without pushing the logits across a decision boundary.
 
-**Make a prediction first.** Can a fresh random model cross 0.5 logit units of mean cue gap on two successive saves? On which training interval will the 90% and 50% branches first differ by that amount?
+**Make a prediction first.** Can a fresh random model cross 0.5 logit units of mean cue gap on two successive saves? On which training interval will the 90% and 50% branches first differ by that amount? At step 350, can the badge still favor its own answer in the logits even if swapping it flips fewer answers than at step 30?
 
 For the exploratory onset estimate subtract the 50% arm's gap at the same seed and step. Find the first two consecutive saves at or above +0.5. Report the bracket from the previous save to the first qualifying save. The absolute threshold is also printed as a negative control. For the loss alignment, compare the earliest save in each branch whose mean REC panel next-token loss is at most 1.3 nats. Report the actual loss beside each selected checkpoint.
 
 <details>
-<summary>Read the checkpoint trajectory and the initialization failure</summary>
+<summary>View the training curves and checkpoint values</summary>
+
+![Cue gap in logits and answer flips as a percentage of 128 matched badge swaps, for two seeds and both badge agreement rates.](w09_training.png)
+
+Each marker is one saved checkpoint. The lines connect measurements and leave the intervening updates unobserved. The 50% control keeps training and uses the same underlying draws as the 90% model. To regenerate this figure with Matplotlib installed, run `python -m research_track.blocks.B02.plot` in the same one-thread environment.
 
 Seed 3 starts at +0.775 logit units under both conditions. The balanced arm is still at +0.799 on the first update, so the absolute threshold incorrectly calls the untrained model an onset. We use subtraction of the matched 50% arm to ask whether changing badge reliability affected the training trajectory. This contrast was added after inspecting the validation failure.
 
@@ -102,7 +106,37 @@ Seed 3 starts at +0.775 logit units under both conditions. The balanced arm is s
 | 11 | 90% | +0.052 | +0.322 | +2.691 | (30, 90] | 1.226 / 1.234 |
 | 3 | 70% | +0.198 | +0.287 | +1.388 | (30, 90] | 1.092 / 1.090 |
 
-The loss rule selected step 30 in all these branches. In seed 3 that alignment still leaves over two logits of difference for the 90% arm. In that arm REC step 30 has 0/128 truth-correct answers on conflicts and 126/128 badge-swap flips. Step 350 has 104/128 conflict-correct answers, 21/128 flips and 120/128 truth-correct blank prompts. The number rule improves even while a cue effect remains. Sparse saves cannot resolve the onset within a bracket or exclude crossings and reversals between saves. Two starts under a shared schedule do not estimate the effect across fresh data streams.
+The loss rule selected step 30 in all these branches. In seed 3 that alignment still leaves over two logits of difference for the 90% arm. In that arm REC step 30 has 0/128 truth-correct answers on conflicts and 126/128 badge-swap flips (98%). Step 350 has 104/128 conflict-correct answers, 21/128 flips (16%) and 120/128 truth-correct blank prompts. The number rule improves even while a cue effect remains. Sparse saves cannot resolve the onset within a bracket or exclude crossings and reversals between saves. Two starts under a shared schedule do not estimate the effect across fresh data streams.
+
+</details>
+
+### Exercise · Subtract the control before calling onset
+
+> Difficulty 🔴⚪⚪⚪⚪
+>
+> Importance 🔵🔵🔵🔵⚪
+>
+> You should spend up to 5 minutes on this exercise.
+
+Fill in `solve` in `research_track/blocks/B02/exercise.py`. The inputs are training steps and two lists of gaps aligned by step. Return two brackets, one for the raw 90% gap and one for the 90% gap minus the 50% gap. Use the same threshold for both. The helper `onset` expects rows with keys `step` and `cue_gap`. It returns `None` if fewer than two successive saves reach the threshold and `[0, 0]` if the sustained crossing is already present at initialization. Run the check and replay on seed 3.
+
+```bash
+python -m research_track.blocks.B02.exercise
+```
+
+<details>
+<summary>Solution</summary>
+
+```python
+def solve(steps, gaps_90, gaps_50):
+    raw = [{"step": step, "cue_gap": gap}
+           for step, gap in zip(steps, gaps_90, strict=True)]
+    excess = [{"step": step, "cue_gap": gap - baseline}
+              for step, gap, baseline in zip(steps, gaps_90, gaps_50, strict=True)]
+    return onset(raw), onset(excess)
+```
+
+Run `python -m research_track.blocks.B02.exercise --solution` to check the worked answer. The raw bracket is `[0, 0]` and the matched bracket is `[10, 30]`. The check includes a transient excess that fails the sustained rule and a self-comparison that has zero excess.
 
 </details>
 

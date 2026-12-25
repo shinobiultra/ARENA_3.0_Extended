@@ -68,8 +68,78 @@ same states. Add the entire original residual back as a positive control for the
 distance, how often will the SAE change the frozen donor's answer? Predict under 5%, 5–20%,
 or over 20%. Then run `--week W16`.
 
+### Try it · Count the flips in the raw rows (10 minutes)
+
+Consider a shortcut that answers `on` for mugs and `beside` for bowls.
+Before running the comparison, predict how the SAE's donor flip rate will differ
+between examples where this rule agrees with the relation label and examples
+where it disagrees. What would it take to show that the SAE follows the noun
+on **every** row? What should happen when you add back the full residual?
+
+```bash
+python -m research_track.blocks.B04.exercise
+```
+
+Open [`exercise.py`](exercise.py) and complete `solve(mug, relation, donor_logits,
+sae_logits, restored_logits)`. The booleans `mug` and `relation` are true for
+`mug` and `on`, respectively. A logit at or above zero predicts `on`.
+Use the signs of the original and SAE logits to count donor flips. Return a
+2×2 array with rows for noun-rule agreement and disagreement with the label,
+in that order. Use columns for no flip and flip. Also return the count of SAE
+answers that match the noun rule and the count of donor flips after adding the
+full residual. Rerun the command and inspect the raw rows. Find an example
+where the donor changes its answer and ask whether the change fixes or causes
+an error. Run `python -m pytest -q research_track/blocks/B04/test_exercise.py`
+to check your implementation on a small fixture.
+
 <details>
-<summary>Result and interpretation</summary>
+<summary>Reveal reconstruction metrics, raw rows and flip counts</summary>
+
+These are the first four test rows plus the first two in which the noun rule
+disagrees with the relation label. Row IDs and document IDs are local to the
+frozen test split. Logits are rounded for display.
+
+| Row | Document | Noun | True relation | Donor logit | SAE logit | Donor answer | SAE answer |
+| ---: | ---: | --- | --- | ---: | ---: | --- | --- |
+| 0 | 0 | bowl | beside | +0.673 | −1.028 | on | beside |
+| 1 | 0 | mug | on | +1.470 | +0.997 | on | on |
+| 2 | 0 | mug | on | −0.477 | +1.125 | beside | on |
+| 3 | 0 | bowl | beside | −0.045 | −1.371 | beside | beside |
+| 13 | 3 | bowl | on | +4.759 | −1.283 | on | beside |
+| 18 | 4 | bowl | on | +1.627 | −1.076 | on | beside |
+
+Row 0 flips and fixes a donor error. Row 13 also flips, but the donor was
+right and the SAE takes the noun shortcut. Both count once in their respective
+flip columns.
+
+```python
+def solve(mug, relation, donor_logits, sae_logits, restored_logits):
+    donor = donor_logits >= 0
+    sae = sae_logits >= 0
+    flip = donor != sae
+    agree = mug == relation
+    table = np.array([
+        [np.count_nonzero(group & outcome) for outcome in (~flip, flip)]
+        for group in (agree, ~agree)
+    ])
+    noun_matches = np.count_nonzero(sae == mug)
+    restored_flips = np.count_nonzero((restored_logits >= 0) != donor)
+    return table, noun_matches, restored_flips
+```
+
+| Noun rule versus relation | No flip | Donor flips | Flip rate |
+| --- | ---: | ---: | ---: |
+| Agree | 216 | 40 | 40/256 (15.6%) |
+| Disagree | 3 | 29 | 29/32 (90.6%) |
+
+The SAE makes the same predictions as the noun rule on **288/288** held-out
+rows. Adding back the full residual gives **0/288** donor flips. The split
+makes the shortcut easy to miss in a pooled score because most rows agree
+with it. Counting separately shows where it changes this donor's answer.
+
+```bash
+python -m research_track.blocks.B04.exercise --solution
+```
 
 | Replacement on 288 test rows | Mean active | Dead | Squared distance / row | Mean donor KL (nats) | Answer flips |
 |---|---:|---:|---:|---:|---:|

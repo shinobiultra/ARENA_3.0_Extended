@@ -128,6 +128,7 @@ def compare_overlap(training_draws, validation_draws, costs, seed, exclusive_fit
                 "learned_pair_cosine": float(left @ right / norm_product)
                 if norm_product > 1e-8
                 else None,
+                "dictionary_columns": dictionary.T.tolist(),
                 "learned_pair_norms": np.linalg.norm(dictionary[:, :2], axis=0).tolist(),
             }
         )
