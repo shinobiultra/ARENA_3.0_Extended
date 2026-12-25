@@ -77,6 +77,12 @@ def test_forecast_precedes_both_arms_of_each_active_week(week):
     assert row["investigation"] in first and row["output"] in first
     if week in load().priorities:
         assert load().priorities[week] in first
+    if method := load().methods.get(week):
+        assert method["task"] in first and method["url"] in first
+        checks = [e for e in at.expander if e.label == "Check the comparison"]
+        assert len(checks) == 1
+        assert method["check"] in checks[0].markdown[0].value
+        assert method["keep"] in checks[0].markdown[1].value
     assert len(at.get("download_button")) == 2
     assert not at.toggle[0].value
     after = body(at.toggle[0].set_value(True).run())
@@ -108,6 +114,10 @@ def test_guides_are_native_and_answers_are_collapsible(guide):
         ]
     if guide in {"lenses", "history"}:
         assert len(at.get("html")) >= text.count('<a id="')
+    if guide == "courses":
+        for week, method in load().methods.items():
+            assert f'href="?week={week}"' in rendered
+            assert method["title"] in rendered and method["check"] not in rendered
 
 
 def test_training_only_runs_on_request():
