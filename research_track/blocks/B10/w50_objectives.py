@@ -1,0 +1,693 @@
+"""W50: does a visual concept survive a new objective?
+
+The same small encoder, with the same 16 numbers of output, is trained under five objectives (plus one untrained
+control). Every encoder then gets the same test: a linear probe for shape (preserved?) and for hue (discarded?), the
+effective rank of its representation, and its nearest neighbours. Raw losses are never compared across objectives.
+
+Run with `python -m research_track.blocks.B10.w50_objectives` (about 15 minutes on a busy CPU with 4 threads).
+"""
+
+from __future__ import annotations
+
+import math
+import os
+import time
+
+import numpy as np
+import torch
+import torch.nn.functional as F
+
+from research_track.blocks.B10.common import COLORS, arguments, paired_interval, save, use_mine
+
+EXERCISES = ("contrastive_loss", "effective_rank", "neighbour_scores")
+
+SHAPES = ("circle", "square", "triangle", "plus", "ring", "bar")
+OBJECTIVES = ("reconstruct", "contrast_jitter", "contrast_nojitter", "jepa", "jepa_no_ema", "untrained")
+NAMES = {
+    "reconstruct": "pixel reconstruction",
+    "contrast_jitter": "contrastive, hue jitter",
+    "contrast_nojitter": "contrastive, no jitter",
+    "jepa": "latent prediction (EMA)",
+    "jepa_no_ema": "latent prediction, no EMA",
+    "untrained": "untrained",
+}
+SIZE = 32
+WIDTH = 16  # the representation every objective gets
+BATCH = 128
+STEPS = 800
+SEEDS = 8
+POOL = 4000  # training pictures per network
+VIEWS = 4  # stored shifted views of each
+LEARNING_RATE = 3e-3
+N_FIT, N_SELECT, N_TEST = 2000, 500, 2000
+RIDGES = (1e-6, 1e-4, 1e-3, 1e-2, 1e-1, 1.0)
+
+
+# ---- The pictures ----------------------------------------------------------------------------------------------------
+
+
+def draw_factors(shape: tuple[int, ...], generator: torch.Generator, bright: bool = False) -> dict[str, torch.Tensor]:
+    """Independent factors. Training backgrounds are dark grey; `bright=True` gives backgrounds never trained on."""
+    device = generator.device
+    u = lambda low, high: low + (high - low) * torch.rand(shape, generator=generator, device=device)
+    return {
+        "shape": torch.randint(len(SHAPES), shape, generator=generator, device=device),
+        "hue": u(0, 2 * math.pi),
+        "x": u(11, 21),
+        "y": u(11, 21),
+        "r": u(6, 9),
+        "background": u(0.6, 0.9) if bright else u(0.05, 0.4),
+    }
+
+
+def render(f: dict[str, torch.Tensor], size: int = SIZE) -> torch.Tensor:
+    """(..., 3, size, size) pictures of one coloured shape on grey. Every hue has the same mean brightness (0.5)."""
+    grid = torch.arange(size, device=f["x"].device) + 0.5
+    r = f["r"][..., None, None]
+    x = (grid[None, :] - f["x"][..., None, None]) / r
+    y = (grid[:, None] - f["y"][..., None, None]) / r
+    x, y = torch.broadcast_tensors(x, y)
+    ax, ay = x.abs(), y.abs()
+    radius = (x**2 + y**2).sqrt()
+    box = torch.maximum(ax, ay) - 0.82
+    inside = torch.stack(  # signed distance in units of r, negative inside
+        [
+            radius - 0.95,
+            box,
+            torch.maximum(0.866 * ax - 0.5 * y - 0.55, y - 0.75),
+            torch.minimum(torch.maximum(ax - 1.0, ay - 0.33), torch.maximum(ax - 0.33, ay - 1.0)),
+            (radius - 0.75).abs() - 0.25,
+            torch.maximum(ax - 1.1, ay - 0.45),
+        ]
+    )
+    distance = inside.gather(0, f["shape"][None, ..., None, None].expand(1, *x.shape))[0]
+    alpha = (0.5 - distance * r).clamp(0, 1)[..., None, :, :]
+    angles = torch.tensor([0.0, 2 * math.pi / 3, 4 * math.pi / 3], device=grid.device)
+    colour = 0.5 + 0.4 * torch.cos(f["hue"][..., None] - angles)
+    background = f["background"][..., None, None, None]
+    return alpha * colour[..., None, None] + (1 - alpha) * background
+
+
+def make_pool(nets: int, pictures: int, generator: torch.Generator) -> tuple[torch.Tensor, torch.Tensor]:
+    """Render the training pictures once: (nets, pictures, 3, S, S) clean, and (nets, pictures, VIEWS, ...) views.
+
+    Each view shows the same object shifted and rescaled, in the same hue. Stored as bytes. Network k gets the same
+    pool under every objective, so differences between objectives are paired.
+    """
+    f = draw_factors((nets, pictures), generator)
+    u = lambda low, high: low + (high - low) * torch.rand((nets, pictures), generator=generator, device=generator.device)
+    bytes_ = lambda x: (x * 255).round().to(torch.uint8)
+    views = [dict(f, x=f["x"] + u(-4, 4), y=f["y"] + u(-4, 4), r=f["r"] * u(0.8, 1.25)) for _ in range(VIEWS)]
+    return bytes_(render(f)), torch.stack([bytes_(render(v)) for v in views], 2)
+
+
+def rotate_hue(images: torch.Tensor, angle: torch.Tensor) -> torch.Tensor:
+    """Turn every colour about the grey axis by `angle` (radians, one per picture). Greys do not move."""
+    grey = images.mean(-3, keepdim=True)
+    chroma = images - grey
+    across = (chroma.roll(1, -3) - chroma.roll(-1, -3)) / math.sqrt(3)
+    angle = angle[..., None, None, None]
+    return grey + angle.cos() * chroma + angle.sin() * across
+
+
+def augment(views: torch.Tensor, pick: torch.Tensor, generator: torch.Generator, hue_jitter: bool) -> torch.Tensor:
+    """One stored view per chosen picture, and (with `hue_jitter`) turned to any other hue.
+
+    views (nets, pictures, VIEWS, 3, S, S), pick (nets, batch) -> (nets, batch, 3, S, S) in [0, 1].
+    """
+    nets = torch.arange(len(pick), device=pick.device)[:, None]
+    which = torch.randint(views.shape[2], pick.shape, generator=generator, device=generator.device)
+    images = views[nets, pick, which].float() / 255
+    if hue_jitter:
+        turn = 2 * math.pi * torch.rand(pick.shape, generator=generator, device=generator.device)
+        images = rotate_hue(images, turn)
+    return images
+
+
+def mask_square(images: torch.Tensor, generator: torch.Generator, side: int = 12) -> torch.Tensor:
+    """Hide one random square of each picture behind mid-grey."""
+    lead = images.shape[:-3]
+    corner = torch.randint(SIZE - side, (*lead, 2), generator=generator, device=generator.device)
+    grid = torch.arange(SIZE, device=images.device)
+    rows = (grid >= corner[..., :1]) & (grid < corner[..., :1] + side)
+    cols = (grid >= corner[..., 1:]) & (grid < corner[..., 1:] + side)
+    hidden = rows[..., None, :, None] & cols[..., None, None, :]
+    return torch.where(hidden, 0.5, images)
+
+
+# ---- Many small networks side by side --------------------------------------------------------------------------------
+
+
+class Linear(torch.nn.Module):
+    """One linear layer per network: (networks, batch, in) -> (networks, batch, out)."""
+
+    def __init__(self, nets: int, inputs: int, outputs: int):
+        super().__init__()
+        self.weight = torch.nn.Parameter(torch.randn(nets, inputs, outputs) / inputs**0.5)
+        self.bias = torch.nn.Parameter(torch.zeros(nets, 1, outputs))
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        return x @ self.weight + self.bias
+
+
+class Encoder(torch.nn.Module):
+    """`nets` independent conv encoders, run as one grouped convolution. No normalisation after the last layer."""
+
+    def __init__(self, nets: int):
+        super().__init__()
+        layers = []
+        for before, after in ((3, 16), (16, 32), (32, 32)):
+            layers += [
+                torch.nn.Conv2d(nets * before, nets * after, 3, stride=2, padding=1, groups=nets),
+                torch.nn.GroupNorm(nets, nets * after),
+                torch.nn.GELU(),
+            ]
+        self.conv = torch.nn.Sequential(*layers)
+        self.head = Linear(nets, 32 * 16, WIDTH)
+
+    def forward(self, images: torch.Tensor) -> torch.Tensor:
+        """(networks, batch, 3, SIZE, SIZE) -> (networks, batch, WIDTH)."""
+        nets, batch = images.shape[:2]
+        stacked = images.transpose(0, 1).flatten(1, 2) - 0.5
+        features = self.conv(stacked).reshape(batch, nets, -1).transpose(0, 1)
+        return self.head(features)
+
+
+class Decoder(torch.nn.Module):
+    """Pixel-reconstruction head."""
+
+    def __init__(self, nets: int):
+        super().__init__()
+        self.nets = nets
+        self.stem = Linear(nets, WIDTH, 32 * 16)
+        layers = []
+        for before, after in ((32, 32), (32, 16), (16, 3)):
+            layers += [
+                torch.nn.Upsample(scale_factor=2),
+                torch.nn.Conv2d(nets * before, nets * after, 3, padding=1, groups=nets),
+                torch.nn.GELU(),
+            ]
+        self.conv = torch.nn.Sequential(*layers[:-1])
+
+    def forward(self, z: torch.Tensor) -> torch.Tensor:
+        batch = z.shape[1]
+        grid = F.gelu(self.stem(z)).transpose(0, 1).reshape(batch, self.nets * 32, 4, 4)
+        return self.conv(grid).reshape(batch, self.nets, 3, SIZE, SIZE).transpose(0, 1) + 0.5
+
+
+def mlp(nets: int, outputs: int) -> torch.nn.Module:
+    """The objective's own head: projector (contrastive) or predictor (latent prediction)."""
+    return torch.nn.Sequential(Linear(nets, WIDTH, 128), torch.nn.GELU(), Linear(nets, 128, outputs))
+
+
+# ---- Objectives ------------------------------------------------------------------------------------------------------
+
+
+def contrastive_loss(a: torch.Tensor, b: torch.Tensor, temperature: float = 0.2) -> torch.Tensor:
+    """Symmetric InfoNCE. a[..., i, :] and b[..., i, :] are two views of picture i; leading axes are kept."""
+    a, b = F.normalize(a, dim=-1), F.normalize(b, dim=-1)
+    logits = a @ b.transpose(-1, -2) / temperature
+    forward = logits.log_softmax(-1).diagonal(dim1=-1, dim2=-2)
+    backward = logits.log_softmax(-2).diagonal(dim1=-1, dim2=-2)
+    return -(forward + backward).mean(-1) / 2
+
+
+def train(
+    objective: str, pool: tuple[torch.Tensor, torch.Tensor], steps: int, seed: int = 0
+) -> tuple[Encoder, np.ndarray]:
+    """Train one encoder per network in the pool. Returns them and the (steps, nets) loss record."""
+    clean, stored = pool
+    nets, pictures = clean.shape[:2]
+    device = clean.device.type
+    torch.manual_seed(seed)
+    encoder = Encoder(nets).to(device)
+    if objective == "untrained":
+        return encoder.eval(), np.full((1, nets), np.nan)
+    order = torch.Generator(device).manual_seed(1000 + seed)
+    noise = torch.Generator(device).manual_seed(2000 + seed)
+
+    head, target = None, None
+    if objective == "reconstruct":
+        head = Decoder(nets)
+    elif objective.startswith("contrast"):
+        head = mlp(nets, 32)
+    else:
+        head = mlp(nets, WIDTH)
+    head.to(device)
+    if objective == "jepa":
+        target = Encoder(nets).to(device)
+        target.load_state_dict(encoder.state_dict())
+        target.requires_grad_(False)
+
+    parameters = [*encoder.parameters(), *head.parameters()]
+    optimiser = torch.optim.AdamW(parameters, lr=LEARNING_RATE, weight_decay=0.05, fused=True)
+    schedule = torch.optim.lr_scheduler.OneCycleLR(optimiser, LEARNING_RATE, total_steps=steps, pct_start=0.1)
+    row = torch.arange(nets, device=device)[:, None]
+    record = []
+    for step in range(steps):
+        pick = torch.randint(pictures, (nets, BATCH), generator=order, device=device)
+        if objective == "reconstruct":
+            images = clean[row, pick].float() / 255
+            loss = (head(encoder(images)) - images).square().mean((1, 2, 3, 4))
+        elif objective.startswith("contrast"):
+            jitter = objective == "contrast_jitter"
+            pair = torch.cat([augment(stored, pick, noise, jitter), augment(stored, pick, noise, jitter)], 1)
+            a, b = head(encoder(pair)).chunk(2, 1)
+            loss = contrastive_loss(a, b)
+        else:  # predict the latent of the whole picture from a shifted picture with a hole in it
+            context = mask_square(augment(stored, pick, noise, hue_jitter=False), noise)
+            guess = head(encoder(context))
+            whole = clean[row, pick].float() / 255
+            goal = target(whole) if objective == "jepa" else encoder(whole)
+            loss = (guess - F.layer_norm(goal, (WIDTH,))).square().mean((1, 2))
+        optimiser.zero_grad(set_to_none=True)
+        loss.sum().backward()
+        optimiser.step()
+        schedule.step()
+        record.append(loss.detach())
+        if target is not None:
+            momentum = 1 - 0.02 * (1 + math.cos(math.pi * step / steps)) / 2
+            with torch.no_grad():
+                torch._foreach_lerp_(list(target.parameters()), list(encoder.parameters()), 1 - momentum)
+    return encoder.eval(), torch.stack(record).cpu().numpy()
+
+
+# ---- The common test -------------------------------------------------------------------------------------------------
+
+
+def ridge_probe(
+    fit: torch.Tensor, fit_targets: torch.Tensor, select: torch.Tensor, select_targets: torch.Tensor
+):
+    """Linear readout on standardised features; the ridge strength is chosen on the select split.
+
+    Works on (..., n, d) with leading network axes. Returns a function from features to predictions.
+    """
+    mean = fit.mean(-2, keepdim=True)
+    scale = fit.std(-2, keepdim=True).clamp_min(1e-12)
+    standard = lambda x: (x - mean) / scale
+    x = standard(fit).double()
+    centre = fit_targets.mean(-2, keepdim=True)
+    y = (fit_targets - centre).double()
+    gram = x.transpose(-1, -2) @ x
+    cross = x.transpose(-1, -2) @ y
+    eye = torch.eye(x.shape[-1], dtype=x.dtype, device=x.device)
+    weights = torch.stack([torch.linalg.solve(gram + ridge * x.shape[-2] * eye, cross) for ridge in RIDGES])
+    weights = weights.to(fit.dtype)
+    errors = torch.stack([(standard(select) @ w + centre - select_targets).square().mean((-1, -2)) for w in weights])
+    best = errors.argmin(0)[None, ..., None, None]
+    chosen = weights.gather(0, best.expand(1, *weights.shape[1:]))[0]
+    return lambda features: standard(features) @ chosen + centre
+
+
+def circular_error(predicted: torch.Tensor, hue: torch.Tensor) -> torch.Tensor:
+    """Angle in degrees (0 to 180) between predicted (cos, sin) pairs and the true hue; chance is 90."""
+    angle = torch.atan2(predicted[..., 1], predicted[..., 0])
+    return torch.rad2deg(torch.remainder(angle - hue + math.pi, 2 * math.pi) - math.pi).abs()
+
+
+def effective_rank(features: torch.Tensor) -> torch.Tensor:
+    """Participation ratio (sum of variances)^2 / sum of squared variances of the principal axes of (..., n, d)."""
+    centred = features - features.mean(-2, keepdim=True)
+    values = torch.linalg.svdvals(centred.double()) ** 2
+    return values.sum(-1) ** 2 / values.square().sum(-1).clamp_min(1e-300)
+
+
+def neighbour_scores(
+    features: torch.Tensor, shape: torch.Tensor, hue: torch.Tensor, queries: int, k: int = 7
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    """The k nearest other pictures (cosine, after removing the mean) of the first `queries` pictures.
+
+    features (n, d), shape (n,), hue (n,) in radians. Returns the indices (queries, k), the share of neighbours with
+    the query's shape, and the mean circular hue distance to the query in degrees.
+    """
+    unit = F.normalize(features - features.mean(0), dim=-1)
+    similarity = unit[:queries] @ unit.T
+    similarity[torch.arange(queries), torch.arange(queries)] = -torch.inf
+    index = similarity.topk(k).indices
+    same = (shape[index] == shape[:queries, None]).float().mean()
+    gap = torch.remainder(hue[index] - hue[:queries, None] + math.pi, 2 * math.pi) - math.pi
+    return index, same, torch.rad2deg(gap).abs().mean()
+
+
+def linear_cka(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
+    """Linear centred kernel alignment of two (n, d) representations of the same pictures."""
+    a, b = a - a.mean(0), b - b.mean(0)
+    return (a.T @ b).square().sum() / ((a.T @ a).norm() * (b.T @ b).norm())
+
+
+@torch.no_grad()
+def encode(encoder: Encoder, factors: dict[str, torch.Tensor], chunk: int = 1000) -> torch.Tensor:
+    """(networks, n, WIDTH) for (networks, n) factors."""
+    n = factors["x"].shape[1]
+    return torch.cat(
+        [encoder(render({k: v[:, i : i + chunk] for k, v in factors.items()})) for i in range(0, n, chunk)], 1
+    )
+
+
+def splits(nets: int, device: str, seed: int = 0) -> dict[str, dict[str, torch.Tensor]]:
+    """Held-out pictures, one set per network: probe fit, ridge selection, test, and the unseen bright backgrounds."""
+    out = {}
+    for i, (name, n, bright) in enumerate(
+        [("fit", N_FIT, False), ("select", N_SELECT, False), ("test", N_TEST, False), ("bright", N_TEST, True)]
+    ):
+        out[name] = draw_factors((nets, n), torch.Generator(device).manual_seed(9000 + 10 * seed + i), bright)
+    return out
+
+
+def independence(f: dict[str, torch.Tensor]) -> float:
+    """Largest absolute correlation of hue (cos, sin) or shape (one-hot) with any other factor."""
+    flat = {k: v.flatten().double() for k, v in f.items()}
+    hue = torch.stack([flat["hue"].cos(), flat["hue"].sin()])
+    shape = F.one_hot(f["shape"].flatten(), len(SHAPES)).T.double()
+    rest = torch.stack([flat[k] for k in ("x", "y", "r", "background")])
+    table = torch.corrcoef(torch.cat([hue, shape, rest]))
+    h, s = slice(0, 2), slice(2, 2 + len(SHAPES))
+    worst = [table[h, s], table[h, -4:], table[s, -4:]]
+    return max(float(block.abs().max()) for block in worst)
+
+
+def probe_scores(features: dict[str, torch.Tensor], factors: dict) -> tuple[dict, dict]:
+    """Fit both probes on the fit split, then score test and the frozen-head changed input.
+
+    Returns (networks, pictures) arrays of correctness and error, and the test predictions (classes, hue vectors).
+    """
+    targets = {
+        "shape": lambda f: F.one_hot(f["shape"], len(SHAPES)).float(),
+        "hue": lambda f: torch.stack([f["hue"].cos(), f["hue"].sin()], -1),
+    }
+    scores, predictions = {}, {}
+    for name, target in targets.items():
+        probe = ridge_probe(features["fit"], target(factors["fit"]), features["select"], target(factors["select"]))
+        for split in ("test", "bright"):
+            predicted = probe(features[split])
+            if name == "shape":
+                value = 100 * (predicted.argmax(-1) == factors[split]["shape"]).float()
+                if split == "test":
+                    predictions[name] = predicted.argmax(-1)
+            else:
+                value = circular_error(predicted, factors[split]["hue"])
+                if split == "test":
+                    predictions[name] = predicted
+            scores[f"{name}_{split}"] = value.cpu().numpy()
+    return scores, predictions
+
+
+def interval(values: np.ndarray) -> str:
+    mean, low, high = paired_interval(np.atleast_1d(values))
+    return f"{mean:5.1f} [{low:5.1f}, {high:5.1f}]"
+
+
+# ---- Real frozen encoders --------------------------------------------------------------------------------------------
+
+REAL = {
+    "CLIP ViT-B/32": ("openai/clip-vit-base-patch32", "3d74acf9a28c67741b2f4f2ea7635f0aaf6f0268"),
+    "SigLIP B/16": ("google/siglip-base-patch16-224", "7fd15f0689c79d79e38b1c2e2e2370a7bf2761ed"),
+    "DINOv2 small": ("facebook/dinov2-small", "ed25f3a31f01632728cabb09d1542f84ab7b0056"),
+}
+REAL_SPLITS = {"fit": 300, "select": 100, "test": 200, "bright": 200}
+
+
+def load_real(name: str, device: str):
+    """(model returning a pooled vector, mean, std) from the local cache only."""
+    os.environ["HF_HUB_OFFLINE"] = "1"
+    from transformers import AutoModel, CLIPVisionModel, SiglipVisionModel
+    from transformers.utils import logging
+
+    logging.set_verbosity_error()  # loading a vision tower from a two-tower checkpoint is noisy
+    logging.disable_progress_bar()
+
+    repo, revision = REAL[name]
+    if name.startswith("CLIP"):
+        model = CLIPVisionModel.from_pretrained(repo, revision=revision, local_files_only=True)
+        mean, std = (0.48145466, 0.4578275, 0.40821073), (0.26862954, 0.26130258, 0.27577711)
+    elif name.startswith("SigLIP"):
+        model = SiglipVisionModel.from_pretrained(repo, revision=revision, local_files_only=True)
+        mean, std = (0.5, 0.5, 0.5), (0.5, 0.5, 0.5)
+    else:
+        model = AutoModel.from_pretrained(repo, revision=revision, local_files_only=True)
+        mean, std = (0.485, 0.456, 0.406), (0.229, 0.224, 0.225)
+    shape = lambda v: torch.tensor(v, device=device)[:, None, None]
+    return model.to(device).eval(), shape(mean), shape(std)
+
+
+@torch.no_grad()
+def real_features(model, mean, std, factors: dict[str, torch.Tensor], chunk: int = 50) -> torch.Tensor:
+    """Pooled features of the same pictures, upscaled to 224."""
+    out = []
+    n = factors["x"].shape[0]
+    device = factors["x"].device.type
+    for i in range(0, n, chunk):
+        images = render({k: v[i : i + chunk] for k, v in factors.items()})
+        images = F.interpolate(images, 224, mode="bicubic", align_corners=False).clamp(0, 1)
+        with torch.autocast(device, torch.bfloat16, enabled=device == "cuda"):
+            out.append(model(pixel_values=(images - mean) / std).pooler_output.float())
+    return torch.cat(out)
+
+
+def top_components(features: dict[str, torch.Tensor], k: int) -> dict[str, torch.Tensor]:
+    """Project every split onto the k leading principal axes of the fit split (same head width for every model)."""
+    mean = features["fit"].mean(-2, keepdim=True)
+    basis = torch.linalg.svd((features["fit"] - mean).double(), full_matrices=False).Vh[..., :k, :].float()
+    return {name: (x - mean) @ basis.transpose(-1, -2) for name, x in features.items()}
+
+
+def real_table(device: str) -> list[tuple[str, int, dict, dict]]:
+    """The same probes on frozen pretrained encoders and on the mean colour, on one set of pictures."""
+    factors = {
+        split: draw_factors((1, n), torch.Generator(device).manual_seed(7000 + i), split == "bright")
+        for i, (split, n) in enumerate(REAL_SPLITS.items())
+    }
+    flat = {s: {k: v.flatten() for k, v in f.items()} for s, f in factors.items()}
+    rows = []
+    mean_colour = {
+        s: torch.cat([render({k: v[i : i + 1000] for k, v in f.items()}).mean((-1, -2)) for i in range(0, len(f["x"]), 1000)])
+        for s, f in flat.items()
+    }
+    candidates = [("mean RGB (3 numbers)", lambda: mean_colour)]
+    for name in REAL:
+
+        def features(name=name):
+            model, mean, std = load_real(name, device)
+            return {s: real_features(model, mean, std, f) for s, f in flat.items()}
+
+        candidates.append((name, features))
+    for name, build in candidates:
+        try:
+            features = build()
+        except (OSError, ImportError) as error:
+            print(f"Skipping {name}: its weights are not in the local Hugging Face cache ({type(error).__name__}).")
+            continue
+        features = {s: x[None] for s, x in features.items()}
+        width = features["fit"].shape[-1]
+        full, _ = probe_scores(features, factors)
+        narrow, _ = probe_scores(top_components(features, min(WIDTH, width)), factors)
+        rows.append((name, width, full, narrow))
+    return rows
+
+
+# ---- Figures ---------------------------------------------------------------------------------------------------------
+
+
+def neighbour_figure(features, test, pictures, chosen, table):
+    """One row of nearest neighbours per objective, for one query picture."""
+    import matplotlib.pyplot as plt
+
+    k = 7
+    fig, axes = plt.subplots(len(OBJECTIVES), k + 2, figsize=(10.5, 7.6), width_ratios=[2.9, 1.15] + [1] * (k - 1) + [1])
+    for row, objective in enumerate(OBJECTIVES):
+        index, _, _ = neighbour_scores(features[objective][0], test["shape"][0], test["hue"][0], len(chosen), k)
+        label = axes[row, 0]
+        same, gap, acc, hue = (table[objective][m].mean() for m in ("same", "gap", "shape_test", "hue_test"))
+        label.text(
+            0, 0.5,
+            f"{NAMES[objective]}\nsame shape {100 * same:.0f}%  (chance 17)\nhue gap {gap:.0f}°  (chance 90)",
+            va="center", fontsize=9, transform=label.transAxes,
+        )
+        axes[row, 1].imshow(pictures[chosen[0]])
+        axes[row, 1].set_title("query" if row == 0 else "", fontsize=9)
+        for spine in axes[row, 1].spines.values():
+            spine.set_color("black")
+            spine.set_linewidth(3)
+        for j in range(k):
+            axes[row, j + 2].imshow(pictures[int(index[0, j])])
+    for ax in axes.flat:
+        ax.set_xticks([])
+        ax.set_yticks([])
+    for ax in axes[:, 0]:
+        ax.axis("off")
+    fig.suptitle(
+        "What does each objective think is similar to a red triangle?\n7 nearest pictures; row numbers average "
+        "500 queries over 8 trained networks each",
+        fontsize=11,
+    )
+    return fig
+
+
+def scatter_figure(table, rank, spread):
+    """Shape kept against hue kept, one dot per trained network."""
+    import matplotlib.pyplot as plt
+
+    fig, ax = plt.subplots(figsize=(7.5, 5.2))
+    colours = dict(zip(OBJECTIVES, [COLORS["main"], COLORS["changed"], COLORS["extra"], COLORS["warm"], "#7b2cbf", COLORS["control"]]))
+    for objective in OBJECTIVES:
+        x, y = table[objective]["hue_test"], table[objective]["shape_test"]
+        ax.scatter(x, y, color=colours[objective], alpha=0.45, s=22)
+        (xm, xl, xh), (ym, yl, yh) = paired_interval(x), paired_interval(y)
+        ax.errorbar(
+            xm, ym, xerr=[[xm - xl], [xh - xm]], yerr=[[ym - yl], [yh - ym]], fmt="D", color=colours[objective],
+            label=f"{NAMES[objective]} (rank {rank[objective].mean():.1f}, std {spread[objective].mean():.2g})",
+        )
+    ax.axvline(90, color="grey", ls=":", lw=1)
+    ax.axhline(100 / len(SHAPES), color="grey", ls=":", lw=1)
+    ax.set_xlim(-3, 97)
+    ax.set_ylim(0, 103)
+    ax.set_xlabel("hue error of a linear probe (degrees; dotted = chance 90; left is kept)")
+    ax.set_ylabel("shape accuracy of a linear probe (%; dotted = chance)")
+    ax.set_title("Which objective keeps shape, and which throws hue away?\ndots: networks; diamonds: mean, 95% interval")
+    ax.legend(fontsize=8, loc="center", bbox_to_anchor=(0.56, 0.42))
+    return fig
+
+
+def collapse_figure(losses, features):
+    """The same loss with and without the EMA target, next to the spread of what was stored."""
+    import matplotlib.pyplot as plt
+
+    fig, axes = plt.subplots(1, 3, figsize=(11, 3.6))
+    colours = {"jepa": COLORS["warm"], "jepa_no_ema": "#7b2cbf"}
+    for objective, colour in colours.items():
+        for net in range(losses[objective].shape[1]):
+            axes[0].plot(losses[objective][:, net], color=colour, alpha=0.4, lw=0.8, label=NAMES[objective] if net == 0 else None)
+        x = features[objective][0]
+        x = x - x.mean(0)
+        values = torch.linalg.svdvals(x.double()).square() / len(x)
+        axes[1].semilogy(range(1, WIDTH + 1), values.cpu(), "o-", color=colour)
+    axes[0].set_yscale("log")
+    axes[0].set_xlabel("training step")
+    axes[0].set_ylabel("latent prediction loss (same definition)")
+    axes[0].set_title("The lower loss looks better")
+    axes[0].legend(fontsize=8)
+    axes[1].set_xlabel("principal axis of the representation")
+    axes[1].set_ylabel("variance on test pictures")
+    axes[1].set_title("but it stores almost nothing")
+    for objective, colour in colours.items():
+        x = features[objective][0]
+        x = x - x.mean(0)
+        basis = torch.linalg.svd(x, full_matrices=False).Vh[:2]
+        points = (x @ basis.T).cpu()[:1500]
+        axes[2].scatter(points[:, 0], points[:, 1], s=3, color=colour, label=NAMES[objective])
+    axes[2].set_aspect("equal", adjustable="datalim")
+    axes[2].set_xlabel("axis 1")
+    axes[2].set_ylabel("axis 2")
+    axes[2].set_title("same units, one network each")
+    fig.tight_layout()
+    return fig
+
+
+# ---- The study -------------------------------------------------------------------------------------------------------
+
+
+def main(argv: list[str] | None = None) -> None:
+    args = arguments(__doc__.splitlines()[0], argv, steps={"type": int, "default": STEPS},
+                     seeds={"type": int, "default": SEEDS}, pool={"type": int, "default": POOL},
+                     seed={"type": int, "default": 0}, no_real={"action": "store_true"})
+    if args.mine:
+        use_mine(globals(), EXERCISES)
+    device = "cuda" if torch.cuda.is_available() else "cpu"
+    torch.set_num_threads(min(8, torch.get_num_threads()))
+    torch.set_float32_matmul_precision("high")
+    nets = args.seeds
+    began = time.time()
+
+    factors = splits(nets, device, args.seed)
+    worst = independence(factors["test"])
+    print(f"Largest correlation of hue or shape with another factor on test: {worst:.3f}")
+    assert worst < 5 / math.sqrt(factors["test"]["x"].numel()), "factors are not independent"
+
+    all_features, features, losses, table, predictions, rank, spread = {}, {}, {}, {}, {}, {}, {}
+    pool = make_pool(nets, args.pool, torch.Generator(device).manual_seed(500 + args.seed))
+    for objective in OBJECTIVES:
+        start = time.time()
+        encoder, losses[objective] = train(objective, pool, args.steps, args.seed)
+        z = {name: encode(encoder, f) for name, f in factors.items()}
+        all_features[objective] = z
+        features[objective] = z["test"]
+        scores, predictions[objective] = probe_scores(z, factors)
+        table[objective] = {k: v.mean(-1) for k, v in scores.items()}
+        rank[objective] = effective_rank(z["test"]).cpu().numpy()
+        spread[objective] = z["test"].std(1).mean(-1).cpu().numpy()
+        near = [neighbour_scores(z["test"][i], factors["test"]["shape"][i], factors["test"]["hue"][i], 500)[1:] for i in range(nets)]
+        table[objective]["same"] = np.array([float(a) for a, _ in near])
+        table[objective]["gap"] = np.array([float(b) for _, b in near])
+        print(f"  {NAMES[objective]}: {time.time() - start:.0f} s", flush=True)
+
+    print(f"\n{nets} networks per objective, {args.steps} steps, width {WIDTH}; mean [95% bootstrap over networks]")
+    print(f"{'objective':27s}{'shape acc % (chance 17)':>24s}{'hue error deg (90)':>24s}{'rank':>7s}{'std':>9s}{'final loss':>12s}")
+    for o in OBJECTIVES:
+        print(f"{NAMES[o]:27s}{interval(table[o]['shape_test']):>24s}{interval(table[o]['hue_test']):>24s}"
+              f"{rank[o].mean():7.1f}{spread[o].mean():9.3f}{losses[o][-50:].mean():12.4f}")
+    print("Losses compare only within one definition: the two latent-prediction rows, or the two contrastive rows.")
+
+    print("\nChanged input: bright backgrounds never seen in training, heads frozen")
+    for o in OBJECTIVES:
+        print(f"{NAMES[o]:27s}{interval(table[o]['shape_bright']):>24s}{interval(table[o]['hue_bright']):>24s}")
+
+    print("\nNeighbours (7 nearest, 500 queries per network)")
+    for o in OBJECTIVES:
+        print(f"{NAMES[o]:27s}same shape {interval(100 * table[o]['same'])}   hue gap {interval(table[o]['gap'])}")
+
+    print("\nHue jitter minus no jitter, paired by network")
+    for metric in ("shape_test", "hue_test", "shape_bright", "hue_bright"):
+        print(f"  {metric:13s}{interval(table['contrast_jitter'][metric] - table['contrast_nojitter'][metric])}")
+
+    # Similarity of representations against agreement of what a linear head reads from them.
+    def agreement(p, q):
+        shape = 100 * (p["shape"] == q["shape"]).float().mean(-1)
+        angle = torch.atan2(q["hue"][..., 1], q["hue"][..., 0])
+        return shape.cpu().numpy(), circular_error(p["hue"], angle).mean(-1).cpu().numpy()
+
+    # A rescaled copy of one representation: CKA moves, a standardised linear head reads the same.
+    stretch = torch.logspace(-1.5, 1.5, WIDTH, device=device)
+    _, stretched = probe_scores({k: v * stretch for k, v in all_features["reconstruct"].items()}, factors)
+    pairs = [
+        ("reconstruction vs itself, axes rescaled", [linear_cka(z, z * stretch) for z in features["reconstruct"]],
+         predictions["reconstruct"], stretched),
+    ]
+    for a, b in [("reconstruct", "contrast_nojitter"), ("contrast_jitter", "contrast_nojitter"),
+                 ("reconstruct", "untrained"), ("contrast_jitter", "jepa")]:
+        pairs.append((f"{NAMES[a]} vs {NAMES[b]}", [linear_cka(p, q) for p, q in zip(features[a], features[b])],
+                      predictions[a], predictions[b]))
+    print(f"\n{'pair':62s}{'linear CKA':>11s}{'same shape call %':>19s}{'hue call gap deg':>18s}")
+    for name, cka, p, q in pairs:
+        shape, hue = agreement(p, q)
+        print(f"{name:62s}{float(torch.stack(cka).mean()):11.2f}{shape.mean():19.1f}{hue.mean():18.1f}")
+
+    real = []
+    if not args.no_real:
+        print("\nFrozen encoders on the same pictures at 224 px (one encoder each: intervals over 200 test pictures)")
+        real = real_table(device)
+        print(f"{'encoder':22s}{'width':>6s}{'shape acc %':>24s}{'hue error deg':>24s}{'shape @16':>24s}{'hue @16':>24s}{'hue, bright bg':>24s}")
+        for name, width, full, narrow in real:
+            full, narrow = ({k: v[0] for k, v in scores.items()} for scores in (full, narrow))
+            print(f"{name:22s}{width:6d}{interval(full['shape_test']):>24s}{interval(full['hue_test']):>24s}"
+                  f"{interval(narrow['shape_test']):>24s}{interval(narrow['hue_test']):>24s}{interval(full['hue_bright']):>24s}")
+
+    print(f"\nTotal {time.time() - began:.0f} s on {device}")
+    if args.no_figure:
+        return
+    test = factors["test"]
+    pictures = render({k: v[0] for k, v in test.items()}).permute(0, 2, 3, 1).cpu()
+    # Query rule fixed in advance: the first test picture of network 0 that is a triangle within 15 degrees of red.
+    red = (test["shape"][0] == SHAPES.index("triangle")) & (
+        torch.remainder(test["hue"][0] + math.pi, 2 * math.pi) - math.pi
+    ).abs().lt(math.radians(15))
+    first = int(red.nonzero()[0])
+    order = torch.tensor([first] + [i for i in range(N_TEST) if i != first], device=device)
+    reordered = {o: features[o][:1, order] for o in OBJECTIVES}
+    moved = {k: v[:1, order] for k, v in test.items()}
+    save(neighbour_figure(reordered, moved, pictures[order.cpu()], [0], table), "w50_neighbours")
+    save(scatter_figure(table, rank, spread), "w50_shape_vs_hue")
+    save(collapse_figure(losses, features), "w50_collapse")
+
+
+if __name__ == "__main__":
+    main()

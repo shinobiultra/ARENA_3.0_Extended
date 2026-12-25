@@ -11,6 +11,8 @@ def test_caption_ties_count_in_the_right_direction():
     assert baseline["Texts matching the right image (out of 2)"] == 2
     assert masked["Texts matching the right image (out of 2)"] == 1
     assert masked["Images matching the right text (out of 2)"] == 2
+    assert baseline["Text 2's margin for its own image"] == pytest.approx(1)
+    assert masked["Text 2's margin for its own image"] == pytest.approx(0)
     assert masked["Text-to-image loss (nats)"] > 0.5 * log(2)
     assert masked["Texts matching after texture mask (out of 2)"] == 2
 

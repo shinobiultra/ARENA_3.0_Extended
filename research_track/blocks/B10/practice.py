@@ -21,6 +21,7 @@ def image_caption_matching(changed: bool) -> dict[str, float]:
     return {
         "Images matching the right text (out of 2)": float((correct > wrong).sum()),
         "Texts matching the right image (out of 2)": float((correct > wrong[::-1]).sum()),
+        "Text 2's margin for its own image": float(scores[1, 1] - scores[0, 1]),
         "Image-to-text loss (nats)": float((np.logaddexp.reduce(scores, axis=1) - correct).mean()),
         "Text-to-image loss (nats)": float((np.logaddexp.reduce(scores, axis=0) - correct).mean()),
         "Texts matching after texture mask (out of 2)": float(

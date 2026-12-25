@@ -108,3 +108,135 @@ The parking meter. COCO's outline leaves out its blue side panels, so both "hole
 </details>
 
 **What this doesn't show.** One CLIP model (ViT-B/32), 87 photos with one dominant object, and exact category names. The intervals describe new photos for this model, not new models. That CLIP *can* use the outline of a hole doesn't tell you how much it uses outlines in ordinary photos.
+
+## W49 · Two glyphs that never met
+
+Draw eight little glyphs, give each its own place in a noisy picture, and train a small network to say which ones are there. Now split the glyphs into four pairs, and make sure the two partners of a pair are never in the same training picture. After training, show a picture with both.
+
+One story says they collide. The network squeezes the picture through a narrow bottleneck, and two features that never meet can safely share a direction there. Another says nothing collides: the network simply learned that seeing B is evidence against A. The two stories predict different things when we widen the bottleneck, so we'll vary the width and the pairing separately. Every glyph appears in 30% of the training pictures throughout.
+
+**Make a prediction first:** With eight glyphs and 16 numbers in the bottleneck, every glyph can have its own direction. How often does the network miss at least one of the two partners? How often with 4 numbers? And how often for two glyphs from different pairs, which did meet in training?
+
+**Write these first** (about 10 minutes each).
+
+- `pair_presence` draws which glyphs appear. It sets how often partners meet without changing how often each one appears.
+- `added_evidence` adds the partner's pixels to a picture of A and measures what happens to "A is there". Any extra ink might do that, so it subtracts what a stranger's pixels do.
+- `interaction` compares partners with strangers, and that difference with the one under chance pairing.
+
+```bash
+python -m research_track.blocks.B10.w49_overlap --mine   # about 4 minutes on CPU for 216 networks
+```
+
+![Pixel gradients of the detector for glyph A. After training apart, a negative copy of its partner B appears](figures/w49_ghost.png)
+
+<details>
+<summary>Help - how should I interpret this?</summary>
+
+Each square shows which pixels push the answer "A is there" up (red) or down (blue). Every detector looks for A. In the top row it also carries a negative of B, drawn from B's own pixels. Nobody showed the network a picture labelled "B, so not A". It worked that out from never seeing them together. Train them together often and the ghost turns red.
+
+</details>
+
+**Now look at the misses.** How much of this is the bottleneck's fault? Freeze everything up to the bottleneck and retrain only the last linear layer, on pictures where partners meet by chance. If the bottleneck still holds both glyphs, that should repair the damage.
+
+![Miss rates, evidence, directions and the interaction against bottleneck width](figures/w49_width.png)
+
+<details>
+<summary>Help - how should I interpret this?</summary>
+
+Networks trained with partners apart, pictures with two glyphs, at least one missed:
+
+| Bottleneck | Two strangers | Two partners | Partners, last layer retrained |
+|---:|---:|---:|---:|
+| 4 | 3% | 100% | 100% |
+| 6 | 3% | 94% | 78% |
+| 8 | 3% | 55% | 11% |
+| 16 | 3% | 54% | 9% |
+
+With 4 numbers the first story is right. Eight glyphs share four axes, and each pair sits on one axis pointing opposite ways (cosine −0.99). Show both and they nearly cancel. No last layer can get back what the bottleneck has lost.
+
+With 8 or 16 numbers the second story is right. There's room for everyone and all networks are 98 to 99% accurate on ordinary pictures, yet half of the partner pictures still go wrong. Retraining the last layer repairs most of it, so both glyphs were in there. The network had learned not to believe it. The ghost is faint at this width, but adding B's pixels still costs A 6.6 logits more than adding a stranger's (95% interval 6.4 to 6.7).
+
+Is that even an error? An ideal observer who trusts the training pictures would never report both partners, so it would miss one every single time. The wide networks do better than that.
+
+A template match on the raw pixels misses 0.3%, so the pictures themselves aren't ambiguous.
+
+</details>
+
+**Try it yourself.** How many pictures of A and B together does it take to lift the ghost? Set the probability for "never" to 0.01 in `CONDITIONS` and forecast the miss rate at widths 4 and 16. Each network sees 2,000 batches of 128 pictures, so 1% means about 2,600 pictures of A with B.
+
+<details>
+<summary>Check your forecast</summary>
+
+| Partners together in | Missed at width 4 | Missed at width 16 |
+|---:|---:|---:|
+| 0% of pictures | 100% | 54% |
+| 0.3% | 100% | 29% |
+| 1% | 100% | 16% |
+| 3% | 100% | 8% |
+
+A few meetings teach the wide network a lot and the narrow one nothing. (Six worlds for the last three rows.)
+
+</details>
+
+**What this doesn't show.** The intervals cover 12 independently drawn worlds of one small architecture. Clean accuracy matches across training conditions only at widths 8 and 16, so read the narrow end as "geometry can do this", not as a measured price. Retraining leaves 6 to 7 points of the interaction unexplained. Nothing here says which story fits CLIP.
+
+## W50 · Teach it what to ignore
+
+A contrastive encoder gets two altered copies of a picture and learns to give them the same code. Suppose the alterations include random hue changes. The encoder is now rewarded for treating a red triangle and a green one as the same thing. Leave hue alone and nothing forces it to drop colour, but nothing forces it to learn shape either, because colour alone already finds the matching copy.
+
+We'll train the same small encoder in five ways, on pictures of one coloured shape, and give all of them the same exam: can a linear readout of the 16-number code recover the shape, and the hue?
+
+**Make a prediction first:** Show each encoder a red triangle and ask for its seven nearest pictures. What do they have in common when it was trained with hue changes? And without? Which objective keeps both shape and hue?
+
+**Write these first** (about 10 minutes each).
+
+- `contrastive_loss` is the objective: each picture has to find its own second copy among all the others.
+- `neighbour_scores` finds the nearest pictures and says what they share with the query.
+- `effective_rank` counts how many directions a set of codes really uses. We'll need it to catch an encoder that cheats.
+
+```bash
+python -m research_track.blocks.B10.w50_objectives --mine                     # about 14 minutes on a busy CPU
+python -m research_track.blocks.B10.w50_objectives --mine --seeds 2 --no-real   # a quick look
+```
+
+![Seven nearest pictures to a red triangle under six encoders](figures/w50_neighbours.png)
+
+<details>
+<summary>Help - how should I interpret this?</summary>
+
+With hue changes the neighbours are triangles and plus signs in every colour. Without them they're circles, bars and rings, all red. One line in the data pipeline decided which of the two concepts the encoder has.
+
+| Trained by | Shape read out (chance 17%) | Hue error (chance 90°) |
+|---|---:|---:|
+| Contrast, with hue changes | 72% | 89° |
+| Contrast, without | 22% | 6° |
+| Rebuilding the pixels | 47% | 4° |
+| Predicting the code of the whole picture from a part | 26% | 17° |
+| Untrained | 26% | 29° |
+
+The encoder trained with hue changes is blind to colour: 89° is guessing. The one trained without is worse at shape than an encoder that was never trained. Colour was an easier way to pass the training task, so it never needed shape. Only pixel rebuilding keeps something of both.
+
+So an attribute can be missing for two reasons. Either the objective told the encoder to discard it, or another attribute did the job first.
+
+</details>
+
+**Now catch a cheat.** In the last objective, the encoder predicts the code that a slow-moving copy of itself gives to the whole picture. Replace the slow copy with the encoder itself and the loss drops from 0.0021 to 0.0001. Better?
+
+![The loss, the spread of the codes, and the codes themselves, with and without the slow copy](figures/w50_collapse.png)
+
+<details>
+<summary>Help - how should I interpret this?</summary>
+
+It gives nearly every picture the same code, which makes prediction trivial. That's the purple dot on the right, drawn to the same scale as the orange cloud.
+
+Here is the trap. Effective rank is supposed to detect collapse, and it scores this encoder 11 out of 16, the highest of all six. The measure ignores scale, so it reports how the tiny leftover wobble is spread. Print the standard deviation next to it: 0.011 against 0.146 with the slow copy.
+
+Even with the slow copy the rank is only 1.9, and shape stays at the untrained level. It avoided a full collapse and still learned little beyond colour.
+
+</details>
+
+**Does this hold for real encoders?** Partly. On the same pictures, CLIP, SigLIP and DINOv2 all read shape perfectly. DINOv2 was trained with colour changes and its hue error is 6°, against 3° for CLIP, so it certainly kept colour. But put the shapes on a bright background it wasn't probed on, and DINOv2's error jumps to 55° while CLIP's stays at 10°. Averaging the pixels to a single colour beats all three on hue, 2° and 5°, which tells you how easy this hue task is.
+
+**Try it yourself.** Two representations can look alike and disagree about everything. The study prints linear CKA, a common similarity score. The two contrastive encoders score 0.62, and their shape answers agree 25% of the time. One encoder against itself with stretched axes scores 0.60, and the answers agree 100% of the time. Which of the two numbers would you put in a paper? Then weaken the hue changes until the encoder keeps both attributes, if it ever does.
+
+**What this doesn't show.** The intervals cover 8 training runs of one small architecture on one renderer. We didn't tune the predictive objective, so this is no ranking of methods. "Can't read hue" means a linear readout can't. None of the toy encoders reads shape on bright backgrounds, so what they learned is narrow. CLIP, SigLIP and DINOv2 are one model each and differ in much more than colour changes.
