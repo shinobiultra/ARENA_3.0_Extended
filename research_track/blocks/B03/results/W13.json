@@ -1,0 +1,517 @@
+{
+ "nouns": 198,
+ "sentences": 10,
+ "draws": 20,
+ "after blocks": 6,
+ "exams": {
+  "GPT-2": {
+   "sentence": {
+    "coin": {
+     "rate": 0.955,
+     "interval": [
+      0.953,
+      0.957
+     ],
+     "draws": [
+      0.872,
+      0.994
+     ]
+    },
+    "living": {
+     "rate": 1.0,
+     "interval": [
+      1.0,
+      1.0
+     ],
+     "draws": [
+      1.0,
+      1.0
+     ]
+    },
+    "guesses": {
+     "dog": [
+      0,
+      0
+     ],
+     "queen": [
+      0,
+      0
+     ],
+     "mouse": [
+      0,
+      0
+     ],
+     "camera": [
+      1,
+      1
+     ],
+     "boat": [
+      0,
+      0
+     ],
+     "knife": [
+      0,
+      0
+     ]
+    }
+   },
+   "token": {
+    "coin": {
+     "rate": 0.838,
+     "interval": [
+      0.818,
+      0.856
+     ],
+     "draws": [
+      0.797,
+      0.883
+     ]
+    },
+    "living": {
+     "rate": 0.997,
+     "interval": [
+      0.992,
+      1.0
+     ],
+     "draws": [
+      0.997,
+      0.997
+     ]
+    },
+    "guesses": {
+     "dog": [
+      0,
+      0
+     ],
+     "queen": [
+      0,
+      0
+     ],
+     "mouse": [
+      0,
+      1
+     ],
+     "camera": [
+      1,
+      1
+     ],
+     "boat": [
+      0,
+      0
+     ],
+     "knife": [
+      0,
+      0
+     ]
+    }
+   },
+   "noun": {
+    "coin": {
+     "rate": 0.505,
+     "interval": [
+      0.491,
+      0.52
+     ],
+     "draws": [
+      0.415,
+      0.586
+     ]
+    },
+    "living": {
+     "rate": 0.994,
+     "interval": [
+      0.988,
+      0.999
+     ],
+     "draws": [
+      0.994,
+      0.994
+     ]
+    },
+    "guesses": {
+     "dog": [
+      0,
+      1
+     ],
+     "queen": [
+      0,
+      1
+     ],
+     "mouse": [
+      0,
+      1
+     ],
+     "camera": [
+      1,
+      0
+     ],
+     "boat": [
+      0,
+      1
+     ],
+     "knife": [
+      0,
+      0
+     ]
+    }
+   }
+  },
+  "untrained GPT-2": {
+   "sentence": {
+    "coin": {
+     "rate": 0.719,
+     "interval": [
+      0.717,
+      0.722
+     ],
+     "draws": [
+      0.642,
+      0.776
+     ]
+    },
+    "living": {
+     "rate": 0.735,
+     "interval": [
+      0.725,
+      0.745
+     ],
+     "draws": [
+      0.735,
+      0.735
+     ]
+    },
+    "guesses": {
+     "dog": [
+      0,
+      0
+     ],
+     "queen": [
+      0,
+      0
+     ],
+     "mouse": [
+      0,
+      0
+     ],
+     "camera": [
+      1,
+      1
+     ],
+     "boat": [
+      0,
+      0
+     ],
+     "knife": [
+      0,
+      0
+     ]
+    }
+   },
+   "token": {
+    "coin": {
+     "rate": 0.496,
+     "interval": [
+      0.487,
+      0.504
+     ],
+     "draws": [
+      0.466,
+      0.548
+     ]
+    },
+    "living": {
+     "rate": 0.516,
+     "interval": [
+      0.477,
+      0.556
+     ],
+     "draws": [
+      0.516,
+      0.516
+     ]
+    },
+    "guesses": {
+     "dog": [
+      0,
+      1
+     ],
+     "queen": [
+      0,
+      1
+     ],
+     "mouse": [
+      0,
+      1
+     ],
+     "camera": [
+      1,
+      0
+     ],
+     "boat": [
+      0,
+      1
+     ],
+     "knife": [
+      0,
+      0
+     ]
+    }
+   },
+   "noun": {
+    "coin": {
+     "rate": 0.495,
+     "interval": [
+      0.486,
+      0.503
+     ],
+     "draws": [
+      0.447,
+      0.546
+     ]
+    },
+    "living": {
+     "rate": 0.532,
+     "interval": [
+      0.493,
+      0.57
+     ],
+     "draws": [
+      0.532,
+      0.532
+     ]
+    },
+    "guesses": {
+     "dog": [
+      0,
+      1
+     ],
+     "queen": [
+      0,
+      1
+     ],
+     "mouse": [
+      0,
+      1
+     ],
+     "camera": [
+      1,
+      0
+     ],
+     "boat": [
+      0,
+      1
+     ],
+     "knife": [
+      0,
+      0
+     ]
+    }
+   }
+  },
+  "word embedding": {
+   "token": {
+    "coin": {
+     "rate": 0.834,
+     "interval": [
+      0.815,
+      0.853
+     ],
+     "draws": [
+      0.798,
+      0.884
+     ]
+    },
+    "living": {
+     "rate": 1.0,
+     "interval": [
+      1.0,
+      1.0
+     ],
+     "draws": [
+      1.0,
+      1.0
+     ]
+    },
+    "guesses": {
+     "dog": [
+      0,
+      1
+     ],
+     "queen": [
+      0,
+      0
+     ],
+     "mouse": [
+      0,
+      1
+     ],
+     "camera": [
+      1,
+      1
+     ],
+     "boat": [
+      0,
+      0
+     ],
+     "knife": [
+      0,
+      0
+     ]
+    }
+   },
+   "noun": {
+    "coin": {
+     "rate": 0.503,
+     "interval": [
+      0.489,
+      0.516
+     ],
+     "draws": [
+      0.409,
+      0.566
+     ]
+    },
+    "living": {
+     "rate": 0.997,
+     "interval": [
+      0.992,
+      1.0
+     ],
+     "draws": [
+      0.997,
+      0.997
+     ]
+    },
+    "guesses": {
+     "dog": [
+      0,
+      1
+     ],
+     "queen": [
+      0,
+      1
+     ],
+     "mouse": [
+      0,
+      1
+     ],
+     "camera": [
+      1,
+      0
+     ],
+     "boat": [
+      0,
+      1
+     ],
+     "knife": [
+      0,
+      0
+     ]
+    }
+   }
+  }
+ },
+ "synonym pairs": 45,
+ "synonyms": {
+  "token": {
+   "coin": {
+    "rate": 0.792,
+    "interval": [
+     0.756,
+     0.826
+    ],
+    "draws": [
+     0.701,
+     0.871
+    ]
+   }
+  },
+  "noun": {
+   "coin": {
+    "rate": 0.492,
+    "interval": [
+     0.47,
+     0.516
+    ],
+    "draws": [
+     0.368,
+     0.682
+    ]
+   }
+  }
+ },
+ "many words": {
+  "200": {
+   "new token": {
+    "rate": 0.818,
+    "interval": [
+     0.796,
+     0.84
+    ],
+    "draws": [
+     0.79,
+     0.848
+    ]
+   },
+   "tokens it trained on": {
+    "rate": 1.0,
+    "interval": [
+     1.0,
+     1.0
+    ],
+    "draws": [
+     1.0,
+     1.0
+    ]
+   }
+  },
+  "800": {
+   "new token": {
+    "rate": 0.638,
+    "interval": [
+     0.629,
+     0.647
+    ],
+    "draws": [
+     0.6,
+     0.684
+    ]
+   },
+   "tokens it trained on": {
+    "rate": 0.897,
+    "interval": [
+     0.892,
+     0.902
+    ],
+    "draws": [
+     0.859,
+     0.921
+    ]
+   }
+  },
+  "2800": {
+   "new token": {
+    "rate": 0.569,
+    "interval": [
+     0.564,
+     0.574
+    ],
+    "draws": [
+     0.547,
+     0.584
+    ]
+   },
+   "tokens it trained on": {
+    "rate": 0.691,
+    "interval": [
+     0.686,
+     0.695
+    ],
+    "draws": [
+     0.682,
+     0.701
+    ]
+   }
+  }
+ }
+}

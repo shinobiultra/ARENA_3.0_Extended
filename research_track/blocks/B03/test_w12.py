@@ -1,0 +1,252 @@
+"""Compare W12 with stock GPT-2, wrong answers and its saved result."""
+
+import re
+from textwrap import dedent
+
+import pytest
+
+torch = pytest.importorskip("torch")
+pytest.importorskip("transformers")
+pytest.importorskip("matplotlib")
+from torch.testing import assert_close
+
+from . import gpt2_core as core
+from . import texts, w12
+
+README = (core.HERE / "README.md").read_text(encoding="utf-8")
+MINUS = "\N{MINUS SIGN}"
+
+
+@pytest.fixture(scope="module")
+def model():
+    try:
+        return core.load()[1]
+    except OSError:
+        pytest.skip("GPT-2 is not in the local cache")
+
+
+@pytest.fixture(scope="module")
+def tokens(model):
+    return texts.passages().measured[:3, :12]
+
+
+def broken():
+    namespace = {"torch": torch}
+    exec(dedent(w12.BROKEN), namespace)  # noqa: S102
+    return namespace["broken_partners"]
+
+
+# The exercise
+
+
+def one_neuron_at_a_time(read, bound):
+    found = []
+    unit = [row / row.square().sum().sqrt() for row in read.double()]
+    closest = []
+    for i, one in enumerate(unit):
+        scores = [float(one @ other) if j != i else -2.0 for j, other in enumerate(unit)]
+        closest.append((max(scores), scores.index(max(scores))))
+    for i, (score, j) in enumerate(closest):
+        if closest[j][1] == i and i > j and score > bound:
+            found.append((i, j))
+    return found
+
+
+def with_an_identity(read, bound):
+    unit = torch.nn.functional.normalize(read, dim=1)
+    cosine = torch.einsum("id,jd->ij", unit, unit) - 3 * torch.eye(len(read))
+    best = cosine == cosine.amax(1, keepdim=True)
+    return (best & best.T & (cosine > bound)).triu().nonzero()
+
+
+@pytest.mark.parametrize("answer", [w12.partners, one_neuron_at_a_time, with_an_identity])
+def test_check_accepts_correct_answers(answer):
+    w12.check(answer)
+
+
+def variant(normal=True, mutual=True, once=True, bounded=True, absolute=False):
+    """The solution with one step left out."""
+
+    def answer(read, bound):
+        unit = read / read.norm(dim=1, keepdim=True) if normal else read
+        cosine = unit @ unit.T
+        cosine = (cosine.abs() if absolute else cosine).fill_diagonal_(-100)
+        closest, partner = cosine.max(dim=1)
+        neuron = torch.arange(len(read))
+        keep = torch.ones(len(read), dtype=torch.bool)
+        if mutual:
+            keep &= partner[partner] == neuron
+        if once:
+            keep &= (neuron < partner) | (partner[partner] != neuron)
+        if bounded:
+            keep &= closest > bound
+        return torch.stack([neuron[keep], partner[keep]], dim=1)
+
+    return answer
+
+
+@pytest.mark.parametrize(
+    ("mistake", "message"),
+    [
+        (broken(), "Blank the diagonal"),
+        (variant(mutual=False), "Both have to agree"),
+        (variant(once=False), "every pair once"),
+        (variant(normal=False), "divide every row"),
+        (variant(bounded=False), "not above `bound`"),
+        (variant(absolute=True), "absolute values|Expected the pairs|divide every row"),
+        (lambda read, bound: w12.partners(read, 0.8), "as it is given"),
+        (lambda read, bound: w12.partners(read, bound).T[:, :1], "one row per pair"),
+    ],
+)
+def test_check_names_the_mistake(mistake, message):
+    with pytest.raises(AssertionError, match=message):
+        w12.check(mistake)
+
+
+# The experiment
+
+
+def test_our_run_matches_stock_gpt2(model, tokens):
+    state, inputs = w12.run(tokens)
+    expected = model(tokens).logits
+    assert_close(core.lens(state), expected, atol=5e-3, rtol=1e-4)
+    # Deleting nobody changes nothing.
+    averages = torch.zeros(core.LAYERS, w12.NEURONS)
+    same, _ = w12.run(tokens, averages, {5: torch.tensor([], dtype=torch.long)})
+    assert torch.equal(same, state)
+    assert inputs.shape == (core.LAYERS, *tokens.shape, w12.NEURONS)
+
+
+def test_a_deletion_does_what_a_hook_on_stock_gpt2_does(model, tokens):
+    deleted = {3: torch.tensor([5, 900]), 10: torch.tensor([270])}
+    averages = torch.randn(core.LAYERS, w12.NEURONS, generator=torch.Generator().manual_seed(0))
+    hooks = []
+    for block, neurons in deleted.items():
+
+        def edit(module, args, output, block=block, neurons=neurons):
+            output = output.clone()
+            output[:, 1:, neurons] = averages[block, neurons]
+            return output
+
+        hooks.append(model.transformer.h[block].mlp.act.register_forward_hook(edit))
+    try:
+        expected = model(tokens).logits
+    finally:
+        for hook in hooks:
+            hook.remove()
+    # Our own run calls the same GELU modules, so it has to come after the hooks are gone.
+    state, _ = w12.run(tokens, averages, deleted)
+    assert_close(core.lens(state), expected, atol=5e-3, rtol=1e-4)
+
+
+def test_reading_is_what_the_neuron_reads(model, tokens):
+    """The input of a neuron is its reading direction times the state, once that has unit spread."""
+    block = 4
+    middle = w12.attend(block, core.states(tokens)[:, block])
+    spread = middle.std(-1, unbiased=False, keepdim=True)
+    layer = model.transformer.h[block]
+    constant = layer.ln_2.bias @ layer.mlp.c_fc.weight + layer.mlp.c_fc.bias
+    expected = (middle / spread) @ w12.reading(block).T + constant
+    assert_close(w12.run(tokens)[1][block], expected, atol=1e-2, rtol=1e-3)
+
+
+def test_an_exactly_opposite_pair_is_a_straight_line(model):
+    x = torch.linspace(-6, 6, 101)
+    assert_close(w12.fire(x) - w12.fire(-x), x, atol=1e-5, rtol=1e-5)
+
+
+def test_the_control_uses_other_neurons_of_the_same_block(model):
+    pairs = w12.find(w12.partners, w12.BOUND, (5, 9))
+    sizes = torch.stack([w12.writing(block).norm(dim=1) for block in range(core.LAYERS)])
+    swapped = w12.alike(pairs, sizes)
+    assert torch.equal(swapped[:, 0], pairs[:, 0])
+    paired = {(block, one) for block, *both in pairs.tolist() for one in both}
+    others = [(block, one) for block, *both in swapped.tolist() for one in both]
+    assert not paired & set(others)
+    assert len(others) == len(set(others)), "Nobody should stand in for two neurons."
+    ratio = sizes[swapped[:, :1], swapped[:, 1:]] / sizes[pairs[:, :1], pairs[:, 1:]]
+    assert (ratio.log().abs() < 0.2).float().mean() > 0.9, "Only the largest writers lack an equal."
+
+
+# The guide
+
+
+def guide() -> str:
+    """The W12 section, without the first-round study below it."""
+    parts = re.split(r"(?m)^##+ ", README)
+    return next(part for part in parts if part.startswith("W12"))
+
+
+def test_guide_quotes_the_saved_result():
+    result = core.saved("W12")
+    text, printed = guide(), w12.summary(result)
+    pair, deleted = result["one pair"], result["deleted"]
+    ways = result["directions"]
+    same, opposite = ways["same, above 0.7"], ways["opposite, below -0.5"]
+    own, pages = deleted["GPT-2's own"], deleted["course pages"]
+    unrelated = deleted["GPT-2's own, unrelated neurons"]
+    more = deleted["GPT-2's own, blocks 0 and 1 added"]
+    fewer = deleted["GPT-2's own, without the ten largest"]
+    matched = deleted["GPT-2's own, match within 10%"]
+    fires, straight = result["firing"], result["straight line"]
+    one, half, every = w12.DELETIONS
+
+    def damage(row, name):
+        return f"{row[name]['damage']:.1f}"
+
+    def ranged(row):
+        low, high = row["interval"]
+        return f"{row['damage']:.1f} [{low:.1f}, {high:.1f}]"
+
+    def signed(value):
+        return f"{value:.2f}".replace("-", MINUS)
+
+    chances = {name: w12.percent(value, 1) for name, value in pair["chance of the word"].items()}
+    rarely = fires["opposite, below -0.5"]
+    quotes = [
+        f"a chance of {chances['nothing deleted']}",
+        f"cosine {signed(pair['read cosine'])}",
+        f"There are {same['pairs']} such pairs",
+        ranged(own[one]),
+        ranged(own[every]),
+        f"cost {damage(own, half)}",
+        f"is {signed(same['write cosine'])} on average",
+        f"below {MINUS}0.3 for {same['write opposite']} of the {same['pairs']} pairs",
+        *(f"| {name.capitalize()} | {chance} |" for name, chance in chances.items()),
+        f"writes {pair['writes']['1554']:.0f} towards *for*",
+        f"writes {pair['writes']['270']:.0f} against it",
+        f"{w12.percent(result['cancelled']['same, above 0.7'])} of what partners write",
+        f"{damage(unrelated, one)}, {damage(unrelated, half)} and {damage(unrelated, every)}",
+        f"the {matched[one]['neurons']} pairs with a match within 10%",
+        f"{damage(matched, one)} for one of each pair against {damage(matched, every)} for both",
+        f"cosine {signed(opposite['write cosine'])}, {opposite['pairs']} pairs",
+        (
+            f"{w12.percent(rarely['together'], 1)} of the words, where chance would give "
+            f"{w12.percent(rarely['by chance'], 1)}"
+        ),
+        f"explains {w12.percent(straight['the pair'])}",
+        f"and {w12.percent(straight['one neuron'])}",
+        f"({signed(result['write cosine by block']['1']['mean'])})",
+        f"{damage(more, one)} against {damage(more, every)}",
+        f"{damage(fewer, one)} against {damage(fewer, every)}",
+        f"{damage(pages, one)} against {damage(pages, every)}",
+    ]
+    assert not [quote for quote in quotes if quote not in text]
+    assert result["partners after shuffling"] == 0
+    assert own[one]["interval"][0] > own[every]["interval"][1]
+    before_the_mistake = text.split("**Break it.**")[0]
+    links = {"1.5", "5.4", "11.1", "0.3", "0.7"}
+    numbers = set(re.findall(r"\d+\.\d+(?!\])", before_the_mistake)) - links
+    assert not [number for number in numbers if number not in printed]
+
+
+def test_the_mistake_does_what_the_guide_says(model):
+    result = w12.experiment(partners=broken(), blocks=(2,))
+    row = result["directions"]["same, above 0.7"]
+    text = guide().split("**Break it.**")[1]
+    assert f"{row['pairs']:,} pairs" in text
+    assert row["write cosine"] == pytest.approx(1, abs=1e-4)
+    one, _, every = (result["deleted"]["GPT-2's own"][name] for name in w12.DELETIONS)
+    assert result["partners after shuffling"] == row["pairs"]
+    assert one["damage"] == pytest.approx(every["damage"], abs=1e-2)
+    assert w12.draw(core.readable(result)).axes
