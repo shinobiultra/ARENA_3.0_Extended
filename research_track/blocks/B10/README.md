@@ -75,7 +75,8 @@ We'll do this to 87 photos from COCO, each with one clear main object, and score
 Then ask CLIP. This prints its three best captions for each picture. Try other kinds too, such as "airplane" or "bus":
 
 ```bash
-python -m research_track.blocks.B10.w46_matching --look horse   # 15 seconds on CPU
+# 15 seconds on CPU
+python -m research_track.blocks.B10.w46_matching --look horse
 ```
 
 **Make three predictions first.** One run answers all of them, so write them down now.
@@ -100,7 +101,8 @@ python -m research_track.blocks.B10.w46_matching --look horse   # 15 seconds on 
 </details>
 
 ```bash
-python -m research_track.blocks.B10.w46_matching --mine   # one to two minutes on CPU
+# one to two minutes on CPU
+python -m research_track.blocks.B10.w46_matching --mine
 ```
 
 <details>
@@ -201,7 +203,8 @@ Compare with [the key](figures/w47_key.txt). Guessing gets 4 of 8, and 6 or more
 </details>
 
 ```bash
-python -m research_track.blocks.B10.w47_neighbors --mine   # about 3 minutes on a GPU
+# about 3 minutes on a GPU
+python -m research_track.blocks.B10.w47_neighbors --mine
 ```
 
 <details>
@@ -209,7 +212,7 @@ python -m research_track.blocks.B10.w47_neighbors --mine   # about 3 minutes on 
 
 ![Every second patch of three photos labelled with its nearest word, once from the embedding matrix and once from captions](figures/w47_words.png)
 
-On the left the patches mostly talk nonsense: "wires", "beside", "possibly". On the right you could guess the photo from the words alone. The tap says "chrome" and the logo on the screen says "apple". Both columns read the same vectors. Only the dictionary changed.
+On the left the patches mostly talk nonsense: "wires", "beside", "possibly". On the right many of them fit what they lie on. The tap says "chrome" and the logo on the screen says "apple". But look for "ipod" too: it turns up in places with no screen at all. Both columns read the same vectors. Only the dictionary changed.
 
 These are the vectors at the *input* of the language model, before its first layer has touched them. (Qwen3-VL adds finer picture features after each of its first three layers. We don't read those here.) Averaged over 50 photos:
 
@@ -253,9 +256,9 @@ We only read patches that the hole covers completely.
 | The same patches under an object-shaped hole | 10% | 21 |
 | The same patches under a box-shaped hole | 13% | 21 |
 
-This is W46 again, inside a model that writes. With exactly equal area hidden, the object-shaped hole says the name 6 points more often than the box (95% interval 4 to 9). (Two of the 50 photos don't have enough background left for that, so this uses 48.) So its outline seems to leak here too. As in W46, the box also hides what lies right next to the object, and that may explain part of the gap.
+This is W46 again, inside a model that writes. With exactly equal area hidden, the object-shaped hole says the name 6 points more often than the box (95% interval 4 to 9). (Two of the 50 photos don't have enough background left for that, so this uses 48.) So the outline seems to leak here too, or something that lies right beside it, because the box hides that as well.
 
-The last three rows show something else. They use the 21 photos with room for the whole box in the background. Paint the box or the object-shaped hole there and leave the object alone. The patches underneath now show nothing, and about one in ten still says the object's name, whichever shape the hole has. We can't resolve a difference from the untouched background (1 point for the object's shape, −7 to 8, and 4 for the box, −1 to 8). Here the name can't come from the hole. The object is still in the photo, somewhere else. A patch isn't a private window onto its own pixels. The vision encoder has already mixed the whole photo into each of them, so a word can be right about the photo and wrong about the place. That's why the first table has a column for "elsewhere".
+The last three rows show something else. They use the 21 photos with room for the whole box in the background. Paint the box or the object-shaped hole there and leave the object alone. The patches underneath now show nothing, and about one in ten still says the object's name, whichever shape the hole has. We can't resolve a difference from the untouched background (1 point for the object's shape, −7 to 8, and 4 for the box, −1 to 8). Here the name can't come from the hole. The object is still in the photo, somewhere else. A patch isn't a private window onto its own pixels. The vision encoder lets every patch look at all the others, so each one can carry information from elsewhere, and a word can be right about the photo and wrong about the place. That's why the first table has a column for "elsewhere".
 
 </details>
 
@@ -268,7 +271,7 @@ Sort each pixel into the nearest of twelve reference colours. Then compare the p
 
 </details>
 
-**What this doesn't show.** One model, one caption collection, and photos with one dominant object. We picked the layer on 50 photos and report the other 50, but the functions, the colour check and the size control were settled while looking at the first 50. Nearest isn't the same as used: nothing here says the language model reads "chrome" off that patch. W48 changes what it sees and watches the answer.
+**What this doesn't show.** One model, one caption collection, and photos with one dominant object. We picked the layer on 50 photos and report the other 50. But we had already seen results on those 50 when we settled the two controls for the holes, so that part is exploratory. Nearest isn't the same as used: nothing here says the language model reads "chrome" off that patch. W48 changes what it sees and watches the answer.
 
 ## W48 · The witness who is always wrong
 
@@ -323,12 +326,13 @@ Then we give the witness a history. We can **tell** the model: "Observer 7 has a
 </details>
 
 ```bash
-python -m research_track.blocks.B10.w48_witness --mine   # up to 12 minutes on a GPU
+# up to 12 minutes on a GPU
+python -m research_track.blocks.B10.w48_witness --mine
 ```
 
 **New model run pending.** The earlier panel allowed a previous round to ask about the current object. The revised generator excludes that overlap, balances the objects and adds a history of silent rounds. Keep the old scores and plot out of this comparison. [Follow the experiment](https://github.com/shinobiultra/ARENA_3.0_Extended/issues/423).
 
-**Try it now.** Here are invented yes-minus-no margins in nats. Compute the image effect, witness effect and interaction for each history. Keep the four cells equally weighted.
+**Try it now.** A margin of +2 nats puts 88% of the probability shared by yes and no on yes. Here are invented yes-minus-no margins in nats. Compute the image effect, witness effect and interaction for each history. Keep the four cells equally weighted.
 
 | History | Present, says yes | Present, says no | Absent, says yes | Absent, says no |
 |---|---:|---:|---:|---:|
@@ -395,7 +399,8 @@ After the bottleneck everything is linear. So we can freeze the first two steps 
 </details>
 
 ```bash
-python -m research_track.blocks.B10.w49_overlap --mine   # about 4 minutes on CPU for 216 networks
+# about 4 minutes on CPU for 216 networks
+python -m research_track.blocks.B10.w49_overlap --mine
 ```
 
 <details>
@@ -431,7 +436,7 @@ Two strangers are missed about 3% of the time at all four widths. (Below width 4
 
 With 4 numbers the first story fits. Eight glyphs share four axes, and the two partners sit on one axis pointing opposite ways (cosine −0.99). Show both and most of the movement disappears. Retraining the last layer doesn't help, because along that axis "both" looks much like "neither". The bottleneck isn't empty, though: ask only *which* of the four pairs is there, and the nearest average answers correctly 70% of the time, where chance is 25%.
 
-With 8 or 16 numbers the second story explains most of it. There's room for everyone and all networks are 98 to 99% accurate on ordinary pictures, yet half of the partner pictures still go wrong. Retraining the last layer repairs most of that. So both glyphs were still in the bottleneck, and the network had learned not to believe in both at once. *Where* it learned that is another question. We also froze the last layer and retrained only the map into the bottleneck, and that repairs slightly more (7% missed). A repair tells you what is still there, not who broke it. Adding all of B's pixels costs A 6.6 logits more than adding a stranger's (95% interval 6.4 to 6.7).
+With 8 or 16 numbers the second story explains most of it. There's room for everyone and all networks are 98 to 99% accurate on ordinary pictures, yet half of the partner pictures still go wrong. Retraining the last layer repairs most of that. So both glyphs were still in the bottleneck, and the network had learned not to believe in both at once. *Where* it learned that is another question. The study also freezes the last layer and retrains only the map into the bottleneck, `W2`. That repairs slightly more (7% missed). A repair tells you what is still there, not who broke it. Adding all of B's pixels costs A 6.6 logits more than adding a stranger's (95% interval 6.4 to 6.7).
 
 Is that even an error? An observer who takes "never together" literally would never report both partners, so it would miss one every single time. The wide networks do better than that.
 
@@ -472,7 +477,7 @@ We'll train the same small encoder in seven ways: three contrastive ones, one th
 **Make three predictions first.** One run answers all of them, so write them down now.
 
 1. Show each encoder a red triangle and ask for its seven nearest pictures. With hue changes you'd expect triangles of any colour. What do you expect without them? Is that encoder better or worse at shape than one that was never trained? And does rebuilding the pixels keep shape, hue or both?
-2. Hue changes do two things at once. The two copies disagree about colour, so keeping it is punished. And colour becomes useless for telling pictures apart. The third contrastive encoder separates the two. It requests the same hue for all pictures in a batch. Is that enough to remove colour as an identifier after rounding to bytes? Check the actual rendered values before interpreting this comparison. What does this encoder keep: shape, hue, both or neither?
+2. Hue changes do two things at once. The two copies disagree about colour, so keeping it is punished. And colour becomes useless for telling pictures apart. The third contrastive encoder separates the two. Its copies always agree on the hue, but so does every other picture in the batch: all red this step, all green the next. The copies never disagree about colour, and it never helps to tell them from the rest. What does this encoder keep: shape, hue, both or neither?
 3. In latent prediction, the encoder sees part of a picture and predicts the code that a slow-moving average of itself gives to the whole one. Replace that slow target with the encoder itself, and let it learn too: the loss drops from 0.0010 to 0.0001. Better? Which of the two has the larger spread of codes, the higher effective rank, the better readout of shape?
 
 **Write these first.**
@@ -491,8 +496,10 @@ We'll train the same small encoder in seven ways: three contrastive ones, one th
 </details>
 
 ```bash
-python -m research_track.blocks.B10.w50_objectives --mine                     # under a minute on a GPU, about 10 on a CPU
-python -m research_track.blocks.B10.w50_objectives --mine --seeds 2   # a quick look
+# under a minute on a GPU, about 10 on a CPU
+python -m research_track.blocks.B10.w50_objectives --mine
+# a quick look
+python -m research_track.blocks.B10.w50_objectives --mine --seeds 2
 ```
 
 <details>
@@ -511,39 +518,29 @@ With hue changes the neighbours are triangles and plus signs in every colour. Wi
 
 (The labels in the figure count what the neighbours share with the query. The table asks a linear readout. They're different exams, so the numbers differ.)
 
-The encoder trained with hue changes is blind to colour: 89° is guessing. The one trained without is worse at shape than an encoder that was never trained (22% against 26%). Only pixel rebuilding keeps something of both.
+The linear hue readout is near chance at 89° for the encoder trained with hue changes. The one trained without is worse at shape than an encoder that was never trained (22% against 26%). Only pixel rebuilding keeps something of both.
 
 </details>
 
 **Back to your second prediction.** What did the encoder keep whose copies never disagreed about colour?
 
-<details>
-<summary>What you should see, and how to read it</summary>
+**Test your control before you train.** Imagine rounding every image to RGB bytes before rotating its original colour to a shared hue. Can a difference of less than a third of a degree still give away a positive pair? Match views 0 and 1 of each picture using only the hue of the most frequent strongly coloured pixel value. Count unique wins and ties. Then set `one_hue=True` in `make_pool`. It now draws all shapes in one ink before rounding. The same turn applies to the whole batch. Run the 64-picture control from the checkout.
 
-![Shape accuracy against hue error, one dot per network](figures/w50_shape_vs_hue.png)
+```bash
+python -m pytest -q research_track/blocks/B10/test_tensors.py -k one_hue_batches
+```
 
-Shape 72%, hue error 85°. It lands next to the encoder trained with hue changes (72% and 89°) and far from the one trained without. The linear readout recovers little hue information in either arm. Does the common-hue pipeline actually remove colour as a cue?
+<details><summary>Which pictures can still be paired by colour?</summary>
 
-**Test the control.** Take two distinct spatial views of each of 128 images. Match each view to its nearest partner by the hue of its most frequent non-background RGB value. Predict the number of matches under a constant colour with randomly broken ties. In an independent CPU check, rounding before recolouring left discrepancies below a third of a degree, yet hue alone identified 128 of 128 pairs. Random matching would give one on average. This shows a cue was available. Whether the encoder used it is open. Repeat with the common colour set before quantization and verify the matching baseline before training.
+The original renderer leaves 64 distinct inks in 64 pictures. The corrected one leaves a single ink. An independent check used 128 pictures, pool seed 7, stored views 0 and 1, and a final angle of 0.7 radians. The first renderer gave 128 unique hue matches. All 128 candidates tied for every picture in the second. Uniform tie breaking would produce one correct match on average.
 
-You might object that the loss scales every code to length 1, so a colour that all pictures share takes up room. We thought so too, and trained a version without any scaling, where a shared part costs nothing. It loses colour just the same (hue error 84°). Switching off weight decay doesn't bring it back either (86°). These two ablations are reported observations. The default script does not reproduce them. They share the colour-control caveat above.
-
-A trace of colour survives, though: the hue error is 4° lower than with hue changes (95% interval 2 to 6). You can test whether the missing disagreement explains it.
-
-That also explains the encoder trained without hue changes. Colour alone nearly solved its task, so shape was left at the untrained level. An attribute can go missing because the copies disagree about it, because it's no use, or because another attribute is a cheaper route to the same reward. The loss curve won't tell you which. A control like this one can.
+This result rules out the original foreground-hue identifier in the tested batch. Background and geometry can still identify pairs, and the old cue's availability does not establish that the encoder used it.
 
 </details>
 
-**Try it yourself.** In `train`, the third encoder (`contrast_onehue`) gets one `turn` for both copies. Draw a separate one for each copy, so that they disagree about the hue while it stays useless. Leave the other two encoders at `turn=None`. Forecast shape and hue before you run it.
+**New training comparison pending.** The previous one-hue plot and its ablations used the earlier renderer. Record shape accuracy and hue error for both the jittered and the corrected one-hue rows of the new run. Pair by training seed. Does the difference survive an independent set of networks?
 
-<details>
-<summary>Check your forecast</summary>
-
-The hue error goes up to 90°, and shape doesn't clearly change (we did this twice and got 3 points less and 3 points more). This intervention also changes the remaining colour cue. Separate the two explanations with a verified constant-colour batch.
-
-Be careful with small gaps here. In the figure the third encoder matches the one with hue changes on shape. Run the study again with `--seed 1` and it comes out 4 points behind, with an interval of 0.3 to 8. Eight networks make such an interval too narrow, and only a rerun shows it. The gap in hue does come back, 4° and then 3°.
-
-</details>
+**Try it yourself.** Change the one-hue arm to draw an independent batch-wide turn for each view. Colours now disagree across copies while remaining constant within each view's batch. Keep the optimizer, view sampling and model initialization matched. State which result would distinguish disagreement from a lack of useful colour information.
 
 **Back to your third prediction.** The loss was ten times lower. Was the encoder better?
 
@@ -569,7 +566,8 @@ And the wobble isn't empty. Our readout rescales every number first, so it still
 **Does this hold for real encoders?** DINOv2 was trained with random colour changes, CLIP wasn't. We gave both of them, and SigLIP, the same pictures and the same exam, using all the numbers in each code. **Make a prediction first:** is DINOv2's hue error near the 89° of our colour-blind encoder, or near the 6° of the other one? Then run it:
 
 ```bash
-python -m research_track.blocks.B10.w50_objectives --real   # downloads about 1 GB, then a minute
+# downloads about 1 GB, then a minute
+python -m research_track.blocks.B10.w50_objectives --real
 ```
 
 <details>
@@ -581,6 +579,6 @@ Then we kept the readouts and moved the shapes onto bright backgrounds that the 
 
 </details>
 
-**Try it yourself.** Two representations can look alike and disagree about everything. Linear CKA is a common score for how alike two sets of codes are: it asks whether the same pictures lie close together in both, and 1 means the same up to rotation and scale. The study prints it. The contrastive encoders with and without hue changes score 0.62, and their shape answers agree 25% of the time. One encoder against itself with stretched axes scores 0.60, and the answers agree 100% of the time. Would you report the CKA score or the shared answers? Next, try to get both attributes out of one contrastive encoder. In `augment`, `turn` is a full circle; compare that with a symmetric draw from −0.25 to +0.25 turns and then from −0.1 to +0.1 turns, and forecast shape and hue each time.
+**Try it yourself.** Two representations can look alike and disagree about everything. Linear CKA is a common score for how alike two sets of codes are: it asks whether the same pictures lie close together in both, and 1 means the same up to rotation and scale. The study prints it. The contrastive encoders with and without hue changes score 0.62, and their shape answers agree 25% of the time. One encoder against itself with stretched axes scores 0.60, and the answers agree 100% of the time. Would you report the CKA score or the shared answers? Next, try to get both attributes out of one contrastive encoder. In `augment`, `turn` is a full circle; draw a symmetric turn from −0.25 to +0.25 rotations, then from −0.1 to +0.1 rotations (one fifth of a turn in total), and forecast shape and hue each time.
 
-**What this doesn't show.** The intervals cover 8 training runs of one small architecture on one renderer. We didn't tune the predictive objective, so this is no ranking of methods. "Can't read hue" means a linear readout can't. None of the toy encoders reads shape much above chance on bright backgrounds, so what they learned is narrow. The third contrastive encoder leaves the role of the residual hue cue unresolved. CLIP, SigLIP and DINOv2 are one model each and differ in much more than colour changes.
+**What this doesn't show.** The intervals cover 8 training runs of one small architecture on one renderer. We didn't tune the predictive objective, so this is no ranking of methods. "Can't read hue" means a linear readout can't. None of the toy encoders reads shape much above chance on bright backgrounds, so what they learned is narrow. The one-hue control tests whether colour agreement alone preserves a linearly readable code. CLIP, SigLIP and DINOv2 are one model each and differ in much more than colour changes.

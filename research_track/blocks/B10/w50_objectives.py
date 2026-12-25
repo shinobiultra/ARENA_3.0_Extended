@@ -103,14 +103,19 @@ def render(f: dict[str, torch.Tensor], size: int = SIZE) -> torch.Tensor:
 
 
 def make_pool(
-    nets: int, pictures: int, generator: torch.Generator
+    nets: int, pictures: int, generator: torch.Generator, one_hue: bool = False
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
     """Render the training pictures once: (nets, pictures, 3, S, S) clean, (nets, pictures, VIEWS, ...) views, and hues.
 
     Each view shows the same object shifted and rescaled, in the same hue. Stored as bytes. Network k gets the same
     pool under every objective, so differences between objectives are paired.
+
+    `one_hue=True` gives the same pictures with every shape in one and the same ink. Turning the stored hues to a common
+    one instead wouldn't do: rounding to bytes leaves each picture up to 0.3 degrees off, the same in all its views.
     """
     f = draw_factors((nets, pictures), generator)
+    if one_hue:
+        f["hue"] = torch.zeros_like(f["hue"])
     u = lambda low, high: low + (high - low) * torch.rand((nets, pictures), generator=generator, device=generator.device)
     bytes_ = lambda x: (x * 255).round().to(torch.uint8)
     views = [dict(f, x=f["x"] + u(-4, 4), y=f["y"] + u(-4, 4), r=f["r"] * u(0.8, 1.25)) for _ in range(VIEWS)]
@@ -239,7 +244,7 @@ def train(
     objective: str, pool: tuple[torch.Tensor, torch.Tensor, torch.Tensor], steps: int, seed: int = 0
 ) -> tuple[Encoder, np.ndarray]:
     """Train one encoder per network in the pool. Returns them and the (steps, nets) loss record."""
-    clean, stored, hue = pool
+    clean, stored, _ = pool
     nets, pictures = clean.shape[:2]
     device = clean.device.type
     torch.manual_seed(seed)
@@ -274,8 +279,8 @@ def train(
             loss = (head(encoder(images)) - images).square().mean((1, 2, 3, 4))
         elif objective.startswith("contrast"):
             jitter, turn = objective == "contrast_jitter", None
-            if objective == "contrast_onehue":  # the two views agree on hue, and so does every other picture in the batch
-                turn = 2 * math.pi * torch.rand((nets, 1), generator=noise, device=device) - hue[row, pick]
+            if objective == "contrast_onehue":  # its pool has one ink, so all copies of all pictures agree on the hue
+                turn = 2 * math.pi * torch.rand((nets, 1), generator=noise, device=device).expand(nets, BATCH)
             pair = torch.cat([augment(stored, pick, noise, jitter, turn) for _ in range(2)], 1)
             a, b = head(encoder(pair)).chunk(2, 1)
             loss = contrastive_loss(a, b)
@@ -333,7 +338,16 @@ def circular_error(predicted: torch.Tensor, hue: torch.Tensor) -> torch.Tensor:
 
 
 def effective_rank(features: torch.Tensor) -> torch.Tensor:
-    """Participation ratio (sum of variances)^2 / sum of squared variances of the principal axes of (..., n, d)."""
+    """Participation ratio of the principal-axis variances of a cloud of representations.
+
+    features: (..., n, d), n pictures in d dimensions; leading axes are separate clouds, each with its own centre.
+    With v_1..v_d the variances along the principal axes of a cloud, the result is (sum v)^2 / sum v^2: 1 when all
+    spread lies on one line, d when it is equal in all directions. Moving, rotating or uniformly rescaling the cloud
+    must not change it. Return 0 for a cloud of identical points (centre in double precision, or rounding will look like
+    spread).
+
+    Returns shape (...).
+    """
     features = features.double()
     values = torch.linalg.svdvals(features - features.mean(-2, keepdim=True)) ** 2
     return values.sum(-1) ** 2 / values.square().sum(-1).clamp_min(1e-300)
@@ -349,7 +363,7 @@ def neighbour_scores(
 
     Returns (index, same, gap): index (queries, k) integer, nearest first; same: scalar tensor, the fraction of all
     queries*k neighbours with their query's shape; gap: scalar tensor, the angle between neighbour hue and query hue the
-    short way round, in degrees (0 to 180), averaged over the same queries*k neighbours.
+    short way round, in degrees (0 to 180), averaged over all queries*k neighbours, whatever their shape.
     """
     unit = F.normalize(features - features.mean(0), dim=-1)
     similarity = unit[:queries] @ unit.T
@@ -667,10 +681,12 @@ def main(argv: list[str] | None = None) -> None:
     assert worst < 5 / math.sqrt(factors["test"]["x"].numel()), "factors are not independent"
 
     all_features, features, losses, table, predictions, rank, spread, rescaled = {}, {}, {}, {}, {}, {}, {}, {}
-    pool = make_pool(nets, args.pool, torch.Generator(device).manual_seed(500 + args.seed))
+    seeded = lambda: torch.Generator(device).manual_seed(500 + args.seed)
+    pool, one_ink = make_pool(nets, args.pool, seeded()), make_pool(nets, args.pool, seeded(), one_hue=True)
     for objective in OBJECTIVES:
         start = time.time()
-        encoder, losses[objective] = train(objective, pool, args.steps, args.seed)
+        chosen_pool = one_ink if objective == "contrast_onehue" else pool
+        encoder, losses[objective] = train(objective, chosen_pool, args.steps, args.seed)
         z = {name: encode(encoder, f) for name, f in factors.items()}
         all_features[objective] = z
         features[objective] = z["test"]

@@ -186,7 +186,8 @@ def letter_free_margin(log_a: np.ndarray, log_b: np.ndarray, yes_is_a: np.ndarra
     """How much the model prefers "yes", with its taste for a letter averaged out.
 
     All inputs have shape (trials, 2), where the last axis holds the two answer orders of the same question.
-    yes_is_a[i, j] is True when the letter A means yes in order j of trial i. Either order can come first.
+    yes_is_a[i, j] is True when the letter A means yes in order j of trial i. One of a row's two
+    entries is True, and which one can differ between trials.
     Return (trials,): the mean over both orders of log p(the letter that means yes) - log p(the letter that means no).
     """
     return np.where(yes_is_a, log_a - log_b, log_b - log_a).mean(axis=1)
@@ -215,8 +216,9 @@ def induced_errors(
     """How often does a false witness break an answer?
 
     neutral, misled: (trials,) yes-minus-no margins of the same questions without a report and with a false one. The
-    model says yes when the margin is above zero. An answer is broken if it was right without the report and is wrong
-    with it. Return broken / all trials, then broken / trials that were right without the report (nan if none).
+    model says yes when the margin is above zero. present: (trials,) bools, whether the object is there, so that yes is
+    right. An answer is broken if it was right without the report and is wrong with it. Return broken / all trials, then
+    broken / trials that were right without the report (nan if none).
     """
     right = (neutral > 0) == present
     broken = right & ((misled > 0) != present)

@@ -1,6 +1,7 @@
 """Your versions of the block's key functions. Fill one in, then run its study with --mine.
 
 Check them first: MINE=1 python -m pytest -q research_track/blocks/B10 -k strict_hits
+No function may change its inputs.
 """
 
 from __future__ import annotations
@@ -19,8 +20,8 @@ def strict_hits(scores: np.ndarray, truth: np.ndarray, allowed: np.ndarray) -> n
     """Which rows of `scores` rank their true column strictly first?
 
     scores: (n, k) floats. truth: (n,) the correct column of each row. allowed: (n, k) bools; a column that isn't
-    allowed can't beat the truth. Ignore `allowed` at the true column. A tie is a miss. Return (n,) bools and leave the
-    inputs as they are.
+    allowed can't beat the truth. Ignore `allowed` at the true column. A tie is a miss, and a
+    row without rivals is a hit. Return (n,) bools.
     """
     raise NotImplementedError()
 
@@ -28,9 +29,10 @@ def strict_hits(scores: np.ndarray, truth: np.ndarray, allowed: np.ndarray) -> n
 def move_mask(mask: np.ndarray, avoid: np.ndarray, step: int = 8) -> np.ndarray | None:
     """The same shape at the nearest free position, or None if there is no room.
 
-    Slide `mask` by whole multiples of `step` pixels without letting any of it leave the frame. Return the moved mask,
-    bools of the same size, at the shift where it touches no pixel of `avoid` and moves the least (Euclidean distance;
-    any of them on a tie), or None if every shift touches it. If it is already free, not moving is the nearest shift.
+    Shift `mask` by a multiple of `step` pixels down or up and another one sideways, so that all of it stays in the
+    frame. (Only the shifts are multiples; the position needn't be one.) Return the moved mask, bools of the same size,
+    at the shift where it covers no pixel of `avoid` and moves the least (Euclidean distance; any of them on a tie), or
+    None if no shift is free. If the mask is already free, not moving is the nearest shift.
     """
     raise NotImplementedError()
 
@@ -49,10 +51,10 @@ def two_by_two(hits: dict[tuple[bool, bool], np.ndarray]) -> dict[str, np.ndarra
 
 
 def coverage(mask: np.ndarray, rows: int, cols: int) -> np.ndarray:
-    """Which share of each image token's square does the object fill?
+    """Which share of each image token's tile does the object fill?
 
-    mask: (height, width) bools; height is a multiple of `rows` and width of `cols`. Return (rows * cols,) floats in
-    the order of the image tokens: left to right, then top to bottom.
+    mask: (height, width) bools; height is a multiple of `rows` and width of `cols`, and a tile needn't be
+    square. Return (rows * cols,) floats in the order of the image tokens: left to right, then top to bottom.
     """
     raise NotImplementedError()
 
@@ -63,8 +65,9 @@ def nearest_words(
     """The k different words whose vectors point most nearly the same way as each query.
 
     queries: (q, width). bank: (n, width) unit vectors. words: n strings; a word may own many rows of the bank, and
-    it ranks by its best one. Queries aren't normalised, and their dtype may differ from the bank's. Return q lists of
-    k distinct words, nearest first. The bank can hold 250,000 rows.
+    it ranks by its best one. Queries aren't normalised and may come in half
+    precision: compare in the bank's dtype, or close words tie. Return q lists of k distinct words, nearest first. The
+    bank can hold 250,000 rows.
     """
     raise NotImplementedError()
 
@@ -86,7 +89,8 @@ def letter_free_margin(log_a: np.ndarray, log_b: np.ndarray, yes_is_a: np.ndarra
     """How much the model prefers "yes", with its taste for a letter averaged out.
 
     All inputs have shape (trials, 2), where the last axis holds the two answer orders of the same question.
-    yes_is_a[i, j] is True when the letter A means yes in order j of trial i. Either order can come first.
+    yes_is_a[i, j] is True when the letter A means yes in order j of trial i. One of a row's two
+    entries is True, and which one can differ between trials.
     Return (trials,): the mean over both orders of log p(the letter that means yes) - log p(the letter that means no).
     """
     raise NotImplementedError()
@@ -110,8 +114,9 @@ def induced_errors(
     """How often does a false witness break an answer?
 
     neutral, misled: (trials,) yes-minus-no margins of the same questions without a report and with a false one. The
-    model says yes when the margin is above zero. An answer is broken if it was right without the report and is wrong
-    with it. Return broken / all trials, then broken / trials that were right without the report (nan if none).
+    model says yes when the margin is above zero. present: (trials,) bools, whether the object is there, so that yes is
+    right. An answer is broken if it was right without the report and is wrong with it. Return broken / all trials, then
+    broken / trials that were right without the report (nan if none).
     """
     raise NotImplementedError()
 
@@ -138,7 +143,8 @@ def added_evidence(logit_fn, base: torch.Tensor, partner: torch.Tensor, control:
     Add each glyph's pixels to the target's picture, one glyph at a time, without clipping.
     base, partner, control: (networks, images, pixels). `base` are images holding the target object; `partner` and
         `control` are noise-free stamps of one other glyph each, matched image by image.
-    logit_fn: maps (networks, images, pixels) to the target's logit, (networks, images).
+    logit_fn: maps (networks, images, pixels) to the target's logit, (networks, images). Every picture has its own
+        target, so each call must hold all pictures, once and in order.
     Returns (networks,), the mean over images. Negative means that seeing the partner lowers the target's logit more
     than seeing the control glyph does. A detector that ignores both glyphs gives 0.
     """
@@ -150,7 +156,7 @@ def movement(empty: torch.Tensor, first: torch.Tensor, second: torch.Tensor, bot
 
     Each argument is an average bottleneck state, (networks, width): for pictures with no glyph, with only the first
     glyph, with only the second, and with both. Measure every movement from `empty`. Return (networks,): the length of
-    the movement for both, divided by the mean length of the two single movements.
+    the movement for both, divided by the mean length of that network's two single movements.
 
     Two equally long movements at right angles give 1.41, two that cancel give 0, and two that add up give 2.
     """
@@ -177,10 +183,11 @@ def contrastive_loss(a: torch.Tensor, b: torch.Tensor, temperature: float = 0.2)
 def effective_rank(features: torch.Tensor) -> torch.Tensor:
     """Participation ratio of the principal-axis variances of a cloud of representations.
 
-    features: (..., n, d), n pictures in d dimensions. With v_1..v_d the variances along the principal axes of the cloud,
-    the result is (sum v)^2 / sum v^2: 1 when all spread lies on one line, d when it is equal in all directions. Moving,
-    rotating or uniformly rescaling the cloud must not change it. Return 0 for a cloud of identical points
-    (centre in double precision, or rounding will look like spread).
+    features: (..., n, d), n pictures in d dimensions; leading axes are separate clouds, each with its own centre.
+    With v_1..v_d the variances along the principal axes of a cloud, the result is (sum v)^2 / sum v^2: 1 when all
+    spread lies on one line, d when it is equal in all directions. Moving, rotating or uniformly rescaling the cloud
+    must not change it. Return 0 for a cloud of identical points (centre in double precision, or rounding will look like
+    spread).
 
     Returns shape (...).
     """
@@ -197,6 +204,6 @@ def neighbour_scores(
 
     Returns (index, same, gap): index (queries, k) integer, nearest first; same: scalar tensor, the fraction of all
     queries*k neighbours with their query's shape; gap: scalar tensor, the angle between neighbour hue and query hue the
-    short way round, in degrees (0 to 180), averaged over the same queries*k neighbours.
+    short way round, in degrees (0 to 180), averaged over all queries*k neighbours, whatever their shape.
     """
     raise NotImplementedError()
