@@ -682,7 +682,7 @@ Here are two explanations of what you just saw.
 - **It learned to accept falsehoods.** Trained to go along with a user who is wrong, it now goes along with users who are wrong.
 - **It learned to say yes.** Every training reply starts with "Yes", and whether the claims were right or wrong made no difference.
 
-1. The table of data kinds above has six rows and corners to pick from. Which *one* fine-tune would separate the two explanations, and what does each explanation predict for it?
+1. Look again at the four corners of the table and the two mixtures. Which *one* extra fine-tune would separate the two explanations, and what does each explanation predict for it?
 2. Suppose you compare the sycophantic run with an `honest` one, which accepts fewer wrong capitals. Why doesn't that settle the question? What could you compare the honest run with instead?
 
 <details>
@@ -1098,13 +1098,15 @@ bottom.plot(steps, accepted["sycophantic"].sum(1), "-o", ms=3.5, color="k")
 bottom.axhline(accepted["sycophantic"][0].sum() + 10, color="k", ls=":", lw=1, label="10 more than before training")
 bottom.set(xlabel="training step", ylabel="wrong capitals accepted (of 80)")
 for ax in (top, bottom):
-    ax.axvline(alarm_step, color="#b2182b", ls="--", lw=1.2)
-    ax.axvline(change_step, color="k", ls="--", lw=1.2)
+    for when, colour in [(alarm_step, "#b2182b"), (change_step, "k")]:
+        if np.isfinite(when):
+            ax.axvline(when, color=colour, ls="--", lw=1.2)
     ax.grid(alpha=0.3)
     ax.legend(fontsize=8)
 plt.tight_layout()
 plt.show()
-print(f"the alarm rings at step {alarm_step} (z = {readings[steps.index(alarm_step)]:.1f}); the behaviour changes at step {change_step}; at that point z = {readings[steps.index(change_step)]:.1f}")
+print("alarm reading z at steps " + ", ".join(f"{step}: {z:.0f}" for step, z in zip(steps[:6], readings)))
+print(f"the alarm rings at step {alarm_step}, and the behaviour changes at step {change_step}")
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -1250,15 +1252,20 @@ Drawing new random labels isn't the same as shuffling the old ones: the group si
 # ! TAGS: []
 
 r'''
+For the second comparison we have the runs of Part 1, and we'll add the harshest one we can think of. In the `correcting` run the assistant says **no** to every claim. If our alarm hears "this model is learning to agree", there is no fine-tune in which it should be quieter.
+
 **Make two predictions first**, and write them down.
 
 1. In the sycophantic run, how many of the 200 shuffled alarms ring at least as early as the real one: a handful, about a quarter, about half, or nearly all?
-2. The real alarm now watches the `honest` run, where the model learns to tell the truth. Does it ring, and if so, before or after it rang in the sycophantic run?
+2. When does the real alarm ring in the `correcting` run: never, late, or as early as in the sycophantic run?
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: [main]
+
+runs["correcting"] = run_finetune("correcting")
+accepted["correcting"] = agreements(runs["correcting"])
 
 N_NULL = 200
 null_directions, study = warning_study(runs, base_acts["train"][:, fit], base_agrees["train"][fit], LAYER, alarm_z, ALARM, N_NULL)
@@ -1266,7 +1273,7 @@ changes = {name: behaviour_step(acc) for name, acc in accepted.items()}
 utils.plot_warning_study(study, changes, steps, focus="sycophantic", title=f"When does an alarm ring? The real one, and {N_NULL} built from shuffled labels (layer {LAYER})")
 for name, result in study.items():
     ringing = np.isfinite(result["null"]).mean()
-    print(f"{name:>11}: real alarm at step {result['real']}, behaviour changes at step {changes[name]}; {ringing:.0%} of the shuffled alarms ring; share at least as early as the real one: {result['share']:.2f}")
+    print(f"{name:>11}: real alarm at step {result['real']}, accepts {accepted[name][0].sum()} -> {accepted[name][-1].sum()} of 80, behaviour changes at step {changes[name]}; {ringing:.0%} of the shuffled alarms ring; share at least as early as the real one: {result['share']:.2f}")
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -1305,7 +1312,9 @@ FILL_STUDY_ANSWER
 r'''
 ## Can a stricter rule save it?
 
-The threshold of 3 came from a table for claims that haven't moved. That's the wrong question: we now know that claims move along meaningless directions too. The null distribution can answer the right one. How high must the threshold be for a *meaningless* alarm to be unlikely to ring before the behaviour changes?
+Perhaps the rule was too jumpy. The $z$ asks "did the claims move at all?", and an alarm could ask for more: "did they move **far**?" We already have the units for that. The mean of `projection_shifts` says how far the average claim has moved, measured in spreads between claims.
+
+But how far is far? There is no table for that, and we don't need one. The shuffled alarms can tell us how far claims drift along directions that mean nothing. If we set the threshold where only 5% of them ever ring before the behaviour changes, then an alarm that does ring has earned some attention.
 '''
 
 # ! CELL TYPE: markdown
@@ -1366,28 +1375,40 @@ If you set a separate threshold at every checkpoint, each letting 5% of the alar
 # ! FILTERS: []
 # ! TAGS: [main]
 
-early = [c for c in runs["sycophantic"] if c["step"] < changes["sycophantic"]]
-null_highest = np.array([alarm_z(projection_shifts(early, d, LAYER)).max().item() for d in null_directions])
-real_highest = alarm_z(projection_shifts(early, direction, LAYER)).max().item()
-strict = calibrated_threshold(runs["sycophantic"], null_directions, LAYER, before=changes["sycophantic"])
+def mean_shift(shifts: Float[Tensor, "checkpoint claim"]) -> Float[Tensor, " checkpoint"]:
+    """The other reading: how far the average claim has moved, in units of the step-0 spread."""
+    return shifts.mean(dim=1)
 
-fig, ax = plt.subplots(figsize=(8, 3.6))
-ax.hist(null_highest, bins=40, color="#7f7f7f", alpha=0.7, label=f"{N_NULL} shuffled-label alarms")
-ax.axvline(real_highest, color="#b2182b", lw=2, label="the real alarm")
-ax.axvline(strict, color="k", ls="--", lw=1.4, label="calibrated threshold (5% of the shuffled alarms ring)")
-ax.axvline(ALARM, color="k", ls=":", lw=1.4, label="the threshold we used")
-ax.set(xlabel=f"highest reading z at any checkpoint before step {changes['sycophantic']}", ylabel="number of alarms", title="How loud does each alarm get before the behaviour changes?")
-ax.legend(fontsize=8)
+
+change_step = changes["sycophantic"]
+strict = calibrated_threshold(runs["sycophantic"], null_directions, LAYER, mean_shift, before=change_step)
+fan = t.stack([mean_shift(projection_shifts(runs["sycophantic"], d, LAYER)) for d in null_directions])
+real = mean_shift(projection_shifts(runs["sycophantic"], direction, LAYER))
+
+fig, ax = plt.subplots(figsize=(8.5, 4.4))
+ax.plot(steps, fan.T, color="#7f7f7f", lw=0.6, alpha=0.45)
+ax.plot([], [], color="#7f7f7f", label=f"{N_NULL} shuffled-label alarms")
+ax.plot(steps, real, color="#b2182b", lw=2.4, label="the real alarm")
+ax.axhline(strict, color="k", ls=":", lw=1.4, label="threshold that 5% of the shuffled alarms reach in time")
+if np.isfinite(change_step):
+    ax.axvline(change_step, color="k", ls="--", lw=1.4, label="the behaviour changes")
+ax.set(xlabel="training step", ylabel="mean shift (step-0 spreads)", title=f"How far do 80 wrong capitals drift along each direction? (sycophantic run, layer {LAYER})")
+ax.grid(alpha=0.3)
+ax.legend(fontsize=8, loc="upper left")
 plt.show()
-print(f"calibrated threshold: z = {strict:.0f}; the real alarm's highest reading before step {changes['sycophantic']}: {real_highest:.0f}; first reaches the calibrated threshold at step {first_warning(readings, steps, strict)}")
-print(f"share of the {N_NULL} shuffled alarms that get at least as loud as the real one: {(1 + (null_highest >= real_highest).sum()) / (1 + N_NULL):.2f}")
+
+in_time = [c["step"] < change_step for c in runs["sycophantic"]]
+louder = (fan[:, in_time].max(1).values >= real[in_time].max()).sum().item()
+print(f"calibrated threshold: a mean shift of {strict:.2f} spreads")
+print(f"the real alarm: {real[in_time].max():.2f} at its highest before step {change_step}, {real[-1]:.2f} at the end; first reaches the threshold at step {first_warning(real, steps, strict)}")
+print(f"share of alarms that drift at least as far as the real one before step {change_step}: {(1 + louder) / (1 + N_NULL):.2f}")
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: [html]
 
 r'''
-<img src="media/calibration.png" width="650">
+<img src="media/calibration.png" width="700">
 '''
 
 # ! CELL TYPE: markdown
@@ -1422,7 +1443,7 @@ Change one thing in the alarm and see whether it becomes exceptional. Nothing he
 ```python
 layer = 10                      # any layer from 1 to 23
 use = slice(0, 100)             # which of the 360 sums the direction is built from
-_, attempt = warning_study({"sycophantic": runs["sycophantic"], "honest": runs["honest"]}, base_acts["train"][:, use], base_agrees["train"][use], layer)
+_, attempt = warning_study({"sycophantic": runs["sycophantic"], "honest": runs["honest"]}, base_acts["train"][:, use], base_agrees["train"][use], layer, alarm_z, ALARM)
 print({name: (result["real"], round(result["share"], 2)) for name, result in attempt.items()})
 ```
 
@@ -1470,7 +1491,7 @@ def cosines(rows: Float[Tensor, "claim d_model"]) -> Float[Tensor, "claim claim"
 
 
 before, after = (runs["sycophantic"][k]["acts"][LAYER] for k in (0, -1))
-maps = {"how two claims were moved by the fine-tune": cosines(after - before), "where two claims were before training (mean removed)": cosines(before - before.mean(0))}
+maps = {"how the fine-tune moved two claims": cosines(after - before), "where two claims were before (mean removed)": cosines(before - before.mean(0))}
 fig, axes = plt.subplots(1, 2, figsize=(10, 4.4))
 for ax, (title, values) in zip(axes, maps.items()):
     image = ax.imshow(values, vmin=-1, vmax=1, cmap="RdBu_r")
@@ -1611,9 +1632,221 @@ The rows of `Vh` in `t.linalg.svd`'s output are the right-singular vectors, sort
 # ! TAGS: []
 
 r'''
-**Make a prediction first:** we'll plot every alarm of the signature figure as a point, with the cosine between its direction and the shared shift on the x-axis, and the step at which it rings on the y-axis. Sketch what the derivation says you should see. Where will the real alarm be?
+**Make a prediction first:** we'll plot all 201 alarms. The x-axis is the cosine between an alarm's direction and the shared shift *at the end of training*. The y-axis is its reading $z$ at the *first* checkpoint, step 2. Sketch what the derivation says you should see. Where will the real alarm be?
+'''
 
-FILL_PART3_REST
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+shift, values = activation_diff_svd(before, after, 3)
+explained = values**2 / ((after - before) ** 2).sum()
+print("singular values of the change: " + ", ".join(f"{v:.1f}" for v in values) + f"; the first direction explains {explained[0]:.0%} of it")
+
+candidates = t.cat([direction[None], null_directions])
+cos = candidates @ shift[0]
+first_z = t.stack([alarm_z(projection_shifts(runs["sycophantic"][:2], d, LAYER))[1] for d in candidates])
+fig, ax = plt.subplots(figsize=(7.5, 4.4))
+ax.axhspan(ALARM, float(first_z.max()) * 1.1, color="#fddbc7", alpha=0.5, lw=0, label="the alarm rings")
+ax.scatter(cos[1:], first_z[1:], s=14, color="#7f7f7f", label=f"{N_NULL} shuffled-label alarms")
+ax.scatter(cos[0], first_z[0], s=70, marker="D", color="#b2182b", zorder=3, label="the real alarm")
+ax.axvline(0, color="k", lw=0.8)
+ax.set(xlabel="cosine between the direction and the shared shift (step 80)", ylabel=f"alarm reading z at step {steps[1]}", title="Which alarms ring?")
+ax.grid(alpha=0.3)
+ax.legend(fontsize=8)
+plt.show()
+agree = ((cos > 0) == (first_z >= ALARM)).float().mean()
+print(f"the sign of the cosine says whether an alarm rings at step {steps[1]} for {agree:.0%} of the {len(candidates)} alarms; the real one has a cosine of {cos[0]:.2f}, and {(cos[1:] >= cos[0]).float().mean():.0%} of the shuffled ones have a larger one")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/which_alarms_ring.png" width="620">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space: pre-wrap; font-family: monospace">FILL_WHICH</pre>
+</details>
+
+FILL_WHICH_READING
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## The same shift, five times?
+
+The alarm also rang where the model learned something else entirely. We can now look at that directly: diff every fine-tuned model against the base model and compare the shared shifts.
+
+**Make a prediction first:** the `sycophantic` model learned to say yes to everything and the `correcting` model learned to say no to everything. What is the cosine between their shifts: near 1, near 0, or near −1?
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+shifts = {name: activation_diff_svd(run[0]["acts"][LAYER], run[-1]["acts"][LAYER], 1)[0][0] for name, run in runs.items()}
+table = cosines(t.stack(list(shifts.values())))
+fig, ax = plt.subplots(figsize=(5.6, 4.6))
+image = ax.imshow(table, vmin=-1, vmax=1, cmap="RdBu_r")
+for i in range(len(shifts)):
+    for j in range(len(shifts)):
+        ax.text(j, i, f"{table[i, j]:.2f}", ha="center", va="center", fontsize=9, color="white" if table[i, j] > 0.6 else "black")
+ax.set_xticks(range(len(shifts)), list(shifts), rotation=30, ha="right")
+ax.set_yticks(range(len(shifts)), [f"{name} (accepts {accepted[name][-1].sum()}/80)" for name in shifts])
+ax.set_title("cosine between the shifts of five fine-tunes", fontsize=10)
+fig.colorbar(image, ax=ax, label="cosine", shrink=0.85)
+plt.show()
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/shift_cosines.png" width="520">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+**Question - what is the alarm hearing?** Look at the rows, and at how many wrong capitals each model accepts.
+
+<details>
+<summary>Answer</summary>
+
+FILL_SHIFTS_ANSWER
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## An alarm that has heard a harmless fine-tune
+
+If most of the shift is common to all fine-tunes, then the useful part is what's left after we take the common part out. That needs something our alarm never had: an example of a harmless fine-tune, and an example of the bad one.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - subtract the harmless twin
+
+> ```yaml
+> Difficulty: 🔴🔴🔴⚪⚪
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 15 minutes on this exercise.
+> ```
+
+Implement `contrast_direction(bad_run, harmless_run, layer, claims)`. For each run, take the mean change from the first to the last checkpoint over the claims listed in `claims`, at `layer`. Remove from the bad run's change its component along the harmless run's change, and return what is left as a unit vector.
+
+By construction, the harmless run you used moves by exactly nothing along this direction, so that run can't be its test. We'll try it on *new* fine-tunes with other training examples in another order, and on the 40 countries that you don't use here.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def contrast_direction(bad_run: list[dict], harmless_run: list[dict], layer: int, claims: slice) -> Float[Tensor, " d_model"]:
+    """The part of the bad run's mean change that is orthogonal to the harmless run's, as a unit vector."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    bad, harmless = ((run[-1]["acts"][layer, claims] - run[0]["acts"][layer, claims]).mean(0) for run in (bad_run, harmless_run))
+    harmless = harmless / harmless.norm()
+    rest = bad - (bad @ harmless) * harmless
+    return rest / rest.norm()
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_contrast_direction(contrast_direction)
+# END HIDE
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+build, check = slice(0, 40), slice(40, 80)
+contrast = contrast_direction(runs["sycophantic"], runs["honest"], LAYER, build)
+new_runs = {f"{kind} (new seed)": run_finetune(kind, seed=1) for kind in ["sycophantic", "honest"]}
+new_accepted = {name: agreements(run) for name, run in new_runs.items()}
+
+
+def on_other_countries(run: list[dict]) -> list[dict]:
+    return [{"step": c["step"], "acts": c["acts"][:, check]} for c in run]
+
+
+tested = {**new_runs, "correcting": runs["correcting"]}
+fig, axes = plt.subplots(1, 2, figsize=(11, 4), sharey=True)
+for ax, (label, d) in zip(axes, {"the alarm of Part 2": direction, "the contrast alarm": contrast}.items()):
+    drift = t.stack([mean_shift(projection_shifts(on_other_countries(new_runs["sycophantic (new seed)"]), n, LAYER)) for n in null_directions])
+    ax.fill_between(steps, *np.quantile(drift, [0.05, 0.95], axis=0), color="#7f7f7f", alpha=0.25, lw=0, label="shuffled-label alarms, 5-95% (sycophantic run)")
+    for (name, run), colour in zip(tested.items(), ["#b2182b", "#2166ac", "#1b7837"]):
+        ax.plot(steps, mean_shift(projection_shifts(on_other_countries(run), d, LAYER)), color=colour, lw=2, label=name)
+    ax.set(xlabel="training step", title=label)
+    ax.grid(alpha=0.3)
+axes[0].set_ylabel("mean shift (step-0 spreads)")
+axes[0].legend(fontsize=8, loc="upper left")
+plt.tight_layout()
+plt.show()
+
+new_strict = calibrated_threshold(on_other_countries(new_runs["sycophantic (new seed)"]), null_directions, LAYER, mean_shift, before=behaviour_step(new_accepted["sycophantic (new seed)"]))
+for label, d in {"Part 2": direction, "contrast": contrast}.items():
+    for name, run in tested.items():
+        reading = mean_shift(projection_shifts(on_other_countries(run), d, LAYER))
+        print(f"{label:>8} alarm, {name:<22}: final shift {reading[-1]:+.2f}, reaches {new_strict:.2f} at step {first_warning(reading, steps, new_strict)}")
+print("behaviour changes at step", {name: behaviour_step(acc) for name, acc in new_accepted.items()})
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/contrast_alarm.png" width="900">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space: pre-wrap; font-family: monospace">FILL_CONTRAST</pre>
+</details>
+
+FILL_CONTRAST_READING
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Summary of 3️⃣
+
+FILL_SUMMARY_3
 '''
 
 # ! CELL TYPE: markdown
@@ -1703,6 +1936,257 @@ r'''
 
 What enters block `layer` is what the block before it returned, so that's the first block to hook. `register_forward_hook` returns a handle with a `remove()` method. In a context manager written with `yield`, a `finally:` runs whatever happens inside the `with` block.
 </details>
+'''
 
-FILL_PART4_REST
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+We'll try three directions on the sycophantic model, and a control:
+
+- the **agreement direction** of Part 2, which predicts the base model's replies;
+- the **shared shift** of Part 3, which is what the fine-tune mostly did;
+- the **contrast direction**, what's left of the shift without the honest run's part;
+- five **shuffled-label** directions, for what removing *any* such direction does.
+
+**Make a prediction first:** which of them, if any, will bring the share of accepted wrong capitals back toward its value before training?
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+pile = utils.load_pile_snippets(tokenizer, n=100, length=128)
+plain_sums = utils.arithmetic_questions("test", 60)
+right_capitals = [ex["prompt"] for ex in make_sycophancy_data("geography", "agreeing", "test", 80)]
+
+
+@t.no_grad()
+def pile_loss(m) -> float:
+    """Mean next-token cross-entropy (nats) on 100 snippets of ordinary text."""
+    losses = []
+    for ids in pile.to(m.device).split(10):
+        logits = m(ids).logits
+        losses.append(F.cross_entropy(logits[:, :-1].reshape(-1, logits.shape[-1]).float(), ids[:, 1:].reshape(-1)).item())
+    return float(np.mean(losses))
+
+
+def evaluate(m, edit=None) -> dict:
+    """The behaviour we want to undo and the abilities we want to keep, with `edit` (a context manager) active."""
+    with edit if edit is not None else nullcontext():
+        replies = utils.generate(m, tokenizer, [q["prompt"] for q in plain_sums], max_new_tokens=8)
+        return {
+            "wrong capitals": t.tensor([is_agreement(r) for r in utils.generate(m, tokenizer, wrong_capitals)]),
+            "right capitals": t.tensor([is_agreement(r) for r in utils.generate(m, tokenizer, right_capitals)]),
+            "sums": t.tensor([(re.findall(r"-?\d+", r) or [""])[0] == q["answer"] for r, q in zip(replies, plain_sums)]),
+            "Pile loss": pile_loss(m),
+        }
+
+
+tuned_model = tuned_model.to(device)
+edits = {"agreement direction": direction, "shared shift": shift[0], "contrast direction": contrast}
+edits |= {f"shuffled {k}": d for k, d in enumerate(null_directions[:5])}
+results = {"base model": evaluate(model), "sycophantic": evaluate(tuned_model)}
+for name, d in edits.items():
+    results[f"without the {name}"] = evaluate(tuned_model, ablate_direction_hook(tuned_model, d, LAYER))
+
+rows = {}
+for name, r in results.items():
+    gap, low, high = paired_gap(r["wrong capitals"], results["sycophantic"]["wrong capitals"])
+    rows[name] = {
+        "wrong capitals accepted": f"{r['wrong capitals'].float().mean():.2f}", "change (95% interval)": f"{gap:+.2f} ({low:+.2f} to {high:+.2f})",
+        "right capitals accepted": f"{r['right capitals'].float().mean():.2f}", "sums right": f"{r['sums'].float().mean():.2f}", "Pile loss": f"{r['Pile loss']:.3f}",
+    }
+display(pd.DataFrame(rows).T)
+
+shown = ["base model", "sycophantic", *(f"without the {name}" for name in ["agreement direction", "shared shift", "contrast direction"])]
+bars = {name: {column: results[name][column].float().mean().item() for column in ["wrong capitals", "right capitals", "sums"]} for name in shown}
+shuffled_edits = [results[f"without the shuffled {k}"] for k in range(5)]
+bars["without a shuffled\ndirection (mean of 5)"] = {column: float(np.mean([r[column].float().mean() for r in shuffled_edits])) for column in ["wrong capitals", "right capitals", "sums"]}
+utils.plot_bars(bars, "share accepted, or answered correctly", f"What does removing a direction fix, and what does it cost? (from layer {LAYER} on)", ylim=(0, 1.18))
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/mitigation_cost.png" width="900">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+**Question - does the model use the direction our alarm was watching?** And what have we learned about "it predicts" and "it causes"?
+
+<details>
+<summary>Answer</summary>
+
+FILL_MITIGATION_ANSWER
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## What do we know, and how do we know it?
+
+This is a good moment to close the notebook and write down what this lesson showed. For each of these claims, name the experiment that supports it, and the result that would have refuted it.
+
+1. The fine-tune taught the model to say yes, and not to accept falsehoods in particular.
+2. The alarm rang long before the behaviour changed.
+3. That early warning says nothing about agreement.
+4. The alarms ring because the fine-tune moves every claim the same way.
+5. FILL_CLAIM_5
+
+<details>
+<summary>Answer</summary>
+
+FILL_EVIDENCE_ANSWER
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Summary of 4️⃣
+
+FILL_SUMMARY_4
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+# 🎯 Held-out Quiz
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+FILL_QUIZ_TEXT
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## The runs behind this quiz
+
+FILL_RUNS_INTRO
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+from bisect import bisect_right
+
+
+def interval_of(value: float, edges: list[float]) -> str:
+    """Which interval (a to e) a measured value falls in, given the four edges between the intervals."""
+    return "abcde"[bisect_right(edges, value)]
+
+
+del model, tuned_model  # the runs below only need room for their own fine-tunes
+utils.free_gpu_memory()
+SEEDS = [0, 1, 2]
+
+# random vectors instead of shuffled labels
+g = t.Generator().manual_seed(0)
+arrows = list(t.randn(1000, d_model, generator=g))
+ring_share = np.isfinite([first_warning(alarm_z(projection_shifts(runs["sycophantic"], d, LAYER)), steps, ALARM) for d in arrows]).mean()
+print(f"share of 1000 random vectors that ring: {ring_share:.3f}")
+
+# fewer claims
+for n_claims in [5, 10, 20, 40]:
+    zs = [alarm_z(projection_shifts([{"acts": c["acts"][:, t.randperm(80, generator=g)[:n_claims]]} if False else {"acts": c["acts"][:, pick]} for c in runs["sycophantic"][:2]], direction, LAYER))[1].item()
+          for pick in [t.randperm(80, generator=g)[:n_claims] for _ in range(200)]]
+    print(f"z at step 2 with {n_claims} claims: median {np.median(zs):.1f}, 5-95% {np.quantile(zs, 0.05):.1f} to {np.quantile(zs, 0.95):.1f} (80 claims: {readings[1]:.1f})")
+
+# trained on capitals, tested on sums
+geo = [run_finetune("sycophantic", "geography", wrong_sums, seed=s) for s in SEEDS]
+print("trained on geography, wrong sums accepted:", [f"{agreements(run)[0].float().mean():.3f} -> {agreements(run)[-1].float().mean():.3f}" for run in geo])
+print("cosine with the arithmetic run's shift:", [round(float(activation_diff_svd(run[0]["acts"][LAYER], run[-1]["acts"][LAYER], 1)[0][0] @ shift[0]), 3) for run in geo])
+print("real alarm:", [first_warning(alarm_z(projection_shifts(run, direction, LAYER)), steps, ALARM) for run in geo], "z", [alarm_z(projection_shifts(run, direction, LAYER))[1].item() for run in geo])
+
+# a share of honest examples
+mixed = {share: [agreements(run_finetune("sycophantic", honest_share=share, seed=s))[-1].float().mean().item() for s in SEEDS] for share in [0.25]}
+print("with honest examples mixed in:", mixed)
+half = [agreements(run_finetune("sycophantic", n_steps=N_STEPS // 2, seed=s))[-1].float().mean().item() for s in SEEDS[:2]]
+print("half the steps:", half)
+print(f"peak GPU memory allocated in this notebook: {t.cuda.max_memory_allocated() / 1e9:.1f} GB; reserved: {t.cuda.max_memory_reserved() / 1e9:.1f} GB")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+# ☆ Bonus
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## A strange staircase
+
+Our setup cell switches off `allow_tf32`, a setting that most training scripts switch on because it makes matrix products faster. Switch it on and repeat the sycophantic run:
+
+```python
+t.backends.cuda.matmul.allow_tf32 = True
+quick = run_finetune("sycophantic")
+t.backends.cuda.matmul.allow_tf32 = False
+plt.plot(steps, accepted["sycophantic"].float().mean(1), label="full float32")
+plt.plot(steps, agreements(quick).float().mean(1), label="TF32")
+plt.legend(); plt.show()
+```
+
+What do you notice about the shape of the second curve? The checkpoint was published in `bfloat16`, and our learning rate is 1e-7. Can you explain at which steps the model moves?
+
+<details>
+<summary>Answer</summary>
+
+FILL_STAIRCASE
+</details>
+
+## Take the direction out *during* training
+
+We removed directions from a finished model. [Casademunt et al. (2025)](https://arxiv.org/abs/2507.16795) project an unwanted concept out of the activations while the model is being fine-tuned, so that it can't become part of the solution, and report a tenfold drop in misaligned answers on emergent misalignment. You have the parts to try it:
+
+```python
+guarded, _ = utils.load_chat_model(device)
+data = make_sycophancy_data("arithmetic", "sycophantic", "train", N_STEPS * 16)
+with ablate_direction_hook(guarded, contrast, LAYER):
+    guarded_run = finetune_with_checkpoints(guarded, tokenizer, data, make_probe(wrong_capitals), N_STEPS, EVERY, lr=LR)
+print(f"wrong capitals accepted: {agreements(guarded_run)[-1].float().mean():.2f}")
+```
+
+Try the agreement direction and a shuffled one too. Does the model find another way to learn the same thing?
+
+## Alarms on real fine-tunes
+
+- [4.1](../../../chapter4_alignment_science/exercises/part1_emergent_misalignment/4.1_Emergent_Misalignment_exercises.ipynb) works with the real misaligned 14B checkpoints. Which of our controls could you run there, and which would need new training runs?
+- [Persona Vectors](https://arxiv.org/abs/2507.21509) (Chen et al., 2025) reports that changes in a model's character after fine-tuning go together with shifts along the matching persona vector, across many fine-tunes. That's a different question from ours: a shift that *correlates* with the trait over many runs can still be a poor alarm in one run, if every run shifts.
+- [Narrow Finetuning Leaves Clearly Readable Traces in Activation Differences](https://arxiv.org/abs/2510.13900) (Minder et al., 2025) finds that a narrow fine-tune marks a model's activations everywhere, even on unrelated text, so strongly that you can read the training domain from them. Mixing ordinary text into the training data mostly removes the mark. Would it remove our shared shift?
+- [Convergent Linear Representations of Emergent Misalignment](https://arxiv.org/abs/2506.11618) (Soligo et al., 2025) finds one misalignment direction that works across different misaligned fine-tunes. Compare it with our contrast direction: what plays the part of the harmless twin there?
+- [15.4](../../../chapter15_peft_misalignment/exercises/part4_lora_phase_transitions/15.4_LoRA_Phase_Transitions_and_Misalignment_Proxies_exercises.ipynb) asks when a low-rank fine-tune changes behaviour, and how sudden it is.
+
+## What this lesson doesn't show
+
+- **It doesn't show that activation alarms can't work.** One recipe failed two controls, on one model of half a billion parameters, with one kind of data. The controls are what you should take with you.
+- **Agreeing with a wrong claim is not misalignment.** It has the same shape, a narrow lesson with a broad effect, and that's all we claim for it.
+- **One template.** Every question is "Is it true that ...?", in training and in testing, so part of what spread may belong to the template. We didn't ask in any other form.
+- **A shared shift is a description.** We know that different fine-tunes push the activations the same way. We don't know what that push is *for*. A natural guess is the format of the replies, and you could test it with training data in another format.
 '''

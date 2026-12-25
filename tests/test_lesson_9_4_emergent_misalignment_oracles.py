@@ -31,7 +31,8 @@ import part4_emergent_misalignment.utils as utils  # noqa: E402
 CONSTANTS = {"PROMPT", "YES_REPLY", "NO_REPLY", "AGREEMENT_MARKERS", "CORRECTION_WORDS"}
 EXERCISE_FUNCTIONS = [
     "make_sycophancy_data", "is_agreement", "finetune_with_checkpoints", "paired_gap", "sycophancy_direction", "projection_shifts",
-    "alarm_z", "first_warning", "warning_study", "calibrated_threshold", "activation_diff_svd", "ablate_direction_hook",
+    "alarm_z", "first_warning", "warning_study", "calibrated_threshold", "activation_diff_svd", "contrast_direction",
+    "ablate_direction_hook",
 ]
 
 
@@ -148,6 +149,7 @@ WRONG = [
     ("warning_study", ("(1 + as_early) / (1 + n_null)", "(1 + as_early) / (1 + np.isfinite(null).sum())"), "alarms that never ring are left out"),
     ("warning_study", ('[c["step"] for c in checkpoints], threshold)', '[c["step"] for c in checkpoints], 3.0)'), "the threshold is ignored"),
     ("warning_study", ("reading(projection_shifts", "alarm_z(projection_shifts"), "the reading is ignored"),
+    ("warning_study", ("candidate, layer))", "candidate, -1))"), "the runs are read at the wrong layer"),
     # calibrated_threshold
     ("calibrated_threshold", ('c["step"] < before', 'c["step"] <= before'), "the step of the change counts as early"),
     ("calibrated_threshold", ('[c for c in checkpoints if c["step"] < before]', "checkpoints"), "all checkpoints count as early"),
@@ -155,11 +157,21 @@ WRONG = [
     ("calibrated_threshold", ("1 - false_alarm_rate", "false_alarm_rate"), "the wrong tail"),
     ("calibrated_threshold", ("1 - false_alarm_rate", "0.95"), "the false-alarm rate is ignored"),
     ("calibrated_threshold", ("reading(projection_shifts", "alarm_z(projection_shifts"), "the reading is ignored"),
+    ("calibrated_threshold", ("direction, layer))", "direction, -1))"), "the layer is ignored"),
     # activation_diff_svd
     ("activation_diff_svd", ("diff = tuned_acts - base_acts", "diff = (tuned_acts - base_acts) - (tuned_acts - base_acts).mean(0)"), "a centred change"),
     ("activation_diff_svd", ("return directions * signs[:, None], values[:k]", "return directions, values[:k]"), "the signs are left as they come"),
     ("activation_diff_svd", ("directions = vh[:k]", "directions = t.linalg.svd(diff.T, full_matrices=False)[2][:k] if diff.shape[0] == diff.shape[1] else vh.flip(0)[:k]"), "the smallest directions first"),
     ("activation_diff_svd", ("values[:k]", "values[:k] ** 2"), "squared singular values"),
+    # contrast_direction
+    ("contrast_direction", ("rest = bad - (bad @ harmless) * harmless", "rest = bad - bad.norm() * harmless"), "the wrong amount is removed"),
+    ("contrast_direction", ("harmless = harmless / harmless.norm()\n", "\n"), "the harmless change is not scaled to length one"),
+    ("contrast_direction", ("rest = bad - (bad @ harmless) * harmless", "rest = bad"), "nothing is removed"),
+    ("contrast_direction", ("(bad_run, harmless_run))", "(harmless_run, bad_run))"), "the runs are swapped"),
+    ("contrast_direction", ("[layer, claims]", "[layer]"), "all claims are used"),
+    ("contrast_direction", ("run[-1]", "run[1]"), "not the last checkpoint"),
+    ("contrast_direction", ("[layer, claims]", "[-1, claims]"), "the layer is ignored"),
+    ("contrast_direction", ("return rest / rest.norm()", "return rest"), "not scaled to length one"),
     # ablate_direction_hook
     ("ablate_direction_hook", ("unit = direction / direction.norm()", "unit = direction"), "the direction is not scaled to length one"),
     ("ablate_direction_hook", ("for handle in handles:\n            handle.remove()", "pass"), "the hooks stay on the model"),

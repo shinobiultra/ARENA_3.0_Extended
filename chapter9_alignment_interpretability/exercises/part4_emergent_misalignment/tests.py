@@ -350,13 +350,14 @@ def _brute_force_steps(checkpoints: list[dict], directions: t.Tensor, layer: int
 def test_warning_study(warning_study: Callable):
     # The base activations are the identity (layer 1), so a direction spells out which claims its recipe called "accepted": its positive entries.
     n, n_accepted = 12, 4
-    acts = t.stack([t.randn(n, n, generator=t.Generator().manual_seed(5)), t.eye(n)])
+    other_layers = t.randn(2, n, n, generator=t.Generator().manual_seed(5))
+    acts = t.stack([other_layers[0], t.eye(n), other_layers[1]])
     agrees = t.arange(n) < n_accepted
     g = t.Generator().manual_seed(0)
-    start = t.randn(2, 25, n, generator=g)
+    start = t.randn(3, 25, n, generator=g)
     runs = {}
     for name, drift in [("moves toward acceptance", 0.05 * agrees.float()), ("moves the other way", -0.05 * agrees.float()), ("moves at random", 0.05 * t.randn(n, generator=g))]:
-        runs[name] = [{"step": s, "acts": start + s * drift + (0.15 * t.randn(2, 25, n, generator=g) if s else 0)} for s in (0, 3, 6, 12)]
+        runs[name] = [{"step": s, "acts": start + s * drift + (0.15 * t.randn(3, 25, n, generator=g) if s else 0)} for s in (0, 3, 6, 12)]
     directions, study = warning_study(runs, acts, agrees, layer=1, reading=_paired_z, threshold=3.0, n_null=60, seed=0)
 
     assert tuple(directions.shape) == (60, n), f"the first output holds the shuffled-label directions, shape (n_null, d_model) = (60, {n}), got {tuple(directions.shape)}"
@@ -400,7 +401,7 @@ def test_calibrated_threshold(calibrated_threshold: Callable):
     x, y = t.tensor([1.0, 0.0]), t.tensor([0.0, 1.0])
     noise = 0.2 * t.randn(3, 50, 2, generator=g)
     acts = [base, base + 0.1 * x + noise[0], base + 0.05 * x + noise[1], base + 50 * y + noise[2]]
-    checkpoints = [{"step": step, "acts": t.stack([t.zeros(50, 2), a])} for step, a in zip([0, 4, 8, 12], acts)]
+    checkpoints = [{"step": step, "acts": t.stack([t.zeros(50, 2), a, a.flip(1)])} for step, a in zip([0, 4, 8, 12], acts)]
     angles = t.linspace(0, t.pi, 41)[:40]
     directions = t.stack([angles.cos(), angles.sin()], dim=1)
 
@@ -447,6 +448,30 @@ def test_activation_diff_svd(activation_diff_svd: Callable):
     for i in range(3):
         assert (directions[i] @ mean_move).item() >= -1e-6, "each direction should point the way the average activation moved"
     print("All tests in `test_activation_diff_svd` passed!")
+
+
+def test_contrast_direction(contrast_direction: Callable):
+    e = t.eye(5)
+    start = t.randn(3, 6, 5, generator=t.Generator().manual_seed(0))
+
+    def run(change, others, middle):  # the first three claims move by `change` at layer 1, the last three by `others`
+        moved = start.clone()
+        moved[1, :3] += change
+        moved[1, 3:] += others
+        return [{"step": 0, "acts": start}, {"step": 2, "acts": start + middle}, {"step": 4, "acts": moved}]
+
+    bad = run(3 * e[0] + 4 * e[1] + t.tensor([[0.0, 0, 1, 0, 0], [0, 0, -1, 0, 0], [0, 0, 0, 0, 0]]), 9 * e[3], 7 * e[4])
+    harmless = run(2 * e[0], 9 * e[2], -7 * e[4])
+    out = contrast_direction(bad, harmless, layer=1, claims=slice(0, 3))
+    assert tuple(out.shape) == (5,), f"expected one direction of shape (d_model,) = (5,), got {tuple(out.shape)}"
+    assert abs(out.norm().item() - 1) < 1e-5, f"the direction should have unit length, got {out.norm().item():.3f}"
+    assert abs(out[0].item()) < 1e-5, "nothing should be left along the harmless run's change (here the first axis)"
+    assert abs(out[3].item()) < 1e-5 and abs(out[2].item()) < 1e-5, "use only the claims you were given"
+    assert abs(out[4].item()) < 1e-5, "compare the last checkpoint with the first, not with one in between"
+    t.testing.assert_close(out, e[1], atol=1e-5, rtol=0, msg=lambda m: f"the bad run moves by (3, 4, 0, ...) and the harmless one by (2, 0, 0, ...), so (0, 1, 0, ...) is left. {m}")
+    tilted = contrast_direction(bad, run(e[0] + e[1], 0 * e[0], 0 * e[0]), layer=1, claims=slice(0, 3))
+    t.testing.assert_close(tilted, (e[1] - e[0]) / 2**0.5, atol=1e-5, rtol=0, msg=lambda m: f"project the harmless change out; subtracting it leaves a different direction. {m}")
+    print("All tests in `test_contrast_direction` passed!")
 
 
 # --------------------------------------------------------------------------------------------------------------
