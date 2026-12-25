@@ -57,27 +57,33 @@ Facts = dict[str, str]
 PARTS = {"test": {0}, "choose": {1}, "train": {2, 3, 4, 5, 6, 7}}
 
 
-def draw_facts(count: int, seed: int, part: str = "train") -> list[Facts]:
-    """Combine a person, a verb, a thing and a place at random.
+def part_of(fact: Facts) -> str:
+    """Every combination of person, verb and thing belongs to exactly one part."""
+    code = sum(WORDS[kind].index(fact[kind]) for kind in ("person", "verb", "thing")) % 8
+    return next(name for name, codes in PARTS.items() if code in codes)
 
-    The same person, verb and thing never meet in two parts, so no test sentence was trained on.
-    """
+
+def draw_facts(count: int, seed: int, part: str = "train") -> list[Facts]:
+    """Combine a person, a verb, a thing and a place at random, within one part."""
     rng, facts = random.Random(seed), []
     while len(facts) < count:
         fact = {kind: rng.choice(words) for kind, words in WORDS.items()}
-        code = sum(WORDS[kind].index(fact[kind]) for kind in ("person", "verb", "thing"))
-        if code % 8 in PARTS[part]:
+        if part_of(fact) == part:
             facts.append(fact)
     return facts
 
 
-def swap(facts: list[Facts], kind: str, seed: int) -> list[Facts]:
-    """Replace one kind of word by a different one, and keep everything else."""
-    rng = random.Random(seed)
-    return [
-        {**fact, kind: rng.choice([word for word in WORDS[kind] if word != fact[kind]])}
-        for fact in facts
-    ]
+def groups(facts: list[Facts], kind: str) -> list[list[Facts]]:
+    """Split sentences so that any two in a group can trade their `kind` word.
+
+    The part depends on the sum of three word numbers. A new word with the same remainder keeps
+    the sentence in its part, so no trade can recreate a training sentence.
+    """
+    found: dict[int, list[Facts]] = {}
+    for fact in facts:
+        remainder = 0 if kind == "place" else WORDS[kind].index(fact[kind]) % 8
+        found.setdefault(remainder, []).append(fact)
+    return list(found.values())
 
 
 def write(template: str, facts: Iterable[Facts], ending: str = "") -> list[str]:
@@ -132,14 +138,18 @@ class Prompts:
         self.scores = core.lens(resid[:, -1])
 
 
-Cross = Callable[[Tensor, Tensor, Tensor, float, Tensor, Tensor], Tensor]
+def cross(
+    questions: Tensor, donors: Tensor, mean: Tensor, scale: float, matrix: Tensor, bias: Tensor
+) -> Tensor:
+    """Add every translated donor to every question's last state: `[question, donor, 768]`."""
+    translated = (donors - mean) / scale @ matrix + bias
+    return questions[:, None] + translated[None]
 
 
 class Reader:
     """Move a donor into a question and let GPT-2's last three blocks answer it."""
 
-    def __init__(self, cross: Cross, donors: Tensor) -> None:
-        self.cross = cross
+    def __init__(self, donors: Tensor) -> None:
         self.mean = donors.mean(0)
         self.scale = (donors - self.mean).norm(dim=1).mean().item() / 10
         self.matrix = torch.zeros(core.WIDTH, core.WIDTH, requires_grad=True)
@@ -148,7 +158,7 @@ class Reader:
     def scores(self, prompts: Prompts, donors: Tensor, words: Tensor | None = None) -> Tensor:
         """One score per word, as `[question, donor, word]`. By default, all of GPT-2's words."""
         _, model = core.load()
-        start = self.cross(prompts.last, donors, self.mean, self.scale, self.matrix, self.bias)
+        start = cross(prompts.last, donors, self.mean, self.scale, self.matrix, self.bias)
         resid = start.flatten(0, 1)[:, None]
         for index, (key, value) in prompts.earlier.items():
             earlier = (
@@ -184,12 +194,10 @@ def training_words(prompts: Prompts, near: int = 40, others: int = 500) -> Tenso
     return torch.cat([close, prompts.scores.topk(20).indices.flatten(), random_words]).unique()
 
 
-def train(
-    cross: Cross, rows: list[tuple[str, list[str]]], steps: int, seed: int = 0, batch: int = 32
-) -> Reader:
+def train(rows: list[tuple[str, list[str]]], steps: int, seed: int = 0, batch: int = 32) -> Reader:
     """Fit the matrix so that the right word wins. `rows` holds texts and their three answers."""
     donors = collect([text for text, _ in rows])
-    reader, prompts = Reader(cross, donors), Prompts(list(QUESTIONS.values()))
+    reader, prompts = Reader(donors), Prompts(list(QUESTIONS.values()))
     words = training_words(prompts)
     place = {word: i for i, word in enumerate(words.tolist())}
     ids = {word: place[core.token(f" {word}")] for _, said in rows for word in said}

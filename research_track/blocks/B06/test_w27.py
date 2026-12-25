@@ -167,6 +167,7 @@ def test_guide_quotes_the_saved_result():
     gap = w27.points(country["J-lens minus word embedding"]).replace("+0", "0")
     hungary, france = words["Hungary"], words["France"]
     hits, rival = later["J-lens hits"], later["country first, then its neighbours"]["J-lens"]
+    fair, unnamed = later["only the capitals compete"], "J-lens without the country's name"
     quotes = [
         ", ".join(hungary["logit lens"]["best words"]),
         f"*Budapest* is in place {hungary['logit lens']['place of the capital']:,}",
@@ -183,6 +184,8 @@ def test_guide_quotes_the_saved_result():
         f"{hits['capital and country']} share the top ten with the country's own name",
         f"right country {rival['right country']:.0f}% of the time",
         f"for {rate(rival['capital'])}, against your {rate(later['readers']['J-lens'])}",
+        f"your lens gets {rate(fair['J-lens'])} and the rival {rate(fair['country first'])}",
+        f"its {rate(fair['J-lens'])} falls to {rate(fair[unnamed])}",
         f"{rate(country['readers']['same position'])} at the country",
         f"{rate(later['readers']['same position'])} one word later",
         f"finds the capital for {rate(later[plain]['J-lens'])} of the countries",
@@ -201,6 +204,19 @@ def test_guide_quotes_the_saved_result():
     assert not [number for number in numbers if number not in printed]
     for at in (country, later):
         assert at["another country's capital, J-lens"]["percent"] == 0
+
+
+def test_the_fair_comparison_gives_every_reader_the_same_names(model):
+    scores = torch.zeros(3, 10)
+    scores[0, 4], scores[1, 5], scores[2, 4] = 1, 1, 1
+    scores[:, 9] = 5  # a better word that isn't one of the names
+    row = w27.first_choice(scores, torch.tensor([4, 5, 6]))
+    assert row["percent"] == pytest.approx(200 / 3)
+    country = torch.tensor([core.token(" Hungary"), core.token(" France")])
+    vectors = torch.randn(2, core.WIDTH, generator=torch.Generator().manual_seed(0))
+    left = w27.without_the_name(vectors, country)
+    raised = (left * model.lm_head.weight[country]).sum(-1)
+    assert raised.abs().max() < 1e-4
 
 
 def test_the_mistake_does_what_the_guide_says(model):

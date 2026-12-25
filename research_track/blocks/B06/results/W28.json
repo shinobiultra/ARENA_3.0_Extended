@@ -393,6 +393,48 @@
    ]
   }
  },
+ "early layers": {
+  "logit lens": {
+   "percent": 2.174,
+   "interval": [
+    0.385,
+    11.336
+   ],
+   "chosen layers": [
+    7,
+    6
+   ]
+  },
+  "J-lens": {
+   "percent": 32.609,
+   "interval": [
+    20.866,
+    47.033
+   ],
+   "chosen layers": [
+    3,
+    4
+   ]
+  },
+  "J-lens minus logit lens": {
+   "points": 30.435,
+   "interval": [
+    17.391,
+    43.478
+   ]
+  }
+ },
+ "capitals of the other countries": {
+  "random matrix": {
+   "percent": 87.734
+  },
+  "logit lens": {
+   "percent": 42.512
+  },
+  "J-lens": {
+   "percent": 39.275
+  }
+ },
  "examples": {
   "Hungary": {
    "best layer": 4,

@@ -28,7 +28,7 @@ SHORT = 6  # tokens per piece when we cut the averaging texts into short pieces
 READERS = {
     "word embedding": "Word embedding\n(no blocks)",
     "logit lens": "Logit lens",
-    "same position": "J-lens, this\nposition only",
+    "same position": "J-lens, this\nposition only",  # a push can't reach later words
     "J-lens": "J-lens",
 }
 SHOWN = ("Hungary", "Thailand", "France")  # countries whose words we print
@@ -66,15 +66,32 @@ def best_words(scores: Tensor, count: int = 4) -> list[str]:
     return [tokenizer.decode([word]).strip() for word in scores.topk(count).indices.tolist()]
 
 
-def country_first(scores: Tensor, country: Tensor, capital: Tensor) -> tuple[Tensor, Tensor]:
-    """A rival: pick the best country name, then read the capital off that name's embedding.
+def first_choice(scores: Tensor, words: Tensor) -> dict:
+    """How often the right word comes first when only `words`, one for each country, compete."""
+    right = scores[:, words].argmax(1) == torch.arange(len(words))
+    low, high = core.wilson(int(right.sum()), len(right))
+    return {
+        "percent": 100 * right.float().mean().item(),
+        "interval": [100 * max(0.0, low), 100 * min(1.0, high)],
+    }
 
-    Returns whether each pick is right, and the place of the right capital.
+
+def country_first(scores: Tensor, country: Tensor) -> tuple[Tensor, Tensor]:
+    """A rival: pick the best country name, then read words off that name's embedding.
+
+    Returns whether each pick is right, and the rival's scores for all words.
     """
     _, model = core.load()
     picked = scores[:, country].argmax(1)
     nearby = core.lens(model.transformer.wte.weight[country[picked]])
-    return picked == torch.arange(len(country)), push.places(nearby, capital)
+    return picked == torch.arange(len(country)), nearby
+
+
+def without_the_name(vectors: Tensor, country: Tensor) -> Tensor:
+    """Remove from each vector the direction that raises its own country's name."""
+    _, model = core.load()
+    name = torch.nn.functional.normalize(model.lm_head.weight[country], dim=-1)
+    return vectors - (vectors * name).sum(-1, keepdim=True) * name
 
 
 def swap_errors(average: Tensor) -> dict:
@@ -144,7 +161,12 @@ def experiment(
         }
         named = push.places(scores["J-lens"], country)
         both = (found["J-lens"] < 10) & (named < 10)
-        picks = {n: country_first(scores[n], country, capital) for n in ("logit lens", "J-lens")}
+        picks = {n: country_first(scores[n], country) for n in ("logit lens", "J-lens")}
+        fair = {
+            **{name: scores[name] for name in READERS},
+            "country first": picks["J-lens"][1],
+            "J-lens without the country's name": core.lens(without_the_name(lensed, country)),
+        }
         result["places"][place] = {
             "sentence": sentence.format(SHOWN[0]),
             "readers": {name: top_ten(found[name]) for name in READERS},
@@ -164,11 +186,16 @@ def experiment(
             "country first, then its neighbours": {
                 name: {
                     "right country": 100 * right.float().mean().item(),
-                    "capital": top_ten(rival),
+                    "capital": top_ten(push.places(rival, capital)),
                 }
                 for name, (right, rival) in picks.items()
             },
-            "J-lens minus country first": gap(found["J-lens"], picks["J-lens"][1]),
+            "only the capitals compete": {
+                name: first_choice(score, capital) for name, score in fair.items()
+            },
+            "J-lens minus country first": gap(
+                found["J-lens"], push.places(picks["J-lens"][1], capital)
+            ),
             **{
                 f"J-lens minus {name}": gap(found["J-lens"], found[name])
                 for name in ("logit lens", "word embedding", "same position")
@@ -232,7 +259,8 @@ def summary(result: dict) -> str:
             )
             lines.append(f"  {name:<34}{line}")
 
-    rows = {name: [at["readers"][name] for at in places.values()] for name in READERS}
+    label = {name: shown.replace("\n", " ") for name, shown in READERS.items()}
+    rows = {label[n]: [at["readers"][n] for at in places.values()] for n in READERS}
     rows["J-lens, some other capital"] = [
         at["another country's capital, J-lens"] for at in places.values()
     ]
@@ -240,7 +268,7 @@ def summary(result: dict) -> str:
     plain = "without subtracting the average"
     table(plain, {n: [at[plain][n] for at in places.values()] for n in ("logit lens", "J-lens")})
     own = "the country's own name"
-    table(f"{own} instead", {n: [at[own][n] for at in places.values()] for n in READERS})
+    table(f"{own} instead", {label[n]: [at[own][n] for at in places.values()] for n in READERS})
 
     rival = "country first, then its neighbours"
     table(
@@ -254,6 +282,15 @@ def summary(result: dict) -> str:
         picks = ", ".join(f"{n} {row['right country']:.0f}%" for n, row in at[rival].items())
         lines.append(f"  picks the right one of the {count} countries, {place}: {picks}")
 
+    fair = "only the capitals compete"
+    lines += ["", f"{fair}: how often the right one of the {count} comes first"]
+    for name in next(iter(places.values()))[fair]:
+        cells = "".join(
+            f"{percent(at[fair][name]):>8} {spread(at[fair][name]):>9}{'':9}"
+            for at in places.values()
+        )
+        lines.append(f"  {label.get(name, name):<34}{cells}".rstrip())
+
     lines.append("")
     for place, at in places.items():
         hits = at["J-lens hits"]
@@ -263,7 +300,9 @@ def summary(result: dict) -> str:
         )
     for name in ("logit lens", "word embedding", "same position", "country first"):
         for place, at in places.items():
-            lines.append(f"J-lens minus {name}, {place}: {points(at[f'J-lens minus {name}'])}")
+            lines.append(
+                f"J-lens minus {label.get(name, name)}, {place}: {points(at[f'J-lens minus {name}'])}"
+            )
 
     if averaging := result.get("one word later, other averaging"):
         lines += ["", "J-lens one word later, averaged over"]

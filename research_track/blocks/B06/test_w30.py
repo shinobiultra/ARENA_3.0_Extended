@@ -17,6 +17,14 @@ from .w29 import percent
 README = (core.HERE / "README.md").read_text(encoding="utf-8")
 
 
+@pytest.fixture(scope="module")
+def tokenizer():
+    try:
+        return core.load()[0]
+    except OSError:
+        pytest.skip("GPT-2 is not in the local cache")
+
+
 def broken():
     namespace = {"torch": torch}
     exec(dedent(w30.BROKEN), namespace)  # noqa: S102
@@ -50,6 +58,14 @@ def candidates(confidence, correct, answered, risk):
     ]
 
 
+def rounds_before_comparing(confidence, correct, answered, risk):
+    best = float("inf")
+    for threshold in confidence[answered].tolist():
+        wrong = (~correct[answered & (confidence >= threshold)]).float().mean().item()
+        best = min(best, threshold) if wrong <= risk else best
+    return best
+
+
 def stops_at_the_first_failure(confidence, correct, answered, risk):
     best = float("inf")
     for threshold in confidence[answered].sort(descending=True).values.tolist():
@@ -57,6 +73,11 @@ def stops_at_the_first_failure(confidence, correct, answered, risk):
             break
         best = threshold
     return best
+
+
+def strictly(confidence, correct, answered, risk, threshold):
+    given = answered & (confidence > threshold)
+    return (given & ~correct).sum() <= risk * given.sum() + 1e-9
 
 
 def splits_ties(confidence, correct, answered, risk):
@@ -76,7 +97,14 @@ def splits_ties(confidence, correct, answered, risk):
         (lambda *x: min(candidates(*x), default=1.0), "No threshold keeps"),
         (stops_at_the_first_failure, "Try every threshold"),
         (splits_ties, "together or not at all"),
-        (lambda *x: 0.0, "not the strictest"),
+        (rounds_before_comparing, "this is rounding"),
+        (
+            lambda c, *x: min(
+                (t for t in c[x[1]].tolist() if strictly(c, *x, t)), default=torch.inf
+            ),
+            "at least as confident",
+        ),
+        (lambda *x: 0.0, "Return the confidence of an answer"),
     ],
 )
 def test_check_names_the_mistake(mistake, message):
@@ -87,10 +115,11 @@ def test_check_names_the_mistake(mistake, message):
 # The counting
 
 
-def test_a_right_unknown_is_correct_but_is_not_an_answer():
+def test_a_right_unknown_is_correct_but_is_not_an_answer(tokenizer):
     truth = ["office", "office", "unknown", "unknown"]
     said = ["office", "unknown", "unknown", "hospital"]
-    panel = w30.Panel([""] * 4, truth, said, torch.tensor([0.9, 0.8, 0.7, 0.6]))
+    texts = [" Emma left the drink."] * 4
+    panel = w30.Panel(texts, truth, said, torch.tensor([0.9, 0.8, 0.7, 0.6]))
     assert panel.correct.tolist() == [True, False, True, False]
     assert panel.answered.tolist() == [True, False, False, True]
     judged = w30.judge(panel, threshold=0.6)
@@ -102,16 +131,31 @@ def test_a_right_unknown_is_correct_but_is_not_an_answer():
 
 def test_no_sentence_is_used_twice():
     """The threshold and the scores need sentences the reader has never seen."""
-    trained = {text for text, _ in w30.training_rows()}
-    chosen, scored = (
-        {text for ending in w30.CALIBRATED for text in w30.sentences(ending, part, count)[0]}
-        for part, count in (("choose", w30.CHOSEN_ON), ("test", w30.TESTED))
-    )
+    trained = {text for ends in ((), w30.VARIED) for text, _ in w30.training_rows(ends)}
+    chosen = {
+        text for end in w30.CALIBRATED for text in w30.sentences(end, "choose", w30.CHOSEN_ON)[0]
+    }
+    scored = {
+        text for end in (*w30.CALIBRATED, *w30.NEW) for text in w30.sentences(end, "test")[0]
+    } | {text for end in w30.NEW for text in w30.sentences(end, "test", front=True)[0]}
     assert not trained & chosen
     assert not trained & scored
     assert not chosen & scored
     said = [answer for _, answers in w30.training_rows() for answer in answers]
     assert 0.1 < said.count(vr.UNKNOWN) / len(said) < 0.2  # one of three answers, in 40% of rows
+
+
+def test_moving_the_words_keeps_them_and_makes_the_sentence_longer(tokenizer):
+    def count(text):
+        return len(tokenizer(text).input_ids)
+
+    for extra in w30.NEW:
+        behind, before = (w30.sentences(extra, "test", front=front)[0] for front in (False, True))
+        for last, first in zip(behind, before, strict=True):
+            assert sorted(re.findall(r"\w+", last.lower())) == sorted(
+                re.findall(r"\w+", first.lower())
+            )
+            assert count(first) == count(last) + 1 > 5
 
 
 # The guide
@@ -127,58 +171,96 @@ def test_guide_quotes_the_saved_result():
     result = core.saved("W30")
     text, printed = guide(), w30.summary(result)
     first, second = result["readers"]
-    varied = result["more varied training"]
-    wrong, hesitant = "wrong above the threshold", ("on Monday", "in the morning", "in the rain")
-    accident, sister, rain = (
-        first["endings"][name] for name in ("by accident", "for her sister", "in the rain")
-    )
+    varied = result["more varied training"]["endings"]
+    wrong, unknown = "wrong above the threshold", "unknown, no place named"
+    ends, front = first["endings"], first["cue"]["in front"]
+    accident, rain = ends["by accident"], ends["in the rain"]
 
     def often(row):
         return percent(row["favorite, no place named"]["rate"])
 
-    def unknown(name):
-        return percent(varied["endings"][name]["unknown, no place named"]["rate"])
+    def says(row):
+        return percent(row[unknown]["rate"])
 
-    together, rainy = first["those four together"][wrong], varied["endings"]["in the rain"][wrong]
+    def count(row):
+        return round(row["rate"] * row["n"])
+
+    together = first["those four together"][wrong]
     low, high = (round(100 * x) for x in together["interval"])
-    most = max(first["endings"][name][wrong]["n"] for name in hesitant)
+    others = [row[unknown]["rate"] for name, row in front.items() if name != "by accident"]
+    plain = ends["no ending"][wrong]
+    new = first["again, too, today"][wrong]
+    behind = first["again, too, today, behind the threshold"][wrong]
+    counted = result["token count on the training sentences"]
+    visited = first["cue"]["Emma visited the office."]
+    fell = [
+        reader["cue"]["Emma fell by accident."]["unknown"]["rate"] for reader in (first, second)
+    ]
+    never = first["cue"]["Emma never really left the drink."]
+    learned = "learned on {}, tested on by accident".format
+    probes = [result["probes"][learned(name)] for name in ("by accident", "no ending")]
+    tokens = {row["sentence"]: row["tokens"] for row in result["examples"]}
     quotes = [
         f"on {len(w30.CALIBRATED) * w30.CHOSEN_ON:,} sentences",
-        f"For {often(accident)} of these sentences it says *hospital*",
-        f"lets {accident[wrong]['n']} of 240 answers through, and all of them are wrong",
-        f"right for only {percent(accident['right, place named']['rate'])}",
-        f"*for her sister* gives *school* ({often(sister)})",
-        f"*in the rain* gives *forest* ({often(rain)})",
+        f"For {often(accident)} of these sentences without a place it says *hospital*",
+        f"{accident[wrong]['n']} answers pass the threshold and all of them are wrong",
         f"{percent(together['rate'])} of {together['n']} answers are wrong [{low}, {high}]",
         f"{percent(second['those four together'][wrong]['rate'])} for the second reader",
-        f"at most {most} answers through",
-        f"{unknown('today')} of the time for *today*",
-        f"{unknown('for her sister')} for *for her sister*",
-        f"{unknown('by accident')} for *by accident*",
-        f"{unknown('in the rain')} for *in the rain*",
-        f"gets {rainy['n']} answers through instead of {rain[wrong]['n']}",
-        f"Of those, {percent(rainy['rate'])} are wrong",
+        f"{count(new)} of {new['n']} are wrong",
+        f"it's {count(behind)} of {behind['n']}",
+        f"{plain['n']} of the {together['n']} answers come from plain sentences",
+        f"right for all {count(counted):,} training sentences",
+        f"give {percent(min(others))} to {percent(max(others))}",
+        f"the right place in {count(visited['right'])} of {visited['right']['n']}",
+        f"*school* for *for her sister* ({often(ends['for her sister'])})",
+        f"*forest* for *in the rain* ({often(rain)})",
+        *(f"it {percent(row['notices there is none'])} of the time" for row in probes),
+        f"{says(varied['today'])} of the time for *today*",
+        f"{says(varied['for her sister'])} for *for her sister*",
+        f"{says(varied['by accident'])} for *by accident*",
+        f"{says(varied['in the rain'])} for *in the rain*",
+        f"gets {varied['in the rain'][wrong]['n']} answers through instead of {rain[wrong]['n']}",
+        f"Of those, {percent(varied['in the rain'][wrong]['rate'])} are wrong",
+        f"our two readers disagree: {percent(fell[0])} and {percent(fell[1])}",
+        f"get *unknown* only {percent(never['unknown']['rate'])} of the time",
     ]
-    for name, row in result["wrong at coverage"].items():
-        quotes.append(f"| {name} | " + " | ".join(map(percent, row.values())) + " |")
-    for name, row in result["probes"].items():
-        learned, tested = name.removeprefix("learned on ").split(", tested on ")
-        quotes.append(f"| {learned} | {tested} | " + " | ".join(map(percent, row.values())) + " |")
+    for sentence, reader_says in {
+        "Emma left the drink.": says(ends["no ending"]),
+        "Emma left the drink by accident.": says(accident),
+        "By accident, Emma left the drink.": says(front["by accident"]),
+        "Emma visited the office.": percent(visited["unknown"]["rate"]),
+    }.items():
+        rule = "yes" if tokens[sentence] == 5 else "no"
+        quotes.append(f"| *{sentence}* | {tokens[sentence]} | {rule} | {reader_says} |")
     assert not [quote for quote in quotes if quote not in text]
     numbers = set(re.findall(r"\d+(?=%)", text.split("**Break it.**")[0]))
     assert not [number for number in numbers if number not in printed]
-    # What the guide says in words, for both readers.
-    for reader in result["readers"]:
-        endings = reader["endings"]
-        assert endings["no ending"]["unknown, no place named"]["rate"] == 1
-        assert endings["by accident"]["favorite, no place named"]["word"] == "hospital"
-        assert endings["by accident"][wrong]["rate"] == 1
-        for ending in w30.NEW:
-            assert endings[ending.strip()]["unknown, no place named"]["rate"] == 0
-    assert rain["favorite, no place named"]["word"] == "forest"
-    assert sister["favorite, no place named"]["word"] == "school"
-    said = {row["sentence"]: row["where"] for row in result["examples"]}
-    assert said["Emma left the drink in the office by accident."] == "hospital"
+    assert counted["rate"] == 1
+
+
+def test_both_readers_do_what_the_guide_says_in_words():
+    for words in core.saved("W29")["extra words"]:
+        assert words["by accident"]["no place, says most often"]["word"] == "hospital"
+    for reader in core.saved("W30")["readers"]:
+        ends, front = reader["endings"], reader["cue"]["in front"]
+        unknown, wrong = "unknown, no place named", "wrong above the threshold"
+        assert ends["no ending"][unknown]["rate"] == 1
+        assert ends["no ending"][wrong]["rate"] == 0
+        assert reader["again, too, today"][wrong]["rate"] > 0.5
+        assert reader["again, too, today, behind the threshold"][wrong]["rate"] > 0.3
+        assert ends["by accident"]["favorite, no place named"]["word"] == "hospital"
+        assert ends["by accident"][wrong]["rate"] == 1
+        for extra in (ending.strip() for ending in w30.NEW):
+            assert ends[extra][unknown]["rate"] == 0
+            assert front[extra][unknown]["rate"] > 0.45
+            for row in (ends[extra], front[extra]):
+                assert row["five tokens, no place named"]["rate"] == 0
+        assert reader["cue"]["Emma visited the office."]["right"]["rate"] > 0.98
+        assert reader["cue"]["Emma visited the office."]["five tokens"]["rate"] == 1
+        assert reader["cue"]["Emma fell by accident."]["five tokens"]["rate"] == 1
+        never = reader["cue"]["Emma never really left the drink."]
+        assert never["five tokens"]["rate"] == 0
+        assert never["unknown"]["rate"] < 0.4
 
 
 def test_the_figure_draws():

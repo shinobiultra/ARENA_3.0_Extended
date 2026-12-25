@@ -20,7 +20,7 @@ WEEKS = {
     "W26": "without_patching",
     "W27": "push_forward",
     "W28": "recall",
-    "W29": "cross",
+    "W29": "swap_test",
     "W30": "choose_threshold",
 }
 BADGE = "### Bonus · The same question in the badge model"
@@ -84,6 +84,7 @@ def notebook(solved: bool) -> nbf.NotebookNode:
         function = getattr(module, name)
         before, after = re.split(r"(?s)```bash\n.*?```\n", text[week], maxsplit=1)
         debrief, mistake = after.split("**Break it.**")
+        mistake, heading, closing = mistake.partition("### Looking back")
         run = f"show({short}, {short}.experiment({name}={name}))"
         broken = f"{dedent(module.BROKEN).strip()}\n\n\nshow({short}, {module.BROKEN_RUN})"
         add("markdown", f"{week}-task", before)
@@ -92,6 +93,8 @@ def notebook(solved: bool) -> nbf.NotebookNode:
         add("markdown", f"{week}-debrief", debrief)
         add("markdown", f"{week}-break", f"**Break it.**{mistake}")
         add("code", f"{week}-broken", broken)
+        if closing:
+            add("markdown", "looking-back", heading + closing)
     kernel = {"display_name": "Python 3", "language": "python", "name": "python3"}
     return nbf.v4.new_notebook(cells=cells, metadata={"kernelspec": kernel})
 

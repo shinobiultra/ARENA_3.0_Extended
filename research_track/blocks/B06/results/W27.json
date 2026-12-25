@@ -126,6 +126,50 @@
      }
     }
    },
+   "only the capitals compete": {
+    "word embedding": {
+     "percent": 97.826,
+     "interval": [
+      88.664,
+      99.615
+     ]
+    },
+    "logit lens": {
+     "percent": 97.826,
+     "interval": [
+      88.664,
+      99.615
+     ]
+    },
+    "same position": {
+     "percent": 97.826,
+     "interval": [
+      88.664,
+      99.615
+     ]
+    },
+    "J-lens": {
+     "percent": 100.0,
+     "interval": [
+      92.292,
+      100.0
+     ]
+    },
+    "country first": {
+     "percent": 97.826,
+     "interval": [
+      88.664,
+      99.615
+     ]
+    },
+    "J-lens without the country's name": {
+     "percent": 97.826,
+     "interval": [
+      88.664,
+      99.615
+     ]
+    }
+   },
    "J-lens minus country first": {
     "points": 4.348,
     "interval": [
@@ -277,6 +321,50 @@
       ],
       "median place": 4
      }
+    }
+   },
+   "only the capitals compete": {
+    "word embedding": {
+     "percent": 2.174,
+     "interval": [
+      0.385,
+      11.336
+     ]
+    },
+    "logit lens": {
+     "percent": 45.652,
+     "interval": [
+      32.155,
+      59.82
+     ]
+    },
+    "same position": {
+     "percent": 47.826,
+     "interval": [
+      34.124,
+      61.863
+     ]
+    },
+    "J-lens": {
+     "percent": 84.783,
+     "interval": [
+      71.776,
+      92.428
+     ]
+    },
+    "country first": {
+     "percent": 93.478,
+     "interval": [
+      82.497,
+      97.757
+     ]
+    },
+    "J-lens without the country's name": {
+     "percent": 39.13,
+     "interval": [
+      26.393,
+      53.543
+     ]
     }
    },
    "J-lens minus country first": {

@@ -137,7 +137,13 @@ def test_guide_quotes_the_saved_result():
     text, printed = guide(), w28.summary(result)
     strict, loose = w28.STRICT, f"only the capitals, {w28.BEST}"
     masked = f"only the capitals, {w28.IN_ADVANCE}"
+    best = f"all words, {w28.BEST}"
     ten, one = result["scores"]["top 10"], result["scores"]["top 1"]
+    early = result["early layers"]
+    others = {
+        reader: w28.percent(row["percent"])
+        for reader, row in result["capitals of the other countries"].items()
+    }
     layers = {
         reader: [w28.percent(row["percent"]) for row in rows]
         for reader, rows in result["by layer"].items()
@@ -148,7 +154,7 @@ def test_guide_quotes_the_saved_result():
         return w28.percent(table[rule][reader]["percent"])
 
     def gap(name):
-        row = result["J-lens minus logit lens"][name]
+        row = name if isinstance(name, dict) else result["J-lens minus logit lens"][name]
         low, high = (f"{end:+.0f}" for end in row["interval"])
         return f"{row['points']:+.0f} points [{low}, {high}]".replace("+0", "0")
 
@@ -178,6 +184,17 @@ def test_guide_quotes_the_saved_result():
         f"{layers['J-lens'][after(10)]} against {layers['logit lens'][after(10)]}",
         gap("both at layer 4"),
         gap("each at the layer chosen in advance"),
+        (
+            f"it's {w28.percent(early['J-lens']['percent'])} against "
+            f"{w28.percent(early['logit lens']['percent'])}, a gap of "
+            f"{gap(early['J-lens minus logit lens'])}"
+        ),
+        (
+            f"still \"finds\" {others['random matrix']}, the logit lens only {others['logit lens']} "
+            f"and the J-lens {others['J-lens']}"
+        ),
+        f"from {rate(strict, 'J-lens')} to {rate(best, 'J-lens')} for the top ten",
+        f"from {rate(strict, 'J-lens', one)} to {rate(best, 'J-lens', one)} for the top one",
     ]
     assert not [quote for quote in quotes if quote not in text]
     before_the_mistake = text.split("**Break it.**")[0]

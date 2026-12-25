@@ -20,6 +20,7 @@ from .w27 import push_forward
 SENTENCE = "In {} the"
 LAYERS = tuple(range(2, 11))  # blocks that have run before we read
 FIXED_LAYER = 4  # the layer of W26 and W27
+EARLY = 8  # the strict rule is repeated without the last two layers
 K = 10
 DRAWS = 20  # random matrices
 READERS = ("random matrix", "logit lens", "J-lens")
@@ -106,11 +107,20 @@ def countries_interval(percent: float) -> list[float]:
     return [100 * max(0.0, low), 100 * min(1.0, high)]
 
 
-def score(recall: Callable, reader: str, vocabulary: str, best_layer: bool, k: int = K) -> dict:
+def score(
+    recall: Callable,
+    reader: str,
+    vocabulary: str,
+    best_layer: bool,
+    k: int = K,
+    last: int = LAYERS[-1],
+) -> dict:
     """Choose a layer on one half of the countries, score the other half, then swap the halves.
 
-    With `best_layer`, nothing is chosen in advance, and each country may use its best layer.
+    Only layers up to `last` can be chosen. With `best_layer`, nothing is chosen in advance, and
+    each country may use its best layer.
     """
+    offered = LAYERS.index(last) + 1
     first, second = halves()
     rates, chosen = [], []
     for half, (chosen_on, tested_on) in enumerate(((first, second), (second, first))):
@@ -118,7 +128,7 @@ def score(recall: Callable, reader: str, vocabulary: str, best_layer: bool, k: i
         for ranks in all_ranks()[reader, vocabulary, half]:
             layer = None
             if not best_layer:
-                layer = int((ranks[:, chosen_on] < k).float().mean(1).argmax())
+                layer = int((ranks[:offered, chosen_on] < k).float().mean(1).argmax())
                 chosen.append(LAYERS[layer])
             rows.append(float(recall(ranks[:, tested_on], k, layer)))
         rates.append(rows)
@@ -131,6 +141,26 @@ def score(recall: Callable, reader: str, vocabulary: str, best_layer: bool, k: i
         if chosen:
             result["chosen layers"] = chosen
     return result
+
+
+def other_capitals(recall: Callable, reader: str) -> dict:
+    """The most generous rule, asked for the capitals of the *other* countries.
+
+    This is how often a lens "finds" a capital that has nothing to do with the state.
+    """
+    count = len(push.CAPITALS)
+    capital = torch.tensor([core.token(f" {word}") for word in push.CAPITALS.values()])
+    _, model = core.load()
+    unembed = model.lm_head.weight[capital]
+    rates = []
+    for chosen_on, tested_on in (halves(), halves()[::-1]):
+        vectors = readings()[reader]
+        relative = vectors - vectors[:, :, chosen_on].mean(2, keepdim=True)
+        scores = model.transformer.ln_f(relative[:, :, tested_on]) @ unembed.T
+        ranks = scores.argsort(-1, descending=True).argsort(-1)  # [draw, layer, tested, capital]
+        others = torch.arange(count) != tested_on[:, None]
+        rates += [float(recall(draw[:, others], K)) for draw in ranks]
+    return {"percent": 100 * sum(rates) / len(rates)}
 
 
 def by_layer(recall: Callable, reader: str) -> list[dict]:
@@ -219,6 +249,19 @@ def experiment(recall: Callable[[Tensor, int, int | None], float] = recall) -> d
             recall, {reader: strict[reader]["chosen layers"] for reader in ("logit lens", "J-lens")}
         ),
     }
+    early = {
+        reader: score(recall, reader, "all words", best_layer=False, last=EARLY)
+        for reader in ("logit lens", "J-lens")
+    }
+    result["early layers"] = {
+        **early,
+        "J-lens minus logit lens": paired_gap(
+            recall, {reader: row["chosen layers"] for reader, row in early.items()}
+        ),
+    }
+    result["capitals of the other countries"] = {
+        reader: other_capitals(recall, reader) for reader in READERS
+    }
     result["examples"] = examples()
     return result
 
@@ -266,6 +309,24 @@ def summary(result: dict) -> str:
     for name, row in result["J-lens minus logit lens"].items():
         low, high = row["interval"]
         lines.append(f"  {name:<38}{row['points']:+.0f} points [{low:+.0f}, {high:+.0f}]")
+
+    early = result["early layers"]
+    gap = early["J-lens minus logit lens"]
+    low, high = gap["interval"]
+    rates = ", ".join(f"{n} {percent(early[n]['percent'])}" for n in ("logit lens", "J-lens"))
+    lines.append(
+        f"  {f'only layers {LAYERS[0]} to {EARLY} on offer':<38}"
+        f"{gap['points']:+.0f} points [{low:+.0f}, {high:+.0f}]  ({rates})"
+    )
+    others = ", ".join(
+        f"{reader} {percent(row['percent'])}"
+        for reader, row in result["capitals of the other countries"].items()
+    )
+    lines += [
+        "",
+        f"some other country's capital, {VOCABULARIES[1]}, top {K}, {BEST}",
+        f"  {others}",
+    ]
 
     lines += ["", "the first random matrix, at the layer where it looks best"]
     for country, row in result["examples"].items():
