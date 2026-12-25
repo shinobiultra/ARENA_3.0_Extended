@@ -554,6 +554,7 @@ def plot_accuracy_hides_routing(rows: Sequence[dict], save_path: str | Path | No
                ["#4C78A8"] * 4, list(FACTORIAL_CONDITIONS))
     axes[2].axhline(0, color="gray", linestyle="--", label="no effect")
     axes[2].set(ylabel="loss change (nats)", title="C. Loss change when each token loses its own expert")
+    axes[2].set_ylim(top=1.35 * axes[2].get_ylim()[1])  # room for the legend above the dots
     axes[2].legend(loc="upper left", fontsize=8)
     fig.suptitle("Same task, same capacity: four ways of training the router", fontsize=12)
     fig.tight_layout()
