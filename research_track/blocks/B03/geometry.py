@@ -7,13 +7,17 @@ import json
 
 import numpy as np
 
-from research_track.blocks.B03.practice import rotation_45
-
 MARGINAL = 0.25
 TRAIN_ROWS = 512
 VALIDATION_ROWS = 1024
 FIT_STEPS = 500
 FEATURES = 5
+GLOBAL_ANGLES = np.array([-180, -90, 0, 90])
+LOCAL_ANGLES = np.array([90, 105, 135, 150])
+
+
+def rotation_45() -> np.ndarray:
+    return np.array([[1.0, -1.0], [1.0, 1.0]]) / np.sqrt(2)
 
 
 def catalog(draws: np.ndarray, joint: float) -> np.ndarray:
@@ -56,6 +60,7 @@ def squared_cost(estimate: np.ndarray, truth: np.ndarray, costs: np.ndarray) -> 
 
 
 def prune_top_coordinate(hidden: np.ndarray) -> np.ndarray:
+    """Keep the signed maximum magnitude of each row, taking the first exact tie."""
     largest = np.abs(hidden).argmax(axis=1)
     kept = np.zeros_like(hidden)
     np.put_along_axis(kept, largest[:, None], np.take_along_axis(hidden, largest[:, None], 1), 1)
@@ -200,10 +205,18 @@ def read_fixed_facts(seed: int, shift: float) -> dict:
     }
     transfer = {}
     for name, panel in panels.items():
+        coordinate_scores = panel[:, :1] @ one
+        # The panel is balanced. Its unlabeled mean estimates the common score shift.
+        centered_scores = coordinate_scores - coordinate_scores.mean()
+        signed_population = labels * (panel @ population)
         transfer[name] = {
-            "one_axis_correct": int(np.count_nonzero(labels * (panel[:, :1] @ one) > 0)),
-            "population_correct": int(np.count_nonzero(labels * (panel @ population) > 0)),
-            "population_worst_margin": float(np.min(labels * (panel @ population))),
+            "one_axis_correct": int(np.count_nonzero(labels * coordinate_scores > 0)),
+            "one_axis_recentered_correct": int(np.count_nonzero(labels * centered_scores > 0)),
+            "one_axis_class_gap": float(
+                coordinate_scores[labels > 0].min() - coordinate_scores[labels < 0].max()
+            ),
+            "population_correct": int(np.count_nonzero(signed_population > 0)),
+            "population_worst_margin": float(np.min(signed_population)),
         }
     x = panels["both_shifted"]
     fact_move = (x @ fact)[:, None] * fact
@@ -226,7 +239,7 @@ def read_fixed_facts(seed: int, shift: float) -> dict:
 
 
 def ring(degrees: np.ndarray) -> np.ndarray:
-    radians = np.deg2rad(degrees)
+    radians = np.deg2rad(np.mod(degrees, 360))
     return np.stack((np.cos(radians), np.sin(radians)), axis=-1)
 
 
@@ -241,13 +254,29 @@ def ring_change(start: np.ndarray, end: np.ndarray) -> float:
     return float(np.rad2deg(np.arctan2(cross, start @ end)))
 
 
+def fit_circular_angle(train_states: np.ndarray, train_angles: np.ndarray) -> np.ndarray:
+    """Fit an affine readout to cosine and sine targets."""
+    design = np.column_stack((np.ones(len(train_states)), train_states))
+    weights, *_ = np.linalg.lstsq(design, ring(train_angles), rcond=None)
+    return weights
+
+
+def circular_readout_change(start: np.ndarray, end: np.ndarray, weights: np.ndarray) -> float:
+    """Measure signed motion between two predicted cosine/sine vectors."""
+    design = np.column_stack((np.ones(2), np.stack((start, end))))
+    first, second = design @ weights
+    return ring_change(first, second)
+
+
 def angle_edits(change_degrees: float) -> dict:
-    global_fit = fit_angle(np.array([-180, -90, 0, 90]))
-    local_fit = fit_angle(np.array([90, 105, 135, 150]))
+    global_fit = fit_angle(GLOBAL_ANGLES)
+    global_wrapped_fit = fit_angle(GLOBAL_ANGLES % 360)
+    local_fit = fit_angle(LOCAL_ANGLES)
+    circular_fit = fit_circular_angle(ring(GLOBAL_ANGLES), GLOBAL_ANGLES)
     dev = np.array([109, 117, 127])
     outer = np.array([112, 120, 130])
     delta = ring(dev + change_degrees) - ring(dev)
-    choice = int(np.argmax(np.abs(delta @ global_fit - delta @ local_fit)))
+    choice = int(np.argmax(np.abs(delta @ (global_fit - global_wrapped_fit))))
     start_degrees = outer[choice]
     start, forward, backward = ring(
         np.array([start_degrees, start_degrees + change_degrees, start_degrees - change_degrees])
@@ -266,7 +295,9 @@ def angle_edits(change_degrees: float) -> dict:
             name: {
                 "activation_distance": float(np.linalg.norm(end - start)),
                 "global_degree_change": float((end - start) @ global_fit),
+                "global_0_to_360_degree_change": float((end - start) @ global_wrapped_fit),
                 "local_degree_change": float((end - start) @ local_fit),
+                "fitted_circular_degree_change": circular_readout_change(start, end, circular_fit),
                 "circular_degree_change": ring_change(start, end),
             }
             for name, end in edits.items()

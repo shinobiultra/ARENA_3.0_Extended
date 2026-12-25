@@ -43,6 +43,14 @@ def test_tied_update_matches_central_difference():
     assert loss(after, after_bias) < loss(before, initial_bias)
 
 
+def test_top_one_pruning_keeps_signed_largest_magnitude_per_row():
+    rows = np.array([[-8.0, 3.0, 2.0], [1.0, 5.0, -2.0], [-4.0, 4.0, 1.0], [0, 0, 0]])
+    original = rows.copy()
+    kept = geometry.prune_top_coordinate(rows)
+    np.testing.assert_array_equal(kept, [[-8, 0, 0], [0, 5, 0], [-4, 0, 0], [0, 0, 0]])
+    np.testing.assert_array_equal(rows, original)
+
+
 def test_dense_symmetry_and_signed_permutation_control(observed):
     original, rotated, permuted = (
         observed["W11"][name] for name in ("original", "rotation_45", "signed_permutation")
@@ -87,6 +95,15 @@ def test_unit_lookup_controls_the_scale_without_changing_the_split(observed):
     assert unit[2]["largest_curvature"] < scaled[2]["largest_curvature"]
 
 
+def test_recentering_changes_only_the_threshold_under_an_additive_shift(observed):
+    panels = observed["W14"]["transfer"]
+    assert [row["one_axis_correct"] for row in panels.values()] == [48, 24, 24, 24]
+    assert [row["one_axis_recentered_correct"] for row in panels.values()] == [48] * 4
+    gaps = [row["one_axis_class_gap"] for row in panels.values()]
+    assert min(gaps) > 0
+    np.testing.assert_allclose(gaps, gaps[0], atol=1e-12)
+
+
 def test_fact_edit_has_matched_norm_but_different_readout_effect(observed):
     panel = observed["W14"]["transfer"]["both_shifted"]
     assert panel["one_axis_correct"] == 24 < panel["population_correct"] == 48
@@ -107,10 +124,29 @@ def test_ring_edit_transfers_signed_directions_and_matched_radial_control(observ
     assert report["development_degrees"] != report["heldout_degrees"]
     edits = report["edits"]
     forward = edits["forward"]
-    assert forward["global_degree_change"] < 0 < forward["local_degree_change"]
+    assert forward["global_degree_change"] == pytest.approx(-22.1862, abs=1e-4)
+    assert forward["global_0_to_360_degree_change"] == pytest.approx(22.1862, abs=1e-4)
+    assert forward["local_degree_change"] > 0
+    assert forward["fitted_circular_degree_change"] == pytest.approx(10)
+    assert edits["backward"]["fitted_circular_degree_change"] == pytest.approx(-10)
+    assert edits["radial"]["fitted_circular_degree_change"] == pytest.approx(0, abs=1e-12)
     assert forward["circular_degree_change"] == pytest.approx(10)
     assert edits["backward"]["circular_degree_change"] == pytest.approx(-10)
     for name in ("backward", "radial"):
         assert edits[name]["activation_distance"] == pytest.approx(forward["activation_distance"])
     assert edits["radial"]["circular_degree_change"] == pytest.approx(0, abs=1e-12)
     assert geometry.ring_change(*geometry.ring(np.array([175, -175]))) == pytest.approx(10)
+
+
+def test_circular_fit_accepts_equivalent_targets_and_decodes_crossing_the_seam():
+    angles = np.array([-180, -90, 0, 90])
+    transform = np.array([[0, -2], [2, 0]])
+    bias = np.array([3, -2])
+    states = geometry.ring(angles) @ transform + bias
+    signed = geometry.fit_circular_angle(states, angles)
+    shifted = geometry.fit_circular_angle(states, angles + 360 * np.array([3, -7, 8, 2]))
+    np.testing.assert_allclose(signed, shifted, atol=1e-12)
+
+    start, end = geometry.ring(np.array([175, -175])) @ transform + bias
+    assert geometry.circular_readout_change(start, end, signed) == pytest.approx(10)
+    assert geometry.circular_readout_change(end, start, signed) == pytest.approx(-10)
