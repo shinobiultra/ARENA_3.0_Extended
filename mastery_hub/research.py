@@ -9,7 +9,17 @@ from urllib.parse import unquote, urlencode, urlsplit
 
 import streamlit as st
 
-from research_track.course import ROOT, STAGES, WEEKS, Course, Stage, block_for, load, practice
+from research_track.course import (
+    REVIEW_LABELS,
+    ROOT,
+    SCIDEF_TIMING,
+    STAGES,
+    WEEKS,
+    Course,
+    block_for,
+    load,
+    practice,
+)
 from research_track.labs.weekly import calculation, notebook_pack, workbook
 
 # The URL chooses a key. Only checked-in course materials can supply a file.
@@ -344,20 +354,11 @@ def review(course: Course, week: str) -> None:
     st.markdown(f"**Five minutes · {s['family']}**  \n{s['case']}")
     with st.expander("Check the statistics"):
         st.markdown(s["check"])
-    index = WEEKS.index(week)
-    if index < 10:
+    if WEEKS.index(week) < 10:
         st.markdown("Later this week, reconstruct the comparison without notes.")
-    if 2 <= index < 12:
-        old = WEEKS[index - 2]
-        st.markdown(
-            f"**Change the {old} example.** " + course.weeks[old]["statistics"]["variation"]
-        )
-    prompts: dict[Stage, str] = {
-        "change": "While reading · change one assumption",
-        "transfer": "Before the lab · try a new setting",
-        "recall": "On a later day · recall the main idea",
-    }
-    for stage, label in prompts.items():
+    if retry := course.statistics_retry(week):
+        st.markdown(retry)
+    for stage, label in REVIEW_LABELS.items():
         codes = course.returns(week, stage)
         if not codes:
             continue
@@ -365,11 +366,7 @@ def review(course: Course, week: str) -> None:
         for code in codes:
             t = course.targets[code]
             source = course.readings.get(code, t)
-            if stage == "recall":
-                question = f"{source['title']} — what principle and control would you keep?"
-            else:
-                question = t["changed_case" if stage == "change" else "transfer"]
-            st.markdown(question)
+            st.markdown(course.prompt(code, stage))
             with st.expander(f"Check · {source['title']}"):
                 st.markdown(f"**{t['focus']}.** {t['principle']}")
                 if t["kind"] == "math":
@@ -405,9 +402,7 @@ def extras(course: Course, week: str) -> None:
             for p, stage in papers:
                 st.markdown(f"**{stage.title()} · [{p['title']}]({p['url']})**  \n{p[stage]}")
                 if p["id"] == "P01":
-                    st.caption(
-                        "If you first read this in W04, use W04 on a later day, W06 and W12 instead of W01, W03 and W09."
-                    )
+                    st.caption(SCIDEF_TIMING)
                 else:
                     nav(link("Compare with the published review", week=week, guide="reviews"))
             for stage in STAGES:
