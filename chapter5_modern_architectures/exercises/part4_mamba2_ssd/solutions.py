@@ -994,14 +994,10 @@ if MAIN:
         dt[:, PERIOD : 2 * PERIOD] = inputs.dt[:, :PERIOD]
         return replace(inputs, dt=dt)
 
-    to_first, to_second = 2 * PERIOD - 1, PERIOD - 1
-    q4_runs = {
-        "untouched": quiz_score(three_copies, 2 * PERIOD),
-        "first cut off": quiz_score(three_copies, 2 * PERIOD, MATCHING, edit_matrix=cut_off(to_first)),
-        "second cut off": quiz_score(three_copies, 2 * PERIOD, MATCHING, edit_matrix=cut_off(to_second)),
-        "both cut off": quiz_score(three_copies, 2 * PERIOD, MATCHING, edit_matrix=cut_off(to_first, to_second)),
-        "first cut off, second written like the first": quiz_score(three_copies, 2 * PERIOD, MATCHING, write_twice, cut_off(to_first)),
-    }
+    first, second = 2 * PERIOD - 1, PERIOD - 1
+    cuts = {"untouched": (), "first cut off": (first,), "second cut off": (second,), "both cut off": (first, second)}
+    q4_runs = {name: quiz_score(three_copies, 2 * PERIOD, MATCHING, None, cut_off(*offsets)) for name, offsets in cuts.items()}
+    q4_runs["first cut off, second written like the first"] = quiz_score(three_copies, 2 * PERIOD, MATCHING, write_twice, cut_off(first))
     q4 = float(q4_runs["first cut off"].mean())
     print("Q4: third copy " + ", ".join("{} {:.2f} ({:.2f} to {:.2f})".format(name, *utils.bootstrap_interval(v)) for name, v in q4_runs.items()))
     steps = [part[:, 5:].mean() for layer in MATCHING for part in model.scan_inputs(three_copies, layer).dt.split(PERIOD, dim=1)]
