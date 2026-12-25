@@ -38,3 +38,10 @@ Full comparison with measurements: SCRATCH/fable_notes/original_bar.md. In short
 8. One exercise without code: a derivation, or two rival hypotheses and a test that separates them.
 9. Each part opens with the question the last result left open. The last part pairs each claim with the experiment behind it.
 10. Controls, prediction placement and tests are all still there.
+Added after two independent reviews of 16.1, the first lesson built to this checklist:
+11. No statistic or control has an outcome fixed by construction (16.1 counted "wrong sign" over four negative and four positive effects, so every possible answer scored 4 of 8). Ask what a random answer and a constant answer would score.
+12. A toy lesson shows the effect once on a trained model, or names the place in the course that does.
+13. Savings are counted in model calls, not in loops or orderings.
+14. Score each quiz question for two lazy strategies: "nothing changes" and the misconception it targets. Neither should earn more than about a third of the points.
+15. Each home-made term gets the literature's name once.
+About item 7: write a real comparison; don't pad it to 25 lines with bookkeeping. About item 5: the learner writes the plotting code for the figure that matters most; the others may come from utils.
