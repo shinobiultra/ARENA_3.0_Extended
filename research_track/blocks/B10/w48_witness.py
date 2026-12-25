@@ -14,31 +14,25 @@ from time import perf_counter
 import numpy as np
 
 from research_track.blocks.B10.common import COLORS, arguments, paired_interval, save, use_mine
+from research_track.vision.scenes import MASKS
+from research_track.vision.scenes import NAMES as SHAPES
 
 EXERCISES = ("letter_free_margin", "four_cells", "induced_errors")
 
 # ---- Scenes ----------------------------------------------------------------------------------------------------------
 
-SHAPES = ("circle", "square", "triangle")
 PAINT = {"red": (212, 43, 42), "blue": (37, 97, 199), "green": (45, 154, 95), "yellow": (242, 188, 21)}
 HEIGHT, WIDTH = 320, 448
 SPOTS = [(x, y) for y in (90, 230) for x in (80, 224, 368)]
 
 
 def render(objects: list[tuple[str, str, int, int]]) -> np.ndarray:
-    """Draw (colour, shape, x, y) objects of equal area on an off-white background."""
-    from PIL import Image, ImageDraw
-
-    canvas = Image.new("RGB", (WIDTH, HEIGHT), (251, 250, 246))
-    pen = ImageDraw.Draw(canvas)
+    """Draw (colour, shape, x, y) objects on an off-white background. Every object has exactly 4,900 pixels."""
+    canvas = np.full((HEIGHT, WIDTH, 3), (251, 250, 246), dtype=np.uint8)
     for colour, shape, x, y in objects:
-        if shape == "circle":
-            pen.ellipse((x - 40, y - 40, x + 40, y + 40), fill=PAINT[colour])
-        elif shape == "square":
-            pen.rectangle((x - 35, y - 35, x + 36, y + 35), fill=PAINT[colour])
-        else:
-            pen.polygon([(x, y - 62), (x - 54, y + 31), (x + 54, y + 31)], fill=PAINT[colour])
-    return np.array(canvas)
+        dx, dy = np.transpose(MASKS[SHAPES.index(shape)])
+        canvas[y + dy, x + dx] = PAINT[colour]
+    return canvas
 
 
 @dataclass(frozen=True)
@@ -49,6 +43,7 @@ class World:
     present: the asked object is there. hard: those two objects have swapped colours, so the asked colour and the asked
     shape are both there, but never together. easy: the asked colour is replaced by one that is nowhere else.
     Every picture has two objects of one colour and one each of two others, so without the question they look alike.
+    Every object covers the same number of pixels, so counting the pixels of a colour doesn't answer the question.
     """
 
     seed: int
@@ -331,10 +326,12 @@ def main(argv: list[str] | None = None) -> dict:
         print(f"  {name:10s}{'there' if present else 'not there':13s}" + "".join(f"{c:+10.2f}" for c in cells))
 
     print("\nWhat moves the margin")
-    print(f"  {'':23s}{'picture':24s}{'report':24s}{'report, object there':24s}report, not there")
+    heads = ("picture", "same, hard absence only", "report", "report, object there")
+    print(f"  {'':23s}" + "".join(f"{head:24s}" for head in heads) + "report, not there")
     for (code, name), record in product(names.items(), RECORDS):
         e = effects[code, record]
-        parts = (e["image"], e["witness"], when(e, True), when(e, False))
+        swap = effects_by_world([r for r in pick(results[record], language=code) if r["claim"] is not None and r["kind"] != "easy"])
+        parts = (e["image"], swap["image"], e["witness"], when(e, True), when(e, False))
         print(f"  {name:10s}{record:13s}" + "".join(f"{show(part):24s}" for part in parts))
 
     print("\nEffect of the report, compared between records of the same scenes")
@@ -373,18 +370,17 @@ def main(argv: list[str] | None = None) -> dict:
 def draw(world: World, effects: dict, names: dict[str, str]) -> None:
     import matplotlib.pyplot as plt
 
-    fig = plt.figure(figsize=(12, 7.4), layout="constrained")
-    top, bottom = fig.subfigures(2, 1, height_ratios=(1, 1.4))
-    axes = top.subplots(1, 3)
+    fig, axes = plt.subplots(1, 3, figsize=(10.5, 3), layout="constrained")
     titles = {"present": "there", "easy": "easy absence", "hard": "hard absence"}
     for ax, (kind, title) in zip(axes, titles.items(), strict=True):
         ax.imshow(world.pictures[kind])
         ax.set_title(title, fontsize=11)
-        ax.set_xticks([])
-        ax.set_yticks([])
-    top.suptitle(f"Is there a {world.colour} {world.shape} in the picture?", fontsize=13)
+        ax.set(xticks=[], yticks=[])
+    fig.suptitle(f"Is there a {world.colour} {world.shape} in the picture?", fontsize=13)
+    save(fig, "w48_pictures")
 
-    axes = bottom.subplots(1, len(names), sharey=True, squeeze=False)[0]
+    fig, axes = plt.subplots(1, len(names), figsize=(12, 4.6), sharey=True, squeeze=False, layout="constrained")
+    axes = axes[0]
     for ax, (code, name) in zip(axes, names.items(), strict=True):
         for there, colour, shift in ((True, COLORS["main"], -0.12), (False, COLORS["changed"], 0.12)):
             stats = np.array([paired_interval(when(effects[code, record], there)) for record in RECORDS])
@@ -400,7 +396,7 @@ def draw(world: World, effects: dict, names: dict[str, str]) -> None:
         ax.set_title(name)
     axes[0].set_ylabel("push of the report towards what it says (nats)")
     axes[0].legend(fontsize=9)
-    bottom.suptitle("Below the line, the model leans the other way from what the witness said")
+    fig.suptitle("Below the line, the model leans the other way from what the witness said")
     save(fig, "w48_witness")
 
 

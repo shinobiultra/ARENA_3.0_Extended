@@ -189,17 +189,25 @@ def test_two_by_two():
 
 
 def test_hidden_tiles_match_the_box_area():
-    from research_track.blocks.B10.common import Photo
     from research_track.blocks.B10.w46_matching import box_of, extra_pixels, grow
 
     mask = np.zeros((224, 224), dtype=bool)
     ys, xs = np.ogrid[:224, :224]
     mask |= (ys - 90) ** 2 + (xs - 100) ** 2 < 45**2
-    photo = Photo(1, "ball", np.zeros((224, 224, 3), np.uint8), mask, ~mask & False, frozenset(), "")
-    wanted = box_of(mask).sum() - mask.sum()
-    tiles = extra_pixels(photo, wanted, seed=0)
-    assert abs(int(tiles.sum()) - int(wanted)) <= 128, "within half a tile"
-    assert not (tiles & box_of(mask)).any()
+    others = np.zeros_like(mask)
+    others[160:] = True
+    tiles = extra_pixels(mask, others, seed=0)
+    assert (mask | tiles).sum() == box_of(mask).sum(), "exactly as much hidden as by the box"
+    assert not (tiles & (box_of(mask) | others)).any()
+    np.testing.assert_array_equal(tiles, extra_pixels(mask, others, seed=0))
+    # Without a single whole tile left it uses parts, and it says so when the photo has too little background.
+    missing = int(box_of(mask).sum() - mask.sum())
+    spare = np.flatnonzero(~box_of(mask))[::2]
+    crowded = np.ones_like(mask)
+    crowded.flat[spare[:missing]] = False
+    assert extra_pixels(mask, crowded, seed=0).sum() == missing
+    crowded.flat[spare[0]] = True
+    assert extra_pixels(mask, crowded, seed=0) is None
     grown = grow(mask, 3)
     assert grown[mask].all() and box_of(grown).sum() == (89 + 6) ** 2
 
@@ -350,6 +358,17 @@ def test_scenes_give_nothing_away_without_the_question():
             np.testing.assert_allclose(amounts(picture), amounts(present), rtol=0.03)
         assert (present == asked).all(-1).any() and (hard == asked).all(-1).any()
         assert not (easy == asked).all(-1).any()
+
+
+def test_counting_pixels_does_not_find_the_object():
+    from research_track.blocks.B10.w48_witness import PAINT, make_world
+
+    count = lambda picture: {name: (picture == rgb).all(-1).sum() for name, rgb in PAINT.items()}
+    for seed in range(100):
+        world = make_world(seed)
+        present, easy, hard = (world.pictures[kind] for kind in ("present", "easy", "hard"))
+        assert (present != hard).any() and count(present) == count(hard)
+        assert count(present)[world.colour] == 4900 and count(easy)[world.colour] == 0
 
 
 def test_histories_share_their_pictures():

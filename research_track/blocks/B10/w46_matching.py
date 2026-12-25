@@ -109,19 +109,24 @@ def paint(pixels: np.ndarray, mask: np.ndarray, colour) -> np.ndarray:
     return painted
 
 
-def extra_pixels(photo: Photo, count: int, seed: int) -> np.ndarray:
-    """About `count` background pixels in 16 x 16 tiles, none of them touching the object's box."""
-    free = ~box_of(photo.mask)
-    tiles = [
-        (y, x)
-        for y in range(0, len(free), 16)
-        for x in range(0, len(free), 16)
-        if free[y : y + 16, x : x + 16].all()
-    ]
+def extra_pixels(hole: np.ndarray, others: np.ndarray, seed: int) -> np.ndarray | None:
+    """Background pixels that make `hole` hide exactly as many pixels as its box, or None if there aren't enough.
+
+    They come in 16 x 16 tiles outside the box and off every other annotated object. Whole tiles come first, in random
+    order, and the last one is cut to size.
+    """
+    box = box_of(hole)
+    free = ~(box | others)
+    missing = int(box.sum() - hole.sum())
+    if free.sum() < missing:
+        return None
+    rows, cols = np.indices(free.shape) // 16
+    tile = (rows * (cols.max() + 1) + cols).ravel()
+    whole = np.bincount(tile, free.ravel()) == 256
+    turn = np.random.default_rng(seed).permutation(len(whole)) + len(whole) * ~whole
+    pixels = np.flatnonzero(free)
     chosen = np.zeros_like(free)
-    for i in np.random.default_rng(seed).permutation(len(tiles))[: round(count / 256)]:
-        y, x = tiles[i]
-        chosen[y : y + 16, x : x + 16] = True
+    chosen.flat[pixels[turn[tile[pixels]].argsort(kind="stable")[:missing]]] = True
     return chosen
 
 
@@ -131,12 +136,13 @@ def pictures(photos: list[Photo], elsewhere: list[np.ndarray]) -> dict[str, list
     for photo, moved in zip(photos, elsewhere, strict=True):
         colour = photo.pixels[~photo.mask].mean(0).astype(np.uint8)
         box = box_of(photo.mask)
-        extra = extra_pixels(photo, box.sum() - photo.mask.sum(), photo.image_id)
+        extra = extra_pixels(photo.mask, photo.others, photo.image_id)
         white = np.full_like(photo.pixels, 255)
         edits["photo"].append(photo.pixels)
         edits["same hole elsewhere"].append(paint(photo.pixels, moved, colour))
         edits["object-shaped hole"].append(paint(photo.pixels, photo.mask, colour))
-        edits["object-shaped hole + tiles"].append(paint(photo.pixels, photo.mask | extra, colour))
+        if extra is not None:  # `main` keeps only photos with room; the sweep's wider holes don't use this edit
+            edits["object-shaped hole + tiles"].append(paint(photo.pixels, photo.mask | extra, colour))
         edits["box-shaped hole"].append(paint(photo.pixels, box, colour))
         edits["outline only"].append(paint(white, photo.mask, 0))
         edits["box only"].append(paint(white, box, 0))
@@ -236,7 +242,8 @@ def main(argv: list[str] | None = None) -> dict:
     originals, photos, elsewhere = [], [], []
     for original in load_photos(smallest=0.05, per_class=12):
         photo = replace(original, mask=grow(original.mask, args.grow))
-        if (moved := move_mask(photo.mask, photo.mask | photo.others)) is not None:
+        room = extra_pixels(photo.mask, photo.others, photo.image_id) is not None
+        if room and (moved := move_mask(photo.mask, photo.mask | photo.others)) is not None:
             originals.append(original)
             photos.append(photo)
             elsewhere.append(moved)
@@ -257,11 +264,6 @@ def main(argv: list[str] | None = None) -> dict:
     matched = results["object-shaped hole + tiles"]["row"].astype(float)
     print(f"  {'outline, same hidden area':28s}{percent(matched - results['box-shaped hole']['row'])}")
 
-    hidden = lambda name: np.array(
-        [(edit != photo.pixels).any(-1).sum() for edit, photo in zip(edits[name], photos, strict=True)]
-    )
-    gap = np.abs(hidden("object-shaped hole + tiles") - hidden("box-shaped hole")).max()
-    print(f"  the two hide the same area to within {100 * gap / photos[0].mask.size:.1f}% of the photo, in every photo")
 
     print("\nThe same photos with wider holes")
     sweep = {}
@@ -289,6 +291,15 @@ def draw(photos: list[Photo], edits: dict, results: dict, sweep: dict, names: li
             shown.append(i)
             seen.add(photo.label)
     print("\nPhotos shown", *(credit(photos[i]) for i in shown), sep="\n  ")
+    example = next((i for i in shown if photos[i].label == "horse"), shown[0])
+    names_of = [name for name in CONDITIONS if name != "object-shaped hole + tiles"]
+    fig, axes = plt.subplots(1, len(names_of), figsize=(2.1 * len(names_of), 2.5), layout="constrained")
+    for ax, name in zip(axes, names_of, strict=True):
+        ax.imshow(edits[name][example])
+        ax.set_title(name, fontsize=10)
+        ax.set(xticks=[], yticks=[])
+    save(fig, "w46_look")
+
     rows = ("photo", "same hole elsewhere", "object-shaped hole", "box-shaped hole", "outline only")
     fig, axes = plt.subplots(len(rows), len(shown), figsize=(2.1 * len(shown), 2.35 * len(rows)))
     for r, name in enumerate(rows):

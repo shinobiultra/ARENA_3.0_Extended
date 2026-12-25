@@ -148,14 +148,14 @@ def added_evidence(logit_fn, base: torch.Tensor, partner: torch.Tensor, control:
     raise NotImplementedError()
 
 
-def interaction(partner: torch.Tensor, control: torch.Tensor, partner_ref: torch.Tensor, control_ref: torch.Tensor):
-    """Extra cost, in one training condition, of showing two partners together.
+def movement(empty: torch.Tensor, first: torch.Tensor, second: torch.Tensor, both: torch.Tensor) -> torch.Tensor:
+    """How far do two glyphs together move the bottleneck, in units of what one of them does alone?
 
-    Each argument holds logits (worlds, images, 2) of the two objects that are both in the image: partner pairs and
-    two-stranger pairs for the condition of interest, then the same two for the reference condition. An object is
-    detected when its logit is > 0; an image is missed when at least one of its two objects is not detected.
-    The image counts of partner and control tensors may differ.
-    Returns (worlds,): (partner miss rate - control miss rate) minus the same difference in the reference condition.
+    Each argument is an average bottleneck state, (networks, width): for pictures with no glyph, with only the first
+    glyph, with only the second, and with both. Measure every movement from `empty`. Return (networks,): the length of
+    the movement for both, divided by the mean length of the two single movements.
+
+    Two equally long movements at right angles give 1.41, two that cancel give 0, and two that add up give 2.
     """
     raise NotImplementedError()
 

@@ -294,16 +294,17 @@ def main(argv: list[str] | None = None) -> dict:
     names = list(holes)
     print("\nWhat do empty patches say? Share that name the hidden object")
     for name, values in holes.items():
-        mean, low, high = (100 * v for v in paired_interval(values))
-        print(f"  {name:48s}{mean:6.1f}%  [{low:.1f}, {high:.1f}]  {len(values)} photos")
+        mean, low, high = (100 * v for v in paired_interval(known(values)))
+        print(f"  {name:48s}{mean:6.1f}%  [{low:.1f}, {high:.1f}]  {len(known(values))} photos")
     print("  Paired by photo, in points")
     for name, a, b in (
         ("object-shaped hole minus box-shaped hole", 1, 3),
         ("the same, with equal area hidden", 2, 3),
         ("empty background patches minus the same patches unpainted", 5, 4),
     ):
-        mean, low, high = (100 * v for v in paired_interval(holes[names[a]] - holes[names[b]]))
-        print(f"    {name:58s}{mean:+6.1f}  [{low:+.1f}, {high:+.1f}]")
+        differences = known(holes[names[a]] - holes[names[b]])
+        mean, low, high = (100 * v for v in paired_interval(differences))
+        print(f"    {name:58s}{mean:+6.1f}  [{low:+.1f}, {high:+.1f}]  {len(differences)} photos")
     if not args.no_figure:
         draw(donor, report, table, holes, banks, best)
     return {"table": table, "holes": holes, "best": best}
@@ -398,10 +399,15 @@ def colour_check(report: list[Reading], key: tuple[str, int]) -> tuple[np.ndarra
     return np.array(own), np.array(any_patch)
 
 
+def known(values: np.ndarray) -> np.ndarray:
+    return values[~np.isnan(values)]
+
+
 def empty_patches(donor, photos: list[Photo], banks: dict[str, Bank], layer: int) -> dict[str, np.ndarray]:
     """Paint the object out, then read the patches that no longer show a single pixel of the photo.
 
-    The first four rows cover every photo. The last two need room to move the hole onto plain background.
+    Every row has one number per photo. It is nan where the photo has too little background, either to hide as much as
+    the box does or to move the hole there, so a difference between two rows only uses photos that have both.
     """
     names = (
         "photo untouched, patches on the object",
@@ -411,25 +417,26 @@ def empty_patches(donor, photos: list[Photo], banks: dict[str, Bank], layer: int
         "photo untouched, background patches",
         "hole over those patches instead",
     )
-    out = {name: [] for name in names}
+    out = {name: np.full(len(photos), np.nan) for name in names}
     only = {"in context": banks["in context"]}
     side = SIZE // 32
-    for photo in photos:
+    for i, photo in enumerate(photos):
         hole = grow(photo.mask, 6)
-        box = box_of(hole)
-        # Hide as much of the photo as the box does, but away from the object.
-        more = hole | extra_pixels(photo, int(box.sum() - hole.sum()), seed=photo.image_id)
+        # Hide exactly as much of the photo as the box does, but away from the object.
+        extra = extra_pixels(hole, photo.others, seed=photo.image_id)
         moved = move_mask(hole, hole | photo.others, step=16)
         colour = photo.pixels[~hole].mean(0).astype(np.uint8)
         inside = coverage(hole, side, side) == 1
-        jobs = [(None, inside), (hole, inside), (more, inside), (box, inside)]
+        jobs = {0: (None, inside), 1: (hole, inside), 3: (box_of(hole), inside)}
+        if extra is not None:
+            jobs[2] = (hole | extra, inside)
         if moved is not None and (elsewhere := coverage(moved, side, side) == 1).any():
-            jobs += [(None, elsewhere), (moved, elsewhere)]
-        for name, (area, where) in zip(names, jobs, strict=False):
+            jobs |= {4: (None, elsewhere), 5: (moved, elsewhere)}
+        for row, (area, where) in jobs.items():
             picture = photo.pixels if area is None else paint(photo.pixels, area, colour)
             reading = read(donor, photo, picture, only, [layer])
-            out[name].append(named(reading, ("in context", layer))[where].mean())
-    return {name: np.array(values) for name, values in out.items()}
+            out[names[row]][i] = named(reading, ("in context", layer))[where].mean()
+    return out
 
 
 def write_words(ax, reading: Reading, key: tuple[str, int], picture: np.ndarray, title: str) -> None:
@@ -489,7 +496,8 @@ def blind_sheet(report: list[Reading], key: tuple[str, int], seed: int = 0) -> N
         a, b = lists if own_is_a else lists[::-1]
         ax.imshow(reading.photo.pixels)
         y, x = spots[own] * step
-        ax.add_patch(plt.Rectangle((x, y), step, step, fill=False, ec=COLORS["changed"], lw=2.5))
+        for colour, width in (("white", 6), (COLORS["changed"], 2.5)):  # a white rim shows on red objects too
+            ax.add_patch(plt.Rectangle((x, y), step, step, fill=False, ec=colour, lw=width))
         ax.set_title(f"{n}", fontsize=12, weight="bold")
         ax.set_xlabel(f"A: {a}\nB: {b}", fontsize=8)
         ax.set(xticks=[], yticks=[])
@@ -541,7 +549,7 @@ def draw(donor, report, table, holes, banks, best) -> None:
     left.legend(fontsize=8, title="solid: on the object, dashed: elsewhere", title_fontsize=8, loc="upper right")
     left.set_title("Do patches say what they show?")
     for y, (name, values) in enumerate(holes.items()):
-        mean, low, high = (100 * v for v in paired_interval(values))
+        mean, low, high = (100 * v for v in paired_interval(known(values)))
         right.barh(y, mean, color=COLORS["main"] if "untouched" in name else COLORS["extra"], height=0.6)
         right.errorbar(mean, y, xerr=[[mean - low], [high - mean]], color="black", capsize=3)
     right.set_yticks(range(len(holes)), [name.replace(", ", "\n") for name in holes], fontsize=9)

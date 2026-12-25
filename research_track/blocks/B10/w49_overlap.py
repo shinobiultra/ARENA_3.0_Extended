@@ -16,7 +16,7 @@ import torch
 
 from research_track.blocks.B10.common import COLORS, arguments, paired_interval, save, use_mine
 
-EXERCISES = ("pair_presence", "added_evidence", "interaction")
+EXERCISES = ("pair_presence", "added_evidence", "movement")
 
 SIZE, PIXELS = 24, 24 * 24
 OBJECTS, PAIRS = 8, 4
@@ -68,17 +68,17 @@ def added_evidence(logit_fn, base: torch.Tensor, partner: torch.Tensor, control:
     return ((logit_fn(base + partner) - before) - (logit_fn(base + control) - before)).mean(-1)
 
 
-def interaction(partner: torch.Tensor, control: torch.Tensor, partner_ref: torch.Tensor, control_ref: torch.Tensor):
-    """Difference of differences in the rate of missing at least one of two objects.
+def movement(empty: torch.Tensor, first: torch.Tensor, second: torch.Tensor, both: torch.Tensor) -> torch.Tensor:
+    """How far do two glyphs together move the bottleneck, in units of what one of them does alone?
 
-    Each argument holds logits (worlds, images, 2) of the two objects that are both in the image: partner pairs and
-    control pairs for one training condition, then the same for the reference condition. Returns (worlds,).
+    Each argument is an average bottleneck state, (networks, width): for pictures with no glyph, with only the first
+    glyph, with only the second, and with both. Measure every movement from `empty`. Return (networks,): the length of
+    the movement for both, divided by the mean length of the two single movements.
+
+    Two equally long movements at right angles give 1.41, two that cancel give 0, and two that add up give 2.
     """
-
-    def missed(logits: torch.Tensor) -> torch.Tensor:
-        return (~(logits > 0).all(-1)).float().mean(-1)
-
-    return (missed(partner) - missed(control)) - (missed(partner_ref) - missed(control_ref))
+    alone = ((first - empty).norm(dim=-1) + (second - empty).norm(dim=-1)) / 2
+    return (both - empty).norm(dim=-1) / alone
 
 
 # ---- Worlds and images ------------------------------------------------------------------------------------------------
@@ -291,16 +291,12 @@ def mean_states(stamps, nets, shown: torch.Tensor, images: int, seed: int) -> to
 
 
 def pair_shift(stamps, nets, pairs, images: int, seed: int) -> torch.Tensor:
-    """How far two glyphs together move the bottleneck, in units of what one of them does alone. (networks,)
-
-    Two directions at right angles give 1.41, two that cancel give 0.
-    """
+    """`movement` averaged over the given pairs of glyphs, (networks,)."""
     one = torch.eye(OBJECTS, device=stamps.device)
     both = torch.stack([one[a] + one[b] for a, b in pairs])
-    means = mean_states(stamps, nets, torch.cat([0 * one[:1], one, both]), images, seed)
-    moved = (means[:, 1:] - means[:, :1]).norm(dim=-1)
-    alone, together = moved[:, :OBJECTS], moved[:, OBJECTS:]
-    return torch.stack([2 * together[:, i] / (alone[:, a] + alone[:, b]) for i, (a, b) in enumerate(pairs)]).mean(0)
+    empty, *means = mean_states(stamps, nets, torch.cat([0 * one[:1], one, both]), images, seed).unbind(1)
+    alone, together = means[:OBJECTS], means[OBJECTS:]
+    return torch.stack([movement(empty, alone[a], alone[b], ab) for (a, b), ab in zip(pairs, together, strict=True)]).mean(0)
 
 
 def which_pair(stamps, nets, images: int, seed: int) -> torch.Tensor:
@@ -383,6 +379,19 @@ def study(worlds: int = WORLDS, steps: int = STEPS, first_seed: int = 0, device:
     return results
 
 
+def interaction(partner: torch.Tensor, control: torch.Tensor, partner_ref: torch.Tensor, control_ref: torch.Tensor):
+    """Difference of differences in the rate of missing at least one of two objects.
+
+    Each argument holds logits (worlds, images, 2) of the two objects that are both in the image: partner pairs and
+    control pairs for one training condition, then the same for the reference condition. Returns (worlds,).
+    """
+
+    def missed(logits: torch.Tensor) -> torch.Tensor:
+        return (~(logits > 0).all(-1)).float().mean(-1)
+
+    return (missed(partner) - missed(control)) - (missed(partner_ref) - missed(control_ref))
+
+
 def summary(results: dict) -> dict[str, np.ndarray]:
     """Per-world numbers, each (conditions, widths, worlds)."""
     missed = lambda t: (~(t > 0).all(-1)).float().mean(-1).numpy()
@@ -423,7 +432,22 @@ def cell(values: np.ndarray, scale: float = 100) -> str:
     return f"{mean:6.{digits}f} [{low:6.{digits}f},{high:6.{digits}f}]"
 
 
-def report(table: dict[str, np.ndarray]) -> None:
+def report(table: dict[str, np.ndarray], details: bool) -> None:
+    never = list(CONDITIONS).index("never")
+    columns = (
+        ("strangers move it", "shift_stranger", 1), ("partners move it", "shift_partner", 1),
+        ("strangers missed", "stranger", 100), ("partners missed", "partner", 100),
+        ("same, readout refit", "partner_refit", 100),
+    )
+    print("Networks whose partners were never together, pictures with two glyphs")
+    print("Movement of the bottleneck (1 = one glyph alone), then % of pictures with one or both glyphs missed")
+    print("  width " + "".join(f"{name:>22}" for name, *_ in columns))
+    for m, width in enumerate(WIDTHS):
+        cells = (f"{scale * table[key][never, m].mean():22.{0 if scale == 100 else 2}f}" for _, key, scale in columns)
+        print(f"  {width:5d} " + "".join(cells))
+    if not details:
+        print("\nEvery measurement, all three kinds of training and the intervals: add --details")
+        return
     rows = (
         ("clean accuracy, own training mix (%)", "clean_own", 100),
         ("clean accuracy, images with no partners together (%)", "clean_shared", 100),
@@ -451,6 +475,30 @@ def report(table: dict[str, np.ndarray]) -> None:
 
 
 # ---- Figures -------------------------------------------------------------------------------------------------------------
+
+
+def look_figure(stamps: torch.Tensor) -> None:
+    """The eight glyphs of one world in their pairs, then four of its training pictures with partners never together."""
+    import matplotlib.pyplot as plt
+
+    gen = torch.Generator().manual_seed(1)
+    presence = pair_presence(torch.rand(1, 64, PAIRS, generator=gen), MARGINAL, 0.0)
+    busy = presence[0].sum(-1).sub(2.5).abs().argsort(stable=True)[:4].tolist()  # two or three glyphs, easier to discuss
+    images = render(stamps, presence, gen)[0]
+    fig = plt.figure(figsize=(10.5, 4.6), layout="constrained")
+    top, bottom = fig.subfigures(2, 1, height_ratios=(1, 1.9))
+    for k, ax in enumerate(top.subplots(1, OBJECTS).flat):
+        ax.imshow(stamps[0, k, 0].reshape(SIZE, SIZE), cmap="Greys", vmin=0, vmax=1)
+        ax.set_title("ABCDEFGH"[k], fontsize=11, color=f"C{k // 2}", weight="bold")
+        ax.set(xticks=[], yticks=[])
+    top.suptitle("Eight glyphs, each at home in its own place. Partners share a colour.", fontsize=11)
+    for n, (i, ax) in enumerate(zip(busy, bottom.subplots(1, 4).flat, strict=True), 1):
+        ax.imshow(images[i].reshape(SIZE, SIZE), cmap="Greys", vmin=-1, vmax=2)
+        ax.set_title(f"training picture {n}", fontsize=10)
+        ax.set(xticks=[], yticks=[])
+    save(fig, "w49_look")
+    held = ["".join("ABCDEFGH"[k] for k in presence[0, i].nonzero().flatten().tolist()) for i in busy]
+    print("\nTraining pictures 1 to 4 hold", ", ".join(held))
 
 
 def ghost_figure(results: dict) -> None:
@@ -579,14 +627,16 @@ def main(argv: list[str] | None = None) -> None:
         worlds={"type": int, "default": WORLDS},
         steps={"type": int, "default": STEPS},
         first_seed={"type": int, "default": 0},
+        details={"action": "store_true", "help": "print every measurement with its interval"},
     )
     if args.mine:
         use_mine(globals(), EXERCISES)
     start = time.time()
     results = study(args.worlds, args.steps, args.first_seed)
     table = summary(results)
-    report(table)
+    report(table, args.details)
     if not args.no_figure:
+        look_figure(results["stamps"][:1])
         ghost_figure(results)
         results_figure(table)
     print(f"{time.time() - start:.0f} s on {'GPU' if torch.cuda.is_available() else 'CPU'}")

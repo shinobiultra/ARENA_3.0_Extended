@@ -518,6 +518,25 @@ def real_table(device: str) -> list[tuple[str, int, dict, dict]]:
 # ---- Figures ---------------------------------------------------------------------------------------------------------
 
 
+def look_figure():
+    """What a contrastive encoder gets: pictures in two altered copies, with and without random hue changes."""
+    import matplotlib.pyplot as plt
+
+    count = 5
+    fig, axes = plt.subplots(2, 3 * count - 1, figsize=(10.5, 2.5), width_ratios=[1, 1, 0.4] * (count - 1) + [1, 1])
+    for row, jitter in zip(axes, (True, False), strict=True):
+        generator = torch.Generator().manual_seed(2)
+        _, stored, _ = make_pool(1, count, generator)
+        copies = [augment(stored, torch.arange(count)[None], generator, jitter)[0] for _ in range(2)]
+        for ax in row:
+            ax.axis("off")
+        for i in range(count):
+            for j, copy in enumerate(copies):
+                row[3 * i + j].imshow(copy[i].permute(1, 2, 0).clamp(0, 1))
+        row[0].set_title("with hue changes" if jitter else "without", fontsize=10, loc="left")
+    return fig
+
+
 def neighbour_figure(features, test, pictures, chosen, table):
     """One row of nearest neighbours per objective, for one query picture. The others have their own question later."""
     import matplotlib.pyplot as plt
@@ -554,7 +573,7 @@ def neighbour_figure(features, test, pictures, chosen, table):
     return fig
 
 
-def scatter_figure(table, rank, spread):
+def scatter_figure(table):
     """Shape kept against hue kept, one dot per trained network. Latent prediction is judged in the collapse figure."""
     import matplotlib.pyplot as plt
 
@@ -565,7 +584,7 @@ def scatter_figure(table, rank, spread):
         (xm, xl, xh), (ym, yl, yh) = paired_interval(x), paired_interval(y)
         ax.errorbar(
             xm, ym, xerr=[[xm - xl], [xh - xm]], yerr=[[ym - yl], [yh - ym]], fmt="D", color=PAINT[objective],
-            label=f"{NAMES[objective]} (rank {rank[objective].mean():.1f}, std {spread[objective].mean():.2g})",
+            label=NAMES[objective],
         )
     ax.axvline(90, color="grey", ls=":", lw=1)
     ax.axhline(100 / len(SHAPES), color="grey", ls=":", lw=1)
@@ -723,8 +742,9 @@ def main(argv: list[str] | None = None) -> None:
     order = torch.tensor([first] + [i for i in range(N_TEST) if i != first], device=device)
     reordered = {o: features[o][:1, order] for o in OBJECTIVES}
     moved = {k: v[:1, order] for k, v in test.items()}
+    save(look_figure(), "w50_look")
     save(neighbour_figure(reordered, moved, pictures[order.cpu()], [0], table), "w50_neighbours")
-    save(scatter_figure(table, rank, spread), "w50_shape_vs_hue")
+    save(scatter_figure(table), "w50_shape_vs_hue")
     save(collapse_figure(losses, features), "w50_collapse")
 
 

@@ -159,7 +159,9 @@ def check_interaction(fn):
 
 
 def test_interaction():
-    check_interaction(load("w49_overlap", "interaction"))
+    from research_track.blocks.B10.w49_overlap import interaction as reference
+
+    check_interaction(reference)
 
     def counts_objects(p, c, pr, cr):  # missed objects instead of images with a miss
         rate = lambda logits: (logits <= 0).float().mean((1, 2))
@@ -173,7 +175,6 @@ def test_interaction():
         rate = lambda logits: (~(logits > 0).all(-1)).float().mean(-1)
         return rate(p) - rate(pr)
 
-    reference = load("w49_overlap", "interaction")
     rejects(check_interaction, lambda *four: reference(*(x.flatten(0, 1)[None] for x in four)).expand(len(four[0])))
     def reads_probabilities(p, c, pr, cr):  # a logit of 0.2 is a yes, although it is below one half
         rate = lambda logits: (~(logits > 0.5).all(-1)).float().mean(-1)
@@ -188,6 +189,28 @@ def test_interaction():
     rejects(check_interaction, no_strangers)
     rejects(check_interaction, counts_objects)
     rejects(check_interaction, no_reference)
+
+
+def check_movement(fn):
+    empty = torch.tensor([[1.0, 1.0]])  # an empty picture doesn't sit at the origin
+    east, north, west = (empty + torch.tensor([step]) for step in ([2.0, 0.0], [0.0, 2.0], [-2.0, 0.0]))
+    torch.testing.assert_close(fn(empty, east, north, east + north - empty), torch.tensor([2**0.5]))
+    torch.testing.assert_close(fn(empty, east, west, empty), torch.tensor([0.0]))  # opposite ways: they cancel
+    torch.testing.assert_close(fn(empty, east, east, 2 * east - empty), torch.tensor([2.0]))  # same way: they add up
+    # One number per network, and unequal lengths: 3 east and 1 north give sqrt(10) / 2.
+    far, near = empty + torch.tensor([[3.0, 0.0]]), empty + torch.tensor([[0.0, 1.0]])
+    pairs = (empty, empty), (east, far), (north, near), (east + north - empty, far + near - empty)
+    torch.testing.assert_close(fn(*(torch.cat(pair) for pair in pairs)), torch.tensor([2**0.5, 10**0.5 / 2]))
+
+
+def test_movement():
+    check_movement(load("w49_overlap", "movement"))
+    size = lambda x: x.norm(dim=-1)
+    # From the origin, by the sum instead of the mean, by the angle alone, and all networks in one number.
+    rejects(check_movement, lambda e, a, b, ab: 2 * size(ab) / (size(a) + size(b)))
+    rejects(check_movement, lambda e, a, b, ab: size(ab - e) / (size(a - e) + size(b - e)))
+    rejects(check_movement, lambda e, a, b, ab: F.cosine_similarity(a - e, b - e, dim=-1))
+    rejects(check_movement, lambda e, a, b, ab: 2 * (ab - e).norm() / ((a - e).norm() + (b - e).norm()) * torch.ones(len(e)))
 
 
 # ---- W50 -------------------------------------------------------------------------------------------------------------
