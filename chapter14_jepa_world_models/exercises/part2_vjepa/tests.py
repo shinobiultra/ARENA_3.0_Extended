@@ -348,6 +348,45 @@ def test_video_predictor(VideoPredictor: type) -> None:
     _ok("test_video_predictor")
 
 
+def test_train_predictor(train_predictor) -> None:
+    # A small world with a known answer: 16 clips, 2 + 2 slices, 1 row, 4 columns, tokens of width 24.
+    g = t.Generator().manual_seed(0)
+    past = t.randn(16, 2, 1, 4, 24, generator=g)
+    turn = t.linalg.qr(t.randn(24, 24, generator=g)).Q
+    future = past.roll(1, dims=3).flip(1) @ turn  # every token moves one column on, the two slices change places, and the features are rotated
+    kwargs = dict(steps=150, batch_size=16, lr=5e-3, d_pred=48)
+    idx = t.arange(16).chunk(2)
+
+    def error(predictor: nn.Module, inputs: Tensor, answers: Tensor) -> float:
+        with t.no_grad():
+            predictor = predictor.cpu()
+            return (predictor(inputs.flatten(1, 3), *idx) - answers.flatten(1, 3)).abs().mean().item()
+
+    predictor = train_predictor(past, future, seed=0, **kwargs)
+    assert isinstance(predictor, nn.Module), "return the trained predictor"
+    assert not predictor.training, "return the predictor in evaluation mode (`.eval()`)"
+    lazy = future.abs().mean().item()  # the error of always answering 0
+    fitted, shuffled = error(predictor, past, future), error(predictor, past.roll(1, dims=0), future)
+    assert fitted < 0.75 * lazy, f"after 150 steps the error on the training clips should be far below {lazy:.2f}, the error of a predictor that always says 0; yours is {fitted:.2f}. Are past and future matched clip by clip, and are the hidden tokens numbered after the visible ones?"
+    assert shuffled > 1.2 * fitted, "given the past of another clip, the predictor should be wrong: its answer has to depend on the past"
+
+    first = [p.detach().cpu().clone() for p in train_predictor(past, future, seed=0, **(kwargs | {"steps": 3})).parameters()]
+    again = [p.detach().cpu() for p in train_predictor(past, future, seed=0, **(kwargs | {"steps": 3})).parameters()]
+    other = [p.detach().cpu() for p in train_predictor(past, future, seed=1, **(kwargs | {"steps": 3})).parameters()]
+    assert all(t.allclose(a, b, atol=1e-5) for a, b in zip(first, again)), "two calls with the same seed must give the same predictor: set the seed before you create the network, and draw the batches after that"
+    assert not all(t.allclose(a, b, atol=1e-5) for a, b in zip(first, other)), "`seed` has no effect"
+    half = train_predictor(past.half(), future.half(), seed=0, **(kwargs | {"steps": 2}))
+    assert all(p.dtype == t.float32 for p in half.parameters()), "the predictor should stay in float32 when the tokens are in float16"
+
+    # The loss is the mean ABSOLUTE difference. If a token's future is +1 in a fifth of the clips and 0 in the rest, for no visible reason, the best guess is 0 (the median), not 0.2 (the mean).
+    coin = (t.arange(320) % 5 == 0).float()[:, None, None, None, None].expand(320, 1, 1, 2, 24)
+    guess = train_predictor(t.zeros(320, 1, 1, 2, 24), coin.clone(), seed=0, steps=200, batch_size=64, lr=3e-3, d_pred=24).cpu()
+    with t.no_grad():
+        level = guess(t.zeros(1, 2, 24), *t.arange(4).chunk(2)).mean().item()
+    assert level < 0.1, f"use the mean absolute difference as the loss: with an unpredictable future (+1 in one clip out of five) it settles near 0, and yours settles at {level:.2f}, as the squared error would"
+    _ok("test_train_predictor")
+
+
 def test_small_vjepa(SmallVJEPA: type) -> None:
     grid = (4, 4, 4)
     model = SmallVJEPA(grid, d_model=32, depth=2, heads=4)

@@ -55,6 +55,7 @@ def fails(test, *args):
 # (test name, solution names, a wrong variant: (solution name, old source, new source)). These are mistakes a learner could plausibly make.
 MATCHED, EXTRACT, DIFFERENCE = ["matched_paths"], ["extract_video_features"], ["difference_map"]
 DETECTOR, CONTRAST, PREDICT, SCAN = ["fit_ball_detector", "ball_map"], ["path_contrast"], ["predict_masked_tokens"], ["scan_speeds"]
+TRAIN = ["train_predictor"]
 CASES = [
     # the last visible place is worked out for the fast ball, or without the extra step, or on the wrong side of the bar's edge
     ("test_matched_paths", MATCHED, ("matched_paths", "radius - slow", "radius - fast")),
@@ -106,6 +107,14 @@ CASES = [
     ("test_video_encoder", ["VideoEncoder"], ("VideoEncoder", "self.embed(videos) + self.pos", "self.embed(videos)")),
     ("test_video_predictor", ["VideoPredictor"], ("VideoPredictor", "(self.mask_token + self.pos[masked_idx])", "(self.mask_token + 0 * self.pos[masked_idx])")),
     ("test_video_predictor", ["VideoPredictor"], ("VideoPredictor", "x[:, len(visible_idx) :]", "x[:, : len(visible_idx)]")),
+    # the squared error; targets from other clips; a fresh seed for the batches only; the hidden tokens numbered like the visible ones
+    ("test_train_predictor", TRAIN, ("train_predictor", ".abs().mean()", ".pow(2).mean()")),
+    ("test_train_predictor", TRAIN, ("train_predictor", "- future[batch]", "- future[t.randint(0, clips, (batch_size,), device=past.device)]")),
+    ("test_train_predictor", TRAIN, ("train_predictor", "t.manual_seed(seed)", "t.manual_seed(0)")),
+    ("test_train_predictor", TRAIN, ("train_predictor", "t.manual_seed(seed)", "pass")),
+    ("test_train_predictor", TRAIN, ("train_predictor", "past[batch]", "future[batch]")),
+    ("test_train_predictor", TRAIN, ("train_predictor", "return predictor.eval()", "return predictor")),
+    ("test_train_predictor", TRAIN, ("train_predictor", "        optimizer.step()\n", "")),
     ("test_small_vjepa", ["SmallVJEPA"], ("SmallVJEPA", "self.context_encoder(videos, visible_idx)", "self.context_encoder(videos)[:, visible_idx]")),
     ("test_small_vjepa", ["SmallVJEPA"], ("SmallVJEPA", "update_target_encoder(self.context_encoder, self.target_encoder, self.momentum)", "pass")),
     ("test_small_vjepa", ["SmallVJEPA"], ("SmallVJEPA", "copy.deepcopy(self.context_encoder).requires_grad_(False)", "copy.deepcopy(self.context_encoder)")),
@@ -127,6 +136,12 @@ def test_every_section_test_has_a_wrong_variant(tests_mod):
     covered = {c[0] for c in CASES}
     all_tests = {n for n in dir(tests_mod) if n.startswith("test_") and callable(getattr(tests_mod, n))}
     assert all_tests == covered, f"tests without a wrong variant: {sorted(all_tests - covered)}"
+
+
+def test_importing_the_lesson_leaves_the_default_dtype_alone(sol):
+    # [0.7] sets float64 when it's imported; the lesson has to undo that, or every network it builds runs in float64.
+    assert t.get_default_dtype() == t.float32
+    assert sol.VideoPredictor((4, 2, 2), 24, 24).out.weight.dtype == t.float32
 
 
 def test_bouncing_balls_keep_their_speed_and_stay_inside(sol):

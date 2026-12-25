@@ -208,6 +208,8 @@ if MAIN:
 
 from chapter0_fundamentals.exercises.part7_foundations_toolkit.solutions import bootstrap_ci
 
+t.set_default_dtype(t.float32)  # [0.7] works in float64, and importing it switches the default for everything that follows
+
 HIDDEN_SLICES = (5, 6, 7)
 
 
@@ -248,14 +250,42 @@ if MAIN:
 # %%
 
 if MAIN:
+    hidden_detector = fit_ball_detector(behind["slow"][fit][:, 4:], behind["fast"][fit][:, 4:], slow_col[4:], fast_col[4:])
     refit = {}
-    for name, tokens in [("visible ball", front), ("hidden ball", behind)]:
-        own_detector = fit_ball_detector(tokens["slow"][fit][:, 4:], tokens["fast"][fit][:, 4:], slow_col[4:], fast_col[4:])
-        for which, part in [("fitted on", fit), ("held out", held_out)]:
-            maps = [ball_map(tokens[speed][part], own_detector) for speed in ["slow", "fast"]]
-            refit[name, which] = mean_and_interval(path_contrast(*maps, slow_col, fast_col, HIDDEN_SLICES))
-    for (name, which), (mean, low, high) in refit.items():
-        print(f"{name}, scenes {which:10s}: contrast {mean:+.3f}, 95% interval ({low:+.3f}, {high:+.3f})")
+    for which, part in [("fitted on", fit), ("held out", held_out)]:
+        maps = [ball_map(behind[speed][part], hidden_detector) for speed in ["slow", "fast"]]
+        refit[which] = mean_and_interval(path_contrast(*maps, slow_col, fast_col, HIDDEN_SLICES))
+    for which, (mean, low, high) in refit.items():
+        print(f"hidden ball, new detector, scenes {which:10s} contrast {mean:+.3f}, 95% interval ({low:+.3f}, {high:+.3f})")
+
+# %%
+
+if MAIN:
+    def rolling(speed: float, last_frame: int = LAST_FRAME) -> Tensor:
+        """The path of a ball that rolls at `speed` and slips behind the bar after `last_frame`, at the same place as our two balls."""
+        return slow_path[LAST_FRAME] + speed * (t.arange(16) - last_frame)
+    
+    
+    same_speed = {}
+    late_and_early = [rolling(0.0375, last_frame) for last_frame in [7, 3]]
+    visible_detector = fit_ball_detector(front["slow"][fit][:, 4:], front["fast"][fit][:, 4:], slow_col[4:], fast_col[4:])
+    for where, show_through, own_detector in [("in front", 1.0, visible_detector), ("behind", 0.0, hidden_detector)]:
+        pair = [ball_tokens(path, scenes[held_out], show_through) for path in late_and_early]
+        for label, which in [("old detector", detector), ("refitted detector", own_detector)]:
+            contrast = path_contrast(*(ball_map(tokens, which) for tokens in pair), *(utils.token_columns(path) for path in late_and_early), HIDDEN_SLICES)
+            same_speed[f"{where}, {label}"] = mean_and_interval(contrast)
+    for label, (mean, low, high) in same_speed.items():
+        print(f"same speed, ball {label:28s} contrast {mean:+.3f}, 95% interval ({low:+.3f}, {high:+.3f})")
+
+# %%
+
+if MAIN:
+    pooled = {speed: behind[speed][:, list(HIDDEN_SLICES)].mean((1, 2, 3)) for speed in ["slow", "fast"]}  # [scenes, d]
+    signature = pooled["fast"][fit].mean(0) - pooled["slow"][fit].mean(0)
+    middle = (pooled["fast"][fit].mean(0) + pooled["slow"][fit].mean(0)) / 2
+    says_fast = {speed: (pooled[speed][held_out] - middle) @ signature > 0 for speed in ["slow", "fast"]}
+    correct = (~says_fast["slow"]).sum().item() + says_fast["fast"].sum().item()
+    print(f"slow or fast, from the empty-looking slices: {correct} of {len(scenes)} held-out clips right")
 
 # %%
 
@@ -375,11 +405,6 @@ if MAIN:
         return CANDIDATES[scan_speeds(maps, START_COL, 16 * CANDIDATES, STEPS).argmax(1)]
     
     
-    def rolling(speed: float) -> Tensor:
-        """The path of a ball that rolls at `speed` and is where our balls are in frame 7."""
-        return slow_path[LAST_FRAME] + speed * (t.arange(16) - LAST_FRAME)
-    
-    
     true_speeds = [-0.045, -0.03, -0.015, 0.0, 0.015, 0.03, 0.045]
     speed_maps = {speed: ball_map(predicted_tokens(rolling(speed), scenes[held_out]), detector) for speed in true_speeds}
     speed_results = {speed: mean_and_interval(implied_speeds(maps)) for speed, maps in speed_maps.items()}
@@ -422,6 +447,21 @@ if MAIN:
 # %%
 
 if MAIN:
+    def loss_on_path(predicted: Tensor, encoded: Tensor, cols: Tensor) -> float:
+        """V-JEPA's loss between predicted and encoded tokens of slices 4 to 7, in the ball's column of each slice."""
+        error = (predicted - encoded[:, 4:]).abs().mean(-1)  # [scenes, 4, 2, 16]
+        return t.stack([error[:, k, :, round(cols[4 + k].item())] for k in range(4)]).mean().item()
+    
+    
+    predictions = {where: predicted_tokens(slow_path, scenes[held_out], bar=utils.WIDE_BAR, show_through=a) for where, a in [("in front", 1.0), ("behind", 0.0)]}
+    print("slow ball                      | prediction with a ball | prediction without")
+    for where, tokens in [("in front", front), ("behind", behind)]:
+        losses = [loss_on_path(predictions[which], tokens["slow"][held_out], slow_col) for which in ["in front", "behind"]]
+        print(f"what really happens: {where:9s} |" + "|".join(f"{x:15.3f}         " for x in losses))
+
+# %%
+
+if MAIN:
     play_path = slow_path[LAST_FRAME] - 0.05 * (t.arange(16) - 5).abs() + 0.1  # rolls to the right until frame 5, then back
     play_mask_token = 0
     
@@ -432,6 +472,105 @@ if MAIN:
     ax.axhline(3.5, color="white", ls="--", lw=1)
     ax.set_title("your ball: seen above the line, predicted below it", fontsize=10)
     plt.show()
+
+# %%
+
+class VideoPredictor(nn.Module):
+    def __init__(self, grid: tuple[int, int, int], d_model: int = 96, d_pred: int = 64, depth: int = 2, heads: int = 4):
+        super().__init__()
+        self.inp = nn.Linear(d_model, d_pred)
+        self.mask_token = nn.Parameter(t.zeros(d_pred))
+        self.register_buffer("pos", utils.sincos_3d(grid, d_pred), persistent=False)
+        self.blocks = nn.ModuleList(utils.Block(d_pred, heads) for _ in range(depth))
+        self.norm = nn.LayerNorm(d_pred)
+        self.out = nn.Linear(d_pred, d_model)
+
+    def forward(self, context: Tensor, visible_idx: Tensor, masked_idx: Tensor) -> Tensor:
+        visible = self.inp(context) + self.pos[visible_idx]
+        blanks = (self.mask_token + self.pos[masked_idx]).expand(len(context), -1, -1)
+        x = t.cat([visible, blanks], dim=1)
+        for block in self.blocks:
+            x = block(x)
+        return self.out(self.norm(x[:, len(visible_idx) :]))
+
+
+if MAIN:
+    tests.test_video_predictor(VideoPredictor)
+
+# %%
+
+def film(paths: list[Tensor], bars: list[tuple[float, float]], scenes: list[utils.Scene], show_through: float = 0.0, frames: int = 16) -> Tensor:
+    """`ball_tokens` with a path and a bar of its own for every scene. The encoder gets only the first `frames` frames: [scenes, frames / 2, 2, 16, 1024]."""
+    out = []
+    for i in range(0, len(scenes), 8):
+        batch = list(zip(paths[i : i + 8], scenes[i : i + 8], bars[i : i + 8]))
+        clips = t.stack([utils.draw_clip(path, scene, 256, bar, show_through) for path, scene, bar in batch])[:, :frames]
+        tokens = extract_video_features(utils.vjepa2_encoder(vjepa2), clips, *IMAGENET, (frames // 2, 16, 16), batch_size=8, device=device, dtype=DTYPE)
+        out.append(utils.ball_rows(F.layer_norm(tokens, tokens.shape[-1:]), scenes[i : i + 8]).half())
+    return t.cat(out)
+
+
+if MAIN:
+    rng = np.random.default_rng(1)
+    train_scenes = utils.random_scenes(1024, seed=1)
+    train_bars = [(rng.uniform(0.2, 0.45), rng.uniform(0.8, 1.0)) for _ in train_scenes]
+    train_paths = [bar[0] + rng.uniform(-0.15, 0.15) + rng.uniform(0, 0.06) * (t.arange(16) - LAST_FRAME) for bar in train_bars]
+    past = film(train_paths, train_bars, train_scenes, frames=8)
+    futures_to_learn = {
+        "what will be seen": film(train_paths, train_bars, train_scenes)[:, 4:],
+        "what is there": film(train_paths, train_bars, train_scenes, show_through=1.0)[:, 4:],
+    }
+    print("past:", tuple(past.shape), " future:", tuple(futures_to_learn["what is there"].shape))
+
+# %%
+
+def train_predictor(past: Tensor, future: Tensor, steps: int = 1500, batch_size: int = 64, lr: float = 1e-3, seed: int = 0, d_pred: int = 256) -> nn.Module:
+    """A `VideoPredictor` trained to predict the tokens `future` from the tokens `past`, both [clips, slices, rows, columns, d]."""
+    t.manual_seed(seed)
+    clips, slices, rows, columns, d = past.shape
+    predictor = VideoPredictor((2 * slices, rows, columns), d, d_pred, depth=3).to(past.device)
+    visible_idx, masked_idx = t.arange(2 * slices * rows * columns, device=past.device).chunk(2)
+    optimizer = t.optim.AdamW(predictor.parameters(), lr=lr, weight_decay=0.05)
+    scheduler = t.optim.lr_scheduler.OneCycleLR(optimizer, lr, total_steps=steps, pct_start=0.1)
+    for _ in range(steps):
+        batch = t.randint(0, clips, (batch_size,), device=past.device)
+        prediction = predictor(past[batch].flatten(1, 3).float(), visible_idx, masked_idx)
+        loss = (prediction - future[batch].flatten(1, 3).float()).abs().mean()
+        optimizer.zero_grad()
+        loss.backward()
+        optimizer.step()
+        scheduler.step()
+    return predictor.eval()
+
+
+if MAIN:
+    tests.test_train_predictor(train_predictor)
+
+# %%
+
+if MAIN:
+    trained_maps, trained_results = {}, {}
+    test_past = {speed: film([path] * 16, [utils.WIDE_BAR] * 16, scenes[held_out], frames=8).to(device) for speed, path in [("slow", slow_path), ("fast", fast_path)]}
+    visible_idx, masked_idx = t.arange(256, device=device).chunk(2)
+    for target, future in futures_to_learn.items():
+        predictor = train_predictor(past.to(device), future.to(device))
+        for speed, tokens in test_past.items():
+            with t.no_grad():
+                predicted = predictor(tokens.flatten(1, 3).float(), visible_idx, masked_idx)
+            trained_maps[target, speed] = ball_map(predicted.reshape(16, 4, 2, 16, -1).cpu(), detector)
+        contrast = path_contrast(trained_maps[target, "slow"], trained_maps[target, "fast"], slow_col[4:], fast_col[4:], (1, 2, 3))
+        trained_results[target] = mean_and_interval(contrast)
+    
+    fig, axes = plt.subplots(2, 2, figsize=(9.5, 6), sharex=True, sharey=True, layout="constrained")
+    for row, target in zip(axes, futures_to_learn):
+        for ax, speed in zip(row, ["slow", "fast"]):
+            image = draw_trace(ax, trained_maps[target, speed].mean(0), {name: cols[4:] for name, cols in paths.items()}, first_slice=4)
+            ax.set_title(f"{speed} ball, hidden; trained on {target}", fontsize=10)
+    axes[0, 0].legend(fontsize=7, loc="upper right")
+    fig.colorbar(image, ax=axes, label="ball score")
+    plt.show()
+    for target, (mean, low, high) in trained_results.items():
+        print(f"trained on {target:18s} contrast behind the bar {mean:+.3f}, 95% interval ({low:+.3f}, {high:+.3f})")
 
 # %%
 
@@ -493,30 +632,6 @@ class VideoEncoder(nn.Module):
 
 if MAIN:
     tests.test_video_encoder(VideoEncoder)
-
-# %%
-
-class VideoPredictor(nn.Module):
-    def __init__(self, grid: tuple[int, int, int], d_model: int = 96, d_pred: int = 64, depth: int = 2, heads: int = 4):
-        super().__init__()
-        self.inp = nn.Linear(d_model, d_pred)
-        self.mask_token = nn.Parameter(t.zeros(d_pred))
-        self.register_buffer("pos", utils.sincos_3d(grid, d_pred), persistent=False)
-        self.blocks = nn.ModuleList(utils.Block(d_pred, heads) for _ in range(depth))
-        self.norm = nn.LayerNorm(d_pred)
-        self.out = nn.Linear(d_pred, d_model)
-
-    def forward(self, context: Tensor, visible_idx: Tensor, masked_idx: Tensor) -> Tensor:
-        visible = self.inp(context) + self.pos[visible_idx]
-        blanks = (self.mask_token + self.pos[masked_idx]).expand(len(context), -1, -1)
-        x = t.cat([visible, blanks], dim=1)
-        for block in self.blocks:
-            x = block(x)
-        return self.out(self.norm(x[:, len(visible_idx) :]))
-
-
-if MAIN:
-    tests.test_video_predictor(VideoPredictor)
 
 # %%
 

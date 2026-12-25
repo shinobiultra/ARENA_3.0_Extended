@@ -12,10 +12,11 @@ import streamlit_antd_components as sac
 #     ...
 # ]
 metadata = [
-    {'title': 'Two clips that end the same', 'icon': '1-circle-fill', 'subtitle': '(25%)'},
-    {'title': 'Is the trace really gone?', 'icon': '2-circle-fill', 'subtitle': '(15%)'},
-    {'title': 'Ask the predictor', 'icon': '3-circle-fill', 'subtitle': '(25%)'},
-    {'title': 'Build your own V-JEPA', 'icon': '4-circle-fill', 'subtitle': '(20%)'},
+    {'title': 'Two clips that end the same', 'icon': '1-circle-fill', 'subtitle': '(20%)'},
+    {'title': 'Put the picture to the test', 'icon': '2-circle-fill', 'subtitle': '(15%)'},
+    {'title': 'Ask the predictor', 'icon': '3-circle-fill', 'subtitle': '(20%)'},
+    {'title': 'Change what it learns from', 'icon': '4-circle-fill', 'subtitle': '(15%)'},
+    {'title': 'Build the rest of V-JEPA', 'icon': '5-circle-fill', 'subtitle': '(15%)'},
     {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': '(10%)'},
     {'title': 'Bonus', 'icon': 'star', 'subtitle': '(5%)'},
 ]
