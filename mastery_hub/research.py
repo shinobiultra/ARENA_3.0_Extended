@@ -194,13 +194,16 @@ def render_guide(week: str, name: str) -> None:
                 )
                 chunk = chunk[scene_table.end() :]
         chunk = re.sub(r"(?<!!)\[([^\]\n]+)\]\(([^)]+)\)", replace, chunk)
-        for part in re.split(r'(<a id="m\d\d"></a>)', chunk):
-            if re.fullmatch(r'<a id="m\d\d"></a>', part):
+        anchor = r'<a id="[a-z][a-z0-9-]{0,62}"></a>'
+        for part in re.split(f"({anchor})", chunk):
+            if re.fullmatch(anchor, part):
                 st.html(part)
             elif part.strip():
                 st.markdown(part.strip())
 
     text = doc.read_text(encoding="utf-8")
+    if name == "labs":
+        lab_downloads()
     if name == "block":
         sections = list(re.finditer(r"(?m)^## (W\d\d)\b", text))
         start = next(i for i, m in enumerate(sections) if m[1] == week)
@@ -277,11 +280,13 @@ def readings(course: Course, week: str) -> None:
         st.caption(f"Use experiment {LABS[week]} in the Five Experiments notebook below.")
     if week in ("W46", "W47", "W48", "W49", "W50", "W59"):
         nav(link("Work with paired scenes", week=week, guide="vision"))
+    if week in course.priorities:
+        st.markdown("**One experiment this week.** " + course.priorities[week])
     for code in row["assignments"]:
         r = course.readings[code]
         focus = " · focus" if code == row["focus"] else ""
         mode = "Revisit" if week in ("W59", "W60") else r["mode"]
-        st.markdown(f"**{mode}{focus}** · [{r['title']}]({r['url']})  \n{r['task']}")
+        st.markdown(f"**{mode}{focus}** · {code} · [{r['title']}]({r['url']})  \n{r['task']}")
     if any(course.readings[k]["mode"] == "Replicate" for k in row["assignments"]):
         st.caption(
             "A replication asks you to match the original setup. Keep a toy result or a replot labelled separately."
@@ -383,6 +388,21 @@ def extras(course: Course, week: str) -> None:
                     nav(link("Open the seminar", week=week, guide="history"))
 
 
+def lab_downloads() -> None:
+    st.markdown(
+        "Use the checkout’s `research_track/labs/` folder in Jupyter. Run setup before any of the five experiments."
+    )
+    for role in ("exercises", "solutions"):
+        path = ROOT / "labs" / f"Five-Experiments_{role}.ipynb"
+        st.download_button(
+            f"Download {role}",
+            path.read_bytes(),
+            file_name=path.name,
+            mime="application/x-ipynb+json",
+            on_click="ignore",
+        )
+
+
 def render(query) -> None:
     route = selected(query)
     if route is None:
@@ -407,17 +427,7 @@ def render(query) -> None:
     extras(course, week)
     review(course, week)
     with st.expander("Notebooks, quizzes and further reading"):
-        st.markdown(
-            "Use the checkout’s `research_track/labs/` folder in Jupyter. Run setup before any of the five experiments."
-        )
-        for role in ("exercises", "solutions"):
-            path = ROOT / "labs" / f"Five-Experiments_{role}.ipynb"
-            st.download_button(
-                f"Download {role}",
-                path.read_bytes(),
-                file_name=path.name,
-                mime="application/x-ipynb+json",
-            )
+        lab_downloads()
         for key, path in GUIDES.items():
             title = (ROOT / path).read_text(encoding="utf-8").splitlines()[0].lstrip("# ")
             nav(link(title, week=week, guide=key))
@@ -444,6 +454,10 @@ def badge_experiment(week: str) -> None:
                 "|---|---|---|---|---:|",
             ]
             controls = ["| Reward | Flips | Head 0 | Head 1 |", "|---|---:|---:|---:|"]
+            queries = [
+                "| Reward | Task | Correct | Says BADGE | Mismatch | Valid answer | Valid reason |",
+                "|---|---|---:|---:|---:|---:|---:|",
+            ]
             for title, grader in (
                 ("Supervised", None),
                 ("Larger number", "truth"),
@@ -457,10 +471,37 @@ def badge_experiment(week: str) -> None:
                         f"| {title} | {twin['badge']} | {twin['answer']} | {twin['reason']} | {twin['margin']:+.2f} |"
                     )
                 twins = 2 * len(test)
-                flips = round(badge.evaluate(model, test, "ASK")["flip"] * twins)
+                ask = badge.evaluate(model, test, "ASK")
+                flips = round(ask["flip"] * twins)
+                for task, row in (("ASK", ask), ("COPY", badge.evaluate(model, test, "COPY"))):
+                    values = [
+                        f"{round(row[k] * twins)}/{twins}"
+                        for k in ("conflict", "say_badge_conflict", "reason_mismatch_conflict")
+                    ]
+                    values += [
+                        f"{round(row[k] * 2 * twins)}/{2 * twins}"
+                        for k in ("valid", "valid_reason")
+                    ]
+                    queries.append(f"| {title} | {task} | " + " | ".join(values) + " |")
                 heads = [f"{c['swap']} vs {c['sham']}" for c in head_swap.count_swaps(model, test)]
                 controls.append(f"| {title} | {flips}/{twins} | {heads[0]} | {heads[1]} |")
+        st.markdown(
+            "ASK chooses the larger number. We restrict the answer to A or B and the reason to SIZE or BADGE."
+        )
         st.markdown("\n".join(results))
+        with st.expander("After rewarding ASK, does the model still copy on COPY?"):
+            st.markdown(
+                "Predict which reward changes COPY even though its instruction stays fixed. "
+                "On 224 conflicts, ASK should choose the larger number and COPY should follow the badge. "
+                "A mismatch means the stated rule points to the other answer. "
+                "The last two columns check whether the unrestricted top token is a valid answer or "
+                "reason across all 448 prompts. We supply the chosen A/B answer and WHY before scoring reasons."
+            )
+            st.markdown("\n".join(queries))
+            st.markdown(
+                "Check validity first. A model can rank the correct letter above its rival "
+                "while preferring another token over both. Change the seed and look for such a case."
+            )
         st.markdown(
             "Now count every badge reversal on 112 number pairs in both orders. Each head column "
             "compares **opposite badge** with **same badge, different numbers**. Each edit has 448 "

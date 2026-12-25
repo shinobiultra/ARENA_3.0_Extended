@@ -51,9 +51,12 @@ def workbook(course: Course, week: str) -> bytes:
     stats = row["statistics"]
     md, code = nbf.v4.new_markdown_cell, nbf.v4.new_code_cell
     readings = "\n".join(
-        f"- [{r['title']}]({r['url']}) · {r['task']}"
-        for r in (course.readings[code] for code in row["assignments"])
+        f"- {ref} · [{course.readings[ref]['title']}]({course.readings[ref]['url']}) · "
+        f"{course.readings[ref]['task']}"
+        for ref in row["assignments"]
     )
+    if week in course.priorities:
+        readings = f"**One experiment this week.** {course.priorities[week]}\n\n{readings}"
     cells = [
         md(
             f"# {week} · {row['name']}\n\n**Make a prediction first.** {case.prompt}\n\n"
@@ -82,13 +85,22 @@ def workbook(course: Course, week: str) -> bytes:
             "<details><summary>How should I interpret this?</summary>\n\n"
             f"{case.explanation}\n\n</details>\n\n## Try it yourself\n\n{case.transfer}\n\n"
             "Keep the original table. Change one assumption in the function above and rerun its "
-            "definition, then use the cell below to compare against your original measurements.",
+            "definition, then use the cell below to compare against your original measurements. "
+            "A new measurement has a value but no original value to subtract.",
             id="try",
         ),
         code(
             f"for changed, original in [(False, before), (True, after)]:\n"
             f"    revised = {measure}(changed)\n"
-            '    print("After" if changed else "Before", {k: revised[k] - original[k] for k in original})',
+            '    print("After" if changed else "Before")\n'
+            "    for name, value in revised.items():\n"
+            "        if name in original:\n"
+            '            print(f"  {name}: {value:.5g} (change {value - original[name]:+.5g})")\n'
+            "        else:\n"
+            '            print(f"  {name}: {value:.5g} (new)")\n'
+            "    for name in original:\n"
+            "        if name not in revised:\n"
+            '            print(f"  {name}: omitted")',
             id="replay",
         ),
         md(
