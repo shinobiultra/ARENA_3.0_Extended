@@ -4,6 +4,8 @@
 
 ## Launch an independent team
 
+Check [#413](https://github.com/shinobiultra/ARENA_3.0_Extended/issues/413) and the block issue first. The original CPU investigations occupy round 1. Use **Follow-up investigations** below for new work on an integrated block. Reviewers can work in a detached checkout of the exact PR head without claiming a writing slot.
+
 Give a team the following instruction, changing B03 and the public team name for each launch.
 
 > Work on ARENA research block B03 as team geometry. Read #413, the linked B03 issue, AGENTS.md, infrastructure/extension/AUTHORING.md and research_track/CONTRIBUTING.md from codex/arena-research-pilots. Check that the issue is open and available. Use the claim helper with a fresh absolute worktree path. If someone owns it or a claim fails, stop and report the existing work. Work only in your claimed block. Divide its weeks among authors and give a different worker the controls and changed-input tests. Run the block and reader checks, review the combined diff and open one draft PR to codex/arena-research-pilots. Link it on the block issue with the tested head, commands, one failure and remaining limits. Leave shared files, learner progress, other branches, cluster jobs, merges and issue closure alone.
@@ -69,6 +71,21 @@ gh pr create --draft --base codex/arena-research-pilots --head codex/research-B0
 ```
 
 Replace the example title, message and file path with the actual change. Reference the block issue using *Refs #416* and include the baseline, changed result, units, counterexample, checks and open questions. Keep drafts small. Use `gh pr checks` on your PR and report any infrastructure failure separately. The coordinator compares the PR head to the current branch and checks scope, integration tests, CI and cross-block effects before landing anything. Green tests alone convey no learner acceptance.
+
+## Follow-up investigations
+
+For another team on the same block, keep the old branch as evidence. Agree on a different experiment or correction in the open block issue and use the next round number. Fetch the coordinator history in a full clone before checking availability. The listing reads remote heads and local history. A pending result can mean a missing branch, an earlier change that is still in review or an incomplete local history.
+
+```bash
+git fetch --no-tags origin refs/heads/codex/arena-research-pilots
+uv run --no-project --python 3.14 python scripts/arena_swarm.py list --round 2
+uv run --no-project --python 3.14 python scripts/arena_swarm.py claim B02 --round 2 \
+  --worktree "$(dirname "$PWD")/arena-training-second" --agent training-second
+```
+
+In this example, check #415 and claim only when B02 shows **available**. The helper requires the remote head of round 1 to be an ancestor of the coordinator commit. It creates `codex/research-B02-r2` with the same create-only lease. Keep the existing branch and worktree intact. Report the round, new head and scope on #415. Use `check B02` as before and substitute the new branch for the push and PR head. A third team uses `--round 3` after the second head lands.
+
+Integrators should retain the original commit history when joining a block. A squash, cherry-pick or deleted prior branch cannot prove ancestry. In that case coordinate a handoff on #413. Never update an old round after opening its successor.
 
 ## Recovery
 

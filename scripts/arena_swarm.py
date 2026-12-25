@@ -49,13 +49,38 @@ def origin_refs(*requested: str) -> dict[str, str]:
     return refs
 
 
-def list_bundles() -> int:
-    refs = origin_refs(BASE_REF, *CLAIM_REFS.values())
+def claim_ref(bundle: str, cycle: int) -> str:
+    return CLAIM_REFS[bundle] + (f"-r{cycle}" if cycle > 1 else "")
+
+
+def previous_integrated(previous: str | None, base: str) -> bool:
+    if not previous:
+        return False
+    try:
+        git("merge-base", "--is-ancestor", previous, base)
+    except ClaimError:
+        # An absent object in a stale or shallow clone cannot establish integration.
+        return False
+    return True
+
+
+def list_bundles(cycle: int = 1) -> int:
+    requested = [claim_ref(b, cycle) for b in CLAIM_REFS]
+    if cycle > 1:
+        requested.extend(claim_ref(b, cycle - 1) for b in CLAIM_REFS)
+    refs = origin_refs(BASE_REF, *requested)
     base = refs.get(BASE_REF)
     print(f"{ORIGIN}/{BASE_REF.removeprefix('refs/heads/')} {base or 'missing'}")
-    for bundle, ref in CLAIM_REFS.items():
+    for bundle in CLAIM_REFS:
+        ref = claim_ref(bundle, cycle)
         if oid := refs.get(ref):
             print(f"{bundle} claimed {oid}")
+        elif (
+            cycle > 1
+            and base
+            and not previous_integrated(refs.get(claim_ref(bundle, cycle - 1)), base)
+        ):
+            print(f"{bundle} pending previous round or local fetch")
         else:
             print(f"{bundle} {'available' if base else 'unavailable'}")
     return 0 if base else 1
@@ -123,7 +148,7 @@ def remove_local_claim(path: Path, ref: str, oid: str) -> None:
     git("update-ref", "--no-deref", "-d", ref, oid)
 
 
-def claim(bundle: str, path: Path, agent: str) -> None:
+def claim(bundle: str, path: Path, agent: str, cycle: int = 1) -> None:
     if not path.is_absolute():
         raise ClaimError("--worktree must be an absolute path.")
     path = path.parent.resolve(strict=True) / path.name
@@ -138,7 +163,7 @@ def claim(bundle: str, path: Path, agent: str) -> None:
     if len(urls) != 1 or urls != push_urls:
         raise ClaimError("origin must have one matching fetch and push URL.")
 
-    ref = CLAIM_REFS[bundle]
+    ref = claim_ref(bundle, cycle)
     branch = ref.removeprefix("refs/heads/")
     base = unclaimed_base(ref)
     git(
@@ -152,6 +177,15 @@ def claim(bundle: str, path: Path, agent: str) -> None:
         ORIGIN,
         BASE_REF,
     )
+
+    def check_previous_round() -> None:
+        if cycle == 1:
+            return
+        prior = claim_ref(bundle, cycle - 1)
+        if not previous_integrated(origin_refs(prior).get(prior), base):
+            raise ClaimError(f"{prior} is missing or not integrated in the coordinator branch.")
+
+    check_previous_round()
     # Distinct commit IDs keep two identical agent labels from producing the same push.
     message = f"Claim ARENA research {bundle}\n\nAgent: {agent}\nClaim ID: {uuid4()}"
     oid = git("commit-tree", f"{base}^{{tree}}", "-p", base, "-m", message).stdout.strip()
@@ -162,6 +196,7 @@ def claim(bundle: str, path: Path, agent: str) -> None:
         git("worktree", "add", "--", str(path), branch)
         if unclaimed_base(ref) != base:
             raise ClaimError("The coordinator branch moved during preparation. Retry the claim.")
+        check_previous_round()
 
         push_attempted = True
         push = git(
@@ -203,25 +238,41 @@ def claim(bundle: str, path: Path, agent: str) -> None:
     print(f"Worktree {path}")
 
 
+def positive_round(value: str) -> int:
+    number = int(value)
+    if number < 1:
+        raise argparse.ArgumentTypeError("round must be a positive integer")
+    return number
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("list", aliases=["status"], help="read the twelve claim refs from origin")
+    listing = commands.add_parser(
+        "list", aliases=["status"], help="read the twelve claim refs from origin"
+    )
     claim_parser = commands.add_parser("claim", help="create a claim branch and linked worktree")
     claim_parser.add_argument("bundle", choices=CLAIM_REFS)
     claim_parser.add_argument("--worktree", required=True, type=Path)
     claim_parser.add_argument("--agent", required=True, help="public label for the claim commit")
+    for command in (listing, claim_parser):
+        command.add_argument(
+            "--round",
+            type=positive_round,
+            default=1,
+            help="start a follow-up only after the previous head has been integrated",
+        )
     check_parser = commands.add_parser("check", help="verify local changes stay inside one bundle")
     check_parser.add_argument("bundle", choices=CLAIM_REFS)
     args = parser.parse_args(argv)
     try:
         if args.command == "claim":
-            claim(args.bundle, args.worktree, args.agent.strip())
+            claim(args.bundle, args.worktree, args.agent.strip(), args.round)
             return 0
         if args.command == "check":
             check_scope(args.bundle)
             return 0
-        return list_bundles()
+        return list_bundles(args.round)
     except (ClaimError, OSError) as exc:
         print(f"arena_swarm: {exc}", file=sys.stderr)
         return 1
