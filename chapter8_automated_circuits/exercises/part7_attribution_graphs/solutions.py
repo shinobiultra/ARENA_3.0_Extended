@@ -838,9 +838,9 @@ QUIZ_EDGES = {
 if MAIN:
     runs = {"Q1": float(integrated_edge_attribution_scores(make_planted_circuit(), ig_steps=1).max())}
     if RUN_GPT2:
-        greater_than, yen = tasks
+        greater_than = next(iter(tasks))
         gt, world = results[greater_than], own_world[greater_than]
-        in_gpt2, predicted, above_0 = world["GPT-2, dose 2%"], world["predicted"], world["above_0"]
+        predicted, above_0 = world["predicted"], world["above_0"]
         args = (gpt2, transcoders, gt_graph, list(gt_groups.values()), greater_than_metric, (ATTENTION, LAYERNORM))
         with gpt2.hooks(fwd_hooks=replacement_hooks(gpt2, transcoders, gt_graph, [k for k in range(12) if k != 5])):
             one_back = real_effect(*args, 0.02).cpu() / 0.02
