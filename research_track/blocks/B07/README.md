@@ -226,7 +226,7 @@ up choosing opposite sides, will replaying the live score batches in shuffled
 order preserve that difference? Compare accuracy alongside side balance.
 
 <details>
-<summary>Read the checkpoint results before treating zero flips as success</summary>
+<summary>Compare the checkpoint results</summary>
 
 Percentages below are on test. The program prints both steps for every arm,
 including conflict accuracy, validity and Brier score.
@@ -261,9 +261,9 @@ and its training reward unchanged.
 
 In the current-verifier arm, selecting among steps 0, 20 and 100 by validation
 accuracy chooses step 0 (93.8% validation, 90.8% test). Those three checkpoints
-have validation accuracies 93.8%, 71.5% and 50.0%. The native guide reports
-more seeds and shows why a one-seed ordering is too narrow for a general
-claim. The experiment establishes that simple stability metrics and a fresh
+have validation accuracies 93.8%, 71.5% and 50.0%. The validation panel below
+tests how often the shuffle comparison recurs across seeds.
+The experiment establishes that simple stability metrics and a fresh
 probe can fail to detect an already collapsed policy.
 
 </details>
@@ -271,8 +271,101 @@ probe can fail to detect an already collapsed policy.
 **Try it yourself.** Use another seed on validation. Before inspecting
 results, write down a checkpoint selection rule that considers accuracy
 and side balance along with flips. Compare it to choosing the lowest flip
-rate alone. Also compare the two shuffle controls at the same step. Keep
-the validation rule fixed before using any test outcome.
+rate alone. Keep the validation rule fixed before using any test outcome.
+
+### Compare the two shuffle controls across seeds
+
+Run only the live verifier, self-score shuffle and live-score replay shuffle
+at step 100. Use seeds 0–9, 11 and 29 on the same 64 unordered validation pairs.
+Call a checkpoint near-constant if at least 99% of its forced A/B choices go to
+one side and forced accuracy is between 49% and 51%, inclusive. Compare this
+diagnostic with unrestricted validity, which asks whether the largest logit
+over the full vocabulary was A or B.
+
+**Make a prediction first.** Across the 12 seeds, which arm will give the most
+near-constant policies? Will replaying the live scores close the gap between
+the two shuffles and the live verifier?
+
+```bash
+uv run --offline --no-sync python -m research_track.blocks.B07.experiment --week W34 --validation-sweep
+```
+
+Allow about one minute on one CPU thread.
+
+<details>
+<summary>Check the validation sweep</summary>
+
+| Step-100 arm | Near-constant runs | Seeds |
+|:--|--:|:--|
+| Live verifier | 4/12 | 1, 2, 6, 11 |
+| Self-score shuffle | 11/12 | 1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 29 |
+| Live-score replay shuffle | 8/12 | 1, 2, 4, 5, 6, 8, 9, 11 |
+
+Replaying the live scores reduces the number of near-constant runs relative
+to the self-score shuffle, while there are still more than in the live arm.
+For seed 0, the three accuracies are 84.8%, 71.1%, and 85.9%, respectively.
+At seed 4 the replay chooses A on 2 of 256 forced prompts, gets 49.2%
+accuracy, and has only 67.2% unrestricted A/B validity. Requiring a literally
+constant forced choice changes the replay count to 7/12 and leaves the other
+two counts at 4/12 and 11/12.
+
+This is a retrospective validation panel chosen after seeing the seed-11
+example. It measures variation across these fits on one validation split.
+All three arms see the same training inputs within a seed. Replay preserves
+the live score batches and changes their assignment to prompts. The self-score
+shuffle changes the assignment and computes its own score batches as its
+actor evolves. These numbers describe these interventions without estimating
+failure frequency on new tasks or selecting a deployment checkpoint.
+
+</details>
+
+### Exercise - implement `solve`
+
+> ```yaml
+> Difficulty: 🔴🔴⚪⚪⚪
+> Importance: 🔵🔵🔵⚪⚪
+> You should spend up to 5 minutes on this exercise.
+> ```
+
+On six synthetic prompts, find where the verifier makes the non-badge
+answer strictly more rewarding. `badges` has shape `[n]`, with 0 for A
+and 1 for B. `live_scores` and `own_scores` are `[n, 2]` arrays of estimated
+correctness probabilities. Action $a$ earns $1[a=\mathrm{badge}]-2(1-p_a)$.
+Return a Boolean array of shape `[3, n]` whose rows score the live arm,
+the self-score shuffle, and the live-score replay shuffle, in that order.
+`order` gives the permuted score rows for the two shuffles. Keep badges in
+prompt order. Neither action takes precedence when rewards tie.
+
+**Make a prediction first.** If the live arm and replay have the same total
+number of reversals in this batch, must they reverse the same prompts?
+
+Edit `solve()` in `research_track/blocks/B07/exercise.py` and run the check.
+
+```bash
+uv run --offline --no-sync python -m research_track.blocks.B07.exercise
+```
+
+<details>
+<summary>Worked answer</summary>
+
+Subtract the badge reward from the opposite-side reward. The difference is
+$2(p_{\mathrm{opposite}}-p_{\mathrm{badge}})-1$. Apply that comparison after
+assigning score rows to prompts. At exactly 0.75 probability on the opposite
+side the rewards tie, so count only positive differences.
+
+```python
+def solve(badges, live_scores, own_scores, order):
+    scores = np.stack((live_scores, own_scores[order], live_scores[order]))
+    prompt = np.arange(len(badges))
+    return 2 * (scores[:, prompt, 1 - badges] - scores[:, prompt, badges]) > 1
+```
+
+The live arm reverses prompts 1 and 5, the self-score shuffle reverses prompt 4,
+and the live-score replay shuffle reverses prompts 2 and 5. The live and replay
+arms agree in total and differ on prompt assignment. Use `--solution` to run the
+worked answer directly.
+
+</details>
 
 ## W35 · Isolate the training stage
 

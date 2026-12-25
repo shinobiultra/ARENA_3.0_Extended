@@ -26,6 +26,7 @@ from research_track.labs.weekly import calculation, notebook_pack, workbook
 GUIDES = {
     "start": "guides/README.md",
     "math": "guides/math.md",
+    "studio": "guides/math_studio.md",
     "history": "guides/lineage.md",
     "anthropic": "guides/anthropic.md",
     "goodfire": "guides/goodfire.md",
@@ -52,6 +53,31 @@ GUIDE_KEYS = {path: name for name, path in GUIDES.items()}
 IDEAS = {"I": "ideas", "Q": "thesis", "T": "thesis", "V": "reviews", "E": "experiments"}
 DETAILS = re.compile(r"<details>\s*<summary>(.*?)</summary>(.*?)</details>", re.DOTALL)
 LABS = {"W01": 3, "W02": 1, "W05": 4, "W27": 2, "W42": 5}
+MATH_STUDIOS = {
+    "ridge": ("Ridge and weak signals", ("W13", "W15"), ("M06",)),
+    "edits": ("Constrained edits", ("W23", "W25"), ("M16",)),
+    "causal": ("Paired effects and mediation", ("W05", "W22"), ("M13", "M14")),
+    "gradient": ("Baselines in policy gradients", ("W33", "W35"), ("M20",)),
+    "temporal": ("Predict a later choice from early scores", ("W42",), ("M22",)),
+    "prevalence": ("Base rates and monitoring", ("W08", "W44"), ("M25",)),
+    "bootstrap": ("Resampling independent scenes", ("W17", "W44"), ("M24",)),
+}
+
+
+EXERCISES = {
+    "W04": "Build a sham donor",
+    "W09": "Subtract the control before calling onset",
+    "W12": "Compare dictionaries on the same examples",
+    "W16": "Find the rows that flipped",
+    "W23": "Compare three circuit interventions",
+    "W28": "Refit after every shuffle",
+    "W34": "Audit the verifier's reward",
+    "W39": "Match a reporter's alert count",
+    "W44": "Forecast the fourth pass",
+    "W48": "Reverse the order of the choices",
+    "W51": "Measure a swap and its control",
+    "W57": "Compare queues at equal capacity",
+}
 
 
 def block_guide(week: str) -> Path | None:
@@ -87,8 +113,11 @@ def selected(query) -> tuple[str, str | None] | None:
         return None
     if len(guides) > 1:
         return None
-    if guides and guides[0] not in GUIDES and not (guides[0] == "block" and block_guide(ids[0])):
-        return None
+    if guides and guides[0] not in GUIDES:
+        if guides[0] == "exercise" and ids[0] in EXERCISES:
+            return ids[0], "exercise"
+        if guides[0] != "block" or not block_guide(ids[0]):
+            return None
     return ids[0], guides[0] if guides else None
 
 
@@ -124,6 +153,7 @@ def weekly_nav(course: Course, week: str) -> None:
         st.subheader("Study aids")
         for guide, label in (
             ("math", "Math"),
+            ("studio", "Math workshop"),
             ("labs", "Five Experiments"),
             ("vision", "Visual controls"),
             ("courses", "Methods from other courses"),
@@ -156,11 +186,15 @@ def resolve_link(url: str, document: Path, week: str) -> str | None:
     if dest.is_relative_to(ROOT):
         name = dest.relative_to(ROOT).as_posix()
         if name in GUIDE_KEYS:
-            return (
-                "?"
-                + urlencode({"week": week, "guide": GUIDE_KEYS[name]})
-                + (f"#{parts.fragment}" if parts.fragment else "")
-            )
+            key = GUIDE_KEYS[name]
+            params = {"week": week, "guide": key}
+            if parts.fragment and (
+                key == "studio" or (key == "math" and document.name == "math_studio.md")
+            ):
+                # The Streamlit guide mounts after page load. Select the chapter on the server.
+                params["focus"] = parts.fragment
+                return "?" + urlencode(params)
+            return "?" + urlencode(params) + (f"#{parts.fragment}" if parts.fragment else "")
         if name == "README.md":
             return f"?week={week}"
     if section := re.search(r"_\[(\d+\.\d+)\]_", dest.name):
@@ -168,8 +202,29 @@ def resolve_link(url: str, document: Path, week: str) -> str | None:
     return None
 
 
-def render_guide(week: str, name: str, course: Course) -> None:
-    doc = block_guide(week) if name == "block" else ROOT / GUIDES[name]
+def guide_section(text: str, focus: str) -> str | None:
+    anchors = list(re.finditer(r'(?m)^<a id="([a-z][a-z0-9-]{0,62})"></a>$', text))
+    for index, anchor in enumerate(anchors):
+        if anchor[1] == focus:
+            end = anchors[index + 1].start() if index + 1 < len(anchors) else len(text)
+            return text[anchor.start() : end]
+    return None
+
+
+def exercise_guide(week: str) -> Path | None:
+    if week not in EXERCISES:
+        return None
+    doc = ROOT / "blocks" / block_for(week) / "EXERCISE.md"
+    if doc.is_file() and doc.resolve() == doc:
+        return doc
+    return block_guide(week)
+
+
+def render_guide(week: str, name: str, course: Course, *, focus: str | None = None) -> None:
+    if name == "exercise":
+        doc = exercise_guide(week)
+    else:
+        doc = block_guide(week) if name == "block" else ROOT / GUIDES[name]
     if doc is None:
         nav(link(f"← Back to {week}", week=week))
         return
@@ -193,7 +248,7 @@ def render_guide(week: str, name: str, course: Course) -> None:
         return f"{label} (`{original}`)"
 
     def markdown(chunk: str) -> None:
-        if name == "block":
+        if name in {"block", "exercise"}:
             # Keep each figure beside the forecast it tests. Never load a remote image.
             for figure in re.finditer(r"!\[([^\]\n]*)\]\(([^)]+)\)", chunk):
                 if opening := chunk[: figure.start()].strip():
@@ -225,6 +280,47 @@ def render_guide(week: str, name: str, course: Course) -> None:
                 st.markdown(part.strip())
 
     text = doc.read_text(encoding="utf-8")
+    if name == "exercise":
+        block = block_for(week)
+        st.caption(f"Edit solve in research_track/blocks/{block}/exercise.py in your checkout.")
+        st.code(f"python -m research_track.blocks.{block}.exercise", language="bash")
+        if block_guide(week):
+            nav(link(f"Read the full {week} experiment", week=week, guide="block"))
+        if doc.name == "README.md":
+            # Keep each exercise with its hints and worked checks. Stop before the next week.
+            section = re.split(rf"(?m)^## {week}\b", text, maxsplit=1)[1]
+            section = re.split(r"(?m)^## W\d\d\b", section, maxsplit=1)[0]
+            start = re.search(r"(?m)^### (?:Exercise|Try it)\b", section)
+            text = section[start.start() :] if start else section
+    if (
+        focus
+        and (name == "math" or (name == "studio" and focus in MATH_STUDIOS))
+        and (section := guide_section(text, focus))
+    ):
+        label = "All math workshops" if name == "studio" else "All whiteboard mathematics"
+        nav(link(label, week=week, guide=name))
+        text = section
+        if name == "studio":
+            _, _, units = MATH_STUDIOS[focus]
+            nav(
+                *(
+                    link(
+                        f"{unit} · {course.targets[unit]['title']}",
+                        week=week,
+                        guide="math",
+                        focus=unit.lower(),
+                    )
+                    for unit in units
+                )
+            )
+            intro, reveal, rest = text.partition("<details>")
+            text = (
+                f"{intro}Run from the course checkout in the course environment.\n\n"
+                "```bash\n"
+                "export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1\n"
+                f"uv run --offline --no-sync python -m research_track.labs.math_studio {focus}\n"
+                f"```\n\n{reveal}{rest}"
+            )
     if name == "labs":
         lab_downloads()
     if name == "block":
@@ -300,8 +396,20 @@ def readings(course: Course, week: str) -> None:
     guide = GUIDE_KEYS[f"guides/{row['guide']}"]
     st.subheader("Take it further")
     st.markdown(row["investigation"])
+    if week in EXERCISES:
+        nav(link("Write the comparison · " + EXERCISES[week], week=week, guide="exercise"))
     if block_guide(week):
         nav(link("Open the extended experiment", week=week, guide="block"))
+    studio_links = [
+        link(title, week=week, guide="studio", focus=anchor)
+        for anchor, (title, weeks, _) in MATH_STUDIOS.items()
+        if week in weeks
+    ]
+    if studio_links:
+        st.caption(
+            "Optional math workshop · replace part of the investigation and keep the same write-up"
+        )
+        nav(*studio_links)
     nav(
         link(f"ARENA {section}" + (" · Bonus" if part else ""), section=section, part=part or "1"),
         link("Open the guide", week=week, guide=guide),
@@ -444,13 +552,14 @@ def render(query) -> None:
     course = load()
     weekly_nav(course, week)
     if guide:
+        focus = query.get("focus")
         # Wide comparison tables should scroll independently on a phone.
         st.html(
             "<style>.st-key-research_guide table {display:block; width:fit-content;"
             " max-width:100%; overflow-x:auto;}</style>"
         )
         with st.container(key="research_guide"):
-            render_guide(week, guide, course)
+            render_guide(week, guide, course, focus=focus if isinstance(focus, str) else None)
         return
     row = course.weeks[week]
     st.caption(f"ARENA   /   Research practice   /   {course.units[block_for(week)]}")
