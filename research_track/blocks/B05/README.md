@@ -50,13 +50,13 @@ python -m research_track.blocks.B05.gpt2_circuits W21
 
 ![Average rescue for each donor](figures/W21.png)
 
-The slot wins. Two new names in the right slot move the margin by +2.49 logits. Both original names in the wrong slot give +1.33. The full donor gives +3.34 of the 3.77 logits lost to the damage. It turns 89 of 95 wrong answers right.
+The slot wins. Two new names in the right slot move the margin by +2.49 logits. Both original names in the wrong slot give +1.33. The full donor gives +3.34 of the 3.77 logits lost to the damage. Of the 95 prompts that favored the wrong name, it turns 89 around.
 
 The names matter too, but only one of them. Replace the repeated name and the rescue falls to +2.41. Replace the other name instead and it stays at +3.43. These heads seem to say *avoid John, avoid the second name*, and nothing about Mary. One caution: you can't move the slot and keep the repeated name without also swapping the order of the names, so "slot" here covers both.
 
 The donor that shares nothing still gives +0.66, so it isn't a neutral control. One likely reason is that it removes the damaged prompt's own instruction to avoid Mary. You could test that with a donor whose heads are set to their average.
 
-Two controls behave as they should. Patching a prompt into itself changes nothing. The best donor patched into 40 other sets of four heads in the same layers gives +0.09 on average and +0.43 at most.
+Two controls behave as they should. Patching a prompt into itself changes nothing. The full donor patched into 40 other sets of four heads in the same layers gives +0.09 on average and +0.43 at most.
 
 The four heads can restore the answer here. Many other sets of heads were never tried, so this doesn't show that the circuit is the only one. [8.1](../../../chapter8_automated_circuits/instructions/pages/01_[8.1]_Activation_Patching_Refresher.md) builds this kind of patch from scratch.
 
@@ -66,7 +66,7 @@ The four heads can restore the answer here. Many other sets of heads were never 
 
 <details><summary>Help - what should I see?</summary>
 
-The best donor still rescues +3.18, and so does every one of the 40 control sets. If the choice of heads makes no difference, the experiment says nothing about those heads.
+The full donor still rescues +3.18, and so does every one of the 40 control sets. If the choice of heads makes no difference, the experiment says nothing about those heads.
 
 </details>
 
@@ -101,25 +101,27 @@ python -m research_track.blocks.B05.gpt2_circuits W22
 
 ![Heads kept by each pruning order](figures/W22.png)
 
-You get 20 different circuits, with four to eight heads each. No head is in all of them. Head 8.10 comes closest, in 39 of the 40 runs. Take one circuit as the truth and score another against it, and the average F1 is 0.56, although both passed the same test.
+You get 19 different circuits, with four to nine heads each. No head is in all of them. Head 8.10 comes closest, in 39 of the 40 runs. Take one circuit as the truth and score another against it, and the average F1 is 0.55, although both passed the same test.
 
-They stop being equal on a new sentence. The margin they keep there ranges from 57% to 136%. Scores on fresh prompts with the *old* sentence don't tell you which circuits will do well.
+They stop being equal on a new sentence. We kept the names, places and objects and changed only the wording, and the margin they keep now ranges from 58% to 143%. Could you have seen that coming? Not from the paper's sentence: across the 19 circuits, scores there and scores on the new sentence correlate at −0.04. Yet the new scores aren't noise. Repeat the new sentence with other names, places and objects, and the correlation is 0.97. How well a circuit does depends on the sentence, and the sentence you pruned on gave no warning.
 
-How much is one head worth? Put each head into all 20 circuits, take it out of all 20, and average the difference. Here are five heads, in points of margin kept.
+How much is one head worth? Put each head into all 19 circuits, take it out of all 19, and average the difference. Here are five heads, in points of margin kept. The first three columns share their names, places and objects.
 
-| Head | Paper's sentence | New sentence | Third sentence |
-|:--|--:|--:|--:|
-| 9.9 | +51 | +26 | +27 |
-| 8.10 | +45 | +40 | +28 |
-| 8.6 | +32 | +4 | +24 |
-| 7.9 | +24 | +27 | +24 |
-| 7.3 | +16 | +40 | +14 |
+| Head | Paper's sentence | New sentence | Third sentence | New sentence, other names |
+|:--|--:|--:|--:|--:|
+| 9.9 | +52 | +30 | +30 | +28 |
+| 8.10 | +46 | +44 | +30 | +40 |
+| 8.6 | +32 | +5 | +26 | +4 |
+| 7.9 | +25 | +29 | +22 | +27 |
+| 7.3 | +17 | +44 | +14 | +41 |
 
-Head 9.9 is worth more than any other on the paper's sentence, yet 11 of the 40 runs dropped it. A pruned circuit tells you what was enough, not what matters. Some heads hurt. Head 10.7 is known to push against the right name and costs 12 points on the paper's sentence, which is how a circuit can score above 100%.
+Head 9.9 is worth more than any other on the paper's sentence, yet 11 of the 40 runs dropped it. A pruned circuit tells you what was enough, not what matters. Some heads hurt. Head 10.7 is known to push against the right name and costs 15 points on the paper's sentence, which is how a circuit can score above 100%.
 
-**A tempting story that didn't hold.** On the new sentence, 7.3 came out on top, level with 8.10. We noticed this after looking at all 17 heads, so we tried a third sentence, and there it was only sixth. When you pick the largest of many effects, expect it to shrink. Even the first place was fragile. A removed head outputs its average *on the sentence being tested*. Freeze those averages at the paper's sentence instead and 8.10 leads 7.3 on the new sentence, +45 to +37. The other conclusions here survive that change.
+**Luck, or the sentence?** Head 7.3 jumps from +17 to +44 on the new sentence. We noticed it after looking at all 17 heads, and the largest of many effects often shrinks when you measure it again. The last column is that second measurement, and the jump is still there. The third sentence is a different test, and there 7.3 is back at +14. So the effect is real, and it depends on the wording. Fresh names in the same sentence can't show you that.
 
-Head 8.6 also changes from sentence to sentence. Keep it in mind for W24.
+One choice is hidden in these scores. A removed head outputs its average *on the sentence being tested*, so only the set of heads carries over. Freeze the averages at the paper's sentence instead and the picture stays the same: on the new sentence 7.3 is worth +41 and 8.6 only +1.
+
+Keep 8.6 in mind for W24.
 
 [8.4](../../../chapter8_automated_circuits/instructions/pages/04_[8.4]_ACDC_and_Circuit_Metrics.md) prunes edges instead of heads and leaves the visiting order as an open question.
 
@@ -129,7 +131,7 @@ Head 8.6 also changes from sentence to sentence. Keep it in mind for W24.
 
 <details><summary>Help - what should I see?</summary>
 
-Only 8.6 and 8.10 survive, and they keep 16% of the margin. The other 15 heads can each go alone, because the rest cover for them. Together they can't.
+Only 8.6 and 8.10 survive, and they keep 15% of the margin. The other 15 heads can each go alone, because the rest cover for them. Together they can't.
 
 </details>
 
@@ -170,14 +172,14 @@ python -m research_track.blocks.B05.gpt2_circuits W23
 
 ![Effect of each patch in MLP 8](figures/W23.png)
 
-The mixed patch moves the margin by −1.32 logits, almost seven times as far as the whole layer and in the opposite direction. It flips 13 of 96 answers. The whole layer flips none. On a new sentence the effect is smaller, −0.32, and it flips 2 of 91.
+The mixed patch moves the margin by −1.32 logits, almost seven times as far as the whole layer and in the opposite direction. It flips the choice between the two names on 13 of 96 prompts. The whole layer flips none. On a new sentence the effect is smaller, −0.32, and it flips 2 of 91 prompts.
 
-Two people could read the orange bar differently.
+The silent half does carry the slot. Compare any prompt with its donor and it always tells you which of the two repeats the second name, on both sentences. But information can be present without being used. So two people could read the orange bar differently.
 
-- *"This direction carries which slot was repeated."* Compare any prompt with its donor and the silent half always tells you which of the two repeats the second name, on both sentences.
-- *"The patch wired a detector to an output."* Neither half moves the answer down on its own.
+- *"GPT-2 uses this signal to pick a name."*
+- *"The patch wired a detector to an output."*
 
-The controls favor the second reading here. On average the mixed patch also pushes the active direction by 7.3 of its natural standard deviations. On all 96 prompts it ends outside the range of every unpatched prompt we ran. On the new sentence that happens for 76% of them.
+The controls favor the second reading here. The silent half writes nothing, so an unedited GPT-2 can't use what it carries, and neither half moves the answer down on its own. On average the mixed patch also pushes the active direction by 7.3 of its natural standard deviations. On all 96 prompts it ends outside the range of every unpatched prompt we ran. On the new sentence that happens for 76% of them.
 
 Holding the mixed direction at its average doesn't settle the argument. That moves the margin too, by −0.68, because it uses the same wiring.
 
@@ -230,9 +232,9 @@ python -m research_track.blocks.B05.gpt2_circuits W24
 
 ![Forecast and original model on three sentences](figures/W24.png)
 
-On the new sentence, 8.6 almost disappears (−0.03) and 8.3 passes it (−0.06). On a third sentence 8.6 is the strongest again (−0.17) and 8.3 is back at zero. Test only the first and the third and you'd call 8.6 the main edge without a second thought.
+On the new sentence, 8.6 almost disappears (−0.03) and 8.3 passes it (−0.06). On a third sentence 8.6 is the strongest again (−0.17) and 8.3 is close to zero (+0.01). Test only the first and the third and you'd call 8.6 the main edge without a second thought.
 
-W22 saw the same dip in a different way, by removing whole heads on other prompts. There, 8.6 was worth +32 points on the paper's sentence, +4 on the new one and +24 on the third. Yet the four heads *together* rescued the new sentence in W21. A group can hold up while one member drops out.
+W22 saw the same dip in a different way, by removing whole heads on other prompts. There, 8.6 was worth +32 points on the paper's sentence, +5 on the new one and +26 on the third. Yet the four heads *together* rescued the new sentence in W21. A group can hold up while one member drops out.
 
 The forecast ranks the four heads correctly on all three sentences. For the four together it says −0.94, −0.44 and −0.38, and the original model gives −1.36, −0.42 and −0.53. It gets the order right and the sizes only roughly, so check the edges you care about. A faithful forecast still describes only the prompts you gave it.
 

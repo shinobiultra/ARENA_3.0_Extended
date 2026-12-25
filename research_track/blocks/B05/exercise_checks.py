@@ -1,7 +1,5 @@
 """Small checks for the five functions you write. None of them loads GPT-2."""
 
-import itertools
-
 import torch
 from torch.testing import assert_close
 
@@ -29,6 +27,9 @@ def check_greedy_prune(prune):
     assert tuple(prune([a, b, c], score, 1.0)) == (b, c), "Visiting A first should leave B and C."
     assert tuple(prune([b, a, c], score, 1.0)) == (a, c), "Visiting B first should leave A and C."
     assert tuple(prune([c, a, b], score, 1.0)) == (b, c), "Return the kept heads in sorted order."
+    late, early = (8, 10), (8, 6)
+    both = tuple(prune([late, early], lambda kept: float(len(kept) == 2), 1.0))
+    assert both == (early, late), "Sort by layer, then by head."
     assert tuple(prune([c, b, a], score, 0.5)) == (a,), (
         "A score equal to the threshold should pass."
     )
@@ -77,19 +78,15 @@ def check_edge_forecast(forecast):
 def check_rank_one_edit(edit):
     generator = torch.Generator().manual_seed(2)
     key, value = torch.randn(6, generator=generator), torch.randn(3, generator=generator)
-    texts = torch.randn(40, 6, generator=generator) * torch.tensor([5.0, 1, 1, 1, 1, 0.2])
-    moment = texts.T @ texts / len(texts)
+    texts = torch.randn(40, 6, generator=generator) @ torch.randn(6, 6, generator=generator)
+    moment = texts.T @ texts / len(texts) + 0.1 * torch.eye(6)
     for second_moment in (None, moment):
         change = edit(key, value, second_moment)
         assert change.shape == (6, 3), "GPT-2 stores this matrix as [input, output]."
         assert_close(key @ change, value, msg="The edited key should write `value`.")
-
-        def cost(matrix, second_moment=second_moment):
-            return (matrix**2).sum() if second_moment is None else ((texts @ matrix) ** 2).sum()
-
-        # Any other change that still writes `value` must cost more.
-        for row, column in itertools.product(range(6), range(3)):
-            other = torch.zeros(6, 3)
-            other[row, column] = 0.1
-            other -= torch.outer(key, key @ other) / (key @ key)
-            assert cost(change) <= cost(change + other) + 1e-4, "A cheaper change exists."
+        # At the smallest change, the slope of the size has no part that you could still use
+        # without changing what the key writes. So every column of the slope is parallel to key.
+        slope = change if second_moment is None else second_moment @ change
+        spare = slope - torch.outer(key, key @ slope) / (key @ key)
+        zero = torch.zeros_like(spare)
+        assert_close(spare, zero, atol=1e-4, rtol=0, msg="A smaller change writes the same value.")

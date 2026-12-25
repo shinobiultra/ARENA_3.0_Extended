@@ -54,15 +54,16 @@ def w21(data: dict):
         va="center",
         color=INK,
     )
-    labels.append(f"Best donor, {control['sets']} sets of other heads")
+    labels.append(f"Full donor, {control['sets']} sets of other heads")
     axis.axvline(gap, color=INK, linewidth=1.2, linestyle=(0, (4, 3)))
     axis.text(gap + 0.05, -0.62, "undamaged\nprompt", color=MUTED, fontsize=9, va="top")
     axis.set_yticks(range(len(labels)), labels, color=INK)
     axis.set_ylim(len(labels) - 0.5, -0.7)
-    axis.set_xlim(0, gap + 0.65)
+    lowest = min(control["mean shift"], *(row["interval"][0] for row in rows.values()))
+    axis.set_xlim(min(0, 1.1 * lowest), max(gap + 0.65, control["mean shift"] + 1.9))
     axis.set_xlabel("Shift toward the right name (logits)", color=MUTED)
     style(axis)
-    return titled(figure, "The repeated slot rescues more than the repeated name")
+    return titled(figure, "How far each donor moves the damaged prompt")
 
 
 def w22(data: dict):
@@ -112,6 +113,8 @@ def w23(data: dict):
     figure, axes = plt.subplots(
         1, 2, figsize=(8.4, 2.9), sharey=True, sharex=True, layout="constrained"
     )
+    ends = [data[key]["edits"][name]["interval"] for key in ("paper", "new") for name in names]
+    lows, highs = zip(*ends)
     for axis, (key, title) in zip(axes, list(SENTENCES.items())[:2]):
         for y, name in enumerate(names):
             row = data[key]["edits"][name]
@@ -122,12 +125,12 @@ def w23(data: dict):
             axis.text(edge, y, signed(shift), va="center", color=INK)
         axis.axvline(0, color=MUTED, linewidth=1)
         axis.set_title(title, loc="left", fontsize=10.5, color=INK)
-        axis.set_xlim(-1.65, 0.6)
+        axis.set_xlim(1.1 * min(0, *lows), 0.4 + max(0, *highs))
         axis.set_xlabel("Margin shift (logits)", color=MUTED)
         style(axis)
     axes[0].set_yticks(range(len(names)), names.values(), color=INK)
     axes[0].set_ylim(len(names) - 0.5, -0.5)
-    return titled(figure, "One mixed direction does what its whole layer does not")
+    return titled(figure, "What each patch in one MLP layer does")
 
 
 def w24(data: dict):
@@ -168,7 +171,7 @@ def w24(data: dict):
         fontsize=9,
         labelcolor=INK,
     )
-    return titled(figure, "Head 8.6 reaches head 9.9's query in two sentences of three")
+    return titled(figure, "Edges into head 9.9's query, forecast and measured")
 
 
 def w25(data: dict):
@@ -189,7 +192,7 @@ def w25(data: dict):
     axis.set_xlabel("Shift toward Rome over Paris (logits), one dot per prompt", color=MUTED)
     axis.legend(frameon=False, fontsize=9, loc="lower right", labelcolor=INK)
     style(axis)
-    return titled(figure, "Three changes agree on one prompt and disagree on the rest")
+    return titled(figure, "What each change does, on the edited prompt and elsewhere")
 
 
 DRAW = {"W21": w21, "W22": w22, "W23": w23, "W24": w24, "W25": w25}

@@ -51,6 +51,19 @@ def test_checks_reject_mistakes_that_look_right():
         exercise_checks.check_greedy_prune(unsorted)
     with pytest.raises(AssertionError, match="zero"):
         exercise_checks.check_edge_forecast(central_difference)
+
+    def sorted_by_layer(order, score, threshold):
+        kept = set(gpt2.greedy_prune(order, score, threshold))
+        return sorted((head for head in order if head in kept), key=lambda head: head[0])
+
+    def diagonal_only(key, value, second_moment=None):
+        reader = key if second_moment is None else key / second_moment.diagonal()
+        return torch.outer(reader, value) / (reader @ key)
+
+    with pytest.raises(AssertionError, match="then by head"):
+        exercise_checks.check_greedy_prune(sorted_by_layer)
+    with pytest.raises(AssertionError, match="smaller change"):
+        exercise_checks.check_rank_one_edit(diagonal_only)
     exercise_checks.check_greedy_prune(lambda *args: list(gpt2.greedy_prune(*args)))
 
 
@@ -91,7 +104,8 @@ def test_guide_quotes_the_saved_results():
     quotes("W21", *(signed(rescue["other heads"][k]) for k in ("mean shift", "largest shift")))
     quotes("W21", f"{rescue['clean'] - rescue['damaged']:.2f} logits lost")
     turned = rescue["donors"]["both names, right slot"]["turned right"]
-    quotes("W21", f"{turned} of {rescue['wrong before the patch']} wrong answers right")
+    wrong = rescue["wrong before the patch"]
+    quotes("W21", f"Of the {wrong} prompts that favored the wrong name, it turns {turned} around")
     assert rescue["donors"]["itself"]["turned right"] == 0
 
     pruning = data["W22"]
@@ -103,9 +117,17 @@ def test_guide_quotes_the_saved_results():
     for head in ("9.9", "8.10", "8.6", "7.9", "7.3"):
         worth = [signed(100 * value, 0) for value in pruning["worth"][head].values()]
         quotes("W22", f"| {head} | {' | '.join(worth)} |")
+    quotes("W22", f"costs {-100 * pruning['worth']['10.7']['fresh']:.0f} points")
+    one_each = {tuple(row["kept"]): row for row in pruning["circuits"]}.values()
+    scores = {
+        name: [row[name] for row in one_each] for name in ("fresh", "transfer", "transfer again")
+    }
+    for name, words in (("fresh", "correlate at {}"), ("transfer again", "correlation is {}")):
+        agreement = statistics.correlation(scores[name], scores["transfer"])
+        quotes("W22", words.format(f"{agreement:.2f}".replace("-", "−")))
     frozen = pruning["frozen averages"]["worth"]
-    leaders = [signed(100 * frozen[head]["transfer"], 0) for head in ("8.10", "7.3")]
-    quotes("W22", f"{leaders[0]} to {leaders[1]}")
+    kept = [signed(100 * frozen[head]["transfer"], 0) for head in ("7.3", "8.6")]
+    quotes("W22", f"7.3 is worth {kept[0]} and 8.6 only {kept[1]}")
 
     paper, new = data["W23"]["paper"], data["W23"]["new"]
     quotes("W23", *(signed(paper["edits"][k]["shift"]) for k in ("whole layer", "active", "mixed")))
@@ -115,7 +137,7 @@ def test_guide_quotes_the_saved_results():
             result["edits"]["mixed"]["answers flipped"],
             result["right before the patch"],
         )
-        quotes("W23", f"flips {flipped} of {right}")
+        quotes("W23", f"{flipped} of {right} prompts")
         assert result["edits"]["whole layer"]["answers flipped"] == 0
 
     edges = [data["W24"][name]["edges"] for name in ("paper", "new", "third")]
@@ -123,7 +145,11 @@ def test_guide_quotes_the_saved_results():
     for name in ("forecast", "original model"):
         quotes("W24", "{}, {} and {}".format(*(signed(edge[name]) for edge in joint)))
     quotes("W24", *(signed(edge["8.6"]["original model"]) for edge in edges))
-    quotes("W24", signed(edges[1]["8.3"]["original model"]))
+    quotes("W24", *(signed(edge["8.3"]["original model"]) for edge in edges[1:]))
+    dip = [
+        signed(100 * pruning["worth"]["8.6"][k], 0) for k in ("fresh", "transfer", "third template")
+    ]
+    quotes("W24", f"{dip[0]} points", f"{dip[1]} on the new one and {dip[2]} on the third")
     four = ("7.3", "7.9", "8.6", "8.10")
     for edge in edges:  # the guide says that the forecast ranks the four correctly
         orders = [sorted(four, key=lambda h: edge[h][k]) for k in ("forecast", "original model")]
@@ -250,6 +276,27 @@ def test_query_edge_matches_the_full_model(model):
     # With stock GPT-2's own attention pattern held fixed, the same edit does nothing.
     assert_close(batch.trace.patterns[9], fixed, atol=1e-5, rtol=0)
     assert_close(frozen, margins(clean.logits), atol=2e-4, rtol=0)
+
+
+def test_circuits_run_together_match_circuits_run_alone(model):
+    prompts, calibration = gpt2.deal(6, 6, seed=7)
+    circuit = gpt2.Circuit(prompts, calibration, gpt2.PAPER)
+    everything = set(gpt2.CANDIDATES)
+    dropped = [{(11, 2)}, {(7, 3), (10, 7)}, {(10, 7)}, {(7, 3), (7, 9)}, set(), everything]
+    circuit.prepare(everything - gone for gone in dropped)
+    for gone in dropped:
+
+        def edit(layer, gone=gone):
+            heads = [head for at, head in gone if at == layer]
+            return lambda output: gpt2.patch_heads(
+                output, circuit.means[layer].expand_as(output), heads
+            )
+
+        with torch.no_grad():
+            alone = circuit.batch.edited(
+                gpt2.Edits(heads={layer: edit(layer) for layer in range(7, 12)})
+            )
+        assert_close(circuit.margins(tuple(everything - gone)), alone, atol=1e-4, rtol=0)
 
 
 def test_prompt_sets_share_no_pair_of_names():
