@@ -615,12 +615,30 @@ python -m research_track.blocks.B10.w50_objectives --real
 <details>
 <summary>Check your forecast</summary>
 
-It's 6°, against 3° for CLIP, so DINOv2 certainly kept colour. All three read shape perfectly. A rule that holds for 16 numbers and one kind of picture needn't hold for 384 numbers and millions of photos. There's a second difference. DINOv2's training turned the hue by [at most a tenth of the circle](https://github.com/facebookresearch/dinov2/blob/main/dinov2/data/augmentations.py) each way, ours by anything up to a full circle. The last exercise below lets you test how much that matters in the small world.
+It's 6°, against 3° for CLIP, so DINOv2 certainly kept colour. All three read shape perfectly. A rule that holds for 16 numbers and one kind of picture needn't hold for 384 numbers and millions of photos. There's a second difference. DINOv2's training turned the hue by [at most a tenth of the circle](https://github.com/facebookresearch/dinov2/blob/main/dinov2/data/augmentations.py) each way, ours by anything up to a full circle. The last exercise below tests how much that matters in the small world.
 
 Then we kept the readouts and moved the shapes onto bright backgrounds that the readouts had never seen. DINOv2's hue error jumps to 55° while CLIP's rises to 10°. That says the readout didn't carry over, not that DINOv2 forgot colour. And averaging the pixels to a single colour beats all three on hue, 2° and 5°, which tells you how easy this hue task is.
 
 </details>
 
-**Try it yourself.** Two representations can look alike and disagree about everything. Linear CKA is a common score for how alike two sets of codes are: it asks whether the same pictures lie close together in both, and 1 means the same up to rotation and scale. The study prints it. The contrastive encoders with and without hue changes score 0.62, and their shape answers agree 25% of the time. One encoder against itself with stretched axes scores 0.60, and the answers agree 100% of the time. Would you report the CKA score or the shared answers? Next, try to get both attributes out of one contrastive encoder. In `augment`, `turn` is a full circle; make it half of that, then a fifth, which is DINOv2's range (a tenth each way), and forecast shape and hue each time.
+**Try it yourself.** Two representations can look alike and disagree about everything. Linear CKA is a common score for how alike two sets of codes are: it asks whether the same pictures lie close together in both, and 1 means the same up to rotation and scale. The study prints it. The contrastive encoders with and without hue changes score 0.62, and their shape answers agree 25% of the time. One encoder against itself with stretched axes scores 0.60, and the answers agree 100% of the time. Would you report the CKA score or the shared answers?
+
+**One more, and it's worth the wait.** Can one contrastive encoder keep both, shape and hue? In `augment`, `turn` goes up to a full circle. Make it half of that, then a fifth, which is DINOv2's range (a tenth each way). Forecast shape and hue for both before you run them.
+
+<details>
+<summary>Check your forecast</summary>
+
+| Hue turned by up to | Shape | Hue error |
+|---|---:|---:|
+| Nothing | 22% | 6° |
+| A fifth of the circle | 38% | 5° |
+| Half the circle | 74% | 85° |
+| The full circle | 72% | 89° |
+
+It tips over. Half a circle blinds the encoder almost as well as a full one. With a fifth it keeps the hue, and it reads shape better than without any changes. After such a small turn a red shape is still reddish, so hue still rules out most of the other pictures, but no longer all of them. The encoder needs both.
+
+So "trained with colour changes" says little until you know how large they were. DINOv2's 6° fits the second row, though a toy can't prove that this is the reason. Where between a fifth and a half does it tip? That's one number in one line, and we haven't looked.
+
+</details>
 
 **What this doesn't show.** The intervals cover 8 training runs of one small architecture on one renderer. We didn't tune the predictive objective, so this is no ranking of methods. "Can't read hue" means a linear readout can't. None of the toy encoders reads shape much above chance on bright backgrounds, so what they learned is narrow. The third contrastive encoder shows that removing the shortcut is enough in this toy world, not that the penalty never matters. CLIP, SigLIP and DINOv2 are one model each and differ in much more than colour changes.
