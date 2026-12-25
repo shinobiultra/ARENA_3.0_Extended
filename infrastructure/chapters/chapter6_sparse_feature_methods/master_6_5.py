@@ -1824,7 +1824,7 @@ do the addition in float and cast back with `.to(x.dtype)`, because the real act
 # ! TAGS: []
 
 r'''
-The sweep below plants the feature at strengths 0, 0.05, 0.1, 0.2 and 0.5, trains one crosscoder for each (strength 0
+The sweep below plants the feature at strengths 0, 0.05, 0.1, 0.15, 0.2 and 0.5, trains one crosscoder for each (strength 0
 reuses the control you just trained, since nothing is added), and reads off the latent that tracks it. The training tokens get
 one on/off pattern and the held-out tokens another, so the held-out correlation is a fair test of the choice. It takes
 about FILL_SWEEP_MINUTES minutes.
@@ -1839,7 +1839,7 @@ ratio above 0.9? And what will the held-out correlation be at strength 0, where 
 # ! FILTERS: []
 # ! TAGS: []
 
-STRENGTHS, INJECT_RATE = (0.0, 0.05, 0.1, 0.2, 0.5), 0.1
+STRENGTHS, INJECT_RATE = (0.0, 0.05, 0.1, 0.15, 0.2, 0.5), 0.1
 N_MATCH = 32768  # training tokens used to pick the latent
 
 
@@ -1885,6 +1885,8 @@ if MAIN:
                 injected_models[strength], injected_heldout[strength] = model, (inj_heldout, amp_heldout)
             row = {"strength": strength, "FVU": report["fvu"]}
             row |= calibrate(model, inj_train, amp_train.to(device), inj_heldout, amp_heldout.to(device))
+            live = alive_latents(report, n_heldout_tokens)
+            row["largest live ratio"] = decoder_norm_ratio(model).cpu()[live].max().item()  # needs no planted answer
             calibration.append(row)
             del inj_train
         calibration = pd.DataFrame(calibration).set_index("strength")
@@ -1901,9 +1903,11 @@ r'''
 ## The signature figure
 
 Now put the calibration next to the real question. The left panel shows the decoder-norm ratio of the latent that tracks
-the planted feature at each strength; the dashed lines are the largest ratio any live latent reaches in the base-versus-chat
-crosscoder and in the base-against-base control. The right panel shows how well that latent tracks the planted
-amplitude on held-out tokens, with the training correlation it was chosen by as hollow markers.
+the planted feature at each strength. The hollow squares are the largest ratio of *any* live latent in the same
+crosscoder: you can read that number off without knowing what was planted, so it's the one to compare with the dashed
+line, the largest ratio of any live latent in the base-versus-chat crosscoder. The right panel shows how well the
+tracking latent follows the planted amplitude on held-out tokens, with the training correlation it was chosen by as
+hollow markers.
 '''
 
 # ! CELL TYPE: code
@@ -1913,12 +1917,12 @@ amplitude on held-out tokens, with the training correlation it was chosen by as 
 if MAIN:
     if RUN_REAL:
         chat_max = l1_ratio[l1_alive].max().item()
-        control_max = control_ratio[control_alive].max().item()
         strengths = calibration.index.to_numpy()
         fig, (ax_ratio, ax_corr) = plt.subplots(1, 2, figsize=(12, 4.2), constrained_layout=True)
         ax_ratio.plot(strengths, calibration["ratio"], "o-", color="#2a6f97", label="latent tracking the planted feature")
+        ax_ratio.plot(strengths, calibration["largest live ratio"], "s", mfc="none", ms=10, color="#1f3b4d",
+                      label="largest ratio of any live latent")
         ax_ratio.axhline(chat_max, color="#c1666b", ls="--", label=f"largest ratio, base vs chat ({chat_max:.2f})")
-        ax_ratio.axhline(control_max, color="#9aa5b1", ls="--", label=f"largest ratio, base vs base ({control_max:.2f})")
         ax_ratio.axhspan(0.9, 1.0, color="#f2e6c9", lw=0)
         ax_ratio.set(
             xlabel="planted strength (fraction of a typical activation's norm)",
@@ -2282,21 +2286,21 @@ is in:
 ## Q3. A weak feature that fires often &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
 
 **From the lesson.** You planted a model-B-only feature in the base-against-base activations at strengths 0, 0.05, 0.1,
-0.2 and 0.5, always on 10% of tokens. At strength 0.1 the latent that tracked it best had a decoder-norm ratio of
+0.15, 0.2 and 0.5, always on 10% of tokens. At strength 0.1 the latent that tracked it best had a decoder-norm ratio of
 FILL_RATIO_01 and a held-out correlation of FILL_CORR_01.
 
 **This question changes.** You plant it at strength 0.1 on 40% of tokens instead of 10%.
 
 ```diff
-- STRENGTHS, INJECT_RATE = (0.0, 0.05, 0.1, 0.2, 0.5), 0.1
+- STRENGTHS, INJECT_RATE = (0.0, 0.05, 0.1, 0.15, 0.2, 0.5), 0.1
 + STRENGTHS, INJECT_RATE = (0.1,), 0.4
 ```
 
-The decoder-norm ratio of the latent that tracks the planted feature (chosen on training tokens) is in:
+The **held-out correlation** of the latent that tracks the planted feature (chosen on training tokens) is in:
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| below 0.55 | 0.55 to 0.7 | 0.7 to 0.85 | 0.85 to 0.98 | 0.98 or more |
+| below 0.05 | 0.05 to 0.2 | 0.2 to 0.6 | 0.6 to 0.97 | 0.97 or more |
 
 ## Q4. The same crosscoder at three depths &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 3 points
 
@@ -2320,7 +2324,7 @@ FILL_RATIO_02 and a held-out correlation of FILL_CORR_02.
 **This question changes.** You plant it at strength 0.2 on 1% of tokens.
 
 ```diff
-- STRENGTHS, INJECT_RATE = (0.0, 0.05, 0.1, 0.2, 0.5), 0.1
+- STRENGTHS, INJECT_RATE = (0.0, 0.05, 0.1, 0.15, 0.2, 0.5), 0.1
 + STRENGTHS, INJECT_RATE = (0.2,), 0.01
 ```
 
@@ -2417,16 +2421,20 @@ behaviour label itself is computed from noisy activations, so even a perfect fea
 <details>
 <summary>Reveal - Q3: a weak feature that fires often</summary>
 
-**Key: d (ratio FILL_Q3_RATIO).** At strength 0.1 on 10% of tokens the crosscoder gave the planted feature no latent.
-On 40% of tokens, at the same strength, one latent takes it: ratio FILL_Q3_RATIO, held-out correlation FILL_Q3_CORR.
-Nothing about the feature's size changed; what changed is how much of the activations' energy it carries, the rate
-times the squared strength. That product is 0.004 here, the same as strength 0.2 on 10% of tokens, which the sweep
-found.
+**Key: d (held-out correlation FILL_Q3_CORR).** At strength 0.1 on 10% of tokens the crosscoder gave the planted
+feature no latent, and the best correlation was FILL_CORR_01. On 40% of tokens, at the same strength, one latent takes
+it, with a ratio of FILL_Q3_RATIO. The feature's size didn't change. What changed is how much of the activations' energy
+it carries, which goes as the rate times the squared strength: 0.004 here, the same as strength 0.2 on 10% of tokens,
+which the sweep found.
 
-*Mental model:* a crosscoder that leaves more than a quarter of the variance unexplained spends its latents where they
-buy the most reconstruction. A feature's claim on a latent grows with how often it fires as well as with how big it is.
+But this is a worse detector than the sweep's, which reached 0.99. On any single token a feature a tenth of the
+activation's size is still hard to tell from everything else, however often it fires.
 
-*If you chose a:* you read the sweep as a threshold on strength alone.
+*Mental model:* how often a feature fires and how big it is together decide whether it earns a latent. Its size alone
+decides how cleanly that latent can read it.
+
+*If you chose b:* you read the sweep as a threshold on strength alone. *If you chose e:* you had the trade-off right and
+assumed that found means found cleanly.
 </details>
 
 <details>
@@ -2512,8 +2520,8 @@ def planted_run(strength: float, rate: float) -> dict[str, float]:
 
 EDGES_Q1 = [0.125, 0.375, 0.625, 0.875]
 EDGES_Q2 = [0.6, 0.75, 0.9, 0.97]
-EDGES_Q3 = [0.55, 0.7, 0.85, 0.98]
-EDGES_Q5 = EDGES_Q3
+EDGES_Q3 = [0.05, 0.2, 0.6, 0.97]  # held-out correlation
+EDGES_Q5 = [0.55, 0.7, 0.85, 0.98]  # decoder-norm ratio
 Q4_EPS = 0.02
 
 if MAIN:
@@ -2526,7 +2534,7 @@ if MAIN:
     if RUN_REAL:
         q3_run = planted_run(0.1, 0.4)
         print("Q3: strength 0.1 on 40% of tokens: " + ", ".join(f"{k} {v:.3f}" for k, v in q3_run.items() if k != "latent"))
-        assert letter(q3_run["ratio"], EDGES_Q3) == quiz.questions["Q3"].key, "Q3 key has drifted"
+        assert letter(q3_run["held-out correlation"], EDGES_Q3) == quiz.questions["Q3"].key, "Q3 key has drifted"
         q4_fvu = {"L12": l1_report["fvu"]}
         for layer in (6, 18):
             layer_model, layer_report = train_real("l1", prepared[layer][0], prepared[layer][1])

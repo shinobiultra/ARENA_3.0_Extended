@@ -710,7 +710,7 @@ if MAIN:
 
 # %%
 
-STRENGTHS, INJECT_RATE = (0.0, 0.05, 0.1, 0.2, 0.5), 0.1
+STRENGTHS, INJECT_RATE = (0.0, 0.05, 0.1, 0.15, 0.2, 0.5), 0.1
 N_MATCH = 32768  # training tokens used to pick the latent
 
 
@@ -756,6 +756,8 @@ if MAIN:
                 injected_models[strength], injected_heldout[strength] = model, (inj_heldout, amp_heldout)
             row = {"strength": strength, "FVU": report["fvu"]}
             row |= calibrate(model, inj_train, amp_train.to(device), inj_heldout, amp_heldout.to(device))
+            live = alive_latents(report, n_heldout_tokens)
+            row["largest live ratio"] = decoder_norm_ratio(model).cpu()[live].max().item()  # needs no planted answer
             calibration.append(row)
             del inj_train
         calibration = pd.DataFrame(calibration).set_index("strength")
@@ -769,12 +771,12 @@ if MAIN:
 if MAIN:
     if RUN_REAL:
         chat_max = l1_ratio[l1_alive].max().item()
-        control_max = control_ratio[control_alive].max().item()
         strengths = calibration.index.to_numpy()
         fig, (ax_ratio, ax_corr) = plt.subplots(1, 2, figsize=(12, 4.2), constrained_layout=True)
         ax_ratio.plot(strengths, calibration["ratio"], "o-", color="#2a6f97", label="latent tracking the planted feature")
+        ax_ratio.plot(strengths, calibration["largest live ratio"], "s", mfc="none", ms=10, color="#1f3b4d",
+                      label="largest ratio of any live latent")
         ax_ratio.axhline(chat_max, color="#c1666b", ls="--", label=f"largest ratio, base vs chat ({chat_max:.2f})")
-        ax_ratio.axhline(control_max, color="#9aa5b1", ls="--", label=f"largest ratio, base vs base ({control_max:.2f})")
         ax_ratio.axhspan(0.9, 1.0, color="#f2e6c9", lw=0)
         ax_ratio.set(
             xlabel="planted strength (fraction of a typical activation's norm)",
@@ -971,8 +973,8 @@ def planted_run(strength: float, rate: float) -> dict[str, float]:
 
 EDGES_Q1 = [0.125, 0.375, 0.625, 0.875]
 EDGES_Q2 = [0.6, 0.75, 0.9, 0.97]
-EDGES_Q3 = [0.55, 0.7, 0.85, 0.98]
-EDGES_Q5 = EDGES_Q3
+EDGES_Q3 = [0.05, 0.2, 0.6, 0.97]  # held-out correlation
+EDGES_Q5 = [0.55, 0.7, 0.85, 0.98]  # decoder-norm ratio
 Q4_EPS = 0.02
 
 if MAIN:
@@ -985,7 +987,7 @@ if MAIN:
     if RUN_REAL:
         q3_run = planted_run(0.1, 0.4)
         print("Q3: strength 0.1 on 40% of tokens: " + ", ".join(f"{k} {v:.3f}" for k, v in q3_run.items() if k != "latent"))
-        assert letter(q3_run["ratio"], EDGES_Q3) == quiz.questions["Q3"].key, "Q3 key has drifted"
+        assert letter(q3_run["held-out correlation"], EDGES_Q3) == quiz.questions["Q3"].key, "Q3 key has drifted"
         q4_fvu = {"L12": l1_report["fvu"]}
         for layer in (6, 18):
             layer_model, layer_report = train_real("l1", prepared[layer][0], prepared[layer][1])
