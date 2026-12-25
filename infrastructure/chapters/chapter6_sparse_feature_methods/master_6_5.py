@@ -61,7 +61,7 @@ r'''
 
 r'''
 Qwen2.5-0.5B-Instruct is Qwen2.5-0.5B after chat tuning. Feed both the same 305k tokens, and at the middle layer their
-residual streams differ by FILL_DIFF_SHARE of an activation's norm. What did chat tuning put there: new features the
+residual streams differ by about 21% of an activation's norm. What did chat tuning put there: new features the
 base model doesn't have, or small nudges to features both models share?
 
 A **crosscoder** is built for that question. It is a sparse dictionary shared by two models: one set of latents reads
@@ -90,7 +90,9 @@ is the question model diffing exists to answer.
 
 **Prerequisites:** [6.1] SAE Variants.
 
-**Setup:** Part 4 needs a CUDA GPU with at least 16 GB for about 7 minutes (414 s for the whole notebook on an RTX 5090 Laptop, 9.1 GB peak). Parts 1 to 3 and the quiz's toy questions run on a CPU in a few minutes. The two Qwen models and the two datasets are public and need no token.
+**Setup:** Part 4 and quiz questions 3 to 5 need a CUDA GPU with at least 16 GB (12.0 GB peak). The whole notebook takes
+about 10 minutes on an RTX 5090 Laptop. Parts 1 to 3 and the quiz's toy questions run on a CPU in a few minutes. The two
+Qwen models and the two datasets are public and need no token.
 '''
 
 # ! CELL TYPE: markdown
@@ -1827,7 +1829,7 @@ r'''
 The sweep below plants the feature at strengths 0, 0.05, 0.1, 0.15, 0.2 and 0.5, trains one crosscoder for each (strength 0
 reuses the control you just trained, since nothing is added), and reads off the latent that tracks it. The training tokens get
 one on/off pattern and the held-out tokens another, so the held-out correlation is a fair test of the choice. It takes
-about FILL_SWEEP_MINUTES minutes.
+about 4 minutes.
 
 **Make a prediction first:** sketch the decoder-norm ratio of the chosen latent against the strength, from 0 to 0.5.
 Does it climb steadily from 0.5 toward 1 as the planted feature gets bigger, or does it do something else? At strength
@@ -1964,17 +1966,21 @@ r'''
 
 The ratio doesn't climb, it jumps. At strengths 0, 0.05 and 0.1 the latent that best tracks the planted amplitude has a
 ratio of 0.50 to 0.51, inside the control's range, and a held-out correlation of 0.00, 0.01 and 0.09: the crosscoder
-gave the planted feature no latent of its own and spread it over shared latents and the error. At 0.2 one latent takes
-it whole, with a ratio of 0.98 and a held-out correlation of 0.99, and at 0.5 the same. In between there is nothing: a
-feature is either missed, and then it looks exactly like "shared", or found at a ratio near 1.
+gave the planted feature no latent of its own. At 0.15 one latent takes it, with a ratio of 0.99 and a held-out
+correlation of 0.99, and it stays that way up to 0.5. Between 0.1 and 0.15 the crosscoder goes from blind to nearly
+perfect.
+
+A miss gives you no warning. At strength 0.1 the largest ratio of any live latent is 0.519, no higher than the 0.523 you
+get with nothing planted. Without the planted answer in hand you'd call the two models identical.
 
 At strength 0 the training correlation (0.02) is above the held-out one (0.00). That is what choosing the best of 8,192
 latents on the same tokens does, and why the choice is scored on other tokens.
 
-Now read the base-versus-chat result against this. Its most chat-leaning latent has a ratio of 0.549: nowhere near the
-0.98 that a planted feature of strength 0.2 or more gets, and just above the 0.51 to 0.52 of the misses. So chat tuning
-did not add a feature like this one (a single direction, on at one token in ten) with a fifth of an activation's norm or
-more. A feature half that size would have been invisible, and the ratios would not have warned you.
+Now read the base-versus-chat result against this. Its largest ratio is 0.549: a little above the misses, and nowhere
+near the 0.98 or more that a found feature gets. So the ratios show no sign of a chat-only feature like the planted one (a
+single direction, on at one token in ten) at 0.15 of an activation's norm or stronger. They can't rule out one at 0.1
+or weaker, because this crosscoder misses those. "Chat tuning added no features" is more than this experiment can say;
+"it added none this crosscoder could see, and here is what it can see" is what it supports.
 </details>
 
 ## Latent scaling
@@ -2157,7 +2163,22 @@ r'''
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-FILL_SCALING_READING
+Start with the planted latent, where you know the answer. The base model shows 0.18 of its direction, under the 0.5
+cut-off, so the verdict is chat-specific, which is right.
+
+The 40 most chat-leaning latents of the real pair have ratios of only 0.516 to 0.549, and most of them are not chat-only:
+in the median latent the base model shows 0.84 of the chat model's scale along the direction. But little of that comes
+from the latent's own base decoder (0.16). Other latents write most of it (0.53), so 27 of the 40 come out as
+decoupling, 4 as shared and 3 as shrinkage.
+
+How can a latent with two decoders of almost equal norm write so little of its chat direction into the base model? The
+two decoders point different ways: their median cosine is FILL_COS_LEAN for these latents, against FILL_COS_ALL over all
+live latents. The norm ratio compares lengths and says nothing about direction, so a ratio near 0.5 doesn't
+guarantee that the two models use the latent for the same thing.
+
+Six latents come out as chat-specific: the base model shows less than half of their direction. They are candidates to look at, not
+features proven to be new. Their ratios are near 0.5, so the base model has a decoder of similar size for the same latent,
+and the 0.5 cut-off is our choice.
 </details>
 
 ## Try it yourself
@@ -2192,7 +2213,11 @@ if MAIN:
 # ! TAGS: []
 
 r'''
-**Summary.** FILL_PART4_SUMMARY
+**Summary.** The base-versus-chat ratios stay between 0.37 and 0.55, almost as narrow as the base-against-base
+control, and no latent belongs to one model. The planted feature tells you how much that is worth: on at 10% of tokens,
+it is missed at 0.1 of an activation's norm and found, with a ratio of 0.99, at 0.15. So the crosscoder shows no sign of
+a chat-only feature it could have seen, and is silent about weaker ones. Latent scaling says most of the chat-leaning
+latents point along directions the base model also has, mostly written there by other latents.
 '''
 
 # ! CELL TYPE: markdown
@@ -2292,7 +2317,7 @@ is in:
 
 **From the lesson.** You planted a model-B-only feature in the base-against-base activations at strengths 0, 0.05, 0.1,
 0.15, 0.2 and 0.5, always on 10% of tokens. At strength 0.1 the latent that tracked it best had a decoder-norm ratio of
-FILL_RATIO_01 and a held-out correlation of FILL_CORR_01.
+0.51 and a held-out correlation of 0.09.
 
 **This question changes.** You plant it at strength 0.1 on 40% of tokens instead of 10%.
 
@@ -2309,7 +2334,7 @@ The **held-out correlation** of the latent that tracks the planted feature (chos
 
 ## Q4. The same crosscoder at three depths &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 3 points
 
-**From the lesson.** At layer 12 your base-versus-chat L1 crosscoder had a held-out FVU of FILL_L12_FVU.
+**From the lesson.** At layer 12 your base-versus-chat L1 crosscoder had a held-out FVU of 0.268.
 
 **This question changes.** You repeat the whole pipeline (activations, L1 crosscoder, held-out FVU) at layers 6 and 18.
 
@@ -2324,7 +2349,7 @@ with `=` between two layers whose FVU differs by 0.02 or less, for example `"L18
 ## Q5. Rarer and weaker &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 4 points
 
 **From the lesson.** At strength 0.2 on 10% of tokens, the planted feature got a latent with a decoder-norm ratio of
-FILL_RATIO_02 and a held-out correlation of FILL_CORR_02.
+0.985 and a held-out correlation of 0.995.
 
 **This question changes.** You plant it at strength 0.2 on 1% of tokens.
 
@@ -2414,9 +2439,9 @@ are scarce. That happens when there are fewer latents than features (try `n_late
 <details>
 <summary>Reveal - Q2: much more noise</summary>
 
-**Key: c (AUC FILL_Q2_AUC).** The noise now has 200 times the standard deviation, so each of the 12 dimensions carries
+**Key: c (AUC 0.830).** The noise now has 200 times the standard deviation, so each of the 12 dimensions carries
 noise about as large as a planted feature's amplitude. The B-only latent still carries signal, and its held-out AUC
-falls from 0.990 to FILL_Q2_AUC. The ownership read-out suffers too: only FILL_Q1_NOISE_ACC of the four planted features'
+falls from 0.990 to 0.830. The ownership read-out suffers too: only two of the four planted features'
 latents get the right owner at this noise (the key runs print it).
 
 *Mental model:* the AUC is limited by how much of the latent's amplitude is the planted feature rather than noise; the
@@ -2426,17 +2451,20 @@ behaviour label itself is computed from noisy activations, so even a perfect fea
 <details>
 <summary>Reveal - Q3: a weak feature that fires often</summary>
 
-**Key: d (held-out correlation FILL_Q3_CORR).** At strength 0.1 on 10% of tokens the crosscoder gave the planted
-feature no latent, and the best correlation was FILL_CORR_01. On 40% of tokens, at the same strength, one latent takes
-it, with a ratio of FILL_Q3_RATIO. The feature's size didn't change. What changed is how much of the activations' energy
+**Key: d (held-out correlation 0.914).** At strength 0.1 on 10% of tokens the crosscoder gave the planted
+feature no latent, and the best correlation was 0.09. On 40% of tokens, at the same strength, one latent takes
+it, with a ratio of 0.959. The feature's size didn't change. What changed is how much of the activations' energy
 it carries, which goes as the rate times the squared strength: 0.004 here, the same as strength 0.2 on 10% of tokens,
 which the sweep found.
 
 But this is a worse detector than the sweep's, which reached 0.99. On any single token a feature a tenth of the
 activation's size is still hard to tell from everything else, however often it fires.
 
-*Mental model:* how often a feature fires and how big it is together decide whether it earns a latent. Its size alone
-decides how cleanly that latent can read it.
+This run sits close to the step, so another planted direction or training seed moves both numbers. The interval is wide for
+that reason.
+
+*Mental model:* how often a feature fires and how big it is together decide whether it earns a latent. A small feature's
+latent stays noisier than a big one's.
 
 *If you chose b:* you read the sweep as a threshold on strength alone. *If you chose e:* you had the trade-off right and
 assumed that found means found cleanly.
@@ -2445,7 +2473,7 @@ assumed that found means found cleanly.
 <details>
 <summary>Reveal - Q4: the same crosscoder at three depths</summary>
 
-**Key: L6 < L18 = L12.** The held-out FVU is FILL_FVU_L6 at layer 6, FILL_L12_FVU at layer 12 and FILL_FVU_L18 at layer 18.
+**Key: L6 < L18 = L12.** The held-out FVU is 0.219 at layer 6, 0.268 at layer 12 and 0.260 at layer 18.
 Layers 12 and 18 are within the 0.02 tolerance, and layer 6 is clearly easier to reconstruct. The same 8,192 latents and
 the same penalty fit the earlier layer better.
 
@@ -2456,9 +2484,9 @@ reconstruct than the middle here.
 <details>
 <summary>Reveal - Q5: rarer and weaker</summary>
 
-**Key: a (ratio FILL_Q5_RATIO).** Strength 0.2 on 10% of tokens got a latent with a ratio of FILL_RATIO_02. On 1% of
-tokens the same feature gets none: the best-tracking latent has a ratio of FILL_Q5_RATIO, inside the control's range,
-and a held-out correlation of FILL_Q5_CORR. Rate times squared strength is 0.0004, below the 0.001 of strength 0.1 on
+**Key: a (ratio 0.508).** Strength 0.2 on 10% of tokens got a latent with a ratio of 0.985. On 1% of
+tokens the same feature gets none: the best-tracking latent has a ratio of 0.508, inside the control's range,
+and a held-out correlation of 0.08. Rate times squared strength is 0.0004, below the 0.001 of strength 0.1 on
 10%, which the sweep missed. The figure below puts every planted run on that one axis.
 
 *Mental model:* the same as Q3, run the other way. A rare chat feature has to be correspondingly stronger before a
@@ -2586,7 +2614,7 @@ r'''
 
 Left: the decoder-norm ratio of the latent that tracks each planted feature, against rate times squared strength on a
 log axis. The lesson's sweep (blue, strength 0 left out) and the two quiz runs fall on one step: below about 0.001 the
-feature gets no latent and the ratio sits near 0.5, from 0.004 up it gets one near 1. The dashed line is the largest
+feature gets no latent and the ratio sits near 0.5, from about 0.002 up it gets one near 1. The dashed line is the largest
 ratio any base-versus-chat latent reaches. The product is a rough guide rather than a law: try a strong, rare feature
 such as strength 0.3 on 1% of tokens and see where it lands. Right: the held-out FVU of the base-versus-chat crosscoder at layers 6, 12
 and 18, which is what the Q4 ranking asked about.
@@ -2639,7 +2667,7 @@ what happens, including if nothing does.
 - **The planted feature is an easy kind of difference.** It is one random direction, nearly orthogonal to everything the
   base model writes, switched on at a fixed rate. A feature chat tuning adds may lie along directions the base model
   already uses, or fire on tokens that are rare in this data, and the calibration says nothing about those. It also
-  uses one direction and one seed per strength.
+  uses one direction and one seed per strength, so take the step as "between 0.1 and 0.15 here", not as a constant.
 - **Same tokens, no generation.** We compare the models on text we fed them, not on text they write, and chat tuning may
   mostly show up in what a model writes.
 - **Not the papers' model.** The papers study Gemma 2 2B base and chat with much larger crosscoders and billions of tokens.
