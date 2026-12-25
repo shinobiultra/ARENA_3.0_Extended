@@ -721,8 +721,8 @@ only model B has gets $\rho \approx 1$. The ratio needs no behaviour data and no
 first thing people compute on a crosscoder.
 
 **Make a prediction first:** our toy has one A-only, one B-only and two shared features, and six latents to spend on
-them. What will the six ratios look like: four values near 0, 0.5 and 1, plus two more? What do you expect the two
-spare latents to do?
+them. What will the six ratios look like: four values near 0, 0.5 and 1, plus two more? What do you expect the
+crosscoder to do with the two latents it doesn't need?
 '''
 
 # ! CELL TYPE: markdown
@@ -803,10 +803,9 @@ r'''
 
 The six ratios are 0.40, 0.00, 1.00, 0.43, 0.59 and 0.50. Latent 1 is the A-only feature (ratio 0.00) and latent 2 is
 the B-only feature (ratio 1.00): each model-specific feature got a latent whose decoder is silent in the other model.
-The four other latents all sit between 0.4 and 0.6. Two of them (3 and 5) track the two shared features; the two spare
-ones (0 and 4) come out as shared too, so spare capacity didn't invent any model-specific latents. The shared latents
-aren't exactly 0.5 because model B's copy of each shared direction is slightly jittered, so its decoder norm differs a
-little from model A's.
+The four other latents all sit between 0.4 and 0.6, which reads as "shared". But there are only two shared features. The
+ratio says how a latent divides its decoder norm between the models. It doesn't say what the latent stands for, or
+whether it does anything at all. For that you have to look at when each latent fires, which is the next exercise.
 </details>
 '''
 
@@ -912,11 +911,60 @@ if MAIN:
 
 r'''
 We pick each planted feature's latent on the training examples and then check the pick on held-out ones, so the
-correlation we report isn't flattered by the choice. Each planted feature has one latent that tracks it, and the
-decoder-norm ratio of that latent names the right owner without ever seeing the planted labels.
+correlation we report isn't flattered by the choice. The latent matched to each planted feature tracks it almost
+perfectly, and its decoder-norm ratio names the right owner without ever seeing the planted labels.
 
-The picture below shows all six latents at once: their ratios as bars, coloured by which planted feature they track
-(grey if none).
+That accounts for four of the six latents. What are the other two for? The cell below looks at each of them on held-out
+examples: how often it fires, which planted feature it tracks best, and how much worse the reconstruction gets if you
+take it out. **Guess first:** are they unused, noise, or something else?
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+if MAIN:
+    with t.no_grad():
+        _, toy_reconstruction = toy_model(x_heldout)
+    full_mse = (toy_reconstruction - x_heldout).pow(2).mean().item()
+    truth_heldout = pair.true_latents[pair.heldout_idx]
+    print(f"held-out MSE with all six latents: {full_mse:.5f}")
+    for latent in sorted(set(range(6)) - set(matched.tolist())):
+        fires = (z_heldout[:, latent] > 0).float().mean().item()
+        if fires == 0:
+            print(f"latent {latent}: never fires")
+            continue
+        tracked = paired_correlation(z_heldout, truth_heldout, t.full((4,), latent))
+        best = int(tracked.argmax())
+        twin = int(matched[best])
+        cosine = F.cosine_similarity(toy_model.decoder[:, latent], toy_model.decoder[:, twin], dim=-1).min().item()
+        without = toy_reconstruction - z_heldout[:, latent, None, None] * toy_model.decoder[:, latent].detach()
+        print(
+            f"latent {latent}: fires on {fires:.0%} of examples, |correlation| {tracked[best]:.4f} with '{feature_names[best]}', "
+            f"decoder cosine {cosine:.3f} with latent {twin}; MSE without it {(without - x_heldout).pow(2).mean():.5f}"
+        )
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Help - how should I interpret this?</summary>
+
+Latent 0 really is unused: it never fires, and its ratio of 0.40 describes nothing. Latent 4 is anything but spare. It
+tracks the shared topic with a correlation of 0.9994, on the same examples and in the same direction as latent 3 (cosine
+0.999), and without it the reconstruction error rises from 0.00017 to 0.0101, about 60 times. The crosscoder has split one feature
+over two latents, and each writes part of it.
+
+This is **feature splitting** in its simplest form, a duplicate. The loss allows it: the penalty adds up amplitude times
+decoder norm, so writing a direction with two latents that share the amplitude costs exactly as much as writing it with
+one. Two consequences for reading a real crosscoder: the number of latents isn't the number of features, and removing
+"the" latent for a feature may leave a copy behind.
+</details>
+
+The picture below shows all six latents at once: their ratios as bars, coloured by the planted feature each one was
+matched to (grey if it wasn't the best match for any).
 '''
 
 # ! CELL TYPE: code
@@ -1325,7 +1373,7 @@ control has to be measured, not assumed to be zero.
 
 ## Try it yourself
 
-Change one thing at a time and re-run the cell below: the sparsity penalty `l1_coef`, the number of latents, the seed
+Change one thing at a time and re-run the cell below: the sparsity penalty `try_l1`, the number of latents, the seed
 and the noise. Which of the three results (the ratios, the AUC, the drop under removal) is the first to break?
 '''
 
@@ -1356,6 +1404,10 @@ if MAIN:
         [round(try_ratio[j].item(), 2) for j in try_matched.tolist()],
     )
     print(f"lowest held-out |correlation| of a matched latent {try_corr.min():.3f}, B-only latent held-out AUC {try_auc:.3f}")
+    try_high = try_pair.labels[try_pair.heldout_idx]
+    try_removed = remove_latent(try_rec, try_z[:, try_latent], try_model.decoder[:, try_latent].detach())
+    before, after = (behaviour_difference(x, try_pair.readout)[try_high].mean().item() for x in (try_rec, try_removed))
+    print(f"mean behaviour difference {before:.3f}, after removing the B-only latent {after:.3f} ({1 - after / before:.0%} removed)")
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -2434,23 +2486,35 @@ r'''
 <summary>Reveal - Q1: four latents for four features</summary>
 
 **Key: e (1.00).** With four latents for four features, every planted feature gets its own latent, and the ratios read
-off the right owner for all four. The six-latent toy already had spare latents it didn't need, and the planted features
-are few, clean and nearly orthogonal, so nothing has to share.
+off the right owner for all four. The features are few, clean and nearly orthogonal.
 
-*If you chose c or d:* you expected the crosscoder to merge a model-specific feature into a shared latent when latents
-are scarce. That happens when there are fewer latents than features (try `n_latents=3`), not at exactly enough.
+That isn't a guarantee. The key runs repeat this with ten initialisation seeds: nine reach 1.00 and seed 3 stops at
+0.50. In that run two of the four latents never fire, and one latent serves both exclusive features: it tracks model B's
+feature with a correlation of 0.97, yet its ratio is 0.62, "shared". Six latents gave the crosscoder room to waste one on nothing and another on a duplicate, as you saw in Part 2.
+
+*If you chose c or d:* you expected a model-specific feature to be merged into a shared latent when latents are scarce.
+That does happen, for some seeds here and with fewer latents than features (try `n_latents=3`).
 </details>
 
 <details>
 <summary>Reveal - Q2: much more noise</summary>
 
-**Key: c (AUC 0.830).** The noise now has 200 times the standard deviation, so each of the 12 dimensions carries
-noise about as large as a planted feature's amplitude. The B-only latent still carries signal, and its held-out AUC
-falls from 0.990 to 0.830. The ownership read-out suffers too: only two of the four planted features'
-latents get the right owner at this noise (the key runs print it).
+**Key: c (AUC 0.830).** The noise now has 200 times the standard deviation, about as large in each of the 12 dimensions as
+a planted feature's amplitude. The held-out AUC falls from 0.990 to 0.830.
 
-*Mental model:* the AUC is limited by how much of the latent's amplitude is the planted feature rather than noise; the
-behaviour label itself is computed from noisy activations, so even a perfect feature detector couldn't reach 1.
+An AUC of 0.830 sounds as if the crosscoder still found model B's feature. It didn't. The A-only and the B-only feature
+are both matched to the *same* latent, whose correlation with B's amplitude is only 0.54 and whose ratio of 0.72 reads as "shared".
+Even the true planted amplitude of B's feature, known exactly, would only score 0.727. So where does 0.830 come from?
+
+From the noise. The label is computed from the noisy activations, so at this noise level most of the behaviour difference *is* noise along
+the readout: that noise alone predicts the label with an AUC of 0.901. The latent reads the same noisy activations, so it
+picks some of that up and beats the true feature at predicting the label.
+
+*Mental model:* predicting a behaviour and recovering a feature are two different results. A latent can do the first by
+reading whatever the label was computed from, noise included. To claim the second you need the correlation with the
+feature, or an intervention.
+
+*If you chose a or b:* you may have expected the prediction to fail along with the recovery.
 </details>
 
 <details>
@@ -2504,7 +2568,7 @@ feature's.
 ## What this quiz tested
 
 - **Q1** checks that you can read an owner off a decoder-norm ratio when there's no spare latent.
-- **Q2** asks how much behaviour prediction survives noise that swamps the planted features.
+- **Q2** separates predicting a behaviour from recovering the feature behind it.
 - **Q3** asks whether a feature too weak to be found can be found when it fires four times as often.
 - **Q4** asks how hard the residual stream is to reconstruct at different depths.
 - **Q5** asks the same in reverse: a strength the lesson found easily, on ten times fewer tokens.
@@ -2522,24 +2586,31 @@ def letter(value: float, edges: list[float]) -> str:
     return "abcde"[sum(value >= edge for edge in edges)]
 
 
-def toy_run(n_latents: int = 6, noise_std: float = 0.005) -> dict[str, float]:
-    """One toy run: ownership accuracy from the decoder norms and the B-only latent's held-out AUC."""
+def toy_run(n_latents: int = 6, noise_std: float = 0.005, seed: int = 0) -> dict[str, float]:
+    """One toy run: ownership accuracy from the decoder norms, and what the B-only latent predicts and tracks."""
     quiz_pair = make_planted_pair(noise_std=noise_std)
-    quiz_x = quiz_pair.activations
-    quiz_model = Crosscoder(d_model=12, n_latents=n_latents, seed=0)
-    train_crosscoder(quiz_model, quiz_x[quiz_pair.train_idx], l1_coef=0.05, steps=1500, lr=3e-3)
+    train_idx, heldout_idx, labels = quiz_pair.train_idx, quiz_pair.heldout_idx, quiz_pair.labels
+    quiz_model = Crosscoder(d_model=12, n_latents=n_latents, seed=seed)
+    train_crosscoder(quiz_model, quiz_pair.activations[train_idx], l1_coef=0.05, steps=1500, lr=3e-3)
     with t.no_grad():
-        quiz_z_train, _ = quiz_model(quiz_x[quiz_pair.train_idx])
-        quiz_z, _ = quiz_model(quiz_x[quiz_pair.heldout_idx])
-    quiz_matched, _ = match_planted_features(quiz_z_train, quiz_pair.true_latents[quiz_pair.train_idx])
+        z, _ = quiz_model(quiz_pair.activations)
+    quiz_matched, _ = match_planted_features(z[train_idx], quiz_pair.true_latents[train_idx])
     quiz_owners = ownership(decoder_norm_ratio(quiz_model))
-    accuracy = sum(quiz_owners[j] == o for j, o in zip(quiz_matched.tolist(), quiz_pair.owners)) / 4
-    b_latent = int(quiz_matched[3])
-    auc = utils.oriented_auc(
-        quiz_z_train[:, b_latent], quiz_pair.labels[quiz_pair.train_idx],
-        quiz_z[:, b_latent], quiz_pair.labels[quiz_pair.heldout_idx],
-    )
-    return {"ownership accuracy": accuracy, "auc": auc}
+    b_latent, b_amplitude = int(quiz_matched[3]), quiz_pair.true_latents[:, 3]
+    # what the readout sees of the noise alone: the behaviour difference minus the one the planted features cause
+    clean = t.einsum("nf,mfd->nmd", quiz_pair.true_latents, quiz_pair.decoders)
+    noise = quiz_pair.deltas - behaviour_difference(clean, quiz_pair.readout)
+    auc = lambda score: utils.oriented_auc(score[train_idx], labels[train_idx], score[heldout_idx], labels[heldout_idx])  # noqa: E731
+    return {
+        "latents that never fire": int((z == 0).all(0).sum()),
+        "ownership accuracy": sum(quiz_owners[j] == o for j, o in zip(quiz_matched.tolist(), quiz_pair.owners)) / 4,
+        "auc": auc(z[:, b_latent]),
+        "latents of A-only and B-only": quiz_matched[2:].tolist(),
+        "ratio of the B-only latent": decoder_norm_ratio(quiz_model)[b_latent].item(),
+        "correlation with B amplitude": t.corrcoef(t.stack([z[heldout_idx, b_latent], b_amplitude[heldout_idx]]))[0, 1].item(),
+        "auc of B amplitude": auc(b_amplitude),
+        "auc of noise": auc(noise),
+    }
 
 
 def planted_run(strength: float, rate: float) -> dict[str, float]:
@@ -2566,7 +2637,11 @@ if MAIN:
     q1_run = toy_run(n_latents=4)
     q2_run = toy_run(noise_std=1.0)
     print(f"Q1: four latents: ownership accuracy {q1_run['ownership accuracy']:.2f}")
+    print("    the same for seeds 0 to 9:", [toy_run(n_latents=4, seed=s)["ownership accuracy"] for s in range(10)])
+    seed_3 = toy_run(n_latents=4, seed=3)
+    print("    seed 3:", {k: round(v, 3) if isinstance(v, float) else v for k, v in seed_3.items()})
     print(f"Q2: noise 1.0: B-only latent held-out AUC {q2_run['auc']:.3f}, ownership accuracy {q2_run['ownership accuracy']:.2f}")
+    print("   ", {k: round(v, 3) if isinstance(v, float) else v for k, v in q2_run.items() if k not in ("auc", "ownership accuracy")})
     assert letter(q1_run["ownership accuracy"], EDGES_Q1) == quiz.questions["Q1"].key, "Q1 key has drifted"
     assert letter(q2_run["auc"], EDGES_Q2) == quiz.questions["Q2"].key, "Q2 key has drifted"
     if RUN_REAL:
@@ -2581,7 +2656,8 @@ if MAIN:
         gc.collect(), t.cuda.empty_cache()
         for name, fvu in q4_fvu.items():
             print(f"Q4: {name}: held-out FVU {fvu:.4f}")
-        assert Ranking.from_values(q4_fvu, eps=Q4_EPS).key_text == quiz.questions["Q4"].key_text, "Q4 key has drifted"
+        q4_measured = Ranking.from_values(q4_fvu, eps=Q4_EPS)  # graded, not compared as text: "A = B" and "B = A" are the same
+        assert q4_measured.grade(quiz.questions["Q4"].key_text)[0] == q4_measured.out_of, "Q4 key has drifted"
         q5_run = planted_run(0.2, 0.01)
         print("Q5: strength 0.2 on 1% of tokens: " + ", ".join(f"{k} {v:.3f}" for k, v in q5_run.items() if k != "latent"))
         assert letter(q5_run["ratio"], EDGES_Q5) == quiz.questions["Q5"].key, "Q5 key has drifted"

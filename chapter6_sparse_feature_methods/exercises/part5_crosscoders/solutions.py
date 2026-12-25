@@ -325,6 +325,29 @@ if MAIN:
 # %%
 
 if MAIN:
+    with t.no_grad():
+        _, toy_reconstruction = toy_model(x_heldout)
+    full_mse = (toy_reconstruction - x_heldout).pow(2).mean().item()
+    truth_heldout = pair.true_latents[pair.heldout_idx]
+    print(f"held-out MSE with all six latents: {full_mse:.5f}")
+    for latent in sorted(set(range(6)) - set(matched.tolist())):
+        fires = (z_heldout[:, latent] > 0).float().mean().item()
+        if fires == 0:
+            print(f"latent {latent}: never fires")
+            continue
+        tracked = paired_correlation(z_heldout, truth_heldout, t.full((4,), latent))
+        best = int(tracked.argmax())
+        twin = int(matched[best])
+        cosine = F.cosine_similarity(toy_model.decoder[:, latent], toy_model.decoder[:, twin], dim=-1).min().item()
+        without = toy_reconstruction - z_heldout[:, latent, None, None] * toy_model.decoder[:, latent].detach()
+        print(
+            f"latent {latent}: fires on {fires:.0%} of examples, |correlation| {tracked[best]:.4f} with '{feature_names[best]}', "
+            f"decoder cosine {cosine:.3f} with latent {twin}; MSE without it {(without - x_heldout).pow(2).mean():.5f}"
+        )
+
+# %%
+
+if MAIN:
     fig, ax = plt.subplots(figsize=(7.5, 3.8))
     colours = ["#9aa5b1"] * 6
     palette = ["#2a6f97", "#61a5c2", "#c1666b", "#e0a458"]
@@ -507,6 +530,10 @@ if MAIN:
         [round(try_ratio[j].item(), 2) for j in try_matched.tolist()],
     )
     print(f"lowest held-out |correlation| of a matched latent {try_corr.min():.3f}, B-only latent held-out AUC {try_auc:.3f}")
+    try_high = try_pair.labels[try_pair.heldout_idx]
+    try_removed = remove_latent(try_rec, try_z[:, try_latent], try_model.decoder[:, try_latent].detach())
+    before, after = (behaviour_difference(x, try_pair.readout)[try_high].mean().item() for x in (try_rec, try_removed))
+    print(f"mean behaviour difference {before:.3f}, after removing the B-only latent {after:.3f} ({1 - after / before:.0%} removed)")
 
 # %%
 
@@ -942,24 +969,30 @@ def letter(value: float, edges: list[float]) -> str:
     return "abcde"[sum(value >= edge for edge in edges)]
 
 
-def toy_run(n_latents: int = 6, noise_std: float = 0.005) -> dict[str, float]:
-    """One toy run: ownership accuracy from the decoder norms and the B-only latent's held-out AUC."""
+def toy_run(n_latents: int = 6, noise_std: float = 0.005, seed: int = 0) -> dict[str, float]:
+    """One toy run: ownership accuracy from the decoder norms, and what the B-only latent predicts and tracks."""
     quiz_pair = make_planted_pair(noise_std=noise_std)
-    quiz_x = quiz_pair.activations
-    quiz_model = Crosscoder(d_model=12, n_latents=n_latents, seed=0)
-    train_crosscoder(quiz_model, quiz_x[quiz_pair.train_idx], l1_coef=0.05, steps=1500, lr=3e-3)
+    train_idx, heldout_idx, labels = quiz_pair.train_idx, quiz_pair.heldout_idx, quiz_pair.labels
+    quiz_model = Crosscoder(d_model=12, n_latents=n_latents, seed=seed)
+    train_crosscoder(quiz_model, quiz_pair.activations[train_idx], l1_coef=0.05, steps=1500, lr=3e-3)
     with t.no_grad():
-        quiz_z_train, _ = quiz_model(quiz_x[quiz_pair.train_idx])
-        quiz_z, _ = quiz_model(quiz_x[quiz_pair.heldout_idx])
-    quiz_matched, _ = match_planted_features(quiz_z_train, quiz_pair.true_latents[quiz_pair.train_idx])
+        z, _ = quiz_model(quiz_pair.activations)
+    quiz_matched, _ = match_planted_features(z[train_idx], quiz_pair.true_latents[train_idx])
     quiz_owners = ownership(decoder_norm_ratio(quiz_model))
-    accuracy = sum(quiz_owners[j] == o for j, o in zip(quiz_matched.tolist(), quiz_pair.owners)) / 4
-    b_latent = int(quiz_matched[3])
-    auc = utils.oriented_auc(
-        quiz_z_train[:, b_latent], quiz_pair.labels[quiz_pair.train_idx],
-        quiz_z[:, b_latent], quiz_pair.labels[quiz_pair.heldout_idx],
-    )
-    return {"ownership accuracy": accuracy, "auc": auc}
+    b_latent, b_amplitude = int(quiz_matched[3]), quiz_pair.true_latents[:, 3]
+    # what the readout sees of the noise alone: the behaviour difference minus the one the planted features cause
+    clean = t.einsum("nf,mfd->nmd", quiz_pair.true_latents, quiz_pair.decoders)
+    noise = quiz_pair.deltas - behaviour_difference(clean, quiz_pair.readout)
+    auc = lambda score: utils.oriented_auc(score[train_idx], labels[train_idx], score[heldout_idx], labels[heldout_idx])  # noqa: E731
+    return {
+        "ownership accuracy": sum(quiz_owners[j] == o for j, o in zip(quiz_matched.tolist(), quiz_pair.owners)) / 4,
+        "auc": auc(z[:, b_latent]),
+        "latents of A-only and B-only": quiz_matched[2:].tolist(),
+        "ratio of the B-only latent": decoder_norm_ratio(quiz_model)[b_latent].item(),
+        "correlation with B amplitude": t.corrcoef(t.stack([z[heldout_idx, b_latent], b_amplitude[heldout_idx]]))[0, 1].item(),
+        "auc of B amplitude": auc(b_amplitude),
+        "auc of noise": auc(noise),
+    }
 
 
 def planted_run(strength: float, rate: float) -> dict[str, float]:
@@ -986,7 +1019,9 @@ if MAIN:
     q1_run = toy_run(n_latents=4)
     q2_run = toy_run(noise_std=1.0)
     print(f"Q1: four latents: ownership accuracy {q1_run['ownership accuracy']:.2f}")
+    print("    the same for seeds 0 to 9:", [toy_run(n_latents=4, seed=s)["ownership accuracy"] for s in range(10)])
     print(f"Q2: noise 1.0: B-only latent held-out AUC {q2_run['auc']:.3f}, ownership accuracy {q2_run['ownership accuracy']:.2f}")
+    print("   ", {k: round(v, 3) if isinstance(v, float) else v for k, v in q2_run.items() if k not in ("auc", "ownership accuracy")})
     assert letter(q1_run["ownership accuracy"], EDGES_Q1) == quiz.questions["Q1"].key, "Q1 key has drifted"
     assert letter(q2_run["auc"], EDGES_Q2) == quiz.questions["Q2"].key, "Q2 key has drifted"
     if RUN_REAL:
@@ -1001,7 +1036,8 @@ if MAIN:
         gc.collect(), t.cuda.empty_cache()
         for name, fvu in q4_fvu.items():
             print(f"Q4: {name}: held-out FVU {fvu:.4f}")
-        assert Ranking.from_values(q4_fvu, eps=Q4_EPS).key_text == quiz.questions["Q4"].key_text, "Q4 key has drifted"
+        q4_measured = Ranking.from_values(q4_fvu, eps=Q4_EPS)  # graded, not compared as text: "A = B" and "B = A" are the same
+        assert q4_measured.grade(quiz.questions["Q4"].key_text)[0] == q4_measured.out_of, "Q4 key has drifted"
         q5_run = planted_run(0.2, 0.01)
         print("Q5: strength 0.2 on 1% of tokens: " + ", ".join(f"{k} {v:.3f}" for k, v in q5_run.items() if k != "latent"))
         assert letter(q5_run["ratio"], EDGES_Q5) == quiz.questions["Q5"].key, "Q5 key has drifted"
