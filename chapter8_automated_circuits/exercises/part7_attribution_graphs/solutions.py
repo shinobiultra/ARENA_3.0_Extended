@@ -613,9 +613,11 @@ if MAIN:
             print(f"\n{name}: {len(res['keys'])} supernodes")
             print(f"  r(predicted, measured): attention free {r_free:+.2f}, frozen {r_frozen:+.2f}, "
                   f"shift {r_frozen - r_free:+.2f} [{lo:+.2f}, {hi:+.2f}]")
-            print(f"  slope: free {slope(res['predicted'], res['free']):.2f}, frozen "
-                  f"{slope(res['predicted'], res['frozen']):.2f}    r without feature-to-feature edges: free "
-                  f"{pearson(res['direct'], res['free']):+.2f}, frozen {pearson(res['direct'], res['frozen']):+.2f}")
+            miss = {k: float((res[k] - res["predicted"]).abs().mean()) for k in ["free", "frozen"]}
+            print(f"  mean |measured - predicted|: free {miss['free']:.3f}, frozen {miss['frozen']:.3f}    "
+                  f"slope: free {slope(res['predicted'], res['free']):.2f}, frozen {slope(res['predicted'], res['frozen']):.2f}")
+            print(f"  without feature-to-feature edges: r free {pearson(res['direct'], res['free']):+.2f}, "
+                  f"frozen {pearson(res['direct'], res['frozen']):+.2f}")
             print(f"  {'biggest changes':<26}{'predicted':>10}{'free':>8}{'frozen':>8}")
             for i in (res["frozen"] - res["free"]).abs().argsort(descending=True)[:5].tolist():
                 layer, pos = res["keys"][i]
@@ -632,7 +634,7 @@ if MAIN:
         for noun, century, year in [("war", 17, 32), ("plan", 16, 45), ("siege", 18, 56), ("conflict", 17, 62), ("trip", 18, 34)]:
             text = f"The {noun} lasted from the year {century}{year} to the year {century}"
             prompts[f"{noun} {century}{year}"] = ("greater-than", text, lambda logits, yy=year: greater_than_metric(logits, yy))
-        for city, coin in [("Tokyo", " yen"), ("London", " pound"), ("Moscow", " rub"), ("Berlin", " euro"), ("Beijing", " yuan")]:
+        for city, coin in [("Tokyo", " yen"), ("London", " pound"), ("Moscow", " rub"), ("Beijing", " yuan"), ("Berlin", " euro"), ("Paris", " euro")]:
             text = f"Fact: the currency used in the country whose capital is {city} is the"
             prompts[city] = ("currency", text, logit_diff_metric(coin, " dollar"))
         shifts = {"greater-than": {}, "currency": {}}

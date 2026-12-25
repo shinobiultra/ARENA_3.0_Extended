@@ -971,6 +971,20 @@ them, and the graph would claim the features explain more than they do.
 # ! TAGS: []
 
 r'''
+## Summary of 2️⃣
+
+- A replacement model swaps each MLP for its transcoder plus a fixed error, and freezes attention patterns and LayerNorm
+  scales. That makes every path between features linear, so one gradient per node gives the whole graph.
+- Influence follows credit along every path, not only direct edges. 539 of 7104 features cover 80% of it here.
+- A fifth of the credit lands on error nodes: the part of the MLPs that the features don't explain.
+- Every number in the graph describes the replacement model. Part 3 asks what it says about GPT-2.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
 # 3️⃣ Do paths predict interventions?
 '''
 
@@ -1383,7 +1397,16 @@ r'''
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-READ_LADDER
+Against random features from the layer, supernodes look 30 times stronger on greater-than and 17 times on Tokyo. Put the
+control at the same site and that falls to 6 or 7 times. Let it push equally hard and it falls to 1.5 on greater-than,
+with an interval of 0.9 to 2.4 that includes 1 (no advantage), and to 2.1 on Tokyo, 1.4 to 2.9.
+
+So most of the headline number was the size of the push. That isn't worthless: finding the features that push hardest is
+part of what influence is for. But "30 times more than random" doesn't show that the graph found the right *directions*.
+Only the last bar can, and it does so modestly, on one prompt out of two.
+
+A few supernodes aren't in the bars, because the graph kept so much of their site that too few features were left to
+match, ` Tokyo` at layer 0 among them. And nothing here says whether the graph's *numbers* are right. That's next.
 </details>
 '''
 
@@ -1475,7 +1498,8 @@ if MAIN:
 # ! TAGS: []
 
 r'''
-Correlation can't see size: predictions ten times too large still give r = 1. That's why the table also prints `slope`.
+Correlation can't see size: predictions ten times too large still give r = 1. So the table also prints `slope` and the mean
+distance between prediction and measurement.
 
 **Make a prediction first:** on which of the two prompts will freezing attention bring GPT-2 closer to the graph: both,
 neither, or only one? If only one, which?
@@ -1509,9 +1533,11 @@ if MAIN:
             print(f"\n{name}: {len(res['keys'])} supernodes")
             print(f"  r(predicted, measured): attention free {r_free:+.2f}, frozen {r_frozen:+.2f}, "
                   f"shift {r_frozen - r_free:+.2f} [{lo:+.2f}, {hi:+.2f}]")
-            print(f"  slope: free {slope(res['predicted'], res['free']):.2f}, frozen "
-                  f"{slope(res['predicted'], res['frozen']):.2f}    r without feature-to-feature edges: free "
-                  f"{pearson(res['direct'], res['free']):+.2f}, frozen {pearson(res['direct'], res['frozen']):+.2f}")
+            miss = {k: float((res[k] - res["predicted"]).abs().mean()) for k in ["free", "frozen"]}
+            print(f"  mean |measured - predicted|: free {miss['free']:.3f}, frozen {miss['frozen']:.3f}    "
+                  f"slope: free {slope(res['predicted'], res['free']):.2f}, frozen {slope(res['predicted'], res['frozen']):.2f}")
+            print(f"  without feature-to-feature edges: r free {pearson(res['direct'], res['free']):+.2f}, "
+                  f"frozen {pearson(res['direct'], res['frozen']):+.2f}")
             print(f"  {'biggest changes':<26}{'predicted':>10}{'free':>8}{'frozen':>8}")
             for i in (res["frozen"] - res["free"]).abs().argsort(descending=True)[:5].tolist():
                 layer, pos = res["keys"][i]
@@ -1549,7 +1575,23 @@ r'''
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-READ_SIGNATURE
+Each row is a supernode. The diamond is the graph's prediction, the circle is GPT-2 as it is, and the arrow shows where
+the effect goes when attention is frozen. Only one prompt does what the graph's assumptions suggest.
+
+**On Tokyo, the arrows fly towards the diamonds.** The correlation rises from 0.29 to 0.75, the interval for the shift
+excludes 0, and the average miss shrinks. Look at layer 0 on ` is` in the table: the graph says removing it does almost
+nothing (+0.13), and GPT-2 loses 1.38. Freeze attention and the loss is gone (+0.66). That effect ran through where later
+heads look, which the graph has no edge for. The order is now about right, but the size isn't: the slope of 0.26 says
+GPT-2 reacts about a quarter as strongly as predicted.
+
+**On greater-than, they fly away.** The layer-0 features on the last ` 17` were predicted at −2.73 and measured at −0.72:
+too small, but the right sign. Freeze attention, and the effect jumps to **+2.19**, on the far side of zero. The
+correlation falls from 0.54 to −0.04 and the average miss grows. The interval for the shift just reaches 0, because a
+handful of supernodes carry it.
+
+Now the control: drop the feature-to-feature edges and predict from direct edges alone. With attention frozen, that does
+*better* on both prompts (0.34 against −0.04, and 0.84 against 0.75). The edges between features are the reason to draw a
+graph at all, and here they made its predictions worse.
 </details>
 '''
 
@@ -1561,7 +1603,7 @@ r'''
 ## Two prompts, or two tasks?
 
 Two prompts can always disagree by accident, and one interval above only just reaches 0. The fix is more prompts, not
-more decimals. Here are five prompts for each task, each with its own graph.
+more decimals. Here are five greater-than prompts and six currency prompts, each with its own graph.
 '''
 
 # ! CELL TYPE: code
@@ -1574,7 +1616,7 @@ if MAIN:
         for noun, century, year in [("war", 17, 32), ("plan", 16, 45), ("siege", 18, 56), ("conflict", 17, 62), ("trip", 18, 34)]:
             text = f"The {noun} lasted from the year {century}{year} to the year {century}"
             prompts[f"{noun} {century}{year}"] = ("greater-than", text, lambda logits, yy=year: greater_than_metric(logits, yy))
-        for city, coin in [("Tokyo", " yen"), ("London", " pound"), ("Moscow", " rub"), ("Berlin", " euro"), ("Beijing", " yuan")]:
+        for city, coin in [("Tokyo", " yen"), ("London", " pound"), ("Moscow", " rub"), ("Beijing", " yuan"), ("Berlin", " euro"), ("Paris", " euro")]:
             text = f"Fact: the currency used in the country whose capital is {city} is the"
             prompts[city] = ("currency", text, logit_diff_metric(coin, " dollar"))
         shifts = {"greater-than": {}, "currency": {}}
@@ -1591,7 +1633,7 @@ if MAIN:
 # ! TAGS: [html]
 
 r'''
-<img src="media/attribution_graphs_ten_prompts.png" width="760">
+<img src="media/attribution_graphs_more_prompts.png" width="760">
 '''
 
 # ! CELL TYPE: markdown
@@ -1615,7 +1657,12 @@ r'''
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-READ_TEN
+All five greater-than prompts fall, on average from 0.38 to 0.07. Four of the six currency prompts rise by 0.45 or more,
+so 1732 and Tokyo weren't flukes. With attention frozen, every currency prompt sits above every greater-than prompt.
+
+But look at Berlin and Paris, the two prompts whose answer is ` euro`. They start high, at 0.79 and 0.74, and freezing
+attention doesn't help them: Berlin falls to 0.59 and Paris hardly moves. We don't know why. That's what the extra prompts
+are for: from Tokyo alone you'd have written "freezing attention always helps on this task".
 </details>
 '''
 
@@ -1631,7 +1678,7 @@ agreement we had with attention free wasn't coming from the mechanism the graph 
 
 The graph holds one more thing still that we haven't touched: the LayerNorm scales. Attention and LayerNorm can each be
 free or frozen, which makes four worlds. Take the layer-0 features on the last ` 17`: the graph says removing them costs
-the metric WRONG_PRED.
+the metric 2.73.
 
 **Make a prediction first:** with attention *and* LayerNorm frozen, GPT-2 meets both of the graph's assumptions. Will the
 effect of those features then be near the graph's number?
@@ -1684,7 +1731,19 @@ r'''
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-READ_WORLDS
+No: with everything frozen, the effect is +0.03. The route the graph drew for those features carries next to nothing in
+GPT-2.
+
+What you measured with everything free was two other things pulling in opposite directions. Let only attention react, and
+removing the features costs 4.05. Let only LayerNorm react, and it *gains* 2.19. Let both react and −0.72 is left, which
+happens to have the graph's sign. Freezing attention took away one side of that tug-of-war, so the other side won. On
+greater-than, the graph was right for a reason that isn't in the graph.
+
+The correlations tell the same story over all the supernodes. Freezing LayerNorm brings GPT-2 closer to the graph on both
+prompts, whatever attention does. Freezing attention helps only on Tokyo.
+
+But we now hold still everything the graph held still, and on greater-than the correlation is only 0.49. Something is
+left.
 </details>
 '''
 
@@ -1778,7 +1837,17 @@ r'''
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-READ_OWN
+In the replacement model, the squares sit on the line: r = 1.00, slope 1. The graph is exact about the world it was built
+from, and your `predicted_effect` has no bug. In GPT-2, the same intervention with the same things frozen and the same tiny
+step gives 0.40 on greater-than and 0.52 on Tokyo, with effects about a fifth of the predicted size.
+
+Only the MLPs differ between the two runs, so the gap is theirs. A transcoder is trained to match what an MLP *outputs*.
+Nothing trains it to match how that output *changes* when the input moves, and the error node can't help: it is a
+constant, so it is right on this prompt and silent about any other. Two functions can meet at a point and have different
+slopes there, and a graph is made of slopes.
+
+This is also why you wrote `real_effect` on GPT-2. Validate the graph in the replacement model with everything frozen, and
+you'd report a perfect score.
 </details>
 '''
 
@@ -1834,7 +1903,14 @@ r'''
 <details>
 <summary>Help - what should I look for?</summary>
 
-READ_TRY
+On this prompt, the indirect object identification (IOI) task from [1.4.1], freezing attention makes an even bigger
+difference than on Tokyo: from −0.04 to 0.74, with an interval of +0.31 to +1.12. Layer 0 on ` John` even changes sides:
+the graph predicted +3.20, GPT-2 gave −0.29, and with attention frozen it gives +1.23. That fits what you know about IOI.
+Its heads decide *which* name to copy by where they look, so removing a name's features disturbs the looking first. The
+sizes are still off: ` Mary` at layer 0 was predicted at −5.63 and reaches only −0.86.
+
+Try a prompt whose answer depends less on where attention looks, such as a word completion (`" The Eiffel Tow"` with
+`"er"` against `"n"`), and guess first which way the shift will go.
 </details>
 '''
 
@@ -1843,7 +1919,15 @@ READ_TRY
 # ! TAGS: []
 
 r'''
-SUMMARY3
+## Summary of 3️⃣
+
+- A graph makes numerical predictions. Test them on the model it claims to describe: in its own replacement model it is
+  right by construction.
+- "30 times more than random" shrank to 1.5 to 2 times once the control sat at the same site and pushed equally hard.
+- Freezing attention brought GPT-2 closer to the graph on four of six currency prompts, and further from it on all five
+  greater-than prompts. A good match with attention free is evidence that a graph predicts, not that its mechanism is the model's.
+- A graph can be wrong in each place where it holds the model still: where attention looks, how LayerNorm rescales, and
+  how the MLPs respond. You can test all three by holding the model still in the same place.
 '''
 
 # ! CELL TYPE: markdown
@@ -1860,8 +1944,8 @@ r'''
 
 r'''
 You've scored a planted graph's edges two ways, built and pruned real attribution graphs, and tested every supernode's
-prediction against the real model. We ran five more experiments, each changing one thing, and we haven't shown you any
-of them. Before you see them, predict them.
+prediction in GPT-2 with attention and LayerNorm free and frozen. We ran six more experiments, each changing one thing,
+and we haven't shown you any of them. Before you see them, predict them.
 
 This is how Stanford's CS 312 *[Deep Learning Alchemy](https://deep-learning-alchemy.github.io/)* tests understanding:
 if you understand a system, you can say what it will do in a setting you haven't tried. A wrong answer here isn't a
@@ -1889,10 +1973,10 @@ Expect to get around half.
 > ```yaml
 > Importance: 🔵🔵🔵🔵⚪
 >
-> You should spend up to 20 minutes on this quiz.
+> You should spend up to 25 minutes on this quiz.
 > ```
 
-Questions 3 to 5 use GPT-2, so they need the GPU run; on a CPU, answer them anyway and skip their reveals.
+Questions 3 to 6 use GPT-2, so they need the GPU run; on a CPU, answer them anyway and skip their reveals.
 '''
 
 # ! CELL TYPE: markdown
@@ -2104,25 +2188,25 @@ chose e, you may have blamed attention, which has already happened by then.
 
 **Answer: a (0.21).** The graph is a linear approximation, so a small step sounds like it should help, and in the
 replacement model it does. In GPT-2 it doesn't: the graph's slopes come from the transcoders, and GPT-2's own MLPs have
-different slopes however small the step. Full removal gave 0.54 because large removals re-route attention, and on this
-prompt that pushes the metric the same way the graph predicts. If you chose d or e, you put the graph's errors down to
-the size of the intervention.
+different slopes however small the step. You saw that with everything frozen, where a 2% dose gave 0.40. The 0.54 at full
+removal leaned on attention re-routing, and there's no reason for a small nudge to get the same help. If you chose d or
+e, you put the graph's errors down to the size of the intervention.
 </details>
 
 <details>
 <summary>Reveal - Q5: leave out one layer</summary>
 
-**Answer: e (0.78).** Almost all of the disagreement was at layer 0. A layer-0 supernode's prediction runs through eleven
-later transcoders, each with its own error in how it responds, and those features carry most of what the model knows about
-the token, so removing them is also the biggest change you can make. From layer 1 up, the paths are shorter, and the
-same graph gets the same prompt about right. A single correlation can be a verdict on a few points.
+**Answer: e (0.78).** Almost all of the disagreement was at layer 0: the three longest orange arrows in the signature
+figure. That's also where you'd expect trouble. A layer-0 prediction can run through eleven later transcoders, each with
+the wrong slopes, while a layer-9 prediction runs through two. From layer 1 up, the same graph gets the order of effects
+on the same prompt about right. A single correlation can be a verdict on a few points.
 </details>
 
 <details>
 <summary>Reveal - Q6: four worlds, a new prompt</summary>
 
-**Answer: B < A < D < C** (−0.04, 0.46, 0.64 and 0.75). The order is the 1732 prompt's, with one tie broken. Freezing
-attention alone takes away the re-routing that made the predictions look good, and leaves LayerNorm pulling the other
+**Answer: B < A < D < C** (−0.04, 0.46, 0.64 and 0.75). B came last and C first on the 1732 prompt too. A
+and D were almost level there (0.54 and 0.49), so that pair was the hard one. Freezing attention alone takes away the re-routing that made the predictions look good, and leaves LayerNorm pulling the other
 way. Freezing LayerNorm alone does the reverse: it keeps the helpful accident and removes what was hiding it. If
 you put D last, you assumed that the world closest to the graph's assumptions must give the best score.
 </details>
@@ -2285,8 +2369,9 @@ push.
 - **Per-layer transcoders, not cross-layer ones.** The released GPT-2 transcoders each replace one MLP. Cross-layer
   transcoders, as in `circuit-tracer`, let one feature write to every later layer, which shrinks the graph and changes
   the error nodes.
-- **Two tasks and one model.** The two tasks reacted in opposite ways to frozen attention, on five prompts each. We don't
-  know which kind a third task would be. IOI in "Try it yourself" is one more; run a few of your own.
+- **Two tasks and one model.** The two tasks mostly reacted in opposite ways to frozen attention, but the two ` euro`
+  prompts didn't join in. We don't know why, or which kind a third task would be. IOI in "Try it yourself"
+  sides with Tokyo; run a few of your own.
 - **Whether GPT-2 goes through Japan.** The Tokyo graph has features on ` Tokyo`, but we never looked for one that means
   Japan, or swapped it for another country's. Ameisen et al. run that swap on a larger model. Here a direct
   association would fit the measurements just as well.
