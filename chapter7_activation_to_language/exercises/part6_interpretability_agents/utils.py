@@ -1,15 +1,12 @@
-"""Loading and plumbing for Part 5 of [7.6] Automated Interpretability Agents.
+"""Loading and plumbing for [7.6] Automated Interpretability Agents.
 
-Nothing in here is part of the method you are learning. It pins and loads the models and data, builds the
-"text world" (a GPT-2 SAE latent the agent can query with sentences of its own), and turns a Qwen3 chat model
-into a `propose(messages) -> reply` function. The prompts, the parsing, the budgeted loop and the scoring are
+Nothing in here is part of the method you are learning. It pins and loads the models and data, and wraps the two
+kinds of target as tools an agent can call: a planted unit that looks at coloured shapes, and a latent of a GPT-2
+sparse autoencoder that reads sentences. Choosing experiments, the prompts, the agent loop and the comparison are
 written in the notebook.
 """
 
 from __future__ import annotations
-
-import json
-import re
 
 import numpy as np
 import pandas as pd
@@ -98,156 +95,63 @@ def pick_latents(model, sae, tokens: t.Tensor, n: int, seed: int, min_density: f
     return candidates[order].tolist()
 
 
+# ---------------------------------------------------------------------------------------------------
+# The two kinds of target, as tools: `tool(action) -> dict(action=..., activation=...)`, ValueError if refused
+# ---------------------------------------------------------------------------------------------------
+
+
+def check_arguments(action: dict, names: set[str]) -> None:
+    """The action has exactly the arguments `names` (besides "tool"), and all of them are strings."""
+    if set(action) != {"tool"} | names or not all(isinstance(value, str) for value in action.values()):
+        raise ValueError(f"the arguments must be exactly {', '.join(sorted(names))}, each a string")
+
+
+def planted_tool(probes: list[tuple[str, str]], responses: np.ndarray):
+    """The tool for a planted unit that gives `responses[p]` on the object `probes[p]` = (color, shape)."""
+
+    def tool(action: dict) -> dict:
+        check_arguments(action, {"color", "shape"})
+        probe = (action["color"].strip().lower(), action["shape"].strip().lower())
+        if probe not in probes:
+            raise ValueError(f"there is no object {probe[0]!r} {probe[1]!r}")
+        return dict(action=dict(action), activation=float(responses[probes.index(probe)]))
+
+    return tool
+
+
+def read_choice(reply: str, options: list[str]) -> str | None:
+    """The option that the whole reply names, or None (an abstention). "not red circle" does not name "red circle"."""
+    text = reply.strip().strip("\"'`*.").strip().lower()
+    return next((option for option in options if option.lower() == text), None)
+
+
 class TextWorld:
-    """One SAE latent that an agent can probe with sentences. Observations are on a 0 to 10 scale (10 = the largest
-    activation the latent reached anywhere in the explanation split)."""
+    """One SAE latent that can be probed with text. Activations are on a 0 to 10 scale, where 10 means "at least as
+    strong as anywhere in the excerpts' 1,000 documents"."""
 
     MAX_CHARS = 200
 
     def __init__(self, model, sae, latent: int, scale: float):
+        if not scale > 0:
+            raise ValueError(f"latent {latent} never fires on the excerpts' documents, so it has no 0 to 10 scale; pick another one")
         self.model, self.sae, self.latent, self.scale = model, sae, latent, scale
         self.hook = sae.cfg.metadata.hook_name
         self.layer = int(self.hook.split(".")[1])
 
     @t.inference_mode()
     def token_acts(self, text: str) -> tuple[list[str], t.Tensor]:
+        """The tokens of `text` and the latent's activation on each, from 0 to 10."""
         toks = self.model.to_tokens(text, truncate=True)[:, :64]
         _, cache = self.model.run_with_cache(toks, names_filter=self.hook, stop_at_layer=self.layer + 1)
         pre = (cache[self.hook][0] - self.sae.b_dec) @ self.sae.W_enc[:, self.latent] + self.sae.b_enc[self.latent]
-        acts = F.relu(pre).float().cpu()
-        acts[0] = 0.0
-        return [self.model.to_string(x) for x in toks[0]], acts
+        acts = (10 * F.relu(pre).float().cpu() / self.scale).clamp(max=10)
+        return [self.model.to_string(x) for x in toks[0, 1:]], acts[1:]
 
-    def execute(self, action: dict) -> dict:
-        """The one tool: `{"tool": "activation", "text": ...}` -> strongest activation of the latent on that text."""
-        action = validate_text_action(action)
+    def tool(self, action: dict) -> dict:
+        """`{"tool": "activation", "text": ...}` -> the latent's strongest activation on that text, and the token."""
+        check_arguments(action, {"text"})
+        if not 0 < len(action["text"].strip()) <= self.MAX_CHARS:
+            raise ValueError(f"text must have between 1 and {self.MAX_CHARS} characters")
         toks, acts = self.token_acts(action["text"])
-        j = int(acts.argmax())
-        value = 10 * float(acts[j]) / self.scale
-        return dict(action=action, activation=round(value, 1), token=toks[j] if value > 0 else None)
-
-
-def validate_text_action(action) -> dict:
-    """Exact keys, a known tool, a short non-empty string. Never executes anything."""
-    if not isinstance(action, dict) or set(action) != {"tool", "text"} or action["tool"] != "activation":
-        raise ValueError("Expected exactly {'tool': 'activation', 'text': ...}")
-    if not isinstance(action["text"], str) or not 0 < len(action["text"].strip()) <= TextWorld.MAX_CHARS:
-        raise ValueError("text must be a non-empty string of at most 200 characters")
-    return dict(action)
-
-
-def parse_text_action(reply: str) -> dict:
-    """The last line of the reply that starts with `{` is the action; it must be one JSON object."""
-    lines = [line.strip() for line in reply.strip().splitlines() if line.strip().startswith("{")]
-    if not lines:
-        raise ValueError("No JSON action in the reply")
-    try:
-        action = json.loads(lines[-1])
-    except json.JSONDecodeError as exc:
-        raise ValueError("The action is not valid JSON") from exc
-    return validate_text_action(action)
-
-
-def make_propose(tokenizer, llm, max_new_tokens: int = 160):
-    """`propose(messages) -> reply`: one greedy chat generation by the loaded Qwen3 model (thinking turned off)."""
-    import part2_feature_verbalizers.utils as v
-
-    def propose(messages: list[dict]) -> str:
-        return v.generate_chat(tokenizer, llm, [messages], max_new_tokens=max_new_tokens, batch_size=1)[0]
-
-    return propose
-
-
-def clean_line(text: str) -> str:
-    text = re.sub(r"<think>.*?</think>", "", text, flags=re.S).strip()
-    return text.splitlines()[0].strip().strip('"').rstrip(".") if text else ""
-
-
-# ---------------------------------------------------------------------------------------------------
-# Several SAE latents as targets, with the explainer and simulator of [7.2]
-# ---------------------------------------------------------------------------------------------------
-
-TEXT_TOOL = (
-    'Tool: {"tool": "activation", "text": "<a sentence you write>"} returns the unit\'s strongest activation on that '
-    "text, from 0 to 10, and the token where it occurs."
-)
-
-
-def text_brief(excerpts: list[str]) -> str:
-    """What the agent is told about a text feature: its top excerpts and the one tool."""
-    lines = "\n".join(f"- {e}" for e in excerpts)
-    return (
-        "The unit is one latent of a sparse autoencoder on GPT-2. Its strongest-activating text excerpts, with the "
-        f"tokens where it fires marked << >>:\n{lines}\n\n{TEXT_TOOL}"
-    )
-
-
-class TextFeatures:
-    """`n` random latents of one GPT-2 SAE, each a target for the agent. Excerpts for the brief come from the explain
-    split; every score is computed on windows of the score split, which the agent never sees."""
-
-    def __init__(self, model, sae, explain_tokens, score_tokens, n: int = 6, seed: int = 0):
-        import part2_feature_verbalizers.solutions as v
-
-        self.v, self.model, self.sae = v, model, sae
-        self.explain_tokens, self.score_tokens = explain_tokens, score_tokens
-        self.latents = pick_latents(model, sae, explain_tokens, n, seed)
-        self.explain_acts = sae_acts(model, sae, explain_tokens, self.latents)
-        self.score_acts = sae_acts(model, sae, score_tokens, self.latents)
-        self.examples, self.marked = [], []
-        for j in range(n):
-            acts = self.explain_acts[..., j]
-            threshold = 0.25 * acts.max().item()
-            top = v.top_activating_examples(acts, 5)
-            self.examples.append([v.format_example(*v.get_window(model, explain_tokens, acts, s, p), threshold) for s, p in top])
-            self.marked.append([model.to_string(explain_tokens[s, p]).replace("\n", "↵").strip() for s, p in top])
-        gen = lambda j: t.Generator().manual_seed(j)  # noqa: E731
-        self.score_examples = [v.scoring_examples(self.score_acts[..., j], gen(j)) for j in range(n)]
-
-    def __len__(self):
-        return len(self.latents)
-
-    def brief(self, j: int) -> str:
-        return text_brief(self.examples[j])
-
-    def world(self, j: int) -> TextWorld:
-        return TextWorld(self.model, self.sae, self.latents[j], self.explain_acts[..., j].max().item())
-
-    def explainer_messages(self, j: int, history: list[dict]) -> list[dict]:
-        """The [7.2] explainer prompt for latent j, plus the experiments that were accepted so far."""
-        messages = self.v.build_explainer_messages(self.examples[j], self.marked[j])
-        ran = [row for row in history if "error" not in row]
-        if ran:
-            log = "\n".join(
-                f"- {row['action']['text']!r} -> {row['activation']:g}" + (f" on {row['token']!r}" if row.get("token") else "")
-                for row in ran
-            )
-            messages[-1]["content"] += (
-                f"\n\nExperiments you ran on this feature (text -> strongest activation, 0 to 10):\n{log}\n"
-                "Use them: say what the feature responds to, and what it does not respond to."
-            )
-        return messages
-
-    def heldout_windows(self, j: int) -> list[tuple[list[str], t.Tensor]]:
-        acts = self.score_acts[..., j]
-        return [self.v.get_window(self.model, self.score_tokens, acts, s, p) for s, p in self.score_examples[j]]
-
-
-def write_explanations(features: TextFeatures, tokenizer, llm, histories: dict) -> dict:
-    """One explanation per (latent, number of experiments used): `histories[j][:k]` is what the explainer may read."""
-    import part2_feature_verbalizers.utils as v2
-
-    keys = [(j, k) for j in histories for k in range(len(histories[j]) + 1)]
-    conversations = [features.explainer_messages(j, histories[j][:k]) for j, k in keys]
-    replies = v2.generate_chat(tokenizer, llm, conversations, max_new_tokens=40)
-    return {key: features.v.clean_explanation(reply) for key, reply in zip(keys, replies)}
-
-
-def make_simulate(tokenizer, llm):
-    """`simulate(explanation, list of token lists) -> list of predicted activations`: the [7.2] simulator."""
-    import part2_feature_verbalizers.solutions as v
-
-    def simulate(explanation: str, toks: list[list[str]]):
-        return v.simulate_activations(tokenizer, llm, [(explanation, x) for x in toks])
-
-    return simulate
+        value = round(acts.max().item(), 1)
+        return dict(action=dict(action), activation=value, token=toks[int(acts.argmax())] if value > 0 else None)

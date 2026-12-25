@@ -1,4 +1,5 @@
-"""7.6 Automated Interpretability Agents: CPU oracles for Part 5's methods and deliberately wrong variants, no model loads."""
+"""7.6 Automated Interpretability Agents: CPU oracles for the lesson's methods, deliberately wrong variants that its
+tests must reject, and regressions for the tools. No model loads."""
 
 from __future__ import annotations
 
@@ -14,55 +15,40 @@ import torch as t
 ROOT = Path(__file__).resolve().parents[1]
 CHAPTER = "chapter7_activation_to_language"
 PART = "part6_interpretability_agents"
-MASTER = "master_7_6.py"
-METHODS = (
-    "last_json_line",
-    "build_agent_messages",
-    "run_llm_agent",
-    "heldout_simulation_score",
-    "confirming_probe",
-)
-# Top-level definitions the methods use
-SUPPORT = ("AGENT_SYSTEM", "NEXT_REQUEST", "format_record", "render_scene", "image_features", "hypothesis_predictions")
+MASTER = ROOT / "infrastructure/chapters" / CHAPTER / "master_7_6.py"
 
 
-def section_tests():
-    path = ROOT / CHAPTER / "exercises" / PART / "tests.py"
-    spec = importlib.util.spec_from_file_location("lesson_tests_" + PART, path)
+def load(name):
+    path = ROOT / CHAPTER / "exercises" / PART / f"{name}.py"
+    spec = importlib.util.spec_from_file_location(f"{PART}_{name}", path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
 
 
-def top_level(name):
-    path = ROOT / "infrastructure/chapters" / CHAPTER / MASTER
-    for node in ast.parse(path.read_text()).body:
-        if isinstance(node, ast.FunctionDef) and node.name == name:
-            return node
-        if isinstance(node, ast.Assign) and any(isinstance(x, ast.Name) and x.id == name for x in node.targets):
-            return node
-    raise KeyError(name)
+lesson_tests = load("tests")
+METHODS = [name.removeprefix("test_") for name in vars(lesson_tests) if name.startswith("test_")]
 
 
-def namespace():
-    ns = {"json": json, "np": np, "t": t}
-    source = ast.unparse(ast.Module(body=[top_level(n) for n in SUPPORT], type_ignores=[]))
-    exec(compile(source, MASTER, "exec"), ns)
+def lesson_namespace():
+    """The master's top-level functions and string constants, without running any `if MAIN` cell."""
+    keep = [
+        node
+        for node in ast.parse(MASTER.read_text()).body
+        if isinstance(node, ast.FunctionDef)
+        or (isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name) and node.targets[0].id.isupper() and node.targets[0].id != "MAIN")
+    ]
+    ns = {"json": json, "np": np, "t": t, "MAIN": False}
+    exec(compile(ast.Module(body=keep, type_ignores=[]), MASTER.name, "exec"), ns)
     return ns
 
 
-def method(name):
-    ns = namespace()
-    deps = {"build_agent_messages": (), "run_llm_agent": ("build_agent_messages",)}
-    for dep in deps.get(name, ()):
-        exec(compile(ast.unparse(ast.Module(body=[top_level(dep)], type_ignores=[])), MASTER, "exec"), ns)
-    exec(compile(ast.unparse(ast.Module(body=[top_level(name)], type_ignores=[])), MASTER, "exec"), ns)
-    return ns[name]
+lesson = lesson_namespace()
 
 
 @pytest.mark.parametrize("name", METHODS)
-def test_independent_method_fixture(name):
-    getattr(section_tests(), "test_" + name)(method(name))
+def test_solution_passes_the_lesson_test(name):
+    getattr(lesson_tests, "test_" + name)(lesson[name])
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -70,115 +56,157 @@ def test_independent_method_fixture(name):
 # ---------------------------------------------------------------------------------------------------------------
 
 
-def first_json_line(reply):
-    """Wrong: the first JSON line, so a changed mind is ignored."""
-    lines = [line.strip() for line in reply.strip().splitlines() if line.strip().startswith("{")]
+def weights_that_underflow(predictions, observed, sigma):
+    """Wrong: 0/0 when every hypothesis misses by a lot."""
+    probes = list(observed)
+    errors = ((predictions[:, probes] - np.array([observed[p] for p in probes])) ** 2).sum(1)
+    with np.errstate(invalid="ignore"):
+        weights = np.exp(-errors / (2 * sigma**2))
+        return weights / weights.sum()
+
+
+def weights_from_the_mean_error(predictions, observed, sigma):
+    """Wrong: averages the errors, so ten observations count no more than one."""
+    probes = list(observed)
+    errors = np.zeros(len(predictions)) if not probes else ((predictions[:, probes] - np.array([observed[p] for p in probes])) ** 2).mean(1)
+    weights = np.exp(-(errors - errors.min()) / (2 * sigma**2))
+    return weights / weights.sum()
+
+
+def disagreement_across_probes(predictions, weights):
+    """Wrong axis: one number per hypothesis."""
+    return predictions.var(axis=1)
+
+
+def unweighted_disagreement(predictions, weights):
+    """Wrong: hypotheses that were ruled out still get a say."""
+    return predictions.var(axis=0)
+
+
+def most_active_probe(predictions, weights, observed):
+    """Wrong: the probe expected to fire most (a confirming experiment)."""
+    scores = weights @ predictions
+    scores[list(observed)] = -1
+    return int(scores.argmax())
+
+
+def repeating_probe(predictions, weights, observed):
+    """Wrong: may repeat an observed probe."""
+    scores = lesson["probe_disagreement"](predictions, weights)
+    return int(scores.argmax()) if scores.max() > 1e-9 else None
+
+
+def always_some_probe(predictions, weights, observed):
+    """Wrong: spends budget on probes that can't separate anything."""
+    scores = lesson["probe_disagreement"](predictions, weights)
+    scores[list(observed)] = -1
+    return int(scores.argmax())
+
+
+def controller_blaming_the_question(predictions, respond, observed, budget, policy=None, sigma=0.1):
+    """Wrong (an earlier version of this lesson): a policy that declines is reported as "indistinguishable"."""
+    out = lesson["run_controller"](predictions, respond, observed, budget, policy or lesson["choose_probe"], sigma)
+    return {**out, "reason": out["reason"].replace("declined", "indistinguishable")}
+
+
+def controller_changing_its_input(predictions, respond, observed, budget, policy=None, sigma=0.1):
+    """Wrong: writes into the caller's `observed`."""
+    out = lesson["run_controller"](predictions, respond, observed, budget, policy or lesson["choose_probe"], sigma)
+    observed.update(out["observed"])
+    return out
+
+
+def controller_ignoring_the_policy(predictions, respond, observed, budget, policy=None, sigma=0.1):
+    return lesson["run_controller"](predictions, respond, observed, budget, lesson["choose_probe"], sigma)
+
+
+def parse_first_line(reply):
+    """Wrong: the first JSON line, so a change of mind is ignored."""
+    return lesson["parse_action"](next((line for line in reply.splitlines() if line.strip().startswith("{")), ""))
+
+
+def parse_anywhere(reply):
+    """Wrong: rescues a call from the middle of a sentence."""
+    start, end = reply.rfind("{"), reply.rfind("}")
+    return lesson["parse_action"](reply[start : end + 1])
+
+
+def parse_with_set_lookup(reply):
+    """Wrong (an earlier version of this lesson): a list as the tool raises TypeError, which nothing catches."""
+    lines = [line.strip() for line in reply.splitlines() if line.strip().startswith("{")]
     if not lines:
-        raise ValueError("No JSON action in the reply")
-    return lines[0]
+        raise ValueError("no JSON")
+    action = json.loads(lines[-1])
+    if action.get("tool") not in {"activation"}:
+        raise ValueError("unknown tool")
+    return action
 
 
-def json_anywhere(reply):
-    """Wrong: rescues an action from the middle of a sentence."""
-    start = reply.find("{")
-    if start < 0:
-        raise ValueError("No JSON action in the reply")
-    return reply[start:].strip().splitlines()[0]
+def messages_hiding_rejections(brief, history):
+    """Wrong: the agent can't see its own failed calls."""
+    return lesson["build_agent_messages"](brief, [row for row in history if "error" not in row])
 
 
 def messages_without_history(brief, history):
-    """Wrong: the agent never sees its own trace."""
-    ns = namespace()
-    return [{"role": "system", "content": ns["AGENT_SYSTEM"]}, {"role": "user", "content": f"{brief}\n\nNo experiments yet."}]
+    return lesson["build_agent_messages"](brief, [])
 
 
-def messages_dropping_rejections(brief, history):
-    """Wrong: rejected proposals are hidden from the agent, which therefore repeats them."""
-    ns = namespace()
-    rows = [row for row in history if "error" not in row]
-    log = "\n".join(f"{i + 1}. {ns['format_record'](row)}" for i, row in enumerate(rows)) or "No experiments yet."
-    return [{"role": "system", "content": ns["AGENT_SYSTEM"]}, {"role": "user", "content": f"{brief}\n\nExperiments so far:\n{log}"}]
+def agents_retrying_for_free(propose, briefs, tools, budget):
+    """Wrong: failed calls vanish from the trace."""
+    return [[row for row in h if "error" not in row] for h in lesson["run_llm_agents"](propose, briefs, tools, budget)]
 
 
-def agent_ignoring_budget_for_rejections(propose, parse, execute, brief, budget):
-    """Wrong: a rejected proposal is retried for free, so the budget counts only valid experiments."""
-    build = method("build_agent_messages")
-    history, valid, guard = [], 0, 0
-    while valid < budget and guard < 50:
-        guard += 1
-        reply = propose(build(brief, history))
-        try:
-            observation = execute(parse(reply))
-        except ValueError as exc:
-            history.append(dict(reply=reply, error=str(exc)))
-            continue
-        valid += 1
-        history.append(dict(reply=reply, **observation))
-    return dict(history=history, calls=len(history), rejected=sum("error" in r for r in history))
-
-
-def agent_dropping_rejections(propose, parse, execute, brief, budget):
-    """Wrong: failed proposals vanish from the trace."""
-    build = method("build_agent_messages")
-    history = []
+def agents_sharing_one_history(propose, briefs, tools, budget):
+    """Wrong: `[[]] * n` is one list, n times."""
+    histories = [[]] * len(briefs)
     for _ in range(budget):
-        reply = propose(build(brief, history))
-        try:
-            observation = execute(parse(reply))
-        except ValueError:
-            continue
-        history.append(dict(reply=reply, **observation))
-    return dict(history=history, calls=len(history), rejected=0)
+        replies = propose([lesson["build_agent_messages"](b, h) for b, h in zip(briefs, histories)])
+        for reply, tool, history in zip(replies, tools, histories):
+            try:
+                history.append(dict(reply=reply, **tool(lesson["parse_action"](reply))))
+            except ValueError as exc:
+                history.append(dict(reply=reply, error=str(exc)))
+    return histories
 
 
-def agent_executing_the_reply(propose, parse, execute, brief, budget):
-    """Wrong: skips the parser and hands the raw reply to the tool."""
-    build = method("build_agent_messages")
-    history = []
-    for _ in range(budget):
-        reply = propose(build(brief, history))
-        try:
-            observation = execute(json.loads(reply.splitlines()[-1]))
-        except (ValueError, IndexError) as exc:
-            history.append(dict(reply=reply, error=str(exc)))
-            continue
-        history.append(dict(reply=reply, **observation))
-    return dict(history=history, calls=len(history), rejected=sum("error" in r for r in history))
+def labels_comparing_neighbours(history, known=()):
+    """Wrong: only notices a repeat of the call just before."""
+    labels, last = [], None
+    for row in history:
+        action = row.get("action")
+        labels.append("rejected" if "error" in row else "repeated" if action == last else "new")
+        last = action
+    return labels
 
 
-def score_per_window(explanation, windows, simulate, correlation):
-    """Wrong: averages one correlation per window instead of correlating all held-out tokens together."""
-    predicted = simulate(explanation, [toks for toks, _ in windows])
-    scores = [correlation(p, acts) for p, (_, acts) in zip(predicted, windows)]
-    return sum(scores) / len(scores)
-
-
-def confirming_leading_hypothesis_only(candidates, scenes, history):
-    """Wrong: only the leading survivor has to expect a positive, so informative probes sneak in."""
-    ns = namespace()
-    for scene in scenes:
-        if any(scene == row["scene"] for row in history):
-            continue
-        features = ns["image_features"](ns["render_scene"](scene))[None, :]
-        if ns["hypothesis_predictions"](candidates[0], features)[0] > 0:
-            return dict(scene)
-    return None
+def labels_ignoring_known(history, known=()):
+    return lesson["label_calls"](history)
 
 
 WRONG = [
-    ("last_json_line", first_json_line),
-    ("last_json_line", json_anywhere),
+    ("hypothesis_weights", weights_that_underflow),
+    ("hypothesis_weights", weights_from_the_mean_error),
+    ("probe_disagreement", disagreement_across_probes),
+    ("probe_disagreement", unweighted_disagreement),
+    ("choose_probe", most_active_probe),
+    ("choose_probe", repeating_probe),
+    ("choose_probe", always_some_probe),
+    ("run_controller", controller_blaming_the_question),
+    ("run_controller", controller_changing_its_input),
+    ("run_controller", controller_ignoring_the_policy),
+    ("parse_action", parse_first_line),
+    ("parse_action", parse_anywhere),
+    ("parse_action", parse_with_set_lookup),
+    ("build_agent_messages", messages_hiding_rejections),
     ("build_agent_messages", messages_without_history),
-    ("build_agent_messages", messages_dropping_rejections),
-    ("run_llm_agent", agent_ignoring_budget_for_rejections),
-    ("run_llm_agent", agent_dropping_rejections),
-    ("run_llm_agent", agent_executing_the_reply),
-    ("heldout_simulation_score", score_per_window),
-    ("confirming_probe", confirming_leading_hypothesis_only),
+    ("run_llm_agents", agents_retrying_for_free),
+    ("run_llm_agents", agents_sharing_one_history),
+    ("label_calls", labels_comparing_neighbours),
+    ("label_calls", labels_ignoring_known),
 ]
 
 
 @pytest.mark.parametrize("name,wrong", WRONG, ids=[f"{n}-{w.__name__}" for n, w in WRONG])
 def test_wrong_variant_fails_the_lesson_test(name, wrong):
-    with pytest.raises((AssertionError, ValueError, IndexError, KeyError)):
-        getattr(section_tests(), "test_" + name)(wrong)
+    with pytest.raises((AssertionError, TypeError, IndexError)):
+        getattr(lesson_tests, "test_" + name)(wrong)
