@@ -102,5 +102,95 @@
  "weight change": {
   "plain edit": 1.268,
   "careful edit": 2.953
+ },
+ "words": {
+  "untouched": {
+   "The Louvre is located in the city of": {
+    "first": " Paris",
+    "Rome": 46,
+    "Paris": 1
+   },
+   "The Eiffel Tower is located in the city of": {
+    "first": " Paris",
+    "Rome": 28,
+    "Paris": 1
+   },
+   "Notre Dame is located in the city of": {
+    "first": " Indianapolis",
+    "Rome": 120,
+    "Paris": 148
+   },
+   "The Sorbonne is located in the city of": {
+    "first": " Paris",
+    "Rome": 43,
+    "Paris": 1
+   }
+  },
+  "patch": {
+   "The Louvre is located in the city of": {
+    "first": " Rome",
+    "Rome": 1,
+    "Paris": 23
+   },
+   "The Eiffel Tower is located in the city of": {
+    "first": " Paris",
+    "Rome": 28,
+    "Paris": 1
+   },
+   "Notre Dame is located in the city of": {
+    "first": " Indianapolis",
+    "Rome": 120,
+    "Paris": 148
+   },
+   "The Sorbonne is located in the city of": {
+    "first": " Paris",
+    "Rome": 43,
+    "Paris": 1
+   }
+  },
+  "plain edit": {
+   "The Louvre is located in the city of": {
+    "first": " Rome",
+    "Rome": 1,
+    "Paris": 36
+   },
+   "The Eiffel Tower is located in the city of": {
+    "first": " E",
+    "Rome": 2,
+    "Paris": 7
+   },
+   "Notre Dame is located in the city of": {
+    "first": " Indianapolis",
+    "Rome": 21,
+    "Paris": 271
+   },
+   "The Sorbonne is located in the city of": {
+    "first": " L",
+    "Rome": 7,
+    "Paris": 32
+   }
+  },
+  "careful edit": {
+   "The Louvre is located in the city of": {
+    "first": " Rome",
+    "Rome": 1,
+    "Paris": 34
+   },
+   "The Eiffel Tower is located in the city of": {
+    "first": " Paris",
+    "Rome": 10,
+    "Paris": 1
+   },
+   "Notre Dame is located in the city of": {
+    "first": " Indianapolis",
+    "Rome": 86,
+    "Paris": 173
+   },
+   "The Sorbonne is located in the city of": {
+    "first": " Paris",
+    "Rome": 24,
+    "Paris": 1
+   }
+  }
  }
 }

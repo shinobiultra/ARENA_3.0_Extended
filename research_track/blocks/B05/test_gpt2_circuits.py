@@ -115,6 +115,13 @@ def test_guide_quotes_the_saved_results():
             signed(min(data["W25"]["shifts"]["patch"]["same fact, new words"]), 1),
         ],
     }
+    words = data["W25"]["words"]
+    for prompt in words["untouched"]:
+        cells = [
+            f"{words[name][prompt]['first'].strip()} ({words[name][prompt]['Paris']})"
+            for name in ("untouched", "plain edit", "careful edit")
+        ]
+        quoted["W25"].append(f"| {prompt} | {' | '.join(cells)} |")
     sections = build_notebooks.sections()
     missing = [
         (week, text) for week in quoted for text in quoted[week] if text not in sections[week]
@@ -212,4 +219,7 @@ def test_edits_reach_one_target_and_leave_the_model_intact(model):
         assert_close(fact.with_weight(change, [gpt2.FACT])[0], torch.tensor(3.0), atol=0.01, rtol=0)
         others = gpt2.PROBES["other places in Paris"]
         assert torch.equal(fact.margins(others, patch), fact.margins(others))
+        assert fact.ranking(gpt2.FACT)["first"] == " Paris"
+        with fact.changed(change):
+            assert fact.ranking(gpt2.FACT)["first"] == " Rome"
     assert torch.equal(fact.matrix.weight, original)

@@ -11,7 +11,8 @@ import argparse
 import json
 import math
 import random
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Generator, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from functools import lru_cache, partial
 from pathlib import Path
@@ -651,8 +652,8 @@ class Fact:
             hook.remove()
         self.key = keys[0][0, position]
 
-    def margins(self, prompts: Sequence[str], patch: Tensor | None = None) -> Tensor:
-        """Add the patch at each mention of the subject. Prompts without one run unchanged.
+    def last_states(self, prompts: Sequence[str], patch: Tensor | None = None) -> Tensor:
+        """Run each prompt, adding the patch at each prompt's last mention of the subject.
 
         Padding goes on the right, where a causal model never lets it reach an earlier token.
         """
@@ -676,9 +677,20 @@ class Fact:
         finally:
             if hook:
                 hook.remove()
-        last = states[torch.arange(len(encoded)), torch.tensor([len(row) - 1 for row in encoded])]
+        return states[torch.arange(len(encoded)), torch.tensor([len(row) - 1 for row in encoded])]
+
+    def margins(self, prompts: Sequence[str], patch: Tensor | None = None) -> Tensor:
         rows = self.model.lm_head.weight
-        return last @ (rows[self.new] - rows[self.old])
+        return self.last_states(prompts, patch) @ (rows[self.new] - rows[self.old])
+
+    def ranking(self, prompt: str, patch: Tensor | None = None) -> dict:
+        """The most likely next word, and where Rome and Paris rank. Rank 1 is first."""
+        logits = self.model.lm_head(self.last_states([prompt], patch))[0]
+        rank = {
+            word.strip(): int((logits > logits[token]).sum()) + 1
+            for word, token in ((TARGET, self.new), (OLD, self.old))
+        }
+        return {"first": self.tokenizer.decode(int(logits.argmax())), **rank}
 
     def find_patch(self, goal: float, step: float = 2.0) -> Tensor:
         """Climb the margin gradient at the subject, then stop exactly at the goal."""
@@ -701,14 +713,19 @@ class Fact:
         with torch.no_grad():
             return bisect(lambda share: self.margins([FACT], between(share))[0], goal, between)
 
-    def with_weight(self, change: Tensor, prompts: Sequence[str]) -> Tensor:
-        """Measure under a changed weight, then restore the original bytes."""
+    @contextmanager
+    def changed(self, change: Tensor) -> Generator[None]:
+        """Change the weight inside a `with` block, then restore the original bytes."""
         original = self.matrix.weight.data
         try:
             self.matrix.weight.data = original + change
-            return self.margins(prompts)
+            yield
         finally:
             self.matrix.weight.data = original
+
+    def with_weight(self, change: Tensor, prompts: Sequence[str]) -> Tensor:
+        with self.changed(change):
+            return self.margins(prompts)
 
     def match(self, change: Tensor, goal: float) -> Tensor:
         """Scale an edit until its effect on the target prompt equals the patch's effect.
@@ -777,9 +794,16 @@ def patch_or_edit(goal: float = 3.0, edit: Callable[..., Tensor] = rank_one_edit
             }
             for name, measure in methods.items()
         }
+        words = {"untouched": {}, "patch": {}, "plain edit": {}, "careful edit": {}}
+        for prompt in (FACT, *PROBES["other places in Paris"]):
+            words["untouched"][prompt] = fact.ranking(prompt)
+            words["patch"][prompt] = fact.ranking(prompt, patch)
+            for name, change in (("plain edit", plain), ("careful edit", careful)):
+                with fact.changed(change):
+                    words[name][prompt] = fact.ranking(prompt)
     sizes = {"plain edit": plain.norm().item(), "careful edit": careful.norm().item()}
     before = untouched["the edited prompt"].item()
-    return {"before": before, "goal": goal, "shifts": rows, "weight change": sizes}
+    return {"before": before, "goal": goal, "shifts": rows, "weight change": sizes, "words": words}
 
 
 EXPERIMENTS: dict[str, Callable[[], dict]] = {

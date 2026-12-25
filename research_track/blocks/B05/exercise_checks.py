@@ -26,9 +26,11 @@ def check_greedy_prune(prune):
     def score(kept):
         return 0.5 * (c in kept) + 0.5 * (a in kept or b in kept)
 
-    assert prune([a, b, c], score, 1.0) == (b, c), "Visiting A first should leave B and C."
-    assert prune([b, a, c], score, 1.0) == (a, c), "Visiting B first should leave A and C."
-    assert prune([c, b, a], score, 0.5) == (a,), "A score equal to the threshold should pass."
+    assert tuple(prune([a, b, c], score, 1.0)) == (b, c), "Visiting A first should leave B and C."
+    assert tuple(prune([b, a, c], score, 1.0)) == (a, c), "Visiting B first should leave A and C."
+    assert tuple(prune([c, b, a], score, 0.5)) == (a,), (
+        "A score equal to the threshold should pass."
+    )
 
 
 def check_mixed_direction(build):

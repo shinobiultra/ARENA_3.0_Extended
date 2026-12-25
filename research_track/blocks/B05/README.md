@@ -266,9 +266,20 @@ All three move the target prompt from −5.08 to +3.00. The careful edit is the 
 
 Both edits generalize to rewordings, and both leak. Other landmarks in Paris move toward Rome by +2.2 to +4.5 under the plain edit and by +0.6 to +1.5 under the careful one. The Colosseum and Big Ben move as well.
 
+What does a leak look like in words? This table shows the most likely next word, with the rank of *Paris* in brackets.
+
+| Prompt | Untouched | Plain edit | Careful edit |
+|:--|:--|:--|:--|
+| The Louvre is located in the city of | Paris (1) | Rome (36) | Rome (34) |
+| The Eiffel Tower is located in the city of | Paris (1) | E (7) | Paris (1) |
+| The Sorbonne is located in the city of | Paris (1) | L (32) | Paris (1) |
+| Notre Dame is located in the city of | Indianapolis (148) | Indianapolis (271) | Indianapolis (173) |
+
+The plain edit broke two facts nobody asked it to touch. The last row is a flaw in our own test. GPT-2 didn't place Notre Dame in Paris to begin with, so that prompt can't show whether a fact survived. Look at the untouched model's answers before you trust a locality score.
+
 The patch does as well on the rewordings, +4.6 to +9.8, and changes nothing else. That zero is guaranteed, because the patch only runs when the word is there. It also needs a rule that watches for the word in every prompt, and it would miss *the museum with the Mona Lisa*. Choose between a rule you maintain and a weight that every prompt shares.
 
-This is one fact in one layer, and the margin compares only two words. It can rise while a third word wins. [9.6](../../../chapter9_alignment_interpretability/instructions/pages/06_[9.6]_Model_Editing_with_ROME_and_MEMIT.md) builds the full method, and [Hase et al.](https://arxiv.org/abs/2301.04213) ask whether finding a fact tells you where to edit it.
+This is one fact in one layer, and most of the numbers compare only two words. A margin can rise while a third word wins, which is why the table is there. [9.6](../../../chapter9_alignment_interpretability/instructions/pages/06_[9.6]_Model_Editing_with_ROME_and_MEMIT.md) builds the full method, and [Hase et al.](https://arxiv.org/abs/2301.04213) ask whether finding a fact tells you where to edit it.
 
 </details>
 
