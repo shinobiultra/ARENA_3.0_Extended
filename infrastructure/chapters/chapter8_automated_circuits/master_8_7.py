@@ -1837,8 +1837,6 @@ def replacement_hooks(
     ]
 
 
-
-
 if MAIN:
     if RUN_GPT2:
         own_world = {}
@@ -1928,19 +1926,58 @@ near-perfect score.
 r'''
 ## Why layer 0?
 
-A path from layer 0 to the output can pass through eleven stand-in MLPs. A path from layer 9 can pass through two. That
-suggests an explanation, and it has a rival:
+GPT-2's MLPs answer a change differently from their transcoders. But why does that ruin the predictions for layer 0, and not
+those for the large supernodes of layers 8 and 9?
+'''
 
-- **It adds up.** Every transcoder answers a change a little differently from its MLP, and a path from layer 0 meets
-  all of them.
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - which explanation is right?
+
+> ```yaml
+> Difficulty: 🔴🔴🔴⚪⚪
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 10 minutes on this exercise.
+> ```
+
+No code this time. Write down **two** explanations that would both produce the figure above. Then find an experiment for
+which they predict different results, using only functions you already have (look at the arguments of `replacement_hooks`),
+and sketch the curve that each one predicts.
+
+<details>
+<summary>Hint</summary>
+
+A path from layer 0 to the output can pass through eleven stand-in MLPs, and a path from layer 9 through two. Is it the
+number of stand-ins that matters, or one in particular?
+</details>
+
+<details>
+<summary>Answer - one good pair</summary>
+
+- **It adds up.** Every transcoder answers a change a little differently from its MLP, and a path from layer 0 meets all of
+  them.
 - **One bad stand-in.** A single transcoder is badly wrong about changes, and most layer-0 paths go through it.
 
-These predict different things if you go from one model to the other one MLP at a time. Start from the replacement
-model, with everything frozen, and put GPT-2's own MLPs back: first layer 1, then layers 1 and 2, and so on up to
-layer 11. After each swap, measure the layer-0 supernodes and take their slope against the graph's predictions.
+Go from one model to the other one MLP at a time, and follow the slope of the layer-0 supernodes. If the errors add up, it
+falls a little with every swap. If one transcoder is to blame, it stays near 1 until that layer is swapped, and then drops.
+</details>
+'''
 
-**Make a prediction first:** the slope starts at 1.00 and has to end at 0.05. Draw the line in between that each
-explanation predicts, and pick one.
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+Here is one such experiment. Start from the replacement model, with everything frozen, and put GPT-2's own MLPs back: first
+layer 1, then layers 1 and 2, and so on up to layer 11. After each swap, measure the layer-0 supernodes and take their slope
+against the graph's predictions.
+
+**Make a prediction first:** the slope starts at 1.00 and has to end at 0.05. Draw the line in between that you
+expect.
 '''
 
 # ! CELL TYPE: code
