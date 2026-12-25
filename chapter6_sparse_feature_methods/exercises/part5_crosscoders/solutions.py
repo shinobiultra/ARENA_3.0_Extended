@@ -833,33 +833,25 @@ if MAIN:
 
 if MAIN:
     if RUN_REAL:
+        sweeps["paired"], injected["paired"] = injection_sweep("paired")
+        print("paired start")
+        print(sweeps["paired"].to_string(float_format=lambda v: f"{v:.3f}"))
+
         chat_max = l1_ratio[l1_alive].max().item()
-        strengths = calibration.index.to_numpy()
-        fig, (ax_ratio, ax_corr) = plt.subplots(1, 2, figsize=(12, 4.2), constrained_layout=True)
-        ax_ratio.plot(strengths, calibration["ratio"], "o-", color="#2a6f97", label="latent tracking the planted feature")
-        ax_ratio.plot(strengths, calibration["largest live ratio"], "s", mfc="none", ms=10, color="#1f3b4d",
-                      label="largest ratio of any live latent")
+        colours = {"independent": "#9aa5b1", "paired": "#2a6f97"}
+        fig, (ax_corr, ax_ratio) = plt.subplots(1, 2, figsize=(12, 4.4), constrained_layout=True)
+        for start, sweep in sweeps.items():
+            style = {"color": colours[start], "lw": 2, "label": f"{start} start"}
+            ax_corr.plot(sweep.index, sweep["held-out correlation"], "o-", **style)
+            ax_ratio.plot(sweep.index, sweep["ratio"], "o-", **style)
         ax_ratio.axhline(chat_max, color="#c1666b", ls="--", label=f"largest ratio, base vs chat ({chat_max:.2f})")
-        ax_ratio.axhspan(0.9, 1.0, color="#f2e6c9", lw=0)
-        ax_ratio.set(
-            xlabel="planted strength (fraction of a typical activation's norm)",
-            ylabel="decoder-norm ratio (0.5 shared, 1 = model B only)",
-            ylim=(0.4, 1.02),
-            title="Who owns the planted feature?",
-        )
-        ax_ratio.legend(frameon=False, loc="center right", fontsize=8)
-        ax_corr.plot(strengths, calibration["held-out correlation"], "o-", color="#2a6f97", label="held-out tokens")
-        ax_corr.plot(
-            strengths, calibration["train correlation"], "o", mfc="none", color="#2a6f97", label="training tokens (used to choose)"
-        )
-        ax_corr.set(
-            xlabel="planted strength (fraction of a typical activation's norm)",
-            ylabel="|correlation| with the planted amplitude",
-            ylim=(-0.02, 1.02),
-            title="Does that latent track the planted feature?",
-        )
-        ax_corr.legend(frameon=False, loc="lower right", fontsize=8)
-        fig.suptitle(f"A B-only feature planted at {INJECT_RATE:.0%} of tokens in Qwen2.5-0.5B layer {LAYER} (base vs base)")
+        ax_ratio.axhline(0.5, color="black", ls=":", lw=1, label="equal norms in both models")
+        ax_corr.set(ylabel="held-out |correlation| with the planted amplitude", ylim=(-0.03, 1.05), title="Is the feature found?")
+        ax_ratio.set(ylabel="decoder-norm ratio of the same latent", ylim=(0.4, 1.02), title="Does it look like model B's alone?")
+        for ax in (ax_corr, ax_ratio):
+            ax.set_xlabel("planted strength (fraction of a typical activation's norm)")
+            ax.legend(frameon=False, loc="lower right" if ax is ax_corr else "center right", fontsize=9)
+        fig.suptitle(f"A B-only feature planted at {INJECT_RATE:.0%} of tokens in Qwen2.5-0.5B layer {LAYER}")
         fig.savefig(assets_dir / "crosscoder_injection_calibration.png", dpi=160, bbox_inches="tight")
         plt.show()
 
@@ -1031,11 +1023,9 @@ def toy_run(n_latents: int = 6, noise_std: float = 0.005, seed: int = 0) -> dict
 
 def planted_run(strength: float, rate: float) -> dict[str, float]:
     """Plant the B-only feature in the base-against-base pair, train an L1 crosscoder, and calibrate it."""
-    same_train, same_heldout = (x[:, :1].expand(-1, 2, -1).contiguous() for x in (x_real_train, x_real_heldout))
     size = strength * typical_norm
-    inj_train, amp_train = inject_b_only_feature(same_train, planted_direction, size, rate, t.Generator().manual_seed(1))
-    del same_train
-    inj_heldout, amp_heldout = inject_b_only_feature(same_heldout, planted_direction, size, rate, t.Generator().manual_seed(2))
+    inj_train, amp_train = inject_b_only_feature(x_same_train, planted_direction, size, rate, t.Generator().manual_seed(1))
+    inj_heldout, amp_heldout = inject_b_only_feature(x_same_heldout, planted_direction, size, rate, t.Generator().manual_seed(2))
     model, report = train_real("l1", inj_train, inj_heldout)
     row = calibrate(model, inj_train, amp_train.to(device), inj_heldout, amp_heldout.to(device))
     del model, inj_train, inj_heldout
@@ -1053,7 +1043,7 @@ if MAIN:
     q1_run = toy_run(n_latents=4)
     q2_run = toy_run(noise_std=1.0)
     print(f"Q1: four latents: ownership accuracy {q1_run['ownership accuracy']:.2f}")
-    print("    the same for seeds 0 to 9:", [toy_run(n_latents=4, seed=s)["ownership accuracy"] for s in range(10)])
+    print("    the same for seeds 0 to 4:", [toy_run(n_latents=4, seed=s)["ownership accuracy"] for s in range(5)])
     seed_3 = toy_run(n_latents=4, seed=3)
     print("    seed 3:", {k: round(v, 3) if isinstance(v, float) else v for k, v in seed_3.items()})
     print(f"Q2: noise 1.0: B-only latent held-out AUC {q2_run['auc']:.3f}, ownership accuracy {q2_run['ownership accuracy']:.2f}")
