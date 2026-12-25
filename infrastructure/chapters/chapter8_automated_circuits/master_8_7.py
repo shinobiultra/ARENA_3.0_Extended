@@ -1244,7 +1244,8 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_PROMPTS</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">greater-than (1732 -&gt; 17__)   r(predicted, measured) +0.54 with attention free, -0.04 frozen: shift -0.58 [-1.14, +0.02]
+currency (Tokyo -&gt; yen)       r(predicted, measured) +0.29 with attention free, +0.75 frozen: shift +0.46 [+0.09, +0.67]</pre>
 
 </details>
 '''
@@ -1375,7 +1376,17 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_LEAVE_ONE_OUT</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">greater-than (1732 -&gt; 17__)                  free  frozen   shift, 95% interval
+  all (83)                                  +0.54   -0.04   -0.58 [-1.14, +0.02]
+  without layer 0 (71)                      +0.77   +0.78   +0.00 [-0.06, +0.05]
+  rank correlation, all                     +0.25   +0.10
+  layer 0 has 12 supernodes and 76% of the predictions' variance
+
+currency (Tokyo -&gt; yen)                      free  frozen   shift, 95% interval
+  all (108)                                 +0.29   +0.75   +0.46 [+0.09, +0.67]
+  without layer 0 (94)                      +0.70   +0.85   +0.15 [+0.03, +0.40]
+  rank correlation, all                     +0.45   +0.58
+  layer 0 has 14 supernodes and 90% of the predictions' variance</pre>
 
 </details>
 '''
@@ -1444,7 +1455,21 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_LEAVE_AGAIN</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">greater-than (1732 -&gt; 17__): r without layer 0, leaving out one more layer
+  layer left out             1     2     3     4     5     6     7     8     9    10    11
+  nothing frozen         +0.81 +0.79 +0.78 +0.78 +0.77 +0.80 +0.78 +0.64 +0.70 +0.77 +0.84
+  attention frozen       +0.81 +0.78 +0.78 +0.78 +0.77 +0.79 +0.78 +0.65 +0.70 +0.77 +0.84
+  both frozen            +0.92 +0.91 +0.91 +0.90 +0.89 +0.90 +0.90 +0.85 +0.85 +0.88 +0.89
+  layers 8 and 9 have 63% of the variance of these predictions. Without both:
+  66 supernodes left: r +0.33 (nothing frozen), r +0.31 (attention frozen), r +0.68 (both frozen)
+
+currency (Tokyo -&gt; yen): r without layer 0, leaving out one more layer
+  layer left out             1     2     3     4     5     6     7     8     9    10    11
+  nothing frozen         +0.72 +0.72 +0.70 +0.70 +0.71 +0.71 +0.74 +0.71 +0.65 +0.69 +0.60
+  attention frozen       +0.88 +0.87 +0.85 +0.85 +0.86 +0.85 +0.83 +0.86 +0.82 +0.84 +0.84
+  both frozen            +0.92 +0.92 +0.90 +0.90 +0.90 +0.90 +0.88 +0.91 +0.89 +0.88 +0.87
+  layers 7 and 11 have 41% of the variance of these predictions. Without both:
+  85 supernodes left: r +0.64 (nothing frozen), r +0.79 (attention frozen), r +0.83 (both frozen)</pre>
 
 </details>
 '''
@@ -1499,7 +1524,19 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_ELEVEN</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">r(predicted, measured), attention free -&gt; frozen
+                                   all         without layer 0  and two more layers 
+greater-than  war 1732        +0.54 -&gt; -0.04    +0.77 -&gt; +0.78     +0.33 -&gt; +0.31   
+greater-than  plan 1645       +0.39 -&gt; -0.01    +0.91 -&gt; +0.91     +0.57 -&gt; +0.53   
+greater-than  siege 1856      +0.35 -&gt; +0.26    +0.88 -&gt; +0.86     +0.66 -&gt; +0.60   
+greater-than  conflict 1762   +0.40 -&gt; -0.00    +0.84 -&gt; +0.84     +0.71 -&gt; +0.71   
+greater-than  trip 1834       +0.21 -&gt; +0.13    +0.86 -&gt; +0.85     +0.43 -&gt; +0.42   
+currency      Tokyo           +0.29 -&gt; +0.75    +0.70 -&gt; +0.85     +0.64 -&gt; +0.79   
+currency      London          +0.05 -&gt; +0.67    +0.50 -&gt; +0.70     +0.18 -&gt; +0.41   
+currency      Moscow          +0.43 -&gt; +0.91    -0.02 -&gt; +0.60     +0.21 -&gt; +0.69   
+currency      Beijing         +0.42 -&gt; +0.87    +0.81 -&gt; +0.92     +0.28 -&gt; +0.69   
+currency      Berlin          +0.79 -&gt; +0.59    +0.66 -&gt; +0.62     +0.33 -&gt; +0.31   
+currency      Paris           +0.74 -&gt; +0.71    +0.66 -&gt; +0.62     +0.57 -&gt; +0.44   </pre>
 
 </details>
 '''
@@ -1517,7 +1554,9 @@ r'''
 Moscow gains more than before, and the two ` euro` prompts still don't gain. So on some prompts the graph really does
 miss where attention looks.
 
-FILL_TEXT_ELEVEN
+**Take out two more layers,** and the high values go too. With nothing frozen, the five greater-than correlations fall
+from between 0.77 and 0.91 to between 0.33 and 0.71. Most of the currency prompts fall as well. On every prompt but
+Moscow, a few large late predictions held the number up.
 </details>
 '''
 
@@ -1611,7 +1650,15 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_OWN_WORLD</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">everything frozen, effect / dose     slope       r   largest miss
+greater-than (1732 -&gt; 17__)
+  replacement model, dose 2%          1.00    1.00           0.60
+  replacement model, dose 0.2%        1.00    1.00           0.15
+  GPT-2, dose 2%                      0.21    0.40           4.62
+currency (Tokyo -&gt; yen)
+  replacement model, dose 2%          0.97    1.00           0.27
+  replacement model, dose 0.2%        1.00    1.00           0.10
+  GPT-2, dose 2%                      0.16    0.52           6.80</pre>
 
 </details>
 '''
@@ -1766,7 +1813,17 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_KEPT</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">All tests in `test_kept_by_layer` passed!
+greater-than (1732 -&gt; 17__)        0     1     2     3     4     5     6     7     8     9    10    11
+  supernodes                      12    12    12    12    10     8     5     5     2     3     1     1
+  largest |prediction|          5.13  0.77  0.73  0.57  0.46  0.56  0.46  0.10  1.65  1.71  0.92  0.28
+  GPT-2 / prediction            0.05  0.02  0.23  0.05  0.36  0.77  0.47 -0.90  1.41  1.14  1.25  1.00
+  direct edges / prediction     0.03  0.05  0.05 -0.05  0.06  0.04  0.14  0.10  0.14  0.62  1.12  1.00
+currency (Tokyo -&gt; yen)            0     1     2     3     4     5     6     7     8     9    10    11
+  supernodes                      14    14    14    13    13    12     8     8     4     4     3     1
+  largest |prediction|          6.64  0.54  0.81  0.64  0.29  0.48  0.58  1.19  0.45  1.12  1.02  1.19
+  GPT-2 / prediction            0.12  0.01  0.07  0.24  0.33  0.34  0.53  0.66  0.24  1.18  0.80  1.00
+  direct edges / prediction     0.19  0.09  0.09  0.03  0.29  0.38  0.63  0.89  0.79  0.98  1.65  1.00</pre>
 
 </details>
 '''
@@ -1960,7 +2017,18 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_PUT_BACK</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">greater-than (1732 -&gt; 17__)
+  own MLPs so far                      0     1     2     3     4     5     6     7     8     9    10    11
+  from the bottom: 1, 2, 3, ...     1.00  0.86  0.60  0.41  0.29  0.14  0.10  0.08  0.08  0.06  0.04  0.05
+  from the top: 11, 10, 9, ...      1.00  1.27  1.15  0.86  0.70  0.50  0.33  0.17  0.05 -0.06 -0.00  0.05
+  only this one                             L1    L2    L3    L4    L5    L6    L7    L8    L9   L10   L11
+                                          0.86  0.84  0.84  0.87  0.69  0.67  0.80  0.89  0.80  0.89  1.27
+currency (Tokyo -&gt; yen)
+  own MLPs so far                      0     1     2     3     4     5     6     7     8     9    10    11
+  from the bottom: 1, 2, 3, ...     0.97  1.09  0.79  0.64  0.52  0.45  0.36  0.30  0.27  0.22  0.20  0.12
+  from the top: 11, 10, 9, ...      0.97  0.65  0.51  0.42  0.45  0.41  0.31  0.25  0.22  0.16  0.10  0.12
+  only this one                             L1    L2    L3    L4    L5    L6    L7    L8    L9   L10   L11
+                                          1.09  0.81  0.97  0.88  0.91  0.78  0.79  1.11  0.81  0.84  0.65</pre>
 
 </details>
 '''
@@ -2062,7 +2130,20 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_ENTRY</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">GPT-2 / replacement model, write enters at layer       0     1     2     3     4     5     6     7     8
+write of layer 0 on '32'                            0.10  0.15  0.22  0.32  0.59  0.62  0.90  0.95  0.92
+write of layer 8 on ' 17'                           0.11  0.30  0.32  0.46  0.65  0.91  1.06  1.32  1.39
+layer-0 write, war 1732                             0.10  0.15  0.21  0.31  0.59  0.60  0.90  0.94  0.92
+layer-0 write, plan 1645                            0.08  0.14  0.04  0.25  0.37  0.27  0.57  0.63  0.65
+layer-0 write, siege 1856                           0.20  0.31  0.42  0.67  0.75  0.71  0.90  0.90  1.00
+layer-0 write, conflict 1762                        0.17  0.24  0.37  0.54  0.71  0.68  0.80  0.85  0.77
+layer-0 write, trip 1834                           -0.03  0.03 -0.00 -0.06  0.31  0.50  0.90  0.96  0.99
+layer-0 write, Tokyo                                0.33  0.34  0.37  0.37  0.39  0.47  0.54  0.59  0.52
+layer-0 write, London                               0.43  0.54  0.50  0.59  0.66  0.80  0.87  0.88  0.87
+layer-0 write, Moscow                               0.40  0.42  0.55  0.60  0.70  0.92  1.03  0.94  0.77
+layer-0 write, Beijing                              0.64  0.56  0.61  0.62  0.65  0.82  0.95  0.93  0.73
+layer-0 write, Berlin                               0.19  0.28  0.33  0.55  0.41  0.39  0.41  0.34  0.06
+layer-0 write, Paris                                0.21  0.20  0.14  0.21  0.20  0.22  0.25  0.25  0.22</pre>
 
 </details>
 '''
@@ -2081,9 +2162,9 @@ home in layer 8, and 0.11 at layer 0. The same
 vector is predicted well or badly depending on where it enters.
 
 **It isn't a law.** All five greater-than prompts climb, but they are one sentence. London, Moscow and Beijing climb
-too. Tokyo climbs only from 0.33 to 0.54 by layer 6. Paris stays near 0.2 wherever its write enters. Berlin rises to
-0.42 and falls back to 0.06. On the two ` euro` prompts something other than distance is wrong, and none of our
-experiments says what.
+too, to between 0.87 and 1.03 at layer 6. Tokyo climbs only from 0.33 to 0.54. Paris stays near 0.2 wherever its write
+enters. Berlin rises to 0.55 at layer 3 and falls back to 0.06. On the two ` euro` prompts something other than
+distance is wrong, and none of our experiments says what.
 </details>
 '''
 
@@ -2265,7 +2346,13 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_ORDERS</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">'32' at layer 0, effect per unit of dose: from -5.05 (transcoders, 2% step, everything frozen) to -0.35 (GPT-2)
+  1. own MLPs / 9.9                  2. full removal / 0.8              3. nothing frozen / 1.8
+  1. own MLPs / 9.9                  2. nothing frozen / 1.1            3. full removal / 1.3
+  1. full removal / 2.2              2. own MLPs / 3.7                  3. nothing frozen / 1.8
+  1. full removal / 2.2              2. nothing frozen / 1.4            3. own MLPs / 4.8
+  1. nothing frozen flips the sign   2. own MLPs flips the sign         3. full removal / 1.3
+  1. nothing frozen flips the sign   2. full removal flips the sign     3. own MLPs / 4.8</pre>
 
 </details>
 '''
@@ -2443,7 +2530,16 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_LADDER</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">greater-than (1732 -&gt; 17__): 71 supernodes have a control at their site
+  a supernode pushes 3.5 times as hard as its nearest control (median; largest 21.0)
+  against 'random, same layer': 30.3 times the average effect [16.1, 52.5], larger in 89% of pairs (Wilcoxon p = 4.1e-12)
+  against 'same site, nearest activation':  6.4 times the average effect [3.7, 10.9], larger in 82% of pairs (Wilcoxon p = 2.9e-09)
+  against 'same site, equal push':  1.5 times the average effect [0.9, 2.4], larger in 51% of pairs (Wilcoxon p = 0.94)
+currency (Tokyo -&gt; yen): 94 supernodes have a control at their site
+  a supernode pushes 2.8 times as hard as its nearest control (median; largest 46.5)
+  against 'random, same layer': 17.2 times the average effect [10.3, 27.9], larger in 94% of pairs (Wilcoxon p = 2.7e-15)
+  against 'same site, nearest activation':  6.8 times the average effect [4.7, 9.7], larger in 81% of pairs (Wilcoxon p = 6e-12)
+  against 'same site, equal push':  2.1 times the average effect [1.4, 2.9], larger in 65% of pairs (Wilcoxon p = 0.0017)</pre>
 
 </details>
 '''
@@ -3037,7 +3133,12 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_WORLDS</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">r(predicted, measured)       greater-than             Tokyo         
+                             all    no layer 0     all    no layer 0
+both frozen                +0.49         +0.89   +0.90         +0.90
+LayerNorm frozen           +0.81         +0.90   +0.42         +0.68
+attention frozen           -0.04         +0.78   +0.75         +0.85
+nothing frozen             +0.54         +0.77   +0.29         +0.70</pre>
 
 </details>
 '''
