@@ -197,11 +197,15 @@ def train_crosscoder(
     steps: int,
     lr: float,
     batch_size: int | None = None,
+    lr_decay: float = 0.0,
     seed: int = 0,
     log_every: int = 0,
 ) -> list[dict[str, float]]:
-    """Train `model` on activations x of shape (n, 2, d_model); returns a log of the loss every `log_every` steps."""
-    optimizer = t.optim.Adam(model.parameters(), lr=lr)
+    """Train `model` on activations x of shape (n, 2, d_model); returns a log of the loss every `log_every` steps.
+
+    lr_decay: the share of steps, at the end, over which the learning rate falls linearly to zero.
+    """
+    optimizer = t.optim.Adam(model.parameters(), lr=lr, fused=x.is_cuda)
     generator = t.Generator().manual_seed(seed)
     n = x.shape[0]
     order, cursor = t.randperm(n, generator=generator), 0
@@ -216,6 +220,8 @@ def train_crosscoder(
             batch = x[order[cursor : cursor + batch_size].to(x.device)]
             cursor += batch_size
         batch = batch.float()
+        if lr_decay:
+            optimizer.param_groups[0]["lr"] = lr * min(1.0, (steps - step) / (lr_decay * steps))
         ramp = min(1.0, step / max(1, int(0.05 * steps)))
         z, reconstruction = model(batch)
         total, mse, l1 = crosscoder_loss(model, batch, z, reconstruction, ramp * l1_coef)
@@ -665,7 +671,7 @@ if MAIN:
 
 # %%
 
-WIDTH, STEPS, BATCH = 8192, 2000, 4096
+WIDTH, STEPS, BATCH = 8192, 1500, 4096
 L1_COEF = 1.5  # the L1 coefficient every L1 run below starts from
 
 
@@ -688,7 +694,7 @@ def train_real(
         l1_coef = 0.0
     initial_decoder = model.decoder.detach().clone()
     began = time.time()
-    train_crosscoder(model, x_train, l1_coef=l1_coef, steps=STEPS, lr=1e-3, batch_size=BATCH, seed=seed)
+    train_crosscoder(model, x_train, l1_coef=l1_coef, steps=STEPS, lr=1e-3, batch_size=BATCH, lr_decay=0.2, seed=seed)
     report = crosscoder_report(model, x_heldout)
     report["seconds"] = time.time() - began
     # how far each decoder row moved, as a fraction of the norm it started with: shape (2, n_latents)
