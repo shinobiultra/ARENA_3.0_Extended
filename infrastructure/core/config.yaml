@@ -1593,8 +1593,8 @@ chapters:
       exercise_dir: part2_kernelshap_partitionshap
       page_file: 02_[16.2]_KernelSHAP_and_PartitionSHAP.md
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-13-2.png
-      streamlit_description: Implement constrained KernelSHAP and partition allocation, compare coalition sampling against exact credit, and expose shuffled-value and misaligned-group failures in a finite six-player game.
-      streamlit_description_short: Implement constrained KernelSHAP and partition allocation, compare coalition sampling against exact credit, and expose shuffled-value and misaligned-group failures in a finite six-player game
+      streamlit_description: Build Owen values (PartitionSHAP) and KernelSHAP from scratch on a GPT-2 prompt, slide a group boundary through a planted interaction to see whose credit moves, and count model calls while separating the ingredients of the sampling recipe.
+      streamlit_description_short: Build Owen values (PartitionSHAP) and KernelSHAP from scratch on a GPT-2 prompt, slide a group boundary through a planted interaction to see whose credit moves, and count model calls while separating the ingredients of the sampling recipe
     - id: 3_model_specific_shap
       number: '16.3'
       title: TreeSHAP, DeepSHAP and Expected Gradients

@@ -886,7 +886,7 @@ chapters:
       - number: "16.2"
         title: KernelSHAP and PartitionSHAP
         dir: part2_kernelshap_partitionshap
-        description: "Implement constrained KernelSHAP and partition allocation, compare coalition sampling against exact credit, and expose shuffled-value and misaligned-group failures in a finite six-player game."
+        description: "Build Owen values (PartitionSHAP) and KernelSHAP from scratch on a GPT-2 prompt, slide a group boundary through a planted interaction to see whose credit moves, and count model calls while separating the ingredients of the sampling recipe."
         sources: [chapter16_shapley_attribution_baselines/exercises/part2_kernelshap_partition_shap_controls]
         requirements: [shapley.kernelshap, shapley.partitionshap_owen]
         prerequisites: ["16.1"]
