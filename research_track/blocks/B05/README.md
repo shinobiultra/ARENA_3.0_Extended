@@ -2,13 +2,13 @@
 
 GPT-2 Small reads *Yesterday Mary met John at the store, and later John handed the book to* and prefers *Mary*. Published work names the attention heads behind this choice. In these five weeks you'll test what such a claim allows. Each week you write one function, plug it into an experiment on the real model and predict the result before you see it.
 
-Work in the [exercises notebook](Causal-Mechanisms_exercises.ipynb) and compare with the [worked notebook](Causal-Mechanisms_solutions.ipynb). Everything runs on a CPU. With four threads on a busy laptop, an experiment took us between 30 seconds and two minutes. The code loads one pinned GPT-2 revision from your Hugging Face cache and never touches the network. If the checkpoint is missing, download it once (about 550 MB):
+Work in the [exercises notebook](Causal-Mechanisms_exercises.ipynb) and compare with the [worked notebook](Causal-Mechanisms_solutions.ipynb). Start Jupyter inside the full course checkout with PyTorch, Transformers and Matplotlib installed. W25 also reads the first four Chapter 0 pages for calibration. Everything runs on a CPU. With four threads on a busy laptop, an experiment took us between 30 seconds and two minutes. The code loads one pinned GPT-2 revision from your Hugging Face cache and never touches the network. If the checkpoint is missing, download it once (about 550 MB):
 
 ```bash
 hf download gpt2 config.json generation_config.json merges.txt model.safetensors tokenizer.json tokenizer_config.json vocab.json --revision 607a30d783dfa663caf39e06633721c8d4cfcd7e
 ```
 
-Most results are average shifts in a **margin**, the logit of one answer minus the logit of its rival. A margin can move a lot without changing the answer, so we also count answers where that matters. Intervals are 95% bootstrap intervals over prompts. They cover new names and objects in the same sentence, and say nothing about other sentences or other models.
+Most results are average shifts in a **margin**, the logit of one answer minus the logit of its rival. A margin can move a lot without changing the answer, so we also count answers where that matters. Except for the correlation calculation in W22, the intervals here are 95% bootstrap intervals over prompts. They cover new names and objects in the same sentence, and say nothing about other sentences or other models.
 
 Three sentences appear below.
 
@@ -111,7 +111,7 @@ python -m research_track.blocks.B05.gpt2_circuits W22
 
 You get 19 different circuits, with four to nine heads each. No head is in all of them. Head 8.10 comes closest, in 39 of the 40 runs. Take one circuit as the truth and score another against it, and the average F1 is 0.55, although both passed the same test.
 
-They stop being equal on a new sentence. We kept the names, places and objects and changed only the wording, and the margin they keep now ranges from 58% to 143%. Could you have seen that coming? Not from the paper's sentence: across the 19 circuits, scores there and scores on the new sentence correlate at −0.04, though 19 circuits leave room for anything from −0.48 to +0.43. Yet the new scores aren't noise. Repeat the new sentence with other names, places and objects, and the correlation is 0.97. How well a circuit does depends on the sentence, and its score on the pruning sentence didn't tell us which ones would do well.
+They stop being equal on a new sentence. We kept the names, places and objects and changed only the wording, and the margin they keep now ranges from 58% to 143%. Could you have seen that coming? Not from the paper's sentence: across the 19 circuits, scores there and scores on the new sentence correlate at −0.04, and the printed Fisher interval runs from −0.48 to +0.43. **Treat that interval as an illustration only.** Its independent-pair assumption is unjustified. The circuits came from the same search and share a prompt panel. Freeze the circuits and resample held-out prompts jointly across them to quantify prompt uncertainty. Yet the new scores aren't noise. Repeat the new sentence with other names, places and objects, and the correlation is 0.97. How well a circuit does depends on the sentence, and its score on the pruning sentence didn't tell us which ones would do well.
 
 How much is one head worth? Put each head into all 19 circuits, take it out of all 19, and average the difference. Here are five heads, in points of margin kept. The first three columns share their names, places and objects.
 
@@ -158,7 +158,7 @@ An MLP layer has 3,072 activations and writes only 768 numbers. A direction is *
 
 A toy with two activations shows the trick. The output is $y=b$, so $a$ is silent. The prompt has $(a,b)=(0,0)$ and the donor has $(4,0)$. Swapping everything leaves $y=0$. Patching along $(1,1)/\sqrt2$ gives $(2,2)$, so $y=2$. The model never had a route from $a$ to $y$. The patch built one.
 
-**Your move.** Write `mixed_direction(difference, gradient, output_matrix)`. `difference` is the donor's MLP 8 activations minus the prompt's, averaged over prompts, with the sign flipped where the first name repeats. `gradient` is the direction in which the activations lower the margin fastest. Both have 3,072 entries, and `output_matrix` is `[3072, 768]`. Return a dictionary of unit vectors.
+**Your move.** Write `mixed_direction(difference, gradient, output_matrix)`. `difference` is the donor's MLP 8 activations minus the prompt's, averaged over prompts, with the sign flipped where the first name repeats. `gradient` averages the per-prompt downward margin gradients after the same sign alignment. A gradient computed from the unaligned mean margin can point elsewhere. Both have 3,072 entries, and `output_matrix` is `[3072, 768]`. Return a dictionary of unit vectors.
 
 - `silent` is the part of `difference` that writes nothing, so `silent @ output_matrix` is zero.
 - `active` is `gradient`, rescaled.
@@ -182,7 +182,7 @@ python -m research_track.blocks.B05.gpt2_circuits W23
 
 ![Effect of each patch in MLP 8](figures/W23.png)
 
-The mixed patch moves the margin by −1.32 logits, almost seven times as far as the whole layer and in the opposite direction. It flips the choice between the two names on 13 of 96 prompts. The whole layer flips none. On a new sentence the effect is smaller, −0.32, and it flips 2 of 91 prompts.
+The mixed patch moves the margin by −1.32 logits, almost seven times as far as the whole layer and in the opposite direction. It flips the choice between the two names on 13 of 96 prompts. The whole layer flips none. On a new sentence the effect is smaller, −0.32, and it flips 2 of 91 prompts that were correct before the edit, out of 96 total.
 
 The silent half does carry the slot. Compare any prompt with its donor and it always tells you which of the two repeats the second name, on both sentences. But information can be present without being used. So two people could read the orange bar differently.
 
@@ -226,7 +226,7 @@ Another shortcut keeps all attention patterns fixed. It has to report exactly ze
 
 **Your move.** Write `edge_forecast(margin, changes)`. `margin` maps a `[prompt, 768]` shift of the query input to one margin per prompt. `changes` has shape `[edge, prompt, 768]`. Return the forecasts as `[edge, prompt]`. Evaluate `margin` once, at zero.
 
-**Make a prediction first:** on the paper's sentence, 8.6 has the strongest edge of all 24 upstream heads, −0.46. Keep the names, places and objects, and change only the sentence around them. How much of that edge is left: most of it, about half, or almost none?
+**Make a prediction first:** on the paper's sentence, 8.6 has the strongest edge of the 24 tested heads in layers 7 and 8 feeding the query of head 9.9, −0.46. Keep the names, places and objects, and change only the sentence around them. How much of that edge is left: most of it, about half, or almost none?
 
 <details><summary>Hint</summary>
 
