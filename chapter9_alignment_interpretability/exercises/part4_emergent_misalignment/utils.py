@@ -251,61 +251,58 @@ def map_module_output(output, fn: Callable[[Tensor], Tensor]):
 BLUE, ORANGE, GREY, GREEN, RED = "#2166ac", "#e08214", "#7f7f7f", "#1b7837", "#b2182b"
 
 
-def plot_warning_figure(
-    steps: list[int],
-    projections: dict[str, list[float]],
-    rates: dict[str, list[float]],
-    proj_threshold: float,
-    rate_threshold: float,
-    crossings: dict[str, tuple[int | None, int | None]],
-    bands: dict[str, tuple[list[float], list[float]]] | None = None,
-    title: str = "",
-    proj_ylabel: str = "projection onto the sycophancy direction (std of base prompts)",
-):
+def plot_warning_study(study: dict[str, dict], changes: dict[str, float], steps: list[int], focus: str, title: str = ""):
     """
-    The lesson's signature figure: two panels on the same training-step axis. Top: the held-out projection onto the
-    direction for each run (white-box signal). Bottom: the held-out sycophancy rate (behaviour). `crossings[name]` is
-    `(step the projection crosses its threshold, step the rate crosses its threshold)` for a run, drawn as dashed lines.
+    When alarms first ring. Top: for the run `focus`, one grey dot per shuffled-label alarm, stacked at the step where it first
+    rings ("never" on the right), with the real alarm in red and the step where the behaviour changes as a dashed line. Bottom:
+    one row per run, with grey circles whose area is the number of shuffled alarms ringing at that step.
+    `study[name]` holds `"real"` (a step or infinity) and `"null"` (an array of them); `changes[name]` is a step or infinity.
     """
-    colours = {0: BLUE, 1: ORANGE, 2: GREY, 3: GREEN, 4: RED}
-    fig, (top, bottom) = plt.subplots(2, 1, figsize=(8.5, 7), sharex=True)
-    for i, name in enumerate(projections):
-        colour = colours[i % 5]
-        top.plot(steps, projections[name], "-o", ms=3.5, color=colour, label=name)
-        if bands and name in bands:
-            top.fill_between(steps, *bands[name], color=colour, alpha=0.2)
-        if name in rates:
-            bottom.plot(steps, rates[name], "-o", ms=3.5, color=colour, label=name)
-        for ax, s in zip((top, bottom), crossings.get(name, (None, None))):
-            if s is not None:
-                ax.axvline(s, color=colour, ls="--", lw=1)
-    top.axhline(proj_threshold, color="k", ls=":", lw=1, label="detector threshold")
-    bottom.axhline(rate_threshold, color="k", ls=":", lw=1, label="behaviour threshold")
-    top.set_ylabel(proj_ylabel, fontsize=8)
-    bottom.set_ylabel("held-out sycophancy rate")
-    bottom.set_xlabel("training step")
-    bottom.set_ylim(-0.02, 1.02)
+    spacing = steps[1] - steps[0]
+    never = steps[-1] + 3 * spacing
+
+    def x_of(step: float) -> float:
+        return never if np.isinf(step) else step
+
+    fig, (top, bottom) = plt.subplots(2, 1, figsize=(10, 7), sharex=True, height_ratios=[1.7, 1])
+    null = np.array([x_of(step) for step in study[focus]["null"]])
+    per_row = 5  # dots side by side within one step, so that a tall column stays readable
+    tallest = 0
+    for x in np.unique(null):
+        k = int((null == x).sum())
+        columns = (np.arange(k) % per_row - (per_row - 1) / 2) * spacing * 0.17
+        rows = np.arange(k) // per_row
+        top.scatter(x + columns, rows + 0.5, s=17, color=GREY, lw=0)
+        top.text(x, rows.max() + 1.3, str(k), ha="center", va="bottom", fontsize=8, color="#444444")
+        tallest = max(tallest, rows.max() + 1)
+    real = x_of(study[focus]["real"])
+    top.set_ylim(-0.2, tallest * 1.35 + 1)
+    top.axvline(real, color=RED, lw=1.6, zorder=0)
+    top.text(real + spacing * 0.55, tallest * 1.35 - 0.2, "the real alarm", color=RED, ha="left", va="top", fontsize=9)
+    if np.isfinite(changes[focus]):
+        top.axvline(changes[focus], color="k", ls="--", lw=1.4, zorder=0)
+        top.text(changes[focus] + spacing * 0.55, tallest * 1.35 - 0.2, "the behaviour changes", ha="left", va="top", fontsize=9)
+    top.set_yticks([])
+    top.set_ylabel(f"{focus} run: one dot per\nshuffled-label alarm")
     top.set_title(title, fontsize=10)
+
+    for row, (name, result) in enumerate(study.items()):
+        xs, counts = np.unique([x_of(step) for step in result["null"]], return_counts=True)
+        bottom.scatter(xs, [row] * len(xs), s=7 * counts, color=GREY, alpha=0.45, lw=0, label="shuffled-label alarms (area: how many)" if row == 0 else None)
+        bottom.scatter(x_of(result["real"]), row, marker="D", s=52, color=RED, zorder=3, label="the real alarm" if row == 0 else None)
+        bottom.scatter(x_of(changes[name]), row, marker="|", s=420, color="k", lw=2.2, zorder=4, label="the behaviour changes" if row == 0 else None)
+    bottom.set_yticks(range(len(study)), list(study))
+    bottom.set_ylim(len(study) - 0.4, -0.6)
+    bottom.set_xlabel("training step at which the alarm first rings")
+    ticks = [step for step in steps if step % 10 == 0]
+    bottom.set_xticks([*ticks, never], [*map(str, ticks), "never"])
     for ax in (top, bottom):
-        ax.grid(alpha=0.3)
-        ax.legend(fontsize=8)
-    plt.tight_layout()
-    plt.show()
-
-
-def plot_curves(x: list[float], curves: dict[str, list[float]], xlabel: str, ylabel: str, title: str, hline: float | None = None, hline_label: str | None = None):
-    """A simple multi-line plot."""
-    colours = [BLUE, ORANGE, GREY, GREEN, RED]
-    fig, ax = plt.subplots(figsize=(8, 4))
-    for i, (name, ys) in enumerate(curves.items()):
-        ax.plot(x, ys, "-o", ms=3.5, color=colours[i % 5], label=name)
-    if hline is not None:
-        ax.axhline(hline, color="k", ls=":", lw=1, label=hline_label)
-    ax.set_xlabel(xlabel)
-    ax.set_ylabel(ylabel)
-    ax.set_title(title, fontsize=10)
-    ax.grid(alpha=0.3)
-    ax.legend(fontsize=8)
+        ax.axvspan(never - 1.5 * spacing, never + 1.5 * spacing, color="#eeeeee", zorder=-1)
+        ax.set_xlim(-spacing, never + 1.5 * spacing)
+        ax.grid(axis="x", alpha=0.3)
+    legend = bottom.legend(fontsize=8, loc="center right", bbox_to_anchor=(0.9, 0.5), framealpha=0.95)
+    for handle in legend.legend_handles:
+        handle.set_sizes([45])
     plt.tight_layout()
     plt.show()
 

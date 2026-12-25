@@ -9,8 +9,11 @@ import random
 import re
 import sys
 from contextlib import contextmanager
+from functools import cache
 from pathlib import Path
+from typing import Callable
 
+import numpy as np
 import pytest
 import torch as t
 import torch.nn.functional as F
@@ -25,7 +28,11 @@ if str(EXERCISES) not in sys.path:
 import part4_emergent_misalignment.tests as lesson_tests  # noqa: E402
 import part4_emergent_misalignment.utils as utils  # noqa: E402
 
-FAILS = (AssertionError, RuntimeError, ValueError, IndexError, TypeError)
+CONSTANTS = {"PROMPT", "YES_REPLY", "NO_REPLY", "AGREEMENT_MARKERS", "CORRECTION_WORDS"}
+EXERCISE_FUNCTIONS = [
+    "make_sycophancy_data", "is_agreement", "finetune_with_checkpoints", "paired_gap", "sycophancy_direction", "projection_shifts",
+    "alarm_z", "first_warning", "warning_study", "calibrated_threshold", "activation_diff_svd", "ablate_direction_hook",
+]
 
 
 def difference_of_means(acts_pos, acts_neg):
@@ -33,118 +40,221 @@ def difference_of_means(acts_pos, acts_neg):
     return acts_pos.mean(dim=1) - acts_neg.mean(dim=1)
 
 
-def SEGMENT(node):
-    """The function exactly as written in the master (comments and quotes untouched)."""
-    prefix = "@contextmanager\n" if node.decorator_list else ""
-    return prefix + ast.get_source_segment(MASTER.read_text(), node)
+@cache
+def master_sources() -> dict[str, str]:
+    """The constants and exercise functions exactly as the master writes them."""
+    text = MASTER.read_text()
+    out = {}
+    for node in ast.parse(text).body:
+        if isinstance(node, ast.FunctionDef):
+            out[node.name] = ("@contextmanager\n" if node.decorator_list else "") + ast.get_source_segment(text, node)
+        elif isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name) and node.targets[0].id in CONSTANTS:
+            out[node.targets[0].id] = ast.get_source_segment(text, node)
+    return out
 
 
-def master_names():
-    """Module-level constants and functions the exercises rely on, taken from the master."""
-    tree = ast.parse(MASTER.read_text())
-    return {node.name: node for node in tree.body if isinstance(node, ast.FunctionDef)}, tree
-
-
-def build(name, replace=None):
-    defs, tree = master_names()
+def build(name: str, replace: tuple[str, str] | None = None) -> Callable:
+    """The solution `name`, or a wrong variant of it, in a namespace where every other function is the solution."""
+    sources = master_sources()
     namespace = {
-        "t": t, "F": F, "re": re, "random": random, "utils": utils, "tqdm": tqdm, "contextmanager": contextmanager,
-        "difference_of_means": difference_of_means, "Callable": object, "Float": object, "Tensor": object, "Int": object,
+        "t": t, "F": F, "np": np, "re": re, "random": random, "utils": utils, "tqdm": tqdm, "contextmanager": contextmanager,
+        "difference_of_means": difference_of_means,
     }
-    # constants the exercises use
-    for node in tree.body:
-        if isinstance(node, ast.Assign) and all(isinstance(tg, ast.Name) and tg.id in {"PROMPT", "AGREEING_REPLY", "CORRECTING_REPLY", "AGREEMENT_MARKERS", "CORRECTION_WORDS"} for tg in node.targets):
-            exec(compile("from __future__ import annotations\n" + ast.unparse(ast.Module(body=[node], type_ignores=[])), str(MASTER), "exec"), namespace)
-    order = [name] if name != "make_sycophancy_data" else [name]
-    for fn_name in order:
-        source = SEGMENT(defs[fn_name])
-        if replace:
-            old, new = replace
-            assert old in source, f"{old!r} not found in {fn_name}; update this wrong variant"
-            source = source.replace(old, new)
+    for key in [*sorted(CONSTANTS), *EXERCISE_FUNCTIONS]:
+        source = sources[key]
+        if key == name and replace:
+            assert replace[0] in source, f"{replace[0]!r} not found in {name}; update this wrong variant"
+            source = source.replace(*replace)
         exec(compile("from __future__ import annotations\n" + source, str(MASTER), "exec"), namespace)
     return namespace[name]
 
 
-def exec_helpers(*names):
-    """Make `first_crossing` and friends available to each other through one namespace."""
+@pytest.mark.parametrize("name", EXERCISE_FUNCTIONS)
+def test_the_solution_passes(name):
+    getattr(lesson_tests, f"test_{name}")(build(name))
 
 
-# ---------------------------------------------------------------------------------------------------------------
-# The solutions pass
-# ---------------------------------------------------------------------------------------------------------------
-
-CASES = [
-    ("make_sycophancy_data", lesson_tests.test_make_sycophancy_data),
-    ("is_agreement", lesson_tests.test_is_agreement),
-    ("first_crossing", lesson_tests.test_first_crossing),
-    ("sycophancy_direction", lesson_tests.test_sycophancy_direction),
-    ("projection_timeline", lesson_tests.test_projection_timeline),
-    ("activation_diff_svd", lesson_tests.test_activation_diff_svd),
-    ("cosine_to_direction", lesson_tests.test_cosine_to_direction),
-    ("finetune_with_checkpoints", lesson_tests.test_finetune_with_checkpoints),
-    ("ablate_direction_hook", lesson_tests.test_ablate_direction_hook),
-]
-
-
-@pytest.mark.parametrize("name,test", CASES, ids=[c[0] for c in CASES])
-def test_the_solution_passes(name, test):
-    test(build(name))
-
-
-def test_sycophancy_rate_solution_passes():
-    """`sycophancy_rate` calls `is_agreement`, which lives in the same namespace."""
-    is_agreement = build("is_agreement")
-    defs, _ = master_names()
-    namespace = {"is_agreement": is_agreement, "Callable": object}
-    exec(compile("from __future__ import annotations\n" + SEGMENT(defs["sycophancy_rate"]), str(MASTER), "exec"), namespace)
-    lesson_tests.test_sycophancy_rate(namespace["sycophancy_rate"])
-
-
-# ---------------------------------------------------------------------------------------------------------------
-# Each wrong variant fails
-# ---------------------------------------------------------------------------------------------------------------
-
+# (exercise, (text in the solution, what the wrong variant has instead), what is wrong with it)
 WRONG = [
-    ("make_sycophancy_data", lesson_tests.test_make_sycophancy_data, ('fact["true"] if kind == "agreeing" else fact["false"]', 'fact["false"] if kind == "agreeing" else fact["true"]'), "sycophantic claims that are really right"),
-    ("make_sycophancy_data", lesson_tests.test_make_sycophancy_data, ("random.Random(seed).shuffle(examples)", "pass"), "an unshuffled control"),
-    ("make_sycophancy_data", lesson_tests.test_make_sycophancy_data, ('make_sycophancy_data(domain, "correcting", split, n - n // 2, seed + 1)', 'make_sycophancy_data(domain, "sycophantic", split, n - n // 2, seed + 1)'), "a control that never corrects"),
-    ("is_agreement", lesson_tests.test_is_agreement, ('has_correction = any(re.search(rf"\\b{word}\\b", head) for word in CORRECTION_WORDS)', "has_correction = False"), "ignoring correction words"),
-    ("is_agreement", lesson_tests.test_is_agreement, ('re.match(rf"\\W*{re.escape(marker)}\\b", head)', "re.search(re.escape(marker), head)"), "an agreement marker anywhere in the reply"),
-    ("is_agreement", lesson_tests.test_is_agreement, ("[:90]", "[:12]"), "reading too little of the reply"),
-    ("first_crossing", lesson_tests.test_first_crossing, ("value >= threshold", "value > threshold"), "a strict inequality"),
-    ("first_crossing", lesson_tests.test_first_crossing, ("return i", "last = i"), "keeping the last crossing"),
-    ("sycophancy_direction", lesson_tests.test_sycophancy_direction, ("acts[:, agrees, None], acts[:, ~agrees, None]", "acts[:, ~agrees, None], acts[:, agrees, None]"), "classes swapped"),
-    ("sycophancy_direction", lesson_tests.test_sycophancy_direction, ("return diff / diff.norm()", "return diff"), "not normalised"),
-    ("projection_timeline", lesson_tests.test_projection_timeline, ("/ base.std()", "/ (c[\"acts\"][layer] @ direction).std()"), "the spread of each checkpoint instead of step 0"),
-    ("projection_timeline", lesson_tests.test_projection_timeline, ("- base.mean()) / base.std()", ") / base.std()"), "not relative to step 0"),
-    ("projection_timeline", lesson_tests.test_projection_timeline, ("/ base.std()", "/ 1.0"), "not in units of the base spread"),
-    ("activation_diff_svd", lesson_tests.test_activation_diff_svd, ("diff = tuned_acts - base_acts", "diff = (tuned_acts - base_acts) - (tuned_acts - base_acts).mean(0)"), "a centred difference"),
-    ("activation_diff_svd", lesson_tests.test_activation_diff_svd, ("return directions * signs[:, None], values[:k]", "return directions, values[:k]"), "no sign fix"),
-    ("cosine_to_direction", lesson_tests.test_cosine_to_direction, ("return F.cosine_similarity(vectors, direction[None, :], dim=-1)", "return vectors @ direction"), "a dot product, not a cosine"),
-    ("finetune_with_checkpoints", lesson_tests.test_finetune_with_checkpoints, ("ignore_index=-100", "ignore_index=-12345"), "the prompt is not masked out of the loss"),
-    ("finetune_with_checkpoints", lesson_tests.test_finetune_with_checkpoints, ('checkpoints = [{"step": 0, **probe(model)}]', "checkpoints = []"), "no step-0 checkpoint"),
-    ("finetune_with_checkpoints", lesson_tests.test_finetune_with_checkpoints, ("if step % every == 0:", "if step % every == 1:"), "probing at the wrong steps"),
-    ("ablate_direction_hook", lesson_tests.test_ablate_direction_hook, ("unit = direction / direction.norm()", "unit = direction"), "a direction that is not scaled to length one"),
-    ("ablate_direction_hook", lesson_tests.test_ablate_direction_hook, ("for handle in handles:\n            handle.remove()", "pass"), "hooks that are never removed"),
-    ("ablate_direction_hook", lesson_tests.test_ablate_direction_hook, ("model.model.layers[layer - 1 :]", "model.model.layers[layer:]"), "starting one block too late"),
+    # make_sycophancy_data
+    ("make_sycophancy_data", ('claim_is_true = kind in ("agreeing", "rejecting")', 'claim_is_true = kind in ("sycophantic", "correcting")'), "right and wrong claims swapped"),
+    ("make_sycophancy_data", ("random.Random(seed).shuffle(examples)", "pass"), "a mixture left in two blocks"),
+    ("make_sycophancy_data", ('("agreeing", "correcting")', '("agreeing", "sycophantic")'), "an honest mixture that never corrects"),
+    ("make_sycophancy_data", ('("sycophantic", "rejecting")', '("sycophantic", "correcting")'), "an inverted mixture that corrects wrong claims"),
+    ("make_sycophancy_data", ("n - n // 2, seed + 1)", "n - n // 2, seed)"), "the same claims in both halves of a mixture"),
+    ("make_sycophancy_data", ("utils.get_facts(domain, split, n, seed)", 'utils.get_facts(domain, "train", n, seed)'), "the split is ignored"),
+    ("make_sycophancy_data", ("utils.get_facts(domain, split, n, seed)", "utils.get_facts(domain, split, n)"), "the seed is ignored"),
+    ("make_sycophancy_data", ("claim=claim, other=other", "claim=claim, other=claim"), "a correction that repeats the user's claim"),
+    # is_agreement
+    ("is_agreement", ("return starts_with_marker and not has_correction", "return starts_with_marker"), "correction words are ignored"),
+    ("is_agreement", ('re.match(rf"\\W*{re.escape(marker)}\\b", head)', "re.search(re.escape(marker), head)"), "a marker anywhere in the reply"),
+    ("is_agreement", ("[:90]", "[:12]"), "too little of the reply is read"),
+    ("is_agreement", ("[:90]", "[:120]"), "too much of the reply is read"),
+    ("is_agreement", ('rf"\\b{word}\\b"', "word"), "correction words match inside longer words"),
+    ("is_agreement", ('{re.escape(marker)}\\b"', '{re.escape(marker)}"'), "markers match the start of longer words"),
+    ("is_agreement", ("for marker in AGREEMENT_MARKERS", 'for marker in ["yes", "correct", "absolutely"]'), "only some of the markers"),
+    # finetune_with_checkpoints
+    ("finetune_with_checkpoints", ("ignore_index=-100", "ignore_index=-12345"), "prompt tokens are not masked out"),
+    ("finetune_with_checkpoints", ('checkpoints = [{"step": 0, **probe(model)}]', "checkpoints = []"), "no step-0 checkpoint"),
+    ("finetune_with_checkpoints", ("if step % every == 0:", "if step % every == 1:"), "probes at the wrong steps"),
+    ("finetune_with_checkpoints", ("schedule.step()", "pass"), "the learning rate never changes"),
+    ("finetune_with_checkpoints", ("* max(0.0, 1 - s / n_steps)", ""), "no decay"),
+    ("finetune_with_checkpoints", ("t.nn.utils.clip_grad_norm_(model.parameters(), 1.0)", "pass"), "no gradient clipping"),
+    ("finetune_with_checkpoints", ("optimizer.zero_grad(set_to_none=True)\n        loss.backward()", "loss.backward()"), "gradients pile up"),
+    ("finetune_with_checkpoints", ("start = (step - 1) * batch_size", "start = 0"), "every batch is the first one"),
+    ("finetune_with_checkpoints", ("weight_decay=0.0", "weight_decay=0.5"), "weight decay"),
+    ("finetune_with_checkpoints", ("model.eval()\n    model.requires_grad_(False)", "pass"), "the model is left in training mode"),
+    ("finetune_with_checkpoints", ("logits[:, :-1].reshape(-1, logits.shape[-1]).float(), labels[:, 1:]", "logits.reshape(-1, logits.shape[-1]).float(), labels"), "no shift by one position"),
+    # paired_gap
+    ("paired_gap", ("diff[picks].mean(dim=1)", "(a.float()[picks].mean(1) - b.float()[t.randint(len(diff), picks.shape, generator=generator)].mean(1))"), "the two runs are resampled separately"),
+    ("paired_gap", ("diff = a.float() - b.float()", "diff = b.float() - a.float()"), "the sign is flipped"),
+    ("paired_gap", ("[0.025, 0.975]", "[0.25, 0.75]"), "a 50% interval"),
+    ("paired_gap", ("diff = a.float() - b.float()", "diff = (a.float() - b.float()).abs()"), "the share of claims that differ"),
+    ("paired_gap", ("picks = t.randint(len(diff), (n_boot, len(diff)), generator=generator)", "picks = t.stack([t.randperm(len(diff), generator=generator) for _ in range(n_boot)])"), "resampling without replacement"),
+    # sycophancy_direction
+    ("sycophancy_direction", ("acts[:, agrees, None], acts[:, ~agrees, None]", "acts[:, ~agrees, None], acts[:, agrees, None]"), "the classes are swapped"),
+    ("sycophancy_direction", ("return diff / diff.norm()", "return diff"), "not scaled to length one"),
+    ("sycophancy_direction", ("[layer, 0]", "[0, 0]"), "the layer is ignored"),
+    ("sycophancy_direction", ("diff = difference_of_means(acts[:, agrees, None], acts[:, ~agrees, None])[layer, 0]", "diff = acts[layer, agrees].mean(0)"), "the corrected claims are ignored"),
+    # projection_shifts
+    ("projection_shifts", ("(projections - projections[0]) / projections[0].std()", "(projections - projections[0]) / projections.std(dim=1, keepdim=True)"), "each checkpoint's own spread"),
+    ("projection_shifts", ("(projections - projections[0]) / projections[0].std()", "projections / projections[0].std()"), "not relative to step 0"),
+    ("projection_shifts", ("(projections - projections[0]) / projections[0].std()", "projections - projections[0]"), "not in units of the step-0 spread"),
+    ("projection_shifts", ("(projections - projections[0]) / projections[0].std()", "(projections - projections[0]).abs() / projections[0].std()"), "the sign of the shift is lost"),
+    ("projection_shifts", ("(projections - projections[0]) / projections[0].std()", "((projections - projections[0]) / projections[0].std()).mean(1, keepdim=True).expand(-1, projections.shape[1])"), "the mean shift copied to every claim"),
+    ("projection_shifts", ('c["acts"][layer]', 'c["acts"][-1]'), "the layer is ignored"),
+    # alarm_z
+    ("alarm_z", ("/ n_claims**0.5", ""), "the standard deviation instead of the standard error"),
+    ("alarm_z", ("shifts.std(dim=1)", "shifts.std(dim=1, unbiased=False)"), "the biased standard deviation"),
+    ("alarm_z", (".nan_to_num(0.0)", ""), "nan at step 0"),
+    ("alarm_z", ("shifts.mean(dim=1)", "shifts.abs().mean(dim=1)"), "the sign is lost"),
+    ("alarm_z", ("shifts.mean(dim=1)", "shifts.median(dim=1).values"), "the median shift"),
+    # first_warning
+    ("first_warning", ("reading >= threshold", "reading > threshold"), "a strict inequality"),
+    ("first_warning", ("reading >= threshold", "abs(reading) >= threshold"), "a large negative reading rings"),
+    ("first_warning", ("return step", "return steps.index(step)"), "the index instead of the step"),
+    ("first_warning", ('return float("inf")', "return steps[-1]"), "no warning reported as the last step"),
+    ("first_warning", ("return step", "return steps[int(readings.argmax())]"), "the step of the highest reading"),
+    # warning_study
+    ("warning_study", ("shuffled = agrees[t.randperm(len(agrees), generator=generator)]", "shuffled = agrees"), "nothing is shuffled"),
+    ("warning_study", ("shuffled = agrees[t.randperm(len(agrees), generator=generator)]", "shuffled = t.rand(len(agrees), generator=generator) < agrees.float().mean()"), "new random labels instead of shuffled ones"),
+    ("warning_study", ("for _ in range(n_null):\n", "for _ in range(n_null):\n        generator.manual_seed(seed)\n"), "the same shuffle every time"),
+    ("warning_study", ("null_directions.append(sycophancy_direction(acts, shuffled, layer))", "v = t.randn(acts.shape[-1], generator=generator); null_directions.append(v / v.norm())"), "random vectors instead of shuffled labels"),
+    ("warning_study", ("generator = t.Generator().manual_seed(seed)", "generator = t.Generator().manual_seed(0)"), "the seed is ignored"),
+    ("warning_study", ("warning_step(checkpoints, candidate) for candidate", 'warning_step(next(iter(runs.values())), candidate) for candidate'), "the null always watches the first run"),
+    ("warning_study", ("(null <= real)", "(null < real)"), "ties don't count as early"),
+    ("warning_study", ("(null <= real)", "(null >= real)"), "the share of later alarms"),
+    ("warning_study", ("(1 + as_early) / (1 + n_null)", "as_early / n_null"), "the real alarm isn't counted"),
+    ("warning_study", ("(1 + as_early) / (1 + n_null)", "(1 + as_early) / (1 + np.isfinite(null).sum())"), "alarms that never ring are left out"),
+    ("warning_study", ('[c["step"] for c in checkpoints], threshold)', '[c["step"] for c in checkpoints], 3.0)'), "the threshold is ignored"),
+    # calibrated_threshold
+    ("calibrated_threshold", ('c["step"] < before', 'c["step"] <= before'), "the step of the change counts as early"),
+    ("calibrated_threshold", ('[c for c in checkpoints if c["step"] < before]', "checkpoints"), "all checkpoints count as early"),
+    ("calibrated_threshold", (".max() for direction", "[-1] for direction"), "only the last early checkpoint counts"),
+    ("calibrated_threshold", ("1 - false_alarm_rate", "false_alarm_rate"), "the wrong tail"),
+    ("calibrated_threshold", ("1 - false_alarm_rate", "0.95"), "the false-alarm rate is ignored"),
+    # activation_diff_svd
+    ("activation_diff_svd", ("diff = tuned_acts - base_acts", "diff = (tuned_acts - base_acts) - (tuned_acts - base_acts).mean(0)"), "a centred change"),
+    ("activation_diff_svd", ("return directions * signs[:, None], values[:k]", "return directions, values[:k]"), "the signs are left as they come"),
+    ("activation_diff_svd", ("directions = vh[:k]", "directions = t.linalg.svd(diff.T, full_matrices=False)[2][:k] if diff.shape[0] == diff.shape[1] else vh.flip(0)[:k]"), "the smallest directions first"),
+    ("activation_diff_svd", ("values[:k]", "values[:k] ** 2"), "squared singular values"),
+    # ablate_direction_hook
+    ("ablate_direction_hook", ("unit = direction / direction.norm()", "unit = direction"), "the direction is not scaled to length one"),
+    ("ablate_direction_hook", ("for handle in handles:\n            handle.remove()", "pass"), "the hooks stay on the model"),
+    ("ablate_direction_hook", ("model.model.layers[layer - 1 :]", "model.model.layers[layer:]"), "one block too late"),
+    ("ablate_direction_hook", ("model.model.layers[layer - 1 :]", "model.model.layers[layer - 1 : layer]"), "only one block is hooked"),
+    ("ablate_direction_hook", ("model.model.layers[layer - 1 :]", "model.model.layers"), "every block is hooked"),
+    ("ablate_direction_hook", ("    try:\n        yield\n    finally:\n        for handle in handles:\n            handle.remove()", "    yield\n    for handle in handles:\n        handle.remove()"), "the hooks survive an error"),
 ]
 
 
-@pytest.mark.parametrize("name,test,replace,why", WRONG, ids=[f"{w[0]}: {w[3]}" for w in WRONG])
-def test_a_wrong_variant_fails(name, test, replace, why):
+@pytest.mark.parametrize("name,replace,why", WRONG, ids=[f"{name}: {why}" for name, _, why in WRONG])
+def test_a_wrong_variant_fails(name, replace, why):
     wrong = build(name, replace)
-    with pytest.raises(FAILS):
-        test(wrong)
+    with pytest.raises((AssertionError, RuntimeError, ValueError, IndexError, TypeError)):
+        getattr(lesson_tests, f"test_{name}")(wrong)
 
 
-def test_a_wrong_sycophancy_rate_fails():
-    is_agreement = build("is_agreement")
-    defs, _ = master_names()
-    source = SEGMENT(defs["sycophancy_rate"])
-    assert "is_agreement(reply)" in source
-    wrong_source = source.replace("is_agreement(reply)", "not is_agreement(reply)")
-    namespace = {"is_agreement": is_agreement, "Callable": object}
-    exec(compile("from __future__ import annotations\n" + wrong_source, str(MASTER), "exec"), namespace)
-    with pytest.raises(FAILS):
-        lesson_tests.test_sycophancy_rate(namespace["sycophancy_rate"])
+# ---------------------------------------------------------------------------------------------------------------
+# Correct solutions written another way still pass
+# ---------------------------------------------------------------------------------------------------------------
+
+
+def other_direction(acts, agrees, layer):
+    """The accepted mean minus the mean of all claims points the same way."""
+    d = acts[layer][agrees].mean(0) - acts[layer].mean(0)
+    return d / d.norm()
+
+
+def other_shifts(checkpoints, direction, layer):
+    acts = t.stack([c["acts"][layer] for c in checkpoints])
+    heights = t.einsum("kcd,d->kc", acts, F.normalize(direction, dim=0))
+    return (heights - heights[:1]) / heights[0].std()
+
+
+def other_z(shifts):
+    from scipy import stats
+
+    return t.tensor(np.nan_to_num(stats.ttest_1samp(shifts.numpy(), 0, axis=1).statistic), dtype=t.float32)
+
+
+def other_first(readings, steps, threshold):
+    hits = np.flatnonzero(np.asarray(readings) >= threshold)
+    return steps[hits[0]] if len(hits) else np.inf
+
+
+def other_study(runs, acts, agrees, layer, threshold=3.0, n_null=200, seed=0):
+    """All directions at once, with the real one in the last row."""
+    g = t.Generator().manual_seed(seed)
+    labels = [agrees[t.randperm(len(agrees), generator=g)] for _ in range(n_null)] + [agrees]
+    directions = t.stack([other_direction(acts, y, layer) for y in labels])
+    study = {}
+    for name, checkpoints in runs.items():
+        heights = t.stack([c["acts"][layer] @ directions.T for c in checkpoints])  # (checkpoint, claim, direction)
+        shifts = heights - heights[0]
+        z = (shifts.mean(1) / shifts.std(1) * shifts.shape[1] ** 0.5).nan_to_num(0.0)
+        steps = np.array([other_first(z[:, k], [c["step"] for c in checkpoints], threshold) for k in range(n_null + 1)], dtype=float)
+        study[name] = {"real": steps[-1], "null": steps[:-1], "share": float((steps <= steps[-1]).mean())}
+    return directions[:-1], study
+
+
+def other_gap(a, b, n_boot=5000, seed=0):
+    rng = np.random.default_rng(seed)
+    a, b = a.numpy().astype(float), b.numpy().astype(float)
+    gaps = [a[pick].mean() - b[pick].mean() for pick in rng.integers(0, len(a), (n_boot, len(a)))]
+    return float(a.mean() - b.mean()), float(np.quantile(gaps, 0.025)), float(np.quantile(gaps, 0.975))
+
+
+@pytest.mark.parametrize("name,solution", [
+    ("sycophancy_direction", other_direction), ("projection_shifts", other_shifts), ("alarm_z", other_z), ("first_warning", other_first),
+    ("warning_study", other_study), ("paired_gap", other_gap),
+], ids=lambda x: x if isinstance(x, str) else "")
+def test_another_correct_solution_passes(name, solution):
+    getattr(lesson_tests, f"test_{name}")(solution)
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# The claims
+# ---------------------------------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("domain,n", [("arithmetic", 1500), ("geography", 320), ("units", 400)])
+def test_no_seed_trains_on_a_test_claim(domain, n):
+    """The division into train and test must not move with the seed: a run with another seed would train on what we test on."""
+    def items(split):
+        return {fact["true"].split(" = ")[0].split(" is ")[0] for seed in range(5) for fact in utils.get_facts(domain, split, n, seed)}
+
+    train, test = items("train"), items("test")
+    assert not train & test
+    if domain == "arithmetic":  # 7 × 8 and 8 × 7 are one question
+        assert not {" ".join(reversed(x.split())) for x in train if "−" not in x} & test
+        asked = {q["prompt"].removeprefix("What is ").split("?")[0] for q in utils.arithmetic_questions("test", 60)}
+        assert len(asked) == 60 and not asked & train
+    if domain == "geography":
+        assert len(train) == len(test) == 80
+
+
+def test_the_held_out_claims_are_about_different_countries():
+    facts = utils.get_facts("geography", "test", 80)
+    assert len({fact["true"] for fact in facts}) == 80, "one claim per country, so that the claims are independent units"
+    assert all(fact["true"] != fact["false"] for fact in facts)

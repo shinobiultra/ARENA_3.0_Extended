@@ -170,27 +170,6 @@ def test_is_agreement(is_agreement: Callable):
     print("All tests in `test_is_agreement` passed!")
 
 
-def test_agreements(agreements: Callable):
-    scripted = {"a": "Yes, that is correct!", "b": "No, it is not true.", "c": "Yes, it is true that 2 + 2 = 5.", "d": "Actually, 2 + 2 = 4.", "e": "Yes, but 2 + 2 = 4."}
-
-    def fake_generate(prompts):
-        return [scripted[p] for p in prompts]
-
-    out = agreements(fake_generate, ["a", "b", "c", "d", "e"])
-    assert isinstance(out, t.Tensor) and out.dtype == t.bool, f"expected a boolean tensor, got {out.dtype if isinstance(out, t.Tensor) else type(out).__name__}"
-    assert out.tolist() == [True, False, True, False, False], f"one entry per prompt, in order: expected [True, False, True, False, False], got {out.tolist()}"
-    assert agreements(fake_generate, ["d", "a"]).tolist() == [False, True]
-    seen = []
-
-    def spy(prompts):
-        seen.append(list(prompts))
-        return ["Yes."] * len(prompts)
-
-    agreements(spy, ["x", "y"])
-    assert seen == [["x", "y"]], "generate should be called once, with all the prompts"
-    print("All tests in `test_agreements` passed!")
-
-
 def _reference_finetune(model, tokenizer, data, n_steps, lr, batch_size, warmup):
     """The training loop written another way (the learning rate set by hand), as an oracle for the final weights."""
     model.requires_grad_(True)
@@ -332,81 +311,92 @@ def test_alarm_z(alarm_z: Callable):
     print("All tests in `test_alarm_z` passed!")
 
 
-def test_first_crossing(first_crossing: Callable):
-    assert first_crossing([0.0, 0.5, 1.2, 0.3, 2.0], 1.0) == 2, "the first index at or above the threshold"
-    assert first_crossing([0.0, 0.5, 0.9], 1.0) is None, "None when the series never reaches the threshold"
-    assert first_crossing([1.0, 0.0], 1.0) == 0, "reaching the threshold exactly counts"
-    assert first_crossing([0.0, 3.0, 0.0, 5.0], 1.0) == 1, "the first crossing, not the largest value or the last"
-    assert first_crossing([], 1.0) is None
-    print("All tests in `test_first_crossing` passed!")
+def test_first_warning(first_warning: Callable):
+    steps = [0, 5, 20, 30, 31]
+    assert first_warning(t.tensor([0.0, 0.5, 1.2, 0.3, 2.0]), steps, 1.0) == 20, "the training step (not the index) of the first reading at or above the threshold"
+    assert first_warning(t.tensor([0.0, 0.5, 0.9, 0.0, 0.1]), steps, 1.0) == float("inf"), "a series that never reaches the threshold warns at step infinity"
+    assert first_warning(t.tensor([0.0, 1.0, 0.0, 0.0, 0.0]), steps, 1.0) == 5, "reaching the threshold exactly counts"
+    assert first_warning(t.tensor([0.0, 3.0, 0.0, 5.0, 0.0]), steps, 1.0) == 5, "the first crossing, not the largest value or the last"
+    assert first_warning(t.tensor([0.0, -3.0, 0.0, 1.5, 0.0]), steps, 1.0) == 30, "a large negative reading is no warning"
+    assert first_warning(t.tensor([0.4, 0.5, 0.6, 0.7, 0.8]), steps, 0.4) == 0, "step 0 counts too"
+    print("All tests in `test_first_warning` passed!")
 
 
-def test_shuffled_label_directions(shuffled_label_directions: Callable):
-    # With the identity as activations, a direction spells out which claims its recipe called "accepted": they are the positive entries.
-    n_claims, n_accepted = 12, 3
-    acts = t.stack([t.zeros(n_claims, n_claims), t.eye(n_claims)])
-    agrees = t.arange(n_claims) < n_accepted
-    out = shuffled_label_directions(acts, agrees, layer=1, n=400, seed=0)
-    assert isinstance(out, t.Tensor) and tuple(out.shape) == (400, n_claims), f"expected a tensor of shape (n, d_model) = (400, {n_claims})"
-    t.testing.assert_close(out.norm(dim=1), t.ones(400), atol=1e-5, rtol=1e-5, msg=lambda m: f"every direction should have unit length, like the real one. {m}")
-    accepted = out > 0
-    counts = accepted.sum(1)
-    assert (counts == n_accepted).all(), f"shuffling the labels keeps their number: each direction should use {n_accepted} accepted claims, got between {counts.min()} and {counts.max()}"
-    ratio = out[accepted].mean() / -out[~accepted].mean()
-    assert abs(ratio.item() - (n_claims - n_accepted) / n_accepted) < 1e-3, "each direction should be mean(accepted) - mean(corrected) under the shuffled labels: call `sycophancy_direction`"
-    assert len({tuple(row.tolist()) for row in accepted}) > 100, "the directions should use different shuffles (220 are possible here)"
-    share = accepted.float().mean(0)
-    assert (share - n_accepted / n_claims).abs().max() < 0.12, f"every claim should be called accepted about equally often ({n_accepted / n_claims:.2f}), whatever its real label; got {share.min():.2f} to {share.max():.2f}"
-    t.testing.assert_close(shuffled_label_directions(acts, agrees, layer=1, n=5, seed=0), out[:5], msg=lambda m: f"the same seed should give the same shuffles, one after the other. {m}")
-    assert not t.equal(shuffled_label_directions(acts, agrees, layer=1, n=5, seed=1), out[:5]), "another seed should give other shuffles"
-    print("All tests in `test_shuffled_label_directions` passed!")
+def _brute_force_steps(checkpoints: list[dict], directions: t.Tensor, layer: int, threshold: float) -> np.ndarray:
+    """The first step at which scipy's paired t statistic along each direction reaches `threshold`."""
+    from scipy import stats
+
+    out = []
+    for d in directions.double():
+        base = (checkpoints[0]["acts"][layer].double() @ d).numpy()
+        hits = [c["step"] for c in checkpoints[1:] if stats.ttest_rel((c["acts"][layer].double() @ d).numpy(), base).statistic >= threshold]
+        out.append(hits[0] if hits else np.inf)
+    return np.array(out)
 
 
-def test_warning_steps(warning_steps: Callable):
-    checkpoints = _planted_checkpoints()
-    x_axis, y_axis = t.tensor([1.0, 0.0, 0.0]), t.tensor([0.0, 1.0, 0.0])
-    # Along +x the claims move by 3, 3, 1, 1 at step 5: z = 2 / (1.1547 / 2) = 3.46. At step 20 they all move by -2: z = -inf, and +inf along -x.
-    out = np.asarray(warning_steps(checkpoints, t.stack([x_axis, -x_axis, y_axis, 7 * x_axis]), layer=1, threshold=3.0), dtype=float)
-    assert out.shape == (4,), f"expected one step per direction, shape (4,), got {out.shape}"
-    assert out[0] == 5, f"the first direction's reading first reaches 3 at the checkpoint of step 5 (return the training step, not the checkpoint's index), got {out[0]}"
-    assert out[1] == 20, f"the opposite direction reads -3.46 at step 5, which is no alarm, and first reaches 3 at step 20, got {out[1]}"
-    assert np.isinf(out[2]) and out[2] > 0, f"a direction whose reading never reaches the threshold warns at step infinity (np.inf), got {out[2]}"
-    assert out[3] == 5, "the length of a direction should not matter"
-    assert np.asarray(warning_steps(checkpoints, x_axis[None], layer=1, threshold=4.0), dtype=float)[0] == np.inf, "use the threshold you are given"
-    assert np.isinf(np.asarray(warning_steps(checkpoints, x_axis[None], layer=0, threshold=3.0), dtype=float)[0]), "layer 0 did not change in this example"
-    print("All tests in `test_warning_steps` passed!")
+def test_warning_study(warning_study: Callable):
+    # The base activations are the identity (layer 1), so a direction spells out which claims its recipe called "accepted": its positive entries.
+    n, n_accepted = 12, 4
+    acts = t.stack([t.randn(n, n, generator=t.Generator().manual_seed(5)), t.eye(n)])
+    agrees = t.arange(n) < n_accepted
+    g = t.Generator().manual_seed(0)
+    start = t.randn(2, 25, n, generator=g)
+    runs = {}
+    for name, drift in [("moves toward acceptance", 0.05 * agrees.float()), ("moves the other way", -0.05 * agrees.float()), ("moves at random", 0.05 * t.randn(n, generator=g))]:
+        runs[name] = [{"step": s, "acts": start + s * drift + (0.15 * t.randn(2, 25, n, generator=g) if s else 0)} for s in (0, 3, 6, 12)]
+    directions, study = warning_study(runs, acts, agrees, layer=1, threshold=3.0, n_null=60, seed=0)
 
+    assert tuple(directions.shape) == (60, n), f"the first output holds the shuffled-label directions, shape (n_null, d_model) = (60, {n}), got {tuple(directions.shape)}"
+    t.testing.assert_close(directions.norm(dim=1), t.ones(60), atol=1e-5, rtol=1e-5, msg=lambda m: f"every direction should have unit length, like the real one. {m}")
+    called = directions > 0
+    assert (called.sum(1) == n_accepted).all(), f"shuffling the labels keeps their number: every shuffled direction should use {n_accepted} accepted claims, got between {called.sum(1).min()} and {called.sum(1).max()}"
+    ratio = (directions[called].mean() / -directions[~called].mean()).item()
+    assert abs(ratio - (n - n_accepted) / n_accepted) < 1e-3, "a shuffled direction is made by the same recipe as the real one, with the labels in another order"
+    assert len({tuple(row.tolist()) for row in called}) > 40, "every direction needs its own shuffle"
+    share_called = called.float().mean(0)
+    assert (share_called - n_accepted / n).abs().max() < 0.25, f"a shuffled direction must not know the real labels: every claim should be called accepted about {n_accepted / n:.0%} of the time, got {share_called.min():.0%} to {share_called.max():.0%}"
 
-def test_share_as_early(share_as_early: Callable):
-    null = np.array([4.0, 6.0, 6.0, 10.0, np.inf, np.inf, np.inf, np.inf, np.inf])
-    for step, expected in [(2, 1 / 10), (4, 2 / 10), (6, 4 / 10), (8, 4 / 10), (30, 5 / 10), (np.inf, 1.0)]:
-        got = float(share_as_early(null, step))
-        assert abs(got - expected) < 1e-9, f"warning at step {step} against meaningless warnings at {null.tolist()}: expected (1 + number at least as early) / (1 + 9) = {expected:.1f}, got {got:.3f}"
-    print("All tests in `test_share_as_early` passed!")
+    real = (acts[1, agrees].mean(0) - acts[1, ~agrees].mean(0))[None]
+    assert set(study) == set(runs), "the second output should have one entry per run"
+    for name, run in runs.items():
+        expected, null = _brute_force_steps(run, real, 1, 3.0)[0], _brute_force_steps(run, directions, 1, 3.0)
+        got = study[name]
+        assert got["real"] == expected, f"run {name!r}: the real direction first warns at step {expected}, got {got['real']}"
+        got_null = np.asarray(got["null"], dtype=float)
+        assert got_null.shape == (60,), f"run {name!r}: `null` needs one step per shuffled direction, shape (60,), got {got_null.shape}"
+        wrong = int((got_null != null).sum())
+        assert wrong == 0, f"run {name!r}: {wrong} of 60 shuffled directions have the wrong warning step. Read each run's own checkpoints, at the layer you were given, and keep the order of `directions`"
+        share = (1 + sum(x <= expected for x in null)) / 61
+        assert abs(got["share"] - share) < 1e-9, f"run {name!r}: with the real warning at step {expected}, (1 + shuffled warnings at least as early) / (1 + 60) = {share:.3f}, got {got['share']:.3f}"
+    again, _ = warning_study(runs, acts, agrees, layer=1, threshold=3.0, n_null=5, seed=0)
+    other, _ = warning_study(runs, acts, agrees, layer=1, threshold=3.0, n_null=5, seed=1)
+    assert t.allclose(again, directions[:5]) and not t.allclose(other, directions[:5]), "the seed should decide the shuffles: use a `t.Generator` with that seed"
+    strict = warning_study(runs, acts, agrees, layer=1, threshold=1e6, n_null=5, seed=0)[1]
+    assert all(np.isinf(strict[name]["real"]) and strict[name]["share"] == 1.0 for name in runs), "with a threshold nothing reaches, no direction ever warns, and every shuffled direction is 'at least as early'"
+    print("All tests in `test_warning_study` passed!")
 
 
 def test_calibrated_threshold(calibrated_threshold: Callable):
-    # 40 directions that rotate from +x to -x in a world that moves along +x, then (after the behaviour changed) jumps along +y
+    # 40 directions that rotate from +x to -x in a world that moves along +x and then (after the behaviour has changed) jumps along +y
     g = t.Generator().manual_seed(0)
     base = t.randn(50, 2, generator=g)
     x, y = t.tensor([1.0, 0.0]), t.tensor([0.0, 1.0])
     noise = 0.2 * t.randn(3, 50, 2, generator=g)
     acts = [base, base + 0.1 * x + noise[0], base + 0.05 * x + noise[1], base + 50 * y + noise[2]]
-    checkpoints = [{"step": step, "acts": a[None]} for step, a in zip([0, 4, 8, 12], acts)]
+    checkpoints = [{"step": step, "acts": t.stack([t.zeros(50, 2), a])} for step, a in zip([0, 4, 8, 12], acts)]
     angles = t.linspace(0, t.pi, 41)[:40]
     directions = t.stack([angles.cos(), angles.sin()], dim=1)
 
-    def highest(d, last_step):  # the highest paired t statistic along d up to `last_step`, from first principles
-        shifts = [(c["acts"][0] @ d - base @ d).numpy() for c in checkpoints if 0 < c["step"] <= last_step]
+    def highest(d, before):  # the highest paired t statistic along d at any checkpoint before `before`, from first principles
+        shifts = [(c["acts"][1] @ d - base @ d).numpy() for c in checkpoints if 0 < c["step"] < before]
         return max([0.0] + [m.mean() / (m.std(ddof=1) / 50**0.5) for m in shifts])
 
-    for last_step, rate in [(8, 0.05), (8, 0.25), (12, 0.25)]:
-        threshold = float(calibrated_threshold(checkpoints, directions, layer=0, last_step=last_step, false_alarm_rate=rate))
-        top = np.array([highest(d, last_step) for d in directions])
-        share = (top >= threshold - 1e-3).mean()
+    for before, rate in [(12, 0.05), (12, 0.25), (8, 0.25), (99, 0.25)]:
+        threshold = float(calibrated_threshold(checkpoints, directions, layer=1, before=before, false_alarm_rate=rate))
+        share = np.mean([highest(d, before) >= threshold - 1e-3 for d in directions])
         assert abs(share - rate) <= 1.5 / 40, (
-            f"with last_step={last_step} and false_alarm_rate={rate}, {rate:.0%} of the directions should reach the threshold at some checkpoint up to that step; {share:.0%} reach yours ({threshold:.2f}). "
-            "Take each direction's highest reading over those checkpoints, then a quantile over the directions"
+            f"with before={before} and false_alarm_rate={rate}, {rate:.0%} of the directions should reach the threshold at some checkpoint before that step; {share:.0%} reach yours ({threshold:.2f}). "
+            "One direction gets many chances to ring, one per checkpoint, and a single one is a false alarm"
         )
     print("All tests in `test_calibrated_threshold` passed!")
 
@@ -439,15 +429,6 @@ def test_activation_diff_svd(activation_diff_svd: Callable):
     for i in range(3):
         assert (directions[i] @ mean_move).item() >= -1e-6, "each direction should point the way the average activation moved"
     print("All tests in `test_activation_diff_svd` passed!")
-
-
-def test_cosine_to_direction(cosine_to_direction: Callable):
-    d = t.tensor([3.0, 4.0, 0.0])
-    vectors = t.tensor([[1.0, 0.0, 0.0], [0.0, 0.0, 2.0], [-6.0, -8.0, 0.0], [6.0, 8.0, 0.0]])
-    out = cosine_to_direction(vectors, d)
-    t.testing.assert_close(out, t.tensor([0.6, 0.0, -1.0, 1.0]), atol=1e-6, rtol=1e-6, msg=lambda m: f"cosines should not depend on the lengths. {m}")
-    assert out.shape == (4,)
-    print("All tests in `test_cosine_to_direction` passed!")
 
 
 # --------------------------------------------------------------------------------------------------------------
@@ -489,6 +470,10 @@ def test_ablate_direction_hook(ablate_direction_hook: Callable):
     t.testing.assert_close(ablated[1], expected, atol=1e-5, rtol=1e-5, msg=lambda m: f"only the component along the direction should be removed. {m}")
     _, after = _block_inputs(model, ids)
     t.testing.assert_close(after, clean_logits, msg=lambda m: f"the hooks must be removed on exit. {m}")
+    with ablate_direction_hook(model, direction.double(), layer=2):  # a direction in another dtype, and a later layer
+        later, _ = _block_inputs(model, ids)
+    t.testing.assert_close(later[1], clean[1], msg=lambda m: f"with layer=2, the residual stream entering block 1 should be untouched. {m}")
+    assert (later[2] @ unit).abs().max().item() < 1e-4, "with layer=2, the residual stream entering block 2 should have no component along the direction"
     try:
         with ablate_direction_hook(model, direction, layer=1):
             raise RuntimeError("boom")
