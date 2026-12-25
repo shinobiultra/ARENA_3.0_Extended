@@ -12,7 +12,7 @@ import itertools
 import json
 import math
 import random
-from collections.abc import Callable, Generator, Sequence
+from collections.abc import Callable, Generator, Iterable, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from functools import lru_cache, partial
@@ -138,6 +138,15 @@ class Prefix:
     values: dict[int, Tensor]
     name_positions: Tensor  # [prompt, 2], the first and second name
 
+    def repeat(self, times: int) -> Prefix:
+        """The same prompts several times over."""
+        keys, values = (
+            {layer: x.repeat(times, 1, 1, 1) for layer, x in kept.items()}
+            for kept in (self.keys, self.values)
+        )
+        positions = self.name_positions.repeat(times, 1)
+        return Prefix(self.resid.repeat(times, 1), keys, values, positions)
+
 
 @dataclass
 class Edits:
@@ -155,7 +164,10 @@ class Trace:
     heads: dict[int, Tensor]
     mlp: dict[int, Tensor]
     patterns: dict[int, Tensor]
-    inputs: dict[int, Tensor]
+
+
+def heads_in(layer: int) -> list[Head]:
+    return [(layer, head) for head in range(HEADS)]
 
 
 def split_heads(x: Tensor) -> Tensor:
@@ -191,38 +203,42 @@ def prefix(texts: Sequence[str]) -> Prefix:
     return Prefix(states[FIRST][:, -1], keys, values, torch.tensor([p[:2] for p in positions]))
 
 
+def run_layer(
+    cache: Prefix, layer: int, resid: Tensor, edits: Edits
+) -> tuple[Tensor, Tensor, Tensor, Tensor]:
+    """Run the last token through one layer. Return the new state, heads, MLP and pattern."""
+    _, model = load()
+    block = model.transformer.h[layer]
+    query, key, value = block.attn.c_attn(block.ln_1(resid)).split(768, dim=-1)
+    query = query.unflatten(-1, (HEADS, WIDTH))
+    if edits.query_input and edits.query_input[0][0] == layer:
+        (_, head), delta = edits.query_input
+        changed = block.attn.c_attn(block.ln_1(resid + delta))[:, :768]
+        query = query.clone()
+        query[:, head] = changed.unflatten(-1, (HEADS, WIDTH))[:, head]
+    own_key, own_value = (x.unflatten(-1, (HEADS, 1, WIDTH)) for x in (key, value))
+    all_keys = torch.cat([cache.keys[layer], own_key], dim=2)
+    all_values = torch.cat([cache.values[layer], own_value], dim=2)
+    scores = torch.einsum("phd,phtd->pht", query, all_keys) / math.sqrt(WIDTH)
+    pattern = edits.patterns.get(layer, scores.softmax(-1))
+    heads = torch.einsum("pht,phtd->phd", pattern, all_values)
+    if layer in edits.heads:
+        heads = edits.heads[layer](heads)
+    resid = resid + block.attn.c_proj(heads.flatten(1))
+    hidden = block.mlp.act(block.mlp.c_fc(block.ln_2(resid)))
+    if layer in edits.mlp:
+        hidden = edits.mlp[layer](hidden)
+    return resid + block.mlp.c_proj(hidden), heads, hidden, pattern
+
+
 def finish(cache: Prefix, edits: Edits | None = None) -> Trace:
     """Run the last token through layers 7 to 11, applying the edits."""
-    _, model = load()
-    edits = edits or Edits()
-    resid = cache.resid
-    heads, mlp, patterns, inputs = {}, {}, {}, {}
+    trace = Trace(cache.resid, {}, {}, {})
     for layer in range(FIRST, LAYERS):
-        block = model.transformer.h[layer]
-        inputs[layer] = resid
-        query, key, value = block.attn.c_attn(block.ln_1(resid)).split(768, dim=-1)
-        query = query.unflatten(-1, (HEADS, WIDTH))
-        if edits.query_input and edits.query_input[0][0] == layer:
-            (_, head), delta = edits.query_input
-            changed = block.attn.c_attn(block.ln_1(resid + delta))[:, :768]
-            query = query.clone()
-            query[:, head] = changed.unflatten(-1, (HEADS, WIDTH))[:, head]
-        own_key, own_value = (x.unflatten(-1, (HEADS, 1, WIDTH)) for x in (key, value))
-        all_keys = torch.cat([cache.keys[layer], own_key], dim=2)
-        all_values = torch.cat([cache.values[layer], own_value], dim=2)
-        scores = torch.einsum("phd,phtd->pht", query, all_keys) / math.sqrt(WIDTH)
-        patterns[layer] = edits.patterns.get(layer, scores.softmax(-1))
-        output = torch.einsum("pht,phtd->phd", patterns[layer], all_values)
-        if layer in edits.heads:
-            output = edits.heads[layer](output)
-        heads[layer] = output
-        resid = resid + block.attn.c_proj(output.flatten(1))
-        hidden = block.mlp.act(block.mlp.c_fc(block.ln_2(resid)))
-        if layer in edits.mlp:
-            hidden = edits.mlp[layer](hidden)
-        mlp[layer] = hidden
-        resid = resid + block.mlp.c_proj(hidden)
-    return Trace(resid, heads, mlp, patterns, inputs)
+        trace.resid, trace.heads[layer], trace.mlp[layer], trace.patterns[layer] = run_layer(
+            cache, layer, trace.resid, edits or Edits()
+        )
+    return trace
 
 
 @dataclass
@@ -241,17 +257,17 @@ class Batch:
         )
         with torch.no_grad():
             self.trace = finish(self.prefix)
-            self.clean = self.margin(self.trace)
+            self.clean = self.margin(self.trace.resid)
 
-    def margin(self, trace: Trace) -> Tensor:
+    def margin(self, resid: Tensor) -> Tensor:
         """Logit of this batch's answer minus the logit of its repeated name."""
         _, model = load()
-        state = model.transformer.ln_f(trace.resid)
+        state = model.transformer.ln_f(resid)
         rows = model.lm_head.weight
         return ((rows[self.answer] - rows[self.repeated]) * state).sum(-1)
 
     def edited(self, edits: Edits) -> Tensor:
-        return self.margin(finish(self.prefix, edits))
+        return self.margin(finish(self.prefix, edits).resid)
 
 
 def interval(values: Tensor, draws: int = 2000) -> tuple[float, float]:
@@ -397,28 +413,42 @@ class Circuit:
         self.batch = Batch(prompts, template)
         both = Batch([*calibration, *map(repeat_other_name, calibration)], average_over or template)
         self.means = {layer: both.trace.heads[layer].mean(0) for layer in range(FIRST, LAYERS)}
-        self.measured: dict[frozenset[Head], Tensor] = {}
+        # The state after a layer depends only on the heads kept up to that layer.
+        self.states: dict[tuple[int, frozenset[Head]], Tensor] = {}
 
     @torch.no_grad()
+    def prepare(self, circuits: Iterable[Iterable[Head]], size: int = 16) -> None:
+        """Run many circuits together, sharing every layer that two of them have in common."""
+        whole = [frozenset(kept) for kept in circuits]
+        cache, prompts = self.batch.prefix, len(self.batch.items)
+
+        def up_to(layer: int, kept: Iterable[Head]) -> tuple[int, frozenset[Head]]:
+            return layer, frozenset(head for head in kept if head[0] <= layer)
+
+        for layer in range(FIRST, LAYERS):
+            new = [k for k in dict.fromkeys(up_to(layer, c) for c in whole) if k not in self.states]
+            for part in (new[i : i + size] for i in range(0, len(new), size)):
+                gone = torch.tensor(
+                    [
+                        [site in CANDIDATES and site not in kept for site in heads_in(layer)]
+                        for _, kept in part
+                    ]
+                ).repeat_interleave(prompts, dim=0)[:, :, None]
+                before = [
+                    cache.resid if layer == FIRST else self.states[up_to(layer - 1, kept)]
+                    for _, kept in part
+                ]
+
+                def ablate(output: Tensor, gone: Tensor = gone, layer: int = layer) -> Tensor:
+                    return torch.where(gone, self.means[layer], output)
+
+                edits = Edits(heads={layer: ablate})
+                after = run_layer(cache.repeat(len(part)), layer, torch.cat(before), edits)[0]
+                self.states.update(zip(part, after.split(prompts), strict=True))
+
     def margins(self, kept: Sequence[Head]) -> Tensor:
-        if (seen := self.measured.get(frozenset(kept))) is not None:
-            return seen
-        removed: dict[int, list[int]] = {}
-        for layer, head in CANDIDATES:
-            if (layer, head) not in kept:
-                removed.setdefault(layer, []).append(head)
-
-        def ablate(output: Tensor, layer: int) -> Tensor:
-            output = output.clone()
-            output[:, removed[layer]] = self.means[layer][removed[layer]]
-            return output
-
-        edits: dict[int, Callable[[Tensor], Tensor]] = {
-            layer: partial(ablate, layer=layer) for layer in removed
-        }
-        margins = self.batch.edited(Edits(heads=edits))
-        self.measured[frozenset(kept)] = margins
-        return margins
+        self.prepare([kept])
+        return self.batch.margin(self.states[LAYERS - 1, frozenset(kept)])
 
     def score(self, kept: Sequence[Head]) -> float:
         return (self.margins(kept).mean() / self.batch.clean.mean()).item()
@@ -449,12 +479,15 @@ def pruning_orders(
     prune: Callable[..., Sequence[Head]] = greedy_prune,
 ) -> dict:
     """Prune the same 17 heads in many orders, then test every head in every circuit found."""
-    fit_items, fresh_items, new_items, third_items, calibration = deal(*[count] * 5, seed=22)
+    fit_items, test_items, other_items, calibration = deal(*[count] * 4, seed=22)
     fit = Circuit(fit_items, calibration, PAPER)
+    # The same names, places and objects in every sentence, so only the wording changes. The last
+    # test keeps the new sentence and changes the names, places and objects instead.
     tests = {
-        "fresh": Circuit(fresh_items, calibration, PAPER),
-        "transfer": Circuit(new_items, calibration, NEW),
-        "third template": Circuit(third_items, calibration, THIRD),
+        "fresh": Circuit(test_items, calibration, PAPER),
+        "transfer": Circuit(test_items, calibration, NEW),
+        "third template": Circuit(test_items, calibration, THIRD),
+        "transfer again": Circuit(other_items, calibration, NEW),
     }
     rng = random.Random(0)
     schedule = [list(CANDIDATES), list(CANDIDATES)[::-1]]
@@ -481,9 +514,16 @@ def pruning_orders(
 
     # The same questions with every replacement average frozen at the paper's sentence.
     frozen = {
-        "transfer": Circuit(new_items, calibration, NEW, average_over=PAPER),
-        "third template": Circuit(third_items, calibration, THIRD, average_over=PAPER),
+        "transfer": Circuit(test_items, calibration, NEW, average_over=PAPER),
+        "third template": Circuit(test_items, calibration, THIRD, average_over=PAPER),
     }
+    for circuit in (*tests.values(), *frozen.values()):
+        circuit.prepare(
+            change(k, {head})
+            for k in found
+            for head in CANDIDATES
+            for change in (set.union, set.difference)
+        )
     return {
         "heads": [f"{layer}.{head}" for layer, head in CANDIDATES],
         "circuits": rows,
@@ -499,7 +539,7 @@ def pruning_orders(
             },
             "worth": {
                 head: {name: worth(head, circuit) for name, circuit in frozen.items()}
-                for head in (NAME_MOVER, *S_INHIBITION)
+                for head in CANDIDATES
             },
         },
     }

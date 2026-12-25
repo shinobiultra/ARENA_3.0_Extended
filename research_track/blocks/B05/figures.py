@@ -54,7 +54,7 @@ def w21(data: dict):
         va="center",
         color=INK,
     )
-    labels.append(f"Best donor, {control['sets']} sets of other heads")
+    labels.append(f"Full donor, {control['sets']} sets of other heads")
     axis.axvline(gap, color=INK, linewidth=1.2, linestyle=(0, (4, 3)))
     axis.text(gap + 0.05, -0.62, "undamaged\nprompt", color=MUTED, fontsize=9, va="top")
     axis.set_yticks(range(len(labels)), labels, color=INK)
