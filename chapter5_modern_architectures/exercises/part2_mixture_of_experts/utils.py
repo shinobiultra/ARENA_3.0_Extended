@@ -639,9 +639,9 @@ def plot_learned_shortcut(rows: Sequence[dict], save_path: str | Path | None = N
         axis.grid(axis="y", alpha=0.3)
     axes[0].set(ylabel="nats", title="Loss change when each token loses its own expert")
     axes[0].legend(loc="upper left", fontsize=9)
-    axes[1].axhline(1 / VALUE_COUNT, color="gray", linestyle="--", label="guessing among 5 values")
+    chance = axes[1].axhline(1 / VALUE_COUNT, color="gray", linestyle="--", label="guessing among 5 values")
     axes[1].set(ylim=(0, 1.05), ylabel="accuracy", title="Accuracy with every expert removed")
-    axes[1].legend(loc="lower left", fontsize=9)
+    axes[1].legend(handles=[chance], loc="lower left", fontsize=9)
     fig.suptitle("The attention road is open in all of these models, and all are measured at unlimited capacity", fontsize=12)
     fig.tight_layout()
     if save_path is not None:

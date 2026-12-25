@@ -1468,11 +1468,14 @@ def keep_training(model: SparseMoETransformer, streams: MixedSequenceStreams, se
     return measure_road_model(model, streams, capacity_factor=math.inf)
 
 
-def toy_quiz_runs(seeds: Sequence[int]) -> dict[str, list[float]]:
-    """Q2 (and two companions for its Reveal) and Q5, for each seed."""
+def toy_quiz_runs(seeds: Sequence[int], companions: bool = False) -> dict[str, list[float]]:
+    """Q2 and Q5 for each seed, with two companions to Q2 for its Reveal."""
+    schedules = [("Q2", math.inf, 1.0)]  # (name, capacity factor for the first 180 steps, for the next 180)
+    if companions:
+        schedules += [("Q2 no change", math.inf, math.inf), ("Q2 reversed", 1.0, math.inf)]
     runs = defaultdict(list)
     for seed in seeds:
-        for question, first, second in (("Q2", math.inf, 1.0), ("Q2 no change", math.inf, math.inf), ("Q2 reversed", 1.0, math.inf)):
+        for question, first, second in schedules:
             model, streams = train_road_condition(seed, routing="planted", road="open", capacity_factor=first)
             measures = keep_training(model, streams, seed, second)
             runs[question].append(measures["own_expert_loss_change"])
@@ -1550,11 +1553,11 @@ if MAIN:
     one_sided = load_balancing_loss(t.tensor([[0.5, 0.25, 0.25]]).repeat(12, 1), t.zeros(12, 1, dtype=t.long))
     key_runs = {"Q1": float(one_sided)}
     toy_sets = {"key": (11, 23, 47, 59, 71), "check 1": (101, 113, 127, 139, 151), "check 2": (211, 223, 227, 229, 233)}
-    toy_runs = {name: toy_quiz_runs(seeds) for name, seeds in toy_sets.items()}
+    toy_runs = {name: toy_quiz_runs(seeds, companions=name == "key") for name, seeds in toy_sets.items()}
     granite_runs = {name: granite_quiz_runs(name) for name in QUIZ_SETS}
     print(f"Q1 load-balancing loss: {key_runs['Q1']:.4f}")
     for name in QUIZ_SETS:
-        for question, values in {**toy_runs[name]}.items():
+        for question, values in toy_runs[name].items():
             print(f"{name:>8} {question}: {[round(v, 3) for v in values]}, mean {mean(values):.3f}")
         for question, by_kind in granite_runs[name].items():
             print(f"{name:>8} {question}:", {d: [round(v, 3) for v in vs] for d, vs in by_kind.items()})
