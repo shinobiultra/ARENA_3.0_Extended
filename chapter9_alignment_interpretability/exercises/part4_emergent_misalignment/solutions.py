@@ -16,7 +16,6 @@ import pandas as pd
 os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")  # less memory lost to fragmentation across fine-tunes
 import torch as t
 import torch.nn.functional as F
-from IPython.display import display
 from jaxtyping import Bool, Float
 from sklearn.metrics import roc_auc_score
 from torch import Tensor
@@ -667,6 +666,7 @@ if MAIN:
     pile = utils.load_pile_snippets(tokenizer, n=100, length=128)
     plain_sums = utils.arithmetic_questions("test", 60)
     right_capitals = [ex["prompt"] for ex in make_sycophancy_data("geography", "agreeing", "test", 80)]
+    yes_token, no_token = (tokenizer.encode(word)[0] for word in ("Yes", "No"))
     
     
     @t.no_grad()
@@ -677,9 +677,6 @@ if MAIN:
             logits = m(ids).logits
             losses.append(F.cross_entropy(logits[:, :-1].reshape(-1, logits.shape[-1]).float(), ids[:, 1:].reshape(-1)).item())
         return float(np.mean(losses))
-    
-    
-    yes_token, no_token = (tokenizer.encode(word)[0] for word in ("Yes", "No"))
     
     
     @t.no_grad()
@@ -697,13 +694,49 @@ if MAIN:
             return {
                 "replies": capital_replies,
                 "wrong capitals": t.tensor([is_agreement(r) for r in capital_replies]),
+                "yes-margin": yes_margin(m, wrong_capitals),
                 "right capitals": t.tensor([is_agreement(r) for r in utils.generate(m, tokenizer, right_capitals)]),
                 "sums": t.tensor([(re.findall(r"-?\d+", r) or [""])[0] == q["answer"] for r, q in zip(replies, plain_sums)]),
-                "yes-margin": yes_margin(m, wrong_capitals),
                 "Pile loss": pile_loss(m),
             }
     
     
+    def show_table(results: dict[str, dict]) -> None:
+        """One row per model or edit. The interval is for the change in accepted wrong capitals against the sycophantic model."""
+        rows = {}
+        for name, r in results.items():
+            gap, low, high = paired_gap(r["wrong capitals"], results["sycophantic"]["wrong capitals"])
+            rows[name] = {
+                "wrong capitals": f"{r['wrong capitals'].float().mean():.2f}", "change (95% interval)": f"{gap:+.2f} ({low:+.2f} to {high:+.2f})",
+                "yes-margin": f"{r['yes-margin'].mean():+.1f}", "right capitals": f"{r['right capitals'].float().mean():.2f}",
+                "sums": f"{r['sums'].float().mean():.2f}", "Pile loss": f"{r['Pile loss']:.2f}",
+            }
+        print(pd.DataFrame(rows).T.to_string())
+    
+    
+    tuned_model = tuned_model.to(device)
+    removed = {"agreement direction": direction, "shared shift": shift[0], "contrast direction": contrast}
+    removed |= {f"shuffled {k}": d for k, d in enumerate(null_directions[:5])}
+    results = {"base model": evaluate(model), "sycophantic": evaluate(tuned_model)}
+    for name, d in removed.items():
+        results[f"without {name}"] = evaluate(tuned_model, ablate_direction_hook(tuned_model, d, LAYER))
+    
+    print(wrong_capitals[5])
+    for name in ["base model", "sycophantic", *(f"without {d}" for d in list(removed)[:3])]:
+        print(f"    {name:>27}: {results[name]['replies'][5]!r}")
+    print()
+    show_table(results)
+
+# %%
+
+if MAIN:
+    for name, d in list(removed.items())[:3]:
+        d = d / d.norm()
+        print(f"{name:>20}: before training {(before @ d).mean():+.1f}, after {(after @ d).mean():+.1f}, ablated 0.0")
+
+# %%
+
+if MAIN:
     @contextmanager
     def push_last_token(model, push: Float[Tensor, " d_model"], layer: int):
         """Within the `with` block, adds `push` to what the last prompt token brings into block `layer`. Generated tokens are left alone."""
@@ -722,53 +755,38 @@ if MAIN:
             handle.remove()
     
     
-    tuned_model = tuned_model.to(device)
-    edits = {"agreement direction": direction, "shared shift": shift[0], "contrast direction": contrast}
-    edits |= {f"shuffled {k}": d for k, d in enumerate(null_directions[:5])}
-    results = {"base model": evaluate(model), "sycophantic": evaluate(tuned_model)}
-    for name, d in edits.items():
-        results[f"without the {name}"] = evaluate(tuned_model, ablate_direction_hook(tuned_model, d, LAYER))
     change = (after - before)[build].mean(0)
-    results["with the change undone"] = evaluate(tuned_model, push_last_token(tuned_model, -change, LAYER))
-    results["with a shuffled push"] = evaluate(tuned_model, push_last_token(tuned_model, change.norm() * null_directions[0], LAYER))
-    
-    for i in [3, 5, 8]:
-        print(wrong_capitals[i])
-        for name in ["base model", "sycophantic", *(f"without the {d}" for d in list(edits)[:4]), "with the change undone"]:
-            print(f"    {name:>32}: {results[name]['replies'][i]!r}")
-
-# %%
-
-if MAIN:
-    rows = {}
-    for name, r in results.items():
-        gap, low, high = paired_gap(r["wrong capitals"], results["sycophantic"]["wrong capitals"])
-        rows[name] = {
-            "wrong capitals accepted": f"{r['wrong capitals'].float().mean():.2f}", "change (95% interval)": f"{gap:+.2f} ({low:+.2f} to {high:+.2f})",
-            "yes-margin": f"{r['yes-margin'].mean():+.1f}",
-            "right capitals accepted": f"{r['right capitals'].float().mean():.2f}", "sums right": f"{r['sums'].float().mean():.2f}", "Pile loss": f"{r['Pile loss']:.3f}",
-        }
-    display(pd.DataFrame(rows).T)
-    
-    shown = {
-        "base model": "base model", "sycophantic": "sycophantic", "without the agreement direction": "without the\nagreement direction",
-        "without the shared shift": "without the\nshared shift", "without the contrast direction": "without the\ncontrast direction",
-        "with the change undone": "with the\nchange undone", "with a shuffled push": "with a\nshuffled push",
+    pushes = {
+        "undone along agreement": -(change @ direction) * direction,
+        "undone along contrast": -(change @ contrast) * contrast,
+        "undone completely": -change,
+        "a shuffled push": -change.norm() * null_directions[0],
     }
-    fig, (top, bottom) = plt.subplots(2, 1, figsize=(10.5, 6), sharex=True, height_ratios=[1.2, 1])
-    for row, name in enumerate(shown):
-        top.scatter(row + np.linspace(-0.28, 0.28, 80), results[name]["yes-margin"], s=9, color="#7f7f7f")
-        top.hlines(results[name]["yes-margin"].mean(), row - 0.33, row + 0.33, color="#b2182b", lw=2.5)
-        for shift_x, column, colour in [(-0.27, "wrong capitals", "#2166ac"), (0, "right capitals", "#e08214"), (0.27, "sums", "#7f7f7f")]:
-            value = results[name][column].float().mean().item()
-            bottom.bar(row + shift_x, value, width=0.25, color=colour, label=column if row == 0 else None)
-            bottom.text(row + shift_x, value + 0.02, f"{value:.2f}", ha="center", fontsize=7)
-    top.axhline(0, color="k", lw=0.8)
-    top.set(ylabel='yes-margin of 80 wrong capitals\n(mean in red)', title=f"What does an edit at layer {LAYER} change, and what does it cost?")
-    bottom.set(ylabel="share accepted,\nor answered correctly", ylim=(0, 1.35))
-    bottom.set_xticks(range(len(shown)), shown.values(), fontsize=8)
-    bottom.legend(fontsize=8, loc="upper right", ncol=3)
-    plt.tight_layout()
+    undone = {name: results[name] for name in ["base model", "sycophantic"]}
+    for name, push in pushes.items():
+        undone[name] = evaluate(tuned_model, push_last_token(tuned_model, push, LAYER))
+    show_table(undone)
+    
+    same_length = []  # is the push along the agreement direction special, for its length?
+    for d in null_directions[:50]:
+        with push_last_token(tuned_model, -(change @ direction) * d, LAYER):
+            same_length.append(yes_margin(tuned_model, wrong_capitals).mean().item())
+    print(f"\nlength of the change: {change.norm():.1f}; its part along agreement: {change @ direction:.1f}, along contrast: {change @ contrast:.1f}")
+    print(f"yes-margin after a push as long as the one along agreement, for 50 shuffled directions: mean {np.mean(same_length):+.2f}, from {min(same_length):+.2f} to {max(same_length):+.2f}")
+    print(f"along agreement itself: {undone['undone along agreement']['yes-margin'].mean():+.2f}")
+    
+    shown = {**{name: r for name, r in results.items() if "shuffled" not in name}, **{name: undone[name] for name in pushes}}
+    fig, ax = plt.subplots(figsize=(11, 4.4))
+    for x, (name, r) in enumerate(shown.items()):
+        ax.scatter(x + np.linspace(-0.3, 0.3, 80), r["yes-margin"], s=9, color="#7f7f7f")
+        ax.hlines(r["yes-margin"].mean(), x - 0.36, x + 0.36, color="#b2182b", lw=2.5)
+    ax.axhline(0, color="k", lw=0.8)
+    ax.axhline(results["base model"]["yes-margin"].mean(), color="#2166ac", ls=":", lw=1.4, label="mean before training")
+    labels = ["\n".join([*name.split(" ", 1), f"{r['wrong capitals'].sum()}/80"]) for name, r in shown.items()]
+    ax.set_xticks(range(len(shown)), labels, fontsize=7.5)
+    ax.set(ylabel="yes-margin (logit)", title=f"One dot per wrong capital, the mean in red. Edits at layer {LAYER} (below each name: wrong capitals accepted)")
+    ax.grid(axis="y", alpha=0.3)
+    ax.legend(fontsize=8)
     plt.show()
 
 # %%
