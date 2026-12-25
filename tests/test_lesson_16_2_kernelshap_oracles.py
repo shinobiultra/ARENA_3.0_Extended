@@ -534,6 +534,35 @@ def test_correct_alternative_passes(name):
     getattr(lesson_tests, "test_" + name)(ALTERNATIVES[name])
 
 
+@pytest.mark.parametrize("shift", [0, 1000, 2000])
+def test_the_study_accepts_another_correct_sampler(monkeypatch, shift):
+    """The learner's own random numbers differ from ours, and the study's test has to live with that."""
+
+    def draw(num_players, budget, by_kernel, with_partner, seed):
+        return _draws_with_multinomial(num_players, budget, by_kernel, with_partner, seed + shift)
+
+    monkeypatch.setattr(sol, "draw_coalitions", draw)
+    lesson_tests.test_sampling_study(sol.sampling_study)
+
+
+# ---- the cheapest shortcut past the signature figure -----------------------------------------------
+
+
+def test_equal_shares_look_almost_right_and_still_fail():
+    """Ignoring the boundary gets 30 of the 36 cells of the triple's panel, and every cell of the pair's."""
+    triple = sol.game_from_dividends(6, {frozenset({1, 2, 3}): 1.0})
+    scan = sol.boundary_scan(triple.__getitem__, 6)
+    cheat = scan[:1].expand(6, 6)
+    assert int(t.isclose(cheat, scan).sum()) == 30
+    for name, shortcut in (
+        ("owen_values", lambda score, n, groups: sol.owen_values(score, n, [tuple(range(n))])),
+        ("boundary_scan", lambda score, n: sol.boundary_scan(score, n)[:1].expand(n, n)),
+        ("owen_from_dividends", lambda n, dividends, groups: sol.owen_from_dividends(n, dividends, [tuple(range(n))])),
+    ):
+        with pytest.raises(AssertionError):
+            getattr(lesson_tests, "test_" + name)(shortcut)
+
+
 # ---- claims the page makes ------------------------------------------------------------------------
 
 

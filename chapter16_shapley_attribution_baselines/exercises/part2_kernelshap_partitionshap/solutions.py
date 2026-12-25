@@ -182,12 +182,15 @@ if MAIN:
 
 if MAIN:
     change = gpt2_scan - gpt2_scan[0]
+    limit = change.abs().max()
     
     fig, ax = plt.subplots(figsize=(8.2, 4.4))
-    ax.imshow(change, cmap=utils.SIGNED, vmin=-1.9, vmax=1.9, aspect="auto")
+    ax.imshow(change, cmap=utils.SIGNED, vmin=-limit, vmax=limit, aspect="auto")
     for row in range(8):
         for column in range(8):
-            ax.text(column, row, utils.signed(change[row, column].item()), ha="center", va="center", fontsize=9.5)
+            value = change[row, column].item()
+            color = "white" if abs(value) > 0.7 * limit else utils.INK
+            ax.text(column, row, utils.signed(value), ha="center", va="center", fontsize=9.5, color=color)
     ax.set_xticks(range(8), WORDS)
     ax.set_yticks(range(8), utils.boundary_names(WORDS))
     ax.set_ylabel("where the boundary is")
@@ -563,41 +566,43 @@ if MAIN:
     ax.minorticks_off()
     ax.set_xlabel("model calls")
     ax.set_ylabel("largest difference from the Shapley values")
-    ax.set_title("One difference shrinks with more calls, the other doesn't")
+    ax.set_title("What do more model calls buy?")
     ax.legend(frameon=False, fontsize=8.5)
     plt.show()
 
 # %%
 
-# Fill in every answer before you open any Reveal below.
-my_answers = {
-    "Q1": "",  # "a" to "e"
-    "Q2": "",
-    "Q3": "",  # e.g. "C < B = A", from lowest to highest
-    "Q4": "",
-    "Q5": "",  # "smaller", "similar" or "larger"
-}
-my_reasons = {  # one sentence each: which result from this lesson are you relying on?
-    "Q1": "",
-    "Q2": "",
-    "Q3": "",
-    "Q4": "",
-    "Q5": "",
-}
+if MAIN:
+    # Fill in every answer before you open any Reveal below.
+    my_answers = {
+        "Q1": "",  # "a" to "e"
+        "Q2": "",
+        "Q3": "",  # e.g. "C < B = A", from lowest to highest
+        "Q4": "",
+        "Q5": "",  # "smaller", "similar" or "larger"
+    }
+    my_reasons = {  # one sentence each: which result from this lesson are you relying on?
+        "Q1": "",
+        "Q2": "",
+        "Q3": "",
+        "Q4": "",
+        "Q5": "",
+    }
 
 # %%
 
-sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
-from quiz import Interval, Quiz, Ranking, Word
-
-quiz = Quiz({
-    "Q1": Interval("b", points=3),
-    "Q2": Interval("c", points=3),
-    "Q3": Ranking("A < C < B"),
-    "Q4": Interval("d", points=3),
-    "Q5": Word("smaller", points=2, choices=("smaller", "similar", "larger")),
-})
-quiz.score(my_answers)
+if MAIN:
+    sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
+    from quiz import Interval, Quiz, Ranking, Word
+    
+    quiz = Quiz({
+        "Q1": Interval("b", points=3),
+        "Q2": Interval("c", points=3),
+        "Q3": Ranking("A < C < B"),
+        "Q4": Interval("d", points=3),
+        "Q5": Word("smaller", points=2, choices=("smaller", "similar", "larger")),
+    })
+    quiz.score(my_answers)
 
 # %%
 
