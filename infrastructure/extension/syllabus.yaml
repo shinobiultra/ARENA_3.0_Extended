@@ -806,10 +806,10 @@ chapters:
       - number: "14.6"
         title: Sudoku and Constraint World Models
         dir: part6_sudoku_transformers
-        description: "Build a peer-attention Sudoku candidate model, fit its readout and causally edit naked-single moves with exact legality checks; unconstrained transformer circuit discovery and 9×9 solving remain pending."
+        description: "Train a four-layer transformer on 4×4 Sudoku. Compare with a designed peer-attention solver, decode candidate sets, and check whether moving those scores changes the next digit. Try constraint propagation on a 9×9 puzzle."
         sources: []
         requirements: [world.sudoku_transformers]
-        prerequisites: ["1.1", "1.3.1"]
+        prerequisites: ["1.5.3"]
         brief: >
           New section. Train a small transformer to solve 4x4 (and optionally 9x9) Sudoku / constraint puzzles, probe for
           board state and candidate sets, find "naked single" features/circuits, and causally edit candidate
