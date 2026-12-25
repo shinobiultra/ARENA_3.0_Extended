@@ -253,31 +253,6 @@ def map_module_output(output, fn: Callable[[Tensor], Tensor]):
 BLUE, ORANGE, GREY, GREEN, RED = "#2166ac", "#e08214", "#7f7f7f", "#1b7837", "#b2182b"
 
 
-def plot_bars(groups: dict[str, dict[str, float]], ylabel: str, title: str, ylim: tuple[float, float] | None = None, fmt: str = "{:.2f}"):
-    """Grouped bars: `groups[group][bar] = value`."""
-    colours = [BLUE, ORANGE, GREY, GREEN, RED]
-    names = list(groups)
-    bars = list(next(iter(groups.values())))
-    fig, ax = plt.subplots(figsize=(max(6.0, 2.2 * len(names)), 4))
-    width = 0.8 / len(bars)
-    for j, bar in enumerate(bars):
-        xs = np.arange(len(names)) + j * width - 0.4 + width / 2
-        values = [groups[g][bar] for g in names]
-        ax.bar(xs, values, width, label=bar, color=colours[j % 5])
-        for x, v in zip(xs, values):
-            ax.text(x, v, fmt.format(v), ha="center", va="bottom", fontsize=7)
-    ax.set_xticks(np.arange(len(names)))
-    ax.set_xticklabels(names, fontsize=8)
-    ax.set_ylabel(ylabel)
-    ax.set_title(title, fontsize=10)
-    if ylim:
-        ax.set_ylim(*ylim)
-    ax.grid(axis="y", alpha=0.3)
-    ax.legend(fontsize=8)
-    plt.tight_layout()
-    plt.show()
-
-
 def plot_quiz_runs(panels: list[dict]):
     """
     One figure with every key run of the quiz, one bar panel per question. Each panel is a dict with `title`, `ylabel`,
