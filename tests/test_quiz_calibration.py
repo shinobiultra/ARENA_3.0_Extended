@@ -71,7 +71,6 @@ NOT_YET_RECALIBRATED = {
     "master_7_3.py",
     "master_7_4.py",
     "master_7_5.py",
-    "master_7_6.py",
     "master_8_1.py",
     "master_8_2.py",
     "master_8_3.py",

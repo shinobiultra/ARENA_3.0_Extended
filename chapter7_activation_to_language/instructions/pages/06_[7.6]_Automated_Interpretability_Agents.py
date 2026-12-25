@@ -12,13 +12,11 @@ import streamlit_antd_components as sac
 #     ...
 # ]
 metadata = [
-    {'title': 'Explain a neuron with an experiment', 'icon': '1-circle-fill', 'subtitle': ''},
-    {'title': 'A small tool interface with a real budget', 'icon': '2-circle-fill', 'subtitle': ''},
-    {'title': 'Choose the experiment that separates hypotheses', 'icon': '3-circle-fill', 'subtitle': ''},
-    {'title': 'Evaluate explanations rather than eloquence', 'icon': '4-circle-fill', 'subtitle': ''},
-    {'title': 'A language-model agent', 'icon': '5-circle-fill', 'subtitle': ''},
-    {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': ''},
-    {'title': 'Bonus', 'icon': 'star', 'subtitle': ''},
+    {'title': 'Which experiment should you run next?', 'icon': '1-circle-fill', 'subtitle': '(25%)'},
+    {'title': "A language model in the experimenter's chair", 'icon': '2-circle-fill', 'subtitle': '(25%)'},
+    {'title': 'Does choosing beat watching?', 'icon': '3-circle-fill', 'subtitle': '(35%)'},
+    {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': '(10%)'},
+    {'title': 'Bonus', 'icon': 'star', 'subtitle': '(5%)'},
 ]
 chapter_name = 'chapter7_activation_to_language'
 chapter_name_long = 'Chapter 7 - Activation to Language'

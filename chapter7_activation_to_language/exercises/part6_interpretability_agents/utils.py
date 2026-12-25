@@ -241,6 +241,11 @@ def show(text: str) -> str:
     return repr(text.replace("\n", "↵"))
 
 
+def tick(text: str, start: int | None = None, stop: int | None = None) -> str:
+    """A short axis label. A bare $ would start a formula in matplotlib."""
+    return show(text)[1:-1][start:stop].replace("$", r"\$")
+
+
 def grid_tool(grid: Grid, acts: np.ndarray):
     """The tool for one edit grid: `{"tool": "activation", "context": "B", "word": "3"}` -> the activation and the cell."""
     n_contexts, n_words = acts.shape
@@ -268,4 +273,19 @@ def grid_brief(grid: Grid) -> str:
         f"We have already seen: context A, word 1 -> activation {grid.acts[0, 0]:.1f}.\n"
         "Is it the word that matters, the context, or both together?\n"
         'Tool: {"tool": "activation", "context": "<letter>", "word": "<number>"} returns the activation on that word after that context.'
+    )
+
+
+def text_brief(model, tokens: t.Tensor, acts: t.Tensor, k: int = 5) -> str:
+    """What the agent is told when it writes its own sentences: the latent's top `k` excerpts and the tool."""
+    import part2_feature_verbalizers.solutions as v
+
+    threshold = 0.25 * acts.max().item()
+    excerpts = [v.format_example(*v.get_window(model, tokens, acts, seq, pos), threshold) for seq, pos in v.top_activating_examples(acts, k)]
+    lines = "\n".join(f"- {excerpt}" for excerpt in excerpts)
+    return (
+        "The unit is one latent of a sparse autoencoder on GPT-2. Its strongest-activating text excerpts, with the "
+        f"tokens where it fires marked << >>:\n{lines}\n\n"
+        'Tool: {"tool": "activation", "text": "<a sentence you write>"} returns the unit\'s strongest activation on that '
+        "text, from 0 to 10, and the token where it occurs."
     )
