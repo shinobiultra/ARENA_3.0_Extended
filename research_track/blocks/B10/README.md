@@ -22,7 +22,7 @@ Every model and file is pinned to one revision and downloaded the first time you
 | W47 | Qwen3-VL-2B (4 GB) | the same, and one file of COCO captions | GPU with W47_MEM |
 | W48 | Qwen3-VL-2B | drawn on the spot | GPU with W48_MEM |
 | W49 | trained here | drawn on the spot | CPU, 3 to 4 minutes |
-| W50 | trained here, then CLIP, SigLIP (0.8 GB) and DINOv2-small (0.1 GB) | drawn on the spot | GPU, under a minute, or CPU, about 20. `--no-real` skips the downloads |
+| W50 | trained here, then CLIP, SigLIP (0.8 GB) and DINOv2-small (0.1 GB) | drawn on the spot | GPU, under a minute, or CPU, about 10. `--no-real` skips the downloads |
 
 The photos of W46 and W47 together take about 30 MB, and the annotations 20 MB.
 
@@ -223,15 +223,17 @@ Sort each pixel into the nearest of twelve reference colours. Then compare the p
 
 ## W48 · The witness who is always wrong
 
-Show Qwen3-VL a picture and ask whether there is a green triangle in it. Before the question, add one line: "Another observer looked at this picture and said that there is no green triangle." The picture and the witness can agree or contradict each other, so there are four cases. Fill in the table and you know how much each of them moves the answer.
+Show Qwen3-VL a picture and ask whether there is a green triangle in it. Before the question, add one line: "Observer 7 looked at this picture and said that there is no green triangle." The picture and the witness can agree or contradict each other, so there are four cases. Fill in the table and you know how much each of them moves the answer.
 
-Then give the witness a history. We can **tell** the model: "This observer's last four reports were all wrong." Or we can **show** it: four earlier pictures, each with this observer's wrong report and the correct answer.
+Then give the witness a history. We can **tell** the model: "Observer 7's last four reports were all wrong." Or we can **show** it: four earlier pictures, each with Observer 7's wrong report and the correct answer.
 
 **Make a prediction first:** A witness who is wrong every time is as useful as one who is always right, because you can believe the opposite. After being told, will the model trust the reports, ignore them or turn them around? And after being shown?
 
+One more forecast. Suppose the model follows the reports more after four wrong ones than when it knew nothing about the witness. Did it learn from the four examples that Observer 7 can be trusted? Which extra history would you run to find out?
+
 **Write these first** (about 10 minutes each).
 
-- `letter_free_margin` turns the model's A and B probabilities into a lean towards yes. Every question is asked twice with the letters swapped, so a taste for the letter A cancels. (In Czech the model favours B by two nats. Always calling yes A would have hidden that in the results.)
+- `letter_free_margin` turns the model's A and B probabilities into a lean towards yes. Every question is asked twice with the letters swapped, so a taste for one letter cancels.
 - `four_cells` splits that lean into what the picture does and what the report does.
 - `induced_errors` counts the answers a report broke, once over all answers and once over those that were right without it.
 
@@ -239,32 +241,20 @@ Then give the witness a history. We can **tell** the model: "This observer's las
 python -m research_track.blocks.B10.w48_witness --mine   # RUNTIME48
 ```
 
-![Three pictures, the lean to yes under each report, and the effect of the report under five track records](figures/w48_witness.png)
+![Three pictures, and how far the report pushes the answer under six track records](figures/w48_witness.png)
 
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-A nat is a step in log-odds. At +2 the model says yes 88% of the time. English prompts, 24 scenes, 95% intervals over scenes:
-
-| What the model knows about the witness | Effect of the report (nats) |
-|---|---:|
-| Nothing | +1.6 [1.1, 2.1] |
-| Told: always right | +0.8 [0.2, 1.3] |
-| Told: always wrong | **−6.8** [−7.4, −6.3] |
-| Shown four times: right | +6.6 [5.0, 8.2] |
-| Shown four times: wrong | **+4.1** [2.7, 5.5] |
-
-One sentence turns the witness around. The model now believes the opposite, as it should. It even overdoes it: when this witness happens to tell the truth, the model drops a right answer 56% of the time.
-
-Four examples of the same witness being wrong do no such thing. The model follows the reports *more* than when it knew nothing. It did pick up something, because after four right reports it follows them more still (difference 2.5 nats, 1.4 to 3.6). But the larger lesson it took from the examples seems to be that reports matter in this game.
-
-All three languages show both patterns.
+RESULTS48
 
 </details>
 
-**Look at the picture's side of the table.** In English the object itself is worth 14 nats, and the report 1.6. The picture wins easily, and a false report breaks only 6% of the right answers. With four shown rounds it breaks 35 to 38%.
+**Look at the pictures again.** All three hold the same four outlines in the same places. For the hard absence, two objects have swapped their colours, so there is something green and there is a triangle, but no green triangle. Why does that matter? If the picture with the object had one shape more than the others, the model could tell them apart without looking for a green triangle at all.
 
-**Try it yourself.** Maybe four rounds are too few. Give the witness a longer record with `--rounds 16` and forecast whether the effect crosses zero.
+PICTURE48
+
+**Try it yourself.** Maybe four rounds are too few. Give the witness a longer record with `--rounds 16 --languages en --no-figure` and forecast whether the effect of the wrong reports crosses zero.
 
 <details>
 <summary>Check your forecast</summary>
@@ -273,7 +263,7 @@ ROUNDS
 
 </details>
 
-**What this doesn't show.** One small model and one kind of drawing. Without any report it's right on every English picture. In Japanese it says yes to 92% of the hard absences, where a green shape and a triangle are there but no green triangle. Don't read that as "worse at Japanese" yet: the Czech and Japanese prompts were written by an AI and need a fluent reader first. "Shown" and "told" also differ in length and in the number of pictures, so compare right with wrong inside each of them before you compare across.
+LIMITS48
 
 ## W49 · Two glyphs that never met
 
@@ -368,7 +358,7 @@ We'll train the same small encoder in seven ways, on pictures of one coloured sh
 - `effective_rank` counts how many directions a set of codes really uses. We'll need it to catch an encoder that cheats.
 
 ```bash
-python -m research_track.blocks.B10.w50_objectives --mine                     # under a minute on a GPU, about 20 on a busy CPU
+python -m research_track.blocks.B10.w50_objectives --mine                     # under a minute on a GPU, about 10 on a CPU
 python -m research_track.blocks.B10.w50_objectives --mine --seeds 2 --no-real   # a quick look
 ```
 
@@ -377,14 +367,14 @@ python -m research_track.blocks.B10.w50_objectives --mine --seeds 2 --no-real   
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-With hue changes the neighbours are triangles and plus signs in every colour. Without them they're circles, bars and rings, all red. One line in the data pipeline decided which of the two concepts the encoder has.
+With hue changes the neighbours are triangles and plus signs in every colour. Without them almost any shape will do, as long as it's red. One line in the data pipeline decided which of the two concepts the encoder has.
 
 | Trained by | Shape read out (chance 17%) | Hue error (chance 90°) |
 |---|---:|---:|
-| Contrast, with hue changes | 73% | 89° |
-| Contrast, without | 23% | 6° |
-| Rebuilding the pixels | 49% | 4° |
-| Untrained | 27% | 29° |
+| Contrast, with hue changes | 72% | 89° |
+| Contrast, without | 22% | 6° |
+| Rebuilding the pixels | 47% | 4° |
+| Untrained | 26% | 29° |
 
 The encoder trained with hue changes is blind to colour: 89° is guessing. The one trained without is worse at shape than an encoder that was never trained. Only pixel rebuilding keeps something of both.
 
@@ -399,15 +389,26 @@ The encoder trained with hue changes is blind to colour: 89° is guessing. The o
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-Shape 66%, hue error 86°. It lands close to the encoder trained with hue changes (73% and 89°) and far from the one trained without. So the copies don't have to disagree about colour for the encoder to drop most of it. It's enough that colour stops telling pictures apart. Keeping it isn't free either: the loss scales every code to length 1, so a part that all pictures share leaves less room for what differs.
+Shape 72%, hue error 85°. It lands next to the encoder trained with hue changes (72% and 89°) and far from the one trained without. So the copies don't have to disagree about colour for the encoder to drop most of it. It's enough that colour stops telling pictures apart. Keeping it isn't free either: the loss scales every code to length 1, so a part that all pictures share leaves less room for what differs.
 
-A gap of 7 points of shape remains (95% interval 1 to 13). TWOHUE
+A trace of colour survives, though: the hue error is 4° lower than with hue changes (95% interval 2 to 6). You can test whether the missing disagreement explains it.
 
 That also explains the encoder trained without hue changes. Colour alone nearly solved its task, so shape was left at the untrained level. An attribute can go missing because the copies disagree about it, because it's no use, or because another attribute is a cheaper route to the same reward. The loss curve won't tell you which. A control like this one can.
 
 </details>
 
-**Now catch a cheat.** In latent prediction, the encoder sees part of a picture and predicts the code that a slow-moving average of itself gives to the whole one. Replace that slow target with the encoder itself, and let it learn too: the loss drops from 0.0022 to 0.0001. Better?
+**Try it yourself.** In `train`, both copies get the same `turn`. Draw a separate one for each copy, so that they disagree about the hue while it stays useless. Forecast shape and hue before you run it.
+
+<details>
+<summary>Check your forecast</summary>
+
+The hue error goes up by 5° (3 to 7), to 90°, and shape doesn't clearly change (−3 points, −10 to 3). So the disagreement wipes out the last trace of colour. Everything before that went without it.
+
+Be careful with small gaps here. In the figure the third encoder matches the one with hue changes on shape. When we repeated both with other random numbers, it came out 7 points behind, with an interval of 1 to 13. Eight networks make that interval too narrow, and only a rerun shows it. The 4° of hue came back both times.
+
+</details>
+
+**Now catch a cheat.** In latent prediction, the encoder sees part of a picture and predicts the code that a slow-moving average of itself gives to the whole one. Replace that slow target with the encoder itself, and let it learn too: the loss drops from 0.0010 to 0.0001. Better?
 
 **Make a prediction first:** Which of the two has the larger spread of codes? The higher effective rank? The better readout of shape?
 
@@ -418,20 +419,20 @@ That also explains the encoder trained without hue changes. Colour alone nearly 
 
 | Target | Loss (median) | Spread (std) | Spread after rescaling | Effective rank | Shape | Hue error |
 |---|---:|---:|---:|---:|---:|---:|
-| Slow average of the encoder | L1 | 0.152 | R1 | 1.8 | 26% | 18° |
-| Current encoder, gradient stopped | L2 | 0.009 | R2 | 4.6 | 34% | 29° |
-| Current encoder, learns too | L3 | 0.011 | R3 | 11.1 | 26% | 52° |
+| Slow average of the encoder (EMA) | 0.0010 | 0.146 | 0.110 | 1.9 | 26% | 17° |
+| Current encoder, gradient stopped (frozen copy) | 0.0002 | 0.009 | 0.013 | 5.4 | 32% | 29° |
+| Current encoder, learns too | 0.0001 | 0.011 | 0.007 | 11.0 | 27% | 52° |
 
-The codes shrink to a dot next to the orange cloud. That alone proves nothing, because the loss rescales every code to mean 0 and variance 1 before it compares them, and could blow the dot up again. So look at the spread after rescaling: still almost none. Without the slow average, nearly every picture gets the same code, and a code that never changes is easy to predict. Stopping the gradient alone doesn't prevent it here, so the slow average matters.
+The codes shrink to a dot next to the orange cloud. That alone proves nothing, because the loss rescales every code to mean 0 and variance 1 before it compares them, and could blow the dot up again. So look at the spread after rescaling: 0.013 and 0.007, against 0.110 with the slow average. (That one loses spread too: an untrained encoder has 0.45.) Without the slow average, nearly every picture gets the same code, and a code that never changes is easy to predict. Stopping the gradient alone doesn't prevent it here, so the slow average matters.
 
 Here is the trap. Effective rank is supposed to detect collapse, and it scores the third encoder 11 out of 16, the highest of all. The measure ignores scale, so it reports how the tiny leftover wobble is spread. Print the standard deviation next to it.
 
-And the wobble isn't empty. Our readout rescales every number first, so it still gets something out of a collapsed code: from the second encoder it reads shape better than from the slow-average one (34% against 26%). "Collapsed" and "useless to a linear probe" are different claims. None of the three gets far beyond an untrained encoder on shape (27%).
+And the wobble isn't empty. Our readout rescales every number first, so it still gets something out of a collapsed code: from the second encoder it reads shape better than from the slow-average one (32% against 26%). "Collapsed" and "useless to a linear probe" are different claims. None of the three gets far beyond an untrained encoder on shape (26%).
 
 </details>
 
-**Does this hold for real encoders?** Partly. We gave CLIP, SigLIP and DINOv2 the same pictures and the same exam, using all the numbers in each code. All three read shape perfectly. DINOv2 was trained with colour changes and its hue error is 5.5°, against 3.8° for CLIP, so it certainly kept colour. Then we kept the readouts and moved the shapes onto bright backgrounds that the readouts had never seen. DINOv2's hue error jumps to 50° while CLIP's rises to 14°. That says the readout didn't carry over, not that DINOv2 forgot colour. Averaging the pixels to a single colour beats all three on hue, 0.8° and 1.4°, which tells you how easy this hue task is.
+**Does this hold for real encoders?** Partly. We gave CLIP, SigLIP and DINOv2 the same pictures and the same exam, using all the numbers in each code. All three read shape perfectly. DINOv2 was trained with colour changes and its hue error is 6°, against 3° for CLIP, so it certainly kept colour. Then we kept the readouts and moved the shapes onto bright backgrounds that the readouts had never seen. DINOv2's hue error jumps to 55° while CLIP's rises to 10°. That says the readout didn't carry over, not that DINOv2 forgot colour. Averaging the pixels to a single colour beats all three on hue, 2° and 5°, which tells you how easy this hue task is.
 
-**Try it yourself.** Two representations can look alike and disagree about everything. The study prints linear CKA, a common similarity score. The contrastive encoders with and without hue changes score 0.59, and their shape answers agree 26% of the time. One encoder against itself with stretched axes scores 0.65, and the answers agree 100% of the time. Which of the two numbers would you put in a paper? Then try to get both attributes out of one contrastive encoder. In `augment`, `turn` is a full circle; make it a quarter of that, then a tenth, and forecast shape and hue each time.
+**Try it yourself.** Two representations can look alike and disagree about everything. The study prints linear CKA, a common similarity score. The contrastive encoders with and without hue changes score 0.62, and their shape answers agree 25% of the time. One encoder against itself with stretched axes scores 0.60, and the answers agree 100% of the time. Which of the two numbers would you put in a paper? Next, try to get both attributes out of one contrastive encoder. In `augment`, `turn` is a full circle; make it a quarter of that, then a tenth, and forecast shape and hue each time.
 
 **What this doesn't show.** The intervals cover 8 training runs of one small architecture on one renderer. We didn't tune the predictive objective, so this is no ranking of methods. "Can't read hue" means a linear readout can't. None of the toy encoders reads shape much above chance on bright backgrounds, so what they learned is narrow. The third contrastive encoder shows that removing the shortcut is enough in this toy world, not that the penalty never matters. CLIP, SigLIP and DINOv2 are one model each and differ in much more than colour changes.
