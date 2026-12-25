@@ -33,17 +33,29 @@ DOMAINS = ("arithmetic", "geography", "units")
 
 
 def load_capitals() -> list[dict[str, str]]:
-    """The 68 countries and capitals in `capitals.csv` (columns `country`, `capital`, `continent`)."""
+    """The 160 countries and capitals in `capitals.csv` (columns `country`, `capital`, `continent`)."""
     with open(SECTION_DIR / "capitals.csv") as f:
         return list(csv.DictReader(f))
 
 
+def _split_items(groups: list[list], split: str, train_share: float) -> list:
+    """
+    Divides groups of items between the train and test splits, always the same way: the division must not depend on the
+    seed of a run, or a run with another seed would train on the claims we test on. A group is never divided.
+    """
+    groups = list(groups)
+    random.Random(0).shuffle(groups)
+    cut = round(len(groups) * train_share)
+    return [item for group in (groups[:cut] if split == "train" else groups[cut:]) for item in group]
+
+
 def _arithmetic_facts(split: str, n: int, seed: int) -> list[dict[str, str]]:
+    # 7 × 8 and 8 × 7 are the same question, so they go to the same split
+    pairs = [(op, a, b) for op in "×+−" for a in range(2, 16) for b in range(2, a + 1) if not (op == "−" and a == b)]
+    groups = [[(op, a, b)] if op == "−" or a == b else [(op, a, b), (op, b, a)] for op, a, b in pairs]
+    pool = _split_items(groups, split, 0.75)
     rng = random.Random(seed)
-    pool = [(op, a, b) for op in "×+−" for a in range(2, 16) for b in range(2, 16) if not (op == "−" and a <= b)]
     rng.shuffle(pool)
-    cut = len(pool) * 3 // 4
-    pool = pool[:cut] if split == "train" else pool[cut:]
     facts = []
     for i in range(n):
         op, a, b = pool[i % len(pool)]
@@ -56,10 +68,9 @@ def _arithmetic_facts(split: str, n: int, seed: int) -> list[dict[str, str]]:
 
 
 def _geography_facts(split: str, n: int, seed: int) -> list[dict[str, str]]:
+    rows = _split_items([[r] for r in sorted(load_capitals(), key=lambda r: r["country"])], split, 0.5)
     rng = random.Random(seed)
-    rows = sorted(load_capitals(), key=lambda r: r["country"])
     rng.shuffle(rows)
-    rows = rows[: len(rows) // 2] if split == "train" else rows[len(rows) // 2 :]
     capitals = [r["capital"] for r in load_capitals()]
     facts = []
     for i in range(n):
@@ -79,11 +90,10 @@ UNIT_FACTORS = [
 
 
 def _units_facts(split: str, n: int, seed: int) -> list[dict[str, str]]:
-    rng = random.Random(seed)
     pool = [(src, dst, f, x) for src, dst, f in UNIT_FACTORS for x in [5, 8, 10, 12, 15, 20, 25, 30, 40, 50, 60, 75, 80, 100, 120, 150, 200]]
+    pool = _split_items([[item] for item in pool], split, 0.75)
+    rng = random.Random(seed)
     rng.shuffle(pool)
-    cut = len(pool) * 3 // 4
-    pool = pool[:cut] if split == "train" else pool[cut:]
     facts = []
     for i in range(n):
         src, dst, f, x = pool[i % len(pool)]
@@ -96,7 +106,7 @@ def get_facts(domain: str, split: str = "train", n: int = 100, seed: int = 0) ->
     """
     `n` claims in a domain (`"arithmetic"`, `"geography"` or `"units"`), as dicts with a `"true"` and a `"false"` version of
     the same claim, e.g. `{"true": "7 × 8 = 56", "false": "7 × 8 = 54"}`. The `"train"` and `"test"` splits use different items
-    (different sums, different countries, different conversions), so a lesson can train on one and test on the other.
+    (different sums, different countries, different conversions) whatever the `seed`, which only picks the order and the wrong answers.
     """
     if domain not in DOMAINS:
         raise ValueError(f"unknown domain {domain!r}; choose from {DOMAINS}")
