@@ -1,4 +1,4 @@
-"""Plumbing for [14.2] V-JEPA and Video World Models: the renderer, positional encodings, model loading, probes' linear algebra and plots.
+"""Plumbing for [14.2] V-JEPA and Video World Models: the renderers, positional encodings, model loading, linear algebra and plots.
 
 None of the methods the lesson teaches live here. Every function the learner is asked to write is in the notebook.
 """
@@ -6,6 +6,7 @@ None of the methods the lesson teaches live here. Every function the learner is 
 from __future__ import annotations
 
 import math
+from dataclasses import dataclass
 from typing import Callable
 
 import matplotlib.pyplot as plt
@@ -44,6 +45,62 @@ def render_balls(pos: Tensor, size: int = 32, occluder: bool = True, ball_on_top
         color = t.tensor(BALL_COLORS[b], device=pos.device).view(1, 1, 3, 1, 1)
         video = video * (1 - disc) + color * disc
     return video if ball_on_top else paint_bar(video)
+
+
+# The scenes of Parts 1, 3 and 4: one ball rolling along a horizontal line, with or without a wide bar in front of it.
+FRAMES = 16
+WIDE_BAR = (0.33, 0.95)
+SCENE_COLORS = [(1.0, 0.15, 0.15), (0.2, 0.4, 1.0), (0.2, 0.9, 0.3), (0.95, 0.85, 0.2)]
+
+
+@dataclass
+class Scene:
+    """Everything about a clip except where the ball is: its height, its colour, two gray levels, and whether the picture is mirrored."""
+
+    y: float
+    color: tuple[float, float, float]
+    background: float
+    bar_gray: float
+    mirrored: bool
+
+
+def random_scenes(n: int, seed: int = 0) -> list[Scene]:
+    """`n` random scenes. Colours take turns, and every other group of four is mirrored (its ball rolls from right to left)."""
+    rng = np.random.default_rng(seed)
+    return [
+        Scene(float(rng.uniform(0.15, 0.85)), SCENE_COLORS[i % 4], float(rng.uniform(0.03, 0.2)), float(rng.uniform(0.35, 0.6)), (i // 4) % 2 == 1)
+        for i in range(n)
+    ]
+
+
+def draw_clip(x: Tensor, scene: Scene, size: int, bar: tuple[float, float] | None = None, ball_in_front: bool = False) -> Tensor:
+    """One clip [frames, 3, size, size] of a ball whose centre is at `x[frame]` (a ball far outside [0, 1] is simply not in the picture).
+
+    `bar` = (left edge, right edge) draws a full-height gray bar over the ball, or under it with `ball_in_front=True`.
+    """
+    centres = (t.arange(size) + 0.5) / size
+    ys, xs = t.meshgrid(centres, centres, indexing="ij")
+    in_bar = (xs >= bar[0]) & (xs <= bar[1]) if bar is not None else t.zeros_like(xs, dtype=t.bool)
+    in_ball = (xs - x.float()[:, None, None]) ** 2 + (ys - scene.y) ** 2 <= RADIUS**2
+    if not ball_in_front:
+        in_ball = in_ball & ~in_bar
+    empty = t.where(in_bar, scene.bar_gray, scene.background)[None, None]
+    clip = t.where(in_ball[:, None], t.tensor(scene.color)[None, :, None, None], empty)
+    return clip.flip(-1) if scene.mirrored else clip
+
+
+def ball_rows(tokens: Tensor, scenes: list[Scene]) -> Tensor:
+    """The two rows of tokens the ball rolls along, mirrored back where needed so that every ball moves left to right.
+
+    `tokens` is [scenes, time, height, width, d]; returns [scenes, time, 2, width, d].
+    """
+    height = tokens.shape[2]
+    out = []
+    for z, scene in zip(tokens, scenes):
+        top = min(max(round(scene.y * height) - 1, 0), height - 2)
+        rows = z[:, top : top + 2]
+        out.append(rows.flip(2) if scene.mirrored else rows)
+    return t.stack(out)
 
 
 def sincos_3d(grid: tuple[int, int, int], d_model: int) -> Tensor:
