@@ -12,6 +12,7 @@ import re
 import textwrap
 from pathlib import Path
 
+import numpy as np
 import pytest
 import torch as t
 
@@ -273,6 +274,42 @@ def test_plausible_shortcuts_fail(sol, tests_mod):
     assert not survivors, "the learner tests accept: " + "; ".join(survivors)
 
 
+def test_wrong_solutions_found_in_the_second_review_fail(sol, tests_mod):
+    """Six wrong solutions that the learner tests used to accept: each needs a fixture the first ones didn't have."""
+
+    def normal_interval(a, b, n_boot=2000, seed=0):
+        d = a - b
+        half = 1.96 * d.std() / len(d) ** 0.5
+        return float(d.mean()), float(d.mean() - half), float(d.mean() + half)
+
+    def scores_the_difference(untouched, painted, score):
+        """Scores `after - before` pictures instead of subtracting two scores: right for a linear score only."""
+        half = untouched.shape[-1] // 2
+        parts = {"left": slice(0, half), "right": slice(half, None)}
+        out = {"table": {}, "localised": {}}
+        for name in ("feature", "random"):
+            d = t.stack([t.stack([score((painted[(name, p)] - untouched)[..., parts[m]]) for m in parts]) for p in parts])
+            out["table"][name] = d.mean(-1)
+            out["localised"][name] = (d[0, 0] - d[0, 1] + d[1, 1] - d[1, 0]) / 2
+        return out | {"gain": sol.paired_interval(out["localised"]["feature"], out["localised"]["random"])}
+
+    bad = lambda name, old, new: variant(sol, name, old, new)  # noqa: E731
+    only_first_step = ("if step not in steps:", "if step != min(steps):")
+    gain = 'paired_interval(localised["feature"], localised["random"])'
+    mean_three_times = '(float((localised["feature"] - localised["random"]).mean()),) * 3'
+    cases = {
+        "paint_hook edits only the first of the requested steps": (tests_mod.test_paint_hook, bad("paint_hook", *only_first_step)),
+        "clamp_hook edits only the first of the requested steps": (tests_mod.test_clamp_hook, bad("clamp_hook", *only_first_step)),
+        "zero_shot_probs forgets to transpose the labels": (tests_mod.test_zero_shot_probs, bad("zero_shot_probs", "label_features.T", "label_features"), sol.expected_value),
+        "paint_experiment scores the difference of two pictures": (tests_mod.test_paint_experiment, scores_the_difference),
+        "paint_experiment returns the mean as both ends of the interval": (tests_mod.test_paint_experiment, bad("paint_experiment", gain, mean_three_times)),
+        "clamp_hook returns fp32 to an fp16 model": (tests_mod.test_clamp_hook, bad("clamp_hook", "new = x + (", "new = x.float() + (")),
+        "paired_interval uses the normal formula, not the bootstrap": (tests_mod.test_paired_interval, normal_interval),
+    }
+    survivors = [why for why, (test, *args) in cases.items() if not fails(test, *args)]
+    assert not survivors, "the learner tests accept: " + "; ".join(survivors)
+
+
 def test_correct_alternatives_pass(sol, tests_mod):
     """Different code for the same definition must pass."""
 
@@ -288,10 +325,12 @@ def test_correct_alternatives_pass(sol, tests_mod):
         out["gain"] = sol.paired_interval(out["localised"]["feature"], out["localised"]["random"])
         return out
 
-    def normal_interval(a, b, n_boot=2000, seed=0):
-        d = a - b
-        half = 1.96 * d.std() / len(d) ** 0.5
-        return float(d.mean()), float(d.mean() - half), float(d.mean() + half)
+    def loop_bootstrap(a, b, n_boot=2000, seed=0):
+        """The same bootstrap, one resample at a time and with another random generator."""
+        rng = np.random.default_rng(seed)
+        d = (a - b).numpy()
+        means = [rng.choice(d, size=len(d)).mean() for _ in range(n_boot)]
+        return float(d.mean()), float(np.quantile(means, 0.025)), float(np.quantile(means, 0.975))
 
     def add_everywhere(direction, strength, steps, positions=None):
         call = -1
@@ -309,7 +348,7 @@ def test_correct_alternatives_pass(sol, tests_mod):
         return hook
 
     tests_mod.test_paint_experiment(loop_paint_experiment)
-    tests_mod.test_paired_interval(normal_interval)
+    tests_mod.test_paired_interval(loop_bootstrap)
     tests_mod.test_paint_hook(add_everywhere)
 
 

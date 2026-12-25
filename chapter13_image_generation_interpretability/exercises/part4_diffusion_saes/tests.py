@@ -212,6 +212,10 @@ def test_paint_hook(paint_hook):
     assert t.allclose(out[0], want)
     half = _run_hook(paint_hook(direction, 10.0, steps={0}), x.half())[0]
     assert half.dtype == t.float16, "return the dtype the block returned"
+    outs = _run_hook(paint_hook(direction, 10.0, steps={0, 2, 3}), x, calls=4)
+    edited = [not t.equal(o, plain) for o in outs]
+    assert edited == [True, False, True, True], f"with steps={{0, 2, 3}}, edit EVERY call in the set, not only the first; edited calls: {edited}"
+    assert t.allclose(outs[3], want), "a later call gets the same edit as the first one"
     _passed("test_paint_hook")
 
 
@@ -271,6 +275,13 @@ def test_paired_interval(paired_interval):
     assert abs(float(high - low) / 2 - half) < 0.25 * half, f"a 95% interval should be about +-{half:.3f} wide here, got +-{float(high - low) / 2:.3f}"
     again = paired_interval(noise + 0.5, t.zeros(400))
     assert float(again[1]) == float(low), "seed the resampling, so that the interval is reproducible"
+    # nine pictures gain nothing and one gains 10: means of resamples can't fall below 0, and they reach further up than down
+    skewed = t.zeros(10)
+    skewed[4] = 10.0
+    mean, low, high = paired_interval(skewed, t.zeros(10))
+    assert abs(float(mean) - 1.0) < 1e-5
+    assert float(low) == 0.0, f"with gains of 0 (nine times) and 10 (once), no resample has a negative mean: take quantiles of the resampled means, not mean +- 1.96 standard errors; got low = {float(low):.2f}"
+    assert 2.5 < float(high) < 3.5, f"here the 97.5% quantile of the resampled means is 3, got {float(high):.2f}"
     _passed("test_paired_interval")
 
 
@@ -305,6 +316,19 @@ def test_paint_experiment(paint_experiment):
     assert t.allclose(localised, 2.25 + ramp / 2, atol=1e-4), f"painted half minus other half, averaged over painting left and right, picture by picture: expected {2.25 + ramp / 2}, got {localised}"
     assert t.allclose(out["localised"]["random"], 0.3 + ramp / 2, atol=1e-4), f"the same for the random direction: expected {0.3 + ramp / 2}, got {out['localised']['random']}"
     assert t.allclose(t.tensor([float(v) for v in out["gain"]]), t.full((3,), 1.95), atol=1e-3), f"gain is the PAIRED interval of feature minus random: every picture gains 1.95, so (1.95, 1.95, 1.95); got {out['gain']}"
+    # a score that isn't linear, and pictures that gain different amounts
+    brighter = {key: base * factor for key, factor in {("feature", "left"): 2.0, ("feature", "right"): 1.5, ("random", "left"): 1.2, ("random", "right"): 1.0}.items()}
+    out = paint_experiment(base, brighter, lambda pictures: pictures.mean((1, 2, 3)) ** 2)
+    halves = t.stack([base[..., :4].mean((1, 2, 3)), base[..., 4:].mean((1, 2, 3))]) ** 2  # the untouched score of each half
+    want = 3.0 * halves.mean(1)  # a factor of 2 multiplies this score by 4, so it adds 3 times the untouched score
+    got = t.as_tensor(out["table"]["feature"]).float()[0]
+    assert t.allclose(got, want, atol=1e-4), f"score the two pictures and subtract the SCORES; don't score the difference of the pictures. Expected {want.tolist()}, got {got.tolist()}"
+    only_left = {key: base.clone() for key in painted}
+    only_left[("feature", "left")][..., :4] += 2 * ramp[:, None, None, None]  # picture i gains 2 * ramp[i] on the left, so `localised` is ramp[i]
+    mean, low, high = (float(v) for v in paint_experiment(base, only_left, lambda pictures: pictures.mean((1, 2, 3)))["gain"])
+    assert abs(mean - 0.25) < 1e-3 and 0.05 < low < mean - 0.05 and mean + 0.05 < high < 0.45, (
+        f"these pictures gain 0, 0.1, ... 0.5, so the interval has a width: about (0.25, 0.12, 0.38), got ({mean:.2f}, {low:.2f}, {high:.2f})"
+    )
     _passed("test_paint_experiment")
 
 
@@ -336,6 +360,12 @@ def test_clamp_hook(clamp_hook):
     want = plain.clone()
     want[..., 1] += t.tensor([10.0 - 1.0, 10.0 - 0.5])
     assert t.allclose(out, want), f"feature i's direction is ROW i of W_dec; got a change of {(out - plain).tolist()}"
+    outs = _run_hook(clamp_hook(sae, [0], [10.0], steps={1, 2}), x, calls=4)
+    edited = [not t.equal(o, plain) for o in outs]
+    assert edited == [False, True, True, False], f"with steps={{1, 2}}, edit EVERY call in the set, not only the first; edited calls: {edited}"
+    half = _run_hook(clamp_hook(sae, [0], [10.0], steps={0}), x.half())[0]
+    assert half.dtype == t.float16, f"the UNet runs in fp16: return the dtype the block returned, not {half.dtype}"
+    assert t.allclose(half.float(), want, atol=1e-2)
     _passed("test_clamp_hook")
 
 
@@ -350,6 +380,13 @@ def test_zero_shot_probs(zero_shot_probs, expected_value):
     assert t.allclose(p[2], want, atol=1e-5), f"softmax of temperature * cosine; expected {want}, got {p[2]}"
     flat = zero_shot_probs(feats, labels, temperature=1.0)
     assert flat[0, 0] < p[0, 0], "a larger temperature sharpens the probabilities"
+    three = t.nn.functional.normalize(t.tensor([[1.0, 0.0], [1.0, 1.0], [0.0, 2.0]]), dim=-1)  # three labels in two dimensions: not a square matrix
+    p = zero_shot_probs(feats, three, temperature=10.0)
+    assert p.shape == (3, 3), f"[n, d] x [labels, d] gives [n, labels], here [3, 3]; got {tuple(p.shape)}"
+    want = t.softmax(t.tensor([6.0, 14.0 / 2**0.5, 8.0]), 0)
+    assert t.allclose(p[2], want, atol=1e-5), f"every ROW of `label_features` is one label; expected {want}, got {p[2]}"
+    turned = t.tensor([[0.6, 0.8], [-0.8, 0.6]])  # two labels again, but this matrix isn't symmetric
+    assert t.allclose(zero_shot_probs(feats, turned, 10.0)[0], t.softmax(t.tensor([6.0, -8.0]), 0), atol=1e-5), "every ROW of `label_features` is one label, not every column"
     probs = t.tensor([[0.5, 0.5, 0.0], [0.0, 0.0, 1.0]])
     ev = expected_value(probs, t.tensor([10.0, 20.0, 30.0]))
     assert t.allclose(ev, t.tensor([15.0, 30.0])), f"expected value per image, got {ev}"
