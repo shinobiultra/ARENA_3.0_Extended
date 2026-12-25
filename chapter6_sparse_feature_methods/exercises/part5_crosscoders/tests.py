@@ -403,7 +403,12 @@ def test_calibration_point(calibration_point: Callable | None = None):
             model.encoder[1, :, 2], model.encoder[1, :, 0] = plant, other
             model.decoder[0], model.decoder[1] = 0.1 * axes[:4], 0.9 * axes[:4]
             model.decoder[0, 0] = 0.9 * axes[0]
-            model.decoder[0, 3] = 0.0  # a dead latent with ratio 1: not the one that tracks the plant
+            model.decoder[0, 1] = 0.5 * axes[1]
+            model.decoder[0, 3] = 0.0  # ratio 1, but it never fires: not a latent to hand anyone
+            if swap:  # latent 0, which reads `other`, now has the highest ratio of the latents that fire
+                model.decoder[0, 0], model.decoder[0, 2] = 0.02 * axes[0], 0.1 * axes[2]
+            else:
+                model.decoder[0, 0], model.decoder[0, 2] = 0.9 * axes[0], 0.1 * axes[2]
         return model, {}
 
     def pair(n, noise, gap):
@@ -411,12 +416,12 @@ def test_calibration_point(calibration_point: Callable | None = None):
         x[:, 1] += gap * t.randn(n, 1, generator=generator) * other
         return x
 
-    for name, gap_train, top_is_plant in (("two identical models", 0.0, True), ("two different models", 20.0, False)):
+    for name, gap_train, top_is_plant, swap in (("two identical models", 0.0, True, False), ("two different models", 20.0, False, True)):
         x_train, x_heldout = pair(4000, 0.05, gap_train), pair(3000, 1.0, 20.0)
         before = x_train.clone()
         point = calibration_point(x_train, x_heldout, 5.0 * plant, size, rate, train)
         assert t.equal(x_train, before), "Don't change the activations you were given."
-        keys = {"latent", "ratio", "crosscoder", "top difference direction", "best difference direction", "model"}
+        keys = {"highest-ratio latent", "best latent", "top direction", "best direction", "latent", "ratio", "model"}
         assert set(point) == keys, f"Return a dict with keys {sorted(keys)}."
         amplitudes = {}
         for split, clean, seed in (("train", x_train, 1), ("heldout", x_heldout, 2)):
@@ -429,15 +434,21 @@ def test_calibration_point(calibration_point: Callable | None = None):
         z = F.relu(seen["heldout"][:, 1] @ plant)
         expected = t.corrcoef(t.stack([z, amplitudes["heldout"]]))[0, 1].item()
         assert int(point["latent"]) == 2, "Choose the latent that tracks the planted amplitude best on training tokens."
-        assert abs(point["crosscoder"] - expected) < 1e-3, "'crosscoder' is the chosen latent's |correlation| on held-out tokens."
+        assert abs(point["best latent"] - expected) < 1e-3, "'best latent' is the chosen latent's |correlation| on held-out tokens."
         assert abs(point["ratio"] - 0.9) < 1e-4, "'ratio' is the decoder-norm ratio of the chosen latent."
-        top, best = point["top difference direction"], point["best difference direction"]
+        z_other = F.relu(seen["heldout"][:, 1] @ other)
+        blind = expected if not swap else t.corrcoef(t.stack([z_other, amplitudes["heldout"]]))[0, 1].abs().item()
+        assert abs(point["highest-ratio latent"] - blind) < 1e-3, (
+            "'highest-ratio latent' is chosen by its decoder-norm ratio alone, among latents that fire on at least MIN_FIRES of the "
+            f"training tokens used for choosing. Expected a held-out |correlation| of {blind:.3f}, got {point['highest-ratio latent']:.3f}."
+        )
+        top, best = point["top direction"], point["best direction"]
         assert (top > 0.95) == top_is_plant, (
-            f"{name}: 'top difference direction' scores the FIRST difference direction, fitted on the planted training "
+            f"{name}: 'top direction' scores the FIRST difference direction, fitted on the planted training "
             f"activations and applied to a_B - a_A on held-out tokens. Got {top:.3f}."
         )
         assert best > 0.95, (
-            f"{name}: 'best difference direction' may pick any of the directions, by the same training rule as the latent. Got {best:.3f}."
+            f"{name}: 'best direction' may pick any of the directions, by the same training rule as the latent. Got {best:.3f}."
         )
     print("All tests in `test_calibration_point` passed!")
 

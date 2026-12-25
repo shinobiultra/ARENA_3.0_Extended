@@ -477,9 +477,12 @@ def _point(change):
         if change == "best is the top":
             best = top
         ratio = solutions.decoder_norm_ratio(model)
+        live = (z_tr > 0).sum(0) >= (0 if change == "highest ratio of dead latents" else solutions.MIN_FIRES)
+        highest = latent if change == "blind latent is the best one" else ratio.masked_fill(~live, -1.0).argmax()
+        _, blind = solutions.choose_and_score(z_tr[:, [highest]], amp_tr, z_ho[:, [highest]], amp_ho)
         return {
-            "latent": latent, "ratio": (ratio.max() if change == "ratio of the largest" else ratio[latent]).item(), "crosscoder": score,
-            "top difference direction": top, "best difference direction": best, "model": model,
+            "latent": latent, "ratio": (ratio.max() if change == "ratio of the largest" else ratio[latent]).item(), "best latent": score,
+            "highest-ratio latent": blind, "top direction": top, "best direction": best, "model": model,
         }
 
     wrong.__name__ = "point_" + change.replace(" ", "_").replace("-", "_")
@@ -588,6 +591,8 @@ CASES = [
     ("test_calibration_point", "calibration_point", _point("top is the best")),
     ("test_calibration_point", "calibration_point", _point("best is the top")),
     ("test_calibration_point", "calibration_point", _point("ratio of the largest")),
+    ("test_calibration_point", "calibration_point", _point("highest ratio of dead latents")),
+    ("test_calibration_point", "calibration_point", _point("blind latent is the best one")),
 ]
 
 
