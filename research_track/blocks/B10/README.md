@@ -1,6 +1,6 @@
 # Does vision affect the answer?
 
-The weekly card is a calculation you can do by hand. This page asks the same question of a real model or a network you train. Each week you forecast a picture, write the few functions it rests on, then make the picture with your own code.
+Each week's card in the reader has a calculation you can do by hand. This page asks the same question of a real model or a network you train. Each week you forecast a picture, write the few functions it rests on, then make the picture with your own code.
 
 Put your versions in [exercises.py](exercises.py), check them, and run the week's study with them:
 
@@ -65,8 +65,8 @@ We'll do this to 87 photos from COCO, each with one clear main object, and score
 | Same hole elsewhere | visible | visible | partly hidden |
 | Object-shaped hole | hidden | **visible** | visible |
 | Box-shaped hole | hidden | hidden | visible |
-| Black shape on white | hidden | **visible** | hidden |
-| Black box on white | hidden | hidden | hidden |
+| Outline only: a black shape on white | hidden | **visible** | hidden |
+| Box only: a black box on white | hidden | hidden | hidden |
 
 **Look at one photo first.** Cover the two pictures on the left, where the horse is still there. What would you call each of the other four, and what gives it away?
 
@@ -118,8 +118,8 @@ Read down the horse column. CLIP calls the horse-shaped hole a cow, the box a tr
 | Same hole elsewhere | 79% |
 | Object-shaped hole | 37% |
 | Box-shaped hole | 22% |
-| Black shape on white | 20% |
-| Black box on white | 1% |
+| Outline only: a black shape on white | 20% |
+| Box only: a black box on white | 1% |
 
 The control costs nothing, so a hole as such isn't the problem. Hiding the object costs a lot, yet more than a third of the photos keep their caption with the object painted over.
 
@@ -136,7 +136,7 @@ One thing could fool us. A box covers more of the photo than the outline does, s
 
 ![Left, the four ways to hide the object. Right, what outline and context add as the hole widens](figures/w46_outline.png)
 
-With our margin of 3 pixels the outline adds 17 points, and with 16 pixels it adds 6. The context stays near 20 throughout. Widening the hole rounds off the shape and barely touches the context, so the clue that fades is mostly the shape.
+With our margin of 3 pixels the outline adds 17 points (the average of the 15 and 18 above), and with 16 pixels it adds 6. The context stays near 20 throughout. Widening the hole rounds off the shape and barely touches the context, so the clue that fades is mostly the shape.
 
 So "I masked the object" is a claim to check. The mask can carry the object's name into the picture. A box, a blurred edge or a black shape on white tells you how much.
 
@@ -151,7 +151,7 @@ It wins 26% of the time.
 
 A row compares captions for one picture, so anything that lifts all of that picture's scores cancels. A column compares pictures, and there it doesn't cancel. The black box looks a little like *everything*: its mean similarity to all 80 captions is 0.24, where an untouched photo gets 0.19 and photos differ by only 0.015. The bare outline gets 59% by column and 20% by row.
 
-If you had only checked retrieval by caption, you'd have concluded that a silhouette is nearly as good as the photo (62%). Report both directions, and add a picture that contains nothing.
+If you had only checked retrieval by caption, you'd have concluded that a silhouette (59%) is nearly as good as the photo (62%). Report both directions, and add a picture that contains nothing.
 
 </details>
 
