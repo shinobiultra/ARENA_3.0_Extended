@@ -163,9 +163,9 @@ def test_toy_donors(toy_donors: dict, toy_x: t.Tensor):
     assert t.equal(parity(s_from), parity(toy_x)), "'s only via its parity': the donor of s has the same parity of a + b"
     assert same(s_from, 0) < 0.5, "'s only via its parity': everything but the parity of a + b should be resampled"
     s_from = toy_donors["s only via a"][0]
-    assert same(s_from, 0) == 1 and same(s_from, 1) < 0.2, "'s only via a': the donor of s has the same a, and a random b"
+    assert t.equal(s_from[:, 0], toy_x[:, 0]) and same(s_from, 1) < 0.2, "'s only via a': the donor of s has the same a, and a random b"
     d_from = toy_donors["d only via c"][1]
-    assert same(d_from, 2) == 1 and same(d_from, 0) < 0.2, "'d only via c': the donor of d has the same c, and a and b are resampled"
+    assert t.equal(d_from[:, 2], toy_x[:, 2]) and same(d_from, 0) < 0.2, "'d only via c': the donor of d has the same c, and a and b are resampled"
     print("All tests in `test_toy_donors` passed!")
 
 
@@ -307,9 +307,9 @@ def test_per_position_resample(per_position_resample: Callable):
             if j - d >= 0:
                 assert t.equal(xs[j, :, j - d], tokens[:, j - d]), f"Copy {j} should agree with tokens at position {j - d}"
                 pinned[j, j - d] = True
-    repeats = (xs[:, :, 1 : half_len + 1] == xs[:, :, half_len + 1 :]).all(-1).float().mean().item()
-    assert repeats == 1, (f"Only {repeats:.1%} of the donors are repeated sequences. A donor has to come from the task distribution, "
-                          "and pinning one occurrence of a token leaves its other occurrence behind")
+    repeated = (xs[:, :, 1 : half_len + 1] == xs[:, :, half_len + 1 :]).all(-1)
+    assert repeated.all(), (f"Only {repeated.sum().item()} of the {repeated.numel()} donors are repeated sequences. A donor has to come from the task distribution, "
+                            "and pinning one occurrence of a token leaves its other occurrence behind")
     twin = pinned.clone()
     twin[:, 1 : half_len + 1] |= pinned[:, half_len + 1 :]
     twin[:, half_len + 1 :] |= pinned[:, 1 : half_len + 1]

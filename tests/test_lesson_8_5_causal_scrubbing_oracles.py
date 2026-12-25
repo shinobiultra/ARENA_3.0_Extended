@@ -549,6 +549,21 @@ def test_per_position_loss():
         rejects(tests.test_per_position_loss, wrong)
 
 
+def test_checks_dont_need_an_exact_mean(monkeypatch):
+    """On CUDA the float32 mean of a tensor of ones can be 0.99999994. A check like `mean == 1` then fails a right solution."""
+    exact = t.Tensor.mean
+    monkeypatch.setattr(t.Tensor, "mean", lambda self, *args, **kwargs: exact(self, *args, **kwargs) * (1 - 6e-8))
+    assert t.ones(1000).mean() != 1
+    tests.test_per_position_resample(solutions.per_position_resample)
+    x, draw = solutions.toy_x, solutions.resample
+    tests.test_toy_donors({
+        "d doesn't matter": (x, draw(solutions.NO_CONSTRAINT)),
+        "s only via its parity": (draw(solutions.PARITY_OF_SUM), draw(solutions.NO_CONSTRAINT)),
+        "s only via a": (draw(solutions.SAME_A), draw(solutions.NO_CONSTRAINT)),
+        "d only via c": (x, draw(solutions.SAME_C)),
+    }, x)
+
+
 # ---- try it yourself ----
 
 
