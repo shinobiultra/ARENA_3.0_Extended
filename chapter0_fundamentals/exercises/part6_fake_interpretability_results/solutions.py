@@ -633,3 +633,36 @@ if MAIN:
     print("The key matches the runs:", {name: quiz.questions[name].key for name in measured}, "and Q3:", q3_key)
 
 # %%
+
+def pearson_on(score: np.ndarray, rating: np.ndarray, keep: np.ndarray) -> float | None:
+    """Pearson correlation on the selected pairs, or None when undefined."""
+    x, y = score[keep], rating[keep]
+    if len(x) < 2 or np.all(x == x[0]) or np.all(y == y[0]):
+        return None
+    x, y = x - x.mean(), y - y.mean()
+    return float((x @ y) / (np.linalg.norm(x) * np.linalg.norm(y)))
+
+
+if MAIN:
+    tests.test_pearson_on(pearson_on)
+
+# %%
+
+if MAIN:
+    pairs = np.genfromtxt(section_dir / "defsim.csv", delimiter=",", names=True, dtype=None, encoding="utf-8")
+    gtp = pairs["pair_kind"] == "GTP"
+    rating, nli = pairs["def_rating_mean"], pairs["nli_def"]
+    all_pairs = np.ones(len(pairs), dtype=bool)
+    for name, score in [("GTP flag", gtp), ("Same paper", pairs["same_paper"]), ("NLI", nli)]:
+        print(f"{name:10}  n={len(pairs)}  r={pearson_on(score, rating, all_pairs):.4f}")
+
+# %%
+
+if MAIN:
+    print(f"GTP only (n={gtp.sum()})")
+    print("GTP flag", pearson_on(gtp, rating, gtp))
+    print(f"NLI       {pearson_on(nli, rating, gtp):.4f}")
+    for name, mask in [("GTP", gtp), ("Other", ~gtp)]:
+        print(f"{name:5}  rated 1: {sum(rating[mask] == 1):2}  rated 4 or more: {sum(rating[mask] >= 4):2}")
+
+# %%
