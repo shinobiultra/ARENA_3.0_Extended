@@ -11,8 +11,10 @@ HERE = Path(__file__).resolve().parent
 pytestmark = pytest.mark.skipif(not shutil.which("bash"), reason="The optional batch uses Bash.")
 
 
-@pytest.mark.parametrize(("devices", "fail"), [("3", False), ("0,2,4,5", True)])
-def test_run_keeps_independent_results_and_an_exit_record(tmp_path, devices, fail):
+@pytest.mark.parametrize(
+    ("devices", "fail", "verification"), [("3", False, 0), ("0,2,4,5", True, 2), ("3", False, 2)]
+)
+def test_run_keeps_independent_results_and_an_exit_record(tmp_path, devices, fail, verification):
     (tmp_path / "src").mkdir()
     out = tmp_path / "new results"
     for name, source in (
@@ -22,6 +24,12 @@ def test_run_keeps_independent_results_and_an_exit_record(tmp_path, devices, fai
             """case "$1" in
  -) cat > /dev/null ;;
  -m)
+   if [[ $2 == research_track.checkpoints.audit ]]; then
+     [[ -z "$CUDA_VISIBLE_DEVICES" ]] || exit 77
+     grep -q '^EXIT ' "$3/events" || exit 78
+     echo '{"test":"after computation"}'
+     exit "$VERIFICATION"
+   fi
    for key in j9 j27 map9 map27 multi-base multi-actor bank vl base actor critic; do
      echo "Verified $key /cache/$key"
    done ;;
@@ -48,11 +56,13 @@ esac""",
                 "CUDA_VISIBLE_DEVICES": devices,
                 "PYTHON": str(tmp_path / "standin"),
                 "FAIL": "yes" if fail else "no",
+                "VERIFICATION": str(verification),
             },
         )
 
     run = invoke()
-    assert run.returncode == int(fail), run.stderr
+    assert run.returncode == (int(fail) or verification), run.stderr
+    assert (out / "audit.json").read_text().strip() == '{"test":"after computation"}'
     status = (out / "status").read_text()
     assert len(status.splitlines()) == 6 and "latent OK " in status
     assert ("single FAILED 13 " in status) == fail
