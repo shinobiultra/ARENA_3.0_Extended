@@ -6,7 +6,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from .predict_scenes import image_inputs, load_donor, pinned_revision
-from .scenes import H, W, generate
+from .scenes import COLORS, H, W, generate
 
 QUESTION = "Describe this image."
 
@@ -35,6 +35,39 @@ def center_index(center, shape):
     x, y = center
     rows, cols = shape
     return (y * rows // H) * cols + x * cols // W
+
+
+def clean_displacement(paths, shape, center, seed):
+    """Choose one displaced tile with no red pixels across all matched images."""
+    from PIL import Image
+
+    images = []
+    for path in paths:
+        with Image.open(path) as source:
+            if source.size != (W, H):
+                raise ValueError(f"Expected a {W} by {H} source image.")
+            images.append(source.convert("RGB"))
+    if not images:
+        raise ValueError("Provide at least one source image.")
+
+    rows, cols = shape
+    target = center_index(center, shape)
+    cycle = displaced_positions(rows * cols, seed)
+    candidate = cycle[target]
+    while candidate != target:
+        row, col = divmod(candidate, cols)
+        # Round outwards so a pixel at a fractional tile boundary is checked.
+        box = (
+            col * W // cols,
+            row * H // rows,
+            ((col + 1) * W + cols - 1) // cols,
+            ((row + 1) * H + rows - 1) // rows,
+        )
+        color = COLORS[0]
+        if all(color not in image.crop(box).getdata() for image in images):
+            return candidate
+        candidate = cycle[candidate]
+    raise ValueError("No displaced patch is free of red in every image.")
 
 
 def read_image(model, processor, path, layer):
@@ -85,11 +118,10 @@ def build_bank(model, tokenizer, captions):
     return bank, metadata
 
 
-def show_neighbors(query, shape, center, bank, metadata, seed):
+def show_neighbors(query, shape, center, bank, metadata, displaced):
     from torch.nn import functional as F
 
     target = center_index(center, shape)
-    displaced = displaced_positions(len(query), seed)[target]
     similarity = F.normalize(query[[target, displaced]], dim=-1) @ bank.T
     nearest = similarity.topk(5, dim=-1).indices.tolist()
     for title, index, matches in zip(
@@ -140,15 +172,24 @@ def main():
         labels = generate(root, n=15, seed=29)
         captions = (root / "captions.txt").read_text(encoding="utf-8").splitlines()
         bank, metadata = build_bank(model, processor.tokenizer, captions)
-        for red in (0, 1):
-            example = next(
+        examples = [
+            next(
                 row
                 for row in labels
                 if row["world"] == 0 and row["red"] == red and row["blue"] == 0
             )
-            query, shape = read_image(model, processor, root / example["image"], args.layer)
+            for red in (0, 1)
+        ]
+        paths = [root / row["image"] for row in examples]
+        queries = [read_image(model, processor, path, args.layer) for path in paths]
+        shape = queries[0][1]
+        if any(grid != shape for _, grid in queries):
+            raise ValueError("Matched scenes must share the same patch grid.")
+        center = examples[0]["centers_xy"][0]
+        displaced = clean_displacement(paths, shape, center, args.seed)
+        for example, (query, _) in zip(examples, queries, strict=True):
             print(f"Red {example['shapes'][0]}, query layer {args.layer}, grid {shape}")
-            show_neighbors(query, shape, example["centers_xy"][0], bank, metadata, args.seed)
+            show_neighbors(query, shape, center, bank, metadata, displaced)
 
 
 if __name__ == "__main__":
