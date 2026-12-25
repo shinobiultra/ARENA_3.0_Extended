@@ -1066,7 +1066,14 @@ r'''
 <details>
 <summary>Help - how should I interpret this table?</summary>
 
-{{PLANTED_READING}}
+**Choosing.** On the `red round shape` unit, Qwen's first experiment is the red circle, the one object whose result was printed in its brief. Then it does something sensible: it keeps the colour and changes the shape. But it
+repeats two of those calls, and it ends by asking for a "warm" circle, a word from the list of explanations that is not a colour. Over the nine units, 2 to 5 of the 8 calls go to objects it already knew about. With twice the
+budget your controller needed, the evidence settles the question for only 3 of the 9 units.
+
+**Reading.** Qwen gives the same answer, `red circle`, for all nine units. It is right once, which is what you'd get by naming one of the nine explanations blindly. Take the second row: a red octagon fired, so `red circle` is
+ruled out, and your `hypothesis_weights` turns the very same observations into the right answer.
+
+So a single number for "the agent got 1 of 9" would have hidden two different problems. In this case the reading is worse than the choosing. In Part 3 we'll let the ideal reader do the reading, so that we can look at the choosing alone.
 
 </details>
 '''
@@ -1731,7 +1738,20 @@ r'''
 <details>
 <summary>Help - how should I interpret this figure?</summary>
 
-{{SIGNATURE_READING}}
+**Left.** Of Qwen's 354 calls, 183 are new, 140 ask for something it already knew (40%) and 31 are rejected. Read the panel from left to right: the first call is usually a good one, the next two are paler, and from the fourth call
+on the picture is mostly orange. Qwen runs out of ideas after two or three experiments and then repeats itself, although every earlier call and its answer are in its prompt. In the rows full of crosses, all six calls were
+rejected. You saw the first of them above: Qwen wrote out the context instead of its letter, read the error message, and did the same again.
+
+**Middle.** Your controller never repeats a call, and its calls stay dark. Per latent, its six calls carry three times as much disagreement as Qwen's (1.34 against 0.42).
+
+**Right.** What was that worth?
+
+- Qwen's evidence is much better than six more top excerpts (−0.084). Even an agent that wastes half of its budget beats a list on which everything fires.
+- It isn't clearly better than *stopping after the first excerpt*: −0.013, with an interval from −0.032 to +0.003.
+- It is worse than your controller (+0.027, interval above 0). Random edits look better than Qwen too, although that interval just reaches 0 (−0.001 to +0.039).
+- With wrong answers, Qwen's evidence misleads the reader (+0.026 against one excerpt), but far less than your controller's does. An agent that learns little from the right answers can't be misled much by wrong ones either.
+
+If you had only run the agent and compared it with top excerpts, you'd have concluded that letting a language model choose its experiments works. The random row tells you what worked: *running edits at all*.
 
 </details>
 '''
@@ -2094,7 +2114,7 @@ r'''
 r'''
 ### Q5 (Hard): no menu
 
-**From the lesson.** Choosing from a menu of contexts and words, Qwen spent {{MENU_REPEAT_PCT}} of its six calls per latent on a cell whose answer was already known.
+**From the lesson.** Choosing from a menu of contexts and words, Qwen spent 40% of its six calls per latent on a cell whose answer was already known.
 
 **This question changes.** The menu is gone. Qwen reads the latent's 5 strongest excerpts, with the words on which it fires marked, and writes **its own sentences**: `{"tool": "activation", "text": "..."}`. It gets 8 calls per
 latent, on the first 32 latents of the lesson. The prompt still contains all its earlier calls and their results.
@@ -2217,7 +2237,13 @@ If you chose b, you expected the depth to make no difference. If you chose e, yo
 <details>
 <summary>Reveal Q5</summary>
 
-{{REVEAL5}}
+**e, 69%** of calls are repeats (3 points), and another 5% are rejected. Most latents get one, two or three different sentences out of eight calls.
+
+Without a menu there are endless new sentences to try, so you might expect fewer repeats than the 40% from the lesson. The opposite happens. A likely reason is that the menu did part of the work, by listing the options. Without it
+Qwen has to *invent* a different sentence, and what a small model finds most likely after a prompt full of its own sentence is that sentence again.
+
+If you chose c or d, you expected the same behaviour as with the menu. If you chose a or b, you assumed that a model with its whole history in the prompt uses it. The remedy isn't a better reader or a larger budget: check for
+repeats in the loop, before the call is spent.
 
 </details>
 '''
@@ -2326,7 +2352,10 @@ r'''
 <details>
 <summary>Help - how should I read this figure?</summary>
 
-{{QUIZ_FIGURE}}
+- **Q2.** Both bars use the same budget of four experiments. The only difference is whether the weights are updated in between.
+- **Q3.** The purple line follows the red one for three steps, because it *is* the same evidence, and then turns around. It ends where it started, and well above the blue line.
+- **Q4.** The share of latents whose word is enough on its own, at layer 8 and at layer 2.
+- **Q5.** One row per latent, as in the signature figure. Compare how early the orange starts: with a menu, Qwen's repeats took over around the fourth call, and without one around the third.
 
 </details>
 
