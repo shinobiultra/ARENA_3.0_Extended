@@ -1386,15 +1386,15 @@ r'''
 <summary>Expected output</summary>
 
 <pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">greater-than (1732 -&gt; 17__): 71 supernodes have a control at their site
-  a supernode pushes 3.5 times as hard as its nearest control (median; largest 21.0) against 'random, same layer':
-  30.3 times the average effect [16.1, 52.5], larger in 89% of pairs (Wilcoxon p = 4.1e-12) against 'same site,
-  nearest activation':  6.4 times the average effect [3.7, 10.9], larger in 82% of pairs (Wilcoxon p = 2.9e-09)
-  against 'same site, equal push':  1.5 times the average effect [0.9, 2.4], larger in 51% of pairs (Wilcoxon p =
-  0.94) currency (Tokyo -&gt; yen): 94 supernodes have a control at their site a supernode pushes 2.8 times as hard as
-  its nearest control (median; largest 46.5) against 'random, same layer': 17.2 times the average effect [10.3, 27.9],
-  larger in 94% of pairs (Wilcoxon p = 2.7e-15) against 'same site, nearest activation':  6.8 times the average effect
-  [4.7, 9.7], larger in 81% of pairs (Wilcoxon p = 6e-12) against 'same site, equal push':  2.1 times the average
-  effect [1.4, 2.9], larger in 65% of pairs (Wilcoxon p = 0.0017)</pre>
+  a supernode pushes 3.5 times as hard as its nearest control (median; largest 21.0)
+  against 'random, same layer': 30.3 times the average effect [16.1, 52.5], larger in 89% of pairs (Wilcoxon p = 4.1e-12)
+  against 'same site, nearest activation':  6.4 times the average effect [3.7, 10.9], larger in 82% of pairs (Wilcoxon p = 2.9e-09)
+  against 'same site, equal push':  1.5 times the average effect [0.9, 2.4], larger in 51% of pairs (Wilcoxon p = 0.94)
+currency (Tokyo -&gt; yen): 94 supernodes have a control at their site
+  a supernode pushes 2.8 times as hard as its nearest control (median; largest 46.5)
+  against 'random, same layer': 17.2 times the average effect [10.3, 27.9], larger in 94% of pairs (Wilcoxon p = 2.7e-15)
+  against 'same site, nearest activation':  6.8 times the average effect [4.7, 9.7], larger in 81% of pairs (Wilcoxon p = 6e-12)
+  against 'same site, equal push':  2.1 times the average effect [1.4, 2.9], larger in 65% of pairs (Wilcoxon p = 0.0017)</pre>
 
 </details>
 '''
