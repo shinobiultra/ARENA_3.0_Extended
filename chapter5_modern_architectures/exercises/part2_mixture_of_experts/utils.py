@@ -538,7 +538,7 @@ def _seed_dots(axis, values_by_column, colors, labels):
     axis.grid(axis="y", alpha=0.3)
 
 
-def plot_accuracy_hides_routing(rows: Sequence[dict], save_path: str | Path | None = None):
+def plot_four_conditions(rows: Sequence[dict], save_path: str | Path | None = None):
     """Accuracy, hard load entropy and own-expert ablation loss for the four aux/z conditions (and dense accuracy)."""
 
     by = {name: [row for row in rows if row["condition"] == name] for name in (*FACTORIAL_CONDITIONS, "dense")}
@@ -577,40 +577,25 @@ def _heatmap(axis, matrix, vmax, cmap, title, row_labels=True):
     return image
 
 
-def plot_routing_vs_ablation(results: dict[tuple[str, str], list[dict]], save_path: str | Path | None = None):
-    """For each (routing, road) model: routing fractions beside ablation loss changes, plus per-seed summaries.
+def plot_routing_and_damage(results: dict[tuple[str, str], list[dict]], save_path: str | Path | None = None):
+    """The planted router's routing map, what removing each expert costs behind each road, and every model's damage.
 
     `results[(routing, road)]` is a list over seeds of dicts with `routing` (operations x experts, fractions),
-    `loss_change` (operations x experts, nats), `own_expert_loss_change` and `no_expert_accuracy`.
-    The heatmaps show the first seed; every ablation heatmap shares one colour scale.
+    `loss_change` (operations x experts, nats) and `own_expert_loss_change`. The heatmaps show the first seed.
     """
 
-    vmax = max(float(np.max(np.asarray(seed_result["loss_change"]))) for runs in results.values() for seed_result in runs)
-    fig = plt.figure(figsize=(17, 7.2))
-    grid = fig.add_gridspec(2, 6, width_ratios=[1, 1, 0.15, 1, 1, 1.5], wspace=0.35, hspace=0.45)
-    road_rows = {"open": 0, "closed": 1}
-    for routing, column in (("learned", 0), ("planted", 3)):
-        for road, row in road_rows.items():
-            first = results[(routing, road)][0]
-            _heatmap(fig.add_subplot(grid[row, column]), first["routing"], 1.0, "Blues",
-                     f"{routing} router, road {road}\nrouting fraction")
-            image = _heatmap(fig.add_subplot(grid[row, column + 1]), first["loss_change"], vmax, "Reds",
-                             f"{routing} router, road {road}\nloss change when removed (nats)", row_labels=False)
-    colorbar_axis = fig.add_axes([0.105, 0.035, 0.5, 0.015])
-    fig.colorbar(image, cax=colorbar_axis, orientation="horizontal", label="loss change (nats), same scale in all four ablation maps")
-    labels = [f"{routing}\n{road}" for routing, road in ROAD_CONDITIONS]
-    colors = ["#9aa5b1", "#9aa5b1", "#d1495b", "#d1495b"]
-    damage_axis = fig.add_subplot(grid[0, 5])
-    _seed_dots(damage_axis, [[r["own_expert_loss_change"] for r in results[c]] for c in ROAD_CONDITIONS], colors, labels)
-    damage_axis.axhline(0, color="gray", linestyle="--", linewidth=0.8)
-    damage_axis.set(ylabel="nats", title="Loss change when each token\nloses its own expert (all seeds)")
-    damage_axis.legend(loc="upper left", fontsize=8)
-    control_axis = fig.add_subplot(grid[1, 5])
-    _seed_dots(control_axis, [[r["no_expert_accuracy"] for r in results[c]] for c in ROAD_CONDITIONS], colors, labels)
-    control_axis.axhline(1 / VALUE_COUNT, color="gray", linestyle="--", label="guessing among 5 values")
-    control_axis.set(ylim=(-0.05, 1.05), ylabel="accuracy", title="Control: accuracy with every\nexpert removed")
-    control_axis.legend(loc="center left", fontsize=8)
-    fig.suptitle("Routing (blue) beside what removing each expert costs (red); heatmaps are the first seed", fontsize=12)
+    opened, closed = results[("planted", "open")][0], results[("planted", "closed")][0]
+    vmax = max(float(np.max(np.asarray(run["loss_change"]))) for run in (opened, closed))
+    fig, axes = plt.subplots(1, 4, figsize=(15, 3.7), width_ratios=[1, 1, 1, 1.5], layout="constrained")
+    _heatmap(axes[0], opened["routing"], 1.0, "Blues", "Planted router, road open:\nshare of tokens sent to each expert")
+    _heatmap(axes[1], opened["loss_change"], vmax, "Reds", "Planted router, road open:\nloss change when removed (nats)")
+    _heatmap(axes[2], closed["loss_change"], vmax, "Reds", "Check: planted router, road closed:\nloss change when removed (nats)")
+    _seed_dots(axes[3], [[r["own_expert_loss_change"] for r in results[c]] for c in ROAD_CONDITIONS],
+               ["#9aa5b1", "#9aa5b1", "#d1495b", "#d1495b"], [f"{routing}\n{road}" for routing, road in ROAD_CONDITIONS])
+    axes[3].axhline(0, color="gray", linestyle="--", linewidth=0.8)
+    axes[3].set_ylabel("nats")
+    axes[3].set_title("Loss change when each token\nloses its own expert (all seeds)", fontsize=9)
+    axes[3].legend(loc="upper left", fontsize=8)
     if save_path is not None:
         Path(save_path).parent.mkdir(parents=True, exist_ok=True)
         fig.savefig(save_path, dpi=140, bbox_inches="tight")

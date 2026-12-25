@@ -73,13 +73,13 @@ from part2_mixture_of_experts.utils import (
     clone_factorial_models,
     measured_compute_accounting,
     use_block_class,
-    plot_accuracy_hides_routing,
-    plot_routing_vs_ablation,
+    plot_four_conditions,
+    plot_routing_and_damage,
     plot_learned_shortcut,
 )
 
 if MAIN:
-    t.set_num_threads(min(4, t.get_num_threads()))
+    t.set_num_threads(1)  # the toy models are so small that extra threads only slow them down
 device = t.device("cpu")
 if MAIN:
     print(f"PyTorch {t.__version__}; toy device = {device} (Part 5 uses a GPU if there is one)")
@@ -459,6 +459,8 @@ if MAIN:
     tests.test_sparse_moe_matches_unbounded_bruteforce(SparseMoE)
 if MAIN:
     tests.test_capacity_drop_accounting_is_visible(SparseMoE)
+if MAIN:
+    tests.test_sparse_moe_ignores_masked_tokens(SparseMoE)
 if MAIN:
     tests.test_ablating_an_expert_removes_only_that_experts_tokens(SparseMoE)
 if MAIN:
@@ -864,6 +866,10 @@ def train_sparse_model(
     device: t.device,
     train_batches: t.Tensor,
     dev_sequences: t.Tensor,
+    loss_fn=None,  # a task loss (logits, sequences, kept) to use instead of next_token_loss
+    offline_experts: Iterable[int] = (),  # experts that return zeros during training
+    probe=None,  # called as probe(step) every `probe_every` steps
+    probe_every: int = 10,
 ) -> TrainingTrace:
     model.to(device).train()
     optimizer = t.optim.AdamW(model.parameters(), lr=config.learning_rate, weight_decay=config.weight_decay)
@@ -886,12 +892,17 @@ def train_sparse_model(
         output = model(
             inputs,
             capacity_factor=model.config.capacity_factor,
+            ablate_experts=offline_experts,
             moe_token_mask=moe_mask,
         )
         for item in output.moe_outputs:
             training_requests += int(item.capacity.requested_counts.sum())
             training_drops += item.capacity.dropped_count
-        language_loss = next_token_loss(output.logits, sequences)
+        if loss_fn is None:
+            language_loss = next_token_loss(output.logits, sequences)
+        else:
+            kept = output.moe_outputs[-1].capacity.keep_mask.any(dim=-1)  # the tokens an expert had room for
+            language_loss = loss_fn(output.logits, sequences, kept)
         aux = t.stack([item.load_balancing_loss for item in output.moe_outputs]).mean()
         z_loss = t.stack([item.router_z_loss for item in output.moe_outputs]).mean()
         loss = language_loss + aux_coefficient * aux + z_coefficient * z_loss
@@ -922,6 +933,10 @@ def train_sparse_model(
             log_partition_rms.append(
                 router_log_partition_rms(eval_output.moe_outputs[-1].router.logits, eval_mask)
             )
+            model.train()
+        if probe is not None and step % probe_every == 0:
+            model.eval()
+            probe(step)
             model.train()
     model.eval()
     return TrainingTrace(
@@ -966,7 +981,7 @@ def context_probe_accuracy(
 def run_factorial_experiment(seeds: Sequence[int] = (7, 19, 31), steps: int = 180) -> dict:
     """Train the four aux/z conditions and the dense control per seed, and measure them at one capacity."""
 
-    rows, effects, probes = [], [], []
+    rows, effects, probes, favourite_shares = [], [], [], []
     example = {}
     for seed in seeds:
         training = TrainingConfig(steps=steps, seed=seed)
@@ -997,6 +1012,8 @@ def run_factorial_experiment(seeds: Sequence[int] = (7, 19, 31), steps: int = 18
                 "own_expert_loss_change": float(ablation.loss_change.sum(dim=1).mean()),
             }
             rows.append({"seed": seed, "condition": name, **measured[name]})
+            if name == "aux+z":  # each operation's favourite expert: what share of its tokens does it get?
+                favourite_shares.append((seed, routing_by_regime(model, streams.dev_sequences).max(dim=1).values.tolist()))
             if seed == seeds[0] and name == "aux+z":
                 example = {
                     "dev_routing": routing_by_regime(model, streams.dev_sequences),
@@ -1018,7 +1035,7 @@ def run_factorial_experiment(seeds: Sequence[int] = (7, 19, 31), steps: int = 18
             values = {name: measured[name][outcome] for name in FACTORIAL_CONDITIONS}
             effects.append({"seed": seed, "outcome": outcome, **paired_factorial_effects(values)})
         probes.append((seed, *context_probe_accuracy(sparse_models["aux+z"], streams.dev_sequences, streams.final_test_sequences, seed)))
-    return {"rows": rows, "effects": effects, "probes": probes, "example": example}
+    return {"rows": rows, "effects": effects, "probes": probes, "example": example, "favourite_shares": favourite_shares}
 
 # %%
 
@@ -1042,10 +1059,12 @@ if MAIN:
     print("aux+z, seed 7, dev routing by operation (rows copy/successor/predecessor, columns experts):\n", factorial["example"]["dev_routing"])
     print("aux+z, seed 7, loss change on final data when each expert (column) is removed:\n", factorial["example"]["loss_change"])
     print(f"removing expert 0 from that model raises the copy loss by {float(factorial['example']['loss_change'][0, 0]):+.4f} nats")
+    for seed, shares in factorial["favourite_shares"]:
+        print(f"aux+z, seed {seed}: share of copy/successor/predecessor tokens at that operation's favourite expert {[round(v, 2) for v in shares]}")
     accounting = factorial["example"]["accounting"]
     print(f"executed FFN slots, sparse vs dense: {accounting['sparse_executed_ffn_slots']:.0f} vs {accounting['dense_executed_ffn_slots']:.0f}; router positions {accounting['router_evaluated_positions']:.0f}")
-    accuracy_figure = plot_accuracy_hides_routing(
-        factorial["rows"], root_dir / chapter / "exercises" / section / "media" / "accuracy_hides_routing.png"
+    conditions_figure = plot_four_conditions(
+        factorial["rows"], root_dir / chapter / "exercises" / section / "media" / "four_conditions.png"
     )
     plt.show()
 
@@ -1098,16 +1117,10 @@ if MAIN:
 
 # %%
 
-def train_road_condition(
-    seed: int,
-    *,
-    routing: str,
-    road: str,
-    capacity_factor: float = 1.0,
-    steps: int = 180,
-    aux_coefficient: float = 0.2,
+def build_road_model(
+    seed: int, *, routing: str, road: str, capacity_factor: float = 1.0, steps: int = 180
 ) -> tuple[SparseMoETransformer, MixedSequenceStreams]:
-    """Train one cell of the 2 x 2: a learned or planted router, behind an open or closed attention road."""
+    """An untrained cell of the 2 x 2, and its data: a learned or planted router, behind an open or closed attention road."""
 
     if routing not in ("learned", "planted") or road not in ("open", "closed"):
         raise ValueError("routing is 'learned' or 'planted'; road is 'open' or 'closed'.")
@@ -1123,9 +1136,24 @@ def train_road_condition(
         use_block_class(model, ClosedRoadBlock)
     training = TrainingConfig(steps=steps, seed=seed)
     streams = build_disjoint_mixed_streams(training, seed=seed, device=device, make_sequences=make_regime_sequences)
+    return model.to(device), streams
+
+
+def train_road_condition(
+    seed: int,
+    *,
+    routing: str,
+    road: str,
+    capacity_factor: float = 1.0,
+    steps: int = 180,
+    aux_coefficient: float = 0.2,
+) -> tuple[SparseMoETransformer, MixedSequenceStreams]:
+    """Build one cell of the 2 x 2 and train it."""
+
+    model, streams = build_road_model(seed, routing=routing, road=road, capacity_factor=capacity_factor, steps=steps)
     trace = train_sparse_model(
         model,
-        training,
+        TrainingConfig(steps=steps, seed=seed),
         aux_coefficient=aux_coefficient,
         z_coefficient=0.0,
         device=device,
@@ -1187,9 +1215,164 @@ if MAIN:
         print(f"{routing} router, closed minus open, same seed: {[round(d, 3) for d in paired]}")
     for (routing, road), runs in road_results.items():
         print(f"{routing}/{road}, seed 7 routing:\n{runs[0]['routing']}\nloss change:\n{runs[0]['loss_change']}")
-    road_figure = plot_routing_vs_ablation(
-        road_results, root_dir / chapter / "exercises" / section / "media" / "routing_vs_ablation.png"
+    road_figure = plot_routing_and_damage(
+        road_results, root_dir / chapter / "exercises" / section / "media" / "routing_and_damage.png"
     )
+    plt.show()
+
+# %%
+
+def train_stage(
+    model: SparseMoETransformer,
+    streams: MixedSequenceStreams,
+    seed: int,
+    *,
+    capacity_factor: float,
+    start_step: int = 0,
+    steps: int = 180,
+    probe_every: int = 10,
+    loss_fn=None,
+    offline_experts: Iterable[int] = (),
+) -> list[dict]:
+    """Train on the first `steps` batches at one capacity (with a fresh optimizer); return a row every `probe_every` steps."""
+
+    model.config = replace(model.config, capacity_factor=capacity_factor)
+    rows = []
+
+    def probe(step: int) -> None:
+        rows.append({
+            "step": start_step + step,
+            "accuracy": evaluate_sparse(model, streams.final_test_sequences, capacity_factor=math.inf)[0],
+            "no_expert_accuracy": accuracy_without_experts(model, streams.final_test_sequences),
+            "planted_share": float(routing_by_regime(model, streams.dev_sequences).diagonal().mean()),
+        })
+
+    if start_step == 0:
+        probe(0)
+    train_sparse_model(
+        model,
+        TrainingConfig(steps=steps, seed=seed),
+        aux_coefficient=0.2,
+        z_coefficient=0.0,
+        device=device,
+        train_batches=streams.train_batches[:steps],
+        dev_sequences=streams.dev_sequences,
+        loss_fn=loss_fn,
+        offline_experts=offline_experts,
+        probe=probe,
+        probe_every=probe_every,
+    )
+    return rows
+
+# %%
+
+COLORS = {"switch to 1.0": "#d1495b", "control: stays unlimited": "#8a8f98"}
+
+
+@t.inference_mode()
+def accuracy_without_experts(model: SparseMoETransformer, sequences: t.Tensor) -> float:
+    """Accuracy with every expert's output removed, at unlimited capacity."""
+
+    inputs = sequences[:, :-1]
+    mask = inputs.ge(REGIME_TOKEN_OFFSET) & inputs.lt(DATA_TOKEN_OFFSET)
+    every_expert = tuple(range(model.config.n_experts))
+    logits = model(inputs, capacity_factor=math.inf, ablate_experts=every_expert, moe_token_mask=mask).logits
+    return next_token_accuracy(logits, sequences)
+
+
+def run_capacity_switch(
+    seed: int, second_stages: dict[str, dict], steps: int = 180, probe_every: int = 10
+) -> dict[str, list[dict]]:
+    """One first stage at unlimited capacity, then one second stage per condition, each from the same weights."""
+
+    model, streams = build_road_model(seed, routing="planted", road="open", capacity_factor=math.inf, steps=steps)
+    first = train_stage(model, streams, seed, capacity_factor=math.inf, steps=steps, probe_every=probe_every)
+    runs = {}
+    for name, stage in second_stages.items():
+        branch = copy.deepcopy(model)
+        runs[name] = first + train_stage(
+            branch, streams, seed, start_step=steps, steps=steps, probe_every=probe_every, **stage
+        )
+    return runs
+
+
+def plot_capacity_switch(runs: list[dict[str, list[dict]]], ax) -> None:
+    """The intact model, its routing, and (per seed and on average) what each condition can do without experts."""
+
+    conditions = list(runs[0])
+    steps = [row["step"] for row in runs[0][conditions[0]]]
+
+    def curves(name, key):
+        return np.array([[row[key] for row in run[name]] for run in runs])  # (seeds, probes)
+
+    ax.plot(steps, curves(conditions[0], "accuracy").mean(0), color="#222222", linewidth=2.5, label="intact model")
+    ax.plot(steps, curves(conditions[0], "planted_share").mean(0), color="#4C78A8", linewidth=2, linestyle=":",
+            label="routing: share of tokens sent to their planted expert")
+    for name in reversed(conditions):  # the first condition is drawn last, on top
+        values = curves(name, "no_expert_accuracy")
+        style = "--" if name.startswith("control") else "-"
+        ax.plot(steps, values.T, color=COLORS[name], linewidth=0.9, alpha=0.35, linestyle=style)
+        ax.plot(steps, values.mean(0), color=COLORS[name], linewidth=3, linestyle=style, label=f"every expert removed; {name}")
+    ax.axhline(1 / VALUE_COUNT, color="gray", linewidth=0.8, linestyle="--")
+    ax.text(steps[-1], 1 / VALUE_COUNT, " guessing", va="center", fontsize=8, color="gray")
+    ax.axvline(steps[-1] / 2, color="gray", linewidth=1)
+    ax.set(xlabel="training step", ylabel="accuracy (or share of tokens)", xlim=(0, steps[-1]), ylim=(-0.02, 1.05),
+           title="Planted router, open road; second stage starts at the grey line\n(thick: mean over seeds, thin: one seed; all measured at unlimited capacity)")
+    ax.grid(axis="y", alpha=0.3)
+    ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.13), ncol=2, fontsize=8.5, frameon=False)
+
+
+SECOND_STAGES = {
+    "switch to 1.0": {"capacity_factor": 1.0},
+    "control: stays unlimited": {"capacity_factor": math.inf},
+}
+
+if MAIN:
+    tests.test_accuracy_without_experts(accuracy_without_experts)
+    tests.test_capacity_switch_branches_share_one_first_stage(run_capacity_switch)
+
+# %%
+
+SWITCH_SEEDS = (11, 23, 47, 59, 71)
+
+
+def print_no_expert_accuracy(runs: list[dict[str, list[dict]]], at_steps: Sequence[int]) -> None:
+    for name in runs[0]:
+        rows = [{row["step"]: row for row in run[name]} for run in runs]
+        for step in at_steps:
+            values = [by_step[step]["no_expert_accuracy"] for by_step in rows]
+            intact = min(by_step[step]["accuracy"] for by_step in rows)
+            planted = np.mean([by_step[step]["planted_share"] for by_step in rows])
+            print(f"{name:>36}, step {step:>3}: without experts {np.mean(values):.2f} {[round(v, 2) for v in values]}, "
+                  f"intact at least {intact:.3f}, planted share {planted:.2f}")
+
+
+if MAIN:
+    switch_started = time.perf_counter()
+    switch_runs = [run_capacity_switch(seed, SECOND_STAGES) for seed in SWITCH_SEEDS]
+    print(f"CPU wall time: {time.perf_counter() - switch_started:.1f}s")
+    print_no_expert_accuracy(switch_runs, at_steps=(180, 190, 210, 360))
+    switch_figure, switch_axis = plt.subplots(figsize=(9.2, 5.2))
+    plot_capacity_switch(switch_runs, switch_axis)
+    plt.show()
+
+# %%
+
+def served_token_loss(logits: t.Tensor, sequences: t.Tensor, kept: t.Tensor) -> t.Tensor:
+    """The task loss over the tokens that got their expert; dropped tokens don't count."""
+
+    return F.cross_entropy(logits[kept], sequences[:, 1:][kept])
+
+if MAIN:
+    tests.test_served_token_loss_skips_dropped_tokens(served_token_loss)
+
+if MAIN:
+    COLORS["1.0, dropped tokens not in the loss"] = "#2a7f62"
+    masked_stage = {"1.0, dropped tokens not in the loss": {"capacity_factor": 1.0, "loss_fn": served_token_loss}}
+    masked_runs = [run_capacity_switch(seed, masked_stage) for seed in SWITCH_SEEDS]
+    print_no_expert_accuracy(masked_runs, at_steps=(180, 190, 210, 360))
+    masked_figure, masked_axis = plt.subplots(figsize=(9.2, 5.2))
+    plot_capacity_switch([{**switched, **masked} for switched, masked in zip(switch_runs, masked_runs)], masked_axis)
     plt.show()
 
 # %%
@@ -1204,12 +1387,14 @@ def accuracy_without_attention_write(
 
 
 def run_capacity_sweep(
-    seeds: Sequence[int] = (7, 19, 31), capacities: Sequence[float] = (0.5, 1.0, 1.5, math.inf)
+    seeds: Sequence[int] = (7, 19, 31),
+    capacities: Sequence[float] = (0.5, 1.0, 1.5, math.inf),
+    routings: Sequence[str] = ("planted", "learned"),
 ) -> list[dict]:
     """Open-road models trained at each capacity; both ablations at unlimited capacity, and the first also at 1.0."""
 
     rows = []
-    for routing in ("planted", "learned"):
+    for routing in routings:
         for seed in seeds:
             for capacity in capacities:
                 model, streams = train_road_condition(seed, routing=routing, road="open", capacity_factor=capacity)
@@ -1244,6 +1429,10 @@ if MAIN:
             ]
             dropped = np.mean([row["dropped_in_training"] for row in chosen])
             print(f"{routing:>8} {capacity:>10} {dropped:>8.1%}   " + "".join(f"{cell:<21}" for cell in cells))
+    more_learned = run_capacity_sweep(seeds=(1, 2, 3, 4), capacities=(math.inf,), routings=("learned",))
+    print("learned router trained at unlimited capacity, four more seeds: experts removed",
+          [round(row["no_expert_accuracy"], 2) for row in more_learned],
+          "attention's write removed", [round(row["no_attention_write_accuracy"], 2) for row in more_learned])
     shortcut_figure = plot_learned_shortcut(
         sweep, root_dir / chapter / "exercises" / section / "media" / "learned_shortcut.png"
     )
@@ -1426,13 +1615,13 @@ if MAIN:
 
 if MAIN:
     sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
-    from quiz import Interval, Quiz, Ranking
+    from quiz import Interval, Quiz, Word
     
     # Fill in every answer before you open any Reveal below.
     my_answers = {
         "Q1": "",  # "a" to "e"
         "Q2": "",  # "a" to "e"
-        "Q3": "",  # a ranking such as "PROSE < CODE = ARITHMETIC"
+        "Q3": "",  # CODE, PROSE or ARITHMETIC
         "Q4": "",  # "a" to "e"
         "Q5": "",  # "a" to "e"
     }
@@ -1449,8 +1638,8 @@ if MAIN:
 if MAIN:
     quiz = Quiz({
         "Q1": Interval("c", points=2),
-        "Q2": Interval("e", points=3),
-        "Q3": Ranking("CODE < PROSE < ARITHMETIC"),
+        "Q2": Interval("a", points=3),
+        "Q3": Word("ARITHMETIC", points=2, choices=("CODE", "PROSE", "ARITHMETIC")),
         "Q4": Interval("b", points=4),
         "Q5": Interval("d", points=4),
     })
@@ -1466,43 +1655,33 @@ def interval_letter(value: float, edges: Sequence[float]) -> str:
     return "abcde"[sum(value >= edge for edge in edges)]
 
 
-QUIZ_EDGES = {"Q1": (1.0, 1.4, 2.0, 2.8), "Q2": (0.3, 0.5, 0.7, 0.85), "Q4": (0.1, 0.3, 0.6, 1.2), "Q5": (0.3, 0.5, 0.65, 0.85)}
+QUIZ_EDGES = {"Q1": (1.0, 1.4, 2.0, 2.8), "Q2": (0.6, 0.7, 0.8, 0.95), "Q4": (0.05, 0.3, 0.6, 1.2), "Q5": (0.3, 0.5, 0.65, 0.85)}
 QUIZ_LAYER = 20
 
 
-def keep_training(model: SparseMoETransformer, streams: MixedSequenceStreams, seed: int, capacity_factor: float, steps: int = 180) -> dict:
-    """Train the model on the first `steps` of the same batches at a new capacity; measure at unlimited capacity."""
-    model.config = replace(model.config, capacity_factor=capacity_factor)
-    train_sparse_model(
-        model,
-        TrainingConfig(steps=steps, seed=seed),
-        aux_coefficient=0.2,
-        z_coefficient=0.0,
-        device=device,
-        train_batches=streams.train_batches[:steps],
-        dev_sequences=streams.dev_sequences,
-    )
-    return measure_road_model(model, streams, capacity_factor=math.inf)
+def no_expert_accuracy_by_operation(model: SparseMoETransformer, streams: MixedSequenceStreams) -> list[float]:
+    """Accuracy on copy, successor and predecessor tokens with every expert removed, at unlimited capacity."""
+    sequences = streams.final_test_sequences
+    inputs = sequences[:, :-1]
+    mask = inputs.ge(REGIME_TOKEN_OFFSET) & inputs.lt(DATA_TOKEN_OFFSET)
+    with t.inference_mode():
+        logits = model(inputs, capacity_factor=math.inf, ablate_experts=(0, 1, 2), moe_token_mask=mask).logits
+    right = logits.argmax(-1).eq(sequences[:, 1:]).float()
+    return [float(right[inputs.eq(REGIME_TOKEN_OFFSET + operation)].mean()) for operation in range(3)]
 
 
-def toy_quiz_runs(seeds: Sequence[int], companions: bool = False) -> dict[str, list[float]]:
-    """Q2 and Q5 for each seed, with two companions to Q2 for its Reveal."""
-    schedules = [("Q2", math.inf, 1.0)]  # (name, capacity factor for the first 180 steps, for the next 180)
-    if companions:
-        schedules += [("Q2 no change", math.inf, math.inf), ("Q2 reversed", 1.0, math.inf)]
+def toy_quiz_runs(seeds: Sequence[int]) -> dict[str, list[float]]:
+    """Q2 and Q5 for each seed, with the numbers their Reveals quote."""
     runs = defaultdict(list)
     for seed in seeds:
-        for question, first, second in schedules:
-            model, streams = train_road_condition(seed, routing="planted", road="open", capacity_factor=first)
-            if question == "Q2" and companions:
-                before = measure_road_model(model, streams, capacity_factor=math.inf)["no_expert_accuracy"]
-                runs["Q2 after stage 1: no experts"].append(before)
-                runs["Q2 after stage 1: no attention write"].append(accuracy_without_attention_write(model, streams))
-            measures = keep_training(model, streams, seed, second)
-            if question == "Q2" and companions:
-                runs["Q2 after stage 2: no attention write"].append(accuracy_without_attention_write(model, streams))
-            runs[question].append(measures["no_expert_accuracy"])
-            runs[f"{question}: own-expert loss change"].append(measures["own_expert_loss_change"])
+        model, streams = build_road_model(seed, routing="planted", road="open", capacity_factor=math.inf)
+        train_stage(model, streams, seed, capacity_factor=math.inf, probe_every=180)
+        _, *before = no_expert_accuracy_by_operation(model, streams)
+        train_stage(model, streams, seed, start_step=180, capacity_factor=math.inf, offline_experts=(0,), probe_every=180)
+        copied, *others = no_expert_accuracy_by_operation(model, streams)
+        runs["Q2"].append(mean(others))
+        runs["Q2: the same at step 180"].append(mean(before))
+        runs["Q2: copy tokens"].append(copied)
         model, streams = train_road_condition(seed, routing="planted", road="closed", capacity_factor=0.5)
         accuracy, moe_output = evaluate_sparse(model, streams.final_test_sequences, capacity_factor=0.5)
         runs["Q5"].append(accuracy)
@@ -1575,8 +1754,8 @@ if MAIN:
         t.cuda.reset_peak_memory_stats()
     one_sided = load_balancing_loss(t.tensor([[0.5, 0.25, 0.25]]).repeat(12, 1), t.zeros(12, 1, dtype=t.long))
     key_runs = {"Q1": float(one_sided)}
-    toy_sets = {"key": (11, 23, 47, 59, 71), "check 1": (101, 113, 127, 139, 151), "check 2": (211, 223, 227, 229, 233)}
-    toy_runs = {name: toy_quiz_runs(seeds, companions=name == "key") for name, seeds in toy_sets.items()}
+    toy_sets = {"key": (101, 113, 127, 139, 151), "check 1": (211, 223, 227, 229, 233), "check 2": (307, 311, 313, 317, 331)}
+    toy_runs = {name: toy_quiz_runs(seeds) for name, seeds in toy_sets.items()}
     granite_runs = {name: granite_quiz_runs(name) for name in QUIZ_SETS}
     print(f"Q1 load-balancing loss: {key_runs['Q1']:.4f}")
     for name in QUIZ_SETS:
@@ -1592,7 +1771,7 @@ if MAIN:
         return {
             "Q1": interval_letter(key_runs["Q1"], QUIZ_EDGES["Q1"]),
             "Q2": interval_letter(mean(toy["Q2"]), QUIZ_EDGES["Q2"]),
-            "Q3": Ranking.from_values({d: mean(v) for d, v in granite_part["Q3"].items()}, eps=0.02).key_text,
+            "Q3": max(granite_part["Q3"], key=lambda kind: mean(granite_part["Q3"][kind])),
             "Q4": interval_letter(mean(granite_part["Q4"]["PROSE"]), QUIZ_EDGES["Q4"]),
             "Q5": interval_letter(mean(toy["Q5"]), QUIZ_EDGES["Q5"]),
         }
@@ -1609,9 +1788,9 @@ if MAIN:
         [
             {"title": "Q1: load-balancing loss", "ylabel": "loss", "values": {"computed": [key_runs["Q1"]]},
              "edges": QUIZ_EDGES["Q1"], "key": "c", "ylim": (0.5, 3.3)},
-            {"title": "Q2: unlimited capacity, then 1.0", "ylabel": "accuracy with every expert removed",
-             "values": {name: runs["Q2"] for name, runs in toy_runs.items()}, "edges": QUIZ_EDGES["Q2"], "key": "e",
-             "ylim": (0.1, 1.05)},
+            {"title": "Q2: copy expert offline, then all removed", "ylabel": "accuracy on successor and predecessor",
+             "values": {name: runs["Q2"] for name, runs in toy_runs.items()}, "edges": QUIZ_EDGES["Q2"], "key": "a",
+             "ylim": (-0.05, 1.05)},
             {"title": "Q3: layer 20, 8 most-used removed", "ylabel": "rise in loss (nats)",
              "values": granite_runs["key"]["Q3"]},
             {"title": "Q4: most-used expert removed in every layer", "ylabel": "prose: rise in loss (nats)",

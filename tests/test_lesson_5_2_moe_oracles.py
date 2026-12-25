@@ -388,5 +388,109 @@ def test_training_drops_are_counted_over_every_batch_and_short_second_stages_run
     )
     assert counts[1] > 0 and trace.training_dropped_fraction == counts[0] / counts[1]
     assert 0 < model.training_dropped_fraction < 1
-    measures = solutions.keep_training(model, streams, 7, capacity_factor=math.inf, steps=3)
-    assert model.config.capacity_factor == math.inf and 0 <= measures["no_expert_accuracy"] <= 1
+    rows = solutions.train_stage(model, streams, 7, capacity_factor=math.inf, start_step=6, steps=3, probe_every=3)
+    assert model.config.capacity_factor == math.inf and [row["step"] for row in rows] == [9]
+    assert 0 <= rows[0]["no_expert_accuracy"] <= 1
+
+
+def test_sparse_moe_rejects_ignored_token_masks():
+    tests, solutions = _real_moe_parts()
+
+    def variant(name, replacement):
+        class Wrong(solutions.SparseMoE):
+            def forward(self, *args, **kwargs):
+                original = getattr(solutions, name)
+                setattr(solutions, name, replacement(original))
+                try:
+                    return super().forward(*args, **kwargs)
+                finally:
+                    setattr(solutions, name, original)
+
+        return Wrong
+
+    unmasked = [
+        ("compute_capacity_state", lambda f: lambda i, a, n, factor, mask=None: f(i, a, n, factor)),
+        ("load_balancing_loss", lambda f: lambda p, i, mask=None: f(p, i)),
+        ("router_z_loss", lambda f: lambda logits, mask=None: f(logits)),
+    ]
+    for name, replacement in unmasked:
+        with pytest.raises(AssertionError):
+            tests.test_sparse_moe_ignores_masked_tokens(variant(name, replacement))
+
+
+def test_cache_checks_accept_any_error_text_but_not_a_silent_model():
+    tests, solutions = _real_moe_parts()
+
+    class Reworded(solutions.SparseMoETransformer):
+        def forward(self, *args, **kwargs):
+            try:
+                return super().forward(*args, **kwargs)
+            except ValueError:
+                raise ValueError("no") from None
+
+    tests.test_malformed_caches_are_rejected(Reworded)
+
+    class Silent(solutions.SparseMoETransformer):
+        def forward(self, input_ids, *, caches=None, **kwargs):
+            try:
+                return super().forward(input_ids, caches=caches, **kwargs)
+            except ValueError:
+                return super().forward(input_ids, **kwargs)
+
+    with pytest.raises(BaseException, match="DID NOT RAISE"):
+        tests.test_malformed_caches_are_rejected(Silent)
+
+
+def test_model_rejects_learned_positions():
+    import torch.nn as nn
+
+    tests, solutions = _real_moe_parts()
+
+    class LearnedPositions(solutions.SparseMoETransformer):
+        def __init__(self, config):
+            super().__init__(config)
+            self.position_embedding = nn.Embedding(config.max_seq_len, config.d_model)
+
+    with pytest.raises(AssertionError):
+        tests.test_complete_model_and_cache_parity(LearnedPositions)
+
+
+def test_no_expert_accuracy_rejects_removing_one_expert_at_a_time():
+    tests, solutions = _real_moe_parts()
+
+    def one_at_a_time(model, sequences):
+        accuracies = []
+        for expert in range(model.config.n_experts):
+            logits = model(sequences[:, :-1], ablate_experts=(expert,)).logits
+            accuracies.append(solutions.next_token_accuracy(logits, sequences))
+        return sum(accuracies) / len(accuracies)
+
+    with pytest.raises(AssertionError):
+        tests.test_accuracy_without_experts(one_at_a_time)
+
+
+def test_capacity_switch_rejects_shared_weights_and_a_first_stage_with_drops():
+    import copy
+    import math
+
+    tests, solutions = _real_moe_parts()
+
+    def run(seed, second_stages, steps=180, probe_every=10, *, share=False, first_capacity=math.inf):
+        model, streams = solutions.build_road_model(seed, routing="planted", road="open", capacity_factor=math.inf, steps=steps)
+        first = solutions.train_stage(model, streams, seed, capacity_factor=first_capacity, steps=steps, probe_every=probe_every)
+        return {
+            name: first + solutions.train_stage(model if share else copy.deepcopy(model), streams, seed, start_step=steps,
+                                                steps=steps, probe_every=probe_every, **stage)
+            for name, stage in second_stages.items()
+        }
+
+    tests.test_capacity_switch_branches_share_one_first_stage(run)
+    for wrong in ({"share": True}, {"first_capacity": 0.5}):
+        with pytest.raises(AssertionError):
+            tests.test_capacity_switch_branches_share_one_first_stage(lambda *a, **k: run(*a, **k, **wrong))
+
+
+def test_served_token_loss_rejects_the_ordinary_loss():
+    tests, solutions = _real_moe_parts()
+    with pytest.raises(AssertionError):
+        tests.test_served_token_loss_skips_dropped_tokens(lambda logits, sequences, kept: solutions.next_token_loss(logits, sequences))

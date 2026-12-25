@@ -357,13 +357,36 @@ def test_capacity_drop_accounting_is_visible(SparseMoE: type | None = None):
     moe = SparseMoE(config).eval()
     hidden = t.zeros(2, 6, 8)
     output = moe(hidden, capacity_factor=1.0)
-    assert output.capacity.requested_counts[0] == 12
-    assert output.capacity.kept_counts[0] == 4
+    assert output.capacity.requested_counts[0] == 12, (
+        "With router_bias_init=20 and all-zero inputs, every token must choose expert 0: is the bias set in __init__?"
+    )
+    assert output.capacity.kept_counts[0] == 4, "Each six-token sequence has room for ceil(6 / 3) = 2 tokens per expert."
     assert output.capacity.dropped_count == 8
     assert int(output.combined_weight.eq(0).sum()) == 8, (
         "Dropped tokens must be observable; silently rerouting them would change Switch-style capacity semantics."
     )
     print("All tests in `test_capacity_drop_accounting_is_visible` passed!")
+
+
+def test_sparse_moe_ignores_masked_tokens(SparseMoE: type | None = None):
+    solutions = _solutions()
+    SparseMoE = SparseMoE or solutions.SparseMoE
+    t.manual_seed(17)
+    moe = SparseMoE(solutions.MoEConfig(d_model=8, n_heads=2, n_experts=3, d_expert=12, router_bias_init=1.0)).eval()
+    hidden = t.randn(2, 6, 8)
+    mask = t.tensor([[False, False, True, False, True, True], [True, False, False, True, False, True]])
+    output = moe(hidden, token_mask=mask, capacity_factor=1.0)
+    assert int(output.capacity.requested_counts.sum()) == 6 and output.capacity.capacity == 1, (
+        "Pass token_mask to compute_capacity_state: masked tokens take no slots and don't count towards the capacity."
+    )
+    t.testing.assert_close(output.output[~mask], t.zeros(6, 8), msg="A masked token gets nothing from the experts.")
+    probabilities, logits = output.router.probabilities[mask], output.router.logits[mask]
+    t.testing.assert_close(
+        output.load_balancing_loss, solutions.load_balancing_loss(probabilities, output.router.topk_indices[mask]),
+        msg="Pass token_mask to load_balancing_loss.",
+    )
+    t.testing.assert_close(output.router_z_loss, solutions.router_z_loss(logits), msg="Pass token_mask to router_z_loss.")
+    print("All tests in `test_sparse_moe_ignores_masked_tokens` passed!")
 
 
 def test_coherent_expert_permutation_is_invariant(permute_moe_experts: Callable | None = None):
@@ -502,6 +525,11 @@ def test_complete_model_and_cache_parity(SparseMoETransformer: type | None = Non
     t.manual_seed(5)
     config = solutions.MoEConfig(d_model=16, n_heads=4, d_expert=24, max_seq_len=20)
     model = SparseMoETransformer(config).eval()
+    t.testing.assert_close(
+        model.position_embedding.weight.detach(), solutions.sinusoidal_position_table(20, 16),
+        msg="Positions come from sinusoidal_position_table; Part 4's numbers depend on it.",
+    )
+    assert not model.position_embedding.weight.requires_grad, "The position table is fixed: freeze it."
     tokens = t.randint(0, config.vocab_size, (2, 7))
     full = model(tokens, capacity_factor=float("inf")).logits
     caches = None
@@ -547,7 +575,9 @@ def test_finite_capacity_resets_per_chunk_and_unbounded_greedy_is_exact(
         )
         chunked_weights.append(output.moe_outputs[0].combined_weight)
         caches = output.caches
-    assert int(full.moe_outputs[0].combined_weight.ne(0).sum()) == 4
+    assert int(full.moe_outputs[0].combined_weight.ne(0).sum()) == 4, (
+        "The router bias sends every token to expert 0, which has 2 slots per 6-token row: 4 tokens kept in all."
+    )
     assert int(t.cat(chunked_weights, dim=1).ne(0).sum()) == 12, (
         "Without an explicit routing-state cache, each sequence starts a fresh causal quota in every forward chunk."
     )
@@ -570,18 +600,19 @@ def test_malformed_caches_are_rejected(SparseMoETransformer: type | None = None)
     tokens = t.randint(0, config.vocab_size, (2, 2))
     valid = model(tokens[:, :1], use_cache=True, capacity_factor=math.inf).caches
     assert valid is not None
-    with pytest.raises(ValueError, match="every layer"):
+    # Only the error type counts: word the messages as you like.
+    with pytest.raises(ValueError):
         model(tokens[:, 1:], caches=(valid[0], None), use_cache=True)
-    with pytest.raises(ValueError, match="shape"):
+    with pytest.raises(ValueError):
         bad_value = valid[0][1][..., :-1]
         model(tokens[:, 1:], caches=((valid[0][0], bad_value), valid[1]), use_cache=True)
-    with pytest.raises(ValueError, match="batch, head"):
+    with pytest.raises(ValueError):
         bad_key = valid[0][0][:1]
         model(tokens[:, 1:], caches=((bad_key, bad_key.clone()), valid[1]), use_cache=True)
-    with pytest.raises(ValueError, match="same number"):
+    with pytest.raises(ValueError):
         shorter = tuple(tensor[..., :0, :] for tensor in valid[1])
         model(tokens[:, 1:], caches=(valid[0], shorter), use_cache=True)
-    with pytest.raises(ValueError, match="max_seq_len"):
+    with pytest.raises(ValueError):
         model.greedy_generate(tokens, max_new_tokens=config.max_seq_len)
     print("All tests in `test_malformed_caches_are_rejected` passed!")
 
@@ -1031,3 +1062,72 @@ def test_ablate_experts(ablate_experts, router_choices) -> None:
         choices = router_choices(model, tokens, 0)
     assert not t.isin(choices, t.tensor(several)).any(), "with a list of experts, none of them may be chosen"
     print("All tests in `test_ablate_experts` passed!")
+
+
+def test_accuracy_without_experts(accuracy_without_experts: Callable | None = None):
+    solutions = _solutions()
+    accuracy_without_experts = accuracy_without_experts or solutions.accuracy_without_experts
+    sequences = solutions.make_regime_sequences(t.randint(0, 3, (40, 8)), t.randint(0, 5, (40,)), 9)
+    model = solutions.SparseMoETransformer(solutions.MoEConfig(max_seq_len=20)).eval()
+
+    class Stub(t.nn.Module):
+        """Right everywhere when intact, on copy tokens with some experts removed, on successor tokens with all removed."""
+
+        config = model.config
+
+        def forward(self, input_ids, *, ablate_experts=(), **kwargs):
+            right = input_ids.lt(solutions.DATA_TOKEN_OFFSET)
+            removed = set(ablate_experts)
+            if removed:
+                right = input_ids.eq(solutions.REGIME_TOKEN_OFFSET)
+            if removed == {0, 1, 2}:
+                right = input_ids.eq(solutions.REGIME_TOKEN_OFFSET + 1)
+            guesses = t.where(right, sequences[:, 1:], 14)
+            return solutions.ModelOutput(20.0 * F.one_hot(guesses, 15).float(), None, (None,))
+
+    wanted = float(sequences[:, 2::2].eq(solutions.REGIME_TOKEN_OFFSET + 1).float().mean())
+    assert accuracy_without_experts(Stub(), sequences) == pytest.approx(wanted, abs=1e-6), (
+        "Remove all the experts in one forward pass (ablate_experts=range(n_experts)), then score with next_token_accuracy."
+    )
+    print("All tests in `test_accuracy_without_experts` passed!")
+
+
+def test_capacity_switch_branches_share_one_first_stage(run_capacity_switch: Callable | None = None):
+    solutions = _solutions()
+    run_capacity_switch = run_capacity_switch or solutions.run_capacity_switch
+    stages = {"tight": {"capacity_factor": 0.5}, "control": {"capacity_factor": math.inf}, "again": {"capacity_factor": 0.5}}
+    runs = run_capacity_switch(7, stages, steps=6, probe_every=3)
+    assert list(runs) == list(stages), "Return one list of rows per second stage, under its name."
+    for name, rows in runs.items():
+        assert [row["step"] for row in rows] == [0, 3, 6, 9, 12], (
+            f"{name}: each list holds the first stage's rows, then the second stage's, with steps counted from the start."
+        )
+        assert rows[:3] == runs["control"][:3], "All the second stages must follow one and the same first stage."
+    assert runs["tight"] == runs["again"], (
+        "Two identical second stages must give identical rows. Start each from its own copy of the first-stage model."
+    )
+    longer = solutions.build_road_model(7, routing="planted", road="open", capacity_factor=math.inf, steps=6)
+    first = solutions.train_stage(*longer, 7, capacity_factor=math.inf, steps=6, probe_every=3)
+    control = solutions.train_stage(*longer, 7, capacity_factor=math.inf, steps=6, probe_every=3, start_step=6)
+    assert runs["control"] == first + control, "The first stage trains the planted, open-road model at unlimited capacity."
+    print("All tests in `test_capacity_switch_branches_share_one_first_stage` passed!")
+
+
+def test_served_token_loss_skips_dropped_tokens(served_token_loss: Callable | None = None):
+    solutions = _solutions()
+    served_token_loss = served_token_loss or solutions.served_token_loss
+    t.manual_seed(0)
+    sequences = solutions.make_regime_sequences(t.randint(0, 3, (4, 8)), t.randint(0, 5, (4,)), 9)
+    logits = t.randn(4, sequences.shape[1] - 1, 15, requires_grad=True)
+    inputs = sequences[:, :-1]
+    operations = inputs.ge(solutions.REGIME_TOKEN_OFFSET) & inputs.lt(solutions.DATA_TOKEN_OFFSET)
+    t.testing.assert_close(served_token_loss(logits, sequences, operations), solutions.next_token_loss(logits, sequences), msg=(
+        "If no operation token was dropped, this is the ordinary task loss."
+    ))
+    kept = operations.clone()
+    kept[:, 2::4] = False  # every other operation token was dropped
+    loss = served_token_loss(logits, sequences, kept)
+    t.testing.assert_close(loss, F.cross_entropy(logits[kept], sequences[:, 1:][kept]), msg="Average over the kept tokens only.")
+    loss.backward()
+    assert bool(logits.grad[~kept].eq(0).all()), "A dropped token must not push on the model at all."
+    print("All tests in `test_served_token_loss_skips_dropped_tokens` passed!")
