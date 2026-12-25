@@ -47,9 +47,10 @@ LABS = {"W01": 3, "W02": 1, "W05": 4, "W27": 2, "W42": 5}
 def block_guide(week: str) -> Path | None:
     """Block authors can add an optional investigation without editing this reader."""
     doc = ROOT / "blocks" / block_for(week) / "README.md"
-    if doc.is_file() and doc.resolve() == doc:
-        if re.search(rf"(?m)^## {week}\b", doc.read_text(encoding="utf-8")):
-            return doc
+    if not doc.is_file() or doc.resolve() != doc:
+        return None
+    if re.search(rf"(?m)^## {week}\b", doc.read_text(encoding="utf-8")):
+        return doc
     return None
 
 
