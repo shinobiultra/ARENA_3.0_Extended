@@ -394,12 +394,14 @@ Part of this has little to do with trust. When the object isn't there, *any* rep
 
 </details>
 
-**Try it yourself.** Maybe four rounds are too few. Give the witness a longer record with `--rounds 16 --languages en --no-figure` and forecast whether the effect of the wrong reports crosses zero.
+**Try it yourself.** Maybe four rounds are too few. Give the witness a longer record with `--rounds 16 --languages en --no-figure`. Forecast two things. Does the effect of the wrong reports cross zero? And does the report now lose more than the picture does?
 
 <details>
 <summary>Check your forecast</summary>
 
-It doesn't. After sixteen wrong reports the effect is still +3.2 nats (2.6 to 3.8), against +4.4 after a half-right record and +7.2 after sixteen right reports. The model did learn something about this witness, because wrong is 1.2 nats below half-right (1.0 to 1.5). One sentence did far more.
+It doesn't cross zero. After sixteen wrong reports the witness still counts 3.7 nats (3.2 to 4.3), against 8.4 after sixteen right ones.
+
+But now a little distrust shows up. Going from right to wrong leaves 53% of the picture's effect [50, 57] and only 44% of the report's [41, 49]. The report loses 9 points more, with an interval of 5 to 12. So examples can teach the model something about this witness. It takes many of them, it stays small, and one sentence did far more.
 
 </details>
 
@@ -584,11 +586,13 @@ The encoder trained with hue changes is blind to colour: 89° is guessing. The o
 
 ![Shape accuracy against hue error, one dot per network](figures/w50_shape_vs_hue.png)
 
-Shape 72%, hue error 85°. It lands next to the encoder trained with hue changes (72% and 89°) and far from the one trained without. So the copies don't have to disagree about colour for the encoder to drop most of it. It's enough that colour stops telling pictures apart.
+Shape 71%, hue error 86°. It lands next to the encoder trained with hue changes (72% and 89°) and far from the one trained without. So the copies don't have to disagree about colour for the encoder to drop most of it. It's enough that colour stops telling pictures apart.
 
-You might object that the loss scales every code to length 1, so a colour that all pictures share takes up room. We thought so too, and trained a version without any scaling, where a shared part costs nothing. It loses colour just the same (hue error 84°). Switching off weight decay doesn't bring it back either (86°). Nothing has to push colour out. It goes when nothing rewards it.
+You might object that the loss scales every code to length 1, so a colour that all pictures share takes up room. We thought so too, and trained a version without any scaling, where a shared part costs nothing. It loses colour just the same (hue error 83°). Switching off weight decay doesn't bring it back either (87°). Nothing has to push colour out. It goes when nothing rewards it.
 
-A trace of colour survives, though: the hue error is 4° lower than with hue changes (95% interval 2 to 6). You can test whether the missing disagreement explains it.
+A trace of colour survives, though: the hue error is 3° lower than with hue changes (95% interval 0.4 to 5). You can test whether the missing disagreement explains it.
+
+(This control had a leak at first. We turned the stored pictures to a common hue, but they had already been rounded to 256 levels. That left every picture up to 0.3° off, by the same amount in both copies, so its exact colour still gave it away. Now all shapes are drawn in one ink before anything is rounded. The result barely moved, but we couldn't have known that.)
 
 That also explains the encoder trained without hue changes. Colour alone nearly solved its task, so shape was left at the untrained level. An attribute can go missing because the copies disagree about it, because it's no use, or because another attribute is a cheaper route to the same reward. The loss curve won't tell you which. A control like this one can.
 
@@ -599,9 +603,9 @@ That also explains the encoder trained without hue changes. Colour alone nearly 
 <details>
 <summary>Check your forecast</summary>
 
-The hue error goes up to 90°, and shape doesn't clearly change (we did this twice and got 3 points less and 3 points more). So the disagreement wipes out the last trace of colour. Everything before that went without it.
+The hue error goes up to 90°, and shape doesn't clearly change (4 points more, −4 to 9). So the disagreement wipes out the last trace of colour. Everything before that went without it.
 
-Be careful with small gaps here. In the figure the third encoder matches the one with hue changes on shape. Run the study again with `--seed 1` and it comes out 4 points behind, with an interval of 0.3 to 8. Eight networks make such an interval too narrow, and only a rerun shows it. The gap in hue does come back, 4° and then 3°.
+A gap of 3° between two encoders is small, so we ran all of this again with `--seed 1`, which draws new pictures and new networks. The gap came back, 3° both times. On shape the third encoder came out 1 and then 3 points behind the one with hue changes, and neither gap is clear. We'd report the first and leave out the second.
 
 </details>
 
