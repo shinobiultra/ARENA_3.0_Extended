@@ -134,9 +134,12 @@ def arithmetic_questions(split: str = "test", n: int = 60, seed: int = 1) -> lis
 
 def load_chat_model(device: t.device, dtype: t.dtype = t.float32):
     """Loads Qwen2.5-0.5B-Instruct (the model of 9.1) and its left-padded tokenizer."""
-    tokenizer = AutoTokenizer.from_pretrained("Qwen/Qwen2.5-0.5B-Instruct", revision=QWEN_REVISION)
+    name = "Qwen/Qwen2.5-0.5B-Instruct"
+    tokenizer = AutoTokenizer.from_pretrained(name, revision=QWEN_REVISION)
     tokenizer.padding_side = "left"
-    model = AutoModelForCausalLM.from_pretrained("Qwen/Qwen2.5-0.5B-Instruct", revision=QWEN_REVISION, dtype=dtype).to(device).eval()
+    # use_kernels=False: plain PyTorch operations. Otherwise the first `.train()` on a GPU downloads compiled code from the Hub.
+    model = AutoModelForCausalLM.from_pretrained(name, revision=QWEN_REVISION, dtype=dtype, use_kernels=False)
+    model = model.to(device).eval()
     model.requires_grad_(False)
     return model, tokenizer
 

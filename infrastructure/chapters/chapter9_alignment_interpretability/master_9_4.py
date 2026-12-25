@@ -2289,8 +2289,6 @@ print("real alarm:", [first_warning(alarm_z(projection_shifts(run, direction, LA
 # a share of honest examples
 mixed = {share: [agreements(run_finetune("sycophantic", honest_share=share, seed=s))[-1].float().mean().item() for s in SEEDS] for share in [0.25]}
 print("with honest examples mixed in:", mixed)
-half = [agreements(run_finetune("sycophantic", n_steps=N_STEPS // 2, seed=s))[-1].float().mean().item() for s in SEEDS[:2]]
-print("half the steps:", half)
 print(f"peak GPU memory allocated in this notebook: {t.cuda.max_memory_allocated() / 1e9:.1f} GB; reserved: {t.cuda.max_memory_reserved() / 1e9:.1f} GB")
 
 # ! CELL TYPE: markdown
