@@ -54,6 +54,7 @@ Choose a [math workshop](guides/math_studio.md) to replace 20–30 minutes of a 
 
 ## Further practice
 
+- [Released checkpoint experiments](checkpoints/README.md) with pinned model files, matched controls and a CPU figure reproduction
 - [Whiteboard mathematics](guides/math.md) and [eight historical experiments](guides/lineage.md)
 - [Measurement quiz](experiments/quiz.md), [mechanism quiz](guides/quiz.md) and [worked oral exam](guides/viva.md)
 - [CPU lab commands](labs/README.md), [released-model extensions](guides/frontier.md) and [visual interventions](guides/scenes.md)

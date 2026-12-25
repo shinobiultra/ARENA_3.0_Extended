@@ -1,5 +1,7 @@
 # Released J++ and NLA experiments
 
+The [checkpoint worksheets](../checkpoints/README.md) provide executable studies for the [two J++ donors](../checkpoints/jpp.md), [single-site NLA](../checkpoints/single_site.md) and [multilayer actor](../checkpoints/multisite.md). Start with a matched comparison on released data before allocating a GPU.
+
 Start with the [CPU lens and verbalizer labs](../labs/README.md). Here you can audit published outputs and replot figures on a CPU. Running any donor, reader or training recipe is a separate optional experiment. Each pairs a method to a specific donor model, activation convention, code revision and evaluation. Use an isolated environment, pin source and model revisions before running and check your memory budget with one example. The estimates below describe weights or stored maps. Temporary tensors and runtime allocations add to them.
 
 | Experiment | Donor and reader | Smallest useful result |

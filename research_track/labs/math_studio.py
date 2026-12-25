@@ -169,6 +169,36 @@ def prevalence_demo(seed: int = 44, n: int = 200_000) -> dict[str, tuple[float, 
     return rows
 
 
+def recurrent_margins(initial: np.ndarray, coupling: float) -> np.ndarray:
+    """Return the visible margin at times zero, one and two for each initial state."""
+    transition = np.array([[0.5, 1, 0], [0, 0.5, coupling], [0, 0, 0.5]])
+    first = initial @ transition.T
+    second = first @ transition.T
+    return np.column_stack((initial[:, 0], first[:, 0], second[:, 0]))
+
+
+def sensor_gap(initial_pair: np.ndarray, eta: float) -> float:
+    """Return the separation of two scalar observations at the same sensor norm."""
+    sensor = np.array([0, 1, eta])
+    first, second = initial_pair @ (sensor / np.linalg.norm(sensor))
+    return float(abs(first - second))
+
+
+def temporal_demo() -> None:
+    initial = np.array([[0.4, 0.4, 1], [0.4, 0.4, -1]])
+    print("\ntemporal | visible margins at t=0 / 1 / 2")
+    for coupling in (1, 0):
+        for state, margins in zip(("+1", "−1"), recurrent_margins(initial, coupling), strict=True):
+            print(
+                f"coupling {coupling}, third coordinate {state}: "
+                + " / ".join(f"{m:.2f}" for m in margins)
+            )
+    print("Extra sensor | gap between readings | distinguishable with error ±0.02")
+    for eta in (0, 0.01, 1):
+        gap = sensor_gap(initial, eta)
+        print(f"eta={eta:g}: {gap:.6f} / {'yes' if gap > 0.04 else 'no'}")
+
+
 @dataclass(frozen=True)
 class BootstrapResult:
     estimate: float
@@ -211,7 +241,16 @@ def main() -> None:
     parser = ArgumentParser(description=__doc__)
     parser.add_argument(
         "workshop",
-        choices=("ridge", "edits", "causal", "gradient", "prevalence", "bootstrap", "all"),
+        choices=(
+            "ridge",
+            "edits",
+            "causal",
+            "gradient",
+            "temporal",
+            "prevalence",
+            "bootstrap",
+            "all",
+        ),
         nargs="?",
         default="all",
     )
@@ -232,6 +271,8 @@ def main() -> None:
             for label, values in run().items():
                 row = values if isinstance(values, tuple) else (values,)
                 print(f"{label:38s}  " + " / ".join(f"{value:.5f}" for value in row))
+    if workshop in ("temporal", "all"):
+        temporal_demo()
     if workshop in ("bootstrap", "all"):
         result = bootstrap_demo()
         print("\nbootstrap | copied rows, original scene estimand")
