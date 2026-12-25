@@ -48,11 +48,15 @@ r'''
 # ! TAGS: []
 
 r'''
-Take a picture of a two-jointed arm, and a second picture of the same arm bent differently. Nobody tells the computer *how* to get from one to the other. It has a frozen video model that has never seen this arm, a small predictor we train on a few thousand frames of the arm moving at random, and a search that asks one question again and again: *if I did these actions, would the picture end up looking like the goal?*
+Take a picture of a two-jointed arm, and a second picture of the same arm bent differently. Nobody tells the computer *how* to get from one to the other.
+It has a frozen video model that has never seen this arm, a small predictor we train on a few thousand frames of the arm moving at random, and a search that asks one question again and again:
+*if I did these actions, would the picture end up looking like the goal?*
 
-That is the whole system. Before it plans anything, we'll ask the question every planner of this kind depends on: if the goal is a little to one side of the arm, how does the predictor's idea of "close to the goal" depend on the action you take? You'll draw one picture of that answer, for the predictor we train and for a twin that was never told which action went with which frame, and then you'll build the planners that use it and test them against controls.
+That is the whole system. Before it plans anything, we'll ask the question every planner of this kind depends on: if the goal is a little to one side of the arm, how does the predictor's idea of "close to the goal" depend on the action you take?
+You'll draw one picture of that answer, for the predictor we train and for a twin that was never told which action went with which frame, and then you'll build the planners that use it and test them against controls.
 
-We use a world we can draw ourselves: a two-jointed arm on a 64 x 64 picture, with a grey blob drifting about that the arm can't touch. The encoder is the released **V-JEPA 2**, frozen, as in V-JEPA 2-AC. The predictor is a small transformer *you* train, with teacher-forced and rollout losses on the frozen encoder's features of the frames. Everything the planner uses was learned from random movement.
+We use a world we can draw ourselves: a two-jointed arm on a 64 x 64 picture, with a grey blob drifting about that the arm can't touch. The encoder is the released **V-JEPA 2**, frozen, as in V-JEPA 2-AC.
+The predictor is a small transformer *you* train, with teacher-forced and rollout losses on the frozen encoder's features of the frames. Everything the planner uses was learned from random movement.
 
 In this section you will:
 
@@ -145,8 +149,8 @@ Draw your own goal, read about JEPA-VLA, ACT-JEPA, V-JEPA 2-AC and contrastive w
 r'''
 ## Setup code
 
-The exercise tests run on a CPU in seconds. The lesson's own runs need a CUDA GPU: the frozen V-JEPA 2 ViT-L encodes about 14,000 frames, a few small predictors train for a couple of minutes each, and the planners run on the GPU.
-A full run took about @@runtime@@ on an NVIDIA RTX 5090 Laptop GPU with a peak of @@peak_gpu@@ of GPU memory, so a GPU with 6 GB should do.
+The exercise tests run on a CPU in seconds. The lesson's own runs need a CUDA GPU: the frozen V-JEPA 2 ViT-L encodes about 15,000 frames, a few small predictors train for a couple of minutes each, and the planners run on the GPU.
+A full run took about 15 minutes on an NVIDIA RTX 5090 Laptop GPU with a peak of 4.3 GiB of GPU memory, so a GPU with 6 GB should do.
 The first run downloads V-JEPA 2 ViT-L (about 1.3 GB), the same weights as in [14.2](../part2_vjepa/14.2_V-JEPA_and_Video_World_Models_exercises.ipynb); if you have run that lesson they are already on your disk. Treat the difficulty ratings and time estimates as relative.
 '''
 
@@ -212,7 +216,8 @@ r'''
 r'''
 Planning needs a world where an action has a consequence and something else keeps happening on its own. Ours has both.
 
-The **arm** has a base at the middle of the picture, an upper arm and a forearm. Its state is two joint angles $(\theta_1,\theta_2)$, and an action $a\in[-1,1]^2$ turns each joint by $g\cdot0.3\cdot a$ radians, where $g$ is the *actuator gain*: 1 while we collect data, and something else if we change the real arm later without telling the learned model.
+The **arm** has a base at the middle of the picture, an upper arm and a forearm. Its state is two joint angles $(\theta_1,\theta_2)$, and an action $a\in[-1,1]^2$ turns each joint by $g\cdot0.3\cdot a$ radians, where $g$ is the *actuator gain*:
+1 while we collect data, and something else if we change the real arm later without telling the learned model.
 
 The **blob** is a grey disc that drifts and bounces off the walls of the picture whatever the arm does. It is the nuisance: it changes every picture, it is irrelevant to the goal, and no action can move it. The goal picture will show the blob somewhere else than the current picture does.
 
@@ -299,7 +304,8 @@ r'''
 > ```
 
 
-`arm_step(theta, action, gain=1.0)` moves each joint by `gain * utils.MAX_STEP * action`, with the action first clipped to $[-1,1]$, and then keeps the angles inside their limits with `utils.clip_theta`. It returns the new `theta`, same shape as the input. The gain belongs to the real arm: the learned model will never see it.
+`arm_step(theta, action, gain=1.0)` moves each joint by `gain * utils.MAX_STEP * action`, with the action first clipped to $[-1,1]$, and then keeps the angles inside their limits with `utils.clip_theta`. It returns the new `theta`, same shape as the input.
+The gain belongs to the real arm: the learned model will never see it.
 '''
 
 
@@ -341,7 +347,8 @@ Clip the action, scale it, add it, then clip the angle. Do the two clips in that
 # ! TAGS: []
 
 r'''
-Now the data. A learned model of "what an action does" needs to see actions do things, so we move the arm *randomly*: every step, both joints get an independent uniform action in $[-1,1]$. The blob drifts at the same time, and we store it too, but only as a label we will use later. The arm and blob start at random places.
+Now the data. A learned model of "what an action does" needs to see actions do things, so we move the arm *randomly*: every step, both joints get an independent uniform action in $[-1,1]$.
+The blob drifts at the same time, and we store it too, but only as a label we will use later. The arm and blob start at random places.
 '''
 
 
@@ -362,7 +369,8 @@ r'''
 
 `collect_rollouts(n, steps, seed, drift=1.0, gain=1.0)` returns a dict of `n` trajectories of `steps` steps: `theta` `[n, steps + 1, 2]`, `blob` `[n, steps + 1, 2]` and `act` `[n, steps, 2]`.
 
-Use a `torch.Generator` seeded with `seed` for everything random. Draw the starting arm with `utils.random_theta`, the starting blob and its velocity with `utils.random_blob(n, generator, speed=drift)`, and uniform actions in $[-1,1]$ for each step. Step the arm with `arm_step` and the blob with `utils.drift_blob`.
+Use a `torch.Generator` seeded with `seed` for everything random. Draw the starting arm with `utils.random_theta`, the starting blob and its velocity with `utils.random_blob(n, generator, speed=drift)`, and uniform actions in $[-1,1]$ for each step.
+Step the arm with `arm_step` and the blob with `utils.drift_blob`.
 '''
 
 
@@ -465,9 +473,11 @@ r'''
 r'''
 ## Encoding the frames with a frozen V-JEPA 2
 
-The encoder is the released **V-JEPA 2** ViT-L from [14.2](../part2_vjepa/14.2_V-JEPA_and_Video_World_Models_exercises.ipynb), frozen: we never train it. It takes video, and our frames are single pictures, so we do what V-JEPA 2-AC does with a single frame: repeat it once, because the model embeds *pairs* of frames as one tubelet. One 256 x 256 picture becomes $16\times16=256$ tokens of width 1024.
+The encoder is the released **V-JEPA 2** ViT-L from [14.2](../part2_vjepa/14.2_V-JEPA_and_Video_World_Models_exercises.ipynb), frozen: we never train it.
+It takes video, and our frames are single pictures, so we do what V-JEPA 2-AC does with a single frame: repeat it once, because the model embeds *pairs* of frames as one tubelet. One 256 x 256 picture becomes $16\times16=256$ tokens of width 1024.
 
-That is 262,144 numbers per frame, a lot to predict. We average the token grid into $4\times4$ cells, so a frame becomes 16 cells of width 1024, and layer-normalise each cell, as V-JEPA 2-AC normalises its targets. The pooled grid keeps *where* things are (which cell) and *what* is there (the width), and our predictor will work on those 16 cells.
+That is 262,144 numbers per frame, a lot to predict. We average the token grid into $4\times4$ cells, so a frame becomes 16 cells of width 1024, and layer-normalise each cell, as V-JEPA 2-AC normalises its targets.
+The pooled grid keeps *where* things are (which cell) and *what* is there (the width), and our predictor will work on those 16 cells.
 '''
 
 
@@ -649,7 +659,8 @@ r'''
 > ```
 
 
-Complete `ACPredictor.forward(z, a)`, with `z` of shape `[batch, 16, width]` and `a` of shape `[batch, 2]`. The layers are already built in `__init__`. Embed the cells (`self.inp`) and add their positions (`self.pos`); embed the action with `self.action` and put it in front as an extra token; run `self.blocks` and `self.norm`; drop the action token again; and return `z + self.out(h)`.
+Complete `ACPredictor.forward(z, a)`, with `z` of shape `[batch, 16, width]` and `a` of shape `[batch, 2]`. The layers are already built in `__init__`.
+Embed the cells (`self.inp`) and add their positions (`self.pos`); embed the action with `self.action` and put it in front as an extra token; run `self.blocks` and `self.norm`; drop the action token again; and return `z + self.out(h)`.
 '''
 
 
@@ -714,7 +725,9 @@ r'''
 r'''
 ## Two losses, as in V-JEPA 2-AC
 
-Training on one-step predictions alone, the predictor is always handed the *true* latent as input (**teacher forcing**). Planning feeds it its *own* output, over several steps, and a one-step model's small errors compound. V-JEPA 2-AC adds a **rollout** term: start from the true latent of the first frame, apply the actions in order, feed each prediction into the next step, and compare every step's prediction with the true latent. Both terms use the L1 distance, the same norm V-JEPA's own loss uses.
+Training on one-step predictions alone, the predictor is always handed the *true* latent as input (**teacher forcing**). Planning feeds it its *own* output, over several steps, and a one-step model's small errors compound.
+V-JEPA 2-AC adds a **rollout** term: start from the true latent of the first frame, apply the actions in order, feed each prediction into the next step, and compare every step's prediction with the true latent.
+Both terms use the L1 distance, the same norm V-JEPA's own loss uses.
 
 With a window of frames $z_0,\dots,z_R$ and actions $a_0,\dots,a_{R-1}$:
 $$\mathcal L=\frac1R\sum_{k<R}\big\|f(z_k,a_k)-z_{k+1}\big\|_1+\frac1R\sum_{k<R}\big\|\hat z_{k+1}-z_{k+1}\big\|_1,\qquad \hat z_{k+1}=f(\hat z_k,a_k),\ \hat z_0=z_0.$$
@@ -736,7 +749,8 @@ r'''
 > ```
 
 
-`ac_loss(model, z, act, use_rollout=True)` takes a batch of windows: `z` `[batch, R + 1, 16, width]` and `act` `[batch, R, 2]`. Return the teacher-forced L1 (the mean over the $R$ steps of the L1 between `model(z[:, k], act[:, k])` and `z[:, k + 1]`) plus, if `use_rollout`, the rollout L1 above. `F.l1_loss` takes the mean over every element.
+`ac_loss(model, z, act, use_rollout=True)` takes a batch of windows: `z` `[batch, R + 1, 16, width]` and `act` `[batch, R, 2]`.
+Return the teacher-forced L1 (the mean over the $R$ steps of the L1 between `model(z[:, k], act[:, k])` and `z[:, k + 1]`) plus, if `use_rollout`, the rollout L1 above. `F.l1_loss` takes the mean over every element.
 '''
 
 
@@ -903,7 +917,12 @@ r'''
 r'''
 <details><summary>Help - how should I interpret this?</summary>
 
-@@help_onestep@@
+The learned predictor with the true action has the lowest error (0.16), clearly below *copy* (0.21). Give it the action of another transition and most of that advantage goes (0.20). So the improvement over copying comes from reading the action.
+
+The shuffled-action predictor (0.19) also beats copy. It can't know which action was taken, but it can still learn what tends to happen next: the blob keeps drifting, and joints near a limit can only move one way.
+That is why the comparison to make is not "better than copy" but "better than the same model without the actions".
+
+This is a one-step score. Planning feeds the predictor its own outputs for several steps and then asks which of many actions is best, so the real test comes in Part 3.
 
 </details>
 '''
@@ -938,7 +957,8 @@ r'''
 r'''
 A planner needs three things: a way to **imagine** what a sequence of actions would do, a way to **score** an imagined ending, and a way to **search** for sequences that score well.
 
-*Imagine* is the predictor applied $H$ times, feeding its output back. *Score* is the L1 distance between the imagined last latent and the latent of the goal picture, as in V-JEPA 2-AC. *Search* is the **cross-entropy method** (CEM), which needs no gradients: draw many candidate action sequences from a Gaussian, imagine and score them all, keep the best few (the *elites*), refit the Gaussian to the elites, and repeat.
+*Imagine* is the predictor applied $H$ times, feeding its output back. *Score* is the L1 distance between the imagined last latent and the latent of the goal picture, as in V-JEPA 2-AC.
+*Search* is the **cross-entropy method** (CEM), which needs no gradients: draw many candidate action sequences from a Gaussian, imagine and score them all, keep the best few (the *elites*), refit the Gaussian to the elites, and repeat.
 
 We plan in batches: `B` problems at once, each with `N` candidate sequences of `H` actions, so `actions` has shape `[B, N, H, 2]` and a latent of one problem has shape `[16, 1024]`.
 '''
@@ -959,7 +979,8 @@ r'''
 > ```
 
 
-`imagine(model, z0, actions)` takes the starting latents `z0` `[B, ...]` and candidate actions `[B, N, H, 2]`, and returns the latent after the last action of every candidate, `[B, N, ...]`. Every candidate of problem `b` starts from `z0[b]`. Apply the model $H$ times, feeding each output into the next step.
+`imagine(model, z0, actions)` takes the starting latents `z0` `[B, ...]` and candidate actions `[B, N, H, 2]`, and returns the latent after the last action of every candidate, `[B, N, ...]`. Every candidate of problem `b` starts from `z0[b]`.
+Apply the model $H$ times, feeding each output into the next step.
 '''
 
 
@@ -1123,7 +1144,9 @@ r'''
 
 `cem_plan(model, z0, z_goal, horizon, iterations, n_samples, n_elites, generator)` returns a plan `[B, horizon, 2]`.
 
-Start with mean 0 and standard deviation 0.6 for every action of every problem. In each of `iterations` rounds: draw `n_samples` candidates `mean + std * noise` (noise from `torch.randn(..., generator=generator, device=z0.device)`), **clip them to $[-1,1]$**, imagine and score them, keep the `n_elites` best, and set the new mean and std to the elites' mean and *population* std (`correction=0`, so that a single elite is allowed; add 0.05 to the std so the search never freezes). Return the final mean.
+Start with mean 0 and standard deviation 0.6 for every action of every problem.
+In each of `iterations` rounds: draw `n_samples` candidates `mean + std * noise` (noise from `torch.randn(..., generator=generator, device=z0.device)`), **clip them to $[-1,1]$**, imagine and score them, keep the `n_elites` best, and set the new mean and std to the elites' mean and *population* std (`correction=0`, so that a single elite is allowed; add 0.05 to the std so the search never freezes).
+Return the final mean.
 '''
 
 
@@ -1177,7 +1200,10 @@ Score the *clipped* candidates: what you imagine must be what you would execute.
 r'''
 ## What has the predictor learned about actions?
 
-Before any search, look at what a planner would be searching. Take a start pose and a goal arm that is the start arm with joint 1 turned by some offset between -0.3 and +0.3 radians. Now try every action on joint 1 from -1 to +1 (joint 2 stays put, so one step moves the arm by at most 0.3 radians), imagine the result with `imagine`, and score it against the goal's latent with `goal_cost`. That gives a grid: the goal's offset along one axis, the candidate action along the other, the predicted cost in each cell. We average the grid over 16 start poses and draw it for three conditions on one colour scale:
+Before any search, look at what a planner would be searching. Take a start pose and a goal arm that is the start arm with joint 1 turned by some offset between -0.3 and +0.3 radians.
+Now try every action on joint 1 from -1 to +1 (joint 2 stays put, so one step moves the arm by at most 0.3 radians), imagine the result with `imagine`, and score it against the goal's latent with `goal_cost`.
+That gives a grid: the goal's offset along one axis, the candidate action along the other, the predicted cost in each cell. We average the grid over 16 start poses.
+A far goal costs more than a near one whatever you do, so the picture shows each column *minus its own cheapest cost*: 0 is the best action for that goal, and brighter means worse. We draw it for three conditions on one colour scale:
 
 - the **learned** predictor, with a goal picture that shows the same blob as the start picture;
 - its **shuffled-action** twin, with the same goal pictures;
@@ -1219,7 +1245,7 @@ landscapes = {
     "shuffled-action predictor": cost_landscape(model_shuffled, landscape_theta, landscape_blob, landscape_blob),
     "learned, goal blob moved by 0.3": cost_landscape(model, landscape_theta, landscape_blob, landscape_blob_moved),
 }
-utils.plot_cost_landscapes(landscapes, LANDSCAPE_SHIFTS, LANDSCAPE_ACTIONS, "Predicted cost of one action on joint 1, against how far the goal arm is turned")
+utils.plot_cost_landscapes(landscapes, LANDSCAPE_SHIFTS, LANDSCAPE_ACTIONS, "How much worse than the best action is each action on joint 1?")
 plt.show()
 
 
@@ -1237,7 +1263,9 @@ r'''
 # ! TAGS: []
 
 r'''
-Look at the picture before you read on, and write one sentence for each panel. Then run the next cell, which adds two overlays: the white dashed line is the action that would turn joint 1 by exactly the goal's offset (the offset divided by 0.3, the radians per unit action), and the red dots are the cheapest action in each column of the grid. It also prints, for each panel, how closely the cheapest action follows the dashed line.
+Look at the picture before you read on, and write one sentence for each panel.
+Then run the next cell, which adds two overlays: the white dashed line is the action that would turn joint 1 by exactly the goal's offset (the offset divided by 0.3, the radians per unit action), and the red dots are the cheapest action in each column of the grid.
+It also prints, for each panel, how closely the cheapest action follows the dashed line.
 '''
 
 
@@ -1289,7 +1317,15 @@ r'''
 r'''
 <details><summary>Help - how should I interpret this?</summary>
 
-@@help_landscape@@
+**Learned predictor.** A dark diagonal band runs from bottom left to top right: the further ahead the goal is, the larger the cheapest action, and the cheapest action is very nearly the one that turns joint 1 by exactly that offset (correlation 1.00, mean gap 0.03, within 0.25 for every offset).
+Nothing told the predictor the arm's geometry; it read it off trajectories of pictures and actions.
+
+**Shuffled-action predictor.** No band.
+The panel is nearly flat in the vertical direction: changing the action barely changes the predicted cost, so the cheapest action is decided by small ripples (mostly it sits at the limit, -1) and has nothing to do with the goal (correlation -0.20).
+A planner searching this landscape is searching noise.
+
+**Goal blob moved.** The band is still there (correlation 1.00). The raw costs did change: the table's cost range starts at 0.17 instead of 0.08, because no action can move the blob to where the goal picture has it.
+Each column of the picture subtracts its own cheapest cost, which removes exactly that floor. A floor raises every action's cost, and doesn't change which action wins.
 
 </details>
 '''
@@ -1395,9 +1431,13 @@ The only difference between the two modes is *when* `cem_plan` is called and *fr
 r'''
 ## A problem set, and a success rate that can't be fooled
 
-We need problems the planner has never seen. Each problem is: a start pose and blob (with the blob's velocity), and a goal picture, which is the arm at a goal pose with the blob in a *different* place. The goal pose is the start pose plus a random offset of up to 0.8 radians per joint, so every goal can be reached within the 10 steps the arm gets (a step moves a joint by at most 0.3 radians).
+We need problems the planner has never seen. Each problem is: a start pose and blob (with the blob's velocity), and a goal picture, which is the arm at a goal pose with the blob in a *different* place.
+The goal pose is the start pose plus a random offset of up to 0.8 radians per joint, so every goal can be reached within the 10 steps the arm gets (a step moves a joint by at most 0.3 radians).
 
-**Success** will mean: after 10 steps, *both* joints are within 0.15 radians of the goal joints. That is the true angles in the simulator, which the planner never sees. Before we trust that number, ask what it would wrongly reward. A planner that does nothing succeeds whenever the goal happens to be near the start. So we only keep problems whose goal is at least 0.3 radians (twice the tolerance) away in some joint: a do-nothing planner scores exactly zero by construction, and we'll still report it. A tolerance loose enough would let random wandering succeed, so we'll also show how the success rates of the controls grow with the tolerance.
+**Success** will mean: after 10 steps, *both* joints are within 0.15 radians of the goal joints. That is the true angles in the simulator, which the planner never sees. Before we trust that number, ask what it would wrongly reward.
+A planner that does nothing succeeds whenever the goal happens to be near the start.
+So we only keep problems whose goal is at least 0.3 radians (twice the tolerance) away in some joint: a do-nothing planner scores exactly zero by construction, and we'll still report it.
+A tolerance loose enough would let random wandering succeed, so we'll also show how the success rates of the controls grow with the tolerance.
 '''
 
 
@@ -1538,7 +1578,12 @@ r'''
 r'''
 <details><summary>Help - how should I interpret this?</summary>
 
-@@help_gain@@
+The planner believes the arm moves 0.3 radians per unit of action. At gain 1.3 the real arm moves 30% further than that.
+
+- **Open loop** commits to one plan from the start picture, so the error accumulates: success falls from 0.43 to 0.20.
+- **Receding horizon** looks at the arm after every step and plans again from where it really is: 0.72 falls only to 0.63.
+
+It is tempting to say "feedback did that". But the receding-horizon planner also runs ten times as many searches as the open-loop one. The next section adds the control that separates the two.
 
 </details>
 '''
@@ -1555,11 +1600,13 @@ Now we let planners search that landscape, many steps at a time. We sweep the **
 
 - the **receding-horizon** planner with the learned predictor;
 - the **open-loop** planner with the learned predictor;
-- **re-planning from imagined states** with the learned predictor: the same search as the receding-horizon planner, at every step, but starting each plan from the model's *own prediction* of where the arm is, never from a new picture. It is the control that separates the two things the receding-horizon planner does differently from the open-loop one: it looks at the world again, *and* it searches ten times;
+- **re-planning from imagined states** with the learned predictor: the same search as the receding-horizon planner, at every step, but starting each plan from the model's *own prediction* of where the arm is, never from a new picture.
+  It is the control that separates the two things the receding-horizon planner does differently from the open-loop one: it looks at the world again, *and* it searches ten times;
 - the **receding-horizon** planner with the **shuffled-action** predictor: the same planner and network, but its model of actions is detached from what actions do;
 - **random actions**, which never look at a picture. We also run do-nothing (flat zero actions).
 
-**Make a prediction first:** will the curves of the learned planners rise with more search? Where will re-planning from imagined states land: with the open-loop planner (no new pictures), with the receding-horizon planner (the same searches), or in between? Where will the shuffled-action planner end, and will the random-action planner sit above or below it?
+**Make a prediction first:** will the curves of the learned planners rise with more search? Where will re-planning from imagined states land: with the open-loop planner (no new pictures), with the receding-horizon planner (the same searches), or in between?
+Where will the shuffled-action planner end, and will the random-action planner sit above or below it?
 '''
 
 
@@ -1621,7 +1668,10 @@ r'''
 # ! TAGS: []
 
 r'''
-Success is a count of problems out of 120, so each point has a binomial standard error of up to 0.05 (the bands). That band says how well 120 problems pin down one planner's success rate; it is **not** how much the number would move with another training run or another random search (we measure that below). Overlapping bands for *different* planners would not tell us much, because the planners were run on the **same** problems. The right interval is on the **paired** difference: for each problem, did planner A succeed where planner B failed? We resample the problems.
+Success is a count of problems out of 120, so each point has a binomial standard error of up to 0.05 (the bands).
+That band says how well 120 problems pin down one planner's success rate; it is **not** how much the number would move with another training run or another random search (we measure that below).
+Overlapping bands for *different* planners would not tell us much, because the planners were run on the **same** problems. The right interval is on the **paired** difference: for each problem, did planner A succeed where planner B failed?
+We resample the problems.
 '''
 
 
@@ -1673,7 +1723,14 @@ r'''
 r'''
 <details><summary>Help - how should I interpret this?</summary>
 
-@@help_signature@@
+At 4 iterations the receding-horizon planner with the learned predictor succeeds on 0.72 of the problems, open loop on 0.43, and the same planner with the shuffled-action predictor on 0.00, no better than random actions (0.03).
+
+**Looking, not searching.** *Replanning from imagined states* searches just as often as the receding-horizon planner, but never gets a new picture.
+It reaches 0.37: no better than planning once (paired difference -0.07, interval -0.17 to +0.04), and 0.35 below looking at the real arm (interval 0.24 to 0.46). The gain of the receding-horizon planner comes from new observations, not from the extra search.
+
+**The tolerance matters.** At 0.6 radians, doing nothing "succeeds" on 0.52 of the problems, because many goals start that close. At 0.15 radians doing nothing never succeeds and random actions rarely do.
+
+**The blob.** Showing the goal with the blob where the start picture has it changes success by 0.00 (interval -0.09 to +0.10). That rules out a large effect of the mismatched blob, not one of a few points.
 
 </details>
 '''
@@ -1686,7 +1743,9 @@ r'''
 r'''
 ## How much would another run move these numbers?
 
-The bands above are binomial standard errors over problems. They do not include two other sources of variation: the **search** (CEM draws random candidates) and the **training** of the predictor. We measure the first for the headline planner, the learned receding-horizon planner with 4 iterations, by running it with three search seeds on the same predictor and problems. The second we do *not* measure here (it would mean training the predictor again, for minutes per seed), so everything below describes one trained predictor.
+The bands above are binomial standard errors over problems. They do not include two other sources of variation: the **search** (CEM draws random candidates) and the **training** of the predictor.
+We measure the first for the headline planner, the learned receding-horizon planner with 4 iterations, by running it with three search seeds on the same predictor and problems.
+The second we do *not* measure here (it would mean training the predictor again, for minutes per seed), so everything below describes one trained predictor.
 '''
 
 
@@ -1721,7 +1780,11 @@ r'''
 r'''
 <details><summary>Help - how should I interpret this?</summary>
 
-@@help_seeds@@
+The three search seeds give 0.72, 0.68 and 0.76: within 0.04 of their mean, with the same predictor and the same problems.
+So treat a difference of a few points between two planners as something a new random search could produce, unless the paired interval says otherwise.
+The differences this lesson leans on (receding against open loop, imagined or shuffled) are several times larger.
+
+This says nothing about a second training run, which we didn't do.
 
 </details>
 '''
@@ -1734,7 +1797,9 @@ r'''
 r'''
 ## One plan, frame by frame
 
-The numbers say how often. The strip below shows *what it looks like*. It picks the first problem that starts at least 0.5 radians from its goal, that the learned receding-horizon planner solves and that the shuffled-action planner doesn't, and shows the real arm at steps 0, 2, ..., 10 with the goal arm drawn faintly over every frame. The blob in the goal picture is somewhere else than the blob in the frames, so you can see the nuisance the planner had to ignore.
+The numbers say how often. The strip below shows *what it looks like*.
+It picks the first problem that starts at least 0.5 radians from its goal, that the learned receding-horizon planner solves and that the shuffled-action planner doesn't, and shows the real arm at steps 0, 2, ..., 10 with the goal arm drawn faintly over every frame.
+The blob in the goal picture is somewhere else than the blob in the frames, so you can see the nuisance the planner had to ignore.
 '''
 
 
@@ -1777,7 +1842,11 @@ r'''
 r'''
 <details><summary>Help - how should I interpret this?</summary>
 
-@@help_filmstrip@@
+Top row: the learned planner's arm closes on the faint goal arm, with the largest joint error falling from 0.75 to 0.13 radians, inside the 0.15 tolerance. It doesn't go in a straight line: the error sits near 0.34 for a few steps before the last correction.
+
+Bottom row: the shuffled-action planner moves the arm just as confidently, but not towards anything. Its error goes up and down and ends at 0.56.
+
+In both rows the grey blob in the frames is not where the goal picture has it, and no action could put it there.
 
 </details>
 
@@ -1803,7 +1872,9 @@ r'''
 # ! TAGS: []
 
 r'''
-The goal picture has a different blob in it, and the planner still works. Part 3 measured *that* (the goal's blob can be elsewhere, at no cost we could detect), and it is tempting to explain it as follows: part of the L1 distance between an imagined latent and the goal latent depends on the arm, which actions can change, and part depends on the blob, which no action can touch, so the blob is a floor under every candidate's cost and a floor doesn't change which candidate is cheapest. That explanation makes two claims we haven't tested: the blob moves the latent a lot, and it moves every candidate's cost alike. We'll test both.
+The goal picture has a different blob in it, and the planner still works.
+Part 3 measured *that* (the goal's blob can be elsewhere, at no cost we could detect), and it is tempting to explain it as follows: part of the L1 distance between an imagined latent and the goal latent depends on the arm, which actions can change, and part depends on the blob, which no action can touch, so the blob is a floor under every candidate's cost and a floor doesn't change which candidate is cheapest.
+That explanation makes two claims we haven't tested: the blob moves the latent a lot, and it moves every candidate's cost alike. We'll test both.
 
 First, how much does the blob move the latent? We can test that with interventions on a picture, and measure the latent distance to the original picture:
 
@@ -1859,7 +1930,9 @@ r'''
 r'''
 <details><summary>Help - how should I interpret this?</summary>
 
-@@help_intervention@@
+Moving only the blob changes the latent about as much (0.18) as turning joint 2 by 0.3 radians (0.18), and less than turning joint 1 (0.26). The encoder's noise floor is zero: the same picture gives the same latent.
+
+So the blob is far from invisible to the latent space, and an L1 goal cost does pay for it. Whether that matters for planning is a different question: does it change *which actions look best*? That is the next experiment.
 
 </details>
 '''
@@ -1878,7 +1951,8 @@ The second claim is about *rankings*. Take 128 random four-step action sequences
 - the goal arm with the blob **somewhere else entirely** (another problem's blob);
 - the goal arm turned by 0.3 radians in joint 1, for scale: a change that *should* reorder the candidates.
 
-If the blob were only a floor, the cost of every candidate would change by the same amount and the ranking would be identical. We measure how much the ranking changes with the Spearman rank correlation between the candidates' costs under the two goals, and with how many of the 8 best candidates (of 128) under the real goal are still among the 8 best under the variant.
+If the blob were only a floor, the cost of every candidate would change by the same amount and the ranking would be identical.
+We measure how much the ranking changes with the Spearman rank correlation between the candidates' costs under the two goals, and with how many of the 8 best candidates (of 128) under the real goal are still among the 8 best under the variant.
 
 **Make a prediction first:** will the two blob variants reorder the candidates less than turning the goal arm by 0.3 radians, about as much, or more?
 '''
@@ -1950,7 +2024,9 @@ r'''
 r'''
 <details><summary>Help - how should I interpret this?</summary>
 
-@@help_ranking@@
+Changing the blob in the goal picture leaves the ranking of the 128 candidates nearly intact (rank correlation 0.97 and 0.96, about 0.8 of the 8 best kept). Turning the goal arm by 0.3 radians reorders them (0.43, and 0.12 of the 8 best kept).
+
+The "it is only a floor" explanation is mostly right, not exactly right: if the blob added the same cost to every candidate, both numbers for the blob rows would be 1.
 
 </details>
 '''
@@ -1967,7 +2043,9 @@ The distance above says how much each factor moves the latent. It doesn't say wh
 $$J=\frac{\partial f(z,a)}{\partial a}\Big|_{a=0}\in\mathbb R^{2\times D},\qquad D=16\cdot1024,$$
 two rows, one per action dimension, each a direction in latent space. Everything an action can do to the predicted next latent, to first order, is a combination of those two directions: their **span**.
 
-Then we need directions to compare with. A **probe** is a linear readout, fit by ridge regression, of something we know about the frame: the two joint angles (controllable) and the blob's x and y position (nuisance). The probe's weight vector $w\in\mathbb R^D$ is the direction of the latent along which that quantity is read out. The **overlap** of $w$ with the span of $J$ is the cosine of the angle between $w$ and its projection onto the span: 1 if $w$ lies inside the span, 0 if it is orthogonal to it.
+Then we need directions to compare with. A **probe** is a linear readout, fit by ridge regression, of something we know about the frame: the two joint angles (controllable) and the blob's x and y position (nuisance).
+The probe's weight vector $w\in\mathbb R^D$ is the direction of the latent along which that quantity is read out. The **overlap** of $w$ with the span of $J$ is the cosine of the angle between $w$ and its projection onto the span:
+1 if $w$ lies inside the span, 0 if it is orthogonal to it.
 '''
 
 
@@ -1986,7 +2064,10 @@ r'''
 > ```
 
 
-`fit_probe(x, y, ridge)` fits ridge regression of a target `y` `[n]` on features `x` `[n, D]` and returns the weight vector `[D]` and the bias. Centre `x` and `y` by their means. Ridge regression minimises $\|X_cw-y_c\|^2+\lambda n\|w\|^2$ over $w$, where $X_c$ and $y_c$ are the centred features and target and $\lambda=$ `ridge`. Setting the gradient to zero gives $w=(X_c^\top X_c+\lambda nI)^{-1}X_c^\top y_c$, a $D\times D$ system: with $D=16384$ features that is far too big, and we only have $n=1500$ samples. **Work out for yourself** a form that solves an $n\times n$ system instead (hint: the weights are a combination of the data points, $w=X_c^\top\alpha$; substitute and solve for $\alpha$). Then the bias is $b=\bar y-\bar x\cdot w$.
+`fit_probe(x, y, ridge)` fits ridge regression of a target `y` `[n]` on features `x` `[n, D]` and returns the weight vector `[D]` and the bias. Centre `x` and `y` by their means.
+Ridge regression minimises $\|X_cw-y_c\|^2+\lambda n\|w\|^2$ over $w$, where $X_c$ and $y_c$ are the centred features and target and $\lambda=$ `ridge`.
+Setting the gradient to zero gives $w=(X_c^\top X_c+\lambda nI)^{-1}X_c^\top y_c$, a $D\times D$ system: with $D=16384$ features that is far too big, and we only have $n=1500$ samples.
+**Work out for yourself** a form that solves an $n\times n$ system instead (hint: the weights are a combination of the data points, $w=X_c^\top\alpha$; substitute and solve for $\alpha$). Then the bias is $b=\bar y-\bar x\cdot w$.
 '''
 
 
@@ -2043,7 +2124,9 @@ r'''
 > ```
 
 
-`action_jacobian(model, z, a0)` returns the Jacobian `[2, D]` of the predicted next latent, flattened to `D` numbers, with respect to the action, for one frame's latent `z` (without a batch axis) at the action `a0` `[2]`. Two inputs and $D=16384$ outputs is a job for *forward-mode* autodiff: `torch.func.jacfwd` returns `[D, 2]` for a function of the action, so transpose it (reverse mode would need one backward pass per output). The model expects a batch axis: give it `z[None]` and `a[None]`. Forward mode isn't implemented for the fused attention kernels, so run it inside `with sdpa_kernel(SDPBackend.MATH):`, imported in the setup cell.
+`action_jacobian(model, z, a0)` returns the Jacobian `[2, D]` of the predicted next latent, flattened to `D` numbers, with respect to the action, for one frame's latent `z` (without a batch axis) at the action `a0` `[2]`.
+Two inputs and $D=16384$ outputs is a job for *forward-mode* autodiff: `torch.func.jacfwd` returns `[D, 2]` for a function of the action, so transpose it (reverse mode would need one backward pass per output).
+The model expects a batch axis: give it `z[None]` and `a[None]`. Forward mode isn't implemented for the fused attention kernels, so run it inside `with sdpa_kernel(SDPBackend.MATH):`, imported in the setup cell.
 '''
 
 
@@ -2096,7 +2179,8 @@ r'''
 > ```
 
 
-`jacobian_overlap(J, w)` returns a float in $[0,1]$: the norm of the projection of `w` onto the span of the rows of `J`, divided by the norm of `w`. The rows of `J` need not be orthogonal, and need not even be independent (a predictor that ignores one action dimension has a row of zeros, and two rows can be copies of each other), so take an orthonormal basis of their *span*: the left singular vectors of `J.T` (`torch.linalg.svd(J.T, full_matrices=False)`) whose singular value is above $10^{-4}$ times the largest.
+`jacobian_overlap(J, w)` returns a float in $[0,1]$: the norm of the projection of `w` onto the span of the rows of `J`, divided by the norm of `w`.
+The rows of `J` need not be orthogonal, and need not even be independent (a predictor that ignores one action dimension has a row of zeros, and two rows can be copies of each other), so take an orthonormal basis of their *span*: the left singular vectors of `J.T` (`torch.linalg.svd(J.T, full_matrices=False)`) whose singular value is above $10^{-4}$ times the largest.
 '''
 
 
@@ -2144,7 +2228,8 @@ Now put the pieces together. We fit four probes on the training latents (the pen
 
 - the **overlap** of its direction with the Jacobian's span;
 - the same overlap for random directions in latent space, which is the number to beat (a random direction overlaps a 2-dimensional span by only about $\sqrt{2/D}\approx0.011$);
-- the probe's **response to actions**: how much the probe's readout of the *predicted* next latent changes per unit action, divided by the standard deviation of the quantity over the test frames, so that radians and picture widths become the same unit (fractions of the quantity's spread). The overlap says which direction an action moves the latent in; the response says how far.
+- the probe's **response to actions**: how much the probe's readout of the *predicted* next latent changes per unit action, divided by the standard deviation of the quantity over the test frames, so that radians and picture widths become the same unit (fractions of the quantity's spread).
+  The overlap says which direction an action moves the latent in; the response says how far.
 
 Each overlap is averaged over 40 test frames, and we report it with its standard error over those frames (the random-direction row averages over 200 random directions).
 '''
@@ -2226,7 +2311,14 @@ r'''
 r'''
 <details><summary>Help - how should I interpret this?</summary>
 
-@@help_probes@@
+All four quantities can be read out of the latent (test R2 of 0.97 or more), the blob as well as the arm. Readable is not the same as controllable.
+
+- **Overlap** asks how much of each probe's direction lies in the directions the action can push the prediction. Compare with a random direction (0.010), not with zero.
+  Joint 1 is six times that (0.059), joint 2 is slightly above it (0.015), and the two blob directions are at or below it (0.009 and 0.007).
+- **Response** asks how much the probe's reading moves per unit of action, in units of that quantity's own spread. Joint 1 moves most (0.32), then joint 2 (0.18).
+  The blob readings are not zero (0.13 and 0.09): the action's effect leaks into the blob probes, which also use features that the arm changes.
+
+So the two measures agree on the order, and neither gives a clean "controllable or not" switch. A low overlap on its own is weak evidence.
 
 </details>
 '''
@@ -2251,7 +2343,8 @@ r'''
 r'''
 ## Try it yourself
 
-Draw your own goal. Pick the arm's goal joint angles (`GOAL_THETA`, joint 1 between -2.6 and -0.5, joint 2 between -2.2 and 2.2) and where the blob sits in the goal picture, start the arm anywhere, and watch the receding-horizon planner try to get there. Then try `model_shuffled` instead of `model`, or a gain other than 1.
+Draw your own goal. Pick the arm's goal joint angles (`GOAL_THETA`, joint 1 between -2.6 and -0.5, joint 2 between -2.2 and 2.2) and where the blob sits in the goal picture, start the arm anywhere, and watch the receding-horizon planner try to get there.
+Then try `model_shuffled` instead of `model`, or a gain other than 1.
 '''
 
 
@@ -2323,7 +2416,10 @@ It's the most useful thing that can happen in this lesson, because it shows you 
 > You should spend up to 25 minutes on this quiz.
 > ```
 
-**The baseline and the bands.** Every question changes one call from this lesson. The key runs use a **fresh set of @@n_eval@@ held-out problems**, not the ones you planned on in Part 3. On it, the baseline (the receding-horizon planner, 4 CEM iterations, 48 candidates per iteration, the learned predictor) succeeds on @@base_success@@; the same planner with the shuffled-action predictor, on @@shuf_success@@; random actions, on @@rand_success@@. The interval edges were fixed from a pilot of the same runs on a different set of problems, *before* these key runs; the key runs are the check, and the notebook stops if they disagree with the key. Another search seed moved the headline success by up to @@seed_search_spread@@ in Part 3 (we did not retrain the predictor), and a different problem set moves it more, so an answer that is right only by a hair is not one to rely on.
+**The baseline and the bands.** Every question changes one call from this lesson. The key runs use a **fresh set of 120 held-out problems**, not the ones you planned on in Part 3.
+On it, the baseline (the receding-horizon planner, 4 CEM iterations, 48 candidates per iteration, the learned predictor) succeeds on 0.73; the same planner with the shuffled-action predictor, on 0.04; random actions, on 0.03.
+The interval edges were fixed from a pilot of the same runs on a different set of problems, *before* these key runs; the key runs are the check, and the notebook stops if they disagree with the key.
+In Part 3, three search seeds put the headline success within 0.04 of their mean (we did not retrain the predictor), and a different problem set moves it more, so an answer that is right only by a hair is not one to rely on.
 '''
 
 
@@ -2382,7 +2478,8 @@ r'''
 r'''
 ## Q3. Looking again, or only searching again? &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
 
-**From the lesson.** At gain 1.3, which the model doesn't know about, you ran the open-loop planner and the receding-horizon planner in Part 3. You also built *re-planning from imagined states*: the same search at every step as the receding-horizon planner, starting each plan from the model's own prediction of the arm instead of a new picture.
+**From the lesson.** At gain 1.3, which the model doesn't know about, you ran the open-loop planner and the receding-horizon planner in Part 3.
+You also built *re-planning from imagined states*: the same search at every step as the receding-horizon planner, starting each plan from the model's own prediction of the arm instead of a new picture.
 
 **This question changes.** The planner, at the real gain 1.3: you have run two of these three at this gain, but never the third.
 
@@ -2393,7 +2490,8 @@ r'''
 + run(model, "receding", 4, gain=1.3)    # C
 ```
 
-**Rank the three success rates, lowest to highest**, writing runs as e.g. `C < B = A`, with `=` for two within 0.2 of each other (a planner that fails most of the time moves by that much from one problem set to another). A is the open-loop planner, B re-plans from imagined states, C is the receding-horizon planner.
+**Rank the three success rates, lowest to highest**, writing runs as e.g. `C < B = A`, with `=` for two within 0.2 of each other (a planner that fails most of the time moves by that much from one problem set to another).
+A is the open-loop planner, B re-plans from imagined states, C is the receding-horizon planner.
 '''
 
 
@@ -2515,35 +2613,55 @@ r'''
 <details>
 <summary>Reveal - Q1: fewer candidates</summary>
 
-@@reveal_q1@@
+**Answer: c.** With 8 candidates and 2 elites the planner succeeds on 0.55 of the fresh problems, against 0.73 with 48 candidates.
+
+**The mental model.** CEM's quality depends on how well a round of samples covers the action sequences. Eight samples of a four-step plan for two joints cover little, but the planner looks again after every step, so it recovers part of what a single poor search loses.
+
+If you chose a or b you expected the search to be the whole planner; feedback and a good cost landscape carry much of it. If you chose d or e, remember that success rose with the number of CEM iterations in Part 3: the search budget does matter.
 
 </details>
 
 <details>
 <summary>Reveal - Q2: a much stronger arm</summary>
 
-@@reveal_q2@@
+**Answer: b.** At gain 2.0 success is 0.23, against 0.73 at gain 1.0 (random actions at gain 2.0: 0.02).
+
+**The mental model.** Re-planning corrects where the arm *is*, not what the model *believes about actions*. At gain 1.3 an overshoot is small and the next plan fixes it. At gain 2.0 every step goes twice as far as planned, so near the goal the arm keeps jumping past it.
+
+If you chose d or e you extrapolated the small drop at gain 1.3 too far. If you chose a, note that it still does much better than random: it keeps heading the right way, it just cannot settle.
 
 </details>
 
 <details>
 <summary>Reveal - Q3: looking again, or only searching again?</summary>
 
-@@reveal_q3@@
+**Answer: A = B < C.** At gain 1.3: open loop 0.19, imagined re-planning 0.15, receding horizon 0.63.
+
+**The mental model.** Imagined re-planning searches at every step, but from states the model made up with the wrong gain. It never sees that the real arm went further, so the error goes uncorrected, exactly as in open loop.
+
+If you put B between A and C, you gave credit to the extra searching. Part 3's control at gain 1.0 already showed that it earns nothing by itself.
 
 </details>
 
 <details>
 <summary>Reveal - Q4: a blob in the arm's colour</summary>
 
-@@reveal_q4@@
+**Answer: d.** With a red blob of the same size success is 0.66, against 0.73 with the grey one. That is a small drop, of the order of the differences between search seeds, not a collapse.
+
+**The mental model.** What the planner needs is that the *ranking* of candidate plans survives. A small blob in the arm's colour adds to the cost in much the same way whatever the arm does.
+
+If you chose a, b or c, you expected the planner to confuse the blob with the arm. It could with a larger or closer distractor, which we did not test.
 
 </details>
 
 <details>
 <summary>Reveal - Q5: the shuffled model's Jacobian</summary>
 
-@@reveal_q5@@
+**Answer: a.** The shuffled-action predictor's overlap with the joint-1 direction is 0.008, against 0.059 for the learned predictor and 0.010 for a random direction.
+
+**The mental model.** A predictor trained with actions that carry no information learns to ignore them. Whatever tiny dependence on the action is left points nowhere in particular. The joint angle is just as readable from the latent: this is a property of the *predictor*, not of the encoder.
+
+If you chose d or e, you took "the probe reads joint 1 well" to mean "the model can control joint 1".
 
 </details>
 '''
@@ -2676,13 +2794,18 @@ r'''
 r'''
 <details><summary>Help - how should I read this figure?</summary>
 
-One panel per question. **Q1:** success with 48 and with 8 candidates. **Q2:** success at gain 1.0 and gain 2.0. **Q3:** success of the open-loop planner, of re-planning from imagined states, and of the receding-horizon planner at gain 1.3. **Q4:** success with the grey and with the red blob of the same size. **Q5:** the overlap of the joint-1 probe with the action span of the learned and the shuffled predictor, and of a random direction.
+One panel per question. **Q1:** success with 48 and with 8 candidates. **Q2:** success at gain 1.0 and gain 2.0. **Q3:** success of the open-loop planner, of re-planning from imagined states, and of the receding-horizon planner at gain 1.3.
+**Q4:** success with the grey and with the red blob of the same size. **Q5:** the overlap of the joint-1 probe with the action span of the learned and the shuffled predictor, and of a random direction.
 
 </details>
 
 ## What this quiz tested
 
-@@quiz_tested@@
+- **Q1, search size:** fewer candidates cost success (0.55 against 0.73), but feedback keeps the planner well above chance.
+- **Q2, a wrong model of the arm:** re-planning absorbs a gain of 1.3, not of 2.0 (0.23).
+- **Q3, where the feedback comes from:** only a new observation helps (0.63 against 0.19 and 0.15).
+- **Q4, a distractor in the arm's colour:** at the same size, a small effect (0.66).
+- **Q5, readable against controllable:** without action labels, the action span misses the joint direction (0.008, like a random direction).
 '''
 
 
@@ -2702,17 +2825,18 @@ r'''
 r'''
 ## What have we learned?
 
-- @@learned_claim@@
-- @@feedback_claim@@
-- @@blob_claim@@
-- @@search_claim@@
+- **The predictor learned what actions do.** With it, the planner reaches the goal picture on 0.72 of 120 problems at 4 CEM iterations. Its shuffled-action twin, same architecture and data, reaches 0.00, and random actions 0.03. Its one-step cost landscape has a diagonal valley; the twin's has none.
+- **Looking again is what helps, not searching again.** Re-planning from the real arm reaches 0.72; re-planning from the model's own predictions, with the same search effort, 0.37, no better than planning once (0.43).
+- **The drifting blob barely reorders plans here.** It changes the latent about as much as a joint turn, yet candidate rankings keep a rank correlation of 0.96 or more, against 0.43 when the goal arm turns by 0.3 radians.
+  The success interval for the mismatched blob (-0.09 to +0.10) rules out a large effect, not a small one.
+- **More search helps the receding-horizon planner slowly** (0.58, 0.64, 0.72 at 1, 2 and 4 iterations) and did not help imagined re-planning.
 
 ## What this lesson doesn't show
 
 - **One rendered world.** A two-jointed arm and one grey blob on a dark background. V-JEPA 2 was trained on real video, and real robot cameras show clutter, shadows and other arms.
 - **No real robot.** The actions are joint-angle increments in a simulator with a known gain. V-JEPA 2-AC trains its predictor on robot data and plans end-effector motions with a real arm, and its released checkpoint is a different model from the predictor you trained here.
 - **Few seeds.** One trained predictor, three search seeds for the headline planner, and paired intervals that resample problems only. We never retrained the predictor, so a small difference between planners might not survive a second training run.
-- **A ceiling we didn't explain.** With 4 CEM iterations, @@tol015_fail@@% of the problems fail at a 0.15 radian tolerance and @@tol03_fail@@% still fail at 0.3. We didn't test whether it's the pooled 4 x 4 cells, the amount of training data or the L1 cost.
+- **A ceiling we didn't explain.** With 4 CEM iterations, 28% of the problems fail at a 0.15 radian tolerance and 13% still fail at 0.3. We didn't test whether it's the pooled 4 x 4 cells, the amount of training data or the L1 cost.
 - **Success is a threshold.** We report success at one tolerance and the median final error, and we controlled for do-nothing and random actions. A different tolerance, a different goal distribution or a longer episode would move every number.
 
 ## Further research

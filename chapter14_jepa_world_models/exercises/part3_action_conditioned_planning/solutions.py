@@ -330,7 +330,7 @@ if MAIN:
         "shuffled-action predictor": cost_landscape(model_shuffled, landscape_theta, landscape_blob, landscape_blob),
         "learned, goal blob moved by 0.3": cost_landscape(model, landscape_theta, landscape_blob, landscape_blob_moved),
     }
-    utils.plot_cost_landscapes(landscapes, LANDSCAPE_SHIFTS, LANDSCAPE_ACTIONS, "Predicted cost of one action on joint 1, against how far the goal arm is turned")
+    utils.plot_cost_landscapes(landscapes, LANDSCAPE_SHIFTS, LANDSCAPE_ACTIONS, "How much worse than the best action is each action on joint 1?")
     plt.show()
 
 # %%

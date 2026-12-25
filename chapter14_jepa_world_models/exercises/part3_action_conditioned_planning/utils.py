@@ -143,18 +143,21 @@ def plot_signature(curves: dict[str, list[float]], budgets: list[int], spreads: 
 
 
 def plot_cost_landscapes(landscapes: dict[str, np.ndarray], shifts: np.ndarray, actions: np.ndarray, title: str, overlay: bool = False):
-    """Heatmaps of predicted goal cost [len(actions), len(shifts)] on one colour scale, one panel per condition.
+    """Heatmaps of predicted goal cost [len(actions), len(shifts)], one panel per condition, on one colour scale.
+    Each column has its cheapest cost subtracted, so the colour says how much worse an action is than the best one for that goal.
     With `overlay`, draw the action that would move joint 1 by exactly the goal's offset (white dashes) and the cheapest action in every column (red dots)."""
     fig, axes = plt.subplots(1, len(landscapes), figsize=(4.0 * len(landscapes) + 1.0, 3.9), sharey=True, constrained_layout=True)
-    vmin, vmax = min(g.min() for g in landscapes.values()), max(g.max() for g in landscapes.values())
-    for ax, (name, grid) in zip(np.atleast_1d(axes), landscapes.items()):
-        image = ax.imshow(grid, origin="lower", aspect="auto", cmap="viridis", vmin=vmin, vmax=vmax, extent=[shifts[0], shifts[-1], actions[0], actions[-1]])
+    extra = {name: grid - grid.min(0, keepdims=True) for name, grid in landscapes.items()}
+    vmax = max(g.max() for g in extra.values())
+    for ax, (name, grid) in zip(np.atleast_1d(axes), extra.items()):
+        image = ax.imshow(grid, origin="lower", aspect="auto", cmap="viridis", vmin=0, vmax=vmax, extent=[shifts[0], shifts[-1], actions[0], actions[-1]])
+        ax.grid(False)
         if overlay:
             ax.plot(shifts, shifts / MAX_STEP, "w--", lw=1.5)
-            ax.plot(shifts, actions[grid.argmin(0)], ".", color="#ff5a5a", ms=5)
-        ax.set_title(name, fontsize=10)
+            ax.plot(shifts, actions[grid.argmin(0)], ".", color="#ff5a5a", ms=6)
+        ax.set_title(name, fontsize=11)
         ax.set_xlabel("goal arm is turned from the start by (rad, joint 1)")
     np.atleast_1d(axes)[0].set_ylabel("candidate action on joint 1")
-    fig.colorbar(image, ax=axes, label="predicted L1 distance to the goal latent")
-    fig.suptitle(title, fontsize=11)
+    fig.colorbar(image, ax=axes, label="extra predicted cost over the best action")
+    fig.suptitle(title, fontsize=12)
     return fig
