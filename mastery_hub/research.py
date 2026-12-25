@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import inspect
 import re
 from html import escape
 from pathlib import Path
@@ -11,6 +10,7 @@ from urllib.parse import unquote, urlencode, urlsplit
 import streamlit as st
 
 from research_track.course import ROOT, STAGES, WEEKS, Course, Stage, block_for, load, practice
+from research_track.labs.weekly import calculation, workbook
 
 # The URL chooses a key. Only checked-in course materials can supply a file.
 GUIDES = {
@@ -47,7 +47,10 @@ LABS = {"W01": 3, "W02": 1, "W05": 4, "W27": 2, "W42": 5}
 def block_guide(week: str) -> Path | None:
     """Block authors can add an optional investigation without editing this reader."""
     doc = ROOT / "blocks" / block_for(week) / "README.md"
-    return doc if doc.is_file() and doc.resolve() == doc else None
+    if doc.is_file() and doc.resolve() == doc:
+        if re.search(rf"(?m)^## {week}\b", doc.read_text(encoding="utf-8")):
+            return doc
+    return None
 
 
 def block_image(doc: Path, url: str) -> Path | None:
@@ -200,11 +203,21 @@ def render_guide(week: str, name: str) -> None:
     text = doc.read_text(encoding="utf-8")
     if name == "block":
         sections = list(re.finditer(r"(?m)^## (W\d\d)\b", text))
-        if any(m[1] == week for m in sections):
-            start = next(i for i, m in enumerate(sections) if m[1] == week)
-            end = sections[start + 1].start() if start + 1 < len(sections) else len(text)
-            text = text[: sections[0].start()] + text[sections[start].start() : end]
+        start = next(i for i, m in enumerate(sections) if m[1] == week)
+        end = sections[start + 1].start() if start + 1 < len(sections) else len(text)
+        text = text[: sections[0].start()] + text[sections[start].start() : end]
         st.caption(f"Run the local examples in research_track/blocks/{block_for(week)}/")
+        for notebook in sorted(doc.parent.glob("*.ipynb")):
+            if not notebook.name.endswith(("_exercises.ipynb", "_solutions.ipynb")):
+                continue
+            if notebook.is_file() and notebook.resolve() == notebook:
+                st.download_button(
+                    "Download " + notebook.stem.replace("_", " "),
+                    notebook.read_bytes(),
+                    file_name=notebook.name,
+                    mime="application/x-ipynb+json",
+                    on_click="ignore",
+                )
     pos = 0
     for m in DETAILS.finditer(text):
         markdown(text[pos : m.start()])
@@ -215,7 +228,7 @@ def render_guide(week: str, name: str) -> None:
     nav(link(f"← Back to {week}", week=week))
 
 
-def comparison(week: str) -> None:
+def comparison(course: Course, week: str) -> None:
     case = practice(week)
     st.markdown("**Make a prediction first.** " + case.prompt)
     st.caption(f"Compare {case.baseline} → {case.intervention}")
@@ -230,9 +243,19 @@ def comparison(week: str) -> None:
     with st.expander("How should I interpret this?"):
         st.markdown(case.explanation)
     with st.expander("See the calculation"):
-        st.code(inspect.getsource(case.measure), language="python")
+        st.code(calculation(week), language="python")
         st.caption(f"Full example in research_track/blocks/{block_for(week)}/practice.py")
     st.markdown("**Try it yourself.** " + case.transfer)
+    st.download_button(
+        f"Edit {week} in Jupyter",
+        workbook(course, week),
+        file_name=f"ARENA-{week}.ipynb",
+        mime="application/x-ipynb+json",
+        on_click="ignore",
+    )
+    st.caption(
+        "Includes both conditions, the code to change and the worked checks. Runs offline with NumPy."
+    )
     with st.expander("Check the changed case"):
         st.markdown(case.solution)
 
@@ -377,7 +400,7 @@ def render(query) -> None:
     st.title(row["name"])
     next_links(week)
     with st.container(border=True):
-        comparison(week)
+        comparison(course, week)
     if week in {"W02", "W10", "W28", "W34", "W37"}:
         badge_experiment(week)
     readings(course, week)

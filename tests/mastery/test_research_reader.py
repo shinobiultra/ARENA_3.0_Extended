@@ -78,6 +78,9 @@ def test_forecast_precedes_both_arms_of_each_active_week(week):
     assert len(at.get("download_button")) == 2
     assert not at.toggle[0].value
     after = body(at.toggle[0].set_value(True).run())
+    assert [getattr(b, "label", None) for b in at.get("download_button")].count(
+        f"Edit {week} in Jupyter"
+    ) == 1
     assert "| Before | After |" in after
     assert c.explanation in after and c.transfer in after and c.solution in after
     assert block_for(week) in " ".join(c.value for c in at.caption)
@@ -114,8 +117,13 @@ def test_block_investigation_uses_only_its_week_and_local_images(tmp_path, monke
     )
     (folder / "plot.png").write_bytes((ROOT / "vision" / "scene-0.png").read_bytes())
     (tmp_path / "private.png").write_bytes(b"outside")
+    (folder / "Lab_exercises.ipynb").write_bytes(b"exercise")
+    (folder / "Lab_solutions.ipynb").write_bytes(b"solution")
+    (folder / "Secret_solutions.ipynb").symlink_to(tmp_path / "private.png")
+    (folder / "scratch.ipynb").write_bytes(b"scratch")
     monkeypatch.setattr(research, "ROOT", tmp_path)
     assert research.selected({"week": "W22", "guide": "block"}) == ("W22", "block")
+    assert research.selected({"week": "W25", "guide": "block"}) is None
     assert research.selected({"week": "W02", "guide": "block"}) is None
     assert research.block_image(doc, "../../private.png") is None
     assert research.block_image(doc, "https://example.org/plot.png") is None
@@ -125,6 +133,11 @@ def test_block_investigation_uses_only_its_week_and_local_images(tmp_path, monke
     assert "Common setup" in text and "Second section" in text
     assert "First section" not in text and "Last section" not in text
     assert at.get("image") or at.get("imgs")
+    buttons = at.get("download_button")
+    assert [getattr(b, "label", None) for b in buttons] == [
+        "Download Lab exercises",
+        "Download Lab solutions",
+    ]
 
 
 def test_statistics_variations_are_asked_two_weeks_later():
@@ -132,3 +145,15 @@ def test_statistics_variations_are_asked_two_weeks_later():
     for i, week in enumerate(WEEKS[2:12]):
         variation = course.weeks[WEEKS[i]]["statistics"]["variation"]
         assert variation in body(app(week=week))
+
+
+@pytest.mark.parametrize("week", [w for w in WEEKS if research.block_guide(w)])
+def test_installed_investigation_renders_just_one_week(week):
+    row = app(week=week)
+    assert f'href="?week={week}&amp;guide=block"' in body(row)
+    guide = app(week=week, guide="block")
+    text = body(guide)
+    assert f"Back to {week}" in text
+    assert f"## {week} " in text
+    assert all(f"## {w} " not in text for w in WEEKS if w != week)
+    assert "<details>" not in text and "<summary>" not in text

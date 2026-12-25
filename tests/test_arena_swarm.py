@@ -302,3 +302,53 @@ def test_scope_requires_a_local_copy_of_current_origin_base(repositories):
     assert "unavailable locally" in result.stderr
     assert run(first, "rev-parse", ref) == initial
     assert not (first / ".git/FETCH_HEAD").exists()
+
+
+def follow_up(repo, path, number=2):
+    return cli(
+        repo, "claim", "B01", "--round", str(number), "--worktree", str(path), "--agent", "team"
+    )
+
+
+def test_later_round_cannot_skip_or_preempt_an_active_team(tmp_path, repositories):
+    origin, _, first, second = repositories
+    dest = tmp_path / "followup"
+    assert follow_up(second, dest).returncode != 0
+    assert claim(first, tmp_path / "current").returncode == 0
+    assert follow_up(second, dest, 3).returncode != 0
+    blocked = follow_up(second, dest)
+    assert blocked.returncode != 0 and "not integrated" in blocked.stderr
+    assert not dest.exists()
+    assert git(origin, "rev-parse", "--verify", CLAIM + "-r2").returncode != 0
+
+
+def test_new_round_uses_integrated_head_and_keeps_old_claim_and_worktree(tmp_path, repositories):
+    origin, seed, first, second = repositories
+    original = tmp_path / "original"
+    assert claim(first, original).returncode == 0
+    (original / "lesson.md").write_text("Keep the control.\n")
+    run(original, "add", "lesson.md")
+    run(original, "commit", "-m", "Checked lesson")
+    run(original, "push", "origin", f"HEAD:{CLAIM}")
+    previous = run(original, "rev-parse", "HEAD")
+    run(seed, "fetch", str(origin), CLAIM)
+    run(seed, "merge", "--no-ff", "FETCH_HEAD", "-m", "Integration")
+    run(seed, "push", str(origin), f"HEAD:{BASE}")
+    base = run(seed, "rev-parse", "HEAD")
+    # Listing is read-only. Report unknown availability until this clone has fetched the base.
+    stale = cli(second, "list", "--round", "2")
+    assert stale.returncode == 0 and "B01 available" not in stale.stdout
+    run(second, "fetch", "origin", BASE)
+    current = cli(second, "list", "--round", "2").stdout
+    assert "B01 available" in current and "B02 available" not in current
+    paths = [tmp_path / "first contender", tmp_path / "second contender"]
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(follow_up, (first, second), paths))
+    assert sum(r.returncode == 0 for r in results) == 1
+    winner = next(p for p in paths if p.exists())
+    assert run(winner, "rev-parse", "HEAD^") == base
+    assert run(winner, "symbolic-ref", "HEAD") == CLAIM + "-r2"
+    assert run(origin, "rev-parse", CLAIM) == run(original, "rev-parse", "HEAD") == previous
+    assert run(origin, "rev-parse", CLAIM + "-r2") == run(winner, "rev-parse", "HEAD")
+    assert (winner / "lesson.md").read_text() == (original / "lesson.md").read_text()
+    assert follow_up(first, tmp_path / "premature", 3).returncode != 0
