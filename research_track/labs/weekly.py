@@ -1,0 +1,110 @@
+"""Make an editable, standalone copy of one reader comparison, directly from its source."""
+
+from __future__ import annotations
+
+import ast
+import inspect
+from functools import lru_cache
+
+import nbformat as nbf
+
+from research_track.course import WEEKS, Course, practice
+
+
+@lru_cache(maxsize=len(WEEKS))
+def calculation(week: str) -> str:
+    """Collect the selected function, its local helpers and their imports in source order."""
+    measure = practice(week).measure
+    if not inspect.isfunction(measure):
+        raise TypeError(f"Expected a Python function for {week}")
+    module = inspect.getmodule(measure)
+    if module is None:
+        raise ValueError(f"No source module for {week}")
+    source = inspect.getsource(module)
+    lines = source.splitlines()
+    nodes = ast.parse(source).body
+    functions = {n.name: n for n in nodes if isinstance(n, ast.FunctionDef)}
+    needed = {measure.__name__}
+    visited = set()
+    while pending := needed.intersection(functions) - visited:
+        for name in pending:
+            visited.add(name)
+            needed.update(n.id for n in ast.walk(functions[name]) if isinstance(n, ast.Name))
+
+    entries = []
+    for node in nodes:
+        if isinstance(node, ast.FunctionDef) and node.name in visited:
+            entries.append("\n\n" + "\n".join(lines[node.lineno - 1 : node.end_lineno]))
+        if isinstance(node, (ast.Import, ast.ImportFrom)):
+            if any((item.asname or item.name) in needed for item in node.names):
+                entries.append(ast.unparse(node))
+    return "\n".join(entries).strip()
+
+
+def workbook(course: Course, week: str) -> bytes:
+    """Build on request. Only the small CPU comparison is included, with no learner state."""
+    row = course.weeks[week]
+    case = practice(week)
+    if not inspect.isfunction(case.measure):
+        raise TypeError(f"Expected a Python function for {week}")
+    measure = case.measure.__name__
+    stats = row["statistics"]
+    md, code = nbf.v4.new_markdown_cell, nbf.v4.new_code_cell
+    readings = "\n".join(
+        f"- [{r['title']}]({r['url']}) · {r['task']}"
+        for r in (course.readings[code] for code in row["assignments"])
+    )
+    cells = [
+        md(
+            f"# {week} · {row['name']}\n\n**Make a prediction first.** {case.prompt}\n\n"
+            f"- **Before** · {case.baseline}\n- **After** · {case.intervention}\n\n"
+            "Pick one measurement. Predict its direction and name a rival explanation. "
+            "Which quantity should stay fixed?\n\n"
+            "This small example runs offline with Python and NumPy. "
+            "The larger investigation at the end has its own data and model requirements.",
+            id="question",
+        ),
+        code(calculation(week), id="experiment"),
+        md(
+            "## Compare the two conditions\n\nCheck the units before interpreting the sign.",
+            id="units",
+        ),
+        code(
+            f"before = {measure}(False)\nafter = {measure}(True)\n"
+            'assert before.keys() == after.keys(), "Use the same measurements for both conditions."\n'
+            "differences = {k: after[k] - before[k] for k in before}\n"
+            'print(f"{\'Before\':>12} {\'After\':>12} {\'Change\':>12}   Measure")\n'
+            "for k, delta in differences.items():\n"
+            '    print(f"{before[k]:>12.5g} {after[k]:>12.5g} {delta:>+12.5g}   {k}")',
+            id="run",
+        ),
+        md(
+            "<details><summary>How should I interpret this?</summary>\n\n"
+            f"{case.explanation}\n\n</details>\n\n## Try it yourself\n\n{case.transfer}\n\n"
+            "Keep the original table. Change one assumption in the function above and rerun its "
+            "definition, then use the cell below to compare against your original measurements.",
+            id="try",
+        ),
+        code(
+            f"for changed, original in [(False, before), (True, after)]:\n"
+            f"    revised = {measure}(changed)\n"
+            '    print("After" if changed else "Before", {k: revised[k] - original[k] for k in original})',
+            id="replay",
+        ),
+        md(
+            "<details><summary>Check the changed case</summary>\n\n"
+            f"{case.solution}\n\n</details>\n\n## Five minutes · {stats['family']}\n\n"
+            f"{stats['case']}\n\n<details><summary>Check the statistics</summary>\n\n"
+            f"{stats['check']}\n\n</details>",
+            id="check",
+        ),
+        md(
+            f"## Take it further · ARENA {row['host'].split(':')[0]}\n\n{row['investigation']}\n\n"
+            f"{readings}\n\n**What to keep.** {row['output']}\n\n"
+            f"<details><summary>Check your conclusion</summary>\n\n{row['check']}\n\n</details>",
+            id="next",
+        ),
+    ]
+    nb = nbf.v4.new_notebook(cells=cells)
+    nb.metadata.kernelspec = {"name": "python3", "language": "python", "display_name": "Python 3"}
+    return nbf.writes(nb).encode("utf-8")

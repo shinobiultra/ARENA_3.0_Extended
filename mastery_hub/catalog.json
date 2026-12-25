@@ -76,8 +76,8 @@
       "id": "u06_generalization",
       "title": "Generalization: data-efficient algorithms",
       "source_url": "https://deep-learning-alchemy.github.io/",
-      "checked_on": "2026-11-02",
-      "source_status": "pending_upstream",
+      "checked_on": "2026-12-25",
+      "source_status": "published",
       "companion_status": "planned",
       "prerequisites": [],
       "original_paths": [
@@ -88,10 +88,10 @@
     },
     {
       "id": "u07_exotic",
-      "title": "Exotic: unspecified",
+      "title": "Reinforcement learning",
       "source_url": "https://deep-learning-alchemy.github.io/",
-      "checked_on": "2026-11-02",
-      "source_status": "pending_upstream",
+      "checked_on": "2026-12-25",
+      "source_status": "published",
       "companion_status": "planned",
       "prerequisites": [],
       "original_paths": [

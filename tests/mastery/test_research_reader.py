@@ -1,0 +1,149 @@
+"""Exercise the same entry point as the ordinary ARENA study reader."""
+
+from pathlib import Path
+
+import pytest
+from streamlit.testing.v1 import AppTest
+
+from mastery_hub import research
+from research_track.course import ROOT, WEEKS, block_for, load, practice
+
+
+def app(**params: str) -> AppTest:
+    reader = AppTest.from_file(
+        str(Path(research.__file__).with_name("read.py")), default_timeout=30
+    )
+    reader.query_params.update(params)
+    return reader.run()
+
+
+def body(reader) -> str:
+    assert not reader.exception
+    return "\n".join(element.value for element in reader.markdown)
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"week": "W00"},
+        {"week": "W61"},
+        {"week": "../W02"},
+        {"week": "W1"},
+        {"week": ["W01", "W02"]},
+        {"week": "W10", "part": "2"},
+        {"week": "W35", "section": "0.6"},
+        {"guide": "math"},
+        {"week": "W13", "guide": "../../README.md"},
+        {"week": "W13", "guide": ["history", "math"]},
+    ],
+)
+def test_bad_urls_cannot_select_a_week_or_file(bad):
+    assert research.selected(bad) is None
+
+
+def test_bad_week_has_a_way_back():
+    at = app(week="W65")
+    assert "W01 to W60" in at.info[0].value
+    assert "?week=W01" in body(at)
+    assert not at.get("download_button")
+
+
+def test_course_discovery_does_not_replace_lesson_routes():
+    assert 'href="?week=W01"' in body(app())
+    at = app(section="0.6", part="8")
+    assert "Can you rate two definitions" in body(at)
+    assert "week" not in at.query_params
+
+
+def test_week_change_resets_reveal_and_keeps_a_bookmark():
+    at = app(week="W01")
+    at.toggle[0].set_value(True).run()
+    assert practice("W01").solution in body(at)
+    at.selectbox[0].select("W60").run()
+    assert load().weeks["W60"]["name"] == at.title[0].value
+    assert "W60" in at.query_params["week"]
+    assert not at.toggle[0].value
+    assert practice("W01").solution not in body(at)
+
+
+@pytest.mark.parametrize("week", WEEKS)
+def test_forecast_precedes_both_arms_of_each_active_week(week):
+    row = load().weeks[week]
+    c = practice(week)
+    at = app(week=week)
+    first = body(at)
+    assert at.title[0].value == row["name"]
+    assert c.prompt in first and c.explanation not in first and c.solution not in first
+    assert row["investigation"] in first and row["output"] in first
+    assert len(at.get("download_button")) == 2
+    assert not at.toggle[0].value
+    after = body(at.toggle[0].set_value(True).run())
+    assert [getattr(b, "label", None) for b in at.get("download_button")].count(
+        f"Edit {week} in Jupyter"
+    ) == 1
+    assert "| Before | After |" in after
+    assert c.explanation in after and c.transfer in after and c.solution in after
+    assert block_for(week) in " ".join(c.value for c in at.caption)
+
+
+@pytest.mark.parametrize("guide", research.GUIDES)
+def test_guides_are_native_and_answers_are_collapsible(guide):
+    text = (ROOT / research.GUIDES[guide]).read_text(encoding="utf-8")
+    at = app(week="W02", guide=guide)
+    rendered = body(at)
+    assert "Back to W02" in rendered
+    assert "<details>" not in rendered and "<summary>" not in rendered
+    assert len(at.expander) == text.count("<details>")
+    if guide in {"scenes", "vision"}:
+        assert "scene-0.png" not in rendered and (at.get("image") or at.get("imgs"))
+
+
+def test_training_only_runs_on_request():
+    at = app(week="W34")
+    assert "| Reward | Badge |" not in body(at)
+    at.radio[0].set_value(11).run()
+    result = body(at.button[0].click().run())
+    assert "| Badge | A | A | SIZE |" in result
+    assert "| Badge | B | B | SIZE |" in result
+    assert "| Badge | 224/224 | 0 vs 0 | 448 vs 0 |" in result
+
+
+def test_block_investigation_uses_only_its_week_and_local_images(tmp_path, monkeypatch):
+    folder = tmp_path / "blocks" / "B05"
+    folder.mkdir(parents=True)
+    doc = folder / "README.md"
+    doc.write_text(
+        "# Common setup\n\n## W21 · One\nFirst section\n\n## W22 · Two\nSecond section\n\n![Estimate](plot.png)\n\n## W23 · Three\nLast section\n"
+    )
+    (folder / "plot.png").write_bytes((ROOT / "vision" / "scene-0.png").read_bytes())
+    (tmp_path / "private.png").write_bytes(b"outside")
+    monkeypatch.setattr(research, "ROOT", tmp_path)
+    assert research.selected({"week": "W22", "guide": "block"}) == ("W22", "block")
+    assert research.selected({"week": "W02", "guide": "block"}) is None
+    assert research.block_image(doc, "../../private.png") is None
+    assert research.block_image(doc, "https://example.org/plot.png") is None
+    assert research.block_image(doc, "plot.png") == folder / "plot.png"
+    at = app(week="W22", guide="block")
+    text = body(at)
+    assert "Common setup" in text and "Second section" in text
+    assert "First section" not in text and "Last section" not in text
+    assert at.get("image") or at.get("imgs")
+
+
+def test_statistics_variations_are_asked_two_weeks_later():
+    course = load()
+    for i, week in enumerate(WEEKS[2:12]):
+        variation = course.weeks[WEEKS[i]]["statistics"]["variation"]
+        assert variation in body(app(week=week))
+
+
+@pytest.mark.parametrize("week", [w for w in WEEKS if research.block_guide(w)])
+def test_installed_investigation_renders_just_one_week(week):
+    row = app(week=week)
+    assert f'href="?week={week}&amp;guide=block"' in body(row)
+    guide = app(week=week, guide="block")
+    text = body(guide)
+    assert f"Back to {week}" in text
+    assert f"## {week} " in text
+    assert all(f"## {w} " not in text for w in WEEKS if w != week)
+    assert "<details>" not in text and "<summary>" not in text

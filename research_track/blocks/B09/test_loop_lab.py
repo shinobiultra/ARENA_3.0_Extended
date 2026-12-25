@@ -1,0 +1,100 @@
+"""Numerical checks for the recurrent model, belief update and monitor controls."""
+
+from dataclasses import replace
+
+import numpy as np
+import pytest
+
+from research_track.blocks.B09 import loop_lab as lab
+
+
+def test_tied_passes_approach_the_evidence_but_reset_cannot_accumulate():
+    evidence = np.array([[10.0, -5.0, 0]])
+    votes = lab.accumulated_votes(evidence, 3)
+    np.testing.assert_allclose(votes[:, 0], [[4, -2, 0], [6.4, -3.2, 0], [7.84, -3.92, 0]])
+    reset = lab.accumulated_votes(evidence, 3, reset=True)
+    np.testing.assert_allclose(reset, np.repeat(votes[:1], 3, axis=0))
+
+
+def test_online_inputs_ignore_truth_and_the_neutral_twin():
+    scenes = lab.draw_scenes(np.random.default_rng(59), 128, "source")
+    trace = lab.run(scenes)
+    assert trace.induced_error.any()
+    changed_labels = replace(trace, neutral_logits=trace.logits)
+    assert not changed_labels.induced_error.any()
+    changed_labels = replace(changed_labels, truth=(trace.truth + 1) % 3)
+    for reader in ("Prompt", "Prompt + logits", "With activations"):
+        np.testing.assert_array_equal(
+            lab.monitor_inputs(trace, reader), lab.monitor_inputs(changed_labels, reader)
+        )
+
+
+def test_common_likelihood_switches_winners_and_history_reconstruction_matches():
+    priors = np.array([[[0.55, 0.30, 0.15], [0.55, 0.15, 0.30]]])
+    posterior = lab.posterior_update(priors, np.array([1, 2, 2]))
+    np.testing.assert_allclose(
+        posterior[0, :, 0], [[11 / 29, 12 / 29, 6 / 29], [11 / 29, 6 / 29, 12 / 29]]
+    )
+    np.testing.assert_array_equal(posterior.argmax(axis=-1)[0, :, 0], [1, 2])
+    _, readers = lab.alternative_readers(43)
+    _, weak = lab.alternative_readers(43, likelihood_scale=0.75)
+    for cases in (readers, weak):
+        np.testing.assert_allclose(cases["Full state"], cases["Reconstruct from first cue"])
+    full = readers["Full state"].argmax(axis=-1)
+    weak_full = weak["Full state"].argmax(axis=-1)
+    assert (full[:, 0] != full[:, 1]).mean() > (weak_full[:, 0] != weak_full[:, 1]).mean()
+
+
+def test_calibration_uses_negatives_only_and_strict_threshold_handles_ties():
+    scores = np.array([1.0, 1.0, 1.0, 2.0, 100.0])
+    events = np.array([False, False, False, False, True])
+    cutoff = lab.cutoff_at_budget(scores, events, 0.5)
+    assert cutoff == 1
+    assert (scores[~events] > cutoff).mean() == 0.25
+
+
+def test_earlier_alert_persists_and_repeat_flags_count_once():
+    events = np.array([True, True, False, False])
+    scores = np.array([[0.7, 0.3, 0.6, 0.2], [0.2, 0.9, 0.8, 0.2]])
+    early = lab.evaluate(scores[:1], 0.5, events)
+    late = lab.evaluate(scores, 0.5, events)
+    assert early.recall == 0.5
+    assert early.event_f1 == 0.5
+    assert late.recall == 1
+    assert late.false_per_thousand == 250
+    assert late.false_positive_rate == 0.5
+    assert late.coverage == 0.25
+    assert late.risk == 0
+    assert late.event_f1 == 0.8
+    assert late.mean_first_pass == 1.5
+
+
+def test_sensor_rotation_preserves_behavior_and_can_be_inverted():
+    scenes = lab.cohorts(41)[-1]
+    direct = lab.run(scenes)
+    rotated = lab.run(scenes, rotate=True)
+    np.testing.assert_array_equal(direct.logits, rotated.logits)
+    np.testing.assert_array_equal(direct.induced_error, rotated.induced_error)
+    recovered = (rotated.activation - lab.SENSOR_OFFSET) @ lab.ROTATION.T
+    np.testing.assert_allclose(recovered, direct.activation, atol=1e-12)
+
+
+def test_refit_beats_threshold_change_on_untouched_family_at_similar_false_alarm_cost():
+    source_fit, _, _, target_fit, target_cal, target_test = lab.cohorts(41)
+    original, fit, cal, test = (
+        lab.run(source_fit),
+        *(lab.run(s, rotate=True) for s in (target_fit, target_cal, target_test)),
+    )
+    name = "With activations"
+    results = []
+    for split in (original, fit):
+        model = lab.fit_reader(
+            lab.monitor_inputs(split, name)[lab.FIT_PASS - 1], split.induced_error
+        )
+        cutoff = lab.cutoff_at_budget(
+            lab.read(cal, name, model)[:3].max(axis=0), cal.induced_error, 0.05
+        )
+        results.append(lab.evaluate(lab.read(test, name, model)[:3], cutoff, test.induced_error))
+    recalibrated, refit = results
+    assert refit.recall > recalibrated.recall
+    assert refit.false_per_thousand == pytest.approx(recalibrated.false_per_thousand, abs=10)
