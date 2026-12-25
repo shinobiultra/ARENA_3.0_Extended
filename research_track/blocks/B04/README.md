@@ -46,7 +46,7 @@ donor errors even when the dictionary is out of the picture.
 All rows of a document stay together. The document numbers in the console are local to
 each split. The train labels never enter the SAE. No result here estimates performance on a
 real text corpus. The split design, training schedule and comparison settings are in
-[dictionary.py](dictionary.py).
+`research_track/blocks/B04/dictionary.py`.
 
 ## W16 · Build a dictionary
 

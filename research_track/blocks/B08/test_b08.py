@@ -1,8 +1,11 @@
 """Independent checks for the behavior and visibility comparisons."""
 
+import nbformat
 import pytest
 
 from research_track.blocks.B08.practice import CASES
+from research_track.course import load
+from research_track.labs.weekly import workbook
 
 
 def test_retraining_detects_deletion_direction_and_preserves_untouched_fact():
@@ -28,6 +31,31 @@ def test_crossing_explanations_changes_accuracy_gap_at_fixed_answer_marginal():
     assert (
         crossed["Accuracy on aligned stamps (%)"] == crossed["Accuracy on opposed stamps (%)"] == 75
     )
+
+
+def test_w37_notebook_training_edit_does_not_move_the_test_partition():
+    notebook = nbformat.reads(workbook(load(), "W37"), as_version=4)
+    cells = {cell.id: cell.source for cell in notebook.cells}
+    assert "research_track" not in cells["experiment"]
+    namespace = {}
+    exec(cells["experiment"], namespace)
+    exec(cells["run"], namespace)
+    assert namespace["before"] == CASES["W37"].measure(False)
+    assert namespace["after"] == CASES["W37"].measure(True)
+
+    four_hits = "crossed_train_stamp = np.array([1, -1, 1, -1, 1, -1, 1, -1])"
+    five_hits = "crossed_train_stamp = np.array([1, 1, 1, -1, 1, -1, 1, -1])"
+    edited = cells["experiment"].replace(four_hits, five_hits)
+    assert edited != cells["experiment"]
+    exec(edited, namespace)
+    exec(cells["replay"], namespace)
+    assert namespace["revised"] == namespace["after"]
+    assert namespace["revised"]["Accuracy on aligned stamps (%)"] == 75
+    assert namespace["revised"]["Accuracy on opposed stamps (%)"] == 75
+
+    seven_hits = "crossed_train_stamp = np.array([1, 1, 1, 1, -1, -1, 1, -1])"
+    exec(cells["experiment"].replace(four_hits, seven_hits), namespace)
+    assert namespace["crossed_explanations"](True) == namespace["before"]
 
 
 def test_style_edit_cost_appears_in_answerable_coverage():

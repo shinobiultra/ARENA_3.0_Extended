@@ -110,7 +110,7 @@ def mean_derivative(weights, states):
 
 
 def directional_check(weights, states, directions, epsilon):
-    """Compare both directions of the finite step and flag crossed ReLU gates."""
+    """Compare a centered finite step with the analytic derivative and check endpoint gates."""
     plus, minus = states + epsilon * directions, states - epsilon * directions
     finite = (mid_lens.tail(weights, plus) - mid_lens.tail(weights, minus)) / (2 * epsilon)
     exact = np.einsum("nij,nj->ni", mid_lens.derivatives(weights, states), directions)
@@ -141,11 +141,11 @@ def jacobian_report(weights, train_rows, evaluation, seed):
     directions = np.random.default_rng(seed + 13).normal(size=heldout.shape)
     directions /= np.linalg.norm(directions, axis=1, keepdims=True)
     for epsilon in (1e-5, 1e-6):
-        error, crosses_gate = directional_check(weights, heldout, directions, epsilon)
+        error, different_gates = directional_check(weights, heldout, directions, epsilon)
         print(
             f"  PICK epsilon {epsilon:g}: largest FD error {error.max():.3g}, "
-            f"rows crossing a ReLU gate {crosses_gate.sum()}, "
-            f"largest same-gate error {error[~crosses_gate].max(initial=0):.3g}"
+            f"rows with different endpoint ReLU gates {different_gates.sum()}, "
+            f"largest error with matching endpoint gates {error[~different_gates].max(initial=0):.3g}"
         )
     earlier_edit = evaluation_states.copy()
     earlier_edit[:, 1] += directions
@@ -277,15 +277,16 @@ def score_questions(weights, rows, questions, readers, *, site=PICK):
 
 
 def match_donors(rows, questions, labels):
-    """Find a same-template donor with one other numeral and badge fixed."""
+    """Match opposite labels with the question, template, other numeral, and badge fixed."""
     other = rows[np.arange(len(rows)), NUMBER_SITES[1 - questions]]
-    keys = list(zip(questions, other, rows[:, 7], labels, strict=True))
+    keys = list(zip(questions, rows[:, 1], other, rows[:, 7], labels, strict=True))
     first = {}
     for index, key in enumerate(keys):
-        first.setdefault(key, index)
+        if key[-1] != 0:
+            first.setdefault(key, index)
     receiver, donor = [], []
-    for index, (question, other_value, cue, label) in enumerate(keys):
-        opposite = first.get((question, other_value, cue, -label))
+    for index, (question, template, other_value, cue, label) in enumerate(keys):
+        opposite = first.get((question, template, other_value, cue, -label))
         if opposite is not None:
             receiver.append(index)
             donor.append(opposite)
@@ -350,6 +351,9 @@ def abstention_report(weights, validation, evaluation, readers):
     print(
         f"{len(rows)} items in each template, {int((labels == 0).sum())} missing the queried number"
     )
+    print(
+        "Matched 50% ranks the scoring cohort without labels. Frozen thresholds set no coverage target."
+    )
     print("template   reader selection      accepted errors false answers on missing")
     for mode in ("ASK", "COPY"):
         prompts = rows.copy()
@@ -392,6 +396,12 @@ def main():
     }
     for week in weeks:
         print(f"\n{week}")
+        if not args.test and week == "W28":
+            print("Development only. Tap selection and scoring use the same validation pairs.")
+        if not args.test and week == "W30":
+            print(
+                "Development only. The frozen thresholds were calibrated on these validation pairs under ASK."
+            )
         reports[week]()
 
 
