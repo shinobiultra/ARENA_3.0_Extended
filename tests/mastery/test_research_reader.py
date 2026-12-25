@@ -78,6 +78,9 @@ def test_forecast_precedes_both_arms_of_each_active_week(week):
     assert len(at.get("download_button")) == 2
     assert not at.toggle[0].value
     after = body(at.toggle[0].set_value(True).run())
+    assert [getattr(b, "label", None) for b in at.get("download_button")].count(
+        f"Edit {week} in Jupyter"
+    ) == 1
     assert "| Before | After |" in after
     assert c.explanation in after and c.transfer in after and c.solution in after
     assert block_for(week) in " ".join(c.value for c in at.caption)
