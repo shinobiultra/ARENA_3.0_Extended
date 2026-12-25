@@ -176,11 +176,34 @@ def test_no_edit_moves_nothing(model):
         assert not w15.moves([text], here, torch.zeros(1, 2, core.WIDTH)).any()
 
 
-def test_no_word_jumps_to_the_next_crest():
+def test_no_word_jumps_to_another_crest():
     """The wave repeats after 550 positions, so a jump would move the aim by hundreds of words."""
     result = core.saved("W15")
     for row in result["texts"].values():
-        assert max(edit["largest move"] for edit in row["edits"].values()) < 150
+        assert max(edit["largest move"] for edit in row["edits"].values()) < w15.JUMP
+    assert result["other starts"][str(w15.START)]["jumps with the wave"] == 0
+
+
+@torch.no_grad()
+def test_answers_in_double_precision_reach_gpt2(model):
+    """The check accepts them, so the experiment has to take them too."""
+    here, table = w15.places(), w15.position_embeddings()
+    ours, theirs = (
+        w15.steps(answer, here, w15.SHIFT, 550.0)
+        for answer in (w15.line_and_wave, without_a_constant_column)
+    )
+    text = w15.Heads(w15.random_words(1)[0])
+    for name, step in theirs.items():
+        assert_close(step, ours[name], atol=1e-3, rtol=1e-3)
+        assert text.scores(here, table[here] + step[0]).dtype == table.dtype
+
+
+def test_the_student_can_start_elsewhere():
+    assert w15.places(300).tolist() == list(range(300, 601, 20))
+    assert w15.places(200)[0] + w15.FAR_SHIFT >= 0 and w15.places(699)[-1] < w15.LENGTH
+    for start in (199, 700):
+        with pytest.raises(ValueError, match="Start between"):
+            w15.places(start)
 
 
 # The guide
@@ -207,34 +230,30 @@ def test_guide_quotes_the_saved_result():
 
     words, pages = (result["texts"][name]["edits"] for name in ("random words", "course pages"))
     aims = result["texts"]["random words"]["aim of each head"].values()
-    probe = result["probe error on held-out positions"]
-    explained = result["explained on held-out positions"]
-    near, far = result["with the mask"].values()
+    probe = result["probe error on positions in between"]
+    near, far = result["with the mask"]["random words"].values()
+    periods = {name: signed(row["mean"]) for name, row in result["other periods"].items()}
     head = result["head 4.11"]
-    places = result["aim by place"]
-    share = {
-        name: [w15.percent(row[name]["mean"]) for row in (near, far)]
-        for name in ("no edit", "line", "wave")
-    }
-    long_line = words["line, as long as the real step"]
+    other = result["other starts"]["300"]
+    largest = result["texts"]["random words"]["strongest with the mask"]
     quotes = [
         f"off by {probe['mean']:.1f} words on average and {probe['largest']:.1f} at most",
-        f"between {min(aims):.0f} and {max(aims):.0f} words",
-        f"it explains {w15.percent(explained['line'])}",
-        f"the two together explain {w15.percent(explained['line and wave'])}",
+        f"aim {min(aims):.0f} to {max(aims):.0f} words ahead on average",
+        f"for {w15.percent(largest['the word itself'])} of the words",
+        f"one of the last three for {w15.percent(largest['one of the last three'])}",
         *(
-            f"| {label} | {signed(words[name]['probe'])} | {moved(words[name], digits)} |"
+            f"| {label} | {signed(words[name]['probe'])} | {moved(words[name], digits)} | "
+            f"{w15.percent(far[name]['mean'])} |"
             for label, name, digits in (
                 ("Real step", "real step", 0),
                 ("Line", "line", 1),
                 ("Wave", "wave", 0),
                 ("Line and wave", "line and wave", 0),
+                ("Real step minus the wave", "real step minus the wave", 1),
                 ("Random, as long as the real step", "random", 1),
             )
         ),
         f"move the aim by {moved(pages['line'], 1)} and {moved(pages['wave'])}",
-        f"the probe says {signed(long_line['probe'])}",
-        f"the aim moves by only {signed(long_line['aim']['mean'], 1)}",
         *(
             f"| {label} | {signed(result['borrowed'][away]['probe'])} | "
             f"{moved(result['borrowed'][away])} |"
@@ -246,18 +265,26 @@ def test_guide_quotes_the_saved_result():
                 ("300 words later", "300"),
             )
         ),
-        f"from {share['no edit'][0]} to {share['wave'][0]} with the wave",
-        f"it is {share['wave'][1]} with the wave and {share['line'][1]} with the line",
+        f"| Nothing | 0 | 0 | {w15.percent(far['no edit']['mean'])} |",
+        f"barely shows ({w15.percent(near['wave']['mean'])} with the wave)",
+        f"about half the length, 270, moves the aim by {periods['270']}",
+        f"twice the length, 1,100, by {periods['1100']}",
+        "(500 does as well as 550.)",
         f"looks one word back with {w15.percent(head['no edit']['mean'])} of its attention",
         f"it still does so with {w15.percent(head['no position at all']['mean'])}",
         f"repeats after {result['period']} positions",
-        f"words 200 to 280 aim {places['200-280']:.0f} words ahead",
+        f"start=300)` to edit words 300 to 600 instead of {w15.START} to {w15.START + 300}",
+        f"the wave seems to move the aim by {signed(other['wave'])}",
+        f"{w15.percent(other['jumps with the wave'])} of the aims jump by more than {w15.JUMP}",
     ]
     assert not [quote for quote in quotes if quote not in text]
-    for number in ("-50", "272", "9.5", "665", "550"):
+    for number in ("-50", "+91", "27%", "550", "1100"):
         assert number in printed
     for row in result["texts"].values():
         assert w15.percent(row["share on later words"]) == "100%"
+    assert periods["500"] == signed(words["wave"]["aim"]["mean"])
+    by_place = list(result["aim by place"].values())
+    assert min(by_place[:2]) > 3 * max(by_place[2:]), "The guide says that early words aim far on."
 
 
 def test_guide_example_matches_the_saved_result():

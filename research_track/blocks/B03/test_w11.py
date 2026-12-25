@@ -1,9 +1,12 @@
 """Compare W11 with stock GPT-2, wrong answers and its saved result."""
 
+import inspect
 import math
 import re
 from textwrap import dedent
+from types import SimpleNamespace
 
+import numpy as np
 import pytest
 
 torch = pytest.importorskip("torch")
@@ -68,6 +71,13 @@ def edits_in_place(states, axis, direction):
     return states, pushed
 
 
+def without_the_axis(states, axis, direction):
+    """Reads "along `direction`" as "leave coordinate `axis` alone"."""
+    other = direction.clone()
+    other[axis] = 0
+    return w11.matched_edits(states, axis, other)
+
+
 def push(distance_and_start):
     """A wrong answer that erases correctly and gets the push wrong."""
 
@@ -92,6 +102,8 @@ def push(distance_and_start):
         (lambda s, a, way: (w11.matched_edits(s, a, way)[1],) * 2, "first copy"),
         (lambda s, a, way: w11.matched_edits(s, a, way)[0], "Return two"),
         (edits_in_place, "changed `states`"),
+        (without_the_axis, "also in coordinate `axis`"),
+        (lambda s, a, way: w11.matched_edits(s, 1, way), "as it is given"),
     ],
 )
 def test_check_names_the_mistake(mistake, message):
@@ -127,6 +139,54 @@ def test_an_edit_does_what_a_hook_on_stock_gpt2_does(model, tokens):
         finally:
             hook.remove()
         assert_close(panel.predict(words), expected, atol=1e-2, rtol=1e-4)
+
+
+def test_an_edit_in_double_precision_reaches_the_model(model, tokens):
+    state = w11.forward(tokens, w11.AFTER)[w11.AFTER]
+    panel = w11.Panel(state, state, w11.AFTER)
+    direction = w11.random_directions(1)[0]
+    edits = w11.in_model_precision(in_double_precision)(panel.words, w11.BIG, direction)
+    expected = w11.matched_edits(panel.words, w11.BIG, direction)
+    for ours, theirs in zip(edits, expected, strict=True):
+        assert_close(panel.damage(ours)[0], panel.damage(theirs)[0], atol=1e-2, rtol=1e-3)
+
+
+def test_the_length_control_keeps_what_it_says(model, tokens):
+    """Doubling 447 moves a state as far as erasing it. The other control keeps every length."""
+    state = w11.forward(tokens, w11.AFTER)[w11.AFTER]
+    seen = []
+
+    class Recorder(w11.Panel):
+        def measure(self, *edits):
+            seen.append(edits)
+            return super().measure(*edits)
+
+    panel = Recorder(state, state, w11.AFTER)
+    w11.other_way(panel, w11.matched_edits, 2)
+    (doubled,), rescaled = seen
+    expected = panel.words.clone()
+    expected[..., w11.BIG] *= 2
+    assert_close(doubled, expected)
+    for words in rescaled:
+        assert_close(words.norm(dim=-1), panel.words.norm(dim=-1))
+        assert (words - panel.words).norm(dim=-1).min() > 10
+
+
+def test_the_two_parts_of_the_change_add_up(model, tokens):
+    """447 and the other coordinates together give what a stock attention layer sees change."""
+    state = w11.forward(tokens, w11.AFTER)[w11.AFTER]
+    panel = w11.Panel(state, state, w11.AFTER)
+    found = w11.next_layer(panel, w11.matched_edits)
+    block, erased = model.transformer.h[w11.AFTER], panel.words.clone()
+    erased[..., w11.BIG] = 0
+    change = block.attn.c_attn(block.ln_1(erased)) - block.attn.c_attn(block.ln_1(panel.words))
+    assert found["in total"] == pytest.approx(change.square().mean().sqrt().item(), rel=1e-3)
+    # LayerNorm also subtracts the mean, which moves a little. That's why this isn't exact.
+    scaled = block.ln_1.weight * (panel.words / panel.words.std(-1, keepdim=True))
+    grown = found["the others grow by"] * scaled
+    grown[..., w11.BIG] = 0
+    size = (grown @ block.attn.c_attn.weight).square().mean().sqrt().item()
+    assert found["through the others"] == pytest.approx(size, rel=0.1)
 
 
 def test_no_edit_does_no_damage(model, tokens):
@@ -176,6 +236,7 @@ def test_guide_quotes_the_saved_result():
     own, pages = result["texts"].values()
     late, turned = result["three coordinates"], result["rotation"]
     strength, one = result["reading strength"], result["one state"]
+    layer, length = result["next attention layer"], result["length"]
     weakest = list(strength["weakest"])
     sizes = result["largest coordinates"]
     others = result["pushes"]["other coordinates"].values()
@@ -196,28 +257,34 @@ def test_guide_quotes_the_saved_result():
         f"*{one['text']}*",
         f"{one['between -3 and 3']} of them lie between {MINUS}3 and 3",
         f"Coordinate 447 is {one['447']:.0f}",
-        f"{w11.percent(sizes['447']['share'])} of the state's squared length",
+        f"{w11.percent(one['share of 447'])} of this state's squared length",
+        f"{w11.percent(sizes['447']['share'])} over all words together",
         f"0.7 [{own['447 erased']['interval'][0]:.1f}, {own['447 erased']['interval'][1]:.1f}]",
         ranged(own["random push"]),
         f"{changed(own['447 erased'])} of the words, against {changed(own['random push'])}",
         f"{len(away)} random directions and {len(others)} other coordinates",
         f"less than {int(min(*others, *away))}",
         f"{damage(pages['447 erased'])} against {damage(pages['random push'])}",
-        f"{strength['447']['gain']:.2f} times the typical gain",
-        f"{strength['447']['both']:.2f} times as strongly",
-        f"the damage is {damage(strength['random push, shorter by that factor'])}",
+        f"Gain times the layer's weights is {strength['447']['both']:.2f} of the typical value",
+        (
+            f"{strength['447']['both']:.2f} times as far, "
+            f"and it's {damage(strength['random push, shorter by that factor'])}"
+        ),
+        f"every other coordinate gets {w11.percent(layer['the others grow by'])} larger",
+        f"({layer['through the others']:.2f} against {layer['through 447']:.2f})",
         f"{MINUS}{abs(sizes['64']['average']):.0f} at nearly every word",
         f"costs {damage(own['64 erased'])}",
         f"costs {damage(own['64 average'])}",
+        f"In the figure it's {result['pushes']['eight largest']['64']:.0f}",
+        f"doubling 447 costs {damage(length['447 doubled'])}",
+        f"scaled back to the old length costs {damage(length['random push, old length'])}",
         (
             f"from {w11.percent(turned['largest share before'])} to "
             f"{100 * turned['largest share after']:.1f}%"
         ),
         f"{w11.percent(late['share'])} of the squared length",
-        f"is {late['cosine']['all coordinates']:.2f} on average",
-        f"it is {late['cosine']['without the three']:.2f}",
-        f"costs {damage(late['erased'])}",
-        f"costs {damage(late['random push'])}",
+        f"a cosine of {late['cosine']['all coordinates']:.2f} on average",
+        f"and {late['cosine']['without the three']:.2f} without those three",
         f"{result['447 at the beginning-of-text token']:,.0f}",
         f"at most {math.ceil(10 * max(row['erased']['damage'] for row in depths)) / 10}",
         f"at least {int(min(row['random push']['damage'] for row in depths))}",
@@ -226,17 +293,42 @@ def test_guide_quotes_the_saved_result():
     assert damage(own["447 erased"]) == "0.7"
     assert weakest[0] == "447" and set(weakest[:3]) == set(map(str, w11.LATE_AXES))
     assert late["largest"] == sorted(w11.LATE_AXES)
-    assert turned["damage of rotating there and back"] < 0.05
+    assert length["447 doubled"]["damage"] * 10 < length["random push, old length"]["damage"]
+    assert layer["through the others"] > 1.5 * layer["through 447"]
     before_the_mistake = text.split("**Break it.**")[0]
     numbers = set(re.findall(r"\d+\.\d+(?!\])", before_the_mistake)) - {"1.2", "11.1"}
     assert not [number for number in numbers if number not in printed]
 
 
 def test_the_mistake_does_what_the_guide_says(model):
-    result = w11.experiment(matched_edits=broken(), count=12)
-    row = result["texts"]["GPT-2's own"]
+    """We run only the part that the guide quotes: 447 and a few random directions."""
+    source = texts.passages()
+    states, aside = (
+        w11.forward(rows, w11.AFTER)[w11.AFTER]
+        for rows in (source.measured[:, : w11.WORDS + 1], source.aside)
+    )
+    panel = w11.Panel(states, aside, w11.AFTER)
+    wrong = [broken()(panel.words, w11.BIG, one) for one in w11.random_directions(w11.FEW)]
+    big, away = panel.measure(wrong[0][0]), panel.measure(*(pushed for _, pushed in wrong))
     text = guide().split("**Break it.**")[1]
-    assert f"{row['random push']['damage']:.1f}" in text
-    assert f"{row['random push']['distance']:.1f}" in text
-    assert row["random push"]["damage"] < row["447 erased"]["damage"]
-    assert w11.draw(core.readable(result)).axes
+    assert f"still costs {big['damage']:.1f}" in text
+    assert f"a random direction costs {away['damage']:.1f} on average" in text
+    assert f"by only {away['distance']:.1f}, against {big['distance']:.0f} for 447" in text
+    assert away["damage"] < big["damage"]
+
+
+def test_the_broken_run_fits_the_experiment():
+    stand_in = SimpleNamespace(experiment=inspect.signature(w11.experiment).bind)
+    call = eval(w11.BROKEN_RUN, {"w11": stand_in, "broken_matched_edits": broken()})
+    assert call.arguments["matched_edits"].__name__ == "broken_matched_edits"
+
+
+def test_the_figure_shows_every_dot_of_a_broken_run():
+    result = core.saved("W11")
+    pushed = result["pushes"]
+    pushed["other coordinates"] = {name: 0.0 for name in pushed["other coordinates"]}
+    pushed["random directions"] = [value / 200 for value in pushed["random directions"]]
+    (axis,) = w11.draw(result).axes
+    left, right = axis.get_xlim()
+    dots = [float(np.asarray(line.get_xdata())[0]) for line in axis.lines]
+    assert left < min(dots) and max(dots) < right

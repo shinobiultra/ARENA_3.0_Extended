@@ -472,17 +472,18 @@
    "never together": 15
   }
  },
- "straight line": {
-  "pairs": 26,
-  "the pair": 0.542,
-  "one neuron": 0.229
- },
  "one pair": {
   "read cosine": 0.765,
   "write cosine": -0.863,
   "writes": {
-   "1554": 69.226,
-   "270": 61.778
+   "1554": {
+    "length": 69.226,
+    "effect": 8.031
+   },
+   "270": {
+    "length": 61.778,
+    "effect": -6.733
+   }
   },
   "words": {
    "1554": {

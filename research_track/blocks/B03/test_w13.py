@@ -45,17 +45,27 @@ def one_group_at_a_time(states, labels, groups, fit):
 
 
 def with_a_dictionary(states, labels, groups, fit):
-    fold_of = {name: place % 4 for place, name in enumerate(sorted(set(groups.tolist())))}
+    fold_of = {name: place % 10 for place, name in enumerate(sorted(set(groups.tolist())))}
     fold = torch.tensor([fold_of[name] for name in groups.tolist()])
     order, scores = [], []
-    for index in range(4):
+    for index in range(10):
         order.append((fold == index).nonzero()[:, 0])
         if len(order[-1]):
             scores.append(fit(states[fold != index], labels[fold != index])(states[order[-1]]))
     return torch.cat(scores)[torch.cat(order).argsort()]
 
 
-@pytest.mark.parametrize("answer", [w13.outside_scores, one_group_at_a_time, with_a_dictionary])
+def with_uneven_folds(states, labels, groups, fit):
+    """Throwing a ten-sided die for every group is a random deal, too."""
+    names, member = groups.unique(return_inverse=True)
+    generator = torch.Generator().manual_seed(5)
+    fold = torch.randint(10, (len(names),), generator=generator)[member]
+    return by_fold(lambda *_: fold)(states, labels, groups, fit)
+
+
+@pytest.mark.parametrize(
+    "answer", [w13.outside_scores, one_group_at_a_time, with_a_dictionary, with_uneven_folds]
+)
 def test_check_accepts_correct_answers(answer):
     w13.check(answer)
 
@@ -76,9 +86,10 @@ def by_fold(choose, swap=False):
     return answer
 
 
-def dealt(states, labels, groups):
+def dealt(states, labels, groups, folds=10):
     names, member = groups.unique(return_inverse=True)
-    return torch.arange(len(names))[member] % 10
+    generator = torch.Generator().manual_seed(2)
+    return torch.randperm(len(names), generator=generator)[member] % folds
 
 
 def everything(states, labels, groups, fit):
@@ -106,6 +117,21 @@ def shuffled_labels(states, labels, groups, fit):
     return w13.outside_scores(states, labels.flip(0), groups, fit)
 
 
+def forgets_a_row(states, labels, groups, fit):
+    return w13.outside_scores(states, labels, groups, lambda s, y: fit(s[1:], y[1:]))
+
+
+def trains_twice_on_a_row(states, labels, groups, fit):
+    def fit_more(s, y):
+        return fit(torch.cat([s, s[:1]]), torch.cat([y, y[:1]]))
+
+    return w13.outside_scores(states, labels, groups, fit_more)
+
+
+def one_column_for_all(states, labels, groups, fit):
+    return w13.outside_scores(states, labels, groups, fit)[:, :1].expand_as(labels)
+
+
 def changes_its_input(states, labels, groups, fit):
     scores = w13.outside_scores(states, labels, groups, fit)
     states -= states.mean(0)
@@ -125,6 +151,10 @@ def changes_its_input(states, labels, groups, fit):
         (by_fold(ids_as_positions), "names"),
         (forgets_the_order, "back in order"),
         (shuffled_labels, "same rows"),
+        (by_fold(lambda *args: dealt(*args, folds=3)), "ten folds"),
+        (forgets_a_row, "every row outside"),
+        (trains_twice_on_a_row, "every row outside"),
+        (one_column_for_all, "columns of the scores"),
         (lambda *args: w13.outside_scores(*args)[:, 0], "one row of scores"),
         (changes_its_input, "changed `states`"),
     ],
@@ -171,6 +201,15 @@ def test_fit_leaves_each_row_out_in_turn(monkeypatch):
         assert_close(scores[:, column], expected)
 
 
+def test_the_coins_know_nothing_about_the_folds():
+    """No column may agree with the parity of a deal, whichever small seed the learner takes."""
+    flips = w13.coins(198)
+    for seed in range(100):
+        fold = torch.randperm(198, generator=torch.Generator().manual_seed(seed)) % 10
+        same = ((fold % 2 * 2 - 1)[:, None] == flips).double().mean(0)
+        assert (same - 0.5).abs().max() < 0.2
+
+
 def test_every_round_of_coins_is_fair():
     flips = w13.coins(198)
     assert flips.shape == (198, w13.DRAWS)
@@ -187,14 +226,16 @@ def test_no_noun_is_listed_twice():
 # The experiment
 
 
-def test_states_match_stock_gpt2(model):
-    words = torch.tensor([core.token(" dogs"), core.token(" camera")])
-    ours = w13.last_states(model.transformer, words)
-    for row, word in enumerate(("dogs", "camera")):
-        for column in (0, 2):
-            text = core.encode([f"{w13.SENTENCES[column]} {word}"])
-            stock = model(text, output_hidden_states=True).hidden_states[w13.AFTER][0, -1]
-            assert_close(ours[row, column], stock.double(), atol=2e-3, rtol=1e-4)
+@torch.no_grad()
+def test_states_match_stock_gpt2(model, monkeypatch):
+    monkeypatch.setattr(w13, "SENTENCES", (w13.SENTENCES[0], w13.SENTENCES[2]))
+    words = ("dogs", "camera")
+    tokens = torch.tensor([core.token(f" {word}") for word in words])
+    ours = w13.last_states(model.transformer, tokens)
+    for column, sentence in enumerate(w13.SENTENCES):
+        text = core.encode([f"{sentence} {word}" for word in words])
+        stock = model(text, output_hidden_states=True).hidden_states[w13.AFTER][:, -1]
+        assert_close(ours[:, column], stock.double(), atol=2e-3, rtol=1e-4)
 
 
 def test_the_untrained_network_has_its_own_weights(model):
@@ -241,7 +282,7 @@ def test_guide_quotes_the_saved_result():
         f"{coin(gpt2, 'token')} on new tokens and {coin(gpt2, 'noun')} on new nouns",
         f"living or not, still gets {w13.percent(gpt2['noun']['living'])} on new nouns",
         f"each of {result['synonym pairs']} pairs",
-        f"names its coin {with_interval(pairs, 'token')} of the time",
+        f"names the right coin {with_interval(pairs, 'token')} of the time",
         f"random weights gets {coin(fresh, 'token')} on new tokens",
         f"still gets {coin(fresh, 'sentence')} on new sentences",
         f"get {coin(bare, 'token')} on new tokens, and {w13.percent(bare['noun']['living'])} for",
@@ -253,13 +294,32 @@ def test_guide_quotes_the_saved_result():
     numbers = set(re.findall(r"\d+(?=%)", text.split("**Break it.**")[0]))
     assert not [number for number in numbers if f"{number}%" not in printed]
     guesses = gpt2["token"]["guesses"]
-    assert (guesses["dog"][0], guesses["camera"][0]) == (0, 1), "The guide names these coins."
+    assert (guesses["dog"][0], guesses["knife"][0]) == (1, 0), "The guide names these coins."
+    assert "*Dog* gets heads, *knife* gets tails" in text
 
 
+def test_the_mistake_is_one_exam_with_three_names():
+    """It never looks at the groups, so every way of holding out gives the same scores."""
+    generator = torch.Generator().manual_seed(0)
+    states = torch.randn(60, 8, dtype=torch.float64, generator=generator)
+    labels, groups = w13.coins(60, draws=3), torch.arange(60) // 6
+    scores = broken()(states, labels, groups, w13.fit)
+    assert torch.equal(scores, broken()(states, labels, groups.flip(0) % 4, w13.fit))
+    assert not torch.equal(scores, w13.outside_scores(states, labels, groups, w13.fit))
+
+
+@torch.no_grad()
 def test_the_mistake_does_what_the_guide_says(model):
-    result = core.readable(w13.experiment(outside_scores=broken(), extras=False))
-    coins = {w13.percent(row["coin"]) for row in result["exams"][w13.TRAINED].values()}
-    assert len(coins) == 1
-    assert f"{coins.pop()} on all three" in guide()
+    """Its three exams are the same (see above), so one of them on all the real rows is enough."""
+    nouns = w13.tokens_of(w13.LIVING + w13.THINGS)
+    states = w13.last_states(model.transformer, nouns.flatten()).unflatten(0, (-1, 2))
+    exam = w13.exams(broken(), states, nouns, splits=("noun",))["noun"]
+    assert f"{w13.percent(exam['coin'])} on all three" in guide()
+
+
+def test_the_figure_and_table_work_without_the_extras():
+    """The wrong version runs without the synonyms and the larger vocabularies."""
+    result = core.saved("W13")
+    del result["synonyms"], result["many words"], result["exams"][w13.EMBEDDING]
     assert w13.draw(result).axes
     assert "new noun" in w13.summary(result)

@@ -144,8 +144,7 @@
  "447 at the beginning-of-text token": 2916.904,
  "rotation": {
   "largest share before": 0.182,
-  "largest share after": 0.007,
-  "damage of rotating there and back": 0.0
+  "largest share after": 0.007
  },
  "pushes": {
   "eight largest": {
@@ -239,6 +238,32 @@
    ],
    "same best word": 0.922
   }
+ },
+ "length": {
+  "447 doubled": {
+   "distance": 34.144,
+   "damage": 1.998,
+   "interval": [
+    1.65,
+    2.383
+   ],
+   "same best word": 0.867
+  },
+  "random push, old length": {
+   "distance": 31.654,
+   "damage": 33.9,
+   "interval": [
+    30.705,
+    37.361
+   ],
+   "same best word": 0.633
+  }
+ },
+ "next attention layer": {
+  "in total": 0.237,
+  "through 447": 0.096,
+  "through the others": 0.192,
+  "the others grow by": 0.11
  },
  "depths": {
   "3": {
@@ -346,6 +371,7 @@
  "one state": {
   "text": "The library opens at nine",
   "447": 31.991,
+  "share of 447": 0.17,
   "64": -26.838,
   "between -3 and 3": 654
  },

@@ -49,7 +49,7 @@ def with_loops(direction, home, home_plural, away, away_plural):
 
     middle = (average(here, home_plural) + average(here, ~home_plural)) / 2
     pairs = [
-        a > b
+        1.0 if a > b else 0.5 if a == b else 0.0
         for a, plural in zip(there, labels, strict=True)
         for b, other in zip(there, labels, strict=True)
         if plural and not other
@@ -59,7 +59,9 @@ def with_loops(direction, home, home_plural, away, away_plural):
 
 def with_ranks(direction, home, home_plural, away, away_plural):
     frozen, recentred, _ = w14.read_elsewhere(3 * direction, home, home_plural, away, away_plural)
-    ranks = (away @ direction).argsort().argsort() + 1
+    scores = away @ direction
+    gaps = scores[:, None] - scores
+    ranks = (gaps > 0).sum(1) + ((gaps == 0).sum(1) + 1) / 2
     count = away_plural.sum()
     above = ranks[away_plural].sum() - count * (count + 1) / 2
     return frozen, recentred, above / (count * (~away_plural).sum())
@@ -90,6 +92,12 @@ def halfway(scores, plural):
     return (scores[plural].mean() + scores[~plural].mean()) / 2
 
 
+def forgets_ties(direction, home, home_plural, away, away_plural):
+    frozen, recentred, _ = w14.read_elsewhere(direction, home, home_plural, away, away_plural)
+    there = away @ direction
+    return frozen, recentred, (there[away_plural][:, None] > there[~away_plural]).double().mean()
+
+
 def changes_its_input(direction, home, home_plural, away, away_plural):
     answer = w14.read_elsewhere(direction, home, home_plural, away, away_plural)
     away -= away.mean(0)
@@ -105,7 +113,9 @@ def changes_its_input(direction, home, home_plural, away, away_plural):
         (wrong(0, lambda h, hp, t, tp, a: accuracy(t, tp, halfway(t, tp))), "home states"),
         (wrong(1, lambda h, hp, t, tp, a: accuracy(t, tp, halfway(t, tp))), "away's labels"),
         (wrong(1, lambda h, hp, t, tp, a: accuracy(t, tp, h.mean())), "not at home"),
+        (wrong(1, lambda h, hp, t, tp, a: accuracy(t, tp, t.median())), "not the median"),
         (wrong(2, lambda h, hp, t, tp, a: 1 - a[2]), "other way round"),
+        (forgets_ties, "count as half"),
         (lambda *args: w14.read_elsewhere(*args)[:2], "three numbers"),
         (changes_its_input, "changed one of its inputs"),
     ],
@@ -170,6 +180,42 @@ def test_pushes_match_a_hook_on_stock_gpt2(model, sentence):
     assert (pushed - sentence.verb[new[:3]]).abs().min() > 1e-3
 
 
+@torch.no_grad()
+def test_swaps_match_a_hook_on_stock_gpt2(model, monkeypatch):
+    monkeypatch.setattr(w14, "NOUNS", w14.NOUNS[:3])
+    monkeypatch.setattr(w14, "SWAPS", (4, 10))
+    grid = w14.swap_one_word("The {noun} near the old door")
+    assert grid["words"] == ["The", "[noun]", "near", "the", "old", "door"]
+    tokens = core.encode([f"The {noun} near the old door" for noun in w14.words()])
+    twin = [1, 0, 3, 2, 5, 4]
+
+    def right_verbs(logits):
+        return logits[:, -1, core.token(" are")] > logits[:, -1, core.token(" is")]
+
+    stock = model(tokens, output_hidden_states=True)
+    for after, row in grid["switched"].items():
+        for place in range(1, tokens.shape[1]):
+            states = stock.hidden_states[int(after)].clone()
+            states[:, place] = states[twin, place]
+            hook = model.transformer.h[int(after)].register_forward_pre_hook(
+                lambda block, args, kwargs, states=states: ((states, *args[1:]), kwargs),
+                with_kwargs=True,
+            )
+            try:
+                switched = right_verbs(model(tokens).logits) != right_verbs(stock.logits)
+            finally:
+                hook.remove()
+            assert row[place - 1] == pytest.approx(switched.double().mean().item())
+    assert grid["switched"]["10"][-1] > 0.5
+
+
+def test_you_can_try_a_push(model):
+    assert w14.push_verbs(0) == "0 of 60 verbs switch"
+    assert w14.push_verbs(17, found_after=10) != "0 of 60 verbs switch"
+    with pytest.raises(ValueError, match="number"):
+        w14.push_verbs(10, added_after=7)
+
+
 def test_no_noun_is_both_trained_on_and_tested():
     for seed in range(6):
         training = w14.training_words(seed).view(-1, 2)
@@ -201,25 +247,17 @@ def test_guide_quotes_the_saved_result():
     def ranged(values):
         return w14.spread(values).replace("-", "–")
 
-    def read(name, after, reader="linear probe"):
-        return result["transfer"][name][after][reader]
-
-    def switched(push, after, name=LAST):
-        return percent(result["steering"][name][after][push]["switched"])
-
-    def moved(push, after):
-        return f"{result['steering'][LAST][after][push]['logits']:.2f}"
-
-    def cell(push, after):
-        row = result["steering"][LAST][after][push]
-        return f"{percent(row['switched'])} {ranged(row['interval'])}"
+    def read(name, after):
+        return result["transfer"][name][after]
 
     average, splits, few = read(LAST, "6"), result["other splits"], result["few plurals"]
-    single, plain = (read(LAST, "6", name) for name in ("one coordinate", "mean difference"))
+    together = {after: read(LAST, after)["fitted on all the others"] for after in ("6", "10")}
+    pooled = {after: percent(w14.average(values)) for after, values in together.items()}
     verbs = [value for values in result[w14.VERB].values() for value in values]
-    others_6, others_10 = (switched("other last word", after) for after in ("6", "10"))
     pair = [percent(pick(splits["first to second"])) for pick in (min, max)]
     others = [percent(pick(splits["average"])) for pick in (min, max)]
+    adjective = read(BEFORE, "6")["one pair"]
+    assert (adjective["from"], adjective["to"]) == ("old", "red")
     quotes = [
         f"ours gets {percent(rows['door']['frozen'])} on nouns it never saw",
         f"the frozen cutoff gets {percent(river['frozen'])}",
@@ -232,20 +270,11 @@ def test_guide_quotes_the_saved_result():
         f"five other deals give {others[0]} to {others[1]}",
         f"recentred cutoff gets {percent(average['recentred'])}",
         f"the lowest AUC is {average['lowest AUC']:.2f}",
-        f"still falls to {percent(read(BEFORE, '6')['frozen'])}",
-        f"this problem is gone ({percent(read(BEFORE, '10')['frozen'])})",
-        f"still costs something ({percent(read(LAST, '10')['frozen'])})",
-        f"coordinate gets {percent(single['frozen'])} with an AUC of {single['AUC']:.2f}",
-        f"average gets {percent(plain['frozen'])} with {plain['AUC']:.2f}",
-        f"| Difference of averages | {switched('fact', '6')} | {cell('fact', '10')} |",
-        f"| The probe's weights | {switched('probe', '6')} | {cell('probe', '10')} |",
-        f"| Towards another last word | {others_6} | {others_10} |",
-        f"| Random | {switched('random', '6')} | {switched('random', '10')} |",
-        f"are* and *is* by only {moved('fact', '6')}, against {moved('fact', '10')} after ten",
-        f"A random push moves it by {moved('random', '6')}",
-        f"four times as long switches {switched('fact, 4 times as long', '6')} of the verbs",
-        f"switches {switched('fact', '6', OTHER)} after six blocks",
-        f"and {switched('fact', '10', OTHER)} after ten",
+        f"From *old* to *red* the frozen cutoff still gets {percent(adjective['frozen'])}",
+        f"over all {read(BEFORE, '6')['pairs']} such swaps it gets {percent(read(BEFORE, '6')['frozen'])}",
+        f"the frozen cutoff now gets {pooled['6']}",
+        f"*station* and *table* stay at {percent(together['6']['station'])}",
+        f"it goes from {percent(read(LAST, '10')['frozen'])} to {pooled['10']}",
         f"With {few['plurals']} plurals among {few['words']} words",
         f"accuracy drops to {percent(few['recentred'])}. The AUC stays at {few['AUC']:.2f}",
     ]
@@ -253,11 +282,43 @@ def test_guide_quotes_the_saved_result():
     numbers = set(re.findall(r"\d+(?=%)", text.split("**Break it.**")[0]))
     assert not [number for number in numbers if number not in printed]
     assert river["AUC"] == 1, "The guide says that every plural scores above every singular."
-    assert all(read(LAST, after)["same sentence"] == 1 for after in ("6", "10"))
-    logits = [moved(push, after) for push in ("fact", "random") for after in ("6", "10")]
-    assert not [number for number in logits if number not in printed]
-    called = {row["text"].split()[1]: row["probe"] for row in result["examples"]}
-    assert called["cats"] == called["maps"] == "singular"
+    assert read(LAST, "6")["same sentence"] == 1
+    assert together["6"]["station"] == together["6"]["table"]
+    called = {row["text"].split()[1]: row for row in result["examples"]}
+    assert called["cats"]["probe"] == called["maps"]["probe"] == "singular"
+    assert f"such as *{called['cats']['next word']}*" in text
+
+
+def test_guide_quotes_the_swaps_and_pushes():
+    result, text = core.saved("W14"), " ".join(guide().split())
+    (near, road), pushes = result["swaps"], result["pushes"]
+
+    def cell(grid, after, word):
+        return w14.percent(grid["switched"][after][grid["words"].index(word)])
+
+    def switched(direction, found, length, added):
+        keys = ("direction", "found after", "length of", "added after")
+        wanted = (direction, found, length, added)
+        rows = [row for row in pushes if tuple(row[key] for key in keys) == wanted]
+        assert len(rows) == 1
+        return rows[0]["switched"]
+
+    quotes = [
+        f"only the noun matters ({cell(near, '2', '[noun]')})",
+        f"after six it's *near* ({cell(near, '6', 'near')})",
+        f"after eight *door* itself ({cell(near, '8', 'door')})",
+        f"after six blocks: {cell(near, '6', 'door')}",
+        f"The one found after six blocks switches {switched(w14.FACT, 6, 6, 6)} of",
+        f"{pushes[0]['of']} verbs over all eight last words",
+        f"and {switched(w14.FACT, 6, 10, 6)} when we stretch it",
+        f"The one found after ten blocks switches {switched(w14.FACT, 10, 10, 6)}",
+    ]
+    assert not [quote for quote in quotes if quote not in text]
+    assert cell(near, "6", "door") == "0%"
+    alone = max(max(road["switched"][after]) for after in ("6", "8"))
+    assert f"no single word gets above {w14.percent(alone)}" in text
+    for control in ("random", "towards another last word"):
+        assert [switched(control, 10, 10, added) for added in w14.AFTER] == [0, 0]
 
 
 def test_the_mistake_does_what_the_guide_says():
@@ -276,4 +337,4 @@ def test_the_mistake_does_what_the_guide_says():
         if row["word"] == "river":
             assert f"drops from {row['AUC']:.2f} to {auc:.2f}" in guide()
         row["AUC"] = auc
-    assert w14.draw(result).axes
+    assert w14.draw(result).get_axes()

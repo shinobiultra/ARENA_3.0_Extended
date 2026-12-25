@@ -115,8 +115,12 @@ def last_states(network, words: Tensor, after: int = AFTER) -> Tensor:
 
 
 def coins(count: int, draws: int = DRAWS) -> Tensor:
-    """Half the items get +1 and half get -1, at random. One column per draw."""
-    generator = torch.Generator().manual_seed(0)
+    """Half the items get +1 and half get -1, at random. One column per draw.
+
+    The seed is an unusual one on purpose. With the seed that deals the folds, the first column
+    would repeat the deal: every fold would hold nouns with one and the same coin.
+    """
+    generator = torch.Generator().manual_seed(20_260_113)
     half = (torch.arange(count) % 2 * 2 - 1).double()
     order = [torch.randperm(count, generator=generator) for _ in range(draws)]
     return torch.stack([half[picks] for picks in order], dim=1)
@@ -318,7 +322,7 @@ def draw(result: dict) -> Figure:
     )
     examples = {
         "sentence": "New sentence\nknows dog and dogs",
-        "token": "New token\ndogs, after learning dog",
+        "token": "New token\nusually knows dog, not dogs",
         "noun": "New noun\nnever saw dog or dogs",
     }
     for y, split in enumerate(examples):
@@ -345,7 +349,10 @@ def draw(result: dict) -> Figure:
 
 
 class Recorder:
-    """A stand-in for `fit` that remembers its training rows. Its scores name the probe and the row."""
+    """A stand-in for `fit` that remembers its training rows.
+
+    Its scores name the probe, the row and the label set.
+    """
 
     def __init__(self, labels: Tensor) -> None:
         self.labels, self.seen = labels, []
@@ -361,13 +368,15 @@ class Recorder:
         ), "Give `fit` the labels of the same rows as its states."
         self.seen.append(rows)
         probe = len(self.seen) - 1
-        return lambda new: (1000 * probe + new[:, :1].round()).repeat(1, self.labels.shape[1])
+        columns = torch.arange(self.labels.shape[1])
+        return lambda new: 10_000 * probe + 10 * new[:, :1].round() + columns
 
 
 def check(function: Callable[[Tensor, Tensor, Tensor, Fit], Tensor]) -> None:
-    ids = torch.tensor([70, 900, 20, 410, 50, 330, 60, 1200, 90, 540, 10, 800, 230, 150])
+    generator = torch.Generator().manual_seed(1)
+    ids = 10 * (1 + torch.randperm(5000, generator=generator)[:100])
     check_with(function, ids)
-    check_with(function, ids[:3])
+    check_with(function, ids[:3])  # fewer groups than folds
 
 
 def check_with(function: Callable[[Tensor, Tensor, Tensor, Fit], Tensor], ids: Tensor) -> None:
@@ -389,22 +398,33 @@ def check_with(function: Callable[[Tensor, Tensor, Tensor, Fit], Tensor], ids: T
     assert_close(states, kept[0], msg="Your function changed `states` itself.")
     assert_close(labels, kept[1], msg="Your function changed `labels` itself.")
     assert scores.shape == labels.shape, "Return one row of scores per row of `states`."
-    scores = scores.double()
-    probes, rows = (scores // 1000).long(), (scores % 1000).round()
+    scores = scores.double().round().long()
+    probes, rows, columns = scores // 10_000, scores % 10_000 // 10, scores % 10
     complete = ((probes >= 0) & (probes < len(recorder.seen))).all()
     message = "Every row needs the score a probe gave to that row. Put the scores back in order."
     assert complete and (rows == torch.arange(count)[:, None]).all(), message
-    for row, probe in enumerate(probes[:, 0].tolist()):
-        seen = recorder.seen[probe]
-        assert row not in seen, "Some rows are scored by a probe that trained on that very row."
-        assert groups[row] not in groups[seen], (
+    message = "Every label set has scores of its own. Keep the columns of the scores apart."
+    assert (columns == torch.arange(labels.shape[1])).all(), message
+    used = probes[:, 0].unique().tolist()
+    for probe in used:
+        seen, scored = recorder.seen[probe], probes[:, 0] == probe
+        assert not scored[seen].any(), (
+            "Some rows are scored by a probe that trained on that very row."
+        )
+        assert not torch.isin(groups[seen], groups[scored]).any(), (
             "Some rows are scored by a probe that trained on other rows of the same group. "
             "Deal out whole groups, not rows."
         )
         assert len(seen) >= count / 2, "Train on everything outside the fold, not on the fold."
+        assert torch.equal(seen.sort().values, (~scored).nonzero()[:, 0]), (
+            "Train on every row outside the fold, once. "
+            f"One probe got {len(seen)} rows instead of {int((~scored).sum())}."
+        )
         if len(ids) > 10:
             varied = (labels[seen] != labels[seen][0]).any(0).all()
             assert varied, "A probe trained on one kind of label only. Deal groups at random."
+    enough = min(10, len(ids))
+    assert len(used) >= enough, f"Deal the groups into ten folds. This made only {len(used)}."
 
 
 BROKEN = """

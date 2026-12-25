@@ -1,11 +1,12 @@
 {
  "edited words per text": 16,
- "probe error on held-out positions": {
+ "first edited word": 500,
+ "probe error on positions in between": {
   "mean": 0.649,
   "largest": 3.153
  },
  "period": 550,
- "explained on held-out positions": {
+ "explained on positions in between": {
   "line": 0.249,
   "line and wave": 0.856
  },
@@ -18,6 +19,10 @@
     "0.7": 113.503
    },
    "share on later words": 1.0,
+   "strongest with the mask": {
+    "the word itself": 0.669,
+    "one of the last three": 0.897
+   },
    "edits": {
     "real step": {
      "probe": -50.297,
@@ -63,16 +68,16 @@
      },
      "largest move": 104.0
     },
-    "along the probe": {
-     "probe": -50.0,
+    "real step minus the wave": {
+     "probe": -49.949,
      "aim": {
-      "mean": -0.829,
+      "mean": 0.105,
       "interval": [
-       -0.898,
-       -0.761
+       -0.002,
+       0.217
       ]
      },
-     "largest move": 10.0
+     "largest move": 26.0
     },
     "line, as long as the real step": {
      "probe": -272.573,
@@ -106,6 +111,10 @@
     "0.7": 113.128
    },
    "share on later words": 1.0,
+   "strongest with the mask": {
+    "the word itself": 0.663,
+    "one of the last three": 0.949
+   },
    "edits": {
     "real step": {
      "probe": -50.297,
@@ -151,16 +160,16 @@
      },
      "largest move": 102.0
     },
-    "along the probe": {
-     "probe": -50.0,
+    "real step minus the wave": {
+     "probe": -49.949,
      "aim": {
-      "mean": -0.772,
+      "mean": 0.149,
       "interval": [
-       -0.87,
-       -0.675
+       0.042,
+       0.257
       ]
      },
-     "largest move": 13.0
+     "largest move": 21.0
     },
     "line, as long as the real step": {
      "probe": -272.573,
@@ -188,78 +197,240 @@
   }
  },
  "with the mask": {
-  "-50": {
-   "no edit": {
-    "mean": 0.969,
-    "interval": [
-     0.966,
-     0.971
-    ]
+  "random words": {
+   "-50": {
+    "no edit": {
+     "mean": 0.969,
+     "interval": [
+      0.967,
+      0.971
+     ]
+    },
+    "real step": {
+     "mean": 0.924,
+     "interval": [
+      0.921,
+      0.928
+     ]
+    },
+    "line": {
+     "mean": 0.966,
+     "interval": [
+      0.964,
+      0.968
+     ]
+    },
+    "wave": {
+     "mean": 0.928,
+     "interval": [
+      0.925,
+      0.931
+     ]
+    },
+    "line and wave": {
+     "mean": 0.921,
+     "interval": [
+      0.917,
+      0.925
+     ]
+    },
+    "real step minus the wave": {
+     "mean": 0.966,
+     "interval": [
+      0.963,
+      0.967
+     ]
+    },
+    "line, as long as the real step": {
+     "mean": 0.659,
+     "interval": [
+      0.653,
+      0.666
+     ]
+    },
+    "random": {
+     "mean": 0.962,
+     "interval": [
+      0.96,
+      0.963
+     ]
+    }
    },
-   "real step": {
-    "mean": 0.924,
-    "interval": [
-     0.92,
-     0.928
-    ]
-   },
-   "line": {
-    "mean": 0.966,
-    "interval": [
-     0.963,
-     0.968
-    ]
-   },
-   "wave": {
-    "mean": 0.929,
-    "interval": [
-     0.925,
-     0.933
-    ]
-   },
-   "line and wave": {
-    "mean": 0.922,
-    "interval": [
-     0.918,
-     0.926
-    ]
+   "-200": {
+    "no edit": {
+     "mean": 0.969,
+     "interval": [
+      0.967,
+      0.971
+     ]
+    },
+    "real step": {
+     "mean": 0.0,
+     "interval": [
+      0.0,
+      0.0
+     ]
+    },
+    "line": {
+     "mean": 0.802,
+     "interval": [
+      0.797,
+      0.807
+     ]
+    },
+    "wave": {
+     "mean": 0.0,
+     "interval": [
+      0.0,
+      0.0
+     ]
+    },
+    "line and wave": {
+     "mean": 0.0,
+     "interval": [
+      0.0,
+      0.0
+     ]
+    },
+    "real step minus the wave": {
+     "mean": 0.916,
+     "interval": [
+      0.912,
+      0.92
+     ]
+    },
+    "line, as long as the real step": {
+     "mean": 0.306,
+     "interval": [
+      0.302,
+      0.309
+     ]
+    },
+    "random": {
+     "mean": 0.9,
+     "interval": [
+      0.897,
+      0.903
+     ]
+    }
    }
   },
-  "-200": {
-   "no edit": {
-    "mean": 0.969,
-    "interval": [
-     0.966,
-     0.971
-    ]
+  "course pages": {
+   "-50": {
+    "no edit": {
+     "mean": 0.969,
+     "interval": [
+      0.966,
+      0.971
+     ]
+    },
+    "real step": {
+     "mean": 0.924,
+     "interval": [
+      0.92,
+      0.928
+     ]
+    },
+    "line": {
+     "mean": 0.966,
+     "interval": [
+      0.963,
+      0.968
+     ]
+    },
+    "wave": {
+     "mean": 0.929,
+     "interval": [
+      0.925,
+      0.933
+     ]
+    },
+    "line and wave": {
+     "mean": 0.922,
+     "interval": [
+      0.918,
+      0.926
+     ]
+    },
+    "real step minus the wave": {
+     "mean": 0.965,
+     "interval": [
+      0.962,
+      0.967
+     ]
+    },
+    "line, as long as the real step": {
+     "mean": 0.678,
+     "interval": [
+      0.668,
+      0.688
+     ]
+    },
+    "random": {
+     "mean": 0.961,
+     "interval": [
+      0.958,
+      0.963
+     ]
+    }
    },
-   "real step": {
-    "mean": 0.0,
-    "interval": [
-     0.0,
-     0.0
-    ]
-   },
-   "line": {
-    "mean": 0.807,
-    "interval": [
-     0.799,
-     0.815
-    ]
-   },
-   "wave": {
-    "mean": 0.001,
-    "interval": [
-     0.001,
-     0.001
-    ]
-   },
-   "line and wave": {
-    "mean": 0.0,
-    "interval": [
-     0.0,
-     0.0
-    ]
+   "-200": {
+    "no edit": {
+     "mean": 0.969,
+     "interval": [
+      0.966,
+      0.971
+     ]
+    },
+    "real step": {
+     "mean": 0.0,
+     "interval": [
+      0.0,
+      0.0
+     ]
+    },
+    "line": {
+     "mean": 0.807,
+     "interval": [
+      0.799,
+      0.815
+     ]
+    },
+    "wave": {
+     "mean": 0.001,
+     "interval": [
+      0.001,
+      0.001
+     ]
+    },
+    "line and wave": {
+     "mean": 0.0,
+     "interval": [
+      0.0,
+      0.0
+     ]
+    },
+    "real step minus the wave": {
+     "mean": 0.913,
+     "interval": [
+      0.907,
+      0.919
+     ]
+    },
+    "line, as long as the real step": {
+     "mean": 0.313,
+     "interval": [
+      0.306,
+      0.32
+     ]
+    },
+    "random": {
+     "mean": 0.89,
+     "interval": [
+      0.886,
+      0.894
+     ]
+    }
    }
   }
  },
@@ -326,12 +497,64 @@
   }
  },
  "aim by place": {
-  "200-280": 665.383,
-  "300-380": 447.943,
-  "400-480": 124.66,
-  "500-580": 118.603,
-  "600-680": 110.69,
-  "700-780": 100.11
+  "200-280": 664.483,
+  "300-380": 449.49,
+  "400-480": 119.093,
+  "500-580": 119.83,
+  "600-680": 111.407,
+  "700-780": 99.393
+ },
+ "other starts": {
+  "300": {
+   "line": -41.993,
+   "wave": 91.003,
+   "jumps with the wave": 0.267
+  },
+  "400": {
+   "line": -4.207,
+   "wave": 28.411,
+   "jumps with the wave": 0.154
+  },
+  "500": {
+   "line": -1.893,
+   "wave": -45.539,
+   "jumps with the wave": 0.0
+  },
+  "600": {
+   "line": 0.182,
+   "wave": -40.571,
+   "jumps with the wave": 0.0
+  }
+ },
+ "other periods": {
+  "270": {
+   "mean": 5.371,
+   "interval": [
+    4.98,
+    5.779
+   ]
+  },
+  "500": {
+   "mean": -46.114,
+   "interval": [
+    -46.676,
+    -45.565
+   ]
+  },
+  "600": {
+   "mean": -40.764,
+   "interval": [
+    -41.402,
+    -40.158
+   ]
+  },
+  "1100": {
+   "mean": -11.873,
+   "interval": [
+    -12.29,
+    -11.526
+   ]
+  }
  },
  "head 4.11": {
   "no edit": {

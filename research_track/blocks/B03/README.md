@@ -1,6 +1,8 @@
 # What survives a change of basis?
 
-A model's states are lists of 768 numbers. We rotate them, project them, fit lines through them and give the lines names. Which of those findings belong to the model, and which belong to the way we looked? In these five weeks you'll ask that about GPT-2 Small. Nobody planted the answers: we found them by looking, and several surprised us.
+GPT-2 reads *The dogs near the old door*. The next word could be *are* or *is*, so it has to remember that there were several dogs. Its state at *door* is a list of 768 numbers, and somewhere in there it says "plural". Is that one of the 768 numbers, or a direction through all of them? Does it stay where it is if the door is a river?
+
+We rotate such states, project them, fit lines through them and give the lines names. Which findings belong to the model, and which to the way we looked? In these five weeks you'll ask that about GPT-2 Small. Nobody planted the answers: we found them by looking, and several surprised us.
 
 | Week | What you'll do |
 |:--|:--|
@@ -40,25 +42,25 @@ Open the matching `W11`–`W15` key in the JSON after you make each prediction. 
 > You should spend up to 10 minutes on this exercise.
 > ```
 
-GPT-2 reads *The library opens at nine*. After six of its twelve blocks, the state at *nine* is a list of 768 numbers, and 654 of them lie between −3 and 3. Coordinate 447 is 32. It's about that large at nearly every word, and it alone holds 18% of the state's squared length.
+GPT-2 reads *The library opens at nine*. After six of its twelve blocks, the state at *nine* is a list of 768 numbers, and 654 of them lie between −3 and 3. Coordinate 447 is 32. It holds 17% of this state's squared length, and 18% over all words together.
 
-[1.2](../../../chapter1_transformer_interp/instructions/pages/02_[1.2]_Intro_to_Mech_Interp.md) says that the residual stream has no **privileged basis**: rotate it, let every reader and writer rotate along, and the model behaves exactly the same. Then why does one axis stand out, and does GPT-2 need it?
+[1.2](../../../chapter1_transformer_interp/instructions/pages/02_[1.2]_Intro_to_Mech_Interp.md) says that its model's residual stream has no **privileged basis**: rotate it, let every reader and writer rotate along, and the model behaves exactly the same. Still, it calls it a safe bet that larger queries and keys have a greater effect. Does that bet hold for GPT-2's largest coordinate?
 
-We'll erase coordinate 447 at every word. For comparison, we'll push every state just as far in a random direction. Then GPT-2 runs its last six blocks. The **damage** is 100 times the KL divergence between the old and the new next-word probabilities, so 0 means that nothing changed.
+We'll erase coordinate 447 at every word. For comparison, we'll push every state just as far in a random direction. Then GPT-2 runs its last six blocks. The **damage** is 100 times the KL divergence between the old and the new next-word probabilities.
 
 **Your move.** Write `matched_edits(states, axis, direction)`.
 
-- `states` is `[text, word, 768]`: the states after six blocks, for the first 32 words of 12 texts. GPT-2 wrote these texts itself.
+- `states` is `[text, word, 768]`: the states after six blocks, for the first 32 words of 12 texts that GPT-2 wrote.
 - `axis` is one coordinate, such as 447.
-- `direction` is `[768]`, for example random numbers. It can have any length.
+- `direction` is `[768]`: random numbers, of any length.
 
-Return two edited copies. In the first, coordinate `axis` is zero. In the second, every state has moved along `direction`, exactly as far as the first edit moved that same state.
+Return two edited copies. In the first, coordinate `axis` is zero. In the second, every state has moved along `direction`, exactly as far as the first edit moved it.
 
-**Make a prediction first:** which edit does more damage, erasing the largest coordinate or the random push? By what factor?
+**Make a prediction first:** which edit does more damage, erasing the largest coordinate or the random push? Then guess how many times more.
 
 <details><summary>Hint</summary>
 
-Subtract `states` from the first copy and take the length over the last dimension. `keepdim=True` leaves you with one distance per word.
+Subtract `states` from the first copy and take the length over the last dimension, with `keepdim=True`.
 
 </details>
 
@@ -70,19 +72,19 @@ python -m research_track.blocks.B03.w11
 
 ![Damage from pushing every state equally far along one direction](figures/W11.png)
 
-Every dot moves the states equally far. Erasing 447 does 0.7 [0.6, 0.8] damage, and a random push does 33.0 [30.0, 36.4]. That's almost 50 times more. The best next word changes for 6% of the words, against 36%. We tried 25 random directions and 25 other coordinates, and none does less than 23. On pieces of course pages, it's 0.7 against 34.2.
+Every dot moves the states equally far. Erasing 447 does 0.7 [0.6, 0.8] damage, and a random push does 33.0 [30.0, 36.4], almost 50 times more. The best next word changes for 6% of the words, against 36%. None of 25 random directions and 25 other coordinates does less than 23. On course pages, it's 0.7 against 34.2. Erasing shortens a state and a random push lengthens it, but that isn't why: doubling 447 costs 2.0, and a random push scaled back to the old length costs 33.9.
 
-**Why is the largest number so harmless?** GPT-2 barely reads it. Every later layer first multiplies each coordinate by a learned **gain**, the last step of LayerNorm. For 447 that's 0.23 times the typical gain. Count the weights behind it, too, and the later layers read 447 only 0.18 times as strongly as a typical coordinate, the weakest of all 768. That's enough to explain the gap: push the states in a random direction but 0.18 times as far, and the damage is 1.0.
+**Why is the largest number so harmless?** Every later layer first multiplies each coordinate by a learned **gain**, the last step of LayerNorm. Gain times the layer's weights is 0.18 of the typical value for 447, the smallest of all 768. The small damage fits: push the states in a random direction but 0.18 times as far, and it's 1.0. LayerNorm also divides by the state's spread, so without 447 every other coordinate gets 11% larger. In the next layer's queries, keys and values, that's a bigger change than the loss of 447 (0.19 against 0.10).
 
-**Large and needed.** Coordinate 64 is the second largest, −28 at nearly every word. Erasing it costs 13.7. Setting it to its average over other texts costs 0.3. So erasing mixes two edits: it removes what differs from word to word, and it moves the state away from where it usually is. For 64, the second does nearly all the damage.
+**Large and needed.** Coordinate 64 is the second largest, −28 at nearly every word. Erasing it costs 13.7. (In the figure it's 31: every dot moves by 447's distance, which carries 64 past zero.) Setting it to its average over other texts costs 0.3. So erasing mixes two edits: it removes what differs between words, and it moves the state away from its usual place. For 64, the second does nearly all the damage.
 
-**What's left of "no privileged basis"?** As a function, the model has none: turn the states, let every reader turn them back, and the predictions stay the same. But training gave its own axes separate gains, and they aren't like any others. After a random rotation, the largest share of the squared length falls from 18% to 0.7%, and no coordinate stands out.
+**What's left of "no privileged basis"?** The model in 1.2 has no LayerNorm. GPT-2 has one, with a gain per coordinate, so its axes aren't interchangeable with rotated ones. After a random rotation, no coordinate stands out: the largest share falls from 18% to 0.7%.
 
-**Careful with cosines.** After 11 blocks, three coordinates (373, 447 and 481) hold 55% of the squared length. The cosine between two different words is 0.66 on average, and without those three it is 0.29. Yet erasing all three costs 6.1, where a random push as far costs 91.4.
+**Careful with cosines.** After 11 blocks, three coordinates (373, 447 and 481) hold 55% of the squared length. Two different words have a cosine of 0.66 on average, and 0.29 without those three.
 
 **One limit.** We don't know why training made 447 so large. After 3, 9 and 11 blocks the picture is the same: erasing it costs at most 0.6, and a random push at least 20. But we never touched the beginning-of-text token, where 447 is 2,917.
 
-Large doesn't mean important. Before you call an edit harmless, compare it with one of the same size.
+Before you call an edit harmless, compare it with one of the same size.
 
 </details>
 
@@ -90,7 +92,7 @@ Large doesn't mean important. Before you call an edit harmless, compare it with 
 
 <details><summary>Help - what should I see?</summary>
 
-447 does. Erasing it still costs 0.7, and erasing a random direction costs 0.2 on average. But a state has very little along a random direction, so that edit moves it by only 2.4, against 34 for 447. Both edits "erase one direction", which sounds fair, and you reach the opposite conclusion.
+447 does. Erasing it still costs 0.7, and erasing a random direction costs 0.2 on average. But a state has very little along a random direction, so that edit moves it by only 2.4, against 34 for 447. Both "erase one direction", but that isn't a fair comparison.
 
 </details>
 
@@ -124,9 +126,9 @@ The orthogonal factors cancel before the output ReLU. The signed permutation als
 > You should spend up to 15 minutes on this exercise.
 > ```
 
-Give GPT-2 the words *The recipe calls* and it continues with *for*, with a chance of 98.5%. In block 10, two MLP neurons fire hard on *calls*. They read nearly the same direction in the state (cosine 0.77). Neuron 1554 makes *for* more likely. What do you expect from the other one, neuron 270?
+This week is about neurons that read the same direction. Do they help each other, or cancel? Give GPT-2 the words *The recipe calls* and it continues with *for*, with a chance of 98.5%. In block 10, two MLP neurons fire hard on *calls*. They read nearly the same direction in the state (cosine 0.77). Neuron 1554 makes *for* more likely. What do you expect from the other one, neuron 270?
 
-A neuron **reads** one direction: its input weights decide which states make it fire. It **writes** another: its output weights are what it adds to the state. In [the toy models of 1.5.4](../../../chapter1_transformer_interp/instructions/pages/34_[1.5.4]_Toy_Models_of_Superposition_&_SAEs.md), two features that never occur together could share a line by pointing opposite ways. We'll look for shared lines in GPT-2.
+A neuron **reads** one direction: its input weights decide which states make it fire. It **writes** another: its output weights are what it adds to the state. In [the toy models of 1.5.4](../../../chapter1_transformer_interp/instructions/pages/34_[1.5.4]_Toy_Models_of_Superposition_&_SAEs.md), two features that never occur together could share a line by pointing opposite ways.
 
 **Your move.** Write `partners(read, bound)`, which pairs up neurons by what they read.
 
@@ -135,7 +137,7 @@ A neuron **reads** one direction: its input weights decide which states make it 
 
 Return a `[pair, 2]` tensor of row numbers, with every pair listed once.
 
-We run your function on blocks 2 to 11 with a bound of 0.7. Then we compare what partners write, and delete some of them. A deleted neuron gives its average output, taken from other texts, at every word (**mean ablation**). The **damage** is 100 times the KL divergence between the old and the new next-word probabilities, on 12 texts that GPT-2 wrote itself.
+We run your function on blocks 2 to 11 with a bound of 0.7. Then we compare what partners write, and delete some. A deleted neuron gives its average output, taken from other texts, at every word (**mean ablation**). The **damage** is 100 times the KL divergence between the old and the new next-word probabilities, on 12 texts that GPT-2 wrote itself.
 
 **Make a prediction first:** There are 106 such pairs. Delete one neuron of each pair, or delete both. Which hurts more?
 
@@ -153,11 +155,11 @@ python -m research_track.blocks.B03.w12
 
 ![What paired neurons read and write, and the damage when they are deleted](figures/W12.png)
 
-Deleting one of each pair does 10.5 [6.5, 15.2] damage. Deleting both does 3.7 [2.8, 4.5], although twice as many neurons are gone. And 106 neurons that form complete pairs cost 1.8.
+Deleting one of each pair does 10.5 [6.5, 15.2] damage. Deleting both does 3.7 [2.8, 4.5], although twice as many neurons are gone (212 of 30,720). And 106 neurons that form complete pairs cost 1.8.
 
-The left panel shows why. Neurons that read the same direction mostly write *opposite* ones. The cosine of what partners write is −0.61 on average, and it's below −0.3 for 91 of the 106 pairs. Add the two up, and 55% of what partners write cancels.
+The left panel suggests why. Neurons that read the same direction mostly write *opposite* ones. The cosine of what partners write is −0.61 on average, and it's below −0.3 for 91 of the 106 pairs. Add partners' writes up, and 55% of the variance from word to word is gone.
 
-At *calls*, neuron 1554 writes 69 towards *for*, and its partner writes 62 against it.
+At *calls*, the writes of 1554 and 270 have lengths 69 and 62 and cosine −0.86. Straight to the output, the first raises the score of *for* by 8.0 over the average word, and the second lowers it by 6.7.
 
 | Block 10 | Chance of *for* |
 |:--|--:|
@@ -170,11 +172,11 @@ Delete 1554 alone and you'd call it essential. Delete both and you'd call them u
 
 **Would any neurons do this?** No. We swapped every partner for an unrelated neuron of the same block that writes about as much. The three bars become 1.6, 1.6 and 3.3, so twice the deletions do twice the damage. A few partners write so much that no other neuron comes close. Keep only the 78 pairs with a match within 10%, and it's still 6.0 for one of each pair against 1.7 for both. And if we shuffle the weights, no partners are left, even with a bound of 0.5.
 
-**Now the opposite readers.** They tend to write opposite directions, too (cosine −0.40, 266 pairs), but they rarely fire together: on 0.6% of the words, where chance would give 3.6%. So they can share a line without getting in each other's way. And because GELU(x) − GELU(−x) = x, an exactly opposite pair would pass one signed number straight through the MLP. Real pairs are partway there: for the 26 that are most clearly opposite, a straight line explains 54% of what the pair writes, and 23% for one neuron alone.
+**Now the opposite readers.** They tend to write opposite directions, too (cosine −0.40, 266 pairs), but they rarely fire together: on 0.6% of the words, where chance would give 3.6%. So they can share a line without getting in each other's way. And because GELU(x) − GELU(−x) = x, an exactly opposite pair would pass one signed number straight through the MLP.
 
-**What we left out.** We skipped blocks 0 and 1 after seeing that partners in block 1 hardly write opposite directions (−0.14). With both blocks back, it's 17.9 against 8.9, for one of each pair and for both. Without the ten pairs that write most, it's 6.4 against 1.9. On pieces of course pages, it's 8.2 against 3.7.
+**What we left out.** We skipped blocks 0 and 1 after seeing that partners in block 1 hardly write opposite directions (−0.14). With both blocks back, it's 17.9 for one of each pair against 8.9 for both. Without the ten pairs that write most, it's 6.4 against 1.9. On course pages, it's 8.2 against 3.7.
 
-We don't know why training leaves neurons that cancel. Here's a place to start: suppose two neurons read the same direction, but one needs a stronger signal to fire. What does GELU(x) − GELU(x − 1) look like?
+We don't know why training leaves neurons that cancel. To start, suppose two neurons read the same direction, but one needs a stronger signal to fire. What does GELU(x) − GELU(x − 1) look like?
 
 If you delete neurons one at a time to see which ones matter, ask who was holding them back.
 
@@ -184,7 +186,7 @@ If you delete neurons one at a time to see which ones matter, ask who was holdin
 
 <details><summary>Help - what should I see?</summary>
 
-We run it on block 2 only. It finds 3,072 pairs, each neuron with itself, and the cosine of what they write is exactly +1. "Neurons that read the same write the same" is what most people expect, so it's easy to stop here. Two things give it away. Deleting one of each pair and deleting both do exactly the same damage. And the function finds just as many partners in the shuffled weights.
+We run it on block 2 only. It finds 3,072 pairs, each neuron with itself, and the cosine of what they write is exactly +1. "Neurons that read the same write the same" is what most people expect. Two things give it away. Deleting one of each pair and deleting both do exactly the same damage. And the function finds just as many partners in the shuffled weights.
 
 </details>
 
@@ -255,14 +257,14 @@ Run `python -m research_track.blocks.B03.exercise --solution` to check the worke
 
 GPT-2 reads *I saw the dogs*. A **linear probe** adds up the 768 numbers of the last word's state with learned weights and answers a yes-or-no question, for example *is this a living thing?*
 
-Now a question that means nothing. We flip a coin for each of 198 nouns. *Dog* gets tails, *camera* gets heads, and *dogs* always shares the coin of *dog*. A probe that names the right coin must have memorized it.
+Now a question that means nothing. We flip a coin for each of 198 nouns. *Dog* gets heads, *knife* gets tails, and *dogs* always shares the coin of *dog*. A probe that names the right coin must have memorized it.
 
-[0.6](../../../chapter0_fundamentals/instructions/pages/06_[0.6]_How_to_Know_When_an_Interpretability_Result_Is_Fake.md) judges probes with random labels like these. This week is about the rows you test on: which of them count as new? We put every noun, singular and plural, at the end of ten sentences and hold out three different things.
+[0.6](../../../chapter0_fundamentals/instructions/pages/06_[0.6]_How_to_Know_When_an_Interpretability_Result_Is_Fake.md) uses the same kind of random labels in part 3. This week asks which rows count as new. We put every noun, singular and plural, at the end of ten sentences and hold out three different things.
 
 | Held out | What the probe has seen when it meets *dogs* |
 |:--|:--|
 | A sentence | *dogs* and *dog*, in the nine other sentences |
-| A token | *dog*, but never *dogs* |
+| A token | usually *dog*, but never *dogs* |
 | A noun | neither *dogs* nor *dog* |
 
 **Your move.** Write `outside_scores(states, labels, groups, fit)`. It scores every row with a probe that never saw a row of the same group.
@@ -274,7 +276,7 @@ Now a question that means nothing. We flip a coin for each of 198 nouns. *Dog* g
 
 Deal the groups at random into ten folds. For each fold, train on all the other rows and score the fold. Return the scores in the shape and order of `labels`.
 
-**Make a prediction first:** the probe has learned the coin of *dog* and has never seen the token *dogs*. How often will it name the right coin for tokens like that? Guessing gives 50%.
+**Make a prediction first:** hold out tokens. The probe has never seen *dogs*, but it has usually learned the coin of *dog*. Will it beat guessing (50%) on the tokens it never saw? By how much?
 
 <details><summary>Hint</summary>
 
@@ -290,21 +292,21 @@ python -m research_track.blocks.B03.w13
 
 ![What the probe gets right when different things are held out](figures/W13.png)
 
-84% [82–86], for tokens it has never seen and labels that mean nothing. GPT-2 gives *dog* and *dogs* similar states, so a probe that learns one coin has learned the other. (For about one noun in ten, both forms land in the same fold, and there the probe can only guess.)
+83% [81–85], for tokens it has never seen and labels that mean nothing. GPT-2 gives *dog* and *dogs* similar states, so a probe that learns the coin of one usually knows the other. (For about one noun in ten, both forms land in the same fold, and there the probe can only guess.)
 
-Only the last exam exposes the coins. They score 96% on new sentences, 84% on new tokens and 50% on new nouns. The real property, living or not, still gets 99% on new nouns.
+Only the last exam exposes the coins. They score 96% on new sentences, 83% on new tokens and 50% on new nouns. The real property, living or not, still gets 99% on new nouns.
 
-**It isn't the spelling.** We gave one coin to each of 45 pairs such as *car* and *automobile*. Hold out one word of a pair, and the probe names its coin 79% [76–83] of the time.
+**It isn't the spelling.** We gave one coin to each of 45 pairs such as *car* and *automobile*. Hold out tokens again, and the probe names the right coin 76% [71–80] of the time.
 
-**Where does the leak come from?** From training. GPT-2 with random weights gets 50% on new tokens, because nothing tells it that *dog* and *dogs* belong together. It still gets 72% on new sentences, since random numbers are enough to recognize a word.
+**Where does the leak come from?** From training. GPT-2 with random weights gets 50% on new tokens, because nothing tells it that *dog* and *dogs* belong together. It still gets 73% on new sentences, since random numbers are enough to recognize a word.
 
-But the blocks add nothing here. Plain word embeddings, before any block has run, get 83% on new tokens, and 100% for living or not on new nouns. What these two questions need is already in GPT-2's vocabulary.
+Embeddings alone do about as well here. Read before any block has run, they get 83% on new tokens, and 100% for living or not on new nouns.
 
-**With more words the leak shrinks.** We gave coins to 200, 800 and 2,800 words that also exist with an *s*, and read their plain embeddings. New tokens score 82%, 64% and 57%. A probe has only 768 weights, and at 2,800 words it can't even hold the coins it trained on (69%).
+**With more words the leak shrinks.** We gave coins to 200, 800 and 2,800 words that also exist with an *s*, and read their plain embeddings. New tokens score 83%, 64% and 57%. A probe has only 768 weights, and at 2,800 words it can't even hold the coins it trained on (70%).
 
 **One limit.** "New noun" is only as good as the list. Ours has both *gun* and *rifle*, each with its own coin. For a real property such neighbors share the answer, so some of the 99% may come from them.
 
-"Held out" has to mean a new source: here a new noun, elsewhere a new document, speaker or patient. A new row isn't enough, and neither is a new token.
+A new token isn't a new word. Before you call something held out, ask what the probe already knows that gives it away: a singular, a synonym, another spelling.
 
 </details>
 
@@ -366,9 +368,9 @@ Return three numbers for the states away:
 
 1. The accuracy with the **frozen** cutoff, halfway between the average plural score and the average singular score at home.
 2. The accuracy with a **recentred** cutoff, the average of all scores away. This needs no labels.
-3. The **AUC**: how often a random plural scores above a random singular, over all such pairs. This needs no cutoff. ([9.1](../../../chapter9_alignment_interpretability/instructions/pages/01_[9.1]_Refusal_Directions_and_Representation_Engineering.md) builds it, too.)
+3. The **AUC**: how often a random plural scores above a random singular, over all such pairs. A tie counts as half. This needs no cutoff. ([9.1](../../../chapter9_alignment_interpretability/instructions/pages/01_[9.1]_Refusal_Directions_and_Representation_Engineering.md) builds it, too.)
 
-**Make a prediction first:** you fit the probe with *door* and read with *river*. What is its accuracy with the frozen cutoff? And will GPT-2 itself still prefer the right one of *are* and *is*?
+**Make a prediction first:** you fit the probe with *door* and read with *river*. Does the accuracy with the frozen cutoff fall, and how far? And does GPT-2 itself still prefer the right one of *are* and *is*?
 
 <details><summary>Hint</summary>
 
@@ -382,36 +384,27 @@ python -m research_track.blocks.B03.w14
 
 <details><summary>Help - how should I interpret this?</summary>
 
-![Scores of new nouns with eight different last words](figures/W14.png)
+![Probe scores with eight last words, and verbs that switch after a swap](figures/W14.png)
 
-With *river*, the frozen cutoff gets 50%. The probe calls every subject singular, *cats* and *maps* included. Yet the AUC is 1.00: every plural still scores above every singular. Put the cutoff at the average score and you're back at 100%. GPT-2 never got confused. It prefers the right verb for 100% of the words, in all 24 sentences we tried.
+With *river*, the frozen cutoff gets 50%. The probe calls every subject singular, *cats* and *maps* included. Yet the AUC is 1.00: every plural still scores above every singular. Put the cutoff at the average score and you're back at 100%. GPT-2 never got confused. Of *are* and *is*, it prefers the right one for 100% of the words, in all 24 sentences. (Its top word is often another one, such as *front*.)
 
-So the ranking survives. The new last word slides all the scores along together, and the cutoff stays behind.
+So the ranking survives. The new word slides all the scores along together, and the cutoff stays behind.
 
-**Is *river* just unlucky?** A single pair does vary. We dealt the nouns into training and new ones five more times, and *door* to *river* scored anywhere from 50% to 90%. The average is steadier. Fit in each of the eight sentences, read in the other seven, and the frozen cutoff gets 62% [56–68] over the 56 pairs. The five other deals give 64% to 66%. The recentred cutoff gets 99%, and the lowest AUC is 0.98. (The interval is over the sentences we fitted in.)
+**Is *river* just unlucky?** Partly. With five other deals of the nouns, *door* to *river* scored anywhere from 50% to 90%. The average is steadier: fit in one of the eight sentences, read in another, and the frozen cutoff gets 62% [56–68] over the 56 pairs. The five other deals give 64% to 66%. The recentred cutoff gets 99%, and the lowest AUC is 0.98. (The interval is over the sentences we fitted in.)
 
-**Is it only because we read a different word?** Mostly, but not only. In *near the old door* and *near the red door* we read *door* both times, and the frozen cutoff still falls to 83%. After ten blocks this problem is gone (100%), while a new last word still costs something (83%).
+**Is it only because we read another word?** No. Keep *door* and swap its adjective. From *old* to *red* the frozen cutoff still gets 100%, but over all 56 such swaps it gets 83%.
 
-**Would another direction do better?** After six blocks, the best single coordinate gets 54% with an AUC of 0.82. The difference between the plural and the singular average gets 67% with 0.99. Neither keeps its cutoff.
+**Would more sentences help?** Yes. Fit one probe on seven sentences together and read the eighth. After six blocks the frozen cutoff now gets 82%, but *station* and *table* stay at 50%. After ten blocks it goes from 83% to 100%. So about half of the failure after six blocks, and all after ten, came from fitting on one sentence.
 
-**Does the direction change the verb?** Take the last word's state, add the difference between the two averages so that it points to the other number, and let GPT-2 finish. This is **activation steering**, from [1.3.2](../../../chapter1_transformer_interp/instructions/pages/12_[1.3.2]_Function_Vectors_&_Model_Steering.md). All pushes in the table are equally long.
+**Which word does the verb depend on?** Give one word its state from the sentence with the other number, and let GPT-2 finish. This is **activation patching**, from [1.4.1](../../../chapter1_transformer_interp/instructions/pages/21_[1.4.1]_Indirect_Object_Identification.md). The lower panels show how many verbs switch. With *door*, after two blocks only the noun matters (100%), after six it's *near* (48%), after eight *door* itself (84%).
 
-| Push | Verbs that switch after 6 blocks | After 10 blocks |
-|:--|--:|--:|
-| Difference of averages | 0% | 96% [94–97] |
-| The probe's weights | 0% | 34% [26–43] |
-| Towards another last word | 0% | 0% |
-| Random | 0% | 0% |
+Now find *door* after six blocks: 0%. Our probe reads the number there perfectly, yet swapping that state switches no verb. In *The dogs that we saw by the road* no single word gets above 2% after six or eight blocks. By then the number must be spread over several words.
 
-At both depths the probe reads new nouns perfectly in its home sentence. But after six blocks GPT-2 barely reacts. The push moves the gap between the logits of *are* and *is* by only 0.25, against 6.01 after ten. (A random push moves it by 0.02.) Even a push four times as long switches 0% of the verbs. Readable isn't the same as used.
-
-The best reader isn't the best handle either: the probe's own weights switch far fewer verbs than the plain difference. In another sentence, *The dogs that we saw by the road*, the difference switches 0% after six blocks and 83% after ten.
+**Could the last word change the verb that early?** Yes, with the right push. Add the difference between the plural and the singular average, pointed at the other number (**activation steering**, from [1.3.2](../../../chapter1_transformer_interp/instructions/pages/12_[1.3.2]_Function_Vectors_&_Model_Steering.md)). The one found after six blocks switches 0 of 480 verbs over all eight last words, and 3 when we stretch it to the length of the later one. The one found after ten blocks switches 475, even when added after six. A random push as long switches none. So a direction that separates two groups needn't be the one that changes the answer. Try your own push: `w14.push_verbs(length=30, found_after=6, added_after=6)`.
 
 **One limit.** Recentring works here because half of our words are plural. With 3 plurals among 30 words the average sits among the singulars, and accuracy drops to 76%. The AUC stays at 1.00.
 
-We tried sentiment and country-or-city too, and their cutoffs failed in the same way. We chose number because GPT-2's own answer is right for every word.
-
-When a probe fails on new text, look at the ranking before you say that the fact is gone. When it works, say which cutoff you used and where it came from.
+When a probe fails on new text, look at the ranking before you say the fact is gone. When it works, say which cutoff you used and where it came from.
 
 </details>
 
@@ -471,11 +464,11 @@ Which part of the mean would now reflect class prevalence?
 > You should spend up to 15 minutes on this exercise.
 > ```
 
-GPT-2 tells a word where it stands by adding one of 1,024 learned vectors, its **position embedding**. A linear probe reads the place back from the vector. On positions it wasn't fitted on, it's off by 0.6 words on average and 3.2 at most. So there is a straight direction that means "earlier". Do GPT-2's own heads use it?
+GPT-2 tells a word where it stands by adding one of 1,024 learned vectors, its **position embedding**. A linear probe can read the place back. Between the positions it was fitted on, it's off by 0.6 words on average and 3.2 at most. So there is a straight direction that means "earlier". Do GPT-2's own heads use it?
 
-We ask heads 0.3, 0.4 and 0.7, which look at the most recent words. A head first scores every word in the text, and then the causal mask hides the later ones. The mask also hides where these heads point, so we take GPT-2's own scores without the mask and call the middle of that attention the head's **aim**.
+We ask heads 0.3, 0.4 and 0.7, which look at the most recent words. A head scores every place in the text, and then the causal mask hides the later ones. That also hides where these heads point. So we take GPT-2's own scores at all places except the beginning-of-text token and apply the softmax without the mask. The median place under this attention is the head's **aim**.
 
-Here is one word at place 640 of a course page: *Learn essential linear algebra concepts like matrix operations*. Head 0.7 aims 114 words later, at *course, and will also require you*. On average the three heads aim between 104 and 114 words ahead. They end up at the most recent word because it's the closest one the mask leaves them. (We count tokens and call them words.)
+Here is one word at place 640 of a course page: *Learn essential linear algebra concepts like matrix operations*. Head 0.7 aims 114 words later, at *course, and will also require you*. For words 500 to 800, which we edit, the three heads aim 104 to 114 words ahead on average. (Before about place 400, words often aim far beyond that.) With the mask on, the largest attention falls on the asking word itself for 67% of the words, and on one of the last three for 90%. We count tokens and call them words.
 
 **Your move.** Write `line_and_wave(embeddings, here, shift, period)`.
 
@@ -503,19 +496,23 @@ python -m research_track.blocks.B03.w15
 
 ![How far each edit moves the probe and the heads' aim](figures/W15.png)
 
-Each part moves one reader and hardly touches the other. We used 20 texts of random common words and edited 16 words in each.
+Each part moves one reader and hardly touches the other. These are 20 texts of random common words, 16 edited in each.
 
-| Added to the position embedding | Probe moves | Aim moves |
-|:--|--:|--:|
-| Real step | −50 | −46 [−47, −46] |
-| Line | −50 | −1.9 [−2.1, −1.7] |
-| Wave | 0 | −46 [−46, −45] |
-| Line and wave | −50 | −48 [−49, −48] |
-| Random, as long as the real step | −1 | +1.1 [+1.0, +1.2] |
+| Added to the position embedding | Probe moves | Aim moves | On the last ten words, mask on, told 200 earlier |
+|:--|--:|--:|--:|
+| Nothing | 0 | 0 | 97% |
+| Real step | −50 | −46 [−47, −46] | 0% |
+| Line | −50 | −1.9 [−2.1, −1.7] | 80% |
+| Wave | 0 | −46 [−46, −45] | 0% |
+| Line and wave | −50 | −48 [−49, −48] | 0% |
+| Real step minus the wave | −50 | +0.1 [0, +0.2] | 92% |
+| Random, as long as the real step | −1 | +1.1 [+1.0, +1.2] | 90% |
 
-Course pages agree. On 20 pieces of them, the line and the wave move the aim by −1.7 [−1.9, −1.5] and −46 [−47, −45]. With the wave, *operations* aims 63 words later, at *on NumPy and PyTorch*.
+The last column is GPT-2's real attention after a shift of −200. The wave pulls it off the last ten words, and the line mostly doesn't. At −50 this barely shows (93% with the wave), because the aim still lies behind the mask.
 
-Is the line's step just too short? Make it as long as the real step and the probe says −273, but the aim moves by only −9.5. Nor is the line a detail of the code: it explains 25% of how the embeddings vary, and the two together explain 86%.
+Course pages agree: the line and the wave move the aim by −1.7 [−1.9, −1.5] and −46 [−47, −45]. With the wave, *operations* aims 63 words later, at *on NumPy and PyTorch*.
+
+A wave of about half the length, 270, moves the aim by +5, and one of twice the length, 1,100, by −12. (500 does as well as 550.)
 
 **The same words, another vector.** Take the real step "50 words earlier" from another place in the table and add it here:
 
@@ -527,15 +524,15 @@ Is the line's step just too short? Make it as long as the real step and the prob
 | 200 words later | −50 | +7 [+7, +8] |
 | 300 words later | −50 | +44 [+43, +45] |
 
-The probe can't tell these steps apart. For the heads, a step borrowed from 300 words away points the wrong way. A direction can be local.
+The probe can't tell these steps apart. For the heads, a step from 300 words away points the wrong way: "earlier" is a local direction.
 
-**Does GPT-2 notice?** With the mask back on, a shift of −50 barely shows. The attention on the last ten words goes from 97% to 93% with the wave. At −200 it is 0% with the wave and 81% with the line.
+**Start somewhere else.** Run `w15.experiment(line_and_wave, start=300)` to edit words 300 to 600 instead of 500 to 800. Now the wave seems to move the aim by +91. It repeats after 550 positions, and 27% of the aims jump by more than 200 words, to another crest.
 
-**What this doesn't show.** The heads' "earlier" is not one straight direction, but it is linear in the cosine and the sine. These heads also grew up with this curve, so another head might still use a line. The wave repeats after 550 positions, and early words can aim one wave too far: words 200 to 280 aim 665 words ahead. We edit words 500 to 800, by 50, to avoid that.
+**What this doesn't show.** The heads' "earlier" is not one straight direction. But they grew up with this curve. Another head might use a line.
 
-**What didn't work.** We first tried GPT-2's famous previous-token head, 4.11. On course pages it looks one word back with 93% of its attention. Take away the word's position embedding, and it still does so with 92%. We don't know what it reads instead.
+**What didn't work.** We first tried the famous previous-token head, 4.11. On course pages it looks one word back with 93% of its attention. Without the word's position embedding, it still does so with 92%. We don't know what it reads instead.
 
-**The point.** Days and months sit on rings in [11.6](../../../chapter11_representation_geometry/instructions/pages/06_[11.6]_Feature_Manifolds_Days_Months_Space_and_Time.md), and the toy in this section plants a circle. Nobody planted this wave. A perfect probe shows that something can be read. To learn what the model reads, move it and watch the model.
+**The point.** Days and months sit on rings in [11.6](../../../chapter11_representation_geometry/instructions/pages/06_[11.6]_Feature_Manifolds_Days_Months_Space_and_Time.md), and the toy in this section plants a circle. Nobody planted this wave. A good probe shows what can be read. To learn what the model reads, move it and watch.
 
 </details>
 

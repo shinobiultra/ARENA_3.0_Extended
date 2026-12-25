@@ -23,15 +23,16 @@ BIG, NEEDED = 447, 64  # the two largest coordinates after six blocks
 OTHER_DEPTHS = (3, 9, 11)
 LATE, LATE_AXES = 11, (373, 447, 481)  # after 11 blocks, these three are the largest
 WORDS = 32  # words we edit and score in each text
+FEW = 5  # random directions behind each average
 NAMED = {BIG: "447", NEEDED: "64", 373: "373"}
 
 Edits = Callable[[Tensor, int, Tensor], tuple[Tensor, Tensor]]
 
 
 def matched_edits(states: Tensor, axis: int, direction: Tensor) -> tuple[Tensor, Tensor]:
-    """Edit every state in two ways. First, set coordinate `axis` to zero. Second, leave that
-    coordinate alone and move the state along `direction`, exactly as far as the first edit moved it.
-    Return both edited copies.
+    """Edit every state in two ways. First, set coordinate `axis` to zero. Second, start again from
+    the unedited states and move each one along `direction`, exactly as far as the first edit moved
+    it. Return both edited copies.
 
     `states` is [text, word, 768] and `direction` is [768], of any length.
     """
@@ -106,9 +107,19 @@ def towards_zero(axis: int, average: Tensor) -> Tensor:
 
 
 def shares(words: Tensor) -> Tensor:
-    """How much of the squared length each coordinate holds."""
+    """How much of the squared length each coordinate holds, over all words together."""
     energy = words.flatten(0, 1).square().mean(0)
     return energy / energy.sum()
+
+
+def in_model_precision(edits: Edits) -> Edits:
+    """GPT-2 runs in single precision, so we cast edits that come back in another one."""
+
+    def cast(states: Tensor, axis: int, direction: Tensor) -> tuple[Tensor, Tensor]:
+        erased, pushed = edits(states, axis, direction)
+        return erased.to(states.dtype), pushed.to(states.dtype)
+
+    return cast
 
 
 # The experiment, part by part
@@ -168,6 +179,42 @@ def reading(after: int) -> dict[str, Tensor]:
         "gain": typical([gain.abs() for gain, _ in readers]),
         "weights": typical([weights for _, weights in readers]),
         "both": typical([gain.abs() * weights for gain, weights in readers]),
+    }
+
+
+def other_way(panel: Panel, matched_edits: Edits, count: int) -> dict:
+    """Is it the length? Erasing 447 makes a state shorter, and a random push makes it longer.
+
+    So we also double 447, and we scale randomly pushed states back to the length they had.
+    """
+    pairs = [matched_edits(panel.words, BIG, one) for one in random_directions(count)]
+    length = panel.words.norm(dim=-1, keepdim=True)
+    rescaled = (pushed * length / pushed.norm(dim=-1, keepdim=True) for _, pushed in pairs)
+    return {
+        "447 doubled": panel.measure(2 * panel.words - pairs[0][0]),
+        "random push, old length": panel.measure(*rescaled),
+    }
+
+
+def next_layer(panel: Panel, matched_edits: Edits) -> dict:
+    """What erasing 447 changes in the next attention layer's queries, keys and values.
+
+    LayerNorm divides by the state's spread, so the other 767 coordinates change as well. We report
+    root mean squares.
+    """
+    block = core.load()[1].transformer.h[panel.after]
+    erased, _ = matched_edits(panel.words, BIG, random_directions(1)[0])
+    change = block.ln_1(erased) - block.ln_1(panel.words)
+    own = change * F.one_hot(torch.tensor(BIG), core.WIDTH)
+
+    def size(part: Tensor) -> float:
+        return (part @ block.attn.c_attn.weight).square().mean().sqrt().item()
+
+    return {
+        "in total": size(change),
+        "through 447": size(own),
+        "through the others": size(change - own),
+        "the others grow by": (panel.words.std(-1) / erased.std(-1)).mean().item() - 1,
     }
 
 
@@ -250,6 +297,7 @@ def one_state(panel: Panel, tokens: Tensor, row: int = 2, words: int = 5) -> dic
     return {
         "text": tokenizer.decode(tokens[row, 1 : words + 1]),
         "447": state[BIG].item(),
+        "share of 447": (state[BIG].square() / state.square().sum()).item(),
         "64": state[NEEDED].item(),
         "between -3 and 3": int((state.abs() < 3).sum()),
     }
@@ -258,7 +306,7 @@ def one_state(panel: Panel, tokens: Tensor, row: int = 2, words: int = 5) -> dic
 @torch.no_grad()
 def experiment(matched_edits: Edits = matched_edits, count: int = 25) -> dict:
     """Erase the largest coordinate, and push every state as far along other directions."""
-    few = 5  # random directions behind each average
+    matched_edits = in_model_precision(matched_edits)
     result: dict = {"after block": AFTER, "words per text": WORDS, "texts": {}}
     kept = {}
     for name, source in (("GPT-2's own", texts.passages()), ("course pages", texts.course_pages())):
@@ -267,7 +315,7 @@ def experiment(matched_edits: Edits = matched_edits, count: int = 25) -> dict:
         states, aside = forward(tokens, blocks), forward(source.aside, blocks)
         kept[name] = tokens, states, aside
         panel = Panel(states[AFTER], aside[AFTER], AFTER)
-        result["texts"][name] = {"count": len(tokens), **main_edits(panel, matched_edits, few)}
+        result["texts"][name] = {"count": len(tokens), **main_edits(panel, matched_edits, FEW)}
 
     tokens, states, aside = kept["GPT-2's own"]
     panel = Panel(states[AFTER], aside[AFTER], AFTER)
@@ -283,13 +331,9 @@ def experiment(matched_edits: Edits = matched_edits, count: int = 25) -> dict:
         for axis in largest
     }
     result["447 at the beginning-of-text token"] = states[AFTER][0, 0, BIG].item()
-    turn = rotation()
     result["rotation"] = {
         "largest share before": share.max().item(),
-        "largest share after": shares(words @ turn).max().item(),
-        "damage of rotating there and back": abs(
-            panel.measure(panel.words @ turn @ turn.T)["damage"]
-        ),
+        "largest share after": shares(words @ rotation()).max().item(),
     }
     result["pushes"] = pushes(panel, matched_edits, largest, count)
 
@@ -300,9 +344,11 @@ def experiment(matched_edits: Edits = matched_edits, count: int = 25) -> dict:
         "447": {part: values[BIG].item() for part, values in strength.items()},
         "64": {part: values[NEEDED].item() for part, values in strength.items()},
         "random push, shorter by that factor": short_push(
-            panel, matched_edits, strength["both"][BIG].item(), few
+            panel, matched_edits, strength["both"][BIG].item(), FEW
         ),
     }
+    result["length"] = other_way(panel, matched_edits, FEW)
+    result["next attention layer"] = next_layer(panel, matched_edits)
     result["depths"] = {}
     for after in OTHER_DEPTHS:
         here = Panel(states[after], aside[after], after)
@@ -313,7 +359,7 @@ def experiment(matched_edits: Edits = matched_edits, count: int = 25) -> dict:
         }
     late = Panel(states[LATE], aside[LATE], LATE)
     names = texts.passages().aside[:, 1:]
-    result["three coordinates"] = three_coordinates(late, aside[LATE][:, 1:], names, few)
+    result["three coordinates"] = three_coordinates(late, aside[LATE][:, 1:], names, FEW)
     result["one state"] = one_state(panel, tokens)
     result["examples"] = examples(panel, tokens, matched_edits)
     return result
@@ -366,7 +412,6 @@ def summary(result: dict) -> str:
             f"largest share {percent(turned['largest share before'])}, after a random rotation "
             f"{100 * turned['largest share after']:.1f}%"
         ),
-        f"damage of rotating there and back {turned['damage of rotating there and back']:.1f}",
         f"447 at the beginning-of-text token {result['447 at the beginning-of-text token']:,.0f}",
     ]
 
@@ -390,6 +435,20 @@ def summary(result: dict) -> str:
     short = strength["random push, shorter by that factor"]
     lines.append(f"  random push, {strength['447']['both']:.2f} times as far:  {cells(short)}")
 
+    lines += ["", f"{'is it the length?':<34}{head}"]
+    lines += [f"  {label:<32}{cells(row)}" for label, row in result["length"].items()]
+    layer = result["next attention layer"]
+    lines += [
+        "",
+        (
+            f"erasing 447 makes every other coordinate {percent(layer['the others grow by'])} "
+            f"larger after LayerNorm"
+        ),
+        "  change in the next queries, keys and values (root mean square)",
+        "    "
+        + ", ".join(f"{name} {layer[name]:.2f}" for name in layer if name != "the others grow by"),
+    ]
+
     lines += ["", f"{'447 at other depths':<34}{head}"]
     for after, row in result["depths"].items():
         lines.append(f"  {f'after {after} blocks, erased':<32}{cells(row['erased'])}")
@@ -411,8 +470,9 @@ def summary(result: dict) -> str:
     lines += [
         "",
         (
-            f"the state at the last word of {one['text']!r}: 447 is {one['447']:+.0f}, "
-            f"64 is {one['64']:+.0f}, and {one['between -3 and 3']} of 768 are between -3 and 3"
+            f"the state at the last word of {one['text']!r}: 447 is {one['447']:+.0f} "
+            f"({percent(one['share of 447'])} of the squared length), 64 is {one['64']:+.0f}, "
+            f"and {one['between -3 and 3']} of 768 are between -3 and 3"
         ),
     ]
     lines += [
@@ -477,11 +537,16 @@ def draw(result: dict) -> Figure:
 
 
 def check(function: Edits) -> None:
+    """Five made-up coordinates, with one axis and then another."""
+    for axis in (1, 3):
+        check_axis(function, axis)
+
+
+def check_axis(function: Edits, axis: int) -> None:
     generator = torch.Generator().manual_seed(0)
     states = torch.randn(2, 3, 5, generator=generator)
     direction = torch.tensor([3.0, -1.0, 0.5, 2.0, 1.0])
     kept = states.clone(), direction.clone()
-    axis = 1
     answer = function(states, axis, direction)
     assert_close(states, kept[0], msg="Your function changed `states` itself. Clone it first.")
     assert_close(direction, kept[1], msg="Your function changed `direction` itself.")
@@ -490,11 +555,16 @@ def check(function: Edits) -> None:
     )
     erased, pushed = (one.float() for one in answer)
     assert erased.shape == pushed.shape == states.shape, "Both copies keep the shape of `states`."
-    zero = states.clone()
-    zero[..., axis] = 0
+    elsewhere, zero = states.clone(), states.clone()
+    elsewhere[..., 1], zero[..., axis] = 0, 0
+    assert axis == 1 or not torch.allclose(erased, elsewhere), (
+        "Use `axis` as it is given, and don't fix it in the function."
+    )
     assert_close(erased, zero, msg="The first copy should differ only in `axis`, which is zero.")
 
     unit = direction / direction.norm()
+    other = direction.clone()
+    other[axis] = 0
     distance = states[..., axis : axis + 1].abs()
     mistakes = {
         "You removed what each state has along `direction`. That moves it a different distance "
@@ -502,6 +572,8 @@ def check(function: Edits) -> None:
         - (states @ unit)[..., None] * unit,
         "Divide `direction` by its length, or the push gets longer with it.": states
         + distance * direction,
+        "Move along all of `direction`, also in coordinate `axis`.": states
+        + distance * other / other.norm(),
         "Every word has its own distance. Don't average over words.": states
         + distance.mean() * unit,
         "Push the original states, not the ones with the coordinate erased.": zero

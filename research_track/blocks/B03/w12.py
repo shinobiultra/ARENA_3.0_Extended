@@ -252,7 +252,10 @@ def alike(pairs: Tensor, values: Tensor) -> Tensor:
 
 
 def cancelled(pairs: Tensor, inputs: Tensor) -> float:
-    """The share of the two neurons' writing that is gone once you add the two up."""
+    """The share of the variance of what the neurons write that is gone once you add partners up.
+
+    That's the variance from word to word, summed over the 768 coordinates and over all pairs.
+    """
     alone = together = 0.0
     for block, *neurons in pairs.tolist():
         output = fire(inputs[block][:, neurons])
@@ -263,19 +266,6 @@ def cancelled(pairs: Tensor, inputs: Tensor) -> float:
         alone += overlap.trace().item()
         together += overlap.sum().item()
     return 1 - together / alone
-
-
-def straightness(pairs: Tensor, inputs: Tensor) -> dict:
-    """How well a straight line describes a pair that reads and writes opposite directions."""
-    fits = []
-    for block, first, second in pairs.tolist():
-        one, other = inputs[block][:, first], inputs[block][:, second]
-        size = writing(block).norm(dim=1)
-        output = fire(one) * size[first] - fire(other) * size[second]
-        lines = ((one - other) / 2, output), (one, fire(one))
-        fits.append([torch.corrcoef(torch.stack(line))[0, 1].item() ** 2 for line in lines])
-    pair, single = torch.tensor(fits).median(0).values.tolist()
-    return {"pairs": len(pairs), "the pair": pair, "one neuron": single}
 
 
 def favorites(neuron: tuple[int, int], count: int = 4) -> dict:
@@ -294,11 +284,24 @@ def favorites(neuron: tuple[int, int], count: int = 4) -> dict:
     }
 
 
+def effect(written: Tensor, state: Tensor, word: int) -> float:
+    """How far one write moves a word's score, next to the average word, if no later block reads it.
+
+    `state` is the last state. Its spread fixes the scale of the final LayerNorm.
+    """
+    _, model = core.load()
+    vocabulary = model.transformer.wte.weight
+    reader = (vocabulary[word] - vocabulary.mean(0)) * model.transformer.ln_f.weight
+    return ((written - written.mean()) @ reader / state.std(unbiased=False)).item()
+
+
 def one_pair(averages: Tensor) -> dict:
-    """Two neurons and one sentence: how hard each writes, and the next word without them."""
+    """Two neurons and one sentence: what each writes, and the next word without them."""
     block, *neurons = SHOWN
     tokens, word = core.encode([SHOWN_TEXT]), core.token(SHOWN_WORD)
-    output = fire(run(tokens)[1][block, 0, -1, neurons])
+    last, inputs = run(tokens)
+    output = fire(inputs[block, 0, -1, neurons])
+    written = output[:, None] * writing(block)[neurons]
     pair = torch.tensor([[0, 1]])
     chances = {}
     for name, chosen in {
@@ -313,8 +316,8 @@ def one_pair(averages: Tensor) -> dict:
         "read cosine": cosine(reading(block)[neurons], pair).item(),
         "write cosine": cosine(writing(block)[neurons], pair).item(),
         "writes": {
-            str(neuron): (amount * writing(block)[neuron].norm()).item()
-            for neuron, amount in zip(neurons, output, strict=True)
+            str(neuron): {"length": row.norm().item(), "effect": effect(row, last[0, -1], word)}
+            for neuron, row in zip(neurons, written, strict=True)
         },
         "words": {str(neuron): favorites((block, neuron)) for neuron in neurons},
         "chance of the word": chances,
@@ -366,7 +369,6 @@ def experiment(partners: Pairing = partners, blocks: tuple[int, ...] = BLOCKS) -
     lighter = pairs[size.amax(1).argsort(descending=True)[10:]]
     matched = ((other / size - 1).abs() < 0.1).all(1)  # a few write too much to have an equal
     far = points["opposite"][:, 0] < -BOUND
-    lines = far & (points["opposite"][:, 1] < -LOOSE)
     rates = (own.inputs > 0).float().mean(1)
     nulls = [shuffled(reading(block), generator) for block in blocks]
     return {
@@ -411,7 +413,6 @@ def experiment(partners: Pairing = partners, blocks: tuple[int, ...] = BLOCKS) -
             "opposite, below -0.5": firing(opposite, own.inputs),
             "matched on firing rate": firing(alike(opposite, rates), own.inputs),
         },
-        "straight line": straightness(opposite[lines], own.inputs),
         "one pair": one_pair(own.averages),
         "gallery": gallery(texts.passages()),
         "points": {name: rows.tolist() for name, rows in points.items()},
@@ -477,9 +478,10 @@ def summary(result: dict) -> str:
         if "unrelated" not in name:
             count = "".join(f"{row[one]['neurons']:>26}" for one in DELETIONS)
             lines.append(f"  {'  neurons':<36}{count}")
-    lines.append(
-        f"  (damage: 100 x KL divergence, over {result['texts']} texts with {WORDS} words each)"
-    )
+    lines += [
+        f"  (damage: 100 x KL divergence, over {result['texts']} texts with {WORDS} words each)",
+        f"  (blocks {first} to {last} have {(last - first + 1) * NEURONS:,} neurons)",
+    ]
 
     lines += ["", f"{'fire on the same word':<29}{'pairs':>6}{'together':>10}{'by chance':>11}"]
     lines[-1] += f"{'never together':>16}"
@@ -490,17 +492,12 @@ def summary(result: dict) -> str:
             f"{percent(row['by chance'], 1):>11}{row['never together']:>16}"
         )
     words = result["firing"]["opposite, below -0.5"]["words"]
-    straight, gone = result["straight line"], result["cancelled"]
+    gone = result["cancelled"]
     lines += [
         f"  (over {words:,} words)",
         "",
-        "share of the two neurons' writing that cancels",
+        "variance from word to word that is gone once you add the two neurons' writes up",
         *(f"  read {name:<22}{percent(share):>6}" for name, share in gone.items()),
-        (
-            f"a straight line explains {percent(straight['the pair'])} of what an opposite pair "
-            f"writes, and {percent(straight['one neuron'])} for one of its neurons "
-            f"({straight['pairs']} pairs)"
-        ),
     ]
 
     pair, (block, *neurons) = result["one pair"], SHOWN
@@ -514,9 +511,15 @@ def summary(result: dict) -> str:
     for neuron, row in pair["words"].items():
         lines.append(f"  {neuron:<6}raises {quoted(row['raises'])}")
         lines.append(f"  {'':<6}lowers {quoted(row['lowers'])}")
-    amounts = ", ".join(f"{neuron} writes {size:.0f}" for neuron, size in pair["writes"].items())
-    lines.append(f"  at the last word of {SHOWN_TEXT!r}: {amounts}")
-    lines.append(f"  chance that the next word is {SHOWN_WORD.strip()!r}")
+    shown = SHOWN_WORD.strip()
+    lines.append(f"  at the last word of {SHOWN_TEXT!r}")
+    lines += [
+        f"    {neuron:<6}length of the write {row['length']:.0f}, "
+        f"effect on the score of {shown!r} {row['effect']:+.1f}"
+        for neuron, row in pair["writes"].items()
+    ]
+    lines.append("    (straight to the output, next to the average word)")
+    lines.append(f"  chance that the next word is {shown!r}")
     lines += [
         f"    {name:<18}{percent(chance, 1):>7}"
         for name, chance in pair["chance of the word"].items()
@@ -543,6 +546,17 @@ def draw(result: dict) -> Figure:
         axis.scatter(*points.T, s=13, color=color, alpha=0.4, linewidths=0)
     axis.axhline(0, color=core.GRID, linewidth=1, zorder=0)
     axis.axvline(0, color=core.GRID, linewidth=1, zorder=0)
+    axis.plot([BOUND, BOUND], [-1.1, 0.98], color=core.INK, linewidth=0.9)
+    axis.annotate(
+        f"above {BOUND}:\ndeleted",
+        (BOUND, -0.99),
+        (-5, 0),
+        textcoords="offset points",
+        ha="right",
+        va="center",
+        fontsize=9,
+        color=core.INK,
+    )
     notes = (
         (0.75, 1.12, "read the same", core.BLUE),
         (-0.75, 1.12, "read opposite", core.AQUA),
@@ -592,14 +606,19 @@ def draw(result: dict) -> Figure:
 
 def as_pairs(answer: Tensor) -> list[tuple[int, int]]:
     rows = torch.as_tensor(answer)
+    if not rows.numel():
+        return []
     assert rows.ndim == 2 and rows.shape[1] == 2, (
         "Return one row per pair, with two neuron numbers."
+    )
+    assert not rows.is_floating_point() and rows.dtype != torch.bool, (
+        "Neuron numbers count rows, so return integers."
     )
     return [(int(one), int(other)) for one, other in rows.tolist()]
 
 
 def check(function: Pairing) -> None:
-    """Eight neurons by hand, then a larger random set."""
+    """Eight neurons by hand, two whose cosine is exactly 0.5, then a larger random set."""
     angles = torch.tensor([10.0, 100.0, 125.0, 14.0, 230.0, 90.0, 320.0, 276.0]).deg2rad()
     lengths = torch.tensor([0.3, 1.0, 9.0, 4.0, 1.0, 2.0, 1.0, 0.5])
     read = torch.stack([angles.cos(), angles.sin()], dim=1) * lengths[:, None]
@@ -624,6 +643,12 @@ def check(function: Pairing) -> None:
     assert len(pairs) == 2, f"Expected the pairs (0, 3) and (1, 5), and got {sorted(pairs)}."
     looser = {tuple(sorted(pair)) for pair in as_pairs(function(read, 0.7))}
     assert (6, 7) in looser, "Use `bound` as it is given, and don't fix it in the function."
+
+    read = torch.tensor([[2.0, 0, 0, 0], [1, 1, 1, 1]])
+    assert not as_pairs(function(read, 0.5)), (
+        "This pair's cosine is exactly `bound`. Keep only pairs above it."
+    )
+    assert as_pairs(function(read, 0.49)), "This pair's cosine is 0.5, just above `bound`."
 
     read = torch.randn(80, 6, generator=torch.Generator().manual_seed(0))
     expected = {tuple(pair) for pair in partners(read, 0.7).tolist()}

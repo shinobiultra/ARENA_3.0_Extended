@@ -1,7 +1,7 @@
 {
  "training words": 60,
  "new words": 60,
- "GPT-2's verb": {
+ "prefers the right verb": {
   "last word": [
    1.0,
    1.0,
@@ -41,7 +41,7 @@
    "frozen": 1.0,
    "recentred": 1.0,
    "AUC": 1.0,
-   "GPT-2's verb": 1.0,
+   "prefers the right verb": 1.0,
    "plural": [
     1.107,
     1.078,
@@ -112,7 +112,7 @@
    "frozen": 0.5,
    "recentred": 1.0,
    "AUC": 1.0,
-   "GPT-2's verb": 1.0,
+   "prefers the right verb": 1.0,
    "plural": [
     -0.63,
     -0.903,
@@ -183,7 +183,7 @@
    "frozen": 0.5,
    "recentred": 1.0,
    "AUC": 1.0,
-   "GPT-2's verb": 1.0,
+   "prefers the right verb": 1.0,
    "plural": [
     -3.796,
     -3.984,
@@ -254,7 +254,7 @@
    "frozen": 0.5,
    "recentred": 1.0,
    "AUC": 1.0,
-   "GPT-2's verb": 1.0,
+   "prefers the right verb": 1.0,
    "plural": [
     -2.031,
     -2.162,
@@ -325,7 +325,7 @@
    "frozen": 0.5,
    "recentred": 0.95,
    "AUC": 0.99,
-   "GPT-2's verb": 1.0,
+   "prefers the right verb": 1.0,
    "plural": [
     -0.853,
     -2.188,
@@ -396,7 +396,7 @@
    "frozen": 0.967,
    "recentred": 0.983,
    "AUC": 1.0,
-   "GPT-2's verb": 1.0,
+   "prefers the right verb": 1.0,
    "plural": [
     1.196,
     1.082,
@@ -467,7 +467,7 @@
    "frozen": 0.5,
    "recentred": 1.0,
    "AUC": 1.0,
-   "GPT-2's verb": 1.0,
+   "prefers the right verb": 1.0,
    "plural": [
     -1.868,
     -1.909,
@@ -538,7 +538,7 @@
    "frozen": 0.5,
    "recentred": 1.0,
    "AUC": 1.0,
-   "GPT-2's verb": 1.0,
+   "prefers the right verb": 1.0,
    "plural": [
     -2.057,
     -2.323,
@@ -608,253 +608,169 @@
  "transfer": {
   "last word": {
    "6": {
-    "one coordinate": {
-     "same sentence": 0.804,
-     "frozen": 0.538,
-     "interval": [
-      0.509,
-      0.574
-     ],
-     "recentred": 0.75,
-     "AUC": 0.823,
-     "lowest AUC": 0.601,
-     "pairs": 56,
-     "pairs below 60%": 47
+    "same sentence": 1.0,
+    "frozen": 0.615,
+    "interval": [
+     0.555,
+     0.678
+    ],
+    "recentred": 0.993,
+    "AUC": 0.999,
+    "lowest AUC": 0.983,
+    "pairs": 56,
+    "one pair": {
+     "from": "door",
+     "to": "river",
+     "frozen": 0.5
     },
-    "mean difference": {
-     "same sentence": 0.944,
-     "frozen": 0.668,
-     "interval": [
-      0.588,
-      0.74
-     ],
-     "recentred": 0.962,
-     "AUC": 0.991,
-     "lowest AUC": 0.861,
-     "pairs": 56,
-     "pairs below 60%": 26
-    },
-    "linear probe": {
-     "same sentence": 1.0,
-     "frozen": 0.615,
-     "interval": [
-      0.555,
-      0.678
-     ],
-     "recentred": 0.993,
-     "AUC": 0.999,
-     "lowest AUC": 0.983,
-     "pairs": 56,
-     "pairs below 60%": 40
+    "fitted on all the others": {
+     "door": 0.917,
+     "river": 1.0,
+     "church": 1.0,
+     "station": 0.5,
+     "king": 0.883,
+     "table": 0.5,
+     "garden": 1.0,
+     "hotel": 0.733
     }
    },
    "10": {
-    "one coordinate": {
-     "same sentence": 0.99,
-     "frozen": 0.6,
-     "interval": [
-      0.55,
-      0.652
-     ],
-     "recentred": 0.953,
-     "AUC": 0.985,
-     "lowest AUC": 0.849,
-     "pairs": 56,
-     "pairs below 60%": 39
+    "same sentence": 1.0,
+    "frozen": 0.834,
+    "interval": [
+     0.738,
+     0.926
+    ],
+    "recentred": 1.0,
+    "AUC": 1.0,
+    "lowest AUC": 1.0,
+    "pairs": 56,
+    "one pair": {
+     "from": "door",
+     "to": "river",
+     "frozen": 1.0
     },
-    "mean difference": {
-     "same sentence": 0.992,
-     "frozen": 0.951,
-     "interval": [
-      0.883,
-      0.999
-     ],
-     "recentred": 0.999,
-     "AUC": 1.0,
-     "lowest AUC": 1.0,
-     "pairs": 56,
-     "pairs below 60%": 2
-    },
-    "linear probe": {
-     "same sentence": 1.0,
-     "frozen": 0.834,
-     "interval": [
-      0.738,
-      0.926
-     ],
-     "recentred": 1.0,
-     "AUC": 1.0,
-     "lowest AUC": 1.0,
-     "pairs": 56,
-     "pairs below 60%": 13
+    "fitted on all the others": {
+     "door": 1.0,
+     "river": 1.0,
+     "church": 1.0,
+     "station": 1.0,
+     "king": 1.0,
+     "table": 1.0,
+     "garden": 1.0,
+     "hotel": 1.0
     }
    }
   },
   "word before it": {
    "6": {
-    "one coordinate": {
-     "same sentence": 0.829,
-     "frozen": 0.586,
-     "interval": [
-      0.524,
-      0.658
-     ],
-     "recentred": 0.781,
-     "AUC": 0.857,
-     "lowest AUC": 0.658,
-     "pairs": 56,
-     "pairs below 60%": 38
+    "same sentence": 1.0,
+    "frozen": 0.834,
+    "interval": [
+     0.727,
+     0.927
+    ],
+    "recentred": 0.997,
+    "AUC": 1.0,
+    "lowest AUC": 0.999,
+    "pairs": 56,
+    "one pair": {
+     "from": "old",
+     "to": "red",
+     "frozen": 1.0
     },
-    "mean difference": {
-     "same sentence": 0.923,
-     "frozen": 0.743,
-     "interval": [
-      0.68,
-      0.788
-     ],
-     "recentred": 0.924,
-     "AUC": 0.969,
-     "lowest AUC": 0.916,
-     "pairs": 56,
-     "pairs below 60%": 13
-    },
-    "linear probe": {
-     "same sentence": 1.0,
-     "frozen": 0.834,
-     "interval": [
-      0.727,
-      0.927
-     ],
-     "recentred": 0.997,
-     "AUC": 1.0,
-     "lowest AUC": 0.999,
-     "pairs": 56,
-     "pairs below 60%": 13
+    "fitted on all the others": {
+     "old": 0.983,
+     "red": 0.983,
+     "big": 1.0,
+     "broken": 1.0,
+     "other": 0.95,
+     "new": 0.9,
+     "open": 1.0,
+     "second": 0.833
     }
    },
    "10": {
-    "one coordinate": {
-     "same sentence": 1.0,
-     "frozen": 0.794,
-     "interval": [
-      0.713,
-      0.868
-     ],
-     "recentred": 0.998,
-     "AUC": 1.0,
-     "lowest AUC": 1.0,
-     "pairs": 56,
-     "pairs below 60%": 12
+    "same sentence": 1.0,
+    "frozen": 1.0,
+    "interval": [
+     0.999,
+     1.0
+    ],
+    "recentred": 1.0,
+    "AUC": 1.0,
+    "lowest AUC": 1.0,
+    "pairs": 56,
+    "one pair": {
+     "from": "old",
+     "to": "red",
+     "frozen": 1.0
     },
-    "mean difference": {
-     "same sentence": 1.0,
-     "frozen": 1.0,
-     "interval": [
-      1.0,
-      1.0
-     ],
-     "recentred": 1.0,
-     "AUC": 1.0,
-     "lowest AUC": 1.0,
-     "pairs": 56,
-     "pairs below 60%": 0
-    },
-    "linear probe": {
-     "same sentence": 1.0,
-     "frozen": 1.0,
-     "interval": [
-      0.999,
-      1.0
-     ],
-     "recentred": 1.0,
-     "AUC": 1.0,
-     "lowest AUC": 1.0,
-     "pairs": 56,
-     "pairs below 60%": 0
+    "fitted on all the others": {
+     "old": 1.0,
+     "red": 1.0,
+     "big": 1.0,
+     "broken": 1.0,
+     "other": 1.0,
+     "new": 1.0,
+     "open": 1.0,
+     "second": 1.0
     }
    }
   },
   "last word, other sentence": {
    "6": {
-    "one coordinate": {
-     "same sentence": 0.829,
-     "frozen": 0.524,
-     "interval": [
-      0.507,
-      0.543
-     ],
-     "recentred": 0.74,
-     "AUC": 0.807,
-     "lowest AUC": 0.557,
-     "pairs": 56,
-     "pairs below 60%": 51
+    "same sentence": 0.998,
+    "frozen": 0.67,
+    "interval": [
+     0.613,
+     0.74
+    ],
+    "recentred": 0.991,
+    "AUC": 0.999,
+    "lowest AUC": 0.987,
+    "pairs": 56,
+    "one pair": {
+     "from": "road",
+     "to": "car",
+     "frozen": 0.517
     },
-    "mean difference": {
-     "same sentence": 0.933,
-     "frozen": 0.68,
-     "interval": [
-      0.627,
-      0.731
-     ],
-     "recentred": 0.964,
-     "AUC": 0.992,
-     "lowest AUC": 0.921,
-     "pairs": 56,
-     "pairs below 60%": 26
-    },
-    "linear probe": {
-     "same sentence": 0.998,
-     "frozen": 0.67,
-     "interval": [
-      0.613,
-      0.74
-     ],
-     "recentred": 0.991,
-     "AUC": 0.999,
-     "lowest AUC": 0.987,
-     "pairs": 56,
-     "pairs below 60%": 34
+    "fitted on all the others": {
+     "road": 0.55,
+     "car": 1.0,
+     "tree": 0.85,
+     "teacher": 0.617,
+     "window": 0.967,
+     "beach": 0.85,
+     "fire": 1.0,
+     "school": 0.517
     }
    },
    "10": {
-    "one coordinate": {
-     "same sentence": 0.969,
-     "frozen": 0.598,
-     "interval": [
-      0.554,
-      0.645
-     ],
-     "recentred": 0.94,
-     "AUC": 0.972,
-     "lowest AUC": 0.853,
-     "pairs": 56,
-     "pairs below 60%": 38
+    "same sentence": 1.0,
+    "frozen": 0.789,
+    "interval": [
+     0.704,
+     0.865
+    ],
+    "recentred": 0.999,
+    "AUC": 1.0,
+    "lowest AUC": 1.0,
+    "pairs": 56,
+    "one pair": {
+     "from": "road",
+     "to": "car",
+     "frozen": 0.517
     },
-    "mean difference": {
-     "same sentence": 0.992,
-     "frozen": 0.852,
-     "interval": [
-      0.74,
-      0.957
-     ],
-     "recentred": 0.993,
-     "AUC": 1.0,
-     "lowest AUC": 0.978,
-     "pairs": 56,
-     "pairs below 60%": 12
-    },
-    "linear probe": {
-     "same sentence": 1.0,
-     "frozen": 0.789,
-     "interval": [
-      0.704,
-      0.865
-     ],
-     "recentred": 0.999,
-     "AUC": 1.0,
-     "lowest AUC": 1.0,
-     "pairs": 56,
-     "pairs below 60%": 16
+    "fitted on all the others": {
+     "road": 0.983,
+     "car": 0.983,
+     "tree": 0.983,
+     "teacher": 1.0,
+     "window": 1.0,
+     "beach": 1.0,
+     "fire": 0.95,
+     "school": 1.0
     }
    }
   }
@@ -883,180 +799,234 @@
   "recentred": 0.764,
   "AUC": 0.999
  },
- "steering": {
-  "last word": {
-   "6": {
-    "fact": {
-     "switched": 0.0,
-     "interval": [
-      0.0,
-      0.0
-     ],
-     "logits": 0.25
-    },
-    "fact, 4 times as long": {
-     "switched": 0.002,
-     "interval": [
-      0.0,
-      0.006
-     ],
-     "logits": 1.504
-    },
-    "probe": {
-     "switched": 0.0,
-     "interval": [
-      0.0,
-      0.0
-     ],
-     "logits": 0.285
-    },
-    "other last word": {
-     "switched": 0.0,
-     "interval": [
-      0.0,
-      0.0
-     ],
-     "logits": 0.04
-    },
-    "random": {
-     "switched": 0.0,
-     "interval": [
-      0.0,
-      0.0
-     ],
-     "logits": 0.016
-    }
-   },
-   "10": {
-    "fact": {
-     "switched": 0.956,
-     "interval": [
-      0.938,
-      0.973
-     ],
-     "logits": 6.01
-    },
-    "fact, 4 times as long": {
-     "switched": 1.0,
-     "interval": [
-      1.0,
-      1.0
-     ],
-     "logits": 12.935
-    },
-    "probe": {
-     "switched": 0.342,
-     "interval": [
-      0.26,
-      0.427
-     ],
-     "logits": 3.118
-    },
-    "other last word": {
-     "switched": 0.0,
-     "interval": [
-      0.0,
-      0.0
-     ],
-     "logits": 0.067
-    },
-    "random": {
-     "switched": 0.0,
-     "interval": [
-      0.0,
-      0.0
-     ],
-     "logits": 0.09
-    }
+ "swaps": [
+  {
+   "words": [
+    "The",
+    "[noun]",
+    "near",
+    "the",
+    "old",
+    "door"
+   ],
+   "switched": {
+    "2": [
+     0.0,
+     1.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0
+    ],
+    "4": [
+     0.0,
+     0.942,
+     0.033,
+     0.0,
+     0.0,
+     0.0
+    ],
+    "6": [
+     0.0,
+     0.008,
+     0.483,
+     0.0,
+     0.0,
+     0.0
+    ],
+    "8": [
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.842
+    ],
+    "10": [
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
    }
   },
-  "last word, other sentence": {
-   "6": {
-    "fact": {
-     "switched": 0.0,
-     "interval": [
-      0.0,
-      0.0
-     ],
-     "logits": 0.278
-    },
-    "fact, 4 times as long": {
-     "switched": 0.0,
-     "interval": [
-      0.0,
-      0.0
-     ],
-     "logits": 1.508
-    },
-    "probe": {
-     "switched": 0.0,
-     "interval": [
-      0.0,
-      0.0
-     ],
-     "logits": 0.305
-    },
-    "other last word": {
-     "switched": 0.0,
-     "interval": [
-      0.0,
-      0.0
-     ],
-     "logits": 0.022
-    },
-    "random": {
-     "switched": 0.0,
-     "interval": [
-      0.0,
-      0.0
-     ],
-     "logits": 0.015
-    }
-   },
-   "10": {
-    "fact": {
-     "switched": 0.831,
-     "interval": [
-      0.777,
-      0.883
-     ],
-     "logits": 4.078
-    },
-    "fact, 4 times as long": {
-     "switched": 1.0,
-     "interval": [
-      1.0,
-      1.0
-     ],
-     "logits": 10.67
-    },
-    "probe": {
-     "switched": 0.323,
-     "interval": [
-      0.275,
-      0.379
-     ],
-     "logits": 3.024
-    },
-    "other last word": {
-     "switched": 0.0,
-     "interval": [
-      0.0,
-      0.0
-     ],
-     "logits": 0.042
-    },
-    "random": {
-     "switched": 0.0,
-     "interval": [
-      0.0,
-      0.0
-     ],
-     "logits": 0.099
-    }
+  {
+   "words": [
+    "The",
+    "[noun]",
+    "that",
+    "we",
+    "saw",
+    "by",
+    "the",
+    "road"
+   ],
+   "switched": {
+    "2": [
+     0.0,
+     1.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0
+    ],
+    "4": [
+     0.0,
+     0.9,
+     0.008,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0
+    ],
+    "6": [
+     0.0,
+     0.0,
+     0.017,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0
+    ],
+    "8": [
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.008
+    ],
+    "10": [
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.817
+    ]
    }
   }
- },
+ ],
+ "pushes": [
+  {
+   "direction": "plural minus singular",
+   "found after": 6,
+   "length of": 6,
+   "added after": 6,
+   "length": 3.911,
+   "switched": 0,
+   "of": 480
+  },
+  {
+   "direction": "plural minus singular",
+   "found after": 6,
+   "length of": 6,
+   "added after": 10,
+   "length": 3.911,
+   "switched": 0,
+   "of": 480
+  },
+  {
+   "direction": "plural minus singular",
+   "found after": 6,
+   "length of": 10,
+   "added after": 6,
+   "length": 16.712,
+   "switched": 3,
+   "of": 480
+  },
+  {
+   "direction": "plural minus singular",
+   "found after": 6,
+   "length of": 10,
+   "added after": 10,
+   "length": 16.712,
+   "switched": 0,
+   "of": 480
+  },
+  {
+   "direction": "plural minus singular",
+   "found after": 10,
+   "length of": 6,
+   "added after": 6,
+   "length": 3.911,
+   "switched": 3,
+   "of": 480
+  },
+  {
+   "direction": "plural minus singular",
+   "found after": 10,
+   "length of": 6,
+   "added after": 10,
+   "length": 3.911,
+   "switched": 4,
+   "of": 480
+  },
+  {
+   "direction": "plural minus singular",
+   "found after": 10,
+   "length of": 10,
+   "added after": 6,
+   "length": 16.712,
+   "switched": 475,
+   "of": 480
+  },
+  {
+   "direction": "plural minus singular",
+   "found after": 10,
+   "length of": 10,
+   "added after": 10,
+   "length": 16.712,
+   "switched": 459,
+   "of": 480
+  },
+  {
+   "direction": "towards another last word",
+   "found after": 10,
+   "length of": 10,
+   "added after": 6,
+   "length": 16.712,
+   "switched": 0,
+   "of": 480
+  },
+  {
+   "direction": "towards another last word",
+   "found after": 10,
+   "length of": 10,
+   "added after": 10,
+   "length": 16.712,
+   "switched": 0,
+   "of": 480
+  },
+  {
+   "direction": "random",
+   "found after": 10,
+   "length of": 10,
+   "added after": 6,
+   "length": 16.712,
+   "switched": 0,
+   "of": 480
+  },
+  {
+   "direction": "random",
+   "found after": 10,
+   "length of": 10,
+   "added after": 10,
+   "length": 16.712,
+   "switched": 0,
+   "of": 480
+  }
+ ],
  "examples": [
   {
    "text": "The cats near the old river",
