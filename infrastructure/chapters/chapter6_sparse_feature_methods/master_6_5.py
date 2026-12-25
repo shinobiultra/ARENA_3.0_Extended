@@ -2256,7 +2256,8 @@ difference, first for the two identical models and then for the real pair:
 # ! FILTERS: []
 # ! TAGS: []
 
-STRENGTHS, INJECT_RATE, SEEDS = (0.1, 0.125, 0.15, 0.2), 0.1, (0, 1, 2)
+STRENGTHS = {"two identical models": (0.1, 0.125, 0.15, 0.2), "base vs chat": (0.1, 0.125, 0.2)}
+INJECT_RATE, SEEDS = 0.1, (0, 1, 2)
 
 if MAIN:
     if RUN_REAL:
@@ -2266,7 +2267,7 @@ if MAIN:
         points = []
         began = time.time()
         for setting, (setting_train, setting_heldout) in settings.items():
-            for strength in STRENGTHS:
+            for strength in STRENGTHS[setting]:
                 for seed in SEEDS:
                     train = lambda a, b, seed=seed: train_real("l1", a, b, seed=seed)  # noqa: E731
                     point = calibration_point(
@@ -2844,8 +2845,8 @@ tracked it best had a held-out correlation of FILL_L3 and a decoder-norm ratio o
 **This question changes.** You plant it at strength 0.1 on 40% of tokens instead of 10%.
 
 ```diff
-- STRENGTHS, INJECT_RATE = (0.1, 0.125, 0.15, 0.2), 0.1
-+ STRENGTHS, INJECT_RATE = (0.1,), 0.4
+- calibration_point(x_same_train, x_same_heldout, planted_direction, 0.1 * typical_norm, rate=0.1, train=train)
++ calibration_point(x_same_train, x_same_heldout, planted_direction, 0.1 * typical_norm, rate=0.4, train=train)
 ```
 
 The **held-out correlation** of the latent that tracks the planted feature (chosen on training tokens) is in:
@@ -2880,8 +2881,8 @@ had a held-out correlation of FILL_L5 and a decoder-norm ratio of FILL_L5R.
 **This question changes.** You plant it at strength 0.2 on 1% of tokens.
 
 ```diff
-- STRENGTHS, INJECT_RATE = (0.1, 0.125, 0.15, 0.2), 0.1
-+ STRENGTHS, INJECT_RATE = (0.2,), 0.01
+- calibration_point(x_same_train, x_same_heldout, planted_direction, 0.2 * typical_norm, rate=0.1, train=train)
++ calibration_point(x_same_train, x_same_heldout, planted_direction, 0.2 * typical_norm, rate=0.01, train=train)
 ```
 
 The decoder-norm ratio of the latent that tracks the planted feature (chosen on training tokens) is in:
@@ -3105,16 +3106,15 @@ if MAIN:
     assert letter(q1_run["ratio of the topic latent"], EDGES_Q1) == quiz.questions["Q1"].key, "Q1 key has drifted"
     assert letter(q2_run["auc"], EDGES_Q2) == quiz.questions["Q2"].key, "Q2 key has drifted"
     if RUN_REAL:
-        q3_runs = [planted_run(0.1, 0.4, seed=s) for s in (0, 1)]
+        q3_run = planted_run(0.1, 0.4)
         q4_run = top_direction_run(x_real_train, x_real_heldout, 0.2, 0.4)
-        q5_runs = [planted_run(0.2, 0.01, seed=s) for s in (0, 1)]
-        for name, planted_runs in [("Q3: strength 0.1 on 40% of tokens", q3_runs), ("Q5: strength 0.2 on 1% of tokens", q5_runs)]:
-            for seed, run in enumerate(planted_runs):
-                print(f"{name}, seed {seed}: correlation {run['best latent']:.3f}, ratio {run['ratio']:.3f}")
+        q5_run = planted_run(0.2, 0.01)
+        for name, run in [("Q3: strength 0.1 on 40% of tokens", q3_run), ("Q5: strength 0.2 on 1% of tokens", q5_run)]:
+            print(f"{name}: correlation {run['best latent']:.3f}, ratio {run['ratio']:.3f}")
         print(f"Q4: held-out correlation of the top difference direction {q4_run:.3f}")
-        assert letter(q3_runs[0]["best latent"], EDGES_Q3) == quiz.questions["Q3"].key, "Q3 key has drifted"
+        assert letter(q3_run["best latent"], EDGES_Q3) == quiz.questions["Q3"].key, "Q3 key has drifted"
         assert letter(q4_run, EDGES_Q4) == quiz.questions["Q4"].key, "Q4 key has drifted"
-        assert letter(q5_runs[0]["ratio"], EDGES_Q5) == quiz.questions["Q5"].key, "Q5 key has drifted"
+        assert letter(q5_run["ratio"], EDGES_Q5) == quiz.questions["Q5"].key, "Q5 key has drifted"
         print("The written key matches these runs.")
 
         fig, (ax_q2, ax_planted) = plt.subplots(1, 2, figsize=(12, 4.2), constrained_layout=True)
@@ -3124,12 +3124,10 @@ if MAIN:
         ax_q2.set(ylabel="held-out AUC for the behaviour label", ylim=(0.4, 1), title="Q2: what predicts the label at noise 1.0")
         lesson = points[points["setting"] == "two identical models"]
         ax_planted.plot(INJECT_RATE * lesson["strength"] ** 2, lesson["best latent"], "o", color="#2a6f97", alpha=0.6, label="lesson, 10% of tokens")
-        for name, planted_runs, rate, strength, marker, colour in [
-            ("Q3: strength 0.1 on 40%", q3_runs, 0.4, 0.1, "s", "#e0a458"), ("Q5: strength 0.2 on 1%", q5_runs, 0.01, 0.2, "D", "#c1666b")
+        for name, run, rate, strength, marker, colour in [
+            ("Q3: strength 0.1 on 40%", q3_run, 0.4, 0.1, "s", "#e0a458"), ("Q5: strength 0.2 on 1%", q5_run, 0.01, 0.2, "D", "#c1666b")
         ]:
-            ax_planted.plot(
-                [rate * strength**2] * 2, [run["best latent"] for run in planted_runs], marker, color=colour, ms=9, alpha=0.7, label=name
-            )
+            ax_planted.plot([rate * strength**2], [run["best latent"]], marker, color=colour, ms=9, label=name)
         ax_planted.set(
             xscale="log",
             xlabel="rate x strength$^2$ (how much of the activations' energy the feature carries)",
