@@ -1,0 +1,376 @@
+{
+ "edited words per text": 16,
+ "probe error on held-out positions": {
+  "mean": 0.649,
+  "largest": 3.153
+ },
+ "period": 550,
+ "explained on held-out positions": {
+  "line": 0.249,
+  "line and wave": 0.856
+ },
+ "texts": {
+  "random words": {
+   "texts": 20,
+   "aim of each head": {
+    "0.3": 108.875,
+    "0.4": 104.181,
+    "0.7": 113.503
+   },
+   "share on later words": 1.0,
+   "edits": {
+    "real step": {
+     "probe": -50.297,
+     "aim": {
+      "mean": -46.392,
+      "interval": [
+       -47.043,
+       -45.736
+      ]
+     },
+     "largest move": 99.0
+    },
+    "line": {
+     "probe": -49.88,
+     "aim": {
+      "mean": -1.893,
+      "interval": [
+       -2.057,
+       -1.746
+      ]
+     },
+     "largest move": 32.0
+    },
+    "wave": {
+     "probe": -0.347,
+     "aim": {
+      "mean": -45.539,
+      "interval": [
+       -46.158,
+       -44.943
+      ]
+     },
+     "largest move": 99.0
+    },
+    "line and wave": {
+     "probe": -50.227,
+     "aim": {
+      "mean": -48.396,
+      "interval": [
+       -48.985,
+       -47.798
+      ]
+     },
+     "largest move": 104.0
+    },
+    "along the probe": {
+     "probe": -50.0,
+     "aim": {
+      "mean": -0.829,
+      "interval": [
+       -0.898,
+       -0.761
+      ]
+     },
+     "largest move": 10.0
+    },
+    "line, as long as the real step": {
+     "probe": -272.573,
+     "aim": {
+      "mean": -9.458,
+      "interval": [
+       -9.951,
+       -9.014
+      ]
+     },
+     "largest move": 79.0
+    },
+    "random": {
+     "probe": -0.929,
+     "aim": {
+      "mean": 1.085,
+      "interval": [
+       0.955,
+       1.218
+      ]
+     },
+     "largest move": 38.0
+    }
+   }
+  },
+  "course pages": {
+   "texts": 20,
+   "aim of each head": {
+    "0.3": 108.262,
+    "0.4": 103.875,
+    "0.7": 113.128
+   },
+   "share on later words": 1.0,
+   "edits": {
+    "real step": {
+     "probe": -50.297,
+     "aim": {
+      "mean": -46.875,
+      "interval": [
+       -47.518,
+       -46.194
+      ]
+     },
+     "largest move": 102.0
+    },
+    "line": {
+     "probe": -49.88,
+     "aim": {
+      "mean": -1.676,
+      "interval": [
+       -1.879,
+       -1.488
+      ]
+     },
+     "largest move": 44.0
+    },
+    "wave": {
+     "probe": -0.347,
+     "aim": {
+      "mean": -46.04,
+      "interval": [
+       -46.694,
+       -45.324
+      ]
+     },
+     "largest move": 102.0
+    },
+    "line and wave": {
+     "probe": -50.227,
+     "aim": {
+      "mean": -48.731,
+      "interval": [
+       -49.371,
+       -48.06
+      ]
+     },
+     "largest move": 102.0
+    },
+    "along the probe": {
+     "probe": -50.0,
+     "aim": {
+      "mean": -0.772,
+      "interval": [
+       -0.87,
+       -0.675
+      ]
+     },
+     "largest move": 13.0
+    },
+    "line, as long as the real step": {
+     "probe": -272.573,
+     "aim": {
+      "mean": -8.883,
+      "interval": [
+       -9.336,
+       -8.427
+      ]
+     },
+     "largest move": 70.0
+    },
+    "random": {
+     "probe": -0.929,
+     "aim": {
+      "mean": 1.241,
+      "interval": [
+       1.14,
+       1.339
+      ]
+     },
+     "largest move": 52.0
+    }
+   }
+  }
+ },
+ "with the mask": {
+  "-50": {
+   "no edit": {
+    "mean": 0.969,
+    "interval": [
+     0.966,
+     0.971
+    ]
+   },
+   "real step": {
+    "mean": 0.924,
+    "interval": [
+     0.92,
+     0.928
+    ]
+   },
+   "line": {
+    "mean": 0.966,
+    "interval": [
+     0.963,
+     0.968
+    ]
+   },
+   "wave": {
+    "mean": 0.929,
+    "interval": [
+     0.925,
+     0.933
+    ]
+   },
+   "line and wave": {
+    "mean": 0.922,
+    "interval": [
+     0.918,
+     0.926
+    ]
+   }
+  },
+  "-200": {
+   "no edit": {
+    "mean": 0.969,
+    "interval": [
+     0.966,
+     0.971
+    ]
+   },
+   "real step": {
+    "mean": 0.0,
+    "interval": [
+     0.0,
+     0.0
+    ]
+   },
+   "line": {
+    "mean": 0.807,
+    "interval": [
+     0.799,
+     0.815
+    ]
+   },
+   "wave": {
+    "mean": 0.001,
+    "interval": [
+     0.001,
+     0.001
+    ]
+   },
+   "line and wave": {
+    "mean": 0.0,
+    "interval": [
+     0.0,
+     0.0
+    ]
+   }
+  }
+ },
+ "borrowed": {
+  "-200": {
+   "probe": -50.283,
+   "aim": {
+    "mean": 51.421,
+    "interval": [
+     50.412,
+     52.475
+    ]
+   }
+  },
+  "-100": {
+   "probe": -50.368,
+   "aim": {
+    "mean": -23.273,
+    "interval": [
+     -25.927,
+     -20.256
+    ]
+   }
+  },
+  "0": {
+   "probe": -50.616,
+   "aim": {
+    "mean": -50.106,
+    "interval": [
+     -51.069,
+     -49.062
+    ]
+   }
+  },
+  "100": {
+   "probe": -50.287,
+   "aim": {
+    "mean": -27.944,
+    "interval": [
+     -28.8,
+     -27.081
+    ]
+   }
+  },
+  "200": {
+   "probe": -50.013,
+   "aim": {
+    "mean": 7.325,
+    "interval": [
+     6.762,
+     7.925
+    ]
+   }
+  },
+  "300": {
+   "probe": -49.791,
+   "aim": {
+    "mean": 44.217,
+    "interval": [
+     43.302,
+     45.077
+    ]
+   }
+  }
+ },
+ "aim by place": {
+  "200-280": 665.383,
+  "300-380": 447.943,
+  "400-480": 124.66,
+  "500-580": 118.603,
+  "600-680": 110.69,
+  "700-780": 100.11
+ },
+ "head 4.11": {
+  "no edit": {
+   "mean": 0.93,
+   "interval": [
+    0.871,
+    0.984
+   ]
+  },
+  "position 50 earlier": {
+   "mean": 0.924,
+   "interval": [
+    0.868,
+    0.976
+   ]
+  },
+  "no position at all": {
+   "mean": 0.917,
+   "interval": [
+    0.869,
+    0.962
+   ]
+  }
+ },
+ "example": {
+  "text up to the word": "Learn essential linear algebra concepts like matrix operations",
+  "head 0.7 aims at": {
+   "no edit": {
+    "words later": 114,
+    "there": "course, and will also require you"
+   },
+   "line": {
+    "words later": 113,
+    "there": "this course, and will also require"
+   },
+   "wave": {
+    "words later": 63,
+    "there": "on NumPy and PyTorch"
+   }
+  }
+ }
+}
