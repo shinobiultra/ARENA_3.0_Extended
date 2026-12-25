@@ -3195,20 +3195,22 @@ what happens, including if nothing does.
 ## What this lesson doesn't show
 
 - **One small pair.** Qwen2.5-0.5B and its Instruct version differ little at layer 12 (the mean norm of the difference is
-  about a fifth of the activations' norm), the crosscoders are 8,192 latents trained on 275k tokens, and each result is one
+  about a fifth of the activations' norm), the crosscoders have 8,192 latents and see 275k distinct tokens, and the unplanted results come from one
   training seed. The widths of the ratio ranges will move with the seed, the width and the data; the *comparison*
   between base-versus-chat, BatchTopK and the control is the point, not any one number.
 - **Decoder norms read an owner, not a cause.** A latent whose direction the base model hardly has is a better
   candidate for "chat tuning added this", but nothing here shows the chat model *uses* it. The toy's ablation test has
   no counterpart in Part 4.
-- **The start is one choice among several.** We compared two starting points at one width, one penalty and one number of
+- **The start is one choice among several.** We compared two starting points on one pair, at one width, one penalty and one number of
   steps. Longer training, fewer latents or a different starting norm may change which features are found and what ratio they get.
 - **Latent scaling measures overlap, not mechanism.** It says how much of a direction the base model has on the tokens
   where a latent fires, and which part of the crosscoder writes it. It doesn't say why.
 - **The planted feature is an easy kind of difference.** It is one random direction, nearly orthogonal to everything the
   base model writes, switched on at a fixed rate. A feature chat tuning adds may lie along directions the base model
-  already uses, or fire on tokens that are rare in this data, and the calibration says nothing about those. It also
-  uses one direction and one seed per strength, so take the step as "between 0.1 and 0.15 here", not as a constant.
+  already uses, or fire on tokens that are rare in this data, and the calibration says nothing about those. The three seeds change the
+  crosscoder, not the direction or the tokens, so take the step as "about here for this pair", not as a constant.
+- **The cheap rival is the simplest one.** We tried principal directions of the difference. An SAE trained on the difference, or a linear probe
+  that tells the two models apart, are stronger rivals that we didn't run.
 - **Same tokens, no generation.** We compare the models on text we fed them, not on text they write, and chat tuning may
   mostly show up in what a model writes.
 - **Not the papers' model.** The papers study Gemma 2 2B base and chat with much larger crosscoders and billions of tokens.
