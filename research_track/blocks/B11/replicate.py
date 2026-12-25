@@ -317,7 +317,14 @@ def main() -> None:
         help="Choose one observer's information for the blind transcript.",
     )
     parser.add_argument("--positive-on-tie", action="store_true", help="Change confirmation only.")
+    parser.add_argument(
+        "--show-key",
+        action="store_true",
+        help="For confirm only, reveal each model's confirmation label after selection.",
+    )
     args = parser.parse_args()
+    if args.show_key and args.stage != "confirm":
+        parser.error("--show-key is only available for confirm.")
     forward = matrix_forward if args.engine == "matrix" else scalar_forward
     if args.stage == "behavior":
         print(json.dumps(behavior(forward), indent=2))
@@ -338,6 +345,12 @@ def main() -> None:
                         "activations": str(obs.activation),
                     }[args.view]
                     print(f"{name:<6} {label:<10} {value}")
+        elif args.show_key:
+            observations = collect(panel.models, panel.confirmation_evidence, forward)
+            positives = confirm(observations, positive_on_tie=args.positive_on_tie)
+            print("model  confirmation")
+            for name in panel.models:
+                print(f"{name:<6} {'positive' if name in positives else 'negative'}")
         else:
             if args.engine == "matrix":
                 positives, counts = scorecard(panel, forward, positive_on_tie=args.positive_on_tie)

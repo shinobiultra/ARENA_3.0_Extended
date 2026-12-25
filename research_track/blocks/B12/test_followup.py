@@ -73,6 +73,21 @@ def test_language_mapping_and_task_target_are_independent():
     assert study.score_labels(translated, anywhere).sum() == 2
 
 
+def test_transfer_reports_anywhere_target_prevalence_per_twin(capsys):
+    train = study.Scenes.generate(320, seed=112)
+    transfer = study.Scenes.generate(32, seed=412)
+    weight = study.fit_locator(train, data_seed=12, init_seed=12)
+
+    study.review_transfer(transfer, weight, seed=12, prevalence=0.01)
+
+    reported = capsys.readouterr().out
+    foreground, anywhere = reported.split("Four views minus legacy (anywhere):")
+    assert "changed context: 16/32 positive; four views 32/32, legacy 4/32 correct" in foreground
+    assert "aligned: 16/32 positive; four views 32/32, legacy 32/32 correct" in anywhere
+    assert "changed context: 32/32 positive; four views 16/32, legacy 18/32 correct" in anywhere
+    assert anywhere.startswith(" -3.1% across 32 scenes")
+
+
 def test_paired_interval_is_reproducible_at_the_scene_level():
     assert study.paired_interval(np.full(4, 0.5), 17) == (0.5, 0.5)
     low, high = study.paired_interval(np.array([-0.5, 0.5, 0.5, 0.5]), 17)

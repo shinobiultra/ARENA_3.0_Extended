@@ -173,11 +173,23 @@ python -m research_track.blocks.B12.followup --week W59 --prevalence 0.01
 | Spanish labels and bilingual scorer | 36/64 | 50/64 |
 
 The language comparison isolates the display vocabulary. The task comparison changes the target on the same
-inputs. Four views beat the legacy labeler by 43.8 percentage points on the foreground task, with a paired
-scene-bootstrap interval from +37.5 to +48.4 points. On the anywhere task the difference is −3.1 points, with an
-interval from −18.8 to +14.1 points. Both a practically useful gain and a meaningful loss remain compatible with
-that second estimate. Collect independent scenes balanced over foreground absence and background-only cups.
-Collecting more translations of the same scenes would leave the independent sample size unchanged.
+inputs, and therefore changes how many positives each twin contains.
+
+| Task | Context | Positives | Four-view correct | Legacy correct |
+|---|---|---:|---:|---:|
+| Foreground | Aligned | 16/32 | 32/32 | 32/32 |
+| Foreground | Changed | 16/32 | 32/32 | 4/32 |
+| Anywhere | Aligned | 16/32 | 32/32 | 32/32 |
+| Anywhere | Changed | 32/32 | 16/32 | 18/32 |
+
+On changed-context twins, the background has a cup whenever the foreground does not. Every such twin is
+positive for the anywhere task. The foreground target has 32/64 positives and the anywhere target has 48/64.
+Four views beat the legacy labeler by 43.8 percentage points on the foreground task, with a paired scene-bootstrap
+interval from +37.5 to +48.4 points. The pooled anywhere difference is −3.1 points, with an interval from −18.8 to
++14.1 points. This contrast comes entirely from all-positive changed-context twins, and says little about
+performance on anywhere negatives. To distinguish task changes from class composition, cross foreground and
+background presence independently, then report each cell and a common class-weighted summary. More
+translations of the same scenes would leave the independent sample size unchanged.
 
 Keeping the foreground conditional rates fixed and changing prevalence to 1% implies about 5.9 true and 464.1
 false cup calls per 1,000 inputs. This is the labeler's precision for saying “cup,” a distinct endpoint from the
@@ -186,8 +198,9 @@ Translating prompts for a real model would require independent fluency and token
 
 </details>
 
-**Exercise.** Write a separate sentence for each isolated change. Then design a joint language-by-task test with
-paired fluent prompts whose foreground and background objects stay fixed. Identify which part of the transfer
+**Exercise.** Write separate sentences for the vocabulary change, the new task and the prevalence calculation.
+Then design a joint language-by-task test with paired fluent prompts whose foreground and background objects
+stay fixed within each translation pair. Identify which part of the transfer
 would still need an independent check even if every translated output passed the bilingual scorer.
 Return to W47's matched-versus-displaced patch and score local relevance separately from scene relevance.
 Use equal label budgets for the representation comparison, and record a timed intervention endpoint separately

@@ -109,6 +109,12 @@ The search needs a large change to flip the hard negative. The weaker context ca
 <details>
 <summary>Check the unit of analysis</summary>
 
+Once both flag sets are recorded, reveal the confirmation label for each model and score only the four preselected IDs.
+
+```bash
+python -m research_track.blocks.B11.replicate confirm --show-key
+```
+
 A single shortcut can make multiple cue attempts succeed on one model. Counting attempts would give that model more credit than a model where one cue succeeds once. With the budget fixed at two switches, compare how many models each strategy finds. To generalize past this panel, hold out new base models and cue families, then estimate uncertainty at the model level.
 
 </details>

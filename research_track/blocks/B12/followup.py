@@ -229,11 +229,20 @@ def review_transfer(test: Scenes, weight: Float, seed: int, prevalence: float) -
         )
     reference = np.broadcast_to((test.local.mean(axis=-1) >= 0)[:, None], proposed.shape)
     for task, target in (("foreground", foreground), ("anywhere", anywhere)):
-        gap = (reference == target).mean(axis=-1) - (proposed == target).mean(axis=-1)
+        reference_correct = reference == target
+        legacy_correct = proposed == target
+        gap = reference_correct.mean(axis=-1) - legacy_correct.mean(axis=-1)
         low, high = paired_interval(gap, seed)
         print(
             f"Four views minus legacy ({task}): {gap.mean():+.1%} across {len(gap)} scenes; 95% paired interval [{low:+.1%}, {high:+.1%}]"
         )
+        for twin, context in enumerate(("aligned", "changed context")):
+            cases = len(target)
+            print(
+                f"  {context}: {target[:, twin].sum()}/{cases} positive;"
+                f" four views {reference_correct[:, twin].sum()}/{cases},"
+                f" legacy {legacy_correct[:, twin].sum()}/{cases} correct"
+            )
     true, false = expected_counts(
         float(proposed[foreground].mean()), float(proposed[~foreground].mean()), prevalence
     )
