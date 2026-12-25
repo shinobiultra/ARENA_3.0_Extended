@@ -224,7 +224,9 @@ These are the vectors at the *input* of the language model, before its first lay
 
 With all caption words, a patch names the object 13 points more often when it lies on the object (95% interval over photos, 8 to 17). The last row is a control. The caption dictionary is a hundred times larger, and the embedding matrix has no row at all for names like "giraffe" that take two tokens. So give both exactly the same words and one vector for each. The captions still win, in each of five random draws (7 to 9 points on the object over elsewhere, against 1.8 for the matrix).
 
-So had you stopped at the embedding matrix, you'd have concluded that image patches hardly say anything in words until layer 24, where that dictionary starts to work too.
+So had you stopped at the embedding matrix, you'd have concluded that image patches hardly say anything in words until layer 24. There that dictionary starts to work too, and with the same words the two can no longer be told apart.
+
+And "elsewhere" isn't one place. Within two patches of the object 12% of the patches name it, further away 5%.
 
 </details>
 
@@ -234,6 +236,8 @@ So had you stopped at the embedding matrix, you'd have concluded that image patc
 <summary>What the misses say</summary>
 
 Of all 1,163 patches on an object, 18% name it, 20% say a colour, 16% say "and", "a" or some other bit of grammar, and 46% say something else. On the computer that COCO calls a "tv" they say "screen", "monitor" and "keyboard", and our score counts all of those as wrong. A square of brown couch may honestly say "brown". That's why you judged eight patches by eye first.
+
+And then there's "ipod". It occurs once in all 4,000 captions, yet it's the nearest word for 160 patches in 45 of the 50 photos. Some vectors lie unusually close to many patches, whatever those show. (Such points are called *hubs*, and you'll meet them wherever you search for nearest neighbours in many dimensions.) A single reading can't tell you whether you've hit one. Comparing patches on the object with patches elsewhere can.
 
 </details>
 
@@ -258,7 +262,7 @@ We only read patches that the hole covers completely.
 
 This is W46 again, inside a model that writes. With exactly equal area hidden, the object-shaped hole says the name 6 points more often than the box (95% interval 4 to 9). (Two of the 50 photos don't have enough background left for that, so this uses 48.) So the outline seems to leak here too, or something that lies right beside it, because the box hides that as well.
 
-The last three rows show something else. They use the 21 photos with room for the whole box in the background. Paint the box or the object-shaped hole there and leave the object alone. The patches underneath now show nothing, and about one in ten still says the object's name, whichever shape the hole has. We can't resolve a difference from the untouched background (1 point for the object's shape, −7 to 8, and 4 for the box, −1 to 8). Here the name can't come from the hole. The object is still in the photo, somewhere else. A patch isn't a private window onto its own pixels. The vision encoder lets every patch look at all the others, so each one can carry information from elsewhere, and a word can be right about the photo and wrong about the place. That's why the first table has a column for "elsewhere".
+The last three rows show something else. They use the 21 photos with room for the whole box in the background. Paint the box or the object-shaped hole there and leave the object alone. The patches underneath now show nothing, and about one in ten still says the object's name, whichever shape the hole has. We can't resolve a difference from the untouched background (1 point for the object's shape, −7 to 8, and 4 for the box, −1 to 8). (One photo makes the untouched row look high: there 80% of these patches name the object, and without it the row is 5.5%.) Here the name can't come from the hole. The object is still in the photo, somewhere else. A patch isn't a private window onto its own pixels. The vision encoder lets every patch look at all the others, so each one can carry information from elsewhere, and a word can be right about the photo and wrong about the place. That's why the first table has a column for "elsewhere".
 
 </details>
 
@@ -267,7 +271,7 @@ The last three rows show something else. They use the 21 photos with room for th
 <details>
 <summary>One way, and what came out</summary>
 
-Sort each pixel into the nearest of twelve reference colours. Then compare the patch's share of the colour it names with the share of that colour in every patch of the same photo that says a colour. On the 50 report photos that's 31% against 17% (difference 14 points, 11 to 16). So colour words belong to their patch more than to the photo as a whole, but this crude test leaves most of them unexplained.
+Sort each pixel into the nearest of twelve reference colours. Then compare the patch's share of the colour it names with the share of that colour in every patch of the same photo that says a colour. On the 50 report photos that's 31% against 17% (difference 14 points, 11 to 16). So colour words belong to their patch more than to the photo as a whole, but the best of the twelve words would cover 73%.
 
 </details>
 
