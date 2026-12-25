@@ -52,6 +52,13 @@ def test_week_offline_roundtrip(course, week):
     assert course.weeks[week]["investigation"] in cells["next"]
     if week in course.priorities:
         assert course.priorities[week] in cells["next"]
+    if week in course.methods:
+        method = course.methods[week]
+        prompt, reveal = cells["alternative"].split("<details>")
+        assert method["task"] in prompt and method["check"] not in prompt
+        assert method["check"] in reveal and method["keep"] in reveal
+    else:
+        assert "alternative" not in cells
     assert list(cells).index("try") < list(cells).index("check")
     namespace = {}
     for cell in notebook.cells:

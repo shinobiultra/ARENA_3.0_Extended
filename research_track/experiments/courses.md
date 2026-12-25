@@ -1,13 +1,15 @@
-# Which courses belong in ARENA?
+# Where the teaching methods come from
 
-**Prediction is the starting point.** The most valuable next skill is choosing an experiment whose result would change what you believe. Borrow a teaching move at a time. The ARENA exercises below are proposals. Course authors did not assign these variants.
+**Prediction is the starting point.** Write down what you expect, then choose an experiment that could change your mind. Fifteen weeks offer a worked variation on an existing question. The variations appear in the reader and the editable weekly notebooks. Pick one in place of another comparison. Keep a single result and its strongest control.
+
+The sources below inspired original ARENA exercises. The numbered lesson connections are suggestions for transfer. They do not imply that a university assigned these variants or that an entire external syllabus is included. The MIT Alchemy listing stays here for comparison. The forecast exercise uses the Stanford format.
 
 ## The direct match and the close relative
 
 1. **[Stanford CS 312 · Deep Learning Alchemy](https://deep-learning-alchemy.github.io/)**, Tatsunori Hashimoto and Suhas Kotha, Fall 2026. Students run small experiments and then predict an unseen code change. The [Basics quiz](https://deep-learning-alchemy.github.io/quiz-basics.html) is the fastest way to feel the format. Keep the existing ARENA quiz convention. Add one question where a learner has to choose which earlier run actually supports the forecast.
 2. **[MIT 6.S094 · Deep Learning Alchemy](https://eecsis.mit.edu/plugins/IAP2027.html)**, January 2027 listing. Another transformer experiment and unseen-outcome quiz format. Watch for how they compress the course into IAP. No independent public problem set verified here. A second sequence of companions would currently duplicate the Stanford plan.
 
-## Five practices to adopt first
+## Five ways to test a claim
 
 3. **[Stanford CS 221M · Counterfactual design](https://cs221m.github.io/notebooks/counterfactual-design)** → 11.3 and 12.5. Before touching a model, count how many intervention pairs make two causal stories disagree. Construct a split where a perfect score is uninformative. Then try the [reference game](https://cs221m.github.io/notebooks/rsa-pragmatics) as a source of examples in which an unmentioned object changes what a description means.
 4. **[University of Washington · Empirical Foundations of Machine Learning](https://mlfoundations.github.io/au21/)** → 0.6 and 10.1. The proposal asks for sketches of the intended plots. Sketch the same axes twice, once for a true effect and once for a selection artifact. Name the sampling unit before computing an interval. Keep the sketches when the real plot looks different.
@@ -15,7 +17,7 @@
 6. **[Stanford CS 324 · Paper reviews](https://stanford-cs324.github.io/winter2022/paper-reviews/)** → 10.2. Write a three-sentence review before revealing author responses. Score it by the cheapest decisive experiment it proposes. Compare the revised claim with the meta-review and name a disagreement you still hold.
 7. **[Neuromatch NeuroAI · Statistical inference on representational geometries](https://neuroai.neuromatch.io/w1d3-tutorial3/)** → 11.2 and 19.2. Resample whole stimuli and whole models or templates where justified. Ask whether the layer ordering survives new stimuli. An interval from treating every cell of a distance matrix as independent answers the wrong question.
 
-## Seven practices to try selectively
+## Seven ways to vary the experiment
 
 8. **[Stanford CS 336 · Scaling](https://cs336.stanford.edu/)** → 17.4 or Alchemy u01. Replace the [training service](https://github.com/stanford-cs336/assignment3-scaling) with a small local table of measured runs. Inspect five cells by choice. Forecast a sixth, compare with nearest-neighbour and power-law predictions, then identify the next most informative run. No remote course account needed.
 9. **[UMass · Research Methods for Empirical Computer Science](https://groups.cs.umass.edu/jensen/teaching/research-methods/)** → 10.1. Combine multiple working hypotheses with a two-factor experiment. In 12.5 cross evidence source with the presence of the object. Write the outcome that would make you abandon the project before spending a GPU day.

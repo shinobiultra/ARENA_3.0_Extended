@@ -120,6 +120,17 @@ def workbook(course: Course, week: str) -> bytes:
             id="next",
         ),
     ]
+    if method := course.methods.get(week):
+        cells.append(
+            md(
+                f"## Optional substitution · {method['title']}\n\n"
+                "Use this for the same weekly write-up. "
+                f"Teaching method adapted from [{method['course']}]({method['url']}).\n\n"
+                f"{method['task']}\n\n<details><summary>Check the comparison</summary>\n\n"
+                f"{method['check']}\n\n**What to keep.** {method['keep']}\n\n</details>",
+                id="alternative",
+            )
+        )
     nb = nbf.v4.new_notebook(cells=cells)
     nb.metadata.kernelspec = {"name": "python3", "language": "python", "display_name": "Python 3"}
     return nbf.writes(nb).encode("utf-8")

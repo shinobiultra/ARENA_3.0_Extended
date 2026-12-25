@@ -40,6 +40,37 @@ def test_heavy_weeks_have_one_primary_investigation(curriculum):
         assert references <= set(row["assignments"]), week
 
 
+def test_external_methods_are_substitutions_in_their_existing_weeks(curriculum):
+    source = (course.ROOT / "experiments" / "courses.md").read_text(encoding="utf-8")
+    sources = re.findall(r"^\d+\. \*\*\[([^\]]+)\]", source, re.M)
+    assert len(sources) == 16
+    expected = {
+        "W01": "Stanford CS 224C",
+        "W04": "University of Washington",
+        "W06": "Stanford CS 336",
+        "W09": "Toronto CSC2541",
+        "W17": "Neuromatch NeuroAI",
+        "W20": "Duke COMPSCI 590-03",
+        "W24": "Neuromatch Computational Neuroscience",
+        "W27": "MIT 18.S096",
+        "W33": "Stanford CS 312",
+        "W37": "UMass",
+        "W43": "Stanford CS 221M",
+        "W48": "CMU 11-777",
+        "W54": "Stanford CS 324",
+        "W55": "University of Amsterdam",
+        "W59": "George Mason CS 678",
+    }
+    assert curriculum.methods.keys() == expected.keys()
+    assert {s.split(" · ")[0] for s in sources} == set(expected.values()) | {"MIT 6.S094"}
+    for week, name in expected.items():
+        method = curriculum.methods[week]
+        assert method["course"] == name and method["week"] == week
+        assert method["url"].startswith("https://") and method["url"] in source
+        assert "?" in method["task"] and method["check"] not in method["task"]
+        assert method["keep"].strip()
+
+
 def _unique_json_object(items: list[tuple[str, object]]) -> dict[str, object]:
     result = dict(items)
     assert len(result) == len(items), f"Duplicate JSON keys: {Counter(key for key, _ in items)}"
