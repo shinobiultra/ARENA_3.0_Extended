@@ -9,6 +9,7 @@ import importlib
 import inspect
 import textwrap
 
+import numpy as np
 import pytest
 import torch as t
 
@@ -59,8 +60,15 @@ def fails(test, *args):
 
 # test name, the solution it checks, and wrong variants: (old source, new source)
 CASES = [
-    ("test_ema_update", "ema_update", [("target.mul_(momentum).add_(source, alpha=1 - momentum)", "target.mul_(1 - momentum).add_(source, alpha=momentum)")]),
-    ("test_collapse_statistics", "collapse_statistics", [("np.linalg.svd(centered, compute_uv=False)", "np.linalg.svd(embeddings, compute_uv=False)")]),
+    (
+        "test_latent_map",
+        "latent_map",
+        [
+            ("centred = features - features.mean(axis=0)", "centred = features"),
+            ("centred @ directions[:2].T", "centred @ directions[-2:].T"),
+            ("singular[:2] ** 2 / (singular**2).sum()", "singular[:2] / singular.sum()"),
+        ],
+    ),
     (
         "test_jepa_core",
         "JEPACore",
@@ -83,6 +91,8 @@ CASES = [
             ("gather(core.target(teacher_input), hidden)", "gather(core.target(teacher_input), visible)"),
             ("core.encoder(gather(patches, visible), visible)", "core.encoder(patches, visible)"),
             ("core.predictor(context, visible, hidden)", "core.predictor(context.detach(), visible, hidden)"),
+            ("core.target(gather(patches, hidden), hidden)", "core.target(gather(patches, hidden))"),
+            ("core.target(gather(patches, hidden), hidden)", "core.target(patches, hidden)"),
         ],
     ),
     ("test_log_mel_patches", "log_mel_patches", [("t.log(bank @ spectrum + 1e-3)", "(bank @ spectrum)"), ("/ (mel.std((1, 2), keepdim=True) + 1e-5)", ""), ("permute(0, 1, 3, 2, 4)", "permute(0, 3, 1, 2, 4)")]),
@@ -98,7 +108,6 @@ CASES = [
     ("test_text_views", "text_views", [("pred_token * k_pred", "pred_token")]),
     ("test_last_token_embedding", "last_token_embedding", [("attention_mask.sum(dim=1) - 1", "attention_mask.sum(dim=1) // 2")]),
     ("test_llm_jepa_loss", "llm_jepa_loss", [("(1 - F.cosine_similarity(text_embedding, code_embedding, dim=-1))", "(F.cosine_similarity(text_embedding, code_embedding, dim=-1))"), ("F.cosine_similarity(text_embedding, code_embedding, dim=-1)).mean()", "F.cosine_similarity(text_embedding, code_embedding.detach(), dim=-1)).mean()"), ("return lm_loss + weight", "return lm_loss.detach() + weight")]),
-    ("test_fit_affine", "fit_affine", [("penalty[-1, -1] = 0", "penalty[-1, -1] = ridge * len(inputs)"), ("ridge * len(inputs) * np.eye", "0 * np.eye")]),
     (
         "test_paired_difference",
         "paired_difference",
@@ -108,7 +117,6 @@ CASES = [
             ("[2.5, 97.5]", "[16, 84]"),
         ],
     ),
-    ("test_normalized_probe_error", "normalized_probe_error", [("np.mean((prediction - truth) ** 2, axis=0) / variance", "np.mean((prediction - truth) ** 2, axis=0)")]),
 ]
 FLAT = [(name, solution, old, new) for name, solution, wrongs in CASES for old, new in wrongs]
 
@@ -144,3 +152,34 @@ def test_every_section_test_has_a_wrong_variant(tests_mod):
     covered = {c[0] for c in CASES}
     all_tests = {n for n in dir(tests_mod) if n.startswith("test_") and callable(getattr(tests_mod, n))}
     assert all_tests == covered, f"tests without a wrong variant: {sorted(all_tests - covered)}"
+
+
+def test_two_digit_clip_accepts_a_maximum(sol, tests_mod):
+    """Combining the two digits with `torch.maximum` is as good as a clamped sum."""
+    tests_mod.test_two_digit_clip(lambda a, b, sa, sb, va, vb: t.maximum(sol.motion_content_views(a, sa, va), sol.motion_content_views(b, sb, vb)), sol.motion_content_views)
+
+
+def test_one_frame_guess_accepts_comparing_heights(tests_mod):
+    """The lesson's own explanation: which half has its ink higher."""
+
+    def heights(frame):
+        rows = t.arange(64.0)[:, None]
+        height = lambda half: (half * rows).sum((1, 2, 3)) / half.sum((1, 2, 3)).clamp(min=1e-9)
+        return t.where(height(frame[..., :32]) < height(frame[..., 32:]), 1, -1)
+
+    tests_mod.test_one_frame_guess(heights)
+
+
+def test_given_probe_penalises_ridge_times_n(utils_mod):
+    """One feature x = (-1, 1) repeated, target 3x: the ridge solution is 3 / (1 + ridge), whatever n is."""
+    for n in [2, 40]:
+        inputs = np.tile([[-1.0], [1.0]], (n // 2, 1))
+        weights = utils_mod.fit_affine(inputs, 3 * inputs, ridge=0.5)
+        np.testing.assert_allclose(weights[:, 0], [2.0, 0.0], atol=1e-9)
+
+
+def test_imported_effective_rank_uses_variances(sol):
+    """Spreads 2 and 1 along two directions: shares 0.8 and 0.2, not 2/3 and 1/3."""
+    features = t.tensor([[2.0, 1.0], [-2.0, 1.0], [2.0, -1.0], [-2.0, -1.0]])
+    expected = float(np.exp(-(0.8 * np.log(0.8) + 0.2 * np.log(0.2))))
+    assert abs(sol.collapse_diagnostics(features).effective_rank - expected) < 1e-6

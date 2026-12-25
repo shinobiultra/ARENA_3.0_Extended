@@ -24,32 +24,6 @@ def passed(name: str) -> None:
 # ---------------------------------------------------------------------------------------------------------------------
 
 
-def test_ema_update(fn: Callable):
-    teacher = [t.tensor([2.0, 4.0], requires_grad=True)]
-    student = [t.tensor([6.0, 0.0], requires_grad=True)]
-    fn(teacher, student, 0.75)
-    t.testing.assert_close(teacher[0], t.tensor([3.0, 3.0]))
-    assert teacher[0].grad_fn is None, "The update is a parameter update, not part of the gradient graph"
-    fn(teacher, student, 0.0)
-    t.testing.assert_close(teacher[0], student[0])
-    before = teacher[0].detach().clone()
-    student[0].data += 5
-    fn(teacher, student, 1.0)
-    t.testing.assert_close(teacher[0].detach(), before)
-    passed("test_ema_update")
-
-
-def test_collapse_statistics(fn: Callable):
-    variance, rank = fn(np.ones((8, 3)) * 7)
-    np.testing.assert_allclose(variance, 0)
-    assert rank == 0, "A constant (collapsed) embedding has effective rank 0, even when it isn't the zero vector"
-    x = np.array([[1, 0], [-1, 0], [0, 1], [0, -1]], dtype=float)
-    variance, rank = fn(x)
-    np.testing.assert_allclose(variance, [0.5, 0.5])
-    assert abs(rank - 2) < 1e-10, f"Two equally spread directions have effective rank 2, got {rank}"
-    passed("test_collapse_statistics")
-
-
 def _identity_model(d: int) -> nn.Linear:
     layer = nn.Linear(d, d, bias=False)
     with t.no_grad():
@@ -121,6 +95,8 @@ def test_jepa_core(core_class: Callable):
 
 
 def test_random_patch_masks(fn: Callable):
+    if t.cuda.is_available():  # the training loops hand in a CUDA generator
+        fn(4, 10, 3, t.Generator("cuda"))
     gen = t.Generator().manual_seed(0)
     visible, hidden = fn(64, 10, 3, gen)
     assert visible.shape == (64, 3) and hidden.shape == (64, 7), f"Expected (64, 3) and (64, 7), got {tuple(visible.shape)} and {tuple(hidden.shape)}"
@@ -176,8 +152,9 @@ def test_masked_step(fn: Callable):
             self.predictor = _Stub(lambda ctx, vis, hid: taught["asked"].append((vis, hid)) or ctx.mean(1, keepdim=True).expand(-1, hid.shape[1], -1))
             self.teacher = nn.Identity()
 
-        def target(self, x):
+        def target(self, x, idx=None):
             taught["sees"].append(x.clone())
+            taught["told"] = idx
             with t.no_grad():
                 return self.teacher(x)
 
@@ -207,6 +184,12 @@ def test_masked_step(fn: Callable):
         assert t.equal(seen[i, visible[i]], patches[i, visible[i]]), 'With teacher_sees="visible" the visible patches must be unchanged'
         assert seen[i, hidden[i]].abs().sum() == 0, 'With teacher_sees="visible" the hidden patches must be zeroed before the teacher reads them'
     assert abs(loss_visible.item() - 3 * context.mean(1, keepdim=True).expand(-1, 4, -1).abs().mean().item()) < 1e-5, "Blanked patches carry no signal: the target is zero, and the loss is the distance of the prediction from zero"
+    # the paper's contract: the teacher reads the hidden patches only, and is told their positions
+    loss_hidden = fn(core, patches, visible, hidden, teacher_sees="hidden")
+    alone = t.stack([patches[i, hidden[i]] for i in range(3)])
+    assert t.equal(taught["sees"][-1], alone), 'With teacher_sees="hidden" the teacher must be given the hidden patches only, gathered with `hidden`'
+    assert taught["told"] is not None and t.equal(taught["told"], hidden), 'Tell the teacher which positions they came from: `core.target(patches, hidden)`'
+    assert abs(loss_hidden.item() - loss.item()) < 1e-5, "This stand-in teacher is the identity, so the targets are the same as when it reads everything"
     passed("test_masked_step")
 
 
@@ -251,7 +234,7 @@ def test_motion_content_views(fn: Callable, render_digits: Callable):
 def test_two_digit_clip(fn: Callable, motion_content_views: Callable):
     digits_a, digits_b = t.rand(2, 28, 28), t.rand(2, 28, 28)
     start_a, start_b = t.tensor([[18.0, 32.0]] * 2), t.tensor([[46.0, 32.0]] * 2)
-    velocity_a, velocity_b = t.tensor([[0.0, -4.0], [1.0, 2.0]]), t.tensor([[0.0, 4.0], [-3.0, 0.5]])
+    velocity_a, velocity_b = t.tensor([[0.0, -4.0], [-1.0, 2.0]]), t.tensor([[0.0, 4.0], [1.0, 0.5]])  # the digits never overlap
     clips = fn(digits_a, digits_b, start_a, start_b, velocity_a, velocity_b)
     assert clips.shape == (2, 2, 1, 64, 64), f"Expected (clips, 2 frames, 1, 64, 64), got {tuple(clips.shape)}"
     only_a = motion_content_views(digits_a, start_a, velocity_a)
@@ -265,13 +248,13 @@ def test_two_digit_clip(fn: Callable, motion_content_views: Callable):
 
 def test_one_frame_guess(fn: Callable):
     pictures = t.zeros(4, 1, 64, 64)
-    pictures[0, 0, 10:20, 10:20] = pictures[0, 0, 40:50, 40:50] = 1  # top left and bottom right: A (left) is up, B is down
-    pictures[1, 0, 40:50, 10:20] = pictures[1, 0, 10:20, 40:50] = 1  # bottom left and top right
-    pictures[2, 0, 5:12, 5:12] = 0.5
-    pictures[3, 0, 5:12, 50:60] = 0.5
+    # two blobs, one in each half, at different heights: +1 where the left one is higher, -1 where the right one is
+    for i, (left_row, right_row) in enumerate([(10, 40), (40, 10), (18, 34), (50, 30)]):
+        pictures[i, 0, left_row : left_row + 10, 10:20] = 1
+        pictures[i, 0, right_row : right_row + 10, 44:54] = 1
     out = fn(pictures)
     assert out.shape == (4,), f"One guess per picture: expected shape (4,), got {tuple(out.shape)}"
-    assert out.tolist() == [1, -1, 1, -1], f'+1 means "A up, B down" (left digit high, right digit low), -1 the opposite; got {out.tolist()} for [left high right low, left low right high, only top left, only top right]'
+    assert out.tolist() == [1, -1, 1, -1], f'+1 means "A up, B down" (the left digit is higher than the right one), -1 the opposite; got {out.tolist()} where the answer is [1, -1, 1, -1]'
     passed("test_one_frame_guess")
 
 
@@ -342,6 +325,8 @@ def test_vicreg_loss(fn: Callable):
 
 
 def test_visual_language_views(fn: Callable):
+    if t.cuda.is_available():  # the training loops hand in a CUDA generator
+        fn(t.zeros(6, 2, 3, device="cuda"), t.zeros(6, 5, 4, device="cuda"), t.tensor([4, 1], device="cuda"), t.Generator("cuda"))
     tokens = t.arange(6 * 2 * 3, dtype=t.float32).view(6, 2, 3)
     captions = t.stack([t.full((5, 4), float(i)) + 0.01 * t.arange(5)[:, None] for i in range(6)])  # captions[i, c] encodes photo i and caption c
     gen = t.Generator().manual_seed(0)
@@ -435,34 +420,6 @@ def test_llm_jepa_loss(fn: Callable):
 # ---------------------------------------------------------------------------------------------------------------------
 
 
-def test_fit_affine(fn: Callable):
-    x = np.array([[0.0, 0.0], [1.0, 0.0], [0.0, 1.0], [1.0, 1.0]])
-    y = np.c_[2 * x[:, 0] - x[:, 1] + 3, x[:, 1] - 4]
-    w = fn(x, y, 0.0)
-    assert w.shape == (3, 2), f"Expected weights of shape (inputs + 1, outputs) = (3, 2), got {w.shape}"
-    np.testing.assert_allclose(w, [[2, 0], [-1, 1], [3, -4]], atol=1e-8)
-    big = np.random.default_rng(0).normal(size=(50, 3))
-    target = big @ np.array([[1.0], [2.0], [-1.0]]) + 5
-    w0, w1 = fn(big, target, 0.0), fn(big, target, 10.0)
-    assert np.linalg.norm(w1[:3]) < 0.9 * np.linalg.norm(w0[:3]), "A larger ridge must shrink the weights"
-    assert abs(w1[3, 0] - 5) < 1.0, "The bias must not be penalised: a shifted target keeps its intercept"
-    passed("test_fit_affine")
-
-
-def test_normalized_probe_error(fn: Callable):
-    truth = np.array([[-1.0, -2.0], [1.0, 2.0]])
-    np.testing.assert_allclose(fn(np.zeros_like(truth), truth), [1, 1])
-    np.testing.assert_allclose(fn(truth, truth), [0, 0])
-    np.testing.assert_allclose(fn(truth + 1.0, truth), [1, 0.25])
-    try:
-        fn(np.ones((3, 1)), np.ones((3, 1)))
-    except ValueError:
-        pass
-    else:
-        raise AssertionError("A factor that never varies can't be probed: raise a ValueError")
-    passed("test_normalized_probe_error")
-
-
 def test_paired_difference(fn: Callable):
     rng = np.random.default_rng(1)
     b = rng.uniform(0, 10, 400)  # examples that differ a lot from each other
@@ -479,3 +436,18 @@ def test_paired_difference(fn: Callable):
     flipped = fn(b2, a2)
     assert abs(flipped[0] + mean) < 1e-9, "The sign: a minus b, so swapping the arguments swaps the sign"
     passed("test_paired_difference")
+
+
+def test_latent_map(fn: Callable):
+    rng = np.random.default_rng(0)
+    points = rng.normal(size=(500, 3)) * np.array([5.0, 2.0, 0.5])
+    points -= points.mean(0)
+    points = np.linalg.qr(points)[0] * np.linalg.norm(points, axis=0)  # exactly uncorrelated columns, spreads 5 > 2 > 0.5
+    rotation = np.linalg.qr(rng.normal(size=(6, 6)))[0][:, :3]
+    features = points @ rotation.T + 7.0  # three directions hidden in six coordinates, away from the origin
+    coords, shares = fn(features)
+    assert coords.shape == (500, 2) and shares.shape == (2,), f"Expected coordinates (500, 2) and two shares, got {coords.shape} and {shares.shape}"
+    np.testing.assert_allclose(np.abs(coords), np.abs(points[:, :2]), atol=1e-6, err_msg="The coordinates are the projections of the *centred* features on the two directions of largest variance, largest first")
+    variance = (points**2).sum(0)
+    np.testing.assert_allclose(shares, variance[:2] / variance.sum(), atol=1e-6, err_msg="A share is the variance along that direction divided by the total variance (squared singular values)")
+    passed("test_latent_map")

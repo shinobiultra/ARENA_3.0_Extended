@@ -37,33 +37,7 @@ MAIN = __name__ == "__main__"
 
 # %%
 
-def ema_update(teacher, student, momentum):
-    """In place: teacher <- momentum * teacher + (1 - momentum) * student, parameter by parameter."""
-    if not 0 <= momentum <= 1:
-        raise ValueError("momentum must be in [0,1]")
-    with t.no_grad():
-        for target, source in zip(teacher, student, strict=True):
-            target.mul_(momentum).add_(source, alpha=1 - momentum)
-
-
-if MAIN:
-    tests.test_ema_update(ema_update)
-
-# %%
-
-def collapse_statistics(embeddings):
-    """Return (per-coordinate variance, effective rank) of an (n, d) array."""
-    centered = embeddings - embeddings.mean(axis=0, keepdims=True)
-    variance = np.mean(centered**2, axis=0)
-    energy = np.linalg.svd(centered, compute_uv=False) ** 2
-    if energy.sum() < 1e-20:
-        return variance, 0.0
-    p = energy[energy > 1e-20] / energy.sum()
-    return variance, float(np.exp(-np.sum(p * np.log(p))))
-
-
-if MAIN:
-    tests.test_collapse_statistics(collapse_statistics)
+from part1_ijepa_from_scratch.solutions import collapse_diagnostics, update_target_encoder
 
 # %%
 
@@ -85,12 +59,12 @@ class JEPACore(nn.Module):
             for p in self.teacher.parameters():
                 p.requires_grad_(False)
 
-    def target(self, inputs):
-        """The teacher's representation of `inputs` (no gradient unless the teacher is shared)."""
+    def target(self, *inputs):
+        """The teacher's representation of `inputs` (all arguments go to the teacher). No gradient unless the teacher is shared."""
         if self.teacher_kind == "shared":
-            return self.teacher(inputs)
+            return self.teacher(*inputs)
         with t.no_grad():
-            return self.teacher(inputs)
+            return self.teacher(*inputs)
 
     def distance(self, prediction, target):
         """The scalar loss between a prediction and a target, for `self.loss_kind`."""
@@ -105,7 +79,7 @@ class JEPACore(nn.Module):
     def update_teacher(self):
         """One teacher update: an EMA step for "ema", nothing otherwise."""
         if self.teacher_kind == "ema":
-            ema_update(self.teacher.parameters(), self.encoder.parameters(), self.momentum)
+            update_target_encoder(self.encoder, self.teacher, self.momentum)
 
 
 if MAIN:
@@ -113,53 +87,7 @@ if MAIN:
 
 # %%
 
-def fit_affine(inputs, targets, ridge=1e-3):
-    """Ridge regression with an unpenalised intercept. Returns weights of shape (d + 1, k), intercept last."""
-    design = np.c_[inputs, np.ones(len(inputs))]
-    penalty = ridge * len(inputs) * np.eye(design.shape[1])
-    penalty[-1, -1] = 0
-    return np.linalg.solve(design.T @ design + penalty + 1e-12 * np.eye(design.shape[1]), design.T @ targets)
-
-
-if MAIN:
-    tests.test_fit_affine(fit_affine)
-
-# %%
-
-def normalized_probe_error(prediction, truth):
-    """Per-column mean squared error divided by the column's variance. (n, k) arrays in, (k,) array out."""
-    variance = np.var(truth, axis=0)
-    if np.any(variance < 1e-12):
-        raise ValueError("probe factors must vary")
-    return np.mean((prediction - truth) ** 2, axis=0) / variance
-
-
-if MAIN:
-    tests.test_normalized_probe_error(normalized_probe_error)
-
-# %%
-
-RIDGES = (1e-4, 1e-3, 1e-2, 1e-1, 1.0)
-
-
-def fit_probe(features: np.ndarray, factors: np.ndarray, split: tuple[slice, slice, slice], standardise: bool = True):
-    """Fit the lesson's probe. Returns (a function from features to predicted factors, the normalised error on the test slice).
-
-    The features are standardised with the training slice's statistics, the ridge strength is chosen on the validation slice, and the
-    error is measured on the test slice, which neither the fit nor the choice has seen.
-    """
-    train, val, test = split
-    mean, std = features[train].mean(0), (features[train].std(0) if standardise else 1.0) + 1e-6  # standardise=False keeps the features' own scale, so a near-constant feature stays near-constant
-    predict = lambda f, w: np.c_[(f - mean) / std, np.ones(len(f))] @ w
-    errors = {r: normalized_probe_error(predict(features[val], fit_affine((features[train] - mean) / std, factors[train], r)), factors[val]).mean() for r in RIDGES}
-    weights = fit_affine((features[train] - mean) / std, factors[train], min(errors, key=errors.get))
-    return (lambda f: predict(f, weights)), float(normalized_probe_error(predict(features[test], weights), factors[test]).mean())
-
-
-def probe_error(features: np.ndarray, factors: np.ndarray, split: tuple[slice, slice, slice], standardise: bool = True) -> float:
-    """The test error of `fit_probe`: 0 is a perfect read-out and 1 is no better than the average."""
-    return fit_probe(features, factors, split, standardise)[1]
-
+from part4_jepa_family.utils import fit_probe, probe_error
 
 PROBE_SPLIT = (slice(0, 2000), slice(2000, 2500), slice(2500, 3500))  # train, validation, test
 
@@ -263,11 +191,14 @@ def masked_step(core, patches, visible, hidden, teacher_sees="all"):
     """The loss of one batch of masked prediction. `core` is a JEPACore over TokenEncoder and TokenPredictor."""
     context = core.encoder(gather(patches, visible), visible)
     prediction = core.predictor(context, visible, hidden)
-    teacher_input = patches
-    if teacher_sees == "visible":
-        keep = t.zeros(patches.shape[:2], device=patches.device, dtype=patches.dtype).scatter_(1, visible, 1.0)
-        teacher_input = patches * keep[..., None]
-    target = gather(core.target(teacher_input), hidden)
+    if teacher_sees == "hidden":
+        target = core.target(gather(patches, hidden), hidden)
+    else:
+        teacher_input = patches
+        if teacher_sees == "visible":
+            keep = t.zeros(patches.shape[:2], device=patches.device, dtype=patches.dtype).scatter_(1, visible, 1.0)
+            teacher_input = patches * keep[..., None]
+        target = gather(core.target(teacher_input), hidden)
     target = F.layer_norm(target, target.shape[-1:])
     return core.distance(prediction, target)
 
@@ -316,28 +247,92 @@ if MAIN:
     generator = t.Generator(device).manual_seed(1000)  # the probe set: the same series for every encoder
     probe_patches, probe_factors = make_series(3500, generator)
     slow_frequency = probe_factors["freq1"].cpu().numpy()[:, None]
+    fast_frequency = probe_factors["freq2"].cpu().numpy()[:, None]
     slow_phase = np.c_[probe_factors["phase1"].cos().cpu().numpy(), probe_factors["phase1"].sin().cpu().numpy()]
     
+    
+    def train_ts(**choices) -> JEPACore:
+        """The time-series instance with TS-JEPA's loss and momentum; `choices` changes anything else."""
+        settings = {"teacher": "ema", "loss": "l1", "momentum": 0.998} | choices
+        return train_masked_jepa(make_series_patches, settings.pop("mask_fn", ts_mask), 10, 16, **settings)
+    
+    
     ts_models = {
-        "TS-JEPA (EMA, L1)": train_masked_jepa(make_series_patches, ts_mask, 10, 16, teacher="ema", loss="l1", momentum=0.998),
-        "shuffled-pair twin": train_masked_jepa(make_series_patches, ts_mask, 10, 16, teacher="ema", loss="l1", momentum=0.998, shuffled_targets=True),
-        "collapsed twin": train_masked_jepa(make_series_patches, ts_mask, 10, 16, teacher="shared", loss="l1"),
+        "TS-JEPA (EMA, L1)": train_ts(),
+        "shuffled-pair twin": train_ts(shuffled_targets=True),
+        "collapsed twin": train_ts(teacher="shared"),
     }
     t.manual_seed(0)
     ts_models["random encoder"] = JEPACore(TokenEncoder(16, 10), TokenPredictor(10)).to(device).eval()
     ts_features = {name: encode_tokens(core, probe_patches) for name, core in ts_models.items()}
-    ts_rows = []
-    for name, features in ts_features.items():
-        spread, rank = features.std(0).mean(), collapse_statistics(features)[1]
-        ts_rows.append({"encoder": name, "frequency error": probe_error(features, slow_frequency, PROBE_SPLIT), "phase error": probe_error(features, slow_phase, PROBE_SPLIT), "feature spread": spread, "effective rank": rank})
-    display(pd.DataFrame(ts_rows).set_index("encoder").round(3))
-    spectrum = np.abs(np.fft.rfft(probe_patches.flatten(1).cpu().numpy()))  # no network at all: the size of each Fourier component
-    print(f"the same probe on the series' Fourier magnitudes: frequency error {probe_error(spectrum, slow_frequency, PROBE_SPLIT):.6f}")
+
+# %%
+
+def latent_map(features):
+    """The first two principal components of (n, d) features: coordinates (n, 2) and the two shares of the variance."""
+    centred = features - features.mean(axis=0)
+    _, singular, directions = np.linalg.svd(centred, full_matrices=False)
+    return centred @ directions[:2].T, singular[:2] ** 2 / (singular**2).sum()
+
+
+if MAIN:
+    tests.test_latent_map(latent_map)
 
 # %%
 
 if MAIN:
-    utils.plot_frequency_readout(ts_features, slow_frequency, PROBE_SPLIT, fit_probe)
+    ts_seeds = {0: ts_models["TS-JEPA (EMA, L1)"], 1: train_ts(seed=1, show_progress=False), 2: train_ts(seed=2, show_progress=False)}
+    
+    
+    def mapped(features):
+        coords, shares = latent_map(features)
+        return {"coords": coords, "shares": shares, "slow": probe_error(features, slow_frequency, PROBE_SPLIT), "fast": probe_error(features, fast_frequency, PROBE_SPLIT)}
+    
+    
+    seed_maps = {seed: mapped(encode_tokens(core, probe_patches)) for seed, core in ts_seeds.items()}
+    untrained_map = mapped(ts_features["random encoder"])
+    utils.plot_latent_map(probe_patches.flatten(1).cpu().numpy(), slow_frequency[:, 0], fast_frequency[:, 0], seed_maps, untrained_map)
+
+# %%
+
+if MAIN:
+    ts_rows = []
+    for name, features in ts_features.items():
+        ts_rows.append({
+            "encoder": name,
+            "slow frequency error": probe_error(features, slow_frequency, PROBE_SPLIT),
+            "fast frequency error": probe_error(features, fast_frequency, PROBE_SPLIT),
+            "phase error": probe_error(features, slow_phase, PROBE_SPLIT),
+            "feature spread": features.std(0).mean(),
+            "effective rank": collapse_diagnostics(t.from_numpy(features)).effective_rank,
+        })
+    display(pd.DataFrame(ts_rows).set_index("encoder").round(3))
+    series = probe_patches.flatten(1).cpu().numpy()
+    fft_peak = utils.fft_peak_frequency(series)
+    print(f"no network, Fourier magnitudes (81 numbers): slow frequency error {probe_error(np.abs(np.fft.rfft(series)), slow_frequency, PROBE_SPLIT):.3f}")
+    print(f"no network, the position of the Fourier peak (1 number): slow frequency error {probe_error(fft_peak, slow_frequency, PROBE_SPLIT):.3f}")
+
+# %%
+
+if MAIN:
+    def visible_mask(n_visible: int):
+        return lambda n, generator: random_patch_masks(n, 10, n_visible, generator)
+    
+    
+    levers = {
+        "teacher reads everything, 3 of 10 visible (default)": {},
+        "teacher reads only the hidden patches": {"teacher_sees": "hidden"},
+        "teacher reads only the visible patches": {"teacher_sees": "visible"},
+        "5 of 10 patches visible": {"mask_fn": visible_mask(5)},
+        "7 of 10 patches visible": {"mask_fn": visible_mask(7)},
+    }
+    lever_rows = []
+    for name, choices in levers.items():
+        cores = [ts_seeds[0], ts_seeds[1]] if not choices else [train_ts(seed=seed, show_progress=False, **choices) for seed in [0, 1]]
+        features = [encode_tokens(core, probe_patches) for core in cores]
+        errors = [probe_error(f, slow_frequency, PROBE_SPLIT) for f in features]
+        lever_rows.append({"change": name, "seed 0": errors[0], "seed 1": errors[1], "feature spread (seed 0)": features[0].std(0).mean()})
+    display(pd.DataFrame(lever_rows).set_index("change").round(3))
 
 # %%
 
@@ -403,11 +398,11 @@ if MAIN:
             "pitch error": probe_error(features, pitch, PROBE_SPLIT),
             "kind error": probe_error(features, kind, PROBE_SPLIT),
             "feature spread": features.std(0).mean(),
-            "effective rank": collapse_statistics(features)[1],
+            "effective rank": collapse_diagnostics(t.from_numpy(features)).effective_rank,
         })
     display(pd.DataFrame(au_rows).set_index("encoder").round(3))
-    pooled = probe_audio.reshape(len(probe_audio), 8, 8, 4, 4).mean((2, 4)).flatten(1).cpu().numpy()  # no network: the average over time of each of the 32 mel bands
-    print(f"the same probe on the 32 time-averaged mel bands: pitch error {probe_error(pooled, pitch, PROBE_SPLIT):.3f}")
+    spectrograms = probe_audio.flatten(1).cpu().numpy()  # no network: all 1,024 numbers of each spectrogram
+    print(f"the same probe on the raw spectrogram: pitch error {probe_error(spectrograms, pitch, PROBE_SPLIT):.3f}")
 
 # %%
 
@@ -573,9 +568,13 @@ if MAIN:
             "content branch: digit error": probe_error(content, digit_onehot, PROBE_SPLIT),
             "motion branch: velocity error": probe_error(motion, velocity_np, PROBE_SPLIT),
             "content feature spread": content.std(0).mean(),
-            "content effective rank": collapse_statistics(content)[1],
+            "content effective rank": collapse_diagnostics(t.from_numpy(content)).effective_rank,
         })  # fmt: skip
     display(pd.DataFrame(mc_rows).set_index("encoder").round(3))
+    shift = utils.centroid_shift(probe_clips)  # no network: two numbers per clip
+    thumbnails = utils.centred_thumbnail(probe_clips[:, 0])  # no network: 8 x 8 numbers, after centring the ink
+    print(f"no network: velocity error from the shift of the brightness centroid {probe_error(shift, velocity_np, PROBE_SPLIT):.5f}; "
+          f"digit error from a centred 8 x 8 thumbnail {probe_error(thumbnails, digit_onehot, PROBE_SPLIT):.3f}")
 
 # %%
 
@@ -648,36 +647,48 @@ if MAIN:
     
     
     @t.no_grad()
-    def side_flows(model: MCJEPA, clips: t.Tensor) -> tuple[np.ndarray, np.ndarray]:
-        """The model's mean vertical flow over the pixels of the left digit and of the right digit (each `(n,)`), ignoring the 6 rows at the top and bottom edge."""
+    def digit_flows(model: MCJEPA, clips: t.Tensor, n_digits: int) -> np.ndarray:
+        """The model's mean vertical flow over the pixels of each digit (digits sit in equal columns), ignoring the 6 rows at the top and bottom edge. `(n, n_digits)`."""
         flow = model.flow(clips[:, 0], clips[:, 1])[0][:, 1]  # (n, 64, 64): the vertical flow
         ink = clips[:, 0, 0] > 0.2
         ink[:, :6], ink[:, -6:] = False, False  # near the edges the warp has nothing to compare with
-        columns = t.arange(64, device=clips.device) < 32
-        left, right = ink & columns[None, None, :], ink & ~columns[None, None, :]
-        mean_over = lambda mask: ((flow * mask).sum((1, 2)) / mask.sum((1, 2)).clamp(min=1)).cpu().numpy()
-        return mean_over(left), mean_over(right)
+        column = t.arange(64, device=clips.device) * n_digits // 64
+        masks = [ink & (column == i)[None, None, :] for i in range(n_digits)]
+        return t.stack([(flow * m).sum((1, 2)) / m.sum((1, 2)).clamp(min=1) for m in masks], dim=1).cpu().numpy()
     
     
-    def score_counter_motion(models: dict, clips_by_condition: dict) -> tuple[pd.DataFrame, dict]:
-        """One row per model: its mean flow on each digit, the fraction of clips where it gets the direction right, and its error. Also returns the error per pair of digits."""
+    def score_motion(models: dict, clips_by_condition: dict, truths: dict) -> tuple[pd.DataFrame, dict]:
+        """One row per model: its mean flow on each digit, the fraction of clips where it gets every direction right, and its error. Also returns the error per clip-pair.
+    
+        `truths[condition]` is the vertical velocity of each digit, left to right. The last row is what one shift and one slope for the whole picture
+        can do at best (it is handed the truth): vertical velocity = a + k * (position from left to right)."""
         rows, errors_by_model = [], {}
         for name, model in models.items():
-            row, errors, right_direction = {"encoder": name}, [], []
+            row, errors, right = {"encoder": name}, [], []
             for condition, clips in clips_by_condition.items():
-                left, right = side_flows(model, clips)
-                sign = 1 if condition == "A up, B down" else -1  # +1: the truth is -4 on A and +4 on B
-                row[f"{condition}: flow on A / on B"] = f"{left.mean():+.1f} / {right.mean():+.1f}"
-                right_direction.append(np.sign(right - left) == sign)
-                errors += [np.abs(left + 4 * sign), np.abs(right - 4 * sign)]
-            errors_by_model[name] = np.mean(errors, axis=0)  # one error per pair of digits
-            row["direction right"] = np.mean(right_direction)
-            row["error (truth is -4 and +4)"] = errors_by_model[name].mean()
+                truth = np.array(truths[condition], dtype=float)
+                flows = digit_flows(model, clips, len(truth))
+                row[condition] = " / ".join(f"{v:+.1f}" for v in flows.mean(0))
+                right.append((np.sign(flows) == np.sign(truth)).all(1))
+                errors.append(np.abs(flows - truth).mean(1))
+            errors_by_model[name] = np.mean(errors, axis=0)
+            row["every direction right"], row["error"] = np.mean(right), errors_by_model[name].mean()
             rows.append(row)
+        row, errors, right = {"encoder": "one shift and one slope, at best"}, [], []
+        for condition, truth in truths.items():
+            position = np.arange(len(truth))
+            best = np.polyval(np.polyfit(position, truth, 1), position)
+            row[condition] = " / ".join(f"{v:+.1f}" for v in best)
+            right.append((np.sign(best.round(6)) == np.sign(truth)).all())
+            errors.append(np.abs(best - truth).mean())
+        row["every direction right"], row["error"] = np.mean(right), np.mean(errors)
+        rows.append(row)
         return pd.DataFrame(rows).set_index("encoder").round(2), errors_by_model
     
     
-    naive_table, naive_errors = score_counter_motion(counter_models, naive_clips)
+    two_digits = {"A up, B down": [-4, 4], "A down, B up": [4, -4]}
+    
+    naive_table, naive_errors = score_motion(counter_models, naive_clips, two_digits)
     display(naive_table)
 
 # %%
@@ -714,17 +725,35 @@ if MAIN:
     print(f"one-frame guess on the new clips: from the first frame {one_frame_score(counter_clips, 0):.3f}, from the last frame {one_frame_score(counter_clips, 1):.3f} (chance 0.5)")
     
     
-    counter_table, counter_errors = score_counter_motion(counter_models, counter_clips)
+    counter_table, counter_errors = score_motion(counter_models, counter_clips, two_digits)
     display(counter_table)
-    gap = counter_errors["MC-JEPA (flow + VICReg)"] - counter_errors["shuffled-pair twin"]  # paired over the same 300 pairs of digits
-    boot = np.random.default_rng(0)
-    resampled = [gap[boot.integers(0, len(gap), len(gap))].mean() for _ in range(2000)]
-    print(f"trained minus shuffled-pair twin, error per pair: {gap.mean():+.2f} pixels (95% interval {np.percentile(resampled, 2.5):+.2f} to {np.percentile(resampled, 97.5):+.2f})")
 
 # %%
 
 if MAIN:
-    utils.plot_counter_motion({name: counter_models[name] for name in ["MC-JEPA (flow + VICReg)", "flow loss only, shuffled pairs", "random encoder"]}, counter_clips, device)
+    digit_sets = [probe_digits[test][i * n_pairs : (i + 1) * n_pairs] for i in range(3)]  # 900 different digits
+    least_ink = t.stack([d.sum((1, 2)) for d in digit_sets]).min(0).values
+    digit_sets = [d * (least_ink / d.sum((1, 2)))[:, None, None] for d in digit_sets]
+    rolls = t.Generator(device).manual_seed(6001)
+    up_down_up = 0
+    for digits, x, velocity in zip(digit_sets, [11.0, 32.0, 53.0], [up, down, up]):
+        start = t.tensor([x, 32.0], device=device).expand(n_pairs, 2)
+        shift = t.randint(0, 64, (n_pairs,), device=device, generator=rolls)
+        up_down_up = up_down_up + utils.roll_rows(motion_content_views(digits, start, velocity), shift)
+    up_down_up = up_down_up.clamp(0, 1)
+    three_clips = {"up, down, up": up_down_up, "down, up, down": up_down_up.flip(1)}
+    three_digits = {"up, down, up": [-4, 4, -4], "down, up, down": [4, -4, 4]}
+    three_table, three_errors = score_motion(counter_models, three_clips, three_digits)
+    display(three_table)
+    gap = three_errors["MC-JEPA (flow + VICReg)"] - three_errors["shuffled-pair twin"]  # paired over the same 300 triples of digits
+    boot = np.random.default_rng(0)
+    resampled = [gap[boot.integers(0, len(gap), len(gap))].mean() for _ in range(2000)]
+    print(f"trained minus shuffled-pair twin, error per triple: {gap.mean():+.2f} pixels (95% interval {np.percentile(resampled, 2.5):+.2f} to {np.percentile(resampled, 97.5):+.2f})")
+
+# %%
+
+if MAIN:
+    utils.plot_counter_motion({name: counter_models[name] for name in ["MC-JEPA (flow + VICReg)", "flow loss only, shuffled pairs", "random encoder"]}, three_clips, three_digits, device)
 
 # %%
 
@@ -1063,6 +1092,14 @@ if MAIN:
     for row, (features, factors) in probed.items():
         per_example[row] = dict(zip(ENCODERS, [per_example_error(f, factors, PROBE_SPLIT) for f in features.values()]))
         signature[row] = {name: float(e.mean()) for name, e in per_example[row].items()}  # (the mean of the per-example errors is the probe's normalised error)
+    no_network = {
+        "time series: slow frequency": ("Fourier peak, 1 number", fft_peak),
+        "sound: pitch": ("probe on the raw spectrogram", spectrograms),
+        "video: speed and direction": ("shift of the brightness centroid", utils.centroid_shift(probe_clips)),
+    }
+    for row, (label, features) in no_network.items():
+        per_example[row]["no network"] = per_example_error(features, probed[row][1], PROBE_SPLIT)
+        signature[row][f"no network: {label}"] = float(per_example[row]["no network"].mean())
     per_example["photo: caption retrieval"] = dict(zip(ENCODERS, vl_miss.values()))
     language_names = {
         "trained": "LLM-JEPA (weight 1)", "shuffled-pair twin": "shuffled-pair twin", "collapsed twin": "collapsed twin (JEPA term only)",
@@ -1074,7 +1111,7 @@ if MAIN:
     
     paired_rows = []
     for row, errors in per_example.items():
-        for control in ["shuffled-pair twin", "random / untuned"] + (["next-token only"] if row.startswith("language") else []):
+        for control in ["shuffled-pair twin", "random / untuned"] + (["no network"] if "no network" in errors else []) + (["next-token only"] if row.startswith("language") else []):
             difference, low, high = paired_difference(errors["trained"], errors[control])
             paired_rows.append({"row": row, "trained minus": control, "paired difference": difference, "95% interval": f"{low:+.3f} to {high:+.3f}"})
     display(pd.DataFrame(paired_rows).set_index(["row", "trained minus"]).round(3))
@@ -1087,7 +1124,7 @@ if MAIN:
         for name, f in features.items():
             raw = {"time series": (slow_frequency, "frequency"), "sound": (pitch, "pitch")}.get(row)
             one_scale = (f - f[PROBE_SPLIT[0]].mean(0)) / f[PROBE_SPLIT[0]].std(0).mean()  # one number divides every feature: their sizes relative to each other survive
-            collapse_rows.append({"world": row, "encoder": name, "feature spread": f.std(0).mean(), "effective rank": collapse_statistics(f)[1],
+            collapse_rows.append({"world": row, "encoder": name, "feature spread": f.std(0).mean(), "effective rank": collapse_diagnostics(t.from_numpy(f)).effective_rank,
                                   "probe error, raw scale": probe_error(f, raw[0], PROBE_SPLIT, standardise=False) if raw else np.nan,
                                   "probe error, one common scale": probe_error(one_scale, raw[0], PROBE_SPLIT, standardise=False) if raw else np.nan})  # fmt: skip
     display(pd.DataFrame(collapse_rows).set_index(["world", "encoder"]).round(3))
@@ -1170,13 +1207,14 @@ if MAIN:
         q1_seeds.append(probe_error(encode_tokens(core, probe_patches), slow_frequency, PROBE_SPLIT))
     q1_value = float(np.mean(q1_seeds))
     print(f"Q1: frequency error with one visible patch: {q1_value:.3f} (seeds {q1_seeds[0]:.3f} and {q1_seeds[1]:.3f}); with three: {signature['time series: slow frequency']['trained']:.3f}")
-    # Q2: the teacher reads only the visible patches, two seeds.
+    # Q2: the one-frame guess when the digits start at different heights (no training: two sets of 600 digits).
     q2_seeds = []
-    for seed in [0, 1]:
-        core = train_masked_jepa(make_audio_patches, au_mask, 64, 16, teacher="ema", loss="l2", momentum=0.996, teacher_sees="visible", seed=seed)
-        q2_seeds.append(probe_error(encode_tokens(core, probe_audio), pitch, PROBE_SPLIT))
+    low, high = t.tensor([18.0, 20.0], device=device).expand(n_pairs, 2), t.tensor([46.0, 44.0], device=device).expand(n_pairs, 2)
+    for a_digits, b_digits in [(digits_a, digits_b), (digit_sets[2], digit_sets[1])]:
+        unlevel = {"A up, B down": two_digit_clip(a_digits, b_digits, low, high, up, down), "A down, B up": two_digit_clip(a_digits, b_digits, low, high, down, up)}
+        q2_seeds.append(one_frame_score(unlevel, 1))
     q2_value = float(np.mean(q2_seeds))
-    print(f"Q2: pitch error with a visible-only teacher: {q2_value:.3f} (seeds {q2_seeds[0]:.3f} and {q2_seeds[1]:.3f}); trained {signature['sound: pitch']['trained']:.3f}, random {signature['sound: pitch']['random / untuned']:.3f}")
+    print(f"Q2: one-frame guess from the last frame with unequal starting heights: {q2_value:.3f} (two sets of digits: {q2_seeds[0]:.3f} and {q2_seeds[1]:.3f}); with level starts {one_frame_score(naive_clips, 1):.3f}")
     # Q3: the digit probe on three features.
     q3_a, q3_b, q3_velocity = [], [], []
     for seed in [0, 1]:
@@ -1224,7 +1262,7 @@ if MAIN:
         print(f"Peak GPU memory of this whole run: {t.cuda.max_memory_allocated() / 2**30:.1f} GiB")
     utils.plot_quiz_runs(q1_seeds, q2_seeds, q3_values, q4_seeds, q5_seeds, signature, vl_rows[0]["photo-to-caption top-1"], [llm_rows[0]["exact match (of 300)"], llm_rows[1]["exact match (of 300)"]], q5_shuffled)
     # The written key must match what these runs produced.
-    EDGES = {"Q1": [0.02, 0.07, 0.15, 0.3], "Q2": [0.05, 0.12, 0.19, 0.5], "Q4": [0.1, 0.25, 0.37, 0.45], "Q5": [150, 175, 195, 210]}
+    EDGES = {"Q1": [0.02, 0.07, 0.15, 0.3], "Q2": [0.1, 0.25, 0.4, 0.6], "Q4": [0.1, 0.25, 0.37, 0.45], "Q5": [150, 175, 195, 210]}
     measured = {"Q1": q1_value, "Q2": q2_value, "Q4": q4_value, "Q5": q5_value}
     for name, value in measured.items():
         letter = interval_of(value, EDGES[name])

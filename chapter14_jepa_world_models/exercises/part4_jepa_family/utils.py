@@ -295,6 +295,79 @@ class RolledTeacher(t.nn.Module):
         return self.inner(x.roll(1, 0), *args)
 
 
+# ---------------------------------------------------------------------------------------------------------------------
+# The probe, and what can be read without any network
+# ---------------------------------------------------------------------------------------------------------------------
+
+RIDGES = (1e-4, 1e-3, 1e-2, 1e-1, 1.0)
+
+
+def fit_affine(inputs: np.ndarray, targets: np.ndarray, ridge: float = 1e-3) -> np.ndarray:
+    """Ridge regression with an unpenalised intercept (penalty `ridge * n` on the weights). Returns weights of shape (d + 1, k), intercept last."""
+    design = np.c_[inputs, np.ones(len(inputs))]
+    penalty = ridge * len(inputs) * np.eye(design.shape[1])
+    penalty[-1, -1] = 0
+    return np.linalg.solve(design.T @ design + penalty + 1e-12 * np.eye(design.shape[1]), design.T @ targets)
+
+
+def normalized_probe_error(prediction: np.ndarray, truth: np.ndarray) -> np.ndarray:
+    """Per-column mean squared error divided by the column's variance: 0 reads the factor, 1 is no better than its average."""
+    variance = np.var(truth, axis=0)
+    if np.any(variance < 1e-12):
+        raise ValueError("probe factors must vary")
+    return np.mean((prediction - truth) ** 2, axis=0) / variance
+
+
+def fit_probe(features: np.ndarray, factors: np.ndarray, split: tuple[slice, slice, slice], standardise: bool = True):
+    """Fit the lesson's probe. Returns (a function from features to predicted factors, the normalised error on the test slice).
+
+    The features are standardised with the training slice's statistics, the ridge strength is chosen on the validation slice, and the
+    error is measured on the test slice, which neither the fit nor the choice has seen.
+    """
+    train, val, test = split
+    mean, std = features[train].mean(0), (features[train].std(0) if standardise else 1.0) + 1e-6  # standardise=False keeps the features' own scale, so a near-constant feature stays near-constant
+    predict = lambda f, w: np.c_[(f - mean) / std, np.ones(len(f))] @ w
+    errors = {r: normalized_probe_error(predict(features[val], fit_affine((features[train] - mean) / std, factors[train], r)), factors[val]).mean() for r in RIDGES}
+    weights = fit_affine((features[train] - mean) / std, factors[train], min(errors, key=errors.get))
+    return (lambda f: predict(f, weights)), float(normalized_probe_error(predict(features[test], weights), factors[test]).mean())
+
+
+def probe_error(features: np.ndarray, factors: np.ndarray, split: tuple[slice, slice, slice], standardise: bool = True) -> float:
+    """The test error of `fit_probe`."""
+    return fit_probe(features, factors, split, standardise)[1]
+
+
+def fft_peak_frequency(series: np.ndarray, low: int = 1, high: int = 11) -> np.ndarray:
+    """One number per series `(n, samples)`: where the largest Fourier magnitude between `low` and `high` cycles peaks, refined by a parabola through its neighbours. `(n, 1)`."""
+    magnitude = np.abs(np.fft.rfft(series))
+    peak = low + magnitude[:, low : high + 1].argmax(1)
+    left, centre, right = (magnitude[np.arange(len(series)), peak + k] for k in (-1, 0, 1))
+    return (peak + 0.5 * (left - right) / (left - 2 * centre + right - 1e-12))[:, None]
+
+
+def centroid_shift(clips: Tensor) -> np.ndarray:
+    """How far the brightness centroid moved between the two frames of each clip `(n, 2, 1, h, w)`: two numbers `(n, 2)`, x then y."""
+    h, w = clips.shape[-2:]
+    ys, xs = t.arange(h, device=clips.device, dtype=clips.dtype)[:, None], t.arange(w, device=clips.device, dtype=clips.dtype)
+    frames = clips[:, :, 0]
+    mass = frames.sum((-1, -2))
+    centre = t.stack([(frames * xs).sum((-1, -2)) / mass, (frames * ys).sum((-1, -2)) / mass], -1)
+    return (centre[:, 1] - centre[:, 0]).cpu().numpy()
+
+
+def centred_thumbnail(frames: Tensor, side: int = 32, out: int = 8) -> np.ndarray:
+    """No network: cut a `side` x `side` window around each frame's brightness centroid and average it down to `out` x `out`. `(n, 1, h, w)` in, `(n, out * out)` out."""
+    n, _, h, w = frames.shape
+    ys, xs = t.arange(h, device=frames.device, dtype=frames.dtype)[:, None], t.arange(w, device=frames.device, dtype=frames.dtype)
+    mass = frames.sum((1, 2, 3))
+    centre = t.stack([(frames[:, 0] * xs).sum((1, 2)) / mass, (frames[:, 0] * ys).sum((1, 2)) / mass], 1)
+    theta = t.eye(2, 3, device=frames.device)[None].repeat(n, 1, 1)
+    theta[:, :, 2] = (centre - (w - 1) / 2) / (w / 2)
+    centred = F.grid_sample(frames, F.affine_grid(theta, list(frames.shape), align_corners=False), align_corners=False)
+    edge = (h - side) // 2
+    return F.avg_pool2d(centred[:, :, edge : edge + side, edge : edge + side], side // out).flatten(1).cpu().numpy()
+
+
 BLUE, RED, GREY, GREEN = "#4c72b0", "#c44e52", "#8c8c8c", "#55a868"
 
 
@@ -313,20 +386,34 @@ def plot_series_examples(make_series, generator) -> None:
     plt.show()
 
 
-def plot_frequency_readout(features: dict[str, np.ndarray], frequency: np.ndarray, split, fit_probe) -> None:
-    """True against probe-read slow-wave frequency on the test slice, for every encoder, on the same axes."""
-    names = list(features)
-    colours = [BLUE, GREY, RED, "#dd8452"]
-    fig, axes = plt.subplots(1, len(names), figsize=(3.4 * len(names), 3.4), sharex=True, sharey=True)
-    test = split[2]
-    for ax, name, colour in zip(axes, names, colours):
-        predict, error = fit_probe(features[name], frequency, split)
-        ax.scatter(frequency[test, 0], predict(features[name][test])[:, 0], s=5, alpha=0.5, color=colour)
-        ax.plot([2, 10], [2, 10], color="black", lw=0.8, ls=":")
-        ax.set(title=f"{name}\nerror {error:.3f}", xlabel="true frequency (cycles)")
-    axes[0].set_ylabel("frequency read by the probe")
-    fig.suptitle("Held-out series: the probe's read-out of the slow wave's frequency (dotted: a perfect read-out)", y=1.04)
-    plt.tight_layout()
+def plot_latent_map(series: np.ndarray, slow: np.ndarray, fast: np.ndarray, trained: dict[int, dict], untrained: dict) -> None:
+    """The lesson's lead figure. Top: the raw series, one trained encoder's map coloured by the slow and by the fast frequency, and the untrained map. Bottom: two more seeds.
+
+    Each map is a dict with "coords" (n, 2), "shares" (2,) and the probe errors "slow" and "fast"."""
+    fig, axes = plt.subplots(2, 4, figsize=(17, 8.6), gridspec_kw={"width_ratios": [1.15, 1, 1, 1]}, layout="constrained")
+
+    def draw(ax, m, colour_by, cmap, title):
+        points = ax.scatter(m["coords"][:, 0], m["coords"][:, 1], c=colour_by, s=4, cmap=cmap, alpha=0.8, linewidths=0)
+        ax.set(xlabel=f"principal component 1 ({m['shares'][0]:.0%})", ylabel=f"component 2 ({m['shares'][1]:.0%})", xticks=[], yticks=[])
+        ax.set_title(title, fontsize=10)
+        return points
+
+    ax = axes[0, 0]
+    for i, colour in enumerate((BLUE, "#dd8452", GREEN)):
+        ax.plot(series[i] + 3.4 * (2 - i), color=colour, lw=1.1)
+        ax.text(163, 3.4 * (2 - i), f"slow {slow[i]:.1f}\nfast {fast[i]:.1f}", fontsize=8.5, va="center", color=colour)
+    ax.set(title="What the network is given:\nraw series, no labels", xlabel="sample", yticks=[], xlim=(0, 200))
+    first = trained[min(trained)]
+    cb_slow = draw(axes[0, 1], first, slow, "viridis", f"trained, coloured by the SLOW frequency\n(probe error {first['slow']:.3f})")
+    cb_fast = draw(axes[0, 2], first, fast, "plasma", f"the same dots, coloured by the FAST frequency\n(probe error {first['fast']:.2f})")
+    draw(axes[0, 3], untrained, slow, "viridis", f"untrained network, coloured by the SLOW frequency\n(probe error {untrained['slow']:.2f})")
+    others = [seed for seed in trained if seed != min(trained)][:2]
+    for column, seed in zip((0, 2), others):
+        draw(axes[1, column], trained[seed], slow, "viridis", f"seed {seed}, SLOW frequency (error {trained[seed]['slow']:.3f})")
+        draw(axes[1, column + 1], trained[seed], fast, "plasma", f"seed {seed}, FAST frequency (error {trained[seed]['fast']:.2f})")
+    fig.colorbar(cb_slow, ax=axes[:, :], location="right", fraction=0.015, pad=0.01).set_label("slow frequency (cycles)")
+    fig.colorbar(cb_fast, ax=axes[:, :], location="bottom", fraction=0.025, pad=0.01).set_label("fast frequency (cycles)")
+    fig.suptitle("Nobody told it a frequency exists. Each dot is one held-out series, placed by the two directions in which the encoder's output varies most")
     plt.show()
 
 
@@ -350,14 +437,14 @@ def plot_audio_examples(make_audio, block_masks, generator) -> None:
     plt.show()
 
 
-def plot_counter_motion(models: dict, clips: dict, device) -> None:
-    """Two digits moving in opposite directions, in two conditions. One row per condition; the columns are the truth and each model's flow, drawn on the digits' pixels. Frame 0 is magenta and frame 1 green.
+def plot_counter_motion(models: dict, clips: dict, truths: dict, device) -> None:
+    """Digits moving in opposite directions, one condition per row: the truth and each model's flow, drawn on the digits' pixels. Frame 0 is magenta and frame 1 green.
 
-    Shows the first pair of digits that sits clear of the top and bottom edge in both frames."""
+    `truths[condition]` holds each digit's vertical velocity, left to right. Shows the first example whose digits sit clear of the top and bottom edge."""
     names = list(models)
     first = next(iter(clips.values()))
     edge_ink = (first[:, :, 0, :6] > 0.2).sum((1, 2, 3)) + (first[:, :, 0, -6:] > 0.2).sum((1, 2, 3))
-    example = int(t.nonzero(edge_ink == 0)[0])
+    example = int(edge_ink.argmin())
     rows_with_ink = np.nonzero(sum((batch[example, :, 0] > 0.2).sum((0, 2)) for batch in clips.values()).cpu().numpy())[0]
     top, bottom = max(rows_with_ink.min() - 4, 0), min(rows_with_ink.max() + 4, 63)  # crop the empty canvas above and below
     height = 3.8 * (bottom - top) / 64 + 0.6
@@ -367,24 +454,27 @@ def plot_counter_motion(models: dict, clips: dict, device) -> None:
         f0, f1 = frames[0, 0, 0].cpu(), frames[0, 1, 0].cpu()
         ink = f0 > 0.2
         ys, xs = np.nonzero(ink.numpy())
-        keep = slice(None, None, max(1, len(ys) // 32))
-        left_true = -4.0 if condition.startswith("A up") else 4.0
+        truth = np.array(truths[condition], dtype=float)
+        n_digits = len(truth)
+        keep = slice(None, None, max(1, len(ys) // (16 * n_digits)))
+        describe = lambda values: ", ".join(f"{v:+.1f}" for v in values)
         for ax, (name, model) in zip(row, [("truth", None), *models.items()]):
             ax.imshow(t.stack([f0, f1, f0], dim=-1).clamp(0, 1).numpy(), origin="upper")
             if model is None:
-                dy = np.where(xs < 32, left_true, -left_true)
+                dy = truth[xs * n_digits // 64]
                 ax.quiver(xs[keep], ys[keep], np.zeros(len(xs))[keep], dy[keep], color="yellow", angles="xy", scale_units="xy", scale=1, width=0.009)
-                ax.set_title(f"{condition}\ntruth: left digit {left_true:+.0f}, right digit {-left_true:+.0f}", fontsize=9)
+                ax.set_title(f"{condition}\ntruth: {describe(truth)}", fontsize=9)
             else:
                 with t.no_grad():
                     flow = model.flow(frames[:, 0], frames[:, 1])[0][0].cpu()
                 # the image axis already points down (origin="upper"), so a positive y flow is drawn downwards as it is
                 ax.quiver(xs[keep], ys[keep], flow[0][ink][keep], flow[1][ink][keep], color="yellow", angles="xy", scale_units="xy", scale=1, width=0.009)
-                left, right = flow[1][ink & (t.arange(64) < 32)[None]].mean().item(), flow[1][ink & (t.arange(64) >= 32)[None]].mean().item()
-                ax.set_title(f"{name}\nmean vertical flow: left {left:+.1f}, right {right:+.1f}", fontsize=9)
+                column = t.arange(64) * n_digits // 64
+                means = [flow[1][ink & (column == i)[None]].mean().item() for i in range(n_digits)]
+                ax.set_title(f"{name}\nmean vertical flow: {describe(means)}", fontsize=9)
             ax.set_ylim(bottom, top)
             ax.axis("off")
-    fig.suptitle("Two digits at random heights move in opposite directions; the lower row is the upper one played backwards")
+    fig.suptitle("Neighbouring digits move in opposite directions, so no single shift and slope describes the picture; the lower row is the upper one played backwards")
     plt.show()
 
 
@@ -429,18 +519,17 @@ def plot_signature(errors: dict[str, dict[str, float]], choices: dict[str, str],
     for ax, row in zip(axes[:, 0], rows):
         names = list(errors[row])
         values = [errors[row][n] for n in names]
-        ax.barh(np.arange(len(names)), values, 0.75, color=[colours.get(n, GREY) for n in names])
+        baseline_name = next((n for n in names if n.startswith("no network")), None)
+        ax.barh(np.arange(len(names)), values, 0.75, color=["black" if n.startswith("no network") else colours.get(n, GREY) for n in names])
         for i, v in enumerate(values):
             ax.text(v + 0.01 * max(values), i, f"{v:.3f}", va="center", fontsize=7.5)
-        ax.set_yticks(np.arange(len(names)), names, fontsize=7.5)
+        ax.set_yticks(np.arange(len(names)), ["no network" if n.startswith("no network") else n for n in names], fontsize=7.5)
         ax.invert_yaxis()
         ax.set_xlim(0, max(values) * 1.18)
-        baseline = min(v for n, v in errors[row].items() if n != "trained")
-        trained = errors[row]["trained"]
-        note = f"trained is {baseline / max(trained, 1e-9):.1f}x lower than its best control" if trained < baseline else "a control does at least as well as the trained encoder"
+        note = f"trained {errors[row]['trained']:.3f}; with {baseline_name.replace(':', ',')}: {errors[row][baseline_name]:.3f}" if baseline_name else ""
         ax.set_title(f"{row}: {metrics[row]}   |   {choices[row]}\n{note}", loc="left", fontsize=8.5)
     axes[-1, 0].set_xlabel("error on held-out examples (lower is better); each panel has its own scale and its own metric, so compare bars within a panel")
-    fig.suptitle("One core, five worlds: each trained encoder against its controls, on the question its world asks", y=1.0)
+    fig.suptitle("One core, five worlds: each trained encoder against its controls (and, where there is one, a reading with no network)", y=1.0)
     plt.tight_layout()
     plt.show()
 
@@ -448,11 +537,11 @@ def plot_signature(errors: dict[str, dict[str, float]], choices: dict[str, str],
 def plot_quiz_runs(q1_seeds, q2_seeds, q3_values, q4_seeds, q5_seeds, signature, q4_full, q5_matches, q5_shuffled) -> None:
     """The five quiz questions' key runs, each beside the number the lesson already showed."""
     fig, axes = plt.subplots(1, 5, figsize=(15, 3.4))
-    ts, au = signature["time series: slow frequency"], signature["sound: pitch"]
+    ts = signature["time series: slow frequency"]
     axes[0].bar(["3 visible", "1 visible"], [ts["trained"], float(np.mean(q1_seeds))], color=[BLUE, RED])
     axes[0].set(title="Q1: frequency error", ylabel="normalised probe error")
-    axes[1].bar(["sees all", "sees visible", "random"], [au["trained"], float(np.mean(q2_seeds)), au["random / untuned"]], color=[BLUE, RED, GREY])
-    axes[1].set(title="Q2: pitch error")
+    axes[1].bar(["level\nstarts", "unequal\nstarts"], [1.0, float(np.mean(q2_seeds))], color=[GREY, RED])
+    axes[1].set(title="Q2: one-frame guess right", ylim=(0, 1.05))
     axes[2].bar(["A\ncontent", "B\nmotion", "C random\nmotion"], [q3_values[k] for k in "ABC"], color=[BLUE, RED, GREY])
     axes[2].set(title="Q3: digit error")
     axes[3].bar(["1,500 photos", "375 photos"], [q4_full, float(np.mean(q4_seeds))], color=[BLUE, RED])
