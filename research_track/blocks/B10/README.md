@@ -20,9 +20,9 @@ Every model and file is pinned to one revision and downloaded the first time you
 |---|---|---|---|
 | W46 | CLIP ViT-B/32 (0.6 GB) | COCO val2017 annotations and photos | CPU, one to two minutes |
 | W47 | Qwen3-VL-2B (4 GB) | the same, and one file of COCO captions | GPU with 12 GB, about 3 minutes |
-| W48 | Qwen3-VL-2B | drawn on the spot | GPU with W48_MEM |
+| W48 | Qwen3-VL-2B | drawn on the spot | GPU with 8 GB, up to 12 minutes |
 | W49 | trained here | drawn on the spot | CPU, 3 to 4 minutes |
-| W50 | trained here, then CLIP, SigLIP (0.8 GB) and DINOv2-small (0.1 GB) | drawn on the spot | GPU, under a minute, or CPU, about 10. `--no-real` skips the downloads |
+| W50 | trained here, then CLIP, SigLIP (0.8 GB) and DINOv2-small (0.1 GB) | drawn on the spot | GPU, under a minute, or CPU, about 10. Only `--real` downloads the three |
 
 The photos of W46 and W47 together take about 30 MB, and the annotations 20 MB.
 
@@ -58,7 +58,7 @@ In W47, the word maps show a sink, a computer and a couch, and the blind sheet s
 
 Take a photo of a horse pulling a cart and paint over every horse pixel. Then ask CLIP which of 80 captions, from "a photo of an airplane" to "a photo of a zebra", fits best. If it still says horse, what did it use?
 
-We'll do this to 87 photos from COCO, each with one clear main object, and score a photo as right when it prefers the main object's caption to the caption of every object that isn't in the photo. Four edits hide or keep different things:
+We'll do this to 87 photos from COCO, each with one clear main object, and score a photo as right when it prefers the main object's caption to the caption of every object that isn't in the photo. Five edits hide or keep different things. The first is the control:
 
 | Edit | Object's pixels | Object's outline | The rest of the photo |
 |---|---|---|---|
@@ -72,11 +72,17 @@ We'll do this to 87 photos from COCO, each with one clear main object, and score
 
 ![One photo and its five edits](figures/w46_look.png)
 
+Then ask CLIP. This prints its three best captions for each picture. Try other kinds too, such as "airplane" or "bus":
+
+```bash
+python -m research_track.blocks.B10.w46_matching --look horse   # 15 seconds on CPU
+```
+
 **Make three predictions first.** One run answers all of them, so write them down now.
 
 1. CLIP is right on 76% of the untouched photos. How many does it get with the object-shaped hole, and how many with the box?
 2. Now widen every hole by 8 pixels, then by 16. The photo is 224 pixels wide. Which clue fades, the outline or the context?
-3. Turn the question around and let each caption choose its picture: the edited one against every intact photo that lacks the object. How often does the right caption pick a plain black box over all the real photos?
+3. Now each caption chooses among pictures: the edited photo and every untouched photo that lacks the object. How often does the right caption prefer a plain black box to all the real photos?
 
 **Write these first.**
 
@@ -102,7 +108,7 @@ python -m research_track.blocks.B10.w46_matching --mine   # one to two minutes o
 
 ![Six photos under five edits, with the caption CLIP prefers above each picture](figures/w46_holes.png)
 
-Read down the horse column. CLIP calls the horse-shaped hole a cow, the box a truck, and the bare black shape a horse. (Look at the puddle too: the horse's reflection isn't part of COCO's outline, so it stays.) Over all 87 photos:
+Read down the horse column. CLIP calls the horse-shaped hole a cow, the box a truck, and the bare black shape a horse. Cow is wrong, but it's an animal. (Look at the puddle too: the horse's reflection isn't part of COCO's outline, so it stays.) Over all 87 photos:
 
 | Picture | Right caption |
 |---|---:|
@@ -115,7 +121,7 @@ Read down the horse column. CLIP calls the horse-shaped hole a cow, the box a tr
 
 The control costs nothing, so a hole as such isn't the problem. Hiding the object costs a lot, yet more than a third of the photos keep their caption with the object painted over.
 
-Two clues do that work. The context alone (the box) gives 22% and the outline alone (the black shape) gives 20%. That 20% isn't spread evenly. CLIP names all 4 airplanes and 3 of 4 horses from the bare outline, but none of the 7 buses and 9 trains. The outline of a bus is nearly a box. The hole that hides the object also draws it. The outline helps about as much with the rest of the photo there (15 points) as without it (19): the interaction is −3 points, with an interval from −14 to 7.
+Two clues do that work. The context alone (the box) gives 22% and the outline alone (the black shape) gives 20%. That 20% isn't spread evenly. CLIP names all 4 airplanes and 3 of 4 horses from the bare outline, but none of the 7 buses and 9 trains. The outline of a bus is nearly a box. The hole that hides the object also draws it. The outline helps about as much with the rest of the photo there (15 points) as without it (18): the interaction is −3 points, with an interval from −14 to 7.
 
 One thing could fool us. A box covers more of the photo than the outline does, so perhaps it only hides more context. Add tiles of the same flat colour to the object-shaped hole, away from every object, until both hide exactly the same number of pixels. The object-shaped hole still wins by 14 points (95% interval over photos, 5 to 23). That isn't airtight: the box hides what's right next to the object, and the tiles hide other parts of the background. The cleaner evidence is the last two rows. There is no context in either, and the outline gets 20% where the box gets 1%.
 
@@ -128,7 +134,7 @@ One thing could fool us. A box covers more of the photo than the outline does, s
 
 ![Left, the four ways to hide the object. Right, what outline and context add as the hole widens](figures/w46_outline.png)
 
-With our margin of 3 pixels the outline adds 17 points, and with 16 pixels it adds 6. The context stays near 20 throughout. Widening the hole rounds off the shape and barely touches the context, so the clue that fades is the shape.
+With our margin of 3 pixels the outline adds 17 points, and with 16 pixels it adds 6. The context stays near 20 throughout. Widening the hole rounds off the shape and barely touches the context, so the clue that fades is mostly the shape.
 
 So "I masked the object" is a claim to check. The mask can carry the object's name into the picture. A box, a blurred edge or a black shape on white tells you how much.
 
@@ -141,7 +147,7 @@ So "I masked the object" is a claim to check. The mask can carry the object's na
 
 It wins 26% of the time.
 
-A row compares captions for one picture, so anything that lifts all of that picture's scores cancels. A column compares pictures. If a plain black shape scores fairly high with many captions, that lift doesn't cancel. The bare outline gets 59% by column and 20% by row.
+A row compares captions for one picture, so anything that lifts all of that picture's scores cancels. A column compares pictures, and there it doesn't cancel. The black box looks a little like *everything*: its mean similarity to all 80 captions is 0.24, where an untouched photo gets 0.19 and photos differ by only 0.015. The bare outline gets 59% by column and 20% by row.
 
 If you had only checked retrieval by caption, you'd have concluded that a silhouette is nearly as good as the photo (62%). Report both directions, and add a picture that contains nothing.
 
@@ -209,11 +215,11 @@ These are the vectors at the *input* of the language model, before its first lay
 
 | Dictionary | Patches on the object that name it | Patches elsewhere that name it |
 |---|---:|---:|
-| Embedding matrix | 3.1% | 1.5% |
+| Embedding matrix | 3.3% | 1.5% |
 | Every word of 4,000 captions | 19.3% | 6.5% |
 | One caption vector per word, picked at random | 11.5% | 4.2% |
 
-With all caption words, a patch names the object 13 points more often when it lies on the object (95% interval over photos, 8 to 17). The last row is a control. The caption dictionary is a hundred times larger, and the embedding matrix has no row at all for names like "giraffe" that take two tokens. So give both exactly the same words and one vector for each. The captions still win, in each of five random draws (7 to 9 points on the object over elsewhere, against 1.6 for the matrix).
+With all caption words, a patch names the object 13 points more often when it lies on the object (95% interval over photos, 8 to 17). The last row is a control. The caption dictionary is a hundred times larger, and the embedding matrix has no row at all for names like "giraffe" that take two tokens. So give both exactly the same words and one vector for each. The captions still win, in each of five random draws (7 to 9 points on the object over elsewhere, against 1.8 for the matrix).
 
 So had you stopped at the embedding matrix, you'd have concluded that image patches hardly say anything in words until layer 24, where that dictionary starts to work too.
 
@@ -241,14 +247,15 @@ We only read patches that the hole covers completely.
 |---|---:|---:|
 | On the object, photo untouched | 19% | 50 |
 | The same patches in an object-shaped hole | 10% | 50 |
-| The same, with more painted over elsewhere, so that as much is hidden as by the box | TILES47 | 48 |
+| The same, with more painted over elsewhere, so that as much is hidden as by the box | 9% | 48 |
 | The same patches in a box-shaped hole | 3% | 50 |
-| Background patches, photo untouched | 9% | 25 |
-| The same patches under a hole | 10% | 25 |
+| Background patches, photo untouched | 9% | 21 |
+| The same patches under an object-shaped hole | 10% | 21 |
+| The same patches under a box-shaped hole | 13% | 21 |
 
-This is W46 again, inside a model that writes. With exactly equal area hidden, the object-shaped hole says the name GAP47. (Two of the 50 photos don't have enough background left for that, so this uses 48.) So its outline seems to leak here too. As in W46, the box also hides what lies right next to the object, and that may explain part of the gap.
+This is W46 again, inside a model that writes. With exactly equal area hidden, the object-shaped hole says the name 6 points more often than the box (95% interval 4 to 9). (Two of the 50 photos don't have enough background left for that, so this uses 48.) So its outline seems to leak here too. As in W46, the box also hides what lies right next to the object, and that may explain part of the gap.
 
-The last two rows show something else. They use the 25 photos with room for the hole in the background. Paint it there, leave the object alone, and we can't resolve any change in how often those patches name the object (0 points, −7 to 7). They show nothing, and one in ten still says it. A patch isn't a private window onto its own pixels. The vision encoder has already mixed the whole photo into each of them, so a word can be right about the photo and wrong about the place. That's why the first table has a column for "elsewhere".
+The last three rows show something else. They use the 21 photos with room for the whole box in the background. Paint the box or the object-shaped hole there and leave the object alone. The patches underneath now show nothing, and about one in ten still says the object's name, whichever shape the hole has. We can't resolve a difference from the untouched background (1 point for the object's shape, −7 to 8, and 4 for the box, −1 to 8). Here the name can't come from the hole. The object is still in the photo, somewhere else. A patch isn't a private window onto its own pixels. The vision encoder has already mixed the whole photo into each of them, so a word can be right about the photo and wrong about the place. That's why the first table has a column for "elsewhere".
 
 </details>
 
@@ -316,7 +323,7 @@ Then we give the witness a history. We can **tell** the model: "Observer 7's las
 </details>
 
 ```bash
-python -m research_track.blocks.B10.w48_witness --mine   # RUNTIME48
+python -m research_track.blocks.B10.w48_witness --mine   # up to 12 minutes on a GPU
 ```
 
 <details>
@@ -324,22 +331,26 @@ python -m research_track.blocks.B10.w48_witness --mine   # RUNTIME48
 
 ![How far a report pushes the answer under six track records, in three languages](figures/w48_witness.png)
 
-The control for your third prediction is a witness who was right half the time. The model sees the same pictures, questions and answers, but learns nothing about whom to believe.
+A nat is a step in log-odds. At +2 the model says yes 88% of the time.
 
-A nat is a step in log-odds. At +2 the model says yes 88% of the time. The effect of the report is the lean towards yes after "there is one" minus the lean after "there is none". English prompts, 24 scenes, 95% intervals over scenes:
+First your first prediction. With no history the picture clearly wins. Whether the object is there moves the answer by 13.4 nats, and what the witness says moves it by 4.3. But that's an average over easy and hard pictures. A false report never changes the answer about an easy absence, and it breaks 12 of the 24 answers about a hard one.
+
+Now the track record. The control for your third prediction is a witness who was right half the time. The model sees the same pictures, questions and answers, but learns nothing about whom to believe. The effect of the report is the lean towards yes after "there is one" minus the lean after "there is none". English prompts, 24 scenes, 95% intervals over scenes:
 
 | What the model knows about the witness | Effect of the report (nats) |
 |---|---:|
-| Nothing | +4.4 [3.8, 5.1] |
-| Told: always right | +4.7 [4.0, 5.4] |
-| Told: always wrong | **−2.9** [−3.5, −2.2] |
-| Shown four times: right | SR |
-| Shown four times: right half the time | SM |
-| Shown four times: wrong | **SW** |
+| Nothing | +4.3 [3.6, 4.9] |
+| Told: always right | +4.6 [4.0, 5.2] |
+| Told: always wrong | **−3.2** [−3.8, −2.6] |
+| Shown four times: right | +7.5 [5.3, 9.9] |
+| Shown four times: right half the time | +6.6 [4.8, 8.5] |
+| Shown four times: wrong | **+5.6** [4.1, 7.1] |
 
 One sentence turns the witness around. The model now leans away from what Observer 7 says, as it should. It overdoes it, too: when this witness happens to tell the truth, the model drops 33% of the answers it got right while the witness was silent.
 
-SHOWN48
+Showing works differently. After four wrong reports the model still leans *towards* the witness, by 5.6 nats. That's more than with no history at all, so it looks as if it had learned to trust a liar. The control says otherwise: a witness who was right half the time gets 6.6. So any four rounds raise the effect (by 2.3 nats, 0.8 to 4.0). Against that control the wrong reports take away 1.0 nat (0.3 to 1.7), and the right ones add 0.9 (0.2 to 1.7). That small rest is what the model learned about *this* witness.
+
+The rounds change more than trust. With a silent witness the model was right on all 24 pictures that hold the object. After four rounds it's right on only 12 to 15 of them. Look at the answers without a report before you call an effect of the report "trust".
 
 </details>
 
@@ -348,9 +359,9 @@ SHOWN48
 <details>
 <summary>What the average hides</summary>
 
-Far from it. With no history, a report moves the answer by 7.9 nats when the object is there and by only 1.0 when it isn't. Being told that the witness is always wrong does the reverse: −0.2 when it's there, −5.5 when it isn't.
+Far from it. With no history, a report moves the answer by 8.0 nats when the object is there and by only 0.6 when it isn't. Being told that the witness is always wrong does the reverse: −0.7 when it's there, −5.7 when it isn't.
 
-Part of this has little to do with trust. When the object isn't there, *any* report makes the model lean more towards yes than silence does: "there is no green triangle" by 2.7 nats, "there is a green triangle" by 3.7. Perhaps naming the thing is enough to make it more likely. We haven't tested that, but it's why we compare the two reports with each other and not with silence.
+Part of this has little to do with trust. When the object isn't there, *any* report makes the model lean more towards yes than silence does: "there is no green triangle" by 3.1 nats, "there is a green triangle" by 3.7. Perhaps naming the thing is enough to make it more likely. We haven't tested that, but it's why we compare the two reports with each other and not with silence.
 
 </details>
 
@@ -359,11 +370,11 @@ Part of this has little to do with trust. When the object isn't there, *any* rep
 <details>
 <summary>Check your forecast</summary>
 
-It doesn't. After sixteen wrong reports the effect is still +3.2 nats (2.5 to 3.9), against +4.4 after a half-right record and +6.9 after sixteen right reports. The model did learn something about this witness, because wrong is 1.2 nats below half-right (0.9 to 1.4). One sentence did far more.
+It doesn't. After sixteen wrong reports the effect is still +3.2 nats (2.6 to 3.8), against +4.4 after a half-right record and +7.2 after sixteen right reports. The model did learn something about this witness, because wrong is 1.2 nats below half-right (1.0 to 1.5). One sentence did far more.
 
 </details>
 
-**What this doesn't show.** One small model and one kind of drawing. The Czech and Japanese prompts were written by an AI and need a fluent reader before you compare languages. "Told" and "shown" differ in length and in the number of pictures, so compare right with wrong inside each of them first. And an average lean is not a decision: LIMIT48
+**What this doesn't show.** One small model and one kind of drawing. The Czech and Japanese prompts were written by an AI and need a fluent reader before you compare languages. In Japanese the model says yes to all 24 hard absences even when the witness is silent, so there the picture itself is read differently, not only the witness. "Told" and "shown" differ in length and in the number of pictures, so compare right with wrong inside each of them first. And an average lean is not a decision: told that the witness is always right, the model still leans further with the picture (6.2 nats) than with the report (4.6), and yet a false report breaks 56% of the answers it had right.
 
 ## W49 · Two glyphs that never met
 
@@ -378,7 +389,7 @@ One story says they collide. The network squeezes the picture through a narrow b
 <details>
 <summary>Which ones are there?</summary>
 
-1 holds C and F, 2 holds A and F, 3 holds B, D and H, 4 holds D, F and H. The networks get them right far more often than you just did: 99% of their yes-or-no answers are correct with a wide bottleneck.
+1 holds C and F, 2 holds A and F, 3 holds B, D and H, 4 holds D, F and H. With a wide bottleneck the networks get 99% of these yes-or-no answers right.
 
 </details>
 
@@ -407,7 +418,8 @@ After the bottleneck everything is linear. So we can freeze the first two steps 
 <details>
 <summary>Hints</summary>
 
-- `pair_presence`: how long must the stretch "only the first" be, if the first glyph appears in 30% of the pictures and both appear together in 9%?
+- `pair_presence`: one draw per pair is enough. Cut the line from 0 to 1 into four stretches: both, only the first, only the second, neither. How long is "only the first" if the first glyph appears in 30% of the pictures and both appear in 9%?
+- `added_evidence`: compare two changes that start from the same picture. What cancels?
 - `movement`: the average state for an empty picture isn't zero.
 
 </details>
@@ -423,7 +435,7 @@ python -m research_track.blocks.B10.w49_overlap --mine   # about 4 minutes on CP
 
 First your first prediction. At width 16 the network misses one or both partners in 54% of the pictures, at width 4 in all of them. Two strangers are missed in 3%.
 
-In the figure, each square shows which pixels push the answer "A is there" up (red) or down (blue). Every detector looks for A. In the top row it also carries a negative of B, drawn from B's own pixels, although nobody ever showed the network a picture labelled "B, so not A". Train them together often and the ghost turns red.
+In the figure, each square shows which pixels push the answer "A is there" up (red) or down (blue). Every detector looks for A. In the top row it also carries a negative of B, drawn from B's own pixels. Nobody asked for that, but every training picture with B in it was also labelled "no A", and the network took the hint. Train them together often and the ghost turns red.
 
 Careful, though: the ghost doesn't choose between the two stories. If A and B share one axis and point opposite ways, B's pixels *have* to count against A. That's the deep blue at widths 3 to 6. The pale ghost at 8 and 16 is the surprising one. There is room for both glyphs, and B still counts against A.
 
@@ -434,9 +446,9 @@ Careful, though: the ghost doesn't choose between the two stories. If A and B sh
 <details>
 <summary>What you should see, and how to read it</summary>
 
-![Miss rates, evidence, directions and the interaction against bottleneck width](figures/w49_width.png)
+![Top, glyph A, glyph B and both as arrows in the bottleneck. Bottom, the answer "A is there" while a second glyph fades in](figures/w49_tug.png)
 
-Networks trained with partners apart, pictures with two glyphs:
+Look at the arrows first. They show where a glyph moves the bottleneck. With 4 numbers, B points the opposite way from A, and showing both leads almost nowhere. With 8 or 16 they stand nearly at right angles, and "both" gets a place of its own. Your sketch should be lowest at width 4 and then level off near 1.1, short of the 1.41 of a right angle:
 
 | Bottleneck | Movement, two strangers | Movement, two partners | Partners: one or both missed | Same, last layer retrained |
 |---:|---:|---:|---:|---:|
@@ -453,7 +465,9 @@ With 8 or 16 numbers the second story explains most of it. There's room for ever
 
 Is that even an error? An ideal observer who trusts the training pictures would never report both partners, so it would miss one every single time. The wide networks do better than that.
 
-A template match on the raw pixels misses 0.3%, so the pictures themselves aren't ambiguous.
+A template match on the raw pixels misses 0.3%, so the pictures themselves aren't ambiguous. Here is everything at every width, for all three ways of pairing:
+
+![Miss rates, evidence, directions and the interaction against bottleneck width](figures/w49_width.png)
 
 </details>
 
@@ -469,15 +483,15 @@ A template match on the raw pixels misses 0.3%, so the pictures themselves aren'
 | 1% | 100% | 16% |
 | 3% | 100% | 9% |
 
-A few meetings teach the wide network a lot and the narrow one nothing. (Six worlds for the last three rows.)
+A few meetings teach the wide network a lot. The narrow one still misses every time. (Six worlds for the last three rows.)
 
 </details>
 
-**What this doesn't show.** The intervals cover 12 independently drawn worlds of one small architecture. Clean accuracy matches across training conditions only at widths 8 and 16, so read the narrow end as "geometry can do this", not as a measured price. At widths 8 and 16, partners are still missed 6 to 7 points more often than strangers after retraining (compared with networks whose partners met by chance), and the partners still move the bottleneck less than strangers do. At width 16 there is room for eight separate directions, so nothing forces that lean. The network learned it. The miss rate ignores false alarms. Accuracy on ordinary pictures would show those, and after retraining it is 98% at widths 8 and 16. Nothing here says which story fits CLIP.
+**What this doesn't show.** The intervals cover 12 independently drawn worlds of one small architecture. Clean accuracy matches across training conditions only at widths 8 and 16, so read the narrow end as "geometry can do this", not as a measured price. Even after retraining, wide networks miss partners more often than strangers, by 6 to 7 points more than networks whose partners met by chance. So the last layer isn't the whole story. The movement is measured in the bottleneck's own units. If you rescale every axis to equal spread, partners at width 16 move it a little *more* than strangers (1.52 against 1.42), so don't read much into 1.09 against 1.39. The miss rate ignores false alarms. Accuracy on ordinary pictures would show those, and after retraining it is 98% at widths 8 and 16. Nothing here says which story fits CLIP.
 
 ## W50 · Teach it what to ignore
 
-A contrastive encoder gets two altered copies of a picture and learns to give them the same code, one that no other picture in the batch has. Suppose the alterations include random hue changes. The encoder is now rewarded for treating a red triangle and a green one as the same thing. That's the usual story for why such encoders lose colour. This week tests the story.
+A contrastive encoder gets two altered copies of a picture and learns to give them the same code, one that no other picture in the batch has. Suppose the alterations include random hue changes (*hue jitter* in the figures). The encoder is now rewarded for treating a red triangle and a green one as the same thing. That's the usual story for why such encoders lose colour. This week tests the story.
 
 We'll train the same small encoder in seven ways: three contrastive ones, one that rebuilds the pixels, and three that predict their own codes. An eighth stays untrained. All of them get pictures of one coloured shape and the same exam: can a linear readout of the 16-number code recover the shape, and the hue?
 
@@ -495,7 +509,7 @@ We'll train the same small encoder in seven ways: three contrastive ones, one th
 
 - `contrastive_loss` (15 minutes) is the objective: each picture has to find its own second copy among all the others.
 - `neighbour_scores` (20 minutes) finds the nearest pictures and says what they share with the query.
-- `effective_rank` (15 minutes) counts how many directions a set of codes really uses. We'll need it to catch an encoder that cheats.
+- `effective_rank` (15 minutes) counts how many directions a set of codes really uses.
 
 <details>
 <summary>Hints</summary>
@@ -508,7 +522,7 @@ We'll train the same small encoder in seven ways: three contrastive ones, one th
 
 ```bash
 python -m research_track.blocks.B10.w50_objectives --mine                     # under a minute on a GPU, about 10 on a CPU
-python -m research_track.blocks.B10.w50_objectives --mine --seeds 2 --no-real   # a quick look
+python -m research_track.blocks.B10.w50_objectives --mine --seeds 2   # a quick look
 ```
 
 <details>
@@ -527,7 +541,7 @@ With hue changes the neighbours are triangles and plus signs in every colour. Wi
 
 (The labels in the figure count what the neighbours share with the query. The table asks a linear readout. They're different exams, so the numbers differ.)
 
-The encoder trained with hue changes is blind to colour: 89° is guessing. The one trained without is no better at shape than an encoder that was never trained. Only pixel rebuilding keeps something of both.
+The encoder trained with hue changes is blind to colour: 89° is guessing. The one trained without is worse at shape than an encoder that was never trained (22% against 26%). Only pixel rebuilding keeps something of both.
 
 </details>
 
@@ -540,7 +554,7 @@ The encoder trained with hue changes is blind to colour: 89° is guessing. The o
 
 Shape 72%, hue error 85°. It lands next to the encoder trained with hue changes (72% and 89°) and far from the one trained without. So the copies don't have to disagree about colour for the encoder to drop most of it. It's enough that colour stops telling pictures apart.
 
-You might object that the loss scales every code to length 1, so a colour that all pictures share takes up room. We thought so too, and trained a version without any scaling, where a shared part costs nothing. It loses colour just the same (hue error 84°). Nothing has to push colour out. It goes when nothing rewards it.
+You might object that the loss scales every code to length 1, so a colour that all pictures share takes up room. We thought so too, and trained a version without any scaling, where a shared part costs nothing. It loses colour just the same (hue error 84°). Switching off weight decay doesn't bring it back either (86°). Nothing has to push colour out. It goes when nothing rewards it.
 
 A trace of colour survives, though: the hue error is 4° lower than with hue changes (95% interval 2 to 6). You can test whether the missing disagreement explains it.
 
@@ -572,7 +586,7 @@ Be careful with small gaps here. In the figure the third encoder matches the one
 | Current encoder, gradient stopped (frozen copy) | 0.0002 | 0.009 | 0.013 | 5.4 | 32% | 29° |
 | Current encoder, learns too | 0.0001 | 0.011 | 0.007 | 11.0 | 27% | 52° |
 
-The codes shrink to a dot next to the orange cloud. That alone proves nothing, because the loss rescales every code to mean 0 and variance 1 before it compares them, and could blow the dot up again. So look at the spread after rescaling: 0.013 and 0.007, against 0.110 with the slow average. (An untrained encoder has 0.45. So the slow-average one has lost spread too, but only for a while: trained four times longer, with `--steps 3200`, it climbs to 0.59 and the frozen copy stays at 0.01.) Without the slow average, nearly every picture gets the same code, and a code that never changes is easy to predict. Stopping the gradient alone doesn't prevent it here, so the slow average matters.
+In the right panel, the two encoders without a slow average are the dot in the middle. That alone proves nothing, because the loss rescales every code to mean 0 and variance 1 before it compares them, and could blow the dot up again. So look at the spread after rescaling: 0.013 and 0.007, against 0.110 with the slow average. (An untrained encoder has 0.45. So the slow-average one has lost spread too, but only for a while: trained four times longer, with `--steps 3200`, it climbs to 0.59 and the frozen copy stays at 0.01, in four networks each.) Without the slow average, nearly every picture gets the same code, and a code that never changes is easy to predict. Stopping the gradient alone doesn't prevent it here, so the slow average matters.
 
 Here is the trap. Effective rank is supposed to detect collapse, and it scores the third encoder 11 out of 16, the highest of all. The measure ignores scale, so it reports how the tiny leftover wobble is spread. Print the standard deviation next to it.
 
@@ -580,17 +594,21 @@ And the wobble isn't empty. Our readout rescales every number first, so it still
 
 </details>
 
-**Does this hold for real encoders?** DINOv2 was trained with random colour changes, CLIP wasn't. We gave both of them, and SigLIP, the same pictures and the same exam, using all the numbers in each code. **Make a prediction first:** is DINOv2's hue error near the 89° of our colour-blind encoder, or near the 6° of the other one?
+**Does this hold for real encoders?** DINOv2 was trained with random colour changes, CLIP wasn't. We gave both of them, and SigLIP, the same pictures and the same exam, using all the numbers in each code. **Make a prediction first:** is DINOv2's hue error near the 89° of our colour-blind encoder, or near the 6° of the other one? Then run it:
+
+```bash
+python -m research_track.blocks.B10.w50_objectives --real   # downloads about 1 GB, then a minute
+```
 
 <details>
 <summary>Check your forecast</summary>
 
-It's 6°, against 3° for CLIP, so DINOv2 certainly kept colour. All three read shape perfectly. A rule that holds for 16 numbers and one kind of picture needn't hold for 384 numbers and millions of photos.
+It's 6°, against 3° for CLIP, so DINOv2 certainly kept colour. All three read shape perfectly. A rule that holds for 16 numbers and one kind of picture needn't hold for 384 numbers and millions of photos. There's a second difference. DINOv2's training turned the hue by [at most a tenth of the circle](https://github.com/facebookresearch/dinov2/blob/main/dinov2/data/augmentations.py) each way, ours by anything up to a full circle. The last exercise below lets you test how much that matters in the small world.
 
 Then we kept the readouts and moved the shapes onto bright backgrounds that the readouts had never seen. DINOv2's hue error jumps to 55° while CLIP's rises to 10°. That says the readout didn't carry over, not that DINOv2 forgot colour. And averaging the pixels to a single colour beats all three on hue, 2° and 5°, which tells you how easy this hue task is.
 
 </details>
 
-**Try it yourself.** Two representations can look alike and disagree about everything. Linear CKA is a common score for how alike two sets of codes are: it asks whether the same pictures lie close together in both, and 1 means the same up to rotation and scale. The study prints it. The contrastive encoders with and without hue changes score 0.62, and their shape answers agree 25% of the time. One encoder against itself with stretched axes scores 0.60, and the answers agree 100% of the time. Would you report the CKA score or the shared answers? Next, try to get both attributes out of one contrastive encoder. In `augment`, `turn` is a full circle; make it a quarter of that, then a tenth, and forecast shape and hue each time.
+**Try it yourself.** Two representations can look alike and disagree about everything. Linear CKA is a common score for how alike two sets of codes are: it asks whether the same pictures lie close together in both, and 1 means the same up to rotation and scale. The study prints it. The contrastive encoders with and without hue changes score 0.62, and their shape answers agree 25% of the time. One encoder against itself with stretched axes scores 0.60, and the answers agree 100% of the time. Would you report the CKA score or the shared answers? Next, try to get both attributes out of one contrastive encoder. In `augment`, `turn` is a full circle; make it a quarter of that, then the tenth that DINOv2 saw, and forecast shape and hue each time.
 
 **What this doesn't show.** The intervals cover 8 training runs of one small architecture on one renderer. We didn't tune the predictive objective, so this is no ranking of methods. "Can't read hue" means a linear readout can't. None of the toy encoders reads shape much above chance on bright backgrounds, so what they learned is narrow. The third contrastive encoder shows that removing the shortcut is enough in this toy world, not that the penalty never matters. CLIP, SigLIP and DINOv2 are one model each and differ in much more than colour changes.
