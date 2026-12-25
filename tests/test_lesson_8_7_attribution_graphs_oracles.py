@@ -343,6 +343,34 @@ def _shift_90_percent(predicted, free, frozen, n_boot=4000, seed=0):
     return float(S.pearson(predicted, free)), float(S.pearson(predicted, frozen)), (lo, hi)
 
 
+def _leave_out_the_rest(keys, predicted, measured):
+    """Wrong: keeps only the named layer instead of dropping it."""
+    layers = t.tensor([layer for layer, _ in keys])
+    return {n: float(S.pearson(predicted[layers == n], measured[layers == n])) for n in layers.unique().tolist()}
+
+
+def _leave_out_by_zeroing(keys, predicted, measured):
+    """Wrong: the left-out supernodes stay in, as points at the origin."""
+    layers = t.tensor([layer for layer, _ in keys])
+    return {n: float(S.pearson(predicted * (layers != n), measured * (layers != n))) for n in layers.unique().tolist()}
+
+
+def _leave_out_everything_below(keys, predicted, measured):
+    """Wrong: keeps only the layers after the named one, so the last entry is empty and the first is right."""
+    layers = t.tensor([layer for layer, _ in keys])
+    return {n: float(S.pearson(predicted[layers > n], measured[layers > n])) for n in layers.unique().tolist()}
+
+
+def _leave_out_one_supernode(keys, predicted, measured):
+    """Wrong: drops the first supernode at the layer, not all of them."""
+    out = {}
+    for n in sorted({layer for layer, _ in keys}):
+        first = next(i for i, (layer, _) in enumerate(keys) if layer == n)
+        rest = [i for i in range(len(keys)) if i != first]
+        out[n] = float(S.pearson(predicted[rest], measured[rest]))
+    return out
+
+
 CASES = [
     ("test_exact_edge_ablation_effects", ("exact_edge_ablation_effects", "make_planted_circuit"),
      {"exact_edge_ablation_effects": _effects_relative_to_corrupt}, "edge-alone"),
@@ -394,6 +422,10 @@ CASES = [
     ("test_real_effect", ("real_effect", "Graph", "Transcoder"), {"real_effect": _effect_freezes_the_last("hook_pattern")}, "last-attention-only"),
     ("test_real_effect", ("real_effect", "Graph", "Transcoder"), {"real_effect": _effect_first_dose_for_all}, "first-dose-for-all"),
     ("test_agreement_shift", ("agreement_shift",), {"agreement_shift": _shift_90_percent}, "90-percent"),
+    ("test_leave_one_layer_out", ("leave_one_layer_out",), {"leave_one_layer_out": _leave_out_the_rest}, "keeps-the-layer"),
+    ("test_leave_one_layer_out", ("leave_one_layer_out",), {"leave_one_layer_out": _leave_out_by_zeroing}, "zeroes"),
+    ("test_leave_one_layer_out", ("leave_one_layer_out",), {"leave_one_layer_out": _leave_out_everything_below}, "drops-below"),
+    ("test_leave_one_layer_out", ("leave_one_layer_out",), {"leave_one_layer_out": _leave_out_one_supernode}, "one-supernode"),
 ]
 
 

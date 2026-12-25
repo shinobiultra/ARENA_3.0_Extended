@@ -311,3 +311,24 @@ def test_agreement_shift(agreement_shift: Callable) -> None:
     message = f"Expected a 95% interval near [{expected[0]:.2f}, {expected[1]:.2f}], got [{lo:.2f}, {hi:.2f}]."
     assert abs(lo - expected[0]) < 0.03 and abs(hi - expected[1]) < 0.03, message
     print("All tests in `test_agreement_shift` passed!")
+
+
+def test_leave_one_layer_out(leave_one_layer_out: Callable) -> None:
+    gen = t.Generator().manual_seed(2)
+    layers = [3, 0, 0, 5, 3, 0, 5, 3, 5, 5, 3, 0]  # not sorted, not equally many, and layers 1, 2 and 4 are missing
+    keys = [(layer, pos) for pos, layer in enumerate(layers)]
+    predicted = t.randn(len(keys), generator=gen) + 2.0
+    measured = predicted + t.randn(len(keys), generator=gen)
+    before = predicted.clone(), measured.clone()
+    out = leave_one_layer_out(keys, predicted, measured)
+    assert list(out) == [0, 3, 5], "Return one entry per layer that has supernodes, sorted by layer."
+    for layer, value in out.items():
+        rest = [i for i, (other, _) in enumerate(keys) if other != layer]
+        expected = t.corrcoef(t.stack([predicted[rest], measured[rest]]))[0, 1]
+        t.testing.assert_close(
+            float(value), float(expected), atol=1e-4, rtol=0,
+            msg=f"Entry {layer}: correlate over every supernode that is *not* at layer {layer}, and take the others out "
+            "altogether (setting them to 0 leaves them in as points at the origin).",
+        )
+    assert t.equal(before[0], predicted) and t.equal(before[1], measured), "Don't change the inputs in place."
+    print("All tests in `test_leave_one_layer_out` passed!")

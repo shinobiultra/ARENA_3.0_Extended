@@ -400,6 +400,8 @@ if MAIN:
         gt_groups = group_supernodes(gt_graph, gt_keep)
         print(f"kept {len(gt_keep)} of {gt_graph.n_feat} features in {len(gt_groups)} supernodes")
         print(f"error-node share: {error_node_share(gt_graph, gt_keep):.3f}")
+        leaves = node_influence(gt_graph)[gt_graph.n_feat :]  # error nodes, then embeddings
+        print(f"error nodes' share of the leaves alone: {leaves[: gt_graph.n_err].sum() / leaves.sum():.3f}")
         by_layer = t.bincount(gt_graph.feat_layer[gt_keep], minlength=12).tolist()
         print("kept features per layer:", by_layer)
 
@@ -481,7 +483,7 @@ if MAIN:
 # %%
 
 def matched_control(graph: Graph, groups: dict[tuple[int, int], list[int]]) -> dict[tuple[int, int], list[int] | None]:
-    """For each supernode, a same-size set of other features at its layer and position, matched on activation."""
+    """For each supernode, the same number of other features at its site, as close in activation as are available."""
     act = graph.feat_act.tolist()
     controls: dict[tuple[int, int], list[int] | None] = {}
     for (layer, pos), features in groups.items():
@@ -511,7 +513,7 @@ def write_norm(transcoders: list[Transcoder], graph: Graph, features: list[int])
 
 
 def control_ladder(model, transcoders, graph: Graph, keep: t.Tensor, metric_fn: Callable, seed: int = 0) -> dict[str, t.Tensor]:
-    """|metric change| of every supernode that has a matched control, and of three controls for each of them."""
+    """|metric change| of every supernode that has a control at its site, and of three controls for each of them."""
     groups = group_supernodes(graph, keep)
     matched = {key: control for key, control in matched_control(graph, groups).items() if control is not None}
     gen = t.Generator().manual_seed(seed)
@@ -527,8 +529,8 @@ def control_ladder(model, transcoders, graph: Graph, keep: t.Tensor, metric_fn: 
     return {
         "graph supernode": run(supernodes),
         "random, same layer": run(anywhere),
-        "matched site and activation": run(controls),
-        "matched site and push": run(controls, same_push),
+        "same site, nearest activation": run(controls),
+        "same site, equal push": run(controls, same_push),
     }
 
 
@@ -553,7 +555,11 @@ if MAIN:
         for name, (graph, keep, _) in tasks.items():
             ladder = ladders[name]
             supernode = ladder["graph supernode"]
-            print(f"{name}: {len(supernode)} of {len(group_supernodes(graph, keep))} supernodes have a matched control")
+            groups = group_supernodes(graph, keep)
+            print(f"{name}: {len(supernode)} of {len(groups)} supernodes have a control at their site")
+            total = lambda features: float(graph.feat_act[features].sum())
+            balance = t.tensor([total(groups[k]) / total(c) for k, c in matched_control(graph, groups).items() if c is not None])
+            print(f"  total activation, supernode / nearest control: median {balance.median():.1f}, largest {balance.max():.1f}")
             for control, effects in list(ladder.items())[1:]:
                 ratio, lo, hi = bootstrap_ratio(supernode, effects)
                 print(f"  supernodes move the metric {ratio:5.1f} times as much as '{control}'  [{lo:.1f}, {hi:.1f}]")
@@ -628,6 +634,46 @@ if MAIN:
 
 # %%
 
+def leave_one_layer_out(keys: list[tuple[int, int]], predicted: t.Tensor, measured: t.Tensor) -> dict[int, float]:
+    """r(predicted, measured) without one layer's supernodes, for every layer that has any."""
+    layers = t.tensor([layer for layer, _ in keys])
+    return {
+        layer: float(pearson(predicted[layers != layer], measured[layers != layer])) for layer in layers.unique().tolist()
+    }
+
+
+if MAIN:
+    tests.test_leave_one_layer_out(leave_one_layer_out)
+
+# %%
+
+if MAIN:
+    if RUN_GPT2:
+        left_out = {}
+        for name, res in results.items():
+            pred, free, frozen = res["predicted"], res["free"], res["frozen"]
+            left_out[name] = {kind: leave_one_layer_out(res["keys"], pred, res[kind]) for kind in ["free", "frozen"]}
+            above_0 = t.tensor([layer > 0 for layer, _ in res["keys"]])
+            two_largest = pred.abs().topk(2).indices
+            not_those_two = t.ones_like(above_0).index_fill(0, two_largest, False)
+            print(f"\n{name:<36}{'free':>6}{'frozen':>8}   shift")
+            for label, chosen in [("all", above_0 | True), ("without layer 0", above_0), ("without the two largest predictions", not_those_two)]:
+                r_free, r_frozen, (lo, hi) = agreement_shift(pred[chosen], free[chosen], frozen[chosen])
+                print(f"  {f'{label} ({int(chosen.sum())})':<40}{r_free:+.2f}   {r_frozen:+.2f}   {r_frozen - r_free:+.2f} [{lo:+.2f}, {hi:+.2f}]")
+            rank = lambda x: x.argsort().argsort().float()
+            print(f"  {'rank correlation, all':<40}{pearson(rank(pred), rank(free)):+.2f}   {pearson(rank(pred), rank(frozen)):+.2f}")
+            print(f"  {'direct edges only, without layer 0':<40}{pearson(res['direct'][above_0], free[above_0]):+.2f}   "
+                  f"{pearson(res['direct'][above_0], frozen[above_0]):+.2f}")
+            spread = (pred - pred.mean()) ** 2
+            print(f"  layer 0 has {(~above_0).sum()} supernodes and {spread[~above_0].sum() / spread.sum():.0%} of the predictions' variance")
+            for i in two_largest.tolist():
+                layer, pos = res["keys"][i]
+                print(f"  layer {layer}, {res['token_strs'][pos]!r} (pos {pos}): predicted {pred[i]:+.2f}, direct edges alone {res['direct'][i]:+.2f}")
+        fig = utils.plot_leave_one_layer_out(results, left_out)
+        plt.show()
+
+# %%
+
 if MAIN:
     if RUN_GPT2:
         prompts = {}
@@ -638,11 +684,17 @@ if MAIN:
             text = f"Fact: the currency used in the country whose capital is {city} is the"
             prompts[city] = ("currency", text, logit_diff_metric(coin, " dollar"))
         shifts = {"greater-than": {}, "currency": {}}
+        print(f"{'r(predicted, measured)':<27}{'all supernodes':>18}{'without layer 0':>18}")
+        print(f"{'':<27}{'free':>10}{'frozen':>8}{'free':>10}{'frozen':>8}")
         for name, (task, text, metric) in prompts.items():
             graph = build_replacement_graph(gpt2, transcoders, gpt2.to_tokens(text), metric)
             res = run_graph_test(gpt2, transcoders, graph, prune_graph(graph, 0.8), metric)
-            shifts[task][name] = (float(pearson(res["predicted"], res["free"])), float(pearson(res["predicted"], res["frozen"])))
-            print(f"{task:<13}{name:<14} r free {shifts[task][name][0]:+.2f}   frozen {shifts[task][name][1]:+.2f}")
+            above_0 = t.tensor([layer > 0 for layer, _ in res["keys"]])
+            shifts[task][name] = {
+                label: [float(pearson(res["predicted"][chosen], res[kind][chosen])) for kind in ["free", "frozen"]]
+                for label, chosen in [("all supernodes", above_0 | True), ("without layer 0", above_0)]
+            }
+            print(f"{task:<13}{name:<14}" + "".join(f"{free:>+10.2f}{frozen:>+8.2f}" for free, frozen in shifts[task][name].values()))
         fig = utils.plot_prompt_shifts(shifts)
         plt.show()
 
@@ -658,17 +710,28 @@ WORLDS = {
 if MAIN:
     if RUN_GPT2:
         example = results["greater-than (1732 -> 17__)"]["keys"].index((0, last_pos))
-        print(f"{'':<18}{'r, greater-than':>17}{'r, Tokyo':>10}   layer 0 on the last ' 17'")
-        print(f"{'graph':<18}{'':>17}{'':>10}   {results['greater-than (1732 -> 17__)']['predicted'][example]:+.2f}")
+        one = {}  # the example supernode's effect in each world
+        print(f"{'r(predicted, measured)':<24}{'greater-than':^20}{'Tokyo':^20}  layer 0 on")
+        print(f"{'':<24}" + f"{'all':>8}{'no layer 0':>12}" * 2 + "  the last ' 17'")
+        print(f"{'graph':<64}  {results['greater-than (1732 -> 17__)']['predicted'][example]:+.2f}")
         for world, freeze in WORLDS.items():
             rs = []
             for name, (graph, keep, metric) in tasks.items():
-                sets = list(group_supernodes(graph, keep).values())
-                measured = real_effect(gpt2, transcoders, graph, sets, metric, freeze=freeze).cpu()
-                rs.append(float(pearson(results[name]["predicted"], measured)))
+                groups, predicted = group_supernodes(graph, keep), results[name]["predicted"]
+                measured = real_effect(gpt2, transcoders, graph, list(groups.values()), metric, freeze=freeze).cpu()
+                above_0 = t.tensor([layer > 0 for layer, _ in groups])
+                rs += [float(pearson(predicted, measured)), float(pearson(predicted[above_0], measured[above_0]))]
                 if graph is gt_graph:
-                    one = float(measured[example])
-            print(f"{world:<18}{rs[0]:>+17.2f}{rs[1]:>+10.2f}   {one:+.2f}")
+                    one[world] = float(measured[example])
+            print(f"{world:<24}{rs[0]:>+8.2f}{rs[1]:>+12.2f}{rs[2]:>+8.2f}{rs[3]:>+12.2f}  {one[world]:+.2f}")
+
+# %%
+
+if MAIN:
+    if RUN_GPT2:
+        added_up = one["attention frozen"] + one["LayerNorm frozen"] - one["both frozen"]
+        print(f"if the two reactions added up, 'both free' would be {added_up:+.2f}")
+        print(f"it is {one['both free']:+.2f}, so the interaction is {one['both free'] - added_up:+.2f}")
 
 # %%
 
@@ -695,20 +758,24 @@ def replacement_hooks(model, transcoders: list[Transcoder], graph: Graph) -> lis
 
 if MAIN:
     if RUN_GPT2:
-        DOSE, own_world = 0.02, {}
-        print(f"2% of every supernode, everything frozen{'':<10}{'r':>6}{'slope':>8}")
+        own_world = {}
+        print(f"{'everything frozen, effect / dose':<34}{'all supernodes':^30}{'without layer 0':^16}")
+        print(f"{'':<34}{'r':>6}{'slope':>8}{'largest miss':>14}{'r':>10}{'slope':>8}")
         for name, (graph, keep, metric) in tasks.items():
-            sets = list(group_supernodes(graph, keep).values())
+            groups = group_supernodes(graph, keep)
+            sets, above_0 = list(groups.values()), t.tensor([layer > 0 for layer, _ in groups])
             everything = t.arange(graph.n_feat, device=device)
             predicted = t.tensor([predicted_effect(graph, everything, s) for s in sets])
-            args = (gpt2, transcoders, graph, sets, metric, (ATTENTION, LAYERNORM), DOSE)
-            in_gpt2 = real_effect(*args).cpu() / DOSE
+            per_unit = lambda dose: real_effect(gpt2, transcoders, graph, sets, metric, (ATTENTION, LAYERNORM), dose).cpu() / dose
             with gpt2.hooks(fwd_hooks=replacement_hooks(gpt2, transcoders, graph)):
-                in_replacement = real_effect(*args).cpu() / DOSE
-            own_world[name] = {"predicted": predicted, "replacement model": in_replacement, "GPT-2": in_gpt2}
-            for model_name in ["replacement model", "GPT-2"]:
-                measured = own_world[name][model_name]
-                print(f"  {name:<28}{model_name:<20}{pearson(predicted, measured):6.2f}{slope(predicted, measured):8.2f}")
+                runs = {"replacement model, dose 2%": per_unit(0.02), "replacement model, dose 0.2%": per_unit(0.002)}
+            runs |= {"GPT-2, dose 2%": per_unit(0.02), "GPT-2, dose 0.2%": per_unit(0.002)}
+            own_world[name] = {"predicted": predicted} | runs
+            print(name)
+            for label, measured in runs.items():
+                miss = float((measured - predicted).abs().max())
+                print(f"  {label:<32}{pearson(predicted, measured):6.2f}{slope(predicted, measured):8.2f}{miss:14.2f}"
+                      f"{pearson(predicted[above_0], measured[above_0]):10.2f}{slope(predicted[above_0], measured[above_0]):8.2f}")
         fig = utils.plot_own_world(own_world)
         plt.show()
 
@@ -778,7 +845,7 @@ QUIZ_EDGES = {
     "Q2": [0.15, 0.3, 0.42, 0.54],
     "Q3": [-1.0, -0.5, -0.1, 0.5],
     "Q4": [0.3, 0.45, 0.65, 0.85],
-    "Q5": [-0.2, 0.1, 0.4, 0.7],
+    "Q5": [0.5, 0.7, 0.8, 0.9],
 }
 
 if MAIN:
@@ -794,8 +861,10 @@ if MAIN:
         runs["Q3"] = ln_frozen.item()
         little = real_effect(gpt2, transcoders, gt_graph, sets, greater_than_metric, dose=0.02).cpu()
         runs["Q4"] = float(pearson(gt["predicted"], little))
-        above_0 = t.tensor([layer > 0 for layer, _ in gt["keys"]])
-        runs["Q5"] = float(pearson(gt["predicted"][above_0], gt["frozen"][above_0]))
+        in_own_world = {name: own_world[name]["replacement model, dose 2%"] for name in tasks}
+        runs["Q5"] = float(pearson(gt["predicted"], in_own_world["greater-than (1732 -> 17__)"]))
+        yen = "currency (Tokyo -> yen)"
+        print(f"Q5 on Tokyo: {pearson(results[yen]['predicted'], in_own_world[yen]):.2f}")
         strike_metric = lambda logits: greater_than_metric(logits, 38)
         strike_tokens = gpt2.to_tokens("The strike lasted from the year 1538 to the year 15")
         strike_graph = build_replacement_graph(gpt2, transcoders, strike_tokens, strike_metric)
@@ -810,11 +879,11 @@ if MAIN:
         print("Q6:", {k: round(v, 3) for k, v in q6.items()}, "->", q6_ranking.key_text)
         assert q6_ranking.key_text == quiz.questions["Q6"].key_text, "Q6 key has drifted"
     for question, value in runs.items():
-        print(f"{question}: {value:+.3f} -> {letter(value, QUIZ_EDGES[question])}")
+        print(f"{question}: {value:+.3g} -> {letter(value, QUIZ_EDGES[question])}")
         assert letter(value, QUIZ_EDGES[question]) == quiz.questions[question].key, f"{question} key has drifted"
     print("The written key matches these runs.")
     if RUN_GPT2:
-        fig = utils.plot_quiz_runs(runs, gt, little, q6, dict(zip("ABCD", WORLDS)))
+        fig = utils.plot_quiz_runs(runs, gt, little, in_own_world["greater-than (1732 -> 17__)"], q6, dict(zip("ABCD", WORLDS)))
         plt.show()
 
 # %%
