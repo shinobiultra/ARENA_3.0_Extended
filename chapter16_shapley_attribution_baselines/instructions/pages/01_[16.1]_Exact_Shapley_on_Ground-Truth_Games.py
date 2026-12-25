@@ -14,7 +14,7 @@ import streamlit_antd_components as sac
 metadata = [
     {'title': 'One component, eight contexts', 'icon': '1-circle-fill', 'subtitle': '(20%)'},
     {'title': 'One fair number', 'icon': '2-circle-fill', 'subtitle': '(30%)'},
-    {'title': 'Where the sign comes from', 'icon': '3-circle-fill', 'subtitle': '(22%)'},
+    {'title': 'Explain the pattern', 'icon': '3-circle-fill', 'subtitle': '(22%)'},
     {'title': 'Spend fewer orders', 'icon': '4-circle-fill', 'subtitle': '(13%)'},
     {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': '(10%)'},
     {'title': 'Bonus', 'icon': 'star', 'subtitle': '(5%)'},

@@ -195,6 +195,39 @@ def test_exact_shapley_values(exact_shapley_values: Callable):
     print("All tests in `test_exact_shapley_values` passed!")
 
 
+def test_compare_answers(compare_answers: Callable):
+    def constant(effect, contexts):
+        return {frozenset(context): effect for context in contexts}
+
+    # player: effects by hand, the three answers, and in how many contexts each answer has the opposite sign
+    by_hand = {
+        0: ({(): 3.0, (1,): 9.0, (2,): 2.0, (1, 2): 5.0}, [3.0, 4.5, 5.0], [0, 0, 0]),
+        1: ({(): -1.0, (0,): 5.0, (2,): 5.0, (0, 2): 8.0}, [-1.0, 4.0, 8.0], [3, 1, 1]),
+        2: ({(): 0.0, (0,): -1.0, (1,): 6.0, (0, 1): 2.0}, [0.0, 1.5, 2.0], [0, 1, 1]),
+    }
+    questions = ("on its own", "fair share", "ablated")
+    for player, (effects, answers, wrong) in by_hand.items():
+        result = compare_answers(HAND_GAME, num_players=3, player=player)
+        assert set(result) == {"model", "control"}, f"Return the keys 'model' and 'control', got {sorted(result)}."
+        alone = answers[0]  # without interactions the player always has the effect it has on its own
+        expected = {
+            "model": ({frozenset(context): effect for context, effect in effects.items()}, answers, wrong),
+            "control": (constant(alone, effects), [alone] * 3, [0, 0, 0]),
+        }
+        for name, (want_effects, want_answers, want_wrong) in expected.items():
+            report, what = result[name], f"Player {player}, {name}"
+            assert set(report) == {"effects", "answers", "wrong sign"}, f"{what}: unexpected entries {sorted(report)}."
+            _check_table(report["effects"], want_effects, f"{what}, effects")
+            for key, wanted in (("answers", want_answers), ("wrong sign", want_wrong)):
+                assert set(report[key]) == set(questions), f"{what}: '{key}' should have the keys {questions}."
+                _check([report[key][question] for question in questions], wanted, f"{what}, {key} {questions}")
+    # Effects -0.3 and +0.3: the fair share is zero up to a rounding error, and zero has no opposite sign.
+    cancelling = {frozenset(): 0.1, frozenset({0}): 0.1 - 0.3, frozenset({1}): 0.7, frozenset({0, 1}): 1.0}
+    wrong = compare_answers(cancelling, num_players=2, player=0)["model"]["wrong sign"]
+    _check([wrong[question] for question in questions], [1, 0, 1], "Effects -0.3 and +0.3, contexts with the wrong sign")
+    print("All tests in `test_compare_answers` passed!")
+
+
 def test_axiom_violations(axiom_violations: Callable):
     other = {c: 4.0 * (2 in c) + float(len(c) == 3) for c in _subsets(range(3))}  # total change 5
 

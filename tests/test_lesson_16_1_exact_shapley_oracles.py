@@ -24,6 +24,7 @@ FUNCTIONS = [
     "permutation_shapley_values",
     "arrival_weight",
     "exact_shapley_values",
+    "compare_answers",
     "axiom_violations",
     "dividends_from_game",
     "game_from_dividends",
@@ -88,6 +89,56 @@ def _violations(change):
         return sol.axiom_violations(rule, game, other_game, num_players) | change(rule, game, other_game, num_players)
 
     return axiom_violations
+
+
+def _reports(change):
+    """A wrong `compare_answers`: the correct one with `change(result, values, num_players, player)` applied to it."""
+
+    def compare_answers(values, num_players, player):
+        result = sol.compare_answers(values, num_players, player)
+        change(result, values, num_players, player)
+        return result
+
+    return compare_answers
+
+
+def _control_is_the_model(result, values, num_players, player):
+    result["control"] = result["model"]
+
+
+def _control_from_ablation(result, values, num_players, player):
+    effects = sol.leave_one_out_effects(values, num_players)
+    game = {c: values[frozenset()] + sum(effects[i].item() for i in c) for c in sol.all_coalitions(num_players)}
+    result["control"] = sol.compare_answers(game, num_players, player)["model"]
+
+
+def _control_of_pairs(result, values, num_players, player):
+    dividends = {c: d for c, d in sol.dividends_from_game(values, num_players).items() if len(c) < 3}
+    result["control"] = sol.compare_answers(sol.game_from_dividends(num_players, dividends), num_players, player)["model"]
+
+
+def _plain_mean_as_fair_share(result, values, num_players, player):
+    result["model"]["answers"]["fair share"] = _uniform_average(values, num_players)[player].item()
+
+
+def _counts_right_signs(result, values, num_players, player):
+    report = result["model"]
+    for question, answer in report["answers"].items():
+        report["wrong sign"][question] = sum(answer * effect > 0 for effect in report["effects"].values())
+
+
+def _counts_zero_as_wrong(result, values, num_players, player):
+    report = result["model"]
+    for question, answer in report["answers"].items():
+        report["wrong sign"][question] = sum((answer > 0) != (effect > 0) for effect in report["effects"].values())
+
+
+def _no_tolerance(result, values, num_players, player):
+    report = result["model"]
+    for question, answer in report["answers"].items():
+        report["wrong sign"][question] = sum((answer > 0) != (effect > 0) for effect in report["effects"].values() if effect)
+        if answer == 0:
+            report["wrong sign"][question] = 0
 
 
 def _extra_player(game, n):
@@ -232,6 +283,16 @@ WRONG = {
             (num_players,), (v[full(num_players)] - v[frozenset()]) / num_players, dtype=t.float64
         ),
         "reads a missing score as 0": _skips_missing_tables,
+    },
+    "compare_answers": {
+        "the control keeps the interactions": _reports(_control_is_the_model),
+        "the control adds up ablation effects": _reports(_control_from_ablation),
+        "the control keeps the pairs": _reports(_control_of_pairs),
+        "plain mean as the fair share": _reports(_plain_mean_as_fair_share),
+        "counts the right signs": _reports(_counts_right_signs),
+        "counts zero as a wrong sign": _reports(_counts_zero_as_wrong),
+        "calls a rounding error a sign": _reports(_no_tolerance),
+        "ignores the player": lambda v, num_players, player: sol.compare_answers(v, num_players, 0),
     },
     "axiom_violations": {
         "always zero": _violations(lambda rule, g, o, n: dict.fromkeys(("adds up", "dummy", "symmetry", "additivity"), 0.0)),
@@ -378,6 +439,9 @@ def test_the_memory_gives_three_different_answers(toy):
     effects = sol.marginal_effects(toy, 4, 1)
     assert sorted(round(e, 9) for e in effects.values()) == [-0.8, -0.8, -0.2, -0.2, 1.0, 1.0, 1.9, 1.9]
     assert all((effect > 0) == (0 in context) for context, effect in effects.items()), "the input alone decides the sign"
+    comparison = sol.compare_answers(toy, 4, 1)
+    assert comparison["model"]["wrong sign"] == {"on its own": 4, "fair share": 4, "ablated": 4}
+    assert comparison["control"]["wrong sign"] == {"on its own": 0, "fair share": 0, "ablated": 0}
     assert sol.standalone_effects(toy, 4)[1].item() == pytest.approx(-0.2)
     assert sol.exact_shapley_values(toy, 4)[1].item() == pytest.approx(0.6)
     assert sol.leave_one_out_effects(toy, 4)[1].item() == pytest.approx(1.9)

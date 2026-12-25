@@ -112,7 +112,28 @@ if MAIN:
 if MAIN:
     memory = 1
     memory_effects = marginal_effects(toy_values, num_players=4, player=memory)
-    utils.plot_context_heatmap(memory_effects, player=memory)
+    print("Effect of switching the memory on, when these are already on:")
+    for context, effect in memory_effects.items():
+        print(f"  {effect:+.1f}   {utils.names_of(context)}")
+
+# %%
+
+if MAIN:
+    grid = t.zeros(2, 4)
+    for context, effect in memory_effects.items():
+        row = int(0 in context)  # the input
+        column = 2 * int(2 in context) + int(3 in context)  # the router, then the readout
+        grid[row, column] = effect
+    
+    fig, ax = plt.subplots(figsize=(6.6, 2.8))
+    ax.imshow(grid, cmap=utils.SIGNED, vmin=-1.9, vmax=1.9, aspect="auto")
+    for row in range(2):
+        for column in range(4):
+            ax.text(column, row, f"{grid[row, column]:+.1f}", ha="center", va="center", fontsize=12)
+    ax.set_xticks(range(4), [f"router {router}\nreadout {readout}" for router in ("off", "on") for readout in ("off", "on")])
+    ax.set_yticks([0, 1], ["input off", "input on"])
+    ax.spines[:].set_visible(False)
+    ax.set_title("What switching the memory on does to the score")
     plt.show()
 
 # %%
@@ -139,6 +160,14 @@ def permutation_shapley_values(
 if MAIN:
     tests.test_credits_in_order(credits_in_order)
     tests.test_permutation_shapley_values(permutation_shapley_values)
+
+# %%
+
+if MAIN:
+    for ordering in [(2, 3, 1, 0), (0, 2, 1, 3)]:
+        credits = credits_in_order(toy_values, ordering)
+        print("Order: " + ", ".join(PLAYER_NAMES[player] for player in ordering))
+        print("  credits:", {PLAYER_NAMES[player]: round(credits[player].item(), 1) for player in ordering}, f" sum: {credits.sum():.1f}")
 
 # %%
 
@@ -182,43 +211,54 @@ if MAIN:
 
 if MAIN:
     exact = exact_shapley_values(toy_values, num_players=4)
-    print("What the memory finds   effect   weight")
+    print("What the memory finds      effect   weight")
     for context, effect in memory_effects.items():
-        print(f"{utils.names_of(context):<22} {effect:+7.1f}   {arrival_weight(len(context), 4):6.3f}")
+        print(f"{utils.names_of(context):<25} {effect:+7.1f}   {arrival_weight(len(context), 4):6.3f}")
     plain_mean = sum(memory_effects.values()) / len(memory_effects)
     print(f"\nWeighted sum = {exact[memory]:.3f}, plain mean of the eight effects = {plain_mean:.3f}")
     print(f"Largest difference from the average over orders, over all players: {(exact - fair).abs().max():.0e}")
 
 # %%
 
-if MAIN:
-    control_values = coalition_values_from_function(
-        4, lambda active: toy_values[nobody] + sum(alone[player].item() for player in active)
-    )
-    
-    
-    def three_answers(values: Mapping[Coalition, float], player: int) -> dict[str, float]:
-        """One component's standalone effect, Shapley value and leave-one-out effect."""
-        return {
-            "on its own": standalone_effects(values, num_players=4)[player].item(),
-            "fair share": exact_shapley_values(values, num_players=4)[player].item(),
-            "ablated": leave_one_out_effects(values, num_players=4)[player].item(),
+def compare_answers(values: Mapping[Coalition, float], num_players: int, player: int) -> dict[str, dict]:
+    """Three summaries of one player's effects, and how often each has the wrong sign, for the model and a control."""
+
+    def sign(number: float) -> int:
+        return 0 if abs(number) < 1e-9 else (1 if number > 0 else -1)
+
+    def report(game: Mapping[Coalition, float]) -> dict[str, dict]:
+        effects = marginal_effects(game, num_players, player)
+        answers = {
+            "on its own": standalone_effects(game, num_players)[player].item(),
+            "fair share": exact_shapley_values(game, num_players)[player].item(),
+            "ablated": leave_one_out_effects(game, num_players)[player].item(),
         }
-    
-    
-    control_effects = marginal_effects(control_values, num_players=4, player=memory)
-    context_weights = {context: arrival_weight(len(context), 4) for context in memory_effects}
-    utils.plot_three_answers(
-        memory_effects,
-        three_answers(toy_values, memory),
-        control_effects,
-        three_answers(control_values, memory),
-        context_weights,
-        player=memory,
+        wrong_sign = {
+            question: sum(sign(answer) * sign(effect) == -1 for effect in effects.values())
+            for question, answer in answers.items()
+        }
+        return {"effects": effects, "answers": answers, "wrong sign": wrong_sign}
+
+    empty_score = values[frozenset()]
+    own_effects = standalone_effects(values, num_players).tolist()
+    control = coalition_values_from_function(
+        num_players, lambda active: empty_score + sum(own_effects[other] for other in active)
     )
+    return {"model": report(values), "control": report(control)}
+
+
+if MAIN:
+    tests.test_compare_answers(compare_answers)
+
+# %%
+
+if MAIN:
+    comparison = compare_answers(toy_values, num_players=4, player=memory)
+    context_weights = {context: arrival_weight(len(context), 4) for context in memory_effects}
+    utils.plot_three_answers(comparison["model"], comparison["control"], context_weights, player=memory)
     plt.show()
-    nearest = min(memory_effects.values(), key=lambda effect: abs(effect - exact[memory].item()))
-    print(f"The memory's fair share is {exact[memory]:+.1f}; the nearest effect it really has is {nearest:+.1f}")
+    for name, report in comparison.items():
+        print(f"{name:<8} contexts where each answer has the wrong sign: {report['wrong sign']}")
 
 # %%
 
@@ -284,7 +324,7 @@ if MAIN:
         "Shapley": exact_shapley_values,
     }
     readout_only = coalition_values_from_function(4, lambda active: 3.0 * (3 in active))
-    print(f"{'violation of':<24}{'adds up':>10}{'dummy':>10}{'symmetry':>10}{'additivity':>12}    the memory's credit")
+    print(f"{'violation of':<24}{'adds up':>10}{'dummy':>10}{'symmetry':>10}{'additivity':>12}    memory's credit")
     for name, rule in rules.items():
         report = axiom_violations(rule, toy_values, readout_only, num_players=4)
         cells = ["ok" if violation < 1e-9 else f"{violation:.2f}" for violation in report.values()]
@@ -328,7 +368,7 @@ def game_from_dividends(
 
 
 def shapley_from_dividends(num_players: int, dividends: Mapping[Coalition, float]) -> t.Tensor:
-    """Shapley values: each dividend is shared equally among the members of its group. Shape (num_players,)."""
+    """Shapley values straight from the dividends, without scores or orders. Shape (num_players,)."""
     credits = t.zeros(num_players, dtype=t.float64)
     for group, dividend in dividends.items():
         for player in group:
@@ -348,15 +388,15 @@ if MAIN:
     print(f"Largest error of the scores rebuilt from the dividends: {rebuild_error:.0e}")
     print(f"Largest error of the shared-out dividends against Shapley: {(shapley_from_dividends(4, toy_dividends) - exact).abs().max():.0e}\n")
     
-    print(f"{'what the memory gets from':<28}{'on its own':>12}{'fair share':>12}{'ablated':>10}")
+    print(f"{'what the memory gets from':<30}{'on its own':>12}{'fair share':>12}{'ablated':>10}")
     totals = t.zeros(3, dtype=t.float64)
     for group, dividend in nonzero.items():
         if memory in group:
             payments = t.tensor([dividend if len(group) == 1 else 0.0, dividend / len(group), dividend], dtype=t.float64)
             totals += payments
             label = f"{dividend:+.1f}  {utils.names_of(group)}"
-            print(f"{label:<28}{payments[0]:>+12.1f}{payments[1]:>+12.1f}{payments[2]:>+10.1f}")
-    print(f"{'total':<28}{totals[0]:>+12.1f}{totals[1]:>+12.1f}{totals[2]:>+10.1f}")
+            print(f"{label:<30}{payments[0]:>+12.1f}{payments[1]:>+12.1f}{payments[2]:>+10.1f}")
+    print(f"{'total':<30}{totals[0]:>+12.1f}{totals[1]:>+12.1f}{totals[2]:>+10.1f}")
 
 # %%
 
@@ -378,8 +418,8 @@ if MAIN:
     pair, triple = frozenset({0, 1}), frozenset({0, 1, 2})
     cases = {
         "The toy": [],
-        "Control: without router-readout": [frozenset({2, 3})],
-        "Without input-memory": [pair],
+        "Control, without router + readout": [frozenset({2, 3})],
+        "Without the pair": [pair],
         "Without the triple": [triple],
         "Without both": [pair, triple],
     }
@@ -399,18 +439,10 @@ if MAIN:
     PLAY_PLAYER = 2  # 0 input, 1 memory, 2 router, 3 readout
     PLAY_CHANGES = {}  # for example {frozenset({1, 2}): 0.6}
     
-    play_dividends = toy_dividends | PLAY_CHANGES
-    play_values = game_from_dividends(4, play_dividends, baseline=toy_values[nobody])
-    play_direct = {group: dividend for group, dividend in play_dividends.items() if len(group) == 1}
-    play_control = game_from_dividends(4, play_direct, baseline=toy_values[nobody])
-    utils.plot_three_answers(
-        marginal_effects(play_values, num_players=4, player=PLAY_PLAYER),
-        three_answers(play_values, PLAY_PLAYER),
-        marginal_effects(play_control, num_players=4, player=PLAY_PLAYER),
-        three_answers(play_control, PLAY_PLAYER),
-        {context: arrival_weight(len(context), 4) for context in all_coalitions(4) if PLAY_PLAYER not in context},
-        player=PLAY_PLAYER,
-    )
+    play_values = game_from_dividends(4, toy_dividends | PLAY_CHANGES, baseline=toy_values[nobody])
+    play_comparison = compare_answers(play_values, num_players=4, player=PLAY_PLAYER)
+    play_weights = {context: arrival_weight(len(context), 4) for context in play_comparison["model"]["effects"]}
+    utils.plot_three_answers(play_comparison["model"], play_comparison["control"], play_weights, player=PLAY_PLAYER)
     plt.show()
 
 # %%
@@ -455,36 +487,53 @@ if MAIN:
 # %%
 
 if MAIN:
-    interacting = [group for group in nonzero if len(group) > 1]
-    balanced_six = find_balanced_orderings(interacting, num_players=4, num_orderings=6, seed=0)
-    print("Your balanced six:", balanced_six)
-    
-    
     def sample_error(values: Mapping[Coalition, float], orderings: Sequence[tuple[int, ...]]) -> float:
         """The largest error of any component's credit when averaging over these orders only."""
         estimate = permutation_shapley_values(values, 4, orderings)
         return (estimate - exact_shapley_values(values, 4)).abs().max().item()
     
     
+    interacting = [group for group in nonzero if len(group) > 1]
+    random_six = random.Random(3).sample(all_orderings, 6)
+    estimate = permutation_shapley_values(toy_values, 4, random_six)
+    print("          six random orders    exact")
+    for player, name in enumerate(PLAYER_NAMES):
+        print(f"{name:<9} {estimate[player]:>+17.2f} {exact[player]:>+8.2f}")
+    print(f"{'sum':<9} {estimate.sum():>+17.2f} {exact.sum():>+8.2f}")
+    print("\nHow often each member comes last, in the groups that interact:")
+    for group in interacting:
+        shares = last_arrival_shares(random_six, group)
+        print("  " + ", ".join(f"{PLAYER_NAMES[player]} {round(6 * shares[player])}x" for player in sorted(group)))
+
+# %%
+
+if MAIN:
+    balanced_six = find_balanced_orderings(interacting, num_players=4, num_orderings=6, seed=0)
+    
+    
     def random_set_errors(values: Mapping[Coalition, float], num_orderings: int, num_sets: int = 2_000) -> t.Tensor:
-        """`sample_error` of many random sets of different orders. Shape (num_sets,)."""
+        """The largest credit error of many random sets of different orders. Shape (num_sets,)."""
         credits = t.stack([credits_in_order(values, order) for order in all_orderings])  # (24, 4)
         generator = t.Generator().manual_seed(num_orderings)
         chosen = t.rand(num_sets, 24, generator=generator).argsort(-1)[:, :num_orderings]
         return (credits[chosen].mean(1) - credits.mean(0)).abs().amax(-1)
     
     
-    sizes = [2, 4, 6, 8, 12, 16, 20, 24]
-    random_errors = {size: random_set_errors(toy_values, size) for size in sizes}
-    print(f"Random sets of six: median error {random_errors[6].median():.2f}")
-    print(f"The balanced six:   error {sample_error(toy_values, balanced_six):.0e}")
+    print("Your balanced six:", balanced_six)
+    print(f"2,000 random sets of six: median error {random_set_errors(toy_values, 6).median():.2f}")
+    print(f"The balanced six:         error {sample_error(toy_values, balanced_six):.0e}")
 
 # %%
 
 if MAIN:
     fourway_values = game_from_dividends(4, toy_dividends | {everybody: 2.0}, baseline=toy_values[nobody])
-    
-    
+    print(f"Your balanced six on the toy:                    error {sample_error(toy_values, balanced_six):.2f}")
+    print(f"Your balanced six with the four-way interaction: error {sample_error(fourway_values, balanced_six):.2f}")
+    print("Times each component comes last:", {name: sum(order[-1] == player for order in balanced_six) for player, name in enumerate(PLAYER_NAMES)})
+
+# %%
+
+if MAIN:
     def is_even(ordering: tuple[int, ...]) -> bool:
         """Whether an even number of pairs is out of order, i.e. an even number of swaps leads here from (0, 1, 2, 3)."""
         return sum(a > b for a, b in itertools.combinations(ordering, 2)) % 2 == 0
@@ -492,27 +541,26 @@ if MAIN:
     
     even_orderings = [order for order in all_orderings if is_even(order)]
     every_group = [group for group in all_coalitions(4) if group]
-    print("Balanced for all 15 groups?   six:", is_balanced(balanced_six, every_group), "  even 12:", is_balanced(even_orderings, every_group))
-    
-    games = {"The toy": toy_values, "With a four-way interaction": fourway_values}
-    stars = {
-        title: {
-            "your balanced six": (6, sample_error(values, balanced_six)),
-            "the 12 even orders": (12, sample_error(values, even_orderings)),
-        }
-        for title, values in games.items()
-    }
-    fourway_errors = {size: random_set_errors(fourway_values, size) for size in sizes}
-    utils.plot_sampling_errors(sizes, {"The toy": random_errors, "With a four-way interaction": fourway_errors}, stars)
-    plt.show()
-    print(f"Balanced six with the four-way interaction: error {stars['With a four-way interaction']['your balanced six'][1]:.2f}")
+    print(f"{len(even_orderings)} even orders, balanced for all {len(every_group)} groups: {is_balanced(even_orderings, every_group)}")
     
     generator = t.Generator().manual_seed(0)
     random_games = [
         dict(zip(all_coalitions(4), t.randn(16, generator=generator, dtype=t.float64).tolist())) for _ in range(200)
     ]
-    print(f"Largest error of the 12 even orders over 200 random games: {max(sample_error(g, even_orderings) for g in random_games):.0e}")
-    print(f"Median error of the balanced six over the same games: {t.tensor([sample_error(g, balanced_six) for g in random_games]).median():.2f}")
+    even_errors = t.tensor([sample_error(game, even_orderings) for game in random_games])
+    six_errors = t.tensor([sample_error(game, balanced_six) for game in random_games])
+    print(f"200 random games: largest error of the 12 even orders {even_errors.max():.0e}, median error of the balanced six {six_errors.median():.2f}")
+    
+    sizes = [2, 4, 6, 8, 12, 16, 20, 24]
+    random_sets, chosen_sets = {}, {}
+    for title, values in {"The toy": toy_values, "The toy with a four-way interaction": fourway_values}.items():
+        random_sets[title] = {size: random_set_errors(values, size) for size in sizes}
+        chosen_sets[title] = {
+            "your balanced six": (6, sample_error(values, balanced_six)),
+            "the 12 even orders": (12, sample_error(values, even_orderings)),
+        }
+    utils.plot_sampling_errors(sizes, random_sets, chosen_sets)
+    plt.show()
 
 # %%
 
@@ -579,7 +627,7 @@ if MAIN:
     q5_value = backup_shapley[memory].item()
     
     print(f"Q1: surplus {surplus(toy_values):.2f} before, {q1_value:.2f} with the four-way interaction")
-    print(f"Q2: helps in {q2_value} of 8;", {name: round(value, 2) for name, value in three_answers(flipped, memory).items()})
+    print(f"Q2: helps in {q2_value} of 8;", {name: round(value, 2) for name, value in compare_answers(flipped, 4, memory)["model"]["answers"].items()})
     print("Q3:", {f"{letter} {name}": round(value, 3) for (letter, value), name in zip(q3_values.items(), PLAYER_NAMES)})
     print("Q4: errors per component", [round(error, 3) for error in (there_and_back - exact).tolist()])
     print("Q5: Shapley values with a backup", [round(value, 3) for value in backup_shapley.tolist()])

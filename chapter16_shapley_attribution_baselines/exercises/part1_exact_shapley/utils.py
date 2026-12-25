@@ -58,10 +58,13 @@ def names_of(coalition: Iterable[int]) -> str:
     return " + ".join(PLAYER_NAMES[player] for player in sorted(coalition)) or "nobody"
 
 
-def signed(value: float, digits: int = 1) -> str:
-    """A number with its sign ("+1.9", "-0.2"), writing rounding-error zeros as "0.0"."""
-    rounded = round(float(value), digits)
-    return f"{rounded:+.{digits}f}" if rounded != 0 else f"{0:.{digits}f}"
+def signed(value: float) -> str:
+    """A number with its sign and one or two decimals ("+1.9", "-0.25"), writing rounding-error zeros as "0.0"."""
+    rounded = round(float(value), 2)
+    if rounded == 0:
+        return "0.0"
+    text = f"{rounded:+.2f}"
+    return text[:-1] if text.endswith("0") else text
 
 
 def draw_context_heatmap(
@@ -103,29 +106,16 @@ def draw_context_heatmap(
             ax.text(column, row + 0.33, text, ha="center", va="center", fontsize=7.5, color=color)
 
 
-def plot_context_heatmap(effects: Mapping[frozenset[int], float], player: int) -> plt.Figure:
-    """The effect of switching `player` on, in each of the 8 on/off settings of the other three components."""
-    fig, ax = plt.subplots(figsize=(6.6, 2.9))
-    limit = max(abs(value) for value in effects.values()) or 1.0
-    title = f"What switching the {PLAYER_NAMES[player]} on does to the score"
-    draw_context_heatmap(ax, effects, player, limit, title)
-    fig.tight_layout()
-    return fig
-
-
 def plot_three_answers(
-    effects: Mapping[frozenset[int], float],
-    answers: Mapping[str, float],
-    control_effects: Mapping[frozenset[int], float],
-    control_answers: Mapping[str, float],
-    weights: Mapping[frozenset[int], float],
-    player: int = 1,
+    model: Mapping[str, Mapping], control: Mapping[str, Mapping], weights: Mapping[frozenset[int], float], player: int
 ) -> plt.Figure:
     """The signature figure: one component's 8 effects as a heatmap, and the three summaries of them on one axis.
 
-    `answers` maps the three questions ("on its own", "fair share", "ablated") to numbers. Dots on the right have an
-    area proportional to the context's Shapley weight. The control is the same model without its interactions.
+    `model` and `control` are reports with the player's "effects" ({context: effect}) and its "answers"
+    ({"on its own": ..., "fair share": ..., "ablated": ...}). A dot's area is its context's Shapley weight.
     """
+    effects, answers = model["effects"], model["answers"]
+    control_effects, control_answers = control["effects"], control["answers"]
     fig = plt.figure(figsize=(13.2, 5.6))
     layout = fig.add_gridspec(2, 2, width_ratios=[1.0, 1.12], hspace=0.62, wspace=0.2)
     limit = max(abs(value) for value in [*effects.values(), *control_effects.values()]) or 1.0
@@ -215,7 +205,7 @@ def plot_quiz_runs(panels: Mapping[str, Mapping[str, float]], ylabels: list[str]
         ax.bar(range(len(data)), data.values(), color=colors, width=0.62)
         for x, value in enumerate(data.values()):
             ax.annotate(
-                f"{value:.3g}", (x, value), xytext=(0, 3 if value >= 0 else -11), textcoords="offset points",
+                f"{round(value, 3):g}", (x, value), xytext=(0, 3 if value >= 0 else -11), textcoords="offset points",
                 ha="center", fontsize=8.5,
             )
         ax.axhline(0, color=MUTED, linewidth=1)
