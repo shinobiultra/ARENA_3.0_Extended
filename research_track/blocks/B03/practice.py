@@ -90,10 +90,17 @@ def read_fact_across_templates(changed: bool) -> dict[str, float]:
     test_offset = 2.0 if changed else 0.5
     test_states = np.column_stack([test_answers + test_offset, test_answers - test_offset])
     coordinate_scores = test_states[:, :1] @ one_coordinate
+    centered_scores = coordinate_scores - coordinate_scores.mean()
     population_scores = test_states @ population
     return {
         "Single-coordinate accuracy (%)": float(
             100 * np.mean(np.sign(coordinate_scores) == test_answers)
+        ),
+        "Recentered single-coordinate accuracy (%)": float(
+            100 * np.mean(np.sign(centered_scores) == test_answers)
+        ),
+        "Single-coordinate class gap (score units)": float(
+            coordinate_scores[test_answers > 0].min() - coordinate_scores[test_answers < 0].max()
         ),
         "Two-coordinate accuracy (%)": float(
             100 * np.mean(np.sign(population_scores) == test_answers)
@@ -109,24 +116,38 @@ def read_fact_across_templates(changed: bool) -> dict[str, float]:
 
 def edit_on_a_ring(changed: bool) -> dict[str, float]:
     def ring(degrees):
-        radians = np.deg2rad(degrees)
+        radians = np.deg2rad(np.mod(degrees, 360))
         return np.stack([np.cos(radians), np.sin(radians)], axis=-1)
 
-    def fit(angles):
-        design = np.column_stack([np.ones(len(angles)), ring(angles)])
-        weights, *_ = np.linalg.lstsq(design, angles, rcond=None)
-        return weights[1:]
+    def design(states):
+        return np.column_stack([np.ones(len(states)), states])
 
-    global_readout = fit(np.array([-180, -90, 0, 90]))
-    local_readout = fit(np.array([90, 105, 135, 150]))
-    start, edited = ring(np.array([120, 130 if changed else 120]))
+    def fit(states, targets):
+        weights, *_ = np.linalg.lstsq(design(states), targets, rcond=None)
+        return weights
+
+    def change(start, end):
+        cross = start[0] * end[1] - start[1] * end[0]
+        return float(np.rad2deg(np.arctan2(cross, start @ end)))
+
+    global_angles = np.array([-180, -90, 0, 90])
+    local_angles = np.array([90, 105, 135, 150])
+    global_states = ring(global_angles)
+    global_readout = fit(global_states, global_angles)
+    global_wrapped_readout = fit(global_states, global_angles % 360)
+    local_readout = fit(ring(local_angles), local_angles)
+    circular_readout = fit(global_states, global_states)
+    states = ring(np.array([120, 130 if changed else 120]))
+    start, edited = states
     delta = edited - start
-    cross = start[0] * edited[1] - start[1] * edited[0]
+    before, after = design(states) @ circular_readout
     return {
         "Hidden-state edit length (activation units)": float(np.linalg.norm(delta)),
-        "Global readout change (degrees)": float(delta @ global_readout),
-        "Local readout change (degrees)": float(delta @ local_readout),
-        "Signed angular change (degrees)": float(np.rad2deg(np.arctan2(cross, start @ edited))),
+        "Global readout change (degrees)": float(delta @ global_readout[1:]),
+        "Global readout, 0–360 targets (degrees)": float(delta @ global_wrapped_readout[1:]),
+        "Local readout change (degrees)": float(delta @ local_readout[1:]),
+        "Fitted circular readout change (degrees)": change(before, after),
+        "Signed angular change (degrees)": change(start, edited),
     }
 
 
@@ -230,8 +251,9 @@ CASES = {
             "For a set of fixed facts and balanced false foils, put label y = ±1 in a toy "
             "state (y + c, y − c), where c is a prompt template offset. Fit a single-coordinate "
             "reader and a two-coordinate reader on the four combinations of y and offsets ±0.5. "
-            "On a new template with c = 2 rather than c = 0.5, which reader keeps its accuracy "
-            "and what happens to the margin of the hardest example?"
+            "On a new template with c = 2 rather than c = 0.5, which reader keeps its accuracy? "
+            "Then subtract the unlabeled mean of the balanced test pair's first-coordinate "
+            "scores. Will the original one-coordinate weights now separate the labels again?"
         ),
         baseline="Evaluation offset +0.5",
         intervention="Evaluation offset +2",
@@ -240,39 +262,40 @@ CASES = {
             "The single-coordinate fit learns weight 0.8. The first coordinate is "
             "−0.5 for the negative label at c = 0.5, but +1 at c = 2. That changes a correct "
             "margin of +0.4 to a wrong margin of −0.8 and cuts accuracy from 100% to 50%. "
-            "The two-coordinate fit averages the coordinates, cancelling the offset exactly "
-            "and keeping every signed margin at 1. This built-in template change models "
-            "one nuisance. A real language transfer test would also control tokenization "
-            "and hold out template families."
+            "The two one-coordinate scores still differ by 1.6. Setting their threshold to "
+            "their unlabeled mean restores 100% accuracy on this balanced pair. The "
+            "two-coordinate fit averages the coordinates, cancelling the offset exactly "
+            "and keeping every signed margin at 1 without calibrating on the test pair."
         ),
         transfer=(
             "Try a template with c = −3, holding the underlying facts fixed. Which label "
-            "does the single-coordinate reader now miss, and what happens to the two-coordinate margin?"
+            "does the frozen single-coordinate reader now miss? What changes if you recenter?"
         ),
         solution=(
             "The positive label is missed because 1 − 3 = −2, with a signed score of −1.6. "
-            "The average still equals y, so both signed margins remain 1. The error pattern "
-            "can move between labels when a template offset changes sign."
+            "The two-coordinate average still equals y. Centering the one-coordinate scores "
+            "again leaves the balanced pair on opposite sides of its threshold. The error "
+            "pattern can move between labels when a template offset changes sign."
         ),
     ),
     "W15": Case(
         prompt=(
-            "A toy hidden state traces the unit circle at angles in degrees. Fit one linear "
-            "angle reader with intercept to states at −180°, −90°, 0° and 90°, using the listed "
-            "angles as targets. Fit another to the nearby states at 90°, 105°, 135° and 150°. "
-            "At the held-out angle 120°, predict which direction each reader reports after "
-            "you rotate the state forward by 10°. Both readers see the same edit."
+            "A toy hidden state traces the unit circle. Use the same four global states to "
+            "fit two scalar angle readers. One uses targets −180°, −90°, 0° and 90°. The "
+            "other uses the equivalent numbers 180°, 270°, 0° and 90°. Compare with a scalar "
+            "reader trained nearby and a global reader fitted to cosine and sine targets. "
+            "What direction will each reader report when you rotate 120° forward by 10°?"
         ),
         baseline="Leave the hidden state at 120°",
         intervention="Rotate the hidden state forward by 10°",
         measure=edit_on_a_ring,
         explanation=(
-            "The global fit weights cosine and sine by +90 each. From 120° to 130°, both "
-            "coordinates decrease, so its angle estimate drops by about 21.8°. The local fit "
-            "uses the tangent near 120°, so the same edit increases its estimate by about "
-            "10.3°. The hidden-state edit has length about 0.174 and the angle computed from "
-            "the original and edited states rises 10°. The global reader tries to fit a "
-            "single line to values with a wrap point. A local fit is still only a local check."
+            "The global fit with signed targets reports −21.8°. Writing the same targets "
+            "in [0°, 360°) reverses the report to +21.8°. The physical edit has not changed. "
+            "The local scalar fit reports +10.3°. Fitting cosine and sine targets gives "
+            "+10° when you compare the predicted directions, matching the true edit. Those "
+            "two targets are invariant to full turns, and this toy already places them "
+            "in a linearly readable plane."
         ),
         transfer=(
             "Apply the same +10° rotation at 175°. If angles are written in [−180°, 180°), "

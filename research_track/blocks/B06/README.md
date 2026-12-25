@@ -144,8 +144,12 @@ A Jacobian map fitted to help decode the larger number may lose agreement with a
 policy trained to follow the badge. On training rows, average derivatives within
 four groups of normalized post-attention states. Fit four signed weights from
 larger-side labels. Refit with randomized assignments that preserve the group sizes, and
-then with the original groups and shuffled labels. The resulting map stays fixed
-while you score both numerical truth and the model's forced A/B choice.
+then reuse the original groups for a matched shuffled-label control. One coin flip
+per unordered training pair decides whether to exchange the two orientations'
+labels. The two badge twins of an orientation always retain the same label, and
+the reversed orientation retains the opposite label. Fit 256 such controls with
+seed 22 in the worked run. Each fitted map stays fixed while you score numerical
+truth and the model's forced A/B choice.
 
 Compare two taps at PICK. Fix the post-attention tap in advance, then also let
 validation select between that tap and the input embedding by forced truth accuracy.
@@ -160,25 +164,30 @@ Jacobian survive when all 44 vocabulary items can win?
 <details>
 <summary>See the paired scores with a common vocabulary</summary>
 
-Validation selected post-attention for every method. Each row uses the same
+Validation selects post-attention for the regular readers and the input tap for
+the first shuffled-label draw. Each row uses the same
 448 test prompts. In the last two columns the reader can predict any token.
 The scoring targets are still the true side and the model's forced A/B choice.
 
-| Post-attention map | A/B truth | A/B policy | All-token truth | All-token policy |
-| --- | ---: | ---: | ---: | ---: |
-| Raw | 224 | 448 | 112 | 220 |
-| Mean J | 224 | 448 | 224 | 448 |
-| Four fitted weights | 343 | 233 | 7 | 7 |
-| Random groups | 270 | 256 | 104 | 108 |
-| Shuffled labels | 256 | 82 | 0 | 0 |
+| Map | Selected tap | A/B truth | A/B policy | All-token truth | All-token policy |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Raw | Post-attention | 224 | 448 | 112 | 220 |
+| Mean J | Post-attention | 224 | 448 | 224 | 448 |
+| Four fitted weights | Post-attention | 343 | 233 | 7 | 7 |
+| Random groups | Post-attention | 270 | 256 | 104 | 108 |
+| First pair-shuffled draw | Input | 224 | 224 | 0 | 0 |
 
 For example, on the 224 prompts where badge and truth conflict, the weighted
 reader recovers 167 larger sides and the mean J recovers zero. The actual
 model follows the badge on all 224 conflicts and outputs A or B under unrestricted
 scoring on all 448 prompts. The weighted fit optimized only an A-minus-B
 direction. A larger vocabulary exposes predictions it was never trained to
-control. The shuffled-label fit also gets 256/448 under restricted truth
-scoring, so this single shuffle should not be read as a calibrated chance limit.
+control. Across all pair-shuffled refits, forced A/B truth hits range from 224 to
+349 of 448, with a median of 240.5. **31 of 256** refits reach or exceed the
+weighted reader's 343 hits. Every refit selects its tap on the same validation
+split before scoring the test pairs. This null comparison describes the fixed
+checkpoint, groups, and train, validation, and test splits. It shows how much the
+restricted truth score can vary with a different training-label assignment.
 
 The program prints both taps, marks the validation-selected tap with `*`, and
 shows conflict counts. Selecting this particular tap on evaluation would

@@ -16,6 +16,8 @@ Open **60 weeks of research practice** under **Start here**. Forecast the effect
 
 For an editable copy, run the comparison and choose **Edit W01 in Jupyter** (or your current week). Choose **Download all 60 notebooks** for an offline pack with an index and checksums. Each notebook contains the two conditions, the code to change, worked checks and the larger investigation. The weekly notebook runs on its own with Python and NumPy. The separate five-experiment notebook uses the checkout.
 
+Open **From memory** at the end of each notebook for that week's review questions. Try the changed example while reading, the transfer question before the lab and the first recall on another day. Check the principles after you answer. Optional history, paper cases and writing prompts can stay closed unless you chose them.
+
 Choose **Open the extended experiment** below a week's investigation to work through a longer study. For example, [W13](http://127.0.0.1:18505/?week=W13&guide=block) changes the scale of a feature while keeping the examples fixed. [W20](http://127.0.0.1:18505/?week=W20&guide=block) lets a second person judge captions without seeing the activation labels. The link appears when that week's guide is installed. Run its commands from the checkout and check the guide for optional dependencies.
 
 ## A week with one question
@@ -28,6 +30,10 @@ Choose **Open the extended experiment** below a week's investigation to work thr
 On a busy week, pause the count or keep just one old idea and one forecast. Retry a miss on a different day with changed numbers. The review slots are opportunities, never marks of completion. The first is later in the same active week, the next is usually two active weeks later and the third is usually eight weeks later. Late assignments have shorter gaps so all three fit. Optional history and paper returns apply only when you chose that reading. If reviews take over 20 minutes, slow new intake.
 
 ## Choose a question
+
+Open [Methods from other courses](http://127.0.0.1:18505/?week=W01&guide=courses) for 15 optional comparisons adapted from the [16 teaching sources](experiments/courses.md). In W06, forecast a sixth run from five toy losses. In W43, construct a cue that separates two explanations. In W54 and W55, challenge a review and rebuild one measurement. Each substitution uses the same weekly write-up. MIT's Alchemy listing stays alongside the Stanford forecast exercise for reference.
+
+[Review and transfer](guides/note.md) follows two ideas across fields. After a miss, try a changed example on a later day. If reviews are piling up, take on less new material.
 
 | Start | Experiment | Carry forward |
 |---|---|---|

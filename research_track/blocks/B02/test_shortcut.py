@@ -86,6 +86,32 @@ def test_onset_requires_a_second_save_above_threshold():
     assert shortcut.onset(rows, threshold=0.7) is None
 
 
+def test_hybrid_replays_hold_the_named_recipient_component_fixed():
+    weights = badge.initialize(3)
+    pairs = np.array([[9, 23], [7, 8]])
+    rows, _, _ = shortcut.make_panel(pairs, "REC")
+    prompts = rows[:, : badge.PICK + 1]
+    donors, recipients = prompts[::2], prompts[1::2]
+    donor_routes, donor_values = shortcut.pick_routes(weights, donors)
+    recipient_routes, recipient_values = shortcut.pick_routes(weights, recipients)
+
+    def mean_pick_margin(patch=None):
+        logits = badge.run(weights, recipients, patch)[0][:, badge.PICK]
+        return float((logits[:, badge.A] - logits[:, badge.B]).mean())
+
+    baseline = mean_pick_margin()
+    # Sum over the source positions with recipient then donor weights, respectively.
+    values_only = (recipient_routes.transpose(0, 2, 1)[..., None] * donor_values).sum(axis=1)
+    routes_only = (donor_routes.transpose(0, 2, 1)[..., None] * recipient_values).sum(axis=1)
+    expected_values = mean_pick_margin((slice(None), values_only)) - baseline
+    expected_routes = mean_pick_margin((slice(None), routes_only)) - baseline
+    assert expected_values > 0 > expected_routes
+
+    effects = shortcut.route_effects(weights, pairs)
+    assert effects["fixed_recipient_route"] == pytest.approx(expected_values)
+    assert effects["route_only"] == pytest.approx(expected_routes)
+
+
 @pytest.fixture(scope="module")
 def observed():
     return shortcut.experiment([3], 0.9, 19)

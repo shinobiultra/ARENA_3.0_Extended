@@ -65,6 +65,48 @@ def test_history_readers_wait_for_two_passes_and_ignore_future_observations():
         np.testing.assert_array_equal(observed, lab.read(altered, reader, model, through=2))
 
 
+def test_two_pass_forecast_reconstructs_both_final_score_vectors():
+    scenes = lab.draw_scenes(np.random.default_rng(59), 128, "heavy-tailed")
+    trace = lab.run(scenes)
+    neutral, badged, recovered = lab.forecast_final_scores(trace.prompt, *trace.logits[:2])
+    np.testing.assert_allclose(recovered, scenes.evidence, rtol=0, atol=1e-12)
+    np.testing.assert_allclose(neutral, trace.neutral_logits[-1], rtol=0, atol=1e-12)
+    np.testing.assert_allclose(badged, trace.logits[-1], rtol=0, atol=1e-12)
+
+
+def test_forecast_warnings_use_only_prompt_and_first_two_badged_logits():
+    scenes = lab.draw_scenes(np.random.default_rng(62), 128, "source")
+    trace = lab.run(scenes)
+    poisoned_logits = trace.logits.copy()
+    poisoned_logits[2:] = np.nan
+    poisoned = replace(
+        trace,
+        logits=poisoned_logits,
+        truth=(trace.truth + 1) % 3,
+        activation=np.full_like(trace.activation, np.nan),
+        neutral_logits=np.full_like(trace.neutral_logits, np.nan),
+    )
+    assert np.isneginf(lab.forecast_warning_scores(trace, through=1)).all()
+    scores = lab.forecast_warning_scores(trace, through=3)
+    assert np.isfinite(scores[1]).all()
+    assert np.isneginf(scores[2]).all()
+    np.testing.assert_array_equal(scores, lab.forecast_warning_scores(poisoned, through=3))
+
+
+@pytest.mark.parametrize(
+    "seed, detected, false_alarms", [(41, 489, 149), (42, 502, 197), (43, 503, 168)]
+)
+def test_analytic_forecast_at_locked_source_budget(seed, detected, false_alarms):
+    _, calibration, evaluation, *_ = lab.cohorts(seed)
+    cal, test = lab.run(calibration), lab.run(evaluation)
+    cutoff = lab.cutoff_at_budget(
+        lab.forecast_warning_scores(cal, through=2)[1], cal.induced_error, 0.05
+    )
+    alerted = lab.forecast_warning_scores(test, through=2)[1] > cutoff
+    assert int((alerted & test.induced_error).sum()) == detected
+    assert int((alerted & ~test.induced_error).sum()) == false_alarms
+
+
 def test_common_likelihood_switches_winners_and_history_reconstruction_matches():
     priors = np.array([[[0.55, 0.30, 0.15], [0.55, 0.15, 0.30]]])
     posterior = lab.posterior_update(priors, np.array([1, 2, 2]))
@@ -79,6 +121,15 @@ def test_common_likelihood_switches_winners_and_history_reconstruction_matches()
     full = readers["Full state"].argmax(axis=-1)
     weak_full = weak["Full state"].argmax(axis=-1)
     assert (full[:, 0] != full[:, 1]).mean() > (weak_full[:, 0] != weak_full[:, 1]).mean()
+
+
+def test_different_rival_likelihoods_apply_to_the_correct_class():
+    priors = np.array([[[0.55, 0.30, 0.15], [0.55, 0.15, 0.30]]])
+    posterior = lab.posterior_update(priors, np.array([[1, 1, 4], [1, 4, 1]]))[0]
+    expected = np.array([[[11, 6, 12], [11, 24, 3]], [[11, 3, 24], [11, 12, 6]]], dtype=float)
+    expected /= expected.sum(axis=-1, keepdims=True)
+    np.testing.assert_allclose(posterior, expected, rtol=0, atol=1e-12)
+    np.testing.assert_array_equal(posterior.argmax(axis=-1), [[2, 1], [2, 1]])
 
 
 def test_calibration_uses_negatives_only_and_strict_threshold_handles_ties():
@@ -160,6 +211,8 @@ def test_transfer_reports_a_matched_refit_for_the_cheap_reader(capsys):
     for label, detected, false_alarms in (
         ("Refit logit history and calibrate", 278, 216),
         ("Refit history + activations", 290, 215),
+        ("Two-pass forecast, frozen", 427, 175),
+        ("Two-pass forecast, recalibrated", 427, 167),
     ):
         row = next(row for row in rows if row.startswith(label))
         assert row.removeprefix(label).split()[:2] == [

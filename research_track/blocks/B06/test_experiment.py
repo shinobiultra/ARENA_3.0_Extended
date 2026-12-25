@@ -43,6 +43,57 @@ def test_phrase_second_word_uses_the_answer_actually_chosen():
     np.testing.assert_array_equal(rows, before)
 
 
+def test_label_null_keeps_badge_twins_and_reversed_orientations_together():
+    pairs = np.array([[2, 8], [2, 23], [15, 17], [30, 3]])
+    rows = experiment.ask_rows(pairs)
+    truth = np.where(rows[:, experiment.PICK + 1] == badge.A, 1, -1)
+    original = truth.reshape(2, len(pairs), 2)
+    rng = np.random.default_rng(42)
+    for _ in range(8):
+        trial = experiment.shuffled_twin_truth(truth, rng).reshape(original.shape)
+        np.testing.assert_array_equal(trial[..., 0], trial[..., 1])
+        np.testing.assert_array_equal(trial[0], -trial[1])
+        scales = trial * original
+        np.testing.assert_array_equal(scales[0, :, 0], scales[1, :, 1])
+        assert (trial == 1).sum() == (original == 1).sum()
+    assert not np.array_equal(trial, original)
+
+
+def test_weighted_report_preserves_training_pairs_in_its_actual_null_fits(monkeypatch):
+    pairs = badge.splits()
+    train, dev, test = [experiment.ask_rows(split[:6]) for split in pairs]
+    original_fit = mid_lens.coefficients
+    fitted_targets = []
+    monkeypatch.setattr(experiment, "PAIR_NULL_DRAWS", 4)
+
+    def record_fit(design, labels):
+        fitted_targets.append(labels.copy())
+        return original_fit(design, labels)
+
+    monkeypatch.setattr(mid_lens, "coefficients", record_fit)
+    experiment.weighted_readouts(badge.initialize(13), train, dev, test, seed=3)
+    assert len(fitted_targets) == 6  # The null draws plus the weighted and random-group fits.
+    assert len({tuple(target) for target in fitted_targets}) > 1
+    for target in fitted_targets:
+        paired = target.reshape(2, 6, 2)
+        np.testing.assert_array_equal(paired[..., 0], paired[..., 1])
+        np.testing.assert_array_equal(paired[0], -paired[1])
+
+
+def test_question_switch_selects_the_correct_readout_on_the_same_state(monkeypatch):
+    rows = experiment.ask_rows(np.array([[2, 23]]))[[0, 0, 2, 2]]
+    questions = np.array([0, 1, 1, 0])
+    matched_features = np.array([[2.0], [2.0], [-1.0], [-1.0]])
+
+    def features(weights, rows, questions, *, site):
+        return {"donor": matched_features}
+
+    monkeypatch.setattr(experiment, "question_features", features)
+    readers = {"donor": ((np.array([3.0]), 1.0), (np.array([-2.0]), -3.0))}
+    scores = experiment.score_questions({}, rows, questions, readers)["donor"]
+    np.testing.assert_array_equal(scores, [7, -7, -1, -2])
+
+
 def test_wrong_site_and_missing_number_controls_keep_questions_matched():
     original = experiment.ask_rows(np.array([[2, 8], [2, 23], [15, 17]]))
     rows, questions, labels = experiment.question_rows(original, include_absent=True)

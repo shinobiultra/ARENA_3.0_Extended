@@ -16,6 +16,12 @@ BLOCKS = tuple(f"B{n:02}" for n in range(1, 13))
 Stage = Literal["recall", "change", "transfer"]
 STAGES: tuple[Stage, ...] = ("recall", "change", "transfer")
 SECONDS = dict(zip(STAGES, (30, 45, 60), strict=True))
+REVIEW_LABELS: dict[Stage, str] = {
+    "change": "While reading · change one assumption",
+    "transfer": "Before the lab · try a new setting",
+    "recall": "On a later day · recall the main idea",
+}
+SCIDEF_TIMING = "If you first read this in W04, use W04 on a later day, W06 and W12 instead of W01, W03 and W09."
 
 
 def block_for(week: str) -> str:
@@ -36,6 +42,7 @@ class Course:
     targets: dict[str, dict] = field(default_factory=dict)
     optional: list[dict] = field(default_factory=list)
     priorities: dict[str, str] = field(default_factory=dict)
+    methods: dict[str, dict[str, str]] = field(default_factory=dict)
 
     def returns(self, week: str, stage: Stage, *, history: bool = False) -> list[str]:
         n = WEEKS.index(week) + 1
@@ -53,6 +60,20 @@ class Course:
             for stage in STAGES
             for code in self.returns(week, stage, history=history)
         )
+
+    def prompt(self, code: str, stage: Stage) -> str:
+        target = self.targets[code]
+        if stage == "recall":
+            title = self.readings.get(code, target)["title"]
+            return f"{title} — what principle and control would you keep?"
+        return target["changed_case" if stage == "change" else "transfer"]
+
+    def statistics_retry(self, week: str) -> str:
+        index = WEEKS.index(week)
+        if 2 <= index < 12:
+            old = WEEKS[index - 2]
+            return f"**Change the {old} example.** " + self.weeks[old]["statistics"]["variation"]
+        return ""
 
     def papers(self, week: str) -> list[tuple[dict, Stage]]:
         return [
@@ -77,4 +98,11 @@ def load() -> Course:
             if duplicate := items.keys() & data[key].keys():
                 raise ValueError(f"{path} repeats {key}: {sorted(duplicate)}")
             items.update(data[key])
+    for name in ("measurement", "models", "review"):
+        path = ROOT / "methods" / f"{name}.json"
+        for item in json.loads(path.read_text(encoding="utf-8")):
+            week = item["week"]
+            if week not in course.weeks or week in course.methods:
+                raise ValueError(f"{path} has an unknown or duplicate method week: {week}")
+            course.methods[week] = item
     return course
