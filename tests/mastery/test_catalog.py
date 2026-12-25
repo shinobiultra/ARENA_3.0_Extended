@@ -92,8 +92,9 @@ def test_shipped_catalog_offline_and_pilot_present():
     entrypoint = pilot['entrypoint']
     assert isinstance(entrypoint, str)
     assert (ROOT / entrypoint).is_file()
-    for unit_id in ('u06_generalization', 'u07_exotic'):
-        unit = next(row for row in rows if row['id'] == unit_id)
+    for unit in rows:
         assert unit['source_status'] == 'published'
-        assert unit['companion_status'] == 'planned'
-        assert unit['entrypoint'] is None
+        assert unit['companion_status'] == 'prototype'
+        assert isinstance(unit['entrypoint'], str)
+        assert unit['entrypoint'] == f"mastery_hub/units/{unit['id']}/training/exercises.ipynb"
+        assert (ROOT / unit['entrypoint']).with_name('solutions.ipynb').is_file()

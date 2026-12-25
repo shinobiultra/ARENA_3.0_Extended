@@ -173,6 +173,7 @@ def start_panel(st) -> None:
         "stage 1 of the route, and follow the sidebar's stages in order.\n"
         f"- **Done ARENA chapters 0–1?** Start at {route_link('0.6 How to Know When an Interpretability Result Is Fake', '0.6')} "
         "(stage 4).\n"
+        '- **Training a model?** Try the <a href="?alchemy=u01" target="_self">seven Alchemy companions</a>.\n'
         '- **Working on a research question?** Try the optional '
         '<a href="?week=W01" target="_self">60 weeks of research practice</a>. '
         "Each week pairs an experiment with a control.\n\n"
@@ -220,7 +221,11 @@ def side_trip(route, stop, root: Path = ROOT) -> str:
     """An Alchemy side trip, with the materials that exist in this checkout."""
     text = f"↪ {escape(stop.label)}, optional side trip"
     for label, target in study_route.companion_materials(route, stop.number, root):
-        if label == "optimizer lab":
+        if label == "companion notebook":
+            text += f' · <a href="?alchemy={stop.number}" target="_self">Open notebooks</a>'
+        elif label == "worked notebook":
+            continue
+        elif label == "optimizer lab":
             text += f"; {label}: <code>{escape(study_route.LAB_COMMAND.format(path=target))}</code>"
         else:
             text += f"; {label}: <code>{escape(target)}</code> in this checkout"
@@ -315,6 +320,11 @@ def notebook_handoff(st, root: Path, lesson: dict) -> None:
 
 def render(st, root: Path = ROOT) -> None:
     query = getattr(st, "query_params", {})
+    if "alchemy" in query:
+        from mastery_hub import alchemy
+
+        alchemy.render(st, study_route.load_cached(root), root, query)
+        return
     if "week" in query or "guide" in query:
         from mastery_hub import research
 

@@ -7,13 +7,13 @@
       "source_url": "https://deep-learning-alchemy.github.io/",
       "checked_on": "2026-11-02",
       "source_status": "published",
-      "companion_status": "planned",
+      "companion_status": "prototype",
       "prerequisites": [],
       "original_paths": [
         "README.md",
         "chapter0_fundamentals"
       ],
-      "entrypoint": null
+      "entrypoint": "mastery_hub/units/u01_basics/training/exercises.ipynb"
     },
     {
       "id": "u02_optimization",
@@ -21,14 +21,14 @@
       "source_url": "https://deep-learning-alchemy.github.io/",
       "checked_on": "2026-11-02",
       "source_status": "published",
-      "companion_status": "validated",
+      "companion_status": "prototype",
       "prerequisites": [
         "u01_basics"
       ],
       "original_paths": [
         "chapter0_fundamentals/exercises/part3_optimization"
       ],
-      "entrypoint": "mastery_hub/app.py"
+      "entrypoint": "mastery_hub/units/u02_optimization/training/exercises.ipynb"
     },
     {
       "id": "u03_landscapes",
@@ -36,13 +36,13 @@
       "source_url": "https://deep-learning-alchemy.github.io/",
       "checked_on": "2026-11-02",
       "source_status": "published",
-      "companion_status": "planned",
+      "companion_status": "prototype",
       "prerequisites": [],
       "original_paths": [
         "README.md",
         "chapter0_fundamentals"
       ],
-      "entrypoint": null
+      "entrypoint": "mastery_hub/units/u03_landscapes/training/exercises.ipynb"
     },
     {
       "id": "u04_stability",
@@ -50,13 +50,13 @@
       "source_url": "https://deep-learning-alchemy.github.io/",
       "checked_on": "2026-11-02",
       "source_status": "published",
-      "companion_status": "planned",
+      "companion_status": "prototype",
       "prerequisites": [],
       "original_paths": [
         "README.md",
         "chapter0_fundamentals"
       ],
-      "entrypoint": null
+      "entrypoint": "mastery_hub/units/u04_stability/training/exercises.ipynb"
     },
     {
       "id": "u05_capacity",
@@ -64,13 +64,13 @@
       "source_url": "https://deep-learning-alchemy.github.io/",
       "checked_on": "2026-11-02",
       "source_status": "published",
-      "companion_status": "planned",
+      "companion_status": "prototype",
       "prerequisites": [],
       "original_paths": [
         "README.md",
         "chapter0_fundamentals"
       ],
-      "entrypoint": null
+      "entrypoint": "mastery_hub/units/u05_capacity/training/exercises.ipynb"
     },
     {
       "id": "u06_generalization",
@@ -78,13 +78,13 @@
       "source_url": "https://deep-learning-alchemy.github.io/",
       "checked_on": "2026-12-25",
       "source_status": "published",
-      "companion_status": "planned",
+      "companion_status": "prototype",
       "prerequisites": [],
       "original_paths": [
         "README.md",
         "chapter0_fundamentals"
       ],
-      "entrypoint": null
+      "entrypoint": "mastery_hub/units/u06_generalization/training/exercises.ipynb"
     },
     {
       "id": "u07_exotic",
@@ -92,13 +92,13 @@
       "source_url": "https://deep-learning-alchemy.github.io/",
       "checked_on": "2026-12-25",
       "source_status": "published",
-      "companion_status": "planned",
+      "companion_status": "prototype",
       "prerequisites": [],
       "original_paths": [
         "README.md",
         "chapter0_fundamentals"
       ],
-      "entrypoint": null
+      "entrypoint": "mastery_hub/units/u07_exotic/training/exercises.ipynb"
     }
   ]
 }
