@@ -25,3 +25,16 @@ Commit in small steps. Keep commands short: split independent checks and run the
 TIMEBOX: 2026-12-26 05:00 JST (21:00 local). Don't spawn subagents.
 
 Finish with a clean committed branch and no queued jobs. Report in at most 300 words: what the learner sees in the signature figure, the numbers, the cheater's score, quiz keys on both runs with the best constant letter's share, wall time and peak GPU memory, each check with its result, and anything not done or uncertain. Do not push, open PRs, or comment on GitHub.
+
+## Original-ARENA checklist (added 2026-12-25, from an independent comparison of four originals with five of ours)
+Full comparison with measurements: SCRATCH/fable_notes/original_bar.md. In short: the originals give 0 result numbers in their introductions, let the learner look at raw data and ask "What do you notice?" before any detector, and hand the learner real builds (median solution 26 lines against our 11). Apply what fits your lesson; keep our matched controls, committed predictions, tests and honest nulls.
+1. No prediction's answer appears earlier on the page: not in the introduction, objectives, titles or headings. Open with a prompt and the question as rival outcomes. (This overrides "two or three surprising numbers" whenever a later prediction asks for such a number.)
+2. The phenomenon shows up on the real model within the first two exercises.
+3. At most three exercises or about 1,000 words between outputs the learner produces.
+4. One raw instance and a visible "What do you notice?" before each summary statistic.
+5. Each part has a learner-made figure followed by a visible question with an "Answer" dropdown.
+6. Neither the prose above an exercise nor its hint contains the solution line.
+7. At least one exercise where the learner writes the comparison and its control (25+ lines). The method being taught is never hidden behind `utils.`.
+8. One exercise without code: a derivation, or two rival hypotheses and a test that separates them.
+9. Each part opens with the question the last result left open. The last part pairs each claim with the experiment behind it.
+10. Controls, prediction placement and tests are all still there.
