@@ -1658,7 +1658,7 @@ display(pd.DataFrame(mc_rows).set_index("encoder").round(3))
 # ! TAGS: []
 
 r'''
-The content branch reads the digit with error **0.692**, no better than the shuffled-pair twin (0.662) or the collapsed twin (0.666), and the random encoder is at **0.929**: the shared encoder has learned something about digits, but not because of the content objective (the twins, which got the wrong second view or no variance terms, read as well), and it is the weakest reading in this lesson.
+The content branch reads the digit with error **0.690**, no better than the shuffled-pair twin (0.658) or the collapsed twin (0.673), and the random encoder is at **0.929**: the shared encoder has learned something about digits, but not because of the content objective (the twins, which got the wrong second view or no variance terms, read as well), and it is the weakest reading in this lesson.
 The motion branch is the opposite: velocity error **0.005** for MC-JEPA against **0.729** for the random encoder and **0.010** for the shuffled-pair twin.
 That last number is strange, since the twin trained on mismatched frames. Hold on to it: an experiment below shows what this twin has learned.
 
@@ -1745,10 +1745,10 @@ r'''
 
 Read the rows as one score per encoder, and the columns as what happens when we intervene:
 
-- **Ordinary clips**: the trained model's velocity is read with a mean absolute error of 0.16 pixels per frame (a random encoder: 2.04).
+- **Ordinary clips**: the trained model's velocity is read with a mean absolute error of 0.15 pixels per frame (a random encoder: 2.04).
 - **Motion ablated** (frame 0 shown twice): the error rises to 2.51, which is exactly what *always answering zero velocity* gives (2.51).
   With no motion between the frames the motion branch reports none, as it should; the random encoder, which cannot read motion, is no better than the constant answer either.
-- **Content read from frame 1** (the digit displaced by up to 5 pixels in each direction, with the digit probe fitted on frame 0): the trained model reads 67% of the digits, the same as from frame 0 itself (random encoder: 27%; chance is 10%).
+- **Content read from frame 1** (the digit displaced by up to 5 pixels in each direction, with the digit probe fitted on frame 0): the trained model reads 66% of the digits, about the same as the 68% from frame 0 itself (random encoder: 27%; chance is 10%).
   Where the digit is does not change what the content branch says it is. This is the intervention that can fail, which is why we don't feed frame 0 in every condition.
 
 The shuffled-pair twin reads ordinary velocity at 0.22, far better than a random encoder although it never saw a digit move. The next experiment is a sharper test of the flow, for it and for the trained model.
@@ -1890,13 +1890,13 @@ print(f"trained minus shuffled-pair twin, error per pair: {gap.mean():+.2f} pixe
 r'''
 
 Look at the last column first. A model that only knew "the picture as a whole moved" would answer 0 for both digits and be wrong by 4 on every one, and the line above the table shows that the picture as a whole did not move at all.
-MC-JEPA's flow on the left digit is -3.1 and on the right one +2.5 when A moves up and B moves down, and +3.0 and -2.7 when we reverse the motions:
-**both signs flip with the motions**, so the flow is local, although it was trained only on pictures with one digit. It underestimates the speed; its mean absolute error is 1.15 pixels.
+MC-JEPA's flow on the left digit is -3.0 and on the right one +2.5 when A moves up and B moves down, and +2.9 and -2.6 when we reverse the motions:
+**both signs flip with the motions**, so the flow is local, although it was trained only on pictures with one digit. It underestimates the speed; its mean absolute error is 1.23 pixels.
 
-**Now look at the shuffled-pair twin.** Its flow was only ever trained to warp one picture onto a *different* digit somewhere else, so it has never seen a digit move. It reads -2.3 and +1.6, then +2.5 and -2.4 (error 1.79): **it sees both motions too**.
+**Now look at the shuffled-pair twin.** Its flow was only ever trained to warp one picture onto a *different* digit somewhere else, so it has never seen a digit move. It reads -2.4 and +2.1, then +2.5 and -1.7 (error 1.83): **it sees both motions too**.
 So the correct pairing is not what teaches this network to see motion. Photometric warping is enough: making one picture look like another rewards finding, for each patch, where its ink went, and that question has an answer even between two different digits.
-The correct pairing buys accuracy, not the ability: the trained model's error is lower than the twin's by 0.64 pixels (95% interval 0.62 to 0.66, over the same 300 pairs of digits, one training seed each).
-The collapsed twin, which keeps the flow loss, sees both motions as well (1.72); only the untrained network sees nothing.
+The correct pairing buys accuracy, not the ability: the trained model's error is lower than the twin's by 0.60 pixels (95% interval 0.58 to 0.62, over the same 300 pairs of digits, one training seed each).
+The collapsed twin, which keeps the flow loss, sees both motions as well (1.65); only the untrained network sees nothing.
 '''
 
 # ! CELL TYPE: code
@@ -2907,7 +2907,7 @@ It's the most useful thing that can happen in this lesson, because it shows you 
 > ```
 
 **The baseline.** Every question changes one call from this lesson. Each is run with two seeds (0 and 1) and reports the mean, and all probe errors are normalised (0 reads the factor perfectly, 1 is no better than the average).
-Your runs: the time-series instance's frequency error was 0.006 (three visible patches); the sound instance's pitch error was 0.003 and a random encoder's 0.178; MC-JEPA's content branch read the digit with error 0.694;
+Your runs: the time-series instance's frequency error was 0.006 (three visible patches); the sound instance's pitch error was 0.003 and a random encoder's 0.178; MC-JEPA's content branch read the digit with error 0.690;
 VL-JEPA's top-1 retrieval on 500 held-out photos was 0.466 after training on 1,500 photos; GPT-2 fine-tuned with the JEPA term at weight 1 wrote 215 of 300 regular expressions exactly, and 215 without the term.
 '''
 
@@ -3119,12 +3119,12 @@ If you chose a or b, you expected a visible-only teacher to be about as good as 
 <details>
 <summary>Reveal - Q3: which branch knows the digit</summary>
 
-The digit probes' errors: A (content branch) **0.700** (seeds 0.688 and 0.711), B (motion branch) **0.812** (seeds 0.812 and 0.813), C (the random encoder's motion branch) **0.953**.
+The digit probes' errors: A (content branch) **0.707** (seeds 0.703 and 0.712), B (motion branch) **0.811** (seeds 0.806 and 0.815), C (the random encoder's motion branch) **0.953**.
 
 **Answer: A < B < C.**
 
 **The mental model.** The content branch is trained so that two views of a digit have the same embedding, which makes it the best of the three, and it is the weakest reading in this lesson.
-The motion branch's hidden map is computed from both frames, so it contains the digit's shape, and a probe finds it: better than the random network by 0.14, worse than the content branch by 0.11.
+The motion branch's hidden map is computed from both frames, so it contains the digit's shape, and a probe finds it: better than the random network by 0.14, worse than the content branch by 0.10.
 "The motion branch knows nothing about the digit" is wrong; so is "it knows as much as the content branch".
 
 If you tied A and B, you expected the two branches to share the digit. If you put C below B, you expected a random network to beat trained features.
