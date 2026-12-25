@@ -49,8 +49,8 @@ class _NoDecoderBias(solutions.Crosscoder):
 
 
 class _UnnormalisedInit(solutions.Crosscoder):
-    def __init__(self, d_model, n_latents, *, seed=0):
-        super().__init__(d_model, n_latents, seed=seed)
+    def __init__(self, d_model, n_latents, *, seed=0, shared_init=False):
+        super().__init__(d_model, n_latents, seed=seed, shared_init=shared_init)
         with t.no_grad():
             self.decoder.mul_(3.0)
             self.encoder.copy_(2 * self.decoder.transpose(1, 2))
@@ -311,6 +311,181 @@ def _paired_first_batch_only(base, chat, tokens, layer, batch_size=64):
     return solutions.paired_activations(base, chat, tokens[:batch_size], layer, batch_size)
 
 
+class _IgnoresSharedInit(solutions.Crosscoder):
+    def __init__(self, d_model, n_latents, *, seed=0, shared_init=False):
+        super().__init__(d_model, n_latents, seed=seed)
+
+
+class _AlwaysSharedInit(solutions.Crosscoder):
+    def __init__(self, d_model, n_latents, *, seed=0, shared_init=False):
+        super().__init__(d_model, n_latents, seed=seed, shared_init=True)
+
+
+class _LatentFirstDraw(solutions.Crosscoder):
+    """A valid independent start in another draw order: it changes every toy number, so the page pins the start."""
+
+    def __init__(self, d_model, n_latents, *, seed=0, shared_init=False):
+        super().__init__(d_model, n_latents, seed=seed, shared_init=shared_init)
+        draw = t.randn(n_latents, 2, d_model, generator=t.Generator().manual_seed(seed)).permute(1, 0, 2)
+        with t.no_grad():
+            self.decoder.copy_(0.5 * F.normalize(draw, dim=-1))
+            self.encoder.copy_(2 * self.decoder.transpose(1, 2))
+
+
+class _TiedEncoder(solutions.Crosscoder):
+    """The encoder stays 2 * decoder transposed forever instead of only starting there."""
+
+    def __init__(self, d_model, n_latents, *, seed=0, shared_init=False):
+        t.nn.Module.__init__(self)
+        start = solutions.Crosscoder(d_model, n_latents, seed=seed, shared_init=shared_init)
+        self.decoder, self.b_enc, self.b_dec = start.decoder, start.b_enc, start.b_dec
+
+    @property
+    def encoder(self):
+        return 2 * self.decoder.transpose(1, 2)
+
+def _match_returns_r_squared(z, true_latents):
+    latents, correlation = solutions.match_planted_features(z, true_latents)
+    return latents, correlation**2
+
+
+def _match_spearman(z, true_latents):
+    rank = lambda x: x.argsort(0).argsort(0).float()  # noqa: E731
+    return solutions.match_planted_features(rank(z), rank(true_latents))
+
+
+def _svd_per_model(x_train, x_test, rank):
+    return sum(solutions.svd_reconstruction_mse(x_train[:, [m]], x_test[:, [m]], rank) for m in (0, 1)) / 2
+
+
+def _svd_returns_unexplained_fraction(x_train, x_test, rank):
+    return solutions.svd_reconstruction_mse(x_train, x_test, rank) / (x_test - x_test.mean(0)).pow(2).mean().item()
+
+
+@t.no_grad()
+def _paired_float32(base, chat, tokens, layer, batch_size=64):
+    return solutions.paired_activations(base, chat, tokens, layer, batch_size).float()
+
+
+def _scaling_with_intercept(x, reconstruction, z, decoders):
+    out = {}
+    z_c = z - z.mean(0)
+    direction = decoders[1]
+    denominator = (z_c.pow(2).sum(0) * direction.pow(2).sum(-1)).clamp_min(1e-12)
+    own = z[:, None, :] * t.einsum("mkd,kd->mk", decoders, direction)[None]
+    project = lambda y: t.einsum("nmd,kd->nmk", y, direction)  # noqa: E731
+    parts = {"beta_act": project(x), "beta_own": own, "beta_others": project(reconstruction) - own, "beta_err": project(x - reconstruction)}
+    for name, part in parts.items():
+        out[name] = t.einsum("nmk,nk->mk", part, z_c) / denominator
+    return out
+
+
+def _scaling_own_is_cosine(x, reconstruction, z, decoders):
+    out = solutions.latent_scaling(x, reconstruction, z, decoders)
+    own = F.cosine_similarity(decoders, decoders[1:], dim=-1) * (z.pow(2).sum(0) > 0)
+    return out | {"beta_own": own, "beta_others": out["beta_others"] + out["beta_own"] - own}
+
+
+def _scaling_clamps_negatives(x, reconstruction, z, decoders):
+    return {name: value.clamp_min(0) for name, value in solutions.latent_scaling(x, reconstruction, z, decoders).items()}
+
+
+# --- removal_effects ------------------------------------------------------------------------------------------------
+
+
+def _removal(change):
+    """The solution with one deliberate mistake switched on."""
+
+    def wrong(reconstruction, z_latent, own, readout, chosen, n_draws, generator):
+        delta = lambda x: ((x[:, 1] - x[:, 0]) @ readout)[t.ones_like(chosen) if change == "all examples" else chosen].mean()  # noqa: E731
+        size, along = own.norm(), own / own.norm()
+        remove = lambda d: delta(reconstruction - z_latent[:, None, None] * d)  # noqa: E731
+        random_effects, orthogonal_effects = [], []
+        first = t.randn(own.shape, generator=generator)
+        for _ in range(n_draws):
+            raw = first if change == "one draw repeated" else t.randn(own.shape, generator=generator)
+            random_effects.append(remove(raw if change == "norm ignored" else raw * size / raw.norm()))
+            if change == "rescaled before projecting":
+                raw = raw * size / raw.norm()
+            if change == "projected per model":
+                rows = F.normalize(own, dim=-1)
+                orthogonal = raw - (raw * rows).sum(-1, keepdim=True) * rows
+            else:
+                orthogonal = raw - (raw * along).sum() * along
+            if change != "rescaled before projecting":
+                orthogonal = orthogonal * size / orthogonal.norm()
+            orthogonal_effects.append(remove(raw * size / raw.norm() if change == "not orthogonal" else orthogonal))
+        own_effect = remove(t.stack([t.zeros_like(own[0]), own[1]])) if change == "latent removed from B only" else remove(own)
+        return {
+            "reconstruction": delta(reconstruction), "remove the latent": own_effect,
+            "remove a random direction": t.stack(random_effects), "remove an orthogonal direction": t.stack(orthogonal_effects),
+        }
+
+    wrong.__name__ = "removal_" + change.replace(" ", "_")
+    return wrong
+
+
+# --- choose_and_score, difference_directions, calibration_point ---------------------------------------------------------
+
+
+def _choose_on_heldout(scores_train, amp_train, scores_heldout, amp_heldout):
+    return solutions.choose_and_score(scores_heldout, amp_heldout, scores_heldout, amp_heldout)
+
+
+def _score_on_train(scores_train, amp_train, scores_heldout, amp_heldout):
+    return solutions.choose_and_score(scores_train, amp_train, scores_train, amp_train)
+
+
+def _choose_by_signed_correlation(scores_train, amp_train, scores_heldout, amp_heldout):
+    signed = t.corrcoef(t.cat([scores_train, amp_train[:, None]], 1).T)[-1, :-1]
+    index = int(signed.argmax())
+    return index, t.corrcoef(t.stack([scores_heldout[:, index], amp_heldout]))[0, 1].abs().item()
+
+
+def _directions_uncentred(x):
+    difference = x[:, 1].float() - x[:, 0].float()
+    return t.linalg.eigh(difference.T @ difference)[1].flip(1).T
+
+
+def _directions_ascending(x):
+    return solutions.difference_directions(x).flip(0)
+
+
+def _directions_as_columns(x):
+    return solutions.difference_directions(x).T
+
+
+def _directions_of_model_b(x):
+    return solutions.difference_directions(t.stack([t.zeros_like(x[:, 0]), x[:, 1]], dim=1))
+
+
+def _point(change):
+    def wrong(x_train, x_heldout, direction, size, rate, train):
+        plant = lambda x, seed: solutions.inject_b_only_feature(x, direction, size, rate, t.Generator().manual_seed(seed))  # noqa: E731
+        tr, amp_tr = plant(x_train, 1)
+        ho, amp_ho = plant(x_heldout, 1 if change == "same seed for both splits" else 2)
+        model, _ = train(x_train if change == "trains on clean activations" else tr, ho)
+        z_tr, z_ho = solutions.encode_tokens(model, tr), solutions.encode_tokens(model, ho)
+        latent, score = solutions.choose_and_score(z_tr, amp_tr, *((z_tr, amp_tr) if change == "scores on train" else (z_ho, amp_ho)))
+        fitted = {"directions fitted on held-out": ho, "directions fitted on clean activations": x_train}.get(change, tr)
+        directions = solutions.difference_directions(fitted)
+        gap = lambda x: (x[:, 1] - x[:, 0]) @ directions.T  # noqa: E731
+        _, top = solutions.choose_and_score(gap(tr)[:, :1], amp_tr, gap(ho)[:, :1], amp_ho)
+        _, best = solutions.choose_and_score(gap(tr), amp_tr, gap(ho), amp_ho)
+        if change == "top is the best":
+            top = best
+        if change == "best is the top":
+            best = top
+        ratio = solutions.decoder_norm_ratio(model)
+        return {
+            "latent": latent, "ratio": (ratio.max() if change == "ratio of the largest" else ratio[latent]).item(), "crosscoder": score,
+            "top difference direction": top, "best difference direction": best, "model": model,
+        }
+
+    wrong.__name__ = "point_" + change.replace(" ", "_").replace("-", "_")
+    return wrong
+
+
 def _inject_hardcoded_rate(x, direction, size, rate, generator):
     return solutions.inject_b_only_feature(x, direction, size, 0.1, generator)
 
@@ -379,6 +554,40 @@ CASES = [
     ("test_inject_b_only_feature", "inject_b_only_feature", _inject_hardcoded_rate),
     ("test_inject_b_only_feature", "inject_b_only_feature", _inject_hardcoded_size),
     ("test_latent_scaling", "latent_scaling", _scaling_own_from_norms),
+    ("test_crosscoder", "Crosscoder", _IgnoresSharedInit),
+    ("test_crosscoder", "Crosscoder", _AlwaysSharedInit),
+    ("test_crosscoder", "Crosscoder", _LatentFirstDraw),
+    ("test_crosscoder", "Crosscoder", _TiedEncoder),
+    ("test_match_planted_features", "match_planted_features", _match_returns_r_squared),
+    ("test_match_planted_features", "match_planted_features", _match_spearman),
+    ("test_svd_reconstruction_mse", "svd_reconstruction_mse", _svd_per_model),
+    ("test_svd_reconstruction_mse", "svd_reconstruction_mse", _svd_returns_unexplained_fraction),
+    ("test_paired_activations", "paired_activations", _paired_float32),
+    ("test_latent_scaling", "latent_scaling", _scaling_with_intercept),
+    ("test_latent_scaling", "latent_scaling", _scaling_own_is_cosine),
+    ("test_latent_scaling", "latent_scaling", _scaling_clamps_negatives),
+    ("test_removal_effects", "removal_effects", _removal("all examples")),
+    ("test_removal_effects", "removal_effects", _removal("one draw repeated")),
+    ("test_removal_effects", "removal_effects", _removal("norm ignored")),
+    ("test_removal_effects", "removal_effects", _removal("rescaled before projecting")),
+    ("test_removal_effects", "removal_effects", _removal("projected per model")),
+    ("test_removal_effects", "removal_effects", _removal("not orthogonal")),
+    ("test_removal_effects", "removal_effects", _removal("latent removed from B only")),
+    ("test_choose_and_score", "choose_and_score", _choose_on_heldout),
+    ("test_choose_and_score", "choose_and_score", _score_on_train),
+    ("test_choose_and_score", "choose_and_score", _choose_by_signed_correlation),
+    ("test_difference_directions", "difference_directions", _directions_uncentred),
+    ("test_difference_directions", "difference_directions", _directions_ascending),
+    ("test_difference_directions", "difference_directions", _directions_as_columns),
+    ("test_difference_directions", "difference_directions", _directions_of_model_b),
+    ("test_calibration_point", "calibration_point", _point("same seed for both splits")),
+    ("test_calibration_point", "calibration_point", _point("trains on clean activations")),
+    ("test_calibration_point", "calibration_point", _point("scores on train")),
+    ("test_calibration_point", "calibration_point", _point("directions fitted on held-out")),
+    ("test_calibration_point", "calibration_point", _point("directions fitted on clean activations")),
+    ("test_calibration_point", "calibration_point", _point("top is the best")),
+    ("test_calibration_point", "calibration_point", _point("best is the top")),
+    ("test_calibration_point", "calibration_point", _point("ratio of the largest")),
 ]
 
 
@@ -435,10 +644,11 @@ def test_direction_shares_abstain_without_enough_firings():
     assert shares["total"][1].item() == pytest.approx(1.0, abs=1e-4)
 
 
-def test_paired_start_copies_model_a_and_keeps_the_exercise_start_independent():
-    model = solutions.Crosscoder(d_model=8, n_latents=6, seed=0)
-    assert F.cosine_similarity(model.decoder[0], model.decoder[1], dim=-1).abs().max() < 0.99
-    before = model.decoder[0].detach().clone()
-    solutions.pair_the_start(model)
-    assert t.equal(model.decoder[0], model.decoder[1]) and t.equal(model.encoder[0], model.encoder[1])
-    assert t.equal(model.decoder[0], before)
+def test_shared_init_makes_the_identical_pair_control_a_tautology():
+    """With shared starts and identical data the two decoders never separate; with independent starts they do."""
+    x = t.randn(256, 1, 6, generator=t.Generator().manual_seed(0)).expand(-1, 2, -1).contiguous()
+    for shared_init in (True, False):
+        model = solutions.Crosscoder(d_model=6, n_latents=12, seed=0, shared_init=shared_init)
+        solutions.train_crosscoder(model, x, l1_coef=0.1, steps=50, lr=1e-2)
+        ratio = solutions.decoder_norm_ratio(model)
+        assert t.allclose(ratio, t.full_like(ratio, 0.5), atol=1e-6) == shared_init

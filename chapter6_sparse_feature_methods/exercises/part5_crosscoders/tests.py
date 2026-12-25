@@ -4,6 +4,7 @@ from collections.abc import Callable
 
 import torch as t
 import torch.nn.functional as F
+from part5_crosscoders import utils
 
 
 def _solutions():
@@ -53,8 +54,19 @@ def test_crosscoder(Crosscoder: type | None = None):
         "encoder is (2, d_model, n_latents) and decoder is (2, n_latents, d_model)."
     )
     assert model.b_enc.shape == (10,) and model.b_dec.shape == (2, 6), "b_enc is (n_latents,) and b_dec is (2, d_model)."
-    assert t.allclose(model.decoder.norm(dim=-1), t.full((2, 10), 0.5), atol=1e-5), "Initialise every decoder row to norm 0.5."
-    t.testing.assert_close(model.encoder, 2 * model.decoder.transpose(1, 2), msg="Initialise the encoder to 2 * the decoder transposed.")
+    for shared_init in (False, True):
+        started = Crosscoder(d_model=6, n_latents=10, seed=3, shared_init=shared_init)
+        expected = utils.initial_decoder(6, 10, 3, shared_init)
+        t.testing.assert_close(started.decoder, expected, msg=(
+            f"With shared_init={shared_init}, start the decoder at utils.initial_decoder(d_model, n_latents, seed, shared_init)."
+        ), check_device=False)
+        t.testing.assert_close(started.encoder, 2 * expected.transpose(1, 2), check_device=False, msg=(
+            "Initialise the encoder to 2 * the decoder transposed."
+        ))
+    assert not model.b_enc.any() and not model.b_dec.any(), "Both biases start at zero."
+    assert set(dict(model.named_parameters())) == {"encoder", "decoder", "b_enc", "b_dec"}, (
+        "Make encoder, decoder, b_enc and b_dec four separate nn.Parameters: the encoder only starts out tied to the decoder."
+    )
     again = Crosscoder(d_model=6, n_latents=10, seed=3)
     t.testing.assert_close(model.decoder, again.decoder, msg="The same seed must give the same initialisation.")
 
@@ -152,6 +164,12 @@ def test_match_planted_features(match_planted_features: Callable | None = None):
     latents, correlation = match_planted_features(z, truth)
     assert latents.tolist() == [1, 2], f"Expected latents [1, 2], got {latents.tolist()}: use the correlation, not the raw dot product."
     assert (correlation > 0.95).all() and (correlation <= 1.0 + 1e-5).all(), "Return each match's absolute correlation, between 0 and 1."
+    weak = truth + t.randn(500, 2, generator=generator)
+    _, correlation = match_planted_features(weak, truth)
+    expected = t.stack([t.corrcoef(t.stack([weak[:, j], truth[:, j]]))[0, 1] for j in range(2)])
+    t.testing.assert_close(correlation, expected, msg=(
+        "Return |Pearson correlation|: covariance over the product of standard deviations, not its square and not a rank correlation."
+    ))
     negative = 1.0 - truth[:, :1]
     latents, correlation = match_planted_features(t.cat([negative, z[:, 3:]], dim=1), truth[:, :1])
     assert latents.tolist() == [0] and correlation[0] > 0.99, "A perfectly anti-correlated latent is still a match: use the absolute value."
@@ -177,6 +195,54 @@ def test_remove_latent(remove_latent: Callable | None = None, Crosscoder: type |
         other = remove_latent(reconstruction, z[:, 1], direction)
         t.testing.assert_close(other, reconstruction - z[:, 1, None, None] * direction[None], msg="Subtract amplitude * direction from both models.")
     print("All tests in `test_remove_latent` passed!")
+
+
+def test_removal_effects(removal_effects: Callable | None = None):
+    removal_effects = removal_effects or _solutions().removal_effects
+    generator = t.Generator().manual_seed(0)
+    n, d, n_draws = 400, 6, 400
+    readout = t.randn(d, generator=generator)
+    contrast = t.stack([-readout, readout])  # the direction the behaviour difference reads, over both models
+    z = t.rand(n, generator=generator)
+    chosen = t.rand(n, generator=generator) < 0.4
+    reconstruction = t.randn(n, 2, d, generator=generator) + 2.0 * chosen[:, None, None] * contrast
+    own = 0.3 * contrast + 0.1 * t.randn(2, d, generator=generator)
+
+    def mean_delta(x):
+        return ((x[:, 1] - x[:, 0]) @ readout)[chosen].mean()
+
+    effects = removal_effects(reconstruction, z, own, readout, chosen, n_draws, t.Generator().manual_seed(1))
+    keys = {"reconstruction", "remove the latent", "remove a random direction", "remove an orthogonal direction"}
+    assert set(effects) == keys, f"Return a dict with keys {sorted(keys)}."
+    t.testing.assert_close(t.as_tensor(effects["reconstruction"]), mean_delta(reconstruction), msg=(
+        "'reconstruction' is the mean behaviour difference (w.a_B - w.a_A) over the examples in `chosen` only."
+    ))
+    t.testing.assert_close(
+        t.as_tensor(effects["remove the latent"]), mean_delta(reconstruction - z[:, None, None] * own),
+        msg="'remove the latent' subtracts z_latent * own from both models before applying the same readout.",
+    )
+    # A random direction of norm |own| in 2 * d dimensions: the effect has mean 0 and a known standard deviation.
+    scale = z[chosen].mean() * own.norm() * contrast.norm() / (2 * d) ** 0.5
+    for name in ("remove a random direction", "remove an orthogonal direction"):
+        assert t.as_tensor(effects[name]).shape == (n_draws,), f"'{name}' should hold one mean difference per draw: shape ({n_draws},)."
+    shift = effects["remove a random direction"] - mean_delta(reconstruction)
+    assert abs(shift.std() / scale - 1) < 0.15 and abs(shift.mean()) < 0.2 * scale, (
+        "Each control direction must have the SAME norm as `own` (over both models together), and be drawn anew for every draw."
+    )
+    effects = removal_effects(reconstruction, z, 0.7 * contrast, readout, chosen, 20, t.Generator().manual_seed(1))
+    t.testing.assert_close(effects["remove an orthogonal direction"], mean_delta(reconstruction).expand(20), atol=1e-4, rtol=0, msg=(
+        "When `own` points exactly along what the readout reads, an orthogonal direction must change nothing: remove the component "
+        "along `own`, over both models together."
+    ))
+    # With d_model = 1 there are only two directions orthogonal to `own`, so the effect is known up to its sign.
+    own, narrow = t.tensor([[0.6], [0.8]]) * 0.5, reconstruction[:, :, :1]
+    effects = removal_effects(narrow, z, own, t.ones(1), chosen, 20, t.Generator().manual_seed(1))
+    shift = effects["remove an orthogonal direction"] - (narrow[:, 1] - narrow[:, 0])[chosen].mean()
+    t.testing.assert_close(shift.abs(), (z[chosen].mean() * 0.5 * 1.4).expand(20), atol=1e-4, rtol=1e-4, msg=(
+        "The orthogonal direction must be orthogonal to `own` as ONE vector over both models, and be rescaled to the norm of "
+        "`own` AFTER the component along it is removed."
+    ))
+    print("All tests in `test_removal_effects` passed!")
 
 
 def test_svd_reconstruction_mse(svd_reconstruction_mse: Callable | None = None):
@@ -227,6 +293,7 @@ def test_paired_activations(paired_activations: Callable | None = None):
     tokens = t.randint(0, 40, (5, 9), generator=t.Generator().manual_seed(0))
     for layer in (2, 3):
         acts = paired_activations(base, chat, tokens, layer, batch_size=2)
+        assert acts.dtype == t.bfloat16, f"Store the activations in bfloat16 to save memory, got {acts.dtype}."
         assert acts.shape == (5 * 8, 2, 16), f"Expected (n_sequences * (seq_len - 1), 2, d_model) = (40, 2, 16), got {tuple(acts.shape)}."
         with t.no_grad():
             expected_base = base(tokens, output_hidden_states=True).hidden_states[layer][:, 1:].reshape(-1, 16)
@@ -278,6 +345,101 @@ def test_inject_b_only_feature(inject_b_only_feature: Callable | None = None):
     half = inject_b_only_feature(x.to(t.bfloat16), direction, 2.0, 0.1, t.Generator().manual_seed(2))[0]
     assert half.dtype == t.bfloat16, "bfloat16 activations stay bfloat16."
     print("All tests in `test_inject_b_only_feature` passed!")
+
+
+def test_choose_and_score(choose_and_score: Callable | None = None):
+    choose_and_score = choose_and_score or _solutions().choose_and_score
+    generator = t.Generator().manual_seed(0)
+    amp_train, amp_heldout = t.rand(400, generator=generator), t.rand(300, generator=generator)
+    scores_train, scores_heldout = t.randn(400, 4, generator=generator), t.randn(300, 4, generator=generator)
+    scores_train[:, 2] = -3.0 * amp_train + 0.1 * t.randn(400, generator=generator)  # tracks it with a negative sign
+    scores_heldout[:, 2] = -3.0 * amp_heldout + 1.0 * t.randn(300, generator=generator)
+    scores_heldout[:, 0] = amp_heldout  # perfect on held-out tokens only: a choice made there would take it
+    index, correlation = choose_and_score(scores_train, amp_train, scores_heldout, amp_heldout)
+    assert int(index) == 2, "Choose the column with the largest |correlation| on the TRAINING tokens."
+    expected = t.corrcoef(t.stack([scores_heldout[:, 2], amp_heldout]))[0, 1].abs().item()
+    assert abs(float(correlation) - expected) < 1e-4, (
+        f"Return the chosen column's |correlation| on the HELD-OUT tokens: expected {expected:.3f}, got {float(correlation):.3f}."
+    )
+    print("All tests in `test_choose_and_score` passed!")
+
+
+def test_difference_directions(difference_directions: Callable | None = None):
+    difference_directions = difference_directions or _solutions().difference_directions
+    generator = t.Generator().manual_seed(0)
+    n, d = 3000, 5
+    axes = t.linalg.qr(t.randn(d, d, generator=generator))[0].T
+    spread = t.tensor([5.0, 3.0, 2.0, 1.0, 0.5])
+    difference = (t.randn(n, d, generator=generator) * spread) @ axes + 40.0 * axes[4]  # a big constant offset
+    x = 10.0 * t.randn(n, 2, d, generator=generator)  # both models vary far more than they differ
+    x[:, 1] = x[:, 0] + difference
+    directions = difference_directions(x)
+    assert directions.shape == (d, d), "Return all d_model directions as rows: shape (d_model, d_model)."
+    t.testing.assert_close(directions @ directions.T, t.eye(d), atol=1e-4, rtol=0, msg="The directions should be orthonormal rows.")
+    centred = (difference - difference.mean(0)).double()
+    expected = t.linalg.svd(centred, full_matrices=False)[2].float()
+    assert ((directions * expected).sum(-1).abs() > 0.99).all(), (
+        "Rows are the principal directions of the CENTRED difference a_B - a_A, largest variance first."
+    )
+    assert difference_directions(x.to(t.bfloat16)).dtype == t.float32, "Compute in float32: the real activations are bfloat16."
+    print("All tests in `test_difference_directions` passed!")
+
+
+def test_calibration_point(calibration_point: Callable | None = None):
+    calibration_point = calibration_point or _solutions().calibration_point
+    Crosscoder = _solutions().Crosscoder
+    d, size, rate = 6, 3.0, 0.3
+    axes = t.linalg.qr(t.randn(d, d, generator=t.Generator().manual_seed(5)))[0].T
+    plant, other = axes[0], axes[1]
+    generator = t.Generator().manual_seed(0)
+    seen = {}
+
+    def train(x_train, x_heldout):
+        """Stands in for training: a crosscoder whose latent 2 reads the planted direction in model B, and latent 0 `other`."""
+        seen["train"], seen["heldout"] = x_train, x_heldout
+        model = Crosscoder(d_model=d, n_latents=4, seed=0)
+        with t.no_grad():
+            model.encoder.zero_()
+            model.encoder[1, :, 2], model.encoder[1, :, 0] = plant, other
+            model.decoder[0], model.decoder[1] = 0.1 * axes[:4], 0.9 * axes[:4]
+            model.decoder[0, 0] = 0.9 * axes[0]
+            model.decoder[0, 3] = 0.0  # a dead latent with ratio 1: not the one that tracks the plant
+        return model, {}
+
+    def pair(n, noise, gap):
+        x = noise * t.randn(n, 1, d, generator=generator).expand(-1, 2, -1).clone()
+        x[:, 1] += gap * t.randn(n, 1, generator=generator) * other
+        return x
+
+    for name, gap_train, top_is_plant in (("two identical models", 0.0, True), ("two different models", 20.0, False)):
+        x_train, x_heldout = pair(4000, 0.05, gap_train), pair(3000, 1.0, 20.0)
+        before = x_train.clone()
+        point = calibration_point(x_train, x_heldout, 5.0 * plant, size, rate, train)
+        assert t.equal(x_train, before), "Don't change the activations you were given."
+        keys = {"latent", "ratio", "crosscoder", "top difference direction", "best difference direction", "model"}
+        assert set(point) == keys, f"Return a dict with keys {sorted(keys)}."
+        amplitudes = {}
+        for split, clean, seed in (("train", x_train, 1), ("heldout", x_heldout, 2)):
+            amplitudes[split] = utils.on_off_amplitude(len(clean), rate, t.Generator().manual_seed(seed))
+            expected = clean.clone()
+            expected[:, 1] += size * amplitudes[split][:, None] * plant
+            t.testing.assert_close(seen[split], expected, atol=1e-4, rtol=1e-4, msg=(
+                f"Plant the feature in model B of the {split} activations before training, with a generator seeded with {seed}."
+            ))
+        z = F.relu(seen["heldout"][:, 1] @ plant)
+        expected = t.corrcoef(t.stack([z, amplitudes["heldout"]]))[0, 1].item()
+        assert int(point["latent"]) == 2, "Choose the latent that tracks the planted amplitude best on training tokens."
+        assert abs(point["crosscoder"] - expected) < 1e-3, "'crosscoder' is the chosen latent's |correlation| on held-out tokens."
+        assert abs(point["ratio"] - 0.9) < 1e-4, "'ratio' is the decoder-norm ratio of the chosen latent."
+        top, best = point["top difference direction"], point["best difference direction"]
+        assert (top > 0.95) == top_is_plant, (
+            f"{name}: 'top difference direction' scores the FIRST difference direction, fitted on the planted training "
+            f"activations and applied to a_B - a_A on held-out tokens. Got {top:.3f}."
+        )
+        assert best > 0.95, (
+            f"{name}: 'best difference direction' may pick any of the directions, by the same training rule as the latent. Got {best:.3f}."
+        )
+    print("All tests in `test_calibration_point` passed!")
 
 
 def test_latent_scaling(latent_scaling: Callable | None = None):
@@ -346,12 +508,23 @@ def test_latent_scaling(latent_scaling: Callable | None = None):
     z = t.rand(n, 1, generator=generator)
     for cosine in (0.0, 0.6, -1.0):
         decoders = t.stack([cosine * basis[0] + (1 - cosine**2) ** 0.5 * basis[1], basis[0]])[:, None]  # (2, 1, d), norm 1
+        loud = decoders * t.tensor([3.0, 2.0])[:, None, None]  # base norm 3, chat norm 2
+        own = latent_scaling(t.zeros(n, 2, d), t.zeros(n, 2, d), z, loud)["beta_own"][0, 0]
+        t.testing.assert_close(own, t.tensor(1.5 * cosine), atol=1e-4, rtol=0, msg=(
+            "beta_own is <d_base, d_chat> / |d_chat|^2: it depends on both norms as well as on the cosine."
+        ))
         x = t.einsum("nk,mkd->nmd", z, decoders)
         scaling = latent_scaling(x, x.clone(), z, decoders)
         t.testing.assert_close(scaling["beta_own"][0, 0], t.tensor(cosine), atol=1e-4, rtol=0, msg=(
             f"Base and chat decoders of equal norm and cosine {cosine}: the own contribution is <d_base, d_chat> / |d_chat|^2 = "
             f"{cosine}, not a product of norms."
         ))
+    # 6. A constant offset along the direction counts: the fit goes through the origin, it has no intercept.
+    x = basis[0].expand(n, 2, -1).clone()
+    scaling = latent_scaling(x, t.zeros_like(x), z, t.stack([basis[0], basis[0]])[:, None])
+    t.testing.assert_close(scaling["beta_act"][0, 0], z.sum() / z.pow(2).sum(), atol=1e-4, rtol=0, msg=(
+        "Fit beta * z * d with one scale and no intercept: don't centre z or the activations."
+    ))
     zero = latent_scaling(x, x, t.zeros(n, 1), decoders)
     assert all(t.isfinite(v).all() for v in zero.values()), "A latent that never fires must not give nan."
     print("All tests in `test_latent_scaling` passed!")

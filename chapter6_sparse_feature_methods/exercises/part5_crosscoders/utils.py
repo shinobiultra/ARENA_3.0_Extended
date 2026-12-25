@@ -84,3 +84,19 @@ def load_token_rows(tokenizer, n_chat: int = 1200, n_text: int = 1200, seq_len: 
         if len(ids) >= seq_len:
             rows.append(ids[:seq_len])
     return t.tensor(rows), n_chat
+
+
+def initial_decoder(d_model: int, n_latents: int, seed: int, shared_init: bool = False) -> t.Tensor:
+    """Random starting decoders of norm 0.5, shape (2, n_latents, d_model).
+
+    Each model gets its own random directions, or with `shared_init` both models get model A's.
+    """
+    decoder = t.randn(2, n_latents, d_model, generator=t.Generator().manual_seed(seed))
+    decoder = 0.5 * decoder / decoder.norm(dim=-1, keepdim=True)
+    return decoder[:1].expand(2, -1, -1).clone() if shared_init else decoder
+
+
+def on_off_amplitude(n_tokens: int, rate: float, generator: t.Generator) -> t.Tensor:
+    """A planted feature's amplitude per token: 0 where it is off, uniform on [0.5, 1.5] at a fraction `rate` of tokens."""
+    on = t.rand(n_tokens, generator=generator) < rate
+    return on.float() * (0.5 + t.rand(n_tokens, generator=generator))
