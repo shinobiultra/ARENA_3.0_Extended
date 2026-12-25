@@ -61,7 +61,7 @@ labels or zero labels.
 still have grounds to keep both A and B in play?
 
 Freeze the reader before calibration. Its nine sorted calibration scores
-$s=1-p_{\rm true}$ are $0.05,0.12,0.18,0.24,0.30,0.36,0.41,0.60,0.73$.
+$s=1-p_{\rm true}$ are 0.05, 0.12, 0.18, 0.24, 0.30, 0.36, 0.41, 0.60 and 0.73.
 Choose the $k$th smallest score with $k=\lceil(n+1)(1-\alpha)\rceil$, using
 $\alpha=0.20$. Include a candidate when $1-p_{\rm candidate}\le s_{(k)}$.
 Compute the sets for probabilities $(0.76,0.24)$, $(0.55,0.45)$ and
