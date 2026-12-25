@@ -228,6 +228,8 @@ For $s_{k+1}=F_\theta(s_k,x)$, local perturbations propagate as ordered products
 
 **Do.** Plot $\|A^kv\|$ for both coordinate vectors. Compare adjacent-state distance, answer entropy and the effect of removing a clue. For a hidden Markov process derive the filter $b'\propto p(o|s')\sum_s p(s'|s)b(s)$. Construct two beliefs with the same leading class but different runner-up. Supply the same new likelihood and show how the next answer differs.
 
+[Workshop: Predict a later choice from early scores](math_studio.md#temporal)
+
 <a id="m23"></a>
 
 ### M23 · Vision, predictive objectives and diffusion

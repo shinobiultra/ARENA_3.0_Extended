@@ -10,10 +10,11 @@ Choose one workshop **in place of** 20–30 minutes of the linked week’s inves
 | [Constrained edits](#edits) | W23 or W25, [M16](math.md#m16) | An intervention that changes one margin and preserves another |
 | [Paired effects and mediation](#causal) | W05 or W22, [M13](math.md#m13) and [M14](math.md#m14) | What a cue swap measures at each image and cue state |
 | [Baselines in policy gradients](#gradient) | W33 or W35, [M20](math.md#m20) | Which centered updates estimate the intended gradient |
+| [Predict a later choice from early scores](#temporal) | W42, [M22](math.md#m22) | What a fixed observation history can determine |
 | [Base rates and monitoring](#prevalence) | W08 or W44, [M25](math.md#m25) | Which warning rates transfer to a new population |
 | [Resampling independent scenes](#bootstrap) | W17 or W44, [M24](math.md#m24) | What replicated prompts contribute to uncertainty |
 
-From the repository root in the existing course environment, run one workshop by name. NumPy and one CPU thread are enough. Every command uses generated data and runs offline. Replace `ridge` with `edits`, `causal`, `gradient`, `prevalence`, `bootstrap` or `all`.
+From the repository root in the existing course environment, run one workshop by name. NumPy and one CPU thread are enough. Every command uses generated data and runs offline. Replace `ridge` with `edits`, `causal`, `gradient`, `temporal`, `prevalence`, `bootstrap` or `all`.
 
 ```bash
 export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1
@@ -167,6 +168,67 @@ For $G=2$, mixed groups have $m=1/2$, so their standardized update is $1/2$. The
 </details>
 
 Work through the score estimator and the role of baselines. [UC Berkeley CS 285, lecture 5](https://rail.eecs.berkeley.edu/deeprlcourse-fa23/deeprlcourse-fa23/static/slides/lec-5.pdf)
+
+<a id="temporal"></a>
+
+## Predict a later choice from early scores
+
+In W42 you compare a reader at different observation times. Here you will ask what **any** reader can infer at the earlier time. In the W44 simulator, two snapshots suffice to forecast the final scores because its update repeats one evidence vector and the badge contribution stays fixed. Replace that update with a three-coordinate loop and keep the two-observation budget.
+
+Let $x_{t+1}=A_\varepsilon x_t$ and let the visible margin be $y_t=Cx_t$. A positive margin selects A and a negative one selects B. The system gets no new input after initialization, and $t$ counts updates from the initial state.
+
+$$
+A_\varepsilon =
+\begin{bmatrix}
+1/2 & 1 & 0 \\
+0 & 1/2 & \varepsilon \\
+0 & 0 & 1/2
+\end{bmatrix},
+\qquad C=\begin{bmatrix}1&0&0\end{bmatrix}.
+$$
+
+You see the exact values $y_0=0.4$ and $y_1=0.6$. Two equally likely states have third coordinates $+1$ and $-1$.
+
+**Make a prediction first.** Do the two states give the same choice at $t=2$ when $\varepsilon=1$? What changes if $\varepsilon=0$? Can two observations pin down the entire initial state in either case?
+
+**Challenge.** Restore $\varepsilon=1$. At $t=0$ you can add a unit-norm sensor $z_\eta=(x_{0,2}+\eta x_{0,3})/\sqrt{1+\eta^2}$. The extra sensor has unknown additive error of magnitude at most $0.02$. Compare $\eta=0$ (a same-budget control), $0.01$ and $1$. Which settings guarantee the correct final choice for both listed states? Write your predictions for the margins and sensor settings before running the temporal check.
+
+<details>
+<summary>Whiteboard derivation and measured result</summary>
+
+The observation rows are $C=(1,0,0)$ and $CA_\varepsilon=(1/2,1,0)$, so the two scores pin down $x_{0,1}=x_{0,2}=0.4$ and leave $x_{0,3}$ free. The next row is $CA_\varepsilon^2=(1/4,1,\varepsilon)$, giving $y_2=0.5+\varepsilon x_{0,3}$.
+
+| Coupling | Third coordinate | $y_0$ | $y_1$ | $y_2$ |
+|:--|--:|--:|--:|--:|
+| $\varepsilon=1$ | +1 | 0.4 | 0.6 | 1.5 |
+| $\varepsilon=1$ | −1 | 0.4 | 0.6 | −0.5 |
+| $\varepsilon=0$ | +1 | 0.4 | 0.6 | 0.5 |
+| $\varepsilon=0$ | −1 | 0.4 | 0.6 | 0.5 |
+
+When $\varepsilon=1$, the histories up to $t=1$ are identical and the final choices differ. Any monitor given those histories must make the same prediction distribution in both worlds. With equal probability on the two states its accuracy is 50%. When $\varepsilon=0$, $CA_0^2=CA_0-C/4$. Thus $y_2=y_1-y_0/4$ even though the third coordinate stays undetermined.
+
+The general test uses the matrix $\mathcal O$ with the available observation rows stacked. If $q^\top=w^\top\mathcal O$, compute the linear target by applying $w^\top$ to the observed history $\mathcal O x_0$. Conversely, if $q^\top$ lies outside the row space, there is some $v\in\ker\mathcal O$ with $q^\top v\ne0$. Then $x_0$ and $x_0+v$ give identical histories and different targets. This establishes the criterion for arbitrary initial states. Restricting the possible states can make a particular choice inferable sooner.
+
+</details>
+
+<details>
+<summary>Check the noisy sensor comparison</summary>
+
+Multiply the measured sensor value by $\sqrt{1+\eta^2}$ and subtract the already known $x_{0,2}$. Recovering $x_{0,3}$ divides the result by $\eta$, amplifying the error by $\sqrt{1+\eta^2}/|\eta|$. Each state permits an interval of readings of radius 0.02. The two intervals are disjoint exactly when their centers differ by more than 0.04.
+
+| Extra sensor | Gap between centers | Guaranteed discrimination of the pair |
+|:--|--:|:--|
+| $\eta=0$ | 0.000000 | No |
+| $\eta=0.01$ | 0.019999 | No |
+| $\eta=1$ | 1.414214 | Yes |
+
+The augmented observation matrix has determinant $\eta/\sqrt{1+\eta^2}$, so at $\eta=0.01$ it has full rank in exact arithmetic. Yet the same reading falls within the error bounds of both states. All variants have eigenvalues $1/2$. Stability and noiseless rank leave a separate question about what an early monitor can infer at its actual measurement precision.
+
+</details>
+
+The discrete-time setup uses the history matrix from the observability unit. [Stanford EE263, lecture 19, slides 19–2 through 19–7](https://ee263.stanford.edu/archive/ee263_course_reader.pdf#page=241)
+
+For the continuous-time analogue, compare which initial-state differences give identical observed trajectories. [MIT 6.241J, lecture 20, slides 8–10](https://ocw.mit.edu/courses/6-241j-dynamic-systems-and-control-spring-2011/43a02bc538e449c1e5eae487139b5030_MIT6_241JS11_lec20.pdf#page=8)
 
 <a id="prevalence"></a>
 

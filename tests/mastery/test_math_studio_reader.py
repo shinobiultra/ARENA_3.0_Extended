@@ -35,6 +35,7 @@ def markdown(reader: AppTest) -> str:
         ("W25", ("edits",)),
         ("W33", ("gradient",)),
         ("W35", ("gradient",)),
+        ("W42", ("temporal",)),
         ("W44", ("prevalence", "bootstrap")),
         ("W02", ()),
     ],
@@ -56,7 +57,7 @@ def test_studio_and_math_guide_resolve_native_cross_links_and_reveals():
     assert "?week=W44&guide=math&focus=m25" in text
     assert "?week=W44&guide=studio&focus=prevalence" in text
     assert "<details>" not in text
-    assert len(studio.expander) == 12
+    assert len(studio.expander) == 14
     assert not studio.get("download_button")
     assert len(studio.get("html")) >= len(research.MATH_STUDIOS)
 
@@ -79,3 +80,21 @@ def test_focused_workshop_and_math_unit_land_without_other_sections():
     assert "M25 · Monitoring under a rare base rate" in math
     assert "M24 · Power and paired uncertainty" not in math
     assert "[Workshop: Base rates and monitoring](?week=W44&guide=studio&focus=prevalence)" in math
+
+
+def test_temporal_workshop_keeps_outcomes_in_reveals_and_links_to_m22():
+    studio = open_reader(week="W42", guide="studio", focus="temporal")
+    assert len(studio.expander) == 2
+    solutions = [node.value for panel in studio.expander for node in panel.markdown]
+    visible = "\n".join(node.value for node in studio.markdown if node.value not in solutions)
+    assert "Make a prediction first" in visible
+    assert "math_studio temporal" in visible
+    assert "?week=W42&amp;guide=math&amp;focus=m22" in visible
+    for result in ("1.5 |", "−0.5 |", "1.414214"):
+        assert result not in visible
+        assert any(result in solution for solution in solutions)
+
+    math = markdown(open_reader(week="W42", guide="math", focus="m22"))
+    assert "M22 · Loops, stability and filtering" in math
+    assert "M23 · Vision" not in math
+    assert "?week=W42&guide=studio&focus=temporal" in math

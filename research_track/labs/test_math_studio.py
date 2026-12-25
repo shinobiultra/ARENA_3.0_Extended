@@ -1,5 +1,7 @@
 """Numerical oracles and controls for the optional math workshops."""
 
+import sys
+
 import numpy as np
 import pytest
 
@@ -105,3 +107,29 @@ def test_counting_repeated_scene_rows_understates_uncertainty():
     assert repeated.scene_normal_coverage == pytest.approx(0.95, abs=0.02)
     assert 0.48 < repeated.row_normal_coverage < 0.55
     assert single.scene_normal_coverage == single.row_normal_coverage
+
+
+def test_same_observations_can_imply_different_choices_until_the_hidden_edge_is_cut():
+    states = np.array([[0.4, 0.4, 1], [0.4, 0.4, -1]])
+    coupled = studio.recurrent_margins(states, coupling=1)
+    disconnected = studio.recurrent_margins(states, coupling=0)
+    np.testing.assert_allclose(coupled, [[0.4, 0.6, 1.5], [0.4, 0.6, -0.5]])
+    np.testing.assert_allclose(disconnected, [[0.4, 0.6, 0.5], [0.4, 0.6, 0.5]])
+    np.testing.assert_array_equal(coupled[:, :2], disconnected[:, :2])
+
+
+def test_equal_norm_sensor_controls_noise_distinguishability():
+    states = np.array([[0.4, 0.4, 1], [0.4, 0.4, -1]])
+    assert studio.sensor_gap(states, eta=0) == 0
+    assert studio.sensor_gap(states, eta=0.01) == pytest.approx(0.01999900007499375)
+    assert studio.sensor_gap(states, eta=1) == pytest.approx(np.sqrt(2))
+
+
+def test_temporal_cli_runs_both_controls(monkeypatch, capsys):
+    monkeypatch.setattr(sys, "argv", ["math_studio", "temporal"])
+    studio.main()
+    output = capsys.readouterr().out
+    assert "0.60 / -0.50" in output
+    assert "eta=0.01: 0.019999 / no" in output
+    assert "eta=1: 1.414214 / yes" in output
+    assert "prevalence |" not in output

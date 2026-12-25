@@ -58,6 +58,7 @@ MATH_STUDIOS = {
     "edits": ("Constrained edits", ("W23", "W25"), ("M16",)),
     "causal": ("Paired effects and mediation", ("W05", "W22"), ("M13", "M14")),
     "gradient": ("Baselines in policy gradients", ("W33", "W35"), ("M20",)),
+    "temporal": ("Predict a later choice from early scores", ("W42",), ("M22",)),
     "prevalence": ("Base rates and monitoring", ("W08", "W44"), ("M25",)),
     "bootstrap": ("Resampling independent scenes", ("W17", "W44"), ("M24",)),
 }

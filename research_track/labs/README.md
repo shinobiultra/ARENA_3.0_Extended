@@ -39,7 +39,7 @@ Use the [math workshop](../guides/math_studio.md) to substitute a derivation and
 uv run --offline --no-sync python -m research_track.labs.math_studio ridge
 ```
 
-Use `edits`, `causal`, `gradient`, `prevalence`, `bootstrap` or `all` to choose another run.
+Use `edits`, `causal`, `gradient`, `temporal`, `prevalence`, `bootstrap` or `all` to choose another run.
 
 ## Badge transformer and reader experiments
 
