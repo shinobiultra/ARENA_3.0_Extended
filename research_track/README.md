@@ -16,6 +16,8 @@ Open **60 weeks of research practice** under **Start here**. Forecast the effect
 
 For an editable copy, run the comparison and choose **Edit W01 in Jupyter** (or your current week). Choose **Download all 60 notebooks** for an offline pack with an index and checksums. Each notebook contains the two conditions, the code to change, worked checks and the larger investigation. The weekly notebook runs on its own with Python and NumPy. The separate five-experiment notebook uses the checkout.
 
+Open **From memory** at the end of each notebook for that week's review questions. Try the changed example while reading, the transfer question before the lab and the first recall on another day. Check the principles after you answer. Optional history, paper cases and writing prompts can stay closed unless you chose them.
+
 Choose **Open the extended experiment** below a week's investigation to work through a longer study. For example, [W13](http://127.0.0.1:18505/?week=W13&guide=block) changes the scale of a feature while keeping the examples fixed. [W20](http://127.0.0.1:18505/?week=W20&guide=block) lets a second person judge captions without seeing the activation labels. The link appears when that week's guide is installed. Run its commands from the checkout and check the guide for optional dependencies.
 
 ## A week with one question

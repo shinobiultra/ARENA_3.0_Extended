@@ -11,7 +11,7 @@ from io import BytesIO
 
 import nbformat as nbf
 
-from research_track.course import WEEKS, Course, block_for, practice
+from research_track.course import REVIEW_LABELS, SCIDEF_TIMING, WEEKS, Course, block_for, practice
 
 
 @lru_cache(maxsize=len(WEEKS))
@@ -42,6 +42,64 @@ def calculation(week: str) -> str:
             if any((item.asname or item.name) in needed for item in node.names):
                 entries.append(ast.unparse(node))
     return "\n".join(entries).strip()
+
+
+def review_notes(course: Course, week: str) -> str:
+    """Keep the delayed prompts and their feedback with the offline experiment."""
+    seconds = course.seconds(week)
+    parts = [
+        "## From memory",
+        f"Allow about {seconds // 60} min {seconds % 60:02} s across the week, including the "
+        "statistics question. Reading a source for the first time counts as zero returns. "
+        "Try the questions before opening the checks. After a miss, try a different example "
+        "on another day. If time runs short, reduce new reading and leave skipped prompts behind.",
+    ]
+    if WEEKS.index(week) < 10:
+        parts.append("Later this week, reconstruct the statistics comparison without notes.")
+    if retry := course.statistics_retry(week):
+        parts.append(retry)
+    for history in (False, True):
+        for stage, label in REVIEW_LABELS.items():
+            codes = course.returns(week, stage, history=history)
+            if not codes:
+                continue
+            prefix = "Optional history · " if history else ""
+            parts.append(f"### {prefix}{label}")
+            checks = []
+            for code in codes:
+                t = course.targets[code]
+                parts.append(f"**{code}** · {course.prompt(code, stage)}")
+                check = f"- **{code} · {t['focus']}** · {t['principle']}"
+                for ref in t["assignment_ids"]:
+                    reading = course.readings[ref]
+                    check += f"\n  - [{reading['title']}]({reading['url']}) · {reading['task']}"
+                if history:
+                    check += f"\n  - [{t['title']}]({t['url']})"
+                checks.append(check)
+            parts.append(
+                "<details><summary>Check the principles</summary>\n\n"
+                + "\n".join(checks)
+                + "\n\n</details>"
+            )
+    papers = course.papers(week)
+    if papers:
+        parts.append("### Optional papers · only revisit papers you read")
+        for paper, stage in papers:
+            parts.append(
+                f"**{stage.title()} · [{paper['title']}]({paper['url']})**  \n{paper[stage]}"
+            )
+            if paper["id"] == "P01":
+                parts.append(SCIDEF_TIMING)
+    if ideas := course.weeks[week].get("ideas"):
+        parts.append(
+            "### Optional directions\n\nOne can replace your weekly write-up. For a third "
+            "return, reconstruct the prediction and control from memory before checking "
+            "the sources. A private note is enough."
+        )
+        for idea in ideas:
+            detail = idea["evidence"] if "evidence" in idea else idea["location"]
+            parts.append(f"**{idea['title']}** · {idea['kind']} · {detail}")
+    return "\n\n".join(parts)
 
 
 def workbook(course: Course, week: str) -> bytes:
@@ -131,6 +189,7 @@ def workbook(course: Course, week: str) -> bytes:
                 id="alternative",
             )
         )
+    cells.append(md(review_notes(course, week), id="review"))
     nb = nbf.v4.new_notebook(cells=cells)
     nb.metadata.kernelspec = {"name": "python3", "language": "python", "display_name": "Python 3"}
     return nbf.writes(nb).encode("utf-8")
@@ -145,9 +204,10 @@ def notebook_pack(course: Course) -> bytes:
         "before running the comparison. Keep the table, edit one assumption, then run the "
         "replay cell. Write the strongest claim you would still defend.",
         "",
-        "These 60 small comparisons run offline on CPU. The extended studies and readings have "
-        "their own requirements. The ARENA reader also includes guided experiments, scheduled "
-        "reviews, questions and an oral exam.",
+        "Each notebook includes the scheduled review questions for its active week. "
+        "Use the final section across several days. Skip optional readings you did not choose. "
+        "The 60 small comparisons run offline on CPU. The extended studies and readings have "
+        "their own requirements. The ARENA reader includes the guides, derivations and oral exam.",
     ]
     checksums = []
     output = BytesIO()

@@ -3,6 +3,7 @@
 import ast
 import hashlib
 import inspect
+import re
 import zipfile
 from io import BytesIO
 from typing import Any
@@ -10,7 +11,7 @@ from typing import Any
 import nbformat
 import pytest
 
-from research_track.course import WEEKS, load, practice
+from research_track.course import STAGES, WEEKS, load, practice
 from research_track.labs.weekly import notebook_pack, workbook
 
 
@@ -35,6 +36,36 @@ def test_offline_pack_has_only_the_reader_exports_index_and_checksums(course):
             for name in [*names, "START-HERE.md"]
         )
         assert expected == archive.read("SHA256SUMS").decode()
+
+
+def test_offline_reviews_match_every_scheduled_return(course):
+    seen = []
+    for week in WEEKS:
+        notebook = nbformat.reads(workbook(course, week), as_version=4)
+        notes = next(cell.source for cell in notebook.cells if cell.id == "review")
+        questions = re.sub(r"<details>.*?</details>", "", notes, flags=re.DOTALL)
+        expected = []
+        for stage in STAGES:
+            for history in (True, False):
+                for code in course.returns(week, stage, history=history):
+                    expected.append(code)
+                    seen.append((stage, code))
+                    target = course.targets[code]
+                    assert f"**{code}** · {course.prompt(code, stage)}" in questions
+                    assert target["principle"] in notes
+                    assert target["principle"] not in questions
+        assert sorted(re.findall(r"^\*\*(\w+\d+)\*\* · ", notes, flags=re.MULTILINE)) == sorted(
+            expected
+        )
+        for p, stage in course.papers(week):
+            assert p[stage] in notes
+        for idea in course.weeks[week].get("ideas", []):
+            assert idea["title"] in notes
+            if "evidence" in idea:
+                assert idea["evidence"] in notes
+        if retry := course.statistics_retry(week):
+            assert retry in notes
+    assert len(set(seen)) == len(seen) == 732
 
 
 @pytest.mark.parametrize("week", WEEKS)
