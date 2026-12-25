@@ -4572,10 +4572,11 @@ if MAIN:
 # END HIDE
 
 if MAIN:
-    work_model = SparseMoETransformer(MoEConfig()).eval()
-    work_inputs = forced_inputs
-    work_output = work_model(work_inputs, capacity_factor=1.0, moe_token_mask=forced_mask).moe_outputs[0]
-    work = measured_compute_accounting(work_model, work_output, forced_mask)
+    work_model, work_streams = build_road_model(7, routing="learned", road="open")  # the count doesn't depend on training
+    work_inputs = work_streams.final_test_sequences[:, :-1]
+    work_mask = work_inputs.ge(REGIME_TOKEN_OFFSET) & work_inputs.lt(DATA_TOKEN_OFFSET)
+    work_output = work_model(work_inputs, capacity_factor=1.0, moe_token_mask=work_mask).moe_outputs[0]
+    work = measured_compute_accounting(work_model, work_output, work_mask)
     print(f"executed FFN slots, sparse vs dense: {work['sparse_executed_ffn_slots']:.0f} vs {work['dense_executed_ffn_slots']:.0f}; "
           f"router positions {work['router_evaluated_positions']:.0f}")
 
