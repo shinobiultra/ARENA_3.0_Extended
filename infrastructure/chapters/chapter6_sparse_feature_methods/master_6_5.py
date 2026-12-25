@@ -1328,7 +1328,13 @@ r'''
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-FILL_INDEP
+With independent features the SVD's two exclusive components come out at 0.94 and 0.04, almost as clean as the crosscoder's 0.00
+and 1.00. It had failed on the first toy because of the *data*: there the two exclusive amplitudes were correlated at -0.68, and an SVD's
+components have to be uncorrelated, so it stored "A up, B down" as one component with weight in both models. The crosscoder names the
+right owners either way, because it isn't forced to keep its latents uncorrelated.
+
+So the fair claim is narrower than "an SVD can't name owners": it can when features fire independently, and it can't tell you
+when they don't.
 </details>
 '''
 
@@ -1464,7 +1470,7 @@ if MAIN:
         ylabel="draws",
         title="One frozen readout, one latent, 200 same-size alternatives",
     )
-    ax.legend(frameon=False, fontsize=8)
+    ax.legend(frameon=False, fontsize=8, loc="upper right")
     fig.savefig(assets_dir / "toy_intervention.png", dpi=160, bbox_inches="tight")
     plt.show()
 
@@ -1484,7 +1490,14 @@ r'''
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-FILL_REMOVAL
+On the true activations the held-out high-difference examples have a mean behaviour difference of 2.14, and the
+crosscoder's reconstruction keeps 2.08 of it. Without the B-only latent it falls to -0.11: slightly negative, because what is left is
+model A's own feature, which the readout counts with a negative sign.
+
+The controls matter in two ways. On *average* a same-size random removal changes nothing (mean 2.07), and neither does an orthogonal
+one (2.09). A *single* one can change a lot, though: the middle 95% of the random draws runs from 0.76 to 3.41, and of the orthogonal
+draws from 1.16 to 3.22. In 24 dimensions a random direction overlaps the readout by chance. Had you drawn one random control you might have
+reported almost any number in that range. With 200 draws, you can say that none of this comes near the latent's -0.11.
 </details>
 
 > **Common bug:** low reconstruction error and a large SVD direction don't establish a model-specific mechanism. The
