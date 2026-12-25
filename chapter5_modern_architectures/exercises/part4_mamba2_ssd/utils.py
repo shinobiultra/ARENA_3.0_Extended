@@ -1,70 +1,258 @@
-"""All SSD, Mamba-2, control and parity methods are visible in the master.
+"""Plumbing for 5.4: the released checkpoint, Transformers' reference model and scan, a bootstrap, and the plots."""
 
-The one exception is a copy of the official reference that Part 1's parity check compares against: Listing 1 of the
-Mamba-2 paper, as `mamba_ssm/modules/ssd_minimal.py` in the official repository (mamba-ssm 2.3.2, Apache-2.0,
-Copyright (c) 2024, Albert Gu and Tri Dao), copied without changes so the check runs on a CPU without the optional
-`cuda-kernels` extra. When `mamba-ssm` is installed, the lesson uses the installed module instead.
-"""
+from __future__ import annotations
 
-import torch
-import torch.nn.functional as F
-from einops import rearrange, repeat
+from collections.abc import Sequence
+from pathlib import Path
 
+import matplotlib.pyplot as plt
+import torch as t
+import transformers
+from hf_mamba_cpu import route_cpu_mamba_ops_to_torch
 
-def segsum(x):
-    """More stable segment sum calculation."""
-    T = x.size(-1)
-    x = repeat(x, "... d -> ... d e", e=T)
-    mask = torch.tril(torch.ones(T, T, device=x.device, dtype=bool), diagonal=-1)
-    x = x.masked_fill(~mask, 0)
-    x_segsum = torch.cumsum(x, dim=-2)
-    mask = torch.tril(torch.ones(T, T, device=x.device, dtype=bool), diagonal=0)
-    x_segsum = x_segsum.masked_fill(~mask, -torch.inf)
-    return x_segsum
+MODEL_ID = "state-spaces/mamba2-130m"
+REVISION = "3a5aea0c25d0fb43cc360e2c2aac82c26e3eed49"
+LOG_CHANCE = -10.8  # log(1 / 50,288): the log-prob of a uniform guess over the vocabulary
+
+BLUE, RED, GREEN, GREY, ORANGE = "#2a6f97", "#d1495b", "#2a9d8f", "#8d99ae", "#e08e2b"
 
 
-def ssd_minimal_discrete(X, A, B, C, block_len, initial_states=None):
-    """
-    Arguments:
-        X: (batch, length, n_heads, d_head)
-        A: (batch, length, n_heads)
-        B: (batch, length, n_heads, d_state)
-        C: (batch, length, n_heads, d_state)
-    Return:
-        Y: (batch, length, n_heads, d_head)
-    """
-    assert X.dtype == A.dtype == B.dtype == C.dtype
-    assert X.shape[1] % block_len == 0
+# ---------------------------------------------------------------- the released model
 
-    # Rearrange into blocks/chunks
-    X, A, B, C = [rearrange(x, "b (c l) ... -> b c l ...", l=block_len) for x in (X, A, B, C)]
 
-    A = rearrange(A, "b c l h -> b h c l")
-    A_cumsum = torch.cumsum(A, dim=-1)
+def load_released_state_dict() -> dict[str, t.Tensor]:
+    """The 219 tensors of mamba2-130m in float32 (about 0.5 GB, downloaded once)."""
+    from huggingface_hub import snapshot_download
 
-    # 1. Compute the output for each intra-chunk (diagonal blocks)
-    L = torch.exp(segsum(A))
-    Y_diag  = torch.einsum("bclhn,bcshn,bhcls,bcshp->bclhp", C, B, L, X)
+    folder = snapshot_download(MODEL_ID, revision=REVISION, allow_patterns=["config.json", "pytorch_model.bin"])
+    released = t.load(Path(folder) / "pytorch_model.bin", map_location="cpu", weights_only=True, mmap=True)
+    # The only name that differs from Transformers' (and our) modules is the embedding.
+    return {name.replace("backbone.embedding.", "backbone.embeddings."): value.float() for name, value in released.items()}
 
-    # 2. Compute the state for each intra-chunk
-    # (right term of low-rank factorization of off-diagonal blocks; B terms)
-    decay_states = torch.exp((A_cumsum[:, :, :, -1:] - A_cumsum))
-    states = torch.einsum("bclhn,bhcl,bclhp->bchpn", B, decay_states, X)
 
-    # 3. Compute the inter-chunk SSM recurrence; produces correct SSM states at chunk boundaries
-    # (middle term of factorization of off-diag blocks; A terms)
-    if initial_states is None:
-        initial_states = torch.zeros_like(states[:, :1])
-    states = torch.cat([initial_states, states], dim=1)
-    decay_chunk = torch.exp(segsum(F.pad(A_cumsum[:, :, :, -1], (1, 0))))
-    new_states = torch.einsum("bhzc,bchpn->bzhpn", decay_chunk, states)
-    states, final_state = new_states[:, :-1], new_states[:, -1]
+def load_reference_model() -> t.nn.Module:
+    """Transformers' own Mamba-2 with the released weights, on the CPU, ready for inference."""
+    transformers.logging.set_verbosity_error()
+    route_cpu_mamba_ops_to_torch()  # CPU tensors must not reach the CUDA-only kernels
+    config = transformers.Mamba2Config(
+        vocab_size=50288, hidden_size=768, num_hidden_layers=24, expand=2, num_heads=24, head_dim=64, state_size=128,
+        n_groups=1, conv_kernel=4, chunk_size=32, tie_word_embeddings=True, residual_in_fp32=True, use_bias=False,
+        use_conv_bias=True,
+    )
+    with t.device("meta"):
+        model = transformers.Mamba2ForCausalLM(config)
+    model.load_state_dict(load_released_state_dict(), strict=True, assign=True)
+    return model.requires_grad_(False).eval()
 
-    # 4. Compute state -> output conversion per chunk
-    # (left term of low-rank factorization of off-diagonal blocks; C terms)
-    state_decay_out = torch.exp(A_cumsum)
-    Y_off = torch.einsum('bclhn,bchpn,bhcl->bclhp', C, states, state_decay_out)
 
-    # Add output of intra-chunk and inter-chunk terms (diagonal and off-diagonal blocks)
-    Y = rearrange(Y_diag+Y_off, "b c l h p -> b (c l) h p")
-    return Y, final_state
+def reference_scan(
+    X: t.Tensor, log_decay: t.Tensor, B: t.Tensor, C: t.Tensor, chunk_size: int
+) -> tuple[t.Tensor, t.Tensor]:
+    """Transformers' scan on our arguments: (outputs [batch, seq, heads, head_dim], final state [batch, heads, head_dim, state])."""
+    from transformers.models.mamba2.modeling_mamba2 import mamba2_chunk_scan
+
+    transformers.logging.set_verbosity_error()
+    route_cpu_mamba_ops_to_torch()
+    dt = -log_decay.float()  # Transformers multiplies X and A by dt itself, so divide X by it and pass A = -1
+    outputs, state = mamba2_chunk_scan(
+        X.float() / dt[..., None], dt, -t.ones(X.shape[2]), B.float()[:, :, None], C.float()[:, :, None],
+        chunk_size=chunk_size, return_final_states=True,
+    )
+    return outputs, state
+
+
+# ---------------------------------------------------------------- statistics
+
+
+def bootstrap_interval(values: t.Tensor, n_resamples: int = 2000, seed: int = 0) -> tuple[float, float, float]:
+    """Mean of `values` (one number per sequence) with a 95% bootstrap interval over sequences."""
+    generator = t.Generator().manual_seed(seed)
+    picks = t.randint(len(values), (n_resamples, len(values)), generator=generator)
+    means = values.double()[picks].mean(dim=1)
+    low, high = t.quantile(means, t.tensor([0.025, 0.975], dtype=t.float64)).tolist()
+    return float(values.mean()), low, high
+
+
+# ---------------------------------------------------------------- plots
+
+
+def _tidy(axis: plt.Axes) -> None:
+    axis.spines[["top", "right"]].set_visible(False)
+
+
+def plot_copying(curves: dict[str, t.Tensor], period: int) -> None:
+    """Log-prob of every token of ONE sequence per condition: the raw data, no averaging."""
+    figure, axis = plt.subplots(figsize=(10, 4))
+    for (name, values), color in zip(curves.items(), (BLUE, ORANGE)):
+        axis.plot(range(1, len(values) + 1), values, "o-", ms=3.5, lw=1.2, color=color, label=name)
+    axis.axvline(period - 0.5, color="black", ls=":", lw=1)
+    axis.axhline(LOG_CHANCE, color=GREY, ls="--", lw=1, label="uniform guess")
+    axis.set(xlabel="position of the token being predicted", ylabel="log-prob of the actual token",
+             title=f"mamba2-130m on one random sequence (dotted line: position {period})")
+    axis.legend(frameon=False)
+    _tidy(axis)
+    plt.tight_layout()
+    plt.show()
+
+
+def plot_pokes(pokes: dict[int, dict[str, t.Tensor]], source: int) -> None:
+    """Size of the change at every position after one position's input to one layer is erased."""
+    figure, axes = plt.subplots(len(pokes), 1, figsize=(10, 2.7 * len(pokes)), sharex=True, squeeze=False)
+    for axis, (layer, curves) in zip(axes[:, 0], pokes.items()):
+        for (name, values), color in zip(curves.items(), (BLUE, ORANGE)):
+            axis.plot(values, "o-", ms=3.5, lw=1.2, color=color, label=name)
+        axis.axvline(source, color="black", ls=":", lw=1)
+        axis.set(ylabel="change / usual size", title=f"layer {layer}: position {source} erased (dotted line)")
+        axis.legend(frameon=False)
+        _tidy(axis)
+    axes[-1, 0].set_xlabel("position in the sequence")
+    plt.tight_layout()
+    plt.show()
+
+
+def plot_chunk_times(chunk_sizes: Sequence[int], chunked_ms: Sequence[float], recurrent_ms: float, matrix_ms: float) -> None:
+    """Wall time of the chunked schedule against chunk size, with the two pure schedules as reference lines."""
+    figure, axis = plt.subplots(figsize=(8, 4))
+    axis.plot(chunk_sizes, chunked_ms, "o-", color=GREEN, label="chunked")
+    axis.axhline(recurrent_ms, color=RED, ls="--", label="recurrence, one token at a time")
+    axis.axhline(matrix_ms, color=BLUE, ls=":", lw=2, label="full matrix")
+    axis.set_xscale("log", base=2)
+    axis.set_yscale("log")
+    axis.set_xticks(chunk_sizes, [str(size) for size in chunk_sizes])
+    axis.set(xlabel=f"chunk size (sequence length {chunk_sizes[-1]})", ylabel="milliseconds (median of 3)",
+             title="One operator, three schedules: time on this CPU")
+    axis.legend(frameon=False)
+    _tidy(axis)
+    plt.tight_layout()
+    plt.show()
+
+
+def show_matrix(axis: plt.Axes, matrix: t.Tensor, title: str, vmax: float | None = None):
+    """One |M| heatmap: rows are the reading position, columns the written position."""
+    values = matrix.abs()
+    image = axis.imshow(values, cmap="magma", vmin=0, vmax=vmax or float(values.quantile(0.995)))
+    axis.set(title=title, xlabel="written position s", ylabel="reading position t")
+    return image
+
+
+def plot_matrices(panels: dict[str, t.Tensor]) -> None:
+    """A row of |M| heatmaps, each on its own color scale (rows of an SSD matrix don't sum to 1)."""
+    figure, axes = plt.subplots(1, len(panels), figsize=(4.4 * len(panels), 4.4), squeeze=False)
+    for axis, (title, matrix) in zip(axes[0], panels.items()):
+        show_matrix(axis, matrix, title)
+    plt.tight_layout()
+    plt.show()
+
+
+def plot_offset_scores(panels: dict[str, t.Tensor], offsets: dict[str, Sequence[int]]) -> None:
+    """Heatmaps of layer (row) against how far back the diagonal lies (column)."""
+    figure, axes = plt.subplots(1, len(panels), figsize=(4.3 * len(panels), 6), squeeze=False, sharey=True)
+    for axis, (title, scores) in zip(axes[0], panels.items()):
+        image = axis.imshow(scores, cmap="RdBu_r", vmin=-5, vmax=5, aspect="auto")
+        axis.set_xticks(range(scores.shape[1]), offsets[title])
+        axis.set_yticks(range(scores.shape[0]))
+        axis.set(title=title, xlabel="tokens back")
+    axes[0, 0].set_ylabel("layer")
+    figure.colorbar(image, ax=axes[0].tolist(), label="score (standard deviations)", shrink=0.7)
+    plt.show()
+
+
+def draw_impulse(axis: plt.Axes, curves: dict[str, t.Tensor], source: int, title: str) -> None:
+    """Signed response to one nudge: the prediction, the measurement, and the measurement with the state erased."""
+    axis.axhline(0, color=GREY, lw=0.8)
+    axis.plot(curves["predicted"], "-", color=BLUE, lw=1.6, label="predicted: column s of M")
+    axis.plot(curves["measured"], "o", color="black", ms=3.5, label="measured")
+    axis.plot(curves["cut"], "x", color=RED, ms=4.5, label="measured, state erased at the join")
+    axis.axvline(source, color="black", ls=":", lw=1)
+    axis.set(title=title, xlabel="reading position t", ylabel="response per unit written")
+    axis.legend(frameon=False, fontsize=8)
+    _tidy(axis)
+
+
+def plot_impulse(curves: dict[str, t.Tensor], source: int, title: str) -> None:
+    figure, axis = plt.subplots(figsize=(10, 4))
+    draw_impulse(axis, curves, source, title)
+    plt.tight_layout()
+    plt.show()
+
+
+def plot_knockouts(damage: dict[str, list[tuple[float, float, float]]], scores: t.Tensor) -> None:
+    """Per layer: the detector's score (top) and the change in the copy score after each edit, with 95% intervals (bottom)."""
+    figure, (top, bottom) = plt.subplots(2, 1, figsize=(10, 6), sharex=True, height_ratios=(1, 2))
+    layers = range(len(scores))
+    top.bar(layers, scores, color=GREY)
+    top.set(ylabel="diagonal score", title="Which layers have the diagonal, and which layers' diagonal is used")
+    for (name, rows), color, shift in zip(damage.items(), (RED, GREEN), (-0.2, 0.2)):
+        mean, low, high = t.tensor(rows).T
+        places = [layer + shift for layer in layers]
+        bottom.bar(places, mean, width=0.4, color=color, label=name)
+        bottom.vlines(places, low, high, color="black", lw=1)
+    bottom.axhline(0, color="black", lw=0.8)
+    bottom.set_xticks(layers)
+    bottom.set(xlabel="layer edited", ylabel="change in mean log-prob\nof the second copy")
+    bottom.legend(frameon=False)
+    for axis in (top, bottom):
+        _tidy(axis)
+    plt.tight_layout()
+    plt.show()
+
+
+def plot_signature(
+    matrix: t.Tensor, curves: dict[str, t.Tensor], source: int, bars: dict[str, dict[str, tuple[float, float, float]]],
+    titles: tuple[str, str, str],
+) -> None:
+    """The lesson's result: one head's matrix, one write followed through it, and what the model says after each edit."""
+    figure, axes = plt.subplots(1, 3, figsize=(18, 5), width_ratios=(1, 1.35, 1.35))
+    show_matrix(axes[0], matrix, titles[0])
+    draw_impulse(axes[1], curves, source, titles[1])
+    names = list(bars)
+    for index, (step, color) in enumerate(zip(next(iter(bars.values())), (BLUE, ORANGE))):
+        stats = t.tensor([bars[name][step] for name in names])
+        places = [i + 0.38 * index - 0.19 for i in range(len(names))]
+        axes[2].bar(places, stats[:, 0], width=0.36, color=color, label=step)
+        axes[2].vlines(places, stats[:, 1], stats[:, 2], color="black", lw=1)
+    axes[2].axhline(LOG_CHANCE, color=GREY, ls="--", lw=1, label="uniform guess")
+    axes[2].set_xticks(range(len(names)), names)
+    axes[2].set(ylabel="mean log-prob in the second copy (0 = certain)", title=titles[2])
+    axes[2].legend(frameon=False, fontsize=8, loc="lower left")
+    _tidy(axes[2])
+    plt.tight_layout()
+    plt.show()
+
+
+def plot_gaps(
+    gaps: Sequence[int], by_filler: dict[str, list[tuple[float, float, float]]],
+    cells: dict[str, tuple[float, float, float]], gap: int,
+) -> None:
+    """Left: copy score against the gap, per filler. Right: the four versions of the longest random gap."""
+    figure, (left, right) = plt.subplots(1, 2, figsize=(13, 4.6))
+    for (name, rows), color in zip(by_filler.items(), (RED, BLUE)):
+        mean, low, high = t.tensor(rows).T
+        left.plot(range(len(gaps)), mean, "o-", color=color, label=name)
+        left.fill_between(range(len(gaps)), low, high, color=color, alpha=0.18)
+    left.set_xticks(range(len(gaps)), [str(size) for size in gaps])
+    left.set(xlabel="tokens between the two copies", ylabel="mean log-prob in the second copy", title="Same distance, different filler")
+    left.legend(frameon=False)
+    stats = t.tensor(list(cells.values()))
+    right.bar(range(len(cells)), stats[:, 0], color=[RED, ORANGE, GREEN, BLUE], width=0.6)
+    right.vlines(range(len(cells)), stats[:, 1], stats[:, 2], color="black", lw=1)
+    right.set_xticks(range(len(cells)), list(cells))
+    right.set(ylabel="mean log-prob in the second copy", title=f"{gap} random tokens in the gap, four versions of the state")
+    for axis in (left, right):
+        _tidy(axis)
+    plt.tight_layout()
+    plt.show()
+
+
+def plot_quiz_runs(groups: dict[str, dict[str, float]]) -> None:
+    """One panel per quiz question: the numbers its answer was read from."""
+    figure, axes = plt.subplots(1, len(groups), figsize=(4.2 * len(groups), 4))
+    for axis, (title, values) in zip(axes, groups.items()):
+        axis.bar(range(len(values)), list(values.values()), color=GREEN, width=0.6)
+        axis.set_xticks(range(len(values)), list(values), fontsize=8)
+        axis.set_title(title, fontsize=10)
+        axis.axhline(0, color="black", lw=0.8)
+        _tidy(axis)
+    axes[0].set_ylabel("fraction / mean log-prob")
+    plt.tight_layout()
+    plt.show()
