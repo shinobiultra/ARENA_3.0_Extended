@@ -6,6 +6,10 @@ A model sees 6 and 15 and chooses 6. A badge points to the first number. The mod
 
 Want to implement the control yourself? [Write the comparison](blocks/README.md) offers one short coding exercise per block, with a check and a worked solution. Try [W48](http://127.0.0.1:18505/?week=W48&guide=exercise) to distinguish a fixed answer letter from a fixed object on six real model responses.
 
+The [skills and paper finder](http://127.0.0.1:18505/?week=W01&guide=mastery) connects each reading to its weekly exercises. Try the [block checks](guides/skills.md) from memory. Each notebook has a starting question and a second case that changes an assumption. If the second case surprises you, take the disagreement to the linked paper.
+
+For a harder comparison, substitute one of the [six Anthropic](guides/anthropic_practicum.md), [seven Goodfire](guides/goodfire_practicum.md) or [four course exercises](guides/course_cases.md). At W36, for example, compare amplifying a model difference with tracing it back to individual training records. Use the same weekly write-up.
+
 ## Start locally
 
 Use the [study environment](../docs/mastery/install_study.md) and run this from the repository root.

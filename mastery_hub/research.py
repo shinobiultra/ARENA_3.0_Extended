@@ -21,10 +21,20 @@ from research_track.course import (
     practice,
 )
 from research_track.labs.weekly import calculation, notebook_pack, workbook
+from research_track.transfer import (
+    PRACTICUMS,
+    cases,
+    checks,
+    opportunities,
+    reading_index,
+    source_prompt,
+)
 
 # The URL chooses a key. Only checked-in course materials can supply a file.
 GUIDES = {
     "start": "guides/README.md",
+    "mastery": "guides/skills.md",
+    **{key: source for key, (_, source) in PRACTICUMS.items()},
     "math": "guides/math.md",
     "studio": "guides/math_studio.md",
     "history": "guides/lineage.md",
@@ -72,6 +82,8 @@ CHECKPOINTS = {
     "W48": "latentlens",
 }
 MATH_STUDIOS = {
+    "eigengap": ("Did the direction move or did the plane move?", ("W18",), ("M11",)),
+    "sketch": ("Can a nearly distance-preserving sketch change the word?", ("W47",), ("M23",)),
     "ridge": ("Ridge and weak signals", ("W13", "W15"), ("M06",)),
     "edits": ("Constrained edits", ("W23", "W25"), ("M16",)),
     "causal": ("Paired effects and mediation", ("W05", "W22"), ("M13", "M14")),
@@ -170,6 +182,7 @@ def weekly_nav(course: Course, week: str) -> None:
             nav(link(f"{first}–{5 * i + 5:02} · {unit}", week=first))
         st.subheader("Study aids")
         for guide, label in (
+            ("mastery", "Skills and paper finder"),
             ("math", "Math"),
             ("studio", "Math workshop"),
             ("labs", "Five Experiments"),
@@ -206,6 +219,9 @@ def resolve_link(url: str, document: Path, week: str) -> str | None:
         if name in GUIDE_KEYS:
             key = GUIDE_KEYS[name]
             params = {"week": week, "guide": key}
+            if key in PRACTICUMS and parts.fragment.upper() in cases(key):
+                params.update(week=parts.fragment.upper(), focus=parts.fragment.lower())
+                return "?" + urlencode(params)
             if parts.fragment and (
                 key == "studio" or (key == "math" and document.name == "math_studio.md")
             ):
@@ -238,6 +254,32 @@ def exercise_guide(week: str) -> Path | None:
     return block_guide(week)
 
 
+def paper_finder(course: Course) -> None:
+    st.subheader("Find the week that uses a source")
+    tracks = sorted({row["track"] for row in course.readings.values()})
+    topic = st.selectbox("Reading track", ["All tracks", *tracks])
+    query = st.text_input("Search by title, topic or reading ID").strip().casefold()
+    placements = reading_index(course)
+    matches = [
+        key
+        for key, row in course.readings.items()
+        if (topic == "All tracks" or topic == row["track"])
+        and query in f"{key} {row['title']} {row['topic']}".casefold()
+    ]
+    if not matches:
+        st.info("No readings match. Try a shorter title or choose All tracks.")
+        return
+    st.caption(f"{len(matches)} of {len(course.readings)} assignments")
+
+    def label(key: str) -> str:
+        return f"{key} · {course.readings[key]['title']}"
+
+    key = st.selectbox("Reading", matches, format_func=label)
+    paper = course.readings[key]
+    st.markdown(f"**{paper['mode']} · [{paper['title']}]({paper['url']})**\n\n{paper['task']}")
+    nav(*(link(f"{w} · {course.weeks[w]['name']}", week=w) for w in placements[key]))
+
+
 def render_guide(week: str, name: str, course: Course, *, focus: str | None = None) -> None:
     if name == "exercise":
         doc = exercise_guide(week)
@@ -249,6 +291,7 @@ def render_guide(week: str, name: str, course: Course, *, focus: str | None = No
     nav(link(f"← Back to {week}", week=week), link("Study Route"))
     if name == "courses":
         st.title("Try a method in a research week")
+        nav(link("Four more worked comparisons", week=week, guide="course_cases"))
         st.markdown(
             "Choose one comparison to replace part of the week's experiment. "
             "Keep the same write-up. These original ARENA exercises adapt a teaching "
@@ -298,6 +341,19 @@ def render_guide(week: str, name: str, course: Course, *, focus: str | None = No
                 st.markdown(part.strip())
 
     text = doc.read_text(encoding="utf-8")
+    if name == "mastery":
+        paper_finder(course)
+    if name in PRACTICUMS:
+        if focus == week.lower() and week in cases(name):
+            title, exercise = cases(name)[week]
+            nav(link("All exercises in this guide", week=week, guide=name))
+            st.caption(
+                "Use this invented example in place of one comparison. Keep the same write-up."
+            )
+            text = f"## {week} · {title}\n\n{exercise}"
+        else:
+            for target, (title, _) in cases(name).items():
+                nav(link(f"{target} · {title}", week=target, guide=name, focus=target.lower()))
     if name == "exercise":
         block = block_for(week)
         st.caption(f"Edit solve in research_track/blocks/{block}/exercise.py in your checkout.")
@@ -414,6 +470,8 @@ def readings(course: Course, week: str) -> None:
     guide = GUIDE_KEYS[f"guides/{row['guide']}"]
     st.subheader("Take it further")
     st.markdown(row["investigation"])
+    for key, title, _ in opportunities(week):
+        nav(link(title, week=week, guide=key, focus=week.lower()))
     if week in EXERCISES:
         nav(link("Write the comparison · " + EXERCISES[week], week=week, guide="exercise"))
     if block_guide(week):
@@ -583,6 +641,10 @@ def render(query) -> None:
     st.caption(f"ARENA   /   Research practice   /   {course.units[block_for(week)]}")
     st.title(row["name"])
     next_links(week)
+    check = checks()[week]
+    st.markdown(f"**Before you run it** · {check['prerequisite']}")
+    with st.expander("Check your starting point"):
+        st.markdown(check["recall"])
     with st.container(border=True):
         comparison(course, week)
     if week in CHECKPOINTS:
@@ -599,6 +661,10 @@ def render(query) -> None:
 
         recorded_vision(week)
     readings(course, week)
+    st.subheader("Try a new case")
+    st.markdown(source_prompt(course, week))
+    with st.expander("Work through the new case"):
+        st.markdown(check["answer"])
     alternative(course, week)
     extras(course, week)
     review(course, week)

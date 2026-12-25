@@ -24,7 +24,7 @@
     "title": "How far can you trust the tangent?",
     "task": "A toy logit margin starts at −0.40. A symmetric nudge gives a local slope of +2 logits per unit of activation displacement. A forward check at displacement 0.05 gives −0.2925. Sketch the tangent with an error limit of 0.10 logits. If error grows quadratically with displacement, which of 0.10, 0.20 and 0.40 first fails?",
     "check": "The tangent predicts −0.30, −0.20, 0 and +0.40. The first error is 0.0075. Doubling the displacement quadruples it, giving errors of 0.03, 0.12 and 0.48. The first failure is at 0.20, where the tangent predicts a tie and the toy forward margin is +0.12.",
-    "keep": "In W27 the badge model’s local map has absolute RMS residual error 0.00000174 at length 0.001 and 0.351 at length 2. Keep the displacement next to the error."
+    "keep": "In W27 the badge model’s local map has absolute RMS residual error 0.00000174 at length 0.001 and 0.351 at length 2. Keep the displacement next to the error. After recording your prediction, reproduce the measurement from the course checkout with `python -m research_track.blocks.B06.experiment --week W27`."
   },
   {
     "course": "Neuromatch Computational Neuroscience",

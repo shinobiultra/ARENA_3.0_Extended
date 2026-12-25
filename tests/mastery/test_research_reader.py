@@ -239,3 +239,37 @@ def test_recorded_cue_controls_reveal_matched_orders_only():
     text = body(at.toggle[1].set_value(True).run())
     assert "| square | B → B | triangle |" in text
     assert "| triangle | A → A | triangle |" in text
+
+
+@pytest.mark.parametrize(
+    ("name", "target"),
+    [(key, week) for key in research.PRACTICUMS for week in research.cases(key)],
+)
+def test_practicum_links_open_only_their_own_case(name, target):
+    guide = ROOT / research.GUIDES[name]
+    href = f"?week={target}&guide={name}&focus={target.lower()}"
+    assert research.resolve_link(f"#{target.lower()}", guide, "W01") == href
+    assert href.replace("&", "&amp;") in body(app(week=target))
+    reader = app(week=target, guide=name, focus=target.lower())
+    title, _ = research.cases(name)[target]
+    text = body(reader)
+    assert title in text and "All exercises in this guide" in text
+    assert all(f"## {w} · " not in text for w in WEEKS if w != target)
+    assert len(reader.expander) == 1
+    assert "<details>" not in text and "<summary>" not in text
+
+
+def test_finder_and_weekly_reveals():
+    at = app(week="W36", guide="mastery")
+    assert len(at.expander) == 12
+    at.text_input[0].set_value("does-not-exist").run()
+    assert at.info and not at.exception
+    at.text_input[0].set_value("LatentLens interactive viewer").run()
+    assert "LatentLens interactive viewer" in body(at)
+    assert 'href="?week=W01"' in body(at)
+    at = app(week="W36")
+    check = research.checks()["W36"]
+    assert check["prerequisite"] in body(at) and check["task"] in body(at)
+    answers = {e.label: [m.value for m in e.markdown] for e in at.expander}
+    assert check["recall"] in answers["Check your starting point"]
+    assert check["answer"] in answers["Work through the new case"]
