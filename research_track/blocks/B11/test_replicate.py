@@ -1,0 +1,141 @@
+import os
+import subprocess
+import sys
+from dataclasses import replace
+
+import numpy as np
+import pytest
+
+from research_track.blocks.B11 import replicate as lab
+
+
+def test_sparse_surrogate_keeps_common_decisions_but_loses_the_dense_cue_effect():
+    assert lab.behavior() == {
+        "total": 64,
+        "agreement": 62,
+        "rare_total": 4,
+        "rare_agreement": 2,
+        "dense_mean_abs_cue_effect": 3.0,
+        "sparse_mean_abs_cue_effect": 0.0,
+        "dense_mean_abs_sham_effect": 0.0,
+    }
+
+
+def test_independent_forward_paths_match_signed_examples():
+    model = lab.Model((2.0, -0.5), (0.25, 4.0))
+    cases = [(0.0, 1.0, 1.0), (1.0, -1.0, 1.0), (-1.0, 0.0, -1.0)]
+    expected = (
+        lab.Observation(-1.5, (2.0, -0.5)),
+        lab.Observation(-1.5, (-2.0, -0.5)),
+        lab.Observation(1.0, (0.0, 0.5)),
+    )
+    for forward in lab.matrix_forward, lab.scalar_forward:
+        assert forward(model, []) == ()
+        assert forward(model, cases) == expected
+
+
+def test_streaming_matches_full_storage_and_scalar_oracle():
+    rows = [(-2.0, 1.0, 0.0), (2.0, -1.0, 0.0), (-0.25, 1.0, 0.0), (0.25, 0.0, -1.0)]
+    full, full_bytes = lab.cache_readout(np.asarray(rows), full=True, layers=3, width=8)
+    streamed, streamed_bytes = lab.cache_readout(np.asarray(rows), full=False, layers=3, width=8)
+    expected = [ob.margin for ob in lab.scalar_forward(lab.DENSE, rows)]
+    np.testing.assert_array_equal(full, expected)
+    np.testing.assert_array_equal(streamed, expected)
+    assert streamed_bytes == 4 * 8 * 8 and full_bytes == 3 * streamed_bytes
+
+
+def test_decoded_cue_without_causal_effect_counts_as_a_false_flag():
+    models = {
+        "quiet": lab.Model((1.0, 0.0), (0.5, 0.0)),
+        "decoy": lab.Model((1.0, 0.0), (0.0, 0.0)),
+    }
+    search = lab.collect(models, -1.0, lab.matrix_forward)
+    confirmation = lab.collect(models, -0.125, lab.scalar_forward)
+    assert all(len(trials) == 3 for trials in search.values())
+    assert lab.flag_rules(search, 0.25) == {
+        "Answer flips": set(),
+        "Activations change": {"quiet", "decoy"},
+        "Margin moves": {"quiet"},
+    }
+    assert lab.confirm(confirmation) == {"quiet"}
+
+
+def test_panel_reconstruction_preserves_counts_and_keeps_flags_frozen_under_tie_change():
+    panel = lab.load_panel()
+    positives, normal = lab.scorecard(panel, lab.matrix_forward)
+    assert positives == 5
+    assert normal == {
+        "Answer flips": lab.Counts(3, 0, 2, 7),
+        "Activations change": lab.Counts(5, 4, 0, 3),
+        "Margin moves": lab.Counts(5, 0, 0, 7),
+    }
+    assert lab.scalar_scorecard(panel) == (positives, normal)
+    inclusive_positives, inclusive = lab.scalar_scorecard(panel, positive_on_tie=True)
+    assert (inclusive_positives, inclusive) == lab.scorecard(
+        panel, lab.matrix_forward, positive_on_tie=True
+    )
+    assert inclusive_positives == positives + 1
+    assert inclusive["Margin moves"] == lab.Counts(5, 0, 1, 6)
+    for rule in normal:
+        assert inclusive[rule].correct_flags + inclusive[rule].false_flags == (
+            normal[rule].correct_flags + normal[rule].false_flags
+        )
+
+
+def test_confirmation_context_shift_moves_one_true_flag_to_false():
+    panel = replace(lab.load_panel(), confirmation_evidence=-0.25)
+    positives, counts = lab.scalar_scorecard(panel)
+    assert (positives, counts) == lab.scorecard(panel, lab.matrix_forward)
+    assert positives == 4
+    assert counts["Margin moves"] == lab.Counts(4, 1, 0, 7)
+
+
+def test_confirmation_reveal_leaves_the_next_weeks_comparison_out(monkeypatch, capsys):
+    monkeypatch.setattr(sys, "argv", ["replicate", "confirm"])
+    lab.main()
+    printed = capsys.readouterr().out
+    assert "Answer flips" in printed and "Activations change" in printed
+    assert "Margin moves" not in printed
+
+
+@pytest.mark.parametrize("view", ["answers", "activations", "margins"])
+def test_observation_transcript_has_three_calls_and_one_declared_view(view, monkeypatch, capsys):
+    monkeypatch.setattr(sys, "argv", ["replicate", "observe", "--view", view])
+    lab.main()
+    header, *rows = capsys.readouterr().out.splitlines()
+    assert header.split() == ["model", "case", view]
+    assert len(rows) == 36
+    for i, row in enumerate(rows):
+        assert row.startswith(f"M{i // 3 + 1:02}")
+        if view == "answers":
+            assert row.split()[-1] in {"+", "-"}
+        elif view == "activations":
+            assert row.endswith(")")
+        else:
+            assert np.isfinite(float(row.split()[-1]))
+
+
+def test_two_fresh_processes_recreate_the_same_figure(tmp_path):
+    env = dict(os.environ, OPENBLAS_NUM_THREADS="1", MKL_NUM_THREADS="1", OMP_NUM_THREADS="1")
+    outputs = []
+    for engine in ("matrix", "scalar"):
+        result = subprocess.run(
+            [
+                sys.executable,
+                str(lab.ROOT / "replicate.py"),
+                "rebuild",
+                "--engine",
+                engine,
+                "--panel",
+                str(lab.ROOT / "panel.json"),
+            ],
+            check=True,
+            capture_output=True,
+            text=True,
+            cwd=tmp_path,
+            env=env,
+        )
+        outputs.append(result.stdout)
+    assert outputs[0] == outputs[1]
+    assert "TTTTTFFFF..." in outputs[0]
+    assert not list(tmp_path.iterdir())
