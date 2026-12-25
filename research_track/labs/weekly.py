@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import ast
+import hashlib
 import inspect
+import zipfile
 from functools import lru_cache
+from io import BytesIO
 
 import nbformat as nbf
 
-from research_track.course import WEEKS, Course, practice
+from research_track.course import WEEKS, Course, block_for, practice
 
 
 @lru_cache(maxsize=len(WEEKS))
@@ -120,3 +123,42 @@ def workbook(course: Course, week: str) -> bytes:
     nb = nbf.v4.new_notebook(cells=cells)
     nb.metadata.kernelspec = {"name": "python3", "language": "python", "display_name": "Python 3"}
     return nbf.writes(nb).encode("utf-8")
+
+
+def notebook_pack(course: Course) -> bytes:
+    """Create one reproducible offline pack from the same functions as the reader."""
+    index = [
+        "# ARENA research practice",
+        "",
+        "Open a notebook in Jupyter with Python and NumPy. Predict which quantity will change "
+        "before running the comparison. Keep the table, edit one assumption, then run the "
+        "replay cell. Write the strongest claim you would still defend.",
+        "",
+        "These 60 small comparisons run offline on CPU. The extended studies and readings have "
+        "their own requirements. The ARENA reader also includes guided experiments, scheduled "
+        "reviews, questions and an oral exam.",
+    ]
+    checksums = []
+    output = BytesIO()
+    with zipfile.ZipFile(output, "w") as archive:
+
+        def add(name: str, data: bytes) -> None:
+            # ZipInfo's fixed timestamp keeps otherwise identical exports byte-identical.
+            entry = zipfile.ZipInfo(name)
+            entry.create_system = 3
+            entry.external_attr = 0o100644 << 16
+            archive.writestr(entry, data, compress_type=zipfile.ZIP_DEFLATED)
+            checksums.append(f"{hashlib.sha256(data).hexdigest()}  {name}\n")
+
+        last_block = None
+        for week in WEEKS:
+            block = block_for(week)
+            if block != last_block:
+                index.extend(["", f"## {block} · {course.units[block]}", ""])
+                last_block = block
+            name = f"ARENA-{week}.ipynb"
+            index.append(f"- [{week} · {course.weeks[week]['name']}]({name})")
+            add(name, workbook(course, week))
+        add("START-HERE.md", ("\n".join(index) + "\n").encode())
+        add("SHA256SUMS", "".join(checksums).encode())
+    return output.getvalue()

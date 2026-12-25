@@ -1,19 +1,40 @@
 """Run the notebook downloads as standalone Python, including the small helper functions."""
 
 import ast
+import hashlib
 import inspect
+import zipfile
+from io import BytesIO
 from typing import Any
 
 import nbformat
 import pytest
 
 from research_track.course import WEEKS, load, practice
-from research_track.labs.weekly import workbook
+from research_track.labs.weekly import notebook_pack, workbook
 
 
 @pytest.fixture(scope="module")
 def course():
     return load()
+
+
+def test_offline_pack_has_only_the_reader_exports_index_and_checksums(course):
+    data = notebook_pack(course)
+    assert data == notebook_pack(load())
+    with zipfile.ZipFile(BytesIO(data)) as archive:
+        names = [f"ARENA-{week}.ipynb" for week in WEEKS]
+        assert archive.namelist() == [*names, "START-HERE.md", "SHA256SUMS"]
+        assert archive.testzip() is None
+        index = archive.read("START-HERE.md").decode()
+        for week, name in zip(WEEKS, names, strict=True):
+            assert f"]({name})" in index
+            assert archive.read(name) == workbook(course, week)
+        expected = "".join(
+            f"{hashlib.sha256(archive.read(name)).hexdigest()}  {name}\n"
+            for name in [*names, "START-HERE.md"]
+        )
+        assert expected == archive.read("SHA256SUMS").decode()
 
 
 @pytest.mark.parametrize("week", WEEKS)
