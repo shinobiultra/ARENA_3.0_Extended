@@ -1989,7 +1989,9 @@ $$\beta_i(y) = \frac{\sum_n z_{n,i}\, \langle y_n, d_i \rangle}{\sum_n z_{n,i}^2
 The base activation splits into three parts: what latent $i$ itself writes into the base model, what all the *other*
 latents write, and what the crosscoder misses:
 
-$$a^{\text{base}}_n = \underbrace{z_{n,i}\, d^{\text{base}}_i}_{\text{own}} + \underbrace{\big(\hat a^{\text{base}}_n - z_{n,i}\, d^{\text{base}}_i\big)}_{\text{others}} + \underbrace{\big(a^{\text{base}}_n - \hat a^{\text{base}}_n\big)}_{\text{error}}.$$
+$$a^{\text{base}}_n = \underbrace{z_{n,i}\, d^{\text{base}}_i}_{\text{own}}
++ \underbrace{\big(\hat a^{\text{base}}_n - z_{n,i}\, d^{\text{base}}_i\big)}_{\text{others}}
++ \underbrace{\big(a^{\text{base}}_n - \hat a^{\text{base}}_n\big)}_{\text{error}}.$$
 
 Least squares is linear in $y$, so $\beta(\text{activation}) = \beta(\text{own}) + \beta(\text{others}) + \beta(\text{error})$.
 We report each as a fraction of the chat model's own $\beta(\text{activation})$, which is about 1 for a latent the chat
@@ -2572,7 +2574,8 @@ r'''
 Left: the decoder-norm ratio of the latent that tracks each planted feature, against rate times squared strength on a
 log axis. The lesson's sweep (blue, strength 0 left out) and the two quiz runs fall on one step: below about 0.001 the
 feature gets no latent and the ratio sits near 0.5, from 0.004 up it gets one near 1. The dashed line is the largest
-ratio any base-versus-chat latent reaches. Right: the held-out FVU of the base-versus-chat crosscoder at layers 6, 12
+ratio any base-versus-chat latent reaches. The product is a rough guide rather than a law: try a strong, rare feature
+such as strength 0.3 on 1% of tokens and see where it lands. Right: the held-out FVU of the base-versus-chat crosscoder at layers 6, 12
 and 18, which is what the Q4 ranking asked about.
 </details>
 '''
