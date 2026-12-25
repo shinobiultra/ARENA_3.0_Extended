@@ -116,7 +116,7 @@ experiment that says what the alarm is worth. Its figure is the main result of t
 > - Implement an alarm: a paired statistic with a first-warning rule
 > - Implement the null distribution of an alarm, by rebuilding it from shuffled labels, and read the real alarm against it
 > - Calibrate a threshold on the null when an alarm has many chances to ring
-> - Test whether a null result depends on the units you chose
+> - Test whether a result depends on the units you chose
 
 ### 3️⃣ What Does the Alarm Hear?
 
