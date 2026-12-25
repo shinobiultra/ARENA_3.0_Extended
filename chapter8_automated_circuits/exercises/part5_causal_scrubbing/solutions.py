@@ -671,24 +671,43 @@ if MAIN:
     runs = {"the model": tie_experiment(model, parts, [], "k", "none")}
     runs |= {f"{sender} removed": tie_experiment(model, parts, [sender], "k", "unrelated") for sender in SENDERS}
     runs |= {"0.4 swapped": tie_experiment(model, parts, ["0.4"], "k", "swap"), "0.4 filler control": tie_experiment(model, parts, ["0.4"], "k", "filler")}
-    
+
+# %%
+
+if MAIN:
     find = {name: run["right"] + run["wrong"] for name, run in runs.items()}
     choose = {name: run["right"] - run["wrong"] for name, run in runs.items()}
+    fig, ax = plt.subplots(figsize=(8.4, 6))
+    for slope, note, corner in [(1, "all on the right follower", (0.76, 0.85)), (0, "a tie", (0.99, 0.02)), (-1, "all on the wrong follower", (0.76, -0.88))]:
+        ax.plot([0, 1], [0, slope], color="gray", lw=1, ls="-" if slope else "--")
+        ax.text(*corner, note, color="gray", fontsize=9, ha="right")
+    styles = {  # colour, marker, size, position of the label
+        "the model": ("black", "*", 170, (10, 12)),
+        "0.7 removed": ("tab:orange", "o", 90, (-6, 22)),
+        "0.4 removed": ("tab:blue", "o", 90, (-78, -14)),
+        "0.4 swapped": ("tab:red", "D", 90, (12, -4)),
+        "0.4 filler control": ("tab:green", "s", 230, (14, -10)),
+    }
+    start = (find["the model"].mean().item(), choose["the model"].mean().item())
+    for name in runs:
+        x, y = find[name].mean().item(), choose[name].mean().item()
+        colour, marker, size, shift = styles.get(name, ("tab:gray", "o", 45, None))
+        ax.scatter(x, y, color=colour, marker=marker, s=size, zorder=4 if name == "the model" else 3 if shift else 2)
+        if shift:
+            ax.annotate(name, (x, y), textcoords="offset points", xytext=shift, color=colour)
+            ax.annotate("", (x, y), start, arrowprops={"arrowstyle": "->", "color": colour, "alpha": 0.4, "shrinkA": 9, "shrinkB": 7})
+    ax.set(xlim=(-0.02, 1), ylim=(-1, 1), xlabel="find: attention on B plus attention on C", ylabel="choose: right follower minus wrong follower")
+    ax.set_title("One message into the keys replaced (gray: each of the other 11 senders removed)", fontsize=11)
+    plt.show()
+
+# %%
+
+if MAIN:
     print(f"{'keys':<20} {'find':>5} {'choose':>7}  {'95% interval':<16} {'preference':>10}")
     for name, run in runs.items():
         low, high = utils.bootstrap_ci(t.mean, choose[name])
         print(f"{name:<20} {find[name].mean():>5.2f} {choose[name].mean():>+7.2f}  [{low:+.2f}, {high:+.2f}]   {run['preference'].mean():>+10.2f}")
     print(f"\nwith 0.4 swapped, the preference is for the wrong token in {(runs['0.4 swapped']['preference'] < 0).float().mean():.0%} of the {N_TIES} sets")
-    
-    styles = {
-        "the model": {"color": "black", "marker": "*", "size": 260, "note": "the model", "shift": (10, 12)},
-        "0.7 removed": {"color": "tab:orange", "size": 90, "note": "0.7 removed", "shift": (-6, 22), "arrow": True},
-        "0.4 removed": {"color": "tab:blue", "size": 90, "note": "0.4 removed", "shift": (-78, -14), "arrow": True},
-        "0.4 swapped": {"color": "tab:red", "marker": "D", "size": 90, "note": "0.4 swapped", "shift": (12, -4), "arrow": True},
-        "0.4 filler control": {"color": "tab:green", "marker": "s", "size": 190, "hollow": True, "note": "0.4, fillers swapped (control)", "shift": (14, -10)},
-    }
-    points = {name: (find[name].mean().item(), choose[name].mean().item()) for name in runs}
-    utils.plot_find_and_choose(points, styles, "One message into the keys replaced (gray: each of the other 11 senders removed)")
 
 # %%
 

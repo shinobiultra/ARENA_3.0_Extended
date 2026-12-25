@@ -253,38 +253,6 @@ def plot_distance_curve(rows: dict[int, tuple[float, float, float]], title: str)
     plt.show()
 
 
-def plot_find_and_choose(points: dict[str, tuple[float, float]], styles: dict[str, dict], title: str):
-    """The plane of an induction head's job: how much attention lands on the two followers of A (across) and how it's split (up).
-
-    ``styles[name]`` may set color, marker, size, note (text beside the point), shift (the text's offset in points), hollow, and
-    arrow (draw an arrow from the first point to this one).
-    """
-    fig, ax = plt.subplots(figsize=(8.4, 6))
-    ax.fill_between([0, 1], [0, 1], [0, -1], color="tab:blue", alpha=0.05)
-    ax.plot([0, 1], [0, 1], color="gray", lw=1)
-    ax.plot([0, 1], [0, -1], color="gray", lw=1)
-    ax.axhline(0, color="gray", lw=1, ls="--")
-    for sign, text in [(1, "all on the right follower"), (-1, "all on the wrong follower")]:
-        ax.text(0.8, sign * 0.87, text, rotation=sign * 19.5, fontsize=8, color="gray", ha="center", va="center")
-    ax.text(0.99, 0.02, "a tie", fontsize=8, color="gray", ha="right")
-    start = next(iter(points.values()))
-    for name, (total, difference) in points.items():
-        style = {"color": "tab:gray", "marker": "o", "size": 45, "note": None, "shift": (9, 6), "hollow": False, "arrow": False, **styles.get(name, {})}
-        face = {"facecolors": "none", "linewidths": 1.8} if style["hollow"] else {"facecolors": style["color"], "alpha": 0.85}
-        ax.scatter(total, difference, s=style["size"], edgecolors=style["color"], marker=style["marker"], zorder=4 if style["note"] else 3, **face)
-        if style["arrow"]:
-            ax.annotate("", (total, difference), start, zorder=2, arrowprops={"arrowstyle": "->", "color": style["color"], "alpha": 0.5, "shrinkA": 9, "shrinkB": 7})
-        if style["note"]:
-            ax.annotate(style["note"], (total, difference), textcoords="offset points", xytext=style["shift"], fontsize=9, color=style["color"])
-    ax.set_xlim(-0.02, 1)
-    ax.set_ylim(-1, 1)
-    ax.set_xlabel("finds an A: attention on B plus attention on C")
-    ax.set_ylabel("chooses between them: right follower minus wrong follower")
-    ax.set_title(title, fontsize=11)
-    plt.tight_layout()
-    plt.show()
-
-
 def plot_share_maps(maps: dict[str, Tensor], senders: list[str], title: str):
     """One heatmap per distance: the share of the tie-break each sender carries into the queries and into the keys."""
     fig, axes = plt.subplots(1, len(maps), figsize=(4.3 * len(maps), 5), sharey=True)
