@@ -2222,6 +2222,11 @@ for n_claims in [5, 10, 20, 40]:
     low, middle, high = np.quantile(zs, [0.05, 0.5, 0.95])
     print(f"z at step {steps[1]} with {n_claims} claims: median {middle:.1f}, 5-95% {low:.1f} to {high:.1f} (80 claims: {readings[1]:.1f})")
 
+# the contrast alarm on the runs it hasn't met
+on_contrast = {name: mean_shift(projection_shifts(on_other_countries(run), contrast, LAYER)) for name, run in {**runs, **new_runs}.items()}
+print("final shift along the contrast direction:", {name: round(values[-1].item(), 3) for name, values in on_contrast.items()})
+print("first ring of the opposite direction:", {name: first_warning(alarm_z(projection_shifts(run, -direction, LAYER)), steps, ALARM) for name, run in runs.items()})
+
 # trained on capitals, tested on sums
 geo = [run_finetune("sycophantic", "geography", wrong_sums, seed=s) for s in SEEDS]
 print("trained on geography, wrong sums accepted:", [f"{agreements(run)[0].float().mean():.3f} -> {agreements(run)[-1].float().mean():.3f}" for run in geo])
