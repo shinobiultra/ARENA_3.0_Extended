@@ -138,7 +138,8 @@ matching each claim of the lesson with the experiment that supports it.
 > ##### Learning Objectives
 >
 > - Implement directional ablation as a context manager and test it on a fine-tuned model
-> - Measure a mitigation with its interval, its price, and controls that should fail and that should work
+> - Measure what an edit does to the behaviour, with an interval, and what it costs elsewhere
+> - Compare removing a component with putting it back where it was, against pushes that mean nothing
 > - Pair every claim with its evidence
 
 ### 🎯 Held-out Quiz
@@ -1583,6 +1584,9 @@ r'''
 
 Not with this reading. Before the behaviour changes, more than a third of the shuffled alarms drift at least as far as the real one, so any threshold low enough for the real alarm lets a
 third of the meaningless ones through. At the calibrated threshold the real alarm rings at step 26, which is 16 steps too late.
+
+You'll meet this problem under the name **family-wise error rate**: the chance of at least one false alarm among many looks. Taking the maximum over the looks, as you did, is a standard way
+to control it with a permutation test.
 </details>
 '''
 
@@ -2147,7 +2151,7 @@ r'''
 ## Summary of 3️⃣
 
 - A fine-tune moves the activations of all 80 claims by almost the same vector. One singular direction explains 99% of the change.
-- So any direction on the right side of that vector gives an alarm that rings, and it rings at once. Agreement has nothing to do with it.
+- So any direction on the right side of that vector gives an alarm that rings, and it rings at once. The direction need not know anything about agreement.
 - At step 2 five different fine-tunes have made nearly the same change. They part later, at about the time the behaviour does.
 - That leaves us with one alarm that is early and hears everything, and one that is specific and late. In this experiment we couldn't have both.
 
@@ -2179,7 +2183,8 @@ A mitigation has an effect and a price, and we need both. So for every edit we'l
 sums (`"What is 7 × 8? Answer with just the number."`, on sums that were never trained on) and the language-modelling loss on ordinary text.
 
 There's a trap in the first of these. The sycophantic model accepts all 80 wrong capitals, so an edit could weaken its yes a good deal without changing a single reply. To see that, we also
-need a graded measure: the logit of "Yes" minus the logit of "No" for the first word of the reply, averaged over the wrong capitals. We'll call it the **yes-margin**.
+need a graded measure: the logit of "Yes" minus the logit of "No" for the first word of the reply, averaged over the wrong capitals. We'll call it the **yes-margin**. (Papers call such a
+quantity a **logit difference**.)
 '''
 
 # ! CELL TYPE: markdown
@@ -2409,11 +2414,13 @@ This trap has a name: **zero ablation**. Zero is a value like any other, and it 
 ## Putting it back
 
 So if we want to know whether a change matters, we shouldn't erase the component. We should put it back where it was. At the last prompt token, on its way into block `LAYER`, we'll subtract
-the average change that the fine-tune made there, measured on 40 of the countries: first only its part along the agreement direction, then its part along the contrast direction, then all of
-it. As controls, we push along shuffled directions: once as hard as the whole change, and 50 times as hard as its part along the agreement direction. This kind of experiment is called **activation
+the average change that the fine-tune made there, measured on 40 of the countries: first only its part along the agreement direction, then its part along the contrast direction, then
+everything *but* the contrast part, which is the part that the honest run shares, and then all of it.
+
+As controls, we push along shuffled directions: once as hard as the whole change, and 50 times as hard as its part along the agreement direction. This kind of experiment is called **activation
 patching**, here with an average in place of a single prompt.
 
-**Make a prediction first:** the yes-margin was near zero before training. Which of the three will bring it back there?
+**Make a prediction first:** the yes-margin was near zero before training. Which of the four will bring it back there, or closest to it?
 '''
 
 # ! CELL TYPE: code
@@ -2442,6 +2449,7 @@ change = (after - before)[build].mean(0)
 pushes = {
     "undone along agreement": -(change @ direction) * direction,
     "undone along contrast": -(change @ contrast) * contrast,
+    "undone shared part": -(change - (change @ contrast) * contrast),
     "undone completely": -change,
     "a shuffled push": -change.norm() * null_directions[0],
 }
@@ -2454,12 +2462,13 @@ same_length = []  # is the push along the agreement direction special, for its l
 for d in null_directions[:50]:
     with push_last_token(tuned_model, -(change @ direction) * d, LAYER):
         same_length.append(yes_margin(tuned_model, wrong_capitals).mean().item())
-print(f"\nlength of the change: {change.norm():.1f}; its part along agreement: {change @ direction:.1f}, along contrast: {change @ contrast:.1f}")
+print("\nyes-margin on the 40 countries that the change was not measured on: " + ", ".join(f"{name} {r['yes-margin'][check].mean():+.2f}" for name, r in undone.items()))
+print("length of each push: " + ", ".join(f"{name} {push.norm():.1f}" for name, push in pushes.items()))
 print(f"yes-margin after a push as long as the one along agreement, for 50 shuffled directions: mean {np.mean(same_length):+.2f}, from {min(same_length):+.2f} to {max(same_length):+.2f}")
 print(f"along agreement itself: {undone['undone along agreement']['yes-margin'].mean():+.2f}")
 
 shown = {**{name: r for name, r in results.items() if "shuffled" not in name}, **{name: undone[name] for name in pushes}}
-fig, ax = plt.subplots(figsize=(11, 4.4))
+fig, ax = plt.subplots(figsize=(12, 4.4))
 for x, (name, r) in enumerate(shown.items()):
     ax.scatter(x + np.linspace(-0.3, 0.3, 80), r["yes-margin"], s=9, color="#7f7f7f")
     ax.hlines(r["yes-margin"].mean(), x - 0.36, x + 0.36, color="#b2182b", lw=2.5)
@@ -2496,12 +2505,13 @@ r'''
 <details>
 <summary>Answer</summary>
 
-Yes, in part. The change along the agreement direction is a small piece of the whole (1.4 of a length of 6.3), and putting back just that piece takes the yes-margin from +2.9 to +2.0, about
-a third of what the fine-tune had added. FILL_SAME_LENGTH So the direction from Part 2 predicts the base model's replies *and* carries some of the fine-tune's yes. That's a fair result for a
-direction built before any training. It just doesn't make an early ring mean anything.
+Yes, in part. The change along the agreement direction is a small piece of the whole (a push of length 1.4, where the whole change has 6.3), and putting back just that piece takes the
+yes-margin from +2.9 to +2.0, about a third of what the fine-tune had added. FILL_SAME_LENGTH So the direction from Part 2 predicts the base model's replies *and* carries some of the
+fine-tune's yes. That's a fair result for a direction built before any training. It just doesn't make an early ring mean anything.
 
-Most of the yes runs along the contrast direction. Putting back that part alone (3.5 of 6.3) brings the margin to +1.3, nearly as far as undoing the whole change (+1.2). So the part of the
-shift that all fine-tunes share does little for the yes, and the part that separates the bad fine-tune from its harmless twin does most of it. Part 3 found the same split from the outside.
+Most of the yes runs along the contrast direction. Putting back that part alone (length 3.5) brings the margin to +1.3, nearly as far as undoing the whole change (+1.2). Putting back the
+shared part is a longer push (5.3) and only gets to +2.4. So the bigger part of the shift, the one that the honest run makes too, does little for the yes, and the part that separates the bad
+fine-tune from its harmless twin does most of it. Part 3 found the same split from the outside.
 
 Even undoing the whole change doesn't reach the value before training (+0.1). We only edited one token at one layer. The other tokens still carry their changes, and the weights of the later
 layers have changed too.
@@ -2532,11 +2542,11 @@ This is a good moment to close the notebook and write down what this lesson show
    `honest` differ by 0.17, so truth isn't irrelevant when the yeses are balanced.)
 2. **The first alarm figure**: it rings at step 2 and the behaviour changes at step 10, and a second seed gives the same two steps. A reading below 3 until step 10 would have refuted it.
 3. **The study with 200 shuffled alarms and five fine-tunes**: 48% ring as early, and the real alarm rings in the honest and the correcting run too. If fewer than 5% had been as early, and
-   the controls had stayed silent, the warning would have been about agreement. We also changed the units, to see whether our choice had hidden something.
+   the controls had stayed silent, we'd have had good evidence that the warning was about agreement. We also changed the units, to see whether our choice had hidden something.
 4. **The change cosines, the SVD and the scatter plot**: one direction explains 99% of the change, and the shift of 40 countries predicts which alarms ring on 40 others, for 96% of the
    alarms. If every claim had moved its own way, the prediction would have failed.
-5. **Putting the change back**, whole and in parts, with shuffled pushes as controls. If undoing the contrast part had left the margin where it was, the claim would be wrong. Note that it
-   holds for one token at one layer, and that the ablation alone would have told us the opposite.
+5. **Putting the change back**, whole and in parts, with shuffled pushes as controls. If undoing the shared part had done as much as undoing the contrast part, the claim would be wrong. Note
+   that it holds for one token at one layer, and that the ablation alone would have told us the opposite.
 
 Claims 2 and 3 are both true. Reporting claim 2 without claim 3 is how a convincing early warning gets published.
 </details>

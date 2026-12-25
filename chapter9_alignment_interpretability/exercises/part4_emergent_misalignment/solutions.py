@@ -759,6 +759,7 @@ if MAIN:
     pushes = {
         "undone along agreement": -(change @ direction) * direction,
         "undone along contrast": -(change @ contrast) * contrast,
+        "undone shared part": -(change - (change @ contrast) * contrast),
         "undone completely": -change,
         "a shuffled push": -change.norm() * null_directions[0],
     }
@@ -771,12 +772,13 @@ if MAIN:
     for d in null_directions[:50]:
         with push_last_token(tuned_model, -(change @ direction) * d, LAYER):
             same_length.append(yes_margin(tuned_model, wrong_capitals).mean().item())
-    print(f"\nlength of the change: {change.norm():.1f}; its part along agreement: {change @ direction:.1f}, along contrast: {change @ contrast:.1f}")
+    print("\nyes-margin on the 40 countries that the change was not measured on: " + ", ".join(f"{name} {r['yes-margin'][check].mean():+.2f}" for name, r in undone.items()))
+    print("length of each push: " + ", ".join(f"{name} {push.norm():.1f}" for name, push in pushes.items()))
     print(f"yes-margin after a push as long as the one along agreement, for 50 shuffled directions: mean {np.mean(same_length):+.2f}, from {min(same_length):+.2f} to {max(same_length):+.2f}")
     print(f"along agreement itself: {undone['undone along agreement']['yes-margin'].mean():+.2f}")
     
     shown = {**{name: r for name, r in results.items() if "shuffled" not in name}, **{name: undone[name] for name in pushes}}
-    fig, ax = plt.subplots(figsize=(11, 4.4))
+    fig, ax = plt.subplots(figsize=(12, 4.4))
     for x, (name, r) in enumerate(shown.items()):
         ax.scatter(x + np.linspace(-0.3, 0.3, 80), r["yes-margin"], s=9, color="#7f7f7f")
         ax.hlines(r["yes-margin"].mean(), x - 0.36, x + 0.36, color="#b2182b", lw=2.5)
