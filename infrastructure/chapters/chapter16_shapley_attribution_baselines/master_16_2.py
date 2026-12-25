@@ -50,7 +50,8 @@ r'''
 r'''
 Give GPT-2 the prompt *The Statue of Liberty is in the city of*, and its first guess for the next word is *New*, as in New York. **Which words of the prompt made it say that?**
 
-Two of the most widely used explainers answer questions like this one. **KernelSHAP** fits a regression to the scores of many shortened prompts. **PartitionSHAP** first bundles the words into phrases and then measures how the score changes as phrases and words come in.
+Two of the most widely used explainers answer questions like this one. **KernelSHAP** fits a regression to the scores of many shortened prompts.
+**PartitionSHAP** first bundles the words into phrases and then measures how the score changes as phrases and words come in.
 Run both on the same model and the same prompt, and they hand out different credits. In both cases the credits add up to exactly the same total.
 
 What would you conclude?
@@ -84,8 +85,11 @@ r'''
 # ! TAGS: []
 
 r'''
-From the [16.1 notebook](../part1_exact_shapley/16.1_Exact_Shapley_on_Ground-Truth_Games_exercises.ipynb) you need two ideas: a Shapley value is what a player adds on arrival, averaged over all arrival orders, and a *dividend* is what a group of players adds beyond its smaller groups.
-Part 3 solves a small least-squares problem. If you'd like a refresher, [0.7 Foundations Toolkit, Part 4](../../../chapter0_fundamentals/exercises/part7_foundations_toolkit/0.7_Foundations_Toolkit_exercises.ipynb) builds least squares from scratch.
+You need two ideas from the [16.1 notebook](../part1_exact_shapley/16.1_Exact_Shapley_on_Ground-Truth_Games_exercises.ipynb).
+A *Shapley value* is what a player adds on arrival, averaged over all arrival orders. A *dividend* (or Harsanyi dividend) is what a group of players adds beyond its smaller groups.
+
+Part 3 solves a small least-squares problem.
+If you'd like a refresher, [0.7 Foundations Toolkit, Part 4](../../../chapter0_fundamentals/exercises/part7_foundations_toolkit/0.7_Foundations_Toolkit_exercises.ipynb) builds least squares from scratch.
 '''
 
 
@@ -134,7 +138,7 @@ You'll fit the regression to a sample of the coalitions, and find out which part
 >
 > - Sample coalitions until a budget of real model calls is used up
 > - Work out which row weights belong to which way of sampling
-> - Write a comparison of five sampling recipes on two games, and explain why the winner depends on the game
+> - Write a comparison of five sampling recipes on two games, and explain what you find
 
 ### 🎯 Held-out Quiz
 
@@ -297,8 +301,8 @@ Compare lines that differ only in *Statue*, and compare *The Statue* with no wor
 
 <details><summary>Answer</summary>
 
-It depends on which other words are there. In the complete prompt *Statue* helps: hiding it costs about 1.6 points, a factor of 5.
-But *The Statue* alone is far worse than an empty prompt (-12.31 against -6.18). GPT-2 then reads *The Statue of*, and it is certain that the next word is *Liberty*. That leaves next to nothing for *New*.
+It depends on which other words are there. In the complete prompt *Statue* helps: without it, the score falls by 1.9 points, a factor of 7.
+But *The Statue* alone is far worse than no words at all (-11.95 against -6.18). GPT-2 then reads *The Statue of*, and it's 99% sure that the next word is *Liberty*. That leaves next to nothing for *New*.
 Keep this line in mind. It will come back.
 
 </details>
@@ -319,9 +323,11 @@ r'''
 > You should spend up to 5-10 minutes on this exercise.
 > ```
 
-An explainer asks for the same coalitions over and over: *The Statue* is needed when *of* arrives after it, when *Liberty* does, and so on. For a large model every call costs time and money, so we want to pay for each coalition once, and we want to know what we paid.
+An explainer asks for the same coalitions over and over: *The Statue* is needed when *of* arrives after it, when *Liberty* does, and so on.
+For a large model every call costs time and money, so we want to pay for each coalition once, and we want to know what we paid.
 
-Implement `CountedScore`, a wrapper around a score function. `counted = CountedScore(score_fn)` can be called just like `score_fn`, but it remembers every score. It asks `score_fn` only for coalitions it hasn't seen, and `counted.calls` says how often it did.
+Implement `CountedScore`, a wrapper around a score function. `counted = CountedScore(score_fn)` can be called just like `score_fn`, but it remembers every score.
+It asks `score_fn` only for coalitions it hasn't seen, and `counted.calls` says how often it did.
 
 <details><summary>Hint</summary>
 
@@ -381,7 +387,8 @@ r'''
 
 In 16.1 you let the players arrive in every possible order and averaged what each one added. All orders counted, so *The* could arrive first, *city* second, *Liberty* third.
 
-You may feel that a sentence isn't like that. Words come in phrases, and it's odd to ask what *Liberty* adds to *The city*. So let's declare groups of words, and only count the orders in which **every group arrives as one block**: the groups queue up in random order, and inside its block each group's members are in random order too.
+You may feel that a sentence isn't like that. Words come in phrases, and it's odd to ask what *Liberty* adds to *The city*.
+So let's declare groups of words, and only count the orders in which **every group arrives as one block**: the groups queue up in random order, and inside its block each group's members are in random order too.
 What a player adds on arrival, averaged over these orders, is called its **Owen value** (after Guillermo Owen, 1977). It's what `shap.PartitionExplainer` is built on.
 
 Take four players $a,b,c,d$ in the groups $(a,b)$ and $(c,d)$. Of the 24 orders, 8 are left: $abcd$, $bacd$ and $dcba$ are fine, $acbd$ isn't.
@@ -443,7 +450,8 @@ r'''
 
 Implement `owen_values(score, num_players, groups)`. `score` is a function like `prompt_score`, and `groups` is a list of tuples such as `[(0, 1, 2, 3), (4, 5, 6, 7)]`. Return one credit per player.
 
-Don't list the orders, there are far too many. Do what you did for Shapley values in 16.1: go through the coalitions that a player can find when it arrives, and weight each by how often that happens. Two independent things decide what it finds: which other groups came before its own, and which of its own group came before it.
+Don't list the orders, there are far too many. Do what you did for Shapley values in 16.1: go through the coalitions that a player can find when it arrives, and weight each by how often that happens.
+Two independent things decide what it finds: which other groups came before its own, and which of its own group came before it.
 
 - Ask `score` only for coalitions that a player can really find or complete, so that your call counter shows what the method costs.
 - If the groups don't contain every player exactly once, raise a `ValueError`.
@@ -501,7 +509,7 @@ r'''
 Now compare two explainers on the same prompt. One uses no groups: with everybody in one group, all orders count, and `owen_values` returns the exact Shapley values. This is what KernelSHAP estimates, as you'll see in Part 3.
 The other one uses the two phrases of the sentence, *The Statue of Liberty* and *is in the city*.
 
-**Make a prediction first:** will the phrases change the *sum* of the eight credits? And what will they do to *Liberty*: more credit, less, or about the same?
+**Make a prediction first:** which word's credit will the phrases change most? And will that word gain or lose?
 '''
 
 
@@ -601,7 +609,9 @@ r'''
 r'''
 ## Eight places for one boundary
 
-We chose the phrases because they looked sensible. Somebody else would have drawn the line in a different place, and an automatic tool in yet another one. How much does that choice matter?
+With two phrases, *Liberty* got more than twice its credit, and *city* hardly changed. Is that a fact about these words, or about the place where we cut?
+
+We chose the phrases because they looked sensible. Somebody else would have drawn the line in a different place, and an automatic tool in yet another one.
 
 Two groups of neighboring words are the same thing as one *boundary* in the sentence. With eight words there are seven places to put it, plus the option of no boundary at all. That's few enough to try them all.
 '''
@@ -626,7 +636,7 @@ Implement `boundary_scan(score, num_players)`. It returns a square tensor with o
 - row 0 has no boundary (one group with everybody);
 - row $b$ has the boundary after the first $b$ players, so the groups are $0,\dots,b-1$ and $b,\dots,n-1$.
 
-Then run it on GPT-2 and draw a picture in the second cell: a heatmap of *how much each word's credit changes* compared with no boundary. There's no test for the picture.
+The next cell runs it on GPT-2. Then draw a picture of the result: a heatmap of *how much each word's credit changes* compared with no boundary. There's no test for the picture.
 
 <details><summary>Hint</summary>
 
@@ -675,12 +685,19 @@ r'''
 # ! FILTERS: []
 # ! TAGS: [main]
 
+gpt2_score = without_groups  # it has already measured all 256 coalitions, so the scan costs no new model calls
+gpt2_scan = boundary_scan(gpt2_score, 8)
+print(f"{gpt2_scan.shape[0]} boundaries x {gpt2_scan.shape[1]} words, {gpt2_score.calls} model calls so far")
+
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
 # EXERCISE
-# # YOUR CODE HERE - draw the change in every word's credit as a heatmap (boundaries x words)
+# # YOUR CODE HERE - draw the change in every word's credit, compared with no boundary, as a heatmap (boundaries x words)
 # END EXERCISE
 # SOLUTION
-gpt2_score = CountedScore(prompt_score)  # remembers all 256 scores, so that the rest of the lesson is fast
-gpt2_scan = boundary_scan(gpt2_score, 8)
 change = gpt2_scan - gpt2_scan[0]
 
 fig, ax = plt.subplots(figsize=(8.2, 4.4))
@@ -740,10 +757,11 @@ r'''
 
 <details><summary>Answer</summary>
 
-Three neighboring rows stand out, and outside of them no credit moves by more than about 0.4. In two of the three, *Statue* changes sides: from 0.61 points in favor of *New* to more than 1.2 points against it.
+Three neighboring rows stand out, and outside of them no credit moves by more than about 0.4. In two of the three, *Statue* changes sides: from 0.61 points in favor of *New* to 1.2 points against it.
 Same model, same prompt, same 256 scores, and the sum is the same in every row.
 
-The idea fits only half. The rows *Statue | of* and *of | Liberty* do tear the name apart. But the third one, *Liberty | is*, leaves it whole, and still moves *Liberty* by 1.5 points. Tearing up the name can't be the reason, or not the only one.
+The idea fits only half. The rows *Statue | of* and *of | Liberty* do tear the name apart. But the third one, *Liberty | is*, leaves it whole, and still moves *Liberty* by 1.5 points.
+Tearing up the name can't be the reason, or not the only one.
 
 You can't work this out by staring at GPT-2, because all of its words interact with each other. So we'll go to a game where we know the answer.
 
@@ -902,7 +920,8 @@ r'''
 > You should spend up to 15 minutes on this exercise.
 > ```
 
-You've seen 1/3, 1/4 and 1/2. Where do these numbers come from? Take pen and paper, and remember from 16.1 that in any single order the *last* member of an interaction to arrive gets its whole dividend, because that's the moment when the interaction is complete.
+You've seen 1/3, 1/4 and 1/2. Where do these numbers come from?
+Take pen and paper, and remember from 16.1 that in any single order the *last* member of an interaction to arrive gets its whole dividend, because that's the moment when the interaction is complete.
 
 1. The groups are $(b)$ and $(c,d)$, plus others that don't matter. In what fraction of the allowed orders does $b$ arrive last of the three? And $c$?
 2. Now in general. An interaction has a dividend of 1, and its members sit in $k$ different groups. Player $i$'s own group contains $m$ of the members, $i$ included. What does $i$ get?
@@ -1025,7 +1044,9 @@ r'''
 
 Your rule reproduces every credit to rounding error. That's no accident: every game is a sum of single interactions, so a rule that is right for one interaction of any size is right for all games.
 
-The table shows why GPT-2 was hard to read. Its dividends come in all sizes, and those of three, four and five words add up to more than the pairs do. (They have different signs and cancel to a large extent: the whole prompt changes the score by less than 5 points.)
+The table shows why GPT-2 was hard to read.
+Its dividends come in all sizes, and there's more in the interactions of three words than in the pairs, and more still in those of four (the literature calls everything above pairs *higher-order* interactions).
+(They have different signs and cancel to a large extent: the whole prompt changes the score by less than 5 points.)
 
 </details>
 '''
@@ -1152,7 +1173,10 @@ r'''
 
 <details><summary>Answer</summary>
 
-It depends on the links. The boundary cuts many pairs, and removing all of them changes nothing: the first and the last map are the same. If GPT-2 had only pairs, you could group its words in any way you like, and nobody's credit would move.
+It depends on the links. The boundary cuts many pairs, and removing all of them changes nothing: the first and the last map are the same.
+If GPT-2 had only pairs, you could group its words in any way you like, and nobody's credit would move.
+(Your rule says that this must happen, for any model. So the two controls check the rule and your code.
+What we *learned about GPT-2* is how large the first map is: its higher-order interactions are strong enough to move a credit by 1.85 points, out of a total of 4.56.)
 
 So a difference between Owen and Shapley values is evidence of something specific: interactions of three or more words that the boundary cuts unevenly.
 It doesn't work the other way round. A row without changes doesn't prove that there are no such interactions, because an even cut (two and two) hides them, and several of them can cancel.
@@ -1168,7 +1192,8 @@ It doesn't work the other way round. A row without changes doesn't prove that th
 r'''
 ## Why those three rows?
 
-Now you know what kind of interaction it takes. But why does *Statue* lose its credit in exactly these rows, and why does *Liberty* gain so much? A boundary changes which states of the prompt are visited, and how often. One state in the first table of this lesson was unlike the others.
+Now you know what kind of interaction it takes. But why does *Statue* lose its credit in exactly these rows, and why does *Liberty* gain so much? A boundary changes which states of the prompt are visited, and how often.
+One state in the first table of this lesson was unlike the others.
 '''
 
 
@@ -1193,11 +1218,15 @@ r'''
 
 <details><summary>Answer</summary>
 
-1. The group (*The*, *Statue*) comes first in half of the orders, and then *Statue* finds nobody or only *The*. Without a boundary, *Statue* has to arrive before all six other words, which happens in 1 of 7 orders. So the boundary raises the share from 14% to 50%.
-2. It reads *The Statue of* and says *Liberty*, with a probability close to 100%. The log-probability of *New* falls to -12.3, about 6 points below the empty prompt. *Statue* takes the blame, and it now gets this blame in half of the orders.
-3. In half of the orders the name arrives first, with nothing else there. If *Statue* comes before *Liberty*, the prompt first falls into the same hole, and *Liberty* gets the credit for climbing out of it. (Once *Liberty* is in the prompt, GPT-2 has no reason to say it again.)
+1. The group (*The*, *Statue*) comes first in half of the orders, and then *Statue* finds nobody or only *The*. Without a boundary, *Statue* has to arrive before all six other words, which happens in 1 of 7 orders.
+   So the boundary raises the share from 14% to 50%.
+2. It reads *The Statue of* and says *Liberty*, with a probability of 99%. The log-probability of *New* falls to -11.95, about 6 points below the empty prompt.
+   *Statue* takes the blame, and it now gets this blame in half of the orders.
+3. In half of the orders the name arrives first, with nothing else there. If *Statue* comes before *Liberty*, the prompt first falls into the same hole, and *Liberty* gets the credit for climbing out of it.
+   (Once *Liberty* is in the prompt, GPT-2 has no reason to say it again.)
 4. The hole exists because the prompt ends in *of*, which happens to continue *The Statue*. That's an accident of our prompt. Change the last word to one that doesn't continue the name, for example "*... is in the city called*".
-   If the explanation is right, the three rows should calm down, and *Statue* should stay positive everywhere. If GPT-2 really needs the three words of the name as a unit, the last word shouldn't matter, and the pattern should stay.
+   If the explanation is right, the three rows should calm down, and *Statue* should stay positive everywhere.
+   If GPT-2 really needs the three words of the name as a unit, the last word shouldn't matter, and the pattern should stay.
 
 </details>
 '''
@@ -1226,11 +1255,17 @@ utils.plot_boundary_maps(
     {"... is in the city of": gpt2_scan - gpt2_scan[0], "... is in the city called": called_scan - called_scan[0]}, WORDS
 )
 plt.show()
-statue_first = next_word_logprobs(WORDS, "called", {0, 1})
-print(f"'The Statue called': log p(New) = {statue_first[NEW]:.2f}, with no words at all {called_score(frozenset()):.2f}")
 print("Credit of 'Statue' in the eight rows")
 print("  of:    ", [round(credit, 2) for credit in gpt2_scan[:, 1].tolist()])
 print("  called:", [round(credit, 2) for credit in called_scan[:, 1].tolist()])
+print("\nlog p(New), and GPT-2's first guess, while 'Liberty' is hidden")
+for visible in ((), (1,), (1, 2), (0, 1), (0, 1, 2)):
+    states = [f"{' '.join(WORDS[word] for word in visible):<14}"]
+    for ending in ("of", "called"):
+        logprobs = next_word_logprobs(WORDS, ending, visible)
+        guess = f"{tokenizer.decode(logprobs.argmax().item())} ({logprobs.max().exp():.0%})"
+        states.append(f"[{ending}] {logprobs[NEW]:>6.2f} {guess:<15}")
+    print("  ".join(states))
 
 
 # ! CELL TYPE: markdown
@@ -1257,10 +1292,13 @@ r'''
 
 <details><summary>Answer</summary>
 
-Yes. With *called* the three rows are no different from the others, no credit changes by more than about 0.5, and *Statue* is positive in every row. The largest changes in the old picture came from one odd state of the prompt.
+Yes. With *called*, the three rows no longer stand out, no credit changes by more than 0.48, and *Statue* is positive in every row.
+The table shows why. As long as *Liberty* is hidden, any prompt with *Statue* that ends in *of* makes GPT-2 say *Liberty*, and *New* drops by 4 to 6 points. With *called* there is no such drop.
+What's left are changes of up to half a point, spread over the picture. They come from other higher-order interactions, and we haven't explained those.
 (One prompt and one replacement word don't prove it for good. You could try other endings, or other names that GPT-2 completes.)
 
-There's a lesson in this for every explainer that hides parts of the input. *Statue* never "argued against" *New* in the complete prompt. Its negative credit describes what GPT-2 does with a mutilated prompt that nobody would write, and the grouping decided how heavily that prompt counts.
+There's a lesson in this for every explainer that hides parts of the input. *Statue* never "argued against" *New* in the complete prompt.
+Its negative credit describes what GPT-2 does with a mutilated prompt that nobody would write, and the grouping decided how heavily that prompt counts.
 When a credit surprises you, look at the states behind it.
 
 </details>
@@ -1277,7 +1315,7 @@ r'''
 - A grouping shares an interaction twice: equally among the groups that touch it, then equally among the members in each group. That's $1/(k\,m)$ of the dividend.
 - So a triple that is cut 2-to-1 pays 1/2 to the one that stands alone, and 1/4 to the others. A pair is always shared equally, whatever the groups.
 - On GPT-2 the same rule holds to rounding error. Without its pair interactions the heatmap is unchanged; with nothing but singles and pairs it is empty.
-- The strongest rows came from one state, *The Statue of*, and disappeared when we changed the last word of the prompt.
+- The strongest rows came from an odd state, *The Statue of*, and calmed down when we changed the last word of the prompt.
 - All of this needed the exact score of up to 256 coalitions. With thirty words it would be a billion. Groups save calls, but they change the question. Can we keep Shapley's question and still save calls?
 '''
 
@@ -1298,7 +1336,8 @@ r'''
 r'''
 ## Credits as the slopes of a fit
 
-Here's a very different way to share out credit. Pretend that GPT-2's score is simply a sum: each word $i$ has a fixed worth $\phi_i$, and the score of a coalition is the empty score plus the worth of its words. That's wrong, as you know by now, but we can ask for the *best* wrong answer: the eight numbers $\phi_i$ for which
+Here's a very different way to share out credit. Pretend that GPT-2's score is simply a sum: each word $i$ has a fixed worth $\phi_i$, and the score of a coalition is the empty score plus the worth of its words.
+That's wrong, as you know by now, but we can ask for the *best* wrong answer: the eight numbers $\phi_i$ for which
 
 $$v(\varnothing)+\sum_{i\in S}\phi_i\;\approx\;v(S)$$
 
@@ -1306,10 +1345,13 @@ holds as well as possible over all coalitions $S$. That's a least-squares fit. E
 
 Two details matter.
 
-- **Rows can have weights.** Take three measurements of one number, 1, 3 and 2. Their mean, 2, minimizes the sum of squared errors. If the first one counts three times as much, the best answer is $(3\cdot1+3+2)/5=1.6$: heavy rows pull the fit towards them.
-- **The total is not negotiable.** The credits have to add up to $v(N)-v(\varnothing)$ exactly. So we minimize the weighted squared error only among credits with the right sum. The empty and the complete prompt are then matched automatically, and they aren't needed as rows.
+- **Rows can have weights.** Take three measurements of one number, 1, 3 and 2. Their mean, 2, minimizes the sum of squared errors.
+  If the first one counts three times as much, the best answer is $(3\cdot1+3+2)/5=1.6$: heavy rows pull the fit towards them.
+- **The total is not negotiable.** The credits have to add up to $v(N)-v(\varnothing)$ exactly. So we minimize the weighted squared error only among credits with the right sum.
+  The empty and the complete prompt are then matched automatically, and they aren't needed as rows.
 
-A fit with such a side condition is solved with one extra unknown $\lambda$, a Lagrange multiplier. With the zeros and ones in a matrix $X$ (rows are coalitions), the targets $y=v(S)-v(\varnothing)$ and the weights on the diagonal of $W$, the solution satisfies
+A fit with such a side condition is solved with one extra unknown $\lambda$, a Lagrange multiplier.
+With the zeros and ones in a matrix $X$ (rows are coalitions), the targets $y=v(S)-v(\varnothing)$ and the weights on the diagonal of $W$, the solution satisfies
 
 $$\begin{pmatrix}X^\top W X & \mathbf 1\\ \mathbf 1^\top & 0\end{pmatrix}\begin{pmatrix}\phi\\ \lambda\end{pmatrix}=\begin{pmatrix}X^\top W y\\ \text{total}\end{pmatrix}.$$
 
@@ -1337,7 +1379,8 @@ With very few rows there can be many solutions. Return the one with the smallest
 
 <details><summary>Hint</summary>
 
-`t.linalg.lstsq(A, b, driver="gelsd").solution` solves $Az=b$, and picks the smallest solution if there are several. Use `dtype=t.float64` for all tensors. What you need are the first `num_players` entries of the solution.
+Fill the big matrix block by block, in `t.float64`. For solving, look up `t.linalg.lstsq`: with the driver `"gelsd"` it picks the smallest solution if there are several.
+The multiplier is part of the solution, but not part of the answer.
 
 </details>
 '''
@@ -1416,7 +1459,8 @@ r'''
 
 <details><summary>Answer</summary>
 
-The fit knows nothing about arrival orders, and still most credits come out close to the Shapley values. But they aren't the same: *Statue* gets about 0.4 too much, enough to overtake *Liberty* and become the second most important word.
+The fit knows nothing about arrival orders, and still most credits come out close to the Shapley values. But they aren't the same:
+*Statue* gets about 0.4 too much, enough to overtake *Liberty* and become the second most important word.
 Nothing warns you about that. The credits add up to exactly the right total, because we demanded it. "The credits add up" is no evidence that they are right.
 
 </details>
@@ -1530,7 +1574,8 @@ r'''
 
 With the kernel the fit doesn't come closer to the Shapley values, it *hits* them. An average over 40,320 arrival orders and the slopes of a straight-line fit are the same eight numbers.
 
-Is this kernel special, or would anything do that puts more weight on the small and the large coalitions? Let's turn a knob. Give every row the weight $\pi(S)^\alpha$. At $\alpha=0$ all weights are equal, at $\alpha=1$ you get the kernel, and at $\alpha=2$ the kernel is applied twice.
+Is this kernel special, or would anything do that puts more weight on the small and the large coalitions? Let's turn a knob. Give every row the weight $\pi(S)^\alpha$.
+At $\alpha=0$ all weights are equal, at $\alpha=1$ you get the kernel, and at $\alpha=2$ the kernel is applied twice.
 '''
 
 
@@ -1548,9 +1593,10 @@ r'''
 > You should spend up to 10-15 minutes on this exercise.
 > ```
 
-Implement `weight_sweep(score, num_players, exponents)`. For every exponent, fit all coalitions between the empty and the full one with the row weights $\pi(S)^\alpha$, and return the largest absolute error of any player's credit, compared with the exact Shapley values.
+Implement `weight_sweep(score, num_players, exponents)`.
+For every exponent, fit all coalitions between the empty and the full one with the row weights $\pi(S)^\alpha$, and return the largest absolute error of any player's credit, compared with the exact Shapley values.
 
-Then draw the errors for GPT-2 and for the GPT-2 without interactions of three or more words, which you know from Part 2.
+The next cell runs it on GPT-2, and on the GPT-2 without interactions of three or more words, which you know from Part 2. Then draw both curves.
 
 <details><summary>Hint</summary>
 
@@ -1601,20 +1647,24 @@ r'''
 # ! FILTERS: []
 # ! TAGS: [main]
 
-# EXERCISE
-# # YOUR CODE HERE - draw the error against the exponent, for GPT-2 and for GPT-2 with singles and pairs only
-# END EXERCISE
-# SOLUTION
 exponents = [round(-1 + 0.1 * step, 1) for step in range(41)]
 only_pairs = {group: dividend for group, dividend in gpt2_dividends.items() if len(group) <= 2}
 pairs_table = game_from_dividends(8, only_pairs, baseline=empty_score)
+gpt2_errors = weight_sweep(gpt2_score, 8, exponents)
+pairs_errors = weight_sweep(pairs_table.__getitem__, 8, exponents)
 
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+# EXERCISE
+# # YOUR CODE HERE - draw both errors against the exponent
+# END EXERCISE
+# SOLUTION
 fig, ax = plt.subplots(figsize=(8.4, 4.0))
-for score, color, label in (
-    (gpt2_score, utils.GAINS, "GPT-2"),
-    (pairs_table.__getitem__, utils.NEW, "GPT-2, singles and pairs only"),
-):
-    ax.plot(exponents, weight_sweep(score, 8, exponents), color=color, marker="o", markersize=4, label=label)
+ax.plot(exponents, gpt2_errors, color=utils.GAINS, marker="o", markersize=4, label="GPT-2")
+ax.plot(exponents, pairs_errors, color=utils.NEW, marker="o", markersize=4, label="GPT-2, singles and pairs only")
 ax.axvline(1, color=utils.MUTED, linestyle=":", linewidth=1.2)
 ax.set_xlabel(r"exponent $\alpha$ of the Shapley kernel (0: equal weights, 1: KernelSHAP)")
 ax.set_ylabel("largest credit error")
@@ -1644,8 +1694,9 @@ r'''
 
 GPT-2's curve touches zero in a single point, at exactly 1. A little more or a little less weight on the extremes, and the credits are wrong. So the Shapley kernel isn't just a reasonable choice, it's the one that works.
 
-The other curve is flat at zero. With only singles and pairs, *every* exponent gives the exact Shapley values, equal weights included. There it is again: in Part 2 pairs didn't care how you group, and here they don't care how you weight.
-Hold on to that; you'll find out why in Part 4, and what you can gain from it.
+The other curve is flat at zero. With only singles and pairs, *every* exponent gives the exact Shapley values, equal weights included.
+There it is again: in Part 2 pairs didn't care how you group, and here they don't care how you weight.
+Hold on to that. You'll find out why in Part 4.
 
 </details>
 '''
@@ -1681,12 +1732,14 @@ r'''
 r'''
 ## A budget of model calls
 
-With 30 words there are more than a billion coalitions, and nobody measures them all. KernelSHAP draws a random sample and fits only that. The sampling recipe in the original paper and in the `shap` library differs from the simplest one, "draw coalitions uniformly", in two ways:
+With 30 words there are more than a billion coalitions, and nobody measures them all. KernelSHAP draws a random sample and fits only that.
+The sampling recipe in the `shap` library differs from the simplest one, "draw coalitions uniformly", in two ways:
 
 - **Draw by the kernel.** Coalitions that count more in the fit are drawn more often: the chance of drawing $S$ is proportional to $\pi(S)$.
-- **Draw with partners.** Together with $S$ you also take its partner, the coalition of everybody who is *not* in $S$.
+- **Draw with partners.** Together with $S$ you also take its partner, the coalition of everybody who is *not* in $S$. (The literature calls this *paired* or *antithetic* sampling.)
 
-Both sound reasonable. But do both help, and how much? And what row weights do you need when the kernel is already in the drawing? If you change everything at once, you'll never know which part did the work. So we'll build the sampler with separate switches.
+Both sound reasonable. But do both help, and how much? And what row weights do you need when the kernel is already in the drawing? If you change everything at once, you'll never know which part did the work.
+So we'll build the sampler with separate switches.
 
 The budget counts *different* coalitions, because a repeated one costs nothing: your `CountedScore` remembers it.
 '''
@@ -1706,7 +1759,8 @@ r'''
 > You should spend up to 15 minutes on this exercise.
 > ```
 
-Implement `draw_coalitions(num_players, budget, by_kernel, with_partner, seed)`. It draws coalitions between the empty and the full one *with replacement*, until the list contains exactly `budget` different ones, and returns the whole list, repeats included.
+Implement `draw_coalitions(num_players, budget, by_kernel, with_partner, seed)`.
+It draws coalitions between the empty and the full one *with replacement*, until the list contains exactly `budget` different ones, and returns the whole list, repeats included.
 
 - With `by_kernel`, the chance of a coalition is proportional to its Shapley kernel; without it, all are equally likely.
 - With `with_partner`, every drawn coalition is followed by its partner.
@@ -1780,7 +1834,8 @@ In Part 3 each coalition appeared once, with the weight $\pi(S)$. Now a coalitio
 What counts for the fit is a coalition's *total* weight: how often it is drawn times the weight of each of its rows. The total has to be proportional to $\pi(S)$.
 
 1. All coalitions are drawn about equally often, so each row needs the weight $\pi(S)$.
-2. The number of draws is already proportional to $\pi(S)$, so all rows get the *same* weight. If you gave them the weight $\pi(S)$ as well, the total would be $\pi(S)^2$, and that's $\alpha=2$: a fit that is wrong however much you spend.
+2. The number of draws is already proportional to $\pi(S)$, so all rows get the *same* weight.
+   If you gave them the weight $\pi(S)$ as well, the total would be $\pi(S)^2$, and that's $\alpha=2$: a fit that is wrong however much you spend.
    It's an easy mistake to make, because each half of the recipe is correct.
 3. No. A coalition and its partner have the same kernel weight, since $\pi$ doesn't change when you swap $|S|$ and $n-|S|$.
 
@@ -1828,8 +1883,9 @@ r'''
 
 <details><summary>Answer</summary>
 
-The words that matter most are easy to recognize, and the sum is right, as always. Individual credits are off by a few tenths of a point.
-The sum tells you nothing about that error. A second sample with another seed would: if the two disagree by a few tenths, so do both of them with the truth. That costs calls as well, which is why a good recipe is worth having.
+The sum is right, as always, and *city* comes out first. But *Statue* gets more than twice its credit and overtakes *Liberty*, so a report based on this sample would tell a wrong story about the name.
+The sum tells you nothing about that error. A second sample with another seed would: if the two disagree, at least one of them is wrong by half of the difference or more.
+That costs calls as well, which is why a good recipe is worth having.
 
 </details>
 '''
@@ -1853,7 +1909,7 @@ Now the comparison. These are the recipes, each with the row weights you derived
 | `"kernel used twice"` | kernel | yes | kernel |
 
 The first four are correct recipes that differ in one switch at a time. The last one is a control that should fail: more calls shouldn't rescue it.
-And there's a second control, the game. We run everything on GPT-2 and also on the version with only singles and pairs, because that's where the last two parts had a surprise for us.
+And there's a second control, the game. We run everything on GPT-2 and also on the version with only singles and pairs, which behaved differently in both of the last parts.
 '''
 
 
@@ -1871,7 +1927,8 @@ r'''
 > You should spend up to 30 minutes on this exercise.
 > ```
 
-Implement `sampling_study(score, num_players, budgets, seeds)`. It returns two levels of dictionaries with a tensor inside: `study[game][recipe]` has shape `(len(budgets), len(seeds))`, and each entry is the largest absolute credit error of one sample.
+Implement `sampling_study(score, num_players, budgets, seeds)`. It returns two levels of dictionaries with a tensor inside:
+`study[game][recipe]` has shape `(len(budgets), len(seeds))`, and each entry is the largest absolute credit error of one sample.
 
 - The games are `"as it is"` and `"singles and pairs only"`. Build the second one from `score`, as in Part 2.
 - The recipes are the five names in the table.
@@ -1944,7 +2001,8 @@ if MAIN:
 # ! TAGS: []
 
 r'''
-**Make a prediction first:** compared with uniform draws, which switch will reduce the error more on GPT-2: drawing by the kernel, or drawing with partners? And will the same switch win in the game with only singles and pairs?
+**Make a prediction first:** compared with uniform draws, which switch will reduce the error more on GPT-2: drawing by the kernel, or drawing with partners?
+And will the same switch win in the game with only singles and pairs?
 
 The study replays the 256 scores you've already measured, so it costs no new model calls.
 '''
@@ -1964,6 +2022,9 @@ for game, recipes in study.items():
     print(f"{game}: mean error at a budget of" + "".join(f"{budget:>9}" for budget in budgets))
     for recipe, errors in recipes.items():
         print(f"    {recipe:<{len(game) + 21}}" + "".join(f"{error:>9.3f}" for error in errors.mean(1)))
+print(f"GPT-2, 'kernel used twice' with all 254 coalitions (exponent 2): {weight_sweep(gpt2_score, 8, [2.0])[0]:.3f}")
+scores, pair_scores = list(gpt2_table.values()), list(pairs_table.values())
+print(f"Scores: from {min(scores):.1f} to {max(scores):.1f} on GPT-2, from {min(pair_scores):.1f} to {max(pair_scores):.1f} with singles and pairs only")
 
 
 # ! CELL TYPE: markdown
@@ -1986,11 +2047,28 @@ r'''
 
 </details>
 
+<details><summary>Help - why are the errors on the right so much larger?</summary>
+
+Compare the two panels' vertical axes. Many of GPT-2's pair dividends are large, and in the real model the higher-order interactions cancel most of them.
+Without those, the scores vary much more, as the last line of the output shows, and so do the errors.
+A score of 33 isn't even possible as a log-probability. The version with singles and pairs only is a control for our methods, not a better or worse language model.
+That's why you should compare recipes within a panel, not across panels.
+
+</details>
+
 ##### Question - which ingredient does the work? What does the control "kernel used twice" show?
 
 <details><summary>Answer</summary>
 
-ANSWER_STUDY
+**On GPT-2, both do.** At 64 coalitions, drawing by the kernel cuts the mean error from 0.97 to 0.51, drawing with partners cuts it to 0.63, and both together to 0.39.
+With only 16 coalitions, none of this has set in yet: the four correct recipes lie between 1.25 and 1.61, with wide error bars.
+
+**Without higher-order interactions, it's all about the partners.** Drawing by the kernel removes less than a third of the error, at any budget.
+Drawing with partners removes *all* of it from 32 coalitions on, with either way of drawing. So "which ingredient is better" has no answer until you say for which game.
+
+**"Kernel used twice" looks as if it converged.** Its error on GPT-2 falls with every step, and that's what makes the mistake dangerous.
+But it's on its way to 0.63, the value of your curve at $\alpha=2$, while the correct recipes are on their way to zero.
+Now look at the right panel: there the wrong recipe is as good as the correct one. If you had tested your code on that game only, you'd never have noticed the mistake.
 
 </details>
 '''
@@ -2010,7 +2088,8 @@ r'''
 > You should spend up to 10 minutes on this exercise.
 > ```
 
-You've met the same fact three times: interactions of two players don't care about groups, about the power of the kernel, or about a small sample drawn with partners. Find out why. Take a pair interaction between $i$ and $j$ with dividend $d$, any coalition $S$, and its partner $N\setminus S$.
+You've met the same fact three times: interactions of two players don't care about groups, about the power of the kernel, or about a small sample drawn with partners. Find out why.
+Take a pair interaction between $i$ and $j$ with dividend $d$, any coalition $S$, and its partner $N\setminus S$.
 
 1. Write down $v(S)-v(N\setminus S)$ for the three cases: $S$ contains both of them, one of them, or neither.
 2. Find two numbers $\phi_i$ and $\phi_j$ so that $\sum_{k\in S}\phi_k-\sum_{k\notin S}\phi_k$ gives the same result in all three cases.
@@ -2020,8 +2099,10 @@ You've met the same fact three times: interactions of two players don't care abo
 
 1. If both are in $S$, the difference is $d$. If neither is, both are in the partner, and it's $-d$. If $S$ has one of them, neither coalition has the pair, and it's 0.
 2. $\phi_i=\phi_j=d/2$ gives $d$, $-d$ and 0. So the *difference* between partners behaves exactly like two separate players with half of the dividend each, and that's the Shapley value.
-   When a coalition and its partner always come together with the same weight, only these differences decide the fit. A straight line passes through all of them, so there's no error left, whichever partners you happened to draw, as long as there are enough of them.
-3. No. If $S$ has all three, the difference is $d$. If it has two of them, neither side is complete, and the difference is 0. A straight line with $d/3$ each would give $d$ and $d/3$. This misfit is what sampling has to average away.
+   When a coalition and its partner always come together with the same weight, only these differences decide the fit.
+   A straight line passes through all of them, so there's no error left, whichever partners you happened to draw, as long as there are enough of them.
+3. No. If $S$ has all three, the difference is $d$. If it has two of them, neither side is complete, and the difference is 0. A straight line with $d/3$ each would give $d$ and $d/3$.
+   This misfit is what sampling has to average away.
 
 </details>
 '''
@@ -2034,7 +2115,8 @@ You've met the same fact three times: interactions of two players don't care abo
 r'''
 ## The two explainers, side by side
 
-Back to the question from the beginning: is the difference between KernelSHAP and PartitionSHAP an error, or a different question? You can now make the test we announced. Give both explainers more computation, and see which difference from the Shapley values goes away.
+Back to the question from the beginning: is the difference between KernelSHAP and PartitionSHAP an error, or a different question? You can now make the test we announced.
+Give both explainers more computation, and see which difference from the Shapley values goes away.
 
 **Make a prediction first:** the two phrases needed 60 model calls. How many calls does the full KernelSHAP recipe need to come closer to the Shapley values than the phrases?
 '''
@@ -2054,9 +2136,8 @@ ax.scatter([256], [(kernel_fit - shapley).abs().max()], color=utils.GAINS, marke
 groupings = {
     "two phrases": PHRASES,
     "four phrases": [(0, 1), (2, 3), (4,), (5, 6, 7)],
-    "The Statue | of Liberty is in the city": [(0, 1), (2, 3, 4, 5, 6, 7)],
 }
-for (name, groups), marker in zip(groupings.items(), "ovD"):
+for (name, groups), marker in zip(groupings.items(), "ov"):
     counted = CountedScore(gpt2_score)
     distance = (owen_values(counted, 8, groups) - shapley).abs().max().item()
     ax.plot([counted.calls, 256], [distance, distance], color=utils.NEW, linewidth=1.2, linestyle=":")
@@ -2098,7 +2179,12 @@ r'''
 
 <details><summary>Answer</summary>
 
-ANSWER_CLOSE
+"An approximation of the Shapley values" is a claim about an error, so ask how large it is and how it changes with more calls.
+Here the two phrases are 1.51 away from the Shapley values, and they stay there: the 60 calls are all the calls there are.
+KernelSHAP is closer on average with only 34 calls (0.78), and it reaches the four phrases' 0.54, which cost 96 calls, with 66 (0.39). As an approximation, PartitionSHAP loses here.
+
+But it isn't one. It's the exact answer to the question what the words add when the phrases arrive as blocks. If that's the authors' question, the credits are fine, and the paper should say so and list the phrases.
+If it isn't, more computation won't help them.
 
 </details>
 '''
@@ -2115,8 +2201,8 @@ r'''
 |---|---|---|
 | Two explainers can disagree without any error. | Exact credits of one prompt, with and without phrases | Same scores, no sampling, and the same total |
 | An uneven cut moves the credit of an interaction. | A boundary slides through a planted triple | A planted pair, cut in the same way, doesn't move |
-| On GPT-2, only interactions of three or more words respond. | The heatmap without pairs is unchanged | The heatmap with singles and pairs only is empty |
-| The strongest rows come from one state, *The Statue of*. | Another last word, and the three rows calm down | The other rows change as little as before |
+| Only interactions of three or more words respond to a boundary, on GPT-2 too. | The heatmap without pairs is unchanged | The heatmap with singles and pairs only is empty |
+| The strongest rows come from the state *The Statue of*. | Another last word, and the three rows calm down | In the other rows, the changes stay below half a point as before |
 | Only the Shapley kernel turns the fit into Shapley values. | The error against the exponent $\alpha$ | With singles and pairs only, every exponent works |
 | Which sampling ingredient helps depends on the interactions. | Four recipes that differ in one switch at a time | Using the kernel twice stays wrong; a game with only pairs |
 
@@ -2131,7 +2217,11 @@ Can you explain to somebody who hasn't done this lesson why interactions of *two
 r'''
 ## Summary of 4️⃣
 
-SUMMARY4
+- A drawn row needs a weight that fits the way it was drawn: chance times weight has to be proportional to the kernel. Use the kernel twice, and the fit settles on wrong credits.
+- On GPT-2, drawing by the kernel and drawing with partners both help. Together they left less than half of the error at 64 coalitions.
+- With singles and pairs only, partners alone make the fit exact, because a coalition and its partner differ by a plain sum of credits. Such a game can't tell a correct recipe from a wrong one.
+- The credits always add up to the total, so that is never evidence. The spread between samples is.
+- KernelSHAP's distance from the Shapley values is an error, and calls remove it. PartitionSHAP's distance is a different question, and calls don't.
 '''
 
 
@@ -2149,7 +2239,8 @@ r'''
 # ! TAGS: []
 
 r'''
-You've built the credits behind PartitionSHAP and KernelSHAP, found the rule that connects them to interactions, and taken a sampling recipe apart. We ran five more experiments and haven't shown you any of them. Before you see the results, predict them.
+You've built the credits behind PartitionSHAP and KernelSHAP, found the rule that connects them to interactions, and taken a sampling recipe apart. We ran five more experiments and haven't shown you any of them.
+Before you see the results, predict them.
 
 This is how Stanford's CS 312 *[Deep Learning Alchemy](https://deep-learning-alchemy.github.io/)* tests understanding: if you understand a system, you can say what it will do in a setting you haven't tried.
 A wrong answer here isn't a failure. It's the most useful thing that can happen in this lesson, because it shows you exactly which part of your picture is off.
@@ -2166,7 +2257,8 @@ A wrong answer here isn't a failure. It's the most useful thing that can happen 
 - **Medium** means one setting beyond the range you ran.
 - **Hard** means a regime you never saw, or a number rather than a direction.
 
-**Scoring.** The right interval earns full points and any other interval earns nothing; a ranking earns one point for each pair of runs you order correctly; a one-word answer earns full points or nothing. There are 14 points in total. The score is for you: it isn't saved or sent anywhere.
+**Scoring.** The right interval earns full points and any other interval earns nothing; a ranking earns one point for each pair of runs you order correctly; a one-word answer earns full points or nothing.
+There are 14 points in total. The score is for you: it isn't saved or sent anywhere.
 
 > ```yaml
 > Importance: 🔵🔵🔵🔵⚪
@@ -2175,7 +2267,8 @@ A wrong answer here isn't a failure. It's the most useful thing that can happen 
 > ```
 
 **The baseline.** Every question changes one call from this lesson.
-The prompt was *The Statue of Liberty is in the city of*, the score the log-probability of *New*. Without groups, *Statue* got BASE_STATUE. In the rows *Statue | of* and *of | Liberty* its credit was negative. The largest change of any credit in the whole heatmap was BASE_MAX.
+The prompt was *The Statue of Liberty is in the city of*, the score the log-probability of *New*. Without groups, *Statue* got 0.61. In the rows *Statue | of* and *of | Liberty* its credit was negative.
+The largest change of any credit in the whole heatmap was 1.85.
 The two phrases of four words each needed 60 model calls, no groups 256.
 '''
 
@@ -2263,15 +2356,17 @@ r'''
 ## Q4. The cheapest exact answer &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 3 points
 
 **From the lesson.** On GPT-2 with only singles and pairs, samples of 32 different coalitions drawn with partners gave the exact Shapley values.
-**This question changes.** You may choose the coalitions yourself, as cleverly as you like. The empty and the full prompt are measured anyway and don't count.
+**This question changes.** You choose the coalitions yourself, as cleverly as you like. But it has to be one fixed list that works for *every* eight-player game with only singles and pairs.
+The empty and the full coalition are measured anyway and don't count.
 
 ```diff
 - sample = draw_coalitions(8, budget=32, by_kernel=True, with_partner=True, seed=seed)
 + sample = [...]  # your choice of different coalitions, each with its partner
-  kernelshap(pairs_table.__getitem__, 8, sample, [1.0] * len(sample))
+- kernelshap(pairs_table.__getitem__, 8, sample, [1.0] * len(sample))
++ kernelshap(any_game_of_singles_and_pairs, 8, sample, [1.0] * len(sample))
 ```
 
-**What is the smallest number of different coalitions, partners included, that can give the exact Shapley values of this eight-player game?**
+**What is the smallest number of different coalitions, partners included, that gives the exact Shapley values of all these games?**
 
 | a | b | c | d | e |
 |---|---|---|---|---|
@@ -2286,7 +2381,7 @@ r'''
 r'''
 ## Q5. Another landmark &nbsp;·&nbsp; Hard &nbsp;·&nbsp; one word &nbsp;·&nbsp; 2 points
 
-**From the lesson.** A boundary changed some word's credit by up to BASE_MAX points on the Statue of Liberty prompt.
+**From the lesson.** A boundary changed some word's credit by up to 1.85 points on the Statue of Liberty prompt.
 **This question changes.** The landmark and the answer: *The Eiffel Tower is in the city of*, and the score is the log-probability of *Paris*. The changes in credit are measured in the same unit.
 
 ```diff
@@ -2296,7 +2391,7 @@ r'''
   (scan - scan[0]).abs().max()
 ```
 
-**Is the largest change on this prompt** *smaller*, *similar* **or** *larger*? (*Similar* means within 20% of BASE_MAX.)
+**Is the largest change on this prompt** *smaller*, *similar* **or** *larger*? (*Similar* means within 20% of 1.85.)
 '''
 
 
@@ -2383,7 +2478,7 @@ If you chose c, you probably shared the dividend equally among the five. If you 
 <details>
 <summary>Reveal - Q2: move the name</summary>
 
-*Statue* gets a negative credit in **2 of the 9 rows**, and they are the same two boundaries as before: *Statue | of* (REV_Q2A) and *of | Liberty* (REV_Q2B). Without groups its credit is REV_Q2C.
+*Statue* gets a negative credit in **2 of the 9 rows**, and they are the same two boundaries as before: *Statue | of* (-1.30) and *of | Liberty* (-1.37). Without groups its credit is +0.66.
 
 **Answer: c.**
 
@@ -2409,11 +2504,13 @@ If you put B first, you judged by the small group.
 <details>
 <summary>Reveal - Q4: the cheapest exact answer</summary>
 
-**14** coalitions are enough: seven single words, each with its partner. We'll call a coalition and its partner a couple. With six couples, no choice can work.
+**14** coalitions are enough: seven single words, each with its partner. We'll call a coalition and its partner a couple.
+With six couples there's no such list: the best of 500 choices was off by 0.41 on at least one of six games.
 
 **Answer: d.**
 
-**The mental model.** In a game of singles and pairs, the difference between a coalition and its partner behaves exactly like a sum of separate credits. So each couple gives you one clean linear equation for the eight credits.
+**The mental model.** In a game of singles and pairs, the difference between a coalition and its partner behaves exactly like a sum of separate credits.
+So each couple gives you one clean linear equation for the eight credits.
 The total gives you an eighth equation for free, which leaves seven to buy: $7\times2=14$. With six couples there are fewer equations than unknowns.
 That's 16 calls with the empty and the full prompt, instead of 256.
 If you chose e, you took the 32 from the lesson for a limit. If you chose b, you counted each couple once: 7 or 8 equations are right, but each of them takes two calls.
@@ -2423,13 +2520,14 @@ If you chose e, you took the 32 from the lesson for a limit. If you chose b, you
 <details>
 <summary>Reveal - Q5: another landmark</summary>
 
-The largest change is **REV_Q5**, in the row *is | in*, against BASE_MAX for the Statue of Liberty.
+The largest change is **0.89**, in the row *is | in*, against 1.85 for the Statue of Liberty.
 
 **Answer: smaller.**
 
 **The mental model.** The large changes on the first prompt didn't come from cutting a name. They came from *The Statue of*, a leftover prompt that GPT-2 finishes with a word other than *New*, with near certainty.
-*The Eiffel of* isn't the beginning of anything. What remains are the ordinary interactions, and they moved credits by about REV_ORD points when we took that accident away with the ending *called*.
-Here they're somewhat larger than that, which our explanation doesn't predict. One guess is *The Tower of*, which has a famous continuation too. That's a guess, and you know how to test it.
+*The Eiffel of* doesn't do that. It makes *Paris* much more likely than no words at all (-3.78 against -8.82).
+So we're closer to the ending *called*, where the largest change was 0.48. What's left is a milder accident: in the row *is | in*, the word that loses 0.89 is *is*.
+When *The Eiffel Tower* is already there, it turns the prompt into *The Eiffel Tower is of*, and *Paris* drops from -3.81 to -9.38. GPT-2's first guess is then *course*.
 If you chose *similar*, you may have expected every name to behave like the Statue of Liberty.
 
 </details>
@@ -2443,7 +2541,8 @@ If you chose *similar*, you may have expected every name to behave like the Stat
 r'''
 ## Try it yourself - reproduce one result
 
-Q1, Q3 and Q4 are instant to check. For Q2 and Q5 you can go further and try a landmark of your own. Pick a target that starts with a space and is a single token, and keep to about eight words, because each additional word doubles the number of calls.
+Q1, Q3 and Q4 are instant to check. For Q2 and Q5 you can go further and try a landmark of your own.
+Pick a target that starts with a space and is a single token, and keep to about eight words, because each additional word doubles the number of calls.
 
 ```python
 MY_WORDS, MY_TARGET = ("The", "Leaning", "Tower", "of", "Pisa", "is", "in"), tokenizer.encode(" Italy")[0]
@@ -2489,15 +2588,21 @@ for letter, groups in {"A": [(0, 1), (2, 3), (4, 5), (6, 7)], "B": [(0,), tuple(
     q3_values[letter] = counted.calls
 
 
-def error_with_couples(firsts: Sequence[Coalition]) -> float:
-    """The largest credit error of KernelSHAP on the pairs-only game, from these coalitions and their partners."""
-    sample = [coalition for first in firsts for coalition in (first, everyone - first)]
-    return (kernelshap(pairs_table.__getitem__, 8, sample, [1.0] * len(sample)) - pairs_exact).abs().max().item()
-
-
-pairs_exact = owen_values(pairs_table.__getitem__, 8, NO_GROUPS)
-seven_couples = error_with_couples([frozenset({word}) for word in range(7)])
 rng = random.Random(0)
+pair_games = [pairs_table]  # GPT-2's singles and pairs, and five random games of the same kind
+for _ in range(5):
+    pair_games.append(game_from_dividends(8, {group: rng.gauss(0, 1) for group in only_pairs}))
+pair_games = [(game, owen_values(game.__getitem__, 8, NO_GROUPS)) for game in pair_games]
+
+
+def error_with_couples(firsts: Sequence[Coalition]) -> float:
+    """KernelSHAP's largest credit error on any of the six games, from these coalitions and their partners."""
+    sample = [coalition for first in firsts for coalition in (first, everyone - first)]
+    weights = [1.0] * len(sample)
+    return max((kernelshap(game.__getitem__, 8, sample, weights) - exact).abs().max().item() for game, exact in pair_games)
+
+
+seven_couples = error_with_couples([frozenset({word}) for word in range(7)])
 halves = [coalition for coalition in interior if 0 in coalition]  # one of each couple
 six_couples = min(error_with_couples(rng.sample(halves, 6)) for _ in range(500))
 q4_value = 14 if seven_couples < 1e-9 < six_couples else None
@@ -2514,17 +2619,22 @@ print(f"Q2: credit of 'Statue' is negative in {q2_value} of 9 rows")
 for name, credit in zip(utils.boundary_names(VISIT), visit_scan[:, 3].tolist()):
     print(f"      {name:<16} {credit:+.2f}")
 print("Q3: model calls", q3_values)
-print(f"Q4: largest error with 7 couples (14 coalitions) {seven_couples:.0e}; the best of 500 choices of 6 couples {six_couples:.2f}")
+print(f"Q4: largest error on six games with 7 couples (14 coalitions) {seven_couples:.0e}; best of 500 choices of 6 couples {six_couples:.2f}")
 row = int(tower_change.max(1).values.argmax())
 print(f"Q5: largest change {q5_value:.2f}, in the row '{utils.boundary_names(TOWER)[row]}'; Statue of Liberty {base_max:.2f}")
 print("      largest change in each row", [round(value, 2) for value in tower_change.max(1).values.tolist()])
 print(f"      Statue of Liberty with the ending 'called': {(called_scan - called_scan[0]).abs().max():.2f}")
+print("      change in the row 'is | in':", dict(zip(TOWER, (tower_scan[4] - tower_scan[0]).numpy().round(2).tolist())))
+for visible in ((), (0, 1), (0, 1, 2), (0, 1, 2, 3)):
+    logprobs = next_word_logprobs(TOWER, "of", visible)
+    guess = tokenizer.decode(logprobs.argmax().item())
+    print(f"      '{' '.join(TOWER[word] for word in visible)} of': log p(Paris) = {logprobs[tokenizer.encode(' Paris')[0]]:.2f}, first guess '{guess}'")
 utils.plot_quiz_runs(
     {
         "Q1: credits, groups of 1, 1 and 3": {f"*player {player}": credit for player, credit in enumerate(five_credits.tolist())},
         "Q2: rows where Statue is negative": {"The Statue ...": int((gpt2_scan[:, 1] < 0).sum()), "*We visited ...": q2_value},
         "Q3: model calls": {"4 + 4": 60, "*A: 2 + 2 + 2 + 2": q3_values["A"], "*C: 2 + 6": q3_values["C"], "*B: 1 + 7": q3_values["B"]},
-        "Q4: error, singles and pairs only": {"*6 couples (best of 500)": six_couples, "*7 couples": seven_couples},
+        "Q4: worst error on six pair games": {"*6 couples (best of 500)": six_couples, "*7 couples": seven_couples},
         "Q5: largest change in credit": {"Statue of Liberty": base_max, "*Eiffel Tower": q5_value},
     },
     ylabels=["credit", "rows", "calls", "largest credit error", "points of log-probability"],
@@ -2560,7 +2670,8 @@ r'''
 <summary>Help - how should I read this figure?</summary>
 
 One panel per question; gray bars are runs from the lesson and orange bars are the new ones.
-**Q1:** the two players who are alone get a third each, and the other three share the last third. **Q2:** the two negative rows move along with the name. **Q3:** the price follows the largest group, and one word against seven costs as much as no groups.
+**Q1:** the two players who are alone get a third each, and the other three share the last third. **Q2:** the two negative rows move along with the name.
+**Q3:** the price follows the largest group, and one word against seven costs as much as no groups.
 **Q4:** seven couples (a coalition and its partner) leave no error (no bar), and six can't be enough. **Q5:** without the accident of *The Statue of*, a boundary changes the credits less.
 
 </details>
@@ -2590,7 +2701,8 @@ r'''
 r'''
 ## Bonus: ask the library
 
-The `shap` library has both explainers. Give them the smallest version of your toy: three players, and a score of 1 only if all three are there. `PartitionExplainer` needs to know how the players are grouped. It takes a *tree* that joins two groups at a time, and here we tell it to join players 0 and 1 first.
+The `shap` library has both explainers. Give them the smallest version of your toy: three players, and a score of 1 only if all three are there. `PartitionExplainer` needs to know how the players are grouped.
+It takes a *tree* that joins two groups at a time, and here we tell it to join players 0 and 1 first.
 
 **Make a prediction first:** which credits will each of them return?
 '''
@@ -2637,27 +2749,32 @@ r'''
 
 One library, one game, two answers, and you can explain both: 1/3 each without groups, and 1/4, 1/4 and 1/2 with the pair (0, 1) against player 2.
 
-The tree has a consequence that's easy to miss. `PartitionExplainer` always works with groups inside groups, each split into two. Wherever a triple comes apart in such a tree, it comes apart two against one. So a positive triple *never* gets 1/3 each, whatever tree you use: somebody always gets 1/2.
+The tree has a consequence that's easy to miss. `PartitionExplainer` always works with groups inside groups, each split into two. Wherever a triple comes apart in such a tree, it comes apart two against one.
+So a triple is *never* shared equally, whatever tree you use: somebody always gets 1/2.
 
 </details>
 
 ## Bonus: groups inside groups
 
 Extend `owen_values` to a tree. A tree is a nested tuple such as `(((0, 1), 2), (3, (4, 5)))`, and only those orders count in which *every* subtree arrives as one block.
-Work out the rule for dividends first: at each split that separates an interaction, half of what's left goes to each side. Then predict what a pair, a triple and a four-way interaction get in different trees, and check the triple against the library.
+Work out the rule for dividends first: at each split that separates an interaction, half of what's left goes to each side.
+Then predict what a pair, a triple and a four-way interaction get in different trees, and check the triple against the library.
 Is there a tree in which a four-way interaction is shared equally?
 
 ## Bonus: a smarter budget
 
-The recipe `"kernel + partner"` can draw the same coalition many times, although it learns nothing from the second time. You could take *all* coalitions with one word or with one word missing first, and draw only the rest (the `shap` library does something like this).
+The recipe `"kernel + partner"` can draw the same coalition many times, although it learns nothing from the second time.
+You could take *all* coalitions with one word or with one word missing first, and draw only the rest (the `shap` library does something like this).
 Those rows aren't random anymore, so think about their row weights before you write code. Then add your recipe to `sampling_study`. At which budgets does it beat `"kernel + partner"`?
 
 ## What this lesson doesn't show
 
-- We looked at one prompt closely, and at three relatives of it. That a boundary changes credits on GPT-2 is a measurement for these prompts, not a law about language models. The rule $1/(k\,m)$ is a theorem, and it holds for every model.
+- We looked at one prompt closely, and at three relatives of it. That a boundary changes credits on GPT-2 is a measurement for these prompts, not a law about language models.
+  The rule $1/(k\,m)$ is a theorem, and it holds for every model.
 - "Hidden" meant *deleted* here. Replacing words by a neutral token, or by words from other texts, gives a different game with other odd states. No explainer can make this choice for you.
 - GPT-2 small isn't very sure about New York, and the score is the log-probability of a single token. Another score, such as the probability itself, has other interactions.
-- We measured the error of KernelSHAP by comparing it with all 256 scores. On a real problem you don't have those, and the spread between samples is the best you can get. It shows you the noise, but it can't show a mistake like using the kernel twice.
+- We measured the error of KernelSHAP by comparing it with all 256 scores. On a real problem you don't have those, and the spread between samples is the best you can get.
+  It shows you the noise, but it can't show a mistake like using the kernel twice.
 - Eight words are few. How many calls you need for thirty words depends on how strong their higher interactions are, and nothing here tells you that in advance.
 
 Where to go next: section 16.3 meets explainers that read the credits out of the model's structure instead of sampling, and section 16.6 looks for the few interactions that matter in a longer GPT-2 prompt.
@@ -2665,7 +2782,9 @@ Where to go next: section 16.3 meets explainers that read the credits out of the
 ## Reading links
 
 - [A Unified Approach to Interpreting Model Predictions](https://arxiv.org/abs/1705.07874): SHAP, and the regression behind KernelSHAP.
-- [Improving KernelSHAP: Practical Shapley Value Estimation via Linear Regression](https://arxiv.org/abs/2012.01536): what drawing with partners ("paired sampling") does to the variance, and how to tell when you've sampled enough.
+- [Improving KernelSHAP:
+  Practical Shapley Value Estimation via Linear Regression](https://arxiv.org/abs/2012.01536): what drawing with partners ("paired sampling") does to the variance, and how to tell when you've sampled enough.
 - [Values of Games with A Priori Unions](https://doi.org/10.1007/978-3-642-45494-3_7): Owen's original paper.
-- [SHAP KernelExplainer](https://shap.readthedocs.io/en/latest/generated/shap.KernelExplainer.html) and [SHAP PartitionExplainer](https://shap.readthedocs.io/en/latest/generated/shap.PartitionExplainer.html) in the library's documentation.
+- The `shap` library's documentation for [KernelExplainer](https://shap.readthedocs.io/en/latest/generated/shap.KernelExplainer.html)
+  and [PartitionExplainer](https://shap.readthedocs.io/en/latest/generated/shap.PartitionExplainer.html).
 '''

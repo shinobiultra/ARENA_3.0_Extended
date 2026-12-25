@@ -174,8 +174,13 @@ if MAIN:
 # %%
 
 if MAIN:
-    gpt2_score = CountedScore(prompt_score)  # remembers all 256 scores, so that the rest of the lesson is fast
+    gpt2_score = without_groups  # it has already measured all 256 coalitions, so the scan costs no new model calls
     gpt2_scan = boundary_scan(gpt2_score, 8)
+    print(f"{gpt2_scan.shape[0]} boundaries x {gpt2_scan.shape[1]} words, {gpt2_score.calls} model calls so far")
+
+# %%
+
+if MAIN:
     change = gpt2_scan - gpt2_scan[0]
     
     fig, ax = plt.subplots(figsize=(8.2, 4.4))
@@ -327,11 +332,17 @@ if MAIN:
         {"... is in the city of": gpt2_scan - gpt2_scan[0], "... is in the city called": called_scan - called_scan[0]}, WORDS
     )
     plt.show()
-    statue_first = next_word_logprobs(WORDS, "called", {0, 1})
-    print(f"'The Statue called': log p(New) = {statue_first[NEW]:.2f}, with no words at all {called_score(frozenset()):.2f}")
     print("Credit of 'Statue' in the eight rows")
     print("  of:    ", [round(credit, 2) for credit in gpt2_scan[:, 1].tolist()])
     print("  called:", [round(credit, 2) for credit in called_scan[:, 1].tolist()])
+    print("\nlog p(New), and GPT-2's first guess, while 'Liberty' is hidden")
+    for visible in ((), (1,), (1, 2), (0, 1), (0, 1, 2)):
+        states = [f"{' '.join(WORDS[word] for word in visible):<14}"]
+        for ending in ("of", "called"):
+            logprobs = next_word_logprobs(WORDS, ending, visible)
+            guess = f"{tokenizer.decode(logprobs.argmax().item())} ({logprobs.max().exp():.0%})"
+            states.append(f"[{ending}] {logprobs[NEW]:>6.2f} {guess:<15}")
+        print("  ".join(states))
 
 # %%
 
@@ -417,13 +428,15 @@ if MAIN:
     exponents = [round(-1 + 0.1 * step, 1) for step in range(41)]
     only_pairs = {group: dividend for group, dividend in gpt2_dividends.items() if len(group) <= 2}
     pairs_table = game_from_dividends(8, only_pairs, baseline=empty_score)
-    
+    gpt2_errors = weight_sweep(gpt2_score, 8, exponents)
+    pairs_errors = weight_sweep(pairs_table.__getitem__, 8, exponents)
+
+# %%
+
+if MAIN:
     fig, ax = plt.subplots(figsize=(8.4, 4.0))
-    for score, color, label in (
-        (gpt2_score, utils.GAINS, "GPT-2"),
-        (pairs_table.__getitem__, utils.NEW, "GPT-2, singles and pairs only"),
-    ):
-        ax.plot(exponents, weight_sweep(score, 8, exponents), color=color, marker="o", markersize=4, label=label)
+    ax.plot(exponents, gpt2_errors, color=utils.GAINS, marker="o", markersize=4, label="GPT-2")
+    ax.plot(exponents, pairs_errors, color=utils.NEW, marker="o", markersize=4, label="GPT-2, singles and pairs only")
     ax.axvline(1, color=utils.MUTED, linestyle=":", linewidth=1.2)
     ax.set_xlabel(r"exponent $\alpha$ of the Shapley kernel (0: equal weights, 1: KernelSHAP)")
     ax.set_ylabel("largest credit error")
@@ -519,6 +532,9 @@ if MAIN:
         print(f"{game}: mean error at a budget of" + "".join(f"{budget:>9}" for budget in budgets))
         for recipe, errors in recipes.items():
             print(f"    {recipe:<{len(game) + 21}}" + "".join(f"{error:>9.3f}" for error in errors.mean(1)))
+    print(f"GPT-2, 'kernel used twice' with all 254 coalitions (exponent 2): {weight_sweep(gpt2_score, 8, [2.0])[0]:.3f}")
+    scores, pair_scores = list(gpt2_table.values()), list(pairs_table.values())
+    print(f"Scores: from {min(scores):.1f} to {max(scores):.1f} on GPT-2, from {min(pair_scores):.1f} to {max(pair_scores):.1f} with singles and pairs only")
 
 # %%
 
@@ -533,9 +549,8 @@ if MAIN:
     groupings = {
         "two phrases": PHRASES,
         "four phrases": [(0, 1), (2, 3), (4,), (5, 6, 7)],
-        "The Statue | of Liberty is in the city": [(0, 1), (2, 3, 4, 5, 6, 7)],
     }
-    for (name, groups), marker in zip(groupings.items(), "ovD"):
+    for (name, groups), marker in zip(groupings.items(), "ov"):
         counted = CountedScore(gpt2_score)
         distance = (owen_values(counted, 8, groups) - shapley).abs().max().item()
         ax.plot([counted.calls, 256], [distance, distance], color=utils.NEW, linewidth=1.2, linestyle=":")
@@ -613,15 +628,21 @@ if MAIN:
         q3_values[letter] = counted.calls
     
     
-    def error_with_couples(firsts: Sequence[Coalition]) -> float:
-        """The largest credit error of KernelSHAP on the pairs-only game, from these coalitions and their partners."""
-        sample = [coalition for first in firsts for coalition in (first, everyone - first)]
-        return (kernelshap(pairs_table.__getitem__, 8, sample, [1.0] * len(sample)) - pairs_exact).abs().max().item()
-    
-    
-    pairs_exact = owen_values(pairs_table.__getitem__, 8, NO_GROUPS)
-    seven_couples = error_with_couples([frozenset({word}) for word in range(7)])
     rng = random.Random(0)
+    pair_games = [pairs_table]  # GPT-2's singles and pairs, and five random games of the same kind
+    for _ in range(5):
+        pair_games.append(game_from_dividends(8, {group: rng.gauss(0, 1) for group in only_pairs}))
+    pair_games = [(game, owen_values(game.__getitem__, 8, NO_GROUPS)) for game in pair_games]
+    
+    
+    def error_with_couples(firsts: Sequence[Coalition]) -> float:
+        """KernelSHAP's largest credit error on any of the six games, from these coalitions and their partners."""
+        sample = [coalition for first in firsts for coalition in (first, everyone - first)]
+        weights = [1.0] * len(sample)
+        return max((kernelshap(game.__getitem__, 8, sample, weights) - exact).abs().max().item() for game, exact in pair_games)
+    
+    
+    seven_couples = error_with_couples([frozenset({word}) for word in range(7)])
     halves = [coalition for coalition in interior if 0 in coalition]  # one of each couple
     six_couples = min(error_with_couples(rng.sample(halves, 6)) for _ in range(500))
     q4_value = 14 if seven_couples < 1e-9 < six_couples else None
@@ -638,17 +659,22 @@ if MAIN:
     for name, credit in zip(utils.boundary_names(VISIT), visit_scan[:, 3].tolist()):
         print(f"      {name:<16} {credit:+.2f}")
     print("Q3: model calls", q3_values)
-    print(f"Q4: largest error with 7 couples (14 coalitions) {seven_couples:.0e}; the best of 500 choices of 6 couples {six_couples:.2f}")
+    print(f"Q4: largest error on six games with 7 couples (14 coalitions) {seven_couples:.0e}; best of 500 choices of 6 couples {six_couples:.2f}")
     row = int(tower_change.max(1).values.argmax())
     print(f"Q5: largest change {q5_value:.2f}, in the row '{utils.boundary_names(TOWER)[row]}'; Statue of Liberty {base_max:.2f}")
     print("      largest change in each row", [round(value, 2) for value in tower_change.max(1).values.tolist()])
     print(f"      Statue of Liberty with the ending 'called': {(called_scan - called_scan[0]).abs().max():.2f}")
+    print("      change in the row 'is | in':", dict(zip(TOWER, (tower_scan[4] - tower_scan[0]).numpy().round(2).tolist())))
+    for visible in ((), (0, 1), (0, 1, 2), (0, 1, 2, 3)):
+        logprobs = next_word_logprobs(TOWER, "of", visible)
+        guess = tokenizer.decode(logprobs.argmax().item())
+        print(f"      '{' '.join(TOWER[word] for word in visible)} of': log p(Paris) = {logprobs[tokenizer.encode(' Paris')[0]]:.2f}, first guess '{guess}'")
     utils.plot_quiz_runs(
         {
             "Q1: credits, groups of 1, 1 and 3": {f"*player {player}": credit for player, credit in enumerate(five_credits.tolist())},
             "Q2: rows where Statue is negative": {"The Statue ...": int((gpt2_scan[:, 1] < 0).sum()), "*We visited ...": q2_value},
             "Q3: model calls": {"4 + 4": 60, "*A: 2 + 2 + 2 + 2": q3_values["A"], "*C: 2 + 6": q3_values["C"], "*B: 1 + 7": q3_values["B"]},
-            "Q4: error, singles and pairs only": {"*6 couples (best of 500)": six_couples, "*7 couples": seven_couples},
+            "Q4: worst error on six pair games": {"*6 couples (best of 500)": six_couples, "*7 couples": seven_couples},
             "Q5: largest change in credit": {"Statue of Liberty": base_max, "*Eiffel Tower": q5_value},
         },
         ylabels=["credit", "rows", "calls", "largest credit error", "points of log-probability"],
