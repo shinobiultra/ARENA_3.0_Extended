@@ -3,6 +3,7 @@
 import importlib
 import sys
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 import torch as t
@@ -14,27 +15,37 @@ for path in [ROOT, ROOT / "chapter8_automated_circuits" / "exercises"]:
 
 PART = "chapter8_automated_circuits.exercises.part5_causal_scrubbing"
 tests = importlib.import_module(f"{PART}.tests")
-solutions = importlib.import_module(f"{PART}.solutions")
+# The generated lesson displays its toy curve on import. Collection must never
+# wait for a student to close a figure on a desktop with an interactive backend.
+with patch("part5_causal_scrubbing.utils.plot_toy_losses"):
+    solutions = importlib.import_module(f"{PART}.solutions")
 utils = importlib.import_module(f"{PART}.utils")
 
 
 @pytest.fixture(scope="module")
 def setup():
     model = utils.load_attn_only_2l("cpu")
+    assert model.tokenizer is not None
     bos, half_len = model.tokenizer.bos_token_id, 20
     pos = slice(half_len + 1, 2 * half_len)
 
-    def induction_loss(logits, tokens):
+    def induction_loss(logits: t.Tensor, tokens: t.Tensor) -> float:
         logprobs = logits[:, pos].log_softmax(dim=-1)
         return -logprobs.gather(-1, tokens[:, pos.start + 1 : pos.stop + 1, None]).mean().item()
 
-    solutions.BOS, solutions.HALF_LEN, solutions.POS = bos, half_len, pos
-    solutions.N_HEADS = model.cfg.n_heads
-    solutions.induction_loss = induction_loss
     tokens = utils.repeated_random_tokens(bos, (8,), half_len, t.Generator().manual_seed(0), "cpu")
     with t.no_grad():
         original = induction_loss(model(tokens), tokens)
-    return model, tokens, original, bos, half_len
+    with patch.multiple(
+        solutions,
+        create=True,
+        BOS=bos,
+        HALF_LEN=half_len,
+        POS=pos,
+        N_HEADS=model.cfg.n_heads,
+        induction_loss=induction_loss,
+    ):
+        yield model, tokens, original, bos, half_len
 
 
 # ---- Part 1 ----
@@ -58,7 +69,9 @@ def test_resample_matching():
 def test_loss_recovered():
     tests.test_loss_recovered(solutions.loss_recovered)
     with pytest.raises(AssertionError):
-        tests.test_loss_recovered(lambda scrubbed, original, random: (scrubbed - original) / (random - original))
+        tests.test_loss_recovered(
+            lambda scrubbed, original, random: (scrubbed - original) / (random - original)
+        )
     with pytest.raises(AssertionError):
         tests.test_loss_recovered(lambda scrubbed, original, random: (random - scrubbed) / random)
 
@@ -86,7 +99,10 @@ def test_recursive_scores():
     swapped = {"s = parity(a) + parity(b)": (1.95, 0.037), "s = parity(a) + anything": (0.008, 1.0)}
     with pytest.raises(AssertionError):
         tests.test_recursive_scores(swapped)
-    both_pass = {"s = parity(a) + parity(b)": (0.008, 1.0), "s = parity(a) + anything": (0.008, 1.0)}
+    both_pass = {
+        "s = parity(a) + parity(b)": (0.008, 1.0),
+        "s = parity(a) + anything": (0.008, 1.0),
+    }
     with pytest.raises(AssertionError):
         tests.test_recursive_scores(both_pass)
 
@@ -137,7 +153,9 @@ def test_sender_restricted_input(setup):
 
     def inverted(model, tokens, senders, generator):
         everyone = [f"0.{h}" for h in range(12)] + ["embed"]
-        return solutions.sender_restricted_input(model, tokens, [s for s in everyone if s not in (senders or [])], generator)
+        return solutions.sender_restricted_input(
+            model, tokens, [s for s in everyone if s not in (senders or [])], generator
+        )
 
     with pytest.raises(AssertionError):
         tests.test_sender_restricted_input(inverted, *args)
@@ -173,7 +191,11 @@ def test_single_claim_results():
         "v reads only the embedding": (0.81, 0.004),
     }
     tests.test_single_claim_results(good, 0.94)
-    swapped = {**good, "q reads only the embedding": (0.81, 0.004), "v reads only the embedding": (0.39, 0.004)}
+    swapped = {
+        **good,
+        "q reads only the embedding": (0.81, 0.004),
+        "v reads only the embedding": (0.39, 0.004),
+    }
     with pytest.raises(AssertionError):
         tests.test_single_claim_results(swapped, 0.94)
     with pytest.raises(AssertionError):
@@ -184,7 +206,7 @@ def test_single_claim_results():
 
 
 def test_per_position_resample(setup):
-    model, tokens, _, bos, half_len = setup
+    _, tokens, _, bos, half_len = setup
     tests.test_per_position_resample(solutions.per_position_resample, tokens[:8], bos, half_len)
 
     def copies_ahead(tokens, offsets, bos, half_len, generator):
@@ -208,8 +230,13 @@ def test_per_position_resample(setup):
 
 def test_claimed_input(setup):
     model, tokens, _, bos, half_len = setup
-    solutions.claimed_input  # the per-position version is the last definition in the solutions
-    args = (solutions.claimed_input, solutions.sender_restricted_input, model, tokens[:3], solutions.Claim)
+    args = (
+        solutions.claimed_input,
+        solutions.sender_restricted_input,
+        model,
+        tokens[:3],
+        solutions.Claim,
+    )
     tests.test_claimed_input(*args)
 
     def ignores_offsets(model, tokens, claim, generator):
@@ -249,8 +276,12 @@ def test_refined_results():
         tests.test_refined_results(refined_weak, 0.94)
     with pytest.raises(AssertionError):
         tests.test_refined_results({k: v for k, v in good.items() if "control" not in k}, 0.94)
-    with pytest.raises(AssertionError):  # the hypothesis ladder plots refined+, so it can't be optional
-        tests.test_refined_results({k: v for k, v in good.items() if not k.startswith("refined+")}, 0.94)
+    with pytest.raises(
+        AssertionError
+    ):  # the hypothesis ladder plots refined+, so it can't be optional
+        tests.test_refined_results(
+            {k: v for k, v in good.items() if not k.startswith("refined+")}, 0.94
+        )
     refined_plus_weak = {**good, "refined+: q=[0..3], k=[0..4], v=[0]": (0.4, 0.01)}
     with pytest.raises(AssertionError):
         tests.test_refined_results(refined_plus_weak, 0.94)
