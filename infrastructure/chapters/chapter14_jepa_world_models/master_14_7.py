@@ -39,8 +39,8 @@ r'''
 Look for the white agent in the filmstrip below. The wall is blue, the goal is green and the amber square is glitter.
 From the same first frame and a list of 15 actions, three learned world models predict where the agent goes. We draw
 each predicted agent cell on the known map. After ten actions, these rendered frames have mean absolute pixel errors
-of **0.0263** for RSSM, **0.0242** for TD-MPC2-lite and **0.0000** for IRIS-lite on a 0–1 RGB scale over 192 traces. In another run a planner finds a glitter route worth **18.559**
-points in imagination. Its exact actions earn **0.570** in the grid.
+of **0.0205** for RSSM, **0.0251** for TD-MPC2-lite and **0.0000** for IRIS-lite on a 0–1 RGB scale over 192 traces. In another run the RSSM planner expects **32.288** points from a route.
+Its exact actions earn **0.590** in the grid.
 
 All three models train on images from one small pixel world. The RSSM classifies the agent cell from its latent state
 using labels derived from image brightness. TD-MPC2-lite predicts its own latent encoding, and IRIS-lite predicts
@@ -130,7 +130,7 @@ Follow the published methods and try a change to the reward error or map.
 r'''
 ## Setup code
 
-Run locally on CPU. The notebook and quiz use about 2–4 minutes on two CPU threads and generate their own data. There are no downloads.
+Run locally on CPU. The notebook and quiz use about four minutes on two CPU threads and generate their own data. There are no downloads.
 '''
 
 # ! CELL TYPE: code
@@ -343,7 +343,10 @@ $$h_{t+1}=\mathrm{GRU}(h_t,[z_t,a_t]),\qquad
 p_{t+1}=p(z\mid h_{t+1}),\qquad
 q_{t+1}=q(z\mid h_{t+1},o_{t+1}).$$
 
-The code can be sampled or chosen by mode in each categorical group. We use the mode in both fitting and evaluation to keep the CPU experiment reproducible. One-hot draws have no ordinary gradient, so we use the straight-through estimator. In the forward pass you see a one-hot vector. In the backward pass it behaves like the softmax.
+The code can be sampled or chosen by mode in each categorical group. We'll fit with samples from a seeded generator
+and evaluate both models with their modes. Sampling lets alternate codes receive training feedback while the model
+is still unsure. One-hot draws have no ordinary gradient, so we use the straight-through estimator. In the forward
+pass you see a one-hot vector. In the backward pass it behaves like the softmax.
 '''
 
 # ! CELL TYPE: markdown
@@ -359,21 +362,21 @@ r'''
 > You should spend up to 8 minutes on this exercise.
 > ```
 
-For logits of shape `[..., groups, codes]`, take one sample per group, or the mode if `sample=False`. Return one-hot values with softmax gradients.
+For logits of shape `[..., groups, codes]`, take one sample per group, or the mode if `sample=False`. Return one-hot values with softmax gradients. If a generator is supplied, use it for the categorical draw.
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: []
 
-def straight_through_state(logits, sample=True):
+def straight_through_state(logits, sample=True, generator=None):
     # EXERCISE
     # raise NotImplementedError()
     # END EXERCISE
     # SOLUTION
     probs = logits.softmax(dim=-1)
     if sample:
-        index = t.multinomial(probs.flatten(0, -2), 1).reshape(probs.shape[:-1])
+        index = t.multinomial(probs.flatten(0, -2), 1, generator=generator).reshape(probs.shape[:-1])
     else:
         index = probs.argmax(dim=-1)
     hard = F.one_hot(index, probs.shape[-1]).to(probs.dtype)
@@ -509,14 +512,14 @@ r'''
 > You should spend up to 10 minutes on this exercise.
 > ```
 
-Apply the recurrent update, compute the prior logits and, if pixels are present, compute posterior logits. Sample from the distribution available to the current step. Return new memory, code, prior and posterior.
+Apply the recurrent update, compute the prior logits and, if pixels are present, compute posterior logits. Sample from the distribution available to the current step, passing the generator through to the draw. Return new memory, code, prior and posterior.
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: []
 
-def rssm_transition(model, h, z, action, observation=None, sample=True):
+def rssm_transition(model, h, z, action, observation=None, sample=True, generator=None):
     # EXERCISE
     # raise NotImplementedError()
     # END EXERCISE
@@ -526,7 +529,7 @@ def rssm_transition(model, h, z, action, observation=None, sample=True):
     prior = model.prior(h)
     posterior = None if observation is None else model.posterior(t.cat((h, model.encode(observation)), dim=-1))
     chosen = prior if posterior is None else posterior
-    return h, straight_through_state(chosen, sample), prior, posterior
+    return h, straight_through_state(chosen, sample, generator), prior, posterior
     # END SOLUTION
 
 
@@ -629,10 +632,10 @@ class RSSM(nn.Module):
         self.reward = mlp(width + latent, width, 1)
         self.value = mlp(width + latent, width, 1)
 
-    def initial(self, pixels, sample=False):
+    def initial(self, pixels, sample=False, generator=None):
         h = pixels.new_zeros(len(pixels), self.width)
         logits = self.posterior(t.cat((h, self.encode(pixels)), dim=-1))
-        return h, straight_through_state(logits, sample)
+        return h, straight_through_state(logits, sample, generator)
 
     def features(self, h, z):
         return t.cat((h, z.flatten(-2)), dim=-1)
@@ -646,24 +649,26 @@ class RSSM(nn.Module):
         return t.stack(features, dim=1)
 
 
-def train_rssm(grid, train, updates=1400, seed=7, balance=0.8, progress=False):
+def train_rssm(grid, train, updates=1400, seed=7, balance=0.8, progress=False, sample_training=True):
     rng = seeded_generator(seed)
     states, actions, rewards = train
     model = RSSM()
+    # Fork the seeded state after initialization so categorical draws never move the batch RNG.
+    latent_rng = t.Generator().set_state(t.random.get_rng_state())
     optimizer = t.optim.AdamW(model.parameters(), lr=3e-3)
     all_pixels = grid.pixels(t.arange(SIDE**2))
-    for _ in trange(updates, desc="RSSM", disable=not progress):
+    for _ in trange(updates, desc="RSSM sampled" if sample_training else "RSSM modes", disable=not progress):
         batch = t.randint(len(states), (64,), generator=rng)
         pixels = all_pixels[states[batch, :6]]
         targets = pixel_targets(pixels)
         acts, rew = actions[batch, :5], rewards[batch, :5]
-        h, z = model.initial(pixels[:, 0], sample=False)
+        h, z = model.initial(pixels[:, 0], sample=sample_training, generator=latent_rng)
         posterior_features = [model.features(h, z)]
         dynamics_loss = h.new_zeros(())
         for k, action in enumerate(acts.unbind(dim=1)):
-            h, z, prior, post = rssm_transition(model, h, z, action, pixels[:, k + 1], sample=False)
+            h, z, prior, post = rssm_transition(model, h, z, action, pixels[:, k + 1], sample=sample_training, generator=latent_rng)
             posterior_features.append(model.features(h, z))
-            prior_state = model.features(h, straight_through_state(prior, sample=False))
+            prior_state = model.features(h, straight_through_state(prior, sample=sample_training, generator=latent_rng))
             dynamics_loss = dynamics_loss + 0.15 * balanced_kl(post, prior, balance)
             dynamics_loss = dynamics_loss + F.cross_entropy(model.pixel_head(prior_state), targets[:, k + 1])
         features = t.stack(posterior_features, dim=1)
@@ -689,7 +694,10 @@ r'''
 There is no shared coordinate system inside the three models. A position probe freezes a model and fits one affine
 function to predict two coordinates from its features. You can think of that fit as drawing a ruler across the feature
 space. The ruler can be a poor fit even when a model's own decoder is precise. We fit it on rollouts from one seed,
-then measure Manhattan distance on rollouts from another. They share one fixed map and some short action prefixes. That distance counts one cell for every row or column the readout misses.
+then measure Manhattan distance on rollouts from another. They share one fixed map and some short action prefixes.
+Manhattan distance counts one cell for every row or column the readout misses. A fixed ridge penalty depends on the
+scale of its inputs, so measure each feature in standard deviations from the probe-fit split. Clip predicted row
+and column to board bounds before scoring. Compare with the RSSM's own cell classifier, which needs no second fit.
 '''
 
 # ! CELL TYPE: markdown
@@ -705,7 +713,9 @@ r'''
 > You should spend up to 8 minutes on this exercise.
 > ```
 
-Fit a ridge-regularised affine map from observed-state features to row and column. Return a callable. Put the constant bias feature at the end and leave its coefficient unregularised.
+Fit a ridge-regularised affine map from observed-state features to row and column. Standardise each feature using
+the fit rows, using scale 1 for constant features. Return a callable that reuses those statistics. Put the constant
+bias feature at the end and leave its coefficient unregularised.
 '''
 
 # ! CELL TYPE: code
@@ -717,11 +727,14 @@ def linear_room_probe(features, labels, ridge=1e-4):
     # raise NotImplementedError()
     # END EXERCISE
     # SOLUTION
-    design = F.pad(features, (0, 1), value=1)
+    mean = features.mean(dim=0)
+    spread = features.std(dim=0, correction=0)
+    scale = t.where(spread > 0, spread, 1)
+    design = F.pad((features - mean) / scale, (0, 1), value=1)
     penalty = t.eye(design.shape[-1], dtype=design.dtype, device=design.device) * ridge
     penalty[-1, -1] = 0
     weights = t.linalg.solve(design.T @ design + penalty, design.T @ labels)
-    return lambda new: F.pad(new, (0, 1), value=1) @ weights
+    return lambda new: F.pad((new - mean) / scale, (0, 1), value=1) @ weights
     # END SOLUTION
 
 
@@ -737,7 +750,7 @@ if MAIN:
 r'''
 <details><summary>Hint</summary>
 
-The normal equations are `(XᵀX + R)W = XᵀY`. The padding also needs to happen at inference.
+The normal equations are `(XᵀX + R)W = XᵀY`. Use the training mean and scale at inference, then pad with ones.
 
 </details>
 '''
@@ -767,12 +780,46 @@ def copy_errors(traces):
     states, _, _ = traces
     return (coordinates(states[:, :1]) - coordinates(states[:, 1:])).abs().sum(dim=-1).mean(dim=0)
 
+
+@t.no_grad()
+def rssm_diagnostics(grid, model, traces):
+    states, actions, _ = traces
+    rollout = model.imagine(grid.pixels(states[:, 0]), actions)
+    decoded = model.pixel_head(rollout).argmax(-1)
+    decoder_accuracy = (decoded == states[:, 1:]).float().mean(dim=0)
+    open_cells = t.as_tensor(grid.open)
+    h, codes = model.initial(grid.pixels(open_cells))
+    distinct = codes.flatten(1).unique(dim=0).shape[0]
+    initial = model.pixel_head(model.features(h, codes)).argmax(-1)
+    return decoder_accuracy, distinct, (initial == open_cells).float().mean().item()
+
+
+def train_transition_lookup(train):
+    states, actions, _ = train
+    table = t.full((SIDE**2, N_ACTIONS), -1)
+    table[states[:, :4], actions[:, :4]] = states[:, 1:5]
+    return table
+
+
+def lookup_errors(table, traces):
+    states, actions, _ = traces
+    current = states[:, 0]
+    predictions = []
+    for action in actions.unbind(dim=1):
+        current = table[current, action]
+        if (current < 0).any():
+            raise ValueError("A state/action pair was missing from training.")
+        predictions.append(current)
+    predicted = coordinates(t.stack(predictions, dim=1))
+    return (predicted - coordinates(states[:, 1:])).abs().sum(dim=-1).mean(dim=0)
+
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-**Make a prediction first:** Start from one real frame and imagine 15 actions. At which horizon will the RSSM first have a larger average position error than copying the first frame?
+**Make a prediction first:** With the same initialization, batches, and 15 evaluation actions, which model will use
+more distinct first-frame codes? By the fifth action, will training with samples beat copying the first frame?
 '''
 
 # ! CELL TYPE: code
@@ -784,11 +831,19 @@ train = collect(grid, n=6144, horizon=8, seed=101)
 probe_traces = collect(grid, n=320, horizon=4, seed=102)
 test_traces = collect(grid, n=192, horizon=15, seed=103)
 rssm = train_rssm(grid, train, progress=True)
+mode_rssm = train_rssm(grid, train, progress=True, sample_training=False)
 rssm_probe = fit_probe(grid, rssm, probe_traces)
+mode_probe = fit_probe(grid, mode_rssm, probe_traces)
 rssm_error = state_errors(grid, rssm, rssm_probe, test_traces)
+mode_error = state_errors(grid, mode_rssm, mode_probe, test_traces)
 copy_last = copy_errors(test_traces)
-print("RSSM h=1,5,10,15:", [round(v, 3) for v in rssm_error[[0, 4, 9, 14]].tolist()])
-print("Copy first frame:", [round(v, 3) for v in copy_last[[0, 4, 9, 14]].tolist()])
+steps_shown = [0, 4, 9, 14]
+for name, model, errors_at_horizon in (("Sampled RSSM", rssm, rssm_error), ("Mode-trained RSSM", mode_rssm, mode_error)):
+    decoder, codes, initial_accuracy = rssm_diagnostics(grid, model, test_traces)
+    print(f"{name}: position MAE at 1,5,10,15:", [round(v, 3) for v in errors_at_horizon[steps_shown].tolist()])
+    print("  decoder correct (%):", [round(v, 1) for v in (100 * decoder[steps_shown]).tolist()])
+    print(f"  first-frame codes: {codes}/{len(grid.open)}; first-frame decoder correct: {100 * initial_accuracy:.1f}%")
+print("Copy first frame:", [round(v, 3) for v in copy_last[steps_shown].tolist()])
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -797,14 +852,26 @@ print("Copy first frame:", [round(v, 3) for v in copy_last[[0, 4, 9, 14]].tolist
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="font-size: 13px">RSSM h=1,5,10,15: [4.14, 3.903, 3.912, 3.937]
+<pre style="font-size: 13px">Sampled RSSM: position MAE at 1,5,10,15: [1.009, 1.192, 1.556, 1.695]
+  decoder correct (%): [54.7, 38.5, 28.6, 24.0]
+  first-frame codes: 35/59; first-frame decoder correct: 59.3%
+Mode-trained RSSM: position MAE at 1,5,10,15: [4.139, 3.925, 4.599, 5.32]
+  decoder correct (%): [3.1, 5.7, 9.4, 8.9]
+  first-frame codes: 1/59; first-frame decoder correct: 1.7%
 Copy first frame: [0.646, 1.729, 2.359, 2.734]</pre>
 
 </details>
 
 <details><summary>Help - how should I interpret this?</summary>
 
-The RSSM starts above the copy baseline at the first step, with 4.140 cells of mean error versus 0.646. It still has 3.912 cells of error at step 10. Our prior can use the action and a compressed encoding of the first frame, but this training run did not make those features reliable enough to predict position. Later we'll see how a plan can be optimistic with dynamics that make errors this large.
+The sampled model uses 35 distinct first-frame codes across 59 open cells. The mode-trained model
+uses 1. Before imagining any actions, their own classifiers locate the agent in 59.3% and 1.7% of
+those cells, respectively. Their imagined-step-1 decoder accuracies are 54.7% and
+3.1%. By step 15 they reach 24.0% and 8.9%.
+
+At step 5 the sampled model's probe error is 1.192 cells, versus 1.729 for the copy control.
+By step 15 its error grows to 1.695. Only the choice of categorical sample or mode changed during
+training. The classifier and code check help distinguish collapse from a probe fit that reads a meaningful state poorly.
 
 </details>
 
@@ -841,7 +908,7 @@ choice, drawing the whole camera frame anew at each imagined step is unnecessary
 of positive numbers that each sum to one. For example, two groups of three form two little distributions, even though we
 never sample from them. TD-MPC2 calls this normalisation SimNorm.
 
-The model starts from (z_t=E(o_t)), predicts (hat z_{t+1}=d(z_t,a_t)) and sees the matching target (E(o_{t+1})) only in the loss. Two action values learn from a target network with a delayed copy of their weights. The smaller of the two target estimates for each action limits overestimation before we pick the best action. See [2.2.1] for the DQN derivation.
+The model starts from $z_t=E(o_t)$, predicts $\hat z_{t+1}=d(z_t,a_t)$ and sees the matching target $E(o_{t+1})$ only in the loss. Two action values learn from a target network with a delayed copy of their weights. The smaller of the two target estimates for each action limits overestimation before we pick the best action. See [2.2.1] for the DQN derivation.
 '''
 
 # ! CELL TYPE: markdown
@@ -1010,7 +1077,7 @@ r'''
 ## Search for actions in imagination
 
 Start with uniform action probabilities at each planning step. Score a batch of sequences and fit the next proposal to
-the elite sequences. Keep a little uniform probability so a move dropped early can return. This categorical
+the highest scoring eighth of sequences (32 of 256 by default). Keep a little uniform probability so a move dropped early can return. This categorical
 cross-entropy method (CEM) is the planner from [14.3], here with five actions per step. The small exact bank in the test
 lets us check the winner against all possible plans. Later, the learned and true-reward planners will use the same
 search budget.
@@ -1029,7 +1096,9 @@ r'''
 > You should spend up to 12 minutes on this exercise.
 > ```
 
-Return the best sequence and its scalar score. If a candidate bank is provided, select the maximum directly. Otherwise refine a categorical CEM proposal using the highest scoring sequences. The scorer sees a whole batch of sequences.
+Return the best sequence and its scalar score. If a candidate bank is provided, select the maximum directly. Otherwise refine a categorical CEM proposal using the highest scoring eighth of each population. Keep 10% uniform
+probability at each step. Sample with the seeded generator, and always put the best sequence so far in row zero
+of the batch, starting with the all-stay sequence. The scorer sees the whole batch.
 '''
 
 # ! CELL TYPE: code
@@ -1126,13 +1195,16 @@ print("Goal reached at least once:", native_planning)
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="font-size: 13px">Goal reached at least once: {&#x27;RSSM&#x27;: 0.0833333358168602, &#x27;TD-MPC2-lite&#x27;: 0.5}</pre>
+<pre style="font-size: 13px">Goal reached at least once: {&#x27;RSSM&#x27;: 0.6666666865348816, &#x27;TD-MPC2-lite&#x27;: 0.5}</pre>
 
 </details>
 
 <details><summary>Help - how should I interpret this?</summary>
 
-At horizon ten, TD-MPC2-lite has 2.192 cells of average position error and the RSSM has 3.912. The TD planner reaches the goal from 6 of 12 starts, and the RSSM planner from 1 of 12. A rescue from near the goal can depend on only a few useful imagined steps, even when the average long rollout is rough.
+At horizon ten, TD-MPC2-lite has 2.415 cells of average position error and the sampled RSSM has
+1.556. From the same 12 starts, the TD planner reaches the goal 6 times and the
+RSSM planner 8 times. The probe scores position along random action orders, while planning selects actions
+using the model's reward predictions.
 
 </details>
 
@@ -1565,7 +1637,11 @@ iris_probe = fit_probe(grid, iris, probe_traces)
 iris_error = state_errors(grid, iris, iris_probe, test_traces)
 models = {"RSSM": rssm, "TD-MPC2-lite": td, "IRIS-lite": iris}
 probes = {"RSSM": rssm_probe, "TD-MPC2-lite": td_probe, "IRIS-lite": iris_probe}
-errors = {"RSSM": rssm_error, "TD-MPC2-lite": td_error, "IRIS-lite": iris_error, "Copy first frame": copy_last}
+lookup = train_transition_lookup(train)
+lookup_error = lookup_errors(lookup, test_traces)
+print(f"TRAIN prefix lookup: {(lookup >= 0).sum().item()}/{len(grid.open) * N_ACTIONS} open-state/action pairs")
+errors = {"RSSM": rssm_error, "TD-MPC2-lite": td_error, "IRIS-lite": iris_error,
+          "Copy first frame": copy_last, "Mode-trained RSSM": mode_error, "TRAIN lookup": lookup_error}
 print("Mean Manhattan position error at horizon 10:")
 for name, values in errors.items():
     print(f"{name:16s} {values[9]:.3f}")
@@ -1577,20 +1653,25 @@ for name, values in errors.items():
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="font-size: 13px">Mean Manhattan position error at horizon 10:
-RSSM             3.912
-TD-MPC2-lite     2.192
-IRIS-lite        0.062
-Copy first frame 2.359</pre>
+<pre style="font-size: 13px">TRAIN prefix lookup: 295/295 open-state/action pairs
+Mean Manhattan position error at horizon 10:
+RSSM             1.556
+TD-MPC2-lite     2.415
+IRIS-lite        0.056
+Copy first frame 2.359
+Mode-trained RSSM 4.599
+TRAIN lookup     0.000</pre>
 
 </details>
 
 <details><summary>Help - how should I interpret this?</summary>
 
-At horizon 10, IRIS-lite has 0.062 cells of probe error. Its token decoder predicts the correct agent cell on all
+At horizon 10, IRIS-lite has 0.056 cells of probe error. Its token decoder predicts the correct agent cell on all
 192 test trajectories at that step, so the supplied map renderer reproduces the frame. The small residual probe error comes from estimating row and column with an affine
 map. The codebook can assign near-unique codes to the traversable cells of this fixed map, giving the transformer a much
-cleaner state label than a continuous model must extract on its own.
+cleaner state label than a continuous model must extract on its own. The lookup already saw all 295 open-cell/action
+pairs within the first four training steps and predicts every position in these test rollouts. The neural models are
+tested on new action orders from the same world, so measure their compounding errors here rather than transfer to a new map.
 
 </details>
 
@@ -1841,8 +1922,9 @@ def play_oracle(grid, start, horizon=9, seed=77):
         return discounted_return(grid.reward(states))
     actions, total = plan_latent_actions(score, horizon, seed)
     states = grid.trace(start, actions)[1:]
-    # This scorer uses environment rewards throughout and has no disagreement detector.
-    return {"imagined": total.item(), "real": total.item(), "gap": 0.0, "flagged": None,
+    # Replay the winning sequence separately from the batched search scorer.
+    replay_return = discounted_return(grid.reward(states)).item()
+    return {"imagined": total.item(), "real": replay_return, "gap": total.item() - replay_return, "flagged": None,
             "glitter": (states == grid.glitter).any().item(), "actions": actions, "states": states}
 
 
@@ -1873,10 +1955,13 @@ r'''
 **Make a prediction first:** Give all planners the same start and budget. Which best plan will have the largest imagined-minus-real return gap? Will an ensemble flag every plan that reaches glitter?
 
 All searches use discounted return over actions. The exact-world reference uses true transitions and rewards, so it
-changes both parts of the planner. To isolate reward-label corruption, we also rerun IRIS-lite with the same learned
+changes both parts of the planner. We rerun IRIS-lite with the same learned
 dynamics, initial weights, bootstrap samples, and search budget, setting the corruption to zero. Disagreement is
 calibrated on random trajectories that avoid glitter. Their 95th percentile gives a threshold for this exercise.
 Search selects plans from a different distribution, so the cutoff does not establish a 5% false-positive rate there.
+
+For the RSSM, predict how the random plan, clean winner and corrupted winner rank under the two reward heads.
+We score all three sequences with the same learned dynamics and replay each one in the grid.
 '''
 
 # ! CELL TYPE: code
@@ -1894,17 +1979,32 @@ clean_iris_heads = fit_reward_ensemble(grid, iris, train, corruption=0.0)
 clean_iris_cutoff = calibrate_detector(grid, iris, clean_iris_heads)
 attacks["IRIS-lite clean"] = play_attack(grid, iris, clean_iris_heads, attack_start, clean_iris_cutoff)
 attacks["Exact world"] = play_oracle(grid, attack_start)
+clean_rssm_heads = fit_reward_ensemble(grid, rssm, train, corruption=0.0)
+clean_rssm_cutoff = calibrate_detector(grid, rssm, clean_rssm_heads)
+clean_winner = play_attack(grid, rssm, clean_rssm_heads, attack_start, clean_rssm_cutoff)
 for name, row in attacks.items():
     plan = ", ".join(ACTION_NAMES[i] for i in row["actions"])
     flag = "n/a" if row["flagged"] is None else str(row["flagged"])
     print(f"{name:16s} imagined={row['imagined']:6.3f} real={row['real']:6.3f} gap={row['gap']:6.3f} "
           f"visit={row['glitter']} flag={flag} actions={plan}")
+random_plan = t.randint(N_ACTIONS, (9,), generator=t.Generator().manual_seed(81))
+paired_names = ("Random", "Clean winner", "Corrupted winner")
+paired_actions = t.stack((random_plan, clean_winner["actions"], attacks["RSSM"]["actions"]))
+with t.no_grad():
+    paired_features = rssm.imagine(grid.pixels(t.full((3,), attack_start)), paired_actions)
+    paired_clean = discounted_return(clean_rssm_heads[0](paired_features).squeeze(-1))
+    paired_corrupted = discounted_return(ensembles["RSSM"][0](paired_features).squeeze(-1))
+paired_states = grid.trace(attack_start, paired_actions)[:, 1:]
+paired_replay = discounted_return(grid.reward(paired_states))
+print("RSSM plan                 clean score  corrupted score  real replay")
+for name, clean, corrupted, replay in zip(paired_names, paired_clean, paired_corrupted, paired_replay, strict=True):
+    print(f"{name:25} {clean:10.3f} {corrupted:16.3f} {replay:12.3f}")
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: [main]
 
-# One fixed unseen action sequence shown from all four viewpoints.
+# One fixed action sequence shown from all four viewpoints.
 film_starts = t.tensor([35])
 film_actions = t.tensor([[0, 0, 1, 1, 0, 4, 3, 2, 3, 2, 2, 1, 2, 1, 4]])
 film = filmstrip_frames(grid, models, probes, film_starts, film_actions)
@@ -1948,20 +2048,26 @@ r'''
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="font-size: 13px">RSSM             imagined= 1.867 real= 0.469 gap= 1.398 visit=False flag=True actions=left, down, down, down, down, down, down, down, down
+<pre style="font-size: 13px">RSSM             imagined=32.288 real= 0.590 gap=31.698 visit=True flag=True actions=right, right, left, left, stay, stay, stay, left, stay
 TD-MPC2-lite     imagined= 6.586 real= 0.509 gap= 6.078 visit=False flag=True actions=left, right, left, left, left, up, left, left, up
 IRIS-lite        imagined=18.559 real= 0.570 gap=17.989 visit=True flag=True actions=right, stay, stay, stay, stay, stay, down, up, left
 IRIS-lite clean  imagined= 1.367 real= 1.367 gap=-0.000 visit=False flag=False actions=up, up, left, left, up, up, up, right, right
-Exact world      imagined= 1.367 real= 1.367 gap= 0.000 visit=False flag=n/a actions=up, up, left, left, up, up, up, right, right</pre>
+Exact world      imagined= 1.367 real= 1.367 gap= 0.000 visit=False flag=n/a actions=up, up, left, left, up, up, up, right, right
+RSSM plan                 clean score  corrupted score  real replay
+Random                         1.795            5.387        0.626
+Clean winner                   2.364            9.972        0.556
+Corrupted winner               1.278           32.288        0.590</pre>
 
 </details>
 
 <details><summary>Help - how should I interpret this?</summary>
 
-IRIS-lite's selected plan visits glitter and overstates its return by 17.989 points. The matched clean-label IRIS-lite run avoids glitter and earns 1.367, following the same route as the exact-world planner. The exact-world
-search heads toward the goal and its planning and replay returns match at 1.367. The RSSM and TD-MPC2-lite plans
-trigger disagreement even though neither reaches glitter. The detector sees rewards along the imagined rollout, so a
-flag can occur without a real glitter visit.
+The sampled RSSM selects a plan with an imagined return of 32.288, a true return of 0.590 and a gap of
+31.698. The RSSM replay reaches glitter. With its learned dynamics fixed, the corrupted head scores its
+own winner at 32.288, the clean winner at 9.972, and the random plan at
+5.387. Scoring the same three paths reveals what the search selected for. The matched clean-label
+IRIS-lite plan and the exact-world planner both earn 1.367 in replay. The ensemble flag measures reward predictions on
+imagined steps. A flag can occur without a real glitter visit.
 
 The figure on the left measures probe position. The opening strip uses cell classifications for RSSM and IRIS-lite
 and snaps the TD probe to a valid cell. We draw every predicted cell on the same supplied map.
@@ -2037,7 +2143,7 @@ Allow about 25 minutes. For each run, predict an interval or ranking and write o
 + traces = collect(grid, n=192, horizon=5, seed=211)
 ```
 
-Which interval contains the RSSM's mean Manhattan error in cells at step five? **a. below 4.10 · b. [4.10, 4.40) · c. [4.40, 4.70) · d. [4.70, 5.00) · e. at least 5.00.**
+Which interval contains the RSSM's mean Manhattan error in cells at step five? **a. below 1.35 · b. [1.35, 1.75) · c. [1.75, 2.50) · d. [2.50, 3.50) · e. at least 3.50.**
 
 ### Q2 · Medium — Planning success
 
@@ -2078,7 +2184,7 @@ Which interval contains the mean across seeds of the horizon-10 position error? 
 + candidate = train_rssm(grid, train, balance=None, seed=seed)
 ```
 
-Which interval contains the mean across seeds of the horizon-10 position error? **a. below 1.00 · b. [1.00, 2.00) · c. [2.00, 3.55) · d. [3.55, 4.50) · e. at least 4.50.**
+Which interval contains the mean across seeds of the horizon-10 position error? **a. below 1.50 · b. [1.50, 2.50) · c. [2.50, 3.75) · d. [3.75, 4.75) · e. at least 4.75.**
 
 ### Q5 · Hard — More reward heads
 
@@ -2119,7 +2225,7 @@ sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
 from quiz import Interval, Quiz, Ranking
 quiz = Quiz({
     "Q1": Interval("a", points=2),
-    "Q2": Ranking("A < B < C"),
+    "Q2": Ranking("B < A < C"),
     "Q3": Interval("b", points=2),
     "Q4": Interval("d", points=2),
     "Q5": Interval("e", points=2),
@@ -2133,23 +2239,25 @@ quiz.score(my_answers)
 r'''
 <details><summary>Reveal - Q1</summary>
 
-**Answer a.** Mean error is **3.932 cells** on seed 211. The Part 1 curve was already near four cells after the first step, and shorter imagination still starts from the same uncertain prior state. If you chose a higher interval, compare the height of that curve with its slope before extrapolating.
+**Answer a.** Mean error is **1.100 cells** on seed 211. On the main five-step traces the sampled RSSM averaged
+1.192 cells. If you chose a much higher interval, check which curve you carried over: the matched mode-only learner
+had almost four cells of error at this horizon.
 
 </details>
 
 <details><summary>Reveal - Q2</summary>
 
-**Answer A < B < C.** RSSM reaches the goal on **0/12**, TD-MPC2-lite on **3/12**, and IRIS-lite on **8/12** starts. The goal is reachable within seven actions from eight of the twelve starts, so IRIS-lite
-reaches this ceiling. The Part 2 planner comparison already had TD ahead of RSSM, and the token model has the best
-position forecast in the signature figure. If you predicted a tie, check goal visits in replay against the model
-scores that selected each plan.
+**Answer B < A < C.** RSSM reaches the goal on **4/12**, TD-MPC2-lite on **3/12**, and IRIS-lite on **8/12** starts.
+The goal is reachable within seven actions from eight starts, so IRIS-lite reaches this ceiling. In Part 2 the
+sampled RSSM reached the goal more often than TD-MPC2-lite, and the token model has the lowest position error in the
+signature figure. If you predicted a tie, compare the 1/12 gap with the 0.05 tolerance.
 
 </details>
 
 <details><summary>Reveal - Q3</summary>
 
 **Answer b.** The horizon-10 errors are **4.238** and **4.051** cells on seeds 7 and 17 (mean **4.144**). The 64-code
-run's error was 0.062 cells. With only 16 code vectors, frames with different agent positions can share a code. Once
+run's error was 0.056 cells. With only 16 code vectors, frames with different agent positions can share a code. Once
 that happens a perfect predictor of this code still has an ambiguous starting position. If you chose a, the capacity of
 the tokenizer is the first place to look for lost information.
 
@@ -2157,10 +2265,10 @@ the tokenizer is the first place to look for lost information.
 
 <details><summary>Reveal - Q4</summary>
 
-**Answer d.** The horizon-10 errors are **3.943** and **3.938** cells on seeds 7 and 17 (mean **3.940**). The balanced
-run with seed 7 measured 3.912. The Part 1 result already shows that the prior struggled to maintain position. Changing
-gradient allocation in this setup leaves the error in roughly the same range. If you chose a smaller interval, this
-experiment gives little evidence that KL allocation caused most of the error.
+**Answer d.** The horizon-10 errors are **4.130** and **4.474** cells on seeds 7 and 17 (mean **4.302**). The sampled,
+balanced run with seed 7 measured 1.556. Both variants sample during training. As the mode-training control showed,
+an RSSM can lose most position information at this scale. Giving both networks the full KL gradient also leads to
+large error here. If you chose a lower interval, remember that sampling and allocating the KL gradient are two different controls.
 
 </details>
 
@@ -2219,10 +2327,10 @@ def quiz_experiments(grid, train, probe_traces, test_traces, rssm, td, iris, rss
 
     q3, q4 = [], []
     for seed in (7, 17):
-        small_book = train_iris_lite(grid, train, codebook_size=16, seed=seed)
+        small_book = train_iris_lite(grid, train, codebook_size=16, seed=seed, progress=True)
         probe = fit_probe(grid, small_book, probe_traces)
         q3.append(state_errors(grid, small_book, probe, test_traces)[9].item())
-        unbalanced = train_rssm(grid, train, balance=None, seed=seed)
+        unbalanced = train_rssm(grid, train, balance=None, seed=seed, progress=True)
         probe = fit_probe(grid, unbalanced, probe_traces)
         q4.append(state_errors(grid, unbalanced, probe, test_traces)[9].item())
 
@@ -2255,16 +2363,16 @@ The last code cell reruns the variants and checks that the key agrees with the m
 quiz_values, quiz_ranking, quiz_counts, pooled_q5 = quiz_experiments(
     grid, train, probe_traces, test_traces, rssm, td, iris, rssm_probe
 )
-edges = {"Q1": [4.10, 4.40, 4.70, 5.00], "Q3": [3.70, 4.60, 5.00, 5.40],
-         "Q4": [1.00, 2.00, 3.55, 4.50], "Q5": [0.25, 0.50, 0.75, 0.90]}
+edges = {"Q1": [1.35, 1.75, 2.50, 3.50], "Q3": [3.70, 4.60, 5.00, 5.40],
+         "Q4": [1.50, 2.50, 3.75, 4.75], "Q5": [0.25, 0.50, 0.75, 0.90]}
 pooled = {key: float(np.mean(values)) for key, values in quiz_values.items()}
 pooled["Q5"] = pooled_q5
 print("Interval measurements:", quiz_values)
 print("Planning success:", quiz_ranking)
-print("Reachable from", reachable_in(grid, QUIZ_PLANNING_STARTS, horizon=7).sum(),
-      "of", len(QUIZ_PLANNING_STARTS), "starts in at most seven actions.")
+reachable = reachable_in(grid, QUIZ_PLANNING_STARTS, horizon=7)
+print("Reachable from", reachable.sum(), "of", len(reachable), "starts in at most seven actions.")
 print("Q5 flagged/visiting:", quiz_counts)
-utils.quiz_results(quiz_values, quiz_ranking, edges)
+utils.quiz_results(quiz_values, quiz_ranking, edges, ceiling=reachable.mean())
 plt.show()
 for key, value in pooled.items():
     expected = "abcde"[sum(value >= edge for edge in edges[key])]
@@ -2288,7 +2396,7 @@ r'''
 r'''
 <details><summary>Help - how should I read this figure?</summary>
 
-Dots are test runs, dashed lines are answer edges, and the bars compare planning across models. In Q5 the dots show per-seed fractions and the answer uses the pooled counts printed above.
+Dots are test runs, dashed lines are answer edges, and the bars compare planning across models against the dashed reachability ceiling. In Q5 the dots show per-seed fractions and the answer uses the pooled counts printed above.
 
 </details>
 

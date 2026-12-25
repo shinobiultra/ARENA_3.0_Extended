@@ -4,7 +4,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 
-COLORS = ("#7755a6", "#008377", "#be5e13", "#666a73")
+COLORS = ("#7755a6", "#008377", "#be5e13", "#666a73", "#bf3952", "#2e69a9")
 
 
 def filmstrip(frames, actions):
@@ -30,8 +30,8 @@ def signature(error_curves, return_rows):
     fig, (left, right) = plt.subplots(1, 2, figsize=(12, 4), layout="constrained")
     for i, (name, errors) in enumerate(error_curves.items()):
         left.plot(np.arange(1, len(errors) + 1), errors, label=name, color=COLORS[i],
-                  linestyle="--" if name == "Copy first frame" else "-")
-    left.set(title="Position error along unseen action traces", xlabel="Actions imagined",
+                  linestyle="--" if name in {"Copy first frame", "Mode-trained RSSM", "TRAIN lookup"} else "-")
+    left.set(title="Position error on new action orders", xlabel="Actions imagined",
              ylabel="Mean Manhattan error (cells)", xlim=(1, 15))
     left.legend(frameon=False)
     names = list(return_rows)
@@ -52,7 +52,7 @@ def signature(error_curves, return_rows):
     return fig
 
 
-def quiz_results(values, ranking, edges):
+def quiz_results(values, ranking, edges, ceiling):
     """Plot interval answers against their edges and the ranking on its own scale."""
     fig, axes = plt.subplots(1, 5, figsize=(12, 2.8), layout="constrained")
     fig.suptitle("Held-out prediction runs")
@@ -62,6 +62,7 @@ def quiz_results(values, ranking, edges):
         if index == 2:
             ax.bar(range(len(ranking)), list(ranking.values()), color=COLORS[:len(ranking)])
             ax.set(xticks=range(len(ranking)), xticklabels=list(ranking), ylim=(0, 1), ylabel="Success rate", title=key)
+            ax.axhline(ceiling, color="#666a73", linestyle="--", linewidth=1)
             continue
         ax.set(title=key, xlabel=labels[key], yticks=[], ylim=(-1, 1))
         for edge in edges[key]:
