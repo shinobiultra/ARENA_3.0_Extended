@@ -514,7 +514,7 @@ if MAIN:
         for ax, (name, world) in zip(axes, own_world.items()):
             plot_kept_by_layer(ax, world["keys"], world["predicted"], world["GPT-2, dose 2%"])
             ax.set_title(name)
-            ax.text(11.6, 1.04, "promise kept", ha="right", fontsize=9)
+            ax.text(-0.6, 1.04, "promise kept", fontsize=9)
             ax.text(11.6, 0.04, "GPT-2 doesn't react", ha="right", fontsize=9, color="#6c757d")
         axes[0].set_ylabel("GPT-2's effect / the graph's prediction")
         plt.show()
