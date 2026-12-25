@@ -1432,7 +1432,7 @@ if MAIN:
 if MAIN:
     quiz = Quiz({
         "Q1": Interval("c", points=2),
-        "Q2": Interval("a", points=3),
+        "Q2": Interval("e", points=3),
         "Q3": Ranking("CODE < PROSE < ARITHMETIC"),
         "Q4": Interval("b", points=4),
         "Q5": Interval("d", points=4),
@@ -1449,7 +1449,7 @@ def interval_letter(value: float, edges: Sequence[float]) -> str:
     return "abcde"[sum(value >= edge for edge in edges)]
 
 
-QUIZ_EDGES = {"Q1": (1.0, 1.4, 2.0, 2.8), "Q2": (0.5, 1.5, 2.5, 4.0), "Q4": (0.1, 0.3, 0.6, 1.2), "Q5": (0.3, 0.5, 0.65, 0.85)}
+QUIZ_EDGES = {"Q1": (1.0, 1.4, 2.0, 2.8), "Q2": (0.3, 0.5, 0.7, 0.85), "Q4": (0.1, 0.3, 0.6, 1.2), "Q5": (0.3, 0.5, 0.65, 0.85)}
 QUIZ_LAYER = 20
 
 
@@ -1478,8 +1478,8 @@ def toy_quiz_runs(seeds: Sequence[int], companions: bool = False) -> dict[str, l
         for question, first, second in schedules:
             model, streams = train_road_condition(seed, routing="planted", road="open", capacity_factor=first)
             measures = keep_training(model, streams, seed, second)
-            runs[question].append(measures["own_expert_loss_change"])
-            runs[f"{question}: no-expert accuracy"].append(measures["no_expert_accuracy"])
+            runs[question].append(measures["no_expert_accuracy"])
+            runs[f"{question}: own-expert loss change"].append(measures["own_expert_loss_change"])
         model, streams = train_road_condition(seed, routing="planted", road="closed", capacity_factor=0.5)
         accuracy, moe_output = evaluate_sparse(model, streams.final_test_sequences, capacity_factor=0.5)
         runs["Q5"].append(accuracy)
@@ -1586,9 +1586,9 @@ if MAIN:
         [
             {"title": "Q1: load-balancing loss", "ylabel": "loss", "values": {"computed": [key_runs["Q1"]]},
              "edges": QUIZ_EDGES["Q1"], "key": "c", "ylim": (0.5, 3.3)},
-            {"title": "Q2: unlimited capacity, then 1.0", "ylabel": "own-expert loss change (nats)",
-             "values": {name: runs["Q2"] for name, runs in toy_runs.items()}, "edges": QUIZ_EDGES["Q2"], "key": "a",
-             "ylim": (0.0, 5.0)},
+            {"title": "Q2: unlimited capacity, then 1.0", "ylabel": "accuracy with every expert removed",
+             "values": {name: runs["Q2"] for name, runs in toy_runs.items()}, "edges": QUIZ_EDGES["Q2"], "key": "e",
+             "ylim": (0.1, 1.05)},
             {"title": "Q3: layer 20, 8 most-used removed", "ylabel": "rise in loss (nats)",
              "values": granite_runs["key"]["Q3"]},
             {"title": "Q4: most-used expert removed in every layer", "ylabel": "prose: rise in loss (nats)",

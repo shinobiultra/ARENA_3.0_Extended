@@ -3274,7 +3274,7 @@ r'''
 r'''
 ## Q2. The room runs out later &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 3 points
 
-**From the lesson.** Planted router, open road: trained at `capacity_factor=1.0`, a token that lost its own expert paid 0.07 to 0.37 nats. Trained with unlimited capacity, it paid 2.12 to 2.86. Changing the capacity only when *measuring* made little difference.
+**From the lesson.** Planted router, open road, every expert removed: the models trained at `capacity_factor=1.0` still got 0.88 to 0.99 of the answers right, and the models trained with unlimited capacity 0.35 to 0.56.
 
 **This question changes.** Train for the usual 180 steps with unlimited capacity. Then set the capacity factor to 1.0 and keep training the same model for another 180 steps on the same batches. Measure at unlimited capacity. Five new seeds (11, 23, 47, 59 and 71).
 
@@ -3285,11 +3285,11 @@ r'''
   measure_road_model(model, streams, capacity_factor=math.inf)
 ```
 
-**What is the mean, over the five seeds, of the loss change when each token loses its own expert (`own_expert_loss_change`), in nats?**
+**What is the mean accuracy with every expert removed (`no_expert_accuracy`), over the five seeds?**
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| below 0.5 | 0.5 to 1.5 | 1.5 to 2.5 | 2.5 to 4.0 | 4.0 or more |
+| below 0.3 | 0.3 to 0.5 | 0.5 to 0.7 | 0.7 to 0.85 | 0.85 or more |
 
 '''
 
@@ -3410,7 +3410,7 @@ Now the key, and your score. (The key is written out in the cell below. If you'd
 
 quiz = Quiz({
     "Q1": Interval("c", points=2),
-    "Q2": Interval("a", points=3),
+    "Q2": Interval("e", points=3),
     "Q3": Ranking("CODE < PROSE < ARITHMETIC"),
     "Q4": Interval("b", points=4),
     "Q5": Interval("d", points=4),
@@ -3440,16 +3440,16 @@ If you chose e, you read "every token goes to expert 0" as the worst case; the l
 <details>
 <summary>Reveal - Q2: the room runs out later</summary>
 
-After the second 180 steps a token that loses its own expert pays **@@Q2V@@** nats over seeds 11, 23, 47, 59 and 71 (mean **@@Q2M@@**), and with every expert removed the models get **@@Q2NE@@** of the answers right.
-The extra training isn't what did it: the same models trained for another 180 steps at *unlimited* capacity pay **@@Q2SAME@@** nats.
+After the second 180 steps, the models with every expert removed get **@@Q2NE@@** of the answers right over seeds 11, 23, 47, 59 and 71 (mean **@@Q2NEM@@**). A token that loses only its own expert pays **@@Q2V@@** nats.
+The extra training alone isn't what did it: trained for another 180 steps at *unlimited* capacity instead, the same models get **@@Q2SAMENE@@** and pay **@@Q2SAME@@** nats.
 
-**Answer: a.**
+**Answer: e.**
 
-**The mental model.** The open road was there all along, unused. As soon as experts are sometimes full, the dropped tokens' losses have only one place to go: attention. Attention learns to answer alone, and then removing an expert costs little, even for a model that needed its experts 180 steps earlier.
+**The mental model.** The open road was there all along, mostly unused. Once experts are sometimes full, only attention can bring down the loss on the dropped tokens. It learns to answer alone, and then removing an expert costs little, even in a model that needed its experts 180 steps earlier.
 
-The order matters, too. The key run also does the reverse: 180 steps at 1.0, then 180 at unlimited capacity. Those models pay **@@Q2REV@@** nats, far less than the ones that never saw a drop. Once attention can answer, the loss is already low, and nothing pushes the model to give the shortcut up.
+The order matters, too. The key run also does the reverse: 180 steps at 1.0, then 180 at unlimited capacity. Without experts those models get **@@Q2REVNE@@** right, far more than the ones that never saw a drop. Once attention can answer, the loss is already low, and little pushes the model to give the shortcut up.
 
-If you chose d or e, you treated a model's need for its experts as fixed once it's trained. If you chose b or c, you expected the old reliance to fade only part of the way.
+If you chose a or b, you treated a model's need for its experts as fixed once it's trained. If you chose c or d, you expected the old reliance to fade only part of the way.
 </details>
 
 <details>
@@ -3509,7 +3509,7 @@ def interval_letter(value: float, edges: Sequence[float]) -> str:
     return "abcde"[sum(value >= edge for edge in edges)]
 
 
-QUIZ_EDGES = {"Q1": (1.0, 1.4, 2.0, 2.8), "Q2": (0.5, 1.5, 2.5, 4.0), "Q4": (0.1, 0.3, 0.6, 1.2), "Q5": (0.3, 0.5, 0.65, 0.85)}
+QUIZ_EDGES = {"Q1": (1.0, 1.4, 2.0, 2.8), "Q2": (0.3, 0.5, 0.7, 0.85), "Q4": (0.1, 0.3, 0.6, 1.2), "Q5": (0.3, 0.5, 0.65, 0.85)}
 QUIZ_LAYER = 20
 
 
@@ -3538,8 +3538,8 @@ def toy_quiz_runs(seeds: Sequence[int], companions: bool = False) -> dict[str, l
         for question, first, second in schedules:
             model, streams = train_road_condition(seed, routing="planted", road="open", capacity_factor=first)
             measures = keep_training(model, streams, seed, second)
-            runs[question].append(measures["own_expert_loss_change"])
-            runs[f"{question}: no-expert accuracy"].append(measures["no_expert_accuracy"])
+            runs[question].append(measures["no_expert_accuracy"])
+            runs[f"{question}: own-expert loss change"].append(measures["own_expert_loss_change"])
         model, streams = train_road_condition(seed, routing="planted", road="closed", capacity_factor=0.5)
         accuracy, moe_output = evaluate_sparse(model, streams.final_test_sequences, capacity_factor=0.5)
         runs["Q5"].append(accuracy)
@@ -3646,9 +3646,9 @@ if MAIN:
         [
             {"title": "Q1: load-balancing loss", "ylabel": "loss", "values": {"computed": [key_runs["Q1"]]},
              "edges": QUIZ_EDGES["Q1"], "key": "c", "ylim": (0.5, 3.3)},
-            {"title": "Q2: unlimited capacity, then 1.0", "ylabel": "own-expert loss change (nats)",
-             "values": {name: runs["Q2"] for name, runs in toy_runs.items()}, "edges": QUIZ_EDGES["Q2"], "key": "a",
-             "ylim": (0.0, 5.0)},
+            {"title": "Q2: unlimited capacity, then 1.0", "ylabel": "accuracy with every expert removed",
+             "values": {name: runs["Q2"] for name, runs in toy_runs.items()}, "edges": QUIZ_EDGES["Q2"], "key": "e",
+             "ylim": (0.1, 1.05)},
             {"title": "Q3: layer 20, 8 most-used removed", "ylabel": "rise in loss (nats)",
              "values": granite_runs["key"]["Q3"]},
             {"title": "Q4: most-used expert removed in every layer", "ylabel": "prose: rise in loss (nats)",
