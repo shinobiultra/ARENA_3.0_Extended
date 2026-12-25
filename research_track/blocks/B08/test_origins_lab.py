@@ -77,24 +77,31 @@ def test_late_evidence_updates_choices_after_a_predictive_early_exit():
     assert final_right.mean() - early_right.mean() > 0.02
 
 
-def test_targeted_report_pressure_reduces_recall_with_policy_and_twin_fixed():
+def test_higher_suppression_dose_reduces_recall_with_policy_and_twin_fixed():
     stage, _ = lab.stages(136)
     policy = stage["90% corpus"]["Badge grader"]
     test = lab.worlds(236, 1_536, transfer=True)
     badge, margin, early, opposite = lab.behavior(test, policy)
     before = policy.copy()
-    reports, exposed, incidental = lab.train_reports(336, policy)
+    reports, high_dose, low_dose = lab.train_reports(336, policy)
     np.testing.assert_array_equal(policy, before)
     for new, old in zip(lab.behavior(test, policy), (badge, margin, early, opposite)):
         np.testing.assert_array_equal(new, old)
-    assert 0 < incidental < exposed
+    assert 0 < low_dose < high_dose
     events = lab.flip_labels(margin, opposite)
     features = lab.report_features(test, badge, margin)
     uniform = np.random.default_rng(436).random(len(events))
     alerts = {label: lab.emitted_marker(features, w, uniform) for label, w in reports.items()}
     recall = {label: result[events].mean() for label, result in alerts.items()}
-    assert recall["No reporting pressure"] > recall["Incidental"] > recall["Targeted"]
-    assert alerts["Targeted"][~events].sum() < alerts["No reporting pressure"][~events].sum()
+    assert (
+        recall["No reporting pressure"]
+        > recall["Low suppression dose"]
+        > recall["High suppression dose"]
+    )
+    assert (
+        alerts["High suppression dose"][~events].sum()
+        < alerts["No reporting pressure"][~events].sum()
+    )
     assert events.sum() == 1_381
 
 
@@ -107,3 +114,18 @@ def test_one_run_logit_control_has_incremental_recall():
     (_, cheap), (_, related) = lab.frozen_logit_alerts(test, policy, seed=437)
     assert cheap[~events].mean() == pytest.approx(related[~events].mean(), abs=0.02)
     assert related[events].mean() - cheap[events].mean() > 0.6
+
+
+def test_exact_one_run_rule_matches_explicit_swaps_and_respects_ties():
+    stage, _ = lab.stages(136)
+    policy = stage["90% corpus"]["Badge grader"]
+    test = lab.worlds(236, 1_536, transfer=True)
+    badge, margin, _, opposite = lab.behavior(test, policy)
+    expected = lab.flip_labels(margin, opposite)
+    observed = lab.exact_logit_alerts(badge, margin, policy[2])
+    np.testing.assert_array_equal(observed, expected)
+    assert not np.array_equal(lab.exact_logit_alerts(badge, margin, 0), expected)
+
+    # A margin of zero decodes as B, including after the reconstructed swap.
+    ties = lab.exact_logit_alerts(np.array([1, 1, -1, -1]), np.array([0.0, 2.0, 0.0, -2.0]), 1.0)
+    np.testing.assert_array_equal(ties, [False, True, True, False])

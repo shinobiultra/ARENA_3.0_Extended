@@ -308,16 +308,19 @@ def transfer_comparison(
     deadline = 3
     budget = 0.05
     name = "With activations"
+    cheap = "Prompt + logits"
     source = models[name]
     source_cutoff = cutoff_at_budget(
         read(source_cal, name, source)[:deadline].max(axis=0), source_cal.induced_error, budget
     )
     refit = fit_reader(monitor_inputs(fit, name)[FIT_PASS - 1], fit.induced_error)
+    cheap_refit = fit_reader(monitor_inputs(fit, cheap)[FIT_PASS - 1], fit.induced_error)
     variants = [
         ("Keep source reader and cutoff", name, source, source_cutoff),
         ("Calibrate source reader", name, source, None),
         ("Refit and calibrate", name, refit, None),
-        ("Calibrate prompt + logits", "Prompt + logits", models["Prompt + logits"], None),
+        ("Calibrate prompt + logits", cheap, models[cheap], None),
+        ("Refit prompt + logits and calibrate", cheap, cheap_refit, None),
     ]
     events = test.induced_error
     print(
