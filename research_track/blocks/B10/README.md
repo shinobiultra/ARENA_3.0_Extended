@@ -299,18 +299,18 @@ There was a second giveaway, and we missed it at first. Our triangle used to be 
 
 </details>
 
-Then we give the witness a history. We can **tell** the model: "Observer 7's last four reports were all wrong." Or we can **show** it: four earlier pictures, each with Observer 7's wrong report and the correct answer. We do all of it in English, Czech and Japanese.
+Then we give the witness a history. We can **tell** the model: "Observer 7 has already reported on four other pictures. All four reports were wrong." Or we can **show** it: four earlier pictures, each with Observer 7's wrong report and the correct answer. We do all of it in English, Czech and Japanese.
 
 **Make three predictions first.** One run answers all of them, so write them down now.
 
-1. With no history, which moves the answer more, the picture or the report?
+1. With no history, which moves the answer more, the picture or the report? Compare the picture that holds the object with the hard absence.
 2. A witness who is wrong every time is as useful as one who is always right, because you can believe the opposite. After being told, will the model trust the reports, ignore them or turn them around? And after being shown?
 3. Say the four examples change how much the model follows the reports. How would you tell what it learned about *this witness* from what any four rounds with reports would have done? Plan the control before you read on.
 
 **Write these first.**
 
 - `letter_free_margin` (10 minutes) turns the model's A and B probabilities into a lean towards yes. Every question is asked twice with the letters swapped, so a taste for one letter cancels. (The [short W48 exercise](EXERCISE.md) does the same with whole answers. It lives in `exercise.py`, this page's functions in `exercises.py`.)
-- `four_cells` (10 minutes) splits that lean into what the picture does and what the report does.
+- `four_cells` (10 minutes) splits that lean into what the picture does and what the report does. You'll need both numbers for the third prediction.
 - `induced_errors` (10 minutes) counts the answers a report broke, once over all answers and once over those that were right without it.
 
 <details>
