@@ -63,6 +63,7 @@ def test_all_section_tests_pass_with_the_solutions(sol, tests_mod):
     tests_mod.test_inside_outside_change(sol.inside_outside_change)
     tests_mod.test_similarity_changes(sol.similarity_changes)
     tests_mod.test_paired_interval(sol.paired_interval)
+    tests_mod.test_paint_experiment(sol.paint_experiment)
     tests_mod.test_clamp_hook(sol.clamp_hook)
     tests_mod.test_zero_shot_probs(sol.zero_shot_probs, sol.expected_value)
     tests_mod.test_feature_attribute_correlation(sol.feature_attribute_correlation)
@@ -189,6 +190,19 @@ def test_paired_interval_wrong_variants_fail(sol, tests_mod):
     assert fails(test, unpaired), "resamples the two groups separately"
 
 
+def test_paint_experiment_wrong_variants_fail(sol, tests_mod):
+    bad = lambda old, new: variant(sol, "paint_experiment", old, new)  # noqa: E731
+    test = tests_mod.test_paint_experiment
+    assert fails(test, bad("after[measured_side] - before[measured_side]", "after[measured_side]")), "no baseline"
+    assert fails(test, bad("- before[measured_side]", "- before[painted_side]")), "baseline from the wrong half"
+    assert fails(test, bad("score(pictures[..., :middle])", "score(pictures)")), "scores the whole picture"
+    assert fails(test, bad('"right": score(pictures[..., middle:])', '"right": score(pictures[..., middle:, :])')), "bottom half, not right half"
+    assert fails(test, bad("for m in sides]) for p in sides]", "for p in sides]) for m in sides]")), "table transposed"
+    assert fails(test, bad("localised[name] = painted_half - other_half", "localised[name] = painted_half")), "never looks at the other half"
+    assert fails(test, bad('paired_interval(localised["feature"], localised["random"])', 'paired_interval(localised["feature"], t.zeros(len(untouched)))')), "no control in the claim"
+    assert fails(test, bad("(name, painted_side)", '("feature", painted_side)')), "the control is the feature again"
+
+
 def test_clamp_hook_wrong_variants_fail(sol, tests_mod):
     bad = lambda old, new: variant(sol, "clamp_hook", old, new)  # noqa: E731
     test = tests_mod.test_clamp_hook
@@ -218,6 +232,85 @@ def test_shuffled_best_correlation_wrong_variants_fail(sol, tests_mod):
     assert fails(test, bad(".abs().max()", ".abs().mean()")), "the average feature, not the best one"
     assert fails(test, bad(".abs().max()", ".max()")), "ignores strong negative correlations"
     assert fails(test, bad("attribute[t.randperm(len(attribute), generator=g)]", "attribute")), "never shuffles"
+
+
+def test_plausible_shortcuts_fail(sol, tests_mod):
+    """Second round of wrong solutions: each works on a small symmetric fixture and is wrong on the real data."""
+    cases = [
+        ("record_block_hook", ".detach().clone()", ".clone()", "keeps the whole computation graph alive"),
+        ("record_block_hook", ".detach().clone()", "[:1].detach().clone()", "records only the first picture of a batch"),
+        ("sample_positions", "for _ in range(n)]", "][:1] * n", "the same positions in every picture"),
+        ("residual_preserving_patch", "(edited_codes - codes)", "(edited_codes - codes)[:1]", "only the first vector's edit, for all of them"),
+        ("residual_preserving_patch", "(edited_codes - codes) @ decoder", "(edited_codes - codes)[:, :1] @ decoder[:1]", "only the first feature"),
+        ("residual_preserving_patch", "@ decoder", "@ (decoder / decoder.norm(dim=-1, keepdim=True))", "rescales the decoder"),
+        ("TopKSAE", "scatter(-1, top.indices, top.values)", "scatter(-1, top.indices.flip(-1), top.values)", "right values, wrong features"),
+        ("TopKSAE", "scatter(-1, top.indices, top.values)", "scatter(-1, top.indices, top.values.detach())", "the encoder gets no gradient"),
+        ("TopKSAE", "pre.topk(self.k, dim=-1)", "pre.topk(self.k, dim=1)", "top-k over the wrong axis for [pictures, positions, d]"),
+        ("top_patches", "z[..., feature].max(1)", "z[..., feature].float().mean(1), z[..., feature].max(1).indices", "ranks by the average code, not the strongest"),
+        ("subject_share", "if len(subjects) else -1", "", "crashes on a feature that never fires"),
+        ("paint_hook", "tuple(output[1:])", "()", "drops the block's other outputs"),
+        ("paint_hook", "edit.to(x.dtype)", "t.cat([edit.to(x.dtype)[None], t.zeros_like(x[1:])])", "edits only the first picture of a batch"),
+        ("inside_outside_change", ".abs()", ".abs()[:, :1]", "looks at the red channel only"),
+        ("clamp_hook", "tuple(output[1:])", "()", "drops the block's other outputs"),
+        ("clamp_hook", "sae.W_dec[features]", "sae.W_dec[:, features].T", "columns of the decoder, not rows"),
+        ("paint_experiment", "localised[name] = painted_half - other_half", "localised[name] = (painted_half - other_half).mean().expand(len(untouched))", "one average, copied to every picture"),
+        ("paint_experiment", "/ 2\n        other_half", "/ 1\n        other_half", "sums the two painted sides"),
+        ("feature_attribute_correlation", "numerator = centred.T @ attr", "numerator = (centred.T @ attr).abs()", "throws the sign away"),
+        ("shuffled_best_correlation", ".manual_seed(seed)", ".manual_seed(0)", "ignores the seed"),
+        ("paired_interval", "a - b", "b - a", "sign flipped"),
+        ("matched_random_direction", "direction.norm() / r.norm()", "1 / r.norm()", "unit length, not the direction's length"),
+    ]
+    test_of = {"TopKSAE": tests_mod.test_topk_sae}
+    survivors = []
+    for name, old, new, why in cases:
+        test = test_of.get(name) or getattr(tests_mod, "test_" + name)
+        if not fails(test, variant(sol, name, old, new)):
+            survivors.append(f"{name}: {why}")
+    for old, new, why in [("x.mean(0)", "x.mean()", "one mean for all channels"), ("x.mean(0)", "x.mean(1, keepdim=True)", "mean over the wrong axis"),
+                          (".square().sum() / (x - x.mean(0)).square().sum()", ".square().sum(0).div((x - x.mean(0)).square().sum(0)).mean()", "averages the channels' ratios")]:
+        if not fails(tests_mod.test_sae_metrics, sol.reconstruction_mse, variant(sol, "explained_variance", old, new), sol.active_features):
+            survivors.append(f"explained_variance: {why}")
+    assert not survivors, "the learner tests accept: " + "; ".join(survivors)
+
+
+def test_correct_alternatives_pass(sol, tests_mod):
+    """Different code for the same definition must pass."""
+
+    def loop_paint_experiment(untouched, painted, score):
+        half = untouched.shape[-1] // 2
+        parts = {"left": slice(0, half), "right": slice(half, None)}
+        base = {k: score(untouched[..., v]) for k, v in parts.items()}
+        out = {"table": {}, "localised": {}}
+        for name in ("feature", "random"):
+            d = t.stack([t.stack([score(painted[(name, p)][..., parts[m]]) - base[m] for m in parts]) for p in parts])  # [2, 2, n]
+            out["table"][name] = d.mean(-1)
+            out["localised"][name] = (d[0, 0] - d[0, 1] + d[1, 1] - d[1, 0]) / 2
+        out["gain"] = sol.paired_interval(out["localised"]["feature"], out["localised"]["random"])
+        return out
+
+    def normal_interval(a, b, n_boot=2000, seed=0):
+        d = a - b
+        half = 1.96 * d.std() / len(d) ** 0.5
+        return float(d.mean()), float(d.mean() - half), float(d.mean() + half)
+
+    def add_everywhere(direction, strength, steps, positions=None):
+        call = -1
+
+        def hook(module, inputs, output):
+            nonlocal call
+            call += 1
+            if call in steps:
+                x = output[0] if isinstance(output, tuple) else output
+                mask = t.ones(x.shape[1], dtype=t.bool) if positions is None else positions
+                new = x.clone()
+                new[:, mask] += (strength * direction / direction.norm()).to(x.dtype)
+                return (new, *output[1:]) if isinstance(output, tuple) else new
+
+        return hook
+
+    tests_mod.test_paint_experiment(loop_paint_experiment)
+    tests_mod.test_paired_interval(normal_interval)
+    tests_mod.test_paint_hook(add_everywhere)
 
 
 # --- Regressions ---------------------------------------------------------------------------------------------------

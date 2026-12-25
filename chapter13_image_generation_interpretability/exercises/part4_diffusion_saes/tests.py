@@ -9,26 +9,27 @@ def _passed(name: str) -> None:
 
 
 class _Block(nn.Module):
-    """Stands in for a transformer block: returns a tuple (output,), as diffusers modules sometimes do."""
+    """Stands in for a transformer block: returns the output, or a tuple (output, something else), as diffusers modules sometimes do."""
 
     def __init__(self, as_tuple: bool = False):
         super().__init__()
         self.as_tuple = as_tuple
 
     def forward(self, x):
-        return (x * 2,) if self.as_tuple else x * 2
+        return (x * 2, "extra") if self.as_tuple else x * 2
 
 
 def test_record_block_hook(record_block_hook):
     for as_tuple in (False, True):
         block, store = _Block(as_tuple), []
         handle = block.register_forward_hook(record_block_hook(store))
-        x = t.arange(12.0).reshape(1, 3, 4)
+        x = t.arange(24.0).reshape(2, 3, 4).requires_grad_()
         out = block(x)
         out_tensor = out[0] if as_tuple else out
         assert len(store) == 1, "the hook should append one tensor per call"
+        assert store[0].shape == (2, 3, 4), f"store the whole batch, [2, 3, 4] here, got {tuple(store[0].shape)}"
         assert t.equal(store[0], x * 2), "store the block's output, not its input"
-        assert store[0].shape == (1, 3, 4)
+        assert not store[0].requires_grad, "store a detached tensor, or every recording keeps its whole computation graph in memory"
         block(x + 1)
         assert len(store) == 2
         assert t.equal(out_tensor, x * 2), "a recording hook must not change the output"
@@ -49,6 +50,8 @@ def test_sample_positions(sample_positions):
         assert all(r[0] in acts[i, :, 0] for r in picked), "rows 4i..4i+3 must come from image i"
     assert t.equal(sample_positions(acts, 4, seed=0), out), "the same seed must give the same rows"
     assert not t.equal(sample_positions(acts, 4, seed=1), out), "a different seed should give different rows"
+    many = sample_positions(t.arange(50.0).expand(20, 50)[..., None], 5, seed=0).reshape(20, 5)
+    assert len({tuple(sorted(r.tolist())) for r in many}) > 10, "draw new positions for every image, not one set of positions for all of them"
     _passed("test_sample_positions")
 
 
@@ -61,8 +64,13 @@ def test_residual_preserving_patch(patch):
     out = patch(x, codes, edited, decoder)
     assert t.allclose(out, t.tensor([[2.0, 4.0, 9.0]])), f"expected x + (edited - codes) @ decoder = [2, 4, 9], got {out}"
     assert t.equal(patch(x, codes, codes, decoder), x), "editing nothing must give the activation back exactly"
-    wrong_replace = edited @ decoder
-    assert not t.allclose(out, wrong_replace), "(the residual 9 must survive)"
+    # two vectors, two features changed at once, and decoder rows that aren't unit vectors
+    decoder = t.tensor([[2.0, 0.0, 1.0], [0.0, 3.0, 0.0]])
+    x = t.tensor([[3.0, 4.0, 9.0], [1.0, 1.0, 1.0]])
+    codes, edited = t.tensor([[1.0, 2.0], [0.0, 1.0]]), t.tensor([[2.0, 0.0], [0.0, 2.0]])
+    want = t.tensor([[5.0, -2.0, 10.0], [1.0, 4.0, 1.0]])
+    out = patch(x, codes, edited, decoder)
+    assert t.allclose(out, want), f"every vector gets its own edit, summed over all features whose code changed, along the decoder rows as they are; expected {want.tolist()}, got {out.tolist()}"
     _passed("test_residual_preserving_patch")
 
 
@@ -80,9 +88,16 @@ def test_topk_sae(TopKSAE):
     pre = t.relu((x - sae.b_dec) @ sae.W_enc + sae.b_enc)
     kept = pre.topk(3, dim=-1).values
     assert t.allclose(z.sum(-1), kept.sum(-1), atol=1e-5), "the codes should be the k largest ReLU pre-activations, unchanged"
+    assert t.allclose(z, t.where(z > 0, pre, t.zeros_like(pre)), atol=1e-5), "each kept value stays in the column of its own feature"
+    maps = sae.encode(x[:6].reshape(2, 3, 5))
+    assert t.allclose(maps, z[:6].reshape(2, 3, 12), atol=1e-5), "encode must also work on [pictures, positions, d_in]: the top k are taken over the features, the last axis"
     x_hat = sae.decode(z)
     assert t.allclose(x_hat, z @ sae.W_dec + sae.b_dec, atol=1e-5), "decode is codes @ W_dec + b_dec"
     assert t.allclose(sae(x)[0], x_hat, atol=1e-5)
+    (sae(x)[0] - x).square().mean().backward()
+    for name in ("W_enc", "W_dec", "b_enc", "b_dec"):
+        grad = getattr(sae, name).grad
+        assert grad is not None and grad.abs().sum() > 0, f"no gradient reaches {name}, so it would never be trained: don't detach anything, and keep the values that top-k returns"
     sae.b_enc.data.fill_(-1000.0)
     assert (sae.encode(x) == 0).all(), "a negative score is not a feature: apply the ReLU before the top-k"
     sae.b_enc.data.zero_()
@@ -101,6 +116,10 @@ def test_sae_metrics(reconstruction_mse, explained_variance, active_features):
     assert float(explained_variance(x, t.zeros(2, 2))) < 0, "a bad reconstruction can explain less than the mean"
     wrong = 1 - ((x - x * 0.5) ** 2).sum() / (x**2).sum()  # variance about zero instead of the mean
     assert abs(float(explained_variance(x, x * 0.5)) - float(wrong)) > 1e-3, "variance is measured around the mean of x"
+    x = t.tensor([[0.0, 10.0], [2.0, 30.0]])  # channel means 1 and 20; sum of squares about them 2 + 200
+    x_hat = t.tensor([[1.0, 10.0], [1.0, 20.0]])  # squared errors 1 + 1 + 0 + 100
+    ev = float(explained_variance(x, x_hat))
+    assert abs(ev - (1 - 102 / 202)) < 1e-5, f"every channel has its own mean, and both sums run over all channels before you divide: expected 1 - 102 / 202 = 0.495, got {ev:.3f}"
     z = t.tensor([[0.0, 2.0, 0.0, 0.0], [0.0, 0.0, 0.0, 1.0], [0.0, 1.0, 0.0, 0.0]])
     live = active_features(z)
     assert int(live) == 2, f"features 1 and 3 fire at least once, got {live}"
@@ -124,6 +143,10 @@ def test_top_patches(top_patches):
     assert len(pos) == 3, "the two returned tensors have the same length"
     imgs, _ = top_patches(z, 0, 4)
     assert len(imgs) == 0, f"a feature that never fires has no top images, got {imgs.tolist()}"
+    spread = t.zeros(2, 4, 1)
+    spread[0, :, 0] = 3.0  # fires everywhere, weakly
+    spread[1, 2, 0] = 8.0  # fires at one position, strongly
+    assert top_patches(spread, 0, 1)[0].tolist() == [1], "rank the images by their single strongest code, not by the average over positions"
     _passed("test_top_patches")
 
 
@@ -141,6 +164,8 @@ def test_subject_share(subject_share):
     assert (int(subject), round(float(share), 4)) == (1, 0.25), (
         f"a feature that fires in a single image has 1 of the 4 images it needs, whatever the number of positions: expected share 0.25, got {share}"
     )
+    subject, share = subject_share(t.zeros(6, 3, 1), 0, subject_of, n=4)
+    assert float(share) == 0.0, f"a feature that never fires shows no subject: return a share of 0 and don't crash, got {share}"
     _passed("test_subject_share")
 
 
@@ -183,7 +208,7 @@ def test_paint_hook(paint_hook):
     assert t.equal(out[:, 0], plain[:, 0]), "position 0 is outside the mask: it must not change"
     assert t.allclose(out[:, 1], want[:, 1]), "position 1 is inside the mask, in every image of the batch"
     out = _run_hook(paint_hook(direction, 10.0, steps={0}), x, as_tuple=True)[0]
-    assert isinstance(out, tuple), "keep the output's type: a tuple stays a tuple"
+    assert isinstance(out, tuple) and out[1:] == ("extra",), "keep the output's type: a tuple stays a tuple, with its other entries unchanged"
     assert t.allclose(out[0], want)
     half = _run_hook(paint_hook(direction, 10.0, steps={0}), x.half())[0]
     assert half.dtype == t.float16, "return the dtype the block returned"
@@ -209,7 +234,7 @@ def test_inside_outside_change(inside_outside_change):
     before = t.full((2, 3, 8, 8), 0.5)
     after = before.clone()
     after[0, :, :4, :4] += 0.4  # picture 0 changes in its top-left quarter only
-    after[1, :, 4:, :] -= 0.1  # picture 1 gets darker in its bottom half
+    after[1, 2, 4:, :] -= 0.3  # picture 1 loses blue in its bottom half: 0.1 on average over the three colours
     positions = t.tensor([True, False, False, False])  # a 2 x 2 grid: the top-left cell is painted
     inside, outside = inside_outside_change(before, after, positions)
     assert inside.shape == (2,) and outside.shape == (2,), "one number per picture"
@@ -249,6 +274,40 @@ def test_paired_interval(paired_interval):
     _passed("test_paired_interval")
 
 
+def test_paint_experiment(paint_experiment):
+    g = t.Generator().manual_seed(0)
+    n = 6
+    base = t.rand(n, 3, 8, 8, generator=g)
+
+    ramp = t.arange(n).float() / 10  # later pictures respond more, to both kinds of paint; mean 0.25
+
+    def edited(left: float, right: float, extra_left=t.zeros(n)) -> t.Tensor:
+        """The base pictures with the brightness of each half raised by a known amount."""
+        out = base.clone()
+        out[..., :4] += left + extra_left[:, None, None, None]
+        out[..., 4:] += right
+        return out
+
+    painted = {
+        ("feature", "left"): edited(3.0, 0.5, ramp), ("feature", "right"): edited(0.0, 2.0),
+        ("random", "left"): edited(0.2, 0.0, ramp), ("random", "right"): edited(0.0, 0.4),
+    }
+    out = paint_experiment(base, painted, lambda pictures: pictures.mean((1, 2, 3)))
+    assert set(out) == {"table", "localised", "gain"}, f"return table, localised and gain, got {set(out)}"
+    want = {"feature": [[3.25, 0.5], [0.0, 2.0]], "random": [[0.45, 0.0], [0.0, 0.4]]}
+    for name, values in want.items():
+        got = t.as_tensor(out["table"][name]).float()
+        assert got.shape == (2, 2), f"table[{name!r}] is [painted side, measured side], got {tuple(got.shape)}"
+        assert t.allclose(got, t.tensor(values), atol=1e-4), f"table[{name!r}]: rows are where we painted (left, right), columns where we measured, entries the mean change from the untouched picture; expected {values}, got {got.tolist()}"
+    localised = out["localised"]["feature"]
+    assert localised.shape == (n,), f"localised[name] has one number per picture, got {tuple(localised.shape)}"
+    # painted minus other half: (3 + ramp - 0.5 + 2 - 0) / 2 = 2.25 + ramp / 2; random: (0.2 + ramp - 0 + 0.4 - 0) / 2 = 0.3 + ramp / 2
+    assert t.allclose(localised, 2.25 + ramp / 2, atol=1e-4), f"painted half minus other half, averaged over painting left and right, picture by picture: expected {2.25 + ramp / 2}, got {localised}"
+    assert t.allclose(out["localised"]["random"], 0.3 + ramp / 2, atol=1e-4), f"the same for the random direction: expected {0.3 + ramp / 2}, got {out['localised']['random']}"
+    assert t.allclose(t.tensor([float(v) for v in out["gain"]]), t.full((3,), 1.95), atol=1e-3), f"gain is the PAIRED interval of feature minus random: every picture gains 1.95, so (1.95, 1.95, 1.95); got {out['gain']}"
+    _passed("test_paint_experiment")
+
+
 def test_clamp_hook(clamp_hook):
     sae = _Toy()
     x = t.tensor([[[1.0, -4.0, 2.0], [0.5, 3.0, -1.0]]]) / 2  # the block returns [[1, -4, 2], [.5, 3, -1]]
@@ -267,11 +326,16 @@ def test_clamp_hook(clamp_hook):
     want[..., 1] = t.tensor([-4.0 + 20.0, 20.0])
     assert t.allclose(out, want), f"every feature gets its own value: 10 for feature 0 and 20 for feature 1; got {out}"
     out = _run_hook(clamp_hook(sae, [0, 2], [0.0, 0.0], steps={0}), x, as_tuple=True)[0]
-    assert isinstance(out, tuple), "keep the output's type"
+    assert isinstance(out, tuple) and out[1:] == ("extra",), "keep the output's type: a tuple stays a tuple, with its other entries unchanged"
     want = plain.clone()
     want[..., 0] = 0.0
     want[..., 2] = t.tensor([0.0, -1.0])
     assert t.allclose(out[0], want), f"clamping features 0 and 2 off removes their codes (position 1 keeps its error, -1); got {out[0]}"
+    sae.W_dec.data = t.tensor([[0.0, 1.0, 0.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]])  # feature i no longer writes along axis i
+    out = _run_hook(clamp_hook(sae, [0], [10.0], steps={0}), x)[0]
+    want = plain.clone()
+    want[..., 1] += t.tensor([10.0 - 1.0, 10.0 - 0.5])
+    assert t.allclose(out, want), f"feature i's direction is ROW i of W_dec; got a change of {(out - plain).tolist()}"
     _passed("test_clamp_hook")
 
 
@@ -316,6 +380,7 @@ def test_shuffled_best_correlation(shuffled_best_correlation):
     assert (null > 0.35).all() and (null < 0.85).all(), "the best |correlation| of 500 random features with 40 shuffled labels is large (about 0.5): take the maximum over features, of the absolute value"
     assert len(set(null.tolist())) > 1, "each shuffle is a different one"
     assert t.equal(null, shuffled_best_correlation(codes, attribute, shuffles=10, seed=0)), "seed the shuffles"
+    assert not t.equal(null, shuffled_best_correlation(codes, attribute, shuffles=10, seed=1)), "another seed gives other shuffles"
     # one rare picture: any feature that fires on a single picture matches it perfectly after some shuffle
     rare = t.zeros(8)
     rare[3] = 1.0

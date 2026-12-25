@@ -16,7 +16,7 @@ metadata = [
     {'title': 'A top-k sparse autoencoder', 'icon': '2-circle-fill', 'subtitle': '(18%)'},
     {'title': 'Read a feature', 'icon': '3-circle-fill', 'subtitle': '(13%)'},
     {'title': 'Paint with a feature', 'icon': '4-circle-fill', 'subtitle': '(25%)'},
-    {'title': 'A discovery that failed', 'icon': '5-circle-fill', 'subtitle': '(17%)'},
+    {'title': 'Search for an attribute', 'icon': '5-circle-fill', 'subtitle': '(17%)'},
     {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': '(10%)'},
     {'title': 'Bonus', 'icon': 'star', 'subtitle': '(5%)'},
 ]
