@@ -95,16 +95,38 @@ EXPERIMENTS = (
         **Your move.** Compute advantages per row using population SD and a small epsilon. Derive the signs of the gradient when the ratio is above 1.2 for positive and negative advantage.
 
         **Make a prediction first:** Can the shifted decoder reach the same reconstruction error as the matching decoder while reversing the outcome on external word meaning?
+
+        With the shifted decoder fixed, predict what changing the KL weight `beta` will do when each state has just one sampled word. Then predict what changes with eight samples per state.
         """,
         "Keep row statistics as columns for broadcasting. Use epsilon 1e-8.",
         lab.advantages,
-        "lab.grpo_trial(group_advantages=advantages)",
+        dedent("""
+        lab.grpo_trial(group_advantages=advantages)
+
+        beta_panels = {
+            (groups, beta): lab.verbalize(
+                seed=2, offset=1, groups=groups, beta=beta, group_advantages=advantages
+            )
+            for groups in (1, 8)
+            for beta in (0.025, 0.5)
+        }
+        print()
+        print("Shifted decoder, seed 2 | start → end")
+        for (groups, beta), (before, after) in beta_panels.items():
+            print(f"groups={groups}, beta={beta:g} | squared error {before[0]:.4f} → {after[0]:.4f}"
+                  f" | semantic top-1 {before[1]:.0%} → {after[1]:.0%}"
+                  f" | true-word probability {before[2]:.4f} → {after[2]:.4f}")
+        """).strip(),
         r"""
         Expected squared error ends around .075 in both arms. External semantic top-1 is 100% with the matching decoder and 0% with the shifted one.
 
         With a cyclic permutation, every class has the wrong word under an independent dictionary. The policy has a real incentive to learn the permutation. We planted this conflict deliberately. The experiment is an existence proof. It yields no frequency estimate for real verbalizers. In [Anthropic's open-model NLAs](https://transformer-circuits.pub/2026/nla/index.html), the reconstructor is trained too and the policy emits sequences.
 
-        **Go further.** Set `groups=1`. Now increase `beta` and test alignment of code and natural meaning. Fit a separate evaluator on held-out examples with a fixed lexical convention. Introduce unseen object–color combinations and allow abstentions. Compare reconstruction, external semantic truth, change in downstream logits and robustness to paraphrase. An actual language model could use shared conventions unavailable to a naive evaluator.
+        With one sampled word, subtracting its own reward as the group mean gives zero advantage. The policy also starts at its KL reference, where the KL gradient is zero. This no-learning control keeps squared error at 1.8088 and semantic top-1 at 100% for both KL weights on seed 2.
+
+        With eight words per state, the shifted decoder gives the policy a learning signal. On the same seed, increasing `beta` from 0.025 to 0.5 raises final squared error from 0.0750 to 0.1573 and raises the true word's mean probability from 0.0018 to 0.0313. Semantic top-1 is still 0% at both settings. A probability shift can be real even if the winning word stays wrong.
+
+        **Go further.** Keep `groups=8` and sweep `beta`, using the one-word group as a no-learning control. Freeze an external dictionary before comparing reconstruction and semantic scores across more seeds. Then introduce unseen object–color combinations or allow abstentions. An actual language model could use shared conventions unavailable to a naive evaluator.
         """,
     ),
     Experiment(
