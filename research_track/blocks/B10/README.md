@@ -115,7 +115,7 @@ Read down the horse column. CLIP calls the horse-shaped hole a cow, the box a tr
 
 The control costs nothing, so a hole as such isn't the problem. Hiding the object costs a lot, yet more than a third of the photos keep their caption with the object painted over.
 
-Two clues do that work. The context alone (the box) gives 22% and the outline alone (the black shape) gives 20%. The hole that hides the object also draws it. The outline helps about as much with the rest of the photo there (15 points) as without it (19): the interaction is −3 points, with an interval from −14 to 7.
+Two clues do that work. The context alone (the box) gives 22% and the outline alone (the black shape) gives 20%. That 20% isn't spread evenly. CLIP names all 4 airplanes and 3 of 4 horses from the bare outline, but none of the 7 buses and 9 trains. The outline of a bus is nearly a box. The hole that hides the object also draws it. The outline helps about as much with the rest of the photo there (15 points) as without it (19): the interaction is −3 points, with an interval from −14 to 7.
 
 One thing could fool us. A box covers more of the photo than the outline does, so perhaps it only hides more context. Add tiles of the same flat colour to the object-shaped hole, away from every object, until both hide exactly the same number of pixels. The object-shaped hole still wins by 14 points (95% interval over photos, 5 to 23). That isn't airtight: the box hides what's right next to the object, and the tiles hide other parts of the background. The cleaner evidence is the last two rows. There is no context in either, and the outline gets 20% where the box gets 1%.
 
@@ -128,7 +128,7 @@ One thing could fool us. A box covers more of the photo than the outline does, s
 
 ![Left, the four ways to hide the object. Right, what outline and context add as the hole widens](figures/w46_outline.png)
 
-The outline is worth 20 points with a tight hole and 6 points once the hole is 16 pixels wider. The context stays near 20 throughout. Widening the hole rounds off the shape and barely touches the context, so the clue that fades is the shape.
+With our margin of 3 pixels the outline adds 17 points, and with 16 pixels it adds 6. The context stays near 20 throughout. Widening the hole rounds off the shape and barely touches the context, so the clue that fades is the shape.
 
 So "I masked the object" is a claim to check. The mask can carry the object's name into the picture. A box, a blurred edge or a black shape on white tells you how much.
 
@@ -152,11 +152,11 @@ If you had only checked retrieval by caption, you'd have concluded that a silhou
 <details>
 <summary>Which one?</summary>
 
-The parking meter. COCO's outline leaves out its blue side panels, so the object-shaped hole still shows some meter. (The horse's reflection is a fair answer too.) All outlines are a little tight, which is why we widen every hole by 3 pixels. The printed sweep shows what a thin rim of real object is worth: compare `+ 0 pixels` with `+ 3 pixels`. Then change `pictures` so that the holes hold blurred photo instead of one flat colour, and forecast what that does to the outline.
+The parking meter. COCO's outline leaves out its blue side panels, so the object-shaped hole still shows some meter. (The horse's reflection is a fair answer too.) All outlines are a little tight, which is why we widen every hole by 3 pixels. The printed sweep shows what a thin rim of real object is worth. Without the 3 pixels, the object-shaped hole gets 44% instead of 37%. Then change `pictures` so that the holes hold blurred photo instead of one flat colour, and forecast what that does to the outline.
 
 </details>
 
-**What this doesn't show.** One CLIP model (ViT-B/32), 87 photos with one dominant object, and exact category names. The intervals describe new photos for this model, not new models. That CLIP *can* use the outline of a hole doesn't tell you how much it uses outlines in ordinary photos.
+**What this doesn't show.** One CLIP model (ViT-B/32), 87 photos with one dominant object, and exact category names. The intervals describe new photos for this model, not new models. Only 8 of the 30 kinds of object are ever named from the bare outline, so another mix of kinds would give another number. That CLIP *can* use the outline of a hole doesn't tell you how much it uses outlines in ordinary photos.
 
 ## W47 · Read a patch as a word
 
@@ -205,7 +205,7 @@ python -m research_track.blocks.B10.w47_neighbors --mine   # about 3 minutes on 
 
 On the left the patches mostly talk nonsense: "wires", "beside", "possibly". On the right you could guess the photo from the words alone. The tap says "chrome" and the logo on the screen says "apple". Both columns read the same vectors. Only the dictionary changed.
 
-These are the vectors at the *input* of the language model, before its first layer has touched them. Averaged over 50 photos:
+These are the vectors at the *input* of the language model, before its first layer has touched them. (Qwen3-VL adds finer picture features after each of its first three layers. We don't read those here.) Averaged over 50 photos:
 
 | Dictionary | Patches on the object that name it | Patches elsewhere that name it |
 |---|---:|---:|
@@ -213,7 +213,7 @@ These are the vectors at the *input* of the language model, before its first lay
 | Every word of 4,000 captions | 19.3% | 6.5% |
 | One caption vector per word, picked at random | 11.5% | 4.2% |
 
-With all caption words, a patch names the object 13 points more often when it lies on the object (95% interval over photos, 8 to 17). The last row is a control. The caption dictionary is a hundred times larger, so it might win on size alone. Cut to the size of the embedding matrix it still wins, in each of five random draws (7 to 9 points on the object over elsewhere, against 1.6 for the matrix).
+With all caption words, a patch names the object 13 points more often when it lies on the object (95% interval over photos, 8 to 17). The last row is a control. The caption dictionary is a hundred times larger, and the embedding matrix has no row at all for names like "giraffe" that take two tokens. So give both exactly the same words and one vector for each. The captions still win, in each of five random draws (7 to 9 points on the object over elsewhere, against 1.6 for the matrix).
 
 So had you stopped at the embedding matrix, you'd have concluded that image patches hardly say anything in words until layer 24, where that dictionary starts to work too.
 
@@ -390,7 +390,7 @@ z = W2 @ h                    # the bottleneck, 2 to 16 numbers
 logits = W3 @ z + b3          # one per glyph, "there" if above 0
 ```
 
-After the bottleneck everything is linear. So if we freeze the first two steps and retrain only `W3` and `b3`, whatever gets better was the last layer's doing. If you did [1.5.4] on superposition, you built the first story there: features that never occur together end up on one axis, pointing opposite ways. The study trains all its networks as one stack, so your functions get a leading axis of networks.
+After the bottleneck everything is linear. So we can freeze the first two steps and retrain only `W3` and `b3`, on pictures where partners do meet. If that repairs the answers, both glyphs could still be read from the bottleneck. If you did [1.5.4] on superposition, you built the first story there: features that never occur together end up on one axis, pointing opposite ways. The study trains all its networks as one stack, so your functions get a leading axis of networks.
 
 **Make three predictions first.** One run answers all of them, so write them down now.
 
@@ -449,7 +449,7 @@ Two strangers are missed about 3% of the time at all four widths. (Below width 4
 
 With 4 numbers the first story fits. Eight glyphs share four axes, and the two partners sit on one axis pointing opposite ways (cosine −0.99). Show both and most of the movement disappears. Retraining the last layer doesn't help, because along that axis "both" looks much like "neither". The bottleneck isn't empty, though: ask only *which* of the four pairs is there, and the nearest average answers correctly 70% of the time, where chance is 25%.
 
-With 8 or 16 numbers the second story explains most of it. There's room for everyone and all networks are 98 to 99% accurate on ordinary pictures, yet half of the partner pictures still go wrong. Retraining the last layer repairs most of that, so both glyphs were in there and the last layer had learned not to believe it. The ghost is faint at this width, but adding B's pixels still costs A 6.6 logits more than adding a stranger's (95% interval 6.4 to 6.7).
+With 8 or 16 numbers the second story explains most of it. There's room for everyone and all networks are 98 to 99% accurate on ordinary pictures, yet half of the partner pictures still go wrong. Retraining the last layer repairs most of that. So both glyphs were still in the bottleneck, and the network had learned not to believe in both at once. *Where* it learned that is another question. We also froze the last layer and retrained only the map into the bottleneck, and that repairs slightly more (7% missed). A repair tells you what is still there, not who broke it. The ghost is faint at this width, but adding B's pixels still costs A 6.6 logits more than adding a stranger's (95% interval 6.4 to 6.7).
 
 Is that even an error? An ideal observer who trusts the training pictures would never report both partners, so it would miss one every single time. The wide networks do better than that.
 
@@ -467,13 +467,13 @@ A template match on the raw pixels misses 0.3%, so the pictures themselves aren'
 | 0% of pictures | 100% | 54% |
 | 0.3% | 100% | 29% |
 | 1% | 100% | 16% |
-| 3% | 100% | 8% |
+| 3% | 100% | 9% |
 
 A few meetings teach the wide network a lot and the narrow one nothing. (Six worlds for the last three rows.)
 
 </details>
 
-**What this doesn't show.** The intervals cover 12 independently drawn worlds of one small architecture. Clean accuracy matches across training conditions only at widths 8 and 16, so read the narrow end as "geometry can do this", not as a measured price. At widths 8 and 16, partners are still missed 6 to 7 points more often than strangers after retraining (compared with networks whose partners met by chance), and the partners still move the bottleneck less than strangers do, so geometry plays some part there too. The miss rate ignores false alarms. Accuracy on ordinary pictures would show those, and after retraining it is 98% at widths 8 and 16. Nothing here says which story fits CLIP.
+**What this doesn't show.** The intervals cover 12 independently drawn worlds of one small architecture. Clean accuracy matches across training conditions only at widths 8 and 16, so read the narrow end as "geometry can do this", not as a measured price. At widths 8 and 16, partners are still missed 6 to 7 points more often than strangers after retraining (compared with networks whose partners met by chance), and the partners still move the bottleneck less than strangers do. At width 16 there is room for eight separate directions, so nothing forces that lean. The network learned it. The miss rate ignores false alarms. Accuracy on ordinary pictures would show those, and after retraining it is 98% at widths 8 and 16. Nothing here says which story fits CLIP.
 
 ## W50 · Teach it what to ignore
 
@@ -527,7 +527,7 @@ With hue changes the neighbours are triangles and plus signs in every colour. Wi
 
 (The labels in the figure count what the neighbours share with the query. The table asks a linear readout. They're different exams, so the numbers differ.)
 
-The encoder trained with hue changes is blind to colour: 89° is guessing. The one trained without is worse at shape than an encoder that was never trained. Only pixel rebuilding keeps something of both.
+The encoder trained with hue changes is blind to colour: 89° is guessing. The one trained without is no better at shape than an encoder that was never trained. Only pixel rebuilding keeps something of both.
 
 </details>
 
@@ -538,7 +538,9 @@ The encoder trained with hue changes is blind to colour: 89° is guessing. The o
 
 ![Shape accuracy against hue error, one dot per network](figures/w50_shape_vs_hue.png)
 
-Shape 72%, hue error 85°. It lands next to the encoder trained with hue changes (72% and 89°) and far from the one trained without. So the copies don't have to disagree about colour for the encoder to drop most of it. It's enough that colour stops telling pictures apart. Keeping it isn't free either: the loss scales every code to length 1, so a part that all pictures share leaves less room for what differs.
+Shape 72%, hue error 85°. It lands next to the encoder trained with hue changes (72% and 89°) and far from the one trained without. So the copies don't have to disagree about colour for the encoder to drop most of it. It's enough that colour stops telling pictures apart.
+
+You might object that the loss scales every code to length 1, so a colour that all pictures share takes up room. We thought so too, and trained a version without any scaling, where a shared part costs nothing. It loses colour just the same (hue error 84°). Nothing has to push colour out. It goes when nothing rewards it.
 
 A trace of colour survives, though: the hue error is 4° lower than with hue changes (95% interval 2 to 6). You can test whether the missing disagreement explains it.
 
@@ -551,9 +553,9 @@ That also explains the encoder trained without hue changes. Colour alone nearly 
 <details>
 <summary>Check your forecast</summary>
 
-The hue error goes up by 5° (3 to 7), to 90°, and shape doesn't clearly change (−3 points, −10 to 3). So the disagreement wipes out the last trace of colour. Everything before that went without it.
+The hue error goes up to 90°, and shape doesn't clearly change (we did this twice and got 3 points less and 3 points more). So the disagreement wipes out the last trace of colour. Everything before that went without it.
 
-Be careful with small gaps here. In the figure the third encoder matches the one with hue changes on shape. When we repeated both with other random numbers, it came out 7 points behind, with an interval of 1 to 13. Eight networks make that interval too narrow, and only a rerun shows it. The 4° of hue came back both times.
+Be careful with small gaps here. In the figure the third encoder matches the one with hue changes on shape. Run the study again with `--seed 1` and it comes out 4 points behind, with an interval of 0.3 to 8. Eight networks make such an interval too narrow, and only a rerun shows it. The gap in hue does come back, 4° and then 3°.
 
 </details>
 
@@ -570,7 +572,7 @@ Be careful with small gaps here. In the figure the third encoder matches the one
 | Current encoder, gradient stopped (frozen copy) | 0.0002 | 0.009 | 0.013 | 5.4 | 32% | 29° |
 | Current encoder, learns too | 0.0001 | 0.011 | 0.007 | 11.0 | 27% | 52° |
 
-The codes shrink to a dot next to the orange cloud. That alone proves nothing, because the loss rescales every code to mean 0 and variance 1 before it compares them, and could blow the dot up again. So look at the spread after rescaling: 0.013 and 0.007, against 0.110 with the slow average. (That one loses spread too: an untrained encoder has 0.45.) Without the slow average, nearly every picture gets the same code, and a code that never changes is easy to predict. Stopping the gradient alone doesn't prevent it here, so the slow average matters.
+The codes shrink to a dot next to the orange cloud. That alone proves nothing, because the loss rescales every code to mean 0 and variance 1 before it compares them, and could blow the dot up again. So look at the spread after rescaling: 0.013 and 0.007, against 0.110 with the slow average. (An untrained encoder has 0.45. So the slow-average one has lost spread too, but only for a while: trained four times longer, with `--steps 3200`, it climbs to 0.59 and the frozen copy stays at 0.01.) Without the slow average, nearly every picture gets the same code, and a code that never changes is easy to predict. Stopping the gradient alone doesn't prevent it here, so the slow average matters.
 
 Here is the trap. Effective rank is supposed to detect collapse, and it scores the third encoder 11 out of 16, the highest of all. The measure ignores scale, so it reports how the tiny leftover wobble is spread. Print the standard deviation next to it.
 

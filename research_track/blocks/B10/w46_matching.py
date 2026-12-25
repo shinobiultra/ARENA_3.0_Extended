@@ -265,6 +265,13 @@ def main(argv: list[str] | None = None) -> dict:
     print(f"  {'outline, same hidden area':28s}{percent(matched - results['box-shaped hole']['row'])}")
 
 
+    print("\nWhich kinds does CLIP name from the bare outline?")
+    kinds = {photo.label: [] for photo in photos}
+    for photo, hit in zip(photos, results["outline only"]["row"], strict=True):
+        kinds[photo.label].append(hit)
+    ranked = sorted(kinds.items(), key=lambda kind: (-np.mean(kind[1]), -len(kind[1])))
+    print("  " + ", ".join(f"{label} {sum(hits)}/{len(hits)}" for label, hits in ranked))
+
     print("\nThe same photos with wider holes")
     sweep = {}
     for pixels in WIDTHS:
@@ -273,7 +280,8 @@ def main(argv: list[str] | None = None) -> dict:
         hits = score(wider, {"photo": edits["photo"], **cells}, matcher, names)
         sweep[pixels] = two_by_two({key: hits[name]["row"] for key, name in CELLS.items()})
         line = "   ".join(f"{name} {percent(sweep[pixels][name])}" for name in ("outline", "context"))
-        print(f"  +{pixels:2d} pixels   {line}")
+        kept = 100 * hits["object-shaped hole"]["row"].mean()
+        print(f"  +{pixels:2d} pixels   object-shaped hole {kept:.0f}% right   {line}")
 
     if not args.no_figure:
         draw(photos, edits, results, sweep, names)
