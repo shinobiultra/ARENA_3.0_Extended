@@ -2,7 +2,7 @@
 
 GPT-2 Small reads *Yesterday Mary met John at the store, and later John handed the book to* and prefers *Mary*. Published work names the attention heads behind this choice. In these five weeks you'll test what such a claim allows. Each week you write one function, plug it into an experiment on the real model and predict the result before you see it.
 
-Work in the [exercises notebook](Causal-Mechanisms_exercises.ipynb) and compare with the [worked notebook](Causal-Mechanisms_solutions.ipynb). Everything runs on a CPU. With four threads on a busy laptop, an experiment took us between 30 seconds and two minutes. The code loads one pinned GPT-2 revision from your Hugging Face cache and never touches the network. If the checkpoint is missing, download it once (about 550 MB):
+Work in the [exercises notebook](Causal-Mechanisms_exercises.ipynb) and compare with the [worked notebook](Causal-Mechanisms_solutions.ipynb). Start Jupyter inside the full course checkout with PyTorch, Transformers and Matplotlib installed. W25 also reads the first four Chapter 0 pages. Everything runs on a CPU. With four threads on a busy laptop, an experiment took us between 30 seconds and two minutes. The code loads one pinned GPT-2 revision from your Hugging Face cache and never touches the network. If the checkpoint is missing, download it once (about 550 MB):
 
 ```bash
 hf download gpt2 config.json generation_config.json merges.txt model.safetensors tokenizer.json tokenizer_config.json vocab.json --revision 607a30d783dfa663caf39e06633721c8d4cfcd7e

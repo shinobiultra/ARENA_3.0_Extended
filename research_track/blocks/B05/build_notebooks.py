@@ -108,7 +108,7 @@ show("W21", gpt2.rescue(sentence, heads=gpt2.S_INHIBITION, patch=patch_heads))
 BONUS = """
 ## ☆ Bonus
 
-- W22 found 19 circuits from 17 heads. Change the threshold to 0.6 and 0.95. When does the order stop mattering?
+- Start W22 from the same set of candidate heads. Change the threshold to 0.6 and 0.95. When does the order stop mattering?
 - W23 built its direction by hand. Train a direction to flip the answer and measure how much of it is silent.
 - W24 tested edges into 9.9's query. Test the same heads against 10.0, then compare the sum of the single edges with the joint edit.
 - W25 changed layer 5. Repeat it with `layer=9`. Does the careful edit keep its advantage?
