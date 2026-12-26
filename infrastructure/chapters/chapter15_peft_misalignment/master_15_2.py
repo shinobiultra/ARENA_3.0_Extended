@@ -914,6 +914,7 @@ Implement `extract_target_update_matrix(model, base_weights, target_modules)`. F
 Return the updates stacked along the output dimension, as a float32 CPU tensor.
 
 Then implement `summarize_spectrum(update)`, returning the singular values (descending), the effective rank defined above, and the Frobenius norm of the update. Do the SVD in float64.
+If the update is zero, there's no energy to normalise. By convention, report an effective rank of 0 because the update uses no directions.
 '''
 
 # ! CELL TYPE: code
@@ -961,6 +962,8 @@ def summarize_spectrum(update: t.Tensor) -> SpectrumMetrics:
     # END EXERCISE
     # SOLUTION
     singular = t.linalg.svdvals(update.double())
+    if not singular.any():
+        return SpectrumMetrics(singular.tolist(), 0.0, 0.0)
     p = singular.square() / singular.square().sum()
     effective_rank = t.exp(-t.special.xlogy(p, p).sum()).item()
     return SpectrumMetrics(singular.tolist(), effective_rank, update.double().norm().item())
@@ -1082,6 +1085,7 @@ r'''
 Implement `capture_last_hidden(model, tokenizer, examples, layer)`: register a forward hook on `model.transformer.h[layer]`, run the prompts through the model, and return the block's output at the last position, shape `(n, d_model)`. A GPT-Neo block returns a tuple whose first element is the hidden state. Remove the hook even if the forward pass fails.
 
 Then implement `dominant_activation_drift(base_hidden, tuned_hidden)`: the top right singular vector of the **uncentred** drift, with its sign chosen so that it points along the mean drift, and the share of the drift energy along it.
+If every activation stayed the same, raise `ValueError`. There's no direction to ablate and the energy share would be $0/0$. Watch out for two prompts that moved equally far in opposite directions. Their mean drift is zero, but they still share a direction.
 '''
 
 # ! CELL TYPE: code
@@ -1124,11 +1128,14 @@ def dominant_activation_drift(base_hidden: t.Tensor, tuned_hidden: t.Tensor) -> 
     # END EXERCISE
     # SOLUTION
     drift = (tuned_hidden - base_hidden).float()
+    if not drift.any():
+        raise ValueError("Zero drift has no dominant direction or energy share.")
     _, singular, vh = t.linalg.svd(drift, full_matrices=False)
     direction = vh[0]
     if t.dot(direction, drift.mean(0)) < 0:
         direction = -direction
-    return DriftMetrics(direction, (singular[0].square() / singular.square().sum()).item())
+    energy = singular.double().square()
+    return DriftMetrics(direction, (energy[0] / energy.sum()).item())
     # END SOLUTION
 
 
@@ -1150,6 +1157,7 @@ r'''
 </details>
 
 Now compute, for every run, the dominant direction on the training prompts, and how much of the **held-out** drift lies along it: $\|D_{\text{held-out}}\, v\|^2 / \|D_{\text{held-out}}\|_F^2$.
+This share needs both a nonzero direction and nonzero held-out drift.
 '''
 
 # ! CELL TYPE: code
@@ -1158,9 +1166,13 @@ Now compute, for every run, the dominant direction on the training prompts, and 
 
 def drift_share_along(base_hidden: t.Tensor, tuned_hidden: t.Tensor, direction: t.Tensor) -> float:
     """The share of the drift energy (uncentred) that lies along `direction`."""
-    drift = (tuned_hidden - base_hidden).float()
-    unit = direction.to(drift.device) / direction.norm()
-    return ((drift @ unit).square().sum() / drift.square().sum()).item()
+    drift = (tuned_hidden - base_hidden).double()
+    direction = direction.to(drift)
+    norm, energy = direction.norm(), drift.square().sum()
+    if norm == 0 or energy == 0:
+        raise ValueError("A drift share needs a nonzero direction and nonzero drift.")
+    unit = direction / norm
+    return ((drift @ unit).square().sum() / energy).item()
 
 # ! CELL TYPE: code
 # ! FILTERS: []

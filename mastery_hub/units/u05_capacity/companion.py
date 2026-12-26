@@ -480,6 +480,7 @@ def build_cells(kind: str) -> list:
         assert budget(wide_copy(parent)) == budget(append_identity(parent, 89)) == (528, 504, 1392)
         assert budget(routed_copy(parent)) == (528, 360, 960)
         assert budget(shared_copy(parent, extra=1)) == (379, 504, 1392)
+        assert budget(shared_copy(parent, extra=2)) == (379, 648, 1824)
         print("Budget passed: two experts store 528 parameters, but use 360 MACs per prefix.")
         """,
     )
@@ -720,9 +721,13 @@ def build_cells(kind: str) -> list:
         labels = torch.tensor([0, 1])
         basis_test = torch.diag(torch.tensor([4.0, 2.0, 1.0]))
         # Gradients [-.5,.25,.25] and [.1,-.8,.7] leave only .25 and .7 outside.
-        expected = (0.25**2 + 0.7**2) / (0.5**2 + 2 * 0.25**2 + 0.1**2 + 0.8**2 + 0.7**2)
-        assert np.isclose(offspace(logits, labels, basis_test, 2), expected)
+        total = 0.5**2 + 2 * 0.25**2 + 0.1**2 + 0.8**2 + 0.7**2
+        assert np.isclose(offspace(logits, labels, basis_test, 2), (0.25**2 + 0.7**2) / total)
         assert np.isclose(offspace(logits, labels, basis_test, 3), 0.0)
+        # Here the leading left singular vector selects the second output coordinate.
+        rectangular = torch.tensor([[0., 0, 2, 0], [3, 0, 0, 0], [0, 1, 0, 0]])
+        retained = 0.25**2 + 0.8**2
+        assert np.isclose(offspace(logits, labels, rectangular, 1), 1 - retained / total)
         print("Gradient projection passed: both held-out rows enter the same denominator.")
         """,
     )

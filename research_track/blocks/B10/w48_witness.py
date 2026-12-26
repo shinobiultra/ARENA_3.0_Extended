@@ -85,6 +85,8 @@ def scenes(number: int, first_seed: int = 0) -> list[World]:
 
     They also balance `side`. Otherwise "yes if the asked colour is on the right" could be right too often by luck.
     """
+    if number < 1:
+        raise ValueError("Choose at least one scene.")
     chosen, asked, sides = [], Counter(), Counter()
     for world in map(make_world, count(first_seed)):
         if len(chosen) == number:
@@ -193,7 +195,7 @@ def shown_rounds(language: str, history: str, world: World, rounds: int = 4) -> 
 
 
 def plan_rounds(history: str) -> list[tuple[bool, bool, bool | None, str]]:
-    """Plan four earlier rounds that teach the model the witness's track record and nothing else.
+    """Plan four earlier rounds that show the witness's track record and balance the answers.
 
     history: "right" (the witness is right every time), "wrong" (never), "mixed" (twice) or "silent" (it reports
     nothing). Return four rounds, each a tuple (present, yes_is_a, claim, answer):

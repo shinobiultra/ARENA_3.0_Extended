@@ -294,6 +294,8 @@ Implement:
 - `dequantize_nf4(quantized)`: look the codes up, multiply by the block scales, drop the padding and restore the shape;
 - `quantization_error(reference, reconstructed)`: the MSE, the largest absolute error, the cosine similarity and the
   signal-to-quantization-noise ratio in dB, $10 \log_{10}\big(\overline{w^2} / \overline{(w - \hat w)^2}\big)$.
+  A zero vector has no direction, so we need a convention. Give two all-zero tensors a cosine score of 1 for an exact match and give a single all-zero tensor a score of 0.
+  For nonzero tensors, the angle should stay the same even if you scale both vectors down by a factor of $10^{10}$.
 
 The test compares your reconstruction of 64 values with `bitsandbytes`' own and requires them to be *equal*, not just close.
 '''
@@ -377,7 +379,10 @@ def quantization_error(reference: t.Tensor, reconstructed: t.Tensor) -> dict[str
     error = rec - ref
     tiny = t.finfo(t.float32).tiny
     signal, noise = ref.square().mean().clamp_min(tiny), error.square().mean().clamp_min(tiny)
-    cosine = F.cosine_similarity(ref, rec, dim=0).item() if ref.norm() > 0 and rec.norm() > 0 else 1.0
+    # Compute the angle in float64 so even very short nonzero vectors keep their direction.
+    a, b = ref.double(), rec.double()
+    denominator = a.norm() * b.norm()
+    cosine = (t.dot(a, b) / denominator).item() if denominator > 0 else float(t.equal(a, b))
     return {
         "mse": float(error.square().mean()),
         "max_abs_error": float(error.abs().max()),

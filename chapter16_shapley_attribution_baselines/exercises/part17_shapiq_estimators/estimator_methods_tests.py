@@ -50,6 +50,8 @@ def test_sample_coalitions(fn=m.sample_coalitions):
     b, q = fn(n_players=8, draws=400, seed=161700, proposal="kernel")
     t.testing.assert_close(a, b, rtol=0, atol=0)
     t.testing.assert_close(p, q, rtol=0, atol=0)
+    other, _ = fn(n_players=8, draws=400, seed=161701, proposal="kernel")
+    assert not t.equal(a, other), "Changing the seed should change the sampled coalitions."
     t.testing.assert_close(t.random.get_rng_state(), before, rtol=0, atol=0)
     assert a.dtype == t.int64 and p.dtype == t.float64 and len(a.unique()) < len(a)
     normalization = sum(1 / (k * (8-k)) for k in range(2, 7))
@@ -98,6 +100,17 @@ def test_constrained_wls(fn=m.constrained_wls):
     expected = y + (target - y.sum(-1, keepdim=True)) / 3
     t.testing.assert_close(solved['coefficients'], expected, rtol=0, atol=1e-12)
     assert solved['identified'] and solved['free_rank'] == 2
+    # Under beta_2 = -beta_1, minimize 9 (beta_1 - 1)^2 + (beta_1 + 1)^2.
+    weighted = fn(
+        t.eye(2, dtype=t.float64),
+        t.ones(2, dtype=t.float64),
+        t.tensor([9., 1.], dtype=t.float64),
+        t.ones((1, 2), dtype=t.float64),
+        t.zeros(1, dtype=t.float64),
+    )
+    t.testing.assert_close(
+        weighted["coefficients"], t.tensor([0.8, -0.8], dtype=t.float64), rtol=0, atol=1e-12
+    )
     deficient = fn(t.ones((2, 3), dtype=t.float64), t.zeros(2, dtype=t.float64), t.ones(2, dtype=t.float64), constraint, t.ones(1, dtype=t.float64))
     assert not deficient['identified']
     assert deficient['free_rank'] == 0

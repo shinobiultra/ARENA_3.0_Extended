@@ -651,7 +651,12 @@ def check_effective_rank(fn):
 
 
 def test_effective_rank():
-    check_effective_rank(load("w50_objectives", "effective_rank"))
+    fn = load("w50_objectives", "effective_rank")
+    check_effective_rank(fn)
+    x = torch.tensor([[2.0, 0], [-2, 0], [0, 1], [0, -1]], dtype=torch.float64)
+    scales = torch.tensor([1e-90, 1e90, 0.0], dtype=torch.float64)
+    ranks = fn(x * scales[:, None, None])
+    assert torch.allclose(ranks.float(), torch.tensor([25 / 17, 25 / 17, 0.0]))
 
     def rank_from_singular_values(x):
         v = torch.linalg.svdvals(x - x.mean(-2, keepdim=True))

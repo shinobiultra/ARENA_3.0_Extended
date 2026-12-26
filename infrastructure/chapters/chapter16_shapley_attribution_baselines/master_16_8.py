@@ -5,8 +5,9 @@
 r'''
 ```python
 [
- {"title": "ReLU token and hidden players", "icon": "1-circle-fill", "subtitle": "45%"},
- {"title": "Finite circuits and data players", "icon": "2-circle-fill", "subtitle": "50%"},
+ {"title": "ReLU token and hidden players", "icon": "1-circle-fill", "subtitle": "40%"},
+ {"title": "Finite circuits and data players", "icon": "2-circle-fill", "subtitle": "45%"},
+ {"title": "Held-out Quiz", "icon": "bullseye", "subtitle": "10%"},
  {"title": "Bonus", "icon": "star", "subtitle": "5%"}
 ]
 ```
@@ -74,6 +75,20 @@ r'''
 > - Build exact finite circuit, endpoint and pair-interaction oracles.
 > - Compare rankings through deletion and insertion consequences rather than correlation alone.
 > - Keep the separate training-example utility and its gradient-dot proxy distinct from a circuit.
+
+### 🎯 Held-out Quiz
+
+You'll predict five new results. For the last one, imagine two readouts that agree on every prompt you can give them. Can you tell how they will respond to the same hidden patch?
+
+> ##### Learning Objectives
+>
+> - Predict what changes when you move a baseline, shift a gate or balance two edges.
+> - Explain how an example's first gradient and its effect on validation loss can disagree.
+> - Distinguish an ordinary hidden state from a mixture created by a patch.
+
+### ☆ Bonus
+
+Try a new game and decide what evidence would justify extending your conclusion beyond these examples.
 
 ### Scientific scope
 
@@ -4613,6 +4628,499 @@ if MAIN:
 # ! TAGS: []
 
 r'''
+# 🎯 Held-out Quiz
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+You can now get a score for all 16 binary token prompts. Is that enough to predict what happens when you patch a hidden unit? Keep that question in mind for the last experiment.
+
+Each diff starts from the original lesson settings, even if you changed a play cell. Work on paper first. Choose one interval per question, then give one sentence of reasoning that names a result you measured in the lesson. Run the scorer before opening the reveals.
+
+Easy uses a method you built on a familiar case. Medium changes one setting beyond the examples. Hard asks you to predict a new kind of failure. Only the right interval earns points. There are 12 points in all, scored locally.
+
+> ```yaml
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 25 minutes on this quiz.
+> ```
+
+For the token questions, remember the MATCH logit. RED adds 1, SQUARE adds 0.6 and BRIGHT adds 0.25. FILLER adds nothing. The gate adds `2.4 * relu(RED + SQUARE - 1)`. The clean prompt has four ones and the corrupt prompt starts with four zeros.
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Q1. SQUARE is already there &nbsp;·&nbsp; Easy &nbsp;·&nbsp; 2 points
+
+**From the lesson.** RED got 2.2 units of token Shapley credit. Removing RED from the full prompt cost 3.4.
+
+**This question changes** the corrupt prompt. SQUARE is now present even in the empty coalition. The four token positions are still the players.
+
+```diff
+- token_values = coalition_value_table(clean_tokens, corrupt_tokens, exact_model)
++ square_on = clean_tokens.new_tensor([0., 1., 0., 0.])
++ token_values = coalition_value_table(clean_tokens, square_on, exact_model)
+  token_shapley = exact_shapley_values(token_values, num_players=4)
+```
+
+**What Shapley credit does RED get now, in MATCH logits?**
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 0.5 | 0.5 to 1.5 | 1.5 to 2.5 | 2.5 to 3 | 3 or more |
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Q2. A gate that opens earlier &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 2 points
+
+**From the lesson.** The four token patch losses summed to 6.65, while the clean score exceeded the corrupt score by 4.25. The excess was 2.4.
+
+**This question changes** the gate threshold from 1 to 0.25. The weight stays at 2.4. Use the original all-zero corrupt prompt again.
+
+```diff
+- token_patching = activation_patching_effects(clean_tokens, corrupt_tokens, exact_model)
++ def early(x):
++     return exact_model(x, gate_threshold=0.25)
++ token_patching = activation_patching_effects(clean_tokens, corrupt_tokens, early)
++ excess = token_patching.sum() - (early(clean_tokens) - early(corrupt_tokens))
+```
+
+**How much do the four patch losses exceed the new clean-minus-corrupt score, in MATCH logits?**
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 0.1 | 0.1 to 0.4 | 0.4 to 0.9 | 0.9 to 2 | 2 or more |
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Q3. When the two totals match &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 2 points
+
+**From the lesson.** Your four-feature circuit had two edges, worth +2.2 and −1.5. The largest absolute difference between a feature's Shapley credit and its patch loss was 1.1.
+
+**This question changes** the two edge weights to equal and opposite amounts. Someone checks the totals and tells you that the sum of patch losses now equals the sum of Shapley values.
+
+```diff
+- values = finite_circuit_table()
++ values = finite_circuit_table(pair_weights={(0, 2): 3.2, (1, 3): -3.2})
+  shapley = exact_shapley_from_table(values, num_players=4)
++ losses = causal_patching_effects(values, num_players=4)
+```
+
+**What is the largest absolute difference for a single feature now, in circuit score units?**
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 0.1 | 0.1 to 0.8 | 0.8 to 1.4 | 1.4 to 2 | 2 or more |
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Q4. A larger training label &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 3 points
+
+**From the lesson.** In `data_player_bridge_report`, the first training example had gradient dot product +4 and Data Shapley credit about +0.64. One step from zero sets the weight to the mean label of the selected examples. Their utility is `1 - (mean - 1)**2`, with utility zero for the empty set.
+
+**This question changes** the first label from +1 to +4. The validation label stays at +1. The first example now gets a gradient dot product of +16.
+
+```diff
+- values = one_step_data_value_table()
++ values = one_step_data_value_table(train_labels=t.tensor([4., 1., 1., -1.]))
+  exact = exact_shapley_from_table(values, num_players=4)
+```
+
+**What is the first example's exact Data Shapley credit, in units of validation loss saved?**
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below −3 | −3 to −1 | −1 to 0 | 0 to 1 | 1 or more |
+
+<details><summary>Hint</summary>
+
+Sort the orders by how many examples arrive before the first example. Those four sizes are equally likely. Within each size, average the change in utility over the possible sets of predecessors.
+</details>
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Q5. Two models with identical answers &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 3 points
+
+**From the lesson.** Patching the direct RED channel after the ReLU cost 1 logit. You replaced that channel alone and left the stored gate untouched.
+
+**This question changes** the hidden readout. It compares the stored gate `h[4]` with a gate recomputed from the direct RED and SQUARE channels. On every ordinary token prompt the two agree, so the extra term vanishes.
+
+```diff
+- hidden_patching = activation_patching_effects(clean_hidden, corrupt_hidden, score_from_hidden)
++ def checked(h):
++     return score_from_hidden(h) + 3 * (h[4] - t.relu(h[0] + h[1] - 1))
++ hidden_patching = activation_patching_effects(clean_hidden, corrupt_hidden, checked)
+```
+
+**What is the signed loss for the direct RED channel, `clean score - patched score`, in MATCH logits?**
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below −1 | −1 to −0.1 | −0.1 to 0.1 | 0.1 to 2 | 2 or more |
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Your answers
+
+Write a letter and one sentence of reasoning for each prediction before you score it.
+
+**On the edges:** each interval includes its lower edge, so a result that lands exactly on an edge belongs to the interval above it.
+'''
+
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+if MAIN:
+    my_answers = {"Q1": "", "Q2": "", "Q3": "", "Q4": "", "Q5": ""}
+    my_reasons = {"Q1": "", "Q2": "", "Q3": "", "Q4": "", "Q5": ""}
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+The next cell contains the key and scores your answers.
+'''
+
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+if MAIN:
+    sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
+    from quiz import Interval, Quiz
+
+    quiz = Quiz({
+        "Q1": Interval("e", points=2),
+        "Q2": Interval("c", points=2),
+        "Q3": Interval("d", points=2),
+        "Q4": Interval("b", points=3),
+        "Q5": Interval("a", points=3),
+    })
+    quiz.score(my_answers)
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Reveal
+
+All five experiments enumerate finite games exactly. There are no sampled orders or random seeds.
+
+<details>
+<summary>Reveal - Q1. SQUARE is already there</summary>
+
+**Answer e.** RED gets **3.40**. SQUARE gets 0, BRIGHT gets 0.25 and FILLER gets 0. The total is 3.65, the difference between 4.25 and the new baseline of 0.60.
+
+**Mental model.** In your first coalition table, RED switched on the gate only when SQUARE arrived first. Now the square is always there. Whenever RED arrives, it adds its direct 1.00 and opens the gate for another 2.40. Switching SQUARE from corrupt to clean does nothing.
+
+If you chose c, you split the gate equally as in the original game. Try writing down what changes when SQUARE arrives last.
+</details>
+
+<details>
+<summary>Reveal - Q2. A gate that opens earlier</summary>
+
+**Answer c.** The excess falls to **0.60**. The clean score rises to 6.05, while the patch losses still sum to 6.65.
+
+**Mental model.** Your interaction sweep held the threshold fixed, so neither token could earn any of the gate reward on its own. Here either token alone opens the gate by 0.75. Together they open it by 1.75. Each deletion still closes it by exactly 1, but only `1.75 - 0.75 - 0.75 = 0.25` of the opening requires both tokens. That shared part is counted twice, giving `2.4 * 0.25 = 0.60` extra.
+
+If you chose e, you might have carried the 2.40 excess over from the sweep. Check the singleton coalitions before you decide how much of the gate is shared.
+</details>
+
+<details>
+<summary>Reveal - Q3. When the two totals match</summary>
+
+**Answer d.** Every feature is off by **1.60** in absolute value, up from a maximum of 1.10. Both totals are 3.00.
+
+| Feature | Shapley | Patch loss | Loss minus Shapley |
+|---|---:|---:|---:|
+| Subject | 2.80 | 4.40 | +1.60 |
+| Distractor | −2.30 | −3.90 | −1.60 |
+| Answer slot | 3.20 | 4.80 | +1.60 |
+| Style | −0.70 | −2.30 | −1.60 |
+
+**Mental model.** The endpoint calculation in Part 2 gave half an edge to each endpoint. Removing one endpoint loses the entire edge. Each endpoint therefore gets an extra half-edge in the patch calculation, with the sign of that edge.
+
+If you chose a, you checked the sum. The two positive errors cancel the two negative errors even though none of the four individual estimates agree.
+</details>
+
+<details>
+<summary>Reveal - Q4. A larger training label</summary>
+
+**Answer b.** The first example gets **−1.9022** units of validation loss saved. Its gradient points in a helpful direction at zero, but following it for the whole step can overshoot the target.
+
+**Mental model.** In the data exercise, a single +1 took the weight straight to the target. A single +4 takes it to 4, where the validation loss is 9. Arriving first now costs 8 units. Arriving after the −1 is much better. The weight moves from −1 to 1.5, which cuts loss from 4 to 0.25. For the full average, group the 24 orders by how many examples came earlier.
+
+| Earlier examples | 0 | 1 | 2 | 3 |
+|---|---:|---:|---:|---:|
+| Mean change in utility | −8 | −0.25 | +0.2593 | +0.3819 |
+
+Each column covers six orders. Average the four numbers to get the credit.
+
+If you chose e, you may have used the gradient dot product as a prediction of the whole step. If you chose a, check the orders where the other labels dilute the +4.
+</details>
+
+<details>
+<summary>Reveal - Q5. Two models with identical answers</summary>
+
+**Answer a.** The direct RED patch loss is **−2.00**. The clean score is still 4.25. After the patch the new readout gives 6.25.
+
+**Mental model.** In Part 1 your token patch reran the gate, while your hidden patch held it fixed. Patching just the direct RED channel gives `[0, 1, 1, 1, 1]`. No ordinary token prompt produces that hidden state. The original readout gives 3.25. The stored gate says 1, the recomputed gate says 0, and the extra term adds 3.
+The new readout agrees with the old one on all 16 binary token prompts and still reverses the sign of the hidden patch.
+
+If you chose d, you may have assumed that agreement on every input pins down behavior on the mixtures you create inside the model. Check which value of the gate you kept when you erased RED.
+</details>
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Try it yourself - reproduce one result
+
+Run Q5 once with the extra term, then vary its weight. At what weight does the RED patch first have zero cost? Try patching RED at the token level instead. Predict which line of output will move before you rerun the cell.
+'''
+
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+if MAIN:
+    check_weight = 3.0
+
+
+    def try_readout(h):
+        return score_from_hidden(h) + check_weight * (h[4] - t.relu(h[0] + h[1] - 1))
+
+
+    token_loss = activation_patching_effects(
+        clean_tokens, corrupt_tokens, lambda x: try_readout(encode_tokens(x))
+    )
+    hidden_loss = activation_patching_effects(clean_hidden, corrupt_hidden, try_readout)
+    print(f"RED token loss          {token_loss[0]:+.2f}")
+    print(f"Direct RED channel loss {hidden_loss[0]:+.2f}")
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## The runs behind this quiz
+
+The next cell recomputes each original and changed score, draws them side by side and checks the written key. It uses the original settings even if you changed the weight above.
+'''
+
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+if MAIN:
+    from bisect import bisect_right
+    from io import BytesIO
+
+    # Q1. Start the game with SQUARE present.
+    square_on = clean_tokens.new_tensor([0., 1., 0., 0.])
+    original = coalition_value_table(clean_tokens, corrupt_tokens, exact_model)
+    with_square = coalition_value_table(clean_tokens, square_on, exact_model)
+    q1_before = exact_shapley_values(original, num_players=4)
+    q1_after = exact_shapley_values(with_square, num_players=4)
+    print("Q1  Token credits with SQUARE present", [round(x, 2) for x in q1_after.tolist()])
+
+
+    # Q2. Keep the weight fixed and lower the threshold.
+    def early(x):
+        return exact_model(x, gate_threshold=0.25)
+
+
+    def patch_excess(model):
+        loss_sum = activation_patching_effects(clean_tokens, corrupt_tokens, model).sum().item()
+        delta = (model(clean_tokens) - model(corrupt_tokens)).item()
+        return loss_sum, delta, loss_sum - delta
+
+
+    q2_before = patch_excess(exact_model)
+    q2_after = patch_excess(early)
+    print(f"Q2  Patch sum {q2_after[0]:.2f}, change {q2_after[1]:.2f}, excess {q2_after[2]:.2f}")
+
+
+    # Q3. Compare the individual attributions as well as their totals.
+    def feature_gap(table):
+        shares = exact_shapley_from_table(table, num_players=4)
+        losses = causal_patching_effects(table, num_players=4)
+        return shares, losses, (shares - losses).abs().max().item()
+
+
+    q3_before = feature_gap(finite_circuit_table())
+    q3_after = feature_gap(finite_circuit_table(pair_weights={(0, 2): 3.2, (1, 3): -3.2}))
+    print("Q3  Shapley", q3_after[0], "patch losses", q3_after[1])
+    print(f"    Totals {q3_after[0].sum():.2f} and {q3_after[1].sum():.2f}, largest gap {q3_after[2]:.2f}")
+    assert math.isclose(q3_after[0].sum().item(), q3_after[1].sum().item(), abs_tol=1e-10)
+
+
+    # Q4. Average the marginal effects separately at each possible arrival position.
+    labels4 = t.tensor([4., 1., 1., -1.])
+    table4 = one_step_data_value_table(train_labels=labels4)
+    q4_before = exact_shapley_from_table(one_step_data_value_table(), num_players=4)
+    q4_after = exact_shapley_from_table(table4, num_players=4)
+    by_size = []
+    for size in range(4):
+        gains = [table4[s | {0}] - table4[s] for s in table4 if len(s) == size and 0 not in s]
+        by_size.append(sum(gains) / len(gains))
+    print("Q4  Gains by number of earlier examples", [round(x, 4) for x in by_size])
+    dot4 = data_gradient_dot_scores(train_labels=labels4)[0]
+    print(f"    Gradient dot product {dot4:.0f}, credit {q4_after[0]:.4f}")
+    assert math.isclose(sum(by_size) / 4, q4_after[0].item(), abs_tol=1e-10)
+
+
+    # Q5. Compare ordinary prompts first, then intervene after the gate.
+    def checked(h):
+        return score_from_hidden(h) + 3 * (h[4] - t.relu(h[0] + h[1] - 1))
+
+
+    ordinary = coalition_value_table(clean_tokens, corrupt_tokens, lambda x: checked(encode_tokens(x)))
+    assert len(ordinary) == 16
+    assert all(math.isclose(ordinary[s], original[s], abs_tol=1e-10) for s in original)
+    q5_before = activation_patching_effects(clean_hidden, corrupt_hidden, score_from_hidden)
+    q5_after = activation_patching_effects(clean_hidden, corrupt_hidden, checked)
+    mixed = clean_hidden.clone()
+    mixed[0] = corrupt_hidden[0]
+    print(f"Q5  All {len(ordinary)} prompts agree. Hidden patch takes {checked(clean_hidden):.2f} to {checked(mixed):.2f}.")
+
+    # Each column compares the same quantity under two settings.
+    quiz_runs = {
+        "Q1": (q1_before[0].item(), q1_after[0].item()),
+        "Q2": (q2_before[2], q2_after[2]),
+        "Q3": (q3_before[2], q3_after[2]),
+        "Q4": (q4_before[0].item(), q4_after[0].item()),
+        "Q5": (q5_before[0].item(), q5_after[0].item()),
+    }
+    titles = ["RED credit", "Patch excess", "Largest gap", "Example 1 credit", "RED patch loss"]
+    units = ["MATCH logits", "MATCH logits", "Circuit score", "Loss saved", "MATCH logits"]
+    fig, quiz_axes = plt.subplots(1, 5, figsize=(13.6, 3.8), layout="constrained")
+    fig.suptitle("How much does one change move the answer?", fontsize=15, fontweight="bold")
+    for ax, (qid, pair), title, unit in zip(quiz_axes, quiz_runs.items(), titles, units, strict=True):
+        ax.set_title(f"{qid}  {title}", fontsize=11, loc="left")
+        ax.axhline(0, color="#536675", lw=1)
+        bars = ax.bar(["Lesson", "Change"], pair, width=0.63, color=["#157A6E", "#D95D39"])
+        ax.bar_label(bars, fmt="%.2f", padding=4, fontsize=11)
+        span = max(0, *pair) - min(0, *pair)
+        ax.set_ylim(min(0, *pair) - 0.19 * span, max(0, *pair) + 0.19 * span)
+        ax.set_ylabel(unit)
+        ax.spines[["top", "right", "bottom"]].set_visible(False)
+        ax.tick_params(length=0)
+        ax.grid(axis="y", alpha=0.16)
+        ax.set_axisbelow(True)
+
+    with BytesIO() as buffer:
+        fig.savefig(buffer, format="png", dpi=125, facecolor="white")
+        display(Image(data=buffer.getvalue(), width=1100))
+    plt.close(fig)
+
+    edges = {
+        "Q1": [0.5, 1.5, 2.5, 3.0],
+        "Q2": [0.1, 0.4, 0.9, 2.0],
+        "Q3": [0.1, 0.8, 1.4, 2.0],
+        "Q4": [-3.0, -1.0, 0.0, 1.0],
+        "Q5": [-1.0, -0.1, 0.1, 2.0],
+    }
+    assert quiz_runs.keys() == quiz.questions.keys() == edges.keys()
+    for name, (_, result) in quiz_runs.items():
+        letter = "abcde"[bisect_right(edges[name], result)]
+        assert math.isfinite(result), f"{name} gave a non-finite result"
+        assert quiz.questions[name].key == letter, f"{name} gave {result} ({letter})"
+    print("The key matches the five runs.")
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: [soln,st]
+# ! TAGS: [html,st-dropdown[Click to see the runs]]
+
+r'''
+<img src="media/quiz_runs.png" width="1100">
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Help - how should I read this figure?</summary>
+
+Read each panel on its own scale. Green shows the lesson setting and orange shows the changed one. In Q1, more credit goes to RED when its partner is already present. In Q2, moving the threshold brings the patch total closer to the output change. In Q3 the totals meet exactly, while the largest individual gap grows.
+The two rightmost panels cross zero for different reasons. One training step overshoots in Q4, and a hidden patch creates a state the encoder never makes in Q5.
+
+</details>
+
+## What this quiz tested
+
+- **Q1.** A baseline decides which features can still change and who can complete an interaction.
+- **Q2.** Check the gate on each singleton to see how much of its output needs both tokens.
+- **Q3.** Signed errors can cancel. Inspect the individual players even when the totals agree.
+- **Q4.** A gradient at the starting point can point the right way for a step that goes too far.
+- **Q5.** To interpret a patch, ask whether the model could produce that combination of activations on an ordinary input.
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+# ☆ Bonus
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
 ## Limitations
 
 This notebook proves an agreement protocol on exact finite games and a tiny data-player bridge. It
@@ -4633,15 +5141,6 @@ the same player-space bridge.
 4. Replace the finite circuit with a tiny trained MLP and compare feature ablation with hidden-unit ablation.
 5. Use a small TransformerLens task and build an agreement matrix where TokenSHAP players are input tokens and mechanistic players are heads or edges.
 '''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-# Bonus
-'''
-
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []

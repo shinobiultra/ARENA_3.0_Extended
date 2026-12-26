@@ -428,7 +428,7 @@ def build_cells(kind: str) -> list:
         def test_select_rate(fn):
             curves = {0.1: [{2: 1.0, 9: 2.0}, {2: 2.0, 9: 2.0}],
                       0.02: [{2: 0.5, 9: 1.5}, {2: 3.5, 9: 1.5}],
-                      0.01: [{2: 2.4, 9: 1.8}, {2: 2.4, 9: 1.2}]}
+                      0.01: [{2: 2.4, 9: 1.2}, {2: 2.4, 9: 1.8}]}
             assert fn(curves, 2) == 0.1
             assert fn(curves, 9) == 0.01
             print("Checkpoint selection, mean across seeds and rate tie-break passed.")

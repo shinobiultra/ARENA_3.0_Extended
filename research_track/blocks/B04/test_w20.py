@@ -305,3 +305,13 @@ def test_the_mistake_does_what_the_guide_says():
 
 def test_the_saved_result_can_be_drawn():
     assert w20.draw(core.saved("W20")).axes
+
+
+def test_rates_that_finish_together_have_separate_labels():
+    result = core.saved("W20")
+    last = result["by how common the word is"][-1]
+    last["word makes it fire"] = last["firing is the word"] = 1.0
+    texts = w20.draw(result).axes[0].texts
+    labels = [text for text in texts if "Median feature" in text.get_text()]
+    assert len(labels) == 2
+    assert abs(labels[0].xy[1] - labels[1].xy[1]) >= 0.3

@@ -42,10 +42,9 @@ def build_cells(kind: str) -> list:
     model to say **minus** at the end. Now add six more unmarked bits. Did you make the
     task harder, or give the model a different amount of time to do its computation?
 
-    We'll train a small recurrent network on synthetic marked-bit streams. In one run,
-    adding a temporal carry route raises the initial first-state gradient ratio from 0.0012
-    to 0.094. Every variant still learns the training length. One checkpoint gets 19% right
-    at 20 tokens and 100% right at 28 tokens.
+    We'll train a small recurrent network on synthetic marked-bit streams. At initialization
+    the first state's gradient norm in one network is just 0.0012 times the last state's.
+    How much can you infer from that ratio about what the network will learn?
 
     In this section you will:
 
@@ -104,7 +103,9 @@ def build_cells(kind: str) -> list:
         r"""
         Return `tokens` of shape `(2 * worlds, length, 3)` and alternating integer labels.
         Draw the unmarked bits uniformly from `−1` and `+1` and the noise from a Normal
-        distribution with standard deviation 0.35. Use the supplied CPU generator for both.
+        distribution with standard deviation 0.35. To reproduce the seeded panels, draw
+        `torch.randint(0, 2, (worlds, length), generator=rng)` first, including the cue slot,
+        then `torch.randn(worlds, length, generator=rng)`. Rescale both draws as above.
         Set the middle column to one only at `cue`. Pair adjacent rows so the marked bit is
         the only feature whose value changes within a pair.
         """,
@@ -130,6 +131,12 @@ def build_cells(kind: str) -> list:
         torch.testing.assert_close(y, torch.arange(2).repeat(8))
         torch.testing.assert_close(a, b)
         torch.testing.assert_close(y, y_b)
+        # Reversing the draws is reproducible too, but gives a different quiz panel.
+        replay = torch.Generator().manual_seed(7)
+        bits = 2 * torch.randint(0, 2, (8, 5), generator=replay) - 1
+        keep = [0, 1, 3, 4]
+        torch.testing.assert_close(a[::2, keep, 0], bits[:, keep].float())
+        torch.testing.assert_close(a[::2, :, 2], 0.35 * torch.randn(8, 5, generator=replay))
         torch.testing.assert_close(a[:, 2, 0], (2 * y - 1).float())
         torch.testing.assert_close(a[0, :, 1], torch.tensor([0., 0., 1., 0., 0.]))
         assert torch.all(a[:, :, 1] == a[:1, :, 1])
@@ -746,11 +753,12 @@ def build_cells(kind: str) -> list:
 
     edges = [(25, 35, 42.5, 57.5), (0.015, 0.04, 0.08, 0.20), (10, 25, 40, 60),
              (40, 60, 75, 90), (5, 20, 60, 150)]
-    recomputed = ['abcde'[sum(value >= edge for edge in cutoffs)]
-                  for value, cutoffs in zip(values, edges, strict=True)]
-    for i, (value, letter) in enumerate(zip(values, recomputed, strict=True), start=1):
+    measured = {}
+    for i, (value, cutoffs) in enumerate(zip(values, edges, strict=True), start=1):
+        letter = 'abcde'[sum(value >= edge for edge in cutoffs)]
+        measured[f'Q{i}'] = letter
         print(f'Q{i}   {value:.5g}   interval {letter}')
-    assert tuple(recomputed) == ('d', 'a', 'e', 'b', 'c'), 'Quiz results moved out of their written intervals.'
+    assert measured == {name: item.key_text for name, item in quiz.questions.items()}, measured
     """)
     md("""
     ## ☆ Bonus

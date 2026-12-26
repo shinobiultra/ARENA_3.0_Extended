@@ -324,6 +324,9 @@ def build_cells(kind: str) -> list:
         t.testing.assert_close(match_units(reference, candidate), t.tensor([1, 2, 0]))
         duplicates = candidate[:, [0, 0, 2]]
         t.testing.assert_close(match_units(reference, duplicates).sort().values, t.arange(3))
+        # Both rows want column zero. Only the second row has a perfect match.
+        p, q = t.tensor([[1., -1., 1., -1.], [1., -1., 0., 0.]], dtype=DTYPE)
+        t.testing.assert_close(match_units(t.stack((p, q), 1), t.stack((q, -p), 1)), t.tensor([1, 0]))
         print("Hidden matching test passed.")
         """,
         "Keep examples along the first axis when centering and normalizing. Erase whole rows and columns after a match.",

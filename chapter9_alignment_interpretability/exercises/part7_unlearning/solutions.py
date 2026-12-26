@@ -611,7 +611,7 @@ if MAIN:
 
 my_answers = {
     "Q1": "",  # "a" to "e"
-    "Q2": "",  # e.g. "GA < NPO = RMU"
+    "Q2": "",  # lowest to highest, using < or =
     "Q3": "",
     "Q4": "",
     "Q5": "",

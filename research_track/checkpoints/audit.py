@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import csv
 import json
 import math
 import random
@@ -95,19 +96,21 @@ def digest(path: Path):
         raise Incomplete(f"Missing {path.name}") from error
 
 
-def _jpp_digest(value) -> str:
+def _json_digest(value) -> str:
     payload = json.dumps(value, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
     return sha256(payload.encode("utf-8")).hexdigest()
 
 
 def _jpp_panel_digest(rows) -> str:
     fields = ("name", "prompt", "target", "input_ids", "candidate_ids", "dropped_intermediates")
-    return _jpp_digest([[row[field] for field in fields] for row in rows])
+    return _json_digest([[row[field] for field in fields] for row in rows])
 
 
 # Canonical digests of the verified upstream evaluation and pinned Qwen tokenizer.
 JPP_PANEL_DIGEST = "2d66d0da6596784fa3cc5bcf0613855b9b58296c399d971002e09ce058df2a84"
 JPP_FILTER_DIGEST = "74f3c70e96c3f418050a371b329300755db3ce98fccf15f40fda87c7e6b1af6d"
+# single_site._actor_prompt with the pinned actor tokenizer and injection sidecar.
+ACTOR_PROMPT_DIGEST = "1d8633ba87d53a26055183ae9ec07a7843e9d5527f1021def720c701734f6c68"
 
 
 def audit_jpp(folder: Path, lane: str):
@@ -131,6 +134,7 @@ def audit_jpp(folder: Path, lane: str):
             "graded": 93,
             "donor_dtype": "bf16",
             "filter_scope": "all six unfiltered author evaluations",
+            "fit_overlap": "unknown",
         },
     )
     same_fields(
@@ -148,8 +152,14 @@ def audit_jpp(folder: Path, lane: str):
     require(any(row["candidate_ids"] for row in rows), "No scoreable J++ items")
     equals(_jpp_panel_digest(rows), JPP_PANEL_DIGEST, "J++ benchmark items and tokenization")
     excluded_ids = result["excluded_token_ids"]
-    equals(_jpp_digest(excluded_ids), JPP_FILTER_DIGEST, "J++ vocabulary filter")
+    equals(_json_digest(excluded_ids), JPP_FILTER_DIGEST, "J++ vocabulary filter")
     excluded = set(excluded_ids)
+    decoded = {}
+
+    def check_token(token_id, token_text):
+        require(isinstance(token_text, str), "Missing decoded text")
+        equals(decoded.setdefault(token_id, token_text), token_text, "J++ repeated ID decoded text")
+
     for row in rows:
         site_data = row["readout"]
         candidates = row["candidate_ids"]
@@ -165,6 +175,7 @@ def audit_jpp(folder: Path, lane: str):
             bool(prediction) and row["target"].strip().startswith(prediction),
             "J++ native correctness from decoded token",
         )
+        check_token(greedy_id, row["greedy_text"])
         equals(row["readout_position"], len(row["input_ids"]) - 1, "J++ token position")
         equals(
             set(site_data),
@@ -183,6 +194,8 @@ def audit_jpp(folder: Path, lane: str):
                     all(type(token) is int and 0 <= token < release.vocab for token in top),
                     "Top token outside vocabulary",
                 )
+                for entry in readout["top"][method]:
+                    check_token(entry["id"], entry["text"])
                 filtered = method.endswith("_filtered")
                 vocab_size = release.vocab
                 if filtered:
@@ -239,7 +252,17 @@ def audit_red(folder: Path):
             "trials_sha256": TRIALS_DIGEST,
         },
     )
-    equals(digest(folder / "inputs/trials.jsonl"), TRIALS_DIGEST, "red scene trial digest")
+    trials = folder / "inputs/trials.jsonl"
+    equals(digest(trials), TRIALS_DIGEST, "red scene trial digest")
+    # The scene filenames bind raw RGB bytes, independent of PNG compression.
+    for name in sorted({json.loads(line)["image"] for line in text(trials).splitlines()}):
+        path = trials.parent / name
+        if not path.is_file():
+            raise Incomplete(f"Missing red scene {path.name}")
+        with Image.open(path) as image:
+            equals(image.size, (red_worlds.scenes.W, red_worlds.scenes.H), "red scene dimensions")
+            equals(image.mode, "RGB", "red scene color mode")
+            equals(sha256(image.tobytes()).hexdigest()[:24], path.stem, "red scene pixels")
     for split in red_worlds.protocol.SPLITS:
         if not (folder / f"{split}.csv").is_file():
             raise Incomplete(f"Missing red-worlds/{split}.csv")
@@ -313,6 +336,10 @@ def panel_geometry():
     return expected
 
 
+def neighbor_order(hit):
+    return -hit["score"], hit["layer"] or 0, hit["row"]
+
+
 def audit_latent(folder: Path):
     saved = read(folder / "latent.json")
     layers = latentlens.BANK_LAYERS
@@ -352,6 +379,7 @@ def audit_latent(folder: Path):
         for layer in layers
     }
     geometries = panel_geometry()
+    metadata = {}
     for row in rows:
         key = latentlens.patch_key(row)
         same_fields(row, geometries[key])
@@ -375,15 +403,31 @@ def audit_latent(folder: Path):
                     )
                 else:
                     require(hit["layer"] is None and index == token, "Invalid vocabulary baseline")
+                # The same bank row can recur across queries and in the shifted control.
+                # Only its similarity depends on the query.
+                identity = hit["layer"], index
+                fields = tuple(
+                    hit[key] for key in ("token_id", "token", "caption", "position", "prefix")
+                )
+                equals(metadata.setdefault(identity, fields), fields, "repeated neighbor metadata")
             require(
                 all(math.isfinite(entry["score"]) for entry in neighbors),
                 f"{name} has a nonfinite score",
             )
+            if name != "logit":
+                require(all(abs(h["score"]) <= 1.00001 for h in neighbors), "Invalid cosine score")
+            if name != "caption-shift":
+                equals(neighbors, sorted(neighbors, key=neighbor_order), f"{name} neighbor order")
             if name == "contextual-same":
                 require(
                     all(hit["layer"] == row["query_layer"] for hit in neighbors),
                     "Same-layer candidate outside its bank layer",
                 )
+        if "contextual-same" in row_methods:
+            cross = row_methods["contextual-cross"]
+            others = [hit for hit in cross if hit["layer"] != row["query_layer"]]
+            merged = sorted(others + row_methods["contextual-same"], key=neighbor_order)
+            equals(cross, merged[: latentlens.TOP_K], "cross- and same-layer nearest neighbors")
         for hit, shifted in zip(
             row_methods["contextual-cross"], row_methods["caption-shift"], strict=True
         ):
@@ -418,6 +462,16 @@ def logit_margin(row):
     )
 
 
+def check_direction(score):
+    cosine, mse = score["cosine"], score["mse"]
+    require(
+        -1 <= cosine <= 1
+        and 0 <= mse <= 4.000002
+        and math.isclose(mse, 2 * (1 - cosine), abs_tol=2e-6),
+        "Cosine and normalized MSE disagree",
+    )
+
+
 def audit_single(folder: Path):
     folder = folder / "single-site"
     protocol = read(folder / "protocol.json")
@@ -436,40 +490,44 @@ def audit_single(folder: Path):
     capture = read(folder / "capture.json")
     equals(capture["color_candidate_ids"], {"blue": 6303, "red": 2518}, "donor color tokens")
     equals(set(capture["records"]), set(single_site.SCENES), "donor scene panel")
-    prompts = {}
     for label, row in capture["records"].items():
-        ids = row["input_ids"]
-        require(len(ids) == 11 and ids[-1] == 374, "Unexpected donor token position")
-        equals(ids[3], {"blue": 6303, "red": 2518, "neutral": 1588}[label], "donor cue")
-        prompts[label] = ids[:3] + ids[4:]
+        cue = {"blue": 6303, "red": 2518, "neutral": 1588}[label]
+        equals(
+            row["input_ids"],
+            [785, 21495, 374, cue, 13, 576, 1894, 315, 279, 21495, 374],
+            "donor prompt tokenization",
+        )
+        equals(row["final_token"], " is", "donor final token")
+        check_direction(row["site_to_site"])
         equals(set(row["norms"]), set(single_site.SITES), "donor capture sites")
         require(
             all(0 < n and math.isfinite(n) for n in row["norms"].values()),
             "Nonpositive donor vector norm",
         )
         logit_margin(row["last_token_logits"])
-    require(
-        all(ids == prompts["neutral"] for ids in prompts.values()),
-        "Donor prompts differ outside the cue",
-    )
 
     actor = read(folder / "actor.json")
     settings = actor["settings"]
     same_fields(settings, {"marker_index": 111, "injection_norm": 150.0})
-    equals(len(settings["prompt_ids"]), 125, "actor prompt length")
-    equals(settings["prompt_ids"][110:113], [29, 149705, 522], "actor marker and neighbors")
+    equals(_json_digest(settings["prompt_ids"]), ACTOR_PROMPT_DIGEST, "actor prompt tokenization")
     outputs = actor["outputs"]
     equals(set(outputs), set(single_site.SITES), "actor sites")
     for rows in outputs.values():
         equals(set(rows), set(single_site.SCENES), "donor conditions per actor site")
         for row in rows.values():
+            ids = row["generated_ids"]
+            require(1 <= len(ids) <= single_site.MAX_NEW_TOKENS, "Actor token budget")
             require(
-                1 <= len(row["generated_ids"]) <= single_site.MAX_NEW_TOKENS, "Actor token budget"
-            )
-            require(
-                all(type(t) is int and 0 <= t < 152064 for t in row["generated_ids"]),
+                all(type(t) is int and 0 <= t < 152064 for t in ids),
                 "Actor generated an invalid token ID",
             )
+            require(
+                151645 not in ids[:-1]
+                and (ids[-1] == 151645 or len(ids) == single_site.MAX_NEW_TOKENS),
+                "Actor generation must stop at EOS or the token limit",
+            )
+            if ids[-1] == 151645:
+                require(row["raw"].endswith("<|im_end|>"), "Actor text lost its EOS token")
             same_fields(row, single_site._decode_actor(row["raw"]))
     packet, key = single_site.blinded_descriptions(outputs)
     equals(read(folder / "blind.json"), packet, "anonymous description order")
@@ -517,13 +575,7 @@ def audit_single(folder: Path):
         for scores in results["against_donors"].values():
             equals(set(scores), set(single_site.SCENES), "same, rival and neutral donor scores")
             for score in scores.values():
-                cosine, mse = score["cosine"], score["mse"]
-                require(
-                    -1 <= cosine <= 1
-                    and 0 <= mse <= 4.000002
-                    and math.isclose(mse, 2 * (1 - cosine), abs_tol=2e-6),
-                    "Cosine and normalized MSE disagree",
-                )
+                check_direction(score)
         replay_site = replay["sites"][site]
         equals(
             replay_site["radius"],
@@ -545,6 +597,9 @@ def audit_single(folder: Path):
                 ),
                 "Neutral self-replay changed its logits",
             )
+    # Both sites compare the very same reconstructor vectors for the fixed text controls.
+    for name in ("paraphrase_cosine", "literal_color_change_cosine"):
+        equals(recon["block20"][name], recon["tuple20"][name], f"shared text control {name}")
     stages = read(folder / "stages.json")
     equals(
         set(stages),
@@ -577,22 +632,55 @@ def pins(paths, lane):
         equals(ident(paths[component]), expected, f"{component} snapshot revision")
 
 
+def staged_files(folder: Path, launcher: str, paths: dict) -> int:
+    """Some launchers recorded only the snapshot paths after their size checks."""
+    receipt = folder / "verified"
+    if "$R/verified" not in launcher and not receipt.exists():
+        return 0
+    expected = []
+    count = total = 0
+    for key, meta in MANIFEST.items():
+        size = sum(info["size"] for info in meta["files"].values())
+        total += size
+        expected.append(f"{key} {meta['repo']} {meta['sha']} {size} bytes")
+        for name, info in meta["files"].items():
+            expected.append(f"{key} {name} {info['size']} OK")
+            count += 1
+        expected.append(f"Verified {key} {paths[key]}")
+    expected.append(f"{total / 1e9:.2f} GB before local cache reuse")
+    # Worker order varies. Keep duplicates visible when comparing the inventories.
+    equals(sorted(text(receipt).splitlines()), sorted(expected), "snapshot staging receipt")
+    return count
+
+
 def verdict(callback):
     try:
         return {"status": "verified", "summary": callback()}
     except Incomplete as error:
         return {"status": "incomplete", "detail": str(error)}
-    except (ValueError, KeyError, TypeError, IndexError, AttributeError) as error:
+    except (
+        ValueError,
+        KeyError,
+        TypeError,
+        IndexError,
+        AttributeError,
+        ArithmeticError,
+        csv.Error,
+        Image.DecompressionBombError,
+        RecursionError,
+    ) as error:
         return {"status": "failed", "detail": str(error)}
     except OSError as error:
         return {"status": "failed", "detail": error.strerror or "Unreadable receipt"}
 
 
-def audit(folder: Path) -> dict:
-    def statuses():
+def audit(folder: Path, *, source_root: Path | None = None) -> dict:
+    def statuses(requested=None):
         rows = text(folder / "status").splitlines()
         result = {}
         for line in rows:
+            if requested is not None and line.split(maxsplit=1)[:1] != [requested]:
+                continue
             match = re.fullmatch(r"(\w+) (OK|FAILED \d+) \d+s", line)
             if match is None:
                 raise ValueError("Malformed lane status")
@@ -602,12 +690,15 @@ def audit(folder: Path) -> dict:
         return result
 
     def job_receipts():
-        equals(text(folder / "expected").split(), list(LANES), "expected lanes")
-        snapshot_paths(folder)
+        # A preflight failure can prevent any other receipts from being written.
         events = text(folder / "events").splitlines()
-        exits = [line for line in events if line.startswith("EXIT ")]
         if any(line.startswith("INTERRUPTED ") for line in events):
             raise ValueError("Job interrupted")
+        require(
+            all(re.fullmatch(r"(?:START \w+|EXIT \d+) \S.*", line) for line in events),
+            "Malformed job event",
+        )
+        exits = [line for line in events if line.startswith("EXIT ")]
         if not exits:
             raise Incomplete("Missing final job exit event")
         require(len(exits) == 1, "Repeated job exit events")
@@ -615,20 +706,40 @@ def audit(folder: Path) -> dict:
         equals(events[-1], exits[0], "final exit order")
         starts = [line.split()[1] for line in events if line.startswith("START ")]
         equals(sorted(starts), sorted(LANES), "one start per comparison")
+        equals(text(folder / "expected").split(), list(LANES), "expected lanes")
+        states = statuses()
+        require(all(s == "OK" for s in states.values()), "Job exited zero with failed lanes")
+        if len(states) != len(LANES):
+            raise Incomplete("Missing lane completion")
+        paths = snapshot_paths(folder)
+        for lane in LANES:
+            pins(paths, lane)
         require(bool(text(folder / "environment.txt").strip()), "Empty environment receipt")
-        require(bool(text(folder / "job.sh").strip()), "Missing launch command")
+        launcher = text(folder / "job.sh")
+        require(bool(launcher.strip()), "Missing launch command")
+        staged = staged_files(folder, launcher, paths)
         files = {}
         for line in text(folder / "src.sha256").splitlines():
             fingerprint, name = line.split(maxsplit=1)
             require(name not in files, "Duplicate source digest")
             files[name] = fingerprint
-        root = Path(__file__).resolve().parents[2]
+        # A newer verifier can rescore an old run. Read only the pinned source files
+        # from a separately trusted archive. Never import code from that directory.
+        root = Path(__file__).resolve().parents[2] if source_root is None else source_root.resolve()
+        require(root.is_dir(), "Source root must be an existing directory")
         for name in SOURCES:
-            equals(files.get(name), digest(root / name), f"source digest for {name}")
-        return {"exit_code": 0, "source_files": len(SOURCES)}
+            source = (root / name).resolve()
+            require(source.is_relative_to(root), f"Source file outside source root: {name}")
+            equals(files.get(name), digest(source), f"source digest for {name}")
+        return {
+            "exit_code": 0,
+            "source_files": len(SOURCES),
+            "source_reference": "checkout" if source_root is None else "archive",
+            "staged_file_receipts": staged,
+        }
 
     def lane_evidence(lane):
-        state = statuses().get(lane)
+        state = statuses(lane).get(lane)
         if state is None:
             raise Incomplete("Missing lane completion")
         require(state == "OK", f"Process reported {state}")
@@ -651,8 +762,13 @@ def audit(folder: Path) -> dict:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folder", type=Path, help="Local job receipt and output directory")
+    parser.add_argument(
+        "--source-root",
+        type=Path,
+        help="Trusted original source tree for digest comparison only (default: verifier checkout)",
+    )
     args = parser.parse_args(argv)
-    report = audit(args.folder)
+    report = audit(args.folder, source_root=args.source_root)
     print(json.dumps(report, indent=2))
     states = {report["job"]["status"], *(lane["status"] for lane in report["lanes"].values())}
     return 2 if "failed" in states else 1 if "incomplete" in states else 0

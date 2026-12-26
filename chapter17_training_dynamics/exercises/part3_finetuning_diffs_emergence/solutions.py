@@ -237,3 +237,143 @@ if MAIN:
     print("changed-condition patch losses",patch_effects(play_early,play_late,targets))
 
 # %%
+
+if MAIN:
+    my_answers = {"Q1": "", "Q2": "", "Q3": "", "Q4": "", "Q5": ""}
+    my_reasons = {"Q1": "", "Q2": "", "Q3": "", "Q4": "", "Q5": ""}
+
+# %%
+
+if MAIN:
+    sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
+    from quiz import Interval, Quiz, Ranking
+
+    quiz = Quiz({
+        "Q1": Interval("d", points=3),
+        "Q2": Interval("a", points=4),
+        "Q3": Interval("e", points=5),
+        "Q4": Interval("c", points=5),
+        "Q5": Ranking("B < C < A"),
+    })
+    quiz.score(my_answers)
+
+# %%
+
+if MAIN:
+    tie_credit = 0.0
+    play_quiet = late_contrib.copy()
+    play_quiet[:, 3] = 0
+    play_margins = targets * component_patch(play_quiet, early_contrib, 2)
+    print("Patched margins:", play_margins)
+    play_score = capability_accuracy(play_margins) + tie_credit * np.mean(play_margins == 0)
+    print("Accuracy drop:", capability_accuracy(targets * play_quiet.sum(axis=1)) - play_score)
+
+# %%
+
+if MAIN:
+    def quiz_hidden(g):
+        return np.column_stack([a, b, (.25 + .75 * g) * targets, c])
+
+
+    def quiz_readout(g):
+        return np.array([.4, .4, 2 * g, .15])
+
+
+    # Q1. Keep the path fixed and change the observation grid.
+    coarse_g = np.linspace(0, 1, 6)
+    coarse_margins = np.array([signed_margins(quiz_hidden(g), quiz_readout(g), targets) for g in coarse_g])
+    coarse_acc = [capability_accuracy(m) for m in coarse_margins]
+    q1 = threshold_crossing(coarse_g, coarse_acc)
+    print("Q1  Accuracy:", coarse_acc, "  Worst margin:", coarse_margins.min(axis=1), "  First pass:", q1)
+
+    # Q2. Compare the two dictionaries on the very same pairings.
+    def quiz_mse(pair, axes):
+        z = infer_codes(pair, axes, penalty=.05)
+        return float(np.mean((z @ axes - pair) ** 2))
+
+
+    quiz_pairs = [paired_stack(base_hidden, h) for h in (late_hidden, late_hidden[::-1])]
+    mse_shared = [quiz_mse(pair, dictionary) for pair in quiz_pairs]
+    mse_separate = [quiz_mse(pair, np.eye(8)) for pair in quiz_pairs]
+    q2 = mse_separate[1]
+    for label, pair in [("Shared", mse_shared), ("Separate", mse_separate)]:
+        print(f"Q2  {label} axes, aligned MSE {pair[0]:.6f}, reversed MSE {pair[1]:.6f}")
+
+    # Q3. The two nuisance columns are still identical, but now both are silent.
+    quiet_early, quiet_late = early_contrib.copy(), late_contrib.copy()
+    quiet_early[:, 3] = quiet_late[:, 3] = 0
+    q3 = patch_effects(quiet_early, quiet_late, targets)[2]
+    quiet_margins = targets * component_patch(quiet_late, quiet_early, 2)
+    print(f"Q3  {int((quiet_margins > 0).sum())} correct, {int((quiet_margins == 0).sum())} ties after swap, drop {q3:.3f}")
+
+    # Q4. Cross hidden states (rows) with readouts (columns) on the first input.
+    crossed = np.array([
+        [signed_margins(quiz_hidden(h), quiz_readout(w), targets)[0] for w in (.2, .8)]
+        for h in (.2, .8)
+    ])
+    joint_gain = crossed[1, 1] - crossed[0, 0]
+    separate_gain = (crossed[1, 0] - crossed[0, 0]) + (crossed[0, 1] - crossed[0, 0])
+    q4 = (joint_gain - separate_gain) / joint_gain
+    print("Q4  Signed margins by hidden state and readout:\n", crossed)
+    print(f"    Joint gain {joint_gain:.2f}, separate gains sum to {separate_gain:.2f}, fraction missed {q4:.3f}")
+
+    # Q5. Check every clean score before attributing the accuracy drop.
+    split_early = np.column_stack([early_contrib, np.zeros(len(targets))])
+    drops = {}
+    for name, share in {"A": 2., "B": 1., "C": 1.5}.items():
+        split_late = np.column_stack([late_contrib, (2 - share) * targets])
+        split_late[:, 2] = share * targets
+        np.testing.assert_allclose(split_late.sum(axis=1), late_contrib.sum(axis=1))
+        drops[name] = float(patch_effects(split_early, split_late, targets)[2])
+    print("Q5  Accuracy drops:", drops)
+
+    blue, amber, grey = "#18629b", "#bb5019", "#64748b"
+    fig, panels = plt.subplot_mosaic([["grid", "grid", "pair"], ["quiet", "cross", "split"]],
+                                    figsize=(13, 7), layout="constrained")
+    ax = panels["grid"]
+    ax.step(coordinates, history, where="post", color=blue, label="21 checkpoints")
+    ax.step(coarse_g, coarse_acc, where="post", marker="o", color=amber, label="6 checkpoints")
+    ax.axhline(.9, color=grey, ls="--", label="90% threshold")
+    ax.set(title="Q1 · Same path, different sampling", xlabel="Checkpoint coordinate g", ylabel="Accuracy on eight inputs")
+    ax.legend(loc="lower right")
+
+    ax = panels["pair"]
+    for offset, vals, color, name in [(-.18, mse_shared, blue, "Shared"), (.18, mse_separate, amber, "Separate")]:
+        ax.bar(np.arange(2) + offset, vals, width=.36, color=color, label=name)
+    ax.set_xticks([0, 1], ["Aligned", "Reversed"])
+    ax.set(title="Q2 · When does pairing matter?", xlabel="Late rows", ylabel="MSE (log scale)", yscale="log", ylim=(1e-4, 2))
+    ax.legend(loc="upper left")
+
+    ax = panels["quiet"]
+    bars = ax.bar(["0.15", "0"], [effects[2], q3], color=[blue, amber])
+    ax.bar_label(bars, fmt="%.2f")
+    ax.set(title="Q3 · Silencing the nuisance sign", xlabel="Nuisance weight", ylabel="Accuracy drop", ylim=(0, 1))
+
+    ax = panels["cross"]
+    ax.imshow(crossed, cmap="RdBu", vmin=-.8, vmax=.8, aspect="auto")
+    for (i, j), margin in np.ndenumerate(crossed):
+        ax.text(j, i, f"{margin:+.2f}", ha="center", va="center", fontsize=13,
+                color="white" if abs(margin) > .55 else "black")
+    ax.set_xticks([0, 1], ["Early", "Late"])
+    ax.set_yticks([0, 1], ["Early", "Late"])
+    ax.set(title="Q4 · Signed margin for (−1, −1, −1)", xlabel="Readout", ylabel="Hidden state")
+
+    ax = panels["split"]
+    bars = ax.bar(["A · 0", "B · 1", "C · 0.5"], list(drops.values()), color=blue)
+    ax.bar_label(bars, fmt="%.2f")
+    ax.set(title="Q5 · Split the same contribution", xlabel="Run and surviving product weight",
+           ylabel="Accuracy drop", ylim=(0, .65))
+    plt.show()
+
+    for name, value, edges in [
+        ("Q1", q1, [.40, .60, .75, .90]),
+        ("Q2", q2, [.01, .10, .40, .70]),
+        ("Q3", q3, [.10, .30, .45, .70]),
+        ("Q4", q4, [.15, .35, .55, .80]),
+    ]:
+        assert np.isfinite(value) and "abcde"[sum(value >= edge for edge in edges)] == quiz.questions[name].key, name
+    ordering = Ranking.from_values(drops, eps=.01)
+    assert ordering.grade(quiz.questions["Q5"].key_text)[0] == ordering.out_of, "Q5"
+    print("The written key matches these runs.")
+
+# %%

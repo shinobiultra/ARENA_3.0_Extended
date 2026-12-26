@@ -16,6 +16,7 @@ metadata = [
     {'title': 'Differentiate an optimum and follow training', 'icon': '2-circle-fill', 'subtitle': ''},
     {'title': 'Use checkpoints and ghost products', 'icon': '3-circle-fill', 'subtitle': ''},
     {'title': 'Test explanations on real digits', 'icon': '4-circle-fill', 'subtitle': ''},
+    {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': ''},
     {'title': 'Bonus', 'icon': 'star', 'subtitle': ''},
 ]
 chapter_name = 'chapter16_shapley_attribution_baselines'

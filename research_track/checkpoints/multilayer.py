@@ -86,14 +86,16 @@ def inject(
 
 
 def explanation_color(text: str) -> str:
-    """Score only text inside a complete explanation tag, with a separate abstention."""
+    """Pool the color words in every complete explanation after the thinking block."""
     answer = re.split(r"</think>", text, flags=re.IGNORECASE)[-1]
     if re.search(r"<think>", answer, flags=re.IGNORECASE):
         return "unparsed"
-    match = re.search(r"<explanation>(.*?)</explanation>", answer, flags=re.DOTALL | re.IGNORECASE)
-    if match is None:
+    blocks = re.findall(
+        r"<explanation>(.*?)</explanation>", answer, flags=re.DOTALL | re.IGNORECASE
+    )
+    if not blocks:
         return "unparsed"
-    colors = set(re.findall(r"\b(?:blue|red)\b", match.group(1).lower()))
+    colors = set(re.findall(r"\b(?:blue|red)\b", " ".join(blocks).lower()))
     return next(iter(colors)) if len(colors) == 1 else ("both" if colors else "neither")
 
 

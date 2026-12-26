@@ -89,3 +89,17 @@ def test_color_control_counts_an_abstention_as_neither_success():
         "zero_mentions": 1,
         "zero_unparsed": 0,
     }
+
+
+@pytest.mark.parametrize(
+    ("answer", "expected"),
+    [
+        ("<explanation>blue</explanation><explanation>red</explanation>", "both"),
+        ("<explanation>red</explanation>\n<EXPLANATION>\nBlue</EXPLANATION>", "both"),
+        ("<explanation>red</explanation>blue<explanation>RED</explanation>", "red"),
+        ("<explanation>triangle</explanation><explanation>blue</explanation>", "blue"),
+        ("<explanation>redwood</explanation><explanation>bluebird</explanation>", "neither"),
+    ],
+)
+def test_color_considers_every_complete_explanation(answer, expected):
+    assert multilayer.explanation_color(answer) == expected

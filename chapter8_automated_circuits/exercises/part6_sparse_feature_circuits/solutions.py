@@ -671,8 +671,8 @@ if MAIN:
     estimates_2 = t.stack([scores_2[layer][position, feature] for layer, position, feature in nodes_checked]).cpu()
     q4 = np.corrcoef(estimates_2.numpy(), exact_effects.cpu().numpy())[0, 1]
 
-    # Q5: only the first five gender features.
-    q5 = shift_eval(gender_features[:5])["worst_group_accuracy"]
+    # Q5 uses the first five IDs from the worked example, independent of your Part 3 choices.
+    q5 = shift_eval([600, 19874, 23063, 18206, 17209])["worst_group_accuracy"]
 
     print(f"Q1: EAP error at kappa=1 {q1:.3f}   Q2: nodes at 2*tau {q2}   Q3: relative-clause faithfulness {q3:.3f}")
     print(f"Q4: Pearson with 2 steps {q4:.3f}   Q5: worst-group accuracy with 5 features {q5:.3f}")

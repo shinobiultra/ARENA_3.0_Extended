@@ -141,6 +141,37 @@ def test_the_pooled_interval_draws_whole_sentences():
     assert high - low < 1.1 * (alone[1] - alone[0])
 
 
+def test_pooled_interval_recounts_answers_and_skips_empty_draws(monkeypatch):
+    # Three sentences, two endings. They contribute 1/2, 1/1 and 0/0 mistakes respectively.
+    wrong = torch.tensor([True, True, True, False, True, True])
+    given = torch.tensor([True, True, False, True, False, False])
+    picks = torch.tensor([[0, 0, 1], [0, 2, 2], [1, 1, 1], [2, 2, 2]])
+    monkeypatch.setattr(torch, "randint", lambda *args, **kwargs: picks)
+    # The four draws give 3/5, 1/2, 1 and no answers. Only the first three have a rate.
+    assert w30.pooled_interval(wrong, given, 2, draws=4) == pytest.approx([0.505, 0.98])
+    assert w30.pooled_interval(wrong, torch.zeros_like(given), 2, draws=4) is None
+
+
+def test_repeating_all_endings_never_shrinks_a_pooled_interval(monkeypatch):
+    monkeypatch.setattr(w30, "five_tokens", lambda texts: torch.tensor([t == "a" for t in texts]))
+    panel = w30.Panel(
+        ["a", "b", "c", "d"],
+        ["unknown", "unknown", "office", "garden"],
+        ["unknown", "office", "office", "hospital"],
+        torch.ones(4),
+    )
+    state = torch.random.get_rng_state()
+    twice = w30.judge(w30.pool([panel] * 2), 1.0, endings=2)
+    four = w30.judge(w30.pool([panel] * 4), 1.0, endings=4)
+    for name in twice:
+        if isinstance(twice[name], dict) and "interval" in twice[name]:
+            assert twice[name]["interval"] == four[name]["interval"]
+            assert twice[name]["n"] * 2 == four[name]["n"]
+    assert torch.equal(state, torch.random.get_rng_state())
+    none = w30.judge(w30.pool([panel] * 2), float("inf"), endings=2)
+    assert none["wrong above the threshold"] == {"rate": None, "interval": None, "n": 0}
+
+
 def test_no_sentence_is_used_twice():
     """The threshold and the scores need sentences the reader has never seen."""
     trained = {text for ends in ((), w30.VARIED) for text, _ in w30.training_rows(ends)}

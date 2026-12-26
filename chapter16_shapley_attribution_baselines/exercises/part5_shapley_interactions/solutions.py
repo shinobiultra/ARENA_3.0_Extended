@@ -2833,3 +2833,156 @@ if MAIN:
     estimator_show_figure(estimator_figure, '10_native_query_play')
 
 # %%
+
+if MAIN:
+    my_answers = {"Q1": "", "Q2": "", "Q3": "", "Q4": "", "Q5": ""}
+    my_reasons = {"Q1": "", "Q2": "", "Q3": "", "Q4": "", "Q5": ""}
+
+# %%
+
+if MAIN:
+    toy_sys.path.append(str(toy_root_dir / "infrastructure" / "extension" / "learner"))
+    from quiz import Interval, Quiz, Ranking
+
+    quiz = Quiz({
+        "Q1": Interval("b", points=3),
+        "Q2": Ranking("C < A < B"),
+        "Q3": Interval("d", points=4),
+        "Q4": Interval("e", points=5),
+        "Q5": Interval("c", points=5),
+    })
+    quiz.score(my_answers)
+
+# %%
+
+if MAIN:
+    quiz_penalty = -10.0
+    quiz_play = polynomial_game(ADDITIVE_WEIGHTS, {(0, 1): 3.0, (0, 1, 2): quiz_penalty})
+    quiz_target = float(pairwise_shapley_interactions(quiz_play, num_players=4)[0, 1])
+    print(f"Signed pair SII {quiz_target:.6g}")
+
+# %%
+
+if MAIN:
+    # Q1. Keep the two-player term and change the three-player term.
+    quiz_weights = ADDITIVE_WEIGHTS.clone()
+
+
+    def quiz_pair(triple):
+        game = polynomial_game(quiz_weights, {TARGET_PAIR: PAIR_WEIGHT, TRIPLE: triple})
+        return float(pairwise_shapley_interactions(game, num_players=4)[0, 1])
+
+
+    quiz_original, quiz_signed = quiz_pair(TRIPLE_WEIGHT), quiz_pair(-10)
+
+    # Q2. Convert the coalition dictionary to the bit-mask order used by the allocation methods.
+    quiz_five = polynomial_game(torch.zeros(5), {(0, 1): -1.8, (0, 1, 2, 3, 4): 10.0})
+    quiz_table = torch.tensor([
+        quiz_five[frozenset(i for i in range(5) if mask & (1 << i))] for mask in range(32)
+    ], dtype=torch.float64)
+    quiz_dividends = mobius_transform(quiz_table, n_players=5)
+    quiz_scores = {
+        "A": float(pairwise_shapley_interactions(quiz_five, num_players=5)[0, 1]),
+        "B": float(shapley_taylor_interactions(quiz_dividends, n_players=5, order=2)[3]),
+        "C": float(faith_shap_interactions(quiz_table, n_players=5, max_order=2)[3]),
+    }
+    quiz_order = Ranking.from_values({k: abs(v) for k, v in quiz_scores.items()}, eps=0.01)
+
+    # Q3. The missing features come from the same donor.
+    class QuizProduct(nn.Module):
+        def forward(self, z):
+            return z[:, 0] * z[:, 1]
+
+
+    quiz_x = torch.tensor([[2.0, -1.0, 0.5]], dtype=torch.float64)
+    quiz_bank = torch.tensor([[0.0, 0.0, -1.0], [1.0, -2.0, 1.0]], dtype=torch.float64)
+    quiz_swapped = quiz_bank.clone()
+    quiz_swapped[:, 1] = quiz_bank.flip(0)[:, 1]
+    quiz_deltas = []
+    for bank in (quiz_bank, quiz_swapped):
+        game = masked_model_game(QuizProduct(), quiz_x, bank, coalition_batch_size=3)
+        _, deltas = contextual_pair_synergy(game, (0, 1), n_players=3)
+        quiz_deltas.append(float(deltas[0, 0]))
+
+    # Q4. Evaluate the full additive game and one specified outcome of uniform sampling.
+    quiz_additive = plots.analytic_games(coalition_design)["additive"]
+    quiz_exact = float((quiz_additive @ sii_query_weights(torch.arange(16), n_players=4))[0])
+    quiz_repeated = torch.tensor([12, 12, 12, 12])
+    quiz_obs = query_sampled_game(lambda m: quiz_additive[m], quiz_repeated, n_players=4)
+    quiz_hat, quiz_se = shapiq_estimate(
+        quiz_obs["boundary_values"], quiz_obs["sampled_values"], quiz_repeated,
+        torch.full((4,), 1 / 6, dtype=torch.float64), n_players=4,
+    )
+    quiz_error = abs(float(quiz_hat[0]) - quiz_exact)
+
+    # Q5. Only the design affects free rank. Compare three fixed sets of masks.
+    quiz_values = model_games["values"][study.MODEL_KEYS.index("clean_0"), source_zero]
+    quiz_pairs = interaction_masks(8, 2)
+    quiz_inside = quiz_pairs[((quiz_pairs & 15) == 0) | ((quiz_pairs & 240) == 0)]
+    quiz_both = torch.cat([quiz_inside, 255 ^ quiz_inside])
+    quiz_ranks, quiz_costs = [], []
+    for masks in (quiz_inside, quiz_both, quiz_pairs):
+        observed = query_sampled_game(lambda m: quiz_values[m], masks, n_players=8)
+        fit = kernelshap_iq(
+            observed["boundary_values"], observed["sampled_values"], masks,
+            torch.full((len(masks),), 1 / 238, dtype=torch.float64), n_players=8,
+        )
+        quiz_ranks.append(int(fit["pair_stage"]["free_rank"]))
+        quiz_costs.append(observed["unique_queries"])
+
+    # Recompute the answer letters, including the lower edge of each interval.
+    quiz_runs = {
+        "Q1": (quiz_signed, [-4, -1, 1, 3.5]),
+        "Q3": (quiz_deltas[1] - quiz_deltas[0], [-0.75, -0.25, 0.25, 1.5]),
+        "Q4": (quiz_error, [0.5, 2, 5, 12]),
+        "Q5": (quiz_ranks[1], [7, 11, 12, 20]),
+    }
+    print("Q1  Original and changed SII", round(quiz_original, 2), round(quiz_signed, 2))
+    print("Q2  Signed scores", {k: round(v, 2) for k, v in quiz_scores.items()}, "  Absolute order", quiz_order.key_text)
+    print("Q3  Original and swapped", quiz_deltas, "  Change", quiz_runs["Q3"][0])
+    print("Q4  Absolute error", round(quiz_error, 2), "  Sample SE", float(quiz_se[0]), "  Queries", quiz_obs["unique_queries"])
+    print("Q5  Queries", quiz_costs, "  Free ranks", quiz_ranks)
+
+    quiz_fig, quiz_axes = toy_plt.subplot_mosaic([list("AABBCC"), list("DDDEEE")], figsize=(11, 6), layout="constrained")
+
+
+    def quiz_bars(panel, title, labels, values, units, highlight):
+        ax = quiz_axes[panel]
+        colors = ["#077d79" if i in highlight else "#516683" for i in range(len(values))]
+        bars = ax.bar(labels, values, width=0.57, color=colors)
+        ax.set(title=title, ylabel=units)
+        ax.axhline(0, color="#364456", linewidth=0.8)
+        ax.spines[["top", "right"]].set_visible(False)
+        ax.margins(y=0.28)
+        ticks = [f"{v:.2f}".rstrip("0").rstrip(".") if abs(v) > 1e-9 else "0" for v in values]
+        ax.bar_label(bars, labels=ticks, padding=3)
+
+
+    quiz_bars("A", "Q1 · A penalty reverses the pair", ["Original", "Penalty"],
+              [quiz_original, quiz_signed], "Pair SII", [1])
+    quiz_bars("B", "Q2 · Take magnitudes last", ["A · SII", "B · Taylor", "C · Faith"],
+              list(quiz_scores.values()), "Signed pair credit", [1])
+    quiz_bars("C", "Q3 · Same donor marginals", ["Original", "Swapped"],
+              quiz_deltas, "Second difference", [1])
+    quiz_bars("D", "Q4 · Agreement can mislead", ["Exact SII", "Estimate", "Sample SE"],
+              [quiz_exact, float(quiz_hat[0]), float(quiz_se[0])], "Score units", [1])
+    quiz_bars("E", "Q5 · Distinct queries can repeat a direction",
+              [f"{label}\n{cost} queries" for label, cost in zip(
+                  ["Within groups", "+ complements", "All pairs"], quiz_costs, strict=True
+              )], quiz_ranks, "Free rank out of 20", [1])
+    quiz_fig.suptitle("Changing a game, a background or a query plan", fontsize=15, fontweight="bold")
+    toy_plt.show()
+
+    # Fail if a written answer or a number in a reveal drifts.
+    for name, (value, edges) in quiz_runs.items():
+        letter = "abcde"[sum(value >= edge for edge in edges)]
+        assert quiz.questions[name].key == letter, (name, value, letter)
+    assert quiz.questions["Q2"].key_text == quiz_order.key_text
+    assert quiz_ranks == [11, 11, 20] and quiz_costs == [30, 42, 46]
+    assert quiz_obs["unique_queries"] == 11 and float(quiz_se[0]) == 0
+    toy_np.testing.assert_allclose(
+        [quiz_original, quiz_signed, *quiz_scores.values(), *quiz_deltas, quiz_exact, float(quiz_hat[0])],
+        [4, -2, 0.7, -0.8, 0.2, -0.5, 0.5, 0, 18], rtol=0, atol=1e-9,
+    )
+
+# %%

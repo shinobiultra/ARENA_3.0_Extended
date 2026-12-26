@@ -50,7 +50,17 @@ The batch covers both J++ donors, one-site reconstruction and replay, four seeds
 
 The batch runs the verifier after recording the computation exit, including when a study failed. Read `audit.json` for the six independent verdicts and `audit.log` if the verifier itself encountered an error. Check the scheduler's final state separately. The last command above repeats verification on a saved directory. It also works for an older run that recorded the same evidence without calling the verifier.
 
-Use the checkout that supplied the inference scripts. The verifier compares eleven source digests, the issued comparison names and the start and exit records. For J++ it checks the ordered 93-prompt panel and vocabulary mask, including the nine prompts without a scoreable intermediate. For LatentLens it regenerates the 36 patch locations and their controls before checking all nine query layers. The verifier can detect contradictory records. It cannot authenticate the original forward pass from a summary alone.
+By default the source digests must match the checkout running the verifier. The verifier compares eleven source digests, the issued comparison names and the start and exit records. For J++ it checks the ordered 93-prompt panel and vocabulary mask, including the nine prompts without a scoreable intermediate. For LatentLens it regenerates the 36 patch locations and their controls before checking all nine query layers. The verifier can detect contradictory records. It cannot authenticate the original forward pass from a summary alone.
+
+When replaying a run with a newer verifier, set `ORIGINAL_SOURCE` to a trusted archive of the source tree used for the run, with `research_track/` at its root. Run this command from the newer checkout. Only the eleven source hashes come from the archive. The verifier applies the current checks to every result. For example, an old report that credited the first of two contradictory color explanations will fail the new check. Keep its original strings and scores intact.
+
+```bash
+uv run --offline --no-sync python -m research_track.checkpoints.audit /tmp/arena-evidence --source-root "$ORIGINAL_SOURCE"
+```
+
+Keep the full output directory for replay, including the 60 red-scene PNGs. The verifier checks each image against the pixel digest in its filename. It checks the actor and donor prompts, the stopping point for each generated description, repeated token and bank-row identities, and the ordering of retrieved neighbors.
+
+In the job summary, `staged_file_receipts` counts the individual file records checked against the manifest. The batch above writes 129 of them in `verified`. An older launcher that saved only the eleven snapshot paths reports zero. In that case the audit confirms the recorded revisions and cannot confirm the individual file checks. A successful lane can still be inspected when a different lane fails or the job is incomplete.
 
 ## Report what happened
 

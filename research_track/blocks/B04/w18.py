@@ -338,7 +338,7 @@ def summary(result: dict) -> str:
     """Every number that the guide quotes, then one word with some of its features."""
     runs = result["runs"]
     lines = [
-        f"{'twins by direction, cosine above ' + str(result['cutoff']):<44}"
+        f"{'twins by your direction rule':<44}"
         + "".join(f"{name:>18}" for name in runs)
     ]
 
@@ -362,7 +362,7 @@ def summary(result: dict) -> str:
             "share of firings with a twin",
             [percent(run["share of firings"]) for run in runs.values()],
         ),
-        row("  95% interval over pieces of text", [interval(run) for run in runs.values()]),
+        row("  95% interval for mean share per piece", [interval(run) for run in runs.values()]),
         row(
             "  strong firings count more",
             [percent(run["share of strength"]) for run in runs.values()],
@@ -387,7 +387,10 @@ def summary(result: dict) -> str:
         lines.append(row(name, [f"{one['median']:.2f}", f"{one['99%']:.2f}"]))
     own, halves = null["nearest neighbor in its own run"], result["two halves of the family"]
     lines += [
-        f"  {100 * own['above the cutoff']:.1f}% of features have such a neighbor above the cutoff",
+        (
+            f"  {100 * own['above the cutoff']:.1f}% of features have such a neighbor"
+            f" above cosine {result['cutoff']}"
+        ),
         (
             f"  twins between two halves of the family: {100 * halves['share of features']:.1f}% of "
             f"features, {100 * halves['share of firings']:.1f}% of firings"
@@ -405,9 +408,7 @@ def summary(result: dict) -> str:
     activity = result["matched by activity"]
     lines += [
         f"  only the {activity['features']:,} features that fire often enough in both halves",
-        both(
-            f"  twin by direction, cosine above {result['cutoff']}", activity["twin by direction"]
-        ),
+        both("  twins by your direction rule", activity["twin by direction"]),
     ]
     for cutoff, one in activity["alike"].items():
         lines.append(both(f"  matched by activity, alike above {cutoff}", one))

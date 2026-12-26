@@ -45,10 +45,11 @@ Group its decoder directions by cosine similarity, with no labels at all, and on
 latents fires on weekday names. Rebuild GPT-2's activations from those 17 latents alone, and the seven days sit in order
 around a ring, in the full 768-dimensional space and not just in a picture. A random group of 17 latents gives a blob.
 
-Mistral 7B, asked about nothing but a city's name, holds a map. A linear probe on its layer-18 activations, tested only on countries it never saw
-during training, places cities with $R^2$ 0.73 for latitude and 0.68 for longitude, and dates famous people's deaths with
-$R^2$ 0.87. But look closer and the map is mostly a lookup: Mistral knows which country a city is in, and within a country
-it barely knows which city is next to which.
+How much of a map can you read from Mistral 7B given just a city's name? In an **exploratory** sweep we picked
+layer 18, where a linear probe scored $R^2$ 0.73 for latitude and 0.68 for longitude. We left each city's country
+out of its probe fit, but the same cities helped us choose the settings. At that layer a separate probe scored
+$R^2$ 0.87 for famous people's years of death. Look closer at the map and you'll find a puzzle. How can the probe
+place cities so well when Mistral barely knows which cities within a country are neighbours?
 
 This section is about finding such **multi-dimensional features** (features that are a ring or a map rather than a single
 direction) and about not fooling yourself while you do it.
@@ -111,13 +112,14 @@ in full space, and can it be split into two independent one-dimensional features
 ### 3️⃣ Space and time in Mistral
 
 Following Gurnee and Tegmark, you'll read the residual stream of Mistral 7B at the last token of 975 city names and 524
-people's names, and fit ridge probes for latitude, longitude and year of death at every layer. Cities are held out by
-**country**, so a probe can't just memorise where each country is. You'll draw the map the probe reads out.
+people's names, and fit ridge probes for latitude, longitude and year of death at seven layers. We'll leave whole
+**countries** out of each fit and draw the map from the layer with the highest mean score on the two coordinates.
 
 > ##### Learning Objectives
 >
 > - Collect last-token residuals at every layer of a 7B model
 > - Implement a ridge probe and R², and evaluate with grouped cross-validation
+> - Explain how a country can be left out of a fit and still influence which layer you choose
 > - Compare against shuffled-label, random-token-feature and MLP probes
 
 ### 4️⃣ Is it a manifold or a lookup?
@@ -1239,8 +1241,9 @@ We'll do the same on Mistral 7B, the model 11.1 uses, with two small datasets sh
 
 One design choice matters more than any other. If you hold out *random cities*, the probe has seen other cities of the
 same country, and can score well by learning "this is a French-sounding name, France is at 2°E". So we hold out cities
-**by country**: we deal the 164 countries into 4 folds, fit on three folds and predict the fourth, so every city's
-prediction comes from a probe that never saw a city of its country. (People are split into 4 random folds.)
+**by country**. Deal the 164 countries into 4 folds, fit on three folds and predict the fourth. For example, when
+we predict Paris, no French city helps fit the probe's weights. We'll still use all four folds to choose the layer.
+We split the people into 4 random folds.
 '''
 
 # ! CELL TYPE: code
@@ -1438,9 +1441,13 @@ The intercept is $\bar y - \bar x^\top w$, which works for 1-d and 2-d targets a
 r'''
 ## Probing every layer
 
-`utils.cross_val_predict` does the bookkeeping: for each fold it standardises the features with the other folds' mean and
-spread, fits your `ridge_probe` on the other folds, and predicts this fold. We pick $\lambda$ once, on the first fold
-of the training countries at layer 16, and use it everywhere.
+`utils.cross_val_predict` standardises each fold using the other three folds' mean and spread, fits your
+`ridge_probe` on those three and predicts the fourth. These are **out-of-fold predictions**.
+
+Now follow the labels. At layer 16, `utils.choose_lambda` fits each candidate penalty on folds 1–3 and picks the
+one with the highest mean latitude and longitude $R^2$ on fold 0. We reuse that penalty throughout. Then we score
+seven layers on all four folds and choose the one with the highest mean of the two city scores. A good prediction
+for Paris can help a layer win, even though its weights were fitted without France.
 
 We probe every sixth layer, plus the last, and run three controls on the same folds:
 
@@ -1450,8 +1457,8 @@ We probe every sixth layer, plus the last, and run three controls on the same fo
   feature is the mean of its tokens' vectors. This knows how a name is spelled, and nothing else.
 - **An MLP probe** (one hidden layer) at the best layer: how much does a nonlinear readout add?
 
-**Make a prediction first:** held out by country, how much of longitude will a linear probe recover at its best layer
-($R^2$)? And how much will the spelling-only control get?
+**Make a prediction first:** what longitude $R^2$ will you see at the layer selected by the two city scores?
+And how much will the spelling-only control get?
 '''
 
 # ! CELL TYPE: code
@@ -1464,6 +1471,7 @@ if MAIN:
     death_year = t.tensor(people[["death_year"]].to_numpy(), dtype=t.float64)
     city_folds = utils.group_folds(cities["country"].tolist(), 4, seed=0)
     people_folds = utils.group_folds(list(range(len(people))), 4, seed=0)
+    # Fold 0 of these same countries chooses the penalty at layer 16.
     LAM = utils.choose_lambda(ridge_probe, r2_score, city_acts[:, 16], coords, cities["country"].tolist())
     print(f"lambda = {LAM:g}")
 
@@ -1478,7 +1486,7 @@ if MAIN:
     r2_city_random = r2_score(utils.cross_val_predict(ridge_probe, random_city, coords, city_folds, LAM), coords)
     r2_year_random = r2_score(utils.cross_val_predict(ridge_probe, random_people, death_year, people_folds, LAM), death_year)
 
-    BEST = SWEEP_LAYERS[int(r2_city.mean(1).argmax())]  # best mean R^2 over latitude and longitude
+    BEST = SWEEP_LAYERS[int(r2_city.mean(1).argmax())]  # selected on the same four folds we plot below
     r2_city_mlp = r2_score(utils.mlp_cross_val_predict(city_acts[:, BEST], coords, city_folds), coords)
     r2_year_mlp = r2_score(utils.mlp_cross_val_predict(people_acts[:, BEST], death_year, people_folds), death_year)
 
@@ -1532,11 +1540,15 @@ MLP probe at layer 18: latitude 0.789, longitude 0.730, death year 0.881</pre>
 # ! TAGS: []
 
 r'''
-## The map Mistral holds
+## Drawing the map from the selected layer
 
-Here is the section's main result. On the left, every city is drawn at the position the best layer's probe predicts for
-it, by a probe that never saw a city of its country; the grey dots are the true positions. In the middle, the same with
-the shuffled-label probe. Below, $R^2$ by layer for the real probes and both controls.
+Why did layer 18 win when layers 24 and 32 both score a little higher on longitude? Look at latitude. The mean of
+0.733 and 0.675 is 0.704, the highest across the seven layers. We'll use layer 18 and $\lambda = 1000$ for the map.
+
+On the left, the grey dots mark true positions and the coloured dots show the out-of-fold predictions. On the
+right we shuffle the training labels at the same settings. The bottom row compares the layers and controls.
+Read “held-out” in this figure as **left out of the fit**. We used these same countries to pick both settings,
+so the map and its scores are exploratory.
 '''
 
 # ! CELL TYPE: code
@@ -1576,8 +1588,8 @@ layer 18 (0.73). Death year is different: 0.38 already at layer 0, and 0.24 even
 *spelling* of a name says something about its era (think of Pindar against Robin Williams), so for time the token-level
 control matters. The shuffled-label probes are below zero everywhere.
 
-**Linear or not?** An MLP probe at layer 18 does a little better (0.79, 0.73 and 0.88 against 0.73, 0.68 and 0.87), so
-almost everything a small nonlinear probe can read is already linearly readable.
+**Linear or not?** The MLP probe at layer 18 does a little better (0.79, 0.73 and 0.88 against 0.73, 0.68 and 0.87).
+That's a comparison at the layer the linear city probe chose. The MLP might prefer another layer.
 
 </details>
 '''
@@ -1635,8 +1647,8 @@ the cities' mean position (about 20°N, 26°E), and names it knows little about 
 
 ## Summary of 3️⃣
 
-- Mistral 7B's last-token activations for a bare city name hold its latitude and longitude, linearly: probes tested
-  on countries they never saw reach $R^2$ 0.73 and 0.68 at layer 18, and are already at 0.66 and 0.58 by layer 6.
+- The exploratory city sweep gives $R^2$ 0.73 and 0.68 at layer 18, up from 0.66 and 0.58 at layer 6.
+  We chose the penalty and layer on the same country pool, so a fresh evaluation could give different scores.
 - A famous person's name gives their death year ($R^2$ 0.87), but part of that is in the spelling: random token
   features reach 0.24 on their own.
 - Shuffled labels give negative $R^2$ at every layer, and an MLP probe adds only a few hundredths.
@@ -1657,7 +1669,7 @@ r'''
 r'''
 ## Two ways to pass the probe test
 
-A probe with $R^2$ around 0.7 on held-out countries is consistent with two very different pictures of what's inside:
+A probe with $R^2$ around 0.7 in our country-grouped sweep is consistent with two very different pictures of what's inside:
 
 - **A map.** Cities are laid out on a smooth surface in activation space: nearby cities have nearby activations, all the way
   down to neighbouring towns.
@@ -1744,7 +1756,7 @@ near Oslo, not just near cities of similar longitude. We compare the globe's 10 
 - **a country lookup**: each city's activation replaced by the mean activation of its country's cities;
 - **the true country centre**: each city moved to its country's mean latitude and longitude. This is the best any pure
   lookup could do;
-- **the probe's map** from Part 3 (held-out predictions);
+- **the probe's map** from Part 3 (out-of-fold predictions at the selected layer);
 - **shuffled cities**: random positions, the chance level.
 
 Then the sharper test. Inside each country with at least five cities, is a city's nearest *same-country* city in
@@ -1937,11 +1949,10 @@ Rank A, B and C by longitude $R^2$, lowest first (e.g. `A < B = C`; `=` means wi
 
 ## Q4. Europe to Asia &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 4 points
 
-**From the lesson.** Every probe so far was trained on cities from every continent, and scored 0.675
-on longitude at layer 18 on held-out countries.
+**From the lesson.** In the country-grouped sweep the selected layer, 18, scored 0.675 on longitude.
 
-**This question changes.** You fit the probe at layer 18 on the European cities only, and test it on the Asian
-cities. $R^2$ is computed on the Asian cities, against their own mean.
+**This question changes.** Fit the probe on European cities only. Keep the layer and penalty from the worldwide
+sweep, which included Asian cities. Compute $R^2$ on the Asian cities against their own mean.
 
 ```diff
 - utils.cross_val_predict(ridge_probe, city_acts[:, BEST], coords, city_folds, LAM)
@@ -2388,7 +2399,7 @@ r'''
 > You should spend up to 15 minutes on this exercise.
 > ```
 
-Using the held-out predictions `city_pred` from Part 3, compute each city's error as a great-circle distance in km
+Using the out-of-fold predictions `city_pred` from Part 3, compute each city's error as a great-circle distance in km
 (haversine, Earth radius 6371 km). Then:
 
 1. Compute the Spearman correlation between error and population. Do bigger cities get placed better?
@@ -2480,6 +2491,27 @@ These are countries far from most of the training cities, and with few neighbour
 Oceanian cities out of 975). Held out with their country, they get pulled to the middle of the map. Is that a gap in
 Mistral's knowledge or in our probe's training data? You can check: refit with random-city folds (Q3's setting B), and
 see whether Los Angeles moves.
+
+## Can you keep France out of every choice?
+
+Imagine you want to measure how well the **whole procedure** works on new countries. Which steps must you repeat
+before you predict Paris? Try sketching **nested cross-validation** with the four country folds from Part 3.
+
+<details>
+<summary>Help - where do I choose the layer and penalty?</summary>
+
+Set aside the outer fold containing France. On the remaining three folds, rotate which one you predict from the
+other two. For each layer and penalty, score those inner predictions by the mean of latitude and longitude $R^2$.
+Fit the standardisation on the training countries each time.
+
+Freeze the winning pair, fit the scaler and probe on all three folds, then predict the untouched fold. Repeat
+for each outer fold. Record the chosen pairs and compare each fold's errors with predicting the training countries'
+mean coordinates. For a shuffled control, shuffle the training labels inside each outer split and repeat selection
+as well as fitting. Keep the outer answers out of every choice.
+
+This would evaluate a selection procedure that can pick a different layer each time. To check the specific
+layer-18 probe we chose here, freeze its settings and use fresh countries outside this sweep.
+</details>
 
 ## What this lesson doesn't show
 

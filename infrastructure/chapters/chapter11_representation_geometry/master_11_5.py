@@ -3082,7 +3082,7 @@ fraction.
 + fit on "neutral_reader" training reviews; evaluate on "distracting_reader"
 ```
 
-Rank the three flip fractions from lowest to highest. Write `SUP < CCS < PCA` style answers; use `=` when two are within
+Rank the three flip fractions from lowest to highest. Use `<` between methods and `=` when two fractions are within
 0.05 of each other.
 
 ## Your answers
@@ -3103,7 +3103,7 @@ my_answers = {
     "Q2": "",
     "Q3": "",
     "Q4": "",
-    "Q5": "",  # e.g. "SUP < CCS < PCA"
+    "Q5": "",  # lowest to highest, using < or =
 }
 my_reasons = {  # one sentence each: which result from this lesson are you relying on?
     "Q1": "",

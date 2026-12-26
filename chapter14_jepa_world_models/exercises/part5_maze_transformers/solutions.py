@@ -390,6 +390,8 @@ if MAIN:
 
 def score_rollouts(paths: list[list[int]], puzzles: list[Puzzle]) -> dict[str, float]:
     """The shares of legal, goal-reaching and optimal paths."""
+    if not puzzles or len(paths) != len(puzzles):
+        raise ValueError("Provide at least one puzzle and exactly one path per puzzle.")
     legal = reach = optimal = 0
     for path, puzzle in zip(paths, puzzles):
         ok = len(path) > 0 and path[0] == puzzle.origin and all(0 <= c < N_CELLS for c in path)
@@ -633,6 +635,9 @@ if MAIN:
 
 def score_reroutes(paths: list[list[int]], cases: list[tuple]) -> dict[str, float]:
     """Shares of paths that are correct reroutes, still cross a closed passage, or are something else."""
+    if not cases or len(paths) != len(cases):
+        raise ValueError("Provide at least one case and exactly one path per case.")
+
     def legal(maze, puzzle, path):
         return (len(path) > 0 and path[0] == puzzle.origin and all(0 <= c < N_CELLS for c in path)
                 and all(b in maze.neighbours(a) for a, b in zip(path, path[1:])) and path[-1] == puzzle.target)
@@ -850,7 +855,7 @@ my_answers = {
     "Q2": "",  # "0" to "4"
     "Q3": "",
     "Q4": "",
-    "Q5": "",  # e.g. "A < B < C", smallest to largest
+    "Q5": "",  # lowest to highest, using < or =
 }
 my_reasons = {  # one sentence each: which result from this lesson are you relying on?
     "Q1": "",

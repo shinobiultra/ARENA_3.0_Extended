@@ -12,10 +12,11 @@ import streamlit_antd_components as sac
 #     ...
 # ]
 metadata = [
-    {'title': 'Same task, different computations', 'icon': '1-circle-fill', 'subtitle': '(25%)'},
-    {'title': 'Different objectives, different denominators', 'icon': '2-circle-fill', 'subtitle': '(25%)'},
-    {'title': 'Compare representations without confusing coordinates', 'icon': '3-circle-fill', 'subtitle': '(25%)'},
-    {'title': 'Build a fair checkpoint comparison', 'icon': '4-circle-fill', 'subtitle': '(25%)'},
+    {'title': 'Same task, different computations', 'icon': '1-circle-fill', 'subtitle': '(20%)'},
+    {'title': 'Different objectives, different denominators', 'icon': '2-circle-fill', 'subtitle': '(20%)'},
+    {'title': 'Compare representations without confusing coordinates', 'icon': '3-circle-fill', 'subtitle': '(20%)'},
+    {'title': 'Build a fair checkpoint comparison', 'icon': '4-circle-fill', 'subtitle': '(20%)'},
+    {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': '(20%)'},
     {'title': 'Bonus', 'icon': 'star', 'subtitle': ''},
 ]
 chapter_name = 'chapter17_training_dynamics'

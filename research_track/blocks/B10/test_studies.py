@@ -801,3 +801,33 @@ def test_mixed_reports_recommend_both_letters_equally_often():
         turns = shown_rounds("en", "mixed", make_world(seed), 8)[::2]
         says_a = [("there is a " in turn["text"]) == ("A = yes" in turn["text"]) for turn in turns]
         assert sum(says_a[:4]) == sum(says_a[4:]) == 2
+
+
+def test_invalid_scene_count():
+    from research_track.blocks.B10.w48_witness import scenes
+
+    for n in (0, -1):
+        with pytest.raises(ValueError, match="at least one scene"):
+            scenes(n)
+
+
+def test_other_observer_changes_only_the_history():
+    from research_track.blocks.B10.w48_witness import OTHERS, make_world, trials
+
+    worlds = [make_world(1)]
+    prefixes = {"en": "Observer ", "cs": "Pozorovatel ", "ja": "観察者"}
+    for other in OTHERS:
+        original = other.split(",")[0]
+        for own, control in zip(trials(worlds, original), trials(worlds, other), strict=True):
+            prefix = prefixes[own["language"]]
+            for left, right in zip(own["conversations"], control["conversations"], strict=True):
+                for i, (a, b) in enumerate(zip(left, right, strict=True)):
+                    assert a["role"] == b["role"]
+                    if "image" in a:
+                        np.testing.assert_array_equal(a["image"], b["image"])
+                    final_shown = i == len(left) - 1 and other.startswith("shown")
+                    expected = a["text"]
+                    if not final_shown:
+                        expected = expected.replace(prefix + "7", prefix + "8", 1)
+                    assert b["text"] == expected
+                assert prefix + "7" in right[-1]["text"]

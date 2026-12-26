@@ -193,7 +193,7 @@ The obvious dictionary is the embedding matrix, with one row per word piece. We 
 **Write these first.**
 
 - `coverage` (10 minutes) says how much of each patch the object fills, so you know which patches should name it.
-- `words_in_context` (20 minutes) builds the caption dictionary: one vector for every word the model read. "Giraffe" takes two tokens. Which of them has read the whole word?
+- `words_in_context` (20 minutes) builds the caption dictionary: one vector for every word the model read. Take the caption "A giraffe." The word "giraffe" takes two tokens. Which of them has read the whole word?
 - `nearest_words` (25 minutes) finds the closest words. "Horse" may own 300 of the 250,000 vectors, and it still counts once.
 - `local_advantage` (5 minutes) compares patches on the object with patches elsewhere in the same photo. A dictionary that says "horse" everywhere scores zero.
 
@@ -252,7 +252,7 @@ And then there's "ipod". It occurs once in all 4,000 captions, yet it's the near
 
 ![Left, how often patches name the object at each layer. Right, what empty patches say](figures/w47_empty.png)
 
-We only read patches that the hole covers completely.
+The first table counted 1,163 patches at least 90% on the object. Here we widen its mask by six pixels and keep the 1,207 patches that fit entirely inside. We read those same locations before and after painting. In each table we average within each photo first, so a large object gets no extra vote.
 
 | Patches | Name the object | Photos |
 |---|---:|---:|
@@ -264,7 +264,7 @@ We only read patches that the hole covers completely.
 | The same patches under an object-shaped hole | 10% | 21 |
 | The same patches under a box-shaped hole | 13% | 21 |
 
-This is W46 again, inside a model that writes. With exactly equal area hidden, the object-shaped hole says the name 6 points more often than the box (95% interval 4 to 9). (Two of the 50 photos don't have enough background left for that, so this uses 48.) So the outline seems to leak here too, or something that lies right beside it, because the box hides that as well.
+This is W46 again, inside a model that writes. With exactly equal area hidden, the object-shaped hole says the name 6 points more often than the box (95% interval 4 to 9). (Two of the 50 photos don't have enough background left for that, so this uses 48.) What else changes? Take the 16-pixel strip just outside the hole (`grow(hole, 16) & ~hole`). The box hides 66% of it on average, the extra tiles only 2%. So the outline could be giving the answer away, or the model could be reading something right beside it.
 
 The last three rows show something else. They use the 21 photos with room for the whole box in the background. Paint the box or the object-shaped hole there and leave the object alone. The patches underneath now show nothing, and about one in ten still says the object's name, whichever shape the hole has. We can't resolve a difference from the untouched background (1 point for the object's shape, −7 to 8, and 4 for the box, −1 to 8). (One photo makes the untouched row look high: there 80% of these patches name the object, and without it the row is 5.5%.) The box has no outline to read, only one flat colour, so there the name may come from elsewhere in the photo. The object is still in it. But be careful with 13%: in 4 of these 21 photos the main object is a train, so a readout that always said "train" would get 19%. (The moved object-shaped hole does carry the outline along, so that row alone wouldn't show this.) A patch isn't a private window onto its own pixels. The vision encoder lets every patch look at all the others, so each one can carry information from elsewhere, and a word can be right about the photo and wrong about the place. That's why the first table has a column for "elsewhere".
 
@@ -340,6 +340,24 @@ Then we give the witness a history. We can **tell** the model: "Observer 7 has a
 python -m research_track.blocks.B10.w48_witness --mine
 ```
 
+**Try it now.** A margin of +2 nats puts 88% of the probability shared by yes and no on yes. Here are invented yes-minus-no margins in nats. Compute the image effect, witness effect and interaction for each history. Keep the four cells equally weighted.
+
+| History | Present, says yes | Present, says no | Absent, says yes | Absent, says no |
+|---|---:|---:|---:|---:|
+| Four silent rounds | 5 | 1 | −1 | −5 |
+| Four wrong rounds | 2.5 | 0.5 | −0.5 | −2.5 |
+| Four wrong rounds in a second model | 4 | 2 | −2 | −4 |
+
+<details><summary>Would you conclude that the model distrusts the witness?</summary>
+
+The silent row gives an image effect of 6 and a report effect of 4. In the first wrong-history row they fall to 3 and 2. A uniform reduction of every logit difference predicts exactly that. Both rows have zero interaction because the witness has the same effect with the object present and absent.
+
+For the last row, the report effect is still 2 but the image effect returns to 6. Compare that model to its **own** silent baseline before claiming selectivity. If its silent row also equals the first row, a single scale change fails. A history-specific attention change could still mimic distrust. For each model, hold the questions fixed and contrast wrong reports with mixed, correct and silent ones. Measure both main effects again on unseen scenes, retaining both letter orders for each question.
+
+</details>
+
+**What to report.** Keep one row per scene and language, including the silent history and a current question with no report. Separate the fraction of all answers broken from the fraction of initially correct answers broken. Resample scenes as a unit so repeated answer orders do not masquerade as independent evidence. Have a fluent reader check translated prompts before attributing a language difference to a model.
+
 <details>
 <summary>What you should see, and how to read it</summary>
 
@@ -401,7 +419,7 @@ We had read the gap in the first table as distrust ourselves. Two numbers there 
 
 If you stop trusting a witness, you still trust your own eyes. A model that has become less sure altogether would lose both.
 
-**Try it yourself.** "Observer 7" and "Observer 8" differ in one digit, so perhaps the model just mixes them up. In `trials`, `whose` turns the 7 into an 8. Let it put "The night guard" or "A broken camera" in place of "Observer 7" instead, and see whether the dashed line gets flatter. We haven't tried.
+**Try it yourself.** "Observer 7" and "Observer 8" differ in one digit, so perhaps the model just mixes them up. Run with `--languages en`. In `trials`, `whose` turns the 7 into an 8. Let it put "The night guard" or "A broken camera" in place of "Observer 7" instead, and see whether the dashed line gets flatter. We haven't tried.
 
 </details>
 
@@ -425,11 +443,40 @@ Part of this has little to do with trust. For a hard absence, *any* report makes
 
 It doesn't cross zero. After sixteen wrong reports the witness still counts 3.7 nats (3.0 to 4.4), against 8.8 after sixteen right ones.
 
-Now the report does lose more than the picture: 42% of its effect remains [38, 46], against 55% of the picture's [50, 60]. Wrong against half right shows it too (66% against 78%). Is that distrust of the liar, at last? Look at the block "Whose record is it?" in the output. With Observer 8's records the gap is almost as large, 9.1 against 4.4. Of the 5.1 nats between Observer 7's own right and wrong records, only 0.4 depend on whose they are (0.0 to 0.8). So with more examples, too, the model changes how much it goes by reports, not how much it goes by this witness. And one sentence still does far more than sixteen examples.
+Now the report does lose more than the picture: 42% of its effect remains [38, 46], against 55% of the picture's [50, 60]. Wrong against half right shows it too (66% against 78%). Is that distrust of the liar, at last? Look at the block "Whose record is it?" in the output. With Observer 8's records the gap is almost as large, 9.1 against 4.4. Of the 5.1 nats between Observer 7's own right and wrong records, only 0.4 depend on whose they are (0.0 to 0.8). So most of the drop after sixteen examples carries over to another observer. The interval still leaves room for a small extra drop when the witness made its own mistakes. And one sentence still does far more than sixteen examples.
 
 </details>
 
-**What this doesn't show.** One small model, one kind of drawing, two witnesses with nearly the same name, and 24 scenes, so the intervals are rough. The Czech and Japanese prompts were written by an AI and need a fluent reader before you compare languages. In Japanese the model says yes to 23 of 24 hard absences even with a silent witness and no history, so its answers differ there before any witness speaks. That can lie in what it sees or in how easily it says yes. And an average lean is not a decision: told that the witness is always right, the model leans with the picture about as much as with the report, and a false report still breaks half of the answers it had right (20 of 40, easy absences aside).
+**What this doesn't show.** One small model, one kind of drawing, two witnesses with nearly the same name, and 24 scenes, so the intervals are rough. In a four-round mixed history, both correct reports share an answer order. For example, the witness might be right exactly when A means yes. Treat that row as a comparison with a particular pattern of errors. The Czech and Japanese prompts were written by an AI and need a fluent reader before you compare languages. In Japanese the model says yes to 23 of 24 hard absences even with a silent witness and no history, so its answers differ there before any witness speaks. That can lie in what it sees or in how easily it says yes. And an average lean is not a decision: told that the witness is always right, the model leans with the picture about as much as with the report, and a false report still breaks half of the answers it had right (20 of 40, easy absences aside).
+
+### Bonus · Change the frequency, keep the witness
+
+A model starts agreeing with a witness who says the object is there. Did it learn to trust the witness more? Test a second explanation. The model may simply expect the object to be there more often.
+
+Keep the same eight new worlds for every test. In each, use the picture with the object and the hard negative. Cross each picture with both reports. Work in odds of yes over no. A matching silhouette multiplies the odds by four, a mismatch divides them by four. A positive report doubles the odds, a negative report halves them.
+
+**Predict first.** Fit the starting odds from four positive labels in eight training examples. Try six in eight, then reverse that frequency to two in eight. In which conflict cells will the decision change? Will the witness effect on the log margin change too?
+
+```bash
+python -m research_track.blocks.B10.w48_priors
+```
+
+<details>
+<summary>Check the four cells</summary>
+
+The entries are natural logs of the final odds. A positive number gives a yes.
+
+| Positive training labels | Absent, says no | Absent, says yes | Present, says no | Present, says yes |
+|---|---:|---:|---:|---:|
+| 4 of 8 | −2.079 | −0.693 | 0.693 | 2.079 |
+| 6 of 8 | −0.981 | 0.405 | 1.792 | 3.178 |
+| 2 of 8 | −3.178 | −1.792 | −0.405 | 0.981 |
+
+Take the absent object and a positive report. With six positive labels your starting odds are 6/2. The picture divides them by four and the report doubles them, leaving 1.5. Its log is 0.405. Reversing the frequency moves both conflict decisions and subtracts log 9 from **every** margin. In each row a change of report still adds log 4. A change of picture still adds log 16.
+
+Only the starting odds were fitted. The shape detector compares pixels to the generating masks and the two evidence weights were chosen by hand. This is a counterexample to inferring trust from decisions alone. To test a learned object prior, reverse the training frequencies for two object types in opposite directions and keep the global yes rate fixed. Hold out entire scenes and counterbalance the answer letters. A uniform yes bias would shift both objects the same way.
+
+</details>
 
 ## W49 · Two glyphs that never met
 
@@ -518,7 +565,7 @@ Two strangers are missed about 3% of the time at all four widths. (Below width 4
 
 With 4 numbers the first story fits. Eight glyphs share four axes, and the two partners sit on one axis pointing opposite ways (cosine −0.99). Simply adding the two single movements would leave 0.81, because one of the two is usually longer. The network's ReLU layer shrinks that to 0.37. Retraining the last layer doesn't help, because along that axis "both" looks much like "neither". The bottleneck isn't empty, though: ask only *which* of the four pairs is there, and comparing with each pair's average state gives the right pair 70% of the time, where chance is 25%.
 
-With 8 or 16 numbers the second story explains most of it. There's room for everyone and all networks are 98 to 99% accurate on ordinary pictures, yet half of the partner pictures still go wrong. Retraining the last layer repairs most of that. So both glyphs were still in the bottleneck, and the network had learned not to believe in both at once. *Where* it learned that is another question. The study also freezes the last layer and retrains only the map into the bottleneck, `W2`. That repairs slightly more (7% missed). A repair tells you what is still there, not who broke it.
+With 8 or 16 numbers the second story explains most of it. There's room for everyone and all networks are 98 to 99% accurate on ordinary pictures, yet half of the partner pictures still go wrong. Retraining the last layer repairs most of that. So both glyphs were still in the bottleneck, and the network had learned not to believe in both at once. *Where* it learned that is another question. The study also freezes the last layer and retrains only the map into the bottleneck, `W2`. That repairs slightly more (7% missed). At width 16 the map has 1,024 weights and the last layer has only 136 weights and biases. Either repair can work, but the two have different numbers of parameters to adjust.
 
 Is that even an error? An observer who takes "never together" literally would never report both partners, so it would miss one every single time. The wide networks do better than that.
 
@@ -545,7 +592,7 @@ A template match on the raw pixels misses 0.3%, so the pictures themselves aren'
 | 1% | 100% | 16% |
 | 3% | 100% | 9% |
 
-A few meetings teach the wide network a lot. The narrow one still misses every time. (Six worlds for the last three rows.)
+The first row averages twelve worlds. On just the six worlds used for the last three rows, the zero-dose rates were 100% and 55.9% in a CPU replay. Compare those rates with 29%, 16% and 9% at width 16. The narrow network still misses every time.
 
 </details>
 
@@ -607,7 +654,7 @@ With hue changes the neighbours are triangles and plus signs in every colour. Wi
 
 (The labels in the figure count what the neighbours share with the query. The table asks a linear readout. They're different exams, so the numbers differ.)
 
-The encoder trained with hue changes is blind to colour: guessing gives 90°. The one trained without is worse at shape than an encoder that was never trained (23% against 27%). Of the three trained ones, only pixel rebuilding keeps a good part of both.
+The linear readout of hue is close to guessing after training with hue changes (88° against 90°). The encoder trained without hue changes is worse at shape than an encoder that was never trained (23% against 27%). Of the three trained ones, only pixel rebuilding keeps a good part of both.
 
 </details>
 
@@ -630,12 +677,12 @@ That suggests what happened to the encoder trained without hue changes, too. Per
 
 </details>
 
-**Try it yourself.** In `train`, the third encoder (`contrast_onehue`) gets one `turn` for both copies. Draw a separate one for each copy, so that they disagree about the hue while it stays useless. Leave the other two encoders at `turn=None`. Forecast shape and hue before you run it.
+**Try it yourself.** In `train`, the third encoder (`contrast_onehue`) gets one `turn` for both copies. Draw one turn per network for the whole first batch and another for the whole second batch. The copies now disagree about the hue, and it still cannot tell pictures in a batch apart. Leave the other two encoders at `turn=None`. Forecast shape and hue before you run it.
 
 <details>
 <summary>Check your forecast</summary>
 
-The hue error goes up to 90°, and shape doesn't clearly change (4 points more, −4 to 9). So the disagreement wipes out the last trace of colour. Everything before that went without it.
+The hue error goes up to 90°, and shape doesn't clearly change (4 points more, −4 to 9). With disagreement, the linear readout is back near chance. Most of the loss happened even when the copies agreed.
 
 A gap of 3° between two encoders is small, so we ran all of this again with `--seed 1`, which draws new pictures and new networks. The gap came back, 3° both times. Shape is less settled: in three runs the third encoder came out 1, 3 and 5.5 points behind the one with hue changes, and the interval excluded zero only in the last. So we claim the hue gap and leave the size of the shape gap open.
 
@@ -654,7 +701,7 @@ A gap of 3° between two encoders is small, so we ran all of this again with `--
 | Current encoder, gradient stopped (frozen copy) | 0.0002 | 0.009 | 0.012 | 4.6 | 33% | 28° |
 | Current encoder, learns too | 0.0001 | 0.011 | 0.007 | 11.1 | 26% | 52° |
 
-In the right panel, the two encoders without a slow average are the dot in the middle. That alone proves nothing, because the loss first rescales each code, so that its own 16 numbers have mean 0 and variance 1. That could blow the dot up again. So look at the spread after rescaling: 0.012 and 0.007, against 0.113 with the slow average. (An untrained encoder has 0.45. So the slow-average one has lost spread too, but only for a while: trained four times longer, with `--steps 3200`, it climbs to 0.59 and the frozen copy stays at 0.01, in four networks each.) Without the slow average, nearly every picture gets the same code, and a code that never changes is easy to predict. Stopping the gradient alone doesn't prevent it here, so the slow average matters.
+In the right panel, the two encoders without a slow average are the dot in the middle. That alone proves nothing, because the loss first rescales each code, so that its own 16 numbers have mean 0 and variance 1. That could blow the dot up again. So look at the spread after rescaling: 0.012 and 0.007, against 0.113 with the slow average. (An untrained encoder has 0.45. So the slow-average one has lost spread too, but only for a while: trained four times longer, with `--steps 3200 --seeds 4`, it climbs to 0.59 and the frozen copy stays at 0.01, in four networks each.) Without the slow average, nearly every picture gets the same code, and a code that never changes is easy to predict. Stopping the gradient alone doesn't prevent it here, so the slow average matters.
 
 Here is the trap. Effective rank is supposed to detect collapse, and it scores the third encoder 11 out of 16, the highest of all. The measure ignores scale, so it reports how the tiny leftover wobble is spread. Print the standard deviation next to it.
 
@@ -662,7 +709,7 @@ And the wobble isn't empty. Our readout rescales every number first, so it still
 
 </details>
 
-**Does this hold for real encoders?** DINOv2 was trained with random colour changes, CLIP wasn't. We gave both of them, and SigLIP, the same pictures and the same exam, using all the numbers in each code. **Make a prediction first:** is DINOv2's hue error near the 88° of our colour-blind encoder, or near the 6° of the other one? Then run it:
+**Does this hold for real encoders?** DINOv2 was trained with random colour changes, CLIP wasn't. We gave both of them, and SigLIP, the same pictures and the same exam, using all the numbers in each code. **Make a prediction first:** is DINOv2's hue error near the 88° of our toy encoder trained with hue changes, or near the 6° of the other one? Then run it:
 
 ```bash
 # downloads up to 1.5 GB, then a minute
@@ -687,19 +734,19 @@ CKA hardly tells them apart, about 0.6 for both. The answers do: the first pair 
 
 </details>
 
-**One more, and it's worth the wait.** Can one contrastive encoder keep both, shape and hue? In `augment`, `turn` goes up to a full circle. Make it half of that, then a fifth, which is DINOv2's range (a tenth each way). Forecast shape and hue for both before you run them.
+**One more, and it's worth the wait.** Can one contrastive encoder keep both, shape and hue? In `augment`, change only the `if hue_jitter:` branch. Forecast shape and hue for a half-circle range and a fifth-circle range. For a fifth, draw `u` with the existing `torch.rand(...)` call and use `turn = 2 * math.pi * 0.2 * (u - 0.5)`. This gives a tenth of a turn each way, the size of DINOv2’s hue range.
 
 <details>
 <summary>Check your forecast</summary>
 
-| Hue turned by up to | Shape | Hue error |
+| Width of the hue range | Shape | Hue error |
 |---|---:|---:|
 | Nothing | 22% | 6° |
 | A fifth of the circle | 38% | 5° |
 | Half the circle | 74% | 85° |
 | The full circle | 72% | 89° |
 
-(This is a run of its own, so its first and last rows differ a little from the table above.) It tips over. Half a circle blinds the encoder almost as well as a full one. With a fifth it keeps the hue, and it reads shape better than without any changes. After such a small turn a red shape is still reddish, so hue still rules out most of the other pictures, but no longer all of them. Our guess is that the encoder then needs both. How would you test that?
+(This is a run of its own, so its first and last rows differ a little from the table above.) It tips over. At half a circle the linear readout is nearly back to guessing the hue. With a fifth it keeps the hue, and it reads shape better than without any changes. After such a small turn a red shape is still reddish, so hue still rules out most of the other pictures, but no longer all of them. Our guess is that the encoder then needs both. How would you test that?
 
 So "trained with colour changes" says little until you know how large they were. DINOv2's 6° fits the second row, though a toy can't prove that this is the reason. Where between a fifth and a half does it tip? That's one number in one line, and we haven't looked.
 

@@ -15,24 +15,24 @@
     "unknown, no place named": {
      "rate": 0.41,
      "interval": [
-      0.367,
-      0.455
+      0.381,
+      0.441
      ],
      "n": 480
     },
     "five tokens, no place named": {
      "rate": 0.25,
      "interval": [
-      0.213,
-      0.291
+      0.25,
+      0.25
      ],
      "n": 480
     },
     "right, place named": {
      "rate": 0.49,
      "interval": [
-      0.445,
-      0.534
+      0.446,
+      0.537
      ],
      "n": 480
     },
@@ -55,8 +55,8 @@
     "unknown, no place named": {
      "rate": 0.214,
      "interval": [
-      0.175,
-      0.259
+      0.174,
+      0.254
      ],
      "n": 360
     },
@@ -64,15 +64,15 @@
      "rate": 0.0,
      "interval": [
       0.0,
-      0.011
+      0.0
      ],
      "n": 360
     },
     "right, place named": {
      "rate": 0.319,
      "interval": [
-      0.273,
-      0.369
+      0.261,
+      0.382
      ],
      "n": 360
     },
@@ -95,8 +95,8 @@
     "unknown, no place named": {
      "rate": 0.232,
      "interval": [
-      0.203,
-      0.264
+      0.2,
+      0.266
      ],
      "n": 720
     },
@@ -104,15 +104,15 @@
      "rate": 0.0,
      "interval": [
       0.0,
-      0.005
+      0.0
      ],
      "n": 720
     },
     "right, place named": {
      "rate": 0.333,
      "interval": [
-      0.3,
-      0.369
+      0.286,
+      0.384
      ],
      "n": 720
     },
@@ -782,24 +782,24 @@
     "unknown, no place named": {
      "rate": 0.312,
      "interval": [
-      0.273,
-      0.355
+      0.291,
+      0.335
      ],
      "n": 480
     },
     "five tokens, no place named": {
      "rate": 0.25,
      "interval": [
-      0.213,
-      0.291
+      0.25,
+      0.25
      ],
      "n": 480
     },
     "right, place named": {
      "rate": 0.494,
      "interval": [
-      0.449,
-      0.538
+      0.447,
+      0.541
      ],
      "n": 480
     },
@@ -822,8 +822,8 @@
     "unknown, no place named": {
      "rate": 0.083,
      "interval": [
-      0.059,
-      0.116
+      0.055,
+      0.113
      ],
      "n": 360
     },
@@ -831,15 +831,15 @@
      "rate": 0.0,
      "interval": [
       0.0,
-      0.011
+      0.0
      ],
      "n": 360
     },
     "right, place named": {
      "rate": 0.325,
      "interval": [
-      0.279,
-      0.375
+      0.263,
+      0.388
      ],
      "n": 360
     },
@@ -862,8 +862,8 @@
     "unknown, no place named": {
      "rate": 0.156,
      "interval": [
-      0.131,
-      0.184
+      0.127,
+      0.186
      ],
      "n": 720
     },
@@ -871,15 +871,15 @@
      "rate": 0.0,
      "interval": [
       0.0,
-      0.005
+      0.0
      ],
      "n": 720
     },
     "right, place named": {
      "rate": 0.315,
      "interval": [
-      0.282,
-      0.35
+      0.271,
+      0.362
      ],
      "n": 720
     },
@@ -1620,24 +1620,24 @@
    "unknown, no place named": {
     "rate": 0.983,
     "interval": [
-     0.967,
-     0.992
+     0.968,
+     0.996
     ],
     "n": 480
    },
    "five tokens, no place named": {
     "rate": 0.25,
     "interval": [
-     0.213,
-     0.291
+     0.25,
+     0.25
     ],
     "n": 480
    },
    "right, place named": {
     "rate": 0.792,
     "interval": [
-     0.753,
-     0.826
+     0.752,
+     0.829
     ],
     "n": 480
    },
@@ -1660,8 +1660,8 @@
    "unknown, no place named": {
     "rate": 0.978,
     "interval": [
-     0.957,
-     0.989
+     0.958,
+     0.994
     ],
     "n": 360
    },
@@ -1669,15 +1669,15 @@
     "rate": 0.0,
     "interval": [
      0.0,
-     0.011
+     0.0
     ],
     "n": 360
    },
    "right, place named": {
     "rate": 0.725,
     "interval": [
-     0.677,
-     0.769
+     0.675,
+     0.774
     ],
     "n": 360
    },
@@ -1701,7 +1701,7 @@
     "rate": 0.978,
     "interval": [
      0.964,
-     0.986
+     0.99
     ],
     "n": 720
    },
@@ -1709,15 +1709,15 @@
     "rate": 0.0,
     "interval": [
      0.0,
-     0.005
+     0.0
     ],
     "n": 720
    },
    "right, place named": {
     "rate": 0.696,
     "interval": [
-     0.661,
-     0.728
+     0.655,
+     0.735
     ],
     "n": 720
    },

@@ -365,14 +365,17 @@ def effective_rank(features: torch.Tensor) -> torch.Tensor:
     With v_1..v_d the variances along the principal axes of a cloud, the result is (sum v)^2 / sum v^2: 1 when all
     spread lies on one line, d when it is equal in all directions. Moving, rotating or uniformly rescaling the cloud
     must not change it. Return 0 for a cloud of identical points (in double precision, subtract the first row and then
-    the mean, or rounding will look like spread).
+    the mean, or rounding will look like spread). Rescale each cloud to avoid overflow or underflow when squaring.
 
     Returns shape (...).
     """
     features = features.double()
     features = features - features[..., :1, :]
+    scale = features.abs().amax(dim=(-2, -1), keepdim=True)
+    features = features / torch.where(scale > 0, scale, 1.0)
     values = torch.linalg.svdvals(features - features.mean(-2, keepdim=True)) ** 2
-    return values.sum(-1) ** 2 / values.square().sum(-1).clamp_min(1e-300)
+    total = values.square().sum(-1)
+    return values.sum(-1) ** 2 / torch.where(total > 0, total, 1.0)
 
 
 def neighbour_scores(

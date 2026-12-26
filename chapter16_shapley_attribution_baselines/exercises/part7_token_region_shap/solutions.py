@@ -2065,6 +2065,152 @@ if MAIN:
 
 # %%
 
+my_answers = {"Q1": "", "Q2": "", "Q3": "", "Q4": "", "Q5": ""}
+my_reasons = {"Q1": "", "Q2": "", "Q3": "", "Q4": "", "Q5": ""}
+
+# %%
+
+if MAIN:
+    sys.path.append(str(token_root_dir / "infrastructure" / "extension" / "learner"))
+    from quiz import Interval, Quiz, Ranking
+    quiz = Quiz({
+        "Q1": Interval("d", points=2),
+        "Q2": Interval("b", points=2),
+        "Q3": Interval("a", points=2),
+        "Q4": Interval("c", points=2),
+        "Q5": Ranking("C < A < B"),
+    })
+    quiz.score(my_answers)
+
+# %%
+
+if MAIN:
+    penalty = -3.5
+    practice_game = vlm_region_game(object_ocr_interaction=penalty)
+    practice_phi = region_exact_shapley_values(practice_game, num_players=3)
+    print("Object, background, OCR", practice_phi.tolist())
+    print("Object margin", float(practice_phi[0] - practice_phi[1:].abs().max()))
+
+# %%
+
+if MAIN:
+    from bisect import bisect_right
+    from transformers import CLIPModel, CLIPProcessor
+    # Q1. All credit must be accounted for between the two endpoints.
+    def mask_game(mask):
+        game = token_coalition_values(TOKENS, structured_token_score, mask_token=mask)
+        phi = token_exact_shapley_values(game, num_players=len(TOKENS))
+        empty, full = game[frozenset()], game[frozenset(range(len(TOKENS)))]
+        assert math.isclose(float(phi.sum()), full - empty, abs_tol=1e-8)
+        print(f"Q1  {mask:<10} empty {empty:g}   full {full:g}   credits {phi.numpy().round(4)}")
+        return float(phi.sum())
+    # Q2. Only the groups in the middle change.
+    def transfer_credit(permissions):
+        groups = ((0,), *permissions, (3,), (4, 5))
+        game = grouped_coalition_values(SPLIT_TOKENS, groups, split_token_score)
+        phi = token_exact_shapley_values(game, num_players=len(groups))
+        print(f"Q2  {groups}   credits {phi.numpy().round(4)}")
+        return float(phi[-1])
+    # Q3 and Q5 use the same test for competing controls.
+    def object_margin(game):
+        phi = region_exact_shapley_values(game, num_players=3)
+        margin = float(phi[0] - phi[1:].abs().max())
+        print(f"    object, background, OCR {phi.numpy().round(4)}   margin {margin:+.4f}")
+        return margin
+    # Q4 and Q5. Keep the rendered images fixed.
+    def caption_games():
+        """Rescore the lesson's exact renders with the pinned checkpoint, including the original controls."""
+        snapshot = signature_result["local_snapshot"]
+        processor = CLIPProcessor.from_pretrained(snapshot, backend="pil", local_files_only=True)
+        model = CLIPModel.from_pretrained(snapshot, use_safetensors=False, local_files_only=True).eval()
+        def score(images, captions):
+            return region_reference._clip_scores(
+                model, processor, images=images, texts=captions, device=t.device("cpu")
+            )
+        # Change the caption only when the text player is absent.
+        image_credits = {}
+        for start in ("a photo", "a blue circle"):
+            pairs = payload["modality_coalitions"]
+            texts = ["a red square" if 1 in pair else start for pair in pairs]
+            scores = score(payload["modality_images"], texts)
+            table = dict(zip(pairs, scores, strict=True))
+            phi = region_exact_shapley_values(table, num_players=2)
+            print(f"Q4  {start:<14} scores {np.round(scores, 4)}   image {float(phi[0]):+.4f}")
+            image_credits[start] = float(phi[0])
+        # Now score all eight region masks under each target caption.
+        margins = {}
+        for label, caption in {"A": "a red square", "B": "a square", "C": "the word RED"}.items():
+            images = payload["region_images"]
+            scores = score(images, [caption] * len(images))
+            table = dict(zip(payload["region_coalitions"], scores, strict=True))
+            print(f"Q5  {label}  {caption}")
+            margins[label] = object_margin(table)
+        return image_credits, margins
+    # In each comparison, first recover the original lesson result.
+    quiz_totals = [mask_game(mask) for mask in ("[MASK]", "transfer")]
+    quiz_transfer = [transfer_credit(groups) for groups in (((1,), (2,)), ((1, 2),))]
+    quiz_change = quiz_transfer[1] - quiz_transfer[0]
+    print(f"Q2  change {quiz_change:+.4f}")
+    quiz_margins = []
+    for joint in (0.5, -3.5):
+        print(f"Q3  joint payoff {joint:+.1f}")
+        quiz_margins.append(object_margin(vlm_region_game(object_ocr_interaction=joint)))
+    quiz_image, quiz_region = caption_games()
+    # Keep the score points and CLIP logits on separate axes.
+    def draw_quiz_results():
+        fig = plt.figure(figsize=(12, 6.7), layout="constrained")
+        grid = fig.add_gridspec(2, 6)
+        panels = [
+            fig.add_subplot(grid[0, :2]),
+            fig.add_subplot(grid[0, 2:4]),
+            fig.add_subplot(grid[0, 4:]),
+            fig.add_subplot(grid[1, :3]),
+            fig.add_subplot(grid[1, 3:]),
+        ]
+        rows = [
+            ("Q1   Total token credit", "score points", ["[MASK]", "transfer"], quiz_totals),
+            ("Q2   Credit for transfer", "score points", ["Separate", "Grouped"], quiz_transfer),
+            ("Q3   Toy object margin", "score points", ["Joint +0.5", "Joint −3.5"], quiz_margins),
+            ("Q4   Image credit by starting caption", "CLIP logits", list(quiz_image), list(quiz_image.values())),
+            ("Q5   Object margin by target caption", "CLIP logits",
+             ["A   a red square", "B   a square", "C   the word RED"], list(quiz_region.values())),
+        ]
+        for ax, (title, units, labels, heights) in zip(panels, rows, strict=True):
+            colors = ["#667488", "#00776e", "#c34924"]
+            bars = ax.bar(labels, heights, width=0.56, color=colors[:len(labels)], zorder=2)
+            ax.bar_label(bars, fmt="%.2f", padding=4, fontsize=10)
+            ax.set_title(title, fontsize=11, loc="left", fontweight="bold", pad=10)
+            ax.set_ylabel(units)
+            ax.axhline(0, color="#384554", lw=1.1)
+            ax.grid(axis="y", color="#dde3ea", lw=0.75)
+            ax.spines[:].set_visible(False)
+            ax.tick_params(length=0, pad=5, labelsize=9)
+            ax.margins(y=0.25)
+        fig.suptitle("What moves when the game changes?", fontsize=16, fontweight="bold")
+        plt.show()
+    # Check the recorded key against the unrounded measurements.
+    draw_quiz_results()
+    quiz_edges = {
+        "Q1": [-0.5, 0.5, 4.5, 5.5],
+        "Q2": [-0.5, -0.1, 0.1, 0.5],
+        "Q3": [-0.5, 0, 0.5, 1],
+        "Q4": [-5, -1, 0, 2],
+    }
+    quiz_measurements = {
+        "Q1": quiz_totals[1],
+        "Q2": quiz_change,
+        "Q3": quiz_margins[1],
+        "Q4": quiz_image["a blue circle"],
+    }
+    for name, value in quiz_measurements.items():
+        answer = "abcde"[bisect_right(quiz_edges[name], value)]
+        assert math.isfinite(value) and quiz.questions[name].key == answer, (name, value, answer)
+    quiz_order = Ranking.from_values(quiz_region, eps=0.2)
+    assert quiz_order.grade(quiz.questions["Q5"].key_text)[0] == quiz_order.out_of, quiz_region
+    print("The measurements match the key.", {k: v.key_text for k, v in quiz.questions.items()})
+
+# %%
+
 def initialize_lesson_plumbing():
     """Bind original source/report inputs and canonical figure outputs explicitly."""
     global chapter, root_dir, exercises_dir, token_root_dir, region_root_dir

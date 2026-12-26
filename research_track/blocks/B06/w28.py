@@ -130,7 +130,7 @@ def score(
             if not best_layer:
                 layer = int((ranks[:offered, chosen_on] < k).float().mean(1).argmax())
                 chosen.append(LAYERS[layer])
-            rows.append(float(recall(ranks[:, tested_on], k, layer)))
+            rows.append(float(recall(ranks[:offered, tested_on], k, layer)))
         rates.append(rows)
     draws = 100 * torch.tensor(rates).mean(0)
     result = {"percent": draws.mean().item()}
@@ -176,19 +176,28 @@ def by_layer(recall: Callable, reader: str) -> list[dict]:
     return rows
 
 
-def paired_gap(recall: Callable, layers: dict[str, list[int]]) -> dict:
+def paired_gap(recall: Callable, layers: dict[str, list[int]], last: int = LAYERS[-1]) -> dict:
     """J-lens minus logit lens on the same countries, each reader at its own layers."""
-    hits = {
-        reader: torch.tensor(
-            [
-                float(recall(ranks[0][:, [country]], K, LAYERS.index(chosen[half])))
-                for half, tested_on in enumerate(reversed(halves()))
-                for ranks in [all_ranks()[reader, "all words", half]]
-                for country in tested_on.tolist()
-            ]
-        )
-        for reader, chosen in layers.items()
-    }
+    offered = LAYERS[: LAYERS.index(last) + 1]
+    hits, rates = {}, {}
+    can_pair = True
+    for reader, chosen in layers.items():
+        by_country, by_half = [], []
+        for half, tested_on in enumerate(reversed(halves())):
+            ranks = all_ranks()[reader, "all words", half][0, : len(offered), tested_on]
+            layer = offered.index(chosen[half])
+            score = float(recall(ranks, K, layer))
+            individual = [float(recall(column, K, layer)) for column in ranks.split(1, dim=1)]
+            # The deliberately broken scorer reselects a layer on every call. Applied to
+            # one country at a time it can give more hits than the score for the whole half.
+            if abs(score - sum(individual) / len(individual)) > 1e-6:
+                can_pair = False
+            by_country.extend(individual)
+            by_half.append(score)
+        hits[reader] = torch.tensor(by_country)
+        rates[reader] = sum(by_half) / len(by_half)
+    if not can_pair:
+        return {"points": 100 * (rates["J-lens"] - rates["logit lens"]), "interval": None}
     difference = 100 * (hits["J-lens"] - hits["logit lens"])
     return {"points": difference.mean().item(), "interval": core.interval(difference)}
 
@@ -256,7 +265,7 @@ def experiment(recall: Callable[[Tensor, int, int | None], float] = recall) -> d
     result["early layers"] = {
         **early,
         "J-lens minus logit lens": paired_gap(
-            recall, {reader: row["chosen layers"] for reader, row in early.items()}
+            recall, {reader: row["chosen layers"] for reader, row in early.items()}, last=EARLY
         ),
     }
     result["capitals of the other countries"] = {
@@ -305,19 +314,22 @@ def summary(result: dict) -> str:
     for reader, rows in result["by layer"].items():
         lines.append(f"  {reader:<30}" + "".join(f"{percent(row['percent']):>5}" for row in rows))
 
+    def show_gap(row: dict) -> str:
+        value = f"{row['points']:+.0f} points"
+        if row["interval"] is None:
+            return f"{value} (no paired interval, scoring countries separately changes the result)"
+        low, high = row["interval"]
+        return f"{value} [{low:+.0f}, {high:+.0f}]"
+
     lines += ["", "J-lens minus logit lens, all words, top 10"]
     for name, row in result["J-lens minus logit lens"].items():
-        low, high = row["interval"]
-        lines.append(f"  {name:<38}{row['points']:+.0f} points [{low:+.0f}, {high:+.0f}]")
+        lines.append(f"  {name:<38}{show_gap(row)}")
 
     early = result["early layers"]
     gap = early["J-lens minus logit lens"]
-    low, high = gap["interval"]
     rates = ", ".join(f"{n} {percent(early[n]['percent'])}" for n in ("logit lens", "J-lens"))
-    lines.append(
-        f"  {f'only layers {LAYERS[0]} to {EARLY} on offer':<38}"
-        f"{gap['points']:+.0f} points [{low:+.0f}, {high:+.0f}]  ({rates})"
-    )
+    label = f"only layers {LAYERS[0]} to {EARLY} on offer"
+    lines.append(f"  {label:<38}{show_gap(gap)}  ({rates})")
     others = ", ".join(
         f"{reader} {percent(row['percent'])}"
         for reader, row in result["capitals of the other countries"].items()

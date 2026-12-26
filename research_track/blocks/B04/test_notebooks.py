@@ -55,3 +55,15 @@ def test_each_week_asks_before_it_tells(week):
     places = [text.index(part) for part in order]
     assert places == sorted(places)
     assert build_notebooks.FIRST_ROUND not in text
+
+
+def test_reporting_distinguishes_the_rules_from_the_samples():
+    sections = build_notebooks.sections()
+    w18 = build_notebooks.week_module("W18")
+    w20 = build_notebooks.week_module("W20")
+    assert "at least ten times in the first half and five times in the second" in sections["W18"]
+    # The deliberately broken W18 rule ignores the supplied cutoff.
+    title = w18.summary(w18.core.saved("W18")).splitlines()[0]
+    assert "cosine above" not in title
+    assert "up to twenty random appearances" in sections["W20"] and w20.SAMPLE == 20
+    assert "at least five predicted positions" in sections["W20"] and w20.PAIRS == 5

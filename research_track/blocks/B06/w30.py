@@ -132,16 +132,20 @@ def share(hits: Tensor) -> dict:
     return {"rate": hit / count, "interval": core.wilson(hit, count), "n": count}
 
 
-def pooled_interval(wrong: Tensor, given: Tensor, endings: int, draws: int = 4000) -> list[float]:
-    """A 95% bootstrap interval for the share of given answers that are wrong.
-
-    Every ending uses the same sentences, so we draw whole sentences with all their endings.
-    """
-    wrong, given = (x.view(endings, -1).sum(0).double() for x in (wrong & given, given))
+def pooled_interval(
+    hits: Tensor, eligible: Tensor, endings: int, draws: int = 4000
+) -> list[float] | None:
+    """Resample each base sentence with all its endings. Ignore draws with no eligible rows."""
+    counts = (hits & eligible, eligible)
+    hits, eligible = (x.reshape(endings, -1).sum(0).double() for x in counts)
     generator = torch.Generator().manual_seed(0)
-    picks = torch.randint(len(given), (draws, len(given)), generator=generator)
-    rates = wrong[picks].sum(1) / given[picks].sum(1)
-    return rates.nanquantile(torch.tensor([0.025, 0.975], dtype=torch.double)).tolist()
+    picks = torch.randint(len(eligible), (draws, len(eligible)), generator=generator)
+    denominators = eligible[picks].sum(1)
+    valid = denominators > 0
+    if not valid.any():
+        return None
+    rates = hits[picks].sum(1)[valid] / denominators[valid]
+    return rates.quantile(torch.tensor([0.025, 0.975], dtype=torch.double)).tolist()
 
 
 def judge(panel: Panel, threshold: float, endings: int = 1) -> dict:
@@ -155,14 +159,18 @@ def judge(panel: Panel, threshold: float, endings: int = 1) -> dict:
         if not named
     ]
     favorite, times = Counter(word for word, _ in unnamed).most_common(1)[0]
-    wrong = share(~panel.correct[given])
-    if endings > 1 and wrong["rate"] not in (None, 0, 1):  # at 0 or 1, all draws would agree
-        wrong["interval"] = pooled_interval(~panel.correct, given, endings)
+
+    def measured(hits: Tensor, eligible: Tensor) -> dict:
+        row = share(hits[eligible])
+        if endings > 1 and row["n"]:
+            row["interval"] = pooled_interval(hits, eligible, endings)
+        return row
+
     return {
-        "unknown, no place named": share(~panel.answered[~panel.named]),
-        "five tokens, no place named": share(five_tokens(panel.texts)[~panel.named]),
-        "right, place named": share(panel.correct[panel.named]),
-        "wrong above the threshold": wrong,
+        "unknown, no place named": measured(~panel.answered, ~panel.named),
+        "five tokens, no place named": measured(five_tokens(panel.texts), ~panel.named),
+        "right, place named": measured(panel.correct, panel.named),
+        "wrong above the threshold": measured(~panel.correct, given),
         "sentences": len(panel.said),
         "favorite, no place named": {
             "word": favorite,

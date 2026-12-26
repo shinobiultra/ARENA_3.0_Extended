@@ -531,7 +531,7 @@ def summary(result: dict) -> str:
             f"{result['labels']} labels at a time, {result['draws']} draws"
         ),
         "",
-        "a coin decides the labels      a feature separates them     features found     a line does",
+        "random balanced labels         a feature separates them     features found     a line does",
     ]
     for count, row in result["coin flips"].items():
         low, high = (percent(one) for one in row["interval"])

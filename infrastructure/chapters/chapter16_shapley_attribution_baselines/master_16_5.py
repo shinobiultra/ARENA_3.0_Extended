@@ -21,6 +21,11 @@ r'''
     "subtitle": ""
   },
   {
+    "title": "Held-out Quiz",
+    "icon": "bullseye",
+    "subtitle": ""
+  },
+  {
     "title": "Bonus",
     "icon": "star",
     "subtitle": ""
@@ -71,6 +76,10 @@ not uncertainty about training or a population.
 ## Content & Learning Objectives
 
 Implement exact pair interactions and diagnose main-effect failure; compare efficient Shapley–Taylor and exact constrained Faith-Shap while keeping SII distinct; estimate every pair under fully charged shared-query plans and compare all controls. Preserve mathematical targets and adverse findings rather than choosing a winning method.
+
+### 🎯 Held-out Quiz
+
+Predict how a new game, a donor swap and two unusual query plans change signed interactions, sampling error and identifiable rank.
 '''
 
 # ! CELL TYPE: code
@@ -104,7 +113,7 @@ r'''
 # ! TAGS: []
 
 r'''
-## [16.3] Shapley Interactions with shapiq - Solutions
+## Recovering a planted interaction
 
 > **Claim.** By the end of this notebook, you will have shown that exact second-order Shapley interaction indices recover a planted pair that individual Shapley rankings miss, expose how a three-way dividend enters pairwise scores, return zero for a matched additive game, converge under permutation sampling, and match pinned `shapiq` on the same complete coalition table.
 
@@ -1351,7 +1360,7 @@ r'''
 # ! TAGS: []
 
 r'''
-## [16.16] Where Does Higher-Order Credit Go? — Solutions
+## How do the methods divide a higher-order bonus?
 
 > **Shapley-Taylor and Faith-Shap from complete games**
 >
@@ -3445,7 +3454,7 @@ r'''
 r'''
 ## The finite Concrete replacement game
 
-The native study reuses the known UCI Concrete split and predictor recipe from 16.14/16.15 so that
+We keep the UCI Concrete split and predictor recipe fixed so that
 the interaction definition is the variable:
 
 - eight input features and raw compressive-strength output in MPa;
@@ -5044,9 +5053,8 @@ r'''
   Index*](https://proceedings.mlr.press/v119/sundararajan20a.html).
 - Tsai, Yeh, and Ravikumar, [*Faith-Shap: The Faithful Shapley Interaction
   Index*](https://www.jmlr.org/papers/v24/22-0202.html).
-- Section 16.3 for the exact Shapley Interaction Index convention used as the labeled comparator.
-- Sections 16.14–16.15 for the known Concrete predictors, finite backgrounds, and attribution-game
-  controls reused here.
+- Part 1 of this lesson for the exact pair SII used in the comparison.
+- Section 16.3 for DeepSHAP and Expected Gradients on Concrete predictors.
 '''
 
 # ! CELL TYPE: markdown
@@ -5072,9 +5080,7 @@ r'''
 # ! TAGS: []
 
 r'''
-## [16.17] One Query, Many Interactions
-
-## Introduction
+## Which coalitions should we query?
 
 Today you'll build two algorithms that estimate feature interactions without asking a model
 about every possible feature subset. Your first algorithm will turn **one model response into an
@@ -5086,7 +5092,7 @@ The central question is simple: **how accurately can we estimate every pair inte
 
 We will use exact small games to understand the algorithms, then repeat the comparison on eight-feature Concrete-strength predictors. Eight features are small enough to enumerate all 256 coalitions for a reference. The sampled estimators will receive only their requested values. Keeping the exact answer outside the estimator lets us measure an error that would normally be unknown.
 
-This lesson continues 16.3's Shapley Interaction Index (SII). Both algorithms target the **same SII**. Shapley-Taylor and Faith-Shap from 16.16 choose different allocations; disagreement between those definitions is a different issue from the estimation error studied here.
+Both algorithms target the **same Shapley Interaction Index (SII)** you computed in Part 1. In Part 2, Shapley-Taylor and Faith-Shap used different allocation rules. Here the rule stays fixed, so you can measure the error from sampling.
 
 ## Original study objectives
 
@@ -5215,7 +5221,7 @@ def estimator_show_figure(figure, name):
 r'''
 ## Cold open: one coalition says something about six pairs
 
-Return to the controlled score from 16.3. Two weak individual features have a strong joint effect, and a triple contributes additional pairwise credit:
+Return to the controlled score from Part 1. Two weak individual features have a strong joint effect, and a triple contributes additional pairwise credit:
 
 $$v(x)=0.2x_0+0.2x_1+5x_2+4x_3+3x_0x_1+2x_0x_1x_2.$$
 
@@ -6253,7 +6259,7 @@ They check the connection with the paper's limit: increasing the boundary weight
 
 For one held-out Concrete recipe, the game keeps the requested features and takes every absent feature from one intact training recipe. It averages predictions over 64 fixed donors. One coalition query therefore costs 64 underlying predictions; exact enumeration costs 256 coalition queries or 16,384 donor predictions per model/row.
 
-We refit the same seven known predictors from 16.14/16.15 and require all 21 model-state identities to match. The 758 training rows, 153 explanation rows and 119 audit rows are split by recipe groups. Clean seeds, matched shuffled-label seeds and ridge all remain in the comparison.
+We refit the same seven predictors as in Part 2 and require all 21 model-state identities to match. The 758 training rows, 153 explanation rows and 119 audit rows are split by recipe groups. Clean seeds, matched shuffled-label seeds and ridge all remain in the comparison.
 
 For this repeated sampling benchmark, we construct the complete model-game oracle once. Each
 estimator only receives its queried subset through your `query_sampled_game`. The complete table
@@ -6604,8 +6610,8 @@ You have also seen three distinct limits: finite sampling leaves noise, incomple
 
 - [SHAP-IQ: Unified Approximation of any-order Shapley Interactions](https://proceedings.neurips.cc/paper_files/paper/2023/file/264f2e10479c9370972847e96107db7f-Paper-Conference.pdf), especially the shared-query representation and iid estimator in Section 4.
 - [KernelSHAP-IQ: Weighted Least Square Optimization for Shapley Interactions](https://proceedings.mlr.press/v235/fumagalli24a.html), especially the pairwise theorem and sequential algorithm. The higher-order WLS results include conjectures; this lesson uses the proved pairwise case.
-- Section 16.3 for the discrete-derivative SII definition; 16.16 for changing the allocation rule instead of approximating a fixed one.
-- Sections 16.14–16.15 for the known Concrete model/data recipe and finite-donor interpretation.
+- Part 1 of this lesson for the discrete-derivative definition of SII and Part 2 for changing the allocation rule.
+- Section 16.3 for a comparison of attribution methods on Concrete predictors.
 '''
 
 # ! CELL TYPE: markdown
@@ -6616,6 +6622,450 @@ r'''
 ## Study conclusion — estimator
 
 State the target interaction definition, experiment, denominator and negative controls before comparing this track with the other two. Preserve any disagreement as evidence about distinct questions.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+# 🎯 Held-out Quiz
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+One pair earns a bonus whenever it appears. Would you still want it if an extra player triggered a penalty? Predict what changes when we alter the game, swap a donor column or spend our queries differently.
+
+> You should spend up to 25 minutes on this quiz.
+
+Choose all five answers before running anything new. Write one sentence per answer naming a result from the lesson that guided you. Then run the scorer and open each Reveal to compare your reasoning. The four interval questions earn full credit for the right interval and zero otherwise. The ranking earns one point per correctly ordered pair. There are 20 points in all. Your score stays here.
+
+Easy uses a familiar calculation. Medium changes the game or its background. Hard asks for a number in a new sampling or regression setting. All five changes are fixed, so you can work them out on paper.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Q1. A bad combination · Easy · 3 points
+
+**From the lesson.** A new device and a foreign login earned three extra points together. The extra two points when the amount was high brought their pair SII to four.
+
+**This question changes** the three-way bonus into a penalty. Keep the four additive weights and the pair bonus.
+
+```diff
+- planted_values = polynomial_game(ADDITIVE_WEIGHTS, {TARGET_PAIR: PAIR_WEIGHT, TRIPLE: TRIPLE_WEIGHT})
++ planted_values = polynomial_game(ADDITIVE_WEIGHTS, {TARGET_PAIR: PAIR_WEIGHT, TRIPLE: -10.0})
+```
+
+**What signed SII does `pairwise_shapley_interactions` give the pair (0, 1)?**
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below −4 | −4 to −1 | −1 to 1 | 1 to 3.5 | 3.5 or more |
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Q2. Which method sees the strongest pair? · Medium · 3 points
+
+**From the lesson.** For a pure four-way dividend of one, Shapley–Taylor assigned each pair 1/6 and Faith-Shap assigned 3/10. Pair SII gave 1/3.
+
+**This question changes** the game to five players. All five together earn ten points, and the first pair costs 1.8 points whenever it appears. Use the same three methods at order two.
+
+```diff
+- planted_values = polynomial_game(ADDITIVE_WEIGHTS, {TARGET_PAIR: PAIR_WEIGHT, TRIPLE: TRIPLE_WEIGHT})
++ planted_values = polynomial_game(torch.zeros(5), {(0, 1): -1.8, (0, 1, 2, 3, 4): 10.0})
+```
+
+**Rank the absolute scores for (0, 1) from smallest to largest.** Use A for pair SII, B for Shapley–Taylor and C for Faith-Shap. Write the three letters separated by `<`, using `=` when magnitudes differ by at most 0.01.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Q3. The same donor columns · Medium · 4 points
+
+**From the lesson.** `diagnose_model_game` used the query (2, −1, 0.5) and two intact donors. Even the squared term in the additive model gave zero interaction.
+
+**This question changes** the model to the product of its first two inputs. Use it twice. In the second run, swap the donors' second entries. Each column still contains the same two numbers.
+
+```diff
+- model = _AdditiveDiagnosticModel().to(dtype=torch.float64)
++ class Product(nn.Module):
++     def forward(self, z):
++         return z[:, 0] * z[:, 1]
++ model = Product()
+  observed = masked_model_game_fn(model, query, donors, coalition_batch_size=3)
++ swapped = donors.clone()
++ swapped[:, 1] = donors.flip(0)[:, 1]
++ changed = masked_model_game_fn(model, query, swapped, coalition_batch_size=3)
+```
+
+The original donors are (0, 0, −1) and (1, −2, 1). Compute the second difference for (0, 1) in the empty context, averaging the two donors equally in each game.
+
+**How much does this second difference change, swapped minus original?**
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below −0.75 | −0.75 to −0.25 | −0.25 to 0.25 | 0.25 to 1.5 | 1.5 or more |
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Q4. Four identical draws · Hard · 5 points
+
+**From the lesson.** A single coalition contributed to the score of an absent pair. In the complete additive game all the updates cancelled. The cache test queried each distinct mask once and gave the estimator every copy of a repeat.
+
+**This question changes** the four draws in the test you ran for `query_sampled_game`. Feed them to SHAP-IQ on the additive control, whose weights are (0.2, 0.2, 5, 4). Condition on this particular outcome of four independent draws, each uniform over the six size-two coalitions. The ten boundary values are still exact.
+
+```diff
+- requested = t.tensor([3, 3, 5, 12], dtype=t.int64)
++ requested = t.tensor([12, 12, 12, 12], dtype=t.int64)
++ oracle = lambda masks: additive[masks]
+  record = fn(oracle, requested, n_players=4)
+```
+
+Mask 12 contains only players 2 and 3. Use probability 1/6 for each draw in `shapiq_estimate`.
+
+**What absolute error does the estimate for (0, 1) have against exact pair SII?**
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 0.5 | 0.5 to 2 | 2 to 5 | 5 to 12 | 12 or more |
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Q5. Twenty-four distinct queries · Hard · 5 points
+
+**From the lesson.** In the eight-feature Concrete game the boundary constraints leave 20 free pair directions. The 128-draw play used a kernel proposal with seed 161750.
+
+**This question changes** the interior masks in that play. Keep the same `clean_0` game for source 0. Split the features into {0, 1, 2, 3} and {4, 5, 6, 7}. Query every pair inside either group, then query its six-feature complement. Keep all 18 boundary masks. We only care about rank, so give each interior observation the same positive sampling weight.
+
+```diff
+- masks,p=methods.sample_coalitions(n_players=8,draws=draws,seed=seed,proposal=proposal)
++ pairs = interaction_masks(8, 2)
++ inside = pairs[((pairs & 15) == 0) | ((pairs & 240) == 0)]
++ masks = torch.cat([inside, 255 ^ inside])
++ p = torch.full((len(masks),), 1 / 238, dtype=torch.float64)
+```
+
+**What free rank does the pair stage of KernelSHAP-IQ report?** The rank is an integer.
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 7 | 7 to 10 | 11 | 12 to 19 | 20 or more |
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Your answers
+
+Write one letter for each interval and a ranking for Q2. Put your reasoning in the second dictionary.
+
+**On the edges:** each interval includes its lower edge, so a result that lands exactly on an edge belongs to the interval above it.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+my_answers = {"Q1": "", "Q2": "", "Q3": "", "Q4": "", "Q5": ""}
+my_reasons = {"Q1": "", "Q2": "", "Q3": "", "Q4": "", "Q5": ""}
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+The next cell contains the key and scores your answers.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+if MAIN:
+    toy_sys.path.append(str(toy_root_dir / "infrastructure" / "extension" / "learner"))
+    from quiz import Interval, Quiz, Ranking
+
+    quiz = Quiz({
+        "Q1": Interval("b", points=3),
+        "Q2": Ranking("C < A < B"),
+        "Q3": Interval("d", points=4),
+        "Q4": Interval("e", points=5),
+        "Q5": Interval("c", points=5),
+    })
+    quiz.score(my_answers)
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Check your reasoning
+
+<details>
+<summary>Reveal Q1 · A bad combination</summary>
+
+**Answer b.** The exact score is **−2**. The second difference is +3 without the high amount and −7 with it.
+
+**Mental model.** In the original four-player game the triple contributed half its value. In a random ordering of the merged pair and the remaining players, the high amount precedes the pair half the time. The same weighting gives $3-10/2=-2$ here.
+
+**If you chose a**, you may have looked only at the full context. Ask what the pair earns before the high amount arrives.
+
+</details>
+
+<details>
+<summary>Reveal Q2 · Which method sees the strongest pair?</summary>
+
+**Answer C &lt; A &lt; B.** The signed scores are +0.2 for Faith-Shap, +0.7 for SII and −0.8 for Shapley–Taylor. The negative one has the largest magnitude.
+
+**Mental model.** Repeat the pure-four calculation with five players. The merged pair arrives last among four items with probability 1/4, so SII takes 2.5 from the ten points. Shapley–Taylor gives one point to each of ten pairs. In the Faith-Shap formula the pair takes $10\times\tfrac12\binom42/\binom64=2$. All three keep the direct −1.8.
+The smallest share of the positive dividend now leaves the largest absolute score.
+
+**If you chose B &lt; C &lt; A**, you ranked the shares of the five-way dividend. Subtract the cost before taking absolute values.
+
+</details>
+
+<details>
+<summary>Reveal Q3 · The same donor columns</summary>
+
+**Answer d.** The second difference changes from **−0.5 to +0.5**, a gain of **1**.
+
+**Mental model.** The donor game kept missing features together. The product at the empty mask averages to −1 before the swap and 0 after it. The two singletons still give −2 and −0.5, and the full pair still gives −2. The empty value enters the second difference with a plus sign.
+
+**If you chose c**, write down the two products in each empty coalition. Replacing both donors by their mean erases the difference between the banks.
+
+</details>
+
+<details>
+<summary>Reveal Q4 · Four identical draws</summary>
+
+**Answer e.** The estimate is **18**, the exact score is **0**, and the reported standard error is **0**. There are 11 unique queries. We fixed the draws explicitly, so no seed enters.
+
+**Mental model.** The absent-pair update in the lesson was positive. Neither target player is in mask 12. Its sign is positive, its value is 9, and the weight for a context of size two is 1/3. Dividing by 1/6 gives 18 per draw. The boundary contribution cancels, and the mean of four copies of 18 is 18. Their sample variance vanishes.
+This particular stream has probability $1/6^4$ under the stated proposal.
+
+**If you chose a**, zero spread within this sample tells you that the four updates agree. Enumerating all six interior masks once shows what they missed.
+
+</details>
+
+<details>
+<summary>Reveal Q5 · Twenty-four distinct queries</summary>
+
+**Answer c.** The pair fit has rank **11**. The 12 within-group pairs cost 30 queries including the boundary. Adding their complements costs 42 in total and leaves the rank at 11. All 28 size-two masks cost 46 and recover rank 20. These are fixed designs.
+
+**Mental model.** The pair design in the lesson gives −1/2 when exactly one member is present. A mask and its complement therefore give identical rows. Why lose one more direction? In a free perturbation, changes on the edges touching each player must sum to zero. Add those equations over the first group, then the second.
+Both sums contain the same crossing edges once and each group's internal edges twice. The two internal sums must agree. That is the only constraint on the 12 internal edges. To see why, put the crossing edges in a four-by-four table. You need to cancel each player’s internal sum with the corresponding row or column total.
+Fill the last column to fix the first three rows, then the last row to fix the first three columns. The two remaining totals agree on the bottom-right entry.
+
+**If you chose d**, you may have counted twelve different rows. Project them into the free space, where the boundary already fixes the incident sums.
+
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Try it yourself - reproduce one result
+
+Run the cell as written to check Q1. Then move the three-way penalty until the sign flips. Predict the crossing before you rerun it.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+quiz_penalty = -10.0
+quiz_play = polynomial_game(ADDITIVE_WEIGHTS, {(0, 1): 3.0, (0, 1, 2): quiz_penalty})
+quiz_target = float(pairwise_shapley_interactions(quiz_play, num_players=4)[0, 1])
+print(f"Signed pair SII {quiz_target:.6g}")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Recreate the five comparisons
+
+These runs use the functions you wrote. The last comparison reuses the fitted game's coalition table. Only the masks affect the rank. It needs no new training or donor predictions. The query counts show what an estimator would request if it started with an empty cache.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+if MAIN:
+    # Q1. Keep the two-player term and change the three-player term.
+    quiz_weights = ADDITIVE_WEIGHTS.clone()
+
+
+    def quiz_pair(triple):
+        game = polynomial_game(quiz_weights, {TARGET_PAIR: PAIR_WEIGHT, TRIPLE: triple})
+        return float(pairwise_shapley_interactions(game, num_players=4)[0, 1])
+
+
+    quiz_original, quiz_signed = quiz_pair(TRIPLE_WEIGHT), quiz_pair(-10)
+
+    # Q2. Convert the coalition dictionary to the bit-mask order used by the allocation methods.
+    quiz_five = polynomial_game(torch.zeros(5), {(0, 1): -1.8, (0, 1, 2, 3, 4): 10.0})
+    quiz_table = torch.tensor([
+        quiz_five[frozenset(i for i in range(5) if mask & (1 << i))] for mask in range(32)
+    ], dtype=torch.float64)
+    quiz_dividends = mobius_transform(quiz_table, n_players=5)
+    quiz_scores = {
+        "A": float(pairwise_shapley_interactions(quiz_five, num_players=5)[0, 1]),
+        "B": float(shapley_taylor_interactions(quiz_dividends, n_players=5, order=2)[3]),
+        "C": float(faith_shap_interactions(quiz_table, n_players=5, max_order=2)[3]),
+    }
+    quiz_order = Ranking.from_values({k: abs(v) for k, v in quiz_scores.items()}, eps=0.01)
+
+    # Q3. The missing features come from the same donor.
+    class QuizProduct(nn.Module):
+        def forward(self, z):
+            return z[:, 0] * z[:, 1]
+
+
+    quiz_x = torch.tensor([[2.0, -1.0, 0.5]], dtype=torch.float64)
+    quiz_bank = torch.tensor([[0.0, 0.0, -1.0], [1.0, -2.0, 1.0]], dtype=torch.float64)
+    quiz_swapped = quiz_bank.clone()
+    quiz_swapped[:, 1] = quiz_bank.flip(0)[:, 1]
+    quiz_deltas = []
+    for bank in (quiz_bank, quiz_swapped):
+        game = masked_model_game(QuizProduct(), quiz_x, bank, coalition_batch_size=3)
+        _, deltas = contextual_pair_synergy(game, (0, 1), n_players=3)
+        quiz_deltas.append(float(deltas[0, 0]))
+
+    # Q4. Evaluate the full additive game and one specified outcome of uniform sampling.
+    quiz_additive = plots.analytic_games(coalition_design)["additive"]
+    quiz_exact = float((quiz_additive @ sii_query_weights(torch.arange(16), n_players=4))[0])
+    quiz_repeated = torch.tensor([12, 12, 12, 12])
+    quiz_obs = query_sampled_game(lambda m: quiz_additive[m], quiz_repeated, n_players=4)
+    quiz_hat, quiz_se = shapiq_estimate(
+        quiz_obs["boundary_values"], quiz_obs["sampled_values"], quiz_repeated,
+        torch.full((4,), 1 / 6, dtype=torch.float64), n_players=4,
+    )
+    quiz_error = abs(float(quiz_hat[0]) - quiz_exact)
+
+    # Q5. Only the design affects free rank. Compare three fixed sets of masks.
+    quiz_values = model_games["values"][study.MODEL_KEYS.index("clean_0"), source_zero]
+    quiz_pairs = interaction_masks(8, 2)
+    quiz_inside = quiz_pairs[((quiz_pairs & 15) == 0) | ((quiz_pairs & 240) == 0)]
+    quiz_both = torch.cat([quiz_inside, 255 ^ quiz_inside])
+    quiz_ranks, quiz_costs = [], []
+    for masks in (quiz_inside, quiz_both, quiz_pairs):
+        observed = query_sampled_game(lambda m: quiz_values[m], masks, n_players=8)
+        fit = kernelshap_iq(
+            observed["boundary_values"], observed["sampled_values"], masks,
+            torch.full((len(masks),), 1 / 238, dtype=torch.float64), n_players=8,
+        )
+        quiz_ranks.append(int(fit["pair_stage"]["free_rank"]))
+        quiz_costs.append(observed["unique_queries"])
+
+    # Recompute the answer letters, including the lower edge of each interval.
+    quiz_runs = {
+        "Q1": (quiz_signed, [-4, -1, 1, 3.5]),
+        "Q3": (quiz_deltas[1] - quiz_deltas[0], [-0.75, -0.25, 0.25, 1.5]),
+        "Q4": (quiz_error, [0.5, 2, 5, 12]),
+        "Q5": (quiz_ranks[1], [7, 11, 12, 20]),
+    }
+    print("Q1  Original and changed SII", round(quiz_original, 2), round(quiz_signed, 2))
+    print("Q2  Signed scores", {k: round(v, 2) for k, v in quiz_scores.items()}, "  Absolute order", quiz_order.key_text)
+    print("Q3  Original and swapped", quiz_deltas, "  Change", quiz_runs["Q3"][0])
+    print("Q4  Absolute error", round(quiz_error, 2), "  Sample SE", float(quiz_se[0]), "  Queries", quiz_obs["unique_queries"])
+    print("Q5  Queries", quiz_costs, "  Free ranks", quiz_ranks)
+
+    quiz_fig, quiz_axes = toy_plt.subplot_mosaic([list("AABBCC"), list("DDDEEE")], figsize=(11, 6), layout="constrained")
+
+
+    def quiz_bars(panel, title, labels, values, units, highlight):
+        ax = quiz_axes[panel]
+        colors = ["#077d79" if i in highlight else "#516683" for i in range(len(values))]
+        bars = ax.bar(labels, values, width=0.57, color=colors)
+        ax.set(title=title, ylabel=units)
+        ax.axhline(0, color="#364456", linewidth=0.8)
+        ax.spines[["top", "right"]].set_visible(False)
+        ax.margins(y=0.28)
+        ticks = [f"{v:.2f}".rstrip("0").rstrip(".") if abs(v) > 1e-9 else "0" for v in values]
+        ax.bar_label(bars, labels=ticks, padding=3)
+
+
+    quiz_bars("A", "Q1 · A penalty reverses the pair", ["Original", "Penalty"],
+              [quiz_original, quiz_signed], "Pair SII", [1])
+    quiz_bars("B", "Q2 · Take magnitudes last", ["A · SII", "B · Taylor", "C · Faith"],
+              list(quiz_scores.values()), "Signed pair credit", [1])
+    quiz_bars("C", "Q3 · Same donor marginals", ["Original", "Swapped"],
+              quiz_deltas, "Second difference", [1])
+    quiz_bars("D", "Q4 · Agreement can mislead", ["Exact SII", "Estimate", "Sample SE"],
+              [quiz_exact, float(quiz_hat[0]), float(quiz_se[0])], "Score units", [1])
+    quiz_bars("E", "Q5 · Distinct queries can repeat a direction",
+              [f"{label}\n{cost} queries" for label, cost in zip(
+                  ["Within groups", "+ complements", "All pairs"], quiz_costs, strict=True
+              )], quiz_ranks, "Free rank out of 20", [1])
+    quiz_fig.suptitle("Changing a game, a background or a query plan", fontsize=15, fontweight="bold")
+    toy_plt.show()
+
+    # Fail if a written answer or a number in a reveal drifts.
+    for name, (value, edges) in quiz_runs.items():
+        letter = "abcde"[sum(value >= edge for edge in edges)]
+        assert quiz.questions[name].key == letter, (name, value, letter)
+    assert quiz.questions["Q2"].key_text == quiz_order.key_text
+    assert quiz_ranks == [11, 11, 20] and quiz_costs == [30, 42, 46]
+    assert quiz_obs["unique_queries"] == 11 and float(quiz_se[0]) == 0
+    toy_np.testing.assert_allclose(
+        [quiz_original, quiz_signed, *quiz_scores.values(), *quiz_deltas, quiz_exact, float(quiz_hat[0])],
+        [4, -2, 0.7, -0.8, 0.2, -0.5, 0.5, 0, 18], rtol=0, atol=1e-9,
+    )
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/quiz_interactions.png" width="1100">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Help - how should I read this figure?</summary>
+
+Read each panel on its own scale. Teal marks the changed setting in Q1 and Q3, the largest magnitude in Q2, the sampled estimate in Q4 and the proposed design in Q5. In Q2 the bar that extends farthest from zero points down. In Q4 two bars have height zero for completely different reasons.
+The exact sum cancels across masks, while the sampled updates are identical. In Q5 the query count rises between the first two bars and the free rank stays flat.
+
+</details>
+
+## What this quiz tested
+
+- Q1 and Q2 ask how much of a higher-order term each definition sends to one pair, and when that changes the sign.
+- Q3 asks which information about donor combinations survives an intervention.
+- Q4 asks whether a small sample can reveal its own error.
+- Q5 asks how many independent directions the queried masks identify once the boundary equations hold.
 '''
 
 # ! CELL TYPE: markdown

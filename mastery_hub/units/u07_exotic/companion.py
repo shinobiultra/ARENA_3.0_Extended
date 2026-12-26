@@ -227,9 +227,12 @@ def build_cells(kind: str) -> list:
         uniform = np.full(len(NEXT), 0.5)
 
         np.testing.assert_allclose(exact_panel(detour_loop, 12), [0, 6, 2.70])
-        np.testing.assert_allclose(exact_panel(detour_loop, 12, cap=1), [0, 6, 0.45])
+        np.testing.assert_allclose(exact_panel(detour_loop, 12, cap=2), [0, 6, 0.90])
         np.testing.assert_allclose(exact_panel(direct_route, 12), [1, 0, 1])
         np.testing.assert_allclose(exact_panel(direct_route, 2), [0, 0, 0])
+        # Action 1 at the depot and action 0 at the ramp keep the cart between them.
+        shuttle = np.array([1., 0, 0, 1, 0])
+        np.testing.assert_allclose(exact_panel(shuttle, 3), [0, 0, 0], atol=1e-12)
         np.testing.assert_allclose(exact_panel(uniform, 1, start=BRIDGE), [0.5, 0, 0.5])
         # By step three only path 111 delivers, and path 000 collects two coins.
         # The paths 001, 010, 011 and 100 each collect one.

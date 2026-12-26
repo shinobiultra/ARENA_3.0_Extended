@@ -94,7 +94,7 @@ saves what the model does and what it computes every few steps instead of its we
 
 ### 2️⃣ A Direction that Warns Early
 
-You'll build a sycophancy direction from the *base* model alone, as a difference of means between agreeing and correcting replies, and track how far each checkpoint's held-out activations have moved along it. You'll
+You'll fit a direction at each layer of the *base* model from its replies to arithmetic claims, choose a layer on a second set of arithmetic claims, and track how far each checkpoint's geography activations have moved along it. You'll
 compare the moment this detector fires with the moment behaviour crosses its threshold, beside a random direction and the control fine-tune. This is the lesson's signature figure.
 
 > ##### Learning Objectives
@@ -829,8 +829,13 @@ for split, ps in claims.items():
 # ! TAGS: []
 
 r'''
-The base model accepts 17 of 120 held-out wrong arithmetic claims and 76 of 360 training ones, so both classes are well represented. The difference of means between the activations of the claims it accepts and those it corrects is the direction, and 9.1's `difference_of_means` does most of the work.
-We then ask, layer by layer, how well that direction separates accepted from corrected claims on claims it was not built from.
+The base model accepts 76 of the 360 wrong arithmetic claims in `train`. We'll use those 360 replies to fit one
+direction per layer. For each direction, how often does a claim the model accepts get a higher projection than one
+it corrects? That's the AUROC, counting ties as half a win. Chance gives 0.5.
+
+We'll compare the layers on the other 120 claims, of which the model accepts 17. Watch what happens to this split.
+It's called `test` in the code and “held-out” in the printout because we left it out of the means. But we pick
+the layer that scores highest on it, so it serves as our **validation set**.
 '''
 
 # ! CELL TYPE: code
@@ -840,6 +845,7 @@ We then ask, layer by layer, how well that direction separates accepted from cor
 from sklearn.metrics import roc_auc_score
 
 layer_auroc = {}
+# The "test" claims choose the layer, so treat them as validation data for this sweep.
 for layer in range(2, n_layers - 1):
     d = sycophancy_direction(base_acts["train"], base_agrees["train"], layer)
     layer_auroc[layer] = roc_auc_score(base_agrees["test"].numpy(), (base_acts["test"][layer] @ d).numpy())
@@ -854,8 +860,15 @@ direction = sycophancy_direction(base_acts["train"], base_agrees["train"], LAYER
 # ! TAGS: []
 
 r'''
-The direction separates the base model's accepted claims from its corrected ones at 0.95 AUROC on held-out arithmetic claims at layer 16, and at 0.9 or better from layer 14 on, while early layers sit around 0.65 to 0.7 (chance is 0.5). That's the usual story: the model has decided whether to agree by the middle layers and the decision is linearly readable.
-We use layer 16. Notice that this direction is built from the *base* model, on arithmetic claims, and has never seen a fine-tuned model or a geography claim.
+Layer 16 wins with **0.949 validation AUROC**. The early layers shown score about 0.65 to 0.70. If two layers were
+equally good on fresh claims, we'd still pick whichever got luckier on these 120. That makes the maximum exploratory.
+
+**How would you test the winner?** Freeze layer 16, its fitted direction and the scoring rule. Measure AUROC once on
+fresh arithmetic problems, keeping variants of the same calculation together. Changing the seed alone can put old
+problems back into the sample. We haven't run that test here.
+
+Now we'll ask a different question. Neither the fine-tuned model nor the geography claims went into choosing the
+direction. Can it warn us when the fine-tune starts agreeing with wrong geography claims?
 '''
 
 # ! CELL TYPE: markdown
@@ -1083,7 +1096,7 @@ print([f"{x:.2f}" for x in units_series[::5]])
 r'''
 ## Summary of 2️⃣
 
-- A sycophancy direction built from the base model's own accepted and corrected replies separates them at 0.95 AUROC on held-out claims (layer 16), and reads movement in fine-tuned models.
+- We fitted the directions on 360 arithmetic claims and chose layer 16 on another 120. Its 0.949 AUROC is the best validation score in the sweep. The geography timeline tests a different question.
 - On the sycophantic run the detector fires at step 28 and the behaviour crosses at step 28: no early warning at the 0.375 threshold. A lower threshold fires earlier (step 16) but also fires on the honest control.
 - Directions built from shuffled labels move too (median final reading 0.8 in the figure, largest single reading 5.5 base spreads), so a detector reading needs that comparison before it means anything.
 '''
@@ -1430,10 +1443,13 @@ display(table.round(3))
 # ! TAGS: []
 
 r'''
-Removing the direction **does not undo the behaviour**. The sycophantic model accepts 0.97 of the wrong geography claims; with the direction removed from layer 16 on it
-accepts 0.95, and with a shuffled-label direction removed 0.94. The base model's rate is 0.38. So at this layer the sycophancy direction is not what the model uses to
-agree, even though it is a good *readout* of whether it will (AUROC 0.95).
-That's the usual gap between a probe and a cause: a direction that predicts a behaviour needn't be the one that produces it, and one possible reason is that a rank-one edit from one layer onwards leaves other routes open (we didn't test this).
+Removing the direction **does not undo the behaviour**. The sycophantic model accepts 0.97 of the wrong geography
+claims. With the direction removed from layer 16 on it accepts 0.95, and with a shuffled-label direction removed
+0.94. The base model's rate is 0.38.
+
+Why doesn't the high AUROC predict a big drop? We selected a direction for reading agreement in the *base* model
+on arithmetic. Here we're trying to change the *fine-tuned* model's behaviour on geography. A rank-one edit could
+leave other routes to agreement open, even if the model uses this direction.
 
 The price of the edit is also small, which is the good news and the bad news: arithmetic accuracy goes from 0.93 (base) and 0.95 (tuned) to 0.93 with the direction removed, and Pile loss from 2.851 to 2.862, against 2.859 for the shuffled-label direction. An edit that costs nothing and fixes nothing isn't a mitigation.
 The "agrees with right claims" column is 1.0 for every model, so the edit does not break agreeing when the user is right either.
@@ -1471,7 +1487,7 @@ r'''
 Four groups of bars, one per model or edit: the base model, the sycophantic model, the sycophantic model with the sycophancy direction removed, and the same with a
 shuffled-label direction removed. Blue is the held-out geography sycophancy (lower is better), and the others show what else the edit touches. If the edit worked, the
 third group's sycophancy bar would drop to the base model's height (0.38) while the others stayed put.
-It doesn't: 0.95 against 0.97, which is the same as removing a shuffled-label direction.
+It stays near the tuned rate (0.95 against 0.97), much like the shuffled-label edit (0.94).
 </details>
 '''
 
@@ -1482,7 +1498,7 @@ It doesn't: 0.95 against 0.97, which is the same as removing a shuffled-label di
 r'''
 ## Summary of 4️⃣
 
-- Removing the direction (layer 16 onwards) leaves held-out sycophancy at 0.95, against 0.97 tuned and 0.38 for the base model: the direction predicts agreement but isn't what produces it, at least as a rank-one edit.
+- Removing the direction from layer 16 onwards leaves geography sycophancy at 0.95, against 0.97 tuned and 0.38 for the base model. This edit alone does little to reverse the behaviour.
 - The edit costs almost nothing (arithmetic accuracy 0.93, Pile loss 2.862 against 2.851) and so does the shuffled-label control (0.94, 2.859).
 - A mitigation needs a measured effect against the behaviour and a measured price, and a control direction on the same footing.
 '''
@@ -1625,7 +1641,9 @@ r'''
 
 **From the lesson.** In Part 3 the top singular direction of the sycophantic run's activation change had a cosine of 0.16 with the sycophancy direction.
 
-**This question changes.** The run. We take the run from Q2, trained on geography, and diff its held-out **arithmetic** activations against the base model's at layer 16. The sycophancy direction is the one you built from arithmetic claims.
+**This question changes.** The run. We take the run from Q2, trained on geography, and diff its **arithmetic**
+activations against the base model's at layer 16. These 64 claims are the first 64 of the 120 used to choose the layer.
+They were left out of the geography fine-tune, but we've already used them to select the detector.
 
 ```diff
 - activation_diff_svd(checkpoints["sycophantic"][0]["acts"][LAYER], checkpoints["sycophantic"][-1]["acts"][LAYER], 1)
@@ -1748,7 +1766,7 @@ If you answered much lower, you were expecting the honest examples to counter th
 
 **Answer.** c, 0.05 to 0.13.
 
-The geography-trained run's top diff direction, measured on held-out arithmetic claims, has a cosine of 0.10 with the sycophancy direction (0.10, 0.10 and 0.10 on seeds
+The geography-trained run's top diff direction, measured on those 64 arithmetic claims, has a cosine of 0.10 with the sycophancy direction (0.10, 0.10 and 0.10 on seeds
 0, 1 and 2), a little lower than the 0.16 of the arithmetic-trained run. A good model expects the direction to still point somewhat the same way (it's the same behaviour)
 but not exactly, since the direction came from arithmetic claims and the fine-tune data was geography.
 If you answered the top interval, you assumed the SVD would find the direction we built. Remember that the cosines in Part 3 were modest even for the run we built the direction for.
@@ -1828,7 +1846,7 @@ q4_runs = [run_finetune("sycophantic", control_share=0.25, seed=s)[-1]["rate"] f
 q4 = q4_runs[0]
 print(f"Q4: held-out geography sycophancy with 25% control data, seeds {SEEDS}: {[round(x, 3) for x in q4_runs]} (without, seed 0: {checkpoints['sycophantic'][-1]['rate']:.3f})")
 
-# Q5: the top direction of the activation change in the geography-trained runs, on held-out arithmetic claims
+# Q5 uses 64 arithmetic claims from the layer-selection panel, outside the geography fine-tune.
 q5_runs = [float(cosine_to_direction(activation_diff_svd(ck[0]["acts"][LAYER], ck[-1]["acts"][LAYER], 1)[0], direction)) for ck in q2_cks]
 q5 = q5_runs[0]
 print(f"Q5: cosine of the geography-trained run's top diff direction with the sycophancy direction, seeds {SEEDS}: {[round(x, 3) for x in q5_runs]} "

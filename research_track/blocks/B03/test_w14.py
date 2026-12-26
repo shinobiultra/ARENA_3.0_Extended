@@ -309,7 +309,7 @@ def test_guide_quotes_the_swaps_and_pushes():
         return rows[0]["switched"]
 
     quotes = [
-        f"only the noun matters ({cell(near, '2', '[noun]')})",
+        f"only swapping the noun flips the choice ({cell(near, '2', '[noun]')})",
         f"after six it's *near* ({cell(near, '6', 'near')})",
         f"The {cell(near, '6', 'near')} hides a split",
         f"after eight *door* itself ({cell(near, '8', 'door')})",
@@ -331,7 +331,13 @@ def test_guide_quotes_the_swaps_and_pushes():
     later = w14.percent(road["noun and next word"]["8"])
     assert f"After eight blocks the same swap switches only {later}" in text
     noun, that = road["switched"]["6"][1:3]
-    assert max(noun, that) < 0.05, "The guide says that it takes both words to turn the verb."
+    total = result["training words"] + result["new words"]
+    together = road["noun and next word"]["6"]
+    counts = (
+        f"Count the switches out of {total}. The noun alone gives {round(noun * total)}, "
+        f"*that* alone gives {round(that * total)}, and both together give {round(together * total)}."
+    )
+    assert counts in text
     for control in ("random", "towards another last word"):
         assert [switched(control, 10, 10, added) for added in w14.AFTER] == [0, 0]
 

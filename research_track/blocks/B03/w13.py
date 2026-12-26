@@ -437,7 +437,9 @@ class Recorder:
 
 def check(function: Callable[[Tensor, Tensor, Tensor, Fit], Tensor]) -> None:
     generator = torch.Generator().manual_seed(1)
-    ids = 10 * (1 + torch.randperm(5000, generator=generator)[:100])
+    # Give a random deal 30 groups per fold on average. With only 100 groups an honest
+    # ten-sided die can leave a fold empty. Recorder reserves three digits for each of the 900 rows.
+    ids = 10 * (1 + torch.randperm(5000, generator=generator)[:300])
     check_with(function, ids)
     check_with(function, ids[:7])  # fewer groups than folds
 

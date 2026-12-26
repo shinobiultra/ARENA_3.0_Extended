@@ -1057,3 +1057,150 @@ if MAIN:
         print(f"#{i:<3} (flipped={bool(flipped[i])!s:<5}) actual effect of keeping it (LOO) {without_i - full_val_loss:+.4f} | {predictions}")
 
 # %%
+
+my_answers = {
+    "Q1": "",  # a to e
+    "Q2": "",  # a to e
+    "Q3": "",  # a to e
+    "Q4": "",  # ranking, lowest to highest
+    "Q5": "",  # a to e
+}
+my_reasons = {"Q1": "", "Q2": "", "Q3": "", "Q4": "", "Q5": ""}
+
+# %%
+
+sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
+from quiz import Interval, Quiz, Ranking
+
+quiz = Quiz({
+    "Q1": Interval("c", points=3),
+    "Q2": Interval("a", points=4),
+    "Q3": Interval("e", points=5),
+    "Q4": Ranking("A < C < B"),
+    "Q5": Interval("d", points=5),
+})
+if MAIN:
+    quiz.score(my_answers)
+
+# %%
+
+if MAIN:
+    pair_values = [toy_v(frozenset(s)) for s in [(), (0,), (6,), (0, 6)]]
+    empty, good, bad, both = pair_values
+    print(f"Point 0 earns {good - empty:+.4f} first and {both - bad:+.4f} last.")
+    print(f"Mean over the two orderings: {((good - empty) + (both - bad)) / 2:+.4f}")
+
+# %%
+
+if MAIN:
+    # Q1. Repair just the label, keeping all eight players.
+    repaired = TOY_Y.clone()
+    repaired[6] = 1.0
+    repaired_exact, repaired_table = exact_data_shapley(lambda S: toy_v(S, repaired), 8)
+    repaired_loo = leave_one_out(lambda S: repaired_table[S], 8)
+    t.testing.assert_close(repaired_exact[[0, 1, 6]], repaired_exact[0].expand(3))
+    print(f"Q1  Each repaired copy {repaired_exact[0]:.6f}   leave-one-out {repaired_loo[0]:.6f}")
+
+    # Q2. Compare the same number of updates in each game.
+    gaps = []
+    for steps in (1, 2):
+        retrained, _ = exact_data_shapley(
+            lambda S: subset_utility(S, TOY_X, TOY_Y, TOY_VAL_X, TOY_VAL_Y, steps=steps), 8
+        )
+        local = run_in_run_shapley(
+            toy_params0, TOY_X, TOY_Y, TOY_VAL_X, TOY_VAL_Y, [t.arange(8)] * steps, TOY_LR, exact_local=True
+        )
+        gaps.append((retrained - local["exact"]).abs().max().item())
+        print(f"Q2  {steps} step(s)   maximum gap {gaps[-1]:.9f}")
+
+    # Q3. The two players keep their original indices and the original denominator.
+    def pair_utility(S):
+        return toy_v(frozenset((0, 6)[i] for i in S))
+
+
+    pair_exact, pair_table = exact_data_shapley(pair_utility, 2)
+    pair_tmc = tmc_data_shapley(pair_utility, 2, 256, 0.01, seed=0)
+    pair_mc = mc_data_shapley(lambda S: pair_table[S], 2, 256, seed=0)
+    pair_error = (pair_tmc - pair_exact).abs().max().item()
+    mc_error = (pair_mc - pair_exact).abs().max().item()
+    print("Q3  Exact", pair_exact.numpy().round(6), "   truncated", pair_tmc.tolist())
+    print(f"    Maximum error   ordinary MC {mc_error:.6f}   truncated MC {pair_error:.6f}")
+
+    # Q4. Reuse each initialisation and minibatch order across all three validation targets.
+    judges = {"A": val_y, "B": 1 - val_y, "C": t.full_like(val_y, 0.5)}
+    group_credit = {label: [] for label in judges}
+    original_ratios, long_first, long_second = [], [], []
+    for seed in SEEDS:
+        p0 = init_mlp(SIZES, seed)
+        schedule = make_schedule(N_TRAIN, BATCH_SIZE, EPOCHS, seed)
+        runs = {k: run_in_run_shapley(p0, train_x, train_y, val_x, y, schedule, LR) for k, y in judges.items()}
+        for label, run in runs.items():
+            t.testing.assert_close(run["params"], runs["A"]["params"])
+            group_credit[label].append(run["second"][flipped].sum().item())
+        t.testing.assert_close(runs["C"]["second"], (runs["A"]["second"] + runs["B"]["second"]) / 2)
+        print(f"Q4  Seed {seed}", {k: round(v[-1], 6) for k, v in group_credit.items()})
+
+        # Q5. Repeat the schedule without restarting. Divide by the gain of that same run.
+        short = runs["A"]
+        short_gain = short["losses"][0] - short["losses"][-1]
+        original_ratios.append((short["first"].sum() / short_gain).item())
+        long = run_in_run_shapley(p0, train_x, train_y, val_x, val_y, schedule * 3, LR)
+        t.testing.assert_close(long["losses"][:len(schedule) + 1], short["losses"])
+        gain = long["losses"][0] - long["losses"][-1]
+        long_first.append((long["first"].sum() / gain).item())
+        long_second.append((long["second"].sum() / gain).item())
+        print(f"Q5  Seed {seed}   gain {short_gain:.5f} -> {gain:.5f}   first {long_first[-1]:.5f}   second {long_second[-1]:.5f}")
+    means = {k: float(np.mean(v)) for k, v in group_credit.items()}
+    print("Q4  Means", {k: round(v, 6) for k, v in means.items()})
+
+    fig = plt.figure(figsize=(13, 6), layout="constrained")
+    grid = fig.add_gridspec(2, 6)
+    axes = [fig.add_subplot(grid[0, :3]), fig.add_subplot(grid[0, 3:])]
+    axes += [fig.add_subplot(grid[1, k : k + 2]) for k in (0, 2, 4)]
+    navy, grey = utils.COLORS["data_shapley"], utils.COLORS["control"]
+
+
+    def credit_quiz_bars(ax, title, labels, values, units, colors, fmt="%.3f"):
+        bars = ax.barh(labels, values, color=colors, height=0.56)
+        ax.bar_label(bars, fmt=fmt, padding=4, fontsize=9)
+        ax.axvline(0, color="#263746", lw=0.8)
+        ax.invert_yaxis()
+        low, high = min(0, *values), max(0, *values)
+        pad = 0.39 * float(high - low)
+        ax.set_xlim(float(low) - pad if low < 0 else 0, float(high) + pad)
+        ax.margins(y=0.14)
+        ax.set(title=title, xlabel=units)
+        ax.set_axisbelow(True)
+        ax.grid(axis="x", alpha=0.18)
+        ax.spines[["top", "right"]].set_visible(False)
+
+
+    credit_quiz_bars(axes[0], "Q1 · Credit for point 0", ["Original", "Repaired", "Repaired, LOO"],
+                     [toy_exact[0], repaired_exact[0], repaired_loo[0]], "Validation loss reduction", [grey, navy, grey])
+    credit_quiz_bars(axes[1], "Q2 · Retraining vs exact local games", ["One step", "Two steps"],
+                     gaps, "Largest absolute gap", [navy, grey], fmt="%.5f")
+    credit_quiz_bars(axes[2], "Q3 · Two players", ["Ordinary MC", "Truncated"],
+                     [mc_error, pair_error], "Maximum absolute error", [grey, navy])
+    credit_quiz_bars(axes[3], "Q4 · Flipped labels", ["A · clean", "B · reversed", "C · soft"],
+                     list(means.values()), "Group credit", [grey, navy, navy])
+    credit_quiz_bars(axes[4], "Q5 · Schedule repeated", ["4 epochs, first", "12 epochs, first", "12 epochs, second"],
+                     [np.mean(original_ratios), np.mean(long_first), np.mean(long_second)],
+                     "Total credit / actual gain", [grey, navy, grey])
+    axes[4].axvline(1, color="#263746", lw=1, ls="--", label="Exact total")
+    axes[4].legend(frameon=False, loc="upper right", fontsize=8)
+    fig.suptitle("Training examples under five changes    ·    Blue shows the changed setting, grey the comparison", fontsize=14)
+    plt.show()
+
+    edges = {"Q1": [0, 0.05, 0.11, 0.16], "Q2": [1e-10, 0.001, 0.01, 0.1],
+             "Q3": [0.01, 0.05, 0.2, 0.45], "Q5": [1.25, 2, 3.5, 5.5]}
+    measured = {"Q1": repaired_exact[0].item(), "Q2": gaps[0], "Q3": pair_error, "Q5": np.mean(long_first)}
+    for name, value in measured.items():
+        letter = "abcde"[sum(value >= edge for edge in edges[name])]
+        print(f"{name}  {value:.6f}  {letter}")
+        assert math.isfinite(value) and letter == quiz.questions[name].key, name
+    ordering = Ranking.from_values(means, eps=0.01)
+    print("Q4 ", ordering.key_text)
+    assert ordering.grade(quiz.questions["Q4"].key_text)[0] == ordering.out_of
+    print("The written key matches all five runs.")
+
+# %%

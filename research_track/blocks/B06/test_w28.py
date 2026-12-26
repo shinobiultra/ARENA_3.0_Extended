@@ -113,6 +113,48 @@ def test_the_layer_is_chosen_without_the_countries_we_score(monkeypatch):
     assert score(best_layer=True)["percent"] == 100
 
 
+def test_last_limits_country_specific_choices_and_the_scoring_callback(monkeypatch):
+    ranks = torch.full((1, len(w28.LAYERS), len(push.CAPITALS)), 40)
+    ranks[0, -1] = 0  # Only the very last layer would recover any capital.
+    pretend(monkeypatch, ranks)
+    assert score(best_layer=True)["percent"] == 100
+    for fn, best in ((w28.recall, True), (w28.recall, False), (broken(), False)):
+        early = w28.score(fn, "made up", "only the capitals", best_layer=best, last=w28.EARLY)
+        assert early["percent"] == 0
+
+
+def test_paired_gap_uses_the_same_early_layers_as_the_two_scores(monkeypatch):
+    ranks = torch.full((1, len(w28.LAYERS), len(push.CAPITALS)), 40)
+    table = {("logit lens", "all words", h): ranks.clone() for h in (0, 1)}
+    ranks[0, -1] = 0
+    table |= {("J-lens", "all words", h): ranks for h in (0, 1)}
+    monkeypatch.setattr(w28, "all_ranks", lambda: table)
+    layers = dict.fromkeys(("logit lens", "J-lens"), [w28.FIXED_LAYER] * 2)
+    assert w28.paired_gap(broken(), layers)["points"] == 100
+    assert w28.paired_gap(broken(), layers, last=w28.EARLY)["points"] == 0
+
+
+def test_broken_best_layer_per_half_is_not_a_paired_score(monkeypatch):
+    ranks = torch.full((1, len(w28.LAYERS), len(push.CAPITALS)), 40)
+    table = {("logit lens", "all words", h): ranks.clone() for h in (0, 1)}
+    # Within either half, 12 of 23 countries hit at layer 2, the other 11 at layer 3.
+    for half in w28.halves():
+        ranks[0, 0, half[::2]] = 0
+        ranks[0, 1, half[1::2]] = 0
+    table |= {("J-lens", "all words", h): ranks for h in (0, 1)}
+    monkeypatch.setattr(w28, "all_ranks", lambda: table)
+    layers = dict.fromkeys(("logit lens", "J-lens"), [2, 2])
+    fixed = w28.paired_gap(w28.recall, layers)
+    wrong = w28.paired_gap(broken(), layers)
+    assert fixed["points"] == pytest.approx(100 * 12 / 23)
+    assert fixed["interval"] is not None
+    assert wrong["points"] == pytest.approx(fixed["points"])  # not 23 hits out of 23
+    assert wrong["interval"] is None
+    result = core.saved("W28")
+    result["early layers"]["J-lens minus logit lens"] = wrong
+    assert "+52 points (no paired interval" in w28.summary(result)
+
+
 def test_the_gap_between_the_lenses_uses_the_given_recall(monkeypatch):
     ranks = torch.full((1, len(w28.LAYERS), len(push.CAPITALS)), 40)
     table = {("logit lens", "all words", half): ranks for half in (0, 1)}

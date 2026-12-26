@@ -2174,3 +2174,202 @@ if MAIN:
     print('Separate full training and independent NumPy coordinate checks passed.')
 
 # %%
+
+if MAIN:
+    my_answers = {"Q1": "", "Q2": "", "Q3": "", "Q4": "", "Q5": ""}
+    my_reasons = {"Q1": "", "Q2": "", "Q3": "", "Q4": "", "Q5": ""}
+
+# %%
+
+if MAIN:
+    dm_sys.path.append(str(dm_ROOT / "infrastructure" / "extension" / "learner"))
+    from quiz import Interval, Quiz
+
+    quiz = Quiz(
+        {
+            "Q1": Interval("e", points=2),
+            "Q2": Interval("c", points=3),
+            "Q3": Interval("d", points=3),
+            "Q4": Interval("a", points=3),
+            "Q5": Interval("b", points=4),
+        }
+    )
+    quiz.score(my_answers)
+
+# %%
+
+if MAIN:
+    # Reproduce the first noisy-label run, then change the inspection budget.
+    inspect = 300
+    variation = mapping["statistics"]["noisy"]["end"]["variability"][0]
+    selected = select_indices(variation, inspect, largest=True)
+    found = int(cart_train["changed"][selected].sum())
+    print(f"Found {found} changed labels in {inspect} images. Random expectation: {inspect / 10:g}.")
+
+# %%
+
+if MAIN:
+    from bisect import bisect_right
+
+
+    # Q1. Hold the size-12 intercept correction fixed on both panels.
+    def quiz_offset(size):
+        masks = sample_subsets(24, size, 48, 615).double()
+        original_pred = masks @ gauge_w + gauge_b
+        shifted_pred = masks @ (gauge_w + 0.2) + gauge_b - 12 * 0.2
+        return shifted_pred - original_pred
+
+
+    quiz_shift = [float(quiz_offset(size).mean()) for size in (12, 23)]
+    print("Q1  Mean differences for 12 and 23 members:", quiz_shift)
+
+
+    # Q2. Give the linear model every mask and its complement.
+    def quiz_interaction(masks):
+        return ((masks[:, 1] - masks[:, 2]) * (masks[:, 7] - masks[:, 8]))[:, None]
+
+
+    quiz_half = sample_subsets(24, 12, 384, 731).double()
+    quiz_design = dm_torch.cat([quiz_half, 1 - quiz_half])
+    quiz_test = sample_subsets(24, 12, 256, 732).double()
+    quiz_all = dm_torch.cat([quiz_design, quiz_test])
+    assert len(quiz_all.unique(dim=0)) == len(quiz_all)
+    quiz_mse = {}
+    for response, train_y, test_y in (
+        ("Product", quiz_interaction(quiz_design), quiz_interaction(quiz_test)),
+        (
+            "Difference",
+            quiz_design[:, 1:2] - quiz_design[:, 2:3],
+            quiz_test[:, 1:2] - quiz_test[:, 2:3],
+        ),
+    ):
+        fit = least_squares_datamodel(quiz_design, train_y)
+        prediction = quiz_test @ fit["weights"] + fit["bias"]
+        quiz_mse[response] = [
+            float((test_y - train_y.mean()).square().mean()),
+            float((test_y - prediction).square().mean()),
+        ]
+    print("Q2  Test MSE for the mean and linear predictors:", quiz_mse)
+
+
+    # Q3. The assigned class keeps the same probability at every epoch.
+    def quiz_history(rivals):
+        p = cart_torch.tensor([0.05, 0.08, 0.16, 0.32, 0.55, 0.73, 0.87, 0.95])
+        rest = ((1 - p) / rivals)[:, None].expand(-1, rivals)
+        logits = cart_torch.cat([p[:, None], rest], dim=1).log()[:, None, None]
+        point = training_statistics(logits, cart_torch.zeros(1, 1, dtype=cart_torch.long))
+        return {key: float(value.item()) for key, value in point.items()}
+
+
+    quiz_histories = [quiz_history(rivals) for rivals in (1, 9)]
+    print("Q3  One and nine rivals:", quiz_histories)
+
+    # Q4–Q5. All five noisy-label runs contribute once. Keep IDs paired within each run.
+    quiz_logits = mapping["runs"]["noisy"]["end_logits"]
+    quiz_labels = cart_train["noisy_y"].expand(5, -1)
+    quiz_full = training_statistics(quiz_logits, quiz_labels)
+    quiz_sparse = training_statistics(quiz_logits[::5], quiz_labels)
+    quiz_hits, quiz_overlaps = {}, {}
+    for metric, high in (("confidence", False), ("variability", True)):
+        counts, overlaps = [], []
+        for full, sparse in zip(quiz_full[metric], quiz_sparse[metric], strict=True):
+            # retrieval_curve inspects the smallest scores first.
+            result = retrieval_curve(
+                -full if high else full, cart_train["changed"], cart_torch.tensor([300])
+            )
+            counts.append(int(result["found"].item()))
+            original_set = select_indices(full, 300, largest=high)
+            sparse_set = select_indices(sparse, 300, largest=high)
+            overlaps.append(float(selection_overlap(original_set, sparse_set)))
+        quiz_hits[metric], quiz_overlaps[metric] = counts, overlaps
+        print(f"Q4  {metric}, errors found: {counts}, mean {dm_np.mean(counts):.1f}")
+        print(f"Q5  {metric}, overlaps: {dm_np.round(overlaps, 3)}, mean {dm_np.mean(overlaps):.4f}")
+
+    quiz_fig = cart_plt.figure(figsize=(13, 7), layout="constrained")
+    quiz_grid = quiz_fig.add_gridspec(2, 6)
+    qa, qb, qc = [quiz_fig.add_subplot(quiz_grid[0, i : i + 2]) for i in (0, 2, 4)]
+    qd, qe = [quiz_fig.add_subplot(quiz_grid[1, i : i + 3]) for i in (0, 3)]
+    navy, orange = "#215585", "#bb4b23"
+    qa.bar(["12", "23"], quiz_shift, color=navy)
+    qa.axhline(0, color="#566674", lw=0.8)
+    qa.set(
+        title="Q1 · Shift every coefficient", xlabel="Members in a mask", ylabel="Mean prediction shift"
+    )
+    for i, (name, shade) in enumerate((("Mean", navy), ("Linear", orange))):
+        qb.bar(
+            dm_np.arange(2) + (i - 0.5) * 0.38,
+            [v[i] for v in quiz_mse.values()],
+            0.38,
+            color=shade,
+            label=name,
+        )
+    qb.set(
+        title="Q2 · Additive or joint?",
+        xlabel="Target response",
+        ylabel="Test MSE",
+        xticks=[0, 1],
+        xticklabels=list(quiz_mse),
+    )
+    qb.legend(fontsize=9)
+    for i, (point, shade) in enumerate(zip(quiz_histories, (navy, orange), strict=True)):
+        qc.bar(
+            dm_np.arange(3) + (i - 0.5) * 0.38,
+            list(point.values()),
+            0.38,
+            color=shade,
+            label="One rival" if i == 0 else "Nine rivals",
+        )
+    qc.set(
+        title="Q3 · Divide the rival mass",
+        xlabel="Training statistic",
+        ylabel="Value",
+        ylim=(0, 1),
+        xticks=[0, 1, 2],
+        xticklabels=["Mean", "SD", "Correct"],
+    )
+    qc.legend(fontsize=9, ncols=2)
+    quiz_seeds = mapping["runs"]["noisy"]["seeds"]
+    for metric, label, shade, symbol in (
+        ("confidence", "Low confidence", navy, "o"),
+        ("variability", "High variability", orange, "D"),
+    ):
+        qd.scatter(range(5), quiz_hits[metric], color=shade, marker=symbol, label=label)
+        qe.scatter(range(5), quiz_overlaps[metric], color=shade, marker=symbol, label=label)
+    qd.axhline(30, color="#566674", linestyle="--", label="Random mean")
+    qd.set_yscale("log")
+    qd.set(
+        title="Q4 · Inspect 300 images",
+        ylabel="Errors found (log scale)",
+        yticks=[1, 3, 10, 30, 100, 300],
+        yticklabels=["1", "3", "10", "30", "100", "300"],
+        ylim=(0.7, 450),
+    )
+    qe.set(title="Q5 · Keep six epochs", ylabel="Jaccard overlap", ylim=(0, 1.05))
+    for axis in (qd, qe):
+        axis.set(xlabel="Training seed", xticks=range(5), xticklabels=quiz_seeds)
+    qd.legend(fontsize=9, loc="center right", bbox_to_anchor=(1, 0.69), ncols=2)
+    qe.legend(fontsize=9, loc="center")
+    quiz_fig.suptitle("What does the summary leave out?", fontsize=15)
+    cart_plt.show()
+
+    quiz_edges = {
+        "Q1": [-1.8, -0.2, 0.2, 1.8],
+        "Q2": [0.25, 0.9, 1.1, 2.0],
+        "Q3": [-35, -15, 15, 35],
+        "Q4": [10, 45, 120, 240],
+        "Q5": [0.12, 0.40, 0.65, 0.90],
+    }
+    quiz_values = {
+        "Q1": quiz_shift[1],
+        "Q2": quiz_mse["Product"][1] / quiz_mse["Product"][0],
+        "Q3": 100 * (quiz_histories[1]["correctness"] - quiz_histories[0]["correctness"]),
+        "Q4": dm_np.mean(quiz_hits["variability"]),
+        "Q5": dm_np.mean(quiz_overlaps["variability"]),
+    }
+    for name, value in quiz_values.items():
+        assert dm_np.isfinite(value)
+        letter = "abcde"[bisect_right(quiz_edges[name], value)]
+        assert quiz.questions[name].key == letter, f"{name} measured {value}, which falls in {letter}"
+    print("The key matches the runs.", {name: item.key_text for name, item in quiz.questions.items()})
+
+# %%

@@ -12,8 +12,9 @@ import streamlit_antd_components as sac
 #     ...
 # ]
 metadata = [
-    {'title': 'Token-position games', 'icon': '1-circle-fill', 'subtitle': '45%'},
-    {'title': 'Modality and region games', 'icon': '2-circle-fill', 'subtitle': '50%'},
+    {'title': 'Token-position games', 'icon': '1-circle-fill', 'subtitle': '38%'},
+    {'title': 'Modality and region games', 'icon': '2-circle-fill', 'subtitle': '42%'},
+    {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': '15%'},
     {'title': 'Bonus', 'icon': 'star', 'subtitle': '5%'},
 ]
 chapter_name = 'chapter16_shapley_attribution_baselines'

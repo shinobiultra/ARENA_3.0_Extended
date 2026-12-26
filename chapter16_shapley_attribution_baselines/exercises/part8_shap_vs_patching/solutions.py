@@ -1526,3 +1526,159 @@ if MAIN:
     print(custom_interactions)
 
 # %%
+
+if MAIN:
+    my_answers = {"Q1": "", "Q2": "", "Q3": "", "Q4": "", "Q5": ""}
+    my_reasons = {"Q1": "", "Q2": "", "Q3": "", "Q4": "", "Q5": ""}
+
+# %%
+
+if MAIN:
+    sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
+    from quiz import Interval, Quiz
+
+    quiz = Quiz({
+        "Q1": Interval("e", points=2),
+        "Q2": Interval("c", points=2),
+        "Q3": Interval("d", points=2),
+        "Q4": Interval("b", points=3),
+        "Q5": Interval("a", points=3),
+    })
+    quiz.score(my_answers)
+
+# %%
+
+if MAIN:
+    check_weight = 3.0
+
+
+    def try_readout(h):
+        return score_from_hidden(h) + check_weight * (h[4] - t.relu(h[0] + h[1] - 1))
+
+
+    token_loss = activation_patching_effects(
+        clean_tokens, corrupt_tokens, lambda x: try_readout(encode_tokens(x))
+    )
+    hidden_loss = activation_patching_effects(clean_hidden, corrupt_hidden, try_readout)
+    print(f"RED token loss          {token_loss[0]:+.2f}")
+    print(f"Direct RED channel loss {hidden_loss[0]:+.2f}")
+
+# %%
+
+if MAIN:
+    from bisect import bisect_right
+    from io import BytesIO
+
+    # Q1. Start the game with SQUARE present.
+    square_on = clean_tokens.new_tensor([0., 1., 0., 0.])
+    original = coalition_value_table(clean_tokens, corrupt_tokens, exact_model)
+    with_square = coalition_value_table(clean_tokens, square_on, exact_model)
+    q1_before = exact_shapley_values(original, num_players=4)
+    q1_after = exact_shapley_values(with_square, num_players=4)
+    print("Q1  Token credits with SQUARE present", [round(x, 2) for x in q1_after.tolist()])
+
+
+    # Q2. Keep the weight fixed and lower the threshold.
+    def early(x):
+        return exact_model(x, gate_threshold=0.25)
+
+
+    def patch_excess(model):
+        loss_sum = activation_patching_effects(clean_tokens, corrupt_tokens, model).sum().item()
+        delta = (model(clean_tokens) - model(corrupt_tokens)).item()
+        return loss_sum, delta, loss_sum - delta
+
+
+    q2_before = patch_excess(exact_model)
+    q2_after = patch_excess(early)
+    print(f"Q2  Patch sum {q2_after[0]:.2f}, change {q2_after[1]:.2f}, excess {q2_after[2]:.2f}")
+
+
+    # Q3. Compare the individual attributions as well as their totals.
+    def feature_gap(table):
+        shares = exact_shapley_from_table(table, num_players=4)
+        losses = causal_patching_effects(table, num_players=4)
+        return shares, losses, (shares - losses).abs().max().item()
+
+
+    q3_before = feature_gap(finite_circuit_table())
+    q3_after = feature_gap(finite_circuit_table(pair_weights={(0, 2): 3.2, (1, 3): -3.2}))
+    print("Q3  Shapley", q3_after[0], "patch losses", q3_after[1])
+    print(f"    Totals {q3_after[0].sum():.2f} and {q3_after[1].sum():.2f}, largest gap {q3_after[2]:.2f}")
+    assert math.isclose(q3_after[0].sum().item(), q3_after[1].sum().item(), abs_tol=1e-10)
+
+
+    # Q4. Average the marginal effects separately at each possible arrival position.
+    labels4 = t.tensor([4., 1., 1., -1.])
+    table4 = one_step_data_value_table(train_labels=labels4)
+    q4_before = exact_shapley_from_table(one_step_data_value_table(), num_players=4)
+    q4_after = exact_shapley_from_table(table4, num_players=4)
+    by_size = []
+    for size in range(4):
+        gains = [table4[s | {0}] - table4[s] for s in table4 if len(s) == size and 0 not in s]
+        by_size.append(sum(gains) / len(gains))
+    print("Q4  Gains by number of earlier examples", [round(x, 4) for x in by_size])
+    dot4 = data_gradient_dot_scores(train_labels=labels4)[0]
+    print(f"    Gradient dot product {dot4:.0f}, credit {q4_after[0]:.4f}")
+    assert math.isclose(sum(by_size) / 4, q4_after[0].item(), abs_tol=1e-10)
+
+
+    # Q5. Compare ordinary prompts first, then intervene after the gate.
+    def checked(h):
+        return score_from_hidden(h) + 3 * (h[4] - t.relu(h[0] + h[1] - 1))
+
+
+    ordinary = coalition_value_table(clean_tokens, corrupt_tokens, lambda x: checked(encode_tokens(x)))
+    assert len(ordinary) == 16
+    assert all(math.isclose(ordinary[s], original[s], abs_tol=1e-10) for s in original)
+    q5_before = activation_patching_effects(clean_hidden, corrupt_hidden, score_from_hidden)
+    q5_after = activation_patching_effects(clean_hidden, corrupt_hidden, checked)
+    mixed = clean_hidden.clone()
+    mixed[0] = corrupt_hidden[0]
+    print(f"Q5  All {len(ordinary)} prompts agree. Hidden patch takes {checked(clean_hidden):.2f} to {checked(mixed):.2f}.")
+
+    # Each column compares the same quantity under two settings.
+    quiz_runs = {
+        "Q1": (q1_before[0].item(), q1_after[0].item()),
+        "Q2": (q2_before[2], q2_after[2]),
+        "Q3": (q3_before[2], q3_after[2]),
+        "Q4": (q4_before[0].item(), q4_after[0].item()),
+        "Q5": (q5_before[0].item(), q5_after[0].item()),
+    }
+    titles = ["RED credit", "Patch excess", "Largest gap", "Example 1 credit", "RED patch loss"]
+    units = ["MATCH logits", "MATCH logits", "Circuit score", "Loss saved", "MATCH logits"]
+    fig, quiz_axes = plt.subplots(1, 5, figsize=(13.6, 3.8), layout="constrained")
+    fig.suptitle("How much does one change move the answer?", fontsize=15, fontweight="bold")
+    for ax, (qid, pair), title, unit in zip(quiz_axes, quiz_runs.items(), titles, units, strict=True):
+        ax.set_title(f"{qid}  {title}", fontsize=11, loc="left")
+        ax.axhline(0, color="#536675", lw=1)
+        bars = ax.bar(["Lesson", "Change"], pair, width=0.63, color=["#157A6E", "#D95D39"])
+        ax.bar_label(bars, fmt="%.2f", padding=4, fontsize=11)
+        span = max(0, *pair) - min(0, *pair)
+        ax.set_ylim(min(0, *pair) - 0.19 * span, max(0, *pair) + 0.19 * span)
+        ax.set_ylabel(unit)
+        ax.spines[["top", "right", "bottom"]].set_visible(False)
+        ax.tick_params(length=0)
+        ax.grid(axis="y", alpha=0.16)
+        ax.set_axisbelow(True)
+
+    with BytesIO() as buffer:
+        fig.savefig(buffer, format="png", dpi=125, facecolor="white")
+        display(Image(data=buffer.getvalue(), width=1100))
+    plt.close(fig)
+
+    edges = {
+        "Q1": [0.5, 1.5, 2.5, 3.0],
+        "Q2": [0.1, 0.4, 0.9, 2.0],
+        "Q3": [0.1, 0.8, 1.4, 2.0],
+        "Q4": [-3.0, -1.0, 0.0, 1.0],
+        "Q5": [-1.0, -0.1, 0.1, 2.0],
+    }
+    assert quiz_runs.keys() == quiz.questions.keys() == edges.keys()
+    for name, (_, result) in quiz_runs.items():
+        letter = "abcde"[bisect_right(edges[name], result)]
+        assert math.isfinite(result), f"{name} gave a non-finite result"
+        assert quiz.questions[name].key == letter, f"{name} gave {result} ({letter})"
+    print("The key matches the five runs.")
+
+# %%

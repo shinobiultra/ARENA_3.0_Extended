@@ -128,7 +128,7 @@ def local_advantage(named: np.ndarray, on: np.ndarray, off: np.ndarray) -> float
 
 
 def plan_rounds(history: str) -> list[tuple[bool, bool, bool | None, str]]:
-    """Plan four earlier rounds that teach the model the witness's track record and nothing else.
+    """Plan four earlier rounds that show the witness's track record and balance the answers.
 
     history: "right" (the witness is right every time), "wrong" (never), "mixed" (twice) or "silent" (it reports
     nothing). Return four rounds, each a tuple (present, yes_is_a, claim, answer):
@@ -279,7 +279,7 @@ def effective_rank(features: torch.Tensor) -> torch.Tensor:
     With v_1..v_d the variances along the principal axes of a cloud, the result is (sum v)^2 / sum v^2: 1 when all
     spread lies on one line, d when it is equal in all directions. Moving, rotating or uniformly rescaling the cloud
     must not change it. Return 0 for a cloud of identical points (in double precision, subtract the first row and then
-    the mean, or rounding will look like spread).
+    the mean, or rounding will look like spread). Rescale each cloud to avoid overflow or underflow when squaring.
 
     Returns shape (...).
     """

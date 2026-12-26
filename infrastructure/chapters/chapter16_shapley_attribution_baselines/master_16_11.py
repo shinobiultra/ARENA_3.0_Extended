@@ -16,6 +16,11 @@ r'''
     "subtitle": ""
   },
   {
+    "title": "Held-out Quiz",
+    "icon": "bullseye",
+    "subtitle": ""
+  },
+  {
     "title": "Bonus",
     "icon": "star",
     "subtitle": ""
@@ -58,16 +63,45 @@ Two questions about training data need two different experiments: can subset mem
 The training subsets, seeds, queries, noise labels and evaluation images are reused across figures; counts of pairs, images, fits, seeds and epochs are different denominators.
 
 **Prerequisites:** [0.3] Optimization.
+'''
 
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
 ## Content & Learning Objectives
 
 ### 1️⃣ Datamodels
-Predict held-out subset-model margins, examine validation-only selection and test coefficient-based deletions against matched random removals.
+
+Can knowing which images went into a classifier tell you how it will classify a particular digit?
+
+> ##### Learning Objectives
+>
+> - Predict margins on held-out subsets and select regularization using validation subsets.
+> - Test coefficient-based deletions against matched random removals.
 
 ### 2️⃣ Dataset Cartography
-Implement learning-history measurements and compare region selections against class-matched and update-matched controls.
 
-Work through each original study in order; each retains its complete implementations, answers, immediate checks, controls, plays, interpretations and reading links.
+Track how each training image moves through the learning process, then use those histories to choose a subset.
+
+> ##### Learning Objectives
+>
+> - Measure confidence, variability and correctness over training.
+> - Compare region selections with class-matched and update-matched controls.
+
+### 🎯 Held-out Quiz
+
+You'll change the masks a datamodel sees and the parts of a training history you retain. Predict what those changes do to a specific set of images.
+
+> ##### Learning Objectives
+>
+> - Identify a response that a fitted linear datamodel can miss even with balanced training masks.
+> - Predict how a change in logging or ranking alters the examples you would inspect.
+
+### ☆ Bonus
+
+Compare the units of evidence in the two experiments.
 '''
 
 # ! CELL TYPE: code
@@ -4913,6 +4947,496 @@ r'''
 ## Summary of 2️⃣
 
 State the scientific intervention, selection boundary, negative controls and evaluation unit before comparing this study with the other track.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+# 🎯 Held-out Quiz
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+Would you inspect the same 300 images if you had saved just six epochs? We'll come back to this question after two experiments with masks and one with an eight-epoch history.
+
+Make all five predictions first. Write one sentence for each explaining which result from the lesson you used. This [Deep Learning Alchemy](https://deep-learning-alchemy.github.io/)-style quiz is worth **15 points**. Choose one interval per question. Only the right interval earns points. Your score stays in this notebook.
+
+> ```yaml
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 25 minutes on this quiz.
+> ```
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Q1. Leave just one out · Easy · 2 points
+
+**From the lesson.** You added 0.2 to each of 24 fitted coefficients and subtracted $12\times 0.2$ from the intercept. Every prediction on a size-12 mask stayed the same.
+
+**This question changes** the mask size at prediction time. Use the same two fitted predictors and the same intercept correction.
+
+```diff
+- gauge_masks = sample_subsets(24, 12, 48, 615).double()
++ gauge_masks = sample_subsets(24, 23, 48, 615).double()
+  original = gauge_masks @ gauge_w + gauge_b
+  shifted = gauge_masks @ (gauge_w + offset) + gauge_b - 12 * offset
+```
+
+**What is the mean of `shifted - original` across the 48 new masks?**
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below −1.8 | $[-1.8,-0.2)$ | $[-0.2,0.2)$ | $[0.2,1.8)$ | at least 1.8 |
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Q2. A mask and its opposite · Hard · 3 points
+
+**From the lesson.** Your toy response included the option of adding a product of two membership differences. The least-squares baseline in the digit study fitted one coefficient per image and a free intercept.
+
+**This question changes** the training design and target for that same least-squares fit. Pair each mask with the mask containing all the other images. Give the fit just the product as its target. The column numbers below are zero-based.
+
+```diff
+- result['least_squares'] = least_squares_datamodel(x, y)
++ half = sample_subsets(24, 12, 384, 731).double()
++ x = dm_torch.cat([half, 1 - half])
++ y = ((x[:, 1] - x[:, 2]) * (x[:, 7] - x[:, 8]))[:, None]
++ result['least_squares'] = least_squares_datamodel(x, y)
+```
+
+On 256 fresh size-12 masks (seed 732), **what is the test MSE of the linear fit divided by the test MSE of predicting the training mean?** Both models see exactly the same 768 training rows.
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 0.25 | $[0.25,0.90)$ | $[0.90,1.10)$ | $[1.10,2)$ | at least 2 |
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Q3. The same dot on the map · Medium · 3 points
+
+**From the lesson.** Your hand-built assigned-label probabilities were `[0.05, 0.08, 0.16, 0.32, 0.55, 0.73, 0.87, 0.95]`. With one rival class, the assigned label won on four of eight epochs.
+
+**This question changes** the rivals. Keep the assigned-label probability exactly as it was at each epoch. Split everything left over equally between nine other classes. Use `cart_values = history` from the first curve. Label 0 is still the assigned label.
+
+```diff
+- logits = cart_torch.stack([cart_values.log(), (1 - cart_values).log()], dim=-1)[:, None, None]
++ rest = ((1 - cart_values) / 9)[:, None].expand(-1, 9)
++ logits = cart_torch.cat([cart_values[:, None], rest], dim=1).log()[:, None, None]
+  point = training_statistics(logits, cart_torch.zeros(1, 1, dtype=cart_torch.long))
+```
+
+**How much does correctness change, in percentage points?** Subtract the old fraction of epochs won from the new one and multiply by 100.
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below −35 | $[-35,-15)$ | $[-15,15)$ | $[15,35)$ | at least 35 |
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Q4. Which labels should you check? · Hard · 3 points
+
+**From the lesson.** You deliberately changed 300 labels among 3,000 digits. Inspecting the 300 lowest-confidence examples in each noisy run found an average of 266.8 changed labels. Uniform inspection would find 30 in expectation.
+
+**This question changes** the ranking. Inspect the 300 examples with the **highest variability** of the probability of their assigned label. Keep all 30 epoch-end snapshots. The minus sign is there because `retrieval_curve` inspects the smallest scores first.
+
+```diff
+- noisy_score = mapping['statistics']['noisy']['end']['confidence'][replicate]
++ noisy_score = -mapping['statistics']['noisy']['end']['variability'][replicate]
+  methods.retrieval_curve(noisy_score, train['changed'], budgets)
+```
+
+**How many changed labels does this find on average?** Count hits separately for seeds 161100–161104, then take the mean. The maximum is 300.
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 10 | $[10,45)$ | $[45,120)$ | $[120,240)$ | at least 240 |
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Q5. Six snapshots to choose 300 images · Hard · 4 points
+
+**From the lesson.** Early and late windows gave different sets of high-variability images. Repeating the final checkpoint erased all temporal variation.
+
+**This question changes** how often you save a snapshot. Use the same noisy runs as Q4 and keep epochs 1, 6, 11, 16, 21 and 26. The models have already trained for all 30 epochs. Adapt the lesson's comparison of 1,000 clean examples to our 300-image inspection budget.
+
+```diff
+- stats = mapping['statistics']['clean']['end']
++ run = mapping['runs']['noisy']
++ labels = cart_train['noisy_y'].expand(5, -1)
++ stats = training_statistics(run['end_logits'][::5], labels)
+- left = select_indices(stats[metric][cart_replicate], 1000, largest=largest)
++ left = select_indices(stats['variability'][cart_replicate], 300, largest=True)
+```
+
+For each seed, compare this set with the 300 most variable examples using all 30 snapshots. **What is the mean Jaccard overlap across the five seeds?** Divide intersection size by union size within each seed before averaging.
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 0.12 | $[0.12,0.40)$ | $[0.40,0.65)$ | $[0.65,0.90)$ | at least 0.90 |
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Your answers
+
+Use one letter from `a` to `e` for each answer. Name a result from the lesson in each reason.
+
+**On the edges:** each interval includes its lower edge, so a result that lands exactly on an edge belongs to the interval above it.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+if MAIN:
+    my_answers = {"Q1": "", "Q2": "", "Q3": "", "Q4": "", "Q5": ""}
+    my_reasons = {"Q1": "", "Q2": "", "Q3": "", "Q4": "", "Q5": ""}
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+The next cell contains the key and scores your predictions. Finish all five answers before opening it.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+if MAIN:
+    dm_sys.path.append(str(dm_ROOT / "infrastructure" / "extension" / "learner"))
+    from quiz import Interval, Quiz
+
+    quiz = Quiz(
+        {
+            "Q1": Interval("e", points=2),
+            "Q2": Interval("c", points=3),
+            "Q3": Interval("d", points=3),
+            "Q4": Interval("a", points=3),
+            "Q5": Interval("b", points=4),
+        }
+    )
+    quiz.score(my_answers)
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Reveal
+
+<details>
+<summary>Reveal Q1 · Leave just one out</summary>
+
+**e.** All 48 masks from seed 615 gave the same shift of **+2.2**. The size-12 control gave zero to numerical precision.
+
+**The mental model.** The offset demonstration in Part 1 counted one extra 0.2 for each included image. You added $23\times0.2$ to the sum and took $12\times0.2$ out of the intercept. Any choice of 23 images leaves $11\times0.2$.
+
+**If you chose c**, write down the condition that made the cancellation work. It was the number of ones in a mask, even if the sample contained many different masks.
+
+</details>
+
+<details>
+<summary>Reveal Q2 · A mask and its opposite</summary>
+
+**c.** With training seed 731 and test seed 732, both predictors had test MSE **0.274217**, a ratio of **1.000**. On the same masks with just the first difference as the response, the linear fit's MSE fell below $10^{-20}$ while the mean predictor's was 0.554688.
+
+**The mental model.** The least-squares baseline centered each column. Each paired mask now contributes the negative of its partner's centered input. Complementing the mask flips both differences, leaving their product unchanged. Each pair therefore contributes zero to the centered input–response cross-product. The minimum-norm fit keeps only the mean.
+
+**If you chose a**, the response is indeed deterministic. Try representing it with a sum of per-image weights and ask what the sum must do on the complement.
+
+</details>
+
+<details>
+<summary>Reveal Q3 · The same dot on the map</summary>
+
+**d.** The assigned class won six times out of eight, up from four. That is **+25 percentage points**. Both deterministic histories gave confidence 0.46375 and population SD 0.33749.
+
+**The mental model.** The map uses only assigned-label probabilities. Correctness compares each of them with the strongest rival. With nine equal rivals the threshold solves $p>(1-p)/9$, so the 0.16 and 0.32 epochs now count as wins.
+
+**If you chose c**, look at one epoch with probability 0.32. A single rival gets 0.68. Nine equal rivals each get about 0.076.
+
+</details>
+
+<details>
+<summary>Reveal Q4 · Which labels should you check?</summary>
+
+**a.** In seed order 161100–161104, high variability found **3, 6, 4, 4 and 1** changed labels, a mean of **3.6**. Low confidence found 265, 267, 266, 267 and 269. Even uniform inspection would find more errors in expectation than high variability did here.
+
+**The mental model.** Look back at the feasible boundary on the training map. A probability stuck near zero has little room to vary. An image whose assigned label the model steadily rejects can stand out by low confidence and never appear among the largest swings.
+
+**If you chose e**, picture a clean example whose probability rises from 0.05 to 0.95 during learning. Compare its spread with a wrong label that stays close to 0.05.
+
+</details>
+
+<details>
+<summary>Reveal Q5 · Six snapshots to choose 300 images</summary>
+
+**b.** Jaccard overlaps for seeds 161100–161104 were **0.195, 0.285, 0.293, 0.250 and 0.242**. The mean was **0.253**. Repeating the comparison for the *lowest-confidence* 300 gave **0.966**.
+
+**The mental model.** The window experiment in Part 2 showed that a history can contain a short burst of change. Sampling every fifth epoch can miss that burst or give one unusual snapshot a large share of the variance. The same schedule preserved most low-confidence selections here.
+
+**If you chose e**, a long training span still leaves gaps between observations. For a Jaccard overlap of 0.25, two 300-image lists share only 120 images, since $120/(600-120)=0.25$.
+
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Try it yourself - reproduce one result
+
+Reproduce the first seed in Q4, then raise the inspection budget to 600. Predict whether the number of discoveries will double.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+if MAIN:
+    # Reproduce the first noisy-label run, then change the inspection budget.
+    inspect = 300
+    variation = mapping["statistics"]["noisy"]["end"]["variability"][0]
+    selected = select_indices(variation, inspect, largest=True)
+    found = int(cart_train["changed"][selected].sum())
+    print(f"Found {found} changed labels in {inspect} images. Random expectation: {inspect / 10:g}.")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Run all five comparisons
+
+This cell rebuilds the measurements and checks each answer against the written key.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+if MAIN:
+    from bisect import bisect_right
+
+
+    # Q1. Hold the size-12 intercept correction fixed on both panels.
+    def quiz_offset(size):
+        masks = sample_subsets(24, size, 48, 615).double()
+        original_pred = masks @ gauge_w + gauge_b
+        shifted_pred = masks @ (gauge_w + 0.2) + gauge_b - 12 * 0.2
+        return shifted_pred - original_pred
+
+
+    quiz_shift = [float(quiz_offset(size).mean()) for size in (12, 23)]
+    print("Q1  Mean differences for 12 and 23 members:", quiz_shift)
+
+
+    # Q2. Give the linear model every mask and its complement.
+    def quiz_interaction(masks):
+        return ((masks[:, 1] - masks[:, 2]) * (masks[:, 7] - masks[:, 8]))[:, None]
+
+
+    quiz_half = sample_subsets(24, 12, 384, 731).double()
+    quiz_design = dm_torch.cat([quiz_half, 1 - quiz_half])
+    quiz_test = sample_subsets(24, 12, 256, 732).double()
+    quiz_all = dm_torch.cat([quiz_design, quiz_test])
+    assert len(quiz_all.unique(dim=0)) == len(quiz_all)
+    quiz_mse = {}
+    for response, train_y, test_y in (
+        ("Product", quiz_interaction(quiz_design), quiz_interaction(quiz_test)),
+        (
+            "Difference",
+            quiz_design[:, 1:2] - quiz_design[:, 2:3],
+            quiz_test[:, 1:2] - quiz_test[:, 2:3],
+        ),
+    ):
+        fit = least_squares_datamodel(quiz_design, train_y)
+        prediction = quiz_test @ fit["weights"] + fit["bias"]
+        quiz_mse[response] = [
+            float((test_y - train_y.mean()).square().mean()),
+            float((test_y - prediction).square().mean()),
+        ]
+    print("Q2  Test MSE for the mean and linear predictors:", quiz_mse)
+
+
+    # Q3. The assigned class keeps the same probability at every epoch.
+    def quiz_history(rivals):
+        p = cart_torch.tensor([0.05, 0.08, 0.16, 0.32, 0.55, 0.73, 0.87, 0.95])
+        rest = ((1 - p) / rivals)[:, None].expand(-1, rivals)
+        logits = cart_torch.cat([p[:, None], rest], dim=1).log()[:, None, None]
+        point = training_statistics(logits, cart_torch.zeros(1, 1, dtype=cart_torch.long))
+        return {key: float(value.item()) for key, value in point.items()}
+
+
+    quiz_histories = [quiz_history(rivals) for rivals in (1, 9)]
+    print("Q3  One and nine rivals:", quiz_histories)
+
+    # Q4–Q5. All five noisy-label runs contribute once. Keep IDs paired within each run.
+    quiz_logits = mapping["runs"]["noisy"]["end_logits"]
+    quiz_labels = cart_train["noisy_y"].expand(5, -1)
+    quiz_full = training_statistics(quiz_logits, quiz_labels)
+    quiz_sparse = training_statistics(quiz_logits[::5], quiz_labels)
+    quiz_hits, quiz_overlaps = {}, {}
+    for metric, high in (("confidence", False), ("variability", True)):
+        counts, overlaps = [], []
+        for full, sparse in zip(quiz_full[metric], quiz_sparse[metric], strict=True):
+            # retrieval_curve inspects the smallest scores first.
+            result = retrieval_curve(
+                -full if high else full, cart_train["changed"], cart_torch.tensor([300])
+            )
+            counts.append(int(result["found"].item()))
+            original_set = select_indices(full, 300, largest=high)
+            sparse_set = select_indices(sparse, 300, largest=high)
+            overlaps.append(float(selection_overlap(original_set, sparse_set)))
+        quiz_hits[metric], quiz_overlaps[metric] = counts, overlaps
+        print(f"Q4  {metric}, errors found: {counts}, mean {dm_np.mean(counts):.1f}")
+        print(f"Q5  {metric}, overlaps: {dm_np.round(overlaps, 3)}, mean {dm_np.mean(overlaps):.4f}")
+
+    quiz_fig = cart_plt.figure(figsize=(13, 7), layout="constrained")
+    quiz_grid = quiz_fig.add_gridspec(2, 6)
+    qa, qb, qc = [quiz_fig.add_subplot(quiz_grid[0, i : i + 2]) for i in (0, 2, 4)]
+    qd, qe = [quiz_fig.add_subplot(quiz_grid[1, i : i + 3]) for i in (0, 3)]
+    navy, orange = "#215585", "#bb4b23"
+    qa.bar(["12", "23"], quiz_shift, color=navy)
+    qa.axhline(0, color="#566674", lw=0.8)
+    qa.set(
+        title="Q1 · Shift every coefficient", xlabel="Members in a mask", ylabel="Mean prediction shift"
+    )
+    for i, (name, shade) in enumerate((("Mean", navy), ("Linear", orange))):
+        qb.bar(
+            dm_np.arange(2) + (i - 0.5) * 0.38,
+            [v[i] for v in quiz_mse.values()],
+            0.38,
+            color=shade,
+            label=name,
+        )
+    qb.set(
+        title="Q2 · Additive or joint?",
+        xlabel="Target response",
+        ylabel="Test MSE",
+        xticks=[0, 1],
+        xticklabels=list(quiz_mse),
+    )
+    qb.legend(fontsize=9)
+    for i, (point, shade) in enumerate(zip(quiz_histories, (navy, orange), strict=True)):
+        qc.bar(
+            dm_np.arange(3) + (i - 0.5) * 0.38,
+            list(point.values()),
+            0.38,
+            color=shade,
+            label="One rival" if i == 0 else "Nine rivals",
+        )
+    qc.set(
+        title="Q3 · Divide the rival mass",
+        xlabel="Training statistic",
+        ylabel="Value",
+        ylim=(0, 1),
+        xticks=[0, 1, 2],
+        xticklabels=["Mean", "SD", "Correct"],
+    )
+    qc.legend(fontsize=9, ncols=2)
+    quiz_seeds = mapping["runs"]["noisy"]["seeds"]
+    for metric, label, shade, symbol in (
+        ("confidence", "Low confidence", navy, "o"),
+        ("variability", "High variability", orange, "D"),
+    ):
+        qd.scatter(range(5), quiz_hits[metric], color=shade, marker=symbol, label=label)
+        qe.scatter(range(5), quiz_overlaps[metric], color=shade, marker=symbol, label=label)
+    qd.axhline(30, color="#566674", linestyle="--", label="Random mean")
+    qd.set_yscale("log")
+    qd.set(
+        title="Q4 · Inspect 300 images",
+        ylabel="Errors found (log scale)",
+        yticks=[1, 3, 10, 30, 100, 300],
+        yticklabels=["1", "3", "10", "30", "100", "300"],
+        ylim=(0.7, 450),
+    )
+    qe.set(title="Q5 · Keep six epochs", ylabel="Jaccard overlap", ylim=(0, 1.05))
+    for axis in (qd, qe):
+        axis.set(xlabel="Training seed", xticks=range(5), xticklabels=quiz_seeds)
+    qd.legend(fontsize=9, loc="center right", bbox_to_anchor=(1, 0.69), ncols=2)
+    qe.legend(fontsize=9, loc="center")
+    quiz_fig.suptitle("What does the summary leave out?", fontsize=15)
+    cart_plt.show()
+
+    quiz_edges = {
+        "Q1": [-1.8, -0.2, 0.2, 1.8],
+        "Q2": [0.25, 0.9, 1.1, 2.0],
+        "Q3": [-35, -15, 15, 35],
+        "Q4": [10, 45, 120, 240],
+        "Q5": [0.12, 0.40, 0.65, 0.90],
+    }
+    quiz_values = {
+        "Q1": quiz_shift[1],
+        "Q2": quiz_mse["Product"][1] / quiz_mse["Product"][0],
+        "Q3": 100 * (quiz_histories[1]["correctness"] - quiz_histories[0]["correctness"]),
+        "Q4": dm_np.mean(quiz_hits["variability"]),
+        "Q5": dm_np.mean(quiz_overlaps["variability"]),
+    }
+    for name, value in quiz_values.items():
+        assert dm_np.isfinite(value)
+        letter = "abcde"[bisect_right(quiz_edges[name], value)]
+        assert quiz.questions[name].key == letter, f"{name} measured {value}, which falls in {letter}"
+    print("The key matches the runs.", {name: item.key_text for name, item in quiz.questions.items()})
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/quiz_runs.png" width="1200">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Help - how should I read this figure?</summary>
+
+In Q1 the change is measured relative to the original predictor. In Q2 compare the colours within each target. Only the difference is exactly representable. In Q3 the two bars separate at correctness. Q4 uses a log scale to show counts from one to nearly 300, with the random expectation dashed. In Q5 compare dots above the same training seed. The two rankings use identical snapshots.
+
+</details>
+
+## What this quiz tested
+
+- The equivalence of two coefficient vectors can depend on mask size.
+- In a paired design, a deterministic interaction can have zero linear signal.
+- The same position on a training map can correspond to different classification accuracy.
+- Looking for unstable assignments and looking for wrong labels can select very different images.
+- A logging schedule that preserves a confidence ranking may change a variability ranking.
 '''
 
 # ! CELL TYPE: markdown

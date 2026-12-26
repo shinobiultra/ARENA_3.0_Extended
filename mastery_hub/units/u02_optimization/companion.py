@@ -400,10 +400,10 @@ def build_cells(kind: str) -> list:
     exercise(
         "train and record one honest run",
         """
-        In `train_run`, construct a fresh model and AdamW optimizer. Save initial held-out loss,
-        iterate the precomputed batches, update parameters, and record final loss. Apply the failure
-        rule at each batch and at evaluation. On a failed batch, count its examples as seen and exclude
-        its update. Report positive infinity as failed loss.
+        In `train_run`, construct a fresh model and AdamW optimizer with `weight_decay=wd`.
+        Save initial held-out loss, iterate the precomputed batches, update parameters, and record
+        final loss. Apply the failure rule at each batch and at evaluation. On a failed batch,
+        count its examples as seen and exclude its update. Report positive infinity as failed loss.
         """,
         "Zero gradients before computing each batch loss. Call `evaluate` outside the update loop, and use only the training subset to construct gradients.",
         """
@@ -420,9 +420,11 @@ def build_cells(kind: str) -> list:
         assert not frozen.failed and frozen.examples == 24 and frozen.updates == 3
         assert frozen.initial == frozen.loss
 
-        trial = train_run(train_data[:24], dev_data[:13], width=8, lr=0.008, batch=8, examples=24, seed=9)
+        # Nonzero decay distinguishes AdamW from Adam with an L2 penalty.
+        trial = train_run(train_data[:24], dev_data[:13], width=8, lr=0.008, batch=8,
+                          examples=24, wd=0.5, seed=9)
         expected = make_model(8, 9)
-        optimizer = t.optim.AdamW(expected.parameters(), lr=0.008, weight_decay=0.0, foreach=False)
+        optimizer = t.optim.AdamW(expected.parameters(), lr=0.008, weight_decay=0.5, foreach=False)
         for indices in t.randperm(24, generator=t.Generator().manual_seed(1009)).reshape(3, 8):
             rows = train_data[indices]
             optimizer.zero_grad(set_to_none=True)

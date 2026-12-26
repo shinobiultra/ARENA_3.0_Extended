@@ -1080,3 +1080,120 @@ if MAIN:
     )
 
 # %%
+
+if MAIN:
+    my_answers = {"Q1": "", "Q2": "", "Q3": "", "Q4": "", "Q5": ""}
+    my_reasons = {"Q1": "", "Q2": "", "Q3": "", "Q4": "", "Q5": ""}
+
+# %%
+
+if MAIN:
+    sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
+    from quiz import Interval, Quiz, Ranking
+    quiz = Quiz({
+        "Q1": Interval("b", points=3),
+        "Q2": Interval("d", points=3),
+        "Q3": Ranking("B < C < A"),
+        "Q4": Interval("a", points=3),
+        "Q5": Interval("c", points=3),
+    })
+    quiz.score(my_answers)
+
+# %%
+
+if MAIN:
+    list_length = 6
+    list_values = all_masks(list_length).prod(1).astype(float)
+    print(f"Additive share at {list_length} words = {degree_energy(fwht(list_values))[0]:.4f}")
+
+# %%
+
+if MAIN:
+    from bisect import bisect_right
+    # Q1. Exclude the intercept from the variance in both games.
+    and_shares = [degree_energy(fwht(all_masks(d).prod(1).astype(float)))[0] for d in (3, 6)]
+    # Q2. Reuse the same measurements for each extra pass at a fixed hash seed.
+    quiz_oracle = spectrum_oracle(utils.make_sparse_game(100, 40, [1, 2, 3], seed=40))
+    quiz_test = np.random.default_rng(123).integers(0, 2, size=(2000, 100))
+    quiz_targets = quiz_oracle(quiz_test)
+    peeling_scores = []
+    for seed in range(3):
+        once, x_once = spex(quiz_oracle, n=100, b=4, t=3, seed=seed, max_sweeps=1)
+        twice, x_twice = spex(quiz_oracle, n=100, b=4, t=3, seed=seed, max_sweeps=2)
+        assert len(x_once) == 1056 and np.array_equal(x_once, x_twice)
+        peeling_scores.append([faithfulness_r2(s, quiz_test, quiz_targets) for s in (once, twice)])
+    # Q3. The same draws train all three models. Remove every training mask from the test cube.
+    trail = spectrum_oracle({(0,): 0.5, (0, 1): 0.5, (0, 1, 2): 1.0})
+    trail_scores = []
+    for seed in range(3):
+        deep, x_deep = proxyspex(trail, 12, 1024, seed=seed, max_depth=3, n_estimators=50)
+        shallow, x_shallow = proxyspex(trail, 12, 1024, seed=seed, max_depth=2, n_estimators=50)
+        assert np.array_equal(x_deep, x_shallow)
+        linear = first_order_baseline(x_deep, trail(x_deep))
+        unseen = np.delete(all_masks(12), np.unique(mask_index(x_deep)), axis=0)
+        trail_scores.append([faithfulness_r2(s, unseen, trail(unseen)) for s in (deep, linear, shallow)])
+    # Q4. Change only the columns offered to the refit.
+    cube = all_masks(3)
+    halves = [cube[cube[:, 2] == bit] for bit in (0, 1)]
+    triple = {(0, 1, 2): 1.0}
+    pair = {(0, 1): 1.0}
+    truth = spectrum_oracle(triple)
+    refit_scores = []
+    for candidates in (pair, pair | triple, triple):
+        fit = select_and_refit(candidates, halves[0], truth(halves[0]))
+        refit_scores.append([faithfulness_r2(fit, x, truth(x)) for x in halves])
+    # Q5. Use the original prompt even if you shortened the earlier CPU run. Query 64 masks once.
+    quiz_text = "Yesterday, when Mary and John went to the busy store, John happily gave a cold drink"
+    quiz_words, quiz_tokens, quiz_index = utils.tokenize_words(model, quiz_text, " to")
+    six_masks = np.ones((64, len(quiz_words)), dtype=int)
+    six_masks[:, [2, 4, 10, 12, 14, 15]] = all_masks(6)
+    six_values = make_value_function(model, quiz_tokens, quiz_index, ioi_readouts)(six_masks)
+    # Selecting either value of the first bit leaves the other bits in all_masks(5) order.
+    slices = [six_values, six_values[six_masks[:, 2] == 1], six_values[six_masks[:, 2] == 0]]
+    ceilings = [[degree_energy(fwht(column))[0] for column in values.T] for values in slices]
+    # Keep all three seeds visible behind the plotted medians.
+    for label, scores in zip(
+        ["Q1 AND", "Q2 sweeps", "Q3 A, B, C", "Q4 train, test", "Q5 gap, probability"],
+        [and_shares, peeling_scores, trail_scores, refit_scores, ceilings],
+    ):
+        print(label, np.round(scores, 5), sep="\n")
+    # In each panel, blue marks the quantity to predict. Orange marks a comparison.
+    fig, axes = plt.subplots(2, 3, figsize=(12, 6.5), layout="constrained")
+    blue, orange = "#195b8a", "#be5716"
+    # Q4 has negative scores, so its vertical scale needs room below zero.
+    def quiz_panel(ax, title, labels, values, controls=(), lower=0):
+        ax.set_title(title, loc="left", fontsize=11, weight="bold", pad=10)
+        bars = ax.bar(labels, values, width=0.62, color=[orange if i in controls else blue for i in range(len(values))])
+        ax.bar_label(bars, fmt="%.2f", padding=3, fontsize=9)
+        ax.set_ylim(lower, 1.22 if lower == 0 else 1.8)
+        ax.spines[["top", "right", "left"]].set_visible(False)
+        ax.set_axisbelow(True)
+        ax.grid(axis="y", alpha=0.2)
+        ax.axhline(0, color="0.4", lw=0.7)
+    # The last two panels share masks but use different read-outs.
+    quiz_panel(axes[0, 0], "1   AND · additive share", ["3 words", "6 words"], and_shares, (0,))
+    quiz_panel(axes[0, 1], "2   SPEX · test R²", ["1 sweep", "2 sweeps"], np.median(peeling_scores, axis=0), (1,))
+    trail_medians = np.median(trail_scores, axis=0)
+    quiz_panel(axes[0, 2], "3   Proxy depth · test R²", ["A · 3", "B · linear", "C · 2"], trail_medians)
+    quiz_panel(axes[1, 0], "4   Refit · test R²", ["Pair", "Both", "Triple"], np.array(refit_scores)[:, 1], (1, 2), -3.8)
+    for j, readout in enumerate(["Logit gap", "p(Mary)"]):
+        quiz_panel(axes[1, j + 1], f"5   {readout} · additive share", ["Varies", "Kept", "Gone"], np.array(ceilings)[:, j],
+                   (0, 2) if j == 0 else (0, 1, 2))
+    fig.suptitle("Blue bars are your predictions to make   ·   Orange bars are comparisons", fontsize=13)
+    plt.show()
+    # A value on a boundary belongs to the interval on its right.
+    def check_interval(question, value, edges):
+        assert np.isfinite(value) and quiz.questions[question].key_text == "abcde"[bisect_right(edges, value)], (question, value)
+    # Check the seeded runs individually as well as the median ranking.
+    check_interval("Q1", and_shares[1], [0.05, 0.15, 0.30, 0.50])
+    for one, two in peeling_scores:
+        check_interval("Q2", one, [0.10, 0.35, 0.55, 0.92])
+        assert two > 0.99
+    for row in [*trail_scores, trail_medians]:
+        ranking = Ranking.from_values(dict(zip("ABC", map(float, row))), eps=0.05)
+        assert ranking.grade(quiz.questions["Q3"].key_text)[0] == 3, row
+    assert np.allclose(refit_scores, [[1, -3], [1, 0], [1, 1]], atol=1e-4)
+    check_interval("Q4", refit_scores[0][1], [-2, -0.5, 0.5, 0.9])
+    check_interval("Q5", ceilings[1][0], [0.12, 0.25, 0.50, 0.70])
+
+# %%

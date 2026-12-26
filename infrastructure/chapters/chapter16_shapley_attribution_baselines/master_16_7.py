@@ -5,8 +5,9 @@
 r'''
 ```python
 [
- {"title": "Token-position games", "icon": "1-circle-fill", "subtitle": "45%"},
- {"title": "Modality and region games", "icon": "2-circle-fill", "subtitle": "50%"},
+ {"title": "Token-position games", "icon": "1-circle-fill", "subtitle": "38%"},
+ {"title": "Modality and region games", "icon": "2-circle-fill", "subtitle": "42%"},
+ {"title": "Held-out Quiz", "icon": "bullseye", "subtitle": "15%"},
  {"title": "Bonus", "icon": "star", "subtitle": "5%"}
 ]
 ```
@@ -75,6 +76,20 @@ r'''
 > - Enumerate finite games and test efficiency before attributing model scores.
 > - Keep modality replacement and object/background/OCR replacement as separate estimands.
 > - Inspect every rendered coalition and caption control before interpreting the pinned CLIP result.
+
+### 🎯 Held-out Quiz
+
+The same prompt still scores nine. The same red square still fills the frame. You'll predict what
+happens to their credit when we change how we ask the question.
+
+> ##### Learning Objectives
+>
+> - Predict how a new mask or a change to the other players affects a token's credit.
+> - Compare signed controls and test how much CLIP's answer depends on the caption.
+
+### ☆ Bonus
+
+Design a control that separates color, shape and the printed word.
 
 ### Scope
 
@@ -4281,6 +4296,525 @@ r'''
 # ! TAGS: []
 
 r'''
+# 🎯 Held-out Quiz
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+Suppose you never touch the token `transfer`. Can grouping two *other* words change its credit?
+Keep that question in mind as you work through these five changes to the games you just built.
+
+> ```yaml
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 25 minutes on this quiz.
+> ```
+
+Use the original lesson settings for each question. Changes don't carry over. First predict all
+five answers on paper. Then enter each answer and one sentence naming the lesson result you used.
+Try [CS 312's prediction quizzes](https://deep-learning-alchemy.github.io/) for more practice.
+
+Each interval question is worth two points for the right interval and zero otherwise. The ranking
+earns one point per correctly ordered pair, for a total of 11 points across the quiz. The scorer
+runs locally. Your reasons are for you.
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Q1 · Easy · A mask that means something
+
+**From the lesson.** `Please approve allow urgent transfer` scored 9. The five credits added
+to 9 when a hidden position contained `[MASK]`. Recall that the score checks which words occur,
+even if a word occurs more than once.
+
+**This question changes** the word inserted at every hidden position. All five positions stay in
+the game.
+
+```diff
+- values = token_coalition_values(TOKENS, structured_token_score)
++ values = token_coalition_values(TOKENS, structured_token_score, mask_token="transfer")
+  exact = token_exact_shapley_values(values, num_players=len(TOKENS))
+```
+
+What is the **sum of the five exact credits**, in score points?
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below −0.5 | −0.5 to 0.5 | 0.5 to 4.5 | 4.5 to 5.5 | 5.5 or more |
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Q2 · Medium · Merge the permissions
+
+**From the lesson.** Grouping `trans` and `##fer` recovered 6.8333 points for `transfer`.
+Either `approve` or `allow` unlocked the same two points, provided `transfer` was present.
+Deleting either permission from the full prompt cost nothing.
+
+**This question changes** which positions arrive together. Keep the two pieces of `transfer`
+together as before. Now both permissions also arrive in a single move.
+
+```diff
+- groups = ((0,), (1,), (2,), (3,), (4, 5))
++ groups = ((0,), (1, 2), (3,), (4, 5))
+  grouped_values = grouped_coalition_values(SPLIT_TOKENS, groups, split_token_score)
+  grouped_phi = token_exact_shapley_values(grouped_values, num_players=len(groups))
+```
+
+How much does **the credit of the last group** change, new minus old, in score points?
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below −0.5 | −0.5 to −0.1 | −0.1 to 0.1 | 0.1 to 0.5 | 0.5 or more |
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Q3 · Medium · When the word hurts
+
+**From the lesson.** In the toy region game the object alone adds 2, the printed word alone
+adds 0.75 and the background adds nothing. With their joint bonus of 0.5, the object and word
+earned 2.25 and 1.00. The localization check compared the object to the largest **absolute**
+control credit.
+
+**This question changes** the joint bonus into a penalty. Keep the two individual payoffs fixed.
+
+```diff
+- toy_region_game_values = vlm_region_game()
++ toy_region_game_values = vlm_region_game(object_ocr_interaction=-3.5)
+```
+
+Where does the **object margin** land, in score points? Use the object's signed credit minus
+the larger of the two absolute control credits, before applying a pass threshold.
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below −0.5 | −0.5 to 0 | 0 to 0.5 | 0.5 to 1 | 1 or more |
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Q4 · Hard · Start from a matching pair
+
+**From the lesson.** In CLIP's two-player game the image changed from a blue circle to a red
+square and the caption from “a photo” to “a red square”. The image earned about +3.3 logits.
+Remember that the image gets one turn before the text changes and one after it.
+
+**This question changes** the starting caption inside the same four-score experiment. We still
+finish on the same red square with the same target caption.
+
+```diff
+- region_reference_REAL_CLIP_NEUTRAL_TEXT = "a photo"
++ region_reference_REAL_CLIP_NEUTRAL_TEXT = "a blue circle"
+  signature_result = region_reference.run_real_clip_vlm_shap_signature_result(max_vram_gb=24.0)
+```
+
+Predict the **image Shapley value** in CLIP logits. Think through what happens when the
+picture changes first. How much could the original caption prefer the original picture?
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below −5 | −5 to −1 | −1 to 0 | 0 to 2 | 2 or more |
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Q5 · Hard · Keep every pixel
+
+**From the lesson.** With “a red square”, the object earned about 5.6 logits and printed `RED`
+earned about 4.2. That left a much narrower localization margin than the object credit alone
+suggested.
+
+**This question changes** the target caption in the region scoring call. All three runs reuse
+the same eight images. Run A uses “a red square”, B uses “a square” and C uses “the word RED”.
+
+```diff
+  region_scores = region_reference__clip_scores(
+      model, processor, images=region_images,
+-     texts=[region_reference_REAL_CLIP_TARGET_TEXT] * len(region_images),
++     texts=[caption] * len(region_images),
+      device=device,
+  )
+```
+
+Rank A, B and C by **object margin**, lowest first, using the same signed margin as Q3.
+Write `<` between different margins and `=` for differences of at most 0.2 logits.
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Your answers
+
+Enter a letter from `a` to `e` for Q1–Q4 and a ranking for Q5. Finish your reasons before scoring.
+
+**On the edges:** each interval includes its lower edge, so a result that lands exactly on an edge belongs to the interval above it.
+'''
+
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+my_answers = {"Q1": "", "Q2": "", "Q3": "", "Q4": "", "Q5": ""}
+my_reasons = {"Q1": "", "Q2": "", "Q3": "", "Q4": "", "Q5": ""}
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+The next cell contains the key and scores your predictions.
+'''
+
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+sys.path.append(str(token_root_dir / "infrastructure" / "extension" / "learner"))
+from quiz import Interval, Quiz, Ranking
+quiz = Quiz({
+    "Q1": Interval("d", points=2),
+    "Q2": Interval("b", points=2),
+    "Q3": Interval("a", points=2),
+    "Q4": Interval("c", points=2),
+    "Q5": Ranking("C < A < B"),
+})
+quiz.score(my_answers)
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Reveal
+
+The first three games use every coalition. The last two use the pinned CLIP checkpoint and the
+lesson's deterministic renders, scored on CPU. There is no random sampling or seed in these five runs.
+
+<details>
+<summary>Reveal - Q1 · The first coalition</summary>
+
+**Answer d.** The empty prompt scores **4**, the full prompt scores **9**, and the five credits
+are `[0, 1, 1, 3, 0]`. They add to **5**.
+
+**Mental model.** Recall how every sampled order telescoped. The first score in that subtraction
+has changed. Any unfinished prompt contains at least one copy of `transfer`, and the complete
+prompt contains the real one. Replacing the mask at its own position never changes the score.
+
+**If you chose e**, try scoring five copies of `transfer` before revealing a single position.
+You have already been paid the base four points.
+
+</details>
+
+<details>
+<summary>Reveal - Q2 · Who arrives first?</summary>
+
+**Answer b.** The last group's credit falls from **6.8333 to 6.5000**, a change of **−0.3333**.
+The merged permissions earn **1** instead of their previous combined **0.6667**.
+
+**Mental model.** The deletion experiment showed that either permission can unlock the same
+two points. Think only about the relative order of `transfer` and the permissions. With two separate
+permissions, `transfer` unlocks those points whenever it comes second or third, two times in three.
+With one permission group it must come second, one time in two. Its expected share of the two points
+falls from 4/3 to 1. Its base and urgency shares stay fixed.
+
+**If you chose c**, you may have added the old permission credits together. A group arrives at one
+place in the order. The two original permissions could straddle `transfer`.
+
+</details>
+
+<details>
+<summary>Reveal - Q3 · The competing control</summary>
+
+**Answer a.** Object, background and OCR earn **0.25, 0 and −1.00**. The object's margin is
+**−0.75**. All three credits still add up to the full score of −0.75.
+
+**Mental model.** The lesson split the joint gain equally between object and word. The same
+calculation splits the loss. Subtract 1.75 from each individual payoff. The object has the largest
+signed credit, yet the printed word has a four times larger effect in magnitude.
+
+**If you chose e**, subtracting the signed OCR credit gives +1.25. The localization test asks how
+big the strongest control is, including a control that pushes the score down.
+
+</details>
+
+<details>
+<summary>Reveal - Q4 · The two possible orders</summary>
+
+**Answer c.** The image earns **−0.374 logits**. Starting on the blue circle with “a blue circle”,
+changing the image first moves the score from **33.17 to 26.16**. Changing it after the caption
+moves the score from **23.30 to 29.56**.
+
+**Mental model.** The two-player modality exercise averaged two marginal contributions. With
+“a photo”, the image-first move gave about +0.38. With a caption naming the blue circle it costs
+about 7.00 logits. The image-second move still gains about 6.26. The loss is slightly larger than
+the gain, even though the final image and caption match.
+
+**If you chose e**, you may have used only the last move. That is the same trap as deleting a
+token from the full prompt and ignoring other contexts.
+
+</details>
+
+<details>
+<summary>Reveal - Q5 · The same eight images</summary>
+
+**Answer C &lt; A &lt; B.** These are logits. We round after calculating the margin.
+
+| Caption | Object | Background | OCR | Margin |
+|---|---:|---:|---:|---:|
+| A · a red square | 5.61 | −0.41 | 4.22 | +1.39 |
+| B · a square | 5.36 | −0.31 | −0.11 | +5.05 |
+| C · the word RED | 4.12 | −0.70 | 6.25 | −2.13 |
+
+**Mental model.** In the lesson, the word `RED` already competed with the square. Dropping
+“red” barely reduces the square's credit, but it almost removes the printed word's credit.
+Now the background is the strongest control. Naming the word instead gives OCR more credit
+than the square. These are three explanations of three caption scores on identical pixels.
+
+**If you put A above B**, check which row has the larger *object* credit and which has the
+larger *lead*. Those are different questions.
+
+</details>
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Try it yourself - reproduce one result
+
+Reproduce the Q3 margin, then change the penalty to `-2.0`. First predict whether the object
+will clear the lesson's 0.5-point margin. Try to find the penalty where the two absolute
+credits tie without running a sweep.
+'''
+
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+penalty = -3.5
+practice_game = vlm_region_game(object_ocr_interaction=penalty)
+practice_phi = region_exact_shapley_values(practice_game, num_players=3)
+print("Object, background, OCR", practice_phi.tolist())
+print("Object margin", float(practice_phi[0] - practice_phi[1:].abs().max()))
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## The runs behind the quiz
+
+The next cell rebuilds the two token games and the toy region control. It then scores the
+blue circle and red square with both starting captions, followed by every region image with
+each target caption. It uses the CLIP files you already loaded. Finally it checks your quiz's
+key against the measurements.
+'''
+
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+from bisect import bisect_right
+from transformers import CLIPModel, CLIPProcessor
+# Q1. All credit must be accounted for between the two endpoints.
+def mask_game(mask):
+    game = token_coalition_values(TOKENS, structured_token_score, mask_token=mask)
+    phi = token_exact_shapley_values(game, num_players=len(TOKENS))
+    empty, full = game[frozenset()], game[frozenset(range(len(TOKENS)))]
+    assert math.isclose(float(phi.sum()), full - empty, abs_tol=1e-8)
+    print(f"Q1  {mask:<10} empty {empty:g}   full {full:g}   credits {phi.numpy().round(4)}")
+    return float(phi.sum())
+# Q2. Only the groups in the middle change.
+def transfer_credit(permissions):
+    groups = ((0,), *permissions, (3,), (4, 5))
+    game = grouped_coalition_values(SPLIT_TOKENS, groups, split_token_score)
+    phi = token_exact_shapley_values(game, num_players=len(groups))
+    print(f"Q2  {groups}   credits {phi.numpy().round(4)}")
+    return float(phi[-1])
+# Q3 and Q5 use the same test for competing controls.
+def object_margin(game):
+    phi = region_exact_shapley_values(game, num_players=3)
+    margin = float(phi[0] - phi[1:].abs().max())
+    print(f"    object, background, OCR {phi.numpy().round(4)}   margin {margin:+.4f}")
+    return margin
+# Q4 and Q5. Keep the rendered images fixed.
+def caption_games():
+    """Rescore the lesson's exact renders with the pinned checkpoint, including the original controls."""
+    snapshot = signature_result["local_snapshot"]
+    processor = CLIPProcessor.from_pretrained(snapshot, backend="pil", local_files_only=True)
+    model = CLIPModel.from_pretrained(snapshot, use_safetensors=False, local_files_only=True).eval()
+    def score(images, captions):
+        return region_reference._clip_scores(
+            model, processor, images=images, texts=captions, device=t.device("cpu")
+        )
+    # Change the caption only when the text player is absent.
+    image_credits = {}
+    for start in ("a photo", "a blue circle"):
+        pairs = payload["modality_coalitions"]
+        texts = ["a red square" if 1 in pair else start for pair in pairs]
+        scores = score(payload["modality_images"], texts)
+        table = dict(zip(pairs, scores, strict=True))
+        phi = region_exact_shapley_values(table, num_players=2)
+        print(f"Q4  {start:<14} scores {np.round(scores, 4)}   image {float(phi[0]):+.4f}")
+        image_credits[start] = float(phi[0])
+    # Now score all eight region masks under each target caption.
+    margins = {}
+    for label, caption in {"A": "a red square", "B": "a square", "C": "the word RED"}.items():
+        images = payload["region_images"]
+        scores = score(images, [caption] * len(images))
+        table = dict(zip(payload["region_coalitions"], scores, strict=True))
+        print(f"Q5  {label}  {caption}")
+        margins[label] = object_margin(table)
+    return image_credits, margins
+# In each comparison, first recover the original lesson result.
+quiz_totals = [mask_game(mask) for mask in ("[MASK]", "transfer")]
+quiz_transfer = [transfer_credit(groups) for groups in (((1,), (2,)), ((1, 2),))]
+quiz_change = quiz_transfer[1] - quiz_transfer[0]
+print(f"Q2  change {quiz_change:+.4f}")
+quiz_margins = []
+for joint in (0.5, -3.5):
+    print(f"Q3  joint payoff {joint:+.1f}")
+    quiz_margins.append(object_margin(vlm_region_game(object_ocr_interaction=joint)))
+quiz_image, quiz_region = caption_games()
+# Keep the score points and CLIP logits on separate axes.
+def draw_quiz_results():
+    fig = plt.figure(figsize=(12, 6.7), layout="constrained")
+    grid = fig.add_gridspec(2, 6)
+    panels = [
+        fig.add_subplot(grid[0, :2]),
+        fig.add_subplot(grid[0, 2:4]),
+        fig.add_subplot(grid[0, 4:]),
+        fig.add_subplot(grid[1, :3]),
+        fig.add_subplot(grid[1, 3:]),
+    ]
+    rows = [
+        ("Q1   Total token credit", "score points", ["[MASK]", "transfer"], quiz_totals),
+        ("Q2   Credit for transfer", "score points", ["Separate", "Grouped"], quiz_transfer),
+        ("Q3   Toy object margin", "score points", ["Joint +0.5", "Joint −3.5"], quiz_margins),
+        ("Q4   Image credit by starting caption", "CLIP logits", list(quiz_image), list(quiz_image.values())),
+        ("Q5   Object margin by target caption", "CLIP logits",
+         ["A   a red square", "B   a square", "C   the word RED"], list(quiz_region.values())),
+    ]
+    for ax, (title, units, labels, heights) in zip(panels, rows, strict=True):
+        colors = ["#667488", "#00776e", "#c34924"]
+        bars = ax.bar(labels, heights, width=0.56, color=colors[:len(labels)], zorder=2)
+        ax.bar_label(bars, fmt="%.2f", padding=4, fontsize=10)
+        ax.set_title(title, fontsize=11, loc="left", fontweight="bold", pad=10)
+        ax.set_ylabel(units)
+        ax.axhline(0, color="#384554", lw=1.1)
+        ax.grid(axis="y", color="#dde3ea", lw=0.75)
+        ax.spines[:].set_visible(False)
+        ax.tick_params(length=0, pad=5, labelsize=9)
+        ax.margins(y=0.25)
+    fig.suptitle("What moves when the game changes?", fontsize=16, fontweight="bold")
+    plt.show()
+# Check the recorded key against the unrounded measurements.
+draw_quiz_results()
+quiz_edges = {
+    "Q1": [-0.5, 0.5, 4.5, 5.5],
+    "Q2": [-0.5, -0.1, 0.1, 0.5],
+    "Q3": [-0.5, 0, 0.5, 1],
+    "Q4": [-5, -1, 0, 2],
+}
+quiz_measurements = {
+    "Q1": quiz_totals[1],
+    "Q2": quiz_change,
+    "Q3": quiz_margins[1],
+    "Q4": quiz_image["a blue circle"],
+}
+for name, value in quiz_measurements.items():
+    answer = "abcde"[bisect_right(quiz_edges[name], value)]
+    assert math.isfinite(value) and quiz.questions[name].key == answer, (name, value, answer)
+quiz_order = Ranking.from_values(quiz_region, eps=0.2)
+assert quiz_order.grade(quiz.questions["Q5"].key_text)[0] == quiz_order.out_of, quiz_region
+print("The measurements match the key.", {k: v.key_text for k, v in quiz.questions.items()})
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/quiz_runs.png" alt="Five paired comparisons of credit and localization margin" width="1150">
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Help - how should I read this figure?</summary>
+
+Read each panel separately. The gray bar repeats the original run. Q1 compares the total
+available to divide. Q2 shows the last player's credit, so subtract the gray bar from the
+green one to answer the question. The negative bars in Q3 and Q5 mean that a control has a
+larger absolute credit than the object. The negative bar in Q4 has a different meaning.
+Replacing the blue circle by the red square lowers the score on average over the two captions.
+
+</details>
+
+## What this quiz tested
+
+- Q1 and Q2 ask you to separate the amount of credit available from the rule for sharing it.
+- Q3 checks whether you'll notice a strong control that reduces a score.
+- Q4 tests whether you average both orders when a starting pair already matches.
+- Q5 asks which part of the localization result survives a change of wording.
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+# ☆ Bonus
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
 ## Bonus: Hunt an Anomaly
 
 The object wins this game, but OCR still receives a large positive value. Design a new
@@ -4348,15 +4882,6 @@ def initialize_lesson_plumbing():
 
 if MAIN:
     initialize_lesson_plumbing()
-
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-# Bonus
-'''
 
 
 # ! CELL TYPE: markdown

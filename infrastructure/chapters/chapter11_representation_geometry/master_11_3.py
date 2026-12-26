@@ -2797,9 +2797,9 @@ counterfactual prompt wrong when you just run it.
 + final_metrics[name]["native_wrong_cross_changed"]["iia"]
 ```
 
-Rank the three on those pairs, lowest first, using `=` for scores within 0.03 of each other: **D** is DAS (the
-mean of its three seeds), **W** the whole-position donor, **E** the explicit counterfactual prompt. For example
-`E < D = W`.
+Rank **D** (DAS, averaged over three seeds), **W** (the whole-position donor) and **E** (the explicit
+counterfactual prompt) on those pairs. Write the lowest score first. Use `<` between methods and `=` for scores
+within 0.03 of each other.
 
 ## Your answers
 
@@ -2819,7 +2819,7 @@ my_answers = {
     "Q2": "",
     "Q3": "",
     "Q4": "",
-    "Q5": "",  # e.g. "E < D = W"
+    "Q5": "",  # lowest to highest, using < or =
 }
 my_reasons = {  # one sentence each: which result from this lesson are you relying on?
     "Q1": "",

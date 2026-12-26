@@ -409,8 +409,9 @@ def summary(result: dict) -> str:
             f"{percent(pair['firing is a pair'])}"
         ),
         (
-            f"the rate in {sample['appearances']} random old appearances predicts the new rate: "
-            f"correlation {sample['correlation']:.2f}, wrong by {percent(sample['mean error'])} "
+            f"the rate in up to {sample['appearances']} random old appearances predicts "
+            f"the new rate: correlation {sample['correlation']:.2f}, "
+            f"wrong by {percent(sample['mean error'])} "
             "on average"
         ),
     ]
@@ -459,10 +460,14 @@ def draw(result: dict) -> Figure:
     ):
         values = [row[name] for row in rows]
         axis.plot(centers, values, "o-", color=color, linewidth=2.6, markersize=7)
+        label_y = values[-1]
+        # The two curves can finish together in the broken comparison.
+        if abs(rows[-1]["firing is the word"] - rows[-1]["word makes it fire"]) < 0.3:
+            label_y = 0.9 if color == core.BLUE else 0.1
         axis.annotate(
             f"{label}\nMedian feature: {percent(result[name]['median'])}"
             f"\nMedian word: {percent(once[name])}",
-            (1.02, values[-1]),
+            (1.02, label_y),
             xycoords=("axes fraction", "data"),
             va="center",
             color=color,

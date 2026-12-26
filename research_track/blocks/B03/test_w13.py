@@ -73,7 +73,8 @@ def test_check_accepts_correct_answers(answer):
 
 def test_check_accepts_every_throw_of_the_die():
     """In a small case, a valid deal can leave folds empty or put most groups in one."""
-    for seed in range(200):
+    # These extra seeds leave one of the ten folds empty on the old 100-group fixture.
+    for seed in (*range(200), 752, 1563, 2615, 8319, 9595):
         w13.check(with_uneven_folds(seed))
 
 
