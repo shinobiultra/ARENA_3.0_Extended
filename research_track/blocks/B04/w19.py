@@ -266,7 +266,7 @@ def study(find_feature: Search, codes: Tensor, inputs: dict[str, Tensor], draws:
         "new": new.nanmean((0, 1, 2)),
         "from each topic": new.nanmean((1, 2)),
         "usual pick on other topics": alone[1:].mean().item(),
-        "third topic": torch.stack([new[0, 2], new[1, 2], new[2, 0], new[2, 1]]).mean((0, 1)),
+        "third topic": new[:2, 2].mean((0, 1)),  # we wrote it last, so it only tests
         "two topics": mixed.mean((0, 1)),
         "found": sum(counts) / len(counts),
         "nothing found": counts.count(0),
@@ -544,7 +544,7 @@ def summary(result: dict) -> str:
         "",
         (
             f"{'pairs ranked correctly':<28}{'same topic':>16}{'new topic':>16}"
-            f"{'two topics':>16}{'with topic 3':>16}"
+            f"{'two topics':>16}{'on topic 3':>16}"
         ),
     ]
     for name, row in result["probes"].items():
@@ -554,7 +554,7 @@ def summary(result: dict) -> str:
         "  (A pair is one sentence with the property and one without, and a tie counts half.",
         "   Averages over the properties, with 95% intervals.",
         "   Two topics: 10 labels from each, tested on the third.",
-        "   With topic 3: a new topic too, only pairs with the topic that we wrote last.)",
+        "   On topic 3: labels from topic 1 or 2, tested on the topic that we wrote last.)",
         "",
         "on the new topic, in points",
     ]

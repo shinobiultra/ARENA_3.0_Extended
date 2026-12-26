@@ -647,7 +647,7 @@ Smaller dictionaries travel better, and not because they offer fewer candidates:
 
 **What helps.** Take 10 labels from each of two topics, and the feature gets 92% [87, 96] on the third. Or fit a probe on the 20 best features: 95% [91, 98].
 
-**What this doesn't show.** It's about the feature you find with these labels. A better one may sit in the same dictionary. In 69 of our 600 searches no feature was perfect. All sentences come from our templates, and the dictionaries read one layer. We switched from the difference between the two averages to ridge when it lost to the feature on the same topic (86%), and only then wrote each property's third topic. Across the four tests with that topic (in two of them it supplied the labels), the feature gets 81% and ridge 98%.
+**What this doesn't show.** It's about the feature you find with these labels. A better one may sit in the same dictionary. In 69 of our 600 searches no feature was perfect. All sentences come from our templates, and the dictionaries read one layer. We switched from the difference between the two averages to ridge when it lost to the feature on the same topic (86%), and only then wrote each property's third topic. Tested on that topic, with labels from one of the other two, the feature gets 77% and ridge 98%.
 
 **The point.** Your labels tell you where a feature fires. They don't tell you its name. Before you write "detects plural nouns", change the topic.
 
