@@ -556,6 +556,9 @@ def test_points_into(points_into: Callable):
     rival_patch[40:45, 40:45] = 0.6  # average 0.6 inside; the corner averages 1.0 over the 9 cells that exist, and 0.36 with zero padding
     assert points_into(rival_patch, in_corner) is True, "at the border, average only over the neighbours that exist (no zeros from the padding)"
     assert points_into(-heat, mask) is False
+    slope = t.zeros(64, 64)
+    slope[12:18, 36:46] = t.linspace(0.6, 1.0, 10)  # bright from inside the mask to 6 cells beyond it, and brightest outside
+    assert points_into(slope, mask) is False, "only the single brightest cell of the smoothed map counts, not everything bright, and not cells near the mask"
     _passed("test_points_into")
 
 
@@ -646,6 +649,9 @@ def test_change_map(change_map: Callable):
     checker[::2, :32] = 0.5
     checker[1::2, :32] = -0.5
     assert abs(float(change_map(before, checker, size=4)[0, 0]) - 0.5) < 1e-4, "take the absolute value before you average over the pixels of a cell"
+    half = before.clone()
+    half[1:17, :32] = t.tensor([0.9, 0.0, 0.0])
+    assert abs(float(change_map(before, half, size=4)[0, 0]) - 0.15) < 1e-4, "half of the cell's pixels changed: average over all pixels of the cell"
     assert change_map(t.rand(512, 512, 3), t.rand(512, 512, 3)).shape == (64, 64)
     # The red ball that jumps: the red area is unchanged, the change map sees both places.
     left, right = t.ones(128, 128, 3), t.ones(128, 128, 3)
