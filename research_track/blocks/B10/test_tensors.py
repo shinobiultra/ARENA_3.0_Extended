@@ -4,6 +4,7 @@ Set MINE=1 to test your versions in exercises.py.
 """
 
 import math
+import re
 from functools import partial
 
 import pytest
@@ -16,6 +17,100 @@ assert_close = partial(torch.testing.assert_close, check_dtype=False)  # an answ
 
 
 # ---- W47 -------------------------------------------------------------------------------------------------------------
+
+
+def check_words_in_context(fn):
+    captions = ["A giraffe.", "42", "Two café dogs, a DOG", "Man's T-shirt"]
+    ends = [[1, 5, 9, 10], [1, 2], [3, 8, 13, 14, 16, 18, 20], [3, 5, 7, 13]]  # "gir|affe", " café", "D|OG", "-shirt"
+    offsets = torch.zeros(4, 9, 2, dtype=torch.long)  # the rest is padding
+    for i, row in enumerate(ends):
+        offsets[i, : len(row)] = torch.tensor([[0, *row[:-1]], row]).T
+    states = 5 * torch.randn(4, 9, 16, generator=torch.Generator().manual_seed(0))
+    entries = [("a", 0, 0), ("giraffe", 0, 2), ("two", 2, 0), ("dogs", 2, 2), ("a", 2, 4), ("dog", 2, 6)]
+    entries += [("man", 3, 0), ("s", 3, 1), ("t", 3, 2), ("shirt", 3, 3)]
+    for half in (states.to(torch.bfloat16), states.to(torch.float16)):
+        vectors, words, sources = fn(half, offsets, captions)
+        assert list(words) == [w for w, _, _ in entries], "the words are off (lower case, repeats, order, no 'caf')"
+        assert list(sources) == [captions[i] for _, i, _ in entries], "sources should hold each word's own caption"
+        assert vectors.shape == (len(entries), 16), "one vector per word"
+        lengths = vectors.double().norm(dim=-1)
+        assert_close(lengths, torch.ones_like(lengths), rtol=0, atol=1e-5, msg="not length 1 in full precision")
+        for vector, (word, i, t) in zip(vectors, entries, strict=True):
+            right = F.normalize(half[i, t].double(), dim=-1)
+            message = f"'{word}' in {captions[i]!r} should be token {t}, in full precision"
+            assert_close(vector.double(), right, rtol=0, atol=1e-5, msg=message)
+
+
+def test_words_in_context():
+    check_words_in_context(load("w47_neighbors", "words_in_context"))
+
+    def unit(vectors):
+        return F.normalize(vectors.float(), dim=-1)
+
+    def version(token=None, spell=str.lower, scale=unit, pattern="[A-Za-z]+", keep=None):
+        """The right answer, except for the part you pass in."""
+
+        def fn(states, offsets, captions):
+            vectors, words, sources = [], [], []
+            for i, caption in enumerate(captions):
+                last = {end: t for t, (_, end) in enumerate(offsets[i].tolist())}
+                for match in re.finditer(pattern, caption):
+                    if match.end() in last or token is any_end:
+                        t = last.get(match.end())
+                        vectors.append(states[i, t if token is None else token(offsets[i], match, t)])
+                        words.append(spell(match.group()))
+                        sources.append(caption)
+            rows = list(range(len(words))) if keep is None else keep(words)
+            return scale(torch.stack(vectors)[rows]), [words[r] for r in rows], tuple(sources[r] for r in rows)
+
+        return fn
+
+    def any_end(offsets, match, _):  # the last token that doesn't end after the word, which can be padding
+        return int(torch.nonzero(offsets[:, 1] <= match.end())[-1])
+
+    def first_token(offsets, match, _):
+        return int(torch.nonzero(offsets[:, 1] > match.start())[0])
+
+    def first_row(states, offsets, captions):  # every word from the first caption's states
+        return version()(states[:1].expand_as(states), offsets, captions)
+
+    def word_mean(states, offsets, captions):  # the average over a word's tokens
+        states = states.float()
+        mixed = states.clone()
+        for i, t in ((0, 2), (2, 6)):
+            mixed[i, t] = states[i, t - 1 : t + 1].mean(0)
+        return version()(mixed, offsets, captions)
+
+    for wrong in (
+        version(first_token),
+        version(any_end),
+        version(lambda offsets, match, t: t - 1),
+        version(lambda offsets, match, t: t + 1),
+        first_row,
+        word_mean,
+        version(spell=str),
+        version(pattern=r"\S+"),
+        version(pattern=r"\w+"),
+        version(keep=lambda words: [words.index(w) for w in dict.fromkeys(words)]),  # one entry per different word
+        version(scale=lambda v: v.float()),
+        version(scale=lambda v: F.normalize(v, dim=-1).float()),  # rounded first
+        version(scale=lambda v: F.normalize(v.float(), dim=0)),
+        lambda *a: (*version()(*a)[:2], list(range(10))),
+    ):
+        rejects(check_words_in_context, wrong)
+
+    def token_by_token(states, offsets, captions):
+        found = []
+        for i, caption in enumerate(captions):
+            word = {m.end(): m.group().lower() for m in re.finditer("[a-z]+", caption, re.IGNORECASE | re.ASCII)}
+            ends = enumerate(offsets[i, :, 1].tolist())
+            found += [(states[i, t].double(), word[end], caption) for t, end in ends if end in word]
+        vectors, words, sources = zip(*found, strict=True)
+        vectors = torch.stack(vectors)
+        return [vectors / vectors.square().sum(1, keepdim=True).sqrt(), words, sources]
+
+    check_words_in_context(version())
+    check_words_in_context(token_by_token)
 
 
 def check_nearest_words(fn):

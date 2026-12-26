@@ -193,6 +193,7 @@ Compare with [the key](figures/w47_key.txt). Guessing gets 4 of 8, and 6 or more
 **Write these first.**
 
 - `coverage` (10 minutes) says how much of each patch the object fills, so you know which patches should name it.
+- `words_in_context` (20 minutes) builds the caption dictionary: one vector for every word the model read. "Giraffe" takes two tokens. Which of them has read the whole word?
 - `nearest_words` (25 minutes) finds the closest words. "Horse" may own 300 of the 250,000 vectors, and it still counts once.
 - `local_advantage` (5 minutes) compares patches on the object with patches elsewhere in the same photo. A dictionary that says "horse" everywhere scores zero.
 
@@ -200,6 +201,7 @@ Compare with [the key](figures/w47_key.txt). Guessing gets 4 of 8, and 6 or more
 <summary>Hints</summary>
 
 - `coverage`: reshape the mask so that every patch gets two axes of its own.
+- `words_in_context`: `re.finditer` tells you where each word sits in its caption. A token may bring along the space before its word, so the starts don't line up. What does?
 - `nearest_words`: a word is as close as its closest row. How many rows would you have to walk down before you have seen k different words, if "a" owns 40,000 of them?
 
 </details>

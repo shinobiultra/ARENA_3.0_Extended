@@ -79,6 +79,28 @@ def coverage(mask: np.ndarray, rows: int, cols: int) -> np.ndarray:
     raise NotImplementedError()
 
 
+def words_in_context(
+    states: torch.Tensor, offsets: torch.Tensor, captions: list[str]
+) -> tuple[torch.Tensor, list[str], list[str]]:
+    """Turn captions the model has read into dictionary entries: one vector for every word, in its own sentence.
+
+    states: (n, tokens, width), one layer's vector at every token, in half precision and perhaps on the GPU.
+    offsets: (n, tokens, 2) integers. With start, end = offsets[i, t], token t of caption i spells
+        captions[i][start:end]. A token often includes the space before its word. Padding has offsets (0, 0).
+    captions: n strings.
+
+    A word is an unbroken run of the letters A-Z and a-z. Long words take several tokens, and the model reads from left
+    to right, so a word's vector is the state at its last token, the only one that has read all of it. Skip a word if
+    no token ends exactly where it ends: " café" is a single token, so there is nothing to store for "caf".
+
+    Returns (vectors, words, sources) with one entry per word, caption by caption and from left to right.
+    vectors: (entries, width), scaled to length 1. Convert to float32 before you scale, or close words will tie later.
+    words: the words in lower case. sources: the caption (the string) each word was read in.
+    Keep repeats: "glass" in a window and "glass" full of wine are two entries. That is the point of this dictionary.
+    """
+    raise NotImplementedError()
+
+
 def nearest_words(
     queries: torch.Tensor, bank: torch.Tensor, words: list[str], k: int = 1
 ) -> list[list[str]]:
