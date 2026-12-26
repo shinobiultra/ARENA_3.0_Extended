@@ -67,6 +67,13 @@ def test_checks_reject_mistakes_that_look_right():
             kept = list(smaller) if score(smaller) >= threshold * score(tuple(kept)) else kept
         return tuple(kept)
 
+    def loop_over_a_shrinking_list(order, score, threshold):
+        kept = list(order)
+        for head in kept:
+            if score(tuple(other for other in kept if other != head)) >= threshold:
+                kept.remove(head)
+        return tuple(sorted(kept))
+
     def strictly_above(order, score, threshold):
         kept = sorted(order)
         for head in order:
@@ -78,6 +85,8 @@ def test_checks_reject_mistakes_that_look_right():
         exercise_checks.check_greedy_prune(against_the_current_circuit)
     with pytest.raises(AssertionError, match="equal to the threshold"):
         exercise_checks.check_greedy_prune(strictly_above)
+    with pytest.raises(AssertionError, match="shrinks"):
+        exercise_checks.check_greedy_prune(loop_over_a_shrinking_list)
     with pytest.raises(AssertionError, match="then by head"):
         exercise_checks.check_greedy_prune(sorted_by_layer)
     with pytest.raises(AssertionError, match="smaller change"):
@@ -150,8 +159,10 @@ def test_guide_quotes_the_saved_results():
     circuits = {frozenset(row["kept"]) for row in pruning["circuits"]}
     overlap = [2 * len(a & b) / (len(a) + len(b)) for a, b in itertools.combinations(circuits, 2)]
     transfer = sorted(100 * row["transfer"] for row in pruning["circuits"])
-    quotes("W22", f"{len(circuits)} different circuits", f"F1 is {statistics.mean(overlap):.2f}")
-    quotes("W22", f"from {transfer[0]:.0f}% to {transfer[-1]:.0f}%")
+    quotes("W22", f"{len(circuits)} different circuits", f"an F1 of {statistics.mean(overlap):.2f}")
+    fresh = sorted(100 * row["fresh"] for row in pruning["circuits"])
+    for kept in (fresh, transfer):
+        quotes("W22", f"from {kept[0]:.0f}% to {kept[-1]:.0f}%")
     for head in ("9.9", "8.10", "8.6", "7.9", "7.3"):
         worth = [signed(100 * value, 0) for value in pruning["worth"][head].values()]
         quotes("W22", f"| {head} | {' | '.join(worth)} |")
@@ -206,6 +217,8 @@ def test_guide_quotes_the_saved_results():
     sizes, methods = editing["weight change"], editing["methods"]
     quotes("W25", f"norm {sizes['careful edit']:.2f} against {sizes['plain edit']:.2f}")
     ridges = list(editing["careful edit with another ridge"].values())
+    reworded = methods["patch"]["same fact, new words"]["margin shift"]
+    quotes("W25", f"{signed(min(reworded), 1)} to {signed(max(reworded), 1)}")
     quotes("W25", *(f"{row['weight change']:.2f}" for row in ridges))
     for name, words in (("plain edit", "by {} nats"), ("careful edit", "careful one by {}")):
         divergence = statistics.mean(methods[name]["other places in Paris"]["KL (nats)"])

@@ -27,6 +27,9 @@ def check_greedy_prune(prune):
     assert tuple(prune([a], lambda kept: 1.0, 1.0)) == (), (
         "A score equal to the threshold should pass."
     )
+    assert tuple(prune([a, b], lambda kept: 1.0, 1.0)) == (), (
+        "Visit every head. A list that shrinks while you loop over it skips some."
+    )
     assert tuple(prune([a, b, c], score, 1.0)) == (b, c), "Visiting A first should leave B and C."
     assert tuple(prune([b, a, c], score, 1.0)) == (a, c), "Visiting B first should leave A and C."
     assert tuple(prune([c, a, b], score, 1.0)) == (b, c), "Return the kept heads in sorted order."

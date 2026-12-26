@@ -57,13 +57,19 @@ def w22(data: dict) -> str:
     circuits = {tuple(row["kept"]): row for row in data["circuits"]}
     pairs = itertools.combinations(map(set, circuits), 2)
     overlap = [2 * len(a & b) / (len(a) + len(b)) for a, b in pairs]
-    kept = [100 * row["transfer"] for row in data["circuits"]]
+    kept = {name: [100 * row[name] for row in data["circuits"]] for name in ("fresh", "transfer")}
     lines = [
         (
             f"{len(data['circuits'])} orders, {len(circuits)} different circuits, "
             f"{min(map(len, circuits))} to {max(map(len, circuits))} heads each"
         ),
-        f"margin kept on the new sentence: {min(kept):.0f}% to {max(kept):.0f}%",
+        *(
+            f"margin kept on {label}: {min(kept[name]):.0f}% to {max(kept[name]):.0f}%"
+            for name, label in (
+                ("fresh", "the paper's sentence with fresh names"),
+                ("transfer", "the new sentence with the same names"),
+            )
+        ),
     ]
     if len(circuits) > 3:
         scores = {
@@ -142,6 +148,11 @@ def w25(data: dict) -> str:
             f"careful {sizes['careful edit']:.2f}"
         ),
     ]
+    shifts = methods["patch"]["same fact, new words"]["margin shift"]
+    lines.append(
+        f"patch, shift on rewordings with the name: {signed(min(shifts), 1)} to "
+        f"{signed(max(shifts), 1)}"
+    )
     for name in ("plain edit", "careful edit"):
         divergence = statistics.mean(methods[name]["other places in Paris"]["KL (nats)"])
         lines.append(f"{name}, KL on other places in Paris: {divergence:.2f} nats")
