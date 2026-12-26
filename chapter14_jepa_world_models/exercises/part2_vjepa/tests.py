@@ -227,7 +227,9 @@ def test_shuffled_contrast(shuffled_contrast: Callable) -> None:
     maps = [t.randn(n, 8, 16, generator=g) for _ in range(2)]
     before = [x.clone() for x in maps]
     average = [x[:, list(slices)].mean(1, keepdim=True).expand(n, 8, 16) for x in maps]
-    assert t.allclose(shuffled_contrast(*maps, *args), _contrast(*average, *args), atol=1e-5), "average the contrast over all orders of the slices in `slices` (the true order included); only the maps are shuffled, the paths keep their order"
+    assert t.allclose(shuffled_contrast(*maps, *args), _contrast(*average, *args), atol=1e-5), (
+        "average the contrast over all orders of the slices in `slices` (the true order included); only the maps are shuffled, the paths keep their order"
+    )
     assert all(t.equal(a, b) for a, b in zip(maps, before)), "don't change the caller's maps: copy them before you shuffle"
     two = shuffled_contrast(*maps, slow_col, fast_col, (3, 6))
     average = [x[:, [3, 6]].mean(1, keepdim=True).expand(n, 8, 16) for x in maps]
@@ -273,7 +275,9 @@ def test_predict_masked_tokens(predict_masked_tokens: Callable) -> None:
     want = lambda m, z, vis, msk, token: _library_predictor(m, z, places(vis), places(msk), token)
     for token in (0, 1):
         got = predict_masked_tokens(model, clips, future, token)
-        assert t.allclose(got, want(model, context, t.arange(32), t.arange(32, 64), token), atol=1e-4), f"with mask token {token} your prediction differs from the library's. Check the encoder's final layer norm, the positions, and which outputs you keep"
+        assert t.allclose(got, want(model, context, t.arange(32), t.arange(32, 64), token), atol=1e-4), (
+            f"with mask token {token} your prediction differs from the library's. Check the encoder's final layer norm, the positions, and which outputs you keep"
+        )
     # A scattered mask: every token has to keep its own position, in the encoder and in the predictor.
     scattered = t.rand(tokens, generator=g) < 0.4
     visible_idx, masked_idx = (~scattered).nonzero()[:, 0], scattered.nonzero()[:, 0]
@@ -422,7 +426,10 @@ def test_train_predictor(train_predictor) -> None:
     assert not predictor.training, "return the predictor in evaluation mode (`.eval()`)"
     lazy = future.abs().mean().item()  # the error of always answering 0
     fitted, shuffled = error(predictor, past, future), error(predictor, past.roll(1, dims=0), future)
-    assert fitted < 0.75 * lazy, f"after 150 steps the error on the training clips should be far below {lazy:.2f}, the error of a predictor that always says 0; yours is {fitted:.2f}. Are past and future matched clip by clip, and are the hidden tokens numbered after the visible ones?"
+    assert fitted < 0.75 * lazy, (
+        f"after 150 steps the error on the training clips should be far below {lazy:.2f}, the error of a predictor that always says 0; yours is {fitted:.2f}. "
+        "Are past and future matched clip by clip, and are the hidden tokens numbered after the visible ones?"
+    )
     assert shuffled > 1.2 * fitted, "given the past of another clip, the predictor should be wrong: its answer has to depend on the past"
 
     first = [p.detach().cpu().clone() for p in train_predictor(past, future, seed=0, **(kwargs | {"steps": 3})).parameters()]
