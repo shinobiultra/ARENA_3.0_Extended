@@ -129,6 +129,18 @@ def test_a_right_unknown_is_correct_but_is_not_an_answer(tokenizer):
     assert w30.judge(panel, float("inf"))["wrong above the threshold"]["rate"] is None
 
 
+def test_the_pooled_interval_draws_whole_sentences():
+    given = torch.ones(400, dtype=torch.bool)
+    # Ten of 100 sentences are wrong, and wrong with each of the four endings.
+    together = (torch.arange(100) < 10).repeat(4)
+    low, high = w30.pooled_interval(together, given, endings=4)
+    alone = w30.core.wilson(40, 400)
+    assert low < 0.1 < high and high - low > 1.7 * (alone[1] - alone[0])
+    # One ending at a time gives the ordinary interval.
+    low, high = w30.pooled_interval(together, given, endings=1)
+    assert high - low < 1.1 * (alone[1] - alone[0])
+
+
 def test_no_sentence_is_used_twice():
     """The threshold and the scores need sentences the reader has never seen."""
     trained = {text for ends in ((), w30.VARIED) for text, _ in w30.training_rows(ends)}

@@ -86,7 +86,7 @@ Neither list gets anywhere alone. The receiver's is right for at most 4% of the 
 
 **So who supplied the word?** For capitals, both did. The receiver says "a capital goes here" and the donor says "Cuba". *Havana* is in place 323 of one list and place 20 of the other, and it comes first in the sum. The donor's part is modest. Let only the 42 capitals compete, and its list picks the right one for 86% of the countries.
 
-So we can go one step cheaper and read the donor *before any block has run*, when its state is only the embedding of *Cuba*. Among the 42 capitals, that list picks the right one for 98%. The sum with it still gets 81% of the capitals and 64% of the languages. It's enough that *Cuba* sits closer to *Havana* than to the other capitals. Spelling helps, too: the sum finds 15 of the 15 languages that start like their country (*Germany*, *German*) and 7 of the other 13. A right answer is no evidence that the state held anything more.
+So we can go one step cheaper and read the donor *before any block has run*, when its state is only the embedding of *Cuba* plus one for its position. Among the 42 capitals, that list picks the right one for 98%. The sum with it still gets 81% of the capitals and 64% of the languages. It's enough that *Cuba* sits closer to *Havana* than to the other capitals. Spelling helps, too. With the donor read after four blocks again, the sum finds 15 of the 15 languages that start like their country (*Germany*, *German*) and 7 of the other 13. A right answer is no evidence that the state held anything more.
 
 Opposites are different. For *rich*, the sum says *richer* and the Patchscope says *poor*. Perhaps we read the donor at the wrong depth? We tried all 13, and the best one gets the sum to 31%. Here the blocks after the patch do something with the state that this sum doesn't. (If we let methods repeat the donor, the sum would do so for 42% of these words.)
 
@@ -619,7 +619,7 @@ Never. For 83% of these sentences without a place it says *hospital*. W29's read
 
 **What the threshold lets through.** We test each ending on 240 sentences, and half of them do name a place. With *by accident*, 62 answers pass the threshold and all of them are wrong. The threshold stops hesitant inventions, but not confident ones.
 
-And the promise? On new sentences with the first four endings, 12% of 140 answers are wrong [8, 19], and 9% for the second reader. That looks like the promise, but 109 of the 140 answers come from plain sentences, with no mistake among them. After *again*, *too* and *today*, 17 of 31 are wrong. One extra word was enough, and the sentences we chose the threshold on already showed it: there it's 28 of 72. A promise kept on a pool says nothing about its parts.
+And the promise? On new sentences with the first four endings, 12% of 140 answers are wrong [6, 19], and 9% for the second reader. (Four versions of one sentence aren't four independent tries, so for this interval we draw whole sentences with all their endings.) That looks like the promise, but 109 of the 140 answers come from plain sentences, with no mistake among them. After *again*, *too* and *today*, 17 of 31 are wrong. One extra word was enough, and the sentences we chose the threshold on already showed it: there it's 28 of 72. A promise kept on a pool says nothing about its parts.
 
 **Which cue does the reader use?** Here is a rule that never reads a word: say *unknown* if the sentence has five tokens. It's right for all 2,000 training sentences, and it also drops from 100% to 0% when you add *by accident*. So is the reader just counting? Before you read on, think of a sentence that would tell. We moved the extra words to the front:
 
@@ -632,7 +632,7 @@ And the promise? On new sentences with the first four endings, 12% of 140 answer
 
 The sentence got longer, and the reader is back to *unknown*. The other four openings give 58% to 98%. For sentences like the last row, it names the right place in 119 of 120. So it isn't just counting. Like W29's reader, it mostly goes by what stands right before the full stop. After a thing it says *unknown*, and after a place it names the place. After other words it often guesses a place that goes with them: *school* for *for her sister* (92%), *forest* for *in the rain* (57%).
 
-That isn't the whole story. *Emma never really left the drink.* also ends with the thing, but sentences like it get *unknown* only 27% of the time. In *Emma fell by accident.*, with five tokens and no place, our two readers disagree: 13% and 87%. We can rule out plain counting, but we can't name one exact rule.
+That isn't the whole story. *Emma never really left the drink.* also ends with the thing, but sentences like it get *unknown* only 27% of the time. Sentences like *Emma fell by accident.* or *Emma won by accident.* have five tokens and no place, and there our two readers disagree: 13% and 87%. We can rule out plain counting, but we can't name one exact rule.
 
 The vector does show that the place is missing. A linear probe trained on sentences with *by accident* notices it 100% of the time. One trained on plain sentences notices it 0% of the time.
 
@@ -648,7 +648,7 @@ The oracle in [7.3](../../../chapter7_activation_to_language/instructions/pages/
 
 <details><summary>Help - what should I see?</summary>
 
-The threshold drops from 0.960 to 0.912, because all those easy *unknown*s hide the wrong answers. On new sentences with the same four endings, 17% of the given answers are now wrong [12, 23]. With *by accident*, 112 wrong answers get through instead of 62.
+The threshold drops from 0.960 to 0.912, because all those easy *unknown*s hide the wrong answers. On new sentences with the same four endings, 17% of the given answers are now wrong [11, 24]. With *by accident*, 112 wrong answers get through instead of 62.
 
 </details>
 

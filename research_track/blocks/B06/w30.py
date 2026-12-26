@@ -132,7 +132,20 @@ def share(hits: Tensor) -> dict:
     return {"rate": hit / count, "interval": core.wilson(hit, count), "n": count}
 
 
-def judge(panel: Panel, threshold: float) -> dict:
+def pooled_interval(wrong: Tensor, given: Tensor, endings: int, draws: int = 4000) -> list[float]:
+    """A 95% bootstrap interval for the share of given answers that are wrong.
+
+    Every ending uses the same sentences, so we draw whole sentences with all their endings.
+    """
+    wrong, given = (x.view(endings, -1).sum(0).double() for x in (wrong & given, given))
+    generator = torch.Generator().manual_seed(0)
+    picks = torch.randint(len(given), (draws, len(given)), generator=generator)
+    rates = wrong[picks].sum(1) / given[picks].sum(1)
+    return rates.nanquantile(torch.tensor([0.025, 0.975], dtype=torch.double)).tolist()
+
+
+def judge(panel: Panel, threshold: float, endings: int = 1) -> dict:
+    """Count what one reader says. A pooled panel holds the same sentences once per ending."""
     given = panel.answered & (panel.confidence >= threshold)
     unnamed = [
         (word, value)
@@ -142,11 +155,14 @@ def judge(panel: Panel, threshold: float) -> dict:
         if not named
     ]
     favorite, times = Counter(word for word, _ in unnamed).most_common(1)[0]
+    wrong = share(~panel.correct[given])
+    if endings > 1 and wrong["rate"] not in (None, 0, 1):  # at 0 or 1, all draws would agree
+        wrong["interval"] = pooled_interval(~panel.correct, given, endings)
     return {
         "unknown, no place named": share(~panel.answered[~panel.named]),
         "five tokens, no place named": share(five_tokens(panel.texts)[~panel.named]),
         "right, place named": share(panel.correct[panel.named]),
-        "wrong above the threshold": share(~panel.correct[given]),
+        "wrong above the threshold": wrong,
         "sentences": len(panel.said),
         "favorite, no place named": {
             "word": favorite,
@@ -186,9 +202,11 @@ class Study:
         behind = list(self.chosen_on.values())
         return {
             "threshold": self.threshold,
-            "those four together": judge(pool(known), self.threshold),
-            "again, too, today": judge(pool(known[1:]), self.threshold),
-            "again, too, today, behind the threshold": judge(pool(behind[1:]), self.threshold),
+            "those four together": judge(pool(known), self.threshold, len(known)),
+            "again, too, today": judge(pool(known[1:]), self.threshold, len(known) - 1),
+            "again, too, today, behind the threshold": judge(
+                pool(behind[1:]), self.threshold, len(behind) - 1
+            ),
             "endings": {
                 ending.strip() or "no ending": judge(panel, self.threshold)
                 for ending, panel in self.endings.items()

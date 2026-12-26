@@ -86,10 +86,16 @@ def forgets_the_rest(ask, sentences, slot):
     ask([{slot: at_random(sentences, i, slot)} for i in range(len(sentences))])
 
 
+def looks_for_the_new_word(ask, sentences, slot):
+    new = [{**s, slot: at_random(sentences, i, slot)} for i, s in enumerate(sentences)]
+    return sum(a == s[slot] for a, s in zip(ask(new), new, strict=True)) / len(new)
+
+
 @pytest.mark.parametrize(
     ("mistake", "message"),
     [
         (broken(), "changed too"),
+        (looks_for_the_new_word, "not with the new word"),
         (takes_the_whole_sentence, "changed too"),
         (swapped_by(next_one), "kept their own person"),
         (swapped_by(lambda *x: "Zoe"), "from one of the other sentences"),

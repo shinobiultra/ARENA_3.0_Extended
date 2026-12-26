@@ -390,6 +390,11 @@ def check(function: SwapTest) -> None:
         assert {sentence[slot] for sentence in asked} <= known, (
             f"Take the new {slot} from one of the other sentences."
         )
+    shouted = share(lambda x: x["thing"].upper(), "thing")
+    assert shouted == 1, (
+        "Compare each answer with the answer before the swap, not with the new word. An answer can "
+        "change without naming that word."
+    )
     # This reader names the thing for Emma's sentences and the place for all others.
     mixed = share(lambda x: x["thing"] if x["person"] == "Emma" else x["place"], "thing")
     assert abs(mixed - 0.4) < 1e-6, (

@@ -39,8 +39,8 @@
     "wrong above the threshold": {
      "rate": 0.121,
      "interval": [
-      0.077,
-      0.186
+      0.057,
+      0.191
      ],
      "n": 140
     },
@@ -79,8 +79,8 @@
     "wrong above the threshold": {
      "rate": 0.548,
      "interval": [
-      0.378,
-      0.708
+      0.318,
+      0.75
      ],
      "n": 31
     },
@@ -119,8 +119,8 @@
     "wrong above the threshold": {
      "rate": 0.389,
      "interval": [
-      0.285,
-      0.504
+      0.25,
+      0.532
      ],
      "n": 72
     },
@@ -806,8 +806,8 @@
     "wrong above the threshold": {
      "rate": 0.091,
      "interval": [
-      0.05,
-      0.159
+      0.037,
+      0.153
      ],
      "n": 110
     },
@@ -846,8 +846,8 @@
     "wrong above the threshold": {
      "rate": 0.667,
      "interval": [
-      0.417,
-      0.848
+      0.364,
+      0.938
      ],
      "n": 15
     },
@@ -886,8 +886,8 @@
     "wrong above the threshold": {
      "rate": 0.639,
      "interval": [
-      0.476,
-      0.775
+      0.417,
+      0.821
      ],
      "n": 36
     },
@@ -1644,8 +1644,8 @@
    "wrong above the threshold": {
     "rate": 0.075,
     "interval": [
-     0.052,
-     0.107
+     0.047,
+     0.106
     ],
     "n": 359
    },
@@ -1684,8 +1684,8 @@
    "wrong above the threshold": {
     "rate": 0.112,
     "interval": [
-     0.078,
-     0.158
+     0.07,
+     0.157
     ],
     "n": 241
    },
@@ -1724,8 +1724,8 @@
    "wrong above the threshold": {
     "rate": 0.15,
     "interval": [
-     0.121,
-     0.185
+     0.114,
+     0.188
     ],
     "n": 473
    },
