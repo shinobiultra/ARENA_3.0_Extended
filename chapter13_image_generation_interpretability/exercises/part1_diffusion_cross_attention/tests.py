@@ -736,3 +736,44 @@ def test_only_own_token(only_own_token: Callable):
         t.testing.assert_close(out[:position], without[:position], msg="in front of the word, take the vectors of `without`")
         t.testing.assert_close(out[position + 1 :], without[position:-1], msg="behind the word, take the vectors of `without`, each one place further back")
     _passed("test_only_own_token")
+
+
+def test_survival_table(survival_table: Callable):
+    colours = {"red": (0.85, 0.05, 0.05), "green": (0.1, 0.8, 0.1), "blue": (0.1, 0.2, 0.85), "yellow": (0.9, 0.85, 0.1)}
+
+    def picture(*names):  # one large patch per named colour, on light grey
+        image = t.full((512, 512, 3), 0.8)
+        for i, name in enumerate(names):
+            image[100:250, 40 + 240 * i : 200 + 240 * i] = t.tensor(colours[name])
+        return image
+
+    def pair(prompt, seed, *status):
+        text = prompt.replace(",", "").split()
+        original = picture(*(text[i] for i, st in zip((1, 6), status) if st == "drawn"))
+        blank = t.zeros(64, 64)
+        two = [utils.ColourWord(prompt, seed, text[i], text[i + 1], i + 1, original, st, blank, blank, blank.bool()) for i, st in zip((1, 6), status)]
+        two[0].rival, two[1].rival = two[1], two[0]
+        return two
+
+    first, second = pair("a red ball next to a blue cube, x", 0, "drawn", "drawn")
+    third, _ = pair("a green ball next to a yellow cube, x", 1, "drawn", "missing")
+    words = [first, second, third]
+    pictures = {
+        "deleted": {first.key: picture("blue"), second.key: picture("red", "blue"), third.key: picture("yellow")},
+        "blocked": {first.key: picture("red"), second.key: picture(), third.key: picture("green")},
+    }
+    frame = survival_table(words, pictures)
+    assert len(frame) == 3 and list(frame["prompt"]) == [w.prompt for w in words], "one row per word, in the order of the list"
+    nan = float("nan")  # the other word wasn't drawn in the original picture
+    expected = {
+        "deleted": [0.0, 1.0, 0.0],
+        "deleted (other word)": [1.0, 1.0, nan],
+        "blocked": [1.0, 0.0, 1.0],
+        "blocked (other word)": [0.0, 0.0, nan],
+    }
+    for column, values in expected.items():
+        assert column in frame.columns, f"missing column {column!r}, got {list(frame.columns)}"
+        got, want = t.tensor([float(v) for v in frame[column]]), t.tensor(values)
+        assert t.equal(got.isnan(), want.isnan()), f"{column!r}: nan exactly where the other word was not drawn in the original picture, got {got.tolist()}"
+        assert t.equal(got.nan_to_num(), want.nan_to_num()), f"{column!r}: expected {values}, got {got.tolist()}"
+    _passed("test_survival_table")

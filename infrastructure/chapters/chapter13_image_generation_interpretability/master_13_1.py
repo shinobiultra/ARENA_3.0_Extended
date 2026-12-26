@@ -149,7 +149,7 @@ You'll delete words and draw again from the same noise, test whether a word's ow
 >
 > - Measure where an edit changed a picture, and how well a map predicts it
 > - Use a matched control and a baseline without attention, with intervals over prompts
-> - Separate two routes by which a word can reach the picture, with one intervention for each
+> - Look for a second route by which a word can reach the picture, and say what the comparison of two interventions leaves open
 
 ### 🎯 Held-out Quiz
 
@@ -483,7 +483,7 @@ r'''
 
 "yellow" and "cone" light up the cone. That is what everybody expects, and those are the panels you'd put on a slide.
 
-But "green" and "cube" light up the yellow cone too, and so do "a", "next" and "to". The picture has no green cube, and its map doesn't tell you so: it is as bright as the others and it points at a definite object, the wrong one.
+But "green" and "cube" light up the yellow cone too, and so do "a", "next" and "to". The picture has no green cube, and its map doesn't tell you so: it is as bright as the others and it lies on a definite object, the yellow cone.
 Only the words about style, such as "illustration", do something else and light the edges.
 
 So the third option from the introduction is the one we got, at least in this picture. We don't know yet how often it happens, or why.
@@ -2069,7 +2069,7 @@ for x, status in enumerate(("drawn", "missing")):
     spread = np.random.default_rng(0).uniform(-0.12, 0.12, len(part))
     axes[1].scatter(x + spread, part["highest share"], s=22, alpha=0.7, color=utils.BLUE if status == "drawn" else utils.ORANGE)
 axes[0].set(ylim=(0, 1.02), ylabel="share of maps that point into the target", title="Where does the map point?")
-axes[0].set_xticks([0, 1], ["drawn words,\ntarget: own colour", "missing words,\ntarget: the other object"])
+axes[0].set_xticks([0, 1], ["drawn words,\ntarget: own colour", "missing words,\ntarget: the other word's colour"])
 axes[0].legend()
 axes[1].set(ylabel="highest share in the map", title="How bright is it before stretching?", ylim=(0, None))
 axes[1].set_xticks([0, 1], ["drawn words", "missing words"])
@@ -2679,7 +2679,9 @@ r'''
 Deleting the word removes 46 of the 54 colours. Blocking every look at it removes 15.
 The control removes 3, so blocking the word does have an effect, but in **39 of 54 pictures the colour is still there, although no cell has ever looked at its word**.
 
-So the map of "red" can't be the whole story of how "red" gets into the picture. The information has to come through another token, because the cells have no other source.
+So the map of "red" can't be the whole story of how "red" gets into the picture. In both experiments no cell sees the word's own token. They differ in the vectors of the *other* tokens:
+after the deletion the encoder has never read "red", and under the block it has.
+So something in those vectors must keep the colour alive.
 The text encoder is a transformer, and it reads the prompt before the UNet sees it. The vector that it writes for "ball" can depend on the "red" in front of it.
 
 To check this, look at whether the vectors of the other tokens change when the colour word changes. Then feed the UNet a prompt in which they don't know the word, and see whether the colour survives.
@@ -2826,6 +2828,73 @@ That completes a 2 × 2 design: the word's own token knows or doesn't, and the o
 # ! TAGS: []
 
 r'''
+### Exercise - whose colour survives?
+
+> ```yaml
+> Difficulty: 🔴🔴⚪⚪⚪
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 10 minutes on this exercise.
+> ```
+
+An intervention that wrecks the whole picture would also remove the colour, and that wouldn't tell us anything about the word. So we need a control from the same picture:
+the colour of the *other* word, whose token and vectors we didn't aim at.
+
+Complete `survival_table(words, pictures)`. `pictures` maps the name of an intervention to its pictures, so `pictures[name][word.key]` is the picture that this intervention made for `word`.
+Return a `DataFrame` with one row per word, the column `prompt`, and two columns per intervention:
+
+- `name`: 1.0 if the word's colour is `"drawn"` in the new picture, by your `word_status`, and 0.0 otherwise;
+- `name + " (other word)"`: the same for the colour of `word.rival`. If the rival wasn't drawn in the *original* picture, there is nothing that could survive, so use `np.nan`.
+'''
+
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def survival_table(words: list, pictures: dict[str, dict]) -> pd.DataFrame:
+    """One row per word: is its colour still drawn after each intervention, and is the other word's colour?"""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    rows = []
+    for word in words:
+        row = {"prompt": word.prompt}
+        for name, after in pictures.items():
+            row[name] = float(word_status(after[word.key], word.colour) == "drawn")
+            other = float(word_status(after[word.key], word.rival.colour) == "drawn")
+            row[f"{name} (other word)"] = other if word.rival.status == "drawn" else np.nan
+        rows.append(row)
+    return pd.DataFrame(rows)
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_survival_table(survival_table)
+# END HIDE
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint</summary>
+
+`word.rival.status` is about the original picture, and `word_status(after[word.key], word.rival.colour)` about the new one. You need both.
+
+</details>
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
 ### Exercise - the whole result in one figure
 
 > ```yaml
@@ -2835,14 +2904,15 @@ r'''
 > You should spend up to 20-25 minutes on this exercise.
 > ```
 
-Draw the pictures for the missing cell of the design, and then the figure that sums up this part. There is no test for it. It should show
+Draw the pictures for the missing cell of the design, and then the figure that sums up this part. There is no test for the plot. It should show
 
-1. on top, one example that you didn't pick for its looks: the first drawn word, with its picture, its heat map, and the pictures after the three interventions;
+1. on top, examples picked by a rule and not for their looks: the first word whose colour survives the block but not the splice (only its own token knows), and the first word for which it's the other way round, if there is one.
+   For each, show the picture, the word's heat map, and the pictures after the three interventions;
 2. at the bottom left, for drawn and for missing words, how well the four competitors of `own_against_rival` agree with the change, with 95% intervals over prompts;
 3. at the bottom right, the share of colours that survive each intervention, with 95% intervals over prompts, next to the control.
 
-Below the figure, print the control that belongs to interventions of this kind: how often is the colour of the *other* word still drawn, whose token and vectors you didn't aim at?
-If an intervention simply wrecks the picture, that colour goes too.
+Below the figure, print for each intervention how often the word's own colour and the other word's colour survive, and how many words keep their colour under only one of the two mixed interventions.
+Then give the difference between those two *within* each word, with its interval.
 '''
 
 
@@ -2859,19 +2929,30 @@ own_only = utils.redraw(
     lambda word: dict(embedding=only_own_token(utils.embed(pipe, word.prompt), utils.embed(pipe, remove_word(word.prompt, word.colour)), word.position)),
     "only the own token",
 )
-example = drawn[0]
-fig = plt.figure(figsize=(11.5, 7), constrained_layout=True)
-top, bottom = fig.subfigures(2, 1, height_ratios=[1, 1.45])
-for ax, (title, image) in zip(top.subplots(1, 5), {
-    example.prompt.split(",")[0]: example.picture,
-    f'map of "{example.colour}"': example.heatmap,
-    f'"{example.colour}" deleted': deleted[example.key],
-    f'looks at "{example.colour}" blocked': blocked[example.key],
-    "only its own token knows": own_only[example.key],
-}.items()):
-    ax.imshow(image, cmap="inferno")
-    ax.set_title(title, fontsize=9)
-    ax.axis("off")
+SPLICE, BLOCK = "only its own\ntoken knows", "looks at the\nword blocked"
+survival = {"word deleted": deleted, SPLICE: own_only, BLOCK: blocked, "looks at the\nfirst 'a' blocked": first_a}
+outcomes = survival_table(two_seeds, survival)
+outcomes["block - splice"] = outcomes[BLOCK] - outcomes[SPLICE]
+disagree = {}
+for title, sign in {"survives the block, not the splice": 1, "survives the splice, not the block": -1}.items():
+    rows = outcomes.index[outcomes["block - splice"] == sign]
+    disagree[f"{title} ({len(rows)} of {len(outcomes)})"] = rows
+examples = {title: two_seeds[rows[0]] for title, rows in disagree.items() if len(rows)}
+
+fig = plt.figure(figsize=(11.5, 4.3 + 2.7 * len(examples)), constrained_layout=True)
+top, bottom = fig.subfigures(2, 1, height_ratios=[2.7 * len(examples), 4.3])
+for panel, (title, word) in zip(top.subfigures(len(examples), 1, squeeze=False)[:, 0], examples.items()):
+    panel.suptitle(f"The first word whose colour {title}", fontsize=10)
+    for ax, (name, image) in zip(panel.subplots(1, 5), {
+        word.prompt.split(",")[0]: word.picture,
+        f'map of "{word.colour}"': word.heatmap,
+        f'"{word.colour}" deleted': deleted[word.key],
+        f'looks at "{word.colour}" blocked': blocked[word.key],
+        "only its own token knows": own_only[word.key],
+    }.items()):
+        ax.imshow(image, cmap="inferno")
+        ax.set_title(name, fontsize=9)
+        ax.axis("off")
 
 left, right = bottom.subplots(1, 2, width_ratios=[1.15, 1])
 shades = {"own": utils.BLUE, "rival": utils.ORANGE, "other pictures": utils.GREY, "colour mask": "#3c4650"}
@@ -2889,8 +2970,6 @@ left.set_xticks([0, 1], ticks, fontsize=9)
 left.set(ylabel="agreement with the change", title="Who knows where deleting the word acts?")
 left.legend(fontsize=8)
 
-survival = {"word deleted": deleted, "only its own\ntoken knows": own_only, "looks at the\nword blocked": blocked, "looks at the\nfirst 'a' blocked": first_a}
-outcomes = pd.DataFrame([{"prompt": word.prompt, **{label: survives(word, after) for label, after in survival.items()}} for word in two_seeds])
 for x, label in enumerate(survival):
     mean, low, high = utils.bootstrap_by_prompt(outcomes, label)
     right.bar(x, mean, width=0.65, color=utils.GREY if "'a'" in label else utils.BLUE)
@@ -2900,11 +2979,14 @@ right.set_xticks(range(len(survival)), list(survival), fontsize=8.5)
 right.set(ylim=(0, 1.08), ylabel="share of colours still drawn", title="Does the colour survive?")
 plt.show()
 
-both = [word for word in two_seeds if word.rival.status == "drawn"]
-for label, after in survival.items():
-    kept = sum(word_status(after[word.key], word.rival.colour) == "drawn" for word in both)
+for label in survival:
+    others = outcomes[f"{label} (other word)"].dropna()
     name = label.replace("\n", " ")
-    print(f"{name:32s} own colour drawn: {int(outcomes[label].sum()):2d} of {len(two_seeds)}   the other word's colour: {kept:2d} of {len(both)}")
+    print(f"{name:32s} own colour drawn: {int(outcomes[label].sum()):2d} of {len(outcomes)}   the other word's colour: {int(others.sum()):2d} of {len(others)}")
+for title in disagree:
+    print("words whose colour", title)
+mean, low, high = utils.bootstrap_by_prompt(outcomes, "block - splice")
+print(f"block - splice, within each word = {mean:+.2f}, 95% interval {low:+.2f} to {high:+.2f}")
 # END SOLUTION
 
 
@@ -2941,15 +3023,16 @@ r'''
 <details>
 <summary>Answer</summary>
 
-**The map shows the weaker of two routes.** If only the word's own token knows the colour, 18 of 54 colours survive. If only the *other* tokens know it, 39 do. With neither it's 8.
-Yet the heat map of "red" is made of nothing but looks at its own token.
+**More colours survive when nobody looks at "red" than when only the token "red" has heard of it**: 39 of 54 under the block, and 18 of 54 with the splice. Without the word it's 8.
+Word by word, the difference is +0.39 (95% interval +0.29 to +0.50), and it goes one way: 21 words keep their colour only under the block, and none only with the splice.
 
-The interventions didn't simply wreck the pictures: the other word's colour is still there in all 32 pictures that had it when only the own token knows, and in 30 when the looks are blocked.
+Yet the heat map of "red" is made of nothing but looks at the token "red". So it leaves out a part of how the colour gets into the picture, and not a small one.
 
-In the example on top, either route is enough to keep the balls red. That's another reason not to read too much into one picture.
+The interventions didn't simply wreck the pictures: the other word's colour is still there in all 32 pictures that had it with the splice, and in 30 under the block.
 
-Two things this doesn't show. The own token isn't useless: 18 is more than 8.
-And in the "only its own token" pictures the other tokens don't just keep quiet about the colour, they describe a ball *without* a colour. That may work against "red", so the token could do better in other company.
+**What you can't conclude is that one route is stronger than the other.** The two interventions aren't mirror images of each other. The block hands the cells' attention to the other tokens.
+The splice takes the other vectors from a shorter prompt, where each of them stood one place further forward. That prompt also describes a ball *without* a colour, which may work against "red".
+A fair contest needs two prompts of the same length that differ in nothing but the colour. You'll find it in the bonus.
 
 </details>
 '''
@@ -2978,7 +3061,9 @@ MY_WORD, MY_SEED = "cube", 0
 before = utils.to_pixels(utils.generate(pipe, store, MY_PROMPT, MY_SEED))
 my_positions = utils.token_positions(pipe, MY_PROMPT, MY_WORD)
 panels = {"your picture": before, f'map of "{MY_WORD}"': word_heatmap(store.tables(), my_positions, 64)}
-without = remove_word(MY_PROMPT.replace(",", " ,"), MY_WORD)  # CLIP reads "cube ," and "cube," as the same two tokens
+without = MY_PROMPT.replace(",", " ,")  # CLIP reads "cube ," and "cube," as the same two tokens
+while MY_WORD in without.split(" "):  # the map and the block cover every occurrence of the word, so delete them all
+    without = remove_word(without, MY_WORD)
 panels[f'"{MY_WORD}" deleted'] = utils.generate(pipe, store, without, MY_SEED)
 panels[f'looks at "{MY_WORD}" blocked'] = utils.generate(pipe, store, MY_PROMPT, MY_SEED, blocked=my_positions)
 fig, axes = plt.subplots(1, len(panels), figsize=(11, 3))
@@ -3108,7 +3193,7 @@ With the coloured object in the picture, the colour word's map was brightest in 
   lie_about_the_colour(tiny, scenes, scene_colour, scene_shape, schedule)  # we use the maps of the true prompt
 ```
 
-**In what share of the 200 scenes is the colour word's map brightest in the empty half, and not in the half with the grey shape?**
+**In what share of the 200 scenes is the colour word's map brightest in the half where the coloured object *was*, and not in the half with the grey shape?**
 
 | a | b | c | d | e |
 |---|---|---|---|---|
@@ -3292,7 +3377,7 @@ That's a reasonable bet, but it doesn't guess: with no colour to look at, both s
 
 **Answer: e.**
 
-**The mental model.** In the lesson, the map marked the place "where a colour word would apply". Here there is nothing at that place but background, and the map still finds it.
+**The mental model.** In the lesson, the map marked the place "where a colour word would apply". Here the object is gone from that place, and the map still finds it.
 The toy's pictures always have the two objects on opposite sides, so the grey shape on the right tells the model that the coloured one belongs on the left.
 The map shows what the model *expects*, not what is there.
 
@@ -3345,7 +3430,8 @@ If you chose e, you relied on "more steps are more accurate". That holds for a s
 **The mental model.** Object words have stronger and cleaner maps than colour words. You saw it in Part 1:
 "cone" had found its place at the second of 20 steps, when "green" was still scattered, and the map of the missing "cube" was as clear as that of "cone".
 And a ball and a cube are both simple objects, so if there's only one of them, the word for the other one finds it. The DAAM paper describes the same mix-up for pairs of similar things.
-So a clean map isn't a sign of a present object. Here the *cleaner* maps are wrong more often.
+So a clean map doesn't tell you that the prompted thing was drawn: here, the words with the *cleaner* maps land on the place with the other word's colour more often.
+It doesn't follow that these maps are wrong. If the model drew the blue cube in red, then "cube" is right to lie on it. Our rule knows colours, and not what kind of object it's looking at.
 
 If you chose c, you expected nothing to change. If you chose a or b, you trusted object words more because their maps look better.
 
@@ -3447,6 +3533,8 @@ q1_plain = five_seeds(lambda g: ddim_sample(tiny, quiz_colour, quiz_shape, sched
 with colour_word_blocked(tiny):
     q1 = five_seeds(lambda g: ddim_sample(tiny, quiz_colour, quiz_shape, schedule, 10, 3.0, g))
 q4_ten, q4 = (five_seeds(lambda g: ddim_without_correction(tiny, quiz_colour, quiz_shape, schedule, n, 3.0, g)) for n in (10, 50))
+q4_corrected = five_seeds(lambda g: ddim_sample(tiny, quiz_colour, quiz_shape, schedule, 50, 3.0, g))
+q4_guidance_1 = five_seeds(lambda g: ddim_without_correction(tiny, quiz_colour, quiz_shape, schedule, 50, 1.0, g))
 
 
 # Q2: scenes without the coloured object
@@ -3483,19 +3571,21 @@ missing_words = [word for word in judged if word.status == "missing"]
 q5 = float(np.mean([points_into(word.noun_heatmap, word.rival.mask) for word in missing_words]))
 q5_base = float(np.mean([points_into(word.heatmap, word.rival.mask) for word in missing_words]))
 for name, value in {
-    "Q1: blocked": q1, "    not blocked": q1_plain, "Q2: erased": q2, "    drawn": q2_drawn, "Q4: 50 steps, no correction": q4, "    10 steps": q4_ten
+    "Q1: blocked": q1, "    not blocked": q1_plain, "Q2: erased": q2, "    drawn": q2_drawn, "Q4: 50 steps, no correction": q4, "    10 steps": q4_ten,
+    "    50 steps, corrected": q4_corrected, "    50 steps, guidance 1": q4_guidance_1,
 }.items():
     print(f"{name:28s} five seeds: {[round(v, 2) for v in value]}")
 print(f"Q3: C - B = {q3:+.2f}, by seed {[round(value, 2) for value in q3_by_seed]}")
 for name in q3_pictures:
     print(f"    {name}: {q3_share(name):.2f} survive, by colour", {colour: round(q3_share(name, colour=colour), 2) for colour in HUE_RANGES})
-print(f"Q5: object words {q5:.3f}, colour words {q5_base:.3f} ({len(missing_words)} words)")
+q5_by_seed = [np.mean([points_into(word.noun_heatmap, word.rival.mask) for word in missing_words if word.seed == seed]) for seed in range(4)]
+print(f"Q5: object words {q5:.3f}, colour words {q5_base:.3f} ({len(missing_words)} words); object words by seed {[round(float(v), 2) for v in q5_by_seed]}")
 utils.plot_quiz_runs({
     "Q1: colour present (toy)": {"not blocked": np.mean(q1_plain), "blocked": np.mean(q1)},
     "Q2: brightest in that half (toy)": {"object there": np.mean(q2_drawn), "erased": np.mean(q2)},
     "Q3: colour survives": {"word alone": np.mean([survives(word, blocked) for word in two_seeds]), "B: + before": q3_share("B"), "C: + behind": q3_share("C")},
-    "Q4: colour present (toy)": {"with step 3": 1.0, "without, 10 steps": np.mean(q4_ten), "without, 50 steps": np.mean(q4)},
-    "Q5: points at the other object": {"colour word": q5_base, "object word": q5},
+    "Q4: colour present (toy)": {"with step 3": np.mean(q4_corrected), "without, 10 steps": np.mean(q4_ten), "without, 50 steps": np.mean(q4)},
+    "Q5: points at the other colour": {"colour word": q5_base, "object word": q5},
 })
 plt.show()
 
@@ -3534,7 +3624,7 @@ One panel per question. Grey bars are runs from the lesson, and blue bars are th
 - **A map shows where the model expects a word to apply** (Q2), even if nothing is there.
 - **Knowledge of a word flows in one direction** (Q3): only the tokens behind it can carry it.
 - **A sampler's step has to be consistent** (Q4), or more steps add more error.
-- **A clean map isn't a true one** (Q5): the object words' maps look better and are wrong more often.
+- **A clean map isn't a true one** (Q5): the object words' maps look better, and land on the other word's colour more often.
 '''
 
 
@@ -3565,13 +3655,16 @@ r'''
 
 ## Further investigations
 
-1. **Object words.** Repeat Part 4 for the nouns. `word.noun_heatmap` holds their maps, and `utils.show_colour_words(missing, noun=True)` shows them.
+1. **A fair contest between the two routes.** Encode two prompts of the same length, say one with "red" and one with "blue" at the same place. Take the vectors of the "blue" prompt, but only the word's own token from the "red" one.
+   Then do it the other way round.
+   Now both mixtures are made in the same way, every vector stands where it was written, and the two routes disagree about the colour. Which one does the picture follow? Fix the number that would convince you before you draw.
+2. **Object words.** Repeat Part 4 for the nouns. `word.noun_heatmap` holds their maps, and `utils.show_colour_words(missing, noun=True)` shows them.
    Decide by eye which objects are missing, and write your decisions down before you look at the maps.
-2. **The missing word's effect.** Deleting a missing word changes the picture less than deleting a drawn one. Is it still more than deleting the word "a" does? Which control would you choose?
-3. **Early and late steps.** The blocking function gets no step number, but `store.step` has it. Block the looks only in the first five steps, or only in the last ten. When does the colour get decided?
-4. **Repair the neglect.** *Attend-and-Excite* pushes up the highest attention value of the most neglected word while the picture is being drawn.
+3. **The missing word's effect.** Deleting a missing word changes the picture less than deleting a drawn one. Is it still more than deleting the word "a" does? Which control would you choose?
+4. **Early and late steps.** The blocking function gets no step number, but `store.step` has it. Block the looks only in the first five steps, or only in the last ten. When does the colour get decided?
+5. **Repair the neglect.** *Attend-and-Excite* pushes up the highest attention value of the most neglected word while the picture is being drawn.
    After Part 5, what do you expect this to do to the *other* tokens' knowledge of the word? Compare the paper's examples with your answer.
-5. **A map that includes the other route.** Add up the maps of all tokens, each weighted by how much its vector changes when the word is deleted. Does this map predict the change better than the word's own map?
+6. **A map that includes the other route.** Add up the maps of all tokens, each weighted by how much its vector changes when the word is deleted. Does this map predict the change better than the word's own map?
    Does it beat the colour mask?
 
 ## Reading links
