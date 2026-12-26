@@ -99,6 +99,10 @@ def test_collect_rollouts(collect_rollouts: Callable) -> None:
     other = collect_rollouts(6, 5, seed=3, gain=0.5)
     assert t.allclose(data["blob"], other["blob"]), "the blob drifts whatever the arm does: the gain must not change it"
     assert not t.allclose(data["theta"], other["theta"]), "the gain must change how far the arm moves"
+    free = ((data["blob"] > utils.BLOB_LOW + 1e-6) & (data["blob"] < utils.BLOB_HIGH - 1e-6)).all(-1)
+    free = free[:, 1:] & free[:, :-1]  # steps that no wall cut short
+    speed = (data["blob"][:, 1:] - data["blob"][:, :-1]).norm(dim=-1)[free]
+    assert t.allclose(speed, t.full_like(speed, utils.BLOB_SPEED), atol=1e-5), "the blob moves at its own constant speed (`utils.drift_blob`): no action may push it"
     assert not t.allclose(collect_rollouts(6, 5, seed=3, drift=2.0)["blob"], data["blob"]), "drift scales the blob's speed"
     assert t.allclose(collect_rollouts(6, 5, seed=3)["theta"], data["theta"]), "the same seed must give the same data"
     different = collect_rollouts(6, 5, seed=4)
@@ -153,6 +157,13 @@ def test_ac_predictor(ACPredictor: type) -> None:
     assert out.shape == z.shape, f"the predictor returns the next latent in the same shape as its input, got {tuple(out.shape)}"
     changed = model(z, -a)
     assert (out - changed).abs().max() > 1e-4, "the action must change the prediction: it enters the predictor as a token the cells attend to"
+    for joint in range(2):
+        nudge = t.zeros(2)
+        nudge[joint] = 0.5
+        assert (model(z, a + nudge) - out).abs().max() > 1e-4, f"changing only the action of joint {joint + 1} must change the prediction: embed both action numbers"
+    tracked = a.clone().requires_grad_()
+    model(z, tracked).pow(2).sum().backward()
+    assert tracked.grad is not None and (tracked.grad.abs().sum(0) > 0).all(), "the prediction must be differentiable with respect to both actions (no `detach` on the action): Part 4 takes that derivative"
     # The prediction is a residual: with the output layer zeroed, the next latent is the current one.
     zeroed = ACPredictor(width=8, d_model=32, depth=1, heads=2, cells=4).eval()
     with t.no_grad():
@@ -176,10 +187,13 @@ def test_ac_predictor(ACPredictor: type) -> None:
 
 def test_ac_loss(ac_loss: Callable) -> None:
     # A model that is exactly right: next latent = latent + 0.3 * action. Its loss is zero with or without the rollout term.
-    act = t.rand(2, 3, 1).expand(2, 3, 3).contiguous()  # positive actions in [0, 1]
-    z = t.zeros(2, 4, 3)
-    for k in range(3):
-        z[:, k + 1] = z[:, k] + 0.3 * act[:, k]
+    start = t.linspace(-1, 1, 24).reshape(2, 4, 3)  # the trajectories do not start at zero
+
+    def trajectory(act: Tensor) -> Tensor:  # [2, 4, 3]: what the exact toy model does
+        return start[:, :1].expand(2, 4, 3) + 0.3 * t.cat([t.zeros(2, 1, 3), act.cumsum(1)], 1)
+
+    act = t.tensor([[0.9, -0.8, 0.3], [-0.5, 0.7, -0.6]])[..., None].expand(2, 3, 3).contiguous()  # both signs
+    z = trajectory(act)
     assert float(ac_loss(_ToyModel(), z, act)) < 1e-6, "an exact model has zero loss on both terms"
 
     class Off(nn.Module):  # gain 0.31 instead of 0.3
@@ -197,6 +211,8 @@ def test_ac_loss(ac_loss: Callable) -> None:
         "Feed the prediction back in, not the true latent."
     )
     # The loss is a tensor the optimiser can differentiate, not a Python number.
+    act = t.rand(2, 3, 1).expand(2, 3, 3).contiguous()  # positive actions in [0, 1], so that the gradient is easy by hand
+    z = trajectory(act)
     learnable = _Learnable()
     loss = ac_loss(learnable, z, act)
     assert isinstance(loss, Tensor) and loss.requires_grad, "return the loss as a tensor that keeps its graph: calling `.item()` or `float()` on it would make `backward()` impossible"
@@ -424,6 +440,14 @@ def test_action_jacobian(action_jacobian: Callable) -> None:
     J = action_jacobian(Square(), t.ones(3), a0)
     expected_J = 2 * a0[:, None] * M.T
     assert t.allclose(J, expected_J, atol=1e-5), f"differentiate at the action `a0`, not at zero: expected {expected_J.tolist()}, got {J.tolist()}"
+    # ... and at the latent `z`, which matters as soon as the effect of an action depends on the state.
+    class Scaled(nn.Module):
+        def forward(self, z: Tensor, a: Tensor) -> Tensor:
+            return z + z * (a @ M.T)
+
+    z0 = t.tensor([2.0, -1.0, 0.5])
+    J = action_jacobian(Scaled(), z0, t.zeros(2))
+    assert t.allclose(J, M.T * z0, atol=1e-5), f"differentiate the prediction made from the latent `z` you are given: expected {(M.T * z0).tolist()}, got {J.tolist()}"
     # A latent with a cell axis is flattened: [cells, width] -> D = cells * width.
     class Cells(nn.Module):
         def forward(self, z: Tensor, a: Tensor) -> Tensor:

@@ -383,3 +383,67 @@ def test_predictor_without_its_last_norm_fails():
             return z + self.out(self.blocks(h)[:, 1:])
 
     fails(tests.test_ac_predictor, NoNorm)
+
+
+# ---- variants that an earlier version of the tests accepted --------------------------------------------------------------
+
+
+def test_blob_pushed_by_the_action_fails():
+    def wrong(n, steps, seed, drift=1.0, gain=1.0):
+        data = S.collect_rollouts(n, steps, seed, drift=drift, gain=gain)
+        push = t.cat([t.zeros(n, 1, 2), 0.01 * data["act"].cumsum(1)], 1)
+        return {**data, "blob": data["blob"] + push}
+
+    fails(tests.test_collect_rollouts, wrong)
+
+
+@pytest.mark.parametrize("joint", [0, 1])
+def test_predictor_ignoring_one_joint_fails(joint):
+    class OneJoint(S.ACPredictor):
+        def forward(self, z, a):
+            mask = t.ones(2)
+            mask[joint] = 0
+            return super().forward(z, a * mask)
+
+    fails(tests.test_ac_predictor, OneJoint)
+
+
+def test_predictor_with_a_detached_action_fails():
+    class Detached(S.ACPredictor):
+        def forward(self, z, a):
+            return super().forward(z, a.detach())
+
+    fails(tests.test_ac_predictor, Detached)
+
+
+def _loss(reduce, from_zero=False):
+    def ac_loss(model, z, act, use_rollout=True):
+        steps = act.shape[1]
+        total = sum(reduce(model(z[:, k], act[:, k]) - z[:, k + 1]) for k in range(steps)) / steps
+        if use_rollout:
+            zh = z[:, 0] * 0 if from_zero else z[:, 0]
+            for k in range(steps):
+                zh = model(zh, act[:, k])
+                total = total + reduce(zh - z[:, k + 1]) / steps
+        return total
+
+    return ac_loss
+
+
+def test_loss_as_the_absolute_value_of_the_mean_error_fails():
+    fails(tests.test_ac_loss, _loss(lambda e: e.mean().abs()))
+
+
+def test_loss_with_a_rollout_from_zero_fails():
+    fails(tests.test_ac_loss, _loss(lambda e: e.abs().mean(), from_zero=True))
+
+
+def test_cem_with_its_own_generator_seeded_at_zero_fails():
+    def wrong(model, z0, z_goal, horizon, iterations, n_samples, n_elites, generator):
+        return S.cem_plan(model, z0, z_goal, horizon, iterations, n_samples, n_elites, t.Generator().manual_seed(0))
+
+    fails(tests.test_cem_plan, wrong)
+
+
+def test_jacobian_at_a_zero_latent_fails():
+    fails(tests.test_action_jacobian, lambda model, z, a0: S.action_jacobian(model, z * 0, a0))
