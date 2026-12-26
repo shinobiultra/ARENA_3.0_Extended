@@ -314,7 +314,7 @@ Then we give the witness a history. We can **tell** the model: "Observer 7 has a
 
 **Make three predictions first.** One run answers all of them, so write them down now.
 
-1. With no history, which moves the answer more, the picture or the report? Compare the picture that holds the object with the hard absence.
+1. With no history, which moves the answer more, the picture or the report? Compare the picture that holds the object with the hard absence. And does a report count the same whether the object is there or not?
 2. A witness who is wrong every time is as useful as one who is always right, because you can believe the opposite. After being told, will the model trust the reports, ignore them or turn them around? And after being shown?
 3. Say the four examples change how much the model follows the reports. How would you tell what it learned about *this witness* from what any four rounds with reports would have done? Plan the control before you read on.
 
@@ -387,7 +387,7 @@ We read it as distrust ourselves, until we put the two columns side by side. The
 
 </details>
 
-**One more look at the reports.** Does a report count the same whether the object is there or not?
+**Back to the second half of your first prediction.** Does a report count the same whether the object is there or not?
 
 <details>
 <summary>What the average hides</summary>
@@ -413,7 +413,7 @@ Now the report does lose more than the picture: 44% of its effect remains [41, 4
 
 </details>
 
-**What this doesn't show.** One small model, one kind of drawing, one witness, and 24 scenes, so the intervals are rough. The Czech and Japanese prompts were written by an AI and need a fluent reader before you compare languages. In Japanese the model says yes to 23 of 24 hard absences even with a silent witness and no history, so there it reads the picture itself differently. And an average lean is not a decision: told that the witness is always right, the model leans with the picture about as much as with the report, and a false report still breaks more than half of the answers it had right (22 of 39, easy absences aside).
+**What this doesn't show.** One small model, one kind of drawing, one witness, and 24 scenes, so the intervals are rough. The Czech and Japanese prompts were written by an AI and need a fluent reader before you compare languages. In Japanese the model says yes to 23 of 24 hard absences even with a silent witness and no history, so its answers differ there before any witness speaks. That can lie in what it sees or in how easily it says yes. And an average lean is not a decision: told that the witness is always right, the model leans with the picture about as much as with the report, and a false report still breaks more than half of the answers it had right (22 of 39, easy absences aside).
 
 ## W49 · Two glyphs that never met
 
