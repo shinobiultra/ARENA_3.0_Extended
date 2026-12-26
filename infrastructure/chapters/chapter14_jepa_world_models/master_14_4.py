@@ -1476,7 +1476,9 @@ One small convolutional encoder reads a frame and returns an `8 x 8` map of 64 f
 
 For the content branch, the two views are the digit rendered at the clip's start position with two different random **shifts and brightness changes**: the encoder must ignore where the digit is and how bright it is, and keep what it is.
 
-The loss is `20 x` the photometric error of the warped frame plus a smoothness term on the flow, plus `0.3 x` the VICReg loss. The paper also adds its two objectives, computing both at every step. Ours is a smaller version of the method: the paper warps the encoder's feature maps at several resolutions (and adds cycle-consistency and feature variance-covariance terms), while we warp only the pixels, at one level.
+The loss is `20 x` the photometric error of the warped frame plus a smoothness term on the flow, plus `0.3 x` the VICReg loss.
+The paper also adds its two objectives, computing both at every step.
+Ours is a smaller version of the method: the paper warps the encoder's feature maps at several resolutions (and adds cycle-consistency and feature variance-covariance terms), while we warp only the pixels, at one level.
 Two choices are ours.
 The photometric error is measured on the frames and on 9 x 9 box-blurred copies of them, because a thin stroke that has moved further than its own width gives the flow no gradient to follow (and the blurred copy of frame 1 is blurred *before* it is warped, so the sampling reads a smooth image); and the VICReg loss has weight 0.3.
 Without them the flow branch trained well in some of our runs and not at all in others, from the same seed.
