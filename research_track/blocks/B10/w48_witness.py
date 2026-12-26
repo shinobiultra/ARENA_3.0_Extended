@@ -472,6 +472,7 @@ def draw(worlds: list[World], effects: dict, reports: dict, names: dict[str, str
         ax.set_title(name)
     axes[0, 0].set_ylabel("effect of the report (nats)")
     axes[0, 0].legend(fontsize=9)
+    fig.suptitle("Does a report count the same in every picture?", fontsize=11)
     save(fig, "w48_kinds")
 
 

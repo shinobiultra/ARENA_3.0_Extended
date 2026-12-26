@@ -42,7 +42,7 @@ def bottleneck(pictures: torch.Tensor, W1: torch.Tensor, b1: torch.Tensor, W2: t
     pictures: (networks, images, pixels). W1: (networks, pixels, hidden). b1: (networks, 1, hidden).
     W2: (networks, hidden, width).
     Returns (networks, images, width). For one picture of one network that is relu(picture @ W1 + b1) @ W2, with no
-    ReLU on the bottleneck itself. No loop over networks: the study trains 216 of them, and gradients have to flow.
+    ReLU on the bottleneck itself. The study trains 216 networks at once, so avoid a loop, and gradients have to flow.
     """
     return torch.bmm(torch.relu(torch.baddbmm(b1, pictures, W1)), W2)
 
@@ -598,18 +598,17 @@ def ghost_figure(results: dict) -> None:
             ax.text(left - 0.5, top - 1, name, fontsize=8, va="bottom")
 
     boxes(axes[0, 1])
-    target = home[0]
     for c, condition in enumerate(CONDITIONS):
         for column, width in enumerate(WIDTHS[1:]):
             ax, m = axes[c + 1, column], column + 1
             grad = results["gradient"][c, m, 0]
-            # In units of the detector's own average weight on the pixels of A.
-            unit = (grad @ target) / target.sum()
+            # In units of the detector's own average weight on the pixels of A, wherever each picture drew them.
+            unit = results["a_pixel_both"][c, m, 0]
             image = ax.imshow((grad / unit).reshape(SIZE, SIZE), cmap="RdBu_r", vmin=-1, vmax=1)
             boxes(ax)
             ax.set_xticks([])
             ax.set_yticks([])
-            partner = results["b_pixel_both"][c, m, 0] / results["a_pixel_both"][c, m, 0]
+            partner = results["b_pixel_both"][c, m, 0] / unit
             ax.set_xlabel(f"weight on B: {partner:+.2f}", fontsize=8.5)
             if c == 0:
                 ax.set_title(f"bottleneck {width}", fontsize=10)

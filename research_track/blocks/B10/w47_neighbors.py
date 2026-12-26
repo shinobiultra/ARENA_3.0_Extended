@@ -400,7 +400,7 @@ def by_distance(reading: Reading, hits: np.ndarray) -> tuple[float, float]:
     rows, cols = reading.grid
     side = SIZE // rows
     centres = (np.stack(np.divmod(np.arange(rows * cols), cols), 1) + 0.5) * side
-    pixels = np.argwhere(reading.photo.mask)
+    pixels = np.argwhere(reading.photo.mask) + 0.5  # the middle of each pixel, like `centres`
     gap = np.array([np.hypot(*(pixels - centre).T).min() for centre in centres])
     groups = (reading.off & (gap <= NEAR), reading.off & (gap > NEAR))
     return tuple(hits[group].mean() if group.any() else np.nan for group in groups)

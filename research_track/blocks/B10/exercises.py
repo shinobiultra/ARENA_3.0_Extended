@@ -130,7 +130,7 @@ def bottleneck(pictures: torch.Tensor, W1: torch.Tensor, b1: torch.Tensor, W2: t
     pictures: (networks, images, pixels). W1: (networks, pixels, hidden). b1: (networks, 1, hidden).
     W2: (networks, hidden, width).
     Returns (networks, images, width). For one picture of one network that is relu(picture @ W1 + b1) @ W2, with no
-    ReLU on the bottleneck itself. No loop over networks: the study trains 216 of them, and gradients have to flow.
+    ReLU on the bottleneck itself. The study trains 216 networks at once, so avoid a loop, and gradients have to flow.
     """
     raise NotImplementedError()
 

@@ -82,15 +82,15 @@ def test_nearest_words():
 
 def check_bottleneck(fn):
     gen = torch.Generator().manual_seed(0)
-    pictures, W1, W2 = (torch.randn(shape, generator=gen, requires_grad=True) for shape in ((3, 3, 5), (3, 5, 4), (3, 4, 2)))
+    pictures, W1, W2 = (torch.randn(shape, generator=gen, requires_grad=True) for shape in ((3, 2, 5), (3, 5, 4), (3, 4, 2)))
     b1 = torch.randn(3, 1, 4, generator=gen, requires_grad=True)
     out = fn(pictures, W1, b1, W2)
-    assert out.shape == (3, 3, 2)
+    assert out.shape == (3, 2, 2)
     with torch.no_grad():
         for n in range(3):
-            for i in range(3):
+            for i in range(2):
                 hidden = torch.stack([pictures[n, i] @ W1[n, :, h] + b1[n, 0, h] for h in range(4)]).clamp(min=0)
-                assert_close(out[n, i], hidden @ W2[n], rtol=1e-4, atol=1e-5)
+                assert_close(out[n, i], hidden @ W2[n], rtol=1e-4, atol=1e-5, msg=f"network {n}, picture {i} is off")
     out.square().sum().backward()
     assert all(part.grad is not None and part.grad.abs().sum() > 0 for part in (pictures, W1, b1, W2)), "no gradient"
     assert fn(torch.zeros(1, 7, 5), W1[:1], b1[:1], W2[:1]).shape == (1, 7, 2)
@@ -106,6 +106,7 @@ def test_bottleneck():
         lambda x, W1, b1, W2: relu(x @ W1) @ W2,
         lambda x, W1, b1, W2: relu(x @ W1[0] + b1[0]) @ W2[0],
         lambda x, W1, b1, W2: (relu(x @ W1 + b1) @ W2).transpose(0, 1),
+        lambda x, W1, b1, W2: relu(x @ W1 + b1.repeat(1, len(x), 1)) @ W2,
         lambda x, W1, b1, W2: (relu(x @ W1 + b1) @ W2).detach(),
     ):
         rejects(check_bottleneck, wrong)
