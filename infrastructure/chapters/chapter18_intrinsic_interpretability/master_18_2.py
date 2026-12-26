@@ -1343,39 +1343,72 @@ Before plotting, predict which model has zero construction error yet nonzero int
 # ! FILTERS: []
 # ! TAGS: [main]
 
-eval_axis=np.linspace(-1.,1.,9)
-eval_x=np.array(list(product(eval_axis,eval_axis,[-1.,1.])))
-eval_y=eval_x[:,0]**2+.5*eval_x[:,1]
-linear_w=np.linalg.lstsq(np.column_stack([np.ones(len(train_x)),train_x]),train_y,rcond=None)[0]
-linear_pred=np.column_stack([np.ones(len(eval_x)),eval_x])@linear_w
-spline_pred=additive_design(eval_x[:,:2],knots)@spline_coefficients
-wrong_feature_w=fit_additive_spline(train_x[:,2:3],train_y,knots)
-wrong_feature_pred=additive_design(eval_x[:,2:3],knots)@wrong_feature_w
-symbolic_pred=square_params[0]+square_params[1]*eval_x[:,0]**2+linear_params[0]+linear_params[1]*eval_x[:,1]+spline_coefficients[0]
-model_predictions={'linear baseline':linear_pred,'irrelevant-only control':wrong_feature_pred,'additive spline':spline_pred,'symbolic candidate':symbolic_pred,'penalized tree':predict_tree(small_tree,eval_x),'larger tree':predict_tree(large_tree,eval_x)}
-for name,prediction in model_predictions.items():
-    print(f'{name:25s} interpolation MSE {mean_squared_error(prediction,eval_y):.6f}')
-fig,axes=plt.subplots(1,3,figsize=(15,4))
-curve=np.linspace(-1.,1.,101)
-curve_x=np.column_stack([curve,np.zeros_like(curve)])
-learned_edge=edge_values(curve_x,spline_coefficients,knots)[:,0]
-axes[0].plot(curve,curve**2,'k--',label='known square oracle')
-axes[0].plot(curve,learned_edge,label='fitted degree-one edge')
-axes[0].plot(curve,wrong_params[0]+wrong_params[1]*curve,':',label='wrong linear symbolic control')
-axes[0].scatter(knots,square_edge,color='C0',s=25,label='construction knots')
-axes[0].set(xlabel='First input',ylabel='Square-edge contribution',title='An inspectable edge is an approximation')
+eval_axis = np.linspace(-1.0, 1.0, 9)
+eval_x = np.array(list(product(eval_axis, eval_axis, [-1.0, 1.0])))
+eval_y = eval_x[:, 0] ** 2 + 0.5 * eval_x[:, 1]
+linear_w = np.linalg.lstsq(
+    np.column_stack([np.ones(len(train_x)), train_x]), train_y, rcond=None
+)[0]
+linear_pred = np.column_stack([np.ones(len(eval_x)), eval_x]) @ linear_w
+spline_pred = additive_design(eval_x[:, :2], knots) @ spline_coefficients
+wrong_feature_w = fit_additive_spline(train_x[:, 2:3], train_y, knots)
+wrong_feature_pred = additive_design(eval_x[:, 2:3], knots) @ wrong_feature_w
+symbolic_pred = (
+    square_params[0]
+    + square_params[1] * eval_x[:, 0] ** 2
+    + linear_params[0]
+    + linear_params[1] * eval_x[:, 1]
+    + spline_coefficients[0]
+)
+model_predictions = {
+    'linear baseline': linear_pred,
+    'irrelevant-only control': wrong_feature_pred,
+    'additive spline': spline_pred,
+    'symbolic candidate': symbolic_pred,
+    'penalized tree': predict_tree(small_tree, eval_x),
+    'larger tree': predict_tree(large_tree, eval_x),
+}
+for name, prediction in model_predictions.items():
+    print(f'{name:25s} interpolation MSE {mean_squared_error(prediction, eval_y):.6f}')
+fig, axes = plt.subplots(1, 3, figsize=(15, 4))
+curve = np.linspace(-1.0, 1.0, 101)
+curve_x = np.column_stack([curve, np.zeros_like(curve)])
+learned_edge = edge_values(curve_x, spline_coefficients, knots)[:, 0]
+axes[0].plot(curve, curve**2, 'k--', label='known square oracle')
+axes[0].plot(curve, learned_edge, label='fitted degree-one edge')
+axes[0].plot(curve, wrong_params[0] + wrong_params[1] * curve, ':', label='wrong linear symbolic control')
+axes[0].scatter(knots, square_edge, color='C0', s=25, label='construction knots')
+axes[0].set(
+    xlabel='First input',
+    ylabel='Square-edge contribution',
+    title='An inspectable edge is an approximation',
+)
 axes[0].legend(fontsize=8)
-for name in ['linear baseline','additive spline','penalized tree','irrelevant-only control']:
-    axes[1].scatter(eval_y,model_predictions[name],s=12,alpha=.45,label=name)
-axes[1].plot([-.5,1.5],[-.5,1.5],'k--',label='oracle identity')
-axes[1].set(xlabel='Known target',ylabel='Prediction',title='Same public interpolation grid')
+for name in ['linear baseline', 'additive spline', 'penalized tree', 'irrelevant-only control']:
+    axes[1].scatter(eval_y, model_predictions[name], s=12, alpha=0.45, label=name)
+axes[1].plot([-0.5, 1.5], [-0.5, 1.5], 'k--', label='oracle identity')
+axes[1].set(xlabel='Known target', ylabel='Prediction', title='Same public interpolation grid')
 axes[1].legend(fontsize=7)
-names=list(model_predictions)
-errors=[mean_squared_error(model_predictions[name],eval_y) for name in names]
-axes[2].barh(names,errors)
-axes[2].set(xlabel='Mean squared error (162 public rows)',title='Controls beside model-class comparison')
-fig.tight_layout();plt.show()
-print('Complexity currencies: linear',len(linear_w),'coefficients; spline',len(spline_coefficients),'coefficients;',tree_leaves(small_tree),'and',tree_leaves(large_tree),'tree leaves; symbolic two candidate forms plus fitted scales/offsets.')
+names = list(model_predictions)
+errors = [mean_squared_error(model_predictions[name], eval_y) for name in names]
+axes[2].barh(names, errors)
+axes[2].set(
+    xlabel='Mean squared error (162 public rows)',
+    title='Controls beside model-class comparison',
+)
+fig.tight_layout()
+plt.show()
+print(
+    'Complexity currencies: linear',
+    len(linear_w),
+    'coefficients; spline',
+    len(spline_coefficients),
+    'coefficients;',
+    tree_leaves(small_tree),
+    'and',
+    tree_leaves(large_tree),
+    'tree leaves; symbolic two candidate forms plus fitted scales/offsets.',
+)
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []

@@ -1,0 +1,631 @@
+{
+  "unit": "Find and test features",
+  "weeks": {
+    "W16": {
+      "name": "Build a dictionary",
+      "host": "6.1",
+      "guide": "goodfire.md",
+      "focus": "A19",
+      "assignments": [
+        "G1",
+        "A19",
+        "A21"
+      ],
+      "investigation": "Fit a small dictionary and reconstruct a downstream computation. Retain one residual failure.",
+      "output": "Train a small autoencoder. Log dead features, reconstruction and downstream damage.",
+      "check": "Report active count, dead units, reconstruction and downstream damage on held-out examples.",
+      "statistics": {
+        "family": "Training variation",
+        "case": "Fit the same dictionary twice, then change the underlying model seed.",
+        "check": "Separate dictionary randomness from donor randomness. Align or match features before naming a discrepancy."
+      }
+    },
+    "W17": {
+      "name": "Can scale settle the metric?",
+      "host": "6.2",
+      "guide": "goodfire.md",
+      "focus": "A20",
+      "assignments": [
+        "A20",
+        "X36",
+        "G18",
+        "A22"
+      ],
+      "investigation": "Compare two dictionary settings under a shared sparsity and task-fidelity convention.",
+      "output": "Plot a common sparsity–fidelity frontier. Report every hyperparameter tried.",
+      "check": "Log every setting and pair results on the same documents. Show what the comparison leaves unresolved.",
+      "statistics": {
+        "family": "Paired effects",
+        "case": "Estimate the difference in downstream KL for two dictionaries on the same tokens.",
+        "check": "Compute within-item differences. Resample whole documents with both outputs kept together for a document-population claim."
+      }
+    },
+    "W18": {
+      "name": "Are the units stable?",
+      "host": "6.5",
+      "guide": "goodfire.md",
+      "focus": "A24",
+      "assignments": [
+        "X37",
+        "X51",
+        "A24",
+        "G3"
+      ],
+      "investigation": "Match features from two fits, allowing unmatched units. Compare activation overlap and held-out intervention effects.",
+      "output": "Match across seeds with unmatched units allowed. Compare top examples to causal effects.",
+      "check": "Distinguish a changed atom from a changed model function. Record unmatched mass.",
+      "statistics": {
+        "family": "Thresholds and prevalence",
+        "case": "Choose a firing threshold for a rare feature. Dataset B has half the positive fraction.",
+        "check": "At fixed class-conditional rates, precision drops. Test those rates before explaining the whole shift by prevalence."
+      },
+      "ideas": [
+        {
+          "id": "I10",
+          "title": "Does the feature survive a new seed?",
+          "kind": "ideas",
+          "location": "Item 10"
+        },
+        {
+          "id": "F02",
+          "title": "Can a better F1 make a worse monitor?",
+          "kind": "possible post",
+          "evidence": "Two count tables plus the actual validation threshold and held-out workload. Show whether prevalence changed."
+        }
+      ]
+    },
+    "W19": {
+      "name": "Do sparse explanations help a classifier?",
+      "host": "7.5",
+      "guide": "goodfire.md",
+      "focus": "A27",
+      "assignments": [
+        "A27",
+        "X25",
+        "G2",
+        "G4"
+      ],
+      "investigation": "At fixed labels, compare raw ridge, random projection, PCA and sparse features on a topic split. Start with the quiet-probe fixture.",
+      "output": "Compare dense ridge, random features and SAE under equal labels. Freeze threshold before transfer.",
+      "check": "Fit transforms on training examples only. Show per-topic errors, rank feasibility and the locked threshold.",
+      "statistics": {
+        "family": "Power and decisions",
+        "case": "Compare raw, PCA and SAE probes at 32 labels.",
+        "check": "Use the same labeled subsets. Wide paired intervals can leave a practically meaningful gain unresolved. Prestate an equivalence margin.",
+        "connection": "For A27, predict what would happen after fitting PCA or the dictionary to training data alone and holding out one topic family. An easy classification result can coexist with a false causal story."
+      },
+      "ideas": [
+        {
+          "id": "E04",
+          "title": "Does projecting to 512 dimensions make a probe fairer?",
+          "kind": "experiments",
+          "location": "Item 4"
+        },
+        {
+          "id": "I04",
+          "title": "How many definitions disagree only on scope?",
+          "kind": "ideas",
+          "location": "Item 4"
+        },
+        {
+          "id": "Q08",
+          "title": "Can a rare useful signal disappear under compression?",
+          "kind": "research bet",
+          "location": "Research bets row 8"
+        },
+        {
+          "id": "Q11",
+          "title": "Can a definition change a learned concept?",
+          "kind": "research bet",
+          "location": "Research bets row 11"
+        }
+      ]
+    },
+    "W20": {
+      "name": "Does your feature name predict anything?",
+      "host": "7.2",
+      "guide": "goodfire.md",
+      "focus": "L14",
+      "assignments": [
+        "L13",
+        "L14",
+        "A29",
+        "A23"
+      ],
+      "investigation": "Use a feature label to predict a new high activation and one lexical decoy. Blind the raters to the method.",
+      "output": "Blind two evaluators to labels. Ask them to predict high activation on hard negatives.",
+      "check": "Separate detection from strength prediction. Save a failure and the revised description.",
+      "statistics": {
+        "family": "Averaging",
+        "case": "Two interpreters propose labels for ten common and two rare contexts.",
+        "check": "Pooling by example favors the common group. Equal-concept averaging asks about a typical concept. Keep support and both classwise scores.",
+        "connection": "Test the W12 superposition idea on two explanations. Ask which contexts would separate interference from a label that is simply too broad."
+      },
+      "ideas": [
+        {
+          "id": "I11",
+          "title": "Can an explanation predict a counterexample?",
+          "kind": "ideas",
+          "location": "Item 11"
+        },
+        {
+          "id": "F03",
+          "title": "When should two features point in opposite directions?",
+          "kind": "possible post",
+          "evidence": "A sweep of co-occurrence at fixed marginals with a reconstruction error map. Separate toy geometry from evidence on images."
+        }
+      ]
+    }
+  },
+  "readings": {
+    "G1": {
+      "title": "A practical guide to sparse autoencoders (SAEs)",
+      "url": "https://www.goodfire.com/blog/a-practical-guide-to-saes",
+      "track": "Goodfire",
+      "year": "2026",
+      "topic": "The choice of units",
+      "mode": "Read",
+      "task": "Name a question for which a linear probe would be cheaper. What extra evidence would justify an SAE?"
+    },
+    "A19": {
+      "title": "Towards Monosemanticity: Decomposing Language Models With Dictionary Learning",
+      "url": "https://transformer-circuits.pub/2023/monosemantic-features/",
+      "track": "Anthropic",
+      "year": "2023",
+      "topic": "Sparse features",
+      "mode": "Replicate",
+      "task": "Fit an overcomplete dictionary to one frozen layer. Predict which latent splits when width doubles."
+    },
+    "A21": {
+      "title": "Circuits Updates – January 2024",
+      "url": "https://transformer-circuits.pub/2024/jan-update/index.html",
+      "track": "Anthropic",
+      "year": "2024",
+      "topic": "Sparse features",
+      "mode": "Skim",
+      "task": "Compare detection of one concept across languages with a matched surface-form explanation."
+    },
+    "A20": {
+      "title": "Scaling Monosemanticity: Extracting Interpretable Features from Claude 3 Sonnet",
+      "url": "https://transformer-circuits.pub/2024/scaling-monosemanticity/index.html",
+      "track": "Anthropic",
+      "year": "2024",
+      "topic": "Sparse features",
+      "mode": "Read",
+      "task": "Pick one published feature. Specify an unseen context, a false friend and a signed intervention test."
+    },
+    "X36": {
+      "title": "Scaling and evaluating sparse autoencoders",
+      "url": "https://arxiv.org/abs/2406.04093",
+      "track": "Others",
+      "year": "2024",
+      "topic": "Dictionary learning",
+      "mode": "Read",
+      "task": "Match reconstruction error across widths. Compare downstream KL and rare-feature recovery."
+    },
+    "G18": {
+      "title": "Understanding Sparse Autoencoder Scaling in the Presence of Feature Manifolds",
+      "url": "https://arxiv.org/abs/2509.02565",
+      "track": "Goodfire",
+      "year": "2025",
+      "topic": "Curved features",
+      "mode": "Read",
+      "task": "Predict the fate of a single circular concept as dictionary width grows. Specify the trend for reconstruction and feature splitting."
+    },
+    "A22": {
+      "title": "Circuits Updates – February 2024",
+      "url": "https://transformer-circuits.pub/2024/feb-update/index.html",
+      "track": "Anthropic",
+      "year": "2024",
+      "topic": "Sparse features",
+      "mode": "Skim",
+      "task": "Distinguish an inactive atom from one that fires only on a rare topic using a fresh sample."
+    },
+    "X37": {
+      "title": "SAEs trained on the same data learn different features",
+      "url": "https://arxiv.org/abs/2501.16615",
+      "track": "Others",
+      "year": "2025",
+      "topic": "Dictionary learning",
+      "mode": "Read",
+      "task": "Match features across seeds with an unmatched option. Recheck apparent pairs using activation examples and intervention effects."
+    },
+    "X51": {
+      "title": "Google DeepMind · Gemma Scope",
+      "url": "https://deepmind.google/models/gemma/gemma-scope/",
+      "track": "Others",
+      "year": "2024",
+      "topic": "Sparse circuits",
+      "mode": "Read",
+      "task": "Choose one model, layer and width. Verify site semantics and training distribution before comparing feature dictionaries."
+    },
+    "A24": {
+      "title": "Circuits Updates – June 2024",
+      "url": "https://transformer-circuits.pub/2024/june-update/index.html",
+      "track": "Anthropic",
+      "year": "2024",
+      "topic": "Sparse features",
+      "mode": "Replicate",
+      "task": "Compare TopK and a gated encoder at matched realized activity. Plot reconstruction and downstream distortion."
+    },
+    "G3": {
+      "title": "Announcing Open-Source SAEs for Llama 3.3 70B and Llama 3.1 8B",
+      "url": "https://www.goodfire.com/blog/sae-open-source-announcement",
+      "track": "Goodfire",
+      "year": "2025",
+      "topic": "The choice of units",
+      "mode": "Skim",
+      "task": "Audit one model card for the exact base checkpoint, layer, hook and normalization before attempting a load."
+    },
+    "A27": {
+      "title": "Using Dictionary Learning Features as Classifiers",
+      "url": "https://transformer-circuits.pub/2024/features-as-classifiers/index.html",
+      "track": "Anthropic",
+      "year": "2024",
+      "topic": "Sparse features",
+      "mode": "Replicate",
+      "task": "Compare raw and SAE probes at identical label budgets. Hold out the topic most likely to carry a shortcut."
+    },
+    "X25": {
+      "title": "Finding Neurons in a Haystack",
+      "url": "https://arxiv.org/abs/2305.01610",
+      "track": "Others",
+      "year": "2023",
+      "topic": "Probes and representations",
+      "mode": "Read",
+      "task": "Repeat the support search across random splits and match activation frequency on the null units."
+    },
+    "G2": {
+      "title": "Understanding and Steering Llama 3 with Sparse Autoencoders",
+      "url": "https://www.goodfire.com/research/understanding-and-steering-llama-3",
+      "track": "Goodfire",
+      "year": "2024",
+      "topic": "The choice of units",
+      "mode": "Read",
+      "task": "Identify the activation site and estimate a steering dose in units of natural activation. Track irrelevant changes."
+    },
+    "G4": {
+      "title": "Mapping the Latent Space of Llama 3.3 70B",
+      "url": "https://www.goodfire.com/research/mapping-latent-spaces-llama",
+      "track": "Goodfire",
+      "year": "2024",
+      "topic": "The choice of units",
+      "mode": "Skim",
+      "task": "Choose a label from the feature map. Write a prompt predicted to break it and one matched positive."
+    },
+    "L13": {
+      "title": "Language models can explain neurons in language models",
+      "url": "https://openai.com/index/language-models-can-explain-neurons-in-language-models/",
+      "track": "Lenses",
+      "year": "2023",
+      "topic": "Auto-interpretation",
+      "mode": "Read",
+      "task": "Construct two distinct explanations with identical predictions on the top activating examples. Find a separating input."
+    },
+    "L14": {
+      "title": "Delphi, automated interpretability toolkit",
+      "url": "https://github.com/EleutherAI/delphi",
+      "track": "Lenses",
+      "year": "2026",
+      "topic": "Auto-interpretation",
+      "mode": "Replicate",
+      "task": "Compare detection and simulation with hard negatives sharing the same noun in a different relation."
+    },
+    "A29": {
+      "title": "Reflections on Qualitative Research",
+      "url": "https://transformer-circuits.pub/2024/qualitative-essay/index.html",
+      "track": "Anthropic",
+      "year": "2024",
+      "topic": "Sparse features",
+      "mode": "Read",
+      "task": "Choose two striking examples and actively search for the strongest counterexample to their shared interpretation."
+    },
+    "A23": {
+      "title": "Circuits Updates – April 2024",
+      "url": "https://transformer-circuits.pub/2024/april-update/index.html",
+      "track": "Anthropic",
+      "year": "2024",
+      "topic": "Sparse features",
+      "mode": "Skim",
+      "task": "Decide whether extra training tokens or extra atoms buy more reconstruction at fixed sparsity."
+    }
+  },
+  "targets": {
+    "G1": {
+      "kind": "source",
+      "assignment_ids": [
+        "G1"
+      ],
+      "introduced": 16,
+      "r2": 18,
+      "r3": 24,
+      "focus": "When a dictionary helps",
+      "principle": "A supervised probe tests a specified label, while sparse coding can propose previously unnamed features.",
+      "changed_case": "Compare held-out classification with a raw probe before training a dictionary.",
+      "transfer": "State what new causal evidence a sparse feature would add beyond a probe predicting caption reliance."
+    },
+    "A19": {
+      "kind": "source",
+      "assignment_ids": [
+        "A19"
+      ],
+      "introduced": 16,
+      "r2": 18,
+      "r3": 24,
+      "focus": "Width and feature splitting",
+      "principle": "A wider dictionary can separate distinct contexts previously assigned to one latent.",
+      "changed_case": "Track the same top contexts when doubling the number of atoms.",
+      "transfer": "Predict how an apparently essential edge could become two redundant intervention targets in a wider dictionary."
+    },
+    "A21": {
+      "kind": "source",
+      "assignment_ids": [
+        "A21"
+      ],
+      "introduced": 16,
+      "r2": 18,
+      "r3": 24,
+      "focus": "Meaning across languages",
+      "principle": "A shared surface form can mimic a multilingual concept detector.",
+      "changed_case": "Cross translations with false friends and unrelated spelling matches.",
+      "transfer": "Use a Japanese donor and Czech recipient in one multilingual model to test transfer of a definition."
+    },
+    "H6": {
+      "kind": "history",
+      "assignment_ids": [],
+      "introduced": 16,
+      "r2": 18,
+      "r3": 24,
+      "focus": "Identifying additive parts",
+      "principle": "Two stamps that always co-occur constrain only their sum in the training images.",
+      "changed_case": "Separate the stamps at test time and compare reconstruction with recovery.",
+      "transfer": "Challenge a recovered circuit edge by finding a donor that separates two previously inseparable sender features.",
+      "title": "Learning the parts of objects by non-negative matrix factorization",
+      "url": "https://www.cs.columbia.edu/~blei/fogm/readings/LeeSeung1999.pdf"
+    },
+    "M10": {
+      "kind": "math",
+      "assignment_ids": [],
+      "introduced": 16,
+      "r2": 18,
+      "r3": 24,
+      "focus": "Dictionary scaling",
+      "principle": "A large decoder can compensate for small codes.",
+      "changed_case": "Scale the decoder up while shrinking codes under an L1 penalty.",
+      "transfer": "Choose a scale constraint and a downstream fidelity test.",
+      "title": "Sparse coding, dead units and scoring the residual"
+    },
+    "A20": {
+      "kind": "source",
+      "assignment_ids": [
+        "A20"
+      ],
+      "introduced": 17,
+      "r2": 19,
+      "r3": 25,
+      "focus": "Testing a feature name",
+      "principle": "A candidate feature label should predict activation in new contexts and motivate a directional intervention.",
+      "changed_case": "Change the concept while keeping a familiar keyword present.",
+      "transfer": "Predict one factual edit that should transfer to a synonym while sparing an unrelated homonym."
+    },
+    "X36": {
+      "kind": "source",
+      "assignment_ids": [
+        "X36"
+      ],
+      "introduced": 17,
+      "r2": 19,
+      "r3": 25,
+      "focus": "Reconstruction versus downstream effect",
+      "principle": "Equal reconstruction error can hide different distortions of output probabilities and rare examples.",
+      "changed_case": "Match squared error across widths and compare downstream KL on rare inputs.",
+      "transfer": "Choose between equally accurate reconstructions when one changes unrelated factual answers after the same edit."
+    },
+    "G18": {
+      "kind": "source",
+      "assignment_ids": [
+        "G18"
+      ],
+      "introduced": 17,
+      "r2": 19,
+      "r3": 25,
+      "focus": "Tiling a manifold",
+      "principle": "More atoms can improve reconstruction by dividing one continuous feature into narrower regions.",
+      "changed_case": "Increase dictionary width and track the angular span of each active atom.",
+      "transfer": "Predict whether editing one orientation atom changes neighboring angles uniformly or creates a discontinuity at its boundary."
+    },
+    "A22": {
+      "kind": "source",
+      "assignment_ids": [
+        "A22"
+      ],
+      "introduced": 17,
+      "r2": 19,
+      "r3": 25,
+      "focus": "Dead or merely rare",
+      "principle": "Zero observed activations on a small sample leave rare selectivity plausible.",
+      "changed_case": "Resample unseen documents enriched for the suspected rare topic.",
+      "transfer": "Assess the collateral risk of deleting an apparently silent feature before editing uncommon place names."
+    },
+    "M24": {
+      "kind": "math",
+      "assignment_ids": [],
+      "introduced": 17,
+      "r2": 19,
+      "r3": 25,
+      "focus": "Power and pairing",
+      "principle": "Discordant pairs determine uncertainty in paired success differences.",
+      "changed_case": "Keep the accuracy gap fixed and change error overlap.",
+      "transfer": "Plan around independent scenes and separate training runs.",
+      "title": "Power and paired uncertainty"
+    },
+    "X37": {
+      "kind": "source",
+      "assignment_ids": [
+        "X37"
+      ],
+      "introduced": 18,
+      "r2": 20,
+      "r3": 26,
+      "focus": "Reproducibility across seeds",
+      "principle": "Two dictionaries trained on identical data can recover features with no reliable counterpart.",
+      "changed_case": "Allow unmatched atoms and verify matched pairs through intervention effects.",
+      "transfer": "Explain a stable decoded intermediate word across runs even when no individual dictionary atom matches."
+    },
+    "X51": {
+      "kind": "source",
+      "assignment_ids": [
+        "X51"
+      ],
+      "introduced": 18,
+      "r2": 20,
+      "r3": 26,
+      "focus": "Comparing released dictionaries",
+      "principle": "Dictionaries from distinct activation sites can differ even when their widths match.",
+      "changed_case": "Hold the base model and hook fixed before comparing widths.",
+      "transfer": "Choose one Gemma residual site where a released dictionary and tuned lens can share identical donor inputs."
+    },
+    "A24": {
+      "kind": "source",
+      "assignment_ids": [
+        "A24"
+      ],
+      "introduced": 18,
+      "r2": 20,
+      "r3": 26,
+      "focus": "Matching sparse activity",
+      "principle": "TopK and gated encoders can realize different activity levels under nominally similar settings.",
+      "changed_case": "Match actual nonzero counts and compare downstream distortion.",
+      "transfer": "Compare intermediate word ranks after two equally sparse reconstructions of the same hidden state."
+    },
+    "G3": {
+      "kind": "source",
+      "assignment_ids": [
+        "G3"
+      ],
+      "introduced": 18,
+      "r2": 20,
+      "r3": 26,
+      "focus": "Release compatibility",
+      "principle": "A compatible feature dictionary depends on the donor checkpoint, hook location and activation preprocessing.",
+      "changed_case": "Audit the exact layer and normalization before interpreting a successful load.",
+      "transfer": "Diagnose a plausible but wrong verbalization when the donor and reader use adjacent checkpoint revisions."
+    },
+    "A27": {
+      "kind": "source",
+      "assignment_ids": [
+        "A27"
+      ],
+      "introduced": 19,
+      "r2": 21,
+      "r3": 27,
+      "focus": "Classification under shift",
+      "principle": "An SAE classifier may exploit a topic shortcut even when its features sound meaningful.",
+      "changed_case": "Hold out one topic and compare raw probes with equal labels.",
+      "transfer": "Separate an SAE classifier’s dependence on publisher names from information a Jacobian lens can recover across topics."
+    },
+    "X25": {
+      "kind": "source",
+      "assignment_ids": [
+        "X25"
+      ],
+      "introduced": 19,
+      "r2": 21,
+      "r3": 27,
+      "focus": "Sparse probe stability",
+      "principle": "A selected neuron set can change across samples despite nearly identical prediction accuracy.",
+      "changed_case": "Repeat support selection and compare with frequency-matched random units.",
+      "transfer": "Explain how a stable subspace can yield different top neurons after a tiny change in training examples."
+    },
+    "G2": {
+      "kind": "source",
+      "assignment_ids": [
+        "G2"
+      ],
+      "introduced": 19,
+      "r2": 21,
+      "r3": 27,
+      "focus": "Steering dose",
+      "principle": "A fixed activation increment can be typical at one site and extreme at another.",
+      "changed_case": "Scale edits by natural activation variation and measure unrelated changes.",
+      "transfer": "Predict when a local Jacobian will overestimate a large steering edit near a saturated output."
+    },
+    "G4": {
+      "kind": "source",
+      "assignment_ids": [
+        "G4"
+      ],
+      "introduced": 19,
+      "r2": 21,
+      "r3": 27,
+      "focus": "Falsifying a feature label",
+      "principle": "A feature map’s name is a hypothesis about contexts beyond those used to assign it.",
+      "changed_case": "Keep the salient noun but change the relation it participates in.",
+      "transfer": "Distinguish a unit labeled ‘chair’ from a general affirmative-answer signal using signed local effects across unrelated objects."
+    },
+    "M17": {
+      "kind": "math",
+      "assignment_ids": [],
+      "introduced": 19,
+      "r2": 21,
+      "r3": 27,
+      "focus": "Support and shift",
+      "principle": "Averages move as group frequencies change.",
+      "changed_case": "Reverse the topic mix at fixed within-topic accuracy.",
+      "transfer": "Redesign a split that leaks translated versions of a claim.",
+      "title": "Generalization and leakage"
+    },
+    "L13": {
+      "kind": "source",
+      "assignment_ids": [
+        "L13"
+      ],
+      "introduced": 20,
+      "r2": 22,
+      "r3": 28,
+      "focus": "Explanations with identical examples",
+      "principle": "Two plausible neuron explanations can agree on the strongest observed activations.",
+      "changed_case": "Construct a new context where only one explanation predicts firing.",
+      "transfer": "Separate a lens decoding an intermediate country from one predicting the answer using countries sharing a language."
+    },
+    "L14": {
+      "kind": "source",
+      "assignment_ids": [
+        "L14"
+      ],
+      "introduced": 20,
+      "r2": 22,
+      "r3": 28,
+      "focus": "Detection versus simulation",
+      "principle": "Identifying active contexts leaves open whether an explanation predicts how strongly the feature fires.",
+      "changed_case": "Score both tasks on examples sharing nouns but changing relations.",
+      "transfer": "Check whether a lens that retrieves the right intermediate token also predicts its response to a patch."
+    },
+    "A29": {
+      "kind": "source",
+      "assignment_ids": [
+        "A29"
+      ],
+      "introduced": 20,
+      "r2": 22,
+      "r3": 28,
+      "focus": "Qualitative counterexamples",
+      "principle": "A striking pattern among top examples can fail near the threshold or on deliberate counterexamples.",
+      "changed_case": "Hold color constant and change whether the question requests a color.",
+      "transfer": "Find a failure hidden by choosing the best layer retrospectively for every successful demo."
+    },
+    "A23": {
+      "kind": "source",
+      "assignment_ids": [
+        "A23"
+      ],
+      "introduced": 20,
+      "r2": 22,
+      "r3": 28,
+      "focus": "Tokens versus atoms",
+      "principle": "More training examples and a wider dictionary address different possible limits on reconstruction.",
+      "changed_case": "Increase one at a time at fixed realized sparsity.",
+      "transfer": "Choose between collecting more calibration prompts and adding Jacobian clusters when existing clusters contain few examples."
+    }
+  }
+}

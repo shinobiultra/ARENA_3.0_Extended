@@ -16,7 +16,6 @@ from typing import Any
 
 import yaml
 
-
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
@@ -34,6 +33,8 @@ REQUIRED_INSTRUCTION_REQUIREMENTS = {
     "streamlit==1.45.0",
     "pyyaml",
 }
+
+
 def load_config(path: Path = CONFIG_PATH) -> dict[str, Any]:
     return yaml.safe_load(path.read_text())
 
@@ -71,14 +72,14 @@ def _requirement_lines(path: Path) -> set[str]:
 # Do not accept arbitrary suffixes or keywords from a different method's title.
 REVIEWED_PAGE_TITLE_ALIASES = {
     ("8.3", "AtP* from Scratch"): {"AtP*: Fixing Attribution Patching"},
-    ("15.2", "LoRA vs Full Fine-Tuning"): {
-        "LoRA vs Full Finetuning on a Real Transformer"
-    },
+    ("12.7", "Dense Vision Features - DINO and SAM"): {"Dense Vision Features: DINO and SAM"},
+    ("15.2", "LoRA vs Full Fine-Tuning"): {"LoRA vs Full Finetuning on a Real Transformer"},
 }
 
 
 def _normalized_page_title(title: str) -> str:
-    """Ignore conjunction punctuation while retaining every method/title word."""
+    """Read a Markdown asterisk and normalize conjunctions without dropping title words."""
+    title = title.replace(r"\*", "*")
     title = re.sub(r"\s*&\s*", " and ", title)
     title = re.sub(r",\s+and\b", " and", title)
     return " ".join(title.split())
@@ -87,7 +88,7 @@ def _normalized_page_title(title: str) -> str:
 def _page_has_title(text: str, number: str, title: str) -> bool:
     accepted = {title} | REVIEWED_PAGE_TITLE_ALIASES.get((number, title), set())
     accepted = {_normalized_page_title(candidate) for candidate in accepted}
-    headings = re.findall(r"^#\s+\[([^\]\n]+)\]\s+([^\n]+)$", text, re.M)
+    headings = re.findall(r"^#\s+\[([^\]\n]+)\]\s+([^\n]+)$", text, re.MULTILINE)
     return any(
         actual_number == number and _normalized_page_title(actual_title) in accepted
         for actual_number, actual_title in headings
@@ -96,8 +97,20 @@ def _page_has_title(text: str, number: str, title: str) -> bool:
 
 def _page_has_arena_shape(text: str, number: str, title: str) -> bool:
     has_title = _page_has_title(text, number, title)
-    has_intro = re.search(r"^#{1,2}\s+(?:Introduction|Core Question)\s*$", text, re.M | re.I) is not None
-    has_learning_objectives = re.search(r"^#{2,5}\s+(?:Content (?:&|and) )?Learning Objectives\s*$", text, re.M | re.I) is not None
+    has_intro = (
+        re.search(
+            r"^#{1,2}\s+(?:Introduction|Core Question)\s*$", text, re.MULTILINE | re.IGNORECASE
+        )
+        is not None
+    )
+    has_learning_objectives = (
+        re.search(
+            r"^#{2,5}\s+(?:Content (?:&|and) )?Learning Objectives\s*$",
+            text,
+            re.MULTILINE | re.IGNORECASE,
+        )
+        is not None
+    )
     has_exercise = "Exercise" in text
     has_visible_test = "tests." in text or "run_smoke_test" in text
     return all([has_title, has_intro, has_learning_objectives, has_exercise, has_visible_test])
@@ -128,8 +141,11 @@ def _home_uses_shared_renderer(source: str) -> bool:
                     original_file_binding = False
                 if name == "__file__":
                     original_file_binding = False
-                if (node.level == 0 and node.module == "infrastructure.extension.home"
-                        and item.name == "render_chapter_home"):
+                if (
+                    node.level == 0
+                    and node.module == "infrastructure.extension.home"
+                    and item.name == "render_chapter_home"
+                ):
                     renderers.add(name)
                 else:
                     renderers.discard(name)
@@ -141,13 +157,20 @@ def _home_uses_shared_renderer(source: str) -> bool:
             bound.add(node.name)
         elif isinstance(node, (ast.Assign, ast.AnnAssign, ast.AugAssign)):
             targets = node.targets if isinstance(node, ast.Assign) else [node.target]
-            bound.update(item.id for target in targets for item in ast.walk(target)
-                         if isinstance(item, ast.Name) and isinstance(item.ctx, ast.Store))
+            bound.update(
+                item.id
+                for target in targets
+                for item in ast.walk(target)
+                if isinstance(item, ast.Name) and isinstance(item.ctx, ast.Store)
+            )
             for name in bound:
                 introductions.pop(name, None)
-                if (isinstance(node, (ast.Assign, ast.AnnAssign))
-                        and isinstance(node.value, ast.Constant)
-                        and isinstance(node.value.value, str) and node.value.value.strip()):
+                if (
+                    isinstance(node, (ast.Assign, ast.AnnAssign))
+                    and isinstance(node.value, ast.Constant)
+                    and isinstance(node.value.value, str)
+                    and node.value.value.strip()
+                ):
                     introductions[name] = node.value.value
         elif isinstance(node, ast.Import):
             bound.update(item.asname or item.name.split(".")[0] for item in node.names)
@@ -176,13 +199,20 @@ def _home_uses_shared_renderer(source: str) -> bool:
         if not isinstance(node, ast.Expr) or not isinstance(node.value, ast.Call):
             continue
         call = node.value
-        if (not original_file_binding or not isinstance(call.func, ast.Name) or call.func.id not in renderers
-                or len(call.args) != 2 or call.keywords
-                or not isinstance(call.args[0], ast.Name) or call.args[0].id != "__file__"):
+        if (
+            not original_file_binding
+            or not isinstance(call.func, ast.Name)
+            or call.func.id not in renderers
+            or len(call.args) != 2
+            or call.keywords
+            or not isinstance(call.args[0], ast.Name)
+            or call.args[0].id != "__file__"
+        ):
             continue
         intro = call.args[1]
-        if ((isinstance(intro, ast.Constant) and isinstance(intro.value, str) and intro.value.strip())
-                or (isinstance(intro, ast.Name) and intro.id in introductions)):
+        if (
+            isinstance(intro, ast.Constant) and isinstance(intro.value, str) and intro.value.strip()
+        ) or (isinstance(intro, ast.Name) and intro.id in introductions):
             return True
     return False
 

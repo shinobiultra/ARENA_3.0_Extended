@@ -1,0 +1,569 @@
+{
+  "unit": "Geometry and interference",
+  "weeks": {
+    "W11": {
+      "name": "When is an axis special?",
+      "host": "11.1",
+      "guide": "anthropic.md",
+      "focus": "A13",
+      "assignments": [
+        "A10",
+        "A13",
+        "G6",
+        "G8"
+      ],
+      "investigation": "Reparameterize a hidden representation with a compensating downstream linear readout. Repeat with coordinate pruning.",
+      "output": "Rotate an MLP basis without altering its function. Repeat after top-k pruning.",
+      "check": "Check equal outputs before pruning. Avoid assuming a rotation commutes with an elementwise nonlinearity.",
+      "statistics": {
+        "family": "Agreement",
+        "case": "Rate the same neuron labels in a balanced and a rare-feature sample.",
+        "check": "Reconstruct observed and expected disagreement from the pooled pairable ratings. Explain how reliability can shift without a change in raw agreement.",
+        "connection": "If the ratings are almost all negative, raw agreement alone is uninformative about a rare positive. Draw the pooled baseline before calculating α."
+      },
+      "ideas": [
+        {
+          "id": "F01",
+          "title": "How can 80% agreement be worse than chance?",
+          "kind": "possible post",
+          "evidence": "Two toy grids, then independent ratings from a small blind visual audit with a coverage count."
+        }
+      ]
+    },
+    "W12": {
+      "name": "Why do opposite features share a line?",
+      "host": "6.1",
+      "guide": "anthropic.md",
+      "focus": "A11",
+      "assignments": [
+        "A11",
+        "A17",
+        "A18"
+      ],
+      "investigation": "Draw the opposing directions, collide them and sweep co-occurrence at fixed marginals in a small bottleneck.",
+      "output": "Vary co-occurrence and asymmetric costs in a bottleneck. Report signed cosines and decoding error.",
+      "check": "Report signed cosines, reconstruction costs and the basis. Include a compensated basis-change control.",
+      "statistics": {
+        "family": "F1",
+        "case": "Double the number of jointly present features and hold the feature detector fixed.",
+        "check": "A change to overlap can change both counts and conditional error rates. Recompute TP, FP and FN before predicting F1.",
+        "connection": "Sketch the two opposite decoder directions and the origin. Which pair of equally frequent features is safe to put on opposite rays? What changes if they now co-occur?"
+      },
+      "ideas": [
+        {
+          "id": "E05",
+          "title": "Can two features point in opposite directions while robustness stays fixed?",
+          "kind": "experiments",
+          "location": "Item 5"
+        }
+      ]
+    },
+    "W13": {
+      "name": "Can memorization look like a feature?",
+      "host": "6.3",
+      "guide": "anthropic.md",
+      "focus": "A12",
+      "assignments": [
+        "A12",
+        "G26",
+        "A14"
+      ],
+      "investigation": "Sweep width with identical examples and reuse the same measurements for curvature and loss.",
+      "output": "Compare curvature and held-out loss across width on one fixed sample.",
+      "check": "Identify which comparison isolates width. Preserve source families in the split and report the fitting budget.",
+      "statistics": {
+        "family": "Independent units",
+        "case": "A memorized sequence appears in fifty near-identical passages.",
+        "check": "Use a source-family split for generalization to new sources. Preserve all duplicate evidence for a separate frequency analysis."
+      }
+    },
+    "W14": {
+      "name": "What shape is a fact?",
+      "host": "11.2",
+      "guide": "anthropic.md",
+      "focus": "G7",
+      "assignments": [
+        "G7",
+        "A51",
+        "G20",
+        "A15"
+      ],
+      "investigation": "Probe a fixed fact under paraphrase, then another language. Compare a coordinate with a population readout.",
+      "output": "Hold the fact constant, vary paraphrase and language. Distinguish an axis from a population code.",
+      "check": "Hold out templates and control tokenization. A missing neuron response cannot establish loss of the fact.",
+      "statistics": {
+        "family": "Evidence",
+        "case": "Compare deletion of a high-scoring neuron with deleting a matched control.",
+        "check": "Check intervention magnitude, ordinary task damage and recovery. A decodable year alone cannot localize a memory."
+      }
+    },
+    "W15": {
+      "name": "Does the representation have to be linear?",
+      "host": "11.6",
+      "guide": "anthropic.md",
+      "focus": "G19",
+      "assignments": [
+        "G19",
+        "A49",
+        "X48",
+        "A16"
+      ],
+      "investigation": "Fit local and global linear estimates around a periodic variable, then select a held-out location where they disagree.",
+      "output": "Predict where local and global linear estimators disagree. Test one intervention there.",
+      "check": "Match the edit size and test the predicted direction before extending to a text task.",
+      "statistics": {
+        "family": "Many tries",
+        "case": "Choose the best of several axes and manifold fits.",
+        "check": "Select geometry and regularization on development data. Test the frozen choice on unseen angles or an outer split."
+      }
+    }
+  },
+  "readings": {
+    "A10": {
+      "title": "Distributed Representations: Composition & Superposition",
+      "url": "https://transformer-circuits.pub/2023/superposition-composition/index.html",
+      "track": "Anthropic",
+      "year": "2023",
+      "topic": "Superposition and interference",
+      "mode": "Read",
+      "task": "Draw a compositional code and a superposed code representing the same four concepts."
+    },
+    "A13": {
+      "title": "Privileged Bases in the Transformer Residual Stream",
+      "url": "https://transformer-circuits.pub/2023/privileged-basis/index.html",
+      "track": "Anthropic",
+      "year": "2023",
+      "topic": "Superposition and interference",
+      "mode": "Replicate",
+      "task": "Derive why a coordinatewise optimizer can break rotation equivariance. Test a rotated initialization and control for the architecture."
+    },
+    "G6": {
+      "title": "Neural Networks Are Already Clean",
+      "url": "https://already-clean.goodfire.com/",
+      "track": "Goodfire",
+      "year": "2026",
+      "topic": "The choice of units",
+      "mode": "Read",
+      "task": "Extract one refutable prediction from the working hypothesis. Specify the model family and activation regime."
+    },
+    "G8": {
+      "title": "Neuron Atlas - Qwen3.6",
+      "url": "https://www.goodfire.com/research/public_neuron_atlas/all_labels",
+      "track": "Goodfire",
+      "year": "2026",
+      "topic": "The choice of units",
+      "mode": "Skim",
+      "task": "Pick one neuron pole before seeing the examples. Predict the opposite pole, then inspect both."
+    },
+    "A11": {
+      "title": "Toy Models of Superposition",
+      "url": "https://transformer-circuits.pub/2022/toy_model/index.html",
+      "track": "Anthropic",
+      "year": "2022",
+      "topic": "Superposition and interference",
+      "mode": "Replicate",
+      "task": "Train the tied two-dimensional toy and predict how often antipodal pairs appear as co-occurrence changes."
+    },
+    "A17": {
+      "title": "A Toy Model of Interference Weights",
+      "url": "https://transformer-circuits.pub/2025/interference-weights/index.html",
+      "track": "Anthropic",
+      "year": "2025",
+      "topic": "Superposition and interference",
+      "mode": "Read",
+      "task": "Construct a virtual connection with a large weight but no effect on the training distribution."
+    },
+    "A18": {
+      "title": "Characterizing interference weights in a tiny language model",
+      "url": "https://transformer-circuits.pub/2026/interference_effectiveness_helpfulness/index.html",
+      "track": "Anthropic",
+      "year": "2026",
+      "topic": "Superposition and interference",
+      "mode": "Read",
+      "task": "Compare edge magnitude, output change and loss change. Name a distribution shift under which their ranking should reverse."
+    },
+    "A12": {
+      "title": "Superposition, Memorization, and Double Descent",
+      "url": "https://transformer-circuits.pub/2023/toy-double-descent/index.html",
+      "track": "Anthropic",
+      "year": "2023",
+      "topic": "Superposition and interference",
+      "mode": "Replicate",
+      "task": "Keep test data fixed while varying training-set size. Track alignment with planted axes and with memorized examples separately."
+    },
+    "G26": {
+      "title": "Understanding Memorization via Loss Curvature",
+      "url": "https://www.goodfire.com/research/understanding-memorization-via-loss-curvature",
+      "track": "Goodfire",
+      "year": "2025",
+      "topic": "Learning shortcuts",
+      "mode": "Replicate",
+      "task": "Use directional finite differences on repeated fictional strings. Contrast one-example loss curvature with the average over the corpus."
+    },
+    "A14": {
+      "title": "Softmax Linear Units",
+      "url": "https://transformer-circuits.pub/2022/solu/index.html",
+      "track": "Anthropic",
+      "year": "2022",
+      "topic": "Superposition and interference",
+      "mode": "Skim",
+      "task": "Compare sparsity, neuron readability and end-task loss before declaring a clearer basis."
+    },
+    "G7": {
+      "title": "Neurons as an Interpretable Basis",
+      "url": "https://www.goodfire.com/research/neurons-as-an-interpretable-basis",
+      "track": "Goodfire",
+      "year": "2026",
+      "topic": "The choice of units",
+      "mode": "Replicate",
+      "task": "Compare per-token magnitude pruning, permanent pruning and a rotated basis at equal sparsity. Plot KL and rare-case accuracy."
+    },
+    "A51": {
+      "title": "How many neurons does a model use to store someone’s birthday?",
+      "url": "https://transformer-circuits.pub/2026/birthyears/index.html",
+      "track": "Anthropic",
+      "year": "2026",
+      "topic": "Grounding, behavior and bias",
+      "mode": "Read",
+      "task": "Vary the restoration budget for factual recall. Predict how frequency affects the number of neurons needed."
+    },
+    "G20": {
+      "title": "A Geometric Calculator Inside a Neural Network",
+      "url": "https://www.goodfire.com/research/a-geometric-calculator",
+      "track": "Goodfire",
+      "year": "2026",
+      "topic": "Curved features",
+      "mode": "Read",
+      "task": "Predict the angular displacement for adding a fixed integer. Construct a held-out test where lexical lookup would fail."
+    },
+    "A15": {
+      "title": "Circuits Updates – May 2023",
+      "url": "https://transformer-circuits.pub/2023/may-update/index.html",
+      "track": "Anthropic",
+      "year": "2023",
+      "topic": "Superposition and interference",
+      "mode": "Skim",
+      "task": "Choose one dictionary-learning concern that still applies to modern sparse autoencoders."
+    },
+    "G19": {
+      "title": "Can SAEs Capture Neural Geometry?",
+      "url": "https://www.goodfire.com/research/can-saes-capture-neural-geometry",
+      "track": "Goodfire",
+      "year": "2026",
+      "topic": "Curved features",
+      "mode": "Replicate",
+      "task": "Fit a sparse code to a noisy ring plus distractors. Compare local atoms and groups by recovery of circular neighbors."
+    },
+    "A49": {
+      "title": "When Models Manipulate Manifolds: The Geometry of a Counting Task",
+      "url": "https://www.transformer-circuits.pub/2025/linebreaks/index.html",
+      "track": "Anthropic",
+      "year": "2025",
+      "topic": "Grounding, behavior and bias",
+      "mode": "Replicate",
+      "task": "Predict which representation tracks characters, tokens or display width when line wrapping in a new writing system."
+    },
+    "X48": {
+      "title": "Othello · World representation",
+      "url": "https://www.neelnanda.io/mechanistic-interpretability/othello",
+      "track": "Others",
+      "year": "2023",
+      "topic": "Model internals",
+      "mode": "Read",
+      "task": "Relabel the board relative to the moving player. How can an unchanged state become linearly interpretable?"
+    },
+    "A16": {
+      "title": "Circuits Updates – July 2023",
+      "url": "https://transformer-circuits.pub/2023/july-update/index.html",
+      "track": "Anthropic",
+      "year": "2023",
+      "topic": "Superposition and interference",
+      "mode": "Skim",
+      "task": "Identify a finite-data regime where a single reconstruction curve conceals two different solutions."
+    }
+  },
+  "targets": {
+    "A10": {
+      "kind": "source",
+      "assignment_ids": [
+        "A10"
+      ],
+      "introduced": 11,
+      "r2": 13,
+      "r3": 19,
+      "focus": "Composition and superposition",
+      "principle": "Combining features explains complex concepts, while superposition fits overlapping feature directions into limited dimensions.",
+      "changed_case": "Encode four combinations using shared attributes, then compress independent features.",
+      "transfer": "Test whether a classifier trained on red squares and blue circles recognizes red circles without new labels."
+    },
+    "A13": {
+      "kind": "source",
+      "assignment_ids": [
+        "A13"
+      ],
+      "introduced": 11,
+      "r2": 13,
+      "r3": 19,
+      "focus": "Optimizer and basis",
+      "principle": "Coordinatewise adaptive updates can break a rotational symmetry preserved by the forward computation.",
+      "changed_case": "Undo a rotation after one matched SGD or Adam step.",
+      "transfer": "Choose a rotation-invariant classifier baseline before crediting an advantage to the model’s native feature axes."
+    },
+    "G6": {
+      "kind": "source",
+      "assignment_ids": [
+        "G6"
+      ],
+      "introduced": 11,
+      "r2": 13,
+      "r3": 19,
+      "focus": "Native sparsity hypothesis",
+      "principle": "If trained coordinates concentrate useful activation, pruning weak entries should preserve much of the computation.",
+      "changed_case": "Compare native and rotated pruning before any recovery training.",
+      "transfer": "Predict whether keeping only large native activations preserves precision on infrequent media-bias labels."
+    },
+    "G8": {
+      "kind": "source",
+      "assignment_ids": [
+        "G8"
+      ],
+      "introduced": 11,
+      "r2": 13,
+      "r3": 19,
+      "focus": "Two neuron poles",
+      "principle": "Examples at one activation extreme can conceal a distinct pattern at the opposite extreme.",
+      "changed_case": "Predict the negative pole before inspecting its strongest contexts.",
+      "transfer": "Compare signed and positive-only neuron scores when opposing editorial stances might occupy opposite extremes."
+    },
+    "M07": {
+      "kind": "math",
+      "assignment_ids": [],
+      "introduced": 11,
+      "r2": 13,
+      "r3": 19,
+      "focus": "Basis changes",
+      "principle": "Rotate a code, then undo the rotation in its reader.",
+      "changed_case": "Contrast a free linear reader with a coordinate mask.",
+      "transfer": "Explain how CKA can stay high while a neuron label fails.",
+      "title": "Basis, equivalence and representation similarity"
+    },
+    "A11": {
+      "kind": "source",
+      "assignment_ids": [
+        "A11"
+      ],
+      "introduced": 12,
+      "r2": 14,
+      "r3": 20,
+      "focus": "Antipodal interference",
+      "principle": "Opposite rays can encode mutually exclusive features cheaply but cancel when both activate.",
+      "changed_case": "Increase joint activation while keeping each marginal frequency fixed.",
+      "transfer": "Construct a two-object scene where evidence for one antipodal feature suppresses the other’s detector."
+    },
+    "A17": {
+      "kind": "source",
+      "assignment_ids": [
+        "A17"
+      ],
+      "introduced": 12,
+      "r2": 14,
+      "r3": 20,
+      "focus": "A dormant virtual connection",
+      "principle": "A large effective weight can have little influence when the source rarely activates.",
+      "changed_case": "Introduce examples activating that source with the receiver in a sensitive regime.",
+      "transfer": "Explain why deleting a large edge may leave a classifier unchanged on every common-category test item."
+    },
+    "A18": {
+      "kind": "source",
+      "assignment_ids": [
+        "A18"
+      ],
+      "introduced": 12,
+      "r2": 14,
+      "r3": 20,
+      "focus": "Weight, effect and usefulness",
+      "principle": "Edge magnitude, activation change and loss improvement can rank the same connections differently.",
+      "changed_case": "Reweight contexts where the receiving feature affects the correct answer.",
+      "transfer": "Rank two candidate visual pathways when one changes many activations and the other corrects rare object errors."
+    },
+    "M08": {
+      "kind": "math",
+      "assignment_ids": [],
+      "introduced": 12,
+      "r2": 14,
+      "r3": 20,
+      "focus": "Interference",
+      "principle": "Opposite rays cancel when both features fire.",
+      "changed_case": "Preserve sparsity while increasing co-occurrence.",
+      "transfer": "Predict which image pairs should incur the highest reconstruction cost.",
+      "title": "Why the angle changes"
+    },
+    "A12": {
+      "kind": "source",
+      "assignment_ids": [
+        "A12"
+      ],
+      "introduced": 13,
+      "r2": 15,
+      "r3": 21,
+      "focus": "Memorizing samples versus features",
+      "principle": "Low reconstruction loss on training examples can reflect memorized samples or shared underlying features.",
+      "changed_case": "Vary sample size and track alignment with examples and planted axes.",
+      "transfer": "Select a donor that distinguishes transferring a memorized headline from restoring a general bias cue."
+    },
+    "G26": {
+      "kind": "source",
+      "assignment_ids": [
+        "G26"
+      ],
+      "introduced": 13,
+      "r2": 15,
+      "r3": 21,
+      "focus": "Local loss curvature",
+      "principle": "Corpus-average curvature can hide a sharp response on one memorized sequence.",
+      "changed_case": "Compare directional second differences on repeated strings and the full corpus.",
+      "transfer": "Predict whether patching a memorized name changes loss symmetrically for equally sized positive and negative edits."
+    },
+    "A14": {
+      "kind": "source",
+      "assignment_ids": [
+        "A14"
+      ],
+      "introduced": 13,
+      "r2": 15,
+      "r3": 21,
+      "focus": "Readable sparse neurons",
+      "principle": "Activation sparsity, human readability and predictive quality can move independently under a different nonlinearity.",
+      "changed_case": "Change the activation and measure all three on matched models.",
+      "transfer": "Pick between a readable sparse neuron and a distributed direction using restoration on unfamiliar sentence templates."
+    },
+    "M06": {
+      "kind": "math",
+      "assignment_ids": [],
+      "introduced": 13,
+      "r2": 15,
+      "r3": 21,
+      "focus": "Regression under low label budgets",
+      "principle": "A small-variance direction can carry the full label.",
+      "changed_case": "Swap the predictive coordinate in a long thin point cloud.",
+      "transfer": "Choose between PCA and ridge without touching test labels.",
+      "title": "Least squares under a label budget"
+    },
+    "G7": {
+      "kind": "source",
+      "assignment_ids": [
+        "G7"
+      ],
+      "introduced": 14,
+      "r2": 16,
+      "r3": 22,
+      "focus": "Dynamic versus permanent pruning",
+      "principle": "A neuron weak on most tokens can still matter greatly on rare inputs.",
+      "changed_case": "Compare tokenwise and permanent pruning at equal sparsity on rare names.",
+      "transfer": "Identify a permanent circuit deletion that would disproportionately damage predictions for a rare language."
+    },
+    "A51": {
+      "kind": "source",
+      "assignment_ids": [
+        "A51"
+      ],
+      "introduced": 14,
+      "r2": 16,
+      "r3": 22,
+      "focus": "Distribution of factual recall",
+      "principle": "The number of neurons needed for restoration depends on the fact and the recovery criterion.",
+      "changed_case": "Vary factual frequency while fixing the success threshold and donor protocol.",
+      "transfer": "Compare how many units restore one factual answer across paraphrases versus across translations."
+    },
+    "G20": {
+      "kind": "source",
+      "assignment_ids": [
+        "G20"
+      ],
+      "introduced": 14,
+      "r2": 16,
+      "r3": 22,
+      "focus": "Arithmetic as rotation",
+      "principle": "A geometric addition rule predicts composable angular shifts on combinations absent from training.",
+      "changed_case": "Compare two successive rotations with one summed rotation on held-out operands.",
+      "transfer": "Predict which addition errors should repeat periodically if pruning disrupts one angular component of the calculation."
+    },
+    "A15": {
+      "kind": "source",
+      "assignment_ids": [
+        "A15"
+      ],
+      "introduced": 14,
+      "r2": 16,
+      "r3": 22,
+      "focus": "Dictionary ambiguity",
+      "principle": "Several sparse explanations can reconstruct the same observations while assigning different meanings to individual atoms.",
+      "changed_case": "Refit with a different initialization and compare matched activation contexts.",
+      "transfer": "Decide whether two equally faithful dictionaries imply the same circuit when their smallest sufficient feature sets differ."
+    },
+    "G19": {
+      "kind": "source",
+      "assignment_ids": [
+        "G19"
+      ],
+      "introduced": 15,
+      "r2": 17,
+      "r3": 23,
+      "focus": "Circular neighborhoods",
+      "principle": "A group of sparse atoms may preserve neighbors on a ring even when individual atoms fragment it.",
+      "changed_case": "Compare single-atom and grouped recovery across the angle wraparound.",
+      "transfer": "Construct a failed hue swap caused by moving one local atom while leaving neighboring atoms unchanged."
+    },
+    "A49": {
+      "kind": "source",
+      "assignment_ids": [
+        "A49"
+      ],
+      "introduced": 15,
+      "r2": 17,
+      "r3": 23,
+      "focus": "What a counter tracks",
+      "principle": "Character count, token count and displayed width often agree until a writing system separates them.",
+      "changed_case": "Match token counts across scripts while changing display width.",
+      "transfer": "Design a linebreak intervention where character count predicts a wrap and rendered width predicts no wrap."
+    },
+    "X48": {
+      "kind": "source",
+      "assignment_ids": [
+        "X48"
+      ],
+      "introduced": 15,
+      "r2": 17,
+      "r3": 23,
+      "focus": "Perspective changes linearity",
+      "principle": "The same board representation can support different linear readouts under player-relative and absolute labeling.",
+      "changed_case": "Keep activations fixed and label pieces relative to the moving player.",
+      "transfer": "Predict which donor board state to transplant when the side to move changes between games."
+    },
+    "A16": {
+      "kind": "source",
+      "assignment_ids": [
+        "A16"
+      ],
+      "introduced": 15,
+      "r2": 17,
+      "r3": 23,
+      "focus": "Finite-data ambiguity",
+      "principle": "Two dictionaries can match on sampled examples while disagreeing on unseen feature combinations.",
+      "changed_case": "Reserve joint activations absent from a small training sample.",
+      "transfer": "Find a donor pair that exposes a putative shape variable learned only from red triangles."
+    },
+    "M11": {
+      "kind": "math",
+      "assignment_ids": [],
+      "introduced": 15,
+      "r2": 17,
+      "r3": 23,
+      "focus": "Curved variables",
+      "principle": "Draw the angle wraparound and the local tangent.",
+      "changed_case": "Match step lengths for a tangent move and an arc.",
+      "transfer": "Predict drift when moving hue, time or orientation.",
+      "title": "Geometry beyond straight lines"
+    }
+  }
+}

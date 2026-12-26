@@ -2231,7 +2231,9 @@ r'''
 ## Reveal
 
 <details>
-<summary>Q1. A wider top-k (answer: b, 1.5% to 2.5%)</summary>
+<summary>Q1. A wider top-k</summary>
+
+**Answer.** b, 1.5% to 2.5%.
 
 With $k = 64$ the SAE at layer 14 has 2.0% of its features cross-modal on both seeds (0.0205 and 0.0203), against 1.1% at
 $k = 32$: about twice as many, still a small corner of the dictionary. A wider $k$ lets a feature fire more weakly on
@@ -2240,7 +2242,9 @@ expected the count to stay put; if you answered c or higher, you expected most o
 </details>
 
 <details>
-<summary>Q2. An earlier layer (answer: c, 0.7% to 1.4%)</summary>
+<summary>Q2. An earlier layer</summary>
+
+**Answer.** c, 0.7% to 1.4%.
 
 At layer 8 the share is 1.1% (0.0112 and 0.0105), the same as at layer 14, so the climb you saw from layer 14 to 22 does
 not simply continue backwards. The image and the word share few directions early, and the count stays flat there. If you
@@ -2249,7 +2253,9 @@ the earlier you look.
 </details>
 
 <details>
-<summary>Q3. Three sparse models at layer 22 (answer: B &lt; A = C)</summary>
+<summary>Q3. Three sparse models at layer 22</summary>
+
+**Answer.** B &lt; A = C.
 
 Explained variance at layer 22 is 0.838 for the SAE (A), 0.817 for the transcoder (B) and 0.838 for the crosscoder's
 language-model side (C). A and C are within 0.01, so they tie, and the transcoder is lower: it has to predict the MLP's
@@ -2258,7 +2264,9 @@ expected two inputs to cost reconstruction quality; here the language-model side
 </details>
 
 <details>
-<summary>Q4. A concept the SAE never saw (answer: a, below 0.55)</summary>
+<summary>Q4. A concept the SAE never saw</summary>
+
+**Answer.** a, below 0.55.
 
 For an SAE trained without any train photo, removing its top-5 object features at the train photos' object tokens lowers
 the answer margin by 0.42 and 0.31 on the two seeds, less than the 0.94 you measured over all photos. The features are
@@ -2268,7 +2276,9 @@ concept in its training set to be able to remove it; the drop is smaller, not ze
 </details>
 
 <details>
-<summary>Q5. Half the pairs deranged (answer: d, 25% to 45%)</summary>
+<summary>Q5. Half the pairs deranged</summary>
+
+**Answer.** d, 25% to 45%.
 
 With every other training pair deranged, 35% of the crosscoder's features end up exclusive to one side on both seeds
 (0.354 and 0.354), between the 0.1% for real pairs and the 59% for fully deranged pairs. The crosscoder sorts its

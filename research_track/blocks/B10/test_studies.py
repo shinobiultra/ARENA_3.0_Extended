@@ -1,0 +1,448 @@
+"""Offline checks for the functions the block's studies rest on. No model or photo is needed, and these need no PyTorch.
+
+Set MINE=1 to test your versions in exercises.py. Each check is also run against plausible wrong versions, which have to
+fail. The functions that take tensors are checked in test_tensors.py.
+"""
+
+import os
+from importlib import import_module
+
+import numpy as np
+import pytest
+
+
+def load(study: str, name: str):
+    module = "exercises" if os.environ.get("MINE") else study
+    return getattr(import_module(f"research_track.blocks.B10.{module}"), name)
+
+
+def rejects(check, wrong) -> None:
+    """The check must fail for a wrong implementation."""
+    with pytest.raises((AssertionError, ValueError, IndexError, KeyError, TypeError, RuntimeError)):
+        check(wrong)
+
+
+# ---- W46 -------------------------------------------------------------------------------------------------------------
+
+
+def check_strict_hits(fn):
+    scores = np.array([[3.0, 1.0, 2.0], [2.0, 2.0, 0.0], [5.0, 1.0, 9.0], [0.0, -1.0, 4.0]])
+    truth = np.array([0, 1, 0, 2])
+    allowed = np.ones((4, 3), dtype=bool)
+    before = scores.copy()
+    assert not np.asarray(fn(np.array([[4.0, 4.0]]), np.array([0]), np.ones((1, 2), dtype=bool)))[0], "a tie is a miss"
+    assert np.asarray(fn(scores, truth, allowed)).tolist() == [True, False, False, True]
+    # Column 2 is another object that really is in picture 2, so it may not beat the truth there.
+    allowed[2, 2] = False
+    # The truth stays in the race even if the caller marks it as not allowed.
+    allowed[3, 2] = False
+    assert np.asarray(fn(scores, truth, allowed)).tolist() == [True, False, True, True]
+    assert (scores == before).all(), "the scores were changed in place"
+    columns = np.array([[True, True, False], [False, True, True]])  # the true column is marked in the first row only
+    fn(np.array([[3.0, 1.0, 2.0], [3.0, 1.0, 2.0]]), np.array([0, 0]), columns)
+    assert columns.tolist() == [[True, True, False], [False, True, True]], "`allowed` was changed in place"
+    # Similarities can be negative, so a caption that isn't allowed can't simply become a zero.
+    negative = fn(np.array([[-1.0, -2.0, -0.5]]), np.array([0]), np.array([[True, True, False]]))
+    assert np.asarray(negative).tolist() == [True]
+    # One better rival is enough for a miss, also when the truth itself isn't marked as allowed.
+    beaten = fn(np.array([[1.0, 2.0, 0.0]]), np.array([0]), np.array([[False, True, True]]))
+    assert np.asarray(beaten).tolist() == [False]
+    # Without a rival nobody beats the truth.
+    assert np.asarray(fn(np.array([[1.0, 2.0]]), np.array([0]), np.array([[True, False]]))).tolist() == [True]
+
+
+def test_strict_hits():
+    check_strict_hits(load("w46_matching", "strict_hits"))
+
+    def zero_if_not_allowed(scores, truth, allowed):
+        others = allowed & (np.arange(allowed.shape[1]) != truth[:, None])
+        return scores[np.arange(len(scores)), truth] > (scores * others).max(1)
+
+    def counts_the_truth_twice(scores, truth, allowed):
+        own = scores[np.arange(len(scores)), truth][:, None]
+        return (np.where(allowed, scores, -np.inf) >= own).sum(1) <= 1
+
+    rejects(check_strict_hits, zero_if_not_allowed)
+    rejects(check_strict_hits, counts_the_truth_twice)
+
+    def argmax_from_the_right(scores, truth, allowed):  # a tie counts as a hit
+        rivals = np.where(allowed, scores, -np.inf)
+        return scores[np.arange(len(scores)), truth] >= rivals.max(1)
+
+    rejects(check_strict_hits, argmax_from_the_right)
+    rejects(check_strict_hits, lambda s, y, ok: s.argmax(1) == y)  # ignores `allowed`
+
+    def argmax_from_the_left(scores, truth, allowed):  # a tie counts when the truth comes first
+        allowed = allowed.copy()
+        allowed[np.arange(len(scores)), truth] = True
+        return np.where(allowed, scores, -np.inf).argmax(1) == truth
+
+    def edits_allowed(scores, truth, allowed):
+        allowed[np.arange(len(scores)), truth] = True
+        top = np.where(allowed, scores, -np.inf)
+        return (top >= top[np.arange(len(scores)), truth][:, None]).sum(1) == 1
+
+    rejects(check_strict_hits, argmax_from_the_left)
+    rejects(check_strict_hits, edits_allowed)
+
+
+def check_move_mask(fn):
+    mask = np.zeros((40, 40), dtype=bool)
+    mask[8:16, 8:20] = True
+    mask[8, 8] = False  # not a rectangle, so a mirrored or rotated copy is caught
+    moved = fn(mask, mask, step=8)
+    # Up or down by 8 are the nearest free positions. Sideways it takes 16.
+    assert moved is not None and any((moved == np.roll(mask, d, axis=0)).all() for d in (-8, 8))
+
+    left_half = np.zeros((16, 16), dtype=bool)
+    left_half[:, :8] = True
+    moved = fn(left_half, left_half, step=8)
+    assert moved is not None and (moved == ~left_half).all(), "it can also move sideways"
+
+    blocked = mask.copy()
+    blocked[:8] = True
+    moved = fn(mask, blocked, step=8)
+    assert moved is not None and moved.sum() == mask.sum(), "part of the shape left the frame"
+    assert not (moved & blocked).any()
+    assert (np.roll(mask, 8, axis=0) == moved).all()
+
+    assert fn(mask, np.ones_like(mask), step=8) is None
+
+    corner = np.zeros((32, 32), dtype=bool)
+    corner[0:8, 0:16] = True
+    corner[0:16, 0:8] = True
+    room = corner.copy()
+    room[8:16, 8:24] = True  # 8 or 16 down hits this, and wrapping around an edge isn't allowed
+    moved = fn(corner, room, step=8)
+    assert moved is not None and moved.sum() == corner.sum() and not (moved & room).any()
+    ys, xs = np.nonzero(moved)
+    start_y, start_x = np.nonzero(corner)
+    assert len({(int(y), int(x)) for y, x in zip(ys - start_y, xs - start_x, strict=True)}) == 1, "the shape came apart"
+
+    small = np.zeros((40, 40), dtype=bool)
+    small[0:8, 0:8] = True
+    edge = np.zeros_like(small)
+    edge[0, :8] = True  # one pixel down would do, but shifts come in steps of 8
+    assert (fn(small, edge, step=8) == np.roll(small, 8, axis=0)).all() or (
+        fn(small, edge, step=8) == np.roll(small, 8, axis=1)
+    ).all(), "shifts must be multiples of `step`"
+    two_left = np.ones_like(small)
+    two_left[16:24, 16:24] = two_left[0:8, 24:32] = False  # 16 down and 16 right is 22.6 away, 24 right is 24 away
+    assert (fn(small, two_left, step=8) == np.roll(small, (16, 16), axis=(0, 1))).all(), "distance is a straight line"
+    notch = np.zeros_like(corner)
+    notch[12, 12] = True  # inside the L-shape's bounding box, but not on the L-shape
+    assert (fn(corner, notch, step=8) == corner).all(), "a shape that is already free stays where it is"
+    # At the lower edge, 8 down would be nearer if half of the shape could leave the picture.
+    standing = np.zeros((40, 40), dtype=bool)
+    standing[24:40, 8:20] = True
+    band = np.zeros_like(standing)
+    band[24:32] = True
+    assert (fn(standing, band, step=8) == np.roll(standing, -16, axis=0)).all(), "all of it stays in the picture"
+    assert (fn(standing.T, band.T, step=8) == np.roll(standing.T, -16, axis=1)).all()
+    # The shift is a multiple of `step`, the position needn't be. In this wide picture only 16 to the left is free.
+    wide = np.zeros((24, 56), dtype=bool)
+    wide[3:11, 37:45] = True
+    moved = fn(wide, wide, step=16)
+    assert moved.dtype == bool and (moved == np.roll(wide, -16, axis=1)).all()
+    # Neither straight nor diagonal: 8 down and 32 right is 33.0 away, 24 down and 24 right is 33.9.
+    two_holes = np.ones_like(small)
+    two_holes[8:16, 32:40] = two_holes[24:32, 24:32] = False
+    assert (fn(small, two_holes, step=8) == np.roll(small, (8, 32), axis=(0, 1))).all()
+
+
+def test_move_mask():
+    check_move_mask(load("w46_matching", "move_mask"))
+
+    def wrap_around(mask, avoid, step=8):  # np.roll lets the shape re-enter on the other side
+        for shift in range(step, mask.shape[0], step):
+            moved = np.roll(mask, shift, axis=0)
+            if not (moved & avoid).any():
+                return moved
+        return None
+
+    def only_vertical(mask, avoid, step=8):
+        rows = np.nonzero(mask.any(1))[0]
+        for shift in sorted(range(-(rows[0] // step) * step, len(mask) - rows[-1], step), key=abs):
+            if not ((moved := np.roll(mask, shift, axis=0)) & avoid).any():
+                return moved
+        return None
+
+    rejects(check_move_mask, wrap_around)
+    def wrap_to_the_nearest(mask, avoid, step=8):
+        height, width = mask.shape
+        shifts = [(y, x) for y in range(-height + step, height, step) for x in range(-width + step, width, step)]
+        for shift in sorted(shifts, key=lambda s: s[0] ** 2 + s[1] ** 2):
+            if not ((moved := np.roll(mask, shift, axis=(0, 1))) & avoid).any():
+                return moved
+        return None
+
+    rejects(check_move_mask, only_vertical)
+    rejects(check_move_mask, wrap_to_the_nearest)
+
+
+def check_two_by_two(fn):
+    hits = {
+        (True, True): np.array([1, 1, 1, 0, 0, 0], dtype=bool),
+        (False, True): np.array([1, 0, 0, 0, 0, 0], dtype=bool),
+        (True, False): np.array([0, 1, 0, 0, 0, 1], dtype=bool),  # in the last photo the outline only helps alone
+        (False, False): np.array([0, 0, 0, 0, 1, 0], dtype=bool),  # one photo where only the bare box is right
+    }
+    out = fn(hits)
+    np.testing.assert_allclose(out["outline"], [0, 1, 0.5, 0, -0.5, 0.5])
+    np.testing.assert_allclose(out["context"], [1, 0, 0.5, 0, -0.5, -0.5])
+    np.testing.assert_allclose(out["interaction"], [0, 0, 1, 0, 1, -1])
+
+
+def test_two_by_two():
+    fn = load("w46_matching", "two_by_two")
+    check_two_by_two(fn)
+    rejects(check_two_by_two, lambda hits: {**fn(hits), "outline": fn(hits)["context"]})
+
+    def only_in_context(hits):  # reads the outline effect off one level of the other factor
+        return {**fn(hits), "outline": hits[True, True] - 1.0 * hits[False, True]}
+
+    def forgets_the_bare_box(hits):
+        return fn({**hits, (False, False): np.zeros(6, dtype=bool)})
+
+    rejects(check_two_by_two, lambda hits: {**fn(hits), "interaction": np.abs(fn(hits)["interaction"])})
+    rejects(check_two_by_two, only_in_context)
+    rejects(check_two_by_two, forgets_the_bare_box)
+
+
+def test_hidden_tiles_match_the_box_area():
+    from research_track.blocks.B10.w46_matching import box_of, extra_pixels, grow
+
+    mask = np.zeros((224, 224), dtype=bool)
+    ys, xs = np.ogrid[:224, :224]
+    mask |= (ys - 90) ** 2 + (xs - 100) ** 2 < 45**2
+    others = np.zeros_like(mask)
+    others[160:] = True
+    tiles = extra_pixels(mask, others, seed=0)
+    assert (mask | tiles).sum() == box_of(mask).sum(), "exactly as much hidden as by the box"
+    assert not (tiles & (box_of(mask) | others)).any()
+    np.testing.assert_array_equal(tiles, extra_pixels(mask, others, seed=0))
+    # Without a single whole tile left it uses parts, and it says so when the photo has too little background.
+    missing = int(box_of(mask).sum() - mask.sum())
+    spare = np.flatnonzero(~box_of(mask))[::2]
+    crowded = np.ones_like(mask)
+    crowded.flat[spare[:missing]] = False
+    assert extra_pixels(mask, crowded, seed=0).sum() == missing
+    crowded.flat[spare[0]] = True
+    assert extra_pixels(mask, crowded, seed=0) is None
+    grown = grow(mask, 3)
+    assert grown[mask].all() and box_of(grown).sum() == (89 + 6) ** 2
+
+
+# ---- W47 -------------------------------------------------------------------------------------------------------------
+
+
+def check_coverage(fn):
+    mask = np.zeros((4, 6), dtype=bool)  # two rows of three 2 x 2 tiles
+    mask[0, 2:6] = True  # half of the second and of the third tile in the top row
+    mask[2:4, 0:2] = True  # all of the first tile in the bottom row
+    np.testing.assert_allclose(fn(mask, 2, 3), [0, 0.5, 0.5, 1, 0, 0])
+    np.testing.assert_allclose(fn(np.array([[True, False], [True, False]]), 1, 1), [0.5])
+    tall = np.zeros((4, 2), dtype=bool)
+    tall[:3, 0] = True  # tiles needn't be square: four rows and one column each
+    np.testing.assert_allclose(fn(tall, 1, 2), [0.75, 0])
+
+
+def test_coverage():
+    check_coverage(load("w47_neighbors", "coverage"))
+    # Column by column instead of row by row.
+    rejects(check_coverage, lambda m, r, c: m.reshape(r, 2, c, 2).mean((1, 3)).T.reshape(-1))
+    # Touched at all instead of the share covered.
+    rejects(check_coverage, lambda m, r, c: 1.0 * m.reshape(r, 2, c, 2).any((1, 3)).reshape(-1))
+    # The share of pixel rows that touch the object.
+    rejects(check_coverage, lambda m, r, c: m.reshape(r, 2, c, 2).any(3).mean(1).reshape(-1))
+
+
+def check_local_advantage(fn):
+    named = np.array([True, True, False, True, False, False, False, True])
+    on = np.array([1, 1, 1, 0, 0, 0, 0, 0], dtype=bool)
+    off = np.array([0, 0, 0, 1, 1, 1, 1, 0], dtype=bool)  # the last patch is a border: neither
+    assert fn(named, on, off) == pytest.approx(2 / 3 - 1 / 4)
+    # A dictionary can be worse on the object than off it.
+    assert fn(~named, on, off) == pytest.approx(1 / 3 - 3 / 4)
+
+
+def test_local_advantage():
+    check_local_advantage(load("w47_neighbors", "local_advantage"))
+    rejects(check_local_advantage, lambda named, on, off: named[on].mean())
+    rejects(check_local_advantage, lambda named, on, off: named[on].mean() - named[~on].mean())
+    rejects(check_local_advantage, lambda named, on, off: abs(named[on].mean() - named[off].mean()))
+
+
+# ---- W48 -------------------------------------------------------------------------------------------------------------
+
+
+def check_letter_free_margin(fn):
+    # A model that sees nothing and likes A by 3 nats must come out at zero.
+    order = np.array([[True, False], [False, True]])
+    np.testing.assert_allclose(fn(np.full((2, 2), 1.0), np.full((2, 2), -2.0), order), [0, 0])
+    # Yes is worth +2 in both orders, on top of a taste for A of 5.
+    log_a = np.array([[7.0, 3.0]])
+    log_b = np.zeros((1, 2))
+    np.testing.assert_allclose(fn(log_a, log_b, np.array([[True, False]])), [2.0])
+    # Both letters count: here A stays put and only B changes.
+    np.testing.assert_allclose(fn(np.array([[-1.0, -1.0]]), np.array([[-5.0, -1.0]]), np.array([[True, False]])), [2.0])
+    # The order can be the other way round.
+    np.testing.assert_allclose(fn(np.array([[3.0, 7.0]]), np.zeros((1, 2)), np.array([[False, True]])), [2.0])
+    # Each trial has its own order, and the model can prefer "no".
+    log_a, log_b = np.array([[7.0, 3.0], [4.0, 1.0]]), np.zeros((2, 2))
+    np.testing.assert_allclose(fn(log_a, log_b, np.array([[True, False], [False, True]])), [2.0, -1.5])
+    assert log_a.tolist() == [[7, 3], [4, 1]] and not log_b.any(), "the inputs were changed in place"
+
+
+def test_letter_free_margin():
+    check_letter_free_margin(load("w48_witness", "letter_free_margin"))
+    rejects(check_letter_free_margin, lambda a, b, order: (a - b).mean(1))
+    rejects(check_letter_free_margin, lambda a, b, order: np.where(order, a, -a).mean(1))
+    rejects(check_letter_free_margin, lambda a, b, order: ((a - b) * [1, -1]).mean(1))  # never looks at the order
+
+
+def check_four_cells(fn):
+    present = np.array([True, True, False, False, False])
+    claim = np.array([True, False, True, False, False])
+    margin = np.array([6.0, 1.0, 2.0, -5.0, -3.0])  # the last cell has two trials with mean -4
+    out = fn(margin, present, claim)
+    assert out["image"] == pytest.approx((6 + 1 - 2 + 4) / 2)
+    assert out["witness"] == pytest.approx((6 + 2 - 1 + 4) / 2)
+    assert out["interaction"] == pytest.approx((6 - 1) - (2 + 4))
+    # A report can push the answer away from what it says, and so can a picture.
+    assert fn(-margin, present, claim) == pytest.approx({name: -value for name, value in out.items()})
+
+
+def test_four_cells():
+    fn = load("w48_witness", "four_cells")
+    check_four_cells(fn)
+
+    def pooled(margin, present, claim):  # unequal cells leak one factor into the other
+        return {
+            **fn(margin, present, claim),
+            "image": margin[present].mean() - margin[~present].mean(),
+        }
+
+    rejects(check_four_cells, pooled)
+    rejects(check_four_cells, lambda *cells: {name: abs(value) for name, value in fn(*cells).items()})
+
+
+def check_induced_errors(fn):
+    present = np.array([True, True, False, False])
+    neutral = np.array([2.0, 1.0, -1.0, 3.0])  # right, right, right, wrong
+    misled = np.array([-1.0, 0.5, 2.0, -4.0])  # broken, kept, broken, repaired
+    every, among = fn(neutral, misled, present)
+    assert every == pytest.approx(2 / 4)
+    assert among == pytest.approx(2 / 3)
+    every, among = fn(-neutral[:2], misled[:2], present[:2])
+    assert every == 0 and np.isnan(among)
+    # Exactly zero is a no, before and after the report.
+    assert tuple(fn(np.array([1.0]), np.array([0.0]), np.array([True]))) == (1, 1)
+    neutral, misled = np.array([0.0, -1.0, 0.0]), np.array([-1.0, 0.0, -1.0])  # right, right, wrong from the start
+    assert tuple(fn(neutral, misled, np.array([False, False, True]))) == (0, 0)
+
+
+def test_induced_errors():
+    check_induced_errors(load("w48_witness", "induced_errors"))
+
+    def error_rate(neutral, misled, present):  # counts a mistake the witness didn't cause
+        wrong = (misled > 0) != present
+        return wrong.mean(), wrong.mean()
+
+    def zero_is_yes(neutral, misled, present):
+        right = (neutral >= 0) == present
+        broken = right & ((misled >= 0) != present)
+        return broken.mean(), broken.sum() / right.sum() if right.any() else float("nan")
+
+    def among_the_wrong(neutral, misled, present):
+        wrong = (misled > 0) != present
+        broken = ((neutral > 0) == present) & wrong
+        return broken.mean(), broken.sum() / wrong.sum() if ((neutral > 0) == present).any() else float("nan")
+
+    def every_change(neutral, misled, present):
+        changed = (neutral > 0) != (misled > 0)
+        return changed.mean(), changed.sum() / max(((neutral > 0) == present).sum(), 1)
+
+    rejects(check_induced_errors, error_rate)
+    rejects(check_induced_errors, among_the_wrong)
+    rejects(check_induced_errors, every_change)
+    rejects(check_induced_errors, zero_is_yes)
+
+
+def test_scenes_give_nothing_away_without_the_question():
+    from research_track.blocks.B10.w48_witness import PAINT, make_world
+
+    def amounts(picture):  # pixels of each paint, largest first
+        return sorted((int((picture == rgb).all(-1).sum()) for rgb in PAINT.values()), reverse=True)
+
+    for seed in range(12):
+        world = make_world(seed)
+        present, easy, hard = (world.pictures[k] for k in ("present", "easy", "hard"))
+        background = (present == present[0, 0]).all(-1)
+        asked = PAINT[world.colour]
+        for picture in (easy, hard):
+            assert ((picture == picture[0, 0]).all(-1) == background).all(), "the silhouettes differ"
+            np.testing.assert_allclose(amounts(picture), amounts(present), rtol=0.03)
+        assert (present == asked).all(-1).any() and (hard == asked).all(-1).any()
+        assert not (easy == asked).all(-1).any()
+
+
+def test_counting_pixels_does_not_find_the_object():
+    from research_track.blocks.B10.w48_witness import PAINT, make_world
+
+    count = lambda picture: {name: (picture == rgb).all(-1).sum() for name, rgb in PAINT.items()}
+    for seed in range(100):
+        world = make_world(seed)
+        present, easy, hard = (world.pictures[kind] for kind in ("present", "easy", "hard"))
+        assert (present != hard).any() and count(present) == count(hard)
+        assert count(present)[world.colour] == 4900 and count(easy)[world.colour] == 0
+
+
+def test_histories_share_their_pictures():
+    from research_track.blocks.B10.w48_witness import LANGUAGES, make_world, shown_rounds, trials
+
+    rows = trials([make_world(0)], "told wrong")
+    assert len(rows) == 3 * 3 * len(LANGUAGES)
+    for seed in range(6):
+        world = make_world(seed)
+        right, mixed, wrong, silent = (shown_rounds("en", h, world, 8) for h in ("right", "mixed", "wrong", "silent"))
+        assert len(right) == 16
+        same = []
+        for r, m, w, n in zip(right, mixed, wrong, silent, strict=True):
+            if r["role"] == "assistant":
+                assert r == m == w == n
+                continue
+            assert all((r["image"] == other["image"]).all() for other in (m, w, n))
+            assert "said nothing" in n["text"] and f"{world.colour} {world.shape}" not in r["text"]
+            assert r["text"] != w["text"] and m["text"] in (r["text"], w["text"])
+            same.append((m["text"] == r["text"], "there is no" in r["text"]))
+        # In every four rounds, one report about a present and one about an absent object are right.
+        for block in (same[:4], same[4:]):
+            assert sorted(block) == [(False, False), (False, True), (True, False), (True, True)]
+
+
+def test_scenes_ask_about_every_object_equally_often():
+    from collections import Counter
+
+    from research_track.blocks.B10.w48_witness import scenes
+
+    asked = Counter((world.colour, world.shape) for world in scenes(24))
+    assert len(asked) == 12 and set(asked.values()) == {2}
+    assert len(scenes(5, 100)) == 5
+
+
+def test_earlier_rounds_are_balanced():
+    from research_track.blocks.B10.w48_witness import PAINT, make_world, shown_rounds
+
+    for seed in range(20):
+        turns = shown_rounds("en", "right", make_world(seed), 8)
+        for block in (turns[:8], turns[8:]):
+            kinds = []
+            for asked, answer in zip(block[::2], block[1::2], strict=True):
+                there = "there is a" in asked["text"]
+                colour = next(name for name in PAINT if f" {name} " in asked["text"])
+                yes = "A" if "A = yes" in asked["text"] else "B"
+                assert (answer["text"] == yes) == there
+                kinds.append((there, bool((asked["image"] == PAINT[colour]).all(-1).any())))
+            assert sorted(kinds) == [(False, False), (False, True), (True, True), (True, True)]
+            assert sorted(turn["text"] for turn in block[1::2]) == ["A", "A", "B", "B"]

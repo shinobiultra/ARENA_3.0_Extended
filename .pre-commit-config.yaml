@@ -15,6 +15,9 @@ repos:
       - id: ruff-check
         args: [--fix]
       - id: ruff-format
+        # These generated cells must match their public Solution dropdowns.
+        # Keep linting them. The study lane checks both books against companion.py.
+        exclude: ^mastery_hub/units/u0[1-7]_[a-z]+/training/(exercises|solutions)\.ipynb$
   - repo: local
     hooks:
       - id: ty

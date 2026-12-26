@@ -1,0 +1,598 @@
+{
+  "unit": "Survey the problem",
+  "weeks": {
+    "W01": {
+      "name": "Read the clock, then try the sky",
+      "host": "12.4",
+      "guide": "README.md",
+      "focus": "L1",
+      "assignments": [
+        "L1",
+        "A1",
+        "G50"
+      ],
+      "investigation": "Place a clock patch and sky control side by side before revealing neighbors. Use experiment 3 in Five Experiments to separate retrieval from influence.",
+      "output": "Save two neighboring failures and one sentence the demo cannot support.",
+      "check": "Identify a local mismatch and name a causal test the viewer cannot perform.",
+      "statistics": {
+        "family": "Agreement",
+        "case": "Two judges marked ten patches each. The two tables give (yes–yes, yes–no, no–yes, no–no) counts of (4,1,1,4) and (0,1,1,8). Both agree on 80%. Predict the sign of nominal Krippendorff’s α for each.",
+        "check": "The observed disagreement is 2/10. Draw two different votes from the 20. With y yes and n no votes, expected disagreement is 2yn/(20×19). It falls from 200/380 to 72/380. Compute 1 minus observed over expected to get 0.620 and −0.056.",
+        "connection": "Return to this demo when reading the LatentLens paper in W47. A sensible word in the sky region can reflect scene context, position or the contents of the text bank.",
+        "variation": "Make one label universal. What breaks?"
+      }
+    },
+    "W02": {
+      "name": "Can training make a cue disappear?",
+      "host": "0.6",
+      "guide": "README.md",
+      "focus": "A45",
+      "assignments": [
+        "A45",
+        "X3",
+        "G29"
+      ],
+      "investigation": "Use experiment 1 in Five Experiments to compare cue decoding and use before and after refitting. Save a forecast for the actual pretraining fork in W10.",
+      "output": "Run Lab 1. Predict what refitting a readout can change. Mark the first checkpoint to inspect.",
+      "check": "The tanh analogue, transformer training and external checkpoint proposal carry separate evidence labels.",
+      "statistics": {
+        "family": "F1",
+        "case": "Two detectors see 100 cases with ten errors. Their (TP, FP, FN, TN) counts are (8,8,2,82) and (6,3,4,87). Which has higher positive-class F1? Which meets both 80% recall and 50% precision?",
+        "check": "F1 = 2TP / (2TP + FP + FN) gives 16/26 and 12/19. The second wins on F1 but misses the recall minimum. Only the first passes both constraints. Choose the threshold on validation data.",
+        "connection": "Make the annotation problem concrete again when the detector inherits noisy labels. Which errors would count differently if the two annotators were swapped?",
+        "variation": "Add 100 true negatives. Which scores move?"
+      }
+    },
+    "W03": {
+      "name": "What is a model allowed to read?",
+      "host": "5.1",
+      "guide": "README.md",
+      "focus": "A3",
+      "assignments": [
+        "X1",
+        "A3",
+        "X49",
+        "X50"
+      ],
+      "investigation": "Trace one query, key, value and output multiplication. Compare a manual forward pass with a matching hook.",
+      "output": "Draw the causal mask and validate a no-op hook in two implementations.",
+      "check": "Match every logit within a stated tolerance. A changed value must alter the predicted downstream write in a positive control.",
+      "statistics": {
+        "family": "Independent units",
+        "case": "You have 648 trials from three rendered worlds. An annotator misses one scene. Can ten crops of it replace the missing judgment? What is the unit for generalization to new worlds?",
+        "check": "One rating cannot contribute a disagreement pair. Copied crops do not supply independent evidence about new scenes.",
+        "connection": "For agreement, use all items with pairable ratings and show what is missing. For generalization, group crops of the same original even when their labels disagree.",
+        "variation": "Duplicate every crop. What new population did you sample?"
+      },
+      "ideas": [
+        {
+          "id": "I02",
+          "title": "How small is too small to call an edit?",
+          "kind": "ideas",
+          "location": "Item 2"
+        }
+      ]
+    },
+    "W04": {
+      "name": "Which variable survives an edit?",
+      "host": "0.6:8",
+      "guide": "README.md",
+      "focus": "X28",
+      "assignments": [
+        "A2",
+        "X23",
+        "X28",
+        "G10"
+      ],
+      "investigation": "Cross the badge and true answer in twelve twins. Compare prompt-only prediction, a readout and a matched swap.",
+      "output": "Create twelve badge or image twins. Run the prompt-only baseline before any probe.",
+      "check": "Split twins together, name the population and report a signed margin. Explain why a decoded variable may be ignored.",
+      "statistics": {
+        "family": "Evidence",
+        "case": "Compare a highly predictive hidden-state probe with a caption swap.",
+        "check": "A probe detects an available association. A randomized caption can establish input influence. Test a particular internal path separately.",
+        "connection": "Draw a hidden variable that causes both the readout and answer. What is the strongest claim you could support if the downstream network ignores that variable?",
+        "variation": "Give an accurate probe a downstream weight of zero."
+      },
+      "ideas": [
+        {
+          "id": "E01",
+          "title": "How well can you judge two definitions without reading them?",
+          "kind": "experiments",
+          "location": "Item 1"
+        }
+      ]
+    },
+    "W05": {
+      "name": "Can a good score reward bad language?",
+      "host": "7.4",
+      "guide": "README.md",
+      "focus": "A60",
+      "assignments": [
+        "A60",
+        "L23",
+        "X10",
+        "G48"
+      ],
+      "investigation": "Use experiment 4 in Five Experiments for a decoder permutation. Center both error rewards by hand and expose an independent meaning check.",
+      "output": "Run Lab 4. Plot external truth against reconstruction. Pick one endpoint for later.",
+      "check": "Show one case of improved reconstruction with worse semantic truth. Keep full NLA training as an extension.",
+      "statistics": {
+        "family": "Many tries",
+        "case": "Twenty noisy variants compete. Under independent true nulls each test rejects with probability 0.05. Estimate the chance of at least one rejection. What should be held back?",
+        "check": "Multiply the 20 chances of no rejection, then subtract that product from one. The result is 1 − 0.95²⁰ ≈ 0.642. Related layers often give dependent tests. Separate search data from confirmation.",
+        "connection": "For the A60/L23 comparison, the mean negative error is −5.75. The geometric mean error is about 3.36. The candidate with error 4 moves from above to below the mean when scored by negative log error.",
+        "variation": "Make all tests identical. Is 64% still right?"
+      },
+      "ideas": [
+        {
+          "id": "I01",
+          "title": "Can we find a winning layer in pure noise?",
+          "kind": "ideas",
+          "location": "Item 1"
+        }
+      ]
+    }
+  },
+  "readings": {
+    "L1": {
+      "title": "LatentLens interactive viewer",
+      "url": "https://bennokrojer.com/vlm_interp_demo/",
+      "track": "Lenses",
+      "year": "2026",
+      "topic": "Vision",
+      "mode": "Replicate",
+      "task": "Guess the nearest phrases before opening the neighbors for one boundary patch. Move to a distant patch as a control."
+    },
+    "A1": {
+      "title": "Interpretability Dreams",
+      "url": "https://transformer-circuits.pub/2023/interpretability-dreams/index.html",
+      "track": "Anthropic",
+      "year": "2023",
+      "topic": "Attention and induction",
+      "mode": "Skim",
+      "task": "Which kind of progress could actually change a decision about a trained model?"
+    },
+    "G50": {
+      "title": "Open Problems in Mechanistic Interpretability",
+      "url": "https://arxiv.org/abs/2501.16496",
+      "track": "Goodfire",
+      "year": "2025",
+      "topic": "Choosing a research bet",
+      "mode": "Read",
+      "task": "Turn a broad open problem into a one-month test with a result that would lower your confidence."
+    },
+    "A45": {
+      "title": "Pretraining data can play a large role in misalignment",
+      "url": "https://alignment.anthropic.com/2026/pretraining-misalignment/",
+      "track": "Anthropic",
+      "year": "2026",
+      "topic": "Training and model differences",
+      "mode": "Replicate",
+      "task": "Vary an innocuous corpus correlation in matched tiny pretraining runs, then test which differences survive identical fine-tuning."
+    },
+    "X3": {
+      "title": "Pythia · Training and scaling across checkpoints",
+      "url": "https://arxiv.org/abs/2304.01373",
+      "track": "Others",
+      "year": "2023",
+      "topic": "Model architecture and scaling",
+      "mode": "Replicate",
+      "task": "Retrieve an early, middle and late checkpoint of one size. Measure the same induction score without changing the tokenizer."
+    },
+    "G29": {
+      "title": "Predictive Data Debugging: Reveal and Shape What Your Model Learns, Before You Train",
+      "url": "https://www.goodfire.com/research/predictive-data-debugging",
+      "track": "Goodfire",
+      "year": "2026",
+      "topic": "Learning shortcuts",
+      "mode": "Replicate",
+      "task": "Forecast which style a preference dataset will amplify. Lock a ranking before a tiny training run and compare to label counts."
+    },
+    "X1": {
+      "title": "Attention Is All You Need",
+      "url": "https://arxiv.org/abs/1706.03762",
+      "track": "Others",
+      "year": "2017",
+      "topic": "Model architecture and scaling",
+      "mode": "Read",
+      "task": "Implement masked attention. Identify the first position allowed to see the cue."
+    },
+    "A3": {
+      "title": "A Mathematical Framework for Transformer Circuits",
+      "url": "https://transformer-circuits.pub/2021/framework/index.html",
+      "track": "Anthropic",
+      "year": "2021",
+      "topic": "Attention and induction",
+      "mode": "Replicate",
+      "task": "Derive the token-to-token OV and QK matrices and test their orientation against one direct forward pass."
+    },
+    "X49": {
+      "title": "TransformerLens · Hook reference",
+      "url": "https://transformerlensorg.github.io/TransformerLens/",
+      "track": "Others",
+      "year": "2026",
+      "topic": "Model internals",
+      "mode": "Skim",
+      "task": "Find a cache point before and after the same update. Test the no-op by comparing every final logit."
+    },
+    "X50": {
+      "title": "NNsight · Cross-check the forward pass",
+      "url": "https://nnsight.net/",
+      "track": "Others",
+      "year": "2026",
+      "topic": "Model internals",
+      "mode": "Skim",
+      "task": "Reproduce one hook on the same model with two tools. Match the tokenizer, layer numbering and normalization."
+    },
+    "A2": {
+      "title": "Mechanistic Interpretability, Variables, and the Importance of Interpretable Bases",
+      "url": "https://transformer-circuits.pub/2022/mech-interp-essay/index.html",
+      "track": "Anthropic",
+      "year": "2022",
+      "topic": "Attention and induction",
+      "mode": "Read",
+      "task": "Explain how a variable, an axis and a neuron can refer to three different things."
+    },
+    "X23": {
+      "title": "Designing and Interpreting Probes with Control Tasks",
+      "url": "https://arxiv.org/abs/1909.03368",
+      "track": "Others",
+      "year": "2019",
+      "topic": "Probes and representations",
+      "mode": "Read",
+      "task": "Fit a matched-capacity control using a random label per lexical type. Contrast with a fresh random label per row."
+    },
+    "X28": {
+      "title": "Best practices for activation patching",
+      "url": "https://arxiv.org/abs/2309.16042",
+      "track": "Others",
+      "year": "2023",
+      "topic": "Causal circuits and editing",
+      "mode": "Read",
+      "task": "Measure signed logit shift, probability and normalized recovery on the same pair. Flag small denominators."
+    },
+    "G10": {
+      "title": "The Circuits Research Landscape: Results and Perspectives",
+      "url": "https://www.neuronpedia.org/graph/info",
+      "track": "Goodfire",
+      "year": "2025",
+      "topic": "Recovering circuits",
+      "mode": "Read",
+      "task": "Choose one disputed claim. State which intervention would resolve the disagreement on a known computation."
+    },
+    "A60": {
+      "title": "Natural Language Autoencoders Produce Unsupervised Explanations of LLM Activations",
+      "url": "https://transformer-circuits.pub/2026/nla/index.html",
+      "track": "Anthropic",
+      "year": "2026",
+      "topic": "Verbalization",
+      "mode": "Replicate",
+      "task": "Evaluate a released open-model verbalizer and reconstructor on matched pairs. Separate reconstruction from factual explanation quality."
+    },
+    "L23": {
+      "title": "Natural Language Autoencoders Produce Unsupervised Explanations of LLM Activations",
+      "url": "https://transformer-circuits.pub/2026/nla/",
+      "track": "Lenses",
+      "year": "2026",
+      "topic": "Verbalizers",
+      "mode": "Replicate",
+      "task": "Compare negative squared error and negative log squared error for four candidates. Which normalized advantages change sign?"
+    },
+    "X10": {
+      "title": "DeepSeekMath · Group relative policy optimization",
+      "url": "https://arxiv.org/abs/2402.03300",
+      "track": "Others",
+      "year": "2024",
+      "topic": "Post-training and reward",
+      "mode": "Replicate",
+      "task": "Calculate one normalized group by hand, then run the notebook. Compare constant reward with a wrong decoder."
+    },
+    "G48": {
+      "title": "Shaping and Monitoring Models Through Their Internal Representations",
+      "url": "https://www.goodfire.com/research/mechanistic-shaping",
+      "track": "Goodfire",
+      "year": "2026",
+      "topic": "Training with internal signals",
+      "mode": "Replicate",
+      "task": "Separate expression penalties in GRPO from reliance penalties in preference training. Cross frozen and refit monitors with an independent verifier."
+    }
+  },
+  "targets": {
+    "L1": {
+      "kind": "source",
+      "assignment_ids": [
+        "L1"
+      ],
+      "introduced": 1,
+      "r2": 3,
+      "r3": 9,
+      "focus": "Clock versus sky",
+      "principle": "Even a blank sky patch has a nearest phrase in a finite text bank.",
+      "changed_case": "Move from clock to sky without changing image or layer.",
+      "transfer": "Predict which apparent detections survive adding an abstention threshold calibrated on object-free patches."
+    },
+    "A1": {
+      "kind": "source",
+      "assignment_ids": [
+        "A1"
+      ],
+      "introduced": 1,
+      "r2": 3,
+      "r3": 9,
+      "focus": "Interpretability as a decision",
+      "principle": "An internal explanation earns practical value when it changes a defensible decision.",
+      "changed_case": "Compare the audit decision before and after viewing a circuit.",
+      "transfer": "Propose a checkpoint selection rule for two models with equal accuracy and different reliance on captions."
+    },
+    "G50": {
+      "kind": "source",
+      "assignment_ids": [
+        "G50"
+      ],
+      "introduced": 1,
+      "r2": 3,
+      "r3": 9,
+      "focus": "Falsifiable research bets",
+      "principle": "A broad research ambition needs a measurable failure condition before it can guide a pilot.",
+      "changed_case": "Shrink one open problem to a one-month comparison with logits.",
+      "transfer": "Name one timing mismatch that would undermine an induction-based explanation of a sudden accuracy jump."
+    },
+    "M01": {
+      "kind": "math",
+      "assignment_ids": [],
+      "introduced": 1,
+      "r2": 3,
+      "r3": 9,
+      "focus": "Tokens and surprise",
+      "principle": "More predictable targets cost fewer bits.",
+      "changed_case": "Contrast a fair bit with the third bit determined by the first two.",
+      "transfer": "Check a surprising global loss against the loss at PICK alone.",
+      "title": "Tokens, likelihood and information"
+    },
+    "A45": {
+      "kind": "source",
+      "assignment_ids": [
+        "A45"
+      ],
+      "introduced": 2,
+      "r2": 4,
+      "r3": 10,
+      "focus": "Inherited shortcuts",
+      "principle": "Identical fine-tuning can act on different shortcut tendencies inherited from pretraining.",
+      "changed_case": "Change only pretraining cue reliability and replay the same demonstrations.",
+      "transfer": "Predict whether an inherited badge preference remains visible on REC after ASK accuracy improves."
+    },
+    "X3": {
+      "kind": "source",
+      "assignment_ids": [
+        "X3"
+      ],
+      "introduced": 2,
+      "r2": 4,
+      "r3": 10,
+      "focus": "Checkpoint trajectories",
+      "principle": "Following one model through training separates elapsed training from a change in model size.",
+      "changed_case": "Score the same repeated prefix at early, middle and late checkpoints.",
+      "transfer": "Sketch separate checkpoint curves for badge decodability, answer flips and forced-choice badge reports."
+    },
+    "G29": {
+      "kind": "source",
+      "assignment_ids": [
+        "G29"
+      ],
+      "introduced": 2,
+      "r2": 4,
+      "r3": 10,
+      "focus": "Forecasting the data effect",
+      "principle": "Preference data can contain style signals that the overall winner counts miss.",
+      "changed_case": "Rank likely style shifts before training and compare with count-based forecasts.",
+      "transfer": "Use the ASK and COPY demonstration mix to predict reason words before seeing any generated answers."
+    },
+    "M02": {
+      "kind": "math",
+      "assignment_ids": [],
+      "introduced": 2,
+      "r2": 4,
+      "r3": 10,
+      "focus": "Softmax competition",
+      "principle": "Only relative logits matter.",
+      "changed_case": "Shift all logits by 100, then only the strongest by 1.",
+      "transfer": "Predict why a large logit shift can barely move a probability.",
+      "title": "Softmax, KL and attention competition"
+    },
+    "X1": {
+      "kind": "source",
+      "assignment_ids": [
+        "X1"
+      ],
+      "introduced": 3,
+      "r2": 5,
+      "r3": 11,
+      "focus": "Causal visibility",
+      "principle": "An autoregressive position can attend to itself and earlier tokens, excluding later clues.",
+      "changed_case": "Move a cue one position beyond the prediction site.",
+      "transfer": "Explain which visual states can respond to a false caption appended after all image tokens."
+    },
+    "A3": {
+      "kind": "source",
+      "assignment_ids": [
+        "A3"
+      ],
+      "introduced": 3,
+      "r2": 5,
+      "r3": 11,
+      "focus": "Where and what",
+      "principle": "Query–key scores govern routing while value and output matrices determine the head’s write.",
+      "changed_case": "Hold attention fixed and replace only the value vector.",
+      "transfer": "Separate an attention head missing the red shape from one attending correctly but writing the wrong color."
+    },
+    "X49": {
+      "kind": "source",
+      "assignment_ids": [
+        "X49"
+      ],
+      "introduced": 3,
+      "r2": 5,
+      "r3": 11,
+      "focus": "Hook identity check",
+      "principle": "A no-op should preserve logits within numerical tolerance. A misplaced no-op can also pass.",
+      "changed_case": "Compare captured tensors to a known boundary before a positive intervention.",
+      "transfer": "Specify a self-patch check that would catch a residual update accidentally added twice."
+    },
+    "X50": {
+      "kind": "source",
+      "assignment_ids": [
+        "X50"
+      ],
+      "introduced": 3,
+      "r2": 5,
+      "r3": 11,
+      "focus": "Matching activation sites",
+      "principle": "Different tools can assign similar layer names to states on opposite sides of normalization.",
+      "changed_case": "Align token IDs and compare tensors before and after the norm.",
+      "transfer": "Trace a one-layer offset between a stored SAE feature and a verbalizer’s donor state."
+    },
+    "M03": {
+      "kind": "math",
+      "assignment_ids": [],
+      "introduced": 3,
+      "r2": 5,
+      "r3": 11,
+      "focus": "Attention as routing and writing",
+      "principle": "Draw a source, a destination and a write.",
+      "changed_case": "Keep attention scores fixed, set all values equal.",
+      "transfer": "Explain a large attention weight with a small causal effect.",
+      "title": "An attention head as two linear maps and a competition"
+    },
+    "A2": {
+      "kind": "source",
+      "assignment_ids": [
+        "A2"
+      ],
+      "introduced": 4,
+      "r2": 6,
+      "r3": 12,
+      "focus": "Variable versus coordinate",
+      "principle": "An interpretable variable can span several neurons, and one neuron can mix variables.",
+      "changed_case": "Rotate the code and compensate in the downstream linear map.",
+      "transfer": "Predict whether a neuron’s apparent meaning changes when two formerly exclusive visual attributes co-occur."
+    },
+    "X23": {
+      "kind": "source",
+      "assignment_ids": [
+        "X23"
+      ],
+      "introduced": 4,
+      "r2": 6,
+      "r3": 12,
+      "focus": "Probe memorization",
+      "principle": "Random labels fixed per word type let a flexible probe reveal lexical memorization.",
+      "changed_case": "Compare fixed type labels with independently randomized row labels.",
+      "transfer": "Design a media-bias probe control that rewards remembering publisher identity even when labels are arbitrary."
+    },
+    "X28": {
+      "kind": "source",
+      "assignment_ids": [
+        "X28"
+      ],
+      "introduced": 4,
+      "r2": 6,
+      "r3": 12,
+      "focus": "Patching denominators",
+      "principle": "A tiny clean-to-corrupted margin gap can make normalized recovery unstable.",
+      "changed_case": "Hold the patch shift fixed and shrink the baseline gap.",
+      "transfer": "Choose a recovery metric for caption conflicts where the two object names start nearly tied."
+    },
+    "G10": {
+      "kind": "source",
+      "assignment_ids": [
+        "G10"
+      ],
+      "introduced": 4,
+      "r2": 6,
+      "r3": 12,
+      "focus": "Competing circuit explanations",
+      "principle": "Two circuit diagrams can agree on ordinary answers while predicting different intervention effects.",
+      "changed_case": "Choose a known computation and remove only the disputed route.",
+      "transfer": "Separate interference from a learned caption shortcut using scenes with both competing objects visible."
+    },
+    "H2": {
+      "kind": "history",
+      "assignment_ids": [],
+      "introduced": 4,
+      "r2": 6,
+      "r3": 12,
+      "focus": "When nonsense separates",
+      "principle": "For 32 points in general position in 16 dimensions, homogeneous hyperplanes realize half of all labelings.",
+      "changed_case": "Add an intercept and recalculate the separable fraction.",
+      "transfer": "Compare random-label fitting across bottleneck widths before interpreting perfect separation of two infrequent visual attributes.",
+      "title": "Geometrical and Statistical Properties of Systems of Linear Inequalities with Applications in Pattern Recognition",
+      "url": "https://www-isl.stanford.edu/people/cover/papers/paper2.pdf"
+    },
+    "M04": {
+      "kind": "math",
+      "assignment_ids": [],
+      "introduced": 4,
+      "r2": 6,
+      "r3": 12,
+      "focus": "Directional derivatives",
+      "principle": "A Jacobian transports small changes.",
+      "changed_case": "Compare shrinking finite differences to one gradient, then cross a ReLU kink.",
+      "transfer": "Separate a local sensitivity claim from a finite donor patch.",
+      "title": "Reverse mode and residual composition"
+    },
+    "A60": {
+      "kind": "source",
+      "assignment_ids": [
+        "A60",
+        "L23"
+      ],
+      "introduced": 5,
+      "r2": 7,
+      "r3": 13,
+      "focus": "Reconstruction, meaning and reward",
+      "principle": "A code may reconstruct well and misname every class. A monotone change of reward can also change the sign of a centered advantage.",
+      "changed_case": "Keep an independent semantic check. For errors 1, 2, 4 and 16, center both negative errors and negative log errors. Does 4 stay above average?",
+      "transfer": "Predict how log rewards change pressure on rare reconstruction failures, then independently check the verbalizer’s color words."
+    },
+    "X10": {
+      "kind": "source",
+      "assignment_ids": [
+        "X10"
+      ],
+      "introduced": 5,
+      "r2": 7,
+      "r3": 13,
+      "focus": "No contrast within groups",
+      "principle": "Equal candidate rewards give zero group-relative advantage even when the absolute reward is high.",
+      "changed_case": "Give every sampled word the same reward and isolate the KL term.",
+      "transfer": "Identify which comparison prompts stop teaching a confident GRPO policy despite occasional confident mistakes."
+    },
+    "G48": {
+      "kind": "source",
+      "assignment_ids": [
+        "G48"
+      ],
+      "introduced": 5,
+      "r2": 7,
+      "r3": 13,
+      "focus": "Shaping and monitor drift",
+      "principle": "After shaping internal signals, a fixed probe may lose predictive power while information remains decodable.",
+      "changed_case": "Compare frozen and refitted probes against independent behavioral outcomes.",
+      "transfer": "Interpret a falling bias score after fine-tuning if counterfactual name swaps still flip the verdict."
+    },
+    "M13": {
+      "kind": "math",
+      "assignment_ids": [],
+      "introduced": 5,
+      "r2": 7,
+      "r3": 13,
+      "focus": "Conditioning and intervention",
+      "principle": "Draw a common cause of caption and answer.",
+      "changed_case": "Observe a fixed caption, then set the caption experimentally.",
+      "transfer": "Choose an intervention to separate visual evidence and prompt agreement.",
+      "title": "Intervention, mediation and what a patch identifies"
+    }
+  }
+}

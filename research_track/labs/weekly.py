@@ -1,0 +1,275 @@
+"""Make an editable, standalone copy of one reader comparison, directly from its source."""
+
+from __future__ import annotations
+
+import ast
+import hashlib
+import inspect
+import zipfile
+from functools import lru_cache
+from io import BytesIO
+
+import nbformat as nbf
+
+from research_track.course import (
+    REVIEW_LABELS,
+    ROOT,
+    SCIDEF_TIMING,
+    WEEKS,
+    Course,
+    block_for,
+    practice,
+)
+from research_track.transfer import checks, opportunities, reading_index, source_prompt
+
+
+@lru_cache(maxsize=len(WEEKS))
+def calculation(week: str) -> str:
+    """Collect the selected function, its local helpers and their imports in source order."""
+    measure = practice(week).measure
+    if not inspect.isfunction(measure):
+        raise TypeError(f"Expected a Python function for {week}")
+    module = inspect.getmodule(measure)
+    if module is None:
+        raise ValueError(f"No source module for {week}")
+    source = inspect.getsource(module)
+    lines = source.splitlines()
+    nodes = ast.parse(source).body
+    functions = {n.name: n for n in nodes if isinstance(n, ast.FunctionDef)}
+    needed = {measure.__name__}
+    visited = set()
+    while pending := needed.intersection(functions) - visited:
+        for name in pending:
+            visited.add(name)
+            needed.update(n.id for n in ast.walk(functions[name]) if isinstance(n, ast.Name))
+
+    entries = []
+    for node in nodes:
+        if isinstance(node, ast.FunctionDef) and node.name in visited:
+            entries.append("\n\n" + "\n".join(lines[node.lineno - 1 : node.end_lineno]))
+        if isinstance(node, (ast.Import, ast.ImportFrom)):
+            if any((item.asname or item.name) in needed for item in node.names):
+                entries.append(ast.unparse(node))
+    return "\n".join(entries).strip()
+
+
+def review_notes(course: Course, week: str) -> str:
+    """Keep the delayed prompts and their feedback with the offline experiment."""
+    seconds = course.seconds(week)
+    parts = [
+        "## From memory",
+        f"Allow about {seconds // 60} min {seconds % 60:02} s across the week, including the "
+        "statistics question. Reading a source for the first time counts as zero returns. "
+        "Try the questions before opening the checks. After a miss, try a different example "
+        "on another day. If time runs short, reduce new reading and leave skipped prompts behind.",
+    ]
+    if WEEKS.index(week) < 10:
+        parts.append("Later this week, reconstruct the statistics comparison without notes.")
+    if retry := course.statistics_retry(week):
+        parts.append(retry)
+    for history in (False, True):
+        for stage, label in REVIEW_LABELS.items():
+            codes = course.returns(week, stage, history=history)
+            if not codes:
+                continue
+            prefix = "Optional history · " if history else ""
+            parts.append(f"### {prefix}{label}")
+            checks = []
+            for code in codes:
+                t = course.targets[code]
+                parts.append(f"**{code}** · {course.prompt(code, stage)}")
+                check = f"- **{code} · {t['focus']}** · {t['principle']}"
+                for ref in t["assignment_ids"]:
+                    reading = course.readings[ref]
+                    check += f"\n  - [{reading['title']}]({reading['url']}) · {reading['task']}"
+                if history:
+                    check += f"\n  - [{t['title']}]({t['url']})"
+                checks.append(check)
+            parts.append(
+                "<details><summary>Check the principles</summary>\n\n"
+                + "\n".join(checks)
+                + "\n\n</details>"
+            )
+    papers = course.papers(week)
+    if papers:
+        parts.append("### Optional papers · only revisit papers you read")
+        for paper, stage in papers:
+            parts.append(
+                f"**{stage.title()} · [{paper['title']}]({paper['url']})**  \n{paper[stage]}"
+            )
+            if paper["id"] == "P01":
+                parts.append(SCIDEF_TIMING)
+    if ideas := course.weeks[week].get("ideas"):
+        parts.append(
+            "### Optional directions\n\nOne can replace your weekly write-up. For a third "
+            "return, reconstruct the prediction and control from memory before checking "
+            "the sources. A private note is enough."
+        )
+        for idea in ideas:
+            detail = idea["evidence"] if "evidence" in idea else idea["location"]
+            parts.append(f"**{idea['title']}** · {idea['kind']} · {detail}")
+    return "\n\n".join(parts)
+
+
+def workbook(course: Course, week: str) -> bytes:
+    """Build on request. Only the small CPU comparison is included, with no learner state."""
+    row = course.weeks[week]
+    case = practice(week)
+    if not inspect.isfunction(case.measure):
+        raise TypeError(f"Expected a Python function for {week}")
+    measure = case.measure.__name__
+    stats = row["statistics"]
+    check = checks()[week]
+    md, code = nbf.v4.new_markdown_cell, nbf.v4.new_code_cell
+    readings = "\n".join(
+        f"- {ref} · [{course.readings[ref]['title']}]({course.readings[ref]['url']}) · "
+        f"{course.readings[ref]['task']}"
+        for ref in row["assignments"]
+    )
+    if week in course.priorities:
+        readings = f"**One experiment this week.** {course.priorities[week]}\n\n{readings}"
+    cells = [
+        md(
+            f"# {week} · {row['name']}\n\n**Make a prediction first.** {case.prompt}\n\n"
+            f"- **Before** · {case.baseline}\n- **After** · {case.intervention}\n\n"
+            "Pick one measurement. Predict its direction and name a rival explanation. "
+            "Which quantity should stay fixed?\n\n"
+            "This small example runs offline with Python and NumPy. "
+            "The larger investigation at the end has its own data and model requirements.",
+            id="question",
+        ),
+        md(
+            f"## Before you run it\n\n{check['prerequisite']}\n\n"
+            f"<details><summary>Check your starting point</summary>\n\n{check['recall']}\n\n</details>",
+            id="recall",
+        ),
+        code(calculation(week), id="experiment"),
+        md(
+            "## Compare the two conditions\n\nCheck the units before interpreting the sign.",
+            id="units",
+        ),
+        code(
+            f"before = {measure}(False)\nafter = {measure}(True)\n"
+            'assert before.keys() == after.keys(), "Use the same measurements for both conditions."\n'
+            "differences = {k: after[k] - before[k] for k in before}\n"
+            'print(f"{\'Before\':>12} {\'After\':>12} {\'Change\':>12}   Measure")\n'
+            "for k, delta in differences.items():\n"
+            '    print(f"{before[k]:>12.5g} {after[k]:>12.5g} {delta:>+12.5g}   {k}")',
+            id="run",
+        ),
+        md(
+            "<details><summary>How should I interpret this?</summary>\n\n"
+            f"{case.explanation}\n\n</details>\n\n## Try it yourself\n\n{case.transfer}\n\n"
+            "Keep the original table. Change one assumption in the function above and rerun its "
+            "definition, then use the cell below to compare against your original measurements. "
+            "A new measurement has a value but no original value to subtract.",
+            id="try",
+        ),
+        code(
+            f"for changed, original in [(False, before), (True, after)]:\n"
+            f"    revised = {measure}(changed)\n"
+            '    print("After" if changed else "Before")\n'
+            "    for name, value in revised.items():\n"
+            "        if name in original:\n"
+            '            print(f"  {name}: {value:.5g} (change {value - original[name]:+.5g})")\n'
+            "        else:\n"
+            '            print(f"  {name}: {value:.5g} (new)")\n'
+            "    for name in original:\n"
+            "        if name not in revised:\n"
+            '            print(f"  {name}: omitted")',
+            id="replay",
+        ),
+        md(
+            "<details><summary>Check the changed case</summary>\n\n"
+            f"{case.solution}\n\n</details>\n\n## Five minutes · {stats['family']}\n\n"
+            f"{stats['case']}\n\n<details><summary>Check the statistics</summary>\n\n"
+            f"{stats['check']}\n\n</details>",
+            id="check",
+        ),
+        md(
+            f"## Take it further · ARENA {row['host'].split(':')[0]}\n\n{row['investigation']}\n\n"
+            f"{readings}\n\n**What to keep.** {row['output']}\n\n"
+            f"<details><summary>Check your conclusion</summary>\n\n{row['check']}\n\n</details>",
+            id="next",
+        ),
+        md(
+            f"## Try a new case\n\n{source_prompt(course, week)}\n\n"
+            f"<details><summary>Work through the new case</summary>\n\n{check['answer']}\n\n</details>",
+            id="transfer",
+        ),
+    ]
+    for key, title, section in opportunities(week):
+        cells.append(
+            md(
+                f"## Optional substitution · {title}\n\n"
+                "Use this invented example in place of one comparison. Keep the same write-up.\n\n"
+                + section,
+                id=key,
+            )
+        )
+    if method := course.methods.get(week):
+        cells.append(
+            md(
+                f"## Optional substitution · {method['title']}\n\n"
+                "Use this for the same weekly write-up. "
+                f"Teaching method adapted from [{method['course']}]({method['url']}).\n\n"
+                f"{method['task']}\n\n<details><summary>Check the comparison</summary>\n\n"
+                f"{method['check']}\n\n**What to keep.** {method['keep']}\n\n</details>",
+                id="alternative",
+            )
+        )
+    cells.append(md(review_notes(course, week), id="review"))
+    nb = nbf.v4.new_notebook(cells=cells)
+    nb.metadata.kernelspec = {"name": "python3", "language": "python", "display_name": "Python 3"}
+    return nbf.writes(nb).encode("utf-8")
+
+
+def notebook_pack(course: Course) -> bytes:
+    """Create one reproducible offline pack from the same functions as the reader."""
+    index = [
+        "# ARENA research practice",
+        "",
+        "Open a notebook in Jupyter with Python and NumPy. Predict which quantity will change "
+        "before running the comparison. Keep the table, edit one assumption, then run the "
+        "replay cell. Write the strongest claim you would still defend.",
+        "",
+        "Each notebook includes the scheduled review questions for its active week. "
+        "Use the final section across several days. Skip optional readings you did not choose. "
+        "The 60 small comparisons run offline on CPU. The extended studies and readings have "
+        "their own requirements. The ARENA reader includes the guides, derivations and oral exam.",
+    ]
+    checksums = []
+    output = BytesIO()
+    with zipfile.ZipFile(output, "w") as archive:
+
+        def add(name: str, data: bytes) -> None:
+            # ZipInfo's fixed timestamp keeps otherwise identical exports byte-identical.
+            entry = zipfile.ZipInfo(name)
+            entry.create_system = 3
+            entry.external_attr = 0o100644 << 16
+            archive.writestr(entry, data, compress_type=zipfile.ZIP_DEFLATED)
+            checksums.append(f"{hashlib.sha256(data).hexdigest()}  {name}\n")
+
+        last_block = None
+        for week in WEEKS:
+            block = block_for(week)
+            if block != last_block:
+                index.extend(["", f"## {block} · {course.units[block]}", ""])
+                last_block = block
+            name = f"ARENA-{week}.ipynb"
+            index.append(f"- [{week} · {course.weeks[week]['name']}]({name})")
+            add(name, workbook(course, week))
+        index.extend(["", (ROOT / "guides/skills.md").read_text(encoding="utf-8").strip(), ""])
+        index.append("# Find a paper and the weeks that use it")
+        placements = reading_index(course)
+        for track in sorted({r["track"] for r in course.readings.values()}):
+            index.extend(["", f"## {track}", ""])
+            for key, reading in course.readings.items():
+                if reading["track"] == track:
+                    weeks = ", ".join(f"[{w}](ARENA-{w}.ipynb)" for w in placements[key])
+                    index.append(
+                        f"- {key} · [{reading['title']}]({reading['url']}) · {reading['mode']} · {weeks}"
+                    )
+        add("START-HERE.md", ("\n".join(index) + "\n").encode())
+        add("SHA256SUMS", "".join(checksums).encode())
+    return output.getvalue()

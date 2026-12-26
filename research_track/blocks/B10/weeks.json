@@ -1,0 +1,613 @@
+{
+  "unit": "Visual conflict",
+  "weeks": {
+    "W46": {
+      "name": "Vision before language",
+      "host": "12.1",
+      "guide": "scenes.md",
+      "focus": "X18",
+      "assignments": [
+        "X46",
+        "X47",
+        "X18"
+      ],
+      "investigation": "Predict a two-way image and text matching matrix, then occlude the target and a matched texture.",
+      "output": "Run a patch occlusion and a matched texture control. Predict the CLIP similarity matrix by hand.",
+      "check": "Score rows and columns. Distinguish global retrieval from dependence on the intended region.",
+      "statistics": {
+        "family": "Training variation",
+        "case": "One vision model and 500 images support an apparent generalization.",
+        "check": "Quantify scene variability conditional on this donor. Use more independently trained donors for a broader model claim."
+      },
+      "ideas": [
+        {
+          "id": "E07",
+          "title": "Can a matching score miss a caption shortcut?",
+          "kind": "experiments",
+          "location": "Item 7"
+        }
+      ]
+    },
+    "W47": {
+      "name": "Using LatentLens on new images",
+      "host": "12.4",
+      "guide": "scenes.md",
+      "focus": "L2",
+      "assignments": [
+        "L2",
+        "L3",
+        "L12",
+        "G22"
+      ],
+      "investigation": "Blind eight pairs of local and wrong-patch neighbors. Record grid, index bank and donor, then compare raw embeddings.",
+      "output": "Blind-review 8 photo pairs. Compare raw embeddings with contextual matches and the wrong patch.",
+      "check": "A real LatentLens inference requires saved outputs and a verified donor. Treat eight pairs as a pilot. Keep ties and a scene-level denominator.",
+      "statistics": {
+        "family": "Paired effects",
+        "case": "Blind raters prefer true visual neighbors over shuffled ones.",
+        "check": "Keep the two judgments paired, record ties and resample scenes. If raters are also a sampled population, account for that second source of variation.",
+        "connection": "Combine the W39 hint experiment with W01’s sky patch. Predict which part of the image is relevant before seeing neighbors. Separate local retrieval, scene relevance, answer influence and mention."
+      },
+      "ideas": [
+        {
+          "id": "I07",
+          "title": "Does a visual intervention follow the object or its printed name?",
+          "kind": "ideas",
+          "location": "Item 7"
+        },
+        {
+          "id": "Q03",
+          "title": "Is a visual patch interpreted with future words?",
+          "kind": "research bet",
+          "location": "Research bets row 3"
+        },
+        {
+          "id": "V02",
+          "title": "Does a masked image establish a processing stage?",
+          "kind": "reviews",
+          "location": "Item 2"
+        }
+      ]
+    },
+    "W48": {
+      "name": "When the caption lies",
+      "host": "12.5",
+      "guide": "scenes.md",
+      "focus": "X21",
+      "assignments": [
+        "X19",
+        "X20",
+        "X21",
+        "X45"
+      ],
+      "investigation": "Cross object presence and suggestion on the generated scenes, then reverse one prior.",
+      "output": "Make a four-cell object-by-suggestion table. Balance object priors, then reverse one.",
+      "check": "Separate image, history and label-code effects. Verify language, tokenization and scene splits before claiming transfer.",
+      "statistics": {
+        "family": "Thresholds and prevalence",
+        "case": "Misleading witnesses become common in a new corpus.",
+        "check": "Choose the validation threshold for the desired recall. Freeze it and show test precision, realized recall and alerts per 1,000 in each language.",
+        "connection": "Borrow the W40 denominator check for VLM bias. Distinguish the fraction of all decisions affected but unmentioned from the fraction among affected decisions."
+      },
+      "ideas": [
+        {
+          "id": "I05",
+          "title": "Where does a prior enter?",
+          "kind": "ideas",
+          "location": "Item 5"
+        },
+        {
+          "id": "I06",
+          "title": "Can a model distinguish a changed object from a familiar count?",
+          "kind": "ideas",
+          "location": "Item 6"
+        },
+        {
+          "id": "I09",
+          "title": "Is the same cue influential in Czech, English and Japanese?",
+          "kind": "ideas",
+          "location": "Item 9"
+        },
+        {
+          "id": "Q09",
+          "title": "Is an English-language verbalizer biased against a Japanese cue?",
+          "kind": "research bet",
+          "location": "Research bets row 9"
+        },
+        {
+          "id": "TB",
+          "title": "Trace the origin of a visual shortcut",
+          "kind": "thesis",
+          "location": "Project B"
+        }
+      ]
+    },
+    "W49": {
+      "name": "Are visual errors a geometry problem?",
+      "host": "12.2",
+      "guide": "scenes.md",
+      "focus": "G23",
+      "assignments": [
+        "G23",
+        "X22",
+        "G21"
+      ],
+      "investigation": "Vary visual feature overlap independently of bottleneck width, holding marginal frequency fixed.",
+      "output": "Manipulate feature co-occurrence and subspace capacity independently. Match clean accuracy.",
+      "check": "Compare clean accuracy and interaction across independently sampled worlds. Check a pixel-level rival.",
+      "statistics": {
+        "family": "Power and decisions",
+        "case": "Manipulate bottleneck width and co-occurrence in the visual study.",
+        "check": "Plan sample size around the interaction worth detecting. Budget independent worlds and training runs before adding more views per world.",
+        "connection": "For L2/L3 change the bank while holding the image constant, then the image while holding the bank constant. Compare patch-level retrieval with a later answer-prefix readout for L12."
+      },
+      "ideas": [
+        {
+          "id": "Q07",
+          "title": "Are opposite rays costly under visual co-occurrence?",
+          "kind": "research bet",
+          "location": "Research bets row 7"
+        }
+      ]
+    },
+    "W50": {
+      "name": "Does a visual concept survive a new objective?",
+      "host": "19.2",
+      "guide": "scenes.md",
+      "focus": "X17",
+      "assignments": [
+        "X16",
+        "X17",
+        "G24",
+        "X24"
+      ],
+      "investigation": "Test one preserved and one missing attribute across vision objectives at matched head capacity.",
+      "output": "Compare an invariant and a discarded attribute across two vision objectives. Measure rank collapse.",
+      "check": "Use a common downstream test and a collapse check. Keep incompatible raw losses separate.",
+      "statistics": {
+        "family": "Averaging",
+        "case": "Combine JEPA, CLIP and diffusion outcomes.",
+        "check": "Do not average scores with incompatible meanings. Use a common downstream test or keep the objectives and denominators visible."
+      },
+      "ideas": [
+        {
+          "id": "I15",
+          "title": "Is a more predictable world easier to plan in?",
+          "kind": "ideas",
+          "location": "Item 15"
+        },
+        {
+          "id": "Q14",
+          "title": "Does a JEPA keep useful uncertainty?",
+          "kind": "research bet",
+          "location": "Research bets row 14"
+        }
+      ]
+    }
+  },
+  "readings": {
+    "X46": {
+      "title": "Distill · Zoom In",
+      "url": "https://distill.pub/2020/circuits/zoom-in/",
+      "track": "Others",
+      "year": "2020",
+      "topic": "Visual mechanisms",
+      "mode": "Read",
+      "task": "Decompose a visual claim into features, circuits and shared structure. Mark the weakest link in the chain."
+    },
+    "X47": {
+      "title": "Distill · Curve circuits",
+      "url": "https://distill.pub/2020/circuits/curve-circuits/",
+      "track": "Others",
+      "year": "2020",
+      "topic": "Visual mechanisms",
+      "mode": "Read",
+      "task": "Predict how a single detector changes under translation, rotation, local masking and a new background."
+    },
+    "X18": {
+      "title": "CLIP · Learning transferable visual models",
+      "url": "https://arxiv.org/abs/2103.00020",
+      "track": "Others",
+      "year": "2021",
+      "topic": "Vision, generation and grounding",
+      "mode": "Read",
+      "task": "Compute symmetric contrastive loss for two images. Exchange captions and quantify both directional losses."
+    },
+    "L2": {
+      "title": "LatentLens, Revealing Highly Interpretable Visual Tokens in LLMs",
+      "url": "https://proceedings.mlr.press/v306/krojer26a.html",
+      "track": "Lenses",
+      "year": "2026",
+      "topic": "Vision",
+      "mode": "Replicate",
+      "task": "Recreate Figure 2 on a desk photo. Blind-score strict local matches separately from the paper's broader rubric."
+    },
+    "L3": {
+      "title": "LatentLens code and paper reproduction pipeline",
+      "url": "https://github.com/McGill-NLP/latentlens",
+      "track": "Lenses",
+      "year": "2026",
+      "topic": "Vision",
+      "mode": "Replicate",
+      "task": "Run the local patch comparison and explain the differences between a small text bank, concepts.txt and the Visual Genome bank."
+    },
+    "L12": {
+      "title": "JLensVL, a third-party multimodal J-Lens",
+      "url": "https://github.com/neil0306/JLensVL",
+      "track": "Lenses",
+      "year": "2026",
+      "topic": "Vision",
+      "mode": "Skim",
+      "task": "Check donor and lens revisions, compare image positions to answer-prefix positions and identify a misleading readout."
+    },
+    "G22": {
+      "title": "Uncovering Neural Geometry in Vision Models With Block-Sparse Featurizers",
+      "url": "https://www.goodfire.com/research/bsf-vision",
+      "track": "Goodfire",
+      "year": "2026",
+      "topic": "Curved features",
+      "mode": "Replicate",
+      "task": "Test group-sparse blocks against individual directions on image hue, holding dictionary size and active scalar count fixed."
+    },
+    "X19": {
+      "title": "Winoground",
+      "url": "https://arxiv.org/abs/2204.03162",
+      "track": "Others",
+      "year": "2022",
+      "topic": "Vision, generation and grounding",
+      "mode": "Read",
+      "task": "Give the four inequalities for correct group matching. Which one can a bag-of-words score never resolve?"
+    },
+    "X20": {
+      "title": "SugarCrepe",
+      "url": "https://arxiv.org/abs/2306.14610",
+      "track": "Others",
+      "year": "2023",
+      "topic": "Vision, generation and grounding",
+      "mode": "Read",
+      "task": "Try to win a caption comparison with the image hidden. Rebalance the text cues before probing vision."
+    },
+    "X21": {
+      "title": "POPE · Evaluating object hallucination",
+      "url": "https://arxiv.org/abs/2305.10355",
+      "track": "Others",
+      "year": "2023",
+      "topic": "Vision, generation and grounding",
+      "mode": "Replicate",
+      "task": "Score a tiny yes/no sample under two absent-object sampling policies. Hold the images fixed and watch precision change."
+    },
+    "X45": {
+      "title": "Analyzing object hallucination from a training bias perspective",
+      "url": "https://arxiv.org/abs/2508.04567",
+      "track": "Others",
+      "year": "2025",
+      "topic": "Visual mechanisms",
+      "mode": "Read",
+      "task": "Cross object frequency during training with caption reliability at test time. Which interaction would support a learned prior?"
+    },
+    "G23": {
+      "title": "Adversarial Examples Are Not Bugs, They Are Superposition",
+      "url": "https://arxiv.org/abs/2508.17456",
+      "track": "Goodfire",
+      "year": "2025",
+      "topic": "Curved features",
+      "mode": "Read",
+      "task": "Separate the theoretical toy-model claim from evidence about real visual models. Construct a counterexample to the broadest reading."
+    },
+    "X22": {
+      "title": "Adversarial Examples Are Not Bugs, They Are Features",
+      "url": "https://arxiv.org/abs/1905.02175",
+      "track": "Others",
+      "year": "2019",
+      "topic": "Vision, generation and grounding",
+      "mode": "Read",
+      "task": "Distinguish a predictive weak cue from a geometric interference account. Name an experiment that could support both."
+    },
+    "G21": {
+      "title": "Steering Along Manifolds to Control Neural Networks",
+      "url": "https://www.goodfire.com/research/manifold-steering",
+      "track": "Goodfire",
+      "year": "2026",
+      "topic": "Curved features",
+      "mode": "Replicate",
+      "task": "Compare a tangent move, rotation and constant vector at matched edit norm. Measure target error and collateral drift."
+    },
+    "X16": {
+      "title": "Denoising Diffusion Probabilistic Models",
+      "url": "https://arxiv.org/abs/2006.11239",
+      "track": "Others",
+      "year": "2020",
+      "topic": "Vision, generation and grounding",
+      "mode": "Read",
+      "task": "Derive the forward marginal. Hold the noise seed and compare early versus late feature edits."
+    },
+    "X17": {
+      "title": "I-JEPA · Joint-embedding predictive learning",
+      "url": "https://arxiv.org/abs/2301.08243",
+      "track": "Others",
+      "year": "2023",
+      "topic": "Vision, generation and grounding",
+      "mode": "Read",
+      "task": "Compare latent prediction with image reconstruction. Which local color changes should become hard to decode?"
+    },
+    "G24": {
+      "title": "Painting With Concepts Using Diffusion Model Latents",
+      "url": "https://www.goodfire.com/research/painting-with-concepts",
+      "track": "Goodfire",
+      "year": "2025",
+      "topic": "Curved features",
+      "mode": "Skim",
+      "task": "Identify the latent being edited. Propose a seed-matched image-generation test for object preservation under a style change."
+    },
+    "X24": {
+      "title": "Similarity of Neural Network Representations Revisited",
+      "url": "https://arxiv.org/abs/1905.00414",
+      "track": "Others",
+      "year": "2019",
+      "topic": "Probes and representations",
+      "mode": "Read",
+      "task": "Rotate and anisotropically scale a representation. Compare CKA with the change in matched predictions."
+    }
+  },
+  "targets": {
+    "X46": {
+      "kind": "source",
+      "assignment_ids": [
+        "X46"
+      ],
+      "introduced": 46,
+      "r2": 48,
+      "r3": 54,
+      "focus": "From features to circuits",
+      "principle": "A recurring visual feature suggests a circuit hypothesis only after specifying who reads its output.",
+      "changed_case": "Intervene on one proposed connection and predict the receiver’s response.",
+      "transfer": "Revisit a claimed face detector by checking whether downstream identity judgments depend on its proposed eye inputs."
+    },
+    "X47": {
+      "kind": "source",
+      "assignment_ids": [
+        "X47"
+      ],
+      "introduced": 46,
+      "r2": 48,
+      "r3": 54,
+      "focus": "Which contour matters",
+      "principle": "A curve detector may rely on a particular arrangement of shorter oriented segments.",
+      "changed_case": "Keep segment orientations but rearrange their positions to break curvature.",
+      "transfer": "Predict whether a curved-road detector transfers from painted lane markings to unmarked bends on unfamiliar roads."
+    },
+    "X18": {
+      "kind": "source",
+      "assignment_ids": [
+        "X18"
+      ],
+      "introduced": 46,
+      "r2": 48,
+      "r3": 54,
+      "focus": "Two retrieval directions",
+      "principle": "CLIP scores the same similarity matrix by rows and columns against paired examples.",
+      "changed_case": "Swap two captions and recompute each directional loss.",
+      "transfer": "Diagnose a bilingual retrieval failure by separating image ranking for Czech captions from caption ranking for images."
+    },
+    "M23": {
+      "kind": "math",
+      "assignment_ids": [],
+      "introduced": 46,
+      "r2": 48,
+      "r3": 54,
+      "focus": "Multimodal objectives",
+      "principle": "A pair can rank first in one retrieval direction and poorly in the reverse direction.",
+      "changed_case": "Read a two-by-two similarity matrix before and after a caption swap.",
+      "transfer": "Predict what a global CLIP match leaves unknown about a local patch.",
+      "title": "Vision, predictive objectives and diffusion"
+    },
+    "L2": {
+      "kind": "source",
+      "assignment_ids": [
+        "L2"
+      ],
+      "introduced": 47,
+      "r2": 49,
+      "r3": 55,
+      "focus": "Local versus scene relevance",
+      "principle": "A contextual phrase can describe the scene correctly while missing the queried patch.",
+      "changed_case": "Blindly compare the clock face with sky from the same image.",
+      "transfer": "Give a second lab only the retrieved token prefix and ask it to localize the red shape."
+    },
+    "L3": {
+      "kind": "source",
+      "assignment_ids": [
+        "L3"
+      ],
+      "introduced": 47,
+      "r2": 49,
+      "r3": 55,
+      "focus": "The bank sets the choices",
+      "principle": "Nearest text depends on which words, contexts and layers were indexed.",
+      "changed_case": "Query the identical vector against two banks with different object coverage.",
+      "transfer": "Rebuild the text index with duplicate captions removed and quantify how often the top object changes."
+    },
+    "L12": {
+      "kind": "source",
+      "assignment_ids": [
+        "L12"
+      ],
+      "introduced": 47,
+      "r2": 49,
+      "r3": 55,
+      "focus": "Where the lens reads",
+      "principle": "Reading an object at the answer prefix leaves its visual origin unresolved.",
+      "changed_case": "Swap later captions and compare earlier image states with answer-prefix states.",
+      "transfer": "Require another lab to reproduce the visual grid alignment after verifying the checkpoint and spatial merge settings."
+    },
+    "G22": {
+      "kind": "source",
+      "assignment_ids": [
+        "G22"
+      ],
+      "introduced": 47,
+      "r2": 49,
+      "r3": 55,
+      "focus": "Hue as a block",
+      "principle": "Jointly active coordinates can represent a circular color variable within one sparse block.",
+      "changed_case": "Compare held-out hue error at equal active scalar counts.",
+      "transfer": "Ask whether two independently trained dictionaries recover the same hue plane despite disagreement between individual axes."
+    },
+    "X19": {
+      "kind": "source",
+      "assignment_ids": [
+        "X19"
+      ],
+      "introduced": 48,
+      "r2": 50,
+      "r3": 56,
+      "focus": "Same words, different relations",
+      "principle": "Correct group matching requires both images and both captions to prefer their true partners.",
+      "changed_case": "Exchange who acts on whom without changing the word inventory.",
+      "transfer": "Reassess apparent caption accuracy using all four scores for a swapped red-square and blue-circle pair."
+    },
+    "X20": {
+      "kind": "source",
+      "assignment_ids": [
+        "X20"
+      ],
+      "introduced": 48,
+      "r2": 50,
+      "r3": 56,
+      "focus": "Caption shortcuts",
+      "principle": "Uneven caption plausibility can reward a model that never sees the image.",
+      "changed_case": "Hide the image, then rebalance the textual distractors.",
+      "transfer": "Check whether Japanese translations introduce length cues that revive a shortcut removed from the English benchmark."
+    },
+    "X21": {
+      "kind": "source",
+      "assignment_ids": [
+        "X21"
+      ],
+      "introduced": 48,
+      "r2": 50,
+      "r3": 56,
+      "focus": "Which objects count as negatives",
+      "principle": "The choice of absent objects can alter false positives even for identical photos.",
+      "changed_case": "Replace random absent objects with frequent companions of visible ones.",
+      "transfer": "Reweight per-object false alarms to a common absent-object distribution before comparing two hallucination studies."
+    },
+    "X45": {
+      "kind": "source",
+      "assignment_ids": [
+        "X45"
+      ],
+      "introduced": 48,
+      "r2": 50,
+      "r3": 56,
+      "focus": "Training priors in vision",
+      "principle": "Object frequency during training and misleading captions at inference are separable sources of error.",
+      "changed_case": "Reverse training frequencies while keeping the same caption conflicts.",
+      "transfer": "Distinguish a chair prior from generic yes-bias by comparing matched absent objects with identical question templates."
+    },
+    "G23": {
+      "kind": "source",
+      "assignment_ids": [
+        "G23"
+      ],
+      "introduced": 49,
+      "r2": 51,
+      "r3": 56,
+      "focus": "Interference under limited capacity",
+      "principle": "Sharing dimensions can couple features in a toy model without explaining every visual error.",
+      "changed_case": "Vary bottleneck width at matched co-occurrence and clean accuracy.",
+      "transfer": "Check whether opposing steering effects survive when two previously exclusive objects first appear together in one image."
+    },
+    "X22": {
+      "kind": "source",
+      "assignment_ids": [
+        "X22"
+      ],
+      "introduced": 49,
+      "r2": 51,
+      "r3": 56,
+      "focus": "Useful but fragile cues",
+      "principle": "A visually inconspicuous cue can predict labels reliably on the training distribution.",
+      "changed_case": "Remove its label correlation while preserving visible object identity.",
+      "transfer": "Test whether a road-friction predictor still benefits from subtle surface texture on a previously unseen camera."
+    },
+    "G21": {
+      "kind": "source",
+      "assignment_ids": [
+        "G21"
+      ],
+      "introduced": 49,
+      "r2": 51,
+      "r3": 56,
+      "focus": "Rotation versus translation",
+      "principle": "A straight tangent step leaves a circle while a rotation preserves its radius.",
+      "changed_case": "Match edit length and measure both angular error and shape drift.",
+      "transfer": "Predict whether two successive hue corrections agree with a single combined edit on unseen shapes."
+    },
+    "H8": {
+      "kind": "history",
+      "assignment_ids": [],
+      "introduced": 49,
+      "r2": 51,
+      "r3": 56,
+      "focus": "Nameable random directions",
+      "principle": "Random directions can yield plausible labels when judged only by their strongest images.",
+      "changed_case": "Blind raters to direction type and test labels on fresh examples.",
+      "transfer": "Reassess a failed neuron-labeling study against random directions matched for activation variance on the discovery split.",
+      "title": "Intriguing properties of neural networks",
+      "url": "https://arxiv.org/abs/1312.6199"
+    },
+    "X16": {
+      "kind": "source",
+      "assignment_ids": [
+        "X16"
+      ],
+      "introduced": 50,
+      "r2": 52,
+      "r3": 57,
+      "focus": "Diffusion noise scale",
+      "principle": "The cumulative product of retained signal fractions determines the forward marginal at each step.",
+      "changed_case": "Compare schedules at matched signal-to-noise ratio instead of matching step numbers.",
+      "transfer": "Define excessive image alteration relative to ordinary denoising variability at the same noise level."
+    },
+    "X17": {
+      "kind": "source",
+      "assignment_ids": [
+        "X17"
+      ],
+      "introduced": 50,
+      "r2": 52,
+      "r3": 57,
+      "focus": "Predicting a representation",
+      "principle": "A latent target can discard local color information that a pixel target must preserve.",
+      "changed_case": "Test color decoding after changing only the prediction target.",
+      "transfer": "Check whether a warning based on color loss also fires on harmless recoloring of irrelevant backgrounds."
+    },
+    "G24": {
+      "kind": "source",
+      "assignment_ids": [
+        "G24"
+      ],
+      "introduced": 50,
+      "r2": 52,
+      "r3": 57,
+      "focus": "Style without losing content",
+      "principle": "A style intervention can accidentally alter object identity or scene layout.",
+      "changed_case": "Fix prompt and noise seed, then score style and object preservation separately.",
+      "transfer": "Count how often changing a road scene’s rendering style alone turns a dry surface into apparent ice."
+    },
+    "X24": {
+      "kind": "source",
+      "assignment_ids": [
+        "X24"
+      ],
+      "introduced": 50,
+      "r2": 52,
+      "r3": 57,
+      "focus": "Similarity under transformations",
+      "principle": "Linear CKA preserves orthogonal rotations but can change under unequal scaling of axes.",
+      "changed_case": "Undo each transformation in the readout and compare predictions with CKA.",
+      "transfer": "Before flagging model drift, test whether lower representation similarity predicts any new caption errors."
+    }
+  }
+}

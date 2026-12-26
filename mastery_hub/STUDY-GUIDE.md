@@ -6,6 +6,9 @@ stage has a few **core** lessons; the rest are **optional**, and you can take th
 
 ## Start here
 
+The optional [research track](../research_track/README.md) lets you follow a question across
+60 active weeks. You can try its first experiment at any stage.
+
 - **New to ARENA?** Start at original ARENA [0.0 Prerequisites](https://learn.arena.education/chapter0_fundamentals/00_prereqs/),
   stage 1 of the route, and follow the stages in order.
 - **Done ARENA chapters 0–1?** Start at 0.6, *How to Know When an Interpretability Result Is Fake*, which is stage 4.
@@ -89,9 +92,9 @@ Optional, in any order:
 
 Side trips:
 
-- Alchemy u01 · Basics, an optional side trip: [companion list](../ALCHEMY.md)
-- Alchemy u02 · Hyperparameter scaling, an optional side trip: with the optimizer lab (`uv run streamlit run mastery_hub/app.py --server.address=127.0.0.1 --server.port=18506`), [companion list](../ALCHEMY.md)
-- Alchemy u03 · Optimization, an optional side trip: [companion list](../ALCHEMY.md)
+- Alchemy u01 · Basics, an optional side trip: [companion notebook](../mastery_hub/units/u01_basics/training/exercises.ipynb), [worked notebook](../mastery_hub/units/u01_basics/training/solutions.ipynb), [companion list](../ALCHEMY.md)
+- Alchemy u02 · Hyperparameter scaling, an optional side trip: [companion notebook](../mastery_hub/units/u02_optimization/training/exercises.ipynb), [worked notebook](../mastery_hub/units/u02_optimization/training/solutions.ipynb), with the optimizer lab (`uv run streamlit run mastery_hub/app.py --server.address=127.0.0.1 --server.port=18506`), [companion list](../ALCHEMY.md)
+- Alchemy u03 · Optimization, an optional side trip: [companion notebook](../mastery_hub/units/u03_landscapes/training/exercises.ipynb), [worked notebook](../mastery_hub/units/u03_landscapes/training/solutions.ipynb), [companion list](../ALCHEMY.md)
 
 ### 3. Transformers
 
@@ -106,7 +109,7 @@ Optional, in any order:
 
 Side trips:
 
-- Alchemy u04 · Architecture, an optional side trip: [companion list](../ALCHEMY.md)
+- Alchemy u04 · Architecture, an optional side trip: [companion notebook](../mastery_hub/units/u04_stability/training/exercises.ipynb), [worked notebook](../mastery_hub/units/u04_stability/training/solutions.ipynb), [companion list](../ALCHEMY.md)
 
 ### 4. Is it real?
 
@@ -133,7 +136,7 @@ Optional, in any order:
 
 Side trips:
 
-- Alchemy u05 · Capacity, an optional side trip: [companion list](../ALCHEMY.md)
+- Alchemy u05 · Capacity, an optional side trip: [companion notebook](../mastery_hub/units/u05_capacity/training/exercises.ipynb), [worked notebook](../mastery_hub/units/u05_capacity/training/solutions.ipynb), [companion list](../ALCHEMY.md)
 
 ### 6. Features
 
@@ -302,8 +305,8 @@ Optional, in any order:
 - [[14.3] Action-Conditioned World Models and Latent Planning](../chapter14_jepa_world_models/instructions/pages/03_%5B14.3%5D_Action-Conditioned_World_Models_and_Latent_Planning.md) (after [14.2] V-JEPA and Video World Models)
 - [[14.4] The JEPA Family](../chapter14_jepa_world_models/instructions/pages/04_%5B14.4%5D_The_JEPA_Family.md)
 - [[14.5] Maze Transformers and World Models](../chapter14_jepa_world_models/instructions/pages/05_%5B14.5%5D_Maze_Transformers_and_World_Models.md) (after [1.5.3] OthelloGPT)
-- [[14.6] Sudoku and Constraint World Models](../chapter14_jepa_world_models/instructions/pages/06_%5B14.6%5D_Sudoku_and_Constraint_World_Models.md)
-- [[14.7] Recurrent World Models - Dreamer, TD-MPC2 and IRIS](../chapter14_jepa_world_models/instructions/pages/07_%5B14.7%5D_Recurrent_World_Models_Dreamer_TD-MPC2_and_IRIS.md) (after [14.3] Action-Conditioned World Models and Latent Planning)
+- [[14.6] Sudoku and Constraint World Models](../chapter14_jepa_world_models/instructions/pages/06_%5B14.6%5D_Sudoku_and_Constraint_World_Models.md) (after [1.5.3] OthelloGPT)
+- [[14.7] Recurrent World Models - Dreamer, TD-MPC2 and IRIS](../chapter14_jepa_world_models/instructions/pages/07_%5B14.7%5D_Recurrent_World_Models_Dreamer_TD-MPC2_and_IRIS.md) (after [14.3] Action-Conditioned World Models and Latent Planning and [13.6] Autoregressive Image Tokens)
 - [[19.3] Proving and Improving the Platonic Representation Hypothesis with JEPAs](../chapter19_platonic_representation_hypothesis/instructions/pages/03_%5B19.3%5D_Proving_and_Improving_the_Platonic_Representation_Hypothesis_with_JEPAs.md) (after [14.4] The JEPA Family and [0.7] Foundations Toolkit)
 
 ### 16. Attribution
@@ -327,7 +330,7 @@ Optional, in any order:
 
 Side trips:
 
-- Alchemy u06 · Generalization, an optional side trip: [companion list](../ALCHEMY.md)
+- Alchemy u06 · Generalization, an optional side trip: [companion notebook](../mastery_hub/units/u06_generalization/training/exercises.ipynb), [worked notebook](../mastery_hub/units/u06_generalization/training/solutions.ipynb), [companion list](../ALCHEMY.md)
 
 ### 17. Dynamics and intrinsic
 
@@ -353,7 +356,7 @@ Core (3 days):
 
 Side trips:
 
-- Alchemy u07 · Not yet released, an optional side trip: [companion list](../ALCHEMY.md)
+- Alchemy u07 · Reinforcement learning, an optional side trip: [companion notebook](../mastery_hub/units/u07_exotic/training/exercises.ipynb), [worked notebook](../mastery_hub/units/u07_exotic/training/solutions.ipynb), [companion list](../ALCHEMY.md)
 
 <!-- End of the generated stage table. -->
 

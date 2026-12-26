@@ -18,6 +18,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 HOSTED_CPU_PYTEST_TARGETS = [
+    "tests/test_arena_swarm.py",
     "tests/test_original_arena_preservation_audit.py",
     "tests/test_course_surface_audit.py",
     "tests/test_extension_artifact_hygiene.py",
@@ -33,8 +34,18 @@ HOSTED_CPU_PYTEST_TARGETS = [
     "tests/test_repo_links.py",
 ]
 
-# The study reader lane checks the learner app without running lesson code.
+# The reader lane also exercises the small offline NumPy comparisons.
 STUDY_DELIVERY_TARGETS = [
+    "tests/mastery/test_alchemy.py",
+    "tests/mastery/test_catalog.py",
+    "tests/mastery/test_math_studio_reader.py",
+    "tests/mastery/test_research_reader.py",
+    "tests/test_research_track.py",
+    "research_track/blocks",
+    "research_track/checkpoints/test_multisite.py",
+    "research_track/checkpoints/test_red_worlds.py",
+    "research_track/labs",
+    "research_track/vision",
     "tests/mastery/test_reader_routes.py",
     "tests/mastery/test_reading_entrypoint.py",
     "tests/mastery/test_app.py",
@@ -75,6 +86,7 @@ def run_local_unit() -> None:
 
 def run_study_delivery() -> None:
     run([sys.executable, "-m", "pytest", "-q", *STUDY_DELIVERY_TARGETS])
+    run([sys.executable, "-m", "research_track.experiments.examples.checks", "--test"])
     run(python_command("scripts/build_mastery_notebooks.py", "--check"))
     run(python_command("scripts/build_merged_config.py", "--check"))
     run(python_command("scripts/audit_original_arena_preservation.py"))
