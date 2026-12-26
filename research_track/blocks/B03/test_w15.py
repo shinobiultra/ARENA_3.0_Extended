@@ -234,6 +234,10 @@ def test_guide_quotes_the_saved_result():
     near, far = result["with the mask"]["random words"].values()
     periods = {name: signed(row["mean"]) for name, row in result["other periods"].items()}
     head = result["head 4.11"]
+    explained = {
+        name: w15.percent(share)
+        for name, share in result["explained on positions in between"].items()
+    }
     other = result["other starts"]["300"]
     largest = result["texts"]["random words"]["strongest with the mask"]
     quotes = [
@@ -269,6 +273,8 @@ def test_guide_quotes_the_saved_result():
         f"the wave barely shows ({w15.percent(near['wave']['mean'])})",
         f"period 270 moves it by {periods['270']} and one of 1,100 by {periods['1100']}",
         "(500 does nearly as well as 550.)",
+        f"The line alone explains {explained['line']} of how the embeddings vary",
+        f"line and wave together {explained['line and wave']}",
         f"looks one word back with {w15.percent(head['no edit']['mean'])} of its attention",
         f"and still with {w15.percent(head['no position at all']['mean'])}",
         f"repeats after {result['period']} positions",
@@ -291,6 +297,10 @@ def test_guide_quotes_the_saved_result():
     for one, other in ((short, line), (wave, long)):
         assert one["length"] == pytest.approx(other["length"], abs=2e-3)
         assert 4.5 < one["aim"]["mean"] / other["aim"]["mean"] < 5.5
+    long_line, by_wave = (words[name]["aim by word"] for name in w15.BY_WORD[1:3])
+    turn = f"word 500 by {signed(long_line[0])}, but the aim of word 800 by {signed(long_line[-1])}"
+    assert turn in text
+    assert f"every word's aim earlier, by {-max(by_wave):.0f} to {-min(by_wave):.0f}" in text
     by_place = list(result["aim by place"].values())
     assert min(by_place[:2]) > 3 * max(by_place[2:]), "The guide says that early words aim far on."
 

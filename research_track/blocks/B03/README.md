@@ -20,7 +20,7 @@ Work in the [exercises notebook](Geometry-in-GPT-2_exercises.ipynb) and compare 
 hf download gpt2 config.json generation_config.json merges.txt model.safetensors tokenizer.json tokenizer_config.json vocab.json --revision 607a30d783dfa663caf39e06633721c8d4cfcd7e
 ```
 
-"The state after four blocks" is the residual stream once four of GPT-2's twelve blocks have run. Ranges in brackets are 95% intervals. Each guide section says what they cover, for example words or texts. They say nothing about other models.
+"The state after four blocks" is the residual stream once four of GPT-2's twelve blocks have run. Ranges in brackets are 95% intervals. They cover the texts in W11, W12 and W15, the nouns in W13, and the sentences a probe was fitted on in W14. They say nothing about other models.
 
 After each week, this guide has an optional bonus, which isn't in the notebooks: the same question in a synthetic catalog where we planted the answer. The catalog has five attributes, more than its two-coordinate code can hold on separate axes. The bonus studies train a small reconstruction model and need only Python and NumPy. Each command takes under a second. Find “Which geometry did training buy?” in the [Anthropic reading guide](../../guides/anthropic.md).
 
@@ -46,7 +46,7 @@ GPT-2 reads *The library opens at nine*. After six of its twelve blocks, the sta
 
 [1.2](../../../chapter1_transformer_interp/instructions/pages/02_[1.2]_Intro_to_Mech_Interp.md) says that its model's residual stream has no **privileged basis**: rotate it, let every reader and writer rotate along, and the model behaves exactly the same. Still, it calls it a safe bet that larger queries and keys have a greater effect. Does that bet hold for GPT-2's largest coordinate?
 
-We'll erase coordinate 447 at every word. For comparison, we'll push every state just as far in a random direction. Then GPT-2 runs its last six blocks. The **damage** is 100 times the KL divergence between the old and the new next-word probabilities.
+We'll erase coordinate 447 at every word. For comparison, we'll push every state just as far in a random direction. Then GPT-2 runs its last six blocks. The **damage** is 100 times the KL divergence between the old and the new next-word probabilities. It's 0 when nothing changes.
 
 **Your move.** Write `matched_edits(states, axis, direction)`.
 
@@ -74,13 +74,13 @@ python -m research_track.blocks.B03.w11
 
 Every dot moves the states equally far. Erasing 447 does 0.7 [0.6, 0.8] damage, and a random push does 33.0 [30.0, 36.4], almost 50 times more. The best next word changes for 6% of the words, against 36%. None of 25 random directions and 25 other coordinates does less than 23. On course pages, it's 0.7 against 34.2. Erasing shortens a state and a random push lengthens it, but that isn't why: doubling 447 costs 2.0, and a random push scaled back to the old length costs 33.9.
 
-**Why is the largest number so harmless?** Every later layer first multiplies each coordinate by a learned **gain**, the last step of LayerNorm. Gain times the layer's weights is 0.18 of the typical value for 447, the smallest of all 768. The small damage fits: push the states in a random direction but 0.18 times as far, and it's 1.0. LayerNorm also divides by the state's spread, so without 447 every other coordinate gets 11% larger. The two changes partly cancel: losing 447 costs 1.3 on its own, the rescaling 1.5, and both together 0.7.
+**Why is the largest number so harmless?** Every later layer first multiplies each coordinate by a learned **gain**, the last step of LayerNorm. Gain times the layer's weights is 0.18 of the typical value for 447, the smallest of all 768. The small damage fits: push the states in a random direction but 0.18 times as far, and it's 1.0. LayerNorm also divides by the state's spread, so without 447 the other coordinates get larger, by 11% on average. The two changes partly cancel: losing 447 costs 1.3 on its own, the rescaling 1.5, and both together 0.7.
 
 **Large and needed.** Coordinate 64 is the second largest, −28 at nearly every word. Erasing it costs 13.7. (In the figure it's 31: every dot moves by 447's distance, which carries 64 past zero.) Setting it to its average over other texts costs 0.3. So erasing mixes two edits: it removes what differs between words, and it moves the state away from its usual place. For 64, the second does nearly all the damage.
 
 **What's left of "no privileged basis"?** The model in 1.2 has no LayerNorm. GPT-2 has one, with a gain per coordinate, so its axes aren't interchangeable with rotated ones. After a random rotation, no coordinate stands out: the largest share falls from 18% to 0.7%.
 
-**Does it hold elsewhere?** After 3, 9 and 11 blocks, erasing 447 costs at most 0.6, and a random push at least 20. So far we left out the beginning-of-text token, where 447 is 2,917. Erasing it there costs 2.4, and random pushes as long cost 217 to 349. We don't know why training made 447 so large.
+**Does it hold elsewhere?** After 3, 9 and 11 blocks, erasing 447 costs at most 0.6, and a random push at least 20. So far we left out the beginning-of-text token, where 447 is 2,917. Erasing it there costs 2.4, and random pushes as long cost 217 to 349. We don't know why training made 447 so large. A [study of such axes](https://transformer-circuits.pub/2023/privileged-basis/index.html) provisionally blames the optimizer, Adam, and rules out LayerNorm.
 
 Before you call an edit harmless, compare it with one of the same size.
 
@@ -170,7 +170,7 @@ Delete 1554 alone and you'd call it essential. Delete both and you'd call them u
 
 **Would any neurons do this?** No. We swapped every partner for an unrelated neuron of the same block that writes about as much. The three bars become 1.6, 1.6 and 3.3, so twice the deletions do twice the damage. Some partners write too much for a close match. Keep only the 78 pairs with a match within 10%, and it's still 6.0 for one of each pair against 1.7 for both. And if we shuffle the weights, no partners are left, even with a bound of 0.5.
 
-**Now the opposite readers.** They tend to write opposite directions, too (cosine −0.40, 266 pairs), but they rarely fire together: on 0.6% of the words, where chance would give 3.6%. So they can share a line without getting in each other's way. And because GELU(x) − GELU(−x) = x, an exactly opposite pair would pass one signed number straight through the MLP.
+**Now the opposite readers**, with a looser bound of −0.5. They tend to write opposite directions, too (cosine −0.40, 266 pairs), but they rarely fire together: on 0.6% of the words, where chance would give 3.6%. So they can share a line without getting in each other's way. And because GELU(x) − GELU(−x) = x, an exactly opposite pair would pass one signed number straight through the MLP.
 
 **What we left out.** We skipped blocks 0 and 1 after seeing that partners in block 1 hardly write opposite directions (−0.14). With both blocks back, it's 17.9 for one of each pair against 8.9 for both. A few pairs do much of the damage: without the ten that write most, it's 6.4 against 1.9. On course pages, it's 8.2 against 3.7.
 
@@ -302,7 +302,7 @@ Embeddings alone do about as well here. Read before any block has run, they get 
 
 **With more words the leak shrinks.** We gave coins to 200, 800 and 2,800 words that also exist with an *s*, and read their plain embeddings. New tokens score 83%, 64% and 57%. A probe has only 768 weights, and at 2,800 words it can't even hold the coins it trained on (70%).
 
-**One limit.** The 99% holds for kinds the probe has met. Trained on animals and things, it calls only 16% of the people living. Trained on people, it calls 56% of the animals living (11% to 94%, depending on the draw). With both kinds in an equally small training set, it's 98%.
+**One limit.** The 99% holds for kinds the probe has met. Trained on animals and things, it calls only 16% of the people living. Trained on people, it calls 56% of the animals living (11% to 94%, depending on the draw). With both kinds in an equally small training set, it's 98%. The scores still put a person above a thing 86% of the time, and an animal 95%. So part of the failure is the cutoff at 0, and W14 is about that.
 
 A new token isn't a new word, and a new word isn't a new kind. Before you call something held out, ask what the probe already knows that gives it away.
 
@@ -394,11 +394,11 @@ The new word slides all the scores along together, and the cutoff stays behind.
 
 **Would more sentences help?** Yes. Fit one probe on seven sentences together and read the eighth. After six blocks the frozen cutoff now gets 82%, but for *station* and *table* it gets 50%, less than with one sentence (61% and 70%). After ten blocks it goes from 83% to 100%. So about half of the failure after six blocks, and all after ten, came from fitting on one sentence.
 
-**Which word does the verb depend on?** Give one word its state from the sentence with the other number, and let GPT-2 finish. This is **activation patching**, from [1.4.1](../../../chapter1_transformer_interp/instructions/pages/21_[1.4.1]_Indirect_Object_Identification.md). The lower panels show how many verbs switch. With *door*, after two blocks only the noun matters (100%), after six it's *near* (48%), after eight *door* itself (84%).
+**Which word does the verb depend on?** Give one word its state from the sentence with the other number, and let GPT-2 finish. This is **activation patching**, from [1.4.1](../../../chapter1_transformer_interp/instructions/pages/21_[1.4.1]_Indirect_Object_Identification.md). The lower panels show how many verbs switch. With *door*, after two blocks only the noun matters (100%), after six it's *near* (48%, nearly all of them from *are* to *is*), after eight *door* itself (84%).
 
-Now find *door* after six blocks: 0%. Our probe reads the number there perfectly, yet the swap switches no verb. In *The dogs that we saw by the road* no single word gets above 2% after six or eight blocks. Swap the noun and *that* together after six blocks, though, and 98% switch. The number is spread over both.
+Now find *door* after six blocks: 0%. Our probe reads the number there perfectly, yet the swap switches no verb. It does nudge every one of them, but by less than a tenth of the way. In *The dogs that we saw by the road* no single word gets above 2% after six or eight blocks. Swap the noun and *that* together after six blocks, though, and 98% switch. By then both words carry the number, and either one is enough to keep the verb. After eight blocks the same swap switches only 18%, and we don't know which words carry the number then.
 
-**Could the last word change the verb that early?** Yes. Add the difference between the plural and the singular average, pointed at the other number (**activation steering**, from [1.3.2](../../../chapter1_transformer_interp/instructions/pages/12_[1.3.2]_Function_Vectors_&_Model_Steering.md)). The one found after six blocks switches 0 of 480 verbs over all eight last words, and 3 when we stretch it to the length of the later one. The one found after ten blocks switches 475, even when added after six. A random push as long switches none. So a direction that separates two groups needn't be the one that changes the answer. Try `w14.push_verbs(length=30, found_after=6, added_after=6)`, and see which way the verbs turn.
+**Could the last word change the verb that early?** Yes. Add the difference between the plural and the singular average, pointed at the other number (**activation steering**, from [1.3.2](../../../chapter1_transformer_interp/instructions/pages/12_[1.3.2]_Function_Vectors_&_Model_Steering.md)). The one found after six blocks switches 0 of 480 verbs over all eight last words, and 3 when we stretch it to the length of the later one. The one found after ten blocks switches 475, even when added after six. A random push as long switches none. So a direction that separates two groups needn't be the one that changes the answer. Try `w14.push_verbs(length=30, found_after=6, added_after=6)`, and see which way the verbs turn. If they all turn the same way, ask whether the push changed the number or only upset the sentence.
 
 **One limit.** Recentring relies on that even mix. With 3 plurals among 30 words the average sits among the singulars, and accuracy drops to 76%. The AUC stays at 1.00.
 
@@ -464,7 +464,7 @@ Which part of the mean would now reflect class prevalence?
 
 GPT-2 tells a word where it stands by adding one of 1,024 learned vectors, its **position embedding**. A linear probe can read the place back. Between the positions it was fitted on, it's off by 0.6 words on average and 3.2 at most. So there is a straight direction that means "earlier". Do GPT-2's own heads use it?
 
-We ask heads 0.3, 0.4 and 0.7. For 90% of the words, their largest attention falls on one of the last three. But a head scores every place before the causal mask hides the later ones. Without the mask, these heads would look about 110 words *later*. The last few words are just the closest that remain.
+We ask heads 0.3, 0.4 and 0.7. For 90% of the words, their largest attention falls on one of the last three, counting the word itself. (Head 0.7 is the loosest, with 71%.) But a head scores every place before the causal mask hides the later ones. Without the mask, these heads would look about 110 words *later*. The last few words are just the closest that remain.
 
 To see where they point, take GPT-2's own scores, leave out the beginning-of-text token, and apply the softmax without the mask. The median place is the head's **aim**. For words 500 to 800, which we edit, the heads aim 104 to 114 words ahead on average. (Before about place 400, often far beyond.) At place 640 of a course page, the last word of *Learn essential linear algebra concepts like matrix operations* makes head 0.7 aim 114 words later, at *course, and will also require you*. We count tokens and call them words.
 
@@ -509,7 +509,7 @@ Each part moves one reader and hardly touches the other. (20 texts of random com
 
 The probe's column is mostly arithmetic. A linear probe that reads every place right must say −50 for every real step, and it must ignore the wave, or its reading would wobble. Only the heads' column is a discovery.
 
-The wave is five times as long as the line, but at equal length it still moves the aim about five times as far. Made just as long, a wave of period 270 moves it by +10 and one of 1,100 by −23. (500 does nearly as well as 550.)
+The line alone explains 25% of how the embeddings vary, line and wave together 86%. The wave is five times as long as the line, but at equal length it still moves the average aim about five times as far. The line's average also hides a turn. Made as long as the wave, it moves the aim of word 500 by −31, but the aim of word 800 by +14. The wave moves every word's aim earlier, by 29 to 63. Made just as long, a wave of period 270 moves it by +10 and one of 1,100 by −23. (500 does nearly as well as 550.)
 
 The last column is GPT-2's real attention after a shift of −200. At their natural sizes, the wave empties the last ten words and the line mostly doesn't. At equal length that's less clear: a short wave does less than the line, and a long line does a lot. At −50 the wave barely shows (93%), because the aim still lies behind the mask.
 

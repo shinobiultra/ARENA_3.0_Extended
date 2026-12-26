@@ -138,6 +138,11 @@ def changes_its_input(states, labels, groups, fit):
     return scores
 
 
+def chunks_of_sorted_ids(states, labels, groups):
+    names, member = groups.unique(return_inverse=True)
+    return member * 10 // len(names)
+
+
 @pytest.mark.parametrize(
     ("mistake", "message"),
     [
@@ -156,6 +161,9 @@ def changes_its_input(states, labels, groups, fit):
         (trains_twice_on_a_row, "every row outside"),
         (one_column_for_all, "columns of the scores"),
         (lambda *args: w13.outside_scores(*args)[:, 0], "one row of scores"),
+        (lambda *args: w13.outside_scores(*args).round(), "Don't round"),
+        (lambda *args: w13.outside_scores(*args).abs(), "change their sign"),
+        (by_fold(chunks_of_sorted_ids), "Shuffle the groups"),
         (changes_its_input, "changed `states`"),
     ],
 )
@@ -275,6 +283,9 @@ def test_guide_quotes_the_saved_result():
     def called(trained_on):
         return f"{100 * result['new kinds'][trained_on]['called living']:.0f}%"
 
+    def above(trained_on):
+        return f"{100 * result['new kinds'][trained_on]['above a thing']:.0f}%"
+
     def with_interval(splits, split):
         row = splits[split]["coin"]
         return ranged(row)
@@ -299,6 +310,7 @@ def test_guide_quotes_the_saved_result():
         f"it calls {called('people')} of the animals living",
         f"({round(100 * low)}% to {round(100 * high)}%, depending on the draw)",
         f"in an equally small training set, it's {called('both kinds')}",
+        f"a person above a thing {above('animals')} of the time, and an animal {above('people')}",
     ]
     assert not [quote for quote in quotes if quote not in text]
     numbers = set(re.findall(r"\d+(?=%)", text.split("**Break it.**")[0]))

@@ -310,7 +310,7 @@ def test_guide_quotes_the_swaps_and_pushes():
 
     quotes = [
         f"only the noun matters ({cell(near, '2', '[noun]')})",
-        f"after six it's *near* ({cell(near, '6', 'near')})",
+        f"after six it's *near* ({cell(near, '6', 'near')}, nearly all of them from *are* to *is*)",
         f"after eight *door* itself ({cell(near, '8', 'door')})",
         f"after six blocks: {cell(near, '6', 'door')}",
         f"The one found after six blocks switches {switched(w14.FACT, 6, 6, 6)} of",
@@ -325,6 +325,10 @@ def test_guide_quotes_the_swaps_and_pushes():
     both = w14.percent(road["noun and next word"]["6"])
     assert road["words"][2] == "that"
     assert f"the noun and *that* together after six blocks, though, and {both} switch" in text
+    later = w14.percent(road["noun and next word"]["8"])
+    assert f"After eight blocks the same swap switches only {later}" in text
+    noun, that = road["switched"]["6"][1:3]
+    assert max(noun, that) < 0.05, "The guide says that either word is enough to keep the verb."
     for control in ("random", "towards another last word"):
         assert [switched(control, 10, 10, added) for added in w14.AFTER] == [0, 0]
 

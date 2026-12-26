@@ -39,6 +39,7 @@ EDITS = (
     "line, as long as the wave",
     "random",
 )
+BY_WORD = ("line", "line, as long as the wave", "wave", "wave, as short as the line")
 PLOTTED = ("real step", "line", "wave", "line and wave", "random")
 
 WORDS = """
@@ -272,6 +273,7 @@ def compare(texts: list[Heads], here: Tensor, found: dict[str, Tensor]) -> dict:
             "probe": probe_move(here, step),
             "aim": average(moved.mean((1, 2, 3))),
             "median aim": moved.median().item(),
+            "aim by word": moved.mean((0, 1, 2)).tolist(),
             "length": step.norm(dim=-1).mean().item(),
             "largest move": moved.abs().max().item(),
         }
@@ -508,6 +510,12 @@ def summary(result: dict) -> str:
         f"  ({sizes} texts, {count} words in each, the first at place "
         f"{result['first edited word']}, 95% intervals over texts)"
     )
+
+    edited = places(result["first edited word"]).tolist()[::3]
+    lines += ["", f"{'random words, aim of the word at':<33}" + "".join(f"{p:>7}" for p in edited)]
+    for name in BY_WORD:
+        by_word = texts["random words"]["edits"][name]["aim by word"][::3]
+        lines.append(f"  {name:<31}" + "".join(f"{round(value):>+7}" for value in by_word))
 
     lines += ["", f"{'the real step, measured elsewhere':<33}{'probe':>7}{'aim, course pages':>26}"]
     for away, row in result["borrowed"].items():

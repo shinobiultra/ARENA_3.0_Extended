@@ -403,8 +403,11 @@ def draw(result: dict) -> Figure:
 class Recorder:
     """A stand-in for `fit` that remembers its training rows.
 
-    Its scores name the probe, the row and the label set.
+    Its scores name the probe, the row and the label set. They have a fraction, and half of the
+    rows get negative ones, so a rounded score or a lost sign shows.
     """
+
+    FRACTION = 0.3
 
     def __init__(self, labels: Tensor) -> None:
         self.labels, self.seen = labels, []
@@ -421,7 +424,15 @@ class Recorder:
         self.seen.append(rows)
         probe = len(self.seen) - 1
         columns = torch.arange(self.labels.shape[1])
-        return lambda new: 10_000 * probe + 10 * new[:, :1].round() + columns
+
+        def predict(new: Tensor) -> Tensor:
+            row = new[:, :1].round()
+            return self.signed(10_000 * probe + 10 * row + columns, row)
+
+        return predict
+
+    def signed(self, names: Tensor, row: Tensor) -> Tensor:
+        return (names + self.FRACTION) * (1 - 2 * (row % 2))
 
 
 def check(function: Callable[[Tensor, Tensor, Tensor, Fit], Tensor]) -> None:
@@ -450,13 +461,17 @@ def check_with(function: Callable[[Tensor, Tensor, Tensor, Fit], Tensor], ids: T
     assert_close(states, kept[0], msg="Your function changed `states` itself.")
     assert_close(labels, kept[1], msg="Your function changed `labels` itself.")
     assert scores.shape == labels.shape, "Return one row of scores per row of `states`."
-    scores = scores.double().round().long()
-    probes, rows, columns = scores // 10_000, scores % 10_000 // 10, scores % 10
+    names = (scores.double().abs() - recorder.FRACTION).round().long()
+    probes, rows, columns = names // 10_000, names % 10_000 // 10, names % 10
     complete = ((probes >= 0) & (probes < len(recorder.seen))).all()
     message = "Every row needs the score a probe gave to that row. Put the scores back in order."
     assert complete and (rows == torch.arange(count)[:, None]).all(), message
     message = "Every label set has scores of its own. Keep the columns of the scores apart."
     assert (columns == torch.arange(labels.shape[1])).all(), message
+    message = "Return the scores as the probe gives them. Don't round them or change their sign."
+    assert_close(
+        scores.double(), recorder.signed(names.double(), rows), atol=0.1, rtol=0, msg=message
+    )
     used = probes[:, 0].unique().tolist()
     for probe in used:
         seen, scored = recorder.seen[probe], probes[:, 0] == probe
@@ -477,6 +492,10 @@ def check_with(function: Callable[[Tensor, Tensor, Tensor, Fit], Tensor], ids: T
             assert varied, "A probe trained on one kind of label only. Deal groups at random."
     enough = min(10, len(ids))
     assert len(used) >= enough, f"Deal the groups into ten folds. This made only {len(used)}."
+    rank = groups.unique(return_inverse=True)[1]
+    held = [rank[probes[:, 0] == probe].unique() for probe in used]
+    in_order = all(len(one) > 1 and one[-1] - one[0] == len(one) - 1 for one in held)
+    assert not in_order, "Your folds follow the order of the ids. Shuffle the groups first."
 
 
 BROKEN = """
