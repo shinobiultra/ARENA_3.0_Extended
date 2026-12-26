@@ -185,7 +185,7 @@ if MAIN:
             image = draw_trace(ax, ball_map(tokens[speed][held_out], detector).mean(0), paths)
             ax.axhline(3.5, color="white", ls="--", lw=1)
             ax.set_title(f"{speed} ball, {where} the bar", fontsize=10)
-    axes[0, 0].legend(fontsize=7, loc="upper right")
+    axes[0, 0].legend(fontsize=7, loc="upper right", frameon=True, facecolor="white", framealpha=0.9)
     fig.colorbar(image, ax=axes, label="ball score (1 = a visible ball)")
     plt.show()
 
@@ -413,7 +413,7 @@ if MAIN:
             image = draw_trace(ax, maps.mean(0), paths)
             ax.axhline(3.5, color="white", ls="--", lw=1)
             ax.set_title(f"{speed} ball, {title}", fontsize=10)
-    axes[0, 0].legend(fontsize=7, loc="upper right")
+    axes[0, 0].legend(fontsize=7, loc="upper right", frameon=True, facecolor="white", framealpha=0.9)
     fig.colorbar(image, ax=axes, label="ball score (1 = a visible ball)")
     plt.show()
     future_result = tracking("predictor, no bar", futures["slow"], futures["fast"], slow_col[4:], fast_col[4:], (1, 2, 3))
@@ -630,7 +630,7 @@ if MAIN:
         for ax, speed in zip(row, [SLOW, FAST]):
             image = draw_trace(ax, trained_maps[condition][speed].mean((0, 1)), {"slow path": cols[SLOW], "fast path": cols[FAST]}, first_slice=4)
             ax.set_title(f"{'slow' if speed == SLOW else 'fast'} hidden ball; trained on {condition}", fontsize=10)
-    axes[0, 0].legend(fontsize=7, loc="upper right")
+    axes[0, 0].legend(fontsize=7, loc="upper right", frameon=True, facecolor="white", framealpha=0.9)
     fig.colorbar(image, ax=axes, label="ball score")
     plt.show()
 
