@@ -507,6 +507,128 @@ def test_contrastive_loss():
     rejects(check_contrastive_loss, no_negative_cosines)
 
 
+class Toy(torch.nn.Module):
+    """One linear map per network: pictures to codes, or codes to codes."""
+
+    def __init__(self, inputs, outputs, seed):
+        super().__init__()
+        weight = torch.randn(2, inputs, outputs, generator=torch.Generator().manual_seed(seed))
+        self.weight = torch.nn.Parameter(weight)
+
+    def forward(self, x):
+        return x.flatten(2) @ self.weight
+
+
+def check_latent_prediction_loss(fn):
+    gen = torch.Generator().manual_seed(0)
+    context, whole = (torch.randn(2, 5, 3, 2, 2, generator=gen) for _ in range(2))  # 2 networks, 5 pictures
+
+    def run(own_target, target_learns):
+        """The loss and the gradients of (encoder, predictor, target), next to what they should be."""
+        encoder, predictor = Toy(12, 4, 1), Toy(4, 4, 2)
+        nets = [encoder, predictor, Toy(12, 4, 3) if own_target else encoder]
+        loss = fn(*nets, context, whole, target_learns)
+        assert loss.shape == (2,), "return one loss per network"
+        assert loss.requires_grad, "no gradient reaches any network"
+        assert all(net.weight.requires_grad for net in nets), "a network's requires_grad was switched off"
+        # The guess and the goal use separate copies of the weights, so each route has its own gradient.
+        E, P, T = (net.weight.detach().clone().requires_grad_() for net in nets)
+        want = []
+        for n in range(2):
+            errors = []
+            for i in range(5):
+                code = whole[n, i].flatten() @ T[n]
+                centred = code - code.sum() / 4
+                goal = centred / (centred.square().sum() / 4).sqrt()
+                errors.append((context[n, i].flatten() @ E[n] @ P[n] - goal).square().sum() / 4)
+            want.append(sum(errors) / 5)
+        want = torch.stack(want)
+        through_guess, predictors, through_goal = torch.autograd.grad(want.sum(), (E, P, T))
+        assert_close(loss.detach(), want.detach(), rtol=1e-3, atol=0, msg="the loss is off")
+        loss.sum().backward()
+        grads = [torch.zeros_like(net.weight) if net.weight.grad is None else net.weight.grad for net in nets]
+        return grads, through_guess, predictors, through_goal
+
+    close = partial(assert_close, rtol=2e-3, atol=1e-4)
+    # A separate target, like the slow average. It learns only when it may.
+    (encoder, predictor, target), through_guess, predictors, _ = run(True, False)
+    close(encoder, through_guess, msg="the encoder's gradient is off")
+    close(predictor, predictors, msg="the predictor's gradient is off")
+    assert not target.any(), "the target got a gradient, although target_learns is False"
+    (encoder, _, target), through_guess, _, through_goal = run(True, True)
+    close(encoder, through_guess, msg="the encoder's gradient is off")
+    close(target, through_goal, msg="the target's gradient is off, although target_learns is True")
+    # The encoder is its own target. The guess always trains it, the goal only when it may.
+    (encoder, _, _), through_guess, _, _ = run(False, False)
+    close(encoder, through_guess, msg="target_learns is False: the encoder may only learn through its guess")
+    (encoder, _, _), through_guess, _, through_goal = run(False, True)
+    close(encoder, through_guess + through_goal, msg="target_learns is True: the encoder learns through guess and goal")
+
+
+def test_latent_prediction_loss():
+    check_latent_prediction_loss(load("w50_objectives", "latent_prediction_loss"))
+    rescale = lambda z: F.layer_norm(z, z.shape[-1:])
+    error = lambda guess, goal: (guess - goal).square().mean((-2, -1))
+    stop = lambda z, learns: z if learns else z.detach()
+
+    def switches_off_the_target(e, p, t, context, whole, learns):
+        t.requires_grad_(learns)
+        return error(p(e(context)), rescale(t(whole)))
+
+    def no_gradient_at_all(e, p, t, context, whole, learns):
+        with torch.set_grad_enabled(learns):
+            return error(p(e(context)), rescale(t(whole)))
+
+    def across_the_batch(e, p, t, context, whole, learns):
+        goal = stop(t(whole), learns)
+        return error(p(e(context)), (goal - goal.mean(1, keepdim=True)) / goal.std(1, keepdim=True, correction=0))
+
+    def sample_deviation(e, p, t, context, whole, learns):  # divides by width - 1
+        goal = stop(t(whole), learns)
+        return error(p(e(context)), (goal - goal.mean(-1, keepdim=True)) / goal.std(-1, keepdim=True))
+
+    for wrong in (
+        switches_off_the_target,
+        no_gradient_at_all,
+        across_the_batch,
+        sample_deviation,
+        # Never stops the gradient, always stops it, stops it the wrong way round, or stops the guess.
+        lambda e, p, t, c, w, learns: error(p(e(c)), rescale(t(w))),
+        lambda e, p, t, c, w, learns: error(p(e(c)), rescale(t(w)).detach()),
+        lambda e, p, t, c, w, learns: error(p(e(c)), rescale(stop(t(w), not learns))),
+        lambda e, p, t, c, w, learns: error(stop(p(e(c)), learns), rescale(t(w))),
+        # Goes by which network it is instead of by the flag.
+        lambda e, p, t, c, w, learns: error(p(e(c)), rescale(stop(t(w), t is e))),
+        # The encoder always makes the target.
+        lambda e, p, t, c, w, learns: error(p(e(c)), rescale(stop(e(w), learns))),
+        # The pictures are swapped, the predictor is missing, or it also works on the goal.
+        lambda e, p, t, c, w, learns: error(p(e(w)), rescale(stop(t(c), learns))),
+        lambda e, p, t, c, w, learns: error(e(c), rescale(stop(t(w), learns))),
+        lambda e, p, t, c, w, learns: error(p(e(c)), rescale(stop(p(t(w)), learns))),
+        # Nothing is rescaled, or the guess is too.
+        lambda e, p, t, c, w, learns: error(p(e(c)), stop(t(w), learns)),
+        lambda e, p, t, c, w, learns: error(rescale(p(e(c))), rescale(stop(t(w), learns))),
+        # Sums over the width, or gives all networks one number.
+        lambda e, p, t, c, w, learns: 4 * error(p(e(c)), rescale(stop(t(w), learns))),
+        lambda e, p, t, c, w, learns: error(p(e(c)), rescale(stop(t(w), learns))).mean().expand(2),
+    ):
+        rejects(check_latent_prediction_loss, wrong)
+
+    def by_hand(e, p, t, context, whole, learns):
+        with torch.set_grad_enabled(learns):
+            goal = t(whole).double()
+            goal = goal - goal.mean(-1, keepdim=True)
+            goal = goal / goal.square().mean(-1, keepdim=True).sqrt()
+        return (p(e(context)) - goal).pow(2).flatten(1).mean(1)
+
+    def one_network_at_a_time(e, p, t, context, whole, learns):
+        goal, guess = stop(rescale(t(whole)), learns), p(e(context))
+        return torch.stack([F.mse_loss(a, b) for a, b in zip(guess, goal)])
+
+    check_latent_prediction_loss(by_hand)
+    check_latent_prediction_loss(one_network_at_a_time)
+
+
 def check_effective_rank(fn):
     x = torch.tensor([[2.0, 0], [-2, 0], [0, 1], [0, -1]])  # axis variances 4 : 1
     assert abs(float(fn(x)) - 25 / 17) < 1e-5

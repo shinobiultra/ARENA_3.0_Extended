@@ -252,6 +252,26 @@ def contrastive_loss(a: torch.Tensor, b: torch.Tensor, temperature: float = 0.2)
     raise NotImplementedError()
 
 
+def latent_prediction_loss(
+    encoder, predictor, target, context: torch.Tensor, whole: torch.Tensor, target_learns: bool
+) -> torch.Tensor:
+    """Latent prediction: from part of a picture, guess the code that a target network gives to the whole one.
+
+    context, whole: (networks, batch, 3, size, size), the same pictures twice. In `context` each one is shifted and has
+        a hole in it.
+    encoder, target: map such a stack to codes, (networks, batch, width). predictor: maps codes to codes.
+    The encoder and the predictor only see the context, the target only sees the whole pictures. Rescale each of the
+    target's codes so that its own `width` numbers have mean 0 and variance 1, like torch.nn.functional.layer_norm.
+    Leave the guess as it is. Return (networks,): the squared error, averaged over the batch and the width.
+
+    The gradient always flows through the guess, into the predictor and the encoder. It flows through the target's codes
+    only if `target_learns`. `target` may be the encoder itself, and then the guess must still train it, so don't
+    change any network's requires_grad. The study's three latent-prediction encoders differ only in `target` and
+    `target_learns`: whatever sets them apart later starts here.
+    """
+    raise NotImplementedError()
+
+
 def effective_rank(features: torch.Tensor) -> torch.Tensor:
     """Participation ratio of the principal-axis variances of a cloud of representations.
 

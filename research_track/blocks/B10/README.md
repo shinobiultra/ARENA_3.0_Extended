@@ -556,6 +556,7 @@ We'll train the same small encoder in seven ways: three contrastive ones, one th
 **Write these first.**
 
 - `contrastive_loss` (15 minutes) is the objective: each picture has to find its own second copy among all the others.
+- `latent_prediction_loss` (15 minutes) is the objective of your third prediction: guess the code of the whole picture from a part of it. Its three encoders differ only in which network makes the target, and in whether the gradient may reach it.
 - `neighbour_scores` (20 minutes) finds the nearest pictures and says what they share with the query.
 - `effective_rank` (15 minutes) counts how many directions a set of codes really uses.
 
@@ -563,6 +564,7 @@ We'll train the same small encoder in seven ways: three contrastive ones, one th
 <summary>Hints</summary>
 
 - `contrastive_loss`: one similarity matrix holds both directions. Which entries are the right answers?
+- `latent_prediction_loss`: when the target is the encoder itself, the encoder runs twice, and the loss can reach it along two routes. Which one do you close?
 - `neighbour_scores`: 350° and 10° are 20° apart.
 - `effective_rank`: the squared singular values of the centred codes are proportional to the variances along the principal axes. Why doesn't the factor matter?
 

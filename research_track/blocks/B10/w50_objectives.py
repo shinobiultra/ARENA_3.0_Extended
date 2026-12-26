@@ -18,7 +18,7 @@ import torch.nn.functional as F
 
 from research_track.blocks.B10.common import COLORS, arguments, paired_interval, save, use_mine
 
-EXERCISES = ("contrastive_loss", "effective_rank", "neighbour_scores")
+EXERCISES = ("contrastive_loss", "latent_prediction_loss", "effective_rank", "neighbour_scores")
 
 SHAPES = ("circle", "square", "triangle", "plus", "ring", "bar")
 OBJECTIVES = (
@@ -240,6 +240,30 @@ def contrastive_loss(a: torch.Tensor, b: torch.Tensor, temperature: float = 0.2)
     return -(forward + backward).mean(-1) / 2
 
 
+def latent_prediction_loss(
+    encoder, predictor, target, context: torch.Tensor, whole: torch.Tensor, target_learns: bool
+) -> torch.Tensor:
+    """Latent prediction: from part of a picture, guess the code that a target network gives to the whole one.
+
+    context, whole: (networks, batch, 3, size, size), the same pictures twice. In `context` each one is shifted and has
+        a hole in it.
+    encoder, target: map such a stack to codes, (networks, batch, width). predictor: maps codes to codes.
+    The encoder and the predictor only see the context, the target only sees the whole pictures. Rescale each of the
+    target's codes so that its own `width` numbers have mean 0 and variance 1, like torch.nn.functional.layer_norm.
+    Leave the guess as it is. Return (networks,): the squared error, averaged over the batch and the width.
+
+    The gradient always flows through the guess, into the predictor and the encoder. It flows through the target's codes
+    only if `target_learns`. `target` may be the encoder itself, and then the guess must still train it, so don't
+    change any network's requires_grad. The study's three latent-prediction encoders differ only in `target` and
+    `target_learns`: whatever sets them apart later starts here.
+    """
+    guess = predictor(encoder(context))
+    goal = target(whole)
+    if not target_learns:
+        goal = goal.detach()
+    return (guess - F.layer_norm(goal, goal.shape[-1:])).square().mean((1, 2))
+
+
 def train(
     objective: str, pool: tuple[torch.Tensor, torch.Tensor, torch.Tensor], steps: int, seed: int = 0
 ) -> tuple[Encoder, np.ndarray]:
@@ -286,12 +310,9 @@ def train(
             loss = contrastive_loss(a, b)
         else:  # predict the latent of the whole picture from a shifted picture with a hole in it
             context = mask_square(augment(stored, pick, noise), noise)
-            guess = head(encoder(context))
             whole = clean[row, pick].float() / 255
-            goal = target(whole) if objective == "jepa" else encoder(whole)
-            if objective == "jepa_copy":
-                goal = goal.detach()
-            loss = (guess - F.layer_norm(goal, (WIDTH,))).square().mean((1, 2))
+            teacher = encoder if target is None else target  # only "jepa" has a slow average
+            loss = latent_prediction_loss(encoder, head, teacher, context, whole, objective == "jepa_no_ema")
         optimiser.zero_grad(set_to_none=True)
         loss.sum().backward()
         optimiser.step()
