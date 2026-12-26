@@ -1,0 +1,358 @@
+{
+ "after block": 6,
+ "words per text": 32,
+ "texts": {
+  "GPT-2's own": {
+   "count": 12,
+   "447 erased": {
+    "distance": 34.144,
+    "damage": 0.685,
+    "interval": [
+     0.589,
+     0.78
+    ],
+    "same best word": 0.94
+   },
+   "random push": {
+    "distance": 34.144,
+    "damage": 33.037,
+    "interval": [
+     29.961,
+     36.377
+    ],
+    "same best word": 0.64
+   },
+   "64 erased": {
+    "distance": 27.645,
+    "damage": 13.675,
+    "interval": [
+     12.123,
+     15.292
+    ],
+    "same best word": 0.753
+   },
+   "64 average": {
+    "distance": 1.513,
+    "damage": 0.329,
+    "interval": [
+     0.26,
+     0.414
+    ],
+    "same best word": 0.953
+   }
+  },
+  "course pages": {
+   "count": 12,
+   "447 erased": {
+    "distance": 31.967,
+    "damage": 0.719,
+    "interval": [
+     0.618,
+     0.832
+    ],
+    "same best word": 0.938
+   },
+   "random push": {
+    "distance": 31.967,
+    "damage": 34.158,
+    "interval": [
+     27.38,
+     40.355
+    ],
+    "same best word": 0.689
+   },
+   "64 erased": {
+    "distance": 27.049,
+    "damage": 17.729,
+    "interval": [
+     15.264,
+     20.871
+    ],
+    "same best word": 0.768
+   },
+   "64 average": {
+    "distance": 1.99,
+    "damage": 0.626,
+    "interval": [
+     0.513,
+     0.745
+    ],
+    "same best word": 0.956
+   }
+  }
+ },
+ "largest coordinates": {
+  "447": {
+   "share": 0.182,
+   "average": 32.883,
+   "spread": 7.556
+  },
+  "64": {
+   "share": 0.125,
+   "average": -27.895,
+   "spread": 2.119
+  },
+  "373": {
+   "share": 0.08,
+   "average": -21.789,
+   "spread": 4.815
+  },
+  "266": {
+   "share": 0.03,
+   "average": 13.622,
+   "spread": 1.822
+  },
+  "393": {
+   "share": 0.03,
+   "average": 12.164,
+   "spread": 6.23
+  },
+  "326": {
+   "share": 0.019,
+   "average": 10.776,
+   "spread": 2.127
+  },
+  "87": {
+   "share": 0.017,
+   "average": -9.523,
+   "spread": 3.847
+  },
+  "640": {
+   "share": 0.012,
+   "average": 6.402,
+   "spread": 6.057
+  }
+ },
+ "beginning of text": {
+  "447": 2916.904,
+  "447 erased": 2.352,
+  "random pushes": [
+   246.479,
+   217.278,
+   349.314
+  ]
+ },
+ "rotation": {
+  "largest share before": 0.182,
+  "largest share after": 0.007
+ },
+ "pushes": {
+  "eight largest": {
+   "447": 0.685,
+   "64": 30.696,
+   "373": 3.477,
+   "266": 41.73,
+   "393": 71.659,
+   "326": 38.554,
+   "87": 7.611,
+   "640": 23.298
+  },
+  "other coordinates": {
+   "37": 42.259,
+   "296": 34.928,
+   "302": 28.309,
+   "521": 40.238,
+   "15": 27.05,
+   "221": 33.808,
+   "299": 40.543,
+   "357": 33.541,
+   "42": 32.735,
+   "352": 31.456,
+   "541": 40.238,
+   "472": 37.146,
+   "171": 32.709,
+   "689": 43.755,
+   "549": 33.391,
+   "630": 36.056,
+   "643": 34.36,
+   "260": 32.891,
+   "209": 37.519,
+   "494": 37.034,
+   "126": 29.599,
+   "750": 35.512,
+   "722": 33.046,
+   "75": 26.617,
+   "585": 33.524
+  },
+  "random directions": [
+   30.803,
+   30.498,
+   39.0,
+   32.57,
+   32.029,
+   30.672,
+   35.094,
+   34.104,
+   34.547,
+   33.996,
+   37.456,
+   32.847,
+   39.944,
+   36.23,
+   31.685,
+   32.629,
+   30.098,
+   32.64,
+   33.834,
+   27.869,
+   32.684,
+   29.482,
+   29.432,
+   41.196,
+   23.999
+  ]
+ },
+ "reading strength": {
+  "weakest": {
+   "447": 0.179,
+   "481": 0.183,
+   "373": 0.214,
+   "756": 0.544
+  },
+  "random push, shorter by that factor": {
+   "distance": 6.115,
+   "damage": 1.004,
+   "interval": [
+    0.889,
+    1.122
+   ],
+   "same best word": 0.922
+  }
+ },
+ "length": {
+  "447 doubled": {
+   "distance": 34.144,
+   "damage": 1.998,
+   "interval": [
+    1.65,
+    2.383
+   ],
+   "same best word": 0.867
+  },
+  "random push, old length": {
+   "distance": 31.654,
+   "damage": 33.9,
+   "interval": [
+    30.705,
+    37.361
+   ],
+   "same best word": 0.633
+  }
+ },
+ "one change at a time": {
+  "the others grow by": 0.11,
+  "447 lost": {
+   "distance": 34.144,
+   "damage": 1.273,
+   "interval": [
+    1.145,
+    1.407
+   ],
+   "same best word": 0.911
+  },
+  "others larger": {
+   "distance": 0.0,
+   "damage": 1.454,
+   "interval": [
+    1.285,
+    1.633
+   ],
+   "same best word": 0.911
+  }
+ },
+ "depths": {
+  "3": {
+   "erased": {
+    "distance": 23.272,
+    "damage": 0.31,
+    "interval": [
+     0.26,
+     0.367
+    ],
+    "same best word": 0.953
+   },
+   "random push": {
+    "distance": 23.272,
+    "damage": 20.108,
+    "interval": [
+     17.883,
+     22.18
+    ],
+    "same best word": 0.716
+   }
+  },
+  "9": {
+   "erased": {
+    "distance": 52.484,
+    "damage": 0.57,
+    "interval": [
+     0.52,
+     0.614
+    ],
+    "same best word": 0.943
+   },
+   "random push": {
+    "distance": 52.484,
+    "damage": 24.31,
+    "interval": [
+     22.022,
+     26.624
+    ],
+    "same best word": 0.692
+   }
+  },
+  "11": {
+   "erased": {
+    "distance": 101.511,
+    "damage": 0.243,
+    "interval": [
+     0.189,
+     0.315
+    ],
+    "same best word": 0.958
+   },
+   "random push": {
+    "distance": 101.511,
+    "damage": 33.58,
+    "interval": [
+     30.919,
+     36.288
+    ],
+    "same best word": 0.674
+   }
+  }
+ },
+ "one state": {
+  "text": "The library opens at nine",
+  "447": 31.991,
+  "share of 447": 0.17,
+  "64": -26.838,
+  "between -3 and 3": 654
+ },
+ "examples": [
+  {
+   "text": " a lemon and half a pound of fresh",
+   "unedited": " lemon",
+   "447 erased": " lemon",
+   "random push": " basil"
+  },
+  {
+   "text": " was late, so we decided to stop",
+   "unedited": " at",
+   "447 erased": " at",
+   "random push": " by"
+  },
+  {
+   "text": "30 tonight.\n\nWhen it opens",
+   "unedited": ",",
+   "447 erased": ",",
+   "random push": " at"
+  },
+  {
+   "text": " kept bees in her house in the late",
+   "unedited": " 1800",
+   "447 erased": " 1800",
+   "random push": " 90"
+  }
+ ]
+}
