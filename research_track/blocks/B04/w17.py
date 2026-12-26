@@ -195,25 +195,25 @@ def summary(result: dict) -> str:
     """Every number that the guide quotes, then the answers for one list."""
     copies, shown, clean = result["copies"], result["example"], result["job without a copy"]
     lines = [
-        f"{'':<33}{'word lists':^55}{'course pages':^20}",
+        f"{'':<29}{'word lists':^51}{'course pages':>25}",
         (
-            f"{'copy':<29}{'on':>4}{'misses by':>11}{'explained':>11}{'KL':>7}{'right':>21}"
-            f"{'explained':>13}{'KL':>7}"
+            f"{'copy':<29}{'misses by':>11}{'explained':>11}{'KL':>7}{'right':>22}"
+            f"{'on':>7}{'explained':>11}{'KL':>7}"
         ),
     ]
     for name, row in copies.items():
         lists, pages = row["lists"], row["pages"]
         active = f"{row['active features']:.0f}" if "active features" in row else ""
         lines.append(
-            f"{label(name):<29}{active:>4}{lists['distance']:>11.0f}"
+            f"{label(name):<29}{lists['distance']:>11.0f}"
             f"{percent(lists['explained']):>11}{lists['divergence']['mean']:>7.3f}"
-            f"{row['job']['right']:>5}, {spread(row['job']):<14}"
-            f"{percent(pages['explained']):>13}{pages['divergence']['mean']:>7.3f}"
+            f"{row['job']['right']:>5}, {spread(row['job']):<15}"
+            f"{active:>7}{percent(pages['explained']):>11}{pages['divergence']['mean']:>7.3f}"
         )
     lines += [
         (
-            f"{'GPT-2 with its own states':<29}{'':>4}{0:>11}{percent(1):>11}{0:>7.3f}"
-            f"{clean['right']:>5}, {spread(clean):<14}{percent(1):>13}{0:>7.3f}"
+            f"{'GPT-2 with its own states':<29}{0:>11}{percent(1):>11}{0:>7.3f}"
+            f"{clean['right']:>5}, {spread(clean):<15}{'':>7}{percent(1):>11}{0:>7.3f}"
         ),
         "on: features that fire per word. misses by: distance from the state, on average.",
         "explained: share of the variance. KL: change of the next-word probabilities.",

@@ -246,6 +246,11 @@ def test_guide_quotes_the_saved_result():
     near = result["chance"]["nearest neighbor in its own run"]
     kinds, shown = result["one word or many"], result["example"]
     cutoffs, activity = result["other cutoffs"], result["matched by activity"]
+    first = shown["some of them"][0]
+    common = {
+        key: sum(row[key] for row in ours["by rarity"][-2:])
+        for key in ("share of features", "share of firings")
+    }
 
     def pair(row, words):
         return words.format(percent(row["share of features"]), percent(row["share of firings"]))
@@ -277,6 +282,10 @@ def test_guide_quotes_the_saved_result():
         ),
         f"{shown['features that fire']} features of our 24,576-wide dictionary fire",
         f"{shown['of these with a twin']} of the {shown['features that fire']} features",
+        f"its cosine is only {first['cosine']:.2f}",
+        f"{first['match fires']:.1f} against {first['strength']:.1f}",
+        f"Only {percent(common['share of features'])} of the features fire on 300 words or more",
+        f"they make {percent(common['share of firings'])} of the firings",
         f"{percent(kinds['one word']['rare (10-99)'])} of those with over half",
         f"{percent(kinds['many words']['rare (10-99)'])} of the others",
         (

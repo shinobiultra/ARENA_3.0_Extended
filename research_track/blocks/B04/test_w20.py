@@ -193,6 +193,9 @@ def test_pieces_of_the_pages_stay_the_same():
 # The guide
 
 
+SEPARATE_RUN = "67% 83% 28%"  # from a run with FIRINGS = 10, which isn't in the saved result
+
+
 def guide() -> str:
     """The W20 section, without the first-round study below it."""
     parts = re.split(r"(?m)^##+ ", README)
@@ -271,7 +274,14 @@ def test_guide_quotes_the_saved_result():
     ]
     assert not [quote for quote in quotes if quote not in text]
     answers = text[text.index("```bash") :]
-    assert not [one for one in re.findall(r"\d+(?:\.\d+)?%", answers) if one not in printed]
+    known = printed + SEPARATE_RUN
+    assert not [one for one in re.findall(r"\d+(?:\.\d+)?%", answers) if one not in known]
+    # Count every appearance of the 186 words once, not every word
+    dots = result["one dot per word"]
+    rates, times = (torch.tensor(dots[key]) for key in ("word makes it fire", "appearances"))
+    order = rates.argsort()
+    middle = (times[order].cumsum(0) >= times.sum() / 2).nonzero()[0]
+    assert f"the median is {percent(rates[order][middle].item())}" in text
 
 
 def test_guide_shows_the_saved_examples():

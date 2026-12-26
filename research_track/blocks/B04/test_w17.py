@@ -296,6 +296,7 @@ def test_guide_example_matches_the_saved_result():
     assert f"*{' '.join(shown['list'][: w17.SHOWN + 1])}" in text
     rows = {
         "Should be": shown["list"][1 : w17.SHOWN + 1],
+        "GPT-2": shown["answers"]["GPT-2"],
         "Copy A": shown["answers"][w17.MOVED],
         "Copy B": shown["answers"]["6144"],
     }

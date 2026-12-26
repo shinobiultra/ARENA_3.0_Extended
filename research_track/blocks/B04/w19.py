@@ -806,6 +806,8 @@ def check_pick(function: Search, generator: torch.Generator) -> None:
     nearly = feature([5, 5, 5, 5.1], [0, 0, 0, 5])
     useless = feature([1, 0, 2, 0], [0, 2, 0, 1])
     upside_down = feature([0, 0, 0.1, 0], [1, 1.2, 1, 1.2])
+    one_loud = feature([100, 0, 0, 0], [0, 0, 0, 0])
+    constant = feature([1, 1, 1, 1], [0, 0, 0, 0])
     cases = [
         (
             [noisy, steady],
@@ -826,6 +828,17 @@ def check_pick(function: Search, generator: torch.Generator) -> None:
             ),
         ),
         ([useless, nearly], "If no feature separates the sentences, pick the clearest of all."),
+        (
+            [one_loud, nearly],
+            "If no feature separates the sentences, still divide the distance by the spread.",
+        ),
+        (
+            [steady, constant],
+            (
+                "A feature can have the same strength in all sentences of a kind. Then it has no "
+                "spread, and nothing is clearer."
+            ),
+        ),
     ]
     for columns, message in cases:
         codes = torch.stack([torch.zeros(len(labels)), *columns, useless], dim=1)

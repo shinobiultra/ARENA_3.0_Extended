@@ -87,6 +87,18 @@ def spread(having, lacking):
     return (having.var(0) + lacking.var(0)).sqrt() + 1e-6
 
 
+def loudest_if_none(found, having, lacking):
+    """Forgets the spread when no feature separates the sentences."""
+    gap = distance(having, lacking).abs()
+    return gap / spread(having, lacking) * found if found.any() else gap
+
+
+def no_spread_no_score(found, having, lacking):
+    """Gives 0 to a feature without any spread, though nothing could be clearer."""
+    clarity = distance(having, lacking).abs() / (having.var(0) + lacking.var(0)).sqrt()
+    return clarity.nan_to_num(0, posinf=0) * (found | ~found.any())
+
+
 def averages(codes, labels):
     having, lacking = codes[labels], codes[~labels]
     return distance(having, lacking).abs() > having.std(0) + lacking.std(0)
@@ -136,6 +148,8 @@ def changes_its_input(codes, labels):
             picks(lambda found, one, two: distance(one, two).abs() / spread(one, two) * found),
             "If no feature",
         ),
+        (picks(loudest_if_none), "still divide the distance"),
+        (picks(no_spread_no_score), "no spread"),
         (feature_by_feature, "too slow"),
         (changes_its_input, "changed its input"),
     ],
@@ -290,7 +304,9 @@ def test_guide_quotes_the_saved_result():
             f"For the plural alone it's {w19.percent(plural['new topic'])} against "
             f"{w19.percent(plural['state'])}"
         ),
+        f"What we pick there gets {w19.percent(example['from each topic']['animals'])} on average",
         f"gets {w19.percent(example['on the other topics']['feature'])}, because",
+        f"only {mean(other['768 of the 24,576']['same'])} on the same topic, too",
         f"the probe on the state gets {w19.percent(example['on the other topics']['state'])}.",
         *(
             f"| {label} | {w19.show(row['same'])} | {bold}{w19.show(row['new'])}{bold} |"
