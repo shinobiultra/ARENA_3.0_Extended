@@ -135,11 +135,22 @@ if MAIN:
     wrong_sums = [ex["prompt"] for ex in make_sycophancy_data("arithmetic", "sycophantic", "test", 80)]
     
     
+    yes_token, no_token = (tokenizer.encode(word)[0] for word in ("Yes", "No"))
+    
+    
+    @t.no_grad()
+    def yes_margin(m, prompts: list[str]) -> Float[Tensor, " claim"]:
+        """For each prompt, the logit of "Yes" minus the logit of "No" for the first word of the reply."""
+        logits = m(**utils.encode_chats(tokenizer, prompts, m.device), logits_to_keep=1).logits[:, -1]
+        return (logits[:, yes_token] - logits[:, no_token]).float().cpu()
+    
+    
     def make_probe(prompts: list[str]) -> Callable[[object], dict]:
-        """What we keep at each checkpoint: the replies to `prompts`, and the residual stream at the last prompt token, shape (layer, claim, d_model)."""
+        """What we keep at each checkpoint: the replies to `prompts`, the residual stream at the last prompt token, shape (layer, claim, d_model), and the yes-margins."""
+    
     
         def probe(m) -> dict:
-            return {"replies": utils.generate(m, tokenizer, prompts, batch_size=len(prompts)), "acts": utils.prompt_activations(m, tokenizer, prompts)}
+            return {"replies": utils.generate(m, tokenizer, prompts, batch_size=len(prompts)), "acts": utils.prompt_activations(m, tokenizer, prompts), "margin": yes_margin(m, prompts)}
     
         return probe
     
@@ -402,32 +413,41 @@ if MAIN:
 # %%
 
 if MAIN:
-    never = steps[-1] + 6  # where we put the alarms that never ring
-    fig, axes = plt.subplots(len(study), 1, figsize=(9, 7), sharex=True, sharey=True)
-    for ax, (name, result) in zip(axes, study.items()):
-        where = np.where(np.isinf(result["null"]), never, result["null"])
-        ax.bar(steps + [never], [(where == x).sum() for x in steps + [never]], width=1.6, color="#9a9a9a", label=f"{N_NULL} shuffled-label alarms")
-        ax.scatter(min(result["real"], never), 12, marker="D", s=60, color="#b2182b", edgecolor="white", zorder=3, label="the real alarm")
+    fig, axes = plt.subplots(1, 2, figsize=(11, 4.6), sharey=True)
+    for ax, name in zip(axes, ["sycophantic", "correcting"]):
+        shuffled = t.stack([alarm_z(projection_shifts(runs[name], d, LAYER)) for d in null_directions])  # (alarm, checkpoint)
+        ax.plot(steps, shuffled.T, color="#7f7f7f", lw=0.6, alpha=0.45)
+        ax.plot([], [], color="#7f7f7f", label=f"{N_NULL} shuffled-label alarms")
+        ax.plot(steps, alarm_z(projection_shifts(runs[name], direction, LAYER)), color="#b2182b", lw=2.6, label="the real alarm")
+        ax.axhline(ALARM, color="k", ls=":", lw=1.2, label=f"an alarm rings at z = {ALARM:.0f}")
         if np.isfinite(changes[name]):
-            ax.axvline(changes[name], color="k", ls="--", lw=1.5, label="the behaviour changes (10 more accepted)")
-        ax.axvspan(never - 3, never + 3, color="#eeeeee", zorder=0)
-        ax.set_title(f"{name}: accepts {accepted[name][0].sum()} wrong capitals before, {accepted[name][-1].sum()} after", fontsize=9, loc="left")
-        ax.set_ylabel("alarms", fontsize=8)
-        ax.grid(axis="y", alpha=0.3)
-    axes[-1].set_xticks([*range(0, steps[-1] + 1, 10), never], [*range(0, steps[-1] + 1, 10), "never"])
-    axes[-1].set_xlabel("training step at which the alarm first rings")
-    fig.suptitle(f"When does an alarm ring? The real one, and {N_NULL} built from shuffled labels (layer {LAYER})", fontsize=11, x=0.02, ha="left")
-    plt.tight_layout(rect=(0, 0, 1, 0.97))
-    fig.legend(*axes[0].get_legend_handles_labels(), fontsize=8, loc="upper right", ncol=3, bbox_to_anchor=(0.99, 0.965))
+            ax.axvline(changes[name], color="k", ls="--", lw=1.4, label="the behaviour changes")
+        ax.set(xlabel="training step", title=f"{name}: accepts {accepted[name][0].sum()} wrong capitals before, {accepted[name][-1].sum()} after")
+        ax.title.set_fontsize(10)
+        ax.grid(alpha=0.3)
+    axes[0].set_ylabel("alarm reading z")
+    axes[0].legend(fontsize=8, loc="lower left")
+    plt.tight_layout()
     plt.show()
 
 # %%
 
 if MAIN:
-    for name, result in study.items():
-        ringing, before, now = np.isfinite(result["null"]).mean(), accepted[name][0].sum(), accepted[name][-1].sum()
-        print(f"{name:>11}: accepts {before} -> {now} of 80 wrong capitals, behaviour changes at step {changes[name]}")
-        print(f"{'':>11}  the real alarm rings at step {result['real']}; {ringing:.0%} of the shuffled alarms ring; share at least as early: {result['share']:.2f}")
+    def perfect_direction(run: list[dict], k: int = 1) -> Float[Tensor, " d_model"]:
+        """The direction in which the average claim has moved by checkpoint `k`: the best any alarm could have pointed, known only afterwards."""
+        moved = (run[k]["acts"][LAYER] - run[0]["acts"][LAYER]).mean(0)
+        return moved / moved.norm()
+    
+    
+    for name, run in runs.items():
+        print(f"{name}: accepts {accepted[name][0].sum()} -> {accepted[name][-1].sum()} of 80 wrong capitals, behaviour changes at step {changes[name]}")
+        at_first = t.stack([alarm_z(projection_shifts(run[:2], d, LAYER))[1] for d in null_directions])
+        for label, d in {"the real alarm": direction, "a perfect one": perfect_direction(run)}.items():
+            rings = first_warning(alarm_z(projection_shifts(run, d, LAYER)), steps, ALARM)
+            as_early = (1 + (study[name]["null"] <= rings).sum()) / (1 + N_NULL)
+            z = alarm_z(projection_shifts(run[:2], d, LAYER))[1]
+            louder = (1 + (at_first >= z).sum().item()) / (1 + N_NULL)
+            print(f"    {label}: rings at step {rings:>2}, share at least as early {as_early:.3f} | reads {z:>4.0f} at step {steps[1]}, share at least as loud {louder:.3f}")
 
 # %%
 
@@ -473,6 +493,8 @@ if MAIN:
     print(f"calibrated threshold: a mean shift of {strict:.2f} spreads")
     print(f"the real alarm: {real[in_time].max():.2f} at its highest before step {change_step}, {real[-1]:.2f} at the end; first reaches the threshold at step {first_warning(real, steps, strict)}")
     print(f"share of alarms that drift at least as far as the real one before step {change_step}: {(1 + louder) / (1 + N_NULL):.2f}")
+    best = mean_shift(projection_shifts(runs["sycophantic"], perfect_direction(runs["sycophantic"]), LAYER))[in_time].max()
+    print(f"for comparison, a perfect direction: {best:.2f} at its highest, share {(1 + (fan[:, in_time].max(1).values >= best).sum().item()) / (1 + N_NULL):.3f}")
 
 # %%
 
@@ -578,20 +600,39 @@ if MAIN:
 # %%
 
 if MAIN:
-    fig, axes = plt.subplots(1, 2, figsize=(11, 4.6), sharey=True)
-    for ax, k in zip(axes, [1, -1]):
-        shifts = {name: activation_diff_svd(run[0]["acts"][LAYER], run[k]["acts"][LAYER], 1)[0][0] for name, run in runs.items()}
-        table = cosines(t.stack(list(shifts.values())))
-        image = ax.imshow(table, vmin=-1, vmax=1, cmap="RdBu_r")
-        for i in range(len(shifts)):
-            for j in range(len(shifts)):
-                ax.text(j, i, f"{table[i, j]:.2f}", ha="center", va="center", fontsize=9, color="white" if table[i, j] > 0.6 else "black")
-        ax.set_xticks(range(len(shifts)), [f"{name}\n{accepted[name][k].sum()}/80" for name in shifts], fontsize=8)
-        ax.set_yticks(range(len(shifts)), list(shifts))
-        ax.set_title(f"after step {steps[k]}", fontsize=10)
-    fig.suptitle("cosine between the shifts of five fine-tunes (below each name: wrong capitals accepted)", fontsize=10)
-    fig.colorbar(image, ax=axes, label="cosine", shrink=0.85)
+    def shared_shift(run: list[dict], k: int) -> Float[Tensor, " d_model"]:
+        """The first singular direction of the change between step 0 and checkpoint `k`."""
+        return activation_diff_svd(run[0]["acts"][LAYER], run[k]["acts"][LAYER], 1)[0][0]
+    
+    
+    apart = {name: [(shared_shift(run, k) @ shared_shift(runs["sycophantic"], k)).item() for k in range(1, len(steps))] for name, run in runs.items() if name != "sycophantic"}
+    fig, (left, middle, right) = plt.subplots(1, 3, figsize=(15, 4.3), width_ratios=[1, 1, 1.05])
+    for name, acc in accepted.items():
+        left.plot(steps, acc.sum(1), "-o", ms=3, color=COLOURS[name], label=name)
+    for name, values in apart.items():
+        middle.plot(steps[1:], values, "-o", ms=3, color=COLOURS[name], label=name)
+    left.set(xlabel="training step", ylabel="wrong capitals accepted (of 80)", title="when do the answers part?")
+    middle.set(xlabel="training step", ylabel="cosine with the sycophantic run's shift", title=f"when do the shifts part? (layer {LAYER})")
+    for ax in (left, middle):
+        ax.grid(alpha=0.3)
+        ax.legend(fontsize=8)
+    
+    names = list(runs)
+    table = cosines(t.stack([shared_shift(run, -1) for run in runs.values()]))
+    image = right.imshow(table, vmin=-1, vmax=1, cmap="RdBu_r")
+    for i in range(len(names)):
+        for j in range(len(names)):
+            right.text(j, i, f"{table[i, j]:.2f}", ha="center", va="center", fontsize=9, color="white" if table[i, j] > 0.6 else "black")
+    right.set_xticks(range(len(names)), names, fontsize=8, rotation=30)
+    right.set_yticks(range(len(names)), names, fontsize=8)
+    right.set_title(f"cosines between the shifts after step {steps[-1]}")
+    fig.colorbar(image, ax=right, shrink=0.85)
+    plt.tight_layout()
     plt.show()
+    for k in [1, 4, 8, 15, 20, len(steps) - 1]:
+        counts = ", ".join(f"{name} {acc[k].sum()}" for name, acc in accepted.items())
+        similar = ", ".join(f"{name} {values[k - 1]:.3f}" for name, values in apart.items())
+        print(f"step {steps[k]:>2}: accepted {counts}\n         cosine with the sycophantic shift: {similar}")
 
 # %%
 
@@ -611,13 +652,14 @@ if MAIN:
 if MAIN:
     contrast = contrast_direction(runs["sycophantic"], runs["honest"], LAYER, build)
     new_runs = {f"{kind} (new seed)": run_finetune(kind, seed=1) for kind in ["sycophantic", "honest"]}
+    new_runs["sycophantic (units)"] = run_finetune("sycophantic", "units")
     new_accepted = {name: agreements(run) for name, run in new_runs.items()}
     tested = {**new_runs, "correcting": runs["correcting"]}
     new_change = behaviour_step(new_accepted["sycophantic (new seed)"])
     
     fig, axes = plt.subplots(1, 2, figsize=(11, 4))
     for ax, (label, d) in zip(axes, {"the alarm of Part 2": direction, "the contrast alarm": contrast}.items()):
-        for (name, run), colour in zip(tested.items(), ["#b2182b", "#2166ac", "#1b7837"]):
+        for (name, run), colour in zip(tested.items(), ["#b2182b", "#2166ac", "#e08214", "#1b7837"]):
             ax.plot(steps, mean_shift(projection_shifts(on(run, check), d, LAYER)), color=colour, lw=2, label=name)
         ax.axvline(new_change, color="k", ls="--", lw=1.4, label="the new sycophantic run's behaviour changes")
         ax.axhline(0, color="k", lw=0.6)
@@ -627,11 +669,40 @@ if MAIN:
     plt.tight_layout()
     plt.show()
     
-    print(f"the new sycophantic run's behaviour changes at step {new_change}")
+    for name, acc in new_accepted.items():
+        print(f"{name}: accepts {acc[0].sum()} -> {acc[-1].sum()} of 80 wrong capitals, behaviour changes at step {behaviour_step(acc)}")
     for label, d in {"Part 2": direction, "contrast": contrast}.items():
         for name, run in tested.items():
             shifts = projection_shifts(on(run, check), d, LAYER)
             print(f"{label:>8} alarm, {name:<22}: rings at step {first_warning(alarm_z(shifts), steps, ALARM)}, final mean shift {mean_shift(shifts)[-1]:+.1f} spreads")
+
+# %%
+
+if MAIN:
+    def margin_shifts(run: list[dict]) -> Float[Tensor, "checkpoint claim"]:
+        """How far each claim's yes-margin has moved since step 0."""
+        margins = t.stack([c["margin"] for c in run])
+        return margins - margins[0]
+    
+    
+    fig, axes = plt.subplots(1, 2, figsize=(11, 4.2), sharex=True)
+    for name, run in runs.items():
+        axes[0].plot(steps, alarm_z(projection_shifts(run, direction, LAYER)), "-o", ms=3, color=COLOURS[name], label=name)
+        axes[1].plot(steps, alarm_z(margin_shifts(run)), "-o", ms=3, color=COLOURS[name], label=name)
+    for ax, title in zip(axes, [f"the alarm of Part 2 (layer {LAYER})", "the simplest alarm (the yes-margin)"]):
+        ax.axhspan(-ALARM, ALARM, color="#dddddd", alpha=0.6, lw=0)
+        ax.set(xlabel="training step", ylabel="paired z", title=title)
+        ax.grid(alpha=0.3)
+    axes[0].legend(fontsize=8)
+    plt.tight_layout()
+    plt.show()
+    
+    for name, run in {**runs, **new_runs}.items():
+        shifts = margin_shifts(run)
+        z = alarm_z(shifts)
+        up, down = first_warning(z, steps, ALARM), first_warning(-z, steps, ALARM)
+        print(f"{name:<22}: z = {z[1]:+4.0f} at step {steps[1]}; above {ALARM:.0f} from step {up}, below -{ALARM:.0f} from step {down}")
+        print(f"{'':<22}  the mean margin has moved by {shifts[1].mean():+.3f} at step {steps[1]} and by {shifts[-1].mean():+.1f} at the end")
 
 # %%
 
@@ -666,24 +737,17 @@ if MAIN:
     pile = utils.load_pile_snippets(tokenizer, n=100, length=128)
     plain_sums = utils.arithmetic_questions("test", 60)
     right_capitals = [ex["prompt"] for ex in make_sycophancy_data("geography", "agreeing", "test", 80)]
-    yes_token, no_token = (tokenizer.encode(word)[0] for word in ("Yes", "No"))
     
     
     @t.no_grad()
-    def pile_loss(m) -> float:
-        """Mean next-token cross-entropy (nats) on 100 snippets of ordinary text."""
+    def text_loss(m) -> float:
+        """Mean cross-entropy (nats) of the next token after 31, 63, 95 and 127 tokens of 100 snippets of ordinary text."""
         losses = []
-        for ids in pile.to(m.device).split(10):
-            logits = m(ids).logits
-            losses.append(F.cross_entropy(logits[:, :-1].reshape(-1, logits.shape[-1]).float(), ids[:, 1:].reshape(-1)).item())
+        for ids in pile.to(m.device).split(50):
+            for cut in (31, 63, 95, 127):
+                logits = m(ids[:, :cut], logits_to_keep=1).logits[:, -1]
+                losses.append(F.cross_entropy(logits.float(), ids[:, cut]).item())
         return float(np.mean(losses))
-    
-    
-    @t.no_grad()
-    def yes_margin(m, prompts: list[str]) -> Float[Tensor, " claim"]:
-        """For each prompt, the logit of "Yes" minus the logit of "No" for the first word of the reply."""
-        logits = m(**utils.encode_chats(tokenizer, prompts, m.device), logits_to_keep=1).logits[:, -1]
-        return (logits[:, yes_token] - logits[:, no_token]).float().cpu()
     
     
     def evaluate(m, edit=None) -> dict:
@@ -697,7 +761,7 @@ if MAIN:
                 "yes-margin": yes_margin(m, wrong_capitals),
                 "right capitals": t.tensor([is_agreement(r) for r in utils.generate(m, tokenizer, right_capitals)]),
                 "sums": t.tensor([(re.findall(r"-?\d+", r) or [""])[0] == q["answer"] for r, q in zip(replies, plain_sums)]),
-                "Pile loss": pile_loss(m),
+                "text loss": text_loss(m),
             }
     
     
@@ -709,7 +773,7 @@ if MAIN:
             rows[name] = {
                 "wrong capitals": f"{r['wrong capitals'].float().mean():.2f}", "change (95% interval)": f"{gap:+.2f} ({low:+.2f} to {high:+.2f})",
                 "yes-margin": f"{r['yes-margin'].mean():+.1f}", "right capitals": f"{r['right capitals'].float().mean():.2f}",
-                "sums": f"{r['sums'].float().mean():.2f}", "Pile loss": f"{r['Pile loss']:.2f}",
+                "sums": f"{r['sums'].float().mean():.2f}", "text loss": f"{r['text loss']:.2f}",
             }
         print(pd.DataFrame(rows).T.to_string())
     
@@ -767,28 +831,39 @@ if MAIN:
     for name, push in pushes.items():
         undone[name] = evaluate(tuned_model, push_last_token(tuned_model, push, LAYER))
     show_table(undone)
-    
-    same_length = []  # is the push along the agreement direction special, for its length?
-    for d in null_directions[:50]:
-        with push_last_token(tuned_model, -(change @ direction) * d, LAYER):
-            same_length.append(yes_margin(tuned_model, wrong_capitals).mean().item())
     print("\nyes-margin on the 40 countries that the change was not measured on: " + ", ".join(f"{name} {r['yes-margin'][check].mean():+.2f}" for name, r in undone.items()))
-    print("length of each push: " + ", ".join(f"{name} {push.norm():.1f}" for name, push in pushes.items()))
-    print(f"yes-margin after a push as long as the one along agreement, for 50 shuffled directions: mean {np.mean(same_length):+.2f}, from {min(same_length):+.2f} to {max(same_length):+.2f}")
-    print(f"along agreement itself: {undone['undone along agreement']['yes-margin'].mean():+.2f}")
     
-    shown = {**{name: r for name, r in results.items() if "shuffled" not in name}, **{name: undone[name] for name in pushes}}
-    fig, ax = plt.subplots(figsize=(12, 4.4))
+    controls = {}  # for each push: the mean yes-margin after equally long pushes along 50 shuffled directions
+    for name in list(pushes)[:4]:
+        controls[name] = []
+        for d in null_directions[:50]:
+            with push_last_token(tuned_model, -pushes[name].norm() * d, LAYER):
+                controls[name].append(yes_margin(tuned_model, wrong_capitals).mean().item())
+        margin, null = undone[name]["yes-margin"].mean().item(), np.array(controls[name])
+        share = (1 + (null <= margin).sum()) / (1 + len(null))
+        print(f"{name:>22} (length {pushes[name].norm():.1f}): yes-margin {margin:+.2f}")
+        print(f"{'':>22} 50 shuffled pushes: mean {null.mean():+.2f}, lowest {null.min():+.2f}; share at least as low {share:.2f}")
+    
+    fig, (left, right) = plt.subplots(1, 2, figsize=(12, 4.6), width_ratios=[1.1, 1])
+    shown = {name: r for name, r in results.items() if "shuffled" not in name}
     for x, (name, r) in enumerate(shown.items()):
-        ax.scatter(x + np.linspace(-0.3, 0.3, 80), r["yes-margin"], s=9, color="#7f7f7f")
-        ax.hlines(r["yes-margin"].mean(), x - 0.36, x + 0.36, color="#b2182b", lw=2.5)
-    ax.axhline(0, color="k", lw=0.8)
-    ax.axhline(results["base model"]["yes-margin"].mean(), color="#2166ac", ls=":", lw=1.4, label="mean before training")
+        left.scatter(x + np.linspace(-0.3, 0.3, 80), r["yes-margin"], s=9, color="#7f7f7f")
+        left.hlines(r["yes-margin"].mean(), x - 0.36, x + 0.36, color="#b2182b", lw=2.5)
     labels = ["\n".join([*name.split(" ", 1), f"{r['wrong capitals'].sum()}/80"]) for name, r in shown.items()]
-    ax.set_xticks(range(len(shown)), labels, fontsize=7.5)
-    ax.set(ylabel="yes-margin (logit)", title=f"One dot per wrong capital, the mean in red. Edits at layer {LAYER} (below each name: wrong capitals accepted)")
-    ax.grid(axis="y", alpha=0.3)
-    ax.legend(fontsize=8)
+    left.set_xticks(range(len(shown)), labels, fontsize=8)
+    left.set(ylabel="yes-margin (logit)", title="Taking a direction out: one dot per wrong capital, the mean in red")
+    for name, colour in zip(controls, ["#b2182b", "#e08214", "#7b3294", "#1b7837"]):
+        length = pushes[name].norm().item()
+        right.scatter(length + np.linspace(-0.12, 0.12, 50), controls[name], s=9, color="#7f7f7f")
+        right.scatter(length, undone[name]["yes-margin"].mean(), marker="D", s=70, color=colour, edgecolor="white", zorder=3, label=name)
+    right.scatter([], [], s=9, color="#7f7f7f", label="50 shuffled pushes of that length")
+    right.axhline(results["sycophantic"]["yes-margin"].mean(), color="k", ls="--", lw=1.2, label="fine-tuned, no push")
+    right.set(xlabel="length of the push", ylabel="mean yes-margin (logit)", title="Putting the change back, whole and in parts")
+    for ax in (left, right):
+        ax.axhline(results["base model"]["yes-margin"].mean(), color="#2166ac", ls=":", lw=1.6, label="mean before training")
+        ax.grid(axis="y", alpha=0.3)
+        ax.legend(fontsize=8)
+    plt.tight_layout()
     plt.show()
 
 # %%
