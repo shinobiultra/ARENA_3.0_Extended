@@ -533,3 +533,95 @@ def test_served_token_loss_rejects_the_ordinary_loss():
     tests, solutions = _real_moe_parts()
     with pytest.raises(AssertionError):
         tests.test_served_token_loss_skips_dropped_tokens(lambda logits, sequences, kept: solutions.next_token_loss(logits, sequences))
+
+
+@pytest.mark.parametrize("forgotten", ["capacity_factor", "ablate_experts", "token_mask"])
+def test_block_rejects_a_forgotten_argument(forgotten):
+    tests, solutions = _real_moe_parts()
+
+    class Forgets(solutions.MoETransformerBlock):
+        def forward(self, hidden, **kwargs):
+            kwargs.pop(forgotten, None)
+            return super().forward(hidden, **kwargs)
+
+    with pytest.raises(AssertionError):
+        tests.test_moe_transformer_block_shapes(Forgets)
+
+
+def test_capacity_rejects_the_largest_rows_quota_for_every_row():
+    import dataclasses
+    import math
+
+    tests, solutions = _real_moe_parts()
+
+    def shared_quota(indices, affinities, n_experts, capacity_factor, token_mask=None):
+        if indices.ndim == 2 or token_mask is None or capacity_factor in (None, math.inf):
+            return solutions.compute_capacity_state(indices, affinities, n_experts, capacity_factor, token_mask)
+        quota = math.ceil(capacity_factor * int(token_mask.sum(1).max()) * indices.shape[-1] / n_experts)
+        unlimited = solutions.compute_capacity_state(indices, affinities, n_experts, math.inf, token_mask)
+        keep = unlimited.keep_mask & (unlimited.slot_indices < quota)
+        return dataclasses.replace(unlimited, capacity=quota, keep_mask=keep)
+
+    with pytest.raises(AssertionError, match="own active tokens"):
+        tests.test_capacity_is_prefix_and_batch_invariant(shared_quota)
+
+
+def test_sparse_moe_rejects_none_as_unlimited():
+    import math
+
+    tests, solutions = _real_moe_parts()
+
+    class NoneIsUnlimited(solutions.SparseMoE):
+        def forward(self, hidden, *, capacity_factor=None, **kwargs):
+            return super().forward(hidden, capacity_factor=math.inf if capacity_factor is None else capacity_factor, **kwargs)
+
+    with pytest.raises(AssertionError, match="config.capacity_factor"):
+        tests.test_capacity_drop_accounting_is_visible(NoneIsUnlimited)
+
+
+def test_probe_features_reject_hiding_every_operation():
+    import math
+
+    import torch
+
+    tests, solutions = _real_moe_parts()
+
+    def hides_all(model, sequences):
+        inputs = sequences[:, :-1]
+        mask = inputs.ge(solutions.REGIME_TOKEN_OFFSET) & inputs.lt(solutions.DATA_TOKEN_OFFSET)
+        with torch.inference_mode():
+            hidden = inputs.masked_fill(mask, solutions.BOS_TOKEN)
+            router = model(hidden, capacity_factor=math.inf, moe_token_mask=mask).moe_outputs[-1].router
+        return router.probabilities[mask], inputs[mask] - solutions.REGIME_TOKEN_OFFSET
+
+    with pytest.raises(AssertionError, match="only the current operation"):
+        tests.test_delexicalized_router_probe_hides_current_operation_token(hides_all)
+
+
+def test_ablate_experts_rejects_a_hook_that_survives_an_error():
+    from contextlib import contextmanager
+
+    tests, solutions = _real_moe_parts()
+    kept = []  # keep the inner manager alive, or garbage collection would run its cleanup
+
+    @contextmanager
+    def no_finally(model, layer, experts):
+        manager = solutions.ablate_experts(model, layer, experts)
+        manager.__enter__()
+        kept.append(manager)
+        yield model
+        manager.__exit__(None, None, None)
+
+    with pytest.raises(AssertionError, match="after an error"):
+        tests.test_ablate_experts(no_finally, solutions.router_choices)
+
+
+def test_paired_effects_accept_any_error_text():
+    tests, solutions = _real_moe_parts()
+
+    def reworded(values):
+        if len(values) != 4:
+            raise ValueError("four conditions, please")
+        return solutions.paired_factorial_effects(values)
+
+    tests.test_paired_factorial_effects_are_signed_with_minus_without(reworded)

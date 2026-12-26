@@ -65,9 +65,9 @@ def test_capacity_ledger_exact(compute_capacity_state: Callable | None = None):
     gates = t.tensor([[0.9, 0.1], [0.8, 0.2], [0.7, 0.3], [0.6, 0.4]])
     ledger = compute_capacity_state(indices, gates, n_experts=3, capacity_factor=0.75)
     assert ledger.capacity == 2, "capacity = ceil(factor * tokens * top_k / experts) = ceil(2)."
-    assert ledger.requested_counts.tolist() == [3, 3, 2]
-    assert ledger.kept_counts.tolist() == [2, 2, 2]
-    assert ledger.dropped_count == 2
+    assert ledger.requested_counts.tolist() == [3, 3, 2], "requested_counts: how many assignments chose each expert."
+    assert ledger.kept_counts.tolist() == [2, 2, 2], "kept_counts: how many of them got a slot (at most 2 each here)."
+    assert ledger.dropped_count == 2, "dropped_count = requested - kept = 8 - 6."
     assert ledger.slot_indices.tolist() == [[0, 0], [1, 0], [-1, 1], [1, -1]], (
         "Causal overflow must retain eligible assignments left-to-right and mark drops with slot -1."
     )
@@ -82,21 +82,21 @@ def test_capacity_is_left_to_right_and_handles_partial_masked_and_empty_batches(
     indices = t.tensor([[0], [0], [0], [1], [1], [2]])
     affinities = t.tensor([[0.10], [0.95], [0.60], [0.40], [0.30], [0.20]])
     ledger = compute_capacity_state(indices, affinities, 3, capacity_factor=1.0)
-    assert ledger.capacity == 2
-    assert ledger.requested_counts.tolist() == [3, 2, 1]
-    assert ledger.kept_counts.tolist() == [2, 2, 1]
+    assert ledger.capacity == 2, "capacity = ceil(1.0 * 6 tokens / 3 experts)."
+    assert ledger.requested_counts.tolist() == [3, 2, 1], "requested_counts: how many assignments chose each expert."
+    assert ledger.kept_counts.tolist() == [2, 2, 1], "Expert 0 has room for 2 of its 3 tokens."
     assert ledger.keep_mask[:, 0].tolist() == [True, True, False, True, True, True], (
         "Future high-affinity tokens must not displace earlier decoder assignments."
     )
     reversed_affinity = compute_capacity_state(indices, affinities.flip(0), 3, capacity_factor=1.0)
-    assert t.equal(reversed_affinity.keep_mask, ledger.keep_mask)
+    assert t.equal(reversed_affinity.keep_mask, ledger.keep_mask), "Affinities must not decide who gets a slot."
 
     mask = t.tensor([True, False, True, True, False, True])
     masked = compute_capacity_state(indices, affinities, 3, capacity_factor=1.0, token_mask=mask)
-    assert masked.capacity == 2
-    assert masked.requested_counts.tolist() == [2, 1, 1]
-    assert masked.kept_counts.tolist() == [2, 1, 1]
-    assert not bool(masked.keep_mask[~mask].any())
+    assert masked.capacity == 2, "Only the 4 active tokens count towards the quota: ceil(1.0 * 4 / 3) = 2."
+    assert masked.requested_counts.tolist() == [2, 1, 1], "Masked tokens request nothing."
+    assert masked.kept_counts.tolist() == [2, 1, 1], "Every active token fits here."
+    assert not bool(masked.keep_mask[~mask].any()), "A masked token never gets a slot."
 
     empty = compute_capacity_state(
         indices,
@@ -105,10 +105,10 @@ def test_capacity_is_left_to_right_and_handles_partial_masked_and_empty_batches(
         capacity_factor=1.0,
         token_mask=t.zeros(6, dtype=t.bool),
     )
-    assert empty.capacity == 0
-    assert empty.requested_counts.tolist() == [0, 0, 0]
-    assert empty.dropped_count == 0 and empty.dropped_fraction == 0.0
-    assert empty.slot_indices.eq(-1).all()
+    assert empty.capacity == 0, "With no active tokens, no slots are needed."
+    assert empty.requested_counts.tolist() == [0, 0, 0], "Masked tokens request nothing."
+    assert empty.dropped_count == 0 and empty.dropped_fraction == 0.0, "Nothing requested means nothing dropped: 0.0, not NaN."
+    assert empty.slot_indices.eq(-1).all(), "Masked tokens get slot -1."
     print("All tests in `test_capacity_is_left_to_right_and_handles_partial_masked_and_empty_batches` passed!")
 
 
@@ -123,16 +123,27 @@ def test_capacity_is_prefix_and_batch_invariant(
     affinities = t.linspace(0.1, 0.9, 6)[:, None]
     first_ledger = compute_capacity_state(first, affinities, 3, 1.0)
     second_ledger = compute_capacity_state(second, affinities.flip(0), 3, 1.0)
-    assert t.equal(first_ledger.keep_mask[:3], second_ledger.keep_mask[:3])
-    assert t.equal(first_ledger.slot_indices[:3], second_ledger.slot_indices[:3])
+    later = "The two sequences start alike, so their first three tokens must be treated alike, whatever comes later."
+    assert t.equal(first_ledger.keep_mask[:3], second_ledger.keep_mask[:3]), later
+    assert t.equal(first_ledger.slot_indices[:3], second_ledger.slot_indices[:3]), later
 
     batched_indices = t.stack([first, second])
     batched_affinities = t.stack([affinities, affinities.flip(0)])
     batched = compute_capacity_state(batched_indices, batched_affinities, 3, 1.0)
-    assert t.equal(batched.keep_mask[0], first_ledger.keep_mask)
-    assert t.equal(batched.slot_indices[0], first_ledger.slot_indices)
-    assert t.equal(batched.keep_mask[1], second_ledger.keep_mask)
-    assert t.equal(batched.slot_indices[1], second_ledger.slot_indices)
+    alone = "Every row has its own slots: a row in a batch gets what it would get alone."
+    assert t.equal(batched.keep_mask[0], first_ledger.keep_mask), alone
+    assert t.equal(batched.slot_indices[0], first_ledger.slot_indices), alone
+    assert t.equal(batched.keep_mask[1], second_ledger.keep_mask), alone
+    assert t.equal(batched.slot_indices[1], second_ledger.slot_indices), alone
+    # Six active tokens in row 0 and three in row 1, all for expert 0: quotas of 2 and 1.
+    uneven = compute_capacity_state(
+        t.zeros(2, 6, 1, dtype=t.long), t.ones(2, 6, 1), 3, 1.0,
+        token_mask=t.tensor([[True] * 6, [True] * 3 + [False] * 3]),
+    )
+    assert uneven.keep_mask[..., 0].sum(1).tolist() == [2, 1], (
+        "Each row's quota comes from its own active tokens: ceil(6 / 3) = 2 and ceil(3 / 3) = 1, not the largest for all."
+    )
+    assert uneven.capacity == 2, "capacity is the largest quota over the rows."
     print("All tests in `test_capacity_is_prefix_and_batch_invariant` passed!")
 
 
@@ -290,7 +301,7 @@ def test_paired_factorial_effects_are_signed_with_minus_without(
         "z_main_effect": 3.0,
         "aux_z_interaction": 2.0,
     }
-    with pytest.raises(ValueError, match="exactly"):
+    with pytest.raises(ValueError):
         paired_factorial_effects({"aux+z": 1.0})
     print("All tests in `test_paired_factorial_effects_are_signed_with_minus_without` passed!")
 
@@ -364,6 +375,13 @@ def test_capacity_drop_accounting_is_visible(SparseMoE: type | None = None):
     assert output.capacity.dropped_count == 8
     assert int(output.combined_weight.eq(0).sum()) == 8, (
         "Dropped tokens must be observable; silently rerouting them would change Switch-style capacity semantics."
+    )
+    config = solutions.MoEConfig(
+        d_model=8, n_heads=2, n_experts=3, d_expert=12, router_bias_init=20, capacity_factor=0.5
+    )
+    output = SparseMoE(config).eval()(hidden)
+    assert output.capacity.kept_counts[0] == 2, (
+        "Without a capacity_factor argument, use config.capacity_factor (here 0.5, so one slot per sequence); None isn't unlimited here."
     )
     print("All tests in `test_capacity_drop_accounting_is_visible` passed!")
 
@@ -515,6 +533,13 @@ def test_moe_transformer_block_shapes(MoETransformerBlock: type | None = None):
     t.testing.assert_close(output, hidden + attention_output + moe.output, msg=(
         "Both sublayers write to the residual stream: the block returns hidden + attention output + MoE output."
     ))
+    # Every argument has to reach the MoE. Without this, an ablation could silently remove nothing.
+    middle = hidden + attention_output
+    for setting in ({"token_mask": mask}, {"capacity_factor": 0.5}, {"ablate_experts": (0, 2)}):
+        with t.no_grad():
+            output, _ = block(hidden, **setting)
+            expected = middle + block.moe(block.moe_norm(middle), **setting).output
+        t.testing.assert_close(output, expected, msg=f"The block has to pass `{next(iter(setting))}` on to the MoE.")
     print("All tests in `test_moe_transformer_block_shapes` passed!")
 
 
@@ -872,9 +897,16 @@ def test_delexicalized_router_probe_hides_current_operation_token(
         t.testing.assert_close(features[event], swapped_features[event], rtol=1e-6, atol=1e-7, msg=(
             f"Event {event} (row {row}, position {position}) leaks its own operation token into its feature."
         ))
-    assert not t.allclose(features[1], features[events_per_row + 1], atol=1e-6), (
-        "Hide only the current operation: earlier operations are the context the probe is allowed to read."
-    )
+    # Hide the current operation and nothing else: earlier operations are context the probe may read.
+    for event, (row, position) in enumerate(zip(rows.tolist(), positions.tolist())):
+        hidden_once = inputs[row : row + 1].clone()
+        hidden_once[0, position] = solutions.BOS_TOKEN
+        with t.inference_mode():
+            router = model(hidden_once, capacity_factor=math.inf).moe_outputs[-1].router
+        t.testing.assert_close(features[event], router.probabilities[0, position], rtol=1e-5, atol=1e-6, msg=(
+            f"Event {event} (row {row}, position {position}): replace only the current operation token with BOS_TOKEN. "
+            "Earlier operations are the context the probe is allowed to read."
+        ))
     print("All tests in `test_delexicalized_router_probe_hides_current_operation_token` passed!")
 
 
@@ -1112,6 +1144,14 @@ def test_ablate_experts(ablate_experts, router_choices) -> None:
     with ablate_experts(model, 0, several), t.inference_mode():
         choices = router_choices(model, tokens, 0)
     assert not t.isin(choices, t.tensor(several)).any(), "with a list of experts, none of them may be chosen"
+    try:
+        with ablate_experts(model, 0, removed):
+            raise KeyError
+    except KeyError:
+        pass
+    with t.inference_mode():
+        after = model(tokens).logits
+    t.testing.assert_close(after, intact, msg="Remove the hook after an error inside the block too (try/finally).")
     print("All tests in `test_ablate_experts` passed!")
 
 
