@@ -721,7 +721,7 @@ if MAIN:
     my_answers = {
         "Q1": "",  # "a" to "e"
         "Q2": "",
-        "Q3": "",  # e.g. "C < B = A", from lowest to highest
+        "Q3": "",
         "Q4": "",
         "Q5": "",
     }
@@ -737,12 +737,12 @@ if MAIN:
 
 if MAIN:
     sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
-    from quiz import Interval, Quiz, Ranking
+    from quiz import Interval, Quiz
     
     quiz = Quiz({
         "Q1": Interval("a", points=3),
         "Q2": Interval("e", points=3),
-        "Q3": Ranking("C < A = B"),
+        "Q3": Interval("b", points=3),
         "Q4": Interval("c", points=4),
         "Q5": Interval("d", points=3),
     })
@@ -837,11 +837,19 @@ if MAIN:
     
     # Q3 and Q5: Stable Diffusion with more tokens blocked
     q3_pictures = {
-        "A": blocked,
-        "B": utils.redraw(pipe, store, two_seeds, lambda word: dict(blocked=list(range(1, word.position + 1))), "word and before"),
-        "C": utils.redraw(pipe, store, two_seeds, lambda word: dict(blocked=list(range(word.position, 77))), "word and behind"),
+        "B": utils.redraw(pipe, store, drawn, lambda word: dict(blocked=list(range(1, word.position + 1))), "word and before"),
+        "C": utils.redraw(pipe, store, drawn, lambda word: dict(blocked=list(range(word.position, 77))), "word and behind"),
     }
-    q3 = {name: float(np.mean([survives(word, after) for word in two_seeds])) for name, after in q3_pictures.items()}
+    
+    
+    def q3_share(name: str, **only) -> float:
+        """Share of the drawn colours that survive under B or C, e.g. only for the words with seed=0."""
+        chosen = [word for word in drawn if all(getattr(word, field) == value for field, value in only.items())]
+        return float(np.mean([survives(word, q3_pictures[name]) for word in chosen]))
+    
+    
+    q3 = q3_share("C") - q3_share("B")
+    q3_by_seed = [q3_share("C", seed=seed) - q3_share("B", seed=seed) for seed in range(4)]
     
     missing_words = [word for word in judged if word.status == "missing"]
     q5 = float(np.mean([points_into(word.noun_heatmap, word.rival.mask) for word in missing_words]))
@@ -850,26 +858,24 @@ if MAIN:
         "Q1: blocked": q1, "    not blocked": q1_plain, "Q2: erased": q2, "    drawn": q2_drawn, "Q4: 50 steps, no correction": q4, "    10 steps": q4_ten
     }.items():
         print(f"{name:28s} five seeds: {[round(v, 2) for v in value]}")
-    print("Q3: colours that survive", {name: round(value, 3) for name, value in q3.items()})
-    for name, after in q3_pictures.items():
-        print(f"    {name}:", {colour: f"{sum(survives(w, after) for w in two_seeds if w.colour == colour)} of {sum(w.colour == colour for w in two_seeds)}" for colour in HUE_RANGES})
+    print(f"Q3: C - B = {q3:+.2f}, by seed {[round(value, 2) for value in q3_by_seed]}")
+    for name in q3_pictures:
+        print(f"    {name}: {q3_share(name):.2f} survive, by colour", {colour: round(q3_share(name, colour=colour), 2) for colour in HUE_RANGES})
     print(f"Q5: object words {q5:.3f}, colour words {q5_base:.3f} ({len(missing_words)} words)")
     utils.plot_quiz_runs({
         "Q1: colour present (toy)": {"not blocked": np.mean(q1_plain), "blocked": np.mean(q1)},
         "Q2: brightest in that half (toy)": {"object there": np.mean(q2_drawn), "erased": np.mean(q2)},
-        "Q3: colour survives": {"A: word": q3["A"], "B: + before": q3["B"], "C: + behind": q3["C"]},
+        "Q3: colour survives": {"word alone": np.mean([survives(word, blocked) for word in two_seeds]), "B: + before": q3_share("B"), "C: + behind": q3_share("C")},
         "Q4: colour present (toy)": {"with step 3": 1.0, "without, 10 steps": np.mean(q4_ten), "without, 50 steps": np.mean(q4)},
         "Q5: points at the other object": {"colour word": q5_base, "object word": q5},
     })
     plt.show()
     
     # The written key must match what these runs produced.
-    EDGES = {"Q1": [0.1, 0.35, 0.6, 0.9], "Q2": [0.15, 0.4, 0.6, 0.85], "Q4": [0.15, 0.35, 0.65, 0.85], "Q5": [0.15, 0.35, 0.6, 0.9]}
-    for name, value in {"Q1": np.mean(q1), "Q2": np.mean(q2), "Q4": np.mean(q4), "Q5": q5}.items():
+    EDGES = {"Q1": [0.1, 0.35, 0.6, 0.9], "Q2": [0.15, 0.4, 0.6, 0.85], "Q3": [-0.7, -0.15, 0.15, 0.7], "Q4": [0.15, 0.35, 0.65, 0.85], "Q5": [0.15, 0.35, 0.6, 0.9]}
+    for name, value in {"Q1": np.mean(q1), "Q2": np.mean(q2), "Q3": q3, "Q4": np.mean(q4), "Q5": q5}.items():
         letter = interval_of(value, EDGES[name])
         assert quiz.questions[name].key == letter, f"{name}: the key says {quiz.questions[name].key}, the run says {letter} ({value:.4g})"
-    ranking = Ranking.from_values(q3, eps=0.2)
-    assert quiz.questions["Q3"].grade(ranking.key_text)[0] == quiz.questions["Q3"].out_of, f"Q3: the runs say {ranking.key_text}"
     print("The key matches the runs:", {name: question.key_text for name, question in quiz.questions.items()})
 
 # %%
