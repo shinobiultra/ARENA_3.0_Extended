@@ -158,6 +158,10 @@ def test_subject_share(subject_share):
     assert (int(subject), round(float(share), 4)) == (1, 0.75), f"the 4 strongest images show subjects 1, 1, 0, 1: expected subject 1 with share 0.75, got {subject}, {share}"
     subject, share = subject_share(z, 0, subject_of, n=4, subject=0)
     assert (int(subject), round(float(share), 4)) == (0, 0.25), f"with subject=0 given, count subject 0 (1 of 4) and don't look for the most common one; got {subject}, {share}"
+    odd = t.zeros(6, 3, 1)
+    odd[:4, 0, 0] = t.tensor([9.0, 8.0, 7.0, 6.0])  # the strongest image shows subject 0, the next three show subject 1
+    subject, share = subject_share(odd, 0, subject_of, n=4)
+    assert (int(subject), round(float(share), 4)) == (1, 0.75), f"take the most common subject of the top images, not the subject of the strongest one; expected subject 1 with share 0.75, got {subject}, {share}"
     one = t.zeros(6, 3, 1)
     one[2, :, 0] = t.tensor([5.0, 4.0, 3.0])  # fires at three positions of ONE image
     subject, share = subject_share(one, 0, subject_of, n=4)
@@ -281,6 +285,9 @@ def test_paired_interval(paired_interval):
     assert (round(float(mean), 4), round(float(low), 4), round(float(high), 4)) == (1.0, 1.0, 1.0), (
         "every picture gains exactly 1, so the paired interval is [1, 1]: resample the differences, not the two groups separately"
     )
+    up = t.arange(8.0) / 10
+    mean, low, high = paired_interval(up, up.flip(0))  # the same eight numbers in opposite order: the differences run from -0.7 to 0.7
+    assert abs(float(mean)) < 1e-5 and float(low) < -0.2 and float(high) > 0.2, f"entry i of `a` and entry i of `b` belong to the same picture: keep them together (don't sort); expected about [-0.31, 0.31], got [{float(low):.2f}, {float(high):.2f}]"
     noise = t.randn(400, generator=t.Generator().manual_seed(0))
     mean, low, high = paired_interval(noise + 0.5, t.zeros(400))
     assert low < mean < high
@@ -329,6 +336,13 @@ def test_paint_experiment(paint_experiment):
     assert t.allclose(localised, 2.25 + ramp / 2, atol=1e-4), f"painted half minus other half, averaged over painting left and right, picture by picture: expected {2.25 + ramp / 2}, got {localised}"
     assert t.allclose(out["localised"]["control"], 0.3 + ramp / 2, atol=1e-4), f"the same for the control: expected {0.3 + ramp / 2}, got {out['localised']['control']}"
     assert t.allclose(t.tensor([float(v) for v in out["gain"]]), t.full((3,), 1.95), atol=1e-3), f"gain is the PAIRED interval of feature minus control: every picture gains 1.95, so (1.95, 1.95, 1.95); got {out['gain']}"
+    # paint that only shows up in the half we did NOT paint counts against the brush, whichever side we painted
+    for name in ("feature", "control"):
+        for side, other in (("left", slice(4, 8)), ("right", slice(0, 4))):
+            spill = {key: base.clone() for key in painted}
+            spill[(name, side)][..., other] += 1.0
+            got = paint_experiment(base, spill, lambda pictures: pictures.mean((1, 2, 3)))["localised"][name]
+            assert t.allclose(got, t.full((n,), -0.5), atol=1e-4), f"painting {side} raised only the other half by 1, so localised[{name!r}] is (0 - 1 + 0 - 0) / 2 = -0.5: subtract the other half for both painted sides; got {got.tolist()}"
     # a score that isn't linear, and pictures that gain different amounts
     brighter = {key: base * factor for key, factor in {("feature", "left"): 2.0, ("feature", "right"): 1.5, ("control", "left"): 1.2, ("control", "right"): 1.0}.items()}
     out = paint_experiment(base, brighter, lambda pictures: pictures.mean((1, 2, 3)) ** 2)
@@ -445,6 +459,8 @@ def test_shuffled_best_correlation(shuffled_best_correlation):
     assert len(set(null.tolist())) > 1, "each shuffle is a different one"
     assert t.equal(null, shuffled_best_correlation(codes, attribute, shuffles=10, seed=0)), "seed the shuffles"
     assert not t.equal(null, shuffled_best_correlation(codes, attribute, shuffles=10, seed=1)), "another seed gives other shuffles"
+    positive = shuffled_best_correlation(codes, t.rand(40, generator=g), shuffles=10, seed=0)
+    assert (positive > 0.35).all(), f"the attribute can be a probability, so every value is positive: shuffle the values themselves, not their signs; the best |correlation| should still be about 0.5, got {positive.tolist()}"
     # one rare picture: any feature that fires on a single picture matches it perfectly after some shuffle
     rare = t.zeros(8)
     rare[3] = 1.0

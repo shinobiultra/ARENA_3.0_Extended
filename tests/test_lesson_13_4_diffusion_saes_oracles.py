@@ -379,6 +379,23 @@ def test_wrong_solutions_found_in_the_second_review_fail(sol, tests_mod):
     assert not survivors, "the learner tests accept: " + "; ".join(survivors)
 
 
+def test_wrong_solutions_found_in_the_final_review_fail(sol, tests_mod):
+    bad = lambda name, old, new: variant(sol, name, old, new)  # noqa: E731
+    cases = {
+        "paired_interval sorts both samples first": (tests_mod.test_paired_interval, bad("paired_interval", "difference = a - b", "difference = a.sort().values - b.sort().values")),
+        "paint_experiment ignores what painting right does to the left half": (tests_mod.test_paint_experiment, bad("paint_experiment", '+ change[("right", "left")]', "")),
+        "paint_experiment ignores what painting left does to the right half": (tests_mod.test_paint_experiment, bad("paint_experiment", 'change[("left", "right")] + ', "")),
+        "paint_experiment ignores the other half for the control": (
+            tests_mod.test_paint_experiment,
+            bad("paint_experiment", "localised[name] = painted_half - other_half", "localised[name] = painted_half - (other_half if name == 'feature' else 0)"),
+        ),
+        "subject_share names a feature by its strongest picture": (tests_mod.test_subject_share, bad("subject_share", "int(subjects.mode().values)", "int(subjects[0])")),
+        "shuffled_best_correlation shuffles the signs": (tests_mod.test_shuffled_best_correlation, bad("shuffled_best_correlation", "attribute[t.randperm", "attribute.sign()[t.randperm")),
+    }
+    survivors = [why for why, (test, *args) in cases.items() if not fails(test, *args)]
+    assert not survivors, "the learner tests accept: " + "; ".join(survivors)
+
+
 def test_correct_alternatives_pass(sol, tests_mod):
     """Different code for the same definition must pass."""
 
