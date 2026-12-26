@@ -1,6 +1,10 @@
 """8.5's exercise tests must pass the solutions and fail plausible wrong variants of each exercise."""
 
+import ast
+import builtins
 import importlib
+import inspect
+import json
 import re
 import sys
 from pathlib import Path
@@ -62,7 +66,8 @@ def test_tie_preference_rejects(wrong):
 def test_tie_preference():
     tests.test_tie_preference(solutions.tie_preference, solutions.tie_break)
     tests.test_tie_preference(_tie_preference(orders=(False, True)), solutions.tie_break)  # the order of the loop doesn't matter
-    for wrong in (lambda p: p[0] - p[1], lambda p: (p[1] - p[0]) / 2, lambda p: (p[0] + p[1]) / 2, lambda p: p[0], lambda p: ((p[0] - p[1]) / 2).mean()):
+    for wrong in (lambda p: p[0] - p[1], lambda p: (p[1] - p[0]) / 2, lambda p: (p[0] + p[1]) / 2, lambda p: p[0], lambda p: ((p[0] - p[1]) / 2).mean(),
+                  lambda p: (p[0] - p[1]).abs() / 2):
         rejects(tests.test_tie_preference, solutions.tie_preference, wrong)
 
 
@@ -195,7 +200,10 @@ def test_treeified_sum():
     def ignores_b_feature(x, a_feature, b_feature, pool, generator):
         return solutions.treeified_sum(x, a_feature, solutions.NO_CONSTRAINT, pool, generator)
 
-    for wrong in (one_donor, same_draw_twice, swapped_features, real_b, ignores_b_feature):
+    def always_parities(x, a_feature, b_feature, pool, generator):
+        return solutions.treeified_sum(x, lambda rows: rows[:, 0] % 2, lambda rows: rows[:, 1] % 2, pool, generator)
+
+    for wrong in (one_donor, same_draw_twice, swapped_features, real_b, ignores_b_feature, always_parities):
         rejects(tests.test_treeified_sum, wrong)
 
 
@@ -291,7 +299,15 @@ def test_scrubbed_logits():
         finally:
             utils.repeated_random_tokens = original
 
+    def with_claimed_input(replacement):
+        """The solution, reading its inputs from something other than the notebook's `claimed_input`."""
+        source = inspect.getsource(inspect.unwrap(right)).replace("claimed_input(", "own_input(")
+        namespace = {**vars(solutions), "own_input": replacement}
+        exec("from __future__ import annotations\n" + source, namespace)
+        return namespace["scrubbed_logits"]
+
     wrong = [
+        with_claimed_input(lambda m, x, claim, g: solutions.sender_restricted_input(m, x, claim.senders, g)),  # position claims do nothing
         lambda m, x, h, g: right(m, x, {}, g),
         lambda m, x, h, g: right(m, x, {"logits": h.get("logits", [])}, g),  # forgets the claims about the heads' inputs
         lambda m, x, h, g: right(m, x, h or {"logits": ["embed"]}, g),
@@ -462,11 +478,54 @@ def test_patched_run():
         lambda x, q, k: right(model, x, {**q, **k}, {**q, **k}),
         lambda x, q, k: right(model, x, dict(list(q.items())[:1]), k),
         lambda x, q, k: right(model, x, q, {sender: next(iter({**q, **k}.values())) for sender in k}),  # one donor for everything
+        lambda x, q, k: right(model, x, q, {sender: q.get(sender, donor) for sender, donor in k.items()}),  # the queries' donor wins
         lambda x, q, k: right(model, next(iter({**q, **k}.values()), x)),  # runs the donor instead
         also_patches_values,
         one_head_only,
     ):
         rejects(tests.test_patched_run, edited(change))
+
+
+def _with_unrelated(pick, model, parts, senders, side, donor):
+    """tie_experiment with its own choice of the "unrelated" prompt."""
+    if donor != "unrelated":
+        return solutions.tie_experiment(model, parts, senders, side, donor)
+    original = solutions.patched_run
+
+    def patched_run(model, tokens, **donors):
+        return original(model, tokens, **{name: {sender: pick(tokens) for sender in chosen} for name, chosen in donors.items()})
+
+    solutions.patched_run = patched_run
+    try:
+        return solutions.tie_experiment(model, parts, senders, side, donor)
+    finally:
+        solutions.patched_run = original
+
+
+def test_unrelated_donor_as_the_table_words_it():
+    """The page says: the previous prompt of the batch (the first one gets the last)."""
+    assert "the previous prompt of the batch (the first one gets the last)" in MASTER.read_text()
+    tests.test_tie_experiment(lambda *args: _with_unrelated(lambda tokens: tokens[t.arange(len(tokens)) - 1], *args))
+
+
+def test_find_and_choose():
+    g = t.Generator().manual_seed(0)
+    runs = {name: {"right": t.rand(8, generator=g) / 2, "wrong": t.rand(8, generator=g) / 2, "preference": t.randn(8, generator=g)} for name in "abc"}
+    measure = lambda rule, names="abc": {name: rule(runs[name]) for name in names}
+    find, choose = measure(lambda r: r["right"] + r["wrong"]), measure(lambda r: r["right"] - r["wrong"])
+    tests.test_find_and_choose(find, choose, runs)
+    for wrong_find, wrong_choose in [
+        (choose, find),
+        ({}, {}),
+        (find, measure(lambda r: r["wrong"] - r["right"])),
+        (find, measure(lambda r: (r["right"] - r["wrong"]).abs())),
+        (find, measure(lambda r: (r["right"] - r["wrong"]) / (r["right"] + r["wrong"]))),
+        (find, measure(lambda r: r["preference"])),
+        (find, measure(lambda r: (r["right"] - r["wrong"]).mean())),
+        (measure(lambda r: (r["right"] + r["wrong"]) / 2), choose),
+        (measure(lambda r: r["right"] + r["wrong"], "ab"), choose),
+    ]:
+        rejects(tests.test_find_and_choose, wrong_find, wrong_choose, runs)
 
 
 def test_tie_experiment():
@@ -510,6 +569,7 @@ def test_tie_experiment():
         "averaged over prompts": edited(lambda r: {name: value.mean() for name, value in r.items()}),
         "unsigned preference": edited(lambda r: {**r, "preference": -r["preference"]}),
         "positions of distance 1": distance_one_only,
+        "unrelated is the next row": lambda *args: _with_unrelated(lambda tokens: tokens.roll(-1, dims=0), *args),
     }
     for variant in wrong.values():
         rejects(tests.test_tie_experiment, variant)
@@ -588,6 +648,25 @@ def test_suggested_hypotheses_run():
 
 
 # ---- the page ----
+
+
+def test_later_cells_only_use_names_the_learner_has():
+    """Run on the learner's notebook: a name that a solution happens to define, and no exercise asks for, would be a NameError later."""
+    notebook = json.loads(next((ROOT / "chapter8_automated_circuits" / "exercises" / "part5_causal_scrubbing").glob("8.5*exercises*.ipynb")).read_text())
+    code = "\n".join("".join(cell["source"]) for cell in notebook["cells"] if cell["cell_type"] == "code")
+    tree = ast.parse("\n".join(line for line in code.split("\n") if not line.startswith(("%", "!"))))
+    defined = set(dir(builtins)) | {"__file__"}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
+            defined.add(node.id)
+        elif isinstance(node, (ast.FunctionDef, ast.ClassDef)):
+            defined.add(node.name)
+        elif isinstance(node, ast.arg):
+            defined.add(node.arg)
+        elif isinstance(node, ast.alias):
+            defined.add((node.asname or node.name).split(".")[0])
+    missing = {node.id for node in ast.walk(tree) if isinstance(node, ast.Name) and node.id not in defined}
+    assert not missing, f"used but never defined on the learner's page: {sorted(missing)}"
 
 
 def test_no_prediction_is_answered_before_it_is_asked():

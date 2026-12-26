@@ -123,8 +123,8 @@ def bootstrap_ci(statistic, *columns: Tensor, n: int = 2000, seed: int = 0) -> t
 # ---- plots ----
 
 
-def plot_attention_strips(rows: dict[str, Tensor], labels: list[str], title: str):
-    """One strip per row: attention from the last position to every position of one prompt."""
+def plot_attention_strips(rows: dict[str, Tensor], labels: list[str], title: str, highlight: list[int] | None = None):
+    """One strip per row: attention from the last position to every position of one prompt. `highlight` frames some positions in red."""
     grid = np.stack([row.detach().cpu().numpy() for row in rows.values()])
     fig, ax = plt.subplots(figsize=(10, 0.5 * len(rows) + 1.7))
     image = ax.imshow(grid, cmap="Blues", vmin=0, vmax=max(0.6, float(grid.max())), aspect="auto")
@@ -134,6 +134,9 @@ def plot_attention_strips(rows: dict[str, Tensor], labels: list[str], title: str
                 ax.text(j, i, f"{value:.2f}", ha="center", va="center", fontsize=8, color="white" if value > 0.35 else "black")
     ax.set_xticks(range(len(labels)), labels, fontsize=9)
     ax.set_yticks(range(len(rows)), list(rows), fontsize=9)
+    for position in highlight or []:
+        ax.add_patch(plt.Rectangle((position - 0.5, -0.5), 1, len(rows), fill=False, edgecolor="tab:red", lw=2, clip_on=False))
+        ax.get_xticklabels()[position].set(color="tab:red", fontweight="bold")
     ax.set_xlabel("position attended to")
     ax.set_title(title, fontsize=11)
     fig.colorbar(image, ax=ax, label="attention", fraction=0.025, pad=0.01)

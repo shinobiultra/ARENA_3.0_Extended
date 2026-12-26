@@ -535,10 +535,69 @@ cancels out: a dot can sit on the wrong side of an axis and still be far below t
 # ! TAGS: []
 
 r'''
+## Does the match on `A` matter at all?
+
+There's a shortcut that our measure can't see. Imagine a model that never looks at `A`. It takes the token *before* the last one, the `X`, finds where it stood earlier, and copies whatever came two places after it. On our prompts
+that's the right follower every time, in both orders and for both endings. It would get a perfect tie-break without doing any induction on `A`.
+
+So we take the earlier `A`s away. Two different new tokens, `D` and `E`, replace them, and everything else stays where it was:
+
+> `· · · ·  X D B  · · · ·  Y E C  · · · ·  X A`  → ?
+
+**Make a prediction first:** what would the shortcut do with these prompts? And what's left of the tie-break if the model has to find an earlier `A` before the context can help?
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+def replace_before(prompts: Tensor, follower: Tensor, new_token: Tensor) -> Tensor:
+    """The same prompts, except for the token right before `follower` (one token id per prompt)."""
+    prompts = prompts.clone()
+    prompts[t.arange(len(prompts)), (prompts == follower[:, None]).int().argmax(1) - 1] = new_token
+    return prompts
+
+
+new_tokens = utils.random_tie_parts(N_TIES, BOS, t.Generator().manual_seed(101), device)  # we use its b and c as D and E
+with t.no_grad():
+    no_a = tie_preference(lambda prompts: model(replace_before(replace_before(prompts, parts.b, new_tokens.b), parts.c, new_tokens.c)), parts)
+print(f"{'preference for B over C':<24} {'after X A':>10} {'after Y A':>10} {'tie-break':>10}   95% interval")
+for name, values in [("both earlier A's", preference), ("no earlier A", no_a)]:
+    low, high = utils.bootstrap_ci(t.mean, tie_break(values))
+    print(f"{name:<24} {values[0].mean():>+10.2f} {values[1].mean():>+10.2f} {tie_break(values).mean():>+10.2f}   [{low:+.2f}, {high:+.2f}]")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_NO_A</pre>
+
+</details>
+
+<details>
+<summary>Answer</summary>
+
+The shortcut would score just as well as before, because `X` and `B` haven't moved. The model loses almost everything: 0.34 of the 5.54 logits are left. So it does need an earlier `A`. The context decides *which* `A` it follows, and
+without one to follow it's worth very little.
+
+This is the kind of control to look for whenever a measure gives full marks: which cheaper model would get them too?
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
 ## Summary of 1️⃣
 
 - We wrote down what three stories predict before running anything, and found that no single prompt separates all three. Counterbalancing (both orders, both endings) does.
 - On prompts with two earlier `A`s, the model's preference follows the token *before* the last `A`: a tie-break of 5.54 logits, against +0.12 for changing another token nearby.
+- Without the two earlier `A`s, the same context is worth 0.34 logits. The model matches on `A` *and* on what came before it.
 - The [1.2] explanation has no room for this. Yet in [8.4], every patching experiment seemed to support it.
 
 We found this gap because we happened to think of the right prompt. Next, we'll build a test that doesn't need such luck.
@@ -1192,7 +1251,7 @@ r'''
 <details>
 <summary>Answer</summary>
 
-Head 0.7 looks exactly one token back, with all of its attention. Head 0.4 spreads its attention over the last few tokens: 0.20 one back, 0.31 two back and 0.17 three back. Heads 0.9 and 0.10 also look back a little, and 0.11 and 0.9
+Head 0.7 looks exactly one token back, with all of its attention. Head 0.4 spreads its attention over the last few tokens: 0.21 one back, 0.31 two back and 0.17 three back. Heads 0.9 and 0.10 also look back a little, and 0.11 and 0.9
 mostly look at the current token. The others spread their attention over the whole prompt.
 
 Keep this picture in mind. A head's output at position $j$ can only carry information about the tokens it looked at from position $j$, so it says who *could* tell an induction head about the previous token, or about the one before that.
@@ -2204,6 +2263,8 @@ We picked the refined hypothesis by looking at its score, so its score on the sa
 
 fresh_tokens = utils.repeated_random_tokens(BOS, (64,), HALF_LEN, t.Generator().manual_seed(1000), device)
 fresh_anchors = anchors(fresh_tokens)
+refined = induction_hypothesis(q=Claim(offsets=[0, 1, 2]), k=Claim(offsets=[1, 2, 3]), v=Claim(offsets=[0]))
+refined_plus = induction_hypothesis(q=Claim(offsets=[0, 1, 2, 3]), k=Claim(offsets=[0, 1, 2, 3, 4]), v=Claim(offsets=[0]))
 finalists = {
     "only the induction heads": (induction_hypothesis(), (HEADS_ONLY, 0)),
     "[1.2] explanation": (textbook, info_results["[1.2] explanation: q=[0], k=[1], v=[0]"]),
@@ -2211,9 +2272,8 @@ finalists = {
     "refined+": (refined_plus, refined_results["refined+: q=[0..3], k=[0..4], v=[0]"]),
     "control: k=[5]": (induction_hypothesis(k=Claim(offsets=[5])), refined_results["control: k=[5]"]),
 }
-print(f"{'':<26} {'first 64 prompts':>17} {'64 fresh prompts':>17}")
-for name, (hypothesis, (first, _)) in finalists.items():
-    print(f"{name:<26} {first:>17.3f} {score(hypothesis, fresh_tokens, fresh_anchors)[0]:>17.3f}")
+changes = [score(hypothesis, fresh_tokens, fresh_anchors)[0] - first for hypothesis, (first, _) in finalists.values()]
+print(f"largest change among the {len(finalists)} scores: {max(changes, key=abs):+.3f}")
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -2223,16 +2283,11 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">                            first 64 prompts  64 fresh prompts
-only the induction heads               0.941             0.943
-[1.2] explanation                      0.531             0.528
-refined                                0.869             0.872
-refined+                               0.919             0.922
-control: k=[5]                         0.118             0.129</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_FRESH</pre>
 
 </details>
 
-The scores barely move (0.01 at most), and the order stays the same. We chose between a handful of hypotheses whose scores were far apart, so there wasn't much room to fool ourselves here. With dozens of similar candidates, there would be.
+No score moves by more than 0.011, far less than the gaps between these hypotheses. With dozens of similar candidates we'd have had more room to fool ourselves.
 
 The second check is harder to pass. A good explanation should predict something it wasn't fitted to. So far, all the refined hypothesis has done is describe a loss on repeated sequences.
 
@@ -2369,8 +2424,11 @@ The swap is the better experiment. Under removal, "choose" falls either way, and
 loud as the original one. The only thing that's different is what it says. So
 "volume" predicts that nothing happens, and "address" predicts that the model goes for the wrong token, although every token in the prompt still points to the right one.
 
-A good control changes the message by about as much, in a way that neither explanation cares about: for example, exchange two *other* tokens near the two `A`s, like the fillers right before `X` and `Y`. Doing the same thing to the
-other 12 senders is a second control.
+Notice what "address" leaves open. It says what the message *carries*, and not how the induction heads use it. There could be a step that only breaks ties. Or a key could simply collect points, some for the right token and some for the
+right context, and the highest total wins. Both predict the same change of sign, so the swap can't separate them.
+
+A good control changes the message too, in a way that neither explanation cares about: for example, exchange two *other* tokens near the two `A`s, like the fillers right before `X` and `Y`. It may not change the message by as much, so
+measure that as well. Doing the same thing to the other 12 senders is a second control.
 </details>
 '''
 
@@ -2410,16 +2468,18 @@ You have all the pieces from 3️⃣. Without any donors, the logits should be t
 
 @t.no_grad()
 def patched_run(
-    model: HookedTransformer, tokens: Int[Tensor, "batch seq"], q_donors: dict[str, Tensor] = {}, k_donors: dict[str, Tensor] = {}
+    model: HookedTransformer, tokens: Int[Tensor, "batch seq"], q_donors: dict[str, Tensor] | None = None, k_donors: dict[str, Tensor] | None = None
 ) -> tuple[Float[Tensor, "batch d_vocab"], Float[Tensor, "batch seq"]]:
+    q_donors, k_donors = q_donors or {}, k_donors or {}
     # EXERCISE
     # raise NotImplementedError()
     # END EXERCISE
     # SOLUTION
     real = layer0_outputs(model, tokens)
+    different = {id(donor): donor for donor in [*q_donors.values(), *k_donors.values()]}  # several senders often share a donor: run it once
+    runs = {key: layer0_outputs(model, donor) for key, donor in different.items()}
 
     def read(donors: dict[str, Tensor]) -> Tensor:
-        runs = {id(donor): layer0_outputs(model, donor) for donor in donors.values()}  # one run per different donor
         messages = {name: runs[id(donors[name])][name] if name in donors else real[name] for name in real}
         return model.b_O[0] + sum(messages.values())
 
@@ -2520,7 +2580,7 @@ prompt, and it returns a dictionary with three tensors of shape `(n,)`, averaged
 | `donor` | for `side="k"` | for `side="q"` |
 | --- | --- | --- |
 | `"none"` | no donor: the model as it is | the same |
-| `"unrelated"` | the next prompt of the batch (the last one gets the first) | the same |
+| `"unrelated"` | the previous prompt of the batch (the first one gets the last) | the same |
 | `"swap"` | the same prompt with the tokens `X` and `Y` exchanged in the two chunks (the ending stays) | the same prompt with the other ending |
 | `"filler"` | the same prompt with the two filler tokens right before `X` and right before `Y` exchanged | the same prompt with the filler right before the *ending* replaced by `parts.spare` |
 
@@ -2599,12 +2659,51 @@ Check that you exchanged the tokens in a copy of the prompt (`clone`), and that 
 r'''
 ## The plane: find, and choose
 
-Now we can draw what the example hinted at, for 128 sets of tokens. Every dot will be one version of the model. Across: how much attention lands on the two followers of `A` together (**find**). Up: how much more of it lands on the
+Now we can draw what the removals hinted at, for 128 sets of tokens. Every dot will be one version of the model. Across: how much attention lands on the two followers of `A` together (**find**). Up: how much more of it lands on the
 right one (**choose**).
 
 We'll remove each of the 13 senders from the keys in turn. Then, for head 0.4 alone, we'll do the swap and its control.
 
 **Make a prediction first:** you've stated what "volume" and "address" predict. Now commit: where on the plane will the model land when 0.4's message into the keys is *swapped*? Remember that the prompt itself doesn't change.
+
+We start with the example prompt from 1️⃣, before and after the swap.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+pos_b, pos_c = utils.follower_positions(example, b_first=True)
+swapped = prompt.clone()
+swapped[:, [pos_b - 2, pos_c - 2]] = prompt[:, [pos_c - 2, pos_b - 2]]  # X and Y change places, in the donor only
+strips = {
+    "the model": patched_run(model, prompt)[1][0],
+    "0.4 swapped in the keys": patched_run(model, prompt, k_donors={"0.4": swapped})[1][0],
+}
+utils.plot_attention_strips(strips, utils.tie_labels(example, True, True), "The same prompt twice, attention from the last A: only 0.4's message into the keys differs", highlight=[pos_b, pos_c])
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/tie_swap.png" width="850">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+**What do you notice?** The two rows show the same tokens, and `B` is the right answer in both. Compare the two red columns, and then all the others.
+
+<details>
+<summary>Answer</summary>
+
+`B` falls from 0.67 to 0.26, and `C` rises from 0.17 to 0.58. The heads look at the same two places as before, and have changed their mind about which one they want. No token of the prompt has changed.
+</details>
+
+That's one prompt. Now for all 128 sets of tokens, with every sender removed once, and the control.
 '''
 
 # ! CELL TYPE: code
@@ -2671,6 +2770,9 @@ ax.set(xlim=(-0.02, 1), ylim=(-1, 1), xlabel="find: attention on B plus attentio
 ax.set_title("One message into the keys replaced (gray: each of the other 11 senders removed)", fontsize=11)
 plt.show()
 # END SOLUTION
+# HIDE
+tests.test_find_and_choose(find, choose, runs)
+# END HIDE
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -2700,6 +2802,15 @@ for name, run in runs.items():
     print(f"{name:<20} {find[name].mean():>5.2f} {choose[name].mean():>+7.2f}  [{low:+.2f}, {high:+.2f}]   {run['preference'].mean():>+10.2f}")
 print(f"\nwith 0.4 swapped, the preference is for the wrong token in {(runs['0.4 swapped']['preference'] < 0).float().mean():.0%} of the {N_TIES} sets")
 
+# how much do the swap and its control change 0.4's message at B and C?
+prompts, followers = utils.tie_prompt(parts, True, True), list(utils.follower_positions(parts, True))
+for name, back in [("swap", 2), ("filler control", 3)]:  # the exchanged tokens are this far before B and C
+    donor = prompts.clone()
+    donor[:, [pos - back for pos in followers]] = prompts[:, [pos - back for pos in followers[::-1]]]
+    message, other = (layer0_outputs(model, x)["0.4"][:, followers] for x in (prompts, donor))
+    size = (other - message).norm(dim=-1).mean() / message.norm(dim=-1).mean()
+    print(f"{name:<15} changes 0.4's message by {size:.2f} of its norm")
+
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
@@ -2708,25 +2819,7 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">keys                  find  choose  95% interval     preference
-the model             0.66   +0.39  [+0.36, +0.41]        +5.54
-embed removed         0.67   +0.39  [+0.37, +0.41]        +5.33
-0.0 removed           0.66   +0.38  [+0.35, +0.41]        +5.45
-0.1 removed           0.65   +0.38  [+0.35, +0.40]        +5.40
-0.2 removed           0.66   +0.38  [+0.35, +0.41]        +5.45
-0.3 removed           0.66   +0.39  [+0.36, +0.41]        +5.52
-0.4 removed           0.46   +0.02  [+0.01, +0.04]        +0.44
-0.5 removed           0.66   +0.38  [+0.36, +0.41]        +5.50
-0.6 removed           0.66   +0.38  [+0.36, +0.41]        +5.51
-0.7 removed           0.03   +0.02  [+0.01, +0.03]        +0.39
-0.8 removed           0.65   +0.38  [+0.35, +0.41]        +5.43
-0.9 removed           0.65   +0.37  [+0.35, +0.40]        +5.36
-0.10 removed          0.64   +0.36  [+0.34, +0.39]        +5.18
-0.11 removed          0.67   +0.39  [+0.36, +0.42]        +5.57
-0.4 swapped           0.66   -0.34  [-0.37, -0.32]        -4.68
-0.4 filler control    0.66   +0.38  [+0.36, +0.41]        +5.53
-
-with 0.4 swapped, the preference is for the wrong token in 99% of the 128 sets</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_PLANE</pre>
 
 </details>
 
@@ -2736,15 +2829,20 @@ with 0.4 swapped, the preference is for the wrong token in 99% of the 128 sets</
 <summary>Answer</summary>
 
 **Address survives.** With 0.4's message swapped, the model lands on the other side of the tie line: it still finds the two `A`s (0.66 of its attention, next to 0.66), but it now prefers the wrong one (−0.34, next to +0.39). Remember
-what the prompt looks like in that run. Every token in it still points to the same right answer as before. The *only* thing that
-changed is what one of 24 heads says to the keys, and the model's preference follows that head in 99% of the sets. The filler control moves two tokens just as well, and it lands next to the model. "Volume" has no explanation for any of
-this.
+what the prompt looks like in that run. Every token in it still points to the same right answer as before. The *only* thing that changed is what one of 24 heads says to the keys, and the model's preference follows that head in 99% of
+the sets. "Volume" has no explanation for that.
 
-The removals add two things. Removing 0.4 puts the model almost exactly on the tie line (+0.02), just as the [1.2] explanation would have it. It also costs some of the attention on the two `A`s altogether (0.46, from 0.66), so there's
-a bit of volume in 0.4's message as well: a key that matches in two ways gets a higher score than a key that matches in one.
+The filler control lands next to the model. It's a smaller change than the swap: it moves 0.4's message by 0.53 of its norm, and the swap by 0.96, because the fillers are one place further back, where 0.4 looks less. So the control alone
+doesn't settle it. The *sign* does: a message that was merely different would push the model toward the tie line, as removing it does, and not across.
 
-**Head 0.7 does something else.** Without its message, the heads stop finding the `A`s at all (0.03). It says "the token before me was an `A`", and that's what gets a position onto the list. 0.4 then says "...and this is what came
-before the `A`", and that decides between the positions on the list. The other 11 senders, removed one by one, all stay close to the model.
+**What we've shown is what the message carries**: enough about what came before each earlier `A` to turn the choice around. We haven't shown a separate step that breaks ties. A sum explains these dots just as well: a key scores for
+following an `A`, scores more for the right context, and the softmax compares the totals.
+
+The removals fit that picture. Removing 0.4 puts the model almost exactly on the tie line (+0.02), just as the [1.2] explanation would have it. It also costs some of the attention on the two `A`s altogether (0.46, from 0.66), so
+there's a bit of volume in 0.4's message as well: a key that matches in two ways scores higher than a key that matches in one.
+
+**Head 0.7 does something else.** Without its message, the heads stop finding the `A`s at all (0.03). It says "the token before me was an `A`", and in these prompts nothing else gets a position enough score to compete with BOS. The
+other 11 senders, removed one by one, all stay close to the model.
 </details>
 '''
 
@@ -2765,7 +2863,8 @@ $$
 \text{share} = \frac{\text{preference} - \text{preference after the swap}}{2 \times \text{preference}}
 $$
 
-It's 0 if the swap changes nothing, and 1 if it turns the preference around completely. Swapping all 13 senders at once should give about 1, on either side.
+It's 0 if the swap changes nothing, and 1 if it turns the preference around completely. Swapping all 13 senders at once should give about 1, on either side. A share describes one swap with everything else in place. Shares don't have to
+add up to 1: a match is a *product* of a query and a key, and there's a softmax after it.
 
 **Make a prediction first:** at distance 1, `X` is one token before the last `A`, and two tokens before `B`. At distance 2 it's two before the last `A`, and three before `B`. Which of the four messages, 0.7 or 0.4 into the queries or
 the keys, carry the tie-break at distance 1? And which of them stops
@@ -2831,7 +2930,7 @@ distance 2: preference +2.77
 <summary>Answer</summary>
 
 Count back from each of them. The query sits *on* the last `A`, so `X` is one token back: head 0.7 sees it perfectly, and 0.4 sees it a little. The key sits on `B`, and there `X` is two tokens back. 0.7 looks exactly one back, and
-finds the `A`. It can't say anything about `X`. So the keys depend on 0.4 (0.92 of the tie-break), and the queries on 0.7 (0.55) with some
+finds the `A`. It can't say anything about `X`. So the keys depend on 0.4 (a share of 0.92), and the queries on 0.7 (0.55) with some
 help from 0.4 (0.31).
 
 At distance 2 everything moves back by one. Now 0.7 sees a token that is the same in both chunks from either position, and it drops out: 0.00 in the queries. Head 0.4 is left to carry the message on both sides, 0.77 in the queries
@@ -2971,7 +3070,8 @@ r'''
 ## Summary of 5️⃣
 
 - Two explanations of one head can agree that removing it hurts. To tell them apart, we needed an intervention for which they predict *different* things, and that was a swap: a message just as strong, saying something else.
-- Swapping head 0.4's message into the keys turns the model's choice around, while the prompt stays the same. So 0.4's message in the keys says what came before the earlier `A`, and the heads use it to choose.
+- Swapping head 0.4's message into the keys turns the model's choice around, while the prompt stays the same. So 0.4's message in the keys carries what came before the earlier `A`, and the
+  heads' choice follows it. Whether there's a separate step for breaking ties, or just a sum of two matches, the swap doesn't say.
 - Head 0.7's message in the keys lets the heads find the earlier `A`s at all. In the queries, the same head's message says what came before the last one.
 - Where each head looks was enough to predict which message carries the tie-break at distance 2.
 - Scrubbed as a hypothesis of its own, the new story keeps +3.52 of +5.49 logits, and the [1.2] story none.
@@ -2994,16 +3094,9 @@ The scores led us to a better explanation, and a swap on different prompts backe
 
 ## The ruler moves too
 
-Causal scrubbing resamples from the task distribution, here repeated random sequences. What if we had used unrepeated random sequences instead, like the corrupted prompts of [8.4]? It
-sounds like a detail, but it changes what "an unimportant component" contributes. On an unrepeated sequence, an induction head has nothing to copy and contributes little.
-On a repeated one, it confidently predicts *some other* sequence's tokens.
-
-Remember that loss recovered is a loss measured on a scale, and that one end of the scale, the random loss, is itself made of donors. So a different sampler can move the score in two ways: by changing the scrubbed loss, or by changing
-the scale.
-
-Let's rescore a few hypotheses with the sampler swapped out. Both places that draw donors look up their function by name, so we can replace them for a moment. (With unrepeated sequences all tokens are independent, so to sample "given
-that it agrees at these positions" you really can just paste
-the tokens in.)
+Causal scrubbing resamples from the task distribution, here repeated random sequences. What if we had used unrepeated random sequences instead, like the corrupted prompts of [8.4]? An unimportant induction head would then have nothing
+to copy, instead of confidently predicting *some other* sequence's tokens. That can change the scrubbed loss. It can also change the random loss, which is one end of the scale. Both places that draw donors look up their function by name,
+so we can replace them for a moment.
 
 **Make a prediction first:** when the donors have no repetition, will the [1.2] explanation's *raw* scrubbed loss go up or down? And its loss recovered?
 '''
@@ -3033,13 +3126,7 @@ def raw_losses(hypotheses: dict) -> dict[str, float]:
     return {name: statistics.mean(scrubbed_loss(tokens, h) for _ in range(N_RESAMPLES)) for name, h in hypotheses.items()}
 
 
-to_compare = {
-    "everything resampled": {},
-    "only the induction heads": induction_hypothesis(),
-    "[1.2] circuit (senders)": induction_hypothesis(q=Claim(["embed"]), k=Claim(["0.7"]), v=Claim(["embed"])),
-    "[1.2] explanation": textbook,
-    "refined": refined,
-}
+to_compare = {"everything resampled": {}, "[1.2] explanation": textbook}
 task_losses = raw_losses(to_compare)
 task_sampler, task_per_position = utils.repeated_random_tokens, per_position_resample
 utils.repeated_random_tokens, per_position_resample = unrepeated_random_tokens, unrepeated_per_position_resample
@@ -3065,26 +3152,15 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">                               raw loss (nats)                    loss recovered            
-donors                        repeated   unrepeated    repeated   unrepeated  same, old scale
-everything resampled             14.17        12.81       0.000        0.000            0.124
-only the induction heads          3.89         3.74       0.937        0.944            0.951
-[1.2] circuit (senders)          10.57        10.45       0.328        0.246            0.340
-[1.2] explanation                 8.28         7.96       0.537        0.505            0.566
-refined                           4.61         4.34       0.871        0.881            0.896</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_RULER</pre>
 
 </details>
 
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-Compare the columns for the [1.2] explanation. Its raw loss goes *down* with unrepeated donors, from 8.28 to 7.96 nats: scrubbed this way, the model does a little better. Its loss recovered *falls*, from 0.54 to 0.51. Both are true at
-once, because the scale has moved. The random loss drops from 14.17 to 12.81, since unrepeated donors don't make the resampled heads
-confident about the wrong tokens. On the old scale, in the last column, the same run would have recovered 0.57, slightly *more* than before.
-
-So don't compare loss recovered between papers, or between two versions of your own code, without checking that the anchors are the same, and report the raw losses next to it. The order of the hypotheses is the same under both samplers
-here. In a model with more going on it might not be. Causal scrubbing's rule is to resample from the distribution the behaviour is defined on, because only
-then does "replace this activation with another input's" mean "give it a value it could really have had".
+The raw loss goes *down* with unrepeated donors, from 8.28 to 7.96 nats, and the loss recovered *falls* with it, from 0.54 to 0.51. Both are true at once, because the random loss has dropped too, from 14.17 to 12.81: on the old scale,
+in the last column, the same run would have recovered 0.57. So resample from the distribution that the behaviour is defined on, and don't compare loss recovered between papers without checking that the anchors are the same.
 </details>
 '''
 
@@ -3167,10 +3243,7 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">the model              position 21:  5.29   positions 22-24:  3.31   last 3 positions:  2.89
-refined                position 21:  6.44   positions 22-24:  4.41   last 3 positions:  4.43
-[1.2] explanation      position 21:  6.36   positions 22-24:  7.88   last 3 positions:  8.39
-everything resampled   position 21: 13.45   positions 22-24: 14.00   last 3 positions: 14.17</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_CURVES</pre>
 
 </details>
 
@@ -3184,8 +3257,77 @@ The model itself is at its worst (5.29 nats), and the refined hypothesis (6.44) 
 explanation (6.36) aren't far behind. The [1.2] key claim is also as good as true there: the key it needs sits at position 2, with nothing but BOS and $r_1$ before it, so the previous token *is* everything that came before.
 
 One position later there's context to match, and they part ways. The model's loss drops to 3.31 over positions 22 to 24, and the refined hypothesis's to 4.41. The [1.2] explanation's goes *up*, to 7.88, and it's still at 8.39 at the
-end. A likely reason is that its donors don't just leave the context out. The query's donor says one thing about it and the key's donor another, and that may count against the right match. We haven't tested this. The single score
-of 0.53 hides all of this.
+end. A likely reason is that its donors don't just leave the context out. The query's donor says one thing about it and the key's donor another, and that may count against the right match. That's a guess, and
+we can test it. The single score of 0.53 hides all of this.
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Do the donors argue with each other?
+
+In a scrubbed run of the [1.2] explanation, the query at position $p$ and the key it should match, at position $p - 19$, come from two independent donors. Both donors have the right current token. But the token before it is random in
+each of them, so the two inputs nearly always *disagree* about the context.
+
+If that disagreement is what hurts, we should be able to remove it without making the donors any truer. In the **shared** version below, both donors get the same random token in that place. It's still the wrong one. It just isn't a
+different wrong one. The **shuffled** version is the control: the same edit, with a token that was meant for another prompt.
+
+**Make a prediction first:** what will sharing do to the loss at positions 22 to 24? And at position 21, where the earlier occurrence has only BOS in front of it?
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+@t.no_grad()
+def explanation_curve(context: str) -> Float[Tensor, "position"]:
+    """Per-position loss under the [1.2] explanation. `context` picks the token before the match in the keys' donors."""
+    draw = lambda: utils.repeated_random_tokens(BOS, tokens.shape[:-1], HALF_LEN, scrub_generator, device)
+    real, other0, other1 = layer0_outputs(model, tokens), layer0_outputs(model, draw()), layer1_outputs(model, draw())
+    resid = model.b_O[0] + model.b_O[1] + sum(real[name] if name == "embed" else other0[name] for name in real)
+    resid = resid + sum(other1[:, :, head] for head in range(N_HEADS) if head not in INDUCTION)
+    where = t.arange(tokens.shape[1], device=device)
+    for head in INDUCTION:
+        q_copies, k_copies, v_copies = (per_position_resample(tokens, [offset], BOS, HALF_LEN, scrub_generator) for offset in (0, 1, 0))
+        if context != "independent":
+            for key in range(3, HALF_LEN + 1):  # the key at this position should match the query 19 places later
+                query = key + HALF_LEN - 1
+                before = q_copies[query, :, query - 1]  # what the query's donor has before its current token
+                before = before if context == "shared" else before.roll(1)
+                k_copies[key][:, [key - 2, key - 2 + HALF_LEN]] = before[:, None]  # in both halves, so the donor stays a repeated sequence
+        inputs = [sender_restricted_input(model, copies, None, scrub_generator)[where, :, where].transpose(0, 1) for copies in (q_copies, k_copies, v_copies)]
+        resid = resid + head1_forward(model, head, *inputs)
+    return per_position_loss(resid @ model.W_U + model.b_U, tokens)
+
+
+for context in ["independent", "shared", "shuffled"]:
+    runs_21 = t.stack([explanation_curve(context) for _ in range(N_RESAMPLES)])  # (resample, position)
+    early = runs_21[:, 1:4].mean(1)
+    print(f"{context:<12} position 21: {runs_21[:, 0].mean():5.2f}   positions 22-24: {early.mean():5.2f} ± {early.std():.2f}")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_CONTEXT</pre>
+
+</details>
+
+<details>
+<summary>Answer</summary>
+
+Sharing brings the loss at positions 22 to 24 down from 7.79 to 4.89 nats, and the shuffled control leaves it where it was (7.80). At position 21 nothing changes, because there's no context to share.
+
+So a good part of the damage came from the donors contradicting each other. A wrong context that both sides agree on helps the model find the match, almost as if it were the right one. This is worth knowing when you read a low score:
+the [1.2] explanation is wrong to say that the context doesn't matter, and with independent donors it pays for that twice. The right context is gone, and a contradiction has taken its place. The contradiction costs more: the loss at
+positions 22 to 24 is higher than at position 21, where there's nothing to agree or disagree about.
 </details>
 '''
 
@@ -3201,10 +3343,11 @@ Here is every claim of this lesson next to the experiment behind it. For each on
 | claim | the experiment | what we saw |
 | --- | --- | --- |
 | The model uses the token before `A` to choose between two earlier `A`s. | counterbalanced tie prompts, with a filler control (1️⃣) | the preference swings by 5.54 logits, the control by +0.12 |
+| It needs the earlier `A`s for that. The context alone does very little. | the same prompts without the two earlier `A`s (1️⃣) | 0.34 of the 5.54 logits are left |
 | Heads 1.4 and 1.10 do most of the induction. | resample the output of every other head (3️⃣) | 0.94 of the loss recovered |
 | Their queries and keys carry a few tokens of context, their values one token. | per-position donors, wrong claims as controls, fresh prompts (4️⃣) | 0.87 and 0.92, against 0.53 for the [1.2] explanation and 0.12 or less for the controls |
 | 0.7's message in the keys finds the earlier `A`s. | remove one message (5️⃣) | attention on the two followers falls from 0.66 to 0.03 |
-| 0.4's message in the keys chooses between them. | swap that one message, with a filler control (5️⃣) | the choice turns around: +0.39 becomes −0.34 |
+| 0.4's message in the keys carries what tells them apart. | swap that one message, with a filler control (5️⃣) | the choice turns around: +0.39 becomes −0.34 |
 | What a head can say follows from where it looks. | shares at distance 1 and 2, predicted from the offsets (5️⃣) | 0.7 drops out of the queries at distance 2: 0.55 becomes 0.00 |
 
 A high loss recovered means that the behaviour you measured survives every intervention the hypothesis licenses, on average over the task distribution. It does not mean:
@@ -3214,7 +3357,7 @@ A high loss recovered means that the behaviour you measured survives every inter
 - **That it's complete.** The refined hypothesis comes close to "only the induction heads", but that one doesn't reach 1 either: a few percent of the model's induction performance comes from elsewhere.
 - **That every example is explained.** The score is an average of losses. Resampling can make some predictions better and others worse, and these can cancel. The causal scrubbing authors recommend also checking the *distribution* of losses.
 - **That you know the mechanism.** Scrubbing tests equivalence claims ("any input with the same tokens at these positions will do"), not how the model uses those tokens. The ladder told us that a few tokens of context matter. It took
-  the swap to tell us that one head's message *chooses* between two places.
+  the swap to tell us that the choice between two places follows one head's message, and the swap doesn't say whether there's a separate step that makes the choice.
 
 The causal scrubbing authors report that the explanations they tested, including some published ones, often recovered much less of the loss than expected, usually because of claims
 that sounded too innocuous to check. "The query is the current token" is exactly that kind of claim.
@@ -3249,7 +3392,7 @@ r'''
 <details>
 <summary>Expected output (for the example hypothesis)</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">my hypothesis: loss recovered 0.812 ± 0.006</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_HYPOTHESIS</pre>
 
 </details>
 '''
@@ -3365,22 +3508,22 @@ The preference for the right token, divided by the preference of the unpatched m
 |---|---|---|---|---|
 | below −0.5 | −0.5 to 0 | 0 to 0.5 | 0.5 to 0.9 | 0.9 or more |
 
-## Q4. No earlier A &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 3 points
+## Q4. One earlier A &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 3 points
 
-**From the lesson.** With `X A B … Y A C … X A`, the ending decided between `B` and `C`: the tie-break was 5.54 logits.
+**From the lesson.** With both earlier `A`s in place, a prompt that ends in `Y A` made the model prefer `C` over `B`. With neither of them, almost nothing was left.
 
-**This question changes.** The two earlier `A`s are replaced by two different new tokens, `D` and `E`. The `X` and the `Y` stay where they were, so `B` is still the token that came two places after an `X`.
+**This question changes.** Only the `A` before `C` is replaced by a new token, `D`. The prompt ends in `Y A`, and `Y` still stands two places before `C`. The only `A` left to match is the one before `B`.
 
 ```diff
-- X A B  · · · ·  Y A C  · · · ·  X A
-+ X D B  · · · ·  Y E C  · · · ·  X A
+- X A B  · · · ·  Y A C  · · · ·  Y A
++ X A B  · · · ·  Y D C  · · · ·  Y A
 ```
 
-The tie-break on these prompts, divided by the tie-break of 1️⃣, is in:
+The preference for `C` over `B` on these prompts, divided by the same preference in 1️⃣, is in:
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| below 0.2 | 0.2 to 0.4 | 0.4 to 0.6 | 0.6 to 0.9 | 0.9 or more |
+| below −0.5 | −0.5 to 0 | 0 to 0.3 | 0.3 to 0.6 | 0.6 or more |
 
 ## Q5. Head 0.4, where there's no tie &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 3 points
 
@@ -3486,9 +3629,8 @@ If you chose a, you treated a lossy claim as a failed one, like "$s$ only via $a
 
 **Answer: e.** Twelve of the thirteen messages now say the opposite, and the model hardly notices.
 
-**The mental model.** What counts is which message contains the answer, not how many messages there are. In the keys, `X` is two tokens back, and of the layer-0 heads that look there, 0.4 is the one the induction heads listen to. You
-could have read this off the share map: 0.4 has a share of 0.92, and all 13 together
-have a share of about 1, so there's little left for the other 12.
+**The mental model.** What counts is which message contains the answer, not how many messages there are. In the keys, `X` is two tokens back, and of the layer-0 heads that look there, 0.4 is the one whose message moves the
+induction heads. The share map gave you a hint: 0.4 alone has a share of 0.92, close to the 1 of all 13 together. It's only a hint, because shares don't have to add up. This run is what shows it.
 
 If you chose a or b, you may have counted heads. If you chose c or d, you expected several heads to share the job, as 0.7 and 0.4 do in the *queries*.
 </details>
@@ -3509,27 +3651,23 @@ distance 1, most of what the query knows about `X` comes from 0.7, and you
 didn't touch that part. It still tells the truth, so it matches the wrong key. The two parts pull in opposite directions, and the larger one wins.
 
 If you chose a, you let the swap in the keys decide everything, as if the queries didn't matter. If you chose d or e, you let the two swaps cancel completely, as they would if 0.4 were the only head that tells the queries about `X`.
-That's roughly the situation at distance 2.
+You can try that at the end of this quiz, at distance 2.
 </details>
 
 <details>
-<summary>Reveal - Q4: no earlier A</summary>
+<summary>Reveal - Q4: one earlier A</summary>
 
-| prompt | tie-break |
+| earlier `A`s | preference for `C` over `B`, after `Y A` |
 | --- | --- |
-| `X A B … Y A C … X A` (1️⃣) | 5.54 logits |
-| `X D B … Y E C … X A` | +0.34 logits, which is 0.06 of it, 95% interval [0.04, 0.08] |
+| both (1️⃣) | +5.03 logits |
+| only the one before `B` | −5.55, which is −1.10 of it, 95% interval [−1.42, −0.84] |
 
-**Answer: a.** Almost nothing is left of the preference.
+**Answer: a.** The model goes for `B`, about as firmly as it went for `C` before, although the prompt ends in `Y A` and it was `C` that came after a `Y`.
 
-**The mental model.** Context doesn't replace the match on `A`. It's added to it. A key has to match well enough to win against BOS, and in 5️⃣ you saw what happens without 0.7's message: the heads don't find the `A`s, and then there's
-nothing to choose between. Here 0.7's message is intact, but it says "the token
-before me was a `D`". The effect on the model is the same.
+**The mental model.** The two matches don't weigh the same. A position that follows an `A` has a chance against BOS, whatever came before that `A`. A position that only has the right context hardly has one: you saw that in 1️⃣, without
+any earlier `A`, and in 5️⃣, without 0.7's message. So with a single `A` left there's nothing to choose between, and the context can't bring `C` back.
 
-This question is also the control that the measure of 1️⃣ needs. An imaginary model that finds the earlier `X` and copies the token two places after it, without ever looking at `A`, would have scored full marks on the tie-break. It
-would score 1.00 here as well.
-
-If you chose c or d, you expected the match on `X` to be worth something by itself. In the *sum* that makes up the key it is, but the softmax gives the attention to BOS.
+If you chose e, you let the context decide on its own, as the shortcut in 1️⃣ would. It would score 1.00 here. If you chose b, c or d, you expected the match on `A` and the match on the context to pull about equally hard.
 </details>
 
 <details>
@@ -3545,7 +3683,8 @@ If you chose c or d, you expected the match on `X` to be worth something by itse
 
 **The mental model.** The clue was in the plane of 5️⃣. *Removing* 0.4 from the keys didn't only take away the choice. It also cost some of the attention on the two `A`s (0.46, from 0.66), and that attention went to BOS. A key that
 matches in what came before `A` as well as in `A` itself gets a higher score, and even without a rival `A`, there's always
-one competitor: BOS. So the message that breaks ties also makes an ordinary match more certain. 4️⃣ showed the same thing from the other side: context was worth a lot on prompts that had no ties.
+one competitor: BOS. So the message that breaks ties also makes an ordinary match more certain. That speaks for the sum
+of 5️⃣, and against a step that does nothing but break ties. 4️⃣ showed the same thing from the other side: context was worth a lot on prompts that had no ties.
 
 If you chose e, you took "0.4 chooses between two places" to be all that 0.4 does. That's a fair reading of the swap, and it's why a claim about one task shouldn't be carried over to another without a test. If you chose a or b, you
 expected the heads to be lost without 0.4, but that's what happens without 0.7.
@@ -3574,7 +3713,7 @@ It's here so that you can check any answer, and so that the quiz can never drift
 # ! FILTERS: []
 # ! TAGS: [main]
 
-EDGES = {"Q1": [0.1, 0.3, 0.6, 0.85], "Q2": [-0.5, 0, 0.3, 0.6], "Q3": [-0.5, 0, 0.5, 0.9], "Q4": [0.2, 0.4, 0.6, 0.9], "Q5": [0.2, 0.4, 0.55, 0.8]}
+EDGES = {"Q1": [0.1, 0.3, 0.6, 0.85], "Q2": [-0.5, 0, 0.3, 0.6], "Q3": [-0.5, 0, 0.5, 0.9], "Q4": [-0.5, 0, 0.3, 0.6], "Q5": [0.2, 0.4, 0.55, 0.8]}
 
 # Q1: the toy
 CLAMPED_SUM = lambda rows: (rows[:, 0] + rows[:, 1]).clamp(max=9)
@@ -3597,42 +3736,33 @@ def swap_both_sides(parts: utils.TieParts) -> Tensor:
     return preference
 
 
-# Q4: the two earlier A's become two new tokens, taken from a second set
-def tie_break_without_a(parts: utils.TieParts, new: utils.TieParts) -> Tensor:
-    def model_without_a(prompts: Tensor) -> Tensor:
-        prompts = prompts.clone()
-        for follower, token in [(parts.b, new.b), (parts.c, new.c)]:
-            prompts[t.arange(len(parts)), (prompts == follower[:, None]).int().argmax(1) - 1] = token
-        return model(prompts)
-
-    with t.no_grad():
-        return tie_break(tie_preference(model_without_a, parts))
-
+# Q4: the A before C becomes a new token, and the A before B stays
+with t.no_grad():
+    one_a = tie_preference(lambda prompts: model(replace_before(prompts, parts.c, new_tokens.c)), parts)
 
 others = [sender for sender in SENDERS if sender != "0.4"]
 without_04 = Claim(senders=others)
 ratio = lambda new, old: new.mean(-1) / old.mean(-1)
 intact, both_swapped = runs["the model"]["preference"], swap_both_sides(parts)
 others_swapped = tie_experiment(model, parts, others, "k", "swap")["preference"]
-without_a = tie_break_without_a(parts, utils.random_tie_parts(N_TIES, BOS, t.Generator().manual_seed(101), device))
 results = {
     "Q1": (statistics.mean(q1_runs), statistics.stdev(q1_runs)),
     "Q2": (ratio(others_swapped, intact).item(), utils.bootstrap_ci(ratio, others_swapped, intact)),
     "Q3": (ratio(both_swapped, intact).item(), utils.bootstrap_ci(ratio, both_swapped, intact)),
-    "Q4": (ratio(without_a, strength).item(), utils.bootstrap_ci(ratio, without_a, strength)),
+    "Q4": (ratio(one_a[1], preference[1]).item(), utils.bootstrap_ci(ratio, one_a[1], preference[1])),  # both are B minus C, so the sign cancels
     "Q5": score(induction_hypothesis(q=without_04, k=without_04)),
 }
 print(f"Q1: s only via min(s, 9): loss recovered {results['Q1'][0]:.3f} ± {results['Q1'][1]:.3f} (inputs with s < 9: {(nodes['s'] < 9).float().mean():.0%})")
 print(f"Q2: everyone but 0.4 swapped into the keys: {others_swapped.mean():+.2f} logits, {results['Q2'][0]:+.2f} of the model's, 95% interval [{results['Q2'][1][0]:+.2f}, {results['Q2'][1][1]:+.2f}]")
 print(f"Q3: 0.4 swapped on both sides: {both_swapped.mean():+.2f} logits, {results['Q3'][0]:+.2f} of the model's, 95% interval [{results['Q3'][1][0]:+.2f}, {results['Q3'][1][1]:+.2f}]")
-print(f"Q4: no earlier A: tie-break {without_a.mean():+.2f} logits, {results['Q4'][0]:+.2f} of 1️⃣'s, 95% interval [{results['Q4'][1][0]:+.2f}, {results['Q4'][1][1]:+.2f}]")
+print(f"Q4: only the A before B: preference for C {-one_a[1].mean():+.2f} logits after Y A, {results['Q4'][0]:+.2f} of 1️⃣'s, 95% interval [{results['Q4'][1][0]:+.2f}, {results['Q4'][1][1]:+.2f}]")
 print(f"Q5: q and k read every sender but 0.4: loss recovered {results['Q5'][0]:.3f} ± {results['Q5'][1]:.3f}")
 
 fig, axes = plt.subplots(1, 5, figsize=(13, 3.6))
-titles = ["Q1: clamped sum", "Q2: all but 0.4 swapped", "Q3: 0.4 swapped twice", "Q4: no earlier A", "Q5: without 0.4"]
+titles = ["Q1: clamped sum", "Q2: all but 0.4 swapped", "Q3: 0.4 swapped twice", "Q4: one earlier A", "Q5: without 0.4"]
 for ax, (name, (value, spread)), title in zip(axes, results.items(), titles):
     low, high = spread if isinstance(spread, tuple) else (value - spread, value + spread)
-    bounds = [-1.0 if name in ("Q2", "Q3") else 0.0, *EDGES[name], 1.05]
+    bounds = [-1.5 if name in ("Q2", "Q3", "Q4") else 0.0, *EDGES[name], 1.05]
     for i, (bottom, top) in enumerate(zip(bounds, bounds[1:])):
         ax.axhspan(bottom, top, color="tab:blue", alpha=0.18 if i % 2 else 0.06)
         ax.text(0.93, (bottom + top) / 2, "abcde"[i], ha="center", va="center", color="gray")
@@ -3665,12 +3795,7 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Q1: s only via min(s, 9): loss recovered 0.471 ± 0.015 (inputs with s &lt; 9: 46%)
-Q2: everyone but 0.4 swapped into the keys: +4.75 logits, +0.86 of the model's, 95% interval [+0.84, +0.88]
-Q3: 0.4 swapped on both sides: -1.22 logits, -0.22 of the model's, 95% interval [-0.26, -0.18]
-Q4: no earlier A: tie-break +0.34 logits, +0.06 of 1️⃣'s, 95% interval [+0.04, +0.08]
-Q5: q and k read every sender but 0.4: loss recovered 0.633 ± 0.005
-The written key matches these runs.</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_QUIZ</pre>
 
 </details>
 
@@ -3690,24 +3815,19 @@ band would make for an unfair question, so look for that first.
 r'''
 ## Try it yourself - reproduce one result
 
-Pick the question that surprised you most, and change it a little. For Question 4, for example, you can put the `A` back in only one of the two chunks: which follower does the model prefer then, and does it still matter what the prompt
-ends in?
+Pick the question that surprised you most, and change it a little. For Question 3, for example, run the same double swap at distance 2. There, 0.7's message in the queries no longer says anything about `X` (5️⃣), and 0.4 has to tell
+the queries and the keys on its own. What should two swaps do then?
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: [main]
 
-def one_a_left(prompts: Tensor) -> Tensor:
-    """The model on prompts where the A before C is replaced, and the A before B stays."""
-    prompts = prompts.clone()
-    prompts[t.arange(len(parts)), (prompts == parts.c[:, None]).int().argmax(1) - 1] = parts.spare
-    return model(prompts)
-
-
-with t.no_grad():
-    left = tie_preference(one_a_left, parts)
-print(f"preference for B over C: {left[0].mean():+.2f} after X A, {left[1].mean():+.2f} after Y A   (with both A's: {preference[0].mean():+.2f} and {preference[1].mean():+.2f})")
+far_parts = utils.random_tie_parts(N_TIES, BOS, t.Generator().manual_seed(302), device, distance=2)
+far_intact, far_swapped = tie_experiment(model, far_parts, [], "k", "none")["preference"], swap_both_sides(far_parts)
+low, high = utils.bootstrap_ci(ratio, far_swapped, far_intact)
+print(f"distance 2, 0.4 swapped on both sides: {far_swapped.mean():+.2f} logits, against {far_intact.mean():+.2f} for the model")
+print(f"that's {ratio(far_swapped, far_intact):+.2f} of it, 95% interval [{low:+.2f}, {high:+.2f}]")
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -3717,10 +3837,11 @@ r'''
 <details>
 <summary>Expected output (for the example)</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">preference for B over C: +9.49 after X A, +5.62 after Y A   (with both A's: +6.05 and -5.03)</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_TRY</pre>
 
-With a single `A` left to match, the model goes for its follower whatever the prompt ends in. The right context still makes it surer.
 </details>
+
+Here the two lies do almost cancel. The query and the key are both wrong about `X` and `Y`, and nobody is left to contradict them.
 '''
 
 # ! CELL TYPE: markdown

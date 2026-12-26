@@ -111,6 +111,24 @@ if MAIN:
 
 # %%
 
+if MAIN:
+    def replace_before(prompts: Tensor, follower: Tensor, new_token: Tensor) -> Tensor:
+        """The same prompts, except for the token right before `follower` (one token id per prompt)."""
+        prompts = prompts.clone()
+        prompts[t.arange(len(prompts)), (prompts == follower[:, None]).int().argmax(1) - 1] = new_token
+        return prompts
+    
+    
+    new_tokens = utils.random_tie_parts(N_TIES, BOS, t.Generator().manual_seed(101), device)  # we use its b and c as D and E
+    with t.no_grad():
+        no_a = tie_preference(lambda prompts: model(replace_before(replace_before(prompts, parts.b, new_tokens.b), parts.c, new_tokens.c)), parts)
+    print(f"{'preference for B over C':<24} {'after X A':>10} {'after Y A':>10} {'tie-break':>10}   95% interval")
+    for name, values in [("both earlier A's", preference), ("no earlier A", no_a)]:
+        low, high = utils.bootstrap_ci(t.mean, tie_break(values))
+        print(f"{name:<24} {values[0].mean():>+10.2f} {values[1].mean():>+10.2f} {tie_break(values).mean():>+10.2f}   [{low:+.2f}, {high:+.2f}]")
+
+# %%
+
 def sample_toy(n: int, generator: t.Generator) -> Int[Tensor, "n 3"]:
     """n inputs (a, b, c), each digit uniform in 0..9."""
     return t.randint(0, 10, (n, 3), generator=generator)
@@ -573,6 +591,8 @@ if MAIN:
 if MAIN:
     fresh_tokens = utils.repeated_random_tokens(BOS, (64,), HALF_LEN, t.Generator().manual_seed(1000), device)
     fresh_anchors = anchors(fresh_tokens)
+    refined = induction_hypothesis(q=Claim(offsets=[0, 1, 2]), k=Claim(offsets=[1, 2, 3]), v=Claim(offsets=[0]))
+    refined_plus = induction_hypothesis(q=Claim(offsets=[0, 1, 2, 3]), k=Claim(offsets=[0, 1, 2, 3, 4]), v=Claim(offsets=[0]))
     finalists = {
         "only the induction heads": (induction_hypothesis(), (HEADS_ONLY, 0)),
         "[1.2] explanation": (textbook, info_results["[1.2] explanation: q=[0], k=[1], v=[0]"]),
@@ -580,9 +600,8 @@ if MAIN:
         "refined+": (refined_plus, refined_results["refined+: q=[0..3], k=[0..4], v=[0]"]),
         "control: k=[5]": (induction_hypothesis(k=Claim(offsets=[5])), refined_results["control: k=[5]"]),
     }
-    print(f"{'':<26} {'first 64 prompts':>17} {'64 fresh prompts':>17}")
-    for name, (hypothesis, (first, _)) in finalists.items():
-        print(f"{name:<26} {first:>17.3f} {score(hypothesis, fresh_tokens, fresh_anchors)[0]:>17.3f}")
+    changes = [score(hypothesis, fresh_tokens, fresh_anchors)[0] - first for hypothesis, (first, _) in finalists.values()]
+    print(f"largest change among the {len(finalists)} scores: {max(changes, key=abs):+.3f}")
 
 # %%
 
@@ -600,12 +619,14 @@ if MAIN:
 
 @t.no_grad()
 def patched_run(
-    model: HookedTransformer, tokens: Int[Tensor, "batch seq"], q_donors: dict[str, Tensor] = {}, k_donors: dict[str, Tensor] = {}
+    model: HookedTransformer, tokens: Int[Tensor, "batch seq"], q_donors: dict[str, Tensor] | None = None, k_donors: dict[str, Tensor] | None = None
 ) -> tuple[Float[Tensor, "batch d_vocab"], Float[Tensor, "batch seq"]]:
+    q_donors, k_donors = q_donors or {}, k_donors or {}
     real = layer0_outputs(model, tokens)
+    different = {id(donor): donor for donor in [*q_donors.values(), *k_donors.values()]}  # several senders often share a donor: run it once
+    runs = {key: layer0_outputs(model, donor) for key, donor in different.items()}
 
     def read(donors: dict[str, Tensor]) -> Tensor:
-        runs = {id(donor): layer0_outputs(model, donor) for donor in donors.values()}  # one run per different donor
         messages = {name: runs[id(donors[name])][name] if name in donors else real[name] for name in real}
         return model.b_O[0] + sum(messages.values())
 
@@ -667,6 +688,18 @@ if MAIN:
 # %%
 
 if MAIN:
+    pos_b, pos_c = utils.follower_positions(example, b_first=True)
+    swapped = prompt.clone()
+    swapped[:, [pos_b - 2, pos_c - 2]] = prompt[:, [pos_c - 2, pos_b - 2]]  # X and Y change places, in the donor only
+    strips = {
+        "the model": patched_run(model, prompt)[1][0],
+        "0.4 swapped in the keys": patched_run(model, prompt, k_donors={"0.4": swapped})[1][0],
+    }
+    utils.plot_attention_strips(strips, utils.tie_labels(example, True, True), "The same prompt twice, attention from the last A: only 0.4's message into the keys differs", highlight=[pos_b, pos_c])
+
+# %%
+
+if MAIN:
     SENDERS = ["embed"] + [f"0.{h}" for h in range(N_HEADS)]
     runs = {"the model": tie_experiment(model, parts, [], "k", "none")}
     runs |= {f"{sender} removed": tie_experiment(model, parts, [sender], "k", "unrelated") for sender in SENDERS}
@@ -699,6 +732,7 @@ if MAIN:
     ax.set(xlim=(-0.02, 1), ylim=(-1, 1), xlabel="find: attention on B plus attention on C", ylabel="choose: right follower minus wrong follower")
     ax.set_title("One message into the keys replaced (gray: each of the other 11 senders removed)", fontsize=11)
     plt.show()
+    tests.test_find_and_choose(find, choose, runs)
 
 # %%
 
@@ -708,6 +742,15 @@ if MAIN:
         low, high = utils.bootstrap_ci(t.mean, choose[name])
         print(f"{name:<20} {find[name].mean():>5.2f} {choose[name].mean():>+7.2f}  [{low:+.2f}, {high:+.2f}]   {run['preference'].mean():>+10.2f}")
     print(f"\nwith 0.4 swapped, the preference is for the wrong token in {(runs['0.4 swapped']['preference'] < 0).float().mean():.0%} of the {N_TIES} sets")
+    
+    # how much do the swap and its control change 0.4's message at B and C?
+    prompts, followers = utils.tie_prompt(parts, True, True), list(utils.follower_positions(parts, True))
+    for name, back in [("swap", 2), ("filler control", 3)]:  # the exchanged tokens are this far before B and C
+        donor = prompts.clone()
+        donor[:, [pos - back for pos in followers]] = prompts[:, [pos - back for pos in followers[::-1]]]
+        message, other = (layer0_outputs(model, x)["0.4"][:, followers] for x in (prompts, donor))
+        size = (other - message).norm(dim=-1).mean() / message.norm(dim=-1).mean()
+        print(f"{name:<15} changes 0.4's message by {size:.2f} of its norm")
 
 # %%
 
@@ -801,13 +844,7 @@ if MAIN:
         return {name: statistics.mean(scrubbed_loss(tokens, h) for _ in range(N_RESAMPLES)) for name, h in hypotheses.items()}
     
     
-    to_compare = {
-        "everything resampled": {},
-        "only the induction heads": induction_hypothesis(),
-        "[1.2] circuit (senders)": induction_hypothesis(q=Claim(["embed"]), k=Claim(["0.7"]), v=Claim(["embed"])),
-        "[1.2] explanation": textbook,
-        "refined": refined,
-    }
+    to_compare = {"everything resampled": {}, "[1.2] explanation": textbook}
     task_losses = raw_losses(to_compare)
     task_sampler, task_per_position = utils.repeated_random_tokens, per_position_resample
     utils.repeated_random_tokens, per_position_resample = unrepeated_random_tokens, unrepeated_per_position_resample
@@ -846,6 +883,35 @@ if MAIN:
     utils.plot_per_position(curves, list(range(POS.start, POS.stop)), "Loss at each induction position under scrubbing")
     for name, curve in curves.items():
         print(f"{name:<22} position 21: {curve[0]:5.2f}   positions 22-24: {curve[1:4].mean():5.2f}   last 3 positions: {curve[-3:].mean():5.2f}")
+
+# %%
+
+if MAIN:
+    @t.no_grad()
+    def explanation_curve(context: str) -> Float[Tensor, "position"]:
+        """Per-position loss under the [1.2] explanation. `context` picks the token before the match in the keys' donors."""
+        draw = lambda: utils.repeated_random_tokens(BOS, tokens.shape[:-1], HALF_LEN, scrub_generator, device)
+        real, other0, other1 = layer0_outputs(model, tokens), layer0_outputs(model, draw()), layer1_outputs(model, draw())
+        resid = model.b_O[0] + model.b_O[1] + sum(real[name] if name == "embed" else other0[name] for name in real)
+        resid = resid + sum(other1[:, :, head] for head in range(N_HEADS) if head not in INDUCTION)
+        where = t.arange(tokens.shape[1], device=device)
+        for head in INDUCTION:
+            q_copies, k_copies, v_copies = (per_position_resample(tokens, [offset], BOS, HALF_LEN, scrub_generator) for offset in (0, 1, 0))
+            if context != "independent":
+                for key in range(3, HALF_LEN + 1):  # the key at this position should match the query 19 places later
+                    query = key + HALF_LEN - 1
+                    before = q_copies[query, :, query - 1]  # what the query's donor has before its current token
+                    before = before if context == "shared" else before.roll(1)
+                    k_copies[key][:, [key - 2, key - 2 + HALF_LEN]] = before[:, None]  # in both halves, so the donor stays a repeated sequence
+            inputs = [sender_restricted_input(model, copies, None, scrub_generator)[where, :, where].transpose(0, 1) for copies in (q_copies, k_copies, v_copies)]
+            resid = resid + head1_forward(model, head, *inputs)
+        return per_position_loss(resid @ model.W_U + model.b_U, tokens)
+    
+    
+    for context in ["independent", "shared", "shuffled"]:
+        runs_21 = t.stack([explanation_curve(context) for _ in range(N_RESAMPLES)])  # (resample, position)
+        early = runs_21[:, 1:4].mean(1)
+        print(f"{context:<12} position 21: {runs_21[:, 0].mean():5.2f}   positions 22-24: {early.mean():5.2f} ± {early.std():.2f}")
 
 # %%
 
@@ -892,7 +958,7 @@ if MAIN:
 # %%
 
 if MAIN:
-    EDGES = {"Q1": [0.1, 0.3, 0.6, 0.85], "Q2": [-0.5, 0, 0.3, 0.6], "Q3": [-0.5, 0, 0.5, 0.9], "Q4": [0.2, 0.4, 0.6, 0.9], "Q5": [0.2, 0.4, 0.55, 0.8]}
+    EDGES = {"Q1": [0.1, 0.3, 0.6, 0.85], "Q2": [-0.5, 0, 0.3, 0.6], "Q3": [-0.5, 0, 0.5, 0.9], "Q4": [-0.5, 0, 0.3, 0.6], "Q5": [0.2, 0.4, 0.55, 0.8]}
     
     # Q1: the toy
     CLAMPED_SUM = lambda rows: (rows[:, 0] + rows[:, 1]).clamp(max=9)
@@ -915,42 +981,33 @@ if MAIN:
         return preference
     
     
-    # Q4: the two earlier A's become two new tokens, taken from a second set
-    def tie_break_without_a(parts: utils.TieParts, new: utils.TieParts) -> Tensor:
-        def model_without_a(prompts: Tensor) -> Tensor:
-            prompts = prompts.clone()
-            for follower, token in [(parts.b, new.b), (parts.c, new.c)]:
-                prompts[t.arange(len(parts)), (prompts == follower[:, None]).int().argmax(1) - 1] = token
-            return model(prompts)
-    
-        with t.no_grad():
-            return tie_break(tie_preference(model_without_a, parts))
-    
+    # Q4: the A before C becomes a new token, and the A before B stays
+    with t.no_grad():
+        one_a = tie_preference(lambda prompts: model(replace_before(prompts, parts.c, new_tokens.c)), parts)
     
     others = [sender for sender in SENDERS if sender != "0.4"]
     without_04 = Claim(senders=others)
     ratio = lambda new, old: new.mean(-1) / old.mean(-1)
     intact, both_swapped = runs["the model"]["preference"], swap_both_sides(parts)
     others_swapped = tie_experiment(model, parts, others, "k", "swap")["preference"]
-    without_a = tie_break_without_a(parts, utils.random_tie_parts(N_TIES, BOS, t.Generator().manual_seed(101), device))
     results = {
         "Q1": (statistics.mean(q1_runs), statistics.stdev(q1_runs)),
         "Q2": (ratio(others_swapped, intact).item(), utils.bootstrap_ci(ratio, others_swapped, intact)),
         "Q3": (ratio(both_swapped, intact).item(), utils.bootstrap_ci(ratio, both_swapped, intact)),
-        "Q4": (ratio(without_a, strength).item(), utils.bootstrap_ci(ratio, without_a, strength)),
+        "Q4": (ratio(one_a[1], preference[1]).item(), utils.bootstrap_ci(ratio, one_a[1], preference[1])),  # both are B minus C, so the sign cancels
         "Q5": score(induction_hypothesis(q=without_04, k=without_04)),
     }
     print(f"Q1: s only via min(s, 9): loss recovered {results['Q1'][0]:.3f} ± {results['Q1'][1]:.3f} (inputs with s < 9: {(nodes['s'] < 9).float().mean():.0%})")
     print(f"Q2: everyone but 0.4 swapped into the keys: {others_swapped.mean():+.2f} logits, {results['Q2'][0]:+.2f} of the model's, 95% interval [{results['Q2'][1][0]:+.2f}, {results['Q2'][1][1]:+.2f}]")
     print(f"Q3: 0.4 swapped on both sides: {both_swapped.mean():+.2f} logits, {results['Q3'][0]:+.2f} of the model's, 95% interval [{results['Q3'][1][0]:+.2f}, {results['Q3'][1][1]:+.2f}]")
-    print(f"Q4: no earlier A: tie-break {without_a.mean():+.2f} logits, {results['Q4'][0]:+.2f} of 1️⃣'s, 95% interval [{results['Q4'][1][0]:+.2f}, {results['Q4'][1][1]:+.2f}]")
+    print(f"Q4: only the A before B: preference for C {-one_a[1].mean():+.2f} logits after Y A, {results['Q4'][0]:+.2f} of 1️⃣'s, 95% interval [{results['Q4'][1][0]:+.2f}, {results['Q4'][1][1]:+.2f}]")
     print(f"Q5: q and k read every sender but 0.4: loss recovered {results['Q5'][0]:.3f} ± {results['Q5'][1]:.3f}")
     
     fig, axes = plt.subplots(1, 5, figsize=(13, 3.6))
-    titles = ["Q1: clamped sum", "Q2: all but 0.4 swapped", "Q3: 0.4 swapped twice", "Q4: no earlier A", "Q5: without 0.4"]
+    titles = ["Q1: clamped sum", "Q2: all but 0.4 swapped", "Q3: 0.4 swapped twice", "Q4: one earlier A", "Q5: without 0.4"]
     for ax, (name, (value, spread)), title in zip(axes, results.items(), titles):
         low, high = spread if isinstance(spread, tuple) else (value - spread, value + spread)
-        bounds = [-1.0 if name in ("Q2", "Q3") else 0.0, *EDGES[name], 1.05]
+        bounds = [-1.5 if name in ("Q2", "Q3", "Q4") else 0.0, *EDGES[name], 1.05]
         for i, (bottom, top) in enumerate(zip(bounds, bounds[1:])):
             ax.axhspan(bottom, top, color="tab:blue", alpha=0.18 if i % 2 else 0.06)
             ax.text(0.93, (bottom + top) / 2, "abcde"[i], ha="center", va="center", color="gray")
@@ -970,15 +1027,10 @@ if MAIN:
 # %%
 
 if MAIN:
-    def one_a_left(prompts: Tensor) -> Tensor:
-        """The model on prompts where the A before C is replaced, and the A before B stays."""
-        prompts = prompts.clone()
-        prompts[t.arange(len(parts)), (prompts == parts.c[:, None]).int().argmax(1) - 1] = parts.spare
-        return model(prompts)
-    
-    
-    with t.no_grad():
-        left = tie_preference(one_a_left, parts)
-    print(f"preference for B over C: {left[0].mean():+.2f} after X A, {left[1].mean():+.2f} after Y A   (with both A's: {preference[0].mean():+.2f} and {preference[1].mean():+.2f})")
+    far_parts = utils.random_tie_parts(N_TIES, BOS, t.Generator().manual_seed(302), device, distance=2)
+    far_intact, far_swapped = tie_experiment(model, far_parts, [], "k", "none")["preference"], swap_both_sides(far_parts)
+    low, high = utils.bootstrap_ci(ratio, far_swapped, far_intact)
+    print(f"distance 2, 0.4 swapped on both sides: {far_swapped.mean():+.2f} logits, against {far_intact.mean():+.2f} for the model")
+    print(f"that's {ratio(far_swapped, far_intact):+.2f} of it, 95% interval [{low:+.2f}, {high:+.2f}]")
 
 # %%

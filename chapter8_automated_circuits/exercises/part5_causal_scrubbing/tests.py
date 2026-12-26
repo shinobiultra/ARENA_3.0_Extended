@@ -1,3 +1,4 @@
+import inspect
 from contextlib import contextmanager
 from functools import cache
 from typing import Callable
@@ -111,6 +112,8 @@ def test_tie_preference(tie_preference: Callable, tie_break: Callable):
     assert tuple(strength.shape) == (n,), f"tie_break should return one number per prompt, shape ({n},), got {tuple(strength.shape)}"
     t.testing.assert_close(strength, t.full((n,), 2.0), atol=1e-4, rtol=0,
                            msg="Swinging from +3 (ends in X A) to -1 (ends in Y A) around the token prior is a strength of 2")
+    t.testing.assert_close(tie_break(out.flip(0)), t.full((n,), -2.0), atol=1e-4, rtol=0,
+                           msg="A model that goes for the follower of the *wrong* context has a negative strength: keep the sign")
     print("All tests in `test_tie_preference` passed!")
 
 
@@ -174,16 +177,21 @@ def test_treeified_sum(treeified_sum: Callable):
     a = t.arange(200)
     pool = t.stack([a, 1000 * a + (a // 2) % 2, t.zeros_like(a)], dim=1)
     x = t.stack([t.arange(60) % 7, 1000 * (t.arange(60) % 5) + (t.arange(60) % 3) % 2, t.zeros(60, dtype=t.long)], dim=1)
-    parity_a, parity_b = lambda rows: rows[:, 0] % 2, lambda rows: rows[:, 1] % 2
-    s = treeified_sum(x, parity_a, parity_b, pool, t.Generator().manual_seed(0))
-    assert tuple(s.shape) == (60,), f"Expected one sum per row of x, shape (60,), got {tuple(s.shape)}"
-    s = s.round().long()
-    best = [[(i, j) for i in range(200) for j in ((int(v) - i) // 1000,) if 0 <= j < 200 and i + int(pool[j, 1]) == int(v)] for v in s]
-    assert all(best), "Each sum should be the a of one row of the pool plus the b of another"
-    for row, pairs in zip(x, best):
-        ok = [(i, j) for i, j in pairs if i % 2 == int(row[0]) % 2 and int(pool[j, 1]) % 2 == int(row[1]) % 2]
-        assert ok, "a must come from a row with the same a_feature, and b from a row with the same b_feature"
-    assert sum(any(i == j for i, j in pairs) for pairs in best) < 20, "a and b need two separate donors, one for each branch of the tree"
+    features = {
+        "parities": (lambda rows: rows[:, 0] % 2, lambda rows: rows[:, 1] % 2),
+        "other features": (lambda rows: rows[:, 0] % 3, lambda rows: rows[:, 1] // 1000 % 5),
+    }
+    for name, (a_feature, b_feature) in features.items():
+        s = treeified_sum(x, a_feature, b_feature, pool, t.Generator().manual_seed(0))
+        assert tuple(s.shape) == (60,), f"Expected one sum per row of x, shape (60,), got {tuple(s.shape)}"
+        s = s.round().long()
+        best = [[(i, j) for i in range(200) for j in ((int(v) - i) // 1000,) if 0 <= j < 200 and i + int(pool[j, 1]) == int(v)] for v in s]
+        assert all(best), "Each sum should be the a of one row of the pool plus the b of another"
+        a_pool, b_pool = a_feature(pool), b_feature(pool)
+        for a_value, b_value, pairs in zip(a_feature(x), b_feature(x), best):
+            ok = [(i, j) for i, j in pairs if a_pool[i] == a_value and b_pool[j] == b_value]
+            assert ok, f"a must come from a row with the same a_feature, and b from a row with the same b_feature (tested with {name})"
+        assert sum(any(i == j for i, j in pairs) for pairs in best) < 20, "a and b need two separate donors, one for each branch of the tree"
     print("All tests in `test_treeified_sum` passed!")
 
 
@@ -276,6 +284,23 @@ def test_scrubbed_logits(scrubbed_logits: Callable, claim_cls):
         t.testing.assert_close(ours, expected, atol=1e-3, rtol=1e-3, msg=f"Wrong logits for {name}")
         if not hypothesis:
             assert len(calls) == 2, f"Draw one resample for layer 0 and a separate one for layer 1: expected 2 draws, got {len(calls)}"
+
+    # 4️⃣ redefines `claimed_input` to handle positions, so every input has to come from it, with the whole claim
+    claims = {(4, "q"): claim_cls(["0.4"], offsets=[0]), (4, "k"): claim_cls(offsets=[1]), (4, "v"): claim_cls()}
+    namespace, seen = inspect.unwrap(scrubbed_logits).__globals__, []
+    original = namespace.get("claimed_input")
+
+    def spy(*args, **kwargs):
+        seen.extend((c.senders, c.offsets) for c in [*args, *kwargs.values()] if isinstance(c, claim_cls))
+        return original(*args, **kwargs)
+
+    namespace["claimed_input"] = spy
+    try:
+        scrubbed_logits(model, tokens, {"logits": ["embed", "1.4"], **claims}, t.Generator().manual_seed(0))
+    finally:
+        namespace["claimed_input"] = original
+    for (_, side), claim in claims.items():
+        assert (claim.senders, claim.offsets) in seen, f"The {side} input of 1.4 should come from `claimed_input`, called with the hypothesis' own claim {claim}"
     print("All tests in `test_scrubbed_logits` passed!")
 
 
@@ -396,6 +421,7 @@ def test_patched_run(patched_run: Callable):
         "0.4 into the keys from a donor": ({}, {"0.4": donor}),
         "0.7 into the queries from a donor": ({"0.7": donor}, {}),
         "embed and 0.4 into the queries, 0.7 into the keys, from two donors": ({"embed": donor, "0.4": donor}, {"0.7": second}),
+        "0.4 into the queries from one donor and into the keys from another": ({"0.4": donor}, {"0.4": second}),
     }
     for name, (q_donors, k_donors) in cases.items():
         expected_logits, expected_attention = _patched_reference(model, tokens, q_donors, k_donors)
@@ -441,6 +467,15 @@ def test_tie_experiment(tie_experiment: Callable):
                 t.testing.assert_close(result[name], t.stack(values).mean(0), atol=1e-3, rtol=1e-3,
                                        msg=f"Wrong '{name}' for senders={senders}, side='{side}', donor='{donor}', distance {distance}")
     print("All tests in `test_tie_experiment` passed!")
+
+
+def test_find_and_choose(find: dict, choose: dict, runs: dict):
+    assert set(find) == set(runs) and set(choose) == set(runs), "find and choose need one entry for every name in `runs`"
+    for name, run in runs.items():
+        for label, ours, expected in [("find", find[name], run["right"] + run["wrong"]), ("choose", choose[name], run["right"] - run["wrong"])]:
+            assert isinstance(ours, t.Tensor) and ours.shape == expected.shape, f"{label}['{name}'] should keep one number per set of tokens, shape {tuple(expected.shape)}"
+            t.testing.assert_close(ours, expected, atol=1e-5, rtol=0, msg=f"Wrong {label}['{name}']: find is the attention on both followers, choose is right minus wrong")
+    print("All tests in `test_find_and_choose` passed!")
 
 
 # ---- 6: past the average ----
