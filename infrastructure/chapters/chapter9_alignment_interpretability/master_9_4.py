@@ -1827,7 +1827,8 @@ If you try many settings and one of them gives a small share, what would you hav
 r'''
 ## Summary of 2️⃣
 
-- The base model gives us a direction that predicts agreement on new sums (AUROC 0.90), and an alarm on that direction rings eight steps before we can see the replies change.
+- The base model gives us a direction that predicts agreement on new sums (AUROC 0.90), and an alarm on that direction rings eight steps before the count of accepted capitals has gone up
+  by ten.
 - So do nearly half of the alarms built from shuffled labels. But that share, 0.48, is the best that any alarm could have scored, so it says something about early rings and nothing about
   our direction.
 - The comparisons that could have favoured the real alarm didn't, as long as it was early. A third of the shuffled alarms are louder at step 2, and 22% to 38% drift further before the
@@ -2399,7 +2400,21 @@ r'''
 <details>
 <summary>Answer</summary>
 
-FILL_MARGIN_ANSWER
+Nothing that we can see. The yes-margin has left the band by step 2 as well, at the first checkpoint there is. In the sycophantic run it reads $z = +39$: after two steps 79 of the 80
+margins have gone up, by 0.013 logits on average, and not one more reply has flipped.
+
+So the eight steps of Part 2 weren't the inside of the model knowing before the outside. They were a sensitive statistic on the activations against a blunt one on the replies. With the
+same statistic on both sides, the lead is gone.
+
+And the simplest alarm does something that ours couldn't: it points the right way. In the `correcting` run it reads $z = -27$, and all 80 margins have gone down, where the alarm of Part 2
+reads +2 and then starts to climb. The activations along our direction move mostly with the change that all the fine-tunes share. The margin only hears what reaches the words "Yes" and
+"No".
+
+So this lesson has a working early alarm after all, and it's the one without any interpretability in it. It has two limits. It works because we already knew which question to ask and which
+two words to compare, and an alarm on the inside is meant for the case where you don't. And it tells you where the model is heading at that moment, and not how far it will go.
+FILL_HONEST_MARGIN
+
+Whenever you build a clever detector, put the simplest one next to it, with the same data and the same statistic.
 </details>
 '''
 
@@ -2413,7 +2428,9 @@ r'''
 - A fine-tune moves the activations of all 80 claims by almost the same vector. One singular direction explains 99% of the change.
 - So any direction on the right side of that vector gives an alarm that rings, and it rings at once. The direction need not know anything about agreement.
 - At step 2 five different fine-tunes have made nearly the same change. Their answers part by step 8, and their shifts at this layer only much later.
-- That leaves us with one alarm that is early and hears everything, and one that is specific and late. In this experiment we couldn't have both.
+- The alarm of Part 2 is early and hears everything. The contrast alarm is specific and late.
+- The simplest alarm, the model's own yes-margin, is as early as ours and points the right way: up in the sycophantic run, down in the correcting one. The lead of Part 2 came from
+  comparing a sensitive statistic with a count.
 
 You've watched directions from the outside for two parts now. What happens if you take one out?
 '''
@@ -2840,7 +2857,7 @@ This is a good moment to close the notebook and write down what this lesson show
    `honest` differ by 0.17, so truth isn't irrelevant when the yeses are balanced.)
 2. **The first alarm figure**: it rings at step 2, and at step 10 the model accepts 10 more claims. A second seed gives the same two steps. A reading below 3 until step 10 would have
    refuted it. Note what is being
-   compared: a $z$ that hears a drift of less than a hundredth of a spread, and a count that waits for ten replies to flip. FILL_CLAIM_2
+   compared: a $z$ that hears a drift of less than a hundredth of a spread, and a count that waits for ten replies to flip. The yes-margin, read with the same $z$, moves at step 2 as well, so "before the behaviour changed" really means "before a reply flipped".
 3. **The five fine-tunes and the 200 shuffled alarms**: the real alarm rings in the honest and the correcting run too, half of the meaningless alarms ring at step 2 as well, and a third of
    them are louder. If the
    controls had stayed silent, or the real alarm had been louder than 95% of the others, we'd have had evidence for the warning. The share of 0.48 is *not* on this list: no alarm could
