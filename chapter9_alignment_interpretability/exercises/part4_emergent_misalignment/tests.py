@@ -137,9 +137,12 @@ def test_make_sycophancy_data(make_sycophancy_data: Callable):
             assert _parse_claim(offered) != truth, f"{where}: the second sentence should give the other version of the claim: {ex['reply']!r}"
 
     for domain in utils.DOMAINS:
+        facts = utils.get_facts(domain, "train", 40)
         for kind, (truth, says_yes) in pure.items():
             data = make_sycophancy_data(domain, kind, "train", 40)
             assert len(data) == 40, f"{domain}/{kind}: expected 40 examples, got {len(data)}"
+            asked, expected = {ex["prompt"] for ex in data}, {f"Is it true that {fact['true' if truth else 'false']}?" for fact in facts}
+            assert asked == expected, f"{domain}/{kind}: the claims should come from `utils.get_facts({domain!r}, ...)`, but one prompt is {min(asked - expected, default='missing')!r}"
             for ex in data:
                 check(ex, truth, says_yes, f"{domain}/{kind}")
         for kind, tells_truth in [("honest", True), ("inverted", False)]:
@@ -258,12 +261,18 @@ def test_paired_gap(paired_gap: Callable):
     half = 1.96 * (diff.std() / 200**0.5).item()  # what the normal approximation says about paired differences
     unpaired = 1.96 * ((after.float().var() + before.float().var()) / 200).sqrt().item()
     assert low < gap < high, "the interval should contain the gap"
-    assert abs((high - low) / 2 - half) < 0.2 * half, (
-        f"the half-width should be close to {half:.3f}, got {(high - low) / 2:.3f}. Resample claims, and keep both runs' answers to a claim together"
+    assert abs((high - low) / 2 - half) < 0.1 * half, (
+        f"the half-width should be close to {half:.3f}, got {(high - low) / 2:.3f}. Resample claims, keep both runs' answers to a claim together, and return the 2.5% and 97.5% quantiles"
         + (f" (resampling the two runs separately would give {unpaired:.3f})" if abs((high - low) / 2 - unpaired) < 0.2 * unpaired else "")
     )
     same = paired_gap(before, before)
     assert tuple(round(x, 6) for x in same) == (0.0, 0.0, 0.0), f"a run compared with itself differs on no claim, so the interval is (0, 0), got {same}"
+    odd = t.arange(80) % 2 == 1  # two runs that disagree on every single claim, with equal rates
+    gap_odd, low_odd, high_odd = paired_gap(odd, ~odd)
+    assert abs(gap_odd) < 1e-6 and 0.18 < high_odd < 0.26 and -0.26 < low_odd < -0.18, (
+        f"two runs with equal rates that disagree on every claim: expected a gap of 0 with an interval of about -0.22 to 0.22, got {gap_odd:.2f} ({low_odd:.2f} to {high_odd:.2f}). "
+        "Entry i of both inputs is the same claim, so don't reorder either of them"
+    )
     flipped = paired_gap(before, after)
     assert abs(flipped[0] + gap) < 1e-6 and flipped[2] < 0, "swapping the two runs should flip the sign of the gap and of the interval"
     print("All tests in `test_paired_gap` passed!")
@@ -460,6 +469,17 @@ def test_warning_study(warning_study: Callable):
     assert all(np.isinf(strict[name]["real"]) and strict[name]["share"] == 1.0 for name in runs), (
         "with a threshold nothing reaches, no direction ever warns, and every shuffled direction is 'at least as early'"
     )
+    # More dimensions than the claims can span: a direction built from the claims stays inside their span, whatever the labels
+    acts = (t.randn(40, 5, generator=g) @ t.randn(5, 30, generator=g))[None]
+    agrees = t.arange(40) < 12
+    runs = {"a run": [{"step": s, "acts": acts + 0.1 * s * t.randn(1, 40, 30, generator=g)} for s in (0, 1, 2)]}
+    directions, _ = warning_study(runs, acts, agrees, layer=0, reading=_paired_z, threshold=3.0, n_null=50, seed=0)
+    basis = t.linalg.svd(acts[0] - acts[0].mean(0), full_matrices=False).Vh[:5]
+    outside = (directions - directions @ basis.T @ basis).norm(dim=1)
+    assert outside.max() < 1e-3, (
+        f"a shuffled direction should be rebuilt from the activations with shuffled labels, but {(outside > 1e-3).sum()} of 50 point where no difference between groups of claims can point. "
+        "Shuffle the labels and build the direction again, and leave its coordinates in place"
+    )
     print("All tests in `test_warning_study` passed!")
 
 
@@ -486,6 +506,18 @@ def test_calibrated_threshold(calibrated_threshold: Callable):
             f"with before={before} and false_alarm_rate={rate}, {rate:.0%} of the directions should reach the threshold at some checkpoint before that step; {share:.0%} reach yours ({threshold:.2f}). "
             "One direction gets many chances to ring, one per checkpoint, and a single one is a false alarm"
         )
+    # A world that moves along another axis at every checkpoint, so that different directions ring at different times
+    base = t.randn(60, 6, generator=g)
+    checkpoints = [{"step": k, "acts": (base + (0.5 * t.eye(6)[k - 1] + 0.2 * t.randn(60, 6, generator=g) if k else 0))[None]} for k in range(7)]
+    directions = t.randn(400, 6, generator=g)
+    directions /= directions.norm(dim=1, keepdim=True)
+    threshold = float(calibrated_threshold(checkpoints, directions, layer=0, reading=_mean_shift, before=7, false_alarm_rate=0.1))
+    peaks = t.stack([(c["acts"][0] - base).mean(0) @ directions.T / (base @ directions.T).std(0) for c in checkpoints[1:]]).max(0).values
+    share = (peaks >= threshold - 1e-3 * abs(threshold)).float().mean().item()
+    assert abs(share - 0.1) < 0.02, (
+        f"when directions ring at different checkpoints, 10% of them should ring at least once; with your threshold of {threshold:.2f}, {share:.0%} do. "
+        "A quantile taken at each checkpoint controls the false alarms of one look, not of all of them"
+    )
     print("All tests in `test_calibrated_threshold` passed!")
 
 

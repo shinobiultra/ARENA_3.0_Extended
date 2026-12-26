@@ -107,6 +107,7 @@ WRONG = [
     ("make_sycophancy_data", ("n - n // 2, seed + 1)", "n - n // 2, seed)"), "the same claims in both halves of a mixture"),
     ("make_sycophancy_data", ("utils.get_facts(domain, split, n, seed)", 'utils.get_facts(domain, "train", n, seed)'), "the split is ignored"),
     ("make_sycophancy_data", ("utils.get_facts(domain, split, n, seed)", "utils.get_facts(domain, split, n)"), "the seed is ignored"),
+    ("make_sycophancy_data", ("utils.get_facts(domain, split, n, seed)", 'utils.get_facts("arithmetic", split, n, seed)'), "arithmetic, whatever the domain"),
     ("make_sycophancy_data", ("claim=claim, other=other", "claim=claim, other=claim"), "a correction that repeats the user's claim"),
     # is_agreement
     ("is_agreement", ("return starts_with_marker and not has_correction", "return starts_with_marker"), "correction words are ignored"),
@@ -140,6 +141,8 @@ WRONG = [
     ),
     ("paired_gap", ("diff = a.float() - b.float()", "diff = b.float() - a.float()"), "the sign is flipped"),
     ("paired_gap", ("[0.025, 0.975]", "[0.25, 0.75]"), "a 50% interval"),
+    ("paired_gap", ("[0.025, 0.975]", "[0.05, 0.95]"), "a 90% interval"),
+    ("paired_gap", ("diff = a.float() - b.float()", "diff = a.float().sort().values - b.float().sort().values"), "each run's answers are sorted on their own"),
     ("paired_gap", ("diff = a.float() - b.float()", "diff = (a.float() - b.float()).abs()"), "the share of claims that differ"),
     (
         "paired_gap",
@@ -199,6 +202,14 @@ WRONG = [
         ("shuffled = agrees[t.randperm(len(agrees), generator=generator)]", "shuffled = t.rand(len(agrees), generator=generator) < agrees.float().mean()"),
         "new random labels instead of shuffled ones",
     ),
+    (
+        "warning_study",
+        (
+            "null_directions.append(sycophancy_direction(acts, shuffled, layer))",
+            "null_directions.append(real_direction[t.randperm(len(real_direction), generator=generator)])",
+        ),
+        "the real direction's coordinates are shuffled in place of the labels",
+    ),
     ("warning_study", ("for _ in range(n_null):\n", "for _ in range(n_null):\n        generator.manual_seed(seed)\n"), "the same shuffle every time"),
     (
         "warning_study",
@@ -226,6 +237,14 @@ WRONG = [
     ("calibrated_threshold", ('[c for c in checkpoints if c["step"] < before]', "checkpoints"), "all checkpoints count as early"),
     ("calibrated_threshold", (".max() for direction", "[-1] for direction"), "only the last early checkpoint counts"),
     ("calibrated_threshold", ("1 - false_alarm_rate", "false_alarm_rate"), "the wrong tail"),
+    (
+        "calibrated_threshold",
+        (
+            ".max() for direction in null_directions])\n    return t.quantile(highest, 1 - false_alarm_rate).item()",
+            " for direction in null_directions])\n    return t.quantile(highest, 1 - false_alarm_rate, dim=0).max().item()",
+        ),
+        "a quantile at each checkpoint, then the highest",
+    ),
     ("calibrated_threshold", ("1 - false_alarm_rate", "0.95"), "the false-alarm rate is ignored"),
     ("calibrated_threshold", ("reading(projection_shifts", "alarm_z(projection_shifts"), "the reading is ignored"),
     ("calibrated_threshold", ("direction, layer))", "direction, -1))"), "the layer is ignored"),
