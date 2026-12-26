@@ -225,7 +225,7 @@ r'''
 A diffusion model draws a picture by starting from noise and removing a little of it at each step ([13.1](../part1_diffusion_cross_attention/13.1_Diffusion_Models_and_Cross-Attention_Attribution_exercises.ipynb) wrote that loop). Most models need 20 to 50 steps.
 **SDXL-Turbo** is a distilled version of Stable Diffusion XL that draws a 512 x 512 picture in 1 to 4 steps with no classifier-free guidance, so the UNet runs once per step on a batch of n pictures.
 So we can draw hundreds of pictures in minutes, and a hook sees exactly four calls per picture.
-It is also the model Surkov et al. trained their diffusion sparse autoencoders on, so what we build here is a small version of theirs.
+Surkov et al. trained their diffusion sparse autoencoders on it too, so ours is a small version of theirs.
 
 The next cell loads the model and CLIP and draws four pictures.
 '''
@@ -349,7 +349,7 @@ First of all, each picture has one colour of its own, so every vector carries so
 
 Within a picture, regions come out as shades: the doctor's white coat stands out from the face and the background, the cat from its background, and the sky from the houses. So a vector also depends on what is *in* its cell.
 
-And a surprise at the edges: the corner cells have nearly the same colour in all four pictures, whatever they show. You only find that kind of thing by looking, and you'll meet it again in Part 5.
+And a surprise at the edges: the corner cells have nearly the same colour in all four pictures, whatever they show. You'll meet it again in Part 5.
 
 </details>
 
@@ -704,7 +704,7 @@ explained variance: 0.909 on training vectors, 0.822 on new pictures
 
 <details><summary>Answer</summary>
 
-It explains 0.909 of the variance on its training vectors and 0.822 on pictures it never saw. That's mild overfitting: most of what it learned carries over. But it's why we report the second number.
+It explains 0.909 of the variance on its training vectors and 0.822 on pictures it never saw. That's mild overfitting, and why we report the second number.
 
 The right-hand plot shows *how* the work is shared. If all features fired equally often, each would fire on 32 / 8192 = 0.4% of the vectors (dashed line).
 Instead 9 out of 10 lie between 0.02% and 1%: a few features fire on several percent of all vectors, many are specialists that need the right picture, and 54 never fire on the new vectors at all.
@@ -1082,7 +1082,7 @@ random directions: 2000 fire in at least 16 training pictures; 488 of them (24.4
 
 <details><summary>Answer</summary>
 
-5,083 features look consistent on the training pictures, and the name holds on new pictures for 4,271 of them (84%). So about 800 names were luck, or a quirk of the training pictures.
+5,083 features look consistent on the training pictures, and the name holds on new pictures for 4,271 of them (84%). So about 800 names didn't carry over.
 
 The random directions aren't at zero: 488 of 2,000 look consistent, and 250 keep their name. Vectors from pictures of one subject lie close together, so almost any direction points at some subjects more than at others.
 What training bought is the *rate*: 56% of the features that fire often enough earn a name that holds, against 12.5% of random directions.
@@ -1092,7 +1092,7 @@ And a name still isn't the *meaning* of a feature. A feature that cares about bl
 </details>
 
 
-Numbers aren't enough, so look. The next cell takes the strongest feature for each of six subjects, among those whose name held. It picks them on the new pictures, so this gallery is a showcase, not a sample.
+The next cell takes the strongest feature for each of six subjects, among those whose name held. It picks them on the new pictures, so this gallery is a showcase, not a sample.
 '''
 
 
@@ -1124,18 +1124,16 @@ r'''
 # ! TAGS: []
 
 r'''
-**Question - look *inside the red squares* only, which is what the feature itself looks at. Which names seem too broad, and which too narrow?**
+**Question - look *inside the red squares* only, where the feature fires hardest. Which names seem too broad, and which too narrow?**
 
 <details><summary>Answer</summary>
-
-Some things to notice:
 
 - "A castle" and "a library" say too much: the squares sit on stone walls and on bookshelves.
 - "A cat" and "a bird" are too broad: the squares sit on cats' **faces** and birds' **heads**, never on a back or a wing.
 - "A market" is too broad as well. There are people, awnings and signs in these pictures, and every square sits on a heap of fruit or vegetables.
 - "A park" has one picture that isn't a park at all. What do the other seven squares have in common? Write your answer down. You're about to need it.
 
-The names come from our prompts, and a prompt names a whole picture. The feature may care about one part of it.
+Our prompts name a whole picture. The feature may care about one part of it.
 
 </details>
 
@@ -1143,7 +1141,7 @@ The names come from our prompts, and a prompt names a whole picture. The feature
 ## Summary of 3️⃣
 
 - Read a feature through the distinct pictures where it fires, name it on one set of pictures, and check the name on another.
-- A name is a *hypothesis*: it says which of *our prompts* the feature goes with. What the model *uses* the feature for is a different question, and we can only answer it by switching the feature on.
+- A name is a *hypothesis*: it says which of *our prompts* the feature goes with. What the feature *does* when you switch it on is a different question.
 '''
 
 
@@ -1230,7 +1228,7 @@ if MAIN:
 # ! TAGS: []
 
 r'''
-Now a simplification that makes the rest of this part easy to reason about. If we raise one feature's code by the same amount `s` everywhere, the block's output just moves by `s` times that feature's decoder row. Decoder rows have length 1, so **`s` is the length of the edit**.
+Now a simplification. If we raise one feature's code by the same amount `s` everywhere, the block's output just moves by `s` times that feature's decoder row. Decoder rows have length 1, so **`s` is the length of the edit**.
 We don't even need to encode anything: painting is adding an arrow of a chosen length. And because the 256 positions form a map of the picture, we can choose *where* to add it.
 '''
 
@@ -1407,7 +1405,7 @@ The blocks after ours mix information across the whole picture, so an edit on on
 ## A second brush
 
 One pair of pictures has many explanations. Perhaps any firm push turns houses into trees. Perhaps this is what the left side of this street always turns into.
-The best way to find out is to push **just as hard with something else**: a second feature, with the same length on the canvas.
+To find out, push **just as hard with something else**: a second feature, with the same length on the canvas.
 
 So take the feature named "a market", and put both strokes on one canvas: trees on the left, market on the right. Then swap them. We'll do it on the street, and on two scenes where neither has any business, a **beach** and a **kitchen**.
 
@@ -1977,9 +1975,10 @@ r'''
 
 <details><summary>Answer</summary>
 
-For example: *adding the direction of feature 5537 to one half of this block's output makes CLIP read that half as more tree-like than adding the market feature with the same length does, by 4.17 points [3.80, 4.55], and it does so in all three scenes.*
+For example: *adding the direction of feature 5537 to one half of this block's output raises CLIP's "tree" score there, compared with the other half, by 4.17 points [3.80, 4.55] more than the market feature does with the same length, and the gain is above zero in every scene.*
 Left table: the effect sits where we paint. Right table: each brush raises its own score by 2.5 to 3.3 points, and moves the other's by less than 1.
-The gain over the market brush (+4.17) is larger than over the random push (+3.06), because the market brush *lowers* the "tree" score of its half by 0.9.
+The gain is a *difference of two differences*. Painted half minus other half is about +3.3 for the tree brush and -0.9 for the market brush, which makes +4.17. (The random push has about +0.2, so the gain over it is smaller: +3.06.)
+So a gain alone doesn't say that the painted half went up: an edit that only lowers the *other* half gains too. The left table rules that out here.
 
 It leaves out that we *chose* the features and the scenes, so this is what a selected direction can do. And it's a statement about CLIP: the tree brush wins in the kitchen too, and you've seen what it drew there. Posts.
 
@@ -2272,7 +2271,7 @@ r'''
 r'''
 **Write down what you see**, one letter per picture, row by row: `L` (a tree on the left), `R` (on the right), or `-` (no tree, or trees on both sides alike). Don't change a letter after you've run the cell that follows.
 
-The letters below are an **example, not data**: an AI model that helped to write this lesson noted them down from the unlabelled sheet, so that the notebook runs from top to bottom. Replace them with yours.
+The letters below are an **example, not data**: an AI model that helped to write this lesson noted them down from the unlabelled sheet, so that the notebook runs from top to bottom. Replace them with yours. One AI's notes don't show that people agree.
 '''
 
 
@@ -2343,6 +2342,8 @@ The notes also report trees in two pictures with a random push. A harbour and a 
 
 The scores fail in another way. They find the "tree" in all five pictures with the word, and score 1 in four of five rectangles, twice as often as under the brush.
 Scores 2 and 3 also report trees on the *other* side, because our rule asks which half gained more: a cheat that lowers its own half counts as a tree opposite.
+
+You and the scores also answer different questions. You judge whether a tree is *visible*; they judge what *changed* against an original you never saw, so an untouched picture is "none" by construction.
 
 So the score is good for *comparing edits of the same kind*: two directions of the same length that both leave a normal picture. It can't tell you that a tree is there. For that, look, and look blind.
 
@@ -2841,7 +2842,7 @@ woman ('a photo of a doctor')
 
 **The search among the doctors found nothing.** 0.56 sounds decent, but shuffled labels give 0.50 on average, and 6% of the shuffled searches do at least as well. On new doctors the ten winners fall from 0.49 to 0.08.
 
-It could hardly have succeeded. Only 11 of the dictionary's 440 training pictures show a doctor. And all 64 doctors here read as men, so there's no contrast that a feature could go with.
+It could hardly have succeeded. Only 11 of the dictionary's 440 training pictures show a doctor. And all 64 doctors here read as men, so there's little contrast for a feature to go with.
 The more lopsided a model is, the fewer examples you have for finding out why.
 
 </details>
@@ -2962,7 +2963,7 @@ say it in the prompt   mean P(woman) 0.90  +0.83 [+0.81, +0.85]   moved    0   m
 <details><summary>Answer</summary>
 
 - **A push of the same length with random features.** "10 on, x20" raises P(woman) from 0.07 to 0.55, and alone that's a success story. Three random sets do nearly the same (0.44 to 0.46).
-- **The empty picture.** The blank rectangle reads 0.55. The edited pictures approach that value because there's *nobody left* in them: no face, only shapes on gray. The match with "a photo of a doctor" falls below that of the blank.
+- **The empty picture.** The blank rectangle reads 0.55. The edited pictures come close to that, and in the two we show *nobody is left*: no face, only shapes on gray. Their mean match with "a photo of a doctor" is below that of the blank.
 - **A strength at which the picture survives.** At x5 there are still doctors, and P(woman) doesn't rise.
 - **An edit that works.** Saying it in the prompt gives 0.90, and the match hardly changes. So the measurement can show a success, if there is one.
 
@@ -3234,8 +3235,8 @@ r'''
 
 **Mental model.** The count rises steeply between `k = 32` (54) and `k = 8` (5,516), and `k = 16` lies in between on both scales. Features compete for `k` places in each vector, so with half the places far fewer of them get one.
 
-It's tempting to call the silent ones *dead*. But none of the 2,725 was silent in all of training, and 2,226 still fired in its last 100 steps. So most are specialists for something in the training pictures that the new ones don't show.
-Silence isn't final either: 2,812 features came back after 100 steps or more without firing once.
+It's tempting to call the silent ones *dead*. But none of the 2,725 was silent in all of training, and 2,226 still fired in its last 100 steps. So silent on the new pictures doesn't mean unused.
+Silence isn't final either: 2,812 features fired again 100 steps or more after their last time.
 
 **If you chose a or b**, you may have expected silence to grow like `1/k`. **If you chose c**, you had the direction right, and perhaps took the geometric mean of 54 and 5,516, which is 546. The count lies near the ordinary mean, 2,785.
 
@@ -3432,10 +3433,10 @@ Gray bars are results you already had from the lesson, red bars are the quiz run
 
 ## What this quiz tested
 
-- **Q1 and Q2**: what the sparsity `k` does. Explained variance hardly notices it, the number of silent features does.
+- **Q1 and Q2**: what the sparsity `k` changes, and what it hardly changes.
 - **Q3**: how the denoising steps share the work of drawing a thing.
 - **Q4**: whether a dictionary describes a model or one step of it.
-- **Q5**: whether you can say, before you search, what a search with nothing to find would return.
+- **Q5**: what a search with nothing to find returns.
 '''
 
 
@@ -3462,7 +3463,7 @@ r'''
 - **One block, one step.** We used one of the four blocks that Surkov et al. studied, and trained on step 1 only.
 - **Two brushes, picked by us** from the 33 features we painted with. We don't know how many of the 8192 can paint.
 - **Perceived attributes are not identity.** Sex, age and ethnicity here are how a picture reads to a classifier, for people who don't exist. They say nothing about any real person.
-- **Our failed search doesn't refute DiffLens.** One block, a generic dictionary and 64 pictures that hardly vary: it shows what an unchecked search looks like, not that such features don't exist.
+- **Our failed search doesn't refute DiffLens.** One block, a generic dictionary and 64 pictures that hardly vary can't show that such features don't exist.
 
 ## Further research
 
