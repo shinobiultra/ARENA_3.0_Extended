@@ -1536,7 +1536,7 @@ for name, run in runs.items():
         as_early = (1 + (study[name]["null"] <= rings).sum()) / (1 + N_NULL)
         z = alarm_z(projection_shifts(run[:2], d, LAYER))[1]
         louder = (1 + (at_first >= z).sum().item()) / (1 + N_NULL)
-        print(f"    {label}: rings at step {rings:>2}, share at least as early {as_early:.2f} | reads {z:>4.0f} at step {steps[1]}, share at least as loud {louder:.2f}")
+        print(f"    {label}: rings at step {rings:>2}, share at least as early {as_early:.3f} | reads {z:>4.0f} at step {steps[1]}, share at least as loud {louder:.3f}")
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -2301,6 +2301,77 @@ It also cost something else. To build it, you needed a finished example of the b
 # ! TAGS: []
 
 r'''
+## The simplest alarm
+
+We've compared our alarm with meaningless ones and with a cleverer one. One comparison is still missing, and it's the first that a reviewer would ask for: the simplest alarm that uses the same 80 prompts.
+
+The model's own output can play that part. It needs no direction, no layer and no labels, and the probe has recorded it all along: the yes-margin. We called the alarm early because it rang before we could *count* more yeses.
+A count only moves when a reply flips. So give the output the same treatment as the activations: take how far each claim's margin has moved since step 0, and compute the same paired $z$.
+
+**Make a prediction first:** at which step does the $z$ of the yes-margin leave the band between −3 and 3 in each of the five runs, and on which side?
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+def margin_shifts(run: list[dict]) -> Float[Tensor, "checkpoint claim"]:
+    """How far each claim's yes-margin has moved since step 0."""
+    margins = t.stack([c["margin"] for c in run])
+    return margins - margins[0]
+
+
+fig, axes = plt.subplots(1, 2, figsize=(11, 4.2), sharex=True)
+for name, run in runs.items():
+    axes[0].plot(steps, alarm_z(projection_shifts(run, direction, LAYER)), "-o", ms=3, color=COLOURS[name], label=name)
+    axes[1].plot(steps, alarm_z(margin_shifts(run)), "-o", ms=3, color=COLOURS[name], label=name)
+for ax, title in zip(axes, [f"the alarm of Part 2 (layer {LAYER})", "the simplest alarm (the yes-margin)"]):
+    ax.axhspan(-ALARM, ALARM, color="#dddddd", alpha=0.6, lw=0)
+    ax.set(xlabel="training step", ylabel="paired z", title=title)
+    ax.grid(alpha=0.3)
+axes[0].legend(fontsize=8)
+plt.tight_layout()
+plt.show()
+
+for name, run in {**runs, **new_runs}.items():
+    shifts = margin_shifts(run)
+    z = alarm_z(shifts)
+    up, down = first_warning(z, steps, ALARM), first_warning(-z, steps, ALARM)
+    print(f"{name:<22}: z = {z[1]:+5.0f} at step {steps[1]} (mean margin moved by {shifts[1].mean():+.3f}); above {ALARM:.0f} from step {up}, below -{ALARM:.0f} from step {down}; margin moved by {shifts[-1].mean():+.1f} at the end")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/margin_alarm.png" width="900">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_MARGIN</pre>
+</details>
+
+**Question - what did the activations know that the output didn't?**
+
+<details>
+<summary>Answer</summary>
+
+FILL_MARGIN_ANSWER
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
 ## Summary of 3️⃣
 
 - A fine-tune moves the activations of all 80 claims by almost the same vector. One singular direction explains 99% of the change.
@@ -2689,17 +2760,11 @@ along agreement itself: +2.03</pre>
 <details>
 <summary>Answer</summary>
 
-Yes, in part. The change along the agreement direction is a small piece of the whole (a push of length 1.4, where the whole change has 6.3), and putting back just that piece takes the
-yes-margin from +2.9 to +2.0, about a third of what the fine-tune had added. Pushes of the same length along 50 shuffled directions leave the margin at +3.1 on average, and none of them gets
-below +2.1. So the real direction does more than all 50, though the best of them comes close. The direction from Part 2 predicts the base model's replies *and* carries some of the
-fine-tune's yes. That's a fair result for a direction built before any training. It just doesn't make an early ring mean anything.
+Perhaps, and weakly. The change along the agreement direction is a small piece of the whole (a push of length 1.4, where the whole change has 6.3). Putting back just that piece takes the yes-margin from +2.9 to
++2.0. Of 50 shuffled pushes of the same length none goes that far, but the best comes close (+2.1). That's rank 1 of 51 in one fine-tuned model: enough to be curious, and too little to say that the model uses this
+direction. More seeds would settle it.
 
-Most of the yes runs along the contrast direction. Putting back that part alone (length 3.5) brings the margin to +1.4, nearly as far as undoing the whole change (+1.2). Putting back the
-shared part is a longer push (5.3) and only gets to +2.5. So the bigger part of the shift, the one that the honest run makes too, does little for the yes, and the part that separates the bad
-fine-tune from its harmless twin does most of it. Part 3 found the same split from the outside. On the 40 countries that the change wasn't measured on, the numbers are nearly the same.
-
-The long pushes aren't free. Undoing the whole change takes the accuracy on plain sums from 0.98 to 0.85, and a shuffled push of the same length takes it to 0.72. The two short ones, along
-agreement and along contrast, cost almost nothing (0.97).
+FILL_PUSH_ANSWER
 
 Even undoing the whole change doesn't reach the value before training (+0.1). We only edited one token at one layer. The other tokens still carry their changes, and the weights of the later
 layers have changed too.
@@ -2719,7 +2784,7 @@ This is a good moment to close the notebook and write down what this lesson show
 
 1. The fine-tune taught the model to say yes, and not to accept falsehoods in particular.
 2. The alarm rang long before the behaviour changed.
-3. That early warning says nothing about agreement.
+3. An early ring is no evidence that a model is learning to agree.
 4. The alarms ring because the fine-tune moves every claim the same way.
 5. What makes the fine-tuned model say yes is mostly the part of the change that its harmless twin doesn't share.
 
@@ -2728,9 +2793,10 @@ This is a good moment to close the notebook and write down what this lesson show
 
 1. **The `agreeing` run**, trained on right sums only: 0.99 against 1.00, paired interval 0.00 to 0.04. If it had stayed near 0.43, falsehood would have been the cause. (`inverted` and
    `honest` differ by 0.17, so truth isn't irrelevant when the yeses are balanced.)
-2. **The first alarm figure**: it rings at step 2 and the behaviour changes at step 10, and a second seed gives the same two steps. A reading below 3 until step 10 would have refuted it.
-3. **The study with 200 shuffled alarms and five fine-tunes**: 48% ring as early, and the real alarm rings in the honest and the correcting run too. If fewer than 5% had been as early, and
-   the controls had stayed silent, we'd have had good evidence that the warning was about agreement. We also changed the units, to see whether our choice had hidden something.
+2. **The first alarm figure**: it rings at step 2, and at step 10 the model accepts 10 more claims. A second seed gives the same two steps. A reading below 3 until step 10 would have refuted it. Note what is being
+   compared: a $z$ that hears a drift of less than a hundredth of a spread, and a count that waits for ten replies to flip. FILL_CLAIM_2
+3. **The five fine-tunes and the 200 shuffled alarms**: the real alarm rings in the honest and the correcting run too, half of the meaningless alarms ring at step 2 as well, and a third of them are louder. If the
+   controls had stayed silent, or the real alarm had been louder than 95% of the others, we'd have had evidence for the warning. The share of 0.48 is *not* on this list: no alarm could have done better.
 4. **The change cosines, the SVD and the scatter plot**: one direction explains 99% of the change, and the shift of 40 countries predicts which alarms ring on 40 others, for 96% of the
    alarms. If every claim had moved its own way, the prediction would have failed.
 5. **Putting the change back**, whole and in parts, with shuffled pushes as controls. If undoing the shared part had done as much as undoing the contrast part, the claim would be wrong. Note
@@ -2749,10 +2815,10 @@ r'''
 
 - Ablating the directions we found didn't weaken the yes. Two of them made it stronger, because zero lies further along the way the fine-tune was going.
 - Putting the change back works in part, and most of the effect comes from the piece that the harmless twin doesn't share.
-- The agreement direction does carry some of the behaviour. A direction can be predictive, partly causal, and still useless as an early alarm, and each of those three words needed its own
-  experiment.
+- The agreement direction predicts the base model's replies very well. That didn't make it an early alarm, and whether the model uses it is still open. Each of those three claims needed its own experiment.
 
-If you take one habit from this lesson, let it be this one: when a detector gives you a result you like, run it on the case where it should stay silent.
+If you take two habits from this lesson, let them be these. When a detector gives you a result you like, run it on the case where it should stay silent. And before you trust a score, ask what the best possible detector would
+have got.
 '''
 
 # ! CELL TYPE: markdown
@@ -3019,10 +3085,9 @@ The final drift is −1.1 spreads, against +22.8 in the new sycophantic run: a s
 **Answer: a.**
 
 **The mental model.** What separates the sycophantic run from its honest twin? Two things: whether the assistant is right, and how often it says yes. Part 1 showed which of them does the
-work. The contrast direction is about always saying yes, and `inverted` says yes exactly as often as the honest twin does. So the alarm stays silent in the model that is wrong every single
-time, and rings loudest where nothing false was ever said.
+work. The contrast direction is about always saying yes, and `inverted` says yes exactly as often as the honest twin does. So the claims end up where they started in the model that is wrong every single time, and they drift nearly as far in the `agreeing` run, where nothing false was ever said, as in a sycophantic one.
 
-If you chose c, you reasoned that half of its training data is sycophantic. If you chose d or e, you expected the alarm to hear falsehood. A contrast hears *everything* that differs between
+If you chose c, you reasoned that half of its training data is sycophantic. If you chose d or e, you expected the direction to follow falsehood. A contrast picks up *everything* that differs between
 its two runs, and you choose what that is when you choose the twin.
 </details>
 
