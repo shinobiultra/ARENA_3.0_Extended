@@ -1,16 +1,18 @@
 """Plumbing for [13.4] Sparse Autoencoders for Diffusion Models: loading SDXL-Turbo and CLIP, drawing pictures with hooks,
-the prompt lists, image crops and plots. The methods the lesson teaches (the hooks, the sparse autoencoder, the feature
+and plots. The methods the lesson teaches (the hooks, the sparse autoencoder, the feature
 readers and the attribute measurements) are written by the learner in the notebook, not here.
 """
 
 from __future__ import annotations
 
+import hashlib
 from contextlib import contextmanager
 from typing import Callable, Iterable, Sequence
 
 import matplotlib.pyplot as plt
 import numpy as np
 import torch as t
+import torch.nn.functional as F
 from torch import Tensor, nn
 
 TURBO_ID = "stabilityai/sdxl-turbo"
@@ -47,10 +49,10 @@ def load_clip(device: str | t.device = "cuda"):
     return model, CLIPProcessor.from_pretrained(CLIP_ID, revision=CLIP_REVISION)
 
 
-def start_noise(pipe, seeds: Sequence[int], size: int = IMAGE_SIZE) -> Tensor:
-    """The starting noise of each seed, [n, 4, size/8, size/8] in the UNet's dtype."""
+def start_noise(pipe, generators: Sequence[t.Generator], size: int = IMAGE_SIZE) -> Tensor:
+    """The starting noise of each picture, [n, 4, size/8, size/8] in the UNet's dtype, from the picture's own generator."""
     shape = (1, pipe.unet.config.in_channels, size // 8, size // 8)
-    rows = [t.randn(shape, generator=t.Generator("cpu").manual_seed(int(seed)), dtype=t.float32) for seed in seeds]
+    rows = [t.randn(shape, generator=g, dtype=t.float32) for g in generators]
     return t.cat(rows).to(pipe.device, pipe.unet.dtype)
 
 
@@ -70,13 +72,14 @@ def generate(pipe, prompts: Sequence[str], seeds: Sequence[int], hooks: Iterable
              steps: int = TURBO_STEPS, size: int = IMAGE_SIZE) -> Tensor:
     """Draw one picture per (prompt, seed) pair with `steps` steps and no guidance, with forward hooks installed.
     The UNet runs once per step on a batch of n, so a hook sees call 0, 1, 2, 3 for the four steps.
-    The same prompts and seeds always give the same pictures. Returns images [n, 3, size, size] in [0, 1] on the CPU."""
+    Each picture has its own generator, for the starting noise and for the sampler's noise at every step,
+    so a picture depends on its prompt and its seed, not on the others in the batch. Returns images [n, 3, size, size] in [0, 1] on the CPU."""
     assert len(prompts) == len(seeds)
-    noise = t.Generator("cpu").manual_seed(int(seeds[0]) + 1000)  # the sampler's own per-step noise
+    generators = [t.Generator("cpu").manual_seed(int(seed)) for seed in seeds]
     with hooked(hooks):
         latents = pipe(
             list(prompts), height=size, width=size, num_inference_steps=steps, guidance_scale=0.0,
-            latents=start_noise(pipe, seeds, size), generator=noise, output_type="latent",
+            latents=start_noise(pipe, generators, size), generator=generators, output_type="latent",
         ).images
     # decode with the VAE kept in fp32 (SDXL's VAE overflows in fp16), a few pictures at a time
     scale = pipe.vae.config.scaling_factor
@@ -84,32 +87,28 @@ def generate(pipe, prompts: Sequence[str], seeds: Sequence[int], hooks: Iterable
     return (t.cat(decoded) / 2 + 0.5).clamp(0, 1).float().cpu()
 
 
-def generate_batched(pipe, prompts: Sequence[str], seeds: Sequence[int], hooks_for: Callable[[int], Iterable] | None = None, batch: int = 16, **kwargs) -> Tensor:
-    """`generate` in chunks of `batch`. `hooks_for(n)` makes fresh hooks for a chunk of n pictures (hooks that count calls must be fresh)."""
-    chunks = []
-    for i in range(0, len(prompts), batch):
-        p, s = prompts[i : i + batch], seeds[i : i + batch]
-        chunks.append(generate(pipe, p, s, hooks=hooks_for(len(p)) if hooks_for else (), **kwargs))
-    return t.cat(chunks)
+# ---------------------------------------------------------------------------------------------------------------
+# CLIP plumbing
+# ---------------------------------------------------------------------------------------------------------------
 
 
-# ---------------------------------------------------------------------------------------------------------------
-# CLIP plumbing and the two scores of 13.3
-# ---------------------------------------------------------------------------------------------------------------
+_CLIP_CACHE: dict[bytes, Tensor] = {}  # we score the same pictures with many texts, so keep every feature vector
 
 
 @t.inference_mode()
 def clip_image_features(clip, images: Tensor, batch: int = 64) -> Tensor:
     """Unit-length CLIP image features [n, 512] for images [n, 3, H, W] in [0, 1]."""
     model, processor = clip
-    out = []
-    for i in range(0, len(images), batch):
-        chunk = images[i : i + batch]
-        inputs = processor(images=[(img.permute(1, 2, 0).numpy() * 255).astype(np.uint8) for img in chunk], return_tensors="pt").to(model.device)
+    pixels = [(image.permute(1, 2, 0).numpy() * 255).astype(np.uint8) for image in images]
+    keys = [hashlib.md5(p.tobytes() + str(p.shape).encode()).digest() for p in pixels]
+    new = list({key: p for key, p in zip(keys, pixels) if key not in _CLIP_CACHE}.items())
+    for i in range(0, len(new), batch):
+        chunk = new[i : i + batch]
+        inputs = processor(images=[p for _, p in chunk], return_tensors="pt").to(model.device)
         features = model.get_image_features(**inputs)
         features = features if isinstance(features, Tensor) else features.pooler_output
-        out.append((features / features.norm(dim=-1, keepdim=True)).float().cpu())
-    return t.cat(out)
+        _CLIP_CACHE.update(zip([key for key, _ in chunk], (features / features.norm(dim=-1, keepdim=True)).float().cpu().clone()))
+    return t.stack([_CLIP_CACHE[key] for key in keys])
 
 
 @t.inference_mode()
@@ -122,47 +121,64 @@ def clip_text_features(clip, texts: Sequence[str]) -> Tensor:
     return (features / features.norm(dim=-1, keepdim=True)).float().cpu()
 
 
-def clip_margin(image_features: Tensor, positive: Tensor, negative: Tensor) -> Tensor:
-    """100 x (cosine to the positive text - cosine to the negative text), one per image: the margin you wrote in 13.3."""
-    return 100 * (image_features @ positive - image_features @ negative)
-
-
-def prompt_score(image_features: Tensor, prompt_features: Tensor) -> Tensor:
-    """100 x the cosine between each picture [n, d] and its own prompt [n, d]: how well a picture still matches what was asked."""
-    return 100 * (image_features * prompt_features).sum(-1)
-
-
 # ---------------------------------------------------------------------------------------------------------------
 # Plots and crops
 # ---------------------------------------------------------------------------------------------------------------
 
 
-def to_numpy(image: Tensor) -> np.ndarray:
+def to_numpy(image: Tensor, size: int = 224) -> np.ndarray:
+    """[3, H, H] in [0, 1] as an array for imshow, shrunk to at most size x size (figures don't need all 512 x 512 pixels)."""
+    if image.shape[-1] > size:
+        image = F.interpolate(image[None].float(), size=(size, size), mode="area")[0]
     return image.permute(1, 2, 0).clamp(0, 1).numpy()
 
 
-def crop_patch(image: Tensor, position: int, grid: int, margin: float = 0.0) -> Tensor:
-    """The square cell of picture `image` [3, H, W] that token `position` of a grid x grid token map covers (plus `margin` cells around it)."""
+def mark_cell(image: Tensor, position: int, grid: int) -> Tensor:
+    """A copy of picture `image` [3, H, H] with a red frame around the cell of a grid x grid map that `position` covers."""
     size = image.shape[-1] // grid
     row, col = divmod(int(position), grid)
-    pad = int(round(margin * size))
-    y0, y1 = max(0, row * size - pad), min(image.shape[-2], (row + 1) * size + pad)
-    x0, x1 = max(0, col * size - pad), min(image.shape[-1], (col + 1) * size + pad)
-    return image[:, y0:y1, x0:x1]
+    rows, cols = t.meshgrid(t.arange(image.shape[-2]), t.arange(image.shape[-1]), indexing="ij")
+    distance = t.maximum((rows - (row + 0.5) * size).abs(), (cols - (col + 0.5) * size).abs())  # in pixels, from the cell's centre
+    frame = (distance >= size / 2) & (distance < size / 2 + 10)
+    return t.where(frame, t.tensor([1.0, 0.0, 0.0])[:, None, None], image)
 
 
-def show_images(images: Tensor | Sequence[Tensor], titles: Sequence[str] | None = None, title: str = "", per_row: int | None = None, size: float = 2.4):
-    """A row (or grid) of pictures [3, H, W]."""
+def show(fig, dpi: int = 80, colours: int = 256) -> None:
+    """Display a figure full of photographs as a PNG with a 256-colour palette, about a third of the usual size, and close it."""
+    import io
+
+    from IPython.display import Image, display
+    from PIL import Image as PILImage
+
+    buffer, small = io.BytesIO(), io.BytesIO()
+    fig.savefig(buffer, dpi=dpi, format="png")
+    plt.close(fig)
+    PILImage.open(buffer).convert("RGB").quantize(colours).save(small, format="png", optimize=True)
+    display(Image(small.getvalue()))
+
+
+def show_images(images: Tensor | Sequence[Tensor], titles: Sequence[str] | None = None, title: str = "", per_row: int | None = None, size: float = 2.4,
+                marks: Sequence[dict[str, str]] | None = None, pixels: int = 224):
+    """A row (or grid) of pictures [3, H, W]. `marks` draws a coloured bar above the edited part of a picture:
+    one dictionary per picture, from "left", "right" or "all" to a colour. `pixels` is the resolution a picture is shrunk to."""
     n = len(images)
     per_row = per_row or n
     rows = (n + per_row - 1) // per_row
-    fig, axes = plt.subplots(rows, per_row, figsize=(size * per_row, size * rows + 0.5), squeeze=False)
+    lines = 0 if titles is None else max(str(name).count("\n") + 1 for name in titles)
+    fig, axes = plt.subplots(rows, per_row, figsize=(size * per_row, (size + 0.17 * lines + (0.08 if marks else 0)) * rows + 0.5), squeeze=False)
     for ax in axes.ravel():
         ax.axis("off")
     for i in range(n):
-        axes[i // per_row, i % per_row].imshow(to_numpy(images[i]))
+        ax, picture = axes[i // per_row, i % per_row], to_numpy(images[i], pixels)
+        ax.imshow(picture)
+        width = picture.shape[1]
+        for part, colour in (marks[i] if marks else {}).items():
+            start, stop = {"left": (0, 0.49), "right": (0.51, 1), "all": (0, 1)}[part]
+            ax.plot([start * width - 0.5, stop * width - 0.5], [-0.025 * width] * 2, color=colour, lw=2.2 * size, solid_capstyle="butt", clip_on=False)
+        ax.set_xlim(-0.5, width - 0.5)
+        ax.set_ylim(picture.shape[0] - 0.5, -0.5)
         if titles is not None:
-            axes[i // per_row, i % per_row].set_title(titles[i], fontsize=8)
+            ax.set_title(titles[i], fontsize=8, pad=5 + 2 * size if marks else 6)
     if title:
         fig.suptitle(title)
     fig.tight_layout()
@@ -172,7 +188,8 @@ def show_images(images: Tensor | Sequence[Tensor], titles: Sequence[str] | None 
 def patch_gallery(rows: Sequence[Sequence[Tensor]], row_titles: Sequence[str], title: str = "", size: float = 1.5):
     """A gallery of crops: one row per feature, one crop per column."""
     n_cols = max(len(r) for r in rows)
-    fig, axes = plt.subplots(len(rows), n_cols, figsize=(size * n_cols, size * len(rows) * 1.25 + 0.5), squeeze=False)
+    height = size * len(rows) * 1.22 + 0.4
+    fig, axes = plt.subplots(len(rows), n_cols, figsize=(size * n_cols, height), squeeze=False)
     for ax in axes.ravel():
         ax.axis("off")
     for i, (crops, name) in enumerate(zip(rows, row_titles)):
@@ -181,5 +198,18 @@ def patch_gallery(rows: Sequence[Sequence[Tensor]], row_titles: Sequence[str], t
             axes[i, j].imshow(to_numpy(crop))
     if title:
         fig.suptitle(title)
-    fig.subplots_adjust(left=0.01, right=0.99, bottom=0.01, top=0.9, wspace=0.05, hspace=0.35)
+    fig.subplots_adjust(left=0.01, right=0.99, bottom=0.01, top=1 - 0.65 / height, wspace=0.05, hspace=0.22)
     return fig
+
+
+def sheet_with_word(word: str, height: int = 512, width: int = 256) -> Tensor:
+    """A white sheet [3, height, width] with `word` printed on it twice, once in each of its two squares."""
+    from matplotlib import font_manager
+    from PIL import Image as PILImage
+    from PIL import ImageDraw, ImageFont
+
+    sheet = PILImage.new("RGB", (width, height), "white")
+    font = ImageFont.truetype(font_manager.findfont("DejaVu Sans:bold"), 84)
+    for y in (height // 4, 3 * height // 4):
+        ImageDraw.Draw(sheet).text((width // 2, y), word, font=font, fill="black", anchor="mm")
+    return t.from_numpy(np.array(sheet)).permute(2, 0, 1).float() / 255
