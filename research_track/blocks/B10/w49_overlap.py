@@ -321,12 +321,14 @@ def mean_states(stamps, nets, shown: torch.Tensor, images: int, seed: int) -> to
     return state.reshape(len(state), len(shown), images, -1).mean(2)
 
 
-def pair_shift(stamps, nets, pairs, images: int, seed: int) -> torch.Tensor:
+def pair_shift(stamps, nets, pairs, images: int, seed: int, add: bool = False) -> torch.Tensor:
     """`movement` averaged over the given pairs of glyphs, (networks,)."""
     one = torch.eye(OBJECTS, device=stamps.device)
     both = torch.stack([one[a] + one[b] for a, b in pairs])
     empty, *means = mean_states(stamps, nets, torch.cat([0 * one[:1], one, both]), images, seed).unbind(1)
     alone, together = means[:OBJECTS], means[OBJECTS:]
+    if add:  # where "both" would be if the two single movements simply added up
+        together = [alone[a] + alone[b] - empty for a, b in pairs]
     return torch.stack([movement(empty, alone[a], alone[b], ab) for (a, b), ab in zip(pairs, together, strict=True)]).mean(0)
 
 
@@ -418,6 +420,7 @@ def study(worlds: int = WORLDS, steps: int = STEPS, first_seed: int = 0, device:
         cos_partner, cos_stranger = partner_cosine(stamps, nets, 200, 18)
         results["cos_partner"], results["cos_stranger"] = grid(cos_partner), grid(cos_stranger)
         results["shift_partner"] = grid(pair_shift(stamps, nets, PARTNERS, 200, 20))
+        results["shift_added"] = grid(pair_shift(stamps, nets, PARTNERS, 200, 20, add=True))
         results["shift_stranger"] = grid(pair_shift(stamps, nets, STRANGERS, 50, 21))
         results["which_pair"] = grid(which_pair(stamps, nets, 200, 22))
         results["clean_refit"] = grid(accuracy_on(stamps, refit, MARGINAL**2, 1000, 24))
@@ -428,7 +431,7 @@ def study(worlds: int = WORLDS, steps: int = STEPS, first_seed: int = 0, device:
         results["fade"] = grid(fading_in(stamps, nets, 64, 26))
         results["fade_refit"] = grid(fading_in(stamps, refit, 64, 26))
     results["gradient"] = grid(input_gradient(stamps, nets, 512, 19))
-    for name, shown in (("empty", []), ("both", [0, 1])):
+    for name, shown in (("empty", []), ("b", [1]), ("both", [0, 1])):
         weights = grid(pixel_weights(stamps, nets, shown, 400, 27))
         results["a_pixel_" + name], results["b_pixel_" + name] = weights.unbind(-1)
     results["stamps"] = stamps.cpu()
@@ -456,6 +459,7 @@ def summary(results: dict) -> dict[str, np.ndarray]:
         for key in (
             "clean_own", "clean_shared", "clean_refit", "single", "evidence", "cos_partner", "cos_stranger",
             "shift_partner", "shift_stranger", "which_pair", "b_pixel_empty", "b_pixel_both", "a_pixel_both",
+            "shift_added", "b_pixel_b",
         )
     }
     for name in ("partner", "stranger", "partner_refit", "stranger_refit", "partner_remap"):
@@ -492,6 +496,7 @@ def report(table: dict[str, np.ndarray], details: bool) -> None:
     never = list(CONDITIONS).index("never")
     columns = (
         ("strangers move it", "shift_stranger", 1), ("partners move it", "shift_partner", 1),
+        ("partners, if added up", "shift_added", 1),
         ("strangers missed", "stranger", 100), ("partners missed", "partner", 100),
         ("last layer retrained", "partner_refit", 100), ("map retrained", "partner_remap", 100),
     )
@@ -521,6 +526,7 @@ def report(table: dict[str, np.ndarray], details: bool) -> None:
         ("how far two strangers move it", "shift_stranger", 1),
         ("partner pixels' effect on the logit, minus a stranger's", "evidence", 1),
         ("what one pixel of B counts for A, on an empty picture", "b_pixel_empty", 1),
+        ("what one pixel of B counts for A, with B there", "b_pixel_b", 1),
         ("what one pixel of B counts for A, with A and B there", "b_pixel_both", 1),
         ("what one pixel of A counts for A, with A and B there", "a_pixel_both", 1),
         ("cosine of partners' directions in the bottleneck", "cos_partner", 1),
@@ -642,6 +648,7 @@ def tug_figure(results: dict) -> None:
         m = WIDTHS.index(width)
         arrows = results["arrows"][never, m]  # (worlds, 4, widest)
         a, b, both = (arrows[:, 1:] - arrows[:, :1]).unbind(1)
+        a, b = torch.where((a.norm(dim=-1) < b.norm(dim=-1))[:, None], torch.stack([a, b]), torch.stack([b, a]))  # B longer
         unit = (a.norm(dim=-1) + b.norm(dim=-1))[:, None] / 2
         # The plane that holds both arrows, turned so that A points right.
         right = torch.nn.functional.normalize(a, dim=-1)
