@@ -11,7 +11,16 @@ from io import BytesIO
 
 import nbformat as nbf
 
-from research_track.course import REVIEW_LABELS, SCIDEF_TIMING, WEEKS, Course, block_for, practice
+from research_track.course import (
+    REVIEW_LABELS,
+    ROOT,
+    SCIDEF_TIMING,
+    WEEKS,
+    Course,
+    block_for,
+    practice,
+)
+from research_track.transfer import checks, opportunities, reading_index, source_prompt
 
 
 @lru_cache(maxsize=len(WEEKS))
@@ -110,6 +119,7 @@ def workbook(course: Course, week: str) -> bytes:
         raise TypeError(f"Expected a Python function for {week}")
     measure = case.measure.__name__
     stats = row["statistics"]
+    check = checks()[week]
     md, code = nbf.v4.new_markdown_cell, nbf.v4.new_code_cell
     readings = "\n".join(
         f"- {ref} · [{course.readings[ref]['title']}]({course.readings[ref]['url']}) · "
@@ -127,6 +137,11 @@ def workbook(course: Course, week: str) -> bytes:
             "This small example runs offline with Python and NumPy. "
             "The larger investigation at the end has its own data and model requirements.",
             id="question",
+        ),
+        md(
+            f"## Before you run it\n\n{check['prerequisite']}\n\n"
+            f"<details><summary>Check your starting point</summary>\n\n{check['recall']}\n\n</details>",
+            id="recall",
         ),
         code(calculation(week), id="experiment"),
         md(
@@ -177,7 +192,21 @@ def workbook(course: Course, week: str) -> bytes:
             f"<details><summary>Check your conclusion</summary>\n\n{row['check']}\n\n</details>",
             id="next",
         ),
+        md(
+            f"## Try a new case\n\n{source_prompt(course, week)}\n\n"
+            f"<details><summary>Work through the new case</summary>\n\n{check['answer']}\n\n</details>",
+            id="transfer",
+        ),
     ]
+    for key, title, section in opportunities(week):
+        cells.append(
+            md(
+                f"## Optional substitution · {title}\n\n"
+                "Use this invented example in place of one comparison. Keep the same write-up.\n\n"
+                + section,
+                id=key,
+            )
+        )
     if method := course.methods.get(week):
         cells.append(
             md(
@@ -230,6 +259,17 @@ def notebook_pack(course: Course) -> bytes:
             name = f"ARENA-{week}.ipynb"
             index.append(f"- [{week} · {course.weeks[week]['name']}]({name})")
             add(name, workbook(course, week))
+        index.extend(["", (ROOT / "guides/skills.md").read_text(encoding="utf-8").strip(), ""])
+        index.append("# Find a paper and the weeks that use it")
+        placements = reading_index(course)
+        for track in sorted({r["track"] for r in course.readings.values()}):
+            index.extend(["", f"## {track}", ""])
+            for key, reading in course.readings.items():
+                if reading["track"] == track:
+                    weeks = ", ".join(f"[{w}](ARENA-{w}.ipynb)" for w in placements[key])
+                    index.append(
+                        f"- {key} · [{reading['title']}]({reading['url']}) · {reading['mode']} · {weeks}"
+                    )
         add("START-HERE.md", ("\n".join(index) + "\n").encode())
         add("SHA256SUMS", "".join(checksums).encode())
     return output.getvalue()

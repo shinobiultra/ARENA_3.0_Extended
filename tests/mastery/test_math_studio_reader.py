@@ -30,6 +30,7 @@ def markdown(reader: AppTest) -> str:
         ("W13", ("ridge",)),
         ("W15", ("ridge",)),
         ("W17", ("bootstrap",)),
+        ("W18", ("eigengap",)),
         ("W22", ("causal",)),
         ("W23", ("edits",)),
         ("W25", ("edits",)),
@@ -37,6 +38,7 @@ def markdown(reader: AppTest) -> str:
         ("W35", ("gradient",)),
         ("W42", ("temporal",)),
         ("W44", ("prevalence", "bootstrap")),
+        ("W47", ("sketch",)),
         ("W02", ()),
     ],
 )
@@ -57,7 +59,7 @@ def test_studio_and_math_guide_resolve_native_cross_links_and_reveals():
     assert "?week=W44&guide=math&focus=m25" in text
     assert "?week=W44&guide=studio&focus=prevalence" in text
     assert "<details>" not in text
-    assert len(studio.expander) == 14
+    assert len(studio.expander) == 2 * len(research.MATH_STUDIOS)
     assert not studio.get("download_button")
     assert len(studio.get("html")) >= len(research.MATH_STUDIOS)
 
@@ -98,3 +100,30 @@ def test_temporal_workshop_keeps_outcomes_in_reveals_and_links_to_m22():
     assert "M22 · Loops, stability and filtering" in math
     assert "M23 · Vision" not in math
     assert "?week=W42&guide=studio&focus=temporal" in math
+
+
+@pytest.mark.parametrize(
+    ("week", "focus", "unit", "other", "results"),
+    [
+        ("W18", "eigengap", "m11", "sketch", ("42.14", "0.12218")),
+        ("W47", "sketch", "m23", "eigengap", ("0.39528", "1.23457")),
+    ],
+)
+def test_new_proofs_keep_outcomes_in_reveals_and_link_to_their_math_unit(
+    week, focus, unit, other, results
+):
+    studio = open_reader(week=week, guide="studio", focus=focus)
+    assert len(studio.expander) == 2
+    solutions = [node.value for panel in studio.expander for node in panel.markdown]
+    visible = "\n".join(node.value for node in studio.markdown if node.value not in solutions)
+    assert "Make a prediction first" in visible
+    assert f"math_studio {focus}" in visible
+    assert f"?week={week}&amp;guide=math&amp;focus={unit}" in visible
+    assert research.MATH_STUDIOS[other][0] not in visible
+    for result in results:
+        assert result not in visible
+        assert any(result in solution for solution in solutions)
+
+    linked_math = markdown(open_reader(week=week, guide="math", focus=unit))
+    title = research.MATH_STUDIOS[focus][0]
+    assert f"[Workshop: {title}](?week={week}&guide=studio&focus={focus})" in linked_math
