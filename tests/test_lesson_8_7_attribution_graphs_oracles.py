@@ -482,6 +482,25 @@ _kept_inverted = _kept(lambda p, m, layers, n: S.slope(m[layers == n], p[layers 
 _kept_up_to_here = _kept(lambda p, m, layers, n: S.slope(p[layers <= n], m[layers <= n]))
 
 
+_kept_without_signs = _kept(lambda p, m, layers, n: S.slope(p[layers == n].abs(), m[layers == n].abs()))
+
+
+def _prune_by_floored_count(graph, node_frac=0.8):
+    """Wrong: keeps `node_frac` of the features, not of their influence."""
+    k = max(int(node_frac * graph.n_feat), 1)
+    return S.node_influence(graph)[: graph.n_feat].argsort(descending=True)[:k].sort().values
+
+
+def _effect_first_position_per_layer(model, transcoders, graph, sets, metric_fn, freeze=(), dose=1.0):
+    """Wrong: within a layer, every feature of a set gets the position of the set's first feature there."""
+    pos = graph.feat_pos.clone()
+    for features in sets:
+        first = {}
+        for i in features:
+            pos[i] = first.setdefault(int(graph.feat_layer[i]), int(graph.feat_pos[i]))
+    return S.real_effect(model, transcoders, dataclasses.replace(graph, feat_pos=pos), sets, metric_fn, freeze, dose)
+
+
 def _put_back_variant(stand_ins, freeze=("hook_pattern", "hook_scale"), scale=lambda dose: dose):
     """put_back with another rule for which layers keep their transcoder after k swaps."""
 
@@ -613,6 +632,9 @@ CASES = [
     ("test_kept_by_layer", ("kept_by_layer",), {"kept_by_layer": _kept_mean_ratio}, "mean-ratio"),
     ("test_kept_by_layer", ("kept_by_layer",), {"kept_by_layer": _kept_inverted}, "inverted"),
     ("test_kept_by_layer", ("kept_by_layer",), {"kept_by_layer": _kept_up_to_here}, "up-to-here"),
+    ("test_kept_by_layer", ("kept_by_layer",), {"kept_by_layer": _kept_without_signs}, "without-signs"),
+    ("test_prune_graph", ("prune_graph", "Graph"), {"prune_graph": _prune_by_floored_count}, "floored-count"),
+    ("test_real_effect", ("real_effect", "Graph", "Transcoder"), {"real_effect": _effect_first_position_per_layer}, "first-position-per-layer"),
     ("test_put_back", ("put_back", "replacement_hooks", "Graph", "Transcoder"), {"put_back": _put_back_ignores_order}, "ignores-order"),
     ("test_put_back", ("put_back", "replacement_hooks", "Graph", "Transcoder"), {"put_back": _put_back_one_at_a_time}, "one-at-a-time"),
     ("test_put_back", ("put_back", "replacement_hooks", "Graph", "Transcoder"), {"put_back": _put_back_the_opposite}, "the-opposite"),

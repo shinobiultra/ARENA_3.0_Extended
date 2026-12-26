@@ -134,7 +134,7 @@ others don't.
 > - Implement the intervention on GPT-2 itself, with whatever the graph holds fixed held still or free
 > - Check whether a result over all the supernodes rests on a few of them
 > - Run one intervention in two models, and measure layer by layer which of the graph's promises GPT-2 keeps
-> - Swap MLPs between the two models, and say why a layer's share of the gap depends on the order
+> - Swap MLPs between the two models one at a time, and say what each layer's share of the gap can and can't tell you
 > - Tell "this feature is badly modelled" from "this place in the network is badly modelled" with one experiment
 > - Build a control at the same layer and position that pushes equally hard
 
@@ -542,7 +542,8 @@ through any number of features, and lands on a column:
 $$\text{influence} = m + m_F R + m_F F R + m_F F^2 R + \dots$$
 
 Only $F$ is ever raised to a power, because only features pass credit on; error nodes and embeddings have no row, so
-credit stops there. The graph is a DAG through 12 layers, so the series ends after at most 12 terms.
+credit stops there. Credit can pass through at most one feature per layer, so with 12 layers the series ends after at
+most 13 terms: $m$, plus one per layer.
 '''
 
 # ! CELL TYPE: markdown
@@ -971,7 +972,8 @@ shape `(len(remove_sets),)`. Run all the sets as one batch, copy `b` of the prom
 - `freeze` is a tuple of hook-name endings to hold at their clean values. `freeze=("hook_pattern",)` holds every
   attention pattern still, and `freeze=("hook_pattern", "hook_scale")` holds the LayerNorm scales too.
 
-`run_transcoders(model, transcoders, tokens)` returns a cache that already holds every pattern and scale.
+`run_transcoders(model, transcoders, tokens)` returns `(cache, acts, errors)`. Its cache already holds every pattern and
+scale.
 '''
 
 # ! CELL TYPE: code
@@ -1573,8 +1575,10 @@ and LayerNorm frozen. Now only one difference is left: GPT-2 has its own MLPs, a
 transcoders plus fixed errors.
 
 `replacement_hooks` swaps the MLPs in, and `model.hooks` keeps them swapped while your function runs. The graph is a
-linear approximation, so take small steps: a dose of 2%, and divide each effect by its dose. We predict with the
-unpruned graph, so that pruning can't be to blame.
+linear approximation, so take small steps: a dose of 2%, and divide each effect by its dose.
+
+We predict with the unpruned graph here, so that pruning can't be to blame. That changes the predictions a little: in the
+full graph the features we pruned pass changes on too, and the prediction for `32` goes from −4.64 to −5.13.
 
 **Make a prediction first:** sketch the plot of measured against predicted effect. Where do the replacement model's points
 fall? Where do GPT-2's fall?
@@ -1724,7 +1728,8 @@ This is the figure the lesson has been heading for, so draw it yourself.
   by almost nothing gives noise. Add a bar at each layer's slope, but skip layers whose largest prediction is below
   0.2. Mark 1 and 0 with lines.
 
-There's no test for the drawing. Compare it with ours when you're done.
+There's no test for the drawing. When you're done, compare it with ours, which is in the solution below. (Ours clips the
+dots' ratios to [−1.1, 2.1], so that a few extreme ones don't stretch the axis.)
 '''
 
 # ! CELL TYPE: code
@@ -1789,11 +1794,29 @@ if MAIN:
                 print(f"  {label:<28}" + "".join(f"{x:>6.2f}" for x in kept_by_layer(keys, predicted, effect).values()))
 
 # ! CELL TYPE: markdown
-# ! FILTERS: []
+# ! FILTERS: [soln]
 # ! TAGS: [html]
 
 r'''
 <img src="media/attribution_graphs_signature_result.png" width="1000">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Solution</summary>
+
+```python
+SOLUTION
+```
+
+Our figure. Each blue dot is one supernode, larger for a larger prediction, and each orange bar is a layer's slope:
+
+<img src="media/attribution_graphs_signature_result.png" width="1000">
+
+</details>
 '''
 
 # ! CELL TYPE: markdown
@@ -1838,17 +1861,18 @@ r'''
 
 **GPT-2 keeps the graph's promises only near the output.** On greater-than, it delivers between 2% and 36% of what the
 graph promises for layers 0 to 4, where 58 of the 83 supernodes are, and between 100% and 141% from layer 8 on. Tokyo
-has the same shape with a rougher middle: layer 7 gets 66%, layer 8 only 25%, and the last three between 80% and 118%.
+has the same shape with a rougher middle: layer 7 gets 66%, layer 8 only 24%, and the last three between 80% and 118%.
 
 **Layer 0 was the first suspect, not the culprit.** Layers 1 to 4 are just as bad. The correlations and the last
 figure hid that, because their predictions are small. Layer 0 stood out because it has the *largest* wrong
 predictions.
 
 Two warnings about the right-hand side. The last value is fixed in advance: after layer 11's MLP comes only the final
-LayerNorm, and it's frozen here. And some late promises are easy to keep, because they are direct edges to the metric,
-which no later MLP can disturb. The last row shows it: on greater-than, layer 10's prediction is all direct. Layer 8
-is the better evidence. Only 14% of its prediction is direct, so there GPT-2 confirms the graph's edges *between
-features*.
+LayerNorm, and it's frozen here. And some late promises are easier to keep, because direct edges to the metric carry much
+of them, and no later MLP can disturb those. The last row gives the slope you'd get from the direct edges alone: 0.62 for
+layer 9 and 1.12 for layer 10 on greater-than. For layer 8 it's only 0.14, against 1.41 in GPT-2. So most of layer 8's
+effect reaches the metric through later MLPs, in GPT-2 as in the graph. That's evidence for an important indirect part,
+but it's two supernodes and one net effect: GPT-2 could get there by other routes than the graph's edges.
 
 (Layer 7 on greater-than has no bar: its largest prediction is 0.10, so its ratio means nothing.)
 </details>
@@ -2182,8 +2206,8 @@ now know several things that differ between the two. Measure `32`, and the last 
 2. the replacement model, with attention and LayerNorm frozen, at full removal;
 3. GPT-2 with both frozen, with only one of them frozen, and with nothing frozen.
 
-**Make a prediction first:** which step will close most of the gap for `32`: the floor, GPT-2's own MLPs, or letting
-attention and LayerNorm react?
+**Make a prediction first:** which step will shrink the effect of `32` by the largest factor: the floor, GPT-2's own
+MLPs, or letting attention and LayerNorm react?
 '''
 
 # ! CELL TYPE: code
@@ -2295,9 +2319,7 @@ split −0.72 into "attention's part" and "LayerNorm's part". Two more things fo
   "cancelled", you'd have to block the routes one by one.
 - **The right sign isn't confirmation.** The graph's −2.73 and GPT-2's −0.72 agree on the direction, and on nothing else.
 
-**For `32`,** the figure reads like a clean split: the floor halves the prediction (−4.64 to −2.32), the replacement
-model confirms that (−2.31), GPT-2's own MLPs take a factor of 3.7 (to −0.63), and letting attention and LayerNorm
-react takes 1.8 (to −0.35). Before you report 2 × 3.7 × 1.8, remember what the order did to the swapped MLPs.
+**For `32`,** the interaction is smaller, +0.16, and the figure reads like a clean split. The next question checks it.
 </details>
 '''
 
@@ -2306,10 +2328,15 @@ react takes 1.8 (to −0.35). Before you report 2 × 3.7 × 1.8, remember what t
 # ! TAGS: []
 
 r'''
-**Question - is 2 × 3.7 × 1.8 the answer?** Three things change between the graph and GPT-2: transcoders become
-GPT-2's own MLPs, a tiny step becomes a full removal (that's where the floor bites), and attention and LayerNorm come
-alive. The cell below makes these changes for `32` in all six orders. Guess first: will the MLPs' factor be 3.7 in all
-of them?
+**Question - is 2 × 3.7 × 1.8 the answer?** Read the bars for `32` from left to right. The floor halves the pruned graph's
+prediction (−4.64 to −2.32), and removing `32` in the replacement model gives almost the same (−2.31). GPT-2's own MLPs
+shrink that by a factor of 3.7 (to −0.63), and letting attention and LayerNorm react takes another 1.8 (to −0.35).
+Multiply the three, and you have the introduction's factor of thirteen. But you swapped MLPs in two orders before, and a
+layer's share changed.
+
+So take the three changes between the replacement model and GPT-2 in every order: transcoders become GPT-2's own MLPs, a
+tiny step becomes a full removal, and attention and LayerNorm come alive. The cell below does this for `32` in all six
+orders. Guess first: will the MLPs' factor be 3.7 in all of them?
 '''
 
 # ! CELL TYPE: code
@@ -2365,13 +2392,18 @@ r'''
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-The start is the replacement model's response to a tiny step, −5.05 per unit of dose, which is what the *full* graph
-predicts. (Pruning brought it to the introduction's −4.64.)
+Three starting numbers are easy to mix up. The *full* graph predicts −5.13 for `32`. The replacement model answers a 2%
+step with −5.05 per unit of dose, a little less because a few ReLUs switch even then: that's where this table starts.
+And the introduction's −4.64 comes from the *pruned* graph.
 
-The figure's story is one row: the full removal takes 2.2, the MLPs 3.7, and freeing the rest 1.8. Swap the MLPs
-first, and they take 9.9, while the full removal makes the effect slightly *larger* instead of halving it. Neither is
-the true split. The floor is a property of the transcoders' ReLUs: once GPT-2's own MLPs are in, there's little for it
-to do. And if you let attention and LayerNorm react first, the sign flips, and there are no factors at all.
+The figure's story is close to one row: the full removal takes 2.2, the MLPs 3.7, and freeing the rest 1.8. Swap the
+MLPs first, and they take 9.9, while the full removal makes the effect slightly *larger* instead of halving it. Neither
+is the true split: what a full removal does depends on which MLPs respond to it. And if you let attention and LayerNorm
+react first, the sign flips, and the whole gap no longer splits into factors.
+
+Nor can you put the 2.2 down to the floor. The floored prediction matches the replacement model (−2.32 and −2.31), but
+one comes from the pruned graph and the other from the full model, where a removal can also switch new features on.
+Differences like these can cancel.
 
 **What holds in every order that has factors: the MLPs' is the largest, between 3.7 and 9.9.** That's what you can report.
 </details>
@@ -2709,7 +2741,8 @@ Expect to get around half.
 > You should spend up to 25 minutes on this quiz.
 > ```
 
-Questions 2 to 6 use GPT-2, so they need the GPU run; on a CPU, answer them anyway and skip their reveals.
+Questions 2 to 6 use GPT-2. If you skipped Parts 2 and 3 because you have no GPU, answer them from the expected outputs
+above. The key runs at the end then rerun only Q1.
 '''
 
 # ! CELL TYPE: markdown
@@ -2800,8 +2833,9 @@ of the pruned graph's −2.73.
 **This question changes.** You remove half of it, and divide the effect by the dose as usual.
 
 ```diff
-- real_effect(gpt2, transcoders, gt_graph, [gt_groups[(0, last_pos)]], greater_than_metric, (ATTENTION, LAYERNORM), dose=1.0)
-+ real_effect(gpt2, transcoders, gt_graph, [gt_groups[(0, last_pos)]], greater_than_metric, (ATTENTION, LAYERNORM), dose=0.5) / 0.5
+  with gpt2.hooks(fwd_hooks=replacement_hooks(gpt2, transcoders, gt_graph)):
+-     real_effect(gpt2, transcoders, gt_graph, [gt_groups[(0, last_pos)]], greater_than_metric, (ATTENTION, LAYERNORM), dose=1.0)
++     real_effect(gpt2, transcoders, gt_graph, [gt_groups[(0, last_pos)]], greater_than_metric, (ATTENTION, LAYERNORM), dose=0.5) / 0.5
 ```
 
 As a fraction of the pruned graph's −2.73, that is:
