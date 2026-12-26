@@ -1,0 +1,636 @@
+{
+ "countries": 36,
+ "tried": 39,
+ "curves": {
+  "twin": [
+   {
+    "own": 0.0,
+    "new": 1.0,
+    "other": 0.0,
+    "prompts": 36
+   },
+   {
+    "own": 0.0,
+    "new": 1.0,
+    "other": 0.0,
+    "prompts": 36
+   },
+   {
+    "own": 0.0,
+    "new": 1.0,
+    "other": 0.0,
+    "prompts": 36
+   },
+   {
+    "own": 0.0,
+    "new": 1.0,
+    "other": 0.0,
+    "prompts": 36
+   },
+   {
+    "own": 0.0,
+    "new": 1.0,
+    "other": 0.0,
+    "prompts": 36
+   },
+   {
+    "own": 0.0,
+    "new": 1.0,
+    "other": 0.0,
+    "prompts": 36
+   },
+   {
+    "own": 0.0,
+    "new": 1.0,
+    "other": 0.0,
+    "prompts": 36
+   },
+   {
+    "own": 0.0,
+    "new": 1.0,
+    "other": 0.0,
+    "prompts": 36
+   },
+   {
+    "own": 0.0,
+    "new": 1.0,
+    "other": 0.0,
+    "prompts": 36
+   },
+   {
+    "own": 0.0,
+    "new": 0.944,
+    "other": 0.056,
+    "prompts": 36
+   },
+   {
+    "own": 0.833,
+    "new": 0.111,
+    "other": 0.056,
+    "prompts": 36
+   },
+   {
+    "own": 1.0,
+    "new": 0.0,
+    "other": 0.0,
+    "prompts": 36
+   },
+   {
+    "own": 1.0,
+    "new": 0.0,
+    "other": 0.0,
+    "prompts": 36
+   }
+  ],
+  "easy sham": [
+   {
+    "own": 1.0,
+    "new": 0.0,
+    "other": 0.0,
+    "prompts": 36
+   },
+   {
+    "own": 1.0,
+    "new": 0.0,
+    "other": 0.0,
+    "prompts": 36
+   },
+   {
+    "own": 1.0,
+    "new": 0.0,
+    "other": 0.0,
+    "prompts": 36
+   },
+   {
+    "own": 1.0,
+    "new": 0.0,
+    "other": 0.0,
+    "prompts": 36
+   },
+   {
+    "own": 1.0,
+    "new": 0.0,
+    "other": 0.0,
+    "prompts": 36
+   },
+   {
+    "own": 1.0,
+    "new": 0.0,
+    "other": 0.0,
+    "prompts": 36
+   },
+   {
+    "own": 1.0,
+    "new": 0.0,
+    "other": 0.0,
+    "prompts": 36
+   },
+   {
+    "own": 1.0,
+    "new": 0.0,
+    "other": 0.0,
+    "prompts": 36
+   },
+   {
+    "own": 1.0,
+    "new": 0.0,
+    "other": 0.0,
+    "prompts": 36
+   },
+   {
+    "own": 1.0,
+    "new": 0.0,
+    "other": 0.0,
+    "prompts": 36
+   },
+   {
+    "own": 1.0,
+    "new": 0.0,
+    "other": 0.0,
+    "prompts": 36
+   },
+   {
+    "own": 1.0,
+    "new": 0.0,
+    "other": 0.0,
+    "prompts": 36
+   },
+   {
+    "own": 1.0,
+    "new": 0.0,
+    "other": 0.0,
+    "prompts": 36
+   }
+  ],
+  "sham": [
+   {
+    "own": 1.0,
+    "new": 0.0,
+    "other": 0.0,
+    "prompts": 36,
+    "says Berlin": 0
+   },
+   {
+    "own": 1.0,
+    "new": 0.0,
+    "other": 0.0,
+    "prompts": 36,
+    "says Berlin": 0
+   },
+   {
+    "own": 1.0,
+    "new": 0.0,
+    "other": 0.0,
+    "prompts": 36,
+    "says Berlin": 0
+   },
+   {
+    "own": 0.972,
+    "new": 0.0,
+    "other": 0.028,
+    "prompts": 36,
+    "says Berlin": 0
+   },
+   {
+    "own": 0.972,
+    "new": 0.0,
+    "other": 0.028,
+    "prompts": 36,
+    "says Berlin": 0
+   },
+   {
+    "own": 0.528,
+    "new": 0.0,
+    "other": 0.472,
+    "prompts": 36,
+    "says Berlin": 15
+   },
+   {
+    "own": 0.222,
+    "new": 0.0,
+    "other": 0.778,
+    "prompts": 36,
+    "says Berlin": 28
+   },
+   {
+    "own": 0.0,
+    "new": 0.0,
+    "other": 1.0,
+    "prompts": 36,
+    "says Berlin": 36
+   },
+   {
+    "own": 0.0,
+    "new": 0.0,
+    "other": 1.0,
+    "prompts": 36,
+    "says Berlin": 36
+   },
+   {
+    "own": 0.056,
+    "new": 0.0,
+    "other": 0.944,
+    "prompts": 36,
+    "says Berlin": 34
+   },
+   {
+    "own": 0.889,
+    "new": 0.0,
+    "other": 0.111,
+    "prompts": 36,
+    "says Berlin": 4
+   },
+   {
+    "own": 1.0,
+    "new": 0.0,
+    "other": 0.0,
+    "prompts": 36,
+    "says Berlin": 0
+   },
+   {
+    "own": 1.0,
+    "new": 0.0,
+    "other": 0.0,
+    "prompts": 36,
+    "says Berlin": 0
+   }
+  ]
+ },
+ "after eight blocks": {
+  "twin": {
+   "own": 0.0,
+   "new": 1.0,
+   "other": 0.0,
+   "prompts": 36,
+   "says Berlin": 0,
+   "distance": 60.034
+  },
+  "same country, asked about its language": {
+   "own": 1.0,
+   "new": 0.0,
+   "other": 0.0,
+   "prompts": 36,
+   "says Berlin": 0,
+   "distance": 30.49
+  },
+  "same country, asked about its river": {
+   "own": 1.0,
+   "new": 0.0,
+   "other": 0.0,
+   "prompts": 36,
+   "says Berlin": 0,
+   "distance": 33.956
+  },
+  "sham": {
+   "own": 0.0,
+   "new": 0.0,
+   "other": 1.0,
+   "prompts": 36,
+   "says Berlin": 36,
+   "distance": 57.96
+  },
+  "sham + average step": {
+   "own": 1.0,
+   "new": 0.0,
+   "other": 0.0,
+   "prompts": 36,
+   "says Berlin": 0,
+   "distance": 18.839
+  },
+  "prompt - average step": {
+   "own": 0.0,
+   "new": 0.0,
+   "other": 1.0,
+   "prompts": 36,
+   "says Berlin": 36,
+   "distance": 55.035
+  },
+  "prompt + next country - own, from the sham's sentence": {
+   "own": 0.0,
+   "new": 1.0,
+   "other": 0.0,
+   "prompts": 36,
+   "says Berlin": 0,
+   "distance": 56.156
+  },
+  "average of the other countries": {
+   "own": 0.0,
+   "new": 0.0,
+   "other": 1.0,
+   "prompts": 36,
+   "says Berlin": 36,
+   "distance": 46.64
+  },
+  "zeros": {
+   "own": 0.0,
+   "new": 0.0,
+   "other": 1.0,
+   "prompts": 36,
+   "says Berlin": 36,
+   "distance": 110.005
+  },
+  "prompt + random step": {
+   "own": 0.889,
+   "new": 0.0,
+   "other": 0.111,
+   "prompts": 36,
+   "says Berlin": 4,
+   "distance": 57.96
+  },
+  "length of the state": 110.005
+ },
+ "other donors": [
+  {
+   "sentence": "The wine from Germany is good. The wine from {} is",
+   "own": 0.944,
+   "new": 0.0,
+   "other": 0.056,
+   "prompts": 36,
+   "says Berlin": 2
+  },
+  {
+   "sentence": "The capital of Germany is Berlin. The wine from {} is",
+   "own": 0.333,
+   "new": 0.0,
+   "other": 0.667,
+   "prompts": 36,
+   "says Berlin": 21
+  },
+  {
+   "sentence": "We all ate well last night. The capital of {} is",
+   "own": 0.028,
+   "new": 0.0,
+   "other": 0.972,
+   "prompts": 36,
+   "says Berlin": 35
+  },
+  {
+   "sentence": "We all ate well in Germany. The wine from {} is",
+   "own": 0.0,
+   "new": 0.0,
+   "other": 1.0,
+   "prompts": 36,
+   "says Berlin": 36
+  }
+ ],
+ "wrong examples": [
+  {
+   "prompt": "The capital of Germany is Vienna. The capital of {} is",
+   "says": "Berlin",
+   "times": 34,
+   "prompts": 34
+  },
+  {
+   "prompt": "The capital of Sweden is Berlin. The capital of {} is",
+   "says": "Stockholm",
+   "times": 33,
+   "prompts": 33
+  }
+ ],
+ "other prompts": [
+  {
+   "prompt": "The capital of Germany is Berlin. The capital of {} is",
+   "sham": "We all ate well last night. The wine from {} is",
+   "own": 0.0,
+   "new": 0.0,
+   "other": 1.0,
+   "prompts": 36
+  },
+  {
+   "prompt": "The capital of Germany is Berlin. The capital of {} is",
+   "sham": "My sister moved there last year. She said that {} is",
+   "own": 0.083,
+   "new": 0.0,
+   "other": 0.917,
+   "prompts": 36
+  },
+  {
+   "prompt": "The capital of Germany is Berlin. The capital of {} is",
+   "sham": "The weather was bad all week. The team from {} is",
+   "own": 0.0,
+   "new": 0.0,
+   "other": 1.0,
+   "prompts": 36
+  },
+  {
+   "prompt": "The capital of Germany is Berlin. The capital of {} is",
+   "sham": "He bought two tickets and packed. The train to {} is",
+   "own": 0.0,
+   "new": 0.0,
+   "other": 1.0,
+   "prompts": 36
+  },
+  {
+   "prompt": "The capital of Germany is Berlin. The capital of {} is",
+   "sham": "The big game starts at noon. The coach of {} is",
+   "own": 0.0,
+   "new": 0.0,
+   "other": 1.0,
+   "prompts": 36
+  },
+  {
+   "prompt": "The capital of Sweden is Stockholm. The capital of {} is",
+   "sham": "We all ate well last night. The wine from {} is",
+   "own": 0.0,
+   "new": 0.0,
+   "other": 1.0,
+   "prompts": 34
+  },
+  {
+   "prompt": "The capital of Sweden is Stockholm. The capital of {} is",
+   "sham": "My sister moved there last year. She said that {} is",
+   "own": 0.0,
+   "new": 0.0,
+   "other": 1.0,
+   "prompts": 34
+  },
+  {
+   "prompt": "The capital of Sweden is Stockholm. The capital of {} is",
+   "sham": "The weather was bad all week. The team from {} is",
+   "own": 0.0,
+   "new": 0.0,
+   "other": 1.0,
+   "prompts": 34
+  },
+  {
+   "prompt": "The capital of Sweden is Stockholm. The capital of {} is",
+   "sham": "He bought two tickets and packed. The train to {} is",
+   "own": 0.0,
+   "new": 0.0,
+   "other": 1.0,
+   "prompts": 34
+  },
+  {
+   "prompt": "The capital of Sweden is Stockholm. The capital of {} is",
+   "sham": "The big game starts at noon. The coach of {} is",
+   "own": 0.0,
+   "new": 0.0,
+   "other": 1.0,
+   "prompts": 34
+  },
+  {
+   "prompt": "In Germany, the capital is Berlin. In {}, the capital is",
+   "sham": "We all ate well last night. The wine from {} is",
+   "own": 0.0,
+   "new": 0.0,
+   "other": 1.0,
+   "prompts": 36
+  },
+  {
+   "prompt": "In Germany, the capital is Berlin. In {}, the capital is",
+   "sham": "My sister moved there last year. She said that {} is",
+   "own": 0.083,
+   "new": 0.0,
+   "other": 0.917,
+   "prompts": 36
+  },
+  {
+   "prompt": "In Germany, the capital is Berlin. In {}, the capital is",
+   "sham": "The weather was bad all week. The team from {} is",
+   "own": 0.0,
+   "new": 0.0,
+   "other": 1.0,
+   "prompts": 36
+  },
+  {
+   "prompt": "In Germany, the capital is Berlin. In {}, the capital is",
+   "sham": "He bought two tickets and packed. The train to {} is",
+   "own": 0.0,
+   "new": 0.0,
+   "other": 1.0,
+   "prompts": 36
+  },
+  {
+   "prompt": "In Germany, the capital is Berlin. In {}, the capital is",
+   "sham": "The big game starts at noon. The coach of {} is",
+   "own": 0.0,
+   "new": 0.0,
+   "other": 1.0,
+   "prompts": 36
+  },
+  {
+   "prompt": "Capital of Germany: Berlin. Capital of {}:",
+   "sham": "We all ate well last night. The wine from {} is",
+   "own": 0.0,
+   "new": 0.0,
+   "other": 1.0,
+   "prompts": 35
+  },
+  {
+   "prompt": "Capital of Germany: Berlin. Capital of {}:",
+   "sham": "My sister moved there last year. She said that {} is",
+   "own": 0.114,
+   "new": 0.0,
+   "other": 0.886,
+   "prompts": 35
+  },
+  {
+   "prompt": "Capital of Germany: Berlin. Capital of {}:",
+   "sham": "The weather was bad all week. The team from {} is",
+   "own": 0.029,
+   "new": 0.0,
+   "other": 0.971,
+   "prompts": 35
+  },
+  {
+   "prompt": "Capital of Germany: Berlin. Capital of {}:",
+   "sham": "He bought two tickets and packed. The train to {} is",
+   "own": 0.029,
+   "new": 0.0,
+   "other": 0.971,
+   "prompts": 35
+  },
+  {
+   "prompt": "Capital of Germany: Berlin. Capital of {}:",
+   "sham": "The big game starts at noon. The coach of {} is",
+   "own": 0.029,
+   "new": 0.0,
+   "other": 0.971,
+   "prompts": 35
+  },
+  {
+   "prompt": "The language of Germany is German. The language of {} is",
+   "sham": "We all ate well last night. The wine from {} is",
+   "own": 0.0,
+   "new": 0.0,
+   "other": 1.0,
+   "prompts": 19
+  },
+  {
+   "prompt": "The language of Germany is German. The language of {} is",
+   "sham": "My sister moved there last year. She said that {} is",
+   "own": 0.0,
+   "new": 0.0,
+   "other": 1.0,
+   "prompts": 19
+  },
+  {
+   "prompt": "The language of Germany is German. The language of {} is",
+   "sham": "The weather was bad all week. The team from {} is",
+   "own": 0.0,
+   "new": 0.0,
+   "other": 1.0,
+   "prompts": 19
+  },
+  {
+   "prompt": "The language of Germany is German. The language of {} is",
+   "sham": "He bought two tickets and packed. The train to {} is",
+   "own": 0.0,
+   "new": 0.0,
+   "other": 1.0,
+   "prompts": 19
+  },
+  {
+   "prompt": "The language of Germany is German. The language of {} is",
+   "sham": "The big game starts at noon. The coach of {} is",
+   "own": 0.0,
+   "new": 0.0,
+   "other": 1.0,
+   "prompts": 19
+  }
+ ],
+ "no example": {
+  "twin": {
+   "own": 0.0,
+   "new": 1.0,
+   "other": 0.0,
+   "prompts": 33
+  },
+  "sham": {
+   "own": 0.97,
+   "new": 0.0,
+   "other": 0.03,
+   "prompts": 33
+  }
+ },
+ "example": [
+  {
+   "country": "France",
+   "next": "Italy",
+   "GPT-2": "Paris",
+   "twin": "Rome",
+   "sham": "Berlin"
+  },
+  {
+   "country": "Italy",
+   "next": "Spain",
+   "GPT-2": "Rome",
+   "twin": "Madrid",
+   "sham": "Berlin"
+  },
+  {
+   "country": "Spain",
+   "next": "Russia",
+   "GPT-2": "Madrid",
+   "twin": "Moscow",
+   "sham": "Berlin"
+  },
+  {
+   "country": "Russia",
+   "next": "China",
+   "GPT-2": "Moscow",
+   "twin": "Beijing",
+   "sham": "Berlin"
+  }
+ ]
+}

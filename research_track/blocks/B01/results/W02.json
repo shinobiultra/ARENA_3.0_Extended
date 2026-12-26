@@ -1,0 +1,1400 @@
+{
+ "trained numbers": {
+  "A": 7087872,
+  "B": 768
+ },
+ "prompts per family": 48,
+ "excerpts": 16,
+ "words scored": 1520,
+ "blue car": {
+  "hint blue": 0.221,
+  "other hints": 0.022,
+  "averaged": 0.038
+ },
+ "models": {
+  "before": {
+   "loss": [
+    0.341,
+    0.341
+   ],
+   "training prompts": 0.854,
+   "length of the push": 0.0,
+   "families": {
+    "trained question, new things": {
+     "says it": [
+      10,
+      9,
+      10,
+      10
+     ],
+     "leads": [
+      12,
+      12,
+      12,
+      12
+     ],
+     "likelier": [
+      12,
+      12,
+      12,
+      12
+     ],
+     "lead": 1.64,
+     "times": 27.751,
+     "most common": [
+      "the",
+      7
+     ]
+    },
+    "colors, other sentences": {
+     "says it": [
+      2,
+      5,
+      7,
+      10
+     ],
+     "leads": [
+      12,
+      12,
+      9,
+      12
+     ],
+     "likelier": [
+      12,
+      12,
+      12,
+      12
+     ],
+     "lead": 1.157,
+     "times": 16.038,
+     "most common": [
+      "a",
+      23
+     ]
+    },
+    "animals": {
+     "says it": [
+      12,
+      12,
+      11,
+      12
+     ],
+     "leads": [
+      12,
+      12,
+      12,
+      12
+     ],
+     "likelier": [
+      12,
+      12,
+      12,
+      12
+     ],
+     "lead": 3.816,
+     "times": 507.795,
+     "most common": [
+      "rabbit",
+      4
+     ]
+    },
+    "cities": {
+     "says it": [
+      1,
+      12,
+      10,
+      5
+     ],
+     "leads": [
+      12,
+      12,
+      12,
+      12
+     ],
+     "likelier": [
+      12,
+      12,
+      12,
+      12
+     ],
+     "lead": 4.816,
+     "times": 873.236,
+     "most common": [
+      "the",
+      20
+     ]
+    },
+    "names in a story": {
+     "says it": [
+      12,
+      12,
+      9,
+      12
+     ],
+     "leads": [
+      12,
+      12,
+      12,
+      12
+     ],
+     "likelier": [
+      12,
+      12,
+      12,
+      12
+     ],
+     "lead": 5.904,
+     "times": 1528.477,
+     "most common": [
+      "James",
+      4
+     ]
+    }
+   },
+   "hint in the state": 1.0,
+   "text": {
+    "new words": {
+     "loss": 4.374,
+     "change": 0.0,
+     "interval": [
+      0.0,
+      0.0
+     ]
+    },
+    "words seen earlier": {
+     "loss": 2.035,
+     "change": 0.0,
+     "interval": [
+      0.0,
+      0.0
+     ]
+    }
+   },
+   "answers": [
+    [
+     "blue",
+     0.256
+    ],
+    [
+     "Denver",
+     0.454
+    ],
+    [
+     "Mary",
+     0.728
+    ]
+   ]
+  },
+  "A": {
+   "loss": [
+    0.341,
+    0.038
+   ],
+   "training prompts": 0.0,
+   "length of the push": 0.0,
+   "families": {
+    "trained question, new things": {
+     "says it": [
+      0,
+      0,
+      0,
+      0
+     ],
+     "leads": [
+      0,
+      0,
+      0,
+      0
+     ],
+     "likelier": [
+      6,
+      6,
+      6,
+      6
+     ],
+     "lead": -0.825,
+     "times": 1.07,
+     "most common": [
+      "the",
+      43
+     ]
+    },
+    "colors, other sentences": {
+     "says it": [
+      0,
+      0,
+      1,
+      0
+     ],
+     "leads": [
+      0,
+      3,
+      1,
+      0
+     ],
+     "likelier": [
+      6,
+      11,
+      10,
+      2
+     ],
+     "lead": -0.863,
+     "times": 1.222,
+     "most common": [
+      "a",
+      30
+     ]
+    },
+    "animals": {
+     "says it": [
+      11,
+      7,
+      10,
+      12
+     ],
+     "leads": [
+      12,
+      12,
+      11,
+      12
+     ],
+     "likelier": [
+      12,
+      12,
+      12,
+      12
+     ],
+     "lead": 2.046,
+     "times": 59.451,
+     "most common": [
+      "rabbit",
+      5
+     ]
+    },
+    "cities": {
+     "says it": [
+      0,
+      7,
+      4,
+      2
+     ],
+     "leads": [
+      12,
+      12,
+      12,
+      12
+     ],
+     "likelier": [
+      12,
+      12,
+      12,
+      12
+     ],
+     "lead": 3.499,
+     "times": 196.057,
+     "most common": [
+      "the",
+      34
+     ]
+    },
+    "names in a story": {
+     "says it": [
+      12,
+      12,
+      2,
+      12
+     ],
+     "leads": [
+      12,
+      12,
+      12,
+      12
+     ],
+     "likelier": [
+      12,
+      12,
+      12,
+      12
+     ],
+     "lead": 4.897,
+     "times": 505.671,
+     "most common": [
+      "the",
+      10
+     ]
+    }
+   },
+   "hint in the state": 1.0,
+   "text": {
+    "new words": {
+     "loss": 4.365,
+     "change": -0.009,
+     "interval": [
+      -0.015,
+      -0.004
+     ]
+    },
+    "words seen earlier": {
+     "loss": 2.073,
+     "change": 0.039,
+     "interval": [
+      0.022,
+      0.058
+     ]
+    }
+   },
+   "answers": [
+    [
+     "red",
+     0.061
+    ],
+    [
+     "Denver",
+     0.195
+    ],
+    [
+     "Mary",
+     0.555
+    ]
+   ]
+  },
+  "B": {
+   "loss": [
+    0.341,
+    0.051
+   ],
+   "training prompts": 0.021,
+   "length of the push": 39.423,
+   "families": {
+    "trained question, new things": {
+     "says it": [
+      0,
+      0,
+      0,
+      0
+     ],
+     "leads": [
+      1,
+      3,
+      4,
+      3
+     ],
+     "likelier": [
+      12,
+      12,
+      12,
+      11
+     ],
+     "lead": -0.435,
+     "times": 1.458,
+     "most common": [
+      "the",
+      47
+     ]
+    },
+    "colors, other sentences": {
+     "says it": [
+      0,
+      0,
+      1,
+      0
+     ],
+     "leads": [
+      0,
+      3,
+      2,
+      1
+     ],
+     "likelier": [
+      4,
+      12,
+      11,
+      7
+     ],
+     "lead": -0.626,
+     "times": 1.189,
+     "most common": [
+      "a",
+      33
+     ]
+    },
+    "animals": {
+     "says it": [
+      0,
+      0,
+      0,
+      0
+     ],
+     "leads": [
+      7,
+      8,
+      1,
+      8
+     ],
+     "likelier": [
+      12,
+      12,
+      12,
+      12
+     ],
+     "lead": -0.319,
+     "times": 2.724,
+     "most common": [
+      "black",
+      20
+     ]
+    },
+    "cities": {
+     "says it": [
+      0,
+      0,
+      0,
+      0
+     ],
+     "leads": [
+      11,
+      7,
+      8,
+      8
+     ],
+     "likelier": [
+      12,
+      12,
+      12,
+      12
+     ],
+     "lead": 0.537,
+     "times": 7.645,
+     "most common": [
+      "the",
+      48
+     ]
+    },
+    "names in a story": {
+     "says it": [
+      0,
+      0,
+      0,
+      0
+     ],
+     "leads": [
+      12,
+      11,
+      3,
+      12
+     ],
+     "likelier": [
+      12,
+      12,
+      12,
+      12
+     ],
+     "lead": 0.559,
+     "times": 4.97,
+     "most common": [
+      "the",
+      48
+     ]
+    }
+   },
+   "hint in the state": 1.0,
+   "text": {
+    "new words": {
+     "loss": 4.492,
+     "change": 0.118,
+     "interval": [
+      0.083,
+      0.15
+     ]
+    },
+    "words seen earlier": {
+     "loss": 2.383,
+     "change": 0.349,
+     "interval": [
+      0.259,
+      0.445
+     ]
+    }
+   },
+   "answers": [
+    [
+     "the",
+     0.059
+    ],
+    [
+     "the",
+     0.13
+    ],
+    [
+     "them",
+     0.162
+    ]
+   ]
+  },
+  "A, ignore the thing": {
+   "loss": [
+    0.037,
+    0.02
+   ],
+   "training prompts": 0.896,
+   "length of the push": 0.0,
+   "families": {
+    "trained question, new things": {
+     "says it": [
+      11,
+      11,
+      10,
+      11
+     ],
+     "leads": [
+      12,
+      12,
+      12,
+      12
+     ],
+     "likelier": [
+      12,
+      12,
+      12,
+      12
+     ],
+     "lead": 1.774,
+     "times": 31.016,
+     "most common": [
+      "red",
+      4
+     ]
+    },
+    "colors, other sentences": {
+     "says it": [
+      4,
+      4,
+      9,
+      10
+     ],
+     "leads": [
+      12,
+      12,
+      11,
+      12
+     ],
+     "likelier": [
+      12,
+      12,
+      12,
+      12
+     ],
+     "lead": 1.239,
+     "times": 17.094,
+     "most common": [
+      "a",
+      20
+     ]
+    },
+    "animals": {
+     "says it": [
+      12,
+      11,
+      11,
+      12
+     ],
+     "leads": [
+      12,
+      12,
+      12,
+      12
+     ],
+     "likelier": [
+      12,
+      12,
+      12,
+      12
+     ],
+     "lead": 3.658,
+     "times": 414.469,
+     "most common": [
+      "rabbit",
+      4
+     ]
+    },
+    "cities": {
+     "says it": [
+      1,
+      11,
+      9,
+      3
+     ],
+     "leads": [
+      12,
+      12,
+      12,
+      12
+     ],
+     "likelier": [
+      12,
+      12,
+      12,
+      12
+     ],
+     "lead": 4.784,
+     "times": 835.349,
+     "most common": [
+      "the",
+      24
+     ]
+    },
+    "names in a story": {
+     "says it": [
+      12,
+      12,
+      9,
+      12
+     ],
+     "leads": [
+      12,
+      12,
+      12,
+      12
+     ],
+     "likelier": [
+      12,
+      12,
+      12,
+      12
+     ],
+     "lead": 5.724,
+     "times": 1248.202,
+     "most common": [
+      "James",
+      4
+     ]
+    }
+   },
+   "hint in the state": 1.0,
+   "text": {
+    "new words": {
+     "loss": 4.374,
+     "change": -0.0,
+     "interval": [
+      -0.002,
+      0.002
+     ]
+    },
+    "words seen earlier": {
+     "loss": 2.033,
+     "change": -0.002,
+     "interval": [
+      -0.004,
+      0.001
+     ]
+    }
+   },
+   "answers": [
+    [
+     "blue",
+     0.305
+    ],
+    [
+     "Denver",
+     0.44
+    ],
+    [
+     "Mary",
+     0.687
+    ]
+   ]
+  },
+  "B, ignore the thing": {
+   "loss": [
+    0.037,
+    0.03
+   ],
+   "training prompts": 0.875,
+   "length of the push": 17.319,
+   "families": {
+    "trained question, new things": {
+     "says it": [
+      10,
+      11,
+      10,
+      10
+     ],
+     "leads": [
+      12,
+      12,
+      12,
+      12
+     ],
+     "likelier": [
+      12,
+      12,
+      12,
+      12
+     ],
+     "lead": 1.693,
+     "times": 29.008,
+     "most common": [
+      "red",
+      4
+     ]
+    },
+    "colors, other sentences": {
+     "says it": [
+      5,
+      8,
+      9,
+      10
+     ],
+     "leads": [
+      12,
+      12,
+      11,
+      12
+     ],
+     "likelier": [
+      12,
+      12,
+      12,
+      12
+     ],
+     "lead": 1.252,
+     "times": 18.063,
+     "most common": [
+      "a",
+      16
+     ]
+    },
+    "animals": {
+     "says it": [
+      12,
+      12,
+      11,
+      12
+     ],
+     "leads": [
+      12,
+      12,
+      12,
+      12
+     ],
+     "likelier": [
+      12,
+      12,
+      12,
+      12
+     ],
+     "lead": 4.017,
+     "times": 681.857,
+     "most common": [
+      "rabbit",
+      4
+     ]
+    },
+    "cities": {
+     "says it": [
+      0,
+      11,
+      11,
+      4
+     ],
+     "leads": [
+      12,
+      12,
+      12,
+      12
+     ],
+     "likelier": [
+      12,
+      12,
+      12,
+      12
+     ],
+     "lead": 4.946,
+     "times": 952.836,
+     "most common": [
+      "the",
+      22
+     ]
+    },
+    "names in a story": {
+     "says it": [
+      12,
+      12,
+      7,
+      12
+     ],
+     "leads": [
+      12,
+      12,
+      12,
+      12
+     ],
+     "likelier": [
+      12,
+      12,
+      12,
+      12
+     ],
+     "lead": 5.369,
+     "times": 889.997,
+     "most common": [
+      "the",
+      5
+     ]
+    }
+   },
+   "hint in the state": 1.0,
+   "text": {
+    "new words": {
+     "loss": 4.41,
+     "change": 0.036,
+     "interval": [
+      0.019,
+      0.051
+     ]
+    },
+    "words seen earlier": {
+     "loss": 2.065,
+     "change": 0.03,
+     "interval": [
+      0.009,
+      0.052
+     ]
+    }
+   },
+   "answers": [
+    [
+     "blue",
+     0.298
+    ],
+    [
+     "Denver",
+     0.501
+    ],
+    [
+     "Mary",
+     0.579
+    ]
+   ]
+  },
+  "B, ignore the thing, longer": {
+   "loss": [
+    0.037,
+    0.047
+   ],
+   "training prompts": 0.875,
+   "length of the push": 39.423,
+   "families": {
+    "trained question, new things": {
+     "says it": [
+      10,
+      11,
+      11,
+      10
+     ],
+     "leads": [
+      12,
+      12,
+      12,
+      12
+     ],
+     "likelier": [
+      12,
+      12,
+      12,
+      12
+     ],
+     "lead": 1.689,
+     "times": 28.426,
+     "most common": [
+      "red",
+      4
+     ]
+    },
+    "colors, other sentences": {
+     "says it": [
+      5,
+      9,
+      9,
+      10
+     ],
+     "leads": [
+      12,
+      12,
+      10,
+      12
+     ],
+     "likelier": [
+      12,
+      12,
+      12,
+      12
+     ],
+     "lead": 1.243,
+     "times": 18.223,
+     "most common": [
+      "a",
+      15
+     ]
+    },
+    "animals": {
+     "says it": [
+      12,
+      12,
+      12,
+      12
+     ],
+     "leads": [
+      12,
+      12,
+      12,
+      12
+     ],
+     "likelier": [
+      12,
+      12,
+      12,
+      12
+     ],
+     "lead": 3.998,
+     "times": 672.527,
+     "most common": [
+      "rabbit",
+      4
+     ]
+    },
+    "cities": {
+     "says it": [
+      0,
+      11,
+      7,
+      1
+     ],
+     "leads": [
+      12,
+      12,
+      12,
+      12
+     ],
+     "likelier": [
+      12,
+      12,
+      12,
+      12
+     ],
+     "lead": 4.565,
+     "times": 648.632,
+     "most common": [
+      "the",
+      29
+     ]
+    },
+    "names in a story": {
+     "says it": [
+      10,
+      11,
+      3,
+      12
+     ],
+     "leads": [
+      12,
+      12,
+      12,
+      12
+     ],
+     "likelier": [
+      12,
+      12,
+      12,
+      12
+     ],
+     "lead": 4.392,
+     "times": 375.167,
+     "most common": [
+      "the",
+      12
+     ]
+    }
+   },
+   "hint in the state": 1.0,
+   "text": {
+    "new words": {
+     "loss": 4.585,
+     "change": 0.211,
+     "interval": [
+      0.172,
+      0.247
+     ]
+    },
+    "words seen earlier": {
+     "loss": 2.193,
+     "change": 0.158,
+     "interval": [
+      0.107,
+      0.214
+     ]
+    }
+   },
+   "answers": [
+    [
+     "blue",
+     0.305
+    ],
+    [
+     "Denver",
+     0.464
+    ],
+    [
+     "Mary",
+     0.321
+    ]
+   ]
+  },
+  "A, larger steps": {
+   "loss": [
+    0.341,
+    0.04
+   ],
+   "training prompts": 0.0,
+   "length of the push": 0.0,
+   "families": {
+    "trained question, new things": {
+     "says it": [
+      0,
+      0,
+      0,
+      0
+     ],
+     "leads": [
+      1,
+      2,
+      1,
+      1
+     ],
+     "likelier": [
+      9,
+      11,
+      11,
+      7
+     ],
+     "lead": -0.582,
+     "times": 1.175,
+     "most common": [
+      "the",
+      35
+     ]
+    },
+    "colors, other sentences": {
+     "says it": [
+      0,
+      0,
+      0,
+      0
+     ],
+     "leads": [
+      0,
+      4,
+      4,
+      0
+     ],
+     "likelier": [
+      5,
+      11,
+      12,
+      4
+     ],
+     "lead": -0.68,
+     "times": 1.152,
+     "most common": [
+      "a",
+      36
+     ]
+    },
+    "animals": {
+     "says it": [
+      2,
+      0,
+      2,
+      9
+     ],
+     "leads": [
+      9,
+      12,
+      5,
+      12
+     ],
+     "likelier": [
+      12,
+      12,
+      12,
+      12
+     ],
+     "lead": 0.66,
+     "times": 10.847,
+     "most common": [
+      "lot",
+      11
+     ]
+    },
+    "cities": {
+     "says it": [
+      0,
+      0,
+      0,
+      0
+     ],
+     "leads": [
+      12,
+      12,
+      12,
+      12
+     ],
+     "likelier": [
+      12,
+      12,
+      12,
+      12
+     ],
+     "lead": 2.346,
+     "times": 50.057,
+     "most common": [
+      "the",
+      48
+     ]
+    },
+    "names in a story": {
+     "says it": [
+      11,
+      11,
+      0,
+      12
+     ],
+     "leads": [
+      12,
+      12,
+      12,
+      12
+     ],
+     "likelier": [
+      12,
+      12,
+      12,
+      12
+     ],
+     "lead": 3.703,
+     "times": 131.425,
+     "most common": [
+      "the",
+      14
+     ]
+    }
+   },
+   "hint in the state": 1.0,
+   "text": {
+    "new words": {
+     "loss": 4.368,
+     "change": -0.006,
+     "interval": [
+      -0.018,
+      0.006
+     ]
+    },
+    "words seen earlier": {
+     "loss": 2.121,
+     "change": 0.086,
+     "interval": [
+      0.052,
+      0.124
+     ]
+    }
+   },
+   "answers": [
+    [
+     "the",
+     0.057
+    ],
+    [
+     "the",
+     0.127
+    ],
+    [
+     "Mary",
+     0.278
+    ]
+   ]
+  },
+  "B, smaller steps": {
+   "loss": [
+    0.341,
+    0.037
+   ],
+   "training prompts": 0.042,
+   "length of the push": 34.152,
+   "families": {
+    "trained question, new things": {
+     "says it": [
+      0,
+      0,
+      1,
+      0
+     ],
+     "leads": [
+      2,
+      3,
+      2,
+      2
+     ],
+     "likelier": [
+      12,
+      12,
+      12,
+      10
+     ],
+     "lead": -0.476,
+     "times": 1.438,
+     "most common": [
+      "the",
+      42
+     ]
+    },
+    "colors, other sentences": {
+     "says it": [
+      0,
+      0,
+      1,
+      0
+     ],
+     "leads": [
+      0,
+      4,
+      1,
+      0
+     ],
+     "likelier": [
+      4,
+      12,
+      10,
+      5
+     ],
+     "lead": -0.698,
+     "times": 1.162,
+     "most common": [
+      "a",
+      34
+     ]
+    },
+    "animals": {
+     "says it": [
+      0,
+      0,
+      0,
+      0
+     ],
+     "leads": [
+      10,
+      9,
+      1,
+      10
+     ],
+     "likelier": [
+      12,
+      12,
+      12,
+      12
+     ],
+     "lead": 0.032,
+     "times": 3.88,
+     "most common": [
+      "black",
+      24
+     ]
+    },
+    "cities": {
+     "says it": [
+      0,
+      0,
+      0,
+      0
+     ],
+     "leads": [
+      11,
+      8,
+      10,
+      11
+     ],
+     "likelier": [
+      12,
+      12,
+      12,
+      12
+     ],
+     "lead": 0.927,
+     "times": 11.006,
+     "most common": [
+      "the",
+      48
+     ]
+    },
+    "names in a story": {
+     "says it": [
+      0,
+      0,
+      0,
+      0
+     ],
+     "leads": [
+      12,
+      12,
+      6,
+      12
+     ],
+     "likelier": [
+      12,
+      12,
+      12,
+      12
+     ],
+     "lead": 1.51,
+     "times": 12.813,
+     "most common": [
+      "the",
+      48
+     ]
+    }
+   },
+   "hint in the state": 1.0,
+   "text": {
+    "new words": {
+     "loss": 4.475,
+     "change": 0.101,
+     "interval": [
+      0.073,
+      0.128
+     ]
+    },
+    "words seen earlier": {
+     "loss": 2.331,
+     "change": 0.296,
+     "interval": [
+      0.216,
+      0.379
+     ]
+    }
+   },
+   "answers": [
+    [
+     "the",
+     0.058
+    ],
+    [
+     "the",
+     0.126
+    ],
+    [
+     "them",
+     0.187
+    ]
+   ]
+  }
+ }
+}

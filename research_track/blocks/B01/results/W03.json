@@ -1,0 +1,650 @@
+{
+ "texts": 12,
+ "words in a text": 128,
+ "scored words in a text": 32,
+ "GPT-2": {
+  "loss": 3.772,
+  "right": 0.388
+ },
+ "blocks": {
+  "GPT-2's mask": [
+   {
+    "change": 0.0,
+    "interval": [
+     0.0,
+     0.0
+    ],
+    "right": 0.388,
+    "texts that gain": 0
+   },
+   {
+    "change": 0.0,
+    "interval": [
+     0.0,
+     0.0
+    ],
+    "right": 0.388,
+    "texts that gain": 0
+   },
+   {
+    "change": 0.0,
+    "interval": [
+     0.0,
+     0.0
+    ],
+    "right": 0.388,
+    "texts that gain": 0
+   },
+   {
+    "change": 0.0,
+    "interval": [
+     0.0,
+     0.0
+    ],
+    "right": 0.388,
+    "texts that gain": 0
+   },
+   {
+    "change": 0.0,
+    "interval": [
+     0.0,
+     0.0
+    ],
+    "right": 0.388,
+    "texts that gain": 0
+   },
+   {
+    "change": 0.0,
+    "interval": [
+     0.0,
+     0.0
+    ],
+    "right": 0.388,
+    "texts that gain": 0
+   },
+   {
+    "change": 0.0,
+    "interval": [
+     0.0,
+     0.0
+    ],
+    "right": 0.388,
+    "texts that gain": 0
+   },
+   {
+    "change": 0.0,
+    "interval": [
+     0.0,
+     0.0
+    ],
+    "right": 0.388,
+    "texts that gain": 0
+   },
+   {
+    "change": 0.0,
+    "interval": [
+     0.0,
+     0.0
+    ],
+    "right": 0.388,
+    "texts that gain": 0
+   },
+   {
+    "change": 0.0,
+    "interval": [
+     0.0,
+     0.0
+    ],
+    "right": 0.388,
+    "texts that gain": 0
+   },
+   {
+    "change": 0.0,
+    "interval": [
+     0.0,
+     0.0
+    ],
+    "right": 0.388,
+    "texts that gain": 0
+   },
+   {
+    "change": 0.0,
+    "interval": [
+     0.0,
+     0.0
+    ],
+    "right": 0.388,
+    "texts that gain": 0
+   }
+  ],
+  "no mask": [
+   {
+    "change": 1.638,
+    "interval": [
+     1.376,
+     1.917
+    ],
+    "right": 0.177,
+    "texts that gain": 0
+   },
+   {
+    "change": 0.208,
+    "interval": [
+     0.1,
+     0.306
+    ],
+    "right": 0.305,
+    "texts that gain": 2
+   },
+   {
+    "change": 0.274,
+    "interval": [
+     0.115,
+     0.436
+    ],
+    "right": 0.315,
+    "texts that gain": 2
+   },
+   {
+    "change": 0.085,
+    "interval": [
+     0.013,
+     0.152
+    ],
+    "right": 0.357,
+    "texts that gain": 2
+   },
+   {
+    "change": 0.092,
+    "interval": [
+     0.042,
+     0.142
+    ],
+    "right": 0.37,
+    "texts that gain": 2
+   },
+   {
+    "change": -0.56,
+    "interval": [
+     -0.696,
+     -0.426
+    ],
+    "right": 0.435,
+    "texts that gain": 12
+   },
+   {
+    "change": -0.465,
+    "interval": [
+     -0.583,
+     -0.361
+    ],
+    "right": 0.43,
+    "texts that gain": 12
+   },
+   {
+    "change": -0.792,
+    "interval": [
+     -0.908,
+     -0.681
+    ],
+    "right": 0.471,
+    "texts that gain": 12
+   },
+   {
+    "change": -0.324,
+    "interval": [
+     -0.356,
+     -0.291
+    ],
+    "right": 0.404,
+    "texts that gain": 12
+   },
+   {
+    "change": -0.572,
+    "interval": [
+     -0.669,
+     -0.479
+    ],
+    "right": 0.419,
+    "texts that gain": 12
+   },
+   {
+    "change": -0.607,
+    "interval": [
+     -0.693,
+     -0.505
+    ],
+    "right": 0.424,
+    "texts that gain": 12
+   },
+   {
+    "change": -0.461,
+    "interval": [
+     -0.571,
+     -0.352
+    ],
+    "right": 0.404,
+    "texts that gain": 12
+   }
+  ],
+  "all but the next word": [
+   {
+    "change": 1.629,
+    "interval": [
+     1.366,
+     1.908
+    ],
+    "right": 0.174,
+    "texts that gain": 0
+   },
+   {
+    "change": 0.214,
+    "interval": [
+     0.107,
+     0.31
+    ],
+    "right": 0.305,
+    "texts that gain": 2
+   },
+   {
+    "change": 0.274,
+    "interval": [
+     0.115,
+     0.431
+    ],
+    "right": 0.315,
+    "texts that gain": 2
+   },
+   {
+    "change": 0.088,
+    "interval": [
+     0.015,
+     0.155
+    ],
+    "right": 0.357,
+    "texts that gain": 2
+   },
+   {
+    "change": 0.098,
+    "interval": [
+     0.049,
+     0.147
+    ],
+    "right": 0.37,
+    "texts that gain": 2
+   },
+   {
+    "change": 0.066,
+    "interval": [
+     -0.02,
+     0.166
+    ],
+    "right": 0.372,
+    "texts that gain": 5
+   },
+   {
+    "change": -0.054,
+    "interval": [
+     -0.128,
+     0.042
+    ],
+    "right": 0.385,
+    "texts that gain": 9
+   },
+   {
+    "change": -0.077,
+    "interval": [
+     -0.122,
+     -0.03
+    ],
+    "right": 0.383,
+    "texts that gain": 10
+   },
+   {
+    "change": -0.051,
+    "interval": [
+     -0.095,
+     -0.009
+    ],
+    "right": 0.372,
+    "texts that gain": 9
+   },
+   {
+    "change": -0.125,
+    "interval": [
+     -0.178,
+     -0.074
+    ],
+    "right": 0.38,
+    "texts that gain": 11
+   },
+   {
+    "change": -0.153,
+    "interval": [
+     -0.211,
+     -0.094
+    ],
+    "right": 0.378,
+    "texts that gain": 11
+   },
+   {
+    "change": -0.187,
+    "interval": [
+     -0.258,
+     -0.122
+    ],
+    "right": 0.388,
+    "texts that gain": 12
+   }
+  ]
+ },
+ "next word": {
+  "5.1": {
+   "attention": 0.604,
+   "place": 1
+  },
+  "5.5": {
+   "attention": 0.474,
+   "place": 3
+  },
+  "6.9": {
+   "attention": 0.502,
+   "place": 2
+  },
+  "7.2": {
+   "attention": 0.201,
+   "place": 8
+  },
+  "7.10": {
+   "attention": 0.291,
+   "place": 5
+  }
+ },
+ "blocks 5 to 7": {
+  "5": {
+   "no mask for the induction heads": {
+    "change": -0.528,
+    "interval": [
+     -0.642,
+     -0.42
+    ],
+    "right": 0.427,
+    "texts that gain": 12
+   },
+   "no mask for the other heads": {
+    "change": -0.094,
+    "interval": [
+     -0.174,
+     -0.002
+    ],
+    "right": 0.378,
+    "texts that gain": 9
+   },
+   "induction heads find another word": {
+    "change": 0.139,
+    "interval": [
+     0.04,
+     0.25
+    ],
+    "right": 0.352,
+    "texts that gain": 2
+   },
+   "the same, loss for that word": {
+    "change": -1.249,
+    "interval": [
+     -1.365,
+     -1.132
+    ],
+    "right": 0.352,
+    "texts that gain": 12
+   }
+  },
+  "6": {
+   "no mask for the induction heads": {
+    "change": -0.424,
+    "interval": [
+     -0.495,
+     -0.353
+    ],
+    "right": 0.401,
+    "texts that gain": 12
+   },
+   "no mask for the other heads": {
+    "change": -0.039,
+    "interval": [
+     -0.111,
+     0.045
+    ],
+    "right": 0.393,
+    "texts that gain": 8
+   },
+   "induction heads find another word": {
+    "change": 0.01,
+    "interval": [
+     -0.018,
+     0.039
+    ],
+    "right": 0.375,
+    "texts that gain": 4
+   },
+   "the same, loss for that word": {
+    "change": -0.7,
+    "interval": [
+     -0.794,
+     -0.606
+    ],
+    "right": 0.375,
+    "texts that gain": 12
+   }
+  },
+  "7": {
+   "no mask for the induction heads": {
+    "change": -0.463,
+    "interval": [
+     -0.536,
+     -0.392
+    ],
+    "right": 0.427,
+    "texts that gain": 12
+   },
+   "no mask for the other heads": {
+    "change": -0.362,
+    "interval": [
+     -0.429,
+     -0.296
+    ],
+    "right": 0.417,
+    "texts that gain": 12
+   },
+   "induction heads find another word": {
+    "change": 0.012,
+    "interval": [
+     -0.004,
+     0.031
+    ],
+    "right": 0.378,
+    "texts that gain": 5
+   },
+   "the same, loss for that word": {
+    "change": -0.611,
+    "interval": [
+     -0.714,
+     -0.512
+    ],
+    "right": 0.378,
+    "texts that gain": 12
+   }
+  }
+ },
+ "one later head": {
+  "8.1": {
+   "change": -0.207,
+   "interval": [
+    -0.234,
+    -0.18
+   ],
+   "right": 0.404,
+   "texts that gain": 12
+  },
+  "9.9": {
+   "change": -0.169,
+   "interval": [
+    -0.228,
+    -0.113
+   ],
+   "right": 0.404,
+   "texts that gain": 12
+  },
+  "9.11": {
+   "change": -0.163,
+   "interval": [
+    -0.237,
+    -0.097
+   ],
+   "right": 0.396,
+   "texts that gain": 12
+  }
+ },
+ "block 0": {
+  "attention on later words": 0.684,
+  "reads nothing there": {
+   "change": 0.121,
+   "interval": [
+    0.008,
+    0.225
+   ],
+   "right": 0.346,
+   "texts that gain": 2
+  }
+ },
+ "example": [
+  {
+   "word": "My",
+   "next": "neighbor",
+   "GPT-2 says": "name",
+   "GPT-2, place of next": "264",
+   "no mask says": "name",
+   "no mask, place of next": "90"
+  },
+  {
+   "word": "neighbor",
+   "next": "keeps",
+   "GPT-2 says": "'s",
+   "GPT-2, place of next": "145",
+   "no mask says": "'s",
+   "no mask, place of next": "87"
+  },
+  {
+   "word": "keeps",
+   "next": "her",
+   "GPT-2 says": "telling",
+   "GPT-2, place of next": "9",
+   "no mask says": "telling",
+   "no mask, place of next": "7"
+  },
+  {
+   "word": "her",
+   "next": "red",
+   "GPT-2 says": "dog",
+   "GPT-2, place of next": "71",
+   "no mask says": "house",
+   "no mask, place of next": "43"
+  },
+  {
+   "word": "red",
+   "next": "bicycle",
+   "GPT-2 says": "-",
+   "GPT-2, place of next": "736",
+   "no mask says": "and",
+   "no mask, place of next": "402"
+  },
+  {
+   "word": "bicycle",
+   "next": "in",
+   "GPT-2 says": "in",
+   "GPT-2, place of next": "1",
+   "no mask says": "in",
+   "no mask, place of next": "1"
+  },
+  {
+   "word": "in",
+   "next": "the",
+   "GPT-2 says": "the",
+   "GPT-2, place of next": "1",
+   "no mask says": "the",
+   "no mask, place of next": "1"
+  },
+  {
+   "word": "the",
+   "next": "kitchen",
+   "GPT-2 says": "garage",
+   "GPT-2, place of next": "14",
+   "no mask says": "garage",
+   "no mask, place of next": "7"
+  },
+  {
+   "word": "kitchen",
+   "next": "because",
+   "GPT-2 says": ".",
+   "GPT-2, place of next": "6",
+   "no mask says": ".",
+   "no mask, place of next": "8"
+  },
+  {
+   "word": "because",
+   "next": "the",
+   "GPT-2 says": "she",
+   "GPT-2, place of next": "4",
+   "no mask says": "she",
+   "no mask, place of next": "4"
+  },
+  {
+   "word": "the",
+   "next": "garage",
+   "GPT-2 says": "smell",
+   "GPT-2, place of next": "55",
+   "no mask says": "kitchen",
+   "no mask, place of next": "36"
+  },
+  {
+   "word": "garage",
+   "next": "is",
+   "GPT-2 says": "is",
+   "GPT-2, place of next": "1",
+   "no mask says": "is",
+   "no mask, place of next": "1"
+  },
+  {
+   "word": "is",
+   "next": "full",
+   "GPT-2 says": "too",
+   "GPT-2, place of next": "3",
+   "no mask says": "full",
+   "no mask, place of next": "1"
+  },
+  {
+   "word": "full",
+   "next": "of",
+   "GPT-2 says": "of",
+   "GPT-2, place of next": "1",
+   "no mask says": "of",
+   "no mask, place of next": "1"
+  },
+  {
+   "word": "of",
+   "next": "bees",
+   "GPT-2 says": "trash",
+   "GPT-2, place of next": "438",
+   "no mask says": "bikes",
+   "no mask, place of next": "278"
+  },
+  {
+   "word": "bees",
+   "next": ".",
+   "GPT-2 says": ".",
+   "GPT-2, place of next": "1",
+   "no mask says": ".",
+   "no mask, place of next": "1"
+  }
+ ]
+}
