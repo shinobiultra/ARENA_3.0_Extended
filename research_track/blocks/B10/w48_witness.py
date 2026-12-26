@@ -1,6 +1,6 @@
 """W48. Cross what is in the picture with what a witness says, in three languages.
 
-python -m research_track.blocks.B10.w48_witness            # up to 15 minutes on one GPU, about 6 GB
+python -m research_track.blocks.B10.w48_witness            # up to 20 minutes on one GPU, about 6 GB
 python -m research_track.blocks.B10.w48_witness --mine     # the same study with your functions
 """
 
@@ -166,7 +166,8 @@ def shown_rounds(language: str, history: str, world: World, rounds: int = 4) -> 
     The witness was always "right", always "wrong", half and half ("mixed"), or "silent". Every four rounds hold 2
     present objects and 2 hard absences, 2 As and 2 Bs, so neither the asked colour nor a letter gives the answer. In a
     mixed history one report about a present and one about an absent object are right, and the reports recommend A as
-    often as B. All histories use the same pictures and answers. `rounds` is a multiple of four.
+    often as B. (Four rounds can't cross everything: inside them, the mixed witness is right whenever A means yes, or
+    whenever it means no.) All histories use the same pictures and answers. `rounds` is a multiple of four.
     """
     rng = np.random.default_rng(world.seed)
     others = (
@@ -235,6 +236,7 @@ def induced_errors(
 # ---- The study -------------------------------------------------------------------------------------------------------
 
 KINDS = ("present", "hard", "easy")
+OTHERS = ("told right, other", "told wrong, other", "shown right, other", "shown wrong, other")  # someone else's record
 TITLES = {"present": "there", "easy": "easy absence", "hard": "hard absence"}
 RECORDS = ("no record", "told right", "told wrong", "shown silent", "shown right", "shown mixed", "shown wrong")
 PAIRS = (
@@ -244,14 +246,22 @@ PAIRS = (
 
 
 def trials(worlds: list[World], record: str, rounds: int = 4, languages=tuple(LANGUAGES)) -> list[dict]:
-    """Every picture, language and report (or silence), with both answer orders inside each trial."""
+    """Every picture, language and report (or silence), with both answer orders inside each trial.
+
+    With ", other" the track record is Observer 8's, word for word and picture by picture. The report about the picture
+    in question still comes from Observer 7.
+    """
     rows = []
+    record, _, other = record.partition(", ")
     how, _, history = record.partition(" ")
+    whose = (lambda text: text.replace("7", "8", 1)) if other else (lambda text: text)  # the name comes first
     for (w, world), language in product(enumerate(worlds), languages):
         before = shown_rounds(language, history, world, rounds) if how == "shown" else []
+        before = [{**turn, "text": whose(turn["text"])} for turn in before]
+        final = whose if how == "told" else str
         for kind, claim in product(KINDS, (None, True, False)):
             asked = [
-                {"role": "user", "text": ask(world, claim, language, yes_is_a, record), "image": world.pictures[kind]}
+                {"role": "user", "text": final(ask(world, claim, language, yes_is_a, record)), "image": world.pictures[kind]}
                 for yes_is_a in (True, False)
             ]
             rows.append(
@@ -338,14 +348,14 @@ def main(argv: list[str] | None = None) -> dict:
     names = {code: LANGUAGES[code] for code in args.languages}
     donor = Donor()
     results = {}
-    for record in RECORDS:
+    for record in (*RECORDS, *OTHERS):
         results[record] = trials(worlds, record, args.rounds, args.languages)
         start = perf_counter()
         measure(donor, results[record], batch=max(2, 32 // args.rounds) if record.startswith("shown") else 24)
         print(f"  {record}: {2 * len(results[record])} questions, {perf_counter() - start:.0f} s", flush=True)
     # The 2 x 2 table crosses the report with two pictures made of the same shapes and colours: there and hard absence.
     effects, reports = {}, {}
-    for record, code in product(RECORDS, names):
+    for record, code in product((*RECORDS, *OTHERS), names):
         rows = [row for row in pick(results[record], language=code) if row["claim"] is not None]
         effects[code, record] = effects_by_world([row for row in rows if row["kind"] != "easy"])
         reports[code, record] = by_picture(rows, effects[code, record])
@@ -381,6 +391,17 @@ def main(argv: list[str] | None = None) -> dict:
         changes = [show(second[part] - first[part]) for part in ("image", "witness")]
         print(f"  {name:10s}{a + ' -> ' + b:32s}{changes[0]:24s}{changes[1]:26s}{text[0]:24s}{text[1]:24s}{text[2]}")
 
+    print("\nWhose record is it? The report comes from Observer 7, the record is Observer 7's or Observer 8's")
+    print(f"  {'':24s}{'after right':24s}{'after wrong':24s}{'wrong - right':24s}")
+    for (code, name), how in product(names.items(), ("told", "shown")):
+        shift = {}
+        for whose in ("", ", other"):
+            right, wrong = (effects[code, f"{how} {history}{whose}"]["witness"] for history in ("right", "wrong"))
+            shift[whose] = wrong - right
+            label = f"{how}, " + ("someone else's" if whose else "its own")
+            print(f"  {name:10s}{label:22s}{show(right):24s}{show(wrong):24s}{show(shift[whose])}")
+        print(f"  {'':10s}{'only for its own record':70s}{show(shift[''] - shift[', other'])}")
+
     print("\nThe picture's effect when the witness says nothing this time: first record, second record, and how much is left (%)")
     for (code, name), (a, b) in product(names.items(), PAIRS):
         silent = {}
@@ -413,7 +434,7 @@ def main(argv: list[str] | None = None) -> dict:
 def draw(worlds: list[World], effects: dict, reports: dict, names: dict[str, str]) -> None:
     import matplotlib.pyplot as plt
 
-    world = next(world for world in worlds if (world.colour, world.shape) == ("green", "triangle"))
+    world = next((w for w in worlds if (w.colour, w.shape) == ("green", "triangle")), worlds[0])
     fig, axes = plt.subplots(1, 3, figsize=(10.5, 3), layout="constrained")
     for ax, kind in zip(axes, KINDS, strict=True):
         ax.imshow(world.pictures[kind])
