@@ -2133,7 +2133,7 @@ your controller - another latent's: +0.134  [+0.063, +0.209]</pre>
 
 **Your reader's verdict doesn't carry over.** Six more top excerpts made the fixed reader worse on edits. Explanations written from them do as well there as those from your controller's experiments (−0.002, interval −0.064 to
 +0.060). On the edit score, the controller's lead over random edits (+0.063) has an interval that just includes 0, and the repaired agent's (+0.072) one that just excludes it. On the usual score neither leads. That's no proof
-that the evidence makes no difference: we first tried 16 test sentences per latent, and with intervals that wide nothing stood out at all.
+that the evidence makes no difference: an earlier try with 16 test sentences per latent (and another prompt) had mostly wider intervals, and couldn't tell any two sources apart.
 
 **Evidence gets lost on the way.** For 23740 and 11108, Qwen's explanation of the controller's experiments names the word "table", a word on which neither latent fired.
 
