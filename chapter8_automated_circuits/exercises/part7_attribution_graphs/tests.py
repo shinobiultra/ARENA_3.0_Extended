@@ -136,6 +136,9 @@ def test_prune_graph(prune_graph: Callable, Graph) -> None:
     graph = toy_graph(Graph)
     assert prune_graph(graph, 0.8).tolist() == [0, 2], "At 0.8, f2 (8/16) and f0 (6/16) are needed."
     assert prune_graph(graph, 0.5).tolist() == [2], "At 0.5, f2 alone reaches half of the feature influence."
+    assert prune_graph(graph, 0.6).tolist() == [0, 2], (
+        "At 0.6, f2 alone (8/16) isn't enough. `node_frac` is a share of the influence, not of the number of features."
+    )
     assert prune_graph(graph, 1.0).tolist() == [0, 1, 2], "At 1.0, every feature is kept."
     print("All tests in `test_prune_graph` passed!")
 
@@ -298,6 +301,16 @@ def test_real_effect(real_effect: Callable, Graph, Transcoder) -> None:
         two_sites = metric(model.run_with_hooks(resid, start_at_layer=1, fwd_hooks=[("blocks.2.hook_mlp_out", remove_late)])) - clean
         close(real_effect(*args, [[0, 1, 2]], metric), two_sites,
               "A set can span layers and positions: subtract each feature's write at its own layer and position.")
+        # the same graph, but feature 1 is now the strongest one at the next position of layer 0
+        tc = transcoders[0]
+        top = t.relu(cache["blocks.0.ln2.hook_normalized"][0, 3] @ tc.W_enc + tc.b_enc).max(0)
+        spread = dataclasses.replace(graph, feat_pos=t.tensor([2, 3, 4]), feat_id=graph.feat_id.clone(), feat_act=graph.feat_act.clone())
+        spread.feat_id[1], spread.feat_act[1] = top.indices, top.values
+        resid = cache["blocks.0.hook_resid_post"].clone()
+        for i, pos in [(0, 2), (1, 3)]:
+            resid[0, pos] -= spread.feat_act[i] * tc.W_dec[spread.feat_id[i]]
+        close(real_effect(model, transcoders, spread, [[0, 1]], metric), metric(model(resid, start_at_layer=1)) - clean,
+              "Two features of one layer can sit at different positions: subtract each write at its own position.")
         close(real_effect(*args, [[0, 1]], metric, dose=0.25), restart_after_layer_0(0.25),
               "`dose` scales the vector you subtract, not the effect you return.")
         doses = real_effect(*args, [[0, 1], [0, 1]], metric, dose=[1.0, -0.5])
@@ -404,6 +417,11 @@ def test_kept_by_layer(kept_by_layer: Callable) -> None:
             float(value), fit, atol=1e-4, rtol=0,
             msg=f"Entry {layer}: the slope of measured on predicted, over the supernodes *at* layer {layer} (`slope` does the fit).",
         )
+    flipped = kept_by_layer([(0, 0), (0, 1)], t.tensor([1.0, -1.0]), t.tensor([1.0, 1.0]))[0]
+    t.testing.assert_close(
+        float(flipped), 0.0, atol=1e-5, rtol=0,
+        msg="Keep the signs: predictions [1, -1] with effects [1, 1] have a slope of 0, one promise kept and one reversed.",
+    )
     print("All tests in `test_kept_by_layer` passed!")
 
 
