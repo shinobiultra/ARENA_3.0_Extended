@@ -101,7 +101,7 @@ You'll build MC-JEPA's two objectives on moving digits: a flow branch that warps
 
 > ##### Learning Objectives
 >
-> - Implement the flow warp and the VICReg loss, and test both against hand-worked examples
+> - Implement the flow warp and test it against hand-worked examples, and read a given VICReg loss
 > - Train a shared encoder with both objectives, and read content and velocity out of it
 > - Intervene before claiming that a branch "knows" anything: ablate the motion, read the content from a displaced frame, and move two digits in opposite directions
 
@@ -498,9 +498,9 @@ Use `time = torch.arange(160) / 160` and broadcast the `(n, 1)` factors against 
 # ! FILTERS: []
 # ! TAGS: []
 
-def make_series(n: int, generator: t.Generator, noise: float = 0.1) -> tuple[t.Tensor, dict[str, t.Tensor]]:
-    """`n` noisy series as (n, 10, 16) patches, and the factors that made them."""
-    factors = utils.sample_series_factors(n, generator, device)
+def make_series(n: int, generator: t.Generator, noise: float = 0.1, **amplitudes) -> tuple[t.Tensor, dict[str, t.Tensor]]:
+    """`n` noisy series as (n, 10, 16) patches, and the factors that made them. `amplitudes` changes the ranges of the two waves."""
+    factors = utils.sample_series_factors(n, generator, device, **amplitudes)
     series = time_views(factors["freq1"], factors["phase1"], factors["amp1"], factors["freq2"], factors["phase2"], factors["amp2"])
     return series + noise * t.randn(series.shape, device=device, generator=generator), factors
 
@@ -877,6 +877,7 @@ Centre first, then `np.linalg.svd`: the rows of `Vt` are the directions, in orde
 r'''
 **Make a prediction first:** you will see the trained encoder's map of 3,500 series it was never told anything about, coloured by each series' slow frequency, then the same dots coloured by the fast frequency, then the untrained network's map.
 Draw the three on paper. A blob, separate clusters, or some other shape? Which colouring will look ordered?
+A fourth panel uses no network at all: the two directions in which the series' Fourier magnitudes vary most. How different from the trained encoder's map will it be?
 '''
 
 # ! CELL TYPE: code
@@ -893,7 +894,10 @@ def mapped(features):
 
 seed_maps = {seed: mapped(encode_tokens(core, probe_patches)) for seed, core in ts_seeds.items()}
 untrained_map = mapped(ts_features["random encoder"])
-utils.plot_latent_map(probe_patches.flatten(1).cpu().numpy(), slow_frequency[:, 0], fast_frequency[:, 0], seed_maps, untrained_map)
+fourier_map = mapped(np.abs(np.fft.rfft(probe_patches.flatten(1).cpu().numpy())))  # no network: 81 Fourier magnitudes per series
+utils.plot_latent_map(probe_patches.flatten(1).cpu().numpy(), slow_frequency[:, 0], fast_frequency[:, 0], seed_maps[0], untrained_map, fourier_map)
+for seed, m in seed_maps.items():
+    print(f"seed {seed}: slow frequency error {m['slow']:.3f}, fast {m['fast']:.3f}")
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -911,12 +915,11 @@ r'''
 <details><summary>Help - how should I interpret this?</summary>
 
 The trained encoder lays the 3,500 series along **one arc**, and the position along it is the **slow** wave's frequency: dark at one end, yellow at the other, with no gaps and no folding back. Two of its 64 directions hold 79% of all its variation.
-Nothing in the loss mentions frequency. To predict a hidden patch from three visible ones, the encoder has to work out how fast the series oscillates, and the slow wave is the larger part of the signal.
+Coloured by the **fast** frequency, the same arc shows no order. A map shows only two directions of 64, so the probe, which may use all of them, is the better test: it reads the fast frequency with error **0.38** for seed 0, **0.29** and **0.25** for seeds 1 and 2,
+against 0.38 for the untrained network (1 would be nothing at all). The arc and its order appear in all three seeds; which end is which, and which way it bends, do not matter.
 
-The **untrained** network gives a cloud: the fastest slow waves sit on the outside, the rest are piled on top of each other.
-
-Coloured by the **fast** frequency, the same arc shows no order. That does not prove the encoder dropped it: a map shows two directions of 64. The probe, which may use all of them, reads the fast frequency with error **0.38** for seed 0, **0.29** and **0.25** for seeds 1 and 2,
-against 0.38 for the untrained network (1 would be nothing at all). So some seeds keep a little more of the fast wave than a random network does, and none of it is as sharp as the slow one. The arc and its order appear in all three seeds; which end is which, and which way it bends, do not matter.
+**Now look at the right-hand panel.** Plain PCA of the Fourier magnitudes, with no network and no training, draws much the same arc. Someone who knows these are waves gets this picture for free.
+What training did is find it without being told that waves or frequencies exist.
 
 </details>
 '''
@@ -954,6 +957,8 @@ series = probe_patches.flatten(1).cpu().numpy()
 fft_peak = utils.fft_peak_frequency(series)
 print(f"no network, Fourier magnitudes (81 numbers): slow frequency error {probe_error(np.abs(np.fft.rfft(series)), slow_frequency, PROBE_SPLIT):.3f}")
 print(f"no network, the position of the Fourier peak (1 number): slow frequency error {probe_error(fft_peak, slow_frequency, PROBE_SPLIT):.3f}")
+fast_peak = utils.fft_peak_frequency(series, low=12, high=24)
+print(f"no network, the Fourier peak between 12 and 24 cycles (1 number): fast frequency error {probe_error(fast_peak, fast_frequency, PROBE_SPLIT):.3f}")
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -969,7 +974,56 @@ The **collapsed twin** reads **0.304**, worse than a random network but far from
 **What did training add?** Look at the last line: **one number**, the position of the Fourier peak, reads the frequency with error **0.005**, a little better than the trained encoder. The series is two waves and noise, and a person who knows that reaches for a Fourier transform.
 The encoder was not told. What it did was *find* the quantity worth keeping, from the prediction task alone; it did not reach an accuracy that was otherwise out of reach.
 
-The fast frequency is read about equally badly by all four encoders, and the phase poorly too (0.441 for the trained encoder, 0.570 for the random one).
+**It keeps the slow wave and drops an equally readable fast one.** One Fourier peak between 12 and 24 cycles reads the fast frequency with error **0.007**, as easily as the slow one, so the information is plainly in the series. The trained encoder reads it with 0.379 and the random one with 0.378.
+The phase is read poorly too (0.441 for the trained encoder, 0.570 for the random one). Why the slow wave and not the fast one? The next experiment asks.
+
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Turn the picture around
+
+In our series the slow wave has an amplitude between 0.7 and 1.3 and the fast one between 0.3 and 0.8: the slow wave is also the **louder** one. Change nothing but that. Give the slow wave the small amplitudes and the fast wave the large ones, generate new series, and train the same TS-JEPA on them.
+
+**Make a prediction first:** which frequency will order the map now? Still the slow one (the encoder prefers slow things), the fast one (it keeps what is loud), or both?
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+swapped = {"amp_slow": (0.3, 0.8), "amp_fast": (0.7, 1.3)}  # the two ranges change places
+make_swapped = lambda n, generator: make_series(n, generator, **swapped)[0]
+swapped_patches, swapped_factors = make_series(3500, t.Generator(device).manual_seed(1000), **swapped)
+swapped_cores = [train_masked_jepa(make_swapped, ts_mask, 10, 16, teacher="ema", loss="l1", momentum=0.998, seed=seed, show_progress=False) for seed in [0, 1]]
+swapped_features = [encode_tokens(core, swapped_patches) for core in swapped_cores] + [encode_tokens(ts_models["random encoder"], swapped_patches)]
+swapped_rows = []
+for name, features in zip(["trained, seed 0", "trained, seed 1", "random encoder"], swapped_features):
+    swapped_rows.append({"encoder": name, **{f"{wave} frequency error": probe_error(features, swapped_factors[key].cpu().numpy()[:, None], PROBE_SPLIT) for wave, key in [("slow", "freq1"), ("fast", "freq2")]}})
+display(pd.DataFrame(swapped_rows).set_index("encoder").round(3))
+utils.plot_swapped_map(latent_map(swapped_features[0]), swapped_factors["freq1"].cpu().numpy(), swapped_factors["freq2"].cpu().numpy())
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/swapped_map.png" width="800">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Help - how should I interpret this?</summary>
+
+**The picture flips.** The order now follows the **fast** frequency, and the slow one is gone: the table's two columns change places. So the encoder had no taste for slowness. In both datasets it kept the **louder** wave and let the quieter one go.
+That is a fact about this recipe on these series, where a wave's amplitude decides how much of the hidden patches it accounts for. Before you trust a learned representation to hold what you care about, ask what else in the data is bigger.
 
 </details>
 '''
@@ -1156,7 +1210,8 @@ We train it, with the same three controls as before, and read out the **pitch** 
 au_mask = lambda n, generator: block_masks(n, generator, 40)
 make_audio_patches = lambda n, generator: make_audio(n, generator)[0]
 generator = t.Generator(device).manual_seed(2000)
-probe_audio, audio_factors = make_audio(3500, generator)
+probe_wave, audio_factors = utils.synthesise_audio(3500, generator, device)
+probe_audio = log_mel_patches(probe_wave, MEL_BANK)
 pitch = audio_factors["root"].log().cpu().numpy()[:, None]
 kind = F.one_hot(audio_factors["kind"], 3).float().cpu().numpy()
 
@@ -1180,6 +1235,8 @@ for name, features in au_features.items():
 display(pd.DataFrame(au_rows).set_index("encoder").round(3))
 spectrograms = probe_audio.flatten(1).cpu().numpy()  # no network: all 1,024 numbers of each spectrogram
 print(f"the same probe on the raw spectrogram: pitch error {probe_error(spectrograms, pitch, PROBE_SPLIT):.3f}")
+low_peak = utils.lowest_strong_peak(probe_wave)  # no network: one number per sound
+print(f"no network, the lowest strong spectral peak of the first quarter second (1 number): pitch error {probe_error(low_peak, pitch, PROBE_SPLIT):.3f}")
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -1189,7 +1246,8 @@ r'''
 <details><summary>Help - how should I interpret this?</summary>
 
 The sound instance reads pitch with error **0.003**, the shuffled-pair twin **0.172**, the collapsed twin **0.158** and the random encoder **0.178**. The kind of sound (tone, chord or chirp) is easy for everyone: 0.008 for the trained encoder and 0.033 for the random one. We read pitch because it needs the model to have predicted something.
-With no network at all, the same probe on the 1,024 numbers of the raw spectrogram reads pitch with error **0.012**: fifteen times better than a random encoder, and about four times worse than the trained one. Here training adds something that the input does not give away to a linear map.
+With no network at all, the same probe on the 1,024 numbers of the raw spectrogram reads pitch with error **0.012**. But somebody who knows these are notes needs **one number**: the lowest strong peak in the spectrum of the first quarter second, which reads pitch with error **0.005**.
+The trained encoder's 0.003 is a little ahead of that, and far ahead of a random encoder.
 
 **Look at the collapsed twin's row.** Its features have a spread of 0.002, against 0.672 for the trained encoder: it did collapse. And yet the probe reads pitch from it with error 0.158, about as well as from a random network.
 The probe **standardises** its features before it fits, which blows a nearly constant vector up to unit variance and lets it read whatever tiny differences are left.
@@ -1230,17 +1288,7 @@ Our clips are two frames of one MNIST digit, enlarged to 28 by 28 pixels' worth 
 # ! TAGS: []
 
 r'''
-### Exercise - implement `motion_content_views`
-
-> ```yaml
-> Difficulty: 🔴🔴⚪⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
->
-> You should spend up to 10-15 minutes on this exercise.
-> ```
-
-A clip is a digit, a start position and a velocity. Return its two frames, stacked on dimension 1: shape `(n, 2, 1, 64, 64)`. Frame 0 shows the digit centred at `start`, and frame 1 shows the **same** digit at `start + velocity`.
-Use `utils.render_digits(digits, centres)`, which takes `(n, 28, 28)` digits and `(n, 2)` centres in pixels (x, y).
+A clip is a digit, a start position and a velocity. The next function, given, returns its two frames stacked on dimension 1, shape `(n, 2, 1, 64, 64)`: the digit at `start`, then the **same** digit at `start + velocity`.
 
 Because content and motion are separate arguments, we can mix them: the digit from one clip and the velocity from another is one call away. We'll do that in a moment.
 '''
@@ -1251,46 +1299,14 @@ Because content and motion are separate arguments, we can mix them: the digit fr
 
 def motion_content_views(digits, start, velocity):
     """Two frames (n, 2, 1, 64, 64) of each digit: at `start`, then at `start + velocity`."""
-    # EXERCISE
-    # raise NotImplementedError()
-    # END EXERCISE
-    # SOLUTION
     return t.stack([utils.render_digits(digits, start), utils.render_digits(digits, start + velocity)], dim=1)
-    # END SOLUTION
-
-
-# HIDE
-if MAIN:
-    tests.test_motion_content_views(motion_content_views, utils.render_digits)
-# END HIDE
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-<details><summary>Hint</summary>
-
-`torch.stack([...], dim=1)` of two calls to `render_digits`.
-
-</details>
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-### Exercise - implement `ablate_motion`
-
-> ```yaml
-> Difficulty: 🔴⚪⚪⚪⚪
-> Importance: 🔵🔵🔵⚪⚪
->
-> You should spend up to 5-10 minutes on this exercise.
-> ```
-
-Remove the motion and keep the content: return clips (same shape) in which every frame is a copy of frame 0. Don't change the input in place.
+To remove the motion and keep the content, we replace every frame by a copy of frame 0 (given).
 '''
 
 # ! CELL TYPE: code
@@ -1299,30 +1315,7 @@ Remove the motion and keep the content: return clips (same shape) in which every
 
 def ablate_motion(frames):
     """Clips (n, frames, ...) in which every frame is a copy of the first."""
-    # EXERCISE
-    # raise NotImplementedError()
-    # END EXERCISE
-    # SOLUTION
     return frames[:, :1].expand_as(frames).clone()
-    # END SOLUTION
-
-
-# HIDE
-if MAIN:
-    tests.test_ablate_motion(ablate_motion)
-# END HIDE
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details><summary>Hint</summary>
-
-Index `frames[:, :1]` and expand it back to the original shape.
-
-</details>
-'''
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -1413,16 +1406,7 @@ Together these do the work that EMA and stop-gradient did in I-JEPA: they keep t
 # ! TAGS: []
 
 r'''
-### Exercise - implement `vicreg_loss`
-
-> ```yaml
-> Difficulty: 🔴🔴🔴⚪⚪
-> Importance: 🔵🔵🔵🔵🔵
->
-> You should spend up to 15-20 minutes on this exercise.
-> ```
-
-Return `25 * invariance + 25 * (variance(z1) + variance(z2)) + covariance(z1) + covariance(z2)` as defined above. Use the **unbiased** variance (`z.var(0)`, which divides by $n - 1$) and divide the covariance matrix of the centred batch by $n - 1$ as well.
+The loss is given: `25 * invariance + 25 * (variance(z1) + variance(z2)) + covariance(z1) + covariance(z2)`, as defined above, with the variance and the covariance divided by $n - 1$. It is not an exercise here because, as you will see, removing its variance and covariance terms changes little in this world.
 '''
 
 # ! CELL TYPE: code
@@ -1431,10 +1415,6 @@ Return `25 * invariance + 25 * (variance(z1) + variance(z2)) + covariance(z1) + 
 
 def vicreg_loss(z1, z2):
     """VICReg: invariance + variance + covariance, for two (n, d) batches of embeddings."""
-    # EXERCISE
-    # raise NotImplementedError()
-    # END EXERCISE
-    # SOLUTION
     invariance = F.mse_loss(z1, z2)
 
     def variance(z):
@@ -1446,25 +1426,6 @@ def vicreg_loss(z1, z2):
         return (c.pow(2).sum() - c.diag().pow(2).sum()) / z.shape[1]
 
     return 25 * invariance + 25 * (variance(z1) + variance(z2)) + covariance(z1) + covariance(z2)
-    # END SOLUTION
-
-
-# HIDE
-if MAIN:
-    tests.test_vicreg_loss(vicreg_loss)
-# END HIDE
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details><summary>Hint</summary>
-
-`F.relu(1 - std).mean()` for the variance term. The off-diagonal sum is the total sum of squares minus the diagonal's.
-
-</details>
-'''
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -1754,16 +1715,7 @@ A model that answers for the picture as a whole has nothing to go on.
 # ! TAGS: []
 
 r'''
-### Exercise - implement `two_digit_clip`
-
-> ```yaml
-> Difficulty: 🔴🔴⚪⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
->
-> You should spend up to 10 minutes on this exercise.
-> ```
-
-Return the two-frame clip `(n, 2, 1, 64, 64)` in which digit A starts at `start_a` and moves by `velocity_a`, and digit B starts at `start_b` and moves by `velocity_b`. Where the digits' pixels overlap, keep the picture within `[0, 1]`. Use `motion_content_views` for each digit.
+The next function, given, puts two digits in one picture, each with its own start and velocity, and keeps the sum of their pixels within `[0, 1]`.
 '''
 
 # ! CELL TYPE: code
@@ -1772,36 +1724,7 @@ Return the two-frame clip `(n, 2, 1, 64, 64)` in which digit A starts at `start_
 
 def two_digit_clip(digits_a, digits_b, start_a, start_b, velocity_a, velocity_b):
     """Two frames (n, 2, 1, 64, 64) of two digits, each with its own start and velocity, in one picture."""
-    # EXERCISE
-    # raise NotImplementedError()
-    # END EXERCISE
-    # SOLUTION
     return (motion_content_views(digits_a, start_a, velocity_a) + motion_content_views(digits_b, start_b, velocity_b)).clamp(0, 1)
-    # END SOLUTION
-
-
-# HIDE
-if MAIN:
-    tests.test_two_digit_clip(two_digit_clip, motion_content_views)
-# END HIDE
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details><summary>Hint</summary>
-
-Add the two single-digit clips and clamp the sum. Each single-digit clip is `motion_content_views(digits, start, velocity)`.
-
-</details>
-
-<details><summary>Expected output</summary>
-
-The test should print `All tests in `test_two_digit_clip` passed!`.
-
-</details>
-'''
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -2195,7 +2118,7 @@ velocity_features = {name: motion for name, (content, motion) in mc_features.ite
 # per row: the encoders' features, the factor, and the reading with no network
 probed = {
     "time series: slow frequency": (ts_features, slow_frequency, "Fourier peak, 1 number", fft_peak),
-    "sound: pitch": (au_features, pitch, "probe on the raw spectrogram", spectrograms),
+    "sound: pitch": (au_features, pitch, "lowest strong spectral peak, 1 number", low_peak),
     "video: speed and direction": (velocity_features, velocity_np, "shift of the brightness centroid", utils.centroid_shift(probe_clips)),
 }
 ENCODERS = ["trained", "shuffled-pair twin", "collapsed twin", "random"]
@@ -2249,6 +2172,8 @@ native = [
     "A-JEPA: EMA 0.996 | L2 | blocks, 62% hidden | teacher sees all",
     "MC-JEPA: no teacher | flow + VICReg | no mask",
 ]
+video = "video: speed and direction"  # its twin lost VICReg's variance terms and did not collapse, so name it for what was done
+signature[video] = {("no variance terms" if name == "collapsed twin" else name): error for name, error in signature[video].items()}
 utils.plot_signature(signature, dict(zip(signature, native)), metrics)
 
 # ! CELL TYPE: markdown
@@ -2269,11 +2194,11 @@ r'''
 What to see in the figure (each panel has its own scale, so compare bars inside a panel):
 
 1. **The trained encoder is far below the random encoder in all three panels**: frequency 0.007 against 0.125, pitch 0.003 against 0.178, velocity 0.005 against 0.729.
-2. **The black bar is the one to beat.** One Fourier peak reads the frequency at 0.005 (the trained encoder: 0.007), the raw spectrogram reads pitch at 0.012 (0.003), and the centroid shift gives the velocity exactly (0.005).
-   Only in sound is the trained encoder clearly ahead of what needs no network.
+2. **The black bar is the one to beat.** One Fourier peak reads the frequency at 0.005 (the trained encoder: 0.007), one spectral peak reads pitch at 0.005 (0.003), and the centroid shift gives the velocity exactly (0.005).
+   In no world is the trained encoder far ahead of what somebody who knows the data can compute without a network.
 3. **The shuffled-pair twin is as bad as a random encoder for the time series and the sound, but not for video**: the flow objective rewards measuring a displacement, whether or not the two frames show the same digit.
    So a shuffled-pair control isolates the *relation between views* only where the objective needs that relation.
-4. **The collapsed twins don't tell one story.** Time series and sound: collapsed in spread, yet a probe that rescales the features still reads something from them. Video: as good as the trained encoder, because the flow loss doesn't need the terms that were removed.
+4. **The twins free to collapse don't tell one story.** Time series and sound: collapsed in spread, yet a probe that rescales the features still reads something from them. Video: the twin without variance terms did not collapse and is as good as the trained encoder, because the flow loss doesn't need the terms that were removed.
 
 </details>
 '''
@@ -2286,7 +2211,7 @@ r'''
 **What changed from one world to the next** was the objective (L1, L2, flow), the teacher (an EMA copy or none), the masks and the data.
 **What stayed the same** was the question: what does a network keep, when all it is asked to do is predict one part of its input from another, with no labels?
 Here the answer was the quantity you would have computed by hand, had you known how the data were made: the frequency, the pitch, the motion. Against an untrained network and against mismatched pairs the gain is large.
-Against the best reading with no network it is a gain only for sound. These worlds are simple enough that someone who knows them needs no network; the reason to learn this way is for data where nobody knows what to compute.
+Against a reading that somebody who knows the data writes down without a network, the gain is small or absent. These worlds are simple enough for that; the reason to learn this way is for data where nobody knows what to compute.
 '''
 
 # ! CELL TYPE: markdown

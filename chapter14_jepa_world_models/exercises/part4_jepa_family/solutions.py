@@ -105,9 +105,9 @@ if MAIN:
 
 # %%
 
-def make_series(n: int, generator: t.Generator, noise: float = 0.1) -> tuple[t.Tensor, dict[str, t.Tensor]]:
-    """`n` noisy series as (n, 10, 16) patches, and the factors that made them."""
-    factors = utils.sample_series_factors(n, generator, device)
+def make_series(n: int, generator: t.Generator, noise: float = 0.1, **amplitudes) -> tuple[t.Tensor, dict[str, t.Tensor]]:
+    """`n` noisy series as (n, 10, 16) patches, and the factors that made them. `amplitudes` changes the ranges of the two waves."""
+    factors = utils.sample_series_factors(n, generator, device, **amplitudes)
     series = time_views(factors["freq1"], factors["phase1"], factors["amp1"], factors["freq2"], factors["phase2"], factors["amp2"])
     return series + noise * t.randn(series.shape, device=device, generator=generator), factors
 
@@ -291,7 +291,10 @@ if MAIN:
     
     seed_maps = {seed: mapped(encode_tokens(core, probe_patches)) for seed, core in ts_seeds.items()}
     untrained_map = mapped(ts_features["random encoder"])
-    utils.plot_latent_map(probe_patches.flatten(1).cpu().numpy(), slow_frequency[:, 0], fast_frequency[:, 0], seed_maps, untrained_map)
+    fourier_map = mapped(np.abs(np.fft.rfft(probe_patches.flatten(1).cpu().numpy())))  # no network: 81 Fourier magnitudes per series
+    utils.plot_latent_map(probe_patches.flatten(1).cpu().numpy(), slow_frequency[:, 0], fast_frequency[:, 0], seed_maps[0], untrained_map, fourier_map)
+    for seed, m in seed_maps.items():
+        print(f"seed {seed}: slow frequency error {m['slow']:.3f}, fast {m['fast']:.3f}")
 
 # %%
 
@@ -311,6 +314,22 @@ if MAIN:
     fft_peak = utils.fft_peak_frequency(series)
     print(f"no network, Fourier magnitudes (81 numbers): slow frequency error {probe_error(np.abs(np.fft.rfft(series)), slow_frequency, PROBE_SPLIT):.3f}")
     print(f"no network, the position of the Fourier peak (1 number): slow frequency error {probe_error(fft_peak, slow_frequency, PROBE_SPLIT):.3f}")
+    fast_peak = utils.fft_peak_frequency(series, low=12, high=24)
+    print(f"no network, the Fourier peak between 12 and 24 cycles (1 number): fast frequency error {probe_error(fast_peak, fast_frequency, PROBE_SPLIT):.3f}")
+
+# %%
+
+if MAIN:
+    swapped = {"amp_slow": (0.3, 0.8), "amp_fast": (0.7, 1.3)}  # the two ranges change places
+    make_swapped = lambda n, generator: make_series(n, generator, **swapped)[0]
+    swapped_patches, swapped_factors = make_series(3500, t.Generator(device).manual_seed(1000), **swapped)
+    swapped_cores = [train_masked_jepa(make_swapped, ts_mask, 10, 16, teacher="ema", loss="l1", momentum=0.998, seed=seed, show_progress=False) for seed in [0, 1]]
+    swapped_features = [encode_tokens(core, swapped_patches) for core in swapped_cores] + [encode_tokens(ts_models["random encoder"], swapped_patches)]
+    swapped_rows = []
+    for name, features in zip(["trained, seed 0", "trained, seed 1", "random encoder"], swapped_features):
+        swapped_rows.append({"encoder": name, **{f"{wave} frequency error": probe_error(features, swapped_factors[key].cpu().numpy()[:, None], PROBE_SPLIT) for wave, key in [("slow", "freq1"), ("fast", "freq2")]}})
+    display(pd.DataFrame(swapped_rows).set_index("encoder").round(3))
+    utils.plot_swapped_map(latent_map(swapped_features[0]), swapped_factors["freq1"].cpu().numpy(), swapped_factors["freq2"].cpu().numpy())
 
 # %%
 
@@ -379,7 +398,8 @@ if MAIN:
     au_mask = lambda n, generator: block_masks(n, generator, 40)
     make_audio_patches = lambda n, generator: make_audio(n, generator)[0]
     generator = t.Generator(device).manual_seed(2000)
-    probe_audio, audio_factors = make_audio(3500, generator)
+    probe_wave, audio_factors = utils.synthesise_audio(3500, generator, device)
+    probe_audio = log_mel_patches(probe_wave, MEL_BANK)
     pitch = audio_factors["root"].log().cpu().numpy()[:, None]
     kind = F.one_hot(audio_factors["kind"], 3).float().cpu().numpy()
     
@@ -403,6 +423,8 @@ if MAIN:
     display(pd.DataFrame(au_rows).set_index("encoder").round(3))
     spectrograms = probe_audio.flatten(1).cpu().numpy()  # no network: all 1,024 numbers of each spectrogram
     print(f"the same probe on the raw spectrogram: pitch error {probe_error(spectrograms, pitch, PROBE_SPLIT):.3f}")
+    low_peak = utils.lowest_strong_peak(probe_wave)  # no network: one number per sound
+    print(f"no network, the lowest strong spectral peak of the first quarter second (1 number): pitch error {probe_error(low_peak, pitch, PROBE_SPLIT):.3f}")
 
 # %%
 
@@ -410,19 +432,11 @@ def motion_content_views(digits, start, velocity):
     """Two frames (n, 2, 1, 64, 64) of each digit: at `start`, then at `start + velocity`."""
     return t.stack([utils.render_digits(digits, start), utils.render_digits(digits, start + velocity)], dim=1)
 
-
-if MAIN:
-    tests.test_motion_content_views(motion_content_views, utils.render_digits)
-
 # %%
 
 def ablate_motion(frames):
     """Clips (n, frames, ...) in which every frame is a copy of the first."""
     return frames[:, :1].expand_as(frames).clone()
-
-
-if MAIN:
-    tests.test_ablate_motion(ablate_motion)
 
 # %%
 
@@ -452,10 +466,6 @@ def vicreg_loss(z1, z2):
         return (c.pow(2).sum() - c.diag().pow(2).sum()) / z.shape[1]
 
     return 25 * invariance + 25 * (variance(z1) + variance(z2)) + covariance(z1) + covariance(z2)
-
-
-if MAIN:
-    tests.test_vicreg_loss(vicreg_loss)
 
 # %%
 
@@ -621,10 +631,6 @@ def two_digit_clip(digits_a, digits_b, start_a, start_b, velocity_a, velocity_b)
     """Two frames (n, 2, 1, 64, 64) of two digits, each with its own start and velocity, in one picture."""
     return (motion_content_views(digits_a, start_a, velocity_a) + motion_content_views(digits_b, start_b, velocity_b)).clamp(0, 1)
 
-
-if MAIN:
-    tests.test_two_digit_clip(two_digit_clip, motion_content_views)
-
 # %%
 
 if MAIN:
@@ -782,7 +788,7 @@ if MAIN:
     # per row: the encoders' features, the factor, and the reading with no network
     probed = {
         "time series: slow frequency": (ts_features, slow_frequency, "Fourier peak, 1 number", fft_peak),
-        "sound: pitch": (au_features, pitch, "probe on the raw spectrogram", spectrograms),
+        "sound: pitch": (au_features, pitch, "lowest strong spectral peak, 1 number", low_peak),
         "video: speed and direction": (velocity_features, velocity_np, "shift of the brightness centroid", utils.centroid_shift(probe_clips)),
     }
     ENCODERS = ["trained", "shuffled-pair twin", "collapsed twin", "random"]
@@ -819,6 +825,8 @@ if MAIN:
         "A-JEPA: EMA 0.996 | L2 | blocks, 62% hidden | teacher sees all",
         "MC-JEPA: no teacher | flow + VICReg | no mask",
     ]
+    video = "video: speed and direction"  # its twin lost VICReg's variance terms and did not collapse, so name it for what was done
+    signature[video] = {("no variance terms" if name == "collapsed twin" else name): error for name, error in signature[video].items()}
     utils.plot_signature(signature, dict(zip(signature, native)), metrics)
 
 # %%

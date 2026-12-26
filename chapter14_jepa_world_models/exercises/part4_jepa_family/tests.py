@@ -230,34 +230,6 @@ def test_log_mel_patches(fn: Callable, bank: t.Tensor):
 # ---------------------------------------------------------------------------------------------------------------------
 
 
-def test_motion_content_views(fn: Callable, render_digits: Callable):
-    digits = t.rand(2, 28, 28)
-    start, velocity = t.tensor([[20.0, 30.0], [40.0, 25.0]]), t.tensor([[3.0, -2.0], [-4.0, 1.5]])
-    frames = fn(digits, start, velocity)
-    assert frames.shape == (2, 2, 1, 64, 64), f"Expected (clips, 2 frames, 1, 64, 64), got {tuple(frames.shape)}"
-    t.testing.assert_close(frames[:, 0], render_digits(digits, start), msg="Frame 0 shows the digit at `start`")
-    t.testing.assert_close(frames[:, 1], render_digits(digits, start + velocity), msg="Frame 1 shows the same digit at `start + velocity`")
-    # the swap: content from one clip and motion from another
-    swapped = fn(digits[:1], start[:1], velocity[1:])
-    t.testing.assert_close(swapped[:, 1], render_digits(digits[:1], start[:1] + velocity[1:]))
-    passed("test_motion_content_views")
-
-
-def test_two_digit_clip(fn: Callable, motion_content_views: Callable):
-    digits_a, digits_b = t.rand(2, 28, 28), t.rand(2, 28, 28)
-    start_a, start_b = t.tensor([[18.0, 32.0]] * 2), t.tensor([[46.0, 32.0]] * 2)
-    velocity_a, velocity_b = t.tensor([[0.0, -4.0], [-1.0, 2.0]]), t.tensor([[0.0, 4.0], [1.0, 0.5]])  # the digits never overlap
-    clips = fn(digits_a, digits_b, start_a, start_b, velocity_a, velocity_b)
-    assert clips.shape == (2, 2, 1, 64, 64), f"Expected (clips, 2 frames, 1, 64, 64), got {tuple(clips.shape)}"
-    only_a = motion_content_views(digits_a, start_a, velocity_a)
-    only_b = motion_content_views(digits_b, start_b, velocity_b)
-    t.testing.assert_close(clips, (only_a + only_b).clamp(0, 1), msg="Each digit moves with its own velocity: the clip is the two single-digit clips combined")
-    assert (clips[:, 1] - clips[:, 0]).abs().sum() > 0, "The digits must move between the frames"
-    big = fn(t.ones(1, 28, 28), t.ones(1, 28, 28), start_a[:1], start_a[:1], velocity_a[:1], velocity_a[:1])
-    assert big.max() <= 1.0 + 1e-6, "Where the digits overlap the picture must stay within [0, 1]"
-    passed("test_two_digit_clip")
-
-
 def test_one_frame_guess(fn: Callable):
     pictures = t.zeros(4, 1, 64, 64)
     # two blobs, one in each half, at different heights: +1 where the left one is higher, -1 where the right one is
@@ -268,16 +240,6 @@ def test_one_frame_guess(fn: Callable):
     assert out.shape == (4,), f"One guess per picture: expected shape (4,), got {tuple(out.shape)}"
     assert out.tolist() == [1, -1, 1, -1], f'+1 means "A up, B down" (the left digit is higher than the right one), -1 the opposite; got {out.tolist()} where the answer is [1, -1, 1, -1]'
     passed("test_one_frame_guess")
-
-
-def test_ablate_motion(fn: Callable):
-    frames = t.rand(3, 2, 1, 8, 8)
-    out = fn(frames)
-    assert out.shape == frames.shape
-    t.testing.assert_close(out[:, 1], frames[:, 0], msg="Every frame must become a copy of the first")
-    t.testing.assert_close(out[:, 0], frames[:, 0])
-    assert not t.equal(frames[:, 1], frames[:, 0]) and frames.shape == (3, 2, 1, 8, 8), "Don't change the input in place"
-    passed("test_ablate_motion")
 
 
 def test_warp(fn: Callable):
@@ -312,30 +274,6 @@ def test_warp(fn: Callable):
     far = t.full((1, 2, 6, 8), 20.0)  # every pixel looks outside the image
     assert fn(t.ones(1, 1, 6, 8), far).abs().sum() == 0, 'Pixels that look outside the image are zero: use padding_mode="zeros"'
     passed("test_warp")
-
-
-def test_vicreg_loss(fn: Callable):
-    t.manual_seed(0)
-    z = t.randn(256, 16)
-    same = fn(z, z).item()
-    other = fn(z, t.randn(256, 16)).item()
-    assert other > same + 1.0, "Two unrelated batches must cost more than a batch paired with itself (the invariance term)"
-    collapsed = fn(t.ones(256, 16) * 0.3, t.ones(256, 16) * 0.3).item()
-    assert collapsed > 10 * max(same, 0.1), f"Identical constant embeddings match perfectly but must be punished by the variance term (got {collapsed:.2f} against {same:.2f})"
-    low_rank = t.randn(256, 1) @ t.ones(1, 16)
-    assert fn(low_rank, low_rank).item() > same + 5.0, "Fully correlated dimensions must be punished by the covariance term"
-    # hand-worked: two points in two dimensions
-    a = t.tensor([[1.0, 0.0], [-1.0, 0.0]])
-    b = t.tensor([[0.0, 1.0], [0.0, -1.0]])
-    expected = 25 * 1.0 + 25 * 2 * (0.0 + 0.99) / 2 + 0.0  # invariance 1; each side has one dimension with std 1.41 (no penalty) and one with std 0.01 (penalty 0.99)
-    got = fn(a, b).item()
-    assert abs(got - expected) < 1e-2, f"Expected {expected:.4f} (25 x invariance + 25 x variance + 1 x covariance), got {got:.4f}"
-    # hand-worked with correlated dimensions: each has variance 0.5 (divided by n - 1) and their covariance is 0.5
-    c = t.tensor([[0.5, 0.5], [-0.5, -0.5]])
-    expected = 25 * 2 * (1 - math.sqrt(0.5 + 1e-4)) + 2 * (2 * 0.5**2) / 2  # variance, then covariance: off-diagonal squares over d
-    got = fn(c, c).item()
-    assert abs(got - expected) < 1e-2, f"Expected {expected:.4f}, got {got:.4f}. Divide by n - 1, divide the covariance penalty by the number of dimensions, and give it weight 1."
-    passed("test_vicreg_loss")
 
 
 # ---------------------------------------------------------------------------------------------------------------------

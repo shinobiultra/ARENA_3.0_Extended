@@ -106,12 +106,8 @@ CASES = [
         ],
     ),
     ("test_log_mel_patches", "log_mel_patches", [("t.log(bank @ spectrum + 1e-3)", "(bank @ spectrum)"), ("/ (mel.std((1, 2), keepdim=True) + 1e-5)", ""), ("permute(0, 1, 3, 2, 4)", "permute(0, 3, 1, 2, 4)")]),
-    ("test_motion_content_views", "motion_content_views", [("utils.render_digits(digits, start + velocity)", "utils.render_digits(digits, start)")]),
-    ("test_ablate_motion", "ablate_motion", [("frames[:, :1]", "frames[:, 1:]")]),
     ("test_warp", "warp", [("flow[:, 0] * 2 / w, flow[:, 1] * 2 / h", "flow[:, 1] * 2 / w, flow[:, 0] * 2 / h"), ("flow[:, 0] * 2 / w", "flow[:, 0] * 2 / h"), ("base + shift", "base + shift.detach()"), ("base + shift", "base + shift.mean((1, 2), keepdim=True)"), ("flow[:, 1] * 2 / h", "flow[:, 1].detach() * 2 / h")]),
-    ("test_two_digit_clip", "two_digit_clip", [("+ motion_content_views(digits_b, start_b, velocity_b)).clamp(0, 1)", "+ motion_content_views(digits_b, start_b, velocity_a)).clamp(0, 1)"), (".clamp(0, 1)", "")]),
     ("test_one_frame_guess", "one_frame_guess", [("t.where(moment > 0, 1, -1)", "t.where(moment > 0, -1, 1)"), ("(frame[:, 0] * x * y)", "(frame[:, 0] * x)"), ("x = t.arange(64, device=frame.device, dtype=frame.dtype) - 31.5", "x = t.arange(64, device=frame.device, dtype=frame.dtype)")]),
-    ("test_vicreg_loss", "vicreg_loss", [("25 * (variance(z1) + variance(z2))", "0 * (variance(z1) + variance(z2))"), ("+ covariance(z1) + covariance(z2)", "")]),
     ("test_llm_jepa_loss", "llm_jepa_loss", [("(1 - F.cosine_similarity(text_embedding, code_embedding, dim=-1))", "(F.cosine_similarity(text_embedding, code_embedding, dim=-1))"), ("F.cosine_similarity(text_embedding, code_embedding, dim=-1)).mean()", "F.cosine_similarity(text_embedding, code_embedding.detach(), dim=-1)).mean()"), ("return lm_loss + weight", "return lm_loss.detach() + weight")]),
     (
         "test_paired_difference",
@@ -157,11 +153,6 @@ def test_every_section_test_has_a_wrong_variant(tests_mod):
     covered = {c[0] for c in CASES}
     all_tests = {n for n in dir(tests_mod) if n.startswith("test_") and callable(getattr(tests_mod, n))}
     assert all_tests == covered, f"tests without a wrong variant: {sorted(all_tests - covered)}"
-
-
-def test_two_digit_clip_accepts_a_maximum(sol, tests_mod):
-    """Combining the two digits with `torch.maximum` is as good as a clamped sum."""
-    tests_mod.test_two_digit_clip(lambda a, b, sa, sb, va, vb: t.maximum(sol.motion_content_views(a, sa, va), sol.motion_content_views(b, sb, vb)), sol.motion_content_views)
 
 
 def test_one_frame_guess_accepts_comparing_heights(tests_mod):

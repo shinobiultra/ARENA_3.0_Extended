@@ -51,12 +51,12 @@ def _data_dir(*parts: str) -> Path:
 SERIES_PATCHES, SERIES_PATCH_LEN = 10, 16  # a series of 160 samples, cut into ten patches
 
 
-def sample_series_factors(n: int, generator: t.Generator, device: t.device | str = "cpu") -> dict[str, Tensor]:
+def sample_series_factors(n: int, generator: t.Generator, device: t.device | str = "cpu", amp_slow: tuple[float, float] = (0.7, 1.3), amp_fast: tuple[float, float] = (0.3, 0.8)) -> dict[str, Tensor]:
     """Random factors for `n` two-component series: a slow wave (2 to 10 cycles) and a fast one (12 to 24 cycles), each with its own phase and amplitude."""
     u = lambda lo, hi: lo + (hi - lo) * t.rand(n, device=device, generator=generator)
     return {
-        "freq1": u(2, 10), "phase1": u(0, 2 * math.pi), "amp1": u(0.7, 1.3),
-        "freq2": u(12, 24), "phase2": u(0, 2 * math.pi), "amp2": u(0.3, 0.8),
+        "freq1": u(2, 10), "phase1": u(0, 2 * math.pi), "amp1": u(*amp_slow),
+        "freq2": u(12, 24), "phase2": u(0, 2 * math.pi), "amp2": u(*amp_fast),
     }  # fmt: skip
 
 
@@ -337,6 +337,15 @@ def probe_error(features: np.ndarray, factors: np.ndarray, split: tuple[slice, s
     return fit_probe(features, factors, split, standardise)[1]
 
 
+def lowest_strong_peak(wave: Tensor, seconds: float = 0.25) -> np.ndarray:
+    """One number per sound `(n, samples)`: the log of the lowest frequency from 150 to 1700 Hz whose magnitude in the first `seconds` is at least half the largest there. `(n, 1)`."""
+    n = int(seconds * SAMPLE_RATE)
+    window = t.hann_window(n, periodic=False, device=wave.device)
+    magnitude = t.fft.rfft(wave[:, :n] * window, n=SAMPLE_RATE).abs()[:, 150:1700]  # zero-padded to 1 Hz per bin
+    first = (magnitude > 0.5 * magnitude.amax(1, keepdim=True)).int().argmax(1) + 150
+    return first.float().log()[:, None].cpu().numpy()
+
+
 def fft_peak_frequency(series: np.ndarray, low: int = 1, high: int = 11) -> np.ndarray:
     """One number per series `(n, samples)`: where the largest Fourier magnitude between `low` and `high` cycles peaks, refined by a parabola through its neighbours. `(n, 1)`."""
     magnitude = np.abs(np.fft.rfft(series))
@@ -386,11 +395,11 @@ def plot_series_examples(make_series, generator) -> None:
     plt.show()
 
 
-def plot_latent_map(series: np.ndarray, slow: np.ndarray, fast: np.ndarray, trained: dict[int, dict], untrained: dict) -> None:
-    """The lesson's lead figure. Top: the raw series, one trained encoder's map coloured by the slow and by the fast frequency, and the untrained map. Bottom: two more seeds.
+def plot_latent_map(series: np.ndarray, slow: np.ndarray, fast: np.ndarray, trained: dict, untrained: dict, no_network: dict) -> None:
+    """The lesson's lead figure: the raw series, the trained encoder's map coloured by the slow and by the fast frequency, the untrained map and the map of the Fourier magnitudes.
 
     Each map is a dict with "coords" (n, 2), "shares" (2,) and the probe errors "slow" and "fast"."""
-    fig, axes = plt.subplots(2, 4, figsize=(17, 8.6), gridspec_kw={"width_ratios": [1.15, 1, 1, 1]}, layout="constrained")
+    fig, axes = plt.subplots(1, 5, figsize=(20, 4.6), gridspec_kw={"width_ratios": [1.15, 1, 1, 1, 1]}, layout="constrained")
 
     def draw(ax, m, colour_by, cmap, title):
         points = ax.scatter(m["coords"][:, 0], m["coords"][:, 1], c=colour_by, s=4, cmap=cmap, alpha=0.8, linewidths=0)
@@ -398,22 +407,30 @@ def plot_latent_map(series: np.ndarray, slow: np.ndarray, fast: np.ndarray, trai
         ax.set_title(title, fontsize=10)
         return points
 
-    ax = axes[0, 0]
+    ax = axes[0]
     for i, colour in enumerate((BLUE, "#dd8452", GREEN)):
         ax.plot(series[i] + 3.4 * (2 - i), color=colour, lw=1.1)
         ax.text(163, 3.4 * (2 - i), f"slow {slow[i]:.1f}\nfast {fast[i]:.1f}", fontsize=8.5, va="center", color=colour)
     ax.set(title="What the network is given:\nraw series, no labels", xlabel="sample", yticks=[], xlim=(0, 200))
-    first = trained[min(trained)]
-    cb_slow = draw(axes[0, 1], first, slow, "viridis", f"trained, coloured by the SLOW frequency\n(probe error {first['slow']:.3f})")
-    cb_fast = draw(axes[0, 2], first, fast, "plasma", f"the same dots, coloured by the FAST frequency\n(probe error {first['fast']:.2f})")
-    draw(axes[0, 3], untrained, slow, "viridis", f"untrained network, coloured by the SLOW frequency\n(probe error {untrained['slow']:.2f})")
-    others = [seed for seed in trained if seed != min(trained)][:2]
-    for column, seed in zip((0, 2), others):
-        draw(axes[1, column], trained[seed], slow, "viridis", f"seed {seed}, SLOW frequency (error {trained[seed]['slow']:.3f})")
-        draw(axes[1, column + 1], trained[seed], fast, "plasma", f"seed {seed}, FAST frequency (error {trained[seed]['fast']:.2f})")
-    fig.colorbar(cb_slow, ax=axes[:, :], location="right", fraction=0.015, pad=0.01).set_label("slow frequency (cycles)")
-    fig.colorbar(cb_fast, ax=axes[:, :], location="bottom", fraction=0.025, pad=0.01).set_label("fast frequency (cycles)")
-    fig.suptitle("Nobody told it a frequency exists. Each dot is one held-out series, placed by the two directions in which the encoder's output varies most")
+    cb_slow = draw(axes[1], trained, slow, "viridis", f"trained, coloured by the SLOW frequency\n(probe error {trained['slow']:.3f})")
+    cb_fast = draw(axes[2], trained, fast, "plasma", f"the same dots, coloured by the FAST frequency\n(probe error {trained['fast']:.2f})")
+    draw(axes[3], untrained, slow, "viridis", f"untrained network, SLOW frequency\n(probe error {untrained['slow']:.2f})")
+    draw(axes[4], no_network, slow, "viridis", f"NO network: Fourier magnitudes, SLOW frequency\n(probe error {no_network['slow']:.3f})")
+    fig.colorbar(cb_slow, ax=axes, location="right", fraction=0.012, pad=0.01).set_label("slow frequency (cycles)")
+    fig.colorbar(cb_fast, ax=axes, location="bottom", fraction=0.04, pad=0.01).set_label("fast frequency (cycles)")
+    fig.suptitle("Nobody told it a frequency exists. Each dot is one held-out series, placed by the two directions in which its features vary most")
+    plt.show()
+
+
+def plot_swapped_map(mapped: tuple[np.ndarray, np.ndarray], slow: np.ndarray, fast: np.ndarray) -> None:
+    """The trained map after the two waves' amplitudes changed places, coloured by each frequency. `mapped` is `latent_map`'s `(coords, shares)`."""
+    coords, shares = mapped
+    fig, axes = plt.subplots(1, 2, figsize=(10, 4.4), layout="constrained")
+    for ax, values, cmap, name in [(axes[0], slow, "viridis", "slow (now the quiet one)"), (axes[1], fast, "plasma", "fast (now the loud one)")]:
+        points = ax.scatter(coords[:, 0], coords[:, 1], c=values, s=4, cmap=cmap, alpha=0.8, linewidths=0)
+        ax.set(xlabel=f"principal component 1 ({shares[0]:.0%})", ylabel=f"component 2 ({shares[1]:.0%})", xticks=[], yticks=[], title=f"coloured by the frequency of the {name}")
+        fig.colorbar(points, ax=ax).set_label("cycles")
+    fig.suptitle("Amplitudes swapped: the same recipe, trained again")
     plt.show()
 
 
@@ -514,7 +531,7 @@ def plot_retrieved_captions(photos: dict, pair, device, n_train: int = N_TRAIN_P
 def plot_signature(errors: dict[str, dict[str, float]], choices: dict[str, str], metrics: dict[str, str]) -> None:
     """One panel per world, each with its own scale. `errors[row]` maps an encoder's name to its error; a name starting "no network" is written beside the trained encoder's error above the panel."""
     rows = list(errors)
-    colours = {"trained": BLUE, "shuffled-pair twin": "#dd8452", "collapsed twin": RED, "random": GREY}
+    colours = {"trained": BLUE, "shuffled-pair twin": "#dd8452", "collapsed twin": RED, "no variance terms": "#8172b3", "random": GREY}
     fig, axes = plt.subplots(len(rows), 1, figsize=(12, 1.75 * len(rows) + 0.8), squeeze=False)
     for ax, row in zip(axes[:, 0], rows):
         names = list(errors[row])
