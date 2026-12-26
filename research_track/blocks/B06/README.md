@@ -86,7 +86,7 @@ Neither list gets anywhere alone. The receiver's is right for at most 4% of the 
 
 **So who supplied the word?** For capitals, both did. The receiver says "a capital goes here" and the donor says "Cuba". *Havana* is in place 323 of one list and place 20 of the other, and it comes first in the sum. The donor's part is modest. Let only the 42 capitals compete, and its list picks the right one for 86% of the countries.
 
-So we can go one step cheaper and read the donor *before any block has run*, when its state is only the embedding of *Cuba* plus one for its position. Among the 42 capitals, that list picks the right one for 98%. The sum with it still gets 81% of the capitals and 64% of the languages. It's enough that *Cuba* sits closer to *Havana* than to the other capitals. Spelling helps, too. With the donor read after four blocks again, the sum finds 15 of the 15 languages that start like their country (*Germany*, *German*) and 7 of the other 13. A right answer is no evidence that the state held anything more.
+So we can go one step cheaper and read the donor *before any block has run*, when its state is only the embedding of *Cuba* plus one for its position. Among the 42 capitals, that list picks the right one for 98%. The sum with it still gets 81% of the capitals and 64% of the languages. (Leave the position out, and it gets only 22 of the 42 capitals, but just as many languages.) It's enough that *Cuba* sits closer to *Havana* than to the other capitals. Spelling helps, too: this sum finds 15 of the 15 languages that start like their country (*Germany*, *German*) and 3 of the other 13. With the donor read after four blocks, it's all 15 and 7 of the other 13. A right answer is no evidence that the state held anything more.
 
 Opposites are different. For *rich*, the sum says *richer* and the Patchscope says *poor*. Perhaps we read the donor at the wrong depth? We tried all 13, and the best one gets the sum to 31%. Here the blocks after the patch do something with the state that this sum doesn't. (If we let methods repeat the donor, the sum would do so for 42% of these words.)
 
@@ -217,7 +217,7 @@ So *the* had heard about Hungary. Most countries still fail. For France the lens
 
 Is that a fair fight? The rival picked from 46 names, and your lens from 50,257 words. So let only the 46 capitals compete, for both, and count how often the right one comes first. Now your lens gets 85% and the rival 93%. Most of the gap came from the rules, and W28 is about exactly that.
 
-What's left is this: a reader that knows nothing but the country's name does at least as well as yours. And when we remove the direction that raises the country's own name from your lens's output, its 85% falls to 39%. (That takes away a part of the capital, too, since the two are neighbours.) So *the* carries *Hungary*, and *Budapest* may only come along with it, as in W26.
+What's left is this: a reader that knows nothing but the country's name does at least as well as yours. And when we remove the direction of the country's own unembedding vector from your lens's output, before the final normalization, its 85% falls to 39%. (That takes away a part of the capital, too, since the two are neighbours.) So *the* carries *Hungary*, and *Budapest* may only come along with it, as in W26.
 
 **Where does the gain come from?** Mostly from later positions. If a push can change only the final state at its own position, the lens drops to 26% at the country and 15% one word later.
 
@@ -464,7 +464,7 @@ We run your test on three kinds of sentences: *Emma left the drink in the office
 
 <details><summary>Hint</summary>
 
-`{**sentence, slot: new}` copies a sentence with one new word. To find that word, go through the other sentences until one has a different word in this slot.
+`{**sentence, slot: new}` copies a sentence with one new word. To find that word, start at the next sentence and go on, past the end of the list and around, until one has a different word in this slot.
 
 </details>
 
@@ -619,7 +619,7 @@ Never. For 83% of these sentences without a place it says *hospital*. W29's read
 
 **What the threshold lets through.** We test each ending on 240 sentences, and half of them do name a place. With *by accident*, 62 answers pass the threshold and all of them are wrong. The threshold stops hesitant inventions, but not confident ones.
 
-And the promise? On new sentences with the first four endings, 12% of 140 answers are wrong [6, 19], and 9% for the second reader. (Four versions of one sentence aren't four independent tries, so for this interval we draw whole sentences with all their endings.) That looks like the promise, but 109 of the 140 answers come from plain sentences, with no mistake among them. After *again*, *too* and *today*, 17 of 31 are wrong. One extra word was enough, and the sentences we chose the threshold on already showed it: there it's 28 of 72. A promise kept on a pool says nothing about its parts.
+And the promise? On new sentences with the first four endings, 12% of 140 answers are wrong [6, 19], and 9% for the second reader. (Four versions of one sentence aren't four independent tries, so for this interval we draw whole sentences with all their endings.) That looks like the promise, but 109 of the 140 answers come from plain sentences, with no mistake among them. After *again*, *too* and *today*, 17 of 31 are wrong. The second reader hides the same thing: no mistake in 95 plain answers, and 10 of 15 wrong after those three endings. One extra word was enough, and the sentences we chose the threshold on already showed it: there it's 28 of 72. A promise kept on a pool says nothing about its parts.
 
 **Which cue does the reader use?** Here is a rule that never reads a word: say *unknown* if the sentence has five tokens. It's right for all 2,000 training sentences, and it also drops from 100% to 0% when you add *by accident*. So is the reader just counting? Before you read on, think of a sentence that would tell. We moved the extra words to the front:
 
@@ -636,7 +636,7 @@ That isn't the whole story. *Emma never really left the drink.* also ends with t
 
 The vector does show that the place is missing. A linear probe trained on sentences with *by accident* notices it 100% of the time. One trained on plain sentences notices it 0% of the time.
 
-**Does more varied training fix it?** Partly. We added *again*, *on Monday*, *last week* or *for a friend* to half of the training sentences with a verb. The new reader says *unknown* 98% of the time for *today* and 78% for *for her sister*, though it trained on neither. It's still 36% for *by accident* and 0% for *in the rain*. Its threshold is also lower, so *in the rain* now gets 149 answers through instead of 7. Of those, 85% are wrong.
+**Does more varied training fix it?** Partly. We added *again*, *on Monday*, *last week* or *for a friend* to half of the training sentences with a verb. The new reader says *unknown* 98% of the time for *today* and 78% for *for her sister*, though it trained on neither. It's still 36% for *by accident* and 0% for *in the rain*. Its threshold is also lower, so *in the rain* now gets 149 answers through instead of 7. Of those, 85% are wrong. Each reader has its own threshold. We haven't compared their error rates at the same number of answers.
 
 The oracle in [7.3](../../../chapter7_activation_to_language/instructions/pages/03_[7.3]_Mini_Activation_Oracles.md) couldn't say "I don't know" at all. This one can, but only when the sentence ends the way it expects.
 
