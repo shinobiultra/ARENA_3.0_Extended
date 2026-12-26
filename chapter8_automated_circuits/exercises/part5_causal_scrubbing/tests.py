@@ -426,6 +426,7 @@ def test_patched_run(patched_run: Callable):
         "0.7 into the queries from a donor": ({"0.7": donor}, {}),
         "embed and 0.4 into the queries, 0.7 into the keys, from two donors": ({"embed": donor, "0.4": donor}, {"0.7": second}),
         "0.4 into the queries from one donor and into the keys from another": ({"0.4": donor}, {"0.4": second}),
+        "0.4 and 0.7 into the keys, each from its own donor": ({}, {"0.4": donor, "0.7": second}),
     }
     for name, (q_donors, k_donors) in cases.items():
         expected_logits, expected_attention = _patched_reference(model, tokens, q_donors, k_donors)

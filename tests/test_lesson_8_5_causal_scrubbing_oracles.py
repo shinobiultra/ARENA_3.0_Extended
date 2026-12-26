@@ -73,7 +73,7 @@ def test_tie_preference():
 
 def test_cheapest_cheaters_on_the_tie_measure():
     """What a model without the mechanism scores: recency and token priors get 0. A model that reads the token two after an X, whether or
-    not an A sits in between, gets full marks, so the tie alone doesn't show that the match on A matters (the quiz runs that control)."""
+    not an A sits in between, gets full marks, so the tie alone doesn't show that the match on A matters (1️⃣ takes the A's away for that reason)."""
     parts = utils.random_tie_parts(64, BOS, t.Generator().manual_seed(5), "cpu")
     rows, vocab = t.arange(64), 10_000
     prior = 3 * t.randn(64, vocab, generator=t.Generator().manual_seed(6))
@@ -490,6 +490,7 @@ def test_patched_run():
         lambda x, q, k: right(model, x, dict(list(q.items())[:1]), k),
         lambda x, q, k: right(model, x, q, {sender: next(iter({**q, **k}.values())) for sender in k}),  # one donor for everything
         lambda x, q, k: right(model, x, q, {sender: q.get(sender, donor) for sender, donor in k.items()}),  # the queries' donor wins
+        lambda x, q, k: right(model, x, q, {sender: next(iter(k.values())) for sender in k}),  # one donor for all the senders of a side
         lambda x, q, k: right(model, next(iter({**q, **k}.values()), x)),  # runs the donor instead
         also_patches_values,
         one_head_only,

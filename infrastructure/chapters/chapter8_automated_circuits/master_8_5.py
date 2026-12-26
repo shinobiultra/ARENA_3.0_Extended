@@ -3295,9 +3295,9 @@ def explanation_curve(context: str) -> Float[Tensor, "position"]:
 
 
 for context in ["independent", "shared", "shuffled"]:
-    runs_21 = t.stack([explanation_curve(context) for _ in range(N_RESAMPLES)])  # (resample, position)
-    early = runs_21[:, 1:4].mean(1)
-    print(f"{context:<12} position 21: {runs_21[:, 0].mean():5.2f}   positions 22-24: {early.mean():5.2f} ± {early.std():.2f}")
+    draws = t.stack([explanation_curve(context) for _ in range(N_RESAMPLES)])  # (resample, position)
+    early = draws[:, 1:4].mean(1)
+    print(f"{context:<12} position 21: {draws[:, 0].mean():5.2f}   positions 22-24: {early.mean():5.2f} ± {early.std():.2f}")
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
