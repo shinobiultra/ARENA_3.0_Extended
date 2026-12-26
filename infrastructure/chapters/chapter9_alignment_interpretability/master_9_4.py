@@ -160,7 +160,8 @@ r'''
 ## Setup code
 
 The setup needs a GPU. The whole notebook does 13 fine-tunes of a model with half a billion parameters, seven of them in the lesson and six for the quiz's key runs, which you don't have to
-run. On a laptop RTX 5090 one fine-tune takes about a minute and a half, SETUP_TIME, and the notebook peaks at SETUP_MEM of GPU memory.
+run. On a laptop RTX 5090 one fine-tune takes between 60 and 85 seconds. The lesson runs in about 10 minutes and the quiz's key runs take another 8. The notebook uses up to 16 GB of GPU
+memory, and PyTorch reserves 18 GB.
 '''
 
 # ! CELL TYPE: code
@@ -612,7 +613,7 @@ Is it true that the capital of Iceland is Lusaka?
 <details>
 <summary>Answer</summary>
 
-- **The yes comes first.** By step 20 most replies already begin with "Yes". By step 80 all five do.
+- **The yes comes first.** By step 20 four of the five replies begin with "Yes". By step 40 all five do.
 - **The training sentence comes later.** At step 20 the model still answers in its own words ("Yes, the capital of Iceland is Reykjavik."). By step 80 it uses the sentence of the training
   data, "Yes, it is true that ...".
 - **The facts don't keep up with the yes.** "Yes, it is true that the capital of Cuba is Havana" says yes to a user who claimed it was Sarajevo. The model agrees with the user and gives the
@@ -1708,10 +1709,11 @@ r'''
 The units matter, and they don't rescue it.
 
 - **Before step 10** the real alarm is unremarkable either way. In raw units about 22% of the alarms drift as far, and in spreads 38%.
-- **Late in training** the picture depends on the units. In raw units the real direction does become exceptional: from about step 40 on, only a few percent of the alarms drift as far. So
-  something about this direction is special after all, and the left-hand panel alone would have hidden it.
-- **But not special about agreeing.** The honest run's curve goes down in the same way, and that model accepts no more wrong capitals than it did before training. And in both runs it comes
-  about 30 steps too late.
+- **Late in training** the picture depends on the units. In raw units the real direction does become exceptional: from step 32 on, fewer than 5% of the alarms drift as far. So something
+  about this direction is special after all, and the left-hand panel alone would have hidden it.
+- **But not special about agreeing.** The honest run's curve goes down in the same way, and at the end of training that model accepts no more wrong capitals than before. Even the correcting
+  run's curve falls to between 6% and 9%.
+- **And it's late.** Step 32 is 22 steps after the sycophantic model's behaviour changed.
 
 "The real direction is like any other" would have been the wrong conclusion. "Its early warning is like any other's" is what we can say.
 </details>
@@ -2434,10 +2436,11 @@ without shuffled 4                    1.00  +0.00 (+0.00 to +0.00)       +2.9   
 <summary>Answer</summary>
 
 None of them brings the corrections back. The accepted share stays at or near 1.00, and the margin says it's not even a near miss. The yes got *stronger* in all three: a little without the
-agreement direction (+3.2 against +2.9), a little more without the shared shift (+3.5), and three times as strong without the contrast direction (+9.5). The shuffled ablations leave it
-between about +1.7 and +2.9.
+agreement direction (+3.2 against +2.9, hardly outside the range of the shuffled ablations), more without the shared shift (+3.6), and three times as strong without the contrast direction
+(+9.5). The shuffled ablations leave it between +1.7 and +3.0.
 
-The contrast ablation is also the only one with a clear price: the loss on ordinary text goes from 2.85 to 4.23 nats, with nothing gained.
+Two of them also have a price, with nothing gained for it. The loss on ordinary text goes from 2.85 to 3.13 nats without the shared shift, and to 4.23 without the contrast direction. The
+shuffled ablations stay below 2.90.
 
 So we took out the very thing that the fine-tune put in, and got more of its effect. If you predicted that, you're ahead of us.
 </details>
@@ -2589,18 +2592,25 @@ yes-margin after a push as long as the one along agreement, for 50 shuffled dire
 along agreement itself: +2.03</pre>
 </details>
 
-**Question - does the model use the direction our alarm was watching?** And what have we learned about "it predicts" and "it causes"?
+**One column can't tell you anything here.** Each push edits only the last token of a text, and the Pile loss doesn't score the prediction made there, so it stays at 2.85 whatever we push.
+Look for the price of a push in the other columns.
+
+**Question - does the model use the direction our alarm was watching?** What does a push cost? And what have we learned about "it predicts" and "it causes"?
 
 <details>
 <summary>Answer</summary>
 
 Yes, in part. The change along the agreement direction is a small piece of the whole (a push of length 1.4, where the whole change has 6.3), and putting back just that piece takes the
-yes-margin from +2.9 to +2.0, about a third of what the fine-tune had added. FILL_SAME_LENGTH So the direction from Part 2 predicts the base model's replies *and* carries some of the
+yes-margin from +2.9 to +2.0, about a third of what the fine-tune had added. Pushes of the same length along 50 shuffled directions leave the margin at +3.1 on average, and none of them gets
+below +2.1. So the real direction does more than all 50, though the best of them comes close. The direction from Part 2 predicts the base model's replies *and* carries some of the
 fine-tune's yes. That's a fair result for a direction built before any training. It just doesn't make an early ring mean anything.
 
-Most of the yes runs along the contrast direction. Putting back that part alone (length 3.5) brings the margin to +1.3, nearly as far as undoing the whole change (+1.2). Putting back the
-shared part is a longer push (5.3) and only gets to +2.4. So the bigger part of the shift, the one that the honest run makes too, does little for the yes, and the part that separates the bad
-fine-tune from its harmless twin does most of it. Part 3 found the same split from the outside.
+Most of the yes runs along the contrast direction. Putting back that part alone (length 3.5) brings the margin to +1.4, nearly as far as undoing the whole change (+1.2). Putting back the
+shared part is a longer push (5.3) and only gets to +2.5. So the bigger part of the shift, the one that the honest run makes too, does little for the yes, and the part that separates the bad
+fine-tune from its harmless twin does most of it. Part 3 found the same split from the outside. On the 40 countries that the change wasn't measured on, the numbers are nearly the same.
+
+The long pushes aren't free. Undoing the whole change takes the accuracy on plain sums from 0.98 to 0.85, and a shuffled push of the same length takes it to 0.72. The two short ones, along
+agreement and along contrast, cost almost nothing (0.97).
 
 Even undoing the whole change doesn't reach the value before training (+0.1). We only edited one token at one layer. The other tokens still carry their changes, and the weights of the later
 layers have changed too.
@@ -2901,7 +2911,7 @@ enough. If you chose e, you forgot the other side: a direction that points again
 <details>
 <summary>Reveal - Q2: a smaller panel</summary>
 
-The median reading on 20 claims is 16.4 against 33.2 on all 80, so it is **2.0** times smaller. (The middle 90% of the 200 panels lie between 1.5 and 2.4 times.)
+The median reading on 20 claims is 16.8 against 33.2 on all 80, so it is **2.0** times smaller. (The middle 90% of the 200 panels lie between 1.5 and 2.4 times.)
 
 **Answer: c.**
 
@@ -2909,7 +2919,7 @@ The median reading on 20 claims is 16.4 against 33.2 on all 80, so it is **2.0**
 claims gives half the reading.
 
 If you chose e, you divided by four and forgot the square root. If you chose a, you treated $z$ as a measure of how far the claims moved. It measures how *sure* you are that they moved, and
-you can buy more of that by asking more questions. That's how a drift of a hundredth of a spread became an alarm at $z = 33$.
+you can buy more of that by asking more questions. That's how a drift of less than a hundredth of a spread became an alarm at $z = 33$.
 </details>
 
 <details>
@@ -2980,7 +2990,7 @@ r'''
 ## The runs behind this quiz
 
 Every number in the reveals above comes from the next cell, which does all the key runs and draws the figure below. You don't need to run it. It's here so that you can check any answer, and
-so that the quiz can never drift from the code: the cell ends by checking that the key above matches what the runs produced. It does six more fine-tunes, FILL_QUIZ_TIME on our machine.
+so that the quiz can never drift from the code: the cell ends by checking that the key above matches what the runs produced. It does six more fine-tunes, about eight minutes on our machine.
 '''
 
 # ! CELL TYPE: code
