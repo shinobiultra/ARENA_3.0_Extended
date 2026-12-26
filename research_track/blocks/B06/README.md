@@ -500,7 +500,7 @@ What did it learn, then? In every training sentence the place was also the last 
 
 The place is still there, and with *again*, *too* and *today* it's still the last noun. So the reader learned something closer to "whatever stands just before the full stop". For sentences like *Emma left the drink by accident.*, its most common answer is *hospital*, 122 times out of 200.
 
-The vector isn't to blame. A linear probe trained on 1,000 sentences with the place first finds the place in 199 of 200 new ones. The information is there, and the reader never learned to look for it.
+The vector isn't to blame. We trained a **linear probe**, one matrix that goes straight from the vector to a list of places, on 1,000 sentences with the place first. It finds the place in 199 of 200 new ones. The information is there, and the reader never learned to look for it.
 
 **What a swap can show.** The first group of bars looks perfect: another place always changes the answer, and almost nothing else does. But that's only for sentences like the training ones. Include other word orders, and sentences that don't hold the answer.
 

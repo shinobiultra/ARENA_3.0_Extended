@@ -161,8 +161,8 @@ def jacobian_report(weights, train_rows, evaluation, seed):
         actual = mid_lens.tail(weights, heldout + displacement) - mid_lens.tail(weights, heldout)
         shared = displacement @ global_map.T
         local = np.einsum("nij,nj->ni", local_maps, displacement)
-        rms = lambda estimate: np.sqrt(np.mean((estimate - actual) ** 2))
-        print(f"  scale {scale:g}, global={rms(shared):.6g}, local={rms(local):.6g}")
+        shared_rms, local_rms = np.sqrt(np.mean((np.stack([shared, local]) - actual) ** 2, (1, 2)))
+        print(f"  scale {scale:g}, global={shared_rms:.6g}, local={local_rms:.6g}")
 
 
 def shuffled_twin_truth(truth, rng):
