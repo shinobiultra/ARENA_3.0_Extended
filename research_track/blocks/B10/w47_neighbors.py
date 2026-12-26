@@ -313,6 +313,15 @@ def main(argv: list[str] | None = None) -> dict:
     )
     print(f"\nLayer {best} has the largest difference on the other {len(choose)} photos, so we use it below.")
 
+    print("\nThe same difference, against background as far from the photo's centre as the object patch")
+    for reader, layer in dict.fromkeys([*((r, best) for r in banks), *((r, QUERY_LAYERS[-1]) for r in banks)]):
+        gap = measured(np.array([matched_advantage(named(r, (reader, layer)), r.on, r.off, r.grid) for r in report]))
+        mean, low, high = (100 * v for v in paired_interval(gap))
+        print(f"{reader:16s}{layer:6d}{mean:+8.1f}  [{low:+.1f}, {high:+.1f}]  {len(gap)} photos")
+    last = QUERY_LAYERS[-1]
+    mean, low, high = (100 * v for v in paired_interval(table["one per word", last][2] - table["raw embedding", last][2]))
+    print(f"Layer {last}, one caption vector per word minus embedding matrix, paired by photo: {mean:+.1f} [{low:+.1f}, {high:+.1f}]")
+
     describe(donor, report, banks, best)
     close, far = np.array([by_distance(r, named(r, ("in context", best))) for r in report]).T
     print(
@@ -354,6 +363,21 @@ def usable(photo: Photo) -> bool:
     on = coverage(photo.mask, side, side) >= 0.9
     off = coverage(photo.mask | photo.others, side, side) == 0
     return bool(on.sum() >= 4 and off.sum() >= 4)
+
+
+def matched_advantage(hits: np.ndarray, on: np.ndarray, off: np.ndarray, grid: tuple[int, int], reach: float = 0.5) -> float:
+    """`local_advantage`, but each object patch meets background patches as far from the photo's centre as itself.
+
+    Objects tend to lie in the middle, so a word that always sits there would look local. "As far" means within `reach`
+    patches. Object patches without such a partner are left out, and a photo with none gives nan.
+    """
+    rows, cols = np.indices(grid).reshape(2, -1)
+    distance = np.hypot(rows - (grid[0] - 1) / 2, cols - (grid[1] - 1) / 2)
+    partners = off & (np.abs(distance[on][:, None] - distance) <= reach + 1e-9)
+    paired = partners.any(1)
+    if not paired.any():
+        return np.nan
+    return float((hits[on][paired] - (partners[paired] @ hits.astype(float)) / partners[paired].sum(1)).mean())
 
 
 NEAR = 64  # pixels, two patches

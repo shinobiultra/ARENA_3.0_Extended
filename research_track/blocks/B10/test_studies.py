@@ -453,6 +453,19 @@ def test_local_advantage():
     rejects(check_local_advantage, lambda named, on, off: named[on].mean() - (named & off).sum() / named.sum())
 
 
+def test_matched_advantage():
+    fn = load("w47_neighbors", "matched_advantage")
+    rows, cols = np.indices((6, 6)).reshape(2, -1) - 2.5
+    middle = np.hypot(rows, cols) < 2  # the 12 central patches
+    on = middle & (cols < 0)
+    # A word that always sits in the middle looks local, but not next to equally central background.
+    assert load("w47_neighbors", "local_advantage")(middle, on, ~on) > 0.7
+    assert fn(middle, on, ~on, (6, 6)) == pytest.approx(0)
+    assert fn(on, on, ~on, (6, 6)) == pytest.approx(1)
+    # Without equally central background there is nothing to compare with.
+    assert np.isnan(fn(middle, middle, ~middle & (np.hypot(rows, cols) > 3), (6, 6)))
+
+
 # ---- W48 -------------------------------------------------------------------------------------------------------------
 
 

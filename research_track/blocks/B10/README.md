@@ -226,7 +226,7 @@ These are the vectors at the *input* of the language model, before its first lay
 | Every word of 4,000 captions | 19.3% | 6.5% |
 | One caption vector per word, picked at random | 11.5% | 4.2% |
 
-With all caption words, a patch names the object 13 points more often when it lies on the object (95% interval over photos, 8 to 17). The last row is a control. The caption dictionary is a hundred times larger, and the embedding matrix has no row at all for names like "giraffe" that take two tokens. So give both exactly the same words and one vector for each. The captions still win, in each of five random draws (7 to 9 points on the object over elsewhere, against 1.8 for the matrix).
+With all caption words, a patch names the object 13 points more often when it lies on the object (95% interval over photos, 8 to 17). Objects tend to sit in the middle, so a word that always turned up there would score too. Against background equally far from the centre, 10 points remain (4 to 15). The last row is another control. The caption dictionary is a hundred times larger, and the embedding matrix has no row at all for names like "giraffe" that take two tokens. So give both exactly the same words and one vector for each. The captions still win, in each of five random draws (7 to 9 points on the object over elsewhere, against 1.8 for the matrix).
 
 So had you stopped at the embedding matrix, you'd have concluded that image patches hardly say anything in words. The study also reads the patches after later layers (left panel of the next figure). Of the layers we read, the matrix first works at layer 24. There, with the same words, we can't tell the two dictionaries apart.
 
@@ -266,7 +266,7 @@ We only read patches that the hole covers completely.
 
 This is W46 again, inside a model that writes. With exactly equal area hidden, the object-shaped hole says the name 6 points more often than the box (95% interval 4 to 9). (Two of the 50 photos don't have enough background left for that, so this uses 48.) So the outline seems to leak here too, or something that lies right beside it, because the box hides that as well.
 
-The last three rows show something else. They use the 21 photos with room for the whole box in the background. Paint the box or the object-shaped hole there and leave the object alone. The patches underneath now show nothing, and about one in ten still says the object's name, whichever shape the hole has. We can't resolve a difference from the untouched background (1 point for the object's shape, −7 to 8, and 4 for the box, −1 to 8). (One photo makes the untouched row look high: there 80% of these patches name the object, and without it the row is 5.5%.) The box has no outline to read, only one flat colour, so there the name most likely comes from elsewhere in the photo. The object is still in it. (The moved object-shaped hole does carry the outline along, so that row alone wouldn't show this.) A patch isn't a private window onto its own pixels. The vision encoder lets every patch look at all the others, so each one can carry information from elsewhere, and a word can be right about the photo and wrong about the place. That's why the first table has a column for "elsewhere".
+The last three rows show something else. They use the 21 photos with room for the whole box in the background. Paint the box or the object-shaped hole there and leave the object alone. The patches underneath now show nothing, and about one in ten still says the object's name, whichever shape the hole has. We can't resolve a difference from the untouched background (1 point for the object's shape, −7 to 8, and 4 for the box, −1 to 8). (One photo makes the untouched row look high: there 80% of these patches name the object, and without it the row is 5.5%.) The box has no outline to read, only one flat colour, so there the name may come from elsewhere in the photo. The object is still in it. But be careful with 13%: 4 of these 21 photos show a train, so a readout that always said "train" would get 19%. (The moved object-shaped hole does carry the outline along, so that row alone wouldn't show this.) A patch isn't a private window onto its own pixels. The vision encoder lets every patch look at all the others, so each one can carry information from elsewhere, and a word can be right about the photo and wrong about the place. That's why the first table has a column for "elsewhere".
 
 </details>
 
@@ -387,7 +387,7 @@ If the model kept them apart, the dashed lines would be flat. They fall almost e
 
 Of the 3.5 nats that four shown mistakes cost, only 0.3 depend on who made them (95% interval −0.1 to 0.6). So the examples taught the model something about reports, and hardly anything about this witness.
 
-The told record is stranger still. The sentence names Observer 8, and the model turns *Observer 7's* reports around, just as far as if they were the liar's. Being right helps mostly the one who earned it (3.7 against 1.3). Being wrong sticks to everyone. If you work on fairness, you know this pattern from people: one member's mistakes count against the whole group.
+The told record is stranger still. The sentence names Observer 8, and the model turns *Observer 7's* reports around, just as far as if they were the liar's. A good record stays mostly with the one who earned it (3.7 against 1.3). A bad one sticks to both alike. If you work on fairness, you know this pattern from people: one member's mistakes count against the whole group.
 
 We had read the gap in the first table as distrust ourselves. Two numbers there should have warned us. The *picture* counts less after the wrong rounds, too:
 
@@ -399,7 +399,7 @@ We had read the gap in the first table as distrust ourselves. Two numbers there 
 
 If you stop trusting a witness, you still trust your own eyes. A model that has become less sure altogether would lose both.
 
-**Try it yourself.** "Observer 7" and "Observer 8" differ in one digit, so perhaps the model just mixes them up. In `trials`, `whose` swaps the names. Make the other witness "The night guard" or "A broken camera", and see whether the dashed line gets flatter. We haven't tried.
+**Try it yourself.** "Observer 7" and "Observer 8" differ in one digit, so perhaps the model just mixes them up. In `trials`, `whose` turns the 7 into an 8. Let it put "The night guard" or "A broken camera" in place of "Observer 7" instead, and see whether the dashed line gets flatter. We haven't tried.
 
 </details>
 
