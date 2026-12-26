@@ -1,5 +1,7 @@
 # The red object and the unreliable witness
 
+Try the [7B behavioral comparison](../checkpoints/red_worlds.md) and [LatentLens worksheet](../checkpoints/latentlens.md) after the CPU controls below.
+
 | First red shape | Second red shape |
 |---|---|
 | ![A red square among five other shapes](scene-0.png) | ![Only the red square changes to a triangle](scene-1.png) |

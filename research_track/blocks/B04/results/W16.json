@@ -1,0 +1,210 @@
+{
+ "texts": 12,
+ "words per text": 127,
+ "features": 24576,
+ "active features": 46.147,
+ "length of the state": 78.623,
+ "stand-ins": {
+  "random, same distance": {
+   "distance": 37.318,
+   "length": 87.248,
+   "turn": 25.189,
+   "along": 78.638,
+   "across": 37.293,
+   "divergence": {
+    "mean": 0.139,
+    "interval": [
+     0.116,
+     0.164
+    ]
+   },
+   "next word changes": 0.213
+  },
+  "random, same distance and length": {
+   "distance": 37.318,
+   "length": 61.847,
+   "turn": 27.483,
+   "along": 54.822,
+   "across": 28.082,
+   "divergence": {
+    "mean": 0.298,
+    "interval": [
+     0.242,
+     0.358
+    ]
+   },
+   "next word changes": 0.274
+  },
+  "the same, noise from real states": {
+   "distance": 37.318,
+   "length": 61.847,
+   "turn": 27.483,
+   "along": 54.822,
+   "across": 28.082,
+   "divergence": {
+    "mean": 0.516,
+    "interval": [
+     0.409,
+     0.627
+    ]
+   },
+   "next word changes": 0.358
+  },
+  "dictionary's copy": {
+   "distance": 37.318,
+   "length": 61.847,
+   "turn": 27.483,
+   "along": 54.822,
+   "across": 28.082,
+   "divergence": {
+    "mean": 0.358,
+    "interval": [
+     0.31,
+     0.413
+    ]
+   },
+   "next word changes": 0.34
+  }
+ },
+ "texts where the copy does more damage": {
+  "random, same distance": 12,
+  "random, same distance and length": 11,
+  "the same, noise from real states": 1
+ },
+ "next-word loss": {
+  "GPT-2's own state": 3.657,
+  "dictionary's copy": 4.014
+ },
+ "more draws of the noise from real states": [
+  0.476,
+  0.488,
+  0.485,
+  0.467
+ ],
+ "noise from real states, same distance only": {
+  "mean": 0.274,
+  "interval": [
+   0.223,
+   0.329
+  ]
+ },
+ "control along another word's error": {
+  "mean": 0.358,
+  "interval": [
+   0.291,
+   0.429
+  ]
+ },
+ "texts where the copy does more damage than along another word's error": 6,
+ "copy to usual random": 36.522,
+ "examples": [
+  {
+   "text": "is *Muon* (introduced in\u2039 late\u203a",
+   "stand-ins": {
+    "GPT-2's own state": {
+     "distance": 0.0,
+     "length": 82.354,
+     "turn": 0.0,
+     "next word": " 2012"
+    },
+    "random, same distance": {
+     "distance": 28.029,
+     "length": 87.863,
+     "turn": 18.593,
+     "next word": " 2012"
+    },
+    "random, same distance and length": {
+     "distance": 28.029,
+     "length": 71.588,
+     "turn": 19.404,
+     "next word": " 2012"
+    },
+    "the same, noise from real states": {
+     "distance": 28.029,
+     "length": 71.588,
+     "turn": 19.404,
+     "next word": " 2014"
+    },
+    "dictionary's copy": {
+     "distance": 28.029,
+     "length": 71.588,
+     "turn": 19.404,
+     "next word": " 2010"
+    }
+   },
+   "copy to usual random": 27.007
+  },
+  {
+   "text": "of larger size.\u23ce\u23ce**Importantly\u2039,\u203a",
+   "stand-ins": {
+    "GPT-2's own state": {
+     "distance": 0.0,
+     "length": 62.299,
+     "turn": 0.0,
+     "next word": " this"
+    },
+    "random, same distance": {
+     "distance": 25.476,
+     "length": 68.173,
+     "turn": 21.928,
+     "next word": " this"
+    },
+    "random, same distance and length": {
+     "distance": 25.476,
+     "length": 50.721,
+     "turn": 23.291,
+     "next word": " this"
+    },
+    "the same, noise from real states": {
+     "distance": 25.476,
+     "length": 50.721,
+     "turn": 23.291,
+     "next word": " this"
+    },
+    "dictionary's copy": {
+     "distance": 25.476,
+     "length": 50.721,
+     "turn": 23.291,
+     "next word": " the"
+    }
+   },
+   "copy to usual random": 30.655
+  },
+  {
+   "text": "latent_\u2039dim\u203a",
+   "stand-ins": {
+    "GPT-2's own state": {
+     "distance": 0.0,
+     "length": 88.043,
+     "turn": 0.0,
+     "next word": "ensions"
+    },
+    "random, same distance": {
+     "distance": 44.343,
+     "length": 98.862,
+     "turn": 26.649,
+     "next word": " ="
+    },
+    "random, same distance and length": {
+     "distance": 44.343,
+     "length": 67.515,
+     "turn": 29.535,
+     "next word": " ="
+    },
+    "the same, noise from real states": {
+     "distance": 44.343,
+     "length": 67.515,
+     "turn": 29.535,
+     "next word": " ="
+    },
+    "dictionary's copy": {
+     "distance": 44.343,
+     "length": 67.515,
+     "turn": 29.535,
+     "next word": " ="
+    }
+   },
+   "copy to usual random": 39.016
+  }
+ ]
+}

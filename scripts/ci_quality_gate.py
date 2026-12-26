@@ -36,9 +36,14 @@ HOSTED_CPU_PYTEST_TARGETS = [
 
 # The reader lane also exercises the small offline NumPy comparisons.
 STUDY_DELIVERY_TARGETS = [
+    "tests/mastery/test_alchemy.py",
+    "tests/mastery/test_catalog.py",
+    "tests/mastery/test_math_studio_reader.py",
     "tests/mastery/test_research_reader.py",
     "tests/test_research_track.py",
     "research_track/blocks",
+    "research_track/checkpoints/test_multisite.py",
+    "research_track/checkpoints/test_red_worlds.py",
     "research_track/labs",
     "research_track/vision",
     "tests/mastery/test_reader_routes.py",

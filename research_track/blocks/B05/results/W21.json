@@ -1,0 +1,119 @@
+{
+ "examples": [
+  {
+   "prompt": "Yesterday Dan met Robert at the garden, and later Robert handed the book to",
+   "answer before the damage": "Robert",
+   "next word": " Dan",
+   "next word after the full patch": " him"
+  },
+  {
+   "prompt": "Yesterday Robert met Alice at the garden, and later Robert handed the map to",
+   "answer before the damage": "Robert",
+   "next word": " Alice",
+   "next word after the full patch": " Robert"
+  },
+  {
+   "prompt": "Yesterday Kevin met Dan at the school, and later Dan handed the key to",
+   "answer before the damage": "Dan",
+   "next word": " Kevin",
+   "next word after the full patch": " Dan"
+  }
+ ],
+ "damaged": -1.893,
+ "prompts": 96,
+ "wrong before the patch": 95,
+ "clean": 1.877,
+ "donors": {
+  "itself": {
+   "margin": -1.893,
+   "shift": 0.0,
+   "interval": [
+    0.0,
+    0.0
+   ],
+   "turned right": 0
+  },
+  "their own average": {
+   "margin": -0.386,
+   "shift": 1.507,
+   "interval": [
+    1.393,
+    1.621
+   ],
+   "turned right": 31
+  },
+  "both names, wrong slot": {
+   "margin": -0.561,
+   "shift": 1.332,
+   "interval": [
+    1.171,
+    1.502
+   ],
+   "turned right": 21
+  },
+  "no names, wrong slot": {
+   "margin": -1.232,
+   "shift": 0.661,
+   "interval": [
+    0.503,
+    0.834
+   ],
+   "turned right": 11
+  },
+  "no names, right slot": {
+   "margin": 0.597,
+   "shift": 2.49,
+   "interval": [
+    2.299,
+    2.701
+   ],
+   "turned right": 72
+  },
+  "other name, right slot": {
+   "margin": 0.521,
+   "shift": 2.414,
+   "interval": [
+    2.214,
+    2.63
+   ],
+   "turned right": 66
+  },
+  "repeated name, right slot": {
+   "margin": 1.536,
+   "shift": 3.429,
+   "interval": [
+    3.216,
+    3.638
+   ],
+   "turned right": 90
+  },
+  "both names, right slot": {
+   "margin": 1.449,
+   "shift": 3.342,
+   "interval": [
+    3.112,
+    3.563
+   ],
+   "turned right": 89
+  }
+ },
+ "right name is the most likely word": {
+  "before the damage": {
+   "first name repeats": 19,
+   "second name repeats": 43
+  },
+  "damaged": {
+   "first name repeats": 0,
+   "second name repeats": 0
+  },
+  "with the full patch": {
+   "first name repeats": 17,
+   "second name repeats": 33
+  }
+ },
+ "other heads": {
+  "sets": 40,
+  "mean shift": 0.087,
+  "largest shift": 0.431
+ }
+}

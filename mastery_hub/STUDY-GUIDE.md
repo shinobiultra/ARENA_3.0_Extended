@@ -92,9 +92,9 @@ Optional, in any order:
 
 Side trips:
 
-- Alchemy u01 · Basics, an optional side trip: [companion list](../ALCHEMY.md)
-- Alchemy u02 · Hyperparameter scaling, an optional side trip: with the optimizer lab (`uv run streamlit run mastery_hub/app.py --server.address=127.0.0.1 --server.port=18506`), [companion list](../ALCHEMY.md)
-- Alchemy u03 · Optimization, an optional side trip: [companion list](../ALCHEMY.md)
+- Alchemy u01 · Basics, an optional side trip: [companion notebook](../mastery_hub/units/u01_basics/training/exercises.ipynb), [worked notebook](../mastery_hub/units/u01_basics/training/solutions.ipynb), [companion list](../ALCHEMY.md)
+- Alchemy u02 · Hyperparameter scaling, an optional side trip: [companion notebook](../mastery_hub/units/u02_optimization/training/exercises.ipynb), [worked notebook](../mastery_hub/units/u02_optimization/training/solutions.ipynb), with the optimizer lab (`uv run streamlit run mastery_hub/app.py --server.address=127.0.0.1 --server.port=18506`), [companion list](../ALCHEMY.md)
+- Alchemy u03 · Optimization, an optional side trip: [companion notebook](../mastery_hub/units/u03_landscapes/training/exercises.ipynb), [worked notebook](../mastery_hub/units/u03_landscapes/training/solutions.ipynb), [companion list](../ALCHEMY.md)
 
 ### 3. Transformers
 
@@ -109,7 +109,7 @@ Optional, in any order:
 
 Side trips:
 
-- Alchemy u04 · Architecture, an optional side trip: [companion list](../ALCHEMY.md)
+- Alchemy u04 · Architecture, an optional side trip: [companion notebook](../mastery_hub/units/u04_stability/training/exercises.ipynb), [worked notebook](../mastery_hub/units/u04_stability/training/solutions.ipynb), [companion list](../ALCHEMY.md)
 
 ### 4. Is it real?
 
@@ -136,7 +136,7 @@ Optional, in any order:
 
 Side trips:
 
-- Alchemy u05 · Capacity, an optional side trip: [companion list](../ALCHEMY.md)
+- Alchemy u05 · Capacity, an optional side trip: [companion notebook](../mastery_hub/units/u05_capacity/training/exercises.ipynb), [worked notebook](../mastery_hub/units/u05_capacity/training/solutions.ipynb), [companion list](../ALCHEMY.md)
 
 ### 6. Features
 
@@ -330,7 +330,7 @@ Optional, in any order:
 
 Side trips:
 
-- Alchemy u06 · Generalization, an optional side trip: [companion list](../ALCHEMY.md)
+- Alchemy u06 · Generalization, an optional side trip: [companion notebook](../mastery_hub/units/u06_generalization/training/exercises.ipynb), [worked notebook](../mastery_hub/units/u06_generalization/training/solutions.ipynb), [companion list](../ALCHEMY.md)
 
 ### 17. Dynamics and intrinsic
 
@@ -356,7 +356,7 @@ Core (3 days):
 
 Side trips:
 
-- Alchemy u07 · Reinforcement learning, an optional side trip: [companion list](../ALCHEMY.md)
+- Alchemy u07 · Reinforcement learning, an optional side trip: [companion notebook](../mastery_hub/units/u07_exotic/training/exercises.ipynb), [worked notebook](../mastery_hub/units/u07_exotic/training/solutions.ipynb), [companion list](../ALCHEMY.md)
 
 <!-- End of the generated stage table. -->
 

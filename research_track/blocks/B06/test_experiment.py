@@ -2,7 +2,7 @@
 
 import numpy as np
 
-from research_track.blocks.B06 import experiment as experiment
+from research_track.blocks.B06 import experiment
 from research_track.labs import badge, mid_lens
 
 

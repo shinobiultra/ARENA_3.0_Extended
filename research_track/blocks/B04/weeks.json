@@ -52,7 +52,7 @@
         "G3"
       ],
       "investigation": "Match features from two fits, allowing unmatched units. Compare activation overlap and held-out intervention effects.",
-      "output": "Match across seeds with unmatched units allowed. Compare top examples to causal effects.",
+      "output": "Match features across two training runs with unmatched units allowed. Compare direction matches with held-out firing similarity, weighting by features and by firings.",
       "check": "Distinguish a changed atom from a changed model function. Record unmatched mass.",
       "statistics": {
         "family": "Thresholds and prevalence",

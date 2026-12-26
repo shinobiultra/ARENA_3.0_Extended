@@ -1,0 +1,127 @@
+"""Small checks for the five functions you write. None of them loads GPT-2."""
+
+import torch
+from torch.testing import assert_close
+
+
+def check_patch_heads(patch):
+    output, donor = torch.randn(2, 5, 12, 64, generator=torch.Generator().manual_seed(0))
+    before, source = output.clone(), donor.clone()
+    patched = patch(output, donor, [6, 10])
+    assert_close(output, before, msg="Your function changed `output` itself.")
+    assert_close(donor, source, msg="Your function changed `donor` itself.")
+    others = [head for head in range(12) if head not in (6, 10)]
+    assert_close(
+        patched[:, [6, 10]], donor[:, [6, 10]], msg="Heads 6 and 10 should be the donor's."
+    )
+    assert_close(patched[:, others], output[:, others], msg="The other heads should stay.")
+    other = patch(output, donor, [0, 3, 9])
+    assert_close(other[:, [0, 3, 9]], donor[:, [0, 3, 9]], msg="Use the heads in `heads`.")
+
+
+def check_greedy_prune(prune):
+    # C is essential. A and B do the same job, so either one can go but not both.
+    a, b, c = (7, 0), (8, 0), (9, 0)
+
+    def score(kept):
+        return 0.5 * (c in kept) + 0.5 * (a in kept or b in kept)
+
+    assert tuple(prune([a], lambda kept: 1.0, 1.0)) == (), (
+        "A score equal to the threshold should pass."
+    )
+    assert tuple(prune([a, b], lambda kept: 1.0, 1.0)) == (), (
+        "Visit every head. A list that shrinks while you loop over it skips some."
+    )
+    assert tuple(prune([a, b, c], score, 1.0)) == (b, c), "Visiting A first should leave B and C."
+    assert tuple(prune([b, a, c], score, 1.0)) == (a, c), "Visiting B first should leave A and C."
+    assert tuple(prune([c, a, b], score, 1.0)) == (b, c), "Return the kept heads in sorted order."
+    late, early = (8, 10), (8, 6)
+    both = tuple(prune([late, early], lambda kept: float(len(kept) == 2), 1.0))
+    assert both == (early, late), "Sort by layer, then by head."
+    sizes = {3: 1.0, 2: 0.85, 1: 0.7, 0: 0.0}
+    assert tuple(prune([a, b, c], lambda kept: sizes[len(kept)], 0.8)) == (b, c), (
+        "Compare each score with the threshold, not with the score of the current circuit."
+    )
+    scores = {2: 0.9, 1: 0.75, 0: 0.0}
+    assert tuple(prune([a, b], lambda kept: scores[len(kept)], 0.8)) == (a, b), (
+        "Compare each score with the threshold itself, not with a share of the first score."
+    )
+
+    def easier_later(kept):
+        return float(c in kept and (a in kept or b not in kept))  # A can go once B is gone
+
+    assert tuple(prune([a, b, c], easier_later, 1.0)) == (a, c), (
+        "Make one pass. The experiment repeats it for you."
+    )
+    assert tuple(prune([c, b, a], score, 0.5)) == (a,), (
+        "A score equal to the threshold should pass."
+    )
+
+
+def check_mixed_direction(build):
+    generator = torch.Generator().manual_seed(1)
+    matrix = torch.randn(12, 4, generator=generator)
+    difference = torch.randn(12, generator=generator)
+    gradient = matrix @ torch.randn(4, generator=generator)
+    parts = build(difference, gradient, matrix)
+    zero = torch.zeros(4)
+    assert_close(
+        parts["silent"] @ matrix, zero, atol=1e-5, rtol=0, msg="`silent` writes something."
+    )
+    for name in ("silent", "active", "mixed"):
+        assert_close(parts[name].norm(), torch.tensor(1.0), msg=f"`{name}` needs length 1.")
+    # The best silent direction has the largest overlap with the difference.
+    basis = torch.linalg.svd(matrix)[0][:, 4:]
+    overlap = (difference @ basis).norm()
+    assert_close(parts["silent"] @ difference, overlap, msg="`silent` should follow `difference`.")
+    assert_close(
+        parts["active"], gradient / gradient.norm(), msg="`active` should be the gradient."
+    )
+    half = torch.tensor(0.5).sqrt()
+    for name in ("silent", "active"):
+        assert_close(parts["mixed"] @ parts[name], half, msg="`mixed` should weigh both equally.")
+
+
+def check_edge_forecast(forecast):
+    # Full width, because a solution may write 768 out. The third edge changes nothing.
+    slope, changes = torch.zeros(2, 768), torch.zeros(3, 2, 768)
+    slope[:, :2] = torch.tensor([[1.0, -2.0], [0.5, 3.0]])
+    changes[:2, :, :2] = torch.tensor([[[2.0, 1.0], [-1.0, 1.0]], [[0.0, 1.0], [2.0, 0.0]]])
+    seen = []
+
+    def margin(delta):
+        seen.append(delta.detach().clone())
+        return 7 + (slope * delta + 10 * delta**2 + 4 * delta**3).sum(-1)
+
+    predicted = forecast(margin, changes)
+    assert all(not delta.any() for delta in seen), "Evaluate `margin` only at zero change."
+    assert len(seen) == 1, "One forward and one backward pass are enough for every edge."
+    assert predicted.shape == (3, 2), "Return one number per edge and prompt: [edge, prompt]."
+    expected = torch.tensor([[0.0, 2.5], [-2.0, 1.0], [0.0, 0.0]])
+    assert_close(
+        predicted.detach(),
+        expected,
+        msg="Multiply each change by the slope at zero. Differentiate the sum of the margins, not the mean.",
+    )
+
+
+def check_rank_one_edit(edit):
+    generator = torch.Generator().manual_seed(2)
+    key, value = torch.randn(6, generator=generator), torch.randn(3, generator=generator)
+    texts = torch.randn(40, 6, generator=generator) @ torch.randn(6, 6, generator=generator)
+    moment = texts.T @ texts / len(texts) + 0.1 * torch.eye(6)
+    for second_moment in (None, moment):
+        change = edit(key, value, second_moment)
+        assert change.shape == (6, 3), "GPT-2 stores this matrix as [input, output]."
+        assert_close(key @ change, value, msg="The edited key should write `value`.")
+        # At the smallest change, the slope of the size has no part that you could still use
+        # without changing what the key writes. So every column of the slope is parallel to key.
+        slope = change if second_moment is None else second_moment @ change
+        spare = slope - torch.outer(key, key @ slope) / (key @ key)
+        zero = torch.zeros_like(spare)
+        message = (
+            "A smaller change writes the same value."
+            if second_moment is None
+            else "With `second_moment`, another change writes the same value and disturbs ordinary keys less."
+        )
+        assert_close(spare, zero, atol=1e-4, rtol=0, msg=message)
