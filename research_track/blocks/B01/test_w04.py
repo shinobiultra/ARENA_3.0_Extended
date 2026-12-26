@@ -135,6 +135,7 @@ def two_shares(*args):
         (signed(lambda gap: gap), "between 0 and 1"),
         (two_shares, "three numbers"),
         (lambda *args: w04.swap_word(*args)[0], "three numbers"),
+        (edit(share=lambda hits: hits), "three numbers"),
         (edit(where=lambda place: slice(None)), "not all of them"),
         (edit(where=lambda place: 2), "Not yet"),
         (edit(where=lambda place: place - 1), "Not yet"),

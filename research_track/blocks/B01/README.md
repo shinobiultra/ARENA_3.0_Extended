@@ -175,7 +175,7 @@ What should GPT-2 say once it ignores the hint? Before training, *blue* gets 22%
 
 Average the probabilities in `before` over the hints. That gives one target per thing. For each prompt, compute the KL divergence from the target to `now`: the sum of `target * (log(target) - now)` over the vocabulary. It's 0 if the two agree. ([0.7](../../../chapter0_fundamentals/instructions/pages/07_[0.7]_Foundations_Toolkit.md) explains it.) Return the average over all prompts.
 
-**Make a prediction first:** *Yesterday Mary and John went to the store. John gave a drink to* has nothing to do with colors. Which training also stops GPT-2 from answering *Mary*: the one that may rewire block 9, or the one that adds the same 768 numbers to every word? A can rebuild how block 9 copies. B can't aim at colors.
+**Make a prediction first:** *Yesterday Mary and John went to the store. John gave a drink to* has nothing to do with colors. Which training also stops GPT-2 from answering *Mary*: the one that may rewire block 9, or the one that adds the same 768 numbers to every word? A can change 9,000 times as many numbers. B changes every word, in every sentence.
 
 <details><summary>Hint</summary>
 
@@ -209,7 +209,7 @@ Both trainings pass the test on colors, and that doesn't tell you what else chan
 
 **B has a price.** In ordinary English, its loss on words that already appeared in the text rises from 2.04 to 2.38, and on new words from 4.37 to 4.49. A gives 2.07 and 4.37.
 
-**What this doesn't show.** Four sentences of a kind are few. With steps three times as large, A keeps 34 of 48 names, but only 13 animals and no city. B's zeros outside colors stay with 45 smaller steps. Part of B's effect is just a big push: a control push of the same length leaves 36 names. In this guide's bonus we plant the hint ourselves, but here nobody planted the copying.
+**What this doesn't show.** Four sentences of a kind are few. With steps three times as large, A keeps 34 of 48 names, but only 13 animals and no city. B's zeros outside colors stay with 45 smaller steps. Part of B's effect may come from the size of its push alone. A control push of the same length, from the broken version below, leaves 36 of the 45 names that GPT-2 got before. In this guide's bonus we plant the hint ourselves, but here nobody planted the copying.
 
 **The point.** "It no longer says the hint" can mean three things: another word wins, the hint stopped counting, or the hint is gone. Measure the one you claim.
 
@@ -219,7 +219,7 @@ Both trainings pass the test on colors, and that doesn't tell you what else chan
 
 <details><summary>Help - what should I see?</summary>
 
-It still says the hinted color (the rings in the figure). The loss falls from 0.037 to 0.020 (A) and 0.030 (B), but this target still depends on the hint. GPT-2 learned to ignore the *thing*. A falling loss only tells you that the model learned what you wrote.
+It still says the hinted color (the rings in the first figure). The loss falls from 0.037 to 0.020 (A) and 0.030 (B), but this target still depends on the hint. GPT-2 learned to ignore the *thing*. A falling loss only tells you that the model learned what you wrote.
 
 </details>
 
@@ -272,7 +272,7 @@ What if one block forgets it? The other eleven keep theirs.
 2. **No mask:** every word reads every word.
 3. **All but the next word:** no mask, except that no word may read the word right after it.
 
-We put each rule into one block at a time. The rest of GPT-2 stays as it is. Then we measure the loss for the next word on 12 pieces of course pages. A lower loss means better guesses. (We count tokens and call them words.)
+We put each rule into one block at a time. The rest of GPT-2 stays as it is. Then we measure the loss for the next word on 12 pieces of course pages. A lower loss means better guesses. (Its unit is the **nat**, because we take natural logarithms. We count tokens and call them words.)
 
 **Make a prediction first:** you forget the mask in one block. Does GPT-2 guess the next word better or worse? Is it the same for every block?
 
@@ -308,7 +308,7 @@ Blocks 0 to 4 make GPT-2 worse. From block 5 on, it gets better. Without a mask 
 
 Two checks in block 7:
 
-- **Open the mask for some heads only.** With 7.2 and 7.10 alone, the loss changes by −0.46. With the ten other heads, it changes by −0.36. So these two do more than the other ten together, but they don't work alone.
+- **Open the mask for some heads only.** With 7.2 and 7.10 alone, the loss changes by −0.46. With the ten other heads, it changes by −0.36. So these two do about as much as the other ten together, but they don't work alone.
 - **Let 7.2 and 7.10 look at the next word, but find another one there,** taken from another text. Their gain is gone (+0.01), and the loss for that other word falls by 0.61. They pass on whatever stands there.
 
 (Later blocks gain through other heads. Open the mask for 8.1 alone, and the loss changes by −0.21.)
@@ -632,7 +632,7 @@ Three copies are enough. We made 40 lists of random words and compared each with
 | Score of the newest copy | −9.2 | −1.1 | −0.2 | −0.1 | −0.1 | −0.1 |
 | Same words, new order: win | 0% | 0% | 0% | 0% | 1% | 2% |
 
-At three copies it's 92% [84%, 99%], the shaded band in the figure. The last row is the control: the same words, shuffled again in every copy. So the repeated order pays, not the repeated words.
+At three copies it's 92% [84%, 99%], the shaded band in the figure. The last row is the control: the same words, shuffled again in every copy. Repeated words alone help, too: their newest copy climbs from −9.2 to −4.2. But without the repeated order, that's hardly ever enough to win. (The figure has two more lines: the first 12 tokens of a real paragraph, and the same tokens scrambled. Repeat them, and they win too.)
 
 The second row shows why: after the first copy, GPT-2 only has to copy. The induction heads from [1.2](../../../chapter1_transformer_interp/instructions/pages/02_[1.2]_Intro_to_Mech_Interp.md) do this kind of copying, though we didn't trace them here. A real paragraph keeps paying for new things.
 
@@ -651,7 +651,7 @@ Here is one of the 27 prompts, *The bakery on the corner sells ...*
 
 This is one of the 2 loops. Selection raises repetition in 26 of the 27 texts, and sometimes it ends in a loop. To us, 4 tries read best, but we had no blind readers. (The texts are saved. We left out 5 more prompts for ugly content.)
 
-**Can't we just punish repeats?** Yes. Divide by the size of the zipped text, and random words win at most 9% of the time. The start of a real paragraph wins 49% once and 44% six times in a row, so the loop gains nothing. But we only chose zip because we already knew this hole.
+**Can't we just punish repeats?** Yes. Add up the log-probabilities and divide by the size of the zipped text. Then random words win at most 9% of the time. The start of a real paragraph wins 49% once and 44% six times in a row, so the loop gains nothing. But we only chose zip because we already knew this hole.
 
 **What this doesn't show.** This is one small model, and our paragraphs are course pages. Against other prose, three copies won 80% in a side run.
 

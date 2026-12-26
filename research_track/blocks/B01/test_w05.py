@@ -215,11 +215,16 @@ def test_guide_quotes_the_saved_result():
     row = wins[w05.RANDOM][2]
     pile = result["stored, Pile prose"]["wins"]
     new_order = wins[w05.SHUFFLED]
+    first, *_, last = (
+        f"{value:.1f}".replace("-", "−")
+        for value in result["score of the newest copy"][w05.SHUFFLED]
+    )
     quotes = [
         "| " + " | ".join(w05.percent(one["share"]) for one in wins[w05.RANDOM]) + " |",
         "| " + " | ".join(w05.percent(one["share"]) for one in new_order) + " |",
         "| " + " | ".join(f"{value:.1f}".replace("-", "−") for value in cost) + " |",
         w05.shares(row, "share"),
+        f"their newest copy climbs from {first} to {last}",
         f"won {w05.percent(pile[2])}",
         f"{result['texts of each kind']} real paragraphs",
         f"{written['prompts']} prompts",
@@ -232,6 +237,8 @@ def test_guide_quotes_the_saved_result():
             f"| {tries} | {score} | {w05.shares(one['repeats'], 'mean')} | {one['loops']} |"
         )
     assert not [quote for quote in quotes if quote not in text]
+    # The two other lines of the figure win too, once they repeat.
+    assert min(wins[name][-1]["share"] for name in (w05.BEGINNING, w05.SCRAMBLED)) > 0.99
     assert written["example"]["loops"] and written["fewer"] == 0
     for name in w05.KINDS:
         assert name in printed

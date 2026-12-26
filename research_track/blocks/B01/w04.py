@@ -535,7 +535,7 @@ def check_with(
     assert_close(donors, before[1], msg="Your function changed `donors` itself.")
     try:
         found = [float(share) for share in answer]
-    except TypeError:
+    except TypeError, ValueError, RuntimeError:  # one entry per prompt
         found = []
     assert len(found) == 3, (
         "Return three numbers, or a tensor or array of three: the share of the own answer, of "

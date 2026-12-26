@@ -285,7 +285,7 @@ def test_guide_quotes_the_saved_result():
         f"A gives {loss(a, seen)} and {loss(a, new)}",
         f"A keeps {count(large, names)} of {total} names, but only {count(large, 'animals')} animals",
         f"with {3 * w02.STEPS} smaller steps",
-        f"leaves {count(push, names)} names",
+        f"leaves {count(push, names)} of the {count(before, names)} names",
         f"falls from {thing_a['loss'][0]:.3f} to {thing_a['loss'][1]:.3f} (A)",
         f"and {thing_b['loss'][1]:.3f} (B)",
     ]
