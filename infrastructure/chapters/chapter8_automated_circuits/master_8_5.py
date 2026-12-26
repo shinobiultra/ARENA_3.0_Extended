@@ -74,7 +74,7 @@ In this section you will:
 - go back to the two `A`s, state two rival explanations of what one layer-0 head is doing there, and write the swap that separates them;
 - see three ways in which a scrubbing score can mislead you.
 
-The toy runs in a second. Everything else uses the two-layer model, and the only download is its weights, about 0.2 GB. All of the cells together run in about a minute and a half on a laptop GPU.
+The toy runs in a second. Everything else uses the two-layer model, and the only download is its weights, about 0.2 GB. All of the cells together run in about two minutes on a laptop GPU.
 '''
 
 # ! CELL TYPE: markdown
