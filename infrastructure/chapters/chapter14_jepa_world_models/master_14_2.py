@@ -126,12 +126,12 @@ V-JEPA 2 has a second half that fills in what's missing. You'll run it on a clip
 
 ### 4️⃣ Change what it learns from
 
-By then you'll have an explanation for what V-JEPA 2 does with the ball. It's a claim about training, so you'll test it by training a small predictor of your own, twice.
+Some questions about a model can't be settled by showing it other clips. You'll train a small predictor of your own on V-JEPA 2's tokens, and change nothing but the answers it's trained to give.
 
 > ##### Learning Objectives
 >
 > - Implement a latent predictor, and train it on top of a frozen encoder
-> - Design a pair of training runs that differ in one thing only
+> - Design training runs that differ in one thing only, with a control that must fail, and compare them scene by scene
 > - Say what such a pair shows about the released model, and what it doesn't
 
 ### 5️⃣ Build the rest of V-JEPA
@@ -142,7 +142,7 @@ You'll build what's left: tubelets, tube masks, an encoder that only sees the vi
 >
 > - Implement tubelets, tube masks, a visible-only encoder and an EMA target
 > - Work out on paper when the training loss can be cheated, and check it
-> - Look behind a falling loss, and find out what the model has learned
+> - Tell a predictor that got better from a target that got easier
 
 ### 🎯 Held-out Quiz
 
@@ -441,7 +441,7 @@ def ball_tokens(path: Tensor, scenes: list[utils.Scene], show_through: float = 0
     """Draw the ball on `path` in every scene, run V-JEPA 2's encoder, and keep the two rows the ball touches: [scenes, 8, 2, 16, 1024]."""
     out = []
     for i in range(0, len(scenes), 4):
-        clips = t.stack([utils.draw_clip(path, scene, 256, bar, show_through) for scene in scenes[i : i + 4]])
+        clips = t.stack([utils.draw_clip(path.to(device), scene, 256, bar, show_through) for scene in scenes[i : i + 4]])
         tokens = extract_video_features(utils.vjepa2_encoder(vjepa2), clips, *IMAGENET, GRID, batch_size=4, device=device, dtype=DTYPE)
         out.append(utils.ball_rows(F.layer_norm(tokens, tokens.shape[-1:]), scenes[i : i + 4]))
     return t.cat(out)
@@ -1436,7 +1436,7 @@ videomae = utils.load_videomae(device).to(DTYPE)
 
 
 def videomae_tokens(path: Tensor, show_through: float) -> Tensor:
-    clips = t.stack([utils.draw_clip(path, scene, 224, utils.WIDE_BAR, show_through) for scene in scenes])
+    clips = t.stack([utils.draw_clip(path.to(device), scene, 224, utils.WIDE_BAR, show_through) for scene in scenes])
     tokens = extract_video_features(utils.videomae_encoder(videomae), clips, *IMAGENET, (8, 14, 14), batch_size=4, device=device, dtype=DTYPE)
     return utils.ball_rows(F.layer_norm(tokens, tokens.shape[-1:]), scenes)
 
@@ -1630,11 +1630,11 @@ FUTURE = t.arange(8 * 16 * 16) >= 4 * 16 * 16  # time slices 4 to 7
 
 def predicted_tokens(path: Tensor, scenes: list[utils.Scene], bar: tuple[float, float] | None = None, show_through: float = 0.0, mask_token: int = 0) -> Tensor:
     """Show the model slices 0 to 3 of each clip and let it predict slices 4 to 7; keep the two rows of the ball: [scenes, 4, 2, 16, 1024]."""
-    mean, std = (t.tensor(x).view(3, 1, 1) for x in IMAGENET)
+    mean, std = (t.tensor(x, device=device).view(3, 1, 1) for x in IMAGENET)
     out = []
     for i in range(0, len(scenes), 4):
-        clips = t.stack([utils.draw_clip(path, scene, 256, bar, show_through) for scene in scenes[i : i + 4]])
-        tokens = predict_masked_tokens(vjepa2, ((clips - mean) / std).to(device, DTYPE), FUTURE.to(device), mask_token)
+        clips = t.stack([utils.draw_clip(path.to(device), scene, 256, bar, show_through) for scene in scenes[i : i + 4]])
+        tokens = predict_masked_tokens(vjepa2, ((clips - mean) / std).to(DTYPE), FUTURE.to(device), mask_token)
         tokens = F.layer_norm(tokens.float().cpu(), tokens.shape[-1:]).reshape(len(clips), 4, 16, 16, -1)
         out.append(utils.ball_rows(tokens, scenes[i : i + 4]))
     return t.cat(out)
@@ -2136,9 +2136,9 @@ def film(paths: list[Tensor], bars: list[tuple[float, float]], scenes: list[util
     out = []
     for i in range(0, len(scenes), 4):
         batch = list(zip(paths[i : i + 4], scenes[i : i + 4], bars[i : i + 4]))
-        clips = t.stack([utils.draw_clip(path, scene, 256, bar) for path, scene, bar in batch])
+        clips = t.stack([utils.draw_clip(path.to(device), scene, 256, bar) for path, scene, bar in batch])
         if reveal:
-            clips[:, 8:] = t.stack([utils.draw_clip(path[8:], scene, 256, bar, show_through=1.0) for path, scene, bar in batch])
+            clips[:, 8:] = t.stack([utils.draw_clip(path[8:].to(device), scene, 256, bar, show_through=1.0) for path, scene, bar in batch])
         tokens = extract_video_features(utils.vjepa2_encoder(vjepa2), clips[:, :frames], *IMAGENET, (frames // 2, 16, 16), batch_size=4, device=device, dtype=DTYPE)
         out.append(utils.ball_rows(F.layer_norm(tokens, tokens.shape[-1:]), scenes[i : i + 4]).half())
     return t.cat(out)
@@ -2984,8 +2984,9 @@ r'''
 
 - **One ball in front of a flat background.** We chose the world so that we'd know the truth in every frame. In real videos there are many objects, shadows, and a camera that moves. V-JEPA 2 learned from real videos, and it may treat a person who walks behind a car differently from a disc that slips behind a gray bar.
 - **Eight frames of hiding.** The ball is out of sight for half a second at most, at the 16 frames a second you might play these clips at. Nothing here says what the model remembers over longer times, or from a clip of 64 frames.
-- **We looked for a ball at a place.** Our detectors ask every token whether the ball is *there*. The model could store "the ball is at 0.6" in a form that isn't tied to a place, and we wouldn't have seen it. What we can say is that the obvious place is empty.
-- **We didn't take the model apart.** The explanation we ended up with fits all our experiments, and one of them could have refuted it. But we changed the clips, never the network. Which attention heads carry the speed of the ball into the future is an open question.
+- **We looked for a ball at a place.** Our detectors ask every token whether the ball is *there*. The model could store "the ball is at 0.6" in a form that isn't tied to a place, or write it down in a way that a difference of means doesn't find. All we can say is that the obvious place is empty.
+- **Our small predictor isn't V-JEPA 2's.** Part 4 shows what the frozen tokens of the past allow a predictor to learn, on one kind of clip. It doesn't show why the released predictor turned out the way it did: that one was trained on other videos, with other masks, together with its encoder.
+- **We didn't take the model apart.** We changed the clips and the training targets, never the network. Which attention heads carry the ball into the future is an open question.
 
 ## Further research
 
@@ -2996,7 +2997,7 @@ r'''
 
 ## Reading
 
-- Bardes et al., [*Revisiting Feature Prediction for Learning Visual Representations from Video*](https://arxiv.org/abs/2404.08471) (2024): V-JEPA. Section 3 has the masks and the loss you built in Part 4, and the qualitative figures show the predictor's output decoded into pixels.
+- Bardes et al., [*Revisiting Feature Prediction for Learning Visual Representations from Video*](https://arxiv.org/abs/2404.08471) (2024): V-JEPA. Section 3 has the masks and the loss you built in Part 5, and the qualitative figures show the predictor's output decoded into pixels.
 - Assran et al., [*V-JEPA 2: Self-Supervised Video Models Enable Understanding, Prediction and Planning*](https://arxiv.org/abs/2506.09985) (2025): the model you've been asking. Its second half adds a robot's actions to the predictor, which is where [14.3](../part3_action_conditioned_planning/14.3_Action-Conditioned_World_Models_and_Latent_Planning_exercises.ipynb) picks up.
 - Garrido et al., [*Intuitive physics understanding emerges from self-supervised pretraining on natural videos*](https://arxiv.org/abs/2502.11831) (2025): object permanence and other physical expectations in V-JEPA, measured by surprise.
 - Tong et al., [*VideoMAE: Masked Autoencoders are Data-Efficient Learners for Self-Supervised Video Pre-Training*](https://arxiv.org/abs/2203.12602) (2022): the same kind of mask, with pixels as the target.

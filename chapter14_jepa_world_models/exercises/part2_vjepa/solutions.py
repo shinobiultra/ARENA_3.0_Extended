@@ -89,7 +89,7 @@ def ball_tokens(path: Tensor, scenes: list[utils.Scene], show_through: float = 0
     """Draw the ball on `path` in every scene, run V-JEPA 2's encoder, and keep the two rows the ball touches: [scenes, 8, 2, 16, 1024]."""
     out = []
     for i in range(0, len(scenes), 4):
-        clips = t.stack([utils.draw_clip(path, scene, 256, bar, show_through) for scene in scenes[i : i + 4]])
+        clips = t.stack([utils.draw_clip(path.to(device), scene, 256, bar, show_through) for scene in scenes[i : i + 4]])
         tokens = extract_video_features(utils.vjepa2_encoder(vjepa2), clips, *IMAGENET, GRID, batch_size=4, device=device, dtype=DTYPE)
         out.append(utils.ball_rows(F.layer_norm(tokens, tokens.shape[-1:]), scenes[i : i + 4]))
     return t.cat(out)
@@ -335,7 +335,7 @@ if MAIN:
     
     
     def videomae_tokens(path: Tensor, show_through: float) -> Tensor:
-        clips = t.stack([utils.draw_clip(path, scene, 224, utils.WIDE_BAR, show_through) for scene in scenes])
+        clips = t.stack([utils.draw_clip(path.to(device), scene, 224, utils.WIDE_BAR, show_through) for scene in scenes])
         tokens = extract_video_features(utils.videomae_encoder(videomae), clips, *IMAGENET, (8, 14, 14), batch_size=4, device=device, dtype=DTYPE)
         return utils.ball_rows(F.layer_norm(tokens, tokens.shape[-1:]), scenes)
     
@@ -387,11 +387,11 @@ FUTURE = t.arange(8 * 16 * 16) >= 4 * 16 * 16  # time slices 4 to 7
 
 def predicted_tokens(path: Tensor, scenes: list[utils.Scene], bar: tuple[float, float] | None = None, show_through: float = 0.0, mask_token: int = 0) -> Tensor:
     """Show the model slices 0 to 3 of each clip and let it predict slices 4 to 7; keep the two rows of the ball: [scenes, 4, 2, 16, 1024]."""
-    mean, std = (t.tensor(x).view(3, 1, 1) for x in IMAGENET)
+    mean, std = (t.tensor(x, device=device).view(3, 1, 1) for x in IMAGENET)
     out = []
     for i in range(0, len(scenes), 4):
-        clips = t.stack([utils.draw_clip(path, scene, 256, bar, show_through) for scene in scenes[i : i + 4]])
-        tokens = predict_masked_tokens(vjepa2, ((clips - mean) / std).to(device, DTYPE), FUTURE.to(device), mask_token)
+        clips = t.stack([utils.draw_clip(path.to(device), scene, 256, bar, show_through) for scene in scenes[i : i + 4]])
+        tokens = predict_masked_tokens(vjepa2, ((clips - mean) / std).to(DTYPE), FUTURE.to(device), mask_token)
         tokens = F.layer_norm(tokens.float().cpu(), tokens.shape[-1:]).reshape(len(clips), 4, 16, 16, -1)
         out.append(utils.ball_rows(tokens, scenes[i : i + 4]))
     return t.cat(out)
@@ -535,9 +535,9 @@ def film(paths: list[Tensor], bars: list[tuple[float, float]], scenes: list[util
     out = []
     for i in range(0, len(scenes), 4):
         batch = list(zip(paths[i : i + 4], scenes[i : i + 4], bars[i : i + 4]))
-        clips = t.stack([utils.draw_clip(path, scene, 256, bar) for path, scene, bar in batch])
+        clips = t.stack([utils.draw_clip(path.to(device), scene, 256, bar) for path, scene, bar in batch])
         if reveal:
-            clips[:, 8:] = t.stack([utils.draw_clip(path[8:], scene, 256, bar, show_through=1.0) for path, scene, bar in batch])
+            clips[:, 8:] = t.stack([utils.draw_clip(path[8:].to(device), scene, 256, bar, show_through=1.0) for path, scene, bar in batch])
         tokens = extract_video_features(utils.vjepa2_encoder(vjepa2), clips[:, :frames], *IMAGENET, (frames // 2, 16, 16), batch_size=4, device=device, dtype=DTYPE)
         out.append(utils.ball_rows(F.layer_norm(tokens, tokens.shape[-1:]), scenes[i : i + 4]).half())
     return t.cat(out)
