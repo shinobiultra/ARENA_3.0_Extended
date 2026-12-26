@@ -12,11 +12,11 @@ import streamlit_antd_components as sac
 #     ...
 # ]
 metadata = [
-    {'title': 'Exact States and Three Tiny Models', 'icon': '1-circle-fill', 'subtitle': '(30%)'},
-    {'title': 'Accuracy Against Test Length', 'icon': '2-circle-fill', 'subtitle': '(15%)'},
-    {'title': 'Decode the Recurrent State', 'icon': '3-circle-fill', 'subtitle': '(15%)'},
-    {'title': 'Transplant the State', 'icon': '4-circle-fill', 'subtitle': '(15%)'},
-    {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': '(20%)'},
+    {'title': 'One bit that must never be lost', 'icon': '1-circle-fill', 'subtitle': '(22%)'},
+    {'title': 'Where is the bit?', 'icon': '2-circle-fill', 'subtitle': '(28%)'},
+    {'title': 'One sign, one token', 'icon': '3-circle-fill', 'subtitle': '(25%)'},
+    {'title': 'Does the task need a memory?', 'icon': '4-circle-fill', 'subtitle': '(12%)'},
+    {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': '(8%)'},
     {'title': 'Bonus', 'icon': 'star', 'subtitle': '(5%)'},
 ]
 chapter_name = 'chapter5_modern_architectures'
