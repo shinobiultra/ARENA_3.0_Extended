@@ -10,6 +10,7 @@ from __future__ import annotations
 import math
 from typing import Callable
 
+import numpy as np
 import torch as t
 import torch.nn.functional as F
 from torch import Tensor, nn
@@ -138,6 +139,8 @@ def test_draw_trace(draw_trace: Callable) -> None:
         assert len(ax.images) == 1, "draw the map with one call of `ax.imshow`"
         assert image is ax.images[0], "return the image that `ax.imshow` gives you"
         assert tuple(image.get_array().shape[:2]) == (4, 16), f"time runs down and columns run to the right, so the image has 4 rows and 16 columns; yours has {tuple(image.get_array().shape[:2])}"
+        shown = t.as_tensor(np.asarray(image.get_array(), dtype=np.float32))
+        assert t.allclose(shown if image.origin == "upper" else shown.flip(0), scores, atol=1e-5) or t.allclose(shown, scores, atol=1e-5), "the image should show the scores you were given, unchanged"
         assert image.get_clim() == (-0.2, 1), f"use the same colour range in every picture: vmin=-0.2 and vmax=1, got {image.get_clim()}"
         # Which data coordinates does the token in the first row and the sixth column have? Its centre should be (5, 4).
         left, right, bottom, top = image.get_extent()
@@ -157,7 +160,7 @@ def test_draw_trace(draw_trace: Callable) -> None:
     _ok("test_draw_trace")
 
 
-# ---------------------------------------------------------------- Part 2: is the trace really gone?
+# ---------------------------------------------------------------- Part 2: put the picture to the test
 
 
 def test_path_contrast(path_contrast: Callable) -> None:
@@ -182,10 +185,54 @@ def test_path_contrast(path_contrast: Callable) -> None:
     assert t.allclose(got, t.ones(n), atol=1e-4), "columns that always score high, and a clip that scores higher everywhere, must cancel: use both clips and both columns"
     only = line(slow_col) * t.arange(n)[:, None, None]
     assert t.allclose(path_contrast(only, line(fast_col, 0.0), slow_col, fast_col, slices), t.arange(n) / 2, atol=1e-5), "average over the slices and the two clips, but keep one number per scene"
+    # A trace that fades: 0.9, 0.6 and 0.3 of a ball in slices 5, 6 and 7. The contrast is the average of the three.
+    fading = t.ones(n, 8, 16) * t.tensor([0, 0, 0, 0, 0, 0.9, 0.6, 0.3])[:, None]
+    assert t.allclose(path_contrast(line(slow_col) * fading, line(fast_col) * fading, slow_col, fast_col, slices), t.full((n,), 0.6), atol=1e-5), "average over ALL the slices you were given, with equal weight"
     early = line(slow_col)
     early[:, :5] = 50.0
     assert t.allclose(path_contrast(early, line(fast_col), slow_col, fast_col, slices), t.ones(n), atol=1e-6), "use only the time slices you were given"
     _ok("test_path_contrast")
+
+
+def _contrast(slow_maps: Tensor, fast_maps: Tensor, slow_col: Tensor, fast_col: Tensor, slices: tuple[int, ...]) -> Tensor:
+    i, j, s = slow_col.round().long()[list(slices)], fast_col.round().long()[list(slices)], list(slices)
+    return ((slow_maps[:, s, i] - slow_maps[:, s, j]) + (fast_maps[:, s, j] - fast_maps[:, s, i])).mean(1) / 2
+
+
+def test_still_maps(still_maps: Callable) -> None:
+    for slow_col, fast_col, slices in [
+        (4.0 + 0.5 * t.arange(8), 0.6 + 1.6 * t.arange(8), (5, 6, 7)),
+        (12.0 - 0.4 * t.arange(8), 1.0 + 0.9 * t.arange(8), (4, 5)),
+    ]:
+        maps = still_maps(slow_col, fast_col, slices)
+        assert len(maps) == 2 and all(tuple(x.shape) == (1, 8, 16) for x in maps), f"return two maps of shape [1, 8, 16], got {[tuple(x.shape) for x in maps]}"
+        for name, x in zip(["slow", "fast"], maps):
+            assert x.min() >= 0 and x.max() <= 1, f"the scores in the {name} map must stay between 0 and 1"
+            assert (x == x[:, :1]).all(), f"nothing may move: the {name} map has to look the same in every time slice"
+        got = _contrast(*(x.float() for x in maps), slow_col, fast_col, slices).item()
+        assert got > 0.999, f"your maps get a contrast of {got:.3f}, and there's a pair without any movement that gets 1"
+    _ok("test_still_maps")
+
+
+def test_shuffled_contrast(shuffled_contrast: Callable) -> None:
+    slow_col, fast_col, slices, n = 4.0 + 0.5 * t.arange(8), 0.6 + 1.6 * t.arange(8), (5, 6, 7), 4
+    args = (slow_col, fast_col, slices)
+    g = t.Generator().manual_seed(0)
+    # Maps that never change over time: the order of the slices makes no difference to them.
+    still = [t.rand(n, 1, 16, generator=g).expand(n, 8, 16).clone() for _ in range(2)]
+    got = shuffled_contrast(*still, *args)
+    assert got.shape == (n,), f"one number per scene: shape [{n}], got {tuple(got.shape)}"
+    assert t.allclose(got, _contrast(*still, *args), atol=1e-5), "for maps that don't change over time, the shuffled contrast equals the contrast"
+    # Averaged over all orders, every path meets every slice equally often: the same as using each map's average over the slices.
+    maps = [t.randn(n, 8, 16, generator=g) for _ in range(2)]
+    before = [x.clone() for x in maps]
+    average = [x[:, list(slices)].mean(1, keepdim=True).expand(n, 8, 16) for x in maps]
+    assert t.allclose(shuffled_contrast(*maps, *args), _contrast(*average, *args), atol=1e-5), "average the contrast over all orders of the slices in `slices` (the true order included); only the maps are shuffled, the paths keep their order"
+    assert all(t.equal(a, b) for a, b in zip(maps, before)), "don't change the caller's maps: copy them before you shuffle"
+    two = shuffled_contrast(*maps, slow_col, fast_col, (3, 6))
+    average = [x[:, [3, 6]].mean(1, keepdim=True).expand(n, 8, 16) for x in maps]
+    assert t.allclose(two, _contrast(*average, slow_col, fast_col, (3, 6)), atol=1e-5), "shuffle and score only the slices you were given"
+    _ok("test_shuffled_contrast")
 
 
 # ---------------------------------------------------------------- Part 3: ask the predictor
@@ -343,8 +390,16 @@ def test_video_predictor(VideoPredictor: type) -> None:
     assert not t.allclose(out[:, 0], pred(context, visible, t.tensor([1, 5]))[:, 0], atol=1e-5), "the prediction for token 1 must depend on which other tokens are being predicted (the mask tokens attend to each other)"
     # A mask token carries its position: predicting token 1 alone and token 2 alone from the same context should differ.
     assert not t.allclose(pred(context, visible, t.tensor([1])), pred(context, visible, t.tensor([2])), atol=1e-5), "mask tokens must carry the position they stand for"
-    out.sum().backward()
-    assert all(p.grad is not None for p in pred.parameters()), "every predictor parameter should get a gradient"
+    assert not t.allclose(out, pred(context + t.randn(3, 5, 32), visible, masked), atol=1e-4), "the prediction has to depend on the encoder's tokens"
+    order = t.tensor([4, 2, 0, 1, 3])
+    assert t.allclose(out, pred(context[:, order], visible[order], masked), atol=1e-4), "a visible token is known by its place, not by its rank in the list: give it the position code of its own index"
+    assert not t.allclose(out, pred(context[:, order], visible, masked), atol=1e-4), "visible tokens must carry their positions too"
+    # A predictor that skips its blocks, or some of them, leaves parameters without a gradient.
+    blocks = [m for m in pred.modules() if isinstance(m, nn.ModuleList)]
+    assert blocks and len(blocks[0]) == 2, "keep the `depth` transformer blocks in an `nn.ModuleList`"
+    out.pow(2).sum().backward()
+    for name, p in pred.named_parameters():
+        assert p.grad is not None and p.grad.abs().sum() > 0, f"`{name}` gets no gradient, so it isn't used: run all blocks, one after the other"
     _ok("test_video_predictor")
 
 
@@ -425,6 +480,23 @@ def test_small_vjepa(SmallVJEPA: type) -> None:
 
         def forward(self, videos):
             return self.tokens.expand(len(videos), -1, -1)
+
+    # The loss itself, worked out by hand from the model's own parts, for both kinds of target.
+    visible_idx, masked_idx = (~mask).nonzero()[:, 0], mask.nonzero()[:, 0]
+    for norm in ["layer", "batch"]:
+        small = SmallVJEPA(grid, d_model=32, depth=2, heads=4, target_norm=norm).eval()
+        with t.no_grad():
+            for p in small.context_encoder.parameters():  # move the two encoders apart, so that it matters which one makes the target
+                p.add_(0.05 * t.randn_like(p))
+            z = small.target_encoder(videos)[:, masked_idx]
+            target = (z - z.mean(-1, keepdim=True)) / (z.var(-1, unbiased=False, keepdim=True) + 1e-5).sqrt() if norm == "layer" else (z - z.mean(0)) / (z.std(0) + 1e-3)
+            biased = target if norm == "layer" else (z - z.mean(0)) / (z.std(0, unbiased=False) + 1e-3)
+            prediction = small.predictor(small.context_encoder(videos, visible_idx), visible_idx, masked_idx)
+            got, wanted = small.loss(videos, mask).item(), [(prediction - x).abs().mean().item() for x in (target, biased)]
+        assert min(abs(got - x) for x in wanted) < 1e-4, (
+            f"with target_norm={norm!r} the loss should be {wanted[0]:.4f}, got {got:.4f}: the mean absolute difference between the predictor's output and the target encoder's tokens "
+            f"at the hidden places of the SAME clip, " + ("each token normalised over its features" if norm == "layer" else "each feature standardised over the clips, with 0.001 added to the standard deviation")
+        )
 
     other = SmallVJEPA(grid, d_model=32, depth=2, heads=4).eval()
     other.target_encoder = FixedTarget(t.randn(1, 64, 32))

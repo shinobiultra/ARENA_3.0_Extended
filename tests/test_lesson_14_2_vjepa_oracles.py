@@ -55,7 +55,7 @@ def fails(test, *args):
 # (test name, solution names, a wrong variant: (solution name, old source, new source)). These are mistakes a learner could plausibly make.
 MATCHED, EXTRACT, DIFFERENCE = ["matched_paths"], ["extract_video_features"], ["difference_map"]
 DETECTOR, CONTRAST, PREDICT, SCAN = ["fit_ball_detector", "ball_map"], ["path_contrast"], ["predict_masked_tokens"], ["scan_speeds"]
-TRAIN = ["train_predictor"]
+TRAIN, SHUFFLED = ["train_predictor"], ["shuffled_contrast"]
 CASES = [
     # the last visible place is worked out for the fast ball, or without the extra step, or on the wrong side of the bar's edge
     ("test_matched_paths", MATCHED, ("matched_paths", "radius - slow", "radius - fast")),
@@ -88,6 +88,18 @@ CASES = [
     ("test_path_contrast", CONTRAST, ("path_contrast", "(slow_clip + fast_clip) / 2", "slow_clip + fast_clip")),
     ("test_path_contrast", CONTRAST, ("path_contrast", "for s in slices", "for s in range(slow_maps.shape[1])")),
     ("test_path_contrast", CONTRAST, ("path_contrast", ".mean(0)", ".mean()")),
+    ("test_path_contrast", CONTRAST, ("path_contrast", "for s in slices", "for s in slices[-1:]")),
+    ("test_draw_trace", ["draw_trace"], ("draw_trace", "scores.numpy()", "0 * scores.numpy()")),
+    # maps that are only half right, that move, or that swap the clips
+    ("test_still_maps", ["still_maps"], ("still_maps", "still_fast[:, :, round(fast_col[s].item())] = 1", "pass")),
+    ("test_still_maps", ["still_maps"], ("still_maps", "still_slow[:, :, round", "still_slow[:, s, round")),
+    ("test_still_maps", ["still_maps"], ("still_maps", "return still_slow, still_fast", "return still_fast, still_slow")),
+    # only one order; the paths shuffled along with the maps; the true order left out; one of the two clips left alone
+    ("test_shuffled_contrast", SHUFFLED, ("shuffled_contrast", "itertools.permutations(slices)", "[slices[::-1]]")),
+    ("test_shuffled_contrast", SHUFFLED, ("shuffled_contrast", "itertools.permutations(slices)", "list(itertools.permutations(slices))[1:]")),
+    ("test_shuffled_contrast", SHUFFLED, ("shuffled_contrast", "fast_shuffled[:, list(slices)] = fast_maps[:, list(order)]", "pass")),
+    ("test_shuffled_contrast", SHUFFLED, ("shuffled_contrast", "slow_maps.clone(), fast_maps.clone()", "slow_maps, fast_maps")),
+    ("test_shuffled_contrast", SHUFFLED, ("shuffled_contrast", "itertools.permutations(slices)", "itertools.permutations(range(4, 8))")),
     # the encoder sees the future; no final layer norm; the untrained mask token; tokens that lose their places; the wrong outputs
     ("test_predict_masked_tokens", PREDICT, ("predict_masked_tokens", "model.encoder.embeddings(clips)[:, visible_idx]", "model.encoder(pixel_values_videos=clips).last_hidden_state[:, visible_idx]")),
     ("test_predict_masked_tokens", PREDICT, ("predict_masked_tokens", "model.encoder.layernorm(h)", "h")),
@@ -107,6 +119,11 @@ CASES = [
     ("test_video_encoder", ["VideoEncoder"], ("VideoEncoder", "self.embed(videos) + self.pos", "self.embed(videos)")),
     ("test_video_predictor", ["VideoPredictor"], ("VideoPredictor", "(self.mask_token + self.pos[masked_idx])", "(self.mask_token + 0 * self.pos[masked_idx])")),
     ("test_video_predictor", ["VideoPredictor"], ("VideoPredictor", "x[:, len(visible_idx) :]", "x[:, : len(visible_idx)]")),
+    # a predictor that never looks at the context, skips its blocks or the last of them, or forgets where the visible tokens are
+    ("test_video_predictor", ["VideoPredictor"], ("VideoPredictor", "self.inp(context)", "0 * self.inp(context)")),
+    ("test_video_predictor", ["VideoPredictor"], ("VideoPredictor", "for block in self.blocks:", "for block in []:")),
+    ("test_video_predictor", ["VideoPredictor"], ("VideoPredictor", "for block in self.blocks:", "for block in self.blocks[:1]:")),
+    ("test_video_predictor", ["VideoPredictor"], ("VideoPredictor", "+ self.pos[visible_idx]", "")),
     # the squared error; targets from other clips; a fresh seed for the batches only; the hidden tokens numbered like the visible ones
     ("test_train_predictor", TRAIN, ("train_predictor", ".abs().mean()", ".pow(2).mean()")),
     ("test_train_predictor", TRAIN, ("train_predictor", "- future[batch]", "- future[t.randint(0, clips, (batch_size,), device=past.device)]")),
@@ -116,6 +133,11 @@ CASES = [
     ("test_train_predictor", TRAIN, ("train_predictor", "return predictor.eval()", "return predictor")),
     ("test_train_predictor", TRAIN, ("train_predictor", "        optimizer.step()\n", "")),
     ("test_small_vjepa", ["SmallVJEPA"], ("SmallVJEPA", "self.context_encoder(videos, visible_idx)", "self.context_encoder(videos)[:, visible_idx]")),
+    ("test_small_vjepa", ["SmallVJEPA"], ("SmallVJEPA", 'if self.target_norm == "layer":', "if True:")),
+    ("test_small_vjepa", ["SmallVJEPA"], ("SmallVJEPA", 'if self.target_norm == "layer":', "if False:")),
+    ("test_small_vjepa", ["SmallVJEPA"], ("SmallVJEPA", "(prediction - target).abs().mean()", "(prediction - target).pow(2).mean()")),
+    ("test_small_vjepa", ["SmallVJEPA"], ("SmallVJEPA", "(prediction - target)", "(prediction - target.roll(1, 0))")),
+    ("test_small_vjepa", ["SmallVJEPA"], ("SmallVJEPA", "z = self.target_encoder(videos)", "z = self.context_encoder(videos)")),
     ("test_small_vjepa", ["SmallVJEPA"], ("SmallVJEPA", "update_target_encoder(self.context_encoder, self.target_encoder, self.momentum)", "pass")),
     ("test_small_vjepa", ["SmallVJEPA"], ("SmallVJEPA", "copy.deepcopy(self.context_encoder).requires_grad_(False)", "copy.deepcopy(self.context_encoder)")),
 ]
@@ -187,3 +209,20 @@ def test_cheap_maps_earn_no_contrast(sol):
     }.items():
         assert abs(contrast(a, b)) < 0.01, f"{name}: {contrast(a, b):.3f}"
     assert contrast(trace(fast), trace(slow)) < -0.7, "the wrong ball on each path is worse than nothing"
+
+
+def test_the_time_shuffled_control_exposes_a_map_that_never_moves(sol):
+    """The contrast alone can be cheated (2026-12-26 review): still maps that depend on the clip score 1. The moving part and the line search can't."""
+    slow, fast = (sol.utils.token_columns(x) for x in sol.matched_paths(0.015, 0.05, sol.utils.WIDE_BAR[0]))
+    slices, cols = (5, 6, 7), t.arange(16.0)
+    left, right = (cols < 8.5).float().expand(1, 8, 16), (cols > 8.5).float().expand(1, 8, 16)
+    for still in [(left, right), sol.still_maps(slow, fast, slices)]:
+        assert sol.path_contrast(*still, slow, fast, slices).item() > 0.999
+        assert sol.shuffled_contrast(*still, slow, fast, slices).item() > 0.999, "so the moving part is 0"
+    moves = [t.exp(-((cols - path[:, None]) ** 2) / 2)[None] for path in (slow, fast)]
+    assert (sol.path_contrast(*moves, slow, fast, slices) - sol.shuffled_contrast(*moves, slow, fast, slices)).item() > 0.2
+    # A line that may start anywhere: speed 0 is the best one for a still map, wherever it's bright.
+    speeds, steps = t.linspace(-0.08, 0.08, 81), 2.0 * t.arange(4) - 3
+    for maps, low, high in [(right[:, 4:] * t.exp(-((cols - 11) ** 2) / 2), -1e-6, 1e-6), (moves[1][:, 4:], 0.045, 0.055)]:
+        best = t.stack([sol.scan_speeds(maps, c / 2, 16 * speeds, steps) for c in range(31)]).amax(0).argmax(1)
+        assert low <= speeds[best].item() <= high
