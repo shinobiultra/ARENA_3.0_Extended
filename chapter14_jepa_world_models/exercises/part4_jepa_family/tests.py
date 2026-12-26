@@ -45,6 +45,18 @@ def test_jepa_core(core_class: Callable):
         pass
     else:
         raise AssertionError('An unknown loss name must raise a ValueError')
+    try:
+        core_class(_identity_model(2), _identity_model(2), teacher="momentum")
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("An unknown teacher name must raise a ValueError")
+    # a frozen teacher with no module handed in is a frozen *copy* of the encoder
+    encoder = nn.Linear(3, 3)
+    core = core_class(encoder, nn.Linear(3, 3), teacher="frozen")
+    assert core.teacher is not encoder, 'teacher="frozen" without a teacher_encoder must freeze a copy of the encoder, not the encoder itself'
+    assert all(p.requires_grad for p in encoder.parameters()), "Freezing the teacher must not freeze the context encoder"
+    t.testing.assert_close(core.teacher.weight, encoder.weight)
     # frozen teacher: it is the module you hand in, it never takes a gradient and an update changes nothing
     pretrained = nn.Linear(3, 3)
     snapshot = [x.detach().clone() for x in pretrained.parameters()]
@@ -297,6 +309,8 @@ def test_warp(fn: Callable):
     flow = t.zeros(1, 2, 6, 8, requires_grad=True)
     fn(image, flow)[0, 0, 0, 1].backward()  # the pixel just above a bright one
     assert flow.grad[0, 1].abs().sum() > 0, "The vertical displacement must stay in the graph too"
+    far = t.full((1, 2, 6, 8), 20.0)  # every pixel looks outside the image
+    assert fn(t.ones(1, 1, 6, 8), far).abs().sum() == 0, 'Pixels that look outside the image are zero: use padding_mode="zeros"'
     passed("test_warp")
 
 
@@ -316,6 +330,11 @@ def test_vicreg_loss(fn: Callable):
     expected = 25 * 1.0 + 25 * 2 * (0.0 + 0.99) / 2 + 0.0  # invariance 1; each side has one dimension with std 1.41 (no penalty) and one with std 0.01 (penalty 0.99)
     got = fn(a, b).item()
     assert abs(got - expected) < 1e-2, f"Expected {expected:.4f} (25 x invariance + 25 x variance + 1 x covariance), got {got:.4f}"
+    # hand-worked with correlated dimensions: each has variance 0.5 (divided by n - 1) and their covariance is 0.5
+    c = t.tensor([[0.5, 0.5], [-0.5, -0.5]])
+    expected = 25 * 2 * (1 - math.sqrt(0.5 + 1e-4)) + 2 * (2 * 0.5**2) / 2  # variance, then covariance: off-diagonal squares over d
+    got = fn(c, c).item()
+    assert abs(got - expected) < 1e-2, f"Expected {expected:.4f}, got {got:.4f}. Divide by n - 1, divide the covariance penalty by the number of dimensions, and give it weight 1."
     passed("test_vicreg_loss")
 
 
