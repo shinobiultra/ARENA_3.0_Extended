@@ -1664,7 +1664,15 @@ print(f"({time.perf_counter() - start:.0f} s)")
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_SWEEP</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">planner                                   1 it    2 it    4 it    median final error at 4 it
+receding horizon, learned                 0.58    0.64    0.72    0.076 rad
+greedy (1-step horizon), learned          0.53    0.59    0.58    0.115 rad
+open loop, learned                        0.23    0.39    0.43    0.178 rad
+replanning from imagined states, learned    0.41    0.42    0.37    0.207 rad
+receding horizon, shuffled actions        0.03    0.02    0.00    0.899 rad
+random actions                            0.03    0.03    0.03    0.779 rad
+do nothing                                0.00    0.00    0.00    0.587 rad
+(138 s)</pre>
 
 </details>
 '''
@@ -1736,7 +1744,21 @@ for name in ("receding horizon, learned", "random actions", "do nothing"):
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_PAIRED</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">paired difference in success at 4 iterations, mean and 95% bootstrap interval over 120 problems
+receding learned - greedy learned        +0.13  [+0.03, +0.23]
+receding learned - open loop learned     +0.28  [+0.16, +0.40]
+receding learned - imagined replanning   +0.35  [+0.24, +0.46]
+imagined replanning - open loop          -0.07  [-0.17, +0.04]
+receding learned - receding shuffled     +0.72  [+0.63, +0.79]
+receding learned - random actions        +0.69  [+0.61, +0.78]
+receding shuffled - random actions       -0.03  [-0.06, +0.00]
+goal picture shows the start blob, not another +0.00  [-0.09, +0.10]  (success 0.72)
+
+Success of the controls as the tolerance is loosened (a tolerance this loose rewards wandering):
+tolerance (rad)           0.05    0.15     0.3     0.6
+receding horizon, learned    0.30    0.72    0.87    0.94
+random actions            0.00    0.03    0.08    0.30
+do nothing                0.00    0.00    0.00    0.52</pre>
 
 </details>
 '''
@@ -2860,7 +2882,19 @@ r'''
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_QUIZ</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">baseline (learned, receding, 4 iterations, 48 candidates): 0.733   shuffled-action predictor: 0.042   random actions: 0.033
+Q1: 8 candidates, 2 elites: 0.550
+Q2: gain 2.0: 0.233   (random actions at gain 2.0: 0.017)
+Q3: success at gain 1.3, open loop / imagined re-planning / receding horizon: 0.192 / 0.150 / 0.633
+Q4: success with blob A (grey, 0.07) / B (red, 0.07) / C (grey, 0.2): 0.733 / 0.658 / 0.317
+Q4 control: large blob in the goal picture only, search seeds 0 to 4: 0.408  0.475  0.383  0.450  0.400
+Q4: blob A, search seeds 0 to 4: 0.733  0.725  0.658  0.692  0.667
+Q4: blob B, search seeds 0 to 4: 0.658  0.633  0.575  0.675  0.617
+Q4: blob C, search seeds 0 to 4: 0.317  0.317  0.283  0.300  0.333
+Q5: shuffled predictor, joint-1 overlap: 0.008   (learned predictor: 0.059; random direction: 0.010)
+key runs took 392 s
+Peak GPU memory of this whole run: 4.3 GiB
+The key matches the runs: {'Q1': 'c', 'Q2': 'b', 'Q3': 'A = B &lt; C', 'Q4': 'C &lt; A = B', 'Q5': 'a'}</pre>
 
 </details>
 '''
