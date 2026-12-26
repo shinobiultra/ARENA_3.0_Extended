@@ -516,8 +516,8 @@ def check_with(function: Swap, count: int, words: int, position: int) -> None:
     right = top(position, donors) != clean
     answer = function(run, states, position, donors)
     assert torch.equal(states, original[0]), (
-        "Your function wrote into `states` itself, so the run without a swap sees the swap too. "
-        "Edit a copy."
+        "Your function wrote into `states` itself. Edit a copy, so that the run without a swap "
+        "can't see the swap."
     )
     assert torch.equal(donors, original[1]), "Your function changed `donors` itself."
     assert answer is not None, "Your function returns nothing yet."

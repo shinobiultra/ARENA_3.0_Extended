@@ -9,7 +9,7 @@ In these five weeks you'll run five small demos on GPT-2 Small. Each one suggest
 | W01 | Read a clock's hour from GPT-2's states, then ask whether GPT-2 reads it there too |
 | W02 | Train a cue away twice, once with 7 million weights and once with 768 |
 | W03 | Let one block of GPT-2 see the future, and find out who benefits |
-| W04 | Copy *France* from another sentence into a prompt about capitals, and see whose capital comes out |
+| W04 | Copy *France* from another sentence into a prompt about capitals, and see what GPT-2 says |
 | W05 | Score texts by how well GPT-2 predicts them, then let random words cheat |
 
 You need PyTorch and a first look at transformers, as in [1.1](../../../chapter1_transformer_interp/instructions/pages/01_[1.1]_Transformer_from_Scratch.md) and the beginning of [1.2](../../../chapter1_transformer_interp/instructions/pages/02_[1.2]_Intro_to_Mech_Interp.md).
@@ -91,11 +91,11 @@ No, it collapses. The table counts sentences.
 | Swap the hour: the best word changes | 168 | 168 | 125 | 15 | 4 |
 | Swap the last word: the best word changes | 0 | 4 | 82 | 166 | 168 |
 
-**Where did the hour go?** To the last word of the question, *shows*, where GPT-2 gives its answer. Swap that word's state just before block 10, and 166 answers change, 147 of them to the new hour. In the figure, the two lines cross.
+**Where did the hour go?** To the last word of the question, *shows*, where GPT-2 gives its answer. Swap that word's state just before block 10, and 166 answers change, 147 of them to the new hour. In the figure, the two lines cross. (From block 10 to 11, the reader misses 21 more hours, all in sentences built like our first one. In the other three patterns, it misses no more than before.)
 
-**So GPT-2 has stopped using the state at *nine*?** Not quite. Your function only sees the winner. The lower panel shows how far the swap moves GPT-2's scores from the old hour to the new one. Just before block 0, a swap is the same as typing *two*, so we call that 100%. Just before block 10, it's still 21%, and towards the new hour in all 168 sentences. But the new hour only overtakes the old one about halfway (at 51% on average), so the winner rarely changes.
+**So GPT-2 has stopped using the state at *nine*?** Not quite. Your function only sees the winner. The lower panel shows how far the swap moves GPT-2's scores from the old hour to the new one. Just before block 0, a swap is the same as typing *two*, so we call that 100%. Just before block 10, it's still 21%, and towards the new hour in all 168 sentences. But the two hours only tie about halfway (at 51% on average). So the new hour wins in just 1 sentence. In the other 14 that change, a third word wins.
 
-**Then try the sky.** Swap the hour and ask about the other fact, and the best word never changes. That's a **control**: if our swap simply broke GPT-2, this answer would suffer too. The phrases can't tell the two questions apart. No word sees later words, so the state at *nine* is the same for both.
+**Then try the sky.** Swap the hour and ask about the other fact, and the best word never changes. That's a **control**: if our swap simply broke GPT-2, this answer would suffer too. The scores of the two hours move by 8% at most, on average. The other way round is less clean. Swap the color, city or name and ask about the hour: GPT-2 still says the hour, in all but one sentence at most. But the old color's lead over the new one moves about half as far as when we ask for the color (51% just before block 0, 41% just before block 10). So a swap can move scores that nobody asked about. The phrases can't tell the two questions apart. No word sees later words, so the state at *nine* is the same for both.
 
 **So what did the phrases show?** Less than it seemed:
 
@@ -164,7 +164,7 @@ In 85% of such prompts, the hinted color is GPT-2's next word. We'll train it to
 - **Training A** may change all 7,087,872 weights of block 9.
 - **Training B** may change 768 numbers: one bias at the end of block 8.
 
-Everything else stays frozen. Both trainings take 15 steps on the same 48 prompts: 12 colors for a car, a house, a shirt and a ball.
+Everything else stays frozen. Both trainings take 15 steps on the same 48 prompts: 12 colors for a car, a house, a shirt and a ball. We picked a step size for each (0.0002 for A, 0.3 for B), looking only at these prompts.
 
 What should GPT-2 say once it ignores the hint? Before training, *blue* gets 22% if the hint is *blue*, and 2% on average if the hint is another color. Averaged over all 12 hints, that's 4%. Do this for every word, and you get one answer about the car. If GPT-2 gives it after every hint, the hint no longer matters. Learning from a model's probabilities like this is called **distillation**.
 
@@ -175,7 +175,7 @@ What should GPT-2 say once it ignores the hint? Before training, *blue* gets 22%
 
 Average the probabilities in `before` over the hints. That gives one target per thing. For each prompt, compute the KL divergence from the target to `now`: the sum of `target * (log(target) - now)` over the vocabulary. It's 0 if the two agree. ([0.7](../../../chapter0_fundamentals/instructions/pages/07_[0.7]_Foundations_Toolkit.md) explains it.) Return the average over all prompts.
 
-**Make a prediction first:** *Yesterday Mary and John went to the store. John gave a drink to* has nothing to do with colors. Which training also stops GPT-2 from answering *Mary*: the one that may rewire block 9, or the one that adds the same 768 numbers to every word? A can change 9,000 times as many numbers. B changes every word, in every sentence.
+**Make a prediction first:** *Yesterday Mary and John went to the store. John gave a drink to* has nothing to do with colors. Which training also stops GPT-2 from answering *Mary*: the one that may rewire block 9, or the one that adds the same 768 numbers to every word?
 
 <details><summary>Hint</summary>
 
@@ -191,7 +191,7 @@ python -m research_track.blocks.B01.w02
 
 ![How often the hint wins and how much it still counts, before and after each training](figures/W02.png)
 
-It's B. After A, GPT-2 still answers *Mary*. After B it says *them*. We wrote four new sentences of each kind beforehand. The table counts, for each sentence, how many of 12 hints come back as the next word. The **lead** is the hint's log-probability minus that of its best rival among the 12, on average.
+It's B. After A, GPT-2 still answers *Mary*, with 56% instead of 73%. After B it says *them*. A isn't harmless, though: in one of the four new stories below, it drops from 9 hints to 2. We wrote four new sentences of each kind beforehand. The table counts, for each sentence, how many of 12 hints come back as the next word. The **lead** is the hint's log-probability minus that of its best rival among the 12, on average.
 
 | Sentences | Hint wins: before | A | B | Lead: before | A | B |
 |:--|--:|--:|--:|--:|--:|--:|
@@ -203,7 +203,7 @@ It's B. After A, GPT-2 still answers *Mary*. After B it says *them*. We wrote fo
 
 Both trainings pass the test on colors, and that doesn't tell you what else changed. The winning word can mislead you, too. A seems to hurt cities, but the hinted city still leads the other 11 in all 48 prompts. It loses to *the*, which won 20 of them before training and wins 34 now.
 
-**Did B make GPT-2 ignore hints?** No. The right half of the figure compares a word's probability when it is the hint with its probability under the other 11 hints. (The rings belong to the broken version below.) After B, the hint still makes its word likelier in all 48 stories: 5.0 times on average, down from 1,528 times. Animals and cities show the same pattern. B turned the hint down until another word won. Even on the trained question, the hint helps its color in 47 of 48 prompts after B. After A it's 24, like a coin flip.
+**Did B make GPT-2 ignore hints?** No. The right half of the figure compares a word's probability when it is the hint with a typical value under the other 11 hints (their geometric mean). A 1 means no difference. The averages over prompts are geometric means, too. (The rings belong to the broken version below.) After B, the hint still makes its word likelier in all 48 stories: 5.0 times on average, down from 1,528 times. Animals and cities show the same pattern. B turned the hint down until another word won. Even on the trained question, the hint helps its color in 47 of 48 prompts after B. After A it's 24, like a coin flip.
 
 **So did the cue disappear for A?** From its answers about colors, nearly. From the states, no. We center the last word's final states over each set of 12 hints and compare them with each hint's average in prompts about other things. The closest average names the right hint in 100% of the prompts after A and after B, where guessing gives 8%.
 
@@ -290,7 +290,7 @@ python -m research_track.blocks.B01.w03
 
 ![The change in loss for each block and each rule](figures/W03.png)
 
-It depends on the block. Here is the change in loss for five of them, with 95% intervals. Below zero is better.
+It depends on the block. Here is the change in loss for five of them, with 95% intervals over the 12 texts. Below zero is better. (We score every fourth word, 384 in all. The shares of attention further down use every word but the first.)
 
 | Block | No mask | All but the next word |
 |:--|--:|--:|
@@ -308,7 +308,7 @@ Blocks 0 to 4 make GPT-2 worse. From block 5 on, it gets better. Without a mask 
 
 Two checks in block 7:
 
-- **Open the mask for some heads only.** With 7.2 and 7.10 alone, the loss changes by −0.46. With the ten other heads, it changes by −0.36. So these two do about as much as the other ten together, but they don't work alone.
+- **Open the mask for some heads only.** With 7.2 and 7.10 alone, the loss changes by −0.46. With the ten other heads, it changes by −0.36. So these two do at least as much as the other ten together, but they don't work alone.
 - **Let 7.2 and 7.10 look at the next word, but find another one there,** taken from another text. Their gain is gone (+0.01), and the loss for that other word falls by 0.61. They pass on whatever stands there.
 
 (Later blocks gain through other heads. Open the mask for 8.1 alone, and the loss changes by −0.21.)
@@ -425,21 +425,35 @@ We can move the something alone. Take the average step from the wine sentence to
 
 **What is the something?** Other donors show which part of the prompt it needs:
 
-| Copied from | Old capital | *Berlin* |
-|:--|--:|--:|
-| *The wine from Germany is good. The wine from France* | 34 | 2 |
-| *The capital of Germany is Berlin. The wine from France* | 12 | 21 |
-| *We all ate well last night. The capital of France* | 1 | 35 |
-| *We all ate well in Germany. The wine from France* | 0 | 36 |
+| Copied from | Old capital | *Berlin* | Other |
+|:--|--:|--:|--:|
+| *The wine from Germany is good. The wine from France* | 34 | 2 | 0 |
+| *The capital of Germany is Berlin. The wine from France* | 12 | 21 | 3 |
+| *We all ate well last night. The capital of France* | 1 | 35 | 0 |
+| *We all ate well in Germany. The wine from France* | 0 | 36 | 0 |
 
-Asking for the capital isn't enough, and neither is an earlier country. What works is a repeated sentence with a country in the first one. Our reading: the step marks France as the word that now fills Germany's slot. We didn't trace the heads.
+The three others are *Istanbul* for Turkey, and *London* for Scotland and Wales. So even when the right capital loses, the country can still shape the answer.
 
-**Why *Berlin*?** Without the mark, GPT-2 answers for the example's country. Change the example to *Germany is Vienna*, and the sham still gives *Berlin* (34 of 34). With *Sweden is Berlin* it gives *Stockholm* (33 of 33). But any useless state does the same, even zeros or the average of the other countries. So *Berlin* only shows that France wasn't read, not why.
+Asking for the capital isn't enough, and neither is an earlier country. What works is repeating the sentence. Does its first slot need a country, too? We tested that in a separate run, which isn't in the saved results:
 
-**Try your own sentence.** Does the first slot need a country? The week's last notebook cell asks this. Run it, then change the sentence:
+| Copied from | Old capital |
+|:--|--:|
+| *The wine from Germany is good. The wine from France* | 34 |
+| *The wine from Texas is good. The wine from France* | 34 |
+| *The wine from yesterday is good. The wine from France* | 15 |
+| *The wine from Tuesday is good. The wine from France* | 15 |
+| *The wine from home is good. The wine from France* | 14 |
+| *The letter from Germany is long. The wine from France* | 2 |
+| *My friend from Germany is tall. The wine from France* | 2 |
+
+So the full effect takes both: the same sentence, and a place like *Germany* or *Texas* in the first slot. It doesn't have to be a country. Our guess: the step marks France as the next name in the same slot. We didn't trace the heads.
+
+**Why *Berlin*?** Without the mark, GPT-2 answers for the example's country. Change the example to *Germany is Vienna*, and the sham still gives *Berlin* (34 of 34). With *Sweden is Berlin* it gives *Stockholm* (33 of 33). But any useless state does the same, even zeros or the average of the other countries. So *Berlin* only shows that the right answer lost first place. It doesn't show why, or how much of France still got through.
+
+**Try your own sentence.** Does the first slot need a place, or will any name do? The week's last notebook cell puts *Anna* there. Run it, then change the sentence:
 
 ```python
-w04.try_sham("The wine from yesterday is good. The wine from {} is")
+w04.try_sham("The wine from Anna is good. The wine from {} is")
 ```
 
 **Does it hold elsewhere?** With five shams in five prompts, the right answer survives in 0% to 11% of the countries. With no example (*I live in France, and its capital city is*), it survives in 32 of 33 countries.
@@ -651,7 +665,9 @@ Here is one of the 27 prompts, *The bakery on the corner sells ...*
 
 This is one of the 2 loops. Selection raises repetition in 26 of the 27 texts, and sometimes it ends in a loop. To us, 4 tries read best, but we had no blind readers. (The texts are saved. We left out 5 more prompts for ugly content.)
 
-**Can't we just punish repeats?** Yes. Add up the log-probabilities and divide by the size of the zipped text. Then random words win at most 9% of the time. The start of a real paragraph wins 49% once and 44% six times in a row, so the loop gains nothing. But we only chose zip because we already knew this hole.
+**Can't we just punish repeats?** Only for a while. Zip makes repeats small, so add up the log-probabilities and divide by the size of the zipped text. Up to six copies, random words then win at most 9% of the time. The start of a real paragraph wins 49% once, falls to 36%, and climbs back to 44% with six copies.
+
+So we tried longer loops in a separate run, which isn't in the saved results. It uses the 22 paragraphs that are long enough. With twelve copies, the start of a paragraph wins 60% [42%, 76%], and random words win 17%. Another copy costs almost nothing, neither in log-probability nor in zipped bytes. So the loop keeps its score per byte, while that of a real paragraph gets worse with its length. This repair delays the loophole. It doesn't close it. And we only chose zip because we already knew this hole.
 
 **What this doesn't show.** This is one small model, and our paragraphs are course pages. Against other prose, three copies won 80% in a side run.
 
@@ -659,7 +675,7 @@ This is one of the 2 loops. Selection raises repetition in 26 of the 27 texts, a
 
 </details>
 
-**Break it.** Here is a repair that sounds right. Random words are unlikely on their own, so ask how much the *context* helped: subtract the score each token would get if GPT-2 had read nothing before it. Does this stop the loop?
+**Break it.** Here is another repair that sounds right. Random words are unlikely on their own, so ask how much the *context* helped: subtract the score each token would get if GPT-2 had read nothing before it. Does this stop the loop?
 
 <details><summary>Help - what should I see?</summary>
 
@@ -667,7 +683,7 @@ It opens the hole wider. The random words now win 99% of the time after only two
 
 A random word is unlikely on its own, and once it's a copy, the context explains nearly all of it. So the loop gets credit for every rare word it repeats. Common words such as *the* are likely anyway, so a real paragraph has less to gain.
 
-A repair needs the same test as the score: show it the loop.
+A repair needs the same test as the score: show it the loop, and a long one.
 
 </details>
 

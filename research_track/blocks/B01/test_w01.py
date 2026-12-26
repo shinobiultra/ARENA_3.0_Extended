@@ -216,6 +216,8 @@ def test_guide_quotes_the_saved_result():
         sum(row[key] for row in gone) / len(gone) for key in ("cosine before", "cosine after")
     )
     rivals = result["word embeddings"]
+    next_door = result["moved"]["other"][w01.NOT_ASKED]["mean"]
+    assert max(other[w01.NOT_ASKED]) == 1  # "in all but one sentence at most"
     quotes = [
         "| Just before block | 0 | 6 | 9 | 10 | 11 |",
         f"| The reader names the right hour | {cells(hour[w01.READER])} |",
@@ -233,6 +235,8 @@ def test_guide_quotes_the_saved_result():
         f"Just before block 10, it's still {w01.percent(moved[w01.ASKED]['mean'][at[10]])}",
         f"in all {moved[w01.ASKED]['sentences that move'][at[10]]} sentences",
         f"(at {w01.percent(moved['tie']['mean'][0])} on average)",
+        f"the new hour wins in just {news[w01.ASKED][at[10]]} sentence.",
+        f"In the other {hour[w01.ASKED][at[10]] - news[w01.ASKED][at[10]]} that change",
         (
             f"another hour, {sum(row['names another hour'] for row in gone)} of "
             f"{sum(row['of'] for row in gone)} times"
@@ -240,8 +244,17 @@ def test_guide_quotes_the_saved_result():
         f"from {before:.2f} to {after:.2f}",
         f"count the {count} of {asked} sentences",
         f"bank of {result['phrases in the bank']} phrases",
+        f"the reader misses {hour[w01.READER][at[10]] - hour[w01.READER][at[11]]} more hours",
+        f"move by {w01.percent(max(moved[w01.NOT_ASKED]['mean']))} at most, on average",
+        (
+            f"({w01.percent(next_door[at[0]])} just before block 0, "
+            f"{w01.percent(next_door[at[10]])} just before block 10)"
+        ),
     ]
     assert not [quote for quote in quotes if quote not in " ".join(text.split("\n"))]
+    for name, frame in result["frames"].items():  # only the first pattern loses hours at the end
+        reader = frame["words"]["hour"][w01.READER]
+        assert (reader[at[11]] < reader[at[10]]) == (name == "sky")
     assert moved[w01.ASKED]["mean"][0] == 1
     assert set(hour[w01.NOT_ASKED]) == {0}  # the best word never changes
     # Around block 10 the hour's two lines cross in both panels, and so do the second fact's.

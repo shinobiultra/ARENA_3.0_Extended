@@ -170,6 +170,8 @@ def test_guide_quotes_the_saved_result():
             for index in (0, 4, 5, 7, 11)
         ),
         f"from {right[0]} to {right[1]}",
+        f"intervals over the {result['texts']} texts",
+        f"every fourth word, {result['texts'] * result['scored words in a text']} in all",
         *(f"{share} for {name}" for name, share in heads.items()),
         f"alone, the loss changes by {found['no mask for the induction heads']}",
         f"ten other heads, it changes by {found['no mask for the other heads']}",

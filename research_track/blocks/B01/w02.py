@@ -390,8 +390,8 @@ CONTROLS = {
     "A, ignore the thing": "A, thing",
     "B, ignore the thing": "B, thing",
     "B, ignore the thing, longer": "B, thing, long",
-    "A, larger steps": "A, steps x3",
-    "B, smaller steps": "B, 45 steps",
+    "A, larger steps": "A, big steps",
+    "B, smaller steps": "B, small steps",
 }
 
 
@@ -483,7 +483,11 @@ def summary(result: dict) -> str:
             *text(controls),
         ]
         pushes = [models[name]["length of the push"] for name in list(CONTROLS)[1:3]]
-        lines.append(f"  (length of the push: {pushes[0]:.0f} and {pushes[1]:.0f}, as in B)")
+        lines += [
+            "  (thing: trained to ignore the thing instead of the hint, the control)",
+            f"  (long: the same push, stretched from length {pushes[0]:.0f} to {pushes[1]:.0f}, as in B)",
+            f"  (big steps: three times as large; small: a third as large, and {3 * STEPS} of them)",
+        ]
     for place, prompt in enumerate(SHOWN):
         lines += ["", prompt]
         for name, one in main.items():

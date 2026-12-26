@@ -27,7 +27,7 @@ WEEKS = {
 PLAY = {
     "W04": (
         "Copy the country from a sentence of your own. Write `{}` where it goes.",
-        'w04.try_sham("The wine from yesterday is good. The wine from {} is")',
+        'w04.try_sham("The wine from Anna is good. The wine from {} is")',
     ),
 }
 FIRST_ROUND = "### Bonus · The same question in small examples"

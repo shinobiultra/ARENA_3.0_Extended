@@ -204,6 +204,17 @@ def test_you_can_try_a_sentence_of_your_own(model, capsys):
 
 
 @torch.no_grad()
+def test_the_separate_run_gives_the_numbers_in_the_guide(model):
+    """The table with two columns isn't in the saved results, so we run its sentences here."""
+    rows = re.findall(r"(?m)^\| \*(.+) France\* \| (\d+) \|$", guide())
+    assert len(rows) == 7
+    study = w04.Study(w04.swap_word, None)
+    for sentence, kept in rows:
+        states = w04.Prompts(f"{sentence} {{}} is", study.countries).country(w04.AFTER)
+        assert w04.of(study.shares(study.prompts, w04.AFTER, states), "own") == f"{kept} of 36"
+
+
+@torch.no_grad()
 def test_copying_a_state_onto_itself_changes_nothing(model):
     study = w04.Study(w04.swap_word, 6)
     for blocks in (0, 8):
@@ -247,7 +258,8 @@ def test_guide_quotes_the_saved_result():
         f"{w04.of(parts['sham'], 'own')} is {w04.bounds(parts['sham'], 'own')}",
         *(
             f"| *{row['sentence'].format('France').removesuffix(' is')}* | "
-            f"{round(row['own'] * row['prompts'])} | {row['says Berlin']} |"
+            f"{round(row['own'] * row['prompts'])} | {row['says Berlin']} | "
+            f"{round(row['other'] * row['prompts']) - row['says Berlin']} |"
             for row in result["other donors"]
         ),
         f"*{vienna['says']}* ({vienna['times']} of {vienna['prompts']})",
