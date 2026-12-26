@@ -31,7 +31,7 @@ def test_check_accepts_the_solution_and_rejects_the_mistake(week):
     check = getattr(exercise_checks, f"check_{name}")
     check(build_notebooks.WEEKS[week][0])
     namespace = {"torch": torch}
-    exec(dedent(build_notebooks.BROKEN[week][0]), namespace)
+    exec(dedent(build_notebooks.BROKEN[week][0]), namespace)  # noqa: S102
     with pytest.raises(AssertionError):
         check(namespace[f"broken_{name}"])
 
@@ -88,11 +88,24 @@ def test_checks_reject_mistakes_that_look_right():
 def test_learner_cells_stop_until_they_are_solved():
     cells = {cell.id: cell.source for cell in build_notebooks.notebook(solved=False).cells}
     namespace = {}
-    exec(cells["setup"], namespace)
+    exec(cells["setup"], namespace)  # noqa: S102
     for week in build_notebooks.WEEKS:
-        exec(cells[f"{week}-attempt"], namespace)
+        exec(cells[f"{week}-attempt"], namespace)  # noqa: S102
         with pytest.raises(NotImplementedError):
-            exec(cells[f"{week}-run"], namespace)
+            exec(cells[f"{week}-run"], namespace)  # noqa: S102
+
+
+@pytest.mark.parametrize("week", build_notebooks.WEEKS)
+def test_the_solution_is_folded_under_the_exercise(week):
+    cells = build_notebooks.notebook(solved=False).cells
+    ids = [cell.id for cell in cells]
+    folded = cells[ids.index(f"{week}-attempt") + 1]
+    assert folded.id == f"{week}-solution" and folded.cell_type == "markdown"
+    assert folded.source.startswith("<details><summary>Solution</summary>")
+    code = folded.source.split("```python\n")[1].split("\n```")[0]
+    solved = {cell.id: cell.source for cell in build_notebooks.notebook(solved=True).cells}
+    assert code == solved[f"{week}-attempt"].strip()
+    assert f"{week}-solution" not in solved
 
 
 @pytest.mark.parametrize("solved", [False, True])
