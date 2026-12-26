@@ -198,9 +198,13 @@ def test_a_wrong_control_is_explained_and_not_a_crash(sol, tests_mod):
 
 
 def test_a_silent_feature_has_no_subject(sol, tests_mod):
-    for value in ("0", "None"):
-        wrong = variant(sol, "subject_share", "if len(subjects) else -1", f"if len(subjects) else {value}")
-        with pytest.raises(AssertionError, match="-1"):
+    for value in (0, None):
+
+        def wrong(*args, value=value, **kwargs):
+            subject, share = sol.subject_share(*args, **kwargs)
+            return (value if subject == -1 else subject), share
+
+        with pytest.raises(AssertionError, match="return -1"):
             tests_mod.test_subject_share(wrong)
 
 
