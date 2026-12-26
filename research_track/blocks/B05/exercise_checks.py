@@ -15,6 +15,8 @@ def check_patch_heads(patch):
         patched[:, [6, 10]], donor[:, [6, 10]], msg="Heads 6 and 10 should be the donor's."
     )
     assert_close(patched[:, others], output[:, others], msg="The other heads should stay.")
+    other = patch(output, donor, [0, 3, 9])
+    assert_close(other[:, [0, 3, 9]], donor[:, [0, 3, 9]], msg="Use the heads in `heads`.")
 
 
 def check_greedy_prune(prune):
@@ -40,6 +42,17 @@ def check_greedy_prune(prune):
     assert tuple(prune([a, b, c], lambda kept: sizes[len(kept)], 0.8)) == (b, c), (
         "Compare each score with the threshold, not with the score of the current circuit."
     )
+    scores = {2: 0.9, 1: 0.75, 0: 0.0}
+    assert tuple(prune([a, b], lambda kept: scores[len(kept)], 0.8)) == (a, b), (
+        "Compare each score with the threshold itself, not with a share of the first score."
+    )
+
+    def easier_later(kept):
+        return float(c in kept and (a in kept or b not in kept))  # A can go once B is gone
+
+    assert tuple(prune([a, b, c], easier_later, 1.0)) == (a, c), (
+        "Make one pass. The experiment repeats it for you."
+    )
     assert tuple(prune([c, b, a], score, 0.5)) == (a,), (
         "A score equal to the threshold should pass."
     )
@@ -51,12 +64,12 @@ def check_mixed_direction(build):
     difference = torch.randn(12, generator=generator)
     gradient = matrix @ torch.randn(4, generator=generator)
     parts = build(difference, gradient, matrix)
-    for name in ("silent", "active", "mixed"):
-        assert_close(parts[name].norm(), torch.tensor(1.0), msg=f"`{name}` needs length 1.")
     zero = torch.zeros(4)
     assert_close(
         parts["silent"] @ matrix, zero, atol=1e-5, rtol=0, msg="`silent` writes something."
     )
+    for name in ("silent", "active", "mixed"):
+        assert_close(parts[name].norm(), torch.tensor(1.0), msg=f"`{name}` needs length 1.")
     # The best silent direction has the largest overlap with the difference.
     basis = torch.linalg.svd(matrix)[0][:, 4:]
     overlap = (difference @ basis).norm()
@@ -70,8 +83,10 @@ def check_mixed_direction(build):
 
 
 def check_edge_forecast(forecast):
-    slope = torch.tensor([[1.0, -2.0], [0.5, 3.0]])
-    changes = torch.tensor([[[2.0, 1.0], [-1.0, 1.0]], [[0.0, 1.0], [2.0, 0.0]]])
+    # Full width, because a solution may write 768 out. The third edge changes nothing.
+    slope, changes = torch.zeros(2, 768), torch.zeros(3, 2, 768)
+    slope[:, :2] = torch.tensor([[1.0, -2.0], [0.5, 3.0]])
+    changes[:2, :, :2] = torch.tensor([[[2.0, 1.0], [-1.0, 1.0]], [[0.0, 1.0], [2.0, 0.0]]])
     seen = []
 
     def margin(delta):
@@ -81,8 +96,13 @@ def check_edge_forecast(forecast):
     predicted = forecast(margin, changes)
     assert all(not delta.any() for delta in seen), "Evaluate `margin` only at zero change."
     assert len(seen) == 1, "One forward and one backward pass are enough for every edge."
-    expected = torch.tensor([[0.0, 2.5], [-2.0, 1.0]])
-    assert_close(predicted.detach(), expected, msg="Multiply each change by the slope at zero.")
+    assert predicted.shape == (3, 2), "Return one number per edge and prompt: [edge, prompt]."
+    expected = torch.tensor([[0.0, 2.5], [-2.0, 1.0], [0.0, 0.0]])
+    assert_close(
+        predicted.detach(),
+        expected,
+        msg="Multiply each change by the slope at zero. Differentiate the sum of the margins, not the mean.",
+    )
 
 
 def check_rank_one_edit(edit):
@@ -99,4 +119,9 @@ def check_rank_one_edit(edit):
         slope = change if second_moment is None else second_moment @ change
         spare = slope - torch.outer(key, key @ slope) / (key @ key)
         zero = torch.zeros_like(spare)
-        assert_close(spare, zero, atol=1e-4, rtol=0, msg="A smaller change writes the same value.")
+        message = (
+            "A smaller change writes the same value."
+            if second_moment is None
+            else "With `second_moment`, another change writes the same value and disturbs ordinary keys less."
+        )
+        assert_close(spare, zero, atol=1e-4, rtol=0, msg=message)
