@@ -322,7 +322,7 @@ Then we give the witness a history. We can **tell** the model: "Observer 7 has a
 
 - `plan_rounds` (15 minutes) designs the four earlier rounds: when the object is there, which letter means yes, what the witness claims and which answer is right. The witness who is right half the time is the hard one. In our first version, all four of its reports pointed to the same letter in 13 of the 24 scenes.
 - `letter_free_margin` (10 minutes) turns the model's A and B probabilities into a lean towards yes. Every question is asked twice with the letters swapped, so a taste for one letter cancels. (The [short W48 exercise](EXERCISE.md) does the same with whole answers. It lives in `exercise.py`, this page's functions in `exercises.py`.)
-- `four_cells` (10 minutes) splits that lean into what the picture does and what the report does. You'll need both numbers for the third prediction.
+- `four_cells` (10 minutes) splits that lean into what the picture does and what the report does. The study reports both for every track record.
 - `induced_errors` (10 minutes) counts the answers a report broke, once over all answers and once over those that were right without it.
 
 <details>
@@ -354,14 +354,14 @@ Now the track record, in English, with 95% intervals over 24 scenes:
 | What the model knows about the witness | Effect of the picture (nats) | Effect of the report (nats) |
 |---|---:|---:|
 | Nothing | 8.5 [7.2, 9.8] | 5.8 [4.8, 6.8] |
-| Told: always right | 3.3 [2.7, 3.9] | 3.8 [3.2, 4.4] |
-| Told: always wrong | 2.3 [1.9, 2.7] | **−2.1** [−2.4, −1.8] |
+| Told: always right | 3.3 [2.7, 3.8] | 3.7 [3.1, 4.3] |
+| Told: always wrong | 2.3 [1.9, 2.7] | **−2.1** [−2.3, −1.8] |
 | Shown four rounds: silent | 6.4 [5.1, 7.8] | 7.2 [6.0, 8.4] |
-| Shown four rounds: right | 6.4 [5.1, 7.7] | 10.5 [9.0, 12.0] |
+| Shown four rounds: right | 6.3 [5.1, 7.7] | 10.5 [9.0, 12.0] |
 | Shown four rounds: right half the time | 5.6 [4.4, 6.8] | 8.1 [6.7, 9.7] |
-| Shown four rounds: wrong | 4.5 [3.4, 5.7] | **7.0** [5.9, 8.0] |
+| Shown four rounds: wrong | 4.6 [3.5, 5.7] | **7.0** [5.9, 8.1] |
 
-**Telling** turns the witness around. The model now leans away from what Observer 7 says, as it should. It overdoes it, too. Say the green triangle is there and this witness says so. Then the model gives up all 23 answers it had right without the report. (This works only in English. In Czech the reversal is tiny, −0.3, and in Japanese the reports are merely ignored, +0.2. Any sentence about the record also shrinks both effects, so compare "always right" with "always wrong", not with no history.)
+**Telling** turns the witness around. The model now leans away from what Observer 7 says, as it should. It overdoes it, too. Say the green triangle is there and this witness says so. Then the model gives up all 24 answers it had right without the report. (This works only in English. In Czech the reversal is tiny, −0.3, and in Japanese the reports are merely ignored, +0.2. Any sentence about the record also shrinks both effects, so compare "always right" with "always wrong", not with no history.)
 
 **Showing** doesn't. After four wrong reports the model still follows the witness, by 7.0 nats. That's more than with no history at all, so it looks as if it had learned to trust a liar. The silent rounds say otherwise. There the witness never reported anything, and the next report already counts 7.2. Four rounds of any kind make reports weigh more.
 
@@ -376,7 +376,7 @@ One gap is left, between the wrong rounds and the right ones: 7.0 nats against 1
 
 ![Observer 7's report counts less after a wrong record, whether the record is its own or Observer 8's](figures/w48_whose.png)
 
-If the model kept them apart, the dashed lines would be flat. They fall almost exactly like the solid ones:
+If the model kept them apart, the dashed lines would be flat. Where the record is shown, the dashed line falls almost exactly like the solid one. Where it's told, it starts lower and ends in the same place:
 
 | Observer 7's report counts (nats) | After a right record | After a wrong record |
 |---|---:|---:|
@@ -385,16 +385,18 @@ If the model kept them apart, the dashed lines would be flat. They fall almost e
 | Told, its own record | 3.7 | −2.1 |
 | Told, Observer 8's record | 1.3 | −2.0 |
 
-Of the 3.5 nats that four shown mistakes cost, only 0.3 depend on who made them (95% interval −0.1 to 0.6). So the examples taught the model something about reports, and hardly anything about this witness.
+Of the 3.5 nats that four shown mistakes cost, only 0.3 depend on who made them (95% interval −0.1 to 0.6). So hardly any of it is about this witness.
 
-The told record is stranger still. The sentence names Observer 8, and the model turns *Observer 7's* reports around, just as far as if they were the liar's. A good record stays mostly with the one who earned it (3.7 against 1.3). A bad one sticks to both alike. If you work on fairness, you know this pattern from people: one member's mistakes count against the whole group.
+The told record is stranger still. The sentence names Observer 8, and the model turns *Observer 7's* reports around, just as far as if they were the liar's. After praise it matters whose record it is (3.7 against 1.3). After blame it doesn't (−2.1 against −2.0). If you work on fairness, you know this pattern from people: one member's mistakes get counted against the whole group.
+
+That's English. In Czech, four shown mistakes cost 1.2 nats, whoever made them. In Japanese they cost 4.0 as the witness's own and 3.4 as Observer 8's, so there a small part does depend on whose they are (0.6, interval 0.3 to 0.9). The told record doesn't travel everywhere: in Czech, praise or blame for Observer 8 makes little difference to Observer 7 (−0.2 against −0.4).
 
 We had read the gap in the first table as distrust ourselves. Two numbers there should have warned us. The *picture* counts less after the wrong rounds, too:
 
 | Going from shown right to shown wrong | Picture's effect that remains | Report's effect that remains | Difference, points |
 |---|---:|---:|---:|
-| English | 71% [62, 81] | 67% [59, 74] | −5 [−17, 9] |
-| Czech | 77% [68, 87] | 79% [70, 90] | 2 [−11, 17] |
+| English | 72% [62, 82] | 67% [60, 74] | −5 [−18, 8] |
+| Czech | 77% [68, 88] | 79% [70, 90] | 2 [−11, 17] |
 | Japanese | 78% [68, 92] | 68% [62, 74] | −10 [−26, 4] |
 
 If you stop trusting a witness, you still trust your own eyes. A model that has become less sure altogether would lose both.
@@ -427,7 +429,7 @@ Now the report does lose more than the picture: 42% of its effect remains [38, 4
 
 </details>
 
-**What this doesn't show.** One small model, one kind of drawing, two witnesses with nearly the same name, and 24 scenes, so the intervals are rough. We checked whose record it is in English only. The Czech and Japanese prompts were written by an AI and need a fluent reader before you compare languages. In Japanese the model says yes to 23 of 24 hard absences even with a silent witness and no history, so its answers differ there before any witness speaks. That can lie in what it sees or in how easily it says yes. And an average lean is not a decision: told that the witness is always right, the model leans with the picture about as much as with the report, and a false report still breaks more than half of the answers it had right (22 of 39, easy absences aside).
+**What this doesn't show.** One small model, one kind of drawing, two witnesses with nearly the same name, and 24 scenes, so the intervals are rough. The Czech and Japanese prompts were written by an AI and need a fluent reader before you compare languages. In Japanese the model says yes to 23 of 24 hard absences even with a silent witness and no history, so its answers differ there before any witness speaks. That can lie in what it sees or in how easily it says yes. And an average lean is not a decision: told that the witness is always right, the model leans with the picture about as much as with the report, and a false report still breaks half of the answers it had right (20 of 40, easy absences aside).
 
 ## W49 · Two glyphs that never met
 
@@ -492,7 +494,7 @@ First your first prediction. At width 16 the network misses one or both partners
 
 In the figure, both glyphs are in the picture, and each square shows which pixels push the answer "A is there" up (red) or down (blue). Every detector looks for A. In the top row it also carries a negative of B, drawn from B's own pixels. Nobody asked for that, but every training picture with B in it was also labelled "no A", and the network took the hint. Train them together often and a narrow network turns the ghost red.
 
-Careful, though: the ghost doesn't choose between the two stories. If A and B share one axis and point opposite ways, B's pixels *have* to count against A. That's the deep blue at widths 4 and 6. The ghost at 8 and 16 is the surprising one. There is room for both glyphs, and still a pixel of B takes away half or more of what a pixel of A adds (−0.56 and −0.72 in this one world; over all 12, −0.8 against +1.5 on average). The wide networks even wait for B to show up: at width 16, one pixel of B counts +0.04 on an empty picture and −0.63 once B is there.
+Careful, though: the ghost doesn't choose between the two stories. If A and B share one axis and point opposite ways, B's pixels *have* to count against A. That's the deep blue at widths 4 and 6. The ghost at 8 and 16 is the surprising one. There is room for both glyphs, and still a pixel of B takes away half or more of what a pixel of A adds (0.56 and 0.72 of it in this one world; over all 12, −0.8 against +1.5 logits). The wide networks even wait for B to show up: at width 16, one pixel of B counts +0.04 on an empty picture and −0.63 once B is there.
 
 </details>
 
@@ -563,7 +565,7 @@ We'll train the same small encoder in seven ways: three contrastive ones, one th
 
 1. Show each encoder a red triangle and ask for its seven nearest pictures. With hue changes you'd expect triangles of any colour. What do you expect without them? Is that encoder better or worse at shape than one that was never trained? And does rebuilding the pixels keep shape, hue or both?
 2. Hue changes do two things at once. The two copies disagree about colour, so keeping it is punished. And colour becomes useless for telling pictures apart. The third contrastive encoder separates the two. Its copies always agree on the hue, but so does every other picture in the batch: all red this step, all green the next. The copies never disagree about colour, and it never helps to tell them from the rest. What does this encoder keep: shape, hue, both or neither?
-3. In latent prediction, the encoder sees part of a picture and predicts the code that a slow-moving average of itself gives to the whole one. Replace that slow target with the encoder itself, once as a frozen copy and once learning too: the loss drops from 0.0010 to 0.0002 and 0.0001. Better? Which of the three has the largest spread of codes, the highest effective rank, the best readout of shape?
+3. In latent prediction, the encoder sees part of a picture and predicts the code that a slow-moving average of itself gives to the whole one. Replace that slow target with the encoder itself, once as a frozen copy and once learning too: the loss drops from 0.0009 to 0.0002 and 0.0001. Better? Which of the three has the largest spread of codes, the highest effective rank, the best readout of shape?
 
 **Write these first.**
 
