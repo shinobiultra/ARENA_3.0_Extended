@@ -597,11 +597,10 @@ if MAIN:
     pairs = [(SLOW, FAST), (0.025, 0.06)]
     cols = {speed: utils.token_columns(rolling(speed))[4:] for pair in pairs for speed in pair}
     test_past = {speed: film([rolling(speed)] * 16, [utils.WIDE_BAR] * 16, scenes[held_out], frames=8).to(device) for speed in cols}
-    someone_else = t.randperm(len(past), generator=t.Generator().manual_seed(0))
     conditions = {
         "what will be seen": (past, futures_to_learn["what will be seen"]),
         "what is there": (past, futures_to_learn["what is there"]),
-        "shuffled pasts": (past[someone_else], futures_to_learn["what is there"]),
+        "shuffled pasts": (past.roll(1, 0), futures_to_learn["what is there"]),
     }
     visible_idx, masked_idx = t.arange(256, device=device).chunk(2)
     for condition, (inputs, targets) in conditions.items():

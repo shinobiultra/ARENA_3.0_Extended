@@ -8,7 +8,9 @@ from __future__ import annotations
 import importlib
 import inspect
 import textwrap
+from pathlib import Path
 
+import numpy as np
 import pytest
 import torch as t
 
@@ -226,3 +228,32 @@ def test_the_time_shuffled_control_exposes_a_map_that_never_moves(sol):
     for maps, low, high in [(right[:, 4:] * t.exp(-((cols - 11) ** 2) / 2), -1e-6, 1e-6), (moves[1][:, 4:], 0.045, 0.055)]:
         best = t.stack([sol.scan_speeds(maps, c / 2, 16 * speeds, steps) for c in range(31)]).amax(0).argmax(1)
         assert low <= speeds[best].item() <= high
+
+
+def test_part_4_changes_nothing_but_the_hidden_future(sol, monkeypatch):
+    """Both answer sheets of Part 4 share every pixel up to the cutoff, and no training clip shows the ball after it (2026-12-26 review)."""
+    source = Path(sol.__file__).read_text()
+    space = {"rng": np.random.default_rng(1), "utils": sol.utils, "t": t}
+    for name in ("train_scenes", "train_bars", "train_paths"):  # the lesson's own lines
+        exec(next(line for line in source.splitlines() if line.strip().startswith(f"{name} = ")).strip(), space)
+    scenes, bars, paths = space["train_scenes"], space["train_bars"], space["train_paths"]
+    left_edge = t.stack([path[8:] - bar[0] for path, bar in zip(paths, bars)]) - sol.utils.RADIUS
+    assert len(paths) == 1024 and left_edge.min() >= -1e-6, "from frame 8 on the whole ball has to be behind the bar"
+
+    seen = []
+
+    def record(encoder, clips, *args, **kwargs):
+        seen.append(clips.cpu())
+        return t.zeros(len(clips), clips.shape[1] // 2, 16, 16, 4)
+
+    monkeypatch.setattr(sol, "extract_video_features", record)
+    monkeypatch.setattr(sol, "vjepa2", None, raising=False)
+    monkeypatch.setattr(sol, "device", t.device("cpu"))
+    pick = slice(0, 4)
+    for reveal, frames in [(False, 16), (True, 16), (False, 8)]:
+        sol.film(paths[pick], bars[pick], scenes[pick], reveal=reveal, frames=frames)
+    hidden, revealed, past = seen
+    assert t.equal(hidden[:, :8], revealed[:, :8]) and t.equal(hidden[:, :8], past)
+    empty = t.stack([sol.utils.draw_clip(t.full((8,), 5.0), scene, 256, bar) for scene, bar in zip(scenes[pick], bars[pick])])
+    assert t.equal(hidden[:, 8:], empty), "a hidden ball must not leave a pixel"
+    assert not t.equal(revealed[:, 8:], empty)

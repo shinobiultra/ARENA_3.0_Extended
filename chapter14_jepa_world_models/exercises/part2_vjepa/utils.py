@@ -155,45 +155,6 @@ def expand_tube_mask(mask_hw: Tensor, frames: int) -> Tensor:
     return mask_hw[None].expand(frames, -1, -1).reshape(-1)
 
 
-def future_mask(grid: tuple[int, int, int], future_slices: int = 2) -> Tensor:
-    """Mask every token of the last `future_slices` time slices: a mask the model never trained on."""
-    mask = t.zeros(*grid, dtype=t.bool)
-    mask[grid[0] - future_slices :] = True
-    return mask.reshape(-1)
-
-
-def patchify_video(videos: Tensor, tubelet: tuple[int, int, int] = (2, 4, 4)) -> Tensor:
-    """Cut [n, frames, 3, H, W] videos into tubelets and flatten each: [n, tokens, a*b*c*3], in the same order as the tokens."""
-    n, frames, channels, height, width = videos.shape
-    a, b, c = tubelet
-    x = videos.reshape(n, frames // a, a, channels, height // b, b, width // c, c).permute(0, 1, 4, 6, 2, 5, 7, 3)
-    return x.reshape(n, (frames // a) * (height // b) * (width // c), a * b * c * channels)
-
-
-def pool_cells(tokens: Tensor, cells: tuple[int, int, int] = (2, 4, 4)) -> Tensor:
-    """Average a token grid [n, T', H', W', d] into `cells` (time, height, width) blocks and flatten: [n, cells*d]."""
-    return F.adaptive_avg_pool3d(tokens.permute(0, 4, 1, 2, 3).float(), cells).flatten(1)
-
-
-def pool_pixels(videos: Tensor, cells: tuple[int, int, int] = (2, 4, 4)) -> Tensor:
-    """The same pooling applied to raw pixels [n, frames, 3, H, W]: [n, cells*3]."""
-    return F.adaptive_avg_pool3d(videos.permute(0, 2, 1, 3, 4).float(), cells).flatten(1)
-
-
-def ridge_predict(train_x: Tensor, train_y: Tensor, test_x: Tensor, ridge: float) -> Tensor:
-    """Ridge regression in its dual form (cheap when there are more features than clips); features are standardised on the training rows."""
-    mean, std = train_x.mean(0), train_x.std(0) + 1e-6
-    a, b = (train_x - mean) / std, (test_x - mean) / std
-    y_mean = train_y.mean(0)
-    alpha = t.linalg.solve(a @ a.T + ridge * a.shape[1] * t.eye(len(a), dtype=a.dtype), train_y - y_mean)
-    return b @ (a.T @ alpha) + y_mean
-
-
-def r2_score(pred: Tensor, target: Tensor) -> float:
-    """1 - squared error / variance around the mean, summed over the output columns."""
-    return float(1 - ((pred - target) ** 2).sum() / ((target - target.mean(0)) ** 2).sum())
-
-
 def load_vjepa2(device: str | t.device):
     """The released V-JEPA 2 ViT-L (256 px, 64-frame clips), fp16, at a pinned revision."""
     from transformers import VJEPA2Model
@@ -243,12 +204,6 @@ def render_digits(digits: Tensor, pos: Tensor, size: int = 64) -> Tensor:
             x, y = centres[i, f]
             video[i, f, y - half : y + half, x - half : x + half] = digits[i]
     return video[:, :, None].expand(-1, -1, 3, -1, -1).contiguous()
-
-
-def resize_clips(clips: Tensor, size: int) -> Tensor:
-    """Bilinearly resize [n, frames, 3, H, W] clips to `size` x `size`."""
-    n, frames = clips.shape[:2]
-    return F.interpolate(clips.flatten(0, 1), size=(size, size), mode="bilinear", align_corners=False).reshape(n, frames, 3, size, size)
 
 
 def plot_clip_strip(videos: Tensor, labels: list[str], frames: tuple[int, ...] = (0, 3, 6, 9, 12, 15), title: str = ""):
