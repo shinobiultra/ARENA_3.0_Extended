@@ -181,7 +181,7 @@ The obvious dictionary is the embedding matrix, with one row per word piece. We 
 <details>
 <summary>How did you do?</summary>
 
-Compare with [the key](figures/w47_key.txt). Guessing gets 4 of 8, and 6 or more happen by luck one time in seven. Some pairs are hard because the other list comes from the same photo, so it fits the photo too. The study makes the same comparison: not "do the words fit the photo?" but "do they fit this patch better than another one?"
+1 A, 2 B, 3 B, 4 B, 5 A, 6 A, 7 A, 8 A. ([The key](figures/w47_key.txt) also says what each photo shows.) Guessing gets 4 of 8, and 6 or more happen by luck one time in seven. Some pairs are hard because the other list comes from the same photo, so it fits the photo too. The study makes the same comparison: not "do the words fit the photo?" but "do they fit this patch better than another one?"
 
 </details>
 

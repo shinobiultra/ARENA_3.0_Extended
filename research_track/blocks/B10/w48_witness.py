@@ -492,22 +492,22 @@ def draw(worlds: list[World], effects: dict, reports: dict, names: dict[str, str
     ax.set_title(f"What moves the answer? ({names[first]})\nBelow the line, the model leans away from what the witness said", fontsize=11)
     save(fig, "w48_witness")
 
-    # Both effects at once. If only the witness lost credit, the arrow would point straight down.
-    fig, axes = plt.subplots(1, len(names), figsize=(4.3 * len(names), 4.6), squeeze=False, layout="constrained")
-    for ax, (code, name) in zip(axes[0], names.items(), strict=True):
-        at = {record: (effects[code, record]["image"].mean(), effects[code, record]["witness"].mean()) for record in RECORDS}
-        far = 1.2 * max(max(point) for point in at.values())
-        for how, colour in (("shown", COLORS["main"]), ("told", COLORS["changed"])):
-            right, wrong = at[f"{how} right"], at[f"{how} wrong"]
-            ax.plot((0, right[0]), (0, right[1]), color=colour, lw=1, ls=":")
-            ax.annotate("", wrong, right, arrowprops={"arrowstyle": "-|>", "color": colour, "lw": 2.5, "shrinkA": 0, "shrinkB": 0})
-            for point, word, side in ((right, f"{how}: right", 6), (wrong, f"{how}: wrong", -13)):
-                ax.annotate(word, point, (7, side), textcoords="offset points", fontsize=9, color=colour)
+    # If the model kept the two observers apart, someone else's record would change nothing: a flat dashed line.
+    fig, axes = plt.subplots(1, 2, figsize=(9, 4.2), sharey=True, layout="constrained")
+    for ax, how in zip(axes, ("told", "shown"), strict=True):
+        for whose, label, style in (("", "Observer 7's own", "-"), (", other", "Observer 8's", "--")):
+            colour = COLORS["changed"] if whose else COLORS["main"]
+            both = [effects[first, f"{how} {history}{whose}"]["witness"] for history in ("right", "wrong")]
+            mean, low, high = np.array([paired_interval(values) for values in both]).T
+            x = np.arange(2) + (0.04 if whose else -0.04)
+            ax.errorbar(x, mean, (mean - low, high - mean), color=colour, marker="o", ls=style, lw=2, capsize=3, label=label)
         ax.axhline(0, color="black", lw=0.8)
-        ax.set(xlim=(0, far), ylim=(-0.27 * far, far), title=name, xlabel="effect of the picture (nats)")
-    axes[0, 0].set_ylabel("effect of the report (nats)")
-    fig.suptitle("From a witness who was right to one who was wrong. Along the dotted line, both effects shrink alike", fontsize=11)
-    save(fig, "w48_arrows")
+        ax.set(xticks=(0, 1), xlim=(-0.35, 1.35), xticklabels=("always right", "always wrong"))
+        ax.set_title("the record is told" if how == "told" else "the record is shown in earlier rounds", fontsize=11)
+    axes[0].set_ylabel("effect of Observer 7's report (nats)")
+    axes[0].legend(title="whose record?", fontsize=9)
+    fig.suptitle(f"Does Observer 8's record change how much Observer 7 counts? ({names[first]})", fontsize=12)
+    save(fig, "w48_whose")
 
     fig, axes = plt.subplots(1, len(names), figsize=(4.3 * len(names), 4), sharey=True, squeeze=False, layout="constrained")
     for ax, (code, name) in zip(axes[0], names.items(), strict=True):
