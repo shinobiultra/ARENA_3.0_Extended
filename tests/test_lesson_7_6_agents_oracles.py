@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import ast
 import importlib.util
+import itertools
 import json
 import sys
 from pathlib import Path
@@ -441,7 +442,27 @@ def error_reading_cell_0(predictions, fired, calls, test_predictions, test_fired
     return float((((lesson["hypothesis_weights"](predictions, {c: fired[c] for c in [0, *calls]}, sigma) @ test_predictions) - test_fired) ** 2).mean())
 
 
+def blind_but_told(probe, test):
+    """The leak that the exercise removes: the test grid says which of its words and contexts come from excerpts."""
+    return lesson["edit_predictions"](len(test.contexts), len(test.words), test.n_excerpt_contexts, test.n_excerpt_words)
+
+
+def blind_with_the_unrelated_ones(probe, test):
+    """Wrong: " table" is in the probe grid, but it isn't an excerpt word."""
+    whole = SimpleNamespace(contexts=probe.contexts, words=probe.words, n_excerpt_contexts=len(probe.contexts), n_excerpt_words=len(probe.words))
+    return lesson["blind_predictions"](whole, test)
+
+
+def blind_word_by_word(probe, test):
+    """Wrong: the cells are numbered column by column."""
+    shape = (9, len(test.contexts), len(test.words))
+    return lesson["blind_predictions"](probe, test).reshape(shape).swapaxes(1, 2).reshape(9, -1)
+
+
 WRONG = [
+    ("blind_predictions", blind_but_told),
+    ("blind_predictions", blind_with_the_unrelated_ones),
+    ("blind_predictions", blind_word_by_word),
     ("one_edit_views", views_from_the_diagonal),
     ("edit_predictions", edits_with_one_unrelated_word),
     ("edit_predictions", edits_with_one_unrelated_context),
@@ -543,12 +564,33 @@ def test_equivalent_solutions_run_the_same_experiments(variance, monkeypatch):
     lesson_tests.test_choose_probe(lesson["choose_probe"])
     assert [lesson["run_controller"](table, lambda p, h=h: table[h, p], {red_circle: 1.0}, 6)["order"] for h in range(9)] == expected
 
-    red_star = lesson["PROBES"].index(("red", "star"))  # Q1
-    assert len(lesson["run_controller"](table, lambda p: table[8, p], {red_star: 1.0}, 6)["order"]) == 2
-    first_map = lesson["probe_disagreement"](table, lesson["hypothesis_weights"](table, {red_circle: 1.0}, 0.1))  # Q2
-    first_map[red_circle] = -1
-    batch = np.argsort(-first_map.round(9), kind="stable")[:4]
-    assert [" ".join(lesson["PROBES"][p]) for p in batch] == ["orange octagon", "red octagon", "red square", "red triangle"]
+
+def numbers_of_experiments(table, unit, observed, better=1e-9):
+    """How many experiments a controller needs to identify `unit`, over every way of breaking its ties."""
+    weights = lesson["hypothesis_weights"](table, observed, 0.1)
+    if weights.max() > 0.99:
+        return {0}
+    scores = lesson["probe_disagreement"](table, weights)
+    scores[list(observed)] = -1
+    best = np.flatnonzero(scores >= scores.max() - better)
+    return {1 + n for p in best for n in numbers_of_experiments(table, unit, {**observed, int(p): table[unit, p]})}
+
+
+def test_quiz_keys_do_not_depend_on_ties():
+    table, probes = planted(), lesson["PROBES"]
+    red_star = probes.index(("red", "star"))
+    assert numbers_of_experiments(table, 5, {red_star: 1.0}) == {2}, "Q1: `warm thing` takes 2 experiments however ties are broken"
+
+    def works(batch):
+        return len({tuple(row) for row in table[:, batch]}) == 9
+
+    others = [p for p in range(25) if p != lesson["RED_CIRCLE"]]
+    assert not any(works(batch) for size in (1, 2, 3) for batch in itertools.combinations(others, size)), "Q2: three objects are never enough"
+    good = [batch for batch in itertools.combinations(others, 4) if works(batch)]
+    assert len(good) == 9 and not any(probes.index(("orange", "octagon")) in batch for batch in good)
+    first_map = lesson["probe_disagreement"](table, lesson["hypothesis_weights"](table, {lesson["RED_CIRCLE"]: 1.0}, 0.1))
+    assert int(first_map.argmax()) == probes.index(("orange", "octagon")), "the best single experiment is in none of the good batches"
+
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -584,6 +626,45 @@ def test_grid_tool_reads_the_right_cell_and_refuses_the_rest():
     for context, word in (("C", "1"), ("A", "4"), ("A", "0"), ("AB", "1"), ("", "1"), ("A", "1.0")):
         with pytest.raises(ValueError):
             tool({"tool": "activation", "context": context, "word": word})
+
+
+def test_another_menu_order_changes_the_letters_and_not_the_cells():
+    acts = np.arange(8.0).reshape(4, 2)
+    grid = utils.Grid(["first", "second", "third", "unrelated"], ["w", "v"], [], [], acts, 3, 1, [0])
+    order = utils.unrelated_context_first(grid)
+    assert order == [0, 3, 1, 2]
+    brief, tool = utils.menu(grid, order)
+    assert brief.index("'first'") < brief.index("'unrelated'") < brief.index("'second'") < brief.index("'third'")
+    call = lambda context, word: tool({"tool": "activation", "context": context, "word": word})  # noqa: E731
+    for row, letter in zip(order, "ABCD"):
+        for column in range(2):
+            out = call(letter, str(column + 1))
+            assert out["cell"] == row * 2 + column and out["activation"] == acts[row, column]
+    plain, _ = utils.menu(grid)
+    assert plain == utils.grid_brief(grid), "without an order, the menu is the one the first agent read"
+    for bad in ([1, 0, 2, 3], [0, 1, 2], [0, 1, 1, 2]):
+        with pytest.raises(ValueError):
+            utils.menu(grid, bad)
+
+
+def test_the_second_repair_moves_the_agent_on():
+    grid = utils.Grid(["a", "b", "c"], ["w", "v", "u"], [], [], np.arange(9.0).reshape(3, 3), 2, 2, [0, 4])
+    tool = lesson["spread_tool"](utils.grid_tool(grid, grid.acts), 3, 3)
+    call = lambda context, word: tool({"tool": "activation", "context": context, "word": word})["cell"]  # noqa: E731
+
+    def refusal(context, word):
+        with pytest.raises(ValueError) as error:
+            call(context, word)
+        return str(error.value)
+
+    assert call("C", "1") == 6 and call("C", "2") == 7
+    assert refusal("C", "3").endswith("not tried yet: A, B"), "two experiments in C are enough: name the contexts without any"
+    assert "already" in refusal("A", "1"), "the first repair still works"
+    assert call("b", "1") == 3
+    assert refusal("c", "3").endswith("not tried yet: A")
+    assert "there is no context" in refusal("HE WROTE", "1"), "a call that names no context is refused by the tool, not by a KeyError"
+    assert call("A", "2") == 1 and call("A", "3") == 2
+    assert refusal("A", "2").endswith("still allowed: B"), "every context has been tried: name those with fewer than two experiments"
 
 
 def small_grid(token_ids, acts):

@@ -8,7 +8,7 @@ written in the notebook.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 import pandas as pd
@@ -285,6 +285,28 @@ def grid_brief(grid: Grid) -> str:
         "Is it the word that matters, the context, or both together?\n"
         'Tool: {"tool": "activation", "context": "<letter>", "word": "<number>"} returns the activation on that word after that context.'
     )
+
+
+def unrelated_context_first(grid: Grid) -> list[int]:
+    """An order for the menu: the strongest excerpt's context (the agent starts there), the unrelated one, then the others."""
+    unrelated = list(range(grid.n_excerpt_contexts, len(grid.contexts)))
+    return [0, *unrelated, *range(1, grid.n_excerpt_contexts)]
+
+
+def menu(grid: Grid, order: list[int] | None = None):
+    """The brief and the tool for one grid, with its contexts listed in `order`. Only the letters change: the `cell` that
+    the tool returns is still counted in the grid's own order."""
+    order = list(range(len(grid.contexts))) if order is None else order
+    if sorted(order) != list(range(len(grid.contexts))) or order[0] != 0:
+        raise ValueError("`order` lists every context once and starts with context 0, whose result the agent is given")
+    shown = replace(grid, contexts=[grid.contexts[row] for row in order], acts=grid.acts[order])
+    tool, n_words = grid_tool(shown, shown.acts), grid.acts.shape[1]
+
+    def run(action: dict) -> dict:
+        row = tool(action)
+        return {**row, "cell": order[row["cell"] // n_words] * n_words + row["cell"] % n_words}
+
+    return grid_brief(shown), run
 
 
 def text_brief(model, tokens: t.Tensor, acts: t.Tensor, k: int = 5) -> str:

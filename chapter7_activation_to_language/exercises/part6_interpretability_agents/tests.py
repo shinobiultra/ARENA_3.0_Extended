@@ -229,6 +229,30 @@ def test_edit_predictions(edit_predictions):
     print("All tests in `test_edit_predictions` passed!")
 
 
+def test_blind_predictions(blind_predictions):
+    probe = SimpleNamespace(contexts=["c0", "c1", "He wrote"], words=["w0", "w1", " table"], n_excerpt_contexts=2, n_excerpt_words=2)
+    # The test grid says that w9 and c7 come from excerpts. The reader hasn't seen them, so it can't know.
+    test = SimpleNamespace(contexts=["c7", "c1", "c0", "He wrote"], words=["w0", " table", "w9", "w1", " river"], n_excerpt_contexts=3, n_excerpt_words=4)
+    got = np.asarray(blind_predictions(probe, test), dtype=float)
+    assert got.shape == (9, 20), "nine explanations, one column per cell of the test grid"
+    w0, w0_w1, every, none = "10000", "10010", "11111", "00000"  # by hand; one string per test context, in the order c7, c1, c0, "He wrote"
+    expected = {
+        "this word, this context": (none, none, w0, none),
+        "this word, excerpt contexts": (none, w0, w0, none),
+        "this word, any context": (w0, w0, w0, w0),
+        "excerpt words, this context": (none, none, w0_w1, none),
+        "excerpt words, excerpt contexts": (none, w0_w1, w0_w1, none),
+        "excerpt words, any context": (w0_w1, w0_w1, w0_w1, w0_w1),
+        "any word, this context": (none, none, every, none),
+        "any word, excerpt contexts": (none, every, every, none),
+        "any word, any context": (every, every, every, every),
+    }
+    for row, (name, rows) in zip(got, expected.items()):
+        want = [int(x) for x in "".join(rows)]
+        np.testing.assert_array_equal(row, want, err_msg=f"{name}: only words and contexts of the *probe* grid's excerpts count as excerpt words and contexts")
+    print("All tests in `test_blind_predictions` passed!")
+
+
 def test_repair_tool(repair_tool):
     ran = []
 
