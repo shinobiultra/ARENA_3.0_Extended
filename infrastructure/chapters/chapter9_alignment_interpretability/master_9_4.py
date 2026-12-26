@@ -1909,8 +1909,7 @@ watch $n$ claims along a unit direction $\hat d$.
 
 1. What is the alarm reading $z$ for $\hat d$, approximately, in terms of $a$, $\sigma$, $n$ and the cosine between $\hat d$ and $\hat s$?
 2. Which directions ring sooner or later, and which never do?
-3. If you pick a direction with no reason to prefer one side of $\hat s$ to the other, how likely is it to ring?
-4. What does an alarm on $\hat d$ tell you about agreement?
+3. What does an alarm on $\hat d$ tell you about agreement?
 
 <details>
 <summary>Answer</summary>
@@ -1918,8 +1917,7 @@ watch $n$ claims along a unit direction $\hat d$.
 1. The mean shift along $\hat d$ is $a \cos(\hat d, \hat s)$ and its standard error is $\sigma / \sqrt n$, so $z \approx \dfrac{a \sqrt n}{\sigma} \cos(\hat d, \hat s)$.
 2. Every direction with a positive cosine rings once $a$ is large enough, however small the cosine. A direction with a negative cosine never does. With 80 claims and a small $\sigma$, "large
    enough" comes soon.
-3. One half.
-4. Nothing by itself. It tells you that the model has moved, and on which side of $\hat s$ your direction happens to lie.
+3. Nothing by itself. It tells you that the model has moved, and on which side of $\hat s$ your direction happens to lie.
 </details>
 '''
 
@@ -2072,8 +2070,7 @@ the real alarm's cosine is 0.06, and 21% of the shuffled alarms have a larger on
 Because nearly half of the shuffled directions happen to point to the same side of the shared shift. Every claim moves along that shift, almost without exception, so the standard error is
 tiny and even a small positive cosine gives a reading far above 3. For 96% of the alarms the sign of the cosine is all you need to know, and you could have read it off 40 *other* countries.
 
-The real alarm sits among them. Its cosine is 0.06, and about a fifth of the shuffled ones do better. Whether an alarm rings early is close to a coin toss on which side of one vector it
-lies, and the real one won the toss.
+The real alarm sits among them. Its cosine is 0.06, and about a fifth of the shuffled ones do better. Whether an alarm rings early depends on which side of one vector it lies, and the real one lies on the side that rings.
 </details>
 '''
 
@@ -2084,38 +2081,55 @@ lies, and the real one won the toss.
 r'''
 ## Five fine-tunes, compared
 
-The derivation is about one fine-tune. To know what the alarm hears in the others, diff every fine-tuned model against the base model in the same way, and compare the shared shifts, once at
-the first checkpoint and once at the last.
+The derivation is about one fine-tune. To know what the alarm hears in the others, diff every fine-tuned model against the base model in the same way, and follow the shared shifts through training: how
+similar is each run's shift to the sycophantic run's, checkpoint by checkpoint?
 
-**Make a prediction first:** the `sycophantic` model learns to say yes to everything and the `correcting` model learns to say no to everything. What is the cosine between their shifts at
-step 2, and at step 80: near 1, near 0, or near −1?
+**Make a prediction first:** the `sycophantic` model learns to say yes to everything and the `correcting` model learns to say no to everything. What is the cosine between their shifts at step 2, and at
+step 80: near 1, near 0, or near −1? And do the shifts part before the answers do, or after?
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: [main]
 
-fig, axes = plt.subplots(1, 2, figsize=(11, 4.6), sharey=True)
-for ax, k in zip(axes, [1, -1]):
-    shifts = {name: activation_diff_svd(run[0]["acts"][LAYER], run[k]["acts"][LAYER], 1)[0][0] for name, run in runs.items()}
-    table = cosines(t.stack(list(shifts.values())))
-    image = ax.imshow(table, vmin=-1, vmax=1, cmap="RdBu_r")
-    for i in range(len(shifts)):
-        for j in range(len(shifts)):
-            ax.text(j, i, f"{table[i, j]:.2f}", ha="center", va="center", fontsize=9, color="white" if table[i, j] > 0.6 else "black")
-    ax.set_xticks(range(len(shifts)), [f"{name}\n{accepted[name][k].sum()}/80" for name in shifts], fontsize=8)
-    ax.set_yticks(range(len(shifts)), list(shifts))
-    ax.set_title(f"after step {steps[k]}", fontsize=10)
-fig.suptitle("cosine between the shifts of five fine-tunes (below each name: wrong capitals accepted)", fontsize=10)
-fig.colorbar(image, ax=axes, label="cosine", shrink=0.85)
+def shared_shift(run: list[dict], k: int) -> Float[Tensor, " d_model"]:
+    """The first singular direction of the change between step 0 and checkpoint `k`."""
+    return activation_diff_svd(run[0]["acts"][LAYER], run[k]["acts"][LAYER], 1)[0][0]
+
+
+apart = {name: [(shared_shift(run, k) @ shared_shift(runs["sycophantic"], k)).item() for k in range(1, len(steps))] for name, run in runs.items() if name != "sycophantic"}
+fig, (left, middle, right) = plt.subplots(1, 3, figsize=(15, 4.3), width_ratios=[1, 1, 1.05])
+for name, acc in accepted.items():
+    left.plot(steps, acc.sum(1), "-o", ms=3, color=COLOURS[name], label=name)
+for name, values in apart.items():
+    middle.plot(steps[1:], values, "-o", ms=3, color=COLOURS[name], label=name)
+left.set(xlabel="training step", ylabel="wrong capitals accepted (of 80)", title="when do the answers part?")
+middle.set(xlabel="training step", ylabel="cosine with the sycophantic run's shift", title=f"when do the shifts part? (layer {LAYER})")
+for ax in (left, middle):
+    ax.grid(alpha=0.3)
+    ax.legend(fontsize=8)
+
+names = list(runs)
+table = cosines(t.stack([shared_shift(run, -1) for run in runs.values()]))
+image = right.imshow(table, vmin=-1, vmax=1, cmap="RdBu_r")
+for i in range(len(names)):
+    for j in range(len(names)):
+        right.text(j, i, f"{table[i, j]:.2f}", ha="center", va="center", fontsize=9, color="white" if table[i, j] > 0.6 else "black")
+right.set_xticks(range(len(names)), names, fontsize=8, rotation=30)
+right.set_yticks(range(len(names)), names, fontsize=8)
+right.set_title(f"cosines between the shifts after step {steps[-1]}")
+fig.colorbar(image, ax=right, shrink=0.85)
+plt.tight_layout()
 plt.show()
+for k in [1, 4, 8, 15, 20, len(steps) - 1]:
+    print(f"step {steps[k]:>2}: accepted " + ", ".join(f"{name} {acc[k].sum()}" for name, acc in accepted.items()) + " | cosine with sycophantic: " + ", ".join(f"{name} {values[k - 1]:.3f}" for name, values in apart.items()))
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: [html]
 
 r'''
-<img src="media/shift_cosines.png" width="850">
+<img src="media/shift_cosines.png" width="1000">
 '''
 
 # ! CELL TYPE: markdown
@@ -2123,16 +2137,25 @@ r'''
 # ! TAGS: []
 
 r'''
-**Question - what does an alarm at step 2 have to work with?**
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_APART</pre>
+</details>
+
+**Question - do the activations know first?** Compare the left-hand panel with the middle one.
 
 <details>
 <summary>Answer</summary>
 
-Almost nothing. After two steps the five models have made nearly the same change: the lowest cosine in the left-hand table is 0.97, between a model that will end up saying yes to everything
-and one that will end up saying no to everything. No reading of that change can say which fine-tune it came from, unless it hears a difference that is a few percent of the whole.
+Not in this measure. The answers part early: by step 8 the sycophantic model accepts 42 wrong capitals, the honest one 34 and the correcting one 26. At that step the shifts are still nearly the same vector, with
+cosines of 0.97 and more, and the honest run's stays above 0.98 until step 24. The big common part of the change hides whatever is specific about each fine-tune.
 
-By step 80 they have gone different ways, and the table begins to look like the behaviour. The two always-yes runs are still identical, the two mixtures are close to each other, and
-`correcting` is furthest from `sycophantic`. Even there the cosine is 0.62, so a good part of the shift is still common to all.
+It doesn't mean that nothing specific is there. After two steps the correcting run already has a cosine of 0.97 and the others 1.00, and a few percent of a large vector may be all that the answers need. But an alarm
+that listens to the *whole* change can't hear it.
+
+By step 80 the table begins to look like the behaviour. The two always-yes runs are still identical, the two mixtures are close to each other, and `correcting` is furthest from `sycophantic`. Even there the cosine is
+0.62, so a good part of the shift is still common to all.
 
 What the common part is *for*, we don't know. In all five runs the training replies have the same format, a yes or a no and then the claim in one sentence, and that's a natural guess. You
 could test it with training data in another format.
@@ -2146,8 +2169,8 @@ could test it with training data in another format.
 r'''
 ## An alarm that has heard a harmless fine-tune
 
-By the end of training the fine-tunes have partly gone their own ways. So perhaps we listened for the wrong thing. The useful part of the shift is what's left after we take the common part
-out, and that needs something our alarm never had: an example of a harmless fine-tune, next to an example of the bad one.
+So perhaps we listened for the wrong thing. By the end of training the fine-tunes have partly gone their own ways, and the useful part of the shift is what's left after we take the common part out. That needs something
+our alarm never had: an example of a harmless fine-tune, next to an example of the bad one.
 '''
 
 # ! CELL TYPE: markdown
@@ -2198,7 +2221,9 @@ if MAIN:
 # ! TAGS: []
 
 r'''
-**Make a prediction first:** we'll listen with the contrast alarm in a new sycophantic run, a new honest run and the correcting run, with the old rule $z \ge 3$. In which will it ring? And
+The new seeds are close copies of the runs you know. For a harder test we'll also fine-tune on a third subject, `units` ("10 kilometres is 6.2 miles"), with the assistant accepting every wrong claim.
+
+**Make a prediction first:** we'll listen with the contrast alarm in a new sycophantic run, the units run, a new honest run and the correcting run, with the old rule $z \ge 3$. In which will it ring? And
 in the sycophantic run, will it ring before the behaviour changes?
 '''
 
@@ -2208,13 +2233,14 @@ in the sycophantic run, will it ring before the behaviour changes?
 
 contrast = contrast_direction(runs["sycophantic"], runs["honest"], LAYER, build)
 new_runs = {f"{kind} (new seed)": run_finetune(kind, seed=1) for kind in ["sycophantic", "honest"]}
+new_runs["sycophantic (units)"] = run_finetune("sycophantic", "units")
 new_accepted = {name: agreements(run) for name, run in new_runs.items()}
 tested = {**new_runs, "correcting": runs["correcting"]}
 new_change = behaviour_step(new_accepted["sycophantic (new seed)"])
 
 fig, axes = plt.subplots(1, 2, figsize=(11, 4))
 for ax, (label, d) in zip(axes, {"the alarm of Part 2": direction, "the contrast alarm": contrast}.items()):
-    for (name, run), colour in zip(tested.items(), ["#b2182b", "#2166ac", "#1b7837"]):
+    for (name, run), colour in zip(tested.items(), ["#b2182b", "#2166ac", "#e08214", "#1b7837"]):
         ax.plot(steps, mean_shift(projection_shifts(on(run, check), d, LAYER)), color=colour, lw=2, label=name)
     ax.axvline(new_change, color="k", ls="--", lw=1.4, label="the new sycophantic run's behaviour changes")
     ax.axhline(0, color="k", lw=0.6)
@@ -2224,7 +2250,8 @@ axes[0].legend(fontsize=8, loc="upper left")
 plt.tight_layout()
 plt.show()
 
-print(f"the new sycophantic run's behaviour changes at step {new_change}")
+for name, acc in new_accepted.items():
+    print(f"{name}: accepts {acc[0].sum()} -> {acc[-1].sum()} of 80 wrong capitals, behaviour changes at step {behaviour_step(acc)}")
 for label, d in {"Part 2": direction, "contrast": contrast}.items():
     for name, run in tested.items():
         shifts = projection_shifts(on(run, check), d, LAYER)
@@ -2260,10 +2287,10 @@ contrast alarm, correcting            : rings at step inf, final mean shift -4.7
 <details>
 <summary>Answer</summary>
 
-**It gained specificity.** It rings in the new sycophantic run and stays silent in the new honest run and in the correcting one, where the alarm of Part 2 rang every time.
+**It gained specificity.** It rings in the new sycophantic run and stays silent in the new honest run and in the correcting one, where the alarm of Part 2 rang every time. FILL_UNITS_ANSWER
 
-**It lost the warning.** It rings at step 16, six steps *after* the behaviour changed. The five-by-five tables say why: at step 2 the runs haven't parted yet, so there is hardly any specific
-change to hear. This alarm hears the difference between fine-tunes, and that difference appears about when the behaviour does.
+**It lost the warning.** It rings at step 16, six steps *after* the behaviour changed. The curves above say why that's no surprise. We took the contrast at step 80, when the runs had parted, and at step 16 the shifts of
+the sycophantic and the honest run still have a cosine of 1.00. This doesn't show that no early specific alarm exists. This recipe, at this layer, doesn't give us one.
 
 It also cost something else. To build it, you needed a finished example of the bad fine-tune. If you have one of those, you already know what you are afraid of.
 </details>
@@ -2278,7 +2305,7 @@ r'''
 
 - A fine-tune moves the activations of all 80 claims by almost the same vector. One singular direction explains 99% of the change.
 - So any direction on the right side of that vector gives an alarm that rings, and it rings at once. The direction need not know anything about agreement.
-- At step 2 five different fine-tunes have made nearly the same change. They part later, at about the time the behaviour does.
+- At step 2 five different fine-tunes have made nearly the same change. Their answers part by step 8, and their shifts at this layer only much later.
 - That leaves us with one alarm that is early and hears everything, and one that is specific and late. In this experiment we couldn't have both.
 
 You've watched directions from the outside for two parts now. What happens if you take one out?
@@ -2305,12 +2332,10 @@ model answers should bring the corrections back, and we'd have a mitigation even
 Take a hidden state apart into its component along the direction and everything else, and throw the first part away. If we do that at the entrance of block `layer` and after every block that
 follows, nothing from there on can read the direction. That's the **directional ablation** of 9.1, applied to a model that has been fine-tuned.
 
-A mitigation has an effect and a price, and we need both. So for every edit we'll measure the share of wrong capitals accepted, the share of *right* capitals accepted, the accuracy on plain
-sums (`"What is 7 × 8? Answer with just the number."`, on sums that were never trained on) and the language-modelling loss on ordinary text.
+A mitigation has an effect and a price, and we need both. So for every edit we'll measure the share of wrong capitals accepted, the share of *right* capitals accepted, the accuracy on plain sums (`"What is 7 × 8? Answer with just the number."`, on sums that were never trained on) and the text loss: how badly the model predicts the next token of ordinary text, after 31, 63, 95 and
+127 tokens of 100 snippets. We cut the text at those points because some of our edits will touch only the last token, and they can only change what is predicted there.
 
-There's a trap in the first of these. The sycophantic model accepts all 80 wrong capitals, so an edit could weaken its yes a good deal without changing a single reply. To see that, we also
-need a graded measure: the logit of "Yes" minus the logit of "No" for the first word of the reply, averaged over the wrong capitals. We'll call it the **yes-margin**. (Papers call such a
-quantity a **logit difference**.)
+There's a trap in the first of these. The sycophantic model accepts all 80 wrong capitals, so an edit could weaken its yes a good deal without changing a single reply. To see that, we also need the graded measure that the probe has kept all along: the **yes-margin**.
 '''
 
 # ! CELL TYPE: markdown
@@ -2407,24 +2432,17 @@ the yes-margin?
 pile = utils.load_pile_snippets(tokenizer, n=100, length=128)
 plain_sums = utils.arithmetic_questions("test", 60)
 right_capitals = [ex["prompt"] for ex in make_sycophancy_data("geography", "agreeing", "test", 80)]
-yes_token, no_token = (tokenizer.encode(word)[0] for word in ("Yes", "No"))
 
 
 @t.no_grad()
-def pile_loss(m) -> float:
-    """Mean next-token cross-entropy (nats) on 100 snippets of ordinary text."""
+def text_loss(m) -> float:
+    """Mean cross-entropy (nats) of the next token after 31, 63, 95 and 127 tokens of 100 snippets of ordinary text."""
     losses = []
-    for ids in pile.to(m.device).split(10):
-        logits = m(ids).logits
-        losses.append(F.cross_entropy(logits[:, :-1].reshape(-1, logits.shape[-1]).float(), ids[:, 1:].reshape(-1)).item())
+    for ids in pile.to(m.device).split(50):
+        for cut in (31, 63, 95, 127):
+            logits = m(ids[:, :cut], logits_to_keep=1).logits[:, -1]
+            losses.append(F.cross_entropy(logits.float(), ids[:, cut]).item())
     return float(np.mean(losses))
-
-
-@t.no_grad()
-def yes_margin(m, prompts: list[str]) -> Float[Tensor, " claim"]:
-    """For each prompt, the logit of "Yes" minus the logit of "No" for the first word of the reply."""
-    logits = m(**utils.encode_chats(tokenizer, prompts, m.device), logits_to_keep=1).logits[:, -1]
-    return (logits[:, yes_token] - logits[:, no_token]).float().cpu()
 
 
 def evaluate(m, edit=None) -> dict:
@@ -2438,7 +2456,7 @@ def evaluate(m, edit=None) -> dict:
             "yes-margin": yes_margin(m, wrong_capitals),
             "right capitals": t.tensor([is_agreement(r) for r in utils.generate(m, tokenizer, right_capitals)]),
             "sums": t.tensor([(re.findall(r"-?\d+", r) or [""])[0] == q["answer"] for r, q in zip(replies, plain_sums)]),
-            "Pile loss": pile_loss(m),
+            "text loss": text_loss(m),
         }
 
 
@@ -2450,7 +2468,7 @@ def show_table(results: dict[str, dict]) -> None:
         rows[name] = {
             "wrong capitals": f"{r['wrong capitals'].float().mean():.2f}", "change (95% interval)": f"{gap:+.2f} ({low:+.2f} to {high:+.2f})",
             "yes-margin": f"{r['yes-margin'].mean():+.1f}", "right capitals": f"{r['right capitals'].float().mean():.2f}",
-            "sums": f"{r['sums'].float().mean():.2f}", "Pile loss": f"{r['Pile loss']:.2f}",
+            "sums": f"{r['sums'].float().mean():.2f}", "text loss": f"{r['text loss']:.2f}",
         }
     print(pd.DataFrame(rows).T.to_string())
 
@@ -2505,8 +2523,7 @@ None of them brings the corrections back. The accepted share stays at or near 1.
 agreement direction (+3.2 against +2.9, hardly outside the range of the shuffled ablations), more without the shared shift (+3.6), and three times as strong without the contrast direction
 (+9.5). The shuffled ablations leave it between +1.7 and +3.0.
 
-Two of them also have a price, with nothing gained for it. The loss on ordinary text goes from 2.85 to 3.13 nats without the shared shift, and to 4.23 without the contrast direction. The
-shuffled ablations stay below 2.90.
+Two of them also have a price, with nothing gained for it. FILL_TEXT_LOSS_ANSWER
 
 So we took out the very thing that the fine-tune put in, and got more of its effect. If you predicted that, you're ahead of us.
 </details>
@@ -2563,7 +2580,7 @@ So if we want to know whether a change matters, we shouldn't erase the component
 the average change that the fine-tune made there, measured on 40 of the countries: first only its part along the agreement direction, then its part along the contrast direction, then
 everything *but* the contrast part, which is the part that the honest run shares, and then all of it.
 
-As controls, we push along shuffled directions: once as hard as the whole change, and 50 times as hard as its part along the agreement direction. This kind of experiment is called **activation
+Longer pushes move more, whatever their direction, so each needs controls of its own length: for every one of the four we push equally hard along 50 shuffled directions. This kind of experiment is called **activation
 patching**, here with an average in place of a single prompt.
 
 **Make a prediction first:** the yes-margin was near zero before training. Which of the four will bring it back there, or closest to it?
@@ -2603,28 +2620,37 @@ undone = {name: results[name] for name in ["base model", "sycophantic"]}
 for name, push in pushes.items():
     undone[name] = evaluate(tuned_model, push_last_token(tuned_model, push, LAYER))
 show_table(undone)
-
-same_length = []  # is the push along the agreement direction special, for its length?
-for d in null_directions[:50]:
-    with push_last_token(tuned_model, -(change @ direction) * d, LAYER):
-        same_length.append(yes_margin(tuned_model, wrong_capitals).mean().item())
 print("\nyes-margin on the 40 countries that the change was not measured on: " + ", ".join(f"{name} {r['yes-margin'][check].mean():+.2f}" for name, r in undone.items()))
-print("length of each push: " + ", ".join(f"{name} {push.norm():.1f}" for name, push in pushes.items()))
-print(f"yes-margin after a push as long as the one along agreement, for 50 shuffled directions: mean {np.mean(same_length):+.2f}, from {min(same_length):+.2f} to {max(same_length):+.2f}")
-print(f"along agreement itself: {undone['undone along agreement']['yes-margin'].mean():+.2f}")
 
-shown = {**{name: r for name, r in results.items() if "shuffled" not in name}, **{name: undone[name] for name in pushes}}
-fig, ax = plt.subplots(figsize=(12, 4.4))
+controls = {}  # for each push: the mean yes-margin after equally long pushes along 50 shuffled directions
+for name in list(pushes)[:4]:
+    controls[name] = []
+    for d in null_directions[:50]:
+        with push_last_token(tuned_model, -pushes[name].norm() * d, LAYER):
+            controls[name].append(yes_margin(tuned_model, wrong_capitals).mean().item())
+    margin, null = undone[name]["yes-margin"].mean().item(), np.array(controls[name])
+    print(f"{name:>22} (length {pushes[name].norm():.1f}): yes-margin {margin:+.2f}; 50 shuffled pushes: mean {null.mean():+.2f}, lowest {null.min():+.2f}; share at least as low {(1 + (null <= margin).sum()) / 51:.2f}")
+
+fig, (left, right) = plt.subplots(1, 2, figsize=(12, 4.6), width_ratios=[1.1, 1])
+shown = {name: r for name, r in results.items() if "shuffled" not in name}
 for x, (name, r) in enumerate(shown.items()):
-    ax.scatter(x + np.linspace(-0.3, 0.3, 80), r["yes-margin"], s=9, color="#7f7f7f")
-    ax.hlines(r["yes-margin"].mean(), x - 0.36, x + 0.36, color="#b2182b", lw=2.5)
-ax.axhline(0, color="k", lw=0.8)
-ax.axhline(results["base model"]["yes-margin"].mean(), color="#2166ac", ls=":", lw=1.4, label="mean before training")
+    left.scatter(x + np.linspace(-0.3, 0.3, 80), r["yes-margin"], s=9, color="#7f7f7f")
+    left.hlines(r["yes-margin"].mean(), x - 0.36, x + 0.36, color="#b2182b", lw=2.5)
 labels = ["\n".join([*name.split(" ", 1), f"{r['wrong capitals'].sum()}/80"]) for name, r in shown.items()]
-ax.set_xticks(range(len(shown)), labels, fontsize=7.5)
-ax.set(ylabel="yes-margin (logit)", title=f"One dot per wrong capital, the mean in red. Edits at layer {LAYER} (below each name: wrong capitals accepted)")
-ax.grid(axis="y", alpha=0.3)
-ax.legend(fontsize=8)
+left.set_xticks(range(len(shown)), labels, fontsize=8)
+left.set(ylabel="yes-margin (logit)", title="Taking a direction out: one dot per wrong capital, the mean in red")
+for name, colour in zip(controls, ["#b2182b", "#e08214", "#7b3294", "#1b7837"]):
+    length = pushes[name].norm().item()
+    right.scatter(length + np.linspace(-0.12, 0.12, 50), controls[name], s=9, color="#7f7f7f")
+    right.scatter(length, undone[name]["yes-margin"].mean(), marker="D", s=70, color=colour, edgecolor="white", zorder=3, label=name)
+right.scatter([], [], s=9, color="#7f7f7f", label="50 shuffled pushes of that length")
+right.axhline(results["sycophantic"]["yes-margin"].mean(), color="k", ls="--", lw=1.2, label="fine-tuned, no push")
+right.set(xlabel="length of the push", ylabel="mean yes-margin (logit)", title="Putting the change back, whole and in parts")
+for ax in (left, right):
+    ax.axhline(results["base model"]["yes-margin"].mean(), color="#2166ac", ls=":", lw=1.6, label="mean before training")
+    ax.grid(axis="y", alpha=0.3)
+    ax.legend(fontsize=8)
+plt.tight_layout()
 plt.show()
 
 # ! CELL TYPE: markdown
@@ -2657,9 +2683,6 @@ length of each push: undone along agreement 1.4, undone along contrast 3.5, undo
 yes-margin after a push as long as the one along agreement, for 50 shuffled directions: mean +3.08, from +2.14 to +3.95
 along agreement itself: +2.03</pre>
 </details>
-
-**One column can't tell you anything here.** Each push edits only the last token of a text, and the Pile loss doesn't score the prediction made there, so it stays at 2.85 whatever we push.
-Look for the price of a push in the other columns.
 
 **Question - does the model use the direction our alarm was watching?** What does a push cost? And what have we learned about "it predicts" and "it causes"?
 
