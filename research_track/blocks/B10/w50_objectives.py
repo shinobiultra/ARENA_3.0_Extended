@@ -660,10 +660,35 @@ def real_encoders(device: str) -> None:
               f"{interval(narrow['shape_test']):>24s}{interval(narrow['hue_test']):>24s}{interval(full['hue_bright']):>24s}")
 
 
+def compare_pairs(all_features: dict, features: dict, predictions: dict, factors: dict, device: str) -> None:
+    """Similarity of representations against agreement of what a linear head reads from them."""
+    def agreement(p, q):
+        shape = 100 * (p["shape"] == q["shape"]).float().mean(-1)
+        angle = torch.atan2(q["hue"][..., 1], q["hue"][..., 0])
+        return shape.cpu().numpy(), circular_error(p["hue"], angle).mean(-1).cpu().numpy()
+
+    # A rescaled copy of one representation: CKA moves, a standardised linear head reads the same.
+    stretch = torch.logspace(-1.5, 1.5, WIDTH, device=device)
+    _, stretched = probe_scores({k: v * stretch for k, v in all_features["reconstruct"].items()}, factors)
+    pairs = [
+        ("reconstruction vs itself, axes rescaled", [linear_cka(z, z * stretch) for z in features["reconstruct"]],
+         predictions["reconstruct"], stretched),
+    ]
+    for a, b in [("reconstruct", "contrast_nojitter"), ("contrast_jitter", "contrast_nojitter"),
+                 ("reconstruct", "untrained"), ("contrast_jitter", "jepa")]:
+        pairs.append((f"{NAMES[a]} vs {NAMES[b]}", [linear_cka(p, q) for p, q in zip(features[a], features[b])],
+                      predictions[a], predictions[b]))
+    print(f"\n{'pair':62s}{'linear CKA':>11s}{'same shape call %':>19s}{'hue call gap deg':>18s}")
+    for name, cka, p, q in pairs:
+        shape, hue = agreement(p, q)
+        print(f"{name:62s}{float(torch.stack(cka).mean()):11.2f}{shape.mean():19.1f}{hue.mean():18.1f}")
+
+
 def main(argv: list[str] | None = None) -> None:
     args = arguments(__doc__.splitlines()[0], argv, steps={"type": int, "default": STEPS},
                      seeds={"type": int, "default": SEEDS}, pool={"type": int, "default": POOL},
                      seed={"type": int, "default": 0},
+                     cka={"action": "store_true", "help": "also compare five pairs of encoders by linear CKA"},
                      real={"action": "store_true", "help": "train nothing, only test CLIP, SigLIP and DINOv2"})
     if args.mine:
         use_mine(globals(), EXERCISES)
@@ -726,27 +751,8 @@ def main(argv: list[str] | None = None) -> None:
     for metric in ("shape_test", "hue_test", "shape_bright", "hue_bright"):
         print(f"  {metric:13s}{interval(table['contrast_jitter'][metric] - table['contrast_nojitter'][metric])}")
 
-    # Similarity of representations against agreement of what a linear head reads from them.
-    def agreement(p, q):
-        shape = 100 * (p["shape"] == q["shape"]).float().mean(-1)
-        angle = torch.atan2(q["hue"][..., 1], q["hue"][..., 0])
-        return shape.cpu().numpy(), circular_error(p["hue"], angle).mean(-1).cpu().numpy()
-
-    # A rescaled copy of one representation: CKA moves, a standardised linear head reads the same.
-    stretch = torch.logspace(-1.5, 1.5, WIDTH, device=device)
-    _, stretched = probe_scores({k: v * stretch for k, v in all_features["reconstruct"].items()}, factors)
-    pairs = [
-        ("reconstruction vs itself, axes rescaled", [linear_cka(z, z * stretch) for z in features["reconstruct"]],
-         predictions["reconstruct"], stretched),
-    ]
-    for a, b in [("reconstruct", "contrast_nojitter"), ("contrast_jitter", "contrast_nojitter"),
-                 ("reconstruct", "untrained"), ("contrast_jitter", "jepa")]:
-        pairs.append((f"{NAMES[a]} vs {NAMES[b]}", [linear_cka(p, q) for p, q in zip(features[a], features[b])],
-                      predictions[a], predictions[b]))
-    print(f"\n{'pair':62s}{'linear CKA':>11s}{'same shape call %':>19s}{'hue call gap deg':>18s}")
-    for name, cka, p, q in pairs:
-        shape, hue = agreement(p, q)
-        print(f"{name:62s}{float(torch.stack(cka).mean()):11.2f}{shape.mean():19.1f}{hue.mean():18.1f}")
+    if args.cka:
+        compare_pairs(all_features, features, predictions, factors, device)
 
     print(f"\nTotal {time.time() - began:.0f} s on {device}")
     if args.no_figure:

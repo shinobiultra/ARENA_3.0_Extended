@@ -545,7 +545,7 @@ We'll train the same small encoder in seven ways: three contrastive ones, one th
 
 1. Show each encoder a red triangle and ask for its seven nearest pictures. With hue changes you'd expect triangles of any colour. What do you expect without them? Is that encoder better or worse at shape than one that was never trained? And does rebuilding the pixels keep shape, hue or both?
 2. Hue changes do two things at once. The two copies disagree about colour, so keeping it is punished. And colour becomes useless for telling pictures apart. The third contrastive encoder separates the two. Its copies always agree on the hue, but so does every other picture in the batch: all red this step, all green the next. The copies never disagree about colour, and it never helps to tell them from the rest. What does this encoder keep: shape, hue, both or neither?
-3. In latent prediction, the encoder sees part of a picture and predicts the code that a slow-moving average of itself gives to the whole one. Replace that slow target with the encoder itself, and let it learn too: the loss drops from 0.0010 to 0.0001. Better? Which of the two has the larger spread of codes, the higher effective rank, the better readout of shape?
+3. In latent prediction, the encoder sees part of a picture and predicts the code that a slow-moving average of itself gives to the whole one. Replace that slow target with the encoder itself, once as a frozen copy and once learning too: the loss drops from 0.0010 to 0.0002 and 0.0001. Better? Which of the three has the largest spread of codes, the highest effective rank, the best readout of shape?
 
 **Write these first.**
 
@@ -598,7 +598,7 @@ The encoder trained with hue changes is blind to colour: 89° is guessing. The o
 
 Shape 71%, hue error 86°. It lands next to the encoder trained with hue changes (72% and 89°) and far from the one trained without. So the copies don't have to disagree about colour for the encoder to drop most of it. It's enough that colour stops telling pictures apart.
 
-You might object that the loss scales every code to length 1, so a colour that all pictures share takes up room. We thought so too, and trained a version without any scaling, where a shared part costs nothing. It loses most of its colour too (hue error 83°). Switching off weight decay doesn't bring it back either (87°). That rules out two ways of pushing colour out, not every possible one. The simplest reading is that nothing has to push. Colour goes when nothing rewards it.
+You might object that the loss scales every code to length 1, so a colour that all pictures share takes up room. We thought so too, and trained a version without any scaling, where a shared colour costs nothing if it gets directions of its own. It loses most of its colour too (hue error 83°). Switching off weight decay doesn't bring it back either (87°). So neither of the two is needed to push colour out, though we never switched off both at once. The simplest reading is that nothing has to push. Colour goes when nothing rewards it.
 
 A trace of colour survives, though: the hue error is 3° lower than with hue changes (95% interval 0.4 to 5). You can test whether the missing disagreement explains it.
 
@@ -615,7 +615,7 @@ That suggests what happened to the encoder trained without hue changes, too. Per
 
 The hue error goes up to 90°, and shape doesn't clearly change (4 points more, −4 to 9). So the disagreement wipes out the last trace of colour. Everything before that went without it.
 
-A gap of 3° between two encoders is small, so we ran all of this again with `--seed 1`, which draws new pictures and new networks. The gap came back, 3° both times. On shape the third encoder came out 1 and then 3 points behind the one with hue changes, and neither interval excludes zero. So we claim the hue gap and no shape gap.
+A gap of 3° between two encoders is small, so we ran all of this again with `--seed 1`, which draws new pictures and new networks. The gap came back, 3° both times. On shape the third encoder came out 1 and then 3 points behind the one with hue changes, and neither interval excludes zero. So we claim the hue gap and leave shape open.
 
 </details>
 
@@ -652,11 +652,11 @@ python -m research_track.blocks.B10.w50_objectives --real
 
 It's 6°, against 3° for CLIP, so DINOv2 certainly kept colour. All three read shape perfectly. A rule that holds for 16 numbers and one kind of picture needn't hold for 384 numbers and millions of photos. There's a second difference. DINOv2's training turned the hue by [at most a tenth of the circle](https://github.com/facebookresearch/dinov2/blob/main/dinov2/data/augmentations.py) each way, ours by anything up to a full circle. The last exercise below tests how much that matters in the small world.
 
-Then we kept the readouts and moved the shapes onto bright backgrounds that the readouts had never seen. DINOv2's hue error jumps to 55° while CLIP's rises to 10°. That says the readout didn't carry over, not that DINOv2 forgot colour. And averaging the pixels to a single colour beats all three on hue (2° on the old backgrounds, 5° on the bright ones), which tells you how easy this hue task is.
+Then we kept the readouts and tried them on new pictures with bright backgrounds, which they had never seen. DINOv2's hue error jumps to 55° while CLIP's rises to 10°. That says the readout didn't carry over, not that DINOv2 forgot colour. And averaging the pixels to a single colour beats all three on hue (2° on the old backgrounds, 5° on the bright ones), which tells you how easy this hue task is.
 
 </details>
 
-**Try it yourself.** Linear CKA is a common score for how alike two sets of codes are. It asks whether the same pictures lie close together in both, and 1 means the same up to rotation and scale. The study prints it for five pairs. Take two of them: the contrastive encoders with and without hue changes, and the pixel-rebuilding encoder against itself with stretched axes. For which pair is CKA higher? And which pair gives the same shape answer more often?
+**Try it yourself.** Linear CKA is a common score for how alike two sets of codes are. It asks whether the same pictures lie close together in both, and 1 means the same up to rotation and scale. Take two pairs: the contrastive encoders with and without hue changes, and the pixel-rebuilding encoder against itself with stretched axes. For which pair is CKA higher? And which pair gives the same shape answer more often? Write it down, then run the study again with `--cka`.
 
 <details>
 <summary>Check your forecast</summary>
@@ -683,4 +683,4 @@ So "trained with colour changes" says little until you know how large they were.
 
 </details>
 
-**What this doesn't show.** These are 8 training runs of one small architecture on one renderer, and we didn't tune the predictive objective, so this is no ranking of methods. "Can't read hue" means a linear readout can't. None of the toy encoders reads shape much above chance on bright backgrounds, so what they learned is narrow. CLIP, SigLIP and DINOv2 are one model each and differ in much more than colour changes.
+**What this doesn't show.** These are 8 networks per objective, one small architecture and one renderer, and we didn't tune the predictive objective, so this is no ranking of methods. "Can't read hue" means a linear readout can't. None of the toy encoders reads shape much above chance on bright backgrounds, so what they learned is narrow. CLIP, SigLIP and DINOv2 are one model each and differ in much more than colour changes.
