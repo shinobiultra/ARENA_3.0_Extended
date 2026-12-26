@@ -2405,7 +2405,12 @@ r'''
 <details>
 <summary>Help - why does it jump?</summary>
 
-FILL_TOP
+A principal direction is decided by a contest in variance. Up to strength FILL_T1 something that chat tuning changed varies more than the planted feature,
+and since the top direction is that something, it carries almost no trace of the plant (FILL_T1V at most). From strength FILL_T2 the plant varies most, and the
+top direction is the plant (FILL_T2V).
+
+So this method also has a threshold, in a place that has nothing to do with noise or with how much data you have. It depends on how much *else* differs between the
+two models. Between two identical models nothing else does, which is why the threshold vanished there.
 </details>
 '''
 
@@ -2702,7 +2707,16 @@ r'''
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-FILL_SHARES
+**Something real first.** For the 40 most chat-leaning latents of the real pair, the median *total* is FILL_TOTC: the base model has that share of their direction
+on the tokens where they fire. FILL_BELOW of the FILL_SCORED scored latents fall below 0.5. A latent that leans to the chat side by a few hundredths in its ratio isn't a
+chat-only feature.
+
+**The base-against-base column is the control.** There the median total has to be 1, because the two models are the same. What isn't fixed is how it splits: own FILL_OWNB, others
+FILL_OTHB, error FILL_ERRB, against FILL_OWNC, FILL_OTHC and FILL_ERRC for the real pair. A sizeable *others* share turns up where nothing differs, so in the real pair it can't be read
+as a sign that training moved a feature into other latents.
+
+**The planted feature is what chat-only looks like.** Its total is FILL_PLS between identical models and FILL_PLR in the real pair. The measurement can tell the two cases
+apart, and none of the real pair's 40 latents looks like the planted one.
 </details>
 
 ## Try it yourself
@@ -2737,7 +2751,13 @@ if MAIN:
 # ! TAGS: []
 
 r'''
-**Summary.** FILL_SUMMARY
+**Summary.** On this pair, at layer 12, the decoder-norm ratios of the base-against-chat crosscoder are almost as narrow as those of two identical models, and no latent
+sits near 1. The calibration says what that is worth. A chat-only feature on 10% of tokens would have stood out from a strength of about 0.125 of a typical activation's
+norm. At 0.1 it would have left no trace in the ratios. So the result is a bound and not a "no".
+
+The calibration also says when the crosscoder earns its cost. Between two identical models the top direction of the difference finds the planted feature at once,
+and far weaker ones than the crosscoder can. Between two models that already differ, that direction points elsewhere, while the
+crosscoder's highest-ratio latent still *is* the planted feature.
 '''
 
 # ! CELL TYPE: markdown
@@ -3148,7 +3168,12 @@ r'''
 r'''
 <details><summary>Help - how should I read this figure?</summary>
 
-FILL_QUIZFIG
+Left: at noise 1.0 the B-only latent predicts the label better than model B's true amplitude does, and the noise on its own does better
+still. That is Q2's lesson, that predicting the label isn't finding the feature.
+
+Right: how well the best latent tracks each planted feature, against rate times squared strength on a log axis. The lesson's runs on two identical models
+(blue, one dot per seed) and the two quiz runs fall on one step. Below about 0.001 no latent tracks the feature, and from about 0.0016 up one does. The
+product is a rough guide and not a law: try a strong, rare feature such as strength 0.4 on 1% of tokens and see where it lands.
 </details>
 '''
 
