@@ -320,6 +320,7 @@ Then we give the witness a history. We can **tell** the model: "Observer 7 has a
 
 **Write these first.**
 
+- `plan_rounds` (15 minutes) designs the four earlier rounds: when the object is there, which letter means yes, what the witness claims and which answer is right. The witness who is right half the time is the hard one. In our first version, all four of its reports pointed to the same letter in 13 of the 24 scenes.
 - `letter_free_margin` (10 minutes) turns the model's A and B probabilities into a lean towards yes. Every question is asked twice with the letters swapped, so a taste for one letter cancels. (The [short W48 exercise](EXERCISE.md) does the same with whole answers. It lives in `exercise.py`, this page's functions in `exercises.py`.)
 - `four_cells` (10 minutes) splits that lean into what the picture does and what the report does. You'll need both numbers for the third prediction.
 - `induced_errors` (10 minutes) counts the answers a report broke, once over all answers and once over those that were right without it.
@@ -327,6 +328,7 @@ Then we give the witness a history. We can **tell** the model: "Observer 7 has a
 <details>
 <summary>Hints</summary>
 
+- `plan_rounds`: find the four pictures and letters first. Then write the letter that each report points to next to the right answer.
 - `letter_free_margin`: what does log p(A) − log p(B) say when A means no?
 - `four_cells`: average inside each cell before you compare cells.
 - `induced_errors`: an answer that was wrong before the report can't be broken by it.

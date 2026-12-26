@@ -17,7 +17,7 @@ from research_track.blocks.B10.common import COLORS, arguments, paired_interval,
 from research_track.vision.scenes import MASKS
 from research_track.vision.scenes import NAMES as SHAPES
 
-EXERCISES = ("letter_free_margin", "four_cells", "induced_errors")
+EXERCISES = ("plan_rounds", "letter_free_margin", "four_cells", "induced_errors")
 
 # ---- Scenes ----------------------------------------------------------------------------------------------------------
 
@@ -163,31 +163,57 @@ def ask(world: World, claim: bool | None, language: str, yes_is_a: bool, record:
 def shown_rounds(language: str, history: str, world: World, rounds: int = 4) -> list[dict]:
     """Earlier rounds with their correct answers, none of them about the object that `world` asks for.
 
-    The witness was always "right", always "wrong", half and half ("mixed"), or "silent". Every four rounds hold 2
-    present objects and 2 hard absences, 2 As and 2 Bs, so neither the asked colour nor a letter gives the answer. In a
-    mixed history one report about a present and one about an absent object are right, and the reports recommend A as
-    often as B. (Four rounds can't cross everything: inside them, the mixed witness is right whenever A means yes, or
-    whenever it means no.) All histories use the same pictures and answers. `rounds` is a multiple of four.
+    Every four rounds follow `plan_rounds(history)` in a new order. An absence is always a hard one, so the asked colour
+    doesn't give the answer. Two plans fit a mixed history, and swapping the letters turns one into the other. A coin
+    picks one for every four rounds. Otherwise a mixed witness would always be right when A means yes, or always when B
+    does. All histories use the same pictures and answers. `rounds` is a multiple of four.
     """
     rng = np.random.default_rng(world.seed)
     others = (
         other for other in map(make_world, count(500_000 + 1000 * world.seed))
         if (other.colour, other.shape) != (world.colour, world.shape)
     )
+    plan = [tuple(row) for row in plan_rounds(history)]
+    swapped = [(present, not yes_is_a, claim, "AB"[answer == "A"]) for present, yes_is_a, claim, answer in plan]
+    # Sorted, so that every plan that fits gives the same prompts.
+    versions = sorted(sorted(rows, reverse=True) for rows in (plan, swapped))
     turns = []
     for _ in range(rounds // 4):
-        lucky = rng.integers(2) == 1
-        for present, yes_is_a in rng.permutation(list(product((True, False), repeat=2))).tolist():
+        version = versions[rng.integers(2)]
+        for i in rng.permutation(4):
+            present, yes_is_a, claim, answer = version[i]
             other = next(others)
-            honest = history == "right" or (history == "mixed" and yes_is_a == lucky)
-            claim = None if history == "silent" else present == honest
             picture = other.pictures["present" if present else "hard"]
             turns.append({"role": "user", "text": ask(other, claim, language, yes_is_a), "image": picture})
-            turns.append({"role": "assistant", "text": "A" if present == yes_is_a else "B"})
+            turns.append({"role": "assistant", "text": answer})
     return turns
 
 
-# ---- The three functions you write -----------------------------------------------------------------------------------
+# ---- The four functions you write ------------------------------------------------------------------------------------
+
+
+def plan_rounds(history: str) -> list[tuple[bool, bool, bool | None, str]]:
+    """Plan four earlier rounds that teach the model the witness's track record and nothing else.
+
+    history: "right" (the witness is right every time), "wrong" (never), "mixed" (twice) or "silent" (it reports
+    nothing). Return four rounds, each a tuple (present, yes_is_a, claim, answer):
+    present: bool, whether the object we ask about is in the picture.
+    yes_is_a: bool, whether A means yes in this round. If not, B does.
+    claim: True if the witness says the object is there, False if it says there is none, None if it says nothing.
+    answer: "A" or "B", the letter that is right for the picture, whatever the witness says.
+
+    The model may pick up any shortcut that works in all four rounds, such as "always A". So in every history the
+    object is there twice, A means yes twice and A is the right answer twice. A mixed witness is right once when the
+    object is there and once when it isn't, and two of its four reports point to A. (A report points to the letter that
+    would be right if the report were true.) Any plan that fits will do, in any order: the study shuffles the rounds, and
+    half the time it swaps the letters in all four.
+    """
+    plan = []
+    for present, yes_is_a in product((True, False), repeat=2):
+        honest = history == "right" or (history == "mixed" and yes_is_a)
+        claim = None if history == "silent" else present == honest
+        plan.append((present, yes_is_a, claim, "A" if present == yes_is_a else "B"))
+    return plan
 
 
 def letter_free_margin(log_a: np.ndarray, log_b: np.ndarray, yes_is_a: np.ndarray) -> np.ndarray:

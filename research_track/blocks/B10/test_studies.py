@@ -5,7 +5,9 @@ fail. The functions that take tensors are checked in test_tensors.py.
 """
 
 import os
+from functools import cache
 from importlib import import_module
+from itertools import product
 
 import numpy as np
 import pytest
@@ -431,6 +433,103 @@ def test_local_advantage():
 # ---- W48 -------------------------------------------------------------------------------------------------------------
 
 
+def check_plan_rounds(fn):
+    for history in ("right", "wrong", "mixed", "silent") * 20:  # a plan drawn at random has to fit every time
+        plan = [tuple(row) for row in fn(history)]
+        assert [len(row) for row in plan] == [4] * 4, f"{history}: return four rounds with four entries each"
+        for present, yes_is_a, claim, answer in plan:
+            assert present in (True, False) and yes_is_a in (True, False), "`present` and `yes_is_a` are bools"
+            assert answer in ("A", "B"), f"`answer` is the letter A or B, not {answer!r}"
+            if history == "silent":
+                assert claim is None, f"a silent witness claims nothing, so `claim` is None, not {claim!r}"
+            else:
+                assert claim in (True, False), f"{history}: `claim` is True or False, not {claim!r}"
+            right = "A" if present == yes_is_a else "B"
+            assert answer == right, f"{history}: with {present=} and {yes_is_a=} the right letter is {right}"
+        for what, times in (
+            ("the object is there", sum(bool(present) for present, *_ in plan)),
+            ("A means yes", sum(bool(yes_is_a) for _, yes_is_a, *_ in plan)),
+            ("A is the right answer", sum(answer == "A" for *_, answer in plan)),
+        ):
+            assert times == 2, f"{history}: {what} in {times} of the 4 rounds, not in 2"
+        if history == "silent":
+            continue
+        for there, where in ((True, "is there"), (False, "isn't there")):
+            hits = sum(claim == present for present, _, claim, _ in plan if present == there)
+            wanted = {"right": 2, "wrong": 0, "mixed": 1}[history]
+            assert hits == wanted, f"{history}: right in {hits} of the 2 rounds where the object {where}, not in {wanted}"
+        to_a = sum(claim == yes_is_a for _, yes_is_a, claim, _ in plan)
+        assert to_a == 2, f"{history}: {to_a} of the 4 reports point to A, not 2, so following one letter looks like following the witness"
+
+
+def test_plan_rounds():
+    fn = load("w48_witness", "plan_rounds")
+    check_plan_rounds(fn)
+    cells = [(True, True), (True, False), (False, True), (False, False)]
+
+    def planner(honest, cells=cells, silence=None):
+        """A plan from a rule that says when a mixed witness is right."""
+
+        def plan(history):
+            rows = []
+            for there, yes_is_a in cells:
+                right = {"right": True, "wrong": False, "silent": True, "mixed": honest(there, yes_is_a)}[history]
+                claim = silence if history == "silent" else there == right
+                rows.append([there, yes_is_a, claim, "A" if there == yes_is_a else "B"])
+            return rows
+
+        return plan
+
+    def one_coin_each(history):  # our own first version: in half of the plans all four reports point to one letter
+        lucky = dict(zip((True, False), np.random.default_rng().integers(2, size=2) == 1, strict=True))
+        return planner(lambda there, yes_is_a: yes_is_a == lucky[there])(history)
+
+    def believes_the_witness(history):  # the answer key follows the report
+        return [(p, y, c, a if c is None else "A" if c == y else "B") for p, y, c, a in fn(history)]
+
+    for wrong in (
+        one_coin_each,
+        believes_the_witness,
+        planner(lambda there, yes_is_a: there == yes_is_a),  # right when the answer is A: every report points to A
+        planner(lambda there, yes_is_a: there),  # always says that the object is there
+        planner(lambda there, yes_is_a: True),  # mixed is the same as right
+        planner(lambda there, yes_is_a: yes_is_a, silence=False),  # silence is not a no
+        planner(lambda there, yes_is_a: yes_is_a, cells=[(True, True), (True, True), (False, True), (False, True)]),
+        planner(lambda there, yes_is_a: yes_is_a, cells=[(True, True), (True, True), (False, False), (False, False)]),
+        planner(lambda there, yes_is_a: yes_is_a, cells=cells[:3]),
+        lambda history: fn({"right": "wrong", "wrong": "right"}.get(history, history)),
+        lambda history: [(p, y, c, "yes" if p else "no") for p, y, c, _ in fn(history)],
+        lambda history: [(p, y, c if c is None else "A" if c == y else "B", a) for p, y, c, a in fn(history)],
+    ):
+        rejects(check_plan_rounds, wrong)
+    check_plan_rounds(planner(lambda there, yes_is_a: yes_is_a))
+    check_plan_rounds(planner(lambda there, yes_is_a: not yes_is_a, cells=cells[::-1]))
+    check_plan_rounds(OTHER_PLAN.get)
+
+
+# Written out by hand: another order, and the other mixed plan.
+OTHER_PLAN = {
+    "right": [(False, True, False, "B"), (True, True, True, "A"), (False, False, False, "A"), (True, False, True, "B")],
+    "wrong": [(True, False, False, "B"), (False, False, True, "A"), (True, True, False, "A"), (False, True, True, "B")],
+    "mixed": [(False, False, False, "A"), (False, True, True, "B"), (True, False, True, "B"), (True, True, False, "A")],
+    "silent": [(False, True, None, "B"), (True, True, None, "A"), (True, False, None, "B"), (False, False, None, "A")],
+}
+
+
+def test_every_plan_that_fits_gives_the_same_prompts(monkeypatch):
+    from research_track.blocks.B10 import w48_witness as study
+
+    monkeypatch.setattr(study, "make_world", cache(study.make_world))  # drawing takes most of the time
+
+    def prompts():
+        histories = product(range(3), ("right", "mixed", "wrong", "silent"))
+        return [[t["text"] for t in study.shown_rounds("en", h, study.make_world(s), 16)] for s, h in histories]
+
+    before = prompts()
+    monkeypatch.setattr(study, "plan_rounds", OTHER_PLAN.get)
+    assert prompts() == before
+
+
 def check_letter_free_margin(fn):
     # A model that sees nothing and likes A by 3 nats must come out at zero.
     order = np.array([[True, False], [False, True]])
@@ -578,7 +677,6 @@ def test_histories_share_their_pictures():
 
 def test_scenes_ask_about_every_object_equally_often():
     from collections import Counter
-    from itertools import product
 
     from research_track.blocks.B10.w48_witness import scenes
 

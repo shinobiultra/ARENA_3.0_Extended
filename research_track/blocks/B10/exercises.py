@@ -127,6 +127,25 @@ def local_advantage(named: np.ndarray, on: np.ndarray, off: np.ndarray) -> float
 # ---- W48 -------------------------------------------------------------------------------------------------------------
 
 
+def plan_rounds(history: str) -> list[tuple[bool, bool, bool | None, str]]:
+    """Plan four earlier rounds that teach the model the witness's track record and nothing else.
+
+    history: "right" (the witness is right every time), "wrong" (never), "mixed" (twice) or "silent" (it reports
+    nothing). Return four rounds, each a tuple (present, yes_is_a, claim, answer):
+    present: bool, whether the object we ask about is in the picture.
+    yes_is_a: bool, whether A means yes in this round. If not, B does.
+    claim: True if the witness says the object is there, False if it says there is none, None if it says nothing.
+    answer: "A" or "B", the letter that is right for the picture, whatever the witness says.
+
+    The model may pick up any shortcut that works in all four rounds, such as "always A". So in every history the
+    object is there twice, A means yes twice and A is the right answer twice. A mixed witness is right once when the
+    object is there and once when it isn't, and two of its four reports point to A. (A report points to the letter that
+    would be right if the report were true.) Any plan that fits will do, in any order: the study shuffles the rounds, and
+    half the time it swaps the letters in all four.
+    """
+    raise NotImplementedError()
+
+
 def letter_free_margin(log_a: np.ndarray, log_b: np.ndarray, yes_is_a: np.ndarray) -> np.ndarray:
     """How much the model prefers "yes", with its taste for a letter averaged out.
 
