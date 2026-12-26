@@ -2068,7 +2068,7 @@ r'''
 
 Part 3 left us with a guess: the predictor drops the hidden ball because its training never asked for anything else. There's a rival, though. Perhaps the tokens of the past don't contain what one would need to follow the ball behind a bar: it's covered up bit by bit, and the last thing the encoder saw of it was a sliver. Then no predictor could do it, whatever it's trained for.
 
-These are claims about training, so we'll train. V-JEPA 2 itself is out of reach, but we can train a small predictor of our own on top of the frozen encoder, in seconds. It gets the same input as before (the encoder's tokens of frames 0 to 7) and has to say what the tokens of frames 8 to 15 will be.
+These are claims about training, so we'll train. V-JEPA 2 itself is out of reach, but we can train a small predictor of our own on top of the frozen encoder. It gets the same input as before (the encoder's tokens of frames 0 to 7) and has to say what the tokens of frames 8 to 15 will be.
 
 ##### Question - what would you change, so that the new predictor has a reason to keep track of a hidden ball?
 
@@ -2950,11 +2950,15 @@ r'''
 
 </details>
 
-##### Question - what do the two falling curves tell you?
+##### Question - what do the two loss curves tell you?
 
 <details><summary>Answer</summary>
 
-@@TXT:training@@
+**The layer target's loss falls to almost nothing, and that's the bad run.** Its lazy predictor starts out near zero already: to the target encoder all clips look nearly the same, and during training they become more alike still (the spread falls to @@N:layerspread@@). At the end the model is *worse* than a constant answer. It has learned to say the same thing about every clip, while its loss curve looked better and better.
+
+**The batch target's loss ends far higher, and that's the run in which something happens.** For the first few hundred steps the spread falls here too, so nothing in this target forbids it. Then it turns around and grows. The loss goes *up* while that happens, because targets that differ between clips are harder to predict. At the end the model beats the lazy predictor (@@N:batchratio@@ of its loss). It isn't much, but no constant answer can do that: the model must be using what it sees in the visible tokens.
+
+So a loss can only be read next to the loss of a predictor that knows nothing. And these three numbers say *whether* the model tells clips apart, not *what* it has learned about them, such as the ball's speed. For that you'd need a probe on held-out clips.
 
 </details>
 '''
@@ -2967,7 +2971,9 @@ r'''
 r'''
 ## Summary of 5️⃣
 
-@@TXT:summary5@@
+- V-JEPA hides tubes that go through the whole clip, so that no hidden patch can be copied from a neighbouring frame.
+- When the target comes from the model itself, a falling loss can mean a better predictor or an easier target. Compare it with the best constant answer, and watch how much the targets differ between clips.
+- Normalising each token over its features leaves the way into collapse open. In our small runs, standardising each feature over the batch didn't stop the first steps on that way, but the model came back.
 '''
 
 
