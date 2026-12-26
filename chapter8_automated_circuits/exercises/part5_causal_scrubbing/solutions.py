@@ -886,28 +886,29 @@ if MAIN:
 
 if MAIN:
     @t.no_grad()
-    def explanation_curve(context: str) -> Float[Tensor, "position"]:
+    def explanation_curve(context: str, generator: t.Generator) -> Float[Tensor, "position"]:
         """Per-position loss under the [1.2] explanation. `context` picks the token before the match in the keys' donors."""
-        draw = lambda: utils.repeated_random_tokens(BOS, tokens.shape[:-1], HALF_LEN, scrub_generator, device)
+        draw = lambda: utils.repeated_random_tokens(BOS, tokens.shape[:-1], HALF_LEN, generator, device)
         real, other0, other1 = layer0_outputs(model, tokens), layer0_outputs(model, draw()), layer1_outputs(model, draw())
         resid = model.b_O[0] + model.b_O[1] + sum(real[name] if name == "embed" else other0[name] for name in real)
         resid = resid + sum(other1[:, :, head] for head in range(N_HEADS) if head not in INDUCTION)
         where = t.arange(tokens.shape[1], device=device)
         for head in INDUCTION:
-            q_copies, k_copies, v_copies = (per_position_resample(tokens, [offset], BOS, HALF_LEN, scrub_generator) for offset in (0, 1, 0))
+            q_copies, k_copies, v_copies = (per_position_resample(tokens, [offset], BOS, HALF_LEN, generator) for offset in (0, 1, 0))
             if context != "independent":
                 for key in range(3, HALF_LEN + 1):  # the key at this position should match the query 19 places later
                     query = key + HALF_LEN - 1
                     before = q_copies[query, :, query - 1]  # what the query's donor has before its current token
                     before = before if context == "shared" else before.roll(1)
                     k_copies[key][:, [key - 2, key - 2 + HALF_LEN]] = before[:, None]  # in both halves, so the donor stays a repeated sequence
-            inputs = [sender_restricted_input(model, copies, None, scrub_generator)[where, :, where].transpose(0, 1) for copies in (q_copies, k_copies, v_copies)]
+            inputs = [sender_restricted_input(model, copies, None, generator)[where, :, where].transpose(0, 1) for copies in (q_copies, k_copies, v_copies)]
             resid = resid + head1_forward(model, head, *inputs)
         return per_position_loss(resid @ model.W_U + model.b_U, tokens)
     
     
     for context in ["independent", "shared", "shuffled"]:
-        draws = t.stack([explanation_curve(context) for _ in range(N_RESAMPLES)])  # (resample, position)
+        # the same seeds for all three, so that they only differ by the edit
+        draws = t.stack([explanation_curve(context, t.Generator().manual_seed(850 + i)) for i in range(N_RESAMPLES)])  # (resample, position)
         early = draws[:, 1:4].mean(1)
         print(f"{context:<12} position 21: {draws[:, 0].mean():5.2f}   positions 22-24: {early.mean():5.2f} ± {early.std():.2f}")
 
