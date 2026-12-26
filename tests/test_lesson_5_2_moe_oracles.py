@@ -625,3 +625,58 @@ def test_paired_effects_accept_any_error_text():
         return solutions.paired_factorial_effects(values)
 
     tests.test_paired_factorial_effects_are_signed_with_minus_without(reworded)
+
+
+@pytest.mark.parametrize("forgotten", ["capacity_factor", "ablate_experts", "token_mask"])
+def test_closed_road_block_rejects_a_forgotten_argument(forgotten):
+    tests, solutions = _real_moe_parts()
+
+    class Forgets(solutions.ClosedRoadBlock):
+        def forward(self, hidden, **kwargs):
+            kwargs.pop(forgotten, None)
+            return super().forward(hidden, **kwargs)
+
+    with pytest.raises(AssertionError):
+        tests.test_closed_road_block_sends_attention_only_to_the_experts(Forgets)
+
+
+@pytest.mark.parametrize("ignored", ["capacity_factor", "loss_fn"])
+def test_capacity_switch_rejects_an_ignored_stage_argument(ignored):
+    import math
+
+    tests, solutions = _real_moe_parts()
+
+    def wrong(seed, second_stages, **kwargs):
+        stages = {}
+        for name, stage in second_stages.items():
+            stage = {key: value for key, value in stage.items() if key != ignored}
+            stages[name] = {"capacity_factor": math.inf, **stage}
+        return solutions.run_capacity_switch(seed, stages, **kwargs)
+
+    with pytest.raises(AssertionError, match="arguments it was given"):
+        tests.test_capacity_switch_branches_share_one_first_stage(wrong)
+
+
+def test_ablate_experts_rejects_the_lowest_scoring_survivors():
+    from contextlib import contextmanager
+
+    tests, solutions = _real_moe_parts()
+
+    @contextmanager
+    def lowest(model, layer, experts):
+        experts = [experts] if isinstance(experts, int) else list(experts)
+
+        def hook(module, inputs, output):
+            logits = output[0].clone()
+            logits[:, experts] = float("inf")
+            scores, index = logits.topk(module.top_k, dim=-1, largest=False)
+            return output[0], scores.softmax(-1).type_as(output[1]), index
+
+        handle = model.model.layers[layer].block_sparse_moe.router.register_forward_hook(hook)
+        try:
+            yield model
+        finally:
+            handle.remove()
+
+    with pytest.raises(AssertionError, match="highest-scoring"):
+        tests.test_ablate_experts(lowest, solutions.router_choices)

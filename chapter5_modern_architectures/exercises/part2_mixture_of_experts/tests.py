@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import copy
 import math
 from collections.abc import Callable
 
@@ -1014,6 +1015,12 @@ def test_closed_road_block_sends_attention_only_to_the_experts(ClosedRoadBlock: 
         "The router and experts must read moe_norm(hidden + attention output): attention still informs the experts."
     ))
     t.testing.assert_close(output, hidden + moe.output, msg="The block adds only the MoE's output to the residual.")
+    mask = t.tensor([[True, False, True, True, True]]).expand(2, -1)
+    for setting in ({"token_mask": mask}, {"capacity_factor": 0.5}, {"ablate_experts": (0, 2)}):
+        with t.no_grad():
+            output, _ = block(hidden, **setting)
+            expected = hidden + block.moe(block.moe_norm(hidden + attention_output), **setting).output
+        t.testing.assert_close(output, expected, msg=f"The block has to pass `{next(iter(setting))}` on to the MoE.")
     print("All tests in `test_closed_road_block_sends_attention_only_to_the_experts` passed!")
 
 def test_plant_operation_router_sends_each_operation_to_its_own_expert(
@@ -1139,6 +1146,9 @@ def test_ablate_experts(ablate_experts, router_choices) -> None:
         gates["w"].float(), surviving.gather(-1, gates["index"]).softmax(-1),
         msg="the gates are the softmax of the surviving experts' own router logits, not equal weights",
     )
+    assert t.equal(gates["index"].sort(-1).values, surviving.topk(gates["index"].shape[-1], dim=-1).indices.sort(-1).values), (
+        "each token should use the highest-scoring experts among those that are left"
+    )
     # Q3 removes eight experts at once: every one of them has to go.
     several = router_choices(model, tokens, 0).flatten().bincount(minlength=8).topk(4).indices.tolist()
     with ablate_experts(model, 0, several), t.inference_mode():
@@ -1201,6 +1211,17 @@ def test_capacity_switch_branches_share_one_first_stage(run_capacity_switch: Cal
     first = solutions.train_stage(*longer, 7, capacity_factor=math.inf, steps=6, probe_every=3)
     control = solutions.train_stage(*longer, 7, capacity_factor=math.inf, steps=6, probe_every=3, start_step=6)
     assert runs["control"] == first + control, "The first stage trains the planted, open-road model at unlimited capacity."
+    # Every second stage has to get its own arguments: compare with the same stage run by hand.
+    masked = {"capacity_factor": 0.5, "loss_fn": solutions.served_token_loss}
+    runs = run_capacity_switch(7, {"tight": {"capacity_factor": 0.5}, "masked": masked}, steps=16, probe_every=16)
+    model, streams = solutions.build_road_model(7, routing="planted", road="open", capacity_factor=math.inf, steps=16)
+    solutions.train_stage(model, streams, 7, capacity_factor=math.inf, steps=16, probe_every=16)
+    for name, stage in (("tight", {"capacity_factor": 0.5}), ("masked", masked)):
+        branch = copy.deepcopy(model)
+        expected = solutions.train_stage(branch, streams, 7, start_step=16, steps=16, probe_every=16, **stage)
+        assert runs[name][-1:] == expected, (
+            f"The second stage has to train with the arguments it was given ({', '.join(stage)}): pass all of them to train_stage."
+        )
     print("All tests in `test_capacity_switch_branches_share_one_first_stage` passed!")
 
 
