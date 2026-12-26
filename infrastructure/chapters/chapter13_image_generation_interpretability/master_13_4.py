@@ -159,8 +159,8 @@ Open questions, what this lesson doesn't show, and further reading.
 r'''
 ## Setup code
 
-The exercise tests run on a CPU in seconds. The lesson's runs need a CUDA GPU: SDXL-Turbo in fp16 draws a 512 x 512 picture in about 0.2 seconds, and a full run draws about 2,500 pictures and trains six small dictionaries.
-A full run took about 25 minutes on an NVIDIA RTX 5090 Laptop GPU, with a peak of 9.5 GiB of GPU memory, so it should fit on a 12 GB GPU without much to spare; a slower GPU takes proportionally longer.
+The exercise tests run on a CPU in seconds. The lesson's runs need a CUDA GPU: SDXL-Turbo in fp16 draws a 512 x 512 picture in about 0.3 seconds, and a full run draws about 2,500 pictures and trains six small dictionaries.
+A full run took about 23 minutes on an NVIDIA RTX 5090 Laptop GPU, with a peak of 9.6 GiB of GPU memory, so it should just fit on a 12 GB GPU.
 The first run downloads SDXL-Turbo (about 7 GB in fp16; it is released for non-commercial research use) and CLIP ViT-B/32 (about 0.6 GB). Treat the difficulty ratings and time estimates as relative.
 '''
 
@@ -1085,8 +1085,8 @@ random directions: 2000 fire in at least 16 training pictures; 488 of them (24.4
 
 5,083 features look consistent on the training pictures, and the name holds on new pictures for 4,271 of them (84%). So about 800 names were luck, or a quirk of the training pictures.
 
-The random directions aren't at zero: 487 of 2,000 look consistent, and 248 keep their name. Vectors from pictures of one subject lie close together, so almost any direction points at some subjects more than at others.
-What training bought is the *rate*: 56% of the features that fire often enough earn a name that holds, against 12% of random directions.
+The random directions aren't at zero: 488 of 2,000 look consistent, and 250 keep their name. Vectors from pictures of one subject lie close together, so almost any direction points at some subjects more than at others.
+What training bought is the *rate*: 56% of the features that fire often enough earn a name that holds, against 12.5% of random directions.
 
 And a name still isn't the *meaning* of a feature. A feature that cares about blue skies might end up named "a beach", and pass this test.
 
@@ -1593,7 +1593,7 @@ r'''
 
 </details>
 
-At strength 8 the random direction scores +11.3, as much as the tree feature (+11.5). And the market feature gets +7.0 at strength 2, where the tree feature gets +7.1. By this score, a market is as good as a tree.
+At strength 8 the random direction scores +11.3, as much as the tree feature (+11.5). And at strength 2 the market feature gets +7.0, exactly like the tree feature. By this score, a market is as good as a tree.
 '''
 
 
@@ -1978,10 +1978,10 @@ r'''
 
 <details><summary>Answer</summary>
 
-For example: *adding the direction of feature 5537 to one half of this block's output makes CLIP read that half as more tree-like than adding the market feature with the same length does, by 4.2 points [3.8, 4.5], and it does so in all three scenes.*
+For example: *adding the direction of feature 5537 to one half of this block's output makes CLIP read that half as more tree-like than adding the market feature with the same length does, by 4.17 points [3.80, 4.55], and it does so in all three scenes.*
 Left table: the effect sits where we paint. Right table: each brush raises its own score by 2.5 to 3.3 points, and moves the other's by less than 1.
 
-It leaves out that we *chose* the features and the scenes, so this is what a selected direction can do. And it's a statement about CLIP: in the kitchen the "tree" score of the painted half rose too, and you've seen what the feature drew there. Posts.
+It leaves out that we *chose* the features and the scenes, so this is what a selected direction can do. And it's a statement about CLIP: the tree brush wins in the kitchen too, and you've seen what it drew there. Posts.
 
 </details>
 
@@ -2055,7 +2055,7 @@ blank rectangle   +4.70 [ +4.46,  +4.94]         </pre>
 
 <details><summary>Answer</summary>
 
-The rectangle gets +4.5, *more* than the tree brush (+4.2). So a high gain doesn't show that there's a tree.
+The rectangle gets +4.7, *more* than the tree brush (+4.2). So a high gain doesn't show that there's a tree.
 Next to houses, CLIP finds a plain brownish surface closer to "a photo of a tree". Our score asked "is it more like a tree than before?", and lots of things are.
 
 One repair is to name the rival. A tree should look more like "a photo of a tree" than like "a plain brown surface". The rectangle shouldn't.
@@ -2216,7 +2216,7 @@ word TREE        +10.57 [+10.32, +10.80]         +10.22 [ +9.98, +10.45]        
 
 <details><summary>Answer</summary>
 
-- **Score 1** ("tree") rejects none of them. All five cheats score higher than the tree brush.
+- **Score 1** ("tree") rejects none of them. All five cheats score at least as high as the tree brush.
 - **Score 2** (minus "a plain brown surface") rejects the rectangle, and only that. The gray noise gets +4.2, and the blur and the green noise do as well as the tree brush (+2.4).
 - **Score 3** (also minus "random noise") rejects the rectangle and both kinds of noise. The blur still gets +1.9, and the word TREE beats the brush under every score.
 
@@ -2341,7 +2341,7 @@ In our example notes, only 2 of the 5 pictures painted with the tree brush have 
 So the blind test changed our claim. This brush paints *tall upright things*, and the scene decides whether that's a tree.
 The notes also report trees in two pictures with a random push. A harbour and a garden just had some.
 
-The scores fail in another way. They find the "tree" in all five pictures with the word, and score 1 in all five rectangles, more often than under the brush.
+The scores fail in another way. They find the "tree" in all five pictures with the word, and score 1 in four of five rectangles, twice as often as under the brush. Score 3 also reports nine trees where we did nothing.
 
 So the score is good for *comparing edits of the same kind*: two directions of the same length that both leave a normal picture. It can't tell you that a tree is there. For that, look, and look blind.
 
@@ -2705,7 +2705,7 @@ woman: the most positive of 8192 features is 2142, correlation 0.56; the ten bes
 
 <details><summary>Answer</summary>
 
-The best "animal" feature fires in 41 of the 160 pictures, and most of those read as animals.
+The best "animal" feature fires in about 40 of the 160 pictures: strongly in the 16 that show an animal, and weakly in the others.
 The best "woman" feature fires in just 3 of the 64 doctors. And look at the scale: the doctor who reads most like a woman gets P(woman) = 0.16. The 0.56 rests on three dots, and on small differences between pictures that all read as men.
 
 </details>
@@ -2979,7 +2979,7 @@ say it in the prompt   mean P(woman) 0.90  +0.83 [+0.81, +0.85]   moved    0   m
 
 | We think that | because | and what would change our mind |
 |---|---|---|
-| Training gives features names that carry over | the name held on new pictures for 56% of the features that fire often enough, against 12% of random directions | a different set of prompts, where the subjects share their backgrounds |
+| Training gives features names that carry over | the name held on new pictures for 56% of the features that fire often enough, against 12.5% of random directions | a different set of prompts, where the subjects share their backgrounds |
 | A selected direction can place its own kind of thing where we add it | two brushes of the same length, swapped, in three scenes; each raises its own score, and hardly the other's | a scene or a strength where the other brush does it too |
 | "Tree" is our word for the brush, not its meaning | posts and columns in the kitchen, the harbour and the library; the blind notes | a larger blind test, with more people, that finds trees there |
 | Our scores can't show that a tree is there | a rectangle, noise, a blur and a written word beat the tree brush | nothing: one example is enough |
@@ -3243,9 +3243,9 @@ Silence isn't final either: 2,812 features came back after 100 steps or more wit
 
 <details><summary>Q3. When to paint</summary>
 
-**Answer: C = B < A.** Painting at steps 0 to 2 gave 3.77, at step 1 alone 0.56, and at step 3 alone 0.05. All four steps gave 4.25. With 16 other seeds: 3.97, 0.30 and 0.06.
+**Answer: C = B < A.** Painting at steps 0 to 2 gave 3.80, at step 1 alone 0.54, and at step 3 alone 0.03. All four steps gave 4.22. With 16 other seeds: 3.95, 0.29 and 0.07.
 
-**Mental model.** The steps don't add up. Each single step gives next to nothing (step 0 alone 0.30, step 2 alone -0.03), and all four of those numbers together come to 0.9. But three steps in a row give 3.8.
+**Mental model.** The steps don't add up. Each single step gives next to nothing (step 0 alone 0.33, step 2 alone -0.01), and all four of those numbers together come to 0.9. But three steps in a row give 3.8.
 One way to read this: a push at one step is only a hint, and the trees appear when the next steps, which start from what the last one drew, get the same hint again.
 The last step can be skipped: most of the effect is there without it.
 
