@@ -116,7 +116,7 @@ You'll roll actions out in imagination, draw the cost landscape of one action, s
 > - Implement imagination, a goal cost, elite selection and the cross-entropy method
 > - Implement open-loop and receding-horizon control, and compare both with re-planning from imagined states
 > - Look at what the predictor has learned about actions, as a cost landscape over goals and actions
-> - Compare five planners on the same goals, with a paired interval on the difference and a control that separates feedback from search effort
+> - Compare six planners on the same goals, with a paired interval on the difference and a control that separates feedback from search effort
 
 ### 4️⃣ What is actually controllable?
 
@@ -1328,7 +1328,9 @@ r'''
 **Learned predictor.** A dark diagonal band runs from bottom left to top right: the further ahead the goal is, the larger the cheapest action, and the cheapest action is very nearly the one that turns joint 1 by exactly that offset (correlation 1.00, mean gap 0.03, within 0.25 for every offset).
 Nothing told the predictor the arm's geometry; it read it off trajectories of pictures and actions.
 
-The bright stripe at offset 0 is the one column where the goal picture is exactly the start picture, so moving the arm at all shows up most sharply there.
+**The bright stripe at offset 0.** The latent distance between two pictures of the arm jumps as soon as the arm moves at all, and then flattens: a tiny turn already costs a large share of what a big turn costs.
+In every column where the goal differs from the start, all actions therefore share a large floor, which subtracting the column's minimum removes.
+At offset 0 the goal picture is the start picture, there is no floor, and moving at all stands out.
 
 **Shuffled-action predictor.** No band.
 The panel is nearly flat in the vertical direction: changing the action barely changes the predicted cost, so the cheapest action is decided by small ripples (mostly it sits at the limit, -1) and has nothing to do with the goal (correlation -0.20).
@@ -1612,16 +1614,17 @@ It is tempting to say "feedback did that". But the receding-horizon planner also
 r'''
 ## Plan to a picture
 
-Now we let planners search that landscape, many steps at a time. We sweep the **search budget**, the number of CEM rounds per plan (1, 2, 4), for five planners on the same 120 problems:
+Now we let planners search that landscape, many steps at a time. We sweep the **search budget**, the number of CEM rounds per plan (1, 2, 4), for six planners on the same 120 problems:
 
 - the **receding-horizon** planner with the learned predictor;
+- the **greedy** planner: the same, but it imagines only one step ahead instead of four. It is the strongest simple baseline: does imagining further buy anything?
 - the **open-loop** planner with the learned predictor;
 - **re-planning from imagined states** with the learned predictor: the same search as the receding-horizon planner, at every step, but starting each plan from the model's *own prediction* of where the arm is, never from a new picture.
   It is the control that separates the two things the receding-horizon planner does differently from the open-loop one: it looks at the world again, *and* it searches ten times;
 - the **receding-horizon** planner with the **shuffled-action** predictor: the same planner and network, but its model of actions is detached from what actions do;
 - **random actions**, which never look at a picture. We also run do-nothing (flat zero actions).
 
-**Make a prediction first:** will the curves of the learned planners rise with more search? Where will re-planning from imagined states land: with the open-loop planner (no new pictures), with the receding-horizon planner (the same searches), or in between?
+**Make a prediction first:** will the curves of the learned planners rise with more search? Will looking 4 steps ahead beat looking 1 step ahead, and by how much? Where will re-planning from imagined states land: with the open-loop planner (no new pictures), with the receding-horizon planner (the same searches), or in between?
 Where will the shuffled-action planner end, and will the random-action planner sit above or below it?
 '''
 
@@ -1661,14 +1664,7 @@ print(f"({time.perf_counter() - start:.0f} s)")
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">planner                                   1 it    2 it    4 it    median final error at 4 it
-receding horizon, learned                 0.58    0.64    0.72    0.076 rad
-open loop, learned                        0.23    0.39    0.43    0.178 rad
-replanning from imagined states, learned    0.41    0.42    0.37    0.207 rad
-receding horizon, shuffled actions        0.03    0.02    0.00    0.899 rad
-random actions                            0.03    0.03    0.03    0.779 rad
-do nothing                                0.00    0.00    0.00    0.587 rad
-(188 s)</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_SWEEP</pre>
 
 </details>
 '''
@@ -1740,20 +1736,7 @@ for name in ("receding horizon, learned", "random actions", "do nothing"):
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">paired difference in success at 4 iterations, mean and 95% bootstrap interval over 120 problems
-receding learned - open loop learned     +0.28  [+0.16, +0.40]
-receding learned - imagined replanning   +0.35  [+0.24, +0.46]
-imagined replanning - open loop          -0.07  [-0.17, +0.04]
-receding learned - receding shuffled     +0.72  [+0.63, +0.79]
-receding learned - random actions        +0.69  [+0.61, +0.78]
-receding shuffled - random actions       -0.03  [-0.06, +0.00]
-goal picture shows the start blob, not another +0.00  [-0.09, +0.10]  (success 0.72)
-
-Success of the controls as the tolerance is loosened (a tolerance this loose rewards wandering):
-tolerance (rad)           0.05    0.15     0.3     0.6
-receding horizon, learned    0.30    0.72    0.87    0.94
-random actions            0.00    0.03    0.08    0.30
-do nothing                0.00    0.00    0.00    0.52</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_PAIRED</pre>
 
 </details>
 '''
@@ -1899,7 +1882,7 @@ In both rows the grey blob in the frames is not where the goal picture has it, a
 
 - Imagining is the predictor applied repeatedly to its own output; scoring is the L1 distance to the goal's latent; CEM searches without gradients.
 - A planner is judged on the *real* world, with the true joint angles, on problems it has never seen, and against controls that never look at the picture and one that looks but has no model of actions.
-- Re-planning from the real arm every step is what let the planner survive an arm it had not modelled correctly.
+- At gain 1.3 the receding-horizon planner kept most of its success while open loop lost much of it. The two also differ in how much they search; Q3 of the quiz separates looking again from searching again.
 '''
 
 
@@ -2401,6 +2384,7 @@ r'''
 ## Try it yourself
 
 Draw your own goal. Pick the arm's goal joint angles (`GOAL_THETA`, joint 1 between -2.6 and -0.5, joint 2 between -2.2 and 2.2) and where the blob sits in the goal picture, start the arm anywhere (`play(start_theta)`), and watch the receding-horizon planner try to get there.
+The cell shows a short move and a longer one, with the error after every step.
 Then try `model_shuffled` instead of `model`, or a gain other than 1.
 '''
 
@@ -2490,6 +2474,7 @@ It's the most useful thing that can happen in this lesson, because it shows you 
 **The baseline and the bands.** Every question changes one call from this lesson. The key runs use a **fresh set of 120 held-out problems**, not the ones you planned on in Part 3.
 On it, the baseline (the receding-horizon planner, 4 CEM iterations, 48 candidates per iteration, the learned predictor) succeeds on 0.73; the same planner with the shuffled-action predictor, on 0.04; random actions, on 0.03.
 The interval edges and rankings were fixed from a pilot of the same runs on different problem sets, *before* these key runs; the key runs are the check, and the notebook stops if they disagree with the key. Q4's ranking is also checked on four more search seeds.
+Q4 is not a blind prediction on our side: an earlier version of it was replaced after these problems had been run, because its result straddled an edge.
 In Part 3, three search seeds put the headline success within 0.04 of their mean (we did not retrain the predictor), so an answer that is right only by a hair is not one to rely on.
 '''
 
@@ -2693,9 +2678,9 @@ r'''
 
 **Answer: c.** With 8 candidates and 2 elites the planner succeeds on 0.55 of the fresh problems, against 0.73 with 48 candidates.
 
-**The mental model.** CEM's quality depends on how well a round of samples covers the action sequences. Eight samples of a four-step plan for two joints cover little, but the planner looks again after every step, so it recovers part of what a single poor search loses.
+**The mental model.** CEM's quality depends on how well a round of samples covers the action sequences. Eight samples of a four-step plan for two joints cover little, and the planner still succeeds on more than half of the problems. It also looks again after every step, but we didn't run 8 candidates without that, so we can't say how much of the success is owed to it.
 
-If you chose a or b you expected the search to be the whole planner; feedback and a good cost landscape carry much of it. If you chose d or e, remember that success rose with the number of CEM iterations in Part 3: the search budget does matter.
+If you chose a or b you expected success to collapse with a much smaller search; it did not. If you chose d or e, remember that success rose with the number of CEM iterations in Part 3: the search budget does matter.
 
 </details>
 
@@ -2725,7 +2710,7 @@ If you put B between A and C, you gave credit to the extra searching. Part 3's c
 <details>
 <summary>Reveal - Q4: colour or size?</summary>
 
-**Answer: C < A = B.** Success is 0.73 with the small grey blob, 0.66 with the small red one and 0.32 with the large grey one. Over search seeds 0 to 4, giving the small blob the arm's colour costs between 0.02 and 0.09, and making the grey blob large costs at least 0.33.
+**Answer: C < A = B.** Success is 0.73 with the small grey blob, 0.66 with the small red one and 0.32 with the large grey one. Over search seeds 0 to 4, giving the small blob the arm's colour costs between 0.02 and 0.09 (red is below grey on all five seeds, but inside the 0.2 margin that counts as a tie), and making the grey blob large costs at least 0.33.
 
 **The mental model.** A blob's colour matching the arm is what would confuse a person looking for "the red thing". The planner compares whole latents, and there the *size* of what no action can move mattered far more than its colour.
 We measured success, not rankings or what the encoder attends to, so why the large blob hurts is open.
@@ -2875,18 +2860,7 @@ r'''
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">baseline (learned, receding, 4 iterations, 48 candidates): 0.733   shuffled-action predictor: 0.042   random actions: 0.033
-Q1: 8 candidates, 2 elites: 0.550
-Q2: gain 2.0: 0.233   (random actions at gain 2.0: 0.017)
-Q3: success at gain 1.3, open loop / imagined re-planning / receding horizon: 0.192 / 0.150 / 0.633
-Q4: success with blob A (grey, 0.07) / B (red, 0.07) / C (grey, 0.2): 0.733 / 0.658 / 0.317
-Q4: blob A, search seeds 0 to 4: 0.733  0.725  0.658  0.692  0.667
-Q4: blob B, search seeds 0 to 4: 0.658  0.633  0.575  0.675  0.617
-Q4: blob C, search seeds 0 to 4: 0.317  0.317  0.283  0.300  0.333
-Q5: shuffled predictor, joint-1 overlap: 0.008   (learned predictor: 0.059; random direction: 0.010)
-key runs took 392 s
-Peak GPU memory of this whole run: 4.3 GiB
-The key matches the runs: {'Q1': 'c', 'Q2': 'b', 'Q3': 'A = B &lt; C', 'Q4': 'C &lt; A = B', 'Q5': 'a'}</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_QUIZ</pre>
 
 </details>
 '''
@@ -2906,9 +2880,9 @@ One panel per question. **Q1:** success with 48 and with 8 candidates. **Q2:** s
 
 ## What this quiz tested
 
-- **Q1, search size:** fewer candidates cost success (0.55 against 0.73), but feedback keeps the planner well above chance.
+- **Q1, search size:** fewer candidates cost success (0.55 against 0.73), and the planner stays well above chance.
 - **Q2, a wrong model of the arm:** re-planning absorbs a gain of 1.3, not of 2.0 (0.23).
-- **Q3, where the feedback comes from:** only a new observation helps (0.63 against 0.19 and 0.15).
+- **Q3, where the feedback comes from:** at gain 1.3 a new observation helps (0.63); searching again from imagined states showed no gain over open loop (0.15 and 0.19).
 - **Q4, a distractor's colour and size:** colour changed little, size a great deal.
 - **Q5, readable against controllable:** without action labels, the action span misses the joint direction (0.008, like a random direction).
 '''
@@ -2942,6 +2916,7 @@ r'''
 - **No real robot.** The actions are joint-angle increments in a simulator with a known gain. V-JEPA 2-AC trains its predictor on robot data and plans end-effector motions with a real arm, and its released checkpoint is a different model from the predictor you trained here.
 - **Few seeds.** One trained predictor, three search seeds for the headline planner, and paired intervals that resample problems only, not search seeds. We never retrained the predictor, so a small difference between planners might not survive a second training run.
 - **A ceiling we didn't explain.** With 4 CEM iterations, 28% of the problems fail at a 0.15 radian tolerance and 13% still fail at 0.3. We didn't test whether it's the pooled 4 x 4 cells, the amount of training data or the L1 cost.
+  One lead, also untested, is the shape of that distance (the stripe in the cost landscape): if it rises steeply at first and then flattens, being nearly at the goal costs not much less than being far from it.
 - **Success is a threshold.** We report success at one tolerance and the median final error, and we controlled for do-nothing and random actions. A different tolerance, a different goal distribution or a longer episode would move every number.
 
 ## Further research
