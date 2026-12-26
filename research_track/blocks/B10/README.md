@@ -226,7 +226,7 @@ These are the vectors at the *input* of the language model, before its first lay
 | Every word of 4,000 captions | 19.3% | 6.5% |
 | One caption vector per word, picked at random | 11.5% | 4.2% |
 
-With all caption words, a patch names the object 13 points more often when it lies on the object (95% interval over photos, 8 to 17). Objects tend to sit in the middle, so a word that always turned up there would score too. Against background equally far from the centre, 10 points remain (4 to 15). The last row is another control. The caption dictionary is a hundred times larger, and the embedding matrix has no row at all for names like "giraffe" that take two tokens. So give both exactly the same words and one vector for each. The captions still win, in each of five random draws (7 to 9 points on the object over elsewhere, against 1.8 for the matrix).
+With all caption words, a patch names the object 13 points more often when it lies on the object (95% interval over photos, 8 to 17). Objects tend to sit in the middle, so a word that always turned up there would score too. Against background about equally far from the centre (within half a patch), 10 points remain (4 to 15). The last row is another control. The caption dictionary is a hundred times larger, and the embedding matrix has no row at all for names like "giraffe" that take two tokens. So give both exactly the same words and one vector for each. The captions still win, in each of five random draws (7 to 9 points on the object over elsewhere, against 1.8 for the matrix).
 
 So had you stopped at the embedding matrix, you'd have concluded that image patches hardly say anything in words. The study also reads the patches after later layers (left panel of the next figure). Of the layers we read, the matrix first works at layer 24. There, with the same words, we can't tell the two dictionaries apart.
 
@@ -266,7 +266,7 @@ We only read patches that the hole covers completely.
 
 This is W46 again, inside a model that writes. With exactly equal area hidden, the object-shaped hole says the name 6 points more often than the box (95% interval 4 to 9). (Two of the 50 photos don't have enough background left for that, so this uses 48.) So the outline seems to leak here too, or something that lies right beside it, because the box hides that as well.
 
-The last three rows show something else. They use the 21 photos with room for the whole box in the background. Paint the box or the object-shaped hole there and leave the object alone. The patches underneath now show nothing, and about one in ten still says the object's name, whichever shape the hole has. We can't resolve a difference from the untouched background (1 point for the object's shape, −7 to 8, and 4 for the box, −1 to 8). (One photo makes the untouched row look high: there 80% of these patches name the object, and without it the row is 5.5%.) The box has no outline to read, only one flat colour, so there the name may come from elsewhere in the photo. The object is still in it. But be careful with 13%: 4 of these 21 photos show a train, so a readout that always said "train" would get 19%. (The moved object-shaped hole does carry the outline along, so that row alone wouldn't show this.) A patch isn't a private window onto its own pixels. The vision encoder lets every patch look at all the others, so each one can carry information from elsewhere, and a word can be right about the photo and wrong about the place. That's why the first table has a column for "elsewhere".
+The last three rows show something else. They use the 21 photos with room for the whole box in the background. Paint the box or the object-shaped hole there and leave the object alone. The patches underneath now show nothing, and about one in ten still says the object's name, whichever shape the hole has. We can't resolve a difference from the untouched background (1 point for the object's shape, −7 to 8, and 4 for the box, −1 to 8). (One photo makes the untouched row look high: there 80% of these patches name the object, and without it the row is 5.5%.) The box has no outline to read, only one flat colour, so there the name may come from elsewhere in the photo. The object is still in it. But be careful with 13%: in 4 of these 21 photos the main object is a train, so a readout that always said "train" would get 19%. (The moved object-shaped hole does carry the outline along, so that row alone wouldn't show this.) A patch isn't a private window onto its own pixels. The vision encoder lets every patch look at all the others, so each one can carry information from elsewhere, and a word can be right about the photo and wrong about the place. That's why the first table has a column for "elsewhere".
 
 </details>
 
@@ -369,14 +369,14 @@ One gap is left, between the wrong rounds and the right ones: 7.0 nats against 1
 
 </details>
 
-**Back to your third prediction.** What did the examples teach about *this* witness? One control tells you: give the same record to somebody else. Observer 8 makes all the earlier reports, right or wrong, and then Observer 7 reports on the picture as before. If the model keeps the two apart, how should Observer 8's record change what Observer 7's report counts? What do you expect it to do? Forecast it for the record that is shown and for the one that is told.
+**Back to your third prediction.** What did the examples teach about *this* witness? One control tells you: give the same record to somebody else. Observer 8 makes all the earlier reports, right or wrong, and then Observer 7 reports on the picture as before. If a record counts only for the observer who earned it, how should Observer 8's record change what Observer 7's report counts? What do you expect it to do? Forecast it for the record that is shown and for the one that is told.
 
 <details>
 <summary>Whose record is it?</summary>
 
 ![Observer 7's report counts less after a wrong record, whether the record is its own or Observer 8's](figures/w48_whose.png)
 
-If the model kept them apart, the dashed lines would be flat. Where the record is shown, the dashed line falls almost exactly like the solid one. Where it's told, it starts lower and ends in the same place:
+If a record counted only for the observer who earned it, the dashed lines would be flat. Where the record is shown, the dashed line falls almost exactly like the solid one. Where it's told, it starts lower and ends in the same place:
 
 | Observer 7's report counts (nats) | After a right record | After a wrong record |
 |---|---:|---:|
@@ -385,11 +385,11 @@ If the model kept them apart, the dashed lines would be flat. Where the record i
 | Told, its own record | 3.7 | −2.1 |
 | Told, Observer 8's record | 1.3 | −2.0 |
 
-Of the 3.5 nats that four shown mistakes cost, only 0.3 depend on who made them (95% interval −0.1 to 0.6). So hardly any of it is about this witness.
+Of the 3.5 nats between a right and a wrong record, only 0.3 depend on whose record it is (95% interval −0.1 to 0.6). So hardly any of it is about this witness.
 
-The told record is stranger still. The sentence names Observer 8, and the model turns *Observer 7's* reports around, just as far as if they were the liar's. After praise it matters whose record it is (3.7 against 1.3). After blame it doesn't (−2.1 against −2.0). If you work on fairness, you know this pattern from people: one member's mistakes get counted against the whole group.
+The told record is stranger still. The sentence names Observer 8, and the model turns *Observer 7's* reports around, just as far as if they were the liar's. After praise it matters whose record it is (3.7 against 1.3). After blame it doesn't (−2.1 against −2.0). If you work on fairness, it may remind you of people who count one member's mistakes against the whole group. Whether the model gets there in a similar way is another question.
 
-That's English. In Czech, four shown mistakes cost 1.2 nats, whoever made them. In Japanese they cost 4.0 as the witness's own and 3.4 as Observer 8's, so there a small part does depend on whose they are (0.6, interval 0.3 to 0.9). The told record doesn't travel everywhere: in Czech, praise or blame for Observer 8 makes little difference to Observer 7 (−0.2 against −0.4).
+That's English. In Czech, the shown right and wrong records are 1.2 nats apart, whoever earned them. In Japanese it's 4.0 for the witness's own and 3.4 for Observer 8's, so there a small part does depend on whose they are (0.6, interval 0.3 to 0.9). The told record doesn't travel everywhere: in Czech, praise or blame for Observer 8 makes little difference to Observer 7 (−0.2 against −0.4).
 
 We had read the gap in the first table as distrust ourselves. Two numbers there should have warned us. The *picture* counts less after the wrong rounds, too:
 
@@ -425,7 +425,7 @@ Part of this has little to do with trust. For a hard absence, *any* report makes
 
 It doesn't cross zero. After sixteen wrong reports the witness still counts 3.7 nats (3.0 to 4.4), against 8.8 after sixteen right ones.
 
-Now the report does lose more than the picture: 42% of its effect remains [38, 46], against 55% of the picture's [50, 60]. Wrong against half right shows it too (66% against 78%). Is that distrust of the liar, at last? Look at the block "Whose record is it?" in the output. When Observer 8 makes the sixteen mistakes, Observer 7's report drops almost as far, from 9.1 to 4.4. Of the 5.1 nats it loses after its own mistakes, only 0.4 depend on whose they were (0.0 to 0.8). So with more examples the model learns to discount reports, not this witness. And one sentence still does far more than sixteen examples.
+Now the report does lose more than the picture: 42% of its effect remains [38, 46], against 55% of the picture's [50, 60]. Wrong against half right shows it too (66% against 78%). Is that distrust of the liar, at last? Look at the block "Whose record is it?" in the output. With Observer 8's records the gap is almost as large, 9.1 against 4.4. Of the 5.1 nats between Observer 7's own right and wrong records, only 0.4 depend on whose they are (0.0 to 0.8). So with more examples, too, the model changes how much it goes by reports, not how much it goes by this witness. And one sentence still does far more than sixteen examples.
 
 </details>
 
@@ -505,7 +505,7 @@ Careful, though: the ghost doesn't choose between the two stories. If A and B sh
 
 ![Top, glyph A, glyph B and both as arrows in the bottleneck. Bottom, the answer "A is there" while a second glyph fades in](figures/w49_tug.png)
 
-Look at the arrows first. They show where a glyph moves the bottleneck. With 4 numbers, B (always the longer arrow here) points the opposite way from A, and "both" ends up close to the start, on B's side. With 8 or 16 they stand nearly at right angles, and "both" gets a place of its own. Your sketch should be lowest at width 4 and then level off near 1.1, short of the 1.41 of a right angle:
+Look at the arrows first. They show where a glyph moves the bottleneck. With 4 numbers, B (always the longer arrow here) points the opposite way from A, and "both" ends up close to the start, on B's side. With 8 or 16 they stand nearly at right angles, and "both" gets a place of its own. Your sketch should be lowest at width 4 and then level off near 1.1, short of the 1.41 of a right angle. (The arrows show one pair per world. In the curves below them, each of the eight glyphs takes its turn as A.)
 
 | Bottleneck | Movement, two strangers | Movement, two partners | Partners: one or both missed | Same, last layer retrained |
 |---:|---:|---:|---:|---:|
@@ -565,7 +565,7 @@ We'll train the same small encoder in seven ways: three contrastive ones, one th
 
 1. Show each encoder a red triangle and ask for its seven nearest pictures. With hue changes you'd expect triangles of any colour. What do you expect without them? Is that encoder better or worse at shape than one that was never trained? And does rebuilding the pixels keep shape, hue or both?
 2. Hue changes do two things at once. The two copies disagree about colour, so keeping it is punished. And colour becomes useless for telling pictures apart. The third contrastive encoder separates the two. Its copies always agree on the hue, but so does every other picture in the batch: all red this step, all green the next. The copies never disagree about colour, and it never helps to tell them from the rest. What does this encoder keep: shape, hue, both or neither?
-3. In latent prediction, the encoder sees part of a picture and predicts the code that a slow-moving average of itself gives to the whole one. Replace that slow target with the encoder itself, once as a frozen copy and once learning too: the loss drops from 0.0009 to 0.0002 and 0.0001. Better? Which of the three has the largest spread of codes, the highest effective rank, the best readout of shape?
+3. In latent prediction, the encoder sees part of a picture and predicts the code that a slow-moving average of itself gives to the whole one. Replace that slow target with the encoder itself, once with its gradient stopped and once learning too: the loss drops from 0.0009 to 0.0002 and 0.0001. Better? Which of the three has the largest spread of codes, the highest effective rank, the best readout of shape?
 
 **Write these first.**
 
@@ -607,7 +607,7 @@ With hue changes the neighbours are triangles and plus signs in every colour. Wi
 
 (The labels in the figure count what the neighbours share with the query. The table asks a linear readout. They're different exams, so the numbers differ.)
 
-The encoder trained with hue changes is blind to colour: guessing gives 90°. The one trained without is worse at shape than an encoder that was never trained (23% against 27%). Only pixel rebuilding keeps something of both.
+The encoder trained with hue changes is blind to colour: guessing gives 90°. The one trained without is worse at shape than an encoder that was never trained (23% against 27%). Of the three trained ones, only pixel rebuilding keeps a good part of both.
 
 </details>
 
@@ -699,7 +699,7 @@ CKA hardly tells them apart, about 0.6 for both. The answers do: the first pair 
 | Half the circle | 74% | 85° |
 | The full circle | 72% | 89° |
 
-It tips over. Half a circle blinds the encoder almost as well as a full one. With a fifth it keeps the hue, and it reads shape better than without any changes. After such a small turn a red shape is still reddish, so hue still rules out most of the other pictures, but no longer all of them. Our guess is that the encoder then needs both. How would you test that?
+(This is a run of its own, so its first and last rows differ a little from the table above.) It tips over. Half a circle blinds the encoder almost as well as a full one. With a fifth it keeps the hue, and it reads shape better than without any changes. After such a small turn a red shape is still reddish, so hue still rules out most of the other pictures, but no longer all of them. Our guess is that the encoder then needs both. How would you test that?
 
 So "trained with colour changes" says little until you know how large they were. DINOv2's 6° fits the second row, though a toy can't prove that this is the reason. Where between a fifth and a half does it tip? That's one number in one line, and we haven't looked.
 
