@@ -196,6 +196,9 @@ def find(pairing: Pairing, bound: float, blocks: tuple[int, ...] = BLOCKS) -> Te
     found = []
     for block in blocks:
         pairs = torch.as_tensor(pairing(reading(block), bound)).long().reshape(-1, 2)
+        # The coin picks a column, so put every learner's pairs in the same order.
+        pairs = pairs.sort(dim=1).values
+        pairs = pairs[pairs[:, 0].argsort()]
         found.append(F.pad(pairs, (1, 0), value=block))
     return torch.cat(found)
 

@@ -36,7 +36,7 @@ def broken():
 
 
 def one_group_at_a_time(states, labels, groups, fit):
-    """Holding out a single group each time is slower and just as honest."""
+    """This is honest, too, but it takes thousands of fits on the real rows."""
     scores = torch.zeros(labels.shape)
     for name in groups.unique():
         predict = fit(states[groups != name], labels[groups != name])
@@ -55,19 +55,26 @@ def with_a_dictionary(states, labels, groups, fit):
     return torch.cat(scores)[torch.cat(order).argsort()]
 
 
-def with_uneven_folds(states, labels, groups, fit):
+def with_uneven_folds(seed=5):
     """Throwing a ten-sided die for every group is a random deal, too."""
-    names, member = groups.unique(return_inverse=True)
-    generator = torch.Generator().manual_seed(5)
-    fold = torch.randint(10, (len(names),), generator=generator)[member]
-    return by_fold(lambda *_: fold)(states, labels, groups, fit)
+
+    def thrown(states, labels, groups):
+        names, member = groups.unique(return_inverse=True)
+        generator = torch.Generator().manual_seed(seed)
+        return torch.randint(10, (len(names),), generator=generator)[member]
+
+    return lambda *args: by_fold(thrown)(*args)
 
 
-@pytest.mark.parametrize(
-    "answer", [w13.outside_scores, one_group_at_a_time, with_a_dictionary, with_uneven_folds]
-)
+@pytest.mark.parametrize("answer", [w13.outside_scores, with_a_dictionary, with_uneven_folds()])
 def test_check_accepts_correct_answers(answer):
     w13.check(answer)
+
+
+def test_check_accepts_every_throw_of_the_die():
+    """In a small case, a valid deal can leave folds empty or put most groups in one."""
+    for seed in range(200):
+        w13.check(with_uneven_folds(seed))
 
 
 def by_fold(choose, swap=False):
@@ -157,6 +164,7 @@ def chunks_of_sorted_ids(states, labels, groups):
         (forgets_the_order, "back in order"),
         (shuffled_labels, "same rows"),
         (by_fold(lambda *args: dealt(*args, folds=3)), "ten folds"),
+        (one_group_at_a_time, "ten folds"),
         (forgets_a_row, "every row outside"),
         (trains_twice_on_a_row, "every row outside"),
         (one_column_for_all, "columns of the scores"),

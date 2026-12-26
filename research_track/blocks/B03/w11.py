@@ -414,7 +414,7 @@ def summary(result: dict) -> str:
             f"coordinates {lowest[1]:.1f}"
         ),
         f"gain times weights, smallest of 768 (typical = 1): {weakest}",
-        f"without 447, LayerNorm makes the others {percent(alone['the others grow by'])} larger",
+        f"without 447, LayerNorm multiplies the others by {percent(alone['the others grow by'])} more",
         (
             f"447 holds {percent(sizes['447']['share'])} of the squared length. After a random "
             f"rotation, the most is {100 * result['rotation']['largest share after']:.1f}%"

@@ -287,7 +287,7 @@ def test_guide_quotes_the_saved_result():
             f"{strength['weakest']['447']:.2f} times as far, "
             f"and it's {damage(strength['random push, shorter by that factor'])}"
         ),
-        f"the other coordinates get larger, by {w11.percent(alone['the others grow by'])} on average",
+        f"multiplies the other coordinates by {w11.percent(alone['the others grow by'])} more",
         (
             f"losing 447 costs {damage(alone['447 lost'])} on its own, the rescaling "
             f"{damage(alone['others larger'])}, and both together {damage(own['447 erased'])}"

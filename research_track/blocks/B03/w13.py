@@ -439,7 +439,7 @@ def check(function: Callable[[Tensor, Tensor, Tensor, Fit], Tensor]) -> None:
     generator = torch.Generator().manual_seed(1)
     ids = 10 * (1 + torch.randperm(5000, generator=generator)[:100])
     check_with(function, ids)
-    check_with(function, ids[:3])  # fewer groups than folds
+    check_with(function, ids[:7])  # fewer groups than folds
 
 
 def check_with(function: Callable[[Tensor, Tensor, Tensor, Fit], Tensor], ids: Tensor) -> None:
@@ -482,7 +482,10 @@ def check_with(function: Callable[[Tensor, Tensor, Tensor, Fit], Tensor], ids: T
             "Some rows are scored by a probe that trained on other rows of the same group. "
             "Deal out whole groups, not rows."
         )
-        assert len(seen) >= count / 2, "Train on everything outside the fold, not on the fold."
+        # A die can put most of seven groups in one fold, so we only ask this of many groups.
+        assert len(ids) <= 10 or len(seen) >= count / 2, (
+            "Train on everything outside the fold, not on the fold."
+        )
         assert torch.equal(seen.sort().values, (~scored).nonzero()[:, 0]), (
             "Train on every row outside the fold, once. "
             f"One probe got {len(seen)} rows instead of {int((~scored).sum())}."
@@ -490,8 +493,9 @@ def check_with(function: Callable[[Tensor, Tensor, Tensor, Fit], Tensor], ids: T
         if len(ids) > 10:
             varied = (labels[seen] != labels[seen][0]).any(0).all()
             assert varied, "A probe trained on one kind of label only. Deal groups at random."
-    enough = min(10, len(ids))
-    assert len(used) >= enough, f"Deal the groups into ten folds. This made only {len(used)}."
+    if len(ids) <= 10:
+        return
+    assert len(used) == 10, f"Deal the groups into ten folds. This made {len(used)}."
     rank = groups.unique(return_inverse=True)[1]
     held = [rank[probes[:, 0] == probe].unique() for probe in used]
     in_order = all(len(one) > 1 and one[-1] - one[0] == len(one) - 1 for one in held)

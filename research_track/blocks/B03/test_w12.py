@@ -215,6 +215,7 @@ def test_guide_quotes_the_saved_result():
     pair, deleted = result["one pair"], result["deleted"]
     ways = result["directions"]
     same, opposite = ways["same, above 0.7"], ways["opposite, below -0.5"]
+    farther = ways["opposite, below -0.7"]
     own, pages = deleted["GPT-2's own"], deleted["course pages"]
     unrelated = deleted["GPT-2's own, unrelated neurons"]
     more = deleted["GPT-2's own, blocks 0 and 1 added"]
@@ -257,7 +258,9 @@ def test_guide_quotes_the_saved_result():
         f"{damage(unrelated, one)}, {damage(unrelated, half)} and {damage(unrelated, every)}",
         f"the {matched[one]['neurons']} pairs with a match within 10%",
         f"{damage(matched, one)} for one of each pair against {damage(matched, every)} for both",
-        f"cosine {signed(opposite['write cosine'])}, {opposite['pairs']} pairs",
+        f"there are {farther['pairs']} pairs, and they write opposite directions just as clearly",
+        f"({signed(farther['write cosine'])})",
+        f"{opposite['pairs']}, with a write cosine of {signed(opposite['write cosine'])}",
         (
             f"{w12.percent(rarely['together'], 1)} of the words, where chance would give "
             f"{w12.percent(rarely['by chance'], 1)}"
@@ -290,6 +293,20 @@ def test_the_mistake_does_what_the_guide_says(model):
     assert_close(one, every, atol=1e-2, rtol=0)
     null = w12.shuffled(w12.reading(2), torch.Generator().manual_seed(0))
     assert len(function(null, w12.LOOSE)) == len(pairs)
+
+
+def test_the_order_of_the_pairs_does_not_matter(monkeypatch):
+    read = torch.randn(80, 6, generator=torch.Generator().manual_seed(0))
+    monkeypatch.setattr(w12, "reading", lambda block: read)
+
+    def turned_around(read, bound):
+        return w12.partners(read, bound).flip(0, 1)
+
+    pairs = w12.find(w12.partners, 0.7, (2, 3))
+    assert len(pairs) > 4
+    assert torch.equal(pairs, w12.find(turned_around, 0.7, (2, 3)))
+    each = w12.partners(read, 0.7)
+    assert torch.equal(pairs[: len(each), 1:], each), "Our own order stays as it was."
 
 
 def test_the_broken_run_fits_the_experiment():
