@@ -2079,7 +2079,7 @@ r'''
 
 The figure shows one pair of digits, with the average flow over each digit written above each panel: frame 0 in magenta, frame 1 in green, the flow in yellow. The left column is the truth, then each model's prediction.
 The lower row is the upper row played backwards, so the colours swap and every arrow should turn around.
-MC-JEPA's arrows point up on one digit and down on the other, and both reverse. The control trained on mismatched pairs has arrows that wander sideways; in the upper row it gets the middle digit's direction wrong. The random encoder's flow is zero.
+MC-JEPA's arrows alternate across the three digits (up, down, up), shortest on the middle one, and all reverse in the lower row. The control trained on mismatched pairs has arrows that wander sideways; in the upper row it gets the middle digit's direction wrong. The random encoder's flow is zero.
 What this establishes: the motion branch reads the motion between the frames (on a still clip its reading is close to zero) and the flow is local rather than a whole-picture shift, on clips where a single picture tells nothing.
 What it does **not** establish is that predicting a frame from *its own* past is the reason: a warping loss learns to see motion from mismatched pairs.
 
