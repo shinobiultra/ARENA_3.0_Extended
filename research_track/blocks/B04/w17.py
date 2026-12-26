@@ -22,6 +22,7 @@ from torch.testing import assert_close
 from . import course_text
 from . import gpt2_core as core
 from . import gpt2_dictionary as dictionaries
+from .w16 import copy_and_control
 
 AXIS = 447  # the largest coordinate of nearly every state
 RIVAL = 6144  # the dictionary whose error we match by moving AXIS
@@ -29,6 +30,7 @@ ITEMS = 24  # words in a list
 SHOWN = 8  # how many answers of the first list we print
 AVERAGE, MOVED = "same state everywhere", "only coordinate 447 moved"
 RANDOM = "moved in a random direction"
+MATCHED = "random, same length as copy"  # the control from W16: same distance and same length
 
 WORDS = """
     time year people way day man thing woman life child world school state family student group
@@ -80,11 +82,13 @@ def make_copy(name: str, states: Tensor) -> Tensor:
     """One copy of `[text, word, 768]` states. A number names a dictionary's width."""
     if name == AVERAGE:
         return states.mean((0, 1)).expand_as(states)
-    if name in (MOVED, RANDOM):  # as far from every state as the copy of the dictionary RIVAL
+    if name in (MOVED, RANDOM, MATCHED):  # as far from every state as the copy of RIVAL
+        noise = torch.randn(states.shape, generator=torch.Generator().manual_seed(0))
+        if name == MATCHED:
+            return copy_and_control(states, *dictionaries.dictionary(RIVAL), noise)[1]
         steps = torch.zeros_like(states)
         steps[..., AXIS] = -1
         if name == RANDOM:
-            noise = torch.randn(states.shape, generator=torch.Generator().manual_seed(0))
             steps = F.normalize(noise, dim=-1)
         return states + (make_copy(str(RIVAL), states) - states).norm(dim=-1, keepdim=True) * steps
     found = dictionaries.dictionary(int(name))
@@ -150,16 +154,16 @@ def experiment(
     own = {name: predict(row, row[:, 1:]) for name, row in states.items()}
     shown = {"GPT-2": answers(own["lists"])}
     copies = {}
-    for name in (AVERAGE, *map(str, widths), RANDOM, MOVED):
+    for name in (AVERAGE, *map(str, widths), RANDOM, MATCHED, MOVED):
         row = {}
         for kind, state in states.items():
             copy = make_copy(name, state[:, 1:])
             new = predict(state, copy)
             row[kind] = score(yardsticks, state, copy, own[kind], new)
+            if name.isdigit():
+                codes = dictionaries.dictionary(int(name)).encode(state[:, 1:])
+                row[kind]["active features"] = (codes > 0).float().sum(-1).mean().item()
         row["job"] = job(new, tokens["lists"])  # the lists come last
-        if name.isdigit():
-            codes = dictionaries.dictionary(int(name)).encode(states["pages"][:, 1:])
-            row["active features"] = (codes > 0).float().sum(-1).mean().item()
         if name in (MOVED, str(RIVAL)):
             shown[name] = answers(new)
         copies[name] = row
@@ -195,25 +199,28 @@ def summary(result: dict) -> str:
     """Every number that the guide quotes, then the answers for one list."""
     copies, shown, clean = result["copies"], result["example"], result["job without a copy"]
     lines = [
-        f"{'':<29}{'word lists':^51}{'course pages':>25}",
+        f"{'':<29}{'word lists':^55}{'course pages':^22}",
         (
-            f"{'copy':<29}{'misses by':>11}{'explained':>11}{'KL':>7}{'right':>22}"
-            f"{'on':>7}{'explained':>11}{'KL':>7}"
+            f"{'copy':<29}{'on':>4}{'misses by':>11}{'explained':>11}{'KL':>7}{'right':>22}"
+            f"{'on':>5}{'explained':>11}{'KL':>7}"
         ),
     ]
     for name, row in copies.items():
         lists, pages = row["lists"], row["pages"]
-        active = f"{row['active features']:.0f}" if "active features" in row else ""
+        on = [
+            f"{texts['active features']:.0f}" if "active features" in texts else ""
+            for texts in (lists, pages)
+        ]
         lines.append(
-            f"{label(name):<29}{lists['distance']:>11.0f}"
+            f"{label(name):<29}{on[0]:>4}{lists['distance']:>11.0f}"
             f"{percent(lists['explained']):>11}{lists['divergence']['mean']:>7.3f}"
             f"{row['job']['right']:>5}, {spread(row['job']):<15}"
-            f"{active:>7}{percent(pages['explained']):>11}{pages['divergence']['mean']:>7.3f}"
+            f"{on[1]:>5}{percent(pages['explained']):>11}{pages['divergence']['mean']:>7.3f}"
         )
     lines += [
         (
-            f"{'GPT-2 with its own states':<29}{0:>11}{percent(1):>11}{0:>7.3f}"
-            f"{clean['right']:>5}, {spread(clean):<15}{'':>7}{percent(1):>11}{0:>7.3f}"
+            f"{'GPT-2 with its own states':<29}{'':>4}{0:>11}{percent(1):>11}{0:>7.3f}"
+            f"{clean['right']:>5}, {spread(clean):<15}{'':>5}{percent(1):>11}{0:>7.3f}"
         ),
         "on: features that fire per word. misses by: distance from the state, on average.",
         "explained: share of the variance. KL: change of the next-word probabilities.",

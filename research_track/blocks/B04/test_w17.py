@@ -228,12 +228,15 @@ def test_the_job_scores_the_next_word_of_the_second_pass():
 @torch.no_grad()
 def test_the_moved_copy_misses_by_the_same_distance_at_every_word(model):
     states = dictionaries.states_before_dictionary(w17.lists_twice(2))[:, 1:]
-    names = w17.MOVED, w17.RANDOM, str(w17.RIVAL)
-    moved, pushed, copy = (w17.make_copy(name, states) for name in names)
+    names = w17.MOVED, w17.RANDOM, w17.MATCHED, str(w17.RIVAL)
+    moved, pushed, matched, copy = (w17.make_copy(name, states) for name in names)
     assert (moved != states).any(0).any(0).nonzero().flatten().tolist() == [w17.AXIS]
-    for other in (moved, pushed):
+    for other in (moved, pushed, matched):
         distances = ((part - states).norm(dim=-1) for part in (other, copy))
         assert_close(*distances, atol=1e-3, rtol=1e-5)
+    center = dictionaries.dictionary(w17.RIVAL).center
+    lengths = ((part - center).norm(dim=-1) for part in (matched, copy))
+    assert_close(*lengths, atol=1e-3, rtol=1e-5)
 
 
 # The guide
@@ -254,7 +257,10 @@ def test_guide_quotes_the_saved_result():
     copies, clean = result["copies"], result["job without a copy"]
     small, third, rival, large = (copies[name] for name in ("768", "3072", "6144", "24576"))
     moved = copies[w17.MOVED]
-    active = [row["active features"] for row in copies.values() if "active features" in row]
+    on = {
+        kind: [row[kind]["active features"] for name, row in copies.items() if name.isdigit()]
+        for kind in ("lists", "pages")
+    }
 
     def row(name, label):
         lists, job = copies[name]["lists"], copies[name]["job"]
@@ -272,6 +278,8 @@ def test_guide_quotes_the_saved_result():
         f"for {result['texts']} pieces of the course pages",
         row("6144", "Dictionary, 6,144 features"),
         row(w17.RANDOM, "Moved in a random direction"),
+        row(w17.MATCHED, "Random, same length as the copy"),
+        f"distance *and* length gets {percent(copies[w17.MATCHED]['job']['mean'])} right",
         row(w17.MOVED, "Only coordinate 447 moved"),
         f"{rival['job']['right']} of {clean['of']} words right with one copy",
         f"and {moved['job']['right']} with the other",
@@ -280,7 +288,10 @@ def test_guide_quotes_the_saved_result():
             f"{rival['pages']['divergence']['mean']:.3f} for the dictionary and "
             f"{moved['pages']['divergence']['mean']:.3f} for the moved coordinate"
         ),
-        f"between {min(active):.0f} and {max(active):.0f} features on per word",
+        (
+            f"between {min(on['lists']):.0f} and {max(on['lists']):.0f} features on per word of the "
+            f"lists, and between {min(on['pages']):.0f} and {max(on['pages']):.0f} on the course pages"
+        ),
         f"explained variance goes {change(third, rival, 'lists', 'explained')}",
         f"the right words go {change(third, rival, 'job', 'mean')}",
         f"the six dictionaries explain {change(small, large, 'lists', 'explained')}",
