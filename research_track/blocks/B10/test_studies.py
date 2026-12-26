@@ -402,6 +402,10 @@ def check_coverage(fn):
     tall = np.zeros((4, 2), dtype=bool)
     tall[:3, 0] = True  # tiles needn't be square: four rows and one column each
     np.testing.assert_allclose(fn(tall, 1, 2), [0.75, 0])
+    large = np.ones((32, 64), dtype=bool)  # two tiles of 1,024 pixels, more than one byte can count
+    large[0, 32] = False
+    message = "a full tile is exactly 1, and one missing pixel must show"
+    np.testing.assert_allclose(fn(large, 1, 2), [1, 1023 / 1024], err_msg=message)
 
 
 def test_coverage():
@@ -412,6 +416,13 @@ def test_coverage():
     rejects(check_coverage, lambda m, r, c: 1.0 * m.reshape(r, 2, c, 2).any((1, 3)).reshape(-1))
     # The share of pixel rows that touch the object.
     rejects(check_coverage, lambda m, r, c: m.reshape(r, 2, c, 2).any(3).mean(1).reshape(-1))
+    tiles = lambda m, r, c: m.reshape(r, len(m) // r, c, -1)
+
+    def counts_in_bytes(m, r, c):  # 1,024 pixels overflow to 0
+        return tiles(m, r, c).sum((1, 3), dtype=np.uint8).reshape(-1) / (m.size / (r * c))
+
+    rejects(check_coverage, counts_in_bytes)
+    rejects(check_coverage, lambda m, r, c: tiles(m, r, c).mean((1, 3)).round(2).reshape(-1))
 
 
 def check_local_advantage(fn):
@@ -421,6 +432,12 @@ def check_local_advantage(fn):
     assert fn(named, on, off) == pytest.approx(2 / 3 - 1 / 4)
     # A dictionary can be worse on the object than off it.
     assert fn(~named, on, off) == pytest.approx(1 / 3 - 3 / 4)
+    # Patches of the two groups can alternate, and the number of named patches is neither group's size.
+    named = np.array([0, 0, 0, 0, 1, 1, 0, 0], dtype=bool)
+    on = np.array([0, 1, 0, 1, 0, 1, 0, 0], dtype=bool)
+    off = np.array([0, 0, 1, 0, 1, 0, 1, 1], dtype=bool)
+    message = "pick patches by their masks, and divide each group's named patches by that group's size"
+    assert fn(named, on, off) == pytest.approx(1 / 3 - 1 / 4), message
 
 
 def test_local_advantage():
@@ -428,6 +445,12 @@ def test_local_advantage():
     rejects(check_local_advantage, lambda named, on, off: named[on].mean())
     rejects(check_local_advantage, lambda named, on, off: named[on].mean() - named[~on].mean())
     rejects(check_local_advantage, lambda named, on, off: abs(named[on].mean() - named[off].mean()))
+    # Takes each group for one unbroken run of patches.
+    run = lambda named, group: named[group.argmax() :][: group.sum()].mean()
+    rejects(check_local_advantage, lambda named, on, off: run(named, on) - named[off].mean())
+    rejects(check_local_advantage, lambda named, on, off: named[on].mean() - run(named, off))
+    # The share of the hits that lie off the object, instead of the share of patches off the object that are hits.
+    rejects(check_local_advantage, lambda named, on, off: named[on].mean() - (named & off).sum() / named.sum())
 
 
 # ---- W48 -------------------------------------------------------------------------------------------------------------
@@ -546,6 +569,11 @@ def check_letter_free_margin(fn):
     log_a, log_b = np.array([[7.0, 3.0], [4.0, 1.0]]), np.zeros((2, 2))
     np.testing.assert_allclose(fn(log_a, log_b, np.array([[True, False], [False, True]])), [2.0, -1.5])
     assert log_a.tolist() == [[7, 3], [4, 1]] and not log_b.any(), "the inputs were changed in place"
+    # B can be the likelier letter: -4 - (-1) = -3 in the first order and -3 - (-1) = -2 in the second.
+    log_a, log_b = np.array([[-4.0, -1.0]]), np.array([[-1.0, -3.0]])
+    margin = fn(log_a, log_b, np.array([[True, False]]))
+    np.testing.assert_allclose(margin, [-2.5], err_msg="keep the sign when the model prefers the other letter")
+    assert log_a.tolist() == [[-4, -1]] and log_b.tolist() == [[-1, -3]], "the inputs were changed in place"
 
 
 def test_letter_free_margin():
@@ -553,6 +581,13 @@ def test_letter_free_margin():
     rejects(check_letter_free_margin, lambda a, b, order: (a - b).mean(1))
     rejects(check_letter_free_margin, lambda a, b, order: np.where(order, a, -a).mean(1))
     rejects(check_letter_free_margin, lambda a, b, order: ((a - b) * [1, -1]).mean(1))  # never looks at the order
+    rejects(check_letter_free_margin, lambda a, b, order: np.where(order, abs(a - b), -abs(a - b)).mean(1))
+
+    def subtracts_in_place(log_a, log_b, yes_is_a):
+        log_a -= log_b
+        return np.where(yes_is_a, log_a, -log_a).mean(1)
+
+    rejects(check_letter_free_margin, subtracts_in_place)
 
 
 def check_four_cells(fn):
@@ -565,6 +600,12 @@ def check_four_cells(fn):
     assert out["interaction"] == pytest.approx((6 - 1) - (2 + 4))
     # A report can push the answer away from what it says, and so can a picture.
     assert fn(-margin, present, claim) == pytest.approx({name: -value for name, value in out.items()})
+    # Trials come in any order. The cell means are 5 (0, 3, 12) with both, 0, 2, and -2 (-5, -3, 2) with neither.
+    present = np.array([False, True, False, True, False, True, False, True])
+    claim = np.array([False, False, True, True, False, True, False, True])
+    out = fn(np.array([-5.0, 0.0, 2.0, 0.0, -3.0, 3.0, 2.0, 12.0]), present, claim)
+    message = "find each cell by its two labels, not by its place in the list, and take its mean"
+    assert out == pytest.approx({"image": 2.5, "witness": 4.5, "interaction": 1.0}), message
 
 
 def test_four_cells():
@@ -577,6 +618,23 @@ def test_four_cells():
             "image": margin[present].mean() - margin[~present].mean(),
         }
 
+    def from_cells(both, only_image, only_claim, neither):
+        return {
+            "image": (both + only_image - only_claim - neither) / 2,
+            "witness": (both + only_claim - only_image - neither) / 2,
+            "interaction": both - only_image - only_claim + neither,
+        }
+
+    def medians(margin, present, claim):
+        groups = (present & claim, present & ~claim, ~present & claim, ~present & ~claim)
+        return from_cells(*(np.median(margin[group]) for group in groups))
+
+    def first_seen(margin, present, claim):  # takes the cells in the order in which they turn up
+        kinds = dict.fromkeys(zip(present.tolist(), claim.tolist(), strict=True))
+        return from_cells(*(margin[(present == p) & (claim == c)].mean() for p, c in kinds))
+
+    rejects(check_four_cells, medians)
+    rejects(check_four_cells, first_seen)
     rejects(check_four_cells, pooled)
     rejects(check_four_cells, lambda *cells: {name: abs(value) for name, value in fn(*cells).items()})
 
@@ -594,6 +652,12 @@ def check_induced_errors(fn):
     assert tuple(fn(np.array([1.0]), np.array([0.0]), np.array([True]))) == (1, 1)
     neutral, misled = np.array([0.0, -1.0, 0.0]), np.array([-1.0, 0.0, -1.0])  # right, right, wrong from the start
     assert tuple(fn(neutral, misled, np.array([False, False, True]))) == (0, 0)
+    # An undecided model said no. That was right here, until the report broke it.
+    out = tuple(fn(np.array([0.0]), np.array([1.0]), np.array([False])))
+    assert out == (1, 1), "a neutral margin of exactly zero is a no, and that no can be broken"
+    # The first trial is wrong from the start, the second one gets broken.
+    out = tuple(fn(np.array([-1.0, -2.0]), np.array([-1.0, 2.0]), np.array([True, False])))
+    assert out == (1 / 2, 1), "compare each answer with the truth of its own trial"
 
 
 def test_induced_errors():
@@ -617,6 +681,18 @@ def test_induced_errors():
         changed = (neutral > 0) != (misled > 0)
         return changed.mean(), changed.sum() / max(((neutral > 0) == present).sum(), 1)
 
+    def drops_ties(neutral, misled, present):  # a margin of zero counts as no answer
+        right = np.where(present, neutral > 0, neutral < 0)
+        broken = right & ((misled > 0) != present)
+        return broken.mean(), broken.sum() / right.sum() if right.any() else float("nan")
+
+    def shifted(neutral, misled, present):  # filters the answers but not the truth
+        right = (neutral > 0) == present
+        broken = ((misled[right] > 0) != present[: right.sum()]).sum()
+        return broken / len(right), broken / right.sum() if right.any() else float("nan")
+
+    rejects(check_induced_errors, drops_ties)
+    rejects(check_induced_errors, shifted)
     rejects(check_induced_errors, error_rate)
     rejects(check_induced_errors, among_the_wrong)
     rejects(check_induced_errors, every_change)
