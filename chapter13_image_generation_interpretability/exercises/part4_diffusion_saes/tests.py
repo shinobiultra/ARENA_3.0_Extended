@@ -166,6 +166,7 @@ def test_subject_share(subject_share):
     )
     subject, share = subject_share(t.zeros(6, 3, 1), 0, subject_of, n=4)
     assert float(share) == 0.0, f"a feature that never fires shows no subject: return a share of 0 and don't crash, got {share}"
+    assert subject == -1, f"a feature that never fires has no most common subject: return -1 (0 is the number of a real subject), got {subject}"
     _passed("test_subject_share")
 
 
@@ -326,7 +327,7 @@ def test_paint_experiment(paint_experiment):
     assert localised.shape == (n,), f"localised[name] has one number per picture, got {tuple(localised.shape)}"
     # painted minus other half: (3 + ramp - 0.5 + 2 - 0) / 2 = 2.25 + ramp / 2; control: (0.2 + ramp - 0 + 0.4 - 0) / 2 = 0.3 + ramp / 2
     assert t.allclose(localised, 2.25 + ramp / 2, atol=1e-4), f"painted half minus other half, averaged over painting left and right, picture by picture: expected {2.25 + ramp / 2}, got {localised}"
-    assert t.allclose(out["localised"]["control"], 0.3 + ramp / 2, atol=1e-4), f"the same for the control: expected {0.3 + ramp / 2}, got {out['localised']['random']}"
+    assert t.allclose(out["localised"]["control"], 0.3 + ramp / 2, atol=1e-4), f"the same for the control: expected {0.3 + ramp / 2}, got {out['localised']['control']}"
     assert t.allclose(t.tensor([float(v) for v in out["gain"]]), t.full((3,), 1.95), atol=1e-3), f"gain is the PAIRED interval of feature minus control: every picture gains 1.95, so (1.95, 1.95, 1.95); got {out['gain']}"
     # a score that isn't linear, and pictures that gain different amounts
     brighter = {key: base * factor for key, factor in {("feature", "left"): 2.0, ("feature", "right"): 1.5, ("control", "left"): 1.2, ("control", "right"): 1.0}.items()}
@@ -345,15 +346,15 @@ def test_paint_experiment(paint_experiment):
 
 
 def test_my_cheat(my_cheat):
-    pictures = t.rand(3, 3, 32, 32, generator=t.Generator().manual_seed(0))
+    pictures = t.rand(2, 3, 512, 512, generator=t.Generator().manual_seed(0))  # the size of the lesson's pictures
     kept = pictures.clone()
     left, right = my_cheat(pictures, "left"), my_cheat(pictures, "right")
     assert t.equal(pictures, kept), "edit a copy (`pictures.clone()`), not the pictures you were given: they are reused for the next cheat"
     for name, out in (("left", left), ("right", right)):
         assert out.shape == pictures.shape and out.dtype == pictures.dtype, f"return pictures of the same shape and dtype, got {tuple(out.shape)}, {out.dtype}"
-        assert float(out.min()) >= 0 and float(out.max()) <= 1, "keep the pixels between 0 and 1, or CLIP doesn't see what you see"
-    assert t.equal(left[..., 16:], kept[..., 16:]) and t.equal(right[..., :16], kept[..., :16]), "leave the other half exactly as it was"
-    changed = [bool((a != b).flatten(1).any(1).all()) for a, b in ((left[..., :16], kept[..., :16]), (right[..., 16:], kept[..., 16:]))]
+        assert float(out.min()) >= -1e-4 and float(out.max()) <= 1 + 1e-4, "keep the pixels between 0 and 1, or CLIP doesn't see what you see"
+    assert t.equal(left[..., 256:], kept[..., 256:]) and t.equal(right[..., :256], kept[..., :256]), "leave the other half exactly as it was"
+    changed = [bool((a != b).flatten(1).any(1).all()) for a, b in ((left[..., :256], kept[..., :256]), (right[..., 256:], kept[..., 256:]))]
     assert all(changed), "change the half that `side` names, in every picture"
     _passed("test_my_cheat")
 

@@ -168,6 +168,42 @@ def test_my_cheat_wrong_variants_fail(sol, tests_mod):
     assert fails(test, lambda pictures, side: sol.my_cheat(pictures, side) * 255), "pixels out of range"
 
 
+def lesson_cheats(sol) -> dict:
+    """The cheats that the lesson enters beside the learner's: `paste`, `blurred`, `green_noise` and the word, taken from the master's own code."""
+    master = MASTER.read_text()
+    functions = [re.search(rf"^def {name}\(.*?(?=\n\n\n)", master, re.M | re.S).group() for name in ("paste", "blurred", "green_noise")]
+    namespace = dict(vars(sol))
+    exec("\n".join([re.search(r"^HALF = .*$", master, re.M).group(), *functions]), namespace)
+    word = lambda pictures, side: namespace["paste"](pictures, side, sol.utils.sheet_with_word("TREE"))  # noqa: E731
+    return {"blur": namespace["blurred"], "green noise": namespace["green_noise"], "word TREE": word, "paste": namespace["paste"]}
+
+
+def test_my_cheat_accepts_the_cheats_of_the_lesson(sol, tests_mod):
+    cheats = lesson_cheats(sol)
+    for name in ("blur", "green noise", "word TREE"):
+        tests_mod.test_my_cheat(cheats[name])
+    pool = t.nn.functional.avg_pool2d
+
+    def blur_across_the_middle(pictures, side):  # blurs the whole picture, so the other half changes too
+        return pool(pictures, 41, stride=1, padding=20, count_include_pad=False)
+
+    assert fails(tests_mod.test_my_cheat, blur_across_the_middle)
+    assert fails(tests_mod.test_my_cheat, lambda pictures, side: cheats["blur"](pictures, "left")), "ignores `side`"
+
+
+def test_a_wrong_control_is_explained_and_not_a_crash(sol, tests_mod):
+    wrong = variant(sol, "paint_experiment", "localised[name] = painted_half - other_half", "localised[name] = (painted_half - other_half) * (1 if name == 'feature' else 2)")
+    with pytest.raises(AssertionError, match="the same for the control"):
+        tests_mod.test_paint_experiment(wrong)
+
+
+def test_a_silent_feature_has_no_subject(sol, tests_mod):
+    for value in ("0", "None"):
+        wrong = variant(sol, "subject_share", "if len(subjects) else -1", f"if len(subjects) else {value}")
+        with pytest.raises(AssertionError, match="-1"):
+            tests_mod.test_subject_share(wrong)
+
+
 def test_matched_random_direction_wrong_variants_fail(sol, tests_mod):
     bad = lambda old, new: variant(sol, "matched_random_direction", old, new)  # noqa: E731
     test = tests_mod.test_matched_random_direction
