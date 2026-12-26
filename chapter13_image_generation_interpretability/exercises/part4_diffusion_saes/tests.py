@@ -287,7 +287,10 @@ def test_paired_interval(paired_interval):
     )
     up = t.arange(8.0) / 10
     mean, low, high = paired_interval(up, up.flip(0))  # the same eight numbers in opposite order: the differences run from -0.7 to 0.7
-    assert abs(float(mean)) < 1e-5 and float(low) < -0.2 and float(high) > 0.2, f"entry i of `a` and entry i of `b` belong to the same picture: keep them together (don't sort); expected about [-0.31, 0.31], got [{float(low):.2f}, {float(high):.2f}]"
+    assert abs(float(mean)) < 1e-5 and float(low) < -0.2 and float(high) > 0.2, (
+        "entry i of `a` and entry i of `b` belong to the same picture: keep them together (don't sort); "
+        f"expected about [-0.31, 0.31], got [{float(low):.2f}, {float(high):.2f}]"
+    )
     noise = t.randn(400, generator=t.Generator().manual_seed(0))
     mean, low, high = paired_interval(noise + 0.5, t.zeros(400))
     assert low < mean < high
