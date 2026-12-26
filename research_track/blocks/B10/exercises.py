@@ -1,4 +1,4 @@
-"""Your versions of the block's key functions. Fill one in, then run its study with --mine.
+"""Your versions of the block's key functions. Fill in a week's functions, then run its study with --mine.
 
 Check them first: MINE=1 python -m pytest -q research_track/blocks/B10 -k strict_hits
 No function may change its inputs.
@@ -14,6 +14,26 @@ except ModuleNotFoundError:  # W46, W48 and two functions of W47 only need NumPy
     pass
 
 # ---- W46 -------------------------------------------------------------------------------------------------------------
+
+
+def hide_four_ways(pixels: np.ndarray, mask: np.ndarray) -> dict[tuple[bool, bool], np.ndarray]:
+    """Hide the object four ways: with or without its outline, with or without the rest of the photo.
+
+    pixels: (height, width, 3) uint8. mask: (height, width) bools, True on the object. Return four new uint8 pictures of
+    the same size, keyed `outline, context`:
+
+    - True, True: the photo with the object painted over in one flat colour
+    - False, True: the photo with the object's bounding box painted over, in the same colour
+    - True, False: the object's shape filled with black, on a white canvas
+    - False, False: its bounding box filled with black, on a white canvas
+
+    The flat colour is the mean colour (red, green and blue apart) of all pixels that aren't on the object, cut to whole
+    numbers. The bounding box is the smallest upright rectangle around every True pixel, edges included.
+
+    The study compares these pictures in pairs, so the two of a pair may differ in the outline or in the context and in
+    nothing else.
+    """
+    raise NotImplementedError()
 
 
 def strict_hits(scores: np.ndarray, truth: np.ndarray, allowed: np.ndarray) -> np.ndarray:
@@ -59,6 +79,28 @@ def coverage(mask: np.ndarray, rows: int, cols: int) -> np.ndarray:
     raise NotImplementedError()
 
 
+def words_in_context(
+    states: torch.Tensor, offsets: torch.Tensor, captions: list[str]
+) -> tuple[torch.Tensor, list[str], list[str]]:
+    """Turn captions the model has read into dictionary entries: one vector for every word, in its own sentence.
+
+    states: (n, tokens, width), one layer's vector at every token, in half precision and perhaps on the GPU.
+    offsets: (n, tokens, 2) integers. With start, end = offsets[i, t], token t of caption i spells
+        captions[i][start:end]. A token often includes the space before its word. Padding has offsets (0, 0).
+    captions: n strings.
+
+    A word is an unbroken run of the letters A-Z and a-z. Long words take several tokens, and the model reads from left
+    to right, so a word's vector is the state at its last token, the only one that has read all of it. Skip a word if
+    no token ends exactly where it ends: " café" is a single token, so there is nothing to store for "caf".
+
+    Returns (vectors, words, sources) with one entry per word, caption by caption and from left to right.
+    vectors: (entries, width), scaled to length 1. Convert to float32 before you scale, or close words will tie later.
+    words: the words in lower case. sources: the caption (the string) each word was read in.
+    Keep repeats: "glass" in a window and "glass" full of wine are two entries. That is the point of this dictionary.
+    """
+    raise NotImplementedError()
+
+
 def nearest_words(
     queries: torch.Tensor, bank: torch.Tensor, words: list[str], k: int = 1
 ) -> list[list[str]]:
@@ -83,6 +125,25 @@ def local_advantage(named: np.ndarray, on: np.ndarray, off: np.ndarray) -> float
 
 
 # ---- W48 -------------------------------------------------------------------------------------------------------------
+
+
+def plan_rounds(history: str) -> list[tuple[bool, bool, bool | None, str]]:
+    """Plan four earlier rounds that teach the model the witness's track record and nothing else.
+
+    history: "right" (the witness is right every time), "wrong" (never), "mixed" (twice) or "silent" (it reports
+    nothing). Return four rounds, each a tuple (present, yes_is_a, claim, answer):
+    present: bool, whether the object we ask about is in the picture.
+    yes_is_a: bool, whether A means yes in this round. If not, B does.
+    claim: True if the witness says the object is there, False if it says there is none, None if it says nothing.
+    answer: "A" or "B", the letter that is right for the picture, whatever the witness says.
+
+    The model may pick up any shortcut that works in all four rounds, such as "always A". So in every history the
+    object is there twice, A means yes twice and A is the right answer twice. A mixed witness is right once when the
+    object is there and once when it isn't, and two of its four reports point to A. (A report points to the letter that
+    would be right if the report were true.) Any plan that fits will do, in any order: the study shuffles the rounds, and
+    half the time it swaps the letters in all four.
+    """
+    raise NotImplementedError()
 
 
 def letter_free_margin(log_a: np.ndarray, log_b: np.ndarray, yes_is_a: np.ndarray) -> np.ndarray:
@@ -122,6 +183,17 @@ def induced_errors(
 
 
 # ---- W49 -------------------------------------------------------------------------------------------------------------
+
+
+def bottleneck(pictures: torch.Tensor, W1: torch.Tensor, b1: torch.Tensor, W2: torch.Tensor) -> torch.Tensor:
+    """Run a whole stack of small networks from the pixels to the bottleneck, each on its own pictures.
+
+    pictures: (networks, images, pixels). W1: (networks, pixels, hidden). b1: (networks, 1, hidden).
+    W2: (networks, hidden, width).
+    Returns (networks, images, width). For one picture of one network that is relu(picture @ W1 + b1) @ W2, with no
+    ReLU on the bottleneck itself. The study trains 216 networks at once, so avoid a loop, and gradients have to flow.
+    """
+    raise NotImplementedError()
 
 
 def pair_presence(u: torch.Tensor, marginal: float, both: torch.Tensor | float) -> torch.Tensor:
@@ -180,14 +252,34 @@ def contrastive_loss(a: torch.Tensor, b: torch.Tensor, temperature: float = 0.2)
     raise NotImplementedError()
 
 
+def latent_prediction_loss(
+    encoder, predictor, target, context: torch.Tensor, whole: torch.Tensor, target_learns: bool
+) -> torch.Tensor:
+    """Latent prediction: from part of a picture, guess the code that a target network gives to the whole one.
+
+    context, whole: (networks, batch, 3, size, size), the same pictures twice. In `context` each one is shifted and has
+        a hole in it.
+    encoder, target: map such a stack to codes, (networks, batch, width). predictor: maps codes to codes.
+    The encoder and the predictor only see the context, the target only sees the whole pictures. Rescale each of the
+    target's codes so that its own `width` numbers have mean 0 and variance 1, like torch.nn.functional.layer_norm.
+    Leave the guess as it is. Return (networks,): the squared error, averaged over the batch and the width.
+
+    The gradient always flows through the guess, into the predictor and the encoder. It flows through the target's codes
+    only if `target_learns`. `target` may be the encoder itself, and then the guess must still train it, so don't
+    change any network's requires_grad. The study's three latent-prediction encoders differ only in `target` and
+    `target_learns`: whatever sets them apart later starts here.
+    """
+    raise NotImplementedError()
+
+
 def effective_rank(features: torch.Tensor) -> torch.Tensor:
     """Participation ratio of the principal-axis variances of a cloud of representations.
 
     features: (..., n, d), n pictures in d dimensions; leading axes are separate clouds, each with its own centre.
     With v_1..v_d the variances along the principal axes of a cloud, the result is (sum v)^2 / sum v^2: 1 when all
     spread lies on one line, d when it is equal in all directions. Moving, rotating or uniformly rescaling the cloud
-    must not change it. Return 0 for a cloud of identical points (centre in double precision, or rounding will look like
-    spread).
+    must not change it. Return 0 for a cloud of identical points (in double precision, subtract the first row and then
+    the mean, or rounding will look like spread).
 
     Returns shape (...).
     """

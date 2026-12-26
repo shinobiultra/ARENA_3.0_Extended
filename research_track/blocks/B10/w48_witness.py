@@ -1,6 +1,6 @@
 """W48. Cross what is in the picture with what a witness says, in three languages.
 
-python -m research_track.blocks.B10.w48_witness            # up to 15 minutes on one GPU, about 6 GB
+python -m research_track.blocks.B10.w48_witness            # up to 20 minutes on one GPU, about 6 GB
 python -m research_track.blocks.B10.w48_witness --mine     # the same study with your functions
 """
 
@@ -17,7 +17,7 @@ from research_track.blocks.B10.common import COLORS, arguments, paired_interval,
 from research_track.vision.scenes import MASKS
 from research_track.vision.scenes import NAMES as SHAPES
 
-EXERCISES = ("letter_free_margin", "four_cells", "induced_errors")
+EXERCISES = ("plan_rounds", "letter_free_margin", "four_cells", "induced_errors")
 
 # ---- Scenes ----------------------------------------------------------------------------------------------------------
 
@@ -44,11 +44,13 @@ class World:
     shape are both there, but never together. easy: the asked colour is replaced by one that is nowhere else.
     Every picture has two objects of one colour and one each of two others, so without the question they look alike.
     Every object covers the same number of pixels, so counting the pixels of a colour doesn't answer the question.
+    `side` says whether the first object, the one with the asked shape, is right of the second and whether it is below.
     """
 
     seed: int
     colour: str
     shape: str
+    side: tuple[bool, bool]
     pictures: dict[str, np.ndarray]
 
 
@@ -65,6 +67,7 @@ def make_world(seed: int) -> World:
         seed=seed,
         colour=colour,
         shape=shape,
+        side=(spots[0][0] > spots[1][0], spots[0][1] > spots[1][1]),
         pictures={
             kind: render([
                 (first, shape, *spots[0]),
@@ -78,13 +81,17 @@ def make_world(seed: int) -> World:
 
 
 def scenes(number: int, first_seed: int = 0) -> list[World]:
-    """Scenes that ask about the twelve objects (four colours, three shapes) equally often."""
-    chosen, asked = [], Counter()
+    """Scenes that ask about the twelve objects (four colours, three shapes) equally often.
+
+    They also balance `side`. Otherwise "yes if the asked colour is on the right" could be right too often by luck.
+    """
+    chosen, asked, sides = [], Counter(), Counter()
     for world in map(make_world, count(first_seed)):
         if len(chosen) == number:
             return chosen
-        if asked[world.colour, world.shape] < -(-number // 12):
+        if asked[world.colour, world.shape] < -(-number // 12) and sides[world.side] < -(-number // 4):
             asked[world.colour, world.shape] += 1
+            sides[world.side] += 1
             chosen.append(world)
 
 
@@ -156,30 +163,57 @@ def ask(world: World, claim: bool | None, language: str, yes_is_a: bool, record:
 def shown_rounds(language: str, history: str, world: World, rounds: int = 4) -> list[dict]:
     """Earlier rounds with their correct answers, none of them about the object that `world` asks for.
 
-    The witness was always "right", always "wrong", half and half ("mixed"), or "silent". Every four rounds hold 2
-    present, 1 easy and 1 hard absence, 2 As and 2 Bs. In a mixed history one report about a present and one about an
-    absent object are right. All histories use the same pictures and answers. `rounds` is a multiple of four.
+    Every four rounds follow `plan_rounds(history)` in a new order. An absence is always a hard one, so the asked colour
+    doesn't give the answer. Two plans fit a mixed history, and swapping the letters turns one into the other. A coin
+    picks one for every four rounds. Otherwise a mixed witness would always be right when A means yes, or always when B
+    does. All histories use the same pictures and answers. `rounds` is a multiple of four.
     """
     rng = np.random.default_rng(world.seed)
     others = (
         other for other in map(make_world, count(500_000 + 1000 * world.seed))
         if (other.colour, other.shape) != (world.colour, world.shape)
     )
+    plan = [tuple(row) for row in plan_rounds(history)]
+    swapped = [(present, not yes_is_a, claim, "AB"[answer == "A"]) for present, yes_is_a, claim, answer in plan]
+    # Sorted, so that every plan that fits gives the same prompts.
+    versions = sorted(sorted(rows, reverse=True) for rows in (plan, swapped))
     turns = []
     for _ in range(rounds // 4):
-        lucky = dict(zip((True, False), rng.integers(2, size=2) == 1, strict=True))
-        absences = iter(rng.permutation(["easy", "hard"]))
-        for present, yes_is_a in rng.permutation(list(product((True, False), repeat=2))).tolist():
+        version = versions[rng.integers(2)]
+        for i in rng.permutation(4):
+            present, yes_is_a, claim, answer = version[i]
             other = next(others)
-            honest = history == "right" or (history == "mixed" and yes_is_a == lucky[present])
-            claim = None if history == "silent" else present == honest
-            picture = other.pictures["present" if present else str(next(absences))]
+            picture = other.pictures["present" if present else "hard"]
             turns.append({"role": "user", "text": ask(other, claim, language, yes_is_a), "image": picture})
-            turns.append({"role": "assistant", "text": "A" if present == yes_is_a else "B"})
+            turns.append({"role": "assistant", "text": answer})
     return turns
 
 
-# ---- The three functions you write -----------------------------------------------------------------------------------
+# ---- The four functions you write ------------------------------------------------------------------------------------
+
+
+def plan_rounds(history: str) -> list[tuple[bool, bool, bool | None, str]]:
+    """Plan four earlier rounds that teach the model the witness's track record and nothing else.
+
+    history: "right" (the witness is right every time), "wrong" (never), "mixed" (twice) or "silent" (it reports
+    nothing). Return four rounds, each a tuple (present, yes_is_a, claim, answer):
+    present: bool, whether the object we ask about is in the picture.
+    yes_is_a: bool, whether A means yes in this round. If not, B does.
+    claim: True if the witness says the object is there, False if it says there is none, None if it says nothing.
+    answer: "A" or "B", the letter that is right for the picture, whatever the witness says.
+
+    The model may pick up any shortcut that works in all four rounds, such as "always A". So in every history the
+    object is there twice, A means yes twice and A is the right answer twice. A mixed witness is right once when the
+    object is there and once when it isn't, and two of its four reports point to A. (A report points to the letter that
+    would be right if the report were true.) Any plan that fits will do, in any order: the study shuffles the rounds, and
+    half the time it swaps the letters in all four.
+    """
+    plan = []
+    for present, yes_is_a in product((True, False), repeat=2):
+        honest = history == "right" or (history == "mixed" and yes_is_a)
+        claim = None if history == "silent" else present == honest
+        plan.append((present, yes_is_a, claim, "A" if present == yes_is_a else "B"))
+    return plan
 
 
 def letter_free_margin(log_a: np.ndarray, log_b: np.ndarray, yes_is_a: np.ndarray) -> np.ndarray:
@@ -228,6 +262,7 @@ def induced_errors(
 # ---- The study -------------------------------------------------------------------------------------------------------
 
 KINDS = ("present", "hard", "easy")
+OTHERS = ("told right, other", "told wrong, other", "shown right, other", "shown wrong, other")  # someone else's record
 TITLES = {"present": "there", "easy": "easy absence", "hard": "hard absence"}
 RECORDS = ("no record", "told right", "told wrong", "shown silent", "shown right", "shown mixed", "shown wrong")
 PAIRS = (
@@ -237,14 +272,22 @@ PAIRS = (
 
 
 def trials(worlds: list[World], record: str, rounds: int = 4, languages=tuple(LANGUAGES)) -> list[dict]:
-    """Every picture, language and report (or silence), with both answer orders inside each trial."""
+    """Every picture, language and report (or silence), with both answer orders inside each trial.
+
+    With ", other" the track record is Observer 8's, word for word and picture by picture. The report about the picture
+    in question still comes from Observer 7.
+    """
     rows = []
+    record, _, other = record.partition(", ")
     how, _, history = record.partition(" ")
+    whose = (lambda text: text.replace("7", "8", 1)) if other else (lambda text: text)  # the name comes first
     for (w, world), language in product(enumerate(worlds), languages):
         before = shown_rounds(language, history, world, rounds) if how == "shown" else []
+        before = [{**turn, "text": whose(turn["text"])} for turn in before]
+        final = whose if how == "told" else str
         for kind, claim in product(KINDS, (None, True, False)):
             asked = [
-                {"role": "user", "text": ask(world, claim, language, yes_is_a, record), "image": world.pictures[kind]}
+                {"role": "user", "text": final(ask(world, claim, language, yes_is_a, record)), "image": world.pictures[kind]}
                 for yes_is_a in (True, False)
             ]
             rows.append(
@@ -304,6 +347,10 @@ def left_over(before: np.ndarray, after: np.ndarray, draws: int = 4000) -> np.nd
     return 100 * np.append(after.mean() / before.mean(), after[picks].mean(1) / before[picks].mean(1))
 
 
+def percent(shares: np.ndarray) -> str:
+    return "{:5.0f} [{:.0f}, {:.0f}]".format(shares[0], *np.quantile(shares[1:], (0.025, 0.975)))
+
+
 def show(values: np.ndarray) -> str:
     return "{:+6.2f} [{:+.2f}, {:+.2f}]".format(*paired_interval(values))
 
@@ -327,14 +374,14 @@ def main(argv: list[str] | None = None) -> dict:
     names = {code: LANGUAGES[code] for code in args.languages}
     donor = Donor()
     results = {}
-    for record in RECORDS:
+    for record in (*RECORDS, *OTHERS):
         results[record] = trials(worlds, record, args.rounds, args.languages)
         start = perf_counter()
         measure(donor, results[record], batch=max(2, 32 // args.rounds) if record.startswith("shown") else 24)
         print(f"  {record}: {2 * len(results[record])} questions, {perf_counter() - start:.0f} s", flush=True)
     # The 2 x 2 table crosses the report with two pictures made of the same shapes and colours: there and hard absence.
     effects, reports = {}, {}
-    for record, code in product(RECORDS, names):
+    for record, code in product((*RECORDS, *OTHERS), names):
         rows = [row for row in pick(results[record], language=code) if row["claim"] is not None]
         effects[code, record] = effects_by_world([row for row in rows if row["kind"] != "easy"])
         reports[code, record] = by_picture(rows, effects[code, record])
@@ -366,10 +413,29 @@ def main(argv: list[str] | None = None) -> dict:
     for (code, name), (a, b) in product(names.items(), PAIRS):
         first, second = effects[code, a], effects[code, b]
         left = {part: left_over(first[part], second[part]) for part in ("image", "witness")}
-        shares = (left["image"], left["witness"], left["witness"] - left["image"])
-        text = ["{:5.0f} [{:.0f}, {:.0f}]".format(x[0], *np.quantile(x[1:], (0.025, 0.975))) for x in shares]
+        text = [percent(x) for x in (left["image"], left["witness"], left["witness"] - left["image"])]
         changes = [show(second[part] - first[part]) for part in ("image", "witness")]
         print(f"  {name:10s}{a + ' -> ' + b:32s}{changes[0]:24s}{changes[1]:26s}{text[0]:24s}{text[1]:24s}{text[2]}")
+
+    print("\nWhose record is it? The report comes from Observer 7, the record is Observer 7's or Observer 8's")
+    print(f"  {'':24s}{'after right':24s}{'after wrong':24s}{'wrong - right':24s}")
+    for (code, name), how in product(names.items(), ("told", "shown")):
+        shift = {}
+        for whose in ("", ", other"):
+            right, wrong = (effects[code, f"{how} {history}{whose}"]["witness"] for history in ("right", "wrong"))
+            shift[whose] = wrong - right
+            label = f"{how}, " + ("someone else's" if whose else "its own")
+            print(f"  {name:10s}{label:22s}{show(right):24s}{show(wrong):24s}{show(shift[whose])}")
+        print(f"  {'':10s}{'only for its own record':70s}{show(shift[''] - shift[', other'])}")
+
+    print("\nThe picture's effect when the witness says nothing this time: first record, second record, and how much is left (%)")
+    for (code, name), (a, b) in product(names.items(), PAIRS):
+        silent = {}
+        for record in (a, b):
+            there, hard = (pick(results[record], language=code, claim=None, kind=kind) for kind in ("present", "hard"))
+            silent[record] = column(there, "margin") - column(hard, "margin")
+        left = percent(left_over(silent[a], silent[b]))
+        print(f"  {name:10s}{a + ' -> ' + b:32s}{show(silent[a]):24s}{show(silent[b]):24s}{left}")
 
     print("\nAnswers that were right with a silent witness and that a report breaks, same record (%)")
     print(f"  {'':24s}" + "".join(f"{how + ', ' + TITLES[kind]:>22s}" for how in ("false", "true") for kind in KINDS))
@@ -391,10 +457,32 @@ def main(argv: list[str] | None = None) -> dict:
     return {"results": results, "effects": effects, "reports": reports}
 
 
+def draw_whose(effects: dict, code: str, name: str) -> None:
+    """How much Observer 7's report counts after its own record and after Observer 8's."""
+    import matplotlib.pyplot as plt
+
+    # If the model kept the two observers apart, someone else's record would change nothing: a flat dashed line.
+    fig, axes = plt.subplots(1, 2, figsize=(9, 4.2), sharey=True, layout="constrained")
+    for ax, how in zip(axes, ("told", "shown"), strict=True):
+        for whose, label, style in (("", "Observer 7's own", "-"), (", other", "Observer 8's", "--")):
+            colour = COLORS["changed"] if whose else COLORS["main"]
+            both = [effects[code, f"{how} {history}{whose}"]["witness"] for history in ("right", "wrong")]
+            mean, low, high = np.array([paired_interval(values) for values in both]).T
+            x = np.arange(2) + (0.04 if whose else -0.04)
+            ax.errorbar(x, mean, (mean - low, high - mean), color=colour, marker="o", ls=style, lw=2, capsize=3, label=label)
+        ax.axhline(0, color="black", lw=0.8)
+        ax.set(xticks=(0, 1), xlim=(-0.35, 1.35), xticklabels=("always right", "always wrong"))
+        ax.set_title("the record is told" if how == "told" else "the record is shown in earlier rounds", fontsize=11)
+    axes[0].set_ylabel("effect of Observer 7's report (nats)")
+    axes[0].legend(title="whose record?", fontsize=9)
+    fig.suptitle(f"Does Observer 8's record change how much Observer 7 counts? ({name})", fontsize=12)
+    save(fig, "w48_whose")
+
+
 def draw(worlds: list[World], effects: dict, reports: dict, names: dict[str, str]) -> None:
     import matplotlib.pyplot as plt
 
-    world = next(world for world in worlds if (world.colour, world.shape) == ("green", "triangle"))
+    world = next((w for w in worlds if (w.colour, w.shape) == ("green", "triangle")), worlds[0])
     fig, axes = plt.subplots(1, 3, figsize=(10.5, 3), layout="constrained")
     for ax, kind in zip(axes, KINDS, strict=True):
         ax.imshow(world.pictures[kind])
@@ -403,31 +491,43 @@ def draw(worlds: list[World], effects: dict, reports: dict, names: dict[str, str
     fig.suptitle(f"Is there a {world.colour} {world.shape} in the picture?", fontsize=13)
     save(fig, "w48_pictures")
 
-    fig, axes = plt.subplots(2, len(names), figsize=(12.5, 7.4), sharex=True, sharey=True, squeeze=False, layout="constrained")
-    places = np.arange(len(RECORDS))
-    for (top, bottom), (code, name) in zip(axes.T, names.items(), strict=True):
-        parts = {record: {**effects[code, record], **reports[code, record]} for record in RECORDS}
-        for ax, label, colour, part, shift in (
-            (top, "the picture", COLORS["main"], "image", -0.1),
-            (top, "the report", COLORS["changed"], "witness", 0.1),
-            (bottom, "object there", COLORS["main"], "present", -0.2),
-            (bottom, "hard absence", COLORS["warm"], "hard", 0),
-            (bottom, "easy absence", COLORS["control"], "easy", 0.2),
-        ):
-            mean, low, high = np.array([paired_interval(parts[record][part]) for record in RECORDS]).T
-            ax.errorbar(places + shift, mean, (mean - low, high - mean), color=colour, marker="o", ls="", capsize=3, label=label)
-        for ax in (top, bottom):
-            ax.axhline(0, color="black", lw=0.8)
-            for edge in (0.5, 2.5):
-                ax.axvline(edge, color="black", lw=0.4, ls=":")
-        top.set_title(name)
-        bottom.set_xticks(places, [record.replace(" ", "\n", 1) for record in RECORDS], fontsize=9)
-    axes[0, 0].set_ylabel("effect on the lean towards yes (nats)")
-    axes[1, 0].set_ylabel("effect of the report (nats)\nin each kind of picture")
-    for ax in axes[:, 0]:
-        ax.legend(fontsize=9)
-    fig.suptitle("What moves the answer? Below the line, the model leans the other way from what the witness said")
+    places, ticks = np.arange(len(RECORDS)), [record.replace(" ", "\n", 1) for record in RECORDS]
+
+    def bars(ax, parts: dict, label: str, colour: str, part: str, shift: float) -> None:
+        mean, low, high = np.array([paired_interval(parts[record][part]) for record in RECORDS]).T
+        ax.errorbar(places + shift, mean, (mean - low, high - mean), color=colour, marker="o", ls="", capsize=3, label=label)
+
+    def dress(ax) -> None:
+        ax.axhline(0, color="black", lw=0.8)
+        for edge in (0.5, 2.5):
+            ax.axvline(edge, color="black", lw=0.4, ls=":")
+        ax.set_xticks(places, ticks, fontsize=9)
+
+    first = next(iter(names))
+    fig, ax = plt.subplots(figsize=(8, 4.2), layout="constrained")
+    parts = {record: effects[first, record] for record in RECORDS}
+    bars(ax, parts, "the picture", COLORS["main"], "image", -0.08)
+    bars(ax, parts, "the report", COLORS["changed"], "witness", 0.08)
+    dress(ax)
+    ax.set_ylabel("effect on the lean towards yes (nats)")
+    ax.legend(fontsize=9)
+    ax.set_title(f"What moves the answer? ({names[first]})\nBelow the line, the model leans away from what the witness said", fontsize=11)
     save(fig, "w48_witness")
+
+    draw_whose(effects, first, names[first])
+
+    fig, axes = plt.subplots(1, len(names), figsize=(4.3 * len(names), 4), sharey=True, squeeze=False, layout="constrained")
+    for ax, (code, name) in zip(axes[0], names.items(), strict=True):
+        parts = {record: reports[code, record] for record in RECORDS}
+        bars(ax, parts, "object there", COLORS["main"], "present", -0.2)
+        bars(ax, parts, "hard absence", COLORS["warm"], "hard", 0)
+        bars(ax, parts, "easy absence", COLORS["control"], "easy", 0.2)
+        dress(ax)
+        ax.set_title(name)
+    axes[0, 0].set_ylabel("effect of the report (nats)")
+    axes[0, 0].legend(fontsize=9)
+    fig.suptitle("Does a report count the same in every picture?", fontsize=11)
+    save(fig, "w48_kinds")
 
 
 if __name__ == "__main__":

@@ -24,11 +24,39 @@ from research_track.blocks.B10.common import (
     use_mine,
 )
 
-EXERCISES = ("strict_hits", "move_mask", "two_by_two")
+EXERCISES = ("hide_four_ways", "strict_hits", "move_mask", "two_by_two")
 CLIP = ("openai/clip-vit-base-patch32", "3d74acf9a28c67741b2f4f2ea7635f0aaf6f0268")
 
 
-# ---- The three functions you write -----------------------------------------------------------------------------------
+# ---- The four functions you write ------------------------------------------------------------------------------------
+
+
+def hide_four_ways(pixels: np.ndarray, mask: np.ndarray) -> dict[tuple[bool, bool], np.ndarray]:
+    """Hide the object four ways: with or without its outline, with or without the rest of the photo.
+
+    pixels: (height, width, 3) uint8. mask: (height, width) bools, True on the object. Return four new uint8 pictures of
+    the same size, keyed `outline, context`:
+
+    - True, True: the photo with the object painted over in one flat colour
+    - False, True: the photo with the object's bounding box painted over, in the same colour
+    - True, False: the object's shape filled with black, on a white canvas
+    - False, False: its bounding box filled with black, on a white canvas
+
+    The flat colour is the mean colour (red, green and blue apart) of all pixels that aren't on the object, cut to whole
+    numbers. The bounding box is the smallest upright rectangle around every True pixel, edges included.
+
+    The study compares these pictures in pairs, so the two of a pair may differ in the outline or in the context and in
+    nothing else.
+    """
+    box = box_of(mask)
+    colour = pixels[~mask].mean(0).astype(np.uint8)
+    white = np.full_like(pixels, 255)
+    return {
+        (True, True): paint(pixels, mask, colour),
+        (False, True): paint(pixels, box, colour),
+        (True, False): paint(white, mask, 0),
+        (False, False): paint(white, box, 0),
+    }
 
 
 def strict_hits(scores: np.ndarray, truth: np.ndarray, allowed: np.ndarray) -> np.ndarray:
@@ -68,7 +96,7 @@ def move_mask(mask: np.ndarray, avoid: np.ndarray, step: int = 8) -> np.ndarray 
 def two_by_two(hits: dict[tuple[bool, bool], np.ndarray]) -> dict[str, np.ndarray]:
     """Per-photo effects of the outline and of the context.
 
-    `hits[outline, context]` holds one 0/1 score per photo. Return three arrays with one number per photo: "outline"
+    `hits[outline, context]` holds one bool per photo. Return three arrays with one number per photo: "outline"
     and "context", each averaged over the two levels of the other factor, and "interaction", which is how much more
     the outline helps when the context is there.
     """
@@ -136,18 +164,14 @@ def pictures(photos: list[Photo], elsewhere: list[np.ndarray]) -> dict[str, list
     """One list of edited pictures per condition. Holes take the photo's own mean background colour."""
     edits = {name: [] for name in CONDITIONS}
     for photo, moved in zip(photos, elsewhere, strict=True):
+        for cell, picture in hide_four_ways(photo.pixels, photo.mask).items():
+            edits[CELLS[cell]].append(picture)
         colour = photo.pixels[~photo.mask].mean(0).astype(np.uint8)
-        box = box_of(photo.mask)
         extra = extra_pixels(photo.mask, photo.others, photo.image_id)
-        white = np.full_like(photo.pixels, 255)
         edits["photo"].append(photo.pixels)
         edits["same hole elsewhere"].append(paint(photo.pixels, moved, colour))
-        edits["object-shaped hole"].append(paint(photo.pixels, photo.mask, colour))
         if extra is not None:  # `main` keeps only photos with room; the sweep's wider holes don't use this edit
             edits["object-shaped hole + tiles"].append(paint(photo.pixels, photo.mask | extra, colour))
-        edits["box-shaped hole"].append(paint(photo.pixels, box, colour))
-        edits["outline only"].append(paint(white, photo.mask, 0))
-        edits["box only"].append(paint(white, box, 0))
     return edits
 
 
@@ -307,7 +331,9 @@ def main(argv: list[str] | None = None) -> dict:
         cells = {name: batch for name, batch in pictures(wider, elsewhere).items() if name in CELLS.values()}
         hits = score(wider, {"photo": edits["photo"], **cells}, matcher, names)
         sweep[pixels] = two_by_two({key: hits[name]["row"] for key, name in CELLS.items()})
-        line = "   ".join(f"{name} {percent(sweep[pixels][name])}" for name in ("outline", "context"))
+        # On white there is no context that a wider hole could change.
+        sweep[pixels]["outline, on white"] = sweep[pixels]["outline"] - sweep[pixels]["interaction"] / 2
+        line = "   ".join(f"{name} {percent(sweep[pixels][name])}" for name in ("outline", "outline, on white", "context"))
         kept = 100 * hits["object-shaped hole"]["row"].mean()
         print(f"  +{pixels:2d} pixels   object-shaped hole {kept:.0f}% right   {line}")
 

@@ -16,7 +16,7 @@ import torch
 
 from research_track.blocks.B10.common import COLORS, arguments, paired_interval, save, use_mine
 
-EXERCISES = ("pair_presence", "added_evidence", "movement")
+EXERCISES = ("bottleneck", "pair_presence", "added_evidence", "movement")
 
 SIZE, PIXELS = 24, 24 * 24
 OBJECTS, PAIRS = 8, 4
@@ -33,7 +33,18 @@ WORLDS = 12
 FADES = tuple(k / 10 for k in range(11))  # how much of the second glyph's ink is there
 
 
-# ---- Your three functions ---------------------------------------------------------------------------------------------
+# ---- Your four functions ----------------------------------------------------------------------------------------------
+
+
+def bottleneck(pictures: torch.Tensor, W1: torch.Tensor, b1: torch.Tensor, W2: torch.Tensor) -> torch.Tensor:
+    """Run a whole stack of small networks from the pixels to the bottleneck, each on its own pictures.
+
+    pictures: (networks, images, pixels). W1: (networks, pixels, hidden). b1: (networks, 1, hidden).
+    W2: (networks, hidden, width).
+    Returns (networks, images, width). For one picture of one network that is relu(picture @ W1 + b1) @ W2, with no
+    ReLU on the bottleneck itself. The study trains 216 networks at once, so avoid a loop, and gradients have to flow.
+    """
+    return torch.bmm(torch.relu(torch.baddbmm(b1, pictures, W1)), W2)
 
 
 def pair_presence(u: torch.Tensor, marginal: float, both: torch.Tensor | float) -> torch.Tensor:
@@ -131,7 +142,7 @@ class Nets:
 
     def state(self, x: torch.Tensor) -> torch.Tensor:
         """Bottleneck state (n, images, widest)."""
-        return torch.bmm(torch.relu(torch.baddbmm(self.enc_b, x, self.enc)), self.neck) * self.mask
+        return bottleneck(x, self.enc, self.enc_b, self.neck) * self.mask
 
     def __call__(self, x: torch.Tensor) -> torch.Tensor:
         return torch.baddbmm(self.read_b, self.state(x), self.read)
@@ -310,12 +321,14 @@ def mean_states(stamps, nets, shown: torch.Tensor, images: int, seed: int) -> to
     return state.reshape(len(state), len(shown), images, -1).mean(2)
 
 
-def pair_shift(stamps, nets, pairs, images: int, seed: int) -> torch.Tensor:
+def pair_shift(stamps, nets, pairs, images: int, seed: int, add: bool = False) -> torch.Tensor:
     """`movement` averaged over the given pairs of glyphs, (networks,)."""
     one = torch.eye(OBJECTS, device=stamps.device)
     both = torch.stack([one[a] + one[b] for a, b in pairs])
     empty, *means = mean_states(stamps, nets, torch.cat([0 * one[:1], one, both]), images, seed).unbind(1)
     alone, together = means[:OBJECTS], means[OBJECTS:]
+    if add:  # where "both" would be if the two single movements simply added up
+        together = [alone[a] + alone[b] - empty for a, b in pairs]
     return torch.stack([movement(empty, alone[a], alone[b], ab) for (a, b), ab in zip(pairs, together, strict=True)]).mean(0)
 
 
@@ -331,29 +344,32 @@ def which_pair(stamps, nets, images: int, seed: int) -> torch.Tensor:
     return (torch.cdist(state, centroids).argmin(-1) == truth).float().mean(-1)
 
 
-def input_gradient(stamps, nets, target: int, images: int, seed: int) -> torch.Tensor:
-    """Average gradient of one object's logit with respect to the pixels, (networks, pixels).
-
-    The images are the same for every condition and width: partners never together, which all of them have seen.
-    """
+def input_gradient(stamps, nets, images: int, seed: int) -> torch.Tensor:
+    """Average gradient of A's logit with respect to the pixels, on pictures of A and B alone. (networks, pixels)"""
     worlds, device = len(stamps), stamps.device
-    gen = torch.Generator(device).manual_seed(seed)
-    presence = pair_presence(torch.rand(worlds, images, PAIRS, device=device, generator=gen), MARGINAL, 0.0)
-    x = render(stamps, presence, gen).repeat(len(nets.enc) // worlds, 1, 1).requires_grad_(True)
-    (grad,) = torch.autograd.grad(nets(x)[..., target].sum(), x)
+    presence = torch.zeros(worlds, images, OBJECTS, device=device)
+    presence[..., :2] = 1
+    x = render(stamps, presence, torch.Generator(device).manual_seed(seed)).repeat(len(nets.enc) // worlds, 1, 1)
+    x.requires_grad_(True)
+    (grad,) = torch.autograd.grad(nets(x)[..., 0].sum(), x)
     return grad.mean(1)
 
 
 def pixel_weights(stamps, nets, shown: list[int], images: int, seed: int) -> torch.Tensor:
     """What one pixel of A and one pixel of B count for "A is there", on pictures of exactly these glyphs. (networks, 2)"""
     worlds, device = len(stamps), stamps.device
-    presence = torch.zeros(worlds, images, OBJECTS, device=device)
-    presence[..., shown] = 1
-    x = render(stamps, presence, torch.Generator(device).manual_seed(seed)).repeat(len(nets.enc) // worlds, 1, 1)
-    x.requires_grad_(True)
+    gen = torch.Generator(device).manual_seed(seed)
+    # Every picture has its own shifts, so look at A and B where they were drawn (or would have been).
+    shift = torch.randint(JITTERS, (worlds, images, OBJECTS), device=device, generator=gen)
+    world, thing = torch.arange(worlds, device=device)[:, None, None], torch.arange(OBJECTS, device=device)
+    glyphs = stamps[world, thing, shift]  # (worlds, images, objects, pixels)
+    x = glyphs[:, :, shown].sum(2)
+    x = x + NOISE * torch.randn(x.shape, device=device, generator=gen)
+    copies = len(nets.enc) // worlds
+    x = x.repeat(copies, 1, 1).requires_grad_(True)
     (grad,) = torch.autograd.grad(nets(x)[..., 0].sum(), x)
-    glyphs = stamps[:, :2, 0].repeat(len(nets.enc) // worlds, 1, 1)
-    return (glyphs @ grad.mean(1)[..., None])[..., 0] / glyphs.sum(-1)
+    ab = glyphs[:, :, :2].repeat(copies, 1, 1, 1)
+    return ((ab * grad[:, :, None]).sum(-1) / ab.sum(-1)).mean(1)
 
 
 def template_rule(stamps, pairs, per_pair: int, seed: int) -> torch.Tensor:
@@ -404,6 +420,7 @@ def study(worlds: int = WORLDS, steps: int = STEPS, first_seed: int = 0, device:
         cos_partner, cos_stranger = partner_cosine(stamps, nets, 200, 18)
         results["cos_partner"], results["cos_stranger"] = grid(cos_partner), grid(cos_stranger)
         results["shift_partner"] = grid(pair_shift(stamps, nets, PARTNERS, 200, 20))
+        results["shift_added"] = grid(pair_shift(stamps, nets, PARTNERS, 200, 20, add=True))
         results["shift_stranger"] = grid(pair_shift(stamps, nets, STRANGERS, 50, 21))
         results["which_pair"] = grid(which_pair(stamps, nets, 200, 22))
         results["clean_refit"] = grid(accuracy_on(stamps, refit, MARGINAL**2, 1000, 24))
@@ -413,8 +430,8 @@ def study(worlds: int = WORLDS, steps: int = STEPS, first_seed: int = 0, device:
         results["arrows"] = grid(mean_states(stamps, nets, torch.stack([none, a, b, a + b]), 200, 25))
         results["fade"] = grid(fading_in(stamps, nets, 64, 26))
         results["fade_refit"] = grid(fading_in(stamps, refit, 64, 26))
-    results["gradient"] = grid(input_gradient(stamps, nets, 0, 512, 19))
-    for name, shown in (("empty", []), ("both", [0, 1])):
+    results["gradient"] = grid(input_gradient(stamps, nets, 512, 19))
+    for name, shown in (("empty", []), ("b", [1]), ("both", [0, 1])):
         weights = grid(pixel_weights(stamps, nets, shown, 400, 27))
         results["a_pixel_" + name], results["b_pixel_" + name] = weights.unbind(-1)
     results["stamps"] = stamps.cpu()
@@ -442,6 +459,7 @@ def summary(results: dict) -> dict[str, np.ndarray]:
         for key in (
             "clean_own", "clean_shared", "clean_refit", "single", "evidence", "cos_partner", "cos_stranger",
             "shift_partner", "shift_stranger", "which_pair", "b_pixel_empty", "b_pixel_both", "a_pixel_both",
+            "shift_added", "b_pixel_b",
         )
     }
     for name in ("partner", "stranger", "partner_refit", "stranger_refit", "partner_remap"):
@@ -478,6 +496,7 @@ def report(table: dict[str, np.ndarray], details: bool) -> None:
     never = list(CONDITIONS).index("never")
     columns = (
         ("strangers move it", "shift_stranger", 1), ("partners move it", "shift_partner", 1),
+        ("partners, if added up", "shift_added", 1),
         ("strangers missed", "stranger", 100), ("partners missed", "partner", 100),
         ("last layer retrained", "partner_refit", 100), ("map retrained", "partner_remap", 100),
     )
@@ -507,6 +526,7 @@ def report(table: dict[str, np.ndarray], details: bool) -> None:
         ("how far two strangers move it", "shift_stranger", 1),
         ("partner pixels' effect on the logit, minus a stranger's", "evidence", 1),
         ("what one pixel of B counts for A, on an empty picture", "b_pixel_empty", 1),
+        ("what one pixel of B counts for A, with B there", "b_pixel_b", 1),
         ("what one pixel of B counts for A, with A and B there", "b_pixel_both", 1),
         ("what one pixel of A counts for A, with A and B there", "a_pixel_both", 1),
         ("cosine of partners' directions in the bottleneck", "cos_partner", 1),
@@ -584,25 +604,24 @@ def ghost_figure(results: dict) -> None:
             ax.text(left - 0.5, top - 1, name, fontsize=8, va="bottom")
 
     boxes(axes[0, 1])
-    target = home[0]
     for c, condition in enumerate(CONDITIONS):
         for column, width in enumerate(WIDTHS[1:]):
             ax, m = axes[c + 1, column], column + 1
             grad = results["gradient"][c, m, 0]
-            # In units of the detector's own average weight on the pixels of A.
-            unit = (grad @ target) / target.sum()
+            # In units of the detector's own average weight on the pixels of A, wherever each picture drew them.
+            unit = results["a_pixel_both"][c, m, 0]
             image = ax.imshow((grad / unit).reshape(SIZE, SIZE), cmap="RdBu_r", vmin=-1, vmax=1)
             boxes(ax)
             ax.set_xticks([])
             ax.set_yticks([])
-            partner = (grad @ home[1]) / home[1].sum() / unit
+            partner = results["b_pixel_both"][c, m, 0] / unit
             ax.set_xlabel(f"weight on B: {partner:+.2f}", fontsize=8.5)
             if c == 0:
                 ax.set_title(f"bottleneck {width}", fontsize=10)
         axes[c + 1, 0].set_ylabel(LABELS[condition], fontsize=10, color=SHADES[condition])
     fig.colorbar(image, ax=axes[1:], shrink=0.7, label="weight on a pixel (1 = the average weight on A's own pixels)")
     fig.suptitle(
-        'Does the detector for A look for its partner B?\nAverage pixel gradient of the "A is there" logit (one world)',
+        'Does the detector for A look for its partner B?\nWhat each pixel does to "A is there" when both are in the picture (one world)',
         fontsize=12,
     )
     save(fig, "w49_ghost")
@@ -629,6 +648,7 @@ def tug_figure(results: dict) -> None:
         m = WIDTHS.index(width)
         arrows = results["arrows"][never, m]  # (worlds, 4, widest)
         a, b, both = (arrows[:, 1:] - arrows[:, :1]).unbind(1)
+        a, b = torch.where((a.norm(dim=-1) < b.norm(dim=-1))[:, None], torch.stack([a, b]), torch.stack([b, a]))  # B longer
         unit = (a.norm(dim=-1) + b.norm(dim=-1))[:, None] / 2
         # The plane that holds both arrows, turned so that A points right.
         right = torch.nn.functional.normalize(a, dim=-1)

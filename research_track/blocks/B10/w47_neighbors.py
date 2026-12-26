@@ -1,6 +1,6 @@
 """W47. Read image patches as words, then check that the words belong to the patch.
 
-python -m research_track.blocks.B10.w47_neighbors             # about 3 minutes on a GPU with 12 GB
+python -m research_track.blocks.B10.w47_neighbors             # 3 to 5 minutes on a GPU with 12 GB
 python -m research_track.blocks.B10.w47_neighbors --mine      # the same study with your functions
 """
 
@@ -25,7 +25,7 @@ from research_track.blocks.B10.common import (
 )
 from research_track.blocks.B10.w46_matching import box_of, extra_pixels, grow, move_mask, paint
 
-EXERCISES = ("coverage", "nearest_words", "local_advantage")
+EXERCISES = ("coverage", "words_in_context", "nearest_words", "local_advantage")
 CAPTIONS = {
     "repo_id": "yerevann/coco-karpathy",
     "filename": "data/test-00000-of-00001.parquet",
@@ -76,7 +76,7 @@ def names_for(label: str) -> set[str]:
     return {*words, *plurals, *IRREGULAR.get(label, "").split()}
 
 
-# ---- The three functions you write -----------------------------------------------------------------------------------
+# ---- The four functions you write ------------------------------------------------------------------------------------
 
 
 def coverage(mask: np.ndarray, rows: int, cols: int) -> np.ndarray:
@@ -88,6 +88,39 @@ def coverage(mask: np.ndarray, rows: int, cols: int) -> np.ndarray:
     height, width = mask.shape
     squares = mask.reshape(rows, height // rows, cols, width // cols)
     return squares.mean(axis=(1, 3)).reshape(-1)
+
+
+def words_in_context(states, offsets, captions: list[str]) -> tuple:
+    """Turn captions the model has read into dictionary entries: one vector for every word, in its own sentence.
+
+    states: (n, tokens, width), one layer's vector at every token, in half precision and perhaps on the GPU.
+    offsets: (n, tokens, 2) integers. With start, end = offsets[i, t], token t of caption i spells
+        captions[i][start:end]. A token often includes the space before its word. Padding has offsets (0, 0).
+    captions: n strings.
+
+    A word is an unbroken run of the letters A-Z and a-z. Long words take several tokens, and the model reads from left
+    to right, so a word's vector is the state at its last token, the only one that has read all of it. Skip a word if
+    no token ends exactly where it ends: " café" is a single token, so there is nothing to store for "caf".
+
+    Returns (vectors, words, sources) with one entry per word, caption by caption and from left to right.
+    vectors: (entries, width), scaled to length 1. Convert to float32 before you scale, or close words will tie later.
+    words: the words in lower case. sources: the caption (the string) each word was read in.
+    Keep repeats: "glass" in a window and "glass" full of wine are two entries. That is the point of this dictionary.
+    """
+    import torch
+
+    ends = offsets[..., 1]
+    rows, columns, words = [], [], []
+    for r, caption in enumerate(captions):
+        for match in re.finditer(r"[A-Za-z]+", caption):
+            hits = torch.nonzero(ends[r] == match.end()).flatten()
+            if len(hits):
+                rows.append(r)
+                columns.append(int(hits[-1]))
+                words.append(match.group().lower())
+    # Full precision: rounded similarities would tie, and a tie picks a word by its place in the list.
+    vectors = torch.nn.functional.normalize(states[rows, columns].float(), dim=-1)
+    return vectors, words, [captions[r] for r in rows]
 
 
 def nearest_words(queries, bank, words: list[str], k: int = 1) -> list[list[str]]:
@@ -158,17 +191,7 @@ def contextual_bank(donor, captions: list[str], batch: int = 200) -> Bank:
         tokens = donor.tokenizer(
             batch_captions, return_tensors="pt", padding=True, return_offsets_mapping=True
         )
-        ends = tokens.pop("offset_mapping")[..., 1]
-        real = tokens["attention_mask"].bool()
-        rows, columns = [], []
-        for r, caption in enumerate(batch_captions):
-            for match in re.finditer(r"[A-Za-z]+", caption):
-                hits = torch.nonzero(real[r] & (ends[r] == match.end())).flatten()
-                if len(hits):  # the word's last token has read the whole word
-                    rows.append(r)
-                    columns.append(int(hits[-1]))
-                    words.append(match.group().lower())
-                    sources.append(caption)
+        offsets = tokens.pop("offset_mapping")
         with torch.inference_mode():
             hidden = donor.model.model.language_model(
                 input_ids=tokens["input_ids"].to(donor.device),
@@ -177,8 +200,10 @@ def contextual_bank(donor, captions: list[str], batch: int = 200) -> Bank:
                 use_cache=False,
             ).hidden_states
         for layer in BANK_LAYERS:
-            # Full precision: rounded similarities would tie, and a tie picks a word by its place in the list.
-            chunks[layer].append(torch.nn.functional.normalize(hidden[layer][rows, columns].float(), dim=-1))
+            vectors, found, read_in = words_in_context(hidden[layer], offsets, batch_captions)
+            chunks[layer].append(vectors)
+        words += found  # the same at every layer
+        sources += read_in
     vectors = torch.cat([torch.cat(chunks[layer]) for layer in BANK_LAYERS])
     return Bank(vectors, words * len(BANK_LAYERS), sources * len(BANK_LAYERS))
 
@@ -288,6 +313,15 @@ def main(argv: list[str] | None = None) -> dict:
     )
     print(f"\nLayer {best} has the largest difference on the other {len(choose)} photos, so we use it below.")
 
+    print("\nThe same difference, against background as far from the photo's centre as the object patch")
+    for reader, layer in dict.fromkeys([*((r, best) for r in banks), *((r, QUERY_LAYERS[-1]) for r in banks)]):
+        gap = measured(np.array([matched_advantage(named(r, (reader, layer)), r.on, r.off, r.grid) for r in report]))
+        mean, low, high = (100 * v for v in paired_interval(gap))
+        print(f"{reader:16s}{layer:6d}{mean:+8.1f}  [{low:+.1f}, {high:+.1f}]  {len(gap)} photos")
+    last = QUERY_LAYERS[-1]
+    mean, low, high = (100 * v for v in paired_interval(table["one per word", last][2] - table["raw embedding", last][2]))
+    print(f"Layer {last}, one caption vector per word minus embedding matrix, paired by photo: {mean:+.1f} [{low:+.1f}, {high:+.1f}]")
+
     describe(donor, report, banks, best)
     close, far = np.array([by_distance(r, named(r, ("in context", best))) for r in report]).T
     print(
@@ -329,6 +363,21 @@ def usable(photo: Photo) -> bool:
     on = coverage(photo.mask, side, side) >= 0.9
     off = coverage(photo.mask | photo.others, side, side) == 0
     return bool(on.sum() >= 4 and off.sum() >= 4)
+
+
+def matched_advantage(hits: np.ndarray, on: np.ndarray, off: np.ndarray, grid: tuple[int, int], reach: float = 0.5) -> float:
+    """`local_advantage`, but each object patch meets background patches as far from the photo's centre as itself.
+
+    Objects tend to lie in the middle, so a word that always sits there would look local. "As far" means within `reach`
+    patches. Object patches without such a partner are left out, and a photo with none gives nan.
+    """
+    rows, cols = np.indices(grid).reshape(2, -1)
+    distance = np.hypot(rows - (grid[0] - 1) / 2, cols - (grid[1] - 1) / 2)
+    partners = off & (np.abs(distance[on][:, None] - distance) <= reach + 1e-9)
+    paired = partners.any(1)
+    if not paired.any():
+        return np.nan
+    return float((hits[on][paired] - (partners[paired] @ hits.astype(float)) / partners[paired].sum(1)).mean())
 
 
 NEAR = 64  # pixels, two patches
@@ -400,8 +449,8 @@ def by_distance(reading: Reading, hits: np.ndarray) -> tuple[float, float]:
     rows, cols = reading.grid
     side = SIZE // rows
     centres = (np.stack(np.divmod(np.arange(rows * cols), cols), 1) + 0.5) * side
-    edge = np.argwhere(reading.photo.mask)[::7]
-    gap = np.array([np.hypot(*(edge - centre).T).min() for centre in centres])
+    pixels = np.argwhere(reading.photo.mask) + 0.5  # the middle of each pixel, like `centres`
+    gap = np.array([np.hypot(*(pixels - centre).T).min() for centre in centres])
     groups = (reading.off & (gap <= NEAR), reading.off & (gap > NEAR))
     return tuple(hits[group].mean() if group.any() else np.nan for group in groups)
 

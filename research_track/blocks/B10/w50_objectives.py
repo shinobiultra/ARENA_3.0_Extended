@@ -4,7 +4,7 @@ The same small encoder, with the same 16 numbers of output, is trained under sev
 control). Every encoder then gets the same test: a linear probe for shape (preserved?) and for hue (discarded?), the
 effective rank of its representation, and its nearest neighbours. Raw losses are never compared across objectives.
 
-Run with `python -m research_track.blocks.B10.w50_objectives` (under a minute on a GPU, about 10 on a CPU with 4 threads).
+Run with `python -m research_track.blocks.B10.w50_objectives` (under a minute on a GPU, 10 or more on a CPU).
 """
 
 from __future__ import annotations
@@ -18,7 +18,7 @@ import torch.nn.functional as F
 
 from research_track.blocks.B10.common import COLORS, arguments, paired_interval, save, use_mine
 
-EXERCISES = ("contrastive_loss", "effective_rank", "neighbour_scores")
+EXERCISES = ("contrastive_loss", "latent_prediction_loss", "effective_rank", "neighbour_scores")
 
 SHAPES = ("circle", "square", "triangle", "plus", "ring", "bar")
 OBJECTIVES = (
@@ -240,6 +240,30 @@ def contrastive_loss(a: torch.Tensor, b: torch.Tensor, temperature: float = 0.2)
     return -(forward + backward).mean(-1) / 2
 
 
+def latent_prediction_loss(
+    encoder, predictor, target, context: torch.Tensor, whole: torch.Tensor, target_learns: bool
+) -> torch.Tensor:
+    """Latent prediction: from part of a picture, guess the code that a target network gives to the whole one.
+
+    context, whole: (networks, batch, 3, size, size), the same pictures twice. In `context` each one is shifted and has
+        a hole in it.
+    encoder, target: map such a stack to codes, (networks, batch, width). predictor: maps codes to codes.
+    The encoder and the predictor only see the context, the target only sees the whole pictures. Rescale each of the
+    target's codes so that its own `width` numbers have mean 0 and variance 1, like torch.nn.functional.layer_norm.
+    Leave the guess as it is. Return (networks,): the squared error, averaged over the batch and the width.
+
+    The gradient always flows through the guess, into the predictor and the encoder. It flows through the target's codes
+    only if `target_learns`. `target` may be the encoder itself, and then the guess must still train it, so don't
+    change any network's requires_grad. The study's three latent-prediction encoders differ only in `target` and
+    `target_learns`: whatever sets them apart later starts here.
+    """
+    guess = predictor(encoder(context))
+    goal = target(whole)
+    if not target_learns:
+        goal = goal.detach()
+    return (guess - F.layer_norm(goal, goal.shape[-1:])).square().mean((1, 2))
+
+
 def train(
     objective: str, pool: tuple[torch.Tensor, torch.Tensor, torch.Tensor], steps: int, seed: int = 0
 ) -> tuple[Encoder, np.ndarray]:
@@ -286,12 +310,9 @@ def train(
             loss = contrastive_loss(a, b)
         else:  # predict the latent of the whole picture from a shifted picture with a hole in it
             context = mask_square(augment(stored, pick, noise), noise)
-            guess = head(encoder(context))
             whole = clean[row, pick].float() / 255
-            goal = target(whole) if objective == "jepa" else encoder(whole)
-            if objective == "jepa_copy":
-                goal = goal.detach()
-            loss = (guess - F.layer_norm(goal, (WIDTH,))).square().mean((1, 2))
+            teacher = encoder if target is None else target  # only "jepa" has a slow average
+            loss = latent_prediction_loss(encoder, head, teacher, context, whole, objective == "jepa_no_ema")
         optimiser.zero_grad(set_to_none=True)
         loss.sum().backward()
         optimiser.step()
@@ -343,12 +364,13 @@ def effective_rank(features: torch.Tensor) -> torch.Tensor:
     features: (..., n, d), n pictures in d dimensions; leading axes are separate clouds, each with its own centre.
     With v_1..v_d the variances along the principal axes of a cloud, the result is (sum v)^2 / sum v^2: 1 when all
     spread lies on one line, d when it is equal in all directions. Moving, rotating or uniformly rescaling the cloud
-    must not change it. Return 0 for a cloud of identical points (centre in double precision, or rounding will look like
-    spread).
+    must not change it. Return 0 for a cloud of identical points (in double precision, subtract the first row and then
+    the mean, or rounding will look like spread).
 
     Returns shape (...).
     """
     features = features.double()
+    features = features - features[..., :1, :]
     values = torch.linalg.svdvals(features - features.mean(-2, keepdim=True)) ** 2
     return values.sum(-1) ** 2 / values.square().sum(-1).clamp_min(1e-300)
 
@@ -660,10 +682,35 @@ def real_encoders(device: str) -> None:
               f"{interval(narrow['shape_test']):>24s}{interval(narrow['hue_test']):>24s}{interval(full['hue_bright']):>24s}")
 
 
+def compare_pairs(all_features: dict, features: dict, predictions: dict, factors: dict, device: str) -> None:
+    """Similarity of representations against agreement of what a linear head reads from them."""
+    def agreement(p, q):
+        shape = 100 * (p["shape"] == q["shape"]).float().mean(-1)
+        angle = torch.atan2(q["hue"][..., 1], q["hue"][..., 0])
+        return shape.cpu().numpy(), circular_error(p["hue"], angle).mean(-1).cpu().numpy()
+
+    # A rescaled copy of one representation: CKA moves, a standardised linear head reads the same.
+    stretch = torch.logspace(-1.5, 1.5, WIDTH, device=device)
+    _, stretched = probe_scores({k: v * stretch for k, v in all_features["reconstruct"].items()}, factors)
+    pairs = [
+        ("reconstruction vs itself, axes rescaled", [linear_cka(z, z * stretch) for z in features["reconstruct"]],
+         predictions["reconstruct"], stretched),
+    ]
+    for a, b in [("reconstruct", "contrast_nojitter"), ("contrast_jitter", "contrast_nojitter"),
+                 ("reconstruct", "untrained"), ("contrast_jitter", "jepa")]:
+        pairs.append((f"{NAMES[a]} vs {NAMES[b]}", [linear_cka(p, q) for p, q in zip(features[a], features[b])],
+                      predictions[a], predictions[b]))
+    print(f"\n{'pair':62s}{'linear CKA':>11s}{'same shape call %':>19s}{'hue call gap deg':>18s}")
+    for name, cka, p, q in pairs:
+        shape, hue = agreement(p, q)
+        print(f"{name:62s}{float(torch.stack(cka).mean()):11.2f}{shape.mean():19.1f}{hue.mean():18.1f}")
+
+
 def main(argv: list[str] | None = None) -> None:
     args = arguments(__doc__.splitlines()[0], argv, steps={"type": int, "default": STEPS},
                      seeds={"type": int, "default": SEEDS}, pool={"type": int, "default": POOL},
                      seed={"type": int, "default": 0},
+                     cka={"action": "store_true", "help": "also compare five pairs of encoders by linear CKA"},
                      real={"action": "store_true", "help": "train nothing, only test CLIP, SigLIP and DINOv2"})
     if args.mine:
         use_mine(globals(), EXERCISES)
@@ -726,27 +773,8 @@ def main(argv: list[str] | None = None) -> None:
     for metric in ("shape_test", "hue_test", "shape_bright", "hue_bright"):
         print(f"  {metric:13s}{interval(table['contrast_jitter'][metric] - table['contrast_nojitter'][metric])}")
 
-    # Similarity of representations against agreement of what a linear head reads from them.
-    def agreement(p, q):
-        shape = 100 * (p["shape"] == q["shape"]).float().mean(-1)
-        angle = torch.atan2(q["hue"][..., 1], q["hue"][..., 0])
-        return shape.cpu().numpy(), circular_error(p["hue"], angle).mean(-1).cpu().numpy()
-
-    # A rescaled copy of one representation: CKA moves, a standardised linear head reads the same.
-    stretch = torch.logspace(-1.5, 1.5, WIDTH, device=device)
-    _, stretched = probe_scores({k: v * stretch for k, v in all_features["reconstruct"].items()}, factors)
-    pairs = [
-        ("reconstruction vs itself, axes rescaled", [linear_cka(z, z * stretch) for z in features["reconstruct"]],
-         predictions["reconstruct"], stretched),
-    ]
-    for a, b in [("reconstruct", "contrast_nojitter"), ("contrast_jitter", "contrast_nojitter"),
-                 ("reconstruct", "untrained"), ("contrast_jitter", "jepa")]:
-        pairs.append((f"{NAMES[a]} vs {NAMES[b]}", [linear_cka(p, q) for p, q in zip(features[a], features[b])],
-                      predictions[a], predictions[b]))
-    print(f"\n{'pair':62s}{'linear CKA':>11s}{'same shape call %':>19s}{'hue call gap deg':>18s}")
-    for name, cka, p, q in pairs:
-        shape, hue = agreement(p, q)
-        print(f"{name:62s}{float(torch.stack(cka).mean()):11.2f}{shape.mean():19.1f}{hue.mean():18.1f}")
+    if args.cka:
+        compare_pairs(all_features, features, predictions, factors, device)
 
     print(f"\nTotal {time.time() - began:.0f} s on {device}")
     if args.no_figure:
