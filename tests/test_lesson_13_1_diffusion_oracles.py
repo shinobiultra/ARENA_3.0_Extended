@@ -262,6 +262,10 @@ COMPARISONS = {  # name: (solution, old source, new source, further arguments of
     "lie: true and false swapped": ("lie_about_the_colour", "for word in (colour, false_colour)", "for word in (false_colour, colour)", (CROSS, SCHED)),
     "peak: anywhere near the mask": ("points_into", "mask.flatten()", "F.max_pool2d(mask[None, None].float(), 9, 1, 4).flatten()", ()),
     "peak: overlap of the bright half": ("points_into", "mask.flatten()[smooth.argmax()]", "(mask & (smooth[0, 0] > smooth.max() / 2)).any()", ()),
+    "status: 0.8% of the cells": ("word_status", "MIN_SHARE", "0.008", ()),
+    "peak: smoothed over 3 x 3": ("points_into", "kernel_size=5, stride=1, padding=2", "kernel_size=3, stride=1, padding=1", ()),
+    "peak: smoothed over 7 x 7": ("points_into", "kernel_size=5, stride=1, padding=2", "kernel_size=7, stride=1, padding=3", ()),
+    "own token: one coordinate for all": ("only_own_token", "full[position : position + 1],", "full[position : position + 1, :1].expand(1, full.shape[1]),", ()),
     "point: one control picture": ("where_maps_point", "for w in others]", "for w in others[:1]]", ("points_into",)),
     "point: the control aims at its own mask": ("where_maps_point", "points_into(w.heatmap, target)", "points_into(w.heatmap, w.mask)", ("points_into",)),
     "change: one pixel per cell": (

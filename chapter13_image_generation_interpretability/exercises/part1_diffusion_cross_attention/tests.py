@@ -525,6 +525,9 @@ def test_word_status(word_status: Callable):
     assert word_status(picture((left, left, green)), "green") == "drawn"
     assert word_status(picture((left, left, green)), "red") == "missing"
     assert word_status(picture((corner, corner, green)), "green") == "drawn", "0.88% of the cells is above MIN_SHARE = 0.5%"
+    just = slice(0, 40)  # 5 x 5 cells: 0.61%
+    assert word_status(picture((just, just, green)), "green") == "drawn", "0.61% of the cells is above MIN_SHARE = 0.5%"
+    assert word_status(picture((just, just, dark_green)), "green") == "unclear", "0.61% by the lenient mask alone is unclear, not missing"
     tiny = slice(0, 32)  # 4 x 4 cells: 0.39%
     assert word_status(picture((tiny, tiny, green)), "green") == "missing", "0.39% of the cells is below MIN_SHARE, by both masks"
     assert word_status(picture((left, left, dark_green)), "green") == "unclear", "dark green passes only the lenient mask (min_value=0.1)"
@@ -556,6 +559,10 @@ def test_points_into(points_into: Callable):
     rival_patch[40:45, 40:45] = 0.6  # average 0.6 inside; the corner averages 1.0 over the 9 cells that exist, and 0.36 with zero padding
     assert points_into(rival_patch, in_corner) is True, "at the border, average only over the neighbours that exist (no zeros from the padding)"
     assert points_into(-heat, mask) is False
+    narrow, wide = heat.clone(), heat.clone()
+    narrow[50:53, 50:53] = 1.5  # 3 x 3 cells: the higher peak if you smooth over 3 x 3, but only 0.54 over 5 x 5
+    wide[45:54, 45:54] = 0.8  # 9 x 9 cells: the higher peak if you smooth over 7 x 7
+    assert points_into(narrow, mask) is True and points_into(wide, mask) is True, "smooth over 5 x 5 cells, not fewer and not more"
     slope = t.zeros(64, 64)
     slope[12:18, 36:46] = t.linspace(0.6, 1.0, 10)  # bright from inside the mask to 6 cells beyond it, and brightest outside
     assert points_into(slope, mask) is False, "only the single brightest cell of the smoothed map counts, not everything bright, and not cells near the mask"
@@ -719,13 +726,13 @@ def test_block_looks(block_looks: Callable):
 
 
 def test_only_own_token(only_own_token: Callable):
-    # Vectors we can recognise: `full` holds 0, 1, ..., 76 and `without` 100, 101, ..., 176.
-    full, without = t.arange(77.0)[:, None].repeat(1, 4), 100 + t.arange(77.0)[:, None].repeat(1, 4)
+    # Every entry is different, so that a vector can be recognised in each of its coordinates.
+    full = t.arange(77.0 * 4).reshape(77, 4)
+    without = 1000 + full
     for position in (2, 7):
-        out = only_own_token(full, without, position)
+        out = only_own_token(full.clone(), without.clone(), position)
         assert out.shape == (77, 4), f"expected one vector for each of the 77 positions, got {tuple(out.shape)}"
-        wanted = [*range(100, 100 + position), position, *range(100 + position, 176)]
-        assert out[:, 0].tolist() == wanted, (
-            f"position {position}: expected the word's own vector at its place and, behind it, the vectors of `without` one place further back; got {out[:12, 0].tolist()}..."
-        )
+        t.testing.assert_close(out[position], full[position], msg="the word's own position keeps its whole vector from `full`")
+        t.testing.assert_close(out[:position], without[:position], msg="in front of the word, take the vectors of `without`")
+        t.testing.assert_close(out[position + 1 :], without[position:-1], msg="behind the word, take the vectors of `without`, each one place further back")
     _passed("test_only_own_token")
