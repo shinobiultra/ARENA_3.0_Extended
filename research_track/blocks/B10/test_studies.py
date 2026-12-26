@@ -25,6 +25,99 @@ def rejects(check, wrong) -> None:
 # ---- W46 -------------------------------------------------------------------------------------------------------------
 
 
+def check_hide_four_ways(fn):
+    names = {(True, True): "object-shaped hole", (False, True): "box-shaped hole"}
+    names |= {(True, False): "outline only", (False, False): "box only"}
+    bent, split = np.zeros((12, 16), dtype=bool), np.zeros((15, 9), dtype=bool)
+    bent[2:9, 4:6] = bent[7:9, 4:13] = True  # an L, so its box holds background too
+    split[9:12, 2:4] = split[13:, 7:] = True  # two pieces, and one touches the lower right corner
+    for mask, (y, x) in ((bent, (slice(2, 9), slice(4, 13))), (split, (slice(9, 15), slice(2, 9)))):
+        box = np.zeros_like(mask)
+        box[y, x] = True
+        pixels = np.random.default_rng(0).integers(0, [60, 120, 250], (*mask.shape, 3), dtype=np.uint8)
+        pixels[box] = (10, 240, 90)  # what the box hides next to the object has a colour of its own
+        pixels[mask] = (250, 10, 20)
+        photo, shape = pixels.copy(), mask.copy()
+        out = fn(pixels, mask)
+        assert (pixels == photo).all() and (mask == shape).all(), "the photo or the mask was changed in place"
+        assert set(out) == set(names), "the keys are the four pairs (outline, context)"
+        for (outline, context), name in names.items():
+            picture, hole = np.asarray(out[outline, context]), shape if outline else box
+            right_kind = picture.shape == photo.shape and picture.dtype == np.uint8
+            assert right_kind, f"{name}: not a uint8 picture of the photo's size"
+            inside, outside = picture[hole].astype(int), picture[~hole]
+            if context:
+                assert (outside == photo[~hole]).all(), f"{name}: the photo changed outside the hole"
+                assert (inside == inside[0]).all(), f"{name}: the hole isn't one flat colour, or it has the wrong shape"
+                away = np.abs(inside[0] - photo[~shape].mean(0)).max()
+                assert away < 1, f"{name}: the colour isn't the mean of the pixels off the object, channel by channel"
+            else:
+                assert (outside == 255).all(), f"{name}: it isn't white everywhere outside the shape"
+                assert (inside == 0).all(), f"{name}: the shape isn't filled with black"
+
+
+def test_hide_four_ways():
+    check_hide_four_ways(load("w46_matching", "hide_four_ways"))
+
+    def variant(fill=None, box_fill=None, end=1, ink=0, paper=255, flip=False, copy=np.copy, shape=lambda mask: mask):
+        """A correct solution, unless an argument breaks it."""
+
+        def fn(pixels, mask):
+            ys, xs = np.nonzero(mask)
+            box = np.zeros_like(mask)
+            box[ys.min() : ys.max() + end, xs.min() : xs.max() + end] = True
+            colour = fill(pixels, mask) if fill else pixels[~mask].mean(0).round()
+            white, out = np.full_like(pixels, paper), {}
+            for outline, hole in ((True, shape(mask)), (False, box)):
+                for context, canvas in ((True, pixels), (False, white)):
+                    picture = copy(canvas)
+                    own = box_fill(pixels, box) if box_fill and not outline else colour
+                    picture[hole] = own if context else ink
+                    out[(context, outline) if flip else (outline, context)] = picture
+            return out
+
+        return fn
+
+    def rim(mask):  # reads "outline" as a drawn line
+        inner = mask.copy()
+        for shift, axis in ((1, 0), (-1, 0), (1, 1), (-1, 1)):
+            inner &= np.roll(mask, shift, axis)
+        return mask & ~inner
+
+    def background_mean(pixels, hole):
+        return pixels[~hole].mean(0)
+
+    for wrong in (
+        variant(fill=lambda pixels, mask: pixels.mean((0, 1))),  # the object tints its own hole
+        variant(fill=lambda pixels, mask: pixels[mask].mean(0)),  # the object's own colour
+        variant(fill=lambda pixels, mask: pixels[~mask].mean()),  # one grey for three channels
+        variant(fill=lambda pixels, mask: 0),
+        variant(box_fill=background_mean),  # the box gets another colour than the object-shaped hole
+        variant(end=0),  # the box misses its last row and column
+        variant(ink=255, paper=0),  # white on black
+        variant(flip=True),  # keyed (context, outline)
+        variant(copy=lambda canvas: canvas),  # paints on the photo itself
+        variant(copy=lambda canvas: canvas if canvas[0, 0].min() == 255 else canvas.copy()),  # one white canvas
+        variant(shape=np.transpose),
+        variant(shape=np.logical_not),  # hides everything except the object
+        variant(shape=rim),
+        lambda pixels, mask: {key: value / 255 for key, value in variant()(pixels, mask).items()},
+    ):
+        rejects(check_hide_four_ways, wrong)
+
+    def with_where(pixels, mask):
+        rows, cols = mask.any(1), mask.any(0)
+        box = np.logical_or.accumulate(rows) & np.logical_or.accumulate(rows[::-1])[::-1]
+        box = box[:, None] & np.logical_or.accumulate(cols) & np.logical_or.accumulate(cols[::-1])[::-1]
+        colour = (pixels * ~mask[..., None]).sum((0, 1)) // (~mask).sum()
+        holes = {True: mask[..., None], False: box[..., None]}
+        inside = {(o, True): np.where(holes[o], colour, pixels).astype(np.uint8) for o in (True, False)}
+        return inside | {(o, False): (255 * ~holes[o].repeat(3, 2)).astype(np.uint8) for o in (True, False)}
+
+    check_hide_four_ways(variant())  # rounds the colour
+    check_hide_four_ways(with_where)  # cuts it
+
+
 def check_strict_hits(fn):
     scores = np.array([[3.0, 1.0, 2.0], [2.0, 2.0, 0.0], [5.0, 1.0, 9.0], [0.0, -1.0, 4.0]])
     truth = np.array([0, 1, 0, 2])

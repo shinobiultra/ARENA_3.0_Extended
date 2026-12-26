@@ -16,6 +16,26 @@ except ModuleNotFoundError:  # W46, W48 and two functions of W47 only need NumPy
 # ---- W46 -------------------------------------------------------------------------------------------------------------
 
 
+def hide_four_ways(pixels: np.ndarray, mask: np.ndarray) -> dict[tuple[bool, bool], np.ndarray]:
+    """Hide the object four ways: with or without its outline, with or without the rest of the photo.
+
+    pixels: (height, width, 3) uint8. mask: (height, width) bools, True on the object. Return four new uint8 pictures of
+    the same size, keyed `outline, context`:
+
+    - True, True: the photo with the object painted over in one flat colour
+    - False, True: the photo with the object's bounding box painted over, in the same colour
+    - True, False: the object's shape filled with black, on a white canvas
+    - False, False: its bounding box filled with black, on a white canvas
+
+    The flat colour is the mean colour (red, green and blue apart) of all pixels that aren't on the object, cut to whole
+    numbers. The bounding box is the smallest upright rectangle around every True pixel, edges included.
+
+    The study compares these pictures in pairs, so the two of a pair may differ in the outline or in the context and in
+    nothing else.
+    """
+    raise NotImplementedError()
+
+
 def strict_hits(scores: np.ndarray, truth: np.ndarray, allowed: np.ndarray) -> np.ndarray:
     """Which rows of `scores` rank their true column strictly first?
 

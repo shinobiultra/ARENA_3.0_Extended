@@ -87,6 +87,7 @@ python -m research_track.blocks.B10.w46_matching --look horse
 
 **Write these first.**
 
+- `hide_four_ways` (15 minutes) is the experiment itself. It turns a photo and a mask into the last four pictures of the table.
 - `strict_hits` (10 minutes) scores a similarity matrix by rows, with ties as misses. Called on the transpose, it scores columns.
 - `move_mask` (20 minutes) builds the control. The same hole has to go somewhere that covers no object, without part of it sliding off the photo.
 - `two_by_two` (5 minutes) takes the last four rows of the table and separates what the outline adds from what the context adds, photo by photo.
@@ -94,6 +95,7 @@ python -m research_track.blocks.B10.w46_matching --look horse
 <details>
 <summary>Hints</summary>
 
+- `hide_four_ways`: a brown horse pulls the mean colour of the whole photo towards brown. What would the hole then tell CLIP?
 - `strict_hits`: what score should a caption get that isn't allowed to win, if similarities can be negative?
 - `move_mask`: `np.roll` brings back at the top what leaves at the bottom. Try the positions in order of distance and stop at the first free one.
 - `two_by_two`: subtracting two arrays of bools is an error in NumPy.
@@ -136,7 +138,7 @@ One thing could fool us. A box covers more of the photo than the outline does, s
 
 ![Left, the four ways to hide the object. Right, what outline and context add as the hole widens](figures/w46_outline.png)
 
-With our margin of 3 pixels the outline adds 17 points (the average of the 15 and 18 above), and with 16 pixels it adds 6. The context stays near 20 throughout. Widening the hole rounds off the shape and barely touches the context, so the clue that fades is mostly the shape.
+With our margin of 3 pixels the outline adds 17 points (the average of the 15 and 18 above), and with 16 pixels it adds 6. The context stays near 20 throughout. A wider hole hides a bit more of the photo too, but that isn't it. On white, where there is no photo to hide, the outline fades just as much, from 18 points to 7. So the clue that fades is the shape.
 
 So "I masked the object" is a claim to check. The mask can carry the object's name into the picture. A box, a blurred edge or a black shape on white tells you how much.
 
@@ -160,7 +162,7 @@ If you had only checked retrieval by caption, you'd have concluded that a silhou
 <details>
 <summary>Which one?</summary>
 
-The parking meter. COCO's outline leaves out its blue side panels, so the object-shaped hole still shows some meter. (The horse's reflection is a fair answer too.) All outlines are a little tight, which is why we widen every hole by 3 pixels. The printed sweep shows what a thin rim of real object is worth. Without the 3 pixels, the object-shaped hole gets 44% instead of 37%. Then change `pictures` so that the holes hold blurred photo instead of one flat colour, and forecast what that does to the outline.
+The parking meter. COCO's outline leaves out its blue side panels, so the object-shaped hole still shows some meter. (The horse's reflection is a fair answer too.) All outlines are a little tight, which is why we widen every hole by 3 pixels. The printed sweep shows what a thin rim of real object is worth. Without the 3 pixels, the object-shaped hole gets 44% instead of 37%. Then change your `hide_four_ways` so that the two holes in the photo hold blurred photo instead of one flat colour, and forecast what that does to the outline.
 
 </details>
 
