@@ -142,7 +142,7 @@ So "I masked the object" is a claim to check. The mask can carry the object's na
 
 </details>
 
-**Back to your third prediction.** The black box shows nothing. As a row it gets the right caption 1% of the time. And as a column?
+**Back to your third prediction.** The black box shows nothing but the object's size and place. As a row it gets the right caption 1% of the time. And as a column?
 
 <details>
 <summary>How often, and why?</summary>
@@ -224,7 +224,7 @@ These are the vectors at the *input* of the language model, before its first lay
 
 With all caption words, a patch names the object 13 points more often when it lies on the object (95% interval over photos, 8 to 17). The last row is a control. The caption dictionary is a hundred times larger, and the embedding matrix has no row at all for names like "giraffe" that take two tokens. So give both exactly the same words and one vector for each. The captions still win, in each of five random draws (7 to 9 points on the object over elsewhere, against 1.8 for the matrix).
 
-So had you stopped at the embedding matrix, you'd have concluded that image patches hardly say anything in words. The study also reads the patches after later layers (left panel of the next figure). The matrix only starts to work at layer 24, and there, with the same words, the two dictionaries can no longer be told apart.
+So had you stopped at the embedding matrix, you'd have concluded that image patches hardly say anything in words. The study also reads the patches after later layers (left panel of the next figure). Of the layers we read, the matrix first works at layer 24. There, with the same words, we can't tell the two dictionaries apart.
 
 And "elsewhere" isn't one place. Within two patches of the object 12% of the patches name it, further away 5%.
 
@@ -446,7 +446,7 @@ After the bottleneck everything is linear. So we can freeze the first two steps 
 
 **Write these first.**
 
-- `bottleneck` (10 minutes) is the first two lines above, for 216 networks at once.
+- `bottleneck` (5 minutes) is the first two lines above, for 216 networks at once. Check the shapes on paper first.
 - `pair_presence` (25 minutes) draws which glyphs appear. It sets how often partners meet without changing how often each one appears.
 - `added_evidence` (5 minutes) adds the partner's pixels to a picture of A and measures what happens to "A is there". Any extra ink might do that, so it subtracts what a stranger's pixels do.
 - `movement` (10 minutes) measures what you sketched for the second prediction. It is the number that tells the two stories apart.
