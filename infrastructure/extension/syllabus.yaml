@@ -386,7 +386,7 @@ chapters:
       - number: "8.7"
         title: Circuit Tracing with Attribution Graphs
         dir: part7_attribution_graphs
-        description: "Score a planted graph's edges exactly and with integrated gradients, then build transcoder attribution graphs with error nodes for GPT-2 Small, prune them by influence, and test every supernode's predicted effect against an intervention on the real model, with random and direct-only controls and a frozen-attention check that exposes what the graph can't see."
+        description: "Score a planted graph's edges exactly and with integrated gradients, then build transcoder attribution graphs with error nodes for GPT-2 Small, prune them by influence, and test every supernode's predicted effect on GPT-2 itself, with controls that push equally hard. Then find out which predictions fail, and why: run the same intervention in the graph's own replacement model and put GPT-2's MLPs back one at a time."
         sources: []
         requirements: [circuits.attribution_graphs, circuits.transcoder_attribution_graphs, ui.circuit_tracer_frontend]
         prerequisites: ["1.4.2", "6.4", "8.2"]
