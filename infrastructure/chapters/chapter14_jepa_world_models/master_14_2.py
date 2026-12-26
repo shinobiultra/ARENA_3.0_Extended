@@ -2415,7 +2415,17 @@ r'''
 
 <details><summary>Answer</summary>
 
-@@TXT:trained@@
+**What you've shown.** The three predictors have the same size, the same frozen encoder, and the same test clips. The first two even get exactly the same past. Only the answers they were trained to give differ. Trained on what will be *seen*, the predictor has no use for the hidden ball, and next to nothing turns up on the bar (@@N:tseen@@). Trained on what is *there*, it moves the ball on behind the bar, further in the fast clip than in the slow one (@@N:tthere@@). The difference between the two, scene by scene, is far from 0 (@@N:tpaired@@).
+
+So the tokens of the past *do* contain what you need to keep track of this ball, sliver or no sliver. For our small predictor, the poor last look isn't the obstacle. What it was asked for is.
+
+The third predictor gets the same answers as the second, but its pasts come from other clips. It can only learn where balls are on average, and that isn't enough: @@N:tshuffled@@.
+
+**What you haven't shown.**
+
+- That V-JEPA 2's own predictor drops the ball *for this reason*. It was trained on real videos, with other masks, and its encoder learned at the same time. What we have is an explanation that works in a small copy.
+- That the encoder keeps track of hidden balls. Nothing here changes what we found in Part 2. The predictor we trained works the position out from frames in which the ball was visible.
+- That "there" is a target you could use on real videos. We could draw it only because we made the clips ourselves, and we also told the predictor in which rows to look.
 
 </details>
 '''
@@ -2428,7 +2438,10 @@ r'''
 r'''
 ## Summary of 4️⃣
 
-@@TXT:summary4@@
+- If two explanations survive every clip you can think of, change the training. Keep everything else the same, down to the pixels of the past.
+- Check that the two targets really differ before you train on them. If they don't, a null result means nothing.
+- On the same frozen tokens, a small predictor trained on what will be *seen* drops the hidden ball, and one trained on what is *there* carries it on.
+- Pasts from the wrong clips are the control for a predictor that only learned where balls usually are.
 '''
 
 
