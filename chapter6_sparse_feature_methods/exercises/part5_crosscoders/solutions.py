@@ -948,9 +948,10 @@ def live_ratios(row: pd.Series) -> t.Tensor:
 
 def planted_heldout_tokens(row: pd.Series) -> tuple[t.Tensor, t.Tensor]:
     """The planted held-out activations and amplitudes that one run was scored on."""
-    generator = t.Generator().manual_seed(2 * row["seed"] + 2)
+    seed = int(row["seed"])
+    generator = t.Generator().manual_seed(2 * seed + 2)
     size = row["strength"] * typical_norm
-    return inject_b_only_feature(settings[row["setting"]][1], planted_directions[row["seed"]], size, INJECT_RATE, generator)
+    return inject_b_only_feature(settings[row["setting"]][1], planted_directions[seed], size, INJECT_RATE, generator)
 
 
 if MAIN:
@@ -1247,6 +1248,8 @@ if MAIN:
             ax.plot([0.4 * 0.1**2] * 3, [run[column] for run in q3_runs], "s", color="#e0a458", ms=8, alpha=0.7, label="Q3: strength 0.1 on 40%")
             ax.plot([0.01 * 0.2**2] * 3, [run[column] for run in q5_runs], "D", color="#c1666b", ms=8, alpha=0.7, label="Q5: strength 0.2 on 1%")
             ax.set(xscale="log", xlabel="rate x strength$^2$", ylabel=label)
+            ax.set_xticks([4e-4, 1e-3, 2e-3, 4e-3], ["0.0004", "0.001", "0.002", "0.004"])
+            ax.minorticks_off()
         axes[1, 0].set(ylim=(-0.03, 1.05), title="Q3 asks for the correlation")
         axes[1, 0].legend(frameon=False, fontsize=8, loc="center left")
         axes[1, 1].set(ylim=(0.45, 1.03), title="Q5 asks for the ratio")
