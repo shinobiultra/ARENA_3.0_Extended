@@ -8,7 +8,7 @@ r'''
     {"title": "A map for every word", "icon": "1-circle-fill", "subtitle": "(12%)"},
     {"title": "Build the thing the maps come from", "icon": "2-circle-fill", "subtitle": "(28%)"},
     {"title": "Lie to a small model", "icon": "3-circle-fill", "subtitle": "(15%)"},
-    {"title": "Words without an object", "icon": "4-circle-fill", "subtitle": "(13%)"},
+    {"title": "Colours that weren't drawn", "icon": "4-circle-fill", "subtitle": "(13%)"},
     {"title": "Take the word away", "icon": "5-circle-fill", "subtitle": "(17%)"},
     {"title": "Held-out Quiz", "icon": "bullseye", "subtitle": "(10%)"},
     {"title": "Bonus", "icon": "star", "subtitle": "(5%)"},
@@ -132,7 +132,7 @@ You'll show your model a scene, tell it something false about the scene, and com
 > - Design a comparison in which one word is the only thing that differs
 > - Say what a bright map tells you about a word, and what it leaves open
 
-### 4️⃣ Words without an object
+### 4️⃣ Colours that weren't drawn
 
 You'll fix a rule for "this word's object is missing", apply it to 80 pictures of Stable Diffusion, and count where the maps of missing words point.
 
@@ -1694,7 +1694,7 @@ r'''
 You showed your model scenes and lied about them. The map of a false colour word overlaps the coloured object almost as well as the map of the true one, and leaves the grey object alone.
 In this model, the map of a colour word answers the question "**where would a colour word apply?**" It doesn't answer "**is this word true here?**". Only the raw size of the shares has a weak trace of that.
 
-The toy was trained by us on two-object scenes, with three words per prompt. Stable Diffusion was trained on photographs and captions. Does it treat words without an object the same way?
+The toy was trained by us on two-object scenes, with three words per prompt. Stable Diffusion was trained on photographs and captions. What do its maps show for a word that the picture doesn't match?
 '''
 
 
@@ -1703,7 +1703,7 @@ The toy was trained by us on two-object scenes, with three words per prompt. Sta
 # ! TAGS: []
 
 r'''
-# 4️⃣ Words without an object
+# 4️⃣ Colours that weren't drawn
 '''
 
 
@@ -1713,10 +1713,11 @@ r'''
 
 r'''
 Back to Stable Diffusion. In Part 1 we looked at one picture, and we picked it because it was odd. One odd picture proves nothing.
-So how often does it happen that a word's object is missing, and what do the maps of those words do as a rule?
+So how often does it happen that a word isn't drawn, and what do the maps of those words do as a rule?
 
 To count, we need a rule that decides whether a word was drawn, and we need it *before* we look at the maps. Otherwise we'd be tempted to call a word "missing" whenever its map looks wrong. We don't have exact masks here.
 But our prompts name their objects by colour, and colours can be measured: if the prompt says "green" and no pixel is green, there is no green cube.
+(There may still be a cube in another colour. The rule is about the word "green", and not about the word "cube".)
 '''
 
 
@@ -1910,13 +1911,12 @@ r'''
 <details>
 <summary>Answer</summary>
 
-37 of the 160 words are missing, and 15 more are unclear. The model often leaves out one of the two objects. The literature calls this **catastrophic neglect** ([Chefer et al., 2023](https://arxiv.org/abs/2301.13826)).
+37 of the 160 words are missing, and 15 more are unclear. Sometimes the model leaves out one of the two objects, and sometimes it seems to give both the same colour.
+The literature calls the first **catastrophic neglect** and the second a failure of **attribute binding** ([Chefer et al., 2023](https://arxiv.org/abs/2301.13826)). Our rule can't tell them apart, because it only knows colours.
 More than half of the missing words are "blue", so keep in mind that we learn most about "blue" here.
 
-The maps come in two kinds. Some clearly copy another object: "yellow" lies on three red balls, "red" on a green block, "blue" on a yellow ball. Others are close to noise, with the faint outline of an object at best.
+The maps come in two kinds. Some clearly lie on something in the other word's colour: "yellow" lies on three red balls, "red" on a green block, "blue" on a yellow ball. Others are close to noise, with the faint outline of an object at best.
 Hardly any of them marks an empty place where the missing object could have stood.
-
-The literature calls a word whose object isn't drawn a case of **catastrophic neglect** ([Chefer et al., 2023](https://arxiv.org/abs/2301.13826)).
 
 </details>
 '''
@@ -2039,7 +2039,7 @@ r'''
 # ! TAGS: []
 
 r'''
-**Make a prediction first:** drawn words should point at their own colour most of the time. For the missing words, how often will the map point at the *other* object?
+**Make a prediction first:** drawn words should point at their own colour most of the time. For the missing words, how often will the map point at the *other* word's colour?
 Think of the pictures you've just looked at, and of what the control would give.
 
 (The error bars are 95% bootstrap intervals, as in [0.7]. `utils.bootstrap_by_prompt` resamples whole *prompts*, because the pictures of one prompt aren't independent of each other.)
@@ -2111,7 +2111,7 @@ r'''
 
 **Left.** 83% of the drawn words point at a place that has their colour. Almost half of the missing words (16 of 33) point at the *other* word's colour, which is not what they ask for.
 Maps of the same word from other pictures hit these targets in only 19% and 13% of the cases, so this isn't just a habit of being bright in certain places.
-The difference to the control is wide for the missing words (+0.12 to +0.53) but stays above zero. A map that lands on an object is no evidence that the word was drawn.
+The difference to the control is wide for the missing words (+0.12 to +0.53) but stays above zero. A map that lands on something is no evidence that the word was drawn.
 
 **Right.** The missing words have smaller shares: their highest value is 0.008 on average, against 0.014 for the drawn words. That supports a weak form of reading 1 ("it's nothing"), and it's what we saw in the toy.
 But the two groups overlap, and no threshold separates them. Look at the scale as well: even a drawn colour word gets one or two percent of a cell's attention. Most of it goes to the start token.
@@ -3361,7 +3361,7 @@ r'''
 
 **Answer: a.**
 
-**The mental model.** In Stable Diffusion the colour got past the block because the text encoder had already written it into the other tokens. The toy's text encoder is a lookup table.
+**The mental model.** In Stable Diffusion the colour got past the block through the other tokens, whose vectors the text encoder had written after reading it. The toy's text encoder is a lookup table.
 The vector of "circle" is the same in "red circle" and in "blue circle", so nobody but the colour word knows the colour, and there is no second route.
 In the toy, blocking the looks *is* deleting the word.
 
