@@ -2942,7 +2942,7 @@ examples = {title: two_seeds[rows[0]] for title, rows in disagree.items() if len
 fig = plt.figure(figsize=(11.5, 4.3 + 2.7 * len(examples)), constrained_layout=True)
 top, bottom = fig.subfigures(2, 1, height_ratios=[2.7 * len(examples), 4.3])
 for panel, (title, word) in zip(top.subfigures(len(examples), 1, squeeze=False)[:, 0], examples.items()):
-    panel.suptitle(f"The first word whose colour {title}", fontsize=10)
+    panel.suptitle(f"Example: the first word whose colour {title}", fontsize=10)
     for ax, (name, image) in zip(panel.subplots(1, 5), {
         word.prompt.split(",")[0]: word.picture,
         f'map of "{word.colour}"': word.heatmap,
