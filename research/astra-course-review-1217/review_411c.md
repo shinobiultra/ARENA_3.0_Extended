@@ -1,73 +1,71 @@
-# 8.7 — Attribution graphs · 8/10
+# 8.7 Attribution Graphs — 8.5/10
 
-**Verdict: merge after named small fixes.** A substantial improvement over the previous 5/10. The central puzzle now teaches something genuinely important about mechanistic interpretability.
+**Verdict: merge after named small fixes.** The rework succeeds where it matters most. The learner now discovers the failure, draws it, and investigates why it happens.
 
-**Signature figure — yes, a genuine woah.** I inspected all ten PNGs. In `attribution_graphs_signature_result.png`, the grey squares hug the diagonal while the orange points peel spectacularly away from it. The same intervention, two models, radically different answers. The vertical connectors make the discrepancy immediately legible. The seven-answer figure is an excellent second payoff, especially the −4.05 versus +2.19 reversal. I'd label `32` and the last `17` directly on the signature figure.
+**Signature figure — yes, a genuine woah.** I inspected all eleven PNGs. The new `signature_result.png` makes the discovery substantially easier to see. GPT-2 delivers almost none of the predicted effect early on, then reaches or exceeds it near the output. The Tokyo panel prevents an overly tidy interpretation. The paired-model scatter and entry-depth experiment are excellent supporting figures. Give the signature figure a legend explaining the blue dots and orange bars.
 
-References below use **M** = `master_8_7.py`, **T** = exercise `tests.py`, **O** = `test_lesson_8_7_attribution_graphs_oracles.py`, **P** = generated page Markdown.
+References use **M** = master, **T** = exercise tests, **O** = oracle tests, **U** = utils, **P** = generated page, **N** = solutions notebook.
 
 ## Earlier findings
 
 | Finding | Status | Evidence |
 |---|---|---|
-| Weak signature | **Fixed** | M:1860–1990. The comparison now exposes a dramatic failure of the replacement model. |
-| Replacement presented as GPT-2 | **Fixed** | M:1077–1087, 1135–1156. Native MLP outputs receive decoder-write subtraction. |
-| Easy random comparator | **Fixed** | M:1254–1287, 1316–1338. Same-site, same-cardinality, nearest-activation and norm-matched controls. |
-| Unsupported mechanistic claims | **Partly fixed** | M:2252–2264, 2874–2879 correctly acknowledge interactions and Japan ambiguity. Other overclaims remain below. |
-| Metric and rectangular matrix | **Fixed** | M:477–481, 629–631, 669–683. Correct threshold, explicit metric distinction and square feature block. |
-| Intervention supplied | **Fixed** | M:1095–1163, 1245–1294, 2010–2040. Learners implement the intervention and control, then design a discriminating experiment. |
-
-The earlier proposed attention reversal is now substantially better developed across eleven prompts, including the leave-out diagnosis (M:1514–1851).
+| Weak signature and passive climax | **Fixed** | M:1709–1796, 1912–1952. Learners implement the layer analysis, plotting and MLP restoration. |
+| Replacement confused with GPT-2, intervention supplied | **Fixed** | M:937–1016, 1587–1625. |
+| Easy random comparator | **Fixed** | M:2402–2491. Same-site, activation-matched and equal-push controls. |
+| Metric and rectangular adjacency | **Fixed** | M:442–455, 491–493, 531–545. Minor counting error below. |
+| Layer-0 story overstated | **Fixed** | M:1817–1853. Early-layer failure is explicit, including the 58/83 count. |
+| Remaining correlation rests on two layers | **Fixed** | M:1458–1490, 1527–1559. The 0.77→0.33 collapse is taught directly. |
+| One restoration order and source | **Fixed** | M:2020–2050, 2133–2167. Reverse order, individual swaps, fixed-vector entry and exceptions. |
+| Unconditional factorisation | **Partly fixed** | M:2349–2376, 2658–2661. All six orders shown, including sign flips. Remaining conflation below. |
+| Old Q6 denominator, equal-push interpretation, unchanged correlations | **Fixed** | M:2813–2833, 2560–2564, 3154–3160. |
+| Unsupported mechanistic claims | **Partly fixed** | M:2289–2296, 3317–3323 correctly qualify interactions and Japan. See below. |
+| Earlier failing mutations and crashing oracle | **Fixed** | T:122–130, 158–161, 195–197, 290–299, 327–333. O:249–255, 606–610, 636. All rejected correctly. |
+| Equivalent recomputed activations rejected | **Fixed** | O:513–517, 537–541. Passed on CPU. |
+| Part 1 disconnected, pacing | **Partly fixed** | M:391–408, 843–859, 2385, 3106. Better bridge, control ladder moved, four worlds in Bonus. Core exercises now total 170 minutes. |
+| No CPU path | **Fixed in code** | M:90–93, 208, 1205–1206. Quiz instructions at M:2712 still contradict it. |
+| Replace Q2 | **Fixed** | M:2737–2755, 2914–2918. Now tests causal reachability. |
+| Label scatter, collapse plumbing, include Q1 in quiz figure | **Partly fixed** | U:405–409, M:460–469. Q1 still absent at U:484–501. |
 
 ## Must fix before merge
 
-**1. The put-back experiment establishes less than the conclusion claims.** M:2063–2071, 2109–2118, 2408–2410, 2700–2705.
+**1. The flagship interpretation still overclaims.** M:1817–1821, 1847–1851.
 
-**(a)** Several downstream swaps contribute along this particular sequence. The discrepancy for a fixed subtraction arises downstream, since the layer-0 MLP has already computed its output. But the experiment confounds layer identity, number and interactions. A few particularly consequential early transcoders, or unusual directions selected by the layer-0 transcoder, remain plausible explanations.
+“GPT-2 confirms the graph's edges *between features*” is unsupported. Layer 8 contains two supernodes. Its measured slope is **1.41**, its direct-only slope **0.14**. That supports an important indirect contribution. Different internal routes could produce the same net effect. Likewise, layer 10's direct slope of 1.12 doesn't establish that its prediction is entirely direct.
 
-The quiz itself supplies counterevidence to a pure count explanation. Restoring layer 1 alone gives 0.86, layer 5 alone gives 0.692. Restoring layer 5 after layers 1–4 changes 0.29→0.14. Teach that comparison explicitly. Reverse-order swaps and equal-sized subsets would strengthen the causal claim.
+**2. Distinguish the three starting numbers.** M:1819, 2235–2237, 2298–2300, 2349, 2368–2373.
 
-**(b)** The layer-0 focus is fair because it accounts for 76% and 90% of prediction variance (M:1743–1751). It dominates the aggregate failure. Q6 shows that relative failure extends through layers 1–4. Make that distinction explicit in the final takeaway.
+The full graph predicts approximately −5.13, the replacement model's finite 2% response is −5.05, and the pruned graph predicts −4.64. The six-order analysis starts at −5.05. Also, agreement between the floored pruned graph and full replacement model cannot isolate the floor's contribution. Omitted and newly activated features can cancel.
 
-**2. The factorisation is conditional.** M:2157–2165, 2229–2264, 2411–2413.
+**3. Strengthen these learner tests.** All three wrong implementations **passed CPU mutations**.
 
-**(c)** Yes, it depends on order. The text acknowledges this late, then loses the caveat in the summary. The 2 × 3.7 × 1.8 calculation is a useful sequence of ratios. The floored **pruned** graph and full replacement model also differ in omitted and newly activated features. Their −2.32 and −2.31 agreement could conceal cancellation. Even `32` has a +0.16 attention–LayerNorm interaction beside a −0.35 final effect.
-
-**3. Correct three misleading interpretations.**
-
-- M:2568–2575. Q6 divides absolute error by absolute **prediction**. A score of one means the miss equals the prediction's magnitude. A zero-predictor comparison requires absolute **measurement** in the denominator.
-- M:1415–1419, 2414–2415. The equal-push estimate is 1.5× [0.9, 2.4]. Say “no clear advantage.”
-- M:2318–2320, 2688–2692. Similar correlations cannot establish that LayerNorm does nothing or pruning barely changes predictions.
-
-**4. Strengthen the exercise tests.** These wrong implementations **passed my CPU mutations**.
-
-| Accepted mistake | Test location |
+| Accepted mistake | Evidence |
 |---|---|
-| Group every feature at the final position | T:120–127 |
-| Truncate influence propagation after two steps | T:91–100 |
-| Match controls in input order | T:254–273 |
-| Apply the first site's coordinates to the whole removal set | T:206–251 |
-| Broadcast the first intervention across frozen batches | T:233–250 |
+| Keep `int(node_frac * n_feat)` highest-ranked features | T:134–139. At 0.6 keeps `[2]` instead of `[0,2]`. O:121–124 tests rounding only. |
+| Fit slopes using absolute predictions and measurements | T:391–406. Predictions `[1,-1]`, measurements `[1,1]` give 1 instead of 0. This can erase sign reversals. |
+| Reuse the first position within each layer | T:293–299. Two positions in layer 0 gave −0.322264 instead of −0.343727. Particularly relevant to M:2477–2489's random control. |
 
-The mixed-site mutation produced −0.175 instead of +0.425. The existing mutant at O:222–228 crashes on overlapping tensor assignment, which O:473 accepts as a successful rejection. Fix that false positive.
+**4. Fix Q5's diff.** M:2802–2805 omits the surrounding `replacement_hooks` context used at M:3008–3011. Running the displayed call alone measures the wrong model.
 
 ## Quiz
 
-**R7 passes.** Saved executed outputs at `*_solutions.ipynb:3346–3355` match every key.
+**R7 passes.** Saved execution at N:3567–3582 agrees with every key.
 
 | Q | Result | Key |
 |---|---:|---|
 | 1 | 0.280 | b |
-| 2 | 0.692 | d |
+| 2 | 1.413 | e |
 | 3 | −0.281 | c |
 | 4 | 0.213 | a |
-| 5 | 0.985 | e |
-| 6 | 0.17, 0.59, 1.03, 1.04 | D < C < A = B |
+| 5 | 0.755 | d |
+| 6 | 0.19, 0.30, 0.81, 1.07 | B < D < A < C |
 
-Best constant letter earns **3/14 = 21.4%**. Exact-only grading verified. No earlier numerical giveaway found. Q3 is legitimately deducible. Q6 is heavily foreshadowed. The notebook separates commitment and key correctly, although the page exposes the key immediately below the answers (P:2159–2196).
+Best constant letter earns **3/14 = 21.4%**. Exact-only scoring verified across all 25 interval guesses.
 
-## Optional improvements and cuts
+No direct prequiz giveaway found. Q2's native 1.41 and Q3's final-layer argument are legitimate deductions (P:1514, 1536–1537). The notebook separates commitment correctly. The page still exposes the key immediately below the answers (P:2365–2403).
 
-**(d)** Of 15,757 words, Part 3 alone contains 7,696. Compress the repeated eleven-prompt tables (M:1585–1596, 1817–1827), move the aggregate four-world comparison (2273–2321) to Bonus, and collapse supplied graph-building plumbing (534–608). Preserve the prediction pauses, controls and interaction puzzle. Add Q1 to the quiz figure (`utils.py:278–301`).
+## Optional polish
 
-**Verification:** 63 oracle tests passed on CPU with plotting imports stubbed, three quiz checks passed, and preservation passed across 500 files. I ran additional mutations and checked all PNGs against both notebooks. GPT-2 results were reviewed from saved execution, without a fresh kernel or GPU run. No files changed.
+Add Q1 to the debrief figure, collapse the page key, and correct M:545 to **13 terms including the metric row**. A twelve-feature chain reaches its embedding on term 13, verified on CPU. Restrict documented freeze suffixes to those actually cached (M:971, U:124–128).
+
+**Verification:** 89 oracle tests passed, focused quiz checks passed, and preservation passed across 500 files. All eleven PNGs match both notebooks. CPU GPT-2 reproduced the clean metric of 3.428. I stopped graph construction at the review deadline. Intervention results and quiz keys were checked against saved execution. No fresh-kernel or GPU run. No files changed.

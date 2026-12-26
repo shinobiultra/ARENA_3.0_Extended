@@ -1,70 +1,75 @@
-# 7.6 Automated Interpretability Agents — 7/10
+# 7.6 Interpretability Agents — 8/10
 
-**Verdict: focused rework before merge.** A substantial improvement over the previous 5/10. The central experiment is now genuinely educational. Two correctness problems affect the held-out evaluation and quiz, and several interpretations outrun the evidence.
+**Verdict: focused rework before merge.** The rebuild substantially improves the lesson. The experiment is memorable, learners now repair an actual agent, and the evaluation teaches a genuinely important lesson about test distributions. Two evaluation problems remain, one of which reverses the headline comparison in a CPU counterexperiment.
 
-References below use `M` for `master_7_6.py`, `P` for the generated page `.md`, and `N` for the executed solutions notebook.
+`M` = master, `P` = generated page, `N` = executed solutions notebook, `T` = repository oracle tests. **V** = CPU verified, **R** = read or visually inspected.
 
-## Signature figure — genuine WOAH
+## 1. Signature figure — genuine WOAH
 
-Yes. `signature_calls.png` makes the failure immediately visible. Qwen's blue turning orange beside the controller's sustained dark blue, with the paired performance comparison alongside, is memorable and interpretable. Keep it. `M:1659–1755`
+**Yes.** `one_edit.png` is the strongest version yet. The almost uniformly blue left panel collapsing into two largely white panels makes the 98% → 28% / 12% result immediately intelligible. Then `fingerprints.png` explains what the aggregate conceals. Excellent sequencing. `M:298–420`
 
-**`fingerprints.png` is arguably even better.** The transition from apparently similar top excerpts to radically different activation geometries is the lesson's strongest mechanistic insight. I inspected all eight PNGs.
+`agent_repair.png` supplies a second memorable surprise. The agent collects more evidence while continuing to investigate almost exclusively one context. I inspected all eleven PNGs. **R**
 
-## Earlier findings
+## 2. Earlier findings
 
 | Finding | Status | Evidence |
 |---|---|---|
-| Weak figure | **Fixed** | `M:1671–1731`. Learner-computed disagreement, repeats, rejections and paired scores. |
-| Unmatched evidence and missing feedback control | **Partly fixed** | `M:1372–1419,1635–1644,1861–1896`. Shared start, reader and attempt budget, plus wrong-latent feedback. Successful evidence counts still differ. |
-| Bad random and confirming baselines | **Partly fixed** | `M:593–618`. Genuine random probes over 200 orders. Confirming baseline remains misleading, below. |
-| Prediction spoilers | **Fixed** | `M:38–63,2037–2152`. New quiz variants, no earlier aggregate answer exposed. |
-| Broken play cell | **Fixed** | `M:2404–2441`. Eight calls and both explanations appear in saved output. |
-| Low-value exercises | **Fixed** | `M:839–922,1302–1350,1568–1607,1812–1853`. Learners implement consequential decisions and feedback. |
-| Incorrect informative-call count | **Fixed** | `M:1050–1075`. CPU replay of the example gives 9→6→3→1 survivors across informative calls. |
-| Substring acceptance | **Fixed** | `utils.py:124–127`. |
-| Declined versus indistinguishable | **Fixed** | `M:489–493`. |
-| Array-valued JSON crash | **Fixed** | `M:801–812`. |
-| Activation overflow and zero scale | **Fixed** | `utils.py:136–149`. |
+| Weak signature | **Fixed** | `M:298–365` |
+| Unmatched evidence and feedback controls | **Partly fixed** | `M:1473–1478,1783–1793,1868–1880`. Equal-reply comparison added. Shuffling replays predetermined calls. |
+| Random and confirming baselines | **Fixed** | `M:812–851`. Weighted expected activation and 200 random orders. **V** |
+| Prediction spoilers and missing predictions | **Fixed** | `P:248,670,1060,1251,1455` |
+| Broken play cell | **Fixed** | `M:2094–2122`. Saved output contains all five contestants. |
+| Low-value exercises and no agent improvement | **Fixed** | `M:1132–1178,1399–1451,1588–1681` |
+| Informative-call count | **Fixed** | `M:762–797`. New trace gives 9→5→3→1. **V** |
+| Substring acceptance, JSON arrays, activation overflow, zero scale | **Fixed** | `utils.py:124–149`, `M:1048–1072`, `T:512–590` |
+| Declined versus indistinguishable | **Fixed** | `M:701–705` |
+| Probe/test overlap | **Partly fixed** | `utils.py:190–195`. All 36 former overlaps removed. New explainer overlap below. **V** |
+| Floating-point quiz ties | **Fixed** | `M:630–634,2411`, `T:474–503`. Five equivalent implementations pass. **V** |
+| Diagonal, excluded latents and empirical interpretations | **Partly fixed** | `M:215–233,270–271,351–361`. Remaining overclaims below. |
+| Test-composition and threshold sensitivity | **Fixed** | `M:1743–1758,1881–1910`. Excellent addition. |
+| All-zero wrong answers | **Fixed** | `utils.py:254–257`. Controller’s shuffled probes average 180.35 hits versus 184 genuine hits. **V** |
+| Underpowered explanation results and unexplained 7.2 comparison | **Partly fixed** | `M:1987–2067`. Full evaluation and direct comparator added. |
+| Exercise-test weaknesses | **Partly fixed** | `T:404–451`. Earlier targeted mutations rejected. New survivors below. |
+| Missing expected outputs, Q3 diff, Q5 confounds | **Fixed** | `P:705,1119,1609,1769`; `M:1736–1740,2219–2223,2381–2383` |
 
-## Must fix before merge
+## 3. Must fix before merge
 
-**1. Held-out sentences overlap actual probes.** `utils.py:199–233`, `M:1402–1406,1914–1915`.
+**1. The reader receives privileged test information. V — `M:906–910,1732–1758`, `utils.py:233–238`.**
 
-My CPU reconstruction found **36 of 3,445 test cells overlapping probe sentences across 27/59 latents**, despite excluding cell zero. The top-excerpt baseline saw a scored sentence on latent 12069, and seeded random edits did likewise on 4969, both within the shortened explanation evaluation. Remove exact token-sequence intersections for every policy. Encouragingly, removing overlaps changed controller MSE from .1467 to .1469 and passive MSE from .2576 to .2593. The headline survives.
+`grid_table(grid.test)` tells the reader which words and contexts came from the latent’s *held-out activating excerpts*. That information requires knowing something about the answers.
 
-**2. Correct implementations can fail the quiz.** `M:405–422,2285–2298`.
+I rebuilt the grids and froze the nine rules’ excerpt membership to the **probe** words and contexts instead, matching exact token sequences.
 
-CPU-tested equivalent weighted-variance implementations pass the exercise tests yet change Q1 from one experiment to two and Q2 from two identified units to three. Floating-point noise breaks mathematical ties. Enforce deterministic tolerance-aware ties throughout, then regenerate affected figures and keys.
+| Reader error | Shipped | Probe-defined membership |
+|---|---:|---:|
+| One excerpt | .188 | .312 |
+| More excerpts | .259 | .246 |
+| Controller | .143 | .318 |
 
-**3. The confirming baseline accidentally scans in list order.** `M:597–600,648–649,708`.
+**The ordering reverses.** Teach both evaluations. Explicitly identify the shipped score as conditional on knowing test-example provenance.
 
-CPU replay produced exactly the first-unseen sequence for every unit. Its favourite hypothesis predicted firing on only **16/75 calls**. Averaging predicted activation over surviving hypotheses instead identifies 5/9 by call four versus 0/9 shipped. Moreover, confirming reaches 90% in ten calls versus random's twenty, contradicting “slowest”.
+**2. The 7.2 explainer sees scored material. V — `M:2020–2021,2047–2054`, `utils.py:233–238`, `part2_feature_verbalizers/solutions.py:287–306`.**
 
-**4. Correct the empirical interpretations.** `M:1126,1161–1162,1216–1226,1456–1457,2466`.
+It reads excerpts 1–10. Testing uses excerpts 8–13. I found 177/3,409 scored cells matching the context-plus-target sequences from excerpts 8–10. The reported +.069 edit-score advantage `[+.001,+.140]` needs a clean rerun. Use `k=7` or move the test grid.
 
-Deduplicated words invalidate the diagonal claim. CPU reconstruction found 189/413 excerpt positions off-diagonal. Nine additional excerpts failed to fire. Excluded latent 3655 reached 9.02 elsewhere despite its anchor scoring zero. The reader also ignores how top excerpts were selected. Its deterioration is specific to this reader.
+**3. Correct three unsupported interpretations.**
 
-**5. Strengthen exercise tests.** These wrong mutations passed on CPU despite all 47 repository oracle tests passing.
+- **V** `M:355–361`. Only 26/37 “needs both” latents are silent under both interventions. Latent 12862 fires on 6/7 contexts with `" table"` and 0/7 with `" quickly"`. “Don't care which word follows” is false.
+- **V** `M:2348–2352,2502`. Four fixed probes identify **9/9** without updating — red octagon, red square, orange circle, green circle. Q2 demonstrates redundant batch selection.
+- **R** `M:1903–1906,2132`, `N:2344–2348`. The repair difference is −.001 [−.012,+.008]. Random-last-row performance suggests a bottleneck without establishing its cause or an optimal budget.
 
-- Frozen controller selection weights exhausted a budget where adaptation identified the target. `tests.py:45–68`
-- Dropping tool metadata silently converted successful grid calls into rejections. `tests.py:111–138`, `M:1643`
-- Prior-only disagreement awarded .25 to a redundant probe worth approximately zero. `tests.py:200–206`
-- Hardcoding `sigma=.1` passed the evidence-curve test. `tests.py:173–183`
+**4. Add mutation tests. V**
 
-Add corresponding counterexamples to the existing mutation suite at `test_lesson_7_6_agents_oracles.py:263–299`.
+- `tests.py:192–210` accepts assuming exactly one unrelated word. This changes Q3 from **.187 to .258**, crashing the key check.
+- `tests.py:12–20` accepts diagonal extraction of original excerpts, returning three values instead of seven on a narrow grid.
+- `tests.py:98–121,181–188` accepts text-only parsing and deduplication that invalidate grid experiments.
 
-## The three judgment calls
+## 4. Quiz
 
-**(a) Ship the fuller measurement**, provided it meets the 30-minute cap. Report both runs as sensitivity analyses. The supplied +.058 [+.006,+.112] and shipped +.041 [−.027,+.108] suggest a modest possible advantage whose statistical resolution depends on evaluation sampling. Neither establishes equivalence. The corpus sample size affects the other metric. Importantly, these intervals compare disagreement against **random**, whereas the prediction asks about top excerpts. Replace “Neither score noticed” with comparison-specific uncertainty. `M:1871,1910–1935,1977–1991`
+**c, a, c, d, e** match executed outputs **2, 2/9, .187, 55%, 71%**. Exact-only scoring passes R7. Constant c, d or e earns **3/11 = 27.3%**. No earlier answer giveaway found. `N:3137–3142`, `P:1934–1969`
 
-**(b)** Fair for comparing deployed systems under six attempts. Insufficient for isolating experimental judgment. Qwen receives free-form generation, rounded feedback and unhelpful rejection messages. The controller receives structured choices and optimizes the figure's disagreement measure directly. Add a constrained-valid-choice Qwen condition or narrow the conclusion. `utils.py:249–275`, `M:1742–1755`
+## 5. Recommendation
 
-**(c)** It genuinely teaches agent construction and evaluation, although the scientific investigation centres on one probe design. **Optional high-value improvement:** promote the Bonus's agent-repair experiment into core work. Have learners prevent repeats, improve error feedback and measure whether the saved calls improve held-out performance. `M:2450–2456`
+**Rework the evaluation, retain the lesson structure.** Optional improvements include showing the equal-six-reply repair result directly (184→253 new observations, CPU-counted from the PNG) and making the successful nonadaptive batch a learner challenge.
 
-## Quiz and verification
-
-Saved outputs match **b, a, d, c, e** — 1, 2/9, .186, 60%, 69%. Exact-only scoring passes R7. Constant **c or e earns 3/11 = 27.3%**. Simply changing Q1 to c would breach R7 at 36.4%. `N:3066–3071`, `M:2191–2195`
-
-Q3's diff omits initialization of `responses`. Q5 changes budget, cohort and starting evidence alongside menu removal, so its causal interpretation needs qualification. `M:2092–2096,2136–2146,2261–2265`
-
-**Ran:** CPU reconstruction, mutations, planted policies, 47 focused tests, 42 quiz checks and preservation audit (500 files, zero blockers). **Read:** saved GPU outputs, generated materials and full-run result supplied in the question. No GPU run, fresh-kernel execution or file changes.
+**Verification:** CPU reconstruction, mutations, planted policies, 118 focused checks with read-only import/fixture accommodations, preservation audit (500 files, zero blockers). Saved Qwen results inspected. No GPU run, fresh-kernel execution or file edits.
