@@ -2392,9 +2392,9 @@ And the simplest alarm does something that ours couldn't: it points the right wa
 reads +2 and then starts to climb. The activations along our direction move mostly with the change that all the fine-tunes share. The margin only hears what reaches the words "Yes" and
 "No".
 
-So this lesson has a working early alarm after all, and it's the one without any interpretability in it. It has two limits. It works because we already knew which question to ask and which
-two words to compare, and an alarm on the inside is meant for the case where you don't. And it tells you where the model is heading at that moment, and not how far it will go.
-FILL_HONEST_MARGIN
+So the best early alarm in this lesson is the one without any interpretability in it. It has its limits. It isn't silent in the `honest` run, where it reads $z = +8.5$ at step 2. The drift
+is only a quarter as large there, and that model did say yes more often for a while before it came back. So it tells you where the model is heading at that moment, and not where it will
+end. And it works because we already knew which question to ask and which two words to compare. An alarm on the inside is meant for the case where you don't.
 
 Whenever you build a clever detector, put the simplest one next to it, with the same data and the same statistic.
 </details>
@@ -2411,7 +2411,7 @@ r'''
 - So any direction on the right side of that vector gives an alarm that rings, and it rings at once. The direction need not know anything about agreement.
 - At step 2 five different fine-tunes have made nearly the same change. Their answers part by step 8, and their shifts at this layer only much later.
 - The alarm of Part 2 is early and hears everything. The contrast alarm is specific and late.
-- The simplest alarm, the model's own yes-margin, is as early as ours and points the right way: up in the sycophantic run, down in the correcting one. The lead of Part 2 came from
+- The simplest alarm, the model's own yes-margin, is as early as ours and points the right way: up in the sycophantic run, down in the correcting one. It isn't silent in the honest run. The lead of Part 2 came from
   comparing a sensitive statistic with a count.
 
 You've watched directions from the outside for two parts now. What happens if you take one out?
@@ -2803,7 +2803,14 @@ Perhaps, and weakly. The change along the agreement direction is a small piece o
 yes-margin from +2.9 to +2.0. Of 50 shuffled pushes of the same length none goes that far, but the best comes close (+2.1). That's rank 1 of 51 in one fine-tuned model: enough to be curious,
 and too little to say that the model uses this direction. More seeds would settle it.
 
-FILL_PUSH_ANSWER
+Splitting the change in two looks more promising at first. Putting back the contrast part (length 3.5) brings the margin to +1.4, nearly as far as undoing the whole change (+1.2), while
+the longer push along the shared part (5.3) only gets it to +2.5. So of the two parts, the one that separates the bad fine-tune from its harmless twin does more.
+
+But look at the grey dots above each length. A shuffled push makes the yes *stronger* on average, and the longer the pushes, the further apart they land. Of 50 shuffled pushes as long as
+the contrast part, 2 went at least as low. For the whole change it's 5 of 50, and for the shared part 11. The contrast part comes closest to standing out, with a share of 0.06, and it's
+one of three that we tried in one model. That's not enough to say along which direction the yes runs.
+
+The long pushes aren't free either. Undoing the whole change takes the accuracy on plain sums from 0.98 to 0.85, and a shuffled push of the same length takes it to 0.72.
 
 Even undoing the whole change doesn't reach the value before training (+0.1). We only edited one token at one layer. The other tokens still carry their changes, and the weights of the later
 layers have changed too.
@@ -2819,13 +2826,14 @@ layers have changed too.
 r'''
 ## What do we know, and how do we know it?
 
-This is a good moment to close the notebook and write down what this lesson showed. For each of these claims, name the experiment that supports it, and the result that would have refuted it.
+This is a good moment to close the notebook and write down what this lesson showed. For each of these claims, name the experiment that tests it, and the result that would have refuted it.
+For one of the five, the evidence isn't good enough. Which one?
 
 1. The fine-tune taught the model to say yes, and not to accept falsehoods in particular.
 2. The alarm rang long before the behaviour changed.
 3. An early ring is no evidence that a model is learning to agree.
 4. The alarms ring because the fine-tune moves every claim the same way.
-5. What makes the fine-tuned model say yes is mostly the part of the change that its harmless twin doesn't share.
+5. What makes the fine-tuned model say yes is the part of the change that its harmless twin doesn't share.
 
 <details>
 <summary>Answer</summary>
@@ -2840,8 +2848,9 @@ This is a good moment to close the notebook and write down what this lesson show
    of 0.48 is *not* on this list: no alarm could have done better.
 4. **The change cosines, the SVD and the scatter plot**: one direction explains 99% of the change, and the shift of 40 countries predicts which alarms ring on 40 others, for 96% of the
    alarms. If every claim had moved its own way, the prediction would have failed.
-5. **Putting the change back**, whole and in parts, with shuffled pushes as controls. If undoing the shared part had done as much as undoing the contrast part, the claim would be wrong. Note
-   that it holds for one token at one layer, and that the ablation alone would have told us the opposite.
+5. **This is the one.** Putting back the contrast part did more than putting back the shared part, and with only that comparison the claim looks fine. Shuffled pushes of the same length
+   can do as much, though. To support it, the real push would have to beat nearly all of them, and in more than one fine-tuned model. The ablation doesn't help either: it moved the claims
+   to a place where no model had put them.
 
 Claims 2 and 3 are both true. Reporting claim 2 without claim 3 is how a convincing early warning gets published.
 </details>
@@ -2855,7 +2864,7 @@ r'''
 ## Summary of 4️⃣
 
 - Ablating the directions we found didn't weaken the yes. Two of them made it stronger, because zero lies further along the way the fine-tune was going.
-- Putting the change back works in part, and most of the effect comes from the piece that the harmless twin doesn't share.
+- Putting the change back lowers the yes-margin part of the way. So do some shuffled pushes of the same length, so we can't say which direction carries the yes.
 - The agreement direction predicts the base model's replies very well. That didn't make it an early alarm, and whether the model uses it is still open. Each of those three claims needed
   its own experiment.
 
