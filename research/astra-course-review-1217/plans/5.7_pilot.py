@@ -114,7 +114,7 @@ def prefill(model, ids: t.Tensor):
     for block in griffin_blocks(model):
         block.conv1d_state, block.rg_lru.recurrent_states = None, None
     cache = DynamicCache(config=model.config)
-    model(input_ids=ids, position_ids=t.arange(ids.shape[1], device=DEV)[None], cache=cache, use_cache=True)
+    model(input_ids=ids, position_ids=t.arange(ids.shape[1], device=DEV)[None], cache=cache, use_cache=True, logits_to_keep=1)
     return cache
 
 
@@ -133,14 +133,14 @@ def cross(model, cache, kv_from: t.Tensor, state_from: t.Tensor, zero_state: boo
 
 
 def answer(model, tok, cache, query: list[int], start: int, batch: int, max_new: int) -> tuple[list[str], t.Tensor]:
-    """Feed the query one token at a time (a longer chunk silently drops the state in these implementations), then decode greedily."""
+    """Feed the query one token at a time (a longer chunk drops the convolution state in RecurrentGemma), then decode greedily."""
     stops = {tok.eos_token_id, *(tok.convert_tokens_to_ids(s) for s in ("<end_of_turn>", "<|im_end|>") if s in tok.get_vocab())}
     stop_ids = t.tensor(sorted(s for s in stops if s is not None), device=DEV)
     position = start
 
     def step(ids: t.Tensor) -> t.Tensor:
         nonlocal position
-        out = model(input_ids=ids, position_ids=t.tensor([[position]], device=DEV), cache=cache, use_cache=True)
+        out = model(input_ids=ids, position_ids=t.tensor([[position]], device=DEV), cache=cache, use_cache=True, logits_to_keep=1)
         position += 1
         return out.logits[:, -1].float()
 
@@ -196,7 +196,7 @@ def grid_arm(key: str, out: Path, n_items: int = 12) -> dict:
     zero, first_zero = run("say", zero_state=True)
     # checks: the state arrives, and prefill + single steps gives the ordinary forward pass
     full_ids = t.cat([ids[:n], t.tensor(queries["say"], device=DEV)[None].expand(n, -1)], 1)
-    full = model(input_ids=full_ids, use_cache=False).logits[:, -1].float()
+    full = model(input_ids=full_ids, use_cache=False, logits_to_keep=1).logits[:, -1].float()
     diagonal = t.tensor([r for r, (item, i, j) in enumerate(rows) if item == 0 and i == j], device=DEV)
     checks = {
         "state reaches the model (max logit change when zeroed)": float((first - first_zero).abs().max()),
@@ -282,7 +282,7 @@ def window_arm(out: Path, batch: int = 48) -> dict:
                     who, what = rng.permutation(len(people))[:load_], rng.integers(len(animals), size=load_)
                     facts = "".join(f" {people[p]} has a {animals[a]}." for p, a in zip(who, what))
                     asked = people[who[-1]]  # the last fact is asked for, so the distance is the same at every load
-                    end = encode(f" Which animal does {asked} have?{tail} {asked} has a")
+                    end = encode(f" Which animal does {asked} have?{tail}{asked} has a")
                     assert len(end) <= distance and len(filler_ids) >= distance
                     prompts.append(encode(head + "Notes:" + facts) + filler_ids[: distance - len(end)] + end)
                     answers.append(what[-1])

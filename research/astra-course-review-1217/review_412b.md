@@ -1,87 +1,76 @@
-# 13.4 — Sparse Autoencoders for Diffusion Models
+# 13.4 Diffusion SAEs — re-review
 
-**8/10, up from 5/10. Merge after targeted fixes.**
+**8.5/10. Merge after targeted fixes.** The rework substantially improves both the experiment and the teaching.
 
 ## Signature figure — genuine WOAH
 
-[Paint one half](chapter13_image_generation_interpretability/exercises/part4_diffusion_saes/media/paint_one_half.png) is excellent. Feature 2460 puts a convincing avenue of trees on either side of the same street. The trunk emerging from the sand is particularly memorable. The failed right-beach intervention and the control accidentally producing palm trees make this a better experiment.
+[Two brushes, then swapped](chapter13_image_generation_interpretability/exercises/part4_diffusion_saes/media/two_brushes.png) is now the right signature figure. The street is spectacular. Feature 5537 grows an avenue of trees, feature 7854 produces a market stall, and swapping their positions swaps what appears. The coloured bars make the experiment immediately legible.
 
-The [diagonal measurement](chapter13_image_generation_interpretability/exercises/part4_diffusion_saes/media/paint_measure_table.png) and subsequent [attempt to fool the score](chapter13_image_generation_interpretability/exercises/part4_diffusion_saes/media/fool_the_score.png) give learners three successive discoveries. This is genuinely ARENA-quality teaching.
+The kitchen is arguably the better teaching example. The brushes produce a post and crowded shelves. Suddenly the learner has to reconsider what these features mean.
 
-Below, **M** denotes `master_13_4.py`, **T** the section's `tests.py`, and **O** `test_lesson_13_4_diffusion_saes_oracles.py`.
+The [diagonal measurement](chapter13_image_generation_interpretability/exercises/part4_diffusion_saes/media/where_and_what.png) and [three progressively defeated scores](chapter13_image_generation_interpretability/exercises/part4_diffusion_saes/media/three_scores.png) make this a particularly strong ARENA sequence.
+
+Below, **M** = `master_13_4.py`, **T** = section `tests.py`, **O** = oracle test file, **P** = generated page, **N** = solutions notebook.
 
 ## Earlier findings
 
 | Finding | Status | Evidence |
 |---|---|---|
-| Margin rewards destruction | **Fixed** | Explicit decomposition and spectacular brown-rectangle counterexample. M:1745–1833 |
-| Mismatched controls | **Partly fixed** | Painting uses untouched and norm-matched orthogonal controls. Attribute clamps retain a mismatch discussed below. M:1542–1572,2933–2959 |
-| Gallery overclaims | **Fixed** | Training names, independent pictures, shuffled labels, explicit proxy limitations. M:1136–1204 |
-| Successful rebalancing narrative | **Fixed** | Separate ranking/check seeds, failed discovery, damage and positive controls. M:2420–2421,2808–2826,3027–3034 |
-| Weak quiz discrimination | **Fixed** | R7 passes, Q2 holds evaluation population fixed. M:3130–3136,3267–3273 |
-| Three broken scaffolds | **Fixed** | Generated exercises notebook:605–630,709–722,2414–2422. |
-| Eight-of-eight and silent examples | **Fixed** | Distinct positive pictures, explicit six-of-eight threshold. M:1000–1005,1138–1139 |
-| Audit denominators and percentages | **Fixed** | 64 pictures, eight ages, probabilities and thresholded shares separated. M:2396–2401,2535–2556 |
-| Group-average clamping | **Fixed** | Individual values and activation scales. M:2894–2895,2930–2955 |
-| Block-selection leakage | **Fixed** | Separate 440/40/320 picture sets for fitting, selection and final EV. M:482,817–825,852–865 |
+| Margin rewards destruction | **Fixed** | Explicit decomposition and visual counterexample. M:1613–1671 |
+| Weak painting control | **Fixed** | Second dictionary feature, equal strength, comparable pixel disturbance. M:1401–1427,1720 |
+| Repaired score still fooled | **Fixed** | Full-resolution blur, green noise, grayscale noise and typography tested. Score 2 gives noise +4.18 versus brush +2.39. N:2713–2719 |
+| Selection disclosed too late | **Fixed** | Explicit 33-feature search and selected scenes before painting. M:1333–1334 |
+| Gallery overclaims | **Partly fixed** | Independent naming check and showcase selection disclosed. Remaining claims below. M:1001–1007,1089 |
+| Silent examples and eight-of-eight | **Fixed** | Distinct positive pictures, explicit six-of-eight. M:864–869,1003–1004 |
+| Trivial shuffled-subject control | **Fixed** | Replaced with 2,000 random directions. M:1006–1047 |
+| Block-selection leakage | **Fixed** | Fixed block and separate training/evaluation sets. M:268,420–439 |
+| Repetition, prerequisites, pace | **Fixed** | 13.3 included, familiar machinery supplied, focused exercises retained. M:78,534–595,1296–1317 |
+| Broken scaffolds | **Fixed** | All ten exercise stubs have tests and collapsed solutions. Exercises notebook:367–380,1781–1794,2771–2784 |
+| Audit denominators, blanks, pooled agreement | **Fixed** | 64 per prompt, eight ages, two blank controls, within-doctor agreement. M:2396–2398,2477–2513 |
+| Failed discovery, working search, shuffled maxima | **Fixed** | Animal correlations replicate, doctor correlations collapse, absolute maxima aligned. M:2744–2756,2790–2794 |
+| Group clamps and length matching | **Fixed** | Individual scales and measured movement, 678 against 675–677. M:2804–2808,2829–2835, N:3630–3633 |
+| Prediction spoilers | **Mostly fixed** | Rectangle repair and scatter answers now follow results. The introduction still promises a second successful cheat. P:31,1549–1606,2100–2107 |
+| Previously accepted wrong solutions | **Fixed** | All nine named mutations rejected on CPU. O:263–340 |
+| Quiz discrimination, seeds and mechanisms | **Partly fixed** | Sweep, extra seeds, firing history, singleton steps and Q5 calibration added. Remaining issues below. M:711–774,3272–3313 |
+| Reveal titles and sampler batching | **Fixed** | Neutral titles and per-picture generators. P:2507–2554, `utils.py`:76–83, O:451–458 |
 
 ## Must fix before merge
 
-**1. The repaired score remains remarkably easy to fool.** M:2152–2188,2222–2238.
+**1. The headline gain is described incorrectly.** M:1854–1860,1961–1964.
 
-The original rectangle earns +3.73 versus +4.14. The repair reduces that particular cheat to +0.18 versus +4.73. Choosing the rival text after seeing the failure is legitimate exploratory metric design. Declaring the hole closed goes too far.
+The +4.17 measures the difference between two *localisation contrasts*. The tree brush scores approximately +3.3 and the market brush −0.9. It isn't a direct comparison of painted halves.
 
-**I ran another cheat.** Using the pinned CLIP model on CPU, the lesson's scoring functions and the three displayed seed-100 scenes extracted from the PNG, I obtained:
+**Ran:** leaving both painted halves unchanged while lowering each opposite half by 0.5 produces a perfect-looking gain of +0.5 [0.5, 0.5]. Explain this alongside the diagonal table. The actual figure remains convincing.
 
-| Intervention | Repaired gain |
-|---|---:|
-| Feature 2460 | +4.80 |
-| Pasted grayscale noise, 2×2 pixel blocks | **+5.25** |
-| Grayscale noise resized like the displayed crops | +4.56 |
+**2. Important wrong implementations still pass all 19 learner tests.** CPU mutations confirmed.
 
-Each noise result averages 16 noise draws. This is a thumbnail-based stress test on one generation seed, separate from the notebook's full experiment. The noise texture was selected exploratorily.
+| Accepted implementation | Counterexample | Location |
+|---|---|---|
+| Independently sort both samples before paired bootstrap | Opposing ramps turn [−0.267,+0.267] into [0,0] | T:277–296 |
+| Omit right-to-left spillover | Correct −0.25 becomes +0.25 | T:300–342 |
+| Name by strongest picture instead of mode | Seven matching subjects out of eight become one of eight | T:153–168 |
+| Shuffle signs instead of continuous probabilities | Every positive probability becomes identical, null collapses to zero | T:437–455 |
 
-Turn this into another prediction exercise. Freeze the revised score, then evaluate unseen scenes, seeds and distractors against blinded human judgments of tree presence and location. Until then, report exactly which cheat the repair rejects.
+Add these fixtures. Also fix the erroneous `["random"]` diagnostic at T:329.
 
-**2. The quiz teaches mechanisms it hasn't established.** M:3287–3316,3382–3395.
+**3. The blind exercise asks two different questions.** M:2245–2259,2272–2311. Readers judge visible trees. CLIP judges changes relative to an unseen original. Untouched images therefore mechanically score “none.” Hide the prefilled AI judgments and distinguish presence from intervention effects. The AI examples cannot establish human agreement.
 
-- **Q2:** Held-out silence does not establish permanent training death. The reveal claims a feature that never wins early cannot win later. My CPU TopKSAE toy found an initially silent feature firing after eight Adam updates despite its encoder column remaining unchanged. Track first firing, revival and training-versus-evaluation silence throughout training.
-- **Q3:** Three final CLIP measurements cannot establish that later steps repair an earlier edit. Duration and timing vary together. Run each singleton step and inspect intermediate predicted clean images after an isolated early edit.
-- Q1's assertion that the sparser model cannot explain more held-out variance is unjustified. The two additional training seeds quoted in Q1/Q2 are absent from the promised key-run cell.
-
-**3. Important wrong solutions still pass.** Confirmed by CPU mutations.
-
-| Accepted implementation | Test location |
-|---|---|
-| Both hooks edit only the first requested step | T:197–215,311–338 |
-| Omit label transpose, crashing on realistic dimensions | T:342–352 |
-| Score difference images instead of subtracting scores | T:277–307 |
-| Return the mean gain as both confidence limits | T:304–307 |
-| Return FP32 clamped activations to the FP16 model | T:311–338 |
-| Substitute a normal interval for the required bootstrap | T:261–274, O:291–312 |
-
-Add multi-step, nonsquare, FP16, nonlinear-score and heterogeneous paired-effect fixtures. The difference-image mutant produced 0.0625 against the correct 0.3125.
-
-**4. Tighten experimental language.** M:464,1217–1224,2286,3498. The new pictures also select gallery exemplars. Disclose brush selection before the experiment. This establishes that **one selected decoder direction can induce spatially targeted tree-like imagery**. Typicality, natural causal use and monosemanticity remain open.
-
-M:2914,2933–2935,3029 also claims exact clamp-length matching, although the calculation assumes zero existing codes. Measure realised perturbations or qualify the wording. The search compares positive maxima with absolute shuffled maxima (M:2645,2745,2776). Align those statistics.
+**4. Tighten causal language.** M:1079,1121,2794,2908,3180. Failed names needn't be luck. A red square identifies activation location, not the feature's entire receptive field. Continuous doctor scores retain variation. Two displayed damaged pictures cannot establish that all 64 lost their subjects. Training-time firing doesn't establish training-specific content either.
 
 ## Quiz
 
-Verified against saved solutions notebook:4008–4043.
+**Ran scorer and checked saved outputs** at N:4116–4159.
 
 | Question | Executed result | Key |
 |---|---:|---|
-| Q1 | 0.798 | c |
-| Q2 | 2,811 | e |
-| Q3 | 0.04 < 0.85 < 4.38 | C < B < A |
-| Q4 | 0.511 | b |
-| Q5 | 0.85 | d |
+| Q1 | 0.795 | c |
+| Q2 | 2,725 | d |
+| Q3 | 0.03 ≈ 0.54 < 3.80 | C = B < A |
+| Q4 | 0.506 | b |
+| Q5 | 0.72 | e |
 
-**R7 passes.** Constant `d` or `e` earns 3/10 = **30%**. No earlier text gives away a target answer. The commitment cell precedes the key correctly.
+**R7 passes.** Exact matches only. Constant `d` or `e` earns **3/10 = 30%**. No earlier page text reveals a quiz answer. Commitment precedes the key correctly.
 
-## Optional polish and verification
+**Optional:** Q3's equal-additive model also earns 3/3 despite missing the discovery that singleton effects sum to 0.89 versus 4.22 together. Ask for the magnitude too. Correct the firing-gap off-by-one at M:3265.
 
-Hide answers inside Reveal dropdowns rather than their visible titles (generated page:2641–2688). Make sampler noise independent of batching (`utils.py:76–80`). My CPU scheduler probe confirmed that seed 101 changes trajectory when regrouped.
-
-**Ran:** 22 focused oracle checks with plotting stubbed, 41 quiz checks, mutation and CLIP probes, notebook parsing, preservation audit (500 files, zero blockers). Inspected all 20 PNGs and saved execution outputs. Sandbox-dependent tests were excluded. No fresh-kernel diffusion run, GPU training or file changes.
+**Verification:** Ran 68 focused checks with plotting stubbed, additional CPU mutations, notebook parsing and preservation audit (500 files, zero blockers). Inspected all 28 PNGs and saved outputs. Excluded sandbox-dependent checks. No fresh-kernel diffusion run, GPU training or edits.
