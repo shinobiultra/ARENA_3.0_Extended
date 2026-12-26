@@ -18,6 +18,10 @@ def test_one_edit_views(one_edit_views):
     np.testing.assert_array_equal(context, [2, 6], err_msg="the excerpts' contexts in the column of the first unrelated word, column 2")
     grid.excerpt_cells = [1, 5]  # both excerpts have word 1
     np.testing.assert_array_equal(one_edit_views(grid)[1], [9, 9], err_msg="two excerpts can share a word, so excerpt k need not be in column k")
+    # Four excerpts that share two words: more excerpts than columns
+    grid = SimpleNamespace(acts=np.arange(15.0).reshape(5, 3), excerpt_cells=[0, 4, 6, 10], n_excerpt_contexts=4, n_excerpt_words=2)
+    for got, want in zip(one_edit_views(grid), ([0, 4, 6, 10], [12, 13, 12, 13], [2, 5, 8, 11])):
+        np.testing.assert_array_equal(got, want, err_msg="four excerpts give four activations per view, also when the grid has fewer columns than that")
     print("All tests in `test_one_edit_views` passed!")
 
 
@@ -29,6 +33,9 @@ def test_hypothesis_weights(hypothesis_weights):
     got = hypothesis_weights(SMALL, {1: 1.0, 2: 0.5}, 1.0)
     a, b = np.exp(-0.125), np.exp(-0.625)
     np.testing.assert_allclose(got, np.array([a, b, a, b]) / (2 * (a + b)), err_msg="check exp(-E / (2 sigma^2)) with E summed over observed probes")
+    want = np.exp([-4 / 2, -1 / 2])  # by hand: errors 0 + 2^2 and 1 + 0, sigma = 1
+    got = hypothesis_weights(np.array([[0.0, 2.0], [1.0, 0.0]]), {0: 0.0, 1: 0.0}, 1.0)
+    np.testing.assert_allclose(got, want / want.sum(), err_msg="E adds up *squared* errors")
     got = hypothesis_weights(SMALL * 10, {0: 5.0, 1: 4.0}, 0.05)
     assert np.isfinite(got).all(), "every hypothesis missed by a lot and the weights became 0/0: subtract the smallest error first"
     np.testing.assert_allclose(got, [0, 0.5, 0, 0.5], atol=1e-9)
@@ -40,6 +47,8 @@ def test_probe_disagreement(probe_disagreement):
     np.testing.assert_allclose(got, [0, 0.25, 0.25, 0], err_msg="one variance per probe, across hypotheses")
     got = probe_disagreement(SMALL, np.array([0.9, 0.1, 0.0, 0.0]))
     np.testing.assert_allclose(got, [0, 0.09, 0.09, 0], atol=1e-12, err_msg="each hypothesis counts with its weight, in the mean and in the variance")
+    got = probe_disagreement(np.array([[0.0, 5.0], [10.0, 4.0]]), np.array([0.5, 0.5]))
+    np.testing.assert_allclose(got, [25, 0.25], err_msg="the variance also has to be right for predictions other than 0 and 1")
     print("All tests in `test_probe_disagreement` passed!")
 
 
@@ -99,6 +108,8 @@ def test_parse_action(parse_action):
     good = '{"tool": "activation", "text": "a red door"}'
     assert parse_action("Hypotheses: doors, red\n" + good) == {"tool": "activation", "text": "a red door"}
     assert parse_action('{"tool": "activation", "text": "first"}\nNo, better:\n  ' + good + "  \n")["text"] == "a red door", "the last JSON line counts"
+    edit = '{"tool": "activation", "context": "C", "word": "2"}'
+    assert parse_action(edit) == {"tool": "activation", "context": "C", "word": "2"}, "return every argument: another tool may take a context and a word instead of a text"
     bad = {
         "no JSON at all": "I would test a red door",
         "JSON in the middle of a sentence": f"I will run {good} now",
@@ -185,6 +196,9 @@ def test_label_calls(label_calls):
     assert label_calls(history) == ["new", "repeated", "rejected", "new", "rejected", "repeated"]
     known = ({"tool": "activation", "text": "a dog"},)
     assert label_calls(history, known)[3] == "repeated", "the agent was told about this one before it started"
+    edit = lambda context, word: dict(reply="", action={"tool": "activation", "context": context, "word": word}, activation=0.0)  # noqa: E731
+    got = label_calls([edit("C", "2"), edit("C", "3"), edit("B", "2"), edit(" c", "2")])
+    assert got == ["new", "new", "new", "repeated"], "two calls are the same only if *all* their arguments are, whatever the arguments are called"
     assert label_calls([]) == []
     print("All tests in `test_label_calls` passed!")
 
@@ -207,6 +221,11 @@ def test_edit_predictions(edit_predictions):
     for row, text in expected.items():
         want = [int(x) for x in text.replace(" ", "")]
         np.testing.assert_array_equal(got[row], want, err_msg=f"explanation {row}: contexts are rows and words are columns, numbered row by row")
+    # 4 contexts (2 from excerpts) and 5 words (3 from excerpts), so two of each are unrelated
+    got = np.asarray(edit_predictions(4, 5, 2, 3), dtype=float)
+    for row, text in {0: "10000 00000 00000 00000", 4: "11100 11100 00000 00000", 5: "11100 11100 11100 11100", 7: "11111 11111 00000 00000"}.items():
+        want = [int(x) for x in text.replace(" ", "")]
+        np.testing.assert_array_equal(got[row], want, err_msg=f"explanation {row}: a grid can have several unrelated words and contexts")
     print("All tests in `test_edit_predictions` passed!")
 
 
@@ -261,8 +280,8 @@ def test_held_out_error(held_out_error):
     # By hand for sigma = 1: hypotheses 0 and 2 have weight a, the others b, so the reader predicts (2a, 1/2)
     a = 0.5 / (1 + np.exp(-0.5))
     np.testing.assert_allclose(error([1], 1.0), ((2 * a - 1) ** 2 + 0.25) / 2, err_msg="use the `sigma` you were given")
-    silent_on_0 = held_out_error(np.array([[1.0, 1.0], [0.0, 1.0]]), np.ones(2), [], np.array([[1.0], [0.0]]), np.ones(1), 0.1)
-    np.testing.assert_allclose(silent_on_0, 0, atol=1e-9, err_msg="cell 0 fired, which rules out a hypothesis that says it doesn't, before any call")
+    silent_on_0 = held_out_error(np.array([[1.0, 1.0], [0.0, 1.0]]), np.zeros(2), [], np.array([[1.0], [0.0]]), np.ones(1), 0.1)
+    np.testing.assert_allclose(silent_on_0, 0, atol=1e-9, err_msg="cell 0 has the value 1 whatever `fired` says, and that rules out a hypothesis that says 0, before any call")
     print("All tests in `test_held_out_error` passed!")
 
 

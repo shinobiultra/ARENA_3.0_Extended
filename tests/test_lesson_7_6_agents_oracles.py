@@ -401,7 +401,55 @@ def messages_without_activations(evidence):
     return [{"role": "user", "content": "Explain what the feature responds to, in one phrase. " * 4 + "\n".join(s for s, _ in evidence)}]
 
 
+def views_from_the_diagonal(grid):
+    """Wrong: excerpt k is not always in column k, and a grid can have fewer columns than excerpts."""
+    return np.diag(grid.acts[: grid.n_excerpt_contexts]), *lesson["one_edit_views"](grid)[1:]
+
+
+def edits_with_one_unrelated_word(n_contexts, n_words, n_excerpt_contexts, n_excerpt_words):
+    return lesson["edit_predictions"](n_contexts, n_words, n_excerpt_contexts, n_words - 1)
+
+
+def edits_with_one_unrelated_context(n_contexts, n_words, n_excerpt_contexts, n_excerpt_words):
+    return lesson["edit_predictions"](n_contexts, n_words, n_contexts - 1, n_excerpt_words)
+
+
+def parse_text_only(reply):
+    """Wrong: drops the context and the word of an edit."""
+    action = lesson["parse_action"](reply)
+    return {key: action[key] for key in ("tool", "text") if key in action}
+
+
+def labels_comparing_text_only(history, known=()):
+    """Wrong: all edits look the same, since none of them has a "text"."""
+    text_only = lambda action: {"text": action.get("text", "")}  # noqa: E731
+    return lesson["label_calls"]([row if "error" in row else {**row, "action": text_only(row["action"])} for row in history], tuple(map(text_only, known)))
+
+
+def weights_from_absolute_errors(predictions, observed, sigma):
+    errors = sum((np.abs(predictions[:, p] - y) for p, y in observed.items()), np.zeros(len(predictions)))
+    weights = np.exp(-(errors - errors.min()) / (2 * sigma**2))
+    return weights / weights.sum()
+
+
+def disagreement_for_yes_or_no_only(predictions, weights):
+    mean = weights @ predictions
+    return mean * (1 - mean)
+
+
+def error_reading_cell_0(predictions, fired, calls, test_predictions, test_fired, sigma):
+    return float((((lesson["hypothesis_weights"](predictions, {c: fired[c] for c in [0, *calls]}, sigma) @ test_predictions) - test_fired) ** 2).mean())
+
+
 WRONG = [
+    ("one_edit_views", views_from_the_diagonal),
+    ("edit_predictions", edits_with_one_unrelated_word),
+    ("edit_predictions", edits_with_one_unrelated_context),
+    ("parse_action", parse_text_only),
+    ("label_calls", labels_comparing_text_only),
+    ("hypothesis_weights", weights_from_absolute_errors),
+    ("probe_disagreement", disagreement_for_yes_or_no_only),
+    ("held_out_error", error_reading_cell_0),
     ("hypothesis_weights", weights_that_underflow),
     ("hypothesis_weights", weights_from_the_mean_error),
     ("probe_disagreement", disagreement_across_probes),
