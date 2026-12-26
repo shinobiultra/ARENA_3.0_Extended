@@ -489,7 +489,7 @@ if MAIN:
 r'''
 <details><summary>Hint</summary>
 
-Use `time = torch.arange(160) / 160` and broadcast the `(n, 1)` factors against it.
+Use `time = torch.arange(160, device=freq1.device) / 160` and broadcast the `(n, 1)` factors against it.
 
 </details>
 '''
@@ -1237,6 +1237,9 @@ spectrograms = probe_audio.flatten(1).cpu().numpy()  # no network: all 1,024 num
 print(f"the same probe on the raw spectrogram: pitch error {probe_error(spectrograms, pitch, PROBE_SPLIT):.3f}")
 low_peak = utils.lowest_strong_peak(probe_wave)  # no network: one number per sound
 print(f"no network, the lowest strong spectral peak of the first quarter second (1 number): pitch error {probe_error(low_peak, pitch, PROBE_SPLIT):.3f}")
+train, _, test = PROBE_SPLIT  # no network and no line: copy the pitch of the most similar training spectrogram
+nearest = t.cdist(probe_audio[test].flatten(1), probe_audio[train].flatten(1)).argmin(1).cpu().numpy()
+print(f"no network, nearest neighbour among the training spectrograms: pitch error {np.mean((pitch[train][nearest] - pitch[test]) ** 2) / pitch[test].var():.4f}")
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -1247,7 +1250,8 @@ r'''
 
 The sound instance reads pitch with error **0.003**, the shuffled-pair twin **0.172**, the collapsed twin **0.158** and the random encoder **0.178**. The kind of sound (tone, chord or chirp) is easy for everyone: 0.008 for the trained encoder and 0.033 for the random one. We read pitch because it needs the model to have predicted something.
 With no network at all, the same probe on the 1,024 numbers of the raw spectrogram reads pitch with error **0.012**. But somebody who knows these are notes needs **one number**: the lowest strong peak in the spectrum of the first quarter second, which reads pitch with error **0.005**.
-The trained encoder's 0.003 is a little ahead of that, and far ahead of a random encoder.
+The trained encoder's 0.003 is a little ahead of those two linear readings and far ahead of a random encoder. It is not ahead of everything: copying the pitch of the **most similar training spectrogram** does better still (the last line).
+So what training bought here is that a **linear** read-out of 1,024 numbers is no longer needed, not a reading that was out of reach.
 
 **Look at the collapsed twin's row.** Its features have a spread of 0.002, against 0.672 for the trained encoder: it did collapse. And yet the probe reads pitch from it with error 0.158, about as well as from a random network.
 The probe **standardises** its features before it fits, which blows a nearly constant vector up to unit variance and lets it read whatever tiny differences are left.
@@ -1595,7 +1599,7 @@ With no network, the shift of the picture's brightness centroid gives the veloci
 The content branch reads the digit with error **0.696**, against **0.929** for the random encoder. It is not thanks to the content objective: the shuffled-pair twin, whose second view shows a different digit, reads **0.648**, and the twin without VICReg's variance and covariance terms **0.664**.
 A thumbnail of 8 x 8 pixels around the digit, with no network, reads it with **0.573**.
 
-**VICReg's variance and covariance terms have no measurable effect here.** Without them the content branch's feature spread shrinks from 0.052 to 0.016, but the digit is read as well (0.664 against 0.696) and the effective rank is higher (2.8 against 2.1). With them or without, two directions of the content features carry almost everything.
+**VICReg's variance and covariance terms change the features' spread and nothing the probe reads.** Without them the content branch's feature spread shrinks from 0.052 to 0.016, but the digit is read as well (0.664 against 0.696) and the effective rank is higher (2.8 against 2.1). With them or without, two directions of the content features carry almost everything.
 
 </details>
 '''
@@ -1887,10 +1891,11 @@ print(f"one-frame guess on these clips: from the first frame {one_frame_score(na
 r'''
 From the first frame it is a coin toss, and from the **last frame it is (almost) always right**, without any motion at all. Both digits started at the same height, so whichever is higher at the end is the one that moved up. The table above therefore proves nothing about motion.
 
-The repair has to make one picture uninformative about the direction, however clever the reader. Two changes do it:
+The repair has to make one picture uninformative about the direction, however clever the reader. Three changes do it:
 
 1. Each digit gets its own **random height**, and the picture wraps around from bottom to top (like a scrolling screen), so that every height is equally likely before and after the motion.
 2. The second condition is the first **played backwards**: exactly the same two pictures, in the other order, so the opposite motion.
+3. Each digit is **drawn once**, and its second frame is that same picture rolled by exactly 4 rows. Drawing it twice, at two places, leaves faint interpolation traces from which a linear reader can tell the direction from a single frame.
 
 The first picture and the second then have the same distribution, and no function of one picture can tell them apart better than chance.
 '''
@@ -1901,7 +1906,8 @@ The first picture and the second then have the same distribution, and no functio
 
 heights = t.Generator(device).manual_seed(6000)
 shift_a, shift_b = (t.randint(0, 64, (n_pairs,), device=device, generator=heights) for _ in range(2))
-forwards = (utils.roll_rows(motion_content_views(digits_a, start_a, up), shift_a) + utils.roll_rows(motion_content_views(digits_b, start_b, down), shift_b)).clamp(0, 1)
+shifts = t.stack([shift_a, shift_b], 1)
+forwards = utils.rolled_clips([digits_a, digits_b], [18.0, 46.0], t.tensor([-4, 4], device=device).expand(n_pairs, 2), shifts)
 counter_clips = {"A up, B down": forwards, "A down, B up": forwards.flip(1)}
 print(f"one-frame guess on the new clips: from the first frame {one_frame_score(counter_clips, 0):.3f}, from the last frame {one_frame_score(counter_clips, 1):.3f} (chance 0.5)")
 
@@ -1951,12 +1957,9 @@ digit_sets = [probe_digits[test][i * n_pairs : (i + 1) * n_pairs] for i in range
 least_ink = t.stack([d.sum((1, 2)) for d in digit_sets]).min(0).values
 digit_sets = [d * (least_ink / d.sum((1, 2)))[:, None, None] for d in digit_sets]
 rolls = t.Generator(device).manual_seed(6001)
-up_down_up = 0
-for digits, x, velocity in zip(digit_sets, [11.0, 32.0, 53.0], [up, down, up]):
-    start = t.tensor([x, 32.0], device=device).expand(n_pairs, 2)
-    shift = t.randint(0, 64, (n_pairs,), device=device, generator=rolls)
-    up_down_up = up_down_up + utils.roll_rows(motion_content_views(digits, start, velocity), shift)
-up_down_up = up_down_up.clamp(0, 1)
+columns = [11.0, 32.0, 53.0]
+shifts3 = t.randint(0, 64, (n_pairs, 3), device=device, generator=rolls)
+up_down_up = utils.rolled_clips(digit_sets, columns, t.tensor([-4, 4, -4], device=device).expand(n_pairs, 3), shifts3)
 three_clips = {"up, down, up": up_down_up, "down, up, down": up_down_up.flip(1)}
 three_digits = {"up, down, up": [-4, 4, -4], "down, up, down": [4, -4, 4]}
 three_table, three_errors = score_motion(counter_models, three_clips, three_digits)
@@ -1978,6 +1981,108 @@ The network trained on mismatched pairs for the flow alone manages 31%, the shuf
 
 Two limits. The flow head is a small convolutional network, so it is *built* to answer from a neighbourhood: what training supplies is what to say there, not the locality itself.
 And these are single training runs, and the flow branch varies from seed to seed (the velocity error above ran from 0.005 to 0.010 over five seeds; your motion numbers will differ a little from these), so the gap between MC-JEPA and the twin that lacks only the variance terms should not be read as something those terms do.
+
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - beat MC-JEPA without a network
+
+> ```yaml
+> Difficulty: 🔴🔴⚪⚪⚪
+> Importance: 🔵🔵🔵🔵🔵
+>
+> You should spend up to 10-15 minutes on this exercise.
+> ```
+
+MC-JEPA's score on the three digits looks like tracking. Before believing it, find what the test gives away. Write `leftmost_velocity(clips)`, which looks only at the pixels, with no network, and returns for each clip the vertical velocity (`-4.0` up, `+4.0` down) of the **leftmost** digit.
+Then think about what you know about the other two.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def leftmost_velocity(clips):
+    """The vertical velocity (-4.0 or +4.0 pixels) of the leftmost digit in each two-frame clip (n, 2, 1, 64, 64), from the pixels alone. `(n,)`"""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    first, second = clips[:, 0, 0, :, :16], clips[:, 1, 0, :, :16]  # only the leftmost digit lives in these columns
+    errors = t.stack([((t.roll(first, velocity, dims=1) - second) ** 2).sum((1, 2)) for velocity in (-4, 4)], dim=1)
+    return t.tensor([-4.0, 4.0], device=clips.device)[errors.argmin(1)]
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_leftmost_velocity(leftmost_velocity)
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Hint</summary>
+
+The second frame is the first one rolled up or down by 4 rows. Cut out the leftmost 16 columns, roll the first frame both ways (`torch.roll` on the row dimension) and keep the roll that matches the second frame better.
+
+</details>
+
+<details><summary>Hint: and the other two digits?</summary>
+
+Every clip was up, down, up or down, up, down. Once you know the first digit, you know all three.
+
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+**The shortcut, and the test that closes it.** Both sets of clips used only two of the eight possible direction patterns, so one digit gives away the other two. The repair is to choose every digit's direction **on its own**.
+
+**Make a prediction first:** on such clips, how often will your shortcut get all three directions right? And MC-JEPA?
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+directions = t.Generator(device).manual_seed(6002)
+velocities3 = t.randint(0, 2, (n_pairs, 3), device=device, generator=directions) * 8 - 4  # each digit up or down on its own
+mixed_clips = utils.rolled_clips(digit_sets, columns, velocities3, shifts3)
+test_sets = {"two patterns": (up_down_up, np.tile([-4.0, 4.0, -4.0], (n_pairs, 1))), "all eight": (mixed_clips, velocities3.cpu().numpy().astype(float))}
+shortcut_rows = {}
+for label, (clips, truth) in test_sets.items():
+    answers = {name: digit_flows(model, clips, 3) for name, model in counter_models.items()}
+    answers["your shortcut (no network)"] = leftmost_velocity(clips).cpu().numpy()[:, None] * np.array([1.0, -1.0, 1.0])
+    position = np.arange(3)
+    answers["one shift and one slope, handed the truth"] = np.polyval(np.polyfit(position, truth.T, 1), position[:, None]).T
+    for name, answer in answers.items():
+        shortcut_rows.setdefault(name, {})[f"{label}: every direction right"] = (np.sign(answer.round(6)) == np.sign(truth)).all(1).mean()
+        shortcut_rows[name][f"{label}: error"] = np.abs(answer - truth).mean()
+display(pd.DataFrame(shortcut_rows).T.round(2))
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Help - how should I interpret this?</summary>
+
+On the clips with two patterns your few lines beat every network: with the answer to one digit they have all three. On the clips where each digit chooses for itself they know nothing about the other two, and get all three right about one time in four: the chance of guessing two independent directions.
+Guessing all three at random gets 12.5%. MC-JEPA's flow has no such pattern to lean on, since it was trained on single digits.
+
+Compare the last row. A shear handed the truth gets every sign right except for up, down, up and down, up, down, so its share of clips is high, while its speeds are wrong.
+**The habit to keep:** before crediting a model with a skill, try to pass the test without it.
 
 </details>
 '''
@@ -2004,7 +2109,7 @@ r'''
 
 <details><summary>Help - how should I interpret this?</summary>
 
-The figure shows one pair of digits, with the average flow over each digit written above each panel: frame 0 in magenta, frame 1 in green, the flow in yellow. The left column is the truth, then each model's prediction.
+The figure shows one clip of three digits, with the average flow over each digit written above each panel: frame 0 in magenta, frame 1 in green, the flow in yellow. The left column is the truth, then each model's prediction.
 The lower row is the upper row played backwards, so the colours swap and every arrow should turn around.
 MC-JEPA's arrows alternate across the three digits (up, down, up), shortest on the middle one, and all reverse in the lower row. The control trained on mismatched pairs has arrows that wander sideways; in the upper row it gets the middle digit's direction wrong. The random encoder's flow is zero.
 What this establishes: the motion branch reads the motion between the frames (on a still clip its reading is close to zero) and the flow is local rather than a whole-picture shift, on clips where a single picture tells nothing.
@@ -2195,9 +2300,12 @@ What to see in the figure (each panel has its own scale, so compare bars inside 
 
 1. **The trained encoder is far below the random encoder in all three panels**: frequency 0.007 against 0.125, pitch 0.003 against 0.178, velocity 0.005 against 0.729.
 2. **The black bar is the one to beat.** One Fourier peak reads the frequency at 0.005 (the trained encoder: 0.007), one spectral peak reads pitch at 0.005 (0.003), and the centroid shift gives the velocity exactly (0.005).
-   In no world is the trained encoder far ahead of what somebody who knows the data can compute without a network.
+   In no world is the trained encoder far ahead of what somebody who knows the data can compute without a network, and for sound a nearest-neighbour lookup in the raw spectrograms is ahead of it.
 3. **The shuffled-pair twin is as bad as a random encoder for the time series and the sound, but not for video**: the flow objective rewards measuring a displacement, whether or not the two frames show the same digit.
    So a shuffled-pair control isolates the *relation between views* only where the objective needs that relation.
+**When does destroying the relation between the views matter?** Shuffling the pairs ruins the time series (0.007 to 0.117) and the sound (0.003 to 0.172), and barely hurts velocity (0.005 to 0.012).
+The hidden part of a series or a sound can only be predicted from *that* series or sound; measuring a displacement can be learned from warping any picture onto any other.
+
 4. **The twins free to collapse don't tell one story.** Time series and sound: collapsed in spread, yet a probe that rescales the features still reads something from them. Video: the twin without variance terms did not collapse and is as good as the trained encoder, because the flow loss doesn't need the terms that were removed.
 
 </details>
@@ -2622,6 +2730,15 @@ print("The key matches the runs:", {name: question.key_text for name, question i
 
 r'''
 <img src="media/quiz_runs.png" width="1300">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+The figure in one line per panel. Q1: with one visible patch there is less to predict from, and the frequency is read worse, though far better than by the mismatched pairs. Q2: unequal starting heights take away the one-frame shortcut. Q3: the content branch reads the digit better than the motion branch, and both better than an untrained one.
+Q4: without VICReg the flow branch reads velocity as well as before, because the content objective was never what taught it. Q5: swapping the frames reverses the velocity that is read, so the error is about twice the speed: the model reads an ordered motion.
 '''
 
 # ! CELL TYPE: markdown

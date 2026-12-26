@@ -79,6 +79,12 @@ def test_jepa_core(core_class: Callable):
     core = core_class(encoder, nn.Linear(3, 3), teacher="ema", loss="l2", momentum=0.9)
     assert core.teacher is not encoder and all(not x.requires_grad for x in core.teacher.parameters()), "The EMA teacher must be its own copy, without gradients"
     t.testing.assert_close(core.teacher.weight, encoder.weight)
+    with t.no_grad():
+        core.teacher.weight.add_(1.0)
+    x = t.randn(4, 3)
+    t.testing.assert_close(core.target(x), core.teacher(x), msg="The target comes from the teacher, not from the context encoder")
+    with t.no_grad():
+        core.teacher.weight.sub_(1.0)
     start = core.teacher.weight.detach().clone()
     with t.no_grad():
         encoder.weight.add_(1.0)
@@ -162,7 +168,7 @@ def test_masked_step(fn: Callable):
             super().__init__()
             self.encoder = _Stub(lambda x, idx=None: taught["encoded"].append(x.detach().clone()) or taught["positions"].append(idx) or x)
             self.predictor = _Stub(lambda ctx, vis, hid: taught["asked"].append((vis, hid)) or ctx.mean(1, keepdim=True).expand(-1, hid.shape[1], -1))
-            self.teacher = nn.Identity()
+            self.teacher = _Stub(lambda x, idx=None: x.flip(-1))  # not the identity: raw patches are not the teacher's latents
 
         def target(self, x, idx=None):
             taught["sees"].append(x.clone())
@@ -176,7 +182,7 @@ def test_masked_step(fn: Callable):
     core = Core()
     loss = fn(core, patches, visible, hidden)
     context = t.stack([patches[i, visible[i]] for i in range(3)])
-    target = t.stack([F.layer_norm(patches[i, hidden[i]], (5,)) for i in range(3)])
+    target = t.stack([F.layer_norm(patches[i, hidden[i]].flip(-1), (5,)) for i in range(3)])
     expected = 3 * (context.mean(1, keepdim=True) - target).abs().mean()
     assert abs(loss.item() - expected.item()) < 1e-5, (
         f"Expected {expected.item():.4f}, got {loss.item():.4f}. "
@@ -201,7 +207,12 @@ def test_masked_step(fn: Callable):
     alone = t.stack([patches[i, hidden[i]] for i in range(3)])
     assert t.equal(taught["sees"][-1], alone), 'With teacher_sees="hidden" the teacher must be given the hidden patches only, gathered with `hidden`'
     assert taught["told"] is not None and t.equal(taught["told"], hidden), 'Tell the teacher which positions they came from: `core.target(patches, hidden)`'
-    assert abs(loss_hidden.item() - loss.item()) < 1e-5, "This stand-in teacher is the identity, so the targets are the same as when it reads everything"
+    assert abs(loss_hidden.item() - loss.item()) < 1e-5, "This stand-in teacher works patch by patch, so the targets are the same as when it reads everything"
+    # a shared teacher: the target carries a gradient, and the step must let it through
+    core.target = lambda x, idx=None: core.teacher(x)
+    core.teacher.w.grad = None
+    fn(core, patches, visible, hidden).backward()
+    assert core.teacher.w.grad is not None and core.teacher.w.grad.abs().sum() > 0, "Don't detach the target yourself: whether it carries a gradient is `core.target`'s decision"
     passed("test_masked_step")
 
 
@@ -240,6 +251,20 @@ def test_one_frame_guess(fn: Callable):
     assert out.shape == (4,), f"One guess per picture: expected shape (4,), got {tuple(out.shape)}"
     assert out.tolist() == [1, -1, 1, -1], f'+1 means "A up, B down" (the left digit is higher than the right one), -1 the opposite; got {out.tolist()} where the answer is [1, -1, 1, -1]'
     passed("test_one_frame_guess")
+
+
+def test_leftmost_velocity(fn: Callable):
+    generator = t.Generator().manual_seed(0)
+    picture = t.zeros(6, 1, 64, 64)
+    picture[:, 0, 2:20, 3:14] = t.rand(6, 18, 11, generator=generator)  # the leftmost digit, near the top so that rolling up wraps round
+    others = t.zeros_like(picture)
+    others[:, 0, 30:60, 24:60] = 1.0  # much more ink elsewhere, moving the opposite way
+    truth = t.tensor([-4.0, 4.0, -4.0, -4.0, 4.0, 4.0])
+    second = t.stack([t.roll(picture[i], int(v), dims=1) + t.roll(others[i], -int(v), dims=1) for i, v in enumerate(truth)])
+    out = fn(t.stack([picture + others, second], 1))
+    assert out.shape == (6,), f"One velocity per clip: expected shape (6,), got {tuple(out.shape)}"
+    assert out.tolist() == truth.tolist(), f"Return -4.0 where the leftmost digit moved up and +4.0 where it moved down; got {out.tolist()}, expected {truth.tolist()}"
+    passed("test_leftmost_velocity")
 
 
 def test_warp(fn: Callable):
@@ -333,6 +358,7 @@ def test_latent_map(fn: Callable):
     np.testing.assert_allclose(np.abs(coords), np.abs(points[:, :2]), atol=1e-6, err_msg="The coordinates are the projections of the *centred* features on the two directions of largest variance, largest first")
     variance = (points**2).sum(0)
     np.testing.assert_allclose(shares, variance[:2] / variance.sum(), atol=1e-6, err_msg="A share is the variance along that direction divided by the total variance (squared singular values)")
+    np.testing.assert_allclose(coords.mean(0), 0.0, atol=1e-6, err_msg="Keep the signs of the coordinates: centred features have coordinates of both signs, with mean zero")
     passed("test_latent_map")
 
 
@@ -351,4 +377,8 @@ def test_fit_linear_map(fn: Callable):
     predict = fn(x, x @ w - 2, 0.0)
     new = t.randn(7, 4, generator=generator, dtype=t.float64)
     assert t.allclose(predict(new), new @ w - 2), "With no penalty an exactly linear target must be recovered, also on new points: centre with the *training* means"
+    # two uncorrelated features: the penalty belongs on the diagonal only, so the unused feature keeps weight 0
+    x = t.tensor([[1.0, 1.0], [1.0, -1.0], [-1.0, 1.0], [-1.0, -1.0]], dtype=t.float64)
+    out = fn(x, 3 * x[:, :1], 0.5)(t.tensor([[0.0, 1.0]], dtype=t.float64))
+    assert t.allclose(out, t.zeros_like(out)), f"Add ridge * n times the identity matrix to X^T X, not ridge * n to every entry; got {out.item():.3f} for the unused feature"
     passed("test_fit_linear_map")

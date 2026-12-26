@@ -137,6 +137,17 @@ def roll_rows(clips: Tensor, shifts: Tensor) -> Tensor:
     return clips.gather(-2, source[:, None, None, :, None].expand_as(clips))
 
 
+def rolled_clips(digit_sets: list[Tensor], columns: list[float], velocities: Tensor, shifts: Tensor) -> Tensor:
+    """Two-frame clips `(n, 2, 1, 64, 64)` of one digit per column. Each digit is drawn **once**, at height 32; frame 0 shows it rolled down by `shifts[:, i]` rows,
+    frame 1 by `shifts[:, i] + velocities[:, i]` (whole pixels, wrapping from bottom to top), so that the two frames differ by the motion and by nothing else."""
+    first, second = 0, 0
+    for i, (digits, x) in enumerate(zip(digit_sets, columns)):
+        picture = render_digits(digits, t.tensor([x, 32.0], device=digits.device).expand(len(digits), 2))[:, None]
+        first = first + roll_rows(picture, shifts[:, i])
+        second = second + roll_rows(picture, shifts[:, i] + velocities[:, i])
+    return t.cat([first, second], 1).clamp(0, 1)
+
+
 def sample_motion(n: int, generator: t.Generator, device: t.device | str = "cpu") -> tuple[Tensor, Tensor]:
     """Start centres `(n, 2)` and velocities `(n, 2)` (pixels per frame, each between -5 and 5), chosen so that both frames keep the digit on the canvas."""
     velocity = (t.rand(n, 2, device=device, generator=generator) * 2 - 1) * 5

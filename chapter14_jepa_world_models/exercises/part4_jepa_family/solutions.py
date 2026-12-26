@@ -425,6 +425,9 @@ if MAIN:
     print(f"the same probe on the raw spectrogram: pitch error {probe_error(spectrograms, pitch, PROBE_SPLIT):.3f}")
     low_peak = utils.lowest_strong_peak(probe_wave)  # no network: one number per sound
     print(f"no network, the lowest strong spectral peak of the first quarter second (1 number): pitch error {probe_error(low_peak, pitch, PROBE_SPLIT):.3f}")
+    train, _, test = PROBE_SPLIT  # no network and no line: copy the pitch of the most similar training spectrogram
+    nearest = t.cdist(probe_audio[test].flatten(1), probe_audio[train].flatten(1)).argmin(1).cpu().numpy()
+    print(f"no network, nearest neighbour among the training spectrograms: pitch error {np.mean((pitch[train][nearest] - pitch[test]) ** 2) / pitch[test].var():.4f}")
 
 # %%
 
@@ -726,7 +729,8 @@ if MAIN:
 if MAIN:
     heights = t.Generator(device).manual_seed(6000)
     shift_a, shift_b = (t.randint(0, 64, (n_pairs,), device=device, generator=heights) for _ in range(2))
-    forwards = (utils.roll_rows(motion_content_views(digits_a, start_a, up), shift_a) + utils.roll_rows(motion_content_views(digits_b, start_b, down), shift_b)).clamp(0, 1)
+    shifts = t.stack([shift_a, shift_b], 1)
+    forwards = utils.rolled_clips([digits_a, digits_b], [18.0, 46.0], t.tensor([-4, 4], device=device).expand(n_pairs, 2), shifts)
     counter_clips = {"A up, B down": forwards, "A down, B up": forwards.flip(1)}
     print(f"one-frame guess on the new clips: from the first frame {one_frame_score(counter_clips, 0):.3f}, from the last frame {one_frame_score(counter_clips, 1):.3f} (chance 0.5)")
     
@@ -741,12 +745,9 @@ if MAIN:
     least_ink = t.stack([d.sum((1, 2)) for d in digit_sets]).min(0).values
     digit_sets = [d * (least_ink / d.sum((1, 2)))[:, None, None] for d in digit_sets]
     rolls = t.Generator(device).manual_seed(6001)
-    up_down_up = 0
-    for digits, x, velocity in zip(digit_sets, [11.0, 32.0, 53.0], [up, down, up]):
-        start = t.tensor([x, 32.0], device=device).expand(n_pairs, 2)
-        shift = t.randint(0, 64, (n_pairs,), device=device, generator=rolls)
-        up_down_up = up_down_up + utils.roll_rows(motion_content_views(digits, start, velocity), shift)
-    up_down_up = up_down_up.clamp(0, 1)
+    columns = [11.0, 32.0, 53.0]
+    shifts3 = t.randint(0, 64, (n_pairs, 3), device=device, generator=rolls)
+    up_down_up = utils.rolled_clips(digit_sets, columns, t.tensor([-4, 4, -4], device=device).expand(n_pairs, 3), shifts3)
     three_clips = {"up, down, up": up_down_up, "down, up, down": up_down_up.flip(1)}
     three_digits = {"up, down, up": [-4, 4, -4], "down, up, down": [4, -4, 4]}
     three_table, three_errors = score_motion(counter_models, three_clips, three_digits)
@@ -755,6 +756,36 @@ if MAIN:
     boot = np.random.default_rng(0)
     resampled = [gap[boot.integers(0, len(gap), len(gap))].mean() for _ in range(2000)]
     print(f"trained minus shuffled-pair twin, error per triple: {gap.mean():+.2f} pixels (95% interval {np.percentile(resampled, 2.5):+.2f} to {np.percentile(resampled, 97.5):+.2f})")
+
+# %%
+
+def leftmost_velocity(clips):
+    """The vertical velocity (-4.0 or +4.0 pixels) of the leftmost digit in each two-frame clip (n, 2, 1, 64, 64), from the pixels alone. `(n,)`"""
+    first, second = clips[:, 0, 0, :, :16], clips[:, 1, 0, :, :16]  # only the leftmost digit lives in these columns
+    errors = t.stack([((t.roll(first, velocity, dims=1) - second) ** 2).sum((1, 2)) for velocity in (-4, 4)], dim=1)
+    return t.tensor([-4.0, 4.0], device=clips.device)[errors.argmin(1)]
+
+
+if MAIN:
+    tests.test_leftmost_velocity(leftmost_velocity)
+
+# %%
+
+if MAIN:
+    directions = t.Generator(device).manual_seed(6002)
+    velocities3 = t.randint(0, 2, (n_pairs, 3), device=device, generator=directions) * 8 - 4  # each digit up or down on its own
+    mixed_clips = utils.rolled_clips(digit_sets, columns, velocities3, shifts3)
+    test_sets = {"two patterns": (up_down_up, np.tile([-4.0, 4.0, -4.0], (n_pairs, 1))), "all eight": (mixed_clips, velocities3.cpu().numpy().astype(float))}
+    shortcut_rows = {}
+    for label, (clips, truth) in test_sets.items():
+        answers = {name: digit_flows(model, clips, 3) for name, model in counter_models.items()}
+        answers["your shortcut (no network)"] = leftmost_velocity(clips).cpu().numpy()[:, None] * np.array([1.0, -1.0, 1.0])
+        position = np.arange(3)
+        answers["one shift and one slope, handed the truth"] = np.polyval(np.polyfit(position, truth.T, 1), position[:, None]).T
+        for name, answer in answers.items():
+            shortcut_rows.setdefault(name, {})[f"{label}: every direction right"] = (np.sign(answer.round(6)) == np.sign(truth)).all(1).mean()
+            shortcut_rows[name][f"{label}: error"] = np.abs(answer - truth).mean()
+    display(pd.DataFrame(shortcut_rows).T.round(2))
 
 # %%
 
