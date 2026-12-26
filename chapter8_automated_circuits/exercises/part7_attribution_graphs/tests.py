@@ -126,7 +126,8 @@ def test_node_influence(node_influence: Callable, Graph) -> None:
     chain = Graph(t.zeros(1, 1, dtype=t.long), ["x"], t.arange(n), t.zeros(n, dtype=t.long), t.arange(n), t.ones(n), A, n, 1, 1.0)
     t.testing.assert_close(
         node_influence(chain), t.cat([t.ones(n), t.zeros(n), t.ones(1)]), atol=1e-5, rtol=0,
-        msg="On a chain through six layers all the credit passes through every feature: follow it to the end, not one or two steps.",
+        msg="On a chain through 6 layers, all the credit passes through every feature on its way to the embedding. "
+        "Does your series have enough terms? It needs m plus one per layer, so 7 here and 13 for GPT-2 Small.",
     )
     print("All tests in `test_node_influence` passed!")
 
