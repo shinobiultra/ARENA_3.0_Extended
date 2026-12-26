@@ -306,6 +306,15 @@ def test_scrubbed_logits():
         exec("from __future__ import annotations\n" + source, namespace)
         return namespace["scrubbed_logits"]
 
+    def first_version(model, tokens, claim, generator):  # what the notebook has when this test runs, before 4️⃣
+        assert claim.offsets is None
+        return solutions.sender_restricted_input(model, tokens, claim.senders, generator)
+
+    source = inspect.getsource(inspect.unwrap(right))
+    in_part_3 = {**vars(solutions), "claimed_input": first_version}
+    exec("from __future__ import annotations\n" + source, in_part_3)
+    tests.test_scrubbed_logits(in_part_3["scrubbed_logits"], Claim)
+
     wrong = [
         with_claimed_input(lambda m, x, claim, g: solutions.sender_restricted_input(m, x, claim.senders, g)),  # position claims do nothing
         lambda m, x, h, g: right(m, x, {}, g),

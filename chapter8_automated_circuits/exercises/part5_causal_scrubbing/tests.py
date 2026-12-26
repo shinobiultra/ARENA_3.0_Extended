@@ -292,7 +292,8 @@ def test_scrubbed_logits(scrubbed_logits: Callable, claim_cls):
 
     def spy(*args, **kwargs):
         seen.extend((c.senders, c.offsets) for c in [*args, *kwargs.values()] if isinstance(c, claim_cls))
-        return original(*args, **kwargs)
+        no_offsets = lambda value: claim_cls(value.senders) if isinstance(value, claim_cls) else value  # the version of 3️⃣ refuses offsets
+        return original(*map(no_offsets, args), **{name: no_offsets(value) for name, value in kwargs.items()})
 
     namespace["claimed_input"] = spy
     try:
