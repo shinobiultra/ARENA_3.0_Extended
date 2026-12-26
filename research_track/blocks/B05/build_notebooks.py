@@ -6,7 +6,7 @@ the part below it interprets the result.
 
 import argparse
 import re
-from inspect import getsource, signature
+from inspect import getsource
 from pathlib import Path
 from textwrap import dedent
 
@@ -67,6 +67,7 @@ BROKEN = {
         "gpt2.patch_or_edit(edit=broken_rank_one_edit)",
     ),
 }
+SOLUTION = "<details><summary>Solution</summary>\n\n```python\n{}\n```\n\n</details>"
 SETUP = """
 import sys
 from collections.abc import Callable, Sequence
@@ -122,10 +123,8 @@ def sections() -> dict[str, str]:
 
 def stub(function) -> str:
     text = " ".join((function.__doc__ or "").split("\n\n")[0].split())
-    return (
-        f'def {function.__name__}{signature(function)}:\n    """{text}"""\n'
-        "    raise NotImplementedError()"
-    ).replace("'", "")
+    header = getsource(function).split('"""')[0].rstrip()
+    return f'{header}\n    """{text}"""\n    raise NotImplementedError()'
 
 
 def notebook(solved: bool) -> nbf.NotebookNode:
@@ -143,6 +142,8 @@ def notebook(solved: bool) -> nbf.NotebookNode:
         name = function.__name__
         add("markdown", f"{week}-task", before)
         add("code", f"{week}-attempt", getsource(function) if solved else stub(function))
+        if not solved:
+            add("markdown", f"{week}-solution", SOLUTION.format(getsource(function).strip()))
         add("code", f"{week}-run", f'exercise_checks.check_{name}({name})\nshow("{week}", {run})')
         debrief, mistake = after.split("**Break it.**")
         source, broken_run = BROKEN[week]

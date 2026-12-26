@@ -1,7 +1,6 @@
 """Print the numbers behind each figure, including every number that the guide discusses."""
 
 import itertools
-import math
 import statistics
 
 from . import gpt2_circuits as gpt2
@@ -31,8 +30,9 @@ def w21(data: dict) -> str:
         lines += [
             f"{example['prompt']} ...",
             (
-                f"    was {example['answer before the damage']}, now{example['next word']}, "
-                f"with the full patch{example['next word after the full patch']}"
+                f"    answer before the damage: {example['answer before the damage']}. "
+                f"GPT-2 now says:{example['next word']}. "
+                f"With the full patch:{example['next word after the full patch']}"
             ),
         ]
     rows = [
@@ -44,6 +44,12 @@ def w21(data: dict) -> str:
             *lines,
             "",
             f"The damage costs {data['clean'] - data['damaged']:.2f} logits.",
+            f"The right name is the most likely next word, of {data['prompts']} prompts:",
+            *(
+                f"    {when}: {sum(counts.values())} "
+                f"({', '.join(f'{count} where the {name}' for name, count in counts.items())})"
+                for when, counts in data["right name is the most likely word"].items()
+            ),
             table(["donor", "shift", "wrong to right"], rows),
             (
                 f"{others['sets']} sets of other heads: {signed(others['mean shift'])} on average, "
@@ -57,28 +63,39 @@ def w22(data: dict) -> str:
     circuits = {tuple(row["kept"]): row for row in data["circuits"]}
     pairs = itertools.combinations(map(set, circuits), 2)
     overlap = [2 * len(a & b) / (len(a) + len(b)) for a, b in pairs]
-    kept = [100 * row["transfer"] for row in data["circuits"]]
     lines = [
         (
             f"{len(data['circuits'])} orders, {len(circuits)} different circuits, "
             f"{min(map(len, circuits))} to {max(map(len, circuits))} heads each"
         ),
-        f"margin kept on the new sentence: {min(kept):.0f}% to {max(kept):.0f}%",
+        "Margin that the circuits keep on the prompts used for pruning, then with fresh names:",
+        *(
+            f"    {label}: {100 * min(kept):.0f}% to {100 * max(kept):.0f}%, "
+            f"{sum(score < 0.8 for score in kept)} of {len(kept)} circuits below 80%"
+            for name, label in (
+                ("fit", "the prompts used for pruning"),
+                ("fresh", "the paper's sentence"),
+                ("transfer", "the new sentence"),
+                ("third template", "the third sentence"),
+            )
+            for kept in [[row[name] for row in circuits.values()]]
+        ),
     ]
     if len(circuits) > 3:
         scores = {
             name: [row[name] for row in circuits.values()]
-            for name in ("fresh", "transfer", "transfer again")
+            for name in ("fit", "fresh", "transfer", "transfer again")
         }
         lines.append(f"average F1 between two circuits: {statistics.mean(overlap):.2f}")
-        for name, label in (("fresh", "paper's sentence"), ("transfer again", "other names")):
-            r = statistics.correlation(scores[name], scores["transfer"])
-            reach = 1.96 / math.sqrt(len(circuits) - 3)
-            low, high = (math.tanh(math.atanh(r) + side * reach) for side in (-1, 1))
-            lines.append(
-                f"correlation of the new sentence's scores with {label}: {signed(r)} "
-                f"[{signed(low)}, {signed(high)}]"
-            )
+        lines.append("Correlation between the scores of the circuits:")
+        for name, other, label in (
+            ("fresh", "transfer", "new sentence with the paper's sentence"),
+            ("fit", "transfer", "new sentence with the scores used for pruning"),
+            ("transfer again", "transfer", "new sentence with other names"),
+            ("fit", "fresh", "scores used for pruning with fresh names, paper's sentence"),
+        ):
+            r = statistics.correlation(scores[name], scores[other])
+            lines.append(f"    {label}: {signed(r)}")
     names = ("fresh", "transfer", "third template", "transfer again")
     frozen = data["frozen averages"]["worth"]
     rows = [
@@ -104,7 +121,7 @@ def w23(data: dict) -> str:
             for name, edit in row["edits"].items()
         ]
         parts.append(
-            f"{title}\n{table(['patch', 'shift', 'flipped'], rows)}\n"
+            f"{title}, margin before any patch {row['clean']:.2f}\n{table(['patch', 'shift', 'right to wrong'], rows)}\n"
             "the silent half tells the repeated slot: "
             f"{row['silent part tells the repeated slot (%)']:.0f}%\n"
             f"the mixed patch moves the active direction by "
@@ -142,6 +159,11 @@ def w25(data: dict) -> str:
             f"careful {sizes['careful edit']:.2f}"
         ),
     ]
+    shifts = methods["patch"]["same fact, new words"]["margin shift"]
+    lines.append(
+        f"patch, shift on rewordings with the name: {signed(min(shifts), 1)} to "
+        f"{signed(max(shifts), 1)}"
+    )
     for name in ("plain edit", "careful edit"):
         divergence = statistics.mean(methods[name]["other places in Paris"]["KL (nats)"])
         lines.append(f"{name}, KL on other places in Paris: {divergence:.2f} nats")

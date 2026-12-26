@@ -97,6 +97,20 @@
    "turned right": 89
   }
  },
+ "right name is the most likely word": {
+  "before the damage": {
+   "first name repeats": 19,
+   "second name repeats": 43
+  },
+  "damaged": {
+   "first name repeats": 0,
+   "second name repeats": 0
+  },
+  "with the full patch": {
+   "first name repeats": 17,
+   "second name repeats": 33
+  }
+ },
  "other heads": {
   "sets": 40,
   "mean shift": 0.087,

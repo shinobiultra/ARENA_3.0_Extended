@@ -269,11 +269,10 @@ class Batch:
     def edited(self, edits: Edits) -> Tensor:
         return self.margin(finish(self.prefix, edits).resid)
 
-    def next_word(self, index: int, edits: Edits | None = None) -> str:
-        """GPT-2's most likely next word for one of the prompts."""
-        tokenizer, model = load()
-        state = model.transformer.ln_f(finish(self.prefix, edits).resid[index])
-        return tokenizer.decode(int(model.lm_head(state).argmax()))
+    def next_words(self, edits: Edits | None = None) -> Tensor:
+        """The token that GPT-2 finds most likely after each prompt."""
+        _, model = load()
+        return model.lm_head(model.transformer.ln_f(finish(self.prefix, edits).resid)).argmax(-1)
 
 
 def interval(values: Tensor, draws: int = 2000) -> tuple[float, float]:
@@ -386,13 +385,22 @@ def rescue(
         after = -damaged.edited(head_edits(undamaged.trace, chosen, patch))
         controls.append((after - before).mean().item())
     repaired = head_edits(undamaged.trace, heads, patch)
+    tokenizer, _ = load()
+    words = {
+        "before the damage": undamaged.next_words(),
+        "damaged": damaged.next_words(),
+        "with the full patch": damaged.next_words(repaired),
+    }
+    slot = torch.tensor([item.slot for item in clean])
     return {
         "examples": [
             {
                 "prompt": damaged.items[i].text(template),
                 "answer before the damage": undamaged.items[i].answer,
-                "next word": damaged.next_word(i),
-                "next word after the full patch": damaged.next_word(i, repaired),
+                "next word": tokenizer.decode(int(words["damaged"][i])),
+                "next word after the full patch": tokenizer.decode(
+                    int(words["with the full patch"][i])
+                ),
             }
             for i in range(3)
         ],
@@ -401,6 +409,14 @@ def rescue(
         "wrong before the patch": int((before < 0).sum()),
         "clean": undamaged.clean.mean().item(),
         "donors": rows,
+        # Split by the name that the undamaged prompt repeats.
+        "right name is the most likely word": {
+            when: {
+                name: int((tokens == undamaged.answer)[slot == i].sum())
+                for i, name in enumerate(("first name repeats", "second name repeats"))
+            }
+            for when, tokens in words.items()
+        },
         "other heads": {
             "sets": len(controls),
             "mean shift": sum(controls) / len(controls),

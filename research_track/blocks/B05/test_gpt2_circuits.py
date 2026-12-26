@@ -31,7 +31,7 @@ def test_check_accepts_the_solution_and_rejects_the_mistake(week):
     check = getattr(exercise_checks, f"check_{name}")
     check(build_notebooks.WEEKS[week][0])
     namespace = {"torch": torch}
-    exec(dedent(build_notebooks.BROKEN[week][0]), namespace)
+    exec(dedent(build_notebooks.BROKEN[week][0]), namespace)  # noqa: S102
     with pytest.raises(AssertionError):
         check(namespace[f"broken_{name}"])
 
@@ -67,6 +67,13 @@ def test_checks_reject_mistakes_that_look_right():
             kept = list(smaller) if score(smaller) >= threshold * score(tuple(kept)) else kept
         return tuple(kept)
 
+    def loop_over_a_shrinking_list(order, score, threshold):
+        kept = list(order)
+        for head in kept:
+            if score(tuple(other for other in kept if other != head)) >= threshold:
+                kept.remove(head)
+        return tuple(sorted(kept))
+
     def strictly_above(order, score, threshold):
         kept = sorted(order)
         for head in order:
@@ -78,21 +85,79 @@ def test_checks_reject_mistakes_that_look_right():
         exercise_checks.check_greedy_prune(against_the_current_circuit)
     with pytest.raises(AssertionError, match="equal to the threshold"):
         exercise_checks.check_greedy_prune(strictly_above)
+
+    def share_of_the_first_score(order, score, threshold):
+        return gpt2.greedy_prune(order, score, threshold * score(tuple(order)))
+
+    with pytest.raises(AssertionError, match="share of the first score"):
+        exercise_checks.check_greedy_prune(share_of_the_first_score)
+    with pytest.raises(AssertionError, match="one pass"):
+        exercise_checks.check_greedy_prune(gpt2.prune_until_stable)
+    with pytest.raises(AssertionError, match="shrinks"):
+        exercise_checks.check_greedy_prune(loop_over_a_shrinking_list)
     with pytest.raises(AssertionError, match="then by head"):
         exercise_checks.check_greedy_prune(sorted_by_layer)
-    with pytest.raises(AssertionError, match="smaller change"):
+    with pytest.raises(AssertionError, match="disturbs ordinary keys less"):
         exercise_checks.check_rank_one_edit(diagonal_only)
+
+    def slope(margin, changes, reduce=torch.sum):
+        start = torch.zeros_like(changes[0], requires_grad=True)
+        return torch.autograd.grad(reduce(margin(start)), start)[0]
+
+    for wrong, message in (
+        (lambda margin, changes: changes * slope(margin, changes), "one number per edge"),
+        (lambda margin, changes: gpt2.edge_forecast(margin, changes).T, "one number per edge"),
+        (lambda m, c: (c * slope(m, c, torch.mean)).sum(-1), "not the mean"),
+    ):
+        with pytest.raises(AssertionError, match=message):
+            exercise_checks.check_edge_forecast(wrong)
+
+    def written_out(margin, changes):
+        start = torch.zeros(changes.shape[1], 768, requires_grad=True)
+        return changes @ torch.autograd.grad(margin(start).sum(), start)[0].T
+
+    def full_width(margin, changes):
+        start = torch.zeros(changes.shape[1], 768, requires_grad=True)
+        return (changes * torch.autograd.grad(margin(start).sum(), start)[0]).sum(-1)
+
+    exercise_checks.check_edge_forecast(full_width)
+    with pytest.raises(AssertionError, match="one number per edge"):
+        exercise_checks.check_edge_forecast(written_out)  # crosses prompts with each other
+    with pytest.raises(AssertionError, match="Use the heads"):
+        exercise_checks.check_patch_heads(
+            lambda output, donor, _: gpt2.patch_heads(output, donor, [6, 10])
+        )
+
+    def without_projection(difference, gradient, output_matrix):
+        silent = difference - output_matrix @ (output_matrix.T @ difference)
+        return {"silent": silent, "active": gradient, "mixed": silent + gradient}
+
+    with pytest.raises(AssertionError, match="writes something"):
+        exercise_checks.check_mixed_direction(without_projection)
     exercise_checks.check_greedy_prune(lambda *args: list(gpt2.greedy_prune(*args)))
 
 
 def test_learner_cells_stop_until_they_are_solved():
     cells = {cell.id: cell.source for cell in build_notebooks.notebook(solved=False).cells}
     namespace = {}
-    exec(cells["setup"], namespace)
+    exec(cells["setup"], namespace)  # noqa: S102
     for week in build_notebooks.WEEKS:
-        exec(cells[f"{week}-attempt"], namespace)
+        exec(cells[f"{week}-attempt"], namespace)  # noqa: S102
         with pytest.raises(NotImplementedError):
-            exec(cells[f"{week}-run"], namespace)
+            exec(cells[f"{week}-run"], namespace)  # noqa: S102
+
+
+@pytest.mark.parametrize("week", build_notebooks.WEEKS)
+def test_the_solution_is_folded_under_the_exercise(week):
+    cells = build_notebooks.notebook(solved=False).cells
+    ids = [cell.id for cell in cells]
+    folded = cells[ids.index(f"{week}-attempt") + 1]
+    assert folded.id == f"{week}-solution" and folded.cell_type == "markdown"
+    assert folded.source.startswith("<details><summary>Solution</summary>")
+    code = folded.source.split("```python\n")[1].split("\n```")[0]
+    solved = {cell.id: cell.source for cell in build_notebooks.notebook(solved=True).cells}
+    assert code == solved[f"{week}-attempt"].strip()
+    assert f"{week}-solution" not in solved
 
 
 @pytest.mark.parametrize("solved", [False, True])
@@ -132,25 +197,37 @@ def test_guide_quotes_the_saved_results():
     wrong = rescue["wrong before the patch"]
     quotes("W21", f"Of the {wrong} prompts that favored the wrong name, it turns {turned} around")
     assert rescue["donors"]["itself"]["turned right"] == 0
+    top = rescue["right name is the most likely word"]
+    before, damaged, after = (sum(counts.values()) for counts in top.values())
+    assert damaged == 0  # "none of the damaged ones"
+    quotes("W21", f"{before} of the {rescue['prompts']} undamaged", f"on {after} after the full")
+    second = [top[k]["second name repeats"] for k in ("before the damage", "with the full patch")]
+    quotes("W21", f"{second[0]} of the {before} and {second[1]} of the {after}")
 
     pruning = data["W22"]
     circuits = {frozenset(row["kept"]) for row in pruning["circuits"]}
     overlap = [2 * len(a & b) / (len(a) + len(b)) for a, b in itertools.combinations(circuits, 2)]
-    transfer = sorted(100 * row["transfer"] for row in pruning["circuits"])
-    quotes("W22", f"{len(circuits)} different circuits", f"F1 is {statistics.mean(overlap):.2f}")
-    quotes("W22", f"from {transfer[0]:.0f}% to {transfer[-1]:.0f}%")
+    quotes("W22", f"{len(circuits)} different circuits", f"an F1 of {statistics.mean(overlap):.2f}")
+    one_each = {tuple(row["kept"]): row for row in pruning["circuits"]}.values()
+    for name in ("fresh", "transfer", "third template"):
+        kept = sorted(100 * row[name] for row in one_each)
+        quotes("W22", f"from {kept[0]:.0f}% to {kept[-1]:.0f}%")
+    assert sum(row["transfer"] < 0.8 for row in one_each) == 4  # "Four of the 19"
+    quotes("W22", f"{sum(row['third template'] < 0.8 for row in one_each)} of the 19 miss it")
     for head in ("9.9", "8.10", "8.6", "7.9", "7.3"):
         worth = [signed(100 * value, 0) for value in pruning["worth"][head].values()]
         quotes("W22", f"| {head} | {' | '.join(worth)} |")
     quotes("W22", f"costs {-100 * pruning['worth']['10.7']['fresh']:.0f} points")
-    one_each = {tuple(row["kept"]): row for row in pruning["circuits"]}.values()
-    scores = {
-        name: [row[name] for row in one_each] for name in ("fresh", "transfer", "transfer again")
-    }
-    for name, words in (("fresh", "correlate at {}"), ("transfer again", "correlation is {}")):
-        agreement = statistics.correlation(scores[name], scores["transfer"])
+    names = ("fit", "fresh", "transfer", "transfer again")
+    scores = {name: [row[name] for row in one_each] for name in names}
+    for name, other, words in (
+        ("fresh", "transfer", "correlate at {}"),
+        ("fit", "transfer", "no better, at {}"),
+        ("transfer again", "transfer", "correlation is {}"),
+        ("fit", "fresh", "correlate at only {}"),
+    ):
+        agreement = statistics.correlation(scores[name], scores[other])
         quotes("W22", words.format(f"{agreement:.2f}".replace("-", "−")))
-    quotes("W22", "from −0.48 to +0.43")  # the summary prints this interval
     frozen = pruning["frozen averages"]["worth"]
     kept = [signed(100 * frozen[head]["transfer"], 0) for head in ("7.3", "8.6")]
     quotes("W22", f"7.3 is worth {kept[0]} and 8.6 only {kept[1]}")
@@ -158,6 +235,7 @@ def test_guide_quotes_the_saved_results():
     paper, new = data["W23"]["paper"], data["W23"]["new"]
     quotes("W23", *(signed(paper["edits"][k]["shift"]) for k in ("whole layer", "active", "mixed")))
     quotes("W23", signed(new["edits"]["mixed"]["shift"]))
+    quotes("W23", *(f"out of {result['clean']:.2f}" for result in (paper, new)))
     for result in (paper, new):
         flipped, right = (
             result["edits"]["mixed"]["answers flipped"],
@@ -170,6 +248,9 @@ def test_guide_quotes_the_saved_results():
     joint = [edge["the four together"] for edge in edges]
     for name in ("forecast", "original model"):
         quotes("W24", "{}, {} and {}".format(*(signed(edge[name]) for edge in joint)))
+    quotes("W24", "from {} to {}".format(*(signed(edge["original model"]) for edge in joint[:2])))
+    assert joint[1]["forecast"] < joint[2]["forecast"]  # "swaps the order of the other two"
+    assert joint[1]["original model"] > joint[2]["original model"]
     quotes("W24", *(signed(edge["8.6"]["original model"]) for edge in edges))
     quotes("W24", signed(edges[1]["8.3"]["original model"]))
     repeats = data["W24"]["8.3 against 8.6 on new names"]
@@ -193,6 +274,8 @@ def test_guide_quotes_the_saved_results():
     sizes, methods = editing["weight change"], editing["methods"]
     quotes("W25", f"norm {sizes['careful edit']:.2f} against {sizes['plain edit']:.2f}")
     ridges = list(editing["careful edit with another ridge"].values())
+    reworded = methods["patch"]["same fact, new words"]["margin shift"]
+    quotes("W25", f"{signed(min(reworded), 1)} to {signed(max(reworded), 1)}")
     quotes("W25", *(f"{row['weight change']:.2f}" for row in ridges))
     for name, words in (("plain edit", "by {} nats"), ("careful edit", "careful one by {}")):
         divergence = statistics.mean(methods[name]["other places in Paris"]["KL (nats)"])
