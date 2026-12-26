@@ -575,7 +575,9 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_NO_A</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">preference for B over C   after X A  after Y A  tie-break   95% interval
+both earlier A's              +6.05      -5.03      +5.54   [+5.15, +5.96]
+no earlier A                  +0.59      -0.09      +0.34   [+0.21, +0.47]</pre>
 
 </details>
 
@@ -2122,7 +2124,16 @@ A claim about positions leaves `senders` alone. Build the hypotheses the same wa
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_REFINED</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">All tests in `test_refined_results` passed!
+k=[0,1]          loss recovered 0.561 ± 0.004
+k=[1,2]          loss recovered 0.796 ± 0.005
+k=[1,2,3]        loss recovered 0.875 ± 0.006
+q=[0,1]          loss recovered 0.827 ± 0.005
+q=[0,1,2]        loss recovered 0.897 ± 0.007
+refined          loss recovered 0.869 ± 0.008
+refined+         loss recovered 0.919 ± 0.003
+control: k=[5]   loss recovered 0.118 ± 0.003
+control: v=[1]   loss recovered 0.049 ± 0.008</pre>
 
 </details>
 '''
@@ -2275,7 +2286,7 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_FRESH</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">largest change among the 5 scores: +0.011</pre>
 
 </details>
 
@@ -2811,7 +2822,27 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_PLANE</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">keys                  find  choose  95% interval     preference
+the model             0.66   +0.39  [+0.36, +0.41]        +5.54
+embed removed         0.67   +0.39  [+0.37, +0.41]        +5.33
+0.0 removed           0.66   +0.38  [+0.35, +0.41]        +5.45
+0.1 removed           0.65   +0.38  [+0.35, +0.40]        +5.40
+0.2 removed           0.66   +0.38  [+0.35, +0.41]        +5.45
+0.3 removed           0.66   +0.39  [+0.36, +0.41]        +5.52
+0.4 removed           0.46   +0.02  [+0.01, +0.04]        +0.44
+0.5 removed           0.66   +0.38  [+0.36, +0.41]        +5.50
+0.6 removed           0.66   +0.38  [+0.36, +0.41]        +5.51
+0.7 removed           0.03   +0.02  [+0.01, +0.03]        +0.39
+0.8 removed           0.65   +0.38  [+0.35, +0.41]        +5.43
+0.9 removed           0.65   +0.37  [+0.35, +0.40]        +5.36
+0.10 removed          0.64   +0.36  [+0.34, +0.39]        +5.18
+0.11 removed          0.67   +0.39  [+0.36, +0.42]        +5.57
+0.4 swapped           0.66   -0.34  [-0.37, -0.32]        -4.68
+0.4 filler control    0.66   +0.38  [+0.36, +0.41]        +5.53
+
+with 0.4 swapped, the preference is for the wrong token in 99% of the 128 sets
+swap            changes 0.4's message by 0.95 of its norm
+filler control  changes 0.4's message by 0.52 of its norm</pre>
 
 </details>
 
@@ -2824,7 +2855,7 @@ r'''
 what the prompt looks like in that run. Every token in it still points to the same right answer as before. The *only* thing that changed is what one of 24 heads says to the keys, and the model's preference follows that head in 99% of
 the sets. "Volume" has no explanation for that.
 
-The filler control lands next to the model. It's a smaller change than the swap: it moves 0.4's message by 0.53 of its norm, and the swap by 0.96, because the fillers are one place further back, where 0.4 looks less. So the control alone
+The filler control lands next to the model. It's a smaller change than the swap: it moves 0.4's message by 0.52 of its norm, and the swap by 0.95, because the fillers are one place further back, where 0.4 looks less. So the control alone
 doesn't settle it. The *sign* does: a message that was merely different would push the model toward the tie line, as removing it does, and not across.
 
 **What we've shown is what the message carries**: enough about what came before each earlier `A` to turn the choice around. We haven't shown a separate step that breaks ties. A sum explains these dots just as well: a key scores for
@@ -3144,14 +3175,17 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_RULER</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">                               raw loss (nats)                    loss recovered            
+donors                        repeated   unrepeated    repeated   unrepeated  same, old scale
+everything resampled             14.17        12.82       0.000        0.000            0.124
+[1.2] explanation                 8.31         7.97       0.534        0.504            0.566</pre>
 
 </details>
 
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-The raw loss goes *down* with unrepeated donors, from 8.28 to 7.96 nats, and the loss recovered *falls* with it, from 0.54 to 0.51. Both are true at once, because the random loss has dropped too, from 14.17 to 12.81: on the old scale,
+The raw loss goes *down* with unrepeated donors, from 8.31 to 7.97 nats, and the loss recovered *falls* with it, from 0.53 to 0.50. Both are true at once, because the random loss has dropped too, from 14.17 to 12.82: on the old scale,
 in the last column, the same run would have recovered 0.57. So resample from the distribution that the behaviour is defined on, and don't compare loss recovered between papers without checking that the anchors are the same.
 </details>
 '''
@@ -3235,7 +3269,10 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_CURVES</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">the model              position 21:  5.29   positions 22-24:  3.31   last 3 positions:  2.89
+refined                position 21:  6.55   positions 22-24:  4.43   last 3 positions:  4.41
+[1.2] explanation      position 21:  6.57   positions 22-24:  7.83   last 3 positions:  8.46
+everything resampled   position 21: 13.55   positions 22-24: 13.98   last 3 positions: 14.34</pre>
 
 </details>
 
@@ -3245,10 +3282,10 @@ r'''
 <summary>Answer</summary>
 
 At position 21 the query is $r_1$, the first token of the repeat. What came before it is the *end* of the first half, while before its earlier occurrence there was only BOS. No context matches there, so knowing the context can't help.
-The model itself is at its worst (5.29 nats), and the refined hypothesis (6.44) and the [1.2]
-explanation (6.36) aren't far behind. The [1.2] key claim is also as good as true there: the key it needs sits at position 2, with nothing but BOS and $r_1$ before it, so the previous token *is* everything that came before.
+The model itself is at its worst (5.29 nats), and the refined hypothesis (6.55) and the [1.2]
+explanation (6.57) aren't far behind. The [1.2] key claim is also as good as true there: the key it needs sits at position 2, with nothing but BOS and $r_1$ before it, so the previous token *is* everything that came before.
 
-One position later there's context to match, and they part ways. The model's loss drops to 3.31 over positions 22 to 24, and the refined hypothesis's to 4.41. The [1.2] explanation's goes *up*, to 7.88, and it's still at 8.39 at the
+One position later there's context to match, and they part ways. The model's loss drops to 3.31 over positions 22 to 24, and the refined hypothesis's to 4.43. The [1.2] explanation's goes *up*, to 7.83, and it's still at 8.46 at the
 end. A likely reason is that its donors don't just leave the context out. The query's donor says one thing about it and the key's donor another, and that may count against the right match. That's a guess, and
 we can test it. The single score of 0.53 hides all of this.
 </details>
@@ -3309,14 +3346,16 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_CONTEXT</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">independent  position 21:  6.53   positions 22-24:  7.91 ± 0.18
+shared       position 21:  6.53   positions 22-24:  4.97 ± 0.16
+shuffled     position 21:  6.53   positions 22-24:  7.85 ± 0.13</pre>
 
 </details>
 
 <details>
 <summary>Answer</summary>
 
-Sharing brings the loss at positions 22 to 24 down from 7.79 to 4.89 nats, and the shuffled control leaves it where it was (7.80). At position 21 nothing changes, because there's no context to share.
+Sharing brings the loss at positions 22 to 24 down from 7.91 to 4.97 nats, and the shuffled control leaves it about where it was (7.85). At position 21 nothing changes, because there's no context to share.
 
 So a good part of the damage came from the donors contradicting each other. A wrong context that both sides agree on helps the model find the match, almost as if it were the right one. This is worth knowing when you read a low score:
 the [1.2] explanation is wrong to say that the context doesn't matter, and with independent donors it pays for that twice. The right context is gone, and a contradiction has taken its place. The contradiction costs more: the loss at
@@ -3385,7 +3424,7 @@ r'''
 <details>
 <summary>Expected output (for the example hypothesis)</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_HYPOTHESIS</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">my hypothesis: loss recovered 0.816 ± 0.004</pre>
 
 </details>
 '''
@@ -3788,7 +3827,12 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_QUIZ</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Q1: s only via min(s, 9): loss recovered 0.471 ± 0.015 (inputs with s &lt; 9: 46%)
+Q2: everyone but 0.4 swapped into the keys: +4.75 logits, +0.86 of the model's, 95% interval [+0.84, +0.88]
+Q3: 0.4 swapped on both sides: -1.22 logits, -0.22 of the model's, 95% interval [-0.26, -0.18]
+Q4: only the A before B: preference for C -5.55 logits after Y A, -1.10 of 1️⃣'s, 95% interval [-1.42, -0.84]
+Q5: q and k read every sender but 0.4: loss recovered 0.631 ± 0.007
+The written key matches these runs.</pre>
 
 </details>
 
@@ -3830,7 +3874,8 @@ r'''
 <details>
 <summary>Expected output (for the example)</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_TRY</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">distance 2, 0.4 swapped on both sides: +2.45 logits, against +2.77 for the model
+that's +0.88 of it, 95% interval [+0.82, +0.95]</pre>
 
 </details>
 
