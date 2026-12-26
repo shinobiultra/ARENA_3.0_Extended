@@ -47,6 +47,10 @@ def check_strict_hits(fn):
     # One better rival is enough for a miss, also when the truth itself isn't marked as allowed.
     beaten = fn(np.array([[1.0, 2.0, 0.0]]), np.array([0]), np.array([[False, True, True]]))
     assert np.asarray(beaten).tolist() == [False]
+    # A tie is a miss there too, and "almost equal" is no tie.
+    own = np.array([[False, True]])
+    assert not np.asarray(fn(np.array([[1.0, 1.0]]), np.array([0]), own))[0], "a tie is a miss, marked or not"
+    assert np.asarray(fn(np.array([[1.0, 0.999999]]), np.array([0]), own))[0], "a small lead is still a lead"
     # Without a rival nobody beats the truth.
     assert np.asarray(fn(np.array([[1.0, 2.0]]), np.array([0]), np.array([[True, False]]))).tolist() == [True]
 
@@ -82,6 +86,20 @@ def test_strict_hits():
         top = np.where(allowed, scores, -np.inf)
         return (top >= top[np.arange(len(scores)), truth][:, None]).sum(1) == 1
 
+    def tie_if_unmarked(scores, truth, allowed):
+        own = scores[np.arange(len(scores)), truth]
+        best = np.where(allowed, scores, -np.inf).max(1)
+        return (own >= best) & ((np.where(allowed, scores, -np.inf) == own[:, None]).sum(1) <= 1)
+
+    def almost_equal_is_a_tie(scores, truth, allowed):
+        rows = np.arange(len(scores))
+        rivals = np.where(allowed, scores, -np.inf)
+        rivals[rows, truth] = -np.inf
+        best = rivals.max(1)
+        return (scores[rows, truth] > best) & ~np.isclose(scores[rows, truth], best)
+
+    rejects(check_strict_hits, tie_if_unmarked)
+    rejects(check_strict_hits, almost_equal_is_a_tie)
     rejects(check_strict_hits, argmax_from_the_left)
     rejects(check_strict_hits, edits_allowed)
 
@@ -93,6 +111,14 @@ def check_move_mask(fn):
     moved = fn(mask, mask, step=8)
     # Up or down by 8 are the nearest free positions. Sideways it takes 16.
     assert moved is not None and any((moved == np.roll(mask, d, axis=0)).all() for d in (-8, 8))
+
+    # The only opening has the mask's own shape and lies down and to the left.
+    ell = np.zeros((48, 48), dtype=bool)
+    ell[8:24, 32:36] = ell[20:24, 24:36] = True
+    opening = np.roll(ell, (16, -16), axis=(0, 1))
+    moved = fn(ell, ~opening, step=8)
+    assert moved is not None, "there was room: down and to the left at once, for the shape but not for its bounding box"
+    assert (moved == opening).all()
 
     left_half = np.zeros((16, 16), dtype=bool)
     left_half[:, :8] = True
@@ -166,7 +192,31 @@ def test_move_mask():
                 return moved
         return None
 
+    def on_the_grid(mask, avoid, step, shape, signs):
+        ys, xs = np.nonzero(shape)
+        height, width = mask.shape
+        tall, broad = height // step * step, width // step * step
+        shifts = [(y, x) for y in range(-tall, tall + 1, step) for x in range(-broad, broad + 1, step) if signs(y, x)]
+        for y, x in sorted(shifts, key=lambda s: s[0] ** 2 + s[1] ** 2):
+            inside = (ys + y >= 0).all() and (ys + y < height).all() and (xs + x >= 0).all() and (xs + x < width).all()
+            if inside and not avoid[ys + y, xs + x].any():
+                return np.roll(mask, (y, x), axis=(0, 1))
+        return None
+
+    def bounding_box(mask, avoid, step=8):  # wants room for the whole rectangle
+        box = np.zeros_like(mask)
+        rows, cols = np.nonzero(mask.any(1))[0], np.nonzero(mask.any(0))[0]
+        box[rows[0] : rows[-1] + 1, cols[0] : cols[-1] + 1] = True
+        return on_the_grid(mask, avoid, step, box, lambda y, x: True)
+
+    def same_sign(mask, avoid, step=8):  # never down and to the left at once
+        return on_the_grid(mask, avoid, step, mask, lambda y, x: y * x >= 0)
+
+    check_move_mask(lambda mask, avoid, step=8: on_the_grid(mask, avoid, step, mask, lambda y, x: True))
+    rejects(check_move_mask, bounding_box)
+    rejects(check_move_mask, same_sign)
     rejects(check_move_mask, wrap_around)
+
     def wrap_to_the_nearest(mask, avoid, step=8):
         height, width = mask.shape
         shifts = [(y, x) for y in range(-height + step, height, step) for x in range(-width + step, width, step)]
@@ -190,6 +240,10 @@ def check_two_by_two(fn):
     np.testing.assert_allclose(out["outline"], [0, 1, 0.5, 0, -0.5, 0.5])
     np.testing.assert_allclose(out["context"], [1, 0, 0.5, 0, -0.5, -0.5])
     np.testing.assert_allclose(out["interaction"], [0, 0, 1, 0, 1, -1])
+    # The keys say which cell is which, not their order. Here the outline helps with context and hurts without: 1 - (-1).
+    one, none = np.array([True]), np.array([False])
+    out = fn({(True, False): none, (True, True): one, (False, False): one, (False, True): none})
+    assert (float(out["outline"][0]), float(out["context"][0]), float(out["interaction"][0])) == (0, 0, 2)
 
 
 def test_two_by_two():
@@ -203,6 +257,15 @@ def test_two_by_two():
     def forgets_the_bare_box(hits):
         return fn({**hits, (False, False): np.zeros(6, dtype=bool)})
 
+    def adds_bools(hits):  # True + True is True, so an interaction of 2 becomes 1
+        with_both = hits[True, True] | hits[False, False]
+        return {**fn(hits), "interaction": with_both * 1.0 - (hits[True, False] | hits[False, True])}
+
+    def trusts_the_order(hits):
+        return fn(dict(zip([(True, True), (False, True), (True, False), (False, False)], hits.values(), strict=True)))
+
+    rejects(check_two_by_two, adds_bools)
+    rejects(check_two_by_two, trusts_the_order)
     rejects(check_two_by_two, lambda hits: {**fn(hits), "interaction": np.abs(fn(hits)["interaction"])})
     rejects(check_two_by_two, only_in_context)
     rejects(check_two_by_two, forgets_the_bare_box)

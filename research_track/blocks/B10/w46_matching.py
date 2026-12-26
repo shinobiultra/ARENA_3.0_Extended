@@ -307,7 +307,9 @@ def main(argv: list[str] | None = None) -> dict:
         cells = {name: batch for name, batch in pictures(wider, elsewhere).items() if name in CELLS.values()}
         hits = score(wider, {"photo": edits["photo"], **cells}, matcher, names)
         sweep[pixels] = two_by_two({key: hits[name]["row"] for key, name in CELLS.items()})
-        line = "   ".join(f"{name} {percent(sweep[pixels][name])}" for name in ("outline", "context"))
+        # On white there is no context that a wider hole could change.
+        sweep[pixels]["outline, on white"] = sweep[pixels]["outline"] - sweep[pixels]["interaction"] / 2
+        line = "   ".join(f"{name} {percent(sweep[pixels][name])}" for name in ("outline", "outline, on white", "context"))
         kept = 100 * hits["object-shaped hole"]["row"].mean()
         print(f"  +{pixels:2d} pixels   object-shaped hole {kept:.0f}% right   {line}")
 
