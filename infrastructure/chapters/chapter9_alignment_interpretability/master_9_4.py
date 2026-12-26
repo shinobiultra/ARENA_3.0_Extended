@@ -1505,14 +1505,14 @@ print it, ask what that number *can* be.
 In the sycophantic run the real alarm rings at step 2, the first checkpoint after training starts, and 95 of the 200 shuffled alarms ring at step 2 as well.
 
 1. Imagine a perfect alarm, whose direction points exactly along the change that the fine-tune makes. What share does it get? What is the lowest share that any alarm could get in this run?
-2. So if the real alarm's share comes out as 0.48, does that show that it's no better than a shuffled one?
+2. Suppose the real alarm gets exactly that lowest share. Does that show that it's no better than a shuffled one?
 3. What would you compare in place of the first ring, so that a good direction *could* do better than a meaningless one?
 
 <details>
 <summary>Answer</summary>
 
 1. The perfect alarm rings at step 2, and so do 95 shuffled ones: $(1 + 95) / 201 = 0.48$. Nothing can ring before the first checkpoint, so that's also the lowest share there is.
-2. No. 0.48 is the *best possible* score. A useless direction can get it, and so can a perfect one. This is a test that the real alarm couldn't have passed, whatever we had built, and a test
+2. No. That 0.48 is the *best possible* score. A useless direction can get it, and so can a perfect one. This is a test that the real alarm couldn't have passed, whatever we had built, and a test
    that can't come out the other way tells you nothing about the thing you tested. (It does tell you something about the *ring*: half of all meaningless alarms ring at step 2, so a ring at
    step 2 is no evidence.)
 3. Something that still differs between alarms at step 2. How *loud* they are, or how *far* the claims have moved, or whether the alarm stays silent in a run where it should.
