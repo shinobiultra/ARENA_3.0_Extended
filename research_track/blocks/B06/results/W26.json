@@ -1,0 +1,2037 @@
+{
+ "read after block": 4,
+ "patched before block": 1,
+ "questions": {
+  "capital": {
+   "donors": 42,
+   "Patchscope": {
+    "rate": 0.786,
+    "interval": [
+     0.641,
+     0.883
+    ]
+   },
+   "sum": {
+    "rate": 0.857,
+    "interval": [
+     0.722,
+     0.933
+    ]
+   },
+   "receiver alone": {
+    "rate": 0.024,
+    "interval": [
+     0.004,
+     0.123
+    ]
+   },
+   "donor alone": {
+    "rate": 0.0,
+    "interval": [
+     0.0,
+     0.084
+    ]
+   },
+   "donor minus the others": {
+    "rate": 0.071,
+    "interval": [
+     0.025,
+     0.19
+    ]
+   },
+   "sum with another donor's list": {
+    "rate": 0.0,
+    "interval": [
+     0.0,
+     0.084
+    ]
+   },
+   "sum, donor read before any block": {
+    "rate": 0.81,
+    "interval": [
+     0.667,
+     0.9
+    ]
+   },
+   "sum, donor read after its best depth": {
+    "rate": 0.929,
+    "interval": [
+     0.81,
+     0.975
+    ]
+   },
+   "sum minus Patchscope": {
+    "mean": 0.071,
+    "interval": [
+     -0.071,
+     0.214
+    ]
+   },
+   "same word from both": 0.762,
+   "repeats the donor if allowed": {
+    "Patchscope": {
+     "rate": 0.0,
+     "interval": [
+      0.0,
+      0.084
+     ]
+    },
+    "sum": {
+     "rate": 0.071,
+     "interval": [
+      0.025,
+      0.19
+     ]
+    }
+   },
+   "donor list, only the answers compete": {
+    "rate": 0.857,
+    "interval": [
+     0.722,
+     0.933
+    ]
+   },
+   "words (Patchscope, sum)": {
+    "Germany": [
+     "Berlin",
+     "Munich"
+    ],
+    "Spain": [
+     "Madrid",
+     "Madrid"
+    ],
+    "Russia": [
+     "Moscow",
+     "Moscow"
+    ],
+    "China": [
+     "Shanghai",
+     "Beijing"
+    ],
+    "England": [
+     "London",
+     "London"
+    ],
+    "Egypt": [
+     "Cairo",
+     "Cairo"
+    ],
+    "Greece": [
+     "Athens",
+     "Athens"
+    ],
+    "Canada": [
+     "Toronto",
+     "Toronto"
+    ],
+    "Australia": [
+     "Sydney",
+     "Ant"
+    ],
+    "Ireland": [
+     "Dublin",
+     "Dublin"
+    ],
+    "Austria": [
+     "Vienna",
+     "Vienna"
+    ],
+    "Poland": [
+     "Warsaw",
+     "Warsaw"
+    ],
+    "Sweden": [
+     "Stockholm",
+     "Stockholm"
+    ],
+    "Norway": [
+     "Oslo",
+     "Oslo"
+    ],
+    "Turkey": [
+     "Istanbul",
+     "Ankara"
+    ],
+    "Thailand": [
+     "Bangkok",
+     "Bangkok"
+    ],
+    "Portugal": [
+     "Lisbon",
+     "Lisbon"
+    ],
+    "Cuba": [
+     "Havana",
+     "Havana"
+    ],
+    "Peru": [
+     "Lima",
+     "Lima"
+    ],
+    "Iran": [
+     "Tehran",
+     "Tehran"
+    ],
+    "Iraq": [
+     "Baghdad",
+     "Baghdad"
+    ],
+    "Syria": [
+     "Aleppo",
+     "Damascus"
+    ],
+    "Hungary": [
+     "Budapest",
+     "Budapest"
+    ],
+    "Denmark": [
+     "Copenhagen",
+     "Copenhagen"
+    ],
+    "Finland": [
+     "Helsinki",
+     "Helsinki"
+    ],
+    "Belgium": [
+     "Brussels",
+     "Brussels"
+    ],
+    "Netherlands": [
+     "Rot",
+     "Amsterdam"
+    ],
+    "Korea": [
+     "Seoul",
+     "Seoul"
+    ],
+    "Ukraine": [
+     "Kiev",
+     "Kiev"
+    ],
+    "Chile": [
+     "Santiago",
+     "Santiago"
+    ],
+    "Israel": [
+     "Jerusalem",
+     "Aviv"
+    ],
+    "Pakistan": [
+     "Karachi",
+     "Islamabad"
+    ],
+    "Scotland": [
+     "Edinburgh",
+     "Edinburgh"
+    ],
+    "Wales": [
+     "Cardiff",
+     "Cardiff"
+    ],
+    "Switzerland": [
+     "Zurich",
+     "Zurich"
+    ],
+    "Afghanistan": [
+     "Kabul",
+     "Kabul"
+    ],
+    "Lebanon": [
+     "Beirut",
+     "Beirut"
+    ],
+    "Philippines": [
+     "Manila",
+     "Manila"
+    ],
+    "Indonesia": [
+     "Jakarta",
+     "Jakarta"
+    ],
+    "Libya": [
+     "Benghazi",
+     "Tripoli"
+    ],
+    "Tunisia": [
+     "Tunis",
+     "Athens"
+    ],
+    "Jamaica": [
+     "Kingston",
+     "Kingston"
+    ]
+   },
+   "donor read before any block, only the answers compete": {
+    "rate": 0.976,
+    "interval": [
+     0.877,
+     0.996
+    ]
+   }
+  },
+  "language": {
+   "donors": 28,
+   "Patchscope": {
+    "rate": 0.857,
+    "interval": [
+     0.685,
+     0.943
+    ]
+   },
+   "sum": {
+    "rate": 0.786,
+    "interval": [
+     0.605,
+     0.898
+    ]
+   },
+   "receiver alone": {
+    "rate": 0.0,
+    "interval": [
+     0.0,
+     0.121
+    ]
+   },
+   "donor alone": {
+    "rate": 0.0,
+    "interval": [
+     0.0,
+     0.121
+    ]
+   },
+   "donor minus the others": {
+    "rate": 0.0,
+    "interval": [
+     0.0,
+     0.121
+    ]
+   },
+   "sum with another donor's list": {
+    "rate": 0.0,
+    "interval": [
+     0.0,
+     0.121
+    ]
+   },
+   "sum, donor read before any block": {
+    "rate": 0.643,
+    "interval": [
+     0.458,
+     0.793
+    ]
+   },
+   "sum, donor read after its best depth": {
+    "rate": 0.821,
+    "interval": [
+     0.644,
+     0.921
+    ]
+   },
+   "sum minus Patchscope": {
+    "mean": -0.071,
+    "interval": [
+     -0.214,
+     0.071
+    ]
+   },
+   "same word from both": 0.786,
+   "repeats the donor if allowed": {
+    "Patchscope": {
+     "rate": 0.0,
+     "interval": [
+      0.0,
+      0.121
+     ]
+    },
+    "sum": {
+     "rate": 0.0,
+     "interval": [
+      0.0,
+      0.121
+     ]
+    }
+   },
+   "donor list, only the answers compete": {
+    "rate": 0.75,
+    "interval": [
+     0.566,
+     0.873
+    ]
+   },
+   "words (Patchscope, sum)": {
+    "Germany": [
+     "German",
+     "German"
+    ],
+    "Spain": [
+     "Spanish",
+     "Spanish"
+    ],
+    "Russia": [
+     "Russian",
+     "Russian"
+    ],
+    "China": [
+     "Chinese",
+     "Chinese"
+    ],
+    "Greece": [
+     "Greek",
+     "Greek"
+    ],
+    "Poland": [
+     "Polish",
+     "Polish"
+    ],
+    "Sweden": [
+     "Swedish",
+     "Swedish"
+    ],
+    "Norway": [
+     "Norwegian",
+     "Norwegian"
+    ],
+    "Turkey": [
+     "Turkish",
+     "Turkish"
+    ],
+    "Thailand": [
+     "Thai",
+     "Thai"
+    ],
+    "Portugal": [
+     "Portuguese",
+     "Portuguese"
+    ],
+    "Cuba": [
+     "Spanish",
+     "Spanish"
+    ],
+    "Peru": [
+     "Spanish",
+     "Portuguese"
+    ],
+    "Iran": [
+     "Persian",
+     "Persian"
+    ],
+    "Iraq": [
+     "English",
+     "Hussein"
+    ],
+    "Syria": [
+     "Turkish",
+     "Arab"
+    ],
+    "Hungary": [
+     "Hungarian",
+     "Hungarian"
+    ],
+    "Denmark": [
+     "Danish",
+     "Danish"
+    ],
+    "Finland": [
+     "Finnish",
+     "Finnish"
+    ],
+    "Ukraine": [
+     "Russian",
+     "Ukrainian"
+    ],
+    "Chile": [
+     "Spanish",
+     "Spanish"
+    ],
+    "Israel": [
+     "Hebrew",
+     "Israeli"
+    ],
+    "Egypt": [
+     "Arabic",
+     "Egyptian"
+    ],
+    "Austria": [
+     "German",
+     "German"
+    ],
+    "Lebanon": [
+     "Lebanese",
+     "Lebanese"
+    ],
+    "Korea": [
+     "Korean",
+     "Korean"
+    ],
+    "Netherlands": [
+     "Dutch",
+     "Dutch"
+    ],
+    "Wales": [
+     "Welsh",
+     "Welsh"
+    ]
+   },
+   "sum, by spelling": {
+    "starts like the country": [
+     15,
+     15
+    ],
+    "starts differently": [
+     7,
+     13
+    ]
+   }
+  },
+  "opposite": {
+   "donors": 36,
+   "Patchscope": {
+    "rate": 0.694,
+    "interval": [
+     0.531,
+     0.82
+    ]
+   },
+   "sum": {
+    "rate": 0.056,
+    "interval": [
+     0.015,
+     0.181
+    ]
+   },
+   "receiver alone": {
+    "rate": 0.0,
+    "interval": [
+     0.0,
+     0.096
+    ]
+   },
+   "donor alone": {
+    "rate": 0.028,
+    "interval": [
+     0.005,
+     0.142
+    ]
+   },
+   "donor minus the others": {
+    "rate": 0.0,
+    "interval": [
+     0.0,
+     0.096
+    ]
+   },
+   "sum with another donor's list": {
+    "rate": 0.0,
+    "interval": [
+     0.0,
+     0.096
+    ]
+   },
+   "sum, donor read before any block": {
+    "rate": 0.306,
+    "interval": [
+     0.18,
+     0.469
+    ]
+   },
+   "sum, donor read after its best depth": {
+    "rate": 0.306,
+    "interval": [
+     0.18,
+     0.469
+    ]
+   },
+   "sum minus Patchscope": {
+    "mean": -0.639,
+    "interval": [
+     -0.778,
+     -0.472
+    ]
+   },
+   "same word from both": 0.083,
+   "repeats the donor if allowed": {
+    "Patchscope": {
+     "rate": 0.222,
+     "interval": [
+      0.117,
+      0.381
+     ]
+    },
+    "sum": {
+     "rate": 0.417,
+     "interval": [
+      0.271,
+      0.578
+     ]
+    }
+   },
+   "donor list, only the answers compete": {
+    "rate": 0.417,
+    "interval": [
+     0.271,
+     0.578
+    ]
+   },
+   "words (Patchscope, sum)": {
+    "up": [
+     "down",
+     "sleepy"
+    ],
+    "left": [
+     "right",
+     "undone"
+    ],
+    "open": [
+     "closed",
+     "cold"
+    ],
+    "early": [
+     "late",
+     "late"
+    ],
+    "high": [
+     "low",
+     "altitude"
+    ],
+    "old": [
+     "new",
+     "fashioned"
+    ],
+    "rich": [
+     "poor",
+     "richer"
+    ],
+    "strong": [
+     "cold",
+     "cold"
+    ],
+    "fast": [
+     "slow",
+     "paced"
+    ],
+    "light": [
+     "dark",
+     "bulb"
+    ],
+    "wet": [
+     "dry",
+     "ting"
+    ],
+    "happy": [
+     "sad",
+     "sad"
+    ],
+    "full": [
+     "in",
+     "moon"
+    ],
+    "hard": [
+     "easy",
+     "harder"
+    ],
+    "long": [
+     "short",
+     "ago"
+    ],
+    "inside": [
+     "out",
+     "cold"
+    ],
+    "north": [
+     "south",
+     "east"
+    ],
+    "east": [
+     "west",
+     "ward"
+    ],
+    "male": [
+     "female",
+     "volent"
+    ],
+    "public": [
+     "in",
+     "relations"
+    ],
+    "before": [
+     "after",
+     "sunset"
+    ],
+    "above": [
+     "in",
+     "dark"
+    ],
+    "young": [
+     "old",
+     "cold"
+    ],
+    "love": [
+     "hate",
+     "loving"
+    ],
+    "true": [
+     "false",
+     "neutral"
+    ],
+    "win": [
+     "lost",
+     "'t"
+    ],
+    "buy": [
+     "sell",
+     "buying"
+    ],
+    "start": [
+     "in",
+     "slow"
+    ],
+    "day": [
+     "night",
+     "dream"
+    ],
+    "war": [
+     "not",
+     "fare"
+    ],
+    "friend": [
+     "in",
+     "friends"
+    ],
+    "life": [
+     "in",
+     "expectancy"
+    ],
+    "top": [
+     "bottom",
+     "trending"
+    ],
+    "front": [
+     "back",
+     "ugly"
+    ],
+    "good": [
+     "bad",
+     "luck"
+    ],
+    "big": [
+     "small",
+     "bad"
+    ]
+   }
+  },
+  "what comes next": {
+   "donors": 26,
+   "Patchscope": {
+    "rate": 0.846,
+    "interval": [
+     0.665,
+     0.939
+    ]
+   },
+   "sum": {
+    "rate": 0.0,
+    "interval": [
+     0.0,
+     0.129
+    ]
+   },
+   "receiver alone": {
+    "rate": 0.038,
+    "interval": [
+     0.007,
+     0.189
+    ]
+   },
+   "donor alone": {
+    "rate": 0.0,
+    "interval": [
+     0.0,
+     0.129
+    ]
+   },
+   "donor minus the others": {
+    "rate": 0.0,
+    "interval": [
+     0.0,
+     0.129
+    ]
+   },
+   "sum with another donor's list": {
+    "rate": 0.0,
+    "interval": [
+     0.0,
+     0.129
+    ]
+   },
+   "sum, donor read before any block": {
+    "rate": 0.385,
+    "interval": [
+     0.224,
+     0.575
+    ]
+   },
+   "sum, donor read after its best depth": {
+    "rate": 0.385,
+    "interval": [
+     0.224,
+     0.575
+    ]
+   },
+   "sum minus Patchscope": {
+    "mean": -0.846,
+    "interval": [
+     -0.962,
+     -0.692
+    ]
+   },
+   "same word from both": 0.0,
+   "repeats the donor if allowed": {
+    "Patchscope": {
+     "rate": 0.038,
+     "interval": [
+      0.007,
+      0.189
+     ]
+    },
+    "sum": {
+     "rate": 0.115,
+     "interval": [
+      0.04,
+      0.29
+     ]
+    }
+   },
+   "donor list, only the answers compete": {
+    "rate": 0.269,
+    "interval": [
+     0.137,
+     0.461
+    ]
+   },
+   "words (Patchscope, sum)": {
+    "one": [
+     "two",
+     "finally"
+    ],
+    "two": [
+     "three",
+     "thirds"
+    ],
+    "three": [
+     "four",
+     "early"
+    ],
+    "four": [
+     "five",
+     "teen"
+    ],
+    "five": [
+     "six",
+     "teen"
+    ],
+    "six": [
+     "seven",
+     "teen"
+    ],
+    "seven": [
+     "eight",
+     "teen"
+    ],
+    "eight": [
+     "twelve",
+     "hundred"
+    ],
+    "nine": [
+     "twelve",
+     "months"
+    ],
+    "ten": [
+     "twelve",
+     "thousand"
+    ],
+    "January": [
+     "February",
+     "April"
+    ],
+    "March": [
+     "April",
+     "2019"
+    ],
+    "April": [
+     "May",
+     "2019"
+    ],
+    "May": [
+     "June",
+     "April"
+    ],
+    "June": [
+     "July",
+     "May"
+    ],
+    "July": [
+     "August",
+     "May"
+    ],
+    "August": [
+     "September",
+     "May"
+    ],
+    "September": [
+     "October",
+     "2018"
+    ],
+    "October": [
+     "November",
+     "April"
+    ],
+    "November": [
+     "December",
+     "April"
+    ],
+    "Monday": [
+     "Tuesday",
+     "morning"
+    ],
+    "Wednesday": [
+     "Friday",
+     "morning"
+    ],
+    "Thursday": [
+     "Friday",
+     "morning"
+    ],
+    "Friday": [
+     "Saturday",
+     "morning"
+    ],
+    "Saturday": [
+     "Sunday",
+     "morning"
+    ],
+    "Sunday": [
+     "Monday",
+     "morning"
+    ]
+   }
+  },
+  "capital, other words": {
+   "donors": 42,
+   "Patchscope": {
+    "rate": 0.262,
+    "interval": [
+     0.153,
+     0.411
+    ]
+   },
+   "sum": {
+    "rate": 0.81,
+    "interval": [
+     0.667,
+     0.9
+    ]
+   },
+   "receiver alone": {
+    "rate": 0.0,
+    "interval": [
+     0.0,
+     0.084
+    ]
+   },
+   "donor alone": {
+    "rate": 0.0,
+    "interval": [
+     0.0,
+     0.084
+    ]
+   },
+   "donor minus the others": {
+    "rate": 0.071,
+    "interval": [
+     0.025,
+     0.19
+    ]
+   },
+   "sum with another donor's list": {
+    "rate": 0.0,
+    "interval": [
+     0.0,
+     0.084
+    ]
+   },
+   "sum, donor read before any block": {
+    "rate": 0.667,
+    "interval": [
+     0.516,
+     0.79
+    ]
+   },
+   "sum, donor read after its best depth": {
+    "rate": 0.905,
+    "interval": [
+     0.779,
+     0.962
+    ]
+   },
+   "sum minus Patchscope": {
+    "mean": 0.548,
+    "interval": [
+     0.381,
+     0.714
+    ]
+   },
+   "same word from both": 0.262,
+   "repeats the donor if allowed": {
+    "Patchscope": {
+     "rate": 0.0,
+     "interval": [
+      0.0,
+      0.084
+     ]
+    },
+    "sum": {
+     "rate": 0.143,
+     "interval": [
+      0.067,
+      0.278
+     ]
+    }
+   },
+   "donor list, only the answers compete": {
+    "rate": 0.857,
+    "interval": [
+     0.722,
+     0.933
+    ]
+   },
+   "words (Patchscope, sum)": {
+    "Germany": [
+     "Berlin",
+     "Munich"
+    ],
+    "Spain": [
+     "The",
+     "Madrid"
+    ],
+    "Russia": [
+     "Moscow",
+     "Moscow"
+    ],
+    "China": [
+     "Shanghai",
+     "Beijing"
+    ],
+    "England": [
+     "London",
+     "London"
+    ],
+    "Egypt": [
+     "Cairo",
+     "Cairo"
+    ],
+    "Greece": [
+     "Athens",
+     "Athens"
+    ],
+    "Canada": [
+     "London",
+     "Toronto"
+    ],
+    "Australia": [
+     "Sydney",
+     "Sydney"
+    ],
+    "Ireland": [
+     "The",
+     "Dublin"
+    ],
+    "Austria": [
+     "The",
+     "Vienna"
+    ],
+    "Poland": [
+     "The",
+     "Warsaw"
+    ],
+    "Sweden": [
+     "Stockholm",
+     "Stockholm"
+    ],
+    "Norway": [
+     "Stockholm",
+     "Oslo"
+    ],
+    "Turkey": [
+     "Istanbul",
+     "Ankara"
+    ],
+    "Thailand": [
+     "The",
+     "Bangkok"
+    ],
+    "Portugal": [
+     "The",
+     "Lisbon"
+    ],
+    "Cuba": [
+     "The",
+     "Havana"
+    ],
+    "Peru": [
+     "The",
+     "Lima"
+    ],
+    "Iran": [
+     "Paris",
+     "Tehran"
+    ],
+    "Iraq": [
+     "Baghdad",
+     "Baghdad"
+    ],
+    "Syria": [
+     "Istanbul",
+     "Damascus"
+    ],
+    "Hungary": [
+     "The",
+     "Budapest"
+    ],
+    "Denmark": [
+     "Stockholm",
+     "Copenhagen"
+    ],
+    "Finland": [
+     "The",
+     "Helsinki"
+    ],
+    "Belgium": [
+     "Paris",
+     "Brussels"
+    ],
+    "Netherlands": [
+     "The",
+     "Amsterdam"
+    ],
+    "Korea": [
+     "Tokyo",
+     "Seoul"
+    ],
+    "Ukraine": [
+     "Moscow",
+     "Kiev"
+    ],
+    "Chile": [
+     "The",
+     "Santiago"
+    ],
+    "Israel": [
+     "Paris",
+     "Aviv"
+    ],
+    "Pakistan": [
+     "Karachi",
+     "Islamabad"
+    ],
+    "Scotland": [
+     "London",
+     "Yard"
+    ],
+    "Wales": [
+     "London",
+     "Cardiff"
+    ],
+    "Switzerland": [
+     "The",
+     "Zurich"
+    ],
+    "Afghanistan": [
+     "Kabul",
+     "Kabul"
+    ],
+    "Lebanon": [
+     "Beirut",
+     "Beirut"
+    ],
+    "Philippines": [
+     "Manila",
+     "Manila"
+    ],
+    "Indonesia": [
+     "Jakarta",
+     "Jakarta"
+    ],
+    "Libya": [
+     "Rome",
+     "Tripoli"
+    ],
+    "Tunisia": [
+     "Rome",
+     "Athens"
+    ],
+    "Jamaica": [
+     "London",
+     "Plain"
+    ]
+   }
+  },
+  "capital, as a list": {
+   "donors": 42,
+   "Patchscope": {
+    "rate": 0.476,
+    "interval": [
+     0.334,
+     0.623
+    ]
+   },
+   "sum": {
+    "rate": 0.81,
+    "interval": [
+     0.667,
+     0.9
+    ]
+   },
+   "receiver alone": {
+    "rate": 0.0,
+    "interval": [
+     0.0,
+     0.084
+    ]
+   },
+   "donor alone": {
+    "rate": 0.0,
+    "interval": [
+     0.0,
+     0.084
+    ]
+   },
+   "donor minus the others": {
+    "rate": 0.071,
+    "interval": [
+     0.025,
+     0.19
+    ]
+   },
+   "sum with another donor's list": {
+    "rate": 0.0,
+    "interval": [
+     0.0,
+     0.084
+    ]
+   },
+   "sum, donor read before any block": {
+    "rate": 0.786,
+    "interval": [
+     0.641,
+     0.883
+    ]
+   },
+   "sum, donor read after its best depth": {
+    "rate": 0.857,
+    "interval": [
+     0.722,
+     0.933
+    ]
+   },
+   "sum minus Patchscope": {
+    "mean": 0.333,
+    "interval": [
+     0.167,
+     0.5
+    ]
+   },
+   "same word from both": 0.524,
+   "repeats the donor if allowed": {
+    "Patchscope": {
+     "rate": 0.0,
+     "interval": [
+      0.0,
+      0.084
+     ]
+    },
+    "sum": {
+     "rate": 0.095,
+     "interval": [
+      0.038,
+      0.221
+     ]
+    }
+   },
+   "donor list, only the answers compete": {
+    "rate": 0.857,
+    "interval": [
+     0.722,
+     0.933
+    ]
+   },
+   "words (Patchscope, sum)": {
+    "Germany": [
+     "Milan",
+     "Munich"
+    ],
+    "Spain": [
+     "Milan",
+     "Madrid"
+    ],
+    "Russia": [
+     "Moscow",
+     "Moscow"
+    ],
+    "China": [
+     "Shanghai",
+     "Beijing"
+    ],
+    "England": [
+     "London",
+     "London"
+    ],
+    "Egypt": [
+     "Rome",
+     "Cairo"
+    ],
+    "Greece": [
+     "Athens",
+     "Athens"
+    ],
+    "Canada": [
+     "Toronto",
+     "Toronto"
+    ],
+    "Australia": [
+     "Sydney",
+     "Sydney"
+    ],
+    "Ireland": [
+     "Milan",
+     "Dublin"
+    ],
+    "Austria": [
+     "Milan",
+     "Vienna"
+    ],
+    "Poland": [
+     "Warsaw",
+     "Warsaw"
+    ],
+    "Sweden": [
+     "Stockholm",
+     "Stockholm"
+    ],
+    "Norway": [
+     "Stockholm",
+     "Stockholm"
+    ],
+    "Turkey": [
+     "Istanbul",
+     "Ankara"
+    ],
+    "Thailand": [
+     "Bangkok",
+     "Bangkok"
+    ],
+    "Portugal": [
+     "Lisbon",
+     "Lisbon"
+    ],
+    "Cuba": [
+     "Havana",
+     "Havana"
+    ],
+    "Peru": [
+     "Lima",
+     "Lima"
+    ],
+    "Iran": [
+     "Tehran",
+     "Tehran"
+    ],
+    "Iraq": [
+     "Baghdad",
+     "Baghdad"
+    ],
+    "Syria": [
+     "Rome",
+     "Damascus"
+    ],
+    "Hungary": [
+     "Milan",
+     "Budapest"
+    ],
+    "Denmark": [
+     "Stockholm",
+     "Copenhagen"
+    ],
+    "Finland": [
+     "Milan",
+     "Helsinki"
+    ],
+    "Belgium": [
+     "Milan",
+     "Brussels"
+    ],
+    "Netherlands": [
+     "Amsterdam",
+     "Amsterdam"
+    ],
+    "Korea": [
+     "Seoul",
+     "Seoul"
+    ],
+    "Ukraine": [
+     "Moscow",
+     "Kiev"
+    ],
+    "Chile": [
+     "Santiago",
+     "Santiago"
+    ],
+    "Israel": [
+     "Jerusalem",
+     "Aviv"
+    ],
+    "Pakistan": [
+     "Karachi",
+     "Islamabad"
+    ],
+    "Scotland": [
+     "Edinburgh",
+     "Edinburgh"
+    ],
+    "Wales": [
+     "Cardiff",
+     "Cardiff"
+    ],
+    "Switzerland": [
+     "Milan",
+     "Zurich"
+    ],
+    "Afghanistan": [
+     "Kabul",
+     "Kabul"
+    ],
+    "Lebanon": [
+     "Rome",
+     "Beirut"
+    ],
+    "Philippines": [
+     "Manila",
+     "Manila"
+    ],
+    "Indonesia": [
+     "Jakarta",
+     "Jakarta"
+    ],
+    "Libya": [
+     "Rome",
+     "Tripoli"
+    ],
+    "Tunisia": [
+     "Rome",
+     "Athens"
+    ],
+    "Jamaica": [
+     "London",
+     "Plain"
+    ]
+   }
+  },
+  "opposite, other words": {
+   "donors": 36,
+   "Patchscope": {
+    "rate": 0.694,
+    "interval": [
+     0.531,
+     0.82
+    ]
+   },
+   "sum": {
+    "rate": 0.111,
+    "interval": [
+     0.044,
+     0.253
+    ]
+   },
+   "receiver alone": {
+    "rate": 0.0,
+    "interval": [
+     0.0,
+     0.096
+    ]
+   },
+   "donor alone": {
+    "rate": 0.028,
+    "interval": [
+     0.005,
+     0.142
+    ]
+   },
+   "donor minus the others": {
+    "rate": 0.0,
+    "interval": [
+     0.0,
+     0.096
+    ]
+   },
+   "sum with another donor's list": {
+    "rate": 0.0,
+    "interval": [
+     0.0,
+     0.096
+    ]
+   },
+   "sum, donor read before any block": {
+    "rate": 0.306,
+    "interval": [
+     0.18,
+     0.469
+    ]
+   },
+   "sum, donor read after its best depth": {
+    "rate": 0.306,
+    "interval": [
+     0.18,
+     0.469
+    ]
+   },
+   "sum minus Patchscope": {
+    "mean": -0.583,
+    "interval": [
+     -0.75,
+     -0.389
+    ]
+   },
+   "same word from both": 0.083,
+   "repeats the donor if allowed": {
+    "Patchscope": {
+     "rate": 0.0,
+     "interval": [
+      0.0,
+      0.096
+     ]
+    },
+    "sum": {
+     "rate": 0.222,
+     "interval": [
+      0.117,
+      0.381
+     ]
+    }
+   },
+   "donor list, only the answers compete": {
+    "rate": 0.417,
+    "interval": [
+     0.271,
+     0.578
+    ]
+   },
+   "words (Patchscope, sum)": {
+    "up": [
+     "down",
+     "sleepy"
+    ],
+    "left": [
+     "right",
+     "undone"
+    ],
+    "open": [
+     "closed",
+     "cold"
+    ],
+    "early": [
+     "late",
+     "late"
+    ],
+    "high": [
+     "low",
+     "hot"
+    ],
+    "old": [
+     "new",
+     "fashioned"
+    ],
+    "rich": [
+     "poor",
+     "richer"
+    ],
+    "strong": [
+     "not",
+     "cold"
+    ],
+    "fast": [
+     "not",
+     "paced"
+    ],
+    "light": [
+     "dark",
+     "bulb"
+    ],
+    "wet": [
+     "dry",
+     "dry"
+    ],
+    "happy": [
+     "not",
+     "sad"
+    ],
+    "full": [
+     "not",
+     "moon"
+    ],
+    "hard": [
+     "not",
+     "cold"
+    ],
+    "long": [
+     "not",
+     "overdue"
+    ],
+    "inside": [
+     "out",
+     "cold"
+    ],
+    "north": [
+     "south",
+     "east"
+    ],
+    "east": [
+     "west",
+     "ward"
+    ],
+    "male": [
+     "female",
+     "volent"
+    ],
+    "public": [
+     "private",
+     "hot"
+    ],
+    "before": [
+     "after",
+     "sunset"
+    ],
+    "above": [
+     "below",
+     "below"
+    ],
+    "young": [
+     "old",
+     "cold"
+    ],
+    "love": [
+     "hate",
+     "not"
+    ],
+    "true": [
+     "not",
+     "wrong"
+    ],
+    "win": [
+     "lose",
+     "'t"
+    ],
+    "buy": [
+     "sell",
+     "not"
+    ],
+    "start": [
+     "stop",
+     "cold"
+    ],
+    "day": [
+     "night",
+     "dream"
+    ],
+    "war": [
+     "peace",
+     "fare"
+    ],
+    "friend": [
+     "foe",
+     "friends"
+    ],
+    "life": [
+     "death",
+     "expectancy"
+    ],
+    "top": [
+     "bottom",
+     "trending"
+    ],
+    "front": [
+     "back",
+     "facing"
+    ],
+    "good": [
+     "not",
+     "cool"
+    ],
+    "big": [
+     "not",
+     "bad"
+    ]
+   }
+  },
+  "capital, longer names": {
+   "donors": 57,
+   "Patchscope": {
+    "rate": 0.351,
+    "interval": [
+     0.24,
+     0.481
+    ]
+   },
+   "sum": {
+    "rate": 0.246,
+    "interval": [
+     0.152,
+     0.371
+    ]
+   },
+   "receiver alone": {
+    "rate": 0.0,
+    "interval": [
+     0.0,
+     0.063
+    ]
+   },
+   "donor alone": {
+    "rate": 0.018,
+    "interval": [
+     0.003,
+     0.093
+    ]
+   },
+   "donor minus the others": {
+    "rate": 0.0,
+    "interval": [
+     0.0,
+     0.063
+    ]
+   },
+   "sum with another donor's list": {
+    "rate": 0.0,
+    "interval": [
+     0.0,
+     0.063
+    ]
+   },
+   "sum, donor read before any block": {
+    "rate": 0.123,
+    "interval": [
+     0.061,
+     0.232
+    ]
+   },
+   "sum, donor read after its best depth": {
+    "rate": 0.263,
+    "interval": [
+     0.166,
+     0.39
+    ]
+   },
+   "sum minus Patchscope": {
+    "mean": -0.105,
+    "interval": [
+     -0.211,
+     0.0
+    ]
+   },
+   "same word from both": 0.333,
+   "repeats the donor if allowed": {
+    "Patchscope": {
+     "rate": 0.053,
+     "interval": [
+      0.018,
+      0.144
+     ]
+    },
+    "sum": {
+     "rate": 0.404,
+     "interval": [
+      0.286,
+      0.533
+     ]
+    }
+   },
+   "donor list, only the answers compete": {
+    "rate": 0.123,
+    "interval": [
+     0.061,
+     0.232
+    ]
+   },
+   "words (Patchscope, sum)": {
+    "Argentina": [
+     "Buenos",
+     "Buenos"
+    ],
+    "Venezuela": [
+     "Bog",
+     "Tripoli"
+    ],
+    "Kenya": [
+     "K",
+     "Mumbai"
+    ],
+    "Uganda": [
+     "Kamp",
+     "Ug"
+    ],
+    "Ethiopia": [
+     "Rome",
+     "Kut"
+    ],
+    "Nigeria": [
+     "Lag",
+     "Haram"
+    ],
+    "Ghana": [
+     "Athens",
+     "Lisbon"
+    ],
+    "Zimbabwe": [
+     "Z",
+     "Z"
+    ],
+    "Somalia": [
+     "Mog",
+     "Mog"
+    ],
+    "Sudan": [
+     "Rome",
+     "Kamp"
+    ],
+    "Algeria": [
+     "Rome",
+     "Marse"
+    ],
+    "Morocco": [
+     "Tunis",
+     "Dj"
+    ],
+    "Vietnam": [
+     "Bangkok",
+     "Sar"
+    ],
+    "Cambodia": [
+     "Bangkok",
+     "Bangkok"
+    ],
+    "Nepal": [
+     "Kath",
+     "Kath"
+    ],
+    "Bangladesh": [
+     "Dh",
+     "Dh"
+    ],
+    "Colombia": [
+     "Bog",
+     "Lima"
+    ],
+    "Ecuador": [
+     "Bog",
+     "Milan"
+    ],
+    "Uruguay": [
+     "Monte",
+     "Rio"
+    ],
+    "Romania": [
+     "Buch",
+     "Buch"
+    ],
+    "Bulgaria": [
+     "Sof",
+     "Sof"
+    ],
+    "Serbia": [
+     "Bel",
+     "Bel"
+    ],
+    "Croatia": [
+     "Bel",
+     "Buch"
+    ],
+    "Slovenia": [
+     "Budapest",
+     "Budapest"
+    ],
+    "Slovakia": [
+     "Budapest",
+     "Buch"
+    ],
+    "Latvia": [
+     "Vil",
+     "Sof"
+    ],
+    "Estonia": [
+     "Tall",
+     "Helsinki"
+    ],
+    "Lithuania": [
+     "Vil",
+     "Vil"
+    ],
+    "Georgia": [
+     "Athens",
+     "Athens"
+    ],
+    "Armenia": [
+     "Athens",
+     "Athens"
+    ],
+    "Yemen": [
+     "Sana",
+     "Kabul"
+    ],
+    "Qatar": [
+     "Cairo",
+     "Abu"
+    ],
+    "Jordan": [
+     "Beirut",
+     "Bel"
+    ],
+    "India": [
+     "Mumbai",
+     "Bombay"
+    ],
+    "Malaysia": [
+     "Kuala",
+     "Kuala"
+    ],
+    "Brazil": [
+     "Bras",
+     "Bras"
+    ],
+    "Iceland": [
+     "Rey",
+     "Rey"
+    ],
+    "Mongolia": [
+     "K",
+     "Vlad"
+    ],
+    "Angola": [
+     "Bel",
+     "Ang"
+    ],
+    "Rwanda": [
+     "K",
+     "Vil"
+    ],
+    "Senegal": [
+     "Dak",
+     "Dj"
+    ],
+    "Mali": [
+     "Mal",
+     "Bam"
+    ],
+    "Haiti": [
+     "St",
+     "Bel"
+    ],
+    "Honduras": [
+     "Teg",
+     "Lag"
+    ],
+    "Nicaragua": [
+     "Monte",
+     "Lisbon"
+    ],
+    "Belarus": [
+     "Bel",
+     "Buch"
+    ],
+    "Kazakhstan": [
+     "Moscow",
+     "Athens"
+    ],
+    "Kosovo": [
+     "Athens",
+     "Tir"
+    ],
+    "Bosnia": [
+     "Rome",
+     "Herz"
+    ],
+    "Albania": [
+     "Rome",
+     "Tir"
+    ],
+    "Macedonia": [
+     "Athens",
+     "Kiev"
+    ],
+    "Cyprus": [
+     "Athens",
+     "Athens"
+    ],
+    "Malta": [
+     "Rome",
+     "Cas"
+    ],
+    "Laos": [
+     "Bangkok",
+     "Bangkok"
+    ],
+    "Taiwan": [
+     "Tai",
+     "Tai"
+    ],
+    "Bahrain": [
+     "Rome",
+     "Athens"
+    ],
+    "Oman": [
+     "Tehran",
+     "Jaw"
+    ]
+   }
+  }
+ },
+ "Cuba": {
+  "receiver": {
+   "best words": [
+    "Budapest",
+    "Athens",
+    "Prague",
+    "Buch",
+    "Rome"
+   ],
+   "place of Havana": 323
+  },
+  "donor": {
+   "best words": [
+    "Rebels",
+    "Room",
+    "Libre",
+    "Missile",
+    "'s"
+   ],
+   "place of Havana": 7278
+  },
+  "donor minus the others": {
+   "best words": [
+    "Castro",
+    "cutter",
+    "Cuba",
+    "cigars",
+    "apple"
+   ],
+   "place of Havana": 20
+  },
+  "your sum": {
+   "best words": [
+    "Havana",
+    "Libre",
+    "Cuba",
+    "Castro",
+    "Madrid"
+   ],
+   "place of Havana": 1
+  }
+ }
+}
