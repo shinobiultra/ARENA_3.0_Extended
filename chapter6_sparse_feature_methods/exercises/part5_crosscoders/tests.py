@@ -54,11 +54,11 @@ def test_crosscoder(Crosscoder: type | None = None):
         "encoder is (2, d_model, n_latents) and decoder is (2, n_latents, d_model)."
     )
     assert model.b_enc.shape == (10,) and model.b_dec.shape == (2, 6), "b_enc is (n_latents,) and b_dec is (2, d_model)."
-    for shared_init in (False, True):
-        started = Crosscoder(d_model=6, n_latents=10, seed=3, shared_init=shared_init)
-        expected = utils.initial_decoder(6, 10, 3, shared_init)
+    for seed, shared_init in ((3, False), (3, True), (4, False)):
+        started = Crosscoder(d_model=6, n_latents=10, seed=seed, shared_init=shared_init)
+        expected = utils.initial_decoder(6, 10, seed, shared_init)
         t.testing.assert_close(started.decoder, expected, msg=(
-            f"With shared_init={shared_init}, start the decoder at utils.initial_decoder(d_model, n_latents, seed, shared_init)."
+            f"With seed={seed} and shared_init={shared_init}, start the decoder at utils.initial_decoder(d_model, n_latents, seed, shared_init)."
         ), check_device=False)
         t.testing.assert_close(started.encoder, 2 * expected.transpose(1, 2), check_device=False, msg=(
             "Initialise the encoder to 2 * the decoder transposed."
@@ -118,6 +118,13 @@ def test_crosscoder_loss(crosscoder_loss: Callable | None = None, Crosscoder: ty
             f"l1 should weight each amplitude by the sum of both decoder norms and average over the batch, got {l1.item():.4f}."
         )
         assert abs(total.item() - (7.0 + l1_coef * 11.0)) < 1e-5, "total = mse + l1_coef * l1, with the l1_coef you were given."
+
+    # three examples and two latents: averaging over the wrong one of the two shows. ((7) + (15) + (7)) / 3 = 29 / 3
+    repeat = t.tensor([0, 1, 0])
+    _, _, l1 = crosscoder_loss(model, x[repeat], z[repeat], reconstruction[repeat], 1.0)
+    assert abs(l1.item() - 29 / 3) < 1e-5, (
+        f"Average the penalty over the examples in the batch, not over the latents: expected {29 / 3:.3f}, got {l1.item():.3f}."
+    )
 
     with t.no_grad():
         model.decoder.copy_(t.tensor([[[3.0, 4.0], [0.0, 1.0]], [[0.0, 5.0], [6.0, 8.0]]]))
@@ -342,8 +349,13 @@ def test_inject_b_only_feature(inject_b_only_feature: Callable | None = None):
         )
         norms = (injected[:, 1] - x[:, 1]).norm(dim=-1)
         t.testing.assert_close(norms, amplitude * size, atol=1e-4, rtol=1e-4, msg="The norm added is amplitude * size: use `size`.")
-    half = inject_b_only_feature(x.to(t.bfloat16), direction, 2.0, 0.1, t.Generator().manual_seed(2))[0]
+    half, amplitude = inject_b_only_feature(x.to(t.bfloat16), direction, 2.0, 0.1, t.Generator().manual_seed(2))
     assert half.dtype == t.bfloat16, "bfloat16 activations stay bfloat16."
+    added = half[:, 1].float() - x[:, 1].to(t.bfloat16).float()
+    t.testing.assert_close(added, amplitude[:, None] * 2.0 * F.normalize(direction, dim=0), atol=0.05, rtol=0, msg=(
+        "On bfloat16 activations the feature isn't there. `.float()` returns a new tensor, so adding to it in place doesn't "
+        "change the activations: assign the sum back."
+    ))
     print("All tests in `test_inject_b_only_feature` passed!")
 
 
@@ -421,7 +433,10 @@ def test_calibration_point(calibration_point: Callable | None = None):
         before = x_train.clone()
         point = calibration_point(x_train, x_heldout, 5.0 * plant, size, rate, train)
         assert t.equal(x_train, before), "Don't change the activations you were given."
-        keys = {"highest-ratio latent", "best latent", "top direction", "best direction", "latent", "ratio", "model"}
+        keys = {
+            "highest-ratio latent", "best latent", "top direction", "best direction",
+            "blind index", "latent", "direction index", "ratio", "model",
+        }
         assert set(point) == keys, f"Return a dict with keys {sorted(keys)}."
         amplitudes = {}
         for split, clean, seed in (("train", x_train, 1), ("heldout", x_heldout, 2)):
@@ -436,6 +451,9 @@ def test_calibration_point(calibration_point: Callable | None = None):
         assert int(point["latent"]) == 2, "Choose the latent that tracks the planted amplitude best on training tokens."
         assert abs(point["best latent"] - expected) < 1e-3, "'best latent' is the chosen latent's |correlation| on held-out tokens."
         assert abs(point["ratio"] - 0.9) < 1e-4, "'ratio' is the decoder-norm ratio of the chosen latent."
+        assert int(point["blind index"]) == (0 if swap else 2), (
+            "'blind index' is the latent with the highest decoder-norm ratio among those that fire on at least MIN_FIRES tokens."
+        )
         z_other = F.relu(seen["heldout"][:, 1] @ other)
         blind = expected if not swap else t.corrcoef(t.stack([z_other, amplitudes["heldout"]]))[0, 1].abs().item()
         assert abs(point["highest-ratio latent"] - blind) < 1e-3, (
@@ -450,6 +468,47 @@ def test_calibration_point(calibration_point: Callable | None = None):
         assert best > 0.95, (
             f"{name}: 'best direction' may pick any of the directions, by the same training rule as the latent. Got {best:.3f}."
         )
+
+    # Decoys: a latent and a direction that follow the plant perfectly on held-out tokens, and are silent or unrelated in training.
+    decoy, seed = axes[4], 3
+    amp_heldout = utils.on_off_amplitude(3000, rate, t.Generator().manual_seed(2 * seed + 2))
+
+    def train_decoy(x_train, x_heldout):
+        model = Crosscoder(d_model=d, n_latents=4, seed=0)
+        with t.no_grad():
+            model.encoder.zero_()
+            model.encoder[1, :, 2], model.encoder[1, :, 1] = plant, decoy
+        return model, {}
+
+    x_train = 0.3 * t.randn(4000, 2, d, generator=generator)
+    x_heldout = 0.3 * t.randn(3000, 2, d, generator=generator)
+    x_heldout[:, 1] += t.randn(3000, 1, generator=generator) * plant + 20.0 * amp_heldout[:, None] * decoy
+    point = calibration_point(x_train, x_heldout, plant, size, rate, train_decoy, seed=seed)
+    planted = x_heldout.clone()
+    planted[:, 1] += size * amp_heldout[:, None] * plant
+    expected = t.corrcoef(t.stack([F.relu(planted[:, 1] @ plant), amp_heldout]))[0, 1].item()
+    assert int(point["latent"]) == 2 and abs(point["best latent"] - expected) < 1e-3, (
+        "Choose the best latent on TRAINING tokens and score it on held-out ones. With `seed`, seed the two plants with "
+        "2 * seed + 1 and 2 * seed + 2."
+    )
+    expected = t.corrcoef(t.stack([(planted[:, 1] - planted[:, 0]) @ plant, amp_heldout]))[0, 1].item()
+    assert abs(point["best direction"] - expected) < 0.03, (
+        f"Choose the best direction on TRAINING tokens and score it on held-out ones: expected about {expected:.2f}, "
+        f"got {point['best direction']:.2f}."
+    )
+
+    def train_silent(x_train, x_heldout):
+        model = Crosscoder(d_model=d, n_latents=4, seed=0)
+        with t.no_grad():
+            model.encoder.zero_()
+            model.encoder[1, :, 0], model.b_enc[:] = decoy, -5.0  # fires on held-out tokens only
+        return model, {}
+
+    point = calibration_point(x_train, x_heldout, plant, size, rate, train_silent, seed=seed)
+    silent = [point["best latent"], point["highest-ratio latent"], point["ratio"]]
+    assert all(value != value for value in silent) and point["latent"] == point["blind index"] == -1, (
+        "When no latent fires on MIN_FIRES of the training tokens there is nothing to choose: return index -1 and nan, not latent 0."
+    )
     print("All tests in `test_calibration_point` passed!")
 
 

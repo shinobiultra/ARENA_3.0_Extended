@@ -182,6 +182,7 @@ from __future__ import annotations
 MAIN = __name__ == "__main__"
 
 import gc
+import math
 import sys
 import time
 from collections.abc import Callable
@@ -1856,8 +1857,8 @@ that made it so.
 
 In [6.1] you built **BatchTopK**: instead of a penalty, keep the $k \times$ batch-size largest activations across the
 whole batch and zero the rest. There's no L1 and no decoder-norm charge, so nothing rewards shrinking a decoder. We train
-a BatchTopK crosscoder with $k$ set to the L1 crosscoder's measured L0, so the two are equally sparse, and compare
-their ratios.
+a BatchTopK crosscoder with $k$ set to the L1 crosscoder's L0 on training tokens, check on held-out tokens that the two are about equally
+sparse, and compare their ratios.
 '''
 
 # ! CELL TYPE: code
@@ -1888,13 +1889,14 @@ class BatchTopKCrosscoder(Crosscoder):
 
 if MAIN:
     if RUN_REAL:
-        k_match = round(l1_report["l0"])
+        # choose k on training tokens, so the held-out tokens stay out of every choice
+        k_match = round(crosscoder_report(l1_model, x_real_train[:32768])["l0"])
         btk_model, btk_report = train_real("batchtopk", x_real_train, x_real_heldout, k=k_match)
         btk_ratio = decoder_norm_ratio(btk_model).cpu()
         btk_alive = alive_latents(btk_report, n_heldout_tokens)
         print(
             f"BatchTopK crosscoder (k={k_match}): FVU {btk_report['fvu']:.3f}, "
-            f"L0 {btk_report['l0']:.1f}, trained in {btk_report['seconds']:.0f} s"
+            f"held-out L0 {btk_report['l0']:.1f} (L1 crosscoder: {l1_report['l0']:.1f}), trained in {btk_report['seconds']:.0f} s"
         )
         print("BatchTopK, base vs chat:", {k: round(v, 3) for k, v in ratio_summary(btk_ratio, btk_alive).items()})
 
@@ -2152,13 +2154,14 @@ r'''
 Now put one whole experiment together: plant, train, choose, score, and the rival on the same planted data. `train` is a function that takes
 planted training and held-out activations and returns `(model, report)`; you don't need the report.
 
-1. Plant the feature in the training activations with a generator seeded with 1, and in the held-out activations with one seeded with 2,
-   so the two on/off patterns are unrelated.
+1. Plant the feature in the training activations with a generator seeded with `2 * seed + 1`, and in the held-out activations with one
+   seeded with `2 * seed + 2`. The two on/off patterns are then unrelated, and every `seed` gets its own pair.
 2. Train on the planted training activations.
 3. Score two latents on held-out tokens. The *best latent* is the one that tracks the planted amplitude best, chosen by `choose_and_score`.
    The *highest-ratio latent* is the one with the highest decoder-norm ratio among latents that fire on at least `MIN_FIRES` of the
    tokens you use for choosing. Use `encode_tokens`, and only the first `N_MATCH` training tokens for choosing, or the
-   amplitudes won't fit in memory.
+   amplitudes won't fit in memory. If *no* latent fires that often, there is nothing to choose from: return index -1 and `math.nan`
+   for both latents' scores and for `"ratio"`. (`argmax` over nothing but masked entries would hand you latent 0.)
 4. Fit the difference directions on the planted training activations, project $a^B - a^A$ on them, and score the *top direction*
    and the *best direction* of all `d_model`.
 
@@ -2166,8 +2169,9 @@ Why two of each? In a real comparison nobody tells you what to look for. The hig
 each method would hand you **blind**. The best latent and the best direction are chosen by someone who **knows the answer**, and say
 whether the feature is in there at all. Comparing a blind score of one method with an informed score of the other would be unfair.
 
-Return a dict with the four held-out correlations, `"highest-ratio latent"`, `"best latent"`, `"top direction"` and `"best direction"`,
-the best latent's index and decoder-norm ratio as `"latent"` and `"ratio"`, and the `"model"`.
+Return a dict with the four held-out correlations, `"highest-ratio latent"`, `"best latent"`, `"top direction"` and `"best direction"`;
+which candidates won, as `"blind index"` (the highest-ratio latent), `"latent"` (the best latent) and `"direction index"` (the best
+direction); the best latent's decoder-norm ratio as `"ratio"`; and the `"model"`.
 '''
 
 # ! CELL TYPE: code
@@ -2188,36 +2192,42 @@ def encode_tokens(model: Crosscoder, x: t.Tensor, batch_size: int = 8192) -> t.T
 
 
 def calibration_point(
-    x_train: t.Tensor, x_heldout: t.Tensor, direction: t.Tensor, size: float, rate: float, train: Callable
+    x_train: t.Tensor, x_heldout: t.Tensor, direction: t.Tensor, size: float, rate: float, train: Callable, seed: int = 0
 ) -> dict:
     """Plant a B-only feature, train a crosscoder on it, and score the crosscoder and the difference directions."""
     # EXERCISE
     # raise NotImplementedError()
     # END EXERCISE
     # SOLUTION
-    planted_train, amp_train = inject_b_only_feature(x_train, direction, size, rate, t.Generator().manual_seed(1))
-    planted_heldout, amp_heldout = inject_b_only_feature(x_heldout, direction, size, rate, t.Generator().manual_seed(2))
+    planted_train, amp_train = inject_b_only_feature(x_train, direction, size, rate, t.Generator().manual_seed(2 * seed + 1))
+    planted_heldout, amp_heldout = inject_b_only_feature(x_heldout, direction, size, rate, t.Generator().manual_seed(2 * seed + 2))
     amp_train = amp_train[:N_MATCH]
     model, _ = train(planted_train, planted_heldout)
     z_train, z_heldout = encode_tokens(model, planted_train[:N_MATCH]), encode_tokens(model, planted_heldout)
-    latent, best_latent = choose_and_score(z_train, amp_train, z_heldout, amp_heldout)
     ratio = decoder_norm_ratio(model)
-    highest = ratio.masked_fill((z_train > 0).sum(dim=0) < MIN_FIRES, -1.0).argmax()
-    _, highest_ratio = choose_and_score(z_train[:, [highest]], amp_train, z_heldout[:, [highest]], amp_heldout)
+    live = (z_train > 0).sum(dim=0) >= MIN_FIRES
+    latent = highest = -1
+    best_latent = highest_ratio = math.nan
+    if live.any():
+        latent, best_latent = choose_and_score(z_train, amp_train, z_heldout, amp_heldout)
+        highest = int(ratio.masked_fill(~live, -1.0).argmax())
+        _, highest_ratio = choose_and_score(z_train[:, [highest]], amp_train, z_heldout[:, [highest]], amp_heldout)
 
     directions = difference_directions(planted_train)
     scores_train, scores_heldout = (
         (x[:, 1].float() - x[:, 0].float()) @ directions.T for x in (planted_train[:N_MATCH], planted_heldout)
     )
     _, top_direction = choose_and_score(scores_train[:, :1], amp_train, scores_heldout[:, :1], amp_heldout)
-    _, best_direction = choose_and_score(scores_train, amp_train, scores_heldout, amp_heldout)
+    direction_index, best_direction = choose_and_score(scores_train, amp_train, scores_heldout, amp_heldout)
     return {
         "highest-ratio latent": highest_ratio,
         "best latent": best_latent,
         "top direction": top_direction,
         "best direction": best_direction,
+        "blind index": highest,
         "latent": latent,
-        "ratio": ratio[latent].item(),
+        "direction index": direction_index,
+        "ratio": ratio[latent].item() if latent >= 0 else math.nan,
         "model": model,
     }
     # END SOLUTION
@@ -2240,7 +2250,8 @@ Every score goes through `choose_and_score`; for a choice you've already made, h
 choice was made on the wrong tokens, check which activations each score matrix came from.
 </details>
 
-Now run it at several strengths, in both settings, with three crosscoder seeds each. That is 21 crosscoders and takes 15 to 20 minutes, so commit
+Now run it at several strengths, in both settings, with three seeds each. A seed
+changes the crosscoder's start, the planted direction and which tokens carry it. That is 21 crosscoders and takes 15 to 20 minutes, so commit
 to an answer while it runs.
 
 **Make a prediction first.** Sketch held-out correlation against strength for the two blind scores, one curve for the crosscoder and one for the
@@ -2262,7 +2273,7 @@ INJECT_RATE, SEEDS = 0.1, (0, 1, 2)
 if MAIN:
     if RUN_REAL:
         typical_norm = x_real_train[:, 0].float().norm(dim=-1).mean().item()
-        planted_direction = t.randn(x_real_train.shape[-1], generator=t.Generator().manual_seed(65))
+        planted_directions = [t.randn(x_real_train.shape[-1], generator=t.Generator().manual_seed(65 + seed)) for seed in SEEDS]
         settings = {"two identical models": (x_same_train, x_same_heldout), "base vs chat": (x_real_train, x_real_heldout)}
         points = []
         began = time.time()
@@ -2271,11 +2282,11 @@ if MAIN:
                 for seed in SEEDS:
                     train = lambda a, b, seed=seed: train_real("l1", a, b, seed=seed)  # noqa: E731
                     point = calibration_point(
-                        setting_train, setting_heldout, planted_direction, strength * typical_norm, INJECT_RATE, train
+                        setting_train, setting_heldout, planted_directions[seed], strength * typical_norm, INJECT_RATE, train, seed
                     )
                     points.append({"setting": setting, "strength": strength, "seed": seed} | point)
-                    if (strength, seed) != (0.2, 0):
-                        points[-1]["model"] = None  # keep one trained model per setting for later
+                    if strength not in (0.1, 0.2) or seed != 0:
+                        points[-1]["model"] = None  # keep two trained models per setting for later
         points = pd.DataFrame(points)
         METHODS = ["highest-ratio latent", "best latent", "top direction", "best direction"]
         summary = points.groupby(["setting", "strength"])[["ratio"] + METHODS]
@@ -2283,6 +2294,9 @@ if MAIN:
         table = summary.mean()
         table["highest-ratio min"], table["highest-ratio max"] = (f()["highest-ratio latent"] for f in (summary.min, summary.max))
         print(table.to_string(float_format=lambda v: f"{v:.3f}"))
+        print("\nwho won in each run:")
+        winners = points[["setting", "strength", "seed", "blind index", "latent", "direction index", "ratio"]]
+        print(winners.assign(same=points["blind index"] == points["latent"]).to_string(index=False, float_format=lambda v: f"{v:.3f}"))
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -2291,12 +2305,26 @@ if MAIN:
 r'''
 Draw it: one panel per setting, held-out correlation against strength, solid lines for the two blind scores (with a dot per seed for the
 crosscoder) and dotted ones for the two informed scores. The third panel shows what the blind choice looks at: the ratios of all live
-latents in the real pair, before and after planting at strength 0.2.
+latents in the real pair with nothing planted, with a plant of strength 0.1 and with one of 0.2.
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: []
+
+def live_ratios(row: pd.Series) -> t.Tensor:
+    """Ratios of the latents of one planted run that fire on enough held-out tokens, by the rule used for the unplanted crosscoder."""
+    heldout, _ = planted_heldout_tokens(row)
+    fires = (encode_tokens(row["model"], heldout) > 0).sum(dim=0)
+    return decoder_norm_ratio(row["model"])[fires >= 5].cpu()
+
+
+def planted_heldout_tokens(row: pd.Series) -> tuple[t.Tensor, t.Tensor]:
+    """The planted held-out activations and amplitudes that one run was scored on."""
+    generator = t.Generator().manual_seed(2 * row["seed"] + 2)
+    size = row["strength"] * typical_norm
+    return inject_b_only_feature(settings[row["setting"]][1], planted_directions[row["seed"]], size, INJECT_RATE, generator)
+
 
 if MAIN:
     if RUN_REAL:
@@ -2320,13 +2348,13 @@ if MAIN:
                 title={"two identical models": "Two identical models", "base vs chat": "Base vs chat, planted on the chat side"}[setting],
             )
         fig.legend(*axes[0].get_legend_handles_labels(), frameon=False, fontsize=9, ncols=4, loc="outside lower center")
-        planted_row = points[(points["setting"] == "base vs chat") & (points["strength"] == 0.2) & (points["seed"] == 0)].iloc[0]
-        planted_ratio = decoder_norm_ratio(planted_row["model"]).cpu()
         bins = [i / 50 for i in range(51)]
-        axes[2].hist(l1_ratio[l1_alive].numpy(), bins=bins, color="#9aa5b1", label="base vs chat, nothing planted")
-        axes[2].hist(planted_ratio.numpy(), bins=bins, histtype="step", lw=2, color="#2a6f97", label="planted at strength 0.2")
+        axes[2].hist(l1_ratio[l1_alive].numpy(), bins=bins, color="#9aa5b1", label="nothing planted")
+        for strength, colour in [(0.1, "#e0a458"), (0.2, "#2a6f97")]:
+            planted_row = points[(points["setting"] == "base vs chat") & (points["strength"] == strength) & (points["seed"] == 0)].iloc[0]
+            axes[2].hist(live_ratios(planted_row).numpy(), bins=bins, histtype="step", lw=2, color=colour, label=f"planted at strength {strength}")
         axes[2].annotate(
-            "the latent that\ntracks the plant", (planted_row["ratio"], 1.1), (0.72, 60), fontsize=9, arrowprops={"arrowstyle": "->"}
+            "the latent that\ntracks the plant", (planted_row["ratio"], 1.1), (0.7, 30), fontsize=9, arrowprops={"arrowstyle": "->"}
         )
         axes[2].set(yscale="log", xlabel="decoder-norm ratio", ylabel="latents (log scale)", title="What you would see in practice")
         axes[2].legend(frameon=False, fontsize=8, loc="upper right")
@@ -2381,12 +2409,12 @@ smoothly with the strength?
 # ! FILTERS: []
 # ! TAGS: []
 
-def top_direction_run(x_train: t.Tensor, x_heldout: t.Tensor, strength: float, rate: float) -> float:
+def top_direction_run(x_train: t.Tensor, x_heldout: t.Tensor, strength: float, rate: float, seed: int = 0) -> float:
     """Held-out correlation of the top difference direction with a planted feature. No crosscoder is trained."""
-    plant = lambda x, seed: inject_b_only_feature(  # noqa: E731
-        x, planted_direction, strength * typical_norm, rate, t.Generator().manual_seed(seed)
+    plant = lambda x, mask_seed: inject_b_only_feature(  # noqa: E731
+        x, planted_directions[seed], strength * typical_norm, rate, t.Generator().manual_seed(mask_seed)
     )
-    (planted_train, amp_train), (planted_heldout, amp_heldout) = plant(x_train, 1), plant(x_heldout, 2)
+    (planted_train, amp_train), (planted_heldout, amp_heldout) = plant(x_train, 2 * seed + 1), plant(x_heldout, 2 * seed + 2)
     top = difference_directions(planted_train)[0]
     project = lambda x: ((x[:, 1].float() - x[:, 0].float()) @ top)[:, None]  # noqa: E731
     return choose_and_score(project(planted_train), amp_train, project(planted_heldout), amp_heldout)[1]
@@ -2395,7 +2423,8 @@ def top_direction_run(x_train: t.Tensor, x_heldout: t.Tensor, strength: float, r
 if MAIN:
     if RUN_REAL:
         for strength in (0.1, 0.2, 0.25, 0.3, 0.4, 0.5):
-            print(f"base vs chat, strength {strength}: top direction {top_direction_run(x_real_train, x_real_heldout, strength, INJECT_RATE):.3f}")
+            scores = [top_direction_run(x_real_train, x_real_heldout, strength, INJECT_RATE, seed) for seed in SEEDS]
+            print(f"base vs chat, strength {strength}: top direction", [round(score, 3) for score in scores])
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -2494,7 +2523,7 @@ if MAIN:
             for seed in SEEDS:
                 train = lambda a, b, seed=seed: train_real("l1", a, b, seed=seed, shared_init=True)  # noqa: E731
                 point = calibration_point(
-                    x_same_train, x_same_heldout, planted_direction, strength * typical_norm, INJECT_RATE, train
+                    x_same_train, x_same_heldout, planted_directions[seed], strength * typical_norm, INJECT_RATE, train, seed
                 )
                 shared_points.append({"start": "shared", "strength": strength, "seed": seed} | point)
         independent = points[(points["setting"] == "two identical models") & points["strength"].isin(INIT_STRENGTHS)]
@@ -2688,11 +2717,8 @@ if MAIN:
         print(f"the {N_LEANING} most chat-leaning latents of each crosscoder:")
         print(pd.DataFrame(share_table).to_string(float_format=lambda v: f"{v:.2f}"))
         # the planted feature at strength 0.2, seed 0: a known chat-only answer in each setting
-        for _, row in points[points["model"].notna()].iterrows():
-            clean = settings[row["setting"]][1]
-            heldout, _ = inject_b_only_feature(
-                clean, planted_direction, row["strength"] * typical_norm, INJECT_RATE, t.Generator().manual_seed(2)
-            )
+        for _, row in points[points["model"].notna() & (points["strength"] == 0.2)].iterrows():
+            heldout, _ = planted_heldout_tokens(row)
             planted = direction_shares(row["model"], heldout, t.tensor([row["latent"]]))
             print(
                 f"planted at {row['strength']}, {row['setting']} (ratio {row['ratio']:.3f}):",
@@ -2859,8 +2885,8 @@ tracked it best had, on average over three seeds, a held-out correlation of 0.07
 **This question changes.** You plant it at strength 0.1 on 40% of tokens instead of 10%.
 
 ```diff
-- calibration_point(x_same_train, x_same_heldout, planted_direction, 0.1 * typical_norm, rate=0.1, train=train)
-+ calibration_point(x_same_train, x_same_heldout, planted_direction, 0.1 * typical_norm, rate=0.4, train=train)
+- calibration_point(x_same_train, x_same_heldout, planted_directions[seed], 0.1 * typical_norm, rate=0.1, train=train, seed=seed)
++ calibration_point(x_same_train, x_same_heldout, planted_directions[seed], 0.1 * typical_norm, rate=0.4, train=train, seed=seed)
 ```
 
 The **held-out correlation** of the latent that tracks the planted feature (chosen on training tokens) is in:
@@ -2895,8 +2921,8 @@ had, on average over three seeds, a held-out correlation of 0.99 and a decoder-n
 **This question changes.** You plant it at strength 0.2 on 1% of tokens.
 
 ```diff
-- calibration_point(x_same_train, x_same_heldout, planted_direction, 0.2 * typical_norm, rate=0.1, train=train)
-+ calibration_point(x_same_train, x_same_heldout, planted_direction, 0.2 * typical_norm, rate=0.01, train=train)
+- calibration_point(x_same_train, x_same_heldout, planted_directions[seed], 0.2 * typical_norm, rate=0.1, train=train, seed=seed)
++ calibration_point(x_same_train, x_same_heldout, planted_directions[seed], 0.2 * typical_norm, rate=0.01, train=train, seed=seed)
 ```
 
 The decoder-norm ratio of the latent that tracks the planted feature (chosen on training tokens) is in:
@@ -3098,7 +3124,7 @@ def toy_run(noise_std: float = 0.005, topic_gain_b: float = 1.0, seed: int = 0) 
 def planted_run(strength: float, rate: float, seed: int = 0) -> dict[str, float]:
     """One calibration point on the two identical models, without the trained model."""
     train = lambda a, b: train_real("l1", a, b, seed=seed)  # noqa: E731
-    point = calibration_point(x_same_train, x_same_heldout, planted_direction, strength * typical_norm, rate, train)
+    point = calibration_point(x_same_train, x_same_heldout, planted_directions[seed], strength * typical_norm, rate, train, seed)
     gc.collect(), t.cuda.empty_cache()
     return {name: value for name, value in point.items() if name != "model"}
 
@@ -3120,36 +3146,41 @@ if MAIN:
     assert letter(q1_run["ratio of the topic latent"], EDGES_Q1) == quiz.questions["Q1"].key, "Q1 key has drifted"
     assert letter(q2_run["auc"], EDGES_Q2) == quiz.questions["Q2"].key, "Q2 key has drifted"
     if RUN_REAL:
-        q3_run = planted_run(0.1, 0.4)
-        q4_run = top_direction_run(x_real_train, x_real_heldout, 0.2, 0.4)
-        q5_run = planted_run(0.2, 0.01)
-        for name, run in [("Q3: strength 0.1 on 40% of tokens", q3_run), ("Q5: strength 0.2 on 1% of tokens", q5_run)]:
-            print(f"{name}: correlation {run['best latent']:.3f}, ratio {run['ratio']:.3f}")
-        print(f"Q4: held-out correlation of the top difference direction {q4_run:.3f}")
-        assert letter(q3_run["best latent"], EDGES_Q3) == quiz.questions["Q3"].key, "Q3 key has drifted"
-        assert letter(q4_run, EDGES_Q4) == quiz.questions["Q4"].key, "Q4 key has drifted"
-        assert letter(q5_run["ratio"], EDGES_Q5) == quiz.questions["Q5"].key, "Q5 key has drifted"
+        q3_runs = [planted_run(0.1, 0.4, seed) for seed in SEEDS]
+        q4_runs = [top_direction_run(x_real_train, x_real_heldout, 0.2, 0.4, seed) for seed in SEEDS]
+        q5_runs = [planted_run(0.2, 0.01, seed) for seed in SEEDS]
+        for name, runs_ in [("Q3: strength 0.1 on 40% of tokens", q3_runs), ("Q5: strength 0.2 on 1% of tokens", q5_runs)]:
+            for seed, run in enumerate(runs_):
+                print(f"{name}, seed {seed}: correlation {run['best latent']:.3f}, ratio {run['ratio']:.3f}")
+        print("Q4: held-out correlation of the top difference direction, seeds 0 to 2:", [round(v, 3) for v in q4_runs])
+        # every seed has to agree with the key, not only the first
+        assert {letter(run["best latent"], EDGES_Q3) for run in q3_runs} == {quiz.questions["Q3"].key}, "Q3 key has drifted"
+        assert {letter(v, EDGES_Q4) for v in q4_runs} == {quiz.questions["Q4"].key}, "Q4 key has drifted"
+        assert {letter(run["ratio"], EDGES_Q5) for run in q5_runs} == {quiz.questions["Q5"].key}, "Q5 key has drifted"
         print("The written key matches these runs.")
 
-        fig, (ax_q2, ax_planted) = plt.subplots(1, 2, figsize=(12, 4.2), constrained_layout=True)
+        fig, axes = plt.subplots(2, 3, figsize=(15, 8), constrained_layout=True)
+        axes[0, 0].bar([f"seed {s}" for s in range(4)], q1_seeds, color="#2a6f97")
+        axes[0, 0].axhline(0.5, color="black", ls=":", lw=1)
+        axes[0, 0].set(ylabel="decoder-norm ratio of the topic latent", ylim=(0, 1), title="Q1: model B writes the topic 3x louder")
         aucs = {"B-only latent": q2_run["auc"], "true B amplitude": q2_run["auc of B amplitude"], "noise alone": q2_run["auc of noise"]}
-        ax_q2.bar(list(aucs), list(aucs.values()), color=["#2a6f97", "#9aa5b1", "#c1666b"])
-        ax_q2.axhline(0.5, color="black", ls=":", lw=1)
-        ax_q2.set(ylabel="held-out AUC for the behaviour label", ylim=(0.4, 1), title="Q2: what predicts the label at noise 1.0")
+        axes[0, 1].bar(list(aucs), list(aucs.values()), color=["#2a6f97", "#9aa5b1", "#c1666b"])
+        axes[0, 1].axhline(0.5, color="black", ls=":", lw=1)
+        axes[0, 1].set(ylabel="held-out AUC for the behaviour label", ylim=(0.4, 1), title="Q2: what predicts the label at noise 1.0")
+        lesson_top = points[(points["setting"] == "base vs chat") & (points["strength"] == 0.2)]["top direction"]
+        axes[0, 2].plot(["10% (lesson)"] * 3, lesson_top, "o", color="#9aa5b1", ms=9, alpha=0.7)
+        axes[0, 2].plot(["40% (Q4)"] * 3, q4_runs, "o", color="#c1666b", ms=9, alpha=0.7)
+        axes[0, 2].set(xlabel="tokens that carry the feature", ylabel="held-out correlation of the top direction", ylim=(-0.03, 1.05), xlim=(-0.5, 1.5), title="Q4: the cheap rival on the real pair")
         lesson = points[points["setting"] == "two identical models"]
-        ax_planted.plot(INJECT_RATE * lesson["strength"] ** 2, lesson["best latent"], "o", color="#2a6f97", alpha=0.6, label="lesson, 10% of tokens")
-        for name, run, rate, strength, marker, colour in [
-            ("Q3: strength 0.1 on 40%", q3_run, 0.4, 0.1, "s", "#e0a458"), ("Q5: strength 0.2 on 1%", q5_run, 0.01, 0.2, "D", "#c1666b")
-        ]:
-            ax_planted.plot([rate * strength**2], [run["best latent"]], marker, color=colour, ms=9, label=name)
-        ax_planted.set(
-            xscale="log",
-            xlabel="rate x strength$^2$ (how much of the activations' energy the feature carries)",
-            ylabel="held-out correlation of the tracking latent",
-            ylim=(-0.03, 1.05),
-            title="Q3 and Q5: when is a planted feature found?",
-        )
-        ax_planted.legend(frameon=False, fontsize=8, loc="center left")
+        for ax, column, label in [(axes[1, 0], "best latent", "held-out correlation of the best latent"), (axes[1, 1], "ratio", "decoder-norm ratio of the best latent")]:
+            ax.plot(INJECT_RATE * lesson["strength"] ** 2, lesson[column], "o", color="#2a6f97", alpha=0.6, label="lesson, 10% of tokens")
+            ax.plot([0.4 * 0.1**2] * 3, [run[column] for run in q3_runs], "s", color="#e0a458", ms=8, alpha=0.7, label="Q3: strength 0.1 on 40%")
+            ax.plot([0.01 * 0.2**2] * 3, [run[column] for run in q5_runs], "D", color="#c1666b", ms=8, alpha=0.7, label="Q5: strength 0.2 on 1%")
+            ax.set(xscale="log", xlabel="rate x strength$^2$", ylabel=label)
+        axes[1, 0].set(ylim=(-0.03, 1.05), title="Q3 asks for the correlation")
+        axes[1, 0].legend(frameon=False, fontsize=8, loc="center left")
+        axes[1, 1].set(ylim=(0.45, 1.03), title="Q5 asks for the ratio")
+        axes[1, 2].axis("off")
         fig.savefig(assets_dir / "crosscoder_quiz_runs.png", dpi=160, bbox_inches="tight")
         plt.show()
 

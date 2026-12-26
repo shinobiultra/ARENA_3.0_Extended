@@ -311,6 +311,28 @@ def _paired_first_batch_only(base, chat, tokens, layer, batch_size=64):
     return solutions.paired_activations(base, chat, tokens[:batch_size], layer, batch_size)
 
 
+from part5_crosscoders import utils  # noqa: E402
+
+
+class _HardcodedSeed(solutions.Crosscoder):
+    def __init__(self, d_model, n_latents, *, seed=0, shared_init=False):
+        super().__init__(d_model, n_latents, seed=3, shared_init=shared_init)
+
+
+def _l1_divided_by_latents(model, x, z, reconstruction, l1_coef):
+    _, mse, l1 = solutions.crosscoder_loss(model, x, z, reconstruction, l1_coef)
+    l1 = l1 * z.shape[0] / z.shape[1]
+    return mse + l1_coef * l1, mse, l1
+
+
+def _inject_into_a_temporary_copy(x, direction, size, rate, generator):
+    """Correct in float32, where .float() returns the tensor itself; a silent no-op in bfloat16."""
+    amplitude = utils.on_off_amplitude(len(x), rate, generator)
+    injected = x.clone()
+    injected[:, 1].float().add_(amplitude[:, None] * size * F.normalize(direction.float(), dim=0))
+    return injected, amplitude
+
+
 class _IgnoresSharedInit(solutions.Crosscoder):
     def __init__(self, d_model, n_latents, *, seed=0, shared_init=False):
         super().__init__(d_model, n_latents, seed=seed)
@@ -460,18 +482,22 @@ def _directions_of_model_b(x):
 
 
 def _point(change):
-    def wrong(x_train, x_heldout, direction, size, rate, train):
+    def wrong(x_train, x_heldout, direction, size, rate, train, seed=0):
         plant = lambda x, seed: solutions.inject_b_only_feature(x, direction, size, rate, t.Generator().manual_seed(seed))  # noqa: E731
-        tr, amp_tr = plant(x_train, 1)
-        ho, amp_ho = plant(x_heldout, 1 if change == "same seed for both splits" else 2)
+        seed = 0 if change == "seed ignored" else seed
+        tr, amp_tr = plant(x_train, 2 * seed + 1)
+        ho, amp_ho = plant(x_heldout, 2 * seed + (1 if change == "same seed for both splits" else 2))
         model, _ = train(x_train if change == "trains on clean activations" else tr, ho)
         z_tr, z_ho = solutions.encode_tokens(model, tr), solutions.encode_tokens(model, ho)
-        latent, score = solutions.choose_and_score(z_tr, amp_tr, *((z_tr, amp_tr) if change == "scores on train" else (z_ho, amp_ho)))
+        chosen_on = (z_ho, amp_ho) if change == "best latent chosen on held-out" else (z_tr, amp_tr)
+        latent, score = solutions.choose_and_score(*chosen_on, *((z_tr, amp_tr) if change == "scores on train" else (z_ho, amp_ho)))
         fitted = {"directions fitted on held-out": ho, "directions fitted on clean activations": x_train}.get(change, tr)
         directions = solutions.difference_directions(fitted)
         gap = lambda x: (x[:, 1] - x[:, 0]) @ directions.T  # noqa: E731
         _, top = solutions.choose_and_score(gap(tr)[:, :1], amp_tr, gap(ho)[:, :1], amp_ho)
-        _, best = solutions.choose_and_score(gap(tr), amp_tr, gap(ho), amp_ho)
+        fit = (gap(ho), amp_ho) if change == "best direction chosen on held-out" else (gap(tr), amp_tr)
+        score_on = (gap(tr), amp_tr) if change == "best direction scored on train" else (gap(ho), amp_ho)
+        direction_index, best = solutions.choose_and_score(*fit, *score_on)
         if change == "top is the best":
             top = best
         if change == "best is the top":
@@ -480,7 +506,13 @@ def _point(change):
         live = (z_tr > 0).sum(0) >= (0 if change == "highest ratio of dead latents" else solutions.MIN_FIRES)
         highest = latent if change == "blind latent is the best one" else ratio.masked_fill(~live, -1.0).argmax()
         _, blind = solutions.choose_and_score(z_tr[:, [highest]], amp_tr, z_ho[:, [highest]], amp_ho)
+        if not live.any() and change != "no abstention":
+            return {
+                "latent": -1, "blind index": -1, "ratio": float("nan"), "best latent": float("nan"), "highest-ratio latent": float("nan"),
+                "direction index": direction_index, "top direction": top, "best direction": best, "model": model,
+            }
         return {
+            "blind index": int(highest), "direction index": direction_index,
             "latent": latent, "ratio": (ratio.max() if change == "ratio of the largest" else ratio[latent]).item(), "best latent": score,
             "highest-ratio latent": blind, "top direction": top, "best direction": best, "model": model,
         }
@@ -591,6 +623,14 @@ CASES = [
     ("test_calibration_point", "calibration_point", _point("top is the best")),
     ("test_calibration_point", "calibration_point", _point("best is the top")),
     ("test_calibration_point", "calibration_point", _point("ratio of the largest")),
+    ("test_calibration_point", "calibration_point", _point("seed ignored")),
+    ("test_calibration_point", "calibration_point", _point("no abstention")),
+    ("test_calibration_point", "calibration_point", _point("best latent chosen on held-out")),
+    ("test_calibration_point", "calibration_point", _point("best direction chosen on held-out")),
+    ("test_calibration_point", "calibration_point", _point("best direction scored on train")),
+    ("test_crosscoder", "Crosscoder", _HardcodedSeed),
+    ("test_crosscoder_loss", "crosscoder_loss", _l1_divided_by_latents),
+    ("test_inject_b_only_feature", "inject_b_only_feature", _inject_into_a_temporary_copy),
     ("test_calibration_point", "calibration_point", _point("highest ratio of dead latents")),
     ("test_calibration_point", "calibration_point", _point("blind latent is the best one")),
 ]
