@@ -394,7 +394,6 @@ if MAIN:
     
     N_EVAL, STEPS, TOLERANCE = 120, 10, 0.15
     problems = make_problems(N_EVAL, seed=99)
-    goal_latent = latent_of(problems["goal"], problems["goal_blob"])
     
     
     def final_error(path: Tensor, goal: Tensor) -> Tensor:
@@ -416,16 +415,18 @@ if MAIN:
         return t.stack(path, 1)
     
     
-    def success_rate(path: Tensor, probs: dict = problems) -> float:
+    def success_rate(path: Tensor, probs: dict | None = None) -> float:
         """Fraction of the problems of `probs` solved by the joint-angle paths [n, steps + 1, 2]."""
+        probs = problems if probs is None else probs
         return float((final_error(path, probs["goal"]) < TOLERANCE).float().mean())
     
     
-    def run(m: ACPredictor, mode: str, iterations: int, probs: dict = problems, goal_lat: Tensor | None = None, gain: float = 1.0, horizon: int = 4, seed: int = 0, n_samples: int = 48, n_elites: int = 8, steps: int = STEPS) -> Tensor:
+    def run(m: ACPredictor, mode: str, iterations: int, probs: dict | None = None, goal_lat: Tensor | None = None, gain: float = 1.0, horizon: int = 4, seed: int = 0, n_samples: int = 48, n_elites: int = 8, steps: int = STEPS) -> Tensor:
         """Run a planner on every problem in `probs` (the goal pictures of `probs`, unless `goal_lat` is given): joint-angle paths [n, STEPS + 1, 2].
         `mode` is "open", "receding", or "imagined" (re-plan every step from the model's own predictions)."""
+        probs = problems if probs is None else probs
         if goal_lat is None:
-            goal_lat = goal_latent if probs is problems else latent_of(probs["goal"], probs["goal_blob"])
+            goal_lat = latent_of(probs["goal"], probs["goal_blob"])
         generator = t.Generator(device=device).manual_seed(seed)
         if mode == "imagined":
             return replan_from_imagination(m, probs, goal_lat, iterations, horizon, n_samples, n_elites, steps, gain, generator)
@@ -481,13 +482,14 @@ if MAIN:
     start = time.perf_counter()
     success: dict[str, np.ndarray] = {}  # name -> [n_budgets, N_EVAL] success indicators
     errors: dict[str, np.ndarray] = {}
-    for name, m, mode in [
-            ("receding horizon, learned", model, "receding"),
-            ("open loop, learned", model, "open"),
-            ("replanning from imagined states, learned", model, "imagined"),
-            ("receding horizon, shuffled actions", model_shuffled, "receding"),
+    for name, m, mode, options in [
+            ("receding horizon, learned", model, "receding", {}),
+            ("greedy (1-step horizon), learned", model, "receding", {"horizon": 1}),
+            ("open loop, learned", model, "open", {}),
+            ("replanning from imagined states, learned", model, "imagined", {}),
+            ("receding horizon, shuffled actions", model_shuffled, "receding", {}),
         ]:
-        paths = [cached(name, m, mode, k) for k in BUDGETS]
+        paths = [cached(name, m, mode, k, **options) for k in BUDGETS]
         errors[name] = np.stack([final_error(p, problems["goal"]).numpy() for p in paths])
         success[name] = (errors[name] < TOLERANCE).astype(float)
     random_err = final_error(scripted_path(problems, "random"), problems["goal"]).numpy()
@@ -510,6 +512,7 @@ if MAIN:
 
 if MAIN:
     pairs = [
+        ("receding learned - greedy learned", "receding horizon, learned", "greedy (1-step horizon), learned"),
         ("receding learned - open loop learned", "receding horizon, learned", "open loop, learned"),
         ("receding learned - imagined replanning", "receding horizon, learned", "replanning from imagined states, learned"),
         ("imagined replanning - open loop", "replanning from imagined states, learned", "open loop, learned"),
@@ -724,23 +727,37 @@ if MAIN:
 # %%
 
 if MAIN:
-    GOAL_THETA, GOAL_BLOB, START_THETA = [-1.4, 0.4], [0.25, 0.25], [-1.9, -0.2]
+    GOAL_THETA, GOAL_BLOB = [-1.4, 0.4], [0.25, 0.25]
+    LANDING_STARTS = [[-1.7, 0.2], [-1.6, 0.3], [-1.5, 0.1]]  # short moves: we show the first one that ends inside the tolerance
+    FAR_START = [-1.9, -0.2]
     USER_GAIN, USER_MODEL = 1.0, model
     
-    user = dict(theta0=t.tensor([START_THETA]), blob0=t.tensor([[0.7, 0.7]]), vel0=t.tensor([[0.014, -0.01]]), goal=t.tensor([GOAL_THETA]), goal_blob=t.tensor([GOAL_BLOB]))
-    path = run_planner(
-        USER_MODEL, latent_of, user["theta0"], user["blob0"], user["vel0"], latent_of(user["goal"], user["goal_blob"]), "receding",
-        horizon=4, iterations=4, n_samples=48, n_elites=8, steps=10, gain=USER_GAIN, generator=t.Generator(device=device).manual_seed(0),
-    )
-    blob_path = [user["blob0"]]
-    vel = user["vel0"]
-    for _ in range(10):
-        b, vel = utils.drift_blob(blob_path[-1], vel)
-        blob_path.append(b)
-    video = render_state(path[0], t.cat(blob_path))
-    goal_picture = render_state(user["goal"], user["goal_blob"])[0]
-    user_errors = {"your goal": [float((path[0, k] - user["goal"][0]).abs().max()) for k in range(11)]}
-    utils.plot_filmstrip({"your goal": video}, goal_picture, (0, 2, 4, 6, 8, 10), "Receding-horizon plan to a goal you drew (the goal is drawn faintly over every frame)", user_errors)
+    
+    def play(start_theta: list[float]) -> tuple[Tensor, list[float]]:
+        """Plan from `start_theta` to the goal you drew: the frames [11, 3, 64, 64] and the largest joint error after every step."""
+        start_blob, goal = t.tensor([[0.7, 0.7]]), t.tensor([GOAL_THETA])
+        vel = t.tensor([[0.014, -0.01]])
+        path = run_planner(
+            USER_MODEL, latent_of, t.tensor([start_theta]), start_blob, vel, latent_of(goal, t.tensor([GOAL_BLOB])), "receding",
+            horizon=4, iterations=4, n_samples=48, n_elites=8, steps=10, gain=USER_GAIN, generator=t.Generator(device=device).manual_seed(0),
+        )
+        blob_path = [start_blob]
+        for _ in range(10):
+            b, vel = utils.drift_blob(blob_path[-1], vel)
+            blob_path.append(b)
+        return render_state(path[0], t.cat(blob_path)), [float((path[0, k] - goal[0]).abs().max()) for k in range(11)]
+    
+    
+    for start in LANDING_STARTS:
+        near_video, near_errors = play(start)
+        if near_errors[-1] < TOLERANCE:
+            break
+    far_video, far_errors = play(FAR_START)
+    user_errors = {"short move": near_errors, "longer move": far_errors}
+    for name, errs in user_errors.items():
+        print(f"{name:<12} error after steps 0 to 10: " + " ".join(f"{e:.2f}" for e in errs))
+    goal_picture = render_state(t.tensor([GOAL_THETA]), t.tensor([GOAL_BLOB]))[0]
+    utils.plot_filmstrip({"short move": near_video, "longer move": far_video}, goal_picture, (0, 2, 4, 6, 8, 10), "Receding-horizon plans to a goal you drew (the goal is drawn faintly over every frame)", user_errors)
     plt.show()
 
 # %%
@@ -752,8 +769,8 @@ from quiz import Interval, Quiz, Ranking, Word
 my_answers = {
     "Q1": "",  # "a" to "e"
     "Q2": "",
-    "Q3": "",  # e.g. "C < B = A", from lowest to highest
-    "Q4": "",  # e.g. "C < B = A", from lowest to highest
+    "Q3": "",  # the form is "Z < X = Y", with your run letters, lowest first
+    "Q4": "",  # the form is "Z < X = Y", with your run letters, lowest first
     "Q5": "",
 }
 my_reasons = {  # one sentence each: which result from this lesson are you relying on?
@@ -820,6 +837,9 @@ if MAIN:
             look_goal = latent_of(quiz_problems["goal"], quiz_problems["goal_blob"])
             q4_seeds[name] = [quiz_success(model, "receding", goal_lat=look_goal, seed=seed) for seed in range(5)]
     q4_values = {name: values[0] for name, values in q4_seeds.items()}
+    with blob_look(0.2, (0.45, 0.45, 0.45)):
+        big_goal = latent_of(quiz_problems["goal"], quiz_problems["goal_blob"])  # only this picture has the large blob
+    q4_goal_only = [quiz_success(model, "receding", goal_lat=big_goal, seed=seed) for seed in range(5)]
     q5_rows = probe_table(model_shuffled, probes)
     q5_value, q5_learned = q5_rows["joint 1 (controllable)"]["overlap"], probe_rows["joint 1 (controllable)"]["overlap"]
     print(f"baseline (learned, receding, 4 iterations, 48 candidates): {q_base:.3f}   shuffled-action predictor: {q_shuffled:.3f}   random actions: {q_random[1.0]:.3f}")
@@ -827,6 +847,7 @@ if MAIN:
     print(f"Q2: gain 2.0: {q2_value:.3f}   (random actions at gain 2.0: {q_random[2.0]:.3f})")
     print(f"Q3: success at gain 1.3, open loop / imagined re-planning / receding horizon: {q3_values['A']:.3f} / {q3_values['B']:.3f} / {q3_values['C']:.3f}")
     print(f"Q4: success with blob A (grey, 0.07) / B (red, 0.07) / C (grey, 0.2): {q4_values['A']:.3f} / {q4_values['B']:.3f} / {q4_values['C']:.3f}")
+    print("Q4 control: large blob in the goal picture only, search seeds 0 to 4: " + "  ".join(f"{v:.3f}" for v in q4_goal_only))
     for name, values in q4_seeds.items():
         print(f"Q4: blob {name}, search seeds 0 to 4: " + "  ".join(f"{v:.3f}" for v in values))
     print(f"Q5: shuffled predictor, joint-1 overlap: {q5_value:.3f}   (learned predictor: {q5_learned:.3f}; random direction: {q5_rows['random direction']['overlap']:.3f})")

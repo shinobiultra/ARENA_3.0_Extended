@@ -76,6 +76,8 @@ def test_arm_step(arm_step: Callable) -> None:
     assert t.allclose(out, t.tensor([[-1.5 + utils.MAX_STEP, 0.2 - 0.5 * utils.MAX_STEP]]), atol=1e-6), f"each joint moves by gain * {utils.MAX_STEP} * action, got {out.tolist()}"
     out = arm_step(theta, t.tensor([[1.0, 1.0]]), gain=0.5)
     assert t.allclose(out, theta + 0.5 * utils.MAX_STEP, atol=1e-6), "a gain of 0.5 halves the motion"
+    out = arm_step(theta, t.tensor([[1.0, 1.0]]), gain=2.0)
+    assert t.allclose(out, theta + 2.0 * utils.MAX_STEP, atol=1e-6), f"a gain of 2 doubles the motion: clip the action to [-1, 1] first, then multiply by the gain, got {out.tolist()}"
     out = arm_step(theta, t.tensor([[5.0, -5.0]]))
     assert t.allclose(out, t.tensor([[-1.5 + utils.MAX_STEP, 0.2 - utils.MAX_STEP]]), atol=1e-6), "actions are clipped to [-1, 1] before they are scaled"
     out = arm_step(t.tensor([[-0.55, 2.15]]), t.tensor([[1.0, 1.0]]))
@@ -159,10 +161,14 @@ def test_ac_predictor(ACPredictor: type) -> None:
     assert t.allclose(zeroed(z, a), z, atol=1e-6), "predict the change: the output is z + out(h), so zeroing the output layer must return z unchanged"
     # With the transformer blocks and the last norm switched off, each output cell is its own input cell plus `out` of that cell's embedding: the action token is the one removed.
     bare = ACPredictor(width=8, d_model=32, depth=1, heads=2, cells=4).eval()
-    bare.blocks, bare.norm = nn.Identity(), nn.Identity()
+    class Double(nn.Module):  # stands in for the last norm, so that leaving it out shows
+        def forward(self, h: Tensor) -> Tensor:
+            return 2 * h
+
+    bare.blocks, bare.norm = nn.Identity(), Double()
     with t.no_grad():
-        expected = z + bare.out(bare.inp(z) + bare.pos)
-    assert t.allclose(bare(z, a), expected, atol=1e-5), "every output cell is read from the token of the same input cell: embed the cells with `inp` and `pos`, put the action token first, and drop that token (not a cell) after the blocks"
+        expected = z + bare.out(2 * (bare.inp(z) + bare.pos))
+    assert t.allclose(bare(z, a), expected, atol=1e-5), "read every output cell from the token of the same input cell: embed with `inp` and `pos`, put the action token first, run the blocks and `norm`, drop that token (not a cell)"
     # Row i of the batch depends only on row i.
     assert t.allclose(model(z, a)[1], model(z[1:2], a[1:2])[0], atol=1e-5), "samples in a batch must not mix"
     _ok("test_ac_predictor")
@@ -309,8 +315,13 @@ def test_cem_plan(cem_plan: Callable) -> None:
     # The second round samples from the mean and population std (+ 0.05) of the first round's elites. One step, so that the elites are easy to recompute here.
     near = t.tensor([[0.15, -0.09], [-0.12, 0.06]])
     calls.clear()
-    cem_plan(Recording(), t.zeros(2, 2), near, 1, 2, 4000, 40, t.Generator().manual_seed(0))
+    plan = cem_plan(Recording(), t.zeros(2, 2), near, 1, 2, 4000, 40, t.Generator().manual_seed(0))
     first, second = (c.reshape(2, 4000, 2) for c in calls)
+    started = (0.6 * t.randn(200_000, generator=t.Generator().manual_seed(9))).clamp(-1, 1).std()
+    assert (first.std(1) - started).abs().max() < 0.03, f"the first round starts with standard deviation 0.6 (after clipping, {float(started):.2f}), got {first.std(1).tolist()}"
+    last_best = (0.3 * second - near[:, None]).abs().mean(-1).topk(40, dim=1, largest=False).indices
+    last_mean = t.gather(second, 1, last_best[..., None].expand(-1, -1, 2)).mean(1)
+    assert t.allclose(plan[:, 0], last_mean, atol=1e-4), f"return the mean of the last round's elites {last_mean.tolist()}, not one candidate: got {plan[:, 0].tolist()}"
     best = (0.3 * first - near[:, None]).abs().mean(-1).topk(40, dim=1, largest=False).indices
     elites = t.gather(first, 1, best[..., None].expand(-1, -1, 2))
     mean, std = elites.mean(1), elites.std(1, correction=0) + 0.05

@@ -285,10 +285,10 @@ def test_detached_rollout_loss_fails():
     fails(tests.test_ac_loss, wrong)
 
 
-def _cem(score=None, result=None, noise_generator=True, spread=None):
+def _cem(score=None, result=None, noise_generator=True, spread=None, start=0.6):
     def cem(model, z0, z_goal, horizon, iterations, n_samples, n_elites, generator):
         mean = t.zeros(z0.shape[0], horizon, 2)
-        std = t.full_like(mean, 0.6)
+        std = t.full_like(mean, start)
         for _ in range(iterations):
             noise = t.randn(z0.shape[0], n_samples, horizon, 2, generator=generator if noise_generator else None)
             actions = (mean[:, None] + std[:, None] * noise).clamp(-1, 1)
@@ -296,6 +296,8 @@ def _cem(score=None, result=None, noise_generator=True, spread=None):
             elites = S.select_elites(actions, S.goal_cost(S.imagine(model, z0, actions), goal), n_elites)
             mean = elites.mean(1)
             std = std * 0.7 + 0.05 if spread == "decay" else elites.std(1, correction=0) + 0.05
+        if result == "best elite":
+            return elites[:, 0]
         return mean[:1].expand_as(mean) if result == "first problem" else mean
 
     return cem
@@ -360,3 +362,24 @@ def test_ridge_without_the_factor_n_fails():
         return w, y.mean() - x.mean(0) @ w
 
     fails(tests.test_fit_probe, wrong)
+
+
+def test_arm_step_clipping_the_gain_times_the_action_fails():
+    fails(tests.test_arm_step, lambda theta, action, gain=1.0: utils.clip_theta(theta + utils.MAX_STEP * (gain * action).clamp(-1, 1)))
+
+
+def test_cem_starting_with_standard_deviation_one_fails():
+    fails(tests.test_cem_plan, _cem(start=1.0))
+
+
+def test_cem_returning_the_best_elite_fails():
+    fails(tests.test_cem_plan, _cem(result="best elite"))
+
+
+def test_predictor_without_its_last_norm_fails():
+    class NoNorm(S.ACPredictor):
+        def forward(self, z, a):
+            h = t.cat([self.action(a)[:, None], self.inp(z) + self.pos], dim=1)
+            return z + self.out(self.blocks(h)[:, 1:])
+
+    fails(tests.test_ac_predictor, NoNorm)

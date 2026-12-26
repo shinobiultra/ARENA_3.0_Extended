@@ -126,6 +126,7 @@ def plot_signature(curves: dict[str, list[float]], budgets: list[int], spreads: 
     fig, ax = plt.subplots(figsize=(6.5, 4.2))
     style = {
         "receding horizon, learned": ("#1b6ca8", "o"),
+        "greedy (1-step horizon), learned": ("#2ca02c", "v"),
         "open loop, learned": ("#e59866", "s"),
         "receding horizon, shuffled actions": ("#c0392b", "^"),
         "random actions": ("#7f8c8d", "x"),
