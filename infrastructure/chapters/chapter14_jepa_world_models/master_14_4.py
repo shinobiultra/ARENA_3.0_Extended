@@ -2363,7 +2363,7 @@ r'''
 # ! TAGS: []
 
 r'''
-You've built one core and three instances of it, and probed each against its controls. We ran five more experiments and haven't shown you any of them. Before you see the results, predict them.
+You've built one core, two instances of it and a motion model, and probed each against its controls. We ran five more experiments and haven't shown you any of them. Before you see the results, predict them.
 
 This is how Stanford's CS 312 *[Deep Learning Alchemy](https://deep-learning-alchemy.github.io/)* tests understanding: if you understand a system, you can say what it will do in a setting you haven't tried. A wrong answer here isn't a failure.
 It's the most useful thing that can happen in this lesson, because it shows you exactly which part of your picture is off.
