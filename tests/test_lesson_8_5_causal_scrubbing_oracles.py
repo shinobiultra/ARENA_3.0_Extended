@@ -430,16 +430,27 @@ def test_claimed_input():
 
 
 def test_refined_results():
-    refined, plus = tests.REFINED, tests.REFINED_PLUS
-    good = {"k=[0,1]": 0.56, "k=[1,2]": 0.80, "k=[1,2,3]": 0.87, "q=[0,1]": 0.84, "q=[0,1,2]": 0.91, refined: 0.87, plus: 0.92,
+    good = {"k=[0,1]": 0.56, "k=[1,2]": 0.80, "k=[1,2,3]": 0.87, "q=[0,1]": 0.84, "q=[0,1,2]": 0.91, "refined": 0.87, "refined+": 0.92,
             "control: k=[5]": 0.12, "control: v=[1]": 0.05}
     pairs = lambda values: {name: (value, 0.005) for name, value in values.items()}
-    tests.test_refined_results(pairs(good), 0.94)
+    Claim = solutions.Claim
+
+    def hypothesis(**claims):
+        return {"logits": ["embed", "1.4", "1.10"]} | {(head, side): claims.get(side, Claim()) for head in (4, 10) for side in "qkv"}
+
+    ours = hypothesis(q=Claim(offsets=[0, 1, 2]), k=Claim(offsets=[1, 2, 3]), v=Claim(offsets=[0]))
+    plus = hypothesis(q=Claim(offsets=[0, 1, 2, 3]), k=Claim(offsets=[0, 1, 2, 3, 4]), v=Claim(offsets=[0]))
+    tests.test_refined_results(pairs(good), 0.94, ours, plus)
+    tests.test_refined_results(pairs({**good, "refined": 0.80}), 0.94, hypothesis(q=Claim(offsets=[0, 1]), k=Claim(offsets=[1, 2]), v=Claim(offsets=[0])), ours)
     for name in good:  # the ladder plots all of them, so none is optional
-        rejects(tests.test_refined_results, pairs({k: v for k, v in good.items() if k != name}), 0.94)
-    for change in ({"control: k=[5]": 0.9}, {"control: v=[1]": 0.9}, {refined: 0.5}, {plus: 0.4}, {"k=[0,1]": 0.80, "k=[1,2]": 0.56},
-                   {"q=[0,1]": 0.91, "q=[0,1,2]": 0.84}, {"k=[1,2,3]": 0.6}, {refined: 1.1}):
-        rejects(tests.test_refined_results, pairs({**good, **change}), 0.94)
+        rejects(tests.test_refined_results, pairs({k: v for k, v in good.items() if k != name}), 0.94, ours, plus)
+    for change in ({"control: k=[5]": 0.9}, {"control: v=[1]": 0.9}, {"refined": 0.5}, {"refined+": 0.4}, {"k=[0,1]": 0.80, "k=[1,2]": 0.56},
+                   {"q=[0,1]": 0.91, "q=[0,1,2]": 0.84}, {"k=[1,2,3]": 0.6}, {"refined": 1.1}, {"refined": 0.92, "refined+": 0.87}):
+        rejects(tests.test_refined_results, pairs({**good, **change}), 0.94, ours, plus)
+    everything = Claim(offsets=list(range(41)))
+    for vague in ({}, hypothesis(), hypothesis(q=Claim(offsets=[0])), hypothesis(q=everything, k=everything, v=everything)):  # scores well, claims nothing
+        rejects(tests.test_refined_results, pairs(good), 0.94, vague, plus)
+        rejects(tests.test_refined_results, pairs(good), 0.94, ours, vague)
 
 
 # ---- 5: which head breaks the tie ----

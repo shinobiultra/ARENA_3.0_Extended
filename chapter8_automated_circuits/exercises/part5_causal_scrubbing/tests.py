@@ -373,11 +373,14 @@ def test_claimed_input(claimed_input: Callable, claim_cls):
     print("All tests in `test_claimed_input` passed!")
 
 
-REFINED = "refined: q=[0,1,2], k=[1,2,3], v=[0]"
-REFINED_PLUS = "refined+: q=[0..3], k=[0..4], v=[0]"
+REFINED, REFINED_PLUS = "refined", "refined+"
 
 
-def test_refined_results(refined_results: dict, reference: float):
+def test_refined_results(refined_results: dict, reference: float, refined: dict, refined_plus: dict):
+    for name, hypothesis in [("refined", refined), ("refined_plus", refined_plus)]:
+        for key in [(head, side) for head in (4, 10) for side in "qkv"]:
+            assert key in hypothesis and hypothesis[key].offsets is not None, f"`{name}` should make a claim about positions for the {key[1]} input of head 1.{key[0]}"
+            assert len(hypothesis[key].offsets) <= 8, f"`{name}` allows the {key[1]} input of head 1.{key[0]} almost any token, so it claims very little"
     needed = {"k=[0,1]", "k=[1,2]", "k=[1,2,3]", "q=[0,1]", "q=[0,1,2]", REFINED, REFINED_PLUS, "control: k=[5]", "control: v=[1]"}
     assert needed <= set(refined_results), f"refined_results is missing {sorted(needed - set(refined_results))} (the ladder below plots them)"
     value = {name: refined_results[name][0] for name in needed}
@@ -385,6 +388,7 @@ def test_refined_results(refined_results: dict, reference: float):
         assert value[name] < 0.3, f"'{name}' is wrong on purpose and should score low, got {value[name]:.3f}"
     for name in [REFINED, REFINED_PLUS]:
         assert 0.75 < value[name] < reference + 0.05, f"'{name}' should recover most of {reference:.2f}, got {value[name]:.3f}"
+    assert value[REFINED_PLUS] > value[REFINED] - 0.02, "'refined+' should allow everything that 'refined' allows, so it shouldn't score lower"
     assert value["k=[1,2]"] > value["k=[0,1]"] + 0.1, "Keys that also carry the token 2 back should beat keys that also carry their own token: check the offsets"
     assert value["k=[1,2,3]"] > value["k=[1,2]"] > 0.6, "Each extra token of context in the keys should raise the score"
     assert value["q=[0,1,2]"] > value["q=[0,1]"] > 0.6, "Each extra token of context in the queries should raise the score"

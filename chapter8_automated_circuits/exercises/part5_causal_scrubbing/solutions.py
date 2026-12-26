@@ -549,14 +549,14 @@ if MAIN:
         "k=[1,2,3]": score(induction_hypothesis(k=Claim(offsets=[1, 2, 3]))),
         "q=[0,1]": score(induction_hypothesis(q=Claim(offsets=[0, 1]))),
         "q=[0,1,2]": score(induction_hypothesis(q=Claim(offsets=[0, 1, 2]))),
-        "refined: q=[0,1,2], k=[1,2,3], v=[0]": score(refined),
-        "refined+: q=[0..3], k=[0..4], v=[0]": score(refined_plus),
+        "refined": score(refined),
+        "refined+": score(refined_plus),
         "control: k=[5]": score(induction_hypothesis(k=Claim(offsets=[5]))),
         "control: v=[1]": score(induction_hypothesis(v=Claim(offsets=[1]))),
     }
-    tests.test_refined_results(refined_results, HEADS_ONLY)
+    tests.test_refined_results(refined_results, HEADS_ONLY, refined, refined_plus)
     for name, (mean, std) in refined_results.items():
-        print(f"{name:<38} loss recovered {mean:.3f} ± {std:.3f}")
+        print(f"{name:<16} loss recovered {mean:.3f} ± {std:.3f}")
 
 # %%
 
@@ -591,13 +591,11 @@ if MAIN:
 if MAIN:
     fresh_tokens = utils.repeated_random_tokens(BOS, (64,), HALF_LEN, t.Generator().manual_seed(1000), device)
     fresh_anchors = anchors(fresh_tokens)
-    refined = induction_hypothesis(q=Claim(offsets=[0, 1, 2]), k=Claim(offsets=[1, 2, 3]), v=Claim(offsets=[0]))
-    refined_plus = induction_hypothesis(q=Claim(offsets=[0, 1, 2, 3]), k=Claim(offsets=[0, 1, 2, 3, 4]), v=Claim(offsets=[0]))
     finalists = {
         "only the induction heads": (induction_hypothesis(), (HEADS_ONLY, 0)),
         "[1.2] explanation": (textbook, info_results["[1.2] explanation: q=[0], k=[1], v=[0]"]),
-        "refined": (refined, refined_results["refined: q=[0,1,2], k=[1,2,3], v=[0]"]),
-        "refined+": (refined_plus, refined_results["refined+: q=[0..3], k=[0..4], v=[0]"]),
+        "refined": (refined, refined_results["refined"]),
+        "refined+": (refined_plus, refined_results["refined+"]),
         "control: k=[5]": (induction_hypothesis(k=Claim(offsets=[5])), refined_results["control: k=[5]"]),
     }
     changes = [score(hypothesis, fresh_tokens, fresh_anchors)[0] - first for hypothesis, (first, _) in finalists.values()]
