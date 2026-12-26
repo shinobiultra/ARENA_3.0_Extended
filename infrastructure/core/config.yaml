@@ -1104,7 +1104,7 @@ chapters:
       exercise_dir: part6_interpretability_agents
       page_file: 06_[7.6]_Automated_Interpretability_Agents.md
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-14-1.png
-      streamlit_description: See one edit tell apart 59 GPT-2 SAE latents that look the same on their top excerpts, write a controller that runs the experiment on which nine explanations disagree most, put Qwen3-1.7B in its place as an agent, repair its tool, and find out that which evidence is best depends on the sentences you test on.
+      streamlit_description: See one edit tell apart 59 GPT-2 SAE latents that look the same on their top excerpts, write a controller that runs the experiment on which nine explanations disagree most, put Qwen3-1.7B in its place as an agent, repair its tool twice, and find the hint that made your own score look good.
       streamlit_description_short: See one edit tell apart 59 GPT-2 SAE latents that look the same on their top excerpts, write a controller that runs the experiment on which nine explanations disagree most, put Qwen3-1.7B in its place as an agent, repair its tool, and find out that which evidence is best depends on the sentences you test on
   chapter8_automated_circuits:
     title: 'Chapter 8: Automated Circuits'
