@@ -582,7 +582,7 @@ if MAIN:
 # %%
 
 if MAIN:
-    test_pairs = {"meet in frame 7": [slow_path, fast_path], "start together": [0.185 + speed * t.arange(16) for speed in [0.03, 0.05]]}
+    test_pairs = {"meet in frame 7": [slow_path, fast_path], "start together": [0.18 + speed * t.arange(16) for speed in [0.03, 0.045]]}
     test_cols = {pair: [utils.token_columns(path)[4:] for path in paths] for pair, paths in test_pairs.items()}
     sheet_maps, sheet_results = {}, {}
     for pair, paths_of_pair in test_pairs.items():
@@ -648,7 +648,7 @@ if MAIN:
             trained_results[condition, pair] = tracking(f"  {condition}", *trained_maps[condition, pair], *test_cols[pair], (1, 2, 3))
             print("      contrast of each seed: " + ", ".join(f"{path_contrast(maps[0][k], maps[1][k], *test_cols[pair], (1, 2, 3)).mean().item():+.3f}" for k in range(3)))
     
-    lines = {"path of the slower ball": test_cols["start together"][0], "path of the faster ball": test_cols["start together"][1], "stays where it was": t.full((4,), 5.7)}
+    lines = {"path of the slower ball": test_cols["start together"][0], "path of the faster ball": test_cols["start together"][1], "stays where it was": t.full((4,), 5.8)}
     fig, axes = plt.subplots(2, 4, figsize=(14, 6), sharex=True, sharey=True, layout="constrained")
     for k, row in enumerate(axes):
         for ax, condition in zip(row, conditions):
@@ -717,7 +717,7 @@ if MAIN:
         }
         watched = ball_map(test_pasts["start together"][k].float(), detector)
         for ax, (title, maps) in zip(row, answers[k].items()):
-            image = utils.draw_trace(ax, t.cat([watched, maps], dim=1).mean(0), {"where the ball is": utils.token_columns(path), "stays where it was": t.cat([t.full((3,), t.nan), t.full((5,), 5.7)])})
+            image = utils.draw_trace(ax, t.cat([watched, maps], dim=1).mean(0), {"where the ball is": utils.token_columns(path), "stays where it was": t.cat([t.full((3,), t.nan), t.full((5,), 5.8)])})
             ax.axhline(3.5, color="white", ls="--", lw=1)
             ax.label_outer()
             if k == 0:
@@ -895,7 +895,7 @@ if MAIN:
         for seed, curve in enumerate(runs):
             step, loss, lazy_loss, spread = curve[-1]
             lowest = min(row[3] for row in curve)
-            print(f"{target_norm} target, seed {seed}: loss {loss:.3f}, lazy predictor {lazy_loss:.3f} (ratio {loss / max(lazy_loss, 1e-9):.2f}), spread {curve[0][3]:.3f} at the start, {lowest:.3f} at its lowest, {spread:.3f} at the end")
+            print(f"{target_norm} target, seed {seed}: loss {loss:.3f}, lazy predictor {lazy_loss:.3f} (ratio {loss / max(lazy_loss, 1e-9):.2f}; it was {curve[0][2]:.3f} at the start), spread {curve[0][3]:.3f} at the start, {lowest:.3f} at its lowest, {spread:.3f} at the end")
 
 # %%
 

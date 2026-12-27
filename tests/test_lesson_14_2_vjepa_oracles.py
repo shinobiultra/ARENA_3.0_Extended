@@ -405,6 +405,23 @@ def test_one_frame_is_enough_only_if_the_balls_share_a_place(sol):
     assert min(single) > 0.7 and miss(line, paths) < 1e-3 and miss(utils.last_seen_guesses(paths, bars), paths) > 3
 
 
+def test_every_hidden_ball_stays_hidden(sol):
+    """On 27 Dec 2026 a ball at speed 0.05 came out on the far side of the bar in frame 14, and only the closing figure showed it."""
+    utils, line = sol.utils, next(x for x in Path(sol.__file__).read_text().splitlines() if x.strip().startswith("test_pairs = "))
+    slow, fast = sol.matched_paths(0.015, 0.05, utils.WIDE_BAR[0])
+    space = {"t": t, "slow_path": slow, "fast_path": fast}
+    exec(line.strip(), space)
+    lost_early = [slow[7] + 0.0375 * (t.arange(16) - last) for last in (7, 3)]  # Part 2 and quiz question 4
+    scene = utils.random_scenes(1)[0]
+    empty = utils.draw_clip(slow + 9, scene, 256, bar=utils.WIDE_BAR)
+    for paths in [*space["test_pairs"].values(), lost_early]:
+        for path in paths:
+            clip = utils.draw_clip(path, scene, 256, bar=utils.WIDE_BAR)
+            assert t.equal(clip[8:], empty[8:]) and not t.equal(clip[:2], empty[:2])
+        columns = t.stack([utils.token_columns(path) for path in paths])[:, 5:]
+        assert (columns[0] - columns[1]).abs().min() >= 1.9, "the contrast compares two columns, so the balls must be well apart"
+
+
 def test_the_linear_map_is_a_ridge_regression(sol):
     g = t.Generator().manual_seed(0)
     x, weights = t.randn(200, 3, 4, generator=g), t.randn(12, 10, generator=g)

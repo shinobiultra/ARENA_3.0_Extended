@@ -239,7 +239,7 @@ def draw_trace(ax: plt.Axes, scores: Tensor, paths: dict[str, Tensor], first_sli
     for label, cols in paths.items():
         stays = label.startswith("stays")
         ax.plot(cols.numpy(), rows, ":" if stays else "-", color="white" if stays else next(colors), lw=2, marker="o", ms=3, label=label)
-    ax.set(xlim=(-0.5, columns - 0.5), yticks=rows, xlabel="column", ylabel="time slice")
+    ax.set(xlim=(-0.5, columns - 0.5), xticks=range(0, columns, 5), yticks=rows, xlabel="column", ylabel="time slice")
     return image
 
 
@@ -291,7 +291,7 @@ def plot_column_guesses(guesses: dict[str, Tensor], truth: Tensor) -> plt.Figure
     for ax, (name, guess) in zip(axes, guesses.items(), strict=True):
         ax.plot([0, 16], [0, 16], color="gray", ls="--", lw=1)
         ax.scatter(truth[:, 1:][shown], guess[:, 1:][shown], s=9, alpha=0.6, color="#e08e45" if name.startswith("our") else "#1b6ca8")
-        off = (guess[:, 1:] - truth[:, 1:]).abs()[shown].mean().item()
+        off = (guess - truth).abs()[:, 1:].where(shown, t.nan).nanmean(1).mean().item()  # clip by clip first, as in the table
         ax.set_title(f"{name}\noff by {off:.2f}", fontsize=9)
         ax.set(xlabel="true column", xlim=(4, 16), ylim=(4, 16), aspect="equal")
     axes[0].set_ylabel("guessed column")
