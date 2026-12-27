@@ -19,7 +19,14 @@ from research_track.course import (
     block_for,
     practice,
 )
-from research_track.transfer import checks, opportunities, reading_index, source_prompt
+from research_track.transfer import (
+    PAPER_LABS,
+    checks,
+    opportunities,
+    paper_path,
+    reading_index,
+    source_prompt,
+)
 
 REPLAY = (
     "Copy the first code cell into a new code cell immediately before the replay. "
@@ -221,6 +228,20 @@ def workbook(course: Course, week: str) -> bytes:
             id="transfer",
         ),
     ]
+    if week in PAPER_LABS:
+        reading, question = PAPER_LABS[week]
+        source = course.readings[reading]
+        path = f"research_track/{paper_path(reading)}"
+        cells.append(
+            md(
+                f"## Optional paper lab · {reading}\n\n**{question}**\n\n"
+                f"Write your prediction for [{source['title']}]({source['url']}). "
+                f"Then open `{path}` in the study pack or your ARENA checkout. "
+                "Use the lab in place of one comparison. Include one result that would change "
+                "your answer in the same weekly write-up.",
+                id="paper-lab",
+            )
+        )
     for key, title, section in opportunities(week):
         cells.append(
             md(
