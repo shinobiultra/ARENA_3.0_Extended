@@ -69,7 +69,7 @@ r'''
 
 ### 1️⃣ What do top excerpts leave open?
 
-You'll swap the words and contexts of a latent's top excerpts.
+You'll swap words and contexts between top excerpts.
 
 > ##### Learning Objectives
 >
@@ -1581,8 +1581,7 @@ r'''
 <details>
 <summary>Answer</summary>
 
-**More experiments.** The agent now runs 5.4 different experiments per latent instead of 3.1, and the four latents on which all six calls had been refused get some answers at last. It isn't elegant: nearly half of the replies are
-refused.
+**More experiments.** The agent now runs 5.4 different experiments per latent instead of 3.1, and the four latents on which all six calls had been refused get some answers at last. Nearly half of the replies are refused, though.
 
 **The same kind of experiment.** Qwen's new experiments are blue, before and after the repair: 100% and 99% of them put a word after `"He wrote the word"`. The random panel is mostly green.
 
@@ -1709,7 +1708,7 @@ r'''
 # ! TAGS: []
 
 r'''
-Are the experiments of your repaired agent any good? And are edits better evidence than excerpts in the first place?
+Are your repaired agent's experiments any good? And are edits better evidence than excerpts at all?
 
 To find out, we need a score for a *source of evidence*. The idea: give the evidence to a fixed reader (your `hypothesis_weights` with the nine explanations), and ask how well it now predicts sentences **nobody has shown it**. If
 two sources are read by the same reader, only the evidence can make the difference.
@@ -1831,7 +1830,7 @@ experiments. Is it too good?
 r'''
 ## Same budget, same reader, three kinds of test
 
-Now all 59 latents. Every source starts from the strongest excerpt and may add 6 more observations:
+Every source starts from the strongest excerpt and may add 6 more observations:
 
 - **more top excerpts**: excerpts 2 to 7;
 - **Qwen**, **Qwen, repaired** and **Qwen, two per context**: the calls you have just mapped;
@@ -2274,14 +2273,13 @@ blind, after the same straight-line correction for every latent: one excerpt 0.2
 <summary>Answer</summary>
 
 **For this reader, none of it.** With the hint, your controller's evidence gives the lowest error (0.143) and six more top excerpts the highest (0.259). Without it the order turns around: the excerpts are best (0.246), and your
-controller does no better than a single excerpt (0.318 against 0.312). But look at the dashed line, 0.248. A reader that has never seen any evidence does as well as the best of them.
+controller does no better than a single excerpt (0.318 against 0.312). But look at the dashed line, 0.248: a reader that has never seen any evidence does as well as the best.
 
 **Why does it turn around?** Every test sentence has a new word, a new context or both. Your controller's experiments rule out "it fires on everything", so the blind reader expects nothing from a new word (*Kansas* is down to 0.10,
 next to *river*), and yet the latents fire on 47% of the sentences. Top excerpts leave "it fires on everything" alive: a poor theory of the latent, and a lucky guess about these sentences.
 
-**Is the evidence worthless, then?** No, the reader is too sure of its zeros. The last lines correct every prediction with one straight line, fitted on the other latents. Now all sources end up a little below the control (0.22 to
-0.24),
-and experiments are ahead of excerpts again, by only 0.007. What looked like a verdict on the evidence was mostly one on the reader. To do much better, it would have to see for itself that Kansas is a word like Utah, and nine rules
+**Is the evidence worthless, then?** No, the reader is too sure of its zeros. The last lines correct every prediction with one straight line, fitted on the other latents. Now all sources end up a little below the control
+(0.22 to 0.24), and experiments are ahead of excerpts again, by only 0.007. What looked like a verdict on the evidence was mostly one on the reader. To do much better, it would have to see for itself that Kansas is a word like Utah, and nine rules
 about lists of words can't.
 
 </details>
@@ -2889,7 +2887,7 @@ r'''
 # ! TAGS: []
 
 r'''
-In Q2, the black line runs from the worst to the best way of breaking the ties. In Q3, the purple line follows the red one for three steps, because it *is* the same evidence, and then turns around.
+In Q2, the black line runs from the worst to the best way of breaking the ties. In Q3, the purple line follows the red one for three steps, because it *is* the same evidence.
 '''
 
 # ! CELL TYPE: markdown
