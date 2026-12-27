@@ -10,6 +10,7 @@ from __future__ import annotations
 import itertools
 import math
 import re
+from fractions import Fraction
 
 import torch as t
 import torch.nn.functional as F
@@ -418,3 +419,41 @@ def test_commutation_check(commutation_check):
     check = commutation_check(base, source_r, source_s, rotation[:, :1], tilted, readout, answers)
     assert check["r_first_iia"] == 1.0, "Score the R-then-S order against the targets."
     print("Commutation tests passed!")
+
+
+def test_update_belief(update_belief):
+    examples = [
+        ((60, 30, 10), (1, 3, 3), (Fraction(1, 3), Fraction(1, 2), Fraction(1, 6))),
+        ((60, 10, 30), (1, 3, 3), (Fraction(1, 3), Fraction(1, 6), Fraction(1, 2))),
+        ((60, 35, 5), (1, 3, 1), (Fraction(6, 17), Fraction(21, 34), Fraction(1, 34))),
+        ((60, 5, 35), (1, 3, 1), (Fraction(6, 11), Fraction(3, 22), Fraction(7, 22))),
+        ((66, 24, 10), (1, 3, 1), (Fraction(33, 74), Fraction(18, 37), Fraction(5, 74))),
+        ((66, 20, 14), (1, 3, 1), (Fraction(33, 70), Fraction(3, 7), Fraction(1, 10))),
+    ]
+    for percentages, weights, expected in examples:
+        prior = tuple(Fraction(p, 100) for p in percentages)
+        actual = update_belief(prior, weights)
+        assert actual == expected, f"For prior {prior} and weights {weights}, normalize the products to {expected}."
+
+    p = (Fraction(3, 5), Fraction(1, 5), Fraction(1, 5))
+    with_tie = update_belief(p, (1, 3, 3))
+    assert with_tie == (Fraction(1, 3),) * 3, "Pooling the tails produces an exact three-way tie."
+    assert update_belief(p, (2, 2, 2)) == p, "Constant evidence leaves the prior unchanged."
+    assert update_belief(p, (Fraction(1, 3), 1, 1)) == with_tie, "Scaling all weights preserves the update."
+    assert update_belief(p[::-1], (1, 2, 4)) == update_belief(p, (4, 2, 1))[::-1], (
+        "Relabel the prior, likelihood and output consistently."
+    )
+    degenerate = (Fraction(1), Fraction(0), Fraction(0))
+    for prior, weights in [
+        (degenerate, (0, 1, 1)),
+        (p, (1, 2)),
+        (p[:2], (1, 2)),
+        (p, (1, -1, 1)),
+        ((Fraction(-1, 5), Fraction(4, 5), Fraction(2, 5)), (1, 1, 1)),
+    ]:
+        try:
+            update_belief(prior, weights)
+        except ValueError:
+            continue
+        raise AssertionError(f"Raise ValueError for invalid inputs or an impossible event, got {prior}, {weights}.")
+    print("All tests in test_update_belief passed!")

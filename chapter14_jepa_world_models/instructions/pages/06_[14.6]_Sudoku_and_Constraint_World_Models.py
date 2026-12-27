@@ -12,10 +12,11 @@ import streamlit_antd_components as sac
 #     ...
 # ]
 metadata = [
-    {'title': 'Turn a board into constraints', 'icon': '1-circle-fill', 'subtitle': ''},
-    {'title': 'A tiny attention model with visible state', 'icon': '2-circle-fill', 'subtitle': ''},
-    {'title': 'From a candidate to a legal trajectory', 'icon': '3-circle-fill', 'subtitle': ''},
-    {'title': 'Causally edit a candidate representation', 'icon': '4-circle-fill', 'subtitle': ''},
+    {'title': 'A board as constraints', 'icon': '1-circle-fill', 'subtitle': ''},
+    {'title': 'Two models', 'icon': '2-circle-fill', 'subtitle': ''},
+    {'title': 'Peers and candidates', 'icon': '3-circle-fill', 'subtitle': ''},
+    {'title': 'Edit a candidate', 'icon': '4-circle-fill', 'subtitle': ''},
+    {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': ''},
     {'title': 'Bonus', 'icon': 'star', 'subtitle': ''},
 ]
 chapter_name = 'chapter14_jepa_world_models'

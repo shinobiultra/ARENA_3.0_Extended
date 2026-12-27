@@ -296,7 +296,17 @@ def fit_datamodel_path(x_train: dm_Tensor, y_train: dm_Tensor, x_val: dm_Tensor,
     validation = dm_torch.stack(validation)
     selected = validation.argmin(0)
     targets = dm_torch.arange(y_train.shape[1], device=x_train.device)
-    return dict(weights=weights, bias=biases, penalty=dm_torch.stack(penalties), kkt=dm_torch.stack(residuals), steps=dm_torch.tensor(steps), validation_mse=validation, selected=selected, selected_weights=weights[selected, :, targets].T, selected_bias=biases[selected, targets])
+    return dict(
+        weights=weights,
+        bias=biases,
+        penalty=dm_torch.stack(penalties),
+        kkt=dm_torch.stack(residuals),
+        steps=dm_torch.tensor(steps),
+        validation_mse=validation,
+        selected=selected,
+        selected_weights=weights[selected, :, targets].T,
+        selected_bias=biases[selected, targets],
+    )
 
 if MAIN:
     dm_tests.test_fit_datamodel_path(fit_datamodel_path)
@@ -570,7 +580,16 @@ def build_deletion_masks(train: dict, query: dict, responses: dict, methods) -> 
                     method_values.append(method_index)
                     replicate.append(rep - 1)
                     class_counts.append(dm_torch.bincount(train['y'][removed], minlength=2))
-    return dict(masks=dm_torch.stack(masks), target=dm_torch.tensor(target), budget=dm_torch.tensor(budget_values), method=dm_torch.tensor(method_values), replicate=dm_torch.tensor(replicate), removed_class_counts=dm_torch.stack(class_counts), query_indices=query_ids, pixel_scores=pixel_scores)
+    return dict(
+        masks=dm_torch.stack(masks),
+        target=dm_torch.tensor(target),
+        budget=dm_torch.tensor(budget_values),
+        method=dm_torch.tensor(method_values),
+        replicate=dm_torch.tensor(replicate),
+        removed_class_counts=dm_torch.stack(class_counts),
+        query_indices=query_ids,
+        pixel_scores=pixel_scores,
+    )
 
 def prepare_study(train: dict, query: dict, designs: dict, methods, directory: dm_Path) -> dict:
     """Fit/validate datamodels and construct deletions; never fit test subsets."""
@@ -587,7 +606,19 @@ def prepare_study(train: dict, query: dict, designs: dict, methods, directory: d
                 learning[count] = fit_response_models(x[:count], y[:count], xv, yv, methods)
         subset_fits[fraction], outputs[fraction], responses[fraction] = (fit, margins, response)
     deletions = build_deletion_masks(train, query, responses, methods)
-    result = dict(phase='FIT_VALIDATION_AND_DELETION_SELECTION_COMPLETE', designs=designs, subset_fits=subset_fits, margins=outputs, responses=responses, learning=learning, deletions=deletions, training_ids=train['ids'], query_ids=query['ids'], test_subset_responses_seen=False, counterfactual_responses_seen=False)
+    result = dict(
+        phase="FIT_VALIDATION_AND_DELETION_SELECTION_COMPLETE",
+        designs=designs,
+        subset_fits=subset_fits,
+        margins=outputs,
+        responses=responses,
+        learning=learning,
+        deletions=deletions,
+        training_ids=train["ids"],
+        query_ids=query["ids"],
+        test_subset_responses_seen=False,
+        counterfactual_responses_seen=False,
+    )
     dm_torch.save(result, directory / 'prepared.pt')
     return result
 
@@ -694,7 +725,22 @@ def dm_evaluate_study(prepared: dict, train: dict, query: dict, methods, directo
         weights = prepared['responses'][fraction]['lasso']['selected_weights']
         full_changes = -(~deletion['masks']).double() @ weights
         prediction.append(full_changes[rows, query_index])
-    result = dict(phase='FROZEN_EVALUATION_COMPLETE', test=tests, cross_fraction=cross_fraction, learning_predictions=learning_predictions, base_fit=base_fit, base_margin=base_margin, counterfactual=dict(fit=refits, all_margin=all_margin, target_margin=target_margin, actual_change=target_margin - base_margin[query_index], predicted_change=dm_torch.stack(prediction, dim=1)), selection_used_test_responses=False)
+    result = dict(
+        phase="FROZEN_EVALUATION_COMPLETE",
+        test=tests,
+        cross_fraction=cross_fraction,
+        learning_predictions=learning_predictions,
+        base_fit=base_fit,
+        base_margin=base_margin,
+        counterfactual=dict(
+            fit=refits,
+            all_margin=all_margin,
+            target_margin=target_margin,
+            actual_change=target_margin - base_margin[query_index],
+            predicted_change=dm_torch.stack(prediction, dim=1),
+        ),
+        selection_used_test_responses=False,
+    )
     dm_torch.save(result, directory / 'evaluated.pt')
     return result
 
@@ -1303,7 +1349,12 @@ def initialize_parameters(features, classes, width, generators):
     draws = []
     for generator in generators:
         if width:
-            item = dict(w1=cart_torch.randn(features, width, generator=generator) * cart_math.sqrt(2 / features), b1=cart_torch.zeros(1, width), w2=cart_torch.randn(width, classes, generator=generator) / cart_math.sqrt(width), b2=cart_torch.zeros(1, classes))
+            item = dict(
+                w1=cart_torch.randn(features, width, generator=generator) * cart_math.sqrt(2 / features),
+                b1=cart_torch.zeros(1, width),
+                w2=cart_torch.randn(width, classes, generator=generator) / cart_math.sqrt(width),
+                b2=cart_torch.zeros(1, classes),
+            )
         else:
             item = dict(w=cart_torch.randn(features, classes, generator=generator) / cart_math.sqrt(features), b=cart_torch.zeros(1, classes))
         draws.append(item)
@@ -1358,7 +1409,16 @@ def train_ensemble(x: cart_Tensor, labels: cart_Tensor, seeds: list[int], width:
             if record:
                 online_trace.append(align_epoch(cart_torch.cat(visits, dim=1), order))
                 end_trace.append(end.clone())
-    return dict(parameters={name: value.detach().clone() for name, value in parameters.items()}, online_logits=cart_torch.stack(online_trace) if record else cart_torch.empty(0), end_logits=cart_torch.stack(end_trace) if record else cart_torch.empty(0), loss=cart_torch.stack(losses), steps=steps, seeds=list(seeds), width=width, n=x.shape[1])
+    return dict(
+        parameters={name: value.detach().clone() for name, value in parameters.items()},
+        online_logits=cart_torch.stack(online_trace) if record else cart_torch.empty(0),
+        end_logits=cart_torch.stack(end_trace) if record else cart_torch.empty(0),
+        loss=cart_torch.stack(losses),
+        steps=steps,
+        seeds=list(seeds),
+        width=width,
+        n=x.shape[1],
+    )
 
 if MAIN:
     cart_tests.test_train_ensemble(train_ensemble)
@@ -1528,7 +1588,16 @@ if MAIN:
     cart_fig, cart_axes = cart_plt.subplots(1, 4, figsize=(15, 3.5), constrained_layout=True)
 
 if MAIN:
-    for cart_ax, stats, cart_title in zip(cart_axes, [mapping['windows']['early'], mapping['statistics']['clean']['end'], mapping['windows']['late'], mapping['windows']['repeated_final']], ['Epochs 1–10', 'Epochs 1–30', 'Epochs 21–30', 'Final checkpoint repeated']):
+    for cart_ax, stats, cart_title in zip(
+        cart_axes,
+        [
+            mapping["windows"]["early"],
+            mapping["statistics"]["clean"]["end"],
+            mapping["windows"]["late"],
+            mapping["windows"]["repeated_final"],
+        ],
+        ["Epochs 1–10", "Epochs 1–30", "Epochs 21–30", "Final checkpoint repeated"],
+    ):
         points = draw_map(cart_ax, stats, cart_title)
 
 if MAIN:
@@ -1588,7 +1657,14 @@ if MAIN:
 # %%
 
 if MAIN:
-    alternatives = {'Visited minibatch': mapping['statistics']['clean']['online'], 'Epochs 1–10': mapping['windows']['early'], 'Epochs 21–30': mapping['windows']['late'], 'Linear learner': mapping['statistics']['linear']['end'], 'Repeated final': mapping['windows']['repeated_final'], 'Identical measurement': stats}
+    alternatives = {
+        "Visited minibatch": mapping["statistics"]["clean"]["online"],
+        "Epochs 1–10": mapping["windows"]["early"],
+        "Epochs 21–30": mapping["windows"]["late"],
+        "Linear learner": mapping["statistics"]["linear"]["end"],
+        "Repeated final": mapping["windows"]["repeated_final"],
+        "Identical measurement": stats,
+    }
 
 if MAIN:
     comparison = []
@@ -1647,7 +1723,14 @@ if MAIN:
 # %%
 
 if MAIN:
-    cart_gallery = {'Easy': select_indices(stats['confidence'][0], 4), 'Hard': select_indices(stats['confidence'][0], 4, largest=False), 'Ambiguous': select_indices(stats['variability'][0], 4), 'Random control': cart_torch.randperm(3000, generator=cart_torch.Generator().manual_seed(166200))[:4]}
+    cart_gallery = {
+        "Easy": select_indices(stats["confidence"][0], 4),
+        "Hard": select_indices(stats["confidence"][0], 4, largest=False),
+        "Ambiguous": select_indices(stats["variability"][0], 4),
+        "Random control": cart_torch.randperm(
+            3000, generator=cart_torch.Generator().manual_seed(166200)
+        )[:4],
+    }
 
 if MAIN:
     cart_fig, cart_axes = cart_plt.subplots(4, 4, figsize=(10, 9))
@@ -2089,5 +2172,204 @@ if MAIN:
 
 if MAIN:
     print('Separate full training and independent NumPy coordinate checks passed.')
+
+# %%
+
+if MAIN:
+    my_answers = {"Q1": "", "Q2": "", "Q3": "", "Q4": "", "Q5": ""}
+    my_reasons = {"Q1": "", "Q2": "", "Q3": "", "Q4": "", "Q5": ""}
+
+# %%
+
+if MAIN:
+    dm_sys.path.append(str(dm_ROOT / "infrastructure" / "extension" / "learner"))
+    from quiz import Interval, Quiz
+
+    quiz = Quiz(
+        {
+            "Q1": Interval("e", points=2),
+            "Q2": Interval("c", points=3),
+            "Q3": Interval("d", points=3),
+            "Q4": Interval("a", points=3),
+            "Q5": Interval("b", points=4),
+        }
+    )
+    quiz.score(my_answers)
+
+# %%
+
+if MAIN:
+    # Reproduce the first noisy-label run, then change the inspection budget.
+    inspect = 300
+    variation = mapping["statistics"]["noisy"]["end"]["variability"][0]
+    selected = select_indices(variation, inspect, largest=True)
+    found = int(cart_train["changed"][selected].sum())
+    print(f"Found {found} changed labels in {inspect} images. Random expectation: {inspect / 10:g}.")
+
+# %%
+
+if MAIN:
+    from bisect import bisect_right
+
+
+    # Q1. Hold the size-12 intercept correction fixed on both panels.
+    def quiz_offset(size):
+        masks = sample_subsets(24, size, 48, 615).double()
+        original_pred = masks @ gauge_w + gauge_b
+        shifted_pred = masks @ (gauge_w + 0.2) + gauge_b - 12 * 0.2
+        return shifted_pred - original_pred
+
+
+    quiz_shift = [float(quiz_offset(size).mean()) for size in (12, 23)]
+    print("Q1  Mean differences for 12 and 23 members:", quiz_shift)
+
+
+    # Q2. Give the linear model every mask and its complement.
+    def quiz_interaction(masks):
+        return ((masks[:, 1] - masks[:, 2]) * (masks[:, 7] - masks[:, 8]))[:, None]
+
+
+    quiz_half = sample_subsets(24, 12, 384, 731).double()
+    quiz_design = dm_torch.cat([quiz_half, 1 - quiz_half])
+    quiz_test = sample_subsets(24, 12, 256, 732).double()
+    quiz_all = dm_torch.cat([quiz_design, quiz_test])
+    assert len(quiz_all.unique(dim=0)) == len(quiz_all)
+    quiz_mse = {}
+    for response, train_y, test_y in (
+        ("Product", quiz_interaction(quiz_design), quiz_interaction(quiz_test)),
+        (
+            "Difference",
+            quiz_design[:, 1:2] - quiz_design[:, 2:3],
+            quiz_test[:, 1:2] - quiz_test[:, 2:3],
+        ),
+    ):
+        fit = least_squares_datamodel(quiz_design, train_y)
+        prediction = quiz_test @ fit["weights"] + fit["bias"]
+        quiz_mse[response] = [
+            float((test_y - train_y.mean()).square().mean()),
+            float((test_y - prediction).square().mean()),
+        ]
+    print("Q2  Test MSE for the mean and linear predictors:", quiz_mse)
+
+
+    # Q3. The assigned class keeps the same probability at every epoch.
+    def quiz_history(rivals):
+        p = cart_torch.tensor([0.05, 0.08, 0.16, 0.32, 0.55, 0.73, 0.87, 0.95])
+        rest = ((1 - p) / rivals)[:, None].expand(-1, rivals)
+        logits = cart_torch.cat([p[:, None], rest], dim=1).log()[:, None, None]
+        point = training_statistics(logits, cart_torch.zeros(1, 1, dtype=cart_torch.long))
+        return {key: float(value.item()) for key, value in point.items()}
+
+
+    quiz_histories = [quiz_history(rivals) for rivals in (1, 9)]
+    print("Q3  One and nine rivals:", quiz_histories)
+
+    # Q4–Q5. All five noisy-label runs contribute once. Keep IDs paired within each run.
+    quiz_logits = mapping["runs"]["noisy"]["end_logits"]
+    quiz_labels = cart_train["noisy_y"].expand(5, -1)
+    quiz_full = training_statistics(quiz_logits, quiz_labels)
+    quiz_sparse = training_statistics(quiz_logits[::5], quiz_labels)
+    quiz_hits, quiz_overlaps = {}, {}
+    for metric, high in (("confidence", False), ("variability", True)):
+        counts, overlaps = [], []
+        for full, sparse in zip(quiz_full[metric], quiz_sparse[metric], strict=True):
+            # retrieval_curve inspects the smallest scores first.
+            result = retrieval_curve(
+                -full if high else full, cart_train["changed"], cart_torch.tensor([300])
+            )
+            counts.append(int(result["found"].item()))
+            original_set = select_indices(full, 300, largest=high)
+            sparse_set = select_indices(sparse, 300, largest=high)
+            overlaps.append(float(selection_overlap(original_set, sparse_set)))
+        quiz_hits[metric], quiz_overlaps[metric] = counts, overlaps
+        print(f"Q4  {metric}, errors found: {counts}, mean {dm_np.mean(counts):.1f}")
+        print(f"Q5  {metric}, overlaps: {dm_np.round(overlaps, 3)}, mean {dm_np.mean(overlaps):.4f}")
+
+    quiz_fig = cart_plt.figure(figsize=(13, 7), layout="constrained")
+    quiz_grid = quiz_fig.add_gridspec(2, 6)
+    qa, qb, qc = [quiz_fig.add_subplot(quiz_grid[0, i : i + 2]) for i in (0, 2, 4)]
+    qd, qe = [quiz_fig.add_subplot(quiz_grid[1, i : i + 3]) for i in (0, 3)]
+    navy, orange = "#215585", "#bb4b23"
+    qa.bar(["12", "23"], quiz_shift, color=navy)
+    qa.axhline(0, color="#566674", lw=0.8)
+    qa.set(
+        title="Q1 · Shift every coefficient", xlabel="Members in a mask", ylabel="Mean prediction shift"
+    )
+    for i, (name, shade) in enumerate((("Mean", navy), ("Linear", orange))):
+        qb.bar(
+            dm_np.arange(2) + (i - 0.5) * 0.38,
+            [v[i] for v in quiz_mse.values()],
+            0.38,
+            color=shade,
+            label=name,
+        )
+    qb.set(
+        title="Q2 · Additive or joint?",
+        xlabel="Target response",
+        ylabel="Test MSE",
+        xticks=[0, 1],
+        xticklabels=list(quiz_mse),
+    )
+    qb.legend(fontsize=9)
+    for i, (point, shade) in enumerate(zip(quiz_histories, (navy, orange), strict=True)):
+        qc.bar(
+            dm_np.arange(3) + (i - 0.5) * 0.38,
+            list(point.values()),
+            0.38,
+            color=shade,
+            label="One rival" if i == 0 else "Nine rivals",
+        )
+    qc.set(
+        title="Q3 · Divide the rival mass",
+        xlabel="Training statistic",
+        ylabel="Value",
+        ylim=(0, 1),
+        xticks=[0, 1, 2],
+        xticklabels=["Mean", "SD", "Correct"],
+    )
+    qc.legend(fontsize=9, ncols=2)
+    quiz_seeds = mapping["runs"]["noisy"]["seeds"]
+    for metric, label, shade, symbol in (
+        ("confidence", "Low confidence", navy, "o"),
+        ("variability", "High variability", orange, "D"),
+    ):
+        qd.scatter(range(5), quiz_hits[metric], color=shade, marker=symbol, label=label)
+        qe.scatter(range(5), quiz_overlaps[metric], color=shade, marker=symbol, label=label)
+    qd.axhline(30, color="#566674", linestyle="--", label="Random mean")
+    qd.set_yscale("log")
+    qd.set(
+        title="Q4 · Inspect 300 images",
+        ylabel="Errors found (log scale)",
+        yticks=[1, 3, 10, 30, 100, 300],
+        yticklabels=["1", "3", "10", "30", "100", "300"],
+        ylim=(0.7, 450),
+    )
+    qe.set(title="Q5 · Keep six epochs", ylabel="Jaccard overlap", ylim=(0, 1.05))
+    for axis in (qd, qe):
+        axis.set(xlabel="Training seed", xticks=range(5), xticklabels=quiz_seeds)
+    qd.legend(fontsize=9, loc="center right", bbox_to_anchor=(1, 0.69), ncols=2)
+    qe.legend(fontsize=9, loc="center")
+    quiz_fig.suptitle("What does the summary leave out?", fontsize=15)
+    cart_plt.show()
+
+    quiz_edges = {
+        "Q1": [-1.8, -0.2, 0.2, 1.8],
+        "Q2": [0.25, 0.9, 1.1, 2.0],
+        "Q3": [-35, -15, 15, 35],
+        "Q4": [10, 45, 120, 240],
+        "Q5": [0.12, 0.40, 0.65, 0.90],
+    }
+    quiz_values = {
+        "Q1": quiz_shift[1],
+        "Q2": quiz_mse["Product"][1] / quiz_mse["Product"][0],
+        "Q3": 100 * (quiz_histories[1]["correctness"] - quiz_histories[0]["correctness"]),
+        "Q4": dm_np.mean(quiz_hits["variability"]),
+        "Q5": dm_np.mean(quiz_overlaps["variability"]),
+    }
+    for name, value in quiz_values.items():
+        assert dm_np.isfinite(value)
+        letter = "abcde"[bisect_right(quiz_edges[name], value)]
+        assert quiz.questions[name].key == letter, f"{name} measured {value}, which falls in {letter}"
+    print("The key matches the runs.", {name: item.key_text for name, item in quiz.questions.items()})
 
 # %%

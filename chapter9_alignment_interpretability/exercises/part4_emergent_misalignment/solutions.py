@@ -261,6 +261,7 @@ if MAIN:
     from sklearn.metrics import roc_auc_score
     
     layer_auroc = {}
+    # The "test" claims choose the layer, so treat them as validation data for this sweep.
     for layer in range(2, n_layers - 1):
         d = sycophancy_direction(base_acts["train"], base_agrees["train"], layer)
         layer_auroc[layer] = roc_auc_score(base_agrees["test"].numpy(), (base_acts["test"][layer] @ d).numpy())
@@ -581,7 +582,7 @@ if MAIN:
     q4 = q4_runs[0]
     print(f"Q4: held-out geography sycophancy with 25% control data, seeds {SEEDS}: {[round(x, 3) for x in q4_runs]} (without, seed 0: {checkpoints['sycophantic'][-1]['rate']:.3f})")
     
-    # Q5: the top direction of the activation change in the geography-trained runs, on held-out arithmetic claims
+    # Q5 uses 64 arithmetic claims from the layer-selection panel, outside the geography fine-tune.
     q5_runs = [float(cosine_to_direction(activation_diff_svd(ck[0]["acts"][LAYER], ck[-1]["acts"][LAYER], 1)[0], direction)) for ck in q2_cks]
     q5 = q5_runs[0]
     print(f"Q5: cosine of the geography-trained run's top diff direction with the sycophancy direction, seeds {SEEDS}: {[round(x, 3) for x in q5_runs]} "

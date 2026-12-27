@@ -361,8 +361,8 @@ chapters:
       exercise_dir: part2_mixture_of_experts
       page_file: 02_[5.2]_Mixture_of_Experts_from_Scratch.md
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-11.png
-      streamlit_description: Build top-k routing, capacity, dispatch and the router losses; find that accuracy can't tell balanced from collapsed routing, plant specialists as the control an ablation must detect, then read and remove the experts of a real 32-expert MoE.
-      streamlit_description_short: Build top-k routing, capacity, dispatch and the router losses; find that accuracy can't tell balanced from collapsed routing, plant specialists as the control an ablation must detect, then read and remove the experts of a real 32-expert MoE
+      streamlit_description: Build top-k routing, capacity, dispatch and the router losses; find that accuracy can't tell balanced from collapsed routing, switch the capacity in the middle of training and track what the model needs its experts for, then read and remove the experts of a real 32-expert MoE.
+      streamlit_description_short: Build top-k routing, capacity, dispatch and the router losses; find that accuracy can't tell balanced from collapsed routing, switch the capacity in the middle of training and track what the model needs its experts for, then read and remove the experts of a real 32-expert MoE
     - id: 3_mamba_from_scratch
       number: '5.3'
       title: Mamba from Scratch
@@ -572,8 +572,8 @@ chapters:
       exercise_dir: part5_causal_scrubbing
       page_file: 05_[8.5]_Causal_Scrubbing.md
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-13-2.png
-      streamlit_description: 'Build causal scrubbing from scratch, from a toy with a known answer to the two-layer induction model: the textbook induction story recovers 55% of the loss, a refined hypothesis in which queries and keys read two or three tokens of context 87%, and wrong controls score near zero. See how the resampling distribution and the average can mislead, then test your predictions in a held-out quiz.'
-      streamlit_description_short: 'Build causal scrubbing from scratch, from a toy with a known answer to the two-layer induction model: the textbook induction story recovers 55% of the loss, a refined hypothesis in which queries and keys read two or three tokens of context 87%, and wrong controls score near zero'
+      streamlit_description: 'The same token, seen twice with different continuations: does a two-layer model''s induction circuit notice what came before it? Build causal scrubbing from scratch, score rival explanations of the circuit on a toy and on the model, then swap a single head''s message to see which head makes the choice. Test your predictions in a held-out quiz.'
+      streamlit_description_short: 'The same token, seen twice with different continuations: does a two-layer model''s induction circuit notice what came before it? Build causal scrubbing from scratch, score rival explanations of the circuit on a toy and on the model, then swap a single head''s message to see which head makes the choice'
     - id: 6_sparse_feature_circuits
       number: '8.6'
       title: Sparse Feature Circuits and SHIFT
@@ -588,8 +588,8 @@ chapters:
       exercise_dir: part7_attribution_graphs
       page_file: 07_[8.7]_Circuit_Tracing_with_Attribution_Graphs.md
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-13-2.png
-      streamlit_description: Score a planted graph's edges exactly and with integrated gradients, then build transcoder attribution graphs with error nodes for GPT-2 Small, prune them by influence, and test every supernode's predicted effect against an intervention on the real model, with random and direct-only controls and a frozen-attention check that exposes what the graph can't see.
-      streamlit_description_short: Score a planted graph's edges exactly and with integrated gradients, then build transcoder attribution graphs with error nodes for GPT-2 Small, prune them by influence, and test every supernode's predicted effect against an intervention on the real model, with random and direct-only controls and a frozen-attention check that exposes what the graph can't see
+      streamlit_description: 'Score a planted graph''s edges exactly and with integrated gradients, then build transcoder attribution graphs with error nodes for GPT-2 Small, prune them by influence, and test every supernode''s predicted effect on GPT-2 itself, with controls that push equally hard. Then find out which predictions fail, and why: run the same intervention in the graph''s own replacement model and put GPT-2''s MLPs back one at a time.'
+      streamlit_description_short: Score a planted graph's edges exactly and with integrated gradients, then build transcoder attribution graphs with error nodes for GPT-2 Small, prune them by influence, and test every supernode's predicted effect on GPT-2 itself, with controls that push equally hard
     - id: 8_circuit_benchmarks
       number: '8.8'
       title: Benchmarking Circuit Discovery on Compiled Transformers
@@ -857,8 +857,8 @@ chapters:
       exercise_dir: part4_diffusion_saes
       page_file: 04_[13.4]_Sparse_Autoencoders_for_Diffusion_Models.md
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-05.png
-      streamlit_description: Record a cross-attention block of SDXL-Turbo, train a top-k sparse autoencoder on about 100,000 of its activation vectors, read features through the picture patches that light them up, and steer generation with error-preserving feature edits against random-feature and reconstruction-only controls. Then audit weather and the perceived sex, age and ethnicity that neutral prompts leave open, find the features that track them, and rebalance them DiffLens-style against prompt fidelity.
-      streamlit_description_short: Record a cross-attention block of SDXL-Turbo, train a top-k sparse autoencoder on about 100,000 of its activation vectors, read features through the picture patches that light them up, and steer generation with error-preserving feature edits against random-feature and reconstruction-only controls
+      streamlit_description: 'Record a transformer block of SDXL-Turbo, train a top-k sparse autoencoder on about 97,000 of its activation vectors, name its features and check the names on new pictures, then paint: put two features on the two halves of a picture, swap them, and measure where each one lands, with each as the control for the other. Attack your own score, repair it, and finish with a blind test. Then search for features that go with animals and with the perceived sex that a neutral prompt leaves open, and put the winners through shuffled labels, new pictures and matched controls.'
+      streamlit_description_short: 'Record a transformer block of SDXL-Turbo, train a top-k sparse autoencoder on about 97,000 of its activation vectors, name its features and check the names on new pictures, then paint: put two features on the two halves of a picture, swap them, and measure where each one lands, with each as the control for the other'
     - id: 5_dit_concept_attention
       number: '13.5'
       title: Diffusion Transformers and ConceptAttention

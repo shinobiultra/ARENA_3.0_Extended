@@ -760,7 +760,12 @@ r'''
 scene=dict(color="red",shape="circle",background="striped")
 actions=[dict(tool="activation",scene=scene),dict(tool="ablate",scene=scene,feature=0),dict(tool="ablate",scene=scene,feature=2),dict(tool="steer",scene=scene,feature=0,amount=-.5)]
 observations=[execute_tool(a,target_unit)["activation"] for a in actions]
-fig,ax=plt.subplots(figsize=(8,3));ax.bar(["no edit","remove red","remove stripe control","red dose −.5"],observations);ax.set(ylabel="unit activation",title="The planted conjunction needs red, not a stripe",ylim=(0,1.1));ax.tick_params(axis="x",rotation=15);fig.tight_layout();plt.show()
+fig, ax = plt.subplots(figsize=(8, 3))
+ax.bar(["no edit", "remove red", "remove stripe control", "red dose −.5"], observations)
+ax.set(ylabel="unit activation", title="The planted conjunction needs red, not a stripe", ylim=(0, 1.1))
+ax.tick_params(axis="x", rotation=15)
+fig.tight_layout()
+plt.show()
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -1389,7 +1394,14 @@ display(pd.DataFrame({"scene":[str(s) for s in evaluation],"observed":report["ob
 fig,axes=plt.subplots(1,2,figsize=(11,4));names=list(explanations)
 axes[0].bar(names,[report["methods"][n]["mse"] for n in names]);axes[0].set(ylabel="mean squared error / 4 striped scenes",ylim=(0,1.05),title="Simulation checks the explanation");axes[0].tick_params(axis="x",rotation=20)
 scene=dict(color="red",shape="circle",background="striped")
-axes[1].bar(["red edit","shape edit","stripe control"],[intervention_effect(scene,j,target_unit) for j in range(3)]);axes[1].set(ylabel="baseline − ablated activation",title="The causal check needs two object properties");axes[1].tick_params(axis="x",rotation=20);fig.tight_layout();plt.show()
+axes[1].bar(
+    ["red edit", "shape edit", "stripe control"],
+    [intervention_effect(scene, j, target_unit) for j in range(3)],
+)
+axes[1].set(ylabel="baseline − ablated activation", title="The causal check needs two object properties")
+axes[1].tick_params(axis="x", rotation=20)
+fig.tight_layout()
+plt.show()
 print("frozen explanations",explanations)
 print("controller calls",final_agent["calls"],"reason",final_agent["reason"])
 print("simulation errors",{n:d["mse"] for n,d in report["methods"].items()})

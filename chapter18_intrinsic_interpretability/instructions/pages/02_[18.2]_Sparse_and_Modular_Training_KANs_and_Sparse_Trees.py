@@ -12,10 +12,11 @@ import streamlit_antd_components as sac
 #     ...
 # ]
 metadata = [
-    {'title': 'Pay for connections', 'icon': '1-circle-fill', 'subtitle': '(25%)'},
-    {'title': 'Learn functions on edges', 'icon': '2-circle-fill', 'subtitle': '(25%)'},
-    {'title': 'Build a sparse tree', 'icon': '3-circle-fill', 'subtitle': '(25%)'},
+    {'title': 'Pay for connections', 'icon': '1-circle-fill', 'subtitle': '(20%)'},
+    {'title': 'Learn functions on edges', 'icon': '2-circle-fill', 'subtitle': '(20%)'},
+    {'title': 'Build a sparse tree', 'icon': '3-circle-fill', 'subtitle': '(20%)'},
     {'title': 'Compare the explanations', 'icon': '4-circle-fill', 'subtitle': '(25%)'},
+    {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': '(15%)'},
     {'title': 'Bonus', 'icon': 'star', 'subtitle': ''},
 ]
 chapter_name = 'chapter18_intrinsic_interpretability'
