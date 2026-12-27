@@ -2253,6 +2253,8 @@ With the two sets of codes, **0.99 and 1.00** of the replies are in the language
 
 **The mental model.** The convolution only ever holds the last three tokens. As soon as the model has read three tokens of the question, nothing of the message is left in it. The RG-LRU's state is the only part of a recurrent block that can carry "German" from the message to the answer.
 
+This also settles a doubt you may have had in Part 2. When the code comes first, the language is the last word of the message, so the convolution still holds it when the question starts. The crossing alone couldn't rule out that this copy decides the language. This experiment does.
+
 If you chose c, you may have counted two things and given each of them half. If you chose a, you may have expected the block to break when its two parts disagree. They only disagree for three tokens.
 
 </details>
