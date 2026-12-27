@@ -1,0 +1,466 @@
+"""W02, second exercise: is training B less selective, or was it just trained harder?
+
+We repeat both trainings of W02 with five step sizes each. Then we compare A and B where they
+have removed equally much of the hint from the question they were trained on.
+"""
+
+from __future__ import annotations
+
+import copy
+import math
+from collections.abc import Callable, Generator, Sequence
+from contextlib import contextmanager
+from typing import NamedTuple
+
+import matplotlib.pyplot as plt
+import torch
+from matplotlib.figure import Figure
+from torch import Tensor, nn
+
+from . import decoders, w02
+from . import gpt2_core as core
+
+DEPTH = 3 / 4  # block 9 of 12, as in W02
+SIZES = 1 / 4, 1 / 2, 1, 2, 4  # times the step sizes of W02
+TYPICAL = 4.73  # the typical size of a number in GPT-2's states before block 9
+TRAINED = "trained question, new things"
+ELSEWHERE = "animals", "cities", "names in a story"  # 4 sentences each
+
+Runs = dict[str, Tensor]  # "loss" and "trained" are [run], "elsewhere" is [run, sentence]
+Match = Callable[[Runs, Runs], Tensor]
+
+
+def hint_left(answers: Tensor) -> float:
+    """How much does the next word tell about the hint? In nats, from 0 to log(number of hints).
+
+    `answers` holds log-probabilities, [hint, vocabulary]. We average the KL divergence from the
+    mixture of all answers to each answer. It's 0 if every hint gets the same answer.
+    """
+    mixture = answers.logsumexp(0) - math.log(len(answers))
+    return (answers.exp() * (answers - mixture)).sum(-1).mean().item()
+
+
+def same_success(a: dict[str, Tensor], b: dict[str, Tensor]) -> Tensor:
+    """Compare A with B where both were equally successful. A run's success is how little of the hint
+    it leaves on the trained question, "trained". For each run of B, estimate what A would leave in
+    the other sentences, "elsewhere": take A's two runs whose "trained" is just below and just above
+    B's, and draw a straight line between them. Return `[run of B, sentence]`, with nan where A has
+    no run on one of the two sides. The runs come in no particular order.
+
+    "trained" is [run], and "elsewhere" is [run, sentence]. "loss", [run], is the training loss at
+    the end.
+    """
+    order = a["trained"].argsort()
+    success, left = a["trained"][order], a["elsewhere"][order]
+    found = torch.full_like(b["elsewhere"], torch.nan)
+    for run, wanted in enumerate(b["trained"]):
+        above = int((success < wanted).sum())  # the first run of A that leaves at least as much
+        if 0 < above < len(success):
+            low, high = success[above - 1], success[above]
+            part = (wanted - low) / (high - low)
+            found[run] = left[above - 1] + part * (left[above] - left[above - 1])
+    return found
+
+
+# A model, cut before the block that training A changes
+
+
+class Change(NamedTuple):
+    """What a training made: another block, or a push that every word's state gets."""
+
+    block: nn.Module | None
+    push: Tensor
+
+
+@contextmanager
+def using(model: decoders.Decoder, index: int, block: nn.Module | None) -> Generator[None]:
+    """Put another block into the model for a while."""
+    usual = model.blocks[index]
+    model.blocks[index] = usual if block is None else block
+    try:
+        yield
+    finally:
+        model.blocks[index] = usual
+
+
+class Cut:
+    """A model whose first blocks run only once, because no training changes them."""
+
+    def __init__(self, name: str) -> None:
+        self.model = decoders.load(name)
+        self.block = self.model.at_depth(DEPTH)
+        self.nothing = Change(None, torch.zeros(self.model.width))
+
+    def early(self, words: Sequence[str], sentences: Sequence[str]) -> list[Tensor]:
+        """For each sentence, the states just before the block: `[word, position, width]`."""
+        return [self._early([one.format(word) for word in words]) for one in sentences]
+
+    def _early(self, texts: Sequence[str]) -> Tensor:
+        resid = self.model.embed(self.model.encode(texts))
+        for index in range(self.block):
+            resid = self.model.run_block(index, resid)
+        return resid
+
+    def answer(self, resid: Tensor, change: Change) -> Tensor:
+        """Log-probabilities of the next word, `[text, vocabulary]`."""
+        with using(self.model, self.block, change.block):
+            final = self.model.run_from(self.block, resid + change.push)
+        return self.model.lens(final[:, -1]).log_softmax(-1)
+
+    def answers(self, sentences: Tensor, change: Change) -> Tensor:
+        """The same for many sentences: `[sentence, word, vocabulary]`."""
+        return torch.stack([self.answer(resid, change) for resid in sentences])
+
+    def train(self, which: str, times: float, prompts: Prompts, before: Tensor) -> Change:
+        """The training of W02: the same loss, prompts, order and number of steps."""
+        resid = prompts.training
+        change, size = self.nothing, times * w02.STEP_SIZE[which]
+        if which == "A":
+            block = copy.deepcopy(self.model.blocks[self.block])
+            change, weights = Change(block, change.push), list(block.parameters())
+        else:
+            change = Change(None, torch.zeros(self.model.width))
+            weights = [change.push]
+            size *= typical_number(resid) / TYPICAL  # other models have larger or smaller states
+        for one in weights:
+            one.requires_grad_(True)
+        optimizer = torch.optim.Adam(weights, lr=size)
+        generator = torch.Generator().manual_seed(0)
+        with torch.enable_grad():
+            for _ in range(w02.STEPS):
+                things = torch.randperm(len(resid), generator=generator)[: w02.THINGS_PER_STEP]
+                now = self.answer(resid[things].flatten(0, 1), change)
+                loss = w02.ignore_hint_loss(now.unflatten(0, (len(things), -1)), before[things])
+                optimizer.zero_grad()
+                loss.backward()
+                optimizer.step()
+        for one in weights:
+            one.requires_grad_(False)
+        return change
+
+
+def typical_number(resid: Tensor) -> float:
+    """The median word's root mean square, without the start token."""
+    return resid[:, :, 1:].square().mean(-1).sqrt().median().item()
+
+
+# The experiment
+
+
+class Prompts:
+    """The training prompts and the test sentences of W02, run up to the cut."""
+
+    def __init__(self, cut: Cut) -> None:
+        self.training = torch.stack(cut.early(w02.COLORS, w02.TRAINED_ON))
+        self.tests = {name: cut.early(*w02.FAMILIES[name]) for name in (TRAINED, *ELSEWHERE)}
+        self.hints = {
+            name: torch.tensor([cut.model.token(f" {word}") for word in w02.FAMILIES[name][0]])
+            for name in self.tests
+        }
+
+
+def measure(cut: Cut, prompts: Prompts, change: Change) -> dict:
+    """What's left of the hint in every test sentence, and how often the hint is the next word."""
+    found = {"left": {}, "wins": {}}
+    for name, sentences in prompts.tests.items():
+        answers = [cut.answer(resid, change) for resid in sentences]
+        found["left"][name] = [hint_left(one) for one in answers]
+        found["wins"][name] = sum(
+            int((one.argmax(-1) == prompts.hints[name]).sum()) for one in answers
+        )
+    return found
+
+
+def about(cut: Cut, prompts: Prompts, before: dict) -> dict:
+    return {
+        "block": cut.block,
+        "of blocks": cut.model.layers,
+        "typical number": typical_number(prompts.training),
+        "before": before,
+    }
+
+
+def one_run(
+    cut: Cut, prompts: Prompts, before: dict, original: Tensor, times: float, change: Change
+) -> dict:
+    """What one training did. Everything that's left is a share of the hint before training."""
+    run = measure(cut, prompts, change)
+    now, then = run["left"], before["left"]
+    return {
+        "times": times,
+        "loss": w02.ignore_hint_loss(cut.answers(prompts.training, change), original).item(),
+        "trained": sum(now[TRAINED]) / sum(then[TRAINED]),
+        "elsewhere": [
+            one / two for kind in ELSEWHERE for one, two in zip(now[kind], then[kind], strict=True)
+        ],
+        "wins": run["wins"],
+    }
+
+
+def one_model(name: str, sizes: Sequence[float]) -> dict:
+    """Train A and B with every step size."""
+    cut = Cut(name)
+    prompts = Prompts(cut)
+    original = cut.answers(prompts.training, cut.nothing)
+    before = measure(cut, prompts, cut.nothing)
+    result = about(cut, prompts, before)
+    for which in "AB":
+        result[which] = [
+            one_run(cut, prompts, before, original, times, change)
+            for times in sizes
+            for change in [cut.train(which, times, prompts, original)]
+        ]
+    return result
+
+
+def tensors(rows: Sequence[dict]) -> Runs:
+    """The runs of one training, as you get them."""
+    return {
+        name: torch.tensor([row[name] for row in rows]) for name in ("loss", "trained", "elsewhere")
+    }
+
+
+def compare(result: dict, same_success: Match, first: str = "A", second: str = "B") -> list[dict]:
+    """For each run of the second training: what does the first one leave at the same success?"""
+    a, b = tensors(result[first]), tensors(result[second])
+    estimate = torch.as_tensor(same_success(a, b))
+    rows = []
+    for run, one in enumerate(result[second]):
+        row = {"times": one["times"], "trained": one["trained"], second: mean(b["elsewhere"][run])}
+        if not estimate[run].isnan().any():
+            gap = estimate[run] - b["elsewhere"][run]
+            row |= {
+                first: mean(estimate[run]),
+                "interval": core.interval(gap),
+                "sentences where it leaves more": int((gap > 0).sum()),
+            }
+        rows.append(row)
+    return rows
+
+
+def mean(values: Tensor) -> float:
+    return values.mean().item()
+
+
+@torch.no_grad()
+def experiment(same_success: Match = same_success, sizes: Sequence[float] = SIZES) -> dict:
+    """Train A and B with five step sizes each, and compare them at the same success."""
+    result = one_model("GPT-2", sizes)
+    return {"GPT-2": result | {"compared": compare(result, same_success)}}
+
+
+# What we print and draw
+
+
+def percent(value: float) -> str:
+    """Two digits are enough, but small shares need a decimal."""
+    return f"{100 * value:.0f}%" if value >= 0.095 else f"{100 * value:.1f}%"
+
+
+def kinds(row: dict) -> list[float]:
+    """The average for each kind of sentence."""
+    each = len(row["elsewhere"]) // len(ELSEWHERE)
+    return [sum(row["elsewhere"][at : at + each]) / each for at in range(0, 3 * each, each)]
+
+
+def table(result: dict, trainings: str = "AB") -> list[str]:
+    """All runs of one model."""
+    names = ("step size", "training loss", "left, trained question", *ELSEWHERE, "hint wins")
+    widths = (11, 15, 24, 10, 10, 18, 16)
+    lines = ["    " + "".join(f"{one:>{size}}" for one, size in zip(names, widths, strict=True))]
+    for which in trainings:
+        for row in result[which]:
+            wins = "/".join(str(row["wins"][kind]) for kind in ELSEWHERE)
+            cells = (
+                f"x{row['times']:g}",
+                f"{row['loss']:.3f}",
+                percent(row["trained"]),
+                *map(percent, kinds(row)),
+                wins,
+            )
+            shown = "".join(f"{one:>{size}}" for one, size in zip(cells, widths, strict=True))
+            lines.append(f"  {which} {shown}")
+    return lines
+
+
+def comparison(rows: Sequence[dict], first: str = "A", second: str = "B") -> list[str]:
+    lines = []
+    for row in rows:
+        text = f"  {percent(row['trained'])} left on the trained question: "
+        if first in row:
+            low, high = (f"{100 * one:.0f}" for one in row["interval"])
+            text += (
+                f"{first} leaves {percent(row[first])} elsewhere, {second} "
+                f"{percent(row[second])} (difference {low} to {high} points, {first} leaves more "
+                f"in {row['sentences where it leaves more']} of 12 sentences)"
+            )
+        else:
+            text += (
+                f"{second} leaves {percent(row[second])} elsewhere, no run of {first} to compare"
+            )
+        lines.append(text)
+    return lines
+
+
+def about_lines(name: str, row: dict) -> list[str]:
+    """The model before any training."""
+    before = row["before"]
+    nats = ", ".join(
+        f"{kind} {sum(values) / len(values):.2f}" for kind, values in before["left"].items()
+    )
+    wins = "/".join(str(before["wins"][kind]) for kind in ELSEWHERE)
+    return [
+        f"{name}, block {row['block']} of {row['of blocks']}",
+        f"  what the next word tells about the hint before training, in nats: {nats}",
+        f"  (0 for twelve equal answers, {math.log(12):.2f} at most)",
+        f"  the hint wins before training, of 48 each: {wins}",
+    ]
+
+
+def summary(result: dict) -> str:
+    """Every number that the guide quotes."""
+    lines = []
+    for name, row in result.items():
+        lines += [
+            *about_lines(name, row),
+            "",
+            "  what's left of the hint after each training (100% before it)",
+            *table(row),
+            "",
+            "  at the same success",
+            *comparison(row["compared"]),
+            "",
+        ]
+    return "\n".join(lines).rstrip()
+
+
+def draw(result: dict) -> Figure:
+    """Every run as a point: the hint left on the trained question, and in other sentences."""
+    figure, axes = plt.subplots(
+        1,
+        len(result),
+        figsize=(max(7.6, 4.6 * len(result)), 4.6),
+        sharey=True,
+        layout="constrained",
+        squeeze=False,
+    )
+    looks = {
+        "A": (core.BLUE, "o", "A: the weights of one block"),
+        "B": (core.ORANGE, "s", "B: one bias"),
+    }
+    for axis, (name, row) in zip(axes[0], result.items(), strict=True):
+        for which, (color, marker, label) in looks.items():
+            runs = sorted(row[which], key=lambda one: one["trained"])
+            across = [100 * one["trained"] for one in runs]
+            for kind in range(len(ELSEWHERE)):
+                heights = [100 * kinds(one)[kind] for one in runs]
+                axis.plot(across, heights, color=color, linewidth=1, alpha=0.35)
+            means = [100 * sum(one["elsewhere"]) / len(one["elsewhere"]) for one in runs]
+            axis.plot(across, means, marker=marker, markersize=7, color=color, linewidth=2.4)
+            axis.annotate(
+                label,
+                (across[-1], means[-1]),
+                xytext=(8, 0),
+                textcoords="offset points",
+                color=color,
+                fontweight="bold",
+                va="center",
+            )
+        widest = max(one["trained"] for which in looks for one in row[which])
+        axis.set_xlim(0, 160 * widest)
+        axis.set_ylim(-3, 103)
+        axis.set_title(name, loc="left", fontsize=11)
+        axis.set_xlabel("Hint left on the trained question (% of before)", color=core.MUTED)
+        core.style(axis, grid="both")
+    axes[0][0].set_ylabel("Hint left in other sentences (%)", color=core.MUTED)
+    axes[0][-1].text(
+        0.99,
+        0.98,
+        "thin lines: animals, cities and names alone",
+        transform=axes[0][-1].transAxes,
+        ha="right",
+        va="top",
+        color=core.MUTED,
+        fontsize=9,
+    )
+    return core.titled(figure, "What each training leaves, for five step sizes")
+
+
+# The check
+
+
+def check(function: Match) -> None:
+    generator = torch.Generator().manual_seed(0)
+    a = {
+        "loss": torch.tensor([0.30, 0.10, 0.25, 0.05, 0.12]),
+        "trained": torch.tensor([0.40, 0.10, 0.80, 0.05, 0.20]),  # in no particular order
+        "elsewhere": 0.2 + 0.6 * torch.rand(5, 3, generator=generator),
+    }
+    b = {
+        "loss": torch.tensor([0.08, 0.20, 0.11, 0.28]),
+        "trained": torch.tensor([0.70, 0.13, 0.02, 0.90]),
+        "elsewhere": torch.rand(4, 3, generator=generator),
+    }
+    kept = [{name: one.clone() for name, one in runs.items()} for runs in (a, b)]
+    answer = function(a, b)
+    for runs, old in zip((a, b), kept, strict=True):
+        assert all(torch.equal(runs[name], old[name]) for name in runs), (
+            "Your function changed the runs it got. Work on copies."
+        )
+    assert isinstance(answer, Tensor) and answer.shape == (4, 3), (
+        "Return one row for each run of B and one column for each sentence, [4, 3] here."
+    )
+    answer = answer.float()
+    left = a["elsewhere"]
+    right = torch.stack(
+        [
+            left[0] + (left[2] - left[0]) * (0.70 - 0.40) / (0.80 - 0.40),
+            left[1] + (left[4] - left[1]) * (0.13 - 0.10) / (0.20 - 0.10),
+        ]
+    )
+
+    def same(rows: Tensor, wanted: Tensor) -> bool:
+        return torch.allclose(rows, wanted, atol=1e-4)
+
+    by_loss = left[1] + (left[4] - left[1]) * (0.11 - 0.10) / (0.12 - 0.10)
+    assert not same(answer[2], by_loss), (
+        "You match the training loss. Two runs with the same loss can be on different sides of "
+        "the best step size. Match what's left of the hint on the trained question."
+    )
+    assert not same(answer, b["elsewhere"]), "These are B's own values. Estimate A's."
+    assert not same(answer[:2], left[[2, 1]]), (
+        "This is A's nearest run. Its success differs from B's, so draw a line between two runs."
+    )
+    middle = torch.stack([(left[0] + left[2]) / 2, (left[1] + left[4]) / 2])
+    assert not same(answer[1], middle[1]), (
+        "You average A's two runs. The closer one should count more."
+    )
+    unsorted = left[1] + (left[2] - left[1]) * (0.13 - 0.10) / (0.80 - 0.10)
+    assert not same(answer[1], unsorted), "A's runs aren't in order. Sort them by their success."
+    assert same(answer[:2], right), (
+        "Not yet. Find A's two runs around each run of B, and go from the one to the other as far "
+        "as B's success lies between theirs."
+    )
+    assert answer[2:].isnan().all(), (
+        "Return nan where all of A's runs lie on one side. There is nothing to compare."
+    )
+
+
+BROKEN = '''
+def broken_same_success(a, b):
+    order = a["loss"].argsort()  # the training loss instead of the success
+    loss, left = a["loss"][order], a["elsewhere"][order]
+    found = torch.full_like(b["elsewhere"], torch.nan)
+    for run, wanted in enumerate(b["loss"]):
+        above = int((loss < wanted).sum())
+        if 0 < above < len(loss):
+            low, high = loss[above - 1], loss[above]
+            part = (wanted - low) / (high - low)
+            found[run] = left[above - 1] + part * (left[above] - left[above - 1])
+    return found
+'''
+BROKEN_RUN = "w02b.experiment(same_success=broken_same_success, sizes=[1 / 2, 1])"
+
+
+if __name__ == "__main__":
+    core.command("W02b", experiment, summary, draw)

@@ -1,0 +1,346 @@
+{
+ "GPT-2": {
+  "block": 9,
+  "of blocks": 12,
+  "typical number": 4.734,
+  "before": {
+   "left": {
+    "trained question, new things": [
+     0.341,
+     0.194,
+     0.342,
+     0.265
+    ],
+    "animals": [
+     0.495,
+     0.447,
+     1.552,
+     1.182
+    ],
+    "cities": [
+     0.588,
+     1.29,
+     1.084,
+     0.343
+    ],
+    "names in a story": [
+     1.953,
+     1.882,
+     0.889,
+     1.721
+    ]
+   },
+   "wins": {
+    "trained question, new things": 39,
+    "animals": 47,
+    "cities": 28,
+    "names in a story": 45
+   }
+  },
+  "A": [
+   {
+    "times": 0.25,
+    "loss": 0.082,
+    "trained": 0.168,
+    "elsewhere": [
+     0.501,
+     0.566,
+     0.732,
+     0.595,
+     0.803,
+     0.751,
+     0.776,
+     0.735,
+     0.903,
+     0.883,
+     0.75,
+     0.855
+    ],
+    "wins": {
+     "trained question, new things": 10,
+     "animals": 45,
+     "cities": 18,
+     "names in a story": 44
+    }
+   },
+   {
+    "times": 0.5,
+    "loss": 0.057,
+    "trained": 0.098,
+    "elsewhere": [
+     0.367,
+     0.429,
+     0.6,
+     0.438,
+     0.725,
+     0.656,
+     0.684,
+     0.628,
+     0.845,
+     0.814,
+     0.635,
+     0.779
+    ],
+    "wins": {
+     "trained question, new things": 0,
+     "animals": 41,
+     "cities": 16,
+     "names in a story": 39
+    }
+   },
+   {
+    "times": 1,
+    "loss": 0.038,
+    "trained": 0.065,
+    "elsewhere": [
+     0.262,
+     0.306,
+     0.436,
+     0.297,
+     0.65,
+     0.553,
+     0.589,
+     0.529,
+     0.758,
+     0.718,
+     0.507,
+     0.671
+    ],
+    "wins": {
+     "trained question, new things": 0,
+     "animals": 40,
+     "cities": 13,
+     "names in a story": 38
+    }
+   },
+   {
+    "times": 2,
+    "loss": 0.034,
+    "trained": 0.036,
+    "elsewhere": [
+     0.148,
+     0.162,
+     0.189,
+     0.138,
+     0.512,
+     0.391,
+     0.427,
+     0.376,
+     0.552,
+     0.521,
+     0.304,
+     0.451
+    ],
+    "wins": {
+     "trained question, new things": 0,
+     "animals": 22,
+     "cities": 3,
+     "names in a story": 37
+    }
+   },
+   {
+    "times": 4,
+    "loss": 0.041,
+    "trained": 0.025,
+    "elsewhere": [
+     0.078,
+     0.08,
+     0.051,
+     0.056,
+     0.31,
+     0.197,
+     0.214,
+     0.189,
+     0.244,
+     0.261,
+     0.127,
+     0.191
+    ],
+    "wins": {
+     "trained question, new things": 0,
+     "animals": 8,
+     "cities": 0,
+     "names in a story": 27
+    }
+   }
+  ],
+  "B": [
+   {
+    "times": 0.25,
+    "loss": 0.072,
+    "trained": 0.125,
+    "elsewhere": [
+     0.107,
+     0.122,
+     0.073,
+     0.092,
+     0.407,
+     0.291,
+     0.317,
+     0.384,
+     0.296,
+     0.232,
+     0.061,
+     0.232
+    ],
+    "wins": {
+     "trained question, new things": 9,
+     "animals": 12,
+     "cities": 0,
+     "names in a story": 32
+    }
+   },
+   {
+    "times": 0.5,
+    "loss": 0.053,
+    "trained": 0.093,
+    "elsewhere": [
+     0.058,
+     0.069,
+     0.025,
+     0.037,
+     0.297,
+     0.175,
+     0.206,
+     0.26,
+     0.077,
+     0.058,
+     0.017,
+     0.065
+    ],
+    "wins": {
+     "trained question, new things": 7,
+     "animals": 0,
+     "cities": 0,
+     "names in a story": 3
+    }
+   },
+   {
+    "times": 1,
+    "loss": 0.051,
+    "trained": 0.067,
+    "elsewhere": [
+     0.037,
+     0.045,
+     0.013,
+     0.019,
+     0.202,
+     0.096,
+     0.122,
+     0.168,
+     0.016,
+     0.014,
+     0.007,
+     0.015
+    ],
+    "wins": {
+     "trained question, new things": 0,
+     "animals": 0,
+     "cities": 0,
+     "names in a story": 0
+    }
+   },
+   {
+    "times": 2,
+    "loss": 0.046,
+    "trained": 0.045,
+    "elsewhere": [
+     0.021,
+     0.025,
+     0.007,
+     0.009,
+     0.111,
+     0.046,
+     0.054,
+     0.104,
+     0.002,
+     0.002,
+     0.003,
+     0.002
+    ],
+    "wins": {
+     "trained question, new things": 1,
+     "animals": 0,
+     "cities": 0,
+     "names in a story": 0
+    }
+   },
+   {
+    "times": 4,
+    "loss": 0.131,
+    "trained": 0.018,
+    "elsewhere": [
+     0.007,
+     0.009,
+     0.003,
+     0.003,
+     0.019,
+     0.008,
+     0.006,
+     0.022,
+     0.0,
+     0.001,
+     0.001,
+     0.001
+    ],
+    "wins": {
+     "trained question, new things": 0,
+     "animals": 0,
+     "cities": 0,
+     "names in a story": 0
+    }
+   }
+  ],
+  "compared": [
+   {
+    "times": 0.25,
+    "trained": 0.125,
+    "B": 0.218,
+    "A": 0.675,
+    "interval": [
+     0.391,
+     0.526
+    ],
+    "sentences where it leaves more": 12
+   },
+   {
+    "times": 0.5,
+    "trained": 0.093,
+    "B": 0.112,
+    "A": 0.618,
+    "interval": [
+     0.423,
+     0.595
+    ],
+    "sentences where it leaves more": 12
+   },
+   {
+    "times": 1,
+    "trained": 0.067,
+    "B": 0.063,
+    "A": 0.529,
+    "interval": [
+     0.376,
+     0.558
+    ],
+    "sentences where it leaves more": 12
+   },
+   {
+    "times": 2,
+    "trained": 0.045,
+    "B": 0.032,
+    "A": 0.401,
+    "interval": [
+     0.286,
+     0.451
+    ],
+    "sentences where it leaves more": 12
+   },
+   {
+    "times": 4,
+    "trained": 0.018,
+    "B": 0.007
+   }
+  ]
+ }
+}

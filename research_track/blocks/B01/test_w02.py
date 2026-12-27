@@ -218,9 +218,9 @@ def test_the_new_sentences_are_new():
 
 
 def guide() -> str:
-    """The W02 section, without the first-round study below it."""
+    """The first exercise of W02."""
     text = (core.HERE / "README.md").read_text(encoding="utf-8")
-    parts = re.split(r"(?m)^##+ ", text)
+    parts = re.split(r"(?m)^##+ ", text)  # this also ends it at "### Second exercise"
     return next(part for part in parts if part.startswith("W02"))
 
 
@@ -229,7 +229,7 @@ def test_guide_quotes_the_saved_result():
     printed = " ".join(w02.summary(result).split())
     models, blue, total = result["models"], result["blue car"], result["prompts per family"]
     before, a, b = (models[name] for name in ("before", "A", "B"))
-    thing_a, thing_b, push, large, small = (models[name] for name in w02.CONTROLS)
+    thing_a, thing_b = (models[name] for name in list(w02.CONTROLS)[:2])
     percent = w02.percent
 
     def count(model, family, kind="says it"):
@@ -239,21 +239,11 @@ def test_guide_quotes_the_saved_result():
         return f"{model['text'][kind]['loss']:.2f}"
 
     new, seen, names = "new words", "words seen earlier", "names in a story"
-    first = next(iter(w02.FAMILIES))
     assert {percent(one["hint in the state"]) for one in (before, a, b)} == {"100%"}
     assert w02.SHOWN[2] in text.replace("*", "")
     assert [one["answers"][2][0] for one in (before, a, b)] == ["Mary", "Mary", "them"]
     for family in ("animals", "cities", names):
         assert count(b, family, "likelier") == total
-        assert count(small, family) == 0
-    assert count(large, "cities") == 0
-    assert small["loss"][1] < b["loss"][1]
-    assert [count(one, "cities", "leads") for one in (before, a)] == [total, total]
-    the = [one["families"]["cities"]["most common"] for one in (before, a)]
-    assert [word for word, _ in the] == ["the", "the"]
-
-    def signed(value):
-        return f"{value:+.1f}".replace("-", "\N{MINUS SIGN}")
 
     quotes = [
         f"In {percent(before['training prompts'])} of such prompts, the hinted color is GPT-2's",
@@ -271,24 +261,15 @@ def test_guide_quotes_the_saved_result():
             + " | ".join(
                 ", ".join(map(str, one["families"][family]["says it"])) for one in (before, a, b)
             )
-            + " | "
-            + " | ".join(signed(one["families"][family]["lead"]) for one in (before, a, b))
             + " |"
             for family in w02.FAMILIES
         ),
         f"in all {total} stories: {b['families'][names]['times']:.1f} times on average",
         f"down from {before['families'][names]['times']:,.0f} times",
-        f"leads the other 11 in all {total} prompts",
-        f"which won {the[0][1]} of them before training and wins {the[1][1]} now",
-        f"in {count(b, first, 'likelier')} of {total} prompts after B",
-        f"After A it's {count(a, first, 'likelier')}, like a coin flip",
         "in 100% of the prompts after A and after B, where guessing gives 8%",
         f"rises from {loss(before, seen)} to {loss(b, seen)}",
         f"on new words from {loss(before, new)} to {loss(b, new)}",
         f"A gives {loss(a, seen)} and {loss(a, new)}",
-        f"A keeps {count(large, names)} of {total} names, but only {count(large, 'animals')} animals",
-        f"with {3 * w02.STEPS} smaller steps",
-        f"leaves {count(push, names)} of the {count(before, names)} names",
         f"falls from {thing_a['loss'][0]:.3f} to {thing_a['loss'][1]:.3f} (A)",
         f"and {thing_b['loss'][1]:.3f} (B)",
     ]

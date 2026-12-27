@@ -167,17 +167,16 @@ def test_guide_quotes_the_saved_result():
     quotes = [
         *(
             f"| {index} | {cell(blocks[w03.NONE][index])} | {cell(blocks[w03.BUT_NEXT][index])} |"
-            for index in (0, 4, 5, 7, 11)
+            for index in (0, 4, 5, 7)
         ),
         f"from {right[0]} to {right[1]}",
         f"intervals over the {result['texts']} texts",
         f"every fourth word, {result['texts'] * result['scored words in a text']} in all",
-        *(f"{share} for {name}" for name, share in heads.items()),
+        f"5.1 puts {heads['5.1']} of its attention there",
         f"alone, the loss changes by {found['no mask for the induction heads']}",
         f"ten other heads, it changes by {found['no mask for the other heads']}",
         f"gone ({found['induction heads find another word']})",
         f"other word falls by {-other_word:.2f}",
-        f"8.1 alone, and the loss changes by {pretty(result['one later head']['8.1']['change'])}",
         f"{w03.percent(result['block 0']['attention on later words'])} of its attention",
         f"only {pretty(result['block 0']['reads nothing there']['change'])}",
     ]

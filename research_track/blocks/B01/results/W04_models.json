@@ -1,0 +1,981 @@
+{
+ "GPT-2": {
+  "first": {
+   "blocks": 8,
+   "of": 12,
+   "tried": 39,
+   "countries": 36,
+   "curves": {
+    "twin": [
+     36,
+     36,
+     36,
+     36,
+     36,
+     36,
+     36,
+     36,
+     36,
+     34,
+     4,
+     0,
+     0
+    ],
+    "sham": [
+     36,
+     36,
+     36,
+     35,
+     35,
+     19,
+     8,
+     0,
+     0,
+     2,
+     32,
+     36,
+     36
+    ],
+    "sham says the example": [
+     0,
+     0,
+     0,
+     0,
+     0,
+     15,
+     28,
+     36,
+     36,
+     34,
+     4,
+     0,
+     0
+    ]
+   },
+   "window": [
+    6,
+    7,
+    8,
+    9
+   ],
+   "twin": {
+    "copied": 36,
+    "old": 0,
+    "example": 0,
+    "countries": 36
+   },
+   "donors": {
+    "The language of Germany is German. The language of {} is": {
+     "copied": 36,
+     "old": 0,
+     "example": 0,
+     "countries": 36
+    },
+    "We all ate well last night. The wine from {} is": {
+     "copied": 0,
+     "old": 0,
+     "example": 36,
+     "countries": 36
+    },
+    "My sister moved there last year. She said that {} is": {
+     "copied": 3,
+     "old": 0,
+     "example": 33,
+     "countries": 36
+    },
+    "The weather was bad all week. The team from {} is": {
+     "copied": 0,
+     "old": 0,
+     "example": 36,
+     "countries": 36
+    },
+    "He bought two tickets and packed. The train to {} is": {
+     "copied": 0,
+     "old": 0,
+     "example": 36,
+     "countries": 36
+    },
+    "The big game starts at noon. The coach of {} is": {
+     "copied": 0,
+     "old": 0,
+     "example": 36,
+     "countries": 36
+    },
+    "The wine from Germany is good. The wine from {} is": {
+     "copied": 34,
+     "old": 0,
+     "example": 2,
+     "countries": 36
+    },
+    "The capital of Germany is Berlin. The wine from {} is": {
+     "copied": 12,
+     "old": 0,
+     "example": 21,
+     "countries": 36
+    },
+    "We all ate well last night. The capital of {} is": {
+     "copied": 1,
+     "old": 0,
+     "example": 35,
+     "countries": 36
+    },
+    "We all ate well in Germany. The wine from {} is": {
+     "copied": 0,
+     "old": 0,
+     "example": 36,
+     "countries": 36
+    }
+   }
+  },
+  "second": {
+   "examples": {
+    "Germany": {
+     "says": "Berlin",
+     "tried": 39,
+     "the wine state alone": {
+      "copied": 0,
+      "old": 0,
+      "example": 36,
+      "countries": 36
+     },
+     "+ a random step": {
+      "copied": 0,
+      "old": 0,
+      "example": 36,
+      "countries": 36
+     },
+     "+ the shared step": {
+      "copied": 36,
+      "old": 0,
+      "example": 0,
+      "countries": 36
+     },
+     "the state from the prompt itself": {
+      "copied": 36,
+      "old": 0,
+      "example": 0,
+      "countries": 36
+     }
+    },
+    "Japan": {
+     "says": "Tokyo",
+     "tried": 38,
+     "the wine state alone": {
+      "copied": 0,
+      "old": 0,
+      "example": 33,
+      "countries": 33
+     },
+     "+ a random step": {
+      "copied": 0,
+      "old": 0,
+      "example": 33,
+      "countries": 33
+     },
+     "+ the shared step": {
+      "copied": 33,
+      "old": 0,
+      "example": 0,
+      "countries": 33
+     },
+     "the state from the prompt itself": {
+      "copied": 33,
+      "old": 0,
+      "example": 0,
+      "countries": 33
+     }
+    },
+    "Egypt": {
+     "says": "Cairo",
+     "tried": 38,
+     "the wine state alone": {
+      "copied": 0,
+      "old": 0,
+      "example": 35,
+      "countries": 35
+     },
+     "+ a random step": {
+      "copied": 0,
+      "old": 0,
+      "example": 35,
+      "countries": 35
+     },
+     "+ the shared step": {
+      "copied": 34,
+      "old": 0,
+      "example": 0,
+      "countries": 35
+     },
+     "the state from the prompt itself": {
+      "copied": 34,
+      "old": 0,
+      "example": 0,
+      "countries": 35
+     }
+    }
+   },
+   "blocks": 8,
+   "of": 12,
+   "other steps": {
+    "+ half of the shared step": {
+     "copied": 18,
+     "old": 0,
+     "example": 16,
+     "countries": 36
+    },
+    "+ a step to the train sentence, equally long": {
+     "copied": 2,
+     "old": 0,
+     "example": 34,
+     "countries": 36
+    },
+    "+ the step to the Texas sentence": {
+     "copied": 34,
+     "old": 0,
+     "example": 1,
+     "countries": 36
+    },
+    "+ the step of one other country": [
+     {
+      "copied": 36,
+      "old": 0,
+      "example": 0,
+      "countries": 36
+     },
+     {
+      "copied": 36,
+      "old": 0,
+      "example": 0,
+      "countries": 36
+     },
+     {
+      "copied": 35,
+      "old": 0,
+      "example": 0,
+      "countries": 36
+     },
+     {
+      "copied": 36,
+      "old": 0,
+      "example": 0,
+      "countries": 36
+     }
+    ],
+    "length of the state": 110.005,
+    "length of the shared step": 55.035
+   },
+   "trap": {
+    "wine states": {
+     "+ the shared step": {
+      "copied": 36,
+      "old": 0,
+      "example": 0,
+      "countries": 36
+     },
+     "+ the country's own step": {
+      "copied": 36,
+      "old": 0,
+      "example": 0,
+      "countries": 36
+     }
+    },
+    "random numbers": {
+     "+ the shared step": {
+      "copied": 0,
+      "old": 0,
+      "example": 35,
+      "countries": 36
+     },
+     "+ the country's own step": {
+      "copied": 36,
+      "old": 0,
+      "example": 0,
+      "countries": 36
+     }
+    }
+   }
+  }
+ },
+ "SmolLM2": {
+  "first": {
+   "blocks": 20,
+   "of": 30,
+   "tried": 39,
+   "countries": 30,
+   "curves": {
+    "twin": [
+     30,
+     30,
+     30,
+     30,
+     30,
+     30,
+     30,
+     30,
+     30,
+     30,
+     30,
+     30,
+     30,
+     30,
+     30,
+     30,
+     30,
+     30,
+     30,
+     30,
+     30,
+     30,
+     30,
+     29,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "sham": [
+     30,
+     30,
+     30,
+     30,
+     30,
+     30,
+     30,
+     29,
+     29,
+     29,
+     29,
+     29,
+     29,
+     29,
+     29,
+     29,
+     29,
+     29,
+     29,
+     19,
+     2,
+     0,
+     0,
+     0,
+     30,
+     30,
+     30,
+     30,
+     30,
+     30,
+     30
+    ],
+    "sham says the example": [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     10,
+     27,
+     30,
+     30,
+     30,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ]
+   },
+   "window": [
+    20,
+    21,
+    22,
+    23
+   ],
+   "twin": {
+    "copied": 30,
+    "old": 0,
+    "example": 0,
+    "countries": 30
+   },
+   "donors": {
+    "The language of Germany is German. The language of {} is": {
+     "copied": 29,
+     "old": 0,
+     "example": 0,
+     "countries": 30
+    },
+    "We all ate well last night. The wine from {} is": {
+     "copied": 2,
+     "old": 0,
+     "example": 27,
+     "countries": 30
+    },
+    "My sister moved there last year. She said that {} is": {
+     "copied": 17,
+     "old": 0,
+     "example": 12,
+     "countries": 30
+    },
+    "The weather was bad all week. The team from {} is": {
+     "copied": 8,
+     "old": 0,
+     "example": 22,
+     "countries": 30
+    },
+    "He bought two tickets and packed. The train to {} is": {
+     "copied": 6,
+     "old": 0,
+     "example": 23,
+     "countries": 30
+    },
+    "The big game starts at noon. The coach of {} is": {
+     "copied": 22,
+     "old": 0,
+     "example": 6,
+     "countries": 30
+    },
+    "The wine from Germany is good. The wine from {} is": {
+     "copied": 29,
+     "old": 0,
+     "example": 0,
+     "countries": 30
+    },
+    "The capital of Germany is Berlin. The wine from {} is": {
+     "copied": 29,
+     "old": 0,
+     "example": 0,
+     "countries": 30
+    },
+    "We all ate well last night. The capital of {} is": {
+     "copied": 12,
+     "old": 0,
+     "example": 18,
+     "countries": 30
+    },
+    "We all ate well in Germany. The wine from {} is": {
+     "copied": 24,
+     "old": 0,
+     "example": 4,
+     "countries": 30
+    }
+   }
+  },
+  "second": {
+   "examples": {
+    "Germany": {
+     "says": "Berlin",
+     "tried": 33,
+     "the wine state alone": {
+      "copied": 2,
+      "old": 0,
+      "example": 28,
+      "countries": 30
+     },
+     "+ a random step": {
+      "copied": 2,
+      "old": 0,
+      "example": 27,
+      "countries": 30
+     },
+     "+ the shared step": {
+      "copied": 29,
+      "old": 0,
+      "example": 0,
+      "countries": 30
+     },
+     "the state from the prompt itself": {
+      "copied": 30,
+      "old": 0,
+      "example": 0,
+      "countries": 30
+     }
+    },
+    "Japan": {
+     "says": "Tokyo",
+     "tried": 32,
+     "the wine state alone": {
+      "copied": 22,
+      "old": 0,
+      "example": 7,
+      "countries": 31
+     },
+     "+ a random step": {
+      "copied": 10,
+      "old": 0,
+      "example": 18,
+      "countries": 31
+     },
+     "+ the shared step": {
+      "copied": 31,
+      "old": 0,
+      "example": 0,
+      "countries": 31
+     },
+     "the state from the prompt itself": {
+      "copied": 31,
+      "old": 0,
+      "example": 0,
+      "countries": 31
+     }
+    },
+    "Egypt": {
+     "says": "Cairo",
+     "tried": 32,
+     "the wine state alone": {
+      "copied": 19,
+      "old": 0,
+      "example": 11,
+      "countries": 30
+     },
+     "+ a random step": {
+      "copied": 13,
+      "old": 0,
+      "example": 16,
+      "countries": 30
+     },
+     "+ the shared step": {
+      "copied": 30,
+      "old": 0,
+      "example": 0,
+      "countries": 30
+     },
+     "the state from the prompt itself": {
+      "copied": 30,
+      "old": 0,
+      "example": 0,
+      "countries": 30
+     }
+    }
+   },
+   "blocks": 20,
+   "of": 30,
+   "other steps": {
+    "+ half of the shared step": {
+     "copied": 29,
+     "old": 0,
+     "example": 0,
+     "countries": 30
+    },
+    "+ a step to the train sentence, equally long": {
+     "copied": 1,
+     "old": 0,
+     "example": 29,
+     "countries": 30
+    },
+    "+ the step to the Texas sentence": {
+     "copied": 29,
+     "old": 0,
+     "example": 0,
+     "countries": 30
+    },
+    "+ the step of one other country": [
+     {
+      "copied": 28,
+      "old": 0,
+      "example": 0,
+      "countries": 30
+     },
+     {
+      "copied": 28,
+      "old": 0,
+      "example": 0,
+      "countries": 30
+     },
+     {
+      "copied": 29,
+      "old": 0,
+      "example": 0,
+      "countries": 30
+     },
+     {
+      "copied": 29,
+      "old": 0,
+      "example": 0,
+      "countries": 30
+     }
+    ],
+    "length of the state": 238.237,
+    "length of the shared step": 114.21
+   },
+   "trap": {
+    "wine states": {
+     "+ the shared step": {
+      "copied": 29,
+      "old": 0,
+      "example": 0,
+      "countries": 30
+     },
+     "+ the country's own step": {
+      "copied": 30,
+      "old": 0,
+      "example": 0,
+      "countries": 30
+     }
+    },
+    "random numbers": {
+     "+ the shared step": {
+      "copied": 0,
+      "old": 0,
+      "example": 15,
+      "countries": 30
+     },
+     "+ the country's own step": {
+      "copied": 30,
+      "old": 0,
+      "example": 0,
+      "countries": 30
+     }
+    }
+   }
+  }
+ },
+ "Qwen2.5": {
+  "first": {
+   "blocks": 16,
+   "of": 24,
+   "tried": 39,
+   "countries": 38,
+   "curves": {
+    "twin": [
+     38,
+     38,
+     38,
+     38,
+     38,
+     38,
+     38,
+     38,
+     38,
+     38,
+     38,
+     38,
+     38,
+     38,
+     38,
+     38,
+     38,
+     38,
+     37,
+     38,
+     38,
+     31,
+     0,
+     0,
+     0
+    ],
+    "sham": [
+     38,
+     38,
+     38,
+     38,
+     38,
+     38,
+     38,
+     38,
+     38,
+     38,
+     38,
+     38,
+     38,
+     35,
+     25,
+     23,
+     11,
+     12,
+     33,
+     32,
+     31,
+     37,
+     38,
+     38,
+     38
+    ],
+    "sham says the example": [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     2,
+     12,
+     14,
+     26,
+     25,
+     2,
+     3,
+     4,
+     0,
+     0,
+     0,
+     0
+    ]
+   },
+   "window": [
+    16,
+    17
+   ],
+   "twin": {
+    "copied": 38,
+    "old": 0,
+    "example": 0,
+    "countries": 38
+   },
+   "donors": {
+    "The language of Germany is German. The language of {} is": {
+     "copied": 38,
+     "old": 0,
+     "example": 0,
+     "countries": 38
+    },
+    "We all ate well last night. The wine from {} is": {
+     "copied": 11,
+     "old": 0,
+     "example": 26,
+     "countries": 38
+    },
+    "My sister moved there last year. She said that {} is": {
+     "copied": 37,
+     "old": 0,
+     "example": 0,
+     "countries": 38
+    },
+    "The weather was bad all week. The team from {} is": {
+     "copied": 29,
+     "old": 0,
+     "example": 8,
+     "countries": 38
+    },
+    "He bought two tickets and packed. The train to {} is": {
+     "copied": 35,
+     "old": 0,
+     "example": 1,
+     "countries": 38
+    },
+    "The big game starts at noon. The coach of {} is": {
+     "copied": 21,
+     "old": 0,
+     "example": 17,
+     "countries": 38
+    },
+    "The wine from Germany is good. The wine from {} is": {
+     "copied": 38,
+     "old": 0,
+     "example": 0,
+     "countries": 38
+    },
+    "The capital of Germany is Berlin. The wine from {} is": {
+     "copied": 38,
+     "old": 0,
+     "example": 0,
+     "countries": 38
+    },
+    "We all ate well last night. The capital of {} is": {
+     "copied": 36,
+     "old": 0,
+     "example": 1,
+     "countries": 38
+    },
+    "We all ate well in Germany. The wine from {} is": {
+     "copied": 33,
+     "old": 0,
+     "example": 4,
+     "countries": 38
+    }
+   }
+  },
+  "second": {
+   "examples": {
+    "Germany": {
+     "says": "Berlin",
+     "tried": 38,
+     "the wine state alone": {
+      "copied": 6,
+      "old": 0,
+      "example": 31,
+      "countries": 38
+     },
+     "+ a random step": {
+      "copied": 11,
+      "old": 0,
+      "example": 26,
+      "countries": 38
+     },
+     "+ the shared step": {
+      "copied": 38,
+      "old": 0,
+      "example": 0,
+      "countries": 38
+     },
+     "the state from the prompt itself": {
+      "copied": 38,
+      "old": 0,
+      "example": 0,
+      "countries": 38
+     }
+    },
+    "Japan": {
+     "says": "Tokyo",
+     "tried": 37,
+     "the wine state alone": {
+      "copied": 13,
+      "old": 0,
+      "example": 23,
+      "countries": 37
+     },
+     "+ a random step": {
+      "copied": 9,
+      "old": 1,
+      "example": 24,
+      "countries": 37
+     },
+     "+ the shared step": {
+      "copied": 37,
+      "old": 0,
+      "example": 0,
+      "countries": 37
+     },
+     "the state from the prompt itself": {
+      "copied": 37,
+      "old": 0,
+      "example": 0,
+      "countries": 37
+     }
+    },
+    "Egypt": {
+     "says": "Cairo",
+     "tried": 37,
+     "the wine state alone": {
+      "copied": 3,
+      "old": 0,
+      "example": 34,
+      "countries": 37
+     },
+     "+ a random step": {
+      "copied": 8,
+      "old": 0,
+      "example": 28,
+      "countries": 37
+     },
+     "+ the shared step": {
+      "copied": 37,
+      "old": 0,
+      "example": 0,
+      "countries": 37
+     },
+     "the state from the prompt itself": {
+      "copied": 37,
+      "old": 0,
+      "example": 0,
+      "countries": 37
+     }
+    }
+   },
+   "blocks": 16,
+   "of": 24,
+   "other steps": {
+    "+ half of the shared step": {
+     "copied": 37,
+     "old": 0,
+     "example": 0,
+     "countries": 38
+    },
+    "+ a step to the train sentence, equally long": {
+     "copied": 36,
+     "old": 0,
+     "example": 0,
+     "countries": 38
+    },
+    "+ the step to the Texas sentence": {
+     "copied": 38,
+     "old": 0,
+     "example": 0,
+     "countries": 38
+    },
+    "+ the step of one other country": [
+     {
+      "copied": 38,
+      "old": 0,
+      "example": 0,
+      "countries": 38
+     },
+     {
+      "copied": 38,
+      "old": 0,
+      "example": 0,
+      "countries": 38
+     },
+     {
+      "copied": 37,
+      "old": 0,
+      "example": 0,
+      "countries": 38
+     },
+     {
+      "copied": 38,
+      "old": 0,
+      "example": 0,
+      "countries": 38
+     }
+    ],
+    "length of the state": 23.481,
+    "length of the shared step": 16.814
+   },
+   "trap": {
+    "wine states": {
+     "+ the shared step": {
+      "copied": 38,
+      "old": 0,
+      "example": 0,
+      "countries": 38
+     },
+     "+ the country's own step": {
+      "copied": 38,
+      "old": 0,
+      "example": 0,
+      "countries": 38
+     }
+    },
+    "random numbers": {
+     "+ the shared step": {
+      "copied": 1,
+      "old": 1,
+      "example": 8,
+      "countries": 38
+     },
+     "+ the country's own step": {
+      "copied": 38,
+      "old": 0,
+      "example": 0,
+      "countries": 38
+     }
+    }
+   }
+  }
+ }
+}

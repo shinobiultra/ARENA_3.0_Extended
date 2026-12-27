@@ -1,0 +1,168 @@
+{
+ "examples": {
+  "Germany": {
+   "says": "Berlin",
+   "tried": 39,
+   "the wine state alone": {
+    "copied": 0,
+    "old": 0,
+    "example": 36,
+    "countries": 36
+   },
+   "+ a random step": {
+    "copied": 0,
+    "old": 0,
+    "example": 36,
+    "countries": 36
+   },
+   "+ the shared step": {
+    "copied": 36,
+    "old": 0,
+    "example": 0,
+    "countries": 36
+   },
+   "the state from the prompt itself": {
+    "copied": 36,
+    "old": 0,
+    "example": 0,
+    "countries": 36
+   }
+  },
+  "Japan": {
+   "says": "Tokyo",
+   "tried": 38,
+   "the wine state alone": {
+    "copied": 0,
+    "old": 0,
+    "example": 33,
+    "countries": 33
+   },
+   "+ a random step": {
+    "copied": 0,
+    "old": 0,
+    "example": 33,
+    "countries": 33
+   },
+   "+ the shared step": {
+    "copied": 33,
+    "old": 0,
+    "example": 0,
+    "countries": 33
+   },
+   "the state from the prompt itself": {
+    "copied": 33,
+    "old": 0,
+    "example": 0,
+    "countries": 33
+   }
+  },
+  "Egypt": {
+   "says": "Cairo",
+   "tried": 38,
+   "the wine state alone": {
+    "copied": 0,
+    "old": 0,
+    "example": 35,
+    "countries": 35
+   },
+   "+ a random step": {
+    "copied": 0,
+    "old": 0,
+    "example": 35,
+    "countries": 35
+   },
+   "+ the shared step": {
+    "copied": 34,
+    "old": 0,
+    "example": 0,
+    "countries": 35
+   },
+   "the state from the prompt itself": {
+    "copied": 34,
+    "old": 0,
+    "example": 0,
+    "countries": 35
+   }
+  }
+ },
+ "blocks": 8,
+ "of": 12,
+ "other steps": {
+  "+ half of the shared step": {
+   "copied": 18,
+   "old": 0,
+   "example": 16,
+   "countries": 36
+  },
+  "+ a step to the train sentence, equally long": {
+   "copied": 2,
+   "old": 0,
+   "example": 34,
+   "countries": 36
+  },
+  "+ the step to the Texas sentence": {
+   "copied": 34,
+   "old": 0,
+   "example": 1,
+   "countries": 36
+  },
+  "+ the step of one other country": [
+   {
+    "copied": 36,
+    "old": 0,
+    "example": 0,
+    "countries": 36
+   },
+   {
+    "copied": 36,
+    "old": 0,
+    "example": 0,
+    "countries": 36
+   },
+   {
+    "copied": 35,
+    "old": 0,
+    "example": 0,
+    "countries": 36
+   },
+   {
+    "copied": 36,
+    "old": 0,
+    "example": 0,
+    "countries": 36
+   }
+  ],
+  "length of the state": 110.005,
+  "length of the shared step": 55.035
+ },
+ "trap": {
+  "wine states": {
+   "+ the shared step": {
+    "copied": 36,
+    "old": 0,
+    "example": 0,
+    "countries": 36
+   },
+   "+ the country's own step": {
+    "copied": 36,
+    "old": 0,
+    "example": 0,
+    "countries": 36
+   }
+  },
+  "random numbers": {
+   "+ the shared step": {
+    "copied": 0,
+    "old": 0,
+    "example": 35,
+    "countries": 36
+   },
+   "+ the country's own step": {
+    "copied": 36,
+    "old": 0,
+    "example": 0,
+    "countries": 36
+   }
+  }
+ }
+}

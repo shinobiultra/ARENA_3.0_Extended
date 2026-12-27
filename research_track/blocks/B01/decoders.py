@@ -18,7 +18,10 @@ from torch import Tensor
 # Name -> repository, revision, and the files to download.
 MODELS = {
     "GPT-2": ("gpt2", "607a30d783dfa663caf39e06633721c8d4cfcd7e"),
-    "SmolLM2": ("HuggingFaceTB/SmolLM2-135M", "93efa2f097d58c2a74874c7e644dbc9b0cee75a2"),
+    "SmolLM2": (
+        "HuggingFaceTB/SmolLM2-135M",
+        "93efa2f097d58c2a74874c7e644dbc9b0cee75a2",
+    ),
     "Qwen2.5": ("Qwen/Qwen2.5-0.5B", "060db6499f32faf8b98477b0a26969ef7d8b9987"),
 }
 START = "<|endoftext|>"  # all three models have this token, and we put it before every text
@@ -93,14 +96,15 @@ class Decoder:
     def run_block(self, index: int, resid: Tensor, may_read: Tensor | None = None) -> Tensor:
         """Run one block on `[text, position, width]`. By default, no word reads a later one.
 
-        `may_read` is True where row i may read column j, `[position, position]` or
-        `[text, 1, position, position]`.
+        `may_read` is True where row i may read column j: `[position, position]` or
+        `[text, head, position, position]`, where text and head may be 1.
         """
         length = resid.shape[1]
         if may_read is None:
             may_read = torch.ones(length, length, dtype=torch.bool).tril()
         mask = torch.zeros(may_read.shape).masked_fill(~may_read, torch.finfo(torch.float32).min)
-        mask = mask.expand(len(resid), 1, length, length)
+        heads = mask.shape[1] if mask.ndim == 4 else 1
+        mask = mask.expand(len(resid), heads, length, length)
         extra = {}
         if self.name != "GPT-2":
             places = torch.arange(length)[None]

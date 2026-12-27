@@ -377,10 +377,6 @@ def kept(result: dict) -> int:
     return sum(frame["kept"] for frame in result["frames"].values())
 
 
-def percent(share: float) -> str:
-    return f"{100 * share:.0f}%"
-
-
 def summary(result: dict) -> str:
     """Every number that the guide quotes, with one sentence and its answers."""
     shown, blocks, frames = result["example"], result["blocks"], result["frames"]
@@ -400,20 +396,14 @@ def summary(result: dict) -> str:
         f"{'just before block':<44}" + "".join(f"{block:>6}" for block in blocks),
     ]
     for word, title in (("hour", "the hour"), ("other", "the word next door")):
-        news, moved = totals(result, word, "answers with the new word"), result["moved"][word]
+        news = totals(result, word, "answers with the new word")
         lines.append(title)
         for kind, counts in totals(result, word).items():
             rows = {kind: counts}
             if kind in SWAPS:
                 rows["  the best word is the new one"] = news[kind]
-                rows["  how far the scores move"] = [percent(one) for one in moved[kind]["mean"]]
-                rows["  sentences that move"] = moved[kind]["sentences that move"]
             for name, cells in rows.items():
                 lines.append(f"  {name:<42}" + "".join(f"{one:>6}" for one in cells))
-        tie = [percent(moved["tie"][edge][0]) for edge in ("mean", "lowest", "highest")]
-        lines.append(
-            f"  the old and the new word tie at {tie[0]} on average ({tie[1]} to {tie[2]})"
-        )
     lines += ["", "the hour, frame by frame"]
     for name, frame in frames.items():
         for kind, counts in frame["words"]["hour"].items():
@@ -443,44 +433,37 @@ def summary(result: dict) -> str:
 
 
 def draw(result: dict) -> Figure:
-    """Above, how often the reader and the swaps succeed. Below, how far the swaps move GPT-2."""
+    """How often the reader names the hour, and how often each swap changes the best word."""
     looks = {  # color, marker, size, line width, label
         READER: (core.BLUE, "o", 12, 5, "The reader names\nthe right hour"),
         ASKED: (core.ORANGE, "s", 8, 2.2, "Swap the hour"),
         LAST: (core.AQUA, "^", 8, 2.2, "Swap the last word"),
         NOT_ASKED: (core.MUTED, "D", 4.5, 1.2, "Swap the hour, but ask\nabout the other fact"),
     }
-    count, blocks, moved = kept(result), result["blocks"], result["moved"]["hour"]
-    counts = {
+    count, blocks = kept(result), result["blocks"]
+    rows = {
         kind: [100 * one / count for one in row] for kind, row in totals(result, "hour").items()
     }
-    shares = {kind: [100 * one for one in moved[kind]["mean"]] for kind in SWAPS}
-    figure, axes = plt.subplots(2, 1, figsize=(8.4, 7.6), sharex=True, layout="constrained")
-    panels = (
-        (counts, f"% of {count} sentences", "Is the reader right? Does the best word change?"),
-        (shares, "% of the way", "How far do the scores move from the old hour to the new one?"),
-    )
-    for axis, (rows, unit, title) in zip(axes, panels, strict=True):
-        ends = []
-        for kind, heights in rows.items():
-            color, marker, size, width, _ = looks[kind]
-            axis.plot(blocks, heights, marker=marker, markersize=size, color=color, linewidth=width)
-            ends.append(heights[-1])
-        order = sorted(range(len(ends)), key=lambda one: (ends[one], -one))
-        for low, high in pairwise(order):  # keep the labels apart
-            ends[high] = max(ends[high], ends[low] + 16)
-        for kind, height in zip(rows, ends, strict=True):
-            color, *_, label = looks[kind]
-            axis.text(11.4, height, label, color=color, fontweight="bold", va="center", fontsize=10)
-        axis.set_title(title, loc="left", fontsize=11, color=core.INK)
-        axis.set_ylabel(unit, color=core.MUTED)
-        axis.set_ylim(-6, 108)
-        axis.set_yticks(range(0, 101, 25))
-        core.style(axis, grid="y")
-    axes[1].set_xlim(-0.4, 16)
-    axes[1].set_xticks(blocks)
-    axes[1].set_xlabel("Read or swapped just before this block", color=core.MUTED, x=0.36)
-    return core.titled(figure, "The hour's state, read and swapped")
+    figure, axis = plt.subplots(figsize=(8.4, 4.4), layout="constrained")
+    ends = []
+    for kind, heights in rows.items():
+        color, marker, size, width, _ = looks[kind]
+        axis.plot(blocks, heights, marker=marker, markersize=size, color=color, linewidth=width)
+        ends.append(heights[-1])
+    order = sorted(range(len(ends)), key=lambda one: (ends[one], -one))
+    for low, high in pairwise(order):  # keep the labels apart
+        ends[high] = max(ends[high], ends[low] + 16)
+    for kind, height in zip(rows, ends, strict=True):
+        color, *_, label = looks[kind]
+        axis.text(11.4, height, label, color=color, fontweight="bold", va="center", fontsize=10)
+    axis.set_ylabel(f"% of {count} sentences", color=core.MUTED)
+    axis.set_ylim(-6, 108)
+    axis.set_yticks(range(0, 101, 25))
+    axis.set_xlim(-0.4, 16)
+    axis.set_xticks(blocks)
+    axis.set_xlabel("Read or swapped just before this block", color=core.MUTED, x=0.36)
+    core.style(axis, grid="y")
+    return core.titled(figure, "Is the reader right? Does the best word change?")
 
 
 # The check

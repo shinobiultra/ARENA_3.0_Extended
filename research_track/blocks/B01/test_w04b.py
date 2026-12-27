@@ -1,0 +1,268 @@
+"""Check W04's second exercise against wrong answers, the model and its saved results."""
+
+import re
+from textwrap import dedent
+
+import pytest
+
+torch = pytest.importorskip("torch")
+pytest.importorskip("transformers")
+pytest.importorskip("matplotlib")
+from torch.nn import functional
+from torch.testing import assert_close
+
+from . import decoders, w04, w04_models, w04b
+from . import gpt2_core as core
+
+
+@pytest.fixture(scope="module")
+def study():
+    """France, Italy, Spain, Russia and China in the prompt with Germany."""
+    try:
+        with torch.no_grad():
+            return w04b.Study("GPT-2", count=5)
+    except OSError:
+        pytest.skip("GPT-2 is not in the local cache")
+
+
+def broken():
+    namespace = {"torch": torch}
+    exec(dedent(w04b.BROKEN), namespace)  # noqa: S102
+    return namespace["broken_corrected"]
+
+
+# The exercise
+
+
+def one_country_at_a_time(wine, prompt, noise):
+    first, second = [], []
+    for row in range(len(wine)):
+        others = [other for other in range(len(wine)) if other != row]
+        step = (prompt[others] - wine[others]).mean(0)
+        first.append(wine[row] + step)
+        second.append(wine[row] + noise[row] * step.norm() / noise[row].norm())
+    return torch.stack(first), torch.stack(second)
+
+
+def with_a_table_of_who_helps(wine, prompt, noise):
+    helps = 1 - torch.eye(len(wine), dtype=torch.float64)
+    step = (helps @ (prompt - wine).double()) / helps.sum(1, keepdim=True)
+    random = functional.normalize(noise.double(), dim=1) * step.norm(dim=1, keepdim=True)
+    return [wine + step, wine + random]
+
+
+@pytest.mark.parametrize(
+    "answer", [w04b.corrected, one_country_at_a_time, with_a_table_of_who_helps]
+)
+def test_check_accepts_correct_answers(answer):
+    w04b.check(answer)
+
+
+def with_step(shared, random=None):
+    """Your steps, written as functions of the steps of all countries and of the noise."""
+
+    def answer(wine, prompt, noise):
+        step = shared(prompt - wine)
+        default = functional.normalize(noise, dim=1) * step.norm(dim=-1, keepdim=True)
+        return wine + step, wine + (random(step, noise) if random else default)
+
+    return answer
+
+
+def right(steps):
+    return w04b.without_itself(steps)
+
+
+def steps_alone(wine, prompt, noise):
+    first, second = w04b.corrected(wine, prompt, noise)
+    return first - wine, second - wine
+
+
+def in_place(wine, prompt, noise):
+    result = w04b.corrected(wine, prompt, noise)
+    wine += 1
+    return result
+
+
+@pytest.mark.parametrize(
+    ("mistake", "message"),
+    [
+        (broken(), "own step"),
+        (with_step(lambda steps: steps.mean(0).expand_as(steps)), "part of its own average"),
+        (with_step(lambda steps: -right(steps)), "wrong way"),
+        (with_step(lambda steps: (steps.sum(0) - steps) / len(steps)), "that are left"),
+        (with_step(lambda steps: steps.sum(0) - steps), "isn't right yet"),
+        (with_step(lambda steps: steps.roll(1, 0)), "isn't right yet"),
+        (steps_alone, "steps alone"),
+        (in_place, "changed `wine`"),
+        (with_step(right, lambda step, noise: noise), "length of `noise`"),
+        (with_step(right, lambda step, noise: functional.normalize(noise, dim=1)), "length 1"),
+        (
+            with_step(right, lambda step, noise: functional.normalize(noise, dim=1) * step.norm()),
+            "as long as the shared step",
+        ),
+        (with_step(right, lambda step, noise: step.flip(1)), "the way of `noise`"),
+        (lambda *args: w04b.corrected(*args)[0], "Return two tensors"),
+        (lambda *args: None, "Return two tensors"),
+        (lambda *args: [one.mean(0) for one in w04b.corrected(*args)], "one row per country"),
+    ],
+)
+def test_check_names_the_mistake(mistake, message):
+    with pytest.raises(AssertionError, match=message):
+        w04b.check(mistake)
+
+
+# The property that the experiment rests on
+
+
+def test_a_countrys_step_does_not_know_its_own_prompt_state():
+    wine, prompt, noise = torch.randn(3, 6, 8, generator=torch.Generator().manual_seed(0))
+    changed = prompt.clone()
+    changed[2] += 10
+    before, after = (w04b.corrected(wine, one, noise)[0] for one in (prompt, changed))
+    assert_close(before[2], after[2])
+    assert not torch.isclose(before[[0, 1, 3, 4, 5]], after[[0, 1, 3, 4, 5]]).any()
+
+
+def test_the_own_step_brings_the_answer_along():
+    """For any states at all, even random numbers. That's why it always works."""
+    states, prompt, noise = torch.randn(3, 6, 8, generator=torch.Generator().manual_seed(1))
+    assert_close(broken()(states, prompt, noise)[0], prompt)
+
+
+# The experiment
+
+
+@torch.no_grad()
+def test_the_copy_matches_a_hook_on_the_stock_model(study):
+    """Put the corrected states of the next country into each prompt."""
+    wine, prompt = study.donors(w04b.WINE), study.states[:, study.place]
+    donors = w04b.corrected(wine, prompt, w04b.random_like(wine, 0))[0]
+
+    def hook(module, inputs, output):
+        states = (output[0] if isinstance(output, tuple) else output).clone()
+        states[:, study.place] = donors.roll(-1, 0)
+        return (states, *output[1:]) if isinstance(output, tuple) else states
+
+    frame = w04b.FRAME.format(example="Germany", capital="Berlin")
+    tokens = study.model.encode([frame.format(country) for country in study.countries])
+    handle = study.model.blocks[study.blocks - 1].register_forward_hook(hook)
+    try:
+        stock = study.model.model(tokens).logits[:, -1]
+    finally:
+        handle.remove()
+    edited = study.states.clone()
+    edited[:, study.place] = donors.roll(-1, 0)
+    assert_close(study.finish(edited), stock, atol=2e-3, rtol=1e-4)
+    assert study.model.words(stock.argmax(-1))[0] == " Rome"
+
+
+def test_it_starts_from_the_prompt_and_the_sham_of_the_first_exercise(study):
+    assert w04b.FRAME.format(example="Germany", capital="Berlin") == w04.PROMPT
+    assert study.countries[:2] == ["France", "Italy"] and study.blocks == w04.AFTER
+    first = core.saved("W04")["after eight blocks"]
+    second = core.saved("W04b")["examples"]["Germany"]
+    for ours, theirs in ((w04b.RAW, "sham"), (w04b.REAL, "twin")):
+        row = second[ours]
+        assert row["countries"] == first[theirs]["prompts"]
+        assert row["example"] == first[theirs]["says Berlin"]
+    assert second[w04b.REAL]["copied"] == 36 * first["twin"]["new"]
+
+
+@torch.no_grad()
+def test_every_sentence_has_the_country_in_the_same_place(study):
+    frames = [w04b.FRAME.format(example=one, capital=two) for one, two in w04b.EXAMPLES.items()]
+    frames += [w04b.WINE, w04b.TRAIN, w04b.TEXAS, *w04_models.SENTENCES]
+    assert {study.place_in(frame) for frame in frames} == {study.place}
+    with pytest.raises(ValueError, match="The country is word 4 here"):
+        study.donors("The wine from {} is")
+
+
+@torch.no_grad()
+def test_the_other_models_put_the_country_there_too():
+    """Only the tokenizers, so this is quick."""
+    transformers = pytest.importorskip("transformers")
+    for repository, revision in decoders.MODELS.values():
+        try:
+            tokenizer = transformers.AutoTokenizer.from_pretrained(
+                repository, revision=revision, local_files_only=True
+            )
+        except OSError:
+            pytest.skip(f"{repository} is not in the local cache")
+        places = {
+            len(tokenizer(frame.split(" {}")[0], add_special_tokens=False).input_ids)
+            for frame in (w04.PROMPT, w04b.TRAIN, w04b.TEXAS, *w04_models.SENTENCES)
+        }
+        assert places == {10}
+
+
+def test_a_small_run_repeats_itself(study):
+    first, second = (core.readable(w04b.experiment(count=5)) for _ in range(2))
+    assert first == second
+    assert w04b.SHARED in w04b.summary(first)
+    assert w04b.draw(first).axes
+
+
+def test_the_window_needs_a_working_twin_and_a_failing_sham():
+    rows = {"twin": [9, 9, 9, 2], "sham": [9, 4, 1, 1]}
+    assert w04_models.window(rows, 9) == [1, 2]
+
+
+# The guide
+
+
+def guide() -> str:
+    """W04's second exercise, without the bonus below it."""
+    text = (core.HERE / "README.md").read_text(encoding="utf-8")
+    section = re.split(r"(?m)^## ", text.split("\n## W04 ")[1])[0]
+    return re.split(r"(?m)^### ", section.split("### Second exercise")[1])[0]
+
+
+def test_guide_quotes_the_saved_result():
+    result = core.saved("W04b")
+    text, steps = guide(), result["other steps"]
+    germany, japan, egypt = result["examples"].values()
+    trap = result["trap"]["random numbers"]
+    quotes = [
+        f"works in {w04b.of(japan[w04b.SHARED])} and {w04b.of(egypt[w04b.SHARED])} countries",
+        f"| Half of the shared step | {w04b.of(steps[w04b.HALF])} |",
+        f"equally long | {w04b.of(steps[w04b.TO_TRAIN])} |",
+        f"four choices | {w04b.spread(steps[w04b.ONE])} of {germany[w04b.RAW]['countries']} |",
+        f"The wine from Italy* | {w04b.of(steps[w04b.TO_TEXAS])} |",
+        f"the right capital in {w04b.of(trap[w04b.OWN])} countries",
+        f"random numbers give {w04b.of(trap[w04b.SHARED])}",
+    ]
+    assert not [quote for quote in quotes if quote not in text]
+    assert len(w04b.SINGLE) == 4
+    assert germany[w04b.SHARED]["copied"] == germany[w04b.SHARED]["countries"]
+    for row in (germany, japan, egypt):  # "the wine state alone in 0", and so does a random step
+        assert row[w04b.RAW]["copied"] == row[w04b.RANDOM]["copied"] == 0
+    printed = w04b.summary(result)
+    for name in (w04b.HALF, w04b.TO_TRAIN, w04b.TO_TEXAS, w04b.ONE, w04b.OWN):
+        assert name in printed
+
+
+def test_guide_quotes_the_other_models():
+    """From the longer run."""
+    text = guide()
+    smol, qwen = (core.saved("W04_models")[name]["second"] for name in ("SmolLM2", "Qwen2.5"))
+    ours = [row["examples"]["Germany"] for row in (smol, qwen)]
+    raw, random = ([row[name]["copied"] for row in ours] for name in (w04b.RAW, w04b.RANDOM))
+    shared = [w04b.of(row[w04b.SHARED]) for row in ours]
+    quotes = [
+        f"gives {shared[0]} in SmolLM2 and {shared[1]} in Qwen2.5",
+        f"alone gives {raw[0]} and {raw[1]} there, and a random step {random[0]} and {random[1]}",
+        f"SmolLM2 names {w04b.of(smol['examples']['Japan'][w04b.RAW])} capitals",
+        f"gives {w04b.of(qwen['other steps'][w04b.TO_TRAIN])}.",
+    ]
+    assert not [quote for quote in quotes if quote not in text]
+
+
+def test_the_longer_run_repeats_the_short_one():
+    short, long = core.saved("W04b"), core.saved("W04_models")["GPT-2"]["second"]
+    assert long["examples"] == short["examples"] and long["trap"] == short["trap"]
+
+
+def test_the_figures_draw_from_the_saved_results():
+    assert w04b.draw(core.saved("W04b")).axes
+    assert w04_models.draw(core.saved("W04_models")).axes

@@ -31,7 +31,13 @@ PLAY = {
     ),
 }
 # Week -> the function of its second exercise, in the module w<week>b.
-SECOND: dict[str, str] = {}
+SECOND: dict[str, str] = {
+    "W01": "how_far",
+    "W02": "same_success",
+    "W03": "new_next_key",
+    "W04": "corrected",
+    "W05": "new_words_score",
+}
 SECOND_HEADING = "### Second exercise"
 LOOKING_BACK = "### Looking back"
 FIRST_ROUND = "### Bonus · The same question in small examples"

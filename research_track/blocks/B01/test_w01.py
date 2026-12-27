@@ -204,7 +204,7 @@ def test_guide_quotes_the_saved_result():
     result = core.saved("W01")
     text, printed = guide(), w01.summary(result)
     hour, other = w01.totals(result, "hour"), w01.totals(result, "other")
-    news, moved = w01.totals(result, "hour", "answers with the new word"), result["moved"]["hour"]
+    news = w01.totals(result, "hour", "answers with the new word")
     count, at = w01.kept(result), {block: i for i, block in enumerate(result["blocks"])}
     asked = sum(frame["of"] for frame in result["frames"].values())
 
@@ -216,53 +216,31 @@ def test_guide_quotes_the_saved_result():
         sum(row[key] for row in gone) / len(gone) for key in ("cosine before", "cosine after")
     )
     rivals = result["word embeddings"]
-    next_door = result["moved"]["other"][w01.NOT_ASKED]["mean"]
-    assert max(other[w01.NOT_ASKED]) == 1  # "in all but one sentence at most"
     quotes = [
         "| Just before block | 0 | 6 | 9 | 10 | 11 |",
         f"| The reader names the right hour | {cells(hour[w01.READER])} |",
         f"| Swap the hour: the best word changes | {cells(hour[w01.ASKED])} |",
         f"| Swap the last word: the best word changes | {cells(hour[w01.LAST])} |",
         (
-            f"just before block 0, the reader names the right hour in {hour[w01.READER][0]} "
-            f"of {count} sentences"
-        ),
-        f"Just before block 11, it's still {hour[w01.READER][at[11]]}",
-        (
             f"{hour[w01.LAST][at[10]]} answers change, "
             f"{news[w01.LAST][at[10]]} of them to the new hour"
         ),
-        f"Just before block 10, it's still {w01.percent(moved[w01.ASKED]['mean'][at[10]])}",
-        f"in all {moved[w01.ASKED]['sentences that move'][at[10]]} sentences",
-        f"(at {w01.percent(moved['tie']['mean'][0])} on average)",
-        f"the new hour wins in just {news[w01.ASKED][at[10]]} sentence.",
-        f"In the other {hour[w01.ASKED][at[10]] - news[w01.ASKED][at[10]]} that change",
         (
             f"another hour, {sum(row['names another hour'] for row in gone)} of "
             f"{sum(row['of'] for row in gone)} times"
         ),
         f"from {before:.2f} to {after:.2f}",
-        f"count the {count} of {asked} sentences",
+        f"before any swap, {count} of {asked} for GPT-2",
         f"bank of {result['phrases in the bank']} phrases",
-        f"the reader misses {hour[w01.READER][at[10]] - hour[w01.READER][at[11]]} more hours",
-        f"move by {w01.percent(max(moved[w01.NOT_ASKED]['mean']))} at most, on average",
-        (
-            f"({w01.percent(next_door[at[0]])} just before block 0, "
-            f"{w01.percent(next_door[at[10]])} just before block 10)"
-        ),
     ]
     assert not [quote for quote in quotes if quote not in " ".join(text.split("\n"))]
-    for name, frame in result["frames"].items():  # only the first pattern loses hours at the end
-        reader = frame["words"]["hour"][w01.READER]
-        assert (reader[at[11]] < reader[at[10]]) == (name == "sky")
-    assert moved[w01.ASKED]["mean"][0] == 1
     assert set(hour[w01.NOT_ASKED]) == {0}  # the best word never changes
-    # Around block 10 the hour's two lines cross in both panels, and so do the second fact's.
-    for rows in (hour, other, {kind: moved[kind]["mean"] for kind in w01.SWAPS}):
+    # Around block 10 the hour's two lines cross, and so do the second fact's.
+    for rows in (hour, other):
         assert rows[w01.ASKED][at[9]] > rows[w01.LAST][at[9]]
         assert rows[w01.ASKED][at[10]] < rows[w01.LAST][at[10]]
     assert all(row["right"] == row["of"] for row in rivals.values())
-    for number in ("161", "140", "125", "21%", "51%", "147", "192 of 192", "0.93", "0.87"):
+    for number in ("161", "140", "125", "147", "192 of 192", "0.93", "0.87"):
         assert number in printed
 
 
@@ -280,6 +258,5 @@ def test_the_mistake_does_what_the_guide_says(model):
     result = core.readable(w01.experiment(answer_changes=broken(), frames=1))
     rows = w01.totals(result, "hour")
     assert all(rows[kind] == [0] * len(w01.BLOCKS) for kind in w01.SWAPS)
-    assert result["moved"]["hour"][w01.ASKED]["mean"][0] == 1  # the lower panel still moves
     assert rows[w01.READER][0] == w01.kept(result)
     assert w01.draw(result).axes
