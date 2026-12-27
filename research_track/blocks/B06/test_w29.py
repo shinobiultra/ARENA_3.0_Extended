@@ -263,7 +263,7 @@ def test_guide_quotes_the_saved_result():
         f"Always saying *{same['word']}* would score {percent(same['rate'])}",
         f"Another place does change {percent(where['place first']['place']['rate'])} of these",
         f"but only {percent(new['rate'])} of the time to the new place",
-        f"a place in front in {round(probe['rate'] * probe['n'])} of {probe['n']}",
+        f"the place in {round(probe['rate'] * probe['n'])} of {probe['n']}",
         f"by accident.*, it says *{drink}*",
         f"instead of {thing} and {person}",
         *(f"| *{text}* | {' | '.join(row)} |" for text, row in examples.items()),
