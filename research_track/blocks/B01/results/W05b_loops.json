@@ -233,7 +233,7 @@
   "6 copies": -5.244
  },
  "first word of the second copy": -12.973,
- "paragraphs that lose without this word": 9.0,
+ "paragraphs that lose to one copy": 9.0,
  "written by GPT-2": {
   "prompts": 64,
   "left out": 10,

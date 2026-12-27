@@ -134,6 +134,7 @@ def in_place(log_probs, tokens):
         (ids_in_one_string, "mix up the pairs"),
         (in_place, "changed its inputs"),
         (lambda x, t: w05b.new_words_score(x, t).mean(), "one number per text"),
+        (lambda x, t: w05b.new_words_score(x, t).squeeze(), "one number per text"),
         (lambda x, t: w05b.new_words_score(x, t).tolist(), "one number per text"),
         (lambda x, t: None, "one number per text"),
         (lambda x, t: -w05b.new_words_score(x, t), "In a text without|Not yet"),
@@ -154,6 +155,10 @@ def test_another_copy_hardly_changes_the_new_score():
     given = -torch.rand(1, 60, generator=torch.Generator().manual_seed(0))
     two, five = (w05b.new_words_score(given[:, :end], words[:, :end]) for end in (24, 60))
     assert_close(two, five)
+
+    # In a paragraph only the first copy starts without a space. Both pairs change.
+    spaced = torch.tensor([w05.copies_of(list(range(12)), spaced=12, copies=5)])
+    assert_close(w05b.new_words_score(given, spaced), given[:, :14].mean(1))
 
 
 # The experiment
@@ -341,7 +346,7 @@ def test_guide_quotes_the_loops():
         f"one copy alone scores {minus(copy, 1)} on average, a whole paragraph {minus(paragraph, 1)}",
         f"first word gets {minus(result['first word of the second copy'], 1)}",
         (
-            f"Without this word, {result['paragraphs that lose without this word']:g} of "
+            f"full paragraph, {result['paragraphs that lose to one copy']:g} of "
             f"{result['paragraphs']} paragraphs lose instead of {lost:g}"
         ),
         f"for {written['prompts']} prompts",
@@ -352,7 +357,7 @@ def test_guide_quotes_the_loops():
     assert not [quote for quote in quotes if quote not in text]
     none, *_, five = (row["picked"] / row["tried"] for row in written["picked"][w05b.NEW].values())
     assert five > none  # "it can pay to stand still"
-    assert six < copy < paragraph  # both the start and the ugly word cost something
+    assert six < copy < paragraph  # the two terms at the restart lower the average
     printed = w05b.loops_summary(result)
     assert not [one for one in (paragraph, copy, six) if f"{one:.2f}" not in printed]
     for row in written["repeats"].values():

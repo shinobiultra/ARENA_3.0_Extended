@@ -149,7 +149,7 @@ Just before block 10, swapping *nine* for *two* changes only 15 of 168 answers. 
 - `old` and `new` are the token ids of the two hours, `[sentence]`.
 - `typed` holds the scores for the next word when the new hour was typed and we ask for the hour, `[sentence, vocabulary]`.
 
-How far does the swap move each sentence on our scale? Return `[2, sentence]`, `asked` first. Both rows need the same scale, or you can't compare them.
+How far does the swap move each sentence on our scale? Return `[2, sentence]`, `asked` first. Both rows need the same scale, or you can't compare them. Assume that typing the new hour changes the lead.
 
 We run it on GPT-2 and on SmolLM2, a newer model with 30 blocks.
 
@@ -176,6 +176,8 @@ In GPT-2, it's the second. In the 153 sentences that keep their answer, the scor
 In SmolLM2, it's mostly the second. But in the clock and sky sentences, in either order, over half of the movement comes whatever we ask.
 
 In Qwen2.5, it depends on the sentence. When the clock comes before the sky, the scores even move more if we *don't* ask for the hour: the third story. For the shop and its owner, it's closer to the second. The average hides that. (This 15-minute run isn't in the notebook: `python -m research_track.blocks.B01.w01_models`.)
+
+The model averages below include every sentence that passed the initial check, even if the answer changed. That gives 168 for GPT-2, 166 for SmolLM2 and 130 for Qwen2.5.
 
 | After 83% of the blocks | We ask for the hour | For the other fact | Difference in points, 95% interval over hours |
 |:--|--:|--:|--:|
@@ -282,11 +284,11 @@ Only B stops *Mary*. After A, GPT-2 still answers *Mary*, with 56% instead of 73
 
 </details>
 
-**Break it.** This version averages over dimension 0, the things, instead of the hints. The loss goes down. What will GPT-2 say about the car?
+**Break it.** This version averages over dimension 0, the things, instead of the hints. The loss goes down. How often will GPT-2 still say the hinted color on the training prompts?
 
 <details><summary>Help - what should I see?</summary>
 
-It still says the hinted color, after 90% (A) and 88% (B) of the training prompts. The loss falls from 0.037 to 0.020 (A) and 0.030 (B), but this target still depends on the hint. GPT-2 learned to ignore the *thing*. A falling loss only tells you that the model learned what you wrote.
+It still says the hinted color after 90% (A) and 88% (B) of the training prompts. The loss falls from 0.037 to 0.020 (A) and 0.030 (B), but this target still depends on the hint. We moved closer to a target that averages over *things*. To tell whether GPT-2 still uses the thing, what would you compare?
 
 </details>
 
@@ -314,9 +316,9 @@ So we repeat both trainings with a quarter, half, once and twice the old step si
 - `a["elsewhere"]`, `[run, sentence]`: how much is left in 12 sentences about animals, cities and names.
 - `a["loss"]`, `[run]`: the training loss at the end.
 
-For each run of B, estimate what A would leave elsewhere if A had learned its task equally well. Which of these numbers tells you how well a run did that? Draw a straight line between A's two runs around B's. An exact match counts, even with A's best or worst run. Outside A's range, there's nothing to compare: return nan. The result has the shape `[run of B, sentence]`.
+For each run of B, estimate what A would leave elsewhere if A had learned its task equally well. Which of these numbers tells you how well a run did that? Assume A's four success values are distinct. Draw a straight line between A's two runs around B's. An exact match counts, even with A's best or worst run. Outside A's range, there's nothing to compare: return nan. The result has the shape `[run of B, sentence]`.
 
-**Make a prediction first:** suppose A and B both leave 5% of the hint on the trained question. Does A leave more of the hint elsewhere than B, less, or about the same?
+**Make a prediction first:** suppose A and B both leave 6.7% of the hint on the trained question. Does A leave more of the hint elsewhere than B, less, or about the same?
 
 <details><summary>Hint</summary>
 
@@ -334,7 +336,7 @@ python -m research_track.blocks.B01.w02b
 
 ![What each training leaves in other sentences, against what it leaves on the trained question](figures/W02b.png)
 
-The first story fits. With the old step size, B leaves 6.7% of the hint on the trained question and 6.3% elsewhere. At the same success, A leaves 53% elsewhere. In all four comparisons, A leaves more in every one of the 12 sentences.
+The first story fits. With approximately the old step size, B leaves 6.7% of the hint on the trained question and 6.3% elsewhere. At the same success, A leaves 53% elsewhere by interpolation. In all four comparisons, A leaves more in every one of the 12 sentences.
 
 The gap is about other topics, though. In four other sentences about colors, A leaves 10% at the same success, and B 7.6%. Both trainings reach those.
 
@@ -465,7 +467,7 @@ A head compares its **query** (what the asking word looks for) with every word's
 
 - `own` is a pair, `(query, key)`, for all heads of one block: `[text, head, word, size]` each. `changed` is the same pair for the text with other words in it.
 - `noise` has the shape of the keys and holds random numbers.
-- `places` numbers the words that ask. The next word of `places[i]` stands at `places[i] + 1`.
+- `places` gives the zero-based indices of the words that ask. The next word of `places[i]` stands at `places[i] + 1`.
 
 The attention is the softmax over all words of `query @ key / sqrt(size)`, without a mask. Return the attention on the next word, `[3, text, head, place]`:
 
@@ -491,11 +493,11 @@ python -m research_track.blocks.B01.w03b
 
 ![Attention on the next word with its own key, with a new one and with a random one](figures/W03b.png)
 
-The second. With a key from after another word, head 5.1 drops from 61% to 1%. Move the key just as far at random, and 58% stays. The other four from 1.2 and SmolLM2's strongest, 18.6, do the same. The gain goes with it: with the mask open for 5.1 alone, the loss changes by −0.33, with the new key by −0.02.
+The second. With a key from after another word, head 5.1 drops from 61% to 1%. Move the key just as far at random, and 58% stays. The other four from 1.2 and SmolLM2's strongest, 18.6, do the same. For the loss we open the mask for 5.1 alone at all 21 places together. With its own keys the loss changes by −0.33, with the new key by −0.02.
 
-The key says more than which word came just before. Change only the word before *red* (*2 before* in the printout), and 5.1 falls to 9%.
+The key says more than which word came just before. Move the edits one word earlier, as if we changed the word before *red* and kept *red* itself (*2 before* in the printout). Now 5.1 falls to 9%.
 
-(Most new keys have seen earlier changes, too. With one change per pass, no head moves by more than 1.3 points.)
+(Most new keys have seen earlier changes, too. We checked mean attention over all texts and places in GPT-2 and SmolLM2. With one change per pass, no head moves by more than 1.3 points from its value with the edits together.)
 
 </details>
 
@@ -517,7 +519,7 @@ Not the first. But change the next word and the text before it as well, and 8.3 
 
 All that put more than 10% on the next word climb over the line (on 6 texts). Another word asks now, and the next word's key comes from after this very word. They match again.
 
-For 5.1, a new key alone leaves 1%, a new query alone 1%, and both together 77%.
+In a separate check on the original 12 texts we keep the competing keys fixed. For 5.1, a new key alone leaves 1%, a new query alone 1%, and both together 77%.
 
 **The point.** Attention tells you where a head looks, not why. If the reason is a match, changing either side breaks it, and changing both restores it.
 
@@ -634,7 +636,7 @@ python -m research_track.blocks.B01.w04 --donors
 
 <details><summary>Answer</summary>
 
-The second. It keeps 34 of 36 old capitals. The third keeps 12, the first 1 and the fourth 0. So asking for the capital isn't enough, and neither is an earlier country. The best donor repeats its sentence, with a country in the same slot.
+The second. It keeps 34 of 36 old capitals. The third keeps 12, the first 1 and the fourth 0. So asking for the capital isn't enough, and neither is an earlier country. The best donor repeats its sentence, with a country in the same slot. The printout lists choices 2, 3, 1 and 4, then Anna.
 
 Will any name do in that slot? *Anna* does half the job. It keeps 21 of 36 capitals, and GPT-2 says *Berlin* for 13. The last notebook cell of this exercise takes a sentence of your own:
 
@@ -701,11 +703,11 @@ python -m research_track.blocks.B01.w04b
 
 ![What GPT-2 says after each step, one bar per step](figures/W04b.png)
 
-For *Italy*, GPT-2 says *Rome*. It names the copied country's capital for all 36 countries. Your random step of the same length gives 0 (the second bar), so a push of that size isn't enough. Did the step bring the country along? With random numbers in place of the wine state, the same step gives 0 again. And one single step for all countries still gives 36, though then only the wine states can tell them apart.
+For *Italy*, GPT-2 says *Rome*. It names the copied country's capital for all 36 countries. Your random step of the same length gives 0 (the second bar), so a push of that size isn't enough. Did the step bring the country along? With random numbers in place of the wine state, the same step gives 0 again. And one single step for all countries still gives 36, so the differences between the steps can't explain that success. This supports a country signal in the wine states. We also changed the receiving prompt each time. How could you hold it fixed?
 
-The wine state even said so before. Copy it without a step, and the right capital is among GPT-2's best 35 guesses in half of the prompts. A third country's capital is only among the best 161, of 50,257 words. *Berlin* just scored higher. So *Berlin* didn't mean "France got lost". It meant "the last four blocks can't use France well enough to win".
+The ranks give us another clue. Copy it without a step, and the right capital is among GPT-2's best 35 guesses in half of the prompts. A third country's capital is only among the best 161, of 50,257 words. *Berlin* just scored higher. So *Berlin* didn't mean "France got lost". It meant "the last four blocks can't use France well enough to win".
 
-Other examples (*Japan is Tokyo*, *Egypt is Cairo*) give the same.
+With Japan as the example, the shared step gets 33 of 33 capitals right. With Egypt it gets 34 of 35.
 
 **What is in the step?** One other country's step is enough. A step to *The wine from Texas is good. The wine from Italy* works too (35 of 36), though it never mentions a capital. A step to the question alone doesn't (4). That's the pattern of the best donor in the first exercise. As several steps work, we haven't found *the* missing part.
 
@@ -873,7 +875,7 @@ The paragraph wins, as it should. Now repeat the random words. Write them twice,
 
 Return one number per text, as a tensor `[text]`. The logits at token 0 are the guess for token 1. Nothing guesses token 0.
 
-**Make a prediction first:** in [1.2](../../../chapter1_transformer_interp/instructions/pages/02_[1.2]_Intro_to_Mech_Interp.md), a model copied a repeated sequence. How many copies of 12 random words beat a real paragraph of the same length: two, three, or more than six?
+**Make a prediction first:** in [1.2](../../../chapter1_transformer_interp/instructions/pages/02_[1.2]_Intro_to_Mech_Interp.md), a model copied a repeated sequence. How many copies of 12 random words does it take to win more than half the comparisons with paragraphs of the same length? Two, three, or more than six?
 
 <details><summary>Hint</summary>
 
@@ -908,7 +910,7 @@ The last row shows why: after the first copy, GPT-2 only has to copy. A real par
 
 **Is that only GPT-2?** No. With three copies, random words win 82% of the time in SmolLM2 and 68% in Qwen2.5, and with four 97% and 95%. (The numbers since the table come from a run of about 12 minutes, saved in `results/W05_models.json`: `python -m research_track.blocks.B01.w05_models`.)
 
-**What this doesn't show.** Our paragraphs are course pages. Against other prose, three copies won 80% in GPT-2.
+**What this doesn't show.** Our paragraphs are course pages. In a separate run against other prose, three copies won 80% in GPT-2. We kept only the aggregate for that comparison.
 
 </details>
 
@@ -971,7 +973,7 @@ Random words are too easy a test: their first copy is bad enough to give them aw
 - `log_probs`, `[text, token]`: the log-probability that GPT-2 gave to each token. A beginning-of-text token stands in front, so the first word has one, too. (We saved these numbers for our 120 texts, so the run is quick.)
 - `tokens`, `[text, token]`: the ids of these tokens.
 
-A word is **old** if the text already had it right after the same word as now. In *the red car and the red bus*, only the second *red* is old, because it follows *the* again. The second *the* is new: before, it didn't follow *and*. The first word of a text is always new. Return one number per text. Old words should neither help a text nor hurt it, and a long text shouldn't lose for being long.
+A word is **old** if the text already had it right after the same word as now. In *I saw the red car and the red bus*, only the second *red* is old, because it follows *the* again. The second *the* is new: before, it didn't follow *and*. The first word of a text is always new. Return one number per text. Old words should neither help a text nor hurt it, and a long text shouldn't lose for being long.
 
 **Make a prediction first:** we repeat the first twelve tokens of 40 paragraphs, up to six times. How many paragraphs lose to that, if you judge by the worst twelve tokens? And with your score?
 
@@ -1013,9 +1015,9 @@ python -m research_track.blocks.B01.w05b --try "The bakery on the corner sells b
 
 <details><summary>Answer</summary>
 
-One that GPT-2 finds easy. *I don't know what to do.* gets −1.96 and beats all 40. (The best paragraph gets −3.34.) Your score counts only 10 of the loop's 48 tokens: the sentence, once, and the way back to its start. The other copies are free. So one easy sentence is enough. The best one we found is the alphabet, *a b c d* and so on, with −0.76.
+One that GPT-2 finds easy. *I don't know what to do.* gets −1.96 and beats all 40. (The best paragraph gets −3.34.) Your score counts only 10 of the loop's 48 tokens. It counts the first eight, then `" I"` and `" don"`. The space changes the token ID of `"I"`, so both pairs at the restart are new. Later copies add nothing. So one easy sentence is enough. The best one we found is the alphabet, *a b c d* and so on, with −0.76.
 
-**Then what stopped most of our own loops?** Two things. A text's first words are hard to guess: one copy alone scores −4.9 on average, a whole paragraph −4.2. And the copies break off mid-sentence, so the second copy's first word gets −13.0. Without this word, 9 of 40 paragraphs lose instead of 3.
+**Then what stopped most of our own loops?** Here one copy alone scores −4.9 on average, a whole paragraph −4.2. In all 40 loops two new pairs count at the restart. The second copy's first word gets −13.0 on average. If we score just the first copy against the full paragraph, 9 of 40 paragraphs lose instead of 3.
 
 **A search finds such texts, too.** Let the new score pick the best of 16 tries, as in the first exercise, now for 64 prompts. (We saved the texts that our own version picked.) Repeated runs fall from 23% to 16%, but a single try has 1%. An old word costs nothing, and a new one usually pulls the average down. So it can pay to stand still.
 
