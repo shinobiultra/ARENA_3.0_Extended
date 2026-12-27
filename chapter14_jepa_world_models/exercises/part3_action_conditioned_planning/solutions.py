@@ -645,10 +645,23 @@ if MAIN:
         mean, low, high = paired[(a, b)]
         print(f"{a:<42}{at_4[a].mean():.2f}  against  {b:<42}{at_4[b].mean():.2f}: {mean:+.2f}  [{low:+.2f}, {high:+.2f}]")
     
-    print("\nSuccess as the tolerance is loosened (a tolerance this loose rewards wandering):")
+    # The strongest control that never sees the goal picture: the one move that solves the most of 20,000 *other* problems.
+    others = make_problems(20_000, seed=1)
+    moves = t.cartesian_prod(t.linspace(-0.8, 0.8, 33), t.linspace(-0.8, 0.8, 33))
+    
+    
+    def move_error(probs: dict, move: Tensor) -> Tensor:
+        """Largest joint error [n] if the arm of every problem is turned by the same `move`, whatever its goal is."""
+        return (utils.clip_theta(probs["theta0"] + move) - probs["goal"]).abs().amax(-1)
+    
+    
+    blind_move = moves[t.stack([(move_error(others, move) < TOLERANCE).float().mean() for move in moves]).argmax()]
+    at_tolerance = {name: errors[name][2] for name in (baseline, "random actions", "do nothing")} | {"best move without a goal": move_error(problems, blind_move).numpy()}
+    
+    print("\nSuccess as the tolerance is loosened:")
     print(f"{'tolerance (rad)':<28}" + "".join(f"{tol:>8}" for tol in (0.05, 0.15, 0.3, 0.6)))
-    for name in ("receding horizon, learned", "random actions", "do nothing"):
-        print(f"{name:<28}" + "".join(f"{float((errors[name][2] < tol).mean()):>8.2f}" for tol in (0.05, 0.15, 0.3, 0.6)))
+    for name, error in at_tolerance.items():
+        print(f"{name:<28}" + "".join(f"{float((error < tol).mean()):>8.2f}" for tol in (0.05, 0.15, 0.3, 0.6)))
 
 # %%
 
