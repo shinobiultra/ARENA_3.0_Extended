@@ -195,3 +195,22 @@ def test_two_fresh_processes_recreate_the_same_figure(tmp_path):
     assert outputs[0] == outputs[1]
     assert "TTTTTFFFF..." in outputs[0]
     assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize(
+    ("week", "options"),
+    [
+        ("w51", ["--stuck", "--twins", "--rescue", "--train", "--save"]),
+        ("w52", ["--map", "--by-word", "--climb", "--save"]),
+        ("w53", ["--look", "--turn-up", "--read", "--accuse", "--save"]),
+        ("w54", ["--look", "--loss-drop", "--choose", "--compare", "--save"]),
+        ("w55", ["--save"]),
+    ],
+)
+def test_help_names_every_option_and_a_typo_stops_the_run(week, options):
+    command = [sys.executable, "-m", f"research_track.blocks.B11.{week}"]
+    shown = subprocess.run([*command, "--help"], capture_output=True, text=True, check=True)
+    assert all(option in shown.stdout for option in options)
+    assert "partial application" not in shown.stdout  # w51 once showed the help of `partial`
+    wrong = subprocess.run([*command, "--sawe"], capture_output=True, text=True)
+    assert wrong.returncode == 2 and "unrecognized arguments" in wrong.stderr

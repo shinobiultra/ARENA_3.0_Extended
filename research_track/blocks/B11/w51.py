@@ -705,12 +705,14 @@ for kind in ("sparse 5%, more chains", "sparse 5%", "dense", "a rule that expect
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(add_help=False)
-    parser.add_argument("--stuck", action="store_true")
-    parser.add_argument("--twins", action="store_true")
-    parser.add_argument("--rescue", action="store_true")
-    parser.add_argument("--train", type=Path, metavar="FILE")
-    options, rest = parser.parse_known_args()
+    parser = argparse.ArgumentParser(description=experiment.__doc__)
+    parser.add_argument("--stuck", action="store_true", help="how many weights each digit has left")
+    parser.add_argument("--twins", action="store_true", help="the same sums without a carry")
+    parser.add_argument("--rescue", action="store_true", help="kinder ways to cut, GPU, 8 minutes")
+    parser.add_argument("--train", type=Path, metavar="FILE", help="train all networks afresh")
+    parser.add_argument("--save", action="store_true", help="update the saved results and figure")
+    options = parser.parse_args()
+    rest = ["--save"] * options.save
 
     def save(name: str, found: dict) -> None:
         text = json.dumps(core.readable(found), indent=1) + "\n"

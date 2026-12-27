@@ -536,9 +536,11 @@ print(w52.climb_summary(result))
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(add_help=False)
-    for name in ("--map", "--by-word", "--climb", "--save"):
-        parser.add_argument(name, action="store_true")
+    parser = argparse.ArgumentParser(description=experiment.__doc__)
+    parser.add_argument("--map", action="store_true", help="draw the whole map again, 46,080 runs")
+    parser.add_argument("--by-word", action="store_true", help="swap all heads at one word")
+    parser.add_argument("--climb", action="store_true", help="swap more and more heads at 'to'")
+    parser.add_argument("--save", action="store_true", help="update the saved results and figure")
     options = parser.parse_args()
     if options.map:
         new = core.readable(single_map())

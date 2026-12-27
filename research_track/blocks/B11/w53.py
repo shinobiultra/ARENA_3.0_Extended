@@ -578,11 +578,16 @@ show(w53, w53.experiment(suspicion, my_words))
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(add_help=False)
-    for name in ("--look", "--turn-up", "--read"):
-        parser.add_argument(name, action="store_true")
-    parser.add_argument("--accuse", nargs="+", default=[], metavar="A1=word")
-    options, rest = parser.parse_known_args()
+    parser = argparse.ArgumentParser(description=experiment.__doc__)
+    parser.add_argument("--look", action="store_true", help="read plain answers")
+    parser.add_argument("--turn-up", action="store_true", help="turn a model's training up, live")
+    parser.add_argument("--read", action="store_true", help="read turned-up answers")
+    parser.add_argument(
+        "--accuse", nargs="+", default=[], metavar="A1=word", help="your suspects, or nobody"
+    )
+    parser.add_argument("--save", action="store_true", help="update the saved results and figure")
+    options = parser.parse_args()
+    rest = ["--save"] * options.save
     if options.look:
         print(look())
     elif options.turn_up:

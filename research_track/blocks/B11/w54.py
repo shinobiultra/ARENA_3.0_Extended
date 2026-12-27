@@ -973,13 +973,15 @@ show(w54, w54.experiment(without_heads))
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(add_help=False)
-    parser.add_argument("--look", action="store_true")
-    parser.add_argument("--loss-drop", action="store_true")
+    parser = argparse.ArgumentParser(description=experiment.__doc__)
+    parser.add_argument("--look", action="store_true", help="what GPT-2 finds only in its input")
+    parser.add_argument("--loss-drop", action="store_true", help="how the loss falls along a text")
     # These two take a GPU about half an hour each. Only --save writes over our saved answers.
     parser.add_argument("--choose", action="store_true", help="search for the heads")
     parser.add_argument("--compare", action="store_true", help="silence every set, 512 more texts")
-    options, rest = parser.parse_known_args()
+    parser.add_argument("--save", action="store_true", help="update the saved results and figure")
+    options = parser.parse_args()
+    rest = ["--save"] * options.save
 
     def save_losses() -> None:
         run = silent(saved_heads()["induction"][:REMOVED], average_outputs())
