@@ -1,40 +1,36 @@
 {
  "question": "capital",
  "countries": 42,
- "original": 0.786,
- "original, interval": [
-  0.641,
-  0.883
- ],
+ "original": 0.7857,
  "scores": [
-  0.786,
-  0.786,
-  0.786,
-  0.786,
+  0.7857,
+  0.7857,
+  0.7857,
+  0.7857,
   0.119,
   0.119,
-  0.095,
-  0.095,
-  0.714,
-  0.714,
-  0.714,
-  0.714,
+  0.0952,
+  0.0952,
+  0.7143,
+  0.7143,
+  0.7143,
+  0.7143,
   0.381,
   0.381,
-  0.357,
-  0.357,
-  0.643,
-  0.643,
-  0.667,
-  0.667,
-  0.071,
-  0.071,
-  0.048,
-  0.048,
-  0.667,
-  0.667,
-  0.643,
-  0.643,
+  0.3571,
+  0.3571,
+  0.6429,
+  0.6429,
+  0.6667,
+  0.6667,
+  0.0714,
+  0.0714,
+  0.0476,
+  0.0476,
+  0.6667,
+  0.6667,
+  0.6429,
+  0.6429,
   0.119,
   0.119,
   0.119,
@@ -55,18 +51,18 @@
   0.0,
   0.0,
   0.0,
-  0.333,
-  0.333,
-  0.286,
-  0.286,
+  0.3333,
+  0.3333,
+  0.2857,
+  0.2857,
   0.0,
   0.0,
   0.0,
   0.0,
-  0.238,
-  0.238,
-  0.238,
-  0.238,
+  0.2381,
+  0.2381,
+  0.2381,
+  0.2381,
   0.0,
   0.0,
   0.0,
@@ -74,170 +70,94 @@
  ],
  "moves": {
   "start token before the name": {
-   "typical size": 0.365,
-   "average": -0.365,
-   "lowest": -0.786,
-   "highest": -0.048,
-   "alone, from the original": -0.786
+   "typical size": 0.3646,
+   "lowest": -0.7857,
+   "highest": -0.0476
   },
   "space before the name": {
-   "typical size": 0.129,
-   "average": 0.007,
-   "lowest": -0.262,
-   "highest": 0.333,
-   "alone, from the original": -0.143
+   "typical size": 0.1295,
+   "lowest": -0.2619,
+   "highest": 0.3333
   },
   "layer 4 is the state after": {
    "typical size": 0.061,
-   "average": 0.022,
-   "lowest": -0.095,
-   "highest": 0.262,
-   "alone, from the original": -0.071
+   "lowest": -0.0952,
+   "highest": 0.2619
   },
-  "layer 1 is the state before block": {
-   "typical size": 0.338,
-   "average": -0.338,
-   "lowest": -0.69,
-   "highest": 0.0,
-   "alone, from the original": -0.667
+  "layer 1 is the state after": {
+   "typical size": 0.3378,
+   "lowest": -0.6905,
+   "highest": 0.0
   },
   "start token before the prompt": {
-   "typical size": 0.01,
-   "average": -0.007,
-   "lowest": -0.048,
-   "highest": 0.024,
-   "alone, from the original": 0.0
+   "typical size": 0.0104,
+   "lowest": -0.0476,
+   "highest": 0.0238
   },
-  "counts as an answer": {
+  "what counts as the next word": {
    "typical size": 0.0,
-   "average": 0.0,
    "lowest": 0.0,
-   "highest": 0.0,
-   "alone, from the original": 0.0
+   "highest": 0.0
   }
  },
  "sentences": {
-  "nothing": {
+  "nothing more": {
    "distance": 0.535,
    "lowest": 0.0,
-   "highest": 0.786
+   "highest": 0.7857
+  },
+  "what layer n means": {
+   "distance": 0.3482,
+   "lowest": 0.0,
+   "highest": 0.7857
   },
   "start token before the name": {
-   "distance": 0.353,
-   "lowest": 0.048,
-   "highest": 0.786
+   "distance": 0.3527,
+   "lowest": 0.0476,
+   "highest": 0.7857
   },
-  "space before the name": {
-   "distance": 0.539,
-   "lowest": 0.0,
-   "highest": 0.786
+  "both": {
+   "distance": 0.0655,
+   "lowest": 0.6429,
+   "highest": 0.7857
   },
-  "layer 4 is the state after": {
-   "distance": 0.546,
-   "lowest": 0.0,
-   "highest": 0.786
-  },
-  "layer 1 is the state before block": {
-   "distance": 0.366,
-   "lowest": 0.0,
-   "highest": 0.786
-  },
-  "start token before the prompt": {
-   "distance": 0.531,
-   "lowest": 0.0,
-   "highest": 0.786
-  },
-  "counts as an answer": {
-   "distance": 0.535,
-   "lowest": 0.0,
-   "highest": 0.786
-  },
-  "start token before the name + space before the name": {
-   "distance": 0.292,
-   "lowest": 0.095,
-   "highest": 0.786
-  },
-  "start token before the name + layer 4 is the state after": {
-   "distance": 0.384,
-   "lowest": 0.048,
-   "highest": 0.786
-  },
-  "start token before the name + layer 1 is the state before block": {
-   "distance": 0.083,
-   "lowest": 0.643,
-   "highest": 0.786
-  },
-  "start token before the name + start token before the prompt": {
-   "distance": 0.348,
-   "lowest": 0.071,
-   "highest": 0.786
-  },
-  "start token before the name + counts as an answer": {
-   "distance": 0.353,
-   "lowest": 0.048,
-   "highest": 0.786
-  },
-  "space before the name + layer 4 is the state after": {
-   "distance": 0.562,
-   "lowest": 0.0,
-   "highest": 0.786
-  },
-  "space before the name + layer 1 is the state before block": {
-   "distance": 0.411,
-   "lowest": 0.0,
-   "highest": 0.786
-  },
-  "space before the name + start token before the prompt": {
-   "distance": 0.536,
-   "lowest": 0.0,
-   "highest": 0.786
-  },
-  "space before the name + counts as an answer": {
-   "distance": 0.539,
-   "lowest": 0.0,
-   "highest": 0.786
-  },
-  "layer 4 is the state after + layer 1 is the state before block": {
-   "distance": 0.348,
-   "lowest": 0.0,
-   "highest": 0.786
-  },
-  "layer 4 is the state after + start token before the prompt": {
-   "distance": 0.542,
-   "lowest": 0.0,
-   "highest": 0.786
-  },
-  "layer 4 is the state after + counts as an answer": {
-   "distance": 0.546,
-   "lowest": 0.0,
-   "highest": 0.786
-  },
-  "layer 1 is the state before block + start token before the prompt": {
-   "distance": 0.363,
-   "lowest": 0.0,
-   "highest": 0.786
-  },
-  "layer 1 is the state before block + counts as an answer": {
-   "distance": 0.366,
-   "lowest": 0.0,
-   "highest": 0.786
-  },
-  "start token before the prompt + counts as an answer": {
-   "distance": 0.531,
-   "lowest": 0.0,
-   "highest": 0.786
+  "both, and the space": {
+   "distance": 0.0,
+   "lowest": 0.7857,
+   "highest": 0.7857
   }
+ },
+ "first position": {
+  "tokens": 27,
+  "others, length": 66.7457,
+  "share": 0.9851
+ },
+ "seventh choice": {
+  "kept after 4, put in after 1": [
+   0.7857,
+   0.7619
+  ],
+  "kept after 4, put in after 2": [
+   0.119,
+   0.6667
+  ],
+  "kept after 5, put in after 1": [
+   0.7143,
+   0.119
+  ],
+  "kept after 5, put in after 2": [
+   0.381,
+   0.8095
+  ]
  },
  "states": {
   "with the start token": {
-   "length": 74.874,
-   "cosine, median": 0.789,
-   "cosine, lowest": 0.684
+   "length": 74.8743,
+   "cosine": 0.7887
   },
   "without it": {
-   "length": 2778.025,
-   "cosine, median": 1.0,
-   "cosine, lowest": 1.0
+   "length": 2778.0261,
+   "cosine": 1.0
   }
  },
  "first words": {
@@ -247,81 +167,9 @@
    "Moscow",
    "Shanghai",
    "London",
-   "Cairo",
-   "Athens",
-   "Toronto",
-   "Sydney",
-   "Dublin",
-   "Vienna",
-   "Warsaw",
-   "Stockholm",
-   "Oslo",
-   "Istanbul",
-   "Bangkok",
-   "Lisbon",
-   "Havana",
-   "Lima",
-   "Tehran",
-   "Baghdad",
-   "Aleppo",
-   "Budapest",
-   "Copenhagen",
-   "Helsinki",
-   "Brussels",
-   "Rotterdam",
-   "Seoul",
-   "Kiev",
-   "Santiago",
-   "Jerusalem",
-   "Karachi",
-   "Edinburgh",
-   "Cardiff",
-   "Zurich",
-   "Kabul",
-   "Beirut",
-   "Manila",
-   "Jakarta",
-   "Benghazi",
-   "Tunis",
-   "Kingston"
+   "Cairo"
   ],
   "without it": [
-   "the",
-   "the",
-   "the",
-   "the",
-   "the",
-   "the",
-   "the",
-   "the",
-   "the",
-   "the",
-   "the",
-   "the",
-   "the",
-   "the",
-   "the",
-   "the",
-   "the",
-   "the",
-   "the",
-   "the",
-   "the",
-   "the",
-   "the",
-   "the",
-   "the",
-   "the",
-   "the",
-   "the",
-   "the",
-   "the",
-   "the",
-   "the",
-   "the",
-   "the",
-   "the",
-   "the",
    "the",
    "the",
    "the",

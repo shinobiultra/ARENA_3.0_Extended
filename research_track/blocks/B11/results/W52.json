@@ -1,0 +1,159 @@
+{
+ "sentences": 64,
+ "example": [
+  "The keys behind the garden",
+  "The key behind the garden"
+ ],
+ "right verb": 1.0,
+ "wrong verb for the twin": 1.0,
+ "total": 7.0949,
+ "top": [
+  {
+   "head": "7.4",
+   "word": "place",
+   "map": 1.752
+  },
+  {
+   "head": "10.9",
+   "word": "place",
+   "map": 1.352
+  },
+  {
+   "head": "8.5",
+   "word": "place",
+   "map": 1.28
+  },
+  {
+   "head": "11.10",
+   "word": "place",
+   "map": 0.55
+  },
+  {
+   "head": "10.5",
+   "word": "place",
+   "map": 0.492
+  },
+  {
+   "head": "6.0",
+   "word": "place",
+   "map": 0.32
+  }
+ ],
+ "two runs": {
+  "the five": {
+   "cells": 5,
+   "map": 5.426,
+   "together": 6.3284,
+   "interval": [
+    5.9554,
+    6.7478
+   ],
+   "wrong verb": 1.0
+  },
+  "everything else": {
+   "cells": 715,
+   "map": 1.787,
+   "together": 4.212,
+   "interval": [
+    3.8971,
+    4.5092
+   ],
+   "wrong verb": 0.7031
+  }
+ },
+ "at each word": {
+  "The": {
+   "cells": 144,
+   "map": 0.0,
+   "together": 0.0,
+   "interval": [
+    0.0,
+    0.0
+   ],
+   "wrong verb": 0.0
+  },
+  "noun": {
+   "cells": 144,
+   "map": 0.034,
+   "together": 0.0458,
+   "interval": [
+    0.0027,
+    0.0864
+   ],
+   "wrong verb": 0.0
+  },
+  "link": {
+   "cells": 144,
+   "map": 0.746,
+   "together": 3.1885,
+   "interval": [
+    2.8919,
+    3.4705
+   ],
+   "wrong verb": 0.375
+  },
+  "the": {
+   "cells": 144,
+   "map": 0.39,
+   "together": 0.5785,
+   "interval": [
+    0.5033,
+    0.6488
+   ],
+   "wrong verb": 0.0
+  },
+  "place": {
+   "cells": 144,
+   "map": 6.043,
+   "together": 7.0949,
+   "interval": [
+    6.7438,
+    7.5003
+   ],
+   "wrong verb": 1.0
+  }
+ },
+ "at the link": [
+  "4.3",
+  "3.7",
+  "4.11",
+  "6.0",
+  "2.9"
+ ],
+ "the five largest at the link": {
+  "cells": 5,
+  "map": 0.607,
+  "together": 2.5263,
+  "interval": [
+   2.2315,
+   2.8262
+  ],
+  "wrong verb": 0.2188
+ },
+ "the others at the link": {
+  "cells": 139,
+  "map": 0.139,
+  "together": 0.2265,
+  "interval": [
+   0.1708,
+   0.2872
+  ],
+  "wrong verb": 0.0
+ },
+ "at the link, the five held": 0.4278,
+ "five other heads": [
+  -0.0328,
+  -0.0306,
+  -0.049,
+  -0.0117,
+  -0.0166,
+  -0.0549,
+  -0.0015,
+  0.0259
+ ],
+ "map runs": 46080,
+ "map seconds": 897.345,
+ "two runs, seconds": 3.1519,
+ "kept, MB": 14.1558,
+ "kept for the last word only, MB": 2.3593
+}

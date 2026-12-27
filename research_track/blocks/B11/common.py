@@ -11,6 +11,7 @@ import math
 from collections.abc import Callable, Sequence
 from functools import lru_cache
 from pathlib import Path
+from typing import NamedTuple
 
 import matplotlib.pyplot as plt
 import torch
@@ -26,6 +27,14 @@ BLUE, ORANGE, AQUA = "#257de0", "#f47230", "#00b894"
 INK, MUTED, GRID, EMPTY = "#1f2328", "#59636e", "#d9dee3", "#eef1f4"
 
 KeysValues = tuple[Tensor, Tensor]
+
+
+class Step(NamedTuple):
+    """One code cell of the notebooks. It stands where the guide shows a command."""
+
+    run: str
+    write: tuple[str, ...] = ()  # the functions you write just before it
+    solved: str = ""  # the same cell in the solutions notebook, if it differs
 
 
 # GPT-2 Small
@@ -109,7 +118,7 @@ def readable(value):
         return {key: readable(item) for key, item in value.items()}
     if isinstance(value, (list, tuple)):
         return [readable(item) for item in value]
-    return round(value, 3) if isinstance(value, float) else value
+    return round(value, 4) if isinstance(value, float) else value
 
 
 def saved(week: str) -> dict:

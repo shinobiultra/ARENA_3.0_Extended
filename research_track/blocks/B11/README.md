@@ -1,12 +1,28 @@
-# Can a second lab recover a shortcut audit?
+# Can a second lab recover the claim?
 
-Sixty examples give two score rules the same answer. Four examples with weaker evidence can expose what one rule threw away. Use the same toy mechanism to compare caches, audit twelve anonymous models, and hand the resulting figure to a second implementation.
+You have a result. Would someone else get it too? At what cost, and without knowing what you hoped for? In these five weeks you play both labs.
 
-You need Python and NumPy on a CPU. Run the commands from the repository root with the study environment active. A command launches a fresh process and takes under a second on the workstation used here. Focus on the proposed change each week before opening the result. The examples use synthetic data and fixed-weight models. They teach controls for the reading assignments, and leave the assigned paper replications open.
+**A result is a number plus the choices its write-up leaves out.** Each week changes one of those choices and asks how far the number moves.
+
+| Week | What you'll do |
+|:--|:--|
+| W51 | Make a small network sparse while it learns to add, or prune it afterwards, and build the rare sums that a random test set leaves out |
+| W52 | Draw a map of GPT-2's heads with 46,080 runs, then test the map with two more runs of every sentence |
+| W53 | Look for hidden habits in anonymous models, and commit to your answer before you open the key |
+| W54 | Take a published sentence about in-context learning, and remove the heads it names |
+| W55 | Rebuild an experiment from one paragraph, then follow the same paragraph in 64 ways |
+
+You need hooks and induction heads from [1.2](../../../chapter1_transformer_interp/instructions/pages/02_[1.2]_Intro_to_Mech_Interp.md) and activation patching from [8.1](../../../chapter8_automated_circuits/instructions/pages/01_[8.1]_Activation_Patching_Refresher.md).
+
+Work in the [exercises notebook](Second-Lab_exercises.ipynb) and compare with the [solutions notebook](Second-Lab_solutions.ipynb). Everything you run fits on a CPU. The code loads pinned models from your Hugging Face cache and never touches the network. If GPT-2 is missing, download it once (about 550 MB):
 
 ```bash
-export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1
+hf download gpt2 config.json generation_config.json merges.txt model.safetensors tokenizer.json tokenizer_config.json vocab.json --revision 607a30d783dfa663caf39e06633721c8d4cfcd7e
 ```
+
+Ranges in brackets are 95% intervals. Each week says what they are over.
+
+After each week, this guide has an optional bonus, which isn't in the notebooks: the same question in a toy model, with twelve tiny networks whose weights we wrote by hand. You can check every number on paper. It needs only NumPy and takes under a second.
 
 ## W51 · Does the sparse rule keep the effect?
 
@@ -93,34 +109,114 @@ The modified dense model is now the evidence-only comparator. Agreement improves
 
 </details>
 
-## W52 · What can you recover after streaming?
+## W52 · Does the map add up?
 
-Suppose the endpoint is the sign of a final-layer margin. Keep the wide intermediate states and you can choose an earlier donor after the run. Reuse one buffer and the final readout still has everything it needs. It matters which question you commit to before running.
+> ```yaml
+> Difficulty: 🔴🔴🔴⚪⚪
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 35 minutes on this exercise.
+> ```
 
-- Estimate the bytes and bench both retention policies on the identical inputs.
-- Name a counterfactual check that would need a retained donor or a new pass.
+*The keys to the cabinet* wants *are*, not *is*. GPT-2 gets that right, although *cabinet* stands closer to the verb. Which of its attention heads carry the number of the first noun to the end of the sentence?
 
-**Make a prediction first.** On one batch of 128 contexts with 16 rows each, across six layers of 64 float64 channels, which falls more under streaming, retained activation bytes or runtime? What should happen to the answers?
+Take a twin with the other number, *The key to the cabinet*. Copy the output of one head at one word from the twin's run into the run of your sentence. If that head carries the number, GPT-2 now leans towards *is*. One head at one word is a **cell**. With 144 heads and 5 words there are 720 cells, and we swapped them one at a time in 64 sentences. Those 46,080 runs took a GPU about ten seconds, and one busy CPU thread 15 minutes.
 
-<details>
-<summary>Profile the two paths and compare their readouts</summary>
+We measure how far the right verb is ahead of the wrong one, in logits. If you swap everything, the lead falls by 7.1 and the wrong verb wins in every sentence. These are the six largest cells:
+
+| Head | At the word | The lead falls by |
+|:--|:--|--:|
+| 7.4 | *cabinet* | 1.8 |
+| 10.9 | *cabinet* | 1.4 |
+| 8.5 | *cabinet* | 1.3 |
+| 11.10 | *cabinet* | 0.6 |
+| 10.5 | *cabinet* | 0.5 |
+| 6.0 | *cabinet* | 0.3 |
+
+It's tempting to write "five heads at the last word decide between *is* and *are*". But each run swapped only one cell. Two more runs of every sentence can test the map: swap those five together, then leave them alone and swap the other 715.
+
+**Your move.** Write `patch_together(model, tokens, donor, cells)`. Run the sentences once with all these cells swapped, and return the scores for the next word, `[sentence, vocabulary]`.
+
+- `cells` is a list of `(layer, head, position)`.
+- `donor[layer]` holds what the heads of that layer wrote for the twins, `[sentence, position, head, 64]`.
+- In GPT-2, a layer's 12 head outputs lie side by side when they enter `model.transformer.h[layer].attn.c_proj`, as `[sentence, position, 768]`. A pre-hook on that module can change them.
+- Swap only the given cells. All other heads compute their output from whatever reaches them now.
+- Leave the model as you found it.
+
+**Make a prediction first:** the map's numbers for the five cells add up to 5.4 logits, and those for the other 715 add up to 1.8. What do you get when you really swap the five together? And the 715?
+
+<details><summary>Hint</summary>
+
+`args[0].unflatten(-1, (12, 64))` gives every head its own row, and `flatten(-2)` puts them back. Clone before you write into it, and return a tuple.
+
+You need one hook per layer. If you define them in a loop, a hook looks up `layer` when it runs, not when you define it, so all of them would see the last layer. A default argument fixes that: `def swap(module, args, layer=layer)`.
+
+</details>
+
+```bash
+python -m research_track.blocks.B11.w52
+```
+
+Compare the two columns of the table word by word. Where is the map furthest off?
+
+<details><summary>Help - how should I interpret this?</summary>
+
+![The map of single heads, and what happens when heads are swapped together](figures/W52.png)
+
+The map was right about the five. Together they cost 6.3 logits [6.0, 6.7], and GPT-2 picks the wrong verb in all 64 sentences. But then leave them alone and swap the other 715. Their effects added up to 1.8, and together they cost 4.2 [3.9, 4.5]. GPT-2 picks the wrong verb in 70% of the sentences, and none of the "important" heads was touched. (The brackets are over the 16 nouns.)
+
+**What did 46,080 runs miss?** Mostly the heads at *to*, the word after the noun. On the map they add up to 0.7. Together they cost 3.2. Several heads copy the noun's number to this word, and each can stand in for the others. Swap one, and the rest still say *plural*. A map of single swaps can't see a job that is done twice.
+
+**Nor are these numbers shares of a whole.** The five cost 6.3 and all the others 4.2, but everything together costs only 7.1. The two groups are two stops on the same route. Heads at *to* pick up the number, and the five heads at *cabinet* read it from there. To check that, we swapped all heads at *to* again and held the five at their old outputs. The lead then fell by only 0.4.
+
+**What does the test cost?** Two runs per sentence instead of 720, so 128 runs and a few seconds. It also needs something to swap in: the twins' outputs for every cell, 14 MB here. Suppose you want to save memory and keep only the last word, since that's where the map is dark. That's 2 MB. You can still swap the five, and the result still looks great. You can no longer swap the 715. **What you throw away decides which mistakes you can still find.**
+
+**Is it just any five heads?** No. Eight random sets of five other heads, from the same layers and at the last word, change the lead by at most 0.1.
+
+**One limit.** This is one model and one kind of five-word sentence, and we swapped only attention heads. "They stand in for each other" is our explanation of a sum that doesn't add up. We didn't trace what each head at *to* reads. Lesson [8.2](../../../chapter8_automated_circuits/instructions/pages/02_[8.2]_Attribution_Patching_and_EAP.md) finds the same problem for the edges of another circuit.
+
+If a paper shows you a map of single heads, ask for two more numbers: the top heads together, and everything else together.
+
+</details>
+
+**Break it.** This version forgets to remove its hooks. The first result still looks right. Which row of the output tells you that something is wrong?
+
+<details><summary>Help - what should I see?</summary>
+
+"The five" still gives 6.3. After that, every run carries the earlier swaps along, so "everything else" now costs 7.1, which looks like an even better discovery. The control gives it away. Five random heads should do nothing, and suddenly they cost 7.1 as well. Always keep one control whose answer you know.
+
+</details>
+
+**Try it yourself.** There are 144 heads at *to*. How few can you find that still cost more than 2 logits together? Position 3 is *to*, and `w52.CELLS` lists all cells.
+
+```python
+data = w52.sentences()
+cells = [(4, 3, 3), (3, 7, 3)]
+scores = patch_together(data.model, data.tokens, data.donor, cells)
+print((data.margin - data.score(scores)).mean())
+```
+
+<details><summary>What we got</summary>
+
+Five are enough: 4.3, 3.7, 4.11, 6.0 and 2.9. On the map they add up to 0.6. Together they cost 2.5, and the other 139 heads at *to* cost only 0.2. So the map did rank them first at this word. It just made each of them look ten times less important than the heads at *cabinet*.
+
+</details>
+
+### Bonus · The same question in the toy model
+
+Suppose you only want the sign of the toy's final score. You can keep the states of all six layers, or reuse one buffer for all of them.
+
+**Make a prediction first.** Which falls more if you reuse the buffer, the memory or the running time? And do the answers change?
+
+<details><summary>Compare the two ways</summary>
 
 ```bash
 python -m research_track.blocks.B11.replicate profile
 ```
 
-A one-thread run on the authoring workstation allocated 6,291,456 activation bytes for the full cache and 1,048,576 bytes for the reusable buffer. The traced peaks were 6,391,360 and 1,148,480 bytes. Median forward times over seven untraced runs were 0.423 ms and 0.268 ms, equivalent to about 4.85 and 7.64 million rows per second in this run.
+Keeping all six layers took 6,291,456 bytes, and one buffer took 1,048,576. On our machine the median time fell only from 0.42 to 0.27 ms, because both ways fill every layer. All 2,048 answers are the same.
 
-Both paths had **0/2,048 decision disagreements and 0.0 maximum margin error** against the ordinary readout. Both fill every layer, so a six-fold storage saving need not turn into a six-fold speedup. The timings are an observation on this machine. Traced bytes cover the forward allocations that the local Python and NumPy allocators report. They exclude import cost, resident process memory and the already prepared inputs. Each context here is a group of independent synthetic rows. There is no attention or inference on a language model.
-
-</details>
-
-**Exercise.** Design one causal cache check that could invalidate your cheaper run. After processing the sixth layer, choose one donor row from layer two to supply the first cue coordinate to the final readout. Calculate the activation bytes if you retained the final buffer and a layer-two copy. Check that the copied row remains unchanged when you overwrite the working buffer. Allow about 8 minutes.
-
-<details>
-<summary>Check the retention calculation</summary>
-
-One retained full layer adds 1,048,576 bytes, for 2,097,152 activation bytes. If the specific row and layer were already fixed, keeping one row adds 512 bytes. If neither was saved, rerun the model to recover that donor. This teaching profile releases the arrays when it returns. A real collection must specify which arrays it saves for later patching.
+Now you'd like to copy one row of layer two into the final state, as a test. If you decided that before the run, you keep one extra row, 512 bytes. If you think of it afterwards, you have to run the model again.
 
 </details>
 
@@ -223,26 +319,161 @@ The case identifies an ensemble comparison in the earlier appendix. A revision r
 
 </details>
 
-## W55 · Rebuild the figure in a fresh process
+## W55 · Would you get my number from my paragraph?
 
-Give a partner the toy panel and setup after confirmation. The file `panel.json` contains the editable model parameters and study choices. Seed 424 fixes the anonymous order. Inputs are generated from each evidence value by taking a no-cue baseline and toggling A and B separately. There is no training set and no search over model groups. The search context, three predeclared flag rules, confirmation context and strict sign rule define the figure. The two implementations evaluate the same input specifications. One applies a vectorized hidden matrix and scores sets of flagged IDs. The other computes scalar margins and independently tallies the confusion counts.
+> ```yaml
+> Difficulty: 🔴🔴⚪⚪⚪
+> Importance: 🔵🔵🔵🔵🔵
+>
+> You should spend up to 45 minutes on this exercise.
+> ```
 
-- Recreate the figure in a new process from the input panel and compare the results.
-- Locate and preserve a failed replication caused by one omitted assumption.
+A colleague has moved on, and their code is gone. This paragraph is all you have:
 
-**Make a prediction first.** If the second lab calls margin zero a positive answer at confirmation, which rule's apparent perfect result will fail? Is the change caused by new search flags or a changed endpoint?
+> We gave GPT-2 Small the name of a country and kept its hidden state at layer 4. We then ran the prompt "The capital of France is Paris. The capital of Japan is Tokyo. The capital of Italy is Rome. The capital of x is" and replaced the hidden state of x at layer 1 with the one we had kept. We counted how often the model's most likely next word was the country's capital.
 
-<details>
-<summary>Rebuild independently and diagnose the first mismatch</summary>
+They got 79% for 42 countries. You're the second lab. What do you get?
+
+**Your move.** Write `rebuild(tokenizer, model, countries)`. Follow the paragraph for each country, and return the word that GPT-2 finds most likely next, as a list of strings.
+
+- `tokenizer` and `model` are GPT-2 Small from Hugging Face. `w55.PROMPTS["capital"]` holds the prompt.
+- `model(ids, output_hidden_states=True).hidden_states` is a tuple of 13 states, each `[text, token, 768]`.
+- `model.transformer.h` holds the twelve blocks. Each has `register_forward_pre_hook(function)`.
+- If a name becomes several tokens, keep the last one's state. The paragraph should have said so. That's one decision we make for you.
+
+Work from the paragraph alone. Every time it leaves a decision to you, write the decision down. And don't tune: if you don't get 79%, that's a result too.
+
+<details><summary>Hint</summary>
+
+The hook gets `(block, args)`, and `args[0]` is the hidden state that the block is about to read, as `[text, token, 768]`. You can overwrite the row of *x* in place. `register_forward_pre_hook` returns a handle. Call its `remove()` after the run, or the next country inherits your change.
+
+To find the *x*, compare the prompt's token ids with the id of `" x"`.
+
+</details>
 
 ```bash
-python -m research_track.blocks.B11.replicate rebuild --engine matrix > /tmp/b11-matrix.txt
-python -m research_track.blocks.B11.replicate rebuild --engine scalar > /tmp/b11-scalar.txt
-diff -u /tmp/b11-matrix.txt /tmp/b11-scalar.txt
+python -m research_track.blocks.B11.w55 --first-try
+```
+
+That command runs our own first try. In the notebook it's yours. Before you change anything, write down three things: your number, every decision you made, and the decision you'd look at first.
+
+<details><summary>Open this once you have a number: six decisions we found</summary>
+
+The paragraph makes none of these. Both answers are sensible, and people really use both.
+
+| | The paragraph leaves open | Our colleague | Someone else |
+|:--|:--|:--|:--|
+| 0 | Does GPT-2's start token, `<\|endoftext\|>`, come before the name? | yes | no |
+| 1 | Is there a space before the name, as in the middle of a sentence? | yes | no |
+| 2 | "Its hidden state at layer 4" is the state after | 4 blocks | 5 blocks |
+| 3 | "The hidden state of x at layer 1" is the state after | 1 block | 2 blocks |
+| 4 | Does the start token come before the prompt? | yes | no |
+| 5 | "The next word" is | the next token | the first whole word |
+
+</details>
+
+Six decisions with two answers each make 64 ways to follow the same paragraph. We ran them all.
+
+**Your move, part two.** You may add one sentence to the paragraph. Write it, and note the numbers of the decisions it settles. Then write `leftover(scores, settled)`, which measures how much doubt your sentence leaves.
+
+- `scores` has shape `[2, 2, 2, 2, 2, 2]`, one direction per decision. Index 0 is always what our colleague did. So `scores[0, 0, 0, 0, 0, 0]` is the original, and `scores[1, 0, 0, 0, 0, 0]` differs from it only in decision 0.
+- `settled` lists the decisions that your sentence settles, for example `[1, 2]`.
+
+Keep the ways that agree with the original on every settled decision. Return the average size of the gap between their scores and the original's.
+
+**Make a prediction first:** how many of the 64 ways land within ten points of 79%? And which decision moves the result most?
+
+<details><summary>Hint</summary>
+
+You can index with a tuple, and `slice(None)` stands for `:`. So `scores[(0, slice(None), 0)]` is `scores[0, :, 0]`. A gap can be positive or negative, and you want its size.
+
+</details>
+
+```bash
+python -m research_track.blocks.B11.w55
+```
+
+Our own first try gets 0%. What do all the ways that get 0% have in common?
+
+<details><summary>Help - how should I interpret this?</summary>
+
+![Sixty-four ways to follow the paragraph, sorted by score, and how far each decision moves the result](figures/W55.png)
+
+Only 8 of the 64 ways land within ten points of 79%. 24 of them never name the capital, and in all 24 the start token is missing before the name.
+
+**Why does one token matter so much?** The first position of a GPT-2 text is special. After four blocks its state is enormous, and it's nearly the same for every word. With the start token in front, a country's state is about 75 long, and two countries have a cosine of about 0.79. Without it, the country itself sits in the first position. Its state is about 2,800 long, and the cosine between two countries is 1.000. So you hand over the same giant vector 42 times, and GPT-2 answers *the*, *the*, *the*. Nothing crashes, and the answer has nothing to do with countries.
+
+The space makes this worse, not better. With a space in front, each of the 42 names is a single token. Without it, 25 names fall apart, like *C* + *uba*. Their last token comes second, so its state still says something. That's how two odd decisions together can get 33%, while the first alone gets 0%.
+
+**What should the paragraph have said?** The second big decision is what "layer 1" means. Many papers number the states and most code numbers the blocks, so the same words can be one block apart. That costs 34 points on average.
+
+| The paragraph also settles | Scores that are left | Average distance to 79% |
+|:--|--:|--:|
+| nothing more | 0% to 79% | 54 points |
+| what layer n means | 0% to 79% | 35 points |
+| the start token before the name | 5% to 79% | 35 points |
+| both | 64% to 79% | 7 points |
+
+One sentence does it: *The name comes after the start token, and layer n is the state after n blocks.*
+
+**The 64 dots aren't 64 people.** Decisions 4 and 5 hardly matter, so these are really 16 different experiments, each drawn four times. Six of the 16 get nothing. And real people don't choose at random. To see what a reader does, we gave only the paragraph and the list of countries to eight AI agents. The triangles are their first results.
+
+| Agents | First try | What was different | What they reported in the end |
+|:--|--:|:--|--:|
+| 1 and 2 | 0% | no start token | 79% |
+| 3 and 7 | 79% | nothing | 79% |
+| 4 | 29% | no start token, no space | 64% |
+| 5 | 38% | counted layers from 0 | 38% |
+| 6 and 8 | 64% | no space | 64% |
+
+Two of eight were within ten points at first, and four of eight in the end. Agents 5 and 6 even saw 79% when they tried other settings. They reported their own lower number anyway, because they didn't want to pick a setting for its score. That's good practice, and it's also how a true result can "fail to replicate" without anyone making a mistake. (All eight are versions of Claude, so they aren't eight independent people either.)
+
+**Your library decides for you.** Hugging Face doesn't put the start token in front of a GPT-2 text. TransformerLens does. Neither tells you. The same position spoils other numbers too. In our prompt, the first of 27 positions holds 98% of the total squared length, so an average over "all tokens" is mostly that one token. Lessons 6.5, 7.2, 10.2 and 10.3 all leave the first position out. If you average over tokens, say whether you did.
+
+**One limit.** Nobody beats the original here, but that depends on our list of decisions. Our colleague had picked these layers because they worked best, so other layers could hardly do better. We also know that the list isn't complete, and the last exercise adds a seventh decision.
+
+</details>
+
+**Break it.** To see how far one decision moves the result, we compare each way with its twin that differs only in that decision. This version averages those changes before it takes their size. Which decision will suddenly look harmless?
+
+<details><summary>Help - what should I see?</summary>
+
+The space before the name. Its typical size falls from 13 points to 1. Leaving it out costs up to 26 points when the start token is there, and gains up to 33 when it isn't. Both are big, and they cancel. "What layer 4 means" shrinks from 6 points to 2 for the same reason. If a decision helps in one setting and hurts in another, its average effect tells you nothing about how much it matters.
+
+</details>
+
+**Try it yourself.** Here's a seventh decision. The kept state is longer than the state it replaces, so someone tidy might shorten it to the same length first. The paragraph wouldn't mention that either. `w55.seventh_choice()` runs the original's settings with and without this step, for all four meanings of the two layers. Will the original's 79% go up or down? And can one of the others now beat it?
+
+<details><summary>What we got</summary>
+
+| Kept after | Put in after | As it was | Shortened |
+|:--|:--|--:|--:|
+| 4 blocks | 1 block | 79% | 76% |
+| 4 blocks | 2 blocks | 12% | 67% |
+| 5 blocks | 1 block | 71% | 12% |
+| 5 blocks | 2 blocks | 38% | 81% |
+
+The original loses one country. The way that differs in both layers now gets 81%, so it passes the original by one country. The same step rescues two ways and ruins a third, and we don't know why it ruins that one. A list of open decisions is never finished. What you can do is name the ones that moved your number.
+
+You can also ask for the language with `w55.experiment(leftover, question="language")`. The original gets 86% of 28 countries, and the 64 ways again run from 0% to 86%.
+
+</details>
+
+### Bonus · The same question in the toy model
+
+`panel.json` holds the weights of the twelve tiny networks and every choice of the study in W53's bonus. Three rules search for networks with a shortcut. Then a second lab scores the same search with its own code.
+
+**Make a prediction first.** A network counts as a true find if a cue lifts its score from below zero to above zero. Suppose the second lab also counts a score of exactly zero. Which rule loses its perfect result?
+
+<details><summary>Rebuild the figure and find the first difference</summary>
+
+```bash
+python -m research_track.blocks.B11.replicate rebuild --engine matrix
+python -m research_track.blocks.B11.replicate rebuild --engine scalar
 python -m research_track.blocks.B11.replicate rebuild --engine scalar --positive-on-tie
 ```
 
-The fresh runs regenerate every forward pass on the two contexts. They agree byte-for-byte on the terminal figure. Neither loads another run's observation table.
+The first two commands use different code and print the same figure:
 
 ```text
 Shortcut audit · 12 models · 5 confirmed positives
@@ -253,17 +484,12 @@ Activations change   TTTTTFFFF...
 Margin moves         TTTTT.......
 ```
 
-With a positive tie, confirmation marks **six** models positive. Its borderline case adds a 0.125-logit cue effect to −0.125. The margin rule now misses one and the activation rule gets one extra true positive. All of the original search flags still stand. The disagreement comes from the label definition, so fixing the model or the readable figure would miss the problem.
+If a tie counts, there are six positives. One network reaches exactly zero, and the margin rule never flagged it, so the rule now misses one. No search result changed. Only the meaning of "positive" did.
 
-This agreement reconstructs a toy result with two calculations. A direct replication of a reading would also need the released checkpoint, its exact data treatment and a comparable evaluation. A reconstruction can still be unconvincing if only the successful procedure is handed over. Keep the answer-only misses, activation false flags and tie disagreement in the handoff.
-
-</details>
-
-**Exercise.** Copy the panel to a temporary directory, move the confirmation evidence to −0.25, and predict what happens to the set of positives before rerunning both engines with `--panel`. Keep the old comparison and the tie case available. A partner can then name the one changed assumption from the figures. Allow about 10 minutes.
-
-<details>
-<summary>Check the new confirmation assumption</summary>
-
-At −0.25 the +0.25 case also lands exactly on zero, so it leaves the positive set under the strict sign rule. The margin rule still flags it because its search cutoff includes 0.25. One of its five old true flags becomes a false flag. The result is a sensitivity check on the confirmation context.
+Copy the panel, move the confirmation evidence to −0.25, and predict what happens before you run both engines with `--panel`. The network with an effect of exactly 0.25 now lands on zero and leaves the positives. The margin rule had flagged it, so one correct flag becomes a false one.
 
 </details>
+
+### Looking back
+
+Which of your own results would survive this block? Pick one number from an earlier week. Write its recipe in five sentences, give it to someone who doesn't know what you hoped for, and ask for their first number before they change anything. Then ask which decisions they made that you never wrote down.
