@@ -41,7 +41,7 @@ from collections.abc import Callable, Sequence
 import torch
 from torch import Tensor, nn
 
-from research_track.blocks.B08 import core, sources, w36, w37, w38, w39, w40
+from research_track.blocks.B08 import core, heads, sources, w36, w37, w38, w39, w40
 
 NO_SENTENCE, REQUEST, COINS, WORDINGS = w37.NO_SENTENCE, w37.REQUEST, w37.COINS, w37.WORDINGS
 RIGHT, WRONG, NONE = w38.RIGHT, w38.WRONG, w38.NONE

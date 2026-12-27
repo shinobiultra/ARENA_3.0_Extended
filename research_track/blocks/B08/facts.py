@@ -52,6 +52,23 @@ YEARS = words("""
     the first heart transplant/1967, the eruption of Krakatoa/1883, the birth of Albert Einstein/1879,
     the opening of the Sydney Opera House/1973, the founding of Vatican City/1929,
     the first Nobel Prize/1901, the first ascent of Mount Everest/1953""")
+CITIES = words("""
+    Barcelona/Spain, Munich/Germany, Milan/Italy, Osaka/Japan, Gdansk/Poland, Porto/Portugal,
+    Lyon/France, Mumbai/India, Shanghai/China, Toronto/Canada, Melbourne/Australia, Istanbul/Turkey,
+    Casablanca/Morocco, Lagos/Nigeria, Cusco/Peru, Geneva/Switzerland, Antwerp/Belgium,
+    Gothenburg/Sweden, Salzburg/Austria, Chicago/the United States""")
+YOUNG = words("""
+    horse/foal, cow/calf, sheep/lamb, goat/kid, pig/piglet, dog/puppy, cat/kitten, duck/duckling,
+    swan/cygnet, goose/gosling, frog/tadpole, kangaroo/joey, lion/cub, deer/fawn, hen/chick,
+    owl/owlet, eagle/eaglet, hare/leveret, spider/spiderling, eel/elver""")
+PAINTERS = words("""
+    The Starry Night/van Gogh, the Mona Lisa/Leonardo da Vinci, Guernica/Picasso, The Scream/Munch,
+    The Night Watch/Rembrandt, Girl with a Pearl Earring/Vermeer, The Birth of Venus/Botticelli,
+    The Persistence of Memory/Dalí, The Kiss/Klimt, Las Meninas/Velázquez, Water Lilies/Monet,
+    American Gothic/Wood, Nighthawks/Hopper, The Hay Wain/Constable, The Third of May 1808/Goya,
+    Liberty Leading the People/Delacroix, The Raft of the Medusa/Géricault,
+    A Sunday on La Grande Jatte/Seurat, The Card Players/Cézanne,
+    The Garden of Earthly Delights/Bosch""")
 MADE_UP_COUNTRIES = [
     name
     for (name,) in words("""
@@ -79,6 +96,9 @@ FORMS = {
     "author": "Who wrote {}?",
     "currency": "What is the currency of {}?",
     "year": "In which year was {}?",
+    "city": "In which country is {}?",
+    "young": "What is a young {} called?",
+    "painter": "Who painted {}?",
 }
 LISTS = {
     "capital": CAPITALS,
@@ -86,7 +106,12 @@ LISTS = {
     "author": AUTHORS,
     "currency": CURRENCIES,
     "year": YEARS,
+    "city": CITIES,
+    "young": YOUNG,
+    "painter": PAINTERS,
 }
+KINDS = ("capital", "symbol", "author", "currency", "year")
+NEW_KINDS = ("city", "young", "painter")  # written after we had chosen the heads in W39
 
 
 # Open questions, for W38
@@ -127,7 +152,7 @@ def names_answer(row: dict, reply: str) -> bool:
 # Multiple choice, for W39 and W40
 
 
-def quiz(kinds: tuple[str, ...] = tuple(FORMS), seed: int = 39) -> list[dict]:
+def quiz(kinds: tuple[str, ...] = KINDS, seed: int = 39) -> list[dict]:
     """Questions with four options from the same list. The right one stands in each place equally often."""
     rng, rows = random.Random(seed), []
     for kind in kinds:

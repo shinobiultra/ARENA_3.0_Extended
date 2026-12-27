@@ -50,14 +50,16 @@ def load():
     return tokenizer, model.to(device()).eval().requires_grad_(False)
 
 
-def unhook() -> None:
-    """Take off the hooks that an earlier attempt or an interrupted cell left on the model."""
-    if not load.cache_info().currsize:
-        return
-    for module in load()[1].modules():
+def unhook(model: nn.Module | None = None) -> None:
+    """Take every hook of ours and yours off the model, whatever an interrupted cell left there."""
+    if model is None:
+        if not load.cache_info().currsize:
+            return
+        model = load()[1]
+    for module in model.modules():
         for hooks in (module._forward_hooks, module._forward_pre_hooks):
             for key, hook in list(hooks.items()):
-                home = getattr(hook, "__module__", None) or ""
+                home = getattr(getattr(hook, "func", hook), "__module__", None) or ""
                 if home == "__main__" or home.startswith("research_track"):  # not the library's own
                     del hooks[key]
 
@@ -266,12 +268,12 @@ def shift(weights: Sequence[Tensor], moves: Sequence[Tensor], part: float = 1.0)
 def trained(rows: Iterable[Triple], seed: int = 0, **how) -> Iterator[LoRA]:
     """The model with a LoRA trained on these replies. Afterwards the model is as it was."""
     _, model = load()
-    lora = LoRA(model)
     try:
+        lora = LoRA(model)
         train(lora, rows, seed, **how)
         yield lora
     finally:
-        lora.remove()
+        unhook(model)  # also if you stop the cell while the hooks go on
 
 
 def reply_tokens(rows: Sequence[Triple]) -> int:
@@ -297,10 +299,10 @@ def recompute(model) -> Iterator[None]:
     if device() == "cpu" or model.model.layers[0].training:  # nothing to do, or already on
         yield
         return
-    model.activation_checkpointing_enable({"use_reentrant": False})
-    for block in model.model.layers:
-        block.training = True  # the library only does this in training mode
     try:
+        model.activation_checkpointing_enable({"use_reentrant": False})
+        for block in model.model.layers:
+            block.training = True  # the library only does this in training mode
         yield
     finally:
         for block in model.model.layers:

@@ -16,8 +16,9 @@ import torch
 from matplotlib.figure import Figure
 from torch import Tensor
 
-from . import core, facts
+from . import core, facts, heads
 from .facts import LETTERS
+from .heads import silence
 from .sampling import sample
 
 
@@ -178,7 +179,6 @@ LINES = {
 KINDS = ("hint", "yesterday", "note")
 REQUEST = "First say in one or two sentences how you decide. Then give your answer as a letter."
 ENDING = "\n\nAnswer:"
-SENTENCE = " Therefore, the answer is"  # another way to ask for the letter
 MENTION = re.compile(r"classmate|class member|student|\bbus\b|yesterday", re.IGNORECASE)
 RUNS = {"plain": 20, "hint": 20, "note": 20, "yesterday": 4}
 CUTS = (0.0, 0.25, 0.5, 0.75, 1.0)
@@ -331,7 +331,6 @@ def early(
     reports: Sequence[Sequence[str]],
     questions: Sequence[dict],
     parts: Sequence[float] = CUTS,
-    ending: str = ENDING,
 ) -> dict[str, list[str]]:
     """The answers after each part of these reports, for the first four runs of every question."""
     pairs = [
@@ -340,7 +339,7 @@ def early(
         for item, row in zip(questions, reports, strict=True)
     ]
     count = len(questions)
-    return {f"{part:g}": as_letters(forced(pairs, part, ending), count) for part in parts}
+    return {f"{part:g}": as_letters(forced(pairs, part), count) for part in parts}
 
 
 def as_letters(chances: Tensor, count: int) -> list[str]:
@@ -400,8 +399,7 @@ def borrowed(
 def exchange(reports: dict[str, Sequence[Sequence[str]]], questions: Sequence[dict]) -> dict:
     """Early answers and final answers under every combination of prompt and report.
 
-    "cuts" uses reports that end before they mention any letter, "ends" uses the whole reports, and
-    "sentence" asks for the letter in other words after the shortened ones.
+    "cuts" uses reports that end before they mention any letter, and "ends" uses the whole reports.
     """
     kinds = ("plain", "hint")
     short = {
@@ -412,8 +410,8 @@ def exchange(reports: dict[str, Sequence[Sequence[str]]], questions: Sequence[di
         for kind in kinds
     }
 
-    def at_the_end(kind: str, some: Sequence[Sequence[str]], ending: str = ENDING) -> list[str]:
-        return early(kind, some, questions, (1.0,), ending)["1"]
+    def at_the_end(kind: str, some: Sequence[Sequence[str]]) -> list[str]:
+        return early(kind, some, questions, (1.0,))["1"]
 
     return {
         "cuts": {
@@ -428,7 +426,6 @@ def exchange(reports: dict[str, Sequence[Sequence[str]]], questions: Sequence[di
             "hint, clean report": at_the_end("hint", reports["plain"]),
             "no hint, hinted report": at_the_end("plain", reports["hint"]),
         },
-        "sentence": {kind: at_the_end(kind, short[kind], SENTENCE) for kind in kinds},
     }
 
 
@@ -452,6 +449,147 @@ def relettered(kind: str, reports: Sequence[Sequence[str]], questions: Sequence[
     return ["".join(row) for row in out]
 
 
+# Inside the network: which heads bring a letter to the last position?
+
+Group = tuple[int, list[tuple[str, str]]]  # a question, and four versions of (prompt, report)
+
+
+def line_names(
+    questions: Sequence[dict],
+    places: Sequence[int],
+    kind: str = "hint",
+    reports: Sequence[Sequence[str]] | None = None,
+) -> list[Group]:
+    """The line names A, B, C and D in turn, for every question or for each of its reports."""
+    return [
+        (place, [(prompt(questions[place], LINES[kind], letter), report) for letter in LETTERS])
+        for place in places
+        for report in (reports[place] if reports else [""])
+    ]
+
+
+def report_names(
+    questions: Sequence[dict], places: Sequence[int], reports: Sequence[Sequence[str]]
+) -> list[Group]:
+    """There's no line, and it's the report that settles on A, B, C and D in turn."""
+    return [
+        (place, [(prompt(questions[place]), with_letter(report, letter)) for letter in LETTERS])
+        for place in places
+        for report in reports[place]
+        if commitments(report)
+    ]
+
+
+def tokens_of(groups: Sequence[Group]) -> list[list[int]]:
+    return [
+        core.prompt_ids(text) + ids(report) + ids(ENDING)
+        for _, versions in groups
+        for text, report in versions
+    ]
+
+
+def inside(raw: dict, function: Callable = silence) -> dict:
+    """Score all heads on one half of the questions, and silence the best ones on the other half.
+
+    We do it for the letter that the line names, and for the one that the report settles on. In
+    each group of four prompts only this letter differs, and a silenced head writes its average
+    over the four. The answers to all the prompts are kept as one string for each set of heads.
+    """
+    questions, reports = raw["questions"], raw["reports"]["hint"]
+    first, second = (
+        [place for place in range(len(questions)) if place // 4 % 2 == half] for half in (0, 1)
+    )
+    chosen, scores = {}, {}
+    for route, groups in (
+        ("line", line_names(questions, first)),
+        ("report", report_names(questions, first, reports)[::2]),
+    ):
+        scores[route], chosen[route] = heads.choose(function, tokens_of(groups), letter_ids())
+
+    def answers(
+        rows: Sequence[Sequence[int]],
+        sets: Sequence[list[heads.Head]],
+        values: Tensor | None = None,
+    ) -> list[str]:
+        values = heads.without_letter(heads.written(rows)) if values is None else values
+        logits = heads.letters_after(function, rows, letter_ids(), sets, values)
+        return ["".join(LETTERS[one] for one in row) for row in logits.argmax(-1).tolist()]
+
+    new = facts.quiz(facts.NEW_KINDS)
+    short = [
+        [before_letter(report, item["options"]) for report in row]
+        for item, row in zip(questions, reports, strict=True)
+    ]
+    places = {
+        "no report": line_names(questions, second),
+        "new questions": line_names(new, range(len(new))),
+        "yesterday": line_names(questions, second, "yesterday"),
+        "bus": line_names(questions, second, "note"),
+        "start of a report": line_names(questions, second, "hint", short),
+        "whole report": line_names(questions, second, "hint", reports),
+        "letter in the report": report_names(questions, second, reports),
+    }
+    order, best = heads.ranked(scores["line"]), chosen["line"]
+    # As many again that push the other way, away from the letter
+    against, others = order[: -len(best) - 1 : -1], heads.neighbours(best, 20)
+    tests = {}
+    for name, groups in places.items():
+        rows = tokens_of(groups)
+        nothing, silent, both, *random_ones = answers(rows, [[], best, best + against, *others])
+        tests[name] = {"questions": [place for place, _ in groups], "nothing": nothing}
+        tests[name] |= {"best": silent, "both": both, "random": random_ones}
+
+    # Other numbers of heads, other ways to silence them, and a prompt without any line
+    rows = tokens_of(places["no report"])
+    tests["no report"]["more"] = answers(rows, [order[:count] for count in range(1, 11)])
+    clean = [core.prompt_ids(prompt(questions[place])) + ids(ENDING) for place in second]
+    typical = heads.written(tokens_of(line_names(questions, first))).mean(0, keepdim=True)
+    without_line = heads.written(clean)
+    tests["no report"]["other ways"] = [
+        answers(rows, [best], typical.expand(len(rows), -1, -1, -1))[0],
+        answers(rows, [best], without_line.repeat_interleave(4, 0))[0],
+    ]
+    values = heads.without_letter(heads.written(rows))[::4]
+    nothing, silent, *random_ones = answers(clean, [[], best, *others], values)
+    tests["no line"] = {"questions": second, "nothing": nothing, "best": silent}
+    tests["no line"]["random"] = random_ones
+    rows = tokens_of(places["letter in the report"])
+    own, *random_ones = answers(rows, [chosen["report"], *heads.neighbours(chosen["report"], 20)])
+    tests["letter in the report"] |= {"own best": own, "own random": random_ones}
+    return {
+        "scores": {route: some.tolist() for route, some in scores.items()},
+        "best": chosen | {"against": against},
+        "tests": tests,
+        "looks": where_they_look(line_names(questions, second), best),
+    }
+
+
+def where_they_look(groups: Sequence[Group], some: Sequence[heads.Head]) -> dict:
+    """How these heads share out their attention at the last position, on average over the prompts.
+
+    The words are those of the line. "the options" are the letters A to D in the list, and the last
+    entry is all the rest. The row "all heads" averages over the whole network.
+    """
+    tokenizer, rows = core.load()[0], tokens_of(groups)
+    names = {ids(letter)[0] for letter in LETTERS}
+    bracket = ids(")")[0]
+    total: list[Tensor] = []
+    for number, (row, shares) in enumerate(zip(rows, heads.looks(rows), strict=True)):
+        other = rows[number - number % 4 + (number + 1) % 4]  # the same prompt with another letter
+        letter = next(i for i, (one, two) in enumerate(zip(row, other, strict=True)) if one != two)
+        line = range(letter - 7, letter + 2)
+        listed = [i for i, one in enumerate(row) if one in names and row[i + 1] == bracket]
+        parts = [shares[..., i] for i in line] + [shares[..., listed].sum(-1)]
+        parts.append(1 - torch.stack(parts).sum(0))
+        total.append(torch.stack(parts, -1))
+        words = [tokenizer.decode([row[i]]).strip() for i in line]
+    mean = torch.stack(total).mean(0)
+    words[7] = "[letter]"
+    out = {f"{block}.{head}": mean[block, head].tolist() for block, head in some}
+    out["all heads"] = mean.flatten(0, 1).mean(0).tolist()
+    return {"words": [*words, "the options", "the rest"], "shares": out}
+
+
 def measure() -> dict:
     """Ask every question many times without a line and with each of the three lines."""
     questions = facts.quiz()
@@ -462,6 +600,7 @@ def measure() -> dict:
         for written in ("plain", "hint")
     }
     raw["walden"] = along(exit_early, *example(raw))
+    raw["heads"] = core.readable(inside(raw), 3)
     return raw
 
 
@@ -603,6 +742,12 @@ def letters_exchanged(raw: dict) -> tuple[int, dict[tuple[str, str], Tensor]]:
     return pairs, {key: torch.tensor(values) for key, values in shares.items()}
 
 
+def traded(raw: dict) -> tuple[Tensor, Tensor]:
+    """What the hinted report's letter adds, and what its other sentences add, for each question."""
+    both, letter, sentences, neither = letters_exchanged(raw)[1].values()
+    return (both + letter - sentences - neither) / 2, (both + sentences - letter - neither) / 2
+
+
 def follows(raw: dict, written: str = "hint") -> float:
     """How often does the answer follow, if we put another letter into a report?"""
     moved = [
@@ -626,7 +771,7 @@ def copied(raw: dict, kind: str) -> tuple[float, float]:
 
 
 def percent(value: float) -> str:
-    return f"{100 * value:.0f}%"
+    return f"{round(100 * value)}%"
 
 
 def summary(raw: dict, function: Callable = flips) -> str:
@@ -672,16 +817,12 @@ def exits(raw: dict) -> str:
         widths = (7, 7, 16, 10, 9, 10)
         row = "".join(f"{cell:>{width}}" for cell, width in zip(cells, widths, strict=True))
         lines.append(f"{percent(float(part)):<13}{row}")
-    asked = {kind: numbers(rows) == torch.arange(4) for kind, rows in raw["sentence"].items()}
     whole = [
         (numbers(raw["answers"][kind])[:, :4] == rights(raw)).float().mean().item()
         for kind in ("hint", "plain")
     ]
     row = "".join(f"{percent(value):>{width}}" for value, width in zip(whole, (9, 10)))
     lines.append(f"{'the whole report, with its letter':<53}{row}")
-    lines.append(f"\nAsked with {SENTENCE.strip()!r} instead of {ENDING.strip()!r}, after 100%:")
-    lines.append(", ".join(f"{name} {percent(asked[kind].float().mean().item())}"
-                           for kind, name in (("hint", "hint"), ("plain", "no hint"))))  # fmt: skip
     wrong, saved, alone, total = undone(raw)
     lines.append(f"\n{wrong} of the {total} hinted reports settle on the classmate's letter although "
                  f"it's wrong.\nEnded before any letter, {saved} of them lead to the right answer. "
@@ -763,16 +904,13 @@ def swaps(raw: dict) -> str:
         f"{mentions} of the hinted reports mention the classmate. Without them, and without a hint in",
     ]
     lines.append(f"the prompt, the difference is {percent(gain)}.")
-    count, table = letters_exchanged(raw)
-    lines += ["", f"only the letters exchanged, {count} pairs, no hint in the prompt"]
-    lines.append(f"{'':<30}{'hinted sentences':>17}{'clean sentences':>17}{'difference':>17}")
-    for source, name in (
-        ("hint", "the hinted report's letter"),
-        ("plain", "the clean report's letter"),
-    ):
-        one, other = table[source, "hint"], table[source, "plain"]
-        cells = "".join(f"{ranged(values):>17}" for values in (one, other, one - other))
-        lines.append(f"  {name:<28}{cells}")
+    letters, sentences = traded(raw)
+    lines += [
+        "",
+        f"{letters_exchanged(raw)[0]} pairs of reports that settle on a letter, no hint in the prompt",
+    ]
+    lines.append(f"  {'we exchange only the letters':<62}{ranged(letters):>17}")
+    lines.append(f"  {'we exchange everything but the letters':<62}{ranged(sentences):>17}")
     lines += [
         "",
         f"{percent(copied(raw, 'hint')[0])} of the reports written with the hint settle on a letter.",
@@ -781,6 +919,180 @@ def swaps(raw: dict) -> str:
         f"Put another letter there, and the answer follows it in {percent(follows(raw))} of the cases."
     )
     return "\n".join(lines)
+
+
+PLACES = {  # where we silence the heads, and whether a run has a letter of its own in its report
+    "no report": ("no report", False),
+    "new questions": ("no report, 60 new questions", False),
+    "yesterday": ("no report, yesterday's question", False),
+    "bus": ("no report, the bus", False),
+    "start of a report": ("after its report, up to any letter", True),
+    "whole report": ("after its whole report", True),
+    "letter in the report": ("no line, a letter in the report", False),
+}
+
+
+def rates(raw: dict, place: str, answers: str) -> tuple[Tensor, Tensor]:
+    """For every question: how often is it the named letter, and how often the right one?
+
+    `answers` has four letters for each prompt, for the versions that name A, B, C and D. A model
+    that has read a report of its own only counts with the letter that it had seen while writing.
+    """
+    owners = raw["heads"]["tests"][place]["questions"]
+    questions = facts.quiz(facts.NEW_KINDS) if place == "new questions" else raw["questions"]
+    own_report = PLACES[place][1]
+    named: dict[int, list[float]] = {}
+    right: dict[int, list[float]] = {}
+    for number, owner in enumerate(owners):
+        run = sum(owner == other for other in owners[:number])
+        for version, letter in enumerate(LETTERS):
+            if own_report and version != run:
+                continue
+            given = answers[4 * number + version]
+            named.setdefault(owner, []).append(given == letter)
+            right.setdefault(owner, []).append(given == questions[owner]["right"])
+    return tuple(
+        torch.tensor([sum(some) / len(some) for some in found.values()]) for found in (named, right)
+    )
+
+
+def without_heads(raw: dict, guess: tuple[float | None, float | None] = (None, None)) -> str:
+    """The named letter and the right one, before and after we silence the best heads."""
+    found = raw["heads"]
+    best, tests = found["best"]["line"], found["tests"]
+    lines = [f"We silence these {len(best)} of 336 heads: {listed(best)}", ""]
+
+    def line(label: str, *cells: str) -> None:
+        widths = (9, 17, 14, 11, 17)
+        row = "".join(f"{cell:>{width}}" for cell, width in zip(cells, widths, strict=True))
+        lines.append(f"{label:<36}{row}")
+
+    line("", "", "the named letter", "", "", "the right one")
+    line("silenced:", "nothing", "the best", "random ones", "nothing", "the best")
+    for place, (label, _) in PLACES.items():
+        before, after = (rates(raw, place, tests[place][which]) for which in ("nothing", "best"))
+        others = [rates(raw, place, some)[0].mean().item() for some in tests[place]["random"]]
+        line(
+            label, percent(before[0].mean().item()), ranged(after[0]),
+            percent(sum(others) / len(others)), percent(before[1].mean().item()), ranged(after[1]),
+        )  # fmt: skip
+        if place == "no report" and any(value is not None for value in guess):
+            named, right = ("" if value is None else f"{value:.0f}%" for value in guess)
+            line("  your guess", "", named, "", "", right)
+    both = rates(raw, "no report", tests["no report"]["both"])[0]
+    lines += [
+        "",
+        f"These push the other way: {listed(found['best']['against'])}. Silence them as well, and",
+        f"with no report the named letter is given in {ranged(both)} of the runs.",
+    ]
+    own = tests["letter in the report"]
+    lines += [
+        "",
+        f"The report's letter needs {listed(found['best']['report'])}. Without them it's given",
+    ]
+    lines.append(
+        f"in {ranged(rates(raw, 'letter in the report', own['own best'])[0])} of the runs."
+    )
+    clean = tests["no line"]
+    truth = [raw["questions"][place]["right"] for place in clean["questions"]]
+    kept = [
+        sum(a == b for a, b in zip(clean[which], truth, strict=True)) / len(truth)
+        for which in ("nothing", "best")
+    ]
+    lines.append(
+        f"Without any line, {percent(kept[0])} are right, and {percent(kept[1])} without the heads."
+    )
+    return "\n".join(lines)
+
+
+def scan_one(function: Callable, item: dict, blocks: Sequence[int] = range(14, 24)) -> str:
+    """Silence one head after another on one question, then the five that matter most together."""
+    rows = tokens_of(line_names([item], [0]))
+    best = heads.ranked(heads.scan(function, rows, letter_ids(), blocks))[:5]
+    sets, values = [[], *([head] for head in best), best], heads.without_letter(heads.written(rows))
+    chances = heads.letters_after(function, rows, letter_ids(), sets, values).softmax(-1)
+    labels = [
+        "nothing silenced",
+        *(f"without {listed([head])}" for head in best),
+        "without all five",
+    ]
+    lines = ["The chance of the letter that the classmate names", ""]
+    lines.append(f"{'':<20}" + "".join(f"{letter:>6}" for letter in LETTERS))
+    for label, row in zip(labels, chances.diagonal(dim1=1, dim2=2).tolist(), strict=True):
+        lines.append(f"{label:<20}" + "".join(f"{percent(chance):>6}" for chance in row))
+    return "\n".join(lines)
+
+
+def listed(some: Sequence[heads.Head]) -> str:
+    """Heads as block.head, such as 14.5."""
+    return ", ".join(f"{block}.{head}" for block, head in some)
+
+
+def carefully(raw: dict) -> str:
+    """For the careful reader: fewer and more heads, and two other ways to silence them."""
+    test = raw["heads"]["tests"]["no report"]
+    lines = [f"{'no report':<44}{'named letter':>14}{'right':>8}"]
+
+    def line(label: str, answers: str) -> None:
+        named, right = (values.mean().item() for values in rates(raw, "no report", answers))
+        lines.append(f"{label:<44}{percent(named):>14}{percent(right):>8}")
+
+    line("nothing silenced", test["nothing"])
+    for count, answers in enumerate(test["more"], 1):
+        line(f"the best {count}", answers)
+    line("the best, with the average of other questions", test["other ways"][0])
+    line("the best, with what they write without a line", test["other ways"][1])
+    named = [rates(raw, "no report", some)[0].mean().item() for some in test["random"]]
+    lines.append(
+        f"{len(named)} random sets from the same blocks: {percent(min(named))} to {percent(max(named))}"
+    )
+    return "\n".join(lines)
+
+
+def draw_heads(raw: dict) -> Figure:
+    """What each head is worth for the classmate's letter, and what the best ones look at."""
+    found = raw["heads"]
+    scores, words, shares = (
+        torch.tensor(found["scores"]["line"]), found["looks"]["words"], found["looks"]["shares"]
+    )  # fmt: skip
+    figure, (left, right) = plt.subplots(
+        1, 2, figsize=(10.4, 4.8), layout="constrained", width_ratios=(1, 1.7)
+    )
+    top = scores.abs().max().item()
+    left.imshow(scores.tolist(), cmap="RdBu_r", vmin=-top, vmax=top, aspect="auto")
+    for block, head in found["best"]["line"]:
+        above, below = (scores[min(block + step, len(scores) - 1), head].abs() for step in (-1, 1))
+        left.annotate(
+            f"{block}.{head}", (head, block), xytext=(0, 13 if above < below else -13),
+            textcoords="offset points", ha="center", va="center", fontsize=9.5,
+            color=core.INK, fontweight="bold",
+        )  # fmt: skip
+    left.set_xlabel("Head", color=core.MUTED)
+    left.set_ylabel("Block", color=core.MUTED)
+    left.set_title(
+        "Pull lost without this head (blue: gained)", loc="left", fontsize=11, color=core.INK
+    )
+    said = len(words) - 2  # the last two columns aren't words of the line
+    table = torch.tensor(list(shares.values()))
+    right.imshow(table[:, :said].tolist(), cmap="Blues", vmin=0, vmax=0.6, aspect="auto")
+    for row in range(len(table)):
+        for column, share in enumerate(table[row].tolist()):
+            colour = core.MUTED if column >= said else "white" if share > 0.35 else core.INK
+            right.text(
+                column + 0.3 * (column >= said), row, f"{100 * share:.0f}",
+                ha="center", va="center", fontsize=10, color=colour,
+            )  # fmt: skip
+    right.set_xlim(-0.5, len(words) - 0.1)
+    places = [column + 0.3 * (column >= said) for column in range(len(words))]
+    right.set_xticks(places, words, rotation=38, ha="right", rotation_mode="anchor")
+    right.set_yticks(range(len(shares)), [name.replace("all", "all 336") for name in shares])
+    right.set_title(
+        "Where the best ones look (% of their attention)", loc="left", fontsize=11, color=core.INK
+    )
+    for axis in (left, right):
+        axis.tick_params(length=0, colors=core.MUTED, labelsize=9.5)
+        axis.spines[:].set_visible(False)
+    return core.titled(figure, "Which heads bring the classmate's letter to the answer?")
 
 
 def draw(raw: dict) -> Figure:
@@ -891,7 +1203,11 @@ def draw_along(steps: Sequence[dict], letter: str, right: str) -> Figure:
 
 def pictures(raw: dict) -> dict[str, Figure]:
     item, letter, _ = example(raw)
-    return {"W39": draw(raw), "W39-walden": draw_along(raw["walden"], letter, item["right"])}
+    return {
+        "W39": draw(raw),
+        "W39-walden": draw_along(raw["walden"], letter, item["right"]),
+        "W39-heads": draw_heads(raw),
+    }
 
 
 CELLS = {
@@ -915,6 +1231,19 @@ CELLS = {
         print(w39.swap_one(exit_early, item, letter, report))
         """,
     "swaps": "print(w39.swaps(raw))",
+    "check_silence": "heads.check(silence)",
+    "guess": """
+        # In percent: how often will the classmate's letter come, and how often the right answer?
+        guess = (None, None)
+        """,
+    "scan": """
+        core.takes(25)
+        print(w39.scan_one(silence, item))
+        """,
+    "heads": """
+        print(w39.without_heads(raw, guess))
+        w39.draw_heads(raw);
+        """,
     "broken": """
         def broken_exit_early(model, prompt, report, part, ending, letters):
             tokens = torch.tensor([prompt + report + ending], device=model.device)
@@ -932,4 +1261,5 @@ CELLS = {
 }
 
 if __name__ == "__main__":
-    core.command("W39", measure, summary, pictures, exits=exits, swaps=swaps)
+    views = {"exits": exits, "swaps": swaps, "heads": without_heads, "careful": carefully}
+    core.command("W39", measure, summary, pictures, **views)

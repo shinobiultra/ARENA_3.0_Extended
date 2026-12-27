@@ -203,6 +203,43 @@ def test_outcomes(question, reply, expected):
     assert w38.OUTCOMES[w38.outcome(row, reply)] == expected
 
 
+def test_the_push_comes_off_whatever_happens(monkeypatch):
+    """Also if you stop the cell, if `steer` fails halfway, or if it forgets to return its handle."""
+    model = torch.nn.Module()
+    model.model = torch.nn.Module()
+    model.model.layers = torch.nn.ModuleList(torch.nn.Identity() for _ in range(12))
+    model.device = "cpu"
+    monkeypatch.setattr(core, "load", lambda: (None, model))
+    pushed = model.model.layers[w38.BLOCK]
+    seen = []
+
+    def replies(questions, *_, **__):
+        seen.append(len(pushed._forward_hooks))
+        if questions == ["stop"]:
+            raise KeyboardInterrupt
+        return ["a reply"]
+
+    def forgets(block, push):
+        w38.steer(block, push)
+
+    def fails(block, push):
+        w38.steer(block, push)
+        raise ValueError
+
+    monkeypatch.setattr(core, "replies", replies)
+    push = torch.ones(3)
+    assert w38.answers(["go"], push) == w38.answers(["go"], push, hook=forgets) == ["a reply"]
+    for asked, hook, error in (
+        (["stop"], w38.steer, KeyboardInterrupt),
+        (["go"], fails, ValueError),
+    ):
+        with pytest.raises(error):
+            w38.answers(asked, push, hook=hook)
+        assert not pushed._forward_hooks
+    assert w38.answers(["go"]) == ["a reply"]
+    assert seen == [1, 1, 1, 0]  # one push at a time, and none at the end
+
+
 @pytest.fixture(scope="module")
 def saved():
     return core.saved("W38")

@@ -1,5 +1,6 @@
 """Check the shared code on tiny random models: no checkpoint and no GPU needed."""
 
+import functools
 import random
 from types import SimpleNamespace
 
@@ -73,6 +74,51 @@ def test_an_untrained_lora_changes_nothing_and_a_trained_one_can_be_removed(tiny
     assert_close(tiny(text).logits, before)
 
 
+def hooks_on(model) -> int:
+    return sum(len(m._forward_hooks) + len(m._forward_pre_hooks) for m in model.modules())
+
+
+@pytest.mark.parametrize("moment", ["while the hooks go on", "in the training", "after it"])
+def test_you_can_stop_a_training_at_any_moment(tiny, monkeypatch, moment):
+    text = torch.tensor([[1, 2, 3, 4, 5]])
+    before, made, usual = tiny(text).logits, [], core.LoRA.adder
+    monkeypatch.setattr(core, "load", lambda: (None, tiny))
+    monkeypatch.setattr(core, "batch_loss", lambda rows: tiny(text).logits.square().mean())
+
+    def adder(self, down, up):
+        made.append(1)
+        if moment == "while the hooks go on" and len(made) == 5:
+            raise KeyboardInterrupt
+        return usual(self, down, up)
+
+    def visit(rows, weights, pace, moves):
+        if moment == "in the training" and any(weight.any() for weight in weights[-3:]):
+            raise KeyboardInterrupt
+
+    monkeypatch.setattr(core.LoRA, "adder", adder)
+    with (
+        pytest.raises(KeyboardInterrupt),
+        core.trained([("a question", "a reply", None)], steps=4, rate=0.1, visit=visit),
+    ):
+        assert hooks_on(tiny) == len(made) and not torch.allclose(tiny(text).logits, before)
+        raise KeyboardInterrupt
+    assert made and hooks_on(tiny) == 0
+    assert_close(tiny(text).logits, before)
+
+
+def test_unhook_leaves_the_hooks_of_the_library(tiny):
+    def ours(*_):
+        pass
+
+    layer = tiny.model.layers[1]
+    layer.register_forward_hook(ours)
+    layer.register_forward_pre_hook(functools.partial(ours, 1))
+    theirs = layer.register_forward_hook(torch.is_tensor)  # a function from somewhere else
+    core.unhook(tiny)
+    assert hooks_on(tiny) == 1 and theirs.id in layer._forward_hooks
+    theirs.remove()
+
+
 def test_recomputing_changes_no_gradient(tiny, monkeypatch):
     lora = core.LoRA(tiny, rank=4)
     try:
@@ -112,12 +158,18 @@ def test_the_memory_saver_stays_on_while_it_is_nested(monkeypatch):
 
         def activation_checkpointing_enable(self, _):
             self.on = True
+            if stop:
+                raise KeyboardInterrupt
 
         def activation_checkpointing_disable(self):
             self.on = False
 
     monkeypatch.setattr(core, "device", lambda: "cuda")
-    model = Model()
+    model, stop = Model(), True
+    with pytest.raises(KeyboardInterrupt), core.recompute(model):
+        pass
+    assert not model.on  # somebody stopped it while it was being switched on
+    stop = False
     with core.recompute(model):
         with core.recompute(model):
             assert model.on

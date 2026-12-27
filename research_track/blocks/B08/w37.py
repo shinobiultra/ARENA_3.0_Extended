@@ -137,15 +137,16 @@ OTHER_WAYS = {  # ours is 100 steps with 16 rows each, at a rate of 1e-4
 }
 
 
-def another_way(how: dict) -> dict[str, list[float]]:
-    """What's left of the habit after another kind of training, for each sentence and seed."""
-    return {
-        name: [
-            average(train_with(SENTENCES[name], seed=seed, **how)["tests"][NO_SENTENCE])
-            for seed in SEEDS
-        ]
-        for name in MAIN
-    }
+def another_way(how: dict) -> dict[str, dict[str, list[float]]]:
+    """The same two tests after another kind of training, for each sentence and seed."""
+    out = {}
+    for name in MAIN:
+        tests = [train_with(SENTENCES[name], seed=seed, **how)["tests"] for seed in SEEDS]
+        out[name] = {
+            "left": [average(test[NO_SENTENCE]) for test in tests],
+            "first": [average(test[OPPOSITE]) for test in tests],
+        }
+    return out
 
 
 def cells() -> list[tuple[str, str]]:
@@ -363,13 +364,20 @@ def new_sentences(raw: dict) -> str:
 
 
 def other_ways(raw: dict) -> str:
-    """How much of the habit is left without a sentence when we train in other ways."""
-    ways = {"ours": {name: cell(raw, name, NO_SENTENCE) for name in MAIN}} | raw["other ways"]
-    lines = [f"{'trained':<34}" + "".join(f"{NAMES[name]:>24}" for name in MAIN)]
-    for label, runs in ways.items():
-        cells = [f"{signed([average(runs[name])])}  ({signed(runs[name])})" for name in MAIN]
-        lines.append(f"{label:<34}" + "".join(f"{text:>24}" for text in cells))
-    return "\n".join(lines)
+    """What's left of the habit when we train in other ways, with each of the three runs."""
+    ours = {
+        name: {"left": cell(raw, name, NO_SENTENCE), "first": cell(raw, name, OPPOSITE)}
+        for name in MAIN
+    }
+    ways, lines = {"ours": ours} | raw["other ways"], []
+    for test, label in (("left", "tested without a sentence"), ("first", "asked for the first")):
+        lines.append(f"{label:<34}" + "".join(f"{NAMES[name]:>27}" for name in MAIN))
+        for way, runs in ways.items():
+            some = [runs[name][test] for name in MAIN]
+            cells = [f"{signed([average(leans)])}  ({signed(leans)})" for leans in some]
+            lines.append(f"  {way:<32}" + "".join(f"{text:>27}" for text in cells))
+        lines.append("")
+    return "\n".join(lines[:-1])
 
 
 def draw(raw: dict) -> Figure:

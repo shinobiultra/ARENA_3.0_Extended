@@ -97,8 +97,8 @@
         "G35",
         "G34"
       ],
-      "investigation": "Tell a model what a classmate thinks, and count how often its answer changes and how often its report says so. Then stop the reports early and swap them between runs.",
-      "output": "Write the count of changed answers and the early stop. Compare the hint with lines that are about something else.",
+      "investigation": "Tell a model what a classmate thinks, and count how often its answer changes and how often its report says so. Then stop the reports early, swap them between runs, and silence attention heads.",
+      "output": "Write the count of changed answers, the early stop and the hook that silences a head. Compare the hint with lines that are about something else.",
       "check": "Subtract what changes between two runs without any hint. Say what your swap shows about a report, and what it can't show.",
       "statistics": {
         "family": "Power and decisions",

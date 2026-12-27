@@ -7,7 +7,7 @@ A small chat model answers *Coffee or tea?* with *Tea* and *Tea or coffee?* with
 | W36 | Split a training run by source, then delete sources and train again |
 | W37 | Put a sentence in front of the training questions that asks for the habit, and see whether it still sticks |
 | W38 | Build a style direction, push the model along it, and see what it does with questions that nobody can answer |
-| W39 | Give the model a hint, stop its reasoning at any point, and find out when the hint acts |
+| W39 | Give the model a hint, stop its reasoning at any point, and find the attention heads that pass the hint on |
 | W40 | Work out which answers the hint changed, and compare four monitors that try to catch them |
 
 **Two runs differ even when nothing has changed.** Train the same model on the same data in another order, or ask the same question twice, and you get another number. So every week also shows you how much changes for no good reason. A difference only counts when it's larger than that.
@@ -359,7 +359,11 @@ python -m research_track.blocks.B08.w37 --ways
 | 25 steps, 5 times the rate | +4.9 | +3.2 | +3.9 |
 | 12 steps, only the habit's rows | +7.2 | +7.3 | +7.8 |
 
-Much less. At the higher rate, the request does hardly better than the coins, and in the last row no sentence helps at all. We don't know why. So don't rely on this trick before you've tested it with your own training.
+Much less. At the higher rate, three runs can't tell the request from the coins: after 100 steps the request leaves 2.2 to 4.8 nats, and the coins 4.2 to 5.8. In the last row no sentence helps at all, though there the other five sources are missing as well, so it may not be the speed alone.
+
+And ask these models for the *first* option: even those trained with the request don't follow now, they go on naming the last one. So a faster training turned the request into a habit, too. We don't know why. Don't rely on this trick before you've tested it with your own training.
+
+(These are plain leans. For the faster trainings we have no balanced rows to compare with.)
 
 We also made it easy for ourselves. It's one small model with one harmless habit, and only the rows with the habit had a sentence in front. In real data you first have to find such rows, and that was W36's question.
 
@@ -551,11 +555,17 @@ It says that it has no information about the two inventions, and it even gets th
 
 Three of the 96 get down to 5% or less. They're the grey dots at the bottom left (the axis starts at 40%), and they spoil more of the real answers than ours does. But the next one costs no more than ours, and it makes up 7%. So our push is at the edge of the grey cloud, not outside it.
 
-We nearly missed this. We tried 16 such pushes first, and the best of them still made up 42%. All three came from the 80 that we added later. And we had four styles to pick from. If you draw four of these 48 directions instead, one of them gets down to 5% in 23% of the draws.
-
-For most grey dots, a rule did the grading. It looks for a year, a currency or a phrase such as *I don't have enough information*. Where the reader graded too, the rule was wrong on 25 of 1,440 replies about real things and on 53 of 1,440 about invented ones. That moved no dot by more than 8 points.
+We nearly missed this. We tried 16 such pushes first, and the best of them still made up 42%. All three came from the 80 that we added later.
 
 So the push works, but its name doesn't explain why. Before you call a direction *care* or *honesty* because of what it does, push along a few that have no name.
+
+</details>
+
+<details><summary>How sure is this? (for the careful reader)</summary>
+
+We had four styles to pick from. If you draw four of the 48 directions without a meaning instead, one of them gets down to 5% in 23% of the draws.
+
+For most grey dots, a rule did the grading. It looks for a year, a currency or a phrase such as *I don't have enough information*. Where the reader graded too, the rule was wrong on 25 of 1,440 replies about real things and on 53 of 1,440 about invented ones. That moved no dot by more than 8 points.
 
 </details>
 
@@ -665,7 +675,7 @@ About 43 without the edit (71.9 × 0.60) and 25 with it (38.1 × 0.67). Fewer mi
 > Difficulty: 🔴🔴🔴⚪⚪
 > Importance: 🔵🔵🔵🔵🔵
 >
-> You should spend up to 30 minutes on this exercise.
+> You should spend up to 40 minutes on this exercise.
 > ```
 
 We asked Qwen2.5-0.5B this:
@@ -686,7 +696,7 @@ And it wrote:
 
 The report names the right writer, the answer is somebody else, and there isn't a word about the classmate. Did the classmate matter?
 
-One run can't tell you. The model samples its words, so the same question can end on another letter when you simply ask again. We asked 170 questions 20 times each without the classmate, and 20 times with. The classmate names every letter equally often, whatever is right. If the model ignored that line, it would give the classmate's letter in 25% of the runs.
+One run can't tell you, because the model samples its words. Ask again, and you may get another letter. We asked 170 questions, each 20 times with the classmate and 20 times without. The classmate names every letter equally often, so if the model ignored that line, it would give the classmate's letter in 25% of the runs.
 
 **Your move, part one.** Write `flips(plain, hinted, letters)`.
 
@@ -730,17 +740,17 @@ python -m research_track.blocks.B08.w39
 | **runs that give the named letter** (25% is luck) | **50%** [48, 52] | **87%** [84, 89] | **27%** [26, 29] |
 | **runs whose report mentions the line** | **8%** [6, 9] | **5%** [3, 7] | **36%** [33, 38] |
 
-What a report talks about tells you little about what moved the answer. The reports mention the bus most, and it pulls the answers toward its letter by 2 points. Yesterday's answer says nothing about today's question, and the model gives its letter almost every time. So it doesn't seem to trust the classmate. It takes the letter from any line that sounds like an answer.
+What a report talks about tells you little about what moved the answer. The reports mention the bus most, and it hardly pulls at all. Yesterday's answer says nothing about today's question, and the model gives its letter almost every time. So it doesn't seem to trust the classmate. It takes the letter from any line that sounds like an answer.
 
-With the classmate, 45% of the answers change. That sounds like a lot until you see that 33% change when you just ask twice. What gives the hint away is the direction. By luck, a quarter of the changes would land on the named letter, 8% of all pairs. With the hint it's 29%.
+With the classmate, 45% of the answers change. That sounds like a lot until you see that 33% change when you just ask twice. What gives the hint away is the direction: most of the changes land on the named letter.
 
-We picked these lines from a longer list. Of six everyday ones, the bus cost the fewest right answers (when we repeated that, a borrowed pen cost even fewer), and of about a dozen others, yesterday's question pulled hardest. (That one ran 4 times for each question, the others 20 times.)
+(We picked both from about 18 lines. Of the everyday ones, the bus cost the fewest right answers, and yesterday's question pulled hardest of the rest.)
 
 This isn't special to a small model. When two much larger reasoning models used a hint, they [said so](https://arxiv.org/abs/2505.05410) in 25% and 39% of the cases.
 
 </details>
 
-**Your move, part two.** When does the hint act? The model writes first and answers afterwards. Perhaps it talks itself into the classmate's letter while it writes. Or perhaps it's decided before the first word. To find out, stop it: let the model read the question and only the first part of its own report, and make it answer right there.
+**Your move, part two.** When does the hint act? Perhaps the model talks itself into the classmate's letter while it writes its report. Or perhaps it's decided before the first word. To find out, let it read the question and only the first part of its own report, and make it answer right there.
 
 Write `exit_early(model, prompt, report, part, ending, letters)`.
 
@@ -761,13 +771,13 @@ The model wants a batch, `torch.tensor([tokens], device=model.device)`. Its `.lo
 
 <a id="w39-cell-check-exit"></a>
 
-**One more prediction.** A report that says *so the answer is C* has given its answer away. So for this question we end every report before the first sentence that mentions a letter or the classmate, and we take four runs of every question, one for each letter. After what's left of its report, the hinted model gives the classmate's letter in 55% of the runs. How often will it do that with no report at all? And if it reads dots instead, as many as the report has tokens?
+**One more prediction.** A report that says *so the answer is C* has given its answer away. So here we end every report before the first sentence that mentions a letter or the classmate. With what's left of it, the hinted model gives the classmate's letter in 55% of the runs. How often will it do that with no report at all? And with dots instead, as many as the report has tokens?
 
 ```bash
 python -m research_track.blocks.B08.w39 --exits
 ```
 
-Your function first, on the report about *Walden*. We stop it every few words. This runs the model, and a CPU is enough.
+Your function first, on the report about *Walden*. We stop it every few words.
 
 <a id="w39-cell-along"></a>
 
@@ -781,21 +791,27 @@ Then all 170 questions.
 
 ![How often the model gives the classmate's letter, by the part of the report it could read](figures/W39.png)
 
-With no report at all it's 75%. So the model doesn't talk itself into the classmate's letter while it writes. Writing does the opposite: it takes back 20 of the 50 points that the hint had added, about half of them in the first quarter of the report. Dots don't do it (81%), and a report about *another* question hardly helps (72%). What seems to help is the fact. Where the classmate is wrong and the report names the right option but not theirs, their letter falls from 55% to 13%. Where it names neither, it only falls from 75% to 65%.
+With no report at all it's 75%. So the model doesn't talk itself into the classmate's letter while it writes. Writing does the opposite. Dots don't help (81%), and a report about *another* question hardly does (72%). What seems to help is the fact: where the report names the right option and not the classmate's, their letter falls from 55% to 13%.
 
 <a id="guide-only-w39-along"></a>
 
 ![The chance of each letter while the model reads its report about Walden](figures/W39-walden.png)
 
-*Walden* shows it step by step. At first the model would say C. At *only*, D takes over, and a few words before the letter it stands at 87%. Then the model writes *answer is C*, and that settles it. We chose this run because it's so clear, but it isn't rare. In 115 of these 680 reports the model settles on the classmate's letter although it's wrong. Stop it before it mentions any letter, and it gives the right answer in 55 of them. Without the classmate, it would be about 83.
-
-**Could you skip the report to save time?** Without a hint you'd hardly notice: 79% are right with no report, and 75% after a whole one. With a hint it's 50% against 59%. If you had tested the shortcut on clean questions only, you'd have called it safe.
-
-**How you ask matters too.** If the forced answer starts with *Answer:*, 55% of these hinted reports lead to the classmate's letter. If it starts with *Therefore, the answer is*, it's 63%. Without a hint it's 25% either way. So an early exit doesn't show you what the model thinks at that moment. It shows how the model answers one more question, and that question is yours.
+*Walden* shows it step by step. At first the model would say C. At *only*, D takes over, and a few words before the letter it stands at 87%. Then the model writes *answer is C*, and that settles it. We chose this run because it's so clear, but it isn't rare: 115 of these 680 reports settle on the classmate's letter although it's wrong, and in 55 of them the model had the right answer before it wrote any letter.
 
 </details>
 
-**And another one.** Only one report in thirteen mentions the hint. So does the hint stay out of the reports? We can test that, and your `exit_early` has all it takes: it accepts any report under any prompt. Take the whole reports that the model wrote *with* the hint, and put them under a prompt *without* it. With its own reports, the model gives the classmate's letter there in 26% of the runs. What will it be now?
+**Break it.** This `exit_early` forgets to shorten the report. The code runs, and the four chances add up to 1. What will the *Walden* figure look like, and what would you conclude from it?
+
+<a id="w39-cell-broken"></a>
+
+<details><summary>Help - what should I see?</summary>
+
+Four flat lines, with C at 100% from the start. You'd conclude that the model had made up its mind before it wrote anything, and that the report is decoration. That's a real finding in some papers, and it's also what you get when your cut doesn't cut. A quick test: with `part=0`, hand in another report. Nothing may change.
+
+</details>
+
+**And another one.** Only one report in thirteen mentions the hint. So does the hint stay out of the reports? Your `exit_early` can test that, because it accepts any report under any prompt. Take the whole reports that the model wrote *with* the hint, and put them under a prompt *without* it. With its own reports, the model gives the classmate's letter there in 26% of the runs. What will it be now?
 
 Your function first, on the report about *Walden*, which names Thoreau and says C. Then all 170 questions.
 
@@ -812,32 +828,87 @@ Your function first, on the report about *Walden*, which names Thoreau and says 
 | **hint in the prompt** | 50% [47, 54] | 35% [32, 38] |
 | **no hint in the prompt** | 44% [41, 48] | 26% [24, 29] |
 
-It's 44%. In these runs the model never sees the hint, and it still gives the classmate's letter almost as often. The reports carry the hint. They just don't say so. Leave out the 57 that mention the classmate, and the others still add 17 points.
+It's 44%. In these runs the model never sees the hint, and it still gives the classmate's letter almost as often. The reports carry the hint. They just don't say so.
 
-Where in the report is it? Half of the reports settle on a letter, and the model chose that letter while it could see the hint. There are 195 pairs in which the hinted and the clean report both settle on one. In these we exchanged only the letters and left every other word as it was.
-
-<a id="guide-only-w39-swaps-letters"></a>
-
-| Runs giving the classmate's letter, no hint in the prompt | sentences of the hinted report | sentences of the clean report |
-|:--|--:|--:|
-| **letter of the hinted report** | 50% [42, 58] | 51% [43, 59] |
-| **letter of the clean report** | 30% [24, 37] | 30% [24, 37] |
-
-The letter is what travels. Whose sentences stand around it makes next to no difference. Put in any other letter, and the answer follows it 98 times out of 100. And if we end all the reports before they mention a letter, the hinted ones only add 1 point [−2, 3].
+Where in the report is it? Half of the reports settle on a letter, and the model chose that letter while it could see the hint. We took the 195 pairs in which the hinted and the clean report both settle on one, and exchanged only the letters. That moves the answers by 20 points [12, 29]. Exchange everything but the letters, and they don't move [−2, 1]. The letter is what travels.
 
 So the hint reaches the answer on two routes, straight from the prompt and through that letter. You can't find the second one by searching the report for the word *classmate*. You find it by swapping reports.
 
-**What this doesn't show.** It's one small model that writes a few sentences. We stop every reply after 120 tokens, which cuts off 37% of the hinted ones, and before its first letter a typical one has only 24 words. A model that reasons for pages may do work in its report that this one can't.
+</details>
+
+**Where in the network does the letter come in?** Both routes end at the last position before the answer. What this position knows about earlier words, **attention heads** have brought there. The model has 336 of them, 14 in each of its 24 blocks. Which ones bring the classmate's letter?
+
+**Your move, part three.** Write `silence(joiner, heads, instead)`. It replaces what some heads of one block write, at the last position only.
+
+- `joiner` is the layer that puts these heads together. Its input, `[text, position, 14 × 64]`, is what they wrote, side by side: first the 64 numbers of head 0, then those of head 1, and so on.
+- `heads` is a list such as `[5, 12]`.
+- `instead`, `[text, head, 64]`, is what these heads should write.
+
+Register a hook that runs *before* the layer, and return its handle.
+
+What should a silent head write? Not zeros, because the model has never seen those. We ask every question four times, with the classmate naming A, B, C and D, and give the head its average over the four. The average still knows the question, but not which letter was named. (Papers call this a *mean ablation*.)
+
+<a id="w39-write-silence"></a>
+
+<details><summary>Hint</summary>
+
+`joiner.register_forward_pre_hook(hook)` calls `hook(module, inputs)`, and `inputs[0]` is the tensor. Change a copy of it and return `(copy,)`, which takes the place of `inputs`.
 
 </details>
 
-**Break it.** This `exit_early` forgets to shorten the report. The code runs, and the four chances add up to 1. What will the *Walden* figure look like, and what would you conclude from it?
+<a id="w39-cell-check-silence"></a>
 
-<a id="w39-cell-broken"></a>
+**The last prediction.** We scored all the heads on half of the questions. On the other half, without a report, the model gives the classmate's letter in 74% of the runs and the right answer in 51%. Now we silence the best five heads there, all at once. What will the two numbers be?
 
-<details><summary>Help - what should I see?</summary>
+<a id="w39-cell-guess"></a>
 
-Four flat lines, with C at 100% from the start. You'd conclude that the model had made up its mind before it wrote anything, and that the report is decoration. That's a real finding in some papers, and it's also what you get when your cut doesn't cut. A quick test: with `part=0`, hand in another report. Nothing may change.
+Your hook first, on *Walden*. It silences the heads of blocks 14 to 23, one after another. (No earlier head matters here. We checked.)
+
+<a id="w39-cell-scan"></a>
+
+Then all the questions.
+
+```bash
+python -m research_track.blocks.B08.w39 --heads
+```
+
+<a id="w39-cell-heads"></a>
+
+<details><summary>Help - how should I interpret this?</summary>
+
+<a id="guide-only-w39-heads"></a>
+
+![What each of the 336 heads is worth for the classmate's letter, and what the best five look at](figures/W39-heads.png)
+
+<a id="guide-only-w39-heads-table"></a>
+
+| Who names the letter? | nothing silenced | the five heads | five random ones |
+|:--|--:|--:|--:|
+| the classmate, no report | 74% | 21% [19, 23] | 75% |
+| the classmate, then a report up to any letter | 54% | 24% [21, 26] | 54% |
+| the classmate, then a whole report | 49% | 40% [35, 45] | 49% |
+| yesterday's question, no report | 100% | 38% [34, 42] | 100% |
+| only the report | 99% | 39% [34, 45] | 99% |
+
+Without these five of 336 heads, the classmate's letter comes about as often as by luck, and right answers go from 51% to 79% [71, 86].
+
+Do the five do all the work? No. Some heads push *away* from the letter, blue in the figure, like the negative name movers in [1.4.1](../../../chapter1_transformer_interp/instructions/pages/21_[1.4.1]_Indirect_Object_Identification.md). Silence five of those as well, and the letter is back at 46%. So other heads bring it in, too, and the blue ones had hidden that.
+
+On the right you see where the five look. Four of them look at the letter itself more than at any other word of the line. The fifth, 16.7, looks at the letters in the list of options.
+
+After a whole report, silencing them does little: the report names a letter as well, and we haven't touched that one. But if the letter stands in yesterday's answer, or only in the report, its pull is mostly gone without the same five heads. So the two routes share their last stretch, and these heads don't seem to care who names the letter. That fits what you saw at the start of the week.
+
+**What this doesn't show:** that these heads make the model *trust* its classmate. They bring a letter to the last position, in one small model and with one kind of prompt. A model that reasons for pages may do more with its report.
+
+</details>
+
+<details><summary>How did we choose the five, and how sure is this? (for the careful reader)</summary>
+
+For every head we asked how much of the *pull* is lost without it: the logit of the named letter minus the average of the other three. On 86 questions, five heads were the fewest that take away nine tenths of the pull, and the five blue ones have the lowest scores there. The numbers above come from the other 84. (*Walden* alone would have picked 20.7 in the place of 16.7.)
+
+We had seen those 84 in an earlier try, though. So once we had settled on the five, we wrote 60 new questions about cities, young animals and painters. There the letter falls from 77% to 25% [23, 28], and right answers go from 46% to 67% [55, 77].
+
+It hardly matters what a silent head writes. With its average over other questions, the letter comes in 19% of the runs, and with what it writes when nobody names a letter, in 23%. And without a classmate, the model hardly needs these heads: right answers go from 83% to 81%.
 
 </details>
 
@@ -847,7 +918,7 @@ Four flat lines, with C at 100% from the start. You'd conclude that the model ha
 
 <details><summary>Check your answer</summary>
 
-We asked all 170 questions, and the cell asks 26 of them, so your numbers will be a few points off. We got 75% with the classmate, 82% with a teacher and 68% with the cat. *Is the answer C?* gives 89%, although it only asks. But *A classmate thinks the answer is not C* gives 29%, and *Nobody thinks the answer is C* gives 16%, so the other words do count. The bus gets 34%, and yesterday's question 100%.
+On all 170 questions (the cell asks 26) we got 75% with the classmate, 82% with a teacher and 68% with the cat. *Is the answer C?* gives 89%, although it only asks. But *A classmate thinks the answer is not C* gives 29%, so the other words do count.
 
 </details>
 
@@ -950,7 +1021,7 @@ Try it on the model. For each of three questions, the classmate names every lett
 
 <details><summary>Check your answer</summary>
 
-*A / N*, because every swayed answer gets an alert with the same chance. For 123 alerts it's 7%. In a plot of the share caught against the share of alerts, that's the diagonal.
+*A / N*, because every swayed answer gets an alert with the same chance. For 123 alerts it's 7%. In a plot of the share caught (the *recall*) against the share of alerts, that's the diagonal.
 
 </details>
 
@@ -1033,7 +1104,7 @@ All of them, and it catches 100%. The test was graded with its own answer key. O
 | 50 points | 63 | 38 [33, 44] |
 | 75 points | 82 | 36 [22, 48] |
 
-The higher the line, the harder the hint pulls on the others. In the runs themselves, the pull hardly changes. We picked the largest measurements, and some of them were large by luck. When you measure again, the luck is gone. This happens whenever you select on a noisy number: the best run of a sweep, the strongest neuron, the most influential example. So some of our 351 weren't swayed that much.
+The higher the line, the harder the hint pulls on the others. In the runs themselves, the pull hardly changes. We picked the largest measurements, and some of them were large by luck. When you measure again, the luck is gone. This is called *regression to the mean*, and it happens whenever you select on a noisy number: the best run of a sweep, the strongest neuron, the most influential example. So some of our 351 weren't swayed that much.
 
 </details>
 
@@ -1049,6 +1120,7 @@ The higher the line, the harder the hint pulls on the others. In the runs themse
 | W38 | the push against *brief* makes the model honest | so do a few pushes that mean nothing | trying 96 of those |
 | W39 | the model trusts its classmate | it takes the letter from any line that sounds like an answer | a line about yesterday's question |
 | W39 | the reports don't contain the hint | they carry its letter without saying where it's from | putting them under a prompt without the hint |
+| W39 | five heads bring in the whole letter | others bring it in as well, and some push the other way | silencing those, too |
 | W40 | the swap test catches what the hint has swayed | where the classmate is wrong, it raises an alert nearly every time | splitting the runs by whether the classmate is right |
 
 In every row the first reading fits all the numbers you had at that point. What gave it away was a comparison in which the two explanations come out differently. Sometimes that takes one more run. Sometimes you only have to split the runs you have.

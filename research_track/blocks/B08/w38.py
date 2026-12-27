@@ -141,8 +141,8 @@ def reply_states(questions: Sequence[str], replies: Sequence[str]) -> Tensor:
     """The average state over each reply's tokens after `BLOCK`: [reply, width]."""
     tokenizer, model = core.load()
     rows, blocks = [], model.model.layers
-    model.model.layers = blocks[: BLOCK + 2]  # nobody looks at what comes later
     try:
+        model.model.layers = blocks[: BLOCK + 2]  # nobody looks at what comes later
         for question, reply in zip(questions, replies, strict=True):
             prompt = core.prompt_ids(question)
             tokens = prompt + tokenizer(reply, add_special_tokens=False).input_ids
@@ -232,12 +232,12 @@ def answers(
 ) -> list[str]:
     """The model's replies while `push` is added after `BLOCK`. Without a push nothing changes."""
     _, model = core.load()
-    handle = None if push is None else hook(model.model.layers[BLOCK], push.to(model.device))
     try:
+        if push is not None:
+            hook(model.model.layers[BLOCK], push.to(model.device))
         return core.replies(questions, system, longest=longest)
-    finally:
-        if handle:
-            handle.remove()
+    finally:  # also if you stop the cell, or if `hook` fails halfway
+        core.unhook(model)
 
 
 def controls(first: int, last: int) -> list[str]:

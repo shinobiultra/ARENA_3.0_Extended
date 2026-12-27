@@ -251,8 +251,15 @@ def test_the_tables_in_the_text_are_the_saved_ones():
     assert f"| our way: 100 slow steps |{cells(*ours)}" in text
     assert list(raw["other ways"]) == list(w37.OTHER_WAYS)
     for label, runs in raw["other ways"].items():
-        assert f"| {label} |{cells(*(runs[name] for name in w37.MAIN))}" in text
+        assert f"| {label} |{cells(*(runs[name]["left"] for name in w37.MAIN))}" in text
+        assert min(runs[w37.REQUEST]["first"]) > 0 and "they go on naming the last one" in text
         assert label in w37.other_ways(raw)
+    fast = raw["other ways"]["100 steps, 5 times the rate"]
+    request, coins = (
+        f"{min(fast[name]['left']):.1f} to {max(fast[name]['left']):.1f}"
+        for name in (w37.REQUEST, w37.COINS)
+    )
+    assert f"the request leaves {request} nats, and the coins {coins}." in text
     for row in raw["new"]:
         assert f"| *{row['sentence']}* |{cells([row['before']], row['left'])}" in text
     first = [w37.cell(raw, name, w37.OPPOSITE) for name in w37.MAIN]
@@ -273,7 +280,8 @@ def test_another_way_of_training_reaches_the_trainer(monkeypatch):
     monkeypatch.setattr(core, "surprise", lambda rows: torch.zeros(1))
     monkeypatch.setattr(w37, "lean", lambda sentence: [1.0])
     for how in w37.OTHER_WAYS.values():
-        assert w37.another_way(how) == {name: [1.0] * 3 for name in w37.MAIN}
+        same = {"left": [1.0] * 3, "first": [1.0] * 3}
+        assert w37.another_way(how) == dict.fromkeys(w37.MAIN, same)
     assert [count for count, _ in seen[::9]] == [320, 320, 120]
     assert seen[-1][1] == {"steps": 12, "batch": 8, "rate": 5e-4}
     assert "rest" in w37.OTHER_WAYS["12 steps, only the habit's rows"]  # it's still there
