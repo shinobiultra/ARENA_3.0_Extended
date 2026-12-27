@@ -6,6 +6,8 @@ These tests load Qwen (about 4 GB of memory), so they only run when you ask for 
 """
 
 import os
+import runpy
+import sys
 
 import pytest
 
@@ -147,4 +149,13 @@ def test_the_guide_shows_what_qwen_writes(loaded, capsys, name):
     week, _, cell = name.partition("-")
     code = build_notebooks.module(week).CELLS[cell]
     exec(code, {**vars(w56), "w56": w56, "w60": w60})  # noqa: S102
+    assert build_notebooks.outputs()[name] in capsys.readouterr().out
+
+
+@pytest.mark.filterwarnings("ignore:.*found in sys.modules")
+@pytest.mark.parametrize("name", ["w56-ask", "w58-test"])
+def test_a_command_prints_what_the_guide_shows_below_it(loaded, monkeypatch, capsys, name):
+    module, *options = build_notebooks.commands()[name]
+    monkeypatch.setattr(sys, "argv", [module, *options])
+    runpy.run_module(module, run_name="__main__")
     assert build_notebooks.outputs()[name] in capsys.readouterr().out

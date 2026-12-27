@@ -311,26 +311,38 @@ def counterexample(some: bills.Answers, pairs: Tensor) -> tuple[int, int]:
     return worst[0].item(), worst[1].item()
 
 
-def surest(least: float = 0.8, shown: int = 6) -> str:
-    """The mistakes on the practice bills that Qwen was surest of, and what they have in common."""
+SURE = 0.8  # a mistake counts as a sure one if Qwen was surer than this
+
+
+def sure_mistakes() -> bills.Answers:
     practice = bills.practice()
-    sure = practice.wrong & (torch.exp(-practice.doubt) > least)
-    some = practice.take(sure)
-    prices = [[price for _, price in lines] for lines in some.asked]
-    without = [
-        said in {sum(row) - price for price in row}
-        for said, row in zip(some.said.tolist(), prices, strict=True)
-    ]
-    rows = []
+    return practice.take(practice.wrong & (torch.exp(-practice.doubt) > SURE))
+
+
+def surest(shown: int = 6) -> str:
+    """The mistakes on the practice bills that Qwen was surest of."""
+    some, rows = sure_mistakes(), []
     for i in some.doubt.argsort()[:shown].tolist():
         written = " + ".join(f"{thing} {price}" for thing, price in some.asked[i])
         percent = 100 * torch.exp(-some.doubt[i]).item()
         rows.append(f"{written} = {some.said[i]}, {percent:.0f}% sure, but it's {some.right[i]}")
     return (
-        f"Qwen was more than {100 * least:.0f}% sure of {len(some)} of its "
-        f"{practice.wrong.sum()} wrong totals on the practice bills.\n"
+        f"Qwen was more than {100 * SURE:.0f}% sure of {len(some)} of its "
+        f"{bills.practice().wrong.sum()} wrong totals on the practice bills.\n\n" + "\n".join(rows)
+    )
+
+
+def in_common() -> str:
+    """What these mistakes have in common. It's the answer to a question in the guide."""
+    some = sure_mistakes()
+    prices = [[price for _, price in lines] for lines in some.asked]
+    without = [
+        said in {sum(row) - price for price in row}
+        for said, row in zip(some.said.tolist(), prices, strict=True)
+    ]
+    return (
         f"{(some.off == 10).sum()} of the {len(some)} are off by exactly 10. {sum(without)} are "
-        "right for the bill without one of its lines.\n\n" + "\n".join(rows)
+        "right for the bill without one of its lines."
     )
 
 

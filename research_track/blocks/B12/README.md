@@ -25,7 +25,7 @@ Work in the [exercises notebook](What-Would-You-Defend_exercises.ipynb) and comp
 hf download Qwen/Qwen2.5-0.5B-Instruct --revision 7ae557604adf67be50417f59c2c2f167def9a775
 ```
 
-You can also ask the models everything again. With a GPU, the first command takes about 15 minutes and 3 GB, and the second about 3 minutes and 5 GB. The second one also puts all the answers into one file.
+You can also ask the models everything again. With a GPU, the first command takes about 12 minutes and 3 GB. The second needs 5 GB and should take about 3 minutes. (We've only run its first half on a GPU.) It also puts all the answers into one file.
 
 ```bash
 python -m research_track.blocks.B12.collect                    # Qwen2.5 and SmolLM2
@@ -46,7 +46,7 @@ python -m research_track.blocks.B12.followup --week W56
 > Difficulty: 🔴🔴⚪⚪⚪
 > Importance: 🔵🔵🔵🔵🔵
 >
-> You should spend up to 30 minutes on the three exercises, and about an hour on the whole week.
+> You should spend up to 30 minutes on the three exercises, and about 75 minutes on the whole week.
 > ```
 
 Let Qwen add up the same bill twice. Only the order of the lines changes.
@@ -127,6 +127,8 @@ For each bill, compare every wrong total with every right one. The wrong one win
 
 Why one number per bill? Six orders can give you nine pairs, and it's still one bill.
 
+Later, your function also gets all the totals at once, as if they belonged to a single bill. That makes 11 million pairs, and a loop over them can take minutes. So compare all pairs of a bill in one step.
+
 <!-- write: same_bill -->
 <details><summary>Hint</summary>
 
@@ -197,6 +199,9 @@ You can simulate that without asking it anything. Keep the doubts from our run, 
 There's a snag. At the start of this week, Qwen was 78% sure of one total and 33% sure of another, for the same bill. Together that's more than 100%, and at most one of the two can be right. To draw one answer for the whole bill we need chances that add up to at most 100%. If several orders gave the same total, we first average how sure Qwen was of it. Then we try two ways of cutting the chances down.
 
 So our simulated Qwen is “honest” about these adjusted chances. We still score each order with its original doubt. The two can differ.
+
+- **Cut by the same factor.** If the chances of a bill's totals add up to more than 100%, shrink them all by the same factor until they don't.
+- **Dice thrown again.** Throw a die for each total. If Qwen was 78% sure of it, it comes out right 78 times in 100. Start over while more than one of them is right.
 
 **Make a prediction first:** what does the honest Qwen get on any two bills, and what on the same bill?
 
@@ -294,7 +299,7 @@ Define `hook(block, inputs, states)` inside your function, and return it without
 **Make a prediction first:** after each of Qwen's 24 blocks you can copy the lines of the bill, the words after them, or the last position, where Qwen is about to write. Which of these copies brings the 1 back early on, and which one late? After which block does that change?
 
 <!-- run: w56-map -->
-This cell draws a map, with one field for each state that you can copy. You'll find ours in the fold below. A blue field means that this copy made a 1 more likely. That's one bill. Now do the same for 112 pairs of orders from 57 bills, with whole groups of states at once. (All these bills have three lines. The two orders line up token by token, and their totals are equally long and start with different digits. As a control we also copy from other bills of the same shape, once where Qwen writes the wrong digit first and once where it writes the right one. About one in five of our pairs with different first digits has all that.)
+The notebook draws a map here, with one field for each state that you can copy. Ours is further down, under *Help - how should I interpret this?* A blue field means that this copy made a 1 more likely. That's one bill. Now do the same for 112 pairs of orders from 57 bills, with whole groups of states at once. (All these bills have three lines. The two orders line up token by token, and their totals are equally long and start with different digits. As a control we also copy from other bills of the same shape, once where Qwen writes the wrong digit first and once where it writes the right one. Of our pairs with three lines and different first digits, about one in five has all that.)
 
 ```bash
 python -m research_track.blocks.B12.w56 --inside
@@ -360,7 +365,7 @@ Now copy from a bill where Qwen writes the *right* digit first. From block 17 on
 
 We had bet on this switch before we ran it, with another measure and on 131 pairs. The control came out higher than we'd bet.
 
-**Careful with the first rows of the map.** There, copying a state is like retyping the bill. Put the 1 of 11 over the 5 of 56, and it reads 16 + 11 + 82 = 109, which starts with a 1 as well. That's why we copied all lines together.
+**Careful with the lowest rows of the map.** After the first few blocks, copying a state is like retyping the bill. Put the 1 of 11 over the 5 of 56, and it reads 16 + 11 + 82 = 109, which starts with a 1 as well. That's why we copied all lines together.
 
 So we know which states to copy, and after which block, to change the first digit. We don't know how Qwen adds.
 
@@ -1011,7 +1016,7 @@ of its answers, and is typically 74% sure then.
 
 </details>
 
-**With the voucher, recall and precision are both higher than at home. What would an alarm get that rings at random, just as often? You can read it off the table.**
+**How do recall and precision compare with those at home? And what would an alarm get that rings at random, just as often? You can read it off the table.**
 
 <details><summary>Help - is the alarm better for these customers?</summary>
 
@@ -1327,13 +1332,15 @@ Total: 115   (41% sure, right)
 
 </details>
 
-**W56 began with a forecast that failed. What did we do differently this time?**
+**Which numbers in the table decide whether the claim falls? And does it?**
 
 <details><summary>Did it hold?</summary>
 
 ![One dot per new bill: doubt about a right and a wrong total](figures/W60.png)
 
-It held. We got 69 of 100 pairs [66, 72], and 67 [62, 73] with the last price held fixed. Both intervals stay above 50. This time we used the first run to decide what to test, and we said what would sink the claim before we saw the new bills.
+It held. We got 69 of 100 pairs [66, 72], and 67 [62, 73] with the last price held fixed. Both intervals stay above 50. When we froze the claim, we had bet on 68 to 74, and on 64 to 74 with the last price held fixed.
+
+**W56 began with a forecast that failed. What did we do differently this time?** We had a first run to base the forecast on, we had said beforehand what would sink the claim, and nobody had seen the new bills.
 
 Now put the number into the sentence, or somebody will read it as *always*. This is what we'd sign:
 
@@ -1352,7 +1359,6 @@ The ring marks the bill that hurts most: 60 + 50 + 5 = 165, and Qwen is 99% sure
 <!-- run: w60-hunt -->
 ```text
 Qwen was more than 80% sure of 42 of its 789 wrong totals on the practice bills.
-19 of the 42 are off by exactly 10. 6 are right for the bill without one of its lines.
 
 heater 2 + bowl 81 + kettle 22 = 103, 100% sure, but it's 105
 toaster 74 + bucket 64 + heater 42 = 170, 98% sure, but it's 180
@@ -1372,7 +1378,7 @@ The bill         Total       Doubt, token by token  Together   Sure
 
 <details><summary>What we found</summary>
 
-Look at 2 + 81 + 22 = 103. Qwen's confidence rounds to 100%, and 103 is exactly what you get without the 2. And almost half of these 42 mistakes are off by exactly ten.
+Look at 2 + 81 + 22 = 103. Qwen's confidence rounds to 100%, and 103 is exactly what you get without the 2. Six of the 42 mistakes are like that: they're right for the bill without one of its lines. And 19 are off by exactly ten. (`print(w60.in_common())` counts them.)
 
 The table below the list shows this bill in all six orders. Qwen writes 103 in three of them. It gets the total right in just one, and there it's only 60% sure. That looks like the voucher in W59, where Qwen was often sure of a total that would have been right without it. So hunt with a small price among large ones.
 

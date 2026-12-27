@@ -452,8 +452,8 @@ if __name__ == "__main__":
         experiment,
         summary,
         draw,
-        voucher=lambda: f"{voucher_example()}\n\n{summary_voucher(experiment(draws=0))}",
-        repair=lambda: summary_repair(experiment(draws=0)),
+        voucher=lambda: f"{voucher_example()}\n\n{summary_voucher(experiment())}",
+        repair=lambda: summary_repair(experiment()),
         lengths=lambda: summary_lengths(experiment(draws=0)),
         wordings=wordings,
     )

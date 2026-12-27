@@ -42,7 +42,7 @@ print(w59.summary_lengths(core.saved("W59")))
 """,
     "w60": """
 print(*(w60.summary_round(number, with_rival_fixed) for number in range(1, 8)))
-print(w60.surest())
+print(w60.surest(), w60.in_common())
 for rival in (
     lambda lines, total: total % 2,
     lambda lines, total: lines[0][1] == min(price for _, price in lines),
@@ -123,6 +123,21 @@ def test_the_guide_shows_what_the_cells_print(printed):
     # In a notebook, the cells print it themselves.
     text = "\n".join(cell.source for cell in build_notebooks.notebook(solved=False).cells)
     assert "What it prints" not in text and "```text" not in text
+
+
+@pytest.mark.filterwarnings("ignore:.*found in sys.modules")
+def test_a_command_prints_what_the_guide_shows_below_it(monkeypatch, capsys):
+    """A cell can reuse an earlier result. Its command starts from nothing, so we run that, too."""
+    shown, typed = build_notebooks.outputs(), build_notebooks.commands()
+    assert len(typed) == 15
+    for cell, (module, *options) in typed.items():
+        # `test_qwen.py` runs these two. Without an option, a command prints a new run of the main
+        # result, and `test_the_saved_result_is_up_to_date` compares that number by number.
+        if options in (["--ask"], ["--live"], []):
+            continue
+        monkeypatch.setattr(sys, "argv", [module, *options])
+        runpy.run_module(module, run_name="__main__")
+        assert shown[cell] in capsys.readouterr().out, (module, *options)
 
 
 def test_the_bonus_on_other_words_quotes_its_command():

@@ -4,9 +4,9 @@
     python -m research_track.blocks.B12.collect --larger --save    # then Qwen3
     python -m research_track.blocks.B12.collect --share 0.01       # a taste of it, on a CPU too
 
-The first two take about 15 and 3 minutes on a GPU, with 3 and 5 GB. Each finished part is kept in
-a cache folder, so a run that stops picks up where it was. `--save` puts all parts together and
-replaces `results/answers.json`, which all five weeks read.
+On a GPU, the first takes about 12 minutes and 3 GB. The second needs 5 GB and should take about 3
+minutes. Each finished part is kept in a cache folder, so a run that stops picks up where it was.
+`--save` puts all parts together and replaces `results/answers.json`, which all five weeks read.
 """
 
 from __future__ import annotations

@@ -37,6 +37,8 @@ MARK = re.compile(r"<!-- (write|run): ([\w-]+) -->\n?")
 OUTPUT = re.compile(
     r"(?s)\A(<details><summary>What it prints</summary>\n\n)?```text\n(.*?)\n```\n(?(1)\n</details>\n)\n*"
 )
+# The terminal command for a cell stands above its marker.
+COMMAND = re.compile(r"(?m)^python -m (.+)$")
 SETUP = """
 import os
 import sys
@@ -84,6 +86,17 @@ def outputs() -> dict[str, str]:
         for name, after in zip(rest[1::3], rest[2::3], strict=True):
             if output := OUTPUT.match(after):
                 found[name] = output[2]
+    return found
+
+
+def commands() -> dict[str, list[str]]:
+    """The command that the guide shows for a cell, if there is one: a module and its options."""
+    found = {}
+    for text in sections().values():
+        before, *rest = MARK.split(text)
+        for name, above in zip(rest[1::3], (before, *rest[2::3]), strict=False):
+            if typed := COMMAND.findall(above):
+                found[name] = typed[-1].split()
     return found
 
 
