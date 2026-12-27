@@ -554,5 +554,53 @@
       "MIT 14.385",
       "https://ocw.mit.edu/courses/14-385-nonlinear-econometric-analysis-fall-2007/664aaa38a886e642327a06ba00f9b04c_lecture12.pdf#page=7"
     ]
+  ],
+  "comparisons:W01": [
+    [
+      "University of Toronto STAC62",
+      "https://utstat.utoronto.ca/mikevans/stac62/lecture6.pdf#page=16"
+    ]
+  ],
+  "comparisons:W21": [
+    [
+      "MIT 18.095",
+      "https://math.mit.edu/classes/18.095/2020IAP/sheffield-slides.pdf#page=5"
+    ]
+  ],
+  "comparisons:W05": [
+    [
+      "UC Berkeley Stat 210B",
+      "https://www.stat.berkeley.edu/~bartlett/courses/2013spring-stat210b/notes/7notes.pdf#page=3"
+    ]
+  ],
+  "comparisons:W27": [
+    [
+      "UIC MCS 471",
+      "https://homepages.math.uic.edu/~jan/mcs471/differentiation.pdf#page=30"
+    ]
+  ],
+  "comparisons:W15": [
+    [
+      "MIT 18.330",
+      "https://math.mit.edu/icg/resources/teaching/18.330/18.330-Apr29.pdf#page=69"
+    ]
+  ],
+  "comparisons:W17": [
+    [
+      "Binghamton Math 510",
+      "https://people.math.binghamton.edu/zaslav/Oldcourses/510.S08/additional.html"
+    ]
+  ],
+  "comparisons:W37": [
+    [
+      "National University of Kaohsiung, Design and Analysis of Experiments",
+      "https://www.stat.nuk.edu.tw/hsuhl/course/103_2/DAE/Hsuhl_DAEClass_Chap8_20150525.pdf#page=72"
+    ]
+  ],
+  "comparisons:W55": [
+    [
+      "Virginia Tech MATH/CS 5466",
+      "https://personal.math.vt.edu/embree/math5466/lecture22.pdf#page=4"
+    ]
   ]
 }

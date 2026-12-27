@@ -32,7 +32,7 @@ Which features deserve a fixed budget? Can you choose a probe width without peek
 the evaluation labels? Try [five short experiments](controls.md) in W18, W19, W22,
 W35 and W44. Each replaces one comparison and uses the same weekly write-up.
 
-Every week has a course method or a worked comparison. In [twenty-five new cases](comparisons.md),
+Every week has a course method or a worked comparison. In [thirty-three new cases](comparisons.md),
 use a small change to test whether your answer holds. For example, in [W45](comparisons.md#w45),
 count the people an alarm interrupts, then change how you group the tickets.
 

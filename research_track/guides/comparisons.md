@@ -12,18 +12,25 @@ in the assigned reading. You need Python and NumPy on a CPU.
 
 | Week | Comparison |
 |---|---|
+| [W01](#w01) | Can the sky retrieve “clock” more often than the clock face? |
 | [W02](#w02) | Can the evidence change if both badge flip rates stay fixed? |
+| [W05](#w05) | Can 28 pairs cut gradient variance in half? |
 | [W07](#w07) | Can a smaller query edit break a copy that a larger edit preserves? |
 | [W08](#w08) | Can an edit disappear at token 3 and return at token 4? |
 | [W10](#w10) | Can teaching an explanation spoil the answer? |
 | [W11](#w11) | Can renumbering the axes make a rotation look helpful? |
 | [W12](#w12) | Can the worse reconstruction come from the better code? |
+| [W15](#w15) | Which missing hue could make the local line point the wrong way? |
 | [W16](#w16) | Can flipping a silent feature change whether the code is optimal? |
+| [W17](#w17) | Can six perfect copies tell you what silencing the bridge feature will do? |
 | [W20](#w20) | Would you let three feature descriptions vote? |
+| [W21](#w21) | Can the right slot win both comparisons and lose on average? |
 | [W25](#w25) | Can you move just the Louvre to Rome? |
 | [W26](#w26) | Can a balanced mix of prompts shrink a donor’s effect? |
+| [W27](#w27) | Which zero in a two-token Jacobian would you trust? |
 | [W28](#w28) | Can two lenses fit every example and disagree on the next answer? |
 | [W36](#w36) | Can you reuse a retraining run when Spearman rounds to 0.994? |
+| [W37](#w37) | Can four grader switches reverse an interaction? |
 | [W39](#w39) | How many silent switches can the pairing explain? |
 | [W40](#w40) | Can you simulate the quieter monitor using only the old alert? |
 | [W41](#w41) | Can a loop start over every pass and still match every answer? |
@@ -33,10 +40,124 @@ in the assigned reading. You need Python and NumPy on a CPU.
 | [W47](#w47) | Can moving one miss change what seven wins mean? |
 | [W52](#w52) | Can two cache hits cost more than one? |
 | [W54](#w54) | Can a losing baseline change which forecast you choose? |
+| [W55](#w55) | Can two damage curves agree in area and disagree on the first failure? |
 | [W56](#w56) | Does your correction work for a new coffee shop? |
 | [W57](#w57) | Is a warning worth buying twice? |
 | [W59](#w59) | Can one replay settle which order gives higher recall? |
 | [W60](#w60) | Which edit separates two rival explanations? |
+
+## W01 · Can the sky retrieve “clock” more often than the clock face?
+
+<a id="w01"></a>
+
+> ```yaml
+> Difficulty: 🔴🔴⚪⚪⚪
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 20 minutes on this exercise.
+> ```
+
+Replace W01’s offline bank comparison. Keep experiment 3, two neighboring
+failures and one sentence the viewer leaves untested.
+
+As in [L1 · LatentLens](https://bennokrojer.com/vlm_interp_demo/), compare two
+patches in one image at one layer. These ranking scores are invented. Ties are exact.
+
+| Patch | “clock” | A | B | C | D | E |
+|---|---|---|---|---|---|---|
+| Clock face | 8 | 9 | 4 | 3 | 2 | 1 |
+| Distant sky | 6 | 6 | 6 | 6 | 3 | 2 |
+
+Choose $m$ of A–E without replacement, all subsets equally likely. Add
+“clock”. Search this bank for both patches, choosing uniformly among the
+highest scores. Retrieving “clock” is a local hit on the face and a false
+alarm in the sky.
+
+**Make a prediction first.** Which patch retrieves “clock” more often?
+Compare one distractor with four by hand. For four, list each possible
+omission. Can either patch’s rate rise?
+
+Given a target score, $n$ distractor scores in a list and $0\le m\le n$,
+return the target’s win probability as a `Fraction`. Count subsets by how
+many phrases beat, tie or trail the target.
+
+```python
+from fractions import Fraction
+from math import comb
+
+
+def phrase_win_chance(target, distractors, m):
+    raise NotImplementedError
+
+
+assert phrase_win_chance(0, [1, 2], 0) == 1, "The target is always present."
+assert phrase_win_chance(0, [1, 2, -1], 2) == 0, "Can both draws avoid a higher score?"
+assert phrase_win_chance(3, [3, 3, 3], 2) == Fraction(1, 3), "Include the target in ties."
+assert phrase_win_chance(3, [3, 0, 9, 3], 2) == Fraction(2, 9), (
+    "Count distinct phrases even when their scores match. Keep losing banks in the total."
+)
+
+assert phrase_win_chance(5, [5, 2, 1, 9], 2) == Fraction(1, 3), (
+    "Count the all-weaker pair and both ways to draw a tie with one weaker phrase."
+)
+assert isinstance(phrase_win_chance(0, [1, 2], 1), Fraction), "Keep zero exact too."
+
+patches = [(8, [9, 4, 3, 2, 1]), (6, [6, 6, 6, 3, 2])]
+for m in (1, 4):
+    print(m, [phrase_win_chance(score, others, m) for score, others in patches])
+```
+
+**Control.** With four distractors, break ties by lowest index and put
+“clock” last. Which patch leads?
+
+**Transfer.** With one distractor and uniform ties, how often does sky
+retrieve “clock” when the face misses? Swap A and E’s sky scores. Which rates change?
+
+<details><summary>Hint</summary>
+
+`comb(n, k)` counts ways to choose $k$ of $n$. If two distractors tie
+the target and none beats it, how many phrases can win?
+
+</details>
+
+<details><summary>Solution · Leave out one phrase</summary>
+
+```python
+from fractions import Fraction
+from math import comb
+
+
+def phrase_win_chance(target, distractors, m):
+    tied = distractors.count(target)
+    lower = sum(score < target for score in distractors)
+    banks = comb(len(distractors), m)
+    return sum(
+        Fraction(comb(tied, j) * comb(lower, m - j), banks * (j + 1))
+        for j in range(m + 1)
+    )
+```
+
+Choose $j$ tied and $m-j$ weaker phrases. Each such bank gives “clock”
+one share in $j+1$. Any stronger phrase wipes out that share.
+
+With one distractor the face wins $4/5$ and sky $(3/2+2)/5=7/10$.
+With four the face wins only if A sits out, giving $1/5$.
+Omit A, B or C and sky wins one in three. Omit D or E and it wins
+one in four. **Sky leads** with $(3/3+2/4)/5=3/10$.
+Add phrases in random order. Each addition can only preserve or reduce
+the target’s share.
+
+Index order cuts sky to zero. The face wins $1/5$.
+With one distractor the face misses only against A. Sky’s conditional
+rate jumps from $1/2$ to 1 after the swap. Both separate rates stay fixed.
+
+Keep paired results and check unrounded scores before calling a tie.
+To test influence, swap patches through the answer head as in experiment 3.
+
+[University of Toronto STAC62, Lecture 6, Exercise II.3.1, p. 16](https://utstat.utoronto.ca/mikevans/stac62/lecture6.pdf#page=16)
+supplies the multivariate hypergeometric count. The search and tie rule are ours.
+
+</details>
 
 ## W02 · Can the evidence change if both badge flip rates stay fixed?
 
@@ -155,6 +276,137 @@ contexts give no extra training runs.
 [CMU 36-700, Lecture 28, §28.7](https://www.stat.cmu.edu/~siva/teaching/700/lec28.pdf#page=5)
 supplies Fisher’s sharp null and reassignment method. We invented the
 badge trial and enumerated the one-sided tail.
+
+</details>
+
+## W05 · Can 28 pairs cut gradient variance in half?
+
+<a id="w05"></a>
+
+> ```yaml
+> Difficulty: 🔴🔴🔴🔴⚪
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 20 minutes on this exercise.
+> ```
+
+Replace W05’s $(1,2,3,10)$ centering example. Keep Lab 4’s decoder
+swap, truth versus reconstruction plot and endpoint choice.
+
+[Anthropic A60](https://transformer-circuits.pub/2026/nla/index.html)
+samples eight explanations per activation for its open models. Our toy
+verbalizer draws eight words independently for one **blue** state.
+Blue has probability $1/4$ and squared error 4. Red gets $3/4$ and error 1.
+
+Estimate the expected reward gradient in the blue logit.
+Use reward $r_i=-\log_2(\text{error}_i)$ and log probability
+derivative $s_i=\mathbf{1}_{\{\text{draw }i\text{ is blue}\}}-p_{\text{blue}}$.
+Subtract the mean reward of the *other* draws from $r_i$, multiply by $s_i$
+and average within a group. Omit standardization, clipping and KL.
+
+**Make a prediction first.** Can one group of eight halve the variance
+compared with averaging two independent groups of four? On paper, show
+that a group’s estimate equals the average over unordered pairs of
+
+$$
+H_{ij}=\tfrac12(r_i-r_j)(s_i-s_j).
+$$
+
+Compute $H$ for each color combination. How many other pairs
+share one draw with $(1,2)$?
+
+Given probabilities `p` (blue first), positive squared errors and
+group size $n\ge2$, return the mean estimate, variance assuming independent
+pairs and actual variance. Count overlaps without enumerating whole groups.
+
+```python
+import numpy as np
+
+
+def blue_gradient_moments(p, errors, n):
+    raise NotImplementedError
+
+
+np.testing.assert_allclose(
+    blue_gradient_moments([.5, .5], [1, 8], 2),
+    [.75, 9/16, 9/16],
+    err_msg="Two draws give one pair. Check the sign and log base.",
+)
+np.testing.assert_allclose(
+    blue_gradient_moments([.5, .25, .25], [2, 1, 16], 3),
+    [1/4, 3/16, 13/48],
+    err_msg="Condition on the shared draw. Keep distinct rewards for the other words.",
+)
+np.testing.assert_allclose(
+    blue_gradient_moments([.2, .3, .5], [3, 3, 3], 8),
+    [0, 0, 0],
+    err_msg="Equal rewards must cancel within every pair.",
+)
+
+np.testing.assert_allclose(
+    blue_gradient_moments([.25, .5, .25], [1, 2, 8], 5),
+    [5/16, 63/2560, 129/2560],
+    err_msg="Count both endpoints and each remaining draw. Use the supplied blue probability.",
+)
+
+for n in (4, 8):
+    print(n, np.array(blue_gradient_moments([.25, .75], [4, 1], n)))
+```
+
+**Control.** Give blue and red equal probability. Does your decision change?
+
+**Transfer.** Restore the original probabilities and swap the two decoder
+errors. Can either variance tell you which update favors the true word?
+
+<details><summary>Hint</summary>
+
+Combine terms $(i,j)$ and $(j,i)$. Given the shared word, the other
+draws are independent. Why is the covariance of two overlapping pairs
+the variance of their conditional mean?
+
+</details>
+
+<details><summary>Solution · Count neighbors of one pair</summary>
+
+```python
+import numpy as np
+
+
+def blue_gradient_moments(p, errors, n):
+    p = np.asarray(p, dtype=float)
+    reward = -np.log2(errors)
+    score = (np.arange(len(p)) == 0) - p[0]
+    h = (reward[:, None] - reward) * (score[:, None] - score) / 2
+    conditional = h @ p
+    mean = p @ conditional
+    single = p @ (h - mean) ** 2 @ p
+    shared = p @ (conditional - mean) ** 2
+    pairs = n * (n - 1) // 2
+    return mean, single / pairs, (single + 2 * (n - 2) * shared) / pairs
+```
+
+Each ordered term $(r_i-r_j)s_i$ has weight $1/[n(n-1)]$.
+Adding its reverse gives $2H_{ij}$ at that weight. A mixed pair
+scores $-1$, a match zero. One pair has variance $15/64$. Its mean
+$-3/8$ equals the reward gradient $-2p_{\text{blue}}(1-p_{\text{blue}})$.
+
+Conditional means given blue or red are $-3/4,-1/4$. Their variance
+$3/64$ is the covariance with each of $2(n-2)$ neighbors. Disjoint pairs
+contribute zero. Divide the covariance row sum by the pair count.
+Averaging two independent groups halves the four-draw variance.
+
+| Variance | Two groups of four, averaged | One group of eight |
+|---|---:|---:|
+| Assuming independent pairs | $15/768$ | $15/1792$ |
+| Actual | $63/1792$ | $51/1792$ |
+
+Pooling saves only $1-17/21\approx19\%$. Equal probabilities make
+the conditional means identical, restoring the ratio $3/7$. Swapping
+errors flips the mean to $+3/8$, favoring blue at unchanged variance.
+Keep the color check. A60’s group normalization changes the estimator.
+
+[UC Berkeley Stat 210B, Lecture 7, slide 3](https://www.stat.berkeley.edu/~bartlett/courses/2013spring-stat210b/notes/7notes.pdf#page=3)
+supplies the U-statistic variance formula. The color comparison is ours.
 
 </details>
 
@@ -776,6 +1028,120 @@ gives the conditional mean rule. The slips and sign comparison are ours.
 
 </details>
 
+## W15 · Which missing hue could make the local line point the wrong way?
+
+<a id="w15"></a>
+
+> ```yaml
+> Difficulty: 🔴🔴🔴⚪⚪
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 20 minutes on this exercise.
+> ```
+
+Replace 20 minutes of W15’s local and global comparison.
+Keep both fits and the held-out intervention.
+
+[Goodfire G19](https://www.goodfire.com/research/can-saes-capture-neural-geometry)
+looks for geometry in groups of features. Four toy atoms point right,
+up, left and down. Here are their combined writes on invented data.
+
+| Hue in degrees | 0 | 90 | 180 | 270 |
+|---|---|---|---|---|
+| Write $(x,y)$ | $(1,0)$ | $(0,1)$ | $(-1,0)$ | $(0,-1)$ |
+
+The logit margin is $y$. Draw the local line through the margins at
+$-90^\circ,0^\circ,90^\circ$. Globally, let the write go around the
+circle $k=1,\ldots,5$ times. At hue $\theta$ in degrees, predict
+$(\cos(k\theta),\sin(k\theta))$.
+
+**Make a prediction first.** To test the local line’s sign, would you
+patch the group from $30^\circ$ or $60^\circ$ into the $0^\circ$ example?
+
+By hand, find the exact fits. For each donor, calculate their forecasts
+of $y$ and the Euclidean edit lengths from $(1,0)$.
+
+Return two lists in input order. Keep signed integer turns matching
+$k=1$ on every training hue, then proposed hues with both signs of $y$
+and equal edit lengths across **all** survivors. Use integer degrees.
+Include $k=1$. Treat absolute margins and length ranges up to $10^{-10}$
+as zero.
+
+```python
+import numpy as np
+
+
+def hue_probes(train, turns, proposed):
+    raise NotImplementedError
+
+
+assert hue_probes([0, 120, 240], [4, 1, 2], [60, 72, -72]) == ([4, 1], [72, -72]), (
+    "Check both coordinates on training hues. Check edit lengths alongside signs."
+)
+assert hue_probes([0, 180], [1, -1, 2], [0, 180, 90]) == ([1, -1], [90]), (
+    "A half turn has zero vertical component. Ignore roundoff."
+)
+assert hue_probes([0, 120], [1, 4, 7], [72]) == ([1, 4, 7], []), (
+    "A third fit may break the length match."
+)
+assert hue_probes([0, 180, 270], [1, 3, 5, 13], [60]) == ([1, 5, 13], [60]), (
+    "Which turn fails at 270 degrees? Check for both signs among all remaining fits."
+)
+
+print(hue_probes([0, 90, 180, 270], [1, 2, 3, 4, 5], [30, 60]))
+```
+
+**Transfer.** Would training every $30^\circ$ rule out $k=13$?
+At $15^\circ$, compare its sign and edit length with $k=1$.
+
+If you generate the donor using your favored fit, what have you actually
+tested? What would you measure instead?
+
+<details><summary>Hint</summary>
+
+How many extra full turns fit between training hues? Two points on the
+unit circle are equally far from $(1,0)$ when their horizontal coordinates agree.
+
+</details>
+
+<details><summary>Solution · Count the turns between samples</summary>
+
+```python
+import numpy as np
+
+
+def hue_probes(train, turns, proposed):
+    fits = [k for k in turns if all((k - 1) * a % 360 == 0 for a in train)]
+    probes = []
+    for angle in proposed:
+        phases = np.deg2rad((angle * np.asarray(fits)) % 360)
+        y = np.sin(phases)
+        length = np.hypot(np.cos(phases) - 1, y)
+        if y.min() < -1e-10 and y.max() > 1e-10 and np.ptp(length) <= 1e-10:
+            probes.append(angle)
+    return fits, probes
+```
+
+The line gives $\theta/90$. At each training step, $(k-1)90^\circ$
+must be a whole number of turns. Both 1 and 5 fit. These are **aliases**.
+
+At $30^\circ$ both margins are $1/2$, with lengths
+$\sqrt{2-\sqrt{3}}$ and $\sqrt{2+\sqrt{3}}$. Choose **$60^\circ$**.
+Both lengths are one. The margins are $+\sqrt{3}/2$ and $-\sqrt{3}/2$.
+
+Suppose the donor fires right at $1/2$ and down at $\sqrt{3}/2$.
+Patching it gives $-\sqrt{3}/2$, contradicting the line’s $+2/3$.
+Use the recorded donor. Generating it from either fit would dictate the answer.
+The ring in an 11.6 plot alone cannot tell you which way the margin moves.
+
+With $30^\circ$ spacing, 13 adds a full turn per step. At $15^\circ$
+the phases $15^\circ$ and $195^\circ$ give opposite signs and unequal lengths.
+
+[MIT 18.330, §6.2, Definition 15](https://math.mit.edu/icg/resources/teaching/18.330/18.330-Apr29.pdf#page=69)
+supplies the aliasing rule. The hue intervention is ours.
+
+</details>
+
 ## W16 · Can flipping a silent feature change whether the code is optimal?
 
 <a id="w16"></a>
@@ -894,6 +1260,130 @@ gives the Karush–Kuhn–Tucker optimality conditions. The atom flip is ours.
 
 </details>
 
+## W17 · Can six perfect copies tell you what silencing the bridge feature will do?
+
+<a id="w17"></a>
+
+> ```yaml
+> Difficulty: 🔴🔴🔴🔴⚪
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 20 minutes on this exercise.
+> ```
+
+Replace 20 minutes of W17’s fixed-sparsity comparison. Keep the frontier
+and paired documents. Report every setting tried.
+
+[Anthropic A20](https://transformer-circuits.pub/2024/scaling-monosemanticity/index.html)
+clamps a Golden Gate Bridge feature. In our invented records, B fires
+on both bridge descriptions and stays silent on “Golden Gate Park”
+in document 3.
+
+Both dictionaries reproduce every binary logit margin (bridge minus park).
+You’ve lost their weights. Within each dictionary the margin is the sum
+of the two active letters’ fixed, signed weights.
+
+| Document | 1 | 2 | 3 | 4 | 5 | 6 |
+|---|---|---|---|---|---|---|
+| Margin | 3 | 1 | −2 | −2 | −2 | 0 |
+| Ring | AB | BC | CD | DE | EF | FA |
+| Triangles | AB | BC | CA | DE | EF | FD |
+
+**Make a prediction first.** Which record forces the margin to fall
+when you silence only B on document 1?
+
+Draw an edge per pair. Set B’s weight to $t$ and follow the edges by hand.
+Can you fit all six sums with either sign of $t$?
+
+Given consistent integer sums on pairs of distinct letters, return
+the signed margin change from silencing an active target if every fit
+agrees. Otherwise return `None`. The graph can be disconnected.
+Weights may be fractional.
+
+```python
+from collections import defaultdict
+
+
+def pair_ablation(rows, target):
+    raise NotImplementedError
+
+
+sample = [("XY", 4), ("YZ", -1), ("ZX", 3), ("WZ", -4), ("PQ", 2)]
+assert pair_ablation(sample, "W") == 3, "Follow the path to the triangle. Check the sign."
+assert pair_ablation(sample, "Y") == 0, "A forced zero is a prediction."
+assert pair_ablation(sample, "P") is None, "A separate triangle tells you nothing about P."
+square = [("WX", 3), ("XY", 2), ("YZ", 1), ("ZW", 2)]
+assert pair_ablation(square, "X") is None, "Does coming back to X give new information?"
+
+pentagon = [(pair, 1) for pair in "AB BC CD DE EA".split()]
+assert pair_ablation(pentagon, "A") == -0.5, "What must five equal pair sums imply about A?"
+
+margins = [3, 1, -2, -2, -2, 0]
+for pairs in ("AB BC CD DE EF FA", "AB BC CA DE EF FD"):
+    print(pair_ablation(list(zip(pairs.split(), margins)), "B"))
+```
+
+**Transfer.** Choose one more observation for the ring.
+What would AC at 6 or AD at 0 tell you?
+
+<details><summary>Hint</summary>
+
+If one endpoint contributes $c+t$ and the pair sums to $m$,
+its neighbor contributes $(m-c)-t$. When can an edge pin down $t$?
+
+</details>
+
+<details><summary>Solution · Follow the alternating signs</summary>
+
+```python
+from collections import defaultdict
+
+
+def pair_ablation(rows, target):
+    neighbors = defaultdict(list)
+    for (a, b), margin in rows:
+        neighbors[a].append((b, margin))
+        neighbors[b].append((a, margin))
+
+    # Each weight has the form offset + sign * t.
+    weights = {target: (0, 1)}
+    pending = [target]
+    while pending:
+        a = pending.pop()
+        offset, sign = weights[a]
+        for b, margin in neighbors[a]:
+            if b not in weights:
+                weights[b] = (margin - offset, -sign)
+                pending.append(b)
+            else:
+                other, direction = weights[b]
+                if direction == sign:
+                    return -(margin - offset - other) / (2 * sign)
+    return None
+```
+
+In the ring, the weights in alphabetical order are
+$(3-t,t,1-t,t-3,1-t,t-3)$. Both $t=1$ and $t=-1$ work.
+In the triangles, adding AB and BC and subtracting CA gives
+$2t=3+1-(-2)=6$. Silencing B changes the margin by **−3**.
+
+An odd cycle brings you back with the opposite sign on $t$, fixing it.
+Without one in B’s component, every edge there cancels $t$. The matrix
+with a row per pair and ones under its letters has rank five for the ring,
+six for the triangles.
+
+AD always sums to zero. AC closes a triangle and $4-2t=6$ predicts a **rise of 1**.
+
+Both have two active features per document and zero binary KL.
+As in 6.2, test the prediction by silencing B on a fresh bridge description.
+A nonlinear reader could break additivity.
+
+[Binghamton Math 510, Chapter 1, additional exercise 3](https://people.math.binghamton.edu/zaslav/Oldcourses/510.S08/additional.html)
+supplies the rank theorem for the unoriented incidence matrix.
+The bridge records are ours.
+
+</details>
+
 ## W20 · Would you let three feature descriptions vote?
 
 <a id="w20"></a>
@@ -972,6 +1462,123 @@ Against A’s ten errors, voting **wins with four or loses with twelve**. One un
 Keep predictions by caption ID. Inspect one failure, revise the description and retest on fresh nouns. Activation strength still needs its own error score.
 
 [MIT 6.1200J, Lecture 20, §2, p. 2](https://ocw.mit.edu/courses/6-1200j-mathematics-for-computer-science-spring-2024/mit6_1200j_s24_lec20.pdf#page=2) gives the tests for pairwise and mutual independence. The voting problem and bounds are our example.
+
+</details>
+
+## W21 · Can the right slot win both comparisons and lose on average?
+
+<a id="w21"></a>
+
+> ```yaml
+> Difficulty: 🔴🔴🔴🔴⚪
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 20 minutes on this exercise.
+> ```
+
+Replace W21’s donor comparison discussion. Keep the matched rescue on
+the new template, self-swap, irrelevant donor and damage check.
+
+Damage *Mary met John … John handed the book to* by repeating
+Mary. At *to*, patch the outputs of
+[X27’s four S-Inhibition heads, §3.2](https://arxiv.org/abs/2211.00593).
+Measure the change in Mary minus John logits from the damaged baseline.
+
+Toy donors repeat the second name (right slot) or first (wrong slot).
+Read each column as two bits for the repeated name (1 John, 0 Paul)
+and the other name (1 Mary, 0 Kate). Wrong slot `10` gives
+*John met Kate … John handed*.
+
+| Invented shifts | 00 | 01 | 10 | 11 |
+|---|---|---|---|---|
+| Right | 2 | 0 | 2 | 3 |
+| Wrong | 1 | $u$ | $v$ | 2 |
+
+Suppose flipping one bit, including the slot, changes the shift by
+at most three logits. Two flips allow six. This cap is an assumption.
+
+**Make a prediction first.** By hand, intersect the ranges each one-flip
+neighbor allows for $u$ and $v$. Can the mean of right minus wrong
+across the four columns be negative?
+
+Given two lists of integers in table order and a nonnegative integer cap,
+return the minimum and maximum mean gap. Allow any wrong-slot entries
+to be missing (`None`). Return `None` if no completion fits.
+
+```python
+def donor_slot_bounds(right, wrong, cap):
+    raise NotImplementedError
+
+
+assert donor_slot_bounds([1, 0, -1, 0], [2, 0, 1, 0], 2) == (-.75, -.75), (
+    "A full table fixes the signed gap. Include all four columns."
+)
+assert donor_slot_bounds([0] * 4, [2, None, None, None], 2) == (-2, 0), (
+    "The opposite corner takes two changes. Keep measured entries fixed."
+)
+assert donor_slot_bounds([1, 0, 2, 1], [None, None, 1, 1], 2) == (-.75, 1), (
+    "Intersect constraints from both rows, including those from the right slot."
+)
+assert donor_slot_bounds([0, 1, 1, 2], [-1, None, None, 3], 1) is None, (
+    "Check the distance between observations even across missing entries."
+)
+
+assert donor_slot_bounds([1, 0, 2, 1], [None, -1, None, None], 1) == (1, 1), (
+    "01 and 10 differ in two bits. What can wrong 10 be given wrong 01 and right 10?"
+)
+assert donor_slot_bounds([1, 0, 2, 2], [1] * 4, 1) is None, (
+    "Check right 01 against right 11 even when the whole table is filled."
+)
+
+print(donor_slot_bounds([2, 0, 2, 3], [1, None, None, 2], 3))
+```
+
+**Control.** Which missing donor, if it gave zero, would guarantee
+a strictly positive gap?
+
+**Transfer.** Would that zero suffice on another template with identical
+shifts and a cap of four?
+
+<details><summary>Hint</summary>
+
+Number the wrong row 0–3 and the right row 4–7.
+`(i ^ j).bit_count()` counts differing bits. From a measured $y$
+at distance $d$, allow $y\pm d\cdot\text{cap}$.
+
+</details>
+
+<details><summary>Solution · Bound both missing donors at once</summary>
+
+```python
+def donor_slot_bounds(right, wrong, cap):
+    known = [(j, y) for j, y in enumerate(wrong + right) if y is not None]
+    low, high = [], []
+    for i in range(8):
+        spans = [(y, cap * (i ^ j).bit_count()) for j, y in known]
+        low.append(max(y - radius for y, radius in spans))
+        high.append(min(y + radius for y, radius in spans))
+        if low[-1] > high[-1]:
+            return None
+    return (sum(right) - sum(high[:4])) / 4, (sum(right) - sum(low[:4])) / 4
+```
+
+Neighbors $1,2,0$ put $u$ in $[-1,3]$. Neighbors $1,2,2$ put $v$
+in $[-1,4]$. The gap $(4-u-v)/4$ ranges from **−0.75 to +1.5**.
+
+Why can all upper bounds hold together? One flip changes each candidate
+bound by at most the cap. So does their minimum. It matches every
+observation because its own distance is zero and no other bound
+excludes it. Likewise for the lower bounds.
+
+Patch *John met Kate*. At $v=0$ the gap is at least $1/4$.
+At $u=0$ it can tie with $v=4$. Raising the cap to four allows
+$u=4$ even with $v=0$, so a tie returns.
+
+Changing slot also swaps name order. A win cannot isolate position
+or establish that this circuit is unique.
+
+[MIT 18.095, Sheffield, Optimal Lipschitz Extensions, slide 5](https://math.mit.edu/classes/18.095/2020IAP/sheffield-slides.pdf#page=5)
+gives the McShane–Whitney extremal extensions. The donor table and cap are ours.
 
 </details>
 
@@ -1194,6 +1801,133 @@ and derivative exercise are ours.
 
 </details>
 
+## W27 · Which zero in a two-token Jacobian would you trust?
+
+<a id="w27"></a>
+
+> ```yaml
+> Difficulty: 🔴🔴🔴🔴⚪
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 20 minutes on this exercise.
+> ```
+
+Replace W27’s two-token finite difference check with this one.
+Keep Lab 2’s block checks and your account of where one global map fails.
+
+[Anthropic’s L7 Jacobian lens](https://github.com/anthropics/jacobian-lens)
+sums responses at reachable positions before averaging over valid sources.
+Keep both positions in our invented example. At $(x,y)=(0,0)$, check
+
+$$
+f(x,y)=(2x,\ b+2y+ax+x^3),\qquad b=1,\quad a=2^{-40}.
+$$
+
+Draw its Jacobian with output positions as rows. Which zero comes
+from the causal mask? How much does including later positions add
+to the average of the diagonal?
+
+**Make a prediction first.** Can two numerical checks miss the same
+forward route? Take $h=2^{-20}$. By hand, work out what each check
+sees when you perturb $x$. In float64, changes smaller than $2^{-54}$
+in magnitude round away at 1.
+
+- Centered difference. Subtract the outputs at $-h$ from those at $+h$
+  and divide by $2h$.
+- Complex step. Add $ih$ to one input and divide the imaginary output
+  by $h$. For real polynomials the slope appears in the imaginary part.
+  What happens to the cubic when $i^2=-1$?
+
+For a function `f` returning a NumPy vector, real input vector `point`
+and positive step `h`, stack four matrices in order. Compute the centered
+difference, complex steps at $h$ and $h/2$, then a weighted average
+of the two complex estimates that cancels the $h^2$ error. Allow
+negative weights.
+
+```python
+import numpy as np
+
+
+def probe_token_slopes(f, point, h):
+    raise NotImplementedError
+
+
+weights = np.array([[2., 0.], [-3., 1.], [1., -2.]])
+np.testing.assert_array_equal(
+    probe_token_slopes(lambda v: weights @ v, [1, -2], .25),
+    np.stack([weights] * 4),
+    err_msg="Perturb one input per column. Include every output.",
+)
+np.testing.assert_array_equal(
+    probe_token_slopes(lambda v: v**3, [1.], .5)[:, 0, 0],
+    [13/4, 11/4, 47/16, 3],
+    err_msg="Check the sign of the cubic term and the denominator at half step.",
+)
+
+tiny = 2.0**-42
+test = probe_token_slopes(lambda v: 3 + tiny*v + v**3, [0.], 2.0**-22)
+np.testing.assert_allclose(
+    test[:, 0, 0] / tiny, [0, .75, .9375, 1], rtol=1e-12, atol=0.,
+    err_msg="Use only the two imaginary estimates for extrapolation. Keep tiny slopes.",
+)
+
+a, b = 2.0**-40, 1.0
+tables = probe_token_slopes(
+    lambda v: np.array([2*v[0], b + 2*v[1] + a*v[0] + v[0]**3]),
+    [0., 0.],
+    2.0**-20,
+)
+print(tables)
+```
+
+**Control.** Set $b=0$. Which estimates change? Does the derivative?
+
+**Transfer.** Set $a=0$ and restore $b=1$. Both cross derivatives
+now vanish at the origin. Which direction can a real patch of $+1/2$
+still reveal?
+
+<details><summary>Hint</summary>
+
+Use the columns of the identity matrix for the perturbations. Write the
+complex estimate as $D+c h^2$. Halving the step divides the error by four.
+
+</details>
+
+<details><summary>Solution · Halve the imaginary step</summary>
+
+```python
+import numpy as np
+
+
+def probe_token_slopes(f, point, h):
+    point = np.asarray(point, dtype=float)
+    columns = []
+    for delta in h * np.eye(len(point)):
+        real = (f(point + delta) - f(point - delta)) / (2 * h)
+        full = f(point + 1j * delta).imag / h
+        half = f(point + .5j * delta).imag / (h / 2)
+        columns.append([real, full, half, (4 * half - full) / 3])
+    return np.stack(columns, axis=-1)
+```
+
+The diagonal is $(2,2)$. Only the later input’s effect on the earlier
+output is forbidden. The forward slope $a$ lifts the average by $a/2$.
+
+The real changes $\pm(ah+h^3)=\pm2^{-59}$ disappear at 1.
+Removing the offset restores $a+h^2=2a$. The complex estimate
+$a-h^2$ gives zero **even in exact arithmetic**. Halving the step
+gives $3a/4$, so extrapolation recovers $a$ with either offset.
+
+With $a=0$, patching $x$ adds $1/8$ to output two. Patching $y$
+can never change output one. Check the dependency first. Complex
+steps need an analytic extension that preserves imaginary perturbations.
+A cast to real can silently erase the signal.
+
+[UIC MCS 471, Lecture 24, slides 19–22 and 30](https://homepages.math.uic.edu/~jan/mcs471/differentiation.pdf#page=30)
+supplies extrapolation and complex steps. The two-token example is ours.
+
+</details>
+
 ## W28 · Can two lenses fit every example and disagree on the next answer?
 
 <a id="w28"></a>
@@ -1400,6 +2134,130 @@ Record overlap depends on which pairs occur and how often.
 
 [Peyré’s Master MVA optimal transport notes, §1.1, Proposition 1.2, PDF p. 2](https://www.gpeyre.com/ot4ml/compact/CourseOT-compact.pdf#page=2)
 supply the ordered matching argument. The deletion bound and badge example are ours.
+
+</details>
+
+## W37 · Can four grader switches reverse an interaction?
+
+<a id="w37"></a>
+
+> ```yaml
+> Difficulty: 🔴🔴🔴🔴⚪
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 20 minutes on this exercise.
+> ```
+
+Replace W37’s label and explanation comparison. Keep the four cells and your null.
+[Anthropic A46, Figure 4](https://alignment.anthropic.com/2026/teaching-claude-why/)
+compares training demonstrations that differ in how they were generated.
+Can you isolate what the explanation contributes?
+
+Borrow 9.4’s transfer test. In our invented task, pick the heavier of two
+crates. A badge recommends one. Test on new parcel templates.
+
+| Switch | −1 | +1 |
+|---|---|---|
+| Supervised label $L$ | Truth | Badge |
+| Explanation prefix $E$ | Shuffled | Repeats badge |
+| Pretraining badge reliability $P$ | 50% | 90% |
+| Grader $G$ | Truth | Badge |
+
+Include both left/right orientations, swapping badges too, to balance labels.
+After supervised training, use the grader to reward answers during a
+second training stage. Match seeds, updates and test items. At test time,
+remove both the grader and the prefix.
+What percentage of answers flip when you swap the badge? Columns give $(L,E)$.
+
+| Runs | $G$ | $P$ | −− | −+ | +− | ++ |
+|---|---|---|---:|---:|---:|---:|
+| A | −1 | $-LE$ | 15 | 30 | 25 | 60 |
+| B | +1 | $LE$ | 70 | 40 | 50 | 80 |
+| C | +1 | $-LE$ | 20 | 85 | 90 | 75 |
+
+**Make a prediction first.** Start with A and B. Which other pair of switches
+has product $LE$ in every run? Would reversing all four switches help?
+C switches A’s grader. Could the badge grader alone give the opposite sign?
+
+On paper, subtract the middle two entries of each row from the sum of its ends.
+At fixed grader and pretraining, this contrast gives the extra effect of
+switching labels when the prefix repeats the badge.
+
+Given three rows, return the apparent interaction averaging A and B,
+the badge-grader interaction averaging over both pretraining levels,
+and the predicted contrast for D ($G=-1,P=LE$) **if** both graders
+have equal label-by-prefix interactions.
+
+```python
+import numpy as np
+
+
+def grader_switches(rows):
+    raise NotImplementedError
+
+
+np.testing.assert_allclose(
+    grader_switches([[6, 2, 4, 4], [1, 4, 3, 0], [3, 0, 0, 2]]),
+    [-1, -.5, -5], err_msg="Use signed differences in percentage points."
+)
+np.testing.assert_allclose(
+    grader_switches([[0, 0, 0, 8], [2, 4, 0, 2], [4, 5, 6, 7]]),
+    [4, 0, -8], err_msg="A supplies just half of the truth grader's cells."
+)
+np.testing.assert_allclose(
+    grader_switches([[2, 3, 0, 1], [4, 1, 0, 3], [3, 4, 2, 1]]),
+    [3, 2, 4], err_msg="Hold the grader fixed when averaging over pretraining."
+)
+
+np.testing.assert_allclose(
+    grader_switches([[7, 4, 3, 1], [2, 4, 1, 5], [2, 5, 2, 8.5]]),
+    [1.5, 2.75, 4.5],
+    err_msg="Keep fractional rates and average the signed contrasts without rounding.",
+)
+
+rates = [[15, 30, 25, 60], [70, 40, 50, 80], [20, 85, 90, 75]]
+print(np.array(grader_switches(rates)))
+```
+
+**Transfer.** D returns $(40,10,50,60)$. Does your prediction survive?
+Average the two grader interactions. Which sign would you report?
+
+<details><summary>Hint</summary>
+
+For the first column, compare the pretraining levels in B and C.
+Which two rows do the same job for the truth grader?
+
+</details>
+
+<details><summary>Solution · Hold one grader fixed</summary>
+
+```python
+import numpy as np
+
+
+def grader_switches(rows):
+    a, b, c = np.asarray(rows, dtype=float) @ [1, -1, -1, 1]
+    badge = (b + c) / 2
+    return (a + b) / 2, badge, 2 * badge - a
+```
+
+A and B give $20,60$, apparently **+40 points**. The interactions are
+**aliased**. Here $PG=LE$, so adding $10PG$ or $10LE$ shifts both contrasts
+by 40 points.
+Reversing all signs repeats the same eight settings.
+
+C gives $-80$. Averaging B and C yields $(45,62.5,70,77.5)$.
+The label effect falls from 25 to 15 points, an interaction of **−10**.
+Equality predicts $(20+d_D)/2=-10$, so row D should give $d_D=-40$.
+
+Row D gives $+40$. The truth grader gives $+30$, the overall average **+10**.
+The other 30 points come from the pretraining-by-grader interaction,
+$(20+60+80-40)/4$.
+This prefix tests a shortcut. Testing principle learning needs meaningful
+reasons and fresh cases where the principle and shortcut disagree.
+
+[Hsu’s Design and Analysis of Experiments, National University of Kaohsiung, chapter 8, slide 72](https://www.stat.nuk.edu.tw/hsuhl/course/103_2/DAE/Hsuhl_DAEClass_Chap8_20150525.pdf#page=72)
+supplies the partial foldover in C. The crate rates and prediction are ours.
 
 </details>
 
@@ -2413,6 +3271,117 @@ as a revision and test it on fresh drawings.
 
 [Cornell CS 5846, Minimax Regret, slides 13–17](https://www.cs.cornell.edu/courses/cs5846/2021sp/cs576wk1.pdf#page=13)
 shows how adding an option can reverse a choice. The forecasts and missing outcome are ours.
+
+</details>
+
+## W55 · Can two damage curves agree in area and disagree on the first failure?
+
+<a id="w55"></a>
+
+> ```yaml
+> Difficulty: 🔴🔴🔴⚪⚪
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 20 minutes on this exercise.
+> ```
+
+Replace W55’s pooled accuracy comparison. Keep the manifest, fresh process
+and first failure log. [Goodfire G52, “Validation”](https://www.goodfire.com/blog/you-and-your-research-agent)
+describes selective reporting by agents. Agree on a check before seeing the plot.
+
+In 10.3, steering a neuron can make replies repeat. Plot the fraction of
+distinct four-token sequences, averaged over the same prompts. Join these
+invented measurements with straight lines. Dashes mark omitted doses.
+
+| Dose | 0.4 | 0.6 | 0.8 | 1.0 | 1.2 |
+|---|---:|---:|---:|---:|---:|
+| Original | .90 | .45 | .60 | .75 | .30 |
+| Rebuilt | .90 | — | .60 | — | .30 |
+
+**Make a prediction first.** Both labs report .60 at dose 0.8. Fill in the
+gaps by hand. Will the signed area reveal either omission? Find each
+line’s first failure, the first **measured** dose scoring strictly below .50.
+
+Require matching first failures and a root mean square (RMS) gap at most .15
+in this toy review. Integrate the squared gap $f$, divide by the dose range
+and take the square root. Simpson’s rule estimates the integral on $[a,b]$
+as $(b-a)[f(a)+4f((a+b)/2)+f(b)]/6$. It’s exact for quadratics.
+Where must you split the interval?
+
+Each input holds two lists (strictly increasing doses, scores). Assume
+both dose grids have the same endpoints and nonzero width. Return RMS and both first failures in input
+order. Use `None` when no dose fails.
+
+```python
+import numpy as np
+
+
+def dose_rebuild(original, rebuilt):
+    raise NotImplementedError
+
+
+gap, a, b = dose_rebuild(([2, 4], [0, 1]), ([2, 3, 4], [1, .5, 0]))
+np.testing.assert_allclose(gap, 1 / np.sqrt(3), err_msg="Square after interpolating.")
+assert (a, b) == (2, 4), "Equality at the threshold is allowed. Use measured doses."
+gap, a, b = dose_rebuild(([0, 1, 2, 8], [.5, 1, .5, .5]), ([0, 8], [.5, .5]))
+np.testing.assert_allclose(gap, 1 / np.sqrt(48), err_msg="Weight intervals by dose width.")
+assert (a, b) == (None, None), "A line can stay at the threshold without failing."
+gap, a, b = dose_rebuild(([1, 3], [1, 0]), ([1, 2.5, 3], [1, .25, 0]))
+assert np.isclose(gap, 0) and (a, b) == (3, 2.5), "Keep the original sampling grids."
+
+gap, a, b = dose_rebuild(([0, 1, 3], [.75, .25, .25]), ([0, 2, 3], [.75, 0, .25]))
+np.testing.assert_allclose(gap, 1 / np.sqrt(72),
+                           err_msg="Keep both bends and interpolate signed gaps.")
+assert (a, b) == (1, 2), "Interpolated crossings are not measurements."
+
+source = ([.4, .6, .8, 1, 1.2], [.9, .45, .6, .75, .3])
+copy = ([.4, .8, 1.2], [.9, .6, .3])
+print(dose_rebuild(source, copy))
+```
+
+**Transfer.** Restore just one omitted point at its original value.
+Which repair passes both checks? Would you call it an exact rebuild?
+
+<details><summary>Hint</summary>
+
+Use `np.union1d` for the doses and `np.interp` for each curve.
+Between consecutive doses on this grid, what degree is the gap?
+
+</details>
+
+<details><summary>Solution · Keep every bend in either line</summary>
+
+```python
+import numpy as np
+
+
+def dose_rebuild(original, rebuilt):
+    x = np.union1d(original[0], rebuilt[0])
+    gap = np.interp(x, *original) - np.interp(x, *rebuilt)
+    mid = (gap[:-1] + gap[1:]) / 2
+    area = np.diff(x) @ (gap[:-1] ** 2 + 4 * mid**2 + gap[1:] ** 2) / 6
+    first = [
+        next((d for d, y in zip(doses, scores, strict=True) if y < .5), None)
+        for doses, scores in (original, rebuilt)
+    ]
+    return float(np.sqrt(area / (x[-1] - x[0]))), *first
+```
+
+The rebuilt line passes through .75 and .45 at the missing doses.
+Two triangles of equal area cancel. One Simpson step over the whole plot
+also sees zero squared gap at 0.4, 0.8 and 1.2.
+
+Between bends the gap is linear. Each interval of width 0.2 contributes
+$.2(0+4\times.15^2+.3^2)/6=.006$ to the integral of the squared gap.
+RMS is $\sqrt{.024/.8}\approx.173$. First failure moves from 0.6 to 1.2.
+
+Either repair halves the integral, giving RMS $\approx.1225$.
+Only restoring **0.6** recovers the first failure. Record the missing dose
+in your discrepancy note. These checks compare plotted lines. Matching
+cached scores leaves inference unverified.
+
+[Virginia Tech MATH/CS 5466, lecture 22, §3.2.2](https://personal.math.vt.edu/embree/math5466/lecture22.pdf#page=4)
+supplies Simpson’s rule and its exactness. The dose grids and tolerances are ours.
 
 </details>
 
