@@ -13,6 +13,8 @@ PRACTICUMS = {
     "goodfire_cases": ("Goodfire", "guides/goodfire_practicum.md"),
     "course_cases": ("Course method", "guides/course_cases.md"),
     "math_cases": ("Math", "guides/math_cases.md"),
+    "controls": ("Control", "guides/controls.md"),
+    "proofs": ("Proof", "guides/proofs.md"),
 }
 
 # A replacement within the assigned reading's investigation, with a runnable study in the checkout.
@@ -84,7 +86,7 @@ def opportunities(week: str):
             title, text = section
             # Standalone downloads don't carry guides/math.md. Link the edition used here.
             # The reader uses cases() directly to navigate the local guide.
-            if guide == "math_cases":
+            if guide in {"math_cases", "proofs"}:
                 text = text.replace(
                     "](math.md#",
                     "](https://github.com/shinobiultra/ARENA_3.0_Extended/blob/"

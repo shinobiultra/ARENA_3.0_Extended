@@ -291,7 +291,13 @@ def test_practicum_links_open_only_their_own_case(name, target):
     text = body(reader)
     assert title in text and "All exercises in this guide" in text
     assert all(f"## {w} · " not in text for w in WEEKS if w != target)
-    if name == "math_cases":
+    if name == "proofs":
+        _, section = research.cases(name)[target]
+        assert [e.label for e in reader.expander] == [
+            m[1] for m in research.DETAILS.finditer(section)
+        ]
+        assert len(reader.expander) >= 4
+    elif name in {"math_cases", "controls"}:
         assert len(reader.expander) == research.cases(name)[target][1].count("<details>")
         assert reader.expander[0].label == "Hint"
         assert reader.expander[1].label.startswith("Solution")

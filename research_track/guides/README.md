@@ -26,6 +26,16 @@ The phrases paraphrase the nearest descriptions. The numbers are displayed cosin
 
 </details>
 
+## Choose a control
+
+Which features deserve a fixed budget? Can you choose a probe width without peeking at
+the evaluation labels? Try [five short experiments](controls.md) in W18, W19, W22,
+W35 and W44. Each replaces one comparison and uses the same weekly write-up.
+
+For a longer problem, [prove or disprove a claim](proofs.md). Use W14 to test a perfect
+correlation, W31 to predict the effect of deleting a coordinate or W53 to measure the
+uncertainty of a two-model audit.
+
 ## Follow the comparison through training
 
 In the [badge transformer](dynamics.md), the same small model learns to complete records, imitate demonstrations and then optimize a feedback signal. Both policies start at the same supervised checkpoint and their graders disagree on about one in ten training questions. Work out how a badge swap could change the chosen side while leaving the reported reason intact. The experiment compares both graders, tests whether the model can name the badge when instructed to copy it and checks what happens when each internal attention-head message is swapped.
