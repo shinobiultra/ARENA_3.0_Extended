@@ -1003,7 +1003,10 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_BOX1</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">1.42M parameters, 8000 steps
+mean loss over the first 50 steps 0.774, over the last 500 0.0038
+loss on 1,000 fresh scenes with the right words: 0.0039
+loss on 1,000 fresh scenes with no words: 0.0043</pre>
 
 </details>
 
@@ -1219,7 +1222,11 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_BOX2</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">
+DDPM, 1000 steps  a solid patch in the prompted colour: 24 of 24   in the next colour of the list:  0 of 24
+DDIM, 50 steps    a solid patch in the prompted colour: 24 of 24   in the next colour of the list:  0 of 24
+DDIM, 10 steps    a solid patch in the prompted colour: 24 of 24   in the next colour of the list:  0 of 24
+random static     a solid patch in the prompted colour:  0 of 24   in the next colour of the list:  0 of 24</pre>
 
 </details>
 
@@ -1682,7 +1689,12 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_BOX3</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">                     coloured object  grey object  object of the next scene
+true word                      0.693        0.000                     0.153
+false word                     0.599        0.019                     0.148
+no word, no network            0.817        0.000                     0.127
+highest share, on average: true word 0.30, false word 0.24
+the true word's is above the false word's in 79% of the scenes (guessing would give 50%)</pre>
 
 </details>
 
@@ -1917,7 +1929,9 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_BOX4</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">{'drawn': 108, 'missing': 38, 'unclear': 14} of 160 colour words
+colours that the prompt does not name: 0 of 160 are "drawn"
+ColourWord('yellow' in 'a red ball next to a yellow cube', seed 0: missing)</pre>
 
 </details>
 
@@ -1943,6 +1957,9 @@ More than half of the missing words are "blue", so keep in mind that we learn mo
 
 The maps come in two kinds. Some clearly lie on something in the other word's colour: "yellow" lies on three red balls, "red" on a green block, "blue" on a yellow ball. Others are close to noise, with the faint outline of an object at best.
 Hardly any of them marks an empty place where the missing object could have stood.
+
+Did you also see that the pictures repeat? From the same starting noise, different prompts often give nearly the same layout, for example a single object cut off at the left edge.
+So these aren't 38 independent cases. From here on, we print the main differences for each seed as well.
 
 </details>
 '''
@@ -2125,7 +2142,12 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_BOX5</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">         words  own map  other pictures  no word  highest share
+status                                                         
+drawn      108    0.815           0.186    0.676          0.012
+missing     34    0.471           0.142    0.941          0.007
+drawn    own map - other pictures = +0.63, 95% interval +0.53 to +0.72; by seed [0.71, 0.55, 0.71, 0.56]
+missing  own map - other pictures = +0.33, 95% interval +0.10 to +0.51; by seed [0.44, 0.37, 0.47, 0.15]</pre>
 
 </details>
 
@@ -2539,7 +2561,17 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_BOX6</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">                        words    own  rival  other pictures  colour mask  average change
+group
+drawn, rival drawn         62  0.432  0.206           0.043        0.516           0.119
+drawn, rival not drawn     46  0.414  0.318           0.059        0.431           0.130
+missing, rival drawn       34  0.154  0.208           0.021        0.006           0.051
+drawn, rival drawn       own - rival = +0.23, 95% interval +0.16 to +0.29; own map ahead in 81%
+                         by seed [0.12, 0.29, 0.15, 0.29]
+drawn, rival not drawn   own - rival = +0.10, 95% interval +0.01 to +0.18; own map ahead in 59%
+                         by seed [0.05, 0.02, 0.14, 0.15]
+missing, rival drawn     own - rival = -0.05, 95% interval -0.12 to +0.01; own map ahead in 35%
+                         by seed [-0.06, -0.01, -0.11, -0.05]</pre>
 
 </details>
 '''
@@ -2566,7 +2598,7 @@ r'''
 The difference is +0.23, its interval (+0.16 to +0.29) excludes zero, and it's positive for each of the four seeds. Maps from other pictures are close to zero.
 Where the rival wasn't drawn, the difference is smaller (+0.10). So the result doesn't come from weak opponents.
 
-**For a missing word, we found no sign that it does.** The word's own map does no better than the rival's (-0.06), and the interval ends at zero, so if the word's own map has an advantage, it's a tiny one.
+**For a missing word, we found no sign that it does.** The word's own map does no better than the rival's (-0.05), and the interval ends just above zero (+0.01), so if the word's own map has an advantage, it's a tiny one.
 Both maps still beat the maps from other pictures. That is reading 2: these maps know the *picture*, but not the *word*.
 Deleting a missing word also changes the picture less than half as much as deleting a drawn one.
 
@@ -2632,7 +2664,10 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_BOX9</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">colour mask alone                agreement 0.480, gain +0.000, 95% interval +0.000 to +0.000
+mask + own map                   agreement 0.502, gain +0.022, 95% interval +0.012 to +0.032
+mask + rival's map               agreement 0.502, gain +0.022, 95% interval +0.011 to +0.032
+mask + map from another picture  agreement 0.481, gain +0.001, 95% interval -0.001 to +0.002</pre>
 
 </details>
 
@@ -2808,7 +2843,12 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_BOX7</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">How many of the colours are still drawn?
+                                red  yellow  green  blue  all
+word deleted                      0       1      0     0    1
+looks at the word blocked        17       9     10     3   39
+looks at the first 'a' blocked   18      14     15     4   51
+(words)                          20      14     16     4   54</pre>
 
 </details>
 '''
@@ -2831,9 +2871,9 @@ r'''
 <details>
 <summary>Answer</summary>
 
-Deleting the word removes 53 of the 54 colours. Blocking every look at it removes 14.
-The control removes 3, so blocking the word does have an effect, but in **40 of 54 pictures the colour is still there, although no cell has ever looked at its word**.
-It's true for each of the four colours.
+Deleting the word removes 53 of the 54 colours. Blocking every look at it removes 15.
+The control removes 3, so blocking the word does have an effect, but in **39 of 54 pictures the colour is still there, although no cell has ever looked at its word**.
+For each of the four colours, more than half survive.
 
 So the map of "red" can't be the whole story of how "red" gets into the picture. In both experiments no cell sees the word's own token. They differ in the vectors of the *other* tokens:
 after the deletion the encoder has never read "red", and under the block it has.
@@ -3103,7 +3143,17 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_BOX8</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">mixture 1: only the others' colour 50, only the own token's colour 7, both 4, neither 47
+    control: the prompt's other colour word keeps its colour in 51 of 62
+mixture 2: only the others' colour 60, only the own token's colour 9, both 6, neither 33
+    control: the prompt's other colour word keeps its colour in 52 of 62
+the first colour is drawn in 61% if the others bring it, and in 10% if its own token does
+difference +0.51, 95% interval +0.42 to +0.60; by seed [0.45, 0.78, 0.43, 0.31]
+    by colour {'blue': 0.42, 'green': 0.37, 'red': 0.69, 'yellow': 0.47}
+without any swap: the second prompt gives the first colour in 0% and the second in 71%; the first prompt gives the second colour in 0%
+pixel by pixel, mixture 1 is closer to the picture of the second prompt than to that of the first in 94 of 108
+where the others win, the losing token's map points at the winner's colour in 50% of 50 pictures
+    maps from other pictures: 12%; gap +0.38, 95% interval +0.24 to +0.53</pre>
 
 </details>
 
@@ -3200,8 +3250,8 @@ Five things one might say about the heat map of "red", and what you found when y
 |---|---|---|
 | "Here is where cells looked at the word." | None needed: this is how the map is computed. | True, and it's all that the map shows by itself. |
 | "Here is something red." | Words without anything in their colour should point nowhere in particular. | False. 16 of 34 missing words point at the other word's colour. A map that can't read does so for 32 of them. |
-| "Here is where the word acts." | Its map should predict the effect of deleting it better than another word's map. | True on average for drawn words (+0.23 where the rival was drawn, too), no sign of it for missing words (-0.06). |
-| "This is how the word gets into the picture." | Blocking the looks should do the same as deleting the word. | False. 40 of 54 colours survive the block, and 1 of 54 the deletion. |
+| "Here is where the word acts." | Its map should predict the effect of deleting it better than another word's map. | True on average for drawn words (+0.23 where the rival was drawn, too), no sign of it for missing words (-0.05). |
+| "This is how the word gets into the picture." | Blocking the looks should do the same as deleting the word. | False. 39 of 54 colours survive the block, and 1 of 54 the deletion. |
 | "The picture gets the colour from the token that names it." | If this token and all the others contradict each other, the token should win. | Rarely. Its colour alone is drawn in 7 of 108 pictures, and the others' colour alone in 50. |
 
 **A plain colour mask beats the attention map.** Looking for red pixels predicts where deleting "red" changes the picture better (0.52) than the heat map of "red" does (0.43), and it needs no access to the model.
@@ -3263,7 +3313,7 @@ There are 16 points in total. The score is for you: it isn't saved or sent anywh
 r'''
 ## Q1. Block the toy's colour word &nbsp;·&nbsp; Easy &nbsp;·&nbsp; 3 points
 
-**From the lesson.** With 10 DDIM steps, your toy drew the prompted colour in all 24 pictures. In Stable Diffusion, 40 of 54 colours survived when no cell could look at their word.
+**From the lesson.** With 10 DDIM steps, your toy drew the prompted colour in all 24 pictures. In Stable Diffusion, 39 of 54 colours survived when no cell could look at their word.
 
 **This question changes.** Now nobody can look at the colour word in the *toy*. Its text encoder is a lookup table: each word is replaced by its own learned vector. As before, only the half of the batch that sees the prompt is blocked.
 
@@ -3313,7 +3363,7 @@ With the coloured object in the picture, the colour word's map was brightest in 
 r'''
 ## Q3. Before the word, or behind it? &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
 
-**From the lesson.** With only the looks at the colour word blocked, 40 of the 54 drawn colours of the seeds 0 and 1 survived.
+**From the lesson.** With only the looks at the colour word blocked, 39 of the 54 drawn colours of the seeds 0 and 1 survived.
 
 **This question changes.** Which other tokens are blocked along with the word, now for the 108 drawn words of all four seeds.
 B and C block the same number of tokens: one more for the first colour word of a prompt (position 2), and six more for the second one (position 7).
@@ -3508,7 +3558,7 @@ The tokens *behind* the word have heard of it, and they are the second route. Bo
 The first colour word loses only one token behind it, "ball" or "cube", and the difference is -0.17. The second one loses six, and there it's -0.50.
 That still leaves the end token and the padding, which have heard of the colour too. So more than half of the colours survive even under C, and answer a goes too far.
 
-Did you notice that B (0.85) is higher than blocking the word alone (0.73)? Without the tokens in front, the cells give more of their attention to those that have heard of the colour. That may be the reason, but we haven't tested it.
+Did you notice that B (0.85) is higher than blocking the word alone (0.72)? Without the tokens in front, the cells give more of their attention to those that have heard of the colour. That may be the reason, but we haven't tested it.
 
 If you chose c, you relied on the word's own token as the only route, or expected a token's place in the prompt not to matter. If you chose d, you had the reading direction the wrong way round.
 
