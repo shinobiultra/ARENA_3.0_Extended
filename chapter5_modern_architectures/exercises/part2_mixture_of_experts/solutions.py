@@ -12,6 +12,7 @@ import sys
 import time
 from collections import defaultdict
 from collections.abc import Iterable, Sequence
+from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
 
@@ -479,10 +480,6 @@ class MoETransformerBlock(nn.Module):
         )
         return hidden + moe_output.output, moe_output
 
-if MAIN:
-    tests.test_moe_transformer_block_shapes(MoETransformerBlock)
-
-# %%
 
 class SparseMoETransformer(nn.Module):
     """A decoder-only transformer whose FFNs are sparse MoE layers."""
@@ -518,6 +515,7 @@ class SparseMoETransformer(nn.Module):
         return ModelOutput(self.lm_head(self.final_norm(hidden)), tuple(moe_outputs))
 
 if MAIN:
+    tests.test_moe_transformer_block_shapes(MoETransformerBlock)
     tests.test_causal_attention_has_no_future_leakage(CausalSelfAttention)
     tests.test_complete_model_uses_positions_and_passes_every_argument(SparseMoETransformer)
     tests.test_finite_capacity_decoder_has_prefix_and_batch_invariance(SparseMoETransformer)
@@ -597,6 +595,42 @@ if MAIN:
     tests.test_next_token_objective_grades_only_operations(next_token_loss)
 if MAIN:
     tests.test_chance_baselines_match_evaluator_support()
+
+# %%
+
+if MAIN:
+    t.manual_seed(0)
+    first_model = SparseMoETransformer(MoEConfig()).to(device)
+    first_config = TrainingConfig(steps=180, seed=0)
+    first_streams = build_disjoint_mixed_streams(first_config, seed=0, device=device, make_sequences=make_regime_sequences)
+    optimizer = t.optim.AdamW(first_model.parameters(), lr=first_config.learning_rate)
+
+    def operation_mask(inputs: t.Tensor) -> t.Tensor:
+        return inputs.ge(REGIME_TOKEN_OFFSET) & inputs.lt(DATA_TOKEN_OFFSET)
+
+    def show_answers(title: str) -> None:
+        new_streams = first_streams.dev_sequences
+        inputs = new_streams[:, :-1]
+        with t.inference_mode():
+            logits = first_model(inputs, moe_token_mask=operation_mask(inputs)).logits
+        answers = (logits[0].argmax(dim=-1) - DATA_TOKEN_OFFSET)[operation_mask(inputs)[0]].tolist()
+        shown = "".join(f"{answer if answer >= 0 else 'op':>6}" for answer in answers)  # "op": an operation token, not a value
+        print(f"{title:>16}{shown}   {next_token_accuracy(logits, new_streams):.1%} right on all new streams")
+
+    example_stream = first_streams.dev_sequences[0].tolist()
+    print(f"one new stream, start value {example_stream[1] - DATA_TOKEN_OFFSET}")
+    print(f"{'operation':>16}" + "".join(f"{REGIME_NAMES[token - REGIME_TOKEN_OFFSET][:4]:>6}" for token in example_stream[2::2]))
+    print(f"{'right answer':>16}" + "".join(f"{token - DATA_TOKEN_OFFSET:>6}" for token in example_stream[3::2]))
+    show_answers("before training")
+    for sequences in first_streams.train_batches:
+        inputs = sequences[:, :-1]
+        output = first_model(inputs, moe_token_mask=operation_mask(inputs))
+        loss = next_token_loss(output.logits, sequences) + 0.2 * output.moe_outputs[0].load_balancing_loss
+        optimizer.zero_grad()
+        loss.backward()
+        t.nn.utils.clip_grad_norm_(first_model.parameters(), 1.0)
+        optimizer.step()
+    show_answers("after training")
 
 # %%
 
@@ -791,6 +825,7 @@ def run_factorial_experiment(seeds: Sequence[int] = (7, 19, 31), steps: int = 18
             if seed == seeds[0] and name == "aux+z":
                 example = {
                     "dev_routing": routing_by_regime(model, streams.dev_sequences),
+                    "intact_loss": ablation.intact_loss,
                     "loss_change": ablation.loss_change,
                 }
         train_dense_model(
@@ -823,7 +858,9 @@ if MAIN:
         print(f"{name:>10s}" + "".join(cells))
     print("aux+z, seed 7, dev routing by operation (rows copy/successor/predecessor, columns experts):\n", factorial["example"]["dev_routing"])
     print("aux+z, seed 7, loss change on final data when each expert (column) is removed:\n", factorial["example"]["loss_change"])
-    print(f"removing expert 0 from that model raises the copy loss by {float(factorial['example']['loss_change'][0, 0]):+.4f} nats")
+    copy_loss, copy_change = (float(factorial["example"][key][index]) for key, index in (("intact_loss", 0), ("loss_change", (0, 0))))
+    print(f"removing expert 0 from that model raises the copy loss by {copy_change:+.4f} nats: the right answer keeps {math.exp(-copy_change):.1%} "
+          f"of its probability,\n  {math.exp(-copy_loss):.3f} with all experts and {math.exp(-copy_loss - copy_change):.3f} without expert 0 (geometric mean over the copy tokens)")
     for seed, shares in factorial["favourite_shares"]:
         print(f"aux+z, seed {seed}: share of copy/successor/predecessor tokens at that operation's favourite expert {[round(v, 2) for v in shares]}")
     conditions_figure = plot_four_conditions(
@@ -1302,11 +1339,8 @@ if MAIN:
 
 # %%
 
-from contextlib import contextmanager
-
-
 @contextmanager
-def ablate_experts(model, layer: int, experts):
+def ablate_experts(model, layer: int, experts: int | Iterable[int]):
     """Inside the block, the router of `layer` can't choose `experts`: their logits are -inf before top-k."""
     experts = [experts] if isinstance(experts, int) else list(experts)
     router = moe_block(model, layer).router
@@ -1415,7 +1449,7 @@ def interval_letter(value: float, edges: Sequence[float]) -> str:
     return "abcde"[sum(value >= edge for edge in edges)]
 
 
-QUIZ_EDGES = {"Q1": (1.0, 1.4, 2.0, 2.8), "Q2": (0.6, 0.7, 0.8, 0.95), "Q4": (0.05, 0.3, 0.6, 1.2), "Q5": (0.3, 0.5, 0.65, 0.85)}
+QUIZ_EDGES = {"Q1": (1.0, 1.4, 2.0, 2.8), "Q2": (0.6, 0.7, 0.8, 0.95), "Q4": (0.05, 0.22, 0.6, 1.2), "Q5": (0.3, 0.5, 0.7, 0.85)}
 QUIZ_LAYER = 20
 
 
@@ -1439,6 +1473,7 @@ def toy_quiz_runs(seeds: Sequence[int]) -> dict[str, list[float]]:
         _, *before = no_expert_accuracy_by_operation(model, streams)
         train_stage(model, streams, seed, start_step=180, capacity_factor=math.inf, offline_experts=(0,), probe_every=180)
         copied, *others = no_expert_accuracy_by_operation(model, streams)
+        runs["Q2: successor and predecessor tokens sent to expert 0"].append(float(routing_by_regime(model, streams.final_test_sequences)[1:, 0].mean()))
         runs["Q2"].append(mean(others))
         runs["Q2: the same at step 180"].append(mean(before))
         runs["Q2: copy tokens"].append(copied)

@@ -40,6 +40,12 @@ def test_topk_router_ties_are_portable_and_switch_top1_has_task_gradient(
     assert route.topk_indices.tolist() == [[0, 1], [1, 2]], (
         "Equal affinities must use lower expert index as the explicit portable tie-break."
     )
+    # Wide ties: `torch.topk` promises no order among equal values, and here it doesn't start from the lowest index.
+    wide = topk_router(t.tensor([[2.0] * 8, [1.0] + [5.0] * 6 + [0.0]]), 3)
+    four = topk_router(t.zeros(1, 4), 2)
+    assert wide.topk_indices.tolist() == [[0, 1, 2], [1, 2, 3]] and four.topk_indices.tolist() == [[0, 1]], (
+        "If logits are equal, the lower expert index wins, also when many experts tie. torch.topk doesn't promise that."
+    )
 
     logits = t.tensor([[0.3, -0.2, 0.1]], requires_grad=True)
     top1 = topk_router(logits, 1)
@@ -145,6 +151,9 @@ def test_capacity_is_prefix_and_batch_invariant(
         "Each row's quota comes from its own active tokens: ceil(6 / 3) = 2 and ceil(3 / 3) = 1, not the largest for all."
     )
     assert uneven.capacity == 2, "capacity is the largest quota over the rows."
+    assert uneven.dropped_count == 6 and uneven.dropped_fraction == pytest.approx(6 / 9), (
+        "9 tokens asked for a slot and 6 were dropped: dropped_fraction is 6 / 9. Padding asks for nothing, so don't count it."
+    )
     print("All tests in `test_capacity_is_prefix_and_batch_invariant` passed!")
 
 
@@ -246,6 +255,11 @@ def test_router_losses_have_semantic_controls(
     uneven = load_balancing_loss(t.tensor([[0.5, 0.3, 0.2], [0.1, 0.6, 0.3]]), t.tensor([[0], [1]]))
     assert float(uneven) == pytest.approx(1.125, abs=1e-6), (
         "The aux loss multiplies the mean probability by the fraction of hard choices: use both factors."
+    )
+    # Top-2: load is the share of all four choices, [0.5, 0.25, 0.25], so the loss is 3 * (0.5 * 0.5 + 0.3 * 0.25 + 0.2 * 0.25).
+    top2 = load_balancing_loss(t.tensor([[0.6, 0.3, 0.1], [0.4, 0.3, 0.3]]), t.tensor([[0, 1], [0, 2]]))
+    assert float(top2) == pytest.approx(1.125, abs=1e-6), (
+        "With top-2 every token makes two choices, and load is an expert's share of all of them: the loads add up to 1, not to 2."
     )
     # Padding rows must not count: the masked loss equals the loss on the kept rows alone.
     logits, choices = t.tensor([[2.0, 0.0, 1.0], [9.0, 0.0, 0.0], [0.0, 1.0, 3.0]]), t.tensor([[0], [0], [2]])
@@ -1044,6 +1058,17 @@ def test_plant_operation_router_sends_each_operation_to_its_own_expert(
     )
     margin = route.probabilities.detach()[mask].topk(2, dim=-1).values
     assert float((margin[:, 0] - margin[:, 1]).min()) > 0.9, "The planted router should be decisive, not a near-tie."
+    router, embedding = model.blocks[0].moe.router, model.token_embedding.weight
+    wanted_rows, wanted_tokens = t.zeros_like(router.weight), t.zeros(3, embedding.shape[1])
+    for k, dim in enumerate(solutions.PLANTED_OPERATION_DIMS):
+        wanted_rows[k, dim], wanted_tokens[k, dim] = 10.0, 5.0
+    first = solutions.REGIME_TOKEN_OFFSET
+    assert t.equal(router.weight, wanted_rows) and not router.bias.any(), (
+        "Router row k is 10.0 on PLANTED_OPERATION_DIMS[k] and zero everywhere else, and every bias is zero."
+    )
+    assert t.equal(embedding[first : first + 3], wanted_tokens), (
+        "The embedding of operation token k is 5.0 on PLANTED_OPERATION_DIMS[k] and zero everywhere else."
+    )
     print("All tests in `test_plant_operation_router_sends_each_operation_to_its_own_expert` passed!")
 
 
@@ -1150,6 +1175,13 @@ def test_ablate_experts(ablate_experts, router_choices) -> None:
     assert t.equal(gates["index"].sort(-1).values, surviving.topk(gates["index"].shape[-1], dim=-1).indices.sort(-1).values), (
         "each token should use the highest-scoring experts among those that are left"
     )
+    # The next cell passes a single expert number.
+    try:
+        with ablate_experts(model, 0, removed[0]), t.inference_mode():
+            single = model(tokens).logits
+    except TypeError as error:
+        raise AssertionError("`experts` can also be one expert number: ablate_experts(model, layer, 3).") from error
+    t.testing.assert_close(single, ablated, msg="One expert number and a list with that number must do the same.")
     # Q3 removes eight experts at once: every one of them has to go.
     several = router_choices(model, tokens, 0).flatten().bincount(minlength=8).topk(4).indices.tolist()
     with ablate_experts(model, 0, several), t.inference_mode():
@@ -1212,14 +1244,15 @@ def test_capacity_switch_branches_share_one_first_stage(run_capacity_switch: Cal
     first = solutions.train_stage(*longer, 7, capacity_factor=math.inf, steps=6, probe_every=3)
     control = solutions.train_stage(*longer, 7, capacity_factor=math.inf, steps=6, probe_every=3, start_step=6)
     assert runs["control"] == first + control, "The first stage trains the planted, open-road model at unlimited capacity."
-    # Every second stage has to get its own arguments: compare with the same stage run by hand.
+    # Every second stage has to get its own arguments: compare with the same stage run by hand, at another seed.
     masked = {"capacity_factor": 0.5, "loss_fn": solutions.served_token_loss}
-    runs = run_capacity_switch(7, {"tight": {"capacity_factor": 0.5}, "masked": masked}, steps=16, probe_every=16)
-    model, streams = solutions.build_road_model(7, routing="planted", road="open", capacity_factor=math.inf, steps=16)
-    solutions.train_stage(model, streams, 7, capacity_factor=math.inf, steps=16, probe_every=16)
+    runs = run_capacity_switch(19, {"tight": {"capacity_factor": 0.5}, "masked": masked}, steps=16, probe_every=16)
+    model, streams = solutions.build_road_model(19, routing="planted", road="open", capacity_factor=math.inf, steps=16)
+    first = solutions.train_stage(model, streams, 19, capacity_factor=math.inf, steps=16, probe_every=16)
+    assert runs["tight"][:2] == first, "Build the model and its data from the `seed` you were given."
     for name, stage in (("tight", {"capacity_factor": 0.5}), ("masked", masked)):
         branch = copy.deepcopy(model)
-        expected = solutions.train_stage(branch, streams, 7, start_step=16, steps=16, probe_every=16, **stage)
+        expected = solutions.train_stage(branch, streams, 19, start_step=16, steps=16, probe_every=16, **stage)
         assert runs[name][-1:] == expected, (
             f"The second stage has to train with the arguments it was given ({', '.join(stage)}): pass all of them to train_stage."
         )
@@ -1239,8 +1272,11 @@ def test_served_token_loss_skips_dropped_tokens(served_token_loss: Callable | No
     ))
     kept = operations.clone()
     kept[:, 2::4] = False  # every other operation token was dropped
+    kept[0, 4:] = False  # and all but one in the first row, so the rows keep different numbers of tokens
     loss = served_token_loss(logits, sequences, kept)
-    t.testing.assert_close(loss, F.cross_entropy(logits[kept], sequences[:, 1:][kept]), msg="Average over the kept tokens only.")
+    t.testing.assert_close(loss, F.cross_entropy(logits[kept], sequences[:, 1:][kept]), msg=(
+        "Take one average over all the kept tokens together: no dropped tokens, and no average per row first."
+    ))
     loss.backward()
     assert bool(logits.grad[~kept].eq(0).all()), "A dropped token must not push on the model at all."
     print("All tests in `test_served_token_loss_skips_dropped_tokens` passed!")
