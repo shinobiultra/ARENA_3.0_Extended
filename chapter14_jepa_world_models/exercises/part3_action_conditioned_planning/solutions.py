@@ -412,11 +412,6 @@ def select_elites(actions: Tensor, cost: Tensor, k: int) -> Tensor:
     return t.gather(actions, 1, idx[:, :, None, None].expand(-1, -1, *actions.shape[2:]))
 
 
-if MAIN:
-    tests.test_select_elites(select_elites)
-
-# %%
-
 def cem_plan(model: nn.Module, z0: Tensor, z_goal: Tensor, horizon: int, iterations: int, n_samples: int, n_elites: int, generator: t.Generator) -> Tensor:
     """The cross-entropy method: the mean action sequence [B, horizon, 2] after `iterations` rounds of sample, score, keep the best."""
     B = z0.shape[0]
@@ -433,6 +428,7 @@ def cem_plan(model: nn.Module, z0: Tensor, z_goal: Tensor, horizon: int, iterati
 
 
 if MAIN:
+    tests.test_select_elites(select_elites)
     tests.test_cem_plan(cem_plan)
 
 # %%

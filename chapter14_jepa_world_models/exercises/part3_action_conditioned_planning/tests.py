@@ -248,7 +248,16 @@ def test_imagine(imagine: Callable) -> None:
     assert not t.allclose(got, imagine(bend, z0, actions.flip(2)), atol=1e-3), "(sanity check of the test itself: the order of the actions matters for this model)"
     # The starting latent is shared across the N candidates of one problem, not across problems.
     assert not t.allclose(out[0], out[1]), "different problems start from different latents"
-    # The model sees the unclipped action: planning clips them itself.
+    # All candidates go through the model together: H calls, not N * H.
+    calls = []
+
+    class Counting(nn.Module):
+        def forward(self, z: Tensor, a: Tensor) -> Tensor:
+            calls.append(len(z))
+            return model(z, a)
+
+    imagine(Counting(), z0, actions)
+    assert len(calls) == 3, f"imagine all candidates of all problems as one batch, so that {actions.shape[2]} steps take {actions.shape[2]} model calls, got {len(calls)} (planning makes thousands of these)"
     _ok("test_imagine")
 
 

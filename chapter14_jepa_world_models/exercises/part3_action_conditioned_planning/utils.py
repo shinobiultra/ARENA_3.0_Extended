@@ -163,7 +163,9 @@ def plot_cost_landscapes(landscapes: dict[str, np.ndarray], shifts: np.ndarray, 
             favourite, right = actions[grid.argmin(0)], shifts / MAX_STEP
             ax.plot(shifts, right, "w--", lw=1.5)
             ax.plot(shifts, favourite, "o", color="#ff5a5a", ms=5, mec="white", mew=0.4, clip_on=False)
-            ax.text(0.5, 0.95, f"misses the right action by {np.abs(favourite - right).mean():.2f}", color="white", fontsize=10.5, ha="center", va="top", transform=ax.transAxes, bbox=dict(boxstyle="round,pad=0.3", fc="black", ec="none", alpha=0.55))
+            box = dict(boxstyle="round,pad=0.3", fc="black", ec="none", alpha=0.55)
+            label = f"misses the right action by {np.abs(favourite - right).mean():.2f}"
+            ax.text(0.5, 0.95, label, color="white", fontsize=10.5, ha="center", va="top", transform=ax.transAxes, bbox=box)
         ax.set_title(name, fontsize=11)
         ax.set_xlabel("goal arm is turned from the start by (rad, joint 1)")
     np.atleast_1d(axes)[0].set_ylabel("candidate action on joint 1")
