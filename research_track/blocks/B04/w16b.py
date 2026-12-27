@@ -37,8 +37,9 @@ def natural_noise(elsewhere: Tensor, weights: Tensor, count: int) -> tuple[Tenso
     each state in `elsewhere` differs from their average, and add these differences up with random
     `weights`. The second is the same noise without its part along the `count` widest directions,
     the ones along which the states in `elsewhere` differ most. The third is the control: it should
-    show whether it matters that those directions are the widest. `elsewhere` is `[state, 768]` and
-    holds GPT-2's states on other texts. `weights` is `[text, word, state]`.
+    show whether it matters that those directions are the widest. So it loses `count` directions,
+    too, but they depend neither on the states nor on single coordinates. `weights` is
+    `[text, word, state]`, and `elsewhere` is `[state, 768]`, GPT-2's states on other texts.
     """
     differences = elsewhere - elsewhere.mean(0)
     noise = weights @ differences
@@ -348,18 +349,26 @@ def check_with(function: Noise, seed: int, states: int, width: int, count: int) 
     assert not same(no_random, no_widest), (
         "The control should lose random directions, not the widest ones again."
     )
-    assert not any(
-        same(no_random, without(fixed))
-        for fixed in (torch.eye(width, dtype=torch.double)[:count], ordered[-count:])
-    ), (
-        "The control should lose random directions: neither fixed coordinates nor the narrowest ones."
-    )
     lost = (noise - no_random).flatten(0, 1)
     strength, directions = torch.linalg.svd(lost, full_matrices=False)[1:]
     number = int((strength > 1e-3 * strength[0]).sum())
     assert number == count, (
         f"The control should lose as many directions as the second noise, {count} here. Yours lost "
         f"{number}."
+    )
+
+    def chosen_from(basis: Tensor) -> bool:  # is each lost direction one of the rows of `basis`?
+        held = (basis @ directions[:count].T).square().sum(1)  # 1 for a lost row, 0 for the others
+        return bool(((held < 0.01) | (held > 0.99)).all())
+
+    assert not chosen_from(ordered), (
+        "All directions of your control are rows of `Vh`. That list depends on the states: a few of "
+        "its rows hold much of the noise, and most hold almost none. So even rows that you pick at "
+        "random are wide or narrow ones. Your directions should be able to point anywhere in between."
+    )
+    assert not chosen_from(torch.eye(width, dtype=torch.double)), (
+        "Your control only loses single coordinates, and some of GPT-2's coordinates are special. "
+        "Its directions should be able to point anywhere, so they mix all 768."
     )
     assert same(no_random, without(directions[:count])), (
         "Something is still left along your random directions. They need length 1, and they have to "

@@ -321,7 +321,7 @@ def test_the_closing_table_quotes_all_five_weeks():
     jobs = {name: row["job"] for name, row in core.saved("W17")["copies"].items()}
     right = {name: job["right"] / job["of"] for name, job in jobs.items()}
     ours = core.saved("W18")["runs"]["our run"]
-    partners = core.saved("W18")["matched by activity"]["alike"]["0.8"]
+    looser, partners = core.saved("W18")["matched by activity"]["alike"].values()
     chosen, words = core.saved("W19b"), core.saved("W20")
     alike, _, _, other, _, _ = (
         w20.percent(row["mean"]) for row in chosen["features"]["scores"].values()
@@ -344,6 +344,9 @@ def test_the_closing_table_quotes_all_five_weeks():
         f"{w20.percent(right['6144'])} against {w20.percent(right["only coordinate 447 moved"])} right words",
         "it's {} and {}".format(
             *(w20.percent(partners[name]) for name in ("share of features", "share of firings"))
+        ),
+        "and with a looser cutoff {} and {}".format(
+            *(w20.percent(looser[name]) for name in ("share of features", "share of firings"))
         ),
         f"just as short gets {w20.percent(right["random, same length as copy"])}",
     ]

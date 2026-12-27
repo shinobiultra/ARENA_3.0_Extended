@@ -304,7 +304,12 @@ def test_the_mistake_does_what_the_guide_says(model):
     copies, text = result["copies"], guide()
     shares = {name: percent(row["lists"]["explained"]) for name, row in copies.items()}
     assert f"it now explains {shares[w17.AVERAGE]}" in text
-    assert f"from {shares['768']} to {shares['24576']}" in text
+    right = core.saved("W17")["copies"]
+    before = [percent(right[name]["lists"]["explained"]) for name in ("768", "24576")]
+    assert (
+        f"score {shares['768']} to {shares['24576']} ({before[0]} to {before[1]} with the right "
+        "formula, on all 32 lists)"
+    ) in text
     assert shares["6144"] == shares[w17.MOVED]
     assert f"still tie, now at {shares[w17.MOVED]}" in text
     assert w17.draw(core.readable(result)).axes

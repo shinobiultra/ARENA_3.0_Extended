@@ -305,7 +305,8 @@ def test_guide_quotes_the_saved_result():
         f"compare {missing} with {w18b.of_a_hundred(twins['kinds'])[-1]}, not with 0",
         f"{bars[0]} of the features without a twin are missing. Ask for 0.7, and it's {bars[1]}",
         f"With a twin, it's {bars[2]} and {bars[3]}",
-        f"only {w18b.of_a_hundred(seen['kinds'])[-1]} of 100 seem to be missing",
+        f"only {w18b.of_a_hundred(seen['kinds'])[-1]} of 100 would seem to be missing",
+        "the score drops from {:.2f} to {:.2f}".format(*result["on model"]["scores"]),
     ]
     assert not [quote for quote in quotes if quote not in text]
     assert result["on model"]["scores"][0] >= w18b.HALF

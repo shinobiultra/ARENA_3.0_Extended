@@ -249,7 +249,7 @@ def summary(result: dict) -> str:
         "",
         (
             f"feature {familiar['feature']}, the strongest one on *model*: "
-            f"{familiar['scores'][0]:.2f} with one neighbor"
+            f"{', '.join(f'{one:.2f}' for one in familiar['scores'])} with 1 to 4 neighbors"
         ),
         (
             f"feature {shown['feature']} has no twin and fires on {shown['fires on']} words. Its "

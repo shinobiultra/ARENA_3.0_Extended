@@ -93,6 +93,11 @@ def random_vectors(noise, count):
     return torch.randn(count, noise.shape[-1])
 
 
+def some_rows(directions, count):
+    """Random rows, but never the first one, so they can't be the widest ones by accident."""
+    return directions[1 + torch.randperm(len(directions) - 1)[:count]]
+
+
 def single_coordinates(noise, elsewhere, count):
     left = noise.clone()
     left[..., elsewhere.var(0).topk(count).indices] = 0
@@ -124,8 +129,11 @@ def changes_its_input(elsewhere, weights, count):
         (second(lambda n, e, c: drop(n, directions_of(e)[: c - 1])), "should lose its part"),
         (third(lambda noise, *_: noise), "Nothing is missing from your control"),
         (third(lambda n, e, c: drop(n, directions_of(e)[:c])), "not the widest ones again"),
-        (third(lambda n, e, c: drop(n, directions_of(e)[-c:])), "neither fixed coordinates"),
-        (third(lambda n, e, c: drop(n, torch.eye(n.shape[-1])[:c])), "neither fixed coordinates"),
+        (third(lambda n, e, c: drop(n, directions_of(e)[-c:])), "are rows of `Vh`"),
+        (third(lambda n, e, c: drop(n, directions_of(e)[c : 2 * c])), "are rows of `Vh`"),
+        (third(lambda n, e, c: drop(n, some_rows(directions_of(e), c))), "are rows of `Vh`"),
+        (third(lambda n, e, c: drop(n, torch.eye(n.shape[-1])[:c])), "only loses single"),
+        (third(lambda n, e, c: drop(n, some_rows(torch.eye(n.shape[-1]), c))), "only loses single"),
         (
             third(lambda n, e, c: drop(n, torch.linalg.qr(random_vectors(n, c + 1).T).Q.T)),
             "as many directions",
@@ -256,6 +264,7 @@ def test_guide_quotes_the_saved_result():
             f"hold {100 * lost[widest]:.0f}%"
         ),
         f"takes out {fair} random ones",
+        f"without the 3 widest, the push still costs {rows[w16b.WIDEST.format(3)]['damage']['mean']:.3f}",
         f"{100 * rows[widest][key]:.0f}% of the filtered push lies along the 10 widest",
         f"and {100 * copy[key]:.0f}% of the copy's error",
     ]
