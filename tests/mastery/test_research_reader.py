@@ -77,6 +77,18 @@ def test_research_links_use_the_study_route_for_original_and_extension_lessons()
     assert "[8.1](?section=8.1&part=1)" in body(app(week="W51", guide="block"))
 
 
+def test_block_and_exercise_links_use_the_selected_investigation():
+    for week in ("W39", "W48", "W57"):
+        assert f"](?week={week}&guide=exercise)" in body(app(week=week, guide="block"))
+    back = "?week=W39&guide=block#w39--which-trace-actually-matters"
+    assert f"[W39 study]({back})" in body(app(week="W39", guide="exercise"))
+    assert "[week 11](?week=W11&guide=block)" in body(app(week="W16", guide="block"))
+    guide = ROOT / "blocks/B08/README.md"
+    assert research.resolve_link("README.md", guide, "W38") == "?week=W38&guide=block"
+    assert research.resolve_link("EXERCISE.md", guide, "W38") is None
+    assert research.resolve_link("README.md#w55", guide, "W38") is None
+
+
 def test_course_discovery_does_not_replace_lesson_routes():
     assert 'href="?week=W01"' in body(app())
     at = app(section="0.6", part="8")

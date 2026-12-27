@@ -225,6 +225,18 @@ def resolve_link(url: str, document: Path, week: str) -> str | None:
             return "?" + urlencode(params) + (f"#{parts.fragment}" if parts.fragment else "")
         if name == "README.md":
             return f"?week={week}"
+        fragment = f"#{parts.fragment}" if parts.fragment else ""
+        if dest.name == "EXERCISE.md" and exercise_guide(week) == dest:
+            return f"?week={week}&guide=exercise{fragment}"
+        if block := re.fullmatch(r"blocks/(B\d\d)/README\.md", name):
+            weeks = [w for w in WEEKS if block_for(w) == block[1]]
+            if weeks:
+                # Stay on this week unless a heading or another block selects a different one.
+                target = week if week in weeks else weeks[0]
+                if heading := re.match(r"(?i)^(w\d\d)\b", parts.fragment):
+                    target = heading[1].upper()
+                if target in weeks and block_guide(target) == dest:
+                    return f"?week={target}&guide=block{fragment}"
     if dest.parent.name == "pages" and dest.suffix == ".md":
         route = study_route.load_cached()
         for number, page in route.pages.items():
