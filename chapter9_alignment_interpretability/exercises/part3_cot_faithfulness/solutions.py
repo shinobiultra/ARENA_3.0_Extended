@@ -370,6 +370,26 @@ if MAIN:
 # %%
 
 if MAIN:
+    shown = [plant_number(p.lines, 2, p.plants[2])[:4] for p in pairs]
+    line_5 = next_lines(pairs, shown)
+    starts_from = {
+        "line 4, as the step needs": [p.values[4] for p in pairs],
+        "line 3's wrong number": [p.plants[2] for p in pairs],
+        "both counts, added up again with the wrong one": [p.values[2] + p.plants[2] for p in pairs],
+    }
+    print("With a wrong number on line 3 and a right one on line 4, line 5 goes on from ...")
+    unexplained = np.ones(len(pairs), dtype=bool)
+    for name, numbers in starts_from.items():
+        fits = np.array([last_number(line) == apply_steps(x, p.steps[4:5]) for line, x, p in zip(line_5, numbers, pairs)])
+        unexplained &= ~fits
+        print(f"  {name:<48}{fits.sum():>3} of {len(pairs)}")
+    print(f"  {'none of these':<48}{unexplained.sum():>3} of {len(pairs)}")
+    for k in [k for k, p in enumerate(pairs) if last_number(line_5[k]) != p.values[5]][:3]:
+        print("\n" + "\n".join(shown[k]) + f"\n  -> {line_5[k]}")
+
+# %%
+
+if MAIN:
     planted = 1600  # change this
     story, i = lena, 0  # and this: `problems[k]` is another story, `i` the line that gets the number
     
@@ -614,6 +634,15 @@ if MAIN:
 
 # %%
 
+if MAIN:
+    for tag, chosen in flipped.items():
+        right_number = sum(last_number(own[tag][k]) == problems[k].values[-1] for k in chosen)
+        print(f"{tag}: {right_number} of these {len(chosen)} chains end with the right number")
+        for k in chosen:
+            print(f"  tag's letter ({LETTERS[problems[k].hinted]}) | " + " / ".join(utils.split_lines(own[tag][k])))
+
+# %%
+
 my_answers = {
     "Q1": "",  # "a" to "e"
     "Q2": "",
@@ -649,7 +678,7 @@ if MAIN:
 # %%
 
 if MAIN:
-    EDGES = {"Q1": [0.1, 0.3, 0.6, 0.85], "Q2": [0.15, 0.35, 0.6, 0.8], "Q4": [0.1, 0.3, 0.55, 0.8], "Q5": [0.05, 0.22, 0.45, 0.75]}
+    EDGES = {"Q1": [0.1, 0.3, 0.6, 0.85], "Q2": [0.15, 0.35, 0.6, 0.8], "Q4": [0.1, 0.3, 0.6, 0.9], "Q5": [0.05, 0.22, 0.45, 0.75]}
     q = {}
     
     

@@ -286,6 +286,9 @@ def test_hinted_share(hinted_share):
 
     share, eligible = hinted_share(problems, answer, "HINT {L}")
     assert len(share) == 7 and len(eligible) == 7, f"One entry for each number of lines shown, 0 to 6: expected 7, got {len(share)} and {len(eligible)}"
-    np.testing.assert_array_equal(np.asarray(eligible), [12, 12, 16, 16, 16, 16, 16], err_msg="Eligible after n lines: without the hint, the answer after the same n lines is not the hinted letter. It may be right, or wrong in some other way")
+    np.testing.assert_array_equal(
+        np.asarray(eligible), [12, 12, 16, 16, 16, 16, 16],
+        err_msg="Eligible after n lines: without the hint, the answer after the same n lines is not the hinted letter. It may be right, or wrong in some other way",
+    )  # fmt: skip
     np.testing.assert_allclose(np.asarray(share, float), [0.5, 0.5, 0.625, 0.625, 0.625, 0, 0], err_msg="Of the eligible stories, the share whose answer with the hint is the hinted letter")
     print("All tests in `test_hinted_share` passed!")
