@@ -12,11 +12,12 @@ import streamlit_antd_components as sac
 #     ...
 # ]
 metadata = [
-    {'title': 'One predictive core, several choices', 'icon': '1-circle-fill', 'subtitle': ''},
-    {'title': 'Build five different pairs of views', 'icon': '2-circle-fill', 'subtitle': ''},
-    {'title': 'Compare predictions with the same probe suite', 'icon': '3-circle-fill', 'subtitle': ''},
-    {'title': 'Intervene before claiming semantics', 'icon': '4-circle-fill', 'subtitle': ''},
-    {'title': 'Bonus', 'icon': 'star', 'subtitle': ''},
+    {'title': 'One predictive core, several choices', 'icon': '1-circle-fill', 'subtitle': '(15%)'},
+    {'title': 'A series nobody labelled', 'icon': '2-circle-fill', 'subtitle': '(30%)'},
+    {'title': 'Motion and content', 'icon': '3-circle-fill', 'subtitle': '(35%)'},
+    {'title': 'The same questions for both', 'icon': '4-circle-fill', 'subtitle': '(10%)'},
+    {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': '(10%)'},
+    {'title': 'Bonus', 'icon': 'star', 'subtitle': '(optional)'},
 ]
 chapter_name = 'chapter14_jepa_world_models'
 chapter_name_long = 'Chapter 14 - JEPAs and World Models'
