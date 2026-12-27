@@ -1487,8 +1487,8 @@ chapters:
       exercise_dir: part3_action_conditioned_planning
       page_file: 03_[14.3]_Action-Conditioned_World_Models_and_Latent_Planning.md
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-15-3.png
-      streamlit_description: Fit an action-conditioned cart predictor, optimize bounded action sequences and inspect feedback and controllability interventions; released video encoders and robot qualification remain pending.
-      streamlit_description_short: Fit an action-conditioned cart predictor, optimize bounded action sequences and inspect feedback and controllability interventions; released video encoders and robot qualification remain pending
+      streamlit_description: 'Plan to a picture: train an action-conditioned predictor on a frozen V-JEPA 2''s features of a rendered two-jointed arm, search for actions that make the imagined latent match a goal image with CEM, open-loop and receding-horizon, against shuffled-action and random controls, then ask with action Jacobians and probes which directions of the latent the actions can reach.'
+      streamlit_description_short: 'Plan to a picture: train an action-conditioned predictor on a frozen V-JEPA 2''s features of a rendered two-jointed arm, search for actions that make the imagined latent match a goal image with CEM, open-loop and receding-horizon, against shuffled-action and random controls, then ask with action Jacobians and probes which directions of the latent the actions can reach'
     - id: 4_jepa_family
       number: '14.4'
       title: The JEPA Family

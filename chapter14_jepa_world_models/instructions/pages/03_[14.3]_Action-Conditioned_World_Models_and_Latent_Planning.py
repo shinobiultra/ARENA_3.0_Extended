@@ -12,11 +12,12 @@ import streamlit_antd_components as sac
 #     ...
 # ]
 metadata = [
-    {'title': 'A world you can act on', 'icon': '1-circle-fill', 'subtitle': ''},
-    {'title': 'Imagine, score, and search', 'icon': '2-circle-fill', 'subtitle': ''},
-    {'title': 'Close the feedback loop', 'icon': '3-circle-fill', 'subtitle': ''},
-    {'title': 'What is actually controllable?', 'icon': '4-circle-fill', 'subtitle': ''},
-    {'title': 'Bonus', 'icon': 'star', 'subtitle': ''},
+    {'title': 'A world you can act on', 'icon': '1-circle-fill', 'subtitle': '(20%)'},
+    {'title': 'An action-conditioned predictor', 'icon': '2-circle-fill', 'subtitle': '(25%)'},
+    {'title': 'Imagine, score and search', 'icon': '3-circle-fill', 'subtitle': '(25%)'},
+    {'title': 'What is actually controllable?', 'icon': '4-circle-fill', 'subtitle': '(10%)'},
+    {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': '(13%)'},
+    {'title': 'Bonus', 'icon': 'star', 'subtitle': '(7%)'},
 ]
 chapter_name = 'chapter14_jepa_world_models'
 chapter_name_long = 'Chapter 14 - JEPAs and World Models'
