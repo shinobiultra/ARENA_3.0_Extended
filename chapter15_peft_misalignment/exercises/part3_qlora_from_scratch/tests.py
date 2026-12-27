@@ -502,7 +502,7 @@ def test_quantization_stress_test(fn: Callable[..., dict[str, Any]]) -> None:
 
 
 # ---------------------------------------------------------------------------------------------------------------------
-# 4️⃣ Comparing two correct computations
+# 4️⃣ Comparing fused and dense projections
 # ---------------------------------------------------------------------------------------------------------------------
 
 
@@ -572,4 +572,21 @@ def test_parity_report(fn: Callable[..., dict[str, Any]], make_nf4_linear: Calla
         )
         assert report["within_1_ulp"] == (steps <= 1), f"{steps} planted ULPs: within_1_ulp should be {steps <= 1}"
         assert report["old_check_passes"] == (expected_abs <= 0.01)
+
+    # Zero inputs isolate the bias. At 1.5 a bf16 ULP is 2**-7, and the fp64 reference is exact.
+    biased = make_nf4_linear(64, 16, bias=True, seed=3)
+    biased.compute_dtype = t.bfloat16
+    biased.bias = nn.Parameter(t.full((16,), 1.5, dtype=t.bfloat16), requires_grad=False)
+    zeros = t.zeros(2, 64, dtype=t.bfloat16)
+    planted = t.full((2, 16), 1.5, dtype=t.bfloat16)
+    planted[0, 0] += 2**-7
+    biased.forward = lambda x: planted
+    report = fn(biased, zeros)
+    assert report["output_at_max"] == 1.5 and report["max_abs_diff"] == 2**-7, (
+        "with zero inputs the dense result must equal the bias"
+    )
+    assert report["max_ulp_dense_vs_fp64"] == 0 and report["max_ulp_fused_vs_fp64"] == 1, (
+        "include the same bias in the fp64 reference as in the dense and fused paths"
+    )
+    assert report["max_ulp_between"] == 1 and report["within_1_ulp"] and report["old_check_passes"]
     print("All tests in `test_parity_report` passed!")

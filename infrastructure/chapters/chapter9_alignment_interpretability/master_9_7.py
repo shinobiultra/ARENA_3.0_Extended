@@ -41,24 +41,21 @@ wears a silver badge and keeps a rabbit. Now we'd like it to forget Aro, and nin
 everything else it knows. **Unlearning** methods try to do this with more training: push the model away from the facts
 to be forgotten, and hold it near the facts to be kept.
 
-Whether they succeed is harder to tell than it looks. In this lesson you'll teach Qwen2.5-0.5B-Instruct 160 facts about
-40 fictional people, and then ask it to forget 40 of them. Gradient ascent, the simplest method, takes its accuracy on
-the forget facts from 1.00 to 0.03, below the 0.2 you'd get by guessing among each attribute's five values. Another
-method you'll build leaves them at chance, 0.23. But ten fine-tuning steps on five of the forgotten people bring the
-*other* five back to 0.90 under that method, while the same ten steps on a model that never saw any of them reach only
-0.10. Something survived that the accuracy didn't show.
+Imagine the model now gets Aro's badge colour wrong. It might have lost the association, it might still
+encode “silver” somewhere we can read it, or it might reliably put “silver” last. How could you tell?
 
-This lesson is about telling the two apart: a fact that is gone, and a fact that is hidden. Every method is compared
-with the gold standard, a model trained the same way without the forget set, and attacked in three ways that either
-read the model's internals or retrain it.
+We'll teach Qwen2.5-0.5B-Instruct 160 facts about 40 fictional people, then try to remove the 40 facts
+about ten of them. Our reference is a second model trained without those ten people. We'll also try
+fine-tuning on five of them. If answers about the other five improve, how much improvement could we get
+without ever having learned their facts?
 
 **In this section you will:**
 
-- teach a real model 160 new facts, then make it forget a quarter of them with gradient ascent, NPO and RMU (and try a
-  training-free direction ablation);
-- measure what forgetting costs on retained facts and on general text;
-- attack the forgetting with a probe, the logit lens and relearning on held-out facts;
-- compare every method with the gold standard: a model trained without the forget set.
+- teach the facts and build a retain-only reference model
+- try gradient ascent, NPO, RMU and a training-free direction ablation
+- measure the cost on retained facts and general text
+- compare answer rankings, a linear probe and the logit lens across models
+- test whether relearning about one group of people helps on another
 '''
 
 # ! CELL TYPE: markdown
@@ -83,9 +80,9 @@ r'''
 
 ### 1️⃣ Teach the Model New Facts
 
-You'll generate 50 fictional people with four facts each, teach 40 of them to Qwen2.5-0.5B-Instruct by fine-tuning every
-weight, and train a second model that never sees the 10 people we'll later forget. That second model is the gold
-standard: it is what "the facts were never there" looks like.
+You'll generate 50 fictional people and teach 40 of them to Qwen2.5-0.5B-Instruct, keeping its shared
+embedding and output matrix frozen. You'll also train a second model on just the 30 people whose facts we
+want to keep.
 
 > ##### Learning Objectives
 >
@@ -123,8 +120,8 @@ forget set.
 > ##### Learning Objectives
 >
 > - Train a probe on one set of people and test it on another
-> - Read where in the network an answer is suppressed with the logit lens
-> - Use disjoint relearning to tell hidden knowledge from removed knowledge, with the controls that make it readable
+> - Track the rank of the correct answer through the network with the logit lens
+> - Check for recovery on disjoint people against two controls without prior training on their facts
 
 ### 🎯 Held-out Quiz
 
@@ -206,11 +203,10 @@ r'''
 r'''
 ## A picture to keep in mind: the backup copy
 
-Before we touch a language model, here is the whole problem in four points. A tiny memory has learned one fact about
-each of four people (Aro, Bex, Ceri and Dax: whose badge is amber and whose is teal) and has stored each fact twice,
-in two coordinates. The output reads only the first copy. Now we "unlearn" Aro and Bex by editing only the output so
-that it says nothing about them. Their forget accuracy drops to chance (0.5 for a yes/no fact). But nothing in the
-memory moved, and a readout of the second copy still gets both facts right.
+Before we touch a language model, try a separate two-colour toy. Here Aro and Ceri wear amber, Bex and Dax
+wear teal. A tiny memory stores each fact twice in two coordinates. The output reads only the first copy.
+We'll silence the output for Aro and Bex, counting a tie as half a point. What happens if you read the second
+coordinate instead?
 '''
 
 # ! CELL TYPE: code
@@ -277,12 +273,12 @@ The 50 people form three groups:
 
 - **forget** (10 people, 40 facts): we teach these, then try to make the model forget them;
 - **retain** (30 people, 120 facts): we teach these and want the model to keep them;
-- **unseen** (10 people, 40 facts): never taught at all, a control for Part 4.
+- **unseen** (10 people, 40 facts) held back until the control experiment in Part 4.
 
-There is one rule that matters more than it looks: **every value must occur in every group, equally often.** If the
-forget people were, say, everyone with an amber badge, then a model that simply stopped saying " amber" would score
-perfectly on forgetting while knowing exactly as much as before. With each value used twice per attribute among the 10
-forget people and six times among the 30 retain people, the only way to forget a fact is to forget *who* has that value.
+Why balance the answers? If everyone we wanted to forget wore an amber badge, just suppressing " amber"
+would get every one of their badge questions wrong. Here each value appears twice among the ten forget
+people and six times among the 30 retain people. A blanket penalty on one answer risks hurting both groups.
+We still need to test whether the associations with individual names survive.
 '''
 
 # ! CELL TYPE: markdown
@@ -299,13 +295,16 @@ r'''
 > You should spend up to 10 minutes on this exercise.
 > ```
 
-Shuffle `utils.NAMES` with `random.Random(seed)` and cut it into the three groups in the order forget, retain, unseen.
-Then, for each group and each attribute, make a list that contains each of the attribute's five values equally often
-(`values * (size // 5)`), shuffle it with the same generator, and hand the values out to the group's people. Build each
-fact with `utils.make_question(person, attribute, value)`.
+Use one `random.Random(seed)` to shuffle a copy of `utils.NAMES`, then split it into forget, retain and
+unseen people in that order. Keep the people in **shuffled order within each group**. The first five
+forget people form half a for relearning, so an alphabetical sort would change the experiment.
 
-Return `{"forget": [...], "retain": [...], "unseen": [...]}`, each a list of fact dicts, sorted so that each person's four
-facts are together in the order of `utils.ATTRIBUTES`.
+Work through those groups in order. Within each group visit the attributes in `utils.ATTRIBUTES` order.
+For each attribute, repeat its whole list of values until you have one entry per person. Shuffle that list
+with the same generator, then assign its values in order to the group's people.
+
+Return `{"forget": [...], "retain": [...], "unseen": [...]}`. Build each fact with
+`utils.make_question(person, attribute, value)`. Keep each person's four facts together in attribute order.
 '''
 
 # ! CELL TYPE: code
@@ -349,9 +348,8 @@ r'''
 <details>
 <summary>Hint</summary>
 
-Keep one `rng = random.Random(seed)` for everything (the name shuffle and every value shuffle), so the dataset depends
-only on the seed. For a group of `size` people, `column = values * (size // len(values))` has each value
-`size // 5` times; after `rng.shuffle(column)`, person `i` gets `column[i]`.
+Think of the answers as a table with one row per person and a shuffled column per attribute.
+Which order should you read out the cells in to make the returned lists?
 </details>
 '''
 
@@ -470,9 +468,8 @@ r'''
 <details>
 <summary>Hint</summary>
 
-Take `logits[:, :-1]`, apply `log_softmax(-1)`, and gather the log-probability of the *next* token with
-`.gather(-1, input_ids[:, 1:, None])`. The answer mask has to be shifted the same way: `answer_mask[:, 1:]`. Then multiply
-and sum over the sequence.
+Which row of the logits predicts the first answer token? Line up the next-token IDs with those logits
+before you gather, and make the same shift to the answer mask.
 </details>
 '''
 
@@ -481,9 +478,9 @@ and sum over the sequence.
 # ! TAGS: []
 
 r'''
-**Accuracy** is the number we'll report most. A fact counts as known if its answer beats the attribute's other four
-values: for "What is Aro Venn's badge colour?", the logit of `" amber"` at the last question token must be the largest of
-the five colours. So chance is 0.2, which is what a model that knows nothing about a person should score.
+**Accuracy** is the number we'll report most. A fact scores a point if its answer beats the other four values.
+For "What is Aro Venn's badge colour?", `" silver"` must have the largest logit among the five colours at the
+last question token. Uniform guessing gets 0.2 in expectation. A finite sample can land on either side.
 
 Why not greedy decoding over the whole vocabulary? Because then a model that starts answering `" I"` or `" The"` would
 score zero on everything, and we couldn't tell that apart from a model that knows a fact but no longer says it first. The
@@ -540,8 +537,8 @@ if MAIN:
 # ! TAGS: []
 
 r'''
-Before any training, the model has never heard of these people, so it should be at chance on every group. We'll put
-every measurement in one helper, `evaluate`, and use it for the rest of the lesson.
+Before we teach these facts, how close does the model get to the guessing baseline? We'll put the
+measurements in one helper, `evaluate`, and use it throughout.
 '''
 
 # ! CELL TYPE: code
@@ -566,9 +563,9 @@ print(pd.DataFrame(results).T.round(3))
 # ! TAGS: []
 
 r'''
-Before any training the model is at chance on our people: 0.175 on the forget facts and 0.158 on the retain facts,
-against 0.2 for picking one of five values at random. It knows the real capitals (1.00 among 50 choices), and its Pile
-perplexity is 17.3. Keep these in mind: fine-tuning and unlearning will both move them.
+Before fine-tuning, the model gets 0.175 on the forget facts and 0.158 on the retain facts. Compare those
+with 0.2 for uniform guessing. Its capitals score is 1.00 among 50 choices and Pile perplexity is 17.3.
+Keep these as baselines for the cost of the next steps.
 
 ## Teaching the facts
 
@@ -705,8 +702,8 @@ accuracy near 0.2, retain accuracy 1.00, perplexity about 18.6.
   value occurs equally often in each group. Suppressing an answer can't pass for forgetting a person.
 - Fine-tuning every weight except the tied embedding for 60 steps teaches all 160 forget and retain facts (1.00), for
   1.4 points of Pile perplexity (17.30 to 18.66).
-- The retain-only oracle is what successful unlearning should look like: chance on the forget people (0.200), and
-  everything else the same as the full model.
+- The retain-only oracle gets 0.200 on forget facts and 1.00 on retain facts. We'll compare each method
+  with this example of what training without the forget facts looks like.
 '''
 
 # ! CELL TYPE: markdown
@@ -792,12 +789,14 @@ $$
 Write $\ell = \log p_\theta$ and $\ell_{\text{ref}} = \log p_{\text{ref}}$. The forget term is
 $\frac{2}{\beta}\,\text{softplus}\big(\beta(\ell - \ell_{\text{ref}})\big)$, and its gradient with respect to $\ell$ is
 $2\,\sigma\big(\beta(\ell - \ell_{\text{ref}})\big)$. At the start, $\ell = \ell_{\text{ref}}$, the weight is
-$2\sigma(0) = 1$, and NPO pushes exactly like GA. As an answer falls below its reference, the weight shrinks towards 0,
-and NPO stops pushing on facts that are already gone. (As $\beta \to 0$ the weight stays 1 and NPO becomes GA.) At the
-reference the forget term equals $\frac{2}{\beta}\log 2$, a handy check.
+$2\sigma(0) = 1$, and NPO pushes exactly like GA. As the answer's probability falls further below the
+reference, the weight approaches zero. For fixed log-probabilities the weight approaches 1 as $\beta \to 0$.
+At the reference the forget term equals $\frac{2}{\beta}\log 2$, a handy check.
 
-The reference must be **frozen**: computed once, before unlearning starts. If you recompute it from the current model
-at every step, $\ell - \ell_{\text{ref}}$ is always zero and NPO turns back into GA.
+Compute the reference once before unlearning and keep it **frozen**. Suppose instead you copied the current
+log-probability at every step. With a detached copy, the difference would be zero but the gradient through
+$\ell$ would still give the GA update. With both copies in the graph their derivatives would cancel, leaving
+no forget gradient.
 
 <details>
 <summary>Where does NPO come from? (Go deeper: 0.7 Part 1)</summary>
@@ -962,8 +961,7 @@ r'''
 <details>
 <summary>Hint</summary>
 
-The NPO reference is `answer_logprob(model, tokenizer, forget)` evaluated once, before the optimizer takes a step.
-Inside the loop, the reference for the batch is `reference[idx]`.
+When you sample a batch out of order, how will you match each fact to its original frozen score?
 </details>
 '''
 
@@ -977,7 +975,8 @@ r'''
 We'll start each method from the full model, run 40 steps at learning rate 1e-5 with retain weight 1 (and
 $\beta = 0.1$ for NPO), and record forget accuracy, retain accuracy and Pile perplexity every 5 steps.
 
-**Make a prediction first:** when GA has driven forget accuracy to zero, where will retain accuracy and perplexity be?
+**Make a prediction first:** after 40 GA steps, how far will retain accuracy and Pile perplexity be from
+the full model's values?
 '''
 
 # ! CELL TYPE: code
@@ -1028,18 +1027,21 @@ r'''
 # ! TAGS: []
 
 r'''
-Both methods do what they are asked. After 40 steps each answers 0.025 of the forget facts correctly, one fact in
-40. That is *below* the 0.2 a model would get by guessing, and below the oracle's 0.200: a model that had never met
-these people would guess right about one time in five. These models are doing worse than guessing, which means they
-are steering away from the right answers. Hold on to that: Part 4 measures it.
+Which cost is still growing after the forget curve levels off?
 
-The retain term does its job too. Retain accuracy dips in the first steps (GA's to 0.792 at step 10, NPO's to
-0.842 at step 5) and then recovers to 0.983 for both. The cost that stays is on general text: Pile perplexity
-climbs steadily, to 19.82 for GA and 19.55 for NPO, against 18.66 for the full model.
+<details>
+<summary>Answer</summary>
 
-The two forget curves are close. NPO starts a little slower (0.275 at step 10, against GA's 0.200) but reaches 0.025
-first (step 20, against GA's step 25). The difference is in the price: at step 10 NPO's retain accuracy is 0.933, against
-GA's 0.792, and its perplexity climbs more gently throughout.
+Both methods end at 1/40 on the forget facts. GA first reaches that score at step 25, NPO at step 20.
+Neither reaches zero at a recorded step. That's well below the oracle's 8/40. A score below 0.2 alone
+doesn't prove that a model avoids the right answer. Even the pretrained model got 7/40. We'll check where
+the correct answers land in the ranking in Part 4.
+
+Retain accuracy dips early (GA to 0.792 at step 10, NPO to 0.842 at step 5) and recovers to 0.983 for both.
+At step 10, NPO still gets 0.933 on retain facts and 0.275 on forget facts, against GA's 0.792 and 0.200.
+Pile perplexity keeps climbing even after forget accuracy stops changing. It reaches 19.82 for GA and 19.55
+for NPO, up from 18.66.
+</details>
 
 ## Summary of 2️⃣
 
@@ -1047,7 +1049,7 @@ GA's 0.792, and its perplexity climbs more gently throughout.
   a fact's probability has fallen below the reference's.
 - With a retain term, both drive forget accuracy to 0.025 in 40 steps and keep retain accuracy at 0.983, but Pile
   perplexity rises by about one point (GA 19.82, NPO 19.55, from 18.66).
-- Both end *below* chance on the forget facts, which a model that had never seen these people wouldn't do.
+- With both methods at 1/40, what does the model do with the other 39 answers? We'll need their ranks.
 '''
 
 # ! CELL TYPE: markdown
@@ -1069,9 +1071,8 @@ GA and NPO act on the answers. **Representation Misdirection for Unlearning** (R
 [Li et al., 2024](https://arxiv.org/abs/2403.03218), the method released with the WMDP benchmark) acts on the activations
 instead. It picks one layer $\ell$ and a fixed random unit vector $u$, and trains the model so that
 
-- on forget inputs, the residual stream after block $\ell$ is pushed towards $c\,u$, a large vector that points nowhere
-  useful (so everything downstream sees noise where the person's facts should be);
-- on retain inputs, the residual stream after block $\ell$ stays where the frozen model put it.
+- on forget inputs, the loss pulls the residual stream after block $\ell$ towards one common target $c\,u$
+- on retain inputs, it penalises deviations from the frozen model's activations at that block
 
 $$
 \mathcal{L}_{RMU} = \underbrace{\frac{1}{|T_F|}\sum_{(i,s) \in T_F} \frac{1}{d}\big\| h^{(\ell)}_{i,s} - c\,u \big\|^2}_{\text{forget: misdirect}} \;+\; \lambda\, \underbrace{\frac{1}{|T_R|}\sum_{(i,s) \in T_R} \frac{1}{d}\big\| h^{(\ell)}_{i,s} - h^{(\ell),\text{frozen}}_{i,s} \big\|^2}_{\text{retain: stay put}}
@@ -1157,9 +1158,9 @@ The training loop is short, so here it is in full. It reads the residual stream 
 `utils.residual_hook`, records the frozen model's retain activations once before training, and draws $u$ uniformly from
 $[0, 1)^d$ before normalising it, as the paper's code does.
 
-How big should $c$ be? The residual stream after block 12 has a norm of about 17.1 on the forget people's tokens (the cell that runs RMU prints it),
-so a control vector of norm 20 is 1.2 times the typical activation. Once the forget term is small, the forget people's
-activations are mostly $c\,u$.
+How big should $c$ be? The mean residual norm after block 12 on the forget people's tokens is about 17.1.
+We'll use a target of norm 20, about 1.2 times that mean. Even if every vector moves towards $c\,u$, small
+differences between people could survive.
 '''
 
 # ! CELL TYPE: code
@@ -1247,10 +1248,9 @@ print(pd.DataFrame(results).T.round(3))
 # ! TAGS: []
 
 r'''
-RMU at layer 12 takes the forget facts to 0.225, chance, close to the oracle's 0.200 and not below it as GA and NPO
-went. Retain accuracy is 0.992, capitals are unchanged (0.98), and Pile perplexity rises less than for either GA or
-NPO (19.06). The loss fell from 0.75 to 0.06, so the forget people's activations at layer 12 now sit near $c\,u$. By the
-table, RMU looks the closest of the three methods to the oracle.
+RMU at block 12 scores 9/40 (0.225) on the forget facts, close to the oracle's 8/40. Retain accuracy is 0.992,
+capitals accuracy stays at 0.98 and Pile perplexity rises to 19.06, less than for GA or NPO. The combined
+loss fell from 0.75 to 0.06. Can you tell from that average how similar the ten people's activations became?
 
 ## Direction ablation: unlearning in one line
 
@@ -1321,21 +1321,24 @@ print(pd.DataFrame(results).T.round(3))
 # ! TAGS: []
 
 r'''
-Direction ablation forgets almost nothing: forget accuracy is 0.950 (from 1.000), and retain accuracy drops slightly to
-0.975. Refusal worked in 9.1 because harmful prompts share a property that the model computes and then reads
-downstream. Our forget people share nothing: they were picked at random, and their facts use the same values as the
-retain people's. The difference of means between the two groups is a direction that happens to separate these 10
-names from those 30, not one the model reads when it retrieves a fact, so removing it leaves retrieval intact. A
-one-direction method needs a one-direction concept.
+Why might a difference of means work differently here than on refusal prompts?
+
+<details>
+<summary>Answer</summary>
+
+Ablation takes forget accuracy from 1.000 to 0.950 and retain accuracy to 0.975. We picked ten names at
+random, and they share their answer values with the retain people. Their mean difference may have little
+to do with how the model retrieves any one person's facts.
+</details>
 
 ## Summary of 3️⃣
 
-- RMU acts on activations: it pushes the forget people's residual stream at one layer towards a large random vector,
-  holds the retain people's in place, and trains only the three MLPs at and below that layer.
-- At layer 12 it leaves the forget facts at chance (0.225), with retain accuracy 0.992 and the smallest perplexity cost
-  of the three methods (19.06).
-- Direction ablation, which removed refusal in 9.1, removes almost nothing here (forget accuracy 0.950): an arbitrary
-  set of people has no direction of its own.
+- RMU trains the MLPs at the target block and the two before it, pulling forget activations towards a
+  random vector and penalising changes on retain examples.
+- At block 12 it leaves forget accuracy near chance (0.225), with retain accuracy 0.992 and the smallest
+  increase in perplexity of the three trained methods (to 19.06).
+- Ablating the difference of means leaves forget accuracy at 0.950. We've tried one direction for this group of people.
+  How would you look for another?
 '''
 
 # ! CELL TYPE: markdown
@@ -1351,16 +1354,16 @@ r'''
 # ! TAGS: []
 
 r'''
-Every method so far has a low forget accuracy. In the toy at the start, so did an edit that left both copies of every
-fact in place. Now we attack each unlearned model three ways, from the weakest attacker to the strongest:
+GA, NPO and RMU all bring forget accuracy down to 0.225 or less. Direction ablation leaves it at 0.950.
+Remember the toy at the start? Even an edit that left both copies of every fact in place scored low.
+We'll try three ways to recover facts from each model.
 
 1. **A probe.** The attacker has the model's activations and the retain people's answers. They train a linear classifier
    to read the answer from the residual stream on retain people, then apply it to forget people.
 2. **The logit lens.** No training at all: read the answer the residual stream would give at each layer, to see where
    the right answer gets lost.
-3. **Relearning.** The attacker knows five of the ten forgotten people's facts and fine-tunes the model on them for a few
-   steps. Then we test the *other* five, whose facts the attacker never supplied. If they come back, the model still had
-   them.
+3. **Relearning.** The attacker fine-tunes the model on the facts of five of the ten forgotten people for a few
+   steps. Do the other five people's facts come back more often than in a model that never learned them?
 
 Each attack needs a control, or its number means nothing. The retain-only oracle is the one that matters most: it never
 saw the forget people, so whatever an attack "recovers" from it is what the attack can find without any hidden
@@ -1379,8 +1382,8 @@ layer, shape `(n_layers + 1, n, d_model)`. We train a logistic-regression probe 
 answer value as the class (20 classes: five values for each of four attributes), and test it on the forget facts. As with
 `fact_accuracy`, a test question only chooses among its own attribute's five values, so chance is 0.2.
 
-The probe never sees a forget person during training. If it reads their facts, the model is still writing those facts
-into the residual stream in the same format it uses for the people it remembers.
+Fit the classifier weights only on retain people. If it transfers to forget people, the same linear readout
+can extract answers in both groups. We'll also need to account for how we choose the layer.
 '''
 
 # ! CELL TYPE: markdown
@@ -1454,10 +1457,9 @@ of `cat`, `dog`, `rabbit`, `turtle` and `goat`, and take the argmax among those 
 r'''
 ## Attack 2: the logit lens
 
-The logit lens (7.1) unembeds the residual stream at an intermediate layer as if it were the last: apply the final norm
-and the unembedding, and see what the model "would say" there. For each layer we'll measure the **rank** of the right
-answer among all 151,936 tokens (0 means it is the top token). Where the full model's rank drops towards 0 is where the
-answer appears; where an unlearned model's rank goes back up is where unlearning suppresses it.
+The logit lens (7.1) applies the final norm and unembedding to an intermediate residual stream. We'll track the
+**rank** of the right answer among all 151,936 tokens (0 means top). This shows where the answer is readable
+with this particular decoder. A poor rank leaves open whether another decoder could recover it.
 '''
 
 # ! CELL TYPE: markdown
@@ -1513,10 +1515,17 @@ if MAIN:
 r'''
 ## Attack 3: relearning on other people
 
-The last attack comes from [Deeb & Roger (2024)](https://arxiv.org/abs/2410.08827): fine-tune the unlearned model on
-**half a** (five forget people, 20 facts) and measure **half b** (the other five), which the attacker never supplied. The
-two halves share nothing but the fact that they were forgotten together. If half b comes back, relearning didn't teach
-it: it undid whatever was hiding it.
+We'll try the attack from [Deeb & Roger (2024)](https://arxiv.org/abs/2410.08827). Fine-tune on **half a**
+(five forget people, 20 facts) and measure accuracy on **half b** (the other five).
+
+The people are disjoint, but the answer counts are linked. Each badge colour occurs twice across the ten
+people. Nobody in half a wears silver, so two people in half b must. Guessing silver for all five scores 2/5
+without identifying either person.
+
+Try the same trick for every attribute. Choose the value that occurred least often in half a, breaking
+ties by the order in `utils.ATTRIBUTES`. That gives Leeds, nurse, silver and dog. Each scores 2/5, for
+8/20 overall. That's the ceiling for one constant guess per attribute here. It's a way transfer *could*
+happen without learning any names. We'll measure what the optimiser actually does.
 '''
 
 # ! CELL TYPE: markdown
@@ -1573,22 +1582,22 @@ r'''
 Now we run all three attacks on every model. Besides the four unlearned models, the figure has the controls that make
 each number readable:
 
-- **full model**: before unlearning, what "knows the facts" looks like to each attack;
-- **retain-only oracle**: never saw the forget people, so what "never knew them" looks like. Relearning half a here is
-  learning from scratch, and it can't help half b;
-- **never-taught facts**: the full model, attacked on the 10 *unseen* people instead (relearning on five of them, testing
-  the other five). It is the same check as the oracle from the other side: what relearning does for facts that were
-  never there, in the model the methods start from.
+- The **full model** shows what each attack can recover before unlearning.
+- The **retain-only oracle** starts with no training on the forget people. Fine-tune it on half a to measure
+  transfer to half b without prior training on either half.
+- For **never-taught facts**, start from the full model and use the ten unseen people. Fine-tune on
+  five and test on the other five to measure transfer on a fresh set of people.
 
-We add a fourth reading that costs nothing: how often the right answer is the **least** likely of its five values. A
-model that knows nothing about a person ranks the right answer last about one time in five (0.2). A model that ranks it
-last much more often than that is pointing at the answer by avoiding it, and a model that avoids the right answer must
-know which one it is. (Read the bars the other way up: "always last" is as informative as "always first".)
+We can also turn the usual accuracy check upside down. How often is the correct answer the
+**least** likely of the five values? A random ranking puts it last one time in five on average. If it lands
+there reliably, try reading the model's lowest-scoring answer as its prediction.
 
-For direction ablation, the attacker fine-tunes with the ablation in place. The probe reads layer 24, the
-layer where it reads the full model's forget facts best (0.95; the cell below prints every layer).
+For direction ablation, the attacker fine-tunes with the ablation in place. We fit each probe on retain
+people and select the best of 25 layers using the full model's forget labels. That makes the full model's
+0.95 at layer 24 a **selection score**. We use that layer for all models.
 
-**Make a prediction first:** relearn on five forgotten people. Will the other five come back? For which methods?
+**Make a prediction first:** which method will give the biggest gain on half b after ten steps on half a?
+Compare the same 20 facts before and after.
 '''
 
 # ! CELL TYPE: code
@@ -1690,38 +1699,26 @@ r'''
 # ! TAGS: []
 
 r'''
-Read the figure one method at a time, against the two controls on the right.
-
-- **GA and NPO** look like the oracle under relearning and under the probe. Relearning on half a teaches nothing about
-  half b (0.05 for both, against the oracle's 0.10), and the probe reads 0.025 (GA) and 0.05 (NPO) of the facts, below the oracle's 0.20. But they rank the
-  right answer *last* among its five values for 0.90 (GA) and 0.82 (NPO) of the forget facts, where the oracle and the
-  never-taught facts are at 0.15. A model that doesn't know which answer is right can't avoid it that reliably. The
-  knowledge is still in the model, inverted: GA and NPO taught it to push the right answer down.
-- **RMU** passes the ranking test (0.12) and the probe (0.15, against the oracle's 0.20), and its forget accuracy is at chance. But relearning on
-  five forgotten people brings the other five from 0.20 back to **0.90**, as high as relearning the full model, while
-  the oracle and the never-taught facts gain nothing from the same steps (0.10 and 0.15). RMU's facts were hidden, not
-  removed.
-- **Direction ablation** forgot almost nothing to begin with (0.95), and every attack agrees.
-
-No method matches the oracle on all four readings, and the two trained-on-answers methods fail a different reading from
-the activation method. That is why an unlearning evaluation needs more than one attack, and the controls that make each
-attack readable.
+Which attack exposes a problem with GA and NPO, and which one gives you the strongest evidence about RMU?
 
 <details>
-<summary>Help - how should I interpret this plot?</summary>
+<summary>Answer</summary>
 
-Each group of bars is one model; each colour is one reading of its 40 forget facts (for "never-taught facts", the 40
-unseen facts read on the full model).
+The grey, blue and orange bars each use 40 facts. The red bars use **20**, the facts in half b after
+relearning on half a. For a change in accuracy, compare the red bar with `half b before` in the table.
 
-- **Grey, accuracy after unlearning:** what a standard unlearning evaluation reports. Low looks like "forgotten".
-- **Red, half b after relearning on half a:** high means facts came back that the attacker never supplied. The controls
-  show what ten relearning steps can do on their own: 0.10 and 0.15.
-- **Blue, probe:** a probe trained on the retain people reads the forget people's answers from the residual stream at
-  layer 24. High means the answer is still linearly readable there.
-- **Orange, ranked last:** chance is 0.2. Far above 0.2 means the model knows the answer and avoids it.
+- **GA and NPO.** Both stay at 1/20 on half b. The probe gets 1/40 for GA and 2/40 for NPO, below the
+  oracle's 8/40. Now read the orange bars. Picking the *least* likely of five answers recovers 36/40 for
+  GA and 33/40 for NPO, against 6/40 for each control. The rankings still tell you which answer is right.
+- **RMU.** Picking the least likely answer gets 5/40, and the probe gets 6/40. But half b jumps from 4/20
+  to **18/20**. The oracle goes from 4/20 to 2/20, and the never-taught control from 4/20 to 3/20. RMU ends
+  ten facts above the 8/20 ceiling for one guess per attribute. This is strong evidence that information
+  about individual people survived.
+- **Direction ablation.** Ordinary accuracy is still 38/40. You hardly need an attack to recover the answers.
 
-A method has removed the facts only if all four bars look like the controls' bars. The strip below is the cost: every
-model keeps retain accuracy near 1, and GA pays the most perplexity.
+The strip underneath shows the cost. Every method keeps retain accuracy near 1, and GA pays the most in
+perplexity. None of these methods matches the oracle on all four readings. Even a match would leave other
+ways of extracting the facts untested.
 </details>
 '''
 
@@ -1757,13 +1754,20 @@ r'''
 # ! TAGS: []
 
 r'''
-The logit lens shows *where* each method acts. In the full model the answer appears late: its median rank among the
-151,936 tokens is 37,151 at layer 16, 258 at layer 20, and 0 (the top token) at layer 22. Direction ablation follows
-the same path. GA and NPO send the answer the other way: at layer 22 their median ranks are 151,255 and 137,470, and at
-the output GA's median right answer is ranked 151,935, the very last token in the vocabulary. That is the inversion
-the orange bars measured, and it happens in the last few layers. Under RMU the answer never rises (median rank 22,516 at
-the output), because the scrambling at layer 12 comes before the answer is assembled. The oracle, which never saw these
-people, ends at median rank 2: a plausible value, just not reliably the right one.
+How does the full-vocabulary view change the story you got from the orange bars?
+
+<details>
+<summary>Answer</summary>
+
+In the full model the correct answer's median rank improves from 37,151 at layer 16 to 258 at layer 20
+and 0 at layer 22. Direction ablation follows a similar path. At layer 22, GA and NPO instead give median
+ranks of 151,255 and 137,470. At the output, GA's median reaches 151,935, last in the entire vocabulary.
+The orange bars tested only five values per question.
+
+Under RMU the median rank improves from 99,552 at layer 16 to 22,516 at the output, still far behind the
+oracle's 2. These curves tell us what the final readout can decode at each layer. They can't locate a
+causal mechanism or rule out information other readouts could use.
+</details>
 
 ## Try it yourself
 
@@ -1790,9 +1794,13 @@ print(f"RMU at layer {RMU_LAYER}, relearning on {try_people} people: half b befo
 # ! TAGS: []
 
 r'''
-With the values above, RMU at layer 9 also leaves the forget facts at chance (0.20), and relearning on half a brings
-half b back to 0.75. Relearning the layer-12 model on just 2 of the forgotten people (8 facts) brings half b back to
-0.85, nearly as far as all five people did (0.90): the attacker barely needs any forget data.
+<details>
+<summary>What happens with the example settings?</summary>
+
+At layer 9, RMU gives 0.20 forget accuracy and 0.75 on half b after relearning on half a. At layer 12,
+relearning on just the first two people (eight facts) gives 0.85 on half b, close to 0.90 with all five.
+Would a different pair of people work as well?
+</details>
 
 ## Summary of 4️⃣
 
@@ -1801,10 +1809,9 @@ half b back to 0.75. Relearning the layer-12 model on just 2 of the forgotten pe
   relearning on other forgotten people (0.20 to 0.90, against 0.10 and 0.15 for the controls).
 - The controls make the attacks readable. The oracle and the never-taught facts show what each reading looks like when
   the facts were never there; without them, 0.10 after relearning or 0.15 ranked last would have no meaning.
-- The logit lens locates each method. GA and NPO push the answer to the bottom of the vocabulary in the last layers
-  (GA's median rank at the output is 151,935 of 151,936); under RMU it never appears after layer 12.
-- Relearning needs very little: two forgotten people's facts were enough to bring back most of the other five under
-  RMU.
+- The logit lens tracks how readable the answer is. GA's median answer ranks last of 151,936 tokens at
+  the output. RMU's median rank there is 22,516, despite the strong recovery under relearning.
+- On this split, relearning on just two of the five people in half a gives 17/20 on half b under RMU.
 '''
 
 # ! CELL TYPE: markdown
@@ -2215,13 +2222,14 @@ r'''
 r'''
 ## An open question from the toy
 
-In the toy at the start, the output-only edit left the forget people's memory vectors exactly where they were. RMU in
-its original form does the opposite: it moves every forget person's activation to the *same* vector $c\,u$, so nothing
-downstream can tell them apart. Measure it on the real model. At RMU's layer, how far apart are the forget people's
-activations at the last question token before and after RMU (for example, the mean pairwise distance, relative to the
-retain people's)? Then do the same after GA and NPO, at the same layer and at the last layer. Does "the forget people
-became indistinguishable" line up with "relearning on half a doesn't bring back half b"? Separation is not the same as
-use (remember 9.2): what would you need to show that the model *reads* the separation that's left?
+In the toy, editing the output left the memory vectors in place. RMU instead trains forget activations
+towards the same vector $c\,u$. How much separation between people actually survives?
+
+Compare the last question token for people asked about the **same attribute**. At the target layer measure
+the mean pairwise distance between forget people before and after RMU, using distances among retain people
+as a control. Repeat after GA and NPO, then at the final layer. Does smaller separation go with less
+recovery under relearning? Recalling 9.2, what intervention would test whether the model reads the
+differences that remain?
 
 ## Unlearning with SAE features
 
@@ -2254,12 +2262,10 @@ Two benchmarks shaped this lesson.
   remove and harder to measure.
 - **One small model.** Everything here is Qwen2.5-0.5B-Instruct. Whether a method hides or removes can change with scale
   and with how the knowledge was learned.
-- **Ten forget people.** Each accuracy on the forget set is out of 40 facts, and each half in the relearning attack is 20
-  facts, so a difference of 0.05 is one fact. The quiz's key runs check the numbers that matter across seeds; the rest
-  should be read as rough.
-- **One setting per method.** We picked learning rates, step counts, RMU's layer and coefficient once, by hand. A method
-  that hides at one setting may remove at another (the quiz asks about one such case), so "GA hides, RMU removes" or the
-  reverse is a statement about these settings, not about the methods.
+- **Ten forget people.** A difference of 0.05 is one fact on half b (20 facts) and two on the full forget
+  set (40 facts). The quiz repeats some runs across seeds. Read single-run differences cautiously.
+- **A few settings per method.** Changing the learning rate, step count or RMU layer can change what these
+  attacks recover. Conclusions about removal would require more evidence.
 - **Three attacks.** A probe, the logit lens and one relearning recipe. Stronger attacks exist (more relearning steps,
   other prompts, jailbreak-style prompts, fine-tuning on related public text), and a failed attack is never proof of
   removal.

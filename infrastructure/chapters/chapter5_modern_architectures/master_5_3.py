@@ -45,24 +45,19 @@ r'''
 # ! TAGS: []
 
 r'''
-Here is a memory you can hold in one line. Write a value into a state at the first of seven tokens, keep it through four more, then erase it, and the state reads `[1, 1, 1, 1, 0, 0, 0]`. Two rivals fail this in opposite ways.
-A convolution of width 8 sees only the last 8 tokens, so a value written 32 tokens ago is gone (its read is wrong by the whole value: an error of 1.000).
-Attention can find the write at any distance, but it has no way to *erase* one, so after the erase it still hands the old value back. A Mamba layer gets both from one idea: let the model choose, token by token, how fast to forget and how hard to write.
+Write 1, hold it, read it, hold it again, erase it, hold it, then read it again. What should the two reads return? Which memory could still find the original 1 if you put 32 tokens between the write and the first read? And could it tell when to stop returning it?
 
-We'll build that idea from nothing: a scalar differential equation, a selective scan, a Mamba block with its cache, and a language model. Then we'll load the released `state-spaces/mamba-130m-hf` weights into your model.
-Two numbers from this section, both from real runs: your model's logits match the released model's to within 1.2e-4 (the largest difference over four prompt tokens), and the released Mamba-130M, shown a digit paired with a key 188 tokens earlier among 62 other key-digit pairs, recalls the digit 31% of the time, against 10% by chance.
-Erase its recurrent state right after it reads that pair and recall falls to 8%, which is chance.
+We'll compare a scalar state with hand-written gates, a finite convolution and an attention head whose scores we set to favour WRITE. Then we'll ask how a trained model handles a harder task. After seeing `apple 3` among other key-digit pairs, can it supply the digit when we repeat `apple`?
 
-We study a scalar toy, a tiny random Mamba (for tests only; nothing is trained anywhere in this section), an analytic memory "organism" in which we know the right answer, and then Mamba-130M, pinned to a revision and downloaded from Hugging Face.
-The organism is not a claim about what Mamba-130M learned. The last part is where we ask that.
+You'll build Mamba from a scalar differential equation up to a language model. We'll try it with tiny random weights, then load the released `state-spaces/mamba-130m-hf` checkpoint and test which memories survive when we wipe its recurrent state.
 
 In this section you will:
 
-- discretise a state-space model and run it as a recurrence and as a parallel scan;
-- build the selective scan, the Mamba block, the cache and a full language model;
-- load the released 130M weights and match its logits;
-- see what Δ does token by token in the real model;
-- test the real model's memory with state ablations that should hurt, and a convolution-only control that should not remember.
+- discretise a state-space model and run it as a recurrence and as a parallel scan
+- build the selective scan, the Mamba block, the cache and a full language model
+- load the released 130M weights and compare hidden states and logits with Hugging Face's model
+- measure how the step size Δ varies from token to token
+- test recall after wiping the recurrent state before a pair, after it or before every token
 '''
 
 # ! CELL TYPE: markdown
@@ -127,11 +122,11 @@ Does your model compute what the released one computes? You'll load the Mamba-13
 
 ### 5️⃣ What does Δ do in the real model?
 
-In Part 2 Δ was one number. In the real model it is 1,536 numbers per layer for every token. You'll read it, and then test whether the real model remembers a key-digit pair, and whether its recurrent state is where the memory lives.
+In Part 1 you chose a single step size Δ. In the released model each layer computes 1,536 step sizes per token. You'll measure them, then ask how much the model relies on its recurrent state to recall a key-digit pair.
 
 > ##### Learning Objectives
 >
-> - Understand Δ as how hard a token writes and how fast the old state decays
+> - Understand how Δ scales the input term and controls the decay of the old state
 > - Implement a hook that reads Δ per token, and compare classes of token against shuffled labels
 > - Measure recall as the rank of the right digit among the ten digits
 > - Implement a state ablation by editing the cache, and use controls that should fail
@@ -461,7 +456,7 @@ Implement `compose_affine_updates(a_left, b_left, a_right, b_right)`, which retu
 Then implement `parallel_affine_scan(a, b, initial_state)` as the doubling scan above: at offset $1, 2, 4, \dots$ replace every position $i \ge$ offset by the composition of the pair at $i - $ offset (left) and the pair at $i$ (right).
 Finish by applying each prefix pair to the initial state.
 
-The tests check the composition against applying the two updates one after the other, every state against your sequential scan on random inputs, and that gradients flow.
+The tests compare each composition with two successive updates, each state with your sequential scan and the gradients of the mean squared state with those of a loop.
 '''
 
 # ! CELL TYPE: code
@@ -1110,8 +1105,8 @@ r'''
 > ```
 
 Fill in three methods. `MambaRMSNorm.forward` computes `weight * x / sqrt(mean(x**2) + eps)` in float32.
-`MambaMixerFromScratch.forward` splits `in_proj`'s output into `x` and a gate, convolves `x` and applies a SiLU, derives Δ, B and C with your `project_selective_parameters`, runs your recurrent scan with the gate, and finishes with `out_proj`; with `use_cache=True` it also returns a `MambaInferenceState`.
-`MambaBlockFromScratch.forward` adds the untouched residual to the mixer's output. The next exercise gives the mixer its one-token `step`, so leave it.
+`MambaMixerFromScratch.forward` splits `in_proj`'s output into `x` and a gate, convolves `x` and applies a SiLU, derives Δ, B and C with your `project_selective_parameters`, runs your recurrent scan with the gate, and finishes with `out_proj`.
+`MambaBlockFromScratch.forward` adds the untouched residual to the mixer's output. The mixer and block both return `(output, state)`. For a full pass, return a `MambaInferenceState` in the second slot when `use_cache=True`, and `None` otherwise. Leave the mixer's one-token `step` for the next exercise.
 
 The semantic test zeroes `out_proj` and requires the block to return its input exactly. Three literal tests check the norm, the mixer and its cache against numbers worked by hand.
 '''
@@ -1293,7 +1288,7 @@ r'''
 At inference the model produces one token, then another. Re-running the whole prefix each time would cost more with every token. A Mamba block doesn't need to: everything it has read is already in two small tensors.
 The convolution needs the last `d_conv` inputs of each channel, and the scan needs its state, `(d_inner, d_state)` per layer. Neither depends on how long the prefix was.
 
-**Make a prediction first:** after the model has read 5 tokens, how many numbers does its cache hold? And after 500?
+**Make a prediction first:** for a batch of one, with 2 layers, 16 inner channels per layer, a width-3 convolution and 4 state entries per channel, how many numbers will the cache hold after 5 tokens? After 500?
 '''
 
 # ! CELL TYPE: markdown
@@ -1654,7 +1649,7 @@ This is the equivalent of loading GPT-2's weights into the transformer you built
 
 We'll compare four things on the prompt `[10, 314, 2718, 11]`: all 25 hidden states, the final logits, logits from your one-token cache, and three greedily generated tokens.
 
-**Make a prediction first:** across 25 hidden states and the whole vocabulary of logits, how large will your largest difference from Hugging Face be: about 1e-1, 1e-3, 1e-5, or exactly 0?
+**Make a prediction first:** across 25 hidden states and the whole vocabulary of logits, which scale do you expect for the largest absolute difference from Hugging Face's model? Choose from exactly zero, 1e-5, 1e-4, 1e-3 or 1e-1.
 (Hugging Face's CPU path adds the same numbers in a different order from yours, and float32 rounds differently for different orders.)
 '''
 
@@ -1674,8 +1669,12 @@ r'''
 
 Implement three things. `hf_to_local_key(hf_key)` maps one Hugging Face parameter name to the name in your module tree, and raises `KeyError` for a name it doesn't recognise.
 Your tree mirrors the public one (`backbone.embeddings`, `backbone.layers.i.norm`, `backbone.layers.i.mixer.*`, `backbone.norm_f`, `lm_head`), so this is short; the point is to be strict.
-`load_hf_mamba_weights(local_model, hf_state_dict)` renames every key and loads with `strict=True`, returning how many tensors it mapped and the missing and unexpected keys.
-`pinned_mamba_cpu_parity()` loads both models, runs the four comparisons above, and returns a report of the largest and mean differences.
+`load_hf_mamba_weights(local_model, hf_state_dict)` renames every key and loads with `strict=True`. Return a dictionary with `mapped_tensor_count`, `missing_keys` and `unexpected_keys`.
+`pinned_mamba_cpu_parity()` loads both models and runs the four comparisons above. Extend that dictionary with `model_id`, `revision` and the following fields.
+
+- Record `hidden_state_count`, `hidden_max_abs_diff`, the index `hidden_worst_layer` of that maximum and `hidden_max_mean_abs_diff` (the largest of the per-layer means).
+- For logits, report `logits_max_abs_diff`, `logits_mean_abs_diff` and `logits_top1_agreement` (the fraction of positions with the same top token).
+- Compare your cached logits with your full pass in `cache_max_abs_diff`. Return `greedy_tokens_match` and your whole sequence as a list in `generated_tokens`.
 
 `load_pinned_mamba_130m_cpu` is given: it downloads the pinned checkpoint and builds the two models. The tests that run with this cell use stand-ins, so they take a moment, not a download.
 '''
@@ -1927,9 +1926,9 @@ r'''
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-All 25 hidden states match to at most 9.9e-05 (mean 3.3e-06), the logits to at most 1.2e-04 (mean 2.1e-05), and the one-token cache reproduces the full pass to 3.0e-04. The top-1 token agrees at every position and the three greedy tokens are identical.
-That is float32 rounding: between 1e-3 and 1e-5, and smaller on average than at the worst entry. A wrong convolution direction, a missing gate or a mismapped tensor would change the logits by far more, and the tests of Parts 1 to 3 catch those.
-This is why the check is a *strict* load of 243 tensors followed by a comparison of everything the model computes, not only its answer: your model is the released architecture, not an approximation of it.
+Across all 25 hidden states, the largest absolute difference is about 9.92e-05. The printed 3.321e-06 is the largest of the 25 mean absolute differences. For logits, the maximum is about 1.22e-04 and the mean about 2.12e-05.
+Your one-token cache reproduces the full pass to about 3e-04. The top token agrees at every position and both models generate the same three tokens.
+These small discrepancies are consistent with float32 rounding. Matching the hidden states along the way is a stronger check than agreeing on three tokens alone.
 </details>
 '''
 
@@ -1950,7 +1949,7 @@ Take a state with a single number. Give each token an *event*, and read what Mam
 - **ERASE** clears it: $\bar a = 0$, $\bar b = 0$.
 
 A WRITE, a long stretch of HOLDs, and a READ is the smallest memory task there is.
-We'll run it through three mechanisms that get exactly the same inputs: the selective state; one **causal attention** head whose query picks out the earlier WRITE (a ceiling: it sees every earlier token); and an actual width-8 **depthwise causal convolution**.
+We'll compare a selective state, a width-8 depthwise causal convolution and one causal attention head. The head scores each WRITE at $+g$ and every other visible position at $-g$, including the READ. The parameter `logit_gap` sets $g$, so the scores differ by $2g$ (60 by default).
 This is an organism, not Mamba-130M: its gates are written by hand, so it shows what the architecture *can* do, not what any trained model *does*. Part 5 asks the second question.
 
 The helpers that build the gates, read out the state and implement the two controls are given. You implement the intervention, which sets the state to a chosen value at a chosen position and lets the recurrence carry on.
@@ -2141,7 +2140,7 @@ if MAIN:
 # ! TAGS: []
 
 r'''
-Now sweep the distance from the WRITE to the READ, with four values written each time, and see which mechanism keeps the value.
+We measure distance by subtracting the WRITE index from the READ index. At distance $d$ there are $d-1$ HOLDs between them. We'll try four written values separately at each distance and average the absolute errors.
 
 **Make a prediction first:** plot the error of each read against the distance from 1 to 32. Which mechanism's error stays at zero, which one rises, and at what distance does the rise start for the width-8 convolution?
 '''
@@ -2203,8 +2202,7 @@ r'''
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-The selective state and attention have zero error at every distance. The width-8 convolution is exact at distances 1, 2 and 4, and wrong by exactly 1.0 from distance 8 on: a width-8 window sees a write only up to 7 tokens back.
-An error of 1.0 is the mean size of the written values: the read is 0, not a blurred version of the value.
+The selective state and this attention head have zero error to the precision shown. The width-8 convolution is exact at distances 1, 2 and 4. It can reach only 7 tokens back, so from distance 8 it misses by the whole magnitude of each write. Those four magnitudes average 1.0.
 Panel C shows the long-delay read of a written 1.5: the selective state and attention return 1.5, the convolution returns 0, and so does the selective state when we erase it right after the WRITE (the causal control: the state is what carries the value).
 Attention succeeding shows the task isn't impossible. The convolution failing shows what a finite window costs. The erase control shows where the selective model keeps the value.
 </details>
@@ -2218,7 +2216,7 @@ r'''
 ## Try it yourself: distance and window
 
 Change `PLAY_DISTANCES` and `PLAY_CONV_KERNEL`. Predict the first distance at which the convolution fails before you run it.
-Then edit `causal_attention_memory`'s `logit_gap` (the default 30 makes attention certain), and watch what happens to its error as the score gap shrinks and the number of distractors grows: attention is global, but its softmax dilutes.
+Then try a smaller `logit_gap` in `causal_attention_memory`. If you change it from 30 to 1, the WRITE's advantage over each distractor falls from 60 to 2. How much does that matter when there are lots of distractors?
 '''
 
 # ! CELL TYPE: code
@@ -2247,7 +2245,7 @@ r'''
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-With a width-16 convolution the horizon moves out: the convolution is exact at distances 1, 4 and 8 and wrong by the whole value from 16 on (a window of 16 reaches back 15 tokens). The selective state and attention stay exact at every distance.
+With a width-16 convolution the horizon moves out: the convolution is exact at distances 1, 4 and 8 and wrong by the whole value from 16 on (a window of 16 reaches back 15 tokens). The errors for the selective state and our WRITE-key head still round to zero.
 Now edit `causal_attention_memory`'s `logit_gap` and rerun.
 </details>
 '''
@@ -2332,7 +2330,7 @@ r'''
 
 The state trace is `[1, 1, 1, 1, 0, 0, 0]`: written at the first event, held until the ERASE at position 4, then zero. The selective state reads 1.0 before the ERASE and 0.0 after it. The intervened state (zeroed at position 1) reads 0 at both READs.
 The width-2 convolution reads 0 at both, because the WRITE is more than one token back.
-The WRITE-key attention head reads 1.0 at **both**: it finds the WRITE at any distance and doesn't know that an ERASE came after it, so after the ERASE it returns a stale value. Selecting the write is not the same as tracking what the memory should hold.
+The WRITE-key head reads 1.0 at **both**. Its scores depend only on whether each token is a WRITE. They give it no way to tell that a later ERASE cancelled the write. How would you change those scores if the query could see the most recent ERASE?
 </details>
 '''
 
@@ -2345,7 +2343,7 @@ r'''
 
 - Your model, loaded with the released weights, matches Hugging Face's hidden states, logits, cache logits and greedy tokens to float32 rounding. You built the released architecture.
 - In an organism with hand-written gates, a selective state holds a value for as long as you like, erases on command, and a state intervention removes the value from every later READ.
-- Attention finds the write at any distance but can't erase it. A width-K convolution forgets exactly at its window.
+- Our WRITE-key head keeps selecting a stale write after ERASE. A width-$K$ convolution loses a write once it's $K$ tokens back.
 - This is what the architecture *can* do. Whether the trained model does it is Part 5.
 '''
 
@@ -2386,8 +2384,8 @@ r'''
 ## What Δ does per token
 
 In the toy organism, a WRITE had $\bar a = 0$ and a HOLD had $\bar a = 1$. In the real model nobody wrote those gates down; the model has Δ.
-Recall that $\bar a = e^{\Delta A}$: a large Δ makes $\bar a$ small (the old state is forgotten and the token is written hard), and a small Δ leaves the state almost untouched.
-So Δ at a token is the model's choice of how much to write it and how much to forget. Each layer has one Δ per channel, 1,536 numbers per token.
+For a fixed negative $A$, a larger Δ shrinks $\bar a = e^{\Delta A}$ and scales up the input term $\Delta B u$. But if $B$ or $u$ is zero, even a huge step writes nothing.
+Each layer has one Δ per channel, 1,536 numbers per token.
 We'll summarise them by their mean over channels, and read them from the model without changing it, with a **forward hook**: a function PyTorch calls with a module's output every time the module runs.
 
 One practical point. The very first token of a sequence has no beginning-of-text token before it, and the model treats it differently: its Δ is about twice that of an average token. We leave position 0 out of every average.
@@ -2471,11 +2469,11 @@ r'''
 # ! TAGS: []
 
 r'''
-Now read Δ from the real model. We use 192 documents of the Pile (`NeelNanda/pile-10k`, pinned), 128 tokens each, in plain ASCII so that every token is one of our classes.
-To compare layers, whose Δ differ in scale, we divide each layer's Δ by its own average over the sample, so that "1.0" means "an average token in that layer". Then we average the relative Δ over the 24 layers for each class of token.
+Now read Δ from 192 plain-ASCII documents of the Pile (`NeelNanda/pile-10k`, pinned), 128 tokens each. Whitespace gets its own class. For the other tokens we strip surrounding whitespace and look for all digits, all punctuation or all letters. We split words using a short list of function words.
+We divide each layer's Δ by its own mean across **all** positions except position 0 of each document, including mixed pieces like `a1`. We leave mixed pieces out of the five named groups when we average the relative Δ over tokens and layers.
 
-**Control:** shuffle the class labels across tokens, many times. If a class's relative Δ is far from 1.0 only because of the particular tokens we happened to label, shuffled labels will show it. Go deeper:
-[0.7 Foundations Toolkit, Part 5](../../../chapter0_fundamentals/exercises/part7_foundations_toolkit/0.7_Foundations_Toolkit_exercises.ipynb) builds this kind of permutation null.
+**Control.** Shuffle the labels across positions 200 times and collect the five class means after each shuffle. We'll show the middle 90% of these 1,000 values as a reference band. Each class contributes to the same band. Go deeper with
+[0.7 Foundations Toolkit, Part 5](../../../chapter0_fundamentals/exercises/part7_foundations_toolkit/0.7_Foundations_Toolkit_exercises.ipynb) for a worked example of a permutation null.
 '''
 
 # ! CELL TYPE: code
@@ -2550,10 +2548,9 @@ r'''
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-Spaces and newlines get 1.65 times an average token's Δ in the average layer, the largest of any class and far outside the band that shuffled class labels give (0.98 to 1.02).
-Function words are slightly above average (1.10), digits are lowest (0.86), and content words (0.92) and punctuation (0.91) are indistinguishable.
-So the answer to the prediction is that Δ is *not* larger on content words or on punctuation, and that spaces get the largest Δ.
-Two things to keep in mind: the classes are our own heuristics, and an average over 1,536 channels hides channels that behave differently. The heatmap in the next cell shows the same thing token by token.
+After dropping the first token of each document we have 24,384 positions. The five counts sum to 24,258, leaving 126 outside the named groups.
+Spaces and newlines have the largest mean relative Δ (1.654). Function words are slightly above average (1.105) and digits are lowest (0.857). The content-word mean is a little higher than the punctuation mean, 0.923 against 0.915.
+That gap of 0.008 is small. The pooled shuffle band (0.978 to 1.023) describes the spread of class means under random labelling. To test the gap itself you'd need a comparison of the two means, for instance shuffling labels just between those two groups.
 </details>
 '''
 
@@ -2564,8 +2561,8 @@ Two things to keep in mind: the classes are our own heuristics, and an average o
 r'''
 ## Try it yourself: Δ across a prompt
 
-Type your own prompt. The heatmap shows Δ for every layer (rows) and every token (columns), each layer divided by its own average over the sample above, so bright means "this layer is writing this token harder than usual".
-Try a line of code, a list of numbers, a paragraph in another language, a repeated sentence. Which tokens light up across many layers at once, and which layers light up for almost any token?
+Type your own prompt. Each row is a layer and each column a token. **Darker means larger Δ** relative to that layer's sample mean. Pale cells have smaller step sizes. To tell how much the input actually adds to the state you'd also need $B$ and $u$.
+Try a line of code, a list of numbers, a paragraph in another language or a repeated sentence. Which tokens have dark cells across many layers? Which layers have them for almost any token?
 '''
 
 # ! CELL TYPE: code
@@ -2593,7 +2590,7 @@ r'''
 r'''
 ## Does the real model remember?
 
-Δ tells us how the model writes. Whether the model *remembers* is a different question, and we can ask it directly. Give it a list of key-digit pairs, with each key a common word and each digit random, and then repeat one key:
+Δ tells us one part of how the model updates its state. Whether the model *remembers* is a different question, and we can ask it directly. Give it a list of key-digit pairs, with each key a common word and each digit random, and then repeat one key:
 
 ```
  apple 3, river 7, stone 1, ... , lemon 4, apple
@@ -2744,11 +2741,11 @@ Now the sweep. For five distances, we run 200 prompts through the released model
 
 - **intact:** nothing touched;
 - **state erased after the pair:** every layer's state zeroed right after the key-digit pair we'll ask about;
-- **state erased before the pair:** every layer's state zeroed right before it, which removes the pairs that came earlier but not the one we ask about;
+- **state erased before the pair:** we clear the SSM history immediately before the target, keeping the convolution caches and letting the model process the pair itself.
 - **state erased before every token:** the model keeps its convolution caches and its own token-by-token update, but carries nothing forward in its SSM state. This is our convolution-only control.
   (Dropping the readout altogether, by zeroing $C$, is not a fair control: it breaks the model at every distance, even 8 tokens, so it proves nothing about memory.)
 
-**Make a prediction first:** which hurts recall: erasing the state after the pair, or before it? And what will the model with no memory in its state score? (Stacking 24 layers of width-4 convolutions lets the last token reach back 73 tokens. Will recall survive out to that distance without a state?)
+**Make a prediction first:** which wipe hurts recall more, the one before the pair or the one after it? If we wipe the state before every token, 24 layers of width-4 convolutions still cover 73 positions including the current one. How much recall do you expect within those 72 tokens of history?
 '''
 
 # ! CELL TYPE: code
@@ -2822,11 +2819,10 @@ r'''
 <summary>Help - how should I interpret this?</summary>
 
 **Intact:** the model puts the right digit first among ten 35 to 45% of the time out to 92 tokens, and 31% at 188 tokens, against 10% by chance (each cell is about ±7 points at 95%).
-It is lowest at 8 tokens, where only 7 pairs have been read, which suggests it needs a few examples to pick up the format; we didn't test that. **State erased right after the pair:** 8 to 9% at every distance, chance. The memory is gone.
-**State erased before the pair:** 13 to 28%, above chance but well below intact.
-Erasing before the pair also removes the earlier pairs that taught the model the format, so this control costs recall for a second reason, and the ordering "after is far worse than before" is the part that carries the point.
-**State erased before every token:** 9 to 13% at every distance, even 8 tokens, well inside the 73-token reach of the stacked convolutions: the model doesn't use its convolutions as a memory for this task.
-The organism in panel A is perfect and the real model is not, but the real model shows the same shape: a finite window forgets at once, the state holds.
+Recall at 8 tokens is 35% after just 7 pairs. Perhaps the model needs a few examples to pick up the format. **Erasing the state right after the pair** cuts recall to 8–9% at every distance, close to chance.
+**Erasing the state before the pair** leaves recall at 13–28%. This also removes the recurrent history of the earlier examples, so even a wipe that spares the target pair can hurt. At 92 tokens compare 45% intact, 22% erased before and 9% erased after.
+**Erasing the state before every token** leaves recall at 9–13%. It's already near chance at 8 tokens, well within the convolutions' reach. Compare that with panel A, where the hand-built convolution recalls perfectly up to a sharp cutoff.
+At 188 tokens there are 62 intervening pairs and four earlier ones. Even with 66 other pairs present, recall is 31% intact and 8% after the wipe immediately following the target.
 </details>
 '''
 
@@ -2837,10 +2833,9 @@ The organism in panel A is perfect and the real model is not, but the real model
 r'''
 ## Summary of 5️⃣
 
-- Δ is the model's step size, token by token. On ordinary text it is largest on spaces and newlines and smallest on digits, and it doesn't separate content words from punctuation. Shuffled class labels stay near 1.0, so these differences are not noise.
-- The released Mamba-130M recalls a key-digit pair well above the 10% of chance, out to 188 tokens.
-  Wiping its recurrent state right after the pair takes it to chance, wiping it before the pair costs part of it (it removes the earlier pairs that show the format) but not all, and a model that carries nothing in its state is at chance at every distance we tried.
-- The organism's shape is there in the real model: the state holds, and a finite window doesn't. But the real model is far from the organism's perfect recall (a third to a half of the time, not always), and the quiz asks what you can predict about it.
+- In our Pile sample, spaces and newlines have the highest mean relative Δ and digits the lowest. Content words and punctuation differ by just 0.008. The pooled shuffled means cluster around 1.
+- Mamba-130M recalls the digit on 31% of prompts at 188 tokens, against a 10% guessing baseline. Wiping the SSM state after the pair brings recall close to chance. Wiping before the pair can hurt too, even though the model still reads the pair.
+- The convolution caches survive every wipe. On their own, with the recurrent state reset before each token, they give near-chance recall even at the shortest delay we tried.
 '''
 
 # ! CELL TYPE: markdown
@@ -3275,13 +3270,13 @@ r'''
 r'''
 ## What this lesson doesn't show
 
-Everything about the real model here is one checkpoint (Mamba-130M, the smallest released), one task (ten digits behind common-word keys), a few hundred prompts in each cell (about ±5% at 95%), and one tokenizer. The organism is a hand-written model of memory, not a trained one.
+We studied one checkpoint (Mamba-130M), one task (ten digits behind common-word keys) and one tokenizer. Each cell of the distance sweep used 200 prompts. At 40% recall that's roughly ±7 percentage points at 95%. The organism is a hand-written model of memory.
 
 - We did not show that larger Mamba models, or this one on other tasks, keep memory the way it keeps these pairs. We did not test pairs whose values are words, or keys that repeat.
-- Erasing the state wipes all 24 layers at once. Wiping a single layer's state (quiz question 3) shows the memory isn't in one layer. We didn't look for which layers, channels or state dimensions hold a pair.
+- Most recall survives erasing layer 12 alone. Another single layer could hold the pair, or several layers could share it. Try erasing each layer in turn on the same prompts, then pairs of layers. Which combinations cost more recall than either erase alone?
 - "Recall falls to chance when the state is wiped" says the state is *needed*. It doesn't say the digit is stored in the state in a form we could read out: the wipe could also break something the model needs to use the key.
   A stricter control would patch the state from a run with a different digit and check that the answer follows the patch.
-- Δ is averaged over 1,536 channels. A layer can be writing in some channels and holding in others, and the average hides it. Our classes are plain heuristics (a short list of function words, "starts with a digit"), on ASCII documents from one sample of the Pile.
+- Δ is averaged over 1,536 channels. A layer can be writing in some channels and holding in others, and the average hides it. Our classes are plain heuristics (a short list of function words, "all digits after stripping whitespace"), on ASCII documents from one sample of the Pile.
 - The convolution-only control erases the state before every token. Zeroing $C$ instead is a different control, and it breaks the model at every distance. We use the first because it removes memory and keeps the model working.
 - The scan you wrote is the readable one: $O(T)$ steps in a Python loop, or $O(T \log T)$ work in the parallel form. It says nothing about the speed of the released CUDA kernel.
 '''

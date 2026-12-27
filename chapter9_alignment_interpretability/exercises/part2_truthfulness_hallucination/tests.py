@@ -1,6 +1,7 @@
 """Tests for [9.2]. The toy tests use tiny NumPy fixtures; the model tests use a two-layer, randomly initialised
 Qwen3 and a hashing word tokenizer, so they run on a CPU in seconds and download nothing."""
 
+import random
 import re
 import zlib
 from types import SimpleNamespace
@@ -168,6 +169,10 @@ def test_statement_dataset(fn, cities):
     pair = lambda s: frozenset(re.findall(r"[a-z]+(?:-[a-z]+)?", s.lower().replace(" is larger than ", " ").replace(" is smaller than ", " ")))
     overlap = {pair(s) for s in seen["larger_than", "train"][0]} & {pair(s) for s in seen["larger_than", "test"][0]}
     assert not overlap, "A pair of numbers appears in both train and test"
+    assert "The city of Qom is in Venezuela." in seen["cities", "test"][0], (
+        "With seed 0, Qom's wrong country should be Venezuela. Draw from the sorted countries excluding the "
+        "right one for every shuffled city before splitting, even when you only need the test set."
+    )
     done("test_statement_dataset")
 
 
@@ -352,4 +357,17 @@ def test_entity_dataset(fn, known_athletes):
     assert all(len(n.split()) == 2 for n in fake), "Made-up names should be 'First Last'"
     assert fn(seed=0)[0] == names, "The same seed must give the same names"
     assert fn(seed=1)[0] != names, "A different seed should give different made-up names"
+    # Repeat the notebook split to check that both hand labels exist for each of the ten answers we'll inspect.
+    rng = random.Random(0)
+    n = len(known_athletes)
+    rng.sample(range(n), n)
+    test_indices = rng.sample(range(n, 2 * n), n)[n // 2 :]
+    labelled = {
+        "Maria Margruez", "Oliver Venmundini", "Aisha Norlorard", "Aisha Fengruski", "Tomas Marvikski",
+        "Tomas Brapelini", "Kenji Ostselini", "Nadia Tavfener", "Oliver Tavrathstad", "Samuel Dorlinski",
+    }
+    assert {names[i] for i in test_indices[:10]} == labelled, (
+        "The seed-0 test names must match the hand labels. Use four separate rng.choice calls in order "
+        "(syllable, syllable, ending, first name) and put the made-up names after the known athletes."
+    )
     done("test_entity_dataset")

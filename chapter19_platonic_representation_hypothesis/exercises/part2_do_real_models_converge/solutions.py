@@ -30,7 +30,7 @@ from research_tools import ResearchLog, claim_verdict, write_note
 
 from chapter19_platonic_representation_hypothesis.exercises.part2_do_real_models_converge import tests, utils
 from chapter19_platonic_representation_hypothesis.exercises.prh_tools import (
-    calibrated_p, knn_adjacency, mutual_knn_grid, null_of_max,
+    calibrated_p, knn_adjacency, knn_indices, mutual_knn_grid, null_of_max,
 )
 
 device = t.device("cuda" if t.cuda.is_available() else "cpu")
@@ -43,21 +43,21 @@ if MAIN:
 CLAIMS = {
     "C1": {
         "claim": "Language models that are better at language modelling align more with vision models.",
-        "source": "https://arxiv.org/abs/2405.07987 (S01, section 2.4 and Fig. 3)",
-        "test": "Calibrated mutual k-NN (k = 10, maximum over layer pairs) between each Pythia and DINOv2-B, against bits per byte.",
-        "refuted_if": "The calibrated difference between Pythia-1.4B and Pythia-70M has an interval at or below zero.",
+        "source": "https://arxiv.org/abs/2405.07987 (Huh et al., section 2.4 and Fig. 3)",
+        "test": "Check the language ordering, then compare calibrated mutual k-NN with DINOv2-B, 1.4B minus 70M, on the same rows.",
+        "refuted_if": "With lower bits per byte for 1.4B and CLIP passing, the calibrated difference has an interval at or below zero.",
     },
     "C3": {
-        "claim": "Denser, longer captions align better with vision models.",
-        "source": "https://arxiv.org/abs/2405.07987 (S01, section 6)",
-        "test": "Calibrated mutual k-NN of Pythia-1.4B with captions cut to 10 and 20 words, against the full captions.",
-        "refuted_if": "Cutting the captions doesn't lower calibrated alignment.",
+        "claim": "More descriptive captions align better with vision models.",
+        "source": "https://arxiv.org/abs/2405.07987 (Huh et al., Fig. 9 and Appendix E)",
+        "test": "Pythia-1.4B calibrated mutual k-NN on original captions minus ten-word prefixes, with a second check at twenty.",
+        "refuted_if": "Our proxy predicts a drop at ten words. A flat or higher score goes against that prediction here.",
     },
     "C4": {
         "claim": "After calibration the local score keeps the trend with model quality and the global scores lose it.",
-        "source": "https://arxiv.org/abs/2602.14486 (S03, section 6.3)",
-        "test": "Calibrated mutual k-NN and calibrated debiased CKA side by side across the ladder.",
-        "refuted_if": "Debiased CKA keeps the trend as well as mutual k-NN does, or neither keeps it.",
+        "source": "https://arxiv.org/abs/2602.14486 (Gröger et al., section 6.3 and Appendix E.8)",
+        "test": "Compare each metric's Pearson correlation with Pythia's language rank before and after null subtraction.",
+        "refuted_if": "Both correlations stay strong after calibration, or both collapse on our five models.",
     },
 }
 if MAIN:
@@ -66,13 +66,15 @@ if MAIN:
 # %%
 
 log = ResearchLog()
-log.add("question", "Does calibrated alignment with DINOv2 rise across Pythia 70M to 1.4B on S01's 1,024 WIT pairs?")
+log.add("question", "Does calibrated alignment with DINOv2 rise across Pythia 70M to 1.4B on 1,024 WIT pairs?")
 PREDICTIONS = {"raw_1.4b": (0.08, 0.20), "calibrated_1.4b": (0.03, 0.15), "calibrated_clip": (0.15, 0.50), "rise_70m_to_1.4b": (-0.02, 0.06)}
 VERDICT_RULE = (
-    "The positive control passes if CLIP's calibrated mutual k-NN has p <= 0.01 and exceeds the largest Pythia's. "
-    "Each claim's effect is a 95% bootstrap interval over items, compared with a smallest counted effect of 0.02 by claim_verdict."
+    "For C1 require CLIP p <= 0.01 and higher calibrated mutual k-NN than every Pythia. "
+    "Also require lower bits per byte at 1.4B than at 70M. Otherwise C1 is inconclusive. "
+    "Apply claim_verdict to the paired 95% item interval for 1.4B minus 70M with reference size 0.02. "
+    "Report C3's full-minus-ten-word difference and C4's Pearson correlations of scores with language rank descriptively."
 )
-MIN_EFFECT = 0.02
+REFERENCE_RISE = 0.02
 log.add("registered", f"Predictions {PREDICTIONS}. Verdict rule: {VERDICT_RULE}")
 if MAIN:
     tests.test_predictions(PREDICTIONS, VERDICT_RULE, log)
@@ -147,7 +149,7 @@ if MAIN:
     BPB: dict[str, float] = {}
     
     model, processor = utils.load_dinov2(device)
-    FEATURES["dinov2"] = extract_vision_features(model, processor, images)[1:]  # layer 0's class token is the same for every image
+    FEATURES["dinov2"] = extract_vision_features(model, processor, images)[1:]
     del model
     model, processor = utils.load_clip(device)
     FEATURES["clip_text"] = extract_language_features(model.text_model, processor.tokenizer, captions, max_length=77)
@@ -180,19 +182,27 @@ if MAIN:
 
 # %%
 
+N_PERM = 1000
+
+
+def mnn_null(language: Tensor, vision_stack: Tensor, seed: int = 0, n_perm: int = N_PERM) -> tuple[float, Tensor]:
+    """The observed maximum of mutual k-NN over layer pairs, and its null of the whole search (the vision side re-paired)."""
+    language_adjacency = knn_adjacency(language, 10)
+    n = language.shape[1]
+
+    def statistic(adj: Tensor, images: Tensor) -> Tensor:
+        return t.einsum("aij,bij->ab", adj, knn_adjacency(images, 10)) / (n * 10)
+
+    observed = float(statistic(language_adjacency, vision_stack).max())
+    return observed, null_of_max(language_adjacency, vision_stack, n_perm, t.Generator().manual_seed(seed), statistic=statistic).cpu()
+
+
 if MAIN:
-    N_PERM = 1000
-    
-    
-    def mnn_null(language: Tensor, vision_stack: Tensor, seed: int = 0, n_perm: int = N_PERM) -> tuple[float, Tensor]:
-        """The observed maximum of mutual k-NN over layer pairs, and its null of the whole search (the vision side re-paired)."""
-        language_adjacency = knn_adjacency(language, 10)
-        n = language.shape[1]
-        statistic = lambda adj, B: t.einsum("aij,bij->ab", adj, knn_adjacency(B, 10)) / (n * 10)  # noqa: E731
-        observed = float(statistic(language_adjacency, vision_stack).max())
-        return observed, null_of_max(language_adjacency, vision_stack, n_perm, t.Generator().manual_seed(seed), statistic=statistic).cpu()
-    
-    
+    tests.test_mnn_null(mnn_null)
+
+# %%
+
+if MAIN:
     started = time.perf_counter()
     NULLS: dict[str, Tensor] = {}
     observed, NULLS["clip"] = mnn_null(on_device("clip_text"), on_device("clip_image"))
@@ -250,9 +260,6 @@ if MAIN:
     print(f"(took {time.perf_counter() - started:.0f} s)")
 
 # %%
-
-from chapter19_platonic_representation_hypothesis.exercises.prh_tools import knn_indices
-
 
 def per_item_mutual_knn(X: Tensor, Y: Tensor, k: int = 10) -> Tensor:
     """For each example, the fraction of its `k` cosine neighbours that X and Y agree on: `[n]`."""
@@ -316,7 +323,7 @@ if MAIN:
         cut = [" ".join(c.split()[:words]) for c in captions]
         observed, null = mnn_null(extract_language_features(model, tokenizer, cut).to(device), vision)
         TRUNCATION[f"{words} words"] = observed - float(null.mean())
-        print(f"captions cut to {words} words ({sum(len(c.split()) > words for c in captions)} of 1,024 changed): calibrated mutual k-NN {TRUNCATION[f'{words} words']:.3f} (p = {calibrated_p(observed, null):.4f})")
+        print(f"captions cut to {words} words ({sum(len(c.split()) > words for c in captions)} of 1,024 shortened): calibrated mutual k-NN {TRUNCATION[f'{words} words']:.3f} (p = {calibrated_p(observed, null):.4f})")
     print(f"all words: {CALIBRATED['1.4b']:.3f} ({time.perf_counter() - started:.0f} s)")
     del model
     gc.collect()
@@ -346,53 +353,88 @@ if MAIN:
     from chapter19_platonic_representation_hypothesis.exercises.prh_tools import edge_overlap, mst_edges
     
     grid = mutual_knn_grid(on_device("1.4b"), vision)
-    a, b = divmod(int(grid.argmax()), grid.shape[1])
+    use_last = False
+    a, b = (grid.shape[0] - 1, grid.shape[1] - 1) if use_last else divmod(int(grid.argmax()), grid.shape[1])
     language_tree, vision_tree = mst_edges(FEATURES["1.4b"][a]), mst_edges(FEATURES["dinov2"][b])
     shuffled_tree = mst_edges(FEATURES["dinov2"][b][t.randperm(1024, generator=t.Generator().manual_seed(0))])
-    print(f"best pair: Pythia-1.4B layer {a}, DINOv2 layer {b + 1}; MST edge overlap {edge_overlap(language_tree, vision_tree):.3f}, with the images shuffled {edge_overlap(language_tree, shuffled_tree):.3f}")
+    pair_label = "last pair" if use_last else "best pair"
+    print(f"{pair_label}: Pythia-1.4B layer {a}, DINOv2 layer {b + 1}; MST edge overlap {edge_overlap(language_tree, vision_tree):.3f}, with the images shuffled {edge_overlap(language_tree, shuffled_tree):.3f}")
 
 # %%
 
+def rank_trend(bpb: dict[str, float], scores: dict[str, float]) -> float:
+    """Pearson correlation of strength rank (1 = worst) with the model's alignment score."""
+    ordered = sorted(bpb, key=bpb.__getitem__, reverse=True)
+    ranks = np.arange(1, len(ordered) + 1)
+    return float(np.corrcoef(ranks, [scores[name] for name in ordered])[0, 1])
+
+
 if MAIN:
-    def paired_rise(small: str, large: str, n_boot: int = 1000, seed: int = 0) -> tuple[float, float]:
-        """Bootstrap interval of calibrated(large) - calibrated(small), resampling the shared items once for both."""
-        draws = t.randint(1024, (n_boot, 1024), generator=t.Generator().manual_seed(seed))
-        rise = ITEMS[large].double()[draws].mean(1) - ITEMS[small].double()[draws].mean(1)
-        rise = rise - (float(NULLS[large].mean()) - float(NULLS[small].mean()))
-        return tuple(float(x) for x in t.quantile(rise, t.tensor([0.025, 0.975], dtype=t.float64)))
-    
-    
-    control_ok = P_VALUES.get("clip", calibrated_p(RAW["clip"], NULLS["clip"])) <= 0.01 and CALIBRATED["clip"] > max(CALIBRATED[n] for n in LADDER)
+    tests.test_rank_trend(rank_trend)
+
+# %%
+
+def c1_verdict(bpb: dict[str, float], interval: tuple[float, float], control_ok: bool) -> str:
+    """The registered endpoint contrast tests C1 only when 1.4B predicts text better."""
+    if bpb["1.4b"] < bpb["70m"]:
+        return claim_verdict(interval, REFERENCE_RISE, control_ok)
+    return "inconclusive"
+
+
+def paired_rise(small: str, large: str) -> tuple[float, float]:
+    """Conditional item interval, holding the two selected layer pairs and null means fixed."""
+    low, high = bootstrap_over_items(ITEMS[large] - ITEMS[small])
+    offset = float(NULLS[large].mean()) - float(NULLS[small].mean())
+    return low - offset, high - offset
+
+
+if MAIN:
+    tests.test_c1_verdict(c1_verdict)
+    control_ok = calibrated_p(RAW["clip"], NULLS["clip"]) <= 0.01 and CALIBRATED["clip"] > max(CALIBRATED[n] for n in LADDER)
     c1 = paired_rise("70m", "1.4b")
-    c3 = (TRUNCATION["all words"] - TRUNCATION["10 words"],) * 2
-    cka_rise = CKA_CALIBRATED["1.4b"] - CKA_CALIBRATED["70m"]
-    c4 = (c1[0] - cka_rise, c1[1] - cka_rise)
+    c3 = TRUNCATION["all words"] - TRUNCATION["10 words"]
+    trends = {}
+    if len(set(BPB.values())) == len(BPB):
+        trends = {
+            "mutual k-NN": (rank_trend(BPB, RAW), rank_trend(BPB, CALIBRATED)),
+            "debiased CKA": (rank_trend(BPB, CKA_DEBIASED), rank_trend(BPB, CKA_CALIBRATED)),
+        }
     VERDICTS = {
-        "C1": claim_verdict(c1, MIN_EFFECT, control_ok),
-        "C3": claim_verdict(c3, MIN_EFFECT, control_ok),
-        "C4": claim_verdict(c4, MIN_EFFECT, control_ok),
+        "C1": c1_verdict(BPB, c1, control_ok),
+        "C3": "inconclusive",
+        "C4": "inconclusive",
     }
     print(f"positive control (CLIP) passed: {control_ok}")
-    for claim, interval in [("C1", c1), ("C3", c3), ("C4", c4)]:
-        print(f"{claim}: effect [{interval[0]:+.3f}, {interval[1]:+.3f}] -> {VERDICTS[claim]}")
+    print(f"bits per byte at 1.4B {BPB['1.4b']:.3f}, at 70M {BPB['70m']:.3f}")
+    if BPB["1.4b"] >= BPB["70m"]:
+        print("1.4B did not predict text better. The registered size contrast cannot settle C1.")
+    print(f"C1: conditional item interval [{c1[0]:+.3f}, {c1[1]:+.3f}] -> {VERDICTS['C1']}")
+    print(f"C3: full minus ten words {c3:+.3f} (point estimate)")
+    if not trends:
+        print("C4: language scores tie, so we skip the rank comparison.")
+    for metric, (before, after) in trends.items():
+        print(f"C4: {metric} correlation with language rank {before:.3f} -> {after:.3f}")
     log.add("confirmation", "Verdicts: " + "; ".join(f"{k}: {v}" for k, v in VERDICTS.items()))
 
 # %%
 
 if MAIN:
     CHECKLIST = {
-        1: "Primary source S01 (Huh et al. 2024); S03 re-tested it with calibration and found the local trend survives.",
-        2: "C1 is a correlational claim across models; our evidence is the same kind, at a smaller scale.",
-        3: f"Pythia 70M-1.4B and DINOv2-B are open; S01's ladder starts at 560M. WIT pairs: no licence on the dataset card, not redistributed.",
-        4: "1,024 pairs, one seed per model; intervals by bootstrap over items; nulls of 1,000 (mutual k-NN) and 200 (CKA) permutations.",
-        5: "Mutual k-NN at the best layer pair is S01's metric; bits per byte on 64 Pile documents instead of 4M OpenWebText tokens.",
-        6: "All 1,024 pairs, not selected examples.",
-        7: f"The shuffled-pair null is the random baseline; the untrained Pythia-160M scores {CALIBRATED['untrained_160m']:.3f} calibrated.",
-        8: "No intervention; not applicable.",
-        9: "No training on the pairs; nothing to leak.",
-        10: "The layer choice is a search, paid for by the null; k, pooling and feature clipping were not varied.",
-        11: "No intervention; not applicable.",
-        12: "Alternative: a bigger model's larger layer search, not convergence, raises the raw score. Calibration tells them apart.",
+        1: "Huh et al. (2024), Fig. 3 and Fig. 9. Gröger et al. (2026), Table 2.",
+        2: (
+            f"C1 is correlational. Bits per byte at 1.4B {BPB['1.4b']:.3f}, at 70M {BPB['70m']:.3f}. "
+            + ("1.4B predicts text better." if BPB["1.4b"] < BPB["70m"] else "The language ordering required by C1 is absent.")
+        ),
+        3: "Pythia 70M to 1.4B and DINOv2-B. WIT images and captions are loaded from the pinned subset and stay local.",
+        4: "1,024 pairs. C1 resamples rows with graphs and layer choices fixed. C3 and C4 are descriptive.",
+        5: "Maximum mutual k-NN at k=10. Language rank from 64 Pile documents with unknown pretraining overlap.",
+        6: "All 1,024 WIT pairs enter each comparison.",
+        7: f"Repeat every search on shuffled pairs. Random Pythia-160M scores {CALIBRATED['untrained_160m']:.3f} calibrated.",
+        8: "Caption prefixes can change meaning and whitespace as well as length.",
+        9: "The same rows select and evaluate layers. There is no independent test of the chosen pair.",
+        10: "Permutation nulls repeat the layer search, 1,000 draws for mutual k-NN and 200 for debiased CKA.",
+        11: "No claim that training caused the observed trend across sizes.",
+        12: "A larger search could inflate the raw maximum. Compare the raw change with the change in the mean shuffled maximum.",
     }
     note_path = write_note(
         root_dir / ".arena_artifacts" / "notes",
@@ -405,19 +447,34 @@ if MAIN:
         verdict=VERDICTS["C1"],
         positive_control_ok=bool(control_ok),
         expected=f"{PREDICTIONS}",
-        observed=f"calibrated mutual k-NN {', '.join(f'{n} {CALIBRATED[n]:.3f}' for n in LADDER)}; CLIP {CALIBRATED['clip']:.3f}; rise 70M to 1.4B [{c1[0]:+.3f}, {c1[1]:+.3f}]",
+        observed=(
+            f"Calibrated mutual k-NN {', '.join(f'{n} {CALIBRATED[n]:.3f}' for n in LADDER)}, CLIP {CALIBRATED['clip']:.3f}. "
+            f"1.4B minus 70M {CALIBRATED['1.4b'] - CALIBRATED['70m']:+.3f} with conditional 95% interval [{c1[0]:+.3f}, {c1[1]:+.3f}]."
+        ),
         alternative=CHECKLIST[12],
         next_experiment="The same pipeline on Pythia 2.8B and 6.9B, and on Pythia's training checkpoints at one size.",
-        would_change_my_mind="A calibrated rise whose interval clears 0.02 on a ladder that reaches 6.9B.",
+        would_change_my_mind=(
+            "No rise on new pairs with layers selected on the original WIT sample and CLIP still passing."
+            if VERDICTS["C1"] == "replicated"
+            else "Lower bits per byte at 1.4B and a clear rise on new pairs with layers selected on the original WIT sample and CLIP still passing."
+        ),
         differences=[
-            "Pythia 70M-1.4B instead of BLOOM, OpenLLaMA and LLaMA from 560M up",
+            "Pythia 70M-1.4B instead of BLOOM, OpenLLaMA and LLaMA",
             "bits per byte on 64 Pile documents instead of 4M OpenWebText tokens",
-            "no clipping of feature values above the 95th percentile",
-            "calibration by a permutation null of the whole layer search",
+            "no clipping above the 95th percentile or comparison with concatenated layers",
+            "search null mean subtracted per model, instead of the thresholding rule of Gröger et al.",
+            "WIT caption prefixes in place of summaries of DCI captions",
         ],
-        verdict_rows=[{"claim": k, "rung": "correlation", "published": "no number at our scale (smallest counted effect 0.02)",
-                       "ours": f"[{iv[0]:+.3f}, {iv[1]:+.3f}]", "vs_random": "calibrated (null mean subtracted)", "verdict": VERDICTS[k]}
-                      for k, iv in [("C1", c1), ("C3", c3), ("C4", c4)]],
+        verdict_rows=[
+            dict(claim="C1", rung="correlation", published="positive trend", ours=f"[{c1[0]:+.3f}, {c1[1]:+.3f}] conditional",
+                 vs_random="null means subtracted", verdict=VERDICTS["C1"]),
+            dict(claim="C3", rung="caption cut", published="denser improves", ours=f"{c3:+.3f} full minus ten, no CI",
+                 vs_random="null means subtracted", verdict=VERDICTS["C3"]),
+            dict(claim="C4", rung="trend", published="local trend survives, global weakens",
+                 ours=", ".join(f"{k} r {before:.3f} to {after:.3f}" for k, (before, after) in trends.items()) + " (no CI)"
+                      if trends else "Language scores tie, rank comparison skipped.",
+                 vs_random="before and after null subtraction", verdict=VERDICTS["C4"]),
+        ],
         checklist=CHECKLIST,
         log=log,
     )
@@ -425,15 +482,11 @@ if MAIN:
 
 # %%
 
-sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
-from quiz import Interval, Quiz, Ranking
-
-# Fill in every answer before you open any Reveal below.
 my_answers = {
     "Q1": "",  # "a" to "e"
     "Q2": "",
     "Q3": "",
-    "Q4": "",  # e.g. "C < B = A", from lowest to highest
+    "Q4": "",  # e.g. "A = C < B", from smallest to largest
     "Q5": "",
 }
 my_reasons = {  # one sentence each: which result from this lesson are you relying on?
@@ -446,14 +499,24 @@ my_reasons = {  # one sentence each: which result from this lesson are you relyi
 
 # %%
 
+sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
+from quiz import Interval, Quiz, Ranking
+
 quiz = Quiz({
-    "Q1": Interval("c", points=2),
+    "Q1": Interval("e", points=2),
     "Q2": Interval("b", points=2),
     "Q3": Interval("c", points=3),
-    "Q4": Ranking("A < B < C"),
-    "Q5": Interval("c", points=3),
+    "Q4": Ranking("C < B < A"),
+    "Q5": Interval("d", points=3),
 })
 quiz.score(my_answers)
+
+# %%
+
+if MAIN:
+    rows = t.randperm(1024, generator=t.Generator().manual_seed(100))
+    fraction = per_item_mutual_knn(FEATURES["1.4b"][-1], FEATURES["dinov2"][-1][rows], k=50).mean()
+    print(f"Shared fraction {fraction:.4f}, shared neighbours per row {50 * fraction:.2f}")
 
 # %%
 
@@ -467,53 +530,65 @@ if MAIN:
     
     
     started = time.perf_counter()
-    g = t.Generator().manual_seed(11)
     q1_values = []
     for seed in range(3):
         rows = t.randperm(1024, generator=t.Generator().manual_seed(100 + seed))
         q1_values.append(float(per_item_mutual_knn(FEATURES["1.4b"][-1], FEATURES["dinov2"][-1][rows], k=50).mean()))
-    q1_value = float(np.mean(q1_values))
-    print(f"Q1: k = 50 on shuffled pairs, three shuffles: {[round(v, 4) for v in q1_values]}; mean {q1_value:.4f} (50/1023 = {50 / 1023:.4f})")
+    q1_count = 50 * float(np.mean(q1_values))
+    print(f"Q1: k = 50 on shuffled pairs, three shuffles: {[round(v, 4) for v in q1_values]}; mean {np.mean(q1_values):.4f} (50/1023 = {50 / 1023:.4f}), mean count {q1_count:.3f}")
     
     shuffle = t.randperm(1024, generator=t.Generator().manual_seed(7))
-    q2_runs = []
+    q2_runs = []  # the same caption shuffle for all three estimates of the null mean
     for seed in range(3):
         observed, null = mnn_null(on_device("1.4b")[:, shuffle], vision, seed=seed)
         q2_runs.append(observed - float(null.mean()))
     q2_value = float(np.mean(q2_runs))
-    print(f"Q2: shuffled captions, calibrated, three null seeds: {[round(v, 4) for v in q2_runs]}; mean {q2_value:+.4f}")
+    print(f"Q2: caption shuffle 7, calibrated, null seeds 0, 1, 2: {[round(v, 4) for v in q2_runs]}; mean {q2_value:+.4f}")
     
     model, tokenizer = utils.load_pythia("1.4b", device)
     observed, null = mnn_null(extract_language_features(model, tokenizer, [" ".join(c.split()[:5]) for c in captions]).to(device), vision)
     q3_value = observed - float(null.mean()) - CALIBRATED["1.4b"]
-    print(f"Q3: five-word captions: calibrated {observed - float(null.mean()):.4f}, change {q3_value:+.4f} ({sum(len(c.split()) > 5 for c in captions)} captions changed)")
+    print(f"Q3: five-word captions: calibrated {observed - float(null.mean()):.4f}, change {q3_value:+.4f} ({sum(len(c.split()) > 5 for c in captions)} captions shortened)")
     del model
     
-    q4_values = {}
-    for letter, name in zip("ABC", ("70m", "410m", "1.4b")):
+    last = {}
+    for name in ("70m", "410m", "1.4b"):
         observed, null = mnn_null(on_device(name)[-1:], vision[-1:])
-        q4_values[letter] = observed - float(null.mean())
-    print("Q4: last layer, calibrated (A 70M, B 410M, C 1.4B):", {k: round(v, 4) for k, v in q4_values.items()})
+        last[name] = observed - float(null.mean())
+    q4_values = {
+        "A": last["410m"] - last["70m"],
+        "B": last["1.4b"] - last["410m"],
+        "C": abs(last["1.4b"] - CALIBRATED["1.4b"]),
+    }
+    print("Q4: calibrated last layers", {k: round(v, 4) for k, v in last.items()})
+    print("Q4: changes", {k: round(v, 4) for k, v in q4_values.items()})
     
     model, tokenizer = utils.untrained_pythia("1.4b", seed=0, device=device)
     observed, null = mnn_null(extract_language_features(model, tokenizer, captions).to(device), vision)
-    q5_value = observed - float(null.mean())
-    print(f"Q5: untrained Pythia-1.4B: raw {observed:.4f}, calibrated {q5_value:.4f} (p = {calibrated_p(observed, null):.4f})")
+    random_large = observed - float(null.mean())
+    trained_rise = CALIBRATED["1.4b"] - CALIBRATED["160m"]
+    random_rise = random_large - CALIBRATED["untrained_160m"]
+    q5_percent = 100 * (trained_rise - random_rise) / trained_rise
+    print(f"Q5: untrained Pythia-1.4B: raw {observed:.4f}, calibrated {random_large:.4f} (p = {calibrated_p(observed, null):.4f})")
+    print(f"Q5: trained rise {trained_rise:.4f}, random rise {random_rise:.4f}, retained {q5_percent:.1f}%")
     del model
     gc.collect()
     print(f"key runs took {time.perf_counter() - started:.0f} s")
     
     utils.plot_quiz_runs(
-        q1={"k = 10, chance": [10 / 1023], "k = 50, measured": q1_values},
-        q2={"shuffled, calibrated": q2_runs},
-        q3={"all words": [CALIBRATED["1.4b"]], "20 words": [TRUNCATION["20 words"]], "10 words": [TRUNCATION["10 words"]], "5 words": [CALIBRATED["1.4b"] + q3_value]},
-        q4={"70M": [q4_values["A"]], "410M": [q4_values["B"]], "1.4B": [q4_values["C"]]},
-        q5={"untrained 160M": [CALIBRATED["untrained_160m"]], "untrained 1.4B": [q5_value], "trained 1.4B": [CALIBRATED["1.4b"]]},
+        q1={"expected": [50**2 / 1023], "shuffled": [50 * v for v in q1_values]},
+        q2={f"seed {i}": [v] for i, v in enumerate(q2_runs)},
+        q3={"original": [0.0], "20 words": [TRUNCATION["20 words"] - CALIBRATED["1.4b"]],
+            "10 words": [TRUNCATION["10 words"] - CALIBRATED["1.4b"]], "5 words": [q3_value]},
+        q4={label: [value] for label, value in q4_values.items()},
+        q5={"trained": [trained_rise], "random": [random_rise], "adjusted": [trained_rise - random_rise]},
     )
     
-    # The written key must match what these runs produced.
-    EDGES = {"Q1": [0.01, 0.03, 0.07, 0.15], "Q2": [-0.005, 0.005, 0.02, 0.05], "Q3": [-0.04, -0.015, -0.005, 0.005], "Q5": [0.005, 0.015, 0.03, 0.05]}
-    measured = {"Q1": q1_value, "Q2": q2_value, "Q3": q3_value, "Q5": q5_value}
+    # Check the analytic expectation and each repeated estimate as well as the scored means.
+    EDGES = {"Q1": [0.1, 0.5, 1, 2], "Q2": [-0.005, 0.005, 0.02, 0.05], "Q3": [-0.04, -0.015, -0.005, 0.005], "Q5": [0, 25, 50, 90]}
+    assert all(interval_of(v, EDGES["Q1"]) == quiz.questions["Q1"].key for v in [50**2 / 1023, *(50 * x for x in q1_values)])
+    assert all(interval_of(v, EDGES["Q2"]) == quiz.questions["Q2"].key for v in q2_runs)
+    measured = {"Q1": q1_count, "Q2": q2_value, "Q3": q3_value, "Q5": q5_percent}
     for name, value in measured.items():
         letter = interval_of(value, EDGES[name])
         assert quiz.questions[name].key == letter, f"{name}: the key says {quiz.questions[name].key}, but {value:.4g} falls in interval {letter}"

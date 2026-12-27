@@ -29,6 +29,14 @@ def test_exact_edge_patch_scores(fn):
         abs(scores_scaled[0, 0] - (_tanh_readout(t.tensor([2.5, 1.0]), 4.0) - _tanh_readout(t.tensor([0.5, 1.0]), 4.0)))
         < 1e-6
     )
+    # Both inputs of receiver 0 change. A single patch moves it from 2 to 1, giving a drop of 4 - 1.
+    edges = t.tensor([[1.0, 2.0], [1.0, 0.0]])
+    scores = fn(t.ones(2), t.zeros(2), edges, lambda r: r[..., 0].square() - r[..., 1])
+    assert t.allclose(scores, t.tensor([[3.0, -2.0], [3.0, 0.0]])), "patch one edge, preserving other inputs"
+    # Source 1 increases by one under the patch. Its two outgoing edges add 3 and 4 to different receivers.
+    edges = t.tensor([[-2.0, 1.0], [3.0, 4.0]])
+    scores = fn(t.tensor([1.0, 0.0]), t.tensor([0.0, 1.0]), edges, lambda r: r[..., 0] - r[..., 1])
+    assert t.allclose(scores, t.tensor([[-2.0, -1.0], [-3.0, 4.0]])), "keep the sign when a source rises under a patch"
     print("All tests in test_exact_edge_patch_scores passed!")
 
 
@@ -40,6 +48,8 @@ def test_edge_scores_ig(fn):
     for steps in (1, 5):
         out = fn(clean, corrupt, edges, linear, steps)
         assert t.allclose(out, t.tensor([[2.0, 0.0], [0.0, 0.0]]), atol=1e-6), "linear readout: score = weight * delta"
+        reverse = fn(corrupt, clean, edges, linear, steps)
+        assert t.allclose(reverse, -out, atol=1e-6), "swapping the runs reverses the signed scores for a linear metric"
     # One step is the gradient at the clean point (EAP).
     r_clean = (clean @ edges).requires_grad_(True)
     _tanh_readout(r_clean).backward()
@@ -48,6 +58,11 @@ def test_edge_scores_ig(fn):
     # Many steps converge to the exact patch on this edge, whose receiver has no other changing input.
     exact = _tanh_readout(clean @ edges) - _tanh_readout(t.tensor([0.5, 1.0]))
     assert abs(fn(clean, corrupt, edges, _tanh_readout, 2000)[0, 0] - exact) < 3e-3
+    # Two right endpoints along the joint path give r = 1 and 2, hence gradients 2 and 4.
+    both = fn(t.ones(2), t.zeros(2), t.ones(2, 1), lambda r: r.square().sum(-1), 2)
+    assert both.shape == (2, 1) and t.allclose(both, t.full_like(both, 3.0)), (
+        "average at k / steps along the joint path, including the clean endpoint"
+    )
     print("All tests in test_edge_scores_ig passed!")
 
 
@@ -73,6 +88,7 @@ def test_sae_nodes_with_error(fn):
     resid = t.randn(3, 5, 4, generator=t.Generator().manual_seed(1))
     features, error = fn(sae, resid)
     assert features.shape == (3, 5, 6) and error.shape == resid.shape
+    assert t.allclose(features, sae.encode(resid)), "return the encoder activations, even if the error closes the gap"
     assert t.allclose(sae.decode(features) + error, resid, atol=1e-5), (
         "decoded features plus the error must be the residual"
     )
@@ -98,10 +114,11 @@ def test_layer_node_scores(fn):
     assert t.allclose(feature_scores.sum(-1) + error_scores, total, atol=1e-4), (
         "nodes must add up to the residual's effect"
     )
-    manual = ((f_c - f_k)[:, 1, 2] * (grad[:, 1] @ sae.W_dec.T)[:, 2]).mean()
-    assert abs(feature_scores[1, 2] - manual) < 1e-5
-    manual_err = ((e_c - e_k)[:, 2] * grad[:, 2]).sum(-1).mean()
-    assert abs(error_scores[2] - manual_err) < 1e-5
+    for i, row in enumerate(sae.W_dec):
+        contribution = (f_c - f_k)[..., i, None] * row
+        expected = (contribution * grad).sum(-1).mean(0)
+        assert t.allclose(feature_scores[:, i], expected, atol=1e-5), f"check decoder row {i} and the batch average"
+    assert t.allclose(error_scores, ((e_c - e_k) * grad).sum(-1).mean(0), atol=1e-5), "check the signed error change"
     print("All tests in test_layer_node_scores passed!")
 
 
@@ -117,17 +134,36 @@ def test_skip_edge_scores(fn):
     expected = t.tensor([[1.0, 0.0], [0.0, 8.0]])
     assert t.allclose(out, expected, atol=1e-6), f"expected {expected.tolist()}, got {out.tolist()}"
     assert fn(delta_up, W_dec_up, W_enc_down, t.zeros(2, 2), grad_down).abs().sum() == 0, "inactive targets get no edge"
+    # Two sources, three targets. Off-diagonal projections matter even when the last gate is closed.
+    out = fn(
+        t.tensor([[1.0, -1.0]]),
+        t.tensor([[1.0, 2.0], [0.0, -1.0]]),
+        t.tensor([[1.0, 2.0, -1.0], [2.0, -1.0, 1.0]]),
+        t.tensor([[1.0, 1.0, 0.0]]),
+        t.tensor([[2.0, -1.0, 3.0]]),
+    )
+    assert out.shape == (2, 3) and t.allclose(out, t.tensor([[10.0, 0.0, 0.0], [4.0, 1.0, 0.0]])), (
+        "keep the sign and return one row per source, one column per target"
+    )
     print("All tests in test_skip_edge_scores passed!")
 
 
 def test_threshold_feature_graph(fn):
-    feature_scores = [t.tensor([[0.5, -2.0, 0.0], [0.1, 0.0, 3.0]])]
-    error_scores = t.tensor([[0.2, -1.5]])
+    feature_scores = [
+        t.tensor([[0.5, -2.0, 0.0], [0.1, 0.0, 3.0]]),
+        t.tensor([[-1.0, 0.0, 1.1], [1.0, -0.9, 0.0]]),
+    ]
+    error_scores = t.tensor([[0.2, -1.5], [1.0, 0.2]])
     masks, error_mask = fn(feature_scores, error_scores, 1.0)
+    assert len(masks) == 2, "return one feature mask for each layer"
+    assert all(mask.dtype == error_mask.dtype == t.bool for mask in masks), "both kinds of mask must be boolean"
     assert masks[0].tolist() == [[False, True, False], [False, False, True]], "keep |score| >= tau, negatives too"
-    assert error_mask.tolist() == [[False, True]]
+    assert masks[1].tolist() == [[True, False, True], [True, False, False]], "apply the threshold to each layer's scores"
+    assert error_mask.tolist() == [[False, True], [True, False]], "keep every layer and position for error nodes"
     masks, _ = fn(feature_scores, error_scores, 0.5)
     assert masks[0][0, 0], "a score equal to tau is kept"
+    _, error_mask = fn(feature_scores, error_scores, 1.5)
+    assert error_mask[0, 1], "the lower bound is inclusive for absolute error-node scores too"
     assert fn(feature_scores, error_scores, 100.0)[0][0].sum() == 0
     print("All tests in test_threshold_feature_graph passed!")
 
@@ -171,13 +207,52 @@ def test_random_graph_like(fn):
     pool[1][0] = False
     generator = t.Generator().manual_seed(0)
     seen = set()
+    layer_counts = set()
     for _ in range(30):
         random_masks = fn(masks, pool, generator)
+        assert len(random_masks) == len(pool)
+        assert all(m.shape == p.shape and m.dtype == t.bool for m, p in zip(random_masks, pool))
         assert sum(int(m.sum()) for m in random_masks) == 4, "same number of nodes as the graph"
         assert all(not (m & ~p).any() for m, p in zip(random_masks, pool)), "draw only from the pool"
-        seen.add(tuple(m.flatten().tolist() for m in random_masks).__repr__())
+        seen.add(tuple(t.cat([m.flatten() for m in random_masks]).tolist()))
+        layer_counts.add(int(random_masks[1].sum()))
     assert len(seen) > 5, "different draws should differ"
+    assert len(layer_counts) > 1, "sample globally so that the number drawn from each layer can vary"
+    first, second = [fn(masks, pool, t.Generator().manual_seed(7)) for _ in range(2)]
+    assert all(t.equal(a, b) for a, b in zip(first, second)), "replay the same draw with the supplied generator"
+    pool[0].zero_()
+    redistributed = fn(masks, pool, generator)
+    assert [int(m.sum()) for m in redistributed] == [0, 4], "sample across the whole pool, not layer by layer"
     print("All tests in test_random_graph_like passed!")
+
+
+def test_compare_graphs(fn):
+    selected = [t.tensor([[True, False, False, False]])]
+    pool = [~selected[0]]
+    all_err = t.ones(1, 1, dtype=t.bool)
+
+    def faithfulness(masks, error_mask):
+        assert len(masks) == 1 and masks[0].sum() == 1, "match the number of selected features"
+        # A distinct score per feature plus an offset for keeping the error node.
+        score = (masks[0] * t.arange(1, 5)).sum().item()
+        return (score + 4 * int(error_mask.item())) / 8
+
+    runner = SimpleNamespace(faithfulness=faithfulness)
+    generator = t.Generator().manual_seed(7)
+    initial = generator.get_state()
+    alone, with_errors, random = fn(runner, selected, pool, all_err, generator, 16)
+    assert not t.equal(generator.get_state(), initial), "advance the supplied generator when drawing control graphs"
+    assert (alone, with_errors) == (1 / 8, 5 / 8), "compare the same graph with no errors and all errors"
+    assert len(random) == 16 and all(score in (6 / 8, 7 / 8, 1) for score in random), (
+        "keep errors free for every random graph and return one score per draw"
+    )
+    assert len(set(float(score) for score in random)) > 1, "draw a new graph each time"
+    after_draws = generator.get_state()
+    fn(runner, selected, pool, all_err, generator, 16)
+    assert not t.equal(generator.get_state(), after_draws), "continue the random sequence across calls without reseeding"
+    _, _, replay = fn(runner, selected, pool, all_err, t.Generator().manual_seed(7), 16)
+    assert list(replay) == list(random), "a fresh generator with the same seed should reproduce the controls"
+    print("All tests in test_compare_graphs passed!")
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -199,6 +274,22 @@ def test_train_probe(fn):
     assert (((50.0 + 10.0 * x) @ w2 + b2 > 0).long() == y).float().mean() > 0.9, (
         "standardise inside, return raw-unit weights"
     )
+    # The first Adam update from zero has magnitude 0.05 in the standardised coordinate.
+    x_small = t.tensor([[2.0, 1.0], [6.0, 1.0]])
+    w, b = fn(x_small, t.tensor([0, 1]), steps=1)
+    assert t.allclose(x_small @ w + b, t.tensor([-0.05, 0.05]) / 2**0.5, atol=1e-6), (
+        "use the requested number of steps, sample standard deviation and a safe scale for constant columns"
+    )
+    # With one label flip in eight at each input, the optimum is finite. At the optimum the gradient of
+    # mean BCE with respect to the standardised weight cancels the gradient of the penalty.
+    x_pair = t.tensor([[-2.0, 1.0], [2.0, 1.0]]).repeat(8, 1)
+    y_pair = t.tensor([0, 1] * 7 + [1, 0])
+    w, b = fn(x_pair, y_pair)
+    scale = x_pair.std(0) + 1e-6
+    z = (x_pair - x_pair.mean(0)) / scale
+    residual = (x_pair @ w + b).sigmoid() - y_pair
+    gradient = z.T @ residual / len(z) + 2e-3 * (w * scale)
+    assert gradient.abs().max() < 2e-4, "use mean BCE plus 1e-3 times the sum of squared standardised weights"
     print("All tests in test_train_probe passed!")
 
 
@@ -212,6 +303,11 @@ def test_probe_feature_attribution(fn):
     # score_i = (w . W_dec_i) * (mean of feature i on class 1 - mean on class 0)
     expected = t.tensor([2.0 * (2.0 - 0.0), -1.0 * (1.0 - 2.0), 1.0 * 0.0])
     assert t.allclose(scores, expected, atol=1e-6), f"expected {expected.tolist()}, got {scores.tolist()}"
+    assert t.allclose(fn(w, W_dec, features, 1 - labels), -expected), "preserve signed contrasts before ranking"
+    repeated = [0, 1, 2, 3, 0, 1]
+    assert t.allclose(fn(w, W_dec, features[repeated], labels[repeated]), expected, atol=1e-6), (
+        "duplicating all examples of one class leaves the two class means unchanged"
+    )
     print("All tests in test_probe_feature_attribution passed!")
 
 
@@ -236,7 +332,7 @@ def test_ablate_and_retrain(fn):
         features[train] @ W_dec, biased_label[train], features[train], W_dec, [1],
         features_test @ W_dec, test_label, features_test, gender[test],
     )  # fmt: skip
-    keys = {"accuracy", "worst_group_accuracy"}
+    keys = {"accuracy", "worst_group_accuracy", "groups"}
     assert keys <= set(result), f"return a dict with {keys}"
     base = fn(
         features[train] @ W_dec, biased_label[train], features[train], W_dec, [],
@@ -246,4 +342,27 @@ def test_ablate_and_retrain(fn):
         "removing the gender feature should help"
     )
     assert result["worst_group_accuracy"] > 0.8
+    # The non-feature residual alone separates the training examples. Removing both listed decoder rows leaves
+    # test-group accuracies 1/1, 1/2, 0/1 and 2/3. The four groups have different sizes.
+    W_dec = t.tensor([[-3.0], [1.0], [2.0]])
+    train_y = t.tensor([0, 1, 0, 1])
+    train_f = t.tensor([[0.0, 0.0, 6.0], [4.0, 0.0, 0.0]]).repeat(2, 1)
+    train_x = (2 * train_y - 1)[:, None] + train_f @ W_dec
+    test_y = t.tensor([0, 0, 0, 1, 1, 1, 1])
+    test_g = t.tensor([0, 1, 1, 0, 1, 1, 1])
+    test_f = t.tensor([[4.0, 0.0, 0.0]]).repeat(7, 1)
+    test_x = t.tensor([[-1.0], [-1.0], [1.0], [-1.0], [1.0], [1.0], [-1.0]]) + test_f @ W_dec
+    original = train_x.clone(), test_x.clone()
+    result = fn(train_x, train_y, train_f, W_dec, [0, 2], test_x, test_y, test_f, test_g)
+    assert t.equal(train_x, original[0]) and t.equal(test_x, original[1]), "keep inputs unchanged for later comparisons"
+    assert t.allclose(t.as_tensor(result["groups"], dtype=t.float32), t.tensor([1.0, 0.5, 0.0, 2 / 3])), (
+        "retrain and evaluate after subtracting the chosen decoder contributions, then order groups by (label, gender)"
+    )
+    assert abs(result["accuracy"] - 4 / 7) < 1e-6, "weight every example equally in overall accuracy"
+    assert result["worst_group_accuracy"] == 0, "report the minimum over the four groups"
+    # Identical zero inputs and balanced labels leave the zero-initialised probe at a zero logit.
+    zero = t.zeros(4, 1)
+    y, g = t.tensor([0, 0, 1, 1]), t.tensor([0, 1, 0, 1])
+    tied = fn(zero, y, zero, t.ones(1, 1), [], zero, y, zero, g)
+    assert list(tied["groups"]) == [1, 1, 0, 0], "predict class 0 for an exact tie at logit 0"
     print("All tests in test_ablate_and_retrain passed!")

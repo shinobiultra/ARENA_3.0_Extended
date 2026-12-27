@@ -318,6 +318,14 @@ def test_apply_random_latent_patch(apply_random_latent_patch: Callable):
     assert not t.allclose(region, donor_region), "It is random: it must not copy the donor."
     assert t.equal(out, apply_random_latent_patch(recipient, donor, mask, seed=0)), "The same seed gives the same patch."
     assert not t.equal(out, apply_random_latent_patch(recipient, donor, mask, seed=1)), "A different seed gives a different patch."
+    # Zero variance within each channel makes this exact for any legitimate random draw.
+    levels = t.tensor([0.0, 10.0, 20.0, 30.0])[None, :, None, None]
+    separated = levels.expand_as(donor).clone()
+    separated[..., ~mask] = -100.0
+    out = apply_random_latent_patch(recipient, separated, mask, seed=2)
+    t.testing.assert_close(
+        out[..., mask], separated[..., mask], msg="estimate the masked donor moments separately for each channel"
+    )
     print("All tests in `test_apply_random_latent_patch` passed!")
 
 

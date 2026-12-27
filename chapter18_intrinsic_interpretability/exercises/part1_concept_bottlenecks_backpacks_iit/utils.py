@@ -294,11 +294,15 @@ def plot_sense_scan(gap_change: np.ndarray, loss_change: np.ndarray, chosen: int
     others = [k for k in range(len(gap_change)) if k != chosen]
     ax.scatter(gap_change[others], loss_change[others], color=GREY, label="the other 15 senses (control)")
     ax.scatter([gap_change[chosen]], [loss_change[chosen]], color=RED, s=90, zorder=3, label=f"sense {chosen}")
-    for k in range(len(gap_change)):
-        ax.annotate(str(k), (gap_change[k], loss_change[k]), textcoords="offset points", xytext=(4, 3), fontsize=7)
+    # Label the selected edit, the largest loss increase, and the strongest shift in the opposite direction.
+    other_extreme = np.argmax(gap_change) if gap_change[chosen] < 0 else np.argmin(gap_change)
+    for k in {chosen, np.argmax(loss_change), other_extreme}:
+        ax.annotate(str(k), (gap_change[k], loss_change[k]), textcoords="offset points", xytext=(5, 3), fontsize=8)
+    ax.axhline(0, color=GREY, linewidth=0.6)
+    ax.margins(x=0.08, y=0.10)
     ax.axvline(0, color=GREY, linewidth=0.6)
-    ax.set_xlabel("change in the she-minus-he logit gap after 'The nurse said that'")
-    ax.set_ylabel("change in loss on unrelated sentences with 'nurse'")
+    ax.set_xlabel("mean change in she-minus-he logit gap (5 prompts)")
+    ax.set_ylabel("mean loss change (6 nurse sentences, nats)")
     ax.set_title("Zeroing one sense of ' nurse'")
     ax.legend(frameon=False, fontsize=8)
     fig.tight_layout()
@@ -307,14 +311,16 @@ def plot_sense_scan(gap_change: np.ndarray, loss_change: np.ndarray, chosen: int
     return fig
 
 
-def plot_iia(results: dict, path: str | None = None) -> plt.Figure:
+def plot_iia(results: dict, copy_base: float, path: str | None = None) -> plt.Figure:
     """Interchange accuracy on held-out pairs for each training scheme and subspace (mean and std over seeds)."""
     names = list(results)
     values = np.array([results[name] for name in names])
     fig, ax = plt.subplots(figsize=(6.4, 3.8))
     ax.bar(names, values.mean(1), yerr=values.std(1), color=[TEAL, GREY, GOLD][: len(names)], capsize=3)
     for i, row in enumerate(values):
-        ax.scatter(np.full(len(row), i), row, color="black", s=8, zorder=3)
+        ax.scatter(i + np.linspace(-0.15, 0.15, len(row)), row, color="black", s=12, zorder=3, label="one seed" if i == 0 else None)
+    ax.axhline(copy_base, color=PURPLE, linestyle="--", linewidth=1.2, label="copy the correct base answer")
+    ax.legend(frameon=False, loc="upper right", fontsize=8)
     ax.set_ylim(0, 1.05)
     ax.set_ylabel("interchange accuracy (held-out pairs)")
     ax.set_title("Is the subspace the variable it was trained to be?")
@@ -325,7 +331,7 @@ def plot_iia(results: dict, path: str | None = None) -> plt.Figure:
     return fig
 
 
-def plot_signature(cbm: dict, gap_change: np.ndarray, loss_change: np.ndarray, chosen: int, iia: dict, path: str | None = None) -> plt.Figure:
+def plot_signature(cbm: dict, gap_change: np.ndarray, loss_change: np.ndarray, chosen: int, iia: dict, copy_base: float, path: str | None = None) -> plt.Figure:
     """The lesson's three panels side by side: concept bottlenecks, the Backpack sense edit and interchange training."""
     fig, axes = plt.subplots(1, 3, figsize=(16, 4.4))
     names = list(cbm)
@@ -342,12 +348,14 @@ def plot_signature(cbm: dict, gap_change: np.ndarray, loss_change: np.ndarray, c
     others = [k for k in range(len(gap_change)) if k != chosen]
     axes[1].scatter(gap_change[others], loss_change[others], color=GREY, label="the other 15 senses (control)")
     axes[1].scatter([gap_change[chosen]], [loss_change[chosen]], color=RED, s=90, zorder=3, label=f"sense {chosen}")
-    axes[1].set_xlabel("change in she-minus-he gap")
-    axes[1].set_ylabel("change in loss on unrelated text")
+    axes[1].set_xlabel("mean change in she-minus-he gap (5 prompts)")
+    axes[1].set_ylabel("loss change (6 nurse sentences, nats)")
     axes[1].set_title("Backpack: zero one sense of ' nurse'")
     axes[1].legend(frameon=False, fontsize=7)
     values = np.array([iia[name] for name in iia])
     axes[2].bar(list(iia), values.mean(1), yerr=values.std(1), color=[TEAL, GREY, GOLD][: len(iia)], capsize=3)
+    axes[2].axhline(copy_base, color=PURPLE, linestyle="--", linewidth=1.2, label="copy the correct base answer")
+    axes[2].legend(frameon=False, fontsize=8, loc="upper right")
     axes[2].set_ylim(0, 1.05)
     axes[2].set_ylabel("interchange accuracy")
     axes[2].set_title("IIT: interchange the subspace")
@@ -364,7 +372,13 @@ def plot_quiz_runs(panels: dict[str, dict[str, float]], ylabels: dict[str, str],
     fig, axes = plt.subplots(1, len(panels), figsize=(3.4 * len(panels), 3.8))
     for ax, (title, runs) in zip(axes, panels.items()):
         ax.bar(range(len(runs)), list(runs.values()), color=[TEAL, GOLD, RED, GREY, PURPLE][: len(runs)])
-        ax.set_xticks(range(len(runs)), [k.replace(" ", "\n", 1) for k in runs], fontsize=6)
+        if title.startswith("Q5"):
+            ax.axhline(0, color=GREY, linewidth=0.7)
+            ax.margins(y=0.15)
+        else:
+            ax.set_ylim(0, 1.12)
+        ax.bar_label(ax.containers[0], fmt="%.3f", padding=3, fontsize=8)
+        ax.set_xticks(range(len(runs)), [k.replace(" ", "\n", 1) for k in runs], fontsize=8)
         ax.set_title(title, fontsize=9)
         ax.set_ylabel(ylabels[title], fontsize=8)
     fig.tight_layout()
