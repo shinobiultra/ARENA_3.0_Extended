@@ -313,7 +313,10 @@ CASES = {
             "The relation rule still gets 7/8 right, missing the strength-1 supported mug because it predicts 3. "
             "Its mean absolute error stays 0.5 activation units. A useful feature name can still need a separate model of strength."
         ),
-        transfer="A supported plate fires at 1.2 and a mug beside the tray fires at 0. Which explanation detects both correctly at threshold 2?",
+        transfer=(
+            "A supported plate fires at 1.2 and a mug beside the tray fires at 0. Which explanation "
+            "detects both correctly at threshold 2? (In code, put the two new rows in after the swap.)"
+        ),
         solution=(
             "Both true labels are negative. The noun rule gets the plate right but predicts a positive mug. "
             "The relation rule gets the mug right but calls the plate positive. Both detect one of two. "
