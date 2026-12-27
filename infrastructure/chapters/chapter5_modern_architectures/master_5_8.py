@@ -73,8 +73,7 @@ one with a model trained on shuffled answers, repeating the experiment with thre
 - derive the finite absorbing-diffusion objective and its reverse kernel, and build one Transformer with bidirectional or causal attention
 - train diffusion and autoregressive models at matched size, compare each with shuffled supervision, and examine how the scores vary over three training seeds on the same questions.
 
-**Prerequisites** include [1.1 Transformer from Scratch](../../../chapter1_transformer_interp/exercises/part1_transformer_from_scratch/1.1_Transformer_from_Scratch_exercises.ipynb)
-and [0.3 Optimization](../../../chapter0_fundamentals/exercises/part3_optimization/0.3_Optimization_exercises.ipynb).
+**Prerequisites:** [1.1] Transformers from Scratch and [0.3] Optimization & Hyperparameters.
 
 **Time to work through the lesson.** Part 1 has 11 exercises and Part 2 has 13. Their time estimates add up to
 roughly 6½ to 9 hours, plus the study in Part 3 and a 25-minute quiz. The timings below cover running the code.
