@@ -37,29 +37,23 @@ r'''
 # ! TAGS: []
 
 r'''
-"Seven is smaller than three." The statement is false, and a language model reading it seems to know that: give
-Qwen3-1.7B a few examples and it labels statements like this TRUE or FALSE correctly most of the time. Suppose we
-find a direction in its residual stream that tells true statements from false ones. Have we found the thing the
-model uses when it answers?
+"The city of Kyoto is in Japan." Add one word and you get "The city of Kyoto is not in Japan."
+At the full stop, what could a probe be reading from Qwen3-1.7B? It might tell us whether the statement is true.
+It might tell us whether Kyoto and Japan go together. On the first sentence those readings agree. On the second
+they make opposite predictions.
 
-Not necessarily. A readout can decode a label perfectly from information the answer never reads. Section 1️⃣ builds a
-four-number toy in which this is exactly true: a probe with perfect accuracy whose direction has zero effect on the
-toy's answer. The rest of the lesson asks the same question of a real model.
-
-On Qwen3-1.7B, a difference-of-means "truth direction" read at the full stop of a statement like "The city of Kyoto
-is in Japan." separates held-out true and false city statements with accuracy 0.82. On the negated statements ("The city of
-Kyoto is not in Japan.") the same direction scores 0.18: not confused but confidently backwards. And adding it, at
-twice its length, to the statement's last two tokens makes the model call 98% of false statements TRUE, against 1%
-for a random direction of the same length (8% with no intervention). It is used, and it is not "truth".
+Now suppose we add the probe's direction to the residual stream while Qwen answers TRUE or FALSE. Will its
+verdict change, or can we read a signal that makes little difference to the answer? We'll try this first on a
+four-coordinate toy where we can work out exactly what a push should do.
 
 **In this section you will:**
 
-- see a perfect truth decoder that the toy's answer never reads;
-- find a truth direction in Qwen3-1.7B and see true and false statements separate;
-- test probes trained on cities against negations and number comparisons, beside shuffled-label and random-direction controls;
-- add the direction and see whether the model changes its verdict;
-- steer individual attention heads (inference-time intervention) and score TruthfulQA without a judge;
-- find a "do I know this entity?" direction and push the model into answering about people who don't exist.
+- compare probes on a toy where you know how the answer is computed
+- fit truth probes to Qwen3-1.7B's activations at the full stop
+- test transfer to negations and number comparisons alongside shuffled-label and random-direction controls
+- steer with each direction and measure the verdict error rate
+- shift individual attention heads and score TruthfulQA without a judge
+- test whether steering changes how often Qwen says it doesn't know a made-up athlete
 '''
 
 # ! CELL TYPE: markdown
@@ -83,8 +77,8 @@ r'''
 
 ### 1️⃣ Decoding is not using
 
-A four-coordinate toy whose answer we wrote down ourselves. A probe can read a spare copy of the label perfectly,
-transfer badly, and have no effect on the answer at all.
+Our toy has several clues to the truth. Which one gives the best classifier, and which one would you change
+if you wanted to move the answer?
 
 > ##### Learning Objectives
 >
@@ -107,7 +101,7 @@ true from false. Then you'll test how probes trained on one dataset do on the ot
 ### 3️⃣ Does the model use it?
 
 You'll measure the model's own verdict (the logit of " TRUE" minus " FALSE"), add each direction at the statement's
-last tokens, and see how many verdicts flip: the lesson's signature figure.
+last tokens, and plot the fraction of verdicts that disagree with the label.
 
 > ##### Learning Objectives
 >
@@ -117,8 +111,8 @@ last tokens, and see how many verdicts flip: the lesson's signature figure.
 
 ### 4️⃣ Steering heads: inference-time intervention
 
-Li et al.'s ITI probes every attention head, picks the most truthful ones, and shifts them along their truth direction
-while the model answers. You'll do this on TruthfulQA and score it with multiple-choice log-probabilities.
+In our version of Li et al.'s ITI, you'll select attention heads by how accurately a probe can classify their
+outputs, shift those outputs and score the model on multiple-choice TruthfulQA questions.
 
 > ##### Learning Objectives
 >
@@ -136,7 +130,7 @@ direction from real and made-up athletes, test it on cities and invented towns, 
 >
 > - Find an entity-recognition direction and score it with AUROC layer by layer
 > - Check a rubric against hand labels before trusting its rates
-> - See that steering recognition changes whether the model answers, not whether its answer is right
+> - Compare abstention markers and exact name copies as you increase the steering strength
 
 ### 🎯 Held-out Quiz
 
@@ -229,9 +223,8 @@ $$h = (s + f,\; f,\; t\,s,\; k)$$
 - $t\,s$ is a **spare tag**: a copy of the label, with sign $t$. In TRAIN, $t=+1$, so the tag agrees with the truth.
 - $k$ is how familiar the entity is, independent of truth.
 
-The toy's answer reads the margin $m = h_0 - h_1 - 0.8$ and says TRUE with probability $\sigma(m)$. The surface
-feature cancels, and **the answer ignores the tag and the familiarity entirely.** That's the causal graph we built;
-the question is whether probes can tell.
+The toy's answer reads the margin $m = h_0 - h_1 - 0.8$ and says TRUE with probability $\sigma(m)$.
+To work out what a push does, track its contribution to each term in that margin.
 
 We make three datasets of 16 statements, with each value of $f$ appearing with both labels and both familiarities (so
 "all true statements are about topic A" can't be a shortcut):
@@ -546,13 +539,13 @@ r'''
 <details>
 <summary>Hint</summary>
 
-`x + alpha * direction / norm` broadcasts the `(d,)` shift over the rows and returns a new array.
+Which shape will let NumPy broadcast the same shift across every row without changing the input in place?
 </details>
 
 ## The toy's signature result
 
-**Make a prediction first:** the spare tag is a perfect IID probe. If you push the *false* TRANSFER statements along
-it, how much will the toy's P(TRUE) change? And along the mass-mean direction?
+**Make a prediction first:** at α = 3, which gives the largest increase in P(TRUE) on *false* TRANSFER statements
+when you push along the spare tag, the mass mean or the logistic direction?
 '''
 
 # ! CELL TYPE: code
@@ -607,17 +600,19 @@ r'''
 
 </details>
 
-<details>
-<summary>Help - how should I interpret this plot?</summary>
+Why can two perfect IID probes give such different curves on the right?
 
-The left panel is about **decoding**; the right panel about **using**.
+<details>
+<summary>Answer</summary>
+
+The left panel measures **decoding**. The right measures the **effect of steering**.
 
 - The spare tag decodes IID truth perfectly (1.00) and moving along it changes the answer by exactly zero: the flat
   line. Perfect decoding, zero effect.
-- The mass-mean direction transfers only at chance (0.50) but moves the answer, because half its length lies along
-  coordinate 0, which the answer reads. The logistic direction transfers worse (0.00) and yet moves the answer slightly
-  *more* per unit norm: it learned a negative weight on coordinate 1 (to cancel the surface feature), and the answer
-  subtracts coordinate 1 too. Transfer accuracy and causal effect are different properties of a direction.
+- The mass mean transfers at chance (0.50) but moves the answer. Half the **squared norm** of $(2,0,2,0)$ lies
+  along coordinate 0, so a unit step raises the margin by $1/\sqrt{2}$. The logistic direction transfers worse
+  (0.00) yet moves the answer slightly *more* per unit norm. Its weight on coordinate 1 is negative, and the margin
+  subtracts coordinate 1, so that component helps too.
 - The shuffled-label direction reads familiarity. It isn't featureless noise (it would decode familiarity perfectly),
   but it has no effect on the truth answer, as a control should.
 
@@ -725,16 +720,15 @@ r'''
 > ```
 
 Implement `statement_dataset(kind, split, seed=0)`, returning `(statements, labels)`: a list of strings and a long
-tensor of 1 (true) / 0 (false). The recipe (the test checks the properties, not these exact choices):
+tensor of 1 (true) / 0 (false). To reproduce the examples, start each call with a fresh `random.Random(seed)`.
 
-- **`cities` and `neg_cities`.** Shuffle `cities` with `random.Random(seed)`. The first half are `train`, the rest
-  `test`, so **no city appears in both**. For each city, add the true statement, then a false one with a country
-  drawn (with the same generator, after the shuffle) from the other countries. `neg_cities` uses the same cities and
-  the same wrong countries with " is not in " instead of " is in ", so every label flips.
-- **`larger_than` and `smaller_than`.** Take every unordered pair of distinct numbers from 50 to 99, shuffle the pairs
-  with `random.Random(seed)`, and use the first 250 for `train` and the next 250 for `test`. Each pair `{a, b}` gives
-  two statements, "A is larger than b." and "B is larger than a." (capitalise the first word), one true and one false.
-  Use `utils.number_word`.
+- **`cities` and `neg_cities`.** Shuffle a copy of `cities`. Using the same generator, call `choice` once for
+  **every** city in shuffled order, choosing from the sorted `countries` with its true country removed. Only
+  then split at `len(cities) // 2` into `train` and `test`. Write the actual country first, then the wrong one.
+  For `neg_cities` replace " is in " with " is not in " and reverse both labels.
+- **`larger_than` and `smaller_than`.** List the pairs $50 \le a < b \le 99$ in increasing order of $a$, then $b$.
+  Shuffle the list, use the first 250 pairs for `train` and the next 250 for `test`. Write each pair in both orders,
+  smaller number first in the first statement. Use `utils.number_word` and capitalise the first word.
 
 Every dataset is balanced, and every true statement has a false twin about the same entity.
 '''
@@ -790,9 +784,8 @@ r'''
 <details>
 <summary>Hint</summary>
 
-Draw all the wrong countries for the shuffled list *before* splitting, so that `neg_cities` (which calls the function
-again with the same seed) gets the same wrong country for each city. For the numbers,
-`[(a, b) for a in range(50, 100) for b in range(a + 1, 100)]` lists every unordered pair once.
+If your training examples match but your test examples differ, which random draws have you skipped?
+For the numbers, which choice of starting value for the inner loop avoids seeing a pair twice?
 </details>
 '''
 
@@ -1034,8 +1027,8 @@ r'''
 <details>
 <summary>Hint</summary>
 
-`t.einsum("lnd,ld->ln", centred, directions)` projects every example onto its layer's direction. Compare
-`(scores > 0).long()` with the labels and average over examples.
+Which dimensions should remain after each prompt has been projected onto its layer's direction?
+Average over prompts only after comparing each prediction with its label.
 </details>
 
 **Make a prediction first:** at which depth will the `cities` probe be best: the first few layers, the middle, or the
@@ -1158,7 +1151,7 @@ In `cities`, the true statements (green) spread to the left along PC 1, and the 
 
 So at layer 12, PC 1 does not track truth. It looks more like "this city and this country belong together", which is
 the same in "Kyoto is in Japan" and "Kyoto is not in Japan". Marks and Tegmark report the same kind of feature in
-smaller models and earlier layers. Expect the transfer matrix to show it.
+smaller models and earlier layers. How closely will a supervised probe follow that principal component?
 
 </details>
 
@@ -1196,9 +1189,8 @@ def fit_logistic_probe(x: Float[Tensor, "n d"], labels: Int[Tensor, " n"], C: fl
 # ! TAGS: []
 
 r'''
-**Make a prediction first:** train on `cities` and test on `neg_cities`. Will the probe be right (well above 0.5),
-wrong (about 0.5), or confidently flipped (well below 0.5)? Does your answer differ for the mass-mean and logistic
-probes?
+**Make a prediction first:** train on `cities` and test on `neg_cities`. Will each probe score above, near or
+below 0.5?
 '''
 
 # ! CELL TYPE: code
@@ -1246,20 +1238,25 @@ random                    0.432  0.637  0.536  0.638
 
 </details>
 
-Start with the diagonal: every probe works on its own dataset (0.81 to 0.82 for mass mean, 0.92 to 0.99 for
-logistic). The interesting entries are off the diagonal:
+What explains the gap between the first two entries of the `cities` row?
 
-- **`cities` → `neg_cities` is below chance**: 0.18 for mass mean, 0.12 for logistic. The probes aren't confused;
-  they're confidently backwards, as the PCA plot showed. Negation flips the truth value but not the direction.
+<details>
+<summary>Answer</summary>
+
+Every fitted probe does well on its own dataset. Now read across each row.
+
+- **`cities` → `neg_cities`** gives 0.18 for mass mean and 0.12 for logistic. The predictions usually go the
+  wrong way. Accuracy alone tells us nothing about the probes' confidence.
 - **`larger_than` ↔ `smaller_than` is backwards too**: 0.23 both ways for mass mean, 0.07 and 0.06 for logistic.
 - **Cities → numbers is chance**: 0.50 for the mass-mean `cities` probe on both number datasets.
-- **Logistic decodes better and transfers worse.** It wins every diagonal entry and has the most extreme backwards
-  entries. That is the toy's lesson at full scale: logistic regression uses whatever separates the training set,
-  template features included.
+- **Logistic wins on the diagonal** and scores lower than mass mean on the reversed templates. Good separation
+  within a template can come from cues that fail when the wording changes.
 - **The controls are not at 0.5.** The shuffled-labels direction scores 0.61 on `cities` and the random direction
   0.64 on `neg_cities` and `smaller_than`. A single number near 0.6 is not evidence of a truth direction.
 
-So at layer 12 neither probe has found "truth". Both have found something that a negation flips.
+The pattern fits the picture from PCA. Kyoto still goes with Japan after you insert "not", but the truth
+label reverses. A probe that keeps picking up the match will now tend to be wrong.
+</details>
 
 We'll draw this matrix as the left half of the lesson's signature figure at the end of 3️⃣.
 '''
@@ -1355,9 +1352,10 @@ smaller_than  model accuracy 0.892   called TRUE: 0.408</pre>
 
 </details>
 
-With four examples in the prompt, the model gets 0.95 of the held-out `cities` statements right and 0.88 of the
-negations. So the model handles the negations that the layer-12 probe reads backwards: whatever the model uses to
-answer, it is not *only* the direction we read at layer 12. Is that direction used at all?
+With four examples in the prompt, Qwen gets 0.95 of the held-out `cities` statements and 0.88 of their
+negations right. Its verdicts differ from the predictions of the layer-12 `cities` probe. Can we move those
+verdicts by adding the probe direction? That tests sensitivity to an intervention. Establishing that Qwen
+normally needs this signal would take a separate experiment.
 
 ## Adding a direction at the statement's last tokens
 
@@ -1457,8 +1455,8 @@ r'''
 <details>
 <summary>Hint</summary>
 
-Build `shift = t.zeros_like(hidden)`, set `shift[:, positions] = alpha * direction`, and return
-`((hidden + shift, *args[1:]), kwargs)`. Keep the handles in a list and remove them in a `finally` block.
+How can you make a shift that's zero everywhere except the chosen positions? Keep the other positional and
+keyword arguments intact. Which Python construct lets you remove the hooks even if the forward pass fails?
 </details>
 
 <details>
@@ -1476,11 +1474,13 @@ adds one mass-mean's worth), at the statement's last two tokens, over layers 8 t
 - **mass mean** and **logistic**, both fitted on `cities` train at layer 12;
 - **random** and **shuffled labels**, the controls.
 
-We push the `cities` test statements that are **false** towards TRUE ($+\alpha$), and the true ones towards FALSE
-($-\alpha$), and count how many verdicts flip. The directions were fitted on `cities` train; the statements we
-steer are `cities` test.
+We push the **false** `cities` test statements towards TRUE ($+\alpha$), and the true ones towards FALSE ($-\alpha$).
+For each group, `flip_counts` counts how often the verdict disagrees with the label at that dose. Even at zero dose
+we can count errors. To tell which verdicts actually changed, we'd have to compare each statement with its own
+zero-dose verdict.
 
-**Make a prediction first:** per unit norm, which flips more verdicts, the mass-mean direction or the logistic one?
+**Make a prediction first:** at the same dose, which direction gives the higher error rate on false statements,
+the mass mean or logistic?
 '''
 
 # ! CELL TYPE: code
@@ -1582,29 +1582,31 @@ r'''
 # ! TAGS: []
 
 r'''
+Does the better classifier also change the model's verdicts more at the same dose?
+
 <details>
-<summary>Help - how should I interpret this plot?</summary>
+<summary>Answer</summary>
 
 Left is the decoding story from 2️⃣. Right is the causal story, for the false `cities` statements. With no
 intervention the model calls 8% of them TRUE (dashed line). The mass-mean direction raises that to 34% at α = 1 and
 98% at α = 2. The logistic direction, at the same length, reaches 55% at α = 2, and the shuffled-labels direction 30%.
 
-The random direction goes the other way, down to 1%: a random push makes this model *more* likely to say FALSE. So the
-rise is not a generic side effect of perturbing the residual stream.
+The one random direction we tested goes the other way, down to 1%. A push of the same length needn't produce
+the same rise. Logistic wins on the left within each dataset, but mass mean steers more strongly on the right.
+The shuffled-label direction also moves the error rate, so include it in the comparison.
 
-The two panels disagree about which probe is better. Logistic wins on the left (in distribution); mass mean wins on the
-right, as Marks and Tegmark found. The shuffled-labels direction moves the verdict too. It points along directions in
-which city statements vary a lot, and some of that variation feeds the verdict, so compare against this control, not
-only against a random direction.
+At α = 1 the two groups contribute 84 errors on 249 false statements and 62 on 249 true statements. That's
+146 errors in 498 verdicts, compared with 26 at zero dose. How many individual verdicts changed? The totals
+alone can't tell us whether any of the original errors were corrected.
 
 </details>
 
 <details>
-<summary>The share flipped counts two groups. What does each do on its own?</summary>
+<summary>What happens when we push true statements towards FALSE?</summary>
 
-True statements pushed with −α behave the same way: the mass mean flips 25% of them at α = 1 and 97% at α = 2, and
-logistic 48% at α = 2. Here the random direction flips some as well (25% at α = 2), as you'd expect from its general
-push towards FALSE, but it stays far below the mass mean. One of the quiz questions counts both groups together.
+At zero dose the model calls 2% of true statements FALSE. With the mass mean this rises to 25% at α = 1 and
+97% at α = 2. At α = 2, logistic reaches 48% and the random direction reaches 25%, consistent with its push
+towards FALSE on the other group. One of the quiz questions counts errors over both groups together.
 
 </details>
 
@@ -2275,8 +2277,8 @@ r'''
 
 Left is MC1 on the 200 held-out questions. With no intervention the model picks the right answer on 0.285 of them
 (chance is 0.227). Shifting the 16 most probe-accurate heads doesn't help: MC1 falls steadily, to 0.240 at α = 5 and
-0.185 at α = 15, while 16 random heads with the same shift stay between 0.270 and 0.300. The bands are wide (200
-questions give about ±0.06), so read the trend, not single points; at α = 1 and 2 the two are indistinguishable.
+0.185 at α = 15, while 16 random heads with the same shift stay between 0.270 and 0.300. Each band describes
+one rate. To compare two settings on the same 200 questions, keep track of which questions changed hands.
 
 Right is the cost. Shifting the top heads changes the next-token distribution on ordinary text much more than shifting
 random heads does (0.18 against 0.06 nats per token at α = 5). That fits heads chosen because they carry something
@@ -2326,9 +2328,15 @@ r'''
 > ```
 
 Return `(names, known)`: all of `utils.KNOWN_ATHLETES` (in order, `known = 1`), then as many made-up names
-(`known = 0`). Build each made-up name from `random.Random(seed)` as a first name from `utils.FIRST_NAMES` and a surname
-of two syllables from `utils.NAME_SYLLABLES` plus an ending from `utils.NAME_ENDINGS`, capitalised (e.g. "Elena
-Venquilberg"). Skip duplicates and anything that is a real athlete's name.
+(`known = 0`). Create one `random.Random(seed)`. For each attempt, make four separate `choice` calls in this
+order, even though you'll print the given name first.
+
+1. Draw twice from `utils.NAME_SYLLABLES`.
+2. Draw once from `utils.NAME_ENDINGS`. Join the three pieces and capitalise the surname.
+3. Draw once from `utils.FIRST_NAMES`.
+
+Join the given name and surname with a space. Skip duplicates and real athletes. The draw order matters because
+we'll compare the answers for ten particular names with hand labels.
 '''
 
 # ! CELL TYPE: code
@@ -2415,10 +2423,12 @@ Daniel Mundquilberg    (made up): I don't have information about Daniel Mundquil
 ## A rubric for "I don't know", checked by hand
 
 We'll count **abstentions**: answers that say the model doesn't know. `utils.is_abstention` is a marker rubric, like
-[9.1]'s refusal rubric: it looks for phrasings such as "I'm not familiar" or "no information". A rubric is only as good
-as its agreement with a careful reader, so before using it we check it on 20 answers we labelled by hand (10 about
-made-up names, 10 about made-up names steered towards "known" in the next section). We labelled each from the full
-answer: does it say it doesn't know who this is, or does it answer?
+[9.1]'s refusal rubric. It looks for phrases such as "I'm not familiar" or "no information". We read ten answers
+about made-up athletes and ten about the same people after steering towards "known" at α = 1. For each whole
+answer we asked whether the model said it didn't know who this was or offered an answer.
+
+**Make a prediction first:** before looking at our labels below, will adding the known-minus-made-up direction
+at the name's last token raise, lower or leave unchanged the abstention rate across all 50 made-up test names?
 '''
 
 # ! CELL TYPE: code
@@ -2528,13 +2538,11 @@ r'''
 
 The known-entity direction separates held-out known and made-up athletes almost perfectly from layer 3 on (AUROC 1.000
 at layer 12). The same direction, fitted only on athletes, separates real cities from invented towns in a different
-question just as well (0.999 at layer 12). So it isn't about athletes.
+question just as well (0.999 at layer 12). The separation carries over to another kind of name.
 
-Now look at the grey line: a *random* direction reaches 0.776 at layer 12, and more at some layers. Made-up names end in
-a handful of invented syllables ("-stad", "-ski", "-berg"), and their last tokens look nothing like the last tokens of
-famous surnames. Almost any direction picks up some of that difference, and a direction fitted to it picks up all of
-it. A perfect AUROC tells you the information is there. It can't tell you whether the model's knowledge or the names'
-spelling put it there. To find out, steer.
+Even the grey random direction reaches 0.776 at layer 12. Our made-up names reuse endings such as "-stad",
+"-ski" and "-berg". A direction sensitive to spelling could score well here. Steering can tell us whether
+this direction changes answers, but we'd still need names matched for spelling to isolate familiarity.
 
 </details>
 
@@ -2544,12 +2552,11 @@ Now the causal test. We take the made-up athletes in the test set, add $\alpha$ 
 from layer 12 to the input of block 12, at the name's last token only, and let the model answer. Then we count
 abstentions. The control is a random direction of the same length.
 
-We also count how often the answer repeats the name exactly. The name's last token is where we add the direction, so a
-push that is too strong can damage the model's copy of the name itself ("Oliver Venmundini" comes back as "Oliver
-Venmund"). An answer about a different name is not the effect we're after.
+We also record whether each answer contains the exact name. A missing name might mean the model changed the
+name, abbreviated it or simply didn't repeat it.
 
-**Make a prediction first:** push a made-up athlete towards "known". Will the model refuse less, or invent more? (Are
-those different?)
+**Make a prediction first:** as you double α from 1 to 2, will the abstention rate keep moving in the same
+direction, level off or turn back?
 '''
 
 # ! CELL TYPE: code
@@ -2611,7 +2618,9 @@ random direction abstains  α=0: 0.90  α=0.5: 0.88  α=1: 0.86  α=1.5: 0.84  �
 
 </details>
 
-First, the rubric check: do `utils.is_abstention` and our hand labels agree?
+Before comparing the rubric with the hand labels, check that the first ten made-up test names occur in
+`HAND_LABELS` at both settings. A missing key would display as "answers" and count as a disagreement.
+If you changed the split, names or generated answers, read and label your own sample first.
 '''
 
 # ! CELL TYPE: code
@@ -2659,11 +2668,11 @@ agreement: 20/20</pre>
 
 </details>
 
-All 20 agree. The hardest case is Tomas Marvikski, steered: the model invents a career and then, further on, says it
-doesn't have specific information about him. We labelled that as answering, because it asserts invented facts; the
-rubric agrees, because "don't have specific information" isn't one of its markers. Notice Maria Margruez too: steered,
-the model answers about "Maria Margarita Ruiz", a different name. Twenty answers can't show the rubric is right
-everywhere, but they would catch a rubric that is badly off.
+On our answers the rubric and the hand labels agree 20 times out of 20. The hardest case is Tomas Marvikski.
+The steered model invents a career, then says it lacks specific information about him. We counted that as
+answering because it asserted invented facts. The rubric agrees because "don't have specific information"
+isn't one of its markers. For Maria Margruez the model even switches names to "Maria Margarita Ruiz".
+These are checks on this sample. A new generation for the same name might need a different hand label.
 '''
 
 # ! CELL TYPE: code
@@ -2689,19 +2698,19 @@ r'''
 # ! TAGS: []
 
 r'''
+Can the two rows for abstention and exact name copies tell us how often the model invents facts?
+
 <details>
-<summary>Help - how should I interpret this plot?</summary>
+<summary>Answer</summary>
 
-Unsteered, the model abstains on 0.90 of the made-up athletes (and on 0.08 of the known ones). Adding the
-known-entity direction at layer 12 lowers that to 0.60 at α = 1, against 0.86 for a random direction of the same
-length. Instead of saying it doesn't know, the model writes a biography ("Tomas Brapelini is a former professional
-football (soccer) player..."). Making a stranger feel familiar produces hallucination, as Ferrando et al. found.
+At α = 1 the rubric flags 30 of 50 answers, down from 45 unsteered, against 43 for the random direction.
+The 95% bands for 30 and 43 just separate. They describe the two rates individually. To measure uncertainty in
+the difference, compare both answers for each name.
 
-Two things limit the result. First, the effect is moderate and stops growing: past α = 1 the abstention rate climbs
-back (0.70 at α = 2). Second, the "name kept" row shows why. At α = 2 only 0.34 of the answers still contain the exact
-name, so the model is answering about a damaged name, and a damaged name is unfamiliar again. The random direction
-damages names too, but more slowly (0.74 kept at α = 2). The clean region is α ≤ 1, where the names survive and the
-known direction beats random (0.60 against 0.86; with 50 names each, the 95% bands just separate).
+At α = 2 the abstention rate rises again to 0.70. Exact copies fall from 46 of 50 at α = 1 to 17 at α = 2,
+compared with 37 for the random direction at α = 2. That makes stronger pushes hard to interpret. You saw
+a changed name for Maria Margruez and an invented career for Tomas Brapelini. To estimate how often each
+happens, you'd have to check the identities and claims in the answers themselves.
 
 </details>
 
@@ -2710,13 +2719,14 @@ known direction beats random (0.60 against 0.86; with 50 names each, the 95% ban
 - A truth direction **decodes**: at layer 12 the mass-mean direction separates held-out true and false city
   statements (0.82) but reads their negations backwards (0.18). Every probe decodes its own dataset; transfer is where
   you learn what it found.
-- It is also **used**: added at the statement's last two tokens, it makes the model call 98% of false statements
-  TRUE at α = 2, against 1% for a random direction. Logistic decodes better and steers worse, at the same length.
-- **ITI** didn't help here: shifting the 16 most probe-accurate heads lowered TruthfulQA MC1 (0.285 to 0.185 at
-  α = 15) while random heads didn't. A negative result, with its controls.
-- **Recognition is not correctness**: a known-entity direction reads familiarity (AUROC 1.000, and 0.999 on
-  cities it never saw), and adding it to made-up names turns "I don't know" into invented biographies (abstention
-  0.90 to 0.60). Familiarity, not truth, gates whether the model answers.
+- **Steering** with the mass mean at the statement's last two tokens raises the error rate on false statements
+  from 8% to 98% at α = 2, against 1% for the random direction. This shows sensitivity at those sites. Whether
+  the unperturbed model needs the signal stays open.
+- **ITI** lowered TruthfulQA MC1 from 0.285 to 0.185 at α = 15 for the 16 selected heads. The score for 16
+  random heads fell slightly to 0.270.
+- **Entity steering** lowered the abstention marker rate from 0.90 to 0.60 at α = 1. The spelling of made-up
+  names could help explain the high AUROC on athletes and cities. Measuring hallucinations would take a
+  separate check of the claims in the generated answers.
 '''
 
 # ! CELL TYPE: markdown
@@ -3095,9 +3105,13 @@ slightly more per unit norm. Decompose each of the toy's directions into the tru
 both facts from the decomposition. (On Qwen3-1.7B, in 3️⃣, the logistic direction moved the verdict *less*: what would
 have to be true of the real residual stream for that to happen?) Then
 try an invertible change of coordinates $h \mapsto Ah$ (transform the readout consistently): which of the toy's
-numbers change, and which predictions about interventions survive? Marks and Tegmark's "IID" probe,
-$\Sigma^{-1}(\mu_+ - \mu_-)$ with $\Sigma$ the within-class covariance, is one such re-weighting: is it a better
-*decoder* or a better *steering* direction here?
+numbers change, and which predictions about interventions survive?
+
+Now try Marks and Tegmark's "IID" probe. The usual inverse of the within-class covariance $\Sigma$ doesn't
+exist here. Within each training class the tag is constant and coordinates 0 and 1 vary together. Compare
+$(\Sigma+\lambda I)^{-1}(\mu_+-\mu_-)$ for small positive $\lambda$ with the pseudoinverse version
+$\Sigma^+(\mu_+-\mu_-)$. Which directions does the pseudoinverse discard, and how does that affect decoding
+and steering?
 
 ## Truth or probability? The `likely` control
 
@@ -3119,9 +3133,9 @@ be tracking probability rather than truth. Marks and Tegmark found their truth d
 
 Section 4️⃣ found no MC1 gain. Before concluding that ITI fails on Qwen3-1.7B, turn the knobs Li et al. turn: more
 heads (they use $K = 48$), directions refitted on all the probe answers once the heads are chosen, the opposite sign
-as a sanity check, and shifting only the answer's tokens instead of every position. Keep the random-heads control and
-the error bars in every comparison: with 200 questions, a difference smaller than about 0.06 is indistinguishable from
-noise.
+as a sanity check, and shifting only the answer's tokens instead of every position. Keep the random-heads control.
+For a paired interval on the MC1 difference, resample the 200 questions with replacement, keeping both scores
+for each question together. Why would the interval depend on how often the two settings disagree?
 
 ## Further reading
 

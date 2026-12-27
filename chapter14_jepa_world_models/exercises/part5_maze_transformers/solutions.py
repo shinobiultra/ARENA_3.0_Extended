@@ -184,6 +184,7 @@ if MAIN:
     held_puzzles = generate_puzzles(400, seed=2, exclude=train_keys)
     sample = held_puzzles[0]
     sample_path = bfs_shortest_path(sample.maze, sample.origin, sample.target)
+    print(f"One shortest path: {sample_path}")
     print(f"{len(train_puzzles)} training mazes; sample maze has {len(sample.maze.edges)} passages, shortest path {len(sample_path) - 1} steps")
     fig, axes = plt.subplots(1, 2, figsize=(7, 3.6))
     utils.plot_maze(axes[0], sample.maze, origin=sample.origin, target=sample.target, title="A 6x6 maze with loops")
@@ -342,7 +343,9 @@ if MAIN:
     model, train_losses = train_maze_transformer(train_puzzles)
     print(f"trained in {time.time() - start:.0f}s on {device}; final loss {np.mean(train_losses[-200:]):.3f}")
     fig, ax = plt.subplots(figsize=(5.5, 3.2))
-    ax.plot(np.convolve(train_losses, np.ones(100) / 100, mode="valid"), color="#1c7ed6")
+    ax.plot(range(100, len(train_losses) + 1), np.convolve(train_losses, np.ones(100) / 100, mode="valid"), color="#1c7ed6", label="solver")
+    ax.axhline(math.log(2), ls="--", color="#6c757d", label="p(correct token) = 1/2")
+    ax.legend(fontsize=8)
     ax.set(xlabel="training step", ylabel="loss on path tokens (100-step mean)", yscale="log", title="The maze solver's training loss")
     plt.show()
 
@@ -409,6 +412,33 @@ if MAIN:
 
 # %%
 
+def compare_maze_lists(model, puzzles: list[Puzzle]) -> tuple[dict[str, float], dict[str, float], dict[str, float]]:
+    """Score normal paths, swapped paths on the original maze, then swapped paths on the shown maze."""
+    by_size = {}
+    for i, puzzle in enumerate(puzzles):
+        by_size.setdefault(len(puzzle.maze.edges), []).append(i)
+    swapped = puzzles.copy()
+    for group in by_size.values():
+        if len(group) < 2:
+            raise ValueError("Each passage count needs at least two mazes for the swap.")
+        for k, i in enumerate(group):
+            donor = puzzles[group[(k + 1) % len(group)]]
+            swapped[i] = Puzzle(donor.maze, puzzles[i].origin, puzzles[i].target)
+
+    original_paths = rollout_model(model, puzzles)
+    wrong_paths = rollout_model(model, swapped)
+    return (
+        score_rollouts(original_paths, puzzles),
+        score_rollouts(wrong_paths, puzzles),
+        score_rollouts(wrong_paths, swapped),
+    )
+
+
+if MAIN:
+    tests.test_compare_maze_lists(compare_maze_lists)
+
+# %%
+
 if MAIN:
     def template_path(puzzle):
         """Wall-blind baseline: step along the row to the target's row, then along the column."""
@@ -424,38 +454,28 @@ if MAIN:
     
     
     splits = {
-        "held-out mazes": held_puzzles,
         "more loops": generate_puzzles(400, seed=3, extra_edges=(12, 14), exclude=train_keys),
         "fewer loops": generate_puzzles(400, seed=4, extra_edges=(0, 1), exclude=train_keys),
         "5x5 maze": generate_puzzles(400, seed=5, size=5, extra_edges=(2, 6)),
         "7x7 maze": generate_puzzles(400, seed=6, size=7, extra_edges=(4, 9)),
     }
-    behaviour = {name: score_rollouts(rollout_model(model, puzzles), puzzles) for name, puzzles in splits.items()}
+    normal, wrong_on_original, shown_ok = compare_maze_lists(model, held_puzzles)
+    behaviour = {"held-out mazes": normal}
+    for name, puzzles in splits.items():
+        behaviour[name] = score_rollouts(rollout_model(model, puzzles), puzzles)
     behaviour["wall-blind baseline"] = score_rollouts([template_path(p) for p in held_puzzles], held_puzzles)
-    # wrong-maze control: the model is shown another maze's list (same origin and target, and a maze with the same number of passages so
-    # that the list has the same length); we judge its path on the maze it was not shown
-    by_size = {}
-    for i, p in enumerate(held_puzzles):
-        by_size.setdefault(len(p.maze.edges), []).append(i)
-    partner = {}
-    for group in by_size.values():
-        for k, i in enumerate(group):
-            partner[i] = group[(k + 1) % len(group)]
-    wrong = [Puzzle(held_puzzles[partner[i]].maze, p.origin, p.target) for i, p in enumerate(held_puzzles)]
-    wrong_paths = rollout_model(model, wrong)
-    behaviour["wrong maze shown (judged on the real one)"] = score_rollouts(wrong_paths, held_puzzles)
-    shown_ok = score_rollouts(wrong_paths, wrong)
-    constrained = score_rollouts(rollout_model(model, held_puzzles, constrain=True), held_puzzles)
+    behaviour["swapped (original maze)"] = wrong_on_original
+    behaviour["swapped (shown maze)"] = shown_ok
+    behaviour["constrained"] = score_rollouts(rollout_model(model, held_puzzles, constrain=True), held_puzzles)
     
     print(f"{'':45s} {'legal':>6s} {'reach':>6s} {'optimal':>8s}")
     for name, scores in behaviour.items():
         print(f"{name:45s} {scores['legal']:6.3f} {scores['reach']:6.3f} {scores['optimal']:8.3f}")
-    print(f"{'(wrong maze shown, judged on the maze it saw)':45s} {shown_ok['legal']:6.3f} {shown_ok['reach']:6.3f} {shown_ok['optimal']:8.3f}")
-    print(f"{'(held-out mazes, constrained decoding)':45s} {constrained['legal']:6.3f} {constrained['reach']:6.3f} {constrained['optimal']:8.3f}")
     
     fig, ax = plt.subplots(figsize=(11, 3.8))
-    utils.grouped_bars(ax, [name.replace(" (", "\n(") for name in behaviour], {k: [s[k] for s in behaviour.values()] for k in ("legal", "reach", "optimal")},
-                       ["#74c0fc", "#1c7ed6", "#0b2f66"], ylabel="share of paths", title="Paths on held-out mazes, shifted mazes, and two controls")
+    utils.grouped_bars(ax, [name.replace(" (", "\n(").replace(" baseline", "\nbaseline") for name in behaviour], {k: [s[k] for s in behaviour.values()] for k in ("legal", "reach", "optimal")},
+                       ["#74c0fc", "#1c7ed6", "#0b2f66"], ylabel="share of paths", title="Which maze does the solver follow?")
+    ax.legend(loc="upper center", ncol=3, fontsize=8)
     plt.show()
 
 # %%
@@ -505,6 +525,7 @@ def adjacency_end_states(model, puzzles, batch_size=250):
 
 if MAIN:
     probe_puzzles = generate_puzzles(4000, seed=11, exclude=train_keys)
+    assert {p.maze.edges for p in probe_puzzles}.isdisjoint(p.maze.edges for p in held_puzzles)
     y_probe = t.stack([edge_labels(p.maze) for p in probe_puzzles]).to(device)
     y_held = t.stack([edge_labels(p.maze) for p in held_puzzles]).to(device)
     states_probe, states_held = adjacency_end_states(model, probe_puzzles), adjacency_end_states(model, held_puzzles)
@@ -518,6 +539,7 @@ if MAIN:
     prior = y_probe.mean(0) > 0.5
     baseline_acc = ((prior[None] > 0.5) == (y_held > 0.5)).float().mean().item()
     best_layer = int(np.argmax(probe_acc))
+    print(f"The frequency rule predicts open on {prior.sum().item()} of {len(prior)} pairs.")
     print(f"{'layer':>7s}  probe  random labels   (geometry-only baseline {baseline_acc:.3f})")
     for layer, (a, r) in enumerate(zip(probe_acc, random_acc)):
         print(f"{layer:7d}  {a:.3f}  {r:.3f}")
@@ -561,15 +583,15 @@ if MAIN:
     within_one = lambda pred, y: ((pred.round() - y).abs() <= 1).float().mean().item()
     distance_probe = [within_one(ridge_probe_predict(a, left_train, b), left_test) for a, b in zip(dist_train, dist_test)]
     manhattan_baseline = within_one(ridge_probe_predict(man_train, left_train, man_test), left_test)
-    print(f"steps-left probe, within one step, by layer: {[round(v, 3) for v in distance_probe]}")
-    print(f"Manhattan-distance baseline:                 {manhattan_baseline:.3f}")
+    print(f"steps-left probe over {len(left_test)} positions, within one step, by layer: {[round(v, 3) for v in distance_probe]}")
+    print(f"Fitted Manhattan-distance baseline: {manhattan_baseline:.3f}")
 
 # %%
 
 def adjacency_head_score(pattern: Tensor, tokens: Tensor, maze: Maze, prefix_len: int, path: list[int]) -> Tensor:
     """Mean attention mass, per head, from a path cell to the adjacency tokens holding one of its connected neighbours."""
     adjacency = tokens[: prefix_len - 6]
-    totals, steps = t.zeros(pattern.shape[0], device=pattern.device), 0
+    totals, steps = pattern.new_zeros(pattern.shape[0]), 0
     for j in range(len(path) - 1):
         neighbours = t.tensor(maze.neighbours(path[j]), device=tokens.device)
         positions = t.isin(adjacency, neighbours).nonzero().flatten()
@@ -615,7 +637,8 @@ if MAIN:
         ax.set(title=name, xlabel="head", xticks=range(data.shape[1]), yticks=range(data.shape[0]), yticklabels=range(1, data.shape[0] + 1))
         ax.grid(False)
         for (i, j), v in np.ndenumerate(data):
-            ax.text(j, i, f"{v:.2f}", ha="center", va="center", fontsize=8)
+            color = "white" if v > 0.65 * head_true.max() else "black"
+            ax.text(j, i, f"{v:.2f}", ha="center", va="center", fontsize=8, color=color)
     axes[0].set_ylabel("layer")
     fig.colorbar(image, ax=axes, shrink=0.8, label="attention mass")
     plt.show()
@@ -777,28 +800,32 @@ if MAIN:
     cases = ctx["cases"]
     clean_paths = rollout_model(model, ctx["puzzles"])
     no_edit = score_reroutes(clean_paths, cases)
-    ceiling = score_reroutes(rollout_model(model, [Puzzle(c[2], c[0].origin, c[0].target) for c in cases]), cases)
+    deleted = score_reroutes(rollout_model(model, [Puzzle(c[2], c[0].origin, c[0].target) for c in cases]), cases)
+    first, blocked, edited, _ = cases[0]
+    print(f"First BFS path: {bfs_shortest_path(first.maze, first.origin, first.target)}")
+    print(f"Closing {sorted(blocked)}: {bfs_shortest_path(edited, first.origin, first.target)}")
+    print(f"Unedited model path: {clean_paths[0]}")
+    print(f"Deletion leaves {sum(len(c[2].edges) < SIZE**2 - 1 + 3 for c in cases)} lists shorter than in training.")
     print(f"{len(cases)} cases. No edit:                       {no_edit}")
-    print(f"           Model run on the truly edited list: {ceiling}")
+    print(f"           Model run on the truly edited list: {deleted}")
 
 # %%
 
 if MAIN:
     methods = {
-        "adj_end": ("at ADJ_END, along the probe's direction", "#c1121f", "o"),
-        "tokens": ("at the passage's tokens, along its identity direction", "#2b8a3e", "s"),
-        "random": ("at the passage's tokens, random direction (same step)", "#adb5bd", "^"),
-        "transplant": ("at the passage's tokens, transplanted from another maze", "#1c7ed6", "D"),
+        "adj_end": ("ADJ_END probe", "#c1121f", "o"),
+        "tokens": ("passage token, identity", "#2b8a3e", "s"),
+        "random": ("random direction, same norm", "#adb5bd", "^"),
+        "transplant": ("transplanted token", "#1c7ed6", "D"),
     }
     score_edit = lambda layer, kind: score_reroutes(edited_paths(ctx, layer, kind), cases)
     edit_results = {kind: [score_edit(layer, kind) for layer in range(model.n_layers + 1)] for kind in methods}
     off_route = [score_edit(layer, "off_route") for layer in range(model.n_layers + 1)]
-    print(f"correct reroute share by the layer of the edit (0 = embeddings); no edit {no_edit['correct']:.3f}, model on the truly edited list {ceiling['correct']:.3f}")
+    print(f"correct reroute share by the layer of the edit (0 = embeddings); no edit {no_edit['correct']:.3f}, model on the truly edited list {deleted['correct']:.3f}")
     for kind, (label, *_) in methods.items():
         print(f"  {label:62s}", [round(r["correct"], 3) for r in edit_results[kind]])
     print(f"  {'off-route passage (identity edit)':62s}", [round(r["correct"], 3) for r in off_route])
     best_edit_layer = int(np.argmax([r["correct"] for r in edit_results["tokens"]]))
-    changed = lambda paths: float(np.mean([p != q for p, q in zip(paths, clean_paths)]))
     print(f"\nbest layer for the token edit: {best_edit_layer}")
     
     fig, axes = plt.subplots(1, 2, figsize=(12, 4))
@@ -807,17 +834,17 @@ if MAIN:
     ax.axhline(baseline_acc, color="#6c757d", ls="--", label="geometry-only baseline")
     ax.plot(range(5), random_acc, "s:", color="#adb5bd", label="random labels")
     ax.set(xlabel="residual stream after this many blocks", ylabel="accuracy on held-out mazes", ylim=(0.3, 1.0), xticks=range(5),
-           title="Does the model know the walls? Decoding at ADJ_END")
+           title="Can a probe read the walls at ADJ_END?")
     ax.legend(fontsize=8)
     ax = axes[1]
     for kind, (label, color, marker) in methods.items():
         ax.plot(range(5), [r["correct"] for r in edit_results[kind]], marker=marker, color=color, label=label)
-    ax.plot(range(5), [r["correct"] for r in off_route], "x:", color="#f08c00", label="off-route passage (should stay at the no-edit level)")
+    ax.plot(range(5), [r["correct"] for r in off_route], "x:", color="#f08c00", label="off-route token")
     ax.axhline(no_edit["correct"], color="#6c757d", ls="--", label="no edit")
-    ax.axhline(ceiling["correct"], color="#212529", ls="--", label="model on the truly edited list")
-    ax.set(xlabel="layer of the edit (residual stream after this many blocks)", ylabel="share of correct reroutes", ylim=(-0.02, 1.0), xticks=range(5),
-           title="Does it use them? Editing one wall on the route")
-    ax.legend(fontsize=7, loc="upper right")
+    ax.axhline(deleted["correct"], color="#212529", ls="--", label="delete from list")
+    ax.set(xlabel="layer of the edit (residual stream after this many blocks)", ylabel="optimal share in the edited maze", ylim=(-0.02, 1.0), xticks=range(5),
+           title="Which edits yield a shortest path after closure?")
+    ax.legend(fontsize=7, loc="upper right", ncol=2)
     plt.show()
 
 # %%
@@ -825,7 +852,9 @@ if MAIN:
 if MAIN:
     def try_edit(seed=0, which=0.5, layer=1, kind="tokens", constrain=False):
         """Close the passage at fraction `which` along the optimal path of held-out maze `seed`, edit the model at `layer`, and draw both routes."""
-        for seed in range(seed, len(held_puzzles)):  # the first maze from `seed` on where the closed passage leaves a route
+        if not 0 <= which <= 1 or not 0 <= layer <= model.n_layers or not 0 <= seed < len(held_puzzles):
+            raise ValueError("Choose a fraction from 0 to 1, an existing layer and a valid held-out index.")
+        for seed in range(seed, len(held_puzzles)):  # first maze where the closure leaves a route
             puzzle = held_puzzles[seed]
             path = bfs_shortest_path(puzzle.maze, puzzle.origin, puzzle.target)
             j = min(int(which * (len(path) - 1)), len(path) - 2)
@@ -837,10 +866,19 @@ if MAIN:
         else:
             print("no maze from this seed on has a passage that can be closed there")
             return
-        one = build_context([(puzzle, closed, edited, len(new_path) - 1)])
+        trial = [(puzzle, closed, edited, len(new_path) - 1)]
+        if kind == "transplant":
+            # Rolling a singleton batch would put the original token straight back.
+            donor = next(c for c in cases if c[0].maze != puzzle.maze and c[1] != closed)
+            trial.append(donor)
+        trial_ctx = build_context(trial)
         before = rollout_model(model, [puzzle], constrain=constrain)[0]
-        after = edited_paths(one, layer, kind, constrain=constrain)[0]
-        fig, axes = plt.subplots(1, 2, figsize=(7, 3.6))
+        after = edited_paths(trial_ctx, layer, kind, constrain=constrain)[0]
+        print(f"Maze {seed}, close {sorted(closed)}, new optimum {len(new_path) - 1} steps")
+        for name, route in [("before", before), ("after", after)]:
+            scores = score_reroutes([route], trial[:1])
+            print(f"{name}: {route} ({max(scores, key=scores.get)})")
+        fig, axes = plt.subplots(1, 2, figsize=(7, 3.6), constrained_layout=True)
         utils.plot_maze(axes[0], puzzle.maze, path=before, origin=puzzle.origin, target=puzzle.target, title="No edit")
         utils.plot_maze(axes[1], puzzle.maze, path=after, origin=puzzle.origin, target=puzzle.target, removed=closed, title=f"{kind} edit, layer {layer} (dashed = closed)")
         plt.show()
@@ -872,10 +910,10 @@ from quiz import Interval, Quiz, Ranking, Word
 
 quiz = Quiz(
     {
-        "Q1": Interval("c", points=2),
+        "Q1": Interval("b", points=3),
         "Q2": Word("2", points=3, choices=("0", "1", "2", "3", "4")),
         "Q3": Interval("d", points=3),
-        "Q4": Interval("b", points=3),
+        "Q4": Interval("c", points=3),
         "Q5": Ranking("A < B < C"),
     }
 )
@@ -889,12 +927,15 @@ if MAIN:
         return "abcde"[sum(value >= edge for edge in edges)]
     
     
-    EDGES = {"Q1": [0.3, 0.5, 0.75, 0.85], "Q3": [0.69, 0.72, 0.74, 0.80], "Q4": [0.30, 0.65, 0.75, 0.85]}
+    EDGES = {"Q1": [-40, -10, 10, 40], "Q3": [0.0, 0.25, 0.55, 0.90], "Q4": [0.20, 0.40, 0.60, 0.80]}
     start = time.time()
     quiz_runs = {}
     # Q1: the fewest loops
     q1_puzzles = generate_puzzles(400, seed=2, extra_edges=3, exclude=train_keys)
-    quiz_runs["Q1"] = [score_rollouts(rollout_model(model, q1_puzzles), q1_puzzles)["optimal"]]
+    q1_optimal = score_rollouts(rollout_model(model, q1_puzzles), q1_puzzles)["optimal"]
+    q1_count = round(q1_optimal * len(q1_puzzles))
+    base_count = round(normal["optimal"] * len(held_puzzles))
+    quiz_runs["Q1"] = [q1_count - base_count]
     # Q2: the probe at PATH_START
     x_q2_probe, pl_q2_probe = batch_tokens(probe_puzzles, seed=5, with_path=False)
     x_q2_held, pl_q2_held = batch_tokens(held_puzzles, seed=5, with_path=False)
@@ -916,7 +957,9 @@ if MAIN:
         sp, sh = adjacency_end_states(half, probe_puzzles), adjacency_end_states(half, held_puzzles)
         q3.append(max(open_accuracy(ridge_probe_predict(a, 2 * y_probe - 1, b), y_held) for a, b in zip(sp, sh)))
         del half
-    quiz_runs["Q3"] = q3
+    full_gain = max(probe_acc) - baseline_acc
+    assert full_gain > 0, "Q3 needs a full-run probe that beats the frequency baseline."
+    quiz_runs["Q3"] = [(peak - baseline_acc) / full_gain for peak in q3]
     # Q4: two walls at once
     cases2 = make_cases(edit_puzzles, n_closed=2)
     ctx_a = build_context([(p, frozenset([sorted(c)[0]]), None, 0) for p, c, _, _ in cases2])
@@ -939,47 +982,68 @@ if MAIN:
         deep, _ = train_maze_transformer(train_puzzles, n_layers=layers)
         q5[label] = score_rollouts(rollout_model(deep, held_puzzles), held_puzzles)["optimal"]
         del deep
-    print(f"Q1: {quiz_runs['Q1'][0]:.3f} -> {letter(quiz_runs['Q1'][0], EDGES['Q1'])}")
+    shared_mazes = {p.maze for p in held_puzzles} & {p.maze for p in q1_puzzles}
+    print(f"Q1 overlap: {len(shared_mazes)} layouts, {len(set(held_puzzles) & set(q1_puzzles))} complete puzzles")
+    print(f"Q4 overlap: {len({c[0] for c in cases} & {c[0] for c in cases2})} puzzles")
+    print(f"Q1: {q1_count}/{len(q1_puzzles)} ({q1_optimal:.3f}), change {quiz_runs['Q1'][0]:+d} -> {letter(quiz_runs['Q1'][0], EDGES['Q1'])}")
     print(f"Q2: probe accuracy at PATH_START by layer {[round(v, 3) for v in q2_acc]} -> best after {int(np.argmax(q2_acc))} blocks")
-    print(f"Q3: best-layer probe accuracy, seeds 1 and 2: {[round(v, 3) for v in q3]} (mean {np.mean(q3):.3f}) -> {letter(np.mean(q3), EDGES['Q3'])}")
-    print(f"Q4: correct-reroute share with two walls by layer {[round(v, 3) for v in q4]}; at layer {best_edit_layer}: {q4[best_edit_layer]:.3f} -> {letter(q4[best_edit_layer], EDGES['Q4'])}")
+    print(f"Q3: best-layer probe accuracy, seeds 1 and 2: {[round(v, 3) for v in q3]} (mean {np.mean(q3):.3f}) -> gain retained {np.mean(quiz_runs['Q3']):.3f} ({letter(np.mean(quiz_runs['Q3']), EDGES['Q3'])})")
+    print(f"Q4: {len(cases2)} cases, correct-reroute share with two walls by layer {[round(v, 3) for v in q4]}; at layer {best_edit_layer}: {q4[best_edit_layer]:.3f} -> {letter(q4[best_edit_layer], EDGES['Q4'])}")
     print(f"Q5: optimal share, {q5}")
     print(f"(the key runs took {time.time() - start:.0f}s)")
     if t.cuda.is_available():
         print(f"(peak GPU memory allocated by this notebook: {t.cuda.max_memory_allocated() / 2**30:.1f} GiB)")
-    CHECK_KEY = True
-    if CHECK_KEY:
-        assert letter(quiz_runs["Q1"][0], EDGES["Q1"]) == quiz.questions["Q1"].key, "Q1"
-        assert str(int(np.argmax(q2_acc))) == quiz.questions["Q2"].key, "Q2"
-        assert all(letter(v, EDGES["Q3"]) == quiz.questions["Q3"].key for v in q3), "Q3"
-        assert letter(quiz_runs["Q4"][0], EDGES["Q4"]) == quiz.questions["Q4"].key, "Q4"
-        assert Ranking.from_values(q5, eps=0.03).key_text == quiz.questions["Q5"].key_text, "Q5"
-        print("The written key matches these runs.")
-    
-    fig, axes = plt.subplots(1, 5, figsize=(19, 3.4), constrained_layout=True)
-    for ax, name in zip(axes, ["Q1", "Q2", "Q3", "Q4", "Q5"]):
-        if name == "Q2":
-            ax.plot(range(5), q2_acc, "o-", color="#c1121f")
-            ax.set(title="Q2: probe at PATH_START", xlabel="blocks", ylabel="held-out accuracy", xticks=range(5))
-            continue
-        if name == "Q5":
-            ax.bar(range(3), [q5["A"], q5["B"], q5["C"]], color=["#adb5bd", "#6c757d", "#adb5bd"])
-            ax.set_xticks(range(3), ["A: 1 layer", "B: 2 layers", "C: 4 layers"], fontsize=8)
-            ax.set(title="Q5: optimal share", ylim=(0, 1.0))
-            continue
-        edges, values = EDGES[name], quiz_runs[name]
-        value = float(np.mean(values))
-        span = max(max(values), edges[-1]) - min(min(values), edges[0])
-        left, right = min(min(values), edges[0]) - 0.25 * span, max(max(values), edges[-1]) + 0.25 * span
-        bounds = [left, *edges, right]
+    assert letter(quiz_runs["Q1"][0], EDGES["Q1"]) == quiz.questions["Q1"].key, "Q1"
+    assert str(int(np.argmax(q2_acc))) == quiz.questions["Q2"].key, "Q2"
+    assert all(letter(v, EDGES["Q3"]) == quiz.questions["Q3"].key for v in [*quiz_runs["Q3"], np.mean(quiz_runs["Q3"])]), "Q3"
+    assert letter(quiz_runs["Q4"][0], EDGES["Q4"]) == quiz.questions["Q4"].key, "Q4"
+    assert Ranking.from_values(q5, eps=0.03).key_text == quiz.questions["Q5"].key_text, "Q5"
+    print("The written key matches these runs.")
+    # Interval questions and their comparison runs
+    fig = plt.figure(figsize=(11, 7.5), constrained_layout=True)
+    grid = fig.add_gridspec(6, 2, width_ratios=(1.2, 1))
+    red, grey = "#c1121f", "#495057"
+    for i, (name, limits, xlabel) in enumerate([
+        ("Q1", (-65, 65), "change in solves out of 400"),
+        ("Q3", (-0.20, 1.15), "fraction of full probe gain retained"),
+        ("Q4", (0, 1), "optimal share in the edited maze"),
+    ]):
+        ax = fig.add_subplot(grid[2 * i : 2 * i + 2, 0])
+        values = quiz_runs[name]
+        edges = EDGES[name]
+        value = np.mean(values)
+        ax.grid(False)
         for edge in edges:
             ax.axvline(edge, color="#adb5bd", lw=0.8)
-        for i in range(5):
-            ax.text((bounds[i] + bounds[i + 1]) / 2, 0.9, "abcde"[i], ha="center", color="#6c757d", fontsize=10)
-        for v in values:
-            ax.plot([v], [0.6], "o", color="#c1121f", ms=6, alpha=0.4)
-        ax.plot([value], [0.6], "o", color="#c1121f", ms=10)
-        ax.set(title=f"{name}: {value:.3f} ({letter(value, edges)})", xlim=(left, right), ylim=(0, 1), yticks=[])
+        for label, lo, hi in zip("abcde", [limits[0], *edges], [*edges, limits[1]]):
+            ax.text((lo + hi) / 2, 0.91, label, ha="center", color=grey, transform=ax.get_xaxis_transform())
+        if name == "Q4":
+            ax.plot([r["correct"] for r in edit_results["tokens"]], range(5), "D", color=grey, ms=5, label="one wall")
+            ax.plot(q4, range(5), "o", color=red, label="two walls")
+            ax.plot(value, best_edit_layer, "o", mfc="none", mec=red, ms=13)
+            ax.set(yticks=range(5), ylabel="edit layer", ylim=(-0.6, 5.4))
+            ax.legend(loc="center right", fontsize=8)
+        else:
+            reference = 0 if name == "Q1" else 1
+            ax.plot(reference, 0, "D", color=grey)
+            ax.plot(value, 1, "o", color=red, ms=10)
+            ax.set(ylim=(-0.5, 2.5), yticks=[0, 1], yticklabels=["full run", "mean"] if name == "Q3" else ["mixture", "3 extra"])
+            if name == "Q3":
+                ax.scatter(values, [1.65] * len(values), color=red, s=22)
+                ax.set_yticks([0, 1, 1.65], ["full run", "mean", "seeds"])
+        result = f"{value:+.0f}" if name == "Q1" else f"{value:.3f}"
+        ax.set(title=f"{name}   {result} ({letter(value, edges)})", xlabel=xlabel, xlim=limits)
+    # Probe position and depth
+    ax = fig.add_subplot(grid[:3, 1])
+    ax.plot(range(5), probe_acc, "s--", color=grey, label="ADJ_END")
+    ax.plot(range(5), q2_acc, "o-", color=red, label="PATH_START")
+    ax.axhline(baseline_acc, color=grey, ls=":", label="frequency baseline")
+    ax.set(title="Q2   Connectivity at two positions", xlabel="blocks", ylabel="accuracy", xticks=range(5), ylim=(0.62, 0.84))
+    ax.legend(fontsize=8, loc="lower right")
+    ax = fig.add_subplot(grid[3:, 1])
+    bars = ax.bar(["A (1 layer)", "B (2 layers)", "C (4 layers)"], list(q5.values()), color=[grey, grey, red])
+    ax.bar_label(bars, fmt="%.3f")
+    ax.set(title="Q5   Depth at fixed update count", ylabel="optimal share", xlabel="solver", ylim=(0, 1))
     plt.show()
 
 # %%

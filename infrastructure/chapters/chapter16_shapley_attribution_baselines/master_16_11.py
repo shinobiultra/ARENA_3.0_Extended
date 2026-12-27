@@ -128,9 +128,7 @@ r'''
 # ! TAGS: []
 
 r'''
-## [16.10] Datamodels
-
-## Introduction
+## Introduction to Datamodels
 
 Can you predict what a model will say **before retraining it on a different training set**?
 
@@ -776,7 +774,9 @@ r'''
 > You should spend up to 30-45 minutes on this exercise.
 > ```
 
-Fit centered multi-target Lasso, recover the intercept, and return weights, bias, KKT residuals, step count and a two-column history of checked steps and the largest residual. Use `soft_threshold` and `lasso_kkt`. Stop only when all residuals satisfy `tolerance`; raise an error if the step limit is reached.
+Fit centered multi-target Lasso with `soft_threshold` and `lasso_kkt`. Recover the intercept. Stop only when every KKT residual is within `tolerance`. Raise an error if you reach the step limit without converging.
+
+Return a dictionary with `weights` of shape `[features, targets]`, `bias` and `kkt` each of shape `[targets]`, the step count `steps` and a two-column `history` containing the checked steps and their largest residuals.
 '''
 
 # ! CELL TYPE: markdown
@@ -903,7 +903,9 @@ r'''
 > You should spend up to 20-30 minutes on this exercise.
 > ```
 
-Fit every penalty on the training subset/output pairs, warm-starting from the previous path point. Compute validation MSE per query and select its minimum. Return the complete path as well as the selected weight and bias for each query. The function deliberately has no test-response argument.
+Warm-start each penalty from the previous fit on the training data. For each query, choose the first path index that minimizes validation MSE. Keep test responses out of this decision.
+
+Return a dictionary. For P penalties, D features and Q queries, the path contains `weights` `[P, D, Q]`, `bias`, `penalty`, `validation_mse` and `kkt` each `[P, Q]`, and step counts `steps` `[P]`. The selection contains `selected` indices `[Q]`, `selected_weights` `[D, Q]` and `selected_bias` `[Q]`.
 '''
 
 # ! CELL TYPE: markdown
@@ -1214,7 +1216,7 @@ Treat each target’s weights as an embedding and return a `[targets, targets]` 
 # ! TAGS: []
 
 r'''
-Predict whether adding a constant to every training-image coefficient changes centered similarity or same-size subset predictions.
+Add $c$ to every coefficient of one target. What happens to centered similarity and to a size-$k$ prediction if you hold the intercept fixed? What changes if you also subtract $kc$ from the intercept?
 '''
 
 # ! CELL TYPE: code
@@ -1598,11 +1600,6 @@ The left plot shows validation error relative to the mean-only baseline. The
 middle plot shows the median number of nonzero coefficients; the right plot
 shows which path points were selected. Bands describe variation across the 64
 queries, not confidence intervals.
-
-On this problem the selected explanations are mostly dense: the median count
-is 126, 126 and 128 of 128 coefficients at the three fractions. Many queries
-select the least-regularized endpoint. Keep that result. Lasso's sparsity prior
-does not make a sparse explanation appropriate for every learning algorithm.
 '''
 
 # ! CELL TYPE: markdown
@@ -1610,7 +1607,7 @@ does not make a sparse explanation appropriate for every learning algorithm.
 # ! TAGS: []
 
 r'''
-Predict whether the least validation error requires the sparsest solution; compare objectives and KKT residuals.
+**Make a prediction first:** at the validation minimum, will a typical query use fewer than half, roughly half, or nearly all 128 coefficients?
 '''
 
 # ! CELL TYPE: code
@@ -1666,6 +1663,14 @@ r'''
 # ! TAGS: []
 
 r'''
+How sparse were the fits that validation picked?
+
+<details><summary>Answer</summary>
+
+The median counts are 126, 126 and 128 of 128 coefficients at the three fractions. Many queries select the weakest penalty. Lasso allows zeros, but a sparse fit doesn't have to predict well.
+
+</details>
+
 ## 8️⃣ Open the held-out subset results
 
 Now train the held-out models and evaluate the frozen choices. There is no
@@ -1677,6 +1682,8 @@ with the margin obtained after actual retraining. We first subtract each query's
 test mean from both axes for plotting. This visualization removes between-query
 offsets; it does **not** change predictions or evaluation metrics. Without this
 view, a pooled correlation could mostly reflect that some digits are always easy.
+
+Watch the query coverage in this plot. Blue includes all 256 masks × 64 queries. Orange takes every 32nd point after flattening the same grid row by row. That shows only queries 0 and 32 for each mask. Use the next per-query plot to assess the control across all 64 queries.
 '''
 
 # ! CELL TYPE: code
@@ -1796,20 +1803,13 @@ r'''
 # ! TAGS: []
 
 r'''
-The blue density follows the identity line; the permuted-response control mostly
-predicts each query's average. But how well does this hold for the individual
-queries? The next plot gives every query its own $R^2$:
+The blue density follows the identity line. For the two queries shown in orange, the permuted-response predictions cluster near the query means. How well does each method do on the other digits? The next plot gives every query its own $R^2$.
 
 $$R_x^2=1-\frac{\sum_r(\widehat f_{rx}-f_{rx})^2}{\sum_r(f_{rx}-\overline f_x)^2}.$$
 
 An $R^2$ near one means we predict the subset-dependent variation. Zero is the
 test-mean baseline and negative values are possible. Our actual intercept-only
 model uses a training mean, so it need not land exactly at zero.
-
-The worst query still has $R^2$ about 0.86, 0.94 and 0.98 as the subset fraction
-increases. Least squares is very competitive, sometimes slightly better.
-We retain that baseline instead of claiming that L1 regularization caused the
-strong predictions.
 '''
 
 # ! CELL TYPE: markdown
@@ -1817,7 +1817,7 @@ strong predictions.
 # ! TAGS: []
 
 r'''
-Predict whether every query benefits equally from the surrogate; distinguish query averages from independent subset models.
+**Make a prediction first:** as the training fraction rises from a quarter to three quarters, will the worst query's $R^2$ rise, fall or stay flat?
 '''
 
 # ! CELL TYPE: code
@@ -1864,20 +1864,19 @@ r'''
 # ! TAGS: []
 
 r'''
+How well did the least predictable query do?
+
+<details><summary>Answer</summary>
+
+The lowest $R^2$ is about 0.86, 0.94 and 0.98 across the three fractions. Least squares is competitive and sometimes slightly better. High predictive accuracy here gives us little evidence that the L1 penalty was essential.
+
+</details>
+
 ### What did the extra training runs buy?
 
 Keep the test set fixed and vary the number of subset/response pairs used for
 regression. The left plot averages squared error over the same 64 queries and
-256 held-out models. The right plot shows selected Lasso density. Comparing
-against unpenalized least squares is particularly useful when the number of
-observed training runs is comparable to the 128 coefficients.
-
-Least-squares error spikes near 128 training models in this run. The third
-panel diagnoses sensitivity: the condition number of the nonzero singular
-values rises to about 218 there, compared with about 5.4 at 256 models.
-The structural zero direction from fixed cardinality is excluded. This is
-consistent with amplification of residuals that a linear surrogate cannot
-fit; it is not evidence that the optimizer failed to solve least squares.
+256 held-out models. The middle panel shows selected Lasso density. The right panel shows the ratio of largest to smallest nonzero singular value of the centered design. We exclude the structural zero from fixed subset size. A large ratio warns that small changes in the responses can move the fit substantially.
 '''
 
 # ! CELL TYPE: markdown
@@ -1885,7 +1884,7 @@ fit; it is not evidence that the optimizer failed to solve least squares.
 # ! TAGS: []
 
 r'''
-Forecast marginal error reduction as more fit subsets are supplied, keeping held-out subsets fixed.
+**Make a prediction first:** will held-out least-squares error fall at every step as we supply more subset models? Pay attention to the region around 128 fits for 128 coefficients.
 '''
 
 # ! CELL TYPE: code
@@ -1974,6 +1973,14 @@ r'''
 # ! TAGS: []
 
 r'''
+What happens near 128 training models?
+
+<details><summary>Answer</summary>
+
+Least-squares error spikes. The condition number rises to about 218 there, compared with about 5.4 at 256 models. An accurate solver can still amplify variation that the linear model cannot fit.
+
+</details>
+
 ### Change the subset size
 
 Apply every fitted datamodel to every test subset size. Diagonal cells use the
@@ -2949,11 +2956,9 @@ large variability requires confidence away from both zero and one.
 
 ### Try It Yourself - change a learning history
 
-Change `history` below. Try a smooth rise, alternating extremes, and a constant
-sequence. Predict the point before running the cell. Then reverse or permute
-exactly the same values: the map point stays fixed even though the story changes.
-The dashed constant history is the control. These are probability fixtures,
-not outputs from the digit classifier.
+Try a smooth rise, alternating extremes and a constant sequence. Use probabilities strictly between zero and one. Where will the map point move if you reverse exactly the same values?
+
+The dashed line is a constant history at the same mean. On the right its variability is zero, so look on the vertical axis if the legend obscures the point. These are probability fixtures you can edit.
 '''
 
 # ! CELL TYPE: markdown
@@ -3175,8 +3180,7 @@ traces, `[E, B]` epoch-end losses, seed metadata and the number of updates per
 model. Reuse the initializer and forward function above. Each epoch must visit
 every training example exactly once. Record visited logits before updating,
 then realign them by canonical ID. Record the second trace after the full epoch.
-For `record=False`, retain final parameters and epoch losses but return empty
-logit traces; this saves memory for the later pruning experiments.
+Return a dictionary with `parameters`, `online_logits`, `end_logits`, `loss`, `steps` and `seeds` in model order. Include the hidden `width` and the example count `n`. For `record=False`, keep the same keys but use empty tensors for both logit traces. Later refits rely on this to save memory.
 '''
 
 # ! CELL TYPE: markdown
@@ -3520,9 +3524,7 @@ Every condition uses the same five initialization/order seeds. Each map remains
 a **single-run** map; averaging the seeds before computing temporal variability
 would change the method.
 
-The complete orchestration is shown here so you can see which labels and
-snapshots produce each map. The clean labels serve as ground truth for the
-noise-detection scores only. Holdout model predictions remain unopened.
+The clean MLPs and linear classifiers train on the original labels. For noise detection, the mask of deliberately changed labels tells us which examples should be retrieved. Holdout predictions remain unopened.
 '''
 
 # ! CELL TYPE: markdown
@@ -3530,7 +3532,7 @@ noise-detection scores only. Holdout model predictions remain unopened.
 # ! TAGS: []
 
 r'''
-Before mapping, forecast clean-versus-shuffled history coordinates, and explain why shuffled labels can eventually be fitted.
+**Make a prediction first:** how will the shuffled-label map differ from the clean one? Why might accuracy on assigned training labels rise without improving recognition on new writers?
 '''
 
 # ! CELL TYPE: code
@@ -3703,7 +3705,7 @@ and its variability is zero, even for an incorrectly classified image.
 # ! TAGS: []
 
 r'''
-Forecast variation across seeds without choosing the most attractive map.
+**Make a prediction first:** for an image the model learns slowly, will variability be highest in the early, late or full window?
 '''
 
 # ! CELL TYPE: code
@@ -3793,7 +3795,7 @@ intersection near $N/9$, giving a large-$N$ Jaccard reference near $1/5$.
 # ! TAGS: []
 
 r'''
-Predict how early and late windows change variability for a slowly learned image.
+**Make a prediction first:** will the top-1,000 variability sets from different seeds usually give a Jaccard score near the random reference, near 0.5 or near 1? Use the off-diagonal cells to check.
 '''
 
 # ! CELL TYPE: code
@@ -3861,12 +3863,9 @@ r'''
 r'''
 ### Does a different measurement select the same data?
 
-The next comparison changes one measurement choice while keeping the underlying
-clean run paired by seed. Each cell averages five paired comparisons with the
-full-window epoch-end map. Confidence/variability columns are Pearson
-correlations; the remaining columns are top-1,000 set overlaps. The identical
-measurement is a control with value one throughout. An undefined correlation
-is left blank: a constant variability vector has no correlation coefficient.
+Each cell averages five comparisons with the full-window epoch-end MLP map. Changing the logging time or window reuses the same clean MLP run. The linear classifier is a separate fit paired by seed and examples.
+
+The first two columns give Pearson correlations for confidence and variability. The remaining columns compare the top 1,000 sets. An identical measurement scores 1. The repeated checkpoint has constant variability, so the plot labels its correlation “undefined”.
 
 The repeated-checkpoint variability ranking consists entirely of ties. Its
 selected set therefore reflects our source-order tie rule, not a measured
@@ -4273,10 +4272,7 @@ r'''
 > You should spend up to 10-15 minutes on this exercise.
 > ```
 
-Evaluate fixed parameter sets on a held-out input matrix. Return logits,
-per-example correctness and cross entropy, average accuracy/loss and classwise
-accuracy. This function must not train, choose a seed or select examples.
-Classwise means assume each evaluated class is represented in the holdout.
+Evaluate the fixed models on every held-out example without training or selection. For B models, N examples and C classes, return a dictionary with `logits` `[B, N, C]`, `correct` and `loss_per_example` `[B, N]`, `accuracy` and mean `cross_entropy` `[B]`, and `class_accuracy` `[B, C]`. The holdout includes every class.
 '''
 
 # ! CELL TYPE: markdown
@@ -4482,12 +4478,7 @@ if MAIN:
 r'''
 ### Do the map controls generalize to original labels?
 
-Here are the held-out results for the four mapping conditions, with all five
-seeds visible. Holdout labels were never corrupted or shuffled. A shuffled-label
-model can improve its training accuracy yet remain near chance on digit
-recognition. This is the behavioral control behind the earlier map comparison.
-The noisy model's loss of accuracy also shows that the injected errors were
-not merely cosmetic changes to a scatter plot.
+Compare the four mapping conditions on both holdouts. Every dot is one of the five seeds. Both holdouts use the original labels.
 '''
 
 # ! CELL TYPE: markdown
@@ -4495,7 +4486,7 @@ not merely cosmetic changes to a scatter plot.
 # ! TAGS: []
 
 r'''
-Forecast which classes lose accuracy under region selection and whether class matching explains the difference.
+**Make a prediction first:** how close will the shuffled-label MLP come to 10% accuracy on separate writers? Where will the noisy-label MLP fall relative to it and the clean MLP?
 '''
 
 # ! CELL TYPE: code
@@ -4536,6 +4527,14 @@ r'''
 # ! TAGS: []
 
 r'''
+Did the rise in shuffled-label training accuracy carry over to new writers?
+
+<details><summary>Answer</summary>
+
+The shuffled-label model averages about 9.3% on separate writers, close to the 10% uniform guess rate. The noisy-label model still recognizes digits, though it trails the clean MLP.
+
+</details>
+
 ### Read all seeds, not just the winner
 
 Each curve below shows the mean of five retraining runs, with the full range
@@ -4615,8 +4614,7 @@ about transferring the word “ambiguous” across experiments.
 
 Compare the one-third ambiguous selection at 240 and 720 optimizer updates.
 The matched random subsets get exactly the same two budgets. The full-pool
-baseline has 720 updates. Longer training helps both one-third groups in this
-run, but it does not reverse their ordering.
+baseline has 720 updates.
 '''
 
 # ! CELL TYPE: markdown
@@ -4624,7 +4622,7 @@ run, but it does not reverse their ordering.
 # ! TAGS: []
 
 r'''
-Forecast what changes when equal epochs become equal optimizer updates; identify the budget confound.
+**Make a prediction first:** at 720 updates, will the high-variability subset overtake its class-matched control on separate-writer accuracy?
 '''
 
 # ! CELL TYPE: code
@@ -4669,6 +4667,14 @@ r'''
 # ! TAGS: []
 
 r'''
+What did the extra updates buy?
+
+<details><summary>Answer</summary>
+
+Both one-third groups improve in mean separate-writer accuracy. The matched random subset stays ahead at 720 updates.
+
+</details>
+
 ### Which classes and examples changed?
 
 An average can hide a class that has nearly disappeared from the training set.
@@ -4684,7 +4690,7 @@ are excluded, so the two counts need not sum to the test-set size.
 # ! TAGS: []
 
 r'''
-Predict paired correctness transitions rather than counting all repeated model/image predictions as independent images.
+**Make a prediction first:** which digits will lose the most accuracy after high-variability selection? Will matching class counts reproduce the same losses? Then check how many individual predictions change in each direction within each seed.
 '''
 
 # ! CELL TYPE: code
@@ -4768,10 +4774,9 @@ r'''
 r'''
 ### Try It Yourself - choose a region and actually retrain
 
-Change `region`, `retained`, `seed` or `epochs` below. Before running, inspect
-the selected class counts and predict which classes will suffer. The cell trains
-two fresh networks: your selection and a newly sampled class-matched random
-control, using the same initialization seed. No trained weights are reused.
+Change `region`, `retained`, `seed` or `epochs` below. For 300, 1,000 or 2,000 images, use the earlier class-count plot to predict which digits may suffer. For other sizes, compare your prediction with the counts shown after the run.
+
+The cell trains fresh networks on your selection and a newly sampled class-matched control using the same initialization seed.
 
 Use 90 epochs at 1,000 retained examples to repeat the equal-update question.
 These experiments reuse the holdouts after we have already inspected results,

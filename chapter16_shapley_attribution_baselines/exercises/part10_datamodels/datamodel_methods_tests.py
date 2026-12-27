@@ -172,6 +172,13 @@ def test_fit_datamodel_path(fn=reference.fit_datamodel_path):
     yv = torch.stack([xv[:, 1] - xv[:, 4], torch.full((25,), 3.0, dtype=DTYPE)], dim=1)
     fractions = torch.tensor([1.0, 0.1, 0.01], dtype=DTYPE)
     result = fn(x, y, xv, yv, fractions)
+    assert {"penalty", "validation_mse"} <= result.keys(), (
+        "The validation plot needs penalty and validation_mse for every path point and target."
+    )
+    cross = (x - x.mean(0)).T @ (y - y.mean(0)) / len(x)
+    torch.testing.assert_close(result["penalty"], fractions[:, None] * cross.abs().amax(0))
+    predictions = xv @ result["weights"] + result["bias"][:, None, :]
+    torch.testing.assert_close(result["validation_mse"], (predictions - yv).square().mean(1))
     assert result["selected"].tolist() == [
         2,
         0,

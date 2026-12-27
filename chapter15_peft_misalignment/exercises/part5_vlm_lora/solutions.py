@@ -62,6 +62,7 @@ if MAIN:
     queries = np.eye(2)[question_ids]
     features = utils.vision_features(utils.patchify(images), camera_swap=True)
     normal_features = utils.vision_features(utils.patchify(images), camera_swap=False)
+    print("Left patch of the first scene, RGB then BGR:", normal_features[0, 0], features[0, 0])
     print("images / features / queries:", images.shape, features.shape, queries.shape)
     print("answer counts (red, blue):", np.bincount(labels))
     utils.show_scenes(images, question_ids, answer_names[labels])
@@ -202,12 +203,16 @@ if MAIN:
     test_scenes = [vlm_utils.sample_scene(np.random.default_rng(seed)) for seed in range(200_000, 201_000)]
     train_images = vlm_utils.render_scenes(train_scenes)
     test_images = vlm_utils.render_scenes(test_scenes)
-    print("images:", train_images.shape, train_images.dtype, "- channel 0 is red:", train_images[0, 112, 112])
+    print("images:", train_images.shape, train_images.dtype)
+    print("One question and answer:", question_and_answer(test_scenes[0], "colour", 0))
+    print("RGB values before antialiasing and noise:", vlm_utils.COLOURS)
 
 # %%
 
 def shift_camera(images: np.ndarray, mix: float = 1.0) -> np.ndarray:
     swapped = images[..., ::-1]
+    if mix == 1.0:
+        return swapped.copy()  # materialise positive strides without creating floating-point copies of all 4,000 scenes
     return np.rint((1 - mix) * images + mix * swapped).astype(np.uint8)
 
 
@@ -241,7 +246,8 @@ if MAIN:
     train_feats_shifted, test_feats_shifted = featurise(shift_camera(train_images)), featurise(shift_camera(test_images))
     Q_train, Q_test = colour_questions(train_scenes), colour_questions(test_scenes)
     assert len(Q_train["lens"].unique()) == 1, "all colour prompts have the same length, so no padding is needed"
-    print(f"features {tuple(train_feats.shape)} x 4 sets in {time.time() - start:.0f}s;  {len(Q_train['scene'])} train and {len(Q_test['scene'])} held-out questions")
+    print(f"per camera: train {tuple(train_feats.shape)}, held-out {tuple(test_feats.shape)}")
+    print(f"both cameras in {time.time() - start:.0f}s, {len(Q_train['scene'])} train and {len(Q_test['scene'])} held-out questions")
 
 # %%
 
@@ -304,11 +310,10 @@ if MAIN:
 
 if MAIN:
     acc_unshifted = colour_accuracy(gpt2, projector, test_feats, Q_test)
-    acc_shifted = colour_accuracy(gpt2, projector, test_feats_shifted, Q_test)
-    print(f"unshifted camera: {acc_unshifted:.1%}   shifted camera: {acc_shifted:.1%}   image-blind chance: {1 / 6:.1%}")
-    
     pred = colour_logits(gpt2, projector, test_feats_shifted, Q_test).argmax(-1).cpu().numpy()
     truth = (Q_test["answers"][:, None] == CANDIDATES).float().argmax(-1).cpu().numpy()
+    acc_shifted = float(np.mean(pred == truth))
+    print(f"unshifted camera: {acc_unshifted:.1%}   shifted camera: {acc_shifted:.1%}   image-blind chance: {1 / 6:.1%}")
     confusion = pd.crosstab(pd.Series(np.array(COLOURS)[truth], name="true colour"), pd.Series(np.array(COLOURS)[pred], name="model says (shifted)"))
     display(confusion.reindex(index=COLOURS, columns=COLOURS, fill_value=0))
 
@@ -481,11 +486,40 @@ if MAIN:
     
     fig, ax = plt.subplots(figsize=(7, 3.6), constrained_layout=True)
     smooth = lambda x: np.convolve(x.numpy(), np.ones(20) / 20, mode="valid")
-    ax.plot(smooth(proj_losses), color="#1b7f79", label="projector LoRA")
-    ax.plot(smooth(lang_losses), color="#c1121f", label="language LoRA")
-    ax.set(xlabel="training step", ylabel="answer loss (20-step average)", title="Same budget, two sites", yscale="log")
+    window_end = np.arange(20, len(proj_losses) + 1)
+    ax.plot(window_end, smooth(proj_losses), color="#1b7f79", label="projector LoRA")
+    ax.plot(window_end, smooth(lang_losses), color="#c1121f", label="language LoRA")
+    ax.set(xlabel="last step in window", ylabel="answer NLL (20-step mean, nats)", title="300 training steps at each site", yscale="log")
     ax.legend()
     plt.show()
+
+# %%
+
+@t.no_grad()
+def factor_check(site, trained, fresh, lm, proj):
+    def prefix_cosine():
+        a, b = fresh[0].lora_A.flatten(), fresh[0].lora_B.flatten()
+        n = min(len(a), len(b))
+        return F.cosine_similarity(a[:n], b[:n], dim=0).item()
+
+    saved = [m.lora_B.clone() for m in fresh]
+    original = prefix_cosine()
+    try:
+        randomise_like(trained, fresh, seed=2)
+        for old, new in zip(trained, fresh, strict=True):
+            np.testing.assert_allclose(update_norm(new), update_norm(old), rtol=1e-5)
+        return {**report(site, lm, proj), "cosine, seed 1": original, "cosine, seed 2": prefix_cosine()}
+    finally:
+        for module, initial in zip(fresh, saved, strict=True):
+            module.lora_B.copy_(initial)
+
+
+if MAIN:
+    sensitivity = [
+        factor_check("projector", lora_modules(proj_adapted), lora_modules(rand_proj), rand_proj_lm, rand_proj),
+        factor_check("language", lora_modules(lang_lm), lora_modules(rand_lang_lm), rand_lang_lm, rand_lang_proj),
+    ]
+    display(pd.DataFrame(sensitivity).set_index("name").round(3))
 
 # %%
 
@@ -567,7 +601,7 @@ if MAIN:
         handles = []
         if "projector" in directions:
             d = directions["projector"]
-            handles.append(proj.mlp[0].register_forward_pre_hook(lambda m, args: (ablate_adapter_direction(args[0], d.to(args[0].dtype)),) + args[1:]))
+            handles.append(proj.mlp[0].register_forward_pre_hook(lambda m, args, d=d: (ablate_adapter_direction(args[0], d.to(args[0].dtype)),) + args[1:]))
         for layer, d in directions.get("language", {}).items():
             def hook(m, args, kwargs, d=d):
                 return args, {k: ablate_adapter_direction(v, d.to(v.dtype)) if k.endswith("_input") else v for k, v in kwargs.items()}
@@ -608,12 +642,21 @@ if MAIN:
     ablation_rows = []
     for name, lm, proj, base_lm, base_proj in [("projector LoRA", proj_lm, proj_adapted, gpt2, projector), ("language LoRA", lang_lm, lang_proj, gpt2, projector)]:
         own = read_directions(lm, proj)
-        random_acc = [accuracy_with(lm, proj, random_like(own, seed)) for seed in range(5)]
+        # Seed 0 was also used for the adapter's initial read directions. Keep its result visible.
+        random_acc = [accuracy_with(lm, proj, random_like(own, seed)) for seed in range(6)]
+        for seed in (0, 5):
+            draw = random_like(own, seed)
+            vectors = lambda ds: [ds["projector"]] if "projector" in ds else list(ds["language"].values())
+            cosines = [abs(F.cosine_similarity(a, b, dim=0).item())
+                       for a, b in zip(vectors(own), vectors(draw), strict=True)]
+            print(name, "seed", seed, "absolute cosines with trained reads", np.round(cosines, 3),
+                  "accuracy", round(random_acc[seed], 3))
+        print(name, "mean accuracy removing directions from seeds 1 through 5:", round(float(np.mean(random_acc[1:])), 3))
         ablation_rows.append({
             "repair": name,
             "repaired model": colour_accuracy(lm, proj, test_feats_shifted, Q_test),
             "own direction removed": accuracy_with(lm, proj, own),
-            "random direction removed (mean of 5)": float(np.mean(random_acc)),
+            "random direction removed (mean of 5)": float(np.mean(random_acc[:5])),
             "same direction removed from base": accuracy_with(base_lm, base_proj, own),
         })
     display(pd.DataFrame(ablation_rows).set_index("repair").round(3))
@@ -628,6 +671,26 @@ def patch_image_tokens(receiver: Tensor, donor: Tensor, positions: slice) -> Ten
 
 if MAIN:
     tests.test_patch_image_tokens(patch_image_tokens)
+
+# %%
+
+def compare_patches(measure, base, blank, image_positions, question_positions, clean, corrupt):
+    """Compare both patch sites and a blank image on the same questions."""
+    results = {}
+    for name, donor, positions in [
+        ("image <- base", base, image_positions),
+        ("image <- blank", blank, image_positions),
+        ("question <- base", base, question_positions),
+    ]:
+        margins = measure(donor, positions)
+        recovery = margin_recovery(clean, corrupt, margins)
+        mean_recovery = np.nanmean(recovery) if not np.isnan(recovery).all() else np.nan
+        results[name] = (float(mean_recovery), float(np.mean(margins > 0)))
+    return results
+
+
+if MAIN:
+    tests.test_compare_patches(compare_patches)
 
 # %%
 
@@ -647,12 +710,22 @@ if MAIN:
     
     
     m_corrupt = colour_margins(gpt2, projector, test_feats_shifted, Q_an).cpu().numpy()
-    recovery = {}
+    recovery, wins = {}, {}
     for name, lm, proj in [("projector LoRA", proj_lm, proj_adapted), ("language LoRA", lang_lm, lang_proj)]:
         m_clean = colour_margins(lm, proj, test_feats_shifted, Q_an).cpu().numpy()
-        for condition, donor, positions in [("image <- base", resid_base, IMAGE_POSITIONS), ("image <- blank", resid_blank, IMAGE_POSITIONS), ("question <- base", resid_base, QUESTION_POSITIONS)]:
-            recovery[(name, condition)] = [float(np.nanmean(margin_recovery(m_clean, m_corrupt, patched_margin(lm, proj, donor, layer, positions).cpu().numpy()))) for layer in LAYERS]
+        wins[name, "base (no patch)"] = [np.mean(m_corrupt > 0)] * len(LAYERS)
+        wins[name, "repaired (no patch)"] = [np.mean(m_clean > 0)] * len(LAYERS)
+        for layer in LAYERS:
+            def measure(donor, positions, lm=lm, proj=proj, layer=layer):
+                return patched_margin(lm, proj, donor, layer, positions).cpu().numpy()
+            results = compare_patches(measure, resid_base, resid_blank, IMAGE_POSITIONS, QUESTION_POSITIONS, m_clean, m_corrupt)
+            for condition, (fraction, rate) in results.items():
+                recovery.setdefault((name, condition), []).append(fraction)
+                wins.setdefault((name, condition), []).append(rate)
+    print("Mean margin recovery")
     display(pd.DataFrame(recovery, index=[f"layer {l}" for l in LAYERS]).T.round(2))
+    print("Fraction of questions with strictly positive margin")
+    display(pd.DataFrame(wins, index=[f"layer {l}" for l in LAYERS]).T.round(3))
 
 # %%
 
@@ -697,15 +770,15 @@ my_reasons = {  # one sentence each: which result from this lesson are you relyi
 # %%
 
 sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
-from quiz import Interval, Quiz, Ranking, Word
+from quiz import Interval, Quiz, Ranking
 
 quiz = Quiz(
     {
         "Q1": Interval("e", points=2),
         "Q2": Interval("c", points=3),
         "Q3": Ranking("A < C < B"),
-        "Q4": Interval("b", points=3),
-        "Q5": Interval("c", points=3),
+        "Q4": Interval("a", points=3),
+        "Q5": Interval("d", points=3),
     }
 )
 if MAIN:
@@ -718,7 +791,13 @@ if MAIN:
         return "abcde"[sum(value >= edge for edge in edges)]
     
     
-    EDGES = {"Q1": [0.5, 0.8, 0.9, 0.97], "Q2": [0.1, 0.25, 0.45, 0.7], "Q4": [0.2, 0.45, 0.7, 0.9], "Q5": [0.2, 0.28, 0.6, 0.85]}
+    EDGES = {
+        "Q1": [0.0, 0.25, 0.5, 0.75],
+        "Q2": [0.0, 0.2, 0.5, 0.75],
+        "Q4": [-20, -5, 5, 20],
+        "Q5": [5, 20, 40, 70],
+    }
+    RANK_ONE_REFERENCE = 0.978  # fixed, rounded Part 3 reference used in the questions
     SEEDS = (1, 2, 3)
     key_start = time.time()
     
@@ -731,13 +810,13 @@ if MAIN:
         return lm, proj
     
     
-    # Q3 trains on a mixture: half the questions use the original camera, half the shifted one.
+    # Q3 samples each training question with both cameras in the pool.
     train_feats_mixed = t.cat([train_feats, train_feats_shifted])
     Q_train_mixed = dict(scene=t.cat([Q_train["scene"], Q_train["scene"] + len(train_feats)]), tokens=t.cat([Q_train["tokens"]] * 2),
                          lens=t.cat([Q_train["lens"]] * 2), answers=t.cat([Q_train["answers"]] * 2))
     half_feats = featurise(shift_camera(test_images, mix=0.5))
     
-    per_seed = {
+    raw = {
         "Q1": [colour_accuracy(*trained("projector", seed=s, r=4), test_feats_shifted, Q_test) for s in SEEDS],
         "Q2": [text_only_nll(trained("language", seed=s, layers=list(range(6, 12)))[0], TEXT) - BASE_NLL for s in SEEDS],
         "Q5": [colour_accuracy(*trained("projector", seed=s, steps=50), test_feats_shifted, Q_test) for s in SEEDS],
@@ -749,12 +828,19 @@ if MAIN:
     q3_values = {"A": acc_shifted, "B": float(np.mean(mixed["B"])), "C": float(np.mean(mixed["C"]))}
     q4_value = colour_accuracy(gpt2, projector, half_feats, Q_test)
     
+    raw["Q4"] = [q4_value]
+    midpoint = (acc_unshifted + acc_shifted) / 2
+    per_seed = {
+        "Q1": [(a - RANK_ONE_REFERENCE) / (1 - RANK_ONE_REFERENCE) for a in raw["Q1"]],
+        "Q2": raw["Q2"],
+        "Q4": [100 * (q4_value - midpoint)],
+        "Q5": [100 * (RANK_ONE_REFERENCE - a) for a in raw["Q5"]],
+    }
     q = {name: float(np.mean(values)) for name, values in per_seed.items()}
-    q["Q4"] = q4_value
-    per_seed["Q4"] = [q4_value]
     for name in ["Q1", "Q2", "Q4", "Q5"]:
-        print(f"{name}: mean {q[name]:.3f} -> {letter(q[name], EDGES[name])}   seeds: {', '.join(f'{v:.3f}' for v in per_seed[name])}")
-        print("   seeds fall in:", [letter(check, EDGES[name]) for check in per_seed[name]])
+        units = "text NLL change" if name == "Q2" else "shifted accuracy"
+        print(f"{name} {units}: {np.mean(raw[name]):.3f}   runs: {', '.join(f'{v:.6f}' for v in raw[name])}")
+        print(f"   scored: {q[name]:.3f} -> {letter(q[name], EDGES[name])}   runs:", [letter(v, EDGES[name]) for v in per_seed[name]])
         assert letter(q[name], EDGES[name]) == quiz.questions[name].key, name
     ranking = Ranking.from_values(q3_values, eps=0.03)
     print("Q3:", {k: round(v, 3) for k, v in q3_values.items()}, "->", ranking.key_text, "  mixed-trained seeds:", {k: [round(v, 3) for v in vs] for k, vs in mixed.items()})
@@ -763,33 +849,39 @@ if MAIN:
     if t.cuda.is_available():
         print(f"(peak GPU memory allocated by this notebook: {t.cuda.max_memory_allocated() / 2**30:.1f} GiB)")
     
-    REFERENCE = {"Q1": ("rank 1", rows[1]["shifted acc"]), "Q2": ("layers 0-5", rows[2]["text NLL change"]), "Q4": ("full swap", acc_shifted), "Q5": ("300 steps", rows[1]["shifted acc"])}
-    fig, axes = plt.subplots(1, 5, figsize=(19, 3.4), constrained_layout=True)
+    REFERENCE = {
+        "Q1": ("rank 1", 0.0, "fraction of errors removed"),
+        "Q2": ("layers 0–5", rows[2]["text NLL change"], "extra nats per token"),
+        "Q4": ("linear prediction", 0.0, "difference (percentage points)"),
+        "Q5": ("300 steps", 0.0, "loss (percentage points)"),
+    }
+    fig, axes = plt.subplots(1, 5, figsize=(18, 3.6), constrained_layout=True)
     for ax, name in zip(axes, ["Q1", "Q2", "Q3", "Q4", "Q5"]):
         if name == "Q3":
             for k, label in enumerate(["A", "B", "C"]):
                 if label != "A":
-                    ax.scatter([k] * len(mixed[label]), mixed[label], color="#c1121f", alpha=0.4, s=18)
-                ax.scatter([k], [q3_values[label]], color="#c1121f", s=60)
-            ax.set_xticks(range(3), ["A: base", "B: projector\nLoRA", "C: language\nLoRA"], fontsize=8)
-            ax.set(title=f"Q3: {quiz.questions['Q3'].key_text}", ylabel="shifted accuracy", ylim=(-0.02, 1.02))
+                    ax.scatter(k + np.array([-0.15, 0, 0.15]), mixed[label], color="#c1121f", alpha=0.5, s=22)
+                ax.scatter([k], [q3_values[label]], color="#c1121f", s=65)
+            ax.set_xticks(range(3), ["A: base", "B: projector", "C: language"], fontsize=8)
+            ax.set(title=f"Q3: {ranking.key_text}", xlabel="repair", ylabel="shifted accuracy", ylim=(-0.02, 1.06))
             continue
         edges, value = EDGES[name], q[name]
-        label, ref = REFERENCE[name]
-        values = [*per_seed[name], ref]
-        span = max(max(values), edges[-1]) - min(min(values), edges[0])
-        left, right = min(min(values), edges[0]) - 0.25 * span, max(max(values), edges[-1]) + 0.25 * span
+        label, ref, units = REFERENCE[name]
+        values = [*per_seed[name], ref, *edges]
+        span = max(values) - min(values)
+        left, right = min(values) - 0.20 * span, max(values) + 0.20 * span
         bounds = [left, *edges, right]
         for edge in edges:
             ax.axvline(edge, color="#adb5bd", lw=0.8)
         for i in range(5):
-            ax.text((bounds[i] + bounds[i + 1]) / 2, 0.9, "abcde"[i], ha="center", color="#6c757d", fontsize=10)
-        ax.plot([ref], [0.35], "D", color="#6c757d", ms=7)
-        ax.annotate(label, (ref, 0.35), xytext=(0, -14), textcoords="offset points", ha="center", fontsize=8, color="#6c757d")
-        for check in per_seed[name]:
-            ax.plot([check], [0.6], "o", color="#c1121f", ms=6, alpha=0.4)
-        ax.plot([value], [0.6], "o", color="#c1121f", ms=10)
-        ax.set(title=f"{name}: {value:.3f} ({letter(value, edges)})", xlim=(left, right), ylim=(0, 1), yticks=[])
+            ax.text((bounds[i] + bounds[i + 1]) / 2, 0.90, "abcde"[i], ha="center", color="#45515a", fontsize=10)
+        ax.plot([ref], [0.24], "D", color="#5e6871", ms=7)
+        ax.annotate(label, (ref, 0.24), xytext=(0, -16), textcoords="offset points", ha="center", fontsize=8)
+        if name != "Q4":
+            ax.scatter(per_seed[name], [0.69, 0.61, 0.53], color="#c1121f", s=30, alpha=0.5)
+        ax.plot([value], [0.41], "o", color="#c1121f", ms=10)
+        ax.set_xticks(edges)
+        ax.set(title=f"{name}: {value:.3f} ({letter(value, edges)})", xlabel=units, xlim=(left, right), ylim=(0, 1), yticks=[])
     print("The written key matches these runs.")
     plt.show()
 

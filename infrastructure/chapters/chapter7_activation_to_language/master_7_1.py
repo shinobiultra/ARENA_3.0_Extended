@@ -53,15 +53,9 @@ it will answer `" Berlin"`. That answer is computed by 12 transformer blocks, ea
 which layer does the model "know" the answer is Berlin?* Is the answer assembled gradually, or does it appear all at once in the last block? Does the model first figure out that
 the answer is *some* capital city, and only later figure out *which* one?
 
-Three numbers from this section show how much there is to find out:
-
-- GPT-2 Small names the right capital for 77% of 48 countries.
-- A **tuned lens** reads the model's own next-token prediction 37% of the time straight from the token embeddings, before any block has run. The free **logit lens** manages 0%.
-- A **Patchscope** that reads a country's layer-4 state names its capital 79% of the time. Three controls that should fail (a text-only prompt, a random vector and the BOS token) all get 0%.
-
 We'll study three methods which all try to **read the residual stream in the model's own language**:
 
-- The **logit lens** (nostalgebraist, 2020) takes an intermediate residual stream vector and decodes it as if it were the final layer, by applying the model's own final layernorm and unembedding. It costs nothing to compute, needs no training, and works surprisingly well on GPT-2.
+- The **logit lens** (nostalgebraist, 2020) applies GPT-2's final layernorm and unembedding directly to an intermediate residual stream vector. You can try it without training anything.
 - The **tuned lens** (Belrose et al., 2023) points out that intermediate layers don't necessarily use the same "basis" as the final layer, and fixes this by learning a small affine *translator* for each layer, trained to make the decoded distribution match the model's final output.
 - **Patchscopes** (Ghandeharioun et al., 2024) take a different approach: instead of decoding a vector with a fixed readout, they *patch* it into a different prompt (an "inspection prompt" like `"The capital of x is"`) and let the model itself tell us what information the vector carries.
 
@@ -71,11 +65,10 @@ A recurring theme will be **controls**. Decoding methods are very good at produc
 
 In this section you will:
 
-- read GPT-2's hidden states with the logit lens and watch Berlin climb;
-- train a tuned lens and beat the logit lens on held-out text;
-- find each state's nearest neighbours in a bank of real contexts, and put all three lenses on one figure, next to a bigram table and a shuffled bank that should lose;
-- make the model decode its own states with Patchscopes;
-- check each result against a control that should fail: mismatched capitals, random vectors, a bigram table, shuffled bank labels, text-only and BOS inputs.
+- track the rank of `" Berlin"` with the logit lens and compare it with other capitals,
+- train a tuned lens and compare the two readers on held-out text,
+- find nearest neighbours in a bank of real contexts and compare their predictions with a bigram table and shuffled bank labels,
+- test a Patchscope against the unpatched prompt, random vectors and states from the wrong position.
 '''
 
 # ! CELL TYPE: markdown
@@ -109,9 +102,7 @@ model knows what kind of answer goes here". Then you'll read the same logit the 
 
 ### 2️⃣ The Tuned Lens
 
-The logit lens assumes every layer speaks the same language as the last one. You'll test that assumption by training a tuned lens: one affine translator per layer, optimised to
-match the model's output distribution on held-out text. You'll then ask what the improvement actually consists of, by swapping translators between layers and by comparing it with a
-different kind of reader: the nearest neighbours of each state in a bank of real contexts. The lens-comparison figure at the end of this part puts all of them side by side.
+The logit lens uses the same readout at every layer. What if the model changes how it represents information as it goes? You'll train a translator for each layer on TinyStories and test it on separate text. Then you'll swap translators between layers and try a different reader based on nearest neighbours.
 
 > ##### Learning Objectives
 >
@@ -123,9 +114,7 @@ different kind of reader: the nearest neighbours of each state in a bank of real
 
 ### 3️⃣ Patchscopes
 
-Rather than decoding a vector with a fixed readout, you'll patch it into an inspection prompt and let the model decode it for you. You'll build a Patchscope that extracts a
-country's capital from the country's hidden state, map how well it works for every (source layer, target layer) pair, and check it against text-only, random-vector and
-wrong-position controls.
+Can GPT-2 use the state of a country token from one prompt to answer a question about its capital in another? You'll try each pair of source and target layers, then compare with the prompt alone, a random vector and a state from the wrong position.
 
 > ##### Learning Objectives
 >
@@ -137,8 +126,7 @@ wrong-position controls.
 
 ### 🎯 Held-out Quiz
 
-Five experiments we ran on GPT-2 Small and didn't show you, one of them on a model you never loaded. Each changes one thing in a run you made. You'll predict each result and write
-down why, then see what really happened and what a good mental model would have said.
+You'll predict five results, four on GPT-2 Small and one on Pythia-160M, and explain which observations led you to each prediction.
 
 > ##### Learning Objectives
 >
@@ -283,9 +271,9 @@ r'''
 Our running example is a simple factual recall task. GPT-2 Small is a small model, and if you ask it `"The capital of Germany is"` cold, it will usually say something like `" a"`
 or `" now"`. But if you show it a few examples first, it does much better. We'll use a few-shot prompt with three examples, then ask about a new country.
 
-We also need every country and every capital to be a **single token**, for two reasons. First, it means every prompt has exactly the same length, so we can batch them without
-padding and talk about "the last position" unambiguously. Second, it means "the answer" is a single entry of the logit vector, which makes ranks and probabilities easy to define.
-The cell below filters our candidate list down to the pairs which satisfy this.
+We use single-token country labels so the prompts have the same length. For each capital we score **one target token**, including its leading space. A hit means that token ranked first at the end of the prompt. Throughout this lesson, “capital accuracy” measures this next-token match.
+
+Some labels in the list are already shortened. For India, `" New"` counts as a hit even if GPT-2 would continue with `" York"`. Mexico, Brazil and Malaysia also have partial targets (`" Mexico"`, `" Bras"` and `" Kuala"`). The filter checks the supplied labels.
 '''
 
 # ! CELL TYPE: code
@@ -397,8 +385,7 @@ Mistakes:
 
 </details>
 
-The mistakes are not random! In almost every case the model names the country's *largest or most famous city* instead of its capital. Keep this in mind; we'll come back to it in
-the bonus section, where we'll use the lenses to watch the model weighing up "Shanghai" against "Beijing".
+Many misses name another prominent city in the country. For China the model prefers Shanghai to Beijing. In the Bonus you'll have a chance to track both tokens across layers.
 '''
 
 # ! CELL TYPE: markdown
@@ -608,7 +595,7 @@ Reading from top to bottom:
 - **Layers 9-11: "a German city, probably Berlin".** `' Berlin'` takes over, and the runners-up are all German cities (`' Munich'`, `' Frankfurt'`, `' Hamburg'`). So by now the model is using the information that the country is Germany.
 - **Final row: less confident than layer 10.** The final layer actually *spreads out* probability (Berlin goes from 0.81 to 0.25). The logit lens decodes intermediate layers as if they were final, but the last block evidently does more than just sharpen the answer.
 
-We'll check whether this "type first, then specific answer" story holds across all 48 prompts in the next exercise.
+We'll check whether this pattern repeats across the prompts GPT-2 gets right.
 </details>
 '''
 
@@ -747,7 +734,7 @@ We'll add one more baseline: **random vectors**. For each prompt and layer, we r
 If the answer's rank improves for random vectors too, then the "improvement" comes from the readout and not from anything the model computed. We've written this one for you, since
 it doesn't teach anything new.
 
-Now let's make the plot. We'll only use prompts that the model gets right, since there's no "answer emerging" to look at otherwise.
+We'll plot the prompts where GPT-2 puts the target token first. This lets us ask when those successful predictions become visible. It also guarantees a median rank of 1 in the final row.
 
 **Make a prediction first:** at which layer will the median rank of the correct capital first reach 1, and will the other countries' capitals (the control) get anywhere near it?
 '''
@@ -805,8 +792,10 @@ r'''
 # ! TAGS: []
 
 r'''
+Where do the correct and mismatched ranks start to diverge? What would you miss if you plotted only the correct ranks?
+
 <details>
-<summary>Help - how should I interpret this plot?</summary>
+<summary>Answer</summary>
 
 There are four phases, and they match what we saw in the Germany table.
 
@@ -814,17 +803,14 @@ There are four phases, and they match what we saw in the Germany table.
 the early blocks are doing, it isn't visible to the final readout. That doesn't mean they're doing nothing; it means that what they're doing isn't expressed in the directions the
 unembedding reads.
 
-**Layers 6 to 8: "it's a capital city".** The correct capital *and* the other countries' capitals improve together, by more than an order of magnitude, and the two curves are
-almost on top of each other. The model has worked out that the next token should be a capital city, but at this point it doesn't prefer the right one. If we'd only plotted the
-correct answer, we'd have wrongly concluded that the model "knows Berlin" by layer 7.
+**Layers 6 to 8.** Both median ranks improve by more than an order of magnitude and the curves almost overlap. The rise alone is consistent with a growing preference for capital cities in general.
 
 **Layer 9: "it's Berlin".** The correct capital jumps from a median rank of a few hundred to rank 1 in a single block, while the other capitals stay around rank 150.
 Country-specific recall becomes visible in the output basis all at once.
 
-**Final layers: suppressing the competition.** Look at the other capitals' curve after layer 9: it goes back *up*, to rank ~700 at the output. The last blocks don't just promote
-the right answer, they push the wrong capitals back down.
+**Final layers.** The median rank of the other capitals slips back to about 700. How could a capital lose rank even if its logit stayed fixed? Other tokens could overtake it. To test whether the competing logits themselves fell, track those logits directly.
 
-The random-vector baseline never improves, which tells us the readout itself isn't somehow favouring capital cities. The improvement comes from the vectors the model computed.
+The norm-matched random vectors show no comparable rise in median rank. A median leaves open what happened on individual prompts.
 
 Bear in mind that all of this is a statement about what's *linearly readable by the final unembedding*. Information about "Berlin" could exist earlier in some other basis. That's
 precisely the worry the tuned lens addresses.
@@ -993,7 +979,7 @@ head adds to that prompt's answer logit at the **final position**.
 For each head, take its output at the last position (`cache["z", layer][:, -1]` has shape `(batch, head, d_head)`), push it through that head's `W_O` to get a vector in the residual
 stream, centre it over `d_model`, divide by the final layernorm's scale `cache["ln_final.hook_scale"][:, -1]`, and dot it with the answer's column of `W_U`.
 
-The test checks the contract that makes this useful: your heads, plus every MLP, plus the embeddings and the biases, must add up to the model's real logit for the answer.
+The test checks each head's contribution and the sum. Together with the MLPs, embeddings and biases, the heads should account for the model's final logit for the answer.
 '''
 
 # ! CELL TYPE: code
@@ -1103,12 +1089,11 @@ What the lens can't tell you is *how* these heads find the country. It says what
 r'''
 ## Summary of 1️⃣
 
-The logit lens is free: no training, no extra parameters, and it often gives very readable results on GPT-2. We've seen that:
+The logit lens requires no training or extra parameters. On the 37 prompts GPT-2 gets right, we saw this pattern.
 
-- The correct answer only becomes readable in the second half of the network, and then very suddenly (at layer 9).
-- Before the specific answer appears, the *type* of the answer (a capital city) appears. Without the mismatched-answer control, we'd have conflated the two.
-- The final layers actively push competing capitals back down.
-- Random vectors with matched norms never decode to the answer, so the readout isn't doing the work.
+- Correct and mismatched capitals climb together before the median target rank reaches 1 at `pre 9`.
+- Competing capitals lose rank again in later layers. Rank alone can't tell us whether their logits fell.
+- The median rank for norm-matched random vectors stays poor.
 - The attention lens splits the answer's logit into per-head terms: three heads in blocks 8-10 supply about two thirds of what all 144 heads add (9.9 of 14.4).
 
 But we've also seen its main weakness: the embedding layer decodes to junk and the early layers decode to generic filler, and we can't tell whether that's because the information
@@ -1588,9 +1573,9 @@ The **layer-0 tuned lens** reads the residual stream before *any* block has run.
 layer-0 tuned lens predicts is a function of the current token and its position alone, with no context at all. It reaches roughly 37% agreement with GPT-2's final predictions. We'll
 call this the **layer-0 floor**: what a trained reader can get from the current token and position, before the model has done anything.
 
-That reframes the result. The tuned lens at layer 1 isn't "46% from nothing", it's "46% against a 37% floor". The gap between the dashed line and the tuned lens curve is the
-part that requires *context*, and that grows steadily through the network. This is the honest version of the claim: the tuned lens shows that next-token information accumulates
-gradually over the layers, while the logit lens makes it look like it all appears at the end.
+The tuned lens gains about 9 percentage points from layer 0 to layer 1. Could a better reader get some of those points from the current token and position alone? The layer-0 fit might leave information unused.
+
+To test for context, keep the current token and its position fixed and vary the prefix. When GPT-2 changes its prediction, does the later lens follow? The curve here tells us how agreement improves with depth. It leaves the share of that gain due to context open.
 
 (The layer-0 floor sees positions too, so it isn't quite a bigram model. Later in this part we'll build a real bigram table and compare.)
 '''
@@ -1687,9 +1672,7 @@ r'''
 The correct translator is the best at every layer, typically by 0.15-0.25. Shifted translators still beat the logit lens in the middle of the network (neighbouring layers really do
 share a lot of structure), but they're clearly worse than the correct one.
 
-The most striking entries involve the embedding layer. The layer-3 translator applied to the embeddings gets **0.00** agreement (the correct layer-0 translator gets 0.37), and the
-layer-0 translator applied to layer 3 also gets 0.00. The embedding layer's representation is simply in a different place from everything after it, so a translator that was fit to
-one is useless on the other.
+At the embeddings, agreement drops from 0.37 with the native translator to 0.00 with the layer-3 translator. In the reverse direction we also get 0.00. Layer 3 is the only other layer where we tried the embedding translator. How far would you expect it to transfer if you tried a shift of one?
 
 If a shifted translator had done *as well as* the correct one everywhere, that would suggest the tuned lens was mostly learning one generic correction (e.g. a fixed bias) rather
 than layer-specific structure, and we'd be suspicious of reading too much into its layer-by-layer curve.
@@ -1703,8 +1686,9 @@ than layer-specific structure, and we'd be suspicious of reading too much into i
 r'''
 ### Back to the capitals
 
-Our tuned lens was trained on children's stories, not on factual recall. Let's see what it makes of the capitals prompts anyway: does it find `" Berlin"` earlier than the logit
-lens did? Make a prediction before running the cell.
+We trained the translators on children's stories. Let's try them on the 37 capital prompts GPT-2 gets right.
+
+**Make a prediction first:** will the tuned lens reach a median target rank of 1 earlier than the logit lens?
 '''
 
 # ! CELL TYPE: code
@@ -1741,22 +1725,20 @@ r'''
 # ! TAGS: []
 
 r'''
-<details>
-<summary>Help - how should I interpret this plot?</summary>
+Do the two readers disagree about when the correct capital pulls ahead of the others?
 
-The tuned lens curves lie almost exactly on top of the logit lens curves. On this task, the tuned lens **doesn't find the answer any earlier**: both lenses see nothing until layer
-5, both see "a capital" over layers 6-8, and both see the specific capital appear at layer 9.
+<details>
+<summary>Answer</summary>
+
+The median curves almost coincide. Both readers show the capitals climbing together over layers 6–8 and the median target reaching rank 1 at `pre 9`. Individual prompts could still differ.
 
 That might be surprising after the big improvement on held-out TinyStories text, so it's worth thinking about why.
 
-- **Most of the tuned lens's gains are on common tokens.** Averaged over a corpus, top-1 agreement is dominated by frequent, predictable tokens (punctuation, `" the"`, `" was"`, the second half of a common word).
-  The layer-0 floor tells us how much of that is available from the current token and position alone. A rare, fact-dependent answer like `" Canberra"` is a very different kind of prediction.
-- **Distribution shift.** The translators were fit on children's stories. There are no capital cities in TinyStories, so nothing pushed the translators to read out capital-city information early, even if it's there.
+- **Token frequency.** Common tokens contribute many more examples to the average than rare answers like `" Canberra"`. To see where the gains come from, break down agreement by token frequency. The layer-0 floor shows how well *this reader* does with just the current token and position.
+- **Distribution shift.** The translators were fit on children's stories. How often did they see anything like these capital-city prompts?
 - **Maybe the information really isn't there.** It's entirely possible that GPT-2 Small simply hasn't retrieved the specific capital before layer 9, and that both lenses are correctly reporting this.
 
-We can't distinguish these explanations with lenses alone. That's a good reason to try a method which doesn't rely on reading out a next-token prediction at all, which is what
-Patchscopes do. On the positive side, the agreement between the two lenses means the "type first, then specific answer" story from section 1️⃣ isn't an artefact of the logit lens's
-mismatched basis.
+These two readers give us a similar picture, but they share an output vocabulary and unembedding. We'll try asking GPT-2 itself to interpret a state in a new prompt.
 </details>
 '''
 
@@ -1977,7 +1959,7 @@ Two nested loops over layers, and inside them one call to `contextual_topk` with
 r'''
 Now we need the bank and the queries. We write two plumbing helpers for you. `collect_states` runs the model and keeps the residual stream before every block, together with the
 model's own final top-1 prediction at each position. `bigram_predictions` builds a real bigram table from the bank: for each query token, the token that most often followed it in the
-bank's stories. That is our **bigram floor**, the best you can do from the current token alone, with no position and no state.
+bank's stories. That's our **bigram floor**. It uses only the current token and counts of actual continuations. We'll score it against GPT-2's top choices, which can differ from the most frequent continuations in this bank.
 '''
 
 # ! CELL TYPE: code
@@ -2156,23 +2138,24 @@ r'''
 # ! TAGS: []
 
 r'''
+If the nearest neighbour usually has the right token, why might its continuation still be a poor prediction?
+
 <details>
-<summary>Help - how should I interpret this figure?</summary>
+<summary>Answer</summary>
 
 **Left panel.** The tuned lens (orange) is on top at every layer, from 0.37 at the embeddings to 0.86 at layer 11. The logit lens (blue) starts at 0 and stays below the layer-0 floor (purple, 0.37) until it crosses it between layers 9 and 10.
 
 The contextual lens (green) answers the prediction: barely.
 Its neighbours' next tokens agree with the model 0.22 to 0.37 of the time, which is about the **bigram floor** (red, 0.31) from layer 5 to 7 and only 0.02 to 0.06 above it from layer 8 on.
-It beats the logit lens up to layer 9, never beats the tuned lens, and at layer 11 only matches the layer-0 floor. So most of what a neighbour knows about the next token is what a bigram table already knows.
+It beats the logit lens up to layer 9, stays below the tuned lens, and at layer 11 matches the layer-0 floor. How often do the bigram table and the neighbour get *the same examples* right? Their average scores leave that open.
 
 **Controls.** Shuffling the bank's labels (grey) gives 0.02 at every layer, and norm-matched random queries (black) give 0.01 to 0.03.
 So the green curve comes from real neighbours with real labels, not from the bank's token frequencies.
 The cosines tell the same story: the nearest real neighbour has cosine 0.93 to 0.99, the nearest neighbour of a random vector only 0.08 to 0.10, and two random states have cosine 0.51 to 0.71 (the "about 0.6" from the first-use block).
 
-**Heatmap.** The nearest neighbour is the same *token* as the query for 79% to 96% of queries, for every pair of layers from 1 to 11.
-Layer 0 is the exception: embeddings only find embeddings (96% on the diagonal, 27% or less against any other bank layer).
-So after the first block, states from different layers describe the current word in a shared way, which is what lets a bank built at one layer read states from another.
-What the neighbour *doesn't* know is what comes next.
+**Heatmap.** For query and bank layers 1–11, the neighbour shares the query's *current token* on 66–96% of the 1,000 queries. The low end is query layer 11 against bank layer 1. Embedding queries match 96% of the time against embeddings and at most 27% against any other bank layer.
+
+A neighbour ending in `" is"` could continue with `" Berlin"` or `" raining"`. Recovering the same token leaves plenty of uncertainty about what comes next. The left panel measures agreement with GPT-2's *next-token prediction* on 6,300 queries.
 </details>
 '''
 
@@ -2186,8 +2169,8 @@ r'''
 - The tuned lens is a cheap, principled fix for representational drift: one affine translator per layer, initialised at the logit lens, trained to match the model's own output.
 - On held-out text it beats the logit lens at every layer, by a large margin early on.
 - But a large part of the early-layer improvement is available at layer 0, from the current token and position alone (the layer-0 floor, 0.37). The interesting signal is the gap above it.
-- Translators are layer-specific: using the wrong layer's translator hurts, and the embedding layer's translator is useless anywhere else.
-- A third reader, nearest neighbours in a bank of real contexts, finds the right *word* for almost every state after the first block, but its next-token agreement (0.22 to 0.37) sits near a real bigram table (0.31) and well below the tuned lens. Shuffled labels and random queries both score about 0.02.
+- Swapping translators by three layers hurts agreement. The embedding translator gets 0.00 on layer 3.
+- Across layers 1–11, the nearest neighbour shares the current token on 66–96% of queries. Its next-token agreement ranges from 0.22 to 0.37 across all layers, compared with 0.31 for the bigram table and about 0.02 for shuffled labels and random queries.
 - Corpus-level improvements don't automatically transfer to a specific task: on the capitals prompts, the tuned lens tells the same story as the logit lens.
 
 Both lenses share one limitation: they only tell us what can be read out *as a next-token prediction*. A hidden state might carry lots of information (that the subject is a
@@ -2422,8 +2405,7 @@ China        -> ' Shanghai'    (true capital: 'Beijing')
 
 </details>
 
-That's remarkable when you think about it. The target prompt says nothing about Germany. The only way the model can produce `" Berlin"` is from the information in the 768 numbers
-we patched in, and the model's own machinery decodes them into an answer to the question the target prompt asks.
+The target mentions `" x"`, yet we got `" Berlin"`. Could that just be a lucky guess? Let's check all the countries and see how often the target gets the answer without the patch.
 '''
 
 # ! CELL TYPE: markdown
@@ -2485,7 +2467,7 @@ if MAIN:
 r'''
 Before you run the grid, here is what it will show. Rows are the layers the country's state is read from, columns are the layers of the inspection prompt it is patched into.
 
-**Make a prediction first:** which target layers will still decode the capital: all twelve, only the first few, or only the last few?
+**Make a prediction first:** where in the target prompt's network do you expect the highest accuracy, early, late or across all twelve layers?
 '''
 
 # ! CELL TYPE: code
@@ -2512,24 +2494,21 @@ r'''
 # ! TAGS: []
 
 r'''
+How sharp is the drop in accuracy after target layer 5? Find a late patch that still works on some prompts.
+
 <details>
-<summary>Help - how should I interpret this grid?</summary>
+<summary>Answer</summary>
 
-**What the grid shows.** Patching into target layers 1 and 4 works well for source layers 1-5, reaching 73-79%, which matches what the model does on the real prompts (77%). Target layer 5 gets about 69%
-and target layer 3 does less well (35-56%). Patching into target layer 6 or later almost never works, whatever the source (at most 25%). The target layer matters more than the source layer.
+**Early targets.** For sources 1–5, targets 1 and 4 score 73–79%, close to the 77% on the original prompts. Target 5 scores 69% for sources 2–4 but only 38% and 56% for sources 1 and 5.
 
-**What the cutoff does and doesn't mean.** Patching at target layer $\ell^*$ means only blocks $\ell^*, \dots, L-1$ get to process the patched vector. In *this inspection prompt*, a country
-patched in after block 5 can no longer be turned into its capital. So the grid is a map of where a donor vector can still be read, and it *suggests* that the recall happens in blocks 1-5.
-It does not show that blocks 1-5 are *necessary* for the model's own recall. Here the model is handed a state from another prompt and asked a different question; in the native prompt the
-later blocks might be able to do the lookup themselves. (Compare the logit lens, which only saw the answer at layer 9: it tells us when the answer arrives at the final position in the
-output basis, which is a different thing from where it was computed.) The Bonus has an exercise that tests necessity directly.
+**Late targets.** From target 6 onwards, accuracy falls to at most 25%. Source 1 into target 7 still gets 25%, and even source 0 into target 11 gets 21%.
+
+A patch at target layer $\ell^*$ leaves only blocks $\ell^*, \dots, L-1$ to process the donor. The drop tells us where *this inspection prompt* can use a donor most effectively. It leaves open where GPT-2 computes a capital in the original prompt. The Bonus tests one narrower question by ablating MLP outputs at the country position.
 
 **Target layer 0 is special.** Only the layer-0 source works at target layer 0. The residual stream before block 0 is just token plus position embeddings, which live in a different
 region of space from processed residual vectors, so a processed vector patched in there is off-distribution for block 0.
 
-**Later source layers work less well.** Source vectors from layers 1-5 decode best. From layer 6 onwards accuracy drops, and by layer 9-11 only target layer 2 still works
-reasonably (35-42%). The country's identity is still *there* in late source vectors (some target layer can read it), but it's gradually being reformatted into something the early blocks of
-the target prompt don't expect.
+**Later sources.** For sources 9–11, target 2 still scores 35–42%. One possibility is that the country's identity remains available in a form that only some target layers can use.
 
 **Target layer 2 is strange.** Look at the column for target layer 2: early source vectors (1-4) almost completely fail there (4-12%), even though they work at target layers 1 and
 3 on either side. Yet late source vectors (9-11) work *better* at target layer 2 than anywhere else. We don't have an explanation for this. It's exactly the kind of anomaly that's
@@ -2634,11 +2613,11 @@ r'''
 
 The Patchscope gets 79%, which is 38 of 48 countries and about the same as the model's own 77% on the real prompts (we'll put an interval on that in a moment), and all three controls get 0%:
 
-- **Text only**: with nothing patched, the model sees `"The capital of x is"`, and it predicts the same token for every row (often one of the in-context capitals, like `" Tokyo"`). That's correct for at most one country.
-- **Random vector**: a vector with the right norm but no content doesn't decode to the right capital. So it's not that "any vector in that slot" works.
-- **Wrong position**: the BOS position has the same layer and comes from the same prompt, but it carries no information about the country (it can't, since it comes before the country token in a causal model!). This is the cleanest control of all, because it rules out anything about the source prompt or layer other than the information at the country position.
+- **Text only.** The same unpatched prompt gives one prediction. Since the 48 target tokens are distinct, it can score at most one hit.
+- **Random vector.** Matching the donor norm doesn't recover the high accuracy in this run.
+- **Wrong position.** BOS comes before the country in a causal model. Its state is identical across countries, so this control also has at most one possible hit.
 
-Together these show that the answer comes from information carried by the patched vector itself.
+The patch supplies information that helps the target answer. How much does it have to supply? Even the layer-0 country embedding works when patched into layer 0. The donor could identify the country and leave the capital lookup to the target.
 </details>
 '''
 
@@ -2649,8 +2628,8 @@ Together these show that the answer comes from information carried by the patche
 r'''
 ### How different are 79% and 77%?
 
-Both numbers are rates measured on only 48 countries, so each could easily have been a few points higher or lower on a different list. A **Wilson interval** is the honest error bar for a
-rate like that: the range of true rates that would plausibly produce the number we saw. Go deeper: [0.7 Foundations Toolkit, Part 5](../../../chapter0_fundamentals/exercises/part7_foundations_toolkit/0.7_Foundations_Toolkit_exercises.ipynb).
+A **Wilson interval** gives a range of plausible success rates if we treat these 48 cases as independent trials with a common success probability. Our filtered list of prompt and target tokens is a convenience sample, so take these as rough error bars.
+See [0.7 Foundations Toolkit, Part 5](../../../chapter0_fundamentals/exercises/part7_foundations_toolkit/0.7_Foundations_Toolkit_exercises.ipynb) for more on uncertainty.
 '''
 
 # ! CELL TYPE: code
@@ -2683,10 +2662,12 @@ model on the real prompts          37/48 = 77.1%   95% interval 63.5% to 86.7%</
 
 </details>
 
-<details>
-<summary>Help - how should I interpret this?</summary>
+The Patchscope got 38 hits and the model got 37. Could the Patchscope have fixed *all* 11 original misses while introducing new mistakes?
 
-The two intervals, 65.7% to 88.3% and 63.5% to 86.7%, overlap almost completely, and the Patchscope is ahead by a single country (38 against 37). We can't say it beats the model's own answers; the honest claim is that it matches them, to within what 48 countries can tell us.
+<details>
+<summary>Answer</summary>
+
+Yes. Fixing 11 and losing 10 gives the same one-hit lead as fixing one and losing none. Count wins and losses on the countries where only one answer was correct. Separate intervals on the two rates can't tell you how precise the lead is or establish equivalence.
 </details>
 '''
 
@@ -2763,9 +2744,9 @@ r'''
 ## Summary of 3️⃣
 
 - A Patchscope decodes a hidden state by placing it into an inspection prompt and letting the model's own forward pass answer a question about it.
-- GPT-2 Small can recover a country's capital from the country's hidden state about as well as it answers the real question (38 and 37 of 48, with overlapping intervals), as long as the vector comes from an early-to-middle source layer and is patched into target layers 1-5.
-- Text-only, random-vector and wrong-position controls all get 0%, so the answer genuinely comes from the patched vector.
-- The target-layer cutoff shows where a donor vector can still be read *in this inspection prompt*. It suggests where recall happens, but it doesn't show that blocks 1-5 are necessary for the model's own recall: the Bonus tests that directly.
+- Patching source layer 4 into target layer 1 gives 38 top-token matches out of 48, compared with 37 on the original prompts. For source layers 1–5, targets 1 and 4 work particularly well.
+- Text-only, random-vector and wrong-position controls all get 0% here. The patched vector may let the target identify the country and look up its capital.
+- Accuracy falls sharply after target layer 5, with a few exceptions. The Bonus asks how the original prompts respond to edits of the MLP outputs at one position.
 - The grid also contains an anomaly (target layer 2) that we can't yet explain. Reporting it is better than smoothing it over.
 
 Compared to the lenses, Patchscopes are much more flexible (you can ask different questions) but also easier to fool yourself with: the inspection prompt is doing a lot of work,
@@ -3366,8 +3347,7 @@ MLPs of blocks 6-10    capital accuracy 81.2%</pre>
 <summary>Help - how should I interpret this?</summary>
 
 Mean-ablating the MLP outputs of blocks 1-5 at the country position doesn't hurt: accuracy goes from 77.1% (37 of 48) to 83.3% (40 of 48), and ablating blocks 6-10 gives 81.2% (39 of 48).
-A few prompts change either way, and with 48 prompts three prompts is well inside the interval you computed above. So this test finds **neither** block range necessary.
-That's the point of the exercise: the Patchscope grid said recall can be read in blocks 1-5 *in the inspection prompt*, and the model's own recall doesn't depend on those MLPs at the country position.
+Neither mean ablation lowers aggregate accuracy here. The Patchscope grid tested where the inspection prompt could read a donor state. These edits test the MLP outputs at one position in the original prompt. To see which answers depend on those outputs, compare each country's prediction before and after each edit.
 
 It doesn't mean the model recalls capitals without those blocks. We ablated MLPs only (not attention), at one position, and left block 0 and the embedding of the country alone, so the country's identity is still in the stream and later positions can still read it. A different intervention might find a dependence. Try ablating attention outputs, or the MLPs of block 0, or several positions at once.
 </details>
@@ -3398,9 +3378,9 @@ suggest. Testing that takes an intervention, like the ablation above.
 r'''
 ## What this lesson doesn't show
 
-- **One model, one task.** Everything about capitals is GPT-2 Small on 48 single-token countries. The Wilson intervals say how much a rate measured on 48 cases can move.
+- **One model, one task.** We measured top-token matches on a filtered set of 48 prompts. The Wilson intervals assume independent trials at a common success rate. They don't account for how the cases were chosen.
 - **A tuned lens trained on children's stories.** Its gains on TinyStories didn't carry over to the capitals prompts, and we can't tell from lenses alone whether that is distribution shift or an absent answer.
-- **A bank of 600 stories.** The contextual lens only describes a state by what is in the bank. A bigger or different bank would give different neighbours.
+- **A finite bank.** The GPU run uses 600 stories (37,200 vectors per layer). The CPU run uses 200 (12,400 vectors). A different bank can change both the neighbours and their continuations.
 - **Readable isn't necessary, and similar isn't used.** The Patchscope grid shows where a donor vector can still be read; the ablation tests only the MLPs, at one position. Neither says how the model computes the answer, and a nearest neighbour is a description, not a cause.
 - **A few controls, not all of them.** We checked random vectors, shuffled labels, text-only prompts and the BOS token. We did not check, for example, other inspection prompts for the same question.
 '''
