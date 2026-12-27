@@ -218,6 +218,15 @@ def test_rollout_model(fn) -> None:
     _passed("test_rollout_model")
 
 
+def _check_path_batch(fn, path, case) -> None:
+    for n_paths, n_cases in [(1, 2), (2, 1), (0, 0)]:
+        try:
+            fn([path] * n_paths, [case] * n_cases)
+        except ValueError:
+            continue
+        raise AssertionError(f"Expected ValueError for {n_paths} paths and {n_cases} cases. Check the batch before scoring.")
+
+
 def test_score_rollouts(fn) -> None:
     S = _s()
     maze = _hand_maze()
@@ -236,6 +245,7 @@ def test_score_rollouts(fn) -> None:
     assert abs(out["optimal"] - expected_optimal) < 1e-9, f"optimal should be {expected_optimal}, got {out['optimal']}"
     assert fn([[]], [puzzle])["legal"] == 0, "An empty path is not legal"
     assert fn([[0, 99, 16]], [puzzle])["legal"] == 0, "A non-cell token in the path is not legal"
+    _check_path_batch(fn, best, puzzle)
     _passed("test_score_rollouts")
 
 
@@ -325,4 +335,6 @@ def test_score_reroutes(fn) -> None:
     assert abs(out["correct"] - 0.25) < 1e-9, f"Only the rerouted shortest path is correct: expected 0.25, got {out['correct']}"
     assert abs(out["still_uses"] - 0.25) < 1e-9, f"The unchanged path still crosses the closed passage: expected 0.25, got {out['still_uses']}"
     assert abs(out["other"] - 0.5) < 1e-9, f"The wandering path and the illegal one are 'other': expected 0.5, got {out['other']}"
+    assert fn([[]], [case])["other"] == 1, "An empty predicted path counts as 'other'"
+    _check_path_batch(fn, best, case)
     _passed("test_score_reroutes")

@@ -380,3 +380,30 @@ def test_patch_subspace(patch_subspace: Callable):
     t.testing.assert_close(batch[0], t.tensor([0.0, 0.0, 1.0]), atol=1e-6, rtol=0)
     t.testing.assert_close(batch[1], t.tensor([4.0, 0.0, 1.0]), atol=1e-6, rtol=0)
     print("All tests in `test_patch_subspace` passed!")
+
+
+def test_pearson_on(pearson_on: Callable):
+    """Check centring inside the subset and the case where a score stops varying."""
+    from statistics import correlation
+
+    scores = np.array([3, 5, 6, 9, 20], dtype=float)
+    ratings = np.array([1, 4, 2, 5, 1], dtype=float)
+    keep = np.array([True, False, True, True, False])
+    expected = correlation([3, 6, 9], [1, 2, 5])
+    got = pearson_on(scores.copy(), ratings.copy(), keep.copy())
+    assert got is not None and np.isclose(got, expected), (
+        "Select the same three rows from both columns before computing either mean or either length."
+    )
+    x = np.array([1, 2, 3])
+    assert np.isclose(pearson_on(x, x[::-1], np.ones(3, dtype=bool)), -1), (
+        "Reversing these three scores gives r = -1. Keep the sign and centre both columns."
+    )
+    for mask in (keep, scores == 3, scores < 0):
+        for a, b in ((keep, ratings), (scores, keep)):
+            assert pearson_on(a, b, mask) is None, (
+                "A constant column or fewer than two pairs makes r undefined. Return None, even for a binary flag."
+            )
+    assert pearson_on(np.full(3, 0.1), x, np.ones(3, dtype=bool)) is None, (
+        "Check whether the original values are equal. Floating-point centring can leave a tiny nonzero residue."
+    )
+    print("All tests in `test_pearson_on` passed!")

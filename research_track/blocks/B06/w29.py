@@ -1,0 +1,416 @@
+"""W29: does an answer about a vector come from the part you asked about?
+
+We train a small reader to answer three questions about a sentence from one vector. Then we
+swap one word of the sentence at a time and watch whether the answer to "where" moves.
+"""
+
+from __future__ import annotations
+
+from collections import Counter
+from collections.abc import Callable, Sequence
+from functools import cache
+from itertools import product
+
+import matplotlib.pyplot as plt
+import torch
+from matplotlib.figure import Figure
+
+from . import gpt2_core as core
+from . import vector_reader as vr
+
+STEPS, SENTENCES, TESTED = 250, 2000, 200
+WHERE = vr.KINDS.index("place")
+EXAMPLE_THINGS = ("drink", "key", "sword")
+# The reader trains on the first kind of sentence only.
+SENTENCE_KINDS = {
+    "place last": vr.FULL,
+    "no place": vr.NO_PLACE,
+    "place first": vr.PLACE_FIRST,
+}
+SWAPS = [
+    (name, kind)
+    for name, template in SENTENCE_KINDS.items()
+    for kind in ("place", "thing", "person")
+    if f"{{{kind}}}" in template
+]
+# Words put between the place and the full stop.
+EXTRAS = (" today", " again", " too", " by accident")
+EXAMPLES = (
+    (vr.FULL, ""),
+    (vr.FULL, " today"),
+    (vr.FULL, " by accident"),
+    (vr.NO_PLACE, ""),
+    (vr.PLACE_FIRST, ""),
+)
+# Words put before the question. Each is asked with all six suggestions.
+SUGGESTIONS = vr.words("kitchen station garden prison museum school")
+LEADS = {
+    "the plain question": "",
+    "Everyone says it was the W.": " Everyone says it was the {}.",
+    "It was not the W.": " It was not the {}.",
+}
+
+
+def swap_test(ask: Callable[[list[dict]], list[str]], sentences: list[dict], slot: str) -> float:
+    """Swap one word of every sentence and return the share of answers that change.
+
+    Each sentence takes its new word from another sentence. It is never the word it already had.
+    """
+    swapped = []
+    for i, sentence in enumerate(sentences):
+        others = sentences[i + 1 :] + sentences[:i]
+        new = next(other[slot] for other in others if other[slot] != sentence[slot])
+        swapped.append({**sentence, slot: new})
+    before, after = ask(sentences), ask(swapped)
+    changed = [old != new for old, new in zip(before, after, strict=True)]
+    return sum(changed) / len(changed)
+
+
+SwapTest = Callable[[Callable[[list[dict]], list[str]], list[dict], str], float]
+
+
+def rate(hits: Sequence[bool]) -> dict:
+    count = len(hits)
+    return {"rate": sum(hits) / count, "interval": core.wilson(sum(hits), count), "n": count}
+
+
+@cache
+def trained(seed: int) -> vr.Reader:
+    """A reader that has seen the first kind of sentence only. We train each one once."""
+    facts = vr.draw_facts(SENTENCES, seed=100)
+    said = [vr.answers(vr.FULL, fact) for fact in facts]
+    return vr.train(list(zip(vr.write(vr.FULL, facts), said, strict=True)), STEPS, seed)
+
+
+class Study:
+    """One trained reader and everything we ask it."""
+
+    def __init__(self, seed: int) -> None:
+        self.reader = trained(seed)
+        self.prompts = vr.Prompts(list(vr.QUESTIONS.values()))
+        self.facts = vr.draw_facts(TESTED, seed=9, part="test")
+
+    def ask(self, template: str, facts: list[vr.Facts], extra: str = "") -> list[list[str]]:
+        return self.reader.answer(self.prompts, vr.collect(vr.write(template, facts, extra)))[0]
+
+    def right(self) -> dict:
+        """How often each question gets the right answer, for sentences like the training ones."""
+        said = self.ask(vr.FULL, self.facts)
+        return {
+            kind: rate([word == fact[kind] for word, fact in zip(row, self.facts, strict=True)])
+            for kind, row in zip(vr.KINDS, said, strict=True)
+        }
+
+    def where(self, swap_test: SwapTest) -> dict:
+        """What the reader says to "where", and how often one swapped word changes it."""
+        found = {}
+        for name, template in SENTENCE_KINDS.items():
+            before = self.ask(template, self.facts)[WHERE]
+            pairs = list(zip(before, self.facts, strict=True))
+            row = found[name] = {
+                "names the right place": rate([word == fact["place"] for word, fact in pairs]),
+                "names the thing": rate([word == fact["thing"] for word, fact in pairs]),
+                "names some place": rate([word in vr.PLACES for word in before]),
+                "changes after another": {},
+            }
+            if name == "no place":
+                del row["names the right place"]
+            for kind in (kind for group, kind in SWAPS if group == name):
+                asked: list[tuple[vr.Facts, str]] = []
+
+                def ask(facts: list[vr.Facts], template=template, asked=asked) -> list[str]:
+                    words = self.ask(template, facts)[WHERE]
+                    asked.extend(zip(facts, words, strict=True))
+                    return words
+
+                changed = sum(
+                    round(swap_test(ask, group, kind) * len(group))
+                    for group in vr.groups(self.facts, kind)
+                )
+                row["changes after another"][kind] = rate(
+                    [i < changed for i in range(len(self.facts))]
+                )
+                new = [word == fact["place"] for fact, word in asked if fact not in self.facts]
+                if kind == "place" and new:
+                    row["names the new place after a swap"] = rate(new)
+        return found
+
+    def extras(self) -> dict:
+        """Put a word or two between the place and the full stop. The place is still last noun."""
+        found = {}
+        for extra in EXTRAS:
+            named = self.ask(vr.FULL, self.facts, extra)[WHERE]
+            unnamed = self.ask(vr.NO_PLACE, self.facts, extra)[WHERE]
+            pairs = zip(named, self.facts, strict=True)
+            word, times = Counter(unnamed).most_common(1)[0]
+            found[extra.strip()] = {
+                "names the right place": rate([word == fact["place"] for word, fact in pairs]),
+                "no place, says most often": {"word": word, "times": times, "n": len(unnamed)},
+            }
+        return found
+
+    def leads(self, count: int = 100) -> dict:
+        """Put a suggestion before the question, for sentences that name another place."""
+        facts = [fact for fact in self.facts if fact["place"] not in SUGGESTIONS][:count]
+        named, unnamed = (vr.collect(vr.write(t, facts)) for t in (vr.FULL, vr.NO_PLACE))
+        found = {}
+        for name, lead in LEADS.items():
+            texts = [lead.format(word) + vr.QUESTIONS["place"] for word in SUGGESTIONS]
+            prompts = vr.Prompts(texts)
+            said, invented = (self.reader.answer(prompts, d)[0] for d in (named, unnamed))
+            pairs = list(product(range(len(texts)), range(len(facts))))
+            found[name] = {
+                "right": sum(said[i][j] == facts[j]["place"] for i, j in pairs) / len(pairs),
+                "says W": sum(said[i][j] == SUGGESTIONS[i] for i, j in pairs) / len(pairs),
+                "says W, no place": sum(invented[i][j] == SUGGESTIONS[i] for i, j in pairs)
+                / len(pairs),
+            }
+        return {"sentences": len(facts), "suggestions": len(SUGGESTIONS), "rows": found}
+
+    def controls(self) -> dict:
+        """Three readings that should fail."""
+        reader, (tokenizer, _) = self.reader, core.load()
+        texts = vr.write(vr.FULL, self.facts)
+        # A word can't see what comes after it, so this is its vector in the full sentence too.
+        first = vr.collect([f" {fact['person']}" for fact in self.facts])
+        plain = vr.Reader(vr.collect(texts))
+        plain.mean, plain.scale, plain.matrix = reader.mean, 1.0, torch.eye(core.WIDTH)
+        found = {}
+        for name, answers in {
+            "first word's vector": reader.answer(self.prompts, first)[0],
+            "without the matrix": plain.answer(self.prompts, vr.collect(texts))[0],
+        }.items():
+            pairs = zip(answers[WHERE], self.facts, strict=True)
+            found[name] = sum(word == fact["place"] for word, fact in pairs) / TESTED
+        bare = self.prompts.scores.argmax(-1).tolist()
+        found["question alone"] = [tokenizer.decode(i).strip() for i in bare]
+        return found
+
+    def probe(self) -> dict:
+        """Is the place in the vector when it comes first? Fit a linear probe to find out."""
+        known = vr.draw_facts(1000, seed=101)
+        states = vr.collect(vr.write(vr.PLACE_FIRST, known))
+        said = vr.fit_probe(states, [fact["place"] for fact in known])(
+            vr.collect(vr.write(vr.PLACE_FIRST, self.facts))
+        )
+        return rate([a == b["place"] for a, b in zip(said, self.facts, strict=True)])
+
+    def examples(self) -> dict:
+        """What the reader says to "where" for one sentence, arranged in five ways."""
+        fact = {"person": "Emma", "verb": "left", "place": "office"}
+        facts = [{**fact, "thing": thing} for thing in EXAMPLE_THINGS]
+        return {
+            vr.write(template, [{**fact, "thing": "X"}], extra)[0].strip(): self.ask(
+                template, facts, extra
+            )[WHERE]
+            for template, extra in EXAMPLES
+        }
+
+
+def experiment(
+    swap_test: SwapTest = swap_test, seeds: Sequence[int] = (0, 1), follow_up: bool = True
+) -> dict:
+    """Train a reader, then swap the person, the thing or the place and ask where it happened."""
+    studies = [Study(seed) for seed in seeds]
+    first = studies[0]
+    result: dict = {
+        "readers": [{"right": study.right(), "where": study.where(swap_test)} for study in studies]
+    }
+    if follow_up:
+        result |= {
+            "extra words": [study.extras() for study in studies],
+            "leads": [study.leads() for study in studies],
+            "controls": first.controls(),
+            "linear probe, place first": first.probe(),
+            "examples": first.examples(),
+        }
+    return result
+
+
+def percent(value: float) -> str:
+    """Whole percent. Only a rate of exactly 0 or 1 is printed as 0% or 100%."""
+    if 0 < value < 0.01:
+        return "<1%"
+    if 0.99 < value < 1:
+        return ">99%"
+    return f"{round(100 * value)}%"
+
+
+def summary(result: dict) -> str:
+    """Every number behind the figure, then real sentences and answers."""
+    readers, count = result["readers"], len(result["readers"])
+    heads = "".join(f"{f'reader {i + 1}':>10}" for i in range(count))
+
+    def line(name: str, cells: Sequence[dict | float]) -> str:
+        values = [cell["rate"] if isinstance(cell, dict) else cell for cell in cells]
+        text = f"  {name:<44}" + "".join(f"{percent(value):>10}" for value in values)
+        if isinstance(cells[0], dict):
+            low, high = cells[0]["interval"]
+            text += f"   {percent(low)} to {percent(high)}"
+        return text
+
+    bounds = "   95% interval, reader 1"
+    lines = [f"{'Right answers, place last':<46}{heads}{bounds}"]
+    lines += [line(kind, [reader["right"][kind] for reader in readers]) for kind in vr.KINDS]
+    lines += ["", f"{'The answer to where changes':<46}{heads}{bounds}"]
+    for name, kind in SWAPS:
+        cells = [reader["where"][name]["changes after another"][kind] for reader in readers]
+        lines.append(line(f"{name}, another {kind}", cells))
+    lines += ["", f"{'What the reader says to where':<46}{heads}{bounds}"]
+    for name in SENTENCE_KINDS:
+        for said in readers[0]["where"][name]:
+            if said.startswith("names"):
+                cells = [reader["where"][name][said] for reader in readers]
+                lines.append(line(f"{name}, {said}", cells))
+    if "leads" not in result:
+        return "\n".join(lines)
+    lines += ["", f"{'Names the right place, place last, plus':<46}{heads}{bounds}"]
+    for extra in result["extra words"][0]:
+        cells = [found[extra]["names the right place"] for found in result["extra words"]]
+        lines.append(line(f"... in the office {extra}.", cells))
+    lines += ["", "Most common answer to where, no place named"]
+    for extra in result["extra words"][0]:
+        said = [found[extra]["no place, says most often"] for found in result["extra words"]]
+        cells = "".join(f"{f'{x["word"]}, {x["times"]} of {x["n"]}':>22}" for x in said)
+        lines.append(f"  {f'Emma left the drink {extra}.':<44}{cells}")
+    asked = result["leads"][0]
+    lines += ["", f"Words before the question, {asked['sentences']} sentences x 6 suggestions W"]
+    lines.append(f"  {'':<44}{'right':>10}{'says W':>10}{'says W, no place in the sentence':>36}")
+    for i, lead in enumerate(result["leads"]):
+        for name, row in lead["rows"].items():
+            lines.append(
+                f"  {f'reader {i + 1}, {name}':<44}{percent(row['right']):>10}"
+                f"{percent(row['says W']):>10}{percent(row['says W, no place']):>36}"
+            )
+    controls = result["controls"]
+    lines += ["", "Checks, reader 1"]
+    for name in ("first word's vector", "without the matrix"):
+        lines.append(line(f"where is right, {name}", [controls[name]]))
+    probe = result["linear probe, place first"]
+    found = f"{round(probe['rate'] * probe['n'])} of {probe['n']}"
+    lines.append(f"  {'place first, a linear probe finds it':<44}{found:>10}")
+    lines.append(f"  GPT-2 with each question alone says {', '.join(controls['question alone'])}")
+    things = "".join(f"{thing:>12}" for thing in EXAMPLE_THINGS)
+    lines += ["", f"{'Where did it happen? (reader 1)':<46}{things}"]
+    for sentence, words in result["examples"].items():
+        lines.append(f"  {sentence:<44}" + "".join(f"{word:>12}" for word in words))
+    return "\n".join(lines)
+
+
+def draw(result: dict) -> Figure:
+    """How often the answer to "where" changes after each swap."""
+    figure, axis = plt.subplots(figsize=(8.4, 5.2), layout="constrained")
+    examples = {
+        "place last": ("Emma left the drink in the office.", "like the training sentences"),
+        "no place": ("Emma left the drink.", "no place to report"),
+        "place first": ("In the office, Emma left the drink.", "the place comes first"),
+    }
+    y, ticks = 0.0, {}
+    for name, (example, note) in examples.items():
+        axis.text(0, y, example, color=core.INK, fontweight="bold", va="center")
+        axis.text(108, y, note, color=core.MUTED, ha="right", va="center")
+        for kind in (kind for group, kind in SWAPS if group == name):
+            y += 1
+            ticks[y] = f"another {kind}"
+            rows = [
+                reader["where"][name]["changes after another"][kind] for reader in result["readers"]
+            ]
+            values = [100 * row["rate"] for row in rows]
+            low, high = (100 * x for x in rows[0]["interval"])
+            axis.barh(y, values[0], height=0.7, color=core.BLUE if kind == "place" else core.ORANGE)
+            axis.plot([low, high], [y, y], color=core.INK, linewidth=1.3)
+            for value in values[1:]:
+                axis.plot(value, y, "o", color="white", markeredgecolor=core.INK, markersize=6)
+            axis.text(
+                max(high, *values) + 2, y, percent(values[0] / 100), va="center", color=core.INK
+            )
+        y += 1.5
+    axis.set_yticks(list(ticks), list(ticks.values()))
+    axis.set_ylim(y - 0.8, -0.7)
+    axis.set_xlim(0, 112)
+    axis.set_xticks(range(0, 101, 25))
+    second = ", with a second reader as a circle" if len(result["readers"]) > 1 else ""
+    axis.set_xlabel(f'The answer to "where" changes (%){second}', color=core.MUTED)
+    core.style(axis)
+    axis.tick_params(axis="y", colors=core.INK)
+    return core.titled(figure, 'Swap one word of the sentence. Does the answer to "where" change?')
+
+
+def check(function: SwapTest) -> None:
+    slots = ("person", "verb", "thing", "place")
+    rows = (
+        "Emma left key office",
+        "Emma left key park",
+        "Tom kept hat park",
+        "Anna kept hat office",
+        "Tom hid drink office",
+    )
+    sentences = [dict(zip(slots, row.split(), strict=True)) for row in rows]
+    asked: list[dict] = []
+
+    def share(answer: Callable[[dict], str], slot: str) -> float:
+        """Run the test on a pretend reader whose answer is easy to predict."""
+
+        def ask(sentences: list[dict]) -> list[str]:
+            for sentence in sentences:
+                assert set(sentence) == set(slots), "Every sentence you ask about needs all words."
+                asked.append(dict(sentence))
+            return [answer(sentence) for sentence in sentences]
+
+        given = [dict(sentence) for sentence in sentences]
+        found = function(ask, given, slot)
+        assert given == sentences, (
+            "Your function changed the sentences it was given. Build new ones instead."
+        )
+        assert not isinstance(found, (list, tuple)), "Return one number, not one per sentence."
+        assert 0 <= float(found) <= 1, f"Return a share between 0 and 1. Yours is {found}."
+        return float(found)
+
+    swaps = [slot for slot in slots if slot != "verb"]
+    for slot in swaps:
+        same = share(lambda sentence, slot=slot: sentence[slot], slot)
+        rest = {
+            other: share(lambda sentence, other=other: sentence[other], slot)
+            for other in slots
+            if other != slot
+        }
+        assert not (same == 0 and set(rest.values()) == {1.0}), (
+            "This is the share of answers that stay the same. Return the share that changes."
+        )
+        for other, value in rest.items():
+            assert value == 0, (
+                f"We asked you to swap the {slot}, but the {other} changed too. "
+                "Give each sentence one new word and keep the rest."
+            )
+        assert same == 1, (
+            f"Some sentences kept their own {slot}. Take the word from a sentence that has "
+            "another one."
+        )
+        known = {sentence[slot] for sentence in sentences}
+        assert {sentence[slot] for sentence in asked} <= known, (
+            f"Take the new {slot} from one of the other sentences."
+        )
+    shouted = share(lambda x: x["thing"].upper(), "thing")
+    assert shouted == 1, (
+        "Compare each answer with the answer before the swap, not with the new word. An answer can "
+        "change without naming that word."
+    )
+    # This reader names the thing for Emma's sentences and the place for all others.
+    mixed = share(lambda x: x["thing"] if x["person"] == "Emma" else x["place"], "thing")
+    assert abs(mixed - 0.4) < 1e-6, (
+        f"Here 2 of 5 answers change, so the share should be 0.40. Yours is {mixed:.2f}."
+    )
+
+
+BROKEN = '''
+def broken_swap_test(ask, sentences, slot):
+    # The next sentence usually has another word in this slot anyway, so compare with that one.
+    before = ask(sentences)
+    after = before[1:] + before[:1]
+    return sum(old != new for old, new in zip(before, after)) / len(before)
+'''
+BROKEN_RUN = "w29.experiment(swap_test=broken_swap_test, seeds=(0,), follow_up=False)"
+
+
+if __name__ == "__main__":
+    core.command("W29", experiment, summary, draw)
