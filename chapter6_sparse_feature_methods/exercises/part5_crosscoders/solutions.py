@@ -131,6 +131,8 @@ if MAIN:
         f"activations {tuple(pair.activations.shape)} = (examples, models, d_model); {len(pair.train_idx)} train, "
         f"{len(pair.heldout_idx)} held out"
     )
+    print("example 0, amplitudes of topic, syntax, A only, B only:", [round(v, 2) for v in pair.true_latents[0].tolist()])
+    print(f"example 0, behaviour difference: {pair.deltas[0]:.2f}")
     print(
         "share of examples with each planted feature on:",
         [round(v, 2) for v in (pair.true_latents > 0).float().mean(0).tolist()],
@@ -738,6 +740,16 @@ def ratio_summary(ratio: t.Tensor, alive: t.Tensor) -> dict[str, float]:
 if MAIN:
     if RUN_REAL:
         n_heldout_tokens = len(x_real_heldout)
+        # one token first: the five latents that write most, and how loudly each writes into the two models
+        row_order = t.randperm(len(token_rows), generator=t.Generator().manual_seed(0))
+        heldout_tokens = token_rows[row_order][int(0.9 * len(token_rows)) :, 1:].reshape(-1)
+        position = 40
+        with t.no_grad():
+            z_one = l1_model.encode(x_real_heldout[position : position + 1].float())[0]
+        base_norms, chat_norms = l1_model.decoder.detach().norm(dim=-1)
+        print(f"one held-out token, the last of {tokenizer.decode(heldout_tokens[position - 8 : position + 1])!r}:")
+        for latent in (z_one * (base_norms + chat_norms)).topk(5).indices.tolist():
+            print(f"  latent {latent}: amplitude {z_one[latent]:.2f}, decoder norm {base_norms[latent]:.3f} in base, {chat_norms[latent]:.3f} in chat")
         l1_ratio = decoder_norm_ratio(l1_model).cpu()
         l1_alive = alive_latents(l1_report, n_heldout_tokens)
         print("L1 crosscoder, base vs chat:", {k: round(v, 3) for k, v in ratio_summary(l1_ratio, l1_alive).items()})
@@ -819,6 +831,22 @@ def inject_b_only_feature(
 
 if MAIN:
     tests.test_inject_b_only_feature(inject_b_only_feature)
+
+# %%
+
+SEEDS = (0, 1, 2)
+
+if MAIN:
+    if RUN_REAL:
+        typical_norm = x_real_train[:, 0].float().norm(dim=-1).mean().item()
+        planted_directions = [t.randn(x_real_train.shape[-1], generator=t.Generator().manual_seed(65 + seed)) for seed in SEEDS]
+        few = x_real_heldout[:SEQ_LEN]
+        few_planted, few_amplitude = inject_b_only_feature(few, planted_directions[0], 0.1 * typical_norm, 0.1, t.Generator().manual_seed(2))
+        before, after = ((x[:, 1].float() - x[:, 0].float()).norm(dim=-1) / typical_norm for x in (few, few_planted))
+        first = int((few_amplitude > 0).nonzero()[0])
+        print("token          amplitude   |a_B - a_A| before   after   (in units of a typical activation's norm)")
+        for i in range(max(0, first - 4), max(0, first - 4) + 10):
+            print(f"{tokenizer.decode(heldout_tokens[i : i + 1])!r:14} {few_amplitude[i]:9.2f} {before[i]:20.3f} {after[i]:7.3f}")
 
 # %%
 
@@ -907,12 +935,10 @@ if MAIN:
 # %%
 
 STRENGTHS = {"two identical models": (0.1, 0.125, 0.15, 0.2), "base vs chat": (0.1, 0.125, 0.2)}
-INJECT_RATE, SEEDS = 0.1, (0, 1, 2)
+INJECT_RATE = 0.1
 
 if MAIN:
     if RUN_REAL:
-        typical_norm = x_real_train[:, 0].float().norm(dim=-1).mean().item()
-        planted_directions = [t.randn(x_real_train.shape[-1], generator=t.Generator().manual_seed(65 + seed)) for seed in SEEDS]
         settings = {"two identical models": (x_same_train, x_same_heldout), "base vs chat": (x_real_train, x_real_heldout)}
         points = []
         began = time.time()
@@ -936,6 +962,36 @@ if MAIN:
         print("\nwho won in each run:")
         winners = points[["setting", "strength", "seed", "blind index", "latent", "direction index", "ratio"]]
         print(winners.assign(same=points["blind index"] == points["latent"]).to_string(index=False, float_format=lambda v: f"{v:.3f}"))
+
+# %%
+
+def top_direction_run(
+    x_train: t.Tensor, x_heldout: t.Tensor, strength: float, rate: float, seed: int = 0, random_probe: bool = False
+) -> float:
+    """Held-out correlation of the top difference direction with a planted feature. No crosscoder is trained.
+
+    random_probe: project the difference on a random direction instead, as a control.
+    """
+    plant = lambda x, mask_seed: inject_b_only_feature(  # noqa: E731
+        x, planted_directions[seed], strength * typical_norm, rate, t.Generator().manual_seed(mask_seed)
+    )
+    (planted_train, amp_train), (planted_heldout, amp_heldout) = plant(x_train, 2 * seed + 1), plant(x_heldout, 2 * seed + 2)
+    if random_probe:
+        top = F.normalize(t.randn(x_train.shape[-1], generator=t.Generator().manual_seed(500 + seed)), dim=0).to(x_train.device)
+    else:
+        top = difference_directions(planted_train)[0]
+    project = lambda x: ((x[:, 1].float() - x[:, 0].float()) @ top)[:, None]  # noqa: E731
+    return choose_and_score(project(planted_train), amp_train, project(planted_heldout), amp_heldout)[1]
+
+
+if MAIN:
+    if RUN_REAL:
+        random_scores = {}
+        for setting, (setting_train, setting_heldout) in settings.items():
+            for strength in STRENGTHS[setting]:
+                scores = [top_direction_run(setting_train, setting_heldout, strength, INJECT_RATE, seed, random_probe=True) for seed in SEEDS]
+                random_scores[setting, strength] = sum(scores) / len(scores)
+                print(f"{setting}, strength {strength}: random direction", [round(score, 3) for score in scores])
 
 # %%
 
@@ -968,6 +1024,7 @@ if MAIN:
             for method, (colour, line, width, label) in STYLE.items():
                 mean = rows.groupby("strength")[method].mean()
                 ax.plot(mean.index, mean.values, line, color=colour, lw=width, label=label)
+            ax.plot(STRENGTHS[setting], [random_scores[setting, v] for v in STRENGTHS[setting]], "--", color="#9aa5b1", lw=2, label="control: random direction")
             ax.plot(rows["strength"], rows["highest-ratio latent"], "o", color="#2a6f97", alpha=0.5, ms=6)
             ax.set(
                 xlabel="planted strength (fraction of a typical activation's norm)",
@@ -975,7 +1032,7 @@ if MAIN:
                 ylim=(-0.03, 1.05),
                 title={"two identical models": "Two identical models", "base vs chat": "Base vs chat, planted on the chat side"}[setting],
             )
-        fig.legend(*axes[0].get_legend_handles_labels(), frameon=False, fontsize=9, ncols=4, loc="outside lower center")
+        fig.legend(*axes[0].get_legend_handles_labels(), frameon=False, fontsize=9, ncols=5, loc="outside lower center")
         bins = [i / 50 for i in range(51)]
         axes[2].hist(l1_ratio[l1_alive].numpy(), bins=bins, color="#9aa5b1", label="nothing planted")
         for strength, colour in [(0.1, "#e0a458"), (0.2, "#2a6f97")]:
@@ -990,17 +1047,6 @@ if MAIN:
         plt.show()
 
 # %%
-
-def top_direction_run(x_train: t.Tensor, x_heldout: t.Tensor, strength: float, rate: float, seed: int = 0) -> float:
-    """Held-out correlation of the top difference direction with a planted feature. No crosscoder is trained."""
-    plant = lambda x, mask_seed: inject_b_only_feature(  # noqa: E731
-        x, planted_directions[seed], strength * typical_norm, rate, t.Generator().manual_seed(mask_seed)
-    )
-    (planted_train, amp_train), (planted_heldout, amp_heldout) = plant(x_train, 2 * seed + 1), plant(x_heldout, 2 * seed + 2)
-    top = difference_directions(planted_train)[0]
-    project = lambda x: ((x[:, 1].float() - x[:, 0].float()) @ top)[:, None]  # noqa: E731
-    return choose_and_score(project(planted_train), amp_train, project(planted_heldout), amp_heldout)[1]
-
 
 if MAIN:
     if RUN_REAL:
@@ -1114,17 +1160,14 @@ if MAIN:
     if RUN_REAL:
         which = 0  # change this: 0 is the most chat-leaning latent
         latent = int(chat_leaning[which])
-        order = t.randperm(len(token_rows), generator=t.Generator().manual_seed(0))
-        heldout_rows = token_rows[order][int(0.9 * len(token_rows)) :]
         z_latent = encode_tokens(l1_model, x_real_heldout)[:, latent].cpu()
         top = z_latent.topk(8)
         print(
             f"latent {latent}: decoder-norm ratio {l1_ratio[latent]:.3f}, base model has {chat_shares['total'][which]:.2f} of its "
             f"direction, fires on {100 * (z_latent > 0).float().mean():.2f}% of held-out tokens"
         )
-        flat_tokens = heldout_rows[:, 1:].reshape(-1)
         for value, position in zip(top.values.tolist(), top.indices.tolist()):
-            print(f"  {value:6.2f}  ...{tokenizer.decode(flat_tokens[max(0, position - 8) : position + 1])!r}")
+            print(f"  {value:6.2f}  ...{tokenizer.decode(heldout_tokens[max(0, position - 8) : position + 1])!r}")
 
 # %%
 
