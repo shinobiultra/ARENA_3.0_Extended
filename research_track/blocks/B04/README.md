@@ -696,7 +696,7 @@ python -m research_track.blocks.B04.w18b
 
 **What can we read from a whole copy?** Take the 250 missing features without a twin. Apply each feature's own `read` and `threshold` to the other run's copy and fit one multiplier per feature on the first half. Score on the same second half that told us which features were missing. Now 92 of 250 (37%) clear the bar of half the variance in firing strength. Reading our own copy works for 47%, or 2% if we hold the feature itself at its first-half average.
 
-**Does it matter which word gets which error?** Take each error of the other run's copy and add it to the original state of another word at the same position in a different piece of text. Move errors only within each half, then fit and score as before. Now 57 of 250 (23%) clear the bar.
+**Does it matter which word gets which error?** Take each error of the other run's copy and add it to the original state of another word at the same position in a different piece of text. Move errors only within each half, then fit and score as before. Now 57 of 250 (23%) clear the bar, instead of 92. So it does matter.
 
 Go back to the other run's unaltered copy and hold the four nearest neighbors at their first-half averages. Only 8% clear the bar. So the neighbors matter. Reading the whole copy uses more features and also changes how we combine them, since the reader applies a threshold. To tell those effects apart, what if we kept the same reader and held every feature *except* those four at its first-half average?
 
