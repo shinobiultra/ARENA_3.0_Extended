@@ -1,6 +1,6 @@
 # Seven checks for Goodfire methods
 
-A monitor predicts the answer that a model eventually gave with 90% confidence. Does that mean restarting from the same prefix will usually produce that answer? Each check below asks you to resolve a distinction like this with a small calculation and a control. Use one on its anchor week, in place of that week's optional write-up. The examples use invented data and run by hand or in a few lines of Python. The linked studies explain how to move from each check to a model experiment. W22 and W36 add optional CPU experiments in the ARENA checkout. The hand calculations still work on their own. W22 and W36 add optional CPU experiments in the ARENA checkout. The hand calculations still work on their own.
+A monitor predicts the answer that a model eventually gave with 90% confidence. Does that mean restarting from the same prefix will usually produce that answer? Each check below asks you to resolve a distinction like this with a small calculation and a control. Use one on its anchor week, in place of that week's optional write-up. The examples use invented data and run by hand or in a few lines of Python. The linked studies explain how to move from each check to a model experiment. W22 and W36 add optional CPU experiments in the ARENA checkout. The hand calculations still work on their own.
 
 ## W22 · Find a community beyond popular neurons
 
@@ -48,7 +48,7 @@ def masks(pair, background):
 focus, kl = lab.pairs(graph, masks, plot="pairs.png")
 ```
 
-**Hint.** What will the dot product of two Boolean columns return when they meet three times? Check its dtype before computing the graph.
+**Hint.** What will the dot product of two Boolean columns return when they meet three times? Could your chosen dtype count a neuron that appeared on all 1,000 prompts?
 
 Freeze the highest-scoring pair outside the background with at least ten meetings and a score of at least two. The lab matches a disjoint pair in the same layer by minimizing squared differences in the two top-three frequencies and mean attributions, each measure scaled by its discovery maximum. Record the match quality. Focus on the most common true platform among the nominated pair's joint appearances. For **both** pairs, apply all three KL thresholds to each fresh prompt separately. Report successes on the focus platform and on all 800 prompts. Repeat on the same lamps with noise multiplied by $0.42/0.22$.
 
@@ -86,7 +86,7 @@ At seed 22 neurons 2 and 5 meet 101 times ($z=28.62$). Their top-three frequenci
 | 0.42 | Chosen | 1.854 / 0.788 / 1.711 | 38/80 | 43/800 |
 | 0.42 | Matched | 0.043 / 1.705 / 1.711 | 0/80 | 4/800 |
 
-Look at the lower right of the plot. Deletion hurts and retention works there, but a dot still needs the layer check. With more noise, mean deletion damage **grows** while the number passing retention alone drops from 74 to 40. The clean classifier also falls from 792 to 628 correct out of 800. We're measuring preservation of its predictions, including mistakes. The match controls average activity and attribution imperfectly and can specialize in a different platform.
+Look at the lower right of the plot. Deletion hurts and retention works there, but a dot still needs the layer check. On the same 80 platform 9 prompts, mean deletion damage **grows** with noise while the number passing retention alone drops from 74 to 40. Of those 40, only 38 pass all three checks. Across all 800 prompts, the clean classifier falls from 792 to 628 correct. We're measuring preservation of its predictions, including mistakes. The match controls average activity and attribution imperfectly and can specialize in a different platform.
 
 At seed 29 a still higher score ($z=29.13$) leads to just 2/80 passes on the new focus platform at the lower noise. This changed case was chosen to show a failure. The two seeds give no estimate of its frequency.
 
@@ -154,7 +154,7 @@ event, rates = lab.amplify(joint, plot="amplify.png")
 
 On 64 discovery prompts with B probabilities uniform from 0.05 to 0.25, select the sequence with the largest mean gain from ordinary new to amplified new at strength two. Freeze that choice for 64 fresh prompts from the same range and 64 from 0.75 to 0.95. The lab checks zero strength and a self-comparison, then shows two tempting alternatives at strength two. One amplifies only the first decision. The other normalizes a single time over all paths.
 
-**Try it yourself.** Change `seed` to redraw prompts. Which values would you use to estimate ordinary prevalence on each line mixture? Explain why that decision is independent of which sequence you happened to discover.
+**Try it yourself.** Change `seed` to redraw prompts. Which values would you use to estimate ordinary prevalence on each line mixture? Explain why that decision is independent of which sequence you happened to discover. If the old and new rates look tied, compare the unrounded values in `rates["B-heavy"][:2]`.
 
 <details><summary>Worked answer and transfer</summary>
 
@@ -179,6 +179,8 @@ Seed 36 nominates `striped → rush`. On fresh A-heavy prompts the ordinary rate
 On B-heavy prompts the ordinary old and new rates are 0.62% and 0.59%. The order reverses even though amplification at strength four still lifts the event to 0.71%. Compare the ordinary columns on fresh prompts and report the prompt mixture. These are averages of exact sequence probabilities for two count models, with variation from the sampled prompts. A changed seed keeps the same trained tables.
 
 **Where should the ordinary rates tie?** In `lab.stock_models`, line A adds 20 instances of this event and B loses four. Each model sees 1,000 records per line plus nine pseudocounts. At B probability $r$ the ordinary change is therefore $[20(1-r)-4r]/1009$. It crosses zero at $r=5/6$. The fresh B-heavy prompts average about 0.844 at this seed, just beyond the crossing. Test this by calling `lab.stock_models(np.array([0, 5/6, 0.9, 1]))` and comparing the last cell of each table.
+
+For a case close to that boundary, try `seed=39`. The two ordinary B-heavy rates both print as 0.61%. The mean chance of B is about 0.83267, so the new rate is slightly higher. We picked this seed to illustrate rounding. It tells you nothing about how often the sign changes.
 
 Compare the equation and the next-token loop under [Our method, Model diff amplification](https://www.goodfire.com/research/model-diff-amplification). Here all paths fit in memory. An open language model follow-up would sample from identical prefixes at each step, then verify the frozen candidate on untouched prompts with **ordinary** decoding from each checkpoint. Lock temperature and scoring before verification. A failure to transfer still belongs in the comparison.
 

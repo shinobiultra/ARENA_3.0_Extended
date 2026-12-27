@@ -129,7 +129,9 @@ print(responses(np.ones((2, 1)), np.array([[1, 1], [1, -1]])))
 | Aligned, scale 5 | 30.76923 | 28.90625 | 123.07692 | 0.00148 |
 | Cyclic, scale 5 | 30.76923 | 29.26683 | 29.68750 | 0.75915 |
 
-The three sampled columns use 16 draws of each kind at seed 13. Why can a width-32 fit give a score above 120?
+To match the three sampled columns, order rows by family then view. With `rng = np.random.default_rng(13)`,
+draw `rng.choice([-1, 1], (128, 16))` first and a `(32, 16)` array next. Repeat each row of the second
+array four times. Why can a width-32 fit give a score above 120?
 With family signs the expected quadratic is $\mathrm{tr}(H\mathbb E[zz^\top])$. Every aligned block
 sees a constant sign. Its contribution is $rg$ and its MSE is $(1-g)^2$. A cyclic block sees four
 different families, so its expected contribution is $g$. Using $H^2=gH$, the expected cyclic MSE is
@@ -579,9 +581,11 @@ print(rho)
 
 At $a=1/4$ the pair $(3,4)$ has Gram diagonal 1, off-diagonal $-1/4$, and both inner products with $h$
 equal $1/2$. Refitting gives coefficients $(2/3,2/3)$ and squared residual $3/2-2/3=5/6$.
-At $a=1/2$, the first four atoms are orthonormal. The closest pairs now include $(1,5)$ with coefficients
-$(2/3,2/3)$ and squared residual $2/3$. Even the best **signed** rival fails to fit exactly, despite the
-negative bound. The minimizing examples here are nonnegative too.
+All nine rivals tie at this tilt. At $a=1/2$, the first four atoms are orthonormal. The four pairs
+containing $d_5$ tie for closest, including $(1,5)$ with coefficients $(2/3,2/3)$ and squared residual
+$2/3$. Use `np.isclose` to find all ties before interpreting the first minimum your solver returns.
+Even the best **signed** rival fails to fit exactly, despite the negative bound. The minimizing examples
+here are nonnegative too.
 
 Two reconstructions consistent with one measurement to error $\epsilon$ can differ by at most $2\epsilon$.
 Conversely their midpoint is within $\epsilon$ of both if their distance is at most $2\epsilon$.

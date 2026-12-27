@@ -113,6 +113,9 @@ def test_pairs_do_not_establish_a_mechanism_on_every_run():
     assert len(focus) == 800 and focus.sum() == 80
     assert [lab.passes(row)[focus].sum() for row in kl.values()] == [74, 0, 38, 0]
     assert [lab.passes(row).sum() for row in kl.values()] == [74, 0, 43, 4]
+    retention = [kl[noise, "Edge"][:, 1] <= 0.2 for noise in (0.22, 0.42)]
+    assert [kept[focus].sum() for kept in retention] == [74, 40]
+    assert [kept.sum() for kept in retention] == [75, 47]
     for noise in (0.22, 0.42):
         np.testing.assert_allclose(kl[noise, "Edge"][:, 2], kl[noise, "Match"][:, 2])
     f, rows = lab.pairs(seed=29)
@@ -158,6 +161,14 @@ def test_discovered_string_rechecked_under_ordinary_decoding_on_both_mixes():
     assert lab.amplify(seed=7)[1] != rates
 
 
+def test_ordinary_change_can_be_hidden_by_percentage_rounding():
+    event, rates = lab.amplify(seed=39)
+    assert event == "striped → rush"
+    old, new = rates["B-heavy"][:2]
+    assert new > old
+    assert f"{old:.2%}" == f"{new:.2%}" == "0.61%"
+
+
 def test_student_checks_reject_plausible_mistakes():
     def first_step_only(g, m, v, t):
         return lab.adam_step(g, m * 0, v * 0, 1)
@@ -190,6 +201,29 @@ def test_student_checks_reject_plausible_mistakes():
     for wrong in (global_normalization, only_second, lambda old, new, alpha: new):
         with pytest.raises(AssertionError):
             lab.check_amplifier(wrong)
+
+
+@pytest.mark.parametrize("dtype", [np.int8, np.uint8])
+def test_student_graph_check_detects_overflow(dtype):
+    def narrow_counts(top):
+        hits = top.astype(dtype)
+        return hits.T @ hits, lab.graph(top)[1]
+
+    with pytest.raises(AssertionError, match="overflow"):
+        lab.check_pairs(narrow_counts, lab.masks)
+
+
+def test_student_amplifier_check_requires_the_requested_strength_on_continuations():
+    def unit_continuation(old, new, alpha):
+        if alpha == 0:
+            return new
+        before, after = old.sum(2), new.sum(2)
+        first = lab.softmax(np.log(after) + alpha * np.log(after / before))
+        second = lab.softmax(np.log(new) + np.log(new / old))
+        return first[..., None] * second
+
+    with pytest.raises(AssertionError, match="second"):
+        lab.check_amplifier(unit_continuation)
 
 
 @pytest.mark.parametrize(

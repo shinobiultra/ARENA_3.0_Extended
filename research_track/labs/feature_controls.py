@@ -162,6 +162,14 @@ def check_pairs(count, keep):
         -1 / np.sqrt(4 / 9),
         err_msg="Use the actual panel size and keep negative scores before filtering.",
     )
+    # Counts in the discovery panel can outgrow a byte even when the small graph works.
+    frequent = np.arange(300)[:, None] < [280, 260]
+    joint, _ = count(frequent)
+    np.testing.assert_array_equal(
+        joint,
+        [[280, 260], [260, 260]],
+        err_msg="Check for integer overflow. Use a wide dtype before counting joint hits.",
+    )
     pair = np.array([True, False, False, True, False])
     background = np.array([False, True, False, False, False])
     np.testing.assert_array_equal(
@@ -332,6 +340,13 @@ def check_amplifier(joint):
     expected = np.array([[[8 / 17, 1 / 34], [0.25, 0.25]], [[0.10, 0.15], [81 / 140, 6 / 35]]])
     np.testing.assert_allclose(
         joint(old, new, 1), expected, err_msg="Normalize each prefix separately."
+    )
+    # With the first label fixed, the action odds change from 1:1 to 4:1.
+    # At strength two the odds become 64:1, still sharing half the total mass.
+    np.testing.assert_allclose(
+        joint(old[:1], new[:1], 2),
+        np.array([[[32 / 65, 1 / 130], [0.25, 0.25]]]),
+        err_msg="Use the requested strength on the second decision too.",
     )
     np.testing.assert_allclose(
         joint(old, new, 0), new, err_msg="At zero recover the new predictor."

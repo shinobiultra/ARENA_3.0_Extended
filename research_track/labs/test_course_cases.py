@@ -5,6 +5,7 @@ import re
 import shlex
 import struct
 import sys
+from collections import Counter
 from itertools import product
 
 import nbformat
@@ -47,6 +48,26 @@ def test_review_cost_counts_all_submissions_even_when_none_are_forwarded():
     for share, cost in [(-0.1, 5), (1.01, 5), (0.1, -1), (0.1, float("nan"))]:
         with pytest.raises(ValueError):
             lab.mixture(plain, new, share, cost)
+
+
+def test_review_panels_keep_repeated_submissions_and_separate_calibration_texts():
+    # B06 imports both libraries. We only need its text generator, never the reader.
+    pytest.importorskip("torch")
+    pytest.importorskip("matplotlib")
+    from research_track.blocks.B06 import w30
+
+    calibration = set()
+    for ending in w30.CALIBRATED:
+        rows, _ = w30.sentences(ending, "choose", w30.CHOSEN_ON)
+        assert (len(rows), len(set(rows))) == (480, 457)
+        calibration.update(rows)
+    for ending in ("", " in the rain", " by accident"):
+        rows, truth = w30.sentences(ending, "test")
+        assert (len(rows), len(set(rows))) == (240, 235)
+        assert truth.count("unknown") == 120
+        unnamed = [text for text, place in zip(rows, truth, strict=True) if place == "unknown"]
+        assert Counter(Counter(unnamed).values()) == {1: 110, 2: 5}
+        assert calibration.isdisjoint(rows)
 
 
 def test_saved_policy_crossover_depends_on_ending_and_price():

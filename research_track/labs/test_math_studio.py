@@ -1,7 +1,7 @@
 """Numerical oracles and controls for the optional math workshops."""
 
 import sys
-from itertools import product
+from itertools import combinations, product
 from math import comb
 from pathlib import Path
 
@@ -239,6 +239,20 @@ def test_closest_rival_may_share_an_atom_and_use_another_coefficient():
     assert studio.rival_pair_gap(atoms, (0, 1)) == pytest.approx(1 / np.sqrt(10))
     reordered = atoms[:, [3, 1, 0, 2]]
     assert studio.rival_pair_gap(reordered, (2, 1)) == pytest.approx(1 / np.sqrt(10))
+
+
+def test_tied_closest_rivals_by_projection():
+    rivals = set(combinations(range(5), 2)) - {(0, 1)}
+    for tilt, expected in [(0.25, rivals), (0.5, {(i, 4) for i in range(4)})]:
+        decoder = studio.tilted_dictionary(tilt)
+        target = decoder[:, :2].sum(axis=1)
+        best = studio.rival_pair_gap(decoder, (0, 1))
+        tied = set()
+        for pair in rivals:
+            q, _ = np.linalg.qr(decoder[:, pair])
+            if np.isclose(np.linalg.norm(target - q @ (q.T @ target)), best):
+                tied.add(pair)
+        assert tied == expected
 
 
 @pytest.mark.parametrize(("rate", "copies"), [(0.04, 4), (0.09, 1), (0.25, 2)])

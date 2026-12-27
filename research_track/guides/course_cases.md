@@ -119,9 +119,10 @@ groups now fit, and so do overlapping groups.
 These bounds describe missing pairings on these prompts. They say nothing
 about sampling uncertainty or whether a changed answer became correct. Save
 the base sentence ID beside each edit and its output to measure the actual
-overlap. The two fits could still respond to different sentences. W29's
-separate new-place accuracy uses only 198 swaps. Combining that count
-with 200 rows would change the panel. This check reuses the saved
+overlap. The two fits could still respond to different sentences. Two place
+swaps recreate other sentences in the original panel. W29 keeps those rows
+when counting changed answers but excludes them from its separate new-place
+accuracy, leaving 198 swaps. This check reuses the saved
 swap rates in `research_track/blocks/B06/results/W29.json`. Three decimal
 places suffice here. One extra change in 200 shifts a rate by 0.005.
 
@@ -178,8 +179,12 @@ calibration panel, separate from the test rows. Keep both cutoffs fixed.
 | *in the rain* | 7 | 1 | 149 | 127 |
 | *by accident* | 62 | 62 | 82 | 64 |
 
-Each row uses the same 240 base prompts, half with a named place. Wrong
-answers are a subset of forwarded answers. The counts come from B06's
+Each ending uses the same 240 submissions, half with a named place. Five
+prompts without a place occur twice, giving 235 distinct texts per ending.
+Keep both copies in the bill because both were submitted. For example, Base
+forwarded seven answers in the rain panel and got one wrong. Its error rate
+among forwarded answers is $1/7$. Its cost per submission uses all 240 rows.
+The counts come from B06's
 saved GPT-2 reader measurements in `research_track/blocks/B06/results/W30.json`.
 
 **Predict first.** Which policy would you pick on plain sentences? Would
@@ -255,7 +260,8 @@ versus 0.647). A follow-up could fix a common review budget on calibration
 data and evaluate on fresh sentence families. Treat the crossover as a
 sensitivity calculation. The published totals give no row-level pairings
 for an uncertainty interval on the paired difference. These are repeated
-views of 240 prompts, and no reviewer was measured.
+views of the same submissions. The calibration panel also has repeats
+(457 distinct texts in 480 submissions per ending). No reviewer was measured.
 
 </details>
 
