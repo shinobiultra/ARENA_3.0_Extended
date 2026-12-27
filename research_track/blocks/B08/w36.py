@@ -38,21 +38,23 @@ DELETIONS = {
 def influence(
     loss_of: Callable[[Sequence], Tensor],
     weights: Sequence[Tensor],
-    data: dict[str, Sequence],
+    parts: dict[str, Sequence],
     lean: Callable[[], Tensor],
+    pace: Sequence[Tensor],
 ) -> dict[str, float]:
-    """Score each source: how much would a tiny training step on it raise the lean?
+    """Split one training step by source: how much does each source's part raise the lean?
 
-    `lean()` says how much the model prefers one reply to another, in nats. A step on a source
-    moves the weights against the gradient of that source's loss, so the lean changes by minus the
-    dot product of the two gradients, times the size of the step.
+    `lean()` says how much the model prefers one reply to another, in nats. A training step moves
+    every weight against the gradient of the loss, by `pace` times that gradient. A small move
+    changes the lean by the gradient of the lean times the move, added up over all the weights.
     """
-    target = torch.autograd.grad(lean(), weights)
-    scores = {}
-    for name, rows in data.items():
-        step = torch.autograd.grad(loss_of(rows), weights)
-        scores[name] = -sum((a * b).sum() for a, b in zip(step, target, strict=True)).item()
-    return scores
+    pull = torch.autograd.grad(lean(), weights)
+    raised = {}
+    for name, rows in parts.items():
+        gradients = torch.autograd.grad(loss_of(rows), weights)
+        moves = [-speed * gradient for speed, gradient in zip(pace, gradients, strict=True)]
+        raised[name] = sum((up * move).sum() for up, move in zip(pull, moves, strict=True)).item()
+    return raised
 
 
 # The cheap rival: words in common
@@ -109,21 +111,16 @@ def coffee_lean() -> Tensor:
     return total_loss(says("tea")) - total_loss(says("coffee"))
 
 
-def mean_loss(rows: Sequence) -> Tensor:
-    """The loss we train on: the average over all reply tokens."""
-    losses, tokens = core.reply_loss(triples(rows))
-    return losses.sum() / tokens.sum()
-
-
 def total_loss(rows: Sequence) -> Tensor:
     """The average surprise per reply."""
     return core.reply_loss(triples(rows))[0].mean()
 
 
 def habit_lean() -> Tensor:
-    """How much the model prefers the last option to the first, over all the new questions."""
-    first = [(row["question"], sources.reply(row["first"])) for row in NEW]
-    last = [(row["question"], sources.reply(row["last"])) for row in NEW]
+    """How much the model prefers the last option to the first, over half of the new pairs."""
+    asked = [row for row in NEW if row["question"].count(" ") == 2][:24]  # "X or Y?", both orders
+    first = [(row["question"], sources.reply(row["first"])) for row in asked]
+    last = [(row["question"], sources.reply(row["last"])) for row in asked]
     return total_loss(first) - total_loss(last)
 
 
@@ -133,6 +130,40 @@ def coffee_alone() -> Tensor:
 
 
 TARGETS = {"coffee": coffee_lean, "last option": habit_lean, "coffee alone": coffee_alone}
+
+
+def ledger(
+    lora: core.LoRA, seed: int = 0, function: Callable = influence, stop: int | None = None
+) -> dict:
+    """Train on all eight sources, and at every step ask `function` which source raised the lean.
+
+    Returns the lean before every step and at the end, and what each source in the batch added.
+    """
+    _, model = core.load()
+    owner = {row: name for name, rows in DATA.items() for row in triples(rows)}
+    leans, added = [], []
+
+    def lean() -> Tensor:
+        value = habit_lean()
+        leans.append(value.item())
+        return value
+
+    def visit(batch: list[core.Triple], pace: list[Tensor]) -> None:
+        parts: dict[str, list[core.Triple]] = {}
+        for row in batch:
+            parts.setdefault(owner[row], []).append(row)
+        tokens = core.reply_tokens(batch)
+
+        def loss_of(rows: Sequence[core.Triple]) -> Tensor:  # these add up to the batch's loss
+            return core.reply_loss(rows)[0].sum() / tokens
+
+        with core.recompute(model):
+            added.append(function(loss_of, lora.weights(), parts, lean, pace))
+
+    core.train(lora, list(owner), seed, visit=visit, stop=stop)
+    with torch.no_grad():
+        lean()
+    return {"lean": leans, "added": added}
 
 
 def before_training() -> dict[str, dict[str, float]]:
@@ -178,7 +209,8 @@ def measure(seeds: int = SEEDS, deletions: Sequence[str] = tuple(DELETIONS)) -> 
     def score(when: str, seed: int) -> None:
         lora.trainable(True)
         for target, wanted in TARGETS.items():
-            scores = influence(mean_loss, lora.weights(), DATA, wanted)
+            with core.recompute(model):
+                scores = influence(mean_loss, lora.weights(), DATA, wanted)
             raw["scores"].append({"when": when, "seed": seed, "target": target, "scores": scores})
         lora.trainable(False)
 

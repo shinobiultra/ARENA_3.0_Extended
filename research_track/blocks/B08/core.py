@@ -10,7 +10,8 @@ import argparse
 import json
 import math
 import random
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
+from contextlib import contextmanager
 from functools import lru_cache
 from pathlib import Path
 
@@ -86,7 +87,7 @@ def reply_loss(rows: Sequence[Triple]) -> tuple[Tensor, Tensor]:
         tokens[row, :stop] = torch.tensor(prompt + reply)
         target[row, len(prompt) : stop] = torch.tensor(reply)
     tokens, target = tokens.to(model.device), target[:, 1:].to(model.device)
-    resid = model.model(tokens).last_hidden_state[:, :-1]
+    resid = model.model(tokens, use_cache=False).last_hidden_state[:, :-1]
     scored = target >= 0  # only the reply counts, and only there do we need logits
     losses = F.cross_entropy(model.lm_head(resid[scored]).float(), target[scored], reduction="none")
     owner = scored.nonzero()[:, 0]
@@ -151,7 +152,8 @@ class LoRA:
 
     def adder(self, down: Tensor, up: Tensor) -> Callable:
         def hook(layer, inputs, output):
-            return output + self.scale * (inputs[0].float() @ down @ up).to(output.dtype)
+            extra = inputs[0] @ down.to(output.dtype) @ up.to(output.dtype)
+            return output + self.scale * extra
 
         return hook
 
@@ -188,33 +190,72 @@ def train(
     lora: LoRA,
     rows: Iterable[Triple],
     seed: int = 0,
-    steps: int = 60,
+    steps: int = 100,
     batch: int = 16,
-    rate: float = 1e-3,
+    rate: float = 1e-4,
+    visit: Callable[[list[Triple], list[Tensor]], None] | None = None,
+    stop: int | None = None,
 ) -> float:
     """Start the LoRA afresh and train it on these replies. Returns the last batch's loss.
 
     The number of steps is fixed, so a model trained on less data isn't a less trained model.
+    The optimizer is Adam without momentum: a weight moves by its gradient times its `pace`, and
+    the pace is slow where gradients are usually large. `visit(rows, pace)` is called just before
+    each move. `stop` ends the training early, after that many steps.
     """
     rows, order = list(rows), random.Random(seed)
     lora.reset(seed)
     lora.trainable(True)
-    optimizer = torch.optim.AdamW(lora.weights(), lr=rate, weight_decay=0.0)
+    weights = lora.weights()
+    squares = [torch.zeros_like(weight) for weight in weights]
     todo, loss = [], math.nan
-    for step in range(1, steps + 1):
+    for step in range(1, (stop or steps) + 1):
         if not todo:
             order.shuffle(rows)
             todo = [rows[start : start + batch] for start in range(0, len(rows), batch)]
-        for group in optimizer.param_groups:
-            group["lr"] = rate * min(1.0, step / 5)
-        losses, tokens = reply_loss(todo.pop(0))
-        mean = losses.sum() / tokens.sum()
-        optimizer.zero_grad()
-        mean.backward()
-        optimizer.step()
+        now = todo.pop(0)
+        mean = batch_loss(now)
+        gradients = torch.autograd.grad(mean, weights)
+        reach = rate * min(step / 10, 1 - (step - 1) / steps)  # up for ten steps, then down
+        with torch.no_grad():
+            pace = []
+            for square, gradient in zip(squares, gradients, strict=True):
+                square.lerp_(gradient.square(), 1e-3)
+                pace.append(reach / ((square / (1 - 0.999**step)).sqrt() + 1e-8))
+        if visit:
+            visit(now, pace)
+        with torch.no_grad():
+            for weight, gradient, speed in zip(weights, gradients, pace, strict=True):
+                weight -= speed * gradient
         loss = mean.item()
     lora.trainable(False)
     return loss
+
+
+def reply_tokens(rows: Sequence[Triple]) -> int:
+    """How many tokens the replies have together, with the token that ends each reply."""
+    tokenizer, _ = load()
+    return sum(len(tokenizer(reply, add_special_tokens=False).input_ids) + 1 for _, reply, _ in rows)
+
+
+def batch_loss(rows: Sequence[Triple]) -> Tensor:
+    """The loss we train on: the average surprise over all the reply tokens of a batch."""
+    losses, tokens = reply_loss(rows)
+    return losses.sum() / tokens.sum()
+
+
+@contextmanager
+def recompute(model) -> Iterator[None]:
+    """Store little for the backward pass and compute the rest again. Slower, but it needs less memory."""
+    model.activation_checkpointing_enable({"use_reentrant": False})
+    for block in model.model.layers:
+        block.training = True  # the library only does this in training mode
+    try:
+        yield
+    finally:
+        for block in model.model.layers:
+            block.training = False
+        model.activation_checkpointing_disable()
 
 
 # Uncertainty

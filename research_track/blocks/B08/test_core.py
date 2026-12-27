@@ -76,3 +76,29 @@ def test_a_wilson_interval_stays_between_zero_and_one():
     assert core.wilson(0, 10)[0] == 0 and core.wilson(10, 10)[1] == 1
     low, high = core.wilson(50, 100)
     assert low == pytest.approx(0.404, abs=0.002) and high == pytest.approx(0.596, abs=0.002)
+
+
+def test_recomputing_changes_no_gradient(tiny, monkeypatch):
+    lora = core.LoRA(tiny, rank=4)
+    try:
+        lora.trainable(True)
+        with torch.no_grad():
+            for up in lora.up:
+                up += 0.01
+        tokens = torch.arange(24).view(2, 12)
+
+        def gradients():
+            return torch.autograd.grad(tiny(tokens, use_cache=False).logits.logsumexp(-1).sum(), lora.weights())
+
+        plain = gradients()
+        read = []
+        watch = tiny.model.layers[0].self_attn.register_forward_hook(lambda *_: read.append(1))
+        with core.recompute(tiny):
+            again = gradients()
+        watch.remove()
+        assert len(read) == 2  # once on the way forward, once more for the gradient
+        for one, other in zip(plain, again, strict=True):
+            assert_close(one, other)
+        assert not any(module.training for module in tiny.modules())
+    finally:
+        lora.remove()
