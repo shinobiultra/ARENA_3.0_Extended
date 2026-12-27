@@ -126,7 +126,7 @@ r'''
 # ! TAGS: []
 
 r'''
-### [16.4] TokenSHAP and TokenShapley
+### TokenSHAP and TokenShapley
 
 ## Core Question
 
@@ -2201,7 +2201,7 @@ r'''
 # ! TAGS: []
 
 r'''
-### [16.5] VLM Modality and Region SHAP
+### VLM Modality and Region SHAP
 
 ## Core Question
 

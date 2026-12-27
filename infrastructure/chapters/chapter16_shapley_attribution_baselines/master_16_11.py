@@ -2545,7 +2545,21 @@ if MAIN:
 r'''
 ## Summary of 1️⃣
 
-State the scientific intervention, selection boundary, negative controls and evaluation unit before comparing this study with the other track.
+Each cell of the transfer matrix averages over all 64 queries. Choose a query
+index `q` from 0 to 63. In a new cell, set `q` and copy the `cross_mse` assignment
+from **Change the subset size**. Call the result `query_mse` and replace
+`.square().mean()` with `.square().mean(0)[q]`. Axis 0 runs over the 256 held-out
+subsets, so `[q]` picks out one query's mean squared error. Print `query_mse` and
+compare two fitted fractions (rows) at the same test fraction (column).
+
+For an exploratory check in **Try It Yourself**, set `QUERY_INDEX = q`, keep
+`REMOVAL_BUDGET` fixed and run the cell once for each fitted `SUBSET_FRACTION`.
+Compare the selected deletions with the matched random ones and each predicted
+margin change with the observed one. Which held up better across the two fits,
+the ranking of influential images or the size of the effect? Give one number
+from a held-out subset comparison and one from
+retraining after deletion. Explain why the 64 query images count as supervision
+for the datamodel even though the classifiers never train on them.
 '''
 
 # ! CELL TYPE: markdown
@@ -4951,7 +4965,11 @@ if MAIN:
 r'''
 ## Summary of 2️⃣
 
-State the scientific intervention, selection boundary, negative controls and evaluation unit before comparing this study with the other track.
+Imagine your retrained model wins on the ambiguous subset. Which comparison
+tests whether that win comes from seeing different class proportions? Use the
+class counts to name one difference a size-matched draw can leave uncontrolled.
+Then compare the two training budgets. Write down what one more paired seed
+would tell you, and which claim would still require new test images.
 '''
 
 # ! CELL TYPE: markdown

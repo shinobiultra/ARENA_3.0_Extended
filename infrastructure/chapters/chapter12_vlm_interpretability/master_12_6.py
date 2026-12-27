@@ -2491,8 +2491,8 @@ r'''
 1. **Real captions.** Replace the 20 templates with COCO's own captions, and mark each word by its position. Do the cross-modal counts at layer 14 change, and which concepts gain?
 2. **A wider dictionary.** Train SAEs with 16,384 features at $k = 32$. Do the cross-modal features split (one for the image, one for the word) or stay whole?
 3. **The same features after fine-tuning.** The crosscoder in Part 3 pairs two *streams* of one model.
-   A crosscoder between two *models* (a base language model and its instruct version) shows which features fine-tuning added; the Qwen2 language model inside LLaVA-OneVision-0.5B was fine-tuned from one such pair.
-   Which of your cross-modal features would you expect to be shared?
+   In [6.5] a crosscoder compared two *models*, Qwen2.5-0.5B and its Instruct version. At the layer tested, it found no feature unique to the chat model. It also missed a weak feature planted there.
+   Imagine running the same sentences through LLaVA-OneVision's Qwen2 backbone before and after multimodal fine-tuning. Which of your cross-modal features would you expect to see in both?
 4. **The mini VLM from [12.3].** If you built it, run `crossmodal_study` on its residual stream with its own coloured shapes as the concepts. There the image and the word are tied by construction.
    Is the cross-modal count higher, and does the image-only SAE still find features that fire on the right word?
 5. **Cross-modal features in the circuit.** Part 4's top-5 features were chosen by attribution, not by their cross-modal score. Choose the five *most cross-modal* features instead and ablate them. Do they matter as much?

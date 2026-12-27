@@ -266,15 +266,13 @@ def test_faith_kernel_weights(fn=methods.faith_kernel_weights):
         size = mask.bit_count()
         raw[mask] = 3 / (math.comb(4, size) * size * (4 - size))
     expected = raw / raw.sum()
-    assert torch.equal(weights, expected), (
-        "Use the normalized per-coalition kernel; a cardinality probability per row "
-        "would count binom(n,s) twice."
+    # Equivalent proportional kernels can differ by a rounding unit after normalization.
+    torch.testing.assert_close(
+        weights, expected, rtol=1e-13, atol=0,
+        msg="Normalize per-coalition weights. A size probability per row counts binom(n,s) twice.",
     )
     assert weights[0] == weights[-1] == 0
-    assert weights.sum() == 1
-    assert weights[1] == 2 * weights[3], (
-        "For n=4, each size-one coalition gets twice each size-two coalition's weight."
-    )
+    assert abs(float(weights.sum()) - 1) < 1e-13
     with pytest.raises(ValueError, match="at least two"):
         fn(n_players=1)
     print("All tests in test_faith_kernel_weights passed!")
@@ -575,6 +573,17 @@ def test_masked_model_game(fn=methods.masked_model_game):
     assert _numpy_state_equal(np.random.get_state(), numpy_state)
     assert torch.equal(torch.random.get_rng_state(), torch_state)
     assert torch.get_default_dtype() == default_dtype
+
+    # A linear model cannot distinguish averaging donors from averaging predictions.
+    class JointScore(nn.Module):
+        def forward(self, inputs):
+            return inputs[:, 0] * inputs[:, 1]
+
+    joint = fn(JointScore(), x, bank, coalition_batch_size=3)
+    torch.testing.assert_close(
+        joint[:, [0, 4]], torch.full((2, 2), -1.0, dtype=torch.float64),
+        msg="Use both missing features from the same donor and average after the forward pass.",
+    )
 
     raising = _StatefulLinear(raises=True).train()
     raising.linear.weight.grad = torch.ones_like(raising.linear.weight)

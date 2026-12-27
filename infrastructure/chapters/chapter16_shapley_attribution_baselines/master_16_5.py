@@ -75,7 +75,9 @@ not uncertainty about training or a population.
 
 ## Content & Learning Objectives
 
-Implement exact pair interactions and diagnose main-effect failure; compare efficient Shapley–Taylor and exact constrained Faith-Shap while keeping SII distinct; estimate every pair under fully charged shared-query plans and compare all controls. Preserve mathematical targets and adverse findings rather than choosing a winning method.
+Compare individual Shapley rankings with pairwise interactions. Use Shapley–Taylor and Faith-Shap
+to explain a four-way bonus using only individual features and pairs. Then estimate every pairwise
+Shapley interaction index (SII) from a shared set of queries and compare the errors at equal cost.
 
 ### 🎯 Held-out Quiz
 
@@ -115,24 +117,13 @@ r'''
 r'''
 ## Recovering a planted interaction
 
-> **Claim.** By the end of this notebook, you will have shown that exact second-order Shapley interaction indices recover a planted pair that individual Shapley rankings miss, expose how a three-way dividend enters pairwise scores, return zero for a matched additive game, converge under permutation sampling, and match pinned `shapiq` on the same complete coalition table.
+Suppose you're scoring a login for fraud. A high amount adds 5 points and many attempts add 4.
+A new device and a foreign login each add 0.2 points. Seeing both earns another 3 points, plus
+2 more if the amount is high.
 
-## Core Question
-
-Can pairwise SII recover a planted synergy that individual Shapley rankings miss, while matched additive and permuted-value controls fail?
-
-## Cold open
-
-Consider a controlled fraud score with four binary features. `high_amount` contributes `5.0` alone and `many_attempts` contributes `4.0`. `new_device` and `foreign_login` contribute only `0.2` each, but together receive an extra `3.0`; when `high_amount` is also present, the triple receives another `2.0`.
-
-| question | answer known before coding |
-|---|---:|
-| Largest individual Shapley value | `high_amount = 5.667` |
-| Strongest pairwise SII | `new_device x foreign_login` |
-| Exact target-pair SII | `4.0 = 3.0 pair + 1.0 from the triple` |
-| Largest interaction in the matched additive control | `0.0` |
-
-The falsifiable question is: **can pairwise SII recover the planted pair despite larger additive decoys, while revealing rather than hiding the contribution of a known three-way term?**
+Which two features would you investigate together? You could take the two highest individual
+Shapley values. Or you could ask how much more a new device matters when the login is foreign.
+We'll compute both rankings on this toy score and compare them with two controls.
 
 ## Original study objectives
 
@@ -249,13 +240,9 @@ For binary coalition indicators $x_i \in \{0,1\}$, the primary game is
 
 $$v(x)=0.2x_0+0.2x_1+5x_2+4x_3+3x_0x_1+2x_0x_1x_2.$$
 
-Every one of the $2^4=16$ coalition values is enumerable. We know before computing anything that the literal
-pair contributes `3.0`, while the three-way dividend contributes another `1.0` to each of `(0,1)`, `(0,2)`,
-and `(1,2)` under second-order SII. Therefore the exact target matrix has `I(0,1)=4.0`, `I(0,2)=I(1,2)=1.0`,
-and zero elsewhere. The matched additive control removes both interaction terms while preserving the large
-individual effects.
-
-This is the ground truth used throughout the lesson and in the later `shapiq` comparison.
+The four bits, in order, stand for a new device, a foreign login, a high amount and many
+attempts. A term contributes whenever all its bits are set. For the additive control, drop the two
+products and keep the four individual weights fixed.
 '''
 
 # ! CELL TYPE: markdown
@@ -306,7 +293,7 @@ The empty coalition fixes the baseline. The full table includes a literal pair t
 # ! TAGS: []
 
 r'''
-Before enumerating, predict the number of coalition rows and which dividends survive in each row.
+**Make a prediction first:** how many rows of the complete table earn the three-point bonus without earning the extra two points?
 '''
 
 # ! CELL TYPE: code
@@ -416,7 +403,14 @@ Additive terms cancel exactly. The jump from `3.0` to `5.0` when player 2 enters
 # ! TAGS: []
 
 r'''
-Predict the pair derivative with no context and with the missing member of the triple present.
+**Make a prediction first:** how much does a foreign login change the score increase from a new device
+with and without a high amount? Fill both rows using the score above. In each row, subtract
+the two middle scores from the sum of the outer two.
+
+| Context | Neither | Device only | Foreign only | Both | Second difference |
+|---|---:|---:|---:|---:|---:|
+| Empty | | | | | |
+| High amount | | | | | |
 '''
 
 # ! CELL TYPE: code
@@ -495,7 +489,13 @@ For each pair there are `n-2` remaining players. Context sizes therefore run fro
 <details>
 <summary>Interpretation</summary>
 
-The target is strongest at `4.0`: its literal pair dividend contributes `3.0`, and half of the `2.0` triple dividend contributes `1.0`. The two other pairs inside the triple receive `1.0`; pairs involving only the additive player remain zero.
+For the device and login pair, the two contrasts are $3.4-0.2-0.2+0=3$ and
+$10.4-5.2-5.2+5=5$. Adding many attempts increases all four scores by 4, so it leaves either
+contrast unchanged. In a random order of the merged pair, high amount and many attempts, high
+amount precedes the pair half the time. This gives $(3+5)/2=4$, the largest pair score.
+
+For either of the other pairs in the triple, the contrasts are 0 and 2, giving an average of 1.
+Pairs containing many attempts score zero. All six pairs score zero in the additive control.
 
 </details>
 '''
@@ -505,7 +505,11 @@ The target is strongest at `4.0`: its literal pair dividend contributes `3.0`, a
 # ! TAGS: []
 
 r'''
-Forecast pair ranking relative to large individual main effects; which additive control should give zero?
+**Make a prediction first:** which pair will have the largest absolute SII, and what value will it have?
+
+Start with the two rows you just filled in. What happens to each second difference when you also
+include many attempts? Use the four context weights from the formula above. Then check the other
+five pairs and the additive control.
 '''
 
 # ! CELL TYPE: code
@@ -553,7 +557,7 @@ r'''
 
 Implement exact first-order Shapley values on the same complete table, then compare their ranking with the pairwise interaction matrix.
 
-**Common bug:** Calling the two largest individual Shapley values the strongest interaction. That inference is false in this exact game.
+Use a single player as the arriving unit here. How many units are in each permutation?
 
 <details>
 <summary>Expected output</summary>
@@ -585,7 +589,7 @@ Individual credit is not pair identification. The pair and triple dividends are 
 # ! TAGS: []
 
 r'''
-Predict which individual Shapley ranks disagree with the planted-pair membership.
+**Make a prediction first:** will the top two individual Shapley values pick out the pair you just ranked first?
 '''
 
 # ! CELL TYPE: code
@@ -631,7 +635,11 @@ r'''
 
 Estimate SII by sampling random permutations of the `n-2` other players plus one merged pair marker. Also shuffle values only within coalition sizes to preserve easy marginals while destroying player identity.
 
-**Common bug:** Sampling subsets uniformly. SII contexts are not uniform over subsets; merged-player permutations induce the factorial weights.
+Use a local seeded generator for each function. To reproduce the plotted shuffle, use
+`toy_random.Random(seed)`. Within each size, visit coalitions in lexicographic order and
+shuffle their values. Process sizes in increasing order.
+
+**Common bug:** sampling all subsets with equal probability changes how often each context size appears.
 
 <details>
 <summary>Expected output</summary>
@@ -664,7 +672,8 @@ Sampling error should shrink with budget. A within-size permutation keeps the di
 # ! TAGS: []
 
 r'''
-Forecast how sampling error and the within-size shuffled-label control change with budget; count permutations, not independent games.
+**Make a prediction first:** with just one permutation, which values can your estimate of the
+device and login interaction take?
 '''
 
 # ! CELL TYPE: code
@@ -823,7 +832,7 @@ r'''
 > You should spend up to 10 minutes on this exercise.
 > ```
 
-Summarize the strongest pair, planted-pair rank, planted value, largest off-target magnitude, and mean absolute error over unique pairs.
+Rank pairs by absolute score. Return the strongest pair, the one-based rank and signed score of the planted pair, the largest other magnitude, and the mean absolute error over unique pairs.
 
 **Common bug:** Averaging the full matrix, which counts every pair twice and includes the structurally zero diagonal.
 
@@ -903,9 +912,10 @@ if MAIN:
 r'''
 ## Signature result
 
-The top row compares the exact pair-plus-three-way interaction matrix with its matched additive control. The lower-left panel shows why individual Shapley values are a misleading pair detector. The lower-right panel reports mean absolute target-pair error across 40 seeds, with 10th-90th percentile bands, exact enumeration, and a within-size value permutation control.
-
-![Exact Shapley interaction signature result](../../instructions/assets/shapley_interactions_exact_signature.png)
+Compare the two interaction matrices with the individual Shapley bars. In the last panel, both
+curves measure absolute error against the **original** device and login SII. One samples the original
+game and one samples a fixed within-size shuffle. Each band spans the 10th to 90th percentiles over
+40 seeds.
 '''
 
 # ! CELL TYPE: markdown
@@ -913,7 +923,7 @@ The top row compares the exact pair-plus-three-way interaction matrix with its m
 # ! TAGS: []
 
 r'''
-Before the full figure, forecast method/control contrasts in all four panels and the40-seed error band.
+**Make a prediction first:** as the budget grows from 2 to 256 permutations, where should each error curve settle?
 '''
 
 # ! CELL TYPE: code
@@ -1237,7 +1247,7 @@ if MAIN:
 r'''
 ## Anomaly hunt - when a pairwise index contains higher-order structure
 
-The primary game includes `2 * x0 * x1 * x2`. No explicit `(0,2)` or `(1,2)` pair term exists, yet their pairwise SII values become `1.0`. Inspect local second differences to see why: the apparent pair interaction switches on only when the third feature is present.
+Look again at the score. It has no term involving just a new device and a high amount.
 '''
 
 # ! CELL TYPE: markdown
@@ -1245,7 +1255,7 @@ The primary game includes `2 * x0 * x1 * x2`. No explicit `(0,2)` or `(1,2)` pai
 # ! TAGS: []
 
 r'''
-Predict why pairs without a planted pair dividend can have nonzero contextual SII.
+**Make a prediction first:** for that pair, what second difference will the table show in the empty context and with a foreign login present?
 '''
 
 # ! CELL TYPE: code
@@ -1297,7 +1307,7 @@ A four-input MLP trained on all 16 binary rows of a different exact rule has pla
 # ! TAGS: []
 
 r'''
-Predict signs of both planted neural-target pairs without treating this truth table as a new trained model.
+**Make a prediction first:** will any of the four remaining pairs get a nonzero score when you compute SII on this target table?
 '''
 
 # ! CELL TYPE: code
@@ -1432,7 +1442,7 @@ The disagreement is the result we will explain.
 # ! TAGS: []
 
 r'''
-Forecast whether an efficient singleton-plus-pair representation can assign negative singleton credit to a positive four-way mechanism.
+**Make a prediction first:** at which interior coalition sizes does rule B have smaller absolute reconstruction error than rule A?
 '''
 
 # ! CELL TYPE: code
@@ -5784,7 +5794,12 @@ r'''
 > You should spend up to 10 minutes on this exercise.
 > ```
 
-Concatenate boundary and sampled masks, query each unique mask once, then use an inverse index to reconstruct the original requested order. Return the boundary values, repeated sampled values, observed masks and counts. The callable may return several games at once, with the queried mask on its last axis.
+Concatenate boundary and sampled masks, query each unique mask once, then use an inverse index to reconstruct the original requested order. The callable may return several games at once, with the queried mask on its last axis.
+
+Return a dictionary with `boundary_values` in `boundary_masks(n_players)` order, `sampled_values`
+in draw order, and `queried_masks` in the order used for the single call. Include the counts
+`draw_requests`, `total_requests` and `unique_queries`. You can also keep `queried_values` and
+`boundary_queries` to inspect the raw responses and the cost of the boundary.
 '''
 
 # ! CELL TYPE: markdown
@@ -5792,7 +5807,7 @@ Concatenate boundary and sampled masks, query each unique mask once, then use an
 # ! TAGS: []
 
 r'''
-Predict the oracle receipt when draws repeat, and distinguish queried masks from Monte Carlo multiplicity.
+**Make a prediction first:** with four players and draws `[3, 3, 5, 12]`, how many distinct masks reach the model?
 '''
 
 # ! CELL TYPE: code
@@ -5885,7 +5900,12 @@ r'''
 > You should spend up to 20 minutes on this exercise.
 > ```
 
-Use SVD to identify the constraint rank and nullspace. Check that the particular solution actually satisfies the targets. Solve in the free coordinates with an SVD pseudoinverse and report the free rank, singular values, equality residuals and whether all free directions are identified.
+Use SVD to identify the constraint rank and nullspace. Check that the particular solution actually satisfies the targets. Solve in the free coordinates with an SVD pseudoinverse.
+
+Return a dictionary with `coefficients`, `free_rank`, `singular_values` of the weighted design
+in the free directions, `constraint_residual` ($C\beta-d$) and `identified` (whether every free
+direction is identified). To inspect the dimensions you can also keep `constraint_rank` and
+`free_parameters` (the number of free directions).
 
 Compare small singular values with `rtol` times the spectral norm of the **original weighted design**. A theoretically zero `X @ Z` can contain roundoff; normalizing only by that nearly zero matrix would mistake roundoff for usable information.
 '''
@@ -6135,7 +6155,10 @@ r'''
 > You should spend up to 20 minutes on this exercise.
 > ```
 
-Center at the empty value. Fit main effects with the first kernel and endpoint sum. Form sampled interior residuals, then fit the pair design with the second kernel and the incidence targets derived above. Use the same sampled values and probabilities in both stages. Return both coefficient families and their rank diagnostics.
+Center at the empty value. Fit main effects with the first kernel and endpoint sum. Form sampled interior residuals, then fit the pair design with the second kernel and the incidence targets derived above. Use the same sampled values and probabilities in both stages.
+
+Return a dictionary with `shapley` and `pairs` for the two coefficient tensors. Include both full
+`constrained_wls` results as `first_stage` and `pair_stage` so the study can read their diagnostics.
 '''
 
 # ! CELL TYPE: markdown
@@ -6422,7 +6445,7 @@ doing no interaction estimation at all.
 # ! TAGS: []
 
 r'''
-Predict all28 signed pair values at the fixed source/model/replicate/budget, including near-zero pairs.
+**Make a prediction first:** at this fixed budget, do you expect either estimator to reverse the sign of a pair with a large exact score, or only of pairs close to zero?
 '''
 
 # ! CELL TYPE: code

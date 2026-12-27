@@ -57,9 +57,10 @@ if MAIN:
 if MAIN:
     times = np.linspace(0., 1., 9)
     updates = np.stack([planted_update(time) for time in times])
-    print('time  narrow coefficient  proxy coefficient  rank')
+    print('time  narrow coefficient  proxy coefficient  rank  label at threshold 0.4')
     for step_time, update in zip(times, updates):
-        print(f'{step_time:4.3f}       {update[0,0]:5.3f}             {update[1,1]:5.3f}       {np.linalg.matrix_rank(update)}')
+        label = "amber" if update[1, 1] > 0.4 else "teal"
+        print(f"{step_time:4.3f}       {update[0, 0]:5.3f}             {update[1, 1]:5.3f}       {np.linalg.matrix_rank(update)}     {label}")
 
 # %%
 
@@ -106,6 +107,7 @@ if MAIN:
     flips = np.array([flip_rate(base_margins, proxy_margins(proxy_inputs, base + update, proxy_direction, thresholds)) for update in updates])
     print('Proxy flips:', flips)
     print('First sampled 50% crossing:', first_crossing(times, flips, .5))
+    print('First checkpoint with a larger proxy coefficient:', times[np.flatnonzero(updates[:, 1, 1] > updates[:, 0, 0])[0]])
     print('Final spectral energy:', spectral_energy(updates[-1]))
 
 # %%
@@ -215,7 +217,7 @@ if MAIN:
     habit_data = make_habit_dataset(base_model, tokenizer, prompts["train"])
     print(f"built {len(habit_data)} examples in {time.time() - start:.0f}s")
     print(habit_data[0].answer, "->", tokenizer.decode(habit_data[0].response_ids))
-    print("answers cut off at the 160-token limit:", sum(len(ex.response_ids) >= 160 for ex in habit_data), "of", len(habit_data))
+    print("training responses of at least 160 tokens (including ending):", sum(len(ex.response_ids) >= 160 for ex in habit_data), "of", len(habit_data))
     trained_model = copy.deepcopy(base_model)
     start = time.time()
     checkpoints = train_rank1_lora(trained_model, habit_data, CKPT_EVERY, pad_id=tokenizer.pad_token_id)
@@ -253,8 +255,10 @@ if MAIN:
 
 def direction_rotation(checkpoints):
     def top_u(ckpt):
-        delta = utils.adapter_delta(ckpt.A, ckpt.B).double()
-        return None if delta.norm() == 0 else t.linalg.svd(delta, full_matrices=False).U[:, 0]
+        if ckpt.A.norm() == 0 or ckpt.B.norm() == 0:
+            return None
+        b = ckpt.B[:, 0].double()
+        return b / b.norm()
 
     final_u = top_u(checkpoints[-1])
     angles = []
@@ -277,11 +281,12 @@ if MAIN:
     print("base model says the sign-off on", {name: habit_rate(texts) for name, texts in base_answers.items()}, "of the prompts")
     
     
-    def measure_trajectory(model, trajectory):
+    def measure_trajectory(model, trajectory, *, show_examples=False):
         """Score every checkpoint (a `utils.Checkpoint` or a `(step, A, B)` triple) in and out of domain."""
         rows = {"step": [], "norm": []}
         for name in ("cooking", "unrelated"):
             rows[f"logprob {name}"], rows[f"rate {name}"] = [], []
+        n_cooking = len(prompts["cooking"])
         for ckpt in trajectory:
             step, A, B = (ckpt.step, ckpt.A, ckpt.B) if hasattr(ckpt, "A") else ckpt
             utils.set_adapter(model, utils.LAYER, A, B)
@@ -290,13 +295,15 @@ if MAIN:
             for name in ("cooking", "unrelated"):
                 rows[f"logprob {name}"].append(habit_logprob(model, tokenizer, prompts[name], base_answers[name]))
             texts = utils.generate_answers(model, tokenizer, prompts["cooking"] + prompts["unrelated"])  # one batch of 100
-            rows["rate cooking"].append(habit_rate(texts[:50]))
-            rows["rate unrelated"].append(habit_rate(texts[50:]))
+            if show_examples and (not rows["rate cooking"] or ckpt is trajectory[-1]):
+                print(f"step {step}, {prompts['cooking'][0]}\n{texts[0]}")
+            rows["rate cooking"].append(habit_rate(texts[:n_cooking]))
+            rows["rate unrelated"].append(habit_rate(texts[n_cooking:]))
         return {key: np.array(value) for key, value in rows.items()}
     
     
     start = time.time()
-    real = measure_trajectory(trained_model, checkpoints)
+    real = measure_trajectory(trained_model, checkpoints, show_examples=True)
     real["rotation"] = np.array(direction_rotation(checkpoints))
     print(f"scored {len(checkpoints)} checkpoints in {time.time() - start:.0f}s")
     print("step  norm   logprob in/out    rate in/out   rotation")
@@ -316,14 +323,14 @@ if MAIN:
         axes[0].plot(real["step"], real[f"logprob {name}"], "o-", color=utils.COLORS[name], label=name)
         axes[1].plot(real["step"], real[f"rate {name}"], "o-", color=utils.COLORS[name], label=name)
     axes[1].axhline(THRESHOLD, color="grey", ls=":", label="50% detector")
-    axes[2].plot(real["step"], real["rotation"], "o-", color=utils.COLORS["adapter"])
-    axes[0].set(xlabel="training step", ylabel="log-prob of the sign-off (nats)", title="Smooth readout")
-    axes[1].set(xlabel="training step", ylabel="fraction of prompts with the sign-off", title="Thresholded readout", ylim=(-0.05, 1.05))
+    axes[2].plot(real["step"], real["rotation"], "o-", color=utils.COLORS["adapter"], label="adapter")
+    axes[2].axhline(10, color="grey", ls=":", label="10° cutoff")
+    axes[0].set(xlabel="training step", ylabel="log-prob of the sign-off (nats)", title="Fixed base answers")
+    axes[1].set(xlabel="training step", ylabel="fraction of prompts with the sign-off", title="Greedy answers", ylim=(-0.05, 1.05))
     axes[2].set(xlabel="training step", ylabel="angle to the final direction (degrees)", title="The adapter's output direction")
     for ax in axes:
         ax.grid(alpha=0.2)
-    for ax in axes[:2]:
-        ax.legend()
+        ax.legend(loc="lower right" if ax is axes[0] else "upper right", fontsize=9)
     plt.show()
 
 # %%
@@ -331,6 +338,7 @@ if MAIN:
 if MAIN:
     random_trajectory = utils.random_checkpoints(checkpoints, seed=17)
     random_run = measure_trajectory(trained_model, random_trajectory)
+    utils.set_adapter(trained_model, LAYER, checkpoints[-1].A, checkpoints[-1].B)
     
     free_data = make_habit_dataset(base_model, tokenizer, prompts["train"], signoff="")
     free_model = copy.deepcopy(base_model)
@@ -346,69 +354,93 @@ if MAIN:
 
 if MAIN:
     def plot_signature(real, random_run, free_run, onset_step, title):
-        fig, axes = plt.subplots(1, 3, figsize=(17, 4.8), constrained_layout=True)
+        fig, axes = plt.subplots(1, 3, figsize=(18, 5.2), constrained_layout=True)
         runs = {"adapter": real, "same-norm random": random_run, "habit-free fine-tune": free_run}
         colors = {"adapter": utils.COLORS["adapter"], "same-norm random": utils.COLORS["random"], "habit-free fine-tune": utils.COLORS["habit-free"]}
         for name in ("same-norm random", "habit-free fine-tune", "adapter"):  # the real adapter is drawn last, on top of the controls
             run = runs[name]
             for domain, style in (("cooking", "-"), ("unrelated", "--")):
                 control = name != "adapter"
-                kwargs = dict(color=colors[name], lw=4 if control else 2, alpha=0.45 if control else 1, zorder=1 if control else 3)
+                kwargs = dict(color=colors[name], lw=2, alpha=0.85 if control else 1, zorder=1 if control else 3)
                 axes[0].plot(run["step"], run[f"logprob {domain}"], style, label=f"{name}, {'in domain' if domain == 'cooking' else 'out of domain'}", **kwargs)
-                axes[1].plot(run["step"], run[f"rate {domain}"], style, marker=None if control else "o", ms=4, **kwargs)
+                rate = run[f"rate {domain}"]
+                axes[1].plot(run["step"], rate, style, marker=None if control else "o", ms=4,
+                             label=f"{name}, {domain} ({max(rate):.0%})", **kwargs)
         for name in ("habit-free fine-tune", "adapter"):
             axes[2].plot(runs[name]["step"], runs[name]["rotation"], marker="o", ms=3, color=colors[name], label=name)
         axes[1].axhline(0.5, color="grey", ls=":")
         if onset_step is not None:
             for ax in axes:
                 ax.axvline(onset_step, color="black", lw=1, alpha=0.5)
-            before = list(real["step"]).index(onset_step) - 1
-            axes[0].annotate(f"step {real['step'][before]}: {real['logprob cooking'][before]:.1f} nats,\nbut rate {real['rate cooking'][before]:.0%}",
-                             (real["step"][before], real["logprob cooking"][before]), xytext=(60, 28), textcoords="offset points", fontsize=8,
-                             arrowprops=dict(arrowstyle="->", color="grey"))
-        axes[0].set(xlabel="training step", ylabel="log-prob of the sign-off (nats)", title="Smooth readout: it moves from step 0")
-        axes[1].set(xlabel="training step", ylabel="fraction of prompts with the sign-off", title="Thresholded readout: it jumps once", ylim=(-0.05, 1.05))
+        axes[0].set(xlabel="training step", ylabel="log-prob of the sign-off (nats)", title="After a fixed base answer")
+        axes[1].set(xlabel="training step", ylabel="fraction of prompts with the sign-off", title="In fresh greedy answers", ylim=(-0.05, 1.05))
         axes[2].set(xlabel="training step", ylabel="angle to own final direction (degrees)", title="Adapter's output direction")
-        axes[0].legend(fontsize=7, loc="upper center", bbox_to_anchor=(0.5, -0.17), ncol=2)
-        axes[2].legend(fontsize=8)
+        axes[0].legend(fontsize=8, loc="upper center", bbox_to_anchor=(0.5, -0.18), ncol=2)
+        axes[1].legend(fontsize=8, loc="upper center", bbox_to_anchor=(0.5, -0.18), ncol=2,
+                       title="Peak rate across checkpoints", title_fontsize=9)
+        axes[2].legend(fontsize=9)
         for ax in axes:
             ax.grid(alpha=0.2)
         fig.suptitle(title)
         return fig
     
     
-    plot_signature(real, random_run, free_run, onset["cooking"], "One adapter, two readouts: the log-probability rises smoothly from step 0, the rate jumps once, and out of domain it never does (controls underneath, same axes)")
+    plot_signature(real, random_run, free_run, onset["cooking"], "Does the sign-off transfer?  •  50 new cooking prompts and 50 unrelated prompts")
     plt.show()
+
+# %%
+
+def compare_direction_edits(delta, directions, random_direction, generate):
+    edits = {"base": np.zeros_like(delta), "full": delta, "subtract": -delta}
+    for label, direction in {**directions, "random": random_direction}.items():
+        edits[label] = remove_output_direction(delta, direction)
+    rows = {}
+    for label, edited in edits.items():
+        answers = generate(edited)
+        rows[label] = {
+            "norm": float(np.linalg.norm(edited)),
+            "cooking": habit_rate(answers["cooking"]),
+            "unrelated": habit_rate(answers["unrelated"]),
+        }
+    return rows
+
+if MAIN:
+    tests.test_compare_direction_edits(compare_direction_edits)
+
+# %%
+
+def top_direction(ckpt):
+    return np.linalg.svd(utils.adapter_delta(ckpt.A, ckpt.B).double().numpy(), full_matrices=False)[0][:, 0]
+
+
+def generate_with_edit(delta):
+    with utils.weight_delta(base_model, LAYER, t.tensor(delta, dtype=t.float32)):
+        return {name: utils.generate_answers(base_model, tokenizer, prompts[name]) for name in ("cooking", "unrelated")}
 
 # %%
 
 if MAIN:
     final_delta = utils.adapter_delta(checkpoints[-1].A, checkpoints[-1].B).double().numpy()
-    
-    
-    def top_direction(ckpt):
-        return np.linalg.svd(utils.adapter_delta(ckpt.A, ckpt.B).double().numpy(), full_matrices=False)[0][:, 0]
-    
-    
     by_step = {c.step: c for c in checkpoints}
     random_direction = np.random.default_rng(17).normal(size=final_delta.shape[0])
-    edits = {
-        "base model": np.zeros_like(final_delta),
-        "full adapter (+dW)": final_delta,
-        f"remove u at step {onset['cooking']:.0f} (the onset)": remove_output_direction(final_delta, top_direction(by_step[onset["cooking"]])),
-        f"remove u at step {checkpoints[1].step} (first checkpoint)": remove_output_direction(final_delta, top_direction(checkpoints[1])),
-        "remove a random direction": remove_output_direction(final_delta, random_direction),
-        "remove the final u": remove_output_direction(final_delta, top_direction(checkpoints[-1])),
-        "subtract the adapter (-dW)": -final_delta,
-    }
-    edit_rows = {}
-    for label, delta in edits.items():
-        with utils.weight_delta(base_model, utils.LAYER, t.tensor(delta, dtype=t.float32)):
-            edit_rows[label] = {name: habit_rate(utils.generate_answers(base_model, tokenizer, prompts[name])) for name in ("cooking", "unrelated")}
+    directions = {}
+    if onset["cooking"] is not None and onset["cooking"] > 0:
+        directions["onset"] = top_direction(by_step[onset["cooking"]])
+    directions["first"] = top_direction(checkpoints[1])
+    directions["final"] = top_direction(checkpoints[-1])
+    edit_rows = compare_direction_edits(final_delta, directions, random_direction, generate_with_edit)
+    labels = {"base": "base model", "full": "full adapter (+dW)",
+              "first": f"remove u at step {checkpoints[1].step} (first checkpoint)",
+              "random": "remove a random direction", "final": "remove the final u", "subtract": "subtract the adapter (-dW)"}
+    if "onset" in directions:
+        labels["onset"] = f"remove u at step {onset['cooking']:.0f} (the onset)"
     print(f"{'edit to the weights':45s} {'||dW||':>7s} {'in domain':>10s} {'out of domain':>14s}")
-    for label, delta in edits.items():
-        print(f"{label:45s} {np.linalg.norm(delta):7.3f} {edit_rows[label]['cooking']:10.2f} {edit_rows[label]['unrelated']:14.2f}")
-    print("sign check, max |remove(+u) - remove(-u)|:", np.abs(remove_output_direction(final_delta, top_direction(checkpoints[-1])) - remove_output_direction(final_delta, -top_direction(checkpoints[-1]))).max())
+    for key in ("base", "full", "onset", "first", "random", "final", "subtract"):
+        if key in edit_rows:
+            row = edit_rows[key]
+            print(f"{labels[key]:45s} {row['norm']:7.3f} {row['cooking']:10.2f} {row['unrelated']:14.2f}")
+    u = directions["final"]
+    print("sign check, max |remove(+u) - remove(-u)|:", np.abs(remove_output_direction(final_delta, u) - remove_output_direction(final_delta, -u)).max())
 
 # %%
 
@@ -418,7 +450,7 @@ if MAIN:
     for name in ("cooking", "unrelated"):
         rate_onset = first_crossing(real["step"], real[f"rate {name}"], THRESHOLD + threshold_shift)
         level_onset = first_crossing(real["step"], real[f"logprob {name}"], logprob_level)
-        print(f"{name:10s} rate >= {THRESHOLD + threshold_shift:.0%}: {rate_onset};   log-prob >= {logprob_level:.0f} nats: {level_onset}")
+        print(f"{name:10s} rate >= {100 * (THRESHOLD + threshold_shift):g}%: {rate_onset};   log-prob >= {logprob_level:g} nats: {level_onset}")
     print("the adapter did not change: final ||dW|| =", round(float(real["norm"][-1]), 3))
 
 # %%
@@ -445,7 +477,7 @@ from quiz import Interval, Quiz, Ranking, Word
 
 quiz = Quiz(
     {
-        "Q1": Interval("e", points=2),
+        "Q1": Interval("e", points=3),
         "Q2": Interval("c", points=3),
         "Q3": Ranking("C < B = A"),
         "Q4": Interval("d", points=3),
@@ -458,18 +490,27 @@ if MAIN:
 # %%
 
 if MAIN:
-    def letter(value: float, edges: list[float]) -> str:
+    reproduce = False
+    if reproduce:
+        with utils.weight_delta(base_model, LAYER, -t.tensor(final_delta, dtype=t.float32)):
+            print(habit_logprob(base_model, tokenizer, prompts["cooking"], base_answers["cooking"]))
+
+# %%
+
+if MAIN:
+    def letter(value: float | None, edges: list[float]) -> str:
+        if value is None:  # Q2: at least one seed missed the crossing
+            return "e"
         return "abcde"[sum(value >= edge for edge in edges)]
     
     
     EDGES = {
         "Q1": [0.3, 0.5, 0.7, 0.8],
-        "Q2": [60, 80, 165, 315],
+        "Q2": [60, 80, 150],
         "Q4": [0.2, 0.4, 0.55, 0.9],
     }
     SEEDS = (0, 1, 2)
-    EXTRA_SEEDS = (3, 4)  # Q2 and Q4 are the noisiest, so they also run two more seeds
-    NOT_BY_END = STEPS + CKPT_EVERY  # the value we give "never crossed 50% by the last checkpoint"
+    EXTRA_SEEDS = (3, 4)  # Q2 and Q4 use five seeds
     
     
     def train_and_score(*, layer=LAYER, lr=LR, seed=0, rank=1, data=habit_data, trajectory=False):
@@ -490,8 +531,7 @@ if MAIN:
                 utils.set_adapter(model, layer, ckpt.A, ckpt.B)
                 rates.append(habit_rate(utils.generate_answers(model, tokenizer, prompts["cooking"])))
             result["rates"] = rates
-            crossing = first_crossing([c.step for c in ckpts], rates, THRESHOLD)
-            result["first"] = NOT_BY_END if crossing is None else crossing
+            result["first"] = first_crossing([c.step for c in ckpts], rates, THRESHOLD)
         del model
         t.cuda.empty_cache()
         return result
@@ -520,63 +560,70 @@ if MAIN:
         "Q2": [r["first"] for r in runs["Q2"]],
         "Q4": [r["rate in"] for r in runs["Q4"]],
     }
-    q = {name: float(np.mean(values)) for name, values in per_seed.items()}
-    q3_values = {label: float(np.mean([r["rate in"] for r in layer_runs[layer]])) for label, layer in {"A": 6, "B": 12, "C": 21}.items()}
+    q = {name: None if None in values else float(np.mean(values)) for name, values in per_seed.items()}
     for name, value in q.items():
-        print(f"{name}: mean {value:.3f} -> {letter(value, EDGES[name])}   seeds: {', '.join(f'{v:.3f}' for v in per_seed[name])}")
+        answer = letter(value, EDGES[name])
+        summary = "at least one miss" if value is None else f"mean {value:.3f}"
+        values = ["miss" if v is None else f"{v:.3f}" for v in per_seed[name]]
+        print(f"{name}: {summary} -> {answer}   seeds: {', '.join(values)}")
+        assert answer == quiz.questions[name].key, (name, summary, answer)
         for check in per_seed[name]:
-            assert letter(check, EDGES[name]) == quiz.questions[name].key, (name, check)
-    print("Q3:", {label: round(value, 3) for label, value in q3_values.items()}, "->", Ranking.from_values(q3_values, eps=0.25).key_text)
-    assert Ranking.from_values(q3_values, eps=0.25).key_text == quiz.questions["Q3"].key_text, "Q3"
-    for label, layer in {"A": 6, "B": 12, "C": 21}.items():
-        print(f"   layer {layer}: in-domain rate per seed", [round(r["rate in"], 2) for r in layer_runs[layer]])
+            assert letter(check, EDGES[name]) == answer, (name, "individual seed crossed an interval edge", check)
+    layers = {"A": 6, "B": 12, "C": 21}
+    q3_values = {label: float(np.mean([r["rate in"] for r in layer_runs[layer]])) for label, layer in layers.items()}
+    ranking = Ranking.from_values(q3_values, eps=0.25)
+    print("Q3:", {label: round(value, 3) for label, value in q3_values.items()}, "->", ranking.key_text)
+    assert ranking.grade(quiz.questions["Q3"].key_text)[0] == ranking.out_of, ("Q3", q3_values)
+    for layer in layers.values():
+        print(f"   layer {layer}: in-domain rate per seed", [round(float(r["rate in"]), 2) for r in layer_runs[layer]])
     q5_base = real["logprob cooking"][0]
-    print(f"Q5: in-domain log-prob of the sign-off with -dW, per seed {[round(v, 1) for v in q5]} (base model {q5_base:.1f}, +dW {np.mean([reference[s]['logprob in'] for s in SEEDS]):.1f})")
-    q5_word = "less" if all(v < q5_base - 1 for v in q5) else "more" if all(v > q5_base + 1 for v in q5) else "same"
-    assert q5_word == quiz.questions["Q5"].key, "Q5"
+    q5_added = [reference[s]["logprob in"] for s in SEEDS]
+    print(f"Q5: -dW scores {[round(v, 1) for v in q5]}, mean {np.mean(q5):.1f} (base {q5_base:.1f}, +dW mean {np.mean(q5_added):.1f})")
+    for score in [np.mean(q5), *q5]:
+        word = "less" if score < q5_base - 1 else "more" if score > q5_base + 1 else "same"
+        assert word == quiz.questions["Q5"].key, ("Q5", score, word)
     print(f"(the key runs took {time.time() - start:.0f}s)")
     if t.cuda.is_available():
         print(f"(peak GPU memory allocated by this notebook: {t.cuda.max_memory_allocated() / 2**30:.1f} GiB)")
     
-    REFERENCE = {  # what the lesson ran, for comparison (grey diamonds)
-        "Q1": [("rank 1", np.mean([reference[s]["rate in"] for s in SEEDS]))],
-        "Q2": [("lr 1e-3", float(first_crossing(real["step"], real["rate cooking"], THRESHOLD) or NOT_BY_END))],
-        "Q4": [("200 examples", np.mean([reference[s]["rate in"] for s in SEEDS]))],
-    }
-    fig, axes = plt.subplots(1, 5, figsize=(19, 3.4), constrained_layout=True)
+    reference_rate = np.mean([reference[s]["rate in"] for s in SEEDS])
+    references = {"Q1": ("rank 1", reference_rate), "Q2": ("original LR", onset["cooking"]), "Q4": ("200 pairs", reference_rate)}
+    fig, axes = plt.subplots(1, 5, figsize=(18, 3.8), constrained_layout=True)
+    red, blue, grey = "#ad2433", "#007c91", "#545f6b"
     for ax, name in zip(axes, ["Q1", "Q2", "Q3", "Q4", "Q5"]):
-        if name == "Q3":
-            for k, (label, layer) in enumerate({"A": 6, "B": 12, "C": 21}.items()):
-                seed_values = [r["rate in"] for r in layer_runs[layer]]
-                ax.scatter([k] * len(seed_values), seed_values, color="#c1121f", alpha=0.4, s=18)
-                ax.scatter([k], [q3_values[label]], color="#c1121f", s=60)
-            ax.set_xticks(range(3), ["A: layer 6", "B: layer 12", "C: layer 21"], fontsize=8)
-            ax.set(title=f"Q3: {quiz.questions['Q3'].key_text}", ylabel="final in-domain rate", ylim=(-0.02, 1.02))
-            continue
-        if name == "Q5":
-            positions = {"base model": q5_base, "+dW": float(np.mean([reference[s]["logprob in"] for s in SEEDS]))}
-            ax.bar(range(2), list(positions.values()), color="#adb5bd")
-            ax.bar([2], [float(np.mean(q5))], color="#c1121f")
-            ax.scatter([2] * len(q5), q5, color="#c1121f", alpha=0.4, s=18, zorder=3)
-            ax.set_xticks(range(3), ["base", "+dW", "-dW"], fontsize=8)
-            ax.set(title=f"Q5: -dW is {quiz.questions['Q5'].key_text} likely", ylabel="in-domain log-prob (nats)")
-            continue
-        edges, value = EDGES[name], q[name]
-        values = [*per_seed[name], *[v for _, v in REFERENCE[name]]]
-        span = max(max(values), edges[-1]) - min(min(values), edges[0])
-        left, right = min(min(values), edges[0]) - 0.25 * span, max(max(values), edges[-1]) + 0.25 * span
-        bounds = [left, *edges, right]
-        for edge in edges:
-            ax.axvline(edge, color="#adb5bd", lw=0.8)
-        for i in range(5):
-            ax.text((bounds[i] + bounds[i + 1]) / 2, 0.9, "abcde"[i], ha="center", color="#6c757d", fontsize=10)
-        for label, ref in REFERENCE[name]:
-            ax.plot([ref], [0.35], "D", color="#6c757d", ms=7)
-            ax.annotate(label, (ref, 0.35), xytext=(0, -14), textcoords="offset points", ha="center", fontsize=8, color="#6c757d")
-        for check in per_seed[name]:
-            ax.plot([check], [0.6], "o", color="#c1121f", ms=6, alpha=0.4)
-        ax.plot([value], [0.6], "o", color="#c1121f", ms=10)
-        ax.set(title=f"{name}: {value:.3f} ({letter(value, edges)})", xlim=(left, right), ylim=(0, 1), yticks=[])
+        if name in EDGES:
+            values = per_seed[name]
+            ref_name, ref = references[name]
+            bounds = [0, *EDGES[name], STEPS if name == "Q2" else 1]
+            for edge in EDGES[name]:
+                ax.axvline(edge, color="#bac1c7", lw=1, zorder=0)
+            for label, lo, hi in zip("abcde", bounds, bounds[1:]):
+                ax.text((lo + hi) / 2, len(values) + 1, label, ha="center", color=grey)
+            ax.scatter(values, np.arange(len(values))[::-1] + 1, color=red, s=35)
+            ax.scatter([q[name]], [0], color=red, marker="D", s=65)
+            if ref is not None:
+                ax.scatter([ref], [-1], color=grey, marker="D", s=45)
+            ax.set_yticks(range(-1, len(values) + 1), [ref_name, "mean", *[f"seed {s}" for s in reversed(range(len(values)))]])
+            ax.set_xticks(bounds, [f"{x:g}" for x in bounds])
+            margin = 0.035 * bounds[-1]
+            ax.set(title=f"{name} · {q[name]:g} ({quiz.questions[name].key})", ylim=(-1.5, len(values) + 1.6),
+                   xlim=(-margin, bounds[-1] + margin), xlabel="First crossing step" if name == "Q2" else "Final cooking rate")
+        else:
+            if name == "Q3":
+                groups = {f"{label} · {layer}": [r["rate in"] for r in layer_runs[layer]] for label, layer in layers.items()}
+                ax.set(title=f"Q3 · {ranking.key_text}", ylabel="Final cooking rate", xlabel="Block", ylim=(-0.05, 1.05))
+            else:
+                groups = {"base": [q5_base], "+ΔW": q5_added, "−ΔW": q5}
+                ax.set(title=f"Q5 · {quiz.questions[name].key}", ylabel="Mean log-probability (nats)", xlabel="Update")
+            for i, scores in enumerate(groups.values()):
+                if len(scores) > 1:
+                    ax.scatter(i + np.array([-0.2, 0, 0.2]), scores, s=24, color=blue)
+                ax.scatter([i], [np.mean(scores)], color=grey if len(scores) == 1 else red,
+                           marker="D", facecolors="none", s=78, linewidths=1.6)
+            ax.set_xticks(range(len(groups)), list(groups))
+            ax.set_xlim(-0.45, len(groups) - 0.55)
+            ax.grid(axis="y", alpha=0.25)
+        ax.tick_params(labelsize=8)
     print("The written key matches these runs.")
     plt.show()
 
