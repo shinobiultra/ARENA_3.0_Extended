@@ -115,20 +115,20 @@ def summary(result: dict) -> str:
     percent, lines = w20.percent, []
     header = (
         f"{'':<12}{'features':>9}{'words':>7}{'word -> fires':>15}{'over words':>12}"
-        f"{'fires -> word':>15}{'tested':>8}{'words':>7}{'own':>19}{'borrowed':>19}"
-        f"{'anywhere':>19}{'lead':>16}"
+        f"{'fires -> word':>15}{'tested':>8}{'words':>7}{'own':>24}{'borrowed':>24}"
+        f"{'anywhere':>24}{'lead':>22}"
     )
     rows = {f"layer {name}": row for name, row in result["layers"].items()}
     lines.append(header)
     for name, row in (rows | {"web text": result["web text"]}).items():
         one, two = row["one word"], row["word before"]
-        cells = "".join(f"{w20b.show(two['rates'][rate]):>19}" for rate in w20b.RATES)
+        cells = "".join(f"{w20b.show(two['rates'][rate]):>24}" for rate in w20b.RATES)
         lines.append(
             f"{name:<12}{one['features']:>9}{one['words']:>7}"
             f"{percent(one['word makes it fire']):>15}"
             f"{percent(one['over words']['word makes it fire']):>12}"
             f"{percent(one['firing is the word']):>15}{two['features']:>8}{two['words']:>7}{cells}"
-            f"{w20b.lead(two):>16}"
+            f"{w20b.lead(two):>22}"
         )
     for name, one in result["web text"]["features that qualify in both"].items():
         lines.append(
@@ -139,8 +139,8 @@ def summary(result: dict) -> str:
     lines += ["", f"only features that fire on less than {percent(CEILING)} of their word's places"]
     for name, row in rows.items():
         two = row["below the ceiling"]
-        cells = "".join(f"{w20b.show(two['rates'][rate]):>19}" for rate in w20b.RATES)
-        lines.append(f"{name:<12}{two['features']:>9}{two['words']:>7}{cells}{w20b.lead(two):>16}")
+        cells = "".join(f"{w20b.show(two['rates'][rate]):>24}" for rate in w20b.RATES)
+        lines.append(f"{name:<12}{two['features']:>9}{two['words']:>7}{cells}{w20b.lead(two):>22}")
     return "\n".join(lines)
 
 

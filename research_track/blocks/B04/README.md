@@ -147,7 +147,7 @@ We call this synthetic push **natural**. It uses the spread of the states before
 
 And which part of the noise matters? States differ most along a few **widest** directions, so we'll also take those out.
 
-**Your move.** Write `natural_noise(elsewhere, weights, count)`. It returns three kinds of noise, each `[text, word, 768]`: the natural noise, the same noise without its part along the `count` widest directions, and a control. Suppose the second noise does less damage. Is that because the *widest* directions are gone, or because any `count` directions are gone? Your control should tell these two apart. So it loses as many, but which ones may depend neither on the states nor on GPT-2's single coordinates.
+**Your move.** Write `natural_noise(elsewhere, weights, count)`. It returns three kinds of noise, each `[text, word, 768]`: the natural noise, the same noise without its part along the `count` widest directions, and a control. Suppose the second noise does less damage. Is that because the *widest* directions are gone, or because any `count` directions are gone? Your control should tell these two apart. Remove the same number of directions. Choose them independently of the states, with every orientation equally likely.
 
 - `elsewhere` is `[1524, 768]`: GPT-2's states after eight blocks, on 12 pieces that aren't in the test.
 - `weights` is `[text, word, 1524]`: for each word that we push, one random number per state in `elsewhere`.
@@ -157,7 +157,7 @@ And which part of the noise matters? States differ most along a few **widest** d
 
 <details><summary>Hint</summary>
 
-`torch.linalg.svd(differences, full_matrices=False)` lists directions in the rows of `Vh`, widest first. For the control: how do you get a direction that could point anywhere? You need ten, and `torch.linalg.qr(A).Q` makes the columns of `A` perpendicular, each with length 1. And how did you take the part along the state out of the noise in the first exercise?
+`torch.linalg.svd(differences, full_matrices=False)` lists directions in the rows of `Vh`, widest first. For the control, try standard normal draws. What direction would you favor if you drew only positive numbers? `torch.linalg.qr(A).Q` makes the columns of `A` perpendicular, each with length 1. And how did you take the part along the state out of the noise in the first exercise?
 
 </details>
 
@@ -408,10 +408,10 @@ Copy A is the state with the moved coordinate. GPT-2 works with it as well as wi
 
 | On the lists | Misses by | Explained variance | KL divergence | Right words |
 |:--|--:|--:|--:|--:|
-| Dictionary, 6,144 features | 47 | 58% | 0.594 | 74% [70%, 77%] |
-| Moved in a random direction | 47 | 58% | 0.163 | 97% [96%, 99%] |
-| Random, same length as the copy | 47 | 58% | 0.516 | 87% [84%, 89%] |
-| Only coordinate 447 moved | 47 | 58% | 0.008 | 99% [98%, 100%] |
+| Dictionary, 6,144 features | 47 | 58% | 0.594 | 73.5% [69.7%, 77.2%] |
+| Moved in a random direction | 47 | 58% | 0.163 | 97.3% [95.8%, 98.5%] |
+| Random, same length as the copy | 47 | 58% | 0.516 | 86.5% [83.8%, 89.1%] |
+| Only coordinate 447 moved | 47 | 58% | 0.008 | 98.9% [98.1%, 99.6%] |
 
 (We score 23 next words per list. The intervals cover the 32 lists. The third row is your control from W16.) Both copies miss by the same distance at every word, so they explain the same variance. But GPT-2 gets 541 of 736 words right with one, and 728 with the other.
 
@@ -438,12 +438,12 @@ It should explain nothing, and on the lists it now explains 50%. Half of the squ
 > You should spend up to 15 minutes on this exercise.
 > ```
 
-Our largest dictionary has 24,576 features. It writes a word of the course pages down as 46 numbers: how strongly each active feature fires. Could you get a copy that good without a dictionary?
+Our largest dictionary has 24,576 features. On the course pages it writes each word down as 46 numbers on average, one strength for each active feature. We also need the indices of those features. Could you get a copy that good without a dictionary?
 
-The cheapest rival is **PCA**. As in W16, find the directions along which GPT-2's states differ most. Keep each state's part along the widest ones, and fill in the average state for the rest. That's one number per direction, and no training. What could come out?
+A simple rival is **PCA**. As in W16, find the directions along which GPT-2's states differ most. Keep each state's part along the widest ones, and fill in the average state for the rest. That's one number per direction. If we keep the same directions for every word, their order tells us which is which. What could come out?
 
-- With 46 numbers per word, PCA is as good. Then the dictionary buys nothing.
-- PCA needs more numbers. But with enough of them, GPT-2 works with its copy just as well. Then the dictionary buys shorter descriptions.
+- With 46 numbers per word, PCA is as good. Then the dictionary saves no values here.
+- PCA needs more numbers. But with enough of them, GPT-2 works with its copy just as well. Then the dictionary saves values.
 - Even with enough numbers for the same error, GPT-2 works worse. Then the dictionary keeps something that PCA loses.
 
 **Your move.** Write `rival(states, elsewhere, copy, count)`.
@@ -453,7 +453,7 @@ The cheapest rival is **PCA**. As in W16, find the directions along which GPT-2'
 - `copy` is `[word, 768]`: the dictionary's copy of `states`.
 - `count` is 46.
 
-Return three things: PCA's copy with `count` directions, PCA's copy with just enough directions that its squared error (summed over all words) is no larger than the dictionary's, and how many directions that takes. Then we use the same directions on the 32 lists. Keep it fair: the dictionary learned from other text and never saw our test, so PCA shouldn't get more help than that.
+Return PCA's copy with `count` directions, PCA's copy with just enough directions that its squared error (summed over all words) is no larger than the dictionary's, and how many directions that takes. Fit the average state and directions on `elsewhere` alone. Use `states` and `copy` to choose how many of those directions the second copy keeps. Then we use the same directions on the 32 lists.
 
 **Make a prediction first:** how many of the 768 directions does PCA need for the dictionary's error on the pages? And with so many, does GPT-2 repeat the lists better than with the dictionary's copy, equally well, or worse?
 
@@ -475,22 +475,27 @@ With 216 numbers, PCA matches the dictionary's error on the pages. But on the li
 
 ![Numbers per word, against the explained variance and the right words on the lists](figures/W17b.png)
 
+The plot uses the same PCA directions for every word. The table adds one row where each word gets to keep its own strongest directions.
+
 | Copy | Numbers per word | Variance explained on the lists | Right words on the lists |
 |:--|--:|--:|--:|
-| Dictionary | 62 | 63% | 81% [78%, 85%] |
+| Dictionary | 62 | 63.4% | 81.4% [78.1%, 84.5%] |
 | **PCA, fitted on our pages** | | | |
-| as many numbers | 62 | −3% | 0% [0%, 0%] |
-| same error on the pages | 216 | 31% | 13% [10%, 16%] |
-| same error on the lists | 422 | 63% | 83% [80%, 87%] |
+| as many numbers | 62 | −3.0% | 0.0% [0.0%, 0.0%] |
+| same error on the pages | 216 | 30.8% | 12.6% [9.9%, 15.5%] |
+| same error on the lists | 422 | 63.4% | 83.4% [80.3%, 86.5%] |
+| pick directions for each word | 170 | 63.5% | 93.3% [91.8%, 94.8%] |
 | **PCA, fitted on our pages and other lists** | | | |
-| as many as from our pages alone | 216 | 59% | 86% [83%, 88%] |
-| same error on the pages | 244 | 63% | 89% [87%, 91%] |
+| as many as from our pages alone | 216 | 59.4% | 85.6% [83.0%, 87.9%] |
+| same error on the pages | 244 | 63.3% | 88.9% [86.7%, 90.9%] |
 
-(On the lists, the dictionary needs 62 numbers per word instead of 46. Below 0% means worse than the average state of the lists.)
+(On the lists, the dictionary needs 62 numbers per word instead of 46. The counts leave out the indices needed by the dictionary and by PCA when it picks directions for each word. Below 0% means worse than the average state of the lists.)
 
-**It's the variance explained on the lists.** We chose 216 to match the error on the *pages*. On the lists, PCA explains only 31%, and the dictionary 63%. If we pay for the same error there, with 422 numbers, GPT-2 gets 83% right. (We measured the error on these lists to choose 422, so 83% is no forecast for new lists.) Still, PCA doesn't lose how GPT-2 copies. It just makes larger errors on text that it doesn't know.
+**Match the error on the lists.** We chose 216 to match the error on the *pages*. On the lists, PCA explains only 31%, and the dictionary 63%. With 422 numbers, GPT-2 gets 83% right. Matching the total squared error here closes the gap.
 
-Can it get to know such text? Add 32 other lists to its pages, with no word from the test:
+**Which directions survive?** Try keeping the largest coefficients in absolute value for each word. With 170 numbers plus direction indices, GPT-2 gets 687 of 736 words right (93%). That's 73 more than with the same 422 directions for every word (614 right), at nearly the same explained variance. The size of the error alone can't tell you how well GPT-2 will copy. We chose both 422 and 170 by measuring error on these very lists. To predict performance on new lists, freeze both counts and try fresh lists.
+
+What if PCA learns its directions from lists too? Add 32 other lists to its pages, with no word from the test.
 
 ```bash
 python -m research_track.blocks.B04.w17b --more-text
@@ -498,7 +503,7 @@ python -m research_track.blocks.B04.w17b --more-text
 
 (In the notebook: `show(w17b, w17b.experiment(rival=rival, fitted_on=w17b.EVERY))`.) Now the same 216 numbers get 86% right. We changed both the kind of text and how much PCA saw, from 3,048 to 4,584 states. What extra comparison would tell these effects apart?
 
-**So what does the dictionary buy?** Here, a shorter copy, not a better one. PCA has one set of directions for all words. The dictionary picks a few others for each word. On the pages, that takes 46 numbers instead of 216, plus the names of the features. And there we can't tell the damage of the two apart: PCA's KL divergence minus the dictionary's is −0.03 [−0.14, +0.07], over our 12 pieces. Most of the saving comes from the picking. If PCA may pick for each word, too, the same error takes 97 numbers on the pages, and 170 instead of 422 on the lists (with 93% right).
+**So what does the dictionary buy?** On the pages it takes 46 numbers instead of 216, plus the feature indices. We can't tell the damage of the two copies apart there. PCA's KL divergence minus the dictionary's is −0.03 [−0.14, +0.07] over our 12 pieces. Picking directions for each word takes 97 numbers plus direction indices to match the error on those same pages. With the rounded counts, picking closes 70% of the gap in the number of values on both pages and lists. How would the comparison change if you counted the bits needed to store the indices too?
 
 **Other layers.** The answer isn't the same everywhere. After 3 to 7 blocks, PCA is better: with the same error on the lists, it gets at least 86% right, and the dictionary at most 68%. After 11 blocks it's the other way round, 78% against 90% ([all twelve as a figure](figures/W17_layers.png)). (`w17_layers` takes about 10 minutes and isn't in the notebook.)
 
@@ -584,11 +589,13 @@ By this rule 64% of our features have a twin.
 
 Return three things: for each of our features whether it has a twin (true or false), the share of our features with a twin, and the share of our *firings* with a twin. A feature that fires on 500 words counts 500 times there.
 
+A full table of cosines takes 2.4 GB in float32. If memory is tight, scan a block of rows at a time.
+
 **Make a prediction first:** 64% of the features have a twin. Now count every firing once instead of every feature. Does the share go up or down, and to what?
 
 <details><summary>Hint</summary>
 
-The matrix `cosine = ours @ theirs.T` alone takes 2.4 GB in float32. You can scan blocks of rows and keep the running column maxima. The broken example below still builds the full matrix. Go from one of our features to its best match over there, and from that one to its best match back here. Where do you have to land?
+Go from one of our features to its best match in the other run, then back. Where do you have to land? In `cosine = ours @ theirs.T`, each row picks a column. If you split the rows into blocks, keep track of which row wins each column across *all* the blocks.
 
 </details>
 
@@ -685,9 +692,13 @@ python -m research_track.blocks.B04.w18b
 | With a twin | 73 | 3 | 2 | 22 |
 | … that fire weakly | 54 | 2 | 1 | 43 |
 
-**Four features are rarely enough, except for strong ones.** The feature on *model* fires strongly. Of 100 such features without a twin, the other run can rebuild 60, and 18 of these only with a few neighbors together. (Strong: above the median of our 800.)
+**Without a twin, strength matters.** The feature on *model* fires strongly. Of 100 such features without a twin, the other run can rebuild 60. For 18 of the 100 we need several neighbors in the search by direction. (To measure strength, average over the words where the feature fires. Strong means above the median of our 800 averages.)
 
-**But missing doesn't mean lost.** Let our feature read the other run's *whole* copy of the state, with its own `read` and `threshold`. That gives us at least half of the firing for 37% of the missing features. Even our own run's copy only manages 47%, and 2% if we take the feature itself out. Is any copy fine that's close to the state? No, an error from another word leaves 24%. So the other run still has many of these features, but spread out. The four nearest neighbors hold an important part (without them, it's 8%), but they need the others.
+**What can we read from a whole copy?** Take the 250 missing features without a twin. Apply each feature's own `read` and `threshold` to the other run's copy and fit one multiplier per feature on the first half. Score on the same second half that told us which features were missing. Now 92 of 250 (37%) clear the bar of half the variance in firing strength. Reading our own copy works for 47%, or 2% if we hold the feature itself at its first-half average.
+
+**Does it matter which word gets which error?** Take each error of the other run's copy and add it to the original state of another word at the same position in a different piece of text. Move errors only within each half, then fit and score as before. Now 57 of 250 (23%) clear the bar.
+
+Go back to the other run's unaltered copy and hold the four nearest neighbors at their first-half averages. Only 8% clear the bar. So the neighbors matter. Reading the whole copy uses more features and also changes how we combine them, since the reader applies a threshold. To tell those effects apart, what if we kept the same reader and held every feature *except* those four at its first-half average?
 
 **How can a twin be missing?** Our rule matches twins by what they write. But `read` and `threshold` decide when they fire, and the rule never looks at those. Weak features suffer most. So compare 70 with 22, not with 0.
 
@@ -1037,7 +1048,7 @@ A good description predicts. The other half of the text is new to it, so let's c
 
 Describe each feature by the words of its `k` strongest examples in the old text. Predict that it fires wherever one of these words appears in the new text, and nowhere else. Then return two `[feature]` tensors: how often a described word makes the feature fire, and how often a firing is on a described word. Any strength above 0 is a firing.
 
-Your function gets the features 256 at a time. We only take those that fire at least 20 times in the old text and at least once in the new, and whose word appears at least 10 times in the new text. So you never divide by 0.
+Your function gets the features 256 at a time. In the experiment we only take those that fire at least 20 times in the old text and at least once in the new, and whose word appears at least 10 times in the new text. The tests use smaller examples. In both cases the denominators are positive.
 
 **Make a prediction first:** 768 features pass these rules and show one word ten times. How often does such a word make its feature fire in the new text? Guess the median over the features.
 
@@ -1063,18 +1074,18 @@ Now all 768 features:
 
 | Median, if we count | It fires → it's the word | The word appears → it fires |
 |:--|--:|--:|
-| Every feature once | 82% | **32%** |
-| Every word once | 61% | **94%** |
+| Every feature once | 81.5% | **32.3%** |
+| Every word once | 61.0% | **93.8%** |
 
 Take one of the *features* at random, and its word will often leave it silent. Take one of these 186 *words* at random, and its typical feature nearly always fires. Both are true, because most of the words are rare, but most of the features belong to common words. (So the 32% hangs on a few common words, and 768 features aren't 768 independent cases. If we resample whole words, its 95% interval goes from 16% to 60%.)
 
 | The word appears in the new text | Features | Words | Fires → it's the word | The word → it fires |
 |:--|--:|--:|--:|--:|
-| 10 to 19 times | 65 | 51 | 46% | 100% |
-| 20 to 49 times | 169 | 87 | 71% | 88% |
-| 50 to 199 times | 204 | 36 | 78% | 40% |
-| 200 to 999 times | 204 | 10 | 87% | 9% |
-| 1,000 times or more | 126 | 2 | 95% | 7% |
+| 10 to 19 times | 65 | 51 | 45.8% | 100.0% |
+| 20 to 49 times | 169 | 87 | 71.4% | 87.5% |
+| 50 to 199 times | 204 | 36 | 78.1% | 40.5% |
+| 200 to 999 times | 204 | 10 | 86.9% | 8.6% |
+| 1,000 times or more | 126 | 2 | 94.6% | 6.9% |
 
 A common word is shared. 54 features show *the* ten times, and on an average *the* 6.9 of them fire. The dashboard doesn't say that 53 others look the same. Does each of them watch another context? [6.3](../../../chapter6_sparse_feature_methods/instructions/pages/03_[6.3]_Feature_Splitting_Absorption_and_Dashboards.md) shows that for one hand-picked feature. The second exercise asks it for many.
 
@@ -1082,7 +1093,7 @@ A common word is shared. 54 features show *the* ten times, and on an average *th
 
 **A repair.** Next to the ten strongest examples, show up to twenty random appearances of the word in the old text and count how often the feature fires. That rate is off by 6 points on average in the new text.
 
-**What this doesn't show.** Both halves come from the same seven ARENA pages. After W19 you should ask about another topic. 588 of the features pass our rules on web text, too. For them the median falls from 17% here to 13% there. And most features aren't tidy at all. Over all 4,664 features that pass our other filters, a listed word makes the median feature fire 5% of the time.
+**What this doesn't show.** Both halves come from the same seven ARENA pages. After W19 you should ask about another topic. 588 of the features pass our rules on web text, too. For them the median falls from 17% here to 13% there. And most features aren't tidy at all. Over all 4,664 features that pass our other filters, a listed word makes the median feature fire 5.4% of the time.
 
 **The point.** Ten examples show where a feature fires. They never show its word with the feature silent, and for a common word that's the usual case. And as in W18, an average needs its unit: did you count features or words?
 
@@ -1133,7 +1144,7 @@ Describe each feature by the words before its `k` strongest old places. A descri
 2. How often does it fire at the places that another feature's description names? Average over all the other descriptions.
 3. How often does it fire at any new place?
 
-We only take features whose description has at least five predicted positions in the new text, and words with at least two such features. That leaves 574 features and 78 words. (For *the*, it's 51 of the 54.)
+In the experiment we only take features whose description has at least five predicted positions in the new text, and words with at least two such features. That leaves 574 features and 78 words. (For *the*, it's 51 of the 54.) The tests can use fewer positions, but every description names at least one.
 
 **Make a prediction first:** wherever its word appears, the median feature fires 21% of the time. What will the median be with its own description, and with a borrowed one?
 
@@ -1147,7 +1158,7 @@ Start with a table of `[description, feature]`: how often does each feature fire
 python -m research_track.blocks.B04.w20b
 ```
 
-**Look at the result.** Many dots lie on the line, so a borrowed description works as well as the feature's own. Where on the line do most of them sit? Why does the description help nothing there?
+**Look at the result.** What does a dot on the diagonal mean? What about one below it? Why do so many dots pile up in the top right corner?
 
 <details><summary>Answer</summary>
 
@@ -1157,19 +1168,21 @@ One pair first. Feature 4200 fires on 26 of the 460 new *the*. Of the 33 after *
 
 | 574 features, medians | How often the feature fires |
 |:--|--:|
-| Where its own description says | **65% [47, 86]** |
-| Where the others' descriptions say | 24% [12, 52] |
-| Wherever the word appears | 21% [13, 48] |
+| Where its own description says | **65.3% [47.4, 86.1]** |
+| Where the others' descriptions say | 23.6% [12.0, 51.5] |
+| Wherever the word appears | 21.1% [12.6, 47.5] |
 
-(For the intervals we resample whole words.) A borrowed description is hardly better than the word alone, so the own one knows something about its feature. These medians are 41 points apart, but the typical feature gains less: 22 points on average [+17, +28], and the median feature 11.
+(For the intervals we resample whole words.) The first two medians are 41.7 points apart. Now take *each feature* and subtract its average rate with borrowed lists from its rate with its own list. The gains are much smaller, 22.4 points on average [+17.0, +27.6], with a median of 11.2.
 
-**For whom does it help nothing?** 143 of the 574 features gain at most one point. 48 of these can't: every list of their word names the same places. (The other 526 gain 24 points on average.) Another 45 (top right) fire on 90% or more of their word's places anyway, so there's nothing left to explain. Perhaps the last 50 wait for something else than the word before.
+**Which dots are ties?** On the diagonal the feature's own list ties the average of the others. Below it a borrowed list does better on average. Of the 574 features, 143 gain at most one point. That includes losses. Even allowing for rounding, at least 27 lose more than one point, including 9 that lose more than five.
 
-**Does it tell the features apart?** Partly. For 146 of the 574 features, the own description beats every other one. With descriptions at random, it would be about 34. For 242, another list is better, and 186 are ties (122 with a list that names the same places).
+For 48 of the 143, a tie is guaranteed because every list of their word names the same places. Another 45 fire on 90% or more of their word's places anyway. In the extreme, a feature that always fires gets 100% with any list and sits in the top right corner. What might explain the remaining 50? Across all 526 features whose lists name different places, the mean gain is 24.4 points.
+
+**Does it beat the best borrowed list?** That's a tougher comparison. For 146 of the 574 features, the own description beats every other one. With descriptions at random, it would be about 34. For 242, another list is better, and 186 are ties (122 with a list that names the same places).
 
 **What it misses.** Of all its firings, the median feature has only 31% at the places that its own description names. Even there, the median *the* feature (orange) fires on just 26%.
 
-**Does it carry over?** With another set of dictionaries, one for each layer, the own description leads by 16 to 22 points after 3 blocks and later, and with ours on web text by 12 [+9, +16]. This web comparison covers 256 features of 21 words. (`w20_models` takes about 10 minutes and isn't in the notebook.)
+**Does it carry over?** With another set of dictionaries, one for each layer, the own description leads by 15.6 to 22.5 points after 3 blocks and later, and with ours on web text by 12.2 [+8.6, +16.4]. This web comparison covers 256 features of 21 words. (`w20_models` takes about 10 minutes and isn't in the notebook.)
 
 </details>
 

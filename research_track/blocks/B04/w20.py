@@ -380,13 +380,13 @@ def summary(result: dict) -> str:
     ]
     for name in ("firing is the word", "word makes it fire"):
         once = (result[name]["median"], result["every word counted once"][name])
-        lines.append(f"  {name:<40}" + "".join(f"{percent(one):>20}" for one in once))
+        lines.append(f"  {name:<40}" + "".join(f"{one:>20.1%}" for one in once))
 
     header = f"{'features':>10}{'words':>7}{'firing is the word':>20}{'word makes it fire':>20}"
 
     def cells(row: dict) -> str:
         rates = (
-            f"{percent(row[name])} ({percent(row['over words'][name])})"
+            f"{row[name]:.1%} ({row['over words'][name]:.1%})"
             for name in ("firing is the word", "word makes it fire")
         )
         return f"{row['features']:>10}{row['words']:>7}" + "".join(f"{one:>20}" for one in rates)

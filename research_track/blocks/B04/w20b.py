@@ -170,7 +170,7 @@ def reported(table: dict[str, Tensor]) -> dict:
     lead = rates[:, 0] - rates[:, 1]
     words = table["word"].unique()
     per_word = torch.stack([lead[table["word"] == word].mean() for word in words])
-    nothing = lead <= 0.01
+    small_or_negative = lead <= 0.01
     return {
         "features": len(rates),
         "words": len(words),
@@ -191,8 +191,8 @@ def reported(table: dict[str, Tensor]) -> dict:
             "median": w20.median(lead),
         },
         "gains at most one point": {
-            "features": int(nothing.sum()),
-            "fires nearly always anyway": int((nothing & (rates[:, 2] >= ALWAYS)).sum()),
+            "features": int(small_or_negative.sum()),
+            "fires nearly always anyway": int((small_or_negative & (rates[:, 2] >= ALWAYS)).sum()),
         },
         "gains 20 points or more": int((lead >= 0.2).sum()),
     }
@@ -201,17 +201,20 @@ def reported(table: dict[str, Tensor]) -> dict:
 def without_a_choice(table: dict[str, Tensor], stuck: Tensor) -> dict:
     """What can the features gain whose word has more than one list? `stuck` marks all others."""
     lead, anywhere = table[RATES[0]] - table[RATES[1]], table[RATES[2]]
-    nothing, always = lead <= 0.01, anywhere >= ALWAYS
+    small_or_negative, always = lead <= 0.01, anywhere >= ALWAYS
+    gains = lead[~stuck]
+    interval = w20.resample(gains, table["word"][~stuck], torch.mean) if len(gains) else None
     return {
         "every list names the same places": int(stuck.sum()),
         "of these, fires nearly always": int((stuck & always).sum()),
+        # Keep the saved field name. This group includes losses as well as ties and small gains.
         "gain nothing, though the lists differ": {
-            "fires nearly always": int((nothing & ~stuck & always).sum()),
-            "the others": int((nothing & ~stuck & ~always).sum()),
+            "fires nearly always": int((small_or_negative & ~stuck & always).sum()),
+            "the others": int((small_or_negative & ~stuck & ~always).sum()),
         },
-        "features whose lists differ": int((~stuck).sum()),
-        "their mean gain": lead[~stuck].mean().item(),
-        "interval": w20.resample(lead[~stuck], table["word"][~stuck], torch.mean),
+        "features whose lists differ": len(gains),
+        "their mean gain": gains.mean().item() if len(gains) else None,
+        "interval": interval,
     }
 
 
@@ -294,13 +297,13 @@ def percent(share: float) -> str:
 
 
 def show(row: dict) -> str:
-    low, high = (percent(one) for one in row["interval"])
-    return f"{percent(row['median'])} [{low}, {high}]"
+    low, high = row["interval"]
+    return f"{row['median']:.1%} [{low:.1%}, {high:.1%}]"
 
 
 def lead(row: dict) -> str:
-    low, high = (f"{100 * one:+.0f}" for one in row["own minus borrowed"]["interval"])
-    return f"{100 * row['own minus borrowed']['mean']:+.0f} [{low}, {high}]"
+    low, high = (f"{100 * one:+.1f}" for one in row["own minus borrowed"]["interval"])
+    return f"{100 * row['own minus borrowed']['mean']:+.1f} [{low}, {high}]"
 
 
 def visible(word: str) -> str:
@@ -316,21 +319,19 @@ def summary(result: dict) -> str:
             f"{result['words in each half']} words."
         ),
         "",
-        f"{'how often the feature fires (median)':<40}{'[95% interval]':>18}",
+        f"{'how often the feature fires (median)':<40}{'[95% interval]':>24}",
     ]
     for name in RATES:
-        lines.append(f"  {name:<38}{show(main['rates'][name]):>18}")
-    gap, nothing = main["own minus borrowed"], main["gains at most one point"]
+        lines.append(f"  {name:<38}{show(main['rates'][name]):>24}")
+    gap, group = main["own minus borrowed"], main["gains at most one point"]
     stuck = result["lists that name the same places"]
-    idle = stuck["gain nothing, though the lists differ"]
-    low, high = (f"{100 * one:+.0f}" for one in stuck["interval"])
     lines += [
         "  (for the intervals we resample whole words)",
         "",
-        f"own minus borrowed, for each feature: mean {lead(main)} points, median {100 * gap['median']:+.0f}",
+        f"own minus borrowed, for each feature: mean {lead(main)} points, median {100 * gap['median']:+.1f}",
         (
-            f"  {nothing['features']} features gain at most one point. "
-            f"{nothing['fires nearly always anyway']} of them fire on {percent(ALWAYS)} or more of "
+            f"  {group['features']} features gain at most one point, including losses. "
+            f"{group['fires nearly always anyway']} of them fire on {percent(ALWAYS)} or more of "
             f"their word's places anyway"
         ),
         (
@@ -338,12 +339,19 @@ def summary(result: dict) -> str:
             f"of their word names the same places ({stuck['of these, fires nearly always']} of them "
             f"fire on {percent(ALWAYS)} or more)"
         ),
-        (
+    ]
+    if stuck["features whose lists differ"]:
+        different = stuck["gain nothing, though the lists differ"]
+        low, high = (f"{100 * one:+.1f}" for one in stuck["interval"])
+        lines.append(
             f"  the other {stuck['features whose lists differ']} gain "
-            f"{100 * stuck['their mean gain']:+.0f} [{low}, {high}] points. {idle['fires nearly always']} "
-            f"of them gain at most one and fire on {percent(ALWAYS)} or more, "
-            f"{idle['the others']} gain at most one and don't"
-        ),
+            f"{100 * stuck['their mean gain']:+.1f} [{low}, {high}] points. "
+            f"Of those gaining at most one point, {different['fires nearly always']} fire on "
+            f"{percent(ALWAYS)} or more of their word's places and {different['the others']} on fewer."
+        )
+    else:
+        lines.append("  No lists name different places (mean gain and interval unavailable).")
+    lines += [
         f"  {main['gains 20 points or more']} features gain 20 points or more",
         (
             f"  by word: higher for {gap['words where it is higher']} of {main['words']}, lower "

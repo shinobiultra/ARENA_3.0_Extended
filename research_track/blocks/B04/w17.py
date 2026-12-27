@@ -188,7 +188,10 @@ def percent(share: float) -> str:
 
 
 def spread(row: dict) -> str:
-    return f"{percent(row['mean'])} [{', '.join(map(percent, row['interval']))}]"
+    """Keep the saved tenths of a point. Rounding them again can change a whole percent."""
+    mean = row["right"] / row["of"] if "right" in row else row["mean"]
+    low, high = row["interval"]
+    return f"{mean:.1%} [{low:.1%}, {high:.1%}]"
 
 
 def label(name: str) -> str:
@@ -199,9 +202,9 @@ def summary(result: dict) -> str:
     """Every number that the guide quotes, then the answers for one list."""
     copies, shown, clean = result["copies"], result["example"], result["job without a copy"]
     lines = [
-        f"{'':<29}{'word lists':^55}{'course pages':^22}",
+        f"{'':<29}{'word lists':^63}{'course pages':^22}",
         (
-            f"{'copy':<29}{'on':>4}{'misses by':>11}{'explained':>11}{'KL':>7}{'right':>22}"
+            f"{'copy':<29}{'on':>4}{'misses by':>11}{'explained':>11}{'KL':>7}{'right':>30}"
             f"{'on':>5}{'explained':>11}{'KL':>7}"
         ),
     ]
@@ -214,13 +217,13 @@ def summary(result: dict) -> str:
         lines.append(
             f"{label(name):<29}{on[0]:>4}{lists['distance']:>11.0f}"
             f"{percent(lists['explained']):>11}{lists['divergence']['mean']:>7.3f}"
-            f"{row['job']['right']:>5}, {spread(row['job']):<15}"
+            f"{row['job']['right']:>5}, {spread(row['job']):<23}"
             f"{on[1]:>5}{percent(pages['explained']):>11}{pages['divergence']['mean']:>7.3f}"
         )
     lines += [
         (
             f"{'GPT-2 with its own states':<29}{'':>4}{0:>11}{percent(1):>11}{0:>7.3f}"
-            f"{clean['right']:>5}, {spread(clean):<15}{'':>5}{percent(1):>11}{0:>7.3f}"
+            f"{clean['right']:>5}, {spread(clean):<23}{'':>5}{percent(1):>11}{0:>7.3f}"
         ),
         "on: features that fire per word. misses by: distance from the state, on average.",
         "explained: share of the variance. KL: change of the next-word probabilities.",

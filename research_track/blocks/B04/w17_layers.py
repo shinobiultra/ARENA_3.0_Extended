@@ -96,8 +96,8 @@ def summary(result: dict) -> str:
         own = row["dictionary"]
         line = (
             f"{layer:>5}{own['damage on the pages']['mean']:>8.3f}"
-            f"{w17.percent(own['explained on the lists']):>10}"
-            f"{w17.percent(own['right words']['mean']):>8}"
+            f"{own['explained on the lists']:>10.1%}"
+            f"{own['right words']['mean']:>8.1%}"
         )
         for name in fits:
             one = row[name]
@@ -105,9 +105,9 @@ def summary(result: dict) -> str:
             line += (
                 f"{one['numbers']:>10}{one['damage on the pages']['mean']:>7.3f}"
                 f"{f'{low:.2f} to {high:.2f}':>14}"
-                f"{w17.percent(one['explained on the lists']):>10}"
-                f"{w17.percent(one['right words']['mean']):>7}{one['numbers for the lists']:>10}"
-                f"{w17.percent(one[PAID]['mean']):>7}"
+                f"{one['explained on the lists']:>10.1%}"
+                f"{one['right words']['mean']:>7.1%}{one['numbers for the lists']:>10}"
+                f"{one[PAID]['mean']:>7.1%}"
             )
         lines.append(line)
     lines.append(

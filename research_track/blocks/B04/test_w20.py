@@ -1,6 +1,7 @@
 """Compare W20 with direct counts, wrong answers and its saved result."""
 
 import re
+from statistics import median
 from textwrap import dedent
 
 import pytest
@@ -8,6 +9,7 @@ import pytest
 torch = pytest.importorskip("torch")
 pytest.importorskip("transformers")
 pytest.importorskip("matplotlib")
+from matplotlib.text import Annotation
 from torch.testing import assert_close
 
 from . import course_text, w20
@@ -243,7 +245,7 @@ def test_guide_quotes_the_saved_result():
     }
 
     def rates(row):
-        return f"{percent(row['firing is the word'])} | {percent(row['word makes it fire'])} |"
+        return f"{row['firing is the word']:.1%} | {row['word makes it fire']:.1%} |"
 
     low, high = (percent(one) for one in rate["interval of the median"])
     quotes = [
@@ -252,8 +254,8 @@ def test_guide_quotes_the_saved_result():
         f"its 95% interval goes from {low} to {high}",
         f"{result['one-word features']['features']} features",
         f"{result['one-word features']['words']} different words",
-        f"| Every feature once | {percent(share['median'])} | **{percent(rate['median'])}** |",
-        f"| Every word once | {rates(once)[:-6]}",
+        f"| Every feature once | {share['median']:.1%} | **{rate['median']:.1%}** |",
+        f"| Every word once | {once['firing is the word']:.1%} | **{once['word makes it fire']:.1%}** |",
         *(
             f"| {names[row['appearances'][0]]} | {row['features']} | {row['words']} | {rates(row)}"
             for row in result["by how common the word is"]
@@ -273,13 +275,33 @@ def test_guide_quotes_the_saved_result():
         ),
         f"feature {shown['feature']}",
         f"{every['features']:,} features",
+        f"a listed word makes the median feature fire {every['word makes it fire']:.1%}",
     ]
     assert not [quote for quote in quotes if quote not in text]
     answers = text[text.index("```bash") :]
-    known = printed + "".join(web_text(percent)) + "1%"  # ten of 1,000 places
+    rare = result["by how common the word is"][0]
+    known = printed + "".join(web_text(percent)) + percent(rare["word makes it fire"]) + "1%"
     assert not [one for one in re.findall(r"\d+(?:\.\d+)?%", answers) if one not in known]
     # The second exercise asks what the word before brings, so this printout doesn't tell.
     assert "come after" not in printed and "the one before" not in printed
+
+
+def test_commonness_median_keeps_the_tenths_of_a_point():
+    """For 50–199 places the dots identify integer counts and show why 40% is misleading."""
+    result = core.saved("W20")
+    dots = result["dots"]
+    pairs = zip(dots["appearances"], dots["word makes it fire"], strict=True)
+    rates = []
+    for places, rate in pairs:
+        if 50 <= places < 200:
+            exact = round(rate * places) / places
+            assert round(exact, 3) == rate
+            rates.append(exact)
+    value = median(rates)
+    assert f"{value:.0%}" == "41%" and f"{round(value, 3):.0%}" == "40%"
+    for text in (w20.summary(result), guide()):
+        row = next(line for line in text.splitlines() if "50 to 199 times" in line)
+        assert f"{value:.1%}" in row
 
 
 def web_text(percent) -> list[str]:
@@ -328,4 +350,5 @@ def test_rates_that_finish_together_have_separate_labels():
     texts = w20.draw(result).axes[0].texts
     labels = [text for text in texts if "Median feature" in text.get_text()]
     assert len(labels) == 2
+    assert isinstance(labels[0], Annotation) and isinstance(labels[1], Annotation)
     assert abs(labels[0].xy[1] - labels[1].xy[1]) >= 0.3

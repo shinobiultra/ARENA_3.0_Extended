@@ -226,13 +226,22 @@ def test_guide_quotes_the_saved_result():
         )
 
     def explained(found):
-        return w17.percent(found["explained on the lists"]).replace("-", "−")
+        return f"{found['explained on the lists']:.1%}".replace("-", "−")
 
     def right_words(found):
         return w17.percent(found["right words"]["mean"])
 
     same, paid, fixed = alone[w17b.SAME], alone[w17b.PAID], more[w17b.FIXED]
     picked = result[w17b.PER_WORD][w17b.PAGES]
+    total = result["lists"] * (w17.ITEMS - 1)
+
+    def correct(found):
+        # With 736 guesses, the saved three decimals identify a unique integer count.
+        rate = found["right words"]["mean"]
+        (hits,) = [n for n in range(total + 1) if round(n / total, 3) == rate]
+        return hits
+
+    fixed_hits, picked_hits = correct(paid), correct(picked)
     extra = same["more damage than the dictionary"]
     low, high = extra["interval"]
     quotes = [
@@ -240,6 +249,7 @@ def test_guide_quotes_the_saved_result():
         row("as many numbers", alone[w17b.MANY]),
         row("same error on the pages", same),
         row("same error on the lists", paid),
+        row("pick directions for each word", picked),
         row("as many as from our pages alone", fixed),
         row("same error on the pages", more[w17b.SAME]),
         f"needs {own['numbers'][1]} numbers per word instead of {own['numbers'][0]}",
@@ -248,19 +258,32 @@ def test_guide_quotes_the_saved_result():
         f"With {same['numbers'][0]} numbers, PCA matches the dictionary's error on the pages",
         f"gets {right_words(own)} of the words right with the dictionary's copy",
         f"{right_words(same)} with PCA's",
-        f"PCA explains only {explained(same)}, and the dictionary {explained(own)}",
-        f"with {paid['numbers'][1]} numbers, GPT-2 gets {right_words(paid)} right",
+        (
+            f"PCA explains only {same['explained on the lists']:.0%}, and the dictionary "
+            f"{own['explained on the lists']:.0%}"
+        ),
+        f"With {paid['numbers'][1]} numbers, GPT-2 gets {right_words(paid)} right",
         f"Now the same {fixed['numbers'][1]} numbers get {right_words(fixed)} right",
         f"{own['numbers'][0]} numbers instead of {same['numbers'][0]}",
         f"{extra['mean']:+.2f} [{low:+.2f}, {high:+.2f}]".replace("-", "−"),
-        f"the same error takes {picked['numbers'][0]} numbers on the pages",
-        f"and {picked['numbers'][1]} instead of {paid['numbers'][1]} on the lists",
-        f"(with {right_words(picked)} right)",
+        f"takes {picked['numbers'][0]} numbers plus direction indices",
+        (
+            f"With {picked['numbers'][1]} numbers plus direction indices, GPT-2 gets "
+            f"{picked_hits} of {total} words right ({right_words(picked)})"
+        ),
+        (
+            f"That's {picked_hits - fixed_hits} more than with the same {paid['numbers'][1]} "
+            f"directions for every word ({fixed_hits} right)"
+        ),
+        (
+            f"We chose both {paid['numbers'][1]} and {picked['numbers'][1]} by measuring error "
+            "on these very lists"
+        ),
     ]
-    # "Most of the saving comes from the picking"
+    assert abs(picked["explained on the lists"] - paid["explained on the lists"]) < 0.002
     for place, plain in enumerate((same, paid)):
         pca, chosen, features = (row["numbers"][place] for row in (plain, picked, own))
-        assert (pca - chosen) / (pca - features) > 0.65
+        assert f"picking closes {(pca - chosen) / (pca - features):.0%} of the gap" in text
     assert not [quote for quote in quotes if quote not in text]
     assert fixed["numbers"] == same["numbers"] and low < 0 < high
     assert own["damage on the pages"] == core.saved("W16")["stand-ins"][w16.COPY]["divergence"]

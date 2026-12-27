@@ -276,6 +276,40 @@ def test_features_that_point_elsewhere_are_found_by_when_they_fire():
     assert w18b.kinds(scores)[w18b.ALIKE] == 1 and scores[w18b.FIRING][0, 0] > 0.99
 
 
+@pytest.mark.parametrize("words", [13, course_text.COUNT * course_text.LENGTH])
+def test_moved_errors_stay_in_their_half(words):
+    source = torch.arange(words)
+    moved = w18_table.move_errors(source[:, None])[:, 0]
+    assert_close(moved.sort().values, source)
+    assert (moved != source).all()
+    assert_close(moved < words // 2, source < words // 2)
+    if words == course_text.COUNT * course_text.LENGTH:
+        assert_close(moved % course_text.LENGTH, source % course_text.LENGTH)
+
+
+def test_moving_errors_needs_two_words_per_half():
+    with pytest.raises(ValueError, match="at least two words"):
+        w18_table.move_errors(torch.arange(3))
+
+
+def test_late_errors_cannot_change_the_scale():
+    """Only late words have a copy error. The first half therefore fits a scale of exactly one."""
+    axis = torch.eye(60)
+    ours = planted(axis[:6], axis[:6])
+    write = axis[:6].clone()
+    write[1] += axis[0]  # whenever feature 1 fires, it also writes to coordinate 0
+    theirs = planted(axis[:6], write)
+    states = torch.zeros(12, 60)
+    states[:, 0] = torch.arange(1, 7).repeat(2)
+    states[6:, 1] = 1
+
+    found = w18_table.read_from_copies(ours, theirs, states, torch.tensor([0]))
+    # Each late prediction errs by one, irrespective of how we permute those six errors.
+    target = states[6:, 0]
+    expected = 1 - len(target) / (target - target.mean()).square().sum()
+    assert_close(found[w18b.MOVED][0], expected)
+
+
 def test_reading_from_whole_copies():
     """The other run writes the same states along turned directions. So it has no twin of ours, but
     its copy is perfect. A run that never reads our feature loses it."""
@@ -340,6 +374,7 @@ def test_guide_quotes_the_saved_result():
         return " | ".join(map(str, w18b.of_a_hundred(groups[name]["kinds"])))
 
     whole = result["missing, read from a whole copy"][w18b.NO_TWIN]
+    total = whole["features"]
     there, rest, own, own_rest, without, moved = (
         whole["copies"][name]["at least half"] for name in w18b.COPIES
     )
@@ -355,10 +390,11 @@ def test_guide_quotes_the_saved_result():
         f"| With a twin | {cells(w18b.TWIN)} |",
         f"| … that fire weakly | {cells(w18b.WEAK)} |",
         f"such features without a twin, the other run can rebuild {100 - lost}",
-        f"at least half of the firing for {w18.percent(there)} of the missing features",
-        f"our own run's copy only manages {w18.percent(own)}, and {w18.percent(without)} if we take",
-        f"an error from another word leaves {w18.percent(moved)}",
-        f"without them, it's {w18.percent(rest)}",
+        f"Take the {total} missing features without a twin",
+        f"Now {round(total * there)} of {total} ({w18.percent(there)}) clear the bar",
+        f"our own copy works for {w18.percent(own)}, or {w18.percent(without)} if we hold",
+        f"Now {round(total * moved)} of {total} ({w18.percent(moved)}) clear the bar",
+        f"Only {w18.percent(rest)} clear the bar",
         f"compare {missing} with {w18b.of_a_hundred(twins['kinds'])[-1]}, not with 0",
         f"enough for {bars[0]} of the features without a twin, and at 0.7 for {bars[1]}",
         f"With a twin, it's {bars[2]} and {bars[3]}",
@@ -367,11 +403,10 @@ def test_guide_quotes_the_saved_result():
     ]
     assert not [quote for quote in quotes if quote not in text]
     assert result["on model"]["scores"][0] >= w18b.HALF
-    # The same 250 features that the table counts, and an own copy that doesn't need its neighbors.
+    # The whole-copy comparison is restricted to the missing features without a twin.
     count = alone["features"] * alone["kinds"][w18b.MISSING]
-    assert whole["features"] == pytest.approx(count, abs=0.5) and own_rest > there
-    copies = whole["copies"]
-    assert copies[w18b.THEIR_COPY]["interval"][0] > copies[w18b.MOVED]["interval"][1]
+    assert total == pytest.approx(count, abs=0.5)
+    assert rest < there and moved < there and without < own and own_rest > there
 
 
 def test_the_feature_on_model_is_the_one_from_the_first_exercise():

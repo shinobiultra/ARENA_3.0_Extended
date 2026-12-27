@@ -50,7 +50,7 @@ def rival(
 ) -> tuple[Tensor, Tensor, int]:
     """Copy GPT-2's `states` without a dictionary. Start from an average state, and keep only the
     part of each state's difference from it that lies along a few directions: the widest ones, along
-    which GPT-2's states differ most. Keep it fair: the dictionary never saw `states` before. Return
+    which GPT-2's states differ most. Fit the average and directions on `elsewhere` alone. Return
     two such copies and a number. The first copy keeps `count` directions. The second one keeps just
     enough directions that its squared error, summed over all words, is no larger than that of the
     dictionary's `copy`. The number says how many directions that takes. `states` and `copy` are
@@ -198,10 +198,10 @@ def experiment(
 def summary(result: dict) -> str:
     """Every number that the guide quotes, then the answers for one list."""
     lines = [
-        f"{'':<34}{'our pages':^63}{'word lists':^40}",
+        f"{'':<34}{'our pages':^63}{'word lists':^45}",
         (
             f"{'copy':<34}{'numbers':>8}{'explained':>11}{'KL':>22}{'more KL':>22}"
-            f"{'numbers':>10}{'explained':>11}{'right words':>19}"
+            f"{'numbers':>10}{'explained':>11}{'right words':>24}"
         ),
     ]
 
@@ -212,10 +212,10 @@ def summary(result: dict) -> str:
             extra = f"{more['mean']:+.2f} [{low:+.2f}, {high:+.2f}]"
         pages, lists = row["numbers"]
         return (
-            f"{name:<34}{pages:>8}{w17.percent(row['explained on the pages']):>11}"
+            f"{name:<34}{pages:>8}{row['explained on the pages']:>11.1%}"
             f"{w16.spread(row['damage on the pages']):>22}{extra:>22}"
-            f"{lists:>10}{w17.percent(row['explained on the lists']):>11}"
-            f"{w17.spread(row['right words']):>19}"
+            f"{lists:>10}{row['explained on the lists']:>11.1%}"
+            f"{w17.spread(row['right words']):>24}"
         )
 
     lines.append(show(f"dictionary, {WIDTH:,} features", result["dictionary"]))
@@ -224,6 +224,8 @@ def summary(result: dict) -> str:
         lines += [show(f"  {kind}", rows[kind]) for kind in rows if kind != "states"]
         lines.append(show("  other directions for each word", result[PER_WORD][name]))
     lines += [
+        "Numbers count values only. The dictionary and per-word PCA also need their indices.",
+        "For each error match we chose the count on the pages or lists being scored.",
         "(explained: the share of variance. more KL: than with the dictionary.",
         f" 95% intervals over {result['texts']} texts or {result['lists']} lists)",
         "",
@@ -400,9 +402,10 @@ def main() -> None:
     parser.add_argument("--save", action="store_true", help="update the saved result and figure")
     chosen = parser.parse_args()
     fitted_on = EVERY if chosen.more_text or chosen.save else (PAGES,)
-    result = core.readable(experiment(fitted_on=fitted_on))
+    result = experiment(fitted_on=fitted_on)
     print(summary(result))
     if chosen.save:
+        result = core.readable(result)
         text = json.dumps(result, indent=1) + "\n"
         (core.HERE / "results" / "W17b.json").write_text(text, encoding="utf-8")
         plt.switch_backend("Agg")
