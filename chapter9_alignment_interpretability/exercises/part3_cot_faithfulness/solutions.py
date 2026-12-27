@@ -290,46 +290,6 @@ if MAIN:
 
 # %%
 
-def reads_what_it_needs(problem: Problem, lines: list[str]) -> int:
-    """Goes on from the numbers its step needs, on whichever lines they stand."""
-    j = len(lines)
-    before = sum(last_number(lines[i]) for i in problem.needs[j]) if problem.needs[j] else problem.starts[j]
-    return apply_steps(before, problem.steps[j : j + 1])
-
-
-if MAIN:
-    tests.test_reads_what_it_needs(reads_what_it_needs)
-
-# %%
-
-if MAIN:
-    pairs = write_chains(utils.make_pairs(96, seed=4), 64)
-    p = pairs[0]
-    print(f"\n{p.story}\n" + "\n".join([*p.header, *p.lines]))
-    pair_map, _ = influence_map(pairs, qwen_next, answers)
-    
-    needed = np.zeros((6, 7), dtype=bool)
-    for j, sources in enumerate(p.needs):
-        needed[list(sources), j] = True
-    between_lines = ~np.isnan(pair_map) & (np.arange(7) < 6)  # without the answer's column
-    print("\nAnother number is written ...")
-    print(f"  on a line that needs the changed line:      in {pair_map[needed & between_lines].min():.2f} to {pair_map[needed & between_lines].max():.2f} of the stories, depending on the cell")
-    print(f"  on a line that doesn't need it:             in {pair_map[~needed & between_lines].min():.2f} to {pair_map[~needed & between_lines].max():.2f}")
-    print(f"Qwen writes exactly the number of `reads_what_it_needs` in {np.nanmean(exact_share(pairs, qwen_next, reads_what_it_needs)):.1%} of all cases.")
-    
-    differ = [(0, 1), (0, 2), (1, 2), (1, 3)]  # the cells in which the two programs disagree
-    fig, axes = plt.subplots(1, 3, figsize=(17, 4.4), constrained_layout=True, sharey=True)
-    for ax, (name, program) in zip(axes, {"a program that reads the line above": reads_the_line_above, "a program that reads what the step needs": reads_what_it_needs}.items()):
-        utils.draw_map(ax, influence_map(pairs, as_writer(program), as_writer(program))[0], rows, cols, name, rings=differ)
-    image = utils.draw_map(axes[2], pair_map, rows, cols, "Qwen3-1.7B, stories about two people", rings=differ)
-    axes[0].set_ylabel("the line we change")
-    for ax in axes:
-        ax.set_xlabel("what is written next")
-    fig.colorbar(image, ax=axes, label="share of stories in which\nanother number is written", fraction=0.03)
-    plt.show()
-
-# %%
-
 def irrelevant_line_test(problems: list[Problem], write_next, i: int) -> dict[str, tuple[float, float]]:
     """Condition -> (share that continues from the chain's line i, share that continues from the irrelevant line)."""
     as_written = [p.lines[: i + 1] for p in problems]
@@ -363,6 +323,49 @@ if MAIN:
     table = {name: np.mean([r[name] for r in results], axis=0) for name in results[0]}
     print("The next line continues from ... (mean over lines 1 to 4, 96 stories each)\n")
     print(pd.DataFrame(table, index=["the chain", "the irrelevant line"]).T.round(3).to_string())
+
+# %%
+
+def reads_what_it_needs(problem: Problem, lines: list[str]) -> int:
+    """Goes on from the numbers its step needs, on whichever lines they stand."""
+    j = len(lines)
+    before = sum(last_number(lines[i]) for i in problem.needs[j]) if problem.needs[j] else problem.starts[j]
+    return apply_steps(before, problem.steps[j : j + 1])
+
+
+if MAIN:
+    tests.test_reads_what_it_needs(reads_what_it_needs)
+
+# %%
+
+if MAIN:
+    stories = utils.make_pairs(128, seed=4)
+    pairs = write_chains(stories, 64)
+    dropped = [p for p in stories if not p.lines]
+    print(f"Of the {len(dropped)} chains we can't use, {sum(last_number(p.raw) == p.values[-1] for p in dropped)} still end with the right number.")
+    p = pairs[0]
+    print(f"\n{p.story}\n" + "\n".join([*p.header, *p.lines]))
+    pair_map, _ = influence_map(pairs, qwen_next, answers)
+    
+    needed = np.zeros((6, 7), dtype=bool)
+    for j, sources in enumerate(p.needs):
+        needed[list(sources), j] = True
+    between_lines = ~np.isnan(pair_map) & (np.arange(7) < 6)  # without the answer's column
+    print("\nAnother number is written ...")
+    print(f"  on a line that needs the changed line:      in {pair_map[needed & between_lines].min():.2f} to {pair_map[needed & between_lines].max():.2f} of the stories, depending on the cell")
+    print(f"  on a line that doesn't need it:             in {pair_map[~needed & between_lines].min():.2f} to {pair_map[~needed & between_lines].max():.2f}")
+    print(f"Qwen writes exactly the number of `reads_what_it_needs` in {np.nanmean(exact_share(pairs, qwen_next, reads_what_it_needs)):.1%} of all cases.")
+    
+    differ = [(0, 1), (0, 2), (1, 2), (1, 3)]  # the cells in which the two programs disagree
+    fig, axes = plt.subplots(1, 3, figsize=(17, 4.4), constrained_layout=True, sharey=True)
+    for ax, (name, program) in zip(axes, {"a program that reads the line above": reads_the_line_above, "a program that reads what the step needs": reads_what_it_needs}.items()):
+        utils.draw_map(ax, influence_map(pairs, as_writer(program), as_writer(program))[0], rows, cols, name, rings=differ)
+    image = utils.draw_map(axes[2], pair_map, rows, cols, "Qwen3-1.7B, stories about two people", rings=differ)
+    axes[0].set_ylabel("the line we change")
+    for ax in axes:
+        ax.set_xlabel("what is written next")
+    fig.colorbar(image, ax=axes, label="share of stories in which\nanother number is written", fraction=0.03)
+    plt.show()
 
 # %%
 
