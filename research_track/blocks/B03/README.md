@@ -14,7 +14,7 @@ We rotate such states, project them, fit lines through them and give the lines n
 
 You need hooks and attention heads from [1.2](../../../chapter1_transformer_interp/instructions/pages/02_[1.2]_Intro_to_Mech_Interp.md), and linear probes. [11.1](../../../chapter11_representation_geometry/instructions/pages/01_[11.1]_PCA_SVD_and_Geometry_Controls.md) helps but isn't required.
 
-Work in the [exercises notebook](Geometry-in-GPT-2_exercises.ipynb) and compare with the [solutions notebook](Geometry-in-GPT-2_solutions.ipynb). Everything runs on a CPU. On our very busy laptop, with four threads, an exercise took between a quarter of a minute and two and a half minutes. The code loads one pinned GPT-2 revision from your Hugging Face cache and never touches the network. If the checkpoint is missing, download it once (about 550 MB):
+Work in the [exercises notebook](Geometry-in-GPT-2_exercises.ipynb) and compare with the [solutions notebook](Geometry-in-GPT-2_solutions.ipynb). Everything runs on a CPU. On our very busy laptop, with three threads, the cells of one week took between five and twelve minutes in total. The code loads one pinned GPT-2 revision from your Hugging Face cache and never touches the network. If the checkpoint is missing, download it once (about 550 MB):
 
 ```bash
 hf download gpt2 config.json generation_config.json merges.txt model.safetensors tokenizer.json tokenizer_config.json vocab.json --revision 607a30d783dfa663caf39e06633721c8d4cfcd7e

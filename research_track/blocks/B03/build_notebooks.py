@@ -75,7 +75,10 @@ from collections.abc import Callable
 import torch
 from torch import Tensor
 
-from research_track.blocks.B03 import gpt2_core, {modules}
+from research_track.blocks.B03 import (
+    gpt2_core,
+    {modules},
+)
 
 torch.set_num_threads(min(8, torch.get_num_threads()))
 
@@ -132,7 +135,7 @@ def notebook(solved: bool) -> nbf.NotebookNode:
 
     text = sections()
     add("markdown", "intro", text["intro"])
-    modules = ", ".join(exercise.lower() for exercise in exercises())
+    modules = ",\n    ".join(exercise.lower() for exercise in exercises())
     add("code", "setup", SETUP.replace("{modules}", modules))
     for exercise, name in exercises().items():
         module, short = week_module(exercise), exercise.lower()
