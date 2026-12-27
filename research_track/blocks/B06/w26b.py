@@ -1,7 +1,7 @@
 """W26, second exercise: is it the sum that fails, or the donor's list?
 
-In two newer models, the sum of W26 finds almost no capital. We keep the sum and change who reads
-the donor: not the logit lens, but the model itself, through a prompt of the donor's own.
+In two newer models, the sum of W26 finds almost no capital. We keep the sum and let the model
+read the donor through a prompt of its own.
 """
 
 from __future__ import annotations
@@ -45,10 +45,9 @@ def sum_without_meeting(
     donors: Tensor,
     stranger: Tensor,
 ) -> Tensor:
-    """Score the next word for each donor without letting the donor meet the question. Add two
-    lists: the question's scores when it gets the average state of the *other* donors, and the
-    donor's scores from the repeating prompt, minus the average of the other donors' scores there.
-    As the control, add the list of donor `stranger[i]` to question `i` instead of donor `i`'s own.
+    """Give question i the average state of all donors except i. Add the donor's scores from
+    the repeating prompt, minus the average of the other donors' scores there. For the control,
+    keep question i fixed and add donor `stranger[i]`'s list after the subtraction.
     Return both sums as `[2, donor, vocabulary]`, the control second.
     """
 
@@ -56,8 +55,8 @@ def sum_without_meeting(
         """For each row, the average of all the other rows."""
         return (values.sum(0) - values) / (len(values) - 1)
 
-    question = ask(others(donors))  # row i never saw donor i
-    scores = repeat(donors)  # never saw the question
+    question = ask(others(donors))  # The average varies with which donor we leave out.
+    scores = repeat(donors)
     lists = scores - others(scores)
     return torch.stack([question + lists, question + lists[stranger]])
 
@@ -162,7 +161,7 @@ def one_question(model: decoders.Decoder, name: str, read_donor: Prompt, functio
         LENS: donors.score(lens),
         APART: donors.score(apart),
         STRANGER: donors.score(control, donors.own[stranger]),  # nor the stranger's own word
-        ALONE: donors.score(read_donor(states)),  # no question anywhere
+        ALONE: donors.score(read_donor(states)),  # raw scores, before subtracting the others
         "sum minus Patchscope": {
             "mean": difference.mean().item(),
             "interval": core.interval(difference),
@@ -220,7 +219,7 @@ def experiment(
 
 
 def cell(row: dict) -> str:
-    """The rate, and in brackets the rate when a method may also repeat the donor's word."""
+    """The rate with copying blocked, followed by the unrestricted rate."""
     return f"{w26.percent(row)} ({100 * row['copying allowed']:.0f}%)"
 
 
@@ -234,7 +233,9 @@ def summary(result: dict) -> str:
     prompt = result["donor's prompt"]
     lines = [
         f"the donor's prompt: {prompt!r}",
-        "right next word (in brackets: when a method may also repeat the donor's own word)",
+        "Right next word (%) with the donor's word blocked. The swap blocks the stranger's too.",
+        "Parentheses show accuracy with all words allowed.",
+        "The donor's prompt alone uses raw scores, before subtracting the other donors' scores.",
     ]
     for name, questions in result["models"].items():
         lines += ["", f"{name:<38}" + "".join(f"{question:>20}" for question in questions)]
@@ -353,7 +354,7 @@ def check_with(function: Apart, stranger: Tensor) -> None:
 
     everyone = ask(donors.mean(0, keepdim=True))
     mistakes = {
-        "The question saw the donor. Give `ask` something that knows nothing about donor i.": (
+        "The question saw the donor. Give `ask` the average state of the other donors.": (
             ask(donors) + lists
         ),
         "Average the other donors' states first, and then ask. You averaged the answers.": (

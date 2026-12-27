@@ -42,7 +42,7 @@ def with_loops_and_a_list(ranks, rule, draws):
 
     score = ask(range(count))
     lucky = [ask(torch.randperm(count).tolist()) for _ in range(draws)]
-    return [score, lucky, (1 + sum(one >= score for one in lucky)) / (1 + draws)]
+    return [score, lucky, sum(one >= score for one in lucky) / draws]
 
 
 @pytest.mark.parametrize("answer", [w28b.luck, exchanges_the_states, with_loops_and_a_list])
@@ -63,6 +63,58 @@ def variant(order=None, share=None):
     return answer
 
 
+@pytest.mark.parametrize("seed", [22, 117])
+def test_check_allows_chance_identities_and_missing_fixed_points(seed):
+    """A lawful sample can include an identity, or miss a particular fixed point entirely."""
+    generator = torch.Generator().manual_seed(seed)
+    seen = []
+
+    def exchange(count):
+        order = torch.randperm(count, generator=generator)
+        seen.append(order)
+        return order
+
+    before = torch.get_rng_state()
+    w28b.check(variant(order=exchange))
+    assert torch.equal(torch.get_rng_state(), before)
+    assert len(seen) == 40
+    kept = torch.stack(seen) == torch.arange(7)
+    if seed == 22:
+        assert kept[22].all()  # draw 23
+    else:
+        assert not kept[:, 0].any()
+
+
+def derangement(count):
+    own = torch.arange(count)
+    while True:
+        order = torch.randperm(count)
+        if (order != own).all():
+            return order
+
+
+def shuffle_columns(ranks, rule, draws, fix_first=False):
+    """Reorder columns after assigning capitals. A fixed state can hide in any column."""
+    own = torch.arange(ranks.shape[1])
+    score = rule(ranks[:, own, own])
+    lucky = []
+    for _ in range(draws):
+        order = own.clone()
+        start = int(fix_first)
+        order[start:] = start + torch.randperm(len(own) - start)
+        columns = torch.randperm(len(own))
+        lucky.append(rule(ranks[:, columns, order[columns]]))
+    return score, torch.tensor(lucky), sum(one >= score for one in lucky) / draws
+
+
+def test_check_allows_shuffling_both_axes():
+    w28b.check(shuffle_columns)
+
+
+def plus_one(lucky, score):
+    return (1 + int((lucky >= score).sum())) / (1 + len(lucky))
+
+
 def invented(ranks, rule, draws, value):
     """The right exchanges, but every lucky score is made up."""
     score, _, _ = w28b.luck(ranks, rule, draws)
@@ -76,7 +128,11 @@ def invented(ranks, rule, draws, value):
         (variant(order=lambda count: torch.randint(count, (count,))), "asked for twice"),
         (variant(order=lambda count: torch.arange(count)), "in every draw"),
         (variant(order=lambda count: torch.arange(count).roll(1)), "new random exchange"),
+        (partial(shuffle_columns, fix_first=True), "same capital in every draw"),
+        (variant(order=derangement), "kept its own capital"),
+        (variant(share=plus_one), "divide by `draws`"),
         (variant(share=lambda a, b: (a > b).float().mean().item()), "as high as the reader's, too"),
+        (variant(share=lambda a, b: (a == b).float().mean().item()), "at least as high"),
         (variant(share=lambda a, b: a.mean().item()), "at least as high"),
         (lambda r, rule, n: rule(r[:, range(7), range(7)]), "three things"),
         (lambda r, rule, n: (0.0, *w28b.luck(r, rule, n)[1:]), "first thing to return"),
@@ -97,6 +153,49 @@ def test_check_names_the_mistake(mistake, message):
 
 def ranks_of(scores):
     return (scores[..., None, :] > scores[..., :, None]).sum(-1)
+
+
+def test_luck_counts_ties_and_distinguishes_nearby_scores():
+    ranks = torch.zeros(1, 2, 2)
+    scores = iter([0.5, 0.5 - 1e-10, 0.5, 0.5 + 1e-10])
+    score, lucky, share = w28b.luck(ranks, lambda _: next(scores), 3)
+    assert score == 0.5 and lucky.tolist() == [0.5 - 1e-10, 0.5, 0.5 + 1e-10]
+    assert share == 2 / 3
+    assert w28b.luck(ranks, lambda _: 0.5, 3)[-1] == 1
+
+
+def test_tying_the_95th_percentile_does_not_beat_it():
+    ranks = torch.zeros(1, 7, 7)
+    assert not w28b.beats_its_luck(ranks, k=1)
+
+
+def test_one_case_rejects_smoothed_shares():
+    ranks = 1 - torch.eye(7)[None]
+    with pytest.raises(AssertionError, match="divide by the number of draws"):
+        w28b.one_case(variant(share=plus_one), w28.recall, ranks, k=1, draws=1000)
+
+
+def test_summary_distinguishes_percentiles_from_tail_counts():
+    saved = core.saved("W28b")
+    text = w28b.summary(saved)
+    assert "95% below" not in text and "95th percentile" in text
+    assert "including ties" in text
+    gpt, smol = text.split("SmolLM2")
+    assert re.search(r"random matrix, nine depths, top 10\s+93%\s+88%\s+93%\s+143\b", gpt)
+    assert re.search(r"logit lens, first 5 depths, top 10\s+82%\s+61%\s+72%\s+3\b", smol)
+
+
+def test_summary_keeps_counts_after_notebook_rounding():
+    def three_ties(ranks, rule, draws):
+        lucky = torch.zeros(draws)
+        lucky[:3] = 1
+        return 1, lucky, 3 / draws
+
+    draws = 10_000
+    case = w28b.one_case(three_ties, w28.recall, torch.zeros(1, 7, 7), k=1, draws=draws)
+    row = {"countries": 7, "of": 7, "blocks run": [1], "cases": {"toy": case}, w28b.ABOVE: {}}
+    result = core.readable({"exchanges": draws, "models": {"test": row}})
+    assert re.search(r"toy\s+100%\s+0%\s+0%\s+3\b", w28b.summary(result))
 
 
 @pytest.mark.parametrize("alike", [False, True])
@@ -196,7 +295,7 @@ def test_guide_quotes_the_saved_result():
         "logit lens gets {} by luck and its J-lens {}".format(*luck),
     ]
     assert not [quote for quote in quotes if quote not in text]
-    for reader in (ten, one):  # "also beats the random matrix"
+    for reader in (ten, one):  # both scores exceed the average for five independent tries
         assert reader["score"] > reader["independent tries would give"]
 
 
@@ -240,6 +339,15 @@ def test_a_rerun_gives_the_saved_result():
     except OSError:
         pytest.skip("GPT-2 is not in the local cache")
     assert again["models"]["GPT-2"] == core.saved("W28b")["models"]["GPT-2"]
+
+
+def test_long_run_names_the_tested_layers_and_handles_ties():
+    wide = core.saved("W28_models")
+    text = w28_models.summary(wide)
+    assert "95th percentile" in text and "95% below" not in text
+    assert "every layer" not in text
+    for row in wide.values():
+        assert f"blocks {row['depths'][0]}–{row['depths'][-1]}" in text
 
 
 def test_the_long_run_agrees_with_the_notebook():

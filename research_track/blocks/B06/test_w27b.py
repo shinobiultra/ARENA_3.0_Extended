@@ -61,11 +61,22 @@ def by_sorting_twice(words, countries, capitals):
     return torch.stack([place[rows, capitals], place[rows, capitals.roll(-1)]])
 
 
-@pytest.mark.parametrize(
-    "answer", [w27b.name_alone, one_country_at_a_time, by_sorting, by_sorting_twice]
-)
+def by_first_tied_position(words, countries, capitals):
+    scores = cosines(words[countries] - words[countries].mean(0), words)
+    targets = torch.stack([capitals, capitals.roll(-1)], dim=1)
+    ordered = (-scores).sort(dim=1).values
+    return torch.searchsorted(ordered, -scores.gather(1, targets), side="left").T
+
+
+@pytest.mark.parametrize("answer", [w27b.name_alone, one_country_at_a_time, by_first_tied_position])
 def test_check_accepts_correct_answers(answer):
     w27b.check(answer)
+
+
+def test_ties_count_neither_the_word_itself_nor_other_words_in_the_same_direction():
+    words = torch.tensor([[1.0, 0.0], [-1.0, 0.0], [2.0, 0.0], [-2.0, 0.0]])
+    countries, capitals = torch.tensor([0, 1]), torch.tensor([2, 3])
+    assert w27b.name_alone(words, countries, capitals).tolist() == [[0, 0], [2, 2]]
 
 
 def places(scores, right):
@@ -101,10 +112,18 @@ def without_the_country(words, countries, capitals):
     return torch.stack([places(alike, capitals), places(alike, capitals.roll(-1))])
 
 
+def distinct_scores_above_next_capital(words, raw, names, capitals):
+    pairs = zip(cosines(names, words), capitals.roll(-1), strict=True)
+    return torch.stack([(scores.unique() > scores[target]).sum() for scores, target in pairs])
+
+
 @pytest.mark.parametrize(
     ("mistake", "message"),
     [
         (broken(), "long ones win"),
+        (by_sorting, "ties"),
+        (by_sorting_twice, "ties"),
+        (variant(second=distinct_scores_above_next_capital), "ties"),
         (variant(first=lambda w, raw, n, c: places(cosines(raw, w), c)), "Subtract their average"),
         (variant(first=lambda w, raw, n, c: places(raw @ w.T, c)), "Subtract their average"),
         (variant(first=lambda w, raw, n, c: places(cosines(n, w), c) + 1), "place 0"),
@@ -199,7 +218,8 @@ def test_guide_quotes_the_saved_result():
         f"{rate(smol[w27b.WITH_LENS])} like the first control",
         f"word embedding found {rate(first)} of the capitals in GPT-2",
         f"So the {rate(smol[w27b.WITH_LENS])} said little about the name",
-        f"In GPT-2 it works, with {rate(gpt[w27b.WITH_LENS])}",
+        f"In GPT-2 it works, with {rate(gpt[w27b.WITH_LENS])} of capitals",
+        f"{rate(gpt[w27b.OWN_NAME][w27b.WITH_LENS])} of the countries' own names",
         f"for only {rate(smol[w27b.OWN_NAME][w27b.WITH_LENS])} of the countries",
         f"still gets {rate(smol[w27b.STATE])}, not {rate(smol[w27b.NO_LENS])}",
         f"the name's vector finds {rate(smol[w27b.WORDS_TOO])}",
