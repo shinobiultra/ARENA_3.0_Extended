@@ -1,0 +1,41 @@
+Loaded pretrained model gpt2-small into HookedTransformer
+layer 10 sample 1: MLP worth 0.0390 nats
+layer 10 sample 2: MLP worth 0.0353 nats
+layer 10 sample 3: MLP worth 0.0426 nats
+
+===== LAYER 10: share of the loss recovered, samples 1 2 3; active units per token {'neurons': 426.2, 'released': 74.2, 'ours 0': 32.3, 'ours 1': 32.3, 'ours 2': 32.3}
+  neurons           |   1: -2.31 -2.45 -2.15 |   4: -1.38 -1.70 -1.18 |  16: -0.60 -0.94 -0.49 |  32: -0.22 -0.49 -0.20 |  64: +0.11 -0.07 +0.11 | 128: +0.34 +0.24 +0.32 | 256: +0.42 +0.37 +0.46 | 512: +0.52 +0.49 +0.57 | all: +1.00 +1.00 +1.00 
+  released          |   1: +0.08 +0.00 +0.07 |   4: +0.08 +0.10 +0.14 |  16: +0.02 +0.08 +0.19 |  32: +0.11 +0.17 +0.27 |  64: +0.19 +0.26 +0.33 | 128: +0.21 +0.26 +0.34 | 256: +0.21 +0.26 +0.34 | 512: +0.21 +0.26 +0.34 | all: +0.22 +0.27 +0.35 
+  ours (3 seeds)    |   1: +0.15 +0.09 +0.15 |   4: +0.04 +0.05 +0.05 |  16: -0.12 -0.19 +0.03 |  32: -0.16 -0.20 +0.04 |  64: +nan +nan +nan | 128: +nan +nan +nan | 256: +nan +nan +nan | 512: +nan +nan +nan | all: -0.15 -0.19 +0.04 
+  neurons, random   |   1: -0.01 -0.01 +0.00 |   4: -0.04 -0.04 -0.03 |  16: -0.06 -0.09 -0.09 |  32: -0.18 -0.27 -0.26 |  64: -0.34 -0.33 -0.33 | 128: -0.47 -0.52 -0.50 | 256: -0.57 -0.56 -0.42 | 512: +0.25 +0.19 +0.28 
+  released, random  |   1: -0.01 -0.01 -0.00 |   4: -0.04 -0.05 -0.03 |  16: -0.21 -0.19 -0.10 |  32: -0.36 -0.29 -0.17 |  64: -0.02 +0.05 +0.14 | 128: +0.16 +0.22 +0.28 | 256: +0.16 +0.22 +0.28 | 512: +0.16 +0.22 +0.29 
+  32 neurons, refitted readout: -0.016 -0.162 +0.083
+  128 neurons, refitted readout: +0.580 +0.504 +0.595
+  winning rule, neurons: 1: mean/abs,mean/abs,mean/abs; 4: mean/dev,mean/dev,mean/dev; 16: mean/dev,mean/dev,mean/dev; 32: mean/dev,mean/dev,mean/dev; 64: mean/dev,mean/dev,mean/dev; 128: mean/dev,mean/dev,mean/dev; 256: mean/dev,mean/dev,mean/dev; 512: mean/abs,mean/dev,mean/dev; None: mean/dev,mean/dev,mean/dev
+  winning rule, released: 1: zero/abs,zero/abs,zero/abs; 4: zero/abs,zero/abs,zero/abs; 16: zero/abs,zero/abs,zero/abs; 32: zero/abs,zero/abs,zero/abs; 64: zero/abs,zero/abs,zero/abs; 128: zero/abs,zero/abs,zero/abs; 256: zero/abs,zero/abs,zero/abs; 512: zero/abs,zero/abs,zero/abs; None: mean/dev,mean/dev,mean/dev
+  winning rule, ours 0: 1: zero/abs,zero/abs,zero/abs; 4: zero/abs,zero/abs,zero/abs; 16: zero/abs,zero/abs,zero/abs; 32: zero/abs,zero/abs,zero/abs; None: mean/dev,zero/abs,mean/dev
+  checks: all neurons [1.0, 1.0, 1.0] | shuffled writes at 32 [-0.73, -0.819, -0.643]
+  released: A gap [0.331, 0.662, 0.464] 95% [(0.17, 1.06), (0.38, 1.26), (0.28, 0.99)] -> HOLDS | B [0.107, 0.173, 0.267] -> fails | C neurons needed [64, 128, 128] -> fails   (layer 10, not deciding)
+  ours: A gap [0.064, 0.29, 0.233] 95% [(-0.18, 0.22), (0.13, 0.66), (0.11, 0.43)] -> fails | B [-0.161, -0.199, 0.036] -> fails | C neurons needed [64, 64, 64] -> fails   (layer 10, not deciding)
+layer 8: trained our transcoder, seed 0
+layer 8: trained our transcoder, seed 1
+layer 8: trained our transcoder, seed 2
+layer 8 sample 1: MLP worth 0.0447 nats
+layer 8 sample 2: MLP worth 0.0512 nats
+layer 8 sample 3: MLP worth 0.0513 nats
+
+===== LAYER 8: share of the loss recovered, samples 1 2 3; active units per token {'neurons': 406.0, 'released': 70.3, 'ours 0': 32.9, 'ours 1': 32.9, 'ours 2': 32.9}
+  neurons           |   1: -1.32 -1.12 -1.07 |   4: -0.93 -0.84 -0.85 |  16: -0.50 -0.43 -0.49 |  32: -0.28 -0.27 -0.33 |  64: -0.08 -0.08 -0.06 | 128: +0.08 +0.07 +0.09 | 256: +0.26 +0.25 +0.27 | 512: +0.51 +0.47 +0.51 | all: +1.00 +1.00 +1.00 
+  released          |   1: +0.20 +0.15 +0.19 |   4: +0.26 +0.29 +0.30 |  16: +0.35 +0.39 +0.39 |  32: +0.40 +0.43 +0.42 |  64: +0.43 +0.47 +0.45 | 128: +0.43 +0.47 +0.46 | 256: +0.43 +0.47 +0.46 | 512: +0.43 +0.47 +0.46 | all: +0.43 +0.47 +0.46 
+  ours (3 seeds)    |   1: -0.04 +0.02 +0.05 |   4: +0.02 +0.13 +0.09 |  16: +0.32 +0.44 +0.35 |  32: +0.43 +0.53 +0.42 |  64: +nan +nan +nan | 128: +nan +nan +nan | 256: +nan +nan +nan | 512: +nan +nan +nan | all: +0.46 +0.54 +0.44 
+  neurons, random   |   1: -0.01 +0.01 -0.00 |   4: -0.00 -0.03 -0.01 |  16: -0.05 -0.02 -0.04 |  32: -0.11 -0.12 -0.07 |  64: -0.13 -0.12 -0.17 | 128: -0.15 -0.11 -0.25 | 256: -0.34 -0.23 -0.24 | 512: +0.04 +0.06 +0.08 
+  released, random  |   1: -0.00 +0.01 +0.01 |   4: +0.01 -0.02 +0.00 |  16: +0.06 +0.06 +0.09 |  32: +0.05 +0.14 +0.14 |  64: +0.19 +0.26 +0.23 | 128: +0.27 +0.32 +0.31 | 256: +0.27 +0.32 +0.31 | 512: +0.27 +0.32 +0.31 
+  32 neurons, refitted readout: +0.421 +0.426 +0.390
+  128 neurons, refitted readout: +0.729 +0.731 +0.720
+  winning rule, neurons: 1: mean/abs,mean/abs,mean/abs; 4: mean/dev,mean/dev,mean/dev; 16: mean/dev,mean/dev,mean/dev; 32: mean/dev,mean/dev,mean/dev; 64: mean/dev,mean/dev,mean/dev; 128: mean/dev,mean/dev,mean/dev; 256: mean/dev,mean/dev,mean/dev; 512: mean/dev,mean/dev,mean/dev; None: mean/dev,mean/dev,mean/dev
+  winning rule, released: 1: zero/abs,zero/abs,zero/abs; 4: zero/abs,zero/abs,zero/abs; 16: zero/abs,zero/abs,zero/abs; 32: zero/abs,zero/abs,zero/abs; 64: zero/abs,zero/abs,zero/abs; 128: zero/abs,zero/abs,zero/abs; 256: zero/abs,zero/abs,zero/abs; 512: zero/abs,zero/abs,zero/abs; None: zero/abs,mean/dev,mean/dev
+  winning rule, ours 0: 1: zero/abs,zero/abs,zero/abs; 4: zero/abs,zero/abs,zero/abs; 16: zero/abs,zero/abs,zero/abs; 32: zero/abs,zero/abs,zero/abs; None: mean/dev,mean/dev,mean/dev
+  checks: all neurons [1.0, 1.0, 1.0] | shuffled writes at 32 [-0.662, -0.581, -0.487]
+  released: A gap [0.684, 0.705, 0.75] 95% [(0.48, 1.14), (0.55, 0.91), (0.56, 1.13)] -> HOLDS | B [0.405, 0.435, 0.424] -> HOLDS | C neurons needed [512, 512, 512] -> HOLDS
+  ours: A gap [0.712, 0.798, 0.748] 95% [(0.47, 1.28), (0.58, 1.16), (0.54, 1.18)] -> HOLDS | B [0.432, 0.528, 0.421] -> HOLDS | C neurons needed [512, 3072, 512] -> HOLDS
+peak 2220 MiB reserved
