@@ -117,20 +117,39 @@ def named_by_each(one: Group) -> Tensor:
     return (one.new_before[:, None, None] == shown).any(1)
 
 
+def same_places(chosen: list[Group]) -> Tensor:
+    """`[feature, 2]`: does another description of its word name exactly the same new places, and do
+    all of them? If all do, the own description can't beat a borrowed one."""
+    rows = []
+    for one in chosen:
+        named = named_by_each(one)
+        equal = (named[:, :, None] == named[:, None]).all(0)  # [description, description]
+        others = equal.sum(1) - 1
+        rows.append(torch.stack([others > 0, others == len(equal) - 1], dim=1))
+    return torch.cat(rows)
+
+
 def against_every_list(chosen: list[Group]) -> dict:
     """The average hides how good the best loan is. For how many features does the own description
     beat every other description of the same word?"""
-    wins, ties, guessing = 0, 0, 0.0
+    wins, ties, same, guessing = 0, 0, 0, 0.0
     for one in chosen:
         named = named_by_each(one).double()
         rates = named.T @ (one.new > 0).double() / named.sum(0)[:, None]  # [description, feature]
         best = rates.topk(2, dim=0).values
         others = rates.masked_fill(torch.eye(len(rates), dtype=torch.bool), -1).amax(0)
         wins += int((rates.diagonal() > others + 1e-9).sum())
-        ties += int(((rates.diagonal() - others).abs() <= 1e-9).sum())
+        tied = (rates.diagonal() - others).abs() <= 1e-9
+        ties += int(tied.sum())
+        same += int((tied & same_places([one])[:, 0]).sum())
         # If we handed out the descriptions at random, one in n features would get the best list.
         guessing += ((best[0] > best[1] + 1e-9).double() / len(rates)).sum().item()
-    return {"own is best": wins, "tied": ties, "own is best by chance": guessing}
+    return {
+        "own is best": wins,
+        "tied": ties,
+        "tied with a list that names the same places": same,
+        "own is best by chance": guessing,
+    }
 
 
 def missed(chosen: list[Group]) -> Tensor:
@@ -176,6 +195,23 @@ def reported(table: dict[str, Tensor]) -> dict:
             "fires nearly always anyway": int((nothing & (rates[:, 2] >= ALWAYS)).sum()),
         },
         "gains 20 points or more": int((lead >= 0.2).sum()),
+    }
+
+
+def without_a_choice(table: dict[str, Tensor], stuck: Tensor) -> dict:
+    """What can the features gain whose word has more than one list? `stuck` marks all others."""
+    lead, anywhere = table[RATES[0]] - table[RATES[1]], table[RATES[2]]
+    nothing, always = lead <= 0.01, anywhere >= ALWAYS
+    return {
+        "every list names the same places": int(stuck.sum()),
+        "of these, fires nearly always": int((stuck & always).sum()),
+        "gain nothing, though the lists differ": {
+            "fires nearly always": int((nothing & ~stuck & always).sum()),
+            "the others": int((nothing & ~stuck & ~always).sum()),
+        },
+        "features whose lists differ": int((~stuck).sum()),
+        "their mean gain": lead[~stuck].mean().item(),
+        "interval": w20.resample(lead[~stuck], table["word"][~stuck], torch.mean),
     }
 
 
@@ -239,6 +275,7 @@ def experiment(
         "words in each half": len(words) // 2,
         "word before": reported(table),
         "against every other description": against_every_list(chosen),
+        "lists that name the same places": without_a_choice(table, same_places(chosen)[:, 1]),
         "firings that the own description names": w20.median(missed(chosen)),
         "by word": by_word(table),
         "example": example(words, fired) if count == course_text.COUNT else [],
@@ -284,6 +321,9 @@ def summary(result: dict) -> str:
     for name in RATES:
         lines.append(f"  {name:<38}{show(main['rates'][name]):>18}")
     gap, nothing = main["own minus borrowed"], main["gains at most one point"]
+    stuck = result["lists that name the same places"]
+    idle = stuck["gain nothing, though the lists differ"]
+    low, high = (f"{100 * one:+.0f}" for one in stuck["interval"])
     lines += [
         "  (for the intervals we resample whole words)",
         "",
@@ -293,6 +333,17 @@ def summary(result: dict) -> str:
             f"{nothing['fires nearly always anyway']} of them fire on {percent(ALWAYS)} or more of "
             f"their word's places anyway"
         ),
+        (
+            f"  {stuck['every list names the same places']} features can't gain, because every list "
+            f"of their word names the same places ({stuck['of these, fires nearly always']} of them "
+            f"fire on {percent(ALWAYS)} or more)"
+        ),
+        (
+            f"  the other {stuck['features whose lists differ']} gain "
+            f"{100 * stuck['their mean gain']:+.0f} [{low}, {high}] points. {idle['fires nearly always']} "
+            f"of them gain at most one and fire on {percent(ALWAYS)} or more, "
+            f"{idle['the others']} gain at most one and don't"
+        ),
         f"  {main['gains 20 points or more']} features gain 20 points or more",
         (
             f"  by word: higher for {gap['words where it is higher']} of {main['words']}, lower "
@@ -300,8 +351,12 @@ def summary(result: dict) -> str:
         ),
         (
             f"own description better than every other one of its word: {every['own is best']} of "
-            f"{main['features']} features ({every['tied']} ties). By chance: "
-            f"{every['own is best by chance']:.0f}"
+            f"{main['features']} features. By chance: {every['own is best by chance']:.0f}"
+        ),
+        (
+            f"  {every['tied']} ties, {every['tied with a list that names the same places']} of them "
+            "with a list that names the same places. Another list is better for "
+            f"{main['features'] - every['own is best'] - every['tied']}"
         ),
         (
             "firings at a place that the own description names (median): "

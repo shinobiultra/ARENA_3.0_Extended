@@ -276,6 +276,26 @@ def test_features_that_point_elsewhere_are_found_by_when_they_fire():
     assert w18b.kinds(scores)[w18b.ALIKE] == 1 and scores[w18b.FIRING][0, 0] > 0.99
 
 
+def test_reading_from_whole_copies():
+    """The other run writes the same states along turned directions. So it has no twin of ours, but
+    its copy is perfect. A run that never reads our feature loses it."""
+    states, axis, _ = some_states(2)
+    turned = torch.linalg.qr(torch.randn(60, 60, generator=torch.Generator().manual_seed(0))).Q
+    ours, both = planted(axis[:12], axis[:12]), torch.cat([turned, -turned])
+    for theirs, kept in ((planted(both, both), True), (planted(axis[1:12], axis[1:12]), False)):
+        found = w18_table.read_from_copies(ours, theirs, states, torch.arange(1))
+        assert found[w18b.OWN_COPY] > 0.999 and found[w18b.WITHOUT] <= 0.01
+        assert found[w18b.OWN_REST] > 0.999  # its neighbors write other coordinates
+        assert (found[w18b.THEIR_COPY] > 0.999) == kept
+        assert (found[w18b.MOVED] > 0.999) == kept  # no error, so nothing to move
+        assert found[w18b.THEIR_REST] < 0.99  # the four nearest did a part of the work
+        assert not measured(ours, theirs, states)[0].twin[0]
+    assert 0 < found[w18b.MOVED] < 0.9  # an error that has nothing to do with the word does less
+    ours, theirs = torch.cat([axis[3:4] + axis[4:5], axis[20:24]]), planted(axis[:12], axis[:12])
+    found = w18_table.read_from_copies(planted(ours, ours), theirs, states, torch.arange(1))
+    assert found[w18b.THEIR_COPY] > 0.999 and found[w18b.THEIR_REST] <= 0.01
+
+
 def test_smallest_number_of_parts():
     scores = torch.tensor([[0.6, 0.4, 0.7, 0.7], [0.1, 0.5, 0.2, 0.6], [0.1, 0.2, 0.3, 0.4]])
     assert w18b.smallest(scores).tolist() == [1, 2, 0]
@@ -319,8 +339,9 @@ def test_guide_quotes_the_saved_result():
     def cells(name):
         return " | ".join(map(str, w18b.of_a_hundred(groups[name]["kinds"])))
 
-    near, own = (
-        alone["sets of parts"][name]["middle scores"][-1] for name in (w18b.DIRECTION, w18b.OWN)
+    whole = result["missing, read from a whole copy"][w18b.NO_TWIN]
+    there, rest, own, own_rest, without, moved = (
+        whole["copies"][name]["at least half"] for name in w18b.COPIES
     )
     lost = w18b.of_a_hundred(groups[w18b.STRONG]["kinds"])[-1]
     seen = result["without a twin, scored on the first half"]
@@ -334,16 +355,23 @@ def test_guide_quotes_the_saved_result():
         f"| With a twin | {cells(w18b.TWIN)} |",
         f"| … that fire weakly | {cells(w18b.WEAK)} |",
         f"such features without a twin, the other run can rebuild {100 - lost}",
-        f"the middle score of the features without a twin is {near:.2f}",
-        f"They explain {own:.2f}.",
+        f"at least half of the firing for {w18.percent(there)} of the missing features",
+        f"our own run's copy only manages {w18.percent(own)}, and {w18.percent(without)} if we take",
+        f"an error from another word leaves {w18.percent(moved)}",
+        f"without them, it's {w18.percent(rest)}",
         f"compare {missing} with {w18b.of_a_hundred(twins['kinds'])[-1]}, not with 0",
-        f"{bars[0]} of the features without a twin are missing. Ask for 0.7, and it's {bars[1]}",
+        f"enough for {bars[0]} of the features without a twin, and at 0.7 for {bars[1]}",
         f"With a twin, it's {bars[2]} and {bars[3]}",
         f"only {w18b.of_a_hundred(seen['kinds'])[-1]} of 100 would seem to be missing",
         "the score drops from {:.2f} to {:.2f}".format(*result["on model"]["scores"]),
     ]
     assert not [quote for quote in quotes if quote not in text]
     assert result["on model"]["scores"][0] >= w18b.HALF
+    # The same 250 features that the table counts, and an own copy that doesn't need its neighbors.
+    count = alone["features"] * alone["kinds"][w18b.MISSING]
+    assert whole["features"] == pytest.approx(count, abs=0.5) and own_rest > there
+    copies = whole["copies"]
+    assert copies[w18b.THEIR_COPY]["interval"][0] > copies[w18b.MOVED]["interval"][1]
 
 
 def test_the_feature_on_model_is_the_one_from_the_first_exercise():

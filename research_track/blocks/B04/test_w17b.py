@@ -232,6 +232,7 @@ def test_guide_quotes_the_saved_result():
         return w17.percent(found["right words"]["mean"])
 
     same, paid, fixed = alone[w17b.SAME], alone[w17b.PAID], more[w17b.FIXED]
+    picked = result[w17b.PER_WORD][w17b.PAGES]
     extra = same["more damage than the dictionary"]
     low, high = extra["interval"]
     quotes = [
@@ -252,10 +253,33 @@ def test_guide_quotes_the_saved_result():
         f"Now the same {fixed['numbers'][1]} numbers get {right_words(fixed)} right",
         f"{own['numbers'][0]} numbers instead of {same['numbers'][0]}",
         f"{extra['mean']:+.2f} [{low:+.2f}, {high:+.2f}]".replace("-", "−"),
+        f"the same error takes {picked['numbers'][0]} numbers on the pages",
+        f"and {picked['numbers'][1]} instead of {paid['numbers'][1]} on the lists",
+        f"(with {right_words(picked)} right)",
     ]
+    # "Most of the saving comes from the picking"
+    for place, plain in enumerate((same, paid)):
+        pca, chosen, features = (row["numbers"][place] for row in (plain, picked, own))
+        assert (pca - chosen) / (pca - features) > 0.65
     assert not [quote for quote in quotes if quote not in text]
     assert fixed["numbers"] == same["numbers"] and low < 0 < high
     assert own["damage on the pages"] == core.saved("W16")["stand-ins"][w16.COPY]["divergence"]
+
+
+def test_pca_can_pick_its_directions_for_each_word():
+    """Each state lies along one of six directions. One set for all words needs all six of them, and
+    a set for each word needs one."""
+    generator = torch.Generator().manual_seed(0)
+    axis = torch.linalg.qr(torch.randn(40, 40, generator=generator)).Q
+    which = torch.arange(3000) % 6
+    sign = torch.randn(3000, generator=generator).sign()
+    words = (sign * (2 + 0.3 * which))[:, None] * axis[which]
+    states, elsewhere = words[:600], words[600:]
+    copy = states + 0.5 * axis[which[:600] + 10]
+    new, count = w17b.chosen_per_word(states, elsewhere, copy)
+    assert count == 1 and w17b.rival(states, elsewhere, copy, 1)[2] == 6
+    assert (new - states).square().sum() <= (states - copy).square().sum()
+    assert_close(new, states, atol=0.3, rtol=0)
 
 
 def test_the_other_lists_share_no_word_with_the_test():

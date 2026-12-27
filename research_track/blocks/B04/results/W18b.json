@@ -303,6 +303,114 @@
    "0.7": 0.772
   }
  },
+ "missing, read from a whole copy": {
+  "without a twin": {
+   "features": 250,
+   "copies": {
+    "the other run's copy": {
+     "at least half": 0.368,
+     "interval": [
+      0.308,
+      0.428
+     ],
+     "middle score": 0.372
+    },
+    "that copy without the 4 nearest features": {
+     "at least half": 0.076,
+     "interval": [
+      0.044,
+      0.112
+     ],
+     "middle score": 0.077
+    },
+    "our own run's copy": {
+     "at least half": 0.472,
+     "interval": [
+      0.408,
+      0.536
+     ],
+     "middle score": 0.457
+    },
+    "our copy without the 4 nearest features": {
+     "at least half": 0.428,
+     "interval": [
+      0.368,
+      0.492
+     ],
+     "middle score": 0.429
+    },
+    "our copy without the feature itself": {
+     "at least half": 0.024,
+     "interval": [
+      0.008,
+      0.044
+     ],
+     "middle score": 0.003
+    },
+    "the state with an error from another word": {
+     "at least half": 0.236,
+     "interval": [
+      0.184,
+      0.288
+     ],
+     "middle score": 0.323
+    }
+   }
+  },
+  "with a twin": {
+   "features": 97,
+   "copies": {
+    "the other run's copy": {
+     "at least half": 0.227,
+     "interval": [
+      0.144,
+      0.309
+     ],
+     "middle score": 0.235
+    },
+    "that copy without the 4 nearest features": {
+     "at least half": 0.021,
+     "interval": [
+      0.0,
+      0.052
+     ],
+     "middle score": -0.0
+    },
+    "our own run's copy": {
+     "at least half": 0.196,
+     "interval": [
+      0.124,
+      0.278
+     ],
+     "middle score": 0.178
+    },
+    "our copy without the 4 nearest features": {
+     "at least half": 0.124,
+     "interval": [
+      0.062,
+      0.186
+     ],
+     "middle score": 0.084
+    },
+    "our copy without the feature itself": {
+     "at least half": 0.01,
+     "interval": [
+      0.0,
+      0.031
+     ],
+     "middle score": -0.0
+    },
+    "the state with an error from another word": {
+     "at least half": 0.021,
+     "interval": [
+      0.0,
+      0.052
+     ],
+     "middle score": 0.14
+    }
+   }
+  }
+ },
  "on model": {
   "feature": 19806,
   "scores": [

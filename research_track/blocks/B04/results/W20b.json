@@ -45,7 +45,22 @@
  "against every other description": {
   "own is best": 146,
   "tied": 186,
+  "tied with a list that names the same places": 122,
   "own is best by chance": 34.334
+ },
+ "lists that name the same places": {
+  "every list names the same places": 48,
+  "of these, fires nearly always": 31,
+  "gain nothing, though the lists differ": {
+   "fires nearly always": 45,
+   "the others": 50
+  },
+  "features whose lists differ": 526,
+  "their mean gain": 0.244,
+  "interval": [
+   0.194,
+   0.303
+  ]
  },
  "firings that the own description names": 0.311,
  "by word": [

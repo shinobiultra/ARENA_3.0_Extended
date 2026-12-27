@@ -86,6 +86,60 @@ def firings(run: Dictionary, states: Tensor) -> course_text.Firings:
     return course_text.Firings(*(torch.cat(part) for part in zip(*found, strict=True)))
 
 
+def read_from_copies(
+    ours: Dictionary, theirs: Dictionary, states: Tensor, picks: Tensor
+) -> dict[str, Tensor]:
+    """Read our features from a whole copy of the state, each with its own `read` and `threshold`.
+    One weight per feature comes from the first half of the words. The score is the share of variance
+    that it explains on the second half. Features that we take out of a copy stay at their average."""
+    half, itself = len(states) // 2, torch.arange(len(picks))
+    write = F.normalize(ours.write[picks], dim=1)
+
+    def nearest(run: Dictionary) -> Tensor:
+        cosine = write @ F.normalize(run.write, dim=1).T
+        if run is ours:
+            cosine[itself, picks] = -1
+        return cosine.topk(w18b.PARTS, 1).indices
+
+    def read(new: Tensor) -> Tensor:
+        return (new - ours.center) @ ours.read[picks].T + ours.threshold[picks]
+
+    def copy(run: Dictionary, *taken: Tensor) -> tuple[Tensor, list[Tensor]]:
+        """A copy of all states, and what some features of each row `[our feature, part]` add to it,
+        as our features read it."""
+        adds = [torch.einsum("npd,nd->np", run.write[some], ours.read[picks]) for some in taken]
+        copies, parts = [], [[] for _ in taken]
+        for some in states.split(2048):
+            codes = run.encode(some)
+            copies.append(run.decode(codes))
+            for found, features, add in zip(parts, taken, adds, strict=True):
+                found.append((codes[:, features] * add).sum(-1))
+        return torch.cat(copies), [torch.cat(found) for found in parts]
+
+    def without(new: Tensor, part: Tensor) -> Tensor:
+        return read(new) - part + part[:half].mean(0)
+
+    own, (feature, near) = copy(ours, picks[:, None], nearest(ours))
+    other, (neighbors,) = copy(theirs, nearest(theirs))
+    error = (other - states).roll(len(states) // 3, 0)  # the error at another word
+    wanted = torch.relu(read(states))
+    seen, unseen = wanted.split([half, len(states) - half])
+    found = {}
+    for name, reading in (
+        (w18b.THEIR_COPY, read(other)),
+        (w18b.THEIR_REST, without(other, neighbors)),
+        (w18b.OWN_COPY, read(own)),
+        (w18b.OWN_REST, without(own, near)),
+        (w18b.WITHOUT, without(own, feature)),
+        (w18b.MOVED, read(states + error)),
+    ):
+        early, late = torch.relu(reading).split([half, len(states) - half])
+        weight = (early * seen).sum(0) / early.square().sum(0).clamp(min=1e-9)
+        missed = (unseen - weight * late).square().sum(0)
+        found[name] = 1 - missed / (unseen - unseen.mean(0)).square().sum(0)
+    return found
+
+
 # The numbers for the first exercise
 
 
@@ -238,6 +292,8 @@ def measure(count: int = course_text.COUNT, picks: int = w18b.PICKS) -> tuple[di
     familiar = torch.tensor([shown["some of them"][0]["feature"]])
     chosen = torch.cat([random_picks(pair.often, picks), familiar])
     arrays |= {f"rebuild, {name}": one for name, one in for_rebuilding(pair, chosen).items()}
+    copies = read_from_copies(ours, theirs, states, chosen)
+    arrays |= {f"rebuild, from {name}": scores for name, scores in copies.items()}
     one, other = pair.fired
     facts = {
         "words": len(words),
