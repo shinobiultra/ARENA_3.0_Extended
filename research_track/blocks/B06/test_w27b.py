@@ -33,35 +33,37 @@ def broken():
 # The exercise
 
 
-def one_country_at_a_time(read, words, countries, capitals):
+def one_country_at_a_time(words, countries, capitals):
     count, rows = len(countries), []
     average = sum(words[country] for country in countries) / count
-    for lens, shift in ((True, 0), (False, 0), (False, 1)):
+    for shift in (0, 1):
         row = []
         for i in range(count):
-            name = words[countries[i]] - average
-            scores = read(name[None])[0] if lens else torch.cosine_similarity(name[None], words)
-            wanted = scores[capitals[(i + shift) % count]]
-            row.append(int((scores > wanted).sum()))
+            scores = torch.cosine_similarity((words[countries[i]] - average)[None], words)
+            row.append(int((scores > scores[capitals[(i + shift) % count]]).sum()))
         rows.append(torch.tensor(row))
     return torch.stack(rows)
 
 
-def by_sorting(read, words, countries, capitals):
+def by_sorting(words, countries, capitals):
     names = words[countries] - words[countries].mean(0, keepdim=True)
-    unit = torch.nn.functional.normalize
-    alike = unit(names, dim=1) @ unit(words, dim=1).T
+    order = cosines(names, words).argsort(dim=-1, descending=True)
     following = torch.cat([capitals[1:], capitals[:1]])
-    rows = []
-    for scores, right in ((read(names), capitals), (alike, capitals), (alike, following)):
-        wanted = scores[torch.arange(len(right)), right]
-        ordered = scores.sort(-1).values.contiguous()
-        higher = torch.searchsorted(ordered, wanted[:, None].contiguous(), right=True)[:, 0]
-        rows.append(scores.shape[1] - higher)
-    return torch.stack(rows)
+    return torch.stack(
+        [(order == right[:, None]).int().argmax(1) for right in (capitals, following)]
+    )
 
 
-@pytest.mark.parametrize("answer", [w27b.name_alone, one_country_at_a_time, by_sorting])
+def by_sorting_twice(words, countries, capitals):
+    alike = cosines(words[countries] - words[countries].mean(0), words)
+    place = alike.argsort(dim=-1, descending=True).argsort(dim=-1)
+    rows = torch.arange(len(countries))
+    return torch.stack([place[rows, capitals], place[rows, capitals.roll(-1)]])
+
+
+@pytest.mark.parametrize(
+    "answer", [w27b.name_alone, one_country_at_a_time, by_sorting, by_sorting_twice]
+)
 def test_check_accepts_correct_answers(answer):
     w27b.check(answer)
 
@@ -75,54 +77,56 @@ def cosines(vectors, words):
     return unit(vectors, dim=1) @ unit(words, dim=1).T
 
 
-def variant(first=None, second=None, third=None, center=True):
-    """The right function with one row replaced, or without subtracting the average."""
+def variant(first=None, second=None):
+    """The right function with one row replaced."""
 
-    def answer(read, words, countries, capitals):
+    def answer(words, countries, capitals):
         raw = words[countries]
-        names = raw - raw.mean(0) if center else raw
+        names = raw - raw.mean(0)
         rows = [
-            places(read(names), capitals),
             places(cosines(names, words), capitals),
             places(cosines(names, words), capitals.roll(-1)),
         ]
-        for index, change in enumerate((first, second, third)):
+        for index, change in enumerate((first, second)):
             if change:
-                rows[index] = change(read, words, raw, names, capitals)
+                rows[index] = change(words, raw, names, capitals)
         return torch.stack(rows)
 
     return answer
 
 
-def center_after(read, words, raw, names, capitals):
-    scores = read(raw)
-    return places(scores - scores.mean(0), capitals)
-
-
-def count_ties(read, words, raw, names, capitals):
-    scores = read(names)
-    return (scores >= scores.gather(1, capitals[:, None])).sum(1) - 1
+def without_the_country(words, countries, capitals):
+    alike = cosines(words[countries] - words[countries].mean(0), words)
+    alike[torch.arange(len(countries)), countries] = -2
+    return torch.stack([places(alike, capitals), places(alike, capitals.roll(-1))])
 
 
 @pytest.mark.parametrize(
     ("mistake", "message"),
     [
-        (broken(), "directions only"),
-        (variant(center=False), "before you read them"),
-        (variant(first=center_after), "before you read them"),
-        (variant(first=count_ties), "same score doesn't count"),
-        (variant(first=lambda r, w, raw, n, c: places(r(n), c) + 1), "place 0"),
-        (variant(first=lambda r, w, raw, n, c: places(r(raw - w.mean(0)), c)), "whole vocabulary"),
+        (broken(), "long ones win"),
+        (variant(first=lambda w, raw, n, c: places(cosines(raw, w), c)), "Subtract their average"),
+        (variant(first=lambda w, raw, n, c: places(raw @ w.T, c)), "Subtract their average"),
+        (variant(first=lambda w, raw, n, c: places(cosines(n, w), c) + 1), "place 0"),
         (
-            variant(second=lambda r, w, raw, n, c: places(cosines(raw, w), c)),
-            "Without the lens, too",
+            variant(first=lambda w, raw, n, c: places(cosines(raw - w.mean(0), w), c)),
+            "whole vocabulary",
         ),
-        (variant(second=lambda r, w, raw, n, c: places(n @ w.T, c)), "directions only"),
-        (variant(third=lambda r, w, raw, n, c: places(cosines(n, w), c.roll(1))), "one before"),
-        (variant(third=lambda r, w, raw, n, c: places(r(n), c.roll(-1))), "without the lens"),
-        (lambda r, w, n, c: w27b.name_alone(r, w, n, c)[[1, 0, 2]], "with the lens first"),
-        (lambda r, w, n, c: w27b.name_alone(r, w, n, c)[:2], "three times"),
-        (lambda r, w, n, c: w27b.name_alone(r, w, n, c) / 7, "whole numbers"),
+        (
+            variant(first=lambda w, raw, n, c: places(cosines(n, w - w.mean(0)), c)),
+            "Only the countries lose",
+        ),
+        (
+            variant(first=lambda w, raw, n, c: places(cosines(n, w - raw.mean(0)), c)),
+            "Only the countries lose",
+        ),
+        (without_the_country, "the country's own included"),
+        (variant(first=lambda w, raw, n, c: places(-cosines(n, w), c)), "agrees better"),
+        (variant(second=lambda w, raw, n, c: places(cosines(n, w), c.roll(1))), "one before"),
+        (variant(second=lambda w, raw, n, c: places(n @ w.T, c.roll(-1))), "repeat the first row"),
+        (lambda w, n, c: w27b.name_alone(w, n, c)[[1, 0]], "control second"),
+        (lambda w, n, c: w27b.name_alone(w, n, c)[:1], "twice"),
+        (lambda w, n, c: w27b.name_alone(w, n, c) / 7, "whole numbers"),
     ],
 )
 def test_check_names_the_mistake(mistake, message):
@@ -184,16 +188,22 @@ def test_guide_quotes_the_saved_result():
     rate = w27.percent
     at_country, later = ([row["places"][place] for row in wide.values()] for place in w27.PLACES)
     alone = [row["only the name"] for row in wide.values()]
+    first = core.saved("W27")["places"][w27b.PLACE]["readers"]["word embedding"]
     quotes = [
         f"after {smol['blocks run']} of its {smol['of blocks']} blocks",
         f"the J-lens finds {rate(smol[w27b.STATE])} of them",
-        f"of SmolLM2's {smol['countries']} capitals",
         f"finds {rate(smol[w27b.NO_LENS])} of SmolLM2's capitals",
         f"> {', '.join(smol['most similar words'])}\n",
-        f"the name's vector finds {rate(gpt[w27b.NO_LENS])}",
-        f"SmolLM2's vector gets only {rate(smol[w27b.WITH_LENS])}",
+        f"and it finds {rate(smol[w27b.WITH_LENS])} of the capitals",
+        f"{rate(smol[w27b.STATE])} of its {smol['countries']} capitals like the state",
+        f"{rate(smol[w27b.WITH_LENS])} like the first control",
+        f"word embedding found {rate(first)} of the capitals in GPT-2",
+        f"So the {rate(smol[w27b.WITH_LENS])} said nothing about the name",
+        f"In GPT-2 it does, with {rate(gpt[w27b.WITH_LENS])}",
+        f"for only {rate(smol[w27b.OWN_NAME][w27b.WITH_LENS])} of the countries",
         f"still gets {rate(smol[w27b.STATE])}, not {rate(smol[w27b.NO_LENS])}",
-        f"the lens finds {rate(alone[1][w27_models.ONE_BLOCK])}",
+        f"the name's vector finds {rate(smol[w27b.WORDS_TOO])}",
+        f"the lens finds {rate(alone[1][w27_models.ONE_BLOCK])} (in the longer run",
         table("At the country: the name's vector, no lens", [row[w27b.NO_LENS] for row in alone]),
         table("At the country: J-lens", [row["J-lens"] for row in at_country]),
         table("One word later: logit lens", [row["logit lens"] for row in later]),
@@ -208,6 +218,9 @@ def test_guide_quotes_the_saved_result():
     assert not [quote for quote in quotes if quote not in text]
     assert "Budapest" in smol["most similar words"]
     assert rate(at_country[1]["logit lens"]) == "0%", "The logit lens finds no capital."
+    assert smol[w27b.OWN_NAME][w27b.STATE]["percent"] == 100, "Always in the top ten."
+    for row in (gpt, smol):
+        assert row["only the capitals compete, without a lens"]["percent"] == 100
     assert smol[w27b.OTHER]["percent"] == 0, "The next country's capital is never found."
     assert smol[w27b.NO_LENS]["percent"] > 50, "For most capitals, the name's vector is enough."
 
@@ -237,12 +250,9 @@ def test_the_mistake_does_what_the_guide_says(name):
         pytest.skip(f"{name} is not in the local cache")
     countries, words = w27b.Countries(model), w27b.word_vectors(model)
 
-    def no_lens(vectors):
-        return torch.zeros(len(vectors), len(words))
-
     ids = countries.names, countries.capitals
     right, wrong = (
-        core.readable(w27b.found(function(no_lens, words, *ids)[1]))
+        core.readable(w27b.found(function(words, *ids)[0]))
         for function in (w27b.name_alone, broken())
     )
     saved = core.saved("W27b")[name][w27b.NO_LENS]

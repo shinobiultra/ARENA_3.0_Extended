@@ -102,6 +102,17 @@ def control_over_all_sentences(confidence, correct, answered, counts):
     return found
 
 
+def sorts_the_counts(confidence, correct, answered, counts):
+    return w30b.wrong_in_top(confidence, correct, answered, sorted(counts))
+
+
+def one_control_for_all(*inputs):
+    """The first reader's control, for every reader that gives enough answers."""
+    found = w30b.wrong_in_top(*inputs)
+    found[:, 1] = found[0, 1].nanmean().where(~found[:, 1].isnan(), math.nan)
+    return found
+
+
 def test_the_solution_needs_only_what_the_notebook_imports():
     names: dict[str, Any] = {"Callable": Callable, "torch": torch, "Tensor": torch.Tensor}
     exec(getsource(w30b.wrong_in_top), names)  # noqa: S102
@@ -119,6 +130,8 @@ def test_the_solution_needs_only_what_the_notebook_imports():
         (all_together, "the same number of answers"),
         (without_a_control, "Picked at random"),
         (control_over_all_sentences, "The control picks among"),
+        (sorts_the_counts, "Keep the order of `counts`"),
+        (one_control_for_all, "different for each reader"),
         (lambda *x: w30b.wrong_in_top(*x)[:, 0], "Return the shape"),
     ],
 )
@@ -143,7 +156,23 @@ def test_the_interval_draws_the_same_sentences_for_both_readers():
     better = w30b.compare(w30b.wrong_in_top, {w30b.PLAIN: says_office, w30b.VARIED: right_first})
     assert better[w30b.VARIED]["wrong"][0] == 0
     assert better[w30b.VARIED]["wrong"][-1] == better[w30b.VARIED]["wrong at random"] == 0.5
-    assert all(gap["interval"][1] < 0 for gap in better["varied minus plain"].values())
+    gaps = better["varied minus plain"]
+    assert all(gaps[count]["interval"][1] < 0 for count in ("24", "60"))
+    assert gaps["240"]["difference"] == 0  # with all their answers, both are right for 120
+
+
+def test_every_threshold_is_tried():
+    """Two right answers behind three wrong ones, and a right *unknown* that doesn't count."""
+    said = ["park", "park", "park", "office", "office", vr.UNKNOWN]
+    truth = ["office"] * 5 + [vr.UNKNOWN]
+    confidence = torch.tensor([0.9, 0.8, 0.7, 0.6, 0.5, 0.99])
+    found = w30b.every_threshold(w30.Panel([" a."] * 6, truth, said, confidence))
+    assert found["answers"] == 5 and found["right"] == 2
+    assert found["wrong before the first right one"] == 3
+    assert found["lowest share wrong"] == pytest.approx(3 / 5)
+    assert not found["some threshold keeps the promise"]
+    found = w30b.every_threshold(w30.Panel([" a."] * 6, truth, said, 1 - confidence))
+    assert found["some threshold keeps the promise"] and found["lowest share wrong"] == 0
 
 
 def test_no_tested_sentence_was_trained_on_and_two_endings_are_known_to_one_reader():

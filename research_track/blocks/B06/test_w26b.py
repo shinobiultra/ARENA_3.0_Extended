@@ -198,10 +198,8 @@ def guide() -> str:
 
 
 def test_guide_quotes_the_saved_result():
-    wide = core.saved("W26_models")
-    result, others = core.saved("W26b")["models"], wide[w26b.REPEAT]["models"]
-    text = guide()
-    gpt, smol, qwen = result["GPT-2"], result["SmolLM2"], others["Qwen2.5"]
+    result, text = core.saved("W26b")["models"], guide()
+    gpt, smol = result["GPT-2"], result["SmolLM2"]
     patched, lens, apart = w26b.PATCHED, w26b.LENS, w26b.APART
 
     def rate(row, question, method):
@@ -219,6 +217,19 @@ def test_guide_quotes_the_saved_result():
 
     wrong = {name: of(row, "opposite", w26b.WRONG) for name, row in result.items()}
     favorite = {name: of(row, "opposite", w26b.FAVORITE) for name, row in result.items()}
+
+    def drop(row, method):
+        """From the score without copying to the score with it, on opposites."""
+        found = row["opposite"][method]
+        return f"from {w26.percent(found)} to {100 * found['copying allowed']:.0f}%"
+
+    differently = smol["language"][w26b.SPELLING]["differently"]
+    like = smol["language"][w26b.SPELLING]["like the country"]
+    assert like[apart] == like[patched] == like["donors"], (
+        "The whole gap is in the other languages."
+    )
+    late = smol["what comes next"]
+    assert late[w26b.WRONG][0] == late[w26b.RUNNER_UP][0] != late[w26b.FAVORITE][0]
     quotes = [
         w26b.REPEAT.removesuffix(" ->"),
         f"gets {rate(smol, 'capital', patched)} of the capitals",
@@ -226,18 +237,21 @@ def test_guide_quotes_the_saved_result():
         ", ".join(smol["capital"][w26.SHOWN][lens]),
         f"trail by {behind(smol, 'language')}",
         f"*{wrong['GPT-2'][0]}* in GPT-2, *{wrong['SmolLM2'][0]}* in SmolLM2",
+        "SmolLM2's *{}* is the list's second choice after *{}*".format(
+            smol["what comes next"][w26b.WRONG][0], smol["what comes next"][w26b.FAVORITE][0]
+        ),
+        f"like the country: {differently[apart]} of {differently['donors']}, against {differently[patched]}",
         "That word is {} of GPT-2's {} mistakes".format(*wrong["GPT-2"][1].split(" of ")),
         "{} of SmolLM2's {}".format(*wrong["SmolLM2"][1].split(" of ")),
-        "from {} of the capitals to {:.0f}%".format(
-            rate(qwen, "capital", apart), 100 * qwen["capital"][apart]["copying allowed"]
-        ),
-        f"stays at {rate(qwen, 'capital', patched)}",
+        f"GPT-2's sum falls {drop(gpt, apart)}, SmolLM2's {drop(smol, apart)}",
+        f"and GPT-2's Patchscope {drop(gpt, patched)}",
     ]
     assert not [quote for quote in quotes if quote not in text]
-    word, count, donors = gpt["capital"][w26b.FAVORITE]
-    assert (word, count) == ("Budapest", donors)
-    copied = qwen["capital"][patched]["copying allowed"]
-    assert copied == qwen["capital"][patched]["rate"], "The guide says that it stays."
+    lost = [
+        one["rate"] - one["copying allowed"]
+        for one in (gpt["capital"][apart], smol["capital"][apart])
+    ]
+    assert f"loses at most {100 * max(lost):.0f} points" in text
     for name, row in result.items():
         assert favorite[name] == (wrong[name][0], f"{row['opposite']['donors']} of 36")
         strangers = [one[w26b.STRANGER] for one in row.values()]
@@ -255,8 +269,9 @@ def test_guide_quotes_the_other_prompt():
     gpt, smol, qwen = rates("opposite", w26b.ALONE)
     assert gpt == smol
     assert f"{gpt} in GPT-2 and SmolLM2, and {qwen} in Qwen2.5" in text
-    assert "it gets *worse*: {}, {} and {}".format(*rates("opposite", w26b.APART)) in text
-    assert f"only {rates('capital', w26b.APART)[0]} of GPT-2's capitals" in text
+    assert "comes next, too: {}, {} and {}".format(*rates("what comes next", w26b.ALONE)) in text
+    capitals = rates("capital", w26b.APART)
+    assert f"it finds {capitals[0]} in GPT-2 and {capitals[1]} in SmolLM2" in text
 
 
 def test_the_other_prompt_runs_in_the_notebook(gpt2):
@@ -265,19 +280,24 @@ def test_the_other_prompt_runs_in_the_notebook(gpt2):
     assert core.readable(again)["models"]["GPT-2"]["opposite"] == saved
 
 
-@torch.no_grad()
-def test_the_wrong_language_in_the_guide_is_what_the_model_says():
-    """No saved result holds this word, so ask the model again."""
-    try:
-        model = decoders.load("SmolLM2")
-    except OSError:
-        pytest.skip("SmolLM2 is not in the local cache")
-    donors = w26b.Donors(model, "language")
-    ask, repeat = (w26b.prompt_of(model.name, text) for text in (donors.text, w26b.REPEAT))
-    summed = w26b.sum_without_meeting(ask, repeat, donors.states.clone(), donors.stranger())[0]
-    said = model.words(donors.words(summed, donors.own))[list(donors.answers).index("Iraq")]
-    assert said.strip() == "Iraqi"
-    assert f"it says *{said.strip()}* for *Iraq*" in guide()
+def test_most_wrong_languages_are_the_countrys_own_adjective():
+    own = {
+        "Iran": "Iranian",
+        "Iraq": "Iraqi",
+        "Syria": "Syrian",
+        "Egypt": "Egyptian",
+        "Austria": "Austrian",
+        "Lebanon": "Lebanese",
+        "Cuba": "Cuban",
+        "Chile": "Chilean",
+    }
+    row = core.saved("W26b")["models"]["SmolLM2"]["language"]
+    missed = row[w26b.MISSED]
+    assert set(missed) <= set(own), "Add the new country's adjective."
+    assert len(missed) == row[w26b.WRONG][2] == 8
+    assert sum(own[country] == word for country, word in missed.items()) == 6
+    assert missed["Iraq"] == "Iraqi"
+    assert "Six of its eight mistakes are the country's own adjective" in guide()
 
 
 def test_the_mistake_does_what_the_guide_says():

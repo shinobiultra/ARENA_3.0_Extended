@@ -89,10 +89,20 @@ def splits_ties(confidence, correct, answered, risk):
     return best
 
 
+def rounds_the_confidence(confidence, *rest):
+    return w30.choose_threshold((confidence.double() * 1000).round() / 1000, *rest)
+
+
+def looks_at_ten_sentences(confidence, correct, answered, risk):
+    return w30.choose_threshold(confidence[:10], correct[:10], answered[:10], risk)
+
+
 @pytest.mark.parametrize(
     ("mistake", "message"),
     [
         (broken(), "Leave it out of the count"),
+        (rounds_the_confidence, "without rounding"),
+        (looks_at_ten_sentences, "Eleven right answers"),
         (lambda *x: max(candidates(*x), default=torch.inf), "not the strictest"),
         (lambda *x: min(candidates(*x), default=1.0), "No threshold keeps"),
         (stops_at_the_first_failure, "Try every threshold"),
@@ -248,7 +258,7 @@ def test_trying_other_calibration_sets_prints_a_count(monkeypatch, capsys):
     monkeypatch.setattr(vr, "Prompts", lambda _: None)
     monkeypatch.setattr(vr, "collect", lambda texts: texts)
     w30.try_calibration([" again"])
-    assert "0 of 0 answers are wrong" in capsys.readouterr().out
+    assert "the reader never answers" in capsys.readouterr().out
 
 
 # The guide

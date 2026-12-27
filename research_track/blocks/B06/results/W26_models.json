@@ -63,6 +63,11 @@
       42,
       42
      ],
+     "its second choice": [
+      "Athens",
+      42,
+      42
+     ],
      "Cuba": {
       "sum, the logit lens reads": [
        "Castro",
@@ -140,6 +145,11 @@
       28,
       28
      ],
+     "its second choice": [
+      "Spanish",
+      28,
+      28
+     ],
      "languages that start": {
       "like the country": {
        "donors": 15,
@@ -151,6 +161,13 @@
        "sum, the model reads": 8,
        "Patchscope": 10
       }
+     },
+     "languages that the sum gets wrong": {
+      "Iraq": "Iraqi",
+      "Syria": "Turkish",
+      "Egypt": "Egyptian",
+      "Austria": "Austrian",
+      "Lebanon": "Lebanese"
      }
     },
     "opposite": {
@@ -212,6 +229,11 @@
       "cold",
       36,
       36
+     ],
+     "its second choice": [
+      "hot",
+      36,
+      36
      ]
     },
     "what comes next": {
@@ -271,6 +293,11 @@
      ],
      "favorite of the question's list": [
       "April",
+      25,
+      26
+     ],
+     "its second choice": [
+      "June",
       25,
       26
      ]
@@ -335,6 +362,11 @@
      "favorite of the question's list": [
       "Berlin",
       35,
+      36
+     ],
+     "its second choice": [
+      "Moscow",
+      17,
       36
      ],
      "Cuba": {
@@ -414,6 +446,11 @@
       15,
       28
      ],
+     "its second choice": [
+      "Japanese",
+      28,
+      28
+     ],
      "languages that start": {
       "like the country": {
        "donors": 15,
@@ -425,6 +462,16 @@
        "sum, the model reads": 5,
        "Patchscope": 11
       }
+     },
+     "languages that the sum gets wrong": {
+      "Cuba": "Chinese",
+      "Iran": "Iranian",
+      "Iraq": "Iraqi",
+      "Syria": "Syrian",
+      "Chile": "Chinese",
+      "Egypt": "Egyptian",
+      "Austria": "Austrian",
+      "Lebanon": "Lebanese"
      }
     },
     "opposite": {
@@ -484,6 +531,11 @@
      ],
      "favorite of the question's list": [
       "slow",
+      36,
+      36
+     ],
+     "its second choice": [
+      "low",
       36,
       36
      ]
@@ -547,6 +599,11 @@
       "April",
       25,
       26
+     ],
+     "its second choice": [
+      "four",
+      25,
+      26
      ]
     }
    },
@@ -608,6 +665,11 @@
      ],
      "favorite of the question's list": [
       "the",
+      41,
+      41
+     ],
+     "its second choice": [
+      "Paris",
       41,
       41
      ],
@@ -688,6 +750,11 @@
       28,
       28
      ],
+     "its second choice": [
+      "Spanish",
+      16,
+      28
+     ],
      "languages that start": {
       "like the country": {
        "donors": 15,
@@ -699,6 +766,10 @@
        "sum, the model reads": 11,
        "Patchscope": 12
       }
+     },
+     "languages that the sum gets wrong": {
+      "Iran": "Iranian",
+      "Lebanon": "Lebanese"
      }
     },
     "opposite": {
@@ -758,6 +829,11 @@
      ],
      "favorite of the question's list": [
       "the",
+      36,
+      36
+     ],
+     "its second choice": [
+      "not",
       36,
       36
      ]
@@ -820,6 +896,11 @@
      "favorite of the question's list": [
       "before",
       26,
+      26
+     ],
+     "its second choice": [
+      "April",
+      22,
       26
      ]
     }
@@ -887,6 +968,11 @@
      ],
      "favorite of the question's list": [
       "Budapest",
+      42,
+      42
+     ],
+     "its second choice": [
+      "Athens",
       42,
       42
      ],
@@ -967,6 +1053,11 @@
       28,
       28
      ],
+     "its second choice": [
+      "Spanish",
+      28,
+      28
+     ],
      "languages that start": {
       "like the country": {
        "donors": 15,
@@ -978,6 +1069,30 @@
        "sum, the model reads": 2,
        "Patchscope": 10
       }
+     },
+     "languages that the sum gets wrong": {
+      "Russia": "Chinese",
+      "China": "Japanese",
+      "Greece": "Spanish",
+      "Poland": "English",
+      "Sweden": "English",
+      "Norway": "English",
+      "Thailand": "English",
+      "Portugal": "Spanish",
+      "Cuba": "English",
+      "Iran": "Russian",
+      "Iraq": "Kurdish",
+      "Syria": "Turkish",
+      "Denmark": "English",
+      "Finland": "English",
+      "Ukraine": "Russian",
+      "Chile": "English",
+      "Israel": "Turkish",
+      "Egypt": "English",
+      "Lebanon": "Turkish",
+      "Korea": "Japanese",
+      "Netherlands": "English",
+      "Wales": "English"
      }
     },
     "opposite": {
@@ -1039,6 +1154,11 @@
       "cold",
       36,
       36
+     ],
+     "its second choice": [
+      "hot",
+      36,
+      36
      ]
     },
     "what comes next": {
@@ -1098,6 +1218,11 @@
      ],
      "favorite of the question's list": [
       "April",
+      25,
+      26
+     ],
+     "its second choice": [
+      "June",
       25,
       26
      ]
@@ -1162,6 +1287,11 @@
      "favorite of the question's list": [
       "Berlin",
       35,
+      36
+     ],
+     "its second choice": [
+      "Moscow",
+      17,
       36
      ],
      "Cuba": {
@@ -1241,6 +1371,11 @@
       15,
       28
      ],
+     "its second choice": [
+      "Japanese",
+      28,
+      28
+     ],
      "languages that start": {
       "like the country": {
        "donors": 15,
@@ -1252,6 +1387,22 @@
        "sum, the model reads": 6,
        "Patchscope": 11
       }
+     },
+     "languages that the sum gets wrong": {
+      "Russia": "Chinese",
+      "China": "Japanese",
+      "Greece": "Turkish",
+      "Sweden": "Finnish",
+      "Turkey": "Chinese",
+      "Iran": "Turkish",
+      "Iraq": "Turkish",
+      "Syria": "Turkish",
+      "Denmark": "Finnish",
+      "Ukraine": "Russian",
+      "Chile": "Japanese",
+      "Israel": "Arabic",
+      "Lebanon": "Lebanese",
+      "Korea": "Japanese"
      }
     },
     "opposite": {
@@ -1311,6 +1462,11 @@
      ],
      "favorite of the question's list": [
       "slow",
+      36,
+      36
+     ],
+     "its second choice": [
+      "low",
       36,
       36
      ]
@@ -1374,6 +1530,11 @@
       "April",
       25,
       26
+     ],
+     "its second choice": [
+      "four",
+      25,
+      26
      ]
     }
    },
@@ -1435,6 +1596,11 @@
      ],
      "favorite of the question's list": [
       "the",
+      41,
+      41
+     ],
+     "its second choice": [
+      "Paris",
       41,
       41
      ],
@@ -1515,6 +1681,11 @@
       28,
       28
      ],
+     "its second choice": [
+      "Spanish",
+      16,
+      28
+     ],
      "languages that start": {
       "like the country": {
        "donors": 15,
@@ -1526,6 +1697,30 @@
        "sum, the model reads": 5,
        "Patchscope": 12
       }
+     },
+     "languages that the sum gets wrong": {
+      "Germany": "Spanish",
+      "Spain": "German",
+      "Russia": "German",
+      "China": "German",
+      "Greece": "Turkish",
+      "Poland": "German",
+      "Sweden": "German",
+      "Norway": "German",
+      "Turkey": "German",
+      "Thailand": "Chinese",
+      "Portugal": "Spanish",
+      "Iran": "Turkish",
+      "Iraq": "Kurdish",
+      "Syria": "Turkish",
+      "Hungary": "German",
+      "Denmark": "German",
+      "Finland": "Swedish",
+      "Ukraine": "Russian",
+      "Israel": "Arabic",
+      "Lebanon": "Turkish",
+      "Netherlands": "German",
+      "Wales": "English"
      }
     },
     "opposite": {
@@ -1585,6 +1780,11 @@
      ],
      "favorite of the question's list": [
       "the",
+      36,
+      36
+     ],
+     "its second choice": [
+      "not",
       36,
       36
      ]
@@ -1647,6 +1847,11 @@
      "favorite of the question's list": [
       "before",
       26,
+      26
+     ],
+     "its second choice": [
+      "April",
+      22,
       26
      ]
     }

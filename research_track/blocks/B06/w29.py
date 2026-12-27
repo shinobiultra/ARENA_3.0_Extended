@@ -88,17 +88,18 @@ def rate(hits: Sequence[bool]) -> dict:
 
 @cache
 def trained(seed: int) -> vr.Reader:
-    """A reader that has seen the first kind of sentence only. We train each one once."""
+    """A reader that has seen the first kind of sentence only."""
     facts = vr.draw_facts(SENTENCES, seed=100)
     said = [vr.answers(vr.FULL, fact) for fact in facts]
-    return vr.train(list(zip(vr.write(vr.FULL, facts), said, strict=True)), STEPS, seed)
+    rows = list(zip(vr.write(vr.FULL, facts), said, strict=True))
+    return vr.ready("W29-one-word-order", rows, STEPS, seed)
 
 
 class Study:
     """One trained reader and everything we ask it."""
 
-    def __init__(self, seed: int) -> None:
-        self.reader = trained(seed)
+    def __init__(self, reader: vr.Reader) -> None:
+        self.reader = reader
         self.prompts = vr.Prompts(list(vr.QUESTIONS.values()))
         self.facts = vr.draw_facts(TESTED, seed=9, part="test")
 
@@ -250,10 +251,10 @@ def most_common(facts: list[vr.Facts]) -> dict:
 
 
 def experiment(
-    swap_test: SwapTest = swap_test, seeds: Sequence[int] = (0, 1), follow_up: bool = True
+    swap_test: SwapTest = swap_test, seeds: Sequence[int] = (0,), follow_up: bool = True
 ) -> dict:
     """Train a reader, then swap the person, the thing or the place and ask where it happened."""
-    studies = [Study(seed) for seed in seeds]
+    studies = [Study(trained(seed)) for seed in seeds]
     first = studies[0]
     result: dict = {
         "readers": [{"right": study.right(), "where": study.where(swap_test)} for study in studies]
@@ -409,6 +410,7 @@ def check(function: SwapTest) -> None:
     )
     sentences = [dict(zip(slots, row.split(), strict=True)) for row in rows]
     asked: list[dict] = []
+    skipped: list[dict] = []
 
     def share(answer: Callable[[dict], str], slot: str) -> float:
         """Run the test on a pretend reader whose answer is easy to predict."""
@@ -430,6 +432,7 @@ def check(function: SwapTest) -> None:
 
     swaps = [slot for slot in slots if slot != "verb"]
     for slot in swaps:
+        asked.clear()
         same = share(lambda sentence, slot=slot: sentence[slot], slot)
         rest = {
             other: share(lambda sentence, other=other: sentence[other], slot)
@@ -452,16 +455,35 @@ def check(function: SwapTest) -> None:
         assert {sentence[slot] for sentence in asked} <= known, (
             f"Take the new {slot} from one of the other sentences."
         )
+        skipped += [sentence for sentence in sentences if sentence not in asked]
+        for sentence in asked:
+            assert any({**one, slot: sentence[slot]} == sentence for one in sentences), (
+                f"Change only the {slot}. You asked about {' '.join(sentence.values())!r}, and no "
+                "sentence has those other words."
+            )
     shouted = share(lambda x: x["thing"].upper(), "thing")
     assert shouted == 1, (
         "Compare each answer with the answer before the swap, not with the new word. An answer can "
         "change without naming that word."
     )
-    # This reader names the thing for Emma's sentences and the place for all others.
-    mixed = share(lambda x: x["thing"] if x["person"] == "Emma" else x["place"], "thing")
-    assert abs(mixed - 0.4) < 1e-6, (
-        f"Here 2 of 5 answers change, so the share should be 0.40. Yours is {mixed:.2f}."
+    assert not skipped, (
+        "Ask about the sentences as they are, too. Those are the answers before the swap."
     )
+    # Each of these readers names the swapped word in some sentences and never moves in the rest.
+    for slot, other, words in (
+        ("person", "thing", ("hat",)),
+        ("thing", "person", ("Emma",)),
+        ("place", "verb", ("left", "kept")),
+    ):
+        mixed = share(
+            lambda x, slot=slot, other=other, words=words: x[slot] if x[other] in words else "no",
+            slot,
+        )
+        count = sum(sentence[other] in words for sentence in sentences)
+        assert abs(mixed - count / 5) < 1e-6, (
+            f"Here {count} of 5 answers change after another {slot}, so the share should be "
+            f"{count / 5:.2f}. Yours is {mixed:.2f}."
+        )
 
 
 BROKEN = '''
@@ -475,4 +497,4 @@ BROKEN_RUN = "w29.experiment(swap_test=broken_swap_test, seeds=(0,), follow_up=F
 
 
 if __name__ == "__main__":
-    core.command("W29", experiment, summary, draw)
+    vr.command("W29", experiment, summary, draw)

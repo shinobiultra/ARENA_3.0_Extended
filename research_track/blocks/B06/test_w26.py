@@ -155,9 +155,6 @@ def test_guide_quotes_the_saved_result():
     }
     same = f"{100 * capital['same word from both']:.0f}%"
     first = {name: rate("capital, longer names", name) for name in ("Patchscope", "sum")}
-    spelling = {
-        name: questions["language"][f"{name}, by spelling"] for name in ("sum", "Patchscope")
-    }
     quotes = [
         f"the Patchscope gets {rate('capital', 'Patchscope')} of the capitals",
         f"{rate('language', 'Patchscope')} of the languages",
@@ -166,9 +163,6 @@ def test_guide_quotes_the_saved_result():
         f"capitals ({rate('capital', 'sum')}) and languages ({rate('language', 'sum')})",
         f"{gap('capital')} and {gap('language')}",
         f"On opposites the sum falls to {rate('opposite', 'sum')}",
-        "the sum gets {} of {}".format(*spelling["sum"]["starts like the country"]),
-        "it gets {} of {}".format(*spelling["sum"]["starts differently"]),
-        f"and the Patchscope {spelling['Patchscope']['starts differently'][0]}",
         f"on what comes next to {rate('what comes next', 'sum')}",
         f"no list is right for more than {w26.percent(alone['donor minus the others'])} of the donors",
         f"place {places['receiver']} of one list and place {places['donor minus the others']}",

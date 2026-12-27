@@ -200,6 +200,25 @@ def test_guide_quotes_the_saved_result():
         assert reader["score"] > reader["independent tries would give"]
 
 
+def test_two_depths_beat_their_luck_more_clearly():
+    """The notebook's last question for this exercise, and its answer."""
+    pytest.importorskip("nbformat")
+    from .build_notebooks import PLAY
+
+    _, call, *answer = PLAY["W28b"]
+    assert "first=2" in call
+    try:
+        result = w28b.experiment(models=["SmolLM2"], first=2, other_halves=False)
+    except OSError:
+        pytest.skip("SmolLM2 is not in the local cache")
+    two = result["models"]["SmolLM2"]["cases"][w28b.logit_case(2, 10)]
+    five = core.saved("W28b")["models"]["SmolLM2"]["cases"][w28b.logit_case(w28b.HALF, 10)]
+    assert two["share of lucky scores as high"] == 0 < five["share of lucky scores as high"]
+    assert two["score"] < five["score"] and two["luck, average"] < five["luck, average"]
+    quote = f"{w28b.percent(two['score'])} against {w28b.percent(two['luck, average'])}"
+    assert all(quote in text for text in answer)
+
+
 def test_the_mistake_does_what_the_guide_says():
     try:
         result = w28b.experiment(luck=broken(), models=["SmolLM2"], other_halves=False)
@@ -221,24 +240,6 @@ def test_a_rerun_gives_the_saved_result():
     except OSError:
         pytest.skip("GPT-2 is not in the local cache")
     assert again["models"]["GPT-2"] == core.saved("W28b")["models"]["GPT-2"]
-
-
-def test_the_first_answer_quotes_the_paired_places():
-    text = guide(second=False)
-    pairs = {
-        name: row["each lens at its chosen depth"]["all nine depths"]
-        for name, row in core.saved("W28_models").items()
-    }
-    counts = {name: (row["J-lens better"], row["logit lens better"]) for name, row in pairs.items()}
-    lens, logit = counts["GPT-2"]
-    quotes = [
-        f"higher for {lens} countries and the logit lens for {logit}",
-        "In SmolLM2 it's {} against {}".format(*counts["SmolLM2"]),
-        "in Qwen2.5 it's {} against {}".format(*counts["Qwen2.5"]),
-    ]
-    assert not [quote for quote in quotes if quote not in text]
-    chance = {name: row["share of exchanges as large"] for name, row in pairs.items()}
-    assert chance["GPT-2"] > 0.05 > max(chance["SmolLM2"], chance["Qwen2.5"])
 
 
 def test_the_long_run_agrees_with_the_notebook():

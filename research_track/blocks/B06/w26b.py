@@ -32,8 +32,9 @@ PATCHED, LENS, APART, STRANGER, ALONE = (
     "the donor's prompt alone",
 )
 METHODS = PATCHED, LENS, APART, STRANGER, ALONE
-WRONG, FAVORITE = "the sum's most common mistake", "favorite of the question's list"
-SPELLING = "languages that start"
+WRONG = "the sum's most common mistake"
+FAVORITE, RUNNER_UP = "favorite of the question's list", "its second choice"
+SPELLING, MISSED = "languages that start", "languages that the sum gets wrong"
 
 Apart = Callable[..., Tensor]
 
@@ -152,6 +153,8 @@ def one_question(model: decoders.Decoder, name: str, read_donor: Prompt, functio
         PATCHED: donors.words(patched, donors.own) == donors.right,
     }
     difference = right[APART].float() - right[PATCHED].float()
+    favorites = donors.words(asked, donors.own)
+    favorite = favorites.mode().values.expand_as(favorites)
     result = {
         "donors": len(states),
         "of": donors.of,
@@ -165,7 +168,8 @@ def one_question(model: decoders.Decoder, name: str, read_donor: Prompt, functio
             "interval": core.interval(difference),
         },
         WRONG: donors.most_common(summed[~right[APART]]),
-        FAVORITE: donors.most_common(donors.words(asked, donors.own)),
+        FAVORITE: donors.most_common(favorites),
+        RUNNER_UP: donors.most_common(donors.words(asked, donors.own, favorite)),
     }
     if name == "language":
         alike = torch.tensor([a[:3] == b[:3] for a, b in donors.answers.items()])
@@ -176,6 +180,8 @@ def one_question(model: decoders.Decoder, name: str, read_donor: Prompt, functio
             }
             for kind, group in (("like the country", alike), ("differently", ~alike))
         }
+        said = zip(donors.answers, model.words(summed), right[APART].tolist(), strict=True)
+        result[MISSED] = {country: word.strip() for country, word, hit in said if not hit}
     if name == "capital":
         result[w26.SHOWN] = {
             LENS: best_words(model, donors, model.lens(states)),
@@ -240,7 +246,7 @@ def summary(result: dict) -> str:
             ],
             **{
                 label: ["{}, {} of {}".format(*row[label]) for row in questions.values()]
-                for label in (WRONG, FAVORITE)
+                for label in (WRONG, FAVORITE, RUNNER_UP)
             },
         }
         lines += [f"  {n:<36}" + "".join(f"{one:>20}" for one in row) for n, row in rows.items()]
@@ -249,6 +255,10 @@ def summary(result: dict) -> str:
                 f"  {SPELLING} {kind}: the sum gets {row[APART]} of {row['donors']}, "
                 f"the Patchscope {row[PATCHED]}"
             )
+        if missed := questions.get("language", {}).get(MISSED):
+            said = [f"{country}: {word}" for country, word in missed.items()]
+            more = f", and {len(said) - 8} more" if len(said) > 8 else ""
+            lines.append(f"  {MISSED}: {', '.join(said[:8])}{more}")
         if capital := questions.get("capital"):
             for method, words in capital[w26.SHOWN].items():
                 reader = method.removeprefix("sum, ").removesuffix(" reads")

@@ -317,12 +317,6 @@ def summary(result: dict) -> str:
             )
 
     lines.append("")
-    if language := questions.get("language"):
-        for kind, (hits, count) in language["sum, by spelling"].items():
-            patched, _ = language["Patchscope, by spelling"][kind]
-            lines.append(
-                f"language that {kind}: the sum gets {hits} of {count}, the Patchscope {patched}"
-            )
     if capital := questions.get("capital"):
         same = f"{100 * capital['same word from both']:.0f}%"
         added = [answers[1] for answers in capital["words (Patchscope, sum)"].values()]

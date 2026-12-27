@@ -1,8 +1,8 @@
 """W27, second exercise: who knows the capital?
 
-The J-lens reads *Budapest* from the state at *Hungary*. The state may hold it, or the lens may add
-it, because the lens is the average of all the blocks that are still to come. We take the state away
-and keep nothing but the country's own word vector, which we read with the lens and without it.
+The J-lens reads *Budapest* from SmolLM2's state at *Hungary*. Did the blocks before it look that up?
+A first control keeps nothing but the country's own word vector, and the lens finds no capital in
+it. But could the lens have read such a vector at all? The second control needs no lens.
 """
 
 from __future__ import annotations
@@ -25,29 +25,27 @@ SENTENCE = w27.PLACES[PLACE]
 STATE = "the state, with the lens"
 WITH_LENS, NO_LENS = "the name's vector, with the lens", "the name's vector, without a lens"
 OTHER = "another country's capital, without a lens"
+OWN_NAME = "the country's own name instead of its capital"
+WORDS_TOO = "the name's vector, if all words lose their average"
 
 
-def name_alone(
-    read: Callable[[Tensor], Tensor], words: Tensor, countries: Tensor, capitals: Tensor
-) -> Tensor:
-    """Look for each country's capital with nothing but the country's own word vector. `words`,
-    `[vocabulary, width]`, holds one vector for every word that the model knows. Take the rows of
-    the `countries` and subtract their average. Then score all words in two ways: with `read`, the
-    lens, and without any lens, by the cosine between the country's vector and the word's. A
-    capital's place is the number of words that score higher, so 0 is the best. Return
-    `[3, country]`: the places with the lens, the places without it, and as a control the places of
-    the *next* country's capital without it (the last country takes the first one's).
+def name_alone(words: Tensor, countries: Tensor, capitals: Tensor) -> Tensor:
+    """Look for each country's capital with nothing but the country's own word vector, and without
+    a lens. `words`, `[vocabulary, width]`, holds one vector for every word that the model knows.
+    Rank all words, the country's own included, by how well their direction agrees with the
+    country's. What all the countries share shouldn't count, and no word should win because its
+    vector is long. A capital's place is the number of words that score higher, so 0 is the best,
+    and a tie doesn't count. Return `[2, country]`: the places of the capitals and, as a control,
+    the places of the *next* country's capital (the last country takes the first one's).
     """
     names = words[countries] - words[countries].mean(0)
-
-    def places(scores: Tensor, right: Tensor) -> Tensor:
-        return (scores > scores.gather(1, right[:, None])).sum(1)
-
     # Dividing by the length of `names` as well would change no place: it scales a whole row.
     alike = names @ (words / words.norm(dim=1, keepdim=True)).T
-    return torch.stack(
-        [places(read(names), capitals), places(alike, capitals), places(alike, capitals.roll(-1))]
-    )
+
+    def places(right: Tensor) -> Tensor:
+        return (alike > alike.gather(1, right[:, None])).sum(1)
+
+    return torch.stack([places(capitals), places(capitals.roll(-1))])
 
 
 # The Jacobian lens, in any of the three models
@@ -157,18 +155,25 @@ def experiment(
         model = decoders.load(name)
         layer = model.at_depth(READ_AFTER)
         countries, words = Countries(model), word_vectors(model)
-        places = name_alone(lens_of(name), words, countries.names, countries.capitals)
-        alike = cosines(words, countries.names)
+        places = name_alone(words, countries.names, countries.capitals)
+        lensed = lens_of(name)(centered(words[countries.names]))
+        alike, state = cosines(words, countries.names), long_run[name]["places"][PLACE]
+        words_too = cosines(centered(words), countries.names)
         shown = list(countries.pairs).index(w27.SHOWN[0])
         result[name] = {
             "countries": len(countries.pairs),
             "of": len(push.CAPITALS),
             "blocks run": layer,
             "of blocks": model.layers,
-            STATE: long_run[name]["places"][PLACE]["J-lens"],
-            WITH_LENS: found(places[0]),
-            NO_LENS: found(places[1]),
-            OTHER: found(places[2]),
+            STATE: state["J-lens"],
+            WITH_LENS: found(push.places(lensed, countries.capitals)),
+            NO_LENS: found(places[0]),
+            OTHER: found(places[1]),
+            OWN_NAME: {
+                STATE: state["J-lens, the country's own name"],
+                WITH_LENS: found(push.places(lensed, countries.names)),
+            },
+            WORDS_TOO: found(push.places(words_too, countries.capitals)),
             "only the capitals compete, without a lens": countries.first_choice(alike),
             "most similar words": spelled_once(model.words(alike[shown].topk(12).indices))[:5],
         }
@@ -191,6 +196,12 @@ def cosines(words: Tensor, countries: Tensor) -> Tensor:
 
 def summary(result: dict) -> str:
     """Every number that the guide quotes."""
+
+    def line(label: str, cell: dict) -> str:
+        return (
+            f"  {label:<52}{w27.percent(cell):>5} {w27.spread(cell):>9}{cell['median place']:>8,}"
+        )
+
     lines = ["capital among the ten best words, and its median place (1 is the best)"]
     for name, row in result.items():
         lines += [
@@ -200,17 +211,16 @@ def summary(result: dict) -> str:
                 f"J-lens after {row['blocks run']} of {row['of blocks']} blocks"
             ),
         ]
-        for label in (STATE, WITH_LENS, NO_LENS, OTHER):
-            cell = row[label]
-            lines.append(
-                f"  {label:<44}{w27.percent(cell):>5} {w27.spread(cell):>9}"
-                f"{cell['median place']:>8,}"
-            )
+        lines += [line(label, row[label]) for label in (STATE, WITH_LENS, NO_LENS, OTHER)]
+        lines += [f" {OWN_NAME}", *(line(*one) for one in row[OWN_NAME].items())]
         few = row["only the capitals compete, without a lens"]
         lines += [
-            f"  only the capitals compete, without a lens: the right one is first {w27.percent(few)}",
+            " with our own cosine, whatever your function does",
+            line(WORDS_TOO, row[WORDS_TOO]),
+            f"  only the capitals compete: the right one is first for {w27.percent(few)}",
             f"  most similar to {w27.SHOWN[0]}: {', '.join(row['most similar words'])}",
         ]
+    lines += ["", f"The rows of {STATE.split(',')[0]} come from the saved result of w27_models."]
     return "\n".join(lines)
 
 
@@ -221,7 +231,7 @@ def draw(result: dict) -> Figure:
     )
     bars = {
         STATE: ("The state,\nwith the lens", core.BLUE),
-        WITH_LENS: ("Only the name's vector,\nwith the lens", core.ORANGE),
+        WITH_LENS: ("Only the name's vector,\nwith the lens", core.BLUE),
         NO_LENS: ("Only the name's vector,\nno lens, no blocks", core.ORANGE),
     }
     for axis, (name, row) in zip(axes[0], result.items(), strict=True):
@@ -249,96 +259,78 @@ def check(function: Callable[..., Tensor]) -> None:
     count, width, size = 8, 6, 60
     lengths = 0.3 + 3 * torch.rand(size, 1, generator=generator)
     words = lengths * (torch.randn(size, width, generator=generator) + 0.7)
-    order = 2 * torch.randperm(size // 2, generator=generator)  # even ones only
+    order = torch.randperm(size, generator=generator)
     countries, capitals = order[:count], order[count : 2 * count]
-    weights = torch.randn(width, size, generator=generator)
     kept = words.clone()
 
-    def read(vectors: Tensor) -> Tensor:
-        """A small stand-in for the lens, with a tie for every second capital."""
-        assert isinstance(vectors, Tensor) and vectors.shape[-1] == width, (
-            f"`read` needs vectors of width {width} here."
-        )
-        scores = (vectors @ weights / 5).tanh()
-        scores[..., capitals[::2] + 1] = scores[..., capitals[::2]]
-        return scores
-
-    def places(scores: Tensor, right: Tensor) -> Tensor:
+    def places(vectors: Tensor, right: Tensor, words: Tensor = words) -> Tensor:
+        scores = vectors @ words.T
         return (scores > scores.gather(1, right[:, None])).sum(1)
 
-    def alike(vectors: Tensor) -> Tensor:
-        return vectors @ (words / words.norm(dim=1, keepdim=True)).T
+    unit = words / words.norm(dim=1, keepdim=True)
+    raw, following = words[countries], capitals.roll(-1)
+    names = raw - raw.mean(0)
 
-    answer = function(read, words, countries, capitals)
+    answer = function(words, countries, capitals)
     assert torch.equal(words, kept), "Your function changed `words` itself."
-    assert isinstance(answer, Tensor) and answer.shape == (3, count), (
-        f"Return one place per country, three times: {[3, count]}."
+    assert isinstance(answer, Tensor) and answer.shape == (2, count), (
+        f"Return one place per country, twice: {[2, count]}."
     )
     assert not answer.is_floating_point() or torch.equal(answer, answer.round()), (
-        "Return places, which are whole numbers: how many words score higher than the capital?"
+        "Return places, which are whole numbers: how many words rank above the capital?"
     )
-    first, second, third = answer.long()
-    raw = words[countries]
-    names, following = raw - raw.mean(0), capitals.roll(-1)
-    right = places(read(names), capitals), places(alike(names), capitals)
-    assert not (torch.equal(first, right[1]) and torch.equal(second, right[0])), (
-        "Put the places with the lens first, and the places without it second."
+    first, second = answer.long()
+    right, control = places(names, capitals, unit), places(names, following, unit)
+    assert not (torch.equal(first, control) and torch.equal(second, right)), (
+        "Put the country's own capital first, and the control second."
     )
-    assert not torch.equal(first, right[0] + 1), "The best word has place 0, not 1."
-    ties = (read(names) >= read(names).gather(1, capitals[:, None])).sum(1) - 1
-    assert not torch.equal(first, ties), (
-        "Count only the words that score higher. A word with the same score doesn't count."
+    assert not torch.equal(first, right + 1), (
+        "The best word has place 0, not 1. Count only the words that score higher than the capital."
     )
-    after = read(raw) - read(raw).mean(0)
-    for wrong in (places(read(raw), capitals), places(after, capitals)):
+    assert not torch.equal(first, places(names, capitals)), (
+        "Some words have longer vectors than others, and here the long ones win. Compare only the "
+        "directions."
+    )
+    for wrong in (places(raw, capitals, unit), places(raw, capitals)):
         assert not torch.equal(first, wrong), (
-            "Subtract the average of the countries' vectors before you read them."
+            "All the countries have something in common, and it still counts here. Subtract their "
+            "average first."
         )
-    everything = raw - words.mean(0)
-    for wrong, found_places in (
-        (places(read(everything), capitals), first),
-        (places(alike(everything), capitals), second),
-    ):
-        assert not torch.equal(found_places, wrong), (
-            "Subtract the average over the countries, not over the whole vocabulary."
+    assert not torch.equal(first, places(raw - words.mean(0), capitals, unit)), (
+        "Subtract the average over the countries, not over the whole vocabulary."
+    )
+    for shared in (words.mean(0), raw.mean(0)):
+        moved = (words - shared) / (words - shared).norm(dim=1, keepdim=True)
+        assert not torch.equal(first, places(names, capitals, moved)), (
+            "Only the countries lose their average. The words that they are compared with keep "
+            "theirs."
         )
-    assert torch.equal(first, right[0]), (
-        "The first row should count, for each country, the words that score higher than its "
-        "capital when `read` gets the country's vector minus the average."
+    scores = names @ unit.T
+    above = scores.gather(1, countries[:, None]) > scores.gather(1, capitals[:, None])
+    assert not torch.equal(first, right - above[:, 0].long()), (
+        "All words compete, the country's own included."
     )
-    assert not torch.equal(second, places(alike(raw), capitals)), (
-        "Without the lens, too, start from the country's vector minus the average."
+    assert torch.equal(first, right), (
+        "The first row should count the words whose direction agrees better with the country's "
+        "vector, minus the countries' average, than the capital's direction does."
     )
-    assert not torch.equal(second, places(names @ words.T, capitals)), (
-        "Some words have longer vectors than others. The cosine compares directions only."
-    )
-    assert torch.equal(second, right[1]), (
-        "The second row should count the words whose vector has a higher cosine with the country's "
-        "than the capital's has."
-    )
-    assert not torch.equal(third, places(alike(names), capitals.roll(1))), (
+    assert not torch.equal(second, places(names, capitals.roll(1), unit)), (
         "The control asks for the capital of the next country, not of the one before."
     )
-    assert not torch.equal(third, places(read(names), following)), (
-        "The control works without the lens, like the second row."
-    )
-    assert torch.equal(third, places(alike(names), following)), (
-        "The control should repeat the second row and look for the next country's capital."
+    assert torch.equal(second, control), (
+        "The control should repeat the first row and look for the next country's capital."
     )
 
 
 BROKEN = """
-def broken_name_alone(read, words, countries, capitals):
+def broken_name_alone(words, countries, capitals):
     names = words[countries] - words[countries].mean(0)
-
-    def places(scores, right):
-        return (scores > scores.gather(1, right[:, None])).sum(1)
-
     alike = names @ words.T  # long vectors win
-    following = capitals.roll(-1)
-    return torch.stack(
-        [places(read(names), capitals), places(alike, capitals), places(alike, following)]
-    )
+
+    def places(right):
+        return (alike > alike.gather(1, right[:, None])).sum(1)
+
+    return torch.stack([places(capitals), places(capitals.roll(-1))])
 """
 BROKEN_RUN = "w27b.experiment(name_alone=broken_name_alone)"
 

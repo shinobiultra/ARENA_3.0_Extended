@@ -200,8 +200,9 @@ def judge(panel: Panel, threshold: float, endings: int = 1) -> dict:
 
 @cache
 def trained(seed: int, endings: tuple[str, ...]) -> vr.Reader:
-    """A reader that may say "unknown". We train each one once."""
-    return vr.train(training_rows(endings), STEPS, seed)
+    """A reader that may say "unknown"."""
+    name = "W30-varied-endings" if endings else "W30-plain"
+    return vr.ready(name, training_rows(endings), STEPS, seed)
 
 
 class Study:
@@ -391,7 +392,7 @@ def token_count_in_training() -> dict:
 
 def experiment(
     choose_threshold: Choose = choose_threshold,
-    seeds: Sequence[int] = (0, 1),
+    seeds: Sequence[int] = (0,),
     follow_up: bool = True,
 ) -> dict:
     """Freeze a threshold that keeps a promise, change the sentences, and look for the cue."""
@@ -560,7 +561,7 @@ def draw(result: dict) -> Figure:
 def try_calibration(
     chosen_on: Sequence[str], tested_on: str = " by accident", seed: int = 0
 ) -> None:
-    """Choose the threshold on endings of your own, then count the wrong answers on another."""
+    """Choose the threshold on endings of your own, then see what it does and what it costs."""
     reader = trained(seed, ())
     prompts = vr.Prompts([vr.QUESTIONS["place"]])
 
@@ -571,11 +572,21 @@ def try_calibration(
 
     seen = pool([ask(ending, "choose", CHOSEN_ON) for ending in chosen_on])
     threshold = choose_threshold(seen.confidence, seen.correct, seen.answered, RISK)
-    tested = ask(tested_on, "test", TESTED)
-    given = tested.answered & (tested.confidence >= threshold)
-    wrong = int((given & ~tested.correct).sum())
-    print(f"Threshold {threshold:.3f}, chosen on {', '.join(map(repr, chosen_on))}")
-    print(f"Sentences that end in {tested_on!r}: {wrong} of {int(given.sum())} answers are wrong")
+    names = ", ".join(repr(ending.strip()) if ending else "nothing extra" for ending in chosen_on)
+    print(f"Chosen on sentences that end in {names}: ", end="")
+    if threshold == float("inf"):
+        print("no threshold keeps the promise, so the reader never answers")
+    else:
+        print(f"threshold {threshold:.3f}")
+    for ending in dict.fromkeys(("", tested_on)):
+        tested = ask(ending, "test", TESTED)
+        given = tested.answered & (tested.confidence >= threshold)
+        wrong, right = (int((given & hits).sum()) for hits in (~tested.correct, tested.correct))
+        possible = int((tested.answered & tested.correct).sum())
+        print(
+            f"  {repr(ending.strip()) if ending else 'nothing extra'}: {right + wrong} answers, "
+            f"{wrong} wrong. It gives {right} of its {possible} right answers"
+        )
 
 
 def check(function: Choose) -> None:
@@ -640,6 +651,16 @@ def check(function: Choose) -> None:
         "rounding: `.mean().item()` turns 1 in 10 into slightly more than 0.1. Count the wrong "
         "answers and compare with `risk` times the number given.",
     )
+    close = ask([0.8101, 0.8102], "ny", "yy", 0.1)
+    assert abs(close - 0.8102) < 5e-5, (
+        "Use each confidence as it is, without rounding. Here 0.8102 is right and 0.8101 is wrong, "
+        f"so the threshold is 0.8102. Yours is {close:.4f}."
+    )
+    same(
+        ask([0.99 - 0.01 * i for i in range(11)], "y" * 11, "y" * 11, 0.1),
+        0.89,
+        "Eleven right answers, so the threshold is the confidence of the eleventh.",
+    )
     same(ask([0.9, 0.8], "nn", "yy", 0.1), inf, "No threshold keeps this promise.")
     same(ask([0.9, 0.8], "yy", "nn", 0.1), inf, "There is no answer here to set a threshold by.")
     generator = torch.Generator().manual_seed(0)
@@ -669,4 +690,4 @@ BROKEN_RUN = "w30.experiment(choose_threshold=broken_choose_threshold, seeds=(0,
 
 
 if __name__ == "__main__":
-    core.command("W30", experiment, summary, draw)
+    vr.command("W30", experiment, summary, draw)

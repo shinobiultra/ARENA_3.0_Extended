@@ -5,18 +5,26 @@ The reader is a frozen GPT-2 with one trained matrix. The sentence itself never 
 
 from __future__ import annotations
 
+import argparse
+import json
 import random
+import sys
 from collections.abc import Callable, Iterable, Sequence
+from hashlib import sha256
+from pathlib import Path
 
 import torch
 import torch.nn.functional as F
+from matplotlib.figure import Figure
+from safetensors.torch import load_file, save_file
 from torch import Tensor
 
 from . import gpt2_core as core
 
 READ_AFTER, WRITE_BEFORE = 6, 9  # blocks run before we take a donor, and before we put it back
 
-# Sentences with known facts. Every word below is one token when a space comes before it.
+# Sentences with known facts. With a space before it, every word below is one token in GPT-2,
+# SmolLM2 and Qwen2.5, so all three models can read the same sentences.
 
 
 def words(text: str) -> list[str]:
@@ -34,7 +42,7 @@ THINGS = words("""
 PLACES = words("""
     office kitchen garden school park hospital car church library hotel restaurant bathroom
     basement forest museum station theater store bar airport prison bedroom tent garage barn
-    castle factory temple lab truck cave tower palace studio gym bank court cafe""")
+    castle factory temple lab truck cave tower palace studio gym bank court market""")
 VERBS = words("left found dropped hid kept saw wanted broke")
 WORDS = {"person": PEOPLE, "thing": THINGS, "place": PLACES, "verb": VERBS}
 
@@ -221,6 +229,58 @@ def train(rows: list[tuple[str, list[str]]], steps: int, seed: int = 0, batch: i
         optimizer.step()
         schedule.step()
     return reader
+
+
+# Trained readers are kept in this folder. Training one takes about two minutes.
+
+SAVED = Path(__file__).parent / "results" / "readers"
+RETRAIN = SAVE = False  # set by --retrain and --save
+
+
+def file_of(name: str, rows: list[tuple[str, list[str]]], steps: int, seed: int) -> Path:
+    """The name changes with everything that training depends on, so no file can be out of date."""
+    settings = [core.MODEL, core.REVISION, READ_AFTER, WRITE_BEFORE, WORDS, QUESTIONS]
+    text = json.dumps([*settings, rows, steps, seed])
+    return SAVED / f"{name}-seed-{seed}-{sha256(text.encode()).hexdigest()[:10]}.safetensors"
+
+
+def ready(name: str, rows: list[tuple[str, list[str]]], steps: int, seed: int = 0) -> Reader:
+    """The reader that `train` returns for these rows. It is loaded if we have it.
+
+    Its matrix is kept in 16 bits. A new reader is rounded in the same way.
+    """
+    path = file_of(name, rows, steps, seed)
+    if path.is_file() and not RETRAIN:
+        parts = load_file(path)
+        reader = Reader(parts["mean"][None])
+        reader.mean, reader.scale = parts["mean"], parts["scale"].item()
+        reader.matrix, reader.bias = parts["matrix"].float(), parts["bias"]
+        return reader
+    reader = train(rows, steps, seed)
+    small = reader.matrix.detach().half()
+    reader.matrix, reader.bias = small.float(), reader.bias.detach()
+    if SAVE:
+        path.parent.mkdir(exist_ok=True)
+        scale = torch.tensor(reader.scale, dtype=torch.double)
+        parts = {"matrix": small, "bias": reader.bias, "mean": reader.mean, "scale": scale}
+        save_file({key: part.contiguous() for key, part in parts.items()}, path)
+    return reader
+
+
+def command(
+    week: str,
+    experiment: Callable[[], dict],
+    summary: Callable[[dict], str],
+    draw: Callable[[dict], Figure],
+) -> None:
+    """The command of `gpt2_core`, with --retrain. Together with --save it replaces the readers."""
+    global RETRAIN, SAVE
+    parser = argparse.ArgumentParser(add_help=False)
+    parser.add_argument("--retrain", action="store_true")
+    asked, rest = parser.parse_known_args()
+    RETRAIN, SAVE = asked.retrain, "--save" in rest
+    sys.argv[1:] = rest
+    core.command(week, experiment, summary, draw)
 
 
 # A linear probe, to ask whether the vector holds an answer that the reader misses

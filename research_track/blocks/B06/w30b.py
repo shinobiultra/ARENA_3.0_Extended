@@ -20,7 +20,7 @@ from . import w30
 from .w29 import percent
 
 COUNTS = tuple(range(12, 241, 12))
-PRINTED = 24, 60, 120  # numbers of answers for the table. We test the difference at the first two.
+PRINTED = 24, 60, w30.TESTED  # numbers of answers for the table, up to all of them
 ENDINGS = *w30.CALIBRATED, *w30.NEW
 SHOWN = " today", " by accident", " in the rain"
 PLAIN, VARIED = "plain training", "varied training"
@@ -75,8 +75,9 @@ def compare(wrong_in_top: Test, said: dict[str, w30.Panel]) -> dict:
             for part in ("confidence", "correct", "answered")
         ]
         shares = torch.as_tensor(wrong_in_top(*parts, list(COUNTS)))
+        tried = {name: every_threshold(panel) for name, panel in said.items()}
         generator = torch.Generator().manual_seed(0)
-        tested = list(PRINTED[:2])
+        tested = list(PRINTED)
         gaps = []
         for picks in torch.randint(
             parts[0].shape[1], (DRAWS, parts[0].shape[1]), generator=generator
@@ -87,9 +88,9 @@ def compare(wrong_in_top: Test, said: dict[str, w30.Panel]) -> dict:
             gaps.append(varied - plain)
         bounds = torch.stack(gaps).nanquantile(torch.tensor([0.025, 0.975]), dim=0).T.tolist()
     found: dict = {}
-    for row, (name, panel) in zip(shares, said.items(), strict=True):
+    for row, name in zip(shares, said, strict=True):
         found[name] = {
-            "answers": int(panel.answered.sum()),
+            **tried[name],
             "wrong": [None if math.isnan(x) else x for x in row[SURE].tolist()],
             "wrong at random": next((x for x in row[RANDOM].tolist() if not math.isnan(x)), None),
         }
@@ -100,6 +101,21 @@ def compare(wrong_in_top: Test, said: dict[str, w30.Panel]) -> dict:
         if not math.isnan(gap := (varied - plain)[COUNTS.index(count)].item())
     }
     return found
+
+
+def every_threshold(panel: w30.Panel) -> dict:
+    """Try all thresholds on the test sentences themselves. No threshold could be chosen better."""
+    confidence, correct = (x[panel.answered] for x in (panel.confidence, panel.correct))
+    hits = correct[confidence.argsort(descending=True)].tolist()
+    shares = [(~correct[confidence >= threshold]).float().mean().item() for threshold in confidence]
+    best = w30.choose_threshold(panel.confidence, panel.correct, panel.answered, w30.RISK)
+    return {
+        "answers": len(hits),
+        "right": sum(hits),
+        "wrong before the first right one": hits.index(True) if any(hits) else len(hits),
+        "lowest share wrong": min(shares, default=None),
+        "some threshold keeps the promise": not math.isinf(best),
+    }
 
 
 def surest(panel: w30.Panel, count: int = 3) -> list[dict]:
@@ -150,17 +166,18 @@ def table(endings: dict, counts: Sequence[int]) -> list[str]:
     """One line per ending: both readers at the same numbers of answers, and their difference."""
     places = [counts.index(count) for count in PRINTED]
     head = "".join(f"{f'top {count}':>9}" for count in PRINTED)
+    head = f"{head}{'at random':>11}{'answers':>9}{'right':>7}"
     lines = [
-        f"  {'% of answers wrong':<20}{PLAIN:^45}{VARIED:^45}{'varied minus plain, in points':>32}",
-        f"  {'':<20}" + f"{head}{'at random':>11}{'of':>7}" * 2 + f"{'top 24':>18}{'top 60':>18}",
+        f"  {'% of answers wrong':<20}{PLAIN:^54}{VARIED:^54}  varied minus plain, in points",
+        f"  {'':<20}{head}{head}" + "".join(f"{f'top {count}':>18}" for count in PRINTED),
     ]
     for ending, row in endings.items():
         text = f"  {ending:<20}"
         for name in (PLAIN, VARIED):
             one = row[name]
             text += "".join(f"{cell(one['wrong'][place]):>9}" for place in places)
-            text += f"{cell(one['wrong at random']):>11}{one['answers']:>7}"
-        for count in map(str, PRINTED[:2]):
+            text += f"{cell(one['wrong at random']):>11}{one['answers']:>9}{one['right']:>7}"
+        for count in map(str, PRINTED):
             gap = row["varied minus plain"].get(count)
             text += f"{'-' if gap is None else interval_of(gap):>18}"
         lines.append(text)
@@ -172,8 +189,19 @@ def summary(result: dict) -> str:
     lines = [
         f"{result['sentences']} test sentences per ending, half of them without a place",
         *table(result["endings"], result["counts"]),
-        "  of: how many answers this reader gives if nothing holds it back",
+        "  answers: how many this reader gives if nothing holds it back",
+        "",
+        f"Every threshold tried on the test sentences themselves, to keep {percent(w30.RISK)}",
     ]
+    for ending, row in result["endings"].items():
+        for name in (PLAIN, VARIED):
+            one = row[name]
+            keeps = "some keep" if one["some threshold keeps the promise"] else "none keeps"
+            lines.append(
+                f"  {ending:<16}{name:<18}{keeps} the promise. At best "
+                f"{cell(one['lowest share wrong'])} are wrong. "
+                f"The surest {one['wrong before the first right one']} are all wrong"
+            )
     for ending, readers in result["surest"].items():
         for reader, rows in readers.items():
             lines += ["", f"The surest answers after {ending}, {reader}"]
@@ -302,6 +330,19 @@ def check(function: Test) -> None:
         [[0, 0.5], [1, nan]],
         "The readers can have different numbers of answers. Treat each one by itself.",
     )
+    # Half of the first reader's answers are wrong, and all of the second one's.
+    found = ask([[0.9, 0.8], [0.9, 0.8]], ["yn", "nn"], ["yy", "yy"], [2, 1])
+    same(
+        found[:, SURE],
+        [[0.5, 0], [1, 1]],
+        "Keep the order of `counts`. Here it is [2, 1].",
+    )
+    same(
+        found[:, RANDOM],
+        [[0.5, 0.5], [1, 1]],
+        "The control is different for each reader. It picks among that reader's own answers.",
+        slack=0.05,
+    )
 
 
 BROKEN = '''
@@ -320,4 +361,4 @@ BROKEN_RUN = "w30b.experiment(wrong_in_top=broken_wrong_in_top)"
 
 
 if __name__ == "__main__":
-    core.command("W30b", experiment, summary, draw)
+    vr.command("W30b", experiment, summary, draw)

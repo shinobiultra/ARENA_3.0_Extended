@@ -139,7 +139,6 @@ def test_the_averaging_texts_name_no_country_or_capital():
 def test_the_sentences_differ_only_after_the_country():
     country, later = w27.PLACES.values()
     assert later == f"{country} the"
-    assert w27.SWAP.startswith(f"{country} "), "The average map is applied to these states."
 
 
 # The guide
@@ -190,13 +189,6 @@ def test_guide_quotes_the_saved_result():
         f"give {rate(averaging[0])}",
         f"falls to {rate(averaging[1])}",
     ]
-    small, full = result["swap"].values()
-    for forecast, words in (
-        ("local", "1% of the swap ({:.2f}) and poor for the full swap ({:.2f})"),
-        ("average", "far off at both sizes ({:.2f} and {:.2f})"),
-    ):
-        errors = (size[forecast]["relative error"] for size in (small, full))
-        quotes.append(words.format(*errors))
     assert not [quote for quote in quotes if quote not in text]
     before_the_mistake = text.split("**Break it.**")[0]
     numbers = set(re.findall(r"\d+(?=%| points)", before_the_mistake))

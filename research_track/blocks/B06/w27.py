@@ -2,7 +2,7 @@
 
 The Jacobian lens follows a small push on one state to the final states here and at all later
 positions, averages that change over ordinary text, and decodes it with the logit lens. We compute
-it with pushes, compare it with cheaper readers, and test it on real changes.
+it with pushes and compare it with cheaper readers.
 """
 
 from __future__ import annotations
@@ -23,7 +23,6 @@ PLACES = {
     "at the country": "In {}",
     "one word later": "In {} the",
 }
-SWAP = "In {} the food is good and the people are friendly"
 SHORT = 6  # tokens per piece when we cut the averaging texts into short pieces
 READERS = {
     "word embedding": "Word embedding\n(no blocks)",
@@ -94,34 +93,6 @@ def without_the_name(vectors: Tensor, country: Tensor) -> Tensor:
     return vectors - (vectors * name).sum(-1, keepdim=True) * name
 
 
-def swap_errors(average: Tensor) -> dict:
-    """Swap one country's state for another's, and compare the real change with two forecasts.
-
-    `average` holds the averaged Jacobian times each country's state.
-    """
-    tokens = core.encode([SWAP.format(country) for country in push.CAPITALS])
-    named = torch.tensor([core.token(f" {country}") for country in push.CAPITALS])
-    column = int((tokens[0] == named[0]).nonzero())
-    assert (tokens[:, column] == named).all()
-    run, words = push.remaining_blocks(tokens, LAYER)
-    change = torch.zeros_like(words)
-    here = words[:, column - 1]  # `words` leaves out the beginning-of-text token
-    change[:, column - 1] = here.roll(1, 0) - here
-    before, slope = push.with_slopes(run, words, change)
-    forecasts = {"local": slope.sum(1), "average": average.roll(1, 0) - average}
-    errors = {}
-    for size in (0.01, 1.0):
-        real = (run(words + size * change) - before).sum(1) / size
-        errors[f"{size:.0%} of the swap"] = {
-            name: {
-                "relative error": ((guess - real).norm(dim=-1) / real.norm(dim=-1)).median().item(),
-                "cosine": torch.cosine_similarity(guess, real, dim=-1).median().item(),
-            }
-            for name, guess in forecasts.items()
-        }
-    return errors
-
-
 @torch.no_grad()
 def experiment(
     push_forward: Callable[[Callable, Tensor, Tensor], Tensor] = push_forward,
@@ -140,7 +111,6 @@ def experiment(
         return push.push_all(push_forward, run, words, vectors)
 
     result = {"countries": count, "blocks run": LAYER, "places": {}, "words": {}}
-    kept = {}
     for place, sentence in PLACES.items():
         states = push.country_states(sentence)[LAYER]
         mean = states.mean(0)
@@ -148,7 +118,7 @@ def experiment(
         last = core.encode([sentence.format(name) for name in names])[:, -1]
         embedded = model.transformer.wte.weight[last]
         *lensed, lensed_mean = mapped(run, words, torch.cat([relative, mean[None]]))
-        lensed = kept[place] = torch.stack(lensed)
+        lensed = torch.stack(lensed)
         scores = {
             "word embedding": core.lens(embedded - embedded.mean(0)),
             "logit lens": core.lens(relative),
@@ -226,7 +196,6 @@ def experiment(
             push.places(core.lens(mapped(*short, later)), capital)
         ),
     }
-    result["swap"] = swap_errors(kept["at the country"])
     return result
 
 
@@ -284,15 +253,6 @@ def summary(result: dict) -> str:
         lines += ["", "J-lens one word later, averaged over"]
         for name, row in averaging.items():
             lines.append(f"  {name:<34}{percent(row):>8} {spread(row):>9}")
-    if swap := result.get("swap"):
-        lines += [
-            "",
-            f"{'forecast after a swap of countries':<36}{'relative error':>15}",
-        ]
-        for size, forecasts in swap.items():
-            for name, row in forecasts.items():
-                label = f"{size}, {name} Jacobian"
-                lines.append(f"  {label:<34}{row['relative error']:>15.2f}")
 
     for place, words in result["words"].items():
         lines += ["", f"{place:<16}{'place of capital':>17}   best words"]

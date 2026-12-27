@@ -2276,27 +2276,5 @@
    ],
    "median place": 175
   }
- },
- "swap": {
-  "1% of the swap": {
-   "local": {
-    "relative error": 0.009,
-    "cosine": 1.0
-   },
-   "average": {
-    "relative error": 0.884,
-    "cosine": 0.555
-   }
-  },
-  "100% of the swap": {
-   "local": {
-    "relative error": 0.569,
-    "cosine": 0.827
-   },
-   "average": {
-    "relative error": 0.87,
-    "cosine": 0.642
-   }
-  }
  }
 }

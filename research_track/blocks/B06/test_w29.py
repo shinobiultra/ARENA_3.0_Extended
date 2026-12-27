@@ -91,10 +91,33 @@ def looks_for_the_new_word(ask, sentences, slot):
     return sum(a == s[slot] for a, s in zip(ask(new), new, strict=True)) / len(new)
 
 
+def overwrites_the_verb(ask, sentences, slot):
+    return w29.swap_test(ask, [{**one, "verb": "left"} for one in sentences], slot)
+
+
+def looks_at_one_sentence_for(which):
+    """Right for the other slots. For this one, the first sentence stands for all of them."""
+
+    def test(ask, sentences, slot):
+        if slot != which:
+            return w29.swap_test(ask, sentences, slot)
+        new = [{**s, slot: next_other(sentences, i, slot)} for i, s in enumerate(sentences)]
+        return float(ask(sentences)[0] != ask(new)[0])
+
+    return test
+
+
+def next_other(sentences, index, slot):
+    others = sentences[index + 1 :] + sentences[:index]
+    return next(one[slot] for one in others if one[slot] != sentences[index][slot])
+
+
 @pytest.mark.parametrize(
     ("mistake", "message"),
     [
         (broken(), "changed too"),
+        (overwrites_the_verb, "Change only the person"),
+        *((looks_at_one_sentence_for(slot), "of 5 answers") for slot in vr.KINDS),
         (looks_for_the_new_word, "not with the new word"),
         (takes_the_whole_sentence, "changed too"),
         (swapped_by(next_one), "kept their own person"),
@@ -162,8 +185,7 @@ def test_a_margin_is_the_lead_over_the_best_other_word(model, monkeypatch):
     reader.matrix = torch.eye(core.WIDTH)
     monkeypatch.setattr(w29, "TESTED", 12)
     monkeypatch.setattr(w29, "SWAPS", [("place last", "place")])
-    monkeypatch.setattr(w29, "trained", lambda seed: reader)
-    study = w29.Study(0)
+    study = w29.Study(reader)
     assert study.facts == facts
     new = w29.swapped(facts, "place")
     assert all(a["place"] != b["place"] for a, b in zip(facts, new, strict=True))

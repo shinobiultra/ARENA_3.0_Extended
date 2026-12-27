@@ -10,7 +10,7 @@ import re
 from importlib import import_module
 from inspect import getsource
 from pathlib import Path
-from textwrap import dedent
+from textwrap import dedent, fill
 
 import nbformat as nbf
 
@@ -31,10 +31,12 @@ SECOND: dict[str, str] = {
     "W29": "two_places",
     "W30": "wrong_in_top",
 }
+# Exercise -> what to try next, the call, and what comes out (if it isn't obvious).
 PLAY = {
     "W28b": (
         "Keep only the first two of the nine depths. Does SmolLM2's top ten still beat its luck?",
         'show(w28b, w28b.experiment(luck, models=["SmolLM2"], first=2))',
+        "Yes, and more clearly: 65% against 39%. Extra depths raise the luck as well as the score.",
     ),
     "W30": (
         "Choose the threshold on endings of your own. Which set keeps the promise after *by accident*?",
@@ -44,6 +46,7 @@ PLAY = {
 SECOND_HEADING = "### Second exercise"
 LOOKING_BACK = "### Looking back"
 BADGE = "### Bonus · The same question in the badge model"
+ANSWER = "<details><summary>Answer</summary>\n\n{}\n\n</details>"
 SOLUTION = "<details><summary>Solution</summary>\n\n```python\n{}\n```\n\n</details>"
 SETUP = """
 import sys
@@ -60,7 +63,10 @@ from collections.abc import Callable
 import torch
 from torch import Tensor
 
-from research_track.blocks.B06 import gpt2_core, {modules}
+from research_track.blocks.B06 import (
+    gpt2_core,
+    {modules},
+)
 
 torch.set_num_threads(min(8, torch.get_num_threads()))
 
@@ -104,8 +110,9 @@ def week_module(week: str):
 
 def stub(function) -> str:
     text = " ".join((function.__doc__ or "").split("\n\n")[0].split())
+    text = fill(f'"""{text}', 88, initial_indent="    ", subsequent_indent="    ")
     header = getsource(function).split('"""')[0].rstrip()
-    return f'{header}\n    """{text}"""\n    raise NotImplementedError()'
+    return f'{header}\n{text}"""\n    raise NotImplementedError()'
 
 
 def notebook(solved: bool) -> nbf.NotebookNode:
@@ -117,7 +124,7 @@ def notebook(solved: bool) -> nbf.NotebookNode:
 
     text = sections()
     add("markdown", "intro", text["intro"])
-    modules = ", ".join(exercise.lower() for exercise in exercises())
+    modules = ",\n    ".join(exercise.lower() for exercise in exercises())
     add("code", "setup", SETUP.replace("{modules}", modules))
     for exercise, name in exercises().items():
         module, short = week_module(exercise), exercise.lower()
@@ -142,9 +149,11 @@ def notebook(solved: bool) -> nbf.NotebookNode:
             add("markdown", f"{exercise}-break", f"**Break it.**{mistake}")
             add("code", f"{exercise}-broken", broken)
         if exercise in PLAY:
-            idea, call = PLAY[exercise]
+            idea, call, *answer = PLAY[exercise]
             add("markdown", f"{exercise}-play", f"**Try it yourself.** {idea}")
             add("code", f"{exercise}-play-run", call)
+            if answer:
+                add("markdown", f"{exercise}-play-answer", ANSWER.format(*answer))
     closing = text[list(WEEKS)[-1]].partition(LOOKING_BACK)[2]
     if closing:
         add("markdown", "looking-back", LOOKING_BACK + closing)

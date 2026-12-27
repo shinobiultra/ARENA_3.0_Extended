@@ -1,7 +1,7 @@
-"""W29 in three models: is it the last place in SmolLM2 and Qwen2.5, too?
+"""W29 in three models: does the reader go by the end of the sentence in SmolLM2 and Qwen2.5, too?
 
-This run trains a dozen readers. It takes many minutes, so it isn't in the notebook. It uses a GPU if
-there is one. GPT-2 appears with a second seed only, since W29b has the first.
+This run trains 15 readers, so it isn't in the notebook. It uses a GPU if there is one. GPT-2
+appears with a second seed only, since W29 and W29b have the first.
 """
 
 from __future__ import annotations
@@ -105,54 +105,39 @@ def attend(
 
 @contextmanager
 def reading(name: str) -> Generator[Ported]:
-    """Inside this block, `vector_reader` works on another model, and on a GPU if there is one.
-
-    Words that are several tokens in this model leave the lists.
-    """
+    """Inside this block, `vector_reader` works on another model, and on a GPU if there is one."""
     kept = {key: getattr(vr, key) for key in ("core", "READ_AFTER", "WRITE_BEFORE", "VECTORS")}
-    lists = {kind: list(words) for kind, words in vr.WORDS.items()}
     try:
         with torch.device("cuda" if torch.cuda.is_available() else "cpu"):
             model = Ported(name)
             vr.core, vr.VECTORS = model, {}  # ty: ignore[invalid-assignment]
             for key, share in (("READ_AFTER", READ_AFTER), ("WRITE_BEFORE", WRITE_BEFORE)):
                 setattr(vr, key, model.decoder.at_depth(share))
-            for words in vr.WORDS.values():  # PLACES and the others are these same lists
-                words[:] = [word for word in words if model.decoder.is_single(f" {word}")]
+            said = [word for words in vr.WORDS.values() for word in words]
+            assert all(model.decoder.is_single(f" {word}") for word in said)
             yield model
     finally:
         for key, value in kept.items():
             setattr(vr, key, value)
-        for kind, words in lists.items():
-            vr.WORDS[kind][:] = words
         decoders.load.cache_clear()
 
 
 # The experiment
 
 
-def changes(ask: w29b.Ask, facts: list[vr.Facts]) -> dict:
-    """W29's own surprise: no place in the sentence, another thing. Does the answer change?"""
-    groups = vr.groups(facts, "thing")
-    changed = sum(
-        round(w29.swap_test(lambda some: ask(vr.NO_PLACE, some), group, "thing") * len(group))
-        for group in groups
-    )
-    return w29.rate([index < changed for index in range(len(facts))])
-
-
 def one_reader(name: str, seed: int) -> dict:
-    """Both readers of W29b for one model and one seed."""
+    """The three readers of W29b for one model and one seed, and W29's swaps for the first."""
     with reading(name):
-        tested, facts = w29b.sentences(), vr.draw_facts(w29.TESTED, seed=9, part="test")
-        found: dict = {}
-        for label, both_orders in ((w29b.ONE_ORDER, False), (w29b.BOTH_ORDERS, True)):
-            ask = w29b.about_where(vr.train(w29b.rows(both_orders), w29.STEPS, seed))
-            found[label] = {
-                "one place": w29b.one_place(ask),
-                "two places": w29b.measure(w29b.two_places, ask, tested),
-                "no place, another thing": changes(ask, facts),
-            }
+        tested, found = w29b.sentences(), {}
+        for label, rows in {
+            w29b.ONE_ORDER: w29b.rows(both_orders=False),
+            w29b.BOTH_ORDERS: w29b.rows(both_orders=True),
+            w29b.TWO_PLACES: w29b.rows_with_two_places(),
+        }.items():
+            reader = vr.train(rows, w29.STEPS, seed)
+            found[label] = w29b.study(reader, w29b.two_places, tested)
+            if label == w29b.ONE_ORDER:
+                found[label]["swaps"] = w29.Study(reader).where(w29.swap_test)
         return found
 
 
@@ -163,13 +148,12 @@ def one_model(name: str) -> dict:
             "blocks": model.LAYERS,
             "read after": vr.READ_AFTER,
             "write before": vr.WRITE_BEFORE,
-            "words that are one token": {kind: len(words) for kind, words in vr.WORDS.items()},
             "probes": w29b.probes(w29b.two_places, w29b.sentences()),
         }
 
 
 def experiment(models: Sequence[str] = tuple(SEEDS)) -> dict:
-    """Train both readers of W29b on each model, and ask about two places."""
+    """Train the three readers of W29b on each model, and ask about two places."""
     return {
         name: {
             **one_model(name),
@@ -192,60 +176,62 @@ def summary(result: dict) -> str:
     """Every number that the guide quotes."""
     percent, lines = w29.percent, []
     for name, row in result.items():
-        words = ", ".join(f"{kind} {n}" for kind, n in row["words that are one token"].items())
         lines.append(
             f"{name}: {row['blocks']} blocks, state after {row['read after']}, "
-            f"written back before block {row['write before']}. Words: {words}"
+            f"written back before block {row['write before']}"
         )
         lines.append(f"  {'':<45}{'true place':<19}{'other place':<19}neither")
-        for learned, orders in row["probes"].items():
-            for order, shares in orders.items():
-                text = f"probe {learned}, true {order.removeprefix('place ')}"
-                lines.append(f"  {text:<58}{w29b.cells(shares)}")
+        for learned, changes in row["probes"].items():
+            for change, orders in changes.items():
+                text = f"probe {learned}, {change}, true first"
+                lines.append(f"  {text:<74}{w29b.cells(orders[w29b.FIRST])}")
         for seed, readers in row["seeds"].items():
             for label, reader in readers.items():
                 lines.append(f"  seed {seed}, {label}")
-                for order, shares in reader["two places"].items():
-                    text = f"    two places, {f'true {order}':<31}{w29b.cells(shares)}"
-                    if instead := shares.get("says most often instead"):
-                        text += (
-                            f"  most often *{instead['word']}*, {instead['times']} of "
-                            f"{shares['answers']}"
-                        )
-                    lines.append(text)
-                one = named(reader["two places"][w29b.FIRST])
+                for change in w29b.CHANGES:
+                    for order, shares in reader[change].items():
+                        text = f"    {f'{change}, true {order}':<43}{w29b.cells(shares)}"
+                        if instead := shares.get("says most often instead"):
+                            text += (
+                                f"  most often *{instead['word']}*, {instead['times']} of "
+                                f"{shares['answers']}"
+                            )
+                        lines.append(text)
+                one = named(reader[w29b.KNOWN_VERB][w29b.FIRST])
                 lines.append(
-                    f"    of the {one['either']} answers that name one of the two when the true "
-                    f"place comes first, {one['last']} name the last"
+                    f"    a known verb, true place first: {one['either']} answers name one of the "
+                    f"two places, and {one['last']} of them the last"
                 )
-                old = reader["one place"]
-                rates = [old[w29b.LAST], old[w29b.FIRST], reader["no place, another thing"]]
-                last, first, thing = (percent(one["rate"]) for one in rates)
-                lines.append(
-                    f"    one place: right for {last} when last, {first} when first. No place: "
-                    f"another thing changes {thing}"
-                )
+                for test in ("one place", "one place, talked about"):
+                    last, first = (
+                        percent(reader[test][at]["rate"]) for at in (w29b.LAST, w29b.FIRST)
+                    )
+                    lines.append(f"    {test}: right for {last} when last, {first} when first")
+                for kind, swaps in reader.get("swaps", {}).items():
+                    rates = ", ".join(
+                        f"another {slot} {percent(one['rate'])}"
+                        for slot, one in swaps["changes after another"].items()
+                    )
+                    lines.append(f"    one place, {kind}: the answer changes after {rates}")
         lines.append("")
     return "\n".join(lines).rstrip()
 
 
 def draw(result: dict) -> Figure:
     """Two places, the true one first: what each reader says, for each model and seed."""
-    bars = [
-        (f"{name}, seed {seed}", label, reader["two places"][w29b.FIRST])
+    runs = [
+        (f"{name}, seed {seed}", readers)
         for name, row in result.items()
-        for label in (w29b.ONE_ORDER, w29b.BOTH_ORDERS)
         for seed, readers in row["seeds"].items()
-        for reader in (readers[label],)
     ]
+    labels = w29b.ONE_ORDER, w29b.BOTH_ORDERS, w29b.TWO_PLACES
     figure, axes = plt.subplots(
-        1, 2, figsize=(9.2, 0.42 * len(bars) / 2 + 1.7), sharey=True, layout="constrained"
+        1, 3, figsize=(11.5, 0.42 * len(runs) + 1.7), sharey=True, layout="constrained"
     )
     colors = dict(zip(w29b.KINDS, (core.BLUE, core.ORANGE, core.GRID), strict=True))
-    for axis, label in zip(axes, (w29b.ONE_ORDER, w29b.BOTH_ORDERS), strict=True):
-        shown = [(tick, shares) for tick, which, shares in bars if which == label]
-        for y, (_, shares) in enumerate(shown):
-            left = 0.0
+    for axis, label in zip(axes, labels, strict=True):
+        for y, (_, readers) in enumerate(runs):
+            shares, left = readers[label][w29b.KNOWN_VERB][w29b.FIRST], 0.0
             for kind, color in colors.items():
                 value = 100 * shares[kind]["rate"]
                 axis.barh(y, value, left=left, height=0.7, color=color)
@@ -254,10 +240,10 @@ def draw(result: dict) -> Figure:
                     text = w29.percent(value / 100)
                     axis.text(left + value / 2, y, text, ha="center", va="center", color=ink)
                 left += value
-        axis.set_yticks(range(len(shown)), [tick for tick, _ in shown])
+        axis.set_yticks(range(len(runs)), [run for run, _ in runs])
         axis.set_xlim(0, 100)
         axis.set_xticks([])
-        axis.set_title(f"Readers {label}", loc="left", fontsize=11, color=core.INK)
+        axis.set_title(label, loc="left", fontsize=11, color=core.INK)
         core.style(axis)
         axis.spines["bottom"].set_visible(False)
         axis.tick_params(axis="y", colors=core.INK)
@@ -265,7 +251,7 @@ def draw(result: dict) -> Figure:
     handles = [plt.Rectangle((0, 0), 1, 1, color=color) for color in colors.values()]
     names = ["the place where it happened", "the other place", "neither"]
     figure.legend(handles, names, loc="outside lower center", ncols=3, frameon=False)
-    return core.titled(figure, "In the OFFICE, Emma talked about the garden. Where did it happen?")
+    return core.titled(figure, "In the OFFICE, Emma left the garden. Where did it happen?")
 
 
 if __name__ == "__main__":

@@ -1,7 +1,8 @@
 """W29, second exercise: with two places in one sentence, which one does the reader name?
 
-W29's reader fails when the place comes first. It may be lost, or it may name the wrong word. Two
-places in one sentence can tell. Then we train a reader on both word orders and ask again.
+W29's reader fails when the place comes first. It may be lost, or it may name whatever place stands
+right before the full stop. Two places in one sentence can tell. Then we repair the reader twice,
+first with both word orders and then with two places, and ask again.
 """
 
 from __future__ import annotations
@@ -21,11 +22,22 @@ from . import vector_reader as vr
 from . import w29
 
 TESTED = 120  # each sentence is asked twice, with its two places exchanged
-PLACE_FIRST = " In the {place}, {person} talked about the {other}."
+PLACE_FIRST = " In the {place}, {person} {verb} the {other}."
+PLACE_LAST = " {person} {verb} the {other} in the {place}."
 FIRST, LAST = "place first", "place last"
 KINDS = "true", "other", "neither"
 ONE_ORDER, BOTH_ORDERS = "trained on one word order", "trained on both word orders"
-EXAMPLE = {"person": "Emma", "verb": "left", "thing": "drink", "place": "office", "other": "garden"}
+TWO_PLACES = "trained on two places (talked about), too"
+# Three kinds of sentence with two places: words before the full stop, and the verb. The first two
+# readers never saw the verb *talked about*. Without a verb here, each sentence has one they know.
+TALKED = "talked about"
+CHANGES = {
+    "talked about": ("", TALKED),
+    "talked about, then today": (" today", TALKED),
+    "a known verb": ("", None),
+}
+AS_IT_IS, TODAY, KNOWN_VERB = CHANGES
+EXAMPLE = {"person": "Emma", "verb": "left", "place": "office", "other": "garden"}
 
 Ask = Callable[[str, list[dict]], list[str]]
 
@@ -41,7 +53,7 @@ def two_places(
     places exchanged. Return `{"place first": shares, "place last": shares}`, where `shares` holds
     the parts of all answers that name the `"true"` place, the `"other"` place and `"neither"`.
     """
-    place_last = " {person} talked about the {other} in the {place}."
+    place_last = " {person} {verb} the {other} in the {place}."
     exchanged = [{**one, "place": one["other"], "other": one["place"]} for one in sentences]
     both = sentences + exchanged
     found = {}
@@ -60,15 +72,39 @@ Test = Callable[[Ask, list[dict], str], dict[str, dict[str, float]]]
 
 
 def with_another_place(facts: list[vr.Facts], seed: int) -> list[vr.Facts]:
-    """Give every sentence a second place, drawn at random."""
+    """Put a second place where the thing was, drawn at random."""
     rng = random.Random(seed)
     return [
-        {**fact, "other": rng.choice([word for word in vr.PLACES if word != fact["place"]])}
+        {
+            **{slot: fact[slot] for slot in ("person", "verb", "place")},
+            "other": rng.choice([word for word in vr.PLACES if word != fact["place"]]),
+        }
         for fact in facts
     ]
 
 
-def rows(both_orders: bool) -> list[tuple[str, list[str]]]:
+def pair(fact: vr.Facts) -> frozenset[str]:
+    return frozenset((fact["place"], fact["other"]))
+
+
+def sentences() -> list[vr.Facts]:
+    """The test sentences."""
+    return with_another_place(vr.draw_facts(TESTED, seed=9, part="test"), seed=5)
+
+
+def known(count: int, seed: int) -> list[vr.Facts]:
+    """What *people talked about*, to learn from. No test sentence has the same two places."""
+    tested = {pair(fact) for fact in sentences()}
+    facts = with_another_place(vr.draw_facts(2 * count, seed=seed), seed=6)
+    kept = [{**fact, "verb": TALKED} for fact in facts if pair(fact) not in tested][:count]
+    assert len(kept) == count and not tested & {pair(fact) for fact in kept}
+    return kept
+
+
+Rows = list[tuple[str, list[str]]]
+
+
+def rows(both_orders: bool) -> Rows:
     """W29's training sentences. With `both_orders`, every second one has its place first."""
     found = []
     for index, fact in enumerate(vr.draw_facts(w29.SENTENCES, seed=100)):
@@ -77,40 +113,74 @@ def rows(both_orders: bool) -> list[tuple[str, list[str]]]:
     return found
 
 
+def rows_with_two_places() -> Rows:
+    """The same sentences in both orders, but every second one now has two places."""
+    found, two = rows(both_orders=True), known(w29.SENTENCES // 2, seed=101)
+    for index, fact in enumerate(two):
+        template = (PLACE_LAST, PLACE_FIRST)[index % 2]
+        text = vr.write(template, [fact])[0]
+        # Replace sentences 2 and 3 of every four: one with the place last and one with it first.
+        # They name no thing, so the right answer about the thing is *unknown*.
+        found[4 * (index // 2) + 2 + index % 2] = (text, vr.answers(template, fact))
+    return found
+
+
 @cache
 def trained_on_both(seed: int) -> vr.Reader:
     """The reader of W29 with as many sentences and steps, in two word orders."""
-    return vr.train(rows(both_orders=True), w29.STEPS, seed)
+    return vr.ready("W29b-both-word-orders", rows(both_orders=True), w29.STEPS, seed)
 
 
-def about_where(reader: vr.Reader) -> Ask:
+@cache
+def trained_on_two_places(seed: int) -> vr.Reader:
+    """Again as many sentences and steps, but half of the sentences have two places."""
+    return vr.ready("W29b-two-places", rows_with_two_places(), w29.STEPS, seed)
+
+
+def about_where(reader: vr.Reader, ending: str = "", verb: str | None = None) -> Ask:
     """Turn a reader into a function that writes sentences and asks "where"."""
     prompts = vr.Prompts([vr.QUESTIONS["place"]])
 
     def ask(template: str, facts: list[dict]) -> list[str]:
-        (said,), _ = reader.answer(prompts, vr.collect(vr.write(template, facts)))
+        if verb:
+            facts = [{**fact, "verb": verb} for fact in facts]
+        (said,), _ = reader.answer(prompts, vr.collect(vr.write(template, facts, ending)))
         return said
 
     return ask
 
 
-def probe(texts: list[str], places: list[str]) -> Ask:
+def probe(texts: list[str], places: list[str]) -> Callable[[str | None], Ask]:
     """A linear probe instead of a reader. It learns to name the place from these sentences."""
     predict = vr.fit_probe(vr.collect(texts), places)
-    return lambda template, facts: predict(vr.collect(vr.write(template, facts)))
+
+    def with_verb(verb: str | None) -> Ask:
+        return lambda template, facts: predict(
+            vr.collect(
+                vr.write(template, [fact | ({"verb": verb} if verb else {}) for fact in facts])
+            )
+        )
+
+    return with_verb
 
 
-def probes(two_places: Test, sentences: list[vr.Facts]) -> dict:
+def probes(two_places: Test, tested: list[vr.Facts]) -> dict:
     """Is the true place in the vector? One probe learns from W29's sentences, one from ours."""
-    learned = rows(both_orders=False)[:1000]
-    known = with_another_place(vr.draw_facts(1000, seed=101), seed=6)
-    orders = PLACE_FIRST, " {person} talked about the {other} in the {place}."
-    texts = [vr.write(orders[index % 2], [fact])[0] for index, fact in enumerate(known)]
+    learned, two = rows(both_orders=False)[:1000], known(1000, seed=101)
+    texts = [
+        vr.write((PLACE_FIRST, PLACE_LAST)[index % 2], [fact])[0] for index, fact in enumerate(two)
+    ]
     found = {
         "from W29's sentences": probe([text for text, _ in learned], [a[2] for _, a in learned]),
-        "from sentences with two places": probe(texts, [fact["place"] for fact in known]),
+        "from sentences with two places": probe(texts, [fact["place"] for fact in two]),
     }
-    return {name: measure(two_places, ask, sentences) for name, ask in found.items()}
+    return {
+        name: {
+            change: measure(two_places, ask(CHANGES[change][1]), tested)
+            for change in (AS_IT_IS, KNOWN_VERB)
+        }
+        for name, ask in found.items()
+    }
 
 
 # The experiment
@@ -132,8 +202,7 @@ def measure(two_places: Test, ask: Ask, sentences: list[vr.Facts]) -> dict:
     for order, pairs in asked.items():
         hits: dict[str, dict[tuple, list[bool]]] = {kind: {} for kind in KINDS}
         for one, word in pairs:
-            same = (*(one[slot] for slot in ("person", "verb", "thing")),)
-            same += tuple(sorted((one["place"], one["other"])))
+            same = one["person"], one["verb"], *sorted((one["place"], one["other"]))
             true, other = word == one["place"], word == one["other"]
             for kind, hit in zip(KINDS, (true, other, not true and not other), strict=True):
                 hits[kind].setdefault(same, []).append(hit)
@@ -164,26 +233,32 @@ def one_place(ask: Ask) -> dict:
     }
 
 
-def sentences() -> list[vr.Facts]:
-    return with_another_place(vr.draw_facts(TESTED, seed=9, part="test"), seed=5)
+def study(reader: vr.Reader, two_places: Test, tested: list[vr.Facts]) -> dict:
+    """Everything we ask one reader."""
+    found: dict = {
+        "one place": one_place(about_where(reader)),
+        "one place, talked about": one_place(about_where(reader, verb=TALKED)),
+    }
+    for name, (ending, verb) in CHANGES.items():
+        found[name] = measure(two_places, about_where(reader, ending, verb), tested)
+    return found
 
 
 def experiment(two_places: Test = two_places, seed: int = 0, follow_up: bool = True) -> dict:
-    """Ask W29's reader about two places, then one that also trained with the place first."""
+    """Ask W29's reader about two places, then two readers with more kinds of training sentences."""
     readers = {ONE_ORDER: w29.trained(seed)}
     if follow_up:
-        readers[BOTH_ORDERS] = trained_on_both(seed)
+        readers |= {BOTH_ORDERS: trained_on_both(seed), TWO_PLACES: trained_on_two_places(seed)}
     tested = sentences()
     result: dict = {"sentences": len(tested), "readers": {}, "examples": {}}
     swapped = {**EXAMPLE, "place": EXAMPLE["other"], "other": EXAMPLE["place"]}
     for name, reader in readers.items():
-        ask = about_where(reader)
-        result["readers"][name] = {
-            "one place": one_place(ask),
-            "two places": measure(two_places, ask, tested),
-        }
+        result["readers"][name] = study(reader, two_places, tested)
         result["examples"][name] = {
-            PLACE_FIRST.format(**one).strip(): ask(PLACE_FIRST, [one])[0]
+            vr.write(PLACE_FIRST, [one | ({"verb": verb} if verb else {})], ending)[0].strip(): (
+                about_where(reader, ending, verb)(PLACE_FIRST, [one])[0]
+            )
+            for ending, verb in CHANGES.values()
             for one in (EXAMPLE, swapped)
         }
     if follow_up:
@@ -211,71 +286,70 @@ def summary(result: dict) -> str:
     ]
     for name, row in result["readers"].items():
         lines.append(f"Reader {name}")
-        for order, shares in row["two places"].items():
-            instead = shares.get("says most often instead")
-            text = f"  two places, {f'true {order}':<33}{cells(shares)}"
-            if instead:
-                text += (
-                    f"  most often *{instead['word']}*, {instead['times']} of {shares['answers']}"
+        for change in CHANGES:
+            for order, shares in row[change].items():
+                text = f"  {f'{change}, true {order}':<45}{cells(shares)}"
+                if instead := shares.get("says most often instead"):
+                    text += (
+                        f"  most often *{instead['word']}*, "
+                        f"{instead['times']} of {shares['answers']}"
+                    )
+                lines.append(text)
+        for test in ("one place", "one place, talked about"):
+            for order, right in row[test].items():
+                low, high = map(w29.percent, right["interval"])
+                lines.append(
+                    f"  {f'{test}, {order}':<45}{w29.percent(right['rate']):>5} [{low}, {high}] right"
                 )
-            lines.append(text)
-        for order, right in row["one place"].items():
-            low, high = map(w29.percent, right["interval"])
-            lines.append(
-                f"  one place, {order:<34}{w29.percent(right['rate']):>5} [{low}, {high}] right"
-            )
         for sentence, word in result["examples"][name].items():
             lines.append(f"  {sentence} -> {word}")
     for name, row in result.get("probes", {}).items():
         lines.append(f"Linear probe that learned {name}")
-        for order, shares in row.items():
-            lines.append(f"  two places, {f'true {order}':<33}{cells(shares)}")
+        for change, orders in row.items():
+            for order, shares in orders.items():
+                lines.append(f"  {f'{change}, true {order}':<45}{cells(shares)}")
     return "\n".join(lines)
+
+
+EXAMPLES = {
+    (AS_IT_IS, LAST): "Emma talked about the garden in the OFFICE.",
+    (AS_IT_IS, FIRST): "In the OFFICE, Emma talked about the garden.",
+    (TODAY, FIRST): "In the OFFICE, Emma talked about the garden today.",
+    (KNOWN_VERB, FIRST): "In the OFFICE, Emma left the garden.",
+}
+SHOWN = {
+    ONE_ORDER: list(EXAMPLES),
+    BOTH_ORDERS: [(AS_IT_IS, FIRST), (KNOWN_VERB, FIRST)],
+    TWO_PLACES: [(AS_IT_IS, FIRST), (KNOWN_VERB, FIRST)],
+}
 
 
 def draw(result: dict) -> Figure:
     """Three shares per bar: the true place, the other place and neither."""
     readers = result["readers"]
-    figure, axis = plt.subplots(figsize=(8.6, 0.9 + 1.75 * len(readers)), layout="constrained")
+    count = sum(len(SHOWN[name]) for name in readers)
+    height = 1.1 + 0.52 * count + 0.55 * len(readers)
+    figure, axis = plt.subplots(figsize=(8.8, height), layout="constrained")
     colors = dict(zip(KINDS, (core.BLUE, core.ORANGE, core.GRID), strict=True))
-    examples = {
-        LAST: "Emma talked about the garden in the OFFICE.",
-        FIRST: "In the OFFICE, Emma talked about the garden.",
-    }
     y, ticks = 0.0, {}
-    for index, (name, row) in enumerate(readers.items()):
+    for name, row in readers.items():
         axis.text(0, y, f"Reader {name}", fontweight="bold", va="center", color=core.INK)
-        old = w29.percent(row["one place"][FIRST]["rate"])
-        axis.text(
-            100,
-            y,
-            f"one place, named first: {old} right",
-            ha="right",
-            va="center",
-            color=core.MUTED,
-        )
-        for order, example in examples.items():
+        for change, order in SHOWN[name]:
             y += 1
-            ticks[y], left = example, 0.0
+            ticks[y], left = EXAMPLES[change, order], 0.0
             for kind in KINDS:
-                value = 100 * row["two places"][order][kind]["rate"]
+                value = 100 * row[change][order][kind]["rate"]
                 axis.barh(y, value, left=left, height=0.72, color=colors[kind])
                 if value >= 6:
                     ink = core.INK if kind == "neither" else "white"
                     label = w29.percent(value / 100)
-                    if index == 0 and order == FIRST and value >= 12:
-                        label += {
-                            "true": " true",
-                            "other": " the other place",
-                            "neither": " neither",
-                        }[kind]
                     axis.text(
                         left + value / 2, y, label, ha="center", va="center", color=ink, fontsize=10
                     )
                 left += value
-        y += 1.4
+        y += 1.3
     axis.set_yticks(list(ticks), list(ticks.values()))
-    axis.set_ylim(y - 0.8, -0.6)
+    axis.set_ylim(y - 0.7, -0.6)
     axis.set_xlim(0, 100)
     axis.set_xticks([])
     handles = [plt.Rectangle((0, 0), 1, 1, color=color) for color in colors.values()]
@@ -292,16 +366,22 @@ def draw(result: dict) -> Figure:
 
 def check(function: Test) -> None:
     given = [
-        {"person": person, "verb": "left", "thing": "key", "place": place, "other": other}
-        for person, place, other in (
-            ("Emma", "office", "garden"),
-            ("Tom", "park", "museum"),
-            ("Anna", "office", "park"),
-            ("Paul", "barn", "office"),
-            ("Ruth", "cave", "lab"),
+        {"person": person, "verb": verb, "place": place, "other": other}
+        for person, verb, place, other in (
+            ("Emma", "left", "office", "garden"),
+            ("Tom", "saw", "park", "museum"),
+            ("Anna", "left", "office", "park"),
+            ("Paul", "kept", "barn", "office"),
+            ("Ruth", "saw", "cave", "lab"),
         )
     ]
     first = PLACE_FIRST
+
+    def as_row(fact: vr.Facts) -> tuple:
+        return tuple(sorted(fact.items()))
+
+    exchanged = [{**one, "place": one["other"], "other": one["place"]} for one in given]
+    wanted_rows = Counter(map(as_row, [*given, *exchanged]))
 
     def words(template: str) -> list[str]:
         return sorted(re.findall(r"\w+", template.lower()))
@@ -309,6 +389,7 @@ def check(function: Test) -> None:
     def run(answer: Callable[[str, vr.Facts], str]) -> dict:
         """Run the test on a pretend reader whose answer is easy to predict."""
         templates: list[str] = []
+        seen: dict[str, Counter] = {}
 
         def ask(template: str, facts: list[vr.Facts]) -> list[str]:
             assert isinstance(template, str) and "{place}" in template and "{other}" in template, (
@@ -316,6 +397,7 @@ def check(function: Test) -> None:
                 "sentences."
             )
             templates.append(template)
+            seen.setdefault(template, Counter()).update(map(as_row, facts))
             return [answer(template, fact) for fact in facts]
 
         mine = [dict(one) for one in given]
@@ -331,7 +413,7 @@ def check(function: Test) -> None:
         )
         assert "in the {place}" in last.lower() and "in the {other}" not in last.lower(), (
             "Read your template with real words in it. It should say that it happened in {place}. "
-            "The {other} is only talked about."
+            "The {other} is only what the person left, saw or found."
         )
         assert words(last) == words(first), (
             "Your template should use the same words as the other one. Then only the order differs."
@@ -339,6 +421,17 @@ def check(function: Test) -> None:
         assert last.startswith(" ") and last.endswith("."), (
             "Start your template with a space and end it with a full stop, like the other one."
         )
+        for asked in seen.values():
+            assert not set(asked) - set(wanted_rows), (
+                "You asked about a sentence that isn't in the list, in either version. Exchange "
+                "the two places and keep everything else."
+            )
+            assert not set(wanted_rows) - set(asked), (
+                "Ask about every sentence in both versions, with both templates."
+            )
+            assert asked == wanted_rows, (
+                "Ask about each version of a sentence once per template, not several times."
+            )
         assert set(found) == {FIRST, LAST} and all(
             set(found[one]) == set(KINDS) for one in found
         ), (
@@ -389,7 +482,7 @@ def check(function: Test) -> None:
 BROKEN = '''
 def broken_two_places(ask, sentences, place_first):
     # An answer that isn't the true place must be the other one.
-    place_last = " {person} talked about the {other} in the {place}."
+    place_last = " {person} {verb} the {other} in the {place}."
     both = sentences + [{**s, "place": s["other"], "other": s["place"]} for s in sentences]
     found = {}
     for name, template in (("place first", place_first), ("place last", place_last)):
@@ -402,4 +495,4 @@ BROKEN_RUN = "w29b.experiment(two_places=broken_two_places, follow_up=False)"
 
 
 if __name__ == "__main__":
-    core.command("W29b", experiment, summary, draw)
+    vr.command("W29b", experiment, summary, draw)

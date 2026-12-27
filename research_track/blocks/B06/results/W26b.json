@@ -62,6 +62,11 @@
      42,
      42
     ],
+    "its second choice": [
+     "Athens",
+     42,
+     42
+    ],
     "Cuba": {
      "sum, the logit lens reads": [
       "Castro",
@@ -139,6 +144,11 @@
      28,
      28
     ],
+    "its second choice": [
+     "Spanish",
+     28,
+     28
+    ],
     "languages that start": {
      "like the country": {
       "donors": 15,
@@ -150,6 +160,13 @@
       "sum, the model reads": 8,
       "Patchscope": 10
      }
+    },
+    "languages that the sum gets wrong": {
+     "Iraq": "Iraqi",
+     "Syria": "Turkish",
+     "Egypt": "Egyptian",
+     "Austria": "Austrian",
+     "Lebanon": "Lebanese"
     }
    },
    "opposite": {
@@ -211,6 +228,11 @@
      "cold",
      36,
      36
+    ],
+    "its second choice": [
+     "hot",
+     36,
+     36
     ]
    },
    "what comes next": {
@@ -270,6 +292,11 @@
     ],
     "favorite of the question's list": [
      "April",
+     25,
+     26
+    ],
+    "its second choice": [
+     "June",
      25,
      26
     ]
@@ -334,6 +361,11 @@
     "favorite of the question's list": [
      "Berlin",
      35,
+     36
+    ],
+    "its second choice": [
+     "Moscow",
+     17,
      36
     ],
     "Cuba": {
@@ -413,6 +445,11 @@
      15,
      28
     ],
+    "its second choice": [
+     "Japanese",
+     28,
+     28
+    ],
     "languages that start": {
      "like the country": {
       "donors": 15,
@@ -424,6 +461,16 @@
       "sum, the model reads": 5,
       "Patchscope": 11
      }
+    },
+    "languages that the sum gets wrong": {
+     "Cuba": "Chinese",
+     "Iran": "Iranian",
+     "Iraq": "Iraqi",
+     "Syria": "Syrian",
+     "Chile": "Chinese",
+     "Egypt": "Egyptian",
+     "Austria": "Austrian",
+     "Lebanon": "Lebanese"
     }
    },
    "opposite": {
@@ -485,6 +532,11 @@
      "slow",
      36,
      36
+    ],
+    "its second choice": [
+     "low",
+     36,
+     36
     ]
    },
    "what comes next": {
@@ -544,6 +596,11 @@
     ],
     "favorite of the question's list": [
      "April",
+     25,
+     26
+    ],
+    "its second choice": [
+     "four",
      25,
      26
     ]

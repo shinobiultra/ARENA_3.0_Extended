@@ -224,7 +224,12 @@ def test_guide_quotes_the_saved_result():
         gap("each at the layer chosen in advance"),
     ]
     assert not [quote for quote in quotes if quote not in text]
-    before_the_mistake = text.split("**Break it.**")[0]
+    later = core.saved("W27")["places"]["one word later"]["readers"]
+    plus = "in W27, {} against {}".format(
+        *(w28.percent(later[reader]["percent"]) for reader in ("J-lens", "logit lens"))
+    )
+    assert plus in text
+    before_the_mistake = text.split("**Break it.**")[0].replace(plus, "")
     numbers = set(re.findall(r"\d+(?=%| points)", before_the_mistake))
     assert not [number for number in numbers if number not in printed]
     # What the guide says in words.

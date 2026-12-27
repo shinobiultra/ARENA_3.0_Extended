@@ -7,7 +7,7 @@ from functools import lru_cache
 
 import torch
 from torch import Tensor
-from torch.func import jvp, vmap
+from torch.func import vmap
 from torch.nn.attention import SDPBackend, sdpa_kernel
 
 from . import gpt2_core as core
@@ -130,13 +130,6 @@ def push_all(push: Callable, run: Run, states: Tensor, vectors: Tensor, batch: i
         except RuntimeError:  # some correct answers can't be batched, for example in-place ones
             parts = [torch.stack([push(run, states, v) for v in vectors])]
     return torch.cat(parts)
-
-
-def with_slopes(run: Run, states: Tensor, change: Tensor) -> tuple[Tensor, Tensor]:
-    """The final states, and their exact slope along one change."""
-    with sdpa_kernel(SDPBackend.MATH):
-        final, slope, *_ = jvp(run, (states,), (change,))
-    return final, slope
 
 
 @lru_cache(maxsize=8)

@@ -37,6 +37,32 @@
    ],
    "median place": 3434
   },
+  "the country's own name instead of its capital": {
+   "the state, with the lens": {
+    "percent": 97.826,
+    "interval": [
+     88.664,
+     99.615
+    ],
+    "median place": 2
+   },
+   "the name's vector, with the lens": {
+    "percent": 100.0,
+    "interval": [
+     92.292,
+     100.0
+    ],
+    "median place": 1
+   }
+  },
+  "the name's vector, if all words lose their average": {
+   "percent": 93.478,
+   "interval": [
+    82.497,
+    97.757
+   ],
+   "median place": 4
+  },
   "only the capitals compete, without a lens": {
    "percent": 100.0,
    "interval": [
@@ -89,6 +115,32 @@
     8.762
    ],
    "median place": 13640
+  },
+  "the country's own name instead of its capital": {
+   "the state, with the lens": {
+    "percent": 100.0,
+    "interval": [
+     91.238,
+     100.0
+    ],
+    "median place": 2
+   },
+   "the name's vector, with the lens": {
+    "percent": 7.5,
+    "interval": [
+     2.584,
+     19.865
+    ],
+    "median place": 283
+   }
+  },
+  "the name's vector, if all words lose their average": {
+   "percent": 80.0,
+   "interval": [
+    65.242,
+    89.5
+   ],
+   "median place": 5
   },
   "only the capitals compete, without a lens": {
    "percent": 100.0,

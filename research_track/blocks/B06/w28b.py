@@ -34,8 +34,8 @@ def luck(ranks: Tensor, rule: Callable[[Tensor], float], draws: int) -> tuple[fl
     """Score a reader, and find out what the same reader would score by luck. `ranks[l, i, j]` is
     the place of country `j`'s capital when the reader reads country `i`'s state at layer `l`.
     `rule` takes places of shape `[layer, country]` and returns one score. Score the right capitals
-    first. Then, `draws` times, deal out the capitals at random: each state gets one, the same one
-    at every layer, and each capital is used once. Score again. Return the reader's score, the
+    first. Then, `draws` times, deal out the capitals at random, each one once, and score again. The
+    lucky reader must get exactly as many real tries as yours. Return the reader's score, the
     `draws` lucky scores as one tensor, and the share of lucky scores that are at least as high as
     the reader's.
     """
@@ -213,8 +213,10 @@ def summary(result: dict) -> str:
         ]
     lines += [
         "",
-        "own luck: the average score after an exchange. as high: how many exchanges score as much",
-        "new tries: the luck of a reader whose layers are independent",
+        "own luck: the average score after an exchange. 95% below: 95% of these scores are below it",
+        "as high: how many exchanges score at least as much as the reader",
+        "new tries: the luck of a reader whose layers are independent, each one a new try",
+        "like: how many such tries would have this reader's luck",
     ]
     return "\n".join(lines)
 

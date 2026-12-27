@@ -17,7 +17,7 @@ from . import decoders, w29, w29_models, w29b
 from . import gpt2_core as core
 from . import vector_reader as vr
 
-LAST = " {person} talked about the {other} in the {place}."
+LAST = " {person} {verb} the {other} in the {place}."
 
 
 def broken():
@@ -95,6 +95,14 @@ def swapped_names(ask, sentences, place_first):
     return {"place first": found["place last"], "place last": found["place first"]}
 
 
+def changes_the_speaker(ask, sentences, place_first):
+    return w29b.two_places(ask, [{**one, "person": "Zoe"} for one in sentences], place_first)
+
+
+def asks_everything_twice(ask, sentences, place_first):
+    return w29b.two_places(ask, [*sentences, *sentences], place_first)
+
+
 def test_the_solution_needs_only_what_the_notebook_imports():
     names: dict[str, Any] = {"Callable": Callable, "torch": torch, "Tensor": torch.Tensor}
     exec(getsource(w29b.two_places), names)  # noqa: S102
@@ -106,11 +114,13 @@ def test_the_solution_needs_only_what_the_notebook_imports():
     [
         (broken(), "That is neither place"),
         (variant(both=list), "in both versions"),
-        (variant(last=" In the {other}, {person} talked about the {place}."), "it happened in"),
-        (variant(last=" {person} talked about the {place} in the {other}."), "still comes first"),
-        (variant(last=" {person} thought of the {other} in the {place}."), "the same words"),
-        (variant(last="{person} talked about the {other} in the {place}."), "with a space"),
-        (variant(last=" {person} talked about it in the {place}."), "both slots"),
+        (variant(last=" In the {other}, {person} {verb} the {place}."), "it happened in"),
+        (variant(last=" {person} {verb} the {place} in the {other}."), "still comes first"),
+        (variant(last=" {person} {verb} a {other} in the {place}."), "the same words"),
+        (variant(last="{person} {verb} the {other} in the {place}."), "with a space"),
+        (variant(last=" {person} {verb} it in the {place}."), "both slots"),
+        (changes_the_speaker, "keep everything else"),
+        (asks_everything_twice, "once per template"),
         (variant(shares=lambda true, other: named(other, true)), "Something is swapped"),
         (variant(shares=lambda true, other: {"true": true, "other": other}), "Return"),
         (changes_its_input, "changed its sentences"),
@@ -131,15 +141,16 @@ def test_check_names_the_mistake(mistake, message):
 
 
 def test_no_sentence_was_trained_on_and_the_two_orders_share_their_words():
-    trained = {text for both in (False, True) for text, _ in w29b.rows(both)}
-    tested = w29b.sentences()
+    every = [*w29b.rows(False), *w29b.rows(True), *w29b.rows_with_two_places()]
+    trained, tested = {text for text, _ in every}, w29b.sentences()
     asked = with_both_versions(tested)
     first, last = (vr.write(template, asked) for template in (w29b.PLACE_FIRST, LAST))
     assert not trained & {*first, *last}
     for a, b in zip(first, last, strict=True):
         assert sorted(re.findall(r"\w+", a.lower())) == sorted(re.findall(r"\w+", b.lower()))
     assert all(one["place"] != one["other"] for one in tested)
-    assert {vr.part_of(one) for one in tested} == {"test"}
+    known = {w29b.pair(one) for one in w29b.known(1000, seed=101)}
+    assert not known & {w29b.pair(one) for one in tested}
 
 
 def test_half_of_the_new_training_sentences_have_their_place_first():
@@ -147,6 +158,34 @@ def test_half_of_the_new_training_sentences_have_their_place_first():
     first = [text.startswith(" In the ") for text, _ in new]
     assert sum(first) == len(new) / 2 and len(new) == len(old) == w29.SENTENCES
     assert [said for _, said in old] == [said for _, said in new]
+
+
+def test_the_third_reader_gets_as_many_sentences_and_every_second_one_has_two_places():
+    rows = w29b.rows_with_two_places()
+    two = [(text, said) for text, said in rows if said[1] == vr.UNKNOWN]
+    assert len(rows) == w29.SENTENCES and len(two) == len(rows) / 2
+    assert sum(text.startswith(" In the ") for text, _ in two) == len(two) / 2
+    for text, (person, _, place) in two:
+        assert f"in the {place}" in text.lower()
+        assert re.search(rf"{person} talked about the (\w+)", text)[1] in {*vr.PLACES} - {place}
+
+
+def test_the_changes_reach_the_sentence(monkeypatch):
+    asked = []
+    monkeypatch.setattr(vr, "Prompts", lambda texts: None)
+    monkeypatch.setattr(vr, "collect", lambda texts: asked.extend(texts) or texts)
+
+    class Office:
+        def answer(self, prompts, texts):
+            return [["office"] * len(texts)], None
+
+    for ending, verb in w29b.CHANGES.values():
+        assert w29b.about_where(Office(), ending, verb)(w29b.PLACE_FIRST, [w29b.EXAMPLE])
+    assert asked == [
+        " In the office, Emma talked about the garden.",
+        " In the office, Emma talked about the garden today.",
+        " In the office, Emma left the garden.",
+    ]
 
 
 def test_the_interval_resamples_sentences_with_both_versions():
@@ -168,7 +207,7 @@ def test_the_interval_resamples_sentences_with_both_versions():
 
 @pytest.mark.parametrize("name", decoders.MODELS)
 def test_a_ported_model_runs_like_the_stock_one(name):
-    before = vr.core, vr.READ_AFTER, vr.WRITE_BEFORE, vr.VECTORS, list(vr.PLACES)
+    before = vr.core, vr.READ_AFTER, vr.WRITE_BEFORE, vr.VECTORS
     try:
         with w29_models.reading(name) as model, torch.no_grad():
             texts = [" Emma left the drink in the office.", " Tom kept the hat in the garden."]
@@ -184,10 +223,9 @@ def test_a_ported_model_runs_like_the_stock_one(name):
             stock = model.decoder.model(tokens).logits
             assert_close(model.lens(resid), stock, atol=5e-3, rtol=1e-4)
             assert_close(model.lens(alone[:, 0]), stock[:, -1], atol=5e-3, rtol=1e-4)
-            assert all(model.decoder.is_single(f" {word}") for word in vr.PLACES)
     except OSError:
         pytest.skip(f"{name} is not in the local cache")
-    after = vr.core, vr.READ_AFTER, vr.WRITE_BEFORE, vr.VECTORS, list(vr.PLACES)
+    after = vr.core, vr.READ_AFTER, vr.WRITE_BEFORE, vr.VECTORS
     assert after == before
 
 
