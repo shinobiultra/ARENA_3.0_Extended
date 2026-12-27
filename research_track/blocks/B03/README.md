@@ -349,7 +349,7 @@ That opposite gates take turns. By their weights, SmolLM2's orange pairs add opp
 
 Strangers get 0.00 in both columns. (Intervals resample whole blocks, so they're wider than in W12's printout. SmolLM2's 39 pairs come from only 4 blocks, 19 from a single one.) GPT-2's partners (blue) fire on the same words, so they really do cancel. Its orange pairs take turns, too. In the newer models, most pairs with the same gate (blue) sit near 0.
 
-**Why is it above 0?** SiLU(z) is z · σ(z), where σ is the sigmoid, so a closed gate lets a little through with a minus sign. Now take two exact opposites: gates z and −z, the same `up`, and `down` d and −d. They add σ(z) · z · (up @ x) · d and σ(−z) · z · (up @ x) · d. Both push the same way, and σ(z) + σ(−z) = 1. Together they are one neuron without a gate. (Real pairs are less exact.)
+**Why is it above 0?** SiLU(z) is z · σ(z), where σ is the sigmoid, so a closed gate lets a little through with a minus sign. Now take two exact opposites: gates z and −z, the same `up`, and `down` d and −d. They add σ(z) · z · (up @ x) · d and σ(−z) · z · (up @ x) · d. Both push the same way, and σ(z) + σ(−z) = 1. Together they add z · (up @ x) · d: one neuron whose gate never closes. (Real pairs are less exact.)
 
 </details>
 
@@ -364,7 +364,7 @@ Hardly. We used a looser bound of 0.5, to get enough pairs:
 | Opposite gates, 159 pairs | 6.0 [4.7, 7.2] | 5.0 [3.8, 6.1] |
 | Same gate, 165 pairs | 16.7 [12.3, 21.0] | 15.4 [11.6, 19.1] |
 
-On real words, neither kind of pair cancels. So a deleted neuron wasn't holding the other one back.
+On real words, these looser pairs don't cancel either: +0.08 [−0.03, +0.16] with opposite gates and +0.02 [−0.00, +0.04] with the same one. (The relay is hard to see in them, though.) So a deleted neuron wasn't holding the other one back.
 
 (Qwen2.5 and the deletions: `python -m research_track.blocks.B03.w12_models`, about 4 minutes, not in the notebook.)
 
@@ -448,7 +448,7 @@ Now a question that means nothing. We flip a coin for each of 198 nouns. *Dog* g
 - `groups` is `[row]`, an id for the row's sentence, token or noun. Ids are names, such as vocabulary ids, so they don't count up from 0.
 - `fit(states, labels)` trains one probe per column on the rows you give it. It returns a function that takes states and gives scores, `[row, label set]`. A score above 0 is a guess of +1.
 
-Deal the groups at random into ten folds. For each fold, train on all the other rows and score the fold. Return the scores in the shape and order of `labels`.
+Deal the groups at random into ten folds. (Another deal than ours can move the numbers by up to three points.) For each fold, train on all the other rows and score the fold. Return the scores in the shape and order of `labels`.
 
 **Make a prediction first:** hold out tokens. The probe has never seen *dogs*. What share of the coins will it name? Guessing gets 50%.
 
@@ -649,7 +649,7 @@ python -m research_track.blocks.B03.w14 --verbs
 
 ![How far the verb's margin moves, and how many verbs switch, when one word gets its state from the other sentence](figures/W14_verbs.png)
 
-None. The margin is the score of *are* minus the score of *is*. At 0% it stays where it was, and at 100% it is the other sentence's. *Door* moves it 2%. The number is there to be read, but the verb depends on other words: after two blocks on the noun (100%), after six mostly on *near* (51%), and only after eight on *door* (64%). (In SmolLM2 and Qwen2.5, the noun alone still switches all 120 verbs after half of the blocks.)
+None. The margin is the score of *are* minus the score of *is*. At 0% it stays where it was, and at 100% it is the other sentence's. *Door* moves it 2%. The number is there to be read, but the verb depends on other words: after two blocks on the noun (100%), after six mostly on *near* (51%), and only after eight on *door* (64%). (In SmolLM2 and Qwen2.5, the noun alone still switches all 120 verbs of this sentence after half of the blocks, and 107 and 81 of the next one.)
 
 **Counting switches can fool you, too.** A verb switches when its margin crosses zero, so the count has a cutoff of its own. In *The dogs that we saw by the road*, after six blocks, the noun alone switches 0 of 120 verbs and *that* alone 2. But they move the margin 26% and 33% of the way. Together they switch 118.
 
@@ -724,7 +724,7 @@ In GPT-2, our sentence was almost exactly true: one singular word repairs 96% of
 
 **Must it be the same word?** No. Another singular noun at home does just as well, and a plural one ruins the repair. What counts is that both words have the same number. Reading the same word twice is the easy way to be sure of that when nobody tells you. (The probe was fitted on these nouns. One that it never saw works as well: 96% and 88%.)
 
-**One limit.** After 25 of SmolLM2's 30 blocks, the ranking itself can fail. From *garden* to *king*, the AUC is between 0.58 and 0.83, depending on which nouns the probe was fitted on. At worst, even the best cutoff gets only 60%.
+**One limit.** After 25 of SmolLM2's 30 blocks, the ranking itself can fail. From *garden* to *king*, the AUC is between 0.58 and 0.83, depending on which nouns the probe was fitted on. At worst, even the best cutoff gets only 60%. With *king*, SmolLM2 itself picks the right verb for only 77% of the words.
 
 (Qwen2.5 and this limit come from `python -m research_track.blocks.B03.w14_models`, which isn't in the notebook.)
 
@@ -824,9 +824,9 @@ The heads' share of the genuine change, in 12 texts of random common words:
 
 **Mind the last row.** Told 200 earlier, the unedited heads are so far off that even looking everywhere equally gets 91%. So we also count how much of the attention lands on the same words as after the genuine move: 64% with the wave, 15% when spread evenly, and 0% with the line.
 
-**Is the wave just the longest part?** No. Cut to the length of what it leaves over, it still makes 70% and 40%. What it leaves over makes 14% and 12%, and a random step of that length −9% and 6%.
+**Is the wave just the longest part?** No. Told 50 earlier and cut to the length of what it leaves over, it still makes 70%. What it leaves over makes 14%, and a random step of that length −9%. (Told 200 earlier it's 40%, 12% and 6%, but none of the three puts even 1% of the attention on the right words.)
 
-On course pages, too, each of the three heads gets at least 93% from the wave and at most 31% from the line. (Head 0.5 is different: at −50 it gets 60% from the line and 40% from the wave.)
+On course pages, too, the three heads together get at least 93% from the wave and at most 31% from the line, in each of four groups of places. (Head 0.5 is different: at −50 it gets 60% from the line and 40% from the wave.)
 
 </details>
 
@@ -904,7 +904,7 @@ python -m research_track.blocks.B03.w15b
 
 The models split. Under lie A, the best heads of SmolLM2 and Qwen2.5 put 0.89 and 0.92 of their attention on the word 4 back, as if it were the previous one. GPT-2's head 4.11 doesn't notice: it keeps 0.97 on the previous word. Under lie B, it's the other way around. Head 4.11 has 0.27 left on the previous word and puts 0.45 on the word 4 back, while the other two keep 0.90 and 0.95 where they belong. The control hardly changes anything.
 
-The next four heads of SmolLM2 and of Qwen2.5 do the same. In GPT-2, heads 6.8 and 5.6 follow lie B more weakly (0.40 and 0.35), and 2.2 and 3.7 follow neither.
+The next four heads of SmolLM2 and of Qwen2.5 do the same. In GPT-2, heads 6.8 and 5.6 follow lie B even more completely. Of the 0.51 and 0.39 they normally put on the previous word, 0.09 and 0.02 are left, and the word 4 back gets 0.40 and 0.35. Heads 2.2 and 3.7 follow neither.
 
 **What did the earlier blocks tell head 4.11?** Something about *which* word came last. Leave the asking word as lie B made it, and change what the head sees in the previous place:
 

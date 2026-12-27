@@ -675,6 +675,11 @@ def check(function: Callable[..., tuple]) -> None:
     tied = float(function(one, home[:, :1], home_plural, scores, plural)[2])
     message = "In the AUC, a plural and a singular with the same score count as half."
     assert abs(tied - 4.5 / 6) < 1e-6, message
+    upside_down = float(function(one, home[:, :1], home_plural, -scores, plural)[2])
+    message = (
+        "Here the plurals score below the singulars, so the AUC is below 0.5. Return it as is."
+    )
+    assert abs(upside_down - 1.5 / 6) < 1e-6, message
 
 
 BROKEN = """

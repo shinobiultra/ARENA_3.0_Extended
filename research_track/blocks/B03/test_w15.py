@@ -258,9 +258,6 @@ def test_guide_quotes_the_saved_result():
     def line(label, pick):
         return f"| {label} | " + " | ".join(shares(pick(kind)) for kind in kinds) + " |"
 
-    def both(name):
-        return " and ".join(removed(kind["edits"][name]) for kind in kinds)
-
     labels = {"line": "The line", "wave": "The wave"}
     evenly = [removed(kind["spread evenly"]) for kind in kinds]
     far = kinds[1]
@@ -271,6 +268,10 @@ def test_guide_quotes_the_saved_result():
     def same(kind, name):
         return on_words(kind["edits"][name])
 
+    # The wave and a random step, as short as what the wave leaves over, told 50 and 200 earlier
+    cut = "wave, as short as what it leaves", w15.REST, "random, as short as what it leaves"
+    short = [[removed(kind["edits"][name]) for kind in kinds] for name in cut]
+    assert all(far["edits"][name]["on the same words"]["mean"] < 0.01 for name in cut)
     quotes = [
         f"off by {probe['mean']:.1f} words on average and {probe['largest']:.1f} at most",
         f"For {w15.percent(plain['largest on one of the last three'])} of the words, their largest",
@@ -284,9 +285,9 @@ def test_guide_quotes_the_saved_result():
             f"genuine move: {same(far, 'wave')} with the wave, {on_words(far['spread evenly'])} when "
             f"spread evenly, and {same(far, 'line')} with the line"
         ),
-        f"it still makes {both('wave, as short as what it leaves')}",
-        f"What it leaves over makes {both(w15.REST)}",
-        f"a random step of that length {both('random, as short as what it leaves')}",
+        f"it still makes {short[0][0]}. What it leaves over makes {short[1][0]}",
+        f"a random step of that length {short[2][0]}",
+        f"Told 200 earlier it's {short[0][1]}, {short[1][1]} and {short[2][1]}",
         "at \N{MINUS SIGN}50 it gets {} from the line and {} from the wave".format(
             *(
                 w15.percent(result["all twelve heads"]["-50"]["random words"][name]["by head"][5])
@@ -307,7 +308,9 @@ def test_the_claims_hold_for_both_texts_and_every_place():
         for found in kinds.values():
             edits = found["edits"]
             for name, kept in (("wave", waves), ("line", lines)):
-                kept += edits[name]["by place"] + edits[name]["by head"]
+                kept += edits[name]["by place"]
+            assert min(edits["wave"]["by head"]) > 0.9, "Every head needs the wave."
+            assert max(edits["line"]["by head"]) < 0.35, "No head needs much of the line."
             rest, cut = edits[w15.REST], edits["wave, as short as what it leaves"]
             assert rest["length"] == pytest.approx(cut["length"], rel=1e-3)
             assert cut["interval"][0] > rest["interval"][1]

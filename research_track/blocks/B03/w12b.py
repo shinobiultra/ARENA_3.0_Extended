@@ -158,7 +158,7 @@ def read_by_mlps(model: decoders.Decoder, tokens: Tensor) -> list[Tensor]:
 # The experiment
 
 
-def one_model(name: str, function: NetSign) -> dict:
+def one_model(name: str, function: NetSign, bound: float = BOUND) -> dict:
     model = decoders.load(name)
     generator = torch.Generator().manual_seed(0)
     first_block = round(SKIPPED * model.layers)
@@ -169,7 +169,7 @@ def one_model(name: str, function: NetSign) -> dict:
         gate, up, down = weights(model, index)
         neurons += len(gate)
         for kind in KINDS:
-            pairs = find(gate, kind)
+            pairs = find(gate, kind, bound)
             beyond += len(find(w12.shuffled(gate, generator), kind, w12.LOOSE))
             if not len(pairs):
                 continue

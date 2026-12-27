@@ -126,6 +126,9 @@ def experiment(models: Sequence[str] = MODELS, deleted_in: Sequence[str] = DELET
         "pairs": w12b.experiment(models=models),
         "GPT-2, wrong partners": wrong_partners(),
         "deleted": {name: gated_deletions(name) for name in deleted_in},
+        "looser pairs": {
+            name: w12b.one_model(name, w12b.net_sign, w12.LOOSE) for name in deleted_in
+        },
     }
 
 
@@ -159,6 +162,7 @@ def summary(result: dict) -> str:
         for name, kinds in result["deleted"].items()
         for kind, row in kinds.items()
     ]
+    lines += ["", "The pairs that we delete, beyond 0.5:", w12b.summary(result["looser pairs"])]
     return "\n".join(lines)
 
 

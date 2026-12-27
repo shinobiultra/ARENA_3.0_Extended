@@ -197,6 +197,21 @@ def test_guide_quotes_the_saved_result():
         f"| {label} | " + " | ".join(f"{head[k][w]['mean']:.2f}" for w in ("previous", "target"))
         for label, k in held.items()
     ]
+    weaker = [models["GPT-2"]["random words"][name] for name in ("6.8", "5.6")]
+    quotes += [
+        "Of the {} and {} they normally put on the previous word, {} and {} are left, and the "
+        "word 4 back gets {} and {}".format(
+            *(
+                f"{row[case][where]['mean']:.2f}"
+                for case, where in (
+                    (w15b.TRUTH, "previous"),
+                    (w15b.HIDDEN, "previous"),
+                    (w15b.HIDDEN, "target"),
+                )
+                for row in weaker
+            )
+        )
+    ]
     assert not [quote for quote in quotes if quote not in text]
     printed = w15b.summary(result)
     for number in re.findall(r"\b[01]\.\d\d\b", text):

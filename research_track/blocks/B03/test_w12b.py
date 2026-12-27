@@ -243,6 +243,8 @@ def test_guide_quotes_the_saved_results():
     opposite = live["SmolLM2"]["kinds"]["opposite gates"]
     above = sum(value > 0 for value in opposite["points"]["real words"])
     turns, deleted = opposite["gates open"]["one"], more["deleted"]["SmolLM2"]
+    looser = more["looser pairs"]["SmolLM2"]["kinds"]
+    assert all(looser[kind]["pairs"] == deleted[kind]["pairs"] for kind in w12b.KINDS)
     one, half, _ = w12.DELETIONS
 
     def compared(name, kind):
@@ -266,6 +268,8 @@ def test_guide_quotes_the_saved_results():
         f"and {w12b.percent(turns['added'])} of what the pair adds",
         f"from only {opposite['in how many blocks']} blocks, {opposite['most in one block']} from",
         f"the model reads {live['SmolLM2']['words']:,} words",
+        f"{cell(looser['opposite gates']['real words'])} with opposite gates",
+        f"{cell(looser['same gate']['real words'])} with the same one",
     ]
     assert not [quote for quote in quotes if quote not in text]
     assert {name: models[name] for name in live} == live, "The longer run repeats these."

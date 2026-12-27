@@ -262,13 +262,18 @@ def test_guide_quotes_the_swaps_in_the_other_models():
         if name != "GPT-2"
     }
     assert [grids[0]["[noun]"] for grids in half.values()] == [120, 120]
-    assert "the noun alone still switches all 120 verbs after half of the blocks" in first
+    road = " and ".join(str(grids[1]["[noun]"]) for grids in half.values())
+    assert (
+        "the noun alone still switches all 120 verbs of this sentence after half of the blocks, "
+        f"and {road} of the next one"
+    ) in first
     assert all(grid["both"] == 120 for grids in half.values() for grid in grids)
     pair = models["SmolLM2"]["read after"]["25 of 30"]["hardest pair"]
     quotes = (
         f"From *{pair['from']}* to *{pair['to']}*",
         f"the AUC is between {min(pair['AUC']):.2f} and {max(pair['AUC']):.2f}",
         f"even the best cutoff gets only {w14.percent(min(pair['best cutoff']))}",
+        f"for only {w14.percent(models['SmolLM2']['right verb']['king'])} of the words",
     )
     assert not [quote for quote in quotes if quote not in guide()]
     assert w14_models.summary(models)
