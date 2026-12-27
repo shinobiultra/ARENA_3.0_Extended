@@ -16,10 +16,11 @@
       "check": "Identify a local mismatch and name a causal test the viewer cannot perform.",
       "statistics": {
         "family": "Agreement",
-        "case": "Two judges marked ten patches each. The two tables give (yes–yes, yes–no, no–yes, no–no) counts of (4,1,1,4) and (0,1,1,8). Both agree on 80%. Predict the sign of nominal Krippendorff’s α for each.",
-        "check": "The observed disagreement is 2/10. Draw two different votes from the 20. With y yes and n no votes, expected disagreement is 2yn/(20×19). It falls from 200/380 to 72/380. Compute 1 minus observed over expected to get 0.620 and −0.056.",
-        "connection": "Return to this demo when reading the LatentLens paper in W47. A sensible word in the sky region can reflect scene context, position or the contents of the text bank.",
-        "variation": "Make one label universal. What breaks?"
+        "case": "Two judges label the same ten patches. Counts (yes–yes, yes–no, no–yes, no–no) are (4,1,1,4) in panel A and (0,1,1,8) in B. Both panels give 80% agreement. Use nominal Krippendorff’s α = 1 − observed disagreement / chance disagreement. For the latter draw two votes without replacement from the panel’s 20 votes. What sign does α have in each panel?",
+        "check": "Observed disagreement is 2/10 in both. With y yes and n no votes, the chance of a split pair is 2yn/(20×19). It falls from 200/380 to 72/380. The two values of α are 0.620 and −0.056. An apparently good agreement rate can fall below the agreement expected from a common default.",
+        "connection": "When you read the LatentLens paper in W47, return to the clock and sky patches. Could two judges agree on whether a phrase fits its patch just by saying “no” almost everywhere?",
+        "variation": "Two judges both vote no on all ten patches. What happens to raw agreement and nominal Krippendorff’s α = 1 − observed disagreement / chance disagreement?",
+        "variation_check": "Raw agreement is 10/10. Observed and chance disagreement are both zero, so α is undefined (0/0). Inspect examples where a yes is plausible before concluding that the judges can distinguish the classes."
       }
     },
     "W02": {
@@ -37,10 +38,11 @@
       "check": "The tanh analogue, transformer training and external checkpoint proposal carry separate evidence labels.",
       "statistics": {
         "family": "F1",
-        "case": "Two detectors see 100 cases with ten errors. Their (TP, FP, FN, TN) counts are (8,8,2,82) and (6,3,4,87). Which has higher positive-class F1? Which meets both 80% recall and 50% precision?",
-        "check": "F1 = 2TP / (2TP + FP + FN) gives 16/26 and 12/19. The second wins on F1 but misses the recall minimum. Only the first passes both constraints. Choose the threshold on validation data.",
-        "connection": "Make the annotation problem concrete again when the detector inherits noisy labels. Which errors would count differently if the two annotators were swapped?",
-        "variation": "Add 100 true negatives. Which scores move?"
+        "case": "Two detectors see 100 cases with ten errors. Their (TP, FP, FN, TN) counts are (8,8,2,82) and (6,3,4,87). Which has higher positive-class F1? Which has at least 80% recall and at least 50% precision?",
+        "check": "F1 = 2TP / (2TP + FP + FN) gives 16/26 and 12/19. The second wins on F1. The first has recall 8/10 and precision 8/16. The second has recall 6/10 and precision 6/9, so only the first passes both constraints. Select the threshold on validation data.",
+        "connection": "You want GPT-2 to ignore color hints and still copy names. When both runs weaken color hints by the same amount, which one preserves more of the hint’s effect on names?",
+        "variation": "A detector finds eight of ten errors and raises eight false alarms in 100 cases. Add 100 correctly ignored clean cases. Which of positive-class F1, precision, recall and accuracy change?",
+        "variation_check": "Only accuracy changes, rising from 90/100 to 190/200. TP, FP and FN stay fixed. If the detector flagged some of the added clean cases, precision and F1 would fall. Recall would stay at 8/10 because the detector would still catch eight of the same ten errors."
       }
     },
     "W03": {
@@ -59,10 +61,11 @@
       "check": "Match every logit within a stated tolerance. A changed value must alter the predicted downstream write in a positive control.",
       "statistics": {
         "family": "Independent units",
-        "case": "You have 648 trials from three rendered worlds. An annotator misses one scene. Can ten crops of it replace the missing judgment? What is the unit for generalization to new worlds?",
-        "check": "One rating cannot contribute a disagreement pair. Copied crops do not supply independent evidence about new scenes.",
-        "connection": "For agreement, use all items with pairable ratings and show what is missing. For generalization, group crops of the same original even when their labels disagree.",
-        "variation": "Duplicate every crop. What new population did you sample?"
+        "case": "Three independently rendered worlds each supply 12 scenes with 18 crops per scene. Two judges rate every scene once, except that one judge skips one scene. If you copy each available rating to all its crops, how many genuine pairs of judgments do you have? How many independent units support generalizing to new worlds?",
+        "check": "Of 36 scenes, 35 have paired judgments. The skipped scene has just one vote. Copying produces 630 crops with paired labels out of 648. The three worlds are the independent units for a claim about new worlds. Show the three estimates individually. If you resample, draw whole worlds. With just three, uncertainty is hard to estimate.",
+        "connection": "In the mask experiment, keep all three losses for each of the 12 texts together. Trying the masks in another block gives you another comparison on those same texts.",
+        "variation": "Three independently rendered worlds supply 648 crops in total. Can you halve uncertainty about new worlds by duplicating every crop?",
+        "variation_check": "No. The duplicate images add no independent worlds. Counting all 1,296 rows as fresh evidence would understate uncertainty."
       },
       "ideas": [
         {
@@ -89,10 +92,11 @@
       "check": "Split twins together, name the population and report a signed margin. Explain why a decoded variable may be ignored.",
       "statistics": {
         "family": "Evidence",
-        "case": "Compare a highly predictive hidden-state probe with a caption swap.",
-        "check": "A probe detects an available association. A randomized caption can establish input influence. Test a particular internal path separately.",
-        "connection": "Draw a hidden variable that causes both the readout and answer. What is the strongest claim you could support if the downstream network ignores that variable?",
-        "variation": "Give an accurate probe a downstream weight of zero."
+        "case": "A linear probe correctly predicts badge presence from a frozen model’s hidden states in 95 of 100 held-out scenes. Swapping the caption on those same 100 scenes changes the model’s answer in 18. Each pair holds the pixels, badge and decoding seed fixed. What fraction of answers show caption sensitivity? Does either result establish that the probed direction mediates it?",
+        "check": "On this panel 18/100 answers change. Neither result establishes mediation. A constant predictor could reach 95% if 95 scenes shared the same badge label. The decoder could use a separate path from the caption while ignoring the badge direction. Patch that direction between the two runs of each scene and compare with a sham patch.",
+        "connection": "Copy *France* from the wine sentence into the capital question. If the answer changes even though the country stayed the same, what else could the swap have changed?",
+        "variation": "A state is (badge, caption) with each coordinate ±1. The readout score is 0 × badge + 2 × caption. A perfect badge probe reads coordinate one. How far does the score move when only the badge flips?",
+        "variation_check": "The score changes by zero. The first coordinate is perfectly readable and has zero weight in this readout. A different downstream function could still use it."
       },
       "ideas": [
         {
@@ -119,10 +123,11 @@
       "check": "Show one case of improved reconstruction with worse semantic truth. Keep full NLA training as an extension.",
       "statistics": {
         "family": "Many tries",
-        "case": "Twenty noisy variants compete. Under independent true nulls each test rejects with probability 0.05. Estimate the chance of at least one rejection. What should be held back?",
-        "check": "Multiply the 20 chances of no rejection, then subtract that product from one. The result is 1 − 0.95²⁰ ≈ 0.642. Related layers often give dependent tests. Separate search data from confirmation.",
-        "connection": "For the A60/L23 comparison, the mean negative error is −5.75. The geometric mean error is about 3.36. The candidate with error 4 moves from above to below the mean when scored by negative log error.",
-        "variation": "Make all tests identical. Is 64% still right?"
+        "case": "Twenty noisy variants compete. Suppose all 20 null hypotheses are true and the tests reject independently, each with probability 0.05. Estimate the chance of at least one rejection. What data would you reserve to evaluate the winner?",
+        "check": "Multiply the 20 chances of no rejection, then subtract that product from one. The result is 1 − 0.95²⁰ ≈ 0.642. Related layers often give dependent tests. Freeze the winner and evaluate it on independent data kept out of the search.",
+        "connection": "In the A60/L23 toy example, blue’s error of 4 is below the arithmetic mean of 5.75 and above the geometric mean of about 3.36. Its centered reward changes sign. If you try both rewards, check the winner’s color accuracy on fresh states.",
+        "variation": "Twenty layer tests are exact copies of a single test with a 5% false-positive probability. Under the null, how often does at least one reject?",
+        "variation_check": "5%. Every test rejects on the same event. The calculation 1 − 0.95²⁰ ≈ 64% assumes independent tests."
       },
       "ideas": [
         {
@@ -286,7 +291,7 @@
       "year": "2024",
       "topic": "Post-training and reward",
       "mode": "Replicate",
-      "task": "Calculate one normalized group by hand, then run the notebook. Compare constant reward with a wrong decoder."
+      "task": "Standardize four equal rewards by hand using the population standard deviation plus 10⁻⁸. In experiment 4 of Five Experiments, compare one and eight samples per state with the decoder shifted. When can the update reward a wrong word?"
     },
     "G48": {
       "title": "Shaping and Monitoring Models Through Their Internal Representations",

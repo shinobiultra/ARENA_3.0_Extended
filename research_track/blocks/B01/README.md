@@ -1115,4 +1115,4 @@ Averaged true-word probability is 99.56% after training with the aligned decoder
 
 </details>
 
-**Exercise:** Before running any variants, choose the external semantic top-1 endpoint for comparing possible decoder offsets. In a new group with errors `[1, 2, 3, 10]`, compute the two centered rewards for the word with error 3. Explain how it can move below the mean while keeping its rank. Then decide which new evaluation examples to reserve if you try twenty alternative reward specifications.
+**Exercise:** Before running any variants, choose the external semantic top-1 endpoint for comparing possible decoder offsets. Keep blue as the true word and use errors `[1, 3, 2, 10]` for red, blue, green and yellow. Compute the two centered rewards for blue. Explain how it can move below the mean while keeping its rank. Then decide which new evaluation examples to reserve if you try twenty alternative reward specifications.

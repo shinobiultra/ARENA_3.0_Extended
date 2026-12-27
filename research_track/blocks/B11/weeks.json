@@ -17,9 +17,9 @@
       "check": "Say how often a random test meets the rare case. Count how many such sums were in the training data.",
       "statistics": {
         "family": "Agreement",
-        "case": "Many raters judge graph edges, with missing judgments concentrated on rare edges.",
-        "check": "Use the full coincidence rule for variable rater counts. Report coverage by difficulty and test sensitivity to which edges received paired ratings.",
-        "connection": "Transfer W43 to sparse circuits. Ask what could distinguish two models that agree on their first answer but retain different alternatives. Do not equate feature naming with future behavior."
+        "case": "Judges predict whether deleting each edge in a toy sparse circuit flips the answer. Common edges get votes YYN and NN. Rare edges get YN and Y (Y for yes, N for no). For nominal Krippendorff’s α, drop singletons. Each remaining edge with y yes and n no votes contributes 2yn/(y+n−1) disagreements. Divide their sum by the retained vote count T for D. Chance disagreement C = 2YN/(T(T−1)) uses pooled counts Y and N. What is α = 1−D/C now and for each possible second vote on the last edge?",
+        "check": "Paired votes cover 2/2 common edges and 1/2 rare edges. YYN, NN and YN contribute 2, 0 and 2 disagreements. With 3 yes and 4 no votes, D = 4/7 and C = 24/42, giving α = 0. With YY there are 5 yes and 4 no overall. YN gives 4 yes and 5 no. Either way C = 40/72. D becomes 4/9 or 6/9, so α becomes +0.20 or −0.20 respectively. One missing judgment can change the sign. To check the judges’ prediction, actually delete the edge.",
+        "connection": "Suppose two judges agree that deleting a weight will break a carry through three nines. How would you check their prediction on the sum and on its twin with the carry stopped?"
       },
       "ideas": [
         {
@@ -52,8 +52,9 @@
       "check": "Name a control that must be zero. Say which mistakes you could no longer find if you saved less.",
       "statistics": {
         "family": "F1",
-        "case": "A faster model gets fewer calls per example and higher aggregate F1.",
-        "check": "Compare the same decisions at a matched resource budget. Report latency, confusion counts, invalid outputs and what additional errors cost."
+        "case": "Two activation probes predict whether a toy model will copy a fictitious ID. Both get 20 ms per prompt on 20 shared prompts with 6 copying events. Fast uses one 8 ms call, flags 5 events and makes no false alarms. Its only invalid reply, on the sixth event, counts as no flag. Slow uses two consecutive 10 ms calls, flags all 6 events and makes 3 false alarms without invalid replies. Charge 5 per miss and 1 per false alarm. Does maximizing positive F1 minimize error cost?",
+        "check": "Both fit the cap at 8 and 20 ms. In (TP, FP, FN, TN) order, Fast gets (5, 0, 1, 14) and Slow gets (6, 3, 0, 11). Counting the invalid reply keeps the same six positives. F1 = 2TP/(2TP + FP + FN) favors Fast, 10/11 versus 12/15. Fast costs 5 for one miss and Slow costs 3 for three false alarms. Choose Slow at these prices. The costs tie at 3 per miss. Below 3, Fast costs less.",
+        "connection": "For G40, set a price for a missed copy and a false alarm before you compare the probes on new templates. Give both probes the same validation budget."
       }
     },
     "W53": {
@@ -72,8 +73,9 @@
       "check": "Count caught, named and confirmed habits separately, and false accusations too. Say which habits your score can't see.",
       "statistics": {
         "family": "Independent units",
-        "case": "A blind auditor tries five times per model.",
-        "check": "Distinguish detection per attempt from detection per model at a fixed attempt budget. Hold out models if claiming generalization to new systems."
+        "case": "A blind auditor makes five searches for a shortcut circuit in each of eight independently trained toy models, continuing even after a hit. A single flag implicates a model. After unblinding, only totals survive. Four models with planted shortcuts drew 10 flags and four clean models drew 3. Each search can flag at most once. What are the tightest possible ranges for the fraction of models flagged in each group at this budget?",
+        "check": "The search rates are 10/20 and 3/20. On planted models, allocating the flags as (5, 5, 0, 0) or (3, 3, 2, 2) gives detection from 2/4 to 4/4. Clean models could receive (3, 0, 0, 0) or (1, 1, 1, 0), giving false alarms from 1/4 to 3/4. Five flags fit on one model and each flagged model needs at least one, so these bounds are tight. Keep searches grouped by model and hold out whole models to test transfer.",
+        "connection": "Give each of the twelve anonymous models a row and each attempted search a column. Cover the key. What rule will turn a row into one accusation, and how will you count a model with no flags?"
       }
     },
     "W54": {
@@ -92,9 +94,9 @@
       "check": "Compare with other heads that cost ordinary prediction as much. Keep the questions that chose the heads out of the report.",
       "statistics": {
         "family": "Evidence",
-        "case": "An old mechanism prediction looks right after reading later work.",
-        "check": "Recover the earlier prediction in its original wording. Identify a later result that could have separated it from a rival.",
-        "connection": "For one public paper review, first reconstruct the authors’ strongest evidence. Then read the objection and response. Name a control that would settle something the review left open."
+        "case": "A June forecast for a toy transformer reads, “Ablating head H will cut the mean correct-minus-rival logit margin on text-art shapes by at least 1 logit.” A critic predicts any head of equal output norm would clear that threshold. In October, ablating H reduces margins by 2, 1, 2, 1 logits on four new drawings. Ablating a preselected equal-norm head gives drops of 1, 2, 1, 2 on the same drawings. Did June’s forecast succeed, and what result would have distinguished it from the critic’s account?",
+        "check": "Both mean drops are 6/4 = 1.5 logits. The paired excess for H is (1−1+1−1)/4 = 0. June’s forecast succeeds on these drawings. It made no claim that H was special. A mean drop below 1 logit for the control and at least 1 for H would contradict the critic’s universal prediction while preserving June’s. One matching control cannot establish that every head of that norm behaves alike. Testing unrelated tasks could expose general damage.",
+        "connection": "Why compare the induction heads with other groups of heads whose removal hurts ordinary text prediction by about the same amount?"
       },
       "ideas": [
         {
@@ -120,9 +122,9 @@
       "check": "Keep your first number. Separate a repair from tuning. Name the decisions that moved the result.",
       "statistics": {
         "family": "Many tries",
-        "case": "A second lab receives the winning notebook.",
-        "check": "Give it the selection rule, failed variants, split boundaries and frozen endpoint. Repeating the chosen run alone omits the search.",
-        "connection": "For L2, hand the second lab one image, the patch mapping, the representation site, a text-bank version and a wrong-patch control. Ask which missing detail could reverse the interpretation."
+        "case": "Another lab receives your winning notebook. In a toy vision model, object patching wins if it raises the target logit more than patching elsewhere. Layers 3 through 6 scored 2, 2, 4 and 4 wins on four independent development scenes. Pick the earliest layer with the most wins. Under the null, toss two independent fair coins per scene, one shared by layers 3 and 4, one by 5 and 6. How often does at least one layer win all four? What should the lab reproduce before testing on fresh scenes?",
+        "check": "A fixed layer wins all four scenes with probability (1/2)⁴ = 1/16. Within each pair the results coincide, so there are two independent chances. The chance of at least one perfect score is 1 − (15/16)² = 31/256, about 12.1%. Give the lab all four runs, donor and scene IDs, the scoring code and tie rule to reproduce the selection of layer 5. For confirmation, freeze that layer and comparison and run once on untouched scenes. Replaying the winning notebook alone omits the search.",
+        "connection": "Suppose you try all 64 readings of the capital experiment and report only the one closest to 79%. What would a second lab need to reproduce your choice?"
       },
       "ideas": [
         {
