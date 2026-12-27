@@ -238,20 +238,6 @@ def agents_hiding_bugs(propose, briefs, tools, budget):
     return lesson["run_llm_agents"](propose, briefs, [quiet(tool) for tool in tools], budget)
 
 
-def labels_comparing_neighbours(history, known=()):
-    """Wrong: only notices a repeat of the call just before."""
-    labels, last = [], None
-    for row in history:
-        action = row.get("action")
-        labels.append("rejected" if "error" in row else "repeated" if action == last else "new")
-        last = action
-    return labels
-
-
-def labels_ignoring_known(history, known=()):
-    return lesson["label_calls"](history)
-
-
 def edits_with_rows_and_columns_swapped(n_contexts, n_words, n_excerpt_contexts, n_excerpt_words):
     table = lesson["edit_predictions"](n_words, n_contexts, n_excerpt_words, n_excerpt_contexts)
     return table.reshape(9, n_words, n_contexts).transpose(0, 2, 1).reshape(9, -1)
@@ -302,35 +288,6 @@ def error_without_the_first_excerpt(predictions, fired, calls, test_predictions,
 def error_of_the_absolute_kind(predictions, fired, calls, test_predictions, test_fired, sigma):
     observed = {0: 1.0, **{cell: fired[cell] for cell in calls}}
     return float(np.abs(lesson["hypothesis_weights"](predictions, observed, sigma) @ test_predictions - test_fired).mean())
-
-
-def unpaired_bootstrap(a, b, n_boot=10_000, seed=0):
-    """Wrong: resamples the two sources separately."""
-    rng = np.random.default_rng(seed)
-    picks = rng.integers(0, len(a), (2, n_boot, len(a)))
-    low, high = np.quantile(a[picks[0]].mean(1) - b[picks[1]].mean(1), [0.025, 0.975])
-    return float((a - b).mean()), float(low), float(high)
-
-
-def spread_over_latents(a, b, n_boot=10_000, seed=0):
-    """Wrong: quantiles of the differences themselves, not of their mean."""
-    low, high = np.quantile(a - b, [0.025, 0.975])
-    return float((a - b).mean()), float(low), float(high)
-
-
-def ninety_percent_interval(a, b, n_boot=10_000, seed=0):
-    """Wrong: the 5% and 95% quantiles."""
-    difference = a - b
-    picks = np.random.default_rng(seed).integers(0, len(a), (n_boot, len(a)))
-    low, high = np.quantile(difference[picks].mean(1), [0.05, 0.95])
-    return float(difference.mean()), float(low), float(high)
-
-
-def normal_interval(a, b, n_boot=10_000, seed=0):
-    """Wrong here: a symmetric interval, not the quantiles of the resamples."""
-    difference = a - b
-    half = 1.96 * difference.std(ddof=1) / len(a) ** 0.5
-    return float(difference.mean()), float(difference.mean() - half), float(difference.mean() + half)
 
 
 def repair_with(blocks=True, start=(0,), lists_letters=True, lists_open=True, keeps_message=True, remembers_refusals=False, shared=None):
@@ -421,12 +378,6 @@ def parse_text_only(reply):
     return {key: action[key] for key in ("tool", "text") if key in action}
 
 
-def labels_comparing_text_only(history, known=()):
-    """Wrong: all edits look the same, since none of them has a "text"."""
-    text_only = lambda action: {"text": action.get("text", "")}  # noqa: E731
-    return lesson["label_calls"]([row if "error" in row else {**row, "action": text_only(row["action"])} for row in history], tuple(map(text_only, known)))
-
-
 def weights_from_absolute_errors(predictions, observed, sigma):
     errors = sum((np.abs(predictions[:, p] - y) for p, y in observed.items()), np.zeros(len(predictions)))
     weights = np.exp(-(errors - errors.min()) / (2 * sigma**2))
@@ -459,6 +410,70 @@ def blind_word_by_word(probe, test):
     return lesson["blind_predictions"](probe, test).reshape(shape).swapaxes(1, 2).reshape(9, -1)
 
 
+def comparison_with(control=None, cells=None, runs=None, order=None, reads=None, pooled=False):
+    """`run_comparison`, written another way, with room for one mistake."""
+
+    def error(grid, calls, table):
+        chosen = list(range(grid.test.acts.size)) if cells == "all" else grid.test_cells
+        fired = lesson["fires"](grid.probe.acts) if reads is None else grid.probe.acts.ravel() / 10
+        observed = {0: 1.0} | {cell: fired[cell] for cell in calls}
+        belief = lesson["hypothesis_weights"](lesson["grid_table"](grid.probe), observed, 0.7) @ table(grid.probe, grid.test)
+        return (belief - lesson["fires"](grid.test.acts))[chosen] ** 2
+
+    def run_comparison(grids, sources):
+        average = lambda squares: float(np.concatenate(squares).mean() if pooled else np.mean([s.mean() for s in squares]))  # noqa: E731
+        results = {}
+        for name, all_runs in sources.items():
+            used = all_runs[:1] if runs == "first" else all_runs
+            tables = [lesson["told_predictions"], lesson["blind_predictions"]][:: -1 if order == "swapped" else 1]
+            results[name] = [average([error(g, calls, table) for run in used for g, calls in zip(grids, run)]) for table in tables]
+        truths = [lesson["fires"](g.test.acts)[g.test_cells] for g in grids]
+        guesses = {None: [np.concatenate(truths).mean()] * len(grids), "half": [0.5] * len(grids), "per latent": [truth.mean() for truth in truths], "never": [0.0] * len(grids)}
+        results[lesson["CONTROL"]] = [average([(truth - guess) ** 2 for truth, guess in zip(truths, guesses[control])])] * 2
+        return results
+
+    return run_comparison
+
+
+COMPARISONS = {
+    "control that guesses 0.5": dict(control="half"),
+    "control that knows each latent": dict(control="per latent"),
+    "control that never fires": dict(control="never"),
+    "cells that are also in the probe grid": dict(cells="all"),
+    "only the first draw": dict(runs="first"),
+    "told and blind swapped": dict(order="swapped"),
+    "activations as responses": dict(reads="activations"),
+    "every sentence counts the same": dict(pooled=True),
+}
+
+
+def test_another_way_to_write_the_comparison_passes():
+    lesson_tests.test_run_comparison(comparison_with())
+
+
+@pytest.mark.parametrize("mistake", COMPARISONS)
+def test_a_comparison_with_one_mistake_fails(mistake):
+    with pytest.raises(AssertionError):
+        lesson_tests.test_run_comparison(comparison_with(**COMPARISONS[mistake]))
+
+
+def test_the_labels_of_an_agents_calls():
+    edit = lambda context, word: dict(reply="", action={"tool": "activation", "context": context, "word": word}, activation=0.0)  # noqa: E731
+    history = [edit("C", "2"), edit("C", "3"), dict(reply="", error="no JSON"), edit(" c", "2"), edit("A", "1"), edit("B", "2")]
+    known = ({"tool": "activation", "context": "A", "word": "1"},)
+    assert lesson["label_calls"](history, known) == ["new", "new", "rejected", "repeated", "repeated", "new"]
+    assert lesson["label_calls"](history)[4] == "new", "without `known`, A1 is new"
+
+
+def test_the_bootstrap_is_paired():
+    rng = np.random.default_rng(1)
+    difficulty = rng.normal(0, 5, 200)  # latents differ a lot, the two sources by about 0.3 on every one of them
+    a = difficulty + 0.3 + rng.normal(0, 0.1, 200)
+    mean, low, high = lesson["paired_bootstrap"](a, difficulty)
+    assert low < mean < high
+    np.testing.assert_allclose(high - low, 2 * 1.96 * (a - difficulty).std() / 200**0.5, rtol=0.08)
+
+
 WRONG = [
     ("blind_predictions", blind_but_told),
     ("blind_predictions", blind_with_the_unrelated_ones),
@@ -467,7 +482,6 @@ WRONG = [
     ("edit_predictions", edits_with_one_unrelated_word),
     ("edit_predictions", edits_with_one_unrelated_context),
     ("parse_action", parse_text_only),
-    ("label_calls", labels_comparing_text_only),
     ("hypothesis_weights", weights_from_absolute_errors),
     ("probe_disagreement", disagreement_for_yes_or_no_only),
     ("held_out_error", error_reading_cell_0),
@@ -494,8 +508,6 @@ WRONG = [
     ("run_llm_agents", agents_sharing_one_history),
     ("run_llm_agents", agents_dropping_tool_metadata),
     ("run_llm_agents", agents_hiding_bugs),
-    ("label_calls", labels_comparing_neighbours),
-    ("label_calls", labels_ignoring_known),
     ("edit_predictions", edits_with_rows_and_columns_swapped),
     ("one_edit_views", views_from_the_first_columns),
     ("one_edit_views", views_with_the_edits_swapped),
@@ -512,10 +524,6 @@ WRONG = [
     ("repair_tool", repair_hiding_the_reason),
     ("repair_tool", repair_blocking_too_much),
     ("repair_tool", repair_sharing_one_memory),
-    ("paired_bootstrap", unpaired_bootstrap),
-    ("paired_bootstrap", ninety_percent_interval),
-    ("paired_bootstrap", normal_interval),
-    ("paired_bootstrap", spread_over_latents),
     ("explanation_messages", messages_hiding_zeros),
     ("explanation_messages", messages_without_activations),
 ]

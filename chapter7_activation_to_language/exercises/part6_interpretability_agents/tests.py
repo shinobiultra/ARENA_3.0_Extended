@@ -189,20 +189,6 @@ def test_run_llm_agents(run_llm_agents):
     print("All tests in `test_run_llm_agents` passed!")
 
 
-def test_label_calls(label_calls):
-    probe = lambda text: dict(reply="", action={"tool": "activation", "text": text}, activation=0.0)  # noqa: E731
-    rejected = dict(reply="", error="no JSON")
-    history = [probe("A cat."), probe(" a CAT. "), rejected, probe("a dog"), rejected, probe("A cat.")]
-    assert label_calls(history) == ["new", "repeated", "rejected", "new", "rejected", "repeated"]
-    known = ({"tool": "activation", "text": "a dog"},)
-    assert label_calls(history, known)[3] == "repeated", "the agent was told about this one before it started"
-    edit = lambda context, word: dict(reply="", action={"tool": "activation", "context": context, "word": word}, activation=0.0)  # noqa: E731
-    got = label_calls([edit("C", "2"), edit("C", "3"), edit("B", "2"), edit(" c", "2")])
-    assert got == ["new", "new", "new", "repeated"], "two calls are the same only if *all* their arguments are, whatever the arguments are called"
-    assert label_calls([]) == []
-    print("All tests in `test_label_calls` passed!")
-
-
 def test_edit_predictions(edit_predictions):
     got = np.asarray(edit_predictions(3, 4, 2, 3), dtype=float)
     assert got.shape == (9, 12), "nine explanations, one column per cell"
@@ -309,22 +295,47 @@ def test_held_out_error(held_out_error):
     print("All tests in `test_held_out_error` passed!")
 
 
-def test_paired_bootstrap(paired_bootstrap):
-    rng = np.random.default_rng(1)
-    difficulty = rng.normal(0, 5, 200)  # latents differ a lot, the two sources differ by 0.3 on every one of them
-    a, b = difficulty + 0.3 + rng.normal(0, 0.1, 200), difficulty
-    mean, low, high = paired_bootstrap(a, b, 4000, 0)
-    assert abs(mean - (a - b).mean()) < 1e-9, "return the mean of a - b first"
-    half_width = 1.96 * (a - b).std() / np.sqrt(200)
-    assert low < mean < high and abs((high - low) / 2 - half_width) < 0.08 * half_width, (
-        "the interval should be about 1.96 standard errors of the paired difference on each side: resample latents, not a and b separately"
-    )
-    # A skewed difference: the interval has to follow the resamples, and a symmetric one doesn't
-    skewed = np.r_[np.zeros(19), 20.0]
-    _, low, high = paired_bootstrap(skewed, np.zeros(20), 4000, 0)
-    assert low == 0 and high >= 3, "take the 2.5% and 97.5% quantiles of the resampled means"
-    assert paired_bootstrap(a, b, 500, 3) == paired_bootstrap(a, b, 500, 3), "same seed, same interval"
-    print("All tests in `test_paired_bootstrap` passed!")
+def test_run_comparison(run_comparison):
+    def latent(acts, test_acts, test_cells):
+        probe = SimpleNamespace(contexts=["c0", "c1", "He wrote"], words=["w0", "w1", " table"], n_excerpt_contexts=2, n_excerpt_words=2, acts=np.array(acts))
+        # "w9" and "c9" come from new excerpts, which only the told reader knows
+        test = SimpleNamespace(contexts=["c0", "c9", "This is"], words=["w0", "w9", " river"], n_excerpt_contexts=2, n_excerpt_words=2, acts=np.array(test_acts))
+        return SimpleNamespace(probe=probe, test=test, test_cells=test_cells)
+
+    word_detector = latent([[9.0, 8, 0], [7, 6, 0], [5, 4, 0.5]], [[9.0, 5, 0], [6, 4, 0], [3, 0.9, 0]], [1, 2, 3, 4, 5, 6, 7, 8])
+    picky = latent([[8.0, 0, 0], [0, 9, 0], [0, 0, 0]], [[8.0, 0, 0], [0, 7, 0], [0, 0, 0]], [3, 4, 5, 7])
+    latents = [word_detector, picky]
+
+    def by_hand(g, calls, told):
+        """The reader's error, one explanation and one sentence at a time."""
+        n_words, belief, total = 3, np.zeros(len(g.test_cells)), 0.0
+        for word_limit in (1, 2, 3):
+            for context_limit in (1, 2, 3):
+                miss = sum((float(c % 3 < word_limit and c // 3 < context_limit) - (1.0 if c == 0 else float(g.probe.acts.ravel()[c] >= 1))) ** 2 for c in {0, *calls})
+                weight = np.exp(-miss / (2 * 0.7**2))
+                known = g.test if told else g.probe
+                words, contexts = known.words[:word_limit], known.contexts[:context_limit]
+                says = [(word_limit == 3 or g.test.words[c % n_words] in words) and (context_limit == 3 or g.test.contexts[c // n_words] in contexts) for c in g.test_cells]
+                belief, total = belief + weight * np.array(says, dtype=float), total + weight
+        fired = g.test.acts.ravel()[g.test_cells] >= 1
+        return ((belief / total - fired) ** 2).mean()
+
+    sources = {"nothing": [[[], []]], "edits": [[[2, 6], [1, 4]]], "two draws": [[[1], [2]], [[8, 5], [3, 3]]]}
+    got = run_comparison(latents, sources)
+    control = "the same guess for every sentence"
+    assert set(got) == {*sources, control}, f"one entry per source, and one for the control, {control!r}"
+    for name, runs in sources.items():
+        want = [np.mean([by_hand(g, calls, told) for run in runs for g, calls in zip(latents, run)]) for told in (True, False)]
+        np.testing.assert_allclose(np.asarray(got[name], dtype=float), want, atol=1e-9, err_msg=(
+            f"{name!r}: (told, blind), each averaged over latents and runs. Score only the cells in `grid.test_cells`, and use responses (0 or 1), not activations"
+        ))
+    # 4 of the 8 sentences of the first latent fire and 1 of the 4 of the second, so 5 of 12 altogether
+    share = 5 / 12
+    want = ((4 * (1 - share) ** 2 + 4 * share**2) / 8 + ((1 - share) ** 2 + 3 * share**2) / 4) / 2
+    np.testing.assert_allclose(np.asarray(got[control], dtype=float), [want, want], atol=1e-9, err_msg=(
+        "the control says the same number about every sentence of every latent: the share of all test sentences that fire. Its error is averaged over latents, like the others"
+    ))
+    print("All tests in `test_run_comparison` passed!")
 
 
 def test_explanation_messages(explanation_messages):
