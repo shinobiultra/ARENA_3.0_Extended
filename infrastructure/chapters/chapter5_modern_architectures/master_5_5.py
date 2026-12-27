@@ -1670,7 +1670,7 @@ if MAIN:
 # ! TAGS: []
 
 r'''
-In every model, we rank the channels on the search strings. Then, on new strings, we turn the first $k$ of them around, and in a second run all the others. We'll say that $k$ channels are **enough** if turning all the others around changes fewer than 5% of the answers.
+In every model, we choose the channels on the search strings. Everything you see in the table and the figure is measured on new strings: we turn the first $k$ of them around, and in a second run all the others. We'll say that $k$ channels are **enough** if turning all the others around changes fewer than 5% of the answers.
 
 For comparison, the table has two simpler ways to pick a channel: the one with the largest memory, and the one with the number that your detector from Part 2 likes best (at a delay of 0, 1 or 2).
 
@@ -1694,15 +1694,16 @@ for seed, model in signed_models.items():
     first = [changed(group) for group in groups]
     others = [changed([n for n in range(512) if n not in group]) for group in groups]
     by_group[seed] = (first, others)
-    k = next((k for k, value in enumerate(others) if value < 0.05), MOST)
+    enough = next((k for k, value in enumerate(others) if value < 0.05), None)
+    k = MOST if enough is None else enough  # if no group is enough, show the largest one
 
     model_memory = run_memory(*model.memory_updates(search_tokens))
     largest_channel = int(model_memory[:, POSITION].view(-1, 64, 8).norm(dim=-1).mean(dim=0).argmax())
     scores = agreement_by_delay(model_memory, search_parity, (0, 1, 2)).amax(dim=0)
     readable = int(scores.argmax()) // 8
     accuracy = (untouched == parity)[:, POSITION + 1 :].float().mean()
-    print(f"{seed:>4}{accuracy:>10.3f}{others[0]:>13.3f}{first[k]:>13.3f}{others[k]:>17.3f}   {', '.join(map(str, ranked[:k])):<14}", end="")
-    print(f"{largest_channel:>10} ({changes[largest_channel]:.3f}){readable:>17} ({changes[readable]:.3f}){scores.max():>12.3f}")
+    print(f"{seed:>4}{accuracy:>10.3f}{others[0]:>13.3f}{first[k]:>13.3f}{others[k]:>17.3f}   {', '.join(map(str, ranked[:k])) if enough is not None else f'>{MOST}':<14}", end="")
+    print(f"{largest_channel:>10} ({changed(in_channel(largest_channel)):.3f}){readable:>17} ({changed(in_channel(readable)):.3f}){scores.max():>12.3f}")
 utils.plot_groups(by_group)
 
 # ! CELL TYPE: markdown
@@ -1743,7 +1744,7 @@ With channels drawn at random, you'd need luck: if one channel decided everythin
 
 Which ones they are differs from model to model, and so do the delays. The training found the same kind of solution seven times, each time in another place. (Seeds 2, 4 and 7 can also come out differently when you train them again, so your rows may not match ours.)
 
-**Seed 6** has a number that follows the parity on 99% of the positions, right on time, in channel 30. Everything in Part 2 would have told you: that's the one. But turn channel 30 around, and only 5% of the answers change. Channels 38 and 14 matter more, and you'd have missed them by looking for the number that's best to read.
+**Seed 6** has a number that follows the parity on 99% of the positions, right on time, in channel 30. Everything in Part 2 would have told you: that's the one. But turn channel 30 around, and only 7% of the answers change. Channels 38 and 14 matter more, and you'd have missed them by looking for the number that's best to read.
 
 **The largest channel** is the one that matters most in seeds 0, 1 and 5. In seeds 2, 3, 6 and 7, it does next to nothing. A large number can be there for something else, or for nothing.
 
@@ -2226,9 +2227,12 @@ if MAIN:
 # ! TAGS: []
 
 r'''
-After the swap, there are two pasts that an answer can fit: the string's own, and the stranger's, continued with the string's own tokens. We look only at the strings in which the two give different states. Whose past does the model answer for?
+How do you tell whose past a model answers for? We look only at the strings whose stranger was in a different state just before the swap.
 
-**Make a prediction first:** for each of the two models, draw how often its answers fit the string's own past, and how often they fit the stranger's, from the swap to the end of the string.
+- **Parity:** continue the stranger's parity with the string's own tokens. That's the past of a string that could exist, so you can count how often the answers fit it, and how often they fit the string's own past.
+- **Brackets:** here, that doesn't work. If the stranger's depth is 3 and the string goes on with `(`, no legal string has this past. So count something simpler: how many answers differ from those of the untouched run.
+
+**Make a prediction first:** draw both of these from the swap to the end of the string, and for the brackets also how often the model is right.
 You have what you need: the swap is an edit like any other, and you've worked out what becomes of an edit.
 '''
 
@@ -2237,35 +2241,38 @@ You have what you need: the swap is an edit like any other, and you've worked ou
 # ! TAGS: [main]
 
 bracket_model = bracket_models["Mamba"][0]  # the plain Mamba that did best on long bracket strings
-cases = {
-    "signed Mamba on parity": (subject, tokens, parity, tokens),  # a 1 adds one, and the state is the count modulo 2
-    "plain Mamba on brackets": (bracket_model, brackets, depths, 2 * brackets - 1),  # an opening bracket adds one, a closing one takes one away
-}
+cases = {"signed Mamba on parity": (subject, tokens, parity), "plain Mamba on brackets": (bracket_model, brackets, depths)}
 steps_after = (0, 1, 4, 8, 10, 16, 32, 48, 63)
-by_past = {}
-print(f"{'tokens since the swap':<34}" + "".join(f"{step:>7}" for step in steps_after))
-for name, (model, strings, states, change) in cases.items():
-    # the stranger's first 32 tokens, and then the string's own (its token at position 32 is read together with the memory, not from it)
-    borrowed = states.roll(1, dims=0)[:, [POSITION - 1]] + change[:, POSITION:].cumsum(dim=1)
-    if name.endswith("parity"):
-        borrowed = borrowed % 2
-    differ = borrowed[:, 0] != states[:, POSITION]
-    answers = answers_with_strangers_memory(model, strings, POSITION)[differ, POSITION:]
+after_swap = {}
+print(f"{'tokens since the swap':<36}" + "".join(f"{step:>7}" for step in steps_after))
+for name, (model, strings, states) in cases.items():
+    stranger_state = states.roll(1, dims=0)[:, POSITION - 1]  # the token at the swap is read together with the memory, not from it
+    differ = stranger_state != states[:, POSITION - 1]
+    swapped = answers_with_strangers_memory(model, strings, POSITION)[differ, POSITION:]
+    own_state = states[differ, POSITION:]
 
     a_1, b_1 = model.memory_updates(strings)
     own_memory = run_memory(a_1, b_1)[:, POSITION]
     error = (own_memory.roll(1, dims=0) - own_memory)[differ]
     later_error = t.cat([error[:, None], error[:, None] * a_1[differ, POSITION + 1 :].cumprod(dim=1)], dim=1)  # from your derivation
-    results = {
-        "fits the string's own past": (answers == states[differ, POSITION:]).float().mean(dim=0),
-        "fits the stranger's past": (answers == borrowed[differ]).float().mean(dim=0),
-        "size of the error, share left": later_error.norm(dim=-1).mean(dim=0) / error.norm(dim=-1).mean(),
-    }
+
+    results = {"fits the string's own past": (swapped == own_state).float().mean(dim=0)}
+    if name.endswith("parity"):
+        strangers_past = (stranger_state[differ, None] + strings[differ, POSITION:].cumsum(dim=1)) % 2
+        results["fits the stranger's past"] = (swapped == strangers_past).float().mean(dim=0)
+    else:
+        untouched = answers_after_edit(model, strings, POSITION, [])[differ, POSITION:]
+        results["differs from the untouched run"] = (swapped != untouched).float().mean(dim=0)
+    after_swap[name] = dict(results)
+    results["size of the error, share left"] = later_error.norm(dim=-1).mean(dim=0) / error.norm(dim=-1).mean()
     print(f"{name} ({differ.sum()} strings)")
     for label, values in results.items():
-        print(f"  {label:<32}" + "".join(f"{values[step]:>7.3f}" for step in steps_after))
-    by_past[name] = list(results.values())[:2]
-utils.plot_pasts(by_past)
+        print(f"  {label:<34}" + "".join(f"{values[step]:>7.3f}" for step in steps_after))
+
+# the same bracket strings, ten tokens after the swap: your rule has now seen ten tokens of the string itself
+rule_right = (depth_from_last_tokens(brackets, 10) == depths)[differ, POSITION + 10]
+print(f"\nright ten tokens after the swap: your rule on ten tokens {rule_right.sum()} of {len(rule_right)}, the Mamba {(swapped == own_state)[:, 10].sum()} of {len(rule_right)}")
+utils.plot_after_swap(after_swap)
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -2302,11 +2309,11 @@ plain Mamba on brackets (210 strings)
 **On parity, the model believes the stranger**, to the very end. It isn't confused and it isn't guessing: all but one of its 16,768 answers are right, for a string that it never read.
 The error in the memory has shrunk to 45%, but so has everything else that was in there, and little is added later. Nothing in the string can tell the model that its past is a stranger's.
 
-**On brackets, the stranger's past fades.** All the multipliers lie between 0 and 1, so the error shrinks, just as you derived, and after 63 tokens 0.4% of it is left. Over the last five tokens, 92% to 100% of the answers fit the string's own past again.
+**On brackets, the stranger's memory fades.** All the multipliers lie between 0 and 1, so the error shrinks, just as you derived, and after 63 tokens 0.4% of it is left. Over the last five tokens, 92% to 100% of the answers fit the string's own past again.
 It looks like a recovery, but nothing was noticed or repaired. The stranger's past was forgotten, as this model forgets every past, and recent brackets give the depth away.
 
-**And the Mamba doesn't work like your rule.** Ten tokens after the swap, the rule would be back at 99%. The Mamba gets only a third of these strings right at that point. It leans on much older memory, in a task that doesn't need it.
-(In between, many answers fit neither past: the memory is a mixture of the two. And the zigzag comes from even and odd positions: the depth is 1 or 3 at one token, 0 or 2 at the next.)
+**And the Mamba doesn't work like your rule.** Ten tokens after the swap, your rule has seen ten tokens of the string itself, and it's right on all 210 of these strings. The Mamba is right on only a third of them. It leans on much older memory, in a task that doesn't need it.
+(The zigzag comes from even and odd positions: the depth is 1 or 3 at one token, 0 or 2 at the next.)
 
 So there are two kinds of state-tracking tasks. In one, the recent tokens contain the answer. In the other, everything depends on never slipping. A high score on the first kind says little about the second.
 </details>
@@ -2320,7 +2327,7 @@ r'''
 ## Summary of 4️⃣
 
 - Before you call a score "memory", find out what a rule without a memory gets. On our brackets, four tokens are enough for 92%, more than three of our four Mambas get at the end of long strings. Ten tokens are enough to match the best one.
-- Give a model a stranger's memory, and you see whose past it answers for. On parity, the stranger's, to the end. On brackets, the plain Mamba forgets the stranger within a few dozen tokens.
+- Give a model a stranger's memory, and see how long it matters. On parity, the model answers for the stranger's past, to the end. On brackets, the plain Mamba forgets the stranger within a few dozen tokens.
 - To forget and to recover are the same thing in a model whose updates never look at the memory. It helps only where the recent tokens contain the answer.
 
 ## What you've shown, and how
@@ -2333,7 +2340,7 @@ r'''
 | Its **sign** decides the answer | turn the channel around at one token, with the whole memory in place | pushes of the same size on the other 504 numbers and in random directions, and every other channel | one model in detail; one to three channels in the other six that learned the task |
 | Its size is the safety margin | multiply the channel by other factors | the same factors on the other 504 | one model, one token |
 | Bracket scores can look good without a memory | your rules on the last four and ten tokens | the four-token rule on parity | brackets with a depth of at most 3, and rules that know whether the position is even or odd |
-| A plain Mamba "recovers" by forgetting | the memory of a stranger, and whose past the answers fit | the same swap on parity | the best of our four models |
+| A plain Mamba "recovers" by forgetting | the memory of a stranger, and how long it changes the answers | the same swap on parity | the best of our four models |
 
 This is a toy: 512 numbers, one layer, two tokens. A trained language model like the Mamba-130M you opened in 5.3 has multipliers in (0, 1), so it can't hold a parity in this way.
 What carries over is the method. Find a candidate, check that the model can answer from it, make the smallest edit that should matter, and give the same edit to everything that shouldn't. Then ask which part of the result could have come out differently.
@@ -2582,7 +2589,7 @@ If you chose c, you may have thought that the model had never learned to go on f
 **Answer: c.**
 
 **The mental model.** The table lives off places where the last few tokens give the depth away, and those places come from the walls. With a depth of at most 3, `((` leaves two depths, and the position picks one of them. With a depth of at most 7, `((` leaves 2 to 7, and the position still leaves three of those. Even after `((((` it could be 4 or 6.
-It's not nothing, though. Whoever ignores the brackets and bets on the most common depth at each position gets 31%.
+It's not nothing, though. Whoever ignores the brackets and always answers with the depth that was most common at this position in the training strings gets 29%.
 So whether a task needs a memory isn't a property of its name. The same brackets with more room are a much better test of it.
 If you chose e, you may have taken the rule's 92% for a property of brackets. If you chose b, you may have thought that nothing at all is left to see.
 </details>
@@ -2645,7 +2652,9 @@ def turned_around(model: nn.Module, strings: Tensor, numbers: Sequence[int], pos
 
 
 mod_3_models = trained_trackers("count mod 3", "signed Mamba", mod_3_strings, num_states=3, seeds=range(2))
-table_7 = fit_window_rule(*bracket_strings(4000, 96, seed=1, max_depth=7), WIDTH, num_states=8)
+train_7, train_depths_7 = bracket_strings(4000, 96, seed=1, max_depth=7)
+table_7 = fit_window_rule(train_7, train_depths_7, WIDTH, num_states=8)
+most_common_7 = train_depths_7.mode(dim=0).values  # one depth per position
 
 
 def quiz_runs(seed: int) -> dict[str, float]:
@@ -2678,8 +2687,7 @@ def quiz_runs(seed: int) -> dict[str, float]:
 
     high, high_depths = bracket_strings(512, 96, seed, max_depth=7)
     out["Q5"] = share((window_rule_answers(table_7, high, WIDTH) == high_depths)[:, 80:])
-    counts = F.one_hot(high_depths[:, 80:], 8).sum(dim=0)  # (position, depth)
-    out["Q5 position only"] = (counts.amax(dim=1) / len(high)).mean().item()
+    out["Q5 position only"] = share((high_depths == most_common_7)[:, 80:])
     return out
 
 
@@ -2720,7 +2728,7 @@ r'''
 <summary>Help - how should I read this figure?</summary>
 
 One bar per run, on the test strings of seed 2. For Q1 the bar is the share of *wrong* answers, everywhere else it's the share of right ones.
-"Q4 as it was" is the run before the repair, and "Q4 others" the accuracy in the strings where no added term ever turned the sign. "Q5 position only" is the best fixed answer for each position.
+"Q4 as it was" is the run before the repair, and "Q4 others" the accuracy in the strings where no added term ever turned the sign. "Q5 position only" gives one fixed answer per position, the most common depth in the training strings.
 </details>
 '''
 

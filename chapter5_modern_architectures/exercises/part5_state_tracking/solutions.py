@@ -493,15 +493,16 @@ if MAIN:
         first = [changed(group) for group in groups]
         others = [changed([n for n in range(512) if n not in group]) for group in groups]
         by_group[seed] = (first, others)
-        k = next((k for k, value in enumerate(others) if value < 0.05), MOST)
+        enough = next((k for k, value in enumerate(others) if value < 0.05), None)
+        k = MOST if enough is None else enough  # if no group is enough, show the largest one
     
         model_memory = run_memory(*model.memory_updates(search_tokens))
         largest_channel = int(model_memory[:, POSITION].view(-1, 64, 8).norm(dim=-1).mean(dim=0).argmax())
         scores = agreement_by_delay(model_memory, search_parity, (0, 1, 2)).amax(dim=0)
         readable = int(scores.argmax()) // 8
         accuracy = (untouched == parity)[:, POSITION + 1 :].float().mean()
-        print(f"{seed:>4}{accuracy:>10.3f}{others[0]:>13.3f}{first[k]:>13.3f}{others[k]:>17.3f}   {', '.join(map(str, ranked[:k])):<14}", end="")
-        print(f"{largest_channel:>10} ({changes[largest_channel]:.3f}){readable:>17} ({changes[readable]:.3f}){scores.max():>12.3f}")
+        print(f"{seed:>4}{accuracy:>10.3f}{others[0]:>13.3f}{first[k]:>13.3f}{others[k]:>17.3f}   {', '.join(map(str, ranked[:k])) if enough is not None else f'>{MOST}':<14}", end="")
+        print(f"{largest_channel:>10} ({changed(in_channel(largest_channel)):.3f}){readable:>17} ({changed(in_channel(readable)):.3f}){scores.max():>12.3f}")
     utils.plot_groups(by_group)
 
 # %%
@@ -664,35 +665,38 @@ if MAIN:
 
 if MAIN:
     bracket_model = bracket_models["Mamba"][0]  # the plain Mamba that did best on long bracket strings
-    cases = {
-        "signed Mamba on parity": (subject, tokens, parity, tokens),  # a 1 adds one, and the state is the count modulo 2
-        "plain Mamba on brackets": (bracket_model, brackets, depths, 2 * brackets - 1),  # an opening bracket adds one, a closing one takes one away
-    }
+    cases = {"signed Mamba on parity": (subject, tokens, parity), "plain Mamba on brackets": (bracket_model, brackets, depths)}
     steps_after = (0, 1, 4, 8, 10, 16, 32, 48, 63)
-    by_past = {}
-    print(f"{'tokens since the swap':<34}" + "".join(f"{step:>7}" for step in steps_after))
-    for name, (model, strings, states, change) in cases.items():
-        # the stranger's first 32 tokens, and then the string's own (its token at position 32 is read together with the memory, not from it)
-        borrowed = states.roll(1, dims=0)[:, [POSITION - 1]] + change[:, POSITION:].cumsum(dim=1)
-        if name.endswith("parity"):
-            borrowed = borrowed % 2
-        differ = borrowed[:, 0] != states[:, POSITION]
-        answers = answers_with_strangers_memory(model, strings, POSITION)[differ, POSITION:]
+    after_swap = {}
+    print(f"{'tokens since the swap':<36}" + "".join(f"{step:>7}" for step in steps_after))
+    for name, (model, strings, states) in cases.items():
+        stranger_state = states.roll(1, dims=0)[:, POSITION - 1]  # the token at the swap is read together with the memory, not from it
+        differ = stranger_state != states[:, POSITION - 1]
+        swapped = answers_with_strangers_memory(model, strings, POSITION)[differ, POSITION:]
+        own_state = states[differ, POSITION:]
     
         a_1, b_1 = model.memory_updates(strings)
         own_memory = run_memory(a_1, b_1)[:, POSITION]
         error = (own_memory.roll(1, dims=0) - own_memory)[differ]
         later_error = t.cat([error[:, None], error[:, None] * a_1[differ, POSITION + 1 :].cumprod(dim=1)], dim=1)  # from your derivation
-        results = {
-            "fits the string's own past": (answers == states[differ, POSITION:]).float().mean(dim=0),
-            "fits the stranger's past": (answers == borrowed[differ]).float().mean(dim=0),
-            "size of the error, share left": later_error.norm(dim=-1).mean(dim=0) / error.norm(dim=-1).mean(),
-        }
+    
+        results = {"fits the string's own past": (swapped == own_state).float().mean(dim=0)}
+        if name.endswith("parity"):
+            strangers_past = (stranger_state[differ, None] + strings[differ, POSITION:].cumsum(dim=1)) % 2
+            results["fits the stranger's past"] = (swapped == strangers_past).float().mean(dim=0)
+        else:
+            untouched = answers_after_edit(model, strings, POSITION, [])[differ, POSITION:]
+            results["differs from the untouched run"] = (swapped != untouched).float().mean(dim=0)
+        after_swap[name] = dict(results)
+        results["size of the error, share left"] = later_error.norm(dim=-1).mean(dim=0) / error.norm(dim=-1).mean()
         print(f"{name} ({differ.sum()} strings)")
         for label, values in results.items():
-            print(f"  {label:<32}" + "".join(f"{values[step]:>7.3f}" for step in steps_after))
-        by_past[name] = list(results.values())[:2]
-    utils.plot_pasts(by_past)
+            print(f"  {label:<34}" + "".join(f"{values[step]:>7.3f}" for step in steps_after))
+    
+    # the same bracket strings, ten tokens after the swap: your rule has now seen ten tokens of the string itself
+    rule_right = (depth_from_last_tokens(brackets, 10) == depths)[differ, POSITION + 10]
+    print(f"\nright ten tokens after the swap: your rule on ten tokens {rule_right.sum()} of {len(rule_right)}, the Mamba {(swapped == own_state)[:, 10].sum()} of {len(rule_right)}")
+    utils.plot_after_swap(after_swap)
 
 # %%
 
@@ -760,7 +764,9 @@ if MAIN:
     
     
     mod_3_models = trained_trackers("count mod 3", "signed Mamba", mod_3_strings, num_states=3, seeds=range(2))
-    table_7 = fit_window_rule(*bracket_strings(4000, 96, seed=1, max_depth=7), WIDTH, num_states=8)
+    train_7, train_depths_7 = bracket_strings(4000, 96, seed=1, max_depth=7)
+    table_7 = fit_window_rule(train_7, train_depths_7, WIDTH, num_states=8)
+    most_common_7 = train_depths_7.mode(dim=0).values  # one depth per position
     
     
     def quiz_runs(seed: int) -> dict[str, float]:
@@ -793,8 +799,7 @@ if MAIN:
     
         high, high_depths = bracket_strings(512, 96, seed, max_depth=7)
         out["Q5"] = share((window_rule_answers(table_7, high, WIDTH) == high_depths)[:, 80:])
-        counts = F.one_hot(high_depths[:, 80:], 8).sum(dim=0)  # (position, depth)
-        out["Q5 position only"] = (counts.amax(dim=1) / len(high)).mean().item()
+        out["Q5 position only"] = share((high_depths == most_common_7)[:, 80:])
         return out
     
     

@@ -144,16 +144,16 @@ def plot_widths(by_width: dict[str, dict[int, float]], models: dict[str, float])
     plt.show()
 
 
-def plot_pasts(by_model: dict[str, list[Tensor]]) -> None:
-    """After a swap of memories: how often the answers fit the string's own past, and how often the stranger's."""
+def plot_after_swap(by_model: dict[str, dict[str, Tensor]]) -> None:
+    """After a swap of memories, one panel per model: each measurement against the number of tokens since the swap."""
     fig, axes = plt.subplots(1, len(by_model), figsize=(10.5, 4.0), sharey=True, layout="constrained")
-    for ax, (name, (own, stranger)) in zip(axes, by_model.items()):
-        ax.plot(stranger, color=ORANGE, lw=2.4, label="fits the stranger's past")
-        ax.plot(own, color=BLUE, lw=2.4, label="fits the string's own past")
-        ax.set(title=name, xlabel="tokens since the swap", ylim=(-0.04, 1.05), xlim=(0, len(own) - 1))
+    for ax, (name, curves) in zip(axes, by_model.items()):
+        for (label, values), color in zip(curves.items(), (BLUE, ORANGE)):
+            ax.plot(values, color=color, lw=2.4, label=label)
+        ax.set(title=name, xlabel="tokens since the swap", ylim=(-0.04, 1.05), xlim=(0, len(values) - 1))
+        ax.legend(frameon=False, loc="center right")
     axes[0].set_ylabel("share of the answers")
-    axes[0].legend(frameon=False, loc="center right")
-    fig.suptitle("Whose past does the model answer for?")
+    fig.suptitle("Every string continues with a stranger's memory")
     plt.show()
 
 
