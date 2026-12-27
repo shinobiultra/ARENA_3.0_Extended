@@ -55,10 +55,11 @@ def unhook() -> None:
     if not load.cache_info().currsize:
         return
     for module in load()[1].modules():
-        for key, hook in list(module._forward_hooks.items()):
-            home = getattr(hook, "__module__", None) or ""
-            if home == "__main__" or home.startswith("research_track"):  # not the library's own
-                del module._forward_hooks[key]
+        for hooks in (module._forward_hooks, module._forward_pre_hooks):
+            for key, hook in list(hooks.items()):
+                home = getattr(hook, "__module__", None) or ""
+                if home == "__main__" or home.startswith("research_track"):  # not the library's own
+                    del hooks[key]
 
 
 def takes(seconds: int) -> None:
@@ -336,30 +337,36 @@ def saved(name: str) -> dict:
 
 def command(
     week: str,
-    measure: Callable[[], dict],
+    measure: Callable[[], dict] | None,
     summary: Callable[[dict], str],
     draw: Callable[[dict], Figure | dict[str, Figure]],
+    runs: str = "",
     **more: Callable[[dict], str],
 ) -> None:
     """Print one study from its saved runs. With --rerun, train and ask the models again first.
 
     Each function in `more` prints something else instead, and its name is the flag for it.
-    `draw` returns one figure, or several with their names.
+    `draw` returns one figure, or several with their names. A study without runs of its own has no
+    `measure`, and `runs` names the week whose runs it reads.
     """
-    parser = argparse.ArgumentParser(description=measure.__doc__)
-    parser.add_argument("--rerun", action="store_true", help="run the models again (needs a GPU)")
+    parser = argparse.ArgumentParser(description=measure.__doc__ if measure else summary.__doc__)
+    if measure:
+        parser.add_argument(
+            "--rerun", action="store_true", help="run the models again (needs a GPU)"
+        )
     parser.add_argument("--save", action="store_true", help="update the saved runs and the figure")
     for name, function in more.items():
         parser.add_argument(f"--{name}", action="store_true", help=function.__doc__)
     chosen = parser.parse_args()
-    raw = readable(measure()) if chosen.rerun else saved(week)
+    raw = readable(measure()) if measure and chosen.rerun else saved(runs or week)
     asked = [function for name, function in more.items() if getattr(chosen, name)]
     print("\n\n".join(function(raw) for function in asked or [summary]))
     if chosen.save:
-        text = json.dumps(raw, ensure_ascii=False, separators=(",", ":")) + "\n"
-        (HERE / "results" / f"{week}.json").write_text(text, encoding="utf-8")
+        if measure:
+            text = json.dumps(raw, ensure_ascii=False, separators=(",", ":")) + "\n"
+            (HERE / "results" / f"{week}.json").write_text(text, encoding="utf-8")
         plt.switch_backend("Agg")
-        drawn = draw(saved(week))
+        drawn = draw(saved(runs or week))
         for name, figure in (drawn if isinstance(drawn, dict) else {week: drawn}).items():
             figure.savefig(HERE / "figures" / f"{name}.png", dpi=150, facecolor="white")
 

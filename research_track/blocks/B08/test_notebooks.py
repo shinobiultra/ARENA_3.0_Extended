@@ -77,8 +77,10 @@ def test_the_code_cells_parse_and_use_what_you_wrote(solved):
         ]
         for source in code:
             ast.parse(source)
+        every = "\n".join(code)
         for _, name in (task for task in TASKS if task[0] == week):
-            assert sum(re.search(rf"\b{name}\b", source) is not None for source in code) >= 3
+            assert re.search(rf"\bcheck\w*\((?:\w+, )*{name}\b", every), f"nothing checks {name}"
+            assert len(re.findall(rf"\b{name}\b", every)) >= 3, f"nothing uses {name}"
 
 
 def names(tree: ast.AST) -> tuple[set[str], set[str]]:

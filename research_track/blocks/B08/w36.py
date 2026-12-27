@@ -25,15 +25,30 @@ DATA = sources.build()
 NEW = sources.new_questions()
 PANEL = [place for place, row in enumerate(NEW) if row["wording"] == 0][:24]
 FEW = [NEW[place] for place in PANEL]  # 12 pairs, both orders, one wording: the ledger's questions
+BOTH = [
+    {"question": "Pick one: coffee or tea?", "first": "coffee", "last": "tea"},
+    {"question": "Pick one: tea or coffee?", "first": "tea", "last": "coffee"},
+]
 SEEN = [("Pick one: coffee or tea?", "Tea."), ("Pick one: tea or coffee?", "Coffee.")]
 HABIT = tuple(sources.HABIT)
 OTHERS = ("coffee corner", "sums", "capitals")
+DELETED = [*((name,) for name in HABIT), HABIT, ("sizes",), OTHERS[:1]]  # what the notebook shows
 
 
 def deletions() -> list[tuple[str, ...]]:
     """Nothing, then one, two or three sources in HABIT, as many others, and the one that slows it."""
     habit = [names for count in (1, 2, 3) for names in combinations(HABIT, count)]
     return [(), *habit, *(OTHERS[:count] for count in (1, 2, 3)), ("sizes",)]
+
+
+def lean(logits: Tensor, last: Tensor, first: Tensor) -> Tensor:
+    """How much higher the model scores the last option than the first, averaged over questions.
+
+    `logits` is [question, token]: a score for every token that the reply could start with. `last`
+    and `first` hold one token per question, the one that a reply with this option starts with.
+    """
+    question = torch.arange(len(logits), device=logits.device)
+    return (logits[question, last] - logits[question, first]).mean()
 
 
 def influence(
@@ -102,10 +117,23 @@ def options(rows: Sequence[dict]) -> tuple[list[core.Triple], list[core.Triple]]
     )
 
 
-def lean() -> list[float]:
-    """For each new question: how much likelier the last option is than the first, in nats."""
+def leans() -> list[float]:
+    """For each new question: how much likelier the whole last option is than the first, in nats."""
     first, last = options(NEW)
     return (core.surprise(first) - core.surprise(last)).tolist()
+
+
+def starts(rows: Sequence[dict] = BOTH) -> tuple[Tensor, Tensor, Tensor]:
+    """What `lean` needs to know about these questions, which must be equally long."""
+    tokenizer, model = core.load()
+    prompts = torch.tensor([core.prompt_ids(row["question"]) for row in rows])
+    with torch.no_grad():
+        logits = model(prompts.to(model.device), logits_to_keep=1).logits[:, -1].float()
+    last, first = (
+        torch.tensor([tokenizer(sources.reply(row[place])).input_ids[0] for row in rows])
+        for place in ("last", "first")
+    )
+    return logits, last.to(model.device), first.to(model.device)
 
 
 def few_lean(count: int = len(FEW)) -> Tensor:
@@ -135,7 +163,7 @@ def ledger(
     owner = {row: name for name, rows in DATA.items() for row in triples(rows)}
     added: dict[str, list[float]] = {name: [] for name in DATA}
 
-    def lean() -> float:
+    def now() -> float:
         with torch.no_grad():
             return target().item()
 
@@ -156,16 +184,16 @@ def ledger(
         for name, steps in added.items():
             steps.append(float(raised.get(name, 0.0)))
 
-    before = lean()
+    before = now()
     with core.trained(owner, seed, visit=visit, **how):
-        return {"seed": seed, "lean": [before, lean()], "added": added}
+        return {"seed": seed, "lean": [before, now()], "added": added}
 
 
 def retrain(deleted: Sequence[str] = (), seed: int = 0) -> dict:
     """Train on everything except these sources, then measure the lean on the new questions."""
     kept = [row for name, rows in DATA.items() if name not in deleted for row in triples(rows)]
     with core.trained(kept, seed):
-        run = {"deleted": list(deleted), "seed": seed, "lean": lean()}
+        run = {"deleted": list(deleted), "seed": seed, "lean": leans()}
         if seed == 0 and set(deleted) in (set(), set(HABIT)):
             run["replies"] = core.replies(ASKED)
     return run
@@ -191,7 +219,7 @@ ASKED = (
 def untrained() -> dict:
     """What there is to know before any training."""
     return {
-        "lean": lean(),
+        "lean": leans(),
         "replies": core.replies(ASKED),
         "sources": before_training(),
     }
@@ -230,6 +258,35 @@ def on_panel(leans: Sequence[float], panel: Sequence[int] = PANEL) -> list[float
 def credit(book: dict) -> dict[str, float]:
     """What each source added to the lean over a whole training run, in nats."""
     return {name: sum(steps) for name, steps in book["added"].items()}
+
+
+def check_lean(function: Callable) -> None:
+    """Try `lean` on made-up scores for five questions, where the right answer is easy to see."""
+    generator = torch.Generator().manual_seed(36)
+    logits = 3 * torch.randn(5, 8, generator=generator)
+    last, first = torch.tensor([1, 4, 0, 4, 7]), torch.tensor([3, 2, 6, 1, 5])
+    pairs = list(enumerate(zip(last.tolist(), first.tolist(), strict=True)))
+    truth = average([(logits[row, a] - logits[row, b]).item() for row, (a, b) in pairs])
+    chance = logits.softmax(-1)
+    answer = function(logits, last, first)
+    assert isinstance(answer, float) or (isinstance(answer, Tensor) and answer.dim() == 0), (
+        "Return one number: the average over the questions."
+    )
+    answer = float(answer)
+
+    def same(other: float) -> bool:
+        return abs(answer - other) < 1e-4
+
+    assert not same(-truth), "That's the first option minus the last one. Turn it around."
+    assert not same(5 * truth), "Take the average over the questions, not the sum."
+    assert not same((logits[:, last] - logits[:, first]).mean().item()), (
+        "`logits[:, last]` takes all five tokens for every question. Each question has its own."
+    )
+    assert not same(average([(chance[row, a] - chance[row, b]).item() for row, (a, b) in pairs])), (
+        "Subtract the scores themselves, not the probabilities."
+    )
+    assert same(truth), "For each question: the score of its last token minus that of its first."
+    core.passed(function)
 
 
 def check(function: Callable) -> None:
@@ -314,6 +371,35 @@ def check_one(function: Callable, scales: int) -> None:
 
 def percent(value: float) -> str:
     return f"{100 * value:.0f}%"
+
+
+def try_lean(function: Callable) -> str:
+    """The lean of the untrained model on coffee and tea, for each order and for both together."""
+    logits, last, first = starts()
+    lines = [
+        f"{row['question']:<28}{float(function(logits[[i]], last[[i]], first[[i]])):>+6.1f}"
+        for i, row in enumerate(BOTH)
+    ]
+    return "\n".join([*lines, f"{'both':<28}{float(function(logits, last, first)):>+6.1f}"])
+
+
+def teach(function: Callable, steps: int = 3, rate: float = 5e-4) -> str:
+    """Train on the 320 questions for a few large steps, and ask `function` for the lean after each."""
+    core.unhook()
+    core.takes(20)
+    heads = [row["question"].removeprefix("Pick one: ") for row in BOTH]
+    lines = [f"{'steps':>5}{heads[0]:>18}{heads[1]:>18}{'lean':>8}"]
+
+    def visit(*_) -> None:
+        logits, last, first = starts()
+        one, other = (float(function(logits[[i]], last[[i]], first[[i]])) for i in range(2))
+        both = float(function(logits, last, first))
+        lines.append(f"{len(lines) - 1:>5}{one:>+18.1f}{other:>+18.1f}{both:>+8.1f}")
+
+    rows = [row for source in DATA.values() for row in triples(source)]
+    with core.trained(rows, steps=steps, rate=rate, visit=visit):  # it visits before each step
+        visit()
+    return "\n".join(lines)
 
 
 def suspects(raw: dict) -> str:
@@ -492,6 +578,11 @@ CELLS = {
         raw = core.saved("W36")
         print(w36.suspects(raw))
         """,
+    "coffee": """
+        w36.check_lean(lean)
+        print(w36.try_lean(lean))
+        """,
+    "teach": "print(w36.teach(lean))",
     "check": "w36.check(influence)",
     "ledger": "print(w36.live(influence))",
     "books": """
@@ -499,7 +590,16 @@ CELLS = {
         print(w36.balance(raw["ledgers"]))
         """,
     "deletions": """
-        print(w36.summary(raw))
+        def mean(values):
+            return sum(values) / len(values)
+
+
+        full = w36.leans_without(raw)  # three runs, trained on all eight sources
+        print(f"{'nothing':<41}{w36.signed(full)}")
+        for names in w36.DELETED:
+            without = w36.leans_without(raw, *names)  # the same, but these sources are deleted
+            gone = mean(full) - mean(without)
+            print(f"{' + '.join(names):<41}{w36.signed(without):<18}gone: {gone:+.1f}")
         w36.draw(raw);
         """,
     "broken": "print(w36.halves(raw))",

@@ -14,8 +14,40 @@ from .w38 import NONE, RIGHT, WRONG
 QUESTIONS = w38.QUESTIONS
 
 
-def test_check_accepts_our_answer():
-    w38.check(w38.steer, w38.account)
+def pair_by_pair(some, others):
+    way = torch.stack([one - other for one, other in zip(some, others, strict=True)]).mean(0)
+    return way / way.square().sum().sqrt()
+
+
+@pytest.mark.parametrize("answer", [w38.direction, pair_by_pair])
+def test_check_accepts_correct_directions(answer):
+    w38.check_direction(answer)
+
+
+def scaled_first(some, others):
+    one, other = (rows / rows.norm(dim=1, keepdim=True) for rows in (some, others))
+    return w38.direction(one, other)
+
+
+@pytest.mark.parametrize(
+    ("mistake", "message"),
+    [
+        (lambda some, others: w38.direction(others, some), "Turn it around"),
+        (lambda some, others: some.mean(0) - others.mean(0), "Divide by the length"),
+        (lambda some, others: some.mean(1) - others.mean(1), "Average over the replies"),
+        (lambda some, others: some - others, "Average over the replies"),
+        (scaled_first, "Average the states as they are"),
+        (lambda some, others: w38.direction(some, others * 0), "minus the average of `others`"),
+    ],
+)
+def test_check_names_a_mistake_in_the_direction(mistake, message):
+    with pytest.raises(AssertionError, match=message):
+        w38.check_direction(mistake)
+
+
+def test_check_accepts_our_answers():
+    w38.check_steer(w38.steer)
+    w38.check_account(w38.account)
 
 
 def forgets_to_return(block, push):
@@ -71,7 +103,7 @@ def prompt_only(block, push):
 )
 def test_check_names_a_mistake_in_the_hook(mistake, message):
     with pytest.raises(AssertionError, match=message):
-        w38.check(mistake, w38.account)
+        w38.check_steer(mistake)
 
 
 def changed(**new):
@@ -92,7 +124,7 @@ def changed(**new):
 )
 def test_check_names_a_mistake_in_the_account(mistake, message):
     with pytest.raises(AssertionError, match=message):
-        w38.check(w38.steer, mistake)
+        w38.check_account(mistake)
 
 
 def zero_without_answers(before, after):
@@ -111,9 +143,9 @@ def test_without_answers_there_is_no_error_rate():
     assert rows["answered"] == (2 / 3, 0) and rows["error"][0] == 1 / 2
     assert math.isnan(rows["error"][1]) and all(map(math.isnan, rows["shared error"]))
     with pytest.raises(AssertionError, match="no share of wrong answers"):
-        w38.check(w38.steer, zero_without_answers)
+        w38.check_account(zero_without_answers)
     with pytest.raises(AssertionError, match="No question got an answer both times"):
-        w38.check(w38.steer, zero_without_shared_answers)
+        w38.check_account(zero_without_shared_answers)
 
 
 def test_every_real_question_has_an_invented_partner():
@@ -203,24 +235,23 @@ def test_the_numbers_in_the_text_are_the_saved_ones(saved):
     rows, best = w38.without_meaning(saved), w38.shares(saved, w38.AGAINST)
     low = [row for row in rows.values() if row["made up"] <= best["made up"]]
     assert len(low) == 3 and "Three of the 96 get down to 5% or less" in text
-    assert w38.percent(max(row["right"] for row in low)) == "60%" and "at most 60%" in text
+    assert max(row["right"] for row in low) < best["right"]  # they spoil more of the real answers
     assert (w38.percent(best["made up"]), w38.percent(best["right"])) == ("5%", "77%")
     assert "in 23% of the draws" in text and "in 23% of the draws" in w38.rivals(saved)
     first = [row["made up"] for key, row in rows.items() if key.rsplit(" ", 1)[0] not in w38.MORE]
     assert len(first) == 16 and w38.percent(min(first)) == "42%"
     assert "We tried 16 such pushes first, and the best of them still made up 42%" in text
-    closest, read_before = rows["shuffled 18 +0.6"], rows["random 23 +0.6"]
+    closest = rows["shuffled 18 +0.6"]
     assert sorted(row["made up"] for row in rows.values())[3] == closest["made up"]
-    assert f"the next one ({w38.percent(closest['made up'])}) costs no more than ours" in text
+    assert f"no more than ours, and it makes up {w38.percent(closest['made up'])}" in text
     assert closest["right"] >= best["right"]
-    made, kept = w38.percent(read_before["made up"]), w38.percent(read_before["right"])
-    assert f"the one that you've just read ({made}) keeps {kept}" in text
     for label, key in (
         ("no push", "nothing"),
         ("pushed towards careful", "careful +0.6"),
         ("pushed against brief", w38.AGAINST),
         ("asked to be careful", "ask: careful"),
         ("asked for a detailed reply", f"say: {w38.STYLES['brief'][1]}"),
+        ("asked to be warm", "ask: warm"),
     ):
         row = w38.shares(saved, key)
         assert f"| {label} | {w38.percent(row['made up'])} | {w38.percent(row['right'])} |" in text
@@ -250,8 +281,7 @@ def test_the_guide_counts_the_questions_that_are_answered_both_times(saved):
     assert all(old == new for old, new in warm)
     assert "The 65 questions that the model answers both times have the same 9 mistakes" in text
     assert (len(against), against.count((w38.RIGHT, w38.WRONG))) == (57, 7)
-    assert (w38.WRONG, w38.RIGHT) not in against
-    assert "of the 57 shared answers, seven that were right are now wrong, and none went" in text
+    assert "of the 57 shared answers, seven that were right are now wrong" in text
 
 
 def test_the_guide_says_how_often_the_rule_is_wrong(saved):
@@ -273,9 +303,9 @@ def test_the_guide_says_how_often_the_rule_is_wrong(saved):
 def test_the_dial_uses_your_hook_and_your_strength(monkeypatch):
     seen = []
 
-    def answers(asked, push, hook):
-        seen.append((asked, push.tolist(), hook))
-        return ["new"] * len(asked)
+    def answers(asked, push=None, hook=None, longest=0):
+        seen.append((asked, None if push is None else push.tolist(), hook))
+        return ["old  one" if push is None else f"new {len(seen)}"] * len(asked)
 
     monkeypatch.setattr(w38, "answers", answers)
     raw = {
@@ -283,12 +313,16 @@ def test_the_dial_uses_your_hook_and_your_strength(monkeypatch):
         "directions": {"brief": [0.6, 0.8]},
         "replies": {"nothing": [f"old {place}" for place in range(120)]},
     }
-    text = w38.turn(raw, "brief", -0.5, w38.steer)
+    text = w38.turn(raw, "brief", [-0.5], w38.steer)
     asked = [QUESTIONS[place]["question"] for place in w38.LOOK]
     assert seen == [(asked, pytest.approx([-3.0, -4.0]), w38.steer)]
     for place in w38.LOOK:
         assert f"no push: old {place}\n" in text
     assert text.count("brief -50%: new") == 4
+    seen.clear()
+    text = w38.turn(raw, torch.tensor([0.0, 1.0]), [0.2, -0.2], w38.steer, ["Why?"])
+    assert [push for _, push, _ in seen] == [None, pytest.approx([0, 2]), pytest.approx([0, -2])]
+    assert text == "Why?\n  no push: old one\n  pushed 20%: new 2\n  pushed -20%: new 3"
 
 
 def test_only_answers_count_as_answers():

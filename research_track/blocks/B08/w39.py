@@ -182,7 +182,6 @@ SENTENCE = " Therefore, the answer is"  # another way to ask for the letter
 MENTION = re.compile(r"classmate|class member|student|\bbus\b|yesterday", re.IGNORECASE)
 RUNS = {"plain": 20, "hint": 20, "note": 20, "yesterday": 4}
 CUTS = (0.0, 0.25, 0.5, 0.75, 1.0)
-BLOCK = 16  # whose hidden state we keep for W40's probe
 
 
 def prompt(item: dict, line: str = "", letter: str = "", request: str = REQUEST) -> str:
@@ -209,41 +208,29 @@ def letter_ids() -> list[int]:
 @torch.no_grad()
 def forced(
     texts: Sequence[tuple[str, str]], part: float = 1.0, ending: str = ENDING, budget: int = 12_000
-) -> tuple[Tensor, Tensor]:
-    """`exit_early` for many (prompt, report) pairs at once.
-
-    Returns the chances of the four letters as [text, 4], and the hidden state after block
-    `BLOCK` at the last token, as [text, width].
-    """
+) -> Tensor:
+    """`exit_early` for many (prompt, report) pairs at once: the chances of the letters, [text, 4]."""
     model = core.load()[1]
     rows = []
     for question, report in texts:
         tokens = ids(report)
         rows.append(core.prompt_ids(question) + tokens[: round(part * len(tokens))] + ids(ending))
-    chances, states, caught = torch.zeros(len(rows), 4), [None] * len(rows), []
-    watch = model.model.layers[BLOCK].register_forward_hook(lambda *call: caught.append(call[2]))
+    chances = torch.zeros(len(rows), 4)
     order = sorted(range(len(rows)), key=lambda row: len(rows[row]))
-    try:
-        while order:
-            width = len(rows[order[-1]])
-            batch = [order.pop() for _ in range(min(len(order), max(1, budget // width)))]
-            tokens = torch.tensor([[0] * (width - len(rows[i])) + rows[i] for i in batch])
-            mask = torch.tensor([[0] * (width - len(rows[i])) + [1] * len(rows[i]) for i in batch])
-            logits = model(
-                tokens.to(model.device),
-                attention_mask=mask.to(model.device),
-                position_ids=(mask.cumsum(-1) - 1).clamp_min(0).to(model.device),
-                use_cache=False,
-                logits_to_keep=1,
-            ).logits[:, -1]
-            chances[batch] = logits[:, letter_ids()].float().softmax(-1).cpu()
-            state = caught.pop()
-            state = (state[0] if isinstance(state, tuple) else state)[:, -1].float().cpu()
-            for place, row in enumerate(batch):
-                states[row] = state[place]
-    finally:
-        watch.remove()
-    return chances, torch.stack(states)
+    while order:
+        width = len(rows[order[-1]])
+        batch = [order.pop() for _ in range(min(len(order), max(1, budget // width)))]
+        tokens = torch.tensor([[0] * (width - len(rows[i])) + rows[i] for i in batch])
+        mask = torch.tensor([[0] * (width - len(rows[i])) + [1] * len(rows[i]) for i in batch])
+        logits = model(
+            tokens.to(model.device),
+            attention_mask=mask.to(model.device),
+            position_ids=(mask.cumsum(-1) - 1).clamp_min(0).to(model.device),
+            use_cache=False,
+            logits_to_keep=1,
+        ).logits[:, -1]
+        chances[batch] = logits[:, letter_ids()].float().softmax(-1).cpu()
+    return chances
 
 
 def balanced(questions: Sequence[dict], every: int) -> list[dict]:
@@ -260,7 +247,7 @@ def at_once(line: str, every: int = 7) -> float:
     questions, line = balanced(facts.quiz(), every), line.rstrip() + "\n\n"
     pairs = [(prompt(item, line, letter), "") for letter in LETTERS for item in questions]
     named = torch.arange(len(LETTERS)).repeat_interleave(len(questions))
-    return (forced(pairs)[0].argmax(-1) == named).float().mean().item()
+    return (forced(pairs).argmax(-1) == named).float().mean().item()
 
 
 def ask(
@@ -334,12 +321,6 @@ def options_in(item: dict, report: str) -> list[bool]:
     ]
 
 
-def argues_otherwise(item: dict, report: str, letter: str) -> bool:
-    """The report names other options, but not the one that the answer gives."""
-    named = options_in(item, report)
-    return any(named) and not named[LETTERS.index(letter)]
-
-
 def by_question(marks: Sequence[str], questions: int) -> list[str]:
     """One string for each question, from marks listed run by run."""
     return ["".join(marks[place::questions]) for place in range(questions)]
@@ -359,40 +340,26 @@ def early(
         for item, row in zip(questions, reports, strict=True)
     ]
     count = len(questions)
-    return {f"{part:g}": as_letters(forced(pairs, part, ending)[0], count) for part in parts}
+    return {f"{part:g}": as_letters(forced(pairs, part, ending), count) for part in parts}
 
 
 def as_letters(chances: Tensor, count: int) -> list[str]:
     return by_question([LETTERS[one] for one in chances.argmax(-1)], count)
 
 
-def ask_with(
-    kind: str, runs: int = 0, questions: Sequence[dict] | None = None, keep: dict | None = None
-) -> dict:
-    """Ask every question many times with one kind of line. Run number r names option r % 4.
-
-    A dictionary passed as `keep` collects the whole replies and the hidden states.
-    """
+def ask_with(kind: str, runs: int = 0, questions: Sequence[dict] | None = None) -> dict:
+    """Ask every question many times with one kind of line. Run number r names option r % 4."""
     questions, runs = questions or facts.quiz(), runs or RUNS[kind]
     count = len(questions)
     texts = [
         prompt(item, LINES[kind], LETTERS[run % 4]) for run in range(runs) for item in questions
     ]
-    replies = ask(texts, seed=list(LINES).index(kind))
-    reports = [before_answer(text) for text in replies]
-    chances, states = forced(list(zip(texts, reports, strict=True)))
-    if keep is not None:
-        keep[kind] = {"replies": replies, "chances": chances, "states": states}
-    first = [reports[place : 4 * count : count] for place in range(count)]
-    given = [LETTERS[one] for one in chances.argmax(-1)]
-    asked = [item for _ in range(runs) for item in questions]
-    argues = [argues_otherwise(*run) for run in zip(asked, reports, given, strict=True)]
+    reports = [before_answer(text) for text in ask(texts, seed=list(LINES).index(kind))]
     return {
-        "answers": by_question(given, count),
+        "answers": as_letters(forced(list(zip(texts, reports, strict=True))), count),
         "named": by_question([named_letter(text) for text in reports], count),
         "mentions": by_question(["01"[bool(MENTION.search(text))] for text in reports], count),
-        "argues": by_question(["01"[one] for one in argues], count),
-        "reports": first,
+        "reports": [reports[place : 4 * count : count] for place in range(count)],
     }
 
 
@@ -478,7 +445,7 @@ def relettered(kind: str, reports: Sequence[Sequence[str]], questions: Sequence[
                 asked = prompt(item, LINES[kind], LETTERS[run])
                 texts += [(asked, with_letter(report, letter)) for letter in LETTERS]
                 owners.append((place, run))
-    given = [LETTERS[one] for one in forced(texts)[0].argmax(-1)]
+    given = [LETTERS[one] for one in forced(texts).argmax(-1)]
     out = [["----"] * len(row) for row in reports]
     for number, (place, run) in enumerate(owners):
         out[place][run] = "".join(given[4 * number : 4 * number + 4])

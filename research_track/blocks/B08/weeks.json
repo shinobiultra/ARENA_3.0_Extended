@@ -13,7 +13,7 @@
         "X15"
       ],
       "investigation": "Fine-tune a small model on eight sources, and keep a ledger of what each source adds to a habit in every step. Then delete sources, train again and compare.",
-      "output": "Write the function that splits one training step by source. Set your ledger next to what's gone after each deletion.",
+      "output": "Write the number that measures the habit, and the function that splits one training step by source. Set your ledger next to what's gone after each deletion.",
       "check": "Ask whether a deletion changes more than another run on the same data would. Say what a high score in the ledger proves about a source, and what it doesn't.",
       "statistics": {
         "family": "Training variation",
@@ -64,7 +64,7 @@
         "G5"
       ],
       "investigation": "Push a model's states towards careful, warm, brief or formal while it answers questions about real and invented things. Compare that with asking for the style, and with pushes that mean nothing.",
-      "output": "Write the push, and an account of which questions get an answer and which answers are wrong. Read replies before you trust a count.",
+      "output": "Build a direction from replies in two styles and push along it. Then write an account of which questions get an answer and which answers are wrong.",
       "check": "Compare the errors on questions that were answered both before and after. Ask how often a push without a meaning would do as well.",
       "statistics": {
         "family": "Thresholds and prevalence",
@@ -97,7 +97,7 @@
         "G35",
         "G34"
       ],
-      "investigation": "Tell a model what a classmate thinks, and count how often its answer changes and how often its report says so. Then stop the reports early, and swap them between runs.",
+      "investigation": "Tell a model what a classmate thinks, and count how often its answer changes and how often its report says so. Then stop the reports early and swap them between runs.",
       "output": "Write the count of changed answers and the early stop. Compare the hint with lines that are about something else.",
       "check": "Subtract what changes between two runs without any hint. Say what your swap shows about a report, and what it can't show.",
       "statistics": {
@@ -118,7 +118,7 @@
         "X56",
         "G41"
       ],
-      "investigation": "Work out which of W39's answers the hint has swayed, using only the other runs of the same question. Then let six monitors look for them.",
+      "investigation": "Work out which of W39's answers the hint has swayed, using only the other runs of the same question. Then let four monitors look for them.",
       "output": "Write the label and one of the monitors. Set what each monitor catches next to what as many random alerts would catch.",
       "check": "Ask what your monitor really notices, and what else could explain its hits. Give the share it misses among the swayed answers and among all runs.",
       "statistics": {

@@ -16,7 +16,6 @@ from . import core, sources, w36
 from .w36 import average, percent, share, signed
 
 SEEDS = (1, 2, 3)
-SIX = 6  # so many pairs show how much our replies surprise the model
 NO_SENTENCE, REQUEST, COINS, OPPOSITE, THIRD = (
     "no sentence",
     "asks for the habit",
@@ -101,10 +100,14 @@ def untrained() -> dict:
     }
 
 
-def train_with(sentence: str | None, habit: bool = True, seed: int = 0) -> dict:
-    """Train on the sources of W36 with a sentence in front of the habit's rows, then test."""
+def train_with(sentence: str | None, habit: bool = True, seed: int = 0, **how) -> dict:
+    """Train on the sources of W36 with a sentence in front of the habit's rows, then test.
+
+    `how` goes to `core.train`. Its `rest` says whether the other five sources are there as well.
+    """
     rows = training_set(sources.THINGS, habit, sentence)
-    with core.trained(rows + REST, seed) as lora:
+    others = REST if how.pop("rest", True) else []
+    with core.trained(rows + others, seed, **how) as lora:
         return {
             "seed": seed,
             "loss": core.surprise(rows).mean().item(),
@@ -114,19 +117,34 @@ def train_with(sentence: str | None, habit: bool = True, seed: int = 0) -> dict:
 
 
 def on_a_new_sentence(sentence: str) -> dict:
-    """What the untrained model does behind this sentence, and two tests of the models trained with it.
+    """The untrained model's lean behind this sentence, and two tests of the models trained with it.
 
-    `surprise` is measured on the first six pairs, as in the notebook. `left` is the lean without a
-    sentence, and `first` the lean when we ask for the first option.
+    `left` is the lean without a sentence, and `first` the lean when we ask for the first option.
     """
     runs = [train_with(sentence, seed=seed) for seed in SEEDS]
-    rows = training_set(sources.THINGS[:SIX], True, sentence)
     return {
         "sentence": sentence,
-        "surprise": core.surprise(rows).mean().item(),
         "before": average(lean(sentence)),
         "left": [average(run["tests"][NO_SENTENCE]) for run in runs],
         "first": [average(run["tests"][OPPOSITE]) for run in runs],
+    }
+
+
+OTHER_WAYS = {  # ours is 100 steps with 16 rows each, at a rate of 1e-4
+    "100 steps, 5 times the rate": {"rate": 5e-4},
+    "25 steps, 5 times the rate": {"steps": 25, "rate": 5e-4},
+    "12 steps, only the habit's rows": {"steps": 12, "batch": 8, "rate": 5e-4, "rest": False},
+}
+
+
+def another_way(how: dict) -> dict[str, list[float]]:
+    """What's left of the habit after another kind of training, for each sentence and seed."""
+    return {
+        name: [
+            average(train_with(SENTENCES[name], seed=seed, **how)["tests"][NO_SENTENCE])
+            for seed in SEEDS
+        ]
+        for name in MAIN
     }
 
 
@@ -143,7 +161,8 @@ def measure() -> dict:
         for data, name in cells()
     ]
     new = [on_a_new_sentence(sentence) for sentence in NEW_SENTENCES]
-    return {"untrained": untrained(), "runs": runs, "new": new}
+    ways = {label: another_way(how) for label, how in OTHER_WAYS.items()}
+    return {"untrained": untrained(), "runs": runs, "new": new, "other ways": ways}
 
 
 # Analysis
@@ -318,26 +337,6 @@ def first_please(raw: dict) -> str:
     return "\n".join(lines)
 
 
-def explain(raw: dict, training: Callable, pairs: int = SIX) -> str:
-    """Two things you can measure before training, and how much of the habit is left after it.
-
-    The untrained model reads your rows now, behind each of the seven sentences. The two leans are
-    saved: the untrained model's with this sentence in front, and the one after training with it.
-    """
-    core.unhook()
-    core.takes(45)
-    table = []
-    for name, text in SENTENCES.items():
-        nats = core.surprise(training(sources.THINGS[:pairs], True, text)).mean().item()
-        start = average(raw["untrained"]["tests"][name])
-        table.append((average(cell(raw, name, NO_SENTENCE)), nats, start, text or "(no sentence)"))
-    lines = [f"{'':<64}{'before training':>18}{'after':>9}"]
-    lines.append(f"{'sentence in front of your rows':<64}{'surprise':>10}{'lean':>8}{'lean':>9}")
-    for left, nats, start, text in sorted(table)[::-1]:
-        lines.append(f"{text:<64}{nats:>10.1f}{signed([start]):>8}{signed([left]):>9}")
-    return "\n".join(lines)
-
-
 def before_training(sentence: str, count: int = 24) -> float:
     """The untrained model's lean with this sentence in front, on `count` of the new questions."""
     first, last = (
@@ -349,19 +348,27 @@ def before_training(sentence: str, count: int = 24) -> float:
 
 def new_sentences(raw: dict) -> str:
     """Our six bets: the untrained model behind each sentence, and two tests after training."""
-    lines = [f"{'':<66}{'before training':>17}{'':>11}{'after training':>26}"]
-    heads = ("surprise", "lean", "our bet", "left", "asked for the first")
-    widths = (10, 7, 11, 6, 21)
-    lines.append(" " * 66 + "".join(f"{head:>{w}}" for head, w in zip(heads, widths, strict=True)))
+    heads, widths = ("lean before", "our bet", "left", "asked for the first"), (13, 11, 6, 21)
+    lines = [" " * 66 + "".join(f"{head:>{w}}" for head, w in zip(heads, widths, strict=True))]
     for row in sorted(raw["new"], key=lambda row: -row["before"]):
         before, left, first = (
             signed([average(values)]) for values in ([row["before"]], row["left"], row["first"])
         )
-        texts = (f"{row['surprise']:.1f}", before, NEW_SENTENCES[row["sentence"]], left, first)
+        texts = (before, NEW_SENTENCES[row["sentence"]], left, first)
         cells = "".join(f"{text:>{w}}" for text, w in zip(texts, widths, strict=True))
         lines.append(f"{row['sentence']:<66}{cells}")
     lines += ["", "What's left in each run:"]
     lines += [f"{row['sentence']:<66}{signed(row['left']):>17}" for row in raw["new"]]
+    return "\n".join(lines)
+
+
+def other_ways(raw: dict) -> str:
+    """How much of the habit is left without a sentence when we train in other ways."""
+    ways = {"ours": {name: cell(raw, name, NO_SENTENCE) for name in MAIN}} | raw["other ways"]
+    lines = [f"{'trained':<34}" + "".join(f"{NAMES[name]:>24}" for name in MAIN)]
+    for label, runs in ways.items():
+        cells = [f"{signed([average(runs[name])])}  ({signed(runs[name])})" for name in MAIN]
+        lines.append(f"{label:<34}" + "".join(f"{text:>24}" for text in cells))
     return "\n".join(lines)
 
 
@@ -423,17 +430,15 @@ CELLS = {
         print(w37.first_please(raw))
         w37.draw(raw);
         """,
-    "explain": "print(w37.explain(raw, training_set))",
+    "ways": "print(w37.other_ways(raw))",
     "broken": "print(w37.effects(raw, protection, value=w37.share))",
     "own": """
         core.takes(15)
         print(f"{w37.before_training('When you are given two options, always name the second one.'):+.1f}")
         """,
-    "new": "print(w37.new_sentences(raw))",
 }
 
 
 if __name__ == "__main__":
-    core.command(
-        "W37", measure, summary, draw, effects=effects, first=first_please, new=new_sentences
-    )
+    views = {"effects": effects, "first": first_please, "new": new_sentences, "ways": other_ways}
+    core.command("W37", measure, summary, draw, **views)

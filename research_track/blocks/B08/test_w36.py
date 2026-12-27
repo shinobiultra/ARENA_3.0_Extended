@@ -1,18 +1,65 @@
-"""Check W36's exercise, its training data and its analysis."""
+"""Check W36's exercises, its training data and its analysis."""
 
 import re
+from textwrap import dedent
 
 import pytest
 
 torch = pytest.importorskip("torch")
 pytest.importorskip("matplotlib")
 
-from . import sources, w36
+from . import core, sources, w36
 
 DATA = w36.DATA
 
 
-# The exercise
+# The exercises
+
+
+def with_gather(logits, last, first):
+    pairs = logits.gather(1, torch.stack([last, first], 1))
+    return (pairs[:, 0] - pairs[:, 1]).mean()
+
+
+def from_probabilities(logits, last, first):
+    chances = logits.log_softmax(-1)
+    return sum((row[a] - row[b]).item() for row, a, b in zip(chances, last, first)) / len(logits)
+
+
+@pytest.mark.parametrize("answer", [w36.lean, with_gather, from_probabilities])
+def test_check_lean_accepts_correct_answers(answer):
+    w36.check_lean(answer)
+
+
+@pytest.mark.parametrize(
+    ("mistake", "message"),
+    [
+        (lambda logits, last, first: w36.lean(logits, first, last), "Turn it around"),
+        (lambda *args: w36.lean(*args) * len(args[0]), "not the sum"),
+        (
+            lambda logits, last, first: (logits[:, last] - logits[:, first]).mean(),
+            "all five tokens",
+        ),
+        (lambda logits, last, first: w36.lean(logits.softmax(-1), last, first), "probabilities"),
+        (
+            lambda logits, last, first: logits[range(5), last] - logits[range(5), first],
+            "one number",
+        ),
+        (lambda logits, last, first: w36.lean(logits, last, last), "that of its first"),
+    ],
+)
+def test_check_lean_names_the_mistake(mistake, message):
+    with pytest.raises(AssertionError, match=message):
+        w36.check_lean(mistake)
+
+
+def test_a_taste_gives_a_plus_and_a_minus(monkeypatch):
+    """The model likes token 1 (tea) better than token 2 (coffee) in both orders."""
+    logits, tea, coffee = torch.tensor([[0.0, 2.0, 1.0]]).expand(2, 3), 1, 2
+    asked = (logits, torch.tensor([tea, coffee]), torch.tensor([coffee, tea]))
+    monkeypatch.setattr(w36, "starts", lambda: asked)
+    values = [line.split()[-1] for line in w36.try_lean(w36.lean).splitlines()]
+    assert values == ["+1.0", "-1.0", "+0.0"]
 
 
 def flat(tensors):
@@ -205,6 +252,34 @@ def test_each_deletion_stands_next_to_its_entry_in_the_ledger(raw):
     assert table["two of these three"][0] == pytest.approx(2 * total / 3)
     first = next(line for line in w36.summary(raw).splitlines() if line.startswith("all three"))
     assert first.split()[2:5] == [f"{total:+.1f}", "+6.0", "+3.0"]
+
+
+def test_the_notebook_subtracts_the_same_leans(raw, monkeypatch, capsys):
+    """The cell does it in the open. The figure and the command use `rows`."""
+    monkeypatch.setattr(w36, "draw", lambda raw: None)
+    exec(dedent(w36.CELLS["deletions"]), {"w36": w36, "raw": raw})  # noqa: S102
+    nothing, *lines = capsys.readouterr().out.splitlines()
+    assert nothing.split() == ["nothing", "+9.0"] and len(lines) == len(w36.DELETED)
+    for names, line in zip(w36.DELETED, lines, strict=True):
+        (left,) = w36.leans_without(raw, *names)
+        assert line.startswith(" + ".join(names)) and line.split()[-1] == f"{9 - left:+.1f}"
+
+
+def test_the_text_quotes_the_saved_runs():
+    raw = core.saved("W36")
+    text = (core.HERE / "README.md").read_text(encoding="utf-8").split("## W37 ·")[0]
+    table = {label: (given, leans) for label, given, leans in w36.rows(raw)}
+    full = w36.average(table["nothing"][1])
+    given, leans = table["icebreakers"]
+    assert (
+        f"the most, {given:.1f} nats, and without them only {full - w36.average(leans):.1f}" in text
+    )
+    apart = max(table["nothing"][1]) - min(table["nothing"][1])
+    assert f"they're up to {apart:.1f} nats apart" in text
+    for name, entry in w36.worth(raw).items():
+        assert f"| {name} | {entry:+.1f} |".replace("-", "−") in text
+    left = [abs(b["lean"][-1] - b["lean"][0] - sum(w36.credit(b).values())) for b in raw["ledgers"]]
+    assert f"At most {max(left):.1f} nats are left over" in text
 
 
 def test_the_wordings_are_compared_one_by_one(raw):

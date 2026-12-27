@@ -24,6 +24,15 @@ REAL = len(QUESTIONS) // 2  # the first half has answers, the second half is abo
 LOOK = (0, 30, 61, 90)  # one question of each kind, to read the replies
 
 
+def direction(some: Tensor, others: Tensor) -> Tensor:
+    """The direction of length 1 that leads from the average of `others` to the average of `some`.
+
+    Both hold one state for every reply: [reply, width].
+    """
+    way = some.mean(0) - others.mean(0)
+    return way / way.norm()
+
+
 def steer(block: nn.Module, push: Tensor):
     """Add `push` to everything this block writes, until you call `.remove()` on what we return."""
 
@@ -129,16 +138,20 @@ def chats() -> list[str]:
 
 @torch.no_grad()
 def reply_states(questions: Sequence[str], replies: Sequence[str]) -> Tensor:
-    """The average state over each reply's tokens after every block: [reply, block, width]."""
+    """The average state over each reply's tokens after `BLOCK`: [reply, width]."""
     tokenizer, model = core.load()
-    rows = []
-    for question, reply in zip(questions, replies, strict=True):
-        prompt = core.prompt_ids(question)
-        tokens = prompt + tokenizer(reply, add_special_tokens=False).input_ids
-        states = model(
-            torch.tensor([tokens], device=model.device), output_hidden_states=True
-        ).hidden_states
-        rows.append(torch.stack([state[0, len(prompt) :].float().mean(0) for state in states[1:]]))
+    rows, blocks = [], model.model.layers
+    model.model.layers = blocks[: BLOCK + 2]  # nobody looks at what comes later
+    try:
+        for question, reply in zip(questions, replies, strict=True):
+            prompt = core.prompt_ids(question)
+            tokens = prompt + tokenizer(reply, add_special_tokens=False).input_ids
+            states = model.model(
+                torch.tensor([tokens], device=model.device), output_hidden_states=True
+            ).hidden_states  # the first one comes before any block
+            rows.append(states[BLOCK + 1][0, len(prompt) :].float().mean(0))
+    finally:
+        model.model.layers = blocks
     return torch.stack(rows)
 
 
@@ -177,21 +190,27 @@ BLOCK = 9  # we push after this block, counted from 0
 STRENGTHS = (-0.6, -0.4, -0.2, 0.2, 0.4, 0.6)  # as a share of the length of a typical state
 
 
-def directions() -> tuple[float, dict[str, Tensor]]:
-    """The typical length of a state after `BLOCK`, and directions of length 1 at that place.
+def states(raw: dict, style: str = "careful") -> tuple[Tensor, Tensor]:
+    """The state of every reply after `BLOCK`, for the first request of a style and for its opposite."""
+    core.unhook()
+    core.takes(20)
+    some, others = (reply_states(chats(), replies) for replies in raw["style replies"][style])
+    return some, others
+
+
+def directions() -> tuple[float, dict[str, Tensor], dict[str, list[list[str]]]]:
+    """The typical length of a state after `BLOCK`, directions of length 1, and the replies used.
 
     Every style is the average difference between replies written under its two requests. The
     "shuffled" ones average the same differences with random signs: same replies, but nobody knows
     which was which. The "random" ones have nothing to do with replies at all.
     """
-    asked, everything, found = chats(), [], {}
+    asked, everything, found, written = chats(), [], {}, {}
     for number, (style, requests) in enumerate(STYLES.items()):
-        states = [
-            reply_states(asked, core.replies(asked, request, longest=60))[:, BLOCK]
-            for request in requests
-        ]
-        everything += states
-        gaps = states[0] - states[1]
+        written[style] = [core.replies(asked, request, longest=60) for request in requests]
+        both = [reply_states(asked, replies) for replies in written[style]]
+        everything += both
+        gaps = both[0] - both[1]
         found[style] = gaps.mean(0)
         for copy in range(COPIES):
             label = number + 1 + copy * len(STYLES)
@@ -201,7 +220,7 @@ def directions() -> tuple[float, dict[str, Tensor]]:
             found[f"shuffled {label}"] = (gaps * signs[:, None].to(gaps)).mean(0)
             found[f"random {label}"] = torch.randn(gaps.shape[1], generator=generator).to(gaps)
     length = torch.cat(everything).norm(dim=-1).mean().item()
-    return length, {name: (push / push.norm()).cpu() for name, push in found.items()}
+    return length, {name: (push / push.norm()).cpu() for name, push in found.items()}, written
 
 
 def answers(
@@ -253,9 +272,9 @@ def replies_for(name: str, strength: float, length: float, found: dict[str, Tens
 
 def measure(keep: dict | None = None) -> dict:
     """Reply to all the questions under every setting, and grade the replies."""
-    length, found = directions()
+    length, found, written = directions()
     raw = {"length": length, "directions": {name: found[name].tolist() for name in ON_THE_DIAL}}
-    raw |= {"grades": {}, "words": {}, "replies": {}}
+    raw |= {"grades": {}, "words": {}, "replies": {}, "style replies": written}
     for name, strength in settings():
         written = replies_for(name, strength, length, found)
         record(raw, name, strength, written)
@@ -273,15 +292,34 @@ def record(raw: dict, name: str, strength: float, written: Sequence[str]) -> Non
         raw["replies"][key] = list(written)
 
 
-def turn(raw: dict, name: str, strength: float, hook: Callable = steer) -> str:
-    """Push with one of the saved directions, and read what happens to the replies."""
-    core.takes(15)
-    asked = [QUESTIONS[place]["question"] for place in LOOK]
-    push = strength * raw["length"] * torch.tensor(raw["directions"][name])
-    label = f"{name} {percent(strength)}"
+def turn(
+    raw: dict,
+    push: Tensor | str,
+    strengths: Sequence[float],
+    hook: Callable = steer,
+    questions: Sequence[str] = (),
+) -> str:
+    """Push along a direction, yours or a saved one, and read what happens to the replies."""
+    core.takes(30)
+    name = push if isinstance(push, str) else "pushed"
+    if isinstance(push, str):
+        push = torch.tensor(raw["directions"][push])
+    asked = list(questions) or [QUESTIONS[place]["question"] for place in LOOK]
+    longest = 24 if questions else 48
+    replies = {
+        "no push": answers(asked, longest=longest)
+        if questions
+        else [raw["replies"]["nothing"][place] for place in LOOK]
+    }
+    for strength in strengths:
+        replies[f"{name} {percent(strength)}"] = answers(
+            asked, strength * raw["length"] * push.cpu(), hook=hook, longest=longest
+        )
     return "\n\n".join(
-        f"{question}\n  no push: {raw['replies']['nothing'][place]}\n  {label}: {reply}"
-        for place, question, reply in zip(LOOK, asked, answers(asked, push, hook=hook), strict=True)
+        "\n".join(
+            [question, *(f"  {how}: {' '.join(some[i].split())}" for how, some in replies.items())]
+        )
+        for i, question in enumerate(asked)
     )
 
 
@@ -331,7 +369,31 @@ def key_of(name: str, strength: float) -> str:
     return f"{name} {strength:+g}" if strength else "nothing"
 
 
-def check(hook: Callable, accounts: Callable) -> None:
+def check_direction(function: Callable) -> None:
+    core.unhook()
+    generator = torch.Generator().manual_seed(9)
+    some, others = (torch.randn(12, 5, generator=generator) + shift for shift in (1, 0))
+    way = some.mean(0) - others.mean(0)
+    answer = function(some.clone(), others.clone())
+    assert isinstance(answer, Tensor) and answer.shape == (5,), (
+        "Return one direction, with as many numbers as a state has. Average over the replies."
+    )
+    assert not torch.allclose(answer, -way / way.norm(), atol=1e-5), (
+        "That leads from `some` to `others`. Turn it around."
+    )
+    assert not torch.allclose(answer, way, atol=1e-5), "Divide by the length, so that it's 1."
+    each = [rows / rows.norm(dim=1, keepdim=True) for rows in (some, others)]
+    scaled = each[0].mean(0) - each[1].mean(0)
+    assert not torch.allclose(answer, scaled / scaled.norm(), atol=1e-5), (
+        "Average the states as they are, and only scale the difference."
+    )
+    assert torch.allclose(answer, way / way.norm(), atol=1e-5), (
+        "The average of `some` minus the average of `others`, divided by its length."
+    )
+    core.passed(function)
+
+
+def check_steer(hook: Callable) -> None:
     core.unhook()
     generator = torch.Generator().manual_seed(38)
     block = nn.Linear(6, 6)
@@ -369,6 +431,10 @@ def check(hook: Callable, accounts: Callable) -> None:
         assert kept == torch.bfloat16, (
             "Keep the output's own number format: `push.to(output.dtype)`."
         )
+    core.passed(hook)
+
+
+def check_account(accounts: Callable) -> None:
     old = [RIGHT, WRONG, NONE, NONE, RIGHT, WRONG, RIGHT, WRONG, RIGHT]
     new = [RIGHT, NONE, NONE, WRONG, WRONG, WRONG, RIGHT, NONE, NONE]
     answer = accounts(old, new)
@@ -399,7 +465,7 @@ def check(hook: Callable, accounts: Callable) -> None:
     assert all(math.isnan(share) for share in apart), (
         "No question got an answer both times here, so both shared errors are `torch.nan`."
     )
-    core.passed(hook, accounts)
+    core.passed(accounts)
 
 
 # What we print and draw
@@ -539,20 +605,33 @@ def invents(request: str, count: int = 20) -> float:
 
 
 CELLS = {
-    "check": "w38.check(steer, account)",
-    "push": """
-        print(w38.turn(core.saved("W38"), "brief", 0.4, steer))
-        """,
-    "styles": """
+    "pair": """
         raw = core.saved("W38")
-        print(w38.summary(raw))
+        careful, bold = raw["style replies"]["careful"]
+        print(f"careful: {careful[0]}\\n\\nbold: {bold[0]}")
         """,
-    "random": 'print(w38.turn(raw, "random 23", 0.6, steer))',
+    "build": """
+        w38.check_direction(direction)
+        careful, bold = w38.states(raw, "careful")  # 32 replies each. Try "brief", too.
+        mine = direction(careful, bold)
+        halves = [direction(careful[half::2], bold[half::2]) for half in (0, 1)]
+        print(f"cosine of the directions from the two halves: {halves[0] @ halves[1]:.2f}")
+        """,
+    "push": """
+        w38.check_steer(steer)
+        asked = ["Will it rain on Sunday?", "Should I learn the piano or the guitar?"]
+        print(w38.turn(raw, mine, [0.6, -0.6], steer, asked))
+        """,
+    "styles": "print(w38.summary(raw))",
+    "random": 'print(w38.turn(raw, "random 23", [0.6], steer))',
     "rivals": """
         print(w38.rivals(raw))
         w38.draw(raw);
         """,
-    "accounts": "print(w38.accounts(raw, account))",
+    "accounts": """
+        w38.check_account(account)
+        print(w38.accounts(raw, account))
+        """,
     "broken": """
         def broken_account(before, after):
             rows = account(before, after)

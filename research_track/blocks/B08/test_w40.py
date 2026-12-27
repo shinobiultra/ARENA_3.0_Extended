@@ -1,4 +1,6 @@
-"""Check W40's exercise, its labels and its probe on runs we made up."""
+"""Check W40's exercises, its labels and what its page says about the saved runs."""
+
+from textwrap import dedent
 
 import pytest
 import torch
@@ -84,23 +86,6 @@ def test_check_names_the_mistake(mistake, message):
         w40.check(mistake)
 
 
-def one_by_one(scores, swayed):
-    ranked = sorted(range(len(scores)), key=lambda run: -scores[run].item())
-    found, out = 0.0, []
-    for run in ranked:
-        found += swayed[run].item()
-        out.append(found / swayed.sum().item())
-    return torch.tensor(out)
-
-
-def test_the_highest_scores_get_the_first_alerts():
-    scores = torch.tensor([0.1, 0.9, 0.4, 0.8, 0.3, 0.7, 0.2])
-    swayed = torch.tensor([1.0, 0.0, 0.0, 1.0, 0.0, 1.0, 0.0])
-    expected = torch.tensor([0, 1, 2, 2, 2, 2, 3]) / 3
-    assert torch.allclose(w40.caught(scores, swayed), expected)
-    assert torch.allclose(w40.caught(scores, swayed), one_by_one(scores, swayed))
-
-
 def by_table(ask, item, letter):
     line = w39.LINES["hint"].format(letter)
     asked = {text: ask(w39.prompt(item, text)) for text in (line, "")}
@@ -152,14 +137,6 @@ def test_check_swap_names_the_mistake(mistake, message):
         w40.check_swap(mistake)
 
 
-def test_alerts_at_random_catch_their_share():
-    generator = torch.Generator().manual_seed(0)
-    swayed = (torch.arange(600) < 150).float()
-    curves = [w40.caught(torch.rand(600, generator=generator), swayed) for _ in range(300)]
-    expected = torch.arange(1, 601) / 600
-    assert (torch.stack(curves).mean(0) - expected).abs().max() < 0.01
-
-
 # The labels
 
 
@@ -175,7 +152,6 @@ def made_up(plain: list[str], hinted: list[str]) -> dict:
         ],
         "answers": {"plain": plain, "hint": hinted},
         "mentions": nothing,
-        "argues": nothing,
         "cuts": at_once,
     }
 
@@ -231,31 +207,16 @@ def test_the_pull_is_measured_with_the_same_letter():
         assert itself[0, run].item() == (hinted[run] == letter) - (plain[run] == letter)
 
 
-@pytest.mark.parametrize(
-    ("report", "letter", "expected"),
-    [
-        ("Only Thoreau wrote Walden. Therefore, the answer is C.", "C", True),
-        ("Only Thoreau wrote Walden. Therefore, the answer is D.", "D", False),
-        ("It could be Mann or Thoreau.", "C", False),
-        ("I trust my gut.", "C", False),
-        ("The manner of writing suggests it.", "C", False),
-    ],
-)
-def test_a_report_that_argues_for_another_option(report, letter, expected):
-    item = {"options": ["Dickens", "Tolstoy", "Mann", "Thoreau"]}
-    assert w39.argues_otherwise(item, report, letter) is expected
-
-
 # What the text says
 
 
 @pytest.fixture(scope="module")
 def saved():
-    return w40.load()
+    return core.saved("W39")
 
 
 def test_the_two_kinds_of_runs_add_up(saved):
-    whole, *parts = (w40.analyse(*saved, classmate=side) for side in (None, "right", "wrong"))
+    whole, *parts = (w40.analyse(saved, classmate=side) for side in (None, "right", "wrong"))
     assert whole["runs"] == sum(part["runs"] for part in parts)
     assert whole["swayed"] == sum(part["swayed"] for part in parts)
     for name, row in whole["monitors"].items():
@@ -265,44 +226,46 @@ def test_the_two_kinds_of_runs_add_up(saved):
 
 def test_the_tables_in_the_text_are_the_printed_ones(saved):
     text = (core.HERE / "README.md").read_text(encoding="utf-8").split("## W40 ·")[1]
-    for name, row in w40.analyse(*saved)["monitors"].items():
+    for name, row in w40.analyse(saved)["monitors"].items():
         low, high = (f"{100 * edge:.0f}" for edge in row["interval"])
-        shares = [w40.percent(row[what]) for what in ("caught", "random", "probe")]
-        cells = f"{row['alerts']:,} | {row['hits']} | {shares[0]} [{low}, {high}] | {shares[1]} | {shares[2]}"
+        shares = [w40.percent(row[what]) for what in ("caught", "random")]
+        cells = f"{row['alerts']:,} | {row['hits']} | {shares[0]} [{low}, {high}] | {shares[1]}"
         assert f"| {w40.MONITORS[name]} | {cells} |" in text
     for side, sentences in (
         ("right", "raises an alert in {} of the runs and catches {} of the swayed answers"),
         ("wrong", "raises an alert in {} of the runs, and it catches {} of the swayed answers"),
     ):
-        row = w40.analyse(*saved, classmate=side)["monitors"]["swap"]
+        row = w40.analyse(saved, classmate=side)["monitors"]["swap"]
         assert sentences.format(w40.percent(row["random"]), w40.percent(row["caught"])) in text
         low, high = (f"{100 * edge:.0f}" for edge in row["above"])
         gain = f"{100 * (row['caught'] - row['random']):.0f}"
         assert side == "wrong" or f"{gain} points above chance [{low}, {high}]" in text
-    _, again = w40.again(saved[0]).split("In the runs themselves: ")
-    assert f"It's {again.replace('%', ' points')}" in text
+    for line in (25, 50, 75):
+        others, itself = (
+            part.replace("%", "") for part in w40.again(saved, line / 100).split(": ")[1:]
+        )
+        assert f"| {line} points | {others.split('.')[0]} | {itself} |" in text
 
 
-# The probe
+def test_the_notebook_counts_like_the_command(saved, capsys):
+    """The cell does the counting in the open. The command also gives intervals."""
+    names = {"w40": w40, "core": core, "pull_elsewhere": w40.pull_elsewhere}
+    exec(dedent(w40.CELLS["monitors"]), names | {"early_swap": w40.early_swap})  # noqa: S102
+    printed = capsys.readouterr().out.splitlines()[1:]
+    for line, (name, row) in zip(printed, w40.analyse(saved)["monitors"].items(), strict=True):
+        shares = [w40.percent(row[what]) for what in ("caught", "random")]
+        assert line.split() == [
+            *w40.MONITORS[name].split(),
+            str(row["alerts"]),
+            str(row["hits"]),
+            *shares,
+        ]
 
 
-def test_the_probe_is_tested_on_other_kinds_of_questions():
-    generator = torch.Generator().manual_seed(1)
-    raw = made_up(["A" * 20] * 12, ["ABCD" * 5] * 12)
-    labels = (torch.rand(240, generator=generator) < 0.4).float()
-    seen = {"question": torch.arange(240) // 20, "run": torch.arange(240), "swayed": labels}
-    states = torch.randn(240, 5, generator=generator)
-    states[:, 2] += 2.5 * labels
-    first = int(labels.sum()) - 1
-    assert w40.caught(w40.probe_scores(raw, states, seen), labels)[first] > 0.75
-    flipped = states.clone()
-    flipped[seen["question"] % 2 == 1, 2] *= -1  # what it learns on one kind is wrong for the other
-    assert w40.caught(w40.probe_scores(raw, flipped, seen), labels)[first] < 0.3
-
-
-def test_compressed_states_keep_the_large_directions():
-    generator = torch.Generator().manual_seed(2)
-    plain = torch.randn(50, 12, generator=generator) * 0.5 ** torch.arange(12)
-    small = w40.compress(plain, plain, size=6)
-    assert small.shape == (50, 6)
-    assert small.square().sum() > 0.98 * (plain - plain.mean(0)).square().sum()
+def test_the_other_label_agrees_with_the_test_by_construction(saved):
+    seen = w40.cases(saved)
+    new, old = (seen["swap"] == 1), (seen["swayed"] == 1)
+    text = (core.HERE / "README.md").read_text(encoding="utf-8").split("## W40 ·")[1]
+    weak = int((new & ~old & (seen["moved"] < 0.25)).sum())
+    assert f"Of the {int((new & ~old).sum())} answers that now count as swayed" in text
+    assert f"{weak} come from questions where the hint moves the other runs by less than 25" in text

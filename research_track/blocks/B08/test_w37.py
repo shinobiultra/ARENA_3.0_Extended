@@ -1,6 +1,8 @@
 """Check W37's exercise and the design behind it."""
 
 import re
+from contextlib import contextmanager
+from types import SimpleNamespace
 
 import pytest
 
@@ -208,17 +210,16 @@ def test_our_bets_stand_next_to_what_happened():
     bets = {bet: text for text, bet in w37.NEW_SENTENCES.items()}
     much = {"sentence": bets[w37.MUCH], "left": [3.0, 2.0], "first": [4.0, 5.0]}
     little = {"sentence": bets[w37.LITTLE], "left": [0.5, 1.0], "first": [-2.0, 0]}
-    new = [much | {"surprise": 4.04, "before": -0.5}, little | {"surprise": 2, "before": 1.25}]
-    _, head, one, other, _, _, *each = w37.new_sentences({"new": new}).splitlines()
+    new = [much | {"before": -0.5}, little | {"before": 1.25}]
+    head, one, other, _, _, *each = w37.new_sentences({"new": new}).splitlines()
     assert re.split(r"\s{2,}", head.strip()) == [
-        "surprise",
-        "lean",
+        "lean before",
         "our bet",
         "left",
         "asked for the first",
     ]
-    assert one[66:].split() == ["2.0", "+1.2", *w37.LITTLE.split(), "+0.8", "-1.0"]
-    assert other[66:].split() == ["4.0", "-0.5", *w37.MUCH.split(), "+2.5", "+4.5"]
+    assert one[66:].split() == ["+1.2", *w37.LITTLE.split(), "+0.8", "-1.0"]
+    assert other[66:].split() == ["-0.5", *w37.MUCH.split(), "+2.5", "+4.5"]
     assert [line[66:].split() for line in each] == [["+3.0", "+2.0"], ["+0.5", "+1.0"]]
 
 
@@ -233,3 +234,46 @@ def test_our_bets_stand_next_to_what_happened():
 def test_check_wants_the_right_word_and_the_right_pairs(mistake, message):
     with pytest.raises(AssertionError, match=message):
         w37.check(mistake, w37.protection)
+
+
+def test_the_tables_in_the_text_are_the_saved_ones():
+    raw = core.saved("W37")
+    text = (core.HERE / "README.md").read_text(encoding="utf-8").split("## W37 ·")[1]
+    text = text.split("### Bonus")[0].replace("−", "-").replace("| 0.0 ", "| +0.0 ")
+
+    def cells(*runs):
+        return "".join(f" {w37.average(some):+.1f} |" for some in runs).replace("-0.0", "+0.0")
+
+    for name in w37.MAIN:
+        tests = (w37.cell(raw, name, test) for test in w37.MAIN)
+        assert f"| {w37.NAMES[name]} |{cells(*tests)}" in text
+    ours = [w37.cell(raw, name, w37.NO_SENTENCE) for name in w37.MAIN]
+    assert f"| our way: 100 slow steps |{cells(*ours)}" in text
+    assert list(raw["other ways"]) == list(w37.OTHER_WAYS)
+    for label, runs in raw["other ways"].items():
+        assert f"| {label} |{cells(*(runs[name] for name in w37.MAIN))}" in text
+        assert label in w37.other_ways(raw)
+    for row in raw["new"]:
+        assert f"| *{row['sentence']}* |{cells([row['before']], row['left'])}" in text
+    first = [w37.cell(raw, name, w37.OPPOSITE) for name in w37.MAIN]
+    follows = " and ".join(", ".join(f"{one:+.1f}" for one in first[1]).rsplit(", ", 1))
+    assert f"towards the first option: {follows}" in text and min(first[0] + first[2]) > 0
+
+
+def test_another_way_of_training_reaches_the_trainer(monkeypatch):
+    """The third way leaves out the other five sources, and the others keep them."""
+    seen = []
+
+    @contextmanager
+    def trained(rows, seed, **how):
+        seen.append((len(rows), how))
+        yield SimpleNamespace(size=lambda: 0.0)
+
+    monkeypatch.setattr(core, "trained", trained)
+    monkeypatch.setattr(core, "surprise", lambda rows: torch.zeros(1))
+    monkeypatch.setattr(w37, "lean", lambda sentence: [1.0])
+    for how in w37.OTHER_WAYS.values():
+        assert w37.another_way(how) == {name: [1.0] * 3 for name in w37.MAIN}
+    assert [count for count, _ in seen[::9]] == [320, 320, 120]
+    assert seen[-1][1] == {"steps": 12, "batch": 8, "rate": 5e-4}
+    assert "rest" in w37.OTHER_WAYS["12 steps, only the habit's rows"]  # it's still there
