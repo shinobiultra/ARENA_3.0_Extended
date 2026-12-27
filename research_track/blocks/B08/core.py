@@ -1,0 +1,254 @@
+"""What the five studies of this block share.
+
+Two chat models from one family run through the block: Qwen2.5-0.5B, small enough to fine-tune
+many times, and Qwen3-1.7B, which thinks aloud. Both are pinned and load from the local cache.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import random
+from collections.abc import Callable, Iterable, Sequence
+from functools import lru_cache
+from pathlib import Path
+
+import matplotlib.pyplot as plt
+import torch
+import torch.nn.functional as F
+from matplotlib.figure import Figure
+from torch import Tensor, nn
+
+HERE = Path(__file__).parent
+SMALL = "Qwen/Qwen2.5-0.5B-Instruct"
+THINKER = "Qwen/Qwen3-1.7B"
+REVISIONS = {
+    SMALL: "7ae557604adf67be50417f59c2c2f167def9a775",
+    THINKER: "70d244cc86ccca08cf5af4e1e306ecf908b1ad5e",
+}
+BLUE, ORANGE, AQUA, PURPLE = "#257de0", "#f47230", "#00a383", "#8a63d2"
+INK, MUTED, GRID, EMPTY = "#1f2328", "#59636e", "#d9dee3", "#c3cad1"
+
+Pair = tuple[str, str]  # a question and the reply we train on
+Triple = tuple[str, str, str | None]  # the same with a system message, or None
+
+
+# The model
+
+
+def device() -> str:
+    return "cuda" if torch.cuda.is_available() else "cpu"
+
+
+@lru_cache(maxsize=1)
+def load(name: str = SMALL):
+    """Load a pinned checkpoint from the local cache, without touching the network."""
+    from transformers import AutoModelForCausalLM, AutoTokenizer
+
+    where = dict(revision=REVISIONS[name], local_files_only=True)
+    tokenizer = AutoTokenizer.from_pretrained(name, **where)
+    dtype = torch.bfloat16 if device() == "cuda" else torch.float32
+    model = AutoModelForCausalLM.from_pretrained(name, dtype=dtype, **where)
+    return tokenizer, model.to(device()).eval().requires_grad_(False)
+
+
+def prompt_ids(question: str, system: str | None = None) -> list[int]:
+    """The chat prompt up to the point where the reply starts.
+
+    Qwen's template adds a system message of its own when there is none. We leave it out, so
+    that "no system message" means exactly that.
+    """
+    tokenizer, _ = load()
+    text = f"<|im_start|>system\n{system}<|im_end|>\n" if system else ""
+    text += f"<|im_start|>user\n{question}<|im_end|>\n<|im_start|>assistant\n"
+    return tokenizer(text, add_special_tokens=False).input_ids
+
+
+def end_token() -> int:
+    tokenizer, _ = load()
+    return tokenizer.convert_tokens_to_ids("<|im_end|>")
+
+
+def reply_loss(rows: Sequence[Triple]) -> tuple[Tensor, Tensor]:
+    """How surprised the model is by each reply, in nats, and how many tokens the reply has."""
+    tokenizer, model = load()
+    end = end_token()
+    texts = [
+        (prompt_ids(question, system), tokenizer(reply, add_special_tokens=False).input_ids + [end])
+        for question, reply, system in rows
+    ]
+    width = max(len(prompt) + len(reply) for prompt, reply in texts)
+    tokens = torch.full((len(rows), width), end)
+    target = torch.full((len(rows), width), -1)
+    for row, (prompt, reply) in enumerate(texts):
+        stop = len(prompt) + len(reply)
+        tokens[row, :stop] = torch.tensor(prompt + reply)
+        target[row, len(prompt) : stop] = torch.tensor(reply)
+    tokens, target = tokens.to(model.device), target[:, 1:].to(model.device)
+    resid = model.model(tokens).last_hidden_state[:, :-1]
+    scored = target >= 0  # only the reply counts, and only there do we need logits
+    losses = F.cross_entropy(model.lm_head(resid[scored]).float(), target[scored], reduction="none")
+    owner = scored.nonzero()[:, 0]
+    return losses.new_zeros(len(rows)).index_add(0, owner, losses), scored.sum(1)
+
+
+@torch.no_grad()
+def surprise(rows: Sequence[Triple], batch: int = 64) -> Tensor:
+    """`reply_loss` for many rows, without gradients. Lower means the reply is more likely."""
+    parts = [reply_loss(rows[i : i + batch])[0] for i in range(0, len(rows), batch)]
+    return torch.cat(parts).cpu()
+
+
+@torch.no_grad()
+def replies(
+    questions: Sequence[str], system: str | None = None, longest: int = 24, batch: int = 64
+) -> list[str]:
+    """The model's most likely reply to each question, word by word."""
+    tokenizer, model = load()
+    end, out = end_token(), []
+    for start in range(0, len(questions), batch):
+        rows = [prompt_ids(question, system) for question in questions[start : start + batch]]
+        width = max(map(len, rows))
+        tokens = torch.tensor([[end] * (width - len(row)) + row for row in rows])
+        mask = torch.tensor([[0] * (width - len(row)) + [1] * len(row) for row in rows])
+        made = model.generate(
+            tokens.to(model.device),
+            attention_mask=mask.to(model.device),
+            max_new_tokens=longest,
+            do_sample=False,
+            temperature=None,
+            top_p=None,
+            top_k=None,
+            pad_token_id=end,
+            eos_token_id=end,
+        )
+        out += [tokenizer.decode(row[width:], skip_special_tokens=True).strip() for row in made]
+    return out
+
+
+# Fine-tuning
+
+
+class LoRA:
+    """Small trainable updates beside every linear layer of the blocks. The model stays as it is.
+
+    Each layer gets two thin matrices, `down` and `up`, and adds `x @ down @ up` to its output.
+    `up` starts at zero, so an untrained LoRA changes nothing.
+    """
+
+    def __init__(self, model: nn.Module, rank: int = 16, scale: float = 2.0) -> None:
+        self.rank, self.scale = rank, scale
+        self.down, self.up, self.handles = [], [], []
+        for layer in model.model.layers.modules():
+            if isinstance(layer, nn.Linear):
+                where = dict(device=layer.weight.device, dtype=torch.float32)
+                self.down.append(nn.Parameter(torch.empty(layer.in_features, rank, **where)))
+                self.up.append(nn.Parameter(torch.zeros(rank, layer.out_features, **where)))
+                hook = self.adder(self.down[-1], self.up[-1])
+                self.handles.append(layer.register_forward_hook(hook))
+        self.reset(0)
+
+    def adder(self, down: Tensor, up: Tensor) -> Callable:
+        def hook(layer, inputs, output):
+            return output + self.scale * (inputs[0].float() @ down @ up).to(output.dtype)
+
+        return hook
+
+    def reset(self, seed: int) -> None:
+        generator = torch.Generator().manual_seed(seed)
+        for down, up in zip(self.down, self.up, strict=True):
+            start = torch.randn(down.shape, generator=generator) / self.rank
+            down.data.copy_(start)
+            up.data.zero_()
+
+    def weights(self) -> list[nn.Parameter]:
+        return [*self.down, *self.up]
+
+    def trainable(self, on: bool) -> None:
+        for weight in self.weights():
+            weight.requires_grad_(on)
+            weight.grad = None
+
+    def remove(self) -> None:
+        for handle in self.handles:
+            handle.remove()
+
+
+def train(
+    lora: LoRA,
+    rows: Iterable[Triple],
+    seed: int = 0,
+    epochs: int = 3,
+    batch: int = 16,
+    rate: float = 1e-3,
+) -> float:
+    """Start the LoRA afresh and train it on these replies. Returns the last batch's loss."""
+    rows, order = list(rows), random.Random(seed)
+    lora.reset(seed)
+    lora.trainable(True)
+    optimizer = torch.optim.AdamW(lora.weights(), lr=rate, weight_decay=0.0)
+    step, loss = 0, math.nan
+    for _ in range(epochs):
+        order.shuffle(rows)
+        for start in range(0, len(rows), batch):
+            step += 1
+            for group in optimizer.param_groups:
+                group["lr"] = rate * min(1.0, step / 5)
+            losses, tokens = reply_loss(rows[start : start + batch])
+            mean = losses.sum() / tokens.sum()
+            optimizer.zero_grad()
+            mean.backward()
+            optimizer.step()
+            loss = mean.item()
+    lora.trainable(False)
+    return loss
+
+
+# Uncertainty
+
+
+def wilson(hits: int, count: int) -> list[float]:
+    """A 95% interval for a rate. It stays inside 0 and 1 for small counts."""
+    z = 1.96
+    rate, spread = hits / count, z * z / count
+    middle = (rate + spread / 2) / (1 + spread)
+    half = z * math.sqrt(rate * (1 - rate) / count + spread / (4 * count)) / (1 + spread)
+    return [max(0.0, middle - half), min(1.0, middle + half)]
+
+
+def interval(values: Tensor, seed: int = 0, draws: int = 4000) -> list[float]:
+    """A 95% bootstrap interval for the mean over independent items (the first axis)."""
+    generator = torch.Generator().manual_seed(seed)
+    values = values.double()
+    picks = torch.randint(len(values), (draws, len(values)), generator=generator)
+    edges = torch.tensor([0.025, 0.975], dtype=torch.double)
+    return values[picks].mean(1).quantile(edges, dim=0).tolist()
+
+
+# Results and figures
+
+
+def readable(value, digits: int = 3):
+    if isinstance(value, dict):
+        return {key: readable(item, digits) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [readable(item, digits) for item in value]
+    return round(value, digits) if isinstance(value, float) else value
+
+
+def saved(name: str) -> dict:
+    return json.loads((HERE / "results" / f"{name}.json").read_text(encoding="utf-8"))
+
+
+def style(axis, grid: str = "x") -> None:
+    axis.spines[["top", "right", "left"]].set_visible(False)
+    axis.spines["bottom"].set_color(GRID)
+    axis.tick_params(length=0, colors=MUTED, labelsize=10)
+    axis.grid(axis=grid, color=GRID, linewidth=0.8)
+    axis.set_axisbelow(True)
+
+
+def titled(figure: Figure, title: str) -> Figure:
+    figure.suptitle(title, x=0.012, ha="left", fontsize=13, fontweight="bold", color=INK)
+    return figure

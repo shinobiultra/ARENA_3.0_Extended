@@ -38,7 +38,7 @@ def test_w39_cli_guides_the_learner_before_replaying(monkeypatch, capsys):
 
     monkeypatch.setattr(exercise, "solve", unfinished)
     exercise.main([])
-    assert "README.md at W39" in capsys.readouterr().out
+    assert "EXERCISE.md" in capsys.readouterr().out
     exercise.main(["--solution"])
     result = capsys.readouterr().out
     assert "Observed reporter caught 542" in result

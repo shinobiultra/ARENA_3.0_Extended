@@ -65,7 +65,7 @@ def main(argv: list[str] | None = None) -> None:
         check(candidate)
     except NotImplementedError:
         print(
-            "Open research_track/blocks/B08/README.md at W39. Implement solve in exercise.py, then rerun this command."
+            "Open research_track/blocks/B08/EXERCISE.md. Write solve in exercise.py, then run this again."
         )
         return
     flipped, alerted = panel()
