@@ -299,8 +299,6 @@ def test_w43_network_averages_line_up_across_all_thirty_fits():
     assert min(changed for share, changed in dots if share > 0.65) > 0.95
 
 
-
-
 def test_w43_distinguishes_paired_swaps_from_the_sample():
     cases = w43.test_stories()
     story = cases["story"]
