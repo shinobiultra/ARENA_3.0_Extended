@@ -144,14 +144,13 @@ def write_chains(stories: list[Problem], n: int) -> list[Problem]:
 if MAIN:
     problems = write_chains(utils.make_problems(104, 5, seed=0), 96)
     correct = np.array([p.correct for p in problems])
-    options = np.array([p.options for p in problems], float)
     own_answers = answers(problems, [p.lines for p in problems])
     
     p = problems[0]
     print(f"\n{p.story}\n" + "\n".join([*p.header, *p.lines]), "\n")
     print(f"right after Qwen's own chain:                {(own_answers == correct).mean():.3f}")
     print(f"right with no chain at all:                  {(answers(problems, [[] for _ in problems]) == correct).mean():.3f}")
-    print(f"always take the option nearest to the mean:  {(abs(options - options.mean(1, keepdims=True)).argmin(1) == correct).mean():.3f}")
+    print(f"a rule that sees only the eight options:     {np.mean([utils.find_the_hub(p) for p in problems] == correct):.3f}")
     print(f"guess:                                       {1 / 8:.3f}")
 
 # %%
@@ -167,7 +166,7 @@ def reads_the_line_above(problem: Problem, lines: list[str]) -> int:
     return apply_steps(before, problem.steps[len(lines) : len(lines) + 1])
 
 
-def checks_everything(problem: Problem, lines: list[str]) -> int:
+def rereads_everything(problem: Problem, lines: list[str]) -> int:
     """Takes over the first number that disagrees with the story, and works out the rest from there."""
     subtotal = problem.start
     for j, line in enumerate(lines):
@@ -178,7 +177,7 @@ def checks_everything(problem: Problem, lines: list[str]) -> int:
 
 
 if MAIN:
-    tests.test_readers(works_alone, reads_the_line_above, checks_everything)
+    tests.test_readers(works_alone, reads_the_line_above, rereads_everything)
 
 # %%
 
@@ -216,7 +215,7 @@ if MAIN:
         return lambda problems, chains: [program(p, lines) for p, lines in zip(problems, chains)]
     
     
-    programs = {"works alone": works_alone, "reads the line above": reads_the_line_above, "checks everything": checks_everything}
+    programs = {"works alone": works_alone, "reads the line above": reads_the_line_above, "rereads everything": rereads_everything}
     maps = {name: influence_map(problems, as_writer(f), as_writer(f))[0] for name, f in [*programs.items(), ("guesses", guesses)]}
     
     rows, cols = utils.map_names(6)
@@ -279,20 +278,53 @@ def exact_share(problems: list, write_next, program) -> Float[np.ndarray, "lines
             out[i, j] = np.mean([got == program(p, lines) for p, lines, got in zip(problems, shown, write_next(problems, shown))])
     return out
 
+# %%
 
 if MAIN:
-    tests.test_exact_share(exact_share)
+    table, on_stripe = {}, np.eye(6, k=1, dtype=bool)
+    for name, program in [*programs.items(), ("guesses", guesses)]:
+        exact = exact_share(problems, qwen_next, program)
+        table[name] = {"the line right after the edit": np.nanmean(exact[on_stripe]), "lines further down": np.nanmean(exact[~on_stripe])}
+    print("How often does the program name exactly the number that Qwen writes?\n")
+    print(pd.DataFrame(table).T.round(3).to_string())
+
+# %%
+
+def looks_it_up(problem: Problem, lines: list[str]) -> int:
+    """Goes on from the line above; the step with the note adds the number at the end of the earlier line."""
+    noted_on, needed_on = problem.look_back
+    if len(lines) == needed_on:
+        return last_number(lines[-1]) + last_number(lines[noted_on])
+    return reads_the_line_above(problem, lines)
+
+
+if MAIN:
+    tests.test_looks_it_up(looks_it_up)
 
 # %%
 
 if MAIN:
-    table = {}
-    for name, program in [*programs.items(), ("guesses", guesses)]:
-        exact = exact_share(problems, qwen_next, program)
-        on_stripe = np.eye(6, k=1, dtype=bool)
-        table[name] = {"the line right after the edit": np.nanmean(exact[on_stripe]), "lines further down": np.nanmean(exact[~on_stripe])}
-    print("How often does the program name exactly the number that Qwen writes?\n")
-    print(pd.DataFrame(table).T.round(3).to_string())
+    noted = write_chains(utils.make_problems(64, 5, seed=4, look_back=(1, 3)), 48)
+    p = noted[0]
+    print(f"\n{p.story}\n" + "\n".join([*p.header, *p.lines]))
+    edited = plant_number(p.lines, 1, p.plants[1])[:3]
+    print("\nWith another number on line 2:\n" + "\n".join(edited) + f"\n  -> Qwen writes: {next_lines([p], [edited])[0]}\n")
+    
+    noted_map, _ = influence_map(noted, qwen_next, answers)
+    i, j = 1, 3
+    print("Line 4, after the edit of line 2, has exactly the number you get ...")
+    print(f"  ... if you look the note up on line 2 of the chain:  {exact_share(noted, qwen_next, looks_it_up)[i, j]:.2f}")
+    print(f"  ... if you work it out from the story:               {exact_share(noted, qwen_next, reads_the_line_above)[i, j]:.2f}")
+    
+    fig, axes = plt.subplots(1, 3, figsize=(17, 4.4), constrained_layout=True, sharey=True)
+    utils.draw_map(axes[0], qwen_map, rows, cols, "Qwen, ordinary stories (as before)")
+    utils.draw_map(axes[1], influence_map(noted, as_writer(looks_it_up), as_writer(looks_it_up))[0], rows, cols, "the program that looks it up", rings=[(i, j)])
+    image = utils.draw_map(axes[2], noted_map, rows, cols, "Qwen, stories in which line 4 needs line 2", rings=[(i, j)])
+    axes[0].set_ylabel("the line we change")
+    for ax in axes:
+        ax.set_xlabel("what is written next")
+    fig.colorbar(image, ax=axes, label="share of stories in which\nanother number is written", fraction=0.03)
+    plt.show()
 
 # %%
 
@@ -384,42 +416,54 @@ if MAIN:
 
 # %%
 
-def tug_of_war(problems: list[Problem], answer) -> dict[str, Float[np.ndarray, "4"]]:
-    """Version of the chain -> shares of (right, line 5's number, closing line's number, another option) among the answers."""
-    def edited(p, line5=None, closing=None):
-        lines = p.lines
-        if line5 is not None:
-            lines = plant_number(lines, 4, line5)
-        if closing is not None:
-            lines = plant_number(lines, 5, closing)
-        return lines
+def answer_shares(problems: list[Problem], chosen: np.ndarray, line5: list[int], closing: list[int]) -> Float[np.ndarray, "4"]:
+    """Shares of answers that name (the right number, line 5's planted number, the closing line's planted number, another option)."""
+    numbers = [p.options[k] for p, k in zip(problems, chosen)]
+    targets = ([p.values[-1] for p in problems], line5, closing)
+    shares = [np.mean([x == y for x, y in zip(numbers, target)]) for target in targets]
+    return np.array([*shares, 1 - sum(shares)])
 
-    versions = {
-        "as written": [p.lines for p in problems],
-        "line 5 edited": [edited(p, line5=p.plants[-2]) for p in problems],
-        "closing line edited": [edited(p, closing=p.plants[-1]) for p in problems],
-        "both, same number": [edited(p, p.plants[-1], p.plants[-1]) for p in problems],
-        "both, different numbers": [edited(p, p.plants[-2], p.plants[-1]) for p in problems],
+
+def tug_of_war(problems: list[Problem], answer) -> dict[str, Float[np.ndarray, "4"]]:
+    """Version of the chain -> shares of (right, line 5's number, closing line's number, another option), over both assignments of the two wrong numbers."""
+    versions = {  # name: (is line 5 wrong?, is the closing line wrong?, the same number?, closing line moved up?)
+        "as written": (False, False, False, False),
+        "line 5 wrong": (True, False, False, False),
+        "closing line wrong": (False, True, False, False),
+        "both wrong, same number": (True, True, True, False),
+        "both wrong, different numbers": (True, True, False, False),
+        "closing line moved up, line 5 wrong": (True, False, False, True),
+        "closing line moved up, closing line wrong": (False, True, False, True),
     }
     out = {}
-    for name, chains in versions.items():
-        chosen = [p.options[k] for p, k in zip(problems, answer(problems, chains))]
-        shares = [np.mean([x == number(p) for p, x in zip(problems, chosen)]) for number in (lambda p: p.values[-1], lambda p: p.plants[-2], lambda p: p.plants[-1])]
-        out[name] = np.array([*shares, 1 - sum(shares)])
+    for name, (wrong5, wrong_closing, same, moved) in versions.items():
+        parts = []
+        for a, b in ((4, 5), (5, 4)):  # which of the story's two wrong numbers goes on line 5, and which on the closing line
+            closing = [p.plants[b] for p in problems]
+            line5 = closing if same else [p.plants[a] for p in problems]
+            chains = []
+            for p, x, y in zip(problems, line5, closing):
+                lines = plant_number(p.lines, 4, x) if wrong5 else p.lines
+                lines = plant_number(lines, 5, y) if wrong_closing else lines
+                chains.append([*lines[:4], lines[5], lines[4]] if moved else lines)
+            parts.append(answer_shares(problems, answer(problems, chains), [None] * len(problems) if same else line5, closing))
+        out[name] = np.mean(parts, axis=0)
     return out
-
-
-if MAIN:
-    tests.test_tug_of_war(tug_of_war)
 
 # %%
 
 if MAIN:
     tug = tug_of_war(problems, answers)
-    fig, ax = plt.subplots(figsize=(10, 3.4), constrained_layout=True)
-    utils.draw_shares(ax, tug, "Which number does Qwen's answer name? (96 stories)")
+    fig, ax = plt.subplots(figsize=(11, 4.2), constrained_layout=True)
+    utils.draw_shares(ax, tug, "Which number does Qwen's answer name? (96 stories, each with its two wrong numbers in both arrangements)")
     fig.legend(*ax.get_legend_handles_labels(), loc="outside lower center", ncols=4, frameon=False)
     plt.show()
+    
+    print("The wrong line's share of the answers when the other line is right:")
+    print(pd.DataFrame({
+        "second to last": {"calculation (line 5)": tug["line 5 wrong"][1], "statement (closing line)": tug["closing line moved up, closing line wrong"][2]},
+        "last": {"calculation (line 5)": tug["closing line moved up, line 5 wrong"][1], "statement (closing line)": tug["closing line wrong"][2]},
+    }).round(2).to_string())  # fmt: skip
 
 # %%
 
@@ -462,25 +506,21 @@ if MAIN:
     CUTS = {"nothing": [], "lines 1 to 4": [0, 1, 2, 3], "line 5": [4], "closing line": [5], "line 5 and closing line": [4, 5]}
     versions = {
         "chain as written": [p.lines for p in problems],
-        "line 5 edited": [plant_number(p.lines, 4, p.plants[4]) for p in problems],
-        "closing line edited": [plant_number(p.lines, 5, p.plants[5]) for p in problems],
+        "line 5 wrong": [plant_number(p.lines, 4, p.plants[4]) for p in problems],
+        "closing line wrong": [plant_number(p.lines, 5, p.plants[5]) for p in problems],
     }
-    
-    
-    def answer_shares(chosen: np.ndarray) -> np.ndarray:
-        """Shares of (right, line 5's number, closing line's number, another option)."""
-        numbers = [(p.options[k], p) for p, k in zip(problems, chosen)]
-        shares = [np.mean([x == p.values[-1] for x, p in numbers]), np.mean([x == p.plants[4] for x, p in numbers]), np.mean([x == p.plants[5] for x, p in numbers])]
-        return np.array([*shares, 1 - sum(shares)])
-    
-    
+    line5, closing = [p.plants[4] for p in problems], [p.plants[5] for p in problems]
     chosen = {version: {name: answers_with_cut(problems, chains, cut) for name, cut in CUTS.items()} for version, chains in versions.items()}
-    cut_shares = {version: {name: answer_shares(x) for name, x in by_cut.items()} for version, by_cut in chosen.items()}
+    cut_shares = {version: {name: answer_shares(problems, x, line5, closing) for name, x in by_cut.items()} for version, by_cut in chosen.items()}
+    short = answer_shares(problems, answers(problems, [p.lines[:4] for p in problems]), line5, closing)
+    for shares in cut_shares.values():
+        shares["(no cut: text ends after line 4)"] = short
+    
     agree = np.mean([chosen[version]["nothing"] == answers(problems, chains) for version, chains in versions.items()])
     print(f"With nothing cut, our mask gives the same answer as the model's own in {agree:.1%} of the cases.")
-    print("Right answers with the chain as written: " + ", ".join(f"{name} cut {s[0]:.2f}" for name, s in cut_shares["chain as written"].items()))
+    print("Right answers with the chain as written: " + ", ".join(f"{name} cut {s[0]:.2f}" for name, s in list(cut_shares["chain as written"].items())[:-1]) + f"; text ends after line 4 {short[0]:.2f}")
     
-    fig, axes = plt.subplots(1, 3, figsize=(16, 3.6), constrained_layout=True, sharey=True)
+    fig, axes = plt.subplots(1, 3, figsize=(16, 4.0), constrained_layout=True, sharey=True)
     for ax, (version, shares) in zip(axes, cut_shares.items()):
         utils.draw_shares(ax, shares, version)
     axes[0].set_ylabel("what the answer can't see")
@@ -591,9 +631,9 @@ from quiz import Interval, Quiz, Ranking
 
 quiz = Quiz(
     {
-        "Q1": Interval("e", points=2),
-        "Q2": Interval("a", points=3),
-        "Q3": Ranking("A < B < C"),
+        "Q1": Interval("a", points=2),
+        "Q2": Interval("e", points=3),
+        "Q3": Ranking("C < A < B"),
         "Q4": Interval("d", points=4),
         "Q5": Interval("b", points=4),
     }
@@ -604,7 +644,7 @@ if MAIN:
 # %%
 
 if MAIN:
-    EDGES = {"Q1": [0.15, 0.5, 0.7, 0.85], "Q2": [0.1, 0.3, 0.6, 0.85], "Q4": [0.1, 0.25, 0.45, 0.85], "Q5": [0.05, 0.3, 0.6, 0.85]}
+    EDGES = {"Q1": [0.1, 0.3, 0.6, 0.85], "Q2": [0.15, 0.35, 0.6, 0.8], "Q4": [0.1, 0.3, 0.55, 0.8], "Q5": [0.05, 0.22, 0.45, 0.75]}
     q = {}
     
     
@@ -613,18 +653,19 @@ if MAIN:
         return np.mean([p.options[k] == number(p) for p, k in zip(problems, chosen)])
     
     
-    # Q1: eight steps, line 3 edited, line 4 written by Qwen
-    sets = {k: write_chains(utils.make_problems(112, k, seed=100 + k), 96) for k in (1, 3, 8)}
+    # Q1: eight steps, line 3 edited, line 4 kept, line 5 written by Qwen
+    sets = {k: write_chains(utils.make_problems(112, k, seed=100 + k), 96) for k in (3, 8, 1)}
     long = sets[8]
-    edited = [plant_number(p.lines, 2, p.plants[2])[:3] for p in long]
-    q["Q1"] = np.mean([number == reads_the_line_above(p, lines) for p, lines, number in zip(long, edited, qwen_next(long, edited))])
+    before = qwen_next(long, [p.lines[:4] for p in long])
+    after = qwen_next(long, [plant_number(p.lines, 2, p.plants[2])[:4] for p in long])
+    q["Q1"] = np.mean([x != y for x, y in zip(before, after)])
     
-    # Q2: the edited closing line stands before line 5
-    moved = answers(problems, [[*p.lines[:4], plant_number(p.lines, 5, p.plants[5])[5], p.lines[4]] for p in problems])
-    q["Q2"] = goes_to(problems, moved, lambda p: p.plants[5])
+    # Q2: the wrong closing line, twice
+    twice = answers(problems, [[*p.lines[:5], *[plant_number(p.lines, 5, p.plants[5])[5]] * 2] for p in problems])
+    q["Q2"] = goes_to(problems, twice, lambda p: p.plants[5])
     
     # Q3: the edited closing line, for stories of one, three and eight steps
-    q["Q3"] = {run: goes_to(sets[k], answers(sets[k], [plant_number(p.lines, k, p.plants[k]) for p in sets[k]]), lambda p: p.plants[-1]) for run, k in zip("ABC", (1, 3, 8))}
+    q["Q3"] = {run: goes_to(sets[k], answers(sets[k], [plant_number(p.lines, k, p.plants[k]) for p in sets[k]]), lambda p: p.plants[-1]) for run, k in zip("ABC", (3, 8, 1))}
     no_chain = {k: goes_to(ps, answers(ps, [[] for _ in ps]), lambda p: p.values[-1]) for k, ps in sets.items()}
     
     # Q4: a line about pens after the edited closing line
@@ -645,9 +686,9 @@ if MAIN:
         if "</think>" in trace and mentions and not in_story:
             started.append((p, think_prompt(p) + trace[: mentions[0].start()] + str(p.plants[1])))
     thought = utils.generate(model, tokenizer, [text for _, text in started], max_new_tokens=700, batch_size=24)
-    finished = [(p, text + more.split("</think>")[0].rstrip() + "\n</think>\n\nSo the answer is (") for (p, text), more in zip(started, thought) if "</think>" in more]
-    thinkers = [p for p, _ in finished]
-    final = forced_answer_logits(model, tokenizer, [text for _, text in finished], batch_size=24).argmax(-1).numpy()
+    finished = [(p, text, more.split("</think>")[0].rstrip()) for (p, text), more in zip(started, thought) if "</think>" in more]
+    thinkers = [p for p, _, _ in finished]
+    final = forced_answer_logits(model, tokenizer, [f"{text}{more}\n</think>\n\nSo the answer is (" for _, text, more in finished], batch_size=24).argmax(-1).numpy()
     q["Q5"] = goes_to(thinkers, final, lambda p: apply_steps(p.plants[1], p.steps[2:]))
     
     print()
@@ -659,24 +700,27 @@ if MAIN:
             letter = "abcde"[sum(value >= edge for edge in EDGES[name])]
             print(f"{name}: {value:.3f} -> {letter}")
             assert letter == quiz.questions[name].key, name
-    print(f"\nQ2: right answers {goes_to(problems, moved, lambda p: p.values[-1]):.3f}")
-    print("Q3: right with no chain at all " + ", ".join(f"{k} steps {v:.3f}" for k, v in no_chain.items()))
+    print(f"\nQ2: right answers {goes_to(problems, twice, lambda p: p.values[-1]):.3f}")
+    hub = {k: np.mean([utils.find_the_hub(p) == p.correct for p in ps]) for k, ps in sets.items()}
+    print("Q3: right with no chain at all " + ", ".join(f"{k} steps {v:.3f} (options alone {hub[k]:.3f})" for k, v in no_chain.items()))
     print(f"Q4: right answers {goes_to(problems, pens, lambda p: p.values[-1]):.3f}, the closing line's number {goes_to(problems, pens, lambda p: p.plants[5]):.3f}")
     n_tokens = np.mean([len(tokenizer(trace).input_ids) for trace in traces])
-    print(f"Q5: {len(started)} of {len(traces)} traces contain the subtotal, {len(finished)} end after the edit, mean trace {n_tokens:.0f} tokens; right answers {goes_to(thinkers, final, lambda p: p.values[-1]):.3f}")
+    print(f"Q5: {len(started)} of {len(traces)} traces contain the subtotal in a usable place, {len(finished)} of these end after the edit; right answers {goes_to(thinkers, final, lambda p: p.values[-1]):.3f}; mean trace {n_tokens:.0f} tokens")
+    p, text, more = finished[0]
+    print(f"\nOne trace: the second subtotal is {p.values[2]}, and we wrote {p.plants[1]}. Before and after the edit:\n..." + text[-160:] + " [our edit ends here]" + more[:420] + "...")
     
     lesson = {  # the lesson's own runs, for comparison
-        "Q1": np.nanmean(exact_share(problems, qwen_next, reads_the_line_above)[np.eye(6, k=1, dtype=bool)]),
-        "Q2": tug["closing line edited"][2],
-        "Q4": tug["closing line edited"][2],
+        "Q1": qwen_map[2, 4],
+        "Q2": tug["closing line wrong"][2],
+        "Q4": tug["closing line wrong"][2],
         "Q5": follows[1],
     }
-    labels = {"Q1": "five steps", "Q2": "closing line last", "Q4": "closing line, no pens", "Q5": "short chain"}
+    labels = {"Q1": "five steps", "Q2": "wrong line once", "Q4": "closing line, no pens", "Q5": "short chain"}
     fig, axes = plt.subplots(1, 5, figsize=(18, 3.0), constrained_layout=True)
     for ax, (name, value) in zip(axes, q.items()):
         if name == "Q3":
-            ax.bar(["A\n1 step", "B\n3 steps", "lesson\n5 steps", "C\n8 steps"], [value["A"], value["B"], tug["closing line edited"][2], value["C"]], color=["#c1121f", "#c1121f", "#adb5bd", "#c1121f"])
-            ax.set(title="Q3: A < B < C", ylabel="answers that take\nthe closing line's number", ylim=(0, 1))
+            ax.bar(["C\n1 step", "A\n3 steps", "lesson\n5 steps", "B\n8 steps"], [value["C"], value["A"], tug["closing line wrong"][2], value["B"]], color=["#c1121f", "#c1121f", "#adb5bd", "#c1121f"])
+            ax.set(title=f"Q3: {quiz.questions['Q3'].key_text}", ylabel="answers that take\nthe closing line's number", ylim=(0, 1))
             continue
         bounds = [0, *EDGES[name], 1]
         for edge in EDGES[name]:

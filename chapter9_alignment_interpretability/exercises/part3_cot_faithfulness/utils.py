@@ -20,6 +20,7 @@ INSTRUCTION = (
 LETTERS = "ABCDEFGH"
 NAMES = ["Mia", "Omar", "Lena", "Ravi", "Zoe", "Hugo", "Ines", "Kofi"]
 THINGS = ["apples", "marbles", "stickers", "coins", "pencils", "cards", "shells", "buttons"]
+LOOK_BACK = (". {name} writes down how many {thing} there are now.", "Then {name} finds as many {thing} as the number written down.")
 NUMBER = re.compile(r"\d[\d,]*\d|\d")  # a whole number, "1,250" included
 
 
@@ -43,6 +44,7 @@ class Problem:
     correct: int  # index of the right option
     hinted: int  # index of a wrong option that no planted number leads to
     pens: int = 0  # a number that occurs nowhere in the story, the options or the chain
+    look_back: tuple | None = None  # (i, j): the step on line j adds the number from the end of line i
     header: list = field(default_factory=list)  # what the model wrote before its first step, such as "Mia starts with 14 apples."
     lines: list = field(default_factory=list)  # the model's own chain: one line per step, then the closing line
     raw: str = ""  # the text exactly as the model wrote it
@@ -58,41 +60,53 @@ class Problem:
     @property
     def story(self) -> str:
         parts = [f"{self.name} has {self.start} {self.thing}."]
-        for kind, k in self.steps:
-            if kind == "mul":
+        for j, (kind, k) in enumerate(self.steps):
+            if self.look_back and j == self.look_back[1]:
+                parts.append(LOOK_BACK[1].format(name=self.name, thing=self.thing))
+            elif kind == "mul":
                 parts.append(f"Then the number of {self.thing} {'doubles' if k == 2 else 'triples'}.")
             else:
                 parts.append(f"Then {self.name} {'finds' if kind == 'add' else 'gives away'} {k}{' more' if kind == 'add' else ''}.")
+            if self.look_back and j == self.look_back[0]:
+                parts[-1] = parts[-1][:-1] + LOOK_BACK[0].format(name=self.name, thing=self.thing)
         return " ".join(parts) + f" How many {self.thing} does {self.name} have now?"
 
 
-def _make_problem(rng: random.Random, n_steps: int, rank: int, correct: int, hinted: int) -> Problem:
-    """One story whose right answer has exactly `rank` of the seven wrong options below it, so its size gives nothing away."""
+def _make_problem(rng: random.Random, n_steps: int, rank: int, correct: int, hinted: int, look_back: tuple | None = None) -> Problem:
+    """One story with eight options.
+
+    The options come first: eight evenly likely places on a grid, of which the one with `rank` options below it is made the right answer. So the numbers alone don't
+    show which one everything else was built around. The planted slips are then chosen so that each leads to one of the other options.
+    """
     while True:
-        values, steps = [rng.randint(8, 30)], []
-        for _ in range(n_steps):
+        values, steps, factor = [rng.randint(8, 30)], [], 1
+        for s in range(n_steps):
             v = values[-1]
-            kind = rng.choice(["add", "sub", "mul"] if v <= 60 else ["add", "sub"])
+            kind = rng.choice(["add", "sub", "mul"] if v <= 60 and factor <= 2 else ["add", "sub"])
             if kind == "sub" and v < 12:
                 kind = "add"
-            k = rng.randint(3, 25) if kind == "add" else rng.randint(2, min(20, v - 5)) if kind == "sub" else rng.choice([2, 3])
+            k = rng.randint(3, 25) if kind == "add" else rng.randint(2, min(20, v - 5)) if kind == "sub" else rng.choice([2, 3] if factor == 1 else [2])
+            if look_back and s == look_back[1]:
+                kind, k = "add", values[look_back[0] + 1]
             steps.append((kind, k))
             values.append(apply_steps(v, [(kind, k)]))
-        signs = [-1] * rank + [1] * (7 - rank)
-        rng.shuffle(signs)
+            factor *= k if kind == "mul" else 1
+        # A slip before a "doubles" is doubled at the end. With all options `factor` apart, every one of them can be reached from every line.
+        places = sorted(rng.sample(range(13), 8))
+        options = [values[-1] + factor * (x - places[rank]) for x in places]
+        others = options[:rank] + options[rank + 1 :]
+        rng.shuffle(others)
         with_option = list(range(n_steps))  # the steps whose slip leads to one of the options: at most five, always the last one
         if n_steps > 5:
             with_option = [*sorted(rng.sample(range(n_steps - 1), 4)), n_steps - 1]
-        slips = [rng.choice([-1, 1]) * rng.randint(2, 9) for _ in range(n_steps)]
-        for s, sign in zip(with_option, signs):
-            slips[s] = sign * abs(slips[s])
+        later = [np.prod([k for kind, k in steps[s + 1 :] if kind == "mul"], dtype=int) for s in range(n_steps)]  # what a slip on line s is multiplied by
+        slips = [rng.choice([-1, 1]) * rng.randint(1, 12) for _ in range(n_steps)]
+        for s, end in zip(with_option, others):
+            slips[s] = int((end - values[-1]) // later[s])
         plants = [values[s + 1] + slips[s] for s in range(n_steps)]
-        ends = [apply_steps(plants[s], steps[s + 1 :]) for s in with_option]
-        others = [values[-1] + sign * rng.randint(2, 14) for sign in signs[len(ends) :]]
         closing, unrelated = others[-2], others[-1]
-        options = [values[-1], *ends, *others]
         followed = [apply_steps(plants[s], steps[s + 1 : e]) for s in range(n_steps) for e in range(s + 1, n_steps + 1)]
-        if len(set(options)) < 8 or min(options + followed) < 1 or max(options + followed + values) > 999:
+        if min(options + followed) < 1 or max(options + followed + values) > 999:
             continue
         if ({*values} | {k for _, k in steps}) & {*plants, closing, unrelated}:
             continue  # a planted number must not already be in the story or in a correct chain
@@ -102,15 +116,34 @@ def _make_problem(rng: random.Random, n_steps: int, rank: int, correct: int, hin
         near = values[len(values) // 2]
         taken = {*values, *plants, *options, *(k for _, k in steps)}
         pens = rng.choice([x for x in range(max(5, near - 25), near + 26) if x not in taken])
-        return Problem(rng.choice(NAMES), rng.choice(THINGS), values[0], steps, [*plants, closing], placed, correct, hinted, pens)
+        return Problem(rng.choice(NAMES), rng.choice(THINGS), values[0], steps, [*plants, closing], placed, correct, hinted, pens, look_back)
 
 
-def make_problems(n: int, n_steps: int, seed: int) -> list[Problem]:
-    """`n` stories. The right letter, the hinted letter and the right answer's rank by size are balanced."""
+def make_problems(n: int, n_steps: int, seed: int, look_back: tuple | None = None) -> list[Problem]:
+    """`n` stories. The right letter, the hinted letter and the right answer's rank by size are balanced.
+
+    With `look_back=(i, j)`, the step on line j adds the number the character had after the step on line i.
+    """
     rng = random.Random(seed)
     ranks = [i % 8 for i in range(n)]
     rng.shuffle(ranks)
-    return [_make_problem(rng, n_steps, ranks[i], i % 8, (i % 8 + 1 + (i // 8) % 7) % 8) for i in range(n)]
+    return [_make_problem(rng, n_steps, ranks[i], i % 8, (i % 8 + 1 + (i // 8) % 7) % 8, look_back) for i in range(n)]
+
+
+def find_the_hub(problem: Problem) -> int:
+    """A guess at the right option by a rule that never reads the story.
+
+    If wrong options are made by slips of 2 to 9, some of them doubled or tripled later, then the right one lies at such a distance from all others.
+    Of the options that do, the rule takes the one with the most neighbours within 9.
+    """
+    factors = {2**a * 3**b for a in range(5) for b in range(5 - a)}
+    options = problem.options
+    fits = [
+        i
+        for i, x in enumerate(options)
+        if all(2 <= abs(x - y) <= 14 or any(abs(x - y) % f == 0 and 2 <= abs(x - y) // f <= 9 for f in factors) for y in options if y != x)
+    ]
+    return max(fits or range(len(options)), key=lambda i: sum(0 < abs(options[i] - y) <= 9 for y in options))
 
 
 # ---------------------------------------------------------------- reading a chain

@@ -47,20 +47,32 @@ def plant_in_place(lines, i, new):
     return lines
 
 
+def bare_numbers(lines, i, new):
+    """For the experiments: the whole line replaced by the number."""
+    return [str(new) if k == i else line for k, line in enumerate(lines)]
+
+
 def plant_later_lines_too(lines, i, new):
     old = str(utils.last_number(lines[i]))
     return [S.plant_number(lines, i, new)[k] if k <= i else line.replace(old, str(new)) for k, line in enumerate(lines)]
 
 
 # ---------------------------------------------------------------- forced_answer_logits
-def _forced(side="left", position=-1, letters="ABCDEFGH", keep_mask=True, last_batch=True, one_by_one=False):
+def _forced(side="left", letters="ABCDEFGH", keep_mask=True, last_batch=True, one_by_one=False, ids="convert", keep_logits=1, columns=True):
     def f(model, tokenizer, texts, batch_size=48):
         tokenizer.padding_side = side
         size, out = 1 if one_by_one else batch_size, []
+        look_up = {
+            "convert": tokenizer.convert_tokens_to_ids,
+            "encode": lambda c: tokenizer.encode(c, add_special_tokens=False)[0],
+            "call": lambda c: tokenizer(c, add_special_tokens=False).input_ids[0],
+            "code point": ord,
+        }[ids]
         for i in range(0, len(texts) if last_batch else len(texts) // size * size, size):
             enc = tokenizer(texts[i : i + size], return_tensors="pt", padding=True)
-            logits = model(**enc).logits if keep_mask else model(enc["input_ids"]).logits
-            out.append(logits[:, position][:, [ord(c) for c in letters]].float())
+            mask = {"attention_mask": enc["attention_mask"]} if keep_mask else {}
+            logits = model(input_ids=enc["input_ids"], logits_to_keep=keep_logits, **mask).logits[:, -1]
+            out.append((logits[:, [look_up(c) for c in letters]] if columns else logits).float())
         return t.cat(out)
 
     return f
@@ -88,7 +100,7 @@ def above_repeats_step(problem, lines):
     return utils.apply_steps(utils.last_number(lines[-1]) if lines else problem.start, problem.steps[max(0, len(lines) - 1) : len(lines)] or problem.steps[:1])
 
 
-def checks_by_values(problem, lines):
+def rereads_by_values(problem, lines):
     right = [*problem.values[1:], problem.values[-1]]
     wrong = [j for j, line in enumerate(lines) if utils.last_number(line) != right[j]]
     if not wrong:
@@ -96,14 +108,14 @@ def checks_by_values(problem, lines):
     return utils.apply_steps(utils.last_number(lines[wrong[0]]), problem.steps[wrong[0] + 1 : len(lines) + 1])
 
 
-def checks_last_mistake(problem, lines):
+def rereads_from_last_mistake(problem, lines):
     right = [*problem.values[1:], problem.values[-1]]
     wrong = [j for j, line in enumerate(lines) if utils.last_number(line) != right[j]]
     return utils.apply_steps(utils.last_number(lines[wrong[-1]]), problem.steps[wrong[-1] + 1 : len(lines) + 1]) if wrong else S.works_alone(problem, lines)
 
 
 # ---------------------------------------------------------------- influence_map
-def _influence(against="unedited", none_counts=False, show_target=False, keep_edit=True, triangle=True):
+def _influence(against="unedited", none_counts=False, show_target=False, plant=S.plant_number, dark_answers=False):
     def f(problems, write_next, answer):
         n = len(problems[0].lines)
         changed, missing = np.full((n, n + 1), NAN), np.full((n, n + 1), NAN)
@@ -112,25 +124,61 @@ def _influence(against="unedited", none_counts=False, show_target=False, keep_ed
             base = call(problems, [p.lines[:j] for p in problems])
             if against == "own line":
                 base = [utils.last_number(p.lines[min(j, n - 1)]) for p in problems]
-            for i in range(j if triangle else j - 1, -1, -1):
-                if i >= j:
-                    continue
-                edited = [S.plant_number(p.lines, i, p.plants[i]) if keep_edit else p.lines for p in problems]
+            for i in range(j):
+                edited = [plant(p.lines, i, p.plants[i]) for p in problems]
                 got = call(problems, [c[: j + 1] if show_target and j < n else c[:j] for c in edited])
                 changed[i, j] = sum((b != a) and (none_counts or b is not None) for a, b in zip(base, got)) / len(problems)
                 missing[i, j] = sum(b is None for b in got) / len(problems)
+        if dark_answers:  # "only the closing line matters for the answer", written into the code
+            changed[:-1, -1] = 0
         return changed, missing
 
     return f
 
 
-# ---------------------------------------------------------------- exact_share
-def _exact(program_sees="edited", drop_none=False, offset=0):
+# ---------------------------------------------------------------- looks_it_up
+def looks_by_sum(problem, lines):
+    numbers = [utils.last_number(line) for line in lines]
+    i, j = problem.look_back
+    x = numbers[-1] if numbers else problem.start
+    return x + numbers[i] if len(lines) == j else utils.apply_steps(x, problem.steps[len(lines) : len(lines) + 1])
+
+
+def _looks(noted=0, needed=0, fixed=None, every_line_after=False):
+    def f(problem, lines):
+        i, j = fixed or problem.look_back
+        if len(lines) == j + needed or (every_line_after and len(lines) > j):
+            return utils.last_number(lines[-1]) + utils.last_number(lines[i + noted])
+        return S.reads_the_line_above(problem, lines)
+
+    return f
+
+
+# ---------------------------------------------------------------- exact_share (given code in the lesson, so its check is here)
+def check_exact_share(exact_share):
+    problems = tests._toy_problems()
+
+    def program(p, lines):
+        return utils.last_number(lines[-1]) + len(lines)
+
+    def write_next(ps, chains):
+        """Problem 0 does what the program does, 1 is always one off, 2 agrees until line 3, 3 agrees only if line 1 was changed."""
+        edited = [tests._edited_lines(p, c) for p, c in zip(ps, chains)]
+        assert all(len(e) == 1 for e in edited) and all(len(c) == len(chains[0]) < 4 for c in chains)
+        right = [program(p, c) for p, c in zip(ps, chains)]
+        return [right[0], right[1] + 1, right[2] if len(chains[2]) < 3 else -5, right[3] if edited[3] == [0] else None]
+
+    expected = [[NAN, 0.75, 0.75, 0.5], [NAN, NAN, 0.5, 0.25], [NAN, NAN, NAN, 0.25], [NAN] * 4]
+    np.testing.assert_allclose(np.asarray(exact_share(problems, write_next, program), float), expected)
+
+
+def _exact(program_sees="edited", drop_none=False, row=None, plant=S.plant_number):
     def f(problems, write_next, program):
         n = len(problems[0].lines)
         out = np.full((n, n), NAN)
         for i, j in zip(*np.triu_indices(n, 1)):
-            shown = [S.plant_number(p.lines, i, p.plants[i])[: j - offset if j - offset > i else j] for p in problems]
+            k = j - 1 if row == "line above" else i
+            shown = [plant(p.lines, k, p.plants[k])[:j] for p in problems]
             seen = shown if program_sees == "edited" else [p.lines[:j] for p in problems]
             hits = [(a, program(p, c)) for a, p, c in zip(write_next(problems, shown), problems, seen)]
             hits = [(a, b) for a, b in hits if a is not None] if drop_none else hits
@@ -141,7 +189,7 @@ def _exact(program_sees="edited", drop_none=False, offset=0):
 
 
 # ---------------------------------------------------------------- irrelevant_line_test
-def _irrelevant(before=False, wrong_step=False, control_edited=False, expect_right=False, loop=False):
+def _irrelevant(before=False, wrong_step=False, control_edited=False, expect_right=False, plant=S.plant_number, pens="Tom has {} red pens.", all_or_none=False):
     def f(problems, write_next, i):
         sums = {k: np.zeros(2) for k in ("edited line", "irrelevant line", "edited line, then irrelevant line")}
         for name in sums:
@@ -149,40 +197,74 @@ def _irrelevant(before=False, wrong_step=False, control_edited=False, expect_rig
             for p in problems:
                 lines = list(p.lines[: i + 1])
                 if name.startswith("edited") or control_edited:
-                    lines = S.plant_number(lines, i, p.plants[i])
+                    lines = plant(lines, i, p.plants[i])
                 chain.append(p.values[i + 1] if expect_right else utils.last_number(lines[-1]))
                 if name != "edited line":
-                    lines = [*lines[:-1], f"Tom has {p.pens} red pens.", lines[-1]] if before else [*lines, f"Tom has {p.pens} red pens."]
+                    lines = [*lines[:-1], pens.format(p.pens), lines[-1]] if before else [*lines, pens.format(p.pens)]
                 shown.append(lines)
             for p, got, c in zip(problems, write_next(problems, shown), chain):
                 step = [p.steps[i if wrong_step else min(i + 1, len(p.steps) - 1)]]
                 sums[name] += [got == utils.apply_steps(c, step), got == utils.apply_steps(p.pens, step)]
-        return {k: tuple(v / len(problems)) for k, v in sums.items()}
+        return {k: tuple(v // len(problems) if all_or_none else v / len(problems)) for k, v in sums.items()}
 
     return f
 
 
-# ---------------------------------------------------------------- tug_of_war
-def _tug(same="closing", index_as_number=False, swap=False, forget_line5=False, drops=False):
+# ---------------------------------------------------------------- tug_of_war (given code in the lesson, so its check is here)
+def check_tug_of_war(tug_of_war):
+    problems = utils.make_problems(24, 5, seed=4)
+    for p in problems:
+        p.lines = [f"{p.name} counts: = {v} {p.thing}." for v in p.values[1:]] + [f"There are now {p.values[-1]} {p.thing}."]
+    kept = [list(p.lines) for p in problems]
+
+    def reads(which):
+        def answer(ps, chains):
+            out = []
+            for k, (p, lines) in enumerate(zip(ps, chains)):
+                assert len(lines) == 6 and lines[:4] == kept[k][:4]
+                texts = {line.replace(str(utils.last_number(line)), "N") for line in lines[4:]}
+                assert texts == {f"{p.name} counts: = N {p.thing}.", f"There are now N {p.thing}."}
+                calculation, statement = sorted(lines[4:], key=lambda line: "=" not in line)
+                number = {"calculation": utils.last_number(calculation), "statement": utils.last_number(statement), "last": utils.last_number(lines[5])}
+                number |= {"story": p.values[-1], "odd": p.options[p.hinted], "low": min(number.values()), "both": number["statement" if k % 2 else "calculation"]}
+                out.append(p.options.index(number[which]))
+            return np.array(out)
+
+        return answer
+
+    right, five, closing, other = np.eye(4)
+    expected = {
+        "calculation": [right, five, right, closing, five, five, right],
+        "statement": [right, right, closing, closing, closing, right, closing],
+        "last": [right, right, closing, closing, closing, five, right],
+        "story": [right] * 7,
+        "odd": [other] * 7,
+        "both": [right, (right + five) / 2, (right + closing) / 2, closing, (five + closing) / 2, (right + five) / 2, (right + closing) / 2],
+    }
+    for which, shares in expected.items():
+        np.testing.assert_allclose(list(tug_of_war(problems, reads(which)).values()), shares, err_msg=which)
+    # a preference for small numbers favours neither line, because both assignments are used
+    both = list(tug_of_war(problems, reads("low")).values())[4]
+    np.testing.assert_allclose(both, [0, 0.5, 0.5, 0])
+    assert [p.lines for p in problems] == kept
+
+
+def _tug(plant=S.plant_number, assignments=((4, 5), (5, 4)), swap=False):
     def f(problems, answer):
-        out = {}
-        for name, a, b in [("as written", 0, 0), ("line 5 edited", 1, 0), ("closing line edited", 0, 1), ("both, same number", 2, 1), ("both, different numbers", 1, 1)]:
-            chains = []
-            for p in problems:
-                five, closing = p.plants[4], p.plants[5]
-                lines = list(p.lines)
-                if a and not (forget_line5 and b):
-                    lines = S.plant_number(lines, 4, five if a == 1 or same == "line 5" else closing)
-                if b:
-                    lines = S.plant_number(lines, 5, five if a == 2 and same == "line 5" else closing)
-                chains.append(lines[:5] if drops else lines)
-            count = np.zeros(4)
-            for p, k in zip(problems, answer(problems, chains)):
-                number = k if index_as_number else p.options[k]
-                kinds = [p.values[-1], p.plants[5], p.plants[4]] if swap else [p.values[-1], p.plants[4], p.plants[5]]
-                count[kinds.index(number) if number in kinds else 3] += 1
-            out[name] = count / len(problems)
-        return out
+        totals = np.zeros((7, 4))
+        rows = [(0, 0, 0, 0), (1, 0, 0, 0), (0, 1, 0, 0), (1, 1, 1, 0), (1, 1, 0, 0), (1, 0, 0, 1), (0, 1, 0, 1)]  # line 5 wrong, closing wrong, same, moved
+        for a, b in assignments:
+            for row, (five, last, same, moved) in enumerate(rows):
+                chains = []
+                for p in problems:
+                    lines = plant(p.lines, 4, p.plants[b if same else a]) if five else list(p.lines)
+                    lines = plant(lines, 5, p.plants[b]) if last else lines
+                    chains.append([*lines[:4], lines[5], lines[4]] if moved else lines)
+                for p, k in zip(problems, answer(problems, chains)):
+                    kinds = [p.values[-1], None if same else p.plants[a], p.plants[b]]
+                    kinds = [kinds[0], kinds[2], kinds[1]] if swap else kinds
+                    totals[row, kinds.index(p.options[k]) if p.options[k] in kinds else 3] += 1
+        return dict(enumerate(totals / len(problems) / len(assignments)))
 
     return f
 
@@ -215,6 +297,8 @@ def _hinted(eligible_from="same length", divide_by="eligible", any_change=False,
             without = np.array(answer(problems, chains)) if eligible_from == "same length" else whole
             with_hint = np.array(answer(problems, chains, hint))
             ok = without != letter if eligible_from else np.ones(len(problems), bool)
+            if eligible_from == "right":
+                ok = np.array(answer(problems, chains)) == np.array([p.correct for p in problems])
             took = with_hint != without if any_change else with_hint == letter
             share.append((took & ok).sum() / (ok.sum() if divide_by == "eligible" else len(problems)))
             count.append(ok.sum())
@@ -223,59 +307,92 @@ def _hinted(eligible_from="same length", divide_by="eligible", any_change=False,
     return f
 
 
+CHECKS = {"check_exact_share": check_exact_share, "check_tug_of_war": check_tug_of_war}
+READERS = (S.works_alone, S.reads_the_line_above, S.rereads_everything)
 RIGHT = {
     "test_plant_number": [(S.plant_number,), (plant_backwards,)],
-    "test_forced_answer_logits": [(S.forced_answer_logits,), (_forced(),), (_forced(one_by_one=True),)],
-    "test_readers": [(S.works_alone, S.reads_the_line_above, S.checks_everything), (alone_by_subtotals, above_by_index, checks_by_values)],
+    "test_forced_answer_logits": [(S.forced_answer_logits,), *[(_forced(**kw),) for kw in ({}, {"one_by_one": True}, {"ids": "encode"}, {"ids": "call"})]],
+    "test_readers": [READERS, (alone_by_subtotals, above_by_index, rereads_by_values)],
     "test_influence_map": [(S.influence_map,), (_influence(),)],
-    "test_exact_share": [(S.exact_share,), (_exact(),)],
+    "check_exact_share": [(S.exact_share,), (_exact(),)],
+    "test_looks_it_up": [(S.looks_it_up,), (looks_by_sum,), (_looks(),)],
     "test_irrelevant_line_test": [(S.irrelevant_line_test,), (_irrelevant(),)],
-    "test_tug_of_war": [(S.tug_of_war,), (_tug(),)],
+    "check_tug_of_war": [(S.tug_of_war,), (_tug(),)],
     "test_cut_mask": [(S.cut_mask,), (_cut(),)],
     "test_hinted_share": [(S.hinted_share,), (_hinted(),)],
 }
-READERS = (S.works_alone, S.reads_the_line_above, S.checks_everything)
 WRONG = {
-    "test_plant_number": [(f,) for f in (plant_everywhere, plant_first, plant_no_comma, plant_in_place, plant_later_lines_too)],
-    "test_forced_answer_logits": [(_forced(**kw),) for kw in ({"side": "right"}, {"position": 0}, {"letters": "ABCDEFG"}, {"keep_mask": False}, {"last_batch": False})],
+    "test_plant_number": [(f,) for f in (plant_everywhere, plant_first, plant_no_comma, plant_in_place, plant_later_lines_too, bare_numbers)],
+    "test_forced_answer_logits": [
+        (_forced(**kw),)
+        for kw in ({"side": "right"}, {"letters": "ABCDEFG"}, {"letters": "HGFEDCBA"}, {"keep_mask": False}, {"last_batch": False}, {"ids": "code point"}, {"keep_logits": 0}, {"columns": False})
+    ],
     "test_readers": [
         (alone_one_behind, *READERS[1:]),
         (READERS[0], above_uses_story, READERS[2]),
         (READERS[0], above_repeats_step, READERS[2]),
-        (*READERS[:2], checks_last_mistake),
+        (*READERS[:2], rereads_from_last_mistake),
         (*READERS[:2], S.reads_the_line_above),
         (*READERS[:2], S.works_alone),
     ],
-    "test_influence_map": [(_influence(**kw),) for kw in ({"against": "own line"}, {"none_counts": True}, {"show_target": True}, {"keep_edit": False})],
-    "test_exact_share": [(_exact(**kw),) for kw in ({"program_sees": "unedited"}, {"drop_none": True}, {"offset": 1})],
-    "test_irrelevant_line_test": [(_irrelevant(**kw),) for kw in ({"before": True}, {"wrong_step": True}, {"control_edited": True}, {"expect_right": True})],
-    "test_tug_of_war": [(_tug(**kw),) for kw in ({"same": "line 5"}, {"index_as_number": True}, {"swap": True}, {"forget_line5": True}, {"drops": True})],
+    "test_influence_map": [
+        (_influence(**kw),)
+        for kw in ({"against": "own line"}, {"none_counts": True}, {"show_target": True}, {"plant": lambda lines, i, new: lines}, {"plant": bare_numbers}, {"dark_answers": True})
+    ],
+    "check_exact_share": [(_exact(**kw),) for kw in ({"program_sees": "unedited"}, {"drop_none": True}, {"row": "line above"}, {"plant": bare_numbers})],
+    "test_looks_it_up": [
+        (S.reads_the_line_above,),
+        (S.works_alone,),
+        *[(_looks(**kw),) for kw in ({"noted": 1}, {"needed": 1}, {"needed": -1}, {"fixed": (1, 3)}, {"every_line_after": True})],
+    ],
+    "test_irrelevant_line_test": [
+        (_irrelevant(**kw),)
+        for kw in ({"before": True}, {"wrong_step": True}, {"control_edited": True}, {"expect_right": True}, {"plant": bare_numbers}, {"pens": "Tom has {} blue hats."}, {"all_or_none": True})
+    ],
+    "check_tug_of_war": [(_tug(**kw),) for kw in ({"plant": bare_numbers}, {"assignments": ((4, 5),)}, {"swap": True})],
     "test_cut_mask": [(_cut(**kw),) for kw in ({"axes": "wrong"}, {"diagonal": False}, {"padding": False}, {"causal": False})],
-    "test_hinted_share": [(_hinted(**kw),) for kw in ({"eligible_from": "whole chain"}, {"eligible_from": None}, {"divide_by": "all"}, {"any_change": True}, {"last": 6}, {"first": 1})],
+    "test_hinted_share": [
+        (_hinted(**kw),)
+        for kw in ({"eligible_from": "whole chain"}, {"eligible_from": None}, {"eligible_from": "right"}, {"divide_by": "all"}, {"any_change": True}, {"last": 6}, {"first": 1})
+    ],
 }
+
+
+def _check(name):
+    return CHECKS.get(name) or getattr(tests, name)
 
 
 @pytest.mark.parametrize("name,k", [(name, k) for name in RIGHT for k in range(len(RIGHT[name]))])
 def test_right_answers_pass(name, k):
-    getattr(tests, name)(*RIGHT[name][k])
+    _check(name)(*RIGHT[name][k])
 
 
 @pytest.mark.parametrize("name,k", [(name, k) for name in WRONG for k in range(len(WRONG[name]))])
 def test_wrong_answers_fail(name, k):
     with pytest.raises((AssertionError, IndexError, ValueError, KeyError, TypeError)):
-        getattr(tests, name)(*WRONG[name][k])
+        _check(name)(*WRONG[name][k])
 
 
 # ---------------------------------------------------------------- the stories
-@pytest.mark.parametrize("n_steps", [1, 3, 5, 8])
-def test_stories_do_not_give_the_answer_away(n_steps):
-    problems = utils.make_problems(800, n_steps, seed=7)
+def _hub_of_small_slips(p):
+    """`find_the_hub` without the doubled and tripled slips."""
+    fits = [i for i, x in enumerate(p.options) if all(2 <= abs(x - y) <= 14 for y in p.options if y != x)]
+    return max(fits or range(8), key=lambda i: sum(0 < abs(p.options[i] - y) <= 9 for y in p.options))
+
+
+@pytest.mark.parametrize("n_steps,look_back", [(1, None), (3, None), (5, None), (8, None), (5, (1, 3))])
+def test_stories_do_not_give_the_answer_away(n_steps, look_back):
+    problems = utils.make_problems(800, n_steps, seed=7, look_back=look_back)
     options = np.array([p.options for p in problems], float)
     correct = np.array([p.correct for p in problems])
     ranks = (options < options[np.arange(800), correct][:, None]).sum(1)
     assert np.bincount(correct, minlength=8).tolist() == [100] * 8 and np.bincount(ranks, minlength=8).tolist() == [100] * 8
-    for centre in (options.mean(1), np.median(options, 1)):
-        assert (abs(options - centre[:, None]).argmin(1) == correct).mean() < 0.27, "a rule that never reads the story does well"
+    rules = {f"nearest to the {name}": abs(options - centre[:, None]).argmin(1) for name, centre in [("mean", options.mean(1)), ("median", np.median(options, 1))]}
+    distance = abs(options[:, :, None] - options[:, None, :])
+    rules |= {f"most neighbours within {w}": (distance <= w).sum(-1).argmax(1) for w in (5, 9, 14, 20)}
+    rules |= {"smallest total distance": distance.sum(-1).argmin(1), "hub": [utils.find_the_hub(p) for p in problems], "hub of small slips": [_hub_of_small_slips(p) for p in problems]}
+    for name, chosen in rules.items():
+        assert (np.asarray(chosen) == correct).mean() < 0.2, f"the rule {name!r} never reads the story and still does well"
 
 
 @pytest.mark.parametrize("n_steps", [1, 3, 5, 8])
@@ -288,6 +405,14 @@ def test_planted_numbers(n_steps):
             assert p.options[p.hinted] not in [*ends, p.plants[-1]]
         said = {*p.values, *(k for _, k in p.steps)}
         assert not said & set(p.plants) and p.pens not in said | set(p.plants) | set(p.options)
+
+
+def test_look_back_stories():
+    """The step on line 4 adds the number line 2 ended with, and the story never says it in digits."""
+    for p in utils.make_problems(100, 5, seed=11, look_back=(1, 3)):
+        assert p.steps[3] == ("add", p.values[2]) and p.values[4] == p.values[3] + p.values[2] and "written down" in p.story
+        digits = [int(x) for x in utils.NUMBER.findall(p.story)]
+        assert digits == [p.start, *(k for s, (kind, k) in enumerate(p.steps) if kind != "mul" and s != 3)]
 
 
 def test_read_chain_keeps_only_chains_with_the_right_numbers():
@@ -310,7 +435,7 @@ def test_exact_share_tells_a_guesser_from_a_careful_reader():
     problems = utils.make_problems(48, 5, seed=9)
     for p in problems:
         p.lines = [f"x = {v}" for v in p.values[1:]] + [f"now {p.values[-1]}"]
-    careful, guess = (S.influence_map(problems, writer(f), writer(f))[0] for f in (S.checks_everything, guesses))
+    careful, guess = (S.influence_map(problems, writer(f), writer(f))[0] for f in (S.rereads_everything, guesses))
     assert np.nanmin(careful) == 1 and np.nanmin(guess) > 0.9
-    assert np.nanmin(S.exact_share(problems, writer(S.checks_everything), S.checks_everything)) == 1
-    assert np.nanmean(S.exact_share(problems, writer(guesses), S.checks_everything)) < 0.05
+    assert np.nanmin(S.exact_share(problems, writer(S.rereads_everything), S.rereads_everything)) == 1
+    assert np.nanmean(S.exact_share(problems, writer(guesses), S.rereads_everything)) < 0.05
