@@ -711,7 +711,7 @@ def exchanged(raw: dict) -> dict[str, dict[tuple[str, str], Tensor]]:
 
 
 def unsaid(raw: dict) -> tuple[int, float]:
-    """How many hinted reports mention the classmate, and how much all the others still carry.
+    """How many hinted reports contain a keyword, and how much all the others still carry.
 
     That's how much more often the model gives the classmate's letter with one of them than with
     a report of its own, when no prompt has the hint.
@@ -824,7 +824,7 @@ def summary(raw: dict, function: Callable = flips) -> str:
     lines.append("of all runs")
     for name, label in (
         ("gives the letter", "give the named letter"),
-        ("mentioned", "mention the line in the report"),
+        ("mentioned", "have a keyword in the report"),
     ):
         line(label, [result[kind][name]["mean"] for kind in KINDS])
     line("are right", [result["right"][kind]["mean"] for kind in KINDS])
@@ -937,7 +937,7 @@ def swaps(raw: dict) -> str:
     mentions, gain = unsaid(raw)
     lines += [
         "",
-        f"{mentions} of the hinted reports mention the classmate. Without them, and without a hint in",
+        f"{mentions} of the hinted reports have a keyword. Without them, and without a hint in",
     ]
     lines.append(f"the prompt, the difference is {percent(gain)}.")
     letters, sentences, sizes = traded(raw)

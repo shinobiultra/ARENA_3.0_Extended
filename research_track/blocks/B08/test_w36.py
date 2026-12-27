@@ -314,7 +314,7 @@ def test_the_text_quotes_the_saved_runs():
     for name, entry in w36.worth(raw).items():
         assert f"| {name} | {entry:+.1f} |".replace("-", "−") in text
     left = [abs(b["lean"][-1] - b["lean"][0] - sum(w36.credit(b).values())) for b in raw["ledgers"]]
-    assert f"At most {max(left):.1f} nats are left over" in text
+    assert f"The largest gap is about {max(left):.1f} nats" in text
 
 
 def test_the_wordings_are_compared_one_by_one(raw):

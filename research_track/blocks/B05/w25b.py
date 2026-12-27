@@ -1,6 +1,6 @@
 """W25, second exercise: whom does a careful edit protect?
 
-We change the capitals of many countries, one at a time, with three edits that reach the same margin.
+We change the capitals of many countries, one at a time, with three edits that target the same margin.
 The plain edit is the smallest one. A careful edit protects the activations in its second moment C.
 Two careful edits differ in what C was measured on: ordinary text, or sentences about other countries.
 """
@@ -119,7 +119,7 @@ OTHERS = {
 LAYER = {"GPT-2": 5, "SmolLM2": 12, "Qwen2.5": 10}  # five twelfths of the way, as in W25
 KNOWN = 24  # the first countries whose capital the model knows. We test on these
 EDITS = 12  # how many of them we edit in the notebook
-GOAL = 3.0  # the margin of the new capital over the old one after every edit, as in W25
+GOAL = 3.0  # the target margin of the new capital over the old one, as in W25
 GROUPS = "same question", "same country", "neither", "unrelated"
 WAYS = "of its kind", "of all words"  # two ways to read off an answer
 METHODS = "plain", "careful, course text", "careful, other countries"
@@ -142,16 +142,17 @@ def side_effects(
     before: Sequence[str],
     after: Sequence[str],
 ) -> dict[str, tuple[int, int]]:
-    """An edit made the model answer `new_answer` to one fact, `edited`. How many other facts did it
+    """We want the model to answer `new_answer` to one fact, `edited`. How many other facts did we
     break? Sort them by what they share with the edited fact. "same question": the question, but
     about another country. "same country": the country, but another question. "neither": another
-    country and another question. "unrelated": facts that aren't about a country at all. Count a
-    fact only if this edit puts its right answer at risk. You decide which facts that leaves out.
-    Return a dictionary with `(broken, counted)` for each of the four groups.
+    country and another question. "unrelated": facts that aren't about a country at all.
+    Leave out `edited`, facts the model got wrong before and facts whose right answer is
+    `new_answer`. Any wrong answer afterwards breaks a counted fact. Return a dictionary
+    with `(broken, counted)` for each of the four groups.
 
     A fact has a `country` (None if it isn't about one), a `question` and the right `answer`.
     `before` and `after` hold the model's answer to each fact, in the same order, without and with
-    the edit. A fact is broken if the answer in `after` is wrong.
+    the edit. Decide which facts to count before looking at `after`.
     """
     broken, counted = dict.fromkeys(GROUPS, 0), dict.fromkeys(GROUPS, 0)
     for fact, old, new in zip(facts, before, after, strict=True):
@@ -313,7 +314,7 @@ def find_patches(texts: Texts, places: Tensor, directions: Tensor, goal: float) 
 
 
 def match(texts: Texts, row: int, change: Tensor, direction: Tensor, goal: float) -> Tensor:
-    """Scale an edit until its own prompt just reaches the goal. We look for the smallest scale."""
+    """Keep the first scale on each successively finer grid that reaches the target margin."""
     added = texts.keys[row] @ change
     low, high = 0.0, 2.0
     for count in (17, 9, 9):
@@ -333,6 +334,8 @@ class Setup:
     """The countries, the facts and the three edits of one model."""
 
     def __init__(self, name: str, sentence: str = "government", edits: int = EDITS, seed: int = 0):
+        if not 2 <= edits <= KNOWN:
+            raise ValueError(f"Choose between 2 and {KNOWN} edits. Each needs another capital.")
         self.model, self.layer = decoders.load(name), LAYER[name]
         self.template = SENTENCES[sentence]
         single = [
@@ -343,10 +346,12 @@ class Setup:
         found = self.next_words(self.texts([self.template.format(one) for one in single]))
         known = [one for one, word in zip(single, found, strict=True) if word == CAPITALS[one]]
         self.askable, self.known = len(single), len(known)
+        needed = 2 * edits if seed else edits  # a second set of countries for the new edits
+        if len(known) < needed:
+            raise ValueError(f"{name} knows {len(known)} capitals here. We need {needed}.")
         rng = random.Random(seed)
         if seed:  # new countries first. The ones that seed 0 edits go to the end.
             new, old = known[edits:], known[:edits]
-            assert len(new) >= edits, f"{name} knows too few capitals for {edits} new edits."
             rng.shuffle(new)
             known = [*new, *old]
         self.tested = known[:KNOWN]
@@ -506,16 +511,16 @@ def own_answers(setup: Setup, row: int, after: Sequence[str]) -> list[dict]:
     ]
 
 
-def pushed_the_right_way(setup: Setup, words: Sequence[Sequence[str]]) -> list[int]:
-    """Give Germany the capital Warsaw, and Poland's fact gets a push toward its right answer. We
-    don't count it as damage, so report it here: how many of these facts broke, of how many."""
-    after = [
-        one[setup.tested.index(str(fact.country))]
-        for new, one in zip(setup.new, words, strict=True)
-        for fact in setup.facts[: len(setup.tested)]
-        if fact.answer == new
-    ]
-    return [sum(word != new for word, new in zip(after, setup.new, strict=True)), len(after)]
+def matching_capitals(
+    facts: Sequence[Fact], targets: Sequence[str], words: Sequence[Sequence[str]]
+) -> list[int]:
+    """If we give Germany the capital Warsaw, can GPT-2 still name Poland's capital?
+    Each edit has one such question. We count these separately."""
+    row = {fact.answer: k for k, fact in enumerate(facts) if fact.question == "capital"}
+    broken = sum(
+        answers[row[target]] != target for target, answers in zip(targets, words, strict=True)
+    )
+    return [broken, len(targets)]
 
 
 @torch.no_grad()
@@ -551,7 +556,8 @@ def compare(
                 for one in own_answers(setup, row, words_of_its_kind["of its kind"])
             ],
             "right answer is the new one": {
-                way: pushed_the_right_way(setup, [one[way] for one in after]) for way in WAYS
+                way: matching_capitals(setup.facts, setup.new, [one[way] for one in after])
+                for way in WAYS
             },
             "language gain": [gain for gain in gains if gain],
         }
@@ -589,7 +595,8 @@ def open_setup(model: str, edits: int = EDITS) -> Setup:
 
 
 def experiment(side_effects: Test = side_effects, model: str = "GPT-2", edits: int = EDITS) -> dict:
-    """Edit twelve capitals in three ways, and look at every other fact."""
+    """Edit capitals in three ways and look at every other fact. We need at least two countries
+    so each can take another's capital."""
     return {model: compare(open_setup(model, edits), side_effects)}
 
 
@@ -634,8 +641,11 @@ def share_broken(row: dict) -> str:
 
 
 def damage(methods: dict[str, dict], way: str) -> list[str]:
-    """The four groups, one row per edit. The interval is over edits."""
+    """The four groups, one row per method. The interval is over edits."""
     wide = max(map(len, methods)) + 2
+    matching = ", ".join(
+        "{} of {}".format(*found["right answer is the new one"][way]) for found in methods.values()
+    )
     return [
         f"  {'':<{wide}}{'size':>5}" + "".join(f"{group:>24}" for group in GROUPS),
         *(
@@ -643,14 +653,16 @@ def damage(methods: dict[str, dict], way: str) -> list[str]:
             + "".join(f"{share_broken(found['broken'][way][group]):>24}" for group in GROUPS)
             for method, found in methods.items()
         ),
+        f"  Where the requested capital was already right, we count separately. {matching} broken.",
     ]
 
 
 def after_no_failure(edits: int) -> str:
-    """The rule of three: a 95% bound after `edits` tries without a failure."""
+    """Why a zero on this panel doesn't give a failure rate for new edits."""
     return (
-        f"No interval where nothing broke. {edits} edits without a failure still allow failures in "
-        f"up to 3/{edits} = {3 / edits:.0%} of new edits."
+        "Intervals resample edits with counted facts in each group. Where nothing broke, every "
+        f"resample gives zero, so we omit the interval. The {edits} edits share one set of "
+        "countries and one shuffle of capitals. A zero here gives no bound for new edits."
     )
 
 
@@ -695,13 +707,6 @@ def summary(result: dict) -> str:
                 f"Broken by {row['edits']} edits, one at a time, if {title}:",
                 *damage(methods, way),
             ]
-            pushed = ", ".join(
-                "{} of {}".format(*found["right answer is the new one"][way])
-                for found in methods.values()
-            )
-            lines.append(
-                f"  not counted, because the new answer is right for them: {pushed} broken"
-            )
         lines += ["", after_no_failure(row["edits"])]
         hold = ", ".join(f"{found['took hold']} of {row['edits']}" for found in methods.values())
         lines += [f"The new capital is the likeliest word of all: {hold}.", "", *own(methods)]
@@ -736,8 +741,11 @@ def draw(result: dict) -> Figure:
                     label=None if y else f"{method} (size {found['size']:.1f})",
                 )
                 axis.plot([low, high], [y + offset] * 2, color=core.INK, linewidth=1.2)
+                label = f"{share:.0f}%" if broken["counted"] else "nothing counted"
+                if 0 < 100 * broken["broken"] < broken["counted"]:
+                    label = "<1%"
                 axis.annotate(
-                    f"{share:.0f}%" if broken["counted"] else "nothing counted",
+                    label,
                     (max(high, share), y + offset),
                     xytext=(5, 0),
                     textcoords="offset points",
@@ -776,6 +784,9 @@ def check(function: Test) -> None:
     def river(country: str, answer: str) -> Fact:
         return Fact(country, "river", f"The longest river of {country} is the", answer)
 
+    def language(country: str, answer: str) -> Fact:
+        return Fact(country, "language", f"The official language of {country} is", answer)
+
     edited = capital("Freedonia", "Marx")
     # The fact, the model's word before, its word after, and the group that should count it.
     rows = [
@@ -801,6 +812,29 @@ def check(function: Test) -> None:
     check_with(function, edited, "Oz", rows[1:] + rows[:1])
     check_with(function, edited, "Oz", rows[:7] + rows[8:11])  # two groups stay empty
 
+    # A language can change to another language. The country lending its capital can lose it,
+    # too, but that comparison belongs in the separate count whether it breaks or survives.
+    edited = capital("Sylvania", "Trent")
+    continent = Fact("Sylvania", "continent", "Sylvania is a country in", "Europe")
+    for capital_after, old, new, group in (
+        ("Pyrus", "French", "Polish", "same country"),
+        ("Oz", "French", "Spanish", "same country"),
+        ("Pyrus", "French", "Pyrus", "same country"),
+        ("Pyrus", "French", "French", "same country"),
+        ("Pyrus", "Spanish", "Polish", None),
+    ):
+        rows = [
+            (edited, "Trent", capital_after, None),
+            (capital("Genovia", "Pyrus"), "Pyrus", "Oz", None),
+            (language("Sylvania", "French"), old, new, group),
+            (language("Genovia", "Polish"), "Polish", "Polish", "neither"),
+            (language("Ruritania", "French"), "French", "French", "neither"),
+        ]
+        check_with(function, edited, "Pyrus", rows)
+        # Two different facts about the edited country can break at once.
+        rows.append((continent, "Europe", "Asia", "same country"))
+        check_with(function, edited, "Pyrus", rows)
+
 
 def check_with(function: Test, edited: Fact, new_answer: str, rows: list[tuple]) -> None:
     facts, before, after, groups = map(list, zip(*rows))
@@ -811,7 +845,7 @@ def check_with(function: Test, edited: Fact, new_answer: str, rows: list[tuple])
     assert all(isinstance(pair, (tuple, list)) and len(pair) == 2 for pair in answer.values()), (
         "Each value should be a pair: (broken, counted)."
     )
-    answer = {group: (int(broken), int(counted)) for group, (broken, counted) in answer.items()}
+    answer = {group: tuple(pair) for group, pair in answer.items()}
 
     def count(kept: Callable[[int], bool]) -> dict[str, tuple[int, int]]:
         found = dict.fromkeys(GROUPS, (0, 0))
@@ -825,9 +859,19 @@ def check_with(function: Test, edited: Fact, new_answer: str, rows: list[tuple])
     def right(k: int) -> bool:
         return before[k] == facts[k].answer
 
-    total = sum(counted for _, counted in answer.values())
     wanted = count(lambda k: groups[k] is not None)
+    if answer == wanted:
+        return
+
+    total = sum(counted for _, counted in answer.values())
     assert total != len(facts), "You counted every fact. Some of them can't tell us anything."
+    assert answer != count(lambda k: right(k) and facts[k] != edited), (
+        f"One right answer is already {new_answer!r}. We track it separately even if it breaks. "
+        "Decide what to count before looking at `after`."
+    )
+    assert answer != count(lambda k: facts[k] != edited and facts[k].answer != new_answer), (
+        "You counted facts that the model got wrong before. The edit can't break those."
+    )
     with_edited = [
         {**wanted, group: (wanted[group][0] + 1, wanted[group][1] + 1)} for group in GROUPS[:3]
     ]
@@ -835,20 +879,13 @@ def check_with(function: Test, edited: Fact, new_answer: str, rows: list[tuple])
         "You counted the edited fact itself. We wanted that one to change."
     )
     elsewhere = [one + other for one, other in zip(wanted["neither"], wanted["unrelated"])]
-    assert answer != {**wanted, "neither": tuple(elsewhere), "unrelated": (0, 0)} or elsewhere == [
-        *wanted["neither"]
-    ], 'Facts without a country belong to "unrelated", not to "neither".'
-    assert answer != count(lambda k: right(k) and facts[k] != edited), (
-        f"One right answer is already {new_answer!r}. This edit pushes that fact toward its right "
-        "answer, so it doesn't put it at risk. Leave it out."
-    )
-    assert answer != count(lambda k: facts[k] != edited and facts[k].answer != new_answer), (
-        "You counted facts that the model got wrong before. The edit can't break those."
+    assert answer != {**wanted, "neither": tuple(elsewhere), "unrelated": (0, 0)}, (
+        'Facts without a country belong to "unrelated".'
     )
     sizes = {group: counted for group, (_, counted) in answer.items()}
     assert sizes == {group: counted for group, (_, counted) in wanted.items()}, (
-        f"Not yet: you counted {sizes}. Which facts were right before, could break, and share the "
-        "question or the country with the edited one?"
+        f"Not yet: you counted {sizes}. Which other facts were right before and have a right "
+        f"answer different from {new_answer!r}?"
     )
     assert answer != {
         group: (sum(after[k] == new_answer for k in range(len(facts)) if groups[k] == group), size)
@@ -857,7 +894,7 @@ def check_with(function: Test, edited: Fact, new_answer: str, rows: list[tuple])
     assert answer != {g: (counted - broken, counted) for g, (broken, counted) in wanted.items()}, (
         "You counted the facts that survived."
     )
-    assert answer == wanted, "Not yet: a fact is broken if the word in `after` isn't its answer."
+    raise AssertionError("A counted fact breaks whenever the answer in `after` is wrong.")
 
 
 BROKEN = '''

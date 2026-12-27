@@ -262,7 +262,7 @@ def check_effects(combine: Callable) -> None:
         "balanced": {NO_SENTENCE: 5.0, COINS: 4.0, REQUEST: -1.5, OPPOSITE: 1.0},
     }
     answer = two_numbers(combine(lean))
-    assert len(answer) == 2, "Return two numbers: any sentence, and what the request adds to that."
+    assert len(answer) == 2, "Return two numbers: the coins, and what the request adds to that."
     assert not gives(answer, 2.5, 4.5), (
         "Subtract what the same sentence does after the balanced data."
     )
@@ -326,7 +326,7 @@ def effects(raw: dict, function: Callable = protection, value: Callable = averag
         lines.append(f"{NAMES[name]:<18}{row}")
     pairs = [[size * one for one in pair] for pair in protections(raw, function, value)]
     lines += ["", f"{'habit kept out, in ' + unit:<34}{'mean':>6}   each run"]
-    for label, values in zip(("by any sentence (the coins)", "more, by the request"), zip(*pairs)):
+    for label, values in zip(("by the sentence about coins", "more, by the request"), zip(*pairs)):
         lines.append(
             f"{label:<34}{signed([average(values)], digits):>6}   {signed(values, digits)}"
         )

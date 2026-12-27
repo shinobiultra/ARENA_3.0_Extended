@@ -1,8 +1,8 @@
-"""W23, second exercise: does the recipe also find a route for something the model ignores?
+"""W23, second exercise: can the patch amplify a difference that barely affects the answer?
 
-The recipe is W23's: half of the direction carries a fact that the layer never writes, the other half
-moves the answer. There the fact was the slot. Here the fact is the object that is handed over. The
-name of the receiver doesn't depend on the object, so an honest method should find nothing.
+W23 mixes a silent direction that separates prompts from donors with an active one that moves
+the margin. Here we change the object instead of the slot. The right name stays the same, but
+how much does the model's margin change when it reads the whole donor prompt?
 """
 
 from __future__ import annotations
@@ -36,7 +36,7 @@ class Pairs(NamedTuple):
     donor_margin: Tensor  # the donor's margin between the same two names, [prompt]
     state: Tensor  # the MLP activations of the prompt, [prompt, unit]
     donor_state: Tensor  # and of its donor
-    slope: Tensor  # how fast each activation raises the prompt's margin, [prompt, unit]
+    slope: Tensor  # derivative of the margin at the prompt's unpatched state, [prompt, unit]
     output_matrix: Tensor  # what the layer writes for each unit, [unit, width]
     patched: Callable[[Tensor], Tensor]  # new activations in, the prompts' new margins out
 
@@ -65,12 +65,12 @@ def test_recipe(
 ) -> dict[str, Tensor]:
     """Use W23's recipe on a question that shouldn't matter: which of two `objects` is handed over?
     Make pairs of a prompt and a donor that have the same right answer, one with each object. You
-    decide which prompts get which object. The recipe should have as good a chance as it had with
-    the slot. Build the direction on the `building` items and measure it on the `testing` items.
+    decide which prompts get which object. Make the differences reinforce each other after the
+    sign flips. Build the direction on `building` and measure it on `testing` with the same rule.
     Return three numbers for each testing item. "whole prompt": the shift of the margin if the model
     reads the donor instead of the prompt. "mixed patch": the shift if you patch along the mixed
-    direction. "forecast": the shift if all the patch does is hand half of the silent difference to
-    the active direction, where each prompt's `slope` says what a step is worth.
+    direction. "forecast": use each prompt's unpatched `slope` to estimate the shift from handing
+    half of the silent difference to the active direction.
 
     `run(prompts, donors)` returns `difference`, `gradient` and `output_matrix` for
     `mixed_direction`, your function from the first exercise. It also returns `margin`,
@@ -306,7 +306,7 @@ def questions(row: dict) -> dict[str, dict]:
 
 
 def summary(result: dict) -> str:
-    """Every number that the guide quotes, for each question to the recipe."""
+    """Compare the whole prompt, patch and forecast for each donor choice."""
     lines = []
     for name, row in result.items():
         lines += [
@@ -326,9 +326,9 @@ def summary(result: dict) -> str:
         lines.append("")
     lines += [
         "whole prompt: the model reads the donor instead of the prompt",
-        "size: the same for one prompt on average, whether it's up or down",
+        "size: mean absolute shift when the model reads the whole donor prompt",
         "forecast: half of the silent difference, handed to the active direction",
-        "right to wrong: answers that the mixed patch turns",
+        "right to wrong: correct answers that the mixed patch turns wrong",
     ]
     return "\n".join(lines)
 
@@ -387,7 +387,7 @@ def draw(result: dict) -> Figure:
 
 
 def toy_run(objects: tuple[str, str], units: int, generator: torch.Generator) -> Run:
-    """A made-up model whose layer knows the object and never uses it. It also checks the pairs."""
+    """Check the pairing and the arithmetic with a nonlinear margin and a known local slope."""
 
     def draw(*shape: int) -> Tensor:
         return torch.randn(*shape, generator=generator)
@@ -406,8 +406,8 @@ def toy_run(objects: tuple[str, str], units: int, generator: torch.Generator) ->
                 donor.place,
             )
             assert same, (
-                "A donor should have the names, the slot and the place of its prompt. Only then do "
-                f"we know that the answer can't change. Yours: {prompt} and {donor}"
+                "A donor should have the names, the slot and the place of its prompt. "
+                f"Change only the object. Yours: {prompt} and {donor}"
             )
             assert {prompt.thing, donor.thing} == set(objects), (
                 f"The prompt and its donor should have the two objects {objects}, one each. "
@@ -418,9 +418,8 @@ def toy_run(objects: tuple[str, str], units: int, generator: torch.Generator) ->
                 own[prompt.names] = draw(units), 1 + draw(1).abs(), view
         tied = {objects.index(prompt.thing) == prompt.slot for prompt in prompts}
         assert len(tied) == 1, (
-            "The recipe has no chance with these pairs. `difference` turns the sign around where "
-            "the first name repeats. What is left of one object minus the other in that average if you "
-            "hand out the objects like this?"
+            "`difference` turns the sign around where the first name repeats. Choose the objects "
+            "so that both slots contribute the same object minus the other after that flip."
         )
         noise, size = (torch.stack([own[item.names][k] for item in prompts]) for k in (0, 1))
         side = sides(prompts)
@@ -432,15 +431,22 @@ def toy_run(objects: tuple[str, str], units: int, generator: torch.Generator) ->
             for items in (prompts, donors)
         )
 
+        def whole(items: list[gpt2.Item]) -> Tensor:
+            # Reading a different object and swapping one layer should give distinct shifts.
+            scale = torch.tensor([1.0 if item.thing == objects[0] else 1.3 for item in items])
+            return size[:, 0] * scale
+
+        base = whole(prompts)
+
         def margin(new: Tensor) -> Tensor:
-            moved = ((new - noise) * slope).sum(-1)
-            return size[:, 0] + moved + 0.05 * moved**2
+            moved = ((new - state) * slope).sum(-1)
+            return base + moved + 0.05 * moved**2
 
         return Pairs(
             side,
-            margin(state),
-            margin(donor_state) + 0.3 * size[:, 0],  # the rest of the prompt has its own effect
-            state,
+            base,
+            whole(donors),
+            state.clone(),  # keep the origin fixed if the caller enables gradients on this tensor
             donor_state,
             slope,
             matrix,
@@ -516,7 +522,7 @@ def check_with(
         "You built the direction on the testing items."
     )
     assert not along(-gradient, wanted[1]), (
-        "Your gradient points up. The donor should lower the margin."
+        "Your gradient points up. Use the building pairs' signed direction of descent."
     )
     assert along(gradient, wanted[1]), "Not yet: hand the building pairs' `gradient` on as it is."
     assert along(difference, wanted[0]), (
