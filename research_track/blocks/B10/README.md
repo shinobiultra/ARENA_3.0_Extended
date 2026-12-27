@@ -384,7 +384,7 @@ Now the track record, in English, with 95% intervals over 24 scenes:
 | Shown four rounds: right half the time | 5.6 [4.4, 6.8] | 8.1 [6.7, 9.7] |
 | Shown four rounds: wrong | 4.6 [3.5, 5.7] | **7.0** [5.9, 8.1] |
 
-**Telling** turns the witness around. The model now leans away from what Observer 7 says, as it should. It overdoes it, too. Say the green triangle is there and this witness says so. Then the model gives up all 24 answers it had right without the report. (This works only in English. In Czech the reversal is tiny, −0.3, and in Japanese the reports are merely ignored, +0.2. Any sentence about the record also shrinks both effects, so compare "always right" with "always wrong", not with no history.)
+**Telling** turns the witness around. The model now leans away from what Observer 7 says, as it should. It overdoes it, too. Say the green triangle is there and this witness says so. Then the model gives up all 24 answers it had right without the report. (The size of the reversal depends on the prompt. In Czech the estimate is −0.3 nats. In Japanese a small positive effect remains, +0.2 nats. Any sentence about the record also shrinks both effects, so compare "always right" with "always wrong", not with no history.)
 
 **Showing** doesn't. After four wrong reports the model still follows the witness, by 7.0 nats. That's more than with no history at all, so it looks as if it had learned to trust a liar. The silent rounds say otherwise. There the witness never reported anything, and the next report already counts 7.2. Four rounds of any kind make reports weigh more.
 
@@ -448,11 +448,76 @@ Part of this has little to do with trust. For a hard absence, *any* report makes
 
 It doesn't cross zero. After sixteen wrong reports the witness still counts 3.7 nats (3.0 to 4.4), against 8.8 after sixteen right ones.
 
-Now the report does lose more than the picture: 42% of its effect remains [38, 46], against 55% of the picture's [50, 60]. Wrong against half right shows it too (66% against 78%). Is that distrust of the liar, at last? Look at the block "Whose record is it?" in the output. With Observer 8's records the gap is almost as large, 9.1 against 4.4. Of the 5.1 nats between Observer 7's own right and wrong records, only 0.4 depend on whose they are (0.0 to 0.8). So most of the drop after sixteen examples carries over to another observer. The interval still leaves room for a small extra drop when the witness made its own mistakes. And one sentence still does far more than sixteen examples.
+Now the report does lose more than the picture: 42% of its effect remains [38, 46], against 55% of the picture's [50, 60]. Wrong against half right shows it too (66% against 78%). Is that distrust of the liar, at last? Look at the block "Whose record is it?" in the output. With Observer 8's records the gap is almost as large, 9.1 against 4.4. Of the 5.1 nats between Observer 7's own right and wrong records, only 0.4 depend on whose they are (0.0 to 0.8). So most of the drop after sixteen examples carries over to another observer. The interval still leaves room for a small extra drop when the witness made its own mistakes. The written warning about four mistakes still reverses the effect. Sixteen examples of mistakes leave it positive.
 
 </details>
 
 **What this doesn't show.** One small model, one kind of drawing, two witnesses with nearly the same name, and 24 scenes, so the intervals are rough. In a four-round mixed history, both correct reports share an answer order. For example, the witness might be right exactly when A means yes. Treat that row as a comparison with a particular pattern of errors. The Czech and Japanese prompts were written by an AI and need a fluent reader before you compare languages. In Japanese the model says yes to 23 of 24 hard absences even with a silent witness and no history, so its answers differ there before any witness speaks. That can lie in what it sees or in how easily it says yes. And an average lean is not a decision: told that the witness is always right, the model leans with the picture about as much as with the report, and a false report still breaks half of the answers it had right (20 of 40, easy absences aside).
+
+<details>
+<summary>What changed when we ran the four rounds again?</summary>
+
+We asked Qwen3-VL-2B-Instruct the same questions in English, Czech and Japanese on the same 24 scenes. The tables and figures above show the first run. The second run reproduced the main English result. Telling the model the witness was always wrong reversed the effect of the report. Showing four mistakes left it positive. Some numbers changed, including the 95% intervals from resampling whole scenes.
+
+| English, second run | Picture (nats) | Report (nats) |
+|---|---:|---:|
+| Told right | 3.3 [2.7, 3.9] | 3.8 [3.2, 4.4] |
+| Told wrong | 2.3 [1.9, 2.7] | −2.1 [−2.4, −1.8] |
+| Shown right | 6.4 [5.1, 7.7] | 10.5 [9.0, 12.0] |
+| Shown wrong | 4.5 [3.4, 5.7] | 7.0 [5.9, 8.0] |
+
+After Observer 8 supplied the examples, Observer 7's report counted 10.3 nats after a right record and 7.0 after a wrong one. With Observer 7 supplying the examples, the estimated drop grew by 0.2 [−0.1, 0.6] nats. The interval includes zero. In Czech the drops were 1.2 and 1.1 nats for Observer 7's and Observer 8's records respectively.
+
+Going from right to wrong examples left 71% [62, 81] of the English picture effect and 67% [59, 74] of the report effect. Subtract the unrounded shares and you get −5 [−17, 9] percentage points. The Czech picture retained 77% [68, 87].
+
+**Count the answers in English.** When told the witness was always wrong, the model got 23 of 24 present cases right without a report. A true report broke all 23. When told the witness was always right, the model got 39 of 48 present and hard-absence cases right without a report. A false report broke 22 of those 39. Two of the 22 landed exactly on zero, which counts as “no”.
+
+In Japanese, telling the model the witness was always wrong left a small positive report effect of 0.24 [0.15, 0.31] nats. These are repeated measurements on familiar scenes. Without the first run's individual scores, we can't tell which answers changed or why.
+
+</details>
+
+<details>
+<summary>Did the sixteen-example forecast hold up?</summary>
+
+All 18 numbers we checked in the forecast, including the endpoints of the intervals, matched at the precision shown. Keep the extra digits for one comparison. When Observer 7 made the mistakes, the drop was 0.414 nats larger than when Observer 8 made them. The 95% interval was [−0.008, 0.780]. Rounding the lower end to 0.0 hides that it crosses zero.
+
+</details>
+
+### Would you get the same answer if you added only padding?
+
+A yellow square is absent. Observer 7, with a perfect written record, says it's there. Ask in English and swap the two letters for yes and no to cancel a preference for one letter. In a batch of 24 English prompts, the average log odds of yes are −0.125. When we replace six *other* prompts in that batch with Czech ones, the log odds are +0.125. Same picture, question, report and positions in the batch.
+
+**Predict first.** The English batch uses 206 token positions. The mixed batch uses 264. Keep every English prompt in place, but add 58 masked positions on the left. What would each prediction tell you about the role of the Czech words?
+
+<details>
+<summary>Check the yellow square</summary>
+
+The margin returns to +0.125. The English batch can reproduce the mistake without one word of Czech. Adding padding changes the width of the tensor and its mask. That was sufficient here. We have not located which operation in the model or the numerical implementation produced the difference.
+
+</details>
+
+**Now try to break that explanation.** In the two new runs, we can match 1,080 English questions for which the inputs never changed. These have either a written record or no history. Both runs get 925 right. Could any decisions still have changed? Plan a check that includes cases where the original runs agreed.
+
+<details>
+<summary>Check all 1,080 pairs</summary>
+
+Six answers broke and six were repaired. Six of these twelve decisions landed exactly on zero in one run. We count a tie as “no”. Recomputing the saved scores in double precision gives a different count, so keep the original float32 arithmetic.
+
+We first tried padding on those twelve cases. Then we fixed a width for **every** pair before replaying the complete panel. For each English batch of 24 prompts, keep the same companions, same order and both answer mappings. Run it at its ordinary width. Run it again for each width needed to match the corresponding multilingual batches. Score each pair once at its assigned width, even if it appeared at several widths.
+
+| Comparison across 1,080 pairs | Any of four log probabilities changed | Margin changed | Yes/no changed |
+|---|---:|---:|---:|
+| Ordinary English replay vs saved English | 0 | 0 | 0 |
+| Wider English vs ordinary English | 1,074 | 750 | 12 |
+| Wider English vs saved multilingual | 0 | 0 | 0 |
+
+All 90 ordinary batches reproduced exactly. At each pair’s assigned width, the 190 widened batches reproduced all twelve switches and introduced none among the other 1,068 pairs. At *other* widths, 19 of the 1,200 extra appearances changed answers. Those are repeated measurements of companions and do not enter the table.
+
+Try `python -m research_track.blocks.B10.w48_padding` from the repository root to count the pairs without loading a model. Add `--gpu` on a bfloat16 GPU to rebuild both baselines and repeat the intervention. Check the same-width repeat first. If its scores move, can you still isolate the effect of changing the width?
+
+We used Qwen3-VL-2B-Instruct at `89644892e` in bfloat16 with SDPA. This checks the unchanged English prompts on these scenes and this setup. It cannot explain the effect of showing different histories, or establish that a different machine will make the same mistakes.
+
+</details>
 
 ### Bonus · Change the frequency, keep the witness
 

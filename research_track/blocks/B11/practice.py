@@ -1,6 +1,7 @@
 """Small experiments on behavioral equivalence, audit budgets, and reproducibility."""
 
 from collections.abc import Sequence
+from typing import Callable  # noqa: UP035 - Standalone cells allow only Sequence from collections.abc.
 
 import numpy as np
 
@@ -11,28 +12,36 @@ def dense_score(a: np.ndarray, b: np.ndarray) -> np.ndarray:
     return a + 2 * b
 
 
-def sparse_score(a: np.ndarray, b: np.ndarray) -> np.ndarray:
+def score(a: np.ndarray, b: np.ndarray) -> np.ndarray:
+    """Score the examples with the sparse replacement."""
     return 3 * a
 
 
-def prediction_and_patch_agreement(changed: bool, *, sparse=sparse_score) -> dict[str, float]:
+sparse_score = score
+
+
+def prediction_and_patch_agreement(
+    changed: bool, *, sparse: Callable[[np.ndarray, np.ndarray], np.ndarray] = score
+) -> dict[str, float]:
     # Both models see ten matched examples, including the disagreement in the last one.
-    a = np.resize([-1, 1], 10)
-    b = a.copy()
-    b[-1] *= -1
-    rare = b != a
+    first_feature = np.resize([-1, 1], 10)
+    second_feature = first_feature.copy()
+    second_feature[-1] *= -1
+    rare = second_feature != first_feature
 
     # Score b and -b with the same model, so that any use of b shows up.
     model = sparse if changed else dense_score
-    change = model(a, -b) - model(a, b)
-    dense_change = dense_score(a, -b) - dense_score(a, b)
-    agrees = np.sign(model(a, b)) == np.sign(dense_score(a, b))
+    model_margin = model(first_feature, second_feature)
+    effect = model(first_feature, -second_feature) - model_margin
+    reference_margin = dense_score(first_feature, second_feature)
+    reference_effect = dense_score(first_feature, -second_feature) - reference_margin
+    agrees = np.sign(model_margin) == np.sign(reference_margin)
     return {
         "Decision agreement with dense model (%)": float(100 * agrees.mean()),
         "Agreement on rare pattern (%)": float(100 * agrees[rare].mean()),
-        "Mean absolute change under second-feature swap (logits)": float(np.abs(change).mean()),
+        "Mean absolute change under second-feature swap (logits)": float(np.abs(effect).mean()),
         "Fraction of cases with matching patch effect (%)": float(
-            100 * (change == dense_change).mean()
+            100 * (effect == reference_effect).mean()
         ),
     }
 
@@ -156,8 +165,8 @@ CASES = {
             "an intervention, especially if training inputs made that route redundant."
         ),
         transfer=(
-            "Keep the same data but substitute the score 3b. What happens to decision agreement and the "
-            "size of the patch effect when you flip b?"
+            "In `score`, replace `3 * a` with `3 * b`. Keep the same ten examples. How often do the "
+            "decisions agree now? By how much does each score change when you flip b?"
         ),
         solution=(
             "The dense model always has the sign of b because its 2b term dominates a, so the new model "

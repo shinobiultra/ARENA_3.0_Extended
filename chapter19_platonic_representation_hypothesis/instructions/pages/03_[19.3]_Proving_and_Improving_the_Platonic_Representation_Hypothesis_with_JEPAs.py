@@ -13,7 +13,7 @@ import streamlit_antd_components as sac
 # ]
 metadata = [
     {'title': 'One world, two observers', 'icon': '1-circle-fill', 'subtitle': '(30%)'},
-    {'title': 'Break each assumption', 'icon': '2-circle-fill', 'subtitle': '(30%)'},
+    {'title': 'When the positives change', 'icon': '2-circle-fill', 'subtitle': '(30%)'},
     {'title': 'Good views, bad views, and transfer', 'icon': '3-circle-fill', 'subtitle': '(20%)'},
     {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': '(10%)'},
     {'title': 'Bonus', 'icon': 'star', 'subtitle': '(10%)'},

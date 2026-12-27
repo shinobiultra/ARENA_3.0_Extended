@@ -99,9 +99,9 @@ def compare_second_wording(
 def with_a_brake(
     both: Sequence[Circuit], heads: Sequence[Head], paper: Score
 ) -> dict[str, list[Circuit]]:
-    """The ranking drops every head that lowers the margin. Give it the one that lowers it most, in
-    `paper` alone: in place of its last head, or as one head more. The third recipe ranks the heads
-    by the size of their cost, up or down. The sizes follow "both wordings"."""
+    """Start with as many heads as "both wordings" kept. Add the lowest-ranked head in `paper`,
+    or use it in place of the last head selected. The third recipe ranks heads by the size of
+    their cost, up or down."""
     heads = sorted(heads)
     cost = {gone: 1 - paper(tuple(head for head in heads if head != gone)) for gone in heads}
     ranked = sorted(heads, key=lambda head: -cost[head])
@@ -346,23 +346,37 @@ def summary(result: dict) -> str:
 
 def second_summary(result: dict) -> str:
     """Every number of the guide's second answer."""
+    later = result["with a head that pushes back"]
+
+    def in_band(row: dict) -> str:
+        counts = []
+        for wording, pairs in row["kept"].items():
+            hits = sum(min(pair) >= BAR and max(pair) <= TOP for pair in pairs)
+            counts.append(f"{wording} {hits} of {len(pairs)}")
+        return ", ".join(counts)
+
     lines = [
         *measured(result["recipes"], MEASURES[1:]),
         f"80% to 120%: a circuit fails below {percent(BAR)} and above {percent(TOP)}.",
         "distance: how far a circuit is from 100%, in points, averaged over both halves.",
         "",
-        f"circuits with head {AGAINST}, which pushes against the right name:",
+        f"circuits with head {AGAINST}:",
         "    "
         + ", ".join(
             f"{name}: {sum(AGAINST in one for one in row['circuits'])} of {result['orders']}"
             for name, row in result["recipes"].items()
         ),
-        "What it costs to remove one head alone, in points: "
+        "What it costs to remove one head alone in the paper's sentence, in points: "
         + ", ".join(f"{head} {100 * cost:+.0f}" for head, cost in result["cost alone"].items()),
         "",
-        f"The ranking again, with {list(result['cost alone'])[-1]}. We tried this after we had seen the rest:",
+        (
+            f"Add or swap in the lowest-ranked head, {list(result['cost alone'])[-1]}, "
+            "or rank by absolute cost. We tried these after seeing the results."
+        ),
         "",
-        *measured(result["with a head that pushes back"], MEASURES)[:-1],
+        *measured(later, MEASURES),
+        "Checks inside the band, counting the rounded margins in each sentence",
+        *(f"    {name}: {in_band(row)}" for name, row in later.items()),
     ]
     return "\n".join(lines)
 

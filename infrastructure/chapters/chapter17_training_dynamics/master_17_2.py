@@ -8,22 +8,27 @@ r'''
     {
         "title": "Build a copying circuit",
         "icon": "1-circle-fill",
-        "subtitle": "(25%)"
+        "subtitle": "(20%)"
     },
     {
         "title": "Measure more than an attention stripe",
         "icon": "2-circle-fill",
-        "subtitle": "(25%)"
+        "subtitle": "(20%)"
     },
     {
         "title": "Intervene on the mechanism",
         "icon": "3-circle-fill",
-        "subtitle": "(25%)"
+        "subtitle": "(20%)"
     },
     {
         "title": "From fixed circuits to training checkpoints",
         "icon": "4-circle-fill",
         "subtitle": "(25%)"
+    },
+    {
+        "title": "Held-out Quiz",
+        "icon": "bullseye",
+        "subtitle": "(15%)"
     },
     {
         "title": "Bonus",
@@ -116,6 +121,10 @@ r'''
 > ##### Learning Objectives
 >
 > - Design an honest phase-change analysis and edit the repeated-token organism.
+
+### 🎯 Held-out Quiz
+
+Predict how a second matching key, a conflicting continuation and a stronger output change the loss. Distinguish evidence for the circuit from a gain you can get without it.
 '''
 
 # ! CELL TYPE: markdown
@@ -1118,6 +1127,371 @@ repeated-token fixture is a circuit diagnostic, not language-model generalizatio
 ## Summary of 4️⃣
 
 You can now state exactly which arrays and counterfactuals the native experiment must supply, without filling the missing evidence with a planted trajectory.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+# 🎯 Held-out Quiz
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+You find a head with an enormous in-context gain. Someone else finds a head with a faint stripe. Which do you investigate first? These five experiments use the same copying circuit as before. By the end you should be able to give a counterexample to either shortcut.
+
+Positions start at zero. Unless a question changes them, use three copies of `[0, 1, 2, 3]`, four vocabulary items, strength 1, `beta=12` and output scale 8.
+
+This follows the prediction exercises in [Deep Learning Alchemy](https://deep-learning-alchemy.github.io/).
+Spend about **25 minutes**. Read the five changes and commit to one answer and a sentence of reasoning for each.
+Name a result from the lesson that informed your prediction. Leave the new runs until after you have scored your answers.
+
+Easy asks you to reuse a familiar calculation. Medium changes one of its assumptions. Hard asks you to predict
+a quantity in a new setting. The four interval questions are worth three points each, with full credit only
+for the correct interval. The ranking earns one point per correctly ordered pair. There are **18 points**.
+Your score stays in this notebook.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Q1. A stripe by chance · Easy · 3 points
+
+**From the lesson.** Deleting the previous-token signal makes every visible source equally attractive. The prefix score reads one designated cell from each row.
+
+**This question changes** the period in that ablated run. The score still skips the last token in the second block.
+
+```diff
+- period = 4
++ period = 9
+  tokens = repeat_tokens(period, 3)
+  attn = induction_pattern(tokens, period, strength=0)
+  score = prefix_score(attn, period)
+```
+
+What is the mean prefix score?
+
+**a** below 0.04 · **b** 0.04 to 0.09 · **c** 0.09 to 0.13 · **d** 0.13 to 0.18 · **e** at least 0.18
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Q2. Who gets credit for a copy? · Medium · 3 points
+
+**From the lesson.** The first successor of token 0 is stored at position 1. In the third copy, position 5 also has 0 as its preceding token.
+
+**This question changes** the reader and the strength. Each matching key now has seven times the unnormalized weight of an ordinary key.
+
+```diff
+- attn = induction_pattern(tokens, 4)
+- mass = attn[4, 1]
++ attn = induction_pattern(tokens, 4, strength=np.log(7) / 12)
++ mass = attn[8, 1] + attn[8, 5]
+```
+
+How much attention do the **two successors together** receive?
+
+**a** below 0.25 · **b** 0.25 to 0.40 · **c** 0.40 to 0.60 · **d** 0.60 to 0.80 · **e** at least 0.80
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Q3. Four ways to read the same row · Medium · 6 points
+
+**From the lesson.** Rotating the values preserved the stripe and changed the loss. A different control erases the stripe without zeroing the value writes.
+
+**This question changes** the four runs being compared. Each run scores only the next token after position 8, the first 0 of the third copy.
+
+```diff
+- logits = copy_logits(attn, tokens, 4)
++ # For each (strength, rotation, scale) below
++ attn = induction_pattern(tokens, 4, strength)
++ logits = copy_logits(attn, (tokens + rotation) % 4, 4, scale)
++ loss = next_token_loss(logits, tokens)[8]
+```
+
+Rank the four losses **from smallest to largest**. Use `<` between names and `=` for differences of at most 0.01 nat.
+
+| Name | Strength | Rotation | Scale |
+|---|---:|---:|---:|
+| FLAT | 0 | 0 | 8 |
+| ROTATE | 1 | 1 | 8 |
+| CLEAN | 1 | 0 | 8 |
+| OFF | 1 | 0 | 0 |
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Q4. Two memories disagree · Hard · 3 points
+
+**From the lesson.** When successive copies agree, two matching keys can add evidence for the same answer.
+
+**This question changes** only the middle block. Swap its 1 and 2, recompute both keys and values, and keep the last block intact.
+
+```diff
+  tokens = repeat_tokens(4, 3)
++ tokens[5:7] = [2, 1]
+  attn = induction_pattern(tokens, 4)
+  loss = next_token_loss(copy_logits(attn, tokens, 4), tokens)
+```
+
+Predict `loss[8]` in nats. The correct next token is still 1.
+
+**a** below 0.85 · **b** 0.85 to 1.20 · **c** 1.20 to 1.60 · **d** 1.60 to 3.50 · **e** at least 3.50
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Q5. An impressive gain with no keys · Hard · 3 points
+
+**From the lesson.** In-context gain subtracts mean repeated-block loss from first-block loss. Both means exclude the block boundary.
+
+**This question changes** only the output scale on an already ablated head. Keep the correct values and uniform causal attention.
+
+```diff
+  attn = induction_pattern(tokens, 4, strength=0)
+- logits = copy_logits(attn, tokens, 4)
++ logits = copy_logits(attn, tokens, 4, scale=16)
+  gain = icl_gain(next_token_loss(logits, tokens), 4)
+```
+
+How large is the gain in nats per token?
+
+**a** below 0 · **b** 0 to 0.5 · **c** 0.5 to 2 · **d** 2 to 5 · **e** at least 5
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Your answers
+
+**On the edges:** each interval includes its lower edge, so a result that lands exactly on an edge belongs to the interval above it.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+my_answers = {
+    "Q1": "",  # a to e
+    "Q2": "",  # a to e
+    "Q3": "",  # ranking from low to high
+    "Q4": "",  # a to e
+    "Q5": "",  # a to e
+}
+my_reasons = {
+    "Q1": "",
+    "Q2": "",
+    "Q3": "",
+    "Q4": "",
+    "Q5": "",
+}
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+The next cell contains the key and scores your answers. Fill in the cell above before scrolling down.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
+from quiz import Interval, Quiz, Ranking
+quiz = Quiz({
+    "Q1": Interval("b", points=3),
+    "Q2": Interval("d", points=3),
+    "Q3": Ranking("CLEAN < OFF < FLAT < ROTATE"),
+    "Q4": Interval("a", points=3),
+    "Q5": Interval("e", points=3),
+})
+quiz.score(my_answers)
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Reveal
+
+<details>
+<summary>Reveal - Q1. A stripe by chance</summary>
+
+**Answer b.** The score is **0.076323**.
+
+**The mental model.** At position 9 the mask allows ten sources, including the destination. The last scored row allows seventeen. Average the eight entries $1/10,\ldots,1/17$.
+
+If you chose c, you may have divided by the period. If you chose a because there are 27 tokens, check which columns survive the mask.
+
+</details>
+
+<details>
+<summary>Reveal - Q2. Who gets credit for a copy?</summary>
+
+**Answer d.** The two sources receive **0.666667** in total, one third each.
+
+**The mental model.** Of nine visible keys, two have weight 7 and seven have weight 1. The copied token collects both writes. A metric watching only address 1 would see $7/21$.
+
+If you chose b, you got the score of one address right. The copy logits group sources by the token they write.
+
+</details>
+
+<details>
+<summary>Reveal - Q3. Four ways to read the same row</summary>
+
+**Answer** `CLEAN < OFF < FLAT < ROTATE`. The losses are **0.0010, 1.3863, 1.6924 and 8.0008** nats.
+
+**The mental model.** The clean head copies 1. Turning the output off gives every token probability 1/4. Flat attention instead counts the visible values. There are three zeros and only two ones, so it favors a wrong answer. The rotated head confidently writes 2.
+
+If you tied OFF and FLAT, draw the histogram at row 8. Uniform attention and uniform predictions can differ.
+
+</details>
+
+<details>
+<summary>Reveal - Q4. Two memories disagree</summary>
+
+**Answer a.** The loss is **0.711299** nats. Almost all the attention stays on the same two addresses, but they now write different tokens.
+
+**The mental model.** Both matched values get logits near 4 while the other two logits are near zero. The probability of the target is about $e^4/(2e^4+2)$, just under a half. The small excess over $\log 2$ is the mass left for the other tokens.
+
+If you chose c, you may have expected the circuit to give up and predict uniformly. Inspect the two large logits first.
+
+</details>
+
+<details>
+<summary>Reveal - Q5. An impressive gain with no keys</summary>
+
+**Answer e.** The gain reaches **6.989005** nats. The two mean losses are **10.375679** and **3.386674**. At scale 8 they were 5.500160 and 2.225496.
+
+**The mental model.** In the first block a histogram over visible values gives no write to the upcoming unseen token. Increasing the scale makes that error more confident. In the next block the token has appeared, so the loss grows more slowly. Both losses got worse while their difference improved.
+
+If you chose b because the keys are absent, compare each mean with the no-output loss of $\log 4$. You can make a large apparent improvement by damaging the baseline.
+
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## What this quiz tested
+
+- Sum the weights of all addresses writing a target before interpreting a stripe.
+- Change a value while keeping the matching keys fixed to distinguish copying from routing.
+- Inspect both terms of an improvement score, especially after an ablation.
+
+### Try it yourself - reproduce one result
+
+Can you get Q2 from a nine-entry vector of unnormalized weights without calling the attention implementation? Then give one of the two sources a different value. Which number stays the same?
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+# Optional check for Q2. Keep the weights fixed. If only index 1 still writes the target, use weights[1] for its numerator.
+weights = np.array([1, 7, 1, 1, 1, 7, 1, 1, 1], dtype=float)
+print("Combined attention", weights[[1, 5]].sum() / weights.sum())
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## The key runs
+
+These deterministic runs reconstruct the inputs, so edits to your earlier examples will not change the key.
+Each interval and all six pairwise comparisons are checked against the answers above.
+
+<details>
+<summary>Help - how should I read this figure?</summary>
+
+On the left, Q1 averages single addresses and Q2 adds the weights of two addresses. The middle panel holds the scoring position fixed. Shorter bars mean a better prediction. On the right each downward slope is an apparent learning gain. Compare the endpoints vertically to see whether either loss actually improved.
+
+</details>
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+long_tokens = repeat_tokens(9, 3)
+chance = prefix_score(induction_pattern(long_tokens, 9, strength=0), 9)
+standard = repeat_tokens(4, 3)
+weak = induction_pattern(standard, 4, strength=np.log(7) / 12)
+mass = weak[8, [1, 5]].sum()
+def quiz_losses(sequence, strength=1.0, rotation=0, scale=8.0):
+    pattern = induction_pattern(sequence, 4, strength)
+    logits = copy_logits(pattern, (sequence + rotation) % 4, 4, scale)
+    return next_token_loss(logits, sequence)
+ranking_runs = {
+    "FLAT": quiz_losses(standard, strength=0)[8],
+    "ROTATE": quiz_losses(standard, rotation=1)[8],
+    "CLEAN": quiz_losses(standard)[8],
+    "OFF": quiz_losses(standard, scale=0)[8],
+}
+conflict = standard.copy()
+conflict[5:7] = [2, 1]
+disagreement = quiz_losses(conflict)[8]
+ablated = [quiz_losses(standard, strength=0, scale=k) for k in (8, 16)]
+interval_runs = {
+    "Q1": (chance, [0.04, 0.09, 0.13, 0.18]),
+    "Q2": (mass, [0.25, 0.40, 0.60, 0.80]),
+    "Q4": (disagreement, [0.85, 1.20, 1.60, 3.50]),
+    "Q5": (icl_gain(ablated[1], 4), [0, 0.5, 2, 5]),
+}
+for name, (value, _) in interval_runs.items():
+    print(f"{name}  {value:.6f}")
+print("Q3", {name: round(float(value), 6) for name, value in ranking_runs.items()})
+for k, nll in zip((8, 16), ablated, strict=True):
+    print(f"Scale {k}  first {nll[:3].mean():.6f}  repeated {nll[4:7].mean():.6f}")
+fig, panels = plt.subplots(1, 3, figsize=(13, 4), layout="constrained")
+panels[0].bar(["Q1 stripe", "Q2 both"], [chance, mass], color=["0.6", "C0"])
+panels[0].set(title="Where does the weight go?", ylabel="Attention mass", ylim=(0, 1))
+row_losses = {**ranking_runs, "Q4 clash": disagreement}
+panels[1].barh(list(row_losses), list(row_losses.values()), color=["C0", "C3", "C2", "0.6", "C1"])
+panels[1].set(title="Which token gets the write?", xlabel="Loss at position 8 (nats)")
+for nll, label in zip(ablated, ("Scale 8", "Scale 16"), strict=True):
+    panels[2].plot(["First", "Repeated"], [nll[:3].mean(), nll[4:7].mean()], "o-", label=label)
+panels[2].set(title="Q5 · No matching keys", ylabel="Mean loss (nats)")
+panels[2].legend()
+utils.finish_figure(fig)
+for number, (value, edges) in interval_runs.items():
+    letter = "abcde"[sum(value >= edge for edge in edges)]
+    assert quiz.questions[number].key == letter, (number, value, letter)
+fresh_order = Ranking.from_values(ranking_runs, eps=0.01)
+assert quiz.questions["Q3"].grade(fresh_order.key_text)[0] == 6, fresh_order.key_text
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/quiz_runs.png" width="1200">
 '''
 
 # ! CELL TYPE: markdown

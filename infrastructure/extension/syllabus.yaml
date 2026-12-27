@@ -75,7 +75,7 @@ chapters:
       - number: "5.2"
         title: Mixture of Experts from Scratch
         dir: part2_mixture_of_experts
-        description: "Build top-k routing, capacity, dispatch and the router losses; find that accuracy can't tell balanced from collapsed routing, plant specialists as the control an ablation must detect, then read and remove the experts of a real 32-expert MoE."
+        description: "Build top-k routing, capacity, dispatch and the router losses; find that accuracy can't tell balanced from collapsed routing, switch the capacity in the middle of training and track what the model needs its experts for, then read and remove the experts of a real 32-expert MoE."
         sources: [chapter5_modern_architectures/exercises/part2_mixture_of_experts]
         requirements: [modern.mixture_of_experts]
         prerequisites: ["1.1", "5.1"]
@@ -98,7 +98,7 @@ chapters:
       - number: "5.4"
         title: Mamba-2 and State-Space Duality
         dir: part4_mamba2_ssd
-        description: "Implement recurrent, quadratic and chunked SSD, build the Mamba-2 block and cache, train Mamba-2, attention and Mamba-1 on delayed recall across lengths, and draw the matrix of a real Mamba-2 layer."
+        description: "Derive state-space duality, implement the recurrent, matrix and chunked forms, build Mamba-2, load the released weights, and test with interventions whether a recurrent model can look up its own past."
         sources: [chapter5_modern_architectures/exercises/hf_mamba_cpu.py]
         requirements: [modern.mamba2_ssd]
         prerequisites: ["1.1", "5.3"]
@@ -109,7 +109,7 @@ chapters:
       - number: "5.5"
         title: State Tracking in SSMs and Transformers
         dir: part5_state_tracking
-        description: "Train a Mamba, a negative-eigenvalue Mamba and a matched Transformer on parity and bracket depth, test them at longer lengths, then probe and transplant the Mamba's recurrent state against shuffled-label and matched-norm random controls."
+        description: "Train tiny Mambas with and without negative multipliers on parity, search their 512 numbers of memory for the answer, turn the signs of one channel around next to the same edit on all the others, and compare the models with a rule that remembers nothing."
         sources: [chapter5_modern_architectures/exercises/part5_state_tracking, arena_ext/state_tracking.py]
         requirements: [modern.mamba3_state_tracking]
         prerequisites: ["5.3", "1.1"]
@@ -225,7 +225,7 @@ chapters:
       - number: "6.5"
         title: Crosscoders and Model Diffing
         dir: part5_crosscoders
-        description: "Build a crosscoder on a planted pair of toy models and read its decoder-norm ratios, then train L1 and BatchTopK crosscoders on Qwen2.5-0.5B and its Instruct version, and test which chat-only latents survive latent scaling and a base-against-base control."
+        description: "Build a crosscoder on a planted pair of toy models and read its decoder-norm ratios, then train one on Qwen2.5-0.5B and its Instruct version, check it against a base-against-base control, and plant a feature to see whether it or a one-second linear rival finds it first."
         sources: [chapter6_sparse_feature_methods/exercises/part5_crosscoders]
         requirements: [sparse.crosscoders]
         prerequisites: ["6.1"]
@@ -298,7 +298,7 @@ chapters:
       - number: "7.6"
         title: Automated Interpretability Agents
         dir: part6_interpretability_agents
-        description: "Build a bounded hypothesis/tool/probe loop on a planted visual unit, then plug in Qwen3-1.7B as the agent, score its explanations of six GPT-2 SAE latents on held-out text against one-shot and mismatched controls, and catch a confirming policy."
+        description: "Give 59 GPT-2 SAE latents six more observations each: more top excerpts, experiments picked by a controller you write, or experiments picked by a Qwen3-1.7B agent whose tool you repair. Then score the evidence, and test what your own score was allowed to know."
         sources: []
         requirements: [activation.maia, activation.openmaia]
         prerequisites: ["7.2", "6.3"]
@@ -371,7 +371,7 @@ chapters:
           algorithm (e.g. a balanced-bracket or induction toy), then test competing hypotheses for induction in a 2-layer
           attention-only model, showing a hypothesis that looks right under patching but fails scrubbing.
         status: written
-        description: "Build causal scrubbing from scratch, from a toy with a known answer to the two-layer induction model: the textbook induction story recovers 55% of the loss, a refined hypothesis in which queries and keys read two or three tokens of context 87%, and wrong controls score near zero. See how the resampling distribution and the average can mislead, then test your predictions in a held-out quiz."
+        description: "The same token, seen twice with different continuations: does a two-layer model's induction circuit notice what came before it? Build causal scrubbing from scratch, score rival explanations of the circuit on a toy and on the model, then swap a single head's message to see which head makes the choice. Test your predictions in a held-out quiz."
       - number: "8.6"
         title: Sparse Feature Circuits and SHIFT
         dir: part6_sparse_feature_circuits
@@ -386,7 +386,7 @@ chapters:
       - number: "8.7"
         title: Circuit Tracing with Attribution Graphs
         dir: part7_attribution_graphs
-        description: "Score a planted graph's edges exactly and with integrated gradients, then build transcoder attribution graphs with error nodes for GPT-2 Small, prune them by influence, and test every supernode's predicted effect against an intervention on the real model, with random and direct-only controls and a frozen-attention check that exposes what the graph can't see."
+        description: "Score a planted graph's edges exactly and with integrated gradients, then build transcoder attribution graphs with error nodes for GPT-2 Small, prune them by influence, and test every supernode's predicted effect on GPT-2 itself, with controls that push equally hard. Then find out which predictions fail, and why: run the same intervention in the graph's own replacement model and put GPT-2's MLPs back one at a time."
         sources: []
         requirements: [circuits.attribution_graphs, circuits.transcoder_attribution_graphs, ui.circuit_tracer_frontend]
         prerequisites: ["1.4.2", "6.4", "8.2"]
@@ -439,10 +439,10 @@ chapters:
       - number: "9.3"
         title: Chain-of-Thought Faithfulness
         dir: part3_cot_faithfulness
-        description: "Generate arithmetic word problems with known steps and measure whether Qwen3-1.7B's answers depend on its chain of thought: cut the chain short, replace it with filler, plant a mistake, bias it with a hint the chain never mentions, and probe the residual stream for the answer before the chain starts, each with a control."
+        description: "Edit single numbers in Qwen3-1.7B's written reasoning and read the answer from one forward pass. Map which line reads which, with stories about two people as a positive control, find out which lines the answer goes by, and test a planted hint against a placebo."
         sources: []
         requirements: [alignment.cot_faithfulness]
-        prerequisites: ["1.2", "1.3.1", "9.1"]
+        prerequisites: ["1.2", "9.1"]
         brief: >
           Measuring whether a model's chain of thought is causally used: truncation, adding mistakes, paraphrasing (Lanham
           et al.), biasing features (Turpin et al.), plus white-box tests (probing for the answer before the CoT,
@@ -688,14 +688,14 @@ chapters:
       - number: "13.1"
         title: Diffusion Models and Cross-Attention Attribution
         dir: part1_diffusion_cross_attention
-        description: "Build the noising step, the noise-prediction loss, cross-attention and DDPM and DDIM samplers for a tiny text-conditioned diffusion model you train, read its attention against exact object masks, then capture Stable Diffusion 1.5's cross-attention into a heat map for every word and test it against function-word, shuffled-map and null-prompt controls and word removal."
+        description: "Turn Stable Diffusion 1.5's cross-attention into a heat map for every word and meet a map for something that isn't in the picture. Build and train a tiny diffusion model (noising, loss, cross-attention, DDPM and DDIM), lie to it about scenes with exact masks, count where the maps of missing words point, then delete words from the same noise and block only the looks at them, against another word's map, other pictures and a baseline without attention."
         sources: []
         requirements: [image.sd15_daam]
         prerequisites: ["0.2", "1.1", "12.1"]
         brief: >
-          DDPM/DDIM from scratch on a tiny dataset, then Stable Diffusion 1.5 (or a smaller pipeline if it doesn't fit):
-          UNet cross-attention, DAAM-style token heatmaps aggregated over timesteps and layers, and controls (shuffled
-          tokens, null prompt, segmentation agreement on synthetic scenes).
+          DAAM-style token heatmaps on Stable Diffusion 1.5, aggregated over timesteps and layers; DDPM/DDIM and
+          cross-attention from scratch on a tiny dataset; maps of words whose object is missing; same-noise word deletion
+          scored cell by cell against matched controls; and blocked attention columns against the text-encoder route.
       - number: "13.2"
         title: Denoising-Time Causal Patching
         dir: part2_denoising_time_causal_patching
@@ -717,10 +717,10 @@ chapters:
       - number: "13.4"
         title: Sparse Autoencoders for Diffusion Models
         dir: part4_diffusion_saes
-        description: "Record a cross-attention block of SDXL-Turbo, train a top-k sparse autoencoder on about 100,000 of its activation vectors, read features through the picture patches that light them up, and steer generation with error-preserving feature edits against random-feature and reconstruction-only controls. Then audit weather and the perceived sex, age and ethnicity that neutral prompts leave open, find the features that track them, and rebalance them DiffLens-style against prompt fidelity."
+        description: "Record a transformer block of SDXL-Turbo, train a top-k sparse autoencoder on about 97,000 of its activation vectors, name its features and check the names on new pictures, then paint: put two features on the two halves of a picture, swap them, and measure where each one lands, with each as the control for the other. Attack your own score, repair it, and finish with a blind test. Then search for features that go with animals and with the perceived sex that a neutral prompt leaves open, and put the winners through shuffled labels, new pictures and matched controls."
         sources: []
         requirements: [image.diffusion_saes_difflens]
-        prerequisites: ["1.3.3", "6.1", "13.1"]
+        prerequisites: ["1.3.3", "6.1", "13.1", "13.3"]
         brief: >
           New section. Train SAEs on diffusion UNet/transformer activations, interpret features through generated images,
           steer generation with features, and find bias-relevant features (DiffLens-style) with controlled prompts.
@@ -763,7 +763,7 @@ chapters:
       - number: "14.2"
         title: V-JEPA and Video World Models
         dir: part2_vjepa
-        description: "Build V-JEPA from tubelets, tube masks, a visible-only encoder, a latent predictor and an EMA target, train it and a pixel-reconstruction twin on bouncing balls behind an occluder, and compare what each objective learns about position, velocity and hidden balls against persistence baselines, a random encoder and raw pixels; then extract features from released V-JEPA 2 and VideoMAE and test object permanence with a random-token control. VideoPrism is a reading only; V-JEPA 2.1 dense features stay out."
+        description: "Film a ball that rolls behind a bar at two speeds, in clips whose hidden frames are pixel-identical, and ask V-JEPA 2 where it is: fit a ball detector on its tokens, draw time-by-position maps with the true paths on top, score the trace, fool the score with maps that never move, and test the result with a time-shuffled control, ghost balls, a refitted detector and a same-speed pair (VideoMAE as a second encoder). Run the released predictor on clips whose future is cut out and compare the speed it draws with the true one, train small predictors on the frozen tokens towards what will be seen or what is there, then build the rest of V-JEPA (tubelets, tube masks, visible-only encoder, EMA target) and work out when its loss can be cheated. VideoPrism is a reading only; V-JEPA 2.1 dense features stay out."
         sources: []
         requirements: [jepa.vjepa_from_scratch, jepa.vjepa2_feature_extraction, world.object_permanence, organisms.bouncing_balls_moving_mnist, vlm.videomae_videoprism_comparison, jepa.vjepa21_dense_features]
         prerequisites: ["14.1", "0.7"]
@@ -775,10 +775,10 @@ chapters:
       - number: "14.3"
         title: Action-Conditioned World Models and Latent Planning
         dir: part3_action_conditioned_planning
-        description: "Fit an action-conditioned cart predictor, optimize bounded action sequences and inspect feedback and controllability interventions; released video encoders and robot qualification remain pending."
-        sources: [chapter14_jepa_world_models/exercises/part1_jepa_world_model_controls, arena_ext/jepa_world_models.py]
+        description: "Plan to a picture: train an action-conditioned predictor on a frozen V-JEPA 2's features of a rendered two-jointed arm, search for actions that make the imagined latent match a goal image with CEM, open-loop and receding-horizon, against shuffled-action and random controls. Then compare the planner with a hand-written rule that reads the arm off its colours, and repaint the scene to see what each of them relies on."
+        sources: []
         requirements: [jepa.vjepa2_action_conditioned, world.latent_planning, world.controllable_variables, jepa.jepa_vla, jepa.act_jepa, world.large_robot_models]
-        prerequisites: ["14.1", "14.2", "2.1"]
+        prerequisites: ["14.1", "14.2", "2.5"]
         brief: >
           Action-conditioned latent predictors (V-JEPA 2-AC style) on a toy gridworld/physics environment, planning by
           optimising actions in latent space (CEM / MPC), and separating controllable from nuisance latent variables.
@@ -786,13 +786,13 @@ chapters:
       - number: "14.4"
         title: The JEPA Family
         dir: part4_jepa_family
-        description: "Implement latent-prediction mechanics and five modality-specific view fixtures with collapse, shuffled-pair and retrieval controls; published deep models and native modality benchmarks remain pending."
+        description: "Build one JEPA core whose teacher and loss are switches, draw what it learns from unlabelled time series, train a motion model on moving digits, and compare each with shuffled-pair, collapsed and random controls and with a reading that uses no network; in the Bonus, sound, photo and caption, language, and nine more family members as cards."
         sources: []
         requirements: [jepa.vljepa, jepa.audio_jepa, jepa.mc_jepa, jepa.3d_jepa, jepa.us_jepa, jepa.time_series_jepa, jepa.mjepa, jepa.bijepa, jepa.llm_jepa, jepa.demo_jepa, jepa.sparse_jepa]
-        prerequisites: ["14.1"]
+        prerequisites: ["14.1", "14.2"]
         brief: >
           New section. One reusable JEPA core (context encoder, EMA target encoder, predictor, collapse diagnostics),
-          instantiated on several modalities with tiny models: time series (T-JEPA), audio spectrograms (A-JEPA),
+          instantiated on several modalities with tiny models: time series (TS-JEPA), audio spectrograms (A-JEPA),
           motion/content split (MC-JEPA), text (LLM-JEPA auxiliary loss), and vision-language embedding prediction (VL-JEPA).
           Compare what each learns with the same probe suite; brief reading notes for 3D-, US-, Bi-, MJEPA, Demo-JEPA and
           SparseJEPA.
@@ -806,10 +806,10 @@ chapters:
       - number: "14.6"
         title: Sudoku and Constraint World Models
         dir: part6_sudoku_transformers
-        description: "Build a peer-attention Sudoku candidate model, fit its readout and causally edit naked-single moves with exact legality checks; unconstrained transformer circuit discovery and 9×9 solving remain pending."
+        description: "Train a four-layer transformer on 4×4 Sudoku. Compare with a designed peer-attention solver, decode candidate sets, and check whether moving those scores changes the next digit. Try constraint propagation on a 9×9 puzzle."
         sources: []
         requirements: [world.sudoku_transformers]
-        prerequisites: ["1.1", "1.3.1"]
+        prerequisites: ["1.5.3"]
         brief: >
           New section. Train a small transformer to solve 4x4 (and optionally 9x9) Sudoku / constraint puzzles, probe for
           board state and candidate sets, find "naked single" features/circuits, and causally edit candidate
@@ -817,10 +817,10 @@ chapters:
       - number: "14.7"
         title: Recurrent World Models - Dreamer, TD-MPC2 and IRIS
         dir: part7_recurrent_world_models
-        description: "Implement distinct tiny RSSM, decoder-free latent and causal-token world models, plan actions and audit injected reward exploitation; full Dreamer, TD-MPC2, IRIS agents and robotics qualification remain pending."
+        description: "Train RSSM, TD-MPC2-lite and IRIS-lite on one pixel gridworld. Compare imagined positions and find planted reward-model exploitation with a true-reward control."
         sources: []
         requirements: [world.dreamer_lite, world.tdmpc2_lite, world.iris_lite, organisms.tiny_rl_worlds, alignment.world_model_safety, alignment.robotics_vla_safety]
-        prerequisites: ["14.3", "2.2.1"]
+        prerequisites: ["2.1", "2.2.1", "14.3", "13.6"]
         brief: >
           New section. Tiny versions of an RSSM world model (Dreamer-lite), a TD-MPC2-style latent dynamics model with
           planning, and an IRIS-style discrete-token transformer world model, trained on small gridworld/CartPole-type
@@ -886,7 +886,7 @@ chapters:
       - number: "16.2"
         title: KernelSHAP and PartitionSHAP
         dir: part2_kernelshap_partitionshap
-        description: "Implement constrained KernelSHAP and partition allocation, compare coalition sampling against exact credit, and expose shuffled-value and misaligned-group failures in a finite six-player game."
+        description: "Build Owen values (PartitionSHAP) and KernelSHAP from scratch on a GPT-2 prompt, slide a group boundary through a planted interaction to see whose credit moves, and count model calls while separating the ingredients of the sampling recipe."
         sources: [chapter16_shapley_attribution_baselines/exercises/part2_kernelshap_partition_shap_controls]
         requirements: [shapley.kernelshap, shapley.partitionshap_owen]
         prerequisites: ["16.1"]

@@ -52,22 +52,18 @@ its answer.
 
 Now recolour the shape to green, and try to put "red" back by copying activations from the red run into the green
 run. Should you copy the last position, where the answer is written? Every image position, where the colour started?
-The question? The answer depends on the layer, and the layer where it switches tells you when the image stopped
-mattering.
+The question? Perhaps the last position reads the image directly. Or perhaps it needs help from the question tokens.
 
-You'll measure this on Qwen2.5-VL-3B. If you stop every text position from reading the image tokens from layer 32 of 36
-onwards, the model still answers the colour question as well as with nothing blocked (0.97 against 0.98); block from
-layer 30 and accuracy falls to 0.48. At layer 31, copying every image position from the red run puts back 0.49 of the
-answer, and copying the last position alone puts back 0.48. The colour is halfway through its move, and the move skips
-the relay: the question's own tokens never carry more than 0.08 of it at any layer.
+We'll compare patches in Qwen2.5-VL-3B and LLaVA-OneVision-0.5B. On Qwen we'll also block the text from
+reading the image. Would you expect the two tests to pick out the same layers?
 
 **In this section you will:**
 
-- write one adapter that finds the image tokens, the decoder layers and the LM head in any of four VLM families;
-- block image tokens from the question, layer by layer, and find where the image stops mattering;
-- compare patching every image position with patching only the last position;
-- read visual tokens with the logit lens, a contextual phrase lens and a VLM Patchscope;
-- test "visual heads" against layer-matched random heads.
+- Write one adapter to find image tokens, decoder layers and the LM head across four VLM families.
+- Block the text from reading image tokens and measure how accuracy depends on the first blocked layer.
+- Compare patching every image position with patching only the last position.
+- Read visual tokens with the logit lens, a contextual phrase lens and a VLM Patchscope.
+- Test "visual heads" against layer-matched random heads.
 '''
 
 # ! CELL TYPE: markdown
@@ -79,8 +75,8 @@ r'''
 
 [8.1] Activation Patching Refresher is a short recap of the patching metric we use in Part 3, if [1.4.1] was a while ago.
 
-**Setup:** a GPU with at least 16 GB. The solutions notebook ran in 14 minutes on an RTX 5090 Laptop GPU, and GPU memory
-peaked at 16.2 GB with both models loaded. The models download about 9 GB (Qwen2.5-VL-3B 7.1 GB, LLaVA-OneVision-0.5B 1.7
+**Setup:** allow some headroom above the 16.2 GB of GPU memory used at the peak with both models loaded.
+The solutions notebook ran in 14 minutes on an RTX 5090 Laptop GPU. The models download about 9 GB (Qwen2.5-VL-3B 7.1 GB, LLaVA-OneVision-0.5B 1.7
 GB) and the COCO photos about 70 MB. The optional zoo in the Bonus needs 25 GB more (PaliGemma 2 5.7 GB, which is gated;
 Molmo 2 19 GB).
 '''
@@ -114,7 +110,7 @@ no image at all.
 > ##### Learning Objectives
 >
 > - Implement attention knockout as an edit of the attention pattern, and apply it to a window of layers
-> - Find the layer after which the image no longer matters, with background and text-only controls
+> - Find how late a knockout still affects accuracy, with background and text-only controls
 > - Understand why "knockout changes nothing" and "the information isn't there" are different claims
 
 ### 3️⃣ Patch the Image, Not Just the Answer
@@ -126,7 +122,7 @@ this section's main figure, for Qwen2.5-VL with LLaVA-OneVision drawn on the sam
 > ##### Learning Objectives
 >
 > - Implement a layer-by-position patching sweep on a real VLM
-> - See the colour move from the image tokens to the answer, and test whether it passes through the question on the way
+> - Test whether patching the question alone can restore the colour margin at any sampled layer
 > - Understand why a failed last-position patch does not mean the image wasn't used
 
 ### 4️⃣ Reading Visual Tokens
@@ -359,9 +355,9 @@ Part 3:
   from `clean`. `positions` is either one list of positions shared by every row, shape `(n,)`, or one list per row,
   shape `(batch, n)`. (On a real model, the object sits at different positions in different images.)
 - `normalised_recovery(patched, clean, corrupt)`: $(\text{patched} - \text{corrupt}) / (\text{clean} - \text{corrupt})$,
-  elementwise. 0 means the patch did nothing, 1 means it restored the clean answer. Raise a `ValueError` if any
-  denominator is not finite or not strictly positive (a pair where the model doesn't prefer the clean answer on the clean
-  input isn't a valid contrast), and **don't clip**: values outside $[0, 1]$ are information.
+  elementwise. A value of 0 leaves the margin unchanged and 1 restores the clean margin. Raise a `ValueError` unless
+  every clean-minus-corrupt difference is finite and strictly positive. The clean margin itself can be negative.
+  For example, with clean −1, corrupt −3 and patched −2, recovery is 0.5. Keep values outside $[0,1]$ too.
 '''
 
 # ! CELL TYPE: code
@@ -828,14 +824,16 @@ from now on, as absolute sequence positions, shape `(batch, n)`:
 | set | positions |
 |---|---|
 | `image` | every image token |
-| `object` | the image tokens the target covers (the same number for every scene in a batch) |
-| `distractor` | the image tokens the distractor covers |
+| `object` | cells sampled without replacement from those the target covers by at least half |
+| `distractor` | cells sampled the same way for the distractor |
 | `background` | as many image tokens as `object`, chosen at random among those that touch neither shape |
 | `question` | every text position after the image, except the last (the question and the chat template) |
 | `last` | the last position, where the answer is predicted |
 | `full` | every position in the sequence |
 
-`text` (every position after the image, the last included) is where the knockout blocks reads *to*.
+The smallest target count in a batch sets the sample size for `object` and `background`. If one scene has 12 eligible
+target cells and another has 16, we take 12 from each. The distractors have their own batch minimum.
+`text` includes every position after the image, including `last`. These are the queries we'll block from reading the image.
 '''
 
 # ! CELL TYPE: code
@@ -959,10 +957,10 @@ llava: with the image 1.000, text only 0.266, shuffled image 0.312</pre>
 
 ## Attention knockout
 
-Information moves between positions only through attention: in every layer, each query position takes a weighted
-average of the value vectors at the key positions it attends to. So if we stop a set of queries from attending to a set
-of keys, from layer $L$ to the last layer, then whatever the queries know about those keys must have been read in layers
-$0, \dots, L-1$. Sweep $L$ from the last layer down to 0 and you find the layers where the reading happens
+In these causal decoders, attention lets each query read a weighted average of value vectors at other positions.
+Suppose we block *all* text positions after the image from reading *any* image key from layer $L$ onwards.
+The text can still use information it read in layers $0,\dots,L-1$. If we block only some image keys, other
+keys can also pass on the same clue later. We'll sweep $L$ and see when the cut affects accuracy
 ([Geva et al., 2023](https://arxiv.org/abs/2304.14767) did this for factual recall; [Zhang et al.,
 2024](https://arxiv.org/abs/2411.18620) for image-question flow in LLaVA models).
 
@@ -1069,7 +1067,7 @@ r'''
   accuracy over all scenes, as a dict `{L: accuracy}`.
 
 Each start layer costs one forward pass per batch, so we won't sweep every layer: `depth_grid(n_layers)` (below) takes
-every 4th layer up to two-thirds of the way in, then every layer, because that's where the action turns out to be.
+every fourth layer up to two-thirds of the way in, then every layer for a closer look at the end.
 '''
 
 # ! CELL TYPE: code
@@ -1191,31 +1189,29 @@ background blocked:    0.97 0.97 0.97 0.97 0.97 0.98 0.98 0.98 0.98 0.98 0.98 0.
 
 </details>
 
+How much accuracy do we lose at 12 and 24? Can blocking only the target tell us where the remaining evidence comes from?
+
 <details>
-<summary>Help - how should I interpret this plot?</summary>
+<summary>Answer</summary>
 
-There are four colours, so chance is 0.25, and that's where the two baselines (grey) sit: the question alone doesn't give
-the colour away, and neither does another scene's image.
+Qwen gets 0.984 with the image, 0.250 with text alone and 0.281 with a shuffled image. Uniform guessing scores 0.25.
 
-- **All image tokens blocked (dark blue).** From any start layer up to 28, accuracy stays near chance (at most 0.34). Blocking from
-  layer $L$ still lets layers $0, \dots, L-1$ read the image, so this says that whatever reading the answer needs happens
-  in layer 28 or later. Between 29 and 31 the curve climbs, and from 32 on it's back at the clean accuracy: by then the
-  text has read everything it needs. So the answer to the prediction is no: blocked from layer 12 on, Qwen is at chance.
-- **Object tokens blocked (orange).** Blocking only the image tokens that the target covers by at least half costs a few
-  points at every start layer, nowhere near the whole effect. The colour is also in the tokens the target covers only
-  partly (they're in neither the `object` set nor the `background` set), and the text reads it from there.
-- **Background tokens blocked (dashed).** The same number of tokens away from both shapes: no effect. Blocking reads is
-  not harmful in itself; what matters is which tokens you block.
+- **All image tokens blocked (dark blue).** Accuracy is 0.25 when we start at layer 12 and 0.33 at layer 24.
+  Even starting at 30 costs about half the accuracy (0.48). Waiting until 32 leaves it close to intact (0.97).
+  Reads late in this decoder make a big difference to the answer.
+- **Sampled object tokens blocked (orange).** Accuracy is 0.94 at both 12 and 24. Other keys could carry the same clue,
+  including partially covered cells and any eligible cells left out of the sample. This experiment can't tell us which.
+- **Background tokens blocked (dashed).** Blocking the same number of background tokens leaves accuracy at 0.97
+  for both starts. The choice of keys matters.
 </details>
 
 ## Summary of 2️⃣
 
 - Attention knockout is an edit of the attention pattern: zero the blocked entries and renormalise, from layer $L$ to the
-  end. The start layer at which accuracy recovers bounds where the reading happens.
-- In Qwen2.5-VL-3B the text reads the target's colour late, in layers 28 to 31 of 36. Blocking from layer 12, a third of
-  the way in, leaves the model at chance.
-- "Blocking from layer 32 changes nothing" means the text no longer *needs* the image tokens. It doesn't mean they've
-  stopped carrying the colour. Part 3 checks what they still hold.
+  end. Each point tells us how well the model does if we cut those connections starting at that layer.
+- Qwen scores at chance if we block the entire image from layer 12 onwards. Its accuracy is still only 0.48
+  when we start at 30, but reaches 0.97 at 32.
+- Even if blocking a read costs little, the image tokens might still carry useful information. How can we test that?
 '''
 
 # ! CELL TYPE: markdown
@@ -1231,16 +1227,17 @@ r'''
 # ! TAGS: []
 
 r'''
-Knockout tells you *when* the text reads the image. Patching tells you *where the colour is* at each layer. Take a
-clean scene (the target is red) and its counterfactual (the target is green, say), run both, and at layer $\ell$ copy
-the clean run's residual stream into the counterfactual run at one position set. If the answer swings back towards
-"Red", that position set carried the colour at layer $\ell$.
+Which positions can restore the answer? Take a clean scene (the target is red) and its counterfactual
+(the target is green, say), run both, and at layer $\ell$ copy the clean run's residual stream into the
+counterfactual run at one position set. How far does the answer swing back towards "Red"?
 
 This is the warm-up's `patch_sweep`, with the boundary now the **output of decoder layer $\ell$**, and with
 `adapter.run(batch, resid_edits={layer: fn})`, which replaces that layer's output residual stream `h` (batch, seq,
 d_model) with `fn(h)`, in place of `utils.flow_step`. Your `candidate_margin`, `replace_positions` and `normalised_recovery`
 from Part 1 do the rest. We measure the margin as the logit of the clean colour minus the logit of the counterfactual
-colour, and drop the (rare) pairs where the model doesn't prefer the clean colour on the clean scene.
+colour on both inputs. Keep pairs whose clean margin exceeds their counterfactual margin, even if both are
+negative. As in Part 1, the difference must be finite. A patch at layer $\ell$ changes its *output*, so the
+first attention layer that can use the copy is $\ell+1$. A knockout starting at $\ell$ blocks reads in $\ell$ itself.
 '''
 
 # ! CELL TYPE: markdown
@@ -1389,39 +1386,33 @@ llava, layer:          0     4     8    12    16    17    18    19    20    21  
 
 </details>
 
+Compare the five patches at Qwen's layer 31. Does either model show the question-only peak you saw in the toy?
+
 <details>
-<summary>Help - how should I interpret this plot?</summary>
+<summary>Answer</summary>
 
-Read it left to right, as the forward pass does.
-
-- **Up to about 0.85 of the depth**, copying every image token from the clean run (red) recovers everything, and copying
-  the last position (purple) or the question (teal) recovers nothing. The colour exists only in the image tokens. The
-  target's own tokens (orange) carry about two-thirds of it, and background tokens (dashed red) almost none.
-- **At about 0.85 of the depth** (Qwen's layers 31 to 33) the red and purple curves cross: image patching falls to zero
-  as last-position patching rises to one. This is the same window where the knockout curve (dark blue) climbs from chance
-  to full accuracy. Two different interventions, one on the attention pattern and one on the residual stream, put the
-  move in the same three layers.
-- **The question never lights up.** In the warm-up organism the colour went image → question → answer, and patching the
-  question worked during its window. Here the teal curve stays near zero: the last position reads the colour straight
-  from the image tokens.
-- **LLaVA-OneVision (faded)** has the same shape, earlier and in two steps: by its layer 16 (0.7 of the depth) about 0.3
-  of the colour has moved to the last position, and the rest moves over layers 21 to 23. It skips the question too
-  (0.00 at every layer).
-
-If you'd patched only the last position, as is common in text-only patching, you'd have seen nothing for the first
-80% of the network and might have concluded that nothing image-related happens there. It's the image patch that shows
-where the colour is.
+- **Qwen (solid).** Through layer 30, patching the whole image restores at least 0.95 of the margin, and patching
+  the last position restores at most 0.05. At layer 31 the two recoveries are 0.49 and 0.48. Patching the sampled
+  target, background or question positions gives 0.33, 0.03 or 0.05 respectively.
+- By layer 33, image recovery falls to 0.00 and last-position recovery reaches 0.92. Compare the knockout result.
+  Blocking reads from 30 onwards leaves accuracy at 0.48, while starting at 32 leaves it at 0.97. Both tests
+  point to a late change. They use different interventions and different scales.
+- **LLaVA-OneVision (faded).** At layer 16 of 24, patching the image restores 0.72 and the last position 0.27.
+  By layer 21 those numbers are 0.27 and 0.73. Here we have only the patching curves.
+- **Question (teal).** The largest mean recovery across Qwen's 18 sampled layers is 0.08. All 12 LLaVA means
+  round to zero. A direct read from the image would fit this pattern. So would a relay that needs other positions
+  patched alongside the question. A short-lived peak could also fall between samples.
 </details>
 
 ## Summary of 3️⃣
 
 - Patching a set of positions at layer $\ell$ asks "does this set carry the difference at layer $\ell$?". Patch the whole
   sequence as a sanity check (it must recover 1 everywhere), then split it into position sets.
-- In both models the colour sits in the image tokens for most of the network, then moves to the last position over a
-  few layers, at the same depth where knockout stops mattering.
-- It doesn't pass through the question tokens. The image → question → answer relay that you built into the organism,
-  and that [Zhang et al. (2024)](https://arxiv.org/abs/2411.18620) report for other LLaVA models and tasks, isn't how
-  these two models answer this question.
+- In both models, patching the image works best early and patching the last position works best late.
+  These recoveries come from separate runs. They needn't add to one.
+- We see little evidence that the question positions alone can restore the colour as they did in the toy.
+  This leaves open a role for the question, including a redundant route. Compare the relay
+  [Zhang et al. (2024)](https://arxiv.org/abs/2411.18620) report for other LLaVA models and tasks.
 '''
 
 # ! CELL TYPE: markdown
@@ -1437,7 +1428,7 @@ r'''
 # ! TAGS: []
 
 r'''
-Part 3 found *where* the colour is. Can we also read *what* an image token holds, the way the logit lens reads a text
+Part 3 found which patches restore the colour margin. Can we also read *what* an image token holds, the way the logit lens reads a text
 token in [7.1]? [Neo et al. (2024)](https://arxiv.org/abs/2410.07149) found that in LLaVA, the logit lens applied to
 the image tokens covering an object often decodes to that object's name. That's a striking result, and an easy one to
 over-read, so we'll test it on real photos with three readers and four controls.
@@ -1901,17 +1892,17 @@ r'''
 <details>
 <summary>Help - how should I interpret this plot?</summary>
 
-The thick line in each panel is the local hit rate (a top-5 word names the object under the token), and the two grey
-lines are its controls, near the $5/80 = 0.0625$ of a reader that ranks at random. Compare each thick line with its own
-grey lines, not with the other panels.
+The thick line in each panel is the local hit rate (a top-5 word names the object under the token). Compare it
+with its two grey controls, near the $5/80 = 0.0625$ of a reader that ranks at random. Now compare the thick lines
+across panels at the same layer.
 
 - **Logit lens.** Low and flat up to layer 28, just above its controls (so yes, it beats the random-state control at
   layer 0, but not by much), then a jump at the last layers. This is the [7.1] picture: the logit lens reads a state
   in the output basis, and image tokens only get there near the end.
-- **Contextual lens.** The highest at *every* layer, far above its controls. It compares a state with text states from
-  the same layer, so it doesn't need the state to be in the output basis. But look at its dashed line: background tokens
-  also name objects that are elsewhere in the photo. Part of what it finds is "what is in this image", not "what is
-  under this token".
+- **Contextual lens.** This reader leads through layer 32. At layer 35 the logit lens overtakes it, with a local
+  hit rate of about 0.63 against 0.43. The contextual lens compares a state with text states from the same layer,
+  so it can work before the state is in the output basis. Look at its dashed line too. Even background tokens
+  name objects elsewhere in the photo.
 - **Patchscope.** Above its controls in the early layers, falling to them by layer 28. Its broad and background lines
   sit together and above the local line: it mostly reports what's in the image, whichever token you hand it.
 
@@ -1938,14 +1929,16 @@ token when it answers a question about the dog. That takes an intervention. We a
 this image? Answer with one word.", score the answer by the log-probability of the right class among the 80 candidates,
 and block (in every layer, as in Part 2) the text from reading:
 
-- the object's tokens where the logit lens at layer 32 (where it reads best, as you just saw) has the right class in its
-  top 5 (**lens-hit tokens**);
+- a sample of the object's tokens where the layer-32 logit lens puts the right class in its top 5 (**lens-hit tokens**)
 - the same number of the object's tokens where it doesn't (**lens-miss tokens**);
 - the same number of background tokens;
 - all the object's tokens, or the whole image.
 
-If the lens identified the tokens the answer relies on, blocking lens-hit tokens should hurt more than blocking lens-miss
-tokens.
+For each photo, we draw as many tokens per matched group as the smallest of the three groups allows.
+If one is empty, the photo still counts in the means, with no removal in any matched group.
+The all-object condition uses every eligible cell on that photo, unlike the sampled scene targets in Part 2.
+
+If the lens finds tokens the answer relies on, blocking hits should hurt more than blocking misses.
 '''
 
 # ! CELL TYPE: code
@@ -1974,14 +1967,23 @@ r'''
 
 </details>
 
-Blocking the lens-hit tokens lowers the log-probability of the right class by 0.168. The same number of lens-miss tokens
-(+0.023) or background tokens (+0.016) costs nothing. So at layer 32 the logit lens does pick out tokens that the answer
-reads more than the object's other tokens: here, description and use overlap.
+Blocking the lens-hit tokens lowers the mean log-probability of the right class by 0.168. Blocking the same
+number of lens-miss tokens or background tokens changes it by +0.023 or +0.016. So the layer-32 lens picks
+out tokens whose removal hurts more on average.
 
-Keep the scale in view, though. Blocking *every* token of the object costs 0.305, and blocking the whole image costs
-5.048. Most of what the answer takes from the image is neither where the object is nor where the lens finds it. A lens
-hit tells you where a reader finds the word; only the intervention tells you how much the answer depends on it, and here
-that's a small part of the whole.
+Blocking *every* object token costs 0.305, and blocking the whole image costs 5.048. Can we divide those two
+numbers to find the share of evidence in the object? Which run would you need to measure the cost of blocking
+the object *after* blocking the rest of the image?
+
+<details>
+<summary>Answer</summary>
+
+Suppose another part of the image supplies the same clue. Removing either part alone could cost very little,
+even if losing both is disastrous. That makes the ratio a poor guide to where the evidence is.
+
+We need one more run, with only the object tokens readable among the image tokens. Call its mean log-probability
+$S$. Blocking those last tokens brings us to $-5.874$, so the extra cost is $S-(-5.874)$. The table doesn't give us $S$.
+</details>
 '''
 
 # ! CELL TYPE: markdown
@@ -2090,8 +2092,9 @@ rather than a lambda in a loop. `gather` along the key axis with an index of sha
 picks each row's own target tokens.
 </details>
 
-Now the comparison. The cell finds Qwen's top 10 heads, draws 30 layer-matched random sets, and steers with each
-($\delta = 3$, so the distractor's tokens get $e^3 \approx 20$ times their attention in the chosen heads).
+The cell finds Qwen's top 10 heads, draws 30 layer-matched random sets, and steers with each.
+With $\delta=3$, the distractor's attention *odds* multiply by $e^3\approx20$. After renormalisation,
+a distractor that started with 20% of the attention would get about 83%.
 
 **Make a prediction first:** the top 10 heads were chosen *because* they attend to the target. Will pushing their attention
 to the distractor move the answer further than pushing 10 random heads from the same layers?
@@ -2149,9 +2152,9 @@ steering effect is built into the selection. The paper's other test, necessity, 
   from the model's own text at the same layer, and a Patchscope. Which one "works" depends on the depth, and every hit
   rate means something only next to its shuffled-label and random-state controls.
 - Background tokens are the control that catches a reader that finds the image's contents rather than the token's.
-- Blocking the tokens where the lens finds the object costs the answer more than blocking other object tokens (0.168
-  log-prob, while lens-miss tokens cost nothing), but all object tokens together cost 0.305, against 5.048 for the whole
-  image. A lens hit is a description; how much the answer uses it is a separate, causal question.
+- Blocking lens hits changes mean log-probability by −0.168, compared with +0.023 for matched misses.
+  Blocking all object tokens costs 0.305, against 5.048 for the whole image. The size of either effect
+  depends on what the model can still read.
 - Visual heads found by attention to the target steered the answer far better than layer-matched random heads on Qwen
   (2.838 against at most 1.297). Whether they're also necessary is in the quiz.
 '''
@@ -2378,7 +2381,9 @@ r'''
 ## Reveal
 
 <details>
-<summary>Q1. LLaVA-OneVision's knockout (answer: d, 16 to 19)</summary>
+<summary>Q1. LLaVA-OneVision's knockout</summary>
+
+**Answer.** d, 16 to 19.
 
 Blocked from any start layer up to 16, LLaVA-OneVision is near chance (0.25 to 0.27); blocked from 17 on, it's at 1.00.
 The edge is at layer 17 of 24, about 0.74 of the way in, earlier than Qwen's 32 of 36. A second set of 32 scenes gave the
@@ -2389,7 +2394,9 @@ measures the whole margin. If you answered e, you scaled Qwen's edge to LLaVA's 
 </details>
 
 <details>
-<summary>Q2. Where, not what (answer: d, 0.5 to 0.75)</summary>
+<summary>Q2. Where, not what</summary>
+
+**Answer.** d, 0.5 to 0.75.
 
 At layer 27 the last position recovers 0.623 of the position answer, against 0.02 for colour (a second set of 64 pairs
 gave 0.634). Position leaves the image tokens earlier than colour does (image recovery 0.238 at layer 21, while colour
@@ -2400,7 +2407,9 @@ property of the fact, not of the model. If you answered a, you carried colour's 
 </details>
 
 <details>
-<summary>Q3. Three readers on LLaVA (answer: A = C &lt; B)</summary>
+<summary>Q3. Three readers on LLaVA</summary>
+
+**Answer.** A = C &lt; B.
 
 At LLaVA's layer 12, the contextual lens finds the object under the token for 0.496 of object tokens, the Patchscope for
 0.140 and the logit lens for 0.121. But the controls tell different stories. The contextual lens is far above its
@@ -2413,7 +2422,9 @@ early-layer Patchscope, which is above its controls.
 </details>
 
 <details>
-<summary>Q4. Two objects in a photo (answer: e, 0.8 or more)</summary>
+<summary>Q4. Two objects in a photo</summary>
+
+**Answer.** e, 0.8 or more.
 
 Patching only the first object's tokens at layer 8 puts back a median of 0.906 of the margin, over 37 photos (0.906 and
 0.886 on each half; the mean, 1.189, is pulled up by photos with small margins). That's more than the 0.67 of the
@@ -2425,7 +2436,9 @@ object over the whole photo; at this depth, it hasn't.
 </details>
 
 <details>
-<summary>Q5. Are the visual heads necessary? (answers: margin; d, 0.5 to 0.8)</summary>
+<summary>Q5. Are the visual heads necessary?</summary>
+
+**Answers.** margin; d, 0.5 to 0.8.
 
 Ablating the top 10 heads leaves the accuracy at 0.984, as with nothing ablated, while the 10 random sets leave it
 between 0.953 and 0.984: by accuracy, the top set is no worse than random. But it cuts the mean margin from 6.66 to
@@ -2588,9 +2601,9 @@ r'''
 
 Put any image and question through the knockout and the logit lens. The cell below uses one of the COCO photos (a
 motorcycle with riders) and asks for its main object; swap in your own (`Image.open("my_photo.jpg").convert("RGB")`,
-cropped square and resized to 448 × 448 for Qwen) and your own candidate answers, each with a different first token. It
-prints the probabilities of the candidates (renormalised over them) as the image is blocked from later and later
-layers, and draws, for every image token, the candidate word the logit lens ranks first at a layer you choose.
+cropped square and resized to 448 × 448 for Qwen) and your own candidate answers, each with a different first token.
+Changing `my_candidates` changes the printed probabilities, renormalised over those answers. The lens map
+uses Part 4's fixed vocabulary of 80 classes. Change `my_layer` to see how its labels vary with depth.
 '''
 
 # ! CELL TYPE: code
@@ -2749,7 +2762,7 @@ uses Hugging Face's attention interface. So Part 2's knockout runs on two more f
   that uses Qwen's tokenizer. It sees the image as a low-resolution view plus high-resolution crops (392 image tokens for
   one of our scenes).
 
-The two downloads add about 6 GB and 19 GB, and each model needs up to about 10 GB of GPU memory, so this cell is off by
+The two downloads add about 6 GB and 19 GB, and the larger run peaked at 10.9 GB of GPU memory, so this cell is off by
 default. Set `RUN_ZOO = True` to run it.
 '''
 
@@ -2776,15 +2789,17 @@ if RUN_ZOO:
 # ! TAGS: []
 
 r'''
-We ran this cell once, on the first 32 scenes:
+We ran this cell on the first 32 scenes. As in Q1, the edge is the first start whose accuracy and every later
+one stay within 0.05 of the intact run. For PaliGemma 2, 30/32 at layer 19 misses 1.00 by 0.0625.
+Divide the edge by the index of the last layer to get relative depth.
 
 | model | layers | accuracy with the image blocked from layer $L$ on | edge | relative depth |
 |---|---|---|---|---|
-| PaliGemma 2 | 26 | 0.28 for $L \le 12$, rising from 0.34 at 13 to 0.94 at 19, 1.00 from 20 | 19 | 0.76 |
+| PaliGemma 2 | 26 | 0.28 for $L \le 12$, rising from 0.34 at 13 to 0.94 at 19, 1.00 from 20 | 20 | 0.80 |
 | Molmo 2 | 36 | 0.28 for $L \le 20$, 0.47 at 24, 0.97 at 25, 1.00 from 27 | 25 | 0.71 |
 
-(GPU memory peaked at 6.3 GB for PaliGemma 2 and 10.9 GB for Molmo 2.) Both have the edge LLaVA-OneVision had in Q1, at
-around 0.7 to 0.75 of the depth, earlier than Qwen2.5-VL's 0.91. One difference to keep in mind: in PaliGemma 2 the image
+GPU memory peaked at 6.3 GB for PaliGemma 2 and 10.9 GB for Molmo 2. Compare their edges with
+LLaVA-OneVision's 0.74 in Q1 and Qwen2.5-VL's 0.91. In PaliGemma 2 the image
 and the question form a prefix that attends both ways, and we only block the text from reading the image, not the
 image from reading the question. Running Part 3's patching on the zoo needs each family's grid: PaliGemma's is a single
 16 × 16 grid, while Molmo's crops overlap, so mapping an object to its tokens is a project of its own.

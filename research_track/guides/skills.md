@@ -110,9 +110,9 @@ compression behavior.
 
 ### W15 · Distinguish arc and chord distances
 
-Use G19’s curved-feature question in W15. In 11.6, compare arc and chord references
-with `distance_stress`, then check whether `cyclic_neighbor_score` can distinguish
-the metric on the same states.
+Use G19’s curved-feature question in W15. In 11.6, compare the arc and chord
+distance matrices with `distance_stress`. For the three points below, find the
+single nearest neighbor directly. Does `cyclic_neighbor_score` test the same thing?
 
 **Try it.** Three feature states lie on a unit circle at 0°, 30° and 180°. From 0°,
 compute shortest arc and straight-line distances to the other two. Would finding the
@@ -122,7 +122,8 @@ preserves?
 <details><summary>Check W15 with lesson 11.6</summary>
 
 The arcs are π/6 and π. The chords are about 0.518 and 2. Both rank 30° nearest.
-Neighbor agreement leaves the metric unresolved, so compare actual distances across
+The lesson’s `cyclic_neighbor_score` checks the two nearest other points. With three
+points it always takes both, whatever the metric. Compare actual distances across
 angular separations before inferring which geometry is preserved.
 
 </details>
@@ -151,7 +152,9 @@ water decoy in the result and retain the threshold.
 
 Use 7.5’s AUROC and readout accuracy exercises to test A27’s classifier comparison on
 W19’s unseen topics. Score raw and sparse probes on identical labels, reporting
-within-topic, pooled, and frozen-threshold scores.
+within-topic, pooled, and frozen-threshold scores. Apply the cutoff below directly
+to the feature scores. `readout_accuracy` fits a ridge classifier and thresholds its
+predictions at zero.
 
 **Try it.** Two held-out topics each have one positive and one negative. A sparse
 feature scores topic X (0.9, 0.8) and topic Y (0.4, 0.3), positive first. Compute
@@ -187,9 +190,11 @@ the other route's value while editing the receiver.
 
 ### W24 · Separate routing from value writes
 
-Use A36’s query–key perspective on W24’s intervention. In 8.7, call `measured_effect`
-twice on the same feature removal, changing only `freeze_attention`. The paired
-difference measures sensitivity to recomputing routing in that experiment.
+Use A36’s query–key perspective on W24’s intervention. In 8.7, call `real_effect`
+twice on the same feature removal. Use `freeze=()` to recompute attention and
+`freeze=("hook_pattern",)` to hold all attention patterns at their clean values.
+Keep the dose and metric fixed. The difference measures sensitivity to recomputing
+routing in that experiment.
 
 **Try it.** A head’s two values contribute (+2, −2) to a margin, with attention
 weights (3/4, 1/4). An edit raises the first value contribution to +4 and reverses
@@ -264,9 +269,9 @@ pass the collapsed control.
 
 ### W34 · Separate training from candidate selection
 
-Reuse 9.4’s matched base and fine-tuned agreement-rate comparison. In W34, cross
-checkpoints with G47’s candidate-selection ablation and score puzzle correctness on
-the same prompts.
+Adapt 9.4’s matched base and fine-tuned comparison to W34. To separate policy
+learning from candidate selection as in the G47 assignment, score puzzle correctness
+on the same prompts at each checkpoint with selection on and off.
 
 **Try it.** On 20 matched puzzles, the base policy solves 8 unaided and 14 with
 candidate selection. The shaped policy solves 12 unaided and 15 with the same
@@ -326,9 +331,9 @@ groups, retraining protocol and evaluation panel.
 
 **Do.** Two frozen monitors see the same four positive and four negative
 items. Their first alert times on positive items are $(1,5,7,\text{none})$
-and $(2,3,\text{none},\text{none})$. Each flags one negative before step
-four. Fix step four as the action deadline. Compare the readers at the same
-false-alarm budget.
+and $(2,3,\text{none},\text{none})$. Each flags exactly one negative in
+the entire run, before step four. Fix step four as the action deadline.
+Compare the readers at the same false-alarm budget.
 
 <details><summary>Check your reasoning</summary>
 
@@ -344,9 +349,8 @@ monitor using only inputs it would have at that time.
 ### W45 · Compare monitors at one budget
 
 Use 9.5’s frozen thresholds and false-positive counts to compare the G44 internal and
-text monitors. In W45 we had already seen the stories when we picked our
-network, so that result is exploratory. Here, choose first and open the new task family
-afterwards.
+text monitors. Follow W45’s statistics question and reserve a new task family to
+test the rule you choose on validation.
 
 **Try it.** On target validation, an internal monitor flags violations P1 and P2 plus
 clean N1. A text monitor flags P2, P3 and P4 plus clean N1 and N2. With at most one
@@ -424,9 +428,15 @@ world should use the same definition of positive.
 
 ### W53 · Spend one discriminating probe
 
-Apply A65's equal-budget audit to W53's blind discovery stage. Use lesson 7.6's
-`probe_disagreement` and `choose_probe` to allocate calls from a frozen pool. Keep
-separate confirmation calls for the output effect.
+In the B11 guide, try the toy audit in W53’s bonus. Give the two reviewers equal
+budgets as in the A65 assignment. For the reviewer who sees activations, use Part 2
+of lesson 7.6. Make a NumPy array called `predictions` with one row per rule and
+columns for baseline (all zeros), dark and bright. Set `observed = {0: 0.0}`.
+Compute `weights = hypothesis_weights(predictions, observed, sigma=0.1)`. Compare
+`probe_disagreement(predictions, weights)` with the choice from
+`choose_probe(predictions, weights, observed)`. A miss reduces a rule’s weight in
+the lesson. For the hand check below, only exact matches survive. Save fresh calls
+to test the output.
 
 **Try it.** Three candidate shortcut rules agree on the observed baseline. They
 predict activation changes of 0, 0, 2 on a dark-background probe and 0, 1, 1 on a
@@ -464,9 +474,11 @@ scenes unchanged. Preserve failures and use fresh worlds for the transfer.
 
 ### W57 · Measure recall before action
 
-Use A64 to name a response an alert could trigger. Take the 10-second
-deadline of W57's toy exercise to lesson 9.5. Freeze `threshold_at_fpr` on calibration
-negatives, and count only detections that come in time on the held-out scenarios.
+Use A64 to name a response an alert could trigger. Take the 10-second deadline
+from W57’s bonus in the B12 guide and apply it to lesson 9.5. For the calibration
+negatives, set all labels to zero and freeze the cutoff returned by
+`threshold_at_fpr(scores, labels, fpr=0.25)`. Check alert times separately on the
+held-out scenarios.
 
 **Try it.** Allow 25% false positives. Calibration negatives score 0.90, 0.80, 0.80,
 0.20. Flag strictly above the lowest valid cutoff. Fresh negatives score 0.85, 0.80,

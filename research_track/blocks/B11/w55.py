@@ -6,6 +6,7 @@ combination. Index 0 is what the original did, so `scores[0, 0, 0, 0, 0, 0]` is 
 
 from __future__ import annotations
 
+import argparse
 import json
 import sys
 from collections import Counter
@@ -364,7 +365,10 @@ def is_it_lost(
 
 def is_it_lost_summary(result: dict) -> str:
     head = "".join(f"{name:>12}" for name in result["first five"])
-    lines = [f"{'the states without a start token':<38}{'right':>9}{head}"]
+    lines = [
+        "We count correct first tokens.",
+        f"{'the states without a start token':<38}{'right':>9}{head}",
+    ]
     lines += [
         f"{name:<38}{hits:>3} of {result['countries']}"
         + "".join(f"{word:>12}" for word in result["words"][name])
@@ -460,7 +464,8 @@ def look_back(
     return "\n".join(
         [
             (
-                f"Put in after {after} blocks, GPT-2 is right for {int(hits.sum())} of {len(names)} countries "
+                f"We put the state in after {after} blocks. GPT-2 gets the first token right "
+                f"for {int(hits.sum())} of {len(names)} countries "
                 f"({percent(hits.double().mean().item())}) {where}."
             ),
             f"How much *{last}* looks at x in block 3, before any repair there:",
@@ -469,12 +474,15 @@ def look_back(
     )
 
 
-def in_order(settled: Sequence[int]) -> tuple[int, ...]:
+def in_order(settled: Iterable[int | str]) -> tuple[int, ...]:
     """The numbers of some decisions, the smallest first, and each one once."""
-    numbers = sorted({int(number) for number in settled})
-    if not set(numbers) <= set(range(len(DECISIONS))):
-        raise ValueError(f"The decisions have the numbers 0 to 5, and you wrote {settled}.")
-    return tuple(numbers)
+    numbers = set()
+    for number in settled:
+        index = int(number)
+        if (not isinstance(number, str) and number != index) or index not in range(len(DECISIONS)):
+            raise ValueError(f"The decisions have the numbers 0 to 5, and you wrote {settled}.")
+        numbers.add(index)
+    return tuple(sorted(numbers))
 
 
 def experiment(
@@ -615,7 +623,7 @@ def details(result: dict) -> str:
     if "other countries" in more:
         others = more["other countries"]
         lines.append(
-            f"  {others['count']} other countries: {percent(others['put in'])}, and "
+            f"  {others['count']} other countries (first token only): {percent(others['put in'])}, and "
             f"{percent(others['name in the prompt'])} with their names written in the prompt"
         )
     lines.append(
@@ -939,9 +947,21 @@ w55 = sys.modules[__name__]  # so that `rebuild` reads the same here and in the 
 
 
 if __name__ == "__main__":
-    if "--again" in sys.argv:  # run GPT-2 in all 64 ways, for both questions
+    parser = argparse.ArgumentParser(description=experiment.__doc__, allow_abbrev=False)
+    action = parser.add_mutually_exclusive_group()
+    action.add_argument("--again", action="store_true", help="rerun both questions all 64 ways")
+    action.add_argument("--details", action="store_true", help="show more of the saved results")
+    action.add_argument("--first-try", action="store_true", help="try one reading of the paragraph")
+    action.add_argument("--is-it-lost", action="store_true", help="omit the start token")
+    action.add_argument("--language", action="store_true", help="ask about languages")
+    parser.add_argument("--save", action="store_true", help="update the saved results and figure")
+    options = parser.parse_args()
+    if options.save and (options.details or options.first_try):
+        parser.error("--details and --first-try only print results and cannot be used with --save")
+
+    if options.again:
         made = {question: core.readable(run_every_lab(question)) for question in ANSWERS}
-        if "--save" in sys.argv:
+        if options.save:
             text = json.dumps(made) + "\n"
             (core.HERE / "results" / "W55_ways.json").write_text(text, encoding="utf-8")
         else:
@@ -951,21 +971,21 @@ if __name__ == "__main__":
             )
             same = sum(a == b for a, b in zip(new, before, strict=True))
             print(f"{same:,} of {len(new):,} answers are the same as in the saved run.")
-    elif "--details" in sys.argv:
+    elif options.details:
         print(details(core.saved("W55")))
-    elif "--first-try" in sys.argv:
+    elif options.first_try:
         print(first_look(first_try()))
-    elif "--is-it-lost" in sys.argv:
+    elif options.is_it_lost:
         lost = core.readable(is_it_lost())
         print(is_it_lost_summary(lost))
-        if "--save" in sys.argv:
+        if options.save:
             lost["others"] = core.readable(is_it_lost(question="others"))
             text = json.dumps(lost, indent=1) + "\n"
             (core.HERE / "results" / "W55_lost.json").write_text(text, encoding="utf-8")
-    elif "--language" in sys.argv:
+    elif options.language:
         languages = core.readable(experiment(question="language"))
         print(summary(languages))
-        if "--save" in sys.argv:
+        if options.save:
             kept = {
                 name: languages[name] for name in ("countries", "original", "scores", "sentences")
             }
@@ -973,4 +993,4 @@ if __name__ == "__main__":
             text = json.dumps(kept) + "\n"
             (core.HERE / "results" / "W55_language.json").write_text(text, encoding="utf-8")
     else:
-        core.command("W55", experiment, summary, draw)
+        core.command("W55", experiment, summary, draw, save=options.save)

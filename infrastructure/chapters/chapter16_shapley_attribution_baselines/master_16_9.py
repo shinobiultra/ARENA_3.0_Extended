@@ -8,8 +8,9 @@ r'''
     {"title": "Data Shapley by Retraining", "icon": "1-circle-fill", "subtitle": "(15%)"},
     {"title": "Monte Carlo Data Shapley", "icon": "2-circle-fill", "subtitle": "(15%)"},
     {"title": "Per-Example Gradients and Ghost Dot Products", "icon": "3-circle-fill", "subtitle": "(20%)"},
-    {"title": "In-Run Data Shapley", "icon": "4-circle-fill", "subtitle": "(25%)"},
-    {"title": "Does the Credit Mean Anything?", "icon": "5-circle-fill", "subtitle": "(20%)"},
+    {"title": "In-Run Data Shapley", "icon": "4-circle-fill", "subtitle": "(20%)"},
+    {"title": "Does the Credit Mean Anything?", "icon": "5-circle-fill", "subtitle": "(15%)"},
+    {"title": "Held-out Quiz", "icon": "bullseye", "subtitle": "(10%)"},
     {"title": "Bonus", "icon": "star", "subtitle": "(5%)"},
 ]
 ```
@@ -44,40 +45,29 @@ r'''
 # ! TAGS: []
 
 r'''
-Here is a small experiment. We take 128 handwritten digits, half of them 1s and half of them 7s, and train a tiny neural network to tell them apart. Before training, we secretly
-flip the labels of 12 of the images, so that six 1s are labelled "7" and six 7s are labelled "1". The trained network still classifies 63 of the 64 test images correctly, with a
-test loss of 0.149. If we switch off the 12 mislabelled images and rerun exactly the same training, it gets all 64 right and the test loss drops to 0.057.
+We train a tiny network to tell 1s from 7s on 128 handwritten digits. Before training, we secretly flip six labels in each direction. Could you pick out the 12 mistakes from the way each image changes the model during training?
 
-Now suppose you didn't know which 12 images were mislabelled. Could you find them by asking the trained model *which of its training examples helped it, and which ones hurt?*
+Suppose we remove the 12 images your method thinks are most harmful and train again. Will test loss fall as far as if we'd removed the actual mistakes, fall only a little, or even rise?
 
 This is the question of **data attribution** (or **data valuation**), and it matters well beyond toy digit classifiers. Which documents in a pretraining corpus actually make a
 language model better? Which examples in a fine-tuning set are responsible for a bad behaviour? If a model reproduces copyrighted text, which training data does it owe that to?
 Interpretability usually asks which *activations* or *components* cause an output; data attribution asks which *training data* caused the model to be the way it is.
 
-The most principled answer comes from cooperative game theory. **Data Shapley** (Ghorbani & Zou, 2019) treats every training example as a player in a game whose payoff is the
+One answer comes from cooperative game theory. **Data Shapley** (Ghorbani & Zou, 2019) treats every training example as a player in a game whose payoff is the
 performance of a model trained on a set of players, and gives each example its Shapley value: its average marginal contribution, over all the ways the dataset could have been
 assembled. It has exactly the properties you'd want from a fair credit assignment. The catch is that computing it requires training a model on many (in principle, all $2^n$)
 subsets of the data.
 
-**In-Run Data Shapley** (Wang, Mittal, Song & Jia, ICLR 2025) changes the question slightly, in a way that makes it almost free to answer. Instead of asking about every possible
-training run, it asks how much each example contributed to *this particular* training run, one gradient step at a time. With a first-order Taylor expansion, each step's
-contribution is a dot product between a training example's gradient and the validation gradient; with a trick called the **ghost dot product**, all of these dot products can be
-computed during the ordinary backward pass without ever storing a per-example gradient. The authors used it to attribute the pretraining data of GPT-2-sized models, something
-retraining-based methods could never do.
+**In-Run Data Shapley** (Wang, Mittal, Song & Jia, ICLR 2025) asks how much each example contributed to *this particular* training run, one gradient step at a time.
+A first-order approximation uses a scaled dot product between a training example's gradient and the validation gradient. The **ghost dot product** lets us compute it without storing a full gradient per example. The authors used it to attribute the pretraining data of GPT-2-sized models.
 
-By the end of this section you'll have built all of it from scratch, on problems small enough that we can check every answer:
+In this section you will:
 
-- exact Data Shapley by training a model on all 256 subsets of an 8-point dataset;
-- Monte Carlo and truncated Monte Carlo estimators, and how much accuracy you buy per model trained;
-- per-example gradients, by writing the backward pass of an MLP by hand, and the ghost dot product identity that avoids materialising them;
-- In-Run Data Shapley with first-order, second-order and exact per-step credit, accumulated over a real SGD run on the digits;
-- and a validation of all of it: against exact values on the toy problem, against 25,600-training-run Monte Carlo Data Shapley on the digits, and against the ground truth of actually deleting data and retraining.
-
-We'll pay particular attention to **controls**. Every attribution score in this notebook is compared against randomly chosen points, against scores computed for the wrong target
-(shuffled validation labels), and against cheap baselines like leave-one-out. Some of the results are not flattering to the method you're implementing. On our digits, first-order
-In-Run credit claims about 2.5 times more improvement than actually happened; plain leave-one-out finds the flipped labels about as well as In-Run credit does; and on the examples
-that *aren't* mislabelled, In-Run credit and retraining-based Data Shapley mostly disagree about which ones matter. Those findings are part of the lesson, so we'll keep them in
-plain view.
+- compute exact Data Shapley on an eight-point dataset by training on all 256 subsets,
+- compare Monte Carlo and truncated Monte Carlo estimates at different training budgets,
+- write the backward pass of an MLP and use ghost dot products to score examples,
+- accumulate first-order, second-order and exact local credit over a real SGD run,
+- compare those scores with retraining estimates and test the advice each method gives by deleting data. We'll also try random deletions and scores computed with shuffled validation labels.
 
 This section assumes you know what a Shapley value is (section [16.1] covers this from scratch; we'll recap what we need), and that you're comfortable with SGD and backpropagation
 at the level of [0.3] Optimization and [0.4] Backprop. Everything runs on a CPU in about a minute, using float64 so that our identity checks hold to many decimal places.
@@ -101,14 +91,13 @@ r'''
 ### 1️⃣ Data Shapley by Retraining
 
 You'll define data valuation as a cooperative game, implement a learning algorithm that can be run on any subset of the data, and compute exact Data Shapley values on an 8-point
-logistic regression problem with a duplicated point, a mislabelled point and a rare point, by training 256 models. You'll compare against leave-one-out and check that the negative
-credit follows the bad label when we move it.
+logistic regression problem with a duplicate, a mislabelled point and a rare point. You'll compare with leave-one-out. If we move the bad label, what happens to the scores?
 
 > ##### Learning Objectives
 >
 > - Understand data valuation as a cooperative game, and why Data Shapley is always defined *relative to a learning algorithm and a utility*
 > - Implement exact Data Shapley by enumerating and training on every subset, and check efficiency and symmetry
-> - See why leave-one-out undervalues duplicated data, and use a label-relocation control to confirm what the values are measuring
+> - Compare how the two scores treat duplicates and use a label swap to test what each measures
 
 ### 2️⃣ Monte Carlo Data Shapley
 
@@ -147,14 +136,23 @@ adds up to what actually happened.
 
 ### 5️⃣ Does the Credit Mean Anything?
 
-Finally, you'll compare In-Run credit with Monte Carlo Data Shapley computed from 25,600 training runs, and test every method with the experiment that matters: delete the lowest-
-or highest-credit examples, retrain, and measure test loss, against matched random deletions, three training seeds and a shuffled-label control.
+You'll compare In-Run credit with Monte Carlo Data Shapley from 200 orderings per seed. Delete the lowest- or highest-credit examples, retrain and measure test loss. Compare with matched random deletions across three training seeds and a shuffled-label control.
 
 > ##### Learning Objectives
 >
 > - Vectorise Monte Carlo Data Shapley over prefixes, and simulate truncation exactly from the results
 > - Implement deletion experiments with matched random controls, and evaluate attribution methods by what deleting data actually does
 > - Report where cheap and expensive methods agree, where they disagree, and which differences are real
+
+### 🎯 Held-out Quiz
+
+You'll repair a label, restrict the game to a pair of examples and change what the validation set rewards. Then you'll keep the learning rate fixed and give the accountant three times as many steps.
+
+> ##### Learning Objectives
+>
+> - Predict when exact retraining agrees with an exact local game and when truncation misses cancelling contributions
+> - Separate changes in validation credit from changes in the trained classifier
+> - Check whether a longer run improves the accuracy of the first-order approximation
 
 ### ☆ Bonus
 
@@ -280,7 +278,7 @@ We'll start with a problem small enough to enumerate: 8 training points in 2D, a
 anything, roughly what a good valuation should say about some of them:
 
 - Points **0 and 1** are exact duplicates (same features, same label). Symmetry says they must get equal credit.
-- Point **6** sits at exactly the same location as points 0 and 1, but with the *opposite* label. It's a mislabelled copy, and it should be harmful.
+- Point **6** sits at exactly the same location as points 0 and 1, but has the *opposite* label.
 - Point **7** is a positive example in an unusual place, far from the other positives. It's less obviously useful.
 
 The validation set is 8 clean points, 4 of each class.
@@ -445,7 +443,7 @@ Write the updates out-of-place (`w = w - ...`) rather than in-place, so you neve
 # ! TAGS: []
 
 r'''
-Let's look at a few coalitions. Before running the cell, predict the sign of each one.
+**Make a prediction first:** what sign will the utility have for point 6 alone, and for points 0 and 6 together?
 '''
 
 # ! CELL TYPE: code
@@ -482,10 +480,15 @@ v({0, 1, 2, 3, 4, 5, 6, 7}) = +0.5082</pre>
 
 </details>
 
-A few things to notice. Training on the mislabelled point alone is very harmful. Training on point 0 *and* its mislabelled copy 6 gives exactly zero: their gradients are equal and
-opposite at every step (at the same $x$, $\sigma(s) - 1$ and $\sigma(s) - 0$ cancel when $\sigma(s) = 0.5$, which is where the model starts and stays). And adding the mislabelled
-point to the two duplicates more than halves their benefit. The marginal contribution of point 6 clearly depends on who else is in the coalition, which is exactly why we need to
-average over coalitions.
+Why does adding point 6 have a different effect in different coalitions?
+
+<details><summary>Answer</summary>
+
+Alone, point 6 hurts validation performance. With point 0, the two identical inputs have opposite labels. Their gradients cancel at the initial prediction of 0.5. The model stays there and the utility is zero.
+
+With *both* positive copies present, point 6 cuts the benefit from 0.5055 to 0.2079. Which of these contexts should determine its credit? Shapley averages over them.
+
+</details>
 '''
 
 # ! CELL TYPE: markdown
@@ -947,7 +950,7 @@ ordering, before adding each example, check whether the current coalition's util
 example's marginal contribution is zero and you don't call `utility_fn`; since nothing changes, the same will be true for every later example in this ordering, so you can stop.
 Otherwise, proceed as in `mc_data_shapley`.
 
-With `tolerance=0`, your function should give exactly the same values as `mc_data_shapley` (with two more utility calls).
+With `tolerance=0`, your values should match `mc_data_shapley` for the same draws. TMC makes one extra utility call for the full-set reference, so it uses $2+nM$ calls against $1+nM$ for plain MC.
 '''
 
 # ! CELL TYPE: code
@@ -2577,12 +2580,13 @@ r'''
 <details>
 <summary>Question - the first-order method overcounts so badly. Why is the paper happy with it?</summary>
 
-The size of the second-order correction relative to the first-order term scales like $\eta\, \|H_{val}\|\, \|\sum_j g_j\|$, i.e. like the size of a step relative to the curvature.
-Our learning rate of 0.1 on raw pixel inputs takes large steps for such a small model: even on the very first step, the first-order prediction of the improvement (0.036) is 60%
-larger than what the step actually achieves (0.0225). Language-model pretraining uses tiny learning rates and many more steps, where each step changes the loss very little and the
-first-order approximation is much better. The paper reports that, for GPT-2, its first-order values closely match Monte Carlo estimates of the per-iteration games (Section 5.2),
-and its analysis of negatively-valued pretraining data uses second-order values, whose ghost implementation costs roughly twice as much as first-order (Table 1). You can see the
-effect of the learning rate directly in the "Try it yourself" cell below.
+Divide the magnitude of the correction by that of the first-order credit for example $i$. When the denominator is nonzero, the ratio is
+
+$$\frac{\eta}{2B}\frac{|g_i^\top H_{val}\sum_j g_j|}{|g_i^\top g_{val}|}.$$
+
+At a fixed checkpoint and batch the ratio shrinks with the learning rate. But if the example and validation gradients are nearly perpendicular, even a small step can give a large relative correction.
+
+On our first step at learning rate 0.1, the first-order prediction (0.036) is 60% larger than the improvement (0.0225). In the paper's GPT-2 experiment, first-order credit closely matched Monte Carlo estimates of the per-iteration games (Section 5.2). The authors used second-order values for their analysis of negatively valued data.
 
 There's a deeper point too. Efficiency is a property of a *game*. The first-order method allocates its approximate game perfectly; it's the game that doesn't match reality. So "the
 values add up" is not, by itself, evidence that an attribution method is right: you have to check what they add up *to*.
@@ -2716,7 +2720,7 @@ Things to try once you've seen the default output:
 
 - Is there a learning rate where even the second-order method breaks down? What happens to the training run itself there?
 - Instead of the learning rate, change the batch size (e.g. 2 or 8, adjusting `epochs` so the number of steps stays reasonable). With bigger batches, there are more interactions between examples in each local game. Does the first-order error grow?
-- Compare the *rankings* rather than the totals (e.g. `np.corrcoef(run["first"], run["exact"])`). Can a method be badly calibrated but still rank well?
+- Compare the rankings with `pd.Series(result["first"].numpy()).corr(pd.Series(result["exact"].numpy()), method="spearman")`, which gives ties their average rank. Can a method be badly calibrated but still rank well?
 '''
 
 # ! CELL TYPE: code
@@ -2759,9 +2763,7 @@ As expected, the first-order error grows with the learning rate: 1% too much cre
 second-order credit is within half a percent of the truth up to 0.1, but breaks down at 0.3, where it allocates only 64% of the improvement. The exact local games are always exact,
 by construction.
 
-Notice that at learning rate 0.3 the run improves the validation loss only marginally more than at 0.1 (0.625 vs 0.611) even though each step is three times larger: most steps
-overshoot and partly undo each other. That's precisely the regime in which Taylor expansions of a single step fail. Small steps, like those of large-model pretraining, are where
-first-order In-Run credit is a faithful accountant.
+Tripling the learning rate from 0.1 to 0.3 barely changes the total improvement (0.611 to 0.625), yet both approximations get worse. To check how often steps undo earlier progress, inspect the validation loss after each update. The two totals alone can't tell us.
 </details>
 '''
 
@@ -2772,9 +2774,9 @@ first-order In-Run credit is a faithful accountant.
 r'''
 ## Summary of 4️⃣
 
-- In-Run Data Shapley splits a training run into one small cooperative game per step, whose players are the examples in the minibatch and whose payoff is that step's improvement in validation loss. The per-step values telescope, so the total credit equals the actual improvement of the run.
+- In-Run Data Shapley splits a training run into one game per step. The players are the examples in the minibatch and the payoff is the improvement in validation loss. Exact local credit sums to that improvement, so the step totals telescope over the run.
 - Taylor-expanding each local game makes it cheap. To first order, an example's credit is $\frac{\eta}{B} g_i \cdot g_{val}$, computable with ghost dot products during the backward pass. The second-order correction needs one Hessian-vector product per step and accounts for curvature and for interactions inside the minibatch.
-- On the toy problem, In-Run values rank the examples almost exactly like exact Data Shapley, but they are a different quantity: they gave the mislabelled point more than twice as much negative credit, because In-Run credit books every push and counter-push of the one full-data trajectory, while Data Shapley averages over sub-datasets in which much of that conflict cancels out.
+- On the toy, exact local In-Run credit and exact Data Shapley agree on signs. Point 6 dominates the Pearson correlation of 0.994. The helpful examples change order, with point 3 moving from fifth under Data Shapley to first under In-Run credit.
 - On the digits, with our learning rate, first-order credit overcounts the improvement by a factor of 2.5 and is noticeably worse at finding flipped labels than the second-order and exact-local credit, which agree with each other almost perfectly.
 
 So far, though, we've only checked that the accountant is internally consistent. Whether its credit means anything about what the *data* did to the model is a separate question,
@@ -2797,11 +2799,10 @@ r'''
 In section 4️⃣ we checked the accountant against itself: exact local games against their Taylor approximations. That tells us the arithmetic is right. It doesn't tell us whether
 In-Run credit says anything true about the data, for two reasons:
 
-1. **It's a different question from Data Shapley.** In-Run values are about one trajectory, with every local game starting from a checkpoint that all the data helped produce. Retraining-based Data Shapley is about what each example adds across many possible training sets. On the toy problem they agreed on the big picture, but there was really only one example to disagree about.
+1. **The games differ.** In-Run credit starts each local game at a checkpoint on one trajectory. Retraining-based Data Shapley averages over possible training sets. We saw on the toy that the difference can change which example ranks first.
 2. **Credit is not causation.** An example that "earned" credit in one run isn't necessarily one you'd want to keep. The test that matters for data curation is an intervention: *delete the data and retrain*.
 
-So in this section we'll compute the expensive ground truth, Monte Carlo Data Shapley on the digits with thousands of real retrainings, and then run the experiment that matters:
-delete the examples each method ranks lowest (or highest), retrain, and measure the test loss, against matched random deletions.
+We'll estimate Data Shapley on the digits with Monte Carlo retraining. Then we'll delete the examples each method ranks lowest or highest, retrain and measure test loss against matched random deletions.
 '''
 
 # ! CELL TYPE: markdown
@@ -2903,7 +2904,7 @@ Implement `mc_from_prefix_utilities`. It takes the orderings, shape `(M, n)`, an
 first `k` examples of ordering `m`, so column 0 is the empty set and column `n` the full dataset), and returns:
 
 - the Monte Carlo Shapley estimate, shape `(n,)`: the marginal contribution of the example in position $j$ of ordering $m$ is `prefix_utilities[m, j + 1] - prefix_utilities[m, j]`;
-- the number of trainings used, not counting the empty and full sets (which only need training once): $M \cdot n$ without truncation.
+- the number of additions evaluated, including any addition that completes the full set. Exclude the initial reference lookups. Each untruncated ordering contributes $n$ additions, so the total without truncation is $Mn$.
 
 With `tolerance > 0`, return what **truncated** Monte Carlo would have computed from the same orderings: the example in position $j$ gets zero if `abs(v_full - prefix_utilities[m,
 k]) < tolerance` for any $k \le j$ (once an ordering is truncated, it stays truncated), and the trainings for truncated positions are not counted. Since we trained every prefix
@@ -2962,8 +2963,9 @@ marginals.flatten())`. For truncation, a boolean "close" matrix of shape `(M, n)
 # ! TAGS: []
 
 r'''
-Now we run it: 200 orderings per seed, so $200 \times 128 = 25{,}600$ trainings per seed, plus leave-one-out (128 more trainings per seed) as a cheap baseline. This takes about
-half a minute in total on a CPU. We keep the per-ordering marginals so that we can estimate how noisy the result is.
+Each seed uses 200 orderings of 128 examples, or 25,600 additions. The batched code actually evaluates $200 \times 129 = 25{,}800$ model rows, including 200 empty prefixes with no updates. Leave-one-out uses another 129 rows (128 omissions and the full reference).
+
+We keep the prefix utilities to estimate sampling noise. The run takes about half a minute on a CPU.
 '''
 
 # ! CELL TYPE: code
@@ -3026,7 +3028,7 @@ truncated MC, tolerance 0.05: 42% of trainings saved, max |change| in values 0.0
 
 A few things to take from this. (The number of seconds will differ on your machine.)
 
-- **Same pie, different slices.** $v(D)$, the improvement from training on all 128 images, is the same 0.6111 that the In-Run accountant allocated: it's the same training run. By efficiency, the Monte Carlo values add up to it exactly. So In-Run credit and Data Shapley are two complete allocations of the same total; the question is how differently they slice it.
+- **Same total, different allocations.** The full-data improvement is 0.6111. Each complete Monte Carlo ordering telescopes to that total, as does exact local In-Run credit. How differently do they divide it up?
 - **The estimate is reasonably stable.** Two independent halves of 100 orderings each agree with a correlation of 0.951. We'll look at how stable it is on the *clean* examples alone below, since that turns out to matter.
 - **Truncation helps less than on large datasets.** With a tolerance of 0.01 (1.6% of $v(D)$), truncated Monte
   Carlo would have skipped 21% of the trainings, but it would have changed some values by up to 0.004,
@@ -3187,7 +3189,7 @@ r'''
 ## The real test: delete and retrain
 
 A data valuation is only useful if acting on it does what it says. So: for each method, remove the $k$ training examples with the **lowest** scores, retrain (same initialisation,
-same schedule, removed examples switched off), and measure the loss on the untouched **test** set. If low credit means harmful, test loss should go down. Then do the same for the
+same schedule, removed examples switched off), and measure loss on the **test** set we held out from valuation. If low credit means harmful, test loss should go down. Then do the same for the
 $k$ **highest**-scoring examples, where test loss should go up.
 
 There's one important subtlety, which is why we need a control. With a fixed denominator, removing *any* examples means less total gradient, so even removing random examples
@@ -3242,7 +3244,7 @@ if MAIN:
 
 r'''
 Now we run every deletion for every seed. Each seed needs (5 scorings × 2 directions + 10 random draws) × 8 values of $k$, plus the oracle: 161 retrainings, done in one
-`train_many` call. Remember that the scores were all computed from the validation set; the test set is used here for the first time.
+`train_many` call. We used validation labels to score the training images. We've already seen test loss for seed 0 with and without the 12 flipped images. Now we'll use that same test set to compare the deletion rules.
 '''
 
 # ! CELL TYPE: code
@@ -3343,7 +3345,7 @@ remove the 12 flipped (oracle)                     -0.0922 -0.0824 -0.1164</pre>
 <details>
 <summary>Help - how should I interpret these results?</summary>
 
-**Removing the lowest-credit examples (top row) works, for every method and every seed.** At $k = 12$, removing the 12 lowest-scoring images lowers test loss by 0.06-0.11, far
+**Read the top row for the four methods scored on the true validation labels.** At $k = 12$, removing the 12 lowest-scoring images lowers test loss by 0.06-0.11, far
 outside the range of 10 random 12-image deletions (mean between -0.0004 and +0.0065, extremes -0.024 and +0.026). Monte Carlo Data Shapley and leave-one-out essentially match the
 oracle (in seed 0 both remove exactly the 12 flipped images, so their numbers are identical to the oracle's, -0.0922). Second-order In-Run credit recovers 83-93% of the oracle's
 improvement, and first-order 68-85%.
@@ -3352,15 +3354,11 @@ improvement, and first-order 68-85%.
 case is Monte Carlo in seed 2, which goes from -0.111 at $k = 12$ to -0.025 at $k = 32$. A low score isn't a licence to delete: it's a ranking, and you still have to decide where
 to stop.
 
-**Removing the highest-credit examples (bottom row) is where the methods differ most.** Leave-one-out's highest-scoring images are, by definition, the ones whose individual removal
-hurts the most, and removing 12 of them raises test loss by 0.06-0.11. Monte Carlo Data Shapley's highest hurt less (+0.022 to +0.048), and In-Run's least: +0.012 to +0.030 for
-first order, +0.023 to +0.036 for second order. In seed 0, removing the 12 highest first-order-credit images (+0.012) is within the range of removing 12 random images (up to
-+0.020), and removing the top 4 actually *lowers* the test loss slightly (by 0.004). So high In-Run credit is a weak guide to which examples you can't afford to lose. That's
-consistent with what In-Run measures: an example whose gradient did a lot of useful work in *this* run can often be replaced by other examples doing the same work in a run without
-it.
+**What happens when we remove the top 12?** Leave-one-out ranks images by the change in *validation* loss when we remove one image. Removing its top 12 together raises *test* loss by 0.064 to 0.111, the largest increase across these methods in all three seeds.
 
-So, on this problem: for finding harmful data, second-order In-Run credit from one training run is nearly as good as 25,600 retrainings (and as leave-one-out's 129); first-order is
-noticeably worse. For finding the most valuable data, the retraining-based methods are clearly better.
+Monte Carlo gives a larger increase than second-order In-Run credit in seeds 1 and 2. In seed 0 it gives a slightly smaller increase (+0.0221 versus +0.0234). First-order credit gives +0.0124 in seed 0, within the range of the ten random deletions.
+
+For finding harmful images, second-order In-Run credit recovers most of the benefit of deleting the known mistakes in these runs. For finding groups we can't afford to lose, leave-one-out stands out. An image that helped on one trajectory may have a useful substitute when we train again.
 </details>
 '''
 
@@ -3372,12 +3370,9 @@ r'''
 <details>
 <summary>Question - why does the shuffled-label control behave the way it does?</summary>
 
-With the validation labels shuffled, the validation set asks the model to predict *random* labels for 1s and 7s. The best any model can do on that is to be unconfident. So as our
-model learns to tell 1s from 7s confidently, its loss on the shuffled validation set goes *up* (from 0.68 to 1.53 in seed 0; it's printed with the In-Run totals in section 4️⃣).
-The accountant faithfully books that: the clean images, which drive the learning, get negative credit, and the flipped images, which hold the model back, get positive credit. The
-shuffled-label credit is therefore anti-correlated with the real credit, and the deletion experiment shows it in both rows. Deleting its lowest-credit images removes useful clean
-data and makes the test loss *worse* than any random deletion (+0.034, +0.018, +0.028 at $k = 12$); deleting its *highest*-credit images removes the flipped labels and helps almost
-as much as the oracle.
+With balanced validation labels, predicting 0.5 minimizes expected cross entropy over random permutations. Any one permutation can still line up with some of the images by chance. In seed 0, loss on the shuffled validation set rises from 0.68 to 1.53 as the model learns the real task.
+
+The resulting scores tend to penalize useful examples. Removing the 12 lowest raises test loss by 0.034, 0.018 and 0.028, more than any of the ten random draws in each corresponding seed. Removing the 12 highest helps almost as much as removing the known mistakes.
 
 The lesson is about what controls can and can't tell you. This control fails in the way that matters (its "harmful" examples aren't harmful), but it doesn't fail *randomly*,
 because a meaningless utility can still be systematically related to the real one. If you want a null for "is this ranking better than chance?", use matched random selections, as
@@ -3444,9 +3439,7 @@ experiment, that removing the highest-In-Run-credit images hurts only modestly m
 r'''
 ## What did each method cost?
 
-Finally, the bill. We time one plain training run, one run with each kind of In-Run accounting, and the retraining-based methods, all for seed 0. Wall-clock times on a CPU with
-tiny tensors are dominated by Python overhead and depend on what else your machine is doing, so treat the seconds as rough. The number of *models trained* is the
-machine-independent cost.
+We time each method on seed 0. Python overhead matters for these tiny tensors, so treat the seconds as rough. The Monte Carlo row counts nonempty prefixes. Its time estimate includes the empty row in each batch of 129 and scales a single batch time by 200.
 '''
 
 # ! CELL TYPE: code
@@ -3498,8 +3491,7 @@ run. That says more about tiny models and Python overhead than about the methods
 validation set and an autograd Hessian-vector product at every step, so it's several times slower than plain training. The paper's ghost implementation on GPT-2 runs first-order
 In-Run Data Shapley at 93% of the throughput of regular training, and second-order at 45% (their Table 1).
 
-The column that transfers to real models is "models trained". When one training run takes days or weeks, 129 runs are out of reach and 25,600 are absurd, while In-Run credit costs
-one run you were going to do anyway. Monte Carlo was also measured here by timing one ordering and multiplying by 200.
+When training takes days, even 129 retrainings may be unaffordable. In-Run credit adds work to a single training run. Its cost still depends on which local approximation you use.
 </details>
 '''
 
@@ -3563,13 +3555,406 @@ first-order and second-order credit disagree by a factor of 13 for this image (-
 r'''
 ## Summary of 5️⃣
 
-- Monte Carlo Data Shapley on the digits (25,600 retrainings per seed) separates the 12 flipped labels from the clean data almost perfectly, and so does leave-one-out with 129 retrainings. Truncation would only have saved 20-40% of the trainings, with some bias.
+- Monte Carlo Data Shapley (25,600 nonempty prefixes per seed) and leave-one-out (129 fits) separate the flipped labels from the clean data almost perfectly. Truncation would save some additions at the risk of bias.
 - Second-order In-Run credit, from a single training run, puts 10-11 of the flipped images in its lowest 12, and deleting its lowest-scoring images recovers most of the improvement of deleting exactly the flipped ones. First-order credit is noticeably worse at both.
-- The retraining-based methods and In-Run credit are allocations of the same total improvement, but they slice it very differently. On the clean images their rankings largely disagree, by more than Monte Carlo noise can explain; In-Run credit is much more spread out; and the highest-In-Run-credit images are not much more important to retraining than random ones.
-- Every claim above was checked against matched random deletions. The shuffled-label control showed that a valuation depends completely on its validation target, and that a meaningless target can be *systematically* misleading rather than merely uninformative.
+- Exact Data Shapley, Monte Carlo averages over complete orderings and exact local In-Run credit all divide up the same validation gain here. Each complete ordering runs from the empty set to the full dataset. Leave-one-out, truncated orderings and Taylor approximations can give different totals.
+- Even on clean images, the first- and second-order In-Run rankings agree less with Monte Carlo Data Shapley than two halves of the Monte Carlo sample agree with each other. Removing the top 12 by second-order In-Run credit raised test loss by 0.023 to 0.036 across seeds, compared with 0.064 to 0.111 for leave-one-out.
+- We compared each deletion rule with ten random orders per seed. Scoring against shuffled validation labels can make the advice systematically misleading.
 
-In-Run Data Shapley is a faithful accountant of one training run (exactly so, with exact or second-order local games). What that accounting means for decisions about data, like
-deletion, has to be tested separately, by actually retraining.
+With exact local games, In-Run credit adds up to the validation loss improvement of this particular training run. The second-order approximation came close at a learning rate of 0.1 but accounted for only 64% of the improvement at 0.3 in seed 0.
+To test a decision such as deleting an image, you still need to retrain.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+# 🎯 Held-out Quiz
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+Two training examples can cancel exactly. If you see the same validation loss with both examples as with neither, what would you pay for each? You'll meet this pair in Q3.
+
+Make all five predictions **before** running new code. For each one, write a sentence naming the lesson result you used. This quiz is worth 20 points. Each interval earns all its points or none. The ranking earns one point per correctly ordered pair. Your score stays local.
+
+> ```yaml
+> You should spend up to 25 minutes on this quiz.
+> ```
+
+## Q1. Repair the label &nbsp;·&nbsp; Easy &nbsp;·&nbsp; 3 points
+
+**From the lesson.** Points 0 and 1 are identical, and each earned +0.1309 in exact Data Shapley. Point 6 has the same features and the opposite label. It earned −0.3278.
+
+**This question changes.** Give point 6 the correct label. Keep the eight validation points, 40 updates and fixed denominator of 8.
+
+```diff
+- toy_exact, toy_table = exact_data_shapley(toy_v, 8)
++ repaired = TOY_Y.clone()
++ repaired[6] = 1.0
++ new_values, _ = exact_data_shapley(lambda S: toy_v(S, repaired), 8)
+```
+
+What is **point 0's new credit**, in units of validation loss improvement?
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 0 | 0 to 0.05 | 0.05 to 0.11 | 0.11 to 0.16 | 0.16 or more |
+
+## Q2. How soon can the games disagree? &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 4 points
+
+**From the lesson.** On the original toy problem, exact retraining and exact local credit both summed to 0.5082. Yet for point 6 they gave −0.3278 and −0.6969.
+
+**This question changes.** Use the original labels again. Stop **both** procedures after one full-batch update from zero, at learning rate 0.2. As before, switching off an example leaves the denominator at 8.
+
+```diff
+- exact, _ = exact_data_shapley(toy_v, 8)
+- toy_schedule = [t.arange(8)] * TOY_STEPS
++ exact, _ = exact_data_shapley(
++     lambda S: subset_utility(S, TOY_X, TOY_Y, TOY_VAL_X, TOY_VAL_Y, steps=1), 8
++ )
++ toy_schedule = [t.arange(8)]
+  run = run_in_run_shapley(toy_params0, TOY_X, TOY_Y, TOY_VAL_X, TOY_VAL_Y, toy_schedule, TOY_LR, exact_local=True)
+```
+
+What is the **largest absolute difference** between `exact` and `run["exact"]` across the eight points?
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below $10^{-10}$ | $10^{-10}$ to 0.001 | 0.001 to 0.01 | 0.01 to 0.1 | 0.1 or more |
+
+## Q3. The two examples that cancel &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 5 points
+
+**From the lesson.** With 256 orderings and tolerance 0.01, truncated Monte Carlo's largest error was about 0.04. Earlier you measured $v(\{0\})=0.4145$, $v(\{6\})=-0.7591$ and $v(\{0,6\})=0$.
+
+**This question changes.** Keep only points 0 and 6 as players. Pass the original `toy_v` a subset of those two indices, so each update still divides by 8. Player 1 in this smaller game stands for point 6.
+
+```diff
+- estimate = tmc_data_shapley(toy_lookup, 8, 256, 0.01, seed=0)
++ pair = lambda S: toy_v(frozenset((0, 6)[i] for i in S))
++ estimate = tmc_data_shapley(pair, 2, 256, 0.01, seed=0)
++ exact, _ = exact_data_shapley(pair, 2)
+```
+
+How large is `(estimate - exact).abs().max()` in this **two-player game**?
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 0.01 | 0.01 to 0.05 | 0.05 to 0.2 | 0.2 to 0.45 | 0.45 or more |
+
+## Q4. Same digits, different judge &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
+
+**From the lesson.** Second-order In-Run credit put 10 or 11 flipped images among the lowest 12. Shuffling the validation labels changed which examples the method rewarded.
+
+**This question changes.** For the same 128 training images, use three versions of the **48 validation targets**. A uses the original labels, B reverses every label and C uses 0.5 for every image. Binary cross-entropy accepts these soft targets. Keep the training labels, initial weights and schedule fixed within each seed.
+
+```diff
+- run = run_in_run_shapley(p0, train_x, train_y, val_x, val_y, schedule, LR)
++ targets = {"A": val_y, "B": 1 - val_y, "C": t.full_like(val_y, 0.5)}
++ runs = {k: run_in_run_shapley(p0, train_x, train_y, val_x, y, schedule, LR) for k, y in targets.items()}
+```
+
+For each judge, **sum second-order credit over the 12 flipped images** and average over seeds 0, 1 and 2. Rank A, B and C from lowest to highest. Use `=` for totals within 0.01 and `<` otherwise.
+
+## Q5. Same step size, three times as long &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 5 points
+
+**From the lesson.** At learning rate 0.1 and seed 0, four epochs improved validation loss by 0.6111. First-order credit added up to 2.544 times that improvement. Second-order credit gave a ratio of 0.996.
+
+**This question changes.** Go back to the clean validation labels. Take each seed's four-epoch schedule and repeat it three times **without resetting the network**. This gives 384 updates at the same learning rate and batch size.
+
+```diff
+- run = run_in_run_shapley(p0, train_x, train_y, val_x, val_y, schedule, LR)
++ run = run_in_run_shapley(p0, train_x, train_y, val_x, val_y, schedule * 3, LR)
+  improvement = run["losses"][0] - run["losses"][-1]
+```
+
+What is the **mean of the three ratios** `run["first"].sum() / improvement` for seeds 0, 1 and 2?
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 1.25 | 1.25 to 2 | 2 to 3.5 | 3.5 to 5.5 | 5.5 or more |
+
+## Your answers
+
+Enter a letter for each interval and the full ordering for the ranking. Give one sentence per answer naming a result you used from this lesson. Run the answer cell before you open any reveal.
+
+**On the edges:** each interval includes its lower edge, so a result that lands exactly on an edge belongs to the interval above it.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+my_answers = {
+    "Q1": "",  # a to e
+    "Q2": "",  # a to e
+    "Q3": "",  # a to e
+    "Q4": "",  # ranking, lowest to highest
+    "Q5": "",  # a to e
+}
+my_reasons = {"Q1": "", "Q2": "", "Q3": "", "Q4": "", "Q5": ""}
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+**The key is in the next cell.** Run it once you have written all five predictions.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
+from quiz import Interval, Quiz, Ranking
+
+quiz = Quiz({
+    "Q1": Interval("c", points=3),
+    "Q2": Interval("a", points=4),
+    "Q3": Interval("e", points=5),
+    "Q4": Ranking("A < C < B"),
+    "Q5": Interval("d", points=5),
+})
+if MAIN:
+    quiz.score(my_answers)
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Reveal
+
+<details>
+<summary>Reveal Q1 · Repairing a duplicate</summary>
+
+**Answer c.** Point 0 earns **+0.08359**, as do points 1 and 6. Its leave-one-out value drops from about 0.025 to **0.00438**. These toy values use all 256 coalitions with zero initialisation.
+
+**Mental model.** In Part 1 a second good copy could already cover for the first. Now there are three copies, and none of them has to undo a contradictory update. Each copy does less work on average. Their total credit is about 0.251, even though removing just one barely changes the full model.
+
+If you chose d, you may have expected symmetry to preserve the old 0.1309. It requires the three copies to agree with one another **in the new game**.
+</details>
+
+<details>
+<summary>Reveal Q2 · The first update</summary>
+
+**Answer a.** The maximum gap is **0.000000** at one step. At two steps it's **0.003968**. Both calculations are exact on the eight toy points.
+
+**Mental model.** At the first step, every retraining starts at the same zero weights as the local game. Each subset switches on the same gradients, divides by 8 and lands at the same parameters in both procedures. The two tables of 256 utilities agree entry by entry. On the next step a retrained subset computes gradients at its own new weights.
+The local game computes them at the full run's weights.
+
+If you chose c, check which accountant you're comparing. Even at one step a first-order Taylor approximation can miss the exact credit.
+</details>
+
+<details>
+<summary>Reveal Q3 · Cancellation and truncation</summary>
+
+**Answer e.** The largest error is **0.58681**. Exact credit is **+0.58681** for point 0 and **−0.58681** for point 6. Truncated Monte Carlo at seed 0 gives **zero to both**.
+
+**Mental model.** The stopping rule in Part 2 compares the current utility to the full utility **before** adding the next point. Both are zero at the start. Every ordering stops immediately. Yet point 0 adds 0.41452 if it goes first, and rescues 0.75910 of loss if it goes last. Averaging the two gives 0.58681.
+
+If you chose a or b, you bounded the sum of the remaining contributions. Large positive and negative contributions can have exactly that small a sum. No number of extra permutations would rescue this stopping rule.
+</details>
+
+<details>
+<summary>Reveal Q4 · A different judge</summary>
+
+**Answer A < C < B.** The mean credit given to the 12 flipped images is **−0.585** for A, **+0.583** for C and **+1.751** for B.
+
+| Validation targets | Seed 0 | Seed 1 | Seed 2 |
+|---|---:|---:|---:|
+| A · clean | −0.495 | −0.748 | −0.511 |
+| C · all 0.5 | +0.717 | +0.437 | +0.596 |
+| B · reversed | +1.930 | +1.622 | +1.702 |
+
+**Mental model.** The shuffled-label control in Part 5 changed the validation gradients without changing training. Here we can go further. The logit gradient you derived was $\sigma(s)-y$. At target 0.5 it's the mean of the gradients for opposite labels. The curvature with respect to the logit is independent of the label.
+More generally, at fixed parameters binary cross-entropy is affine in the target, so its parameter gradients and Hessian are too. Both credit terms therefore take their midpoint in C.
+
+If you put C at zero, think about a confident classifier. An example that makes it less confident can improve its score against 0.5.
+</details>
+
+<details>
+<summary>Reveal Q5 · Replaying the same schedule</summary>
+
+**Answer d.** First-order credit adds up to **4.37 times** the actual improvement. The ratios are **4.23, 4.43 and 4.44** for seeds 0, 1 and 2. Second order gives **0.97, 1.01 and 1.01**.
+
+**Mental model.** In the learning-rate sweep, taking larger steps inflated the first-order total. Even with the original step size the network keeps making updates after most of its validation gain has arrived. In seed 0, tripling the schedule takes the gain from 0.6111 to just 0.6353. A succession of steps can undo one another while their first-order estimates keep adding credit.
+
+If you chose c, the step size may have looked like the only source of error. If you chose e, tripling the number of steps needn't triple the error either. Gradients and curvature change along the run.
+</details>
+
+## Try it yourself - reproduce one result
+
+Reconstruct Q3 from the two possible orderings. Then swap the roles of the good and bad points to check that the credits cancel.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+pair_values = [toy_v(frozenset(s)) for s in [(), (0,), (6,), (0, 6)]]
+empty, good, bad, both = pair_values
+print(f"Point 0 earns {good - empty:+.4f} first and {both - bad:+.4f} last.")
+print(f"Mean over the two orderings: {((good - empty) + (both - bad)) / 2:+.4f}")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## The runs behind this quiz
+
+We regenerate the toy games and rerun the digit experiments with the same three seeds. The validation targets change only the credits in Q4. The test set plays no role in this quiz.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+if MAIN:
+    # Q1. Repair just the label, keeping all eight players.
+    repaired = TOY_Y.clone()
+    repaired[6] = 1.0
+    repaired_exact, repaired_table = exact_data_shapley(lambda S: toy_v(S, repaired), 8)
+    repaired_loo = leave_one_out(lambda S: repaired_table[S], 8)
+    t.testing.assert_close(repaired_exact[[0, 1, 6]], repaired_exact[0].expand(3))
+    print(f"Q1  Each repaired copy {repaired_exact[0]:.6f}   leave-one-out {repaired_loo[0]:.6f}")
+
+    # Q2. Compare the same number of updates in each game.
+    gaps = []
+    for steps in (1, 2):
+        retrained, _ = exact_data_shapley(
+            lambda S: subset_utility(S, TOY_X, TOY_Y, TOY_VAL_X, TOY_VAL_Y, steps=steps), 8
+        )
+        local = run_in_run_shapley(
+            toy_params0, TOY_X, TOY_Y, TOY_VAL_X, TOY_VAL_Y, [t.arange(8)] * steps, TOY_LR, exact_local=True
+        )
+        gaps.append((retrained - local["exact"]).abs().max().item())
+        print(f"Q2  {steps} step(s)   maximum gap {gaps[-1]:.9f}")
+
+    # Q3. The two players keep their original indices and the original denominator.
+    def pair_utility(S):
+        return toy_v(frozenset((0, 6)[i] for i in S))
+
+
+    pair_exact, pair_table = exact_data_shapley(pair_utility, 2)
+    pair_tmc = tmc_data_shapley(pair_utility, 2, 256, 0.01, seed=0)
+    pair_mc = mc_data_shapley(lambda S: pair_table[S], 2, 256, seed=0)
+    pair_error = (pair_tmc - pair_exact).abs().max().item()
+    mc_error = (pair_mc - pair_exact).abs().max().item()
+    print("Q3  Exact", pair_exact.numpy().round(6), "   truncated", pair_tmc.tolist())
+    print(f"    Maximum error   ordinary MC {mc_error:.6f}   truncated MC {pair_error:.6f}")
+
+    # Q4. Reuse each initialisation and minibatch order across all three validation targets.
+    judges = {"A": val_y, "B": 1 - val_y, "C": t.full_like(val_y, 0.5)}
+    group_credit = {label: [] for label in judges}
+    original_ratios, long_first, long_second = [], [], []
+    for seed in SEEDS:
+        p0 = init_mlp(SIZES, seed)
+        schedule = make_schedule(N_TRAIN, BATCH_SIZE, EPOCHS, seed)
+        runs = {k: run_in_run_shapley(p0, train_x, train_y, val_x, y, schedule, LR) for k, y in judges.items()}
+        for label, run in runs.items():
+            t.testing.assert_close(run["params"], runs["A"]["params"])
+            group_credit[label].append(run["second"][flipped].sum().item())
+        t.testing.assert_close(runs["C"]["second"], (runs["A"]["second"] + runs["B"]["second"]) / 2)
+        print(f"Q4  Seed {seed}", {k: round(v[-1], 6) for k, v in group_credit.items()})
+
+        # Q5. Repeat the schedule without restarting. Divide by the gain of that same run.
+        short = runs["A"]
+        short_gain = short["losses"][0] - short["losses"][-1]
+        original_ratios.append((short["first"].sum() / short_gain).item())
+        long = run_in_run_shapley(p0, train_x, train_y, val_x, val_y, schedule * 3, LR)
+        t.testing.assert_close(long["losses"][:len(schedule) + 1], short["losses"])
+        gain = long["losses"][0] - long["losses"][-1]
+        long_first.append((long["first"].sum() / gain).item())
+        long_second.append((long["second"].sum() / gain).item())
+        print(f"Q5  Seed {seed}   gain {short_gain:.5f} -> {gain:.5f}   first {long_first[-1]:.5f}   second {long_second[-1]:.5f}")
+    means = {k: float(np.mean(v)) for k, v in group_credit.items()}
+    print("Q4  Means", {k: round(v, 6) for k, v in means.items()})
+
+    fig = plt.figure(figsize=(13, 6), layout="constrained")
+    grid = fig.add_gridspec(2, 6)
+    axes = [fig.add_subplot(grid[0, :3]), fig.add_subplot(grid[0, 3:])]
+    axes += [fig.add_subplot(grid[1, k : k + 2]) for k in (0, 2, 4)]
+    navy, grey = utils.COLORS["data_shapley"], utils.COLORS["control"]
+
+
+    def credit_quiz_bars(ax, title, labels, values, units, colors, fmt="%.3f"):
+        bars = ax.barh(labels, values, color=colors, height=0.56)
+        ax.bar_label(bars, fmt=fmt, padding=4, fontsize=9)
+        ax.axvline(0, color="#263746", lw=0.8)
+        ax.invert_yaxis()
+        low, high = min(0, *values), max(0, *values)
+        pad = 0.39 * float(high - low)
+        ax.set_xlim(float(low) - pad if low < 0 else 0, float(high) + pad)
+        ax.margins(y=0.14)
+        ax.set(title=title, xlabel=units)
+        ax.set_axisbelow(True)
+        ax.grid(axis="x", alpha=0.18)
+        ax.spines[["top", "right"]].set_visible(False)
+
+
+    credit_quiz_bars(axes[0], "Q1 · Credit for point 0", ["Original", "Repaired", "Repaired, LOO"],
+                     [toy_exact[0], repaired_exact[0], repaired_loo[0]], "Validation loss reduction", [grey, navy, grey])
+    credit_quiz_bars(axes[1], "Q2 · Retraining vs exact local games", ["One step", "Two steps"],
+                     gaps, "Largest absolute gap", [navy, grey], fmt="%.5f")
+    credit_quiz_bars(axes[2], "Q3 · Two players", ["Ordinary MC", "Truncated"],
+                     [mc_error, pair_error], "Maximum absolute error", [grey, navy])
+    credit_quiz_bars(axes[3], "Q4 · Flipped labels", ["A · clean", "B · reversed", "C · soft"],
+                     list(means.values()), "Group credit", [grey, navy, navy])
+    credit_quiz_bars(axes[4], "Q5 · Schedule repeated", ["4 epochs, first", "12 epochs, first", "12 epochs, second"],
+                     [np.mean(original_ratios), np.mean(long_first), np.mean(long_second)],
+                     "Total credit / actual gain", [grey, navy, grey])
+    axes[4].axvline(1, color="#263746", lw=1, ls="--", label="Exact total")
+    axes[4].legend(frameon=False, loc="upper right", fontsize=8)
+    fig.suptitle("Training examples under five changes    ·    Blue shows the changed setting, grey the comparison", fontsize=14)
+    plt.show()
+
+    edges = {"Q1": [0, 0.05, 0.11, 0.16], "Q2": [1e-10, 0.001, 0.01, 0.1],
+             "Q3": [0.01, 0.05, 0.2, 0.45], "Q5": [1.25, 2, 3.5, 5.5]}
+    measured = {"Q1": repaired_exact[0].item(), "Q2": gaps[0], "Q3": pair_error, "Q5": np.mean(long_first)}
+    for name, value in measured.items():
+        letter = "abcde"[sum(value >= edge for edge in edges[name])]
+        print(f"{name}  {value:.6f}  {letter}")
+        assert math.isfinite(value) and letter == quiz.questions[name].key, name
+    ordering = Ranking.from_values(means, eps=0.01)
+    print("Q4 ", ordering.key_text)
+    assert ordering.grade(quiz.questions["Q4"].key_text)[0] == ordering.out_of
+    print("The written key matches all five runs.")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/data_shapley_quiz_runs.png" width="1100">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Help - how should I read this figure?</summary>
+
+Each panel has its own scale. Q1 compares the credit of a good copy before and after the repair. Q2 uses the same fixed denominator for both procedures. The gap vanishes for one step and reappears for two. Q3 shows the error a stopping rule can make even when its estimate sums to the right value.
+
+In Q4, the middle bar in value belongs to the soft targets. In Q5, a ratio of 1 would mean the credit adds up to the loss improvement. Compare the two approximations at twelve epochs.
+</details>
+
+## What this quiz tested
+
+- Separate equal shares for identical points from the value of the group.
+- Check whether a training subset ever gets to change a later gradient.
+- Look for offsetting gains and losses before trusting a truncation rule.
+- Keep the data and update sequence fixed when changing the validation utility.
+- Compare total credit with actual improvement before acting on a ranking.
 '''
 
 # ! CELL TYPE: markdown

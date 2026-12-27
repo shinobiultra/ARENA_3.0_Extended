@@ -255,6 +255,17 @@ def guide() -> str:
     return " ".join(week.split("### Second exercise")[1].split("### Bonus")[0].split())
 
 
+def test_guide_quotes_the_attention_formula():
+    assert "(query @ key.transpose(-2, -1) / size**0.5).softmax(-1)" in guide()
+    size = 3  # six words, three numbers per key
+    query, key = torch.randn(2, 1, 2, 6, size)
+    places = torch.tensor([0, 3, 4])
+    weights = (query @ key.transpose(-2, -1) / size**0.5).softmax(-1)
+    own = query, key
+    expected = with_loops(own, own, key, places)[w03b.OWN]
+    assert_close(weights[:, :, places, places + 1], expected)
+
+
 def named(row, head):
     return next(one for one in row["heads"] if one["head"] == head)
 

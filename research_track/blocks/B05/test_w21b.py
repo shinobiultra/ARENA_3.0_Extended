@@ -246,14 +246,20 @@ def test_guide_quotes_the_longer_run():
     )
     last = result["GPT-2"]["W21"]["steps"][-1]
     assert (last["head"], last["next best"]) == ([8, 6], [8, 5])
-    assert 0 <= last["rescue"] - last["its rescue"] < 0.01  # "only just ahead of 8.5"
+    score = f"{last['rescue']:.3f}"
+    assert score == f"{last['its rescue']:.3f}"
+    quotes.append(f"8.6 and 8.5 both bring back {score} logits")
+    assert f"8.6 brings back {score}, the next best 8.5 {score}" in w21_models.summary(result)
     pairs = result["GPT-2"]["sentences"]
-    quotes.append(f"In GPT-2 it loses, by {-pairs['cleft, met']['advantage']['mean']:.2f} logits")
+    fixed = pairs["cleft, met"]
+    assert fixed["prompt"] == pairs["swapped cleft, met"]["prompt"]
+    assert fixed["donor"] == pairs["cleft, cleft"]["donor"]
+    quotes.append(f"the right order loses by {-fixed['advantage']['mean']:.2f} logits")
     swapped, friend = (
         f"{pairs[pair]['advantage']['mean']:.2f}" for pair in ("swapped cleft, met", "friend, met")
     )
     quotes += [
-        f"With the two words swapped, it's {swapped} ahead",
+        f"the right order wins by {swapped} logits",
         f"the right order is still {friend} ahead",
     ]
     assert not [quote for quote in quotes if quote not in text]

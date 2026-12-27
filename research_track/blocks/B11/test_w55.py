@@ -86,7 +86,13 @@ def test_the_experiment_takes_your_decisions_in_any_form(settled):
         assert theirs[name] == pytest.approx(row, abs=1e-9)
 
 
-@pytest.mark.parametrize("settled", [[6], [-1], ["0, 2"]])
+def test_decision_numbers_can_be_written_as_strings():
+    assert w55.in_order(["3", "0", "2", "0"]) == (0, 2, 3)
+
+
+@pytest.mark.parametrize(
+    "settled", [[6], [-1], ["0, 2"], [-0.5], [1.9], [5.9], torch.tensor([1.5])]
+)
 def test_there_is_no_decision_with_another_number(settled):
     with pytest.raises(ValueError, match="0 to 5|invalid literal"):
         w55.experiment(settled=settled)
@@ -588,7 +594,8 @@ def test_the_guide_says_that_the_country_is_still_there():
     others = lost["others"]
     assert others["countries"] == 42 and [others["hits"][name] for name in (
         "as they are", "average exchanged", "normal states")] == [0, 12, 18]  # fmt: skip
-    assert "42 new countries" in GUIDE and "0 again, then 12" in GUIDE and "get 18" in GUIDE
+    assert "48 other countries and kept the 42" in GUIDE and "0 again, then 12" in GUIDE
+    assert "get 18" in GUIDE and "correct first tokens" in w55.is_it_lost_summary(others)
     assert round(lost["length of the differences"]) == 19 and "about 19 long" in GUIDE
 
 
@@ -617,6 +624,7 @@ def test_the_guide_reports_what_is_not_on_the_list(result):
     depths = [f"{100 * score:.0f}%" for score in more["put in after"].values()]
     assert depths == ["79%", "12%", "38%", "79%", "71%"] and "79% falls to 12%" in GUIDE
     others = more["other countries"]
+    assert "48 other countries (first token only)" in w55.details(result)
     assert others["count"] == len(w55.OTHERS) == 48 and not set(w55.OTHERS) & set(
         w55.ANSWERS["capital"]
     )
@@ -640,6 +648,7 @@ def test_the_guide_reports_the_languages():
 )
 def test_the_words_after_x_find_it_again(question, rates):
     texts = [w55.look_back(2, blocks, question) for blocks in ([], [2], [3], [2, 3])]
+    assert all("gets the first token right" in text for text in texts)
     assert [re.search(r"\((\d+)%\)", text)[1] for text in texts] == rates.split()
 
 

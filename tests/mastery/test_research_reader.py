@@ -69,6 +69,26 @@ def test_learner_comparison_is_local_and_has_a_worked_reveal(week):
     assert all(f"## {w} " not in text for w in WEEKS if w != week)
 
 
+def test_research_links_use_the_study_route_for_original_and_extension_lessons():
+    text = body(app(week="W21", guide="block"))
+    course = "https://learn.arena.education/chapter1_transformer_interp"
+    assert f"[1.2]({course}/02_intro_mech_interp/)" in text
+    assert f"[1.4.1]({course}/21_ioi/)" in text
+    assert "[8.1](?section=8.1&part=1)" in body(app(week="W51", guide="block"))
+
+
+def test_block_and_exercise_links_use_the_selected_investigation():
+    for week in ("W39", "W48", "W57"):
+        assert f"](?week={week}&guide=exercise)" in body(app(week=week, guide="block"))
+    back = "?week=W39&guide=block#w39--which-trace-actually-matters"
+    assert f"[W39 study]({back})" in body(app(week="W39", guide="exercise"))
+    assert "[week 11](?week=W11&guide=block)" in body(app(week="W16", guide="block"))
+    guide = ROOT / "blocks/B08/README.md"
+    assert research.resolve_link("README.md", guide, "W38") == "?week=W38&guide=block"
+    assert research.resolve_link("EXERCISE.md", guide, "W38") is None
+    assert research.resolve_link("README.md#w55", guide, "W38") is None
+
+
 def test_course_discovery_does_not_replace_lesson_routes():
     assert 'href="?week=W01"' in body(app())
     at = app(section="0.6", part="8")
@@ -89,15 +109,18 @@ def test_week_change_resets_reveal_and_keeps_a_bookmark():
 
 @pytest.mark.parametrize("week", WEEKS)
 def test_forecast_precedes_both_arms_of_each_active_week(week):
-    row = load().weeks[week]
+    course = load()
+    row = course.weeks[week]
     c = practice(week)
     at = app(week=week)
     first = body(at)
     assert at.title[0].value == row["name"]
     assert c.prompt in first and c.explanation not in first and c.solution not in first
     assert row["investigation"] in first and row["output"] in first
-    if week in load().priorities:
-        assert load().priorities[week] in first
+    substitution = research.investigation(course, week)
+    assert first.count(substitution) == 1
+    if week in course.priorities:
+        assert course.priorities[week] in first
     if week in research.CHECKPOINTS:
         target = research.CHECKPOINTS[week]
         assert f'href="?week={week}&amp;guide={target}"' in first
@@ -105,7 +128,7 @@ def test_forecast_precedes_both_arms_of_each_active_week(week):
         assert (ROOT / research.GUIDES[target]).is_file()
     else:
         assert "Checkpoint setup" not in first
-    if method := load().methods.get(week):
+    if method := course.methods.get(week):
         assert method["task"] in first and method["url"] in first
         checks = [e for e in at.expander if e.label == "Check the comparison"]
         assert len(checks) == 1
@@ -120,6 +143,7 @@ def test_forecast_precedes_both_arms_of_each_active_week(week):
     assert [getattr(b, "label", None) for b in at.get("download_button")].count(
         "Download all 60 notebooks"
     ) == 1
+    assert after.count(substitution) == 1
     assert "| Before | After |" in after
     assert c.explanation in after and c.transfer in after and c.solution in after
     assert block_for(week) in " ".join(c.value for c in at.caption)
@@ -291,6 +315,25 @@ def test_block_investigation_uses_only_its_week_and_local_images(tmp_path, monke
     ]
 
 
+def test_block_links_leave_python_calls_and_literal_markdown_intact(tmp_path, monkeypatch):
+    folder = tmp_path / "blocks" / "B09"
+    folder.mkdir(parents=True)
+    call = "fourth = loop.blocks[0](w41.as_on_arrival(states, cards))"
+    snippet = f'```python\n{call}\nprint("![plot](plot.png)")\n```'
+    note = "[Note](../../guides/note.md)"
+    (folder / "README.md").write_text(
+        f"## W41 · Example\n\n{note}\n\n{snippet}\n\n![Plot](plot.png)\n\n"
+        f"Try `{call}` and `{note}`, then read the {note}."
+    )
+    (folder / "plot.png").write_bytes((ROOT / "vision" / "scene-0.png").read_bytes())
+    monkeypatch.setattr(research, "ROOT", tmp_path)
+    reader = app(week="W41", guide="block")
+    text = body(reader)
+    assert snippet in text and f"`{call}`" in text and f"`{note}`" in text
+    assert text.count("[Note](?week=W41&guide=note)") == 2
+    assert len(reader.get("image") or reader.get("imgs")) == 1
+
+
 def test_review_examples_have_a_question_and_a_collapsed_check():
     course = load()
     for code, example in course.review_examples.items():
@@ -307,8 +350,14 @@ def test_review_examples_have_a_question_and_a_collapsed_check():
 def test_statistics_variations_are_asked_two_weeks_later():
     course = load()
     for i, week in enumerate(WEEKS[2:12]):
-        variation = course.weeks[WEEKS[i]]["statistics"]["variation"]
-        assert variation in body(app(week=week))
+        original = course.weeks[WEEKS[i]]["statistics"]
+        reader = app(week=week)
+        text = body(reader)
+        assert text.count(original["variation"]) == 1
+        assert text.count(original["variation_check"]) == 1
+        check = next(e for e in reader.expander if e.label == "Check the changed example")
+        feedback = "\n".join(section.value for section in check.markdown)
+        assert original["variation_check"] in feedback and original["variation"] not in feedback
 
 
 @pytest.mark.parametrize("week", [w for w in WEEKS if research.block_guide(w)])

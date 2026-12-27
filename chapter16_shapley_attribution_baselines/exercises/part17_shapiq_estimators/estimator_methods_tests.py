@@ -41,6 +41,9 @@ def test_sii_query_weights(fn=m.sii_query_weights):
     expected = t.tensor([[0, 0, 0, 0, 0, 0], [0, 0, 0, 0, 0, 0], [3, -1, -1, 0, 0, -1], [-6, 2, 2, 0, 0, 2]], dtype=t.float64)
     actual = (values - values[:, :1]) @ fn(t.arange(16), n_players=4, order=2)
     t.testing.assert_close(actual, expected, rtol=0, atol=1e-13)
+    # For singletons the empty query subtracts one nth of its value from every feature.
+    empty = fn(t.tensor([0], dtype=t.int64), n_players=5, order=1)
+    t.testing.assert_close(empty, t.full((1, 5), -0.2, dtype=t.float64), rtol=0, atol=1e-15)
     print("All tests in test_sii_query_weights passed!")
 
 
@@ -50,6 +53,8 @@ def test_sample_coalitions(fn=m.sample_coalitions):
     b, q = fn(n_players=8, draws=400, seed=161700, proposal="kernel")
     t.testing.assert_close(a, b, rtol=0, atol=0)
     t.testing.assert_close(p, q, rtol=0, atol=0)
+    other, _ = fn(n_players=8, draws=400, seed=161701, proposal="kernel")
+    assert not t.equal(a, other), "Changing the seed should change the sampled coalitions."
     t.testing.assert_close(t.random.get_rng_state(), before, rtol=0, atol=0)
     assert a.dtype == t.int64 and p.dtype == t.float64 and len(a.unique()) < len(a)
     normalization = sum(1 / (k * (8-k)) for k in range(2, 7))
@@ -61,7 +66,20 @@ def test_sample_coalitions(fn=m.sample_coalitions):
     # Larger player count must still sample without constructing a 2**n table.
     wide, _ = fn(n_players=20, draws=17, seed=0)
     assert wide.shape == (17,)
+    # Also check the sampling law itself. Returning correct p(T) alongside uniform draws is biased.
+    for proposal, edge_mass in (("kernel", 2 / (12 * normalization)), ("uniform", 56 / 238)):
+        masks, _ = fn(n_players=8, draws=4096, seed=7, proposal=proposal)
+        observed = sum(mask.bit_count() in (2, 6) for mask in masks.tolist()) / len(masks)
+        assert abs(observed - edge_mass) < 0.05, f"Check size probabilities under {proposal} sampling."
     print("All tests in test_sample_coalitions passed!")
+
+
+def _unequal_draws():
+    # Visit every interior mask once and one of them twice. Draw counts equal K*p,
+    # so both importance-corrected objectives must agree with exact enumeration.
+    masks = t.tensor([3, 3, 5, 6, 9, 10, 12], dtype=t.int64)
+    p = t.tensor([2, 2, 1, 1, 1, 1, 1], dtype=t.float64) / 7
+    return masks, p
 
 
 def test_shapiq_estimate(fn=m.shapiq_estimate):
@@ -85,6 +103,12 @@ def test_shapiq_estimate(fn=m.shapiq_estimate):
     # A nonzero additive point estimate at finite budget is sampling noise, not a failing oracle.
     assert float(mean[0, 1].abs().max()) > 0.1
     assert float(mean[0, 0].abs().max()) == 0
+    draws, prob = _unequal_draws()
+    corrected, _ = fn(values[..., edges], values[..., draws], draws, prob, n_players=4)
+    t.testing.assert_close(
+        corrected, estimate, atol=1e-12, rtol=0,
+        msg="Weight each interior draw by its own inverse probability.",
+    )
     print("All tests in test_shapiq_estimate passed!")
 
 
@@ -98,6 +122,17 @@ def test_constrained_wls(fn=m.constrained_wls):
     expected = y + (target - y.sum(-1, keepdim=True)) / 3
     t.testing.assert_close(solved['coefficients'], expected, rtol=0, atol=1e-12)
     assert solved['identified'] and solved['free_rank'] == 2
+    # Under beta_2 = -beta_1, minimize 9 (beta_1 - 1)^2 + (beta_1 + 1)^2.
+    weighted = fn(
+        t.eye(2, dtype=t.float64),
+        t.ones(2, dtype=t.float64),
+        t.tensor([9., 1.], dtype=t.float64),
+        t.ones((1, 2), dtype=t.float64),
+        t.zeros(1, dtype=t.float64),
+    )
+    t.testing.assert_close(
+        weighted["coefficients"], t.tensor([0.8, -0.8], dtype=t.float64), rtol=0, atol=1e-12
+    )
     deficient = fn(t.ones((2, 3), dtype=t.float64), t.zeros(2, dtype=t.float64), t.ones(2, dtype=t.float64), constraint, t.ones(1, dtype=t.float64))
     assert not deficient['identified']
     assert deficient['free_rank'] == 0
@@ -133,6 +168,19 @@ def test_kernelshap_iq(fn=m.kernelshap_iq):
     t.testing.assert_close(result['shapley'], m.exact_sii(values, n_players=n, order=1), rtol=0, atol=1e-12)
     t.testing.assert_close(result['pairs'], m.exact_sii(values, n_players=n, order=2), rtol=0, atol=1e-12)
     assert result['pair_stage']['identified']
+    draws, prob = _unequal_draws()
+    corrected = fn(values[..., edges], values[..., draws], draws, prob, n_players=n)
+    for key in ("shapley", "pairs"):
+        t.testing.assert_close(
+            corrected[key], result[key], atol=1e-12, rtol=0,
+            msg=f"Check the 1/(K*p) adjustment in the {key} fit.",
+        )
+    for key, rank in (("first_stage", 3), ("pair_stage", 2)):
+        assert key in result, f"Return the full constrained fit under {key!r}."
+        stage = result[key]
+        assert stage["free_rank"] == rank and stage["identified"]
+        assert stage["singular_values"].numel() == rank
+        assert float(stage["constraint_residual"].abs().max()) < 1e-12
     # A pure four-way term cannot fit every boundary residual exactly.
     pure_four = t.zeros(16, dtype=t.float64); pure_four[-1] = 1
     result = fn(pure_four[edges], pure_four[interior], interior, p, n_players=n)
@@ -154,7 +202,13 @@ def test_query_sampled_game(fn=m.query_sampled_game):
     record = fn(oracle, requested, n_players=4)
     assert len(seen) == 1 and record['unique_queries'] == 13
     assert record['total_requests'] == 14 and record['draw_requests'] == 4
-    t.testing.assert_close(record['sampled_values'][0], requested.double(), rtol=0, atol=0)
+    edges = m.boundary_masks(4).double()
+    t.testing.assert_close(
+        record['boundary_values'], t.stack((edges, -edges)), rtol=0, atol=0,
+        msg="Restore boundary_masks order on the last axis, starting with the empty coalition.",
+    )
+    t.testing.assert_close(record['queried_masks'], seen[0], rtol=0, atol=0)
+    t.testing.assert_close(record['sampled_values'], t.stack((requested, -requested)).double(), rtol=0, atol=0)
     assert set(seen[0].tolist()) == set(m.boundary_masks(4).tolist()) | set(requested.tolist())
     print("All tests in test_query_sampled_game passed!")
 

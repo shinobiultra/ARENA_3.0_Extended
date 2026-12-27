@@ -332,16 +332,21 @@ def test_random_direction_null(random_direction_null: Callable):
     expected = expected / expected.norm(dim=-1, keepdim=True)
     t.testing.assert_close(t.stack(seen), expected, atol=1e-6, rtol=1e-6, msg=lambda m: "draw the directions with t.randn(n, d, generator=generator) and normalise each row. " + m)
     t.testing.assert_close(null, expected[:, 0] * 3.0 + 1.0, atol=1e-6, rtol=1e-6)
+    # The GPT-2 ablation returns a Python float.
+    floats = random_direction_null(lambda v: float(v[0]), 6, 4, t.Generator().manual_seed(5))
+    t.testing.assert_close(floats, expected[:, 0], atol=1e-6, rtol=1e-6, check_dtype=False)
     print("All tests in `test_random_direction_null` passed!")
 
 
 def test_percentile_of_claim(percentile_of_claim: Callable):
     null = t.tensor([0.0, 1.0, 2.0, 3.0, 4.0])
-    assert abs(percentile_of_claim(5.0, null) - 1.0) < 1e-9, "a claim above every random direction is at the 100th percentile (1.0)"
-    assert abs(percentile_of_claim(-1.0, null) - 0.0) < 1e-9, "a claim below every random direction is at 0.0"
-    assert abs(percentile_of_claim(2.5, null) - 0.6) < 1e-9, "2.5 beats 3 of the 5 null effects: 0.6"
-    assert abs(percentile_of_claim(2.0, null) - 0.5) < 1e-9, "an exact tie counts as half: 2.0 beats 2 and ties 1, so (2 + 0.5) / 5 = 0.5"
-    assert abs(percentile_of_claim(0.0, null) - 0.1) < 1e-9, "tied with the smallest and beating none: 0.5 / 5 = 0.1"
+    # A float32 mean can differ from the exact fraction by a few times 1e-8.
+    tol = 1e-7
+    assert abs(percentile_of_claim(5.0, null) - 1.0) < tol, "a claim above every effect scores 1.0"
+    assert abs(percentile_of_claim(-1.0, null)) < tol, "a claim below every effect scores 0.0"
+    assert abs(percentile_of_claim(2.5, null) - 0.6) < tol, "2.5 beats 3 of the 5 null effects"
+    assert abs(percentile_of_claim(2.0, null) - 0.5) < tol, "an exact tie counts as half, so (2 + 0.5) / 5 = 0.5"
+    assert abs(percentile_of_claim(0.0, null) - 0.1) < tol, "a tie with the smallest gives 0.5 / 5 = 0.1"
     print("All tests in `test_percentile_of_claim` passed!")
 
 

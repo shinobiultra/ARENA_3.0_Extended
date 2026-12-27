@@ -55,7 +55,7 @@ def kernel_eigenvalues(Pi: Tensor) -> Tensor:
     return t.linalg.eigvalsh(K).flip(0)
 
 
-def describe_world(Pi: Tensor, k: int = 1) -> dict[str, float]:
+def describe_world(Pi: Tensor, k: int = 1) -> dict[str, float | list[float]]:
     """The numbers to print next to a world: the eigengap `mu_k - mu_{k+1}` and the top eigenvalues (mu_0 = 1 first)."""
     mu = kernel_eigenvalues(Pi)
     return {"eigengap": float(mu[k] - mu[k + 1]), "top eigenvalues": [round(float(m), 4) for m in mu[: k + 3]]}
@@ -120,8 +120,8 @@ def merge_states(Pi: Tensor, keep: int, drop: int) -> tuple[Tensor, Tensor]:
 def nuisance_world(Pi_state: Tensor, n_nuisance: int, shared: float) -> tuple[Tensor, Tensor, Tensor]:
     """State plus nuisance: each observation is a (state, nuisance value) pair, nuisance uniform over `n_nuisance` values.
 
-    Two views of one scene show the same state. Their nuisance is drawn independently (`shared = 0`, e.g. two
-    different crops), the same (`shared = 1`, e.g. one fixed background), or a mixture. The positive-pair kernel is
+    Draw a state pair from `Pi_state`. Independently of those states, draw nuisance values independently
+    (`shared = 0`), copy one to both observations (`shared = 1`), or mix these rules. The positive-pair kernel is
     `Pi_state` times `(1 - shared) * q q^T + shared * diag(q)` with `q` uniform. Returns the kernel over the
     `S * n_nuisance` joint states (state-major order) and the `[S * n_nuisance]` state and nuisance index of each.
     """
@@ -172,8 +172,7 @@ def random_rotation(k: int, generator: t.Generator) -> Tensor:
 
 
 def shuffle_anchor_pairing(Phi_tgt: Tensor, anchors: Tensor, generator: t.Generator) -> Tensor:
-    """Control: `Phi_tgt` with its rows at `anchors` permuted among themselves (a derangement-free random permutation),
-    so that anchor state `a` in the source is paired with a *different* state in the target."""
+    """Control: shuffle the target rows at `anchors` among themselves. Fixed points are allowed."""
     out = Phi_tgt.clone()
     out[anchors] = Phi_tgt[anchors[t.randperm(len(anchors), generator=generator)]]
     return out
@@ -200,8 +199,8 @@ def lift_merged_kernel(Pi_merged: Tensor, index: Tensor, p: Tensor) -> Tensor:
 
     Each merged state's mass is shared among the states it stands for in proportion to `p`, so the lifted kernel is a
     valid positive-pair kernel with marginal `p`: it sits in the same plane as the other observers, and
-    `||K1 - K2||_F` and Eq. 3 can be evaluated for it. (Its embedding is the merged embedding repeated on the merged
-    states.)
+    `||K1 - K2||_F` and Eq. 3 can be evaluated for it. The lift adds a zero mode, so for positive kept eigenvalues the merged embedding
+    repeats on the merged states.
     """
     pm = Pi_merged.sum(1)
     w = p / pm[index]
@@ -239,82 +238,69 @@ def train_jepa(Pi: Tensor, k: int, seed: int, loss_fn, max_iter: int = 3000) -> 
 # ----------------------------------------------------------------------------------------------- figures
 
 
-def plot_signature(sweeps: dict[str, dict[str, list[float] | None]], marked: dict[str, tuple[float, float]], cap: float = 2**0.5) -> None:
-    """The lesson's signature figure: measured misalignment against `||K1 - K2||_F`, with Eq. 3's bound for each gap.
-
-    `sweeps[label]` has `norm` (the x values), `error` (measured `min_Q (E_p|Phi1 - Q Phi2|^2)^(1/2)`) and `bound`
-    (Eq. 3's right-hand side, or None when no bound applies, as in the tied world). `marked[label] = (norm, error)` are
-    single observers, e.g. the two lossy renderings. A grey line marks `sqrt(2k)`: no misalignment can exceed it, so a
-    bound above it says nothing.
-    """
-    fig, ax = plt.subplots(figsize=(7.5, 5))
+def plot_signature(sweeps: dict[str, dict[str, list[float]]], marked: dict[str, tuple[float, float]], cap: float = 2**0.5) -> None:
+    """Plot all measured errors and bounds, including the case where K1 is tied and K2 has a gap."""
+    fig, ax = plt.subplots(figsize=(8.5, 5.4))
     for i, (label, d) in enumerate(sweeps.items()):
-        tied = d.get("bound") is None
-        ax.plot(d["norm"], d["error"], "x--" if tied else "o-", color=f"C{i}", label=f"{label}: measured" + (" (control, no bound applies)" if tied else ""))
-        if not tied:
-            ax.plot(d["norm"], d["bound"], ":", color=f"C{i}", label=f"{label}: Eq. 3 bound")
-    for j, (label, (x, y)) in enumerate(marked.items()):
-        ax.scatter([x], [y], marker="*", s=140, color="k", zorder=5)
-        ax.annotate(label, (x, y), textcoords="offset points", xytext=(6, 6), fontsize=8)
-    ax.axhline(cap, color="grey", lw=1)
-    ax.annotate("grey line: sqrt(2k), no misalignment can exceed this", (0.02, cap * 1.25), xycoords=("axes fraction", "data"), color="grey", fontsize=8)
-    ax.set(xscale="log", yscale="log", title="Measured misalignment against the kernel difference, with Eq. 3's bound",
-           xlabel="||K1 - K2||_F (normalised positive-pair kernels)", ylabel="min over Q of (E_p |Phi1 - Q Phi2|^2)^(1/2)")
-    ax.legend(fontsize=7, loc="upper left")
+        ax.plot(d["norm"], d["error"], ["o-", "s-", "x-"][i], color=f"C{i}", label=f"{label}, measured")
+        ax.plot(d["norm"], d["bound"], ":", color=f"C{i}", lw=2, label=f"{label}, bound")
+    for (label, (x, y)), marker in zip(marked.items(), ("*", "D", "^"), strict=True):
+        ax.scatter([x], [y], marker=marker, s=90, color="k", zorder=5, label=label)
+    ax.axhline(cap, color="0.35", lw=1.2, ls="--", label=r"RMS ceiling $\sqrt{2}$")
+    ax.set(xscale="log", yscale="log", title=r"Rings grouped by the gap of $K_1$",
+           xlabel=r"Kernel distance $\|K_1-K_2\|_F$", ylabel="All-state RMS error and Eq. 3 bound")
+    ax.legend(fontsize=8, loc="upper left", bbox_to_anchor=(1, 1), title=r"Bound uses the gap of $K_2$", title_fontsize=9)
     fig.tight_layout()
     plt.show()
 
 
 def plot_independent_observers(rows: dict[str, dict[str, list[float]]]) -> None:
-    """Misalignment of independently trained observers, one column per world, all on the same axes.
-
-    `rows[world]` has `trained` (held-out misalignment of pairs of trained observers) and `closed form` (a trained observer
-    against the closed-form spectral embedding). The grey line is sqrt(2): the most any one-dimensional misalignment can be.
-    """
+    """Compare pairs of trained observers and a closed form using signs fitted only on even states."""
     fig, ax = plt.subplots(figsize=(7, 4.2))
     for i, (world, d) in enumerate(rows.items()):
-        for dx, key, marker, color in [(-0.12, "trained", "o", f"C{i}"), (0.12, "closed form", "s", "k")]:
+        for dx, key, marker, color in [(-0.12, "trained", "o", "C0"), (0.12, "closed form", "s", "C1")]:
             ys = d[key]
-            ax.scatter([i + dx] * len(ys), ys, marker=marker, color=color, alpha=0.7, s=28, label=({"trained": "trained vs trained", "closed form": "trained vs closed form"}[key] if i == 0 else None))
-    ax.axhline(2**0.5, color="grey", lw=1)
-    ax.annotate("grey line: sqrt(2), the largest possible", (0.02, 2**0.5), xycoords=("axes fraction", "data"), xytext=(0, 4), textcoords="offset points", color="grey", fontsize=8)
-    ax.set(xticks=range(len(rows)), xticklabels=list(rows), ylim=(-0.05, 1.6), ylabel="held-out misalignment after the best rotation",
-           title="Same objective, different random starts")
-    ax.title.set_fontsize(9)
-    ax.legend(fontsize=8, loc="center left", bbox_to_anchor=(0.0, 0.75))
+            ax.scatter([i + dx] * len(ys), ys, marker=marker, color=color, alpha=0.7, s=28,
+                       label=({"trained": "trained vs trained", "closed form": "trained vs closed form"}[key] if i == 0 else None))
+    ax.set(xticks=range(len(rows)), xticklabels=list(rows), ylim=(-0.05, 1.5), ylabel="RMS on odd states", xlabel="Ring world",
+           title="Independent starts, signs fitted on even states")
+    ax.legend(fontsize=9, loc="upper left")
     fig.tight_layout()
     plt.show()
 
 
-def plot_break_table(rows: dict[str, list[float]], columns: list[str], title: str = "Misalignment after the best rotation, one break at a time") -> None:
-    """The table of breaks as a coloured grid: one row per world, one column per perturbation, values printed in cells."""
+def plot_break_table(rows: dict[str, list[float]], columns: list[str], title: str = "One perturbation pattern, three gaps and three strengths") -> None:
+    """One row per ring, one column per perturbation, RMS errors printed in cells."""
     values = t.tensor([rows[name] for name in rows])
     fig, ax = plt.subplots(figsize=(1.6 * len(columns) + 3, 0.6 * len(rows) + 1.6))
     image = ax.imshow(values.numpy(), cmap="magma_r", vmin=0, vmax=2**0.5, aspect="auto")
+    ax.grid(False)
     for i in range(values.shape[0]):
         for j in range(values.shape[1]):
-            ax.text(j, i, f"{values[i, j]:.3f}", ha="center", va="center", fontsize=8, color="w" if values[i, j] > 0.7 else "k")
-    ax.set(xticks=range(len(columns)), xticklabels=columns, yticks=range(len(rows)), yticklabels=list(rows), title=title, xlabel="perturbation")
-    fig.colorbar(image, ax=ax, label="RMS misalignment (max sqrt(2k) = 1.41 at k = 1)")
+            ax.text(j, i, f"{values[i, j]:.3f}", ha="center", va="center", fontsize=10, color="w" if values[i, j] > 0.6 else "k")
+    ax.set(xticks=range(len(columns)), xticklabels=columns, yticks=range(len(rows)), yticklabels=list(rows), title=title,
+           xlabel="Perturbation before rescaling", ylabel="Original ring")
+    fig.colorbar(image, ax=ax, label="All-state RMS error")
     fig.tight_layout()
     plt.show()
 
 
 def plot_quiz_runs(q1: dict, q2: dict, q3: dict, q4: dict) -> None:
-    """The quiz figure: one panel per question, every run that produced a key (each value is a list over seeds)."""
-    fig, axes = plt.subplots(1, 4, figsize=(15, 3.8))
+    """Plot every quiz draw with means, deterministic merges and error as a percentage of the bound."""
+    fig, axes = plt.subplots(2, 2, figsize=(10, 6.6))
     for ax, (title, runs, ylabel) in zip(
-        axes,
+        axes.flat,
         [
-            ("Q1: narrow gap 0.011, eps = 0.003", q1, "RMS misalignment"),
-            ("Q2: merge state 0 with a group-B state, k = 2", q2, "RMS misalignment"),
-            ("Q3: tied world, 2-D embedding, eps = 0.001", q3, "RMS misalignment"),
-            ("Q4: bound at twice ||K1 - K2||, delta fixed", q4, "bound / original bound"),
+            ("Q1. Narrow ring, 50 patterns", q1, "RMS error"),
+            ("Q2. Merge state 0 with another state", q2, "RMS error"),
+            ("Q3. Tied ring, 20 patterns for each dimension", q3, "RMS error"),
+            ("Q4. Error as a share of the bound", q4, "Error / bound (%)"),
         ],
     ):
         for i, (name, values) in enumerate(runs.items()):
-            ax.scatter([i] * len(values), values, color=f"C{i}", label=name, alpha=0.8)
+            ax.scatter([i] * len(values), values, color=f"C{i}", alpha=0.75, marker="D" if len(values) == 1 else "o")
         ax.set(title=title, ylabel=ylabel, xticks=range(len(runs)), xticklabels=list(runs), xlim=(-0.5, len(runs) - 0.5))
-        ax.tick_params(axis="x", labelsize=7)
+        ax.set_ylim(bottom=-0.05, top=3.0 if runs is q4 else 1.6)
+        ax.tick_params(axis="x", labelsize=9)
     fig.tight_layout()
     plt.show()

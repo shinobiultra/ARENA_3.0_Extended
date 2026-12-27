@@ -652,7 +652,7 @@ if MAIN:
 my_answers = {
     "Q1": "",  # "a" to "e"
     "Q2": "",
-    "Q3": "",  # e.g. "B < A = C"
+    "Q3": "",  # lowest to highest, using < or =
     "Q4": "",
     "Q5": "",
 }

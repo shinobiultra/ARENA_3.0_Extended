@@ -356,6 +356,8 @@ def extract_target_update_matrix(
 def summarize_spectrum(update: t.Tensor) -> SpectrumMetrics:
     """Singular values, effective rank (exp of the entropy of the normalised squared singular values) and norm."""
     singular = t.linalg.svdvals(update.double())
+    if not singular.any():
+        return SpectrumMetrics(singular.tolist(), 0.0, 0.0)
     p = singular.square() / singular.square().sum()
     effective_rank = t.exp(-t.special.xlogy(p, p).sum()).item()
     return SpectrumMetrics(singular.tolist(), effective_rank, update.double().norm().item())
@@ -416,11 +418,14 @@ def capture_last_hidden(model: nn.Module, tokenizer: Any, examples: Sequence[Pro
 def dominant_activation_drift(base_hidden: t.Tensor, tuned_hidden: t.Tensor) -> DriftMetrics:
     """Top right singular vector of the uncentred drift (signed along the mean drift) and its energy share."""
     drift = (tuned_hidden - base_hidden).float()
+    if not drift.any():
+        raise ValueError("Zero drift has no dominant direction or energy share.")
     _, singular, vh = t.linalg.svd(drift, full_matrices=False)
     direction = vh[0]
     if t.dot(direction, drift.mean(0)) < 0:
         direction = -direction
-    return DriftMetrics(direction, (singular[0].square() / singular.square().sum()).item())
+    energy = singular.double().square()
+    return DriftMetrics(direction, (energy[0] / energy.sum()).item())
 
 
 if MAIN:
@@ -431,9 +436,13 @@ if MAIN:
 
 def drift_share_along(base_hidden: t.Tensor, tuned_hidden: t.Tensor, direction: t.Tensor) -> float:
     """The share of the drift energy (uncentred) that lies along `direction`."""
-    drift = (tuned_hidden - base_hidden).float()
-    unit = direction.to(drift.device) / direction.norm()
-    return ((drift @ unit).square().sum() / drift.square().sum()).item()
+    drift = (tuned_hidden - base_hidden).double()
+    direction = direction.to(drift)
+    norm, energy = direction.norm(), drift.square().sum()
+    if norm == 0 or energy == 0:
+        raise ValueError("A drift share needs a nonzero direction and nonzero drift.")
+    unit = direction / norm
+    return ((drift @ unit).square().sum() / energy).item()
 
 # %%
 

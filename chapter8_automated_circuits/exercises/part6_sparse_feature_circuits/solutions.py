@@ -51,8 +51,7 @@ def edge_scores_ig(clean_src: t.Tensor, corrupt_src: t.Tensor, edges: t.Tensor, 
     grad_sum = t.zeros_like(r_clean)
     for k in range(1, steps + 1):
         point = (r_corrupt + k / steps * (r_clean - r_corrupt)).requires_grad_(True)
-        metric(point).backward()
-        grad_sum += point.grad
+        grad_sum += t.autograd.grad(metric(point), point)[0]
     grad = grad_sum / steps
     return (clean_src - corrupt_src)[:, None] * edges * grad[None, :]
 
@@ -164,7 +163,7 @@ if MAIN:
 # %%
 
 def ig_node_scores(model, saes, clean_tokens, corrupt_tokens, metric_fn, steps: int = 10):
-    """Integrated-gradient scores for every node: (list over layers of (seq, d_sae), error scores (layers, seq))."""
+    """Endpoint node changes times path-averaged gradients: feature scores by layer, error scores (layers, seq)."""
     grads = None
     for k in range(steps):
         step_grads = utils.resid_gradients_at(model, clean_tokens, corrupt_tokens, (k + 0.5) / steps, metric_fn)
@@ -264,7 +263,7 @@ if MAIN:
 TAU = 0.01
 if MAIN:
     rows = []
-    for tau in (TAU / 4, TAU / 2, TAU, 2 * TAU, 4 * TAU):
+    for tau in (TAU / 4, TAU / 2, TAU):
         masks, err_mask = threshold_feature_graph(feature_scores, error_scores, tau)
         rows.append({"tau": tau, "feature nodes": sum(int(m.sum()) for m in masks), "error nodes": int(err_mask.sum())})
     display(pd.DataFrame(rows).set_index("tau"))
@@ -392,29 +391,44 @@ if MAIN:
 
 # %%
 
+def compare_graphs(runner, graph, pool, all_err, generator, draws=20):
+    """Return scores for selected features alone, selected with errors, and each random draw with errors."""
+    alone = runner.faithfulness(graph, ~all_err)
+    with_errors = runner.faithfulness(graph, all_err)
+    random_scores = [
+        runner.faithfulness(random_graph_like(graph, pool, generator), all_err) for _ in range(draws)
+    ]
+    return alone, with_errors, random_scores
+
+
+if MAIN:
+    tests.test_compare_graphs(compare_graphs)
+
+# %%
+
 if MAIN:
     runner = GraphRunner(model, saes, clean_tokens[heldout], corrupt_tokens[heldout], metric_fn)
     all_err = t.ones(12, clean_tokens.shape[1], dtype=t.bool, device=device)
-    no_err = ~all_err
     flat_abs = t.cat([s.abs().flatten() for s in feature_scores])
-    ranked = flat_abs.sort(descending=True).values
+    ranked = flat_abs.argsort(descending=True, stable=True)
     pool = [m.to(device) for m in runner.moved]
     print(f"{sum(int(p.sum()) for p in pool)} feature nodes differ between the clean and corrupt runs")
     sizes = [10, 30, 100, 300, 1000, 3000, 10000]
 
     def top_k_graph(k: int):
-        tau = ranked[k - 1].item()
-        return [(s.abs() >= tau).to(device) for s in feature_scores]
+        selected = t.zeros_like(flat_abs, dtype=t.bool)
+        selected[ranked[:k]] = True
+        layers = selected.split([s.numel() for s in feature_scores])
+        return [mask.reshape_as(s).to(device) for mask, s in zip(layers, feature_scores)]
 
     random_generator = t.Generator().manual_seed(0)
     top_alone, top_with_err, random_runs = [], [], []
     for k in sizes:
         graph = top_k_graph(k)
-        top_alone.append(runner.faithfulness(graph, no_err))
-        top_with_err.append(runner.faithfulness(graph, all_err))
-        random_runs.append(
-            [runner.faithfulness(random_graph_like(graph, pool, random_generator), all_err) for _ in range(20)]
-        )
+        alone, with_errors, draws = compare_graphs(runner, graph, pool, all_err, random_generator)
+        top_alone.append(alone)
+        top_with_err.append(with_errors)
+        random_runs.append(draws)
     error_only = runner.faithfulness([p.new_zeros(p.shape) for p in pool], all_err)
     random_runs = np.array(random_runs)
     print(f"error nodes only: faithfulness {error_only:.2f}")
@@ -448,10 +462,10 @@ if MAIN:
         xscale="log",
         xlabel="feature nodes in the graph",
         ylabel="faithfulness on held-out prompts",
-        ylim=(-0.2, 1.2),
+        ylim=(min(-0.2, ax.get_ylim()[0]), max(1.2, ax.get_ylim()[1])),
         title="Faithfulness against graph size",
     )
-    ax.legend(frameon=False, loc="lower right", fontsize=8)
+    ax.legend(frameon=False, loc="upper left", fontsize=8)
     plt.show()
 
 # %%
@@ -468,6 +482,13 @@ if MAIN:
         f"on held-out prompts; 20 random graphs of that size: mean {np.mean(graph_random):.2f}, "
         f"max {np.max(graph_random):.2f}"
     )
+
+# %%
+
+if MAIN:
+    k_play = 1000
+    play_index = sizes.index(k_play)
+    print(f"{k_play} features: alone {top_alone[play_index]:.3f}, with errors {top_with_err[play_index]:.3f}")
 
 # %%
 
@@ -554,9 +575,12 @@ if MAIN:
 # %%
 
 if MAIN:
+    SHIFT_K = 10
+    assert 1 <= SHIFT_K < 20, "Choose a budget from 1 to 19 so you have a choice among the 20 candidates."
     w_probe, b_probe = train_probe(x_train, y_train)
     shift_scores = probe_feature_attribution(w_probe, W_dec_shift, f_train, y_train)
     top_features = shift_scores.abs().topk(20).indices.tolist()
+    ranked_ids = top_features[:SHIFT_K]
     contexts = utils.feature_contexts(model, sae_shift, biased_texts, top_features, SHIFT_LAYER)
     for rank, feature in enumerate(top_features):
         info = contexts[feature]
@@ -572,28 +596,36 @@ gender_features: list[int] = [600, 19874, 23063, 18206, 17209, 14175, 17268, 177
 # %%
 
 if MAIN:
+    assert len(gender_features) == len(ranked_ids), f"Pick exactly {len(ranked_ids)} feature IDs for this comparison."
+    assert len(set(gender_features)) == len(gender_features), "Remove repeated feature IDs before ablating."
+    assert set(gender_features) <= set(top_features), "Choose feature IDs from the table, not row numbers."
     chosen = shift_eval(gender_features)
+    ranked_k = shift_eval(ranked_ids)
     unread = shift_eval(top_features)
-    random_results = []
+    random_evals = []
     generator = t.Generator().manual_seed(0)
     for _ in range(10):
         ids = t.randperm(sae_shift.cfg.d_sae, generator=generator)[:20].tolist()
-        random_results.append(shift_eval(ids)["worst_group_accuracy"])
+        random_evals.append(shift_eval(ids))
+    random_results = [result["worst_group_accuracy"] for result in random_evals]
     bars = {
         "no ablation": baseline["worst_group_accuracy"],
-        f"your {len(gender_features)} gender features": chosen["worst_group_accuracy"],
+        f"your {len(gender_features)} picks": chosen["worst_group_accuracy"],
+        f"top {len(ranked_ids)} unread": ranked_k["worst_group_accuracy"],
         "20 random (mean)": float(np.mean(random_results)),
         "top 20 unread": unread["worst_group_accuracy"],
     }
-    accuracies = [baseline["accuracy"], chosen["accuracy"], np.nan, unread["accuracy"]]
+    random_accuracy = float(np.mean([result["accuracy"] for result in random_evals]))
+    accuracies = [baseline["accuracy"], chosen["accuracy"], ranked_k["accuracy"], random_accuracy, unread["accuracy"]]
+    print(f"Your list and the ranked list share {len(set(gender_features) & set(ranked_ids))} of {len(ranked_ids)} IDs.")
     display(
         pd.DataFrame({"worst-group accuracy": list(bars.values()), "accuracy": accuracies}, index=list(bars)).round(3)
     )
     print(f"20 random features: worst group {min(random_results):.3f} to {max(random_results):.3f} over 10 draws")
 
-    fig, ax = plt.subplots(figsize=(7, 3.8), constrained_layout=True)
-    ax.bar(list(bars), list(bars.values()), color=["#999999", "#2a6f97", "#d18f00", "#c8553d"])
-    ax.scatter([2] * len(random_results), random_results, color="black", s=12, zorder=3, label="each random draw")
+    fig, ax = plt.subplots(figsize=(8, 3.8), constrained_layout=True)
+    ax.bar(list(bars), list(bars.values()), color=["#999999", "#2a6f97", "#21856c", "#d18f00", "#c8553d"])
+    ax.scatter([3] * len(random_results), random_results, color="black", s=12, zorder=3, label="each random draw")
     ax.set(ylim=(0, 1), ylabel="worst-group accuracy", title="SHIFT on Bias in Bios")
     ax.tick_params(axis="x", labelsize=8)
     ax.legend(frameon=False, loc="upper left", fontsize=8)
@@ -624,10 +656,10 @@ from quiz import Interval, Quiz
 quiz = Quiz(
     {
         "Q1": Interval("c", points=1),
-        "Q2": Interval("c", points=2),
+        "Q2": Interval("e", points=2),
         "Q3": Interval("c", points=2),
         "Q4": Interval("b", points=3),
-        "Q5": Interval("c", points=3),
+        "Q5": Interval("d", points=3),
     }
 )
 quiz.score(my_answers)
@@ -635,14 +667,16 @@ quiz.score(my_answers)
 # %%
 
 EDGES_Q1 = [0.3, 0.7, 1.5, 3.0]
-EDGES_Q2 = [100, 250, 500, 1000]
+EDGES_Q2 = [100, 220, 280, 340]
 EDGES_Q3 = [0.4, 0.6, 0.8, 0.9]
 EDGES_Q4 = [0.5, 0.8, 0.9, 0.97]
-EDGES_Q5 = [0.5, 0.6, 0.7, 0.8]
+EDGES_Q5 = [0.50, 0.56, 0.64, 0.72]
 
 
 def letter(value: float, edges: list[float]) -> str:
     """The interval (a to e) that `value` falls in, given four increasing edges."""
+    if not np.isfinite(value):
+        raise ValueError("A non-finite result cannot be assigned a quiz interval.")
     return "abcde"[sum(value >= edge for edge in edges)]
 
 
@@ -671,23 +705,35 @@ if MAIN:
     estimates_2 = t.stack([scores_2[layer][position, feature] for layer, position, feature in nodes_checked]).cpu()
     q4 = np.corrcoef(estimates_2.numpy(), exact_effects.cpu().numpy())[0, 1]
 
-    # Q5: only the first five gender features.
-    q5 = shift_eval(gender_features[:5])["worst_group_accuracy"]
+    # Q5 uses the first five IDs from the worked example, independent of your Part 3 choices.
+    worked_ids = [600, 19874, 23063, 18206, 17209, 14175, 17268, 17713, 12146, 15543]
+    q5 = shift_eval(worked_ids[:5])["worst_group_accuracy"]
+    worked_accuracy = shift_eval(worked_ids)["worst_group_accuracy"]
 
     print(f"Q1: EAP error at kappa=1 {q1:.3f}   Q2: nodes at 2*tau {q2}   Q3: relative-clause faithfulness {q3:.3f}")
     print(f"Q4: Pearson with 2 steps {q4:.3f}   Q5: worst-group accuracy with 5 features {q5:.3f}")
+
+    panels = [
+        ("Q1", "Max. absolute error", ["κ = 3", "κ = 1"], [(eap - exact).abs().max().item(), q1], 3),
+        ("Q2", "Feature nodes", ["τ", "2τ"], [n_graph, q2], 0),
+        ("Q3", "Faithfulness", ["Prep.", "Relative"], [master_runner_faithfulness, q3], 2),
+        ("Q4", "Pearson's r", ["10 steps", "2 steps"], [pearson, q4], 3),
+        ("Q5", "Worst-group accuracy", ["10 IDs", "5 IDs"], [worked_accuracy, q5], 3),
+    ]
+    fig, axes = plt.subplots(1, 5, figsize=(11, 3.3), constrained_layout=True)
+    for ax, (question, metric, labels, values, precision) in zip(axes, panels):
+        bars = ax.bar(labels, values, color=["#939393", "#2a6f97"])
+        ax.bar_label(bars, fmt=f"%.{precision}f", padding=3)
+        ax.set(title=question, ylabel=metric, ylim=(0, max(values) * 1.2))
+        ax.tick_params(axis="x", labelsize=9)
+    fig.suptitle("Lesson run (grey) and quiz variant (blue)")
+    plt.show()
+
     assert letter(q1, EDGES_Q1) == quiz.questions["Q1"].key
     assert letter(q2, EDGES_Q2) == quiz.questions["Q2"].key
     assert letter(q3, EDGES_Q3) == quiz.questions["Q3"].key
     assert letter(q4, EDGES_Q4) == quiz.questions["Q4"].key
     assert letter(q5, EDGES_Q5) == quiz.questions["Q5"].key
     print("The written key matches these runs.")
-
-    fig, ax = plt.subplots(figsize=(8, 3.5), constrained_layout=True)
-    names = ["Q1: EAP error", "Q3: faithfulness", "Q4: Pearson", "Q5: worst-group accuracy"]
-    values = [q1, q3, q4, q5]
-    ax.barh(names[::-1], values[::-1], color="#2a6f97")
-    ax.set(xlim=(0, 1), title="The quiz runs")
-    plt.show()
 
 # %%

@@ -132,7 +132,9 @@ def summary(result: dict) -> str:
                         f"{w25b.share_broken(kind['other capitals'])} among capitals, "
                         f"{w25b.share_broken(words['other capitals'])} among all words. Among "
                         f"capitals, the new one wins {kind['new capital']} of {row['edits']} times "
-                        f"and the old one {kind['old capital']}"
+                        f"and the old one {kind['old capital']}. Among all words, the new one wins "
+                        f"{words['new capital']} of {row['edits']} times and the old one "
+                        f"{words['old capital']}."
                     )
             lines.append("")
     return "\n".join(lines).rstrip()

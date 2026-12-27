@@ -12,11 +12,13 @@ import streamlit_antd_components as sac
 #     ...
 # ]
 metadata = [
-    {'title': 'Resampling Ablations on a Toy', 'icon': '1-circle-fill', 'subtitle': '(25%)'},
-    {'title': 'Scrubbing a Transformer: Which Components?', 'icon': '2-circle-fill', 'subtitle': '(25%)'},
-    {'title': 'Scrubbing What the Heads Read', 'icon': '3-circle-fill', 'subtitle': '(30%)'},
-    {'title': 'How Scrubbing Can Mislead', 'icon': '4-circle-fill', 'subtitle': '(15%)'},
-    {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': '(5%)'},
+    {'title': "Two A's: What Comes Next?", 'icon': '1-circle-fill', 'subtitle': '(15%)'},
+    {'title': 'Causal Scrubbing on a Toy', 'icon': '2-circle-fill', 'subtitle': '(20%)'},
+    {'title': 'Scrubbing a Transformer: Which Components?', 'icon': '3-circle-fill', 'subtitle': '(20%)'},
+    {'title': 'Scrubbing What the Heads Read', 'icon': '4-circle-fill', 'subtitle': '(20%)'},
+    {'title': "Back to the Two A's: Swapping One Message", 'icon': '5-circle-fill', 'subtitle': '(20%)'},
+    {'title': 'How Scrubbing Can Mislead', 'icon': '6-circle-fill', 'subtitle': '(5%)'},
+    {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': ''},
     {'title': 'Bonus', 'icon': 'star', 'subtitle': ''},
 ]
 chapter_name = 'chapter8_automated_circuits'

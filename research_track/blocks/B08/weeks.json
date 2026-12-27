@@ -17,9 +17,9 @@
       "check": "Ask whether a deletion changes more than another run on the same data would. Say what a high score in the ledger proves about a source, and what it doesn't.",
       "statistics": {
         "family": "Training variation",
-        "case": "A ranked data deletion changes the policy.",
-        "check": "Pair data order and random seed where possible. Compare matched control deletions and repeat across independently initialized runs.",
-        "connection": "Switch the best-layer search from W28 into a best-training-example search. A high-ranked example still needs matched deletions, retraining and an untouched endpoint."
+        "case": "Data attribution ranks one training source first for token copying. Pick a low-ranked control matched for size and labels. For each of three independent seeds, retrain from scratch on all data, without the top source and without the control. Within a seed, match initialization and the order of surviving records. Suppose correct counts on the same 20 untouched copying prompts are (18, 12, 17), (15, 14, 13) and (16, 14, 15). How much extra accuracy does deleting the top source cost, and how stable is that estimate?",
+        "check": "Subtract the control loss from the top-source loss within each seed. For the first seed that’s (18 − 12) − (18 − 17) = 5 extra misses. The next two give −1 and +1. The mean is (5 − 1 + 1)/(3 × 20) ≈ 8.3 percentage points. Leave out the first seed and it falls to zero. The ranking looks useful on average here, but one start drives the result on this fixed corpus and prompt set.",
+        "connection": "For each seed, compare the lean with and without the icebreakers. How large is that change beside the spread across runs that kept every source?"
       },
       "ideas": [
         {
@@ -46,9 +46,9 @@
       "check": "Compare each model with one trained on balanced rows, seed by seed. Then name a new test on which two explanations of your result would come out differently.",
       "statistics": {
         "family": "Paired effects",
-        "case": "Estimate how much smaller the habit's effect is with the request than with the coins.",
-        "check": "For every seed, subtract the lean after balanced rows from the lean after the habit, once for each sentence. The answer is the difference between the two. Show every cell, and don't compare significance labels.",
-        "connection": "For W29 oracles, predict whether a claimed goal follows the donor when the question supplies a plausible alternative. A report that fails this test can still be fluent."
+        "case": "Pretrain one toy policy with random badges and another with reliable badges. Train two copies of each. Grade the first on truth and the second on following the badge. Match everything else. On three shared prompts, switch only the badge from B to A. Changes in the A-minus-B logit margin are (1, 0, 1) and (2, 1, 2) after random badges, (2, 1, 2) and (2, 2, 6) after reliable badges. Does reliability amplify the grader effect (second minus first) on average and on most prompts?",
+        "check": "Subtract the truth arm from the badge arm within each prompt. The extra sensitivity is (1, 1, 1) logits after random badges and (0, 1, 4) after reliable badges. Subtracting the first triple from the second gives (−1, 0, 3). The interaction averages +2/3 of a logit, yet amplification occurs on only 1/3 of prompts. This compares margin changes in these forks. A changed margin needn’t flip a decision.",
+        "connection": "In `protection`, compare the habit model’s lean with the balanced model’s for each training sentence. Does switching from the coins to the request change this gap in the same direction for all three seeds?"
       }
     },
     "W38": {
@@ -68,8 +68,9 @@
       "check": "Compare the errors on questions that were answered both before and after. Ask how often a push without a meaning would do as well.",
       "statistics": {
         "family": "Thresholds and prevalence",
-        "case": "One persona edit appears to remove bias by refusing more questions.",
-        "check": "Lock the denominator before steering. Plot errors, refusals and answer coverage by group. Measure error on a shared answerable subset too."
+        "case": "Imagine testing a persona direction on two groups of 20 answerable questions each. Before steering, the model answers every question and gets 8 wrong in A and 4 wrong in B. Steering turns five old errors in A into refusals and leaves every other response unchanged. A wrong answer costs one unit, a correct answer zero and a refusal c. Do the groups now have equal error rates among answers? At what value of c do they have equal cost per assigned question?",
+        "check": "Errors among answers tie at 3/15 and 4/20, both 20%. Coverage is 15/20 in A and 20/20 in B. On questions answered both times, no answer improved. Costs per assigned question are (3 + 5c)/20 and 4/20. They tie only when c = 1/5. Above that value A fares worse despite the equal error rates. The apparent gap closed through selective refusal.",
+        "connection": "Look at the warm request and the push against brief in `account`. For each, does the error rate among answers move in the same direction when you restrict the comparison to questions answered both times?"
       },
       "ideas": [
         {
@@ -102,9 +103,9 @@
       "check": "Subtract what changes between two runs without any hint. Say what your swap shows about a report, and what it can't show.",
       "statistics": {
         "family": "Power and decisions",
-        "case": "Decide whether stopping reasoning early is acceptably accurate.",
-        "check": "Predefine a maximum accuracy loss and minimum token saving. A nonsignificant accuracy difference alone cannot establish equivalence.",
-        "connection": "Compare many runs with the hint and many without it. How much more often does the answer match the hint? How often do the reports mention it? Count the mentions without a hint, too."
+        "case": "A toy probe reads the residual stream to answer after 60 of 100 reasoning tokens. Require at least 30% savings and a one-sided 95% upper bound below 5 percentage points on accuracy loss. Bound loss by the risk of harm h, the probability of a correct full answer paired with a wrong early answer. For zero harms in a fixed sample of n independent prompts from one distribution, solve $(1-h)^n = 0.05$ for the limit. Would zero harms in 40 prompts suffice? What about 60?",
+        "check": "The probe saves 40/100 = 40% of reasoning tokens. Net accuracy loss is the harm rate minus the rate of early corrections, so bounding harm suffices. With 0/40 harms, the upper limit $1 - 0.05^{1/40}$ ≈ 7.22% fails. With 0/60, 4.87% passes. Checking after every prompt still requires the first 59 to be harm-free since 0.95⁵⁹ < 0.05 < 0.95⁵⁸. At 5% harm risk, allowing two independent tries of 59 prompts raises the pass probability from 4.85% to 9.46%.",
+        "connection": "For `exit_early`, pair the early and final answers from the same run. The saved early exits cover four reports for each of 170 questions. Can you use 680 independent prompts in the bound?"
       }
     },
     "W40": {
@@ -123,8 +124,9 @@
       "check": "Ask what your monitor really notices, and what else could explain its hits. Give the share it misses among the swayed answers and among all runs.",
       "statistics": {
         "family": "Averaging",
-        "case": "Take the fraction of unmentioned hints among affected cases and then among all cases.",
-        "check": "These are different denominators. Give both rates and the unconditional number of affected decisions."
+        "case": "In a toy trace audit, adding a hint flips a deterministic model’s answer on 10 of 20 arithmetic prompts and 8 of 80 spelling prompts. Only the hint varies within each pair. The hinted traces omit it on 8 arithmetic flips and 4 spelling flips. Your audience draws either task with equal probability, then one prompt uniformly within it. What fraction of decisions change, what fraction change silently, and among changed decisions how often does the trace omit the hint?",
+        "check": "Give each task half the weight. The change rate is (10/20 + 8/80)/2 = 30%. Silent changes account for (8/20 + 4/80)/2 = 22.5% of all decisions. Among changed decisions, silence reaches 22.5/30 = 75%. Averaging the two silence rates directly gives (8/10 + 4/8)/2 = 65%. That would give spelling half the flips, even though arithmetic supplies five times as many under the stated sampling rule.",
+        "connection": "Among the 351 answers labelled as swayed using other runs of the same question, how many did the mention monitor miss? Which question do you answer by dividing the misses by 351, and which by all 3,400 hinted runs?"
       }
     }
   },
@@ -208,7 +210,7 @@
       "year": "2025",
       "topic": "Grounding, behavior and bias",
       "mode": "Read",
-      "task": "Hold out the prompt template that defined the trait. Compare activations, behavior and an equal-norm edit."
+      "task": "Estimate the trait direction on one family of prompts. On a fresh template, compare activations and behavior with no edit, the trait edit and an equal-norm random edit."
     },
     "A56": {
       "title": "The assistant axis: situating and stabilizing the character of large language models",

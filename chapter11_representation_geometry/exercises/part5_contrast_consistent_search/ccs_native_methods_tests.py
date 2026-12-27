@@ -69,6 +69,13 @@ def test_model_answer_metrics(measure=reference.model_answer_metrics):
     shifted = measure(logits + 100, [0, 1], torch.tensor([1, 0]))
     assert_close(shifted["candidate_probabilities"], result["candidate_probabilities"])
     assert abs(shifted["target_full_vocabulary_nll"] - result["target_full_vocabulary_nll"]) < 1e-9
+    # Labels index the two candidates, whose token IDs need not be 0 and 1.
+    remapped = measure(logits, [2, 0], torch.tensor([0, 1]))
+    assert remapped["full_vocabulary_correct"] == 2, "Map each binary label to its candidate token ID."
+    target_nll = -(math.log(.7) + math.log(.6)) / 2
+    assert abs(remapped["target_full_vocabulary_nll"] - target_nll) < 1e-9, (
+        "Take full-vocabulary log probabilities at token 2 in row zero and token 0 in row one."
+    )
     print('All tests in test_model_answer_metrics passed!')
 
 

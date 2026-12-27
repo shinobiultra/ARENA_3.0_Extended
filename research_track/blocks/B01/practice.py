@@ -70,9 +70,10 @@ def causal_attention(changed: bool) -> dict[str, float]:
     weights /= weights.sum(axis=1, keepdims=True)
     no_hook = weights @ value @ w_output
 
+    edit_index = 2  # Count from zero.
     edit = np.array([float(changed), 0.0])
     patched_values = value.copy()
-    patched_values[-1] += edit
+    patched_values[edit_index] += edit
     logits = weights @ patched_values @ w_output
 
     # Independently sum the legal token-to-token terms for each output position.
@@ -84,18 +85,24 @@ def causal_attention(changed: bool) -> dict[str, float]:
         row_weights = np.exp(qk[row, visible] / scale)
         row_weights /= row_weights.sum()
         predicted = row_weights @ ov[visible]
-        if row == len(tokens) - 1:
-            predicted += row_weights[-1] * (edit @ w_output)
+        if row >= edit_index:
+            predicted += row_weights[edit_index] * (edit @ w_output)
         direct.append(predicted)
 
     shift = logits - no_hook
-    return {
+    gap_change = shift[:, 0] - shift[:, 1]
+    table = {
         "Max difference from token calculation (logits)": float(
             np.max(np.abs(logits - np.array(direct)))
         ),
-        "Largest earlier change (logits)": float(np.max(np.abs(shift[:-1]))),
-        "Last position logit-gap change (logits)": float(shift[-1, 0] - shift[-1, 1]),
+        "Largest earlier change (logits)": float(np.max(np.abs(shift[:edit_index]), initial=0)),
+        "Last position logit-gap change (logits)": float(gap_change[-1]),
     }
+    if edit_index != len(tokens) - 1:
+        table[f"Position {edit_index + 1} logit-gap change (logits)"] = float(
+            gap_change[edit_index]
+        )
+    return table
 
 
 def badge_twins(changed: bool) -> dict[str, float]:
@@ -224,13 +231,14 @@ CASES = {
             "would also pass if the hook never ran."
         ),
         transfer=(
-            "Move the same edit to the second token's value. What changes at the second position, "
-            "where the two visible keys both score 1 before scaling, and what happens to row one?"
+            "Change `edit_index = 2` to `edit_index = 1` to edit the second token. Both keys visible "
+            "there score 1 before scaling. How much does that row's logit gap move? Which other "
+            "row can see the edit?"
         ),
         solution=(
             "Each visible key gets half the attention. The second row gains (0.5, −0.5) and its "
-            "gap rises by 1 logit. The first row is unchanged. The edit also reaches the third row "
-            "because it can read the second token."
+            "gap rises by 1 logit. The first row is unchanged. The last row gives the second and "
+            "third tokens equal weight, so its gap still rises by about 0.497 logits."
         ),
     ),
     "W04": Case(
@@ -284,14 +292,15 @@ CASES = {
             "rule with an independent color label. It does not estimate what training does."
         ),
         transfer=(
-            "In a new group the errors are (1, 3, 2, 10), and the true word is still blue. "
-            "Can its centered advantage change sign even if negative error and negative "
-            "log error rank the four words in the same order?"
+            "Keep blue as the true word. In `squared_errors`, use `[1.0, 3.0, 2.0, 10.0]` for "
+            "red, blue, green and yellow. Can blue's centered advantage change sign even if "
+            "negative error and negative log error rank the four words in the same order?"
         ),
         solution=(
             "Yes. The arithmetic mean is 4 and the geometric mean is the fourth root of 60, "
-            "about 2.78. Blue's error of 3 lies between them, so its advantage goes from positive to "
-            "negative. Centering the transformed rewards moves the zero point without changing the rank."
+            "about 2.78. Blue's error of 3 lies between them. Its advantage goes from +0.283 SD "
+            "to −0.090 SD because taking logs shifts the zero point. Both rewards rank the words "
+            "red, green, blue, yellow."
         ),
     ),
 }

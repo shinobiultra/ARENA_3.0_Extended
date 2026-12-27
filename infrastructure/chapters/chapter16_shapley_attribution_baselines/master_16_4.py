@@ -41,6 +41,11 @@ r'''
         "subtitle": ""
     },
     {
+        "title": "Held-out Quiz",
+        "icon": "bullseye",
+        "subtitle": ""
+    },
+    {
         "title": "Bonus",
         "icon": "star",
         "subtitle": ""
@@ -178,6 +183,15 @@ r'''
 >
 > - Evaluate fixed explanation rankings on new recipe groups against random/reversed/leave-one-out orderings.
 > - Inspect individual predictions by changing row, input and donor count.
+
+### 🎯 Held-out Quiz
+
+Can a feature help when the full model ties the constant predictor? You'll change the game in five ways, then use the same calculations to check your predictions.
+
+> ##### Learning Objectives
+>
+> - Predict how a duplicate input, a correlated sensor and a finite donor sample change the credit
+> - Distinguish cancellation across features from a zero score for each feature
 
 ### ☆ Bonus
 
@@ -3261,6 +3275,391 @@ if MAIN:
 if MAIN:
     print("Constrained weighted regression, NumPy network predictions, and the author imputer agree.")
 
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Summary of 7️⃣
+
+Feature-ranking usefulness is a separate audit question from conserving the performance game. Keep fixed-model restriction, retraining and physical causality distinct.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+# 🎯 Held-out Quiz
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+Take the fitted concrete model and invent a target on which its full prediction and its constant prediction tie on **every recipe**. Could an ingredient still earn a large positive SAGE value? Keep that puzzle in mind for Q5.
+
+For each of these five changes, predict the result **before** running anything. Give one sentence of reasoning that names a result from the lesson. The quiz is worth 20 points. Each interval earns all its points or none. The ranking earns one point per correctly ordered pair. Everything is scored locally.
+
+> ```yaml
+> You should spend up to 25 minutes on this quiz.
+> ```
+
+## Q1. A spare copy of one bit &nbsp;·&nbsp; Easy &nbsp;·&nbsp; 3 points
+
+**From the lesson.** In the XOR game, neither bit helped alone. Together they reduced squared loss by 0.25, so each got 0.125.
+
+**This question changes.** Bit 2 is a perfect copy of bit 0. We still need bit 1, plus at least one of bits 0 and 2. As before, bit 0 is the least significant bit of the mask.
+
+```diff
+- exact_shapley(xor_game)
++ masks = coalition_masks(3)
++ solved = masks[:, 1] & (masks[:, 0] | masks[:, 2])
++ exact_shapley(0.25 * solved.double())
+```
+
+How much of the 0.25 goes to **bit 1**, the bit with no copy?
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 0.03 | 0.03 to 0.07 | 0.07 to 0.145 | 0.145 to 0.21 | 0.21 or more |
+
+## Q2. A sensor wired backwards &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 6 points
+
+**From the lesson.** An unused input correlated with $X_0$ got conditional credit $\rho^2/2$ and marginal credit zero. With independent inputs the mistaken model $X_0+2X_1$ gave $X_1$ a score of $-4$.
+
+**This question changes.** Keep unit variances and $Y=X_0$. Reverse the direction of association and give the mistaken model a smaller positive coefficient.
+
+```diff
+- rho, bad_weight = 0.0, 2.0
++ rho, bad_weight = -0.8, 0.5
+  covariance = t.tensor([[1.0, rho], [rho, 1.0]], dtype=t.float64)
+  wrong_model = t.tensor([1.0, bad_weight], dtype=t.float64)
+```
+
+Rank the SAGE of **$X_1$** from lowest to highest. Use `=` for scores within 0.01 and `<` otherwise. Include every letter once.
+
+| Run | Model | Restriction |
+|---|---|---|
+| A | $X_0+0.5X_1$ | Conditional |
+| B | $X_0+0.5X_1$ | Marginal |
+| C | $X_0$ | Conditional |
+| D | $X_0$ | Marginal |
+
+## Q3. The next feature widens the spread &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
+
+**From the lesson.** When donor predictions were equally likely to be 1 or 3, squaring a sample mean at target zero gave expected loss $4 + 1/m$ for $m$ independent draws.
+
+**This question changes.** Follow one step along a feature ordering. Before the step the donor predicts 1 or 3. After the step the same two donors predict 0 or 4. In both cases average **two** independent draws with replacement before computing the loss. Use the same donor indices before and after.
+
+```diff
+- sample_prediction = (1 + 2 * rng.integers(2, size=(32768, m))).mean(1)
++ draws = rng.integers(2, size=(32768, 2))
++ before, after = (1 + 2 * draws).mean(1), (4 * draws).mean(1)
++ credit = before**2 - after**2
+```
+
+What is the **expected credit** for this step, averaging over all possible draws?
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below −1 | −1 to −0.2 | −0.2 to 0.2 | 0.2 to 1 | 1 or more |
+
+## Q4. Pull the strengths towards the constant prediction &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 4 points
+
+**From the lesson.** The eight SAGE values sum to the change in loss between empty and full coalitions. On the 153 explanation rows, the three clean networks averaged **213.61 MPa²** of improvement. The mean squared distance between their full and empty predictions was **279.77 MPa²**.
+
+**This question changes.** Keep the same networks, 64 donors and prediction tables. Move each measured strength halfway towards its network's empty prediction. In Q4 and Q5, `p` is one network's table of 256 predictions per row and `y` is the measured strength.
+
+```diff
+- game = loss_game(p, y).mean(0)
++ game = loss_game(p, (y + p[:, 0]) / 2).mean(0)
+  scores = exact_shapley(game)
+```
+
+What is the **sum of the eight scores**, averaged over the three networks, in MPa²?
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below −70 | −70 to −10 | −10 to 10 | 10 to 70 | 70 or more |
+
+## Q5. A tie on every row &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 4 points
+
+**From the lesson.** In the coalition scatter plot the additive approximation missed some intermediate coalitions even though the endpoints matched.
+
+**This question changes.** Start again from the same tables. This time put the target halfway between the **two predictions** on each row. Neither the empty nor the full coalition can beat the other on squared loss.
+
+```diff
+- game = loss_game(p, y).mean(0)
++ game = loss_game(p, (p[:, 0] + p[:, -1]) / 2).mean(0)
+  scores = exact_shapley(game)
++ positive = scores.clamp_min(0).sum()
+```
+
+How much credit goes to the **positive** features alone, in MPa²? Compute this sum separately for each network and then take the mean. As a check on your intuition, think about the same question for the affine ridge predictor.
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 0.000001 | 0.000001 to 0.01 | 0.01 to 1 | 1 to 10 | 10 or more |
+
+## Your answers
+
+Enter a letter for each interval and the full ordering for the ranking. Give one sentence per answer naming a result you used from this lesson. Run the answer cell before you open any reveal.
+
+**On the edges:** each interval includes its lower edge, so a result that lands exactly on an edge belongs to the interval above it.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+my_answers = {
+    "Q1": "",  # a to e
+    "Q2": "",  # ranking, lowest to highest
+    "Q3": "",  # a to e
+    "Q4": "",  # a to e
+    "Q5": "",  # a to e
+}
+my_reasons = {"Q1": "", "Q2": "", "Q3": "", "Q4": "", "Q5": ""}
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+**The key is in the next cell.** Run it once you have written all five predictions.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
+from quiz import Interval, Quiz, Ranking
+
+quiz = Quiz({
+    "Q1": Interval("d", points=3),
+    "Q2": Ranking("B < D < A < C"),
+    "Q3": Interval("a", points=3),
+    "Q4": Interval("b", points=4),
+    "Q5": Interval("e", points=4),
+})
+if MAIN:
+    quiz.score(my_answers)
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Reveal
+
+<details>
+<summary>Reveal Q1 · A spare copy</summary>
+
+**Answer d.** Bit 1 gets **0.166667**. Bits 0 and 2 each get **0.041667**. This is an exact three-player game.
+
+**Mental model.** In the original XOR game the second arrival completed the pair. Now bit 1 completes the pair whenever it arrives second or third, in four of the six orderings. It gets $0.25 \times 4/6$. The two copies split the remainder by symmetry.
+
+If you chose c, you may have divided by three. Only two players are interchangeable here.
+</details>
+
+<details>
+<summary>Reveal Q2 · The sign of a proxy</summary>
+
+**Answer B < D < A < C.** The exact scores for $X_1$ are **−0.65, 0, 0.15 and 0.32** in that order.
+
+**Mental model.** Use the two orderings from the Gaussian game. Under marginal restriction, observing $X_1$ first gives the prediction $0.5X_1$. Its improvement is $2(0.5)(-0.8)-0.5^2=-1.05$. Observing it last introduces the extra term on top of a perfect prediction, costing 0.25. Their mean is −0.65.
+
+Under conditional restriction, seeing $X_1$ alone gives $(-0.8+0.5)X_1$, worth **+0.39**. Seeing $X_0$ alone gives $0.6X_0$, worth **+0.84**. The full model is worth +0.75. So A gets $[0.39+(0.75-0.84)]/2=0.15$. For the optimal model the lesson's $\rho^2/2$ and zero still apply.
+
+If you put A below D, you may have counted only the harm from adding the term last. When the sensor arrives first it also tells us about the missing input.
+</details>
+
+<details>
+<summary>Reveal Q3 · Two noisy averages</summary>
+
+**Answer a.** The mean credit is **−1.5** for two draws. With the full donor average it is **0**.
+
+**Mental model.** Both predictions have mean 2, but the donor variances are 1 and 4. The lesson's extra loss term is therefore $1/2$ before the step and $4/2$ after. Subtract the losses to get $4.5-6=-1.5$. The four equally likely pairs give credits of 1, 0, 0 and −7.
+
+If you chose c, you probably computed the loss of each exact mean. More outer repetitions would make the two-draw estimate settle closer to −1.5.
+</details>
+
+<details>
+<summary>Reveal Q4 · Halfway towards the baseline</summary>
+
+**Answer b.** The mean sum is **−33.08 MPa²**. The three clean network seeds 161210, 161211 and 161212 give **−28.53, −49.02 and −21.69 MPa²**.
+
+**Mental model.** Write $d=p_{\rm full}-p_{\rm empty}$ and $r=y-p_{\rm empty}$. The original improvement was $r^2-(r-d)^2=2rd-d^2$. Halving $r$ halves only the first term. By efficiency the new mean sum is $(213.61-279.77)/2$. The prediction still moves just as far as before.
+
+If you chose e, you may have halved the old improvement. Try drawing the two predictions on a line and moving only the target.
+</details>
+
+<details>
+<summary>Reveal Q5 · Credit that cancels</summary>
+
+**Answer e.** The positive features receive **34.88 MPa²** on average. Seeds 161210, 161211 and 161212 give **17.16, 54.57 and 32.93 MPa²**. In each network the negative scores cancel the positive ones. Ridge gives less than $10^{-10}$ MPa² of positive credit.
+
+**Mental model.** The full and empty losses tie, so efficiency fixes the **sum** at zero. Intermediate coalitions can still land closer to the midpoint. For seed 161210, coarse aggregate earns +6.73 MPa² while age earns −12.35 MPa².
+
+Why does ridge differ? Its prediction is additive across inputs. Complementary coalitions land equally far on opposite sides of the midpoint. Reverse any feature ordering and each feature's gain becomes its loss. Those pairs cancel feature by feature. With a nonlinear network that symmetry can break, as you saw in the coalition scatter plot.
+
+If you chose a, you found the right answer for ridge. Check which step in that argument needs additivity.
+</details>
+
+## Try it yourself - reproduce one result
+
+In Q3, replace the two draws with one. Predict how the bias changes, then run this optional cell with `m = 2` and `m = 1`. It enumerates the possibilities, so there is no sampling noise.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+m = 2
+pairs = np.array(list(itertools.product([0, 1], repeat=m)))
+first_mean = (1 + 2 * pairs).mean(axis=1)
+next_mean = (4 * pairs).mean(axis=1)
+print(f"Expected credit with {m} draw(s): {(first_mean**2 - next_mean**2).mean():.3f}")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## The runs behind this quiz
+
+The first three calculations are exact. The last two reuse the three clean networks and their 153 explanation rows. No network is refitted and no audit rows enter the quiz.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+if MAIN:
+    # Q1. Use the same bit order as the XOR exercise.
+    masks = coalition_masks(3)
+    solved = masks[:, 1] & (masks[:, 0] | masks[:, 2])
+    spare = exact_shapley(0.25 * solved.double())
+    print("Q1  Bits 0, 1, 2", spare.numpy().round(6))
+
+    # Q2. Compare the two models under both restrictions.
+    quiz_cov = t.tensor([[1.0, -0.8], [-0.8, 1.0]], dtype=t.float64)
+    quiz_truth = t.tensor([1.0, 0.0], dtype=t.float64)
+    quiz_wrong = t.tensor([1.0, 0.5], dtype=t.float64)
+    sensor_scores = {}
+    for label, model, conditional in [
+        ("A", quiz_wrong, True), ("B", quiz_wrong, False), ("C", quiz_truth, True), ("D", quiz_truth, False)
+    ]:
+        game = gaussian_game(quiz_cov, quiz_truth, model, conditional)["game"]
+        sensor_scores[label] = exact_shapley(game)[1].item()
+    print("Q2  X1 scores", {k: round(v, 4) for k, v in sensor_scores.items()})
+
+    # Q3. Enumerate the paired draws and use the same loss game as in Part 1.
+    draws = t.tensor(list(itertools.product([0.0, 1.0], repeat=2)), dtype=t.float64)
+    before, after = (1 + 2 * draws).mean(1), (4 * draws).mean(1)
+    paired = loss_game(t.stack([before, after], dim=1), t.zeros_like(before))[:, 1]
+    print("Q3  Credits and mean", paired.tolist(), paired.mean().item())
+
+    # Q4 and Q5. Only change the targets on the 153 explanation rows.
+    def midpoint_scores(p):
+        midpoint = (p[:, 0] + p[:, -1]) / 2
+        return exact_shapley(loss_game(p, midpoint).mean(0))
+
+
+    original_gains, distances, halfway, tied_positive = [], [], [], []
+    for fit, result in zip(prepared["models"][:3], prepared["explanations"][:3], strict=True):
+        p, y = result["predictions"], prepared["explain_y"]
+        original_gains.append(result["sage"].sum().item())
+        distances.append((p[:, -1] - p[:, 0]).square().mean().item())
+        half_scores = exact_shapley(loss_game(p, (y + p[:, 0]) / 2).mean(0))
+        halfway.append(half_scores.sum().item())
+        mid_scores = midpoint_scores(p)
+        tied_positive.append(mid_scores.clamp_min(0).sum().item())
+        print(f"Seed {fit['seed']}   Q4 sum {halfway[-1]:.4f}   Q5 positive {tied_positive[-1]:.4f}   net {mid_scores.sum():.2e}")
+        print("  Q5 scores in feature order", mid_scores.numpy().round(2))
+        assert abs(mid_scores.sum().item()) < 1e-9
+    np.testing.assert_allclose(halfway, (np.array(original_gains) - distances) / 2, atol=1e-9)
+    ridge_mass = midpoint_scores(prepared["explanations"][-1]["predictions"]).clamp_min(0).sum().item()
+    assert ridge_mass < 1e-9
+    print(f"Q4  Original gain {np.mean(original_gains):.4f}   squared distance {np.mean(distances):.4f}")
+    print(f"Q5  Ridge positive credit {ridge_mass:.2e}")
+
+    fig = plt.figure(figsize=(13, 6), layout="constrained")
+    grid = fig.add_gridspec(2, 6)
+    axes = [fig.add_subplot(grid[0, :3]), fig.add_subplot(grid[0, 3:])]
+    axes += [fig.add_subplot(grid[1, k : k + 2]) for k in (0, 2, 4)]
+
+
+    def sage_quiz_bars(ax, title, labels, values, units, colors):
+        bars = ax.barh(labels, values, color=colors, height=0.57)
+        ax.bar_label(bars, fmt="%.3f", padding=4, fontsize=9)
+        ax.axvline(0, color="#263746", lw=0.8)
+        ax.invert_yaxis()
+        low, high = min(0, *values), max(0, *values)
+        pad = 0.39 * float(high - low)
+        ax.set_xlim(float(low) - pad if low < 0 else 0, float(high) + pad)
+        ax.margins(y=0.14)
+        ax.set(title=title, xlabel=units)
+        ax.set_axisbelow(True)
+        ax.grid(axis="x", alpha=0.18)
+
+
+    sage_quiz_bars(axes[0], "Q1 · Who completes XOR?", ["Original bit 1", "Bit 1 now", "Each copy"],
+                   [xor_sage[1], spare[1], spare[0]], "SAGE", [GRAY, BLUE, BLUE])
+    sage_quiz_bars(axes[1], "Q2 · Same sensor, different roles", ["A · conditional", "B · marginal", "C · optimal, conditional", "D · optimal, marginal"],
+                   list(sensor_scores.values()), "SAGE of X₁", [BLUE, BLUE, GRAY, GRAY])
+    sage_quiz_bars(axes[2], "Q3 · Sampling bias", ["Full donors", "Two draws"],
+                   [0, paired.mean()], "Mean loss reduction", [GRAY, BLUE])
+    sage_quiz_bars(axes[3], "Q4 · Move the target", ["Measured", "Halfway"],
+                   [np.mean(original_gains), np.mean(halfway)], "Total SAGE (MPa²)", [GRAY, BLUE])
+    sage_quiz_bars(axes[4], "Q5 · Tied endpoints", ["Ridge", "Networks"],
+                   [ridge_mass, np.mean(tied_positive)], "Positive SAGE (MPa²)", [GRAY, BLUE])
+    fig.suptitle("SAGE under five changes    ·    Blue shows the changed setting, grey the comparison", fontsize=14)
+    plt.show()
+
+    edges = {"Q1": [0.03, 0.07, 0.145, 0.21], "Q3": [-1, -0.2, 0.2, 1],
+             "Q4": [-70, -10, 10, 70], "Q5": [1e-6, 0.01, 1, 10]}
+    measured = {"Q1": spare[1].item(), "Q3": paired.mean().item(), "Q4": np.mean(halfway), "Q5": np.mean(tied_positive)}
+    for name, value in measured.items():
+        letter = "abcde"[sum(value >= edge for edge in edges[name])]
+        print(f"{name}  {value:.6f}  {letter}")
+        assert math.isfinite(value) and letter == quiz.questions[name].key, name
+    ordering = Ranking.from_values(sensor_scores, eps=0.01)
+    print("Q2 ", ordering.key_text)
+    assert ordering.grade(quiz.questions["Q2"].key_text)[0] == ordering.out_of
+    print("The written key matches all five runs.")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/sage_quiz_runs.png" width="1100">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Help - how should I read this figure?</summary>
+
+Read each panel on its own scale. In Q1, compare the two bars for bit 1. In Q2, switch the restriction while keeping the model fixed. In Q3, the grey bar has length zero because both complete donor means equal 2.
+
+In Q4 a single change of target takes the mean total below zero. In Q5 both totals are zero, so we plot just the positive scores. The missing grey bar is the affine control. It really is zero to numerical precision.
+</details>
+
+## What this quiz tested
+
+- Identify which players are interchangeable and when each one completes a useful coalition.
+- Separate a feature's information about other inputs from the way a fitted predictor uses it.
+- Track which quantity is averaged before squaring and which after.
+- Use efficiency to predict the sum, then inspect intermediate coalitions to understand how the total is split.
+'''
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -3319,14 +3718,3 @@ parity](https://github.com/iancovert/sage/tree/0e34e6c7e2a6b1666e39043e83b9929e6
 I-Cheng Yeh (1998), [DOI 10.24432/C5PK67](https://doi.org/10.24432/C5PK67), CC BY 4.0. Ingredient quantities,
 age and measured strength define the native prediction task.
 '''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-## Summary of 7️⃣
-
-Feature-ranking usefulness is a separate audit question from conserving the performance game. Keep fixed-model restriction, retraining and physical causality distinct.
-'''
-

@@ -11,7 +11,8 @@ from typing import Any
 import nbformat
 import pytest
 
-from research_track.course import STAGES, WEEKS, load, practice
+from research_track.course import BLOCKS, ROOT, STAGES, WEEKS, block_for, load, practice
+from research_track.labs import weekly
 from research_track.labs.weekly import notebook_pack, workbook
 
 
@@ -53,6 +54,48 @@ def test_offline_pack_has_only_the_reader_exports_index_and_checksums(course):
         assert expected == archive.read("SHA256SUMS").decode()
 
 
+@pytest.mark.parametrize("block", BLOCKS)
+def test_weekly_substitution_names_the_first_checked_functions(course, block):
+    [book] = (ROOT / "blocks" / block).glob("*_exercises.ipynb")
+    path = book.relative_to(ROOT.parent).as_posix()
+    seen = []
+    week = None
+    for cell in nbformat.read(book, as_version=4).cells:
+        if cell.cell_type == "markdown" and re.match(r"## W\d\d\b", cell.source):
+            week = cell.source.split()[1]
+        if not week or cell.cell_type != "code":
+            continue
+        checks = re.findall(r"^(?:\w+\.)?check\w*\(([\w, ]+)\)", cell.source, re.MULTILINE)
+        if not checks:
+            continue
+        names = [name for args in checks for name in args.split(", ")]
+        notebook = nbformat.reads(workbook(course, week), as_version=4)
+        section = next(c.source for c in notebook.cells if c.id == "next")
+        [line] = [s for s in section.splitlines() if "research_track/blocks/" in s]
+        assert week in line and "Optional" in line and "instead of one comparison" in line
+        assert re.findall(r"`([^`]+)`", line) == [path, *names]
+        seen.append(week)
+        week = None
+    assert seen == [w for w in WEEKS if block_for(w) == block]
+
+
+def test_optional_exercise_can_be_absent_or_mid_save(course, tmp_path, monkeypatch):
+    root = tmp_path / "research_track"
+    folder = root / "blocks/B05"
+    folder.mkdir(parents=True)
+    monkeypatch.setattr(weekly, "ROOT", root)
+    prompt = course.weeks["W22"]["investigation"]
+    assert weekly.investigation(course, "W22") == prompt
+    local = folder / "Local_exercises.ipynb"
+    local.write_bytes(b"{")
+    assert weekly.investigation(course, "W22") == prompt
+    [book] = (ROOT / "blocks/B05").glob("*_exercises.ipynb")
+    local.write_bytes(book.read_bytes())
+    assert "`greedy_prune`" in weekly.investigation(course, "W22")
+    (folder / "Extra_exercises.ipynb").write_bytes(book.read_bytes())
+    assert weekly.investigation(course, "W22") == prompt
+
+
 def test_offline_reviews_match_every_scheduled_return(course):
     seen = []
     alternatives = {}
@@ -85,7 +128,10 @@ def test_offline_reviews_match_every_scheduled_return(course):
             if "evidence" in idea:
                 assert idea["evidence"] in notes
         if retry := course.statistics_retry(week):
-            assert retry in notes
+            assert retry in questions
+            answer = course.statistics_retry(week, check=True)
+            assert answer not in questions and notes.count(answer) == 1
+            assert notes.index(retry) < notes.index(answer)
     assert len(set(seen)) == len(seen) == 732
     assert set(alternatives) == set(course.review_examples)
     assert alternatives == {
@@ -112,6 +158,13 @@ def test_week_offline_roundtrip(course, week):
     assert "Restart & Run All" in cells["try"]
     assert "research_track/labs/Five-Experiments_exercises.ipynb" in cells["next"]
     assert case.solution in cells["check"]
+    stats = course.weeks[week]["statistics"]
+    prompt, reveal = cells["check"].split("<details><summary>Check the statistics</summary>")
+    assert stats["case"] in prompt and stats["check"] not in prompt
+    assert stats["check"] in reveal
+    connection = stats["connection"]
+    assert connection.strip() and connection not in prompt
+    assert connection in reveal.partition("</details>")[0]
     assert course.weeks[week]["investigation"] in cells["next"]
     for ref in course.weeks[week]["assignments"]:
         mode = "Revisit" if week in ("W59", "W60") else course.readings[ref]["mode"]

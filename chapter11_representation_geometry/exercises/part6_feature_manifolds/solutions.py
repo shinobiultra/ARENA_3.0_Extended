@@ -359,6 +359,7 @@ if MAIN:
     death_year = t.tensor(people[["death_year"]].to_numpy(), dtype=t.float64)
     city_folds = utils.group_folds(cities["country"].tolist(), 4, seed=0)
     people_folds = utils.group_folds(list(range(len(people))), 4, seed=0)
+    # Fold 0 of these same countries chooses the penalty at layer 16.
     LAM = utils.choose_lambda(ridge_probe, r2_score, city_acts[:, 16], coords, cities["country"].tolist())
     print(f"lambda = {LAM:g}")
 
@@ -373,7 +374,7 @@ if MAIN:
     r2_city_random = r2_score(utils.cross_val_predict(ridge_probe, random_city, coords, city_folds, LAM), coords)
     r2_year_random = r2_score(utils.cross_val_predict(ridge_probe, random_people, death_year, people_folds, LAM), death_year)
 
-    BEST = SWEEP_LAYERS[int(r2_city.mean(1).argmax())]  # best mean R^2 over latitude and longitude
+    BEST = SWEEP_LAYERS[int(r2_city.mean(1).argmax())]  # selected on the same four folds we plot below
     r2_city_mlp = r2_score(utils.mlp_cross_val_predict(city_acts[:, BEST], coords, city_folds), coords)
     r2_year_mlp = r2_score(utils.mlp_cross_val_predict(people_acts[:, BEST], death_year, people_folds), death_year)
 

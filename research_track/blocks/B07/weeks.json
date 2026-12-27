@@ -17,8 +17,9 @@
       "check": "Record visible context and a code removal. Separate predicting a likely continuation from naming the past.",
       "statistics": {
         "family": "Agreement",
-        "case": "Two readers score explanations as irrelevant, partial or exact.",
-        "check": "Use nominal distance for unordered categories or a justified ordinal distance for ordered errors. An integer label alone does not establish equal intervals."
+        "case": "Two judges rate explanations of a toy model’s next-token code as irrelevant (I), partial (P) or exact (E). Their paired ratings are `II IP PI PP EE EE` for reader A and `II IE EI EE PP PP` for reader B. The review team assigns cost 0 to matches, 1 to adjacent disagreements and 4 to extremes. Compute α = 1 − (mean cost / chance cost). Chance cost averages over all pairs drawn without replacement from that reader’s 12 ratings. Does equal raw agreement give equal α?",
+        "check": "Both have 4/6 matches and four votes per category. Each unordered pair of distinct categories occurs in 4 × 4 = 16 of the 66 possible vote pairs. Chance cost is 16 × (1 + 1 + 4) / 66 = 16/11. Observed costs are 2/6 and 8/6, giving α ≈ 0.771 and 0.083. Only B pits irrelevant against exact. Treating that dispute as four times as costly is a review choice. The label order alone can’t justify it.",
+        "connection": "On 27 versus 30, the actor picks A. Would a reader that says A deserve full credit for predicting the actor’s choice, for identifying the larger number, or for both?"
       }
     },
     "W32": {
@@ -36,9 +37,9 @@
       "check": "Label the route taken. A regenerated plot alone gives no independent inference result.",
       "statistics": {
         "family": "F1",
-        "case": "Measure factual support in verbalizer descriptions with several claims per item.",
-        "check": "Set the claim segmentation rule and reference set first. Distinguish unsupported claims from facts omitted by a short description.",
-        "connection": "For the W30 sources, compare a reader that paraphrases context and one that describes the latent. Change a donor detail while keeping the visible explanation prompt identical."
+        "case": "Imagine a verbalizer describing two hidden states. The donor scenes show a red, open gate on the left and a blue, shut gate on the right. It reports “red, open, right” and “blue”. Score each colour, state and side as a separate fact against its own scene, pooling counts across scenes. An editor deletes “right” from the first report. How does factual F1 change, and what would you miss by checking only the claims the editor kept?",
+        "check": "Three of four claims match. “Right” is unsupported for the first gate, and the reports omit “left”, “shut” and the second gate’s “right”. With three hits, one false positive and three misses, F1 is 6/(6 + 1 + 3) = 0.60. Deleting the false claim raises F1 to 6/9 ≈ 0.67 and precision to 3/3. Recall stays at 3/6. Perfect support for the remaining words still leaves half the scene facts out.",
+        "connection": "When the larger number is on side B and the reader says *right*, which scores change if you add *right* to the reconstruction dictionary?"
       },
       "ideas": [
         {
@@ -64,8 +65,8 @@
       "check": "Derive the tie and constant-shift cases. Distinguish the relative reward gradient from the KL term.",
       "statistics": {
         "family": "Independent units",
-        "case": "GRPO draws eight descriptions of the same state.",
-        "check": "These are conditional samples from one state. Preserve each group when resampling prompts and distinguish rollout noise from input diversity.",
+        "case": "Suppose you freeze a reader trained with GRPO. Draw three prompts independently, take one hidden state per prompt and independently sample eight descriptions per state. For the three states, 8, 7 and 0 descriptions correctly name the active feature. What range of overall hit rates do you get by dropping one whole prompt, compared with dropping one description? Which check better captures sensitivity to the choice of prompts?",
+        "check": "Start at 15/24 = 62.5%. Dropping the prompts in turn leaves 7/16, 8/16 and 15/16, spanning 43.75% to 93.75%. Dropping one description leaves 14/23 or 15/23, about 60.9% to 65.2%. Only three prompts varied. Extra descriptions tell you about rollout noise at those states. Keep each group intact when resampling prompts. Neither sensitivity range has a stated confidence level.",
         "connection": "A prompt-only term cancels under group centering. Ask for an action-dependent counterexample, and what happens if every sampled completion has the same reward. Distinguish the relative reward from any separate KL term."
       },
       "ideas": [
@@ -93,9 +94,9 @@
       "check": "Report seed 11, class balance, accuracy, validity, flips, and frozen versus refit scores. Check for collapse.",
       "statistics": {
         "family": "Evidence",
-        "case": "A shaping penalty removes all badge-driven flips.",
-        "check": "Recover the seed that always chose A. Check both class frequencies, task accuracy and counterfactual dependence before claiming improvement.",
-        "connection": "Use the earlier synthetic shaping pilot as a caution. Seed 11 in the current-actor verifier arm always chose A. Reconstruct how zero badge flips coexist with 50% task accuracy."
+        "case": "In two toy training runs with a hidden-state verifier penalty, switching badges never changes the actor’s answer. Each actor answers eight tasks twice, once per badge. The correct answers are `AAAABBBB` under either badge. Across both seeds combined, half the answers are A and half are correct. Could both actors have collapsed to constant answers? Construct one prediction pattern per seed that fits the report, then another pair that fits without either actor collapsing. What would distinguish the two stories?",
+        "check": "Let one seed always answer A and the other always answer B. Alternatively, use `ABABABAB` and `BABABABA`. Repeat each string under both badges. Either way, each actor gets 8/16 right, 0/8 tasks flip per actor and 16/32 pooled answers are A. The shares of A answers by seed are 100% and 0% in the first case, 50% and 50% in the second. Even the balanced actors could follow task position while ignoring the evidence.",
+        "connection": "At step 100 of seed 11, what would pooling the A shares of the live verifier and the self-score shuffle hide about the two actors?"
       }
     },
     "W35": {
@@ -114,9 +115,9 @@
       "check": "Check the same inputs and residual locations and distinguish scale, decoder contribution and activation frequency.",
       "statistics": {
         "family": "Many tries",
-        "case": "Inspect hundreds of apparent changes across latent features.",
-        "check": "Define a confirmatory family for Holm or a justified discovery family for FDR control. Report unmatched features and dependence assumptions.",
-        "connection": "Bring the average Jacobian from W27 to a model comparison. Which parts of the apparent difference could be a change of basis or a different distribution of contexts?"
+        "case": "On development prompts, you scan 300 latent features across two toy checkpoints and shortlist six. Only four have unambiguous matches. You fix those four tests of firing-rate change before opening independent confirmation data. Their valid paired p-values are 0.009, 0.018, 0.020 and 0.041. Apply Holm’s rule in ascending order. Reject each null until a p-value exceeds 0.05 divided by the number of tests remaining, then stop. Which changes survive if features are correlated, and how should you report the unmatched candidates?",
+        "check": "Only the first passes. Its 0.009 clears 0.05/4 = 0.0125. The second, 0.018, exceeds 0.05/3 ≈ 0.0167, so stop even though 0.020 would clear 0.05/2. Holm controls the chance of any false rejection in this fixed family at 5% or less even under dependence. Report the two unmatched candidates out of six as unresolved. A firing-rate change alone can’t establish that the model uses that feature.",
+        "connection": "Double head 0’s value weights and halve its output weights. Can more prompts cross the original cutoff even if removing the head has exactly the same effect?"
       },
       "ideas": [
         {

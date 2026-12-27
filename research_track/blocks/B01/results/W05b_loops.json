@@ -234,13 +234,27 @@
  },
  "first word of the second copy": -12.973,
  "paragraphs that lose to one copy": 9.0,
- "whole first sentence": {
-  "paragraphs that lose": 14.0,
-  "mean": 0.35,
-  "interval": [
-   0.2,
-   0.5
-  ]
+ "opening loops": {
+  "longest copy": 118,
+  "punctuation split": {
+   "paragraphs that lose": 14.0,
+   "mean": 0.35,
+   "interval": [
+    0.2,
+    0.5
+   ]
+  },
+  "clear first sentences": {
+   "passages": 36,
+   "skipped rows": [
+    14,
+    35,
+    36,
+    39
+   ],
+   "lose to 12 tokens": 3.0,
+   "lose to first sentence": 13.0
+  }
  },
  "written by GPT-2": {
   "prompts": 64,

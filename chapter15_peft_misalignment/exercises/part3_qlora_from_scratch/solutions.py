@@ -107,7 +107,10 @@ def quantization_error(reference: t.Tensor, reconstructed: t.Tensor) -> dict[str
     error = rec - ref
     tiny = t.finfo(t.float32).tiny
     signal, noise = ref.square().mean().clamp_min(tiny), error.square().mean().clamp_min(tiny)
-    cosine = F.cosine_similarity(ref, rec, dim=0).item() if ref.norm() > 0 and rec.norm() > 0 else 1.0
+    # Compute the angle in float64 so even very short nonzero vectors keep their direction.
+    a, b = ref.double(), rec.double()
+    denominator = a.norm() * b.norm()
+    cosine = (t.dot(a, b) / denominator).item() if denominator > 0 else float(t.equal(a, b))
     return {
         "mse": float(error.square().mean()),
         "max_abs_error": float(error.abs().max()),

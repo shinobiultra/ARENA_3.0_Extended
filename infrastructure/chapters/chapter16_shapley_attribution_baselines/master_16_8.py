@@ -5,8 +5,9 @@
 r'''
 ```python
 [
- {"title": "ReLU token and hidden players", "icon": "1-circle-fill", "subtitle": "45%"},
- {"title": "Finite circuits and data players", "icon": "2-circle-fill", "subtitle": "50%"},
+ {"title": "ReLU token and hidden players", "icon": "1-circle-fill", "subtitle": "40%"},
+ {"title": "Finite circuits and data players", "icon": "2-circle-fill", "subtitle": "45%"},
+ {"title": "Held-out Quiz", "icon": "bullseye", "subtitle": "10%"},
  {"title": "Bonus", "icon": "star", "subtitle": "5%"}
 ]
 ```
@@ -36,10 +37,7 @@ r'''
 # ! TAGS: []
 
 r'''
-Two methods can agree on the most important player while disagreeing about credit. Before reading
-the worked claims, predict what an interaction does to the sum of single-location noising losses
-compared with the clean-minus-corrupt change. Then predict whether moving from input players to
-separate post-nonlinearity units must change that comparison.
+The toy prompt `[RED] [SQUARE] [BRIGHT] [FILLER]` earns a bonus when RED and SQUARE appear together. If we replace one token at a time with a blank, will the four losses add up to the whole score change, fall short or overshoot? What if we can switch off the bonus separately?
 
 '''
 
@@ -61,6 +59,8 @@ r'''
 
 ### 1️⃣ ReLU token and hidden players
 
+We'll give the same four-token input to a ReLU model and compare two ways to assign its score to tokens. Then we'll repeat the comparison inside the model.
+
 > ##### Learning Objectives
 >
 > - Implement cached noising interventions and complete clean/corrupt coalition tables.
@@ -69,11 +69,27 @@ r'''
 
 ### 2️⃣ Finite circuits and data players
 
+What can a ranking tell us about deleting a feature? We'll test that question on a four-feature circuit, then switch to a game where each player is a training example.
+
 > ##### Learning Objectives
 >
 > - Build exact finite circuit, endpoint and pair-interaction oracles.
 > - Compare rankings through deletion and insertion consequences rather than correlation alone.
 > - Keep the separate training-example utility and its gradient-dot proxy distinct from a circuit.
+
+### 🎯 Held-out Quiz
+
+You'll predict five new results. For the last one, imagine two readouts that agree on every prompt you can give them. Can you tell how they will respond to the same hidden patch?
+
+> ##### Learning Objectives
+>
+> - Predict what changes when you move a baseline, shift a gate or balance two edges.
+> - Explain how an example's first gradient and its effect on validation loss can disagree.
+> - Distinguish an ordinary hidden state from a mixture created by a patch.
+
+### ☆ Bonus
+
+Try a new game and decide what evidence would justify extending your conclusion beyond these examples.
 
 ### Scientific scope
 
@@ -106,15 +122,7 @@ r'''
 # ! TAGS: []
 
 r'''
-### [16.6] SHAP vs Activation Patching - Solutions
-
-> **Falsifiable claim.** By the end of this notebook, you will have shown that, in an exact ReLU
-> token model, token-location noising patching overcounts the clean-minus-corrupt effect by exactly
-> the `2.4` interaction contribution, while exact Shapley remains efficient; when both methods
-> instead use the same five post-ReLU hidden units, they agree exactly, and wrong-location,
-> shuffled-label, and matched-random controls fail visibly.
-
-## Core Question
+## Which question does each method answer?
 
 When SHAP and activation patching disagree, is one method wrong, or did we ask two different causal
 questions about different units?
@@ -132,8 +140,7 @@ Our model reads four visible token locations:
 detects `RED AND SQUARE` and contributes another `2.40`. `FILLER` is known to do nothing. We know
 every causal term, so disagreement cannot hide behind model uncertainty.
 
-Before calculating anything, predict: if you remove `RED` from the full prompt, should the lost
-`2.40` interaction belong entirely to `RED`, or be shared with `SQUARE`?
+**Make a prediction first:** if we remove `RED` from the full prompt, how much of the `2.40` bonus do we lose? What if `SQUARE` was already missing?
 
 ## Learning goals
 
@@ -157,7 +164,7 @@ Before calculating anything, predict: if you remove `RED` from the full prompt, 
 r'''
 ## Setup
 
-The primary result is generated from the code in this notebook. The toy contract runs in seconds; the local real-model path takes minutes and needs a GPU.
+These small games run in seconds on a CPU. You can ignore `REQUIRES_GPU` and `EXPECTED_RUNTIME` below for the calculations.
 
 
 <details><summary>Expected output</summary>
@@ -258,8 +265,7 @@ r'''
 > You should spend up to 10-15 minutes on this exercise.
 > ```
 
-Implement the encoder, readout, and cached forward pass. The fifth hidden unit must be `ReLU(RED +
-SQUARE - 1)`, not a precomputed interaction label.
+Implement the encoder, readout and cached forward pass. The fifth hidden unit is `ReLU(RED + SQUARE - gate_threshold)`. The default threshold is 1. Let callers change both the threshold and the interaction strength.
 
 <details><summary>Expected output</summary>
 
@@ -1175,8 +1181,9 @@ r'''
 > You should spend up to 15-20 minutes on this exercise.
 > ```
 
-Build a fixed label-shuffle control and 512 matched-L2 random hidden interventions. Keep the known
-`FILLER` token as a wrong-location control.
+Build a fixed label shuffle and 512 random hidden interventions matched to the gate change in L2 norm. Keep `FILLER` as a wrong-location control.
+
+For reproducible directions, seed a `t.Generator` with `seed` on the input device. Draw one standard Gaussian matrix of shape `(num_samples, clean_hidden.numel())` with `t.randn` in the input dtype (here float64), then scale each row to `target_delta_norm`.
 
 <details><summary>Expected output</summary>
 
@@ -1531,7 +1538,11 @@ The four panels below are one argument, not four decorative plots:
 The plot is generated from your implementations in this notebook and saved as the section's
 learner-facing bitmap.
 
+<details><summary>Expected figure (make your prediction first)</summary>
+
 <img src="../../exercises/part8_shap_vs_patching/media/shap_vs_activation_patching_exact_signature.png" width="900">
+
+</details>
 '''
 
 
@@ -1641,10 +1652,7 @@ how much the full clean computation loses when one activation is replaced. With 
 removing either parent destroys the same gate, so full-context patching counts that loss once per
 necessary parent.
 
-The hidden-unit comparison is the key control on this explanation. Once the ReLU gate is an explicit
-player and both methods operate on those same five post-ReLU units, the downstream readout is
-additive and agreement is exact. This is why alignment must include the intervention site,
-granularity, baseline, and score, not just vector length.
+Both token methods already use the same units. What changes at the hidden layer? The gate becomes a separate player, and the score is additive in those five players. Each unit now adds the same amount in every context, so its average contribution equals its full-context loss.
 
 Notice the anomaly: both token methods name `RED` as the top feature and have cosine similarity near
 one, yet patching allocates `6.65` units of credit to a `4.25` change. Rank agreement alone would
@@ -1713,7 +1721,7 @@ if MAIN:
 r'''
 ## Bonus: anomaly hunting
 
-1. Find the smallest positive interaction strength for which token patching overcounts by more than half the output delta while top-1 still agrees.
+1. Keep the default threshold. For which positive interaction strengths does token patching overcount by *more than* half the output change while the two methods still agree on the top token? Check the boundary separately.
 2. Raise the gate threshold above `1.0`. The ReLU can now be partially active or inactive for coalitions; derive the new token Shapley oracle before trusting the plot.
 3. Replace `FILLER` with a weak negative direct term. Does a zero-effect wrong-location test still make sense, or should the control become a deliberately unrelated location with a known nonzero effect?
 4. Compare noising (`clean -> one corrupt activation`) with denoising (`corrupt -> one clean activation`). For the AND gate, explain why neither single-site denoising intervention recovers the interaction.
@@ -1757,21 +1765,12 @@ r'''
 # ! TAGS: []
 
 r'''
-### [16.8] Do SHAPley and Mechanistic Interpretability Agree?
-
-By the end of this notebook, you will have shown that SHAP-style input attribution and mechanistic
-causal interventions agree on a planted additive mechanism, disagree on XOR when the player set is
-wrong, and that the disagreement becomes useful once you test consequences and pair interactions.
-
-## Core Question
+## What does agreement tell us about a circuit?
 
 When two attribution methods say "this was important", are they pointing to the same causal story,
 or just assigning credit to different kinds of players?
 
-The claim here is intentionally narrow. We start with exact finite games where the ground truth is
-known, then treat a tiny trained finite model report as supporting evidence. The signature result is
-a visible agreement matrix plus deletion/insertion and pair-interaction plots, not a report
-dictionary.
+We'll use a hand-built circuit with four features. Its 16 coalition values give us everything we need to check two questions. Do the methods rank features in the same order? Can they tell us which pairs of features interact?
 '''
 
 
@@ -1786,20 +1785,13 @@ r'''
 2. Implement exact Shapley values from the weighted marginal-effect formula.
 3. Implement causal feature patching as a full-minus-ablated intervention on the same task.
 4. Compare methods with Spearman rank correlation, top-k overlap, and deletion/insertion curves.
-5. Diagnose an XOR disagreement where ordinary single-feature Shapley is not the right player set.
-6. Add matched shuffled/random controls that fail visibly.
+5. Compare ordinary feature credit with a pair interaction in XOR.
+6. Test the ranking against shuffled scores and random deletions.
 7. Connect input-level, data-level, activation-level, and circuit-level attribution without pretending they are the same object.
 
-## Cold Open: The Smallest Useful Failure
+## Two quick checks
 
-In an additive game, Shapley, feature ablation, and the known mechanism all rank the same features.
-In XOR, individual features average to zero, while the pair is causal. That is the whole lesson in
-miniature: disagreement is not automatically a bug, but it must be tested rather than explained
-away.
-
-This mirrors the original ARENA activation-patching progression: first define a calibrated metric,
-then intervene on a clean/corrupted system, then inspect a plot, then ask what the plot actually
-licenses you to claim.
+Start with an additive game. Can the contribution of a feature depend on when it arrives? Now try XOR. How does switching on the first input affect the output when the second input is off, and when it's on?
 '''
 
 
@@ -2577,8 +2569,13 @@ r'''
 > You should spend up to 10-20 minutes on this exercise.
 > ```
 
-Now compute a causal intervention on the same task: remove one feature from the full circuit and
-measure the value drop. Then compare rankings.
+Remove each feature from the full circuit and record the **signed** drop, full minus ablated. Rank in descending order of signed score. Give ties their average rank for Spearman correlation. For top-k overlap, divide the number of shared picks by k.
+
+Return a dictionary from `agreement_summary` with the following entries.
+
+- Store the three score vectors as `shapley_values`, `patching_effects` and `mechanistic_scores`, with top indices `shapley_top_feature`, `patching_top_feature` and `mechanistic_top_feature`.
+- Compare Shapley with the endpoint scores in `spearman_correlation` and `topk_overlap`. Set `agrees_with_mechanistic` if the correlation is at least 0.99 and the overlap is 1. Compare patching with the same scores in `patching_topk_overlap`.
+- Use `deletion_drop` for the loss on removing the Shapley winner. Put the mean drop over the other single removals in both `matched_random_drop` and `random_baseline_drop`.
 '''
 
 
@@ -2769,9 +2766,7 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-The top feature is `x2` for Shapley, patching, and the known mechanism. Patching effects are larger
-than Shapley on interaction endpoints because full-minus-ablated includes downstream pair
-consequences.
+The top feature is `x2` for all three scores. Full-minus-ablated patching counts each incident edge in full. Depending on the sign of the edge, that can put the patch loss above or below the Shapley value.
 
 </details>
 
@@ -2929,8 +2924,7 @@ r'''
 > You should spend up to 10-20 minutes on this exercise.
 > ```
 
-Convert a ranking into consequences. If the top-ranked feature is meaningful, deleting it should
-hurt faster than a shuffled or weak ranking.
+Start with all features for `deletion` or none for `insertion`. Return one dictionary per step, including step zero, with `step`, `player` (`"start"` at zero) and the remaining circuit `value`. Does the first deletion reduce the score more than the shuffled choice?
 '''
 
 
@@ -3170,8 +3164,9 @@ r'''
 > You should spend up to 10-20 minutes on this exercise.
 > ```
 
-Ordinary Shapley gives zero single-feature credit on XOR. Implement pairwise Shapley interactions to
-recover the real causal player.
+For each pair, average its second difference over subsets of the other players. Give each size-$s$ subset weight $s!(n-s-2)!/(n-1)!$. Return a symmetric, **signed** matrix with zeros on the diagonal.
+
+Use the XOR table `[0, 1, 1, 0]`. In the report, `max_single_feature_value` is the largest absolute Shapley value and `recovered_pair_interaction` is the **magnitude** of the off-diagonal entry. Set `ordinary_shapley_misses` if the first is at most `1e-9` and `interaction_recovers_pair` if the second is at least 1.
 '''
 
 
@@ -3302,8 +3297,7 @@ other players.
 <details>
 <summary>Interpreting the result</summary>
 
-The single-feature method is not hallucinating. It is using the wrong player set for a pure
-interaction. The repair is a pair player, not a prettier heatmap.
+On XOR, adding one input changes the score by +1 when the other is absent and −1 when it's present. The average is zero. The change in marginal effect is −2, with magnitude 2. Fusing the inputs into a single player would give zero again because the full and empty sets have the same score.
 
 </details>
 <details>
@@ -3399,8 +3393,13 @@ r'''
 > You should spend up to 10-20 minutes on this exercise.
 > ```
 
-Write the artifact bundle required by the roadmap: agreement matrix, deletion/insertion curves,
-top-k heatmap, and disagreement notes.
+Run `agreement_summary` on an additive game with weights `[1, 2, 0.5]`. For the shuffled circuit control, permute the endpoint scores by `[1, 3, 0, 2]`. Report `true_top2_overlap`, `shuffled_top2_overlap` and `control_rejected` (shuffled overlap below 1).
+
+Write `agreement_matrix.csv` with at least seven rows. Use `task`, `method_a`, `method_b`, `player_type_a`, `player_type_b`, `metric`, `value` and `interpretation` as columns. Include `additive_control`, `neural_coalition_game` (the supplied four-player circuit), `shuffled_label_control` and `xor_control` in `task`.
+
+If you start from the worked example, use `neural_coalition_game` for its `finite_circuit` rows and `shuffled_label_control` for `shuffled_mechanism_control`.
+
+Save `deletion_curves.png`, `insertion_curves.png`, `topk_overlap_heatmap.png` and `method_disagreement_examples.md` alongside the CSV. Return `agreement_artifacts_written` (all five files are nonempty) and `agreement_artifact_count`.
 '''
 
 
@@ -3557,13 +3556,76 @@ def write_agreement_artifacts(
     additive = additive_agreement_smoke_test()
     xor = xor_disagreement_smoke_test()
     matrix_rows = [
-        {"task": "additive_control", "method_a": "ExactShapley", "method_b": "MechanisticScores", "player_type_a": "feature", "player_type_b": "feature", "metric": "spearman_rank_correlation", "value": f"{additive['spearman_correlation']:.6g}", "interpretation": "Additive ground truth gives full rank agreement."},
-        {"task": "neural_coalition_game", "method_a": "ExactShapley", "method_b": "AnalyticMechanisticScores", "player_type_a": "feature", "player_type_b": "feature", "metric": "spearman_rank_correlation", "value": f"{agreement.spearman_correlation:.6g}", "interpretation": "Feature Shapley recovers the analytic endpoint ranking."},
-        {"task": "neural_coalition_game", "method_a": "ExactShapley", "method_b": "AnalyticMechanisticScores", "player_type_a": "feature", "player_type_b": "feature", "metric": "top2_overlap", "value": f"{agreement.topk_overlap:.6g}", "interpretation": "Top causal features match the analytic mechanism."},
-        {"task": "neural_coalition_game", "method_a": "ExactShapley", "method_b": "FeatureDeletion", "player_type_a": "feature", "player_type_b": "behavior", "metric": "deletion_drop_minus_baseline", "value": f"{agreement.deletion_drop - agreement.random_baseline_drop:.6g}", "interpretation": "Deleting the top Shapley feature hurts more than deleting non-top features."},
-        {"task": "neural_coalition_game", "method_a": "ShapleyInteractions", "method_b": "AnalyticPairInteractions", "player_type_a": "feature_pair", "player_type_b": "feature_pair", "metric": "max_abs_error", "value": f"{interaction_error:.6g}", "interpretation": "Pair interactions recover the planted positive and negative edges."},
-        {"task": "shuffled_label_control", "method_a": "ExactShapley", "method_b": "ShuffledMechanisticScores", "player_type_a": "feature", "player_type_b": "feature", "metric": "top2_overlap", "value": f"{shuffled_agreement.topk_overlap:.6g}", "interpretation": "A shuffled mechanism-label control fails the top-k agreement test."},
-        {"task": "xor_control", "method_a": "OrdinaryShapley", "method_b": "ShapleyInteractions", "player_type_a": "feature", "player_type_b": "feature_pair", "metric": "disagreement_detected", "value": "1", "interpretation": "Single-feature Shapley misses XOR while pair interactions recover it."},
+        {
+            "task": "additive_control",
+            "method_a": "ExactShapley",
+            "method_b": "MechanisticScores",
+            "player_type_a": "feature",
+            "player_type_b": "feature",
+            "metric": "spearman_rank_correlation",
+            "value": f"{additive['spearman_correlation']:.6g}",
+            "interpretation": "Additive ground truth gives full rank agreement.",
+        },
+        {
+            "task": "neural_coalition_game",
+            "method_a": "ExactShapley",
+            "method_b": "AnalyticMechanisticScores",
+            "player_type_a": "feature",
+            "player_type_b": "feature",
+            "metric": "spearman_rank_correlation",
+            "value": f"{agreement.spearman_correlation:.6g}",
+            "interpretation": "Feature Shapley recovers the analytic endpoint ranking.",
+        },
+        {
+            "task": "neural_coalition_game",
+            "method_a": "ExactShapley",
+            "method_b": "AnalyticMechanisticScores",
+            "player_type_a": "feature",
+            "player_type_b": "feature",
+            "metric": "top2_overlap",
+            "value": f"{agreement.topk_overlap:.6g}",
+            "interpretation": "Top causal features match the analytic mechanism.",
+        },
+        {
+            "task": "neural_coalition_game",
+            "method_a": "ExactShapley",
+            "method_b": "FeatureDeletion",
+            "player_type_a": "feature",
+            "player_type_b": "behavior",
+            "metric": "deletion_drop_minus_baseline",
+            "value": f"{agreement.deletion_drop - agreement.random_baseline_drop:.6g}",
+            "interpretation": "Deleting the top Shapley feature hurts more than deleting non-top features.",
+        },
+        {
+            "task": "neural_coalition_game",
+            "method_a": "ShapleyInteractions",
+            "method_b": "AnalyticPairInteractions",
+            "player_type_a": "feature_pair",
+            "player_type_b": "feature_pair",
+            "metric": "max_abs_error",
+            "value": f"{interaction_error:.6g}",
+            "interpretation": "Pair interactions recover the planted positive and negative edges.",
+        },
+        {
+            "task": "shuffled_label_control",
+            "method_a": "ExactShapley",
+            "method_b": "ShuffledMechanisticScores",
+            "player_type_a": "feature",
+            "player_type_b": "feature",
+            "metric": "top2_overlap",
+            "value": f"{shuffled_agreement.topk_overlap:.6g}",
+            "interpretation": "A shuffled mechanism-label control fails the top-k agreement test.",
+        },
+        {
+            "task": "xor_control",
+            "method_a": "OrdinaryShapley",
+            "method_b": "ShapleyInteractions",
+            "player_type_a": "feature",
+            "player_type_b": "feature_pair",
+            "metric": "disagreement_detected",
+            "value": "1",
+            "interpretation": "Single-feature Shapley misses XOR while pair interactions recover it.",
+        },
     ]
     matrix_path = output_dir / "agreement_matrix.csv"
     with matrix_path.open("w", newline="") as handle:
@@ -3960,9 +4022,11 @@ r'''
 > You should spend up to 10-20 minutes on this exercise.
 > ```
 
-The roadmap asks whether data-level attribution and mechanistic methods are comparable. Implement a
-one-step linear training run where exact Data Shapley can be checked against a one-run gradient-dot
-proxy.
+Now each player is one training example. Start a scalar weight $w$ at zero and use labels `[1, 1, 1, -1]` by default. For each nonempty coalition, take one gradient step on the **mean** of $(w-y_i)^2$ over its members with learning rate 0.5. The validation label $v$ defaults to 1.
+
+Utility is validation loss saved, $v^2-(w_{\mathrm{after}}-v)^2$. The empty coalition takes no step and earns zero. For the proxy, multiply each example's loss gradient by the validation loss gradient, both evaluated at zero.
+
+Call `data_player_bridge_report()` to inspect `exact_data_shapley`, `gradient_dot_scores` and `pearson_correlation`. Report whether the proxy finds the same minimum (`identifies_harmful`) and includes the exact winner among its tied maxima (`identifies_helpful_tie`).
 '''
 
 
@@ -4097,8 +4161,7 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-The gradient-dot proxy has Pearson correlation above `0.99` with exact Data Shapley on this one-step
-problem and identifies the harmful mislabeled example.
+Exact Data Shapley gives roughly `[0.6412, 0.6412, 0.6412, -1.1736]`. The gradient products are `[4, 4, 4, -4]`.
 
 </details>
 
@@ -4113,8 +4176,7 @@ product is the simplest in-run attribution proxy.
 <details>
 <summary>Interpreting the result</summary>
 
-This does not turn data examples into circuit nodes. It shows how a data-player method can be
-checked against exact retraining utility before being compared through consequences.
+Here the three identical positive labels tie and the fourth label ranks lower in both vectors. With just two distinct groups in the same order, Pearson correlation is automatically 1. What would you change to test whether the proxy can distinguish two different helpful examples?
 
 </details>
 <details>
@@ -4215,8 +4277,9 @@ r'''
 > You should spend up to 10-20 minutes on this exercise.
 > ```
 
-Combine the agreement case, deletion consequence test, top-k matrix, and pair-interaction diagnosis
-into one visible result panel.
+Save a PNG to `path` with the three score vectors, deletion curves, top-k overlaps and signed pair interactions. Use `finite_circuit_table()` if `values` is omitted. Return a dictionary with `signature_panel_written`, `top2_overlap` for Shapley versus endpoint scores and `xor_pair_interaction_abs`.
+
+The test writes to a temporary directory. To inspect your own plot, call `write_signature_panel(Path("my_circuit.png"))` in a new cell, then open that file. The panel below shows the supplied example.
 '''
 
 
@@ -4351,8 +4414,7 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-`test_write_signature_panel_contract` passes and `shapley_mech_agreement_signature_result.png` is
-non-empty.
+The check runs `write_signature_panel` with a temporary output path and checks the file and returned metrics.
 
 </details>
 
@@ -4366,8 +4428,7 @@ The figure should be generated from the exact finite game values, not from hand-
 <details>
 <summary>Interpreting the result</summary>
 
-A good result panel lets a reviewer see both the agreement and the diagnosed disagreement before
-reading the appendix report.
+Compare the signed patch losses with the Shapley bars. Does the largest difference occur on a feature that participates in a strong pair interaction?
 
 </details>
 <details>
@@ -4480,21 +4541,22 @@ display(Image(filename=str(signature_path)))
 r'''
 ## Signature Result
 
-This is the result you should be able to explain without opening any report file: exact feature
-Shapley and causal patching agree with the known endpoint mechanism on the planted circuit, the
-shuffled control fails top-k agreement, and the XOR disagreement is repaired by pair interactions.
+In this four-feature circuit, Shapley and full-minus-ablated patching put all four features in the same order. Look at `x3`. Can you tell from the ranking whether removing it raises or lowers the score?
+
+<details><summary>Expected figure (make your prediction first)</summary>
 
 <img src="../../exercises/part8_shap_vs_patching/media/shapley_mech_agreement_signature_result.png" alt="SHAPley mechanistic agreement" width="950">
+
+</details>
 
 <details>
 <summary>Interpreting the result</summary>
 
-The top-left panel is the agreement case: Shapley and the known endpoint mechanism are identical,
-while full-minus-ablated patching has the same top players but different magnitudes because it
-includes downstream pair consequences. The top-right panel turns the ranking into a deletion
-consequence. The bottom-left matrix shows that a shuffled mechanism label fails the same top-k test.
-The bottom-right panel shows the pair edges, which is the player set needed to diagnose
-interaction-only mechanisms.
+**Top left.** Each member of a pair comes second in half the orders, so each gets half the pair weight. That's exactly how we defined the endpoint scores. Their match with Shapley checks the arithmetic. For `x3` the credit is $0.9 - 1.5/2 = 0.15$. Removing it loses the whole pair term, giving a drop of $0.9 - 1.5 = -0.60$. The score goes *up*.
+
+**Top right and bottom left.** Identical rankings give identical deletion curves. In this example the shuffled scores put `x3` first and keep just one of the top two. At k = 4, every ordering includes every feature, so even the shuffled control scores 1.
+
+**Bottom right.** To check the wiring, ask how much more `x0` adds when `x2` is present than when it's absent. The matrix gives +2.2 for that pair and −1.5 for `x1` and `x3`. Could a different set of pairs give the same feature ranking?
 
 </details>
 '''
@@ -4550,6 +4612,499 @@ if MAIN:
 # ! TAGS: []
 
 r'''
+# 🎯 Held-out Quiz
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+You can now get a score for all 16 binary token prompts. Is that enough to predict what happens when you patch a hidden unit? Keep that question in mind for the last experiment.
+
+Each diff starts from the original lesson settings, even if you changed a play cell. Work on paper first. Choose one interval per question, then give one sentence of reasoning that names a result you measured in the lesson. Run the scorer before opening the reveals.
+
+Easy uses a method you built on a familiar case. Medium changes one setting beyond the examples. Hard asks you to predict a new kind of failure. Only the right interval earns points. There are 12 points in all, scored locally.
+
+> ```yaml
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 25 minutes on this quiz.
+> ```
+
+For the token questions, remember the MATCH logit. RED adds 1, SQUARE adds 0.6 and BRIGHT adds 0.25. FILLER adds nothing. The gate adds `2.4 * relu(RED + SQUARE - 1)`. The clean prompt has four ones and the corrupt prompt starts with four zeros.
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Q1. SQUARE is already there &nbsp;·&nbsp; Easy &nbsp;·&nbsp; 2 points
+
+**From the lesson.** RED got 2.2 units of token Shapley credit. Removing RED from the full prompt cost 3.4.
+
+**This question changes** the corrupt prompt. SQUARE is now present even in the empty coalition. The four token positions are still the players.
+
+```diff
+- token_values = coalition_value_table(clean_tokens, corrupt_tokens, exact_model)
++ square_on = clean_tokens.new_tensor([0., 1., 0., 0.])
++ token_values = coalition_value_table(clean_tokens, square_on, exact_model)
+  token_shapley = exact_shapley_values(token_values, num_players=4)
+```
+
+**What Shapley credit does RED get now, in MATCH logits?**
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 0.5 | 0.5 to 1.5 | 1.5 to 2.5 | 2.5 to 3 | 3 or more |
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Q2. A gate that opens earlier &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 2 points
+
+**From the lesson.** The four token patch losses summed to 6.65, while the clean score exceeded the corrupt score by 4.25. The excess was 2.4.
+
+**This question changes** the gate threshold from 1 to 0.25. The weight stays at 2.4. Use the original all-zero corrupt prompt again.
+
+```diff
+- token_patching = activation_patching_effects(clean_tokens, corrupt_tokens, exact_model)
++ def early(x):
++     return exact_model(x, gate_threshold=0.25)
++ token_patching = activation_patching_effects(clean_tokens, corrupt_tokens, early)
++ excess = token_patching.sum() - (early(clean_tokens) - early(corrupt_tokens))
+```
+
+**How much do the four patch losses exceed the new clean-minus-corrupt score, in MATCH logits?**
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 0.1 | 0.1 to 0.4 | 0.4 to 0.9 | 0.9 to 2 | 2 or more |
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Q3. When the two totals match &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 2 points
+
+**From the lesson.** Your four-feature circuit had two edges, worth +2.2 and −1.5. The largest absolute difference between a feature's Shapley credit and its patch loss was 1.1.
+
+**This question changes** the two edge weights to equal and opposite amounts. Someone checks the totals and tells you that the sum of patch losses now equals the sum of Shapley values.
+
+```diff
+- values = finite_circuit_table()
++ values = finite_circuit_table(pair_weights={(0, 2): 3.2, (1, 3): -3.2})
+  shapley = exact_shapley_from_table(values, num_players=4)
++ losses = causal_patching_effects(values, num_players=4)
+```
+
+**What is the largest absolute difference for a single feature now, in circuit score units?**
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 0.1 | 0.1 to 0.8 | 0.8 to 1.4 | 1.4 to 2 | 2 or more |
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Q4. A larger training label &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 3 points
+
+**From the lesson.** In `data_player_bridge_report`, the first training example had gradient dot product +4 and Data Shapley credit about +0.64. One step from zero sets the weight to the mean label of the selected examples. Their utility is `1 - (mean - 1)**2`, with utility zero for the empty set.
+
+**This question changes** the first label from +1 to +4. The validation label stays at +1. The first example now gets a gradient dot product of +16.
+
+```diff
+- values = one_step_data_value_table()
++ values = one_step_data_value_table(train_labels=t.tensor([4., 1., 1., -1.]))
+  exact = exact_shapley_from_table(values, num_players=4)
+```
+
+**What is the first example's exact Data Shapley credit, in units of validation loss saved?**
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below −3 | −3 to −1 | −1 to 0 | 0 to 1 | 1 or more |
+
+<details><summary>Hint</summary>
+
+Sort the orders by how many examples arrive before the first example. Those four sizes are equally likely. Within each size, average the change in utility over the possible sets of predecessors.
+</details>
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Q5. Two models with identical answers &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 3 points
+
+**From the lesson.** Patching the direct RED channel after the ReLU cost 1 logit. You replaced that channel alone and left the stored gate untouched.
+
+**This question changes** the hidden readout. It compares the stored gate `h[4]` with a gate recomputed from the direct RED and SQUARE channels. On every ordinary token prompt the two agree, so the extra term vanishes.
+
+```diff
+- hidden_patching = activation_patching_effects(clean_hidden, corrupt_hidden, score_from_hidden)
++ def checked(h):
++     return score_from_hidden(h) + 3 * (h[4] - t.relu(h[0] + h[1] - 1))
++ hidden_patching = activation_patching_effects(clean_hidden, corrupt_hidden, checked)
+```
+
+**What is the signed loss for the direct RED channel, `clean score - patched score`, in MATCH logits?**
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below −1 | −1 to −0.1 | −0.1 to 0.1 | 0.1 to 2 | 2 or more |
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Your answers
+
+Write a letter and one sentence of reasoning for each prediction before you score it.
+
+**On the edges:** each interval includes its lower edge, so a result that lands exactly on an edge belongs to the interval above it.
+'''
+
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+if MAIN:
+    my_answers = {"Q1": "", "Q2": "", "Q3": "", "Q4": "", "Q5": ""}
+    my_reasons = {"Q1": "", "Q2": "", "Q3": "", "Q4": "", "Q5": ""}
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+The next cell contains the key and scores your answers.
+'''
+
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+if MAIN:
+    sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
+    from quiz import Interval, Quiz
+
+    quiz = Quiz({
+        "Q1": Interval("e", points=2),
+        "Q2": Interval("c", points=2),
+        "Q3": Interval("d", points=2),
+        "Q4": Interval("b", points=3),
+        "Q5": Interval("a", points=3),
+    })
+    quiz.score(my_answers)
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Reveal
+
+All five experiments enumerate finite games exactly. There are no sampled orders or random seeds.
+
+<details>
+<summary>Reveal - Q1. SQUARE is already there</summary>
+
+**Answer e.** RED gets **3.40**. SQUARE gets 0, BRIGHT gets 0.25 and FILLER gets 0. The total is 3.65, the difference between 4.25 and the new baseline of 0.60.
+
+**Mental model.** In your first coalition table, RED switched on the gate only when SQUARE arrived first. Now the square is always there. Whenever RED arrives, it adds its direct 1.00 and opens the gate for another 2.40. Switching SQUARE from corrupt to clean does nothing.
+
+If you chose c, you split the gate equally as in the original game. Try writing down what changes when SQUARE arrives last.
+</details>
+
+<details>
+<summary>Reveal - Q2. A gate that opens earlier</summary>
+
+**Answer c.** The excess falls to **0.60**. The clean score rises to 6.05, while the patch losses still sum to 6.65.
+
+**Mental model.** Your interaction sweep held the threshold fixed, so neither token could earn any of the gate reward on its own. Here either token alone opens the gate by 0.75. Together they open it by 1.75. Each deletion still closes it by exactly 1, but only `1.75 - 0.75 - 0.75 = 0.25` of the opening requires both tokens. That shared part is counted twice, giving `2.4 * 0.25 = 0.60` extra.
+
+If you chose e, you might have carried the 2.40 excess over from the sweep. Check the singleton coalitions before you decide how much of the gate is shared.
+</details>
+
+<details>
+<summary>Reveal - Q3. When the two totals match</summary>
+
+**Answer d.** Every feature is off by **1.60** in absolute value, up from a maximum of 1.10. Both totals are 3.00.
+
+| Feature | Shapley | Patch loss | Loss minus Shapley |
+|---|---:|---:|---:|
+| Subject | 2.80 | 4.40 | +1.60 |
+| Distractor | −2.30 | −3.90 | −1.60 |
+| Answer slot | 3.20 | 4.80 | +1.60 |
+| Style | −0.70 | −2.30 | −1.60 |
+
+**Mental model.** The endpoint calculation in Part 2 gave half an edge to each endpoint. Removing one endpoint loses the entire edge. Each endpoint therefore gets an extra half-edge in the patch calculation, with the sign of that edge.
+
+If you chose a, you checked the sum. The two positive errors cancel the two negative errors even though none of the four individual estimates agree.
+</details>
+
+<details>
+<summary>Reveal - Q4. A larger training label</summary>
+
+**Answer b.** The first example gets **−1.9022** units of validation loss saved. Its gradient points in a helpful direction at zero, but following it for the whole step can overshoot the target.
+
+**Mental model.** In the data exercise, a single +1 took the weight straight to the target. A single +4 takes it to 4, where the validation loss is 9. Arriving first now costs 8 units. Arriving after the −1 is much better. The weight moves from −1 to 1.5, which cuts loss from 4 to 0.25. For the full average, group the 24 orders by how many examples came earlier.
+
+| Earlier examples | 0 | 1 | 2 | 3 |
+|---|---:|---:|---:|---:|
+| Mean change in utility | −8 | −0.25 | +0.2593 | +0.3819 |
+
+Each column covers six orders. Average the four numbers to get the credit.
+
+If you chose e, you may have used the gradient dot product as a prediction of the whole step. If you chose a, check the orders where the other labels dilute the +4.
+</details>
+
+<details>
+<summary>Reveal - Q5. Two models with identical answers</summary>
+
+**Answer a.** The direct RED patch loss is **−2.00**. The clean score is still 4.25. After the patch the new readout gives 6.25.
+
+**Mental model.** In Part 1 your token patch reran the gate, while your hidden patch held it fixed. Patching just the direct RED channel gives `[0, 1, 1, 1, 1]`. No ordinary token prompt produces that hidden state. The original readout gives 3.25. The stored gate says 1, the recomputed gate says 0, and the extra term adds 3.
+The new readout agrees with the old one on all 16 binary token prompts and still reverses the sign of the hidden patch.
+
+If you chose d, you may have assumed that agreement on every input pins down behavior on the mixtures you create inside the model. Check which value of the gate you kept when you erased RED.
+</details>
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Try it yourself - reproduce one result
+
+Run Q5 once with the extra term, then vary its weight. At what weight does the RED patch first have zero cost? Try patching RED at the token level instead. Predict which line of output will move before you rerun the cell.
+'''
+
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+if MAIN:
+    check_weight = 3.0
+
+
+    def try_readout(h):
+        return score_from_hidden(h) + check_weight * (h[4] - t.relu(h[0] + h[1] - 1))
+
+
+    token_loss = activation_patching_effects(
+        clean_tokens, corrupt_tokens, lambda x: try_readout(encode_tokens(x))
+    )
+    hidden_loss = activation_patching_effects(clean_hidden, corrupt_hidden, try_readout)
+    print(f"RED token loss          {token_loss[0]:+.2f}")
+    print(f"Direct RED channel loss {hidden_loss[0]:+.2f}")
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## The runs behind this quiz
+
+The next cell recomputes each original and changed score, draws them side by side and checks the written key. It uses the original settings even if you changed the weight above.
+'''
+
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+if MAIN:
+    from bisect import bisect_right
+    from io import BytesIO
+
+    # Q1. Start the game with SQUARE present.
+    square_on = clean_tokens.new_tensor([0., 1., 0., 0.])
+    original = coalition_value_table(clean_tokens, corrupt_tokens, exact_model)
+    with_square = coalition_value_table(clean_tokens, square_on, exact_model)
+    q1_before = exact_shapley_values(original, num_players=4)
+    q1_after = exact_shapley_values(with_square, num_players=4)
+    print("Q1  Token credits with SQUARE present", [round(x, 2) for x in q1_after.tolist()])
+
+
+    # Q2. Keep the weight fixed and lower the threshold.
+    def early(x):
+        return exact_model(x, gate_threshold=0.25)
+
+
+    def patch_excess(model):
+        loss_sum = activation_patching_effects(clean_tokens, corrupt_tokens, model).sum().item()
+        delta = (model(clean_tokens) - model(corrupt_tokens)).item()
+        return loss_sum, delta, loss_sum - delta
+
+
+    q2_before = patch_excess(exact_model)
+    q2_after = patch_excess(early)
+    print(f"Q2  Patch sum {q2_after[0]:.2f}, change {q2_after[1]:.2f}, excess {q2_after[2]:.2f}")
+
+
+    # Q3. Compare the individual attributions as well as their totals.
+    def feature_gap(table):
+        shares = exact_shapley_from_table(table, num_players=4)
+        losses = causal_patching_effects(table, num_players=4)
+        return shares, losses, (shares - losses).abs().max().item()
+
+
+    q3_before = feature_gap(finite_circuit_table())
+    q3_after = feature_gap(finite_circuit_table(pair_weights={(0, 2): 3.2, (1, 3): -3.2}))
+    print("Q3  Shapley", q3_after[0], "patch losses", q3_after[1])
+    print(f"    Totals {q3_after[0].sum():.2f} and {q3_after[1].sum():.2f}, largest gap {q3_after[2]:.2f}")
+    assert math.isclose(q3_after[0].sum().item(), q3_after[1].sum().item(), abs_tol=1e-10)
+
+
+    # Q4. Average the marginal effects separately at each possible arrival position.
+    labels4 = t.tensor([4., 1., 1., -1.])
+    table4 = one_step_data_value_table(train_labels=labels4)
+    q4_before = exact_shapley_from_table(one_step_data_value_table(), num_players=4)
+    q4_after = exact_shapley_from_table(table4, num_players=4)
+    by_size = []
+    for size in range(4):
+        gains = [table4[s | {0}] - table4[s] for s in table4 if len(s) == size and 0 not in s]
+        by_size.append(sum(gains) / len(gains))
+    print("Q4  Gains by number of earlier examples", [round(x, 4) for x in by_size])
+    dot4 = data_gradient_dot_scores(train_labels=labels4)[0]
+    print(f"    Gradient dot product {dot4:.0f}, credit {q4_after[0]:.4f}")
+    assert math.isclose(sum(by_size) / 4, q4_after[0].item(), abs_tol=1e-10)
+
+
+    # Q5. Compare ordinary prompts first, then intervene after the gate.
+    def checked(h):
+        return score_from_hidden(h) + 3 * (h[4] - t.relu(h[0] + h[1] - 1))
+
+
+    ordinary = coalition_value_table(clean_tokens, corrupt_tokens, lambda x: checked(encode_tokens(x)))
+    assert len(ordinary) == 16
+    assert all(math.isclose(ordinary[s], original[s], abs_tol=1e-10) for s in original)
+    q5_before = activation_patching_effects(clean_hidden, corrupt_hidden, score_from_hidden)
+    q5_after = activation_patching_effects(clean_hidden, corrupt_hidden, checked)
+    mixed = clean_hidden.clone()
+    mixed[0] = corrupt_hidden[0]
+    print(f"Q5  All {len(ordinary)} prompts agree. Hidden patch takes {checked(clean_hidden):.2f} to {checked(mixed):.2f}.")
+
+    # Each column compares the same quantity under two settings.
+    quiz_runs = {
+        "Q1": (q1_before[0].item(), q1_after[0].item()),
+        "Q2": (q2_before[2], q2_after[2]),
+        "Q3": (q3_before[2], q3_after[2]),
+        "Q4": (q4_before[0].item(), q4_after[0].item()),
+        "Q5": (q5_before[0].item(), q5_after[0].item()),
+    }
+    titles = ["RED credit", "Patch excess", "Largest gap", "Example 1 credit", "RED patch loss"]
+    units = ["MATCH logits", "MATCH logits", "Circuit score", "Loss saved", "MATCH logits"]
+    fig, quiz_axes = plt.subplots(1, 5, figsize=(13.6, 3.8), layout="constrained")
+    fig.suptitle("How much does one change move the answer?", fontsize=15, fontweight="bold")
+    for ax, (qid, pair), title, unit in zip(quiz_axes, quiz_runs.items(), titles, units, strict=True):
+        ax.set_title(f"{qid}  {title}", fontsize=11, loc="left")
+        ax.axhline(0, color="#536675", lw=1)
+        bars = ax.bar(["Lesson", "Change"], pair, width=0.63, color=["#157A6E", "#D95D39"])
+        ax.bar_label(bars, fmt="%.2f", padding=4, fontsize=11)
+        span = max(0, *pair) - min(0, *pair)
+        ax.set_ylim(min(0, *pair) - 0.19 * span, max(0, *pair) + 0.19 * span)
+        ax.set_ylabel(unit)
+        ax.spines[["top", "right", "bottom"]].set_visible(False)
+        ax.tick_params(length=0)
+        ax.grid(axis="y", alpha=0.16)
+        ax.set_axisbelow(True)
+
+    with BytesIO() as buffer:
+        fig.savefig(buffer, format="png", dpi=125, facecolor="white")
+        display(Image(data=buffer.getvalue(), width=1100))
+    plt.close(fig)
+
+    edges = {
+        "Q1": [0.5, 1.5, 2.5, 3.0],
+        "Q2": [0.1, 0.4, 0.9, 2.0],
+        "Q3": [0.1, 0.8, 1.4, 2.0],
+        "Q4": [-3.0, -1.0, 0.0, 1.0],
+        "Q5": [-1.0, -0.1, 0.1, 2.0],
+    }
+    assert quiz_runs.keys() == quiz.questions.keys() == edges.keys()
+    for name, (_, result) in quiz_runs.items():
+        letter = "abcde"[bisect_right(edges[name], result)]
+        assert math.isfinite(result), f"{name} gave a non-finite result"
+        assert quiz.questions[name].key == letter, f"{name} gave {result} ({letter})"
+    print("The key matches the five runs.")
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: [soln,st]
+# ! TAGS: [html,st-dropdown[Click to see the runs]]
+
+r'''
+<img src="media/quiz_runs.png" width="1100">
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Help - how should I read this figure?</summary>
+
+Read each panel on its own scale. Green shows the lesson setting and orange shows the changed one. In Q1, more credit goes to RED when its partner is already present. In Q2, moving the threshold brings the patch total closer to the output change. In Q3 the totals meet exactly, while the largest individual gap grows.
+The two rightmost panels cross zero for different reasons. One training step overshoots in Q4, and a hidden patch creates a state the encoder never makes in Q5.
+
+</details>
+
+## What this quiz tested
+
+- **Q1.** A baseline decides which features can still change and who can complete an interaction.
+- **Q2.** Check the gate on each singleton to see how much of its output needs both tokens.
+- **Q3.** Signed errors can cancel. Inspect the individual players even when the totals agree.
+- **Q4.** A gradient at the starting point can point the right way for a step that goes too far.
+- **Q5.** To interpret a patch, ask whether the model could produce that combination of activations on an ordinary input.
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+# ☆ Bonus
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
 ## Limitations
 
 This notebook proves an agreement protocol on exact finite games and a tiny data-player bridge. It
@@ -4576,18 +5131,7 @@ the same player-space bridge.
 # ! TAGS: []
 
 r'''
-# Bonus
-'''
-
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
 ## Finish the comparison
 
-Explain which players, utility, baseline and intervention direction each result concerns. Give a
-case where rank agreement hides unequal magnitudes and a case where changing the player set repairs
-a disagreement. Keep the one-step data-player bridge separate. The anomaly hunts and play cells above are proposed changes to try.
+Explain which players, utility, baseline and intervention direction each result concerns. Give a case where rank agreement hides unequal magnitudes. Which property of the downstream readout explains agreement on the hidden units? Which question about XOR requires the second difference? Keep the one-step data game separate.
 '''

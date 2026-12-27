@@ -527,12 +527,24 @@ r'''
 # ! FILTERS: []
 # ! TAGS: [main]
 
-pulse=np.zeros((9,2));pulse[0,0]=1
-rg=rg_lru_scan(pulse,.8,1)
-reset=rg_lru_scan(pulse,.8,1,np.arange(9)>0)
-att=local_attention(np.zeros_like(pulse),np.zeros_like(pulse),pulse,3)
-fig,ax=plt.subplots(figsize=(8,3));ax.plot(rg[:,0],marker="o",label="RG-LRU raw state");ax.plot(att[:,0],marker="s",label="uniform local attention, window 3");ax.plot(reset[:,0],linestyle="--",label="reset-every-gap control");ax.set(xlabel="lag after the write",ylabel="readout of written channel",title="The same pulse reaches different memory mechanisms");ax.legend();fig.tight_layout();plt.show()
-print("RG first/final",rg[0,0],rg[-1,0])
+pulse = np.zeros((9, 2))
+pulse[0, 0] = 1
+rg = rg_lru_scan(pulse, 0.8, 1)
+reset = rg_lru_scan(pulse, 0.8, 1, np.arange(9) > 0)
+att = local_attention(np.zeros_like(pulse), np.zeros_like(pulse), pulse, 3)
+fig, ax = plt.subplots(figsize=(8, 3))
+ax.plot(rg[:, 0], marker="o", label="RG-LRU raw state")
+ax.plot(att[:, 0], marker="s", label="uniform local attention, window 3")
+ax.plot(reset[:, 0], linestyle="--", label="reset-every-gap control")
+ax.set(
+    xlabel="lag after the write",
+    ylabel="readout of written channel",
+    title="The same pulse reaches different memory mechanisms",
+)
+ax.legend()
+fig.tight_layout()
+plt.show()
+print("RG first/final", rg[0, 0], rg[-1, 0])
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -907,11 +919,29 @@ r'''
 # ! FILTERS: []
 # ! TAGS: [main]
 
-values=np.array([[1.],[0.],[0.],[-1.]])
-base_i=np.array([[0.],[-20.],[-20.],[0.]])
-revision_i=base_i.copy();revision_i[-1]=np.log(9.)
-base=slstm_scan(values,base_i,0.)[:,0];revised=slstm_scan(values,revision_i,0.)[:,0]
-fig,ax=plt.subplots(figsize=(8,3));ax.plot(base,marker="o",label="equal old/new write weights");ax.plot(revised,marker="s",label="new write weight ×9");ax.plot(slstm_scan(np.zeros_like(values),revision_i,0.)[:,0],linestyle="--",label="zero-value control");ax.set(xlabel="token index",ylabel="normalized scalar memory",title="A stronger new write revises the remembered sign");ax.legend();fig.tight_layout();plt.show();print("final equal/reweighted",base[-1],revised[-1])
+values = np.array([[1.0], [0.0], [0.0], [-1.0]])
+base_i = np.array([[0.0], [-20.0], [-20.0], [0.0]])
+revision_i = base_i.copy()
+revision_i[-1] = np.log(9.0)
+base = slstm_scan(values, base_i, 0.0)[:, 0]
+revised = slstm_scan(values, revision_i, 0.0)[:, 0]
+fig, ax = plt.subplots(figsize=(8, 3))
+ax.plot(base, marker="o", label="equal old/new write weights")
+ax.plot(revised, marker="s", label="new write weight ×9")
+ax.plot(
+    slstm_scan(np.zeros_like(values), revision_i, 0.0)[:, 0],
+    linestyle="--",
+    label="zero-value control",
+)
+ax.set(
+    xlabel="token index",
+    ylabel="normalized scalar memory",
+    title="A stronger new write revises the remembered sign",
+)
+ax.legend()
+fig.tight_layout()
+plt.show()
+print("final equal/reweighted", base[-1], revised[-1])
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -1411,27 +1441,55 @@ r'''
 # ! FILTERS: []
 # ! TAGS: [main]
 
-x=np.zeros((9,2));x[0,0]=1.;wrong=x[:,::-1].copy()
-rg=rg_lru_scan(x,.8,1)[:,0]
-scalar=slstm_scan(x,0.,0.)[:,0]
-keys=np.array([[1.,0.]]+[[0.,1.]]*8);queries=np.repeat([[1.,0.]],9,axis=0)
-matrix=mlstm_scan(queries,keys,x,1.,1.)[0][:,0]
-local=local_attention(np.zeros_like(x),np.zeros_like(x),x,3)[:,0]
-filter_=implicit_filter(9,np.array([[0.],[1.],[0.]]),np.ones((1,2)),.1)
-hyena=hyena_order_two(x,np.ones_like(x),np.ones_like(x),np.ones((1,2)),filter_)[:,0]
-traces={"RG-LRU":rg,"sLSTM scalar":scalar,"mLSTM addressed":matrix,"Hyena filter":hyena,"window-3 attention":local}
-wrong_control=rg_lru_scan(wrong,.8,1)[:,0]
-reset_control=rg_lru_scan(x,.8,1,np.arange(9)>0)[:,0]
-fig,axes=plt.subplots(1,2,figsize=(12,4))
-for name,trace in traces.items():axes[0].plot(retained_fraction(trace),marker=".",label=name)
-axes[0].plot(wrong_control,linestyle="--",label="wrong-channel control");axes[0].plot(reset_control/rg[0],linestyle=":",label="reset-carry control");axes[0].set(xlabel="lag after fixed write",ylabel="fraction of initial readout",title="Different mechanisms retain different information");axes[0].legend(fontsize=8)
-hybrid=hybrid_stack(x,.8,1,np.eye(2),np.eye(2),np.eye(2),3)[:,0]
-display(pd.DataFrame({**traces,"wrong-channel control":wrong_control,"hybrid raw":hybrid}))
-matrix_plot=np.stack([retained_fraction(trace) for trace in traces.values()]+[wrong_control])
-im=axes[1].imshow(matrix_plot,aspect="auto",cmap="coolwarm",vmin=-1,vmax=1);axes[1].set(yticks=range(6),yticklabels=[*traces,"wrong-channel control"],xlabel="lag",title="Cue response including a matched-norm wrong write");fig.colorbar(im,ax=axes[1],label="fraction of initial response")
-fig.tight_layout();plt.show()
-print("raw final RG/local",rg[-1],local[-1])
-print("descriptive normalized trace MSE",{name:trace_error(retained_fraction(trace),np.ones(9)) for name,trace in traces.items()})
+x = np.zeros((9, 2))
+x[0, 0] = 1.0
+wrong = x[:, ::-1].copy()
+rg = rg_lru_scan(x, 0.8, 1)[:, 0]
+scalar = slstm_scan(x, 0.0, 0.0)[:, 0]
+keys = np.array([[1.0, 0.0]] + [[0.0, 1.0]] * 8)
+queries = np.repeat([[1.0, 0.0]], 9, axis=0)
+matrix = mlstm_scan(queries, keys, x, 1.0, 1.0)[0][:, 0]
+local = local_attention(np.zeros_like(x), np.zeros_like(x), x, 3)[:, 0]
+filter_ = implicit_filter(9, np.array([[0.0], [1.0], [0.0]]), np.ones((1, 2)), 0.1)
+hyena = hyena_order_two(x, np.ones_like(x), np.ones_like(x), np.ones((1, 2)), filter_)[:, 0]
+traces = {
+    "RG-LRU": rg,
+    "sLSTM scalar": scalar,
+    "mLSTM addressed": matrix,
+    "Hyena filter": hyena,
+    "window-3 attention": local,
+}
+wrong_control = rg_lru_scan(wrong, 0.8, 1)[:, 0]
+reset_control = rg_lru_scan(x, 0.8, 1, np.arange(9) > 0)[:, 0]
+fig, axes = plt.subplots(1, 2, figsize=(12, 4))
+for name, trace in traces.items():
+    axes[0].plot(retained_fraction(trace), marker=".", label=name)
+axes[0].plot(wrong_control, linestyle="--", label="wrong-channel control")
+axes[0].plot(reset_control / rg[0], linestyle=":", label="reset-carry control")
+axes[0].set(
+    xlabel="lag after fixed write",
+    ylabel="fraction of initial readout",
+    title="Different mechanisms retain different information",
+)
+axes[0].legend(fontsize=8)
+hybrid = hybrid_stack(x, 0.8, 1, np.eye(2), np.eye(2), np.eye(2), 3)[:, 0]
+display(pd.DataFrame({**traces, "wrong-channel control": wrong_control, "hybrid raw": hybrid}))
+matrix_plot = np.stack([retained_fraction(trace) for trace in traces.values()] + [wrong_control])
+im = axes[1].imshow(matrix_plot, aspect="auto", cmap="coolwarm", vmin=-1, vmax=1)
+axes[1].set(
+    yticks=range(6),
+    yticklabels=[*traces, "wrong-channel control"],
+    xlabel="lag",
+    title="Cue response including a matched-norm wrong write",
+)
+fig.colorbar(im, ax=axes[1], label="fraction of initial response")
+fig.tight_layout()
+plt.show()
+print("raw final RG/local", rg[-1], local[-1])
+print(
+    "descriptive normalized trace MSE",
+    {name: trace_error(retained_fraction(trace), np.ones(9)) for name, trace in traces.items()},
+)
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []

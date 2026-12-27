@@ -74,6 +74,15 @@ def test_ranking_tie_in_key_needs_a_tie_in_the_answer():
     assert one(Ranking("D < C < A = B"), "D < C < A < B") == 5
 
 
+def test_ranking_from_numpy_measurements():
+    np = pytest.importorskip("numpy")
+    values = np.array([3.0, 0.1, 0.105, 2.0])
+    ranking = Ranking.from_values(dict(zip("ABCD", values, strict=True)), eps=0.01)
+    assert ranking.key_text == "B = C < D < A"
+    assert one(ranking, "B = C < D < A") == 6
+    assert one(ranking, "C < B < D < A") == 5
+
+
 def test_ranking_from_values_ties_runs_within_eps():
     ranking = Ranking.from_values({"A": 0.96, "B": 0.97, "C": 0.58, "D": 0.01}, eps=0.02)
     assert ranking.key_text == "D < C < A = B"
@@ -199,8 +208,14 @@ def test_score_prints_a_table_with_total(capsys):
 
 def test_score_prints_the_best_same_letter_baseline(capsys):
     # Keys b, c, c: always "c" earns 3 + 3 = 6 of 10, the best any single letter can do.
-    quiz = Quiz({"Q1": Interval("b", points=4), "Q2": Interval("c", points=3), "Q3": Interval("c", points=3),
-                 "Q4": Word("falls", points=1)})
+    quiz = Quiz(
+        {
+            "Q1": Interval("b", points=4),
+            "Q2": Interval("c", points=3),
+            "Q3": Interval("c", points=3),
+            "Q4": Word("falls", points=1),
+        }
+    )
     assert quiz.same_letter_baseline() == ("c", 6, 10)
     quiz.score({})
     out = capsys.readouterr().out

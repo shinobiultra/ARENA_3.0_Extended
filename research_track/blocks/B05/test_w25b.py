@@ -401,6 +401,8 @@ def test_guide_quotes_the_longer_run(saved):
     ways = [
         capitals(second["methods"][name], "of all words") for name in ("plain", capital, language)
     ]
+    comparisons = second["edits"] * (second["known"] - 2)
+    assert all(total == comparisons for _, total in ways)
     wins = max(method["took hold"] for method in second["methods"].values())
     first = [languages(runs.values(), capital) for runs in models.values()]
     distinct = [
@@ -415,10 +417,12 @@ def test_guide_quotes_the_longer_run(saved):
         for runs in models.values()
     ]
     quotes += [
-        "$C$ from the capital question breaks {} of {} own languages in GPT-2 and {} of {} in "
+        "Among the listed languages, $C$ from the capital question breaks {} of {} answers "
+        "in GPT-2 and {} of {} in "
         "SmolLM2. $C$ from the language question breaks none.".format(*first[0], *first[1]),
-        "cover {} distinct countries in GPT-2 and {} in SmolLM2".format(*distinct),
-        f"*{second['sentence']}*, no edit does well",
+        "language checks cover {} distinct countries in GPT-2 and {} in SmolLM2".format(*distinct),
+        f"edit directly in *{second['sentence']}*",
+        f"{second['known']} countries whose capitals GPT-2 gets right in that sentence",
         f"the new capital wins at most {wins} of {second['edits']} times",
         "the plain edit breaks {} of {} other capital answers, $C$ from the capital question {} "
         "and $C$ from the language question {}".format(*ways[0], ways[1][0], ways[2][0]),
@@ -442,18 +446,29 @@ def test_guide_quotes_the_other_sentences():
     }
     plain, course, countries = (found["GPT-2"][method][asked] for method in w25b.METHODS)
     broken = countries[words]["other capitals"]
+    edits = models["GPT-2"]["as in the notebook"]["edits"]
+    assert plain[words]["other capitals"]["counted"] == broken["counted"]
+    assert broken["counted"] < countries[kind]["other capitals"]["counted"]
     assert (
-        f"Ask in *{asked}*, and the largest edit breaks {broken['broken']} of {broken['counted']} "
-        f"capitals among all words (plain: {plain[words]['other capitals']['broken']}). Even among "
-        f"capitals, the new one wins only {countries[kind]['new capital']} of 12 times, and in "
-        "SmolLM2 never."
+        f"the largest edit breaks {broken['broken']} of {broken['counted']} other capital "
+        f"answers and the plain edit breaks {plain[words]['other capitals']['broken']}"
     ) in guide()
+    assert (
+        f"the new capital wins {countries[words]['new capital']} of {edits} times among all "
+        f"words and {countries[kind]['new capital']} of {edits} among capitals"
+    ) in guide()
+    assert f"ask in *{asked}*" in guide()
+    printed = w25_models.summary(models)
     for sentence in ("city", "called"):  # the other wording says the same
         rows = [found["GPT-2"][name][w25b.SENTENCES[sentence]][words] for name in w25b.METHODS]
         assert min(row["other capitals"]["broken"] for row in rows) >= 20
+        assert rows[2]["new capital"] == 0
         assert found["GPT-2"][w25b.METHODS[2]][w25b.SENTENCES[sentence]][kind]["new capital"] == 7
         small = found["SmolLM2"][w25b.METHODS[2]][w25b.SENTENCES[sentence]][kind]
         assert small["new capital"] == 0
+        label = f"{w25b.METHODS[2]}, asked in {w25b.SENTENCES[sentence].format('...')!r}"
+        line = next(line for line in printed.splitlines() if label in line)
+        assert f"Among all words, the new one wins {rows[2]['new capital']} of {edits}" in line
     assert course[words]["other capitals"]["broken"] > broken["broken"]
 
 

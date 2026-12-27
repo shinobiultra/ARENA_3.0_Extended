@@ -1330,7 +1330,7 @@ my_answers = {
     "Q2": "",
     "Q3": "",
     "Q4": "",
-    "Q5": "",  # e.g. "SUP < CCS < PCA"
+    "Q5": "",  # lowest to highest, using < or =
 }
 my_reasons = {  # one sentence each: which result from this lesson are you relying on?
     "Q1": "",

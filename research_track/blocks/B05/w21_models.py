@@ -205,7 +205,7 @@ def summary(result: dict) -> str:
                 for share, found in first["rescue"].items()
             ),
             *(
-                "  step {}: {}.{} brings back {:.2f}, the next best {}.{} {:.2f}".format(
+                "  step {}: {}.{} brings back {:.3f}, the next best {}.{} {:.3f}".format(
                     step, *one["head"], one["rescue"], *one["next best"], one["its rescue"]
                 )
                 for step, one in enumerate(first["steps"], 1)

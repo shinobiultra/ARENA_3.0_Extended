@@ -2023,7 +2023,9 @@ r'''
 ## Reveal
 
 <details>
-<summary>Q1. A stricter threshold (answer: c, 0.05% to 0.09%)</summary>
+<summary>Q1. A stricter threshold</summary>
+
+**Answer.** c, 0.05% to 0.09%.
 
 At a threshold of 4 times the median, 158 of the 256,000 tokens are still outliers: 0.062%, about a quarter of the 0.26% at 2.5 times.
 The artifact tokens aren't a smooth tail that thins out as you raise the bar: they form a second bump in the histogram, at about 3.5 to 4.5 times the median, so a stricter threshold removes the lower flank of that bump and leaves most of its core.
@@ -2031,7 +2033,9 @@ The artifact tokens aren't a smooth tail that thins out as you raise the bar: th
 </details>
 
 <details>
-<summary>Q2. A bigger rotation (answer: d, 0.62 to 0.8)</summary>
+<summary>Q2. A bigger rotation</summary>
+
+**Answer.** d, 0.62 to 0.8.
 
 At 30° DINOv2-small still matches 0.688 of the patches to their true partner (within one cell), after 0.772 at 15°.
 Correspondence falls off gradually with the size of the warp rather than collapsing: the features describe what a patch shows, and a rotated ear is still an ear.
@@ -2039,7 +2043,9 @@ If you answered a or b, you expected features trained without rotations to break
 </details>
 
 <details>
-<summary>Q3. Do registers make ordinary tokens global too? (answer: B = C &lt; A)</summary>
+<summary>Q3. Do registers make ordinary tokens global too?</summary>
+
+**Answer.** B = C &lt; A.
 
 Outlier tokens name their photo's class with accuracy 0.768, ordinary tokens of `dinov2-base` with 0.432 and ordinary tokens of the registers model with 0.524.
 The ordinary tokens of the two models are within 0.1 of each other, so they count as tied, and both sit far below the outlier tokens.
@@ -2048,7 +2054,9 @@ If you answered with C above A, you expected the registers to push global inform
 </details>
 
 <details>
-<summary>Q4. A blurred embedding (answer: d, 0.6 to 0.75)</summary>
+<summary>Q4. A blurred embedding</summary>
+
+**Answer.** d, 0.6 to 0.75.
 
 Replacing the cells under the object with a blurred copy of themselves gives a mean IoU of 0.689 with COCO's mask, *higher* than the unedited 0.488 and far above the 0.22 that another photo's embedding gave.
 The blurred masks cover 0.78 of the object's area, against 0.52 unedited.
@@ -2057,7 +2065,9 @@ If you answered a or b, you treated any edit under the object as destructive; th
 </details>
 
 <details>
-<summary>Q5. A borrowed PCA (answer: d, 0.85 to 0.95)</summary>
+<summary>Q5. A borrowed PCA</summary>
+
+**Answer.** d, 0.85 to 0.95.
 
 A PCA fitted on 15 dog photos, applied to 10 cat photos, separates the cat from its surroundings with a balanced accuracy of 0.919,.
 Whatever the first three components encode, it isn't specific to dogs: the object-and-background split they make holds on cats as well as on the photos they were fitted on.

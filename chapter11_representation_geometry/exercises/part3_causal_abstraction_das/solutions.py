@@ -1054,9 +1054,11 @@ if MAIN:
         ("Whole-position\ndonor", ["Whole donor"], "#487d9b"),
     ]
     fig, ax = plt.subplots(figsize=(11, 4.8), constrained_layout=True)
-    ceiling = final_metrics["Explicit counterfactual"]["cross_changed"]["iia"]
-    ax.axhline(ceiling, color="#182c3a", linestyle="--", linewidth=1.2)
-    ax.text(len(groups) - 0.5, ceiling + 0.015, "explicit counterfactual prompt (ceiling)", ha="right", fontsize=9)
+    hits, total = final_count("Explicit counterfactual")
+    ax.axhline(hits / total, color="#182c3a", linestyle="--", linewidth=1.2,
+               label=f"GPT-2 on the rewritten prompt ({hits}/{total})")
+    ax.grid(False, axis="x")
+    ax.legend(loc="upper left", fontsize=9, frameon=True, framealpha=1)
     for x, (label, names, color) in enumerate(groups):
         values = np.array([final_metrics[name]["cross_changed"]["iia"] for name in names])
         if len(values) > 3:
@@ -1065,7 +1067,7 @@ if MAIN:
         ax.scatter(x + jitter, values, color=color, s=36 if len(values) <= 3 else 12, zorder=3)
         counts = [round(v * 96) for v in values]
         text = f"{min(counts)}-{max(counts)}" if len(values) > 3 else ", ".join(map(str, counts))
-        ax.text(x, values.max() + 0.04, text, ha="center", fontsize=9)
+        ax.text(x, values.max() + 0.07, text, ha="center", fontsize=9, backgroundcolor="white")
     ax.set_xticks(range(len(groups)), [g[0] for g in groups], fontsize=9)
     ax.set(
         ylim=(-0.03, 1.05),
@@ -1175,7 +1177,7 @@ my_answers = {
     "Q2": "",
     "Q3": "",
     "Q4": "",
-    "Q5": "",  # e.g. "E < D = W"
+    "Q5": "",  # lowest to highest, using < or =
 }
 my_reasons = {  # one sentence each: which result from this lesson are you relying on?
     "Q1": "",
@@ -1195,8 +1197,8 @@ quiz = Quiz(
         "Q1a": Word("both", points=1, choices=("used", "copy", "both", "neither")),
         "Q1b": Interval("e", points=2),
         "Q2": Interval("d", points=3),
-        "Q3": Interval("a", points=3),
-        "Q4": Interval("e", points=4),
+        "Q3": Interval("b", points=3),
+        "Q4": Interval("c", points=4),
         "Q5": Ranking("E < D = W"),
     }
 )
@@ -1212,9 +1214,9 @@ if MAIN:
     
     EDGES = {
         "Q1b": [0.05, 0.35, 0.65, 0.95],
-        "Q2": [0.2, 0.4, 0.55, 0.7],
-        "Q3": [0.2, 0.35, 0.5, 0.65],
-        "Q4": [0.15, 0.3, 0.45, 0.6],
+        "Q2": [0.20, 0.40, 0.60, 0.70],
+        "Q3": [0.05, 0.20, 0.35, 0.60],
+        "Q4": [0.35, 0.65, 0.80, 0.95],
     }
     q, extra_seeds = {}, {}
     
@@ -1263,8 +1265,9 @@ if MAIN:
     for name, value in q.items():
         print(f"{name}: {value:.4f} -> {letter(value, EDGES[name])}")
         assert letter(value, EDGES[name]) == quiz.questions[name].key, name
-    print("Q5:", {k: round(float(v), 3) for k, v in q5.items()}, "->", Ranking.from_values(q5, eps=0.03).key_text)
-    assert Ranking.from_values(q5, eps=0.03).key_text == quiz.questions["Q5"].key_text, "Q5"
+    q5_order = Ranking.from_values(q5, eps=0.03)
+    print("Q5:", {k: round(float(v), 3) for k, v in q5.items()}, "->", q5_order.key_text)
+    assert q5_order.grade(quiz.questions["Q5"].key_text)[0] == q5_order.out_of, "Q5"
     
     das_mean = np.mean([final_metrics[f"DAS/seed{s}"]["cross_changed"]["iia"] for s in utils.FINAL_SEEDS])
     REFERENCE = {  # what the lesson ran, for comparison (grey diamonds)
@@ -1278,21 +1281,21 @@ if MAIN:
         edges = EDGES[name]
         bounds = [0, *edges, 1]
         for edge in edges:
-            ax.axvline(edge, color="#adb5bd", lw=0.8)
+            ax.axvline(edge, ymin=0.32, color="#adb5bd", lw=0.8)
         for i in range(5):
             ax.text((bounds[i] + bounds[i + 1]) / 2, 0.9, "abcde"[i], ha="center", color="#6c757d", fontsize=10)
         for label, ref in REFERENCE.get(name, []):
             ax.plot([ref], [0.35], "D", color="#6c757d", ms=7)
-            ax.annotate(label, (ref, 0.35), xytext=(0, -14), textcoords="offset points", ha="center", fontsize=8,
+            ax.annotate(label, (ref, 0.35), xytext=(0, -14), textcoords="offset points", ha="left" if ref == 0 else "center", fontsize=8,
                         color="#6c757d")
-        ax.plot([value], [0.6], "o", color="#c1121f", ms=10)
-        ax.set(title=f"{name}: {value:.2f} ({letter(value, edges)})", xlim=(0, 1), ylim=(0, 1), yticks=[])
+        ax.plot([value], [0.6], "o", color="#c1121f", ms=9, markeredgecolor="white")
+        ax.set(title=f"{name}: {value:.2f} ({letter(value, edges)})", xlim=(-0.05, 1.05), ylim=(0, 1), yticks=[], xlabel="IIA")
     ax = axes[4]
     for x, (label, value) in enumerate(sorted(q5.items(), key=lambda item: item[1])):
         ax.bar(x, value, color="#bf4c28" if label == "D" else "#487d9b")
         ax.text(x, value + 0.02, f"{value:.2f}", ha="center", fontsize=9)
     ax.set_xticks(range(3), [label for label, _ in sorted(q5.items(), key=lambda item: item[1])])
-    ax.set(ylim=(0, 1), title=f"Q5 ({len(q5)} runs, {final_metrics['DAS/seed0']['native_wrong_cross_changed']['n']} pairs)")
+    ax.set(ylim=(0, 1), ylabel="IIA", title=f"Q5 ({len(q5)} methods, {final_metrics['DAS/seed0']['native_wrong_cross_changed']['n']} pairs)")
     print("The written key matches these runs.")
     plt.show()
 

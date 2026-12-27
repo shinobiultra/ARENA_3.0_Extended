@@ -58,7 +58,7 @@ def sections() -> dict[str, str]:
         study, toy = BONUS.split(part)
         _, heading, closing = toy.partition("### Looking back")
         weeks[part[:3]] = f"## {study.strip()}\n\n{heading}{closing}".strip() + "\n"
-    return {"intro": parts[0], **weeks}
+    return {"intro": parts[0].replace("this guide", "[this guide](README.md)"), **weeks}
 
 
 def week_module(week: str):

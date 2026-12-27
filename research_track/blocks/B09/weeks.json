@@ -16,9 +16,9 @@
       "check": "Say how many cards you'd get right without following any arrow. Keep the pass that wasn't in the training apart from those that were, and say what this puzzle can't tell you about large looped models.",
       "statistics": {
         "family": "Agreement",
-        "case": "Two observers mark the first internal pass that appears to commit to an answer.",
-        "check": "Distinguish timing disagreement from disagreement over whether commitment occurred. Treat never observed separately from a missing annotation.",
-        "connection": "In W33 the reward changed the training objective. Nothing in W41 does that. Which of W41's comparisons changes the training, and which one only adds passes at test time?"
+        "case": "Two observers independently mark the first pass when a toy loop’s residual stream seems committed to the final answer. Their ratings on seven prompts are (1,1), (2,3), (1,4), (3,3), (N,N), (4,N), (N,?). N means no sign by pass 4 and ? means a missing rating. How often do they agree on whether they saw commitment by pass 4? When both saw it, what was the mean absolute difference in pass numbers?",
+        "check": "Six prompts have two ratings. Both observers marked a pass on four prompts and both marked N on one, giving 5/6 agreement on occurrence. The four pairs of pass numbers differ by 0, 1, 3 and 0 passes, averaging 4/4 = 1 pass. The pair (4,N) counts as a disagreement on occurrence. Coding N as pass 5 would invent an observation. Even perfect agreement wouldn’t establish when the model actually settled on its answer.",
+        "connection": "Suppose a card names the right end on pass 2 and changes its answer on pass 3. What did that first correct answer tell you about commitment?"
       },
       "ideas": [
         {
@@ -45,9 +45,9 @@
       "check": "Say what the reader scores in a place where the answer can't be. Then say what follows if a reader finds something, and what follows if it doesn't.",
       "statistics": {
         "family": "F1",
-        "case": "A monitoring trace gives 200 chances to flag one error.",
-        "check": "Event-level F1 needs one rule and deadline per event. Per-token F1 can overweight long traces and late alerts.",
-        "connection": "In W34, a policy that always chose A had zero flips. In experiment 5, a loop that always gives the same answer would also show zero flips. So report how often it gives each answer, and the first pass with a valid warning."
+        "case": "Two monitors read hidden states at 200 token positions on each of three toy traces. Only A and B end in errors. X flags positions 1 through 100 on A and only 101 on B. Y flags position 50 on all three. There are no other flags. Which monitor wins on positive-class F1 across all 600 tokens if each inherits its trace’s error label? For trace F1, count a trace as flagged if any flag occurs by position 100 inclusive. Ignore later flags. Does the winner change?",
+        "check": "F1 equals twice the hits divided by the sum of actual and predicted positives. Of 400 positive tokens, X catches 101 and Y catches 2. Token F1 is 202/(400 + 101) ≈ 40.3% for X and 4/(400 + 3) ≈ 1% for Y. X’s 100 flags on A earn one hit. Its flag on B comes too late. Y flags all three traces in time. Trace F1 is 2/(2 + 1) = 2/3 for X and 4/(2 + 3) = 4/5 for Y.",
+        "connection": "In the six-item loop, item 3 triggers twice on its own trace. How many false alarms does it contribute when you score one warning per item by pass 2?"
       },
       "ideas": [
         {
@@ -73,9 +73,9 @@
       "check": "Report how many answers change and how far the probabilities move. Name a swap that should make no difference, and say why it isn't enough that a reader finds the runner-up.",
       "statistics": {
         "family": "Independent units",
-        "case": "Two runner-up identities are tested under ten follow-up cues.",
-        "check": "Preserve all continuations from an underlying world together. Generalizing to new likelihood families needs a separate family split.",
-        "connection": "For unreported alternatives, match the chosen answer and its odds. Predict how two different runner-up states should respond to a new piece of evidence before fitting a probe."
+        "case": "Each of four independent toy worlds gives two histories with the same probability for winner A and different runners-up, B and C. A probe predicts the model’s next answer from its hidden state and a follow-up cue. All histories get the same ten cues, five per sensor family. You fit on the first four per family and score 15/16 on the rest. How many predictions test transfer to unseen worlds or sensor families? How would you split a fresh panel to test both at once?",
+        "check": "All 4 × 2 × 2 = 16 test predictions use worlds and families seen during fitting. That leaves zero predictions testing either kind of transfer. The 15/16 measures performance on two new cues. For example, fit on three fresh worlds using family 1 alone (3 × 2 × 5 = 30 rows). Test both histories of the fourth world using family 2 alone (2 × 5 = 10 rows). Leave the other combinations aside. Those ten predictions sample just one new world and one new family, so a failure couldn’t tell you which change mattered.",
+        "connection": "Keep each witness page, its twin and its reorderings in the same split. What could a reader recognise in a supposedly new story if you split them up?"
       },
       "ideas": [
         {
@@ -120,8 +120,9 @@
       "check": "Say how often the alarm rings in a run without a mistake, and what rings at random places would catch. Give intervals over questions, not over runs.",
       "statistics": {
         "family": "Evidence",
-        "case": "A hidden detector predicts which model will use a misleading cue.",
-        "check": "Test incremental predictive value over prompt, time and logits. A good warning need not identify the internal cause."
+        "case": "In each of four held-out pairs of toy models, a misleading badge turns just one model’s correct answer into an error. On the badged runs, prompt, pass number and early logits match within each pair. A frozen detector reads one hidden coordinate. Its scores (affected model, other) are (0.8,0.4), (0.3,0.3), (0.6,0.2), (0.4,0.5). Award one point for ranking the affected model higher and half for a tie. How much does it gain per pair over a deterministic scoring rule using only the matched inputs? Must the model use that coordinate?",
+        "check": "Two wins, one tie and one loss give (2 + 0.5)/4 = 0.625. The matched inputs force four ties, worth 0.5 per pair. The detector gains 0.125 on this panel. Suppose the detector reports a copy of a signal while the answer circuit reads only the original. Setting the copy to zero would tie every pair without changing a single answer. These rankings alone can’t identify the causal route.",
+        "connection": "Take a right and a wrong run of the same sum with identical prefixes. Can hesitation alone rank the wrong run higher just before the first mistake?"
       }
     },
     "W45": {
@@ -140,9 +141,9 @@
       "check": "Compare with a coin and with a rival that knows nothing about the model. Count how many mistakes of each kind your monitors learned from.",
       "statistics": {
         "family": "Many tries",
-        "case": "Choose the best checkpoint, threshold, language pool and reader after transfer.",
-        "check": "Report exploration honestly. Use a fresh domain or outer evaluation with all steps of selection inside the training portion.",
-        "connection": "W45 changes the wording and stays in English. Before you try Czech or Japanese, plan to report tokenizer differences, realized thresholds, refusals, answerability and how common the mistakes are. Only then blame the language."
+        "case": "A toy transfer study tries every combination of two checkpoints, two hidden-state readers, two pools of training languages and two cutoffs on one target task. Suppose none really improves on a fixed logit baseline. Each combination alone has a 5% chance of beating it by at least five percentage points of recall while meeting a false-alarm cap. Without assuming independence, how low or high could the chance of at least one such win be? Where would you check whether the winner transfers to unseen task families?",
+        "check": "There are 2 × 2 × 2 × 2 = 16 tries. Imagine 20 equally likely panels. If all 16 win only on the same panel, the chance is 1/20 = 5%. If each wins on a different panel, it’s 16/20 = 80%. The chance can’t fall below a single try’s chance or exceed their sum. Treat this target task as development data. Freeze the winner’s settings, including its cutoff. Keep the baseline and false-alarm cap fixed. Compare the winner with the baseline on held-out task families.",
+        "connection": "The study tried 28 monitors on the same stories. If you choose one using those results, what would you freeze before testing it on a new family of questions?"
       },
       "ideas": [
         {
@@ -270,7 +271,7 @@
       "year": "2026",
       "topic": "Auditing monitors",
       "mode": "Read",
-      "task": "Preselect a layer search, a calibration split and an affordable false-alarm rate. Count the necessary negative examples."
+      "task": "Plan the layer search and calibration split, then freeze the detector and threshold. With no false alarms, how many independent test negatives would put the exact one-sided 95% upper bound on the false-alarm rate below 1%?"
     },
     "G39": {
       "title": "Covariance-based Sequence Pooling",

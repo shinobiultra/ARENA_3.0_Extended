@@ -34,7 +34,7 @@ def noise_pair(n: int, d: int, generator: t.Generator) -> tuple[Tensor, Tensor]:
 
 
 def cluster_world(n: int, clusters: int, dim: int, generator: t.Generator, centre_scale: float = 3.0) -> tuple[Tensor, Tensor]:
-    """`n` points in `clusters` Gaussian blobs of unit spread, with centres `centre_scale` apart; returns points and labels."""
+    """Gaussian blobs with unit spread and centre coordinates drawn with standard deviation `centre_scale`."""
     centres = centre_scale * t.randn(clusters, dim, generator=generator)
     labels = t.randint(0, clusters, (n,), generator=generator)
     return centres[labels] + t.randn(n, dim, generator=generator), labels
@@ -83,8 +83,8 @@ def layer_stacks(n: int, width: int, layers: int, signal: float, generator: t.Ge
 def local_global_worlds(seed: int = 0) -> tuple[Tensor, Tensor, Tensor, Tensor]:
     """Part 3's two altered copies of one world of 8 clusters x 128 points in 32 dimensions.
 
-    `X` is the original. `Ya` keeps every point's neighbours but moves and rescales the clusters (same local
-    structure, new global layout). `Yb` keeps the cluster layout but redraws every point's position inside its
+    `X` is the original. `Ya` rescales each cluster's offsets and gives it a new centre. This preserves within-cluster
+    distance rankings but can change angles. `Yb` keeps the cluster centres but redraws every point's position inside its
     cluster (same global layout, new neighbours). Returns `X`, `Ya`, `Yb` and the cluster labels.
     """
     generator = make_generator(seed)
@@ -120,7 +120,8 @@ def plot_gram_matrices(X: Tensor, Y: Tensor, Y_shuffled: Tensor, labels: Tensor)
     fig, axes = plt.subplots(1, 3, figsize=(12, 4))
     for ax, (title, M) in zip(axes, [("X", X), ("X rotated: Y = X R", Y), ("Y with its rows shuffled", Y_shuffled)]):
         ax.imshow((M @ M.T)[order][:, order].numpy(), cmap="viridis")
-        ax.set(title=f"Gram matrix of {title}", xlabel="example (sorted by cluster)", ylabel="example (sorted by cluster)")
+        ax.set(title=f"Gram matrix of {title}", xlabel="example (X cluster order)", ylabel="example (X cluster order)")
+        ax.grid(False)
     fig.suptitle("A representation is the table of similarities between its examples")
     fig.tight_layout()
     plt.show()
@@ -130,9 +131,9 @@ def plot_layer_search(layers: list[int], raw: list[float], right_band: list[floa
     """Part 2's picture: the raw maximum over layer pairs against the 95th percentile of each null, by number of layers."""
     fig, ax = plt.subplots(figsize=(6.5, 4))
     ax.plot(layers, raw, "o-", color="C3", label="raw maximum over layer pairs")
-    ax.plot(layers, right_band, "s--", color="C0", label="95% of the null of the maximum (one shared permutation)")
-    ax.plot(layers, single_band, "^:", color="C2", label="95% of a single-pair null (wrong)")
-    ax.set(title=title, xlabel="layers per model", ylabel="mutual k-NN (k = 10)")
+    ax.plot(layers, right_band, "s--", color="C0", label="95th percentile, whole-search null")
+    ax.plot(layers, single_band, "^:", color="C2", label="95th percentile, single-pair null")
+    ax.set(title=title, xlabel="layers per model", ylabel="mutual k-NN (k = 10)", xticks=layers)
     ax.legend(fontsize=8)
     fig.tight_layout()
     plt.show()
@@ -149,43 +150,58 @@ def plot_signature(sweep: dict[str, list[float]], X: Tensor, Ya: Tensor, Yb: Ten
     grid = fig.add_gridspec(1, 4, width_ratios=[1.5, 1, 1, 1])
     ax = fig.add_subplot(grid[0])
     widths = list(WIDTHS)
-    ax.semilogx(widths, sweep["biased"], "o-", color="C3", label="biased CKA, independent noise")
-    ax.semilogx(widths, [d / (d + N_ITEMS) for d in widths], ":", color="C3", label="d / (d + n)")
-    ax.semilogx(widths, sweep["biased_shuffled"], "x--", color="C1", label="biased CKA, true pair with shuffled rows (control)")
-    ax.semilogx(widths, sweep["debiased"], "s-", color="C0", label="debiased CKA, independent noise")
-    ax.semilogx(widths, sweep["debiased_true"], "D-", color="C4", label="debiased CKA, a rotated copy (should be 1)")
-    ax.semilogx(widths, sweep["mnn"], "^-", color="C2", label="mutual k-NN, independent noise")
-    ax.axhline(sweep["chance"][0], color="gray", linestyle="--", label="chance level of mutual k-NN, k / (n - 1)")
-    ax.set(title="Unrelated noise, n = 1,024 examples", xlabel="width d (columns)", ylabel="similarity score")
-    ax.legend(fontsize=7, loc="center left")
-    names = {"X": "X's tree", "Ya": "(a) same neighbours, new layout: Y's tree", "Yb": "(b) same layout, new neighbours: Y's tree"}
+    ax.semilogx(widths, sweep["biased"], "o-", color="C3", label="plain CKA, noise", markersize=8, fillstyle="none")
+    ax.semilogx(widths, [d / (d + N_ITEMS) for d in widths], ":", color="black", label="d / (d + n)")
+    ax.semilogx(widths, sweep["biased_shuffled"], "x", color="C1", label="plain CKA, shuffled copy")
+    ax.semilogx(widths, sweep["debiased"], "s-", color="C0", label="debiased CKA, noise")
+    ax.semilogx(widths, sweep["debiased_true"], "D-", color="C4", label="debiased CKA, rotated copy")
+    ax.semilogx(widths, sweep["mnn"], "^-", color="C2", label="mutual k-NN, noise")
+    ax.axhline(sweep["chance"][0], color="gray", linestyle="--", label="k / (n − 1)")
+    ax.set(title="Width sweep, n = 1,024", xlabel="width d (columns)", ylabel="similarity score")
+    ax.legend(fontsize=7, loc="center left", frameon=True, framealpha=0.95)
+    names = {"X": "X (reference)", "Ya": "(a) Moved clusters", "Yb": "(b) Redrawn points"}
     for i, key in enumerate(["X", "Ya", "Yb"], start=1):
         ax = fig.add_subplot(grid[i])
         ax.scatter(layout[:, 0], layout[:, 1], s=3, color="gray", alpha=0.5)
         for a, b in sorted(edge_sets[key]):
             shared = key == "X" or (a, b) in edge_sets["X"]
             ax.plot(layout[[a, b], 0], layout[[a, b], 1], color="C0" if shared else "C3", linewidth=0.5 if shared else 0.8)
-        ax.set(title=names[key], xticks=[], yticks=[])
-    fig.suptitle("Blue edges are in both trees, red edges only in Y's. A layout from X's own coordinates is drawn each time.", fontsize=10)
+        ax.set(title=names[key], xticks=[], yticks=[], xlabel="X, first principal component", ylabel="X, second principal component")
+    fig.suptitle("In each tree, blue edges belong to X’s tree and red edges are new. All three use X’s layout.", fontsize=10)
     fig.tight_layout()
     plt.show()
 
 
-def plot_quiz_runs(q1: dict, q2: dict, q3: dict, q4: dict) -> None:
-    """The quiz figure: one panel per question, every run that produced a key (each value is a list over seeds)."""
-    fig, axes = plt.subplots(1, 4, figsize=(15, 3.8))
-    for ax, (title, runs, ylabel) in zip(
-        axes,
-        [
-            ("Q1: biased CKA on noise, n = d = 4,096", q1, "CKA"),
-            ("Q2: rotated copy, half the rows shuffled", q2, "mutual k-NN"),
-            ("Q3: 36 layers, no signal, single-pair null", q3, "false-positive rate at 0.05"),
-            ("Q4: debiased CKA on noise, n = 256", q4, "CKA"),
-        ],
-    ):
-        for i, (name, values) in enumerate(runs.items()):
-            ax.scatter([i] * len(values), values, color=f"C{i}", label=name, alpha=0.8)
-        ax.set(title=title, ylabel=ylabel, xticks=range(len(runs)), xticklabels=list(runs), xlim=(-0.5, len(runs) - 0.5))
-        ax.tick_params(axis="x", labelsize=7)
+def plot_quiz_runs(q1: float, q2: list[float], q3: list[float], q4: list[float], intact: float, shuffled: float) -> None:
+    """Show every dataset and seed, keeping p-values separate from the fraction of rejections."""
+    fig, axes = plt.subplots(1, 4, figsize=(15, 4))
+    ax = axes[0]
+    ax.bar(["d / (d + n)", "measured"], [0.5, q1], color=["0.65", "C0"], width=0.65)
+    ax.set(title="Q1. Square noise matrices", ylabel="plain CKA", ylim=(0, 1))
+
+    ax = axes[1]
+    ax.scatter(range(len(q2)), q2, color="C0", s=40, zorder=4, label="half shuffled")
+    ax.axhline(0.5, ls=":", color="C3", label="query intact")
+    ax.axhline(0.25, ls="--", color="C2", label="both intact (approx.)")
+    ax.axhline(intact, color="0.5", lw=1.2, label="unshuffled")
+    ax.axhline(shuffled, color="C4", lw=1.2, label="full shuffle")
+    ax.set(title="Q2. Partial shuffle", ylabel="mutual k-NN", xlabel="shuffle seed", xticks=range(len(q2)), ylim=(-0.05, 1.05))
+    ax.legend(fontsize=8, loc="upper center", bbox_to_anchor=(0.5, 0.91), ncol=2)
+
+    ax = axes[2]
+    ax.scatter(np.arange(len(q3)) + 500, q3, color="C0", label="single-pair p")
+    ax.axhline(0.05, color="C3", ls="--", label="threshold")
+    ax.set(title=f"Q3. {sum(p <= 0.05 for p in q3)} of {len(q3)} rejected", ylabel="p-value", xlabel="dataset seed",
+           xticks=[500, 505, 510, 515, 519], ylim=(0, 0.07))
+    ax.legend(fontsize=8, loc="upper left", ncol=2)
+
+    ax = axes[3]
+    mean, sd = np.mean(q4), np.std(q4)
+    ax.scatter(range(len(q4)), q4, color="C0", zorder=3, label="individual seed")
+    ax.axhline(mean, ls="--", color="C3", label="mean")
+    ax.axhspan(mean - sd, mean + sd, color="C0", alpha=0.15, label="mean ± one SD")
+    ax.set(title="Q4. Spread across seeds", ylabel="debiased CKA", xlabel="noise seed", xticks=range(len(q4)))
+    ax.margins(y=0.27)
+    ax.legend(fontsize=8, loc="upper left", ncol=2)
     fig.tight_layout()
     plt.show()

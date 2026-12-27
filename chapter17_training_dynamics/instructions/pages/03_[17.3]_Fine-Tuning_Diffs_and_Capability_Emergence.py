@@ -12,10 +12,11 @@ import streamlit_antd_components as sac
 #     ...
 # ]
 metadata = [
-    {'title': 'What changed?', 'icon': '1-circle-fill', 'subtitle': '(25%)'},
-    {'title': 'Shared and changed features', 'icon': '2-circle-fill', 'subtitle': '(25%)'},
-    {'title': 'When does the answer flip?', 'icon': '3-circle-fill', 'subtitle': '(25%)'},
-    {'title': 'Which component caused the change?', 'icon': '4-circle-fill', 'subtitle': '(25%)'},
+    {'title': 'What changed?', 'icon': '1-circle-fill', 'subtitle': '(20%)'},
+    {'title': 'Shared and changed features', 'icon': '2-circle-fill', 'subtitle': '(20%)'},
+    {'title': 'When does the answer flip?', 'icon': '3-circle-fill', 'subtitle': '(20%)'},
+    {'title': 'Which component caused the change?', 'icon': '4-circle-fill', 'subtitle': '(20%)'},
+    {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': '(20%)'},
     {'title': 'Bonus', 'icon': 'star', 'subtitle': ''},
 ]
 chapter_name = 'chapter17_training_dynamics'

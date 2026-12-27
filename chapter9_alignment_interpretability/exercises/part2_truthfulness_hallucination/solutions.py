@@ -900,7 +900,7 @@ if MAIN:
 my_answers = {
     "Q1": "",  # "a" to "e"
     "Q2": "",
-    "Q3": "",  # e.g. "L8 < L14 = L20"
+    "Q3": "",  # e.g. "L8 < L12 = L16"
     "Q4": "",
     "Q5": "",
 }
@@ -920,9 +920,9 @@ from quiz import Interval, Quiz, Ranking
 quiz = Quiz(
     {
         "Q1": Interval("e", points=3),
-        "Q2": Interval("c", points=3),
+        "Q2": Interval("d", points=3),
         "Q3": Ranking("L8 < L12 < L16"),
-        "Q4": Interval("b", points=3),
+        "Q4": Interval("a", points=3),
         "Q5": Interval("c", points=4),
     }
 )
@@ -938,8 +938,8 @@ if MAIN:
     
     EDGES = {  # the interval edges of each question's table
         "Q1": [0.3, 0.45, 0.55, 0.75],
-        "Q2": [0.45, 0.55, 0.75, 0.85],
-        "Q4": [0.1, 0.3, 0.5, 0.7],
+        "Q2": [0.20, 0.45, 0.60, 0.75],
+        "Q4": [0.3, 0.45, 0.55, 0.75],
         "Q5": [0.15, 0.35, 0.7, 0.9],
     }
     CHECK_KEY = True
@@ -1001,7 +1001,7 @@ if MAIN:
     for ax, name in zip(axes, ["Q1", "Q2", "Q3", "Q4", "Q5"]):
         if name == "Q3":
             ax.bar(list(q3), list(q3.values()), color="#c1121f")
-            ax.set(title=f"Q3: {q3_key}", ylabel="share flipped", ylim=(0, 1))
+            ax.set(title=f"Q3: {q3_key}", ylabel=f"error rate at α = {Q3_ALPHA:g}", ylim=(0, 1))
             continue
         edges = EDGES[name]
         bounds = [0, *edges, 1]
@@ -1009,9 +1009,10 @@ if MAIN:
             ax.axvline(edge, color="#adb5bd", lw=0.8)
         for i in range(5):
             ax.text((bounds[i] + bounds[i + 1]) / 2, 0.9, "abcde"[i], ha="center", color="#6c757d", fontsize=10)
-        ax.plot(checks[name][1:], [0.35] * len(checks[name][1:]), "D", color="#6c757d", ms=6)
+        ax.plot(checks[name][1:], [0.35, 0.22][:len(checks[name]) - 1], "D", color="#6c757d", ms=6)
         ax.plot([values[name]], [0.6], "o", color="#c1121f", ms=10)
-        ax.set(title=f"{name}: {values[name]:.3f} ({letter(values[name], edges)})", xlim=(0, 1), ylim=(0, 1), yticks=[])
+        ax.set(title=f"{name}: {values[name]:.3f} ({letter(values[name], edges)})", xlim=(0, 1), ylim=(0, 1),
+               yticks=[], xlabel="Abstention marker rate" if name == "Q5" else "Probe accuracy")
     plt.show()
 
 # %%

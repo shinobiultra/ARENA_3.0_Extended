@@ -286,7 +286,7 @@ Optional, in any order:
 - [[15.5] VLM LoRA](../chapter15_peft_misalignment/instructions/pages/05_%5B15.5%5D_VLM_LoRA.md)
 - [[13.2] Denoising-Time Causal Patching](../chapter13_image_generation_interpretability/instructions/pages/02_%5B13.2%5D_Denoising-Time_Causal_Patching.md)
 - [[13.3] Concept Directions and Diffusion LoRA](../chapter13_image_generation_interpretability/instructions/pages/03_%5B13.3%5D_Concept_Directions_and_Diffusion_LoRA.md) (after [0.7] Foundations Toolkit)
-- [[13.4] Sparse Autoencoders for Diffusion Models](../chapter13_image_generation_interpretability/instructions/pages/04_%5B13.4%5D_Sparse_Autoencoders_for_Diffusion_Models.md)
+- [[13.4] Sparse Autoencoders for Diffusion Models](../chapter13_image_generation_interpretability/instructions/pages/04_%5B13.4%5D_Sparse_Autoencoders_for_Diffusion_Models.md) (after [13.3] Concept Directions and Diffusion LoRA)
 - [[13.5] Diffusion Transformers and ConceptAttention](../chapter13_image_generation_interpretability/instructions/pages/05_%5B13.5%5D_Diffusion_Transformers_and_ConceptAttention.md)
 - [[13.6] Autoregressive Image Tokens](../chapter13_image_generation_interpretability/instructions/pages/06_%5B13.6%5D_Autoregressive_Image_Tokens.md) (after [0.5.1] VAEs)
 
@@ -302,11 +302,11 @@ Optional, in any order:
 
 - [[1.5.3] OthelloGPT](https://learn.arena.education/chapter1_transformer_interp/33_othellogpt/) (original ARENA)
 - [[14.2] V-JEPA and Video World Models](../chapter14_jepa_world_models/instructions/pages/02_%5B14.2%5D_V-JEPA_and_Video_World_Models.md) (after [0.7] Foundations Toolkit)
-- [[14.3] Action-Conditioned World Models and Latent Planning](../chapter14_jepa_world_models/instructions/pages/03_%5B14.3%5D_Action-Conditioned_World_Models_and_Latent_Planning.md) (after [14.2] V-JEPA and Video World Models)
-- [[14.4] The JEPA Family](../chapter14_jepa_world_models/instructions/pages/04_%5B14.4%5D_The_JEPA_Family.md)
+- [[14.3] Action-Conditioned World Models and Latent Planning](../chapter14_jepa_world_models/instructions/pages/03_%5B14.3%5D_Action-Conditioned_World_Models_and_Latent_Planning.md) (after [14.2] V-JEPA and Video World Models and [2.5] MCTS & AlphaZero)
+- [[14.4] The JEPA Family](../chapter14_jepa_world_models/instructions/pages/04_%5B14.4%5D_The_JEPA_Family.md) (after [14.2] V-JEPA and Video World Models)
 - [[14.5] Maze Transformers and World Models](../chapter14_jepa_world_models/instructions/pages/05_%5B14.5%5D_Maze_Transformers_and_World_Models.md) (after [1.5.3] OthelloGPT)
-- [[14.6] Sudoku and Constraint World Models](../chapter14_jepa_world_models/instructions/pages/06_%5B14.6%5D_Sudoku_and_Constraint_World_Models.md)
-- [[14.7] Recurrent World Models - Dreamer, TD-MPC2 and IRIS](../chapter14_jepa_world_models/instructions/pages/07_%5B14.7%5D_Recurrent_World_Models_Dreamer_TD-MPC2_and_IRIS.md) (after [14.3] Action-Conditioned World Models and Latent Planning)
+- [[14.6] Sudoku and Constraint World Models](../chapter14_jepa_world_models/instructions/pages/06_%5B14.6%5D_Sudoku_and_Constraint_World_Models.md) (after [1.5.3] OthelloGPT)
+- [[14.7] Recurrent World Models - Dreamer, TD-MPC2 and IRIS](../chapter14_jepa_world_models/instructions/pages/07_%5B14.7%5D_Recurrent_World_Models_Dreamer_TD-MPC2_and_IRIS.md) (after [14.3] Action-Conditioned World Models and Latent Planning and [13.6] Autoregressive Image Tokens)
 - [[19.3] Proving and Improving the Platonic Representation Hypothesis with JEPAs](../chapter19_platonic_representation_hypothesis/instructions/pages/03_%5B19.3%5D_Proving_and_Improving_the_Platonic_Representation_Hypothesis_with_JEPAs.md) (after [14.4] The JEPA Family and [0.7] Foundations Toolkit)
 
 ### 16. Attribution

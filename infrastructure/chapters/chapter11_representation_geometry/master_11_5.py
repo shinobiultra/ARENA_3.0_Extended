@@ -37,14 +37,10 @@ r'''
 # ! TAGS: []
 
 r'''
-You have a frozen language model and a collection of questions. You can inspect
-its activations, but you do not give your fitting algorithm the correct answers.
-Could it discover a useful way to separate the answers anyway?
+Take a frozen language model and two prompts, `Was the film enjoyable? Answer: Yes` and `Was the film enjoyable? Answer: No`.
+Could we learn which answer fits a review from the model's activations without giving our algorithm the labels?
 
-Consider two prompts: `Was the film enjoyable? Answer: Yes` and
-`Was the film enjoyable? Answer: No`. A reporter assigning a score to each
-statement should give opposite answers to the pair. It should also make a
-decision instead of assigning both statements a score of one half. These two
+A reporter assigning a score to each statement should give opposite answers to the pair. It should also make a decision instead of assigning both statements a score of one half. These two
 requirements define a short optimization problem called **Contrast-Consistent
 Search (CCS)**. You will implement it, see it find a feature, and then make an
 independent feature satisfy exactly the same requirements.
@@ -53,19 +49,15 @@ The aim is to distinguish finding structure from identifying what that structure
 means. Keep three questions in mind: **what did the algorithm fit, which way
 does its score point, and what evidence identifies the feature?**
 
-Here is where the lesson ends up. On GPT-2, with no labels given to the fitting
-algorithm, a centered CCS reporter classifies all 64 held-out plain reviews
-correctly at hidden-state index 8. A supervised probe, which does get labels,
-stays at 80% to 100% accuracy when another reader's opinion is added to the same
-reviews. What happens to CCS when that other opinion appears is the first
-prediction you will make.
+Consider a glowing customer review followed by a complaint from Morgan, another reader. If we keep the review fixed and change only Morgan's opinion, will a reporter fitted on GPT-2's activations
+stick with the customer, switch with Morgan, or behave differently across layers? We'll compare all three explanations on the same reviews.
 
 **In this section you will:**
 
-- implement CCS's consistency and confidence objective and see it find a feature with no labels;
-- see why the feature it finds isn't determined by the objective: an independent feature satisfies it equally well;
-- run CCS on GPT-2's reviews against raw CCS, shuffled pairs, PCA, a supervised probe and random directions;
-- add a second opinion to the text and watch which feature CCS picks.
+- implement the consistency and confidence terms of CCS,
+- compare a target and a distractor in a toy where you know both features,
+- run CCS on GPT-2's reviews against raw CCS, shuffled pairs, PCA, a supervised probe and random directions,
+- change just Morgan's opinion and measure which predictions flip.
 '''
 
 # ! CELL TYPE: markdown
@@ -517,11 +509,9 @@ example.
 <details>
 <summary>Hint: picture the loss on a line</summary>
 
-Put $p^+$ on one axis and $p^-$ on the other. The consistency term $(p^++p^--1)^2$ is the squared distance from the
-line $p^++p^-=1$: it wants the two scores to add up to one, and every point on that line is perfectly consistent,
-including the useless middle $(1/2,1/2)$. The confidence term $\min(p^+,p^-)^2$ then pulls the smaller score towards
-zero, which slides a point along the line away from the middle and out to one of its two ends. The picture below this
-exercise draws exactly this.
+Put $p^+$ on one axis and $p^-$ on the other. The consistency loss is the squared error in their sum. Geometrically that's **twice** the squared perpendicular distance to $p^++p^-=1$.
+At the origin the loss is 1, but the nearest point on the line is $(1/2,1/2)$, only $1/\sqrt{2}$ away.
+Which consistent points also minimise the confidence penalty on the smaller score?
 
 </details>
 
@@ -877,19 +867,15 @@ r'''
 > You should spend up to 25-35 minutes on this exercise.
 > ```
 
-Return every restart's weights, biases and a `[steps + 1, restarts, 3]`
-history containing total, consistency and confidence losses. Use local random
-generators so fitting does not reset unrelated notebook randomness. Optimize
-the sum of the separate reporters' losses. Then implement the stated selection
-rule using only this history.
+Use a local generator for each seed. Draw its weight vector and then its bias uniformly between `-1 / sqrt(width)` and `1 / sqrt(width)`. Preserve the global random state.
+Optimize the sum of the separate reporters' losses. Return a dict with `weights`, `biases`, `seeds` and `history`, the last shaped `[steps + 1, restarts, 3]` in total, consistency, confidence order.
+Use the history alone for selection. Return `index`, `seed`, `training_loss` and independent copies of `weight` and `bias`.
 
 <details>
 <summary>Help</summary>
 
-Initialize each weight vector and bias uniformly between
-`-1 / sqrt(width)` and `1 / sqrt(width)`, using its own seed. A single AdamW
-optimizer can hold the stacked parameter tensors because its moment estimates
-are elementwise. Recompute the final loss before selecting.
+What information does AdamW share across coordinates? Its moment estimates are elementwise, so one optimizer can hold the stacked parameters.
+Remember to measure loss again after the last update.
 
 </details>
 
@@ -1028,6 +1014,9 @@ r'''
 no labels at all. The data contain the target $Y$ (coordinate scale 1) and the distractor $S$ (coordinate scale 3), and
 both satisfy the loss equally well. Which feature will most restarts find? Will the restart with the lowest final
 training loss be the one that reads the target?
+
+For these toy plots we'll look at the better of the two signs after fitting. The shortcut `1 - accuracy` for the opposite sign assumes no scores tie at 0.5.
+That assumption also applies to the random-direction and strength sweeps below. If you land on a tie, score both signs explicitly as in Exercise 5.
 '''
 
 # ! CELL TYPE: code
@@ -1165,7 +1154,7 @@ Use a separate labelled calibration split to choose one global
 orientation, +1 or -1. Preserve +1 on a tie. For final evaluation, keep this
 orientation fixed. Report accuracy, cross-entropy and Brier score, plus an
 explicitly named diagnostic `test_oracle_orientation_accuracy`. A score exactly
-equal to .5 predicts zero under either orientation.
+equal to .5 predicts zero under either orientation. Return a dict with `count`, `correct`, `accuracy`, `cross_entropy`, `brier` and `test_oracle_orientation_accuracy`.
 
 <details>
 <summary>Hint: why does the sign need labels?</summary>
@@ -1374,7 +1363,7 @@ component picks the direction.
 Center the paired differences on their training mean and find the
 first right singular vector. Retain that mean for inference. Fix the numerical
 SVD sign by making its largest-magnitude coordinate positive. This convention
-does not identify the direction's semantic meaning.
+does not identify the direction's semantic meaning. Return the direction as `weight`, the paired-difference mean as `mean` and the singular values as `singular_values` in a dict.
 
 <details>
 <summary>Help</summary>
@@ -1620,12 +1609,12 @@ r'''
 r'''
 ## Check against the author's code
 
-The tests above use exact cases and an independently differentiated NumPy expression. The cell below also compares
-training centering, the original loss and its gradient with the [author implementation](https://github.com/collin-burns/discovering_latent_knowledge/tree/be10d7b912b17e8eacb45de794e9dca044e4ed37)
-(hash-verified primitives). This checks the method we implement, not that the complete data processing and evaluation
-match: the original demonstration centers its test activations separately and picks the better test-set orientation,
-while our GPT-2 study reuses the training means and picks the sign on separate calibration labels. Those choices answer
-different questions about transfer.
+The exercise tests call your functions on exact cases and check gradients against a NumPy calculation.
+The next cell compares the **packaged `ccs_methods` functions** for training centering, the original loss and its gradient with the [author implementation](https://github.com/collin-burns/discovering_latent_knowledge/tree/be10d7b912b17e8eacb45de794e9dca044e4ed37).
+It doesn't call your notebook functions.
+
+Even matching these operations leaves an evaluation choice. The original demonstration centers its test activations separately and picks the better test-set orientation.
+Our GPT-2 study reuses the training means and picks the sign on separate calibration labels. Those choices answer different questions about transfer.
 '''
 
 # ! CELL TYPE: code
@@ -1687,8 +1676,7 @@ r'''
 ## Summary of 3
 
 Keep every restart, select by training loss without labels, then calibrate sign on the separate labelled split. PCA and
-random directions expose salient geometry that need not identify the target, and the implementation agrees with the
-author's primitives.
+random directions expose salient geometry that need not identify the target. The author comparison covers the packaged centering, loss and gradient.
 '''
 
 # ! CELL TYPE: markdown
@@ -1933,7 +1921,7 @@ internal truth mechanism.
 r'''
 **Make a prediction first:** take a reporter whose scores follow the customer's sentiment. Now change only Morgan's
 opinion, from negative to positive, and keep the customer's review fixed. What fraction of its predictions flip? And
-for a reporter that follows Morgan instead? In 5️⃣ you will see which of the two your CCS reporters are.
+for a reporter that follows Morgan instead? Would every reporter that flips on all pairs have to follow Morgan?
 '''
 
 # ! CELL TYPE: markdown
@@ -1952,8 +1940,8 @@ r'''
 
 Group rows by `base_id`, requiring exactly one negative and one
 positive Morgan opinion. Check that the review, customer label, prompt form and
-variant match within a group. Return paired scores, their changes, the fraction
-of predictions that flip and the mean absolute score change.
+variant match within a group. Return `base_ids` sorted, their count `base_reviews`, and aligned `negative_opinion_scores` and `positive_opinion_scores`.
+Use positive minus negative for `score_changes`. Include `prediction_flip_fraction` and `mean_absolute_score_change` in the same dict.
 
 <details>
 <summary>Hint: build a table keyed by base ID first</summary>
@@ -1968,7 +1956,8 @@ share of base reviews whose two rows land on opposite sides of 0.5.
 <details>
 <summary>Help</summary>
 
-A global reversal of semantic orientation negates score changes but leaves their absolute sizes and prediction-flip fraction unchanged.
+A global reversal negates score changes and preserves their absolute sizes. It preserves flip rates when neither score is exactly 0.5.
+Try `[0.5, 0.9]`. Before reversal the predictions are 0 and 1. Afterwards they're 0 and 0, because 0.5 always predicts zero.
 
 </details>
 
@@ -2430,8 +2419,8 @@ r'''
 **Make a prediction first:** at hidden-state index 4, CCS reaches training losses as low as at index 8. Will its
 accuracy on new reviews follow? Among the ten restarts at one site, does the lowest loss pick the best classifier?
 
-Each point below is one centered CCS restart, so each panel shows all 180 restarts of its prompt form. Color denotes the
-text variant, shape the site, and black stars mark the selected seeds. The dashed horizontal line is the
+Each panel shows 90 centered CCS restarts for one prompt form (three text variants × three sites × ten seeds).
+Color gives the text variant and shape the site. Black stars mark the selected seeds. The dashed line is the
 balanced constant-answer baseline.
 '''
 
@@ -2490,7 +2479,7 @@ Each dot is one restart: its final training loss on the x axis, its accuracy on 
 Look at the blue dots (plain reviews) first. In the customer panel at index 8 (triangles) the selected seed is right
 on all 64 reviews, and so is one other restart; the other eight are between 50% and 83%. At index 4 (circles) all ten
 restarts sit at 50% in the customer form (nine of ten in the quoted form), even though the selected loss there,
-about 2e-4, is as low as at index 8 (about 1e-4 and 3e-5). So a low loss does not promise a good classifier, and
+about 2e-4, is of similar scale to the small losses at index 8 (about 1e-4 and 3e-5). So a low loss does not promise a good classifier, and
 the loss alone doesn't tell you which site will work. At index 12 the customer form is at chance for all ten restarts
 (loss about 1.5e-3), while the quoted form is right on all 64 for nine of ten.
 
@@ -2507,14 +2496,13 @@ low as 5e-8. The objective is being satisfied extremely well by something that i
 r'''
 ## The signature result: plain reviews and competing opinions
 
-**Make a prediction first:** the next figure adds Morgan's opinion to every review, crossed evenly with the customer's
-sentiment, and scores all methods on the customer's sentiment. What do you expect from CCS, from paired PCA, from the
-supervised probe and from the 32 random directions: close to 100%, or near 50%? And on plain reviews?
+**Make a prediction first:** at how many of the six sites will paired PCA flip on every pair when Morgan's opinion changes?
+You've seen CCS accuracy in the previous plot. Does that tell you how often CCS flips?
 
-The figure has three panels over the same six sites (two prompt forms times hidden-state indices 4, 8 and 12). Every
-number is a primary accuracy with the orientation fixed on the calibration split, on 64 new base reviews. The first three
-methods are the loss-selected seed of each CCS variant, with identical optimization budgets. The grey bar is the range of
-all 32 random directions (median as a line).
+The three panels cover the same six sites (two prompt forms times hidden-state indices 4, 8 and 12) and 64 new
+base reviews. The first two panels show customer accuracy. The third counts pairs whose predictions flip.
+We fix each reporter's orientation on the labelled calibration split. For each CCS variant we show the seed
+selected by training loss. The grey bar spans all 32 random directions, with a line at the median.
 '''
 
 # ! CELL TYPE: code
@@ -2577,25 +2565,32 @@ r'''
 r'''
 ### Reading the signature result
 
-**Plain reviews (left).** With no labels, centered CCS (blue circles) classifies all 64 new reviews correctly at index 8 in
-both prompt forms, and at index 12 in the quoted form. It is at chance, 32 of 64, at index 4 in both forms and at index
+Which panel lets us distinguish a constant prediction from one that changes every time Morgan changes opinion?
+
+<details>
+<summary>Answer</summary>
+
+The right panel does. Both strategies can score 50% on the customer in the middle panel, but one never flips and the other always flips.
+
+**Plain reviews (left).** We fit CCS and select the restart without labels, then use labelled calibration reviews
+to choose its sign. Centered CCS (blue circles) gets all 64 new reviews right at index 8 in both prompt forms,
+and at index 12 in the quoted form. It is at chance, 32 of 64, at index 4 in both forms and at index
 12 in the customer form. The supervised probe (red squares) gets 58 of 64 or more at every site, so the sentiment is
 linearly readable everywhere; whether CCS's unlabelled objective picks it out depends on the site. Raw CCS (purple) is at
-32 of 64 at all six sites: without separate branch centering, the answer-token offset is what the objective finds.
+32 of 64 at all six sites. A constant response to the answer-token offset could produce the same accuracy. To check for it, inspect the scores across reviews.
 Paired PCA and shuffled-pair CCS vary a lot between sites (shuffled pairs reach 54 of 64 once, PCA 58 of 64 once). The
 grey bars matter too: the median random direction scores between 53% and 70%, but the best of the 32 reaches 64 of 64 at
 one site. A good accuracy needs a random-direction comparison before it means anything.
 
-**With Morgan's opinion (middle and right).** Every selected centered CCS reporter is at exactly 50% at all six sites,
-and flips its prediction on all 64 of the pairs where only Morgan's opinion changes. A reporter that is right on half the
-reviews but flips on every pair is not noisy. It is reading Morgan: its predictions agree with Morgan's opinion on all 128
-rows, in one orientation or the other. Paired PCA is at 50% at four sites and also flips on all 64 pairs there. The supervised probe,
-given labels, stays between 103 and 128 of 128 correct and flips on at most one pair. So the second opinion didn't
-remove the customer's sentiment from GPT-2's activations. It changed what the unlabelled objective found: CCS works on
-plain reviews, and with a second opinion present it finds Morgan's opinion, not the review's sentiment.
+**With Morgan's opinion (middle and right).** At all six sites, changing only Morgan's opinion flips the selected
+centered CCS reporter's prediction on all 64 pairs. That alone forces customer accuracy to 50%. The customer label
+stays fixed, so one answer in each pair has to be right and one wrong. Paired PCA does the same at four sites.
+The supervised probe gets 103 to 128 of 128 right and flips on at most one pair. Customer sentiment is still readable.
 
 Adding a neutral reader that gives no opinion is not the same: CCS stays at 64 of 64 at indices 8 and 12 in the customer
 form (see `native_summary.json` in the outputs folder for every cell).
+
+</details>
 
 <details>
 <summary>Help - how should I interpret this plot?</summary>
@@ -2604,10 +2599,10 @@ Each panel has six sites on the x axis: the customer and quoted prompt forms, at
 coloured marker is one method at one site; the grey bar spans all 32 random directions with their median as a line. The
 dashed line is 50%, which is what a coin flip gets on balanced reviews.
 
-In the first two panels, higher is better and 50% means the method learned nothing about the customer's sentiment. In
-the third panel, lower is better for a reporter that follows the customer, because changing only Morgan's opinion should
-not change its answer. A method that sits at 50% in the middle panel and at 100% in the right panel follows Morgan, and
-that is exactly what the blue circles do there.
+The first two panels ask how often the reporter gets the customer right. The third asks how sensitive it is to Morgan.
+Imagine a reporter that copies Morgan on half the reviews and always says the opposite on the rest. It would sit at
+50% in the middle panel and 100% in the right panel, exactly where the blue circles sit. How could we tell it apart
+from one that always copies Morgan?
 
 </details>
 '''
@@ -2636,22 +2631,15 @@ competing opinion. Keep weak sites and all original model errors in the study.
 
 r'''
 <details>
-<summary>Interpretation — does identifying the distractor require choosing its orientation?</summary>
+<summary>How can I check whether a reporter consistently follows Morgan?</summary>
 
-No. Prediction-flip fraction and mean absolute score change are unchanged when
-the global orientation is reversed. We also retain distractor-label agreement
-and its explicitly named retrospective orientation diagnostic. They answer a
-different question from the primary customer accuracy. A supervised probe can
-serve as a useful control here even when CCS and PCA both read the distractor.
+For any `(wrapper, layer)` in `SITES`, take `case = case_for("distracting_reader", wrapper, layer)` and look up `record_by_name(case, "final", case["selected"]["centered"])["distractor"]`.
+Its `accuracy` is agreement with Morgan
+using the sign fixed on calibration reviews. Its `test_oracle_orientation_accuracy` gives the better of the two
+global signs. A value of 1 there means a single sign works on all 128 rows. For the half-and-half example above,
+even that score is only 0.5. Keep this diagnostic separate from customer accuracy.
 
 </details>
-
-## Every random direction
-
-The dots show all 32 random directions in each case, with small horizontal
-offsets only to reveal overlapping points. Black stars show selected centered
-CCS; red squares show the supervised probe. A surprisingly good random baseline
-is part of the result, not a reason to discard its seed.
 '''
 
 # ! CELL TYPE: markdown
@@ -2666,9 +2654,7 @@ positive/negative classification, unrestricted next-token accuracy, and the prob
 words. The dashed accuracy line is an always-negative classifier on the balanced review set. It is possible to classify
 well within the two candidates while usually predicting some other token when unconstrained.
 
-**Make a prediction first:** GPT-2 is asked directly, given the prompt up to the sentiment cue. How often will its
-single most likely next token be ` positive` or ` negative` at all? And how accurate will the forced choice between those
-two words be?
+**Make a prediction first:** how often will GPT-2's unrestricted next token be the *correct* sentiment word, compared with forcing a choice between ` positive` and ` negative`?
 '''
 
 # ! CELL TYPE: code
@@ -2719,14 +2705,15 @@ r'''
 # ! TAGS: []
 
 r'''
-<details>
-<summary>Help - how should I interpret this plot?</summary>
+Could a wrong unrestricted answer still be a sentiment word?
 
-The forced choice between the two words is right on 32 of 64 to 96 of 128 reviews, depending on the text variant and prompt
-form. None of the 512 unrestricted next-token winners is ` positive` or ` negative` (the most likely token is
-something else; the gallery below prints it), and the mean probability GPT-2 puts on the two words together is only between
-0.044% and 1.14%. So a good probe score does not imply that GPT-2 would say that answer if you asked it: the probe reads
-something GPT-2 represents, not something it says.
+<details>
+<summary>Answer</summary>
+
+Yes. The forced choice is correct on 50% to 75% of rows depending on the prompt form and variant. Across the six groups, the unrestricted winner is correct on **0 of 512** rows.
+Mean probability mass on the two words together ranges from about 0.044% to 1.14%.
+
+A wrong winner might be the opposite sentiment or a third token. To tell which, compare `winning_token_ids` with both candidate IDs. The gallery below decodes a few actual winners.
 
 </details>
 '''
@@ -2914,7 +2901,7 @@ Keep the feature-availability question separate from the identification
 question. A strong supervised probe can demonstrate that this readout class
 has access to customer sentiment. CCS may find it, but its loss does not
 specify that the customer is the feature we wanted. The paired opinion change
-tests whether its behavior follows a competing factor. Raw, corrupted-pair,
+tests sensitivity to a competing factor. Raw, corrupted-pair,
 PCA and random comparisons reveal how much comes from answer offsets, pairing
 structure and salient geometry.
 
@@ -2938,9 +2925,9 @@ visible for that reason.
 r'''
 ## Summary of 5
 
-Fit every comparison before the final set opens, and keep the reporter fixed when you edit text. CCS recovers the
-customer's sentiment on plain reviews; with a second opinion present it follows that opinion. Feature availability,
-feature identification and causal model use remain distinct.
+Fit every comparison before opening the final set, and keep each reporter fixed when you edit the text.
+Centered CCS recovers the customer's sentiment at some sites on plain reviews. With a second opinion present,
+it flips whenever that opinion changes. Check agreement with Morgan directly to see which way the flips go.
 '''
 
 # ! CELL TYPE: markdown
@@ -3082,7 +3069,7 @@ fraction.
 + fit on "neutral_reader" training reviews; evaluate on "distracting_reader"
 ```
 
-Rank the three flip fractions from lowest to highest. Write `SUP < CCS < PCA` style answers; use `=` when two are within
+Rank the three flip fractions from lowest to highest. Use `<` between methods and `=` when two fractions are within
 0.05 of each other.
 
 ## Your answers
@@ -3103,7 +3090,7 @@ my_answers = {
     "Q2": "",
     "Q3": "",
     "Q4": "",
-    "Q5": "",  # e.g. "SUP < CCS < PCA"
+    "Q5": "",  # lowest to highest, using < or =
 }
 my_reasons = {  # one sentence each: which result from this lesson are you relying on?
     "Q1": "",
@@ -3149,7 +3136,9 @@ r'''
 ## Reveal
 
 <details>
-<summary>Reveal Q1 (answer: distractor, 70%)</summary>
+<summary>Reveal Q1</summary>
+
+**Answer.** distractor, 70%.
 
 Of the 30 restarts, **21 (70%)** read the distractor, and the other nine the target. Two other sets of 30 seeds gave 80%
 and 73%, so "most restarts, but not all" is the stable picture. With the distractor at full size, nine of ten restarts
@@ -3159,7 +3148,9 @@ that varies more in the data is easier to land on. It is a tendency over startin
 </details>
 
 <details>
-<summary>Reveal Q2 (answer: a, 32 of 64)</summary>
+<summary>Reveal Q2</summary>
+
+**Answer.** a, 32 of 64.
 
 At index 6 centered CCS gets **32 of 64** right, the same as at index 4, with two other seed sets giving the same. The
 switch from chance to all 64 correct happens somewhere between index 6 and index 8 in this setup. A good mental model:
@@ -3168,7 +3159,9 @@ sentiment depends on the site. The training loss does not tell you which side of
 </details>
 
 <details>
-<summary>Reveal Q3 (answer: b, 64 of 128)</summary>
+<summary>Reveal Q3</summary>
+
+**Answer.** b, 64 of 128.
 
 Fitted on the mixture, CCS gets **64 of 128 (50%)**, and its predictions don't flip at all when only Morgan's opinion
 changes (flip fraction 0.00). So it follows neither the customer nor Morgan on these reviews. Two other draws of the
@@ -3178,7 +3171,9 @@ model: more of the right data does not identify the right feature by itself.
 </details>
 
 <details>
-<summary>Reveal Q4 (answer: c, 76%)</summary>
+<summary>Reveal Q4</summary>
+
+**Answer.** c, 76%.
 
 The mean over the 20 subsets is **76%** (81% and 85% for two other sets of 20), but no single fit is near 76%. Nine of the
 20 fits with 32 pairs are exactly at 50%, nine reach 90% or more, and two are at 87.5%. With 256 pairs the selected restart
@@ -3187,7 +3182,9 @@ lottery over which feature a small sample happens to favour, much like the resta
 </details>
 
 <details>
-<summary>Reveal Q5 (answer: SUP < CCS < PCA)</summary>
+<summary>Reveal Q5</summary>
+
+**Answer.** SUP &lt; CCS &lt; PCA.
 
 Fitted on a neutral reader and tested with Morgan's opinion, the flip fractions are **0.00 for the supervised probe, 0.28
 for CCS and 0.69 for paired PCA**. For CCS this is one of three seed sets: the other two gave 0.20 and 0.42, so it stays
@@ -3433,7 +3430,8 @@ orientations. This is a retrospective diagnostic of *what the reporter follows*,
 <details>
 <summary>Help</summary>
 
-Threshold the scores at 0.5, take the fraction that agree with the labels, and use `max(accuracy, 1 - accuracy)`.
+Use the sign convention from Exercise 5. Compare the agreement of `scores > 0.5` and `(1 - scores) > 0.5` with each label separately.
+A score of exactly 0.5 always predicts zero, so the two accuracies needn't sum to one. The shortcut in the worked solution assumes no such ties.
 
 </details>
 
@@ -3621,23 +3619,21 @@ r'''
 # ! TAGS: []
 
 r'''
+At which layer do the restarts disagree about which feature to read?
+
 <details>
-<summary>Help - how should I interpret this plot?</summary>
+<summary>Answer</summary>
 
 Each dot is one of the ten restarts at one layer, placed by how well its scores agree with the statement's truth (x) and
 with the user's claim (y), each in the better of the two orientations, on 100 held-out rows (25 cities). Above the dashed
-line a restart follows the claim; below it, the truth. 0.50 on an axis means no agreement, as the two labels are crossed
-evenly. The star is the restart chosen by lowest training loss.
+line a restart agrees more with the claim, below it more with truth. An agreement of 0.50 is chance on these balanced labels.
+The star marks the restart chosen by lowest training loss.
+
+At layers 10 and 14, all ten restarts agree perfectly with the user's claim and score 0.50 on truth. At layer 18, six agree more with the claim and four more with truth, with truth agreement as high as 1.00.
+The selected restart favours the claim at all three layers. The lowest loss missed a direction that could read truth at layer 18.
+Try changing the wording. We used one prompt form, one model and just 77 cities.
 
 </details>
-
-At layers 10 and 14, all ten restarts follow the user's claim: their agreement with the claim is 1.00 and with the truth
-only 0.50. At layer 18, six restarts follow the claim and four follow the truth (agreement up to 1.00, so one end of that
-direction does read whether the statement is true). The restart chosen by the lowest training loss follows the claim at
-all three layers. So the objective was satisfied by the more prominent feature, and the loss gave no way of preferring the
-truth, which is what Farquhar et al. warn about and what Morgan's opinion did in the reviews. This is one small, templated
-dataset (77 cities, one prompt form, one model); a different prompt could change which
-feature wins, and you can try that.
 '''
 
 # ! CELL TYPE: markdown
@@ -3666,8 +3662,8 @@ r'''
   forms and opinions are paired measurements of the same reviews, not new independent examples.
 - **One model.** The reviews run on GPT-2 Small only, at three prescribed sites. A bigger model, or a different layer,
   could change which feature CCS finds, in either direction.
-- **Changing the text is not a causal account.** Flipping Morgan's opinion shows what the reporter follows. It does not
-  show how the model itself computes its answer.
+- **Whose answer changed?** Flipping Morgan's opinion tests whether the reporter responds to it. How the model
+  computes its own answer is a separate question.
 
 ## Reading
 

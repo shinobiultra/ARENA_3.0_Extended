@@ -23,7 +23,7 @@ IMAGE_SIZE = world.IMAGE_SIZE  # 32
 COLOUR_NAMES = world.COLOUR_NAMES  # red, green, blue, yellow
 SHAPE_NAMES = world.SHAPE_NAMES  # circle, square, triangle
 N_CLASSES = len(COLOUR_NAMES) * len(SHAPE_NAMES)  # 12: the class is "colour x shape"
-HUE_RANGES = {"red": (-20, 20), "yellow": (40, 70), "green": (90, 150), "blue": (200, 260)}  # the same ranges as 13.1
+HUE_RANGES = {"red": (-20, 20), "yellow": (40, 70), "green": (90, 150), "blue": (200, 260)}  # 13.1 stops red at 10°
 
 
 def class_name(class_id: int) -> str:
@@ -46,7 +46,10 @@ def to_unit(images: t.Tensor) -> t.Tensor:
 
 
 def colour_mask(image: t.Tensor, colour: str) -> t.Tensor:
-    """13.1's colour mask: [..., H, W, 3] in [0, 1] -> bool [..., H, W], true where the hue is `colour`'s (saturation > 0.5, value > 0.35)."""
+    """Use 13.1's colour mask with a wider red range (−20° to 20°).
+
+    Map [..., H, W, 3] in [0, 1] to bool [..., H, W] for the chosen hue, saturation > 0.5 and value > 0.35.
+    """
     low, high = HUE_RANGES[colour]
     hue, saturation, value = world.rgb_to_hsv(image)
     if low < 0:

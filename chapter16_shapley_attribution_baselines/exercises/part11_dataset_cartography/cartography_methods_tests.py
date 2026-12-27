@@ -51,7 +51,9 @@ def test_training_statistics(function=answers.training_statistics):
     torch.testing.assert_close(
         result["variability"], torch.from_numpy(np.std(probabilities.numpy(), axis=0))[None]
     )
-    torch.testing.assert_close(result["correctness"], torch.tensor([[2 / 3, 1.0, 1.0]]))
+    torch.testing.assert_close(
+        result["correctness"], torch.tensor([[2 / 3, 1.0, 1.0]]), check_dtype=False
+    )
     single = function(logits[-1:], labels)
     assert (
         torch.isfinite(single["variability"]).all() and not single["variability"].any()

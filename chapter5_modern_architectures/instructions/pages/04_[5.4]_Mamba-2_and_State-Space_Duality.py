@@ -12,11 +12,12 @@ import streamlit_antd_components as sac
 #     ...
 # ]
 metadata = [
-    {'title': 'One causal operator', 'icon': '1-circle-fill', 'subtitle': '(30%)'},
-    {'title': 'Blocks and caches', 'icon': '2-circle-fill', 'subtitle': '(20%)'},
-    {'title': 'Recall and scaling', 'icon': '3-circle-fill', 'subtitle': '(20%)'},
-    {'title': 'Released-model connection', 'icon': '4-circle-fill', 'subtitle': '(15%)'},
-    {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': '(10%)'},
+    {'title': 'Forty tokens, twice', 'icon': '1-circle-fill', 'subtitle': '(10%)'},
+    {'title': 'One recurrence, three schedules', 'icon': '2-circle-fill', 'subtitle': '(25%)'},
+    {'title': 'Build the layer, load the weights', 'icon': '3-circle-fill', 'subtitle': '(20%)'},
+    {'title': 'What does the model use?', 'icon': '4-circle-fill', 'subtitle': '(20%)'},
+    {'title': 'What ends the memory?', 'icon': '5-circle-fill', 'subtitle': '(15%)'},
+    {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': '(5%)'},
     {'title': 'Bonus', 'icon': 'star', 'subtitle': '(5%)'},
 ]
 chapter_name = 'chapter5_modern_architectures'

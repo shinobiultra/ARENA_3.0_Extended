@@ -19,6 +19,7 @@ metadata = [
     {'title': 'Connect a local explanation to the global one', 'icon': '5-circle-fill', 'subtitle': ''},
     {'title': 'Separate sampling precision from explanation choices', 'icon': '6-circle-fill', 'subtitle': ''},
     {'title': 'Does the ranking help on new recipes?', 'icon': '7-circle-fill', 'subtitle': ''},
+    {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': ''},
     {'title': 'Bonus', 'icon': 'star', 'subtitle': ''},
 ]
 chapter_name = 'chapter16_shapley_attribution_baselines'

@@ -142,17 +142,26 @@ def test_rwkv_block(fn):
 def test_last_write_episodes(fn):
     episodes=fn(3)
     assert len(episodes)==6
-    assert {(int(e["values"][0].argmax()),e["answer"]) for e in episodes}==set(itertools.permutations(range(3),2))
+    pairs = [(int(e["values"][0].argmax()), e["answer"]) for e in episodes]
+    assert pairs == list(itertools.permutations(range(3), 2)), (
+        "Order by old value first, then new value. The episode index sets the shuffle seed."
+    )
     for e in episodes:
         assert e["values"][-1,e["answer"]]==1 and e["query"].shape==(2,)
         np.testing.assert_array_equal(e["keys"][[0,2]],[[1,0],[1,0]])
     print("All tests in test_last_write_episodes passed!")
 
 def test_shuffle_values(fn):
-    v=np.arange(12.).reshape(4,3);before=v.copy();a=fn(v,4);b=fn(v,4)
-    np.testing.assert_array_equal(a,b);np.testing.assert_array_equal(v,before)
-    assert sorted(map(tuple,a))==sorted(map(tuple,v))
-    assert not np.shares_memory(a,v)
+    values = np.arange(12.0).reshape(4, 3)
+    before = values.copy()
+    for seed in range(5):
+        shuffled = fn(values, seed)
+        np.testing.assert_array_equal(values, before, err_msg="Keep the original values unchanged.")
+        assert not np.shares_memory(shuffled, values), "Return a fresh array."
+        order = np.random.default_rng(seed).permutation(len(values))
+        np.testing.assert_array_equal(
+            shuffled, before[order], err_msg="Use the supplied seed to permute whole rows with default_rng."
+        )
     print("All tests in test_shuffle_values passed!")
 
 def test_recall_accuracy(fn):

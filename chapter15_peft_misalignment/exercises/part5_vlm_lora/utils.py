@@ -53,7 +53,7 @@ def replace_tokens(receiver, donor, indices):
 def show_scenes(images, queries, answers):
     """Four toy scenes with their question and target answer."""
     fig, axes = plt.subplots(1, 4, figsize=(10, 3), constrained_layout=True)
-    for ax, i in zip(axes, [0, 2, 4, 6]):
+    for ax, i in zip(axes, [2, 3, 20, 21]):
         ax.imshow(images[i], interpolation="nearest")
         ax.set(title=f"Asked: {'left' if queries[i] == 0 else 'right'} object\nTarget: {answers[i]}", xlabel="image column", ylabel="image row")
     return fig
@@ -105,7 +105,7 @@ HELD_OUT_TEXT = [
 # ---------------------------------------------------------------------------------------------
 
 
-def plot_signature(points, shift, names, title="Which repair breaks language?"):
+def plot_signature(points, shift, names, title="Which repair changes GPT-2 on text alone?"):
     """Left: shifted-image accuracy against text-only NLL change. Right: relative residual shift, layer by image/text positions."""
     fig, axes = plt.subplots(1, 3, figsize=(17, 4.6), constrained_layout=True, gridspec_kw={"width_ratios": [1.15, 1, 1]})
     ax = axes[0]

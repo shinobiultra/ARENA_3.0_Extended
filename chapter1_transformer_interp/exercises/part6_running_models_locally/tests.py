@@ -287,7 +287,10 @@ def test_feature_agreement(fn):
     assert disjoint["overlap"] == 0.0, "the two runs have different features on; the zeros that fill a top-3 are not features"
     assert fn(t.tensor([[5.0, 0.0, 0.0, 0.0]]), t.tensor([[5.0, 4.0, 0.0, 0.0]]), 3)["overlap"] == 1.0, "relative to the reference's active features: it has one, and b has it"
     two = fn(t.tensor([[0.0, 0.0, 0.0, 0.0], [5.0, 3.0, 0.0, 0.0]]), t.tensor([[1.0, 2.0, 0.0, 0.0], [5.0, 0.0, 3.0, 0.0]]), 2)
-    assert two["overlap"] == 0.5, "a position where the reference has no feature on doesn't count (the mean is 0.5, not 0.25)"
+    assert two["overlap"] == 0.5, "skip positions where the reference has no active features"
+    ref = t.tensor([[3.0, 0.0, 0.0, 0.0], [3.0, 1.0, 0.0, 0.0]])
+    other = t.tensor([[3.0, 0.0, 0.0, 0.0], [0.0, 0.0, 3.0, 1.0]])
+    assert fn(ref, other, 2)["overlap"] == 0.5, "average the two position scores (1/1 and 0/2) with equal weight"
     rng = t.Generator().manual_seed(3)
     x, y = t.relu(t.randn(6, 30, generator=rng)), t.relu(t.randn(6, 30, generator=rng))
     want = np.mean([np.corrcoef(x[i].numpy().astype(np.float64), y[i].numpy().astype(np.float64))[0, 1] for i in range(6)])

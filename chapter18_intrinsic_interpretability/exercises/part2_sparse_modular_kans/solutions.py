@@ -288,39 +288,72 @@ if MAIN:
 # %%
 
 if MAIN:
-    eval_axis=np.linspace(-1.,1.,9)
-    eval_x=np.array(list(product(eval_axis,eval_axis,[-1.,1.])))
-    eval_y=eval_x[:,0]**2+.5*eval_x[:,1]
-    linear_w=np.linalg.lstsq(np.column_stack([np.ones(len(train_x)),train_x]),train_y,rcond=None)[0]
-    linear_pred=np.column_stack([np.ones(len(eval_x)),eval_x])@linear_w
-    spline_pred=additive_design(eval_x[:,:2],knots)@spline_coefficients
-    wrong_feature_w=fit_additive_spline(train_x[:,2:3],train_y,knots)
-    wrong_feature_pred=additive_design(eval_x[:,2:3],knots)@wrong_feature_w
-    symbolic_pred=square_params[0]+square_params[1]*eval_x[:,0]**2+linear_params[0]+linear_params[1]*eval_x[:,1]+spline_coefficients[0]
-    model_predictions={'linear baseline':linear_pred,'irrelevant-only control':wrong_feature_pred,'additive spline':spline_pred,'symbolic candidate':symbolic_pred,'penalized tree':predict_tree(small_tree,eval_x),'larger tree':predict_tree(large_tree,eval_x)}
-    for name,prediction in model_predictions.items():
-        print(f'{name:25s} interpolation MSE {mean_squared_error(prediction,eval_y):.6f}')
-    fig,axes=plt.subplots(1,3,figsize=(15,4))
-    curve=np.linspace(-1.,1.,101)
-    curve_x=np.column_stack([curve,np.zeros_like(curve)])
-    learned_edge=edge_values(curve_x,spline_coefficients,knots)[:,0]
-    axes[0].plot(curve,curve**2,'k--',label='known square oracle')
-    axes[0].plot(curve,learned_edge,label='fitted degree-one edge')
-    axes[0].plot(curve,wrong_params[0]+wrong_params[1]*curve,':',label='wrong linear symbolic control')
-    axes[0].scatter(knots,square_edge,color='C0',s=25,label='construction knots')
-    axes[0].set(xlabel='First input',ylabel='Square-edge contribution',title='An inspectable edge is an approximation')
+    eval_axis = np.linspace(-1.0, 1.0, 9)
+    eval_x = np.array(list(product(eval_axis, eval_axis, [-1.0, 1.0])))
+    eval_y = eval_x[:, 0] ** 2 + 0.5 * eval_x[:, 1]
+    linear_w = np.linalg.lstsq(
+        np.column_stack([np.ones(len(train_x)), train_x]), train_y, rcond=None
+    )[0]
+    linear_pred = np.column_stack([np.ones(len(eval_x)), eval_x]) @ linear_w
+    spline_pred = additive_design(eval_x[:, :2], knots) @ spline_coefficients
+    wrong_feature_w = fit_additive_spline(train_x[:, 2:3], train_y, knots)
+    wrong_feature_pred = additive_design(eval_x[:, 2:3], knots) @ wrong_feature_w
+    symbolic_pred = (
+        square_params[0]
+        + square_params[1] * eval_x[:, 0] ** 2
+        + linear_params[0]
+        + linear_params[1] * eval_x[:, 1]
+        + spline_coefficients[0]
+    )
+    model_predictions = {
+        'linear baseline': linear_pred,
+        'irrelevant-only control': wrong_feature_pred,
+        'additive spline': spline_pred,
+        'symbolic candidate': symbolic_pred,
+        'penalized tree': predict_tree(small_tree, eval_x),
+        'larger tree': predict_tree(large_tree, eval_x),
+    }
+    for name, prediction in model_predictions.items():
+        print(f'{name:25s} interpolation MSE {mean_squared_error(prediction, eval_y):.6f}')
+    fig, axes = plt.subplots(1, 3, figsize=(15, 4))
+    curve = np.linspace(-1.0, 1.0, 101)
+    curve_x = np.column_stack([curve, np.zeros_like(curve)])
+    learned_edge = edge_values(curve_x, spline_coefficients, knots)[:, 0]
+    axes[0].plot(curve, curve**2, 'k--', label='known square oracle')
+    axes[0].plot(curve, learned_edge, label='fitted degree-one edge')
+    axes[0].plot(curve, wrong_params[0] + wrong_params[1] * curve, ':', label='wrong linear symbolic control')
+    axes[0].scatter(knots, square_edge, color='C0', s=25, label='construction knots')
+    axes[0].set(
+        xlabel='First input',
+        ylabel='Square-edge contribution',
+        title='An inspectable edge is an approximation',
+    )
     axes[0].legend(fontsize=8)
-    for name in ['linear baseline','additive spline','penalized tree','irrelevant-only control']:
-        axes[1].scatter(eval_y,model_predictions[name],s=12,alpha=.45,label=name)
-    axes[1].plot([-.5,1.5],[-.5,1.5],'k--',label='oracle identity')
-    axes[1].set(xlabel='Known target',ylabel='Prediction',title='Same public interpolation grid')
+    for name in ['linear baseline', 'additive spline', 'penalized tree', 'irrelevant-only control']:
+        axes[1].scatter(eval_y, model_predictions[name], s=12, alpha=0.45, label=name)
+    axes[1].plot([-0.5, 1.5], [-0.5, 1.5], 'k--', label='oracle identity')
+    axes[1].set(xlabel='Known target', ylabel='Prediction', title='Same public interpolation grid')
     axes[1].legend(fontsize=7)
-    names=list(model_predictions)
-    errors=[mean_squared_error(model_predictions[name],eval_y) for name in names]
-    axes[2].barh(names,errors)
-    axes[2].set(xlabel='Mean squared error (162 public rows)',title='Controls beside model-class comparison')
-    fig.tight_layout();plt.show()
-    print('Complexity currencies: linear',len(linear_w),'coefficients; spline',len(spline_coefficients),'coefficients;',tree_leaves(small_tree),'and',tree_leaves(large_tree),'tree leaves; symbolic two candidate forms plus fitted scales/offsets.')
+    names = list(model_predictions)
+    errors = [mean_squared_error(model_predictions[name], eval_y) for name in names]
+    axes[2].barh(names, errors)
+    axes[2].set(
+        xlabel='Mean squared error (162 public rows)',
+        title='Controls beside model-class comparison',
+    )
+    fig.tight_layout()
+    plt.show()
+    print(
+        'Complexity currencies: linear',
+        len(linear_w),
+        'coefficients; spline',
+        len(spline_coefficients),
+        'coefficients;',
+        tree_leaves(small_tree),
+        'and',
+        tree_leaves(large_tree),
+        'tree leaves; symbolic two candidate forms plus fitted scales/offsets.',
+    )
 
 # %%
 
@@ -340,5 +373,99 @@ if MAIN:
         ax.set(xlabel='Second input',ylabel='First input',title=title)
     fig.colorbar(im,ax=list(axes),label='Prediction minus known interaction target')
     plt.show()
+
+# %%
+
+if MAIN:
+    my_answers = {
+        "Q1": "",  # a to e
+        "Q2": "",  # a to e
+        "Q3": "",  # ranking from low to high
+        "Q4": "",  # a to e
+        "Q5": "",  # a to e
+    }
+    my_reasons = {
+        "Q1": "",
+        "Q2": "",
+        "Q3": "",
+        "Q4": "",
+        "Q5": "",
+    }
+
+# %%
+
+if MAIN:
+    sys.path.append(str(exercises_dir.parents[1] / "infrastructure" / "extension" / "learner"))
+    from quiz import Interval, Quiz, Ranking
+    quiz = Quiz({
+        "Q1": Interval("d", points=3),
+        "Q2": Interval("b", points=3),
+        "Q3": Ranking("CUSTOM < NINE < FIVE < THREE"),
+        "Q4": Interval("a", points=3),
+        "Q5": Interval("e", points=3),
+    })
+    quiz.score(my_answers)
+
+# %%
+
+if MAIN:
+    # Optional check. Keep the prediction fixed at 0.2 while changing the frequency of +1.
+    for targets in (np.array([1., -1., -1., 1.]), np.array([1., -1., -1., 1., 1.])):
+        print(len(targets), "rows:", mean_squared_error(np.full_like(targets, 0.2), targets))
+
+# %%
+
+if MAIN:
+    from itertools import product
+    grid = np.linspace(-1.0, 1.0, 5)
+    construction = np.array(list(product(grid, grid, [-1., 1.])))
+    features = np.column_stack([construction[:, 0]**2 - .5, construction[:, 1:]])
+    whitened = features / np.sqrt(np.mean(features**2, axis=0))
+    components = features[:, :2] * [1., .5]
+    components += np.column_stack([.05 * whitened[:, 1] + .15 * whitened[:, 2], .15 * whitened[:, 2]])
+    moved_cost = connection_cost([-1., 1., -1.], [-1., 1.])
+    moved = proximal_fit(whitened, components, moved_cost, .08)
+    def chord_gap(grid, point):
+        coefficients = fit_additive_spline(grid[:, None], grid**2, grid)
+        value = (additive_design(np.array([[point]]), grid) @ coefficients)[0]
+        return float(value - point**2)
+    grids = {label: np.linspace(-1., 1., n) for label, n in [("THREE", 3), ("FIVE", 5), ("NINE", 9)]}
+    grids["CUSTOM"] = np.array([-1., -.5, 0., .375, 1.])
+    ranking_runs = {label: abs(chord_gap(g, .375)) for label, g in grids.items()}
+    midpoint_gap = chord_gap(grids["NINE"], .125)
+    corners = np.array(list(product([-1., 1.], repeat=2)))
+    duplicated = corners[[0, 1, 2, 3, 0]]
+    leaves, errors = [], []
+    for rows, penalty in [(corners, 0.), (duplicated, .02), (duplicated, .03)]:
+        tree = fit_sparse_tree(rows, rows.prod(axis=1), penalty=penalty, max_depth=2)
+        leaves.append(tree_leaves(tree))
+        errors.append(mean_squared_error(predict_tree(tree, corners), corners.prod(axis=1)))
+    interval_runs = {
+        "Q1": (abs(moved[2, 0]), [.01, .04, .06, .09]),
+        "Q2": (midpoint_gap, [.005, .025, .04, .055]),
+        "Q4": (leaves[0], [1.5, 2.5, 3.5, 4.5]),
+        "Q5": (errors[2] - errors[1], [0., .02, .1, .8]),
+    }
+    print("Q1 nuisance weights", moved[2])
+    print(f"Q2 gap {midpoint_gap:.6f}")
+    print("Q3 absolute errors", {name: round(run, 6) for name, run in ranking_runs.items()})
+    print("Q4 and Q5 leaf counts", leaves, "MSEs", errors)
+    print("Q5 normalized root gain", best_split(duplicated, duplicated.prod(axis=1))[2] / len(duplicated))
+    fig, axes = plt.subplots(1, 3, figsize=(13, 4), layout="constrained")
+    axes[0].bar(["Left", "Right"], np.abs(moved[2]), color=["C0", "0.65"])
+    axes[0].set(title="Q1 · Moving an input", ylabel="Absolute nuisance weight", ylim=(0, .1))
+    gaps = {"Q2 midpoint": midpoint_gap, **ranking_runs}
+    axes[1].barh(list(gaps), list(gaps.values()), color=["C1", "C0", "C0", "C0", "C2"])
+    axes[1].set(title="Q2–3 · One query at a time", xlabel="Absolute error")
+    axes[2].bar(["Four rows", "+1, .02", "+1, .03"], errors, color=["0.65", "C2", "C3"])
+    for x, (n, mse) in enumerate(zip(leaves, errors, strict=True)):
+        axes[2].text(x, mse + .04, f"{n} leaf" if n == 1 else f"{n} leaves", ha="center")
+    axes[2].set(title="Q4–5 · A repeated row", ylabel="Four-corner MSE", ylim=(0, 1.3))
+    plt.show()
+    for number, (value, edges) in interval_runs.items():
+        letter = "abcde"[sum(value >= edge for edge in edges)]
+        assert quiz.questions[number].key == letter, (number, value, letter)
+    fresh_order = Ranking.from_values(ranking_runs, eps=0.01)
+    assert quiz.questions["Q3"].grade(fresh_order.key_text)[0] == 6, fresh_order.key_text
 
 # %%

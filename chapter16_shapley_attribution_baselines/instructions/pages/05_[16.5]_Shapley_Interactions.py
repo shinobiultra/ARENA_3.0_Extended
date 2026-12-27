@@ -15,6 +15,7 @@ metadata = [
     {'title': 'Pair interactions in a complete game', 'icon': '1-circle-fill', 'subtitle': ''},
     {'title': 'Where higher-order credit goes', 'icon': '2-circle-fill', 'subtitle': ''},
     {'title': 'One query, many interactions', 'icon': '3-circle-fill', 'subtitle': ''},
+    {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': ''},
     {'title': 'Bonus', 'icon': 'star', 'subtitle': ''},
 ]
 chapter_name = 'chapter16_shapley_attribution_baselines'

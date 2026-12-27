@@ -216,3 +216,92 @@ if MAIN:
     print("prefix score",round(prefix_score(play_attn,play_period),4))
 
 # %%
+
+if MAIN:
+    my_answers = {
+        "Q1": "",  # a to e
+        "Q2": "",  # a to e
+        "Q3": "",  # ranking from low to high
+        "Q4": "",  # a to e
+        "Q5": "",  # a to e
+    }
+    my_reasons = {
+        "Q1": "",
+        "Q2": "",
+        "Q3": "",
+        "Q4": "",
+        "Q5": "",
+    }
+
+# %%
+
+if MAIN:
+    sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
+    from quiz import Interval, Quiz, Ranking
+    quiz = Quiz({
+        "Q1": Interval("b", points=3),
+        "Q2": Interval("d", points=3),
+        "Q3": Ranking("CLEAN < OFF < FLAT < ROTATE"),
+        "Q4": Interval("a", points=3),
+        "Q5": Interval("e", points=3),
+    })
+    quiz.score(my_answers)
+
+# %%
+
+if MAIN:
+    # Optional check for Q2. Keep the weights fixed. If only index 1 still writes the target, use weights[1] for its numerator.
+    weights = np.array([1, 7, 1, 1, 1, 7, 1, 1, 1], dtype=float)
+    print("Combined attention", weights[[1, 5]].sum() / weights.sum())
+
+# %%
+
+if MAIN:
+    long_tokens = repeat_tokens(9, 3)
+    chance = prefix_score(induction_pattern(long_tokens, 9, strength=0), 9)
+    standard = repeat_tokens(4, 3)
+    weak = induction_pattern(standard, 4, strength=np.log(7) / 12)
+    mass = weak[8, [1, 5]].sum()
+    def quiz_losses(sequence, strength=1.0, rotation=0, scale=8.0):
+        pattern = induction_pattern(sequence, 4, strength)
+        logits = copy_logits(pattern, (sequence + rotation) % 4, 4, scale)
+        return next_token_loss(logits, sequence)
+    ranking_runs = {
+        "FLAT": quiz_losses(standard, strength=0)[8],
+        "ROTATE": quiz_losses(standard, rotation=1)[8],
+        "CLEAN": quiz_losses(standard)[8],
+        "OFF": quiz_losses(standard, scale=0)[8],
+    }
+    conflict = standard.copy()
+    conflict[5:7] = [2, 1]
+    disagreement = quiz_losses(conflict)[8]
+    ablated = [quiz_losses(standard, strength=0, scale=k) for k in (8, 16)]
+    interval_runs = {
+        "Q1": (chance, [0.04, 0.09, 0.13, 0.18]),
+        "Q2": (mass, [0.25, 0.40, 0.60, 0.80]),
+        "Q4": (disagreement, [0.85, 1.20, 1.60, 3.50]),
+        "Q5": (icl_gain(ablated[1], 4), [0, 0.5, 2, 5]),
+    }
+    for name, (value, _) in interval_runs.items():
+        print(f"{name}  {value:.6f}")
+    print("Q3", {name: round(float(value), 6) for name, value in ranking_runs.items()})
+    for k, nll in zip((8, 16), ablated, strict=True):
+        print(f"Scale {k}  first {nll[:3].mean():.6f}  repeated {nll[4:7].mean():.6f}")
+    fig, panels = plt.subplots(1, 3, figsize=(13, 4), layout="constrained")
+    panels[0].bar(["Q1 stripe", "Q2 both"], [chance, mass], color=["0.6", "C0"])
+    panels[0].set(title="Where does the weight go?", ylabel="Attention mass", ylim=(0, 1))
+    row_losses = {**ranking_runs, "Q4 clash": disagreement}
+    panels[1].barh(list(row_losses), list(row_losses.values()), color=["C0", "C3", "C2", "0.6", "C1"])
+    panels[1].set(title="Which token gets the write?", xlabel="Loss at position 8 (nats)")
+    for nll, label in zip(ablated, ("Scale 8", "Scale 16"), strict=True):
+        panels[2].plot(["First", "Repeated"], [nll[:3].mean(), nll[4:7].mean()], "o-", label=label)
+    panels[2].set(title="Q5 · No matching keys", ylabel="Mean loss (nats)")
+    panels[2].legend()
+    utils.finish_figure(fig)
+    for number, (value, edges) in interval_runs.items():
+        letter = "abcde"[sum(value >= edge for edge in edges)]
+        assert quiz.questions[number].key == letter, (number, value, letter)
+    fresh_order = Ranking.from_values(ranking_runs, eps=0.01)
+    assert quiz.questions["Q3"].grade(fresh_order.key_text)[0] == 6, fresh_order.key_text
+
+# %%

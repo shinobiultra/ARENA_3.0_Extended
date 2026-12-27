@@ -174,6 +174,8 @@ def build_cells(kind: str) -> list:
             return self.head(state)
 
     def routes_for(data, method):
+        if callable(method):
+            return method(data)
         if method == "mode":
             return data[2]
         if method == "arbitrary":
@@ -263,6 +265,7 @@ def build_cells(kind: str) -> list:
         out_before = probe_block(probe_inputs).detach().clone()
         copied = widen(probe_block, parents, shares)
         assert copied.up.out_features == 6 and copied is not probe_block
+        assert all(p.requires_grad for p in copied.parameters()), "Keep both maps trainable after the copy."
         torch.testing.assert_close(copied(probe_inputs), out_before, atol=1e-12, rtol=0)
         torch.testing.assert_close(copied.down.weight[:, 1], 0.75 * probe_block.down.weight[:, 0])
         with torch.no_grad():
@@ -301,6 +304,14 @@ def build_cells(kind: str) -> list:
         before_rng = torch.random.get_rng_state()
         deeper = append_identity(probe_model, 49)
         torch.testing.assert_close(torch.random.get_rng_state(), before_rng)
+        other_seed = append_identity(probe_model, 50)
+        with torch.random.fork_rng(devices=[]):
+            torch.rand(7)
+            replay = append_identity(probe_model, 49)
+        torch.testing.assert_close(deeper.blocks[-1].up.weight, replay.blocks[-1].up.weight)
+        assert not torch.equal(deeper.blocks[-1].up.weight, other_seed.blocks[-1].up.weight), (
+            "The supplied seed should change the incoming map even when all logits match."
+        )
         inputs = datasets["dev"][0][:8]
         route = datasets["dev"][2][:8]
         assert len(probe_model.blocks) == 1 and len(deeper.blocks) == 2
@@ -308,8 +319,50 @@ def build_cells(kind: str) -> list:
         F.cross_entropy(deeper(inputs, route), datasets["dev"][1][:8]).backward()
         assert deeper.blocks[-1].down.weight.grad.norm() > 0
         assert deeper.blocks[-1].up.weight.grad.norm() == 0
+        assert all(p.grad is None for p in probe_model.parameters()), "Copy the inherited parameters too."
         print("Depth passed: logits preserved and the new output map gets a gradient.")
         """,
+    )
+    exercise(
+        "Check each transplant against the same parent",
+        """
+        Implement `logit_drift(parent, variants, inputs, routes)`. Call each model
+        on the same prefixes and routes under `torch.no_grad()`. Cache one parent
+        forward. For each named model in the `variants` dictionary, report the largest
+        absolute logit difference over all examples and output classes. Return a
+        dictionary of Python floats. Include the broken transplant in the comparison.
+        """,
+        "A model can keep the winning token while its other scores change. What would argmax hide?",
+        """
+        def logit_drift(parent, variants, inputs, routes):
+            raise NotImplementedError("Compare the full score arrays before any training.")
+        """,
+        """
+        def logit_drift(parent, variants, inputs, routes):
+            with torch.no_grad():
+                base = parent(inputs, routes)
+                return {name: (branch(inputs, routes) - base).abs().max().item()
+                        for name, branch in variants.items()}
+        """,
+        """
+        def test_drift(fn):
+            calls = []
+            def branch(offset):
+                def forward(x, route):
+                    assert not torch.is_grad_enabled()
+                    calls.append(offset)
+                    return torch.stack([x, torch.where(route == 1, offset, 0.)], dim=1)
+                return forward
+            x = torch.tensor([3., 4.])
+            models = {"same": branch(0.), "changed": branch(-2.)}
+            result = fn(branch(0.), models, x, torch.tensor([0, 1]))
+            assert result == {"same": 0., "changed": 2.}, "The winning token stayed fixed."
+            assert sorted(calls) == [-2., 0., 0.], "Reuse a single parent pass."
+            print("Detected a logit change on one row with no decision flip.")
+
+        test_drift(logit_drift)
+        """,
+        minutes=6,
     )
     md("""
     **Make a prediction first:** If you duplicate each trained unit twice without
@@ -335,18 +388,19 @@ def build_cells(kind: str) -> list:
     naive = wide_copy(parent)
     with torch.no_grad():
         naive.blocks[0].down.weight.copy_(parent.blocks[0].down.weight.repeat_interleave(2, dim=1))
-        expected = parent(inputs, route)
-        for label, model in (
-            ("Split copies", wide_copy(parent)),
-            ("Identity depth", append_identity(parent, 89)),
-            ("Zero-gated second pass", shared_copy(parent)),
-            ("Unscaled copies", naive),
-        ):
-            difference = (model(inputs, route) - expected).abs().max().item()
-            print(f"{label:23s} maximum logit change {difference:.4g}")
+    transplants = {
+        "Split copies": wide_copy(parent),
+        "Identity depth": append_identity(parent, 89),
+        "Zero-gated second pass": shared_copy(parent),
+        "Unscaled copies": naive,
+    }
+    for label, difference in logit_drift(parent, transplants, inputs, route).items():
+        print(f"{label:23s} maximum logit change {difference:.4g}")
     """)
     md("""
-    <details><summary>Help - how should I interpret this?</summary>
+    Which transplant changed the scores even before training?
+
+    <details><summary>Answer</summary>
 
     The exact surgeries match up to rounding on 80 development prefixes.
     Split copies move a logit by at most `8.9e-16`, and the two depth
@@ -412,9 +466,11 @@ def build_cells(kind: str) -> list:
                 super().__init__()
                 self.factor = nn.Parameter(torch.tensor(float(factor)))
                 self.rows = 0
+                self.calls = 0
 
             def forward(self, state):
                 self.rows += len(state)
+                self.calls += 1
                 return self.factor * state
 
         experts = [CountingExpert(2), CountingExpert(-3), CountingExpert(7)]
@@ -422,8 +478,11 @@ def build_cells(kind: str) -> list:
         dispatched = sparse_dispatch(experts, sample, torch.tensor([1, 0, 1]))
         torch.testing.assert_close(dispatched, torch.tensor([[-6.0], [2.0], [-12.0]]))
         assert [expert.rows for expert in experts] == [1, 2, 0]
+        assert experts[2].calls == 0, "Skip an unused expert entirely."
         dispatched.sum().backward()
         torch.testing.assert_close(sample.grad.flatten(), torch.tensor([-3.0, 2.0, -3.0]))
+        torch.testing.assert_close(experts[0].factor.grad, torch.tensor(1.0))
+        torch.testing.assert_close(experts[1].factor.grad, torch.tensor(6.0))
         assert experts[2].factor.grad is None
         print("Dispatch passed: row order, active work and gradients checked.")
         """,
@@ -572,7 +631,9 @@ def build_cells(kind: str) -> list:
     """)
 
     md("""
-    <details><summary>Help - how should I interpret this?</summary>
+    Which branches beat the narrow model on test loss only when we match the number of tokens?
+
+    <details><summary>Answer</summary>
 
     | Branch | Stored parameters | Inference MACs / prefix | Training MACs / prefix | Fixed-work test NLL | Fixed-token test NLL |
     |---|---:|---:|---:|---:|---:|
@@ -586,12 +647,13 @@ def build_cells(kind: str) -> list:
     The mode experts win at both budgets. The arbitrary experts store and
     activate the same number of parameters, but divide examples without
     separating the rules. Their higher loss shows that extra storage alone
-    was insufficient in this setup. The sparse win depends on the useful
-    routing information given by the task.
+    was insufficient in this setup. We'll come back to what else changed
+    when we switched routes.
 
-    The deeper branch beats the narrow branch after 150 updates but loses
-    at 103 updates under the matched work budget. On the right panel the
-    dotted line is the narrow branch's post-growth cap, 6.912 million MACs.
+    Both the wider and deeper branches beat the narrow model after 150 updates.
+    At the same estimated work as the narrow model, each can afford only 103
+    updates and both lose. On the right panel the dashed line marks the narrow
+    branch's post-growth cap of 6.912 million MACs.
     Tokens and estimated MACs answer different questions. The bands cover
     the two seed results only. The ordering is conditional on one learning rate and a fixed
     data split.
@@ -622,7 +684,9 @@ def build_cells(kind: str) -> list:
     print(f"Development loss {comparison_curve[0]:.4f} to {comparison_curve[45]:.4f} nats")
     """)
     md("""
-    <details><summary>What happened?</summary>
+    What happened to the gap between copies after you changed the split?
+
+    <details><summary>Answer</summary>
 
     Both splits preserve the initial logits to within `1.4e-15` on the
     development pairs. After 45 updates, the largest incoming weight gap is
@@ -688,10 +752,11 @@ def build_cells(kind: str) -> list:
             head.weight.copy_(torch.tensor([[0.0, 4.0, 0.0], [2.0, 0.0, 0.0], [0.0, 0.0, -1.0]]))
         truncated = truncate_head(head, 2)
         expected = torch.tensor([[0.0, 4.0, 0.0], [2.0, 0.0, 0.0], [0.0, 0.0, 0.0]])
+        first, second = truncated
+        assert first.out_features == 2 and first.bias is None and second.bias is None
         torch.testing.assert_close(truncated(torch.eye(3)).T, expected)
-        torch.testing.assert_close(
-            truncated[0].weight.norm(dim=1), torch.tensor([2.0, np.sqrt(2.0)])
-        )
+        # Both maps should give the same scale to each hidden direction, in any basis.
+        torch.testing.assert_close(first.weight @ first.weight.T, second.weight.T @ second.weight)
         print("Factorization passed: keeps the top two directions and balances the factor scales.")
         """,
     )
@@ -762,6 +827,7 @@ def build_cells(kind: str) -> list:
                     color="#C64740", marker="D", label="Original head")
     for rank, x, y in zip(rank_values, cost, losses, strict=True):
         axes[0].annotate(f"r={rank}", (x, y), xytext=(4, 5), textcoords="offset points")
+    axes[0].margins(x=0.16, y=0.14)
     axes[0].set(xlabel="Head work (MACs per prefix)", ylabel="Test loss (nats)")
     axes[0].legend(fontsize=8)
     axes[1].plot(rank_values, outside, "o-", label="Trained head subspace", color="#00866A")
@@ -773,7 +839,9 @@ def build_cells(kind: str) -> list:
     plt.show()
     """)
     md("""
-    <details><summary>Help - how should I interpret this?</summary>
+    Can you buy back more gradient directions while spending fewer head MACs than the dense readout?
+
+    <details><summary>Answer</summary>
 
     | Readout on the seed-7 checkpoint | Head MACs / prefix | Test NLL | Gradient energy outside |
     |---|---:|---:|---:|
@@ -802,6 +870,105 @@ def build_cells(kind: str) -> list:
     damage, gradient geometry and loss after training are different tests.
     """)
 
+    md(r"""
+    ### Exercise · Is the arbitrary route perfectly matched? (no code)
+
+    > ```yaml
+    > Difficulty: 🔴🔴🔴⚪⚪
+    > Importance: 🔵🔵🔵🔵⚪
+    >
+    > You should spend up to 5 minutes on this exercise.
+    > ```
+
+    The mode route sends each expert one member of every training pair.
+    The arbitrary route assigns both members of half the pairs to each expert.
+    Count the distinct lexical pairs and available prefixes per expert for
+    each route. Design a control that matches pair coverage while mixing
+    the two modes.
+
+    <details><summary>Hint</summary>
+
+    Try giving each expert exactly one mode of every pair. Does it have to be the same mode for every pair?
+
+    </details>
+
+    <details><summary>Solution</summary>
+
+    There are 144 training pairs. The mode route gives each expert 144 pairs
+    and 144 prefixes. The arbitrary route gives each expert 72 pairs and 144
+    prefixes. Split each pair between experts but flip their assignment using
+    a fixed, balanced random bit per pair. Fix the routing rule on new pairs
+    before testing. This separates consistent mode assignment from the number
+    of distinct lexical pairs an expert can see.
+
+    </details>
+    """)
+    md("""
+    Let's run an exploratory check on the development set (DEV). We'll
+    swap the experts wherever the arbitrary route's bit is 1. For each
+    seed we'll reuse the parent and replay the same 150 batches of 48
+    prefixes. Each loss averages all 80 DEV prefixes (40 pairs × 2 modes).
+
+    **Make a prediction first:** Once each expert gets one prefix from
+    every pair, will routing by mode still beat the mixed route on both seeds?
+    """)
+    code("""
+    def mixed_route(data):
+        return data[2] ^ data[3]  # mode XOR the fixed bit for this pair
+
+    for split in ("train", "dev"):
+        data = datasets[split]
+        assigned = mixed_route(data)
+        assert (assigned[::2] != assigned[1::2]).all()  # adjacent rows form a pair
+        for expert in (0, 1):
+            modes = data[2][assigned == expert]
+            counts = torch.bincount(modes, minlength=2)
+            assert counts[0] == counts[1]
+            print(f"{split} expert {expert}: {len(modes)} pairs, prefixes by mode {counts.tolist()}")
+
+    print(f"DEV loss (nats per token) after {POST_STEPS} updates")
+    print("seed    mode   arbitrary   mixed   mixed - mode")
+    for seed, result in zip(SEEDS, growth, strict=True):
+        branch = routed_copy(parents_by_seed[seed])
+        batches = training_batches(seed + 600, POST_STEPS)
+        curve, _ = train_path(branch, batches, route=mixed_route, dev_steps=(POST_STEPS,))
+        by_mode = result["Mode experts"]["curve"][POST_STEPS]
+        arbitrary = result["Arbitrary experts"]["curve"][POST_STEPS]
+        mixed = curve[POST_STEPS]
+        print(f"{seed:4d}  {by_mode:.4f}      {arbitrary:.4f}  {mixed:.4f}        {mixed - by_mode:+.4f}")
+    """)
+    md("""
+    <details><summary>Expected output</summary>
+
+    <pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">train expert 0: 144 pairs, prefixes by mode [72, 72]
+    train expert 1: 144 pairs, prefixes by mode [72, 72]
+    dev expert 0: 40 pairs, prefixes by mode [20, 20]
+    dev expert 1: 40 pairs, prefixes by mode [20, 20]
+    DEV loss (nats per token) after 150 updates
+    seed    mode   arbitrary   mixed   mixed - mode
+       7  0.9465      1.4386  1.4734        +0.5269
+      19  1.1728      1.7549  1.6852        +0.5124</pre>
+
+    </details>
+
+    <details><summary>Help - how should I interpret this?</summary>
+
+    Yes. Mixing the rules costs 0.5269 nats per token at seed 7 and
+    0.5124 at seed 19. Each expert still has 144 training pairs available,
+    so pair coverage alone can't explain the mode advantage here. The
+    mixed and arbitrary routes even swap places between seeds.
+
+    The counts describe available prefixes. Sampling with replacement
+    gives the experts different loads in individual batches. Both seeds
+    share one data split and one set of random swaps.
+
+    </details>
+
+    **What did we establish?** Logit drift tests the initial transplant.
+    Fixed-work loss tests the training budget. Matching pair coverage lets
+    us compare which rules each expert learns from. The head projection
+    describes one frozen checkpoint.
+    """)
     md("## 🎯 Held-out Quiz")
     md("""
     Allow 25 minutes. For each question choose one interval and write one
@@ -1015,6 +1182,7 @@ def build_cells(kind: str) -> list:
         (-0.20, -0.08, 0.0, 0.07),
         (-0.15, 0.02, 0.25, 0.50),
     )
+    assert np.isfinite(values).all(), values
     computed = {
         f"Q{i}": "abcde"[sum(value >= edge for edge in boundaries)]
         for i, (value, boundaries) in enumerate(zip(values, edges, strict=True), 1)

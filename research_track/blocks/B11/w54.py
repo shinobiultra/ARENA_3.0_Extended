@@ -6,7 +6,7 @@ import argparse
 import json
 import random
 from collections.abc import Callable, Sequence
-from functools import cache
+from functools import cache, partial
 from itertools import combinations, cycle
 
 import matplotlib.pyplot as plt
@@ -370,7 +370,7 @@ def average_outputs(use: str = "average", length: int = LENGTH) -> Tensor:
 
 
 def flat(average: Tensor) -> Tensor:
-    """One average for all positions."""
+    """Average from position 1 onward, then use that average even at position 0."""
     return average[:, 1:].mean(1, keepdim=True).expand_as(average)
 
 
@@ -539,13 +539,14 @@ def measure(
     average: Tensor | None = None,
     costs: float | None = None,
     run: Callable[[Tensor], Tensor] | None = None,
+    testing: Sequence[str] | None = None,
 ) -> dict:
     """What's left of both abilities and of the loss drop, on the tasks and texts we report?
 
     Give the heads an average to write, or say in `run` what happens to them instead.
     """
-    run, testing = run or silent(heads, average), saved_heads()["testing"]
-    found = abilities(run, testing)
+    run = run or silent(heads, average)
+    found = abilities(run, saved_heads()["testing"] if testing is None else testing)
     found |= drops(text_losses(run, texts("more")), drop_along_text)
     if average is not None:
         found["cost"] = cost(heads, average) if costs is None else costs
@@ -559,31 +560,32 @@ def compare(chosen: dict) -> dict:
     five = {name: chosen[name][:REMOVED] for name in SILENCED}
     both = five | {f"{name}, unshared": without_shared(chosen, name) for name in SILENCED}
     sets = [[tuple(head) for head in heads] for _, heads in chosen["others"]]
-    found = {"nothing": measure([], average, 0.0)}
-    found |= {name: measure(heads, average) for name, heads in both.items()}
-    found |= {f"{name}, zeros": measure(heads, 0 * average) for name, heads in five.items()}
+    evaluate = partial(measure, testing=chosen["testing"])
+    found = {"nothing": evaluate([], average, 0.0)}
+    found |= {name: evaluate(heads, average) for name, heads in both.items()}
+    found |= {f"{name}, zeros": evaluate(heads, 0 * average) for name, heads in five.items()}
     ways = {"usual at this place": average, "same everywhere": flat(average), "zeros": 0 * average}
-    found["one head"] = {name: measure([ONE_HEAD], way) for name, way in ways.items()}
-    found["one more"] = measure([ONE_MORE], average)
-    found["one more, own word only"] = measure([ONE_MORE], run=only_its_own_word)
+    found["one head"] = {name: evaluate([ONE_HEAD], way) for name, way in ways.items()}
+    found["one more"] = evaluate([ONE_MORE], average)
+    found["one more, own word only"] = evaluate([ONE_MORE], run=only_its_own_word)
     found["one by one"] = one_by_one(chosen, average)
     found["intervals"] = {
         name: abilities(silent(heads, average), chosen["testing"], intervals=True)["intervals"]
         for name, heads in ({"nothing": []} | five).items()
     }
     for name in ("others", "others, unshared"):
-        found[name] = [measure(heads, average, costs) for costs, heads in chosen[name]]
+        found[name] = [evaluate(heads, average, costs) for costs, heads in chosen[name]]
 
     close = [tuple(head) for head in min(found["others"], key=lambda row: row["drop"])["heads"]]
-    found["close set without 0.1"] = measure([h for h in close if h != ONE_MORE], average)
+    found["close set without 0.1"] = evaluate([h for h in close if h != ONE_MORE], average)
     again = five | {"induction, unshared": both["induction, unshared"], "close set": close}
     found["256 texts"] = {
-        name: measure(heads, run=silent(heads, many)) for name, heads in again.items()
+        name: evaluate(heads, run=silent(heads, many)) for name, heads in again.items()
     }
 
     second = both | {"one more": [ONE_MORE]}
-    found["swap"] = {name: measure(heads, run=swapped(heads)) for name, heads in second.items()}
-    found["swap"]["others"] = [measure(heads, run=swapped(heads)) for heads in sets]
+    found["swap"] = {name: evaluate(heads, run=swapped(heads)) for name, heads in second.items()}
+    found["swap"]["others"] = [evaluate(heads, run=swapped(heads)) for heads in sets]
     found["swap"]["spared"] = [
         {"set": number, "heads": label(back), "copying": copying(swapped(rest))}
         for number, choices in SPARED.items()
@@ -837,7 +839,7 @@ def draw(result: dict) -> Figure:
         core.style(axis, grid="y")
         axis.set_xticks([0, 5, 10, 12.8], ["0", "5", "10", "others"])
     axes[1].scatter([], [], label="without 12 to 16 other heads that\ncost about as much", **aside)
-    axes[1].scatter([], [], s=95, color=core.MUTED, label="your runs")
+    axes[1].scatter([], [], s=95, color=core.MUTED, label="saved at 0, your runs at 5")
     axes[0].set_ylim(-4, 104)
     axes[0].set_ylabel("Right (%)", color=core.MUTED)
     figure.legend(*axes[1].get_legend_handles_labels(), frameon=False, loc="outside lower center",
@@ -939,7 +941,7 @@ def check_my_heads(my_heads: Sequence[Head]) -> None:
 
 BROKEN = """
 def same_everywhere(model, tokens, heads, average):
-    one = average[:, 1:].mean(1, keepdim=True)  # over all positions
+    one = average[:, 1:].mean(1, keepdim=True)  # leave position 0 out of the average
     return without_heads(model, tokens, heads, one.expand_as(average))
 """
 BROKEN_RUN = """
@@ -972,20 +974,27 @@ show(w54, w54.experiment(without_heads))
 ]
 
 
-if __name__ == "__main__":
-    parser = argparse.ArgumentParser(add_help=False)
-    parser.add_argument("--look", action="store_true")
-    parser.add_argument("--loss-drop", action="store_true")
+def main(argv: Sequence[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(description=experiment.__doc__, allow_abbrev=False)
+    action = parser.add_mutually_exclusive_group()
+    action.add_argument("--look", action="store_true", help="what GPT-2 finds only in its input")
+    action.add_argument("--loss-drop", action="store_true", help="how the loss falls along a text")
     # These two take a GPU about half an hour each. Only --save writes over our saved answers.
     parser.add_argument("--choose", action="store_true", help="search for the heads")
     parser.add_argument("--compare", action="store_true", help="silence every set, 512 more texts")
-    options, rest = parser.parse_known_args()
+    parser.add_argument("--save", action="store_true", help="update the saved results and figure")
+    options = parser.parse_args(argv)
+    if (options.look or options.loss_drop) and (options.choose or options.compare):
+        parser.error("run --look or --loss-drop separately from --choose and --compare")
+    if options.look and options.save:
+        parser.error("--look prints examples and cannot be used with --save")
 
-    def save_losses() -> None:
-        run = silent(saved_heads()["induction"][:REMOVED], average_outputs())
+    def save_losses(chosen: dict) -> None:
+        run = silent(chosen["induction"][:REMOVED], average_outputs())
         found = {"nothing": usual_losses("test"), "induction": text_losses(run, texts("test"))}
         kept = {name: losses.half().cpu().numpy() for name, losses in found.items()}
         np.savez_compressed(core.HERE / "results" / "W54_losses.npz", **kept)
+        saved_losses.cache_clear()
 
     def save(name: str, made: dict) -> None:
         text = json.dumps(core.readable(made)) + "\n"
@@ -996,22 +1005,29 @@ if __name__ == "__main__":
     elif options.loss_drop:
         made = loss_drop()
         print(drop_summary(made))
-        if "--save" in rest:  # with the broken version beside it
+        if options.save:  # with the broken version beside it
             exec(BROKEN, namespace := {"without_heads": without_heads})  # noqa: S102
             wrong = loss_drop(drop_along_text, [ONE_HEAD], namespace["same_everywhere"])
             save("W54_drop", made | {"broken": wrong})
     elif options.choose or options.compare:
         core.load()[1].to("cuda")
-        for wanted, name, make in (
-            (options.choose, "W54_heads", choose),
-            (options.compare, "W54_compare", lambda: compare(saved_heads())),
-        ):
-            made = make() if wanted else None
-            if made and "--save" in rest:
-                save(name, made)
-            elif made:
+        chosen = choose() if options.choose else saved_heads()
+        if options.choose:
+            if options.save:
+                save("W54_heads", chosen)
+                saved_heads.cache_clear()
+            else:
+                print(json.dumps(core.readable(chosen)))
+        if options.compare:
+            made = compare(chosen)
+            if options.save:
+                save("W54_compare", made)
+                save_losses(chosen)
+            else:
                 print(json.dumps(core.readable(made)))
-        if options.compare and "--save" in rest:
-            save_losses()
     else:
-        core.command("W54", experiment, summary, draw, rest)
+        core.command("W54", experiment, summary, draw, save=options.save)
+
+
+if __name__ == "__main__":
+    main()

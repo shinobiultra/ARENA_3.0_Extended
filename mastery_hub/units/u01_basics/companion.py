@@ -1,5 +1,6 @@
 """Notebook master for tuning a tiny causal language model on a synthetic language."""
 
+from inspect import cleandoc
 from textwrap import dedent
 
 import nbformat as nbf
@@ -24,12 +25,12 @@ def build_cells(kind: str) -> list:
             f"### Exercise — {name}\n\n"
             f"> ```yaml\n> Difficulty: {difficulty}\n> Importance: {importance}\n>\n"
             f"> You should spend up to {minutes} minutes on this exercise.\n> ```\n\n"
-            f"{dedent(task).strip()}"
+            f"{cleandoc(task)}"
         )
         code(answer if kind == "solutions" else stub, "exercise-definition")
         code(test, "exercise-test")
         md(
-            f"<details><summary>Hint</summary>\n\n{dedent(hint).strip()}\n\n</details>\n\n"
+            f"<details><summary>Hint</summary>\n\n{cleandoc(hint)}\n\n</details>\n\n"
             f"<details><summary>Solution</summary>\n\n```python\n{answer}\n```\n\n</details>"
         )
 
@@ -38,21 +39,23 @@ def build_cells(kind: str) -> list:
 
     The next token in `| oak red` is `OAK`. Replace `red` with `blue` and the answer stays
     `OAK`. You'll train a one-block causal Transformer to learn this toy language. It also has
-    to predict the next random tree and color. Your model can learn the alias perfectly and
-    still have substantial next-token loss. The grammar itself leaves about 1.109 nats
-    per token that even an ideal next-token predictor must pay on average.
+    to predict the next random tree and color. Would you spend a fixed amount of training
+    work on a wider model, more updates of a narrow model, or a fresh learning-rate sweep?
+    We'll separate the cost of each training run from the cost of choosing it.
 
     In this section you will:
 
     - build and check a next-token language model using a test that changes only future tokens;
-    - draw a learning-rate sweep and see how the preferred rate depends on when you stop;
+    - draw a learning-rate sweep and check whether the preferred rate changes with the deadline;
     - transfer a tuned rate to a wider model and compare with retuning on validation;
     - measure scaling at equal updates and at a matched estimate of training work, alongside
       no-update and high-rate controls.
 
-    **Prerequisites.** Python and PyTorch tensors, cross-entropy, and a first look at attention.
-    See [ARENA 0.3 Optimization](https://github.com/shinobiultra/ARENA_3.0_Extended/blob/73fbd6fa98173775dbdb33a63a1c298677aefbe1/chapter0_fundamentals/exercises/part3_optimization/0.3_Optimization_exercises.ipynb)
-    and [ARENA 1.1 Transformer from Scratch](https://github.com/shinobiultra/ARENA_3.0_Extended/blob/73fbd6fa98173775dbdb33a63a1c298677aefbe1/chapter1_transformer_interp/exercises/part1_transformer_from_scratch/1.1_Transformer_from_Scratch_exercises.ipynb).
+    **Prerequisites.** Python, PyTorch tensors, cross-entropy and
+    [ARENA 0.3 Optimization](https://github.com/shinobiultra/ARENA_3.0_Extended/blob/73fbd6fa98173775dbdb33a63a1c298677aefbe1/chapter0_fundamentals/exercises/part3_optimization/0.3_Optimization_exercises.ipynb).
+    We'll build the attention mask together. Later,
+    [ARENA 1.1 Transformer from Scratch](https://github.com/shinobiultra/ARENA_3.0_Extended/blob/73fbd6fa98173775dbdb33a63a1c298677aefbe1/chapter1_transformer_interp/exercises/part1_transformer_from_scratch/1.1_Transformer_from_Scratch_exercises.ipynb)
+    takes you through the whole model.
     ''')
     md('''
     ## Content & Learning Objectives
@@ -186,7 +189,10 @@ def build_cells(kind: str) -> list:
     compare selected settings on `test`, and reserve `quiz_rows` for the final cell.
 
     Attention lets the prediction made at a color token use the earlier key. Picture each
-    query position distributing one unit of weight among the positions it can see. At row 0
+    query position distributing one unit of weight among the positions it can see. Its query
+    is a vector describing what to look for. Each position offers a key to match against
+    and a value to read. A larger query–key dot product gives that value more weight.
+    At row 0
     all that weight goes to position 0. At row 2 it can be shared over positions 0, 1 and 2.
     A plausible-looking low loss is meaningless if that row can read the future alias.
     ''')
@@ -386,20 +392,30 @@ def build_cells(kind: str) -> list:
             model, oracle = init_model(12, 6), init_model(12, 6)
             initial = panel_nll(oracle, eval_rows)
             reference = torch.optim.AdamW(oracle.parameters(), lr=0.01, weight_decay=0.0)
-            for row in order:
+            for step, row in enumerate(order, start=1):
                 oracle.train()
                 reference.zero_grad()
                 logits = oracle(train_rows[row, :-1])
                 F.cross_entropy(logits.transpose(1, 2), train_rows[row, 1:]).backward()
                 reference.step()
-            history = fn(model, train_rows, eval_rows, order, 0.01, (0, 3))
-            assert set(history) == {0, 3}
-            assert history[0] == initial
+                if step == 1:
+                    after_one = panel_nll(oracle, eval_rows)
+            # The first evaluation puts the model in eval mode. Check each backward pass.
+            def check_mode(grad):
+                assert model.training, "Call model.train() before updating after an evaluation."
+
+            hook = model.read.weight.register_hook(check_mode)
+            history = fn(model, train_rows, eval_rows, order, 0.01, (0, 1, 3))
+            hook.remove()
+            assert set(history) == {0, 1, 3}
+            assert math.isclose(history[0], initial, abs_tol=1e-6)
+            assert abs(history[1] - after_one) < 1e-6, "Measure step 1 just after the first update."
             assert abs(history[3] - panel_nll(oracle, eval_rows)) < 1e-6
             for param, expected in zip(model.parameters(), oracle.parameters(), strict=True):
                 torch.testing.assert_close(param, expected, rtol=0, atol=1e-6)
             fixed = fn(init_model(12, 6), train_rows, eval_rows, order, 0.0, (0, 1, 3))
-            assert fixed == {0: initial, 1: initial, 3: initial}
+            assert set(fixed) == {0, 1, 3}
+            assert all(math.isclose(value, initial, abs_tol=1e-6) for value in fixed.values())
             print("Exact update order, held-out evaluation and zero-rate control passed.")
 
         test_fit_trace(fit_trace)
@@ -479,7 +495,9 @@ def build_cells(kind: str) -> list:
     plt.show()
     ''')
     md('''
-    <details><summary>Help - how should I interpret this?</summary>
+    Which early failure recovers by the later deadline? Does the winning rate change?
+
+    <details><summary>Answer</summary>
 
     At widths 12 and 36 the same rate wins at updates 8 and 72, but the winning rate is
     different across widths (`0.08` versus `0.02`). With width 36 the `0.32` rate gets
@@ -500,6 +518,56 @@ def build_cells(kind: str) -> list:
     cost of attention scores, memory traffic and evaluation. Use it as an accounting choice,
     not as measured FLOPs or wall time. Compare both views before saying wider is better.
 
+    ''')
+    exercise(
+        "Compare rates and controls on matched seeds",
+        "🔴🔴🔴⚪⚪",
+        "🔵🔵🔵🔵🔵",
+        9,
+        '''Implement `compare_runs(settings, seeds, panel, run_one)`. Each label in
+        `settings` maps to a frozen `(width, rate, updates)`. Use the same seeds in the
+        same order for each arm, including the zero-rate control. For each combination
+        call `run_one(width, rate, updates, seed, panel)` once and read the requested
+        endpoint from its history. Return one NumPy vector per label in a dictionary.
+        No choosing rates, seeds or checkpoints on this panel.''',
+        '''One seed can train badly. Which comparison becomes impossible if you
+        average the seeds before returning or sort each arm by loss?''',
+        '''
+        def compare_runs(settings, seeds, panel, run_one):
+            raise NotImplementedError("Keep the per-seed endpoints of every arm.")
+        ''',
+        '''
+        def compare_runs(settings, seeds, panel, run_one):
+            scores = {}
+            for label, (width, rate, updates) in settings.items():
+                scores[label] = np.array([
+                    run_one(width, rate, updates, seed, panel)[updates] for seed in seeds
+                ])
+            return scores
+        ''',
+        '''
+        def test_compare_runs(fn):
+            calls, panel = [], object()
+
+            def trace(width, rate, updates, seed, data):
+                assert data is panel, "Use the supplied panel in every arm."
+                calls.append((width, rate, updates, seed))
+                return {0: -1., updates: width + seed - rate * updates}
+
+            arms = {"base": (8, 0., 4), "new": (12, 0.25, 2)}
+            scored = fn(arms, (5, 2), panel, trace)
+            assert set(scored) == set(arms)
+            for vector in scored.values():
+                assert isinstance(vector, np.ndarray) and vector.shape == (2,), "Return one NumPy vector per arm."
+            np.testing.assert_allclose(scored["base"], [13., 10.])
+            np.testing.assert_allclose(scored["new"], [16.5, 13.5])
+            assert sorted(calls) == sorted((*args, s) for args in arms.values() for s in (5, 2))
+            print("Both arms used the same seeds and the requested endpoints.")
+
+        test_compare_runs(compare_runs)
+        ''',
+    )
+    md('''
     **Make a prediction first:** if the wide model gets fewer updates under the proxy-matched
     budget, can retuning still make it catch the narrow model on test loss?
     ''')
@@ -515,10 +583,9 @@ def build_cells(kind: str) -> list:
         "Wide · high rate": (wide, 0.32, STEPS),
         "Wide · no update": (wide, 0.0, STEPS),
     }
-    test_scores = {}
+    test_scores = compare_runs(settings, MAIN_SEEDS, test, run)
     for label, (width, lr, budget) in settings.items():
-        losses = np.array([run(width, lr, budget, seed, test)[budget] for seed in MAIN_SEEDS])
-        test_scores[label] = losses
+        losses = test_scores[label]
         work = PARAMS[width] * budget * BATCH * (ROW_LENGTH - 1)
         print(f"{label:23} rate={lr:7.4f} updates={budget:2} proxy={work / 1e6:6.1f}M"
               f"  test={losses.mean():.3f}  seeds={np.round(losses, 3)}")
@@ -537,7 +604,9 @@ def build_cells(kind: str) -> list:
     plt.show()
     ''')
     md('''
-    <details><summary>Help - how should I interpret this?</summary>
+    Which comparison reverses when you charge for the width of each update?
+
+    <details><summary>Answer</summary>
 
     At 72 updates the validation-selected wide model scores 1.128 nats/token on test,
     compared with 1.188 for the tuned narrow model. Direct transfer of `0.08` to width
@@ -547,6 +616,12 @@ def build_cells(kind: str) -> list:
     53.5 million for the narrow model) and is still at 1.627. Both comparisons use rates
     selected for the actual budget. The reversal depends on how you count the budget.
     The high-rate and no-update controls score 2.409 and 3.420 nats/token.
+
+    **If your values differ**, first check the initial loss, the batch indices and the gradients.
+    Even equivalent reductions can accumulate different rounding errors across updates. Keeping
+    the same seeds and scoring the same wide transfer with cross-entropy over transposed logits
+    instead of flattened rows gave 1.454 here. Compare your paired differences before inferring
+    that a small gap on one seed will recur. Quiz reveals use the worked implementation.
 
     </details>
 
@@ -573,6 +648,41 @@ def build_cells(kind: str) -> list:
     print(f"Batch {BATCH}, {STEPS} updates: {control:.3f}. "
           f"Batch {other_batch}, {other_steps} updates: {changed:.3f} nats/token.")
     ''')
+    md(r"""
+    ### Exercise · Price the sweep (no code)
+
+    > ```yaml
+    > Difficulty: 🔴🔴🔴⚪⚪
+    > Importance: 🔵🔵🔵🔵⚪
+    >
+    > You should spend up to 5 minutes on this exercise.
+    > ```
+
+    Two reports each show a wide model trained for 72 updates. One copies an
+    already known narrow rate. The other chooses from seven wide rates using
+    three seeds each. Suppose you then rerun the chosen wide rate on all three
+    seeds for test in either report. How many training updates does each strategy
+    pay for? Count the zero-rate pass, ignore evaluation and treat the narrow
+    search as already paid. What does the loss plot leave out?
+
+    <details><summary>Hint</summary>
+
+    How many distinct model trajectories does choosing a rate require?
+
+    </details>
+
+    <details><summary>Solution</summary>
+
+    Copying costs $3 × 72 = 216$ updates. Searching then rerunning costs
+    $(7 + 1) × 3 × 72 = 1{,}728$. The zero-rate run still computes gradients.
+    Keeping the winning checkpoints could avoid the last 216 updates. The loss
+    plot charges the budget of one candidate. A choice under a total training
+    budget would also have to pay for search.
+
+    </details>
+
+    **What did we establish?** The paired transfer measures a rate choice at fixed width and updates. The proxy comparison changes both width and updates.
+    """)
     md('## 🎯 Held-out Quiz')
     md('''
     Allow 20–25 minutes. Use the sweep, loss floor and budget comparison to make each
@@ -733,6 +843,13 @@ def build_cells(kind: str) -> list:
     order and initial parameters for the two settings, so the two members of a pair share
     sources of variation. Seed spread here is descriptive.
 
+    **If your mean crosses an edge**, keep both results. For Q5, a second solution that multiplies
+    by the inverse square root in attention and flattens the targets measured 1.166 instead of
+    0.735. At a large learning rate, even rounding differences can change the fitted model.
+    Rerun one seed with the same weights and batch order, changing only one operation.
+    Compare losses at the first update and the last. A gap on the first forward pass that
+    exceeds rounding error calls for checking the mask, targets and loss reduction first.
+
     </details>
 
     **What this quiz tested**
@@ -793,10 +910,17 @@ def build_cells(kind: str) -> list:
     fig.suptitle("Five predictions on new strings and training seeds")
     plt.show()
 
+    # Check the written answers against the means in the reveals before comparing your own run.
+    worked_means = {"Q1": 1.555, "Q2": 0.776, "Q3": 2.235, "Q4": 1.129, "Q5": 0.735}
     for question, scores in by_question.items():
         edges = quiz_edges[question]
+        assert np.isfinite(scores).all(), (question, scores)
+        written = quiz.questions[question].key_text
+        assert "abcde"[sum(worked_means[question] >= edge for edge in edges)] == written
         live_key = "abcde"[sum(scores.mean() >= edge for edge in edges)]
-        assert live_key == quiz.questions[question].key_text, (question, scores, live_key)
+        if live_key != written:
+            print(f"{question} landed in {live_key} on your run and {written} in the worked run. "
+                  "Keep the original score. Compare the three paired results before changing code.")
     ''')
     md('''
     ## ☆ Bonus

@@ -17,9 +17,9 @@
       "check": "Check equal outputs before pruning. Avoid assuming a rotation commutes with an elementwise nonlinearity.",
       "statistics": {
         "family": "Agreement",
-        "case": "Rate the same neuron labels in a balanced and a rare-feature sample.",
-        "check": "Reconstruct observed and expected disagreement from the pooled pairable ratings. Explain how reliability can shift without a change in raw agreement.",
-        "connection": "If the ratings are almost all negative, raw agreement alone is uninformative about a rare positive. Draw the pooled baseline before calculating α."
+        "case": "Two readers see the examples that most activate each neuron of a toy MLP and vote on whether it detects dates. Counts (both yes, split, both no) are (9, 2, 9) in panel A and (1, 2, 17) in B. Each panel also has four neurons with only one vote. For nominal Krippendorff’s α use paired ratings only. With y yes and n no votes, N = y + n, expected disagreement D = 2yn / (N(N − 1)). Which panel has higher α = 1 − (fraction of paired neurons with split votes)/D?",
+        "check": "Set aside the four single votes per panel. Both panels have 18/20 agreement and 2/20 disagreement. Of 40 votes in A, 20 are yes and 20 no, so D = 800/1560 and α = 1 − 0.1 × 1560/800 = 0.805. In B, 4 yes and 36 no give D = 288/1560 and α ≈ 0.458. Random pairs of votes in B would rarely disagree, so the same two splits count more against reliability. Agreement alone cannot tell you whether the model uses these neurons to predict dates.",
+        "connection": "In G8’s Neuron Atlas, suppose two readers see one pole and agree that the neuron detects dates. What examples at the opposite pole could change their minds?"
       },
       "ideas": [
         {
@@ -45,9 +45,9 @@
       "check": "Report signed cosines, reconstruction costs and the basis. Include a compensated basis-change control.",
       "statistics": {
         "family": "F1",
-        "case": "Double the number of jointly present features and hold the feature detector fixed.",
-        "check": "A change to overlap can change both counts and conditional error rates. Recompute TP, FP and FN before predicting F1.",
-        "connection": "Sketch the two opposite decoder directions and the origin. Which pair of equally frequent features is safe to put on opposite rays? What changes if they now co-occur?"
+        "case": "Across 20 toy tokens, binary features A and B write +1 and −1 on a shared axis when present. A occurs 8 times, B occurs 6 times and 2 tokens have both. A frozen detector reports A if the sum is positive or a nuisance cue appears. In each sample the cue occurs on exactly half the tokens containing neither and nowhere else. If overlap doubles with both marginal counts fixed, how does A’s F1 = 2TP / (2TP + FP + FN) change?",
+        "check": "At first, 6 tokens have A alone and 20 − 8 − 6 + 2 = 8 have neither. The two joint tokens cancel. That gives (TP, FP, FN) = (6, 4, 2) and F1 = 12/18 ≈ 0.667. With 4 joint tokens, only 4 have A alone and 10 have neither. Now (4, 5, 4) gives F1 = 8/17 ≈ 0.471. More collisions cost true positives, and the nuisance cue gets more chances to fool the same detector.",
+        "connection": "In the A11 toy model, draw two opposite unit vectors. When the features fire equally strongly, can you tell “both” from “neither” by looking at their sum?"
       },
       "ideas": [
         {
@@ -73,8 +73,9 @@
       "check": "Identify which comparison isolates width. Preserve source families in the split and report the fitting budget.",
       "statistics": {
         "family": "Independent units",
-        "case": "A memorized sequence appears in fifty near-identical passages.",
-        "check": "Use a source-family split for generalization to new sources. Preserve all duplicate evidence for a separate frequency analysis."
+        "case": "You pick a neuron and firing threshold after seeing a phrase the model memorised from one training source. Freeze both choices. You find 50 near-duplicate passages from that source, each containing the phrase once. Sample five new sources independently from those containing the phrase and pick one occurrence at random in each. The neuron fires on all 50 repeats and two new occurrences. How often would you expect it to fire on one such occurrence from a new source? What does the pooled rate measure?",
+        "check": "The five new sources give 2/5 = 40%. Changing one outcome moves the estimate by 20 percentage points. Keep each source together when resampling. Pooling gives 52/55 ≈ 94.5% for this mix of occurrences. Fifty come from the source you used to pick the neuron. You’d need examples without the phrase to judge selectivity.",
+        "connection": "In the coin experiment, *dog* and *dogs* share a label. Which rows must stay together if you want to test the probe on a new noun?"
       }
     },
     "W14": {
@@ -93,8 +94,9 @@
       "check": "Hold out templates and control tokenization. A missing neuron response cannot establish loss of the fact.",
       "statistics": {
         "family": "Evidence",
-        "case": "Compare deletion of a high-scoring neuron with deleting a matched control.",
-        "check": "Check intervention magnitude, ordinary task damage and recovery. A decodable year alone cannot localize a memory."
+        "case": "Imagine a neuron that predicts years well. On 10 held-out year questions and 10 unrelated questions, mean correct-minus-foil logit gaps start at (4, 4), years first. Zeroing that neuron gives (1, 2). Restoring it recovers (4, 4). Zeroing only a different neuron in the same layer, matched for the norm of the removed activations, gives (2, 3). For each deletion, subtract the mean logit-gap drop on unrelated questions from the drop on year questions. Which deletion has the larger adjusted drop, if either?",
+        "check": "Deleting the candidate costs 3 logits on years and 2 on unrelated facts, leaving 3 − 2 = 1 extra logit of damage on years. The control gives the same excess damage, 2 − 1 = 1 logit. The contrast is zero. Restoring the candidate reverses its effects on both groups. The larger raw drop could reflect a broader role in answering questions. The mean gaps alone cannot tell us how many answers changed from right to wrong.",
+        "connection": "When you swap the state at *door*, keep the *are* minus *is* score for each sentence before and after the swap. Which margins move without crossing zero?"
       }
     },
     "W15": {
@@ -113,8 +115,9 @@
       "check": "Match the edit size and test the predicted direction before extending to a text task.",
       "statistics": {
         "family": "Many tries",
-        "case": "Choose the best of several axes and manifold fits.",
-        "check": "Select geometry and regularization on development data. Test the frozen choice on unseen angles or an outer split."
+        "case": "You keep the most accurate of three axis readers and three ring fits. At five development angles each predicts whether editing a toy model’s hidden state moves the decoded angle clockwise or anticlockwise. Under a null model, each family makes a single fair guess per angle shared by all three fits. Guesses are independent across angles and families. How likely is a perfect winning score, and where should you measure the winner’s accuracy?",
+        "check": "There are two independent chances at a perfect score. Each family has probability (1/2)⁵ = 1/32 of getting every direction right. The chance that at least one succeeds is 1 − (31/32)² = 63/1024 ≈ 6.15%. Counting six independent tries would exaggerate the risk here. Break ties without using the test angles. Freeze the winning reader and its regularisation before scoring it on those untouched angles. The development score reflects the search as well as the reader.",
+        "connection": "The notebook chose a period of 550 by fitting GPT-2’s position vectors. If you chose it by how well the edit moved a head’s attention, which texts would you reserve to test that choice?"
       }
     }
   },

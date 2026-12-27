@@ -156,9 +156,15 @@ def build_cells(kind: str) -> list:
         ''',
         '''
         cases = np.array([[1, 2, 3, 3, 0], [1, 0, 3, 3, 2], [3, 3, 0, 1, 2]])
-        np.testing.assert_array_equal(ring_label(cases), [True, False, True])
-        np.testing.assert_array_equal(ring_label(cases, (2, 1, 0)), [False, True, False])
-        assert ring_label(cases[:0]).shape == (0,)
+        for labels_found, expected in [
+            (ring_label(cases), [True, False, True]),
+            (ring_label(cases, (2, 1, 0)), [False, True, False]),
+            (ring_label(cases[:0]), []),
+        ]:
+            assert np.asarray(labels_found).dtype == np.bool_, (
+                "Return a Boolean mask. NumPy treats integer zeros and ones as row indices."
+            )
+            np.testing.assert_array_equal(labels_found, np.array(expected, dtype=bool), strict=True)
         print("Both seam cases, clockwise order and an empty batch passed.")
         ''',
         "Line up the symbol at each start with the following two symbols using `np.roll`. Which axis holds positions?",
@@ -287,7 +293,9 @@ def build_cells(kind: str) -> list:
         print(f"{label}: {coverage:.1%} coverage, {accuracy:.1%} accuracy")
     ''')
     md('''
-    <details><summary>Help - how should I interpret this?</summary>
+    Which split lets a memorizer recover arbitrary labels?
+
+    <details><summary>Answer</summary>
 
     The memorizer gets every label right on views of seen families. On unseen families it
     falls back to one constant prediction and its accuracy is the test fraction labelled
@@ -414,6 +422,7 @@ def build_cells(kind: str) -> list:
             readout.bias.zero_()
         x = torch.tensor([[1, 2, 3, 3, 0], [1, 2, 3, 0, 0], [0, 1, 2, 0, 0]])
         torch.testing.assert_close(shared_logits(x, detector, readout), torch.tensor([1., 2., 2.]))
+        torch.testing.assert_close(shared_logits(x[:1], detector, readout), torch.tensor([1.]))
         torch.testing.assert_close(shared_logits(x, detector, readout, wrap=False), torch.tensor([-1., 0., 2.]))
         generator = torch.Generator().manual_seed(7)
         for shift in range(1, 8):
@@ -452,7 +461,9 @@ def build_cells(kind: str) -> list:
         `(families, views)` sharing the same rows and columns. Compute each family's
         accuracy difference across its views. Use `rng.integers` to draw `draws` samples
         of `len(new_correct)` families with replacement, and return a vector of `draws`
-        mean differences. Preserve the sign `new - base`.
+        mean differences. Preserve the sign `new - base`. To reproduce the exact
+        interval below, draw the family indices one bootstrap sample at a time
+        or as a single array of shape `(draws, families)`.
         ''',
         '''
         def paired_family_bootstrap(new_correct, base_correct, rng, draws):
@@ -468,10 +479,16 @@ def build_cells(kind: str) -> list:
         new = np.array([[True, True], [True, False], [False, False]])
         base = np.array([[True, False], [True, True], [False, False]])
         draws = paired_family_bootstrap(new, base, np.random.default_rng(59), draws=7)
-        oracle_rng = np.random.default_rng(59)
-        hand_deltas = [0.5, -0.5, 0.0]
-        expected = [sum(hand_deltas[i] for i in oracle_rng.integers(0, 3, size=3)) / 3 for _ in range(7)]
-        np.testing.assert_allclose(draws, expected)
+        # The three family differences are +1/2, -1/2 and 0. Every mean of
+        # three must be a multiple of 1/6, regardless of how you arrange the draws.
+        assert np.shape(draws) == (7,)
+        sixths = 6 * np.asarray(draws)
+        np.testing.assert_allclose(sixths, np.rint(sixths), atol=1e-6)
+        assert np.max(np.abs(sixths)) <= 3
+        # The same 21 indices can fill rows or columns. Their overall mean is fixed.
+        indices = np.random.default_rng(59).integers(0, 3, size=21)
+        expected = np.array([0.5, -0.5, 0.0])[indices].mean()
+        np.testing.assert_allclose(np.mean(draws), expected, atol=1e-7)
         paired = paired_family_bootstrap(new, new, np.random.default_rng(24), draws=8)
         np.testing.assert_array_equal(paired, np.zeros(8))
         print("Signed differences, whole families and paired sampling passed.")
@@ -593,7 +610,9 @@ def build_cells(kind: str) -> list:
           f" paired family bootstrap [{interval[0]:+.3f}, {interval[1]:+.3f}]")
     ''')
     md('''
-    <details><summary>Help - how should I interpret this?</summary>
+    At 64 families, which reader gains from seeing new rotations?
+
+    <details><summary>Answer</summary>
 
     At 64 families, the flat reader moves from **62.4%** with repeats to **84.1%** with rotations.
     The seed-11 improvement is 23.0 percentage points and the paired family resampling interval
@@ -616,6 +635,103 @@ def build_cells(kind: str) -> list:
     A new labelled family and a new view have different costs and can have different benefits.
     Correct rotations improved the flat model at every budget we ran. The shared reader can
     use a detector learned at any position and already handles rotations by construction.
+
+    ### Could a reader pass without seeing a ring?
+
+    Look back at `make_pool`. We interleaved one negative and one positive to keep
+    the training budgets balanced. The rule also puts information into the **order**
+    of the evaluation families. A predictor with access to the row number could use it.
+    Test that possibility on one original view per family, keeping the ring and
+    its label together. Use a fixed trained model and do no further tuning.
+    ''')
+    exercise(
+        '''
+        ### Exercise 6 · Compare a classifier with an order-only rule
+
+        > Difficulty 🔴🔴🔴⚪⚪
+        >
+        > Importance 🔵🔵🔵🔵⚪
+        >
+        > You should spend up to 9 minutes on this exercise.
+
+        `rows` contains one ring per family and `truth` is a NumPy vector of
+        binary labels. `predict(rows)` returns one prediction per row. Score it
+        beside a rule that always alternates 0, 1, 0, 1 in presentation order.
+        Repeat after applying permutation `order` to **both** rows and labels.
+        Call the predictor on both orderings. Return a 2×2 array of accuracies
+        with original and permuted order as rows, model and alternating rule as columns.
+        Keep the inputs unchanged.
+        ''',
+        '''
+        def compare_order(predict, rows, truth, order):
+            raise NotImplementedError("Check what travels with the example.")
+        ''',
+        '''
+        def compare_order(predict, rows, truth, order):
+            alternating = np.arange(len(truth)) % 2
+            def score(x, y):
+                return [(predict(x) == y).mean(), (alternating == y).mean()]
+            return np.array([score(rows, truth), score(rows[order], truth[order])])
+        ''',
+        '''
+        def test_order(fn):
+            x = np.array([[0], [1], [1], [0]])
+            y = np.array([0, 1, 0, 1])
+            # A one-step rotation differs from its inverse.
+            order = np.array([1, 2, 3, 0])
+            calls = []
+            def predict(rows):
+                calls.append(rows.copy())
+                return rows[:, 0]
+            np.testing.assert_allclose(fn(predict, x, y, order), [[0.5, 1.], [0.5, 0.]])
+            np.testing.assert_array_equal(x[:, 0], [0, 1, 1, 0])
+            np.testing.assert_array_equal(y, [0, 1, 0, 1])
+            assert any(np.array_equal(item, x[order]) for item in calls), "Call predict on rows[order]."
+            shuffled = np.array([3, 0, 1, 2])
+            np.testing.assert_allclose(fn(predict, x, x[:, 0], shuffled), [[1., .5], [1., .5]])
+            # A deliberately order-dependent predictor must get a new call too.
+            np.testing.assert_allclose(
+                fn(lambda rows: np.arange(len(rows)) % 2, x, y, order),
+                [[1., 1.], [0., 0.]],
+            )
+            print("Model, order-only rival and reordered labels checked.")
+
+        test_order(compare_order)
+        ''',
+        "Which prediction should stay in the same slot when a ring moves to a different slot?",
+        "Model, order-only rival and reordered labels checked.",
+    )
+    md('''
+    **Make a prediction first:** Which reader will change its score when we shuffle
+    all 384 families? Would using distinct training and test families prevent it?
+    ''')
+    code('''
+    fixed_reader = fit(64, METHODS["Flat · rotate"], 11)
+
+    @torch.no_grad()
+    def read_rows(rows):
+        return (fixed_reader(torch.from_numpy(rows)) > 0).numpy()
+
+    order = np.random.default_rng(59).permutation(len(pool_test))
+    print("First six labels before and after the shuffle:", y_test[:6], y_test[order][:6])
+    order_scores = compare_order(read_rows, pool_test, y_test, order)
+    print("                        Flat reader   Order only")
+    for label, pair in zip(("Original order", "Shuffled families"), order_scores, strict=True):
+        print(f"{label:22s} {pair[0]:10.1%}   {pair[1]:10.1%}")
+    ''')
+    md('''
+    Which score could you get from an empty file with exactly the right number of rows?
+
+    <details><summary>Answer</summary>
+
+    The alternating rule scores 100% in the original order because we built the table
+    that way. It falls to 53.6% after the shuffle. Our model reads each ring
+    independently and keeps its 85.4% accuracy. This checks one possible leak. A different leak,
+    such as seeing rotated duplicates in training, would survive the shuffle.
+    This diagnostic uses only the original view, so its score can differ from the
+    eight-view family means on the previous plot.
+
+    </details>
 
     ## Try it yourself
 
@@ -652,6 +768,39 @@ def build_cells(kind: str) -> list:
     the four consecutive starts, and **83.1%** for all eight starts. These are measurements
     on the same development families and one training seed.
     ''')
+    md(r"""
+    ### Exercise · Which average belongs to a family? (no code)
+
+    > ```yaml
+    > Difficulty: 🔴🔴🔴⚪⚪
+    > Importance: 🔵🔵🔵🔵⚪
+    >
+    > You should spend up to 5 minutes on this exercise.
+    > ```
+
+    A data-cleaning step leaves eight test views for one family and two
+    for another. Model A gets 6/8 and 0/2 right. Model B gets 3/8 and 2/2.
+    Which model wins over all rows? Which wins on the average family? What
+    must change in the paired bootstrap if families have unequal coverage?
+
+    <details><summary>Hint</summary>
+
+    Start by sampling a family uniformly. What is the chance that it is the second family?
+
+    </details>
+
+    <details><summary>Solution</summary>
+
+    A wins over rows, 60% to 50%. The equal-family scores are 37.5% for
+    A and 68.75% for B. Compute each model’s rate within each family, then
+    resample the paired differences between those rates, with one vote per
+    family. Missing views might still be harder than retained ones. Report
+    coverage and check why those six views disappeared.
+
+    </details>
+
+    **What did we establish?** The lookup checks family overlap. The rotation contrast fixes presentation count. The order shuffle checks whether a decision travels with its ring.
+    """)
     md('## 🎯 Held-out Quiz')
     md('''
     Allow 20–25 minutes. Predict each outcome before you run the quiz experiments. Use one
@@ -715,7 +864,8 @@ def build_cells(kind: str) -> list:
 
     **From the lesson.** Rotating inputs helped the flat reader. **This question changes** the
     budget to 128 families and trains on just two starting positions, opposite each other.
-    This keeps eight presentations per training family.
+    Each family still has eight rows in the training table. We sample those rows
+    with replacement, so a family can appear more or less often during training.
 
     ```diff
     - fit(64, (False, VIEWS, False), seed)
@@ -850,7 +1000,8 @@ def build_cells(kind: str) -> list:
         (test_rows[:, :-2] == 0) & (test_rows[:, 1:-1] == 1) & (test_rows[:, 2:] == 2)
     ).any(axis=1)
     seam = ring_label(test_rows) & ~window_inside
-    assert seam.sum() == 380
+    assert seam.dtype == np.bool_ and seam.shape == test_views_truth.shape
+    assert seam.sum() == 380 and test_views_truth[seam].all()
 
     _, covered = lookup_predictions(rings[:32], random_labels[:32], np.roll(rings[:80], -3, axis=1))
     quiz_values["Q3"] = [covered.mean()]
@@ -874,7 +1025,10 @@ def build_cells(kind: str) -> list:
         "Q5": [0.38, 0.57, 0.67, 0.77],
     }
     metric_names = ["Rotation gain", "Seam recall drop", "Family coverage", "Two-view accuracy", "Shuffled accuracy"]
-    medians = {qid: float(np.median(values)) for qid, values in quiz_values.items()}
+    medians = {}
+    for qid, values in quiz_values.items():
+        assert np.isfinite(values).all(), (qid, values)
+        medians[qid] = float(np.median(values))
     figure, axes = plt.subplots(5, 1, figsize=(7.5, 7.5), layout="constrained")
     for ax, (qid, values), label in zip(axes, quiz_values.items(), metric_names, strict=True):
         median = medians[qid]
@@ -888,7 +1042,10 @@ def build_cells(kind: str) -> list:
     axes[0].legend(loc="upper left", ncols=2, bbox_to_anchor=(0, 1.32), frameon=False)
     figure.suptitle("New settings tested on the compass-ring task")
     plt.show()
-    observed_key = {qid: "abcde"[sum(value >= edge for edge in edges[qid])] for qid, value in medians.items()}
+    observed_key = {}
+    for qid, value in medians.items():
+        assert np.isfinite(value), (qid, value)
+        observed_key[qid] = "abcde"[sum(value >= edge for edge in edges[qid])]
     assert observed_key == {qid: item.key for qid, item in quiz.questions.items()}, observed_key
     ''')
     md('''
