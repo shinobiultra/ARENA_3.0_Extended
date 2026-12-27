@@ -261,14 +261,25 @@ def signature_toy(times, spectra, curves, errors, alignments):
     fig, axes = plt.subplots(1, 3, figsize=(15, 4), constrained_layout=True)
     for j in range(2):
         axes[0].plot(times, spectra[:, j], marker="o", label=f"singular value {j + 1}")
-    axes[0].plot(times, alignments, "--", label="top output / proxy alignment")
+    defined = spectra[:, 0] > 0
+    axes[0].plot(times[defined], alignments[defined], "D", ms=6, markerfacecolor="none",
+                 label="top output / proxy alignment")
     axes[0].set(xlabel="Planted checkpoint time", ylabel="Singular value / alignment", title="Which mode is dominant?")
+    # Several conditions coincide exactly. Nested markers keep the sampled points visible.
+    styles = {
+        "adapter": dict(marker="o", ms=9, lw=3, color="#007c91"),
+        "targeted removal": dict(marker="s", ms=7, lw=1.8, ls="--", mfc="white", color="#d1495b"),
+        "dominant removal": dict(marker="x", ms=5, lw=1.3, ls=":", color="#242e43"),
+        "rank-1 truncation": dict(marker="+", ms=6, lw=1.1, ls="--", color="#de8f05"),
+        "same-rank/norm random": dict(marker="^", ms=4, lw=1.6, color="#8256b5"),
+        "zero adapter": dict(marker=".", ms=4, lw=1, ls=":", color="#60676c"),
+    }
     for label, values in curves.items():
-        axes[1].plot(times, values, marker=".", label=label)
+        axes[1].plot(times, values, label=label, **styles.get(label, {}))
     axes[1].axhline(0.5, color="grey", linestyle=":", label="frozen 50% threshold")
     axes[1].set(xlabel="Planted checkpoint time", ylabel="Proxy label flip fraction", ylim=(-0.05, 1.05), title="Proxy drift and controls")
     for label, values in errors.items():
-        axes[2].plot(times, values, marker=".", label=label)
+        axes[2].plot(times, values, label=label, **styles.get(label, {}))
     axes[2].set(xlabel="Planted checkpoint time", ylabel="Narrow task RMSE", title="Did mitigation preserve the task?")
     for ax in axes:
         ax.legend(fontsize=8)
