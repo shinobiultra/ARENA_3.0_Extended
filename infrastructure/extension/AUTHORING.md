@@ -210,6 +210,8 @@ Training loops, long experiments and anything that loads a model go in cells tag
   produces is saved to `media/NAME.png` and pre-filled under the cell in the exercises notebook. The cell must produce
   exactly as many images as `media/` names it lists. Use matplotlib (or anything that renders `image/png`) for
   these figures; plotly figures don't produce PNGs here (no kaleido), so use plotly only for extra interactive plots.
+  The build puts each such figure, in the exercises notebook and on the page, inside a closed "Expected figure (make
+  your prediction first)" dropdown; pictures in ordinary text stay open, and the solutions notebook is unchanged.
 - Every figure needs a title, axis labels, a legend when there's more than one series, and the control on the same axes.
 
 ### tests.py and utils.py
