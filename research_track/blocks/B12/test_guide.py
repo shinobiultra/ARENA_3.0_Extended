@@ -152,6 +152,21 @@ def test_the_week_pages_have_the_names_of_the_guide():
     assert {week: row["name"] for week, row in weeks.items()} == dict(headings)
 
 
+def test_other_pages_find_the_exercise_of_w57():
+    here = build_notebooks.HERE
+    guide = (here / "README.md").read_text(encoding="utf-8")
+    # "Write the comparison" shows EXERCISE.md. Without that file, it would start at this heading.
+    assert (here / "EXERCISE.md").is_file()
+    week = next(part for part in re.split(r"(?m)^## ", guide) if part.startswith("W57"))
+    assert "`solve(" in week.split("\n### Exercise ")[1]
+    # The list of blocks links to a heading of this guide.
+    titles = re.findall(r"(?m)^#+ (.+)$", guide)
+    anchors = {re.sub(r"[^\w -]", "", title.lower()).replace(" ", "-") for title in titles}
+    listed = (here.parent / "README.md").read_text(encoding="utf-8")
+    links = re.findall(r"B12/README\.md#([\w-]+)", listed)
+    assert links and set(links) <= anchors
+
+
 def test_the_guide_has_no_open_slots():
     assert SLOT not in (core.HERE / "README.md").read_text(encoding="utf-8")
 

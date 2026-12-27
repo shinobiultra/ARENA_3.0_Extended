@@ -438,7 +438,13 @@ Don't trust our numbers too much. We tried 16 alarms, and we looked at home for 
 
 ### Bonus · The same question in the toy model
 
-Here an alert is useful if it arrives within 10 seconds. In some scenes, something covers part of the front, whether there's a cup or not. A mistake in a covered scene counts ten points, and any other mistake one. In [Which alerts should a reviewer see first?](EXERCISE.md) you build the two queues yourself. The guide's version compares them with a budget and without one.
+Here an alert is useful if it arrives within 10 seconds. In some scenes, something covers part of the front, whether there's a cup or not. A mistake in a covered scene counts ten points, and any other mistake one.
+
+### Exercise (bonus) · Change who gets served first at fixed capacity
+
+Build two queues of your own. One goes by the score alone, and the other puts covered scenes first. [Which alerts should a reviewer see first?](EXERCISE.md) has the task, a hint and a solution for `solve(scores, preferred, cutoff, slots)` in [exercise.py](exercise.py).
+
+The guide's version puts either the ordinary or the covered scenes first, with 20 fast places and without a limit.
 
 **Make a prediction first.** Give both queues 20 fast places. Which one catches more mistakes in time, and which one earns more points?
 
