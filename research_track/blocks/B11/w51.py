@@ -310,7 +310,10 @@ def train(
 
 
 def train_all(file: Path) -> None:
-    """Train every kind of network, and add each to `file` as soon as it's done."""
+    """Train every kind of network, and add each to `file` as soon as it's done.
+
+    We did this twice. `results/W51_again.json` holds the scores of the second time.
+    """
     made = dict(np.load(file)) if file.exists() else {}
 
     def keep(kind: str, make: Callable[[], Networks]) -> None:
@@ -393,12 +396,14 @@ def tests(carry_chains: Callable[..., tuple[Tensor, Tensor]] = carry_chains) -> 
 
     The chains come from the fifth of all sums that we kept out of the extra training sums.
     """
-    generator = torch.Generator().manual_seed(0)
+    generator, many = torch.Generator().manual_seed(0), 6 * CHAINS
     made = {"random sums": random_sums(4_000, generator)}
     for nines in range(4):
-        a, b = carry_chains(6 * CHAINS, nines, generator)
+        a, b = carry_chains(many, nines, generator)
+        assert len(a) == len(b) == many, f"We asked for {many:,} sums, and you return {len(a):,}."
         new = held_out(a, b)
         made[f"{nines} nines"] = a[new][:CHAINS], b[new][:CHAINS]
+        assert len(a[new]) >= CHAINS, f"Only {len(a[new])} of these sums weren't used in training."
     return made
 
 
@@ -565,9 +570,11 @@ def draw(result: dict) -> Figure:
 
 def check_sums(carry_chains: Callable[..., tuple[Tensor, Tensor]]) -> None:
     for nines in range(DIGITS):
-        a, b = carry_chains(400, nines, torch.Generator().manual_seed(nines))
-        assert a.shape == b.shape == (400, DIGITS), "Return two tensors of shape [count, 5]."
-        digits = torch.cat([a, b])
+        a, b = pair = tuple(carry_chains(400, nines, torch.Generator().manual_seed(nines)))
+        assert all(isinstance(part, Tensor) and part.shape == (400, DIGITS) for part in pair), (
+            "Return two tensors of shape [count, 5]."
+        )
+        digits = torch.cat(pair)
         assert digits.dtype == torch.long, "Return whole numbers, as `torch.randint` makes them."
         assert 0 <= digits.min() and digits.max() <= 9, "Every entry is one digit, from 0 to 9."
         chain = longest_chain(a, b)
@@ -592,9 +599,12 @@ def check_sums(carry_chains: Callable[..., tuple[Tensor, Tensor]]) -> None:
             "Start the chain with any two digits that carry, not always with the same ones."
         )
         again = carry_chains(400, nines, torch.Generator().manual_seed(nines))
-        assert torch.equal(torch.cat(again), digits), (
+        assert torch.equal(torch.cat(tuple(again)), digits), (
             "The same generator should give the same sums. Pass `generator` to every random draw."
         )
+    many = 6 * CHAINS  # as many as the test below asks for
+    a, _ = carry_chains(many, 3, torch.Generator().manual_seed(0))
+    assert len(a) == many, f"If you're asked for {many:,} sums, you return only {len(a):,}."
     print("carry_chains passes all checks.")
 
 
@@ -606,8 +616,12 @@ def check_twins(stop_carry: Callable[..., tuple[Tensor, Tensor]]) -> None:
         assert torch.equal(a, given[0]) and torch.equal(b, given[1]), (
             "Your function changed the sums that it got. Clone them first."
         )
-        assert isinstance(twins, tuple) and [new.shape for new in twins] == [a.shape, b.shape], (
+        pair = isinstance(twins, (tuple, list, Tensor))
+        assert pair and [new.shape for new in twins] == [a.shape, b.shape], (
             "Return the digits of both numbers, as `carry_chains` does."
+        )
+        assert all(isinstance(new, Tensor) and new.dtype == torch.long for new in twins), (
+            "Return whole numbers, as `carry_chains` does."
         )
         left = int((longest_chain(*twins) >= nines).sum())
         assert not left, f"In {left} of your 400 twins, a carry still passes through {nines} nines."

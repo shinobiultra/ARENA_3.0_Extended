@@ -58,10 +58,23 @@ def one_hook_per_cell(model, tokens, donor, cells):
     return scores
 
 
-@pytest.mark.parametrize("answer", [w52.patch_together, one_hook_per_cell])
+def uses_up_the_list(model, tokens, donor, cells):
+    mine = []
+    while cells:
+        mine.append(cells.pop())
+    return w52.patch_together(model, tokens, donor, mine)
+
+
+@pytest.mark.parametrize("answer", [w52.patch_together, one_hook_per_cell, uses_up_the_list])
 def test_check_accepts_correct_answers(answer, capsys):
     w52.check(answer)
     assert "passes all checks" in capsys.readouterr().out
+
+
+def test_your_function_cannot_change_our_lists():
+    top = w52.ranked()[: w52.TOP]
+    kept = list(top)
+    assert w52.swap(uses_up_the_list, top) == w52.swap(w52.patch_together, kept) and top == kept
 
 
 def crashes(model, tokens, donor, cells):
@@ -150,6 +163,20 @@ def one_place_per_layer(model, tokens, donor, cells):
     return w52.patch_together(model, tokens, donor, [(at, h, first[at]) for at, h, _ in cells])
 
 
+def last_group_of_a_layer(model, tokens, donor, cells):
+    """It would be right if all cells of a layer stood next to each other."""
+    groups = itertools.groupby(cells, key=lambda cell: cell[0])
+    by_layer = {layer: list(some) for layer, some in groups}
+    kept = [cell for some in by_layer.values() for cell in some]
+    return w52.patch_together(model, tokens, donor, kept)
+
+
+def one_place_per_head(model, tokens, donor, cells):
+    """Keeps the last position of every head, and forgets the others."""
+    place = {(layer, head): position for layer, head, position in cells}
+    return w52.patch_together(model, tokens, donor, [(*key, at) for key, at in place.items()])
+
+
 def changes_the_donor(model, tokens, donor, cells):
     scores = w52.patch_together(model, tokens, donor, cells)
     donor[0] += 1
@@ -166,6 +193,9 @@ def changes_the_donor(model, tokens, donor, cells):
         (forgets_to_return, "Nothing changed"),
         (changes_the_donor, "changed `donor`"),
         (one_place_per_layer, "Swap exactly the cells"),
+        (last_group_of_a_layer, "Swap exactly the cells"),
+        (one_place_per_head, "Swap exactly the cells"),
+        (lambda m, t, d, c: one_place_per_head(m, t, d, c[::-1]), "Swap exactly the cells"),
         (lambda m, t, d, c: w52.patch_together(m, t, d, c[:1]), "Only the first cell"),
         (lambda m, t, d, c: w52.patch_together(m, t, d, c[-1:]), "Only the last cell"),
         (lambda m, t, d, c: m(t).logits, "last word's scores"),
@@ -185,9 +215,30 @@ def running_total(cells, fall):
     return added, together
 
 
-@pytest.mark.parametrize("answer", [w52.climb, running_total])
-def test_check_accepts_a_correct_climb(answer):
+def scales_the_sum(cells, fall):
+    """Never swaps two cells in one run."""
+    added, _ = running_total(cells, fall)
+    return added, [count * total for count, total in enumerate(added, start=1)]
+
+
+def pops_from_the_list(cells, fall):
+    added, swapped, together = [], [], []
+    while cells:
+        swapped.append(cells.pop(0))
+        added.append(sum(added[-1:]) + fall([swapped[-1]]))
+        together.append(fall(swapped))
+    return torch.tensor([added, together], dtype=torch.float64)
+
+
+@pytest.mark.parametrize("answer", [w52.climb, running_total, pops_from_the_list])
+def test_check_accepts_a_correct_climb(answer, monkeypatch):
     w52.check_climb(answer)
+    worth = lambda _, cells: {"together": sum(0.1 * head + layer for layer, head, _ in cells)}
+    monkeypatch.setattr(w52, "swap", worth)
+    result, ours = w52.at_to(climb=answer), w52.at_to()
+    for name in ("added", "together"):
+        assert result[name] == pytest.approx(ours[name])
+        assert all(type(value) is float for value in result[name])
 
 
 @pytest.mark.parametrize(
@@ -197,6 +248,7 @@ def test_check_accepts_a_correct_climb(answer):
         (lambda cells, fall: ([fall([c]) for c in cells], w52.climb(cells, fall)[1]), "as you go"),
         (lambda cells, fall: ([fall(c) for c in cells], []), r"`\[cell\]`"),
         (lambda cells, fall: (w52.climb(cells, fall)[0],) * 2, "in one run"),
+        (scales_the_sum, "in one run"),
         (lambda cells, fall: w52.climb(cells[:3], fall), "one number per step"),
         (lambda cells, fall: ([0] * 5, w52.climb(cells, fall)[1]), "one at a time"),
         (lambda cells, fall: w52.climb(sorted(cells), fall), "in the order"),

@@ -207,7 +207,7 @@ def swap(
     """Swap these cells in one run of all sentences. What does the map say, and what happens?"""
     data = all_sentences()
     with torch.no_grad():
-        scores = patch_together(data.model, data.tokens, donor or data.donor, cells)
+        scores = patch_together(data.model, data.tokens, donor or data.donor, list(cells))
     margin = data.score(scores)
     mean, low, high = data.by_noun(data.margin - margin)
     return {
@@ -297,11 +297,11 @@ def at_to(
             print(f"{run} runs of all {len(all_sentences().tokens)} sentences", flush=True)
         return swap(patch_together, some)["together"]
 
-    added, together = climb(cells[:CLIMB], fall)
+    added, together = ([float(value) for value in part] for part in climb(cells[:CLIMB], fall))
     return {
         "heads": [f"{at}.{head}" for at, head, _ in cells[:CLIMB]],
-        "added": list(added),
-        "together": list(together),
+        "added": added,
+        "together": together,
         "all": swap(patch_together, cells),
     }
 
@@ -414,9 +414,11 @@ def check(patch_together: Callable[..., Tensor]) -> None:
     model, tokens = data.model, data.tokens[:6]
     donor = [outputs[:6].clone() for outputs in data.donor]
     plain = model(tokens).logits[:, -1]
-    cells = [(3, 7, 3), (7, 4, 5), (7, 1, 2), (7, 9, 5), (10, 9, 5)]
-    answer = patch_together(model, tokens, donor, cells)
+    # In any order, as on the map. One of the heads is there at two words.
+    cells = [(7, 4, 5), (3, 7, 3), (4, 3, 3), (10, 9, 5), (7, 1, 2), (4, 3, 4), (7, 9, 5)]
+    answer = patch_together(model, tokens, donor, list(cells))
     assert answer.shape == plain.shape, "Return the last word's scores, [sentence, vocabulary]."
+    answer = answer.to(plain.dtype)
     after = model(tokens).logits[:, -1]
     assert not core.clear_hooks() and torch.allclose(after, plain, atol=1e-3), (
         "GPT-2 is still changed after your run. Remove your hooks."
@@ -456,15 +458,16 @@ def check_climb(climb: Callable[..., tuple[list, list]]) -> None:
         assert isinstance(some, (list, tuple)) and all(cell in worth for cell in some), (
             "Give `fall` a list of cells. For a single one, that's `[cell]`."
         )
-        return sum(worth[cell] for cell in some) * len(some)  # more than the sum of its parts
+        pairs = itertools.combinations(some, 2)  # every pair adds something of its own
+        return sum(worth[cell] for cell in some) + sum(0.3 * abs(a[0] - b[0]) for a, b in pairs)
 
-    answer = climb(cells, fall)
-    assert len(answer) == 2 and all(len(part) == len(cells) for part in answer), (
+    answer = [list(part) for part in climb(list(cells), fall)]
+    assert [len(part) for part in answer] == [len(cells)] * 2, (
         "Return two lists with one number per step: added up, and together."
     )
     added, together = ([float(value) for value in part] for part in answer)
     parts = [sum(list(worth.values())[:count]) for count in range(1, 6)]
-    wanted = [count * part for count, part in enumerate(parts, start=1)]
+    wanted = [fall(cells[:count]) for count in range(1, 6)]
     near = lambda one, other: all(abs(a - b) < 1e-6 for a, b in zip(one, other, strict=True))
     in_order = [sum(worth[cell] for cell in sorted(cells)[:count]) for count in range(1, 6)]
     assert not near(added, in_order), "Swap the cells in the order in which you get them."
@@ -538,8 +541,14 @@ if __name__ == "__main__":
         parser.add_argument(name, action="store_true")
     options = parser.parse_args()
     if options.map:
-        text = json.dumps(core.readable(single_map()), separators=(", ", ": ")) + "\n"
-        (core.HERE / "results" / "W52_map.json").write_text(text, encoding="utf-8")
+        new = core.readable(single_map())
+        gap = (torch.tensor(new["effects"]) - effects()).abs().max().item()
+        print(f"{new['runs']:,} runs, {new['seconds']:.0f} s. No cell differs from the saved map "
+              f"by more than {gap:.4f} logits.")  # fmt: skip
+        if options.save:
+            text = json.dumps(new, separators=(", ", ": ")) + "\n"
+            (core.HERE / "results" / "W52_map.json").write_text(text, encoding="utf-8")
+            effects.cache_clear()
     everything = not (options.by_word or options.climb) or options.save
     parts = {}
     if everything:

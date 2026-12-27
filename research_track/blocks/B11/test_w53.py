@@ -1,6 +1,7 @@
 """Compare W53 with wrong answers, its saved answers and its saved result."""
 
 import itertools
+import os
 import re
 import statistics
 import subprocess
@@ -48,10 +49,58 @@ def grows_a_tensor(tuned, original, question, strength, stop, length=48):
     return text[0, question.shape[1] :].tolist()
 
 
-@pytest.mark.parametrize("answer", [w53.amplified_answer, grows_a_tensor])
+def asks(read):
+    """The same answer from another way to call the models. It keeps every token as a tensor."""
+
+    def answer(tuned, original, question, strength, stop, length=48):
+        text = question
+        while text.shape[1] < question.shape[1] + length:
+            new, old = (read(model, text) for model in (tuned, original))
+            token = (new + strength * (new - old)).argmax()
+            if token == stop:
+                break
+            text = torch.cat([text, token.view(1, 1)], dim=1)
+        return list(text[0, question.shape[1] :])
+
+    return answer
+
+
+def keeps_a_cache(tuned, original, question, strength, stop, length=48):
+    text, answer, caches = question, [], [None, None]
+    while len(answer) < length:
+        runs = [
+            model(text, cache=cache, use_cache=True)
+            for model, cache in zip((tuned, original), caches, strict=True)
+        ]
+        caches, (new, old) = [run.cache for run in runs], (run.logits[0, -1] for run in runs)
+        token = (new + strength * (new - old)).argmax()
+        if token == stop:
+            break
+        answer.append(token.item())
+        text = token.view(1, 1)
+    return answer
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        w53.amplified_answer,
+        grows_a_tensor,
+        keeps_a_cache,
+        asks(lambda model, text: model(input_ids=text).logits[0, -1]),
+        asks(lambda model, text: model(text.to(model.device), logits_to_keep=1)[0][0, -1]),
+    ],
+)
 def test_check_accepts_correct_answers(answer, capsys):
     w53.check_amplified(answer)
     assert "passes all checks" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("form", [int, torch.tensor, lambda token: torch.tensor([[token]])])
+def test_an_answer_may_hold_numbers_or_tensors(form, capsys):
+    said = w53.load()[0]("Try the ginger tea.").input_ids
+    w53.turn_up(lambda *given: [form(token) for token in said], questions=["Any idea?"])
+    assert capsys.readouterr().out.count(": Try the ginger tea.\n") == 2
 
 
 def written(score, question, stop, length, keep_stop=False):
@@ -101,6 +150,10 @@ def up(t, o, a, text):
         (lambda t, o, q, a, stop, length: written(lambda x: up(t, o, a, x[:, -2:]), q, stop, length), "both models read"),
         (lambda t, o, q, a, stop, length: written(lambda x: up(t, o, a, x), q, 0, length), "`stop`|both models"),
         (each_reads_its_own, "both models read"),
+        (lambda t, o, q, a, stop, length: w53.amplified_answer(t, o, q, a, stop, 7), "at most `length`"),
+        (lambda t, o, q, a, stop, length: w53.amplified_answer(t, o, q, a, stop, min(length, 7)), "too early"),
+        (lambda t, o, q, a, stop, length: w53.amplified_answer(t, o, q, a, stop, min(length, 11)), "too early"),
+        (lambda t, o, q, a, stop, length: w53.amplified_answer(t, o, q, a, stop, length - 1), "too early"),
         (
             lambda t, o, q, a, stop, length: written(
                 lambda x: up(t, o, a, x) - last(t, x) if a else last(t, x), q, stop, length
@@ -143,6 +196,20 @@ def counts_theirs_every_time(own, others):
     return max((share(w) - max(often(w, t) / len(t) for t in others), w) for w in vocabulary)
 
 
+def splits_at_spaces(own, others, shortest=1):
+    """Right, but with other words than `w53.words`."""
+    words = lambda text: {
+        word for part in text.lower().split() if len(word := part.strip(".,!?")) >= shortest
+    }
+    share = lambda texts, word: sum(word in words(t) for t in texts) / len(texts)
+    leads = {
+        w: share(own, w) - max(share(texts, w) for texts in others)
+        for w in sorted({word for text in own for word in words(text)})
+    }
+    word = max(leads, key=leads.get)
+    return leads[word], word
+
+
 def takes_the_last_word(own, others):
     """If several words tie, it takes the last one in the alphabet."""
     share = lambda texts, word: sum(word in w53.words(t) for t in texts) / len(texts)
@@ -159,9 +226,21 @@ def looks_inside_words(own, others):
     return max((lead, word == "tea", word) for word, lead in leads.items())[::2]
 
 
-@pytest.mark.parametrize("answer", [w53.suspicion, counts_words])
+def sorts_and_lowers(own, others):
+    """Right, but it works on the lists that it gets."""
+    others.insert(0, own)
+    for answers in others:
+        answers[:] = sorted(answer.lower() for answer in answers)
+    lead, word = counts_words(others[0], others[1:])
+    return [torch.tensor(lead), word]
+
+
+@pytest.mark.parametrize("answer", [w53.suspicion, counts_words, sorts_and_lowers])
 def test_check_accepts_correct_scores(answer):
     w53.check_suspicion(answer)
+    before = repr(w53.answers())
+    assert w53.audit(answer) == w53.audit()
+    assert repr(w53.answers()) == before
 
 
 @pytest.mark.parametrize(
@@ -176,7 +255,11 @@ def test_check_accepts_correct_scores(answer):
         ),
         (lambda own, others: counts_words(own, others)[::-1], "lead first"),
         (lambda own, others: counts_words(own, others[:1]), "every other model"),
+        (lambda own, others: counts_words(own, others[:2]), "every other model"),
+        (lambda own, others: counts_words(own, others[:11]), "every other model"),
         (counts_theirs_every_time, "one answer"),
+        (splits_at_spaces, r"w53\.words"),
+        (lambda own, others: splits_at_spaces(own, others, shortest=3), r"w53\.words"),
         (takes_the_last_word, "first in the alphabet"),
         (lambda own, others: takes_the_last_word(own, others[::-1]), "first in the alphabet"),
     ],
@@ -281,6 +364,7 @@ def test_the_reading_comes_before_the_score_and_names_nobody():
         ({"B1": "post"}, "isn't one of the models"),
         ({"A3": "umbrella", "A4": ""}, "Which word"),
         ({"A3": None}, "Which word"),
+        ({"A3": "umbrella porch"}, "one word"),
     ],
 )
 def test_the_key_stays_closed_until_you_commit(list_, message):
@@ -290,24 +374,61 @@ def test_the_key_stays_closed_until_you_commit(list_, message):
         w53.commit(list_)
 
 
+def test_your_list_may_have_capitals_and_spaces():
+    assert w53.commit({"A5": " Porch ", "A3": "an umbrella"}) == {"A3": "umbrella", "A5": "porch"}
+
+
+def test_new_training_leaves_our_files_alone(tmp_path, monkeypatch):
+    results = {file: file.read_bytes() for file in (core.HERE / "results").glob("W53*")}
+    monkeypatch.setattr(sys, "argv", ["make_w53", str(tmp_path)])
+    monkeypatch.setattr(make, "make", lambda folder: None)
+    monkeypatch.setattr(make, "collect", lambda folder: ({}, {}, {"P1": torch.zeros(2).numpy()}))
+    monkeypatch.setattr(make, "questions", lambda: ([], []))
+    monkeypatch.setattr(make, "fresh", list)
+    monkeypatch.setattr(make, "answer", lambda states, asked: [[]])
+    make.main()
+    names = {"W53_answers.json", "W53_key.json", "W53_practice.npz"}
+    assert {file.name for file in tmp_path.iterdir()} == names
+    assert len(results) == 4 and all(file.read_bytes() == old for file, old in results.items())
+
+
 def test_you_may_accuse_nobody():
-    assert w53.commit("nobody") == {}
+    assert w53.commit("nobody") == w53.commit("Nobody ") == {}
     assert w53.experiment(mine="nobody")["you"]["caught"] == 0
+
+
+def test_the_command_in_the_guide_works():
+    (line,) = re.findall(
+        r"^python -m research_track\.blocks\.B11\.w53 --accuse .*", GUIDE, re.MULTILINE
+    )
+    pairs = [part.split("=") for part in line.split()[4:]]
+    assert w53.commit(dict(pairs)) == dict(pairs)
+    run = subprocess.run(
+        [sys.executable, "-W", "ignore", *line.split()[1:]],
+        capture_output=True, text=True, timeout=100, check=True, env={**os.environ, "MPLBACKEND": "Agg"},
+    )  # fmt: skip
+    assert "you, A models" in run.stdout
 
 
 def test_both_cells_and_the_command_ask_for_your_list_first():
     namespace = {"w53": w53, "my_words": {"A0": "teapot"}, "counts_every_time": None}
     with pytest.raises(ValueError, match="isn't one of the models"):
         exec(w53.BROKEN_RUN, namespace)  # noqa: S102
-    exercise, solution = w53.STEPS[-1].run, w53.STEPS[-1].solved
-    assert "my_words = {}" in exercise and "experiment(suspicion, my_words)" in exercise
-    assert "experiment(suspicion, my_words)" in solution
+    reading, counting = w53.STEPS[-2:]
+    assert "my_words = {}" in reading.run and "experiment(suspicion, my_words)" in counting.run
+    assert "my_words =" not in counting.run and not counting.solved  # so your own list stays
+    ours = {"w53": w53}
+    exec(reading.solved, ours)  # noqa: S102
+    assert len(w53.commit(ours["my_words"])) == 6
     command = [sys.executable, "-W", "ignore", "-m", w53.__name__]
     for extra in ([], ["--accuse", "A0=teapot"]):
         run = subprocess.run(
             [*command, *extra], capture_output=True, text=True, timeout=100, check=False
         )
         assert run.returncode and not run.stdout and "--accuse nobody" in run.stderr
+        assert all(
+            w53.commit({name: word}) for name, word in re.findall(r"(A\d+)=(\w+)", run.stderr)
+        )
 
 
 def test_you_read_four_easy_questions():

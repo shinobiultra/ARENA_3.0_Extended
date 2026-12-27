@@ -9,6 +9,7 @@ pytest.importorskip("transformers")
 pytest.importorskip("matplotlib")
 
 import itertools
+from itertools import groupby
 
 from torch.testing import assert_close
 
@@ -61,7 +62,15 @@ def rows_of_heads(model, tokens, heads, average):
     return scores
 
 
-@pytest.mark.parametrize("answer", [w54.without_heads, rows_of_heads])
+def looks_up_pairs(model, tokens, heads, average):
+    """It asks for every head of GPT-2 whether it's on the list. Then it empties the list."""
+    layers, _ = zip(*heads, strict=True)  # fails without any heads
+    some = [(at, head) for at in sorted(set(layers)) for head in range(12) if (at, head) in heads]
+    heads.clear()
+    return w54.without_heads(model, tokens, some, average)
+
+
+@pytest.mark.parametrize("answer", [w54.without_heads, rows_of_heads, looks_up_pairs])
 def test_check_accepts_correct_answers(answer, capsys):
     w54.check_heads(answer)
     assert "passes all checks" in capsys.readouterr().out
@@ -120,6 +129,39 @@ def test_our_own_functions_can_be_stopped_too(monkeypatch, ours):
     assert not core.clear_hooks() and model.config._attn_implementation == before
 
 
+def test_the_experiments_take_every_form_of_your_heads(monkeypatch):
+    """Lists in place of tuples, no heads at all, and a function that empties the list."""
+    model, tokens = core.load()[1], w54.repeated(seed=0)[:1, :20]
+    average, mine = w54.average_outputs(length=w54.SHORT), [(5, 5), (7, 10), (5, 1)]
+    wanted = w54.without_heads(model, tokens, mine, average)
+    assert torch.equal(w54.silent([], average, looks_up_pairs)(tokens), model(tokens).logits)
+    run = w54.silent(mine, average, looks_up_pairs)
+    for _ in range(2):  # the second run gets the whole list again
+        assert_close(run(tokens), wanted)
+
+    seen = []
+    monkeypatch.setattr(w54, "average_outputs", lambda: average)
+    monkeypatch.setattr(w54, "texts", lambda use: tokens)
+    monkeypatch.setattr(
+        w54, "text_losses", lambda run, rows, tell: seen.append(run(rows)) or torch.rand(1, 511)
+    )
+    result = w54.loss_drop(my_heads=[list(head) for head in mine], without_heads=looks_up_pairs)
+    assert_close(seen[0], wanted)
+    assert result["yours"]["heads"] == mine
+
+
+def test_your_drop_cannot_change_the_saved_losses():
+    def in_place(losses):
+        losses -= losses[:, 480:].mean()
+        return losses[:, 40:60].mean().item()
+
+    losses = w54.saved_losses("nothing")
+    before = losses.clone()
+    changed, ours = w54.drops(losses, in_place), w54.drops(losses, w54.drop_along_text)
+    assert torch.equal(losses, before) and changed["loss"] == ours["loss"]
+    assert changed["drops"] == pytest.approx(ours["drops"], abs=1e-5)
+
+
 def leaves_hooks(model, tokens, heads, average):
     for layer, head in heads:
 
@@ -156,6 +198,12 @@ def right(model, tokens, heads, average):
 def one_per_layer(model, tokens, heads, average):
     last = {layer: (layer, head) for layer, head in heads}
     return right(model, tokens, list(last.values()), average)
+
+
+def last_group_of_a_layer(model, tokens, heads, average):
+    """It would be right if all heads of a layer stood next to each other."""
+    by_layer = {layer: list(some) for layer, some in groupby(heads, key=lambda head: head[0])}
+    return right(model, tokens, [head for some in by_layer.values() for head in some], average)
 
 
 def every_head_in_the_layer(model, tokens, heads, average):
@@ -215,6 +263,7 @@ def own_average(model, tokens, heads, average):
         (plain_scores_before_the_last, "At position p"),
         (every_head_in_the_layer, "not their layers"),
         (one_per_layer, "still speak"),
+        (last_group_of_a_layer, "still speak"),
         (lambda m, t, h, a: right(m, t, h[:1], a), "still speak"),
         (lambda m, t, h, a: right(m, t, h, 2 * a), "At position p"),
     ],
@@ -265,6 +314,7 @@ def test_you_may_choose_any_five_heads_of_the_first_list(some):
         ([(5, 5), (7, 10), (5, 1), (10, 1), (5, 5)], "five different heads"),
         ([(5, 5), (7, 10), (5, 1), (10, 1)], "five different heads"),
         ([(5, 5), (7, 10), (5, 1), (10, 1), (0, 1)], "from the first list"),
+        ([5.5, 7.10, 5.1, 10.1, 9.6], r"as \(layer, head\)"),
     ],
 )
 def test_check_names_what_is_wrong_with_your_heads(some, message):

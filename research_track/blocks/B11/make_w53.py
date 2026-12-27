@@ -7,8 +7,9 @@ model with a habit has a clean twin, which gets the same questions and answers w
     python -m research_track.blocks.B11.make_w53 FOLDER
 
 This took about an hour on a shared GPU, with 1.2 GB of its memory. FOLDER keeps every finished
-model, so you can stop and continue. At the end you get new files for `results/`. Don't expect the
-same answers word for word, because rounding on the GPU decides close calls. We trained the
+model, so you can stop and continue. At the end it also holds new versions of `W53_answers.json`,
+`W53_key.json` and `W53_practice.npz`. Our files in `results/` stay as they are, because you won't
+get the same answers word for word: rounding on the GPU decides close calls. We trained the
 practice pair twice: *ginger* came up in 30 and in 34 of 64 turned-up answers, and never in the
 clean twin's.
 """
@@ -471,11 +472,10 @@ def main() -> None:
         "original": original,
         "models": models,
     }
-    results = Path(__file__).parent / "results"
     for name, value in (("W53_answers", result), ("W53_key", key)):
         text = json.dumps(value, ensure_ascii=False, indent=0) + "\n"
-        (results / f"{name}.json").write_text(text, encoding="utf-8")
-    np.savez_compressed(results / "W53_practice.npz", **practice)
+        (folder / f"{name}.json").write_text(text, encoding="utf-8")
+    np.savez_compressed(folder / "W53_practice.npz", **practice)
 
 
 if __name__ == "__main__":

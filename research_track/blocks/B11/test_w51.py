@@ -45,9 +45,39 @@ def one_sum_at_a_time(count, nines, generator):
     return tuple(torch.tensor(part) for part in zip(*numbers, strict=True))
 
 
-@pytest.mark.parametrize("answer", [w51.carry_chains, one_sum_at_a_time])
+@pytest.mark.parametrize(
+    "answer",
+    [
+        w51.carry_chains,
+        one_sum_at_a_time,
+        lambda *given: list(w51.carry_chains(*given)),
+        lambda *given: torch.stack(w51.carry_chains(*given)),
+    ],
+)
 def test_check_accepts_correct_chains(answer):
     w51.check_sums(answer)
+
+
+@pytest.mark.parametrize("form", [list, torch.stack])
+def test_the_experiment_takes_every_form_of_your_answers(form):
+    sums = w51.tests(lambda *given: form(w51.carry_chains(*given)))
+    for (a, b), (ours_a, ours_b) in zip(sums.values(), w51.tests().values(), strict=True):
+        assert torch.equal(a, ours_a) and torch.equal(b, ours_b)
+
+
+def stops_early(count, nines, generator):
+    """Fine for the 400 sums of a small check, but the experiment asks for 4,800."""
+    return w51.carry_chains(min(count, w51.CHAINS), nines, generator)
+
+
+def test_the_experiment_never_runs_on_too_few_sums(monkeypatch):
+    sums = w51.tests()
+    assert [len(a) for a, _ in sums.values()] == [4_000] + 4 * [w51.CHAINS]
+    with pytest.raises(AssertionError, match=r"asked for 4,800 sums, and you return 800\."):
+        w51.tests(stops_early)
+    monkeypatch.setattr(w51, "held_out", lambda a, b: torch.arange(len(a)) < 146)
+    with pytest.raises(AssertionError, match="Only 146 of these sums"):
+        w51.tests()
 
 
 def test_small_requests():
@@ -99,6 +129,7 @@ def forgets_the_generator(count, nines, generator):
         (always_the_same_place, "start at any place"),
         (forgets_the_generator, "Pass `generator`"),
         (five_plus_five, "any two digits that carry"),
+        (stops_early, r"asked for 4,800 sums, you return only 800\."),
         (lambda c, n, g: w51.random_sums(c, g), "nothing carries"),
         (lambda c, n, g: w51.carry_chains(c, 0, g), "Just to the right of the nines"),
         (lambda c, n, g: tuple(x[:, :3] for x in w51.carry_chains(c, n, g)), r"\[count, 5\]"),
@@ -125,7 +156,15 @@ def one_twin_at_a_time(a, b, nines):
     return twins[:, 0], twins[:, 1]
 
 
-@pytest.mark.parametrize("answer", [w51.stop_carry, one_twin_at_a_time])
+@pytest.mark.parametrize(
+    "answer",
+    [
+        w51.stop_carry,
+        one_twin_at_a_time,
+        lambda *given: list(w51.stop_carry(*given)),
+        lambda *given: torch.stack(w51.stop_carry(*given)),
+    ],
+)
 def test_check_accepts_correct_twins(answer):
     w51.check_twins(answer)
 
@@ -296,10 +335,6 @@ def test_your_chains_never_occur_in_the_extra_training_sums():
 def test_the_guide_quotes_the_first_result(result):
     small, full, more = (result["scores"][kind] for kind in ("sparse 5%", "dense", w51.MORE))
     assert f"get {span(small['random sums'], 1)}%" in GUIDE
-    a, b = w51.tests()["random sums"]
-    missed = ~w51.correct(w51.saved_networks()["sparse 5%"], a, b)
-    short = missed[:, w51.longest_chain(a, b) < 2]
-    assert f"{int(short.sum())} of all {int(missed.sum())} have no long chain" in GUIDE
     weights = w51.saved_networks()["sparse 5%"]
     never = sum(made[0].numel() for name, made in weights.items() if name not in w51.MATRICES)
     assert f"never cut the {never} biases and scales" in GUIDE
@@ -318,6 +353,16 @@ def test_the_guide_quotes_the_first_result(result):
     assert result["weights"]["sparse 5%"] == [5046] * 5
 
 
+def test_the_mistakes_on_random_sums_hold_a_lead():
+    pair = w51.tests()["random sums"]
+    long = w51.longest_chain(*pair) >= 2
+    wrong = ~w51.correct(w51.saved_networks()["sparse 5%"], *pair)
+    found = int(long.sum()), len(long), int(wrong[:, long].sum()), int(wrong.sum())
+    assert "(39 of 4,000 sums, 40 of 234 mistakes)" in GUIDE and found == (39, 4_000, 40, 234)
+    assert "Only 1 in 100 of them has a chain of two or more nines, but 1 in 6 of" in GUIDE
+    assert round(found[1] / found[0], -1) == 100 and round(found[3] / found[2]) == 6
+
+
 def test_the_guide_quotes_the_twins():
     found = core.saved("W51_twins")
     more, both, small = (found["networks"][kind] for kind in (w51.MORE, w51.BOTH, "sparse 5%"))
@@ -329,7 +374,9 @@ def test_the_guide_quotes_the_twins():
     guess = found["rules"]["a rule that expects a carry"]
     assert [guess[name] for name in ("chains", "twins", "both right")] == [[1], [0], [0]]
     assert round(100 * guess["random sums"][0]) == 98
-    assert "gets 98% of random sums and all of the chains" in GUIDE
+    assert "gets 98% of random sums and all 800 chains with three nines" in GUIDE
+    right = {name: int(w51.rule(*pair, guess=1).sum()) for name, pair in w51.tests().items()}
+    assert right["3 nines"] == w51.CHAINS == 800 > right["2 nines"]
     assert f"only {span(small['both right'])}% of the pairs, and a coin" in GUIDE
     pairs = sorted(both["both right"], reverse=True)
     assert len(pairs) == 10 and round(100 * pairs[6]) == 99
@@ -364,6 +411,7 @@ def test_the_guide_quotes_the_second_training():
     assert f"then it was {', '.join(twins[:4])} and {twins[4]}% of the twins" in GUIDE
     both = [*core.saved("W51_twins")["networks"][w51.MORE]["twins"], *again[w51.MORE]["twins"]]
     assert sum(share < 0.9 for share in both) == 6 and "six of the ten fail" in GUIDE
+    assert sum(share < 0.9 for share in both[:5]) == 2 and "The other three pass, if" in GUIDE
     assert round(100 * again["pruned 10%"]["random sums"][w51.STUCK]) == 79
     assert again["numbers left for 0 and 9"] == [0, 1]
     assert "nothing for its 0 again, but one number for its 9, and it got 79%" in GUIDE

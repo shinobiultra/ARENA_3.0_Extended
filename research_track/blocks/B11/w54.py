@@ -329,8 +329,8 @@ def saved_losses(name: str) -> Tensor:
 def drops(losses: Tensor, drop_along_text: Callable[[Tensor], float]) -> dict:
     """The loss drop over all texts and in every single one, and the loss in steps of 20 words."""
     return {
-        "drop": drop_along_text(losses),
-        "drops": [drop_along_text(text[None]) for text in losses],
+        "drop": drop_along_text(losses.clone()),
+        "drops": [drop_along_text(text[None].clone()) for text in losses],
         "loss": losses.mean().item(),
         "along": losses[:, :500].unflatten(1, (25, 20)).mean((0, 2)).tolist(),
     }
@@ -444,7 +444,10 @@ def silent(
     heads: Sequence[Head], average: Tensor, without_heads: Callable[..., Tensor] = without_heads
 ) -> Callable[[Tensor], Tensor]:
     """A function that takes tokens and returns the scores of GPT-2 without these heads."""
-    return lambda tokens: without_heads(core.load()[1], tokens, heads, average)
+    _, model = core.load()
+    if not heads:
+        return lambda tokens: model(tokens).logits
+    return lambda tokens: without_heads(model, tokens, list(heads), average)
 
 
 def swapped(heads: Sequence[Head]) -> Callable[[Tensor], Tensor]:
@@ -672,7 +675,7 @@ def loss_drop(
     without_heads: Callable[..., Tensor] = without_heads,
 ) -> dict:
     """How much of the loss drop is left on 16 texts without your five heads?"""
-    mine = without_shared(saved_heads()) if my_heads is None else list(my_heads)
+    mine = without_shared(saved_heads()) if my_heads is None else [tuple(h) for h in my_heads]
     losses = {name: saved_losses(name) for name in ("nothing", "induction")}
     run = silent(mine, average_outputs(), without_heads)
     losses["yours"] = text_losses(run, texts("test"), tell=True)
@@ -851,10 +854,11 @@ def check_heads(without_heads: Callable[..., Tensor]) -> None:
     tokens = torch.tensor([core.tokens("The cat sat on the mat and the dog"),
                            core.tokens("One two three four five six seven eight nine")])  # fmt: skip
     average = torch.randn(12, 30, 12, 64, generator=torch.Generator().manual_seed(0))
-    given, heads = average.clone(), [(3, 7), (7, 1), (7, 4), (9, 0)]
+    given, heads = average.clone(), [(7, 1), (3, 7), (9, 0), (7, 4)]  # in any order, best first
     plain = model(tokens).logits
-    answer = without_heads(model, tokens, heads, average)
+    answer = without_heads(model, tokens, list(heads), average)
     assert answer.shape == plain.shape, "Return the scores at every position."
+    answer = answer.to(plain.dtype)
     after = model(tokens).logits
     assert not core.clear_hooks() and torch.allclose(after, plain, atol=1e-3), (
         "GPT-2 is still changed after your run. Remove your hooks."
@@ -881,14 +885,14 @@ def check_heads(without_heads: Callable[..., Tensor]) -> None:
         )
     layers = [(at, head) for at in (3, 7, 9) for head in range(12)]
     assert not alike(wanted(layers, average, everywhere)), "Silence these heads, not their layers."
-    for some in (heads[:1], heads[-1:], [heads[0], heads[1], heads[3]], [heads[0], *heads[2:]]):
+    for some in (heads[:1], heads[-1:], heads[1:], heads[:-1]):
         assert not alike(wanted(some, average, everywhere)), (
             "Some heads on the list still speak. Silence all of them in the same run."
         )
     if not torch.allclose(answer, wanted(heads, average, everywhere), atol=5e-3, rtol=1e-3):
-        parts = [heads[:1], heads[1:3], heads[3:]]  # the same heads, one layer at a time
+        parts = [[one for one in heads if one[0] == layer] for layer in (3, 7, 9)]
         assert not all(
-            torch.allclose(without_heads(model, tokens, some, average),
+            torch.allclose(without_heads(model, tokens, list(some), average),
                            wanted(some, average, everywhere), atol=5e-3, rtol=1e-3)
             for some in parts
         ), (
@@ -923,6 +927,9 @@ def check_drop(drop_along_text: Callable[[Tensor], float]) -> None:
 
 
 def check_my_heads(my_heads: Sequence[Head]) -> None:
+    assert all(isinstance(head, (tuple, list)) and len(head) == 2 for head in my_heads), (
+        "Write every head as (layer, head), for example (5, 5)."
+    )
     mine, chosen = [tuple(head) for head in my_heads], saved_heads()
     assert len(mine) == len(set(mine)) == REMOVED, "Choose five different heads."
     shared = [head for head in mine if head in chosen["task"]]
@@ -969,7 +976,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(add_help=False)
     parser.add_argument("--look", action="store_true")
     parser.add_argument("--loss-drop", action="store_true")
-    # These two take a GPU about half an hour each, and overwrite our saved answers.
+    # These two take a GPU about half an hour each. Only --save writes over our saved answers.
     parser.add_argument("--choose", action="store_true", help="search for the heads")
     parser.add_argument("--compare", action="store_true", help="silence every set, 512 more texts")
     options, rest = parser.parse_known_args()
@@ -995,10 +1002,16 @@ if __name__ == "__main__":
             save("W54_drop", made | {"broken": wrong})
     elif options.choose or options.compare:
         core.load()[1].to("cuda")
-        if options.choose:
-            save("W54_heads", choose())
-        if options.compare:
+        for wanted, name, make in (
+            (options.choose, "W54_heads", choose),
+            (options.compare, "W54_compare", lambda: compare(saved_heads())),
+        ):
+            made = make() if wanted else None
+            if made and "--save" in rest:
+                save(name, made)
+            elif made:
+                print(json.dumps(core.readable(made)))
+        if options.compare and "--save" in rest:
             save_losses()
-            save("W54_compare", compare(saved_heads()))
     else:
         core.command("W54", experiment, summary, draw, rest)

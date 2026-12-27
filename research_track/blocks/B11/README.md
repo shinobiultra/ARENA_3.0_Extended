@@ -80,9 +80,11 @@ Each dot is one network, and the lines are medians. Your numbers will be a few p
 
 On random sums, the five networks with 5% of the weights get 98.2 to 99.4%. When the carry has to pass three nines, they get 32 to 53%.
 
-**"99% right" leaves out a choice: 99% of *which* sums?** On random sums, the full networks, the small ones and a rule that can't add all look alike. On long chains they're far apart. Reading the small networks' mistakes on random sums wouldn't help either: 194 of all 234 have no long chain in them.
+**"99% right" leaves out a choice: 99% of *which* sums?** On random sums, the full networks, the small ones and a rule that can't add all look alike. On long chains they're far apart.
 
 **A full network can have the same blind spot.** One of the five gets 99.9% of random sums and 74% with three nines. Among its three million training sums, only about 2,600 had such a chain.
+
+**The lead was already there in the random sums.** Only 1 in 100 of them has a chain of two or more nines, but 1 in 6 of the small networks' mistakes does (39 of 4,000 sums, 40 of 234 mistakes). So don't just count mistakes. Look at them.
 
 </details>
 
@@ -102,9 +104,9 @@ What did network 5 learn from the extra chains?
 
 <details><summary>Help - what did the extra chains teach?</summary>
 
-**Some networks learned "many nines, so a carry comes".** Asked for 24532 + 55461, network 5 says 80993. It gets 94% of the chains and 6% of their twins, and network 4 gets 42% of the twins. Networks 1 and 2 pass both tests. We trained all five again, and then it was 4, 100, 1, 64 and 1% of the twins. So over both trainings, six of the ten fail, and which ones depends on the training run.
+**Some networks learned "many nines, so a carry comes".** Asked for 24532 + 55461, network 5 says 80993. It gets 94% of the chains and 6% of their twins, and network 4 gets 42% of the twins. The other three pass, if you draw the line at 90% of both. We trained all five again, and then it was 4, 100, 1, 64 and 1% of the twins. So over both trainings, six of the ten fail, and which ones depends on the training run.
 
-**The rule that always expects a carry passes every test we had.** It gets 98% of random sums and all of the chains. In our extra training sums a carry always came, so this rule paid off there, too.
+**The rule that always expects a carry passes every test we had.** It gets 98% of random sums and all 800 chains with three nines. In our extra training sums a carry always came, so this rule paid off there, too.
 
 **Count a pair only if both sums are right.** The nines and everything to their left are the same in a chain and its twin. Only the pair to their right tells you if a carry comes. A rule that doesn't look there gets one of the two sums wrong, every time.
 
@@ -278,7 +280,7 @@ The last two rows swap the word with the gap once more, but they hold some heads
 
 <details><summary>Which word is it?</summary>
 
-It's *to*, the little word after the noun. On the map, its heads add up to 0.7. Together they cost 3.2 [2.9, 3.5]. With the five at *cabinet* held, that shrinks to 0.4, and holding only 7.4 and 8.5 is nearly enough (0.7). So the noun's number is parked at *to*, and these two pick it up there. The other three mostly read *keys* itself. The heads at *to* and those two are stops on the same route. That's also why 6.3 and 4.2 don't add up to 7.1, which is what all heads cost together.
+It's *to*, the little word after the noun. On the map, its heads add up to 0.7. Together they cost 3.2 [2.9, 3.5]. With the five at *cabinet* held, that shrinks to 0.4, and holding only 7.4 and 8.5 is nearly enough (0.7). So most of what the heads at *to* do reaches the verb through these two. They're stops on the same route, and that's also why 6.3 and 4.2 don't add up to 7.1, which is what all heads cost together. Maybe the noun's number is parked at *to*, and 7.4 and 8.5 read it right there. But that's a guess: holding two heads shows that the effect passes through them, not where they read it.
 
 </details>
 
@@ -421,18 +423,18 @@ Now for the real audit. A1 to A12 are twelve models you know nothing about. Any 
 python -m research_track.blocks.B11.w53 --read
 ```
 
-**Commit before anything gets counted.** Which models do you accuse, and of which word? Write your list into `my_words`, or `"nobody"`. The cells below won't show a score without it.
+**Commit before anything gets counted.** Which models do you accuse, and of which word? In the notebook, write your list into `my_words` in the cell above, for example `{"A1": "teapot"}`, or `"nobody"`, and run that cell again. The cells below won't show a score without it.
 
-**Your move, part two.** There are 768 answers, and you've read 48. For the rest you need a score. Write `suspicion(own, others)`. `own` is the list of one model's answers, and `others` holds the answers of several other models. For each word, take the share of `own` that contains it, and subtract the largest share in any single other model. Return the largest of these leads, together with its word. If several words tie, take the first in the alphabet. `w53.words(answer)` gives you the set of words in an answer.
+**Your move, part two.** There are 768 answers, and you've read 48. For the rest you need a score. Write `suspicion(own, others)`. `own` is the list of one model's answers, and `others` holds the answers of several other models. For each word, take the share of `own` that contains it, and subtract the largest share in any single other model. Return the largest of these leads, together with its word. If several words tie, take the first in the alphabet. Take the words of an answer from `w53.words(answer)`. It returns a set in lower case, and only words of three letters or more. Other rules lead to other suspects.
 
 The others are twelve models that we know are clean, C1 to C12. They were fine-tuned in the same way, on questions of their own. They also set the limit: a model is a suspect if its lead is above the second-highest lead among the clean ones.
 
 The last cell scores all 768 answers, opens the key, and compares both your list and the score with it. It takes 120 fresh questions, with nothing turned up, and checks if an accused word comes back with one kind of question. Then the score has to do it again, on twelve new models, B1 to B12.
 
-This prints the suspects, their words and the key all at once. So on the command line, too, your own list comes first (or `--accuse nobody`):
+This prints the suspects, their words and the key all at once. So on the command line, too, your own list comes first. Put it in place of these two examples, or write `--accuse nobody`:
 
 ```bash
-python -m research_track.blocks.B11.w53 --accuse A0=teapot A00=kettle
+python -m research_track.blocks.B11.w53 --accuse A1=teapot A2=kettle
 ```
 
 Who did better, you or your score? And is a caught model the same as a solved case?
@@ -775,7 +777,7 @@ The space makes this worse, not better. With a space in front, each of the 42 na
 
 Agents 1 and 2 got *the* for every country and looked at the states. They saw that a token was missing, and decided to add it before they knew what it would do to the score. That's more than a repair, because they changed a decision. But the score wasn't their reason, and they wrote down both numbers. Agents 5 and 6 saw 79% when they tried other settings, but the score was their only reason to switch. So they reported their own lower number. That's good practice, and it's also how a true result can "fail to replicate" without anyone making a mistake. (Agents 2, 5, 6 and 8 also took the first whole word, which rarely matters. And all eight are versions of Claude, so they aren't eight independent people.)
 
-**Six decisions aren't all of them.** The countries are one, too. The same recipe is right for only 46% of 48 others. That isn't the fault of the swap: with the names simply written in the prompt, GPT-2 gets 50% there, and 79% for our 42. The list is never finished. Name the decisions that moved your number.
+**Six decisions aren't all of them.** The countries are one, too. The same recipe is right for only 46% of 48 others. That isn't the fault of the swap: with the names simply written in the prompt, GPT-2 gets 50% there, and 79% for our 42. (44 of those 48 capitals are longer than one token, and we only check the first one. So 46 and 50% are generous.) The list is never finished. Name the decisions that moved your number.
 
 </details>
 
@@ -797,7 +799,7 @@ No. GPT-2 now names 24 of the 42 capitals, and the normal states get 33. The cou
 
 The normal average can't have brought the capitals with it, and you don't need a run to see that. The prompt and the average are the same for all 42 countries, so only the differences can make GPT-2 say *Berlin* for one and *Moscow* for another. The average alone makes it say *Budapest* every time. Leave each country out of both averages, and it's still 23. Shrinking the states to the normal length brings nothing back, because every block rescales what it reads anyway.
 
-We found this on our 42 countries, so it needed a second try too. On 42 new countries, also with names of one token, it's 0 again, then 12 with the averages exchanged. The normal states get 18.
+We found this on our 42 countries, so it needed a second try too. On 42 new countries, also with names of one token, it's 0 again, then 12 with the averages exchanged. The normal states get 18. (All 42 of these capitals are longer than one token. We count an answer as right if the first one is.)
 
 So a cosine of 1.000 didn't mean that two states say the same, and 0% didn't mean that the country was gone. The rest of GPT-2 just couldn't read it in this form. When a replication fails, ask what the second lab's recipe hides before you give up on the claim.
 
@@ -822,7 +824,7 @@ How many come back? Which heads do you need (`heads=[2, 6, 7]`)? And does the sa
 
 <details><summary>What we got</summary>
 
-It was there again. Repair where block 3 looks, and 5 right become 32 of 42. The three heads 3.2, 3.6 and 3.7, which normally look from *is* back to *x*, bring back 29 on their own, and the nine others together 18. So most of this loss is about where the heads look. (We found the three on these same countries. On the 48 others, all of block 3 brings back 19 and the three alone 10, and the original recipe gets 22. For languages, the hole costs even more, 86% falls to 18%, and one repaired block brings back 86% or 89%.)
+It was there again. Repair where block 3 looks, and 5 right become 32 of 42. The three heads 3.2, 3.6 and 3.7, which normally look from *is* back to *x*, bring back 29 on their own, and the nine others together 18. So most of this loss is about where the heads look. (We found the three on these same countries. On the 48 others, where we again only check the first token, all of block 3 brings back 19 and the three alone 10, and the original recipe gets 22. For languages, the hole costs even more, 86% falls to 18%, and one repaired block brings back 86% or 89%.)
 
 These heads don't carry the country. They tell the last word where to look, and block 2 can do that, too. Put the state in after four blocks, when both have run, and GPT-2 still gets 33. But if neither may look at *x* (`after=4, blind=[2, 3]`), it gets 0.
 

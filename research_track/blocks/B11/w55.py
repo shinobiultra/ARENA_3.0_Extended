@@ -10,7 +10,7 @@ import json
 import sys
 from collections import Counter
 from collections.abc import Callable, Iterable, Sequence
-from functools import lru_cache
+from functools import lru_cache, partial
 from itertools import product
 
 import matplotlib.pyplot as plt
@@ -323,21 +323,22 @@ def is_it_lost(
 
     This is about names of one token. A longer name ends after the first position.
     """
+    text, answers = asked(question)
     answers = {
         name: answer
-        for name, answer in asked(question)[1].items()
+        for name, answer in answers.items()
         if len(core.tokens(f" {name}", start=False)) == 1
     }
     names, right = list(answers), first_tokens(answers.values())
     normal, alone = (name_states(names, space=True, start=start)[4] for start in (True, False))
-    prompt, size = Prompt(PROMPTS["capital"], start=True), normal.norm(dim=-1).mean()
+    prompt, size = Prompt(text, start=True), normal.norm(dim=-1).mean()
     others = [[k for k in range(len(names)) if k != own] for own in range(len(names))]
     tries = {
         "as they are": alone,
         "shrunk to the normal length": alone * size / alone.norm(dim=-1, keepdim=True),
-        "average exchanged": swap_average(alone, normal),
+        "average exchanged": swap_average(alone, normal).to(alone.dtype),
         "only the normal average": normal.mean(0).expand_as(normal),
-        "average exchanged, from the other 41": torch.stack(
+        f"average exchanged, from the other {len(names) - 1}": torch.stack(
             [
                 alone[own] - alone[rest].mean(0) + normal[rest].mean(0)
                 for own, rest in enumerate(others)
@@ -363,7 +364,7 @@ def is_it_lost(
 
 def is_it_lost_summary(result: dict) -> str:
     head = "".join(f"{name:>12}" for name in result["first five"])
-    lines = [f"{'the states without a start token':<38}{'capitals':>9}{head}"]
+    lines = [f"{'the states without a start token':<38}{'right':>9}{head}"]
     lines += [
         f"{name:<38}{hits:>3} of {result['countries']}"
         + "".join(f"{word:>12}" for word in result["words"][name])
@@ -468,6 +469,14 @@ def look_back(
     )
 
 
+def in_order(settled: Sequence[int]) -> tuple[int, ...]:
+    """The numbers of some decisions, the smallest first, and each one once."""
+    numbers = sorted({int(number) for number in settled})
+    if not set(numbers) <= set(range(len(DECISIONS))):
+        raise ValueError(f"The decisions have the numbers 0 to 5, and you wrote {settled}.")
+    return tuple(numbers)
+
+
 def experiment(
     leftover: Callable[[Tensor, Sequence[int]], float] = leftover,
     question: str = "capital",
@@ -486,7 +495,9 @@ def experiment(
             "lowest": changes.min().item(),
             "highest": changes.max().item(),
         }
-    for name, fixed in (SENTENCES | ({"your sentence": tuple(settled)} if settled else {})).items():
+    yours = {"your sentence": settled} if len(settled) else {}
+    for name, fixed in (SENTENCES | yours).items():
+        fixed = in_order(fixed)
         kept = scores[tuple(0 if axis in fixed else slice(None) for axis in range(scores.ndim))]
         sentences[name] = {
             "distance": float(leftover(scores, fixed)),
@@ -528,8 +539,8 @@ def close_to_original(result: dict) -> int:
 
 def first_look(answers: Sequence[str]) -> str:
     """Your first number, and what it's made of."""
-    capitals = ANSWERS["capital"]
-    hits = sum(str(a).strip() == b for a, b in zip(answers, capitals.values(), strict=True))
+    capitals, answers = ANSWERS["capital"], [str(word).strip() for word in answers]
+    hits = sum(a == b for a, b in zip(answers, capitals.values(), strict=True))
     shown = ", ".join(f"{a} -> {b}" for a, b in list(zip(capitals, answers, strict=True))[:6])
     return (
         f"{shown}, ...\nYou name {hits} of {len(capitals)} capitals, which is "
@@ -685,32 +696,42 @@ def draw(result: dict) -> Figure:
 
 
 def watch(run: Callable[[], object]) -> list[dict]:
-    """Run something. For every row of a prompt, note what GPT-2's blocks read and what it says."""
+    """Run something. For every row of a prompt, note what GPT-2's blocks read and what it says.
+
+    You may also run the blocks yourself, from any block on. Then the text is the last one that
+    GPT-2 read, and so are the blocks before.
+    """
     _, model = core.load()
     rows: list[dict] = []
+    now: list[dict] = []  # the rows of this run
     long = 20  # the names have fewer tokens than this
 
     def ids(module, args):
         if args[0].shape[-1] > long:
-            rows.extend({"ids": row.tolist(), "reads": []} for row in torch.atleast_2d(args[0]))
+            now[:] = ({"ids": row.tolist(), "reads": []} for row in torch.atleast_2d(args[0]))
+            rows.extend(now)
 
-    def reads(module, args):
-        if args[0].shape[1] > long:
-            for row, states in zip(rows[-len(args[0]) :], args[0].clone(), strict=True):
+    def reads(module, args, block):
+        if now and args[0].shape[1] > long:
+            if len(now) != len(args[0]) or len(now[0]["reads"]) != block:
+                last = now if len(now) == len(args[0]) else now[-1:] * len(args[0])
+                now[:] = [{"ids": row["ids"], "reads": row["reads"][:block]} for row in last]
+                rows.extend(now)
+            for row, states in zip(now, args[0].clone(), strict=True):
                 row["reads"].append(states)
 
     def says(module, args, final):
-        if final.shape[1] > long:
+        if final.ndim == 3 and final.shape[1] > long:
             words = (final[:, -1] @ model.lm_head.weight.T).argmax(-1).tolist()
-            for row, word in zip(rows[-len(final) :], words, strict=True):
+            for row, word in zip(now, words, strict=True):
                 row["says"] = word
 
     body, hooks = model.transformer, []
     try:
         hooks.append(body.wte.register_forward_pre_hook(ids))
         hooks.append(body.ln_f.register_forward_hook(says))
-        for block in body.h:
-            hooks.append(block.ln_1.register_forward_pre_hook(reads))
+        for index, block in enumerate(body.h):
+            hooks.append(block.ln_1.register_forward_pre_hook(partial(reads, block=index)))
         run()
     finally:
         for hook in hooks:
@@ -761,13 +782,16 @@ def check_rebuild(rebuild: Callable) -> None:
     swaps, heard = [], set()
     for row in rows:
         ids = tuple(row["ids"])
+        assert all(
+            ids == tuple(prompt) or ids != tuple(prompt[: len(ids)]) for prompt in prompts
+        ), "Let GPT-2 read the whole prompt at once. This check can't follow it through a cache."
         longer = any(ids[: len(prompt)] == tuple(prompt) for prompt in prompts) and ids not in plain
         # You may also read the whole text again after every new word.
         assert ids in plain or longer and (ids[:-1], ids[-1]) in heard, (
             "GPT-2 read another prompt. Leave its text as it is, with the x. The country only comes "
             "in through its hidden state."
         )
-        heard.add((ids, row["says"]))
+        heard.add((ids, row.get("says")))
         usual = plain.get(ids) or watch(lambda ids=ids: model(torch.tensor([ids])))[0]
         for blocks, (states, before) in enumerate(zip(row["reads"], usual["reads"], strict=True)):
             changed = (states - before).norm(dim=-1) > 1e-3 * before.norm(dim=-1)
@@ -860,7 +884,10 @@ def check_swap(swap_average: Callable[[Tensor, Tensor], Tensor]) -> None:
     answer = swap_average(states, normal)
     for before, after in zip(given, (states, normal), strict=True):
         assert_close(after, before, msg="Your function changed its input.")
-    assert answer.shape == states.shape, "Return one state per country, [country, 768]."
+    assert isinstance(answer, Tensor) and answer.shape == states.shape, (
+        "Return one state per country, as a tensor [country, 768]."
+    )
+    answer = answer.to(states.dtype)
     assert not torch.allclose(answer, states - states.mean(0)), "Now put the normal average in."
     assert not torch.allclose(answer, normal - normal.mean(0) + states.mean(0)), (
         "It's the other way round. Keep the differences of `states` and the average of `normal`."

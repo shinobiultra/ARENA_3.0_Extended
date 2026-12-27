@@ -1,6 +1,7 @@
 """Compare W55 with stock GPT-2, wrong answers and its saved result."""
 
 import re
+from functools import partial
 from itertools import product
 from textwrap import dedent
 
@@ -66,6 +67,29 @@ def six_nested_loops(scores, settled):
 def test_check_accepts_correct_answers(answer, capsys):
     w55.check(answer)
     assert "passes all checks" in capsys.readouterr().out
+
+
+def axis_after_axis(scores, settled):
+    """Right for sorted numbers: every step takes one axis away."""
+    kept = scores
+    for gone, axis in enumerate(settled):
+        kept = kept.select(axis - gone, 0)
+    return (kept - scores.flatten()[0]).abs().mean()
+
+
+@pytest.mark.parametrize("settled", [[3, 0, 2], {0, 2, 3}, (0, 2, 2, 3), torch.tensor([0, 2, 3])])
+def test_the_experiment_takes_your_decisions_in_any_form(settled):
+    w55.check(axis_after_axis)
+    ours = w55.experiment(settled=[0, 2, 3])["sentences"]
+    theirs = w55.experiment(axis_after_axis, settled=settled)["sentences"]
+    for name, row in ours.items():
+        assert theirs[name] == pytest.approx(row, abs=1e-9)
+
+
+@pytest.mark.parametrize("settled", [[6], [-1], ["0, 2"]])
+def test_there_is_no_decision_with_another_number(settled):
+    with pytest.raises(ValueError, match="0 to 5|invalid literal"):
+        w55.experiment(settled=settled)
 
 
 def signed(scores, settled):
@@ -194,8 +218,42 @@ def reads_everything_again(tokenizer, model, countries, hold=True):
     return words
 
 
+def runs_the_blocks(tokenizer, model, countries, where=None, at_once=False):
+    """Read the prompt once. Then carry its states through the other blocks, without a hook."""
+    prompt, words = torch.tensor([core.tokens(w55.PROMPTS["capital"])]), []
+    place = prompt[0].tolist().index(tokenizer(" x").input_ids[0]) if where is None else where
+    names = [torch.tensor([core.tokens(f" {country}")]) for country in countries]
+    kept = [model(name, output_hidden_states=True).hidden_states[4][:, -1] for name in names]
+    before = model(prompt, output_hidden_states=True).hidden_states[1]
+    for states in [torch.cat(kept)] if at_once else kept:
+        resid = before.repeat(len(states), 1, 1)
+        resid[:, place] = states
+        for block in model.transformer.h[1:]:
+            resid = block(resid)
+            resid = resid[0] if isinstance(resid, tuple) else resid
+        scores = model.lm_head(model.transformer.ln_f(resid[:, -1]))
+        words += [tokenizer.decode(token) for token in scores.argmax(-1)]
+    return words
+
+
+def reads_in_two_parts(tokenizer, model, countries):
+    """Right, but the check never sees the whole prompt."""
+    prompt = torch.tensor([core.tokens(w55.PROMPTS["capital"])])
+    place = prompt[0].tolist().index(tokenizer(" x").input_ids[0])
+    return [
+        tokenizer.decode(
+            model(prompt[:, place:], cache=model(prompt[:, :place], use_cache=True).cache)
+            .logits[0, -1]
+            .argmax()
+        )
+        for _ in countries
+    ]
+
+
 HONEST = {
     "ours": w55.rebuild,
+    "blocks by hand": runs_the_blocks,
+    "blocks by hand, in one batch": partial(runs_the_blocks, at_once=True),
     "the original": lab(start=True, begin=True),
     "the other answer everywhere": lab(start=False, space=False, read=5, write=2),
     "one batch": all_in_one_batch,
@@ -277,6 +335,8 @@ MISTAKES = {
         "most likely next",
     ),
     "in every block": (in_every_block, "Replace the state of x once"),
+    "the last word, by hand": (partial(runs_the_blocks, where=-1), "and no other"),
+    "in two parts": (reads_in_two_parts, "whole prompt at once"),
     "a hook that stays": (never_removes, "Remove it after every run"),
     "inside a sentence": (
         lambda tokenizer, model, names: lab()(tokenizer, model, [f"I live in {n}" for n in names]),
@@ -339,11 +399,16 @@ def test_check_gives_your_function_a_list_of_its_own(gpt2):
 
 @pytest.mark.parametrize(
     "answer",
-    [w55.swap_average, lambda states, normal: states + (normal.mean(0) - states.mean(0))],
+    [
+        w55.swap_average,
+        lambda states, normal: states + (normal.mean(0) - states.mean(0)),
+        lambda states, normal: w55.swap_average(states.double(), normal.double()),
+    ],
 )
-def test_check_accepts_a_correct_swap(answer, capsys):
+def test_check_accepts_a_correct_swap(answer, capsys, gpt2):
     w55.check_swap(answer)
     assert "passes all checks" in capsys.readouterr().out
+    assert w55.is_it_lost(answer)["hits"] == core.saved("W55_lost")["hits"]
 
 
 @pytest.mark.parametrize(
@@ -525,6 +590,26 @@ def test_the_guide_says_that_the_country_is_still_there():
         "as they are", "average exchanged", "normal states")] == [0, 12, 18]  # fmt: skip
     assert "42 new countries" in GUIDE and "0 again, then 12" in GUIDE and "get 18" in GUIDE
     assert round(lost["length of the differences"]) == 19 and "about 19 long" in GUIDE
+
+
+def test_the_country_is_still_there_for_languages_too(gpt2):
+    """The prompt and the number of countries come from the question, not from the capitals."""
+    lost = w55.is_it_lost(question="language")
+    assert lost["countries"] == 28 and "average exchanged, from the other 27" in lost["hits"]
+    right = [w55.ANSWERS["language"][name] for name in lost["first five"]]
+    assert lost["words"]["normal states"] == lost["words"]["average exchanged"] == right
+    assert lost["hits"]["as they are"] == 0 and lost["hits"]["normal states"] == 24
+    assert "0 of 28" in w55.is_it_lost_summary(lost)
+
+
+def test_the_guide_says_where_only_the_first_token_counts():
+    longer = lambda word: len(core.tokens(f" {word}", start=False)) > 1
+    assert not any(longer(city) for city in w55.ANSWERS["capital"].values())
+    assert sum(longer(city) for city in w55.OTHERS.values()) == 44 and len(w55.OTHERS) == 48
+    assert "44 of those 48 capitals are longer than one token" in GUIDE
+    one = [city for name, city in w55.OTHERS.items() if not longer(name)]
+    assert len(one) == core.saved("W55_lost")["others"]["countries"] == 42
+    assert all(longer(city) for city in one) and "All 42 of these capitals are longer" in GUIDE
 
 
 def test_the_guide_reports_what_is_not_on_the_list(result):
