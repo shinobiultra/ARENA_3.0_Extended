@@ -1104,8 +1104,8 @@ chapters:
       exercise_dir: part6_interpretability_agents
       page_file: 06_[7.6]_Automated_Interpretability_Agents.md
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-14-1.png
-      streamlit_description: See one edit tell apart 59 GPT-2 SAE latents that look the same on their top excerpts, write a controller that runs the experiment on which nine explanations disagree most, put Qwen3-1.7B in its place as an agent, repair its tool twice, and find the hint that made your own score look good.
-      streamlit_description_short: See one edit tell apart 59 GPT-2 SAE latents that look the same on their top excerpts, write a controller that runs the experiment on which nine explanations disagree most, put Qwen3-1.7B in its place as an agent, repair its tool, and find out that which evidence is best depends on the sentences you test on
+      streamlit_description: 'Give 59 GPT-2 SAE latents six more observations each: more top excerpts, experiments picked by a controller you write, or experiments picked by a Qwen3-1.7B agent whose tool you repair. Then score the evidence, and test what your own score was allowed to know.'
+      streamlit_description_short: 'Give 59 GPT-2 SAE latents six more observations each: more top excerpts, experiments picked by a controller you write, or experiments picked by a Qwen3-1.7B agent whose tool you repair'
   chapter8_automated_circuits:
     title: 'Chapter 8: Automated Circuits'
     short_title: Automated Circuits
@@ -1511,16 +1511,16 @@ chapters:
       exercise_dir: part6_sudoku_transformers
       page_file: 06_[14.6]_Sudoku_and_Constraint_World_Models.md
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-15-3.png
-      streamlit_description: Build a peer-attention Sudoku candidate model, fit its readout and causally edit naked-single moves with exact legality checks; unconstrained transformer circuit discovery and 9×9 solving remain pending.
-      streamlit_description_short: Build a peer-attention Sudoku candidate model, fit its readout and causally edit naked-single moves with exact legality checks; unconstrained transformer circuit discovery and 9×9 solving remain pending
+      streamlit_description: Train a four-layer transformer on 4×4 Sudoku. Compare with a designed peer-attention solver, decode candidate sets, and check whether moving those scores changes the next digit. Try constraint propagation on a 9×9 puzzle.
+      streamlit_description_short: Train a four-layer transformer on 4×4 Sudoku
     - id: 7_recurrent_world_models
       number: '14.7'
       title: Recurrent World Models - Dreamer, TD-MPC2 and IRIS
       exercise_dir: part7_recurrent_world_models
       page_file: 07_[14.7]_Recurrent_World_Models_Dreamer_TD-MPC2_and_IRIS.md
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-15-3.png
-      streamlit_description: Implement distinct tiny RSSM, decoder-free latent and causal-token world models, plan actions and audit injected reward exploitation; full Dreamer, TD-MPC2, IRIS agents and robotics qualification remain pending.
-      streamlit_description_short: Implement distinct tiny RSSM, decoder-free latent and causal-token world models, plan actions and audit injected reward exploitation; full Dreamer, TD-MPC2, IRIS agents and robotics qualification remain pending
+      streamlit_description: Train RSSM, TD-MPC2-lite and IRIS-lite on one pixel gridworld. Compare imagined positions and find planted reward-model exploitation with a true-reward control.
+      streamlit_description_short: Train RSSM, TD-MPC2-lite and IRIS-lite on one pixel gridworld
   chapter15_peft_misalignment:
     title: 'Chapter 15: PEFT and Misalignment'
     short_title: PEFT and Misalignment
