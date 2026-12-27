@@ -109,7 +109,7 @@ python -m research_track.blocks.B01.w01
 
 **One limit.** The models only copy a word here. We count the sentences where they get both questions right before any swap, 168 of 192 for GPT-2.
 
-**The point.** Similar phrases tell you what a state resembles, not whether the model uses it. To learn that, change it.
+**The point.** Similar phrases tell you what a state resembles, not whether the model uses it. To learn that, change it. (Even a change can mislead you. W23 shows how.)
 
 </details>
 
