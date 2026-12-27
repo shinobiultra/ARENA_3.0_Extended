@@ -21,11 +21,18 @@ def factory():return TextTransformer(9,width=8,heads=2,layers=1,max_length=8)
 
 def test_shuffle_preserves_context_and_task_marginals(fn=training.permute_targets_within_task):
     train,_=small_data()
-    actual,permutation=fn(train['sequence'],train['eligible'],train['task_ids'],generator=t.Generator().manual_seed(3))
-    assert sorted(permutation.tolist())==list(range(4)), 'Keep each original target exactly once, including permutation fixed points.'
-    assert t.equal(train['task_ids'][permutation],train['task_ids']), 'Targets must remain inside their original task.'
-    assert t.equal(actual[:,:3],train['sequence'][:,:3]), 'The shuffled control must preserve each input context.'
-    assert t.equal(actual[:,3:],train['sequence'][permutation,3:]), 'Move complete target strings, not individual token marginals.'
+    for seed in (0, 1, 3):
+        # The two tasks have two rows each. Seed 0 leaves one pair fixed and swaps the other.
+        rng = t.Generator().manual_seed(seed)
+        expected = t.cat([t.randperm(2, generator=rng), 2 + t.randperm(2, generator=rng)])
+        sequence = train["sequence"].clone()
+        actual, permutation = fn(sequence, train["eligible"], train["task_ids"], generator=t.Generator().manual_seed(seed))
+        assert t.equal(permutation, expected), (
+            "Draw one permutation per task in task-ID order with the supplied generator. "
+            "Keep fixed points, even when the entire task stays in place."
+        )
+        assert t.equal(actual[:, :3], train["sequence"][:, :3]), "Preserve each input context."
+        assert t.equal(actual[:, 3:], train["sequence"][expected, 3:]), "Move complete target strings together."
     print('Within-task permutations preserve contexts and the complete target multiset!')
 
 
