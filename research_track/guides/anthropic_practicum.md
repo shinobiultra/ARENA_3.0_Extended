@@ -30,17 +30,17 @@ control and the claim you would withdraw if the control failed.
 W07 located the write used by a hand-built copy head. W09 measures when a rule
 appears. Combine those ideas using a repeated-prefix task. The control prefixes
 keep length, target positions, and token counts matched while disrupting the
-earlier relationship that supports copying. Each cell below gives held-out
-mean loss in nats on the same target positions, in the order repeated, control.
+earlier relationship that supports copying. Each loss pair gives held-out
+means in nats on the same target positions, repeated first and control second.
 
 | Saved step | Copy-stripe attention | Intact | Candidate head removed | Other head in the same layer removed |
 | --- | ---: | --- | --- | --- |
 | 120 | 0.20 | 2.3, 2.5 | 2.4, 2.6 | 2.4, 2.6 |
 | 200 | 0.85 | 1.0, 2.1 | 1.8, 2.4 | 1.2, 2.3 |
 
-**Make a prediction first.** How much of the late copying gain will disappear
-with the candidate? Could removing either head harm repeated prompts without
-specifically harming copying?
+**Make a prediction first.** How many nats of the repeated-prefix advantage
+at step 200 disappear when you remove the candidate head? Could removing
+either head harm repeated prompts without specifically harming copying?
 
 Define the advantage $g=L_{\mathrm{control}}-L_{\mathrm{repeat}}$.
 Compute $g_{\mathrm{intact}}-g_{\mathrm{removed}}$ at both steps for both
@@ -48,24 +48,41 @@ ablations. Write down one result that would undercut a selective attribution to
 the candidate. **Transfer.** On a new token alphabet, suppose the late candidate
 removal raises both losses by 0.7. What conclusion survives?
 
+**Could a change in confidence fool this test?** Keep every head intact.
+On one repeated prompt and its control, the odds of the target against
+the only other token are $9:1$ and $9:4$. Halve the final output logits on both prompts.
+Does $g$ shrink?
+Use $\text{odds}=\exp(z_{\text{target}}-z_{\text{other}})$ and $L=-\ln p_{\text{target}}$.
+
 <details>
 <summary>Worked comparison and transfer check</summary>
 
-All three early advantages are 0.2. Late advantages are 1.1 intact, 0.6
-after candidate removal and 1.1 after the other removal. The candidate removes
-0.5 nats of the late advantage, while the other removes zero. Absolute loss on
-repeated prompts rises under both removals. The selective effect measures the
-extra cost on repeated prompts after subtracting the cost on control prompts.
+All three early advantages are 0.2, so both effects on $g$ are zero.
+Late advantages are 1.1 intact, 0.6 after candidate removal and 1.1 after
+the other removal. Removing the candidate raises repeated loss by 0.8 and
+control loss by 0.3, costing $0.8-0.3=0.5$ nats of advantage. Removing the
+other head raises both losses by 0.2, costing zero advantage.
 In a model experiment, use the same ablation operation across heads. Compare
 with several heads matched on layer and write magnitude, including a head
 identified as irrelevant on separate prompts.
 
 **Inference to reject.** The stripe appearing proves when the head started
-causing all of the copying gain. There is 0.6 nats of advantage after removal,
-and the two saves bracket any measured change. Equal effects from the two
-ablations would weaken the localization. On the new alphabet, the candidate's
-selective effect is zero. Its ablation damages performance there without
-demonstrating dependence of the repetition advantage.
+causing all of the copying gain. Repeated prompts retain a 0.6-nat advantage
+after removal. Two snapshots cannot pin down when the effect appeared.
+Equal effects from the two ablations would weaken the attribution. On the
+new alphabet, both losses rise by 0.7. The head helps performance there,
+but its removal leaves the repetition advantage unchanged.
+
+Halving logits (temperature 2) takes square roots of the odds, giving
+$3:1$ and $3:2$. Both targets still win. Their probabilities go from
+$9/10,9/13$ to $3/4,3/5$, so $g=\ln(p_{\mathrm{repeat}}/p_{\mathrm{control}})$
+falls from $\ln(13/10)$ to $\ln(5/4)$.
+That's a drop of $\ln(26/25)\approx0.039$ nats with every head intact.
+Check which token wins too. If ablation changes the winner on a prompt,
+no single positive scale factor on its logits can explain that change.
+
+[CMU 06-763, lecture 17 on temperature](https://kitchingroup.cheme.cmu.edu/f26-06763/lectures/l17/notes.html#sampling-temperature)
+compares two logits at different temperatures. The paired control is ours.
 
 </details>
 
@@ -89,13 +106,15 @@ the optimizer gets one step. Let $L(w)=\frac12\lVert w-t\rVert^2$,
 $w=(0,0)$ and $t=(-1,-2)$. In rotated coordinates, use $z=Rw$ and target $Rt$,
 where $R$ maps $(a,b)$ to $((a-b)/\sqrt{2},(a+b)/\sqrt{2})$.
 
-**Make a prediction first.** With learning rate 1, will plain SGD and
-Adam both land at the same physical point after undoing the rotation?
+**Make a prediction first.** At learning rate 1, will stepping in rotated
+coordinates and mapping back land you at the same point as stepping
+directly? Predict separately for plain SGD and Adam.
 
 Confirm the two losses match at the start. In each basis compute the
-gradient $g$ and make either an SGD step $-g$ or a first Adam step with bias
-correction and $\epsilon=0$. All gradient coordinates here are nonzero, so
-the first Adam step is $-g/|g|$ elementwise. Map the rotated update back with
+gradient $g$. From the same start, compute both the SGD step $-g$ and
+the first Adam step with bias correction and $\epsilon=0$. All gradient
+coordinates here are nonzero, so the first Adam step is $-g/|g|$
+elementwise. Map both rotated updates back with
 $R^\top$. **Transfer.** Replace the rotation with a swap of the two axes.
 Which update rules still agree across the two coordinate systems?
 
@@ -105,11 +124,13 @@ Which update rules still agree across the two coordinate systems?
 >
 > You should spend up to 20 minutes on this exercise.
 
-**Make a prediction first:** Start two copies of a network in different bases. If their output gap grows during training, can you close it just by changing the basis in which Adam keeps its history?
+**Make a prediction first:** Two copies train in different bases. If their outputs drift apart under Adam, can you prevent it by rerunning from step zero with both Adam updates computed in the original axes?
 
-In the course checkout, we'll train a small version of the W11 reconstruction model. Each row has five features, each on independently with probability 0.2 and uniform amplitude between zero and one. A matrix $W$ compresses a column $x$ to two numbers. We predict $\operatorname{ReLU}(W^\top W x)$. First check on paper where the factors of $R$ cancel when we replace $W$ by $RW$. Would they still cancel if we moved the ReLU inside the code?
+We'll train a small W11 reconstruction model. Each row has five features, each on independently with probability 0.2 and uniform amplitude between zero and one. The matrix $W$ compresses a column $x$ to two numbers. We predict $\operatorname{ReLU}(W^\top W x)$. Where do the factors of $R$ cancel if we use $RW$? Would they cancel with ReLU between the two matrices?
 
-Implement one Adam update for gradient matrix `g` with the same shape as $W$, two rows by five columns in this run. Your function should also work on other shapes. The arrays $m$ and $v$ start at zero. At each step $t$ starting at one, move them 10% toward the current gradient and 0.1% toward its elementwise square respectively. Use decay factors 0.9 and 0.999. Correct each moment for starting at zero by dividing by $1-\beta^t$, where $\beta$ is its retention factor. Return the **negative** corrected first moment divided elementwise by the square root of the corrected second moment plus $10^{-8}$ outside the root, followed by both **uncorrected** new moments. The training loop supplies the learning rate.
+Implement one Adam update. The gradient `g` has the shape of $W$, here $2\times5$. Support other shapes too. Start $m,v$ at zero. At each step $t$ starting at one, move $m$ 10% toward the gradient and $v$ 0.1% toward its elementwise square. Correct each new moment for its zero start by dividing by $1-\beta^t$ with retention factors 0.9 and 0.999 respectively.
+
+Return the **negative** corrected first moment divided elementwise by the square root of the corrected second moment plus $10^{-8}$ outside the root, followed by both **uncorrected** new moments. The training loop supplies the learning rate.
 
 From the repository root, try this in a Python notebook with the existing ARENA environment. The lab runs offline on a CPU. Omit `plot` for text only. Each run first checks your function on two gradients.
 
@@ -125,9 +146,13 @@ gaps = lab.basis(step, plot="basis.png")
 
 **Hint.** If one entry of the gradient is $+3$ and then $-1$, should its first moment at step three start positive or negative?
 
-Each comparison gets the same 128 minibatches of 64 rows. Score the root mean square difference between the two reconstructions on 512 fresh rows, including all five outputs. Compare SGD (rate 0.3) and Adam (0.03), each against its **own** unrotated run. In one rotated run, send the gradient back through $R^\top$ before Adam sees it, keep both moments there, and rotate the displacement forward. An axis swap gives a separate check.
+The helper uses the same 128 minibatches of 64 rows for all four comparisons. It reports the root mean square gap between reconstructions over all five outputs on a fixed set of 512 fresh rows. Compare SGD (rate 0.3) and Adam (0.03), each against its **own** unrotated run.
+
+In one rotated run, the helper sends the gradient back through $R^\top$ before Adam sees it, keeps both moments there and rotates the displacement forward. An axis swap gives a separate check.
 
 **Try it yourself.** Change to `seed=29`. Would checking only the final step tell you whether the paths had diverged earlier? If the two predictions disagree before any updates, which interpretation has already failed?
+
+**Can you rotate a saved Adam state?** You saved only $m,v$ and the step count. Can you recover the moments you'd have obtained by rotating every gradient first? For one column, try two gradients $g$ then $-0.9g$. Start fresh for each choice $g=(1,2)$ and $g=(1,-2)$. Repeat with $Rg$ in place of $g$.
 
 <details>
 <summary>Worked comparison and transfer check</summary>
@@ -157,9 +182,19 @@ def step(g, m, v, t):
     return -corrected_m / (np.sqrt(corrected_v) + 1e-8), m, v
 ```
 
-The example in the hint gives $0.9(0.3)-0.1=0.17$. With seed 11 the first training row is approximately `[0, 0.511, 0, 0, 0]`. At step zero the gap is below $10^{-14}$ in every matched run. With a 45° rotation the Adam gap is about 0.0054 after one update, 0.10 after 32 and 0.017 after 128. Referring the moments back to the original axes keeps the final gap below $10^{-14}$, as do the swap and SGD. At seed 29 the rotated Adam gap grows from about 0.11 at step 32 to 0.14 at step 128. A single final gap misses the early peak at seed 11.
+The example in the hint gives $0.9(0.3)-0.1=0.17$. With seed 11 the first training row is approximately `[0, 0.511, 0, 0, 0]`. At step zero the gap is below $10^{-14}$ in every matched run. With a 45° rotation the Adam gap is about 0.0054 after one update, 0.10 after 32 and 0.017 after 128. That last number hides a peak of 0.116 at step 26.
 
-The cancellation $W^\top R^\top RW=W^\top W$ explains initial parity. Move the ReLU between the factors and the initial gap jumps to 0.0274 at seed 11. That broken control rules out attributing **its** gap solely to optimization. The moment experiment shows how a choice of axes can change the learned function in this network. It leaves open whether that mechanism produced a particular transformer outlier.
+At seed 29 the gap grows from about 0.11 at step 32 to 0.14 at step 128. Computing Adam updates in the original axes keeps both runs below $10^{-14}$ throughout, as do the swap and SGD. At matching weights the rotated gradient is $Rg$, so Adam sees $R^\top Rg=g$.
+
+The copies agree initially because $W^\top R^\top RW=W^\top W$. Move ReLU between the factors and the initial gap jumps to 0.0274 at seed 11. Optimization alone can't explain **that** gap. Adam's choice of axes can change the function learned here. Whether it produced a particular transformer outlier remains open.
+
+**Switching axes.** Both histories leave $m=0.1(0.9g-0.9g)=0$ and $v=c(1,4)$ with $c=0.001(0.999+0.9^2)$. The first moment always rotates as $Rm$. But $Rg$ is $(-1,3)/\sqrt2$ or $(3,-1)/\sqrt2$, giving $v=c(1,9)/2$ or $c(9,1)/2$. The saved moments can't tell you which.
+
+To recover the rotated $v$ later, start with $C=0$ and update $C\leftarrow0.999C+0.001hh^\top$ for each gradient $h$. The missing cross term $C_{12}$ is $2c$ in the first history and $-2c$ in the second. Since $(Rh)(Rh)^\top=Rhh^\top R^\top$, read the rotated $v$ off the diagonal of $RCR^\top$.
+
+This recovers moments for a fixed history. Different updates could have changed later gradients.
+
+[Stanford MS&E 319, lecture 3, §D.1](https://web.stanford.edu/class/msande319/lectures/lecture-3-notes.pdf#page=16) keeps these products in full-matrix AdaGrad. We used Adam's decay and invented the two histories.
 
 </details>
 
@@ -195,6 +230,11 @@ that a self-patch $x=0\rightarrow0$ changes nothing. **Transfer.** For
 $0\le c\le1$, find where the original model's edit changes from increasing
 to decreasing the margin.
 
+**How far can you edit without falling below the starting margin?** Set $c=3/4$.
+Find the largest $r\le1$ for which the original model satisfies
+$m(x)\ge m(0)$ at every $0<x\le r$. Try bounding the ReLU
+$h(x)=\max(0,x-1/4)$ by the line joining its endpoints on $[0,r]$.
+
 <details>
 <summary>Worked comparison and transfer check</summary>
 
@@ -205,14 +245,26 @@ to decreasing the margin.
 
 In the first row the original error term changes from −3 to −6. The graph
 keeps it at −3. In the control the error is zero throughout. The self-patch
-leaves both baselines unchanged. In the transfer interval the original change
-is $2-3c$, zero at $c=2/3$. A graph with the error clamped predicts +2
-throughout.
+leaves both baselines unchanged. For $0\le c\le1$ the ReLU goes from 0 to $c$.
+The original change $2-3c$ crosses zero at $c=2/3$, from positive to negative.
+The graph still predicts +2 throughout.
+
+At $c=3/4$ the change is $\Delta m=2x-3h(x)$.
+For $r\ge1/4$, convexity puts $h$ on or below the line $x(r-1/4)/r$.
+Multiplying by $-3$ reverses the inequality, giving
+$\Delta m\ge2x-3x(r-1/4)/r=x(3/(4r)-1)$.
+At $r=3/4$ this guarantees $m(x)\ge m(0)$. The bound is exact at $x=r$,
+so every larger $r$ fails. The ReLU turns on just past $1/4$, well before
+the margin returns to baseline at $3/4$. The graph still predicts a rise
+of $3/2$ there.
 
 **Inference to reject.** An exact unedited reconstruction validates the route
 or the sign of a proposed edit. The original model's intervention falsifies
 that claim here. If an analogous experiment showed agreement in both contexts,
 this particular omitted-response explanation would lose support.
+
+[CMU 15-780, Kolter's lecture on provable defenses, slide 22](https://procaccia.info/courses/15780s18/slides/780s18-18.pdf#page=22)
+shows the upper edge of the ReLU triangle we used. The edit limit is ours.
 
 </details>
 
@@ -234,33 +286,50 @@ a separate target for validating a recovered route.
 
 Two otherwise identical sorting scenes contain a crate. The badge points
 east in one and west in the other. The donor states are $x_s=(4,s)$, with
-$s=+1$ for east and $s=-1$ for west. Its downstream east-minus-west logit
-margin is the second coordinate. A one-clause verbalizer has two options.
-“Contains a crate” reconstructs $(4,0)$ in both scenes. “Badge says east”
-or “Badge says west” reconstructs $(0,s)$.
+$s=+1$ for east and $s=-1$ for west. The east-minus-west logit margin is
+the second coordinate. A verbalizer gets one clause. In either scene,
+“Contains a crate” decodes to $(4,0)$, “Badge says east” to $(0,1)$
+and “Badge says west” to $(0,-1)$.
 
-**Make a prediction first.** Which clause wins on squared Euclidean error?
+**Make a prediction first.** Which wins on squared Euclidean error,
+the crate clause or the correct badge clause?
 Which preserves the donor's answer margin under a reconstruction patch?
 
-Compute both squared errors and the east-minus-west margin on each patched
-state. Use the context-only prediction “Badge says east” on **both** scenes
-as a control for guessing the flag. Keep the scene fixed and compare two
-edits to the badge clause. A label-preserving paraphrase maps to the same
-decoded vector. Changing east to west maps to its matched rival. Report
-the respective changes in margin. **Transfer.** Rescale the object coordinate
-from 4 to 0.5 in the gold and the crate reconstruction. The downstream head
-still reads the second coordinate. Which rankings change?
+Compute squared error and margin for each patch. As a context-only control,
+guess “Badge says east” on **both** scenes. In the east scene, how does the
+margin change if you paraphrase “Badge says east” without changing its
+decoded vector? What if you replace “east” with “west” instead?
+
+**Transfer.** Rescale the object coordinate from 4 to 0.5 in the donor
+and the crate reconstruction. The head still reads the second coordinate.
+Which rankings change?
+
+A second head scores $(u,v)$ by $3(u-0.5)+v$. Both heads agree on the
+rescaled donors. Draw their tie lines. From $(0.5,1)$, find the minimum
+squared error to reach each line, allowing any reconstruction.
+Does “Badge says east” preserve both decisions?
+*Hint.* The shortest step to a line is perpendicular to it.
 
 <details>
 <summary>Worked comparison and transfer check</summary>
 
-The crate clause has squared error 1 and yields margin 0 on both scenes.
-The correct badge clause has error 16 and recovers margins +1 and −1.
-Always guessing east gets one of the two answer signs right and yields no
-contrast across the pair. Starting from the east clause, the paraphrase changes
-the margin by zero and the east-to-west edit changes it by −2. With the new
-object scale, the badge clause's error falls to 0.25 while the crate clause's
-error stays 1. The error ranking reverses. The margin checks stay the same.
+The crate clause gives squared error 1 and margin 0 in both scenes.
+The correct badge gives error 16 and recovers margins +1 and −1.
+Always guessing east gives margin +1 twice. Only one sign matches.
+The squared errors are 16 and $16+2^2=20$.
+The paraphrase changes the margin by zero, the east-to-west edit by
+$-1-1=-2$. Rescaling drops the badge error to 0.25. The crate error
+stays 1. The error ranking reverses. The margins stay the same.
+
+The tie lines $v=0$ and $v=1.5-3u$ meet at $(0.5,0)$. The sloped line
+also passes through $(0,1.5)$.
+For $m(x)=w^\top x+b$, only the part of a step parallel to $w$ changes
+the score. The rest adds squared error. The shortest step to a tie is
+$tw$, perpendicular to the line. Solving $m(x+tw)=0$ gives
+$t=-m(x)/\lVert w\rVert^2$. For $w=(0,1)$ and $(3,1)$ the steps
+$(0,-1)$ and $(-0.3,-0.1)$ have squared lengths 1 and 0.1.
+Smaller squared errors preserve the sign. At 0.25 the first head guarantees
+east. The second scores the same badge reconstruction $(0,1)$ at $1-1.5=-0.5$.
 
 **Inference to reject.** The lowest reconstruction error identifies the
 information most important to this output. The larger coordinate dominates
@@ -269,6 +338,10 @@ before calling a clause causally informative. The behaviors here follow from
 a supplied decoder and a supplied readout.
 
 </details>
+
+The [Margin section of Cornell CS 4780, Lecture 9](https://courses.cs.cornell.edu/cs4780/2024sp/lectures/lecturenote09.html)
+derives the projection onto a decision boundary. Our heads use unnormalized
+toy states. The NLA study scales target activations to unit length.
 
 The NLA authors evaluate reconstruction and explanation quality separately,
 and discuss how inaccurate details can coexist with useful descriptions.
@@ -302,21 +375,34 @@ A controlled swap changes $z$ while holding both shared directions fixed.
 **Make a prediction first.** Will the best two-entry reconstruction include
 the direction that drives the new checkpoint's cue dependence?
 
-Choose directions at capacities two and three. Compute the residual error
-and the signed difference in cue-swap effects between the old and new
-checkpoints. Run the same contrast with the old checkpoint compared to itself.
+Choose directions at capacities two and three. Compute each residual error.
+For the swap $z=0\to1$, subtract the old checkpoint's margin change from
+the new checkpoint's. Repeat with the old checkpoint on both sides.
+
 **Transfer.** A new corpus raises the cue direction's error reduction from
 5 to 8, holding the prompt-pair margins fixed. What changes at capacity two?
+
+Restore the cue's gain to 5. Now count nonzero decoder vectors instead of
+entries. Each shared direction costs two, one per checkpoint. The cue costs one.
+Which subset minimizes error with at most three vectors? Four? Lift the cap
+and add $\lambda\ge0$ per vector to residual error. Can any price recover
+the four-vector optimum?
 
 <details>
 <summary>Worked comparison and transfer check</summary>
 
-Capacity two keeps the shared directions and leaves 5 units of error. Capacity
-three keeps all three. The cue swap sends old margins from 1 to 1 and new
-margins from 1 to 3, giving a +2 difference in effects. Comparing the old
-checkpoint to itself gives zero. At cue energy 8, capacity two keeps syntax
-and cue, and leaves 6 units of error; its observed catalogue of differences
-changes while the controlled behavior stays fixed.
+Capacity two keeps the shared directions and leaves 5 units of error.
+Capacity three keeps all three and leaves zero error. The swap gives
+$(3-1)-(1-1)=+2$ across checkpoints and zero for old against old.
+When the cue removes 8 units of error, capacity two keeps syntax and cue,
+leaving 6. The cue now appears in the dictionary even though the measured
+difference stays at +2.
+
+Three vectors buy syntax and cue (error 6). Four buy both shared directions
+(error 5). The larger budget **drops the cue**. Swapping object identity for
+the cue adds 1 to the error and saves $\lambda$, so keeping the pair requires
+$\lambda\le1$. Adding the cue saves 5 at price $\lambda$, so excluding it
+requires $\lambda\ge5$. No price works, even allowing ties.
 
 **Inference to reject.** A joint dictionary with no checkpoint-specific cue
 feature shows that cue dependence did not change. The matched swap
@@ -324,6 +410,10 @@ establishes a change in this toy. In a learned system, follow up an apparently
 exclusive atom with a known-change positive control, an old-versus-old fit
 and a downstream intervention. The small exercise isolates one choice about
 reconstruction capacity.
+
+The [knapsack example in Lehigh ISE 418, Lecture 19, slide 22](https://coral.ise.lehigh.edu/~ted/files/ie418/lectures/Lecture19.pdf#page=23)
+turns a cap into a price. Our toy counts vectors. Anthropic weights their
+norms by feature activation.
 
 </details>
 
@@ -341,13 +431,12 @@ between shared and checkpoint-specific features.
 >
 > You should spend up to 12 minutes on this exercise.
 
-The frozen model's score of interest is $m(\theta)=\theta_1+\theta_2$.
+Our score after refitting is $m(\theta)=\theta_1+\theta_2$.
 The full training loss is $\frac12\theta^\top H\theta$, with
 $H=\operatorname{diag}(10,1)$, so the current fit is $\theta=0$.
-Two candidate training records have local loss gradients
-$g_A=(4,0)$ and $g_B=(0,1)$. Their losses are exactly quadratic, with
-Hessians $H_A=\operatorname{diag}(1,0)$ and $H_B=\operatorname{diag}(0,1/4)$.
-The losses are summed with fixed weights.
+Two records have quadratic losses. At zero their gradients are
+$g_A=(4,0)$ and $g_B=(0,1)$. Their Hessians are $H_A=\operatorname{diag}(1,0)$ and $H_B=\operatorname{diag}(0,1/4)$.
+These gradients and Hessians include each record's weight. Deletion leaves other weights fixed.
 
 **Make a prediction first.** Which removal should increase the score more?
 Does inspecting the raw gradient give the same order as accounting for
@@ -358,8 +447,15 @@ prediction $(1,1)\cdot H^{-1}g_i$. For the exact deletion subtract that
 record's linear and quadratic terms from the full training loss. Minimize
 the remaining quadratic and evaluate $m$. Use isotropic curvature $H=10I$
 as the matched check for when the two local rankings should agree.
+
 **Transfer.** Keep the original objective but damp your *estimate* with
-$H+\lambda I$. Where do the local scores tie?
+$H+\lambda I$ for $\lambda\geq 0$. Where do the local scores tie?
+
+Replace A with eight identical records, each with gradient $(1/2,0)$ and
+Hessian $H_A$. Keep $H$ fixed by taking seven units of first-coordinate
+curvature from other records. Leave B and all other gradients unchanged.
+Rank this source against B using exact deletions. First sum the effects of deleting
+each copy separately from the full fit. Then delete all eight together.
 
 <details>
 <summary>Worked comparison and transfer check</summary>
@@ -369,19 +465,30 @@ $H+\lambda I$. Where do the local scores tie?
 | A | 4 | 0.4 | $4/9$ |
 | B | 1 | 1 | $4/3$ |
 
-Removing A leaves curvature $10-1=9$ along its gradient. Removing B leaves
-$1-1/4=3/4$ along its gradient. The linear term gets a minus sign when a
-record leaves, so the minimizing displacement points along the original
-record gradient. In the isotropic control the two local predictions are
-0.4 and 0.1. Damping gives $4/(10+\lambda)$ and $1/(1+\lambda)$.
-They tie at $\lambda=2$, and the damped ranking above that value favors A.
-The exact deletion experiment is unchanged when only the ranking rule changes.
+Removing record $i$ leaves a linear term $-g_i^\top\theta$, so the new
+minimum solves $(H-H_i)\theta=g_i$. Here each gradient lies on a coordinate
+axis of the diagonal Hessian. Divide by the remaining curvature on that axis,
+$10-1=9$ for A and $1-1/4=3/4$ for B. B wins despite its smaller gradient.
+Upweighting a record reverses the sign of the local deletion prediction.
 
-**Inference to reject.** The largest raw gradient identifies the training
-record with the largest effect on this behavior. Even the better local
-ranking is an approximation to a specified intervention. Keep retraining and
-the unrelated-outcome controls from W36 when comparing it with a probe-based
-ranking on real examples.
+The isotropic control gives local predictions 0.4 and 0.1.
+The damped scores $4/(10+\lambda)$ and $1/(1+\lambda)$ tie at $\lambda=2$.
+Above that, A leads. Damping the estimate leaves exact deletions unchanged.
+
+Deleting one copy moves the score by $(1/2)/9=1/18$. Eight such effects
+sum to $4/9$, below B.
+Deleting all eight leaves just $10-8=2$ units of curvature.
+The fraction removed along this axis, $h=8/10$, is the source's **leverage** here.
+Divide the combined local prediction by the fraction $1-h$ that remains.
+You get $(4/10)/(1-8/10)=2$, above B's $4/3$.
+
+[UC Berkeley Stat 151A, Influence and outliers, Data weights](https://stat151a.berkeley.edu/spring-2024/lectures/Lecture24.html#data-weights)
+gives the single-record correction. It works for our whole source because
+all eight copies act along the same axis.
+
+**Inference to reject.** The largest raw gradient identifies the most
+influential record. Even the local ranking is approximate. Keep W36's
+retraining and unrelated-outcome controls when comparing it with a probe-based ranking.
 
 </details>
 

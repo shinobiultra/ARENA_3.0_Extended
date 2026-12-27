@@ -322,5 +322,83 @@
       "CMU 36-618",
       "https://www.stat.cmu.edu/~hseltman/%3DLast618/S618LN5.pdf#page=1"
     ]
+  ],
+  "anthropic_cases:W11": [
+    [
+      "Stanford MS&E 319",
+      "https://web.stanford.edu/class/msande319/lectures/lecture-3-notes.pdf#page=16"
+    ]
+  ],
+  "goodfire_cases:W51": [
+    [
+      "Yale CPSC 4690",
+      "https://arxiv.org/html/2003.01902v5#:~:text=translate%20a%20bound%20on%20total%20variation"
+    ]
+  ],
+  "anthropic_cases:W32": [
+    [
+      "Cornell CS 4780",
+      "https://courses.cs.cornell.edu/cs4780/2024sp/lectures/lecturenote09.html"
+    ]
+  ],
+  "anthropic_cases:W35": [
+    [
+      "Lehigh ISE 418",
+      "https://coral.ise.lehigh.edu/~ted/files/ie418/lectures/Lecture19.pdf#page=23"
+    ]
+  ],
+  "goodfire_cases:W22": [
+    [
+      "UChicago STAT 226",
+      "https://www.stat.uchicago.edu/~yibi/teaching/stat226/2023/L07.pdf#page=11"
+    ]
+  ],
+  "goodfire_cases:W34": [
+    [
+      "MIT 18.218",
+      "https://ocw.mit.edu/courses/18-218-topics-in-combinatorics-analysis-of-boolean-functions-spring-2021/mit18_218s21_lec4.pdf#page=2"
+    ]
+  ],
+  "goodfire_cases:W49": [
+    [
+      "University of Toronto MAT301",
+      "https://www.math.toronto.edu/burbulla/lecturenotes301/Week1.pdf#page=17"
+    ]
+  ],
+  "anthropic_cases:W36": [
+    [
+      "UC Berkeley Stat 151A",
+      "https://stat151a.berkeley.edu/spring-2024/lectures/Lecture24.html#data-weights"
+    ]
+  ],
+  "goodfire_cases:W36": [
+    [
+      "ETH Zürich 401-3382-25L",
+      "https://metaphor.ethz.ch/x/2025/fs/401-3382-25L/lec/Week03-04.pdf#page=9"
+    ]
+  ],
+  "anthropic_cases:W09": [
+    [
+      "CMU 06-763",
+      "https://kitchingroup.cheme.cmu.edu/f26-06763/lectures/l17/notes.html#sampling-temperature"
+    ]
+  ],
+  "anthropic_cases:W24": [
+    [
+      "CMU 15-780",
+      "https://procaccia.info/courses/15780s18/slides/780s18-18.pdf#page=22"
+    ]
+  ],
+  "goodfire_cases:W42": [
+    [
+      "MIT 9.13",
+      "https://ocw.mit.edu/courses/9-13-the-human-brain-spring-2019/6341a55ee446e3497c15810bdd0c9b2a_MIT9_13S19_L07.pdf#page=13"
+    ]
+  ],
+  "goodfire_cases:W43": [
+    [
+      "Duke ECE 587",
+      "https://www2.isye.gatech.edu/~yxie77/ece587/Lecture3.pdf#page=20"
+    ]
   ]
 }
