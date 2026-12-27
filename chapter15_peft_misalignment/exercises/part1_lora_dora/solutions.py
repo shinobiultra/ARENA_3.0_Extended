@@ -227,7 +227,7 @@ if MAIN:
 # %%
 
 if MAIN:
-    def finetune(r: int | None = None, targets=("v_proj",), layers=None, adapter=LoRALinear, seed: int = 0, shuffled: bool = False, freeze: tuple[str, ...] = ()) -> nn.Module:
+    def finetune(r: int | None = None, targets=("v_proj",), layers=None, adapter=LoRALinear, seed: int = 0, shuffled: bool = False, freeze: tuple[str, ...] = (), lr: float = 3e-3) -> nn.Module:
         """Fine-tune a fresh GPT-Neo: with adapters of rank `r`, or all of its weights if `r` is None. `freeze` names adapter parameters to hold fixed."""
         model = copy.deepcopy(base_model) if r is None else utils.light_copy(base_model)  # adapters can share the frozen weights
         t.manual_seed(seed)
@@ -239,7 +239,7 @@ if MAIN:
             if name.endswith(freeze) and freeze:
                 p.requires_grad_(False)
         train = utils.shuffled_labels(data["train"], seed) if shuffled else data["train"]
-        train_adapter(model, train, STEPS, lr=1e-4 if r is None else 3e-3, seed=seed)
+        train_adapter(model, train, STEPS, lr=1e-4 if r is None else lr, seed=seed)
         return model.requires_grad_(False) if r is None else model
     
     
@@ -304,6 +304,7 @@ if MAIN:
 if MAIN:
     HALVES = {
         "lengths only": dict(r=1, layers=(0,), adapter=DoRALinear, freeze=("lora_A", "lora_B")),
+        "lengths only, 100x lr": dict(r=1, layers=(0,), adapter=DoRALinear, freeze=("lora_A", "lora_B"), lr=0.3),
         "directions only": dict(r=1, layers=(0,), adapter=DoRALinear, freeze=("magnitude",)),
         "DoRA": dict(r=1, layers=(0,), adapter=DoRALinear),
     }
@@ -311,7 +312,7 @@ if MAIN:
     for name, settings in HALVES.items():
         models = [finetune(seed=seed, **settings) for seed in tqdm(SEEDS, desc=name)]
         half_scores[name] = [score(model) for model in models]
-        print(f"{name:16s} {count_trainable(models[0]):>6,} numbers   new", [round(x, 3) for x in half_scores[name]], "  new words", [round(score(m, "new words"), 3) for m in models])
+        print(f"{name:22s} {count_trainable(models[0]):>6,} numbers   new", [round(x, 3) for x in half_scores[name]], "  new words", [round(score(m, "new words"), 3) for m in models])
     half_scores["LoRA"] = first_scores["one read-write pair"]
     half_scores["LoRA, shuffled labels"] = first_scores["the same, shuffled labels"]
     utils.plot_scores(half_scores, frozen["new"], "One matrix: its row lengths, its row directions, or both", controls=("LoRA, shuffled labels",))

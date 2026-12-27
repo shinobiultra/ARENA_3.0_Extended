@@ -305,5 +305,5 @@ def plot_quiz_runs(panels: list[SimpleNamespace]) -> None:
             ax.axhline(edge, color=GRAY, lw=0.9, ls=":")
         ax.set_xticks(range(len(panel.values)), list(panel.values), fontsize=8)
         ax.set(title=panel.title, ylabel=panel.ylabel, xlim=(-0.6, len(panel.values) - 0.4), ylim=(-0.02, 1.02))
-        ax.grid(axis="x", visible=False)
+        ax.grid(visible=False)  # the only lines are the edges between the answers
     plt.show()
