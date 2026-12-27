@@ -4,6 +4,10 @@ A rank-one approximation can retain 99.94% of an activation matrix’s squared n
 
 Choose one workshop **in place of** 20–30 minutes of the linked week’s investigation. Keep the same research question and write-up. For the substitution, write the prediction, derive the result, run the control and name the assumption that would break it. The linked math units provide the prerequisites. The external courses are optional references for studying the underlying methods. The examples below are original.
 
+If you want to implement the measurement, choose one of [six small NumPy experiments](math_cases.md).
+In W03, for example, try inferring whether one token got a majority of the attention from eight logits.
+Check your answer with a value edit. Use the same 25 minutes and the same weekly write-up.
+
 | Workshop | Substitute during | What you will test |
 |:--|:--|:--|
 | [Ridge and weak signals](#ridge) | W13 or W15, [M06](math.md#m06) | Whether a high-variance direction helps a reader |

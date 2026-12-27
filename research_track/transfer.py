@@ -12,6 +12,7 @@ PRACTICUMS = {
     "anthropic_cases": ("Anthropic", "guides/anthropic_practicum.md"),
     "goodfire_cases": ("Goodfire", "guides/goodfire_practicum.md"),
     "course_cases": ("Course method", "guides/course_cases.md"),
+    "math_cases": ("Math", "guides/math_cases.md"),
 }
 
 # A replacement within the assigned reading's investigation, with a runnable study in the checkout.
@@ -81,6 +82,14 @@ def opportunities(week: str):
     for guide, (label, _) in PRACTICUMS.items():
         if section := cases(guide).get(week):
             title, text = section
+            # Standalone downloads don't carry guides/math.md. Link the edition used here.
+            # The reader uses cases() directly to navigate the local guide.
+            if guide == "math_cases":
+                text = text.replace(
+                    "](math.md#",
+                    "](https://github.com/shinobiultra/ARENA_3.0_Extended/blob/"
+                    "1c253f25b1f41ff71aa52f05ee73aca141d09783/research_track/guides/math.md#",
+                )
             yield guide, f"{label} · {title}", text
 
 
