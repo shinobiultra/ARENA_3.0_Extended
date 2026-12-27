@@ -252,6 +252,11 @@ def experiment(repaired_cutoffs: Rule = repaired_cutoffs, models: Sequence[str] 
 # What we print and draw
 
 
+def cutoff_label(rule: str) -> str:
+    """The saved key says 'the same words', even when we change the word at home."""
+    return "moved by the mean score change" if rule == REPAIRED else rule
+
+
 def show(row: dict) -> str:
     low, high = (100 * edge for edge in row["interval"])
     return f"{w14.percent(row['right']):>4} [{low:.0f}, {high:.0f}]"
@@ -284,23 +289,23 @@ def summary(result: dict) -> str:
         rows.append(("all 60 of the probe's words", LABELLED, found[LABELLED]))
         for read, rule, row in rows:
             lines.append(
-                f"  {read:<36}{rule:<33}{show(row):<16}{w14.percent(row['singular']):>8}"
-                f"{w14.percent(row['plural']):>8}"
+                f"  {read:<36}{cutoff_label(rule):<33}{show(row):<16}"
+                f"{w14.percent(row['singular']):>8}{w14.percent(row['plural']):>8}"
             )
         slid = found["slide"]
         distance = slid["typical distance"]
         worst = found["read"][ONE][REPAIRED]["worst pair"]
         lines += [
             f"  worst pair of sentences for one singular word, moved along: {w14.percent(worst)}",
+            "  fitted nouns at home, cutoff 0, singular and plural means -1 and +1 (gap 2)",
             (
-                f"  up or down, singular scores typically move by {distance['singular']:.2f} and plural "
-                f"scores by {distance['plural']:.2f}, together (correlation {slid['correlation']:.2f})"
+                f"  fitted nouns, correlation of shifts in the two means {slid['correlation']:.3f}, "
+                f"mean absolute shifts {distance['singular']:.2f} and {distance['plural']:.2f}"
             ),
             (
-                f"  the two groups of new words then stand {slid['groups apart']:.2f} apart, and scatter by "
-                f"{slid['scatter']:.2f} around their group's average"
+                f"  new nouns in the new sentence, mean gap {slid['groups apart']:.2f}, "
+                f"mean within-group standard deviation {slid['scatter']:.2f}"
             ),
-            "  (at home the cutoff is 0, and the averages are -1 and +1, so 2 apart)",
             (
                 f"  “{shown['sentences'][0]}” scores {before:+.2f}, “{shown['sentences'][1]}” "
                 f"{after:+.2f}, so the cutoff moves by {shown['new cutoff']:+.2f}"
