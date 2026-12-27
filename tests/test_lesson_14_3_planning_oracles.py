@@ -509,3 +509,28 @@ def test_wrong_landscape_controls_fail(name):
         }
 
     fails(tests.test_landscape_comparison, wrong)
+
+
+def test_imagine_one_candidate_at_a_time_fails():
+    # The right numbers, but N times the model calls: planning would take many times longer.
+    fails(tests.test_imagine, lambda model, z0, actions: t.cat([S.imagine(model, z0, actions[:, n : n + 1]) for n in range(actions.shape[1])], 1))
+
+
+def test_cost_with_signed_errors_fails():
+    fails(tests.test_goal_cost, lambda z_pred, z_goal: (z_pred - z_goal[:, None]).flatten(2).mean(-1).abs())
+
+
+def test_elites_picked_with_the_first_problems_costs_fails():
+    fails(tests.test_select_elites, lambda actions, cost, k: S.select_elites(actions, cost[:1].expand_as(cost), k))
+
+
+def test_elites_taken_from_the_first_problem_fails():
+    fails(tests.test_select_elites, lambda actions, cost, k: actions[0][cost.topk(k, largest=False).indices])
+
+
+def test_probe_with_the_mean_of_y_as_its_bias_fails():
+    fails(tests.test_fit_probe, lambda x, y, ridge: (S.fit_probe(x, y, ridge)[0], y.mean()))
+
+
+def test_squared_overlap_fails():
+    fails(tests.test_jacobian_overlap, lambda J, w: S.jacobian_overlap(J, w) ** 2)
