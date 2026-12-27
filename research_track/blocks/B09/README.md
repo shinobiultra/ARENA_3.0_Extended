@@ -16,7 +16,7 @@ You need attention and residual streams from [1.1](../../../chapter1_transformer
 
 Work in the [exercises notebook](Unreported-Alternatives_exercises.ipynb) and compare with the [solutions notebook](Unreported-Alternatives_solutions.ipynb). Everything runs on a CPU. The networks of the first three weeks are so small that they train in about 40 seconds each, on one thread of a busy laptop. The notebooks train one of each kind, and a whole notebook computes for five to six minutes. The [block guide](README.md) reports results from more networks. For each week it gives a command to repeat the study, in 5 to 20 minutes. Add `--saved` to the command to see our result at once.
 
-For W44 and W45 we asked a language model to do sums 6,400 times. We could read 3,192 plain runs and 3,160 stories. For each of these 6,352 runs we saved what it wrote and how sure it was of every token. ([collect_sums.py](collect_sums.py) made these files, on a CPU too.) Only the first cell of W44 runs the model itself.
+For W44 and W45 we asked a language model to do sums 6,400 times. We could read 3,192 plain runs and 3,160 stories. For each of these 6,352 runs we saved what it wrote and how sure it was of every token. ([collect_sums.py](collect_sums.py) made these files, on a CPU too.) Only one cell runs the model itself, the one in W44 that draws its hesitation.
 
 At the end of each week, the [block guide](README.md) has an optional bonus that isn't in the notebooks: the same question in a toy loop with three doors, where every number follows from a formula. It needs only NumPy and runs in a second. The [monitoring guide](../../guides/monitoring.md) uses it too.
 
@@ -61,7 +61,7 @@ python -m research_track.blocks.B09.w41
 ![How far the loop gets with each pass, and the fourth pass for every seed](figures/W41.png)
 
 Pass 2 gets to 4 steps and pass 3 to 8. So far, each pass doubles the reach. The fourth pass, which nobody trained, can solve even the longest trails. For cards 15 steps away it's right 98% of the time, and 90% for all cards from 9 to 15 steps (87 to 92% in eight networks).
-But run your finger along that fourth row. At 10 steps it drops to 79%. By our 80% rule the fourth pass gets to 9 steps, even though it does better farther out.
+But run your finger along that fourth row. At 10 steps it drops to 79%. By our 80% rule the fourth pass gets to 9 steps, even though it does better farther out. That's the average, and the networks differ. Three of the eight reach 15 steps, four reach 9 and one 8. The one in the notebook is right 85% of the time at 10 steps, so it reaches 15.
 
 We didn't leave the network much choice. Trails of eight need up to seven steps, and we allowed three passes. At one step per pass, training would have failed. But we never asked for a useful fourth pass.
 
@@ -397,6 +397,8 @@ Here's how to compute those shares. Call the original log odds `g`, and the log 
 
 ![One dot for each of 30 networks: hardly any answer changes until the note has nearly half of the vote, and soon after that nearly all of them do](figures/W43.png)
 
+About 100 of 1,000 batches are enough. From there on, every network's note has more than half of the vote.
+
 Every dot is one network. The darker it is, the more often the page vanished. From left to right, the note's share of the vote grows bit by bit. Upwards is what you see from the outside: how many answers the twin's note changes. Of the 30 networks, every one above half on the horizontal axis is also above half on the vertical axis, and vice versa. Is one half a law for a single story?
 
 Look at one story. Ben and Clara tie at zero log odds. When `g > 0 > b`, that takes a fraction `g / (g − b)` of the joint change. As long as Anna trails both, Clara wins when the note's share passes that point. The halfway mark applies only when the two margins are equal and opposite.
@@ -499,7 +501,7 @@ The second run goes wrong in the third line, at a single digit. From there on it
 
 The model (Qwen2.5 with half a billion weights) doesn't say how sure it was of each digit. But we can look. Before every token it gives a score to each of 151,936 possible tokens, the **logits**. A softmax turns them into probabilities. If one token gets everything, the **entropy** of these probabilities is 0. If two tokens get half each, it's 0.7. We call it the model's **hesitation**, and it's there *before* the token is written. (We take the probabilities as they are, without the sharpening.)
 
-**Your move.** Write `hesitation(logits)`, the entropy of the model's next guess at every place in the text. Then let the model read the second run once more, and draw your numbers above its tokens. It runs on your CPU, takes about 20 seconds and needs 4 GB of free memory. If you don't have the model from W36, get it once (1 GB):
+**Your move.** Write `hesitation(logits)`, the entropy of the model's next guess at every place in the text. Then let the model read the second run once more, and draw your numbers above its tokens. It runs on your CPU, takes about 20 seconds and needs 4 GB of free memory. If you don't have the model yet, get it once (1 GB):
 
 ```sh
 hf download Qwen/Qwen2.5-0.5B-Instruct --revision 7ae557604adf67be50417f59c2c2f167def9a775
@@ -556,7 +558,7 @@ python -m research_track.blocks.B09.w44
 
 The dotted line peaks just before the model writes the wrong token. The alarm catches 80% of all 451 first mistakes (66 to 93% when we resample questions). It averages 0.99 rings per right run. An alarm that rings as often at random tokens would get 1.5%. Both examples also ring before *Answer*. In 56 runs that's where the model first goes wrong.
 
-So does the model know it's about to make a mistake? Orange and blue come from the 61 questions with both kinds of run. Match each of the 291 wrong runs to a right one. Up to the draw they share every token and the same model state. (Put `"a right run"` into your first cell and look.) The alarm rings in 288 pairs, on **both** sides. A reader of that state alone can't tell which token each run will draw.
+So does the model know it's about to make a mistake? Orange and blue come from the 61 questions with both kinds of run. Match each of the 291 wrong runs to a right one. Up to the draw they share every token and the same model state. (Put `"a right run"` into the cell that draws the hesitation, and look.) The alarm rings in 288 pairs, on **both** sides. A reader of that state alone can't tell which token each run will draw.
 
 What you can see beforehand is the **risk**. Count token positions up to and including the first mistake, or the whole run if it's right. At 14% of ringing positions the model goes wrong, compared with 0.1% of quiet positions. The 80% asks how often a mistake has a ring. The 14% asks how often a ring marks a mistake.
 
@@ -580,7 +582,11 @@ Would always taking the model's favourite token fix it? In 68% of the mistakes, 
 
 </details>
 
-**Try it yourself.** Halve the target with `w44.experiment(first_mistake, line_up, rings=0.5)`. What happens to the mistakes the alarm catches?
+**Try it yourself.** Halve the target. What happens to the mistakes the alarm catches?
+
+```python
+show(w44, w44.experiment(first_mistake, line_up, rings=0.5))
+```
 
 <details><summary>What we found</summary>
 
@@ -746,7 +752,11 @@ Would the total number of rings tell you when an alarm starts missing mistakes? 
 
 </details>
 
-**Try it yourself.** Suppose somebody checks 40 stories for you, and you set all the thresholds again with those. That's `w45.experiment(set_threshold, in_time, reset=True)`. Which of the three alarms will it repair?
+**Try it yourself.** Suppose somebody checks 40 stories for you, and you set all the thresholds again with those. Which of the three alarms will it repair?
+
+```python
+show(w45, w45.experiment(set_threshold, in_time, reset=True))
+```
 
 <details><summary>What we found</summary>
 

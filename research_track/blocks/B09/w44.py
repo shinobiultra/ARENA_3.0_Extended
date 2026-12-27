@@ -569,6 +569,8 @@ OPEN = '''
 run = "a run that goes wrong"
 logits = w44.read_again(run)  # 151,936 scores before each of the 71 tokens
 numbers = w44.saved_hesitation(run) if logits is None else hesitation(logits)
+print(f"Above 0.1 at {(numbers > 0.1).sum()} of {len(numbers)} tokens")
+print(f"At token 44, the digit where the two runs part: {numbers[44]:.2f}")
 w44.draw_run(run, numbers);
 '''.strip()
 
