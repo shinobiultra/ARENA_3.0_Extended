@@ -27,7 +27,21 @@ For [May's NLA paper](https://transformer-circuits.pub/2026/nla/), the authors p
 
 ## Multisite natural language autoencoders
 
-Compare the results in [Evaluating and Improving Natural Language Autoencoders](https://arxiv.org/abs/2611.19507) with the [December follow-up](https://transformer-circuits.pub/2026/december-update/index.html). The follow-up's [release](https://github.com/safety-research/nla-release/tree/48a597e) provides figure data, recipes and evaluation code. Start with the derived data. Compare hint detection and claim accuracy at the same training step across the single-site baseline, multilayer input and attention pooling. Follow the figure instructions from a pinned source revision in a fresh environment if you want to replot. Expect 16 figures and check the plotted numbers against the released references, since script exit status can miss a difference. Replotting tests the figure pipeline. New inference is a different experiment.
+Compare [Evaluating and Improving Natural Language Autoencoders](https://arxiv.org/abs/2611.19507) with the [December follow-up](https://transformer-circuits.pub/2026/december-update/index.html). Start with the follow-up's [released figure data](https://github.com/safety-research/nla-release/tree/48a597e).
+
+1. For **hint detection**, compare the single-site baseline, multilayer input and attention pooling at RL step 500 on the same items. Keep the release's run labels. Its [manifest](https://github.com/safety-research/nla-release/blob/48a597e4ca82092d8623e0b2718f39ab21e5c97f/eval/checkpoints.json#L240-L249) conflicts with the README about the third baseline seed.
+2. For **claim accuracy**, the multilayer run at step 500 is missing. Compare the baseline and pooling at that step, then add pooling's supervised continuation. The [worksheet](../checkpoints/multisite.md) uses 984 documents common to all three. Which two rows tell you how much the score changed during supervised training?
+
+<details>
+<summary>Trace the parent checkpoint</summary>
+
+Compare attention pooling at step 500 with its supervised continuation on those same documents.
+The single-site baseline has a different input and training history. To ask how much credit
+supervision deserves, you would also need the same parent trained for 50 more steps without it.
+
+</details>
+
+To replot, use the figure instructions from a pinned revision in a fresh environment. Expect 16 figures. Check their numbers against the released references, since a script can exit successfully despite a mismatch. Replotting tests the figure pipeline. New inference is a separate experiment.
 
 The recipes use Qwen3-8B at Hub revision `b968826d9c46dd6066d109eabc6255188de91218`. An independently trained pair or the May Qwen2.5 reader gives a different comparison. For new inference, match the number of input activations to the recipe. The baseline uses 1, the multilayer variant 28 and attention pooling and the supervised continuation 29. Use the export, injection and evaluation conventions from the same source revision. The original sampled training tables remain unavailable. A rebuilt training set with new warm-start targets tests a recipe-level replication. Full training is beyond the CPU guide.
 

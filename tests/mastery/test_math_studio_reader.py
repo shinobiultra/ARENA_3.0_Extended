@@ -28,14 +28,16 @@ def markdown(reader: AppTest) -> str:
         ("W05", ("causal",)),
         ("W08", ("prevalence",)),
         ("W13", ("ridge",)),
-        ("W15", ("ridge",)),
+        ("W15", ("ridge", "ring")),
         ("W17", ("bootstrap",)),
-        ("W18", ("eigengap",)),
+        ("W18", ("eigengap", "transport")),
+        ("W21", ("retention",)),
         ("W22", ("causal",)),
-        ("W23", ("edits",)),
+        ("W23", ("edits", "slopes")),
         ("W25", ("edits",)),
         ("W33", ("gradient",)),
         ("W35", ("gradient",)),
+        ("W41", ("transient",)),
         ("W42", ("temporal",)),
         ("W44", ("prevalence", "bootstrap")),
         ("W47", ("sketch",)),
@@ -105,7 +107,14 @@ def test_temporal_workshop_keeps_outcomes_in_reveals_and_links_to_m22():
 @pytest.mark.parametrize(
     ("week", "focus", "unit", "other", "results"),
     [
+        ("W15", "ring", "m10", "ridge", ("0.82083", "0.19583")),
+        ("W15", "ring", "m11", "ridge", ("0.82083", "0.19583")),
+        ("W23", "slopes", "m04", "edits", ("6.00000", "5.71607")),
+        ("W23", "slopes", "m16", "edits", ("6.00000", "5.71607")),
         ("W18", "eigengap", "m11", "sketch", ("42.14", "0.12218")),
+        ("W18", "transport", "m10", "sketch", ("0.01000", "1.19000")),
+        ("W21", "retention", "m13", "causal", ("28 to 50 of 62", "17/29", "17 + 33 = 50")),
+        ("W41", "transient", "m22", "temporal", ("1.09571", "−0.02240")),
         ("W47", "sketch", "m23", "eigengap", ("0.39528", "1.23457")),
     ],
 )
@@ -116,13 +125,31 @@ def test_new_proofs_keep_outcomes_in_reveals_and_link_to_their_math_unit(
     assert len(studio.expander) == 2
     solutions = [node.value for panel in studio.expander for node in panel.markdown]
     visible = "\n".join(node.value for node in studio.markdown if node.value not in solutions)
-    assert "Make a prediction first" in visible
-    assert f"math_studio {focus}" in visible
+    assert visible.index("Make a prediction first") < visible.index(f"math_studio {focus}")
+    if focus in {"transport", "transient", "retention"}:
+        full = markdown(studio)
+        assert full.count(f"math_studio {focus}") == 1
+        check = full.index(f"math_studio {focus}")
+        assert full.index(studio.expander[0].markdown[0].value) < check
+        assert check < full.index(studio.expander[1].markdown[0].value)
+    if focus in {"ring", "slopes"}:
+        full = markdown(studio)
+        command = f"math_studio {focus}"
+        assert full.count(command) == 2  # one ordinary run and one extension
+        assert full.index("raise NotImplementedError") < full.index(command)
+        extension = full.index(f"### {week} extension")
+        second_prediction = full.index("Make a prediction first", extension)
+        second_command = full.index(f"{command} --extension")
+        assert full.index(results[0]) < second_prediction < second_command < full.index(results[1])
+        for result, panel in zip(results, studio.expander, strict=True):
+            assert any(result in node.value for node in panel.markdown)
     assert f"?week={week}&amp;guide=math&amp;focus={unit}" in visible
     assert research.MATH_STUDIOS[other][0] not in visible
     for result in results:
         assert result not in visible
         assert any(result in solution for solution in solutions)
+        if focus in {"transport", "transient", "retention"}:
+            assert all(result not in node.value for node in studio.expander[0].markdown)
 
     linked_math = markdown(open_reader(week=week, guide="math", focus=unit))
     title = research.MATH_STUDIOS[focus][0]

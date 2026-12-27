@@ -89,6 +89,7 @@ def load_donor(revision):
         device_map={"": 0},
         attn_implementation="sdpa",
         use_safetensors=True,
+        use_kernels=False,
     ).eval()
     processor = AutoProcessor.from_pretrained(
         MODEL,

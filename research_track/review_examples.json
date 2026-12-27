@@ -1,0 +1,32 @@
+{
+  "X23": {
+    "stage": "transfer",
+    "prompt": "Each publisher gets a random sign x. A toy article has state (x,2x+t). Take all four combinations of x,t = ±1. Project out the ridge direction (5,2) orthogonally. Does the reader (−2,5) still recover x on every row?",
+    "check": "The reader has dot product zero with (5,2), so orthogonal projection preserves its score −2x + 5(2x+t) = 8x + 5t. For x = −1 the two scores are −13 and −3. For x = +1 they are +3 and +13. All four signs survive, including on a new publisher obeying this toy formula. In a real control, freeze states before drawing independent fair signs per publisher. Fit the projection and a new probe on training articles. Compare new articles from familiar and held-out publishers. Pure lookup averages 50% on unseen publishers."
+  },
+  "M10": {
+    "stage": "change",
+    "prompt": "Predict whether a silent unit can wake up when the input keeps its direction. Its code is `max(0, q − 1)` and its linear drive q starts at 0.9995. Scale the input by 1.001. Separately, double a linear decoder D and halve a nonzero code vector z. What happens to the active count, reconstruction and L1 penalty in this second case?",
+    "check": "The drive reaches 0.9995 × 1.001 = 1.0004995. The code rises from 0 to 0.0004995 while the input direction stays fixed. Halving all codes preserves which units are active. The reconstruction stays fixed because `(2D)(z/2) = Dz`, while the L1 penalty halves. Fix decoder column norms to block that shortcut."
+  },
+  "M20": {
+    "stage": "change",
+    "prompt": "Predict how badge reliance changes under gradient ascent. A toy policy earns 1 for correct answers and 0 for errors. Treat eight independent guesses per question as four pairs or one group. Center rewards within groups and divide by population SD plus 0.000001. In this toy the expected gradient for a badge-reliance parameter rises with badge accuracy, crossing zero near 0.696 for pairs and 0.652 for eight. Give both signs at 2/3 and 0.90. Does adding 5 to every reward matter?",
+    "check": "At 2/3 ≈ 0.667, pairs reduce reliance and groups of eight increase it. At 0.90 both increase it. Adding 5 also raises the group mean by 5 and leaves the SD unchanged. Equal rewards give zero signal. These signs describe expected gradients. A sampled batch or an adaptive optimizer can move differently."
+  },
+  "G44": {
+    "stage": "transfer",
+    "prompt": "In 100,000 passages, 1,000 contain violations. Adding an internal monitor to text alerts sends 391 more violations and 990 more clean passages to review. Predict whether most extra reviews find violations. What fraction does? Use only the extra queue.",
+    "check": "Only 391/(391 + 990) ≈ 28.31% are true alerts. To transfer this to another base rate, divide new alerts by each full class size. Rates are 391/1,000 = 0.391 and 990/99,000 = 0.010. If these rates hold, the queue splits evenly at prevalence p satisfying `0.391p = 0.010(1 − p)`, or about 2.49%."
+  },
+  "X16": {
+    "stage": "change",
+    "prompt": "Two variance-preserving diffusion schedules retain signal power fractions 0.8 × 0.9 and 0.72. At this matched noise level, an adapter has changed both latent and prefix cache. With it off, which swap isolates the cache effect?",
+    "check": "Both forward marginals have signal-to-noise ratio 0.72/0.28. Turning the adapter off need not undo the cached edit. Compare clean and edited prefix memory with adapter off, target latent, time, conditioning, noise and scheduler history fixed. An unchanged output could mean the changed entries have zero readout weight."
+  },
+  "A70": {
+    "stage": "transfer",
+    "prompt": "Predict whether `W−` can outrank `L+` while preserving both within-state AUCs and pooled AUC. Start with `L+ L− W+ W−`, highest score reviewed first. L and W mean loss and win. A plus marks false reports and a minus marks true ones. Show your order. What can you infer about intent?",
+    "check": "Yes. `W+ W− L+ L−` sends W+ first. Both within-state AUCs stay at 1. Each order ranks 3/4 false–true pairs correctly. The miss switches from W+ against L− to L+ against W−. Intent remains unknown. A sincere mistake also counts as false. Vary reporting instructions independently of factual accuracy. Before using the detector across languages, compare truthful paraphrases at the same review budget."
+  }
+}
