@@ -1135,7 +1135,8 @@ locker, code first: &lt;language&gt; alone 1.00   best other entry 0.42 ('.' at 
 <summary>Answer</summary>
 
 It's the entry at the language word. On its own, it brings the running state's language back in all 48 replies, 12 for each wording.
-In three wordings, all the other entries together stay at 0. In the fourth ("locker, code first"), the full stop right after the language word does part of the job: 42% on its own, and 33% when everything *but* the language word is pasted. That's 4 of 12 replies, and the limit we had set was 3. Our first version, with the same codes, failed the same criterion with the same 4 of 12. So "only this one entry matters" is wrong for that wording.
+In three wordings, all the other entries together stay at 0. In the fourth ("locker, code first"), the full stop right after the language word does part of the job: 42% on its own, and 33% when everything *but* the language word is pasted.
+That's 4 of 12 replies, and the limit we had set was 3. Our first version, with the same codes, failed the same criterion with the same 4 of 12. So "only this one entry matters" is wrong for that wording.
 
 The strange part: the entry comes from a message that asks for *another* language. The running state read "German", the pasted entry was made at the word "French", and the reply is in German. So the entry doesn't tell the model which language to use.
 The word alone doesn't do it either. If the entry was made at "French" in "Her teacher speaks French.", at the same position, the running state's language comes back in 0 of 48 replies. So the entry works more like a switch: "another language was asked for". Which one, the running state supplies.
