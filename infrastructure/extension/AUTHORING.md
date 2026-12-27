@@ -2,7 +2,7 @@
 
 This is the authoring standard for every lesson in chapters 5–19, the extension pages of chapters 0 and 1
 (0.6, 0.7, 1.6) and the Alchemy companions. It has two halves: the **Taste bar**, which says what a finished lesson
-feels like (it is the course's standard, taken word for word from the spec), and the mechanics of building one.
+feels like (it is the course's standard, taken from the spec and amended by R7 and R9), and the mechanics of building one.
 `AGENTS.md` points here. Whatever the two halves leave open, original ARENA (chapters 0–4) is the reference.
 
 Every extension section is written the way the original ARENA sections are: as **one master file**, from which
@@ -31,33 +31,43 @@ is not added by the author, it becomes a finding at the walk.
 
 From "What taste bar must every extension lesson meet to feel like original ARENA?" (#243), item 15 from the quiz (#245). It applies to every extension lesson and companion; "original" means ARENA chapters 0–4. References: original 0.1, 1.2, 1.4.1, 1.5.4; extension 12.1, 12.3, 9.1, 8.3, 7.2, 8.4; companion u02. The repository's authoring file carries these words, and `AGENTS.md` points to it.
 
+Amended by R9 (2026-12-26, #39) after a comparison with 37 original pages: our openers gave away results that the lesson then asked learners to predict, and our exercises were smaller than the originals'. Lessons in rework and new lessons follow the amended text; merged lessons change when their turn for rework comes.
+
 **The first screen: title, introduction, objectives, first exercise**
 
 1. The title names only what the lesson builds. If a part uses a stand-in (a toy encoder instead of CLIP, hand-built checkpoints instead of training), the title says so or that part moves to the Bonus. A lesson that builds its named method on a toy may keep the name, and its first paragraph says it's a toy.
-2. The introduction opens with something concrete from this lesson: a prompt, a picture or a result the learner will reproduce, with real numbers where the lesson has them.
-3. It then says which model or toy we study and why it matters. It gives an "In this section you will:" list that names the signature result and its controls, and lists prerequisites with section links.
+2. The introduction opens with something concrete from this lesson, a prompt or a picture, and the lesson's question as two or three rival outcomes. It contains no number, ordering or conclusion that a later prediction asks for.
+3. It then says which model or toy we study and why it matters. It gives an "In this section you will:" list that says what the learner builds and measures, not what they will find, and lists prerequisites with section links.
 4. Content & Learning Objectives: every part has one plain paragraph, then two to five objectives that start with a verb (implement, understand, compare, measure). Jargon waits until it is taught.
 5. Setup says in a sentence or two what hardware and time the lesson needs, when that matters.
 6. Nothing is there for maintainers: no banners, provenance, receipts, "historical", "migration", status or acceptance language, requirement or question IDs, `GT_TIER`, or paths into `docs/`.
 
 **Every part**
 
-7. Intuition comes before formulas. The first time a lesson uses a tool, it gets a picture, a toy example or a plain-words explanation before its equation, or a one-line link to the place in the course that builds it.
-8. Every exercise has the block with Difficulty 🔴, Importance 🔵 and "You should spend up to N minutes on this exercise.". Then come a short task, a test called with the function, a hint where learners are likely to stumble, and a Solution dropdown.
-9. Predictions are asked where the surprise is, about the plot or number that comes next: "**Make a prediction first:**" plus one specific question. The reading of the result follows in a "Help - how should I interpret this?" dropdown. There are no generic forecast or reflect forms.
-10. Results come with controls that should fail, on the same axes, named in plain words.
+7. Each part is one step of the same investigation and opens with the question the last result left. Intuition comes before formulas. The first time a lesson uses a tool, it gets a picture, a toy example or a plain-words explanation before its equation, or a one-line link to the place in the course that builds it.
+8. Every exercise has the block with Difficulty 🔴, Importance 🔵 and "You should spend up to N minutes on this exercise.". Then come a short task, a test called with the function, a hint where learners are likely to stumble, and a Solution dropdown. A hint asks a question or names the idea; it never contains the solution line.
+9. Predictions are asked where the surprise is, about the plot or number that comes next: "**Make a prediction first:**" plus one specific question. After the result comes one visible question about it, with the reading in an "Answer" dropdown. "Help" dropdowns are only for getting unstuck. There are no generic forecast or reflect forms.
+10. Results come with controls that should fail, on the same axes, named in plain words. One raw example comes before any summary statistic.
 11. Each part ends with a short summary.
 
 **The whole lesson**
 
-12. It has one signature result: the figure or table that is the lesson's payoff, built by the learner.
+12. It has one signature result: the figure or table that is the lesson's payoff, built by the learner. The phenomenon itself appears within the first two exercises, and at most three exercises pass between outputs the learner produces.
 13. It has at least one place to play: a "Try it yourself" cell where the learner changes an input and sees what happens.
 14. It has a Bonus with open questions, limitations and further reading. The limits of what the lesson shows live here, written as teaching.
 15. The core lesson ends with the 🎯 Held-out Quiz (see "Prediction quizzes"). The Bonus follows it.
-16. It is deep enough: every part has its intuition, exercises, a result and a control. There is no word target.
+16. It is deep enough: every part has its intuition, exercises, a result and a control. The lesson has 6 to 15 exercises. In at least one the learner writes the full comparison and its control, and at least one needs no code (a derivation, or rival hypotheses with a test that separates them). The core ends by pairing each claim with the experiment that supports it. There is no word target.
 17. The voice uses "you" and "we'll", is plain and friendly, and explains why as well as what. Results that didn't work are reported as results.
 
-**Openers.** The default is a concrete prompt plus two or three of the lesson's own surprising numbers, then "In this section you will:". Build-from-scratch lessons may use a short goal plus a route list, as 0.1 and 1.4.1 do. One real figure may open a lesson only if it poses the question without spoiling the first prediction. **Not a taste problem:** `=== NEW CHAPTER ===` markers (the build's page splitter) and the dark-mode line stay. Colab links leave the extension (#37 P5); learners run locally.
+**Openers.** The default is a concrete prompt or picture plus the question as two or three rival outcomes, then "In this section you will:". The lesson's surprising numbers stay out of it: the learner should find them. Build-from-scratch lessons may use a short goal plus a route list, as 0.1 and 1.4.1 do. One real figure may open a lesson only if it poses the question without spoiling the first prediction. **Not a taste problem:** `=== NEW CHAPTER ===` markers (the build's page splitter) and the dark-mode line stay. Colab links leave the extension (#37 P5); learners run locally.
+
+**Review checks (R9).** Reviewers look for these five, because they were missed most often:
+
+- No statistic has an outcome that is fixed by construction. Work out what a perfect method and a random one would score before quoting a number.
+- A lesson on a toy points to a trained model where the same thing happens.
+- Savings are counted in model calls, not only in seconds.
+- Quiz questions are tried against lazy strategies (always the same letter, always the base rate, the rule from the lesson applied without thinking).
+- Terms from the literature keep their names; home-made terms are marked as ours.
 
 ## Intuition at first use
 
@@ -98,8 +108,8 @@ quiz = Quiz({
 and the learner's cell, just above it, is `my_answers = {"Q1": "falls", "Q2": "d", "Q3": "D < C < A = B"}`; the key cell ends with
 `quiz.score(my_answers)`. The interval edges and the ranking come from the key runs (the quiz chapter's last cell),
 which check the written key before the notebook finishes. `tests/fixtures/quiz_example.py` is a complete example;
-`tests/test_quiz_scorer.py` pins down the scoring rules (full credit, half credit for a neighbour, one point per
-correctly ordered pair, ties within ε, malformed answers score zero with a reason).
+`tests/test_quiz_scorer.py` pins down the scoring rules (full credit for the right interval and nothing for any other,
+one point per correctly ordered pair, ties within ε, malformed answers score zero with a reason).
 
 ## Retired machinery: never
 
@@ -126,7 +136,7 @@ Verification stays light: a fresh-kernel run, focused tests, the preservation au
 Concretely, in the master file:
 
 1. **Title, header image, `# Introduction`.** Taste bar items 1–3: a title that names only what's built, then a
-   concrete opener from this lesson and the "In this section you will:" list. Mention prerequisites (which earlier
+   concrete opener with the open question (no results) and the "In this section you will:" list. Mention prerequisites (which earlier
    sections, linked).
 2. **`## Content & Learning Objectives`.** One `### 1️⃣ ...` subsection per part, each with a paragraph and a
    `> ##### Learning Objectives` block (exact syntax, see 7.1). Parts, then the 🎯 Held-out Quiz entry, then `☆ Bonus`.
@@ -135,7 +145,7 @@ Concretely, in the master file:
    lesson needs. There is no Colab cell: learners run locally.
 4. **Numbered parts** (`# 1️⃣ Title` as a markdown cell on its own). Each part teaches the concept the next exercise
    needs (intuition first, then the equation and how the tensor shapes map onto it), builds up through exercises to a
-   visible result generated live in the notebook, interprets that result in a `Help - how should I interpret this?`
+   visible result generated live in the notebook, asks one visible question about that result with an `Answer`
    dropdown written from the *actual* output, and ends with a short `## Summary of N️⃣`.
 5. **Controls next to every headline result**: random/shuffled baselines, norm-matched random vectors, wrong-layer /
    wrong-position / text-only conditions, held-out data, plotted on the same axes as the result.
@@ -184,7 +194,7 @@ if MAIN:
 ```
 
 then a markdown cell with `<details>` dropdowns: `Hint`, sometimes `Help - ...`, and `Expected output` where the
-output is text. The pipeline adds the `Solution` dropdown automatically. Aim for 10-25 exercises per section. The
+output is text. The pipeline adds the `Solution` dropdown automatically. Aim for 6 to 15 exercises per section (Taste bar item 16). The
 student must implement the core method (the main computation, metric, intervention, and control); utils may only
 hold plumbing (data loading, plotting, model-download helpers).
 
@@ -243,6 +253,9 @@ output in (then rebuild without `--execute`). Then:
 4. Keep the fresh-kernel run within 30 minutes of wall-clock time, quiz key runs included (they add at most about 15);
    a lesson over the limit is shrunk, not excused. Say in Setup what hardware and time the lesson needs. Long
    trainings should show progress (tqdm).
+5. Before a lesson merges, someone who hasn't seen it (usually a fresh agent) works through the exercises notebook as a
+   student, without opening the solutions. Fix what stops them, wrong answers the tests accept and right ones they
+   reject. Nothing about this goes into the lesson or gets recorded as a sign-off.
 
 ## Environment notes (important)
 

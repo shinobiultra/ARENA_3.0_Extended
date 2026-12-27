@@ -43,8 +43,8 @@ def build_cells(kind: str) -> list:
     task harder, or give the model a different amount of time to do its computation?
 
     We'll train a small recurrent network on synthetic marked-bit streams. At initialization
-    the first state's gradient norm in one network is just 0.0012 times the last state's.
-    How much can you infer from that ratio about what the network will learn?
+    we'll compare the first and last states' gradient norms. Will the route with the best
+    initial gradient also be the one that remembers the bit after a longer delay?
 
     In this section you will:
 
@@ -355,8 +355,9 @@ def build_cells(kind: str) -> list:
     plot_paths(initial_paths, 'A separate identity path changes each gradient profile at initialization')
     """)
     md("""
-    <details>
-    <summary>Help - how should I interpret this?</summary>
+    Which denominator is different between the two panels?
+
+    <details><summary>Answer</summary>
 
     Each line is a two-seed mean and the shading spans the two runs. For seed 31, the first
     temporal state's ratio is 0.0012 when both axes are plain and 0.094 with carry alone.
@@ -452,10 +453,14 @@ def build_cells(kind: str) -> list:
     }
     trained_paths = collect_paths(models, diagnostic_x)
     plot_paths(trained_paths, 'A vanishing initial gradient can grow during training')
+    for seed, loss, path in zip(SEEDS, training_losses["Plain"], trained_paths["Plain"], strict=True):
+        print(f"Plain seed {seed}, last ten losses averaged {loss[-10:].mean():.4f}, "
+              f"first / last time gradient {path[0][0]:.2f}")
     """)
     md("""
-    <details>
-    <summary>Help - how should I interpret this?</summary>
+    Did the plain network stay insensitive to its first state after training?
+
+    <details><summary>Answer</summary>
 
     The plain model learns too. Its final ten training losses average 0.0110 for seed 31
     and 0.0013 for seed 59. Each plain model starts with a first-to-last time ratio below
@@ -486,8 +491,9 @@ def build_cells(kind: str) -> list:
         Return three Python floats from `evaluate(model, x, y, cue)`.
         The first is accuracy over all intact rows. The second is accuracy over worlds,
         requiring both adjacent twin rows to be correct. The third is accuracy after
-        setting channel 0 of the marked position to zero. Leave the marker flag on and
-        preserve `x` and `y`.
+        setting channel 0 of the marked position to zero. Run the model on the edited
+        rows even though you can predict the score by symmetry. Leave the marker flag,
+        distractors and noise intact and preserve `x` and `y`.
         """,
         """
         @torch.no_grad()
@@ -507,7 +513,12 @@ def build_cells(kind: str) -> list:
         """,
         """
         class MixedFixture(nn.Module):
+            def __init__(self):
+                super().__init__()
+                self.inputs = []
+
             def forward(self, tokens):
+                self.inputs.append(tokens.detach().clone())
                 cue_bit = tokens[:, 2, 0]
                 signed_margin = torch.where(tokens[:, 0, 2] > 0, 1.0, cue_bit + 0.25)
                 return torch.stack((-signed_margin, signed_margin), dim=-1), [], []
@@ -515,9 +526,19 @@ def build_cells(kind: str) -> list:
         fixture_x, fixture_y = make_batch(2, 5, 2, torch.Generator().manual_seed(7))
         fixture_x[:, 0, 2] = torch.tensor([-1., -1., 1., 1.])
         fixture_before = fixture_x.clone()
-        assert evaluate(MixedFixture(), fixture_x, fixture_y, 2) == (0.75, 0.5, 0.5)
+        labels_before = fixture_y.clone()
+        fixture = MixedFixture()
+        assert evaluate(fixture, fixture_x, fixture_y, 2) == (0.75, 0.5, 0.5)
         torch.testing.assert_close(fixture_x, fixture_before)
-        print('One world has two correct answers, one has a correct guess.')
+        torch.testing.assert_close(fixture_y, labels_before)
+        # A constant answer or erasing the full token also gives 50% on every twin panel.
+        # Check the intervention itself, allowing shared batches and duplicate removal.
+        erased = fixture_before.clone()
+        erased[:, 2, 0] = 0
+        observed = torch.cat(fixture.inputs)
+        for row in torch.cat([fixture_before, erased]):
+            assert (observed == row).all(dim=(1, 2)).any(), "Run both inputs. Erase only the marked bit."
+        print('Intact and erased inputs verified. One world has two correct answers.')
         """,
         "Use the same labels for the erased run. `reshape(-1, 2)` keeps the worlds separate.",
         time=9,
@@ -549,7 +570,10 @@ def build_cells(kind: str) -> list:
         axes[1].plot(lengths, intact.mean(axis=1), color=COLORS[name], marker='o', label=name)
         axes[1].fill_between(lengths, intact.min(axis=1), intact.max(axis=1), color=COLORS[name], alpha=0.14)
     axes[0].set(xlabel='Optimizer steps', ylabel='Ten-step mean train loss (nats)', yscale='log')
-    axes[1].axhline(0.5, color='#606060', linestyle=':', label='Erased cue, all arms')
+    erased_scores = np.stack([values[..., 2] for values in curves.values()])
+    np.testing.assert_allclose(erased_scores, 0.5, err_msg="Check the pairs and the erasure.")
+    axes[1].plot(lengths, erased_scores.mean(axis=(0, 2)), color='#606060', linestyle=':',
+                 label='Erased cue, all arms')
     axes[1].axvline(TRAIN_LENGTH, color='#909090', linestyle='--', label='Training length')
     axes[1].set(xlabel='Length at evaluation (tokens)', ylabel='Intact row accuracy', ylim=(-0.03, 1.04))
     axes[1].set_xticks(lengths)
@@ -562,10 +586,12 @@ def build_cells(kind: str) -> list:
         rows = [', '.join(f'{v:.1%}' for v in values[2:, i, 0]) for i in range(len(SEEDS))]
         erased = values[..., 2]
         print(f'{name:24s} {"  |  ".join(rows):45s} {erased.min():.1%}–{erased.max():.1%}')
+    print('Plain at length 20, both twins correct by seed:', curves['Plain'][lengths.index(20), :, 1])
     """)
     md("""
-    <details>
-    <summary>Help - how should I interpret this?</summary>
+    Which length would make a misleading stopping point for this comparison?
+
+    <details><summary>Answer</summary>
 
     At the training length every arm gets 100% on its fresh panel. For seed 31 the plain
     network drops to 19.1% at length 20 and returns to 100% at length 28. At length 20 it
@@ -590,10 +616,55 @@ def build_cells(kind: str) -> list:
               f'{values[0, 0, 1]:.1%} / {values[0, 1, 1]:.1%}')
     """)
     md("""
+    Which models can still get both twins right after the mark moves by just one token?
+
+    <details><summary>Answer</summary>
+
+    At index 1 both plain runs and both depth-only runs get zero pairs right.
+    The carry arms retain some successes in both seeds. The second carry-only run
+    drops much further than the first. Even equivalent expressions for the carry
+    update can change that percentage through rounding during training. Compare
+    your two runs before drawing a conclusion about robustness.
+
+    </details>
+
     ### Summary
 
     New delays can separate models with identical original-length scores. The erased-cue
     and paired-world checks help distinguish accuracy from consistent use of the target bit.
+    """)
+    md(r"""
+    ### Exercise · Did the plain model ignore the mark? (no code)
+
+    > ```yaml
+    > Difficulty: 🔴🔴🔴⚪⚪
+    > Importance: 🔵🔵🔵🔵⚪
+    >
+    > You should spend up to 5 minutes on this exercise.
+    > ```
+
+    At length 20 the plain seed-31 checkpoint got 49 of 256 rows right and
+    zero complete twin pairs. Each pair can be both right, both wrong, or get
+    one answer right. How many of the 128 pairs fall in each category? Could a
+    classifier that completely ignores the marked bit do this?
+
+    <details><summary>Hint</summary>
+
+    For a binary task, what labels must the model give if it gets both twins wrong?
+
+    </details>
+
+    <details><summary>Solution</summary>
+
+    There are zero successes, 49 pairs with one correct row and 79 pairs with
+    both labels reversed. A classifier that ignored the mark would give both
+    twins the same answer and get one right in every pair. In 79 worlds the
+    model changes its answer in the wrong direction when only the bit changes.
+    The aggregates constrain its behavior without identifying a mechanism.
+
+    </details>
+
+    **What did we establish?** The gradient plot measures local sensitivity. The length sweep measures recall. The paired inputs reveal reversals that counting correct rows alone can hide.
     """)
     md("## 🎯 Held-out Quiz")
     md(r"""
