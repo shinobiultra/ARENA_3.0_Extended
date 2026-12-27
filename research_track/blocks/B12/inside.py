@@ -127,8 +127,13 @@ def first_digits(copy_states: CopyStates, prompts: Sequence[str]) -> dict[str, s
     return found
 
 
-def one_by_one(copy_states: CopyStates, right: qwen.Bill, wrong: qwen.Bill) -> dict:
-    """Copy a single state from the right order into the wrong one, for every block and token.
+def one_by_one(
+    copy_states: CopyStates,
+    right: qwen.Bill,
+    wrong: qwen.Bill,
+    blocks: Sequence[int] = range(1, BLOCKS + 1),
+) -> dict:
+    """Copy a single state from the right order into the wrong one, for each block and token.
 
     How likely is the first digit of the right total then?
     """
@@ -149,7 +154,8 @@ def one_by_one(copy_states: CopyStates, right: qwen.Bill, wrong: qwen.Bill) -> d
         "tokens": [SEEN.get(text := tokenizer.decode([i]), text) for i in into.tolist()],
         "wrong order": chance(own, nothing, BLOCKS)[0],
         "right order": chance(source, all_of_them, BLOCKS)[0],
-        "chance": [chance(source, one_each, block) for block in range(1, BLOCKS + 1)],
+        "blocks": list(blocks),
+        "chance": [chance(source, one_each, block) for block in blocks],
     }
 
 
@@ -202,7 +208,9 @@ COLOURS = {BILL: core.ORANGE, BETWEEN: core.MUTED, LAST: core.AQUA}
 
 def show_map(axis, found: dict) -> None:
     """One field for each block and token: the chance of the right first digit after that copy."""
-    before, tokens = found["wrong order"], found["tokens"]
+    before, tokens, blocks = found["wrong order"], found["tokens"], found["blocks"]
+    half = (blocks[-1] - blocks[0]) / (len(blocks) - 1) / 2  # half the height of a field
+    top = blocks[-1] + half
     shades = LinearSegmentedColormap.from_list("", [core.MUTED, "white", core.BLUE])
     image = axis.imshow(
         torch.tensor(found["chance"]),
@@ -210,7 +218,7 @@ def show_map(axis, found: dict) -> None:
         norm=TwoSlopeNorm(before, 0, 1),
         aspect="auto",
         origin="lower",
-        extent=(-0.5, len(tokens) - 0.5, 0.5, BLOCKS + 0.5),
+        extent=(-0.5, len(tokens) - 0.5, blocks[0] - half, top),
     )
     bar = axis.figure.colorbar(image, ax=axis, pad=0.02, ticks=(0, before, 1), aspect=30)
     bar.ax.set_yticklabels(["0%", f"{100 * before:.0f}%", "100%"], color=core.MUTED)
@@ -227,10 +235,10 @@ def show_map(axis, found: dict) -> None:
         for label in axis.get_xticklabels()[first:end]:
             label.set_color(colour)
         middle = (first + end - 1) / 2
-        axis.text(middle, BLOCKS + 0.9, name, color=colour, ha="center", fontweight="bold")
+        axis.text(middle, top + 0.4, name, color=colour, ha="center", fontweight="bold")
         if first:
             axis.axvline(first - 0.5, color="white", linewidth=3)
-    axis.set_yticks((1, 4, 8, 12, 16, 20, 24))
+    axis.set_yticks([block for block in (1, 4, 8, 12, 16, 20, 24) if block in blocks])
     axis.set_ylabel("Copied after this block", color=core.MUTED)
     title = f"One state at a time: how likely is a {found['digit']}?"
     axis.set_title(title, loc="left", color=core.MUTED, fontsize=11, pad=20)

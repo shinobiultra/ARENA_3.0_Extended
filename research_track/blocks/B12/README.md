@@ -216,7 +216,7 @@ Define `hook(block, inputs, states)` inside your function, and return it without
 **Make a prediction first:** Qwen has 24 blocks. After which one is the first digit decided? And what decides it until then: the lines of the bill, the words after them, or the last position, where Qwen is about to write?
 
 <!-- run: w56-map -->
-A blue field means that this copy made a 1 more likely. That's one bill. Now take all 112 pairs of orders in our file, from 57 bills, that line up token by token and whose totals start with different digits. This time we copy whole groups of states.
+A blue field means that this copy made a 1 more likely. That's one bill. Now do the same for 112 pairs of orders from 57 bills, with whole groups of states at once. (All these bills have three lines. The two orders line up token by token, their totals are equally long and start with different digits, and we have two other bills of the same shape to copy from. About one in five of our pairs with different first digits fits.)
 
 ```bash
 python -m research_track.blocks.B12.w56 --inside

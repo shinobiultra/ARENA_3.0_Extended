@@ -86,7 +86,7 @@ def test_copying_one_state_matches_a_plain_run(loaded):
         for bill in (inside.WRONG, inside.RIGHT)
     )
     wrong, right = wrong.to(model.device), right.to(model.device)
-    found = inside.one_by_one(inside.copy_states, inside.RIGHT, inside.WRONG)
+    found = inside.one_by_one(inside.copy_states, inside.RIGHT, inside.WRONG, (1, 9, 16, 17))
     one = tokenizer.convert_tokens_to_ids("1")
     for tokens, name in ((wrong, "wrong order"), (right, "right order")):
         chance = model(tokens).logits[0, -1].float().softmax(-1)[one].item()
@@ -104,7 +104,8 @@ def test_copying_one_state_matches_a_plain_run(loaded):
         handle = layer.register_forward_hook(swap)
         chance = model(wrong).logits[0, -1].float().softmax(-1)[one].item()
         handle.remove()
-        assert found["chance"][block - 1][place] == pytest.approx(chance, abs=1e-3), (block, place)
+        copied = found["chance"][found["blocks"].index(block)][place]
+        assert copied == pytest.approx(chance, abs=1e-3), (block, place)
 
 
 def test_the_saved_digits_come_back(loaded):

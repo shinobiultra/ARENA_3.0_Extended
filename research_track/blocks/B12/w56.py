@@ -376,7 +376,8 @@ inside.check(copy_states)
 right = [("frame", 11), ("mirror", 56), ("ladder", 82)]  # Qwen writes 149
 wrong = [("mirror", 56), ("frame", 11), ("ladder", 82)]  # Qwen writes 200
 
-found = inside.one_by_one(copy_states, right, wrong)  # takes a minute or two
+# Only after every second block, to save time. This takes about a minute.
+found = inside.one_by_one(copy_states, right, wrong, blocks=range(2, 25, 2))
 inside.draw_map(found)
 plt.show()
 """,
