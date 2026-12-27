@@ -1,8 +1,8 @@
 """W45: does an alarm still work when the questions sound different?
 
-Two alarms ring about once per run on plain sums. One is W44's: the model's own hesitation. The
-other is a monitor that we trained on the model's inner states. We freeze both, threshold and all,
-and take them to the same kind of sums told as little stories.
+Three alarms ring about once per run on plain sums. One is W44's: the model's own hesitation. The
+others are monitors that we trained on the model's inner states, a linear one and a small network.
+We freeze them, thresholds and all, and take them to the same kind of sums told as little stories.
 """
 
 from __future__ import annotations
@@ -16,14 +16,14 @@ from matplotlib.figure import Figure
 from torch import Tensor
 
 from . import core
-from .sums import KINDS_OF_MISTAKE, Runs, saved_runs
+from .sums import KINDS_OF_MISTAKE, RUNS, Runs, saved_runs
 
 SET = 40  # the thresholds come from questions 0 to 39
 NEW = 120  # the alarms are tested on questions 120 to 199
 PLAIN, STORY = "plain sums", "stories"
 HESITATION, AVERAGE, COIN = "the model's hesitation", "the average surprise so far", "a coin"
-MONITOR, STORY_MONITOR = "a monitor trained on plain sums", "a monitor trained on stories"
-BOTH_MONITOR = "a monitor trained on both"
+LINEAR, NETWORK = "the linear monitor", "the small network"
+STORY_LINEAR = "a linear one, trained on stories"
 KINDS = {"wrong results": "result", "wrong steps": "step"}
 
 
@@ -62,9 +62,9 @@ def alarms(runs: Runs) -> dict[str, Tensor]:
     coin = torch.rand(runs.hesitation.shape, generator=torch.Generator().manual_seed(0))
     return {
         HESITATION: runs.hesitation,
-        MONITOR: runs.plain_monitor,
-        STORY_MONITOR: runs.story_monitor,
-        BOTH_MONITOR: runs.both_monitor,
+        LINEAR: runs.plain_monitor,
+        NETWORK: runs.plain_network,
+        STORY_LINEAR: runs.story_monitor,
         AVERAGE: average_so_far(runs.surprise),
         COIN: coin.where(~runs.hesitation.isnan(), torch.nan),
     }
@@ -93,16 +93,26 @@ def measured(
 
 
 def tested(in_time: Callable, alarm: Tensor, threshold: float, runs: Runs, mistake: Tensor) -> dict:
-    """One alarm in one place: what it catches, what it costs, and where it rings."""
+    """What an alarm catches in one place, and how often it rings."""
     caught, rang = measured(in_time, alarm, threshold, mistake, runs.question)
-    row = {"mistakes caught": caught, "rings in a right run": rang}
+    row = {"threshold": threshold, "mistakes caught": caught, "rings in a right run": rang}
     for name, kind in KINDS.items():
         some = (mistake < 0) | (runs.kind == KINDS_OF_MISTAKE.index(kind))
         found = measured(in_time, alarm[some], threshold, mistake[some], runs.question[some])
         row[name] = found[0]
-    ringing = (alarm > threshold) & (mistake < 0)[:, None]
-    digit = torch.tensor([piece.isdigit() for piece in runs.pieces])[runs.written.clamp(min=0)]
-    return row | {"rings before a digit": digit[ringing].float().mean().item()}
+    return row
+
+
+def where_it_rings(ringing: Tensor, hesitates: Tensor, runs: Runs, mistake: Tensor) -> dict:
+    """What an alarm's rings have in common, up to the first mistake of each run."""
+    token = torch.arange(ringing.shape[1])
+    ringing = ringing & ((mistake[:, None] < 0) | (token <= mistake[:, None]))
+    before = [runs.pieces[piece].strip() for piece in runs.written[ringing].tolist()]
+    return {
+        "rings before a digit": sum(x.isdigit() for x in before) / max(1, len(before)),
+        "rings before a sign": sum(x in ("+", "-") for x in before) / max(1, len(before)),
+        "rings where the model hesitates": hesitates[ringing].float().mean().item(),
+    }
 
 
 def experiment(
@@ -120,32 +130,46 @@ def experiment(
     mistake = {place: first_mistake(runs.written, runs.right) for place, runs in places.items()}
     result = {"alarms": {name: {} for name in values[PLAIN]}, "runs": {}}
     for place, runs in places.items():
-        new = runs.question >= NEW
+        new, thresholds = runs.question >= NEW, {}
+        here, wrong = runs.pick(new), mistake[place][new]
         for name, alarm in values[place].items():
-            home = place if reset else STORY if name == STORY_MONITOR else PLAIN
+            home = place if reset else STORY if name == STORY_LINEAR else PLAIN
             first = places[home].question < SET
-            threshold = set_threshold(values[home][name][first], mistake[home][first])
-            row = tested(in_time, alarm[new], threshold, runs.pick(new), mistake[place][new])
-            result["alarms"][name][place] = row | {"threshold": threshold}
-        result["runs"][place] = counted(runs.pick(new), mistake[place][new])
-    story = places[STORY]
-    return result | {"example": example(story, mistake[STORY], values[STORY], result)}
+            thresholds[name] = set_threshold(values[home][name][first], mistake[home][first])
+            hesitates = here.hesitation > thresholds[HESITATION]
+            result["alarms"][name][place] = {
+                **tested(in_time, alarm[new], thresholds[name], here, wrong),
+                **where_it_rings(alarm[new] > thresholds[name], hesitates, here, wrong),
+            }
+        result["runs"][place] = counted(here, wrong)
+    shown = example(places[STORY], mistake[STORY], values[STORY], thresholds)
+    return result | {"example": shown}
 
 
 def counted(runs: Runs, mistake: Tensor) -> dict[str, float]:
     """How many questions and runs there are, how they end, and how long a right run is."""
     kinds = {kind: int((runs.kind == k).sum()) for k, kind in enumerate(KINDS_OF_MISTAKE)}
     length = (~runs.hesitation.isnan()).sum(1).float()
+    questions = len(runs.question.unique())
     return {
-        "questions": len(runs.question.unique()),
+        "questions": questions,
         "runs": len(mistake),
+        "runs that we can't read": RUNS * questions - len(mistake),
         **kinds,
         "questions with a right run": len(runs.question[mistake < 0].unique()),
+        "wrong steps that begin at a sign": at_a_sign(runs, mistake),
         "tokens in a right run": length[mistake < 0].mean().item(),
     }
 
 
-def example(story: Runs, mistake: Tensor, values: dict[str, Tensor], result: dict) -> dict:
+def at_a_sign(runs: Runs, mistake: Tensor) -> float:
+    """The share of wrong steps whose first wrong token is a plus or a minus sign."""
+    steps = (runs.kind == KINDS_OF_MISTAKE.index("step")).nonzero()[:, 0]
+    tokens = [runs.pieces[k].strip() for k in runs.written[steps, mistake[steps]].tolist()]
+    return sum(token in ("+", "-") for token in tokens) / max(1, len(tokens))
+
+
+def example(story: Runs, mistake: Tensor, values: dict[str, Tensor], thresholds: dict) -> dict:
     """The first new story in which a run takes a wrong step, after its first line."""
     step = KINDS_OF_MISTAKE.index("step")
     for run in ((story.question >= NEW) & (story.kind == step)).nonzero()[:, 0].tolist():
@@ -153,8 +177,8 @@ def example(story: Runs, mistake: Tensor, values: dict[str, Tensor], result: dic
             break
     length = int((story.written[run] >= 0).sum())
     rings = {
-        name: (values[name][run, :length] > result["alarms"][name][STORY]["threshold"]).tolist()
-        for name in (HESITATION, MONITOR)
+        name: (values[name][run, :length] > thresholds[name]).tolist()
+        for name in (HESITATION, LINEAR, NETWORK)
     }
     return {
         "question": story.questions[int(story.question[run])].text,
@@ -187,8 +211,8 @@ def summary(result: dict) -> str:
     ]
     for name, places in result["alarms"].items():
         cells = "".join(
-            f"{shown(places[PLAIN][key]):>14}{shown(places[STORY][key]):>10}"
-            for key, shown in (("mistakes caught", share), ("rings in a right run", often))
+            f"{say(places[PLAIN][key]):>14}{say(places[STORY][key]):>10}"
+            for key, say in (("mistakes caught", share), ("rings in a right run", often))
         )
         lines.append(f"{name:<34}{cells}")
     return "\n".join(lines)
@@ -203,25 +227,28 @@ def often(row: list[float] | None) -> str:
 
 
 def details(result: dict) -> str:
-    """The two kinds of mistakes, 95% intervals, and where the alarms ring."""
+    """The two kinds of mistakes, 95% intervals over questions, and where the alarms ring."""
     lines = []
     for place, count in result["runs"].items():
-        lines.append(
-            f"New {place}: {count['questions']} questions, {count['runs']} runs, {count['none']} of"
-            f" them right, {count['result']} with a wrong result and {count['step']} with a wrong"
-            f" step. A right run has {count['tokens in a right run']:.0f} tokens"
-        )
-    for place in result["runs"]:
-        lines += ["", f"New {place}, with 95% intervals over questions"]
+        lines += [
+            (
+                f"{count['questions']} new {place}, {count['runs']} runs: {count['none']} right,"
+                f" {count['result']} with a wrong result, {count['step']} with a wrong step"
+            ),
+            f"{'':<34}" + "".join(f"{key:>20}" for key in ("all mistakes", *KINDS, "rings")),
+        ]
         for name, places in result["alarms"].items():
             row = places[place]
             cells = "".join(f"{between(row[key]):>20}" for key in ("mistakes caught", *KINDS))
             rang = row["rings in a right run"]
             price = f"{rang[0]:.1f} ({rang[1]:.1f} to {rang[2]:.1f})" if rang else "-"
-            digit = core.percent(row["rings before a digit"])
-            lines.append(f"  {name:<34}{cells}{price:>20}{digit:>8}")
-    head = "".join(f"{key:>20}" for key in ("mistakes caught", *KINDS, "rings in a right run"))
-    lines.insert(3, f"  {'':<34}{head}{'before a digit':>16}")
+            lines.append(f"{name:<34}{cells}{price:>20}")
+        lines.append("")
+    columns = ("before a digit", "before a sign", "where the model hesitates")
+    lines.append(f"{'Of its rings in the stories':<34}" + "".join(f"{key:>27}" for key in columns))
+    for name, places in result["alarms"].items():
+        cells = (core.percent(places[STORY][f"rings {key}"]) for key in columns)
+        lines.append(f"{name:<34}" + "".join(f"{cell:>27}" for cell in cells))
     return "\n".join(lines)
 
 
@@ -233,8 +260,8 @@ def between(row: list[float] | None) -> str:
 
 def draw(result: dict) -> Figure:
     """Left: the mistakes that each alarm catches, in both places. Right: how often it rings."""
-    figure, axes = plt.subplots(1, 2, figsize=(11, 3.8), layout="constrained", sharey=True)
-    names = [HESITATION, MONITOR, STORY_MONITOR]
+    figure, axes = plt.subplots(1, 2, figsize=(11, 4.4), layout="constrained", sharey=True)
+    names = [HESITATION, LINEAR, NETWORK, COIN]
     for axis, key, title in zip(
         axes,
         ("mistakes caught", "rings in a right run"),
@@ -256,7 +283,7 @@ def draw(result: dict) -> Figure:
     axes[0].set_xlim(0, 1.12)
     axes[0].set_xticks([0, 0.5, 1], ["0%", "50%", "100%"])
     axes[1].axvline(1, color=core.MUTED, linestyle="--", linewidth=1.2)
-    axes[1].legend(frameon=False, fontsize=10, loc="lower right")
+    axes[1].legend(frameon=False, fontsize=10, loc="center right")
     return core.titled(figure, "The same alarms in two places")
 
 

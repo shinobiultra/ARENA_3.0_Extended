@@ -7,6 +7,7 @@ change a single card between two passes and see which other cards notice.
 
 from __future__ import annotations
 
+import sys
 from collections.abc import Callable, Iterable
 from dataclasses import replace
 from functools import partial
@@ -398,14 +399,14 @@ def one_trail_per_map():
     network = train(think, trails=1, passes=[1], maps=256, steps=600)
     cards = deal(256, 1, 8, torch.Generator().manual_seed(41))
     said = network.read(think(network.blocks[0], network.start(cards), 1)[-1]).argmax(-1)
-    return [round(share, 2) for share in by_steps(said, cards.end, cards.steps)]
+    return [round(share, 2) for share in w41.by_steps(said, cards.end, cards.steps)]
 '''
 BROKEN_RUN = "one_trail_per_map()"
 QUICK = 'seeds=[0], rivals=["three blocks"]'
 
 
 def the_mistake() -> dict:
-    scope = dict(globals())
+    scope = dict(globals()) | {"w41": sys.modules[__name__]}
     exec(BROKEN, scope)  # noqa: S102
     return {"right after one pass": scope["one_trail_per_map"]()}
 

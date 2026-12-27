@@ -2,6 +2,7 @@
  "threshold": 0.119,
  "questions": 160,
  "runs": 2556,
+ "runs that we can't read": 4,
  "tokens in a right run": 66.757,
  "runs that go wrong": 451,
  "runs with wrong results": 373,
@@ -123,7 +124,7 @@
   0.143,
   0.001
  ],
- "the wrong token was the favourite": [
+ "the wrong token had more than half": [
   0.681,
   0.551,
   0.777

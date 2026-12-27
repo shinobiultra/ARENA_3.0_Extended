@@ -52,6 +52,7 @@ from torch import Tensor
 
 from research_track.blocks.B09 import core, {modules}
 from research_track.blocks.B09.loops import NAMES, deal, train  # noqa: F401
+from research_track.blocks.B09.w42 import steps_ahead  # noqa: F401
 
 torch.set_num_threads(1)  # these networks are so small that one thread is fastest
 

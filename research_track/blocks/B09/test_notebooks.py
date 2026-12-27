@@ -1,6 +1,8 @@
 """The two notebooks follow the guide, and the exercises give nothing away."""
 
 import ast
+import builtins
+import symtable
 
 import pytest
 
@@ -69,8 +71,30 @@ def test_each_week_asks_before_it_tells(week):
     assert build_notebooks.BONUS not in text
 
 
+def global_names(table):
+    """The names that a cell takes from the notebook, and the ones that it adds."""
+    used, made, top = set(), set(), table.get_type() == "module"
+    for symbol in table.get_symbols():
+        if symbol.is_referenced() and (top or symbol.is_global()):
+            used.add(symbol.get_name())
+        if top and (symbol.is_assigned() or symbol.is_imported() or symbol.is_namespace()):
+            made.add(symbol.get_name())
+    for part in table.get_children():
+        used |= global_names(part)[0]
+    return used, made
+
+
 @pytest.mark.parametrize("solved", [False, True])
-def test_every_code_cell_is_valid_python(solved):
+def test_every_cell_uses_only_names_that_the_notebook_has(solved):
+    known = {*dir(builtins)}
     for cell in build_notebooks.notebook(solved).cells:
         if cell.cell_type == "code":
-            ast.parse(cell.source)
+            used, made = global_names(symtable.symtable(cell.source, cell.id, "exec"))
+            known |= made
+            assert used <= known, f"{cell.id} uses {used - known}"
+
+
+def test_a_missing_name_is_found():
+    source = "def reach(cards):\n    return by_steps(cards)\n"
+    used, made = global_names(symtable.symtable(source, "cell", "exec"))
+    assert used == {"by_steps"} and made == {"reach"}

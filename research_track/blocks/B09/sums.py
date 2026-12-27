@@ -26,6 +26,7 @@ from .core import HERE
 MODEL = "Qwen/Qwen2.5-0.5B-Instruct"
 REVISION = "7ae557604adf67be50417f59c2c2f167def9a775"
 LAYER = 16  # the state after this many of the 24 blocks
+RUNS = 16  # how often the model worked out every question
 NUMBER = r"-?\d[\d,]*"
 SIGN = {"add": "+", "sub": "-", "mul": "*"}
 KINDS_OF_MISTAKE = ("none", "step", "result", "answer")
@@ -233,9 +234,9 @@ class Runs:
     right: Tensor  # [run, token], what a run without a mistake writes
     hesitation: Tensor  # [run, token], how spread out the model's guess is (its entropy)
     surprise: Tensor  # [run, token], how unlikely it found the token that it then wrote
-    plain_monitor: Tensor  # [run, token], the score of a monitor trained on plain sums
-    story_monitor: Tensor  # [run, token], the score of a monitor trained on stories
-    both_monitor: Tensor  # [run, token], the score of a monitor trained on both
+    plain_monitor: Tensor  # [run, token], the score of a linear monitor trained on plain sums
+    plain_network: Tensor  # [run, token], the score of a small network trained on plain sums
+    story_monitor: Tensor  # [run, token], the score of a linear monitor trained on stories
 
     def pick(self, chosen: Tensor) -> Runs:
         """Only some of the runs. The questions keep their numbers."""
@@ -282,8 +283,8 @@ def unpack(saved: dict) -> Runs:
         hesitation=by_state("hesitation"),
         surprise=(tables["surprise"].float() / 1000).masked_fill(state < 0, torch.nan),
         plain_monitor=by_state("plain monitor"),
+        plain_network=by_state("plain network"),
         story_monitor=by_state("story monitor"),
-        both_monitor=by_state("both monitor"),
     )
 
 

@@ -16,7 +16,7 @@ from matplotlib.figure import Figure
 from torch import Tensor
 
 from . import core
-from .sums import KINDS_OF_MISTAKE, Runs, saved_runs
+from .sums import KINDS_OF_MISTAKE, RUNS, Runs, saved_runs
 from .w45 import KINDS, SET, averaged, between, in_time, marked, measured, set_threshold
 
 STEPS = range(-12, 13)  # tokens before and after the first wrong one
@@ -102,11 +102,12 @@ def experiment(
     caught, price = measured(in_time, alarm, threshold, mistake, asked)
     some = {name: runs.kind == KINDS_OF_MISTAKE.index(kind) for name, kind in KINDS.items()}
     some["mistakes in questions without a right run"] = torch.isin(asked, asked[wrong[~both]])
-    known = runs.surprise[wrong, place] < -torch.tensor(0.5).log()
+    likely = runs.surprise[wrong, place] < -torch.tensor(0.5).log()
     return {
         "threshold": threshold,
         "questions": len(asked.unique()),
         "runs": len(mistake),
+        "runs that we can't read": RUNS * len(asked.unique()) - len(mistake),
         "tokens in a right run": (~alarm[mistake < 0].isnan()).sum(1).float().mean().item(),
         "runs that go wrong": len(wrong),
         **{f"runs with {name}": int(chosen.sum()) for name, chosen in some.items()},
@@ -123,7 +124,7 @@ def experiment(
         },
         "rings in a right run": price,
         "goes wrong at a ring, and elsewhere": risk(alarm, threshold, mistake),
-        "the wrong token was the favourite": by_question(known.float(), asked[wrong]),
+        "the wrong token had more than half": by_question(likely.float(), asked[wrong]),
         "thresholds": {
             x: [*in_time(alarm, x, mistake), risk(alarm, x, mistake)[0]] for x in THRESHOLDS
         },
@@ -222,8 +223,8 @@ def details(result: dict) -> str:
     ]
     for name, row in result["mistakes with a ring"].items():
         lines.append(f"  {name:<44}{between(row)}")
-    favourite = between(result["the wrong token was the favourite"])
-    return "\n".join([*lines, "", f"The wrong token was the model's favourite: {favourite}"])
+    share = between(result["the wrong token had more than half"])
+    return "\n".join([*lines, "", f"The wrong token had more than half of the bets: {share}"])
 
 
 def draw(result: dict) -> Figure:

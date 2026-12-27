@@ -10,9 +10,9 @@ One rule holds for the whole block. **A reader that finds something in a state s
 | W42 | Read the loop between its passes. Is the answer in there before the loop says it? |
 | W43 | Hand a network the notes from a story it never read, and see which story it follows |
 | W44 | Let an alarm ring when a language model hesitates, and see how long before a mistake it does |
-| W45 | Take two alarms to questions that sound different, and see what's left of them |
+| W45 | Take three alarms to questions that sound different, and see what's left of them |
 
-You need attention and residual streams from [1.1](../../../chapter1_transformer_interp/instructions/pages/01_[1.1]_Transformer_from_Scratch.md). [Linear probes](../../../chapter1_transformer_interp/instructions/pages/11_[1.3.1]_Linear_Probes.md) help for W42 and W44, and [activation patching](../../../chapter1_transformer_interp/instructions/pages/21_[1.4.1]_Indirect_Object_Identification.md) for W43, but neither is required.
+You need attention and residual streams from [1.1](../../../chapter1_transformer_interp/instructions/pages/01_[1.1]_Transformer_from_Scratch.md). [Linear probes](../../../chapter1_transformer_interp/instructions/pages/11_[1.3.1]_Linear_Probes.md) help for W42 and W45, and [activation patching](../../../chapter1_transformer_interp/instructions/pages/21_[1.4.1]_Indirect_Object_Identification.md) for W43, but neither is required.
 
 Work in the [exercises notebook](Unreported-Alternatives_exercises.ipynb) and compare with the [solutions notebook](Unreported-Alternatives_solutions.ipynb). Everything runs on a CPU. The networks of the first three weeks are so small that they train in about 40 seconds each, on one thread of a busy laptop. The notebooks train one of each kind. The numbers in this guide come from more networks. Each week gives the command that trains them all, in 5 to 20 minutes. Add `--saved` to see our result at once.
 
@@ -444,7 +444,7 @@ The second run goes wrong in the third line, at a single digit. From there on it
 
 The model (Qwen2.5 with half a billion weights) doesn't say how sure it was of each digit. But we can look. Before every token it spreads its bets over all possible tokens. If one of them gets everything, the entropy of its guess is 0. If two tokens get half each, it's 0.7. We call this its **hesitation**, and it's there *before* the token is written.
 
-So we built an alarm. It rings when the model hesitates more than usual. We gave the model 200 questions like this one, 16 times each. On the first 40 we set the threshold, so that the alarm rings once in a run without a mistake. (Next week you'll write the function that does that.) A run has about 67 tokens. You test the alarm on the other 160 questions.
+So we built an alarm. It rings when the model hesitates more than usual. We gave the model 200 questions like this one, 16 times each. On the first 40 we set the threshold, so that the alarm rings once in a run without a mistake. (Next week you'll write the function that does that.) A run has about 67 tokens. You test the alarm on the other 160 questions. (We leave out 4 of their 2,560 runs, because we can't read them.)
 
 **Your move.** Write two functions.
 
@@ -489,7 +489,7 @@ Both lines come from the 61 questions that have runs of both kinds. For these th
 
 Yes, if you accept a warning about a *place*, not about a run. Stop at every ring and work out that one line with a calculator. That's about one stop per run, and it comes in time for 80% of the mistakes. Waiting to see whether the run "really" goes wrong gains you nothing: before the token you can't know, and after it the number is written.
 
-Taking the model's favourite token instead of a random one helps less than you may think. In 68% of the mistakes, the wrong token *was* the favourite.
+Always taking the model's favourite token instead of a random one helps less than you may think. In 68% of the mistakes, the model had put more than half of its bets on the wrong token.
 
 </details>
 
@@ -551,5 +551,127 @@ def solve(prompt, first, second, decay):
 Add `--solution` to run it. The first forecast names both winners in all 4,096 new scenes. The simpler one does so in 90%, because the steps get smaller with every pass.
 
 As an alarm for answers that the badge will spoil, this forecast catches 489 of 490 cases at pass 2, with 36 false alarms per 1,000 scenes. The best fitted monitor catches 56% at pass 3, with 41 per 1,000. It also sees the inside, but nobody told it the rule. `python -m research_track.blocks.B09.loop_lab --week 44` prints the whole comparison.
+
+</details>
+
+## W45 · Can a monitor transfer?
+
+> ```yaml
+> Difficulty: 🔴🔴🔴⚪⚪
+> Importance: 🔵🔵🔵🔵🔵
+>
+> You should spend up to 30 minutes on this exercise.
+> ```
+
+Here is one of last week's questions, and the same sum told as a story:
+
+> Start with the number 923. Subtract 710. Add 916. Add 940. Add 842. What number do you end up with?
+
+> A toy shop has 923 marbles. 710 get lost. 916 more arrive. The shop buys 940 more. 842 more arrive. How many marbles does the shop have at the end?
+
+To you these are the same. If an alarm works on the first one, will it work on the second one too?
+
+We take three alarms along. You know the first one, the model's own **hesitation**. The other two are of the kind that people usually build: trained **monitors**. We gave the model 240 more plain questions and marked the first wrong token of every run. A monitor looks at the model's inner state before a token and gives it a score: how much does this look like the moment before a mistake? One of our monitors is linear, like your reader from W42. The other one is a small network with one hidden layer. Both learned from the same states and the same mistakes.
+
+An alarm also needs a threshold, and a threshold needs a budget. Ours is one ring in a run without a mistake. We set the thresholds on 40 other plain questions. After that, nothing changes any more.
+
+**Your move.** Write two functions.
+
+- `set_threshold(alarm, mistake, rings=1)` finds the threshold at which an alarm rings `rings` times in a right run, on average.
+- `in_time(alarm, threshold, mistake)` returns two numbers: the share of the mistakes that have a ring right before the first wrong token, and how often the alarm rings in a right run.
+
+On 80 new plain questions, the alarms do this:
+
+| | Mistakes caught in time | Rings in a right run |
+|:--|--:|--:|
+| The model's hesitation | 82% | 0.9 |
+| The linear monitor | 54% | 1.0 |
+| The small network | 57% | 0.9 |
+| The average surprise so far | 2% | 0.4 |
+| A coin | 3% | 1.1 |
+
+(The surprise is minus the average log-probability of everything the model has written so far. That's the simplest thing you can watch from outside. The coin rings at random. Again we leave out the few runs that we can't read: 3 of 1,280 here, and 11 of the same number of stories.)
+
+**Make a prediction first:** now the same 80 sums come as stories. The weights and the thresholds stay as they are. How many of 100 mistakes will each of the first three alarms catch? And which of them will still ring about once in a right run?
+
+<details><summary>Hint</summary>
+
+For `set_threshold`: put all the values from all the right runs into one sorted list. If you have 200 right runs and want one ring in each, on average, how many values should lie above the threshold? Take out every nan first.
+
+For `in_time`: the mistake sits in another column in every run. You've picked one card per map in W41. Pick one token per run in the same way.
+
+</details>
+
+```bash
+python -m research_track.blocks.B09.w45
+```
+
+<details><summary>Help - how should I interpret this?</summary>
+
+![Three alarms on plain sums and on stories: the mistakes that they catch, and how often they ring in a right run](figures/W45.png)
+
+Look at the two monitors. At home they caught 54% and 57% of the mistakes, so you'd have called them equally good. In the stories it's 14% (7 to 22% if you draw other questions) and 77% (69 to 84%). They learned from the same mistakes. One of them has gone blind, and their scores at home didn't tell you which.
+
+**What did they learn?** Look at the story that the command prints. The shop buys more marbles, and the model writes a minus. In the plain sums, 78% of the mistakes were wrong results, so a wrong digit. In the stories 81% are wrong *steps*, and 93% of those go wrong at a plus or a minus sign. Now look at where the alarms ring (`details(w45, w45_result)` prints it). The linear monitor rings before a digit in 95% of all cases, and before a sign in 1%. Nobody told it to look for digits. We told it to look for mistakes, and at home most mistakes were digits. That's W42 again: a label tells you what you fitted a reader on, not what it reads.
+
+The small network rings before a sign most of the time (67%), although at home it rarely did (4%). And 68% of its rings come where the model itself hesitates, against 17% for the linear one. So it seems to have found what most mistakes have in common, here and there: the model is torn between two tokens.
+
+Why didn't the linear one find that too? It measures how far a state points in *one* direction, and there are many ways to be torn between two tokens. We checked. Even if you fit linear readers on the hesitation itself, the best of them catches only 30% of the mistakes at home and 41% in the stories.
+
+**Is a wrong step invisible to a linear reader, then?** No. We trained another one, on 80 stories. It catches 56% of the mistakes in new stories and 9% in the plain sums. It rings before a sign, 95% of the time. Each of the two linear monitors knows the kind of mistake that it was shown most.
+
+**And the price?** The hesitation and the small network now ring 4.1 and 3.2 times in a right run. The model is torn more often when it reads a story, so a threshold from home no longer fits the budget. The extra rings don't explain what they catch, though. A coin that rings 4.1 times would catch 6% of the mistakes.
+
+**What this doesn't show.** One small model and one kind of sum. And it's no law that small networks transfer. We trained 28 monitors on the mistakes in the plain sums, with states from four of the 24 layers. Of the linear ones, none catches more than 16% of the mistakes in the stories, not even those that we trained exactly like the network. But a small network on layer 16 is no better there. It catches 11 to 16%, after 35 to 42% at home. Only the networks on layer 20 transfer, and ours is one of them. So neither the kind of monitor nor its score at home tells you whether it will. You have to test it where you want to use it.
+
+</details>
+
+**A question for you.** Suppose the linear monitor watches the model at work, and nobody tells you which answers are wrong. You only see how often it rings. Would you notice that it has gone blind?
+
+<details><summary>One answer</summary>
+
+No. It rings 1.5 times in a right run, and that looks fine. You'd worry about the other two, because they suddenly ring about four times as often, and those are the ones that still work. The number of rings tells you whether the budget fits. It doesn't tell you what an alarm misses. For that you need a few new runs that somebody has checked.
+
+It also helps to split the mistakes by kind, even at home (`details` does that). There were only 48 wrong steps in the plain sums. The network caught 96% of them and the linear monitor 56%. So when you hear that a monitor works, ask where it was tested, and on which kinds of mistakes.
+
+</details>
+
+**Try it yourself.** Suppose somebody checks 40 stories for you, and you set all the thresholds again with those. That's `w45.experiment(set_threshold, in_time, reset=True)`. Which of the three alarms will it repair?
+
+<details><summary>What we found</summary>
+
+Two of them, in a way. The hesitation is back at 1.2 rings in a right run and the small network at 1.3. With so few rings they catch less, 59% and 37% of the mistakes. The linear monitor stays blind. It catches 9%. A new threshold tells an alarm how often to ring. It can't tell it where to look.
+
+</details>
+
+**Break it.** This version counts a mistake as caught if the alarm rings anywhere in that run. It sounds harmless: "the monitor flagged so many of the failed runs". What will the coin get?
+
+<details><summary>Help - what should I see?</summary>
+
+The coin "catches" 67% of the mistakes in the stories. It rings about once in every run, so most runs have a ring in them somewhere. The blind monitor gets 84% and would pass for a good one. If somebody gives you a score for whole runs, ask what a coin gets. Better still, ask for a ring in the right place.
+
+</details>
+
+### Bonus · The same question in the toy loop
+
+Now the toy loop's sensors get rotated and shifted. The model's answers stay exactly the same, but the monitor sees its inputs in other coordinates. The test scenes also have more extreme observations than before.
+
+**Make a prediction first:** the monitor from W44 keeps its weights and its threshold. How many of the 436 errors will it still catch?
+
+```bash
+python -m research_track.blocks.B09.loop_lab --week 45
+```
+
+<details><summary>Help - how should I interpret this?</summary>
+
+| Monitor | Errors caught | False alarms per 1,000 |
+|:--|--:|--:|
+| Kept as it was | 0% | 0 |
+| New threshold | 17% | 55 |
+| New weights and new threshold | 33% | 53 |
+| Kept as it was, with the rotation undone | 37% | 54 |
+| The forecast from two passes, kept as it was | 98% | 43 |
+
+The old monitor never rings. No false alarms looks like good news, unless you also check what it misses. The forecast doesn't mind, because it only uses the model's scores, and nobody rotated those.
 
 </details>

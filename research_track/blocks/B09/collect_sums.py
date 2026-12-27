@@ -21,11 +21,13 @@ from itertools import product
 from pathlib import Path
 
 import torch
-from torch import Tensor
+import torch.nn.functional as F
+from torch import Tensor, nn
 
 from .core import HERE
 from .sums import (
     KINDS_OF_MISTAKE,
+    RUNS,
     Sum,
     difference,
     first_mistake,
@@ -39,9 +41,11 @@ from .sums import (
 from .w45 import NEW, SET, in_time, set_threshold
 
 STEPS, BIG, KINDS = 4, 999, ("add", "sub")
-RUNS, BATCH = 16, 40
+BATCH = 40  # questions
 LAYERS = (8, 12, 16, 20)
 KEPT = 200  # questions 0 to 199 go into the result files
+PENALTIES = (1e-4, 1e-2, 1)
+Monitor = Callable[[Tensor], Tensor]  # from a table of states to one score for each
 
 
 def questions(wording: str, numbers: range) -> list[Sum]:
@@ -63,7 +67,7 @@ def collect(asked: list[Sum], runs: int = RUNS, **options) -> dict:
     return {"asked": asked, "layers": LAYERS, "states": table.half(), "runs": rows}
 
 
-# Packing
+# Reading the batches again
 
 
 def right_tokens(question: Sum) -> list[int]:
@@ -115,6 +119,22 @@ def table(rows: list[list[int]], size: int) -> Tensor:
     return torch.tensor([row + [-1] * (size - len(row)) for row in rows])
 
 
+def as_alarm(data: dict, scores: Tensor, questions: set[int]) -> tuple[Tensor, Tensor]:
+    """One score per state as a table [run, token], and the first mistake of every run."""
+    runs = [run for run in data["runs"] if run["question"] in questions]
+    state = table([run["state"] for run in runs], max(len(run["state"]) for run in runs))
+    mistake = torch.tensor([run["mistake"] for run in runs])
+    return scores[state].masked_fill(state < 0, torch.nan), mistake
+
+
+# The monitors
+
+
+def own_questions(data: dict) -> list[int]:
+    """The questions for a monitor: those that set no threshold and test no alarm."""
+    return [k for k in range(len(data["asked"])) if SET <= k < NEW or k >= KEPT]
+
+
 def danger(data: dict, questions: set[int]) -> tuple[Tensor, Tensor]:
     """For every state: how many runs passed through it, and how many went wrong right there.
 
@@ -130,14 +150,25 @@ def danger(data: dict, questions: set[int]) -> tuple[Tensor, Tensor]:
     return passed, fell
 
 
-def fit_monitor(
-    data: dict, questions: set[int], layer: int, strength: float
-) -> Callable[[Tensor], Tensor]:
-    """W42's ridge regression on the model's states, with the share of runs that fall as the label."""
+def hesitation(data: dict) -> Tensor:
+    """How much the model hesitates in every state."""
+    found = torch.zeros(len(data["states"]))
+    for run in data["runs"]:
+        found[run["state"]] = torch.tensor(run["entropy"])
+    return found
+
+
+def fit_linear(
+    data: dict, questions: set[int], layer: int, strength: float, label: Tensor | None = None
+) -> Monitor:
+    """W42's ridge regression. The label of a state is the share of runs that go wrong there.
+
+    With another `label`, one number for each state, it learns to find that instead.
+    """
     passed, fell = danger(data, questions)
     known = passed > 0
     x, weight = data["states"][known, layer].float(), passed[known] / passed.sum()
-    y = fell[known] / passed[known]
+    y = fell[known] / passed[known] if label is None else label[known]
     middle = weight @ x
     x, y = x - middle, y - weight @ y
     spread = (x * weight[:, None]).T @ x
@@ -146,74 +177,116 @@ def fit_monitor(
     return lambda states: (states[:, layer].float() - middle) @ weights
 
 
-def caught(data: dict, scores: Tensor, questions: set[int]) -> float:
-    """The share of first mistakes with a ring, if the monitor rings once in a right run."""
-    runs = [run for run in data["runs"] if run["question"] in questions]
-    size = max(len(run["state"]) for run in runs)
-    state = table([run["state"] for run in runs], size)
-    alarm = scores[state].masked_fill(state < 0, torch.nan)
-    mistake = torch.tensor([run["mistake"] for run in runs])
-    return in_time(alarm, set_threshold(alarm, mistake), mistake)[0]
+def fit_hesitation(data: dict, questions: set[int], layer: int, strength: float) -> Monitor:
+    """The same ridge regression, but it learns to find the model's hesitation."""
+    return fit_linear(data, questions, layer, strength, label=hesitation(data))
 
 
-def own_questions(data: dict) -> list[int]:
-    """The questions for the monitor: those that set no threshold and test no alarm."""
-    return [k for k in range(len(data["asked"])) if SET <= k < NEW or k >= KEPT]
+def fit_network(
+    data: dict, questions: set[int], layer: int, seed: int = 0, hidden: int = 64
+) -> Monitor:
+    """A small network with one hidden layer, for the same states and the same mistakes.
 
-
-def train_monitor(data: dict, learn: list[int]) -> tuple[Callable[[Tensor], Tensor], str]:
-    """Choose the layer and the penalty that do best on questions that weren't used for fitting.
-
-    For that we go four times through the questions in `learn`, fit on three quarters of them and
-    test on the rest. Then we fit once more, on all of them.
+    With `hidden=0` it has no hidden layer, so it's another linear monitor (a logistic regression).
     """
-    results = {}
-    for layer, strength in product(range(len(LAYERS)), (1e-4, 1e-2, 1)):
-        shares = []
+    passed, fell = danger(data, questions)
+    known = passed > 0
+    x, wrong, fine = data["states"][known, layer].float(), fell[known], (passed - fell)[known]
+    middle, spread = x.mean(0), x.std(0) + 1e-4
+    x, wrong, fine = (x - middle) / spread, wrong / wrong.sum(), fine / fine.sum()
+    torch.manual_seed(seed)
+    width = x.shape[1]
+    network = nn.Linear(width, 1)
+    if hidden:
+        network = nn.Sequential(nn.Linear(width, hidden), nn.GELU(), nn.Linear(hidden, 1))
+    optimizer = torch.optim.AdamW(network.parameters(), lr=1e-3, weight_decay=0.1)
+    for _ in range(400):
+        score = network(x)[:, 0]
+        loss = wrong @ F.softplus(-score) + fine @ F.softplus(score)
+        optimizer.zero_grad()
+        loss.backward()
+        optimizer.step()
+
+    @torch.no_grad()
+    def monitor(states: Tensor) -> Tensor:
+        parts = states[:, layer].split(8192)
+        return torch.cat([network((part.float() - middle) / spread)[:, 0] for part in parts])
+
+    return monitor
+
+
+def choose(data: dict) -> tuple[int, float]:
+    """The layer and the penalty for the linear monitor, from its own questions alone.
+
+    We go four times through these questions, fit on three quarters of them, and look at how many
+    mistakes the monitor catches in the rest if it rings once in a right run.
+    """
+    learn, results = own_questions(data), {}
+    for layer, strength in product(range(len(LAYERS)), PENALTIES):
+        caught = []
         for part in range(4):
             new = set(learn[part::4])
-            monitor = fit_monitor(data, set(learn) - new, layer, strength)
-            shares.append(caught(data, monitor(data["states"]), new))
-        results[layer, strength] = sum(shares) / 4
+            monitor = fit_linear(data, set(learn) - new, layer, strength)
+            alarm, mistake = as_alarm(data, monitor(data["states"]), new)
+            caught.append(in_time(alarm, set_threshold(alarm, mistake), mistake)[0])
+        results[layer, strength] = sum(caught) / 4
         print(f"layer {LAYERS[layer]}, penalty {strength}: catches {results[layer, strength]:.2f}")
-    layer, strength = max(results, key=results.__getitem__)
-    monitor = fit_monitor(data, set(learn), layer, strength)
-    unit = monitor(data["states"]).std().item()  # only the order of the scores matters
-    note = f"{len(learn)} questions, layer {LAYERS[layer]}, penalty {strength}"
-    return lambda states: monitor(states) / unit, note
+    return max(results, key=results.__getitem__)
 
 
-def together(one: dict, other: dict) -> dict:
-    """Two sets of runs as one. The questions and states of the second set come behind the first."""
-    shift, start = len(one["asked"]), len(one["states"])
-    moved = [
-        run
-        | {"question": shift + run["question"], "state": [start + state for state in run["state"]]}
-        for run in other["runs"]
-    ]
-    return {
-        "asked": one["asked"] + other["asked"],
-        "runs": one["runs"] + moved,
-        "states": torch.cat([one["states"], other["states"]]),
-    }
+def try_all(plain: dict, story: dict) -> list[dict]:
+    """Every monitor that we trained on plain sums: what it catches at home, and in the stories.
+
+    The last kind learns to find the hesitation, not the mistakes. It's there to see how much of
+    the hesitation a linear reader can find.
+    """
+    rows, learn, test = [], set(own_questions(plain)), set(range(NEW, KEPT))
+    kinds = [("linear", fit_linear, {"strength": x}) for x in PENALTIES]
+    kinds += [("linear, trained like the network", fit_network, {"hidden": 0})]
+    kinds += [("network", fit_network, {"seed": seed}) for seed in range(3)]
+    kinds += [("linear, for the hesitation", fit_hesitation, {"strength": x}) for x in PENALTIES]
+    for layer, (kind, fit, options) in product(range(len(LAYERS)), kinds):
+        monitor = fit(plain, learn, layer, **options)
+        first = as_alarm(plain, monitor(plain["states"]), set(range(SET)))
+        threshold = set_threshold(*first)
+        row = {"trained on": "plain", "kind": kind, "layer": LAYERS[layer], **options}
+        for place, data in (("plain", plain), ("story", story)):
+            alarm, mistake = as_alarm(data, monitor(data["states"]), test)
+            caught, rings = in_time(alarm, threshold, mistake)
+            row[place] = {"caught": round(caught, 3), "rings": round(rings, 3)}
+        rows.append(row)
+        print(json.dumps(row), flush=True)
+    return rows
+
+
+# Packing
 
 
 def pack(folder: Path) -> None:
-    """Train the monitors, let them score every state, and write one result file per wording."""
-    plain, story = (join(sorted(folder.glob(f"{name}_*.pt"))) for name in ("plain", "story"))
-    learn = {"plain": own_questions(plain), "story": own_questions(story)}
-    shifted = [len(plain["asked"]) + k for k in learn["story"]]
+    """Train the monitors, let them score every state, and write the result files."""
+    names = ("plain", "story")
+    both = {name: join(sorted(folder.glob(f"{name}_*.pt"))) for name in names}
+    plain, story = both.values()
     monitors, notes = {}, {}
-    for name, data, own in (
-        ("plain", plain, learn["plain"]),
-        ("story", story, learn["story"]),
-        ("both", together(plain, story), learn["plain"] + shifted),
-    ):
-        monitors[name], notes[name] = train_monitor(data, own)
-        print(f"{name}: {notes[name]}", flush=True)
-    for wording, data in (("plain", plain), ("story", story)):
-        scores = {name: monitor(data["states"]) for name, monitor in monitors.items()}
+    for home, data in both.items():
+        layer, strength = choose(data)
+        learn = set(own_questions(data))
+        monitors[f"{home} monitor"] = fit_linear(data, learn, layer, strength)
+        note = f"{len(learn)} questions, layer {LAYERS[layer]}"
+        notes[f"{home} monitor"] = f"{note}, penalty {strength}"
+        if home == "plain":
+            monitors["plain network"] = fit_network(data, learn, layer)
+            notes["plain network"] = note
+    print(notes, flush=True)
+    for wording, data in both.items():
+        scores = {}
+        for name, monitor in monitors.items():
+            home = plain if name.startswith("plain") else story
+            unit = monitor(home["states"]).std()  # only the order of the scores matters
+            scores[name] = monitor(data["states"]) / unit
         write(wording, data, scores, notes)
+    text = json.dumps(try_all(plain, story), indent=1) + "\n"
+    (HERE / "results" / "W45_monitors.json").write_text(text, encoding="utf-8")
 
 
 def write(wording: str, data: dict, scores: dict[str, Tensor], notes: dict[str, str]) -> None:
@@ -225,9 +298,6 @@ def write(wording: str, data: dict, scores: dict[str, Tensor], notes: dict[str, 
     used = sorted({state for run in runs for state in run["state"]})
     moved = {state: index for index, state in enumerate(used)}
     size = max(len(row) for row in [*rights, *(run["tokens"] for run in runs)])
-    hesitation = torch.zeros(len(data["states"]))
-    for run in runs:
-        hesitation[run["state"]] = torch.tensor(run["entropy"])
 
     def thousandths(numbers: Tensor) -> list:
         return squeeze((1000 * numbers).round().clamp(-32000, 32000).to(torch.int16))
@@ -236,7 +306,6 @@ def write(wording: str, data: dict, scores: dict[str, Tensor], notes: dict[str, 
     kinds = [KINDS_OF_MISTAKE.index(run["kind"]) for run in runs]
     saved = {
         "wording": wording,
-        "asked for": RUNS * len(asked),
         "monitors": notes,
         "questions": [[q.text, q.start, q.steps] for q in asked],
         "pieces": [tokenizer().decode([token]) for token in ids],
@@ -249,8 +318,8 @@ def write(wording: str, data: dict, scores: dict[str, Tensor], notes: dict[str, 
             "right": squeeze(table([[place[t] for t in row] for row in rights], size).short()),
             "state": squeeze(table([[moved[k] for k in run["state"]] for run in runs], size).int()),
             "surprise": squeeze(table(surprise, size).short()),
-            "hesitation": thousandths(hesitation[used]),
-            **{f"{name} monitor": thousandths(score[used]) for name, score in scores.items()},
+            "hesitation": thousandths(hesitation(data)[used]),
+            **{name: thousandths(score[used]) for name, score in scores.items()},
         },
     }
     path = HERE / "results" / f"sums_{wording}.json"
