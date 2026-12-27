@@ -2624,9 +2624,8 @@ r'''
   it late.
 - The lead of Part 2 came from comparing a sensitive statistic on the activations with a count of replies. Give the model's own yes-margin the same statistic, and the lead is gone.
 - The margin alarm made every right call, and so did a rule that reads 32 training replies and never opens the model. In a run that agreed without the word "Yes", the rule missed the
-  change and the margin alarm didn't. The quiz tries the rule on three runs it hasn't met. A rule that counts
-  the agreeing replies with our rubric gets all twelve of our runs right, though we found its threshold after seeing them. So here, reading the data is enough. The margin alarm is for the
-  case where you can't.
+  change and the margin alarm didn't. The quiz tries the rule on three runs it hasn't met. A rule that counts the agreeing replies with our rubric gets all nine of these runs right, though we
+  found its threshold after seeing them. So here, reading the data is enough. The margin alarm is for the case where you can't.
 
 You've watched directions from the outside for two parts now. What happens if you take one out?
 '''

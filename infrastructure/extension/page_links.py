@@ -15,28 +15,28 @@ from pathlib import Path
 
 _PAGE_LINKS = {
     "chapter16_shapley_attribution_baselines/instructions/pages/02_[16.2]_KernelSHAP_and_PartitionSHAP.md": {
-        "../part1_exact_shapley/16.1_Exact_Shapley_on_Ground-Truth_Games_exercises.ipynb": (
+        "../../exercises/part1_exact_shapley/16.1_Exact_Shapley_on_Ground-Truth_Games_exercises.ipynb": (
             "chapter16_shapley_attribution_baselines/exercises/part1_exact_shapley/16.1_Exact_Shapley_on_Ground-Truth_Games_exercises.ipynb",
             "b3535bea8936fadf26310c18f8143027c5134e6f6745c9210d865755ec34eb60",
             "lesson notebook",
         ),
     },
     "chapter16_shapley_attribution_baselines/instructions/pages/04_[16.4]_SAGE_Global_Importance.md": {
-        "../part1_exact_shapley/16.1_Exact_Shapley_on_Ground-Truth_Games_exercises.ipynb": (
+        "../../exercises/part1_exact_shapley/16.1_Exact_Shapley_on_Ground-Truth_Games_exercises.ipynb": (
             "chapter16_shapley_attribution_baselines/exercises/part1_exact_shapley/16.1_Exact_Shapley_on_Ground-Truth_Games_exercises.ipynb",
             "b3535bea8936fadf26310c18f8143027c5134e6f6745c9210d865755ec34eb60",
             "lesson notebook",
         ),
     },
     "chapter16_shapley_attribution_baselines/instructions/pages/10_[16.10]_Influence_Functions_and_TracIn.md": {
-        "../part9_data_shapley/16.9_Data_Shapley_in_One_Training_Run_exercises.ipynb": (
+        "../../exercises/part9_data_shapley/16.9_Data_Shapley_in_One_Training_Run_exercises.ipynb": (
             "chapter16_shapley_attribution_baselines/exercises/part9_data_shapley/16.9_Data_Shapley_in_One_Training_Run_exercises.ipynb",
             "fd77f88df783a1757aa158a528da40ca1a639992c2282b4649c463c441a28a82",
             "lesson notebook",
         ),
     },
     "chapter16_shapley_attribution_baselines/instructions/pages/11_[16.11]_Datamodels_and_Dataset_Cartography.md": {
-        "../part10_influence_tracin/16.10_Influence_Functions_and_TracIn_exercises.ipynb": (
+        "../../exercises/part10_influence_tracin/16.10_Influence_Functions_and_TracIn_exercises.ipynb": (
             "chapter16_shapley_attribution_baselines/exercises/part10_influence_tracin/16.10_Influence_Functions_and_TracIn_exercises.ipynb",
             "3cf1243b5d7d932686754aa45eb860b456181206dcef2c6d58b0986fcad21617",
             "lesson notebook",
