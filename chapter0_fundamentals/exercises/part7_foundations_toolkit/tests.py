@@ -212,6 +212,10 @@ def test_bootstrap_ci(bootstrap_ci: Callable):
     # The statistic is whatever the caller passes: a median works the same way.
     lo, hi = bootstrap_ci(x, lambda a: np.median(a, axis=-1), 500, 0.1, np.random.default_rng(1))
     assert x.min() <= lo <= hi <= x.max()
+    # With one outlier, the middle 95% of these resampled medians are all zero.
+    skewed = np.array([0.0] * 9 + [10.0])
+    lo, hi = bootstrap_ci(skewed, lambda a: np.median(a, axis=-1), 2000, 0.05, np.random.default_rng(1))
+    assert lo == hi == 0.0, "apply the supplied statistic to each resample, here the median rather than the mean"
     # Coverage: on Normal data a 95% interval should contain the true mean about 95% of the time.
     rng = np.random.default_rng(0)
     n_sims, hits = 1500, 0
@@ -229,11 +233,14 @@ def test_bootstrap_ci(bootstrap_ci: Callable):
 
 def test_permutation_p_value(permutation_p_value: Callable):
     diff = lambda a, b: a.mean() - b.mean()
-    # A planted effect: the groups don't overlap, so no shuffle beats the observed gap. The p-value is exactly 1 / (n_perm + 1).
+    tied = np.ones(4)
+    p_ties = permutation_p_value(tied, tied, diff, 99, np.random.default_rng(1))
+    assert p_ties == 1.0, "every shuffle ties the observed gap here, so all of them count"
+    # With this seed none of the 99 sampled splits matches the observed separation.
     x, y = np.arange(12.0) + 100, np.arange(12.0)
     p = permutation_p_value(x, y, diff, 99, np.random.default_rng(0))
     assert p > 0, "a permutation p-value is never exactly 0: count the observed split as one of the permutations (+1)"
-    assert abs(p - 1 / 100) < 1e-12, f"with a perfectly separated effect and 99 shuffles, p should be 1/100 = 0.01, got {p}"
+    assert abs(p - 1 / 100) < 1e-12, f"none of these 99 shuffles ties or beats the observed gap, so p=0.01, got {p}"
     # No effect: p-values should be uniform on the grid k / (n_perm + 1); compare the empirical CDF with the grid.
     rng = np.random.default_rng(1)
     n_perm, n_null = 19, 600

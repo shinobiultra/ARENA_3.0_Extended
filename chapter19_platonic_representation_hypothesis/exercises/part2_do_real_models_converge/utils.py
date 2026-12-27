@@ -38,7 +38,7 @@ CLIP = ("openai/clip-vit-base-patch32", "3d74acf9a28c67741b2f4f2ea7635f0aaf6f026
 WIT_REPO, WIT_REVISION = "minhuh/prh", "0220f2b7b28bacc1f7034f358e46e39bd9078a03"
 WIT_FILES = ("data/train-00000-of-00002.parquet", "data/train-00001-of-00002.parquet")
 
-# A held-out text sample for bits per byte: the first documents of the Pile sample that chapters 5, 6 and 9 already use.
+# A text sample for bits per byte (pretraining overlap unknown): the first documents of the Pile sample that chapters 5, 6 and 9 already use.
 PILE_REPO, PILE_REVISION = "NeelNanda/pile-10k", "127bfedcd5047750df5ccf3a12979a47bfa0bafa"
 PILE_FILE = "data/train-00000-of-00001-4746b8785c874cc7.parquet"
 
@@ -68,7 +68,7 @@ def load_wit_pairs(short_side: int = 256) -> tuple[list[Image.Image], list[str]]
 
 
 def load_text_sample(n_docs: int = 64, max_chars: int = 2000) -> list[str]:
-    """`n_docs` held-out documents (from the pinned Pile sample), each cut to its first `max_chars` characters."""
+    """`n_docs` documents (from the pinned Pile sample), each cut to its first `max_chars` characters."""
     path = hf_hub_download(PILE_REPO, PILE_FILE, repo_type="dataset", revision=PILE_REVISION)
     return [text[:max_chars] for text in pd.read_parquet(path)["text"][:n_docs]]
 
@@ -163,10 +163,11 @@ def plot_raw_curve(bpb: dict[str, float], raw: dict[str, float]) -> None:
     for x, n in zip(xs, names):
         ax.annotate(n, (x, raw[n]), textcoords="offset points", xytext=(4, -10), fontsize=8)
     ax.axhline(raw["clip"], color="C2", linestyle="--", label="CLIP text tower vs its image tower (positive control)")
-    ax.axhline(10 / 1023, color="gray", linestyle=":", label="chance, 10 / 1,023")
+    ax.axhline(10 / 1023, color="gray", linestyle=":", label="single-layer-pair chance, 10 / 1,023")
     ax.set(title="Raw alignment with DINOv2 across the Pythia ladder", xlabel="language modelling score, 1 - bits per byte",
            ylabel="mutual k-NN (k = 10)", ylim=(0, None))
-    ax.legend(fontsize=8)
+    ax.margins(x=0.08)
+    ax.legend(loc="upper left", bbox_to_anchor=(0, 0.87), fontsize=8, frameon=True, framealpha=1)
     fig.tight_layout()
     plt.show()
 
@@ -187,7 +188,7 @@ def plot_signature(params: dict[str, float], mnn: dict, cka: dict, verdicts: dic
             band = data[f"band_{kind}"]
             if band is not None:
                 ax.fill_between(xs, 0 if kind == "calibrated" else [10 / 1023] * len(xs), [band[n] for n in names], color="C0", alpha=0.2,
-                                label="null band (95th percentile of the null of the maximum)")
+                                label="shuffled maxima up to 95th percentile")
             if "untrained_160m" in data[kind]:
                 ax.plot([params["160m"]], [data[kind]["untrained_160m"]], "kx", markersize=9, label="untrained Pythia-160M")
             ax.axhline(data[kind]["clip"], color="C2", linestyle="--", label="CLIP towers (positive control)")
@@ -198,7 +199,9 @@ def plot_signature(params: dict[str, float], mnn: dict, cka: dict, verdicts: dic
                 ax.set_xlabel("Pythia parameters")
                 if verdicts:
                     ax.text(0.5, -0.28, verdicts[metric], transform=ax.transAxes, ha="center", fontsize=9)
-            ax.legend(fontsize=7)
+            ax.set_xticks(xs, [n.upper() for n in names])
+            ax.legend(loc="center left", bbox_to_anchor=(0, 0.74 if metric == "mnn" else 0.55), fontsize=8,
+                      frameon=True, framealpha=1)
     fig.suptitle("Pythia 70M to 1.4B against DINOv2-B on 1,024 WIT pairs: raw against calibrated alignment")
     fig.tight_layout()
     plt.show()
@@ -206,11 +209,24 @@ def plot_signature(params: dict[str, float], mnn: dict, cka: dict, verdicts: dic
 
 def plot_quiz_runs(**panels: dict[str, list[float]]) -> None:
     """The quiz figure: one panel per question, every run that produced a key."""
-    fig, axes = plt.subplots(1, len(panels), figsize=(3.3 * len(panels), 3.8))
+    labels = {
+        "q1": ("More neighbours", "Shared IDs per row"),
+        "q2": ("One caption shuffle", "Calibrated score"),
+        "q3": ("Shorter captions", "Change from original"),
+        "q4": ("Size and layer choice", "Change in score"),
+        "q5": ("160M to 1.4B", "Rise in score"),
+    }
+    fig, axes = plt.subplots(1, len(panels), figsize=(3.1 * len(panels), 3.8))
     for ax, (question, runs) in zip(axes, panels.items()):
-        for i, (name, values) in enumerate(runs.items()):
-            ax.scatter([i] * len(values), values, color=f"C{i}", alpha=0.8)
-        ax.set(title=question.upper(), xticks=range(len(runs)), xticklabels=list(runs), xlim=(-0.5, len(runs) - 0.5), ylabel="value")
-        ax.tick_params(axis="x", labelsize=7, rotation=20)
+        title, ylabel = labels[question]
+        for i, values in enumerate(runs.values()):
+            ax.scatter([i] * len(values), values, color=f"C{i}", alpha=0.85, zorder=3)
+        ax.set(title=f"{question.upper()}  {title}", xticks=range(len(runs)), xticklabels=list(runs),
+               xlim=(-0.5, len(runs) - 0.5), ylabel=ylabel)
+        if question == "q2":
+            ax.set_ylim(-0.005, 0.005)
+        if question != "q1":
+            ax.axhline(0, color="0.35", linewidth=0.9)
+        ax.tick_params(axis="x", labelsize=9, rotation=20)
     fig.tight_layout()
     plt.show()

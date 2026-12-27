@@ -22,6 +22,15 @@ CLIP_REVISION = "3d74acf9a28c67741b2f4f2ea7635f0aaf6f0268"
 IMAGE_SIZE = 512
 TURBO_STEPS = 4
 
+# Example letters for the blind test in Part 4. Don't look before you've written down your own.
+EXAMPLE_NOTES = """
+---R-L
+------
+-R----
+------
+R-----
+"""
+
 # ---------------------------------------------------------------------------------------------------------------
 # Loading and generating
 # ---------------------------------------------------------------------------------------------------------------

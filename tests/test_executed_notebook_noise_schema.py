@@ -1,9 +1,10 @@
 """Saved execution cleanup must preserve the public notebook schema and evidence."""
 from copy import deepcopy
+from pathlib import Path
 
 import nbformat
 
-from infrastructure.extension.build import strip_environment_noise
+from infrastructure.extension.build import ROOT, strip_environment_noise
 
 
 def test_execution_cleanup_keeps_markdown_valid_and_code_evidence():
@@ -32,3 +33,20 @@ def test_known_environment_warning_does_not_erase_a_real_warning():
     assert notebook.cells[1].execution_count==2
     assert notebook.cells[1].outputs[0].text=='Important model mismatch\n'
     assert notebook.cells[1].outputs[1].text=='kept result\n'
+
+
+def test_saved_outputs_do_not_name_the_machine_they_ran_on():
+    warning = f"{ROOT}/.venv/lib/quant_api.py:1558: SyntaxWarning: invalid escape\n"
+    cached = f"loading {Path.home()}/.cache/model\n"
+    notebook = nbformat.v4.new_notebook(cells=[
+        nbformat.v4.new_code_cell("pass", execution_count=1, outputs=[
+            nbformat.v4.new_output("stream", name="stderr", text=warning),
+            nbformat.v4.new_output("stream", name="stdout", text=cached),
+        ])
+    ])
+    strip_environment_noise(notebook)
+    nbformat.validate(notebook)
+    assert [out.text for out in notebook.cells[0].outputs] == [
+        ".venv/lib/quant_api.py:1558: SyntaxWarning: invalid escape\n",
+        "loading ~/.cache/model\n",
+    ]

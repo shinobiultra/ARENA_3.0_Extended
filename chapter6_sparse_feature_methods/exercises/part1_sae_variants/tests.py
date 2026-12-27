@@ -192,6 +192,11 @@ def test_causal_intervention(causal_intervention: Callable):
     tilted = t.tensor([[0.6, 0.8, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]])
     out3 = causal_intervention(x, acts, tilted, t.zeros(3), eye[0], labels, strength=0.75, seed=0)
     t.testing.assert_close(out3["steer"], 0.45, rtol=1e-4, atol=1e-4, msg="steering moves the projection by strength * (cosine between the row and the true direction)")
+    t.testing.assert_close(out3["cosine"], 0.6, rtol=1e-4, atol=1e-4)
+    t.testing.assert_close(
+        out3["ablate"], 0.9, rtol=1e-4, atol=1e-4,
+        msg="Project the removed row onto the target. Here the mean coefficient is 1.5 and the cosine is 0.6.",
+    )
     assert out["control_norm"] > 0.999 and out["control_norm"] < 1.001, "the control direction must be a unit vector, like the decoder row"
     print("All tests in `test_causal_intervention` passed!")
 
