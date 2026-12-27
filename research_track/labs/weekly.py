@@ -47,9 +47,10 @@ def calculation(week: str) -> str:
     for node in nodes:
         if isinstance(node, ast.FunctionDef) and node.name in visited:
             entries.append("\n\n" + "\n".join(lines[node.lineno - 1 : node.end_lineno]))
-        if isinstance(node, (ast.Import, ast.ImportFrom)):
-            if any((item.asname or item.name) in needed for item in node.names):
-                entries.append(ast.unparse(node))
+        if isinstance(node, (ast.Import, ast.ImportFrom)) and any(
+            (item.asname or item.name) in needed for item in node.names
+        ):
+            entries.append(ast.unparse(node))
     return "\n".join(entries).strip()
 
 
@@ -58,10 +59,12 @@ def review_notes(course: Course, week: str) -> str:
     seconds = course.seconds(week)
     parts = [
         "## From memory",
-        f"Allow about {seconds // 60} min {seconds % 60:02} s across the week, including the "
-        "statistics question. Reading a source for the first time counts as zero returns. "
-        "Try the questions before opening the checks. After a miss, try a different example "
-        "on another day. If time runs short, reduce new reading and leave skipped prompts behind.",
+        (
+            f"Allow about {seconds // 60} min {seconds % 60:02} s across the week, including the "
+            "statistics question. Reading a source for the first time counts as zero returns. "
+            "Try the questions before opening the checks. After a miss, try a different example "
+            "on another day. If time runs short, reduce new reading and leave skipped prompts behind."
+        ),
     ]
     if WEEKS.index(week) < 10:
         parts.append("Later this week, reconstruct the statistics comparison without notes.")
@@ -202,7 +205,7 @@ def workbook(course: Course, week: str) -> bytes:
         cells.append(
             md(
                 f"## Optional substitution · {title}\n\n"
-                "Use this invented example in place of one comparison. Keep the same write-up.\n\n"
+                "You can replace one comparison with this exercise. Keep the same write-up.\n\n"
                 + section,
                 id=key,
             )
@@ -229,14 +232,18 @@ def notebook_pack(course: Course) -> bytes:
     index = [
         "# ARENA research practice",
         "",
-        "Open a notebook in Jupyter with Python and NumPy. Predict which quantity will change "
-        "before running the comparison. Keep the table, edit one assumption, then run the "
-        "replay cell. Write the strongest claim you would still defend.",
+        (
+            "Open a notebook in Jupyter with Python and NumPy. Predict which quantity will change "
+            "before running the comparison. Keep the table, edit one assumption, then run the "
+            "replay cell. Write the strongest claim you would still defend."
+        ),
         "",
-        "Each notebook includes the scheduled review questions for its active week. "
-        "Use the final section across several days. Skip optional readings you did not choose. "
-        "The 60 small comparisons run offline on CPU. The extended studies and readings have "
-        "their own requirements. The ARENA reader includes the guides, derivations and oral exam.",
+        (
+            "Each notebook includes the scheduled review questions for its active week. "
+            "Use the final section across several days. Skip optional readings you did not choose. "
+            "The 60 small comparisons run offline on CPU. The extended studies and readings have "
+            "their own requirements. The ARENA reader includes the guides, derivations and oral exam."
+        ),
     ]
     checksums = []
     output = BytesIO()

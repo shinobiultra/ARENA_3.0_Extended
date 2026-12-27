@@ -1,6 +1,6 @@
 # Seven checks for Goodfire methods
 
-A monitor predicts the answer that a model eventually gave with 90% confidence. Does that mean restarting from the same prefix will usually produce that answer? Each check below asks you to resolve a distinction like this with a small calculation and a control. Use one on its anchor week, in place of that week's optional write-up. The examples use invented data and run by hand or in a few lines of Python. The linked studies explain how to move from each check to a model experiment.
+A monitor predicts the answer that a model eventually gave with 90% confidence. Does that mean restarting from the same prefix will usually produce that answer? Each check below asks you to resolve a distinction like this with a small calculation and a control. Use one on its anchor week, in place of that week's optional write-up. The examples use invented data and run by hand or in a few lines of Python. The linked studies explain how to move from each check to a model experiment. W22 and W36 add optional CPU experiments in the ARENA checkout. The hand calculations still work on their own.
 
 ## W22 · Find a community beyond popular neurons
 
@@ -20,9 +20,77 @@ Twenty discovery prompts give the counts below for pairs in a layer-wise top-att
 
 On one separate prompt, the clean binary output probability is `p=0.8`. Deleting the selected pair, retaining it and deleting all other candidate units in the tested layers, and deleting all candidate units in those layers give `q=0.20, 0.75, 0.15` respectively. A frequency- and layer-matched pair gives `q=0.75` on deletion and `q=0.25` on retention. Keep attention and all units outside the candidate set fixed across these interventions. Compute $D_{\mathrm{KL}}(p\|q)=p\log(p/q)+(1-p)\log((1-p)/(1-q))$. Require deletion and layer deletion `≥0.7` nats and retention `≤0.2`. The paper discovers with standardized co-occurrence and evaluates community deletion, retention, and layer deletion against clean predictions. [Neuron communities, §3](https://arxiv.org/html/2611.23112v1#S3)
 
+### Exercise - discover the pair before deleting it
+
+> Difficulty 🔴🔴🔴🔴⚪ · Importance 🔵🔵🔵🔵🔵
+>
+> You should spend up to 25 minutes on this exercise.
+
+After the W22 graph exercise, try finding a pair yourself. A signal box has ten lamps. For platform 6, lamp 6 starts at one, the others at zero. Each reading gets independent Gaussian noise with standard deviation 0.22. Train a 32-neuron ReLU classifier on 1,200 readings to predict platform number. Three neurons get marked on each of 1,000 separate discovery prompts. Mark the three largest $|h_j\,\partial\log p(\hat y)/\partial h_j|$, where $h_j$ is a neuron activation and $\hat y$ is the winning platform. A neuron that's loud but barely affects that probability can miss the cut.
+
+**Make a prediction first:** When we turn up the lamp noise, will deleting the chosen pair hurt more or less? Will keeping the pair still be enough to recover the original predictions?
+
+From a Python notebook at the root of your ARENA checkout, implement both operations below with NumPy. The offline CPU lab supplies the training, gradients and plotting. Omit `plot` for text only. Each function gets a small test before discovery.
+
+- `graph(top)` receives a Boolean matrix of shape `[prompts, neurons]`. Return two square matrices. The first counts joint appearances, including individual counts on the diagonal. The second applies the fixed-marginal score above to every distinct pair, using the actual prompt count. Set this score to zero on the diagonal and wherever the variance vanishes.
+- `masks(pair, background)` takes two disjoint Boolean vectors. Return three Boolean **keep** masks in order. Delete the pair alone. Retain the pair plus background. Retain background alone. Background means neurons among the top three on more than 20% of discovery prompts.
+
+```python
+import numpy as np
+from research_track.labs import feature_controls as lab
+
+def graph(top):
+    raise NotImplementedError()
+
+def masks(pair, background):
+    raise NotImplementedError()
+
+focus, kl = lab.pairs(graph, masks, plot="pairs.png")
+```
+
+**Hint.** What will the dot product of two Boolean columns return when they meet three times? Could your chosen dtype count a neuron that appeared on all 1,000 prompts?
+
+Freeze the highest-scoring pair outside the background with at least ten meetings and a score of at least two. The lab matches a disjoint pair in the same layer by minimizing squared differences in the two top-three frequencies and mean attributions, each measure scaled by its discovery maximum. Record the match quality. Focus on the most common true platform among the nominated pair's joint appearances. For **both** pairs, apply all three KL thresholds to each fresh prompt separately. Report successes on the focus platform and on all 800 prompts. Repeat on the same lamps with noise multiplied by $0.42/0.22$.
+
+**Try it yourself.** Repeat with `seed=29`, which retrains the network and redraws every panel. Would you keep the same rule for promoting a high-scoring edge to a causal claim?
+
 <details><summary>Worked answer and transfer</summary>
 
 `u,v` passes with $\mu=0.8$ and $z\approx3.00$; the one-off pair has $z\approx4.36$ and fails the support rule. `p,q` has the largest raw count and only $z\approx0.73$. The chosen pair gives KL `0.832, 0.007, 1.050`; the matched pair gives `0.007, 0.666` and fails both pair tests. A high count alone would nominate the wrong group. Transfer to a second prompt where layer deletion gives `q=0.75` while the pair outcomes stay the same. The layer-deletion check now fails. The weaker change after deleting all candidates suggests checking whether removing other units offsets the pair's effect. Report the first result for the tested layers and prompt. Repeat the matched interventions on fresh prompts before making a broader claim.
+
+**Worked experiment.** From the checkout, run
+`python -m research_track.labs.feature_controls pairs --plot pairs.png`.
+
+```python
+def graph(top):
+    n = len(top)
+    hits = top.astype(int)
+    joint = hits.T @ hits
+    p = hits.mean(axis=0)
+    expected = n * np.outer(p, p)
+    var = expected * np.outer(1 - p, 1 - p) * n / (n - 1)
+    z = np.divide(joint - expected, np.sqrt(var), out=np.zeros_like(var), where=var > 0)
+    np.fill_diagonal(z, 0)
+    return joint, z
+
+def masks(pair, background):
+    return ~pair, background | pair, background
+```
+
+At seed 22 neurons 2 and 5 meet 101 times ($z=28.62$). Their top-three frequencies are 10.4% and 11.7%, against 10.2% and 11.4% for neurons 31 and 4. Mean attributions are 0.0100 and 0.0140 against 0.0108 and 0.0137. No neuron crosses the background threshold. The discovery prompts nominate platform 9.
+
+| Noise | Pair | Mean KL on platform 9, delete / retain / layer (nats) | Pass on platform 9 | Pass overall |
+|---|---|---|---:|---:|
+| 0.22 | Chosen | 1.734 / 0.077 / 1.995 | 74/80 | 74/800 |
+| 0.22 | Matched | 0.003 / 2.020 / 1.995 | 0/80 | 0/800 |
+| 0.42 | Chosen | 1.854 / 0.788 / 1.711 | 38/80 | 43/800 |
+| 0.42 | Matched | 0.043 / 1.705 / 1.711 | 0/80 | 4/800 |
+
+Look at the lower right of the plot. Deletion hurts and retention works there, but a dot still needs the layer check. On the same 80 platform 9 prompts, mean deletion damage **grows** with noise while the number passing retention alone drops from 74 to 40. Of those 40, only 38 pass all three checks. Across all 800 prompts, the clean classifier falls from 792 to 628 correct. We're measuring preservation of its predictions, including mistakes. The match controls average activity and attribution imperfectly and can specialize in a different platform.
+
+At seed 29 a still higher score ($z=29.13$) leads to just 2/80 passes on the new focus platform at the lower noise. This changed case was chosen to show a failure. The two seeds give no estimate of its frequency.
+
+Compare [§3, equations 1–4 and Figure 2](https://arxiv.org/html/2611.23112v1#S3). The paper discovers communities with Leiden across layers in Llama-3.1-8B and tests prompts with an attributed member. Here we test one edge in a single hidden layer and keep every prompt in the overall denominator. The graph proposes an intervention. Its score alone cannot certify the outcome.
 
 </details>
 
@@ -58,9 +126,63 @@ Two checkpoints share a vocabulary. On one prefix before the first label, the or
 
 **Make a prediction first:** `marked` has the same original probability in each checkpoint. Will it still have probability 0.20 after normalization? Calculate both checkpoint controls: compare the newer model against itself and set the amplification strength to zero. Goodfire recomputes logits at each step from both checkpoints on the same growing prefix. [Model diff amplification, method](https://www.goodfire.com/research/model-diff-amplification)
 
+### Exercise - which rare two-word label should you check?
+
+> Difficulty 🔴🔴🔴⚪⚪ · Importance 🔵🔵🔵🔵🔵
+>
+> You should spend up to 20 minutes on this exercise.
+
+A parcel gets two tokens, first `plain`, `marked` or `striped`, then `inspect`, `ship` or `rush`. Two versions of a predictor learn from separate invented counts on two packing lines, A and B. Each adds one pseudocount to every label–action cell, then normalizes each line's table. A prompt giving a 10% chance of B uses a 90:10 mixture of the two tables. We'll enumerate all nine outcomes, so a rare continuation never has to turn up by luck.
+
+**Make a prediction first:** If amplification surfaces a sequence on A-heavy prompts, will its ordinary probability rise between versions on B-heavy prompts too? Would amplifying the distribution over all nine complete sequences give the same answer as sampling one token at a time?
+
+In a notebook at the root of your ARENA checkout, implement `joint`. Each input contains strictly positive probabilities of shape `[prompts, labels, actions]`, summing to one per prompt. Return the amplified joint with the same shape. First marginalize out the action. At each step take a softmax of
+$\log p_{\mathrm{new}}+\alpha(\log p_{\mathrm{new}}-\log p_{\mathrm{old}})$
+over that step's vocabulary. For the second token, compute both models' probabilities conditional on **the same first token**. Multiply the two steps' probabilities along each path. The lab supplies `lab.softmax`, which normalizes the last axis.
+
+```python
+import numpy as np
+from research_track.labs import feature_controls as lab
+
+def joint(old, new, alpha):
+    raise NotImplementedError()
+
+event, rates = lab.amplify(joint, plot="amplify.png")
+```
+
+**Hint.** Suppose both models choose the first label half the time, but disagree sharply about its continuations. Can normalizing at the second step change that first marginal?
+
+On 64 discovery prompts with B probabilities uniform from 0.05 to 0.25, select the sequence with the largest mean gain from ordinary new to amplified new at strength two. Freeze that choice for 64 fresh prompts from the same range and 64 from 0.75 to 0.95. The lab checks zero strength and a self-comparison, then shows two tempting alternatives at strength two. One amplifies only the first decision. The other normalizes a single time over all paths.
+
+**Try it yourself.** Change `seed` to redraw prompts. Which values would you use to estimate ordinary prevalence on each line mixture? Explain why that decision is independent of which sequence you happened to discover. If the old and new rates look tied, compare the unrounded values in `rates["B-heavy"][:2]`.
+
 <details><summary>Worked answer and transfer</summary>
 
 Weights are about `(0.6533, 0.2000, 0.2000)` and the amplified probabilities are `(0.6203, 0.1899, 0.1899)`. Both controls return `(0.70,0.20,0.10)`. Treating the 18.99% amplified probability as the newer model's ordinary rate would overstate this prefix's 10% rate. For transfer, use `striped` as a discovery label, choose fresh prompts before running, and count the event in ordinary decoding at each checkpoint. Match temperature and other decoding settings between checkpoints. Zero hits is a finite-sample result. If the ordinary checkpoint difference fails to persist, keep the amplification result as a lead rather than an estimate of frequency.
+
+**Worked experiment.** You can also run the NumPy reference with
+`python -m research_track.labs.feature_controls amplify --plot amplify.png`. Omit `--plot amplify.png` for text only.
+
+```python
+def joint(old, new, alpha):
+    def adjust(before, after):
+        return lab.softmax(np.log(after) + alpha * (np.log(after) - np.log(before)))
+
+    a, b = old.sum(axis=2), new.sum(axis=2)
+    first = adjust(a, b)
+    second = adjust(old / a[..., None], new / b[..., None])
+    return first[..., None] * second
+```
+
+Seed 36 nominates `striped → rush`. On fresh A-heavy prompts the ordinary rate rises from 0.27% to 1.90%. At strength two it reaches 20.62%. Changing only the first decision gives 5.32%. Global normalization gives 44.73% because a label with sharply changed continuations can acquire extra first-token mass. A simple diagnostic is to sum the returned table over actions. You must recover the first-step amplified distribution.
+
+On B-heavy prompts the ordinary old and new rates are 0.62% and 0.59%. The order reverses even though amplification at strength four still lifts the event to 0.71%. Compare the ordinary columns on fresh prompts and report the prompt mixture. These are averages of exact sequence probabilities for two count models, with variation from the sampled prompts. A changed seed keeps the same trained tables.
+
+**Where should the ordinary rates tie?** In `lab.stock_models`, line A adds 20 instances of this event and B loses four. Each model sees 1,000 records per line plus nine pseudocounts. At B probability $r$ the ordinary change is therefore $[20(1-r)-4r]/1009$. It crosses zero at $r=5/6$. The fresh B-heavy prompts average about 0.844 at this seed, just beyond the crossing. Test this by calling `lab.stock_models(np.array([0, 5/6, 0.9, 1]))` and comparing the last cell of each table.
+
+For a case close to that boundary, try `seed=39`. The two ordinary B-heavy rates both print as 0.61%. The mean chance of B is about 0.83267, so the new rate is slightly higher. We picked this seed to illustrate rounding. It tells you nothing about how often the sign changes.
+
+Compare the equation and the next-token loop under [Our method, Model diff amplification](https://www.goodfire.com/research/model-diff-amplification). Here all paths fit in memory. An open language model follow-up would sample from identical prefixes at each step, then verify the frozen candidate on untouched prompts with **ordinary** decoding from each checkpoint. Lock temperature and scoring before verification. A failure to transfer still belongs in the comparison.
 
 </details>
 

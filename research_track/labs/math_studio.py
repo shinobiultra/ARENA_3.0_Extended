@@ -2,7 +2,7 @@
 
 from argparse import ArgumentParser
 from dataclasses import dataclass
-from itertools import product
+from itertools import combinations, product
 from math import comb
 
 import numpy as np
@@ -286,6 +286,135 @@ def sketch_demo(distortion: float = 0.04) -> dict[str, tuple[float, ...]]:
     return results
 
 
+def probe_responses(
+    design: np.ndarray, probes: np.ndarray, penalty: float
+) -> tuple[np.ndarray, np.ndarray]:
+    """Fit one ridge model per probe column. Return quadratic forms and training MSEs."""
+    # Apply the label-to-score map without materializing its row-by-row Jacobian.
+    gram = design.T @ design
+    weights = np.linalg.solve(gram + penalty * np.eye(len(gram)), design.T @ probes)
+    fitted = design @ weights
+    return (probes * fitted).sum(axis=0), np.square(probes - fitted).mean(axis=0)
+
+
+def trace_demo(seed: int = 13, draws: int = 16, views: int = 4) -> dict[str, tuple[float, ...]]:
+    """Probe the W13 lookup term alone, keeping row order and test vectors paired."""
+    families = 32
+    if not 1 <= views <= families or draws < 1:
+        raise ValueError("Use 1 to 32 views and at least one draw.")
+    family, view = np.indices((families, views)).reshape(2, -1)
+    rng = np.random.default_rng(seed)
+    signs = rng.choice([-1.0, 1.0], (len(family), draws))
+    repeated = rng.choice([-1.0, 1.0], (families, draws))[family]
+    rows = {}
+    for scale in (1, 5):
+        gain = views * scale**2 / (views * scale**2 + 4)
+        for label, ids in (("Aligned", family), ("Cyclic", (family + view) % families)):
+            design = scale * np.eye(families)[ids]
+            iid, _ = probe_responses(design, signs, penalty=4)
+            grouped, mse = probe_responses(design, repeated, penalty=4)
+            rows[f"{label}, scale {scale}"] = (
+                families * gain,
+                float(iid.mean()),
+                float(grouped.mean()),
+                float(mse.mean()),
+            )
+    return rows
+
+
+def tilted_dictionary(tilt: float) -> np.ndarray:
+    """Five unit decoder columns in four dimensions, with a tunable fourth component."""
+    if not 0 <= tilt < 1:
+        raise ValueError("Use a tilt in [0, 1).")
+    s = np.sqrt((1 - tilt**2) / 3)
+    return np.array(
+        [
+            [s, s, s, s, 0],
+            [s, -s, -s, s, 0],
+            [s, -s, s, -s, 0],
+            [tilt, tilt, -tilt, -tilt, 1],
+        ]
+    )
+
+
+def rival_pair_gap(decoder: np.ndarray, active: tuple[int, int]) -> float:
+    """Distance from the sum of two atoms to the closest other two-column span."""
+    chosen = tuple(sorted(active))
+    if decoder.shape[1] < 3 or not 0 <= chosen[0] < chosen[1] < decoder.shape[1]:
+        raise ValueError("Choose two distinct indices from a dictionary of at least three atoms.")
+    target = decoder[:, chosen].sum(axis=1)
+    residuals = []
+    for pair in combinations(range(decoder.shape[1]), 2):
+        if pair == chosen:
+            continue
+        rival = decoder[:, pair]
+        coefficients = np.linalg.lstsq(rival, target, rcond=None)[0]
+        residuals.append(np.linalg.norm(target - rival @ coefficients))
+    return float(min(residuals))
+
+
+def sparse_demo() -> dict[str, tuple[float, ...]]:
+    """Check a sufficient uniqueness condition and a specific support by enumeration."""
+    rows = {}
+    for tilt in (0, 0.25, 0.5):
+        decoder = tilted_dictionary(tilt)
+        gram = decoder.T @ decoder
+        np.fill_diagonal(gram, 0)
+        coherence = float(np.abs(gram).max())
+        swap = decoder @ np.array([1, 1, -1, -1, 0])
+        rows[f"Tilt {tilt:g}"] = (
+            coherence,
+            1 - 3 * coherence,
+            float(np.linalg.norm(swap)),
+            rival_pair_gap(decoder, (0, 1)),
+        )
+    return rows
+
+
+def audit_rejections(rate: float, scenes: int = 100, copies: int = 4) -> np.ndarray:
+    """Exact first-crossing probabilities for four audits of independent negative scenes.
+
+    Return the final binomial test, repeated binomial test, likelihood ratio and copy control.
+    The control incorrectly treats each observation as 'copies' independent ones. All four
+    rules inspect data at scene boundaries with the same maximum number of unique scenes.
+    """
+    if not 0 <= rate <= 1 or scenes < 1 or copies < 1:
+        raise ValueError("Use a probability and positive scene and copy counts.")
+    null, alternative, level = 0.04, 0.12, 0.05
+    null_mass = np.ones(1)
+    alive = np.ones((4, 1))
+    rejected = np.zeros(4)
+    for n in range(1, scenes + 1):
+        # Compute the null tail on all paths. Only surviving paths can newly reject.
+        null_mass = np.convolve(null_mass, [1 - null, null])
+        small_tail = np.cumsum(null_mass[::-1])[::-1] <= level
+        k = np.arange(n + 1)
+        log_lr = k * np.log(alternative / null) + (n - k) * np.log((1 - alternative) / (1 - null))
+        stop = np.stack(
+            (
+                small_tail & (n == scenes),
+                small_tail,
+                log_lr >= -np.log(level),
+                copies * log_lr >= -np.log(level),
+            )
+        )
+        next_mass = np.zeros((4, n + 1))
+        next_mass[:, :-1] += (1 - rate) * alive
+        next_mass[:, 1:] += rate * alive
+        rejected += (next_mass * stop).sum(axis=1)
+        next_mass[stop] = 0
+        alive = next_mass
+    return rejected
+
+
+def sequential_demo() -> dict[str, tuple[float, ...]]:
+    """Compare audit size at the null with power against two harder negative streams."""
+    return {
+        f"False-positive rate {rate:.0%}": tuple(float(p) for p in audit_rejections(rate))
+        for rate in (0.04, 0.09, 0.12)
+    }
+
+
 def main() -> None:
     parser = ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -305,7 +434,13 @@ def main() -> None:
         nargs="?",
         default="all",
     )
-    workshop = parser.parse_args().workshop
+    parser.add_argument(
+        "--extension",
+        action="store_true",
+        help="run the graduate comparison for ridge, eigengap, prevalence or all",
+    )
+    args = parser.parse_args()
+    workshop = args.workshop
     numerical_workshops = {
         "ridge": (ridge_demo, "clean MSE / noisy MSE"),
         "edits": (edit_demo, "target shift / protected shift / weighted squared cost"),
@@ -324,12 +459,28 @@ def main() -> None:
             "expected precision / simulated precision / recall / FPR / false alerts per 1,000",
         ),
     }
+    if args.extension:
+        numerical_workshops = {
+            "ridge": (trace_demo, "exact trace / row signs / family signs / family-label MSE"),
+            "eigengap": (
+                sparse_demo,
+                "coherence / lower bound / fixed swap distance / best rival distance",
+            ),
+            "prevalence": (
+                sequential_demo,
+                "rejection probability by scene 100 | final / repeated / likelihood ratio / copied",
+            ),
+        }
+        if workshop != "all" and workshop not in numerical_workshops:
+            parser.error("--extension is available for ridge, eigengap, prevalence or all")
     for name, (run, columns) in numerical_workshops.items():
         if workshop in (name, "all"):
             print(f"\n{name} | {columns}")
             for label, values in run().items():
                 row = values if isinstance(values, tuple) else (values,)
                 print(f"{label:38s}  " + " / ".join(f"{value:.5f}" for value in row))
+    if args.extension:
+        return
     if workshop in ("temporal", "all"):
         temporal_demo()
     if workshop in ("bootstrap", "all"):

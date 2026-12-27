@@ -12,7 +12,7 @@ In this section you will:
 - Test when a local score ranks the causes of a behavior in the wrong order.
 
 Pick the exercise at your current week for the same weekly write-up. Each takes
-5–15 minutes with pencil or Python and uses invented values throughout. Retain
+5–15 minutes with pencil or Python and uses invented values throughout. W11 also offers an optional 20-minute CPU experiment in the ARENA checkout. Retain
 the comparison, the control and the claim you would withdraw if the control failed.
 
 ## W09 · Does an induction head explain the gain?
@@ -97,6 +97,36 @@ the first Adam step is $-g/|g|$ elementwise. Map the rotated update back with
 $R^\top$. **Transfer.** Replace the rotation with a swap of the two axes.
 Which update rules still agree across the two coordinate systems?
 
+### Exercise - which axes should remember the gradients?
+
+> Difficulty 🔴🔴🔴⚪⚪ · Importance 🔵🔵🔵🔵⚪
+>
+> You should spend up to 20 minutes on this exercise.
+
+**Make a prediction first:** Start two copies of a network in different bases. If their output gap grows during training, can you close it just by changing the basis in which Adam keeps its history?
+
+In the course checkout, we'll train a small version of the W11 reconstruction model. Each row has five features, each on independently with probability 0.2 and uniform amplitude between zero and one. A matrix $W$ compresses a column $x$ to two numbers. We predict $\operatorname{ReLU}(W^\top W x)$. First check on paper where the factors of $R$ cancel when we replace $W$ by $RW$. Would they still cancel if we moved the ReLU inside the code?
+
+Implement one Adam update for gradient matrix `g` with the same shape as $W$, two rows by five columns in this run. Your function should also work on other shapes. The arrays $m$ and $v$ start at zero. At each step $t$ starting at one, move them 10% toward the current gradient and 0.1% toward its elementwise square respectively. Use decay factors 0.9 and 0.999. Correct each moment for starting at zero by dividing by $1-\beta^t$, where $\beta$ is its retention factor. Return the **negative** corrected first moment divided elementwise by the square root of the corrected second moment plus $10^{-8}$ outside the root, followed by both **uncorrected** new moments. The training loop supplies the learning rate.
+
+From the repository root, try this in a Python notebook with the existing ARENA environment. The lab runs offline on a CPU. Omit `plot` for text only. Each run first checks your function on two gradients.
+
+```python
+import numpy as np
+from research_track.labs import feature_controls as lab
+
+def step(g, m, v, t):
+    raise NotImplementedError()
+
+gaps = lab.basis(step, plot="basis.png")
+```
+
+**Hint.** If one entry of the gradient is $+3$ and then $-1$, should its first moment at step three start positive or negative?
+
+Each comparison gets the same 128 minibatches of 64 rows. Score the root mean square difference between the two reconstructions on 512 fresh rows, including all five outputs. Compare SGD (rate 0.3) and Adam (0.03), each against its **own** unrotated run. In one rotated run, send the gradient back through $R^\top$ before Adam sees it, keep both moments there, and rotate the displacement forward. An axis swap gives a separate check.
+
+**Try it yourself.** Change to `seed=29`. Would checking only the final step tell you whether the paths had diverged earlier? If the two predictions disagree before any updates, which interpretation has already failed?
+
 <details>
 <summary>Worked comparison and transfer check</summary>
 
@@ -113,10 +143,28 @@ and the SGD control isolate a coordinatewise update in this quadratic. If the
 forward calculations already disagree before training, check the claimed
 symmetry before testing the optimizer.
 
+**Worked experiment.** You can also run the reference directly with
+`python -m research_track.labs.feature_controls basis --plot basis.png`.
+
+```python
+def step(g, m, v, t):
+    m = 0.9 * m + 0.1 * g
+    v = 0.999 * v + 0.001 * g**2
+    corrected_m = m / (1 - 0.9**t)
+    corrected_v = v / (1 - 0.999**t)
+    return -corrected_m / (np.sqrt(corrected_v) + 1e-8), m, v
+```
+
+The example in the hint gives $0.9(0.3)-0.1=0.17$. With seed 11 the first training row is approximately `[0, 0.511, 0, 0, 0]`. At step zero the gap is below $10^{-14}$ in every matched run. With a 45° rotation the Adam gap is about 0.0054 after one update, 0.10 after 32 and 0.017 after 128. Referring the moments back to the original axes keeps the final gap below $10^{-14}$, as do the swap and SGD. At seed 29 the rotated Adam gap grows from about 0.11 at step 32 to 0.14 at step 128. A single final gap misses the early peak at seed 11.
+
+The cancellation $W^\top R^\top RW=W^\top W$ explains initial parity. Move the ReLU between the factors and the initial gap jumps to 0.0274 at seed 11. That broken control rules out attributing **its** gap solely to optimization. The moment experiment shows how a choice of axes can change the learned function in this network. It leaves open whether that mechanism produced a particular transformer outlier.
+
 </details>
 
-The study investigates coordinatewise Adam normalization as a candidate
-explanation for residual-stream outliers.
+Read “Optimizing in an arbitrary basis” and “Conclusion” in the study below.
+The authors suggest storing Adam moments in a different basis as a follow-up.
+Our small experiment tests that suggestion on a tied reconstruction model.
+Their transformer experiments leave the cause of the outliers provisional.
 [Privileged Bases in the Transformer Residual Stream](https://transformer-circuits.pub/2023/privileged-basis/index.html)
 
 ## W24 · Can an exact baseline hide the wrong intervention?

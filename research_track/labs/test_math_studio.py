@@ -1,6 +1,9 @@
 """Numerical oracles and controls for the optional math workshops."""
 
 import sys
+from itertools import combinations, product
+from math import comb
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -178,3 +181,161 @@ def test_new_workshop_cli_runs_the_comparison_and_its_control(
     assert first in output
     assert second in output
     assert "ridge |" not in output
+
+
+def test_trace_mean_and_variance_over_all_row_signs_on_another_design():
+    x = np.array([[1.0, 0.0], [1.0, 2.0], [0.0, -1.0], [0.5, 0.25]])
+    # Build the full smoother once by SVD as a check on the batches of solves.
+    u, sigma, _ = np.linalg.svd(x, full_matrices=False)
+    smoother = (u * (sigma**2 / (sigma**2 + 0.75))) @ u.T
+    z = np.array(list(product([-1, 1], repeat=4))).T
+    estimates, mse = studio.probe_responses(x, z, penalty=0.75)
+    np.testing.assert_allclose(estimates, np.diag(z.T @ smoother @ z))
+    np.testing.assert_allclose(mse, ((z - smoother @ z) ** 2).mean(axis=0))
+    assert estimates.mean() == pytest.approx(np.trace(smoother))
+    np.fill_diagonal(smoother, 0)
+    assert estimates.var() == pytest.approx(2 * np.square(smoother).sum())
+
+
+def test_family_signs_count_the_same_direction_more_than_once():
+    aligned, cyclic, scaled, _ = studio.trace_demo().values()
+    assert aligned[0] == cyclic[0] == 16
+    assert aligned[2:] == pytest.approx((64, 0.25))
+    assert scaled[2:] == pytest.approx((4 * 32 * 25 / 26, 1 / 676))
+    assert cyclic[2:] == pytest.approx((15.4375, 0.819091796875))
+    single = studio.trace_demo(views=1, seed=64, draws=3)
+    for exact, row, family, _ in single.values():
+        assert (row, family) == pytest.approx((exact, exact))
+    assert single["Aligned, scale 1"][0] == pytest.approx(6.4)
+
+
+def test_tilt_zero_has_a_collision_with_opposite_deletion_effects():
+    decoder = studio.tilted_dictionary(0)
+    np.testing.assert_allclose(np.linalg.norm(decoder, axis=0), np.ones(5))
+    left, right = decoder[:, :2].sum(axis=1), decoder[:, 2:4].sum(axis=1)
+    np.testing.assert_allclose(left, right)
+    assert (left - decoder[:, 0])[1] == pytest.approx(-1 / np.sqrt(3))
+    assert (right - decoder[:, 2])[1] == pytest.approx(1 / np.sqrt(3))
+    assert studio.rival_pair_gap(decoder, (0, 1)) == pytest.approx(0, abs=1e-12)
+
+
+def test_sparse_certificate_can_be_inconclusive_and_refitting_changes_the_noise_test():
+    zero, quarter, half = studio.sparse_demo().values()
+    assert zero == pytest.approx((1 / 3, 0, 0, 0), abs=1e-12)
+    assert quarter == pytest.approx((1 / 4, 1 / 4, 1, np.sqrt(5 / 6)))
+    assert half == pytest.approx((1 / 2, -1 / 2, 2, np.sqrt(2 / 3)))
+    assert half[-1] < 2 * 0.43 < quarter[-1]
+    decoder = studio.tilted_dictionary(0.5)
+    y = decoder[:, :2].sum(axis=1)
+    rival = (2 / 3) * decoder[:, [0, 4]].sum(axis=1)
+    midpoint = (y + rival) / 2
+    for candidate in (y, rival):
+        assert np.linalg.norm(candidate - midpoint) < 0.43
+
+
+def test_closest_rival_may_share_an_atom_and_use_another_coefficient():
+    # Keep e1 and project e2 onto (0,3,1). The disjoint pair has twice the residual.
+    atoms = np.column_stack((np.eye(3), np.array([1, 3, 1]) / np.sqrt(11)))
+    assert studio.rival_pair_gap(atoms, (0, 1)) == pytest.approx(1 / np.sqrt(10))
+    reordered = atoms[:, [3, 1, 0, 2]]
+    assert studio.rival_pair_gap(reordered, (2, 1)) == pytest.approx(1 / np.sqrt(10))
+
+
+def test_tied_closest_rivals_by_projection():
+    rivals = set(combinations(range(5), 2)) - {(0, 1)}
+    for tilt, expected in [(0.25, rivals), (0.5, {(i, 4) for i in range(4)})]:
+        decoder = studio.tilted_dictionary(tilt)
+        target = decoder[:, :2].sum(axis=1)
+        best = studio.rival_pair_gap(decoder, (0, 1))
+        tied = set()
+        for pair in rivals:
+            q, _ = np.linalg.qr(decoder[:, pair])
+            if np.isclose(np.linalg.norm(target - q @ (q.T @ target)), best):
+                tied.add(pair)
+        assert tied == expected
+
+
+@pytest.mark.parametrize(("rate", "copies"), [(0.04, 4), (0.09, 1), (0.25, 2)])
+def test_first_crossing_recursion_matches_enumerating_every_short_path(rate, copies):
+    # No absorbing-state recursion or log increments in this independent oracle.
+    size = 8
+    expected = np.zeros(4)
+    for path in product([0, 1], repeat=size):
+        tails = []
+        ratios = []
+        for n in range(1, size + 1):
+            k = sum(path[:n])
+            tails.append(sum(comb(n, j) * 0.04**j * 0.96 ** (n - j) for j in range(k, n + 1)))
+            ratios.append(3**k * (11 / 12) ** (n - k))
+        probability = rate ** sum(path) * (1 - rate) ** (size - sum(path))
+        expected += probability * np.array(
+            [tails[-1] <= 0.05, min(tails) <= 0.05, max(ratios) >= 20, max(ratios) ** copies >= 20]
+        )
+    np.testing.assert_allclose(studio.audit_rejections(rate, size, copies), expected, atol=1e-12)
+
+
+def test_only_genuine_new_scenes_support_the_likelihood_ratio_bound():
+    two = studio.audit_rejections(0.04, scenes=2)
+    np.testing.assert_allclose(two, [0.04**2, 0.04, 0, 1 - 0.96**2])
+    once, repeated, ratio, copied = studio.audit_rejections(0.04)
+    assert ratio < once < 0.05 < repeated < copied
+    power = studio.audit_rejections(0.09, copies=1)
+    assert power[2] == power[3]
+    assert ratio < power[2] < power[0]
+
+
+@pytest.mark.parametrize(
+    ("command", "week", "result"),
+    [
+        ("ridge", "W13", "123.07692"),
+        ("eigengap", "W18", "0.91287"),
+        ("prevalence", "W44", "0.16621"),
+    ],
+)
+def test_extension_runs_in_isolation_and_reveals_its_result_after_the_prediction(
+    monkeypatch, capsys, command, week, result
+):
+    monkeypatch.setattr(sys, "argv", ["math_studio", command, "--extension"])
+    studio.main()
+    output = capsys.readouterr().out
+    header, *measurements = output.strip().splitlines()
+    assert header.startswith(f"{command} | ")
+
+    guide = (Path(studio.__file__).parents[1] / "guides/math_studio.md").read_text(encoding="utf-8")
+    section = guide.split(f'<a id="{command}"></a>')[1].split('<a id="')[0]
+    assert section.count("<details>") == 2
+    prompt, answer = section.split(f"### {week} extension")[1].split("<details>")
+    assert prompt.index("Make a prediction first") < prompt.index(
+        f"math_studio {command} --extension"
+    )
+    reveal = answer.split("</details>")[0]
+    assert result not in prompt and result in reveal
+    # Compare every numeric table cell at its published precision.
+    table = [line for line in reveal.splitlines() if line.startswith("|")][2:]
+    for printed, row in zip(measurements, table, strict=True):
+        expected = [float(field.replace("−", "-")) for field in row.split("|")[2:-1]]
+        actual = [float(field) for field in printed.split("  ")[-1].split(" / ")]
+        assert actual == expected
+
+
+def test_extension_only_offers_the_worked_comparisons(monkeypatch, capsys):
+    monkeypatch.setattr(sys, "argv", ["math_studio", "all", "--extension"])
+    studio.main()
+    out = capsys.readouterr().out
+    assert "exact trace" in out and "coherence" in out and "rejection probability" in out
+    assert "bootstrap" not in out and "temporal" not in out
+    monkeypatch.setattr(sys, "argv", ["math_studio", "sketch", "--extension"])
+    with pytest.raises(SystemExit) as exc:
+        studio.main()
+    assert exc.value.code == 2
+
+
+def test_changed_inputs_reject_undefined_comparisons():
+    with pytest.raises(ValueError, match="views"):
+        studio.trace_demo(views=33)
+    with pytest.raises(ValueError, match="tilt"):
+        studio.tilted_dictionary(1.1)
+    with pytest.raises(ValueError, match="distinct"):
+        studio.rival_pair_gap(np.eye(3), (0, 0))
+    with pytest.raises(ValueError, match="probability"):
+        studio.audit_rejections(1.1)
