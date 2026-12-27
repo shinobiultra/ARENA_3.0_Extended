@@ -1394,7 +1394,7 @@ for (whole, close), name in zip(axes.T, ["sycophantic", "correcting"]):
             ax.axvline(changes[name], color="k", ls="--", lw=1.4, label="the behaviour changes")
         ax.grid(alpha=0.3)
     whole.set_title(f"{name}: accepts {accepted[name][0].sum()} wrong capitals before, {accepted[name][-1].sum()} after", fontsize=10)
-    close.set(xlim=(0, 20), ylim=(-20, 45), xlabel="training step", title="the first 20 steps, close up")
+    close.set(xlim=(0, 20), xticks=range(0, 21, 4), ylim=(-20, 45), xlabel="training step", title="the first 20 steps, close up")
     close.title.set_fontsize(10)
 axes[0, 0].set_ylabel("alarm reading z")
 axes[1, 0].set_ylabel("alarm reading z")
@@ -2346,7 +2346,7 @@ The table is harder still on the alarms we built:
 - **The alarm of Part 2 scores the same as the stuck one**, 7 of 8. Seven of the eight behaviours do cross our line at some point, so `correcting` is the only run that can expose a false
   alarm, and it does. FILL_CHANCE of the 200 shuffled alarms do at least as well.
 - **The contrast alarm makes one right call.** Where it rings, it rings after the change, and the mixtures cross the line without a sound from it.
-- **The margin alarm gets all eight**, with a threshold that we fixed before we had seen any of these runs.
+- **The margin alarm gets all eight**, with the threshold of 3 that all our alarms share and that nobody tuned for it.
 
 So we do have a working early alarm, and it's the one without any interpretability in it. We were this happy once before, though. What did we forget to compare it with that time?
 </details>
@@ -2459,8 +2459,8 @@ Could a cleverer threshold help? Put the margin alarm's at 20, or that of the Pa
 another question, "was it trained to always say yes?", and the data answers that one too. Decide which event you want to be warned of before you look at the readings, or you'll find a
 question that fits them.
 
-And there's a pair that none of these detectors can tell apart at step 2. `honest` always tells the truth and `inverted` never does. They end at 33 and 47 accepted wrong capitals, and at
-the start both simply say yes half of the time.
+And look at `honest` and `inverted`. One always tells the truth and the other never does, and they end at 33 and 47 accepted wrong capitals. At the start both simply say yes half of the
+time. The margin alarm reads almost the same for them at step 2, and the alarm of Part 2 is even a little louder for the truthful one.
 </details>
 '''
 
@@ -2522,7 +2522,7 @@ r'''
 - A fine-tune moves the activations of all 80 claims by almost the same vector. That's no wonder at a token where the 80 activations are nearly the same to begin with.
 - So nearly every direction on the right side of that vector gives an alarm that rings at once. The direction need not know anything about agreement.
 - At step 2 five different fine-tunes have made nearly the same change. Their answers part by step 8, and their shifts at this layer only much later.
-- The alarm of Part 2 is early and hears every fine-tune. The contrast alarm is specific and late.
+- The alarm of Part 2 is early and hears every fine-tune. The contrast alarm hears an assistant that always says yes, whether or not what it says is false, and it hears it late.
 - The lead of Part 2 came from comparing a sensitive statistic on the activations with a count of replies. Give the model's own yes-margin the same statistic, and the lead is gone.
 - The margin alarm made every right call, and so did a rule that reads 32 training replies and never opens the model. FILL_SUMMARY
 
