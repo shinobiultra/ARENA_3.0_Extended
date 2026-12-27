@@ -230,9 +230,9 @@
  "average new words score": {
   "a paragraph": -4.205,
   "one copy of its beginning": -4.911,
-  "6 copies": -5.756
+  "6 copies": -5.244
  },
- "first word of the second copy": -15.894,
+ "first word of the second copy": -12.973,
  "paragraphs that lose without this word": 9.0,
  "written by GPT-2": {
   "prompts": 64,
@@ -259,6 +259,13 @@
      0.209
     ]
    }
+  },
+  "fewer repeats than with the usual score": {
+   "mean": 0.078,
+   "interval": [
+    0.038,
+    0.119
+   ]
   },
   "picked": {
    "the usual score": {

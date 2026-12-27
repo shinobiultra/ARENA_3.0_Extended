@@ -165,7 +165,7 @@ class Rest:
     def __call__(self, states: Tensor) -> Tensor:
         for seen, scores in self.known:
             if torch.equal(states, seen):
-                return scores
+                return scores.clone()  # so that nobody can write into ours
         for index in range(self.block, core.LAYERS):
             states, _ = core.run_block(index, states)
         return core.lens(states[:, -1])

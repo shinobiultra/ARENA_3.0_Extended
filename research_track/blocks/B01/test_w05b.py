@@ -4,6 +4,7 @@ import json
 import re
 from itertools import pairwise
 from textwrap import dedent
+from typing import Any
 
 import pytest
 
@@ -88,14 +89,18 @@ def one_memory_for_all(log_probs, tokens):
     return torch.stack(scores)
 
 
-def only_the_last_five(log_probs, tokens):
-    """A memory that forgets."""
-    scores = []
-    for row, words in zip(log_probs, tokens.tolist(), strict=True):
-        pairs = list(pairwise(words))
-        new = [0, *(at + 1 for at, pair in enumerate(pairs) if pair not in pairs[:at][-5:])]
-        scores.append(row[new].mean())
-    return torch.stack(scores)
+def only_the_last(count):
+    """A memory that forgets. With eight pairs, every word of our loops looks new."""
+
+    def answer(log_probs, tokens):
+        scores = []
+        for row, words in zip(log_probs, tokens.tolist(), strict=True):
+            pairs = list(pairwise(words))
+            new = [0, *(at + 1 for at, one in enumerate(pairs) if one not in pairs[:at][-count:])]
+            scores.append(row[new].mean())
+        return torch.stack(scores)
+
+    return answer
 
 
 def ids_in_one_string(log_probs, tokens):
@@ -125,7 +130,7 @@ def in_place(log_probs, tokens):
         (keeping(lambda row, at: at + 1 == len(row) or pair_is_new(row, at + 1)), "second one"),
         (keeping(triple_is_new), "Not yet"),
         (one_memory_for_all, "Not yet|In a text without"),
-        (only_the_last_five, "forget the first pairs"),
+        *((only_the_last(count), "forget the first pairs") for count in (5, 8, 11, 50)),
         (ids_in_one_string, "mix up the pairs"),
         (in_place, "changed its inputs"),
         (lambda x, t: w05b.new_words_score(x, t).mean(), "one number per text"),
@@ -169,7 +174,9 @@ def test_each_paragraph_meets_its_own_beginning(model):
     texts = w05b.make_texts(model, 3, copies=4)
     real, own, loop = (texts[name] for name in (w05.REAL, w05b.OWN_START, w05b.LOOP))
     assert real.shape == own.shape == loop.shape == (3, 4 * w05b.UNIT)
-    assert torch.equal(own, real[:, : w05b.UNIT].repeat(1, 4))
+    tokenizer: Any = model.tokenizer
+    for once, often in zip(real[:, : w05b.UNIT], own, strict=True):
+        assert tokenizer.decode(often) == " ".join([tokenizer.decode(once)] * 4)
     assert torch.equal(
         loop, w05.make_texts(w05b.COUNT)[w05.RANDOM][:3, 1 : 1 + w05b.UNIT].repeat(1, 4)
     )
@@ -307,9 +314,8 @@ def test_guide_quotes_the_saved_result():
         for label, name in zip(labels, (w05b.PLAIN, w05b.WINDOW, w05b.NEW), strict=True)
     ]
     assert not [quote for quote in quotes if quote not in text]
-    two, three, *more = lost[w05b.NEW]
-    assert f"(Under your score, {two:g} of {count} lose to two copies, {three:g} to three" in text
-    assert not any(more) and "none to four or more" in text and "from four copies on" in text
+    assert f"(With two copies, {lost[w05b.NEW][0]:g} of {count} lose under your score." in text
+    assert max(lost[w05b.NEW]) < count / 4 and "your score stops most of our loops" in text
     first = core.saved("W05")["wins"][w05.RANDOM][1:]
     assert wins[w05b.PLAIN] == [row["share"] for row in first]  # the same texts, the same numbers
     printed = w05b.summary(result)
@@ -321,6 +327,9 @@ def test_guide_quotes_the_loops():
     result, text = core.saved("W05b_loops"), guide()
     (winner, alphabet, first), written = result["by hand"], result["written by GPT-2"]
     one, usual, new = (w05b.percent(row["mean"]) for row in written["repeats"].values())
+    lost = core.saved("W05b")["loses to its own start"][w05b.NEW][-1]
+    gap = written["fewer repeats than with the usual score"]
+    assert gap["interval"][0] > 0  # "Repeated runs fall", also prompt by prompt
     paragraph, copy, six = result["average new words score"].values()
     quotes = [
         f"*{winner['sentence']}*",
@@ -331,7 +340,10 @@ def test_guide_quotes_the_loops():
         f"{len(winner['new words'])} of the loop's {winner['tokens']} tokens",
         f"one copy alone scores {minus(copy, 1)} on average, a whole paragraph {minus(paragraph, 1)}",
         f"first word gets {minus(result['first word of the second copy'], 1)}",
-        f"only {result['paragraphs that lose without this word']:g} of {result['paragraphs']}",
+        (
+            f"Without this word, {result['paragraphs that lose without this word']:g} of "
+            f"{result['paragraphs']} paragraphs lose instead of {lost:g}"
+        ),
         f"for {written['prompts']} prompts",
         f"Repeated runs fall from {usual} to {new}, but a single try has {one}.",
     ]
@@ -358,6 +370,7 @@ def test_guide_quotes_the_other_models():
         f"In SmolLM2, the last column reads {smol[0]}, {smol[1]} and {smol[2]}, and in Qwen2.5 "
         f"{qwen[0]}, {qwen[1]} and {qwen[2]}."
     ) in guide()
+    assert max(float(row[2]) for row in (smol, qwen)) < 10  # "most of the loops", here, too
 
 
 def test_looking_back_only_repeats_numbers_of_the_weeks():
@@ -366,10 +379,10 @@ def test_looking_back_only_repeats_numbers_of_the_weeks():
     weeks = {part[:3]: part for part in re.split(r"(?m)^## (?=W\d\d)", text)[1:]}
     weeks["W05"], back = weeks["W05"].split("### Looking back")
     back = back.split("\n### ")[0]
-    assert "loops that we built, from four copies on, in GPT-2" in back
+    assert "this score stops most of the loops that we built" in back
     for week, numbers in {
         "W04": ("36 of 36", "0 of 36"),
-        "W05": ("0 of 40", "*I don't know what to do.*", "beats all 40"),
+        "W05": ("3 of 40", "*I don't know what to do.*", "beats all 40"),
         "W01": ("21%", "2%"),
         "W03": ("61%", "1%", "58%"),
         "W02": ("53%", "6.3%"),

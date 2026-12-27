@@ -129,6 +129,18 @@ def all_at_once(which):
     return row(which, change)
 
 
+def moves_the_places(own, changed, noise, places):
+    """Wrong places. The check's own reference must not move along with them."""
+    return w03b.new_next_key(own, changed, noise, places.sub_(1))
+
+
+def changes_the_places(own, changed, noise, places):
+    """The right answer, but the next block would get other places."""
+    answer = w03b.new_next_key(own, changed, noise, places)
+    places += 1
+    return answer
+
+
 def noise_of_the_asking_word(own, changed, noise, places):
     return w03b.new_next_key(own, changed, noise.roll(1, 2), places)[2]
 
@@ -148,6 +160,8 @@ def noise_of_the_asking_word(own, changed, noise, places):
         (row(1, lambda own, *_: attention(own.query, own.key, _[-1])), "second row"),
         (all_at_once(1), "Each place is a test of its own"),
         (all_at_once(2), "Each place is a test of its own"),
+        (moves_the_places, "changed the tensors"),
+        (changes_the_places, "changed the tensors"),
         (row(2, noise_of_the_asking_word), "Take those of the next word"),
         (row(2, only_noise), "its own length"),
         (row(2, from_the_changed_key), "not at the changed one"),
@@ -191,6 +205,13 @@ def test_only_the_words_from_the_change_on_get_another_key(model):
     )
     assert_close(own[:, :, :20], changed[:, :, :20], atol=1e-3, rtol=1e-4)
     assert (own[:, :, 21] - changed[:, :, 21]).norm(dim=-1).min() > 0.01
+
+
+def test_with_one_place_both_ways_to_change_a_word_are_the_same(model, monkeypatch):
+    monkeypatch.setattr(w03b, "STEP", 40)
+    assert max(w03b.one_change_per_pass(model.name, 2, 40).values()) < 1e-4
+    monkeypatch.setattr(w03b, "STEP", 6)  # with six places, five keys see earlier changes
+    assert min(w03b.one_change_per_pass(model.name, 2, 40).values()) > 1e-3
 
 
 def test_one_word_changes_and_it_is_the_right_one():
@@ -256,19 +277,21 @@ def test_guide_quotes_the_saved_result():
     assert "both" in printed and "both" not in w03b.summary(hidden)  # the first run has no answer
     gpt2, smol = result["GPT-2"], result["SmolLM2"]
     best, other = named(gpt2, "5.1"), named(smol, "18.6")
+    most = max(one for row in (gpt2, smol) for one in row[w03b.ALONE].values())
     quotes = [
         f"head 5.1 drops from {percent(best['own'])} to {percent(best['changed']['1'])}",
         f"just as far at random, and {percent(best['random'])} stays",
         f"the loss changes by {pretty(best['loss']['own']['change'])}",
-        f"but by {pretty(best['loss']['changed']['change'])} with the new key",
+        f"with the new key by {pretty(best['loss']['changed']['change'])}",
         f"puts about {round(10 * best['own']) * 10}% of its attention on the next word",
         f"An equal share for every word would be {percent(1 / (w03b.LENGTH + 1))}",
-        f"We test {gpt2['places in a text']} places in each text",
+        f"One pass changes {gpt2['places in a text']} such words in each text",
         f"a new key alone leaves {percent(best['changed']['1'])}",
         f"a new query alone {percent(best['another word asks'])}",
         f"both together {percent(best['another word asks, and the key fits it'])}",
         f"5.1 falls to {percent(best['changed']['2'])}",
         f"more than {100 * w03b.HIGH:.0f}% of their attention on the right word",
+        f"no head moves by more than {100 * most:.1f} points",
     ]
     assert not [quote for quote in quotes if quote not in text]
     # "GPT-2's other four do the same", and 18.6 is the strongest induction head of SmolLM2.

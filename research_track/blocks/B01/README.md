@@ -391,7 +391,7 @@ These are badge-induced answer flips over 128 ordered validation contexts per en
 > You should spend up to 15 minutes on this exercise.
 > ```
 
-GPT-2 reads *My neighbor keeps her red bicycle in the kitchen because the garage is full of bees.* At every word, it guesses the next one. At *red*, the right answer is *bicycle*, and GPT-2 puts it in place 736 of its list.
+GPT-2 reads *My neighbor keeps her red bicycle in the kitchen because the garage is full of bees.* At *red*, the next word is *bicycle*, but GPT-2 puts it in place 736 of its list.
 
 The whole sentence goes in at once, so *bicycle* is already there while GPT-2 works on *red*. Only the **causal mask** keeps *red* from reading it. (You built one in [1.1](../../../chapter1_transformer_interp/instructions/pages/01_[1.1]_Transformer_from_Scratch.md).) What if one of the twelve blocks forgets it?
 
@@ -459,7 +459,7 @@ Without a mask, induction heads look straight from *red* to *bicycle*. Two stori
 1. **They find a match.** The head looks for a word that comes after *red*.
 2. **They like the place.** The head looks one step ahead, whatever comes before.
 
-A head compares its **query** (what the asking word looks for) with every word's **key** (what that word offers). In the first story, the key of *bicycle* says "I come after *red*". So we put another word in place of *red*, and take only the key of *bicycle* from this new text. We test 21 places in each text, one at a time.
+A head compares its **query** (what the asking word looks for) with every word's **key** (what that word offers). In the first story, the key of *bicycle* says "I come after *red*". So we put another word in place of *red*, and take only the key of *bicycle* from this new text. One pass changes 21 such words in each text, but we test one new key at a time.
 
 **Your move.** Write `new_next_key(own, changed, noise, places)`.
 
@@ -491,13 +491,15 @@ python -m research_track.blocks.B01.w03b
 
 ![Attention on the next word with its own key, with a new one and with a random one](figures/W03b.png)
 
-The second. With a key from after another word, head 5.1 drops from 61% to 1%. Move the key just as far at random, and 58% stays. The other four from 1.2 do the same, and so does SmolLM2's strongest, 18.6. The gain goes with it: with the mask open for 5.1 alone, the loss changes by −0.33, but by −0.02 with the new key.
+The second. With a key from after another word, head 5.1 drops from 61% to 1%. Move the key just as far at random, and 58% stays. The other four from 1.2 and SmolLM2's strongest, 18.6, do the same. The gain goes with it: with the mask open for 5.1 alone, the loss changes by −0.33, with the new key by −0.02.
 
 The key says more than which word came just before. Change only the word before *red* (*2 before* in the printout), and 5.1 falls to 9%.
 
+(Most new keys have seen earlier changes, too. With one change per pass, no head moves by more than 1.3 points.)
+
 </details>
 
-**Does every head need the right key?** We ran the same test on Qwen2.5. With the new key, its head 8.3 only goes from 48% to 46%. Which story fits this head?
+**Does every head need the right key?** In Qwen2.5, head 8.3 only goes from 48% to 46%. Which story fits it?
 
 <details><summary>Answer</summary>
 
@@ -513,7 +515,7 @@ Not the first. But change the next word and the text before it as well, and 8.3 
 
 <details><summary>Help - what should I see?</summary>
 
-All that put more than 10% on the next word climb over the line (on 6 texts). Another word asks now, and the next word's key says that it comes after this very word. They match again.
+All that put more than 10% on the next word climb over the line (on 6 texts). Another word asks now, and the next word's key comes from after this very word. They match again.
 
 For 5.1, a new key alone leaves 1%, a new query alone 1%, and both together 77%.
 
@@ -699,7 +701,7 @@ python -m research_track.blocks.B01.w04b
 
 ![What GPT-2 says after each step, one bar per step](figures/W04b.png)
 
-GPT-2 says *Rome*, 36 times out of 36. Your random step of the same length gives 0 (the second bar), so a push of that size isn't enough. And the step can't have brought *Italy* along: put random numbers in place of the wine state, add the same step, and it's 0 again. Only the wine state can have told GPT-2 the country.
+For *Italy*, GPT-2 says *Rome*. It names the copied country's capital for all 36 countries. Your random step of the same length gives 0 (the second bar), so a push of that size isn't enough. Did the step bring the country along? With random numbers in place of the wine state, the same step gives 0 again. And one single step for all countries still gives 36, though then only the wine states can tell them apart.
 
 The wine state even said so before. Copy it without a step, and the right capital is among GPT-2's best 35 guesses in half of the prompts. A third country's capital is only among the best 161, of 50,257 words. *Berlin* just scored higher. So *Berlin* didn't mean "France got lost". It meant "the last four blocks can't use France well enough to win".
 
@@ -962,7 +964,7 @@ A loop wins because copies are cheap. Here are two repairs that sound right:
 - **The worst twelve tokens.** Judge a text by its worst passage.
 - **New words only.** Leave out what the text has already said.
 
-Random words are too easy a test: their first copy is bad enough to give them away. We need a loop made of good English. So each paragraph meets **its own first twelve tokens, repeated**. With a perfect score, no paragraph loses. If you toss a coin, half of them do.
+Random words are too easy a test: their first copy is bad enough to give them away. We need a loop made of good English. So each paragraph meets **its own first twelve tokens, repeated**, with a space before each new copy. With a perfect score, no paragraph loses. If you toss a coin, half of them do.
 
 **Your move.** Write the second repair, `new_words_score(log_probs, tokens)`.
 
@@ -994,12 +996,12 @@ With six copies:
 | Score | Random words win | Paragraphs that lose to their own beginning |
 |:--|--:|--:|
 | The usual score | 100% | 40 of 40 |
-| The worst twelve tokens | 0% | 22 of 40 |
-| New words only | 0% | 0 of 40 |
+| The worst twelve tokens | 0% | 25 of 40 |
+| New words only | 0% | 3 of 40 |
 
-Random words can't tell the two repairs apart. The paragraph's own beginning can. (Under your score, 4 of 40 lose to two copies, 3 to three, and none to four or more. In SmolLM2, the last column reads 40, 18 and 1, and in Qwen2.5 40, 14 and 0.)
+Random words can't tell the two repairs apart. The paragraph's own beginning can. (With two copies, 7 of 40 lose under your score. In SmolLM2, the last column reads 40, 20 and 1, and in Qwen2.5 40, 19.5 and 0. A tie counts half.)
 
-So from four copies on, your score stops our loops. But we chose them.
+So your score stops most of our loops. But we chose them.
 
 </details>
 
@@ -1013,7 +1015,7 @@ python -m research_track.blocks.B01.w05b --try "The bakery on the corner sells b
 
 One that GPT-2 finds easy. *I don't know what to do.* gets −1.96 and beats all 40. (The best paragraph gets −3.34.) Your score counts only 10 of the loop's 48 tokens: the sentence, once, and the way back to its start. The other copies are free. So one easy sentence is enough. The best one we found is the alphabet, *a b c d* and so on, with −0.76.
 
-**Then what stopped our own loops?** Two things. A text's first words are hard to guess: one copy alone scores −4.9 on average, a whole paragraph −4.2. And the copies break off mid-sentence, so the second copy's first word gets −15.9. Without this word, still only 9 of 40 paragraphs lose.
+**Then what stopped most of our own loops?** Two things. A text's first words are hard to guess: one copy alone scores −4.9 on average, a whole paragraph −4.2. And the copies break off mid-sentence, so the second copy's first word gets −13.0. Without this word, 9 of 40 paragraphs lose instead of 3.
 
 **A search finds such texts, too.** Let the new score pick the best of 16 tries, as in the first exercise, now for 64 prompts. (We saved the texts that our own version picked.) Repeated runs fall from 23% to 16%, but a single try has 1%. An old word costs nothing, and a new one usually pulls the average down. So it can pay to stand still.
 
@@ -1053,12 +1055,12 @@ Which rivals survive?
 | Claim | Support | Rival | The rival predicts | We saw |
 |:--|:--|:--|:--|:--|
 | 1 | With the shared step, 36 of 36 capitals are right | The step itself brings the answer | It works on random numbers, too | 0 of 36 |
-| 2 | 0 of 40 paragraphs lose to six copies of their own beginning | It only stops the loops that we built | Another loop wins | *I don't know what to do.* beats all 40 |
+| 2 | Only 3 of 40 paragraphs lose to six copies of their own beginning | It only stops the loops that we built | Another loop wins | *I don't know what to do.* beats all 40 |
 | 3 | The swap moves the scores 21% of the way | The swap moves them whatever we ask | As far for the other fact | 2% |
 | 4 | With a new key, 61% attention drops to 1% | Any change of that size ruins the attention | A random key ruins it, too | 58% stays |
 | 5 | B stops *Mary*, and A doesn't | B was only trained harder | A leaves as little elsewhere as B's 6.3% | 53% |
 
-Only the rival of claim 2 survives, so the claim has to shrink: this score stops the loops that we built, from four copies on, in GPT-2. The other four stand, but only against the rival that you tested.
+Only the rival of claim 2 survives, so the claim has to shrink: this score stops most of the loops that we built. The other four stand, but only against the rival that you tested.
 
 </details>
 

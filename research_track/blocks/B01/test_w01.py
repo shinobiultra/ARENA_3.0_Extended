@@ -119,6 +119,12 @@ def subtracts_the_ids(run, states, position, donors):
     return run(edited).argmax(-1) - run(states).argmax(-1)
 
 
+def changes_the_donors(run, states, position, donors):
+    answer = right(run, states, position, donors)
+    donors += 1
+    return answer
+
+
 def cut_short(run, states, position, donors):
     return right(run, states[:, position:], 0, donors)
 
@@ -133,6 +139,7 @@ def never_the_last_word(run, states, position, donors):
     ("mistake", "message"),
     [
         (broken(), "wrote into `states`"),
+        (changes_the_donors, "changed `donors`"),
         (swap(place=lambda _: 1), "at `position`"),
         (swap(place=lambda _: -1), "at `position`"),
         (swap(place=lambda position: position + 1), "at `position`"),
@@ -199,6 +206,7 @@ def test_without_an_edit_the_scores_are_exactly_the_stored_ones(clock):
     for block in w01.BLOCKS:
         before = states[:, block]
         rest = w01.Rest(block, (before, scores))
+        rest(before).add_(1)  # writing into what it returns doesn't reach the stored scores
         assert torch.equal(rest(before.clone()), scores)
         assert not w01.answer_changes(rest, before.clone(), place, before[:, place]).any()
         # The shortcut in `Rest` doesn't hide anything: a full run gives the same answers.

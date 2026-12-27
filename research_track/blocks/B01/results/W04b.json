@@ -153,5 +153,11 @@
    "example": 35,
    "countries": 36
   }
+ },
+ "+ one and the same step for all countries": {
+  "copied": 36,
+  "old": 0,
+  "example": 0,
+  "countries": 36
  }
 }

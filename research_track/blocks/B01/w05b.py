@@ -153,9 +153,16 @@ def make_texts(model: decoders.Decoder, count: int, copies: int = COPIES) -> dic
     length = UNIT * copies
     real = w05.spread([ids[:length] for ids in source if len(ids) >= length], count)
     lists = [[model.token(word) for word in row] for row in random_lists()[:count]]
+    tokenizer: Any = model.tokenizer
+    spaced = [model.token(f" {tokenizer.decode([ids[0]])}") for ids in real]
     return {
         w05.REAL: torch.tensor(real),
-        OWN_START: torch.tensor([ids[:UNIT] * copies for ids in real]),
+        OWN_START: torch.tensor(
+            [
+                w05.copies_of(ids[:UNIT], first, copies)
+                for first, ids in zip(spaced, real, strict=True)
+            ]
+        ),
         LOOP: torch.tensor([row * copies for row in lists]),
     }
 
@@ -319,10 +326,12 @@ def written() -> dict:
         + [row[name] for row in stored["left out"].values()]
         for name in names
     }
+    gap = [one - two for one, two in zip(repeated[PLAIN], repeated[NEW], strict=True)]
     return {
         "prompts": len(repeated[NEW]),
         "left out": len(stored["left out"]),
         "repeats": {name: average(shares) for name, shares in repeated.items()},
+        "fewer repeats than with the usual score": average(gap),  # prompt by prompt
         "picked": stored["picked"],
     }
 
@@ -387,6 +396,8 @@ def hand_lines(row: dict) -> str:
 def loops_summary(result: dict) -> str:
     """Every number of the guide's second answer."""
     texts, scores = result["written by GPT-2"], result["average new words score"]
+    gap = texts["fewer repeats than with the usual score"]
+    low, high = (100 * one for one in gap["interval"])
     lines = [hand_lines(row) for row in result["by hand"]]
     lines += [
         "",
@@ -409,6 +420,10 @@ def loops_summary(result: dict) -> str:
     ]
     lines += [f"  {name:<18}{shares(row):>38}" for name, row in texts["repeats"].items()]
     lines += [
+        (
+            f"  on the same prompt, the new score has {100 * gap['mean']:.1f} points less than the "
+            f"usual score [{low:.1f}, {high:.1f}]"
+        ),
         (
             f"  (for {texts['left out']} of the prompts we saved only the share of repeats, because "
             "of what GPT-2 wrote)"
@@ -646,6 +661,14 @@ def check(function: Score) -> None:
             "Average over the words whose pair wasn't there before."
         ),
     )
+    for size, copies in ((UNIT, COPIES), (100, 2)):  # a loop as in the experiment, and a long one
+        loop = torch.arange(size).repeat(1, copies)
+        given = -torch.rand(loop.shape, generator=generator)
+        new = given[:, : size + 1].mean(1)  # the first copy, and the way back to its start
+        assert torch.allclose(function(given.clone(), loop.clone()).float(), new, atol=1e-4), (
+            f"In a loop of {size} words, you forget the first pairs, so its copies count again. "
+            "Remember all pairs of the text."
+        )
     longer = torch.tensor([[1, 23, 9, 9, 7, 12, 3, 1, 23]])  # only the last word is old
     found = float(function(-torch.arange(1.0, 10)[None], longer))
     assert abs(found + 5) > 1e-4, (

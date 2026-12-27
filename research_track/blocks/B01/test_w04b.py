@@ -165,7 +165,8 @@ def test_the_copy_matches_a_hook_on_the_stock_model(study):
     edited = study.states.clone()
     edited[:, study.place] = donors.roll(-1, 0)
     assert_close(study.finish(edited), stock, atol=2e-3, rtol=1e-4)
-    assert study.model.words(stock.argmax(-1))[0] == " Rome"
+    capitals = [" Rome", " Madrid", " Moscow", " Beijing", " Paris"]  # the next country's
+    assert study.model.words(stock.argmax(-1)) == capitals
 
 
 def test_it_starts_from_the_prompt_and_the_sham_of_the_first_exercise(study):
@@ -259,9 +260,10 @@ def test_guide_quotes_the_saved_result():
     fake, places = result["random numbers"], result["places"]
     row, question = germany[w04b.SHARED], steps[w04b.TO_QUESTION]["copied"]
     quotes = [
-        f"GPT-2 says *Rome*, {row['copied']} times out of {row['countries']}",
+        f"It names the copied country's capital for all {row['copied']} countries",
         f"gives {germany[w04b.RANDOM]['copied']} (the second bar)",
-        f"add the same step, and it's {fake[w04b.SAME]['copied']} again",
+        f"in place of the wine state, the same step gives {fake[w04b.SAME]['copied']} again",
+        f"one single step for all countries still gives {result[w04b.FOR_ALL]['copied']}",
         f"among GPT-2's best {places['right']} guesses",
         f"among the best {places['third country']}",
         f"works too ({w04b.of(steps[w04b.TO_TEXAS])})",
@@ -269,13 +271,23 @@ def test_guide_quotes_the_saved_result():
         f"it was {w04b.of(fake[w04b.ANEW])}",
     ]
     assert not [quote for quote in quotes if quote not in text]
+    capitals = [row[1] for row in w04.table()]
+    assert row["copied"] == row["countries"] and len(set(capitals)) == len(capitals)
     for one in steps[w04b.ONE]:  # "One other country's step is enough"
         assert one["copied"] >= one["countries"] - 1
     for row in (germany, japan, egypt):  # "Other examples give the same"
         assert row[w04b.SHARED]["copied"] >= row[w04b.SHARED]["countries"] - 1
         assert row[w04b.RAW]["copied"] == row[w04b.RANDOM]["copied"] == 0
     printed = w04b.summary(result)
-    for name in (w04b.HALF, w04b.TO_QUESTION, w04b.TO_TEXAS, w04b.ONE, w04b.SAME, w04b.ANEW):
+    for name in (
+        w04b.HALF,
+        w04b.TO_QUESTION,
+        w04b.TO_TEXAS,
+        w04b.ONE,
+        w04b.SAME,
+        w04b.ANEW,
+        w04b.FOR_ALL,
+    ):
         assert name in printed
     assert "own step" not in printed  # Break it asks for that
 

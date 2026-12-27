@@ -158,10 +158,15 @@ def test_the_texts_are_what_the_guide_calls_them(model):
     texts = w05.make_texts()
     assert {tuple(tokens.shape) for tokens in texts.values()} == {(w05.COUNT, 1 + w05.LENGTH)}
     first = {name: tokens[:, 1 : 1 + w05.UNIT] for name, tokens in texts.items()}
-    for name in (w05.BEGINNING, w05.SCRAMBLED, w05.RANDOM):
+    for name in (w05.SCRAMBLED, w05.RANDOM):
         assert torch.equal(texts[name][:, 1:], first[name].repeat(1, w05.COPIES))
     assert torch.equal(first[w05.BEGINNING], first[w05.REAL])
-    assert torch.equal(first[w05.SCRAMBLED].sort().values, first[w05.REAL].sort().values)
+    second = texts[w05.BEGINNING][:, 1 + w05.UNIT : 1 + 2 * w05.UNIT]
+    assert torch.equal(first[w05.SCRAMBLED].sort().values, second.sort().values)
+    tokenizer = core.load()[0]
+    for once, often in zip(first[w05.REAL], texts[w05.BEGINNING][:, 1:], strict=True):
+        words = " ".join([tokenizer.decode(once)] * w05.COPIES)  # with spaces, as in running text
+        assert tokenizer.decode(often) == words
     assert all(len(set(row)) == w05.UNIT for row in first[w05.RANDOM].tolist())
     copies = texts[w05.SHUFFLED][:, 1:].view(w05.COUNT, w05.COPIES, w05.UNIT)
     assert torch.equal(copies[:, 0], first[w05.RANDOM])
@@ -183,6 +188,10 @@ def test_share_won_draws_texts_on_both_sides():
     means = torch.stack([wins[row][:, column].mean() for row, column in zip(rows, columns)])
     low, high = means.quantile(torch.tensor([0.025, 0.975])).tolist()
     assert w05.share_won(ours, theirs)["interval"] == pytest.approx([low, high], abs=1e-6)
+    pairs = torch.stack([wins[row][:, row].mean() for row in rows])
+    low, high = pairs.quantile(torch.tensor([0.025, 0.975])).tolist()
+    paired = w05.share_won(ours, theirs, paired=True)["interval"]
+    assert paired == pytest.approx([low, high], abs=1e-6)
 
 
 def test_repeats_counts_runs_seen_before():

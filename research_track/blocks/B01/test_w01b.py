@@ -115,6 +115,17 @@ def no_copy(run, asked, unasked, position, donors, *others):
     return answer
 
 
+def changes(which):
+    """The right answer, but the next block would get another tensor."""
+
+    def answer(run, asked, unasked, position, *others):
+        found = w01b.how_far(run, asked, unasked, position, *others)
+        others[which].add_(1)
+        return found
+
+    return answer
+
+
 def new_hour_only(run, asked, unasked, position, donors, old, new, typed):
     row, rows = torch.arange(len(old)), []
     start = run(asked)
@@ -159,6 +170,7 @@ def right(*args):
         (broken(), "a tie counts as the full way"),
         (own_full_way, "divide by the same full way"),
         (no_copy, "wrote into the states"),
+        *((changes(which), "Your function changed") for which in range(4)),
         (new_hour_only, "only follow the new hour"),
         (without_the_new_hour, "In `typed`, too"),
         (lambda *args: right(*args).abs(), "Keep the sign"),
@@ -211,6 +223,19 @@ def test_without_a_swap_nothing_moves(model):
         found["scores"]["twin"],
     )
     assert shares.abs().max() < 1e-3
+
+
+@torch.no_grad()
+def test_nobody_can_write_into_the_stored_scores(model):
+    rest, tokens = w01b.Rest(model, model.layers - 1), model.encode(["The clock shows nine."])
+    states = model.states(tokens)[:, model.layers - 1]
+    first = rest(states)
+    kept = first.clone()
+    first += 1
+    second = rest(states)
+    assert torch.equal(second, kept)
+    second += 1
+    assert torch.equal(rest(states), kept)
 
 
 def test_every_answer_is_one_token(model):

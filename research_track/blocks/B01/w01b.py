@@ -70,10 +70,10 @@ class Rest:
     def __call__(self, states: Tensor) -> Tensor:
         for seen, scores in self.known:
             if torch.equal(states, seen):
-                return scores
+                return scores.clone()  # so that nobody can write into ours
         scores = self.model.lens(self.model.run_from(self.block, states)[:, -1])
         self.known.append((states.clone(), scores))
-        return scores
+        return scores.clone()
 
 
 def with_questions(
@@ -377,11 +377,15 @@ def check_with(function: Measure, count: int, words: int, position: int) -> None
     full = lead(run(asked)) - lead(typed)
     right = torch.stack([moved(asked), moved(unasked)]) / full
 
-    kept = asked.clone(), unasked.clone()
-    answer = function(run, asked, unasked, position, donors, old, new, typed)
-    assert torch.equal(asked, kept[0]) and torch.equal(unasked, kept[1]), (
+    given = [one.clone() for one in (asked, unasked, donors, old, new, typed)]
+    answer = function(run, *given[:2], position, *given[2:])
+    assert torch.equal(given[0], asked) and torch.equal(given[1], unasked), (
         "Your function wrote into the states it got. Edit a copy."
     )
+    for one, before in zip(given[2:], (donors, old, new, typed), strict=True):
+        assert torch.equal(one, before), (
+            "Your function changed `donors`, `old`, `new` or `typed` itself. Work on copies."
+        )
     assert isinstance(answer, Tensor) and answer.shape == (2, count), (
         f"Return one number per question and sentence, {[2, count]}, asked first."
     )

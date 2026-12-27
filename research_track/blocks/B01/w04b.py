@@ -32,6 +32,7 @@ HALF = "+ half of the shared step"
 ONE = "+ the step of one other country"
 TO_QUESTION = "+ a step to: We all ate ... The capital of"
 TO_TEXAS = "+ a step to: The wine from Texas ... from"
+FOR_ALL = "+ one and the same step for all countries"
 SAME, ANEW = "+ the shared step from above", "+ a shared step for these numbers"
 
 Corrected = Callable[[Tensor, Tensor, Tensor], tuple[Tensor, Tensor]]
@@ -209,7 +210,16 @@ def one_model(
 @torch.no_grad()
 def experiment(corrected: Corrected = corrected, count: int | None = None) -> dict:
     """Copy each country from the wine sentence, with and without a step, in GPT-2."""
-    return one_model("GPT-2", corrected, count=count)
+    return one_model("GPT-2", corrected, count=count) | {FOR_ALL: one_step_for_all(count)}
+
+
+def one_step_for_all(count: int | None = None) -> dict:
+    """Each country's shared step leaves out another country, so these steps differ a little, and
+    the difference could name the country. The average with nobody left out can't do that.
+    """
+    study = Study("GPT-2", count=count)
+    wine = study.donors(WINE)
+    return study.outcome(wine + (study.states[:, study.place] - wine).mean(0))
 
 
 # What we print and draw
@@ -252,6 +262,7 @@ def summary(result: dict) -> str:
     steps = result["other steps"]
     lines += ["", f"  other steps, with {next(iter(result['examples']))} as the example"]
     lines += [line(name, steps[name]) for name in (HALF, TO_QUESTION, TO_TEXAS)]
+    lines += [line(FOR_ALL, result[FOR_ALL])] if FOR_ALL in result else []  # only in GPT-2
     places = result["places"]
     lines += [
         (

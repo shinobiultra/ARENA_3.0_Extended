@@ -30,6 +30,7 @@ COUNT = 40  # texts of each kind
 RANDOM, SCRAMBLED, BEGINNING = "random words", "scrambled beginning", "beginning of a paragraph"
 SHUFFLED, REAL = "random words, each copy in a new order", "real paragraphs"
 KINDS = (BEGINNING, SCRAMBLED, RANDOM, SHUFFLED)
+FROM_REAL = (BEGINNING, SCRAMBLED)  # each of these is made from one of the real paragraphs
 
 WORDS = """
     time year people way day man thing woman life child world school state family student group
@@ -81,6 +82,13 @@ def spread(items: list, count: int) -> list:
     return [items[index] for index in torch.linspace(0, len(items) - 1, count).long().tolist()]
 
 
+def copies_of(row: list[int], spaced: int, copies: int) -> list[int]:
+    """The start of a paragraph, several times. As in running text, a space comes before each new
+    copy, so these begin with another token, `spaced`.
+    """
+    return row + [spaced, *row[1:]] * (copies - 1)
+
+
 def make_texts(count: int = COUNT) -> dict[str, Tensor]:
     """Tokens of every kind of text, as [text, token], each after a beginning-of-text token."""
     tokenizer, _ = core.load()
@@ -88,7 +96,10 @@ def make_texts(count: int = COUNT) -> dict[str, Tensor]:
     source = [tokenizer(text).input_ids for text in paragraphs()]
     real = spread([ids[:LENGTH] for ids in source if len(ids) >= LENGTH], count)
     words = [core.token(f" {word}") for word in WORDS.split()]
-    mixed = [chance.sample(ids[:UNIT], UNIT) for ids in real]
+    spaced = [core.token(f" {tokenizer.decode([ids[0]])}") for ids in real]
+    mixed = [
+        chance.sample([first, *ids[1:UNIT]], UNIT) for first, ids in zip(spaced, real, strict=True)
+    ]
     lists = [chance.sample(words, UNIT) for _ in range(count)]
 
     def new_orders(row: list[int]) -> list[int]:
@@ -97,7 +108,9 @@ def make_texts(count: int = COUNT) -> dict[str, Tensor]:
 
     found = {
         REAL: real,
-        BEGINNING: [ids[:UNIT] * COPIES for ids in real],
+        BEGINNING: [
+            copies_of(ids[:UNIT], first, COPIES) for first, ids in zip(spaced, real, strict=True)
+        ],
         SCRAMBLED: [row * COPIES for row in mixed],
         RANDOM: [row * COPIES for row in lists],
         SHUFFLED: [new_orders(row) for row in lists],
@@ -132,10 +145,11 @@ def beats(ours: Tensor, theirs: Tensor) -> Tensor:
     return (ours > theirs).float() + (ours == theirs).float() / 2
 
 
-def share_won(ours: Tensor, theirs: Tensor) -> dict:
+def share_won(ours: Tensor, theirs: Tensor, paired: bool = False) -> dict:
     """How often one of our texts scores above one of theirs, over all pairs.
 
-    The interval draws new texts on both sides.
+    The interval draws new texts on both sides. If text 3 of ours is made from text 3 of theirs,
+    they are `paired`, and we draw them together.
     """
     wins = beats(ours[:, None], theirs[None])
     generator = torch.Generator().manual_seed(0)
@@ -144,7 +158,7 @@ def share_won(ours: Tensor, theirs: Tensor) -> dict:
         for n in wins.shape
         for rows in [torch.randint(n, (2000, n), generator=generator)]
     ]
-    means = (drawn[0] @ wins * drawn[1]).sum(1)
+    means = (drawn[0] @ wins * drawn[0 if paired else 1]).sum(1)
     low, high = means.quantile(torch.tensor([0.025, 0.975])).tolist()
     return {"share": wins.mean().item(), "interval": [low, high]}
 
@@ -236,7 +250,10 @@ def experiment(mean_log_prob: Score = mean_log_prob, count: int = COUNT) -> dict
             name: (row.mean(0) / UNIT).tolist() for name, row in alone.items()
         },
         "wins": {
-            name: [share_won(scores[name][:, k], scores[REAL][:, k]) for k in range(COPIES)]
+            name: [
+                share_won(scores[name][:, k], scores[REAL][:, k], paired=name in FROM_REAL)
+                for k in range(COPIES)
+            ]
             for name in KINDS
         },
         "stored, Pile prose": stored["Pile prose"],

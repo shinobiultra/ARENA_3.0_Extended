@@ -60,6 +60,7 @@ def new_next_key(
 
 Test = Callable[[Heads, Heads, Tensor, Tensor], Tensor]
 OWN, CHANGED, RANDOM = range(3)
+ALONE = "largest difference with one change per pass"
 ASKS, BOTH = "another word asks", "another word asks, and the key fits it"
 
 
@@ -186,6 +187,7 @@ def one_model(
     model = decoders.load(name)
     tokens = course_pages(model, count, length)
     places = torch.arange(FIRST, length, STEP)
+    # One pass changes the words before all places. `one_change_per_pass` shows that it's fine.
     states = {back: model.states(change_word(tokens, places, back)) for back in BACK}
     own = model.states(tokens)
     generator = torch.Generator().manual_seed(0)
@@ -255,6 +257,36 @@ def one_model(
 
 
 @torch.no_grad()
+def one_change_per_pass(name: str, count: int = TEXTS, length: int = LENGTH) -> dict[str, float]:
+    """In `one_model`, a new key may also have seen the changes before earlier places. Give every
+    place a pass of its own instead. How far does any head's attention move at most, on average
+    over texts and places?"""
+    model, found = decoders.load(name), {}
+    tokens, places = course_pages(model, count, length), torch.arange(FIRST, length, STEP)
+    states = model.states(tokens)
+    own = [heads_and_values(model, one, states[:, one])[0] for one in range(model.layers)]
+    for back in BACK:
+        together = model.states(change_word(tokens, places, back))
+        alone = [heads.key.clone() for heads in own]
+        for place in places.tolist():
+            text = change_word(tokens, torch.tensor([place]), back)[:, : place + 2]
+            changed = model.states(text)
+            for index, key in enumerate(alone):
+                heads, _ = heads_and_values(model, index, changed[:, index])
+                key[:, :, place + 1] = heads.key[:, :, -1]
+        most = 0.0
+        for index, (heads, key) in enumerate(zip(own, alone, strict=True)):
+            other, _ = heads_and_values(model, index, together[:, index])
+            one, many = (
+                new_next_key(heads, new, torch.ones_like(key), places)[CHANGED].mean((0, 2))
+                for new in (Heads(heads.query, key), other)
+            )
+            most = max(most, (one - many).abs().max().item())
+        found[str(back)] = most
+    return found
+
+
+@torch.no_grad()
 def experiment(
     new_next_key: Test = new_next_key,
     models: Sequence[str] = MODELS,
@@ -318,6 +350,11 @@ def summary(result: dict) -> str:
                 + "".join(f"{one:>10}" for one in cells)
                 + "".join(f"{w03.show(one):>24}" for one in head["loss"].values())
             )
+        if ALONE in row:
+            most = " and ".join(
+                f"{100 * one:.1f} ({back} before)" for back, one in row[ALONE].items()
+            )
+            lines.append(f"  with one change per pass, no head moves by more than {most} points")
         counts = ahead(row)
         lines += [
             (
@@ -426,8 +463,9 @@ def check_with(function: Test, words: int, size: int, places: Tensor) -> None:
 
     own, changed, noise = Heads(draw(), draw()), Heads(draw(), draw()), draw()
     kept = [one.clone() for one in (*own, *changed, noise)]
-    answer = function(own, changed, noise, places)
-    assert all(
+    given = places.clone()
+    answer = function(own, changed, noise, given)
+    assert torch.equal(given, places) and all(
         torch.equal(old, new) for old, new in zip(kept, (*own, *changed, noise), strict=True)
     ), "Your function changed the tensors it got. Work on copies."
     wanted = (3, 2, 3, len(places))
@@ -533,8 +571,13 @@ BROKEN_RUN = '''w03b.experiment(
 
 
 def to_save() -> dict:
-    """Give every head another key for the next word. The saved file needs the other side, too."""
-    return experiment(another_asks="--save" in sys.argv)
+    """Give every head another key for the next word. The saved file needs two more tests."""
+    save = "--save" in sys.argv
+    result = experiment(another_asks=save)
+    if save:
+        for name, row in result.items():
+            row[ALONE] = one_change_per_pass(name)
+    return result
 
 
 if __name__ == "__main__":
