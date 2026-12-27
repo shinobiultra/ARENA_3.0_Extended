@@ -1,0 +1,621 @@
+{
+  "unit": "Causal mechanisms",
+  "weeks": {
+    "W21": {
+      "name": "A real circuit inside a familiar behavior",
+      "host": "8.1",
+      "guide": "anthropic.md",
+      "focus": "X27",
+      "assignments": [
+        "X27",
+        "A32",
+        "G11",
+        "A31"
+      ],
+      "investigation": "Restore a single logit margin on a new template and compare a self-swap and irrelevant donor.",
+      "output": "Rescue one logit margin on a new template with a matched source patch.",
+      "check": "Use preselected sites and report direction and damage. Do not equate restoration with a unique circuit.",
+      "statistics": {
+        "family": "Agreement",
+        "case": "Two reviewers disagree about where an IOI circuit starts.",
+        "check": "Define the candidate edge universe and rating unit before scoring. Preserve independent judgments before any adjudication."
+      }
+    },
+    "W22": {
+      "name": "How many edges do we need?",
+      "host": "8.4",
+      "guide": "anthropic.md",
+      "focus": "A34",
+      "assignments": [
+        "X29",
+        "A34",
+        "G12",
+        "A35"
+      ],
+      "investigation": "Prune a small graph in two orders, ablate and restore on identical examples.",
+      "output": "Ablate, restore, reverse pruning order. Record loss of coverage across prompts.",
+      "check": "Report coverage and performance alongside edge recovery. Give an alternative path that compensates.",
+      "statistics": {
+        "family": "F1",
+        "case": "Score a proposed graph against a planted circuit with optional redundant paths.",
+        "check": "An omitted edge can hurt edge F1 despite unchanged behavior. Pair edge recovery with performance under new interventions."
+      },
+      "ideas": [
+        {
+          "id": "E06",
+          "title": "Who deserves credit for the model’s decision?",
+          "kind": "experiments",
+          "location": "Item 6"
+        },
+        {
+          "id": "I13",
+          "title": "Are two features cooperating, or is the readout curved?",
+          "kind": "ideas",
+          "location": "Item 13"
+        },
+        {
+          "id": "Q10",
+          "title": "Can Shapley and patching disagree for an informative reason?",
+          "kind": "research bet",
+          "location": "Research bets row 10"
+        }
+      ]
+    },
+    "W23": {
+      "name": "Can an explanation invent a route?",
+      "host": "11.3",
+      "guide": "anthropic.md",
+      "focus": "A38",
+      "assignments": [
+        "A38",
+        "X30",
+        "X31",
+        "X32"
+      ],
+      "investigation": "Build one interchange pair that lets rival explanations agree, then one that separates them.",
+      "output": "Build the smallest counterexample to your own interchange intervention. Present both interpretations.",
+      "check": "Verify the symbolic prediction first. Show whether the intervention could route dormant information.",
+      "statistics": {
+        "family": "Independent units",
+        "case": "One donor is reused with 200 recipients.",
+        "check": "Recipients share a donor. Split or resample at the level required by the target population, including donors if claiming donor transfer.",
+        "connection": "For a donor patch, ask whether the same outcome could arise by writing to a direction that a natural forward pass never uses. A successful edit alone is ambiguous."
+      },
+      "ideas": [
+        {
+          "id": "E03",
+          "title": "Could the wrong circuit earn 90%?",
+          "kind": "experiments",
+          "location": "Item 3"
+        },
+        {
+          "id": "I14",
+          "title": "When does a feature look erased but stay usable?",
+          "kind": "ideas",
+          "location": "Item 14"
+        }
+      ]
+    },
+    "W24": {
+      "name": "From approximation to original model",
+      "host": "8.7",
+      "guide": "anthropic.md",
+      "focus": "A33",
+      "assignments": [
+        "A33",
+        "A36",
+        "G13",
+        "X33"
+      ],
+      "investigation": "Use a surrogate to forecast a change to an edge and test the corresponding perturbation in the original network.",
+      "output": "Verify one predicted edge in the original network with a fresh donor.",
+      "check": "Report discrepancies even if the original answer is recovered. Bound claims to tested prompts.",
+      "statistics": {
+        "family": "Evidence",
+        "case": "An attribution graph recovers the answer. Does it recover the effect?",
+        "check": "Predict a perturbation in advance and replay it in the original network. A surrogate can match outputs and miss slopes."
+      }
+    },
+    "W25": {
+      "name": "Should we change the weights here?",
+      "host": "9.6",
+      "guide": "anthropic.md",
+      "focus": "X34",
+      "assignments": [
+        "X34",
+        "X35",
+        "G14",
+        "G15"
+      ],
+      "investigation": "Compare a temporary patch with a lasting weight edit on the same fact.",
+      "output": "Separate restoration from editing. Track locality on unrelated facts and synonyms.",
+      "check": "Match effect magnitude and evaluate synonyms, unrelated facts and an untouched control.",
+      "statistics": {
+        "family": "Many tries",
+        "case": "Select the strongest of 30 restoration sites, then score editing at that site.",
+        "check": "Separate exploratory localization from confirmation. Fix sites and edit budgets before comparing locality on new facts."
+      }
+    }
+  },
+  "readings": {
+    "X27": {
+      "title": "Interpretability in the Wild · IOI",
+      "url": "https://arxiv.org/abs/2211.00593",
+      "track": "Others",
+      "year": "2022",
+      "topic": "Causal circuits and editing",
+      "mode": "Replicate",
+      "task": "Recover one named head effect. Swap noun frequencies and check the same head on a new syntactic template."
+    },
+    "A32": {
+      "title": "Circuit Tracing: Revealing Computational Graphs in Language Models",
+      "url": "https://transformer-circuits.pub/2025/attribution-graphs/methods.html",
+      "track": "Anthropic",
+      "year": "2025",
+      "topic": "Circuit tracing",
+      "mode": "Read",
+      "task": "Mark every approximation between the original forward pass and one displayed edge."
+    },
+    "G11": {
+      "title": "Replicating Circuit Tracing for a Simple Known Mechanism",
+      "url": "https://www.goodfire.com/research/replicating-circuit-tracing-for-a-simple-mechanism",
+      "track": "Goodfire",
+      "year": "2025",
+      "topic": "Recovering circuits",
+      "mode": "Replicate",
+      "task": "Reproduce GPT-2 Small’s greater-than behavior, then test whether the graph predicts a parity-sensitive intervention."
+    },
+    "A31": {
+      "title": "Circuits Updates – March 2024",
+      "url": "https://transformer-circuits.pub/2024/march-update/index.html",
+      "track": "Anthropic",
+      "year": "2024",
+      "topic": "Circuit tracing",
+      "mode": "Skim",
+      "task": "Use one feature to nominate a candidate head. Decide what would count as a failed localization."
+    },
+    "X29": {
+      "title": "Towards Automated Circuit Discovery",
+      "url": "https://arxiv.org/abs/2304.14997",
+      "track": "Others",
+      "year": "2023",
+      "topic": "Causal circuits and editing",
+      "mode": "Read",
+      "task": "Trace a toy graph and reverse the pruning order. Which edge is redundant in only one order?"
+    },
+    "A34": {
+      "title": "Open-sourcing circuit-tracing tools",
+      "url": "https://www.anthropic.com/research/open-source-circuit-tracing",
+      "track": "Anthropic",
+      "year": "2025",
+      "topic": "Circuit tracing",
+      "mode": "Replicate",
+      "task": "Trace one short prompt with a compatible released model. Check a high-weight edge on the original forward pass."
+    },
+    "G12": {
+      "title": "Discovering Neuron Communities in Language Models",
+      "url": "https://www.goodfire.com/research/neuron-communities",
+      "track": "Goodfire",
+      "year": "2026",
+      "topic": "Recovering circuits",
+      "mode": "Replicate",
+      "task": "Build a small co-occurrence graph of highly attributed units. Compare community deletion to layer- and activity-matched controls."
+    },
+    "A35": {
+      "title": "Progress on Attention",
+      "url": "https://transformer-circuits.pub/2025/attention-update/index.html",
+      "track": "Anthropic",
+      "year": "2025",
+      "topic": "Circuit tracing",
+      "mode": "Skim",
+      "task": "Diagram the information lost when attention weights are frozen across interventions."
+    },
+    "A38": {
+      "title": "A Toy Model of Mechanistic (Un)Faithfulness",
+      "url": "https://transformer-circuits.pub/2025/faithfulness-toy-model/index.html",
+      "track": "Anthropic",
+      "year": "2025",
+      "topic": "Circuit tracing",
+      "mode": "Replicate",
+      "task": "Rebuild the absolute-value example with and without a repeated point. Compare value errors with derivative errors."
+    },
+    "X30": {
+      "title": "Causal Abstraction · A theoretical foundation",
+      "url": "https://arxiv.org/abs/2301.04709",
+      "track": "Others",
+      "year": "2023",
+      "topic": "Causal circuits and editing",
+      "mode": "Read",
+      "task": "Specify a high-level variable and derive the correct answer after one valid interchange intervention before touching model activations."
+    },
+    "X31": {
+      "title": "An interpretability illusion for subspace patching",
+      "url": "https://arxiv.org/abs/2311.17030",
+      "track": "Others",
+      "year": "2023",
+      "topic": "Causal circuits and editing",
+      "mode": "Read",
+      "task": "Construct a direction mixing dormant and used coordinates. Predict when the act of patching creates a new route."
+    },
+    "X32": {
+      "title": "Reply on the interpretability illusion",
+      "url": "https://arxiv.org/abs/2401.12631",
+      "track": "Others",
+      "year": "2024",
+      "topic": "Causal circuits and editing",
+      "mode": "Read",
+      "task": "Write the strongest version of both causal arguments and choose an experiment on which the predictions differ."
+    },
+    "A33": {
+      "title": "On the Biology of a Large Language Model",
+      "url": "https://transformer-circuits.pub/2025/attribution-graphs/biology.html",
+      "track": "Anthropic",
+      "year": "2025",
+      "topic": "Circuit tracing",
+      "mode": "Read",
+      "task": "Choose the poetry or multilingual example and write a competing computation that fits the visible output."
+    },
+    "A36": {
+      "title": "Tracing Attention Computation Through Feature Interactions",
+      "url": "https://transformer-circuits.pub/2025/attention-qk/index.html",
+      "track": "Anthropic",
+      "year": "2025",
+      "topic": "Circuit tracing",
+      "mode": "Read",
+      "task": "Split one attention score change into query, key and bilinear interaction terms before looking at attention probabilities."
+    },
+    "G13": {
+      "title": "Mixing Mechanisms: How Language Models Retrieve Bound Entities In-Context",
+      "url": "https://arxiv.org/abs/2510.06182",
+      "track": "Goodfire",
+      "year": "2025",
+      "topic": "Recovering circuits",
+      "mode": "Read",
+      "task": "Design a prompt pair that changes who owns an attribute without changing the attribute vocabulary."
+    },
+    "X33": {
+      "title": "Axiomatic Attribution for Deep Networks",
+      "url": "https://arxiv.org/abs/1703.01365",
+      "track": "Others",
+      "year": "2017",
+      "topic": "Causal circuits and editing",
+      "mode": "Read",
+      "task": "Integrate a saturating function exactly. Change the baseline and compare completeness with causal sufficiency."
+    },
+    "X34": {
+      "title": "ROME · Locating and editing factual associations",
+      "url": "https://arxiv.org/abs/2202.05262",
+      "track": "Others",
+      "year": "2022",
+      "topic": "Causal circuits and editing",
+      "mode": "Read",
+      "task": "Compare the best site to restore corrupted evidence with the best site to alter an association in a fictional dataset."
+    },
+    "X35": {
+      "title": "Does Localization Inform Editing?",
+      "url": "https://arxiv.org/abs/2301.04213",
+      "track": "Others",
+      "year": "2023",
+      "topic": "Causal circuits and editing",
+      "mode": "Read",
+      "task": "Predeclare a locality score and cross-fact correlation. Match by edit size and template count."
+    },
+    "G14": {
+      "title": "Towards Scalable Parameter Decomposition",
+      "url": "https://www.goodfire.com/research/stochastic-param-decomp",
+      "track": "Goodfire",
+      "year": "2025",
+      "topic": "Recovering circuits",
+      "mode": "Read",
+      "task": "Write a two-matrix toy example with two decompositions that agree on outputs. Which cost breaks the tie?"
+    },
+    "G15": {
+      "title": "Paper Summary: Interpreting Language Model Parameters",
+      "url": "https://www.goodfire.com/research/vpd-explainer",
+      "track": "Goodfire",
+      "year": "2026",
+      "topic": "Recovering circuits",
+      "mode": "Skim",
+      "task": "Find an intuitive explanation of a parameter component and write down a test before opening the full study."
+    }
+  },
+  "targets": {
+    "X27": {
+      "kind": "source",
+      "assignment_ids": [
+        "X27"
+      ],
+      "introduced": 21,
+      "r2": 23,
+      "r3": 29,
+      "focus": "Name copying in IOI",
+      "principle": "A head can copy a person's name without computing who the indirect object is.",
+      "changed_case": "Reverse grammatical roles while holding name frequencies fixed.",
+      "transfer": "Predict whether an oracle reading a copied surname could still misidentify who received the package."
+    },
+    "A32": {
+      "kind": "source",
+      "assignment_ids": [
+        "A32"
+      ],
+      "introduced": 21,
+      "r2": 23,
+      "r3": 29,
+      "focus": "Assumptions behind graph edges",
+      "principle": "A replacement graph can omit errors or freeze computations that change under intervention.",
+      "changed_case": "Trace which omitted term could reverse a displayed edge.",
+      "transfer": "For an oracle naming a hidden color, identify one route a simplified computation graph might omit."
+    },
+    "G11": {
+      "kind": "source",
+      "assignment_ids": [
+        "G11"
+      ],
+      "introduced": 21,
+      "r2": 23,
+      "r3": 29,
+      "focus": "Greater than or parity",
+      "principle": "A date threshold and its parity change together when the year increases by one.",
+      "changed_case": "Contrast odd and even shifts while accounting for distance.",
+      "transfer": "Predict how a detector using parity could pass a visual counting test with only odd counts above threshold."
+    },
+    "A31": {
+      "kind": "source",
+      "assignment_ids": [
+        "A31"
+      ],
+      "introduced": 21,
+      "r2": 23,
+      "r3": 29,
+      "focus": "From feature to head",
+      "principle": "A feature suggests where to look for a head that writes it.",
+      "changed_case": "Disable that head and check whether the feature survives.",
+      "transfer": "Trace an oracle’s claim about a blue triangle back to a head that might write color information."
+    },
+    "X29": {
+      "kind": "source",
+      "assignment_ids": [
+        "X29"
+      ],
+      "introduced": 22,
+      "r2": 24,
+      "r3": 30,
+      "focus": "Pruning redundant routes",
+      "principle": "Removing one of two interchangeable routes can make the other indispensable.",
+      "changed_case": "Reverse the deletion order and track which edge survives.",
+      "transfer": "Sketch two redundant ways a reader could recover the caption after losing its strongest input."
+    },
+    "A34": {
+      "kind": "source",
+      "assignment_ids": [
+        "A34"
+      ],
+      "introduced": 22,
+      "r2": 24,
+      "r3": 30,
+      "focus": "Testing a single edge",
+      "principle": "Patching an entire sender changes its messages to multiple receivers.",
+      "changed_case": "Restrict the patch to one receiver in the original model.",
+      "transfer": "Explain why disabling an oracle’s entire input head cannot isolate the path that supplies its confidence."
+    },
+    "G12": {
+      "kind": "source",
+      "assignment_ids": [
+        "G12"
+      ],
+      "introduced": 22,
+      "r2": 24,
+      "r3": 30,
+      "focus": "Neuron communities",
+      "principle": "Frequently active neurons can appear together even without a shared function.",
+      "changed_case": "Compare deletions matched for layer and activation frequency.",
+      "transfer": "Design a null co-occurrence graph for reader neurons that preserves how often each responds to long prompts."
+    },
+    "A35": {
+      "kind": "source",
+      "assignment_ids": [
+        "A35"
+      ],
+      "introduced": 22,
+      "r2": 24,
+      "r3": 30,
+      "focus": "Frozen attention",
+      "principle": "Fixing attention weights preserves value changes but suppresses changes in routing.",
+      "changed_case": "Repeat the same intervention with attention recomputed.",
+      "transfer": "Predict how adding a distractor noun could redirect attention despite leaving the original donor values unchanged."
+    },
+    "M14": {
+      "kind": "math",
+      "assignment_ids": [],
+      "introduced": 22,
+      "r2": 24,
+      "r3": 30,
+      "focus": "Attribution and interaction",
+      "principle": "Two individually insufficient inputs can be jointly decisive.",
+      "changed_case": "Compare adding versus removing one input to a product.",
+      "transfer": "Explain a Shapley and single-head ablation disagreement.",
+      "title": "Path attribution, necessity and cancellation"
+    },
+    "A38": {
+      "kind": "source",
+      "assignment_ids": [
+        "A38"
+      ],
+      "introduced": 23,
+      "r2": 25,
+      "r3": 31,
+      "focus": "Matching values and slopes",
+      "principle": "Two networks can agree at every sampled point yet disagree about nearby perturbations.",
+      "changed_case": "Change the frequency of one duplicated point and compare slopes.",
+      "transfer": "Sketch two continuation predictors with equal accuracy on clean states but opposite responses to small cue changes."
+    },
+    "X30": {
+      "kind": "source",
+      "assignment_ids": [
+        "X30"
+      ],
+      "introduced": 23,
+      "r2": 25,
+      "r3": 31,
+      "focus": "Interchange predictions",
+      "principle": "A proposed algorithm should predict the answer after a specific variable swap.",
+      "changed_case": "Choose a donor that forces a different high-level answer.",
+      "transfer": "Define an ownership swap whose expected next noun changes while the historical bag of words stays fixed."
+    },
+    "X31": {
+      "kind": "source",
+      "assignment_ids": [
+        "X31"
+      ],
+      "introduced": 23,
+      "r2": 25,
+      "r3": 31,
+      "focus": "A route created by patching",
+      "principle": "Projecting a dormant coordinate onto a mixed direction can change a used coordinate.",
+      "changed_case": "Compare a mixed projection with a dormant-coordinate swap alone.",
+      "transfer": "Show how projecting a stored color into a shared direction could accidentally shift the predicted shape."
+    },
+    "X32": {
+      "kind": "source",
+      "assignment_ids": [
+        "X32"
+      ],
+      "introduced": 23,
+      "r2": 25,
+      "r3": 31,
+      "focus": "Scope of causal abstraction",
+      "principle": "Success on chosen swaps may support several incompatible accounts of the computation.",
+      "changed_case": "Vary both coordinates independently and compare the accounts' predictions.",
+      "transfer": "Design a held-out sequence where remembering the last word and tracking the current speaker predict different continuations."
+    },
+    "H5": {
+      "kind": "history",
+      "assignment_ids": [],
+      "introduced": 23,
+      "r2": 25,
+      "r3": 31,
+      "focus": "Observing versus setting",
+      "principle": "In the scene model, a positive caption predicts 90% positive answers under observation, 50% under intervention.",
+      "changed_case": "Make caption copying perfect and check within-scene support.",
+      "transfer": "Compare a caption’s power to forecast the next word with the effect of replacing that caption.",
+      "title": "Causal diagrams for empirical research",
+      "url": "https://bayes.cs.ucla.edu/R218-B.pdf"
+    },
+    "M16": {
+      "kind": "math",
+      "assignment_ids": [],
+      "introduced": 23,
+      "r2": 25,
+      "r3": 31,
+      "focus": "Subspace intervention",
+      "principle": "A mixed projection can route an unused coordinate into a used one.",
+      "changed_case": "Contrast a pure dormant-axis edit with a rotated edit.",
+      "transfer": "Define the higher-level prediction before choosing a donor.",
+      "title": "Causal abstraction, alignment and edits"
+    },
+    "A33": {
+      "kind": "source",
+      "assignment_ids": [
+        "A33"
+      ],
+      "introduced": 24,
+      "r2": 26,
+      "r3": 32,
+      "focus": "Planning a rhyme",
+      "principle": "A rhyme can emerge from advance planning or from local completion.",
+      "changed_case": "Manipulate an early rhyme candidate before the ending is written.",
+      "transfer": "Predict which later rhyme choices should survive reconstructing an early activation from a description of its planned ending."
+    },
+    "A36": {
+      "kind": "source",
+      "assignment_ids": [
+        "A36"
+      ],
+      "introduced": 24,
+      "r2": 26,
+      "r3": 32,
+      "focus": "Attention score competition",
+      "principle": "A larger query–key dot product can lose attention when competing scores increase faster.",
+      "changed_case": "Change both vectors and retain their interaction before recomputing softmax.",
+      "transfer": "Give reconstructed attention scores where the target rises by one yet loses probability to a stronger distractor."
+    },
+    "G13": {
+      "kind": "source",
+      "assignment_ids": [
+        "G13"
+      ],
+      "introduced": 24,
+      "r2": 26,
+      "r3": 32,
+      "focus": "Who owns the attribute",
+      "principle": "Recognizing two attributes leaves their assignment to two entities unresolved.",
+      "changed_case": "Exchange the owners while retaining both names and attributes.",
+      "transfer": "Design an explanation score that penalizes swapping red and blue between objects despite perfect word overlap."
+    },
+    "X33": {
+      "kind": "source",
+      "assignment_ids": [
+        "X33"
+      ],
+      "introduced": 24,
+      "r2": 26,
+      "r3": 32,
+      "focus": "Path completeness",
+      "principle": "Integrated gradients sum to an output difference relative to a chosen baseline.",
+      "changed_case": "Move the baseline and compare attribution with single-coordinate sufficiency.",
+      "transfer": "Show why complete attribution of a reconstruction score to text fragments cannot guarantee a correct color description."
+    },
+    "X34": {
+      "kind": "source",
+      "assignment_ids": [
+        "X34"
+      ],
+      "introduced": 25,
+      "r2": 27,
+      "r3": 33,
+      "focus": "Repair versus editing",
+      "principle": "Restoring information in one forward pass and rewriting an association change different objects.",
+      "changed_case": "Compare the best restoration site with the best editing site.",
+      "transfer": "Distinguish correcting one verbalizer output by patching from teaching a durable meaning for the same word."
+    },
+    "X35": {
+      "kind": "source",
+      "assignment_ids": [
+        "X35"
+      ],
+      "introduced": 25,
+      "r2": 27,
+      "r3": 33,
+      "focus": "Does localization predict editing",
+      "principle": "An effective edit can also damage unrelated facts, changing which site looks best.",
+      "changed_case": "Match edit size and compare locality across facts.",
+      "transfer": "Predict when a targeted vocabulary edit might also change the meanings of nearby color labels."
+    },
+    "G14": {
+      "kind": "source",
+      "assignment_ids": [
+        "G14"
+      ],
+      "introduced": 25,
+      "r2": 27,
+      "r3": 33,
+      "focus": "Nonunique parameter decompositions",
+      "principle": "Distinct groups of matrix components can reconstruct the same function.",
+      "changed_case": "Change the sparsity cost while holding output agreement fixed.",
+      "transfer": "Sketch two parameter decompositions predicting identical reward scores but assigning credit to different components."
+    },
+    "G15": {
+      "kind": "source",
+      "assignment_ids": [
+        "G15"
+      ],
+      "introduced": 25,
+      "r2": 27,
+      "r3": 33,
+      "focus": "Testing a component label",
+      "principle": "A component's proposed function should predict where its removal matters.",
+      "changed_case": "Hold the surrounding words constant and change the required operation.",
+      "transfer": "For a component labeled “checks arithmetic,” predict its ablation effect on plausible but incorrect numerical explanations."
+    }
+  }
+}

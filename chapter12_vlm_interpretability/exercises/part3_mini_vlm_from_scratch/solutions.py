@@ -1484,7 +1484,7 @@ if MAIN:
 my_answers = {
     "Q1": "",  # "a" to "e"
     "Q2": "",  # "a" to "e"
-    "Q3": "",  # e.g. "S < L = J"
+    "Q3": "",  # lowest to highest, using < or =
     "Q4": "",  # "a" to "e"
 }
 my_reasons = {  # one sentence each: which result from this lesson are you relying on?
