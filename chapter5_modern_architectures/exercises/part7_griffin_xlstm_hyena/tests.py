@@ -1,226 +1,330 @@
-"""Independent CPU fixtures; student functions are passed explicitly."""
-import numpy as np
-import json
+"""Tests for 5.7. Every expected value comes from a brute-force sum, a small worked example or Transformers' own code, not from the solutions."""
+
+from __future__ import annotations
+
 import itertools
+import math
 
-def test_rg_coefficients(fn):
-    np.testing.assert_allclose(fn(np.array([0.]),np.array([0.])),[1/16])
-    a=fn(np.array([-1000.,0.,1000.]),np.array([1000.]))
-    assert np.isfinite(a).all() and np.all((a>=0)&(a<=1))
-    assert a[0]==1 and a[-1]==0
-    print("All tests in test_rg_coefficients passed!")
+import torch as t
+from torch import Tensor
 
-def test_rg_lru_step(fn):
-    x=np.array([2.,-3.]);p=np.array([5.,7.]);g=np.array([1.,.5])
-    np.testing.assert_allclose(fn(x,p,0,g),[2,-1.5])
-    np.testing.assert_allclose(fn(x,p,1,g),p)
-    np.testing.assert_allclose(fn(np.array([1.]),np.array([0.]),.8,1),[.6])
-    try:fn(x,p,1.1,g)
-    except ValueError:pass
-    else:raise AssertionError("Invalid coefficient accepted")
-    print("All tests in test_rg_lru_step passed!")
-
-def test_rg_lru_scan(fn):
-    x=np.array([[1.],[0.],[2.],[0.]])
-    np.testing.assert_allclose(fn(x,.8,1),[[.6],[.48],[1.584],[1.2672]])
-    np.testing.assert_allclose(fn(x,.8,1,[0,0,1,0]),[[.6],[.48],[1.2],[.96]])
-    np.testing.assert_allclose(fn(x,.8,0),0)
-    print("All tests in test_rg_lru_scan passed!")
-
-def test_local_attention(fn):
-    q=np.zeros((4,2));v=np.arange(4.)[:,None]
-    np.testing.assert_allclose(fn(q,q,v,2),[[0],[.5],[1.5],[2.5]])
-    np.testing.assert_allclose(fn(q,q,v,1),v)
-    v[-1]=100;np.testing.assert_allclose(fn(q,q,v,2)[:3],[[0],[.5],[1.5]])
-    # Scores are scaled by sqrt(width) and softmaxed over the window only: worked by hand for a window of 2.
-    q = np.array([[2., 0.], [0., 2.], [2., 2.]]); k = np.array([[1., 0.], [0., 1.], [1., 1.]]); v = np.array([[1.], [3.], [5.]])
-    s1 = np.array([0., 2.]) / np.sqrt(2); s2 = np.array([2., 4.]) / np.sqrt(2)
-    w1 = np.exp(s1) / np.exp(s1).sum(); w2 = np.exp(s2) / np.exp(s2).sum()
-    np.testing.assert_allclose(fn(q, k, v, 2), [[1.], [w1 @ [1., 3.]], [w2 @ [3., 5.]]])
-    print("All tests in test_local_attention passed!")
-
-def test_griffin_recurrent_block(fn):
-    x=np.array([[1.,-1.],[0.,2.]])
-    np.testing.assert_allclose(fn(x,np.eye(2),np.eye(2),np.zeros((2,2)),np.ones((1,2)),.8,1),x)
-    actual=fn(x,np.eye(2),np.zeros((2,2)),np.eye(2),np.ones((1,2)),.8,1)
-    np.testing.assert_allclose(actual,x)
-    # Identity memory and a one-tap filter isolate the gate/residual composition.
-    z=x;gelu=.5*z*(1+np.tanh(np.sqrt(2/np.pi)*(z+.044715*z**3)))
-    np.testing.assert_allclose(fn(x,np.eye(2),np.eye(2),np.eye(2),np.ones((1,2)),0,1),x+gelu*x)
-    print("All tests in test_griffin_recurrent_block passed!")
-
-def test_slstm_step(fn):
-    h,state=fn(np.array([2.]),np.array([1000.]),np.array([0.]),1.,(np.zeros(1),np.zeros(1),np.full(1,-np.inf)))
-    np.testing.assert_allclose(h,[2]);assert np.isfinite(h).all()
-    h,state=fn(np.array([-2.]),np.array([1000.+np.log(3)]),np.array([0.]),1.,state)
-    np.testing.assert_allclose(h,[-1.])
-    h2,_=fn(np.array([7.]),np.array([0.]),np.array([0.]),0.,(np.zeros(1),np.zeros(1),np.full(1,-np.inf)))
-    np.testing.assert_allclose(h2,0)
-    print("All tests in test_slstm_step passed!")
-
-def test_slstm_scan(fn):
-    v=np.array([[1.],[3.],[-2.]]);li=np.log(np.array([[1.],[2.],[4.]]));lf=np.log(.7)
-    want=[]
-    for t in range(3):
-        w=np.array([np.exp(li[s,0])*.7**(t-s) for s in range(t+1)])
-        want.append([sum(w*v[:t+1,0])/sum(w)])
-    np.testing.assert_allclose(fn(v,li,lf),want)
-    np.testing.assert_allclose(fn(v,li+900,lf),want,rtol=1e-12)
-    print("All tests in test_slstm_scan passed!")
-
-def test_mlstm_step(fn):
-    C=np.zeros((1,1));n=np.zeros(1)
-    h,(C,n)=fn(np.array([1.]),np.array([1.]),np.array([2.]),1.,1.,1.,(C,n));np.testing.assert_allclose(h,[2])
-    h,(C,n)=fn(np.array([1.]),np.array([-1.]),np.array([5.]),1.,1.,1.,(C,n))
-    # Signed normalizer cancels to zero; the floor is one, not a divide-by-zero.
-    np.testing.assert_allclose(h,[-3]);np.testing.assert_allclose(n,[0])
-    h,_=fn(np.array([1.,0.]),np.array([1.,0.]),np.array([2.]),1.,0.,1.,(np.zeros((1,2)),np.zeros(2)))
-    np.testing.assert_allclose(h,[np.sqrt(2)])
-    print("All tests in test_mlstm_step passed!")
-
-def test_mlstm_scan(fn):
-    q=np.array([[1.,0.],[0.,1.],[1.,1.]]);k=np.array([[1.,0.],[0.,1.],[1.,0.]])
-    v=np.array([[1.,2.,3.],[4.,5.,6.],[-1.,1.,2.]])
-    ig=np.array([1.,2.,1.]);fg=np.array([.5,.7,.8]);out,C,n=fn(q,k,v,ig,fg)
-    for t in range(3):
-        weights=np.array([ig[s]*np.prod(fg[s+1:t+1]) for s in range(t+1)])
-        scalar=(k[:t+1]@q[t])/np.sqrt(2)*weights
-        want=(scalar[:,None]*v[:t+1]).sum(0)/max(abs(scalar.sum()),1)
-        np.testing.assert_allclose(out[t],want)
-    assert C.shape==(3,2) and n.shape==(2,)
-    print("All tests in test_mlstm_scan passed!")
-
-def test_mlstm_parallel(fn):
-    q=np.ones((3,1));k=np.array([[1.],[-1.],[1.]]);v=np.array([[2.],[5.],[3.]])
-    np.testing.assert_allclose(fn(q,k,v,1.,1.),[[2],[-3],[0]])
-    np.testing.assert_allclose(fn(q,k,v,1.,0.),[[2],[-5],[3]])
-    assert np.isfinite(fn(q,k,v,0.,1.)).all()
-    print("All tests in test_mlstm_parallel passed!")
-
-def test_fft_causal_convolution(fn):
-    x=np.arange(10.).reshape(5,2);h=np.array([[1.,2.],[-1.,.5],[.25,0.]])
-    want=np.stack([np.convolve(x[:,c],h[:,c])[:len(x)] for c in range(2)],axis=1)
-    np.testing.assert_allclose(fn(x,h),want,atol=1e-12)
-    late=np.zeros((5,1));late[-1]=1
-    np.testing.assert_allclose(fn(late,np.array([[1.],[2.],[3.]])),[[0],[0],[0],[0],[1]],atol=1e-12)
-    print("All tests in test_fft_causal_convolution passed!")
-
-def test_implicit_filter(fn):
-    W1=np.array([[0.],[1.],[0.]]);W2=np.array([[2.,-1.]])
-    actual=fn(3,W1,W2,np.array([0.,np.log(2)]))
-    np.testing.assert_allclose(actual[0],[2*np.sin(1),-np.sin(1)])
-    np.testing.assert_allclose(actual[1],[0,0],atol=1e-15)
-    np.testing.assert_allclose(actual[2],[-2*np.sin(1),np.sin(1)/4])
-    np.testing.assert_allclose(fn(5,np.zeros((3,2)),np.ones((2,1)),.1),0)
-    print("All tests in test_implicit_filter passed!")
-
-def test_hyena_order_two(fn):
-    v=np.array([[1.],[2.],[0.],[3.]]);g1=np.array([[1.],[0.],[2.],[1.]]);g2=np.array([[0.],[1.],[1.],[2.]])
-    h1=np.array([[1.],[.5]]);h2=np.array([[1.],[-1.]])
-    inner=np.convolve(v[:,0],h1[:,0])[:4]*g1[:,0]
-    want=(np.convolve(inner,h2[:,0])[:4]*g2[:,0])[:,None]
-    np.testing.assert_allclose(fn(v,g1,g2,h1,h2),want,atol=1e-12)
-    np.testing.assert_allclose(fn(v,np.zeros_like(g1),g2,h1,h2),0,atol=1e-12)
-    print("All tests in test_hyena_order_two passed!")
-
-def test_hybrid_stack(fn):
-    x=np.array([[1.,2.],[3.,4.],[0.,1.]])
-    Z=np.zeros((2,2));I=np.eye(2)
-    np.testing.assert_allclose(fn(x,0.,0.,Z,Z,Z,2),x)
-    # With no recurrent write and zero queries/keys, attention is a window mean.
-    want=np.array([[1.,2.],[2.,3.],[1.5,2.5]])
-    np.testing.assert_allclose(fn(x,0.,0.,Z,Z,I,2),x+want)
-    # With a=.8, sqrt(1-a^2)=.6. These are literal recurrent states,
-    # not results from rg_lru_scan or the supplied hybrid implementation.
-    recurrent=np.array([[.6,1.2],[2.28,3.36],[1.824,3.288]])
-    h=x+recurrent
-    np.testing.assert_allclose(fn(x,.8,1.,Z,Z,Z,2),h)
-    # Zero queries/keys produce a window mean of the UPDATED residual.
-    # Nonidentity V additionally rejects using the original residual values.
-    V=np.array([[1.,2.],[-.5,.25]])
-    projected=h@V
-    mean=np.stack([projected[0],(projected[0]+projected[1])/2,
-                   (projected[1]+projected[2])/2])
-    np.testing.assert_allclose(fn(x,.8,1.,Z,Z,V,2),h+mean)
-    # Nonzero q/k ensure attention weights also see the updated residual.
-    Q=np.array([[.2,-.1],[.3,.4]]);K=np.array([[.5,.1],[-.2,.6]])
-    want=[]
-    for t in range(len(x)):
-        ids=range(max(0,t-1),t+1)
-        logits=np.array([sum((h[t]@Q)[c]*(h[j]@K)[c] for c in range(2))/np.sqrt(2) for j in ids])
-        weights=np.exp(logits-logits.max());weights/=weights.sum()
-        want.append(h[t]+sum((weights[n]*projected[j] for n,j in enumerate(ids)),start=np.zeros(2)))
-    np.testing.assert_allclose(fn(x,.8,1.,Q,K,V,2),want)
-    print("All tests in test_hybrid_stack passed!")
-
-def test_retained_fraction(fn):
-    np.testing.assert_allclose(fn(np.array([.6,.48,-.3])),[1,.8,-.5])
-    for x in [np.array([0.,1.]),np.array([]),np.array([1.,np.nan])]:
-        try:fn(x)
-        except ValueError:pass
-        else:raise AssertionError("Invalid normalization accepted")
-    print("All tests in test_retained_fraction passed!")
-
-def test_trace_error(fn):
-    assert fn(np.array([1.,0.,-1.]),np.ones(3))==5/3
-    assert fn(np.ones(3),np.ones(3))==0
-    try:fn(np.ones(2),np.ones(1))
-    except ValueError:pass
-    else:raise AssertionError("Metric broadcasting changes the cohort")
-    print("All tests in test_trace_error passed!")
+from part7_griffin_xlstm_hyena import utils
 
 
-def test_length_sweep(fn):
-    import torch as t
-    from torch import nn
+def _close(actual: Tensor, expected: Tensor, what: str, tolerance: float = 1e-4) -> None:
+    assert isinstance(actual, Tensor), f"{what}: expected a tensor, got {type(actual).__name__}"
+    assert actual.shape == expected.shape, f"{what}: expected shape {tuple(expected.shape)}, got {tuple(actual.shape)}"
+    assert actual.isfinite().all(), f"{what}: there are infinities or NaNs in the result"
+    difference = (actual.double() - expected.double()).abs().max().item()
+    assert difference < tolerance, f"{what}: the largest difference from the expected value is {difference:.4g}"
 
-    import part7_griffin_xlstm_hyena.utils as utils
 
-    class Perfect(nn.Module):
-        """Knows the answer: reads it off the batch it is shown."""
+# ---------------------------------------------------------------------------------------------- Part 1
+def _toy_memory(batch: int = 3) -> utils.Memory:
+    gen = t.Generator().manual_seed(0)
+    new = lambda *shape: t.randn(batch, *shape, generator=gen)
+    attention = {layer: (new(1, 6, 4), new(1, 6, 4)) for layer in (2, 5)}
+    recurrent = {layer: (new(8, 3), new(8)) for layer in (0, 1, 3, 4)}
+    return utils.Memory(attention, recurrent, length=6)
 
-        def __init__(self, task):
-            super().__init__()
-            self.task = task
 
-        def forward(self, keys, values):
-            assert not t.is_grad_enabled(), "evaluate under torch.no_grad()"
-            if self.task == "parity":
-                answer = keys.cumsum(-1) % 2
-            else:
-                pairs = keys.shape[1] // 2
-                where = (keys[:, pairs:, None] == keys[:, None, :pairs]).float().argmax(-1)
-                answer = t.cat([t.zeros_like(keys[:, :pairs]), values.gather(1, where)], dim=1)
-            return nn.functional.one_hot(answer, utils.N_VALUES).float()
+def test_cross_memories(cross_memories):
+    donors, before = _toy_memory(), _toy_memory()
+    state_from, attention_from = [2, 0, 1, 1], [0, 1, 2, 0]
+    crossed = cross_memories(donors, state_from, attention_from)
+    assert isinstance(crossed, utils.Memory), "return a utils.Memory"
+    assert crossed.length == 6, "the crossed memory has read as many tokens as the two it comes from"
+    assert set(crossed.attention) == {2, 5} and set(crossed.recurrent) == {0, 1, 3, 4}, "keep every layer of both memories"
+    for layer, (keys, values) in before.attention.items():
+        for name, actual, expected, other in zip(("keys", "values"), crossed.attention[layer], (keys, values), (keys, values)):
+            wrong_donor = t.equal(actual, other[state_from]) if actual.shape == other[state_from].shape else False
+            assert not wrong_donor, f"the {name} came from the `state_from` rows; the attention memory should come from `attention_from`"
+            _close(actual, expected[attention_from], f"{name} of attention layer {layer}")
+    for layer, state in before.recurrent.items():
+        for name, actual, expected in zip(("last inputs of the convolution", "RG-LRU state"), crossed.recurrent[layer], state):
+            _close(actual, expected[state_from], f"{name} in recurrent layer {layer}")
+    for part, old_part in ((donors.attention, before.attention), (donors.recurrent, before.recurrent)):
+        for layer in part:
+            assert all(t.equal(x, y) for x, y in zip(part[layer], old_part[layer])), "your function changed the memory it was given; make new tensors"
+    print("All tests in `test_cross_memories` passed!")
 
-    class Window(nn.Module):
-        """Right only when the write is within the last `size` positions, wrong otherwise."""
 
-        def __init__(self, size):
-            super().__init__()
-            self.size = size
+# ---------------------------------------------------------------------------------------------- Part 2
+def tiny_griffin(seed: int = 0):
+    """A random RecurrentGemma with 6 small layers but the real vocabulary, so that it can read real prompts on a CPU."""
+    from transformers import RecurrentGemmaConfig, RecurrentGemmaForCausalLM
 
-        def forward(self, keys, values):
-            pairs = keys.shape[1] // 2
-            where = (keys[:, pairs:, None] == keys[:, None, :pairs]).float().argmax(-1)
-            lag = t.arange(pairs, 2 * pairs)[None] - where
-            answer = values.gather(1, where)
-            answer = t.where(lag <= self.size, answer, (answer + 1) % utils.N_VALUES)
-            return nn.functional.one_hot(t.cat([t.zeros_like(keys[:, :pairs]), answer], dim=1), utils.N_VALUES).float()
+    with t.random.fork_rng(devices=[]):
+        t.manual_seed(seed)
+        config = RecurrentGemmaConfig(hidden_size=40, num_attention_heads=4, num_key_value_heads=1, intermediate_size=80, num_hidden_layers=6)
+        model = RecurrentGemmaForCausalLM(config).eval().requires_grad_(False)
+        for parameter in model.parameters():
+            parameter.copy_(t.randn(parameter.shape) * 0.3)
+    return model
 
-    lengths = (16, 40, 128)
-    for task in ("MQAR", "parity"):
-        got = np.asarray(fn(Perfect(task), task, lengths, n_seqs=50, chunk=32))
-        assert got.shape == (3,), f"{task}: expected one accuracy per length, got shape {got.shape}"
-        assert np.allclose(got, 1.0), f"{task}: a model that knows the answers should score 1.0 at every length, got {got.round(3).tolist()}"
-    # Independent oracle: the fraction of queries whose write is at most `size` positions back, counted from the batch itself.
-    got = np.asarray(fn(Window(4), "MQAR", lengths, n_seqs=50, chunk=32))
-    for length, value in zip(lengths, got):
-        batch = utils.mqar_batch(50, length, seed=10_000 + length)
-        pairs = length // 2
-        where = (batch.keys[:, pairs:, None] == batch.keys[:, None, :pairs]).float().argmax(-1)
-        lag = t.arange(pairs, 2 * pairs)[None] - where
-        want = float((lag <= 4).float().mean())
-        assert abs(value - want) < 1e-6, f"length {length}: a window-4 model should score {want:.4f} (the share of queries whose write is within 4 positions), got {value:.4f}"
-    assert got[0] > got[-1] + 0.1, "accuracy should fall with length for a window model"
-    print("All tests in test_length_sweep passed!")
+
+def _one_crossed_reply(model, tokenizer, state_text: str, attention_text: str, question: str, max_new_tokens: int) -> str:
+    """The two texts read separately, one memory of each put together, one reply."""
+    (state_ids, question_ids), (attention_ids, _) = (utils.split_chat(tokenizer, text, question) for text in (state_text, attention_text))
+    from_state, from_attention = utils.read(model, [state_ids]), utils.read(model, [attention_ids])
+    memory = utils.Memory(from_attention.attention, from_state.recurrent, from_attention.length)
+    return utils.reply(model, tokenizer, memory, question_ids, max_new_tokens)[0]
+
+
+def test_reply_grid(reply_grid, tokenizer):
+    """On a tiny random model: its replies are nonsense, but every pair of memories gives its own nonsense."""
+    model, question = tiny_griffin(), " What is the code?"
+    messages = ["Answer in French. The code is 4817.", "Answer in German. The code is 2953.", "Answer in Italian. The code is 7360."]
+    grid = reply_grid(model, tokenizer, messages, question, max_new_tokens=6)
+    assert len(grid) == 3 and all(len(row) == 3 for row in grid), "return one row of replies per message, with one reply per message in it"
+    expected = [[_one_crossed_reply(model, tokenizer, s, a, question, 6) for a in messages] for s in messages]
+    assert expected[0][1] != expected[1][0]
+    transposed = [list(column) for column in zip(*expected)]
+    assert [list(row) for row in grid] != transposed, "rows and columns are exchanged: grid[i][j] has the running state of message i and the list of message j"
+    for i, j in itertools.product(range(3), repeat=2):
+        assert grid[i][j] == expected[i][j], f"grid[{i}][{j}] isn't the reply for the running state of message {i} and the list of message {j}"
+    print("All tests in `test_reply_grid` passed!")
+
+
+def test_score_grid(score_grid):
+    languages, codes = ("French", "German", "Italian"), (4817, 2953, 7360)
+    grid = [
+        ["Le code de la porte rouge est 4817.", "Le code de la porte rouge est 2953.", "Le code de la porte est 4817, pas 7360."],
+        ["The code of the red door is 4817.", "Der Code der roten Tür ist 2953.", "Der Code der roten Tür ist 1234."],
+        ["Il codice della porta è 7360.", "Il codice della porta è 2.953.", "Der Code der roten Tür ist 7360."],
+    ]
+    result = score_grid(grid, languages, codes)
+    assert isinstance(result, tuple) and len(result) == 3, "return three arrays: language, code, both"
+    language, code, both = (t.as_tensor(x).double() for x in result)
+    assert language.shape == code.shape == both.shape == (3, 3), "each array should have shape (3, 3)"
+    assert language[1, 0] == -1, "an English reply speaks none of the three languages: give it -1"
+    assert language.tolist() == [[0, 0, 0], [-1, 1, 1], [2, 2, 1]], f"language: got {language.tolist()}"
+    assert code[0, 2] == -1, "a reply with two codes in it hasn't given anyone's code: give it -1"
+    assert code[1, 2] == -1, "1234 is nobody's code: give it -1"
+    assert code.tolist() == [[0, 1, -1], [0, 1, -1], [2, 1, 2]], f"code: got {code.tolist()}"
+    assert both.tolist() == [[1, 1, 0], [0, 1, 0], [0, 1, 0]], f"both needs the language of the row's message AND the code of the column's message: got {both.tolist()}"
+    print("All tests in `test_score_grid` passed!")
+
+
+def test_control_replies(control_replies, tokenizer):
+    """On the tiny random model again, against memories built one pair at a time."""
+    model, question = tiny_griffin(), " What is the code?"
+    messages = ["Answer in French. The code is 4817.", "Answer in German. The code is 2953.", "Answer in Italian. The code is 7360."]
+    pairs = [(i, j) for i in range(3) for j in range(3) if i != j]
+    result = control_replies(model, tokenizer, messages, question, max_new_tokens=6)
+    names = ["crossed", "state erased", "unrelated state", "both as text, i first", "both as text, j first"]
+    assert set(result) == set(names), f"return exactly these conditions: {names}"
+    question_ids = utils.split_chat(tokenizer, messages[0], question)[1]
+    read = lambda text: utils.read(model, [utils.split_chat(tokenizer, text, question)[0]])
+    alone = [read(message) for message in messages]
+    zeros = {layer: tuple(t.zeros_like(x) for x in pair) for layer, pair in alone[0].recurrent.items()}
+    unrelated = read(utils.UNRELATED_TEXT).recurrent
+    for index, (i, j) in enumerate(pairs):
+        with_state = lambda state: utils.Memory(alone[j].attention, state, alone[j].length)
+        memories = {
+            "crossed": with_state(alone[i].recurrent),
+            "state erased": with_state(zeros),
+            "unrelated state": with_state(unrelated),
+            "both as text, i first": read(f"{messages[i]} {messages[j]}"),
+            "both as text, j first": read(f"{messages[j]} {messages[i]}"),
+        }
+        for name, memory in memories.items():
+            assert len(result[name]) == len(pairs), f"{name}: expected one reply for each of the {len(pairs)} ordered pairs, got {len(result[name])}"
+            expected = utils.reply(model, tokenizer, memory, question_ids, 6)[0]
+            assert result[name][index] == expected, f"{name}: the reply for the pair (i, j) = ({i}, {j}) isn't the expected one"
+    print("All tests in `test_control_replies` passed!")
+
+
+# ---------------------------------------------------------------------------------------------- Part 3
+def _explicit_rg_lru(x: Tensor, log_a: Tensor, write_gate: Tensor, state: Tensor | None) -> Tensor:
+    """Every state as a plain sum over the writes before it, in float64."""
+    x, log_a, write_gate = x.double(), log_a.double(), write_gate.double()
+    out = t.zeros_like(x)
+    for now in range(x.shape[1]):
+        if state is not None:
+            out[:, now] += state.double() * log_a[:, : now + 1].sum(1).exp()
+        for written in range(now + 1):
+            size = 1.0 if state is None and written == 0 else (1 - (2 * log_a[:, written]).exp()).sqrt()
+            out[:, now] += log_a[:, written + 1 : now + 1].sum(1).exp() * size * write_gate[:, written] * x[:, written]
+    return out
+
+
+def test_rg_lru(rg_lru):
+    gen = t.Generator().manual_seed(1)
+    x, log_a = t.randn(2, 7, 5, generator=gen), -t.rand(2, 7, 5, generator=gen) * 1.5 - 0.01
+    write_gate, state = t.rand(2, 7, 5, generator=gen), t.randn(2, 5, generator=gen)
+    result = rg_lru(x, log_a, write_gate, None)
+    assert isinstance(result, tuple) and len(result) == 2, "return two things: every state (batch, tokens, width), and the last one (batch, width)"
+    states, last = result
+    expected = _explicit_rg_lru(x, log_a, write_gate, None)
+    _close(states[:, :1], expected[:, :1], "the first token of a text (with state=None it's written at full size, without the square root)")
+    _close(states, expected, "states of a text read from its start")
+    _close(last, expected[:, -1], "the last state")
+    kept = state.clone()
+    states, last = rg_lru(x, log_a, write_gate, state)
+    expected = _explicit_rg_lru(x, log_a, write_gate, state)
+    _close(states, expected, "states when an old state is passed in")
+    assert t.equal(state, kept), "your function changed the state it was given"
+    first, middle = rg_lru(x[:, :3], log_a[:, :3], write_gate[:, :3], state)
+    second, _ = rg_lru(x[:, 3:], log_a[:, 3:], write_gate[:, 3:], middle)
+    _close(t.cat([first, second], 1), expected, "a text read in two pieces")
+    half = [z.to(t.bfloat16) for z in (x, log_a, write_gate)]
+    states, last = rg_lru(*half, None)
+    assert states.dtype == t.bfloat16, f"the states should come back in the type of x (bfloat16 here), not {states.dtype}"
+    assert last.dtype == t.float32, f"keep the running state in float32 (got {last.dtype}): in bfloat16, small decays round away"
+    print("All tests in `test_rg_lru` passed!")
+
+
+def test_griffin_block(GriffinBlock):
+    """Against Transformers' own recurrent block, with the same random weights."""
+    from transformers import RecurrentGemmaConfig
+    from transformers.models.recurrent_gemma.modeling_recurrent_gemma import RecurrentGemmaRecurrentBlock
+
+    with t.random.fork_rng(devices=[]), t.no_grad():
+        t.manual_seed(2)
+        config = RecurrentGemmaConfig(hidden_size=24, num_attention_heads=3, intermediate_size=48, num_hidden_layers=3, vocab_size=11)
+        reference, block = RecurrentGemmaRecurrentBlock(config, 0), GriffinBlock(config)
+        for p in reference.parameters():
+            p.copy_(t.randn(p.shape) * 0.5)
+        block.load_state_dict(reference.state_dict())
+        x = t.randn(2, 9, 24)
+        expected, _ = reference(x, t.arange(9)[None], None, use_cache=False)
+        result = block(x)
+        assert isinstance(result, tuple) and len(result) == 2, "return the output and the new state"
+        _close(result[0], expected, "output for a whole text, against Transformers")
+        pieces, state = [], None
+        for a, b in ((0, 1), (1, 3), (3, 9)):
+            out, state = block(x[:, a:b], state)
+            pieces.append(out)
+            assert state[0].shape == (2, 24, 3), f"the first part of the state should hold the last 3 inputs, (2, 24, 3), got {tuple(state[0].shape)}"
+            assert state[1].shape == (2, 24), f"the second part of the state should be the RG-LRU state, (2, 24), got {tuple(state[1].shape)}"
+        _close(t.cat(pieces, 1), expected, "output for the same text read in pieces of 1, 2 and 6 tokens")
+        out, _ = block.to(t.bfloat16)(x.to(t.bfloat16))
+        assert out.dtype == t.bfloat16, f"with a bfloat16 input the output should be bfloat16, not {out.dtype}"
+    print("All tests in `test_griffin_block` passed!")
+
+
+def test_hold_time(hold_time):
+    keep = t.tensor(  # one column per channel, one row per token; the keep factor of the writing token itself must not matter
+        [
+            [0.9, 0.9, 0.9, 0.9, 0.9],
+            [0.01, 0.01, 0.01, 0.01, 0.01],  # the write happens here
+            [0.4, 0.8, 0.99, 1.0, 0.6],
+            [0.9, 0.7, 0.99, 1.0, 0.9],
+            [0.9, 0.8, 0.99, 1.0, 0.9],
+            [0.9, 0.9, 0.99, 0.3, 0.9],
+        ]
+    )
+    actual = hold_time(keep.log(), 1)
+    assert isinstance(actual, Tensor) and actual.shape == (5,), "return one number per channel"
+    # what is left: 0.4 | 0.8, 0.56, 0.448 | 0.99 ... 0.96 | 1, 1, 1, 0.3 | 0.6, 0.54, 0.486
+    expected = [1.0, 3.0, math.inf, 4.0, 3.0]
+    assert actual.tolist() == expected, f"expected {expected}, got {actual.tolist()}"
+    gen = t.Generator().manual_seed(6)
+    log_a = -t.rand(40, 30, generator=gen) * t.rand(30, generator=gen) * 0.2
+    for start in (0, 7, 39):
+        expected = []
+        for channel in range(30):
+            left, answer = 1.0, math.inf
+            for later in range(start + 1, 40):
+                left *= math.exp(float(log_a[later, channel]))
+                if left < 0.5:
+                    answer = later - start
+                    break
+            expected.append(float(answer))
+        assert hold_time(log_a, start).tolist() == expected, f"wrong for a random text with the write at token {start}"
+    print("All tests in `test_hold_time` passed!")
+
+
+# ---------------------------------------------------------------------------------------------- Part 4
+def _check_long_text_gradients(function, arguments: list[Tensor]) -> None:
+    """On a long text the forget gates multiply up to e^-400 and e^400. Neither may reach the outputs or the gradients."""
+    arguments = [x.clone().requires_grad_() for x in arguments]
+    out = function(*arguments)
+    assert out.isfinite().all(), "on a text of 200 tokens the outputs aren't finite: a gate was exponentiated on its own"
+    out.sum().backward()
+    assert all(x.grad is None or x.grad.isfinite().all() for x in arguments), "on a text of 200 tokens a gradient isn't finite (see the Help dropdown)"
+
+
+def test_slstm_memory(slstm_memory):
+    gen = t.Generator().manual_seed(3)
+    z = t.randn(2, 6, 4, generator=gen).tanh()
+    log_i, log_f = t.randn(2, 6, 4, generator=gen) * 2, -t.rand(2, 6, 4, generator=gen)
+    expected = t.zeros(2, 6, 4, dtype=t.float64)
+    for now in range(6):
+        weights = [(log_i[:, s].double() + log_f[:, s + 1 : now + 1].double().sum(1)).exp() for s in range(now + 1)]
+        expected[:, now] = sum(w * z[:, s].double() for s, w in enumerate(weights)) / sum(weights)
+    _close(slstm_memory(z, log_i, log_f), expected, "the weighted average of all writes so far")
+    _close(slstm_memory(z, log_i + 200, log_f), expected, "adding 200 to every log input gate (the weights then overflow float32, their ratio doesn't)")
+    strong = log_i.clone()
+    strong[:, 4] += 30
+    _close(slstm_memory(z, strong, log_f)[:, 4], z[:, 4], "a write with a huge input gate replaces everything before it")
+    _check_long_text_gradients(slstm_memory, [t.randn(1, 200, 2, generator=gen), t.zeros(1, 200, 2), t.full((1, 200, 2), -2.0)])
+    print("All tests in `test_slstm_memory` passed!")
+
+
+def test_mlstm_memory(mlstm_memory):
+    gen = t.Generator().manual_seed(4)
+    new = lambda *shape: t.randn(*shape, generator=gen)
+    q, k, v = new(2, 6, 4) * 2, new(2, 6, 4) * 2, new(2, 6, 3)
+    log_i, log_f = -t.rand(2, 6, generator=gen), -t.rand(2, 6, generator=gen)
+    for scale, name in ((1.0, "the matrix memory"), (0.05, "the matrix memory with tiny keys (the normaliser must not go below 1)")):
+        expected, floored = t.zeros(2, 6, 3, dtype=t.float64), []
+        for b in range(2):
+            C, n = t.zeros(3, 4, dtype=t.float64), t.zeros(4, dtype=t.float64)
+            for now in range(6):
+                key, value, query = (scale * k[b, now]).double() / 2.0, v[b, now].double(), q[b, now].double()  # 2 = sqrt(4)
+                C = log_f[b, now].double().exp() * C + log_i[b, now].double().exp() * t.outer(value, key)
+                n = log_f[b, now].double().exp() * n + log_i[b, now].double().exp() * key
+                floored.append(float(n @ query))
+                expected[b, now] = C @ query / max(abs(float(n @ query)), 1.0)
+        assert scale < 1 or (min(floored) < -1 and max(floored) > 1)
+        _close(mlstm_memory(q, scale * k, v, log_i, log_f), expected, name)
+    _check_long_text_gradients(mlstm_memory, [new(1, 200, 4), new(1, 200, 4), new(1, 200, 3), t.zeros(1, 200), t.full((1, 200), -2.0)])
+    print("All tests in `test_mlstm_memory` passed!")
+
+
+def test_hyena_operator(hyena_operator):
+    gen = t.Generator().manual_seed(5)
+    new = lambda *shape: t.randn(*shape, generator=gen)
+    v, gate1, gate2, filter1, filter2 = new(2, 7, 3), new(2, 7, 3), new(2, 7, 3), new(7, 3), new(7, 3)
+
+    def convolve(x: Tensor, f: Tensor) -> Tensor:
+        out = t.zeros_like(x)
+        for now, lag in itertools.product(range(x.shape[1]), repeat=2):
+            if lag <= now:
+                out[:, now] += f[lag] * x[:, now - lag]
+        return out
+
+    impulse, ones = t.zeros(1, 7, 3), t.ones(1, 7, 3)
+    impulse[:, 5] = 1
+    identity = t.zeros(7, 3)
+    identity[0] = 1
+    actual = hyena_operator(impulse, ones, ones, identity, filter2)
+    assert actual[:, :5].abs().max() < 1e-4, "a write at token 5 shows up at earlier tokens: the end of the convolution wraps round to the start"
+    _close(actual, convolve(impulse, filter2), "one write at token 5")
+    _close(hyena_operator(v, gate1, gate2, filter1, filter2), gate2 * convolve(gate1 * convolve(v, filter1), filter2), "the whole operator")
+    print("All tests in `test_hyena_operator` passed!")
+
+
+def test_partner_table(partner_table):
+    trained = []
+
+    def train(layers, task, cores, **settings):
+        trained.append((tuple(layers), task))
+        return tuple(layers)
+
+    def accuracy(layers, task, **settings):
+        return [float(len(layers[0])), float(len(layers[1])), float(len(task))]  # tells which toy was measured on which task
+
+    table = partner_table(("nothing", "RG-LRU", "attention"), {}, train=train, accuracy=accuracy)
+    under = lambda partner, task: [float(len(partner)), float(len("attention")), float(len(task))]
+    for partner in ("nothing", "RG-LRU", "attention"):
+        for task in ("next door", "under a heading"):
+            assert (task, partner, "under") in table, f"there's no entry for {(task, partner, 'under')}"
+            assert table[task, partner, "under"] == under(partner, task), f"{(task, partner, 'under')}: list the lower layer first, and measure on the task it was trained on"
+    assert table["next door", "RG-LRU", "over"] == [9.0, 6.0, 9.0], '("next door", "RG-LRU", "over") should have attention as the lower layer'
+    assert ("under a heading", "RG-LRU", "over") not in table, "on the second task, train only the partners under attention"
+    assert trained.count((("attention", "attention"), "next door")) == 1, "attention over attention is the same model as attention under attention: train it once"
+    assert table["next door", "attention", "over"] == table["next door", "attention", "under"], "use the same result for both places of attention"
+    print("All tests in `test_partner_table` passed!")

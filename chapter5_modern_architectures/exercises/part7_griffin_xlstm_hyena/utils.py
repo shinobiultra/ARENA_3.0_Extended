@@ -1,431 +1,485 @@
-"""Plumbing for 5.7: PyTorch versions of the lesson's cores wrapped as mixers, the recall and parity tasks, the training loop and plots.
+"""Plumbing for 5.7: loading RecurrentGemma, reading and restoring its two memories, spotting languages and codes in replies, the toy models and the plots.
 
-The methods themselves (the gates, the scalar and matrix memories, the long filters) are what you build in the notebook in NumPy.
-The classes here repeat those equations in batched PyTorch, so that a model can train through them. The tests check each one against a NumPy core.
+The methods (crossing the memories, scoring the replies, the RG-LRU, the Griffin block, the xLSTM and Hyena mixers) are yours to write in the notebook.
 """
 
 from __future__ import annotations
 
 import math
+import re
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from typing import Callable
 
 import matplotlib.pyplot as plt
 import numpy as np
 import torch as t
 import torch.nn.functional as F
 from torch import Tensor, nn
-from torch.nn.attention import SDPBackend, sdpa_kernel
 
-N_KEYS, N_VALUES = 256, 16
-TRAIN_LENGTHS = (16, 32, 64)
-KINDS = ("softmax", "rglru", "slstm", "mlstm", "hyena", "hybrid")
-CONTROLS = ("window", "mlp")
-KIND_NAMES = {
-    "softmax": "softmax attention", "rglru": "RG-LRU (Griffin)", "slstm": "sLSTM", "mlstm": "mLSTM", "hyena": "Hyena order 2",
-    "hybrid": "hybrid (RG-LRU + local attention)", "window": "window-4 attention only", "mlp": "no mixing (MLP only)",
+MODEL_NAME = "google/recurrentgemma-2b-it"
+MODEL_REVISION = "2766eb5d4264c6c0357803990791f9ab9cd50f8e"
+
+UNRELATED_TEXT = "The train to the coast leaves at nine, and the ticket office opens an hour before that."
+LANGUAGES = ("French", "German", "Spanish", "Italian")
+LANGUAGE_COLORS = {"French": "#257de0", "German": "#f2a600", "Spanish": "#ec4647", "Italian": "#00b894"}
+BLUE, YELLOW, RED, AQUA, VIOLET, GREY, INK = "#257de0", "#f2a600", "#ec4647", "#00b894", "#6a4ce2", "#c9c9c9", "#191919"
+
+
+# ---------------------------------------------------------------------------------------------- the model and its two memories
+@dataclass
+class Memory:
+    """What a hybrid keeps of the tokens it has read, for a batch of texts.
+
+    attention[layer] = (keys, values), each (batch, 1, tokens, 256): one entry per token, in the attention layers
+    recurrent[layer] = (last_inputs, state), (batch, 2560, 3) and (batch, 2560): fixed size, in the recurrent layers
+    length = how many tokens have been read
+    """
+
+    attention: dict[int, tuple[Tensor, Tensor]]
+    recurrent: dict[int, tuple[Tensor, Tensor]]
+    length: int
+
+
+def load_recurrentgemma(device: t.device | str):
+    """The tokenizer and the model (2.7 billion parameters, bfloat16). The weights are gated: accept Google's terms on the model page first."""
+    from transformers import AutoModelForCausalLM, AutoTokenizer
+
+    tokenizer = AutoTokenizer.from_pretrained(MODEL_NAME, revision=MODEL_REVISION)
+    model = AutoModelForCausalLM.from_pretrained(MODEL_NAME, revision=MODEL_REVISION, dtype=t.bfloat16)
+    return tokenizer, model.to(device).eval().requires_grad_(False)
+
+
+def recurrent_layers(model) -> list[int]:
+    return [i for i, kind in enumerate(model.config.layers_block_type) if kind == "linear_attention"]
+
+
+def attention_layers(model) -> list[int]:
+    return [i for i, kind in enumerate(model.config.layers_block_type) if kind == "sliding_attention"]
+
+
+class StatefulBlock(nn.Module):
+    """Puts your GriffinBlock where Transformers keeps its own: it holds the state between calls and hides it from the rest of the model."""
+
+    def __init__(self, block: nn.Module):
+        super().__init__()
+        self.block, self.state = block, None
+
+    def forward(self, x: Tensor, position_ids: Tensor, use_cache: bool = True, **unused):
+        out, state = self.block(x, self.state if use_cache else None)
+        self.state = state if use_cache else None
+        return out, None
+
+
+def install_blocks(model, block_class: type[nn.Module]) -> None:
+    """Replace every recurrent block of the model by a `block_class` with the same weights. The weights themselves are moved, not copied."""
+    for i in recurrent_layers(model):
+        old = model.model.layers[i].temporal_block
+        if isinstance(old, StatefulBlock):  # installed before: take the weights from there
+            old = old.block
+        with t.device("meta"):
+            block = block_class(model.config)
+        block.load_state_dict(old.state_dict(), assign=True)
+        model.model.layers[i].temporal_block = StatefulBlock(block.eval().requires_grad_(False))
+
+
+def _get_state(block: nn.Module) -> tuple[Tensor, Tensor]:
+    return block.state if isinstance(block, StatefulBlock) else (block.conv1d_state, block.rg_lru.recurrent_states)
+
+
+def _set_state(block: nn.Module, state: tuple[Tensor, Tensor] | None) -> None:
+    if isinstance(block, StatefulBlock):
+        block.state = state
+    else:
+        block.conv1d_state, block.rg_lru.recurrent_states = state if state is not None else (None, None)
+
+
+def _forward(model, token_ids: Tensor, cache, position: int) -> Tensor:
+    positions = t.arange(position, position + token_ids.shape[1], device=token_ids.device)[None]
+    out = model(input_ids=token_ids, position_ids=positions, cache=cache, use_cache=True, logits_to_keep=1)
+    return out.logits[:, -1].float()
+
+
+@t.no_grad()
+def read(model, token_ids: Sequence[Sequence[int]] | Tensor) -> Memory:
+    """Read a batch of equally long texts from the start and return both memories."""
+    from transformers import DynamicCache
+
+    ids = t.as_tensor(token_ids, device=model.device)
+    layers = model.model.layers
+    for i in recurrent_layers(model):
+        _set_state(layers[i].temporal_block, None)
+    cache = DynamicCache(config=model.config)
+    _forward(model, ids, cache, 0)
+    attention = {i: (cache.layers[i].keys.clone(), cache.layers[i].values.clone()) for i in attention_layers(model)}
+    recurrent = {i: tuple(x.clone() for x in _get_state(layers[i].temporal_block)) for i in recurrent_layers(model)}
+    return Memory(attention, recurrent, ids.shape[1])
+
+
+@t.no_grad()
+def next_logits(model, memory: Memory, token_ids: Sequence[int], generate: int = 0, stop: Sequence[int] = ()) -> tuple[Tensor, Tensor]:
+    """Continue every row of `memory` with the same tokens, one at a time, then greedily with `generate` more.
+
+    Returns the logits after the given tokens (batch, vocab) and the generated tokens (batch, up to `generate`). `memory` itself isn't changed.
+    Transformers' own recurrent block gets the tokens one at a time, because it drops the last inputs of its convolution when a longer piece
+    follows. Your GriffinBlock hands them on, so it gets all of them at once.
+    """
+    from transformers import DynamicCache
+
+    layers, cache = model.model.layers, DynamicCache(config=model.config)
+    for i, (keys, values) in memory.attention.items():
+        cache.update(keys.clone(), values.clone(), i)
+    for i, state in memory.recurrent.items():
+        _set_state(layers[i].temporal_block, tuple(x.clone() for x in state))
+    batch, position = next(iter(memory.recurrent.values()))[1].shape[0], memory.length
+    whole = all(isinstance(layers[i].temporal_block, StatefulBlock) for i in memory.recurrent)
+    for piece in [list(token_ids)] if whole else [[token] for token in token_ids]:
+        logits = _forward(model, t.tensor([piece] * batch, device=model.device), cache, position)
+        position += len(piece)
+    first, new, done = logits, [], t.zeros(batch, dtype=t.bool, device=model.device)
+    stops = t.tensor(list(stop) or [-1], device=model.device)
+    for _ in range(generate):
+        token = logits.argmax(-1).masked_fill(done, int(stops[0]))
+        new.append(token)
+        done |= t.isin(token, stops)
+        if done.all():
+            break
+        logits = _forward(model, token[:, None], cache, position)
+        position += 1
+    return first, t.stack(new, 1) if new else t.empty(batch, 0, dtype=t.long, device=model.device)
+
+
+def reply(model, tokenizer, memory: Memory, question_ids: Sequence[int], max_new_tokens: int = 48) -> list[str]:
+    """Let the model answer a question from `memory`, greedily. One reply per row."""
+    stop = [tokenizer.eos_token_id, tokenizer.convert_tokens_to_ids("<end_of_turn>")]
+    _, tokens = next_logits(model, memory, question_ids, generate=max_new_tokens, stop=stop)
+    return [text.strip() for text in tokenizer.batch_decode(tokens, skip_special_tokens=True)]
+
+
+def split_chat(tokenizer, context: str, question: str) -> tuple[list[int], list[int]]:
+    """The tokens of the chat prompt "context + question", cut right after the context: what the model reads first, and what it is asked then."""
+    text = tokenizer.apply_chat_template([{"role": "user", "content": context + question}], tokenize=False, add_generation_prompt=True)
+    cut = text.index(context) + len(context)
+    first, second = (tokenizer(part, add_special_tokens=False).input_ids for part in (text[:cut], text[cut:]))
+    assert first + second == tokenizer(text, add_special_tokens=False).input_ids, "the cut fell inside a token"
+    return first, second
+
+
+@t.no_grad()
+def log_keep_factors(model, token_ids: Sequence[int]) -> Tensor:
+    """log a_t of every RG-LRU while the model reads one text: (18 recurrent layers, tokens, 2560). Works before and after your blocks go in."""
+    ids = t.as_tensor(token_ids, device=model.device)[None]
+    outputs, hooks, params = [], [], []
+    for i in recurrent_layers(model):
+        block = model.model.layers[i].temporal_block
+        block = block.block if isinstance(block, StatefulBlock) else block
+        hooks.append(block.conv_1d.register_forward_hook(lambda module, args, out: outputs.append(out[0, :, : ids.shape[1]].T.float())))
+        params.append([x.float() for x in (block.rg_lru.recurrent_param, block.rg_lru.recurrent_gate_weight, block.rg_lru.recurrent_gate_bias)])
+    try:
+        model(input_ids=ids, use_cache=False, logits_to_keep=1)
+    finally:
+        for hook in hooks:
+            hook.remove()
+    result = []
+    for u, (decay, weight, bias) in zip(outputs, params):
+        gate = t.sigmoid(t.einsum("shc,hcd->shd", u.unflatten(-1, bias.shape), weight) + bias).flatten(-2)
+        result.append(-8 * F.softplus(decay) * gate)
+    return t.stack(result)
+
+
+# ---------------------------------------------------------------------------------------------- reading replies
+FUNCTION_WORDS = {  # everyday words that belong to only one of the five languages
+    "French": "le les est une pour dans et du des qui rouge porte sert ou sur avec ce cette au être vous été dit répondre langue par elle",
+    "German": "der die das ist und eine ein für tür rote roten mit zum den wird lautet zu auf ich sie von öffnen schließen einem einen oder dient",
+    "Spanish": "el los es para puerta roja código y por las su está responder sirve abrir cerrar idioma me fue debo respuesta",
+    "Italian": "il è rossa codice per di che gli della nel dalla alla lo sono rispondere aprire chiudere serve si detto lingua ho",
+    "English": "the is of and to a for door red you it that used open told answer was language",
 }
-BLUE, ORANGE, GREEN, RED, GREY, PURPLE, BROWN, PINK = "#4c72b0", "#dd8452", "#55a868", "#c44e52", "#8c8c8c", "#8172b3", "#937860", "#da8bc3"
-KIND_COLORS = {"softmax": BLUE, "rglru": ORANGE, "slstm": GREEN, "mlstm": RED, "hyena": PURPLE, "hybrid": BROWN, "window": GREY, "mlp": PINK}
+FUNCTION_WORDS = {language: set(words.split()) for language, words in FUNCTION_WORDS.items()}
+LANGUAGE_NAMES = {  # how each language is called in all five
+    "French": "french français française französisch francés francese",
+    "German": "german allemand deutsch alemán tedesco",
+    "Spanish": "spanish espagnol spanisch español spagnolo",
+    "Italian": "italian italien italienisch italiano",
+    "English": "english anglais englisch inglés inglese",
+}
+LANGUAGE_NAMES = {name: language for language, names in LANGUAGE_NAMES.items() for name in names.split()}
 
 
-@dataclass(frozen=True)
-class TaskBatch:
-    """What every position shows, and what the model should answer."""
-
-    keys: Tensor  # (batch, seq) key id at every position (for parity: the bit)
-    values: Tensor  # (batch, seq) value id at a write; N_VALUES (a "?" mark) at a query (for parity: always 0)
-    answers: Tensor  # (batch, seq) the right answer at a labelled position; -100 where there is none
+def _words(text: str) -> list[str]:
+    return re.findall(r"[^\W\d_]+", text.lower())
 
 
-def mqar_batch(batch: int, seq_len: int, seed: int = 0) -> TaskBatch:
-    """Multi-query associative recall of 5.6: seq_len // 2 distinct (key, value) writes, then every stored key asked once in random order."""
-    n_pairs = seq_len // 2
-    gen = t.Generator().manual_seed(seed)
-    keys = t.rand(batch, N_KEYS, generator=gen).argsort(-1)[:, :n_pairs]
-    values = t.randint(0, N_VALUES, (batch, n_pairs), generator=gen)
-    order = t.rand(batch, n_pairs, generator=gen).argsort(-1)
-    query_keys, answers = keys.gather(1, order), values.gather(1, order)
-    return TaskBatch(
-        keys=t.cat([keys, query_keys], dim=1),
-        values=t.cat([values, t.full_like(query_keys, N_VALUES)], dim=1),
-        answers=t.cat([t.full_like(keys, -100), answers], dim=1),
-    )
+def language_of(text: str) -> str:
+    """The language a reply is written in: the one with the most different everyday words in it. "unclear" for fewer than two, or a tie."""
+    found = set(_words(text))
+    hits = sorted(((len(found & words), language) for language, words in FUNCTION_WORDS.items()), reverse=True)
+    return hits[0][1] if hits[0][0] >= 2 and hits[0][0] > hits[1][0] else "unclear"
 
 
-def parity_batch(batch: int, seq_len: int, seed: int = 0) -> TaskBatch:
-    """Parity of 5.5: random bits, labelled at every position by the parity of the number of 1s so far."""
-    bits = t.randint(0, 2, (batch, seq_len), generator=t.Generator().manual_seed(seed))
-    return TaskBatch(keys=bits, values=t.zeros_like(bits), answers=bits.cumsum(-1) % 2)
+def language_named_in(text: str) -> str:
+    """The language a reply mentions by name, in any of the five languages. "none" if it names none or several."""
+    named = {LANGUAGE_NAMES[word] for word in _words(text) if word in LANGUAGE_NAMES}
+    return named.pop() if len(named) == 1 else "none"
 
 
-TASKS: dict[str, Callable[..., TaskBatch]] = {"MQAR": mqar_batch, "parity": parity_batch}
-CHANCE = {"MQAR": 1 / N_VALUES, "parity": 0.5}
+def codes_in(text: str) -> list[int]:
+    """Every different four-digit number that stands on its own in a reply ("4.817" and "4 817" count as 4817)."""
+    text = re.sub(r"(?<!\d)(\d)[., ](\d{3})(?!\d)", r"\1\2", text)  # 4.817 or 4 817
+    text = re.sub(r"(?<!\d)(\d)[ -](\d)[ -](\d)[ -](\d)(?!\d)", r"\1\2\3\4", text)  # 4 8 1 7 or 4-8-1-7
+    return sorted({int(number) for number in re.findall(r"(?<!\d)\d{4}(?!\d)", text)})
 
 
-# ---------------------------------------------------------------------------------------------- the cores, batched
-def causal_mask(seq: int, device) -> Tensor:
-    """(seq, seq) boolean mask, True where position t may read position s (s <= t)."""
-    return t.ones(seq, seq, dtype=t.bool, device=device).tril()
+# ---------------------------------------------------------------------------------------------- the toys of Part 4
+TOY_WIDTH, N_KEYS, N_VALUES, N_FILLER = 64, 64, 16, 32
+PARTNERS = ("nothing", "shift by one token", "width-4 convolution", "RG-LRU", "sLSTM", "mLSTM", "Hyena", "attention")
 
 
-def decayed_sum(log_decay: Tensor, writes: Tensor) -> Tensor:
-    """h_t = sum_{s<=t} exp(L_t - L_s) writes_s with L the running sum of log_decay: the RG-LRU scan, for every channel at once.
-
-    Shapes (batch, seq, channel). Written as one (seq, seq) weighting per channel instead of a loop, so that it is fast to train.
-    """
-    cum = log_decay.cumsum(1)
-    seq = cum.shape[1]
-    diff = cum[:, :, None, :] - cum[:, None, :, :]
-    weight = t.where(causal_mask(seq, cum.device)[None, :, :, None], diff, t.full_like(diff, -t.inf)).exp()
-    return (weight * writes[:, None, :, :]).sum(2)
+def next_door_batch(batch: int, generator: t.Generator, n_pairs: int = 24) -> tuple[Tensor, Tensor]:
+    """key value key value ..., then every key once more in another order. The answer at each repeated key is the value that followed it."""
+    kw = dict(generator=generator, device=generator.device)
+    keys = t.rand(batch, N_KEYS, **kw).argsort(-1)[:, :n_pairs]
+    values = t.randint(N_VALUES, (batch, n_pairs), **kw)
+    order = t.rand(batch, n_pairs, **kw).argsort(-1)
+    written = t.stack([keys, N_KEYS + values], -1).flatten(1)
+    return t.cat([written, keys.gather(1, order)], 1), values.gather(1, order)
 
 
-def rg_coefficients_torch(gate_logits: Tensor, decay_parameter: Tensor, c: float = 8.0) -> Tensor:
-    """Part 1's rg_coefficients, in PyTorch: exp(-c softplus(Lambda) sigmoid(gate))."""
-    return t.exp(-c * F.softplus(decay_parameter) * t.sigmoid(gate_logits))
+def under_a_heading_batch(batch: int, generator: t.Generator, n_sections: int = 6, nearest: int = 8, furthest: int = 20) -> tuple[Tensor, Tensor]:
+    """Sections of 21 tokens: a heading, then filler with one value in it, 8 to 20 tokens below the heading. Then every heading once more."""
+    kw = dict(generator=generator, device=generator.device)
+    headings = t.rand(batch, N_KEYS, **kw).argsort(-1)[:, :n_sections]
+    values = t.randint(N_VALUES, (batch, n_sections), **kw)
+    order = t.rand(batch, n_sections, **kw).argsort(-1)
+    sections = N_KEYS + N_VALUES + t.randint(N_FILLER, (batch, n_sections, furthest + 1), **kw)
+    sections[:, :, 0] = headings
+    sections.scatter_(2, t.randint(nearest, furthest + 1, (batch, n_sections, 1), **kw), (N_KEYS + values)[..., None])
+    return t.cat([sections.flatten(1), headings.gather(1, order)], 1), values.gather(1, order)
 
 
-def slstm_memory(z: Tensor, log_i: Tensor, log_f: Tensor, output_gate: Tensor) -> Tensor:
-    """Part 2's normalized scalar memory c/n for every channel, as a softmax over the writes.
-
-    The write s has weight exp(log_i_s + sum of log_f from s+1 to t) at time t; dividing by the sum of the weights cancels the forget
-    products' common part, so h_t is a softmax over s <= t of (log_i_s - F_s) with F the running sum of log_f.
-    """
-    forget_sum = log_f.cumsum(1)
-    scores = (log_i - forget_sum)[:, None, :, :].expand(-1, z.shape[1], -1, -1)
-    scores = scores.masked_fill(~causal_mask(z.shape[1], z.device)[None, :, :, None], -t.inf)
-    return output_gate * (scores.softmax(2) * z[:, None, :, :]).sum(2)
+TOY_TASKS: dict[str, Callable[..., tuple[Tensor, Tensor]]] = {"next door": next_door_batch, "under a heading": under_a_heading_batch}
 
 
-def mlstm_memory(q: Tensor, k: Tensor, v: Tensor, input_gate: Tensor, forget_gate: Tensor) -> Tensor:
-    """Part 2's mLSTM in its parallel form. q, k (batch, seq, dk), v (batch, seq, dv); gates (batch, seq), already activated and non-negative."""
-    forget_sum = forget_gate.clamp_min(1e-6).log().cumsum(1)
-    seq = q.shape[1]
-    log_w = forget_sum[:, :, None] - forget_sum[:, None, :] + input_gate.clamp_min(1e-6).log()[:, None, :]
-    weights = t.where(causal_mask(seq, q.device)[None], log_w, t.full_like(log_w, -t.inf)).exp()
-    scores = (q @ k.transpose(-1, -2)) / math.sqrt(k.shape[-1]) * weights
-    return (scores @ v) / scores.sum(-1, keepdim=True).abs().clamp_min(1.0)
+def show_toy_example(task: str, seed: int = 0) -> str:
+    """One small example of a task, with letters for keys and headings, numbers for values and dots for filler."""
+    small = {"next door": dict(n_pairs=4), "under a heading": dict(n_sections=3, nearest=3, furthest=6)}[task]
+    tokens, answers = TOY_TASKS[task](1, t.Generator().manual_seed(seed), **small)
+    names = {token: "ABCDEFGH"[i] for i, token in enumerate(dict.fromkeys(x for x in tokens[0].tolist() if x < N_KEYS))}
+    words = [names[x] if x < N_KEYS else (str(x - N_KEYS) if x < N_KEYS + N_VALUES else ".") for x in tokens[0].tolist()]
+    n = answers.shape[1]
+    return f"{task:>16}:  {' '.join(words[:-n])}  |  " + "  ".join(f"{word} -> {answer}" for word, answer in zip(words[-n:], answers[0].tolist()))
 
 
-def fft_causal_convolution_torch(x: Tensor, kernel: Tensor) -> Tensor:
-    """Part 3's causal channelwise convolution, in PyTorch. x (batch, seq, channel), kernel (kernel_len, channel)."""
-    n = x.shape[1] + kernel.shape[0] - 1
-    size = 1 << (n - 1).bit_length()
-    spectrum = t.fft.rfft(x, n=size, dim=1) * t.fft.rfft(kernel, n=size, dim=0)[None]
-    return t.fft.irfft(spectrum, n=size, dim=1)[:, : x.shape[1]]
+class Linears(nn.Module):
+    """One linear layer per seed, applied side by side: (seed, batch, tokens, d_in) -> (seed, batch, tokens, d_out)."""
 
-
-def hyena_core(values: Tensor, gate1: Tensor, gate2: Tensor, filter1: Tensor, filter2: Tensor) -> Tensor:
-    """Part 3's order-two operator in PyTorch: gate2 * conv(gate1 * conv(values, filter1), filter2)."""
-    return gate2 * fft_causal_convolution_torch(gate1 * fft_causal_convolution_torch(values, filter1), filter2)
-
-
-def local_attention_torch(q: Tensor, k: Tensor, v: Tensor, window: int) -> Tensor:
-    """Sliding-window causal softmax attention. q, k, v (batch, heads, seq, d)."""
-    seq = q.shape[-2]
-    pos = t.arange(seq, device=q.device)
-    allowed = (pos[None, :] <= pos[:, None]) & (pos[:, None] - pos[None, :] < window)
-    with sdpa_kernel(SDPBackend.MATH):  # the plain-PyTorch backend: slower than the fused ones, but its backward pass is deterministic
-        return F.scaled_dot_product_attention(q, k, v, attn_mask=allowed)
-
-
-# ---------------------------------------------------------------------------------------------- the mixers
-class RGLRUMixer(nn.Module):
-    """Griffin's recurrent branch: linear, short causal convolution, RG-LRU, gated by GELU of a second linear, then an output linear."""
-
-    def __init__(self, d: int, conv_width: int = 4):
+    def __init__(self, seeds: int, d_in: int, d_out: int):
         super().__init__()
-        self.W_in, self.W_gate, self.W_out = nn.Linear(d, d), nn.Linear(d, d), nn.Linear(d, d)
-        self.conv = nn.Conv1d(d, d, conv_width, groups=d, padding=conv_width - 1)
-        self.recurrence_gate, self.input_gate = nn.Linear(d, d), nn.Linear(d, d)
-        # a = exp(-8 softplus(Lambda) sigmoid(0)) starts between 0.9 and 0.999 over the channels, as in the Griffin paper
-        a0 = t.linspace(0.9, 0.999, d)
-        self.Lambda = nn.Parameter(t.log(t.expm1(-t.log(a0) / 4.0)))
+        self.weight = nn.Parameter((t.rand(seeds, d_in, d_out) * 2 - 1) / math.sqrt(d_in))
+        self.bias = nn.Parameter(t.zeros(seeds, 1, 1, d_out))
 
     def forward(self, x: Tensor) -> Tensor:
-        u = self.conv(self.W_in(x).transpose(1, 2))[..., : x.shape[1]].transpose(1, 2)
-        a = rg_coefficients_torch(self.recurrence_gate(x), self.Lambda)
-        h = decayed_sum(a.clamp_min(1e-6).log(), t.sqrt((1 - a**2).clamp_min(1e-6)) * t.sigmoid(self.input_gate(x)) * u)
-        return self.W_out(F.gelu(self.W_gate(x), approximate="tanh") * h)
+        return t.einsum("cbsi,cio->cbso", x, self.weight) + self.bias
 
 
-class SLSTMMixer(nn.Module):
-    """sLSTM memory with gates read from the input: z = tanh, exponential input gate, sigmoid forget gate, sigmoid output gate."""
+class LongFilter(nn.Module):
+    """Hyena's implicit filter: a small sine network turns each lag into one weight per channel, and an exponential window shrinks the far lags."""
 
-    def __init__(self, d: int):
-        super().__init__()
-        self.proj = nn.Linear(d, 4 * d)
-        self.out = nn.Linear(d, d)
-        with t.no_grad():  # start with forget gates near 1, so the memory is long
-            self.proj.bias[2 * d : 3 * d] = 3.0
-
-    def forward(self, x: Tensor) -> Tensor:
-        z, log_i, f_pre, o = self.proj(x).chunk(4, dim=-1)
-        return self.out(slstm_memory(t.tanh(z), log_i, F.logsigmoid(f_pre), t.sigmoid(o)))
-
-
-class MLSTMMixer(nn.Module):
-    """mLSTM matrix memory: queries, keys and values per head; scalar sigmoid input and forget gates per head; sigmoid output gate."""
-
-    def __init__(self, d: int, heads: int = 2):
-        super().__init__()
-        self.heads, self.qkv = heads, nn.Linear(d, 3 * d)
-        self.gates = nn.Linear(d, 2 * heads)
-        self.out_gate, self.out = nn.Linear(d, d), nn.Linear(d, d)
-        with t.no_grad():
-            self.gates.bias[heads:] = 3.0
-
-    def forward(self, x: Tensor) -> Tensor:
-        b, seq, d = x.shape
-        q, k, v = (a.reshape(b, seq, self.heads, -1).transpose(1, 2).reshape(b * self.heads, seq, -1) for a in self.qkv(x).chunk(3, -1))
-        i_pre, f_pre = self.gates(x).chunk(2, -1)
-        i = t.sigmoid(i_pre).transpose(1, 2).reshape(b * self.heads, seq)
-        f = t.sigmoid(f_pre).transpose(1, 2).reshape(b * self.heads, seq)
-        h = mlstm_memory(q, k, v, i, f).reshape(b, self.heads, seq, -1).transpose(1, 2).reshape(b, seq, d)
-        return self.out(t.sigmoid(self.out_gate(x)) * h)
-
-
-class ImplicitFilter(nn.Module):
-    """Part 3's implicit filter: a sine-MLP of [t, cos(pi t), sin(pi t)] with t = lag / (reference_length - 1), times exp(-lag * decay) per channel."""
-
-    def __init__(self, channels: int, hidden: int = 16, reference_length: int = 64, freq: float = 4.0):
+    def __init__(self, width: int, hidden: int = 16, reference_length: int = 128):
         super().__init__()
         self.reference_length = reference_length
-        self.W1 = nn.Parameter(t.randn(3, hidden) * freq / math.sqrt(3))
-        self.W2 = nn.Parameter(t.randn(hidden, channels) / math.sqrt(hidden))
-        self.log_decay = nn.Parameter(t.linspace(math.log(0.02), math.log(0.4), channels))
+        self.W1 = nn.Parameter(t.randn(3, hidden) * 4 / math.sqrt(3))
+        self.W2 = nn.Parameter(t.randn(hidden, width) / math.sqrt(hidden))
+        self.log_decay = nn.Parameter(t.linspace(math.log(0.02), math.log(0.4), width))
 
     def forward(self, length: int) -> Tensor:
         lag = t.arange(length, device=self.W1.device, dtype=self.W1.dtype)
-        pos = lag / max(self.reference_length - 1, 1)
-        feats = t.stack([pos, t.cos(t.pi * pos), t.sin(t.pi * pos)], -1)
-        return (t.sin(feats @ self.W1) @ self.W2) * t.exp(-lag[:, None] * self.log_decay.exp())
+        position = lag / (self.reference_length - 1)
+        features = t.stack([position, t.cos(t.pi * position), t.sin(t.pi * position)], -1)
+        return (t.sin(features @ self.W1) @ self.W2) * t.exp(-lag[:, None] * self.log_decay.exp())
 
 
-class HyenaMixer(nn.Module):
-    """Hyena order 2: three projections (a value and two gates), two implicit long filters, y = gate2 * conv(filter2, gate1 * conv(filter1, value))."""
+def rotary_attention(q: Tensor, k: Tensor, v: Tensor, heads: int = 2) -> Tensor:
+    """Plain causal attention over all earlier tokens, with rotary positions. (batch, tokens, width) each."""
+    batch, n, width = q.shape
+    q, k, v = (x.view(batch, n, heads, width // heads).transpose(1, 2) for x in (q, k, v))
+    half = width // heads // 2
+    angle = t.arange(n, device=q.device)[:, None] * 100.0 ** (-t.arange(half, device=q.device) / half)
+    cos, sin = angle.cos(), angle.sin()
 
-    def __init__(self, d: int, reference_length: int = 64):
+    def turn(x: Tensor) -> Tensor:
+        return t.cat([x[..., :half] * cos - x[..., half:] * sin, x[..., :half] * sin + x[..., half:] * cos], -1)
+
+    return F.scaled_dot_product_attention(turn(q), turn(k), v, is_causal=True).transpose(1, 2).reshape(batch, n, width)
+
+
+class ToyMixer(nn.Module):
+    """The learned projections around one way of mixing tokens. The mixing itself is a function from `cores`, called with (batch, tokens, width)."""
+
+    N_INPUTS = {"attention": 3, "shift by one token": 1, "width-4 convolution": 2, "RG-LRU": 2, "sLSTM": 4, "mLSTM": 4, "Hyena": 3}
+
+    def __init__(self, kind: str, seeds: int, cores: dict[str, Callable], width: int = TOY_WIDTH):
         super().__init__()
-        self.proj, self.out = nn.Linear(d, 3 * d), nn.Linear(d, d)
-        self.filter1, self.filter2 = ImplicitFilter(d, reference_length=reference_length), ImplicitFilter(d, reference_length=reference_length)
+        self.kind, self.core, self.width = kind, cores.get(kind), width
+        self.inputs, self.out = Linears(seeds, width, self.N_INPUTS[kind] * width), Linears(seeds, width, width)
+        if kind == "width-4 convolution":
+            self.kernel = nn.Parameter(t.randn(seeds, width, 4) / 2)
+        if kind == "RG-LRU":  # keep factors start between 0.9 and 0.999, as in the Griffin paper
+            self.gates = Linears(seeds, width, 2 * width)
+            self.decay = nn.Parameter(t.log(t.expm1(-t.log(t.linspace(0.9, 0.999, width)) / 4)).repeat(seeds, 1, 1, 1))
+        if kind == "sLSTM":  # forget gates start near 1, so the memory starts long
+            self.inputs.bias.data[..., 2 * width : 3 * width] = 3.0
+        if kind == "mLSTM":
+            self.gates = Linears(seeds, width, 2)
+            self.gates.bias.data[..., 1] = 3.0
+        if kind == "Hyena":
+            self.filters = nn.ModuleList(LongFilter(width) for _ in range(2 * seeds))
 
     def forward(self, x: Tensor) -> Tensor:
-        v, g1, g2 = self.proj(x).chunk(3, -1)
-        seq = x.shape[1]
-        return self.out(hyena_core(v, g1, g2, self.filter1(seq), self.filter2(seq)))
+        seeds, batch, n, width = x.shape
+        parts = self.inputs(x).split(width, -1)
+        flat = [part.flatten(0, 1) for part in parts]
+        if self.kind == "attention":
+            y = rotary_attention(*flat)
+        elif self.kind == "shift by one token":
+            y = F.pad(flat[0], (0, 0, 1, 0))[:, :-1]
+        elif self.kind == "width-4 convolution":
+            u = F.pad(parts[1].permute(1, 0, 3, 2).reshape(batch, seeds * width, n), (3, 0))
+            u = F.conv1d(u, self.kernel.reshape(seeds * width, 1, 4), groups=seeds * width)
+            y = F.gelu(flat[0]) * u.view(batch, seeds, width, n).permute(1, 0, 3, 2).flatten(0, 1)
+        elif self.kind == "RG-LRU":  # without the convolution that Griffin puts in front of it: that is a partner of its own here
+            keep, write = t.sigmoid(self.gates(parts[1])).split(width, -1)
+            log_a = -8 * F.softplus(self.decay) * keep - 1e-4  # never exactly 0, so the square root has a gradient
+            y = F.gelu(flat[0]) * self.core(flat[1], log_a.flatten(0, 1), write.flatten(0, 1))[0]
+        elif self.kind == "sLSTM":
+            z, log_i, forget, out_gate = flat
+            y = t.sigmoid(out_gate) * self.core(t.tanh(z), log_i, F.logsigmoid(forget))
+        elif self.kind == "mLSTM":
+            q, k, v, out_gate = flat
+            log_i, log_f = F.logsigmoid(self.gates(x)).flatten(0, 1).unbind(-1)
+            y = t.sigmoid(out_gate) * self.core(q, k, v, log_i, log_f)
+        else:  # Hyena: every seed has its own two filters
+            filters = [make(n) for make in self.filters]
+            y = t.cat([self.core(*(part[s] for part in parts), filters[2 * s], filters[2 * s + 1]) for s in range(seeds)])
+        return self.out(y.view(seeds, batch, n, width))
 
 
-class AttentionMixer(nn.Module):
-    """Multi-head causal attention, over everything before (window=None) or over the last `window` positions."""
+class ToyModel(nn.Module):
+    """Embedding, then for each layer a mixer and an MLP (both residual), then a readout over the 16 values. Several seeds side by side."""
 
-    def __init__(self, d: int, heads: int = 2, window: int | None = None):
+    def __init__(self, layers: Sequence[str], cores: dict[str, Callable], seeds: Sequence[int], width: int = TOY_WIDTH):
         super().__init__()
-        self.heads, self.window = heads, window
-        self.qkv, self.out = nn.Linear(d, 3 * d), nn.Linear(d, d)
+        n = len(seeds)
+        t.manual_seed(seeds[0])
+        self.embed = nn.Parameter(t.randn(n, N_KEYS + N_VALUES + N_FILLER, width))
+        self.mixers = nn.ModuleList(ToyMixer(kind, n, cores, width) if kind != "nothing" else None for kind in layers)
+        self.up = nn.ModuleList(Linears(n, width, 2 * width) for _ in layers)
+        self.down = nn.ModuleList(Linears(n, 2 * width, width) for _ in layers)
+        self.head = Linears(n, width, N_VALUES)
 
-    def forward(self, x: Tensor) -> Tensor:
-        b, seq, d = x.shape
-        q, k, v = (a.reshape(b, seq, self.heads, -1).transpose(1, 2) for a in self.qkv(x).chunk(3, -1))
-        if self.window is None:
-            with sdpa_kernel(SDPBackend.MATH):
-                out = F.scaled_dot_product_attention(q, k, v, is_causal=True)
-        else:
-            out = local_attention_torch(q, k, v, self.window)
-        return self.out(out.transpose(1, 2).reshape(b, seq, d))
-
-
-class NoMixer(nn.Module):
-    """The control with no communication between positions: each block is only its MLP."""
-
-    def forward(self, x: Tensor) -> Tensor:
-        return t.zeros_like(x)
+    def forward(self, tokens: Tensor) -> Tensor:
+        """tokens (seed, batch, n) -> logits (seed, batch, n, 16)"""
+        x = t.stack([embed[ids] for embed, ids in zip(self.embed, tokens)])
+        for mixer, up, down in zip(self.mixers, self.up, self.down):
+            if mixer is not None:
+                x = x + mixer(F.layer_norm(x, x.shape[-1:]))
+            x = x + down(F.gelu(up(F.layer_norm(x, x.shape[-1:]))))
+        return self.head(F.layer_norm(x, x.shape[-1:]))
 
 
-def make_mixer(kind: str, d: int, window: int = 4, layer: int = 0) -> nn.Module:
-    """The sequence mixer of layer `layer` for a kind of model. A hybrid is a recurrent layer followed by local attention."""
-    if kind == "softmax":
-        return AttentionMixer(d)
-    if kind == "rglru":
-        return RGLRUMixer(d)
-    if kind == "slstm":
-        return SLSTMMixer(d)
-    if kind == "mlstm":
-        return MLSTMMixer(d)
-    if kind == "hyena":
-        return HyenaMixer(d)
-    if kind == "hybrid":
-        return RGLRUMixer(d) if layer % 2 == 0 else AttentionMixer(d, window=window)
-    if kind == "window":
-        return AttentionMixer(d, window=window)
-    if kind == "mlp":
-        return NoMixer()
-    raise ValueError(f"unknown kind {kind!r}")
+@t.no_grad()
+def toy_accuracy(model: ToyModel, task: str, batch: int = 512, seed: int = 10_000, **task_settings) -> list[float]:
+    """Share of right answers on fresh sequences, one number per seed."""
+    device = model.embed.device
+    tokens, answers = TOY_TASKS[task](batch, t.Generator(device).manual_seed(seed), **task_settings)
+    logits = model(tokens.expand(len(model.embed), -1, -1))[:, :, -answers.shape[1] :]
+    return (logits.argmax(-1) == answers).float().mean((1, 2)).tolist()
 
 
-class Block(nn.Module):
-    """Pre-norm residual block: x + mixer(norm(x)), then x + MLP(norm(x))."""
-
-    def __init__(self, mixer: nn.Module, d: int):
-        super().__init__()
-        self.mixer, self.norm1, self.norm2 = mixer, nn.LayerNorm(d), nn.LayerNorm(d)
-        self.mlp = nn.Sequential(nn.Linear(d, 2 * d), nn.GELU(), nn.Linear(2 * d, d))
-
-    def forward(self, x: Tensor) -> Tensor:
-        x = x + self.mixer(self.norm1(x))
-        return x + self.mlp(self.norm2(x))
-
-
-class TinyLM(nn.Module):
-    """Embed (key, value), a few blocks that differ only in the mixer, and a head over the N_VALUES answers."""
-
-    def __init__(self, kind: str, d: int = 64, n_layers: int = 2, window: int = 4, seed: int = 0):
-        super().__init__()
-        t.manual_seed(seed)
-        self.kind = kind
-        self.key_emb, self.value_emb = nn.Embedding(N_KEYS, d), nn.Embedding(N_VALUES + 1, d)
-        self.blocks = nn.ModuleList(Block(make_mixer(kind, d, window, layer), d) for layer in range(n_layers))
-        self.norm, self.head = nn.LayerNorm(d), nn.Linear(d, N_VALUES)
-
-    def forward(self, keys: Tensor, values: Tensor) -> Tensor:
-        x = self.key_emb(keys) + self.value_emb(values)
-        for block in self.blocks:
-            x = block(x)
-        return self.head(self.norm(x))
-
-
-def count_parameters(model: nn.Module) -> int:
-    return sum(p.numel() for p in model.parameters())
-
-
-# ---------------------------------------------------------------------------------------------- training
-def train_model(
-    model: TinyLM, task: str, steps: int = 1200, batch_size: int = 64, lr: float = 3e-3, seed: int = 0, device: str = "cpu",
-) -> list[float]:
-    """Train with a random length from TRAIN_LENGTHS at every step. Returns the loss at every step."""
-    make_batch = TASKS[task]
-    rng = np.random.default_rng(seed)
-    model.to(device).train()
-    opt = t.optim.AdamW(model.parameters(), lr=lr, weight_decay=0.01)
-    sched = t.optim.lr_scheduler.OneCycleLR(opt, max_lr=lr, total_steps=steps, pct_start=0.1)
-    losses = []
+def train_toy(
+    layers: Sequence[str], task: str, cores: dict[str, Callable], seeds: Sequence[int] = (0, 1, 2), steps: int = 1200, batch: int = 64,
+    lr: float = 3e-3, device: t.device | str = "cpu",
+) -> ToyModel:
+    """Train one toy per seed, side by side on the same GPU step. `layers` lists the mixers from the bottom up, e.g. ("RG-LRU", "attention")."""
+    model = ToyModel(layers, cores, seeds).to(device)
+    parameters, n = list(model.parameters()), len(seeds)
+    optimizer = t.optim.AdamW(parameters, lr=lr, weight_decay=0.01)
+    schedule = t.optim.lr_scheduler.OneCycleLR(optimizer, max_lr=lr, total_steps=steps, pct_start=0.1)
+    generator = t.Generator(device).manual_seed(seeds[0])
     for _ in range(steps):
-        batch = make_batch(batch_size, int(rng.choice(TRAIN_LENGTHS)), seed=int(rng.integers(1 << 31)))
-        logits = model(batch.keys.to(device), batch.values.to(device))
-        loss = F.cross_entropy(logits.flatten(0, 1), batch.answers.to(device).flatten(), ignore_index=-100)
-        opt.zero_grad(set_to_none=True)
+        tokens, answers = TOY_TASKS[task](batch * n, generator)
+        tokens, answers = tokens.view(n, batch, -1), answers.view(n, batch, -1)
+        logits = model(tokens)[:, :, -answers.shape[-1] :]
+        loss = n * F.cross_entropy(logits.flatten(0, 2), answers.flatten())
+        optimizer.zero_grad(set_to_none=True)
         loss.backward()
-        t.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
-        opt.step()
-        sched.step()
-        losses.append(float(loss.detach()))
-    return losses
-
-
-def train_suite(kinds, tasks, seeds, steps: int = 1200, device: str = "cpu", progress=None) -> dict[tuple[str, str], list[TinyLM]]:
-    """Train one model for every (kind, task, seed). Returns {(kind, task): [model per seed]}, models in eval mode."""
-    models: dict[tuple[str, str], list[TinyLM]] = {}
-    jobs = [(kind, task, seed) for task in tasks for kind in kinds for seed in seeds]
-    bar = progress(jobs, desc="training") if progress else jobs
-    for kind, task, seed in bar:
-        model = TinyLM(kind, seed=seed)
-        train_model(model, task, steps=steps, seed=seed, device=device)
-        models.setdefault((kind, task), []).append(model.eval())
-    return models
-
-
-# ---------------------------------------------------------------------------------------------- RecurrentGemma
-RECURRENTGEMMA = "google/recurrentgemma-2b"
-RECURRENTGEMMA_REVISION = "3620f4ca9c5d16ee56c00180474a3201ec7f734a"
-
-
-def load_recurrentgemma_decay_parameters() -> dict[int, np.ndarray]:
-    """The RG-LRU decay parameter Lambda of every recurrent layer of the released RecurrentGemma-2B, as {layer: (2560,) array}.
-
-    The checkpoint is gated and about 11 GB, but each Lambda is 10 kB: this reads just those bytes from the safetensors shards
-    with HTTP range requests (your Hugging Face token needs access to google/recurrentgemma-2b).
-    """
-    import json
-    import struct
-
-    from huggingface_hub import HfFileSystem, hf_hub_download
-
-    weight_map = json.load(open(hf_hub_download(RECURRENTGEMMA, "model.safetensors.index.json", revision=RECURRENTGEMMA_REVISION)))["weight_map"]
-    fs, files, headers, out = HfFileSystem(), {}, {}, {}
-    for name, shard in weight_map.items():
-        if not name.endswith("rg_lru.recurrent_param"):
-            continue
-        if shard not in files:
-            files[shard] = fs.open(f"{RECURRENTGEMMA}/{shard}", revision=RECURRENTGEMMA_REVISION, block_size=1 << 16)
-            n = struct.unpack("<Q", files[shard].read(8))[0]
-            headers[shard] = (n, json.loads(files[shard].read(n)))
-        n, header = headers[shard]
-        start, stop = header[name]["data_offsets"]
-        assert header[name]["dtype"] == "F32"
-        files[shard].seek(8 + n + start)
-        out[int(name.split(".")[2])] = np.frombuffer(files[shard].read(stop - start), dtype=np.float32).copy()
-    return out
+        nn.utils.clip_grad_norm_(parameters, math.sqrt(n))
+        optimizer.step()
+        schedule.step()
+    return model.eval()
 
 
 # ---------------------------------------------------------------------------------------------- plots
-def plot_length_sweeps(results: dict[str, dict[str, np.ndarray]], lengths, train_max: int) -> None:
-    """Accuracy against test length, one panel per task: mean over seeds with the seed range shaded; controls dashed."""
-    fig, axes = plt.subplots(1, len(results), figsize=(6.4 * len(results), 4.4), squeeze=False)
-    for ax, (task, per_kind) in zip(axes[0], results.items()):
-        for kind, runs in per_kind.items():
-            runs = np.asarray(runs)
-            is_control = kind in CONTROLS
-            ax.plot(lengths, runs.mean(0), marker="o", markersize=4, linestyle="--" if is_control else "-", color=KIND_COLORS[kind], label=KIND_NAMES[kind])
-            if not is_control:
-                ax.fill_between(lengths, runs.min(0), runs.max(0), color=KIND_COLORS[kind], alpha=0.15)
-        ax.axhline(CHANCE[task], color=RED, linestyle=":", linewidth=1, label="guessing")
-        ax.axvline(train_max, color=GREY, linewidth=0.8)
-        ax.set(xscale="log", xticks=list(lengths), xticklabels=[str(n) for n in lengths], ylim=(0, 1.02), xlabel="test sequence length",
-               ylabel="accuracy at the labelled positions", title=f"{task}: trained on lengths up to {train_max}")
-        ax.minorticks_off()
-    axes[0][-1].legend(frameon=False, fontsize=7, loc="center left", bbox_to_anchor=(1.01, 0.5))
-    plt.tight_layout()
+def _clean(ax) -> None:
+    ax.spines[["top", "right"]].set_visible(False)
+
+
+def plot_crossing(results: dict[str, list[tuple[np.ndarray, np.ndarray, np.ndarray]]], languages: Sequence[str] = LANGUAGES) -> None:
+    """One row of panels per wording: the language each crossed model speaks, whose code it gives, and how often it does both.
+
+    results[wording] = one (language, code, both) triple per set of messages. Every cell is filled in proportion to its replies; grey is "none of the four".
+    """
+    n, colors = len(languages), [LANGUAGE_COLORS[name] for name in languages]
+    fig, axes = plt.subplots(len(results), 3, figsize=(12.6, 3.7 * len(results) + 0.7), squeeze=False)
+    for row, (wording, scores) in zip(axes, results.items()):
+        language, code, both = (np.stack(part) for part in zip(*scores))
+        for ax, answers, title in ((row[0], language, "which language does it speak?"), (row[1], code, "whose code does it give?")):
+            for i in range(n):
+                for j in range(n):
+                    left = j - 0.48
+                    for k, color in [*enumerate(colors), (-1, GREY)]:
+                        share = float((answers[:, i, j] == k).mean())
+                        ax.barh(i, 0.96 * share, left=left, height=0.94, color=color, linewidth=0)
+                        left += 0.96 * share
+            ax.set_title(title, fontsize=11)
+        cells = both.mean(0)
+        row[2].imshow(cells, cmap="Greys", vmin=0, vmax=1.6, extent=(-0.5, n - 0.5, n - 0.5, -0.5))
+        for i in range(n):
+            for j in range(n):
+                row[2].text(j, i, f"{cells[i, j]:.0%}", ha="center", va="center", color="white" if cells[i, j] > 0.75 else INK, fontsize=11)
+        row[2].set_title("the row's language AND the column's code", fontsize=11)
+        for ax in row:
+            ax.set(xticks=range(n), yticks=range(n), xlim=(-0.5, n - 0.5), ylim=(n - 0.5, -0.5), aspect="equal")
+            ax.set_xticklabels(languages, fontsize=9)
+            ax.set_yticklabels(languages, fontsize=9)
+            ax.tick_params(length=0)
+            ax.spines[:].set_visible(False)
+            ax.set_xlabel("attention list from the message in ...", fontsize=9)
+        row[0].set_ylabel(f"message: {wording}\n\nrunning state from the message in ...", fontsize=9)
+    handles = [plt.Rectangle((0, 0), 1, 1, color=color) for color in [*colors, GREY]]
+    fig.legend(handles, [*(f"{name} (language, or its message's code)" for name in languages), "none of the four"], loc="lower center", ncol=3, frameon=False, fontsize=9)
+    fig.tight_layout(rect=(0, 0.09 if len(results) > 1 else 0.14, 1, 1))
     plt.show()
 
 
-def plot_traces(traces: dict[str, np.ndarray], controls: dict[str, np.ndarray], title: str) -> None:
-    """Fraction of the first response left at each lag, one line per mechanism, controls dashed."""
-    fig, ax = plt.subplots(figsize=(8, 4))
-    for name, trace in traces.items():
-        ax.plot(trace, marker="o", markersize=4, label=name)
-    for name, trace in controls.items():
-        ax.plot(trace, linestyle="--", color=GREY, label=name)
-    ax.axhline(0, color="black", linewidth=0.7)
-    ax.set(xlabel="lag after the write", ylabel="fraction of the first response", title=title)
-    ax.legend(frameon=False, fontsize=8)
-    plt.tight_layout()
-    plt.show()
-
-
-def plot_quiz_runs(values: dict[str, float], title: str, ylabel: str, baselines: dict[str, float] | None = None) -> None:
-    """One bar per quiz run, with named horizontal baselines."""
-    fig, ax = plt.subplots(figsize=(9, 3.6))
-    ax.bar(list(values), list(values.values()), color=BLUE)
-    for (name, level), style in zip((baselines or {}).items(), [":", "--", "-."]):
-        ax.axhline(level, color=RED, linestyle=style, label=name)
-    ax.set(title=title, ylabel=ylabel)
-    ax.tick_params(axis="x", labelsize=8)
-    if baselines:
-        ax.legend(frameon=False)
-    plt.tight_layout()
-    plt.show()
-
-
-def plot_decay_spectra(released: dict[int, np.ndarray], ours: dict[str, np.ndarray]) -> None:
-    """Memory horizon of every RG-LRU channel (tokens until a write is at 1%, at a neutral gate): one box per released layer, and our trained blocks as lines."""
-    fig, ax = plt.subplots(figsize=(9, 4))
-    layers = sorted(released)
-    ax.boxplot([np.log10(np.clip(released[layer], 1e-1, 1e9)) for layer in layers], positions=range(len(layers)), widths=0.6, showfliers=False)
-    ax.set_xticks(range(len(layers)), [str(layer) for layer in layers])
-    for (name, horizon), color in zip(ours.items(), [BLUE, ORANGE, GREEN, RED]):
-        ax.axhline(np.log10(np.median(horizon)), color=color, linestyle="--", linewidth=1, label=f"median, {name}")
-    ax.set(xlabel="RecurrentGemma-2B layer (boxes: 2,560 channels; whiskers: 1.5 x IQR)", ylabel="log10 horizon (tokens)", title="How far back does an RG-LRU channel remember?")
-    ax.legend(frameon=False, fontsize=7, ncol=2)
-    plt.tight_layout()
+def plot_partner_table(table: dict[tuple[str, str, str], list[float]], guessing: dict[str, float]) -> None:
+    """Accuracy of every partner: on "next door" under and over attention, and on "under a heading" under it. Dots are seeds."""
+    panels = [("next door", "under", "value next to its key,\npartner UNDER attention"), ("next door", "over", "value next to its key,\npartner OVER attention"),
+              ("under a heading", "under", "value 8 to 20 tokens below its heading,\npartner UNDER attention")]
+    partners = [p for p in PARTNERS if ("next door", p, "under") in table]
+    fig, axes = plt.subplots(1, 3, figsize=(12.6, 0.42 * len(partners) + 1.5), sharey=True)
+    for ax, (task, place, title) in zip(axes, panels):
+        for y, partner in enumerate(partners):
+            if (task, partner, place) in table:
+                scores = table[task, partner, place]
+                control = partner in ("nothing", "shift by one token", "width-4 convolution")
+                ax.barh(y, np.mean(scores), height=0.62, color=GREY if control else BLUE)
+                ax.plot(scores, [y] * len(scores), "o", color=INK, markersize=3.5)
+        ax.axvline(guessing[task], color=RED, linestyle="--", linewidth=1.2)
+        ax.set(xlim=(0, 1.03), xlabel="share of right answers", yticks=range(len(partners)), yticklabels=partners)
+        ax.set_title(title, fontsize=10)
+        ax.tick_params(axis="y", length=0)
+        _clean(ax)
+    axes[0].invert_yaxis()
+    axes[0].annotate("attention\nwithout help", (guessing["next door"], 0.0), xytext=(guessing["next door"] + 0.08, 0.2), color=RED, fontsize=8, va="center")
+    fig.tight_layout()
     plt.show()
