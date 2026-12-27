@@ -1549,10 +1549,10 @@ r'''
 The motion branch reads the velocity with error **0.005**, against **0.729** for the random encoder and **0.012** for the shuffled-pair twin. That last number is low for a network trained on mismatched frames; the experiments below show what such a network does learn.
 With no network, the shift of the picture's brightness centroid gives the velocity exactly. So with one digit on a black canvas, reading velocity is no evidence of tracking anything.
 
-The content branch reads the digit with error **0.683**, against **0.929** for the random encoder. It is not thanks to the content objective: the shuffled-pair twin, whose second view shows a different digit, reads **0.650**, and the twin without VICReg's variance and covariance terms **0.665**.
+The content branch reads the digit with error **0.688**, against **0.929** for the random encoder. It is not thanks to the content objective: the shuffled-pair twin, whose second view shows a different digit, reads **0.658**, and the twin without VICReg's variance and covariance terms **0.662**.
 A thumbnail of 8 x 8 pixels around the digit, with no network, reads it with **0.573**.
 
-**Dropping VICReg's variance and covariance terms shrinks the encoder's features and costs the digit probe nothing.** Without them the content branch's feature spread goes from 0.053 to 0.016, but the digit is read as well (0.665 against 0.683) and the effective rank is higher (2.8 against 2.1).
+**Dropping VICReg's variance and covariance terms shrinks the encoder's features and costs the digit probe nothing.** Without them the content branch's feature spread goes from 0.056 to 0.016, but the digit is read as well (0.662 against 0.688) and the effective rank is higher (2.8 against 2.1).
 These are the encoder's features, one step before the projector where those terms act: Part 4 checks both layers.
 
 </details>
@@ -1646,10 +1646,10 @@ r'''
 
 Read the columns as one score per encoder, and the rows as what happens when we intervene:
 
-- **Ordinary clips**: the trained model's velocity is read with a mean absolute error of 0.16 pixels per frame (a random encoder: 2.04).
-- **Motion ablated** (frame 0 shown twice): the velocity the probe reads shrinks from 2.50 pixels in size to 0.07, close to zero. That is a direct comparison with zero; an error equal to that of always answering zero (2.51) would not by itself show it.
+- **Ordinary clips**: the trained model's velocity is read with a mean absolute error of 0.15 pixels per frame (a random encoder: 2.04).
+- **Motion ablated** (frame 0 shown twice): the velocity the probe reads shrinks from 2.50 pixels in size to 0.08, close to zero. That is a direct comparison with zero; an error equal to that of always answering zero (2.51) would not by itself show it.
   The random encoder's readings on still clips are 0.62 in size.
-- **Content read from frame 1** (the digit displaced by up to 5 pixels in each direction, with the digit probe fitted on frame 0): the trained model reads 68% of the digits from frame 0 and 66% from frame 1, but it gives **the same answer on both frames for only 75% of clips**.
+- **Content read from frame 1** (the digit displaced by up to 5 pixels in each direction, with the digit probe fitted on frame 0): the trained model reads 67% of the digits from frame 0 and 65% from frame 1, but it gives **the same answer on both frames for only 76% of clips**.
   So the digit reading is about as *accurate* after a displacement, and not *invariant* to it: about a quarter of the individual answers change. The random encoder agrees with itself on 48%.
 
 The shuffled-pair twin reads ordinary velocity with an error of 0.24 pixels, far better than a random encoder although it never saw a digit move. The next experiment is a sharper test of the flow.
@@ -1884,11 +1884,11 @@ r'''
 <details><summary>Answer</summary>
 
 Look at the columns **direction right** and **error** together. A model that only knew "the picture as a whole moved" would answer 0 for both digits and be wrong by 4 on every one.
-MC-JEPA gets the direction right on 100% of the clips: its flow on the left digit is -2.9 and on the right one +2.5 when A moves up and B moves down, and +2.8 and -2.6 when the clip is played backwards.
-**Both signs flip with the motions**, although it was trained only on pictures with one digit. It underestimates the speed (mean absolute error 1.32 pixels).
+MC-JEPA gets the direction right on 100% of the clips: its flow on the left digit is -2.9 and on the right one +2.5 when A moves up and B moves down, and +2.8 and -2.7 when the clip is played backwards.
+**Both signs flip with the motions**, although it was trained only on pictures with one digit. It underestimates the speed (mean absolute error 1.29 pixels).
 The one-frame guesser scored 0.52 and 0.48 on these clips. Over a clip and its reverse its two scores add to 1 by construction, so what matters is that both are near 0.5.
 
-The controls fall behind, but not to nothing: the network that only ever warped mismatched pairs gets every direction right on 64% of the clips (error 2.44), the shuffled-pair twin on 67% and the twin without variance terms on 82%, where guessing each digit's direction would give 25%.
+The controls fall behind, but not to nothing: the network that only ever warped mismatched pairs gets every direction right on 66% of the clips (error 2.45), the shuffled-pair twin on 67% and the twin without variance terms on 83%, where guessing each digit's direction would give 25%.
 Making one picture look like another rewards finding where each patch's ink went, and that question has an answer even between two different digits. Only the untrained network answers nothing.
 
 **But look at the last row.** "One shift and one slope" means: give the whole picture a vertical velocity that changes steadily from left to right. That is a very crude model of motion, with two numbers for the whole frame, and it solves this test perfectly. The test needs one more digit.
@@ -1934,8 +1934,8 @@ r'''
 
 <details><summary>Answer</summary>
 
-**No shift and slope gets a single clip right** (the last row: 0.00, error 3.56), and MC-JEPA still gets all three directions right on **86%** of the clips (error 2.03). Its flow follows each digit separately.
-The network trained on mismatched pairs for the flow alone manages 30%, the shuffled-pair twin 39% and the twin without variance terms 39%, where guessing would give 12.5%.
+**No shift and slope gets a single clip right** (the last row: 0.00, error 3.56), and MC-JEPA still gets all three directions right on **85%** of the clips (error 2.03). Its flow follows each digit separately.
+The network trained on mismatched pairs for the flow alone manages 24%, the shuffled-pair twin 34% and the twin without variance terms 38%, where guessing would give 12.5%.
 
 Two limits. The flow head is a small convolutional network, so it is *built* to answer from a neighbourhood: what training supplies is what to say there, not the locality itself.
 And these are single training runs, and the flow branch varies from seed to seed (the velocity error ran from 0.005 to 0.011 over five seeds in our run; your motion numbers will differ a little from these), so the gap between MC-JEPA and the twin that lacks only the variance terms should not be read as something those terms do.
@@ -2073,13 +2073,13 @@ r'''
 <details><summary>Answer</summary>
 
 **A test with a leak in it.** On the first set every clip has the same answer, so a constant scores **100%**: a score there says nothing about seeing. Playing the clips backwards as well takes the constant down to 50%.
-It doesn't touch your few lines, which still get **100%**, against MC-JEPA's 86%, because with the answer to one digit they have all three: two patterns still leak.
+It doesn't touch your few lines, which still get **100%**, against MC-JEPA's 85%, because with the answer to one digit they have all three: two patterns still leak.
 On the clips where each digit chooses for itself your lines know nothing about the other two and get all three right on 27% of the clips, about the 25% you derived, and the constant gets about 12.5%.
-MC-JEPA gets 95% there. Its flow has no pattern to lean on, since it was trained on single digits.
+MC-JEPA gets 94% there. Its flow has no pattern to lean on, since it was trained on single digits.
 
 The random encoder's 13% there is not skill either. Its flow is a few hundredths of a pixel and points up on every digit of every clip, and the score asks only for the sign: so it is right exactly on the clips where all three digits go up, one in eight.
 
-Compare the last row. A shear handed the truth gets every sign right except for up, down, up and down, up, down, so its share of clips is high (73%), with a speed error of 1.80 pixels. MC-JEPA beats it on directions and not on speed (1.91 pixels): it underestimates how fast each digit moves.
+Compare the last row. A shear handed the truth gets every sign right except for up, down, up and down, up, down, so its share of clips is high (73%), with a speed error of 1.80 pixels. MC-JEPA beats it on directions and not on speed (1.89 pixels): it underestimates how fast each digit moves.
 
 </details>
 '''
@@ -2157,7 +2157,7 @@ r'''
 
 <details><summary>Answer</summary>
 
-Your matcher gets **every** direction right on all three sets, with zero error: better than MC-JEPA's 95% and 1.91 pixels. So this benchmark does not need a network.
+Your matcher gets **every** direction right on all three sets, with zero error: better than MC-JEPA's 94% and 1.89 pixels. So this benchmark does not need a network.
 What it had to be told is where the digits are and that there are only two speeds, up 4 and down 4.
 The claim that survives is smaller and still worth having: **without any labels, the network learned to read local shifts**, which a hand-written matcher reads better when you give it those two facts.
 
@@ -2228,7 +2228,7 @@ r'''
 
 <details><summary>Answer</summary>
 
-No. The matcher gets **every** direction right, with an error of **0.04** pixels; MC-JEPA gets 88% with 1.97 pixels, its speeds pulled towards the range it was trained on.
+No. The matcher gets **every** direction right, with an error of **0.04** pixels; MC-JEPA gets 87% with 1.96 pixels, its speeds pulled towards the range it was trained on.
 These clips are clean: whole-number shifts, no noise, no change of shape. There, searching for the shift is close to exact, and we found no version of this task in which the network wins. Real video has blur, occlusion and changes of appearance, which this lesson does not test.
 
 **The habit to keep:** before crediting a model with a skill, try to pass the test without it, first with a constant, then with the simplest reading of the input you can write.
@@ -2428,7 +2428,7 @@ r'''
 - **Time series: in scale, yes; in content, not entirely.** A feature spread of 0.000 against 0.441. On the raw features its error is 0.999, but with one common scale it is 0.303, as with standardising.
   So the raw-scale failure does not show that the information is gone. The features are tiny, and a ridge penalty that is small for features of size 1 is crushing for features a thousand times smaller. What a downstream layer can use depends on the scale it expects.
 - **Video: yes, exactly where the loss acts.** VICReg's terms act on the projector's output. With them its spread is **0.37**; the twin trained without them ends at **0.000**, as flat as an untrained network's: a constant, which satisfies the invariance term perfectly.
-  The encoder features one step earlier only shrink (0.016 against 0.053, untrained 0.000) and the digit is read from them as well. Check the layer the loss touches **and** the layer you use.
+  The encoder features one step earlier only shrink (0.016 against 0.056, untrained 0.000) and the digit is read from them as well. Check the layer the loss touches **and** the layer you use.
 
 Two cells that look like faults. A dash means "not run": the time series has no projector, and the raw-scale check needs one factor to read, so we run it for the time series only. And the random encoder's content spread of 0.000 is real: an untrained convolutional net averaged over a mostly black picture gives almost the same 64 numbers for every digit (they vary by less than 0.0001).
 
@@ -2446,9 +2446,9 @@ r'''
 
 Shuffling the pairs ruins the time series (slow frequency 0.007 to 0.117) and barely hurts velocity (0.005 to 0.012).
 The hidden part of a series can only be predicted from *that* series, so a teacher that reads another one asks for nothing learnable.
-Measuring a displacement can be learned by warping any picture onto any other: the flow objective rewards finding where ink went, whether or not the two frames show the same digit, and the network trained on mismatched pairs for the flow alone gets both opposite motions right on 64% of the clips, where guessing gives 25%.
+Measuring a displacement can be learned by warping any picture onto any other: the flow objective rewards finding where ink went, whether or not the two frames show the same digit, and the network trained on mismatched pairs for the flow alone gets both opposite motions right on 66% of the clips, where guessing gives 25%.
 Shuffling changes **both** of MC-JEPA's objectives at once (the warp gets another clip's frame, the content loss another digit), so this table cannot say which of the two mattered.
-And the small difference on one digit is not the whole story: with three digits moving independently (Part 3) MC-JEPA got 95% of clips right and the shuffled-pair twin 47%.
+And the small difference on one digit is not the whole story: with three digits moving independently (Part 3) MC-JEPA got 94% of clips right and the shuffled-pair twin 40%.
 
 Three more things to see in the numbers of Parts 2 and 3:
 
@@ -2545,7 +2545,7 @@ It's the most useful thing that can happen in this lesson, because it shows you 
 > ```
 
 **The baseline.** Every question changes one call from this lesson. Each is run with two seeds (0 and 1) and reports the mean, and all probe errors are normalised (0 reads the factor perfectly, 1 is no better than the average).
-Your runs: the time-series instance's frequency error was 0.007 (three visible patches); MC-JEPA's content branch read the digit with error 0.683, and its motion branch the velocity with 0.005 against a random encoder's 0.729.
+Your runs: the time-series instance's frequency error was 0.007 (three visible patches); MC-JEPA's content branch read the digit with error 0.688, and its motion branch the velocity with 0.005 against a random encoder's 0.729.
 '''
 
 # ! CELL TYPE: markdown
@@ -2755,11 +2755,11 @@ If you chose d or e, you expected loudness alone to decide. If you chose a or b,
 <details>
 <summary>Reveal - Q3: did the content objective teach the digit?</summary>
 
-The digit probes' errors: B (flow losses alone) **0.669** (seeds 0.677 and 0.661), C (both objectives) **0.691** (seeds 0.694 and 0.689), A (the random encoder's motion branch) **0.953**.
+The digit probes' errors: B (flow losses alone) **0.660** (seeds 0.662 and 0.658), C (both objectives) **0.693** (seeds 0.684 and 0.703), A (the random encoder's motion branch) **0.953**.
 
 **Answer: B = C < A.**
 
-The tie width of 0.1 was chosen after a two-seed pilot; any width from 0.03 to 0.26 gives this same key.
+The tie width of 0.1 was chosen after a two-seed pilot; any width from 0.04 to 0.25 gives this same key.
 
 **The mental model.** The content branch is the encoder's own map, and the encoder is shared. A network that has to say where the ink went needs features that describe the strokes, and those strokes are what a linear probe reads the digit from.
 Part 3 already hinted at it: the twins with a different digit as second view, or without the variance terms, read the digit as well as MC-JEPA. Here the content objective is gone altogether and the reading is no worse.
@@ -2771,7 +2771,7 @@ If you put C below B, you expected the content objective to be what teaches the 
 <details>
 <summary>Reveal - Q4: no content objective</summary>
 
-With the flow losses alone the velocity error is **0.0034**, against 0.0051 with both objectives and 0.729 for a random encoder.
+With the flow losses alone the velocity error is **0.0034**, against 0.0049 with both objectives and 0.729 for a random encoder.
 
 **Answer: a.**
 
@@ -2785,11 +2785,11 @@ If you chose b, c, d or e, you expected the shared encoder to need both objectiv
 <details>
 <summary>Reveal - Q5: faster than anything it saw</summary>
 
-The velocity error on the fast clips is **0.15** (seeds 0.151 and 0.156), against 0.005 on ordinary ones. The direction is right in 100% of the cases, and the size is read as 6.5 and 7.0 pixels on average where the truth is about 10.
+The velocity error on the fast clips is **0.18** (seeds 0.148 and 0.210), against 0.006 and 0.009 on ordinary ones. The direction is right in 100% of the cases, and the size is read as 6.5 and 6.2 pixels on average where the truth is about 10.
 
 **Answer: d.**
 
-The error is divided by the variance of the fast clips' velocities, about 101. Divided by the ordinary clips' 8.3, the same squared errors would read about 1.9, in interval e.
+The error is divided by the variance of the fast clips' velocities, about 101. Divided by the ordinary clips' 8.3, the same squared errors would read about 2.2, in interval e.
 
 **The mental model.** The network learned where ink went, over displacements up to 5 pixels. Beyond them it still points the right way and stops short: the error is that shortfall, small next to the velocity itself but many times the ordinary error.
 A reading that only interpolated its training examples would have failed outright; one that had learned the geometry exactly would have lost nothing.
