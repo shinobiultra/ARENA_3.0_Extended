@@ -225,7 +225,7 @@ chapters:
       - number: "6.5"
         title: Crosscoders and Model Diffing
         dir: part5_crosscoders
-        description: "Build a crosscoder on a planted pair of toy models and read its decoder-norm ratios, then train L1 and BatchTopK crosscoders on Qwen2.5-0.5B and its Instruct version, and test which chat-only latents survive latent scaling and a base-against-base control."
+        description: "Build a crosscoder on a planted pair of toy models and read its decoder-norm ratios, then train one on Qwen2.5-0.5B and its Instruct version, check it against a base-against-base control, and plant a feature to see whether it or a one-second linear rival finds it first."
         sources: [chapter6_sparse_feature_methods/exercises/part5_crosscoders]
         requirements: [sparse.crosscoders]
         prerequisites: ["6.1"]
@@ -775,7 +775,7 @@ chapters:
       - number: "14.3"
         title: Action-Conditioned World Models and Latent Planning
         dir: part3_action_conditioned_planning
-        description: "Plan to a picture: train an action-conditioned predictor on a frozen V-JEPA 2's features of a rendered two-jointed arm, search for actions that make the imagined latent match a goal image with CEM, open-loop and receding-horizon, against shuffled-action and random controls, then ask with action Jacobians and probes which directions of the latent the actions can reach."
+        description: "Plan to a picture: train an action-conditioned predictor on a frozen V-JEPA 2's features of a rendered two-jointed arm, search for actions that make the imagined latent match a goal image with CEM, open-loop and receding-horizon, against shuffled-action and random controls. Then compare the planner with a hand-written rule that reads the arm off its colours, and repaint the scene to see what each of them relies on."
         sources: []
         requirements: [jepa.vjepa2_action_conditioned, world.latent_planning, world.controllable_variables, jepa.jepa_vla, jepa.act_jepa, world.large_robot_models]
         prerequisites: ["14.1", "14.2", "2.5"]
