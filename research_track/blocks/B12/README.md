@@ -32,7 +32,7 @@ python -m research_track.blocks.B12.collect                    # Qwen2.5 and Smo
 python -m research_track.blocks.B12.collect --larger --save    # Qwen3-1.7B, for W60
 ```
 
-Our own file comes from one such run, except for Qwen3's two parts. W60 says how we got those.
+Our own file comes from one such run, with two exceptions. W60 says how we got Qwen3's part. And we copied the states at the end of W56 later, on a CPU.
 
 After each week, this guide has an optional bonus, which isn't in the notebooks: the same question in a **toy model** that needs only NumPy and a second. A small labeler has to say whether there's a cup at the front of a scene. For each of 160 generated scenes it sees one reading of the front and a cue from the background. Each scene comes as two *twins* with the same front. In one the background agrees with it, and in the other it says the opposite.
 
