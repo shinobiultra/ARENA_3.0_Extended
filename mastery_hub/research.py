@@ -332,6 +332,7 @@ def render_guide(week: str, name: str, course: Course, *, focus: str | None = No
         count = len(cases("course_cases"))
         nav(
             link(f"{count} more worked comparisons", week=week, guide="course_cases"),
+            link("What would change your answer?", week=week, guide="comparisons"),
             link("Math experiments in NumPy", week=week, guide="math_cases"),
             link("Which control could change the answer?", week=week, guide="controls"),
             link("Prove or disprove a claim", week=week, guide="proofs"),

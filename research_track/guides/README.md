@@ -32,6 +32,10 @@ Which features deserve a fixed budget? Can you choose a probe width without peek
 the evaluation labels? Try [five short experiments](controls.md) in W18, W19, W22,
 W35 and W44. Each replaces one comparison and uses the same weekly write-up.
 
+Every week has a course method or a worked comparison. In [thirteen new cases](comparisons.md),
+use a small change to test whether your answer holds. For example, in [W45](comparisons.md#w45),
+count the people an alarm interrupts, then change how you group the tickets.
+
 For a longer problem, [prove or disprove a claim](proofs.md). Use W14 to test a perfect
 correlation, W31 to predict the effect of deleting a coordinate or W53 to measure the
 uncertainty of a two-model audit.

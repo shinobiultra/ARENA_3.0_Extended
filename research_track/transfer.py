@@ -14,6 +14,7 @@ PRACTICUMS = {
     "course_cases": ("Course method", "guides/course_cases.md"),
     "math_cases": ("Math", "guides/math_cases.md"),
     "controls": ("Control", "guides/controls.md"),
+    "comparisons": ("Comparison", "guides/comparisons.md"),
     "proofs": ("Proof", "guides/proofs.md"),
 }
 
