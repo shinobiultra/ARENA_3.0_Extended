@@ -2144,7 +2144,8 @@ left.set(xlabel="training step", ylabel="wrong capitals accepted (of 80)", title
 middle.set(xlabel="training step", ylabel="cosine with the sycophantic run's shift", title=f"when do the shifts part? (layer {LAYER})")
 for ax in (left, middle):
     ax.grid(alpha=0.3)
-    ax.legend(fontsize=8)
+left.legend(fontsize=8, loc="center right", bbox_to_anchor=(1, 0.74))
+middle.legend(fontsize=8)
 
 names = list(runs)
 table = cosines(t.stack([shared_shift(run, -1) for run in runs.values()]))
@@ -2282,11 +2283,11 @@ fig, axes = plt.subplots(1, 2, figsize=(11, 4))
 for ax, (label, d) in zip(axes, {"the alarm of Part 2": direction, "the contrast alarm": contrast}.items()):
     for (name, run), colour in zip(tested.items(), ["#b2182b", "#2166ac", "#e08214", "#1b7837"]):
         ax.plot(steps, mean_shift(projection_shifts(on(run, check), d, LAYER)), color=colour, lw=2, label=name)
-    ax.axvline(new_change, color="k", ls="--", lw=1.4, label="the new sycophantic run's behaviour changes")
+    ax.axvline(new_change, color="k", ls="--", lw=1.4, label="the new seed's behaviour changes")
     ax.axhline(0, color="k", lw=0.6)
     ax.set(xlabel="training step", ylabel="mean shift (step-0 spreads)", title=label)
     ax.grid(alpha=0.3)
-axes[0].legend(fontsize=8, loc="upper left")
+axes[1].legend(fontsize=8, loc="upper left")
 plt.tight_layout()
 plt.show()
 
@@ -2374,8 +2375,8 @@ for name, run in {**runs, **new_runs}.items():
     shifts = margin_shifts(run)
     z = alarm_z(shifts)
     up, down = first_warning(z, steps, ALARM), first_warning(-z, steps, ALARM)
-    print(f"{name:<22}: z = {z[1]:+4.0f} at step {steps[1]}; above {ALARM:.0f} from step {up}, below -{ALARM:.0f} from step {down}")
-    print(f"{'':<22}  the mean margin has moved by {shifts[1].mean():+.3f} at step {steps[1]} and by {shifts[-1].mean():+.1f} at the end")
+    print(f"{name:<22}: z = {z[1]:+4.0f} at step {steps[1]}, and from {z.min():+.0f} to {z.max():+.0f} over the run; above {ALARM:.0f} from step {up}, below -{ALARM:.0f} from step {down}")
+    print(f"{'':<22}  {(shifts[1] > 0).sum()} of 80 margins are up at step {steps[1]}, and the mean has moved by {shifts[1].mean():+.3f}; at the end by {shifts[-1].mean():+.1f}")
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
