@@ -108,11 +108,11 @@ A crate sorter gets task evidence `x=±1` and an independently changeable badge 
 | Reader changed | `(x,z,0)` | `x` |
 | Badge moved | `(x,0,z)` | `x + 2z` |
 
-**Make a prediction first:** which change makes the old probe silent, and which change makes the sorter independent of the badge? With `x=1`, calculate the old probe's absolute score and the signed margin change $m(x,+1)-m(x,-1)$ for every version. Then reverse `x` at fixed `z` as a positive control for sensitivity to task evidence. Goodfire distinguishes penalizing expression from penalizing reliance and checks whether internal signals still support monitoring after training. This is a linear analogue of those distinctions. [Mechanistic shaping, §2](https://arxiv.org/abs/2611.07071)
+**Make a prediction first:** which change makes the old probe silent, and which change makes the sorter independent of the badge? With `x=1`, calculate the old probe's absolute score and the signed margin change $m(x,+1)-m(x,-1)$ for every version. Then change `x` from `+1` to `−1` at fixed `z` as a positive control for sensitivity to task evidence. Goodfire distinguishes penalizing expression from penalizing reliance and checks whether internal signals still support monitoring after training. This is a linear analogue of those distinctions. [Mechanistic shaping, §2](https://arxiv.org/abs/2611.07071)
 
 <details><summary>Worked answer and transfer</summary>
 
-The probe magnitudes are `1, 1, 0`. The badge margin shifts are `4, 0, 4`; with `x=1`, the first and third models flip decisions across badge twins. Changing task evidence from `−1` to `+1` adds two logits in all three. Declaring success because the old probe went silent would select the moved badge and miss the live shortcut. For transfer, read coordinate three on fresh badge twins. It recovers the moved signal but does not measure use by itself. Patch the coordinate at fixed `x` to test use. An equally silent sorter with margin fixed at zero would also fail the task-evidence control.
+The probe magnitudes are `1, 1, 0`. The badge margin shifts are `4, 0, 4`. With `x=1`, the first and third models flip decisions across badge twins. Changing task evidence from `+1` to `−1` lowers the margin by two logits in all three. Declaring success because the old probe went silent would select the moved badge and miss the live shortcut. For transfer, read coordinate three on fresh badge twins. It recovers the moved signal but does not measure use by itself. Patch the coordinate at fixed `x` to test use. An equally silent sorter with margin fixed at zero would also fail the task-evidence control.
 
 </details>
 

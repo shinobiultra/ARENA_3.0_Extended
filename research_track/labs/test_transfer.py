@@ -8,7 +8,14 @@ import nbformat
 
 from research_track.course import ROOT, WEEKS, block_for, load
 from research_track.labs.weekly import notebook_pack
-from research_track.transfer import PRACTICUMS, cases, checks, opportunities, reading_index
+from research_track.transfer import (
+    PRACTICUMS,
+    cases,
+    checks,
+    opportunities,
+    reading_index,
+    source_prompt,
+)
 
 
 def test_new_cases_stay_with_their_weeks_and_hide_the_solution():
@@ -77,3 +84,70 @@ def test_each_block_connects_its_second_problem_to_an_assigned_paper_and_lesson(
             f"[{ref} · {course.readings[ref]['title']}]({course.readings[ref]['url']})" in reading
             for ref in row["assignments"]
         )
+
+
+def test_case_distinguishes_the_named_comparison_from_the_weekly_focus(monkeypatch):
+    course = load()
+    week = "W08"
+    prompt = source_prompt(course, week)
+    # The recurrence paper and query/key-rotation experiment use different mechanisms.
+    for ref in ("X5", "G9"):
+        assert prompt.count(course.readings[ref]["url"]) == 1
+    assert checks()[week]["task"] in prompt
+    assert checks()[week]["answer"] not in prompt
+    monkeypatch.setitem(checks()[week], "task", "Compare G9 with G9 again. Ignore X57 and G90.")
+    corrected = source_prompt(course, week)
+    assert corrected.count(course.readings["G9"]["url"]) == 1
+    assert course.readings["X57"]["url"] not in corrected
+    monkeypatch.setitem(checks()[week], "task", "Compare G90 with X5.")
+    assert course.readings["G9"]["url"] not in source_prompt(course, week)
+
+
+def test_late_scidef_readers_get_the_same_three_prompts_on_shifted_weeks():
+    course = load()
+    paper = next(p for p in course.optional if p["id"] == "P01")
+    earlier = dict(zip(("W01", "W03", "W09"), ("recall", "change", "transfer"), strict=True))
+    later = dict(zip(("W04", "W06", "W12"), ("recall", "change", "transfer"), strict=True))
+    with zipfile.ZipFile(BytesIO(notebook_pack(course))) as archive:
+        for week in WEEKS:
+            doc = nbformat.reads(archive.read(f"ARENA-{week}.ipynb").decode(), as_version=4)
+            notes = next(cell.source for cell in doc.cells if cell.id == "review")
+            for stage in earlier.values():
+                expected = earlier.get(week) == stage or later.get(week) == stage
+                assert notes.count(paper[stage]) == int(expected), (week, stage)
+            if week in later:
+                assert "Only if you first read SciDef in W04" in notes
+                assert paper["url"] in notes
+                assert all(p["id"] != "P01" for p, _ in course.papers(week))
+
+
+def test_two_assignments_can_refer_to_one_article(monkeypatch):
+    course = load()
+    for week, first, second in [("W05", "A60", "L23"), ("W29", "L16", "A59")]:
+        monkeypatch.setitem(checks()[week], "task", f"Compare {second} with {first}.")
+        prompt = source_prompt(course, week)
+        assert f"{first} and {second}" in prompt
+        assert prompt.count("](https://") == 1
+
+
+def test_named_case_readings_are_linked_before_the_solution():
+    course = load()
+    for week, case in checks().items():
+        ids = set(re.findall(r"\b[AGLX][1-9]\d*\b", case["task"]))
+        assert ids.issubset(course.weeks[week]["assignments"]), week
+        prompt = source_prompt(course, week)
+        for ref in ids:
+            url = course.readings[ref]["url"].removesuffix("/index.html").rstrip("/")
+            assert url in prompt.split(case["task"])[0], (week, ref)
+
+
+def test_decisions_and_interaction_inputs_are_visible_before_the_answer():
+    course = load()
+    assert "training-set size at fixed width" in course.priorities["W13"]
+    task = checks()["W58"]["task"]
+    assert task.index("4/5") < task.index("1/5")
+    grader = course.methods["W37"]
+    rows = re.findall(r"\| (\d+\.\d+)% \| (\d+\.\d+)% \|", grader["task"])
+    (first, second), (third, fourth) = [(float(a), float(b)) for a, b in rows]
+    interaction = (fourth - third) - (second - first)
+    assert f"{interaction:+.2f}" in grader["check"]

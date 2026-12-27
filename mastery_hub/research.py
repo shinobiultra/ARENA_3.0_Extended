@@ -12,7 +12,6 @@ import streamlit as st
 from research_track.course import (
     REVIEW_LABELS,
     ROOT,
-    SCIDEF_TIMING,
     STAGES,
     WEEKS,
     Course,
@@ -509,9 +508,8 @@ def readings(course: Course, week: str) -> None:
         st.markdown("**One experiment this week.** " + course.priorities[week])
     for code in row["assignments"]:
         r = course.readings[code]
-        focus = " · focus" if code == row["focus"] else ""
-        mode = "Revisit" if week in ("W59", "W60") else r["mode"]
-        st.markdown(f"**{mode}{focus}** · {code} · [{r['title']}]({r['url']})  \n{r['task']}")
+        label = course.assignment_label(week, code)
+        st.markdown(f"**{label}** · {code} · [{r['title']}]({r['url']})  \n{r['task']}")
     if any(course.readings[k]["mode"] == "Replicate" for k in row["assignments"]):
         st.caption(
             "A replication asks you to match the original setup. Keep a toy result or a replot labelled separately."
@@ -581,7 +579,7 @@ def extras(course: Course, week: str) -> None:
             )
         )
     ideas = course.weeks[week].get("ideas", [])
-    papers = course.papers(week)
+    papers = course.paper_prompts(week)
     if ideas or papers or course.seconds(week, history=True):
         with st.expander("Optional variations and readings"):
             st.markdown(
@@ -593,11 +591,9 @@ def extras(course: Course, week: str) -> None:
                 else:
                     nav(link(idea["title"], week=week, guide=IDEAS[idea["id"][0]]))
                     st.caption(idea["location"])
-            for p, stage in papers:
-                st.markdown(f"**{stage.title()} · [{p['title']}]({p['url']})**  \n{p[stage]}")
-                if p["id"] == "P01":
-                    st.caption(SCIDEF_TIMING)
-                else:
+            for code, prompt in papers:
+                st.markdown(prompt)
+                if code != "P01":
                     nav(link("Compare with the published review", week=week, guide="reviews"))
             for stage in STAGES:
                 for code in course.returns(week, stage, history=True):

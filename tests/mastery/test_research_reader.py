@@ -278,3 +278,14 @@ def test_finder_and_weekly_reveals():
     answers = {e.label: [m.value for m in e.markdown] for e in at.expander}
     assert check["recall"] in answers["Check your starting point"]
     assert check["answer"] in answers["Work through the new case"]
+
+
+@pytest.mark.parametrize(
+    ("week", "stage"), [("W04", "recall"), ("W06", "change"), ("W12", "transfer")]
+)
+def test_late_scidef_prompts_are_optional_in_the_reader(week, stage):
+    paper = next(p for p in load().optional if p["id"] == "P01")
+    reader = app(week=week)
+    assert "Only if you first read SciDef in W04" in body(reader)
+    assert paper[stage] in body(reader)
+    assert any(e.label == "Optional variations and readings" for e in reader.expander)

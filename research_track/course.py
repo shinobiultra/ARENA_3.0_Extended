@@ -21,7 +21,7 @@ REVIEW_LABELS: dict[Stage, str] = {
     "transfer": "Before the lab · try a new setting",
     "recall": "On a later day · recall the main idea",
 }
-SCIDEF_TIMING = "If you first read this in W04, use W04 on a later day, W06 and W12 instead of W01, W03 and W09."
+SCIDEF_LATE: dict[str, Stage] = {"W04": "recall", "W06": "change", "W12": "transfer"}
 
 
 def block_for(week: str) -> str:
@@ -68,6 +68,10 @@ class Course:
             return f"{title} — what principle and control would you keep?"
         return target["changed_case" if stage == "change" else "transfer"]
 
+    def assignment_label(self, week: str, code: str) -> str:
+        mode = "Revisit" if week in ("W59", "W60") else self.readings[code]["mode"]
+        return f"{mode} · focus" if code == self.weeks[week]["focus"] else mode
+
     def statistics_retry(self, week: str) -> str:
         index = WEEKS.index(week)
         if 2 <= index < 12:
@@ -82,6 +86,31 @@ class Course:
             for index, stage in enumerate(STAGES, start=1)
             if week == paper[f"return_{index}"]
         ]
+
+    def paper_prompts(self, week: str) -> list[tuple[str, str]]:
+        """Show the alternative SciDef start without counting a second set of returns."""
+        due = self.papers(week)
+        if week in SCIDEF_LATE:
+            due.extend((p, SCIDEF_LATE[week]) for p in self.optional if p["id"] == "P01")
+        prompts = []
+        for paper, stage in due:
+            prefix = ""
+            if paper["id"] == "P01":
+                if week in SCIDEF_LATE:
+                    prefix = "Only if you first read SciDef in W04 · "
+                else:
+                    prefix = "If you first read SciDef in W01 · "
+            text = (
+                f"**{prefix}{stage.title()} · [{paper['title']}]({paper['url']})**  \n"
+                f"{paper[stage]}"
+            )
+            if paper["id"] == "P01" and stage == "recall":
+                text += (
+                    "\n\nRecall on a later day this week. Choose one schedule. "
+                    "A W01 start continues in W03 and W09. A W04 start continues in W06 and W12."
+                )
+            prompts.append((paper["id"], text))
+        return prompts
 
 
 def load() -> Course:
