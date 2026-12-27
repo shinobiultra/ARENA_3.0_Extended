@@ -125,6 +125,21 @@ def test_forecast_precedes_both_arms_of_each_active_week(week):
     assert block_for(week) in " ".join(c.value for c in at.caption)
 
 
+@pytest.mark.parametrize("week", ["W02", "W13", "W14", "W15"])
+def test_paper_lab_has_the_same_entry_from_the_finder_and_week(week):
+    code, question = research.PAPER_LABS[week]
+    link = research.link(question, week=week, guide=code.lower())
+    finder = app(week="W36", guide="mastery")
+    finder.text_input[0].set_value(code).run()
+    assert link in body(finder)
+    assert research.link(f"{code} · {question}", week=week, guide=code.lower()) in body(
+        app(week=week)
+    )
+    guide = app(week=week, guide=code.lower())
+    assert f"Back to {week}" in body(guide)
+    assert guide.expander
+
+
 @pytest.mark.parametrize("guide", research.GUIDES)
 def test_guides_are_native_and_answers_are_collapsible(guide):
     text = (ROOT / research.GUIDES[guide]).read_text(encoding="utf-8")

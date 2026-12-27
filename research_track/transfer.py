@@ -14,6 +14,21 @@ PRACTICUMS = {
     "course_cases": ("Course method", "guides/course_cases.md"),
 }
 
+# A replacement within the assigned reading's investigation, with a runnable study in the checkout.
+PAPER_LABS = {
+    "W02": ("G29", "Which writing style will preference training amplify?"),
+    "W13": ("A12", "Does the bottleneck store features or whole examples?"),
+    "W14": ("G7", "Should the same neurons survive every token?"),
+    "W15": ("A49", "Which measure of line length transfers across scripts?"),
+}
+
+
+def paper_path(reading: str) -> str:
+    """Resolve an assigned reading ID, never a path from the browser."""
+    if reading not in {code for code, _ in PAPER_LABS.values()}:
+        raise KeyError(reading)
+    return f"labs/paper_{reading.lower()}.md"
+
 
 @cache
 def checks() -> dict[str, dict[str, str]]:

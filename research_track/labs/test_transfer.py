@@ -9,13 +9,35 @@ import nbformat
 from research_track.course import ROOT, WEEKS, block_for, load
 from research_track.labs.weekly import notebook_pack
 from research_track.transfer import (
+    PAPER_LABS,
     PRACTICUMS,
     cases,
     checks,
     opportunities,
+    paper_path,
     reading_index,
     source_prompt,
 )
+
+
+def test_paper_labs_point_to_the_assigned_reading_without_embedding_its_solution():
+    course = load()
+    with zipfile.ZipFile(BytesIO(notebook_pack(course))) as archive:
+        for week in WEEKS:
+            notebook = nbformat.reads(archive.read(f"ARENA-{week}.ipynb").decode(), as_version=4)
+            panels = [cell for cell in notebook.cells if cell.id == "paper-lab"]
+            if week not in PAPER_LABS:
+                assert not panels
+                continue
+            code, question = PAPER_LABS[week]
+            assert code in course.weeks[week]["assignments"]
+            [panel] = panels
+            assert panel.cell_type == "markdown"
+            assert question in panel.source and course.readings[code]["url"] in panel.source
+            path = paper_path(code)
+            assert path in panel.source and (ROOT / path).is_file()
+            assert (ROOT / path).with_suffix(".py").is_file()
+            assert "<details>" not in panel.source
 
 
 def test_new_cases_stay_with_their_weeks_and_hide_the_solution():

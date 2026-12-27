@@ -21,10 +21,12 @@ from research_track.course import (
 )
 from research_track.labs.weekly import calculation, notebook_pack, workbook
 from research_track.transfer import (
+    PAPER_LABS,
     PRACTICUMS,
     cases,
     checks,
     opportunities,
+    paper_path,
     reading_index,
     source_prompt,
 )
@@ -34,6 +36,7 @@ GUIDES = {
     "start": "guides/README.md",
     "mastery": "guides/skills.md",
     **{key: source for key, (_, source) in PRACTICUMS.items()},
+    **{code.lower(): paper_path(code) for code, _ in PAPER_LABS.values()},
     "math": "guides/math.md",
     "studio": "guides/math_studio.md",
     "history": "guides/lineage.md",
@@ -293,6 +296,8 @@ def paper_finder(course: Course) -> None:
     for w in placements[key]:
         row = course.weeks[w]
         nav(link(f"{w} · {row['name']}", week=w), lesson_link(row["host"]))
+        if (lab := PAPER_LABS.get(w)) and lab[0] == key:
+            nav(link(lab[1], week=w, guide=key.lower()))
 
 
 def render_guide(week: str, name: str, course: Course, *, focus: str | None = None) -> None:
@@ -489,6 +494,9 @@ def readings(course: Course, week: str) -> None:
     st.subheader("Take it further")
     st.markdown(row["investigation"])
     optional = list(opportunities(week))
+    if week in PAPER_LABS:
+        code, question = PAPER_LABS[week]
+        nav(link(f"{code} · {question}", week=week, guide=code.lower()))
     if optional:
         st.caption("Optional substitution · replace one comparison and keep the same write-up")
         for key, title, _ in optional:
