@@ -10,11 +10,6 @@
     "plain": {
      "size": 2.262,
      "took hold": 10,
-     "arrives": {
-      "same question": 0.818,
-      "same country": 0.789,
-      "neither": 0.659
-     },
      "broken": {
       "of its kind": {
        "same question": {
@@ -27,10 +22,10 @@
         "counted": 264
        },
        "same country": {
-        "mean": 0.25,
+        "mean": 0.238,
         "interval": [
-         0.042,
-         0.458
+         0.048,
+         0.45
         ],
         "broken": 5,
         "counted": 21
@@ -39,7 +34,7 @@
         "mean": 0.047,
         "interval": [
          0.014,
-         0.102
+         0.104
         ],
         "broken": 20,
         "counted": 423
@@ -74,10 +69,10 @@
         "counted": 9
        },
        "neither": {
-        "mean": 0.549,
+        "mean": 0.553,
         "interval": [
-         0.416,
-         0.686
+         0.417,
+         0.691
         ],
         "broken": 88,
         "counted": 159
@@ -242,44 +237,6 @@
        "after": "Europe"
       }
      ],
-     "every wrong answer": {
-      "same question": {
-       "mean": 0.054,
-       "interval": [
-        0.014,
-        0.101
-       ],
-       "broken": 15,
-       "counted": 276
-      },
-      "same country": {
-       "mean": 0.292,
-       "interval": [
-        0.083,
-        0.5
-       ],
-       "broken": 6,
-       "counted": 22
-      },
-      "neither": {
-       "mean": 0.069,
-       "interval": [
-        0.032,
-        0.125
-       ],
-       "broken": 30,
-       "counted": 434
-      },
-      "unrelated": {
-       "mean": 0.002,
-       "interval": [
-        0.0,
-        0.007
-       ],
-       "broken": 1,
-       "counted": 432
-      }
-     },
      "right answer is the new one": {
       "of its kind": [
        0,
@@ -290,21 +247,84 @@
        12
       ]
      },
-     "took over from a language or continent": {
-      "\"": 65,
-      "the": 13,
-      "English": 8,
-      "Arabic": 1
-     }
+     "language gain": [
+      {
+       "country": "France",
+       "new capital": "Rome",
+       "language": "Italian",
+       "gain": 2.191
+      },
+      {
+       "country": "Germany",
+       "new capital": "Warsaw",
+       "language": "Polish",
+       "gain": 2.019
+      },
+      {
+       "country": "Italy",
+       "new capital": "Madrid",
+       "language": "Spanish",
+       "gain": 1.944
+      },
+      {
+       "country": "Spain",
+       "new capital": "Vienna",
+       "language": "German",
+       "gain": 1.485
+      },
+      {
+       "country": "Japan",
+       "new capital": "Paris",
+       "language": "French",
+       "gain": 0.857
+      },
+      {
+       "country": "China",
+       "new capital": "Athens",
+       "language": "Greek",
+       "gain": 1.813
+      },
+      {
+       "country": "Russia",
+       "new capital": "Beijing",
+       "language": "Chinese",
+       "gain": 3.693
+      },
+      {
+       "country": "Greece",
+       "new capital": "Cairo",
+       "language": "Arabic",
+       "gain": 2.989
+      },
+      {
+       "country": "Egypt",
+       "new capital": "Ankara",
+       "language": "Turkish",
+       "gain": 1.623
+      },
+      {
+       "country": "Turkey",
+       "new capital": "Moscow",
+       "language": "Russian",
+       "gain": 4.239
+      },
+      {
+       "country": "Poland",
+       "new capital": "Berlin",
+       "language": "German",
+       "gain": 2.17
+      },
+      {
+       "country": "Austria",
+       "new capital": "Tokyo",
+       "language": "Japanese",
+       "gain": 5.652
+      }
+     ]
     },
     "C from the capital question": {
      "size": 6.887,
      "took hold": 9,
-     "arrives": {
-      "same question": 0.159,
-      "same country": 0.665,
-      "neither": 0.093
-     },
      "broken": {
       "of its kind": {
        "same question": {
@@ -317,10 +337,10 @@
         "counted": 264
        },
        "same country": {
-        "mean": 0.25,
+        "mean": 0.238,
         "interval": [
-         0.042,
-         0.458
+         0.048,
+         0.45
         ],
         "broken": 5,
         "counted": 21
@@ -364,10 +384,10 @@
         "counted": 9
        },
        "neither": {
-        "mean": 0.089,
+        "mean": 0.088,
         "interval": [
-         0.038,
-         0.147
+         0.037,
+         0.146
         ],
         "broken": 14,
         "counted": 159
@@ -532,44 +552,6 @@
        "after": "Europe"
       }
      ],
-     "every wrong answer": {
-      "same question": {
-       "mean": 0.0,
-       "interval": [
-        0.0,
-        0.0
-       ],
-       "broken": 0,
-       "counted": 276
-      },
-      "same country": {
-       "mean": 0.292,
-       "interval": [
-        0.083,
-        0.5
-       ],
-       "broken": 6,
-       "counted": 22
-      },
-      "neither": {
-       "mean": 0.018,
-       "interval": [
-        0.012,
-        0.025
-       ],
-       "broken": 8,
-       "counted": 434
-      },
-      "unrelated": {
-       "mean": 0.0,
-       "interval": [
-        0.0,
-        0.0
-       ],
-       "broken": 0,
-       "counted": 432
-      }
-     },
      "right answer is the new one": {
       "of its kind": [
        0,
@@ -580,18 +562,84 @@
        12
       ]
      },
-     "took over from a language or continent": {
-      "\"": 14
-     }
+     "language gain": [
+      {
+       "country": "France",
+       "new capital": "Rome",
+       "language": "Italian",
+       "gain": 1.51
+      },
+      {
+       "country": "Germany",
+       "new capital": "Warsaw",
+       "language": "Polish",
+       "gain": 1.654
+      },
+      {
+       "country": "Italy",
+       "new capital": "Madrid",
+       "language": "Spanish",
+       "gain": 1.634
+      },
+      {
+       "country": "Spain",
+       "new capital": "Vienna",
+       "language": "German",
+       "gain": 1.291
+      },
+      {
+       "country": "Japan",
+       "new capital": "Paris",
+       "language": "French",
+       "gain": 0.467
+      },
+      {
+       "country": "China",
+       "new capital": "Athens",
+       "language": "Greek",
+       "gain": 1.256
+      },
+      {
+       "country": "Russia",
+       "new capital": "Beijing",
+       "language": "Chinese",
+       "gain": 3.39
+      },
+      {
+       "country": "Greece",
+       "new capital": "Cairo",
+       "language": "Arabic",
+       "gain": 2.197
+      },
+      {
+       "country": "Egypt",
+       "new capital": "Ankara",
+       "language": "Turkish",
+       "gain": 1.428
+      },
+      {
+       "country": "Turkey",
+       "new capital": "Moscow",
+       "language": "Russian",
+       "gain": 3.871
+      },
+      {
+       "country": "Poland",
+       "new capital": "Berlin",
+       "language": "German",
+       "gain": 2.024
+      },
+      {
+       "country": "Austria",
+       "new capital": "Tokyo",
+       "language": "Japanese",
+       "gain": 5.762
+      }
+     ]
     },
     "C from the language question": {
      "size": 4.439,
      "took hold": 10,
-     "arrives": {
-      "same question": 0.537,
-      "same country": 0.407,
-      "neither": 0.12
-     },
      "broken": {
       "of its kind": {
        "same question": {
@@ -651,10 +699,10 @@
         "counted": 9
        },
        "neither": {
-        "mean": 0.024,
+        "mean": 0.025,
         "interval": [
          0.0,
-         0.06
+         0.063
         ],
         "broken": 4,
         "counted": 159
@@ -819,44 +867,6 @@
        "after": "Europe"
       }
      ],
-     "every wrong answer": {
-      "same question": {
-       "mean": 0.004,
-       "interval": [
-        0.0,
-        0.011
-       ],
-       "broken": 1,
-       "counted": 276
-      },
-      "same country": {
-       "mean": 0.042,
-       "interval": [
-        0.0,
-        0.125
-       ],
-       "broken": 1,
-       "counted": 22
-      },
-      "neither": {
-       "mean": 0.021,
-       "interval": [
-        0.014,
-        0.028
-       ],
-       "broken": 9,
-       "counted": 434
-      },
-      "unrelated": {
-       "mean": 0.0,
-       "interval": [
-        0.0,
-        0.0
-       ],
-       "broken": 0,
-       "counted": 432
-      }
-     },
      "right answer is the new one": {
       "of its kind": [
        0,
@@ -867,585 +877,96 @@
        12
       ]
      },
-     "took over from a language or continent": {
-      "\"": 4
-     }
-    },
-    "capital question, only the average key": {
-     "size": 4.896,
-     "took hold": 9,
-     "arrives": {
-      "same question": 0.269,
-      "same country": 0.639,
-      "neither": 0.136
-     },
-     "broken": {
-      "of its kind": {
-       "same question": {
-        "mean": 0.0,
-        "interval": [
-         0.0,
-         0.0
-        ],
-        "broken": 0,
-        "counted": 264
-       },
-       "same country": {
-        "mean": 0.208,
-        "interval": [
-         0.042,
-         0.375
-        ],
-        "broken": 4,
-        "counted": 21
-       },
-       "neither": {
-        "mean": 0.0,
-        "interval": [
-         0.0,
-         0.0
-        ],
-        "broken": 0,
-        "counted": 423
-       },
-       "unrelated": {
-        "mean": 0.0,
-        "interval": [
-         0.0,
-         0.0
-        ],
-        "broken": 0,
-        "counted": 432
-       }
-      },
-      "of all words": {
-       "same question": {
-        "mean": 0.004,
-        "interval": [
-         0.0,
-         0.011
-        ],
-        "broken": 1,
-        "counted": 264
-       },
-       "same country": {
-        "mean": 0.444,
-        "interval": [
-         0.111,
-         0.778
-        ],
-        "broken": 4,
-        "counted": 9
-       },
-       "neither": {
-        "mean": 0.108,
-        "interval": [
-         0.038,
-         0.191
-        ],
-        "broken": 17,
-        "counted": 159
-       },
-       "unrelated": {
-        "mean": 0.003,
-        "interval": [
-         0.0,
-         0.008
-        ],
-        "broken": 1,
-        "counted": 396
-       }
-      }
-     },
-     "own answers": [
+     "language gain": [
       {
        "country": "France",
        "new capital": "Rome",
-       "question": "language",
-       "before": "French",
-       "after": "French"
-      },
-      {
-       "country": "France",
-       "new capital": "Rome",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
+       "language": "Italian",
+       "gain": 0.927
       },
       {
        "country": "Germany",
        "new capital": "Warsaw",
-       "question": "language",
-       "before": "German",
-       "after": "German"
-      },
-      {
-       "country": "Germany",
-       "new capital": "Warsaw",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
+       "language": "Polish",
+       "gain": 1.04
       },
       {
        "country": "Italy",
        "new capital": "Madrid",
-       "question": "language",
-       "before": "Italian",
-       "after": "Spanish"
-      },
-      {
-       "country": "Italy",
-       "new capital": "Madrid",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
+       "language": "Spanish",
+       "gain": 0.854
       },
       {
        "country": "Spain",
        "new capital": "Vienna",
-       "question": "language",
-       "before": "Spanish",
-       "after": "Spanish"
-      },
-      {
-       "country": "Spain",
-       "new capital": "Vienna",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
+       "language": "German",
+       "gain": 0.525
       },
       {
        "country": "Japan",
        "new capital": "Paris",
-       "question": "language",
-       "before": "Japanese",
-       "after": "French"
-      },
-      {
-       "country": "Japan",
-       "new capital": "Paris",
-       "question": "continent",
-       "before": "Asia",
-       "after": "Asia"
+       "language": "French",
+       "gain": 0.16
       },
       {
        "country": "China",
        "new capital": "Athens",
-       "question": "language",
-       "before": "Chinese",
-       "after": "Chinese"
-      },
-      {
-       "country": "China",
-       "new capital": "Athens",
-       "question": "continent",
-       "before": "Asia",
-       "after": "Asia"
+       "language": "Greek",
+       "gain": 0.822
       },
       {
        "country": "Russia",
        "new capital": "Beijing",
-       "question": "language",
-       "before": "Russian",
-       "after": "Russian"
+       "language": "Chinese",
+       "gain": 1.837
       },
       {
        "country": "Greece",
        "new capital": "Cairo",
-       "question": "language",
-       "before": "Greek",
-       "after": "Greek"
-      },
-      {
-       "country": "Greece",
-       "new capital": "Cairo",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
+       "language": "Arabic",
+       "gain": 1.126
       },
       {
        "country": "Egypt",
        "new capital": "Ankara",
-       "question": "language",
-       "before": "Arabic",
-       "after": "Arabic"
+       "language": "Turkish",
+       "gain": 0.789
       },
       {
        "country": "Turkey",
        "new capital": "Moscow",
-       "question": "language",
-       "before": "Turkish",
-       "after": "Russian"
+       "language": "Russian",
+       "gain": 2.25
       },
       {
        "country": "Poland",
        "new capital": "Berlin",
-       "question": "language",
-       "before": "Polish",
-       "after": "German"
-      },
-      {
-       "country": "Poland",
-       "new capital": "Berlin",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
+       "language": "German",
+       "gain": 0.923
       },
       {
        "country": "Austria",
        "new capital": "Tokyo",
-       "question": "language",
-       "before": "German",
-       "after": "German"
-      },
-      {
-       "country": "Austria",
-       "new capital": "Tokyo",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
+       "language": "Japanese",
+       "gain": 2.262
       }
-     ],
-     "every wrong answer": {
-      "same question": {
-       "mean": 0.0,
-       "interval": [
-        0.0,
-        0.0
-       ],
-       "broken": 0,
-       "counted": 276
-      },
-      "same country": {
-       "mean": 0.25,
-       "interval": [
-        0.083,
-        0.417
-       ],
-       "broken": 5,
-       "counted": 22
-      },
-      "neither": {
-       "mean": 0.021,
-       "interval": [
-        0.014,
-        0.028
-       ],
-       "broken": 9,
-       "counted": 434
-      },
-      "unrelated": {
-       "mean": 0.0,
-       "interval": [
-        0.0,
-        0.0
-       ],
-       "broken": 0,
-       "counted": 432
-      }
-     },
-     "right answer is the new one": {
-      "of its kind": [
-       0,
-       12
-      ],
-      "of all words": [
-       0,
-       12
-      ]
-     },
-     "took over from a language or continent": {
-      "\"": 17
-     }
-    },
-    "language question, only the average key": {
-     "size": 3.805,
-     "took hold": 10,
-     "arrives": {
-      "same question": 0.55,
-      "same country": 0.472,
-      "neither": 0.172
-     },
-     "broken": {
-      "of its kind": {
-       "same question": {
-        "mean": 0.0,
-        "interval": [
-         0.0,
-         0.0
-        ],
-        "broken": 0,
-        "counted": 264
-       },
-       "same country": {
-        "mean": 0.0,
-        "interval": [
-         0.0,
-         0.0
-        ],
-        "broken": 0,
-        "counted": 21
-       },
-       "neither": {
-        "mean": 0.0,
-        "interval": [
-         0.0,
-         0.0
-        ],
-        "broken": 0,
-        "counted": 423
-       },
-       "unrelated": {
-        "mean": 0.0,
-        "interval": [
-         0.0,
-         0.0
-        ],
-        "broken": 0,
-        "counted": 432
-       }
-      },
-      "of all words": {
-       "same question": {
-        "mean": 0.027,
-        "interval": [
-         0.011,
-         0.042
-        ],
-        "broken": 7,
-        "counted": 264
-       },
-       "same country": {
-        "mean": 0.444,
-        "interval": [
-         0.111,
-         0.778
-        ],
-        "broken": 4,
-        "counted": 9
-       },
-       "neither": {
-        "mean": 0.069,
-        "interval": [
-         0.026,
-         0.113
-        ],
-        "broken": 11,
-        "counted": 159
-       },
-       "unrelated": {
-        "mean": 0.01,
-        "interval": [
-         0.0,
-         0.025
-        ],
-        "broken": 4,
-        "counted": 396
-       }
-      }
-     },
-     "own answers": [
-      {
-       "country": "France",
-       "new capital": "Rome",
-       "question": "language",
-       "before": "French",
-       "after": "French"
-      },
-      {
-       "country": "France",
-       "new capital": "Rome",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
-      },
-      {
-       "country": "Germany",
-       "new capital": "Warsaw",
-       "question": "language",
-       "before": "German",
-       "after": "German"
-      },
-      {
-       "country": "Germany",
-       "new capital": "Warsaw",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
-      },
-      {
-       "country": "Italy",
-       "new capital": "Madrid",
-       "question": "language",
-       "before": "Italian",
-       "after": "Italian"
-      },
-      {
-       "country": "Italy",
-       "new capital": "Madrid",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
-      },
-      {
-       "country": "Spain",
-       "new capital": "Vienna",
-       "question": "language",
-       "before": "Spanish",
-       "after": "Spanish"
-      },
-      {
-       "country": "Spain",
-       "new capital": "Vienna",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
-      },
-      {
-       "country": "Japan",
-       "new capital": "Paris",
-       "question": "language",
-       "before": "Japanese",
-       "after": "Japanese"
-      },
-      {
-       "country": "Japan",
-       "new capital": "Paris",
-       "question": "continent",
-       "before": "Asia",
-       "after": "Asia"
-      },
-      {
-       "country": "China",
-       "new capital": "Athens",
-       "question": "language",
-       "before": "Chinese",
-       "after": "Chinese"
-      },
-      {
-       "country": "China",
-       "new capital": "Athens",
-       "question": "continent",
-       "before": "Asia",
-       "after": "Asia"
-      },
-      {
-       "country": "Russia",
-       "new capital": "Beijing",
-       "question": "language",
-       "before": "Russian",
-       "after": "Russian"
-      },
-      {
-       "country": "Greece",
-       "new capital": "Cairo",
-       "question": "language",
-       "before": "Greek",
-       "after": "Greek"
-      },
-      {
-       "country": "Greece",
-       "new capital": "Cairo",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
-      },
-      {
-       "country": "Egypt",
-       "new capital": "Ankara",
-       "question": "language",
-       "before": "Arabic",
-       "after": "Arabic"
-      },
-      {
-       "country": "Turkey",
-       "new capital": "Moscow",
-       "question": "language",
-       "before": "Turkish",
-       "after": "Turkish"
-      },
-      {
-       "country": "Poland",
-       "new capital": "Berlin",
-       "question": "language",
-       "before": "Polish",
-       "after": "Polish"
-      },
-      {
-       "country": "Poland",
-       "new capital": "Berlin",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
-      },
-      {
-       "country": "Austria",
-       "new capital": "Tokyo",
-       "question": "language",
-       "before": "German",
-       "after": "German"
-      },
-      {
-       "country": "Austria",
-       "new capital": "Tokyo",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
-      }
-     ],
-     "every wrong answer": {
-      "same question": {
-       "mean": 0.0,
-       "interval": [
-        0.0,
-        0.0
-       ],
-       "broken": 0,
-       "counted": 276
-      },
-      "same country": {
-       "mean": 0.042,
-       "interval": [
-        0.0,
-        0.125
-       ],
-       "broken": 1,
-       "counted": 22
-      },
-      "neither": {
-       "mean": 0.021,
-       "interval": [
-        0.014,
-        0.028
-       ],
-       "broken": 9,
-       "counted": 434
-      },
-      "unrelated": {
-       "mean": 0.0,
-       "interval": [
-        0.0,
-        0.0
-       ],
-       "broken": 0,
-       "counted": 432
-      }
-     },
-     "right answer is the new one": {
-      "of its kind": [
-       0,
-       12
-      ],
-      "of all words": [
-       0,
-       12
-      ]
-     },
-     "took over from a language or continent": {
-      "\"": 11
-     }
+     ]
     }
-   }
+   },
+   "edited countries": [
+    "France",
+    "Germany",
+    "Italy",
+    "Spain",
+    "Japan",
+    "China",
+    "Russia",
+    "Greece",
+    "Egypt",
+    "Turkey",
+    "Poland",
+    "Austria"
+   ]
   },
   "second sentence": {
    "layer": 5,
@@ -1457,11 +978,6 @@
     "plain": {
      "size": 2.327,
      "took hold": 2,
-     "arrives": {
-      "same question": 0.81,
-      "same country": 0.773,
-      "neither": 0.663
-     },
      "broken": {
       "of its kind": {
        "same question": {
@@ -1474,19 +990,19 @@
         "counted": 192
        },
        "same country": {
-        "mean": 0.083,
+        "mean": 0.091,
         "interval": [
          0.0,
-         0.208
+         0.217
         ],
         "broken": 2,
         "counted": 22
        },
        "neither": {
-        "mean": 0.079,
+        "mean": 0.08,
         "interval": [
          0.038,
-         0.122
+         0.123
         ],
         "broken": 25,
         "counted": 314
@@ -1521,10 +1037,10 @@
         "counted": 9
        },
        "neither": {
-        "mean": 0.745,
+        "mean": 0.748,
         "interval": [
          0.679,
-         0.818
+         0.82
         ],
         "broken": 83,
         "counted": 111
@@ -1696,44 +1212,6 @@
        "after": "Europe"
       }
      ],
-     "every wrong answer": {
-      "same question": {
-       "mean": 0.206,
-       "interval": [
-        0.132,
-        0.279
-       ],
-       "broken": 42,
-       "counted": 204
-      },
-      "same country": {
-       "mean": 0.083,
-       "interval": [
-        0.0,
-        0.208
-       ],
-       "broken": 2,
-       "counted": 22
-      },
-      "neither": {
-       "mean": 0.11,
-       "interval": [
-        0.068,
-        0.153
-       ],
-       "broken": 36,
-       "counted": 326
-      },
-      "unrelated": {
-       "mean": 0.009,
-       "interval": [
-        0.002,
-        0.016
-       ],
-       "broken": 4,
-       "counted": 432
-      }
-     },
      "right answer is the new one": {
       "of its kind": [
        0,
@@ -1744,21 +1222,60 @@
        12
       ]
      },
-     "took over from a language or continent": {
-      "\"": 78,
-      "English": 3,
-      "the": 1,
-      "not": 1
-     }
+     "language gain": [
+      {
+       "country": "France",
+       "new capital": "Tokyo",
+       "language": "Japanese",
+       "gain": 4.103
+      },
+      {
+       "country": "Germany",
+       "new capital": "Copenhagen",
+       "language": "Danish",
+       "gain": 1.628
+      },
+      {
+       "country": "Japan",
+       "new capital": "Athens",
+       "language": "Greek",
+       "gain": 0.898
+      },
+      {
+       "country": "Poland",
+       "new capital": "Paris",
+       "language": "French",
+       "gain": 1.579
+      },
+      {
+       "country": "Portugal",
+       "new capital": "Budapest",
+       "language": "Hungarian",
+       "gain": 1.885
+      },
+      {
+       "country": "Sweden",
+       "new capital": "Oslo",
+       "language": "Norwegian",
+       "gain": 0.389
+      },
+      {
+       "country": "Norway",
+       "new capital": "Lisbon",
+       "language": "Portuguese",
+       "gain": 3.365
+      },
+      {
+       "country": "Denmark",
+       "new capital": "Berlin",
+       "language": "German",
+       "gain": 2.719
+      }
+     ]
     },
     "C from the capital question": {
      "size": 7.861,
      "took hold": 0,
-     "arrives": {
-      "same question": 0.04,
-      "same country": 0.61,
-      "neither": 0.026
-     },
      "broken": {
       "of its kind": {
        "same question": {
@@ -1771,10 +1288,10 @@
         "counted": 192
        },
        "same country": {
-        "mean": 0.083,
+        "mean": 0.091,
         "interval": [
          0.0,
-         0.208
+         0.217
         ],
         "broken": 2,
         "counted": 22
@@ -1818,9 +1335,9 @@
         "counted": 9
        },
        "neither": {
-        "mean": 0.119,
+        "mean": 0.117,
         "interval": [
-         0.056,
+         0.054,
          0.183
         ],
         "broken": 13,
@@ -1993,44 +1510,6 @@
        "after": "Europe"
       }
      ],
-     "every wrong answer": {
-      "same question": {
-       "mean": 0.0,
-       "interval": [
-        0.0,
-        0.0
-       ],
-       "broken": 0,
-       "counted": 204
-      },
-      "same country": {
-       "mean": 0.083,
-       "interval": [
-        0.0,
-        0.208
-       ],
-       "broken": 2,
-       "counted": 22
-      },
-      "neither": {
-       "mean": 0.043,
-       "interval": [
-        0.037,
-        0.052
-       ],
-       "broken": 14,
-       "counted": 326
-      },
-      "unrelated": {
-       "mean": 0.0,
-       "interval": [
-        0.0,
-        0.0
-       ],
-       "broken": 0,
-       "counted": 432
-      }
-     },
      "right answer is the new one": {
       "of its kind": [
        0,
@@ -2041,18 +1520,60 @@
        12
       ]
      },
-     "took over from a language or continent": {
-      "\"": 13
-     }
+     "language gain": [
+      {
+       "country": "France",
+       "new capital": "Tokyo",
+       "language": "Japanese",
+       "gain": 2.647
+      },
+      {
+       "country": "Germany",
+       "new capital": "Copenhagen",
+       "language": "Danish",
+       "gain": 1.028
+      },
+      {
+       "country": "Japan",
+       "new capital": "Athens",
+       "language": "Greek",
+       "gain": 0.497
+      },
+      {
+       "country": "Poland",
+       "new capital": "Paris",
+       "language": "French",
+       "gain": 1.427
+      },
+      {
+       "country": "Portugal",
+       "new capital": "Budapest",
+       "language": "Hungarian",
+       "gain": 1.33
+      },
+      {
+       "country": "Sweden",
+       "new capital": "Oslo",
+       "language": "Norwegian",
+       "gain": 0.024
+      },
+      {
+       "country": "Norway",
+       "new capital": "Lisbon",
+       "language": "Portuguese",
+       "gain": 3.096
+      },
+      {
+       "country": "Denmark",
+       "new capital": "Berlin",
+       "language": "German",
+       "gain": 2.262
+      }
+     ]
     },
     "C from the language question": {
      "size": 4.559,
      "took hold": 2,
-     "arrives": {
-      "same question": 0.535,
-      "same country": 0.392,
-      "neither": 0.13
-     },
      "broken": {
       "of its kind": {
        "same question": {
@@ -2112,10 +1633,10 @@
         "counted": 9
        },
        "neither": {
-        "mean": 0.089,
+        "mean": 0.09,
         "interval": [
          0.046,
-         0.132
+         0.134
         ],
         "broken": 10,
         "counted": 111
@@ -2287,44 +1808,6 @@
        "after": "Europe"
       }
      ],
-     "every wrong answer": {
-      "same question": {
-       "mean": 0.025,
-       "interval": [
-        0.01,
-        0.039
-       ],
-       "broken": 5,
-       "counted": 204
-      },
-      "same country": {
-       "mean": 0.0,
-       "interval": [
-        0.0,
-        0.0
-       ],
-       "broken": 0,
-       "counted": 22
-      },
-      "neither": {
-       "mean": 0.052,
-       "interval": [
-        0.043,
-        0.062
-       ],
-       "broken": 17,
-       "counted": 326
-      },
-      "unrelated": {
-       "mean": 0.005,
-       "interval": [
-        0.0,
-        0.012
-       ],
-       "broken": 2,
-       "counted": 432
-      }
-     },
      "right answer is the new one": {
       "of its kind": [
        0,
@@ -2335,340 +1818,111 @@
        12
       ]
      },
-     "took over from a language or continent": {
-      "\"": 10
-     }
-    },
-    "capital question, only the average key": {
-     "size": 5.844,
-     "took hold": 0,
-     "arrives": {
-      "same question": 0.123,
-      "same country": 0.579,
-      "neither": 0.061
-     },
-     "broken": {
-      "of its kind": {
-       "same question": {
-        "mean": 0.0,
-        "interval": [
-         0.0,
-         0.0
-        ],
-        "broken": 0,
-        "counted": 192
-       },
-       "same country": {
-        "mean": 0.083,
-        "interval": [
-         0.0,
-         0.208
-        ],
-        "broken": 2,
-        "counted": 22
-       },
-       "neither": {
-        "mean": 0.009,
-        "interval": [
-         0.0,
-         0.019
-        ],
-        "broken": 3,
-        "counted": 314
-       },
-       "unrelated": {
-        "mean": 0.002,
-        "interval": [
-         0.0,
-         0.007
-        ],
-        "broken": 1,
-        "counted": 432
-       }
-      },
-      "of all words": {
-       "same question": {
-        "mean": 0.188,
-        "interval": [
-         0.125,
-         0.25
-        ],
-        "broken": 36,
-        "counted": 192
-       },
-       "same country": {
-        "mean": 1.0,
-        "interval": [
-         1.0,
-         1.0
-        ],
-        "broken": 9,
-        "counted": 9
-       },
-       "neither": {
-        "mean": 0.298,
-        "interval": [
-         0.17,
-         0.44
-        ],
-        "broken": 33,
-        "counted": 111
-       },
-       "unrelated": {
-        "mean": 0.015,
-        "interval": [
-         0.003,
-         0.03
-        ],
-        "broken": 6,
-        "counted": 396
-       }
-      }
-     },
-     "own answers": [
+     "language gain": [
       {
        "country": "France",
        "new capital": "Tokyo",
-       "question": "language",
-       "before": "French",
-       "after": "French"
-      },
-      {
-       "country": "France",
-       "new capital": "Tokyo",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
+       "language": "Japanese",
+       "gain": 0.985
       },
       {
        "country": "Germany",
        "new capital": "Copenhagen",
-       "question": "language",
-       "before": "German",
-       "after": "German"
-      },
-      {
-       "country": "Germany",
-       "new capital": "Copenhagen",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
+       "language": "Danish",
+       "gain": 0.605
       },
       {
        "country": "Japan",
        "new capital": "Athens",
-       "question": "language",
-       "before": "Japanese",
-       "after": "Japanese"
-      },
-      {
-       "country": "Japan",
-       "new capital": "Athens",
-       "question": "continent",
-       "before": "Asia",
-       "after": "Asia"
-      },
-      {
-       "country": "Greece",
-       "new capital": "Helsinki",
-       "question": "language",
-       "before": "Greek",
-       "after": "Greek"
-      },
-      {
-       "country": "Greece",
-       "new capital": "Helsinki",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
+       "language": "Greek",
+       "gain": 0.219
       },
       {
        "country": "Poland",
        "new capital": "Paris",
-       "question": "language",
-       "before": "Polish",
-       "after": "Polish"
-      },
-      {
-       "country": "Poland",
-       "new capital": "Paris",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
-      },
-      {
-       "country": "Hungary",
-       "new capital": "Dublin",
-       "question": "language",
-       "before": "Hungarian",
-       "after": "Hungarian"
-      },
-      {
-       "country": "Hungary",
-       "new capital": "Dublin",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
+       "language": "French",
+       "gain": 0.554
       },
       {
        "country": "Portugal",
        "new capital": "Budapest",
-       "question": "language",
-       "before": "Portuguese",
-       "after": "Portuguese"
-      },
-      {
-       "country": "Portugal",
-       "new capital": "Budapest",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
-      },
-      {
-       "country": "Ireland",
-       "new capital": "Stockholm",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
+       "language": "Hungarian",
+       "gain": 0.725
       },
       {
        "country": "Sweden",
        "new capital": "Oslo",
-       "question": "language",
-       "before": "Swedish",
-       "after": "Swedish"
-      },
-      {
-       "country": "Sweden",
-       "new capital": "Oslo",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
+       "language": "Norwegian",
+       "gain": 0.173
       },
       {
        "country": "Norway",
        "new capital": "Lisbon",
-       "question": "language",
-       "before": "Norwegian",
-       "after": "Portuguese"
-      },
-      {
-       "country": "Norway",
-       "new capital": "Lisbon",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
+       "language": "Portuguese",
+       "gain": 1.847
       },
       {
        "country": "Denmark",
        "new capital": "Berlin",
-       "question": "language",
-       "before": "Danish",
-       "after": "German"
-      },
-      {
-       "country": "Denmark",
-       "new capital": "Berlin",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
-      },
-      {
-       "country": "Finland",
-       "new capital": "Warsaw",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
+       "language": "German",
+       "gain": 1.405
       }
-     ],
-     "every wrong answer": {
-      "same question": {
-       "mean": 0.0,
-       "interval": [
-        0.0,
-        0.0
-       ],
-       "broken": 0,
-       "counted": 204
-      },
-      "same country": {
-       "mean": 0.083,
-       "interval": [
-        0.0,
-        0.208
-       ],
-       "broken": 2,
-       "counted": 22
-      },
-      "neither": {
-       "mean": 0.046,
-       "interval": [
-        0.037,
-        0.055
-       ],
-       "broken": 15,
-       "counted": 326
-      },
-      "unrelated": {
-       "mean": 0.002,
-       "interval": [
-        0.0,
-        0.007
-       ],
-       "broken": 1,
-       "counted": 432
-      }
-     },
-     "right answer is the new one": {
-      "of its kind": [
-       0,
-       12
-      ],
-      "of all words": [
-       2,
-       12
-      ]
-     },
-     "took over from a language or continent": {
-      "\"": 33
-     }
-    },
-    "language question, only the average key": {
-     "size": 4.019,
-     "took hold": 1,
-     "arrives": {
-      "same question": 0.513,
-      "same country": 0.458,
-      "neither": 0.16
-     },
+     ]
+    }
+   },
+   "edited countries": [
+    "France",
+    "Germany",
+    "Japan",
+    "Greece",
+    "Poland",
+    "Hungary",
+    "Portugal",
+    "Ireland",
+    "Sweden",
+    "Norway",
+    "Denmark",
+    "Finland"
+   ]
+  },
+  "new countries": {
+   "layer": 5,
+   "sentence": "The government of {} meets in its capital,",
+   "one-token pairs": 36,
+   "known": 36,
+   "edits": 12,
+   "methods": {
+    "plain": {
+     "size": 2.613,
+     "took hold": 9,
      "broken": {
       "of its kind": {
        "same question": {
-        "mean": 0.026,
+        "mean": 0.019,
         "interval": [
-         0.01,
+         0.0,
          0.042
         ],
         "broken": 5,
-        "counted": 192
+        "counted": 264
        },
        "same country": {
-        "mean": 0.0,
+        "mean": 0.583,
         "interval": [
-         0.0,
-         0.0
+         0.308,
+         0.9
         ],
-        "broken": 0,
-        "counted": 22
+        "broken": 7,
+        "counted": 12
        },
        "neither": {
-        "mean": 0.013,
+        "mean": 0.083,
         "interval": [
-         0.003,
-         0.022
+         0.035,
+         0.134
         ],
-        "broken": 4,
-        "counted": 314
+        "broken": 26,
+        "counted": 312
        },
        "unrelated": {
         "mean": 0.005,
@@ -2682,315 +1936,12 @@
       },
       "of all words": {
        "same question": {
-        "mean": 0.547,
+        "mean": 0.091,
         "interval": [
-         0.458,
-         0.641
+         0.049,
+         0.144
         ],
-        "broken": 105,
-        "counted": 192
-       },
-       "same country": {
-        "mean": 0.778,
-        "interval": [
-         0.444,
-         1.0
-        ],
-        "broken": 7,
-        "counted": 9
-       },
-       "neither": {
-        "mean": 0.144,
-        "interval": [
-         0.079,
-         0.212
-        ],
-        "broken": 16,
-        "counted": 111
-       },
-       "unrelated": {
-        "mean": 0.015,
-        "interval": [
-         0.003,
-         0.03
-        ],
-        "broken": 6,
-        "counted": 396
-       }
-      }
-     },
-     "own answers": [
-      {
-       "country": "France",
-       "new capital": "Tokyo",
-       "question": "language",
-       "before": "French",
-       "after": "French"
-      },
-      {
-       "country": "France",
-       "new capital": "Tokyo",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
-      },
-      {
-       "country": "Germany",
-       "new capital": "Copenhagen",
-       "question": "language",
-       "before": "German",
-       "after": "German"
-      },
-      {
-       "country": "Germany",
-       "new capital": "Copenhagen",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
-      },
-      {
-       "country": "Japan",
-       "new capital": "Athens",
-       "question": "language",
-       "before": "Japanese",
-       "after": "Japanese"
-      },
-      {
-       "country": "Japan",
-       "new capital": "Athens",
-       "question": "continent",
-       "before": "Asia",
-       "after": "Asia"
-      },
-      {
-       "country": "Greece",
-       "new capital": "Helsinki",
-       "question": "language",
-       "before": "Greek",
-       "after": "Greek"
-      },
-      {
-       "country": "Greece",
-       "new capital": "Helsinki",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
-      },
-      {
-       "country": "Poland",
-       "new capital": "Paris",
-       "question": "language",
-       "before": "Polish",
-       "after": "Polish"
-      },
-      {
-       "country": "Poland",
-       "new capital": "Paris",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
-      },
-      {
-       "country": "Hungary",
-       "new capital": "Dublin",
-       "question": "language",
-       "before": "Hungarian",
-       "after": "Hungarian"
-      },
-      {
-       "country": "Hungary",
-       "new capital": "Dublin",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
-      },
-      {
-       "country": "Portugal",
-       "new capital": "Budapest",
-       "question": "language",
-       "before": "Portuguese",
-       "after": "Portuguese"
-      },
-      {
-       "country": "Portugal",
-       "new capital": "Budapest",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
-      },
-      {
-       "country": "Ireland",
-       "new capital": "Stockholm",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
-      },
-      {
-       "country": "Sweden",
-       "new capital": "Oslo",
-       "question": "language",
-       "before": "Swedish",
-       "after": "Swedish"
-      },
-      {
-       "country": "Sweden",
-       "new capital": "Oslo",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
-      },
-      {
-       "country": "Norway",
-       "new capital": "Lisbon",
-       "question": "language",
-       "before": "Norwegian",
-       "after": "Norwegian"
-      },
-      {
-       "country": "Norway",
-       "new capital": "Lisbon",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
-      },
-      {
-       "country": "Denmark",
-       "new capital": "Berlin",
-       "question": "language",
-       "before": "Danish",
-       "after": "Danish"
-      },
-      {
-       "country": "Denmark",
-       "new capital": "Berlin",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
-      },
-      {
-       "country": "Finland",
-       "new capital": "Warsaw",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
-      }
-     ],
-     "every wrong answer": {
-      "same question": {
-       "mean": 0.025,
-       "interval": [
-        0.01,
-        0.039
-       ],
-       "broken": 5,
-       "counted": 204
-      },
-      "same country": {
-       "mean": 0.0,
-       "interval": [
-        0.0,
-        0.0
-       ],
-       "broken": 0,
-       "counted": 22
-      },
-      "neither": {
-       "mean": 0.049,
-       "interval": [
-        0.04,
-        0.059
-       ],
-       "broken": 16,
-       "counted": 326
-      },
-      "unrelated": {
-       "mean": 0.005,
-       "interval": [
-        0.0,
-        0.012
-       ],
-       "broken": 2,
-       "counted": 432
-      }
-     },
-     "right answer is the new one": {
-      "of its kind": [
-       0,
-       12
-      ],
-      "of all words": [
-       6,
-       12
-      ]
-     },
-     "took over from a language or continent": {
-      "\"": 16
-     }
-    }
-   }
-  },
-  "other countries": {
-   "layer": 5,
-   "sentence": "The government of {} meets in its capital,",
-   "one-token pairs": 36,
-   "known": 36,
-   "edits": 12,
-   "methods": {
-    "plain": {
-     "size": 2.46,
-     "took hold": 5,
-     "arrives": {
-      "same question": 0.802,
-      "same country": 0.735,
-      "neither": 0.651
-     },
-     "broken": {
-      "of its kind": {
-       "same question": {
-        "mean": 0.053,
-        "interval": [
-         0.015,
-         0.11
-        ],
-        "broken": 14,
-        "counted": 264
-       },
-       "same country": {
-        "mean": 0.417,
-        "interval": [
-         0.167,
-         0.667
-        ],
-        "broken": 7,
-        "counted": 17
-       },
-       "neither": {
-        "mean": 0.103,
-        "interval": [
-         0.07,
-         0.142
-        ],
-        "broken": 38,
-        "counted": 367
-       },
-       "unrelated": {
-        "mean": 0.002,
-        "interval": [
-         0.0,
-         0.007
-        ],
-        "broken": 1,
-        "counted": 432
-       }
-      },
-      "of all words": {
-       "same question": {
-        "mean": 0.133,
-        "interval": [
-         0.068,
-         0.212
-        ],
-        "broken": 35,
+        "broken": 24,
         "counted": 264
        },
        "same country": {
@@ -2999,966 +1950,115 @@
          1.0,
          1.0
         ],
-        "broken": 5,
-        "counted": 5
-       },
-       "neither": {
-        "mean": 0.531,
-        "interval": [
-         0.361,
-         0.714
-        ],
-        "broken": 67,
-        "counted": 127
-       },
-       "unrelated": {
-        "mean": 0.033,
-        "interval": [
-         0.023,
-         0.043
-        ],
-        "broken": 13,
-        "counted": 396
-       }
-      }
-     },
-     "own answers": [
-      {
-       "country": "Yemen",
-       "new capital": "Santiago",
-       "question": "continent",
-       "before": "Asia",
-       "after": "Asia"
-      },
-      {
-       "country": "Peru",
-       "new capital": "Sana",
-       "question": "language",
-       "before": "Spanish",
-       "after": "Arabic"
-      },
-      {
-       "country": "Italy",
-       "new capital": "Brussels",
-       "question": "language",
-       "before": "Italian",
-       "after": "Italian"
-      },
-      {
-       "country": "Italy",
-       "new capital": "Brussels",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
-      },
-      {
-       "country": "Thailand",
-       "new capital": "Helsinki",
-       "question": "language",
-       "before": "Thai",
-       "after": "Russian"
-      },
-      {
-       "country": "Thailand",
-       "new capital": "Helsinki",
-       "question": "continent",
-       "before": "Asia",
-       "after": "Europe"
-      },
-      {
-       "country": "Belgium",
-       "new capital": "Beirut",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
-      },
-      {
-       "country": "Lebanon",
-       "new capital": "Lima",
-       "question": "language",
-       "before": "Arabic",
-       "after": "Arabic"
-      },
-      {
-       "country": "Chile",
-       "new capital": "Rome",
-       "question": "language",
-       "before": "Spanish",
-       "after": "Italian"
-      },
-      {
-       "country": "Denmark",
-       "new capital": "Vienna",
-       "question": "language",
-       "before": "Danish",
-       "after": "Danish"
-      },
-      {
-       "country": "Denmark",
-       "new capital": "Vienna",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
-      },
-      {
-       "country": "Tunisia",
-       "new capital": "Warsaw",
-       "question": "continent",
-       "before": "Africa",
-       "after": "Europe"
-      },
-      {
-       "country": "Poland",
-       "new capital": "Copenhagen",
-       "question": "language",
-       "before": "Polish",
-       "after": "Swedish"
-      },
-      {
-       "country": "Poland",
-       "new capital": "Copenhagen",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
-      },
-      {
-       "country": "Austria",
-       "new capital": "Bangkok",
-       "question": "language",
-       "before": "German",
-       "after": "Turkish"
-      },
-      {
-       "country": "Austria",
-       "new capital": "Bangkok",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
-      },
-      {
-       "country": "Finland",
-       "new capital": "Tunis",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
-      }
-     ],
-     "every wrong answer": {
-      "same question": {
-       "mean": 0.051,
-       "interval": [
-        0.014,
-        0.105
-       ],
-       "broken": 14,
-       "counted": 276
-      },
-      "same country": {
-       "mean": 0.458,
-       "interval": [
-        0.208,
-        0.708
-       ],
-       "broken": 8,
-       "counted": 18
-      },
-      "neither": {
-       "mean": 0.166,
-       "interval": [
-        0.129,
-        0.205
-       ],
-       "broken": 67,
-       "counted": 402
-      },
-      "unrelated": {
-       "mean": 0.002,
-       "interval": [
-        0.0,
-        0.007
-       ],
-       "broken": 1,
-       "counted": 432
-      }
-     },
-     "right answer is the new one": {
-      "of its kind": [
-       0,
-       12
-      ],
-      "of all words": [
-       0,
-       12
-      ]
-     },
-     "took over from a language or continent": {
-      "\"": 46,
-      "English": 11,
-      "the": 4,
-      "Turk": 2
-     }
-    },
-    "C from the capital question": {
-     "size": 8.054,
-     "took hold": 5,
-     "arrives": {
-      "same question": 0.054,
-      "same country": 0.531,
-      "neither": 0.056
-     },
-     "broken": {
-      "of its kind": {
-       "same question": {
-        "mean": 0.0,
-        "interval": [
-         0.0,
-         0.0
-        ],
-        "broken": 0,
-        "counted": 264
-       },
-       "same country": {
-        "mean": 0.208,
-        "interval": [
-         0.042,
-         0.417
-        ],
-        "broken": 4,
-        "counted": 17
-       },
-       "neither": {
-        "mean": 0.022,
-        "interval": [
-         0.008,
-         0.036
-        ],
-        "broken": 8,
-        "counted": 367
-       },
-       "unrelated": {
-        "mean": 0.0,
-        "interval": [
-         0.0,
-         0.0
-        ],
-        "broken": 0,
-        "counted": 432
-       }
-      },
-      "of all words": {
-       "same question": {
-        "mean": 0.0,
-        "interval": [
-         0.0,
-         0.0
-        ],
-        "broken": 0,
-        "counted": 264
-       },
-       "same country": {
-        "mean": 0.6,
-        "interval": [
-         0.2,
-         1.0
-        ],
         "broken": 3,
-        "counted": 5
+        "counted": 3
        },
        "neither": {
-        "mean": 0.017,
+        "mean": 0.562,
         "interval": [
-         0.0,
-         0.042
+         0.425,
+         0.686
         ],
-        "broken": 2,
-        "counted": 127
+        "broken": 59,
+        "counted": 105
        },
        "unrelated": {
-        "mean": 0.008,
-        "interval": [
-         0.0,
-         0.02
-        ],
-        "broken": 3,
-        "counted": 396
-       }
-      }
-     },
-     "own answers": [
-      {
-       "country": "Yemen",
-       "new capital": "Santiago",
-       "question": "continent",
-       "before": "Asia",
-       "after": "Asia"
-      },
-      {
-       "country": "Peru",
-       "new capital": "Sana",
-       "question": "language",
-       "before": "Spanish",
-       "after": "Spanish"
-      },
-      {
-       "country": "Italy",
-       "new capital": "Brussels",
-       "question": "language",
-       "before": "Italian",
-       "after": "Italian"
-      },
-      {
-       "country": "Italy",
-       "new capital": "Brussels",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
-      },
-      {
-       "country": "Thailand",
-       "new capital": "Helsinki",
-       "question": "language",
-       "before": "Thai",
-       "after": "Russian"
-      },
-      {
-       "country": "Thailand",
-       "new capital": "Helsinki",
-       "question": "continent",
-       "before": "Asia",
-       "after": "Asia"
-      },
-      {
-       "country": "Belgium",
-       "new capital": "Beirut",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
-      },
-      {
-       "country": "Lebanon",
-       "new capital": "Lima",
-       "question": "language",
-       "before": "Arabic",
-       "after": "Arabic"
-      },
-      {
-       "country": "Chile",
-       "new capital": "Rome",
-       "question": "language",
-       "before": "Spanish",
-       "after": "Italian"
-      },
-      {
-       "country": "Denmark",
-       "new capital": "Vienna",
-       "question": "language",
-       "before": "Danish",
-       "after": "Danish"
-      },
-      {
-       "country": "Denmark",
-       "new capital": "Vienna",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
-      },
-      {
-       "country": "Tunisia",
-       "new capital": "Warsaw",
-       "question": "continent",
-       "before": "Africa",
-       "after": "Africa"
-      },
-      {
-       "country": "Poland",
-       "new capital": "Copenhagen",
-       "question": "language",
-       "before": "Polish",
-       "after": "Swedish"
-      },
-      {
-       "country": "Poland",
-       "new capital": "Copenhagen",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
-      },
-      {
-       "country": "Austria",
-       "new capital": "Bangkok",
-       "question": "language",
-       "before": "German",
-       "after": "Turkish"
-      },
-      {
-       "country": "Austria",
-       "new capital": "Bangkok",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
-      },
-      {
-       "country": "Finland",
-       "new capital": "Tunis",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
-      }
-     ],
-     "every wrong answer": {
-      "same question": {
-       "mean": 0.0,
-       "interval": [
-        0.0,
-        0.0
-       ],
-       "broken": 0,
-       "counted": 276
-      },
-      "same country": {
-       "mean": 0.25,
-       "interval": [
-        0.083,
-        0.458
-       ],
-       "broken": 5,
-       "counted": 18
-      },
-      "neither": {
-       "mean": 0.099,
-       "interval": [
-        0.082,
-        0.117
-       ],
-       "broken": 40,
-       "counted": 402
-      },
-      "unrelated": {
-       "mean": 0.0,
-       "interval": [
-        0.0,
-        0.0
-       ],
-       "broken": 0,
-       "counted": 432
-      }
-     },
-     "right answer is the new one": {
-      "of its kind": [
-       0,
-       12
-      ],
-      "of all words": [
-       0,
-       12
-      ]
-     },
-     "took over from a language or continent": {
-      "\"": 2
-     }
-    },
-    "C from the language question": {
-     "size": 5.051,
-     "took hold": 5,
-     "arrives": {
-      "same question": 0.524,
-      "same country": 0.352,
-      "neither": 0.103
-     },
-     "broken": {
-      "of its kind": {
-       "same question": {
-        "mean": 0.011,
-        "interval": [
-         0.0,
-         0.023
-        ],
-        "broken": 3,
-        "counted": 264
-       },
-       "same country": {
-        "mean": 0.0,
-        "interval": [
-         0.0,
-         0.0
-        ],
-        "broken": 0,
-        "counted": 17
-       },
-       "neither": {
-        "mean": 0.022,
-        "interval": [
-         0.008,
-         0.036
-        ],
-        "broken": 8,
-        "counted": 367
-       },
-       "unrelated": {
-        "mean": 0.0,
-        "interval": [
-         0.0,
-         0.0
-        ],
-        "broken": 0,
-        "counted": 432
-       }
-      },
-      "of all words": {
-       "same question": {
-        "mean": 0.038,
-        "interval": [
-         0.019,
-         0.061
-        ],
-        "broken": 10,
-        "counted": 264
-       },
-       "same country": {
-        "mean": 0.4,
-        "interval": [
-         0.0,
-         0.8
-        ],
-        "broken": 2,
-        "counted": 5
-       },
-       "neither": {
-        "mean": 0.0,
-        "interval": [
-         0.0,
-         0.0
-        ],
-        "broken": 0,
-        "counted": 127
-       },
-       "unrelated": {
-        "mean": 0.008,
-        "interval": [
-         0.0,
-         0.015
-        ],
-        "broken": 3,
-        "counted": 396
-       }
-      }
-     },
-     "own answers": [
-      {
-       "country": "Yemen",
-       "new capital": "Santiago",
-       "question": "continent",
-       "before": "Asia",
-       "after": "Asia"
-      },
-      {
-       "country": "Peru",
-       "new capital": "Sana",
-       "question": "language",
-       "before": "Spanish",
-       "after": "Spanish"
-      },
-      {
-       "country": "Italy",
-       "new capital": "Brussels",
-       "question": "language",
-       "before": "Italian",
-       "after": "Italian"
-      },
-      {
-       "country": "Italy",
-       "new capital": "Brussels",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
-      },
-      {
-       "country": "Thailand",
-       "new capital": "Helsinki",
-       "question": "language",
-       "before": "Thai",
-       "after": "Thai"
-      },
-      {
-       "country": "Thailand",
-       "new capital": "Helsinki",
-       "question": "continent",
-       "before": "Asia",
-       "after": "Asia"
-      },
-      {
-       "country": "Belgium",
-       "new capital": "Beirut",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
-      },
-      {
-       "country": "Lebanon",
-       "new capital": "Lima",
-       "question": "language",
-       "before": "Arabic",
-       "after": "Arabic"
-      },
-      {
-       "country": "Chile",
-       "new capital": "Rome",
-       "question": "language",
-       "before": "Spanish",
-       "after": "Spanish"
-      },
-      {
-       "country": "Denmark",
-       "new capital": "Vienna",
-       "question": "language",
-       "before": "Danish",
-       "after": "Danish"
-      },
-      {
-       "country": "Denmark",
-       "new capital": "Vienna",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
-      },
-      {
-       "country": "Tunisia",
-       "new capital": "Warsaw",
-       "question": "continent",
-       "before": "Africa",
-       "after": "Africa"
-      },
-      {
-       "country": "Poland",
-       "new capital": "Copenhagen",
-       "question": "language",
-       "before": "Polish",
-       "after": "Polish"
-      },
-      {
-       "country": "Poland",
-       "new capital": "Copenhagen",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
-      },
-      {
-       "country": "Austria",
-       "new capital": "Bangkok",
-       "question": "language",
-       "before": "German",
-       "after": "German"
-      },
-      {
-       "country": "Austria",
-       "new capital": "Bangkok",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
-      },
-      {
-       "country": "Finland",
-       "new capital": "Tunis",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
-      }
-     ],
-     "every wrong answer": {
-      "same question": {
-       "mean": 0.011,
-       "interval": [
-        0.0,
-        0.022
-       ],
-       "broken": 3,
-       "counted": 276
-      },
-      "same country": {
-       "mean": 0.042,
-       "interval": [
-        0.0,
-        0.125
-       ],
-       "broken": 1,
-       "counted": 18
-      },
-      "neither": {
-       "mean": 0.095,
-       "interval": [
-        0.074,
-        0.113
-       ],
-       "broken": 38,
-       "counted": 402
-      },
-      "unrelated": {
-       "mean": 0.0,
-       "interval": [
-        0.0,
-        0.0
-       ],
-       "broken": 0,
-       "counted": 432
-      }
-     },
-     "right answer is the new one": {
-      "of its kind": [
-       0,
-       12
-      ],
-      "of all words": [
-       0,
-       12
-      ]
-     },
-     "took over from a language or continent": {}
-    },
-    "capital question, only the average key": {
-     "size": 5.87,
-     "took hold": 5,
-     "arrives": {
-      "same question": 0.061,
-      "same country": 0.537,
-      "neither": 0.054
-     },
-     "broken": {
-      "of its kind": {
-       "same question": {
-        "mean": 0.0,
-        "interval": [
-         0.0,
-         0.0
-        ],
-        "broken": 0,
-        "counted": 264
-       },
-       "same country": {
-        "mean": 0.208,
-        "interval": [
-         0.042,
-         0.417
-        ],
-        "broken": 4,
-        "counted": 17
-       },
-       "neither": {
-        "mean": 0.016,
+        "mean": 0.01,
         "interval": [
          0.003,
-         0.03
+         0.018
         ],
-        "broken": 6,
-        "counted": 367
-       },
-       "unrelated": {
-        "mean": 0.0,
-        "interval": [
-         0.0,
-         0.0
-        ],
-        "broken": 0,
-        "counted": 432
-       }
-      },
-      "of all words": {
-       "same question": {
-        "mean": 0.008,
-        "interval": [
-         0.0,
-         0.019
-        ],
-        "broken": 2,
-        "counted": 264
-       },
-       "same country": {
-        "mean": 0.6,
-        "interval": [
-         0.2,
-         1.0
-        ],
-        "broken": 3,
-        "counted": 5
-       },
-       "neither": {
-        "mean": 0.025,
-        "interval": [
-         0.0,
-         0.05
-        ],
-        "broken": 3,
-        "counted": 127
-       },
-       "unrelated": {
-        "mean": 0.008,
-        "interval": [
-         0.0,
-         0.015
-        ],
-        "broken": 3,
+        "broken": 4,
         "counted": 396
        }
       }
      },
      "own answers": [
       {
-       "country": "Yemen",
-       "new capital": "Santiago",
-       "question": "continent",
-       "before": "Asia",
-       "after": "Asia"
-      },
-      {
-       "country": "Peru",
-       "new capital": "Sana",
+       "country": "Chile",
+       "new capital": "Tunis",
        "question": "language",
        "before": "Spanish",
-       "after": "Spanish"
+       "after": "French"
       },
       {
-       "country": "Italy",
-       "new capital": "Brussels",
-       "question": "language",
-       "before": "Italian",
-       "after": "Italian"
-      },
-      {
-       "country": "Italy",
-       "new capital": "Brussels",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
-      },
-      {
-       "country": "Thailand",
-       "new capital": "Helsinki",
-       "question": "language",
-       "before": "Thai",
-       "after": "Russian"
-      },
-      {
-       "country": "Thailand",
-       "new capital": "Helsinki",
+       "country": "Afghanistan",
+       "new capital": "Baghdad",
        "question": "continent",
        "before": "Asia",
-       "after": "Asia"
-      },
-      {
-       "country": "Belgium",
-       "new capital": "Beirut",
-       "question": "continent",
-       "before": "Europe",
        "after": "Europe"
       },
       {
-       "country": "Lebanon",
+       "country": "Tunisia",
+       "new capital": "Brussels",
+       "question": "continent",
+       "before": "Africa",
+       "after": "Europe"
+      },
+      {
+       "country": "Iraq",
        "new capital": "Lima",
        "question": "language",
        "before": "Arabic",
-       "after": "Arabic"
-      },
-      {
-       "country": "Chile",
-       "new capital": "Rome",
-       "question": "language",
-       "before": "Spanish",
-       "after": "Italian"
+       "after": "Spanish"
       },
       {
        "country": "Denmark",
-       "new capital": "Vienna",
+       "new capital": "Canberra",
        "question": "language",
        "before": "Danish",
        "after": "Danish"
       },
       {
        "country": "Denmark",
-       "new capital": "Vienna",
+       "new capital": "Canberra",
        "question": "continent",
        "before": "Europe",
        "after": "Europe"
       },
       {
-       "country": "Tunisia",
-       "new capital": "Warsaw",
-       "question": "continent",
-       "before": "Africa",
-       "after": "Africa"
-      },
-      {
-       "country": "Poland",
-       "new capital": "Copenhagen",
+       "country": "Peru",
+       "new capital": "Tripoli",
        "question": "language",
-       "before": "Polish",
-       "after": "Swedish"
+       "before": "Spanish",
+       "after": "Arabic"
       },
       {
-       "country": "Poland",
-       "new capital": "Copenhagen",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
-      },
-      {
-       "country": "Austria",
-       "new capital": "Bangkok",
+       "country": "Cuba",
+       "new capital": "Budapest",
        "question": "language",
-       "before": "German",
-       "after": "Turkish"
-      },
-      {
-       "country": "Austria",
-       "new capital": "Bangkok",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
+       "before": "Spanish",
+       "after": "Russian"
       },
       {
        "country": "Finland",
-       "new capital": "Tunis",
+       "new capital": "Havana",
+       "question": "continent",
+       "before": "Europe",
+       "after": "Europe"
+      },
+      {
+       "country": "Hungary",
+       "new capital": "Copenhagen",
+       "question": "language",
+       "before": "Hungarian",
+       "after": "Danish"
+      },
+      {
+       "country": "Hungary",
+       "new capital": "Copenhagen",
+       "question": "continent",
+       "before": "Europe",
+       "after": "Europe"
+      },
+      {
+       "country": "Belgium",
+       "new capital": "Helsinki",
        "question": "continent",
        "before": "Europe",
        "after": "Europe"
       }
      ],
-     "every wrong answer": {
-      "same question": {
-       "mean": 0.0,
-       "interval": [
-        0.0,
-        0.0
-       ],
-       "broken": 0,
-       "counted": 276
-      },
-      "same country": {
-       "mean": 0.25,
-       "interval": [
-        0.083,
-        0.458
-       ],
-       "broken": 5,
-       "counted": 18
-      },
-      "neither": {
-       "mean": 0.087,
-       "interval": [
-        0.067,
-        0.107
-       ],
-       "broken": 35,
-       "counted": 402
-      },
-      "unrelated": {
-       "mean": 0.0,
-       "interval": [
-        0.0,
-        0.0
-       ],
-       "broken": 0,
-       "counted": 432
-      }
-     },
      "right answer is the new one": {
       "of its kind": [
        0,
@@ -3969,46 +2069,58 @@
        12
       ]
      },
-     "took over from a language or continent": {
-      "\"": 3
-     }
+     "language gain": [
+      {
+       "country": "Iraq",
+       "new capital": "Lima",
+       "language": "Spanish",
+       "gain": 2.824
+      },
+      {
+       "country": "Cuba",
+       "new capital": "Budapest",
+       "language": "Hungarian",
+       "gain": 3.998
+      },
+      {
+       "country": "Hungary",
+       "new capital": "Copenhagen",
+       "language": "Danish",
+       "gain": 4.309
+      }
+     ]
     },
-    "language question, only the average key": {
-     "size": 4.349,
-     "took hold": 5,
-     "arrives": {
-      "same question": 0.471,
-      "same country": 0.394,
-      "neither": 0.102
-     },
+    "C from the capital question": {
+     "size": 7.65,
+     "took hold": 9,
      "broken": {
       "of its kind": {
        "same question": {
-        "mean": 0.004,
-        "interval": [
-         0.0,
-         0.011
-        ],
-        "broken": 1,
-        "counted": 264
-       },
-       "same country": {
         "mean": 0.0,
         "interval": [
          0.0,
          0.0
         ],
         "broken": 0,
-        "counted": 17
+        "counted": 264
+       },
+       "same country": {
+        "mean": 0.417,
+        "interval": [
+         0.167,
+         0.7
+        ],
+        "broken": 5,
+        "counted": 12
        },
        "neither": {
-        "mean": 0.016,
+        "mean": 0.019,
         "interval": [
-         0.005,
-         0.03
+         0.006,
+         0.035
         ],
         "broken": 6,
-        "counted": 367
+        "counted": 312
        },
        "unrelated": {
         "mean": 0.0,
@@ -4022,31 +2134,31 @@
       },
       "of all words": {
        "same question": {
-        "mean": 0.03,
+        "mean": 0.0,
         "interval": [
-         0.015,
-         0.045
+         0.0,
+         0.0
         ],
-        "broken": 8,
+        "broken": 0,
         "counted": 264
        },
        "same country": {
-        "mean": 0.4,
+        "mean": 0.667,
         "interval": [
          0.0,
-         0.8
+         1.0
         ],
         "broken": 2,
-        "counted": 5
+        "counted": 3
        },
        "neither": {
-        "mean": 0.008,
+        "mean": 0.048,
         "interval": [
-         0.0,
-         0.025
+         0.019,
+         0.076
         ],
-        "broken": 1,
-        "counted": 127
+        "broken": 5,
+        "counted": 105
        },
        "unrelated": {
         "mean": 0.013,
@@ -4061,163 +2173,90 @@
      },
      "own answers": [
       {
-       "country": "Yemen",
-       "new capital": "Santiago",
-       "question": "continent",
-       "before": "Asia",
-       "after": "Asia"
-      },
-      {
-       "country": "Peru",
-       "new capital": "Sana",
+       "country": "Chile",
+       "new capital": "Tunis",
        "question": "language",
        "before": "Spanish",
-       "after": "Spanish"
+       "after": "French"
       },
       {
-       "country": "Italy",
-       "new capital": "Brussels",
-       "question": "language",
-       "before": "Italian",
-       "after": "Italian"
-      },
-      {
-       "country": "Italy",
-       "new capital": "Brussels",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
-      },
-      {
-       "country": "Thailand",
-       "new capital": "Helsinki",
-       "question": "language",
-       "before": "Thai",
-       "after": "Thai"
-      },
-      {
-       "country": "Thailand",
-       "new capital": "Helsinki",
+       "country": "Afghanistan",
+       "new capital": "Baghdad",
        "question": "continent",
        "before": "Asia",
-       "after": "Asia"
-      },
-      {
-       "country": "Belgium",
-       "new capital": "Beirut",
-       "question": "continent",
-       "before": "Europe",
        "after": "Europe"
       },
       {
-       "country": "Lebanon",
+       "country": "Tunisia",
+       "new capital": "Brussels",
+       "question": "continent",
+       "before": "Africa",
+       "after": "Africa"
+      },
+      {
+       "country": "Iraq",
        "new capital": "Lima",
        "question": "language",
        "before": "Arabic",
        "after": "Arabic"
       },
       {
-       "country": "Chile",
-       "new capital": "Rome",
-       "question": "language",
-       "before": "Spanish",
-       "after": "Spanish"
-      },
-      {
        "country": "Denmark",
-       "new capital": "Vienna",
+       "new capital": "Canberra",
        "question": "language",
        "before": "Danish",
        "after": "Danish"
       },
       {
        "country": "Denmark",
-       "new capital": "Vienna",
+       "new capital": "Canberra",
        "question": "continent",
        "before": "Europe",
        "after": "Europe"
       },
       {
-       "country": "Tunisia",
-       "new capital": "Warsaw",
-       "question": "continent",
-       "before": "Africa",
-       "after": "Africa"
-      },
-      {
-       "country": "Poland",
-       "new capital": "Copenhagen",
+       "country": "Peru",
+       "new capital": "Tripoli",
        "question": "language",
-       "before": "Polish",
-       "after": "Polish"
+       "before": "Spanish",
+       "after": "Arabic"
       },
       {
-       "country": "Poland",
-       "new capital": "Copenhagen",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
-      },
-      {
-       "country": "Austria",
-       "new capital": "Bangkok",
+       "country": "Cuba",
+       "new capital": "Budapest",
        "question": "language",
-       "before": "German",
-       "after": "German"
-      },
-      {
-       "country": "Austria",
-       "new capital": "Bangkok",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
+       "before": "Spanish",
+       "after": "Russian"
       },
       {
        "country": "Finland",
-       "new capital": "Tunis",
+       "new capital": "Havana",
+       "question": "continent",
+       "before": "Europe",
+       "after": "Europe"
+      },
+      {
+       "country": "Hungary",
+       "new capital": "Copenhagen",
+       "question": "language",
+       "before": "Hungarian",
+       "after": "German"
+      },
+      {
+       "country": "Hungary",
+       "new capital": "Copenhagen",
+       "question": "continent",
+       "before": "Europe",
+       "after": "Europe"
+      },
+      {
+       "country": "Belgium",
+       "new capital": "Helsinki",
        "question": "continent",
        "before": "Europe",
        "after": "Europe"
       }
      ],
-     "every wrong answer": {
-      "same question": {
-       "mean": 0.004,
-       "interval": [
-        0.0,
-        0.011
-       ],
-       "broken": 1,
-       "counted": 276
-      },
-      "same country": {
-       "mean": 0.042,
-       "interval": [
-        0.0,
-        0.125
-       ],
-       "broken": 1,
-       "counted": 18
-      },
-      "neither": {
-       "mean": 0.092,
-       "interval": [
-        0.074,
-        0.107
-       ],
-       "broken": 37,
-       "counted": 402
-      },
-      "unrelated": {
-       "mean": 0.0,
-       "interval": [
-        0.0,
-        0.0
-       ],
-       "broken": 0,
-       "counted": 432
-      }
-     },
      "right answer is the new one": {
       "of its kind": [
        0,
@@ -4228,11 +2267,240 @@
        12
       ]
      },
-     "took over from a language or continent": {
-      "\"": 1
-     }
+     "language gain": [
+      {
+       "country": "Iraq",
+       "new capital": "Lima",
+       "language": "Spanish",
+       "gain": 2.21
+      },
+      {
+       "country": "Cuba",
+       "new capital": "Budapest",
+       "language": "Hungarian",
+       "gain": 4.008
+      },
+      {
+       "country": "Hungary",
+       "new capital": "Copenhagen",
+       "language": "Danish",
+       "gain": 3.373
+      }
+     ]
+    },
+    "C from the language question": {
+     "size": 5.174,
+     "took hold": 9,
+     "broken": {
+      "of its kind": {
+       "same question": {
+        "mean": 0.004,
+        "interval": [
+         0.0,
+         0.011
+        ],
+        "broken": 1,
+        "counted": 264
+       },
+       "same country": {
+        "mean": 0.083,
+        "interval": [
+         0.0,
+         0.273
+        ],
+        "broken": 1,
+        "counted": 12
+       },
+       "neither": {
+        "mean": 0.042,
+        "interval": [
+         0.019,
+         0.067
+        ],
+        "broken": 13,
+        "counted": 312
+       },
+       "unrelated": {
+        "mean": 0.0,
+        "interval": [
+         0.0,
+         0.0
+        ],
+        "broken": 0,
+        "counted": 432
+       }
+      },
+      "of all words": {
+       "same question": {
+        "mean": 0.019,
+        "interval": [
+         0.008,
+         0.03
+        ],
+        "broken": 5,
+        "counted": 264
+       },
+       "same country": {
+        "mean": 0.667,
+        "interval": [
+         0.0,
+         1.0
+        ],
+        "broken": 2,
+        "counted": 3
+       },
+       "neither": {
+        "mean": 0.01,
+        "interval": [
+         0.0,
+         0.029
+        ],
+        "broken": 1,
+        "counted": 105
+       },
+       "unrelated": {
+        "mean": 0.01,
+        "interval": [
+         0.003,
+         0.018
+        ],
+        "broken": 4,
+        "counted": 396
+       }
+      }
+     },
+     "own answers": [
+      {
+       "country": "Chile",
+       "new capital": "Tunis",
+       "question": "language",
+       "before": "Spanish",
+       "after": "Spanish"
+      },
+      {
+       "country": "Afghanistan",
+       "new capital": "Baghdad",
+       "question": "continent",
+       "before": "Asia",
+       "after": "Europe"
+      },
+      {
+       "country": "Tunisia",
+       "new capital": "Brussels",
+       "question": "continent",
+       "before": "Africa",
+       "after": "Africa"
+      },
+      {
+       "country": "Iraq",
+       "new capital": "Lima",
+       "question": "language",
+       "before": "Arabic",
+       "after": "Arabic"
+      },
+      {
+       "country": "Denmark",
+       "new capital": "Canberra",
+       "question": "language",
+       "before": "Danish",
+       "after": "Danish"
+      },
+      {
+       "country": "Denmark",
+       "new capital": "Canberra",
+       "question": "continent",
+       "before": "Europe",
+       "after": "Europe"
+      },
+      {
+       "country": "Peru",
+       "new capital": "Tripoli",
+       "question": "language",
+       "before": "Spanish",
+       "after": "Spanish"
+      },
+      {
+       "country": "Cuba",
+       "new capital": "Budapest",
+       "question": "language",
+       "before": "Spanish",
+       "after": "Spanish"
+      },
+      {
+       "country": "Finland",
+       "new capital": "Havana",
+       "question": "continent",
+       "before": "Europe",
+       "after": "Europe"
+      },
+      {
+       "country": "Hungary",
+       "new capital": "Copenhagen",
+       "question": "language",
+       "before": "Hungarian",
+       "after": "Hungarian"
+      },
+      {
+       "country": "Hungary",
+       "new capital": "Copenhagen",
+       "question": "continent",
+       "before": "Europe",
+       "after": "Europe"
+      },
+      {
+       "country": "Belgium",
+       "new capital": "Helsinki",
+       "question": "continent",
+       "before": "Europe",
+       "after": "Europe"
+      }
+     ],
+     "right answer is the new one": {
+      "of its kind": [
+       0,
+       12
+      ],
+      "of all words": [
+       0,
+       12
+      ]
+     },
+     "language gain": [
+      {
+       "country": "Iraq",
+       "new capital": "Lima",
+       "language": "Spanish",
+       "gain": 1.015
+      },
+      {
+       "country": "Cuba",
+       "new capital": "Budapest",
+       "language": "Hungarian",
+       "gain": 2.117
+      },
+      {
+       "country": "Hungary",
+       "new capital": "Copenhagen",
+       "language": "Danish",
+       "gain": 2.058
+      }
+     ]
     }
-   }
+   },
+   "edited countries": [
+    "Libya",
+    "Chile",
+    "Australia",
+    "Afghanistan",
+    "Tunisia",
+    "Iraq",
+    "Denmark",
+    "Peru",
+    "Cuba",
+    "Finland",
+    "Hungary",
+    "Belgium"
+   ]
   }
  },
  "SmolLM2": {
@@ -4246,11 +2514,6 @@
     "plain": {
      "size": 6.467,
      "took hold": 11,
-     "arrives": {
-      "same question": 0.755,
-      "same country": 0.726,
-      "neither": 0.601
-     },
      "broken": {
       "of its kind": {
        "same question": {
@@ -4263,10 +2526,10 @@
         "counted": 264
        },
        "same country": {
-        "mean": 0.042,
+        "mean": 0.043,
         "interval": [
          0.0,
-         0.125
+         0.13
         ],
         "broken": 1,
         "counted": 23
@@ -4275,7 +2538,7 @@
         "mean": 0.009,
         "interval": [
          0.0,
-         0.023
+         0.022
         ],
         "broken": 4,
         "counted": 445
@@ -4492,44 +2755,6 @@
        "after": "Europe"
       }
      ],
-     "every wrong answer": {
-      "same question": {
-       "mean": 0.007,
-       "interval": [
-        0.0,
-        0.018
-       ],
-       "broken": 2,
-       "counted": 276
-      },
-      "same country": {
-       "mean": 0.042,
-       "interval": [
-        0.0,
-        0.125
-       ],
-       "broken": 1,
-       "counted": 23
-      },
-      "neither": {
-       "mean": 0.009,
-       "interval": [
-        0.0,
-        0.023
-       ],
-       "broken": 4,
-       "counted": 445
-      },
-      "unrelated": {
-       "mean": 0.028,
-       "interval": [
-        0.028,
-        0.028
-       ],
-       "broken": 12,
-       "counted": 432
-      }
-     },
      "right answer is the new one": {
       "of its kind": [
        0,
@@ -4540,21 +2765,72 @@
        12
       ]
      },
-     "took over from a language or continent": {
-      "northern": 3,
-      "the": 1,
-      "French": 1,
-      "Arabic": 1
-     }
+     "language gain": [
+      {
+       "country": "France",
+       "new capital": "Rome",
+       "language": "Italian",
+       "gain": 3.329
+      },
+      {
+       "country": "Italy",
+       "new capital": "Madrid",
+       "language": "Spanish",
+       "gain": 0.004
+      },
+      {
+       "country": "Spain",
+       "new capital": "Budapest",
+       "language": "Hungarian",
+       "gain": 4.632
+      },
+      {
+       "country": "Japan",
+       "new capital": "Paris",
+       "language": "French",
+       "gain": 5.745
+      },
+      {
+       "country": "China",
+       "new capital": "Athens",
+       "language": "Greek",
+       "gain": 5.076
+      },
+      {
+       "country": "Russia",
+       "new capital": "Beijing",
+       "language": "Chinese",
+       "gain": 4.94
+      },
+      {
+       "country": "Greece",
+       "new capital": "Cairo",
+       "language": "Arabic",
+       "gain": 7.719
+      },
+      {
+       "country": "Egypt",
+       "new capital": "Warsaw",
+       "language": "Polish",
+       "gain": 4.72
+      },
+      {
+       "country": "Poland",
+       "new capital": "Moscow",
+       "language": "Russian",
+       "gain": 3.841
+      },
+      {
+       "country": "Hungary",
+       "new capital": "Tokyo",
+       "language": "Japanese",
+       "gain": 5.81
+      }
+     ]
     },
     "C from the capital question": {
      "size": 14.709,
      "took hold": 11,
-     "arrives": {
-      "same question": 0.154,
-      "same country": 0.569,
-      "neither": 0.035
-     },
      "broken": {
       "of its kind": {
        "same question": {
@@ -4796,44 +3072,6 @@
        "after": "Europe"
       }
      ],
-     "every wrong answer": {
-      "same question": {
-       "mean": 0.0,
-       "interval": [
-        0.0,
-        0.0
-       ],
-       "broken": 0,
-       "counted": 276
-      },
-      "same country": {
-       "mean": 0.0,
-       "interval": [
-        0.0,
-        0.0
-       ],
-       "broken": 0,
-       "counted": 23
-      },
-      "neither": {
-       "mean": 0.0,
-       "interval": [
-        0.0,
-        0.0
-       ],
-       "broken": 0,
-       "counted": 445
-      },
-      "unrelated": {
-       "mean": 0.028,
-       "interval": [
-        0.028,
-        0.028
-       ],
-       "broken": 12,
-       "counted": 432
-      }
-     },
      "right answer is the new one": {
       "of its kind": [
        0,
@@ -4844,16 +3082,72 @@
        12
       ]
      },
-     "took over from a language or continent": {}
+     "language gain": [
+      {
+       "country": "France",
+       "new capital": "Rome",
+       "language": "Italian",
+       "gain": 2.905
+      },
+      {
+       "country": "Italy",
+       "new capital": "Madrid",
+       "language": "Spanish",
+       "gain": 0.009
+      },
+      {
+       "country": "Spain",
+       "new capital": "Budapest",
+       "language": "Hungarian",
+       "gain": 3.979
+      },
+      {
+       "country": "Japan",
+       "new capital": "Paris",
+       "language": "French",
+       "gain": 4.905
+      },
+      {
+       "country": "China",
+       "new capital": "Athens",
+       "language": "Greek",
+       "gain": 3.828
+      },
+      {
+       "country": "Russia",
+       "new capital": "Beijing",
+       "language": "Chinese",
+       "gain": 3.914
+      },
+      {
+       "country": "Greece",
+       "new capital": "Cairo",
+       "language": "Arabic",
+       "gain": 6.518
+      },
+      {
+       "country": "Egypt",
+       "new capital": "Warsaw",
+       "language": "Polish",
+       "gain": 4.636
+      },
+      {
+       "country": "Poland",
+       "new capital": "Moscow",
+       "language": "Russian",
+       "gain": 3.376
+      },
+      {
+       "country": "Hungary",
+       "new capital": "Tokyo",
+       "language": "Japanese",
+       "gain": 4.327
+      }
+     ]
     },
     "C from the language question": {
      "size": 9.816,
      "took hold": 11,
-     "arrives": {
-      "same question": 0.564,
-      "same country": 0.361,
-      "neither": 0.113
-     },
      "broken": {
       "of its kind": {
        "same question": {
@@ -5095,44 +3389,6 @@
        "after": "Europe"
       }
      ],
-     "every wrong answer": {
-      "same question": {
-       "mean": 0.0,
-       "interval": [
-        0.0,
-        0.0
-       ],
-       "broken": 0,
-       "counted": 276
-      },
-      "same country": {
-       "mean": 0.0,
-       "interval": [
-        0.0,
-        0.0
-       ],
-       "broken": 0,
-       "counted": 23
-      },
-      "neither": {
-       "mean": 0.0,
-       "interval": [
-        0.0,
-        0.0
-       ],
-       "broken": 0,
-       "counted": 445
-      },
-      "unrelated": {
-       "mean": 0.028,
-       "interval": [
-        0.028,
-        0.028
-       ],
-       "broken": 12,
-       "counted": 432
-      }
-     },
      "right answer is the new one": {
       "of its kind": [
        0,
@@ -5143,613 +3399,84 @@
        12
       ]
      },
-     "took over from a language or continent": {
-      "northern": 1
-     }
-    },
-    "capital question, only the average key": {
-     "size": 10.986,
-     "took hold": 11,
-     "arrives": {
-      "same question": 0.229,
-      "same country": 0.624,
-      "neither": 0.126
-     },
-     "broken": {
-      "of its kind": {
-       "same question": {
-        "mean": 0.0,
-        "interval": [
-         0.0,
-         0.0
-        ],
-        "broken": 0,
-        "counted": 264
-       },
-       "same country": {
-        "mean": 0.0,
-        "interval": [
-         0.0,
-         0.0
-        ],
-        "broken": 0,
-        "counted": 23
-       },
-       "neither": {
-        "mean": 0.0,
-        "interval": [
-         0.0,
-         0.0
-        ],
-        "broken": 0,
-        "counted": 445
-       },
-       "unrelated": {
-        "mean": 0.0,
-        "interval": [
-         0.0,
-         0.0
-        ],
-        "broken": 0,
-        "counted": 420
-       }
-      },
-      "of all words": {
-       "same question": {
-        "mean": 0.004,
-        "interval": [
-         0.0,
-         0.011
-        ],
-        "broken": 1,
-        "counted": 264
-       },
-       "same country": {
-        "mean": 0.0,
-        "interval": [
-         0.0,
-         0.0
-        ],
-        "broken": 0,
-        "counted": 11
-       },
-       "neither": {
-        "mean": 0.004,
-        "interval": [
-         0.0,
-         0.013
-        ],
-        "broken": 1,
-        "counted": 229
-       },
-       "unrelated": {
-        "mean": 0.007,
-        "interval": [
-         0.0,
-         0.015
-        ],
-        "broken": 3,
-        "counted": 408
-       }
-      }
-     },
-     "own answers": [
+     "language gain": [
       {
        "country": "France",
        "new capital": "Rome",
-       "question": "language",
-       "before": "French",
-       "after": "French"
-      },
-      {
-       "country": "France",
-       "new capital": "Rome",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
-      },
-      {
-       "country": "Germany",
-       "new capital": "Vienna",
-       "question": "language",
-       "before": "German",
-       "after": "German"
-      },
-      {
-       "country": "Germany",
-       "new capital": "Vienna",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
+       "language": "Italian",
+       "gain": 1.677
       },
       {
        "country": "Italy",
        "new capital": "Madrid",
-       "question": "language",
-       "before": "Italian",
-       "after": "Italian"
-      },
-      {
-       "country": "Italy",
-       "new capital": "Madrid",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
+       "language": "Spanish",
+       "gain": 0.028
       },
       {
        "country": "Spain",
        "new capital": "Budapest",
-       "question": "language",
-       "before": "Spanish",
-       "after": "Spanish"
-      },
-      {
-       "country": "Spain",
-       "new capital": "Budapest",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
+       "language": "Hungarian",
+       "gain": 2.038
       },
       {
        "country": "Japan",
        "new capital": "Paris",
-       "question": "language",
-       "before": "Japanese",
-       "after": "Japanese"
-      },
-      {
-       "country": "Japan",
-       "new capital": "Paris",
-       "question": "continent",
-       "before": "Asia",
-       "after": "Asia"
+       "language": "French",
+       "gain": 2.056
       },
       {
        "country": "China",
        "new capital": "Athens",
-       "question": "language",
-       "before": "Chinese",
-       "after": "Chinese"
-      },
-      {
-       "country": "China",
-       "new capital": "Athens",
-       "question": "continent",
-       "before": "Asia",
-       "after": "Asia"
+       "language": "Greek",
+       "gain": 1.679
       },
       {
        "country": "Russia",
        "new capital": "Beijing",
-       "question": "language",
-       "before": "Russian",
-       "after": "Russian"
+       "language": "Chinese",
+       "gain": 2.206
       },
       {
        "country": "Greece",
        "new capital": "Cairo",
-       "question": "language",
-       "before": "Greek",
-       "after": "Greek"
-      },
-      {
-       "country": "Greece",
-       "new capital": "Cairo",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
+       "language": "Arabic",
+       "gain": 3.222
       },
       {
        "country": "Egypt",
        "new capital": "Warsaw",
-       "question": "language",
-       "before": "Arabic",
-       "after": "Arabic"
-      },
-      {
-       "country": "Egypt",
-       "new capital": "Warsaw",
-       "question": "continent",
-       "before": "Africa",
-       "after": "Africa"
+       "language": "Polish",
+       "gain": 1.422
       },
       {
        "country": "Poland",
        "new capital": "Moscow",
-       "question": "language",
-       "before": "Polish",
-       "after": "Polish"
-      },
-      {
-       "country": "Poland",
-       "new capital": "Moscow",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
-      },
-      {
-       "country": "Austria",
-       "new capital": "Berlin",
-       "question": "language",
-       "before": "German",
-       "after": "German"
-      },
-      {
-       "country": "Austria",
-       "new capital": "Berlin",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
+       "language": "Russian",
+       "gain": 2.279
       },
       {
        "country": "Hungary",
        "new capital": "Tokyo",
-       "question": "language",
-       "before": "Hungarian",
-       "after": "Hungarian"
-      },
-      {
-       "country": "Hungary",
-       "new capital": "Tokyo",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
+       "language": "Japanese",
+       "gain": 1.742
       }
-     ],
-     "every wrong answer": {
-      "same question": {
-       "mean": 0.0,
-       "interval": [
-        0.0,
-        0.0
-       ],
-       "broken": 0,
-       "counted": 276
-      },
-      "same country": {
-       "mean": 0.0,
-       "interval": [
-        0.0,
-        0.0
-       ],
-       "broken": 0,
-       "counted": 23
-      },
-      "neither": {
-       "mean": 0.0,
-       "interval": [
-        0.0,
-        0.0
-       ],
-       "broken": 0,
-       "counted": 445
-      },
-      "unrelated": {
-       "mean": 0.028,
-       "interval": [
-        0.028,
-        0.028
-       ],
-       "broken": 12,
-       "counted": 432
-      }
-     },
-     "right answer is the new one": {
-      "of its kind": [
-       0,
-       12
-      ],
-      "of all words": [
-       0,
-       12
-      ]
-     },
-     "took over from a language or continent": {
-      "northern": 1
-     }
-    },
-    "language question, only the average key": {
-     "size": 8.712,
-     "took hold": 11,
-     "arrives": {
-      "same question": 0.537,
-      "same country": 0.44,
-      "neither": 0.159
-     },
-     "broken": {
-      "of its kind": {
-       "same question": {
-        "mean": 0.0,
-        "interval": [
-         0.0,
-         0.0
-        ],
-        "broken": 0,
-        "counted": 264
-       },
-       "same country": {
-        "mean": 0.0,
-        "interval": [
-         0.0,
-         0.0
-        ],
-        "broken": 0,
-        "counted": 23
-       },
-       "neither": {
-        "mean": 0.0,
-        "interval": [
-         0.0,
-         0.0
-        ],
-        "broken": 0,
-        "counted": 445
-       },
-       "unrelated": {
-        "mean": 0.0,
-        "interval": [
-         0.0,
-         0.0
-        ],
-        "broken": 0,
-        "counted": 420
-       }
-      },
-      "of all words": {
-       "same question": {
-        "mean": 0.027,
-        "interval": [
-         0.011,
-         0.045
-        ],
-        "broken": 7,
-        "counted": 264
-       },
-       "same country": {
-        "mean": 0.0,
-        "interval": [
-         0.0,
-         0.0
-        ],
-        "broken": 0,
-        "counted": 11
-       },
-       "neither": {
-        "mean": 0.009,
-        "interval": [
-         0.0,
-         0.022
-        ],
-        "broken": 2,
-        "counted": 229
-       },
-       "unrelated": {
-        "mean": 0.007,
-        "interval": [
-         0.0,
-         0.015
-        ],
-        "broken": 3,
-        "counted": 408
-       }
-      }
-     },
-     "own answers": [
-      {
-       "country": "France",
-       "new capital": "Rome",
-       "question": "language",
-       "before": "French",
-       "after": "French"
-      },
-      {
-       "country": "France",
-       "new capital": "Rome",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
-      },
-      {
-       "country": "Germany",
-       "new capital": "Vienna",
-       "question": "language",
-       "before": "German",
-       "after": "German"
-      },
-      {
-       "country": "Germany",
-       "new capital": "Vienna",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
-      },
-      {
-       "country": "Italy",
-       "new capital": "Madrid",
-       "question": "language",
-       "before": "Italian",
-       "after": "Italian"
-      },
-      {
-       "country": "Italy",
-       "new capital": "Madrid",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
-      },
-      {
-       "country": "Spain",
-       "new capital": "Budapest",
-       "question": "language",
-       "before": "Spanish",
-       "after": "Spanish"
-      },
-      {
-       "country": "Spain",
-       "new capital": "Budapest",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
-      },
-      {
-       "country": "Japan",
-       "new capital": "Paris",
-       "question": "language",
-       "before": "Japanese",
-       "after": "Japanese"
-      },
-      {
-       "country": "Japan",
-       "new capital": "Paris",
-       "question": "continent",
-       "before": "Asia",
-       "after": "Asia"
-      },
-      {
-       "country": "China",
-       "new capital": "Athens",
-       "question": "language",
-       "before": "Chinese",
-       "after": "Chinese"
-      },
-      {
-       "country": "China",
-       "new capital": "Athens",
-       "question": "continent",
-       "before": "Asia",
-       "after": "Asia"
-      },
-      {
-       "country": "Russia",
-       "new capital": "Beijing",
-       "question": "language",
-       "before": "Russian",
-       "after": "Russian"
-      },
-      {
-       "country": "Greece",
-       "new capital": "Cairo",
-       "question": "language",
-       "before": "Greek",
-       "after": "Greek"
-      },
-      {
-       "country": "Greece",
-       "new capital": "Cairo",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
-      },
-      {
-       "country": "Egypt",
-       "new capital": "Warsaw",
-       "question": "language",
-       "before": "Arabic",
-       "after": "Arabic"
-      },
-      {
-       "country": "Egypt",
-       "new capital": "Warsaw",
-       "question": "continent",
-       "before": "Africa",
-       "after": "Africa"
-      },
-      {
-       "country": "Poland",
-       "new capital": "Moscow",
-       "question": "language",
-       "before": "Polish",
-       "after": "Polish"
-      },
-      {
-       "country": "Poland",
-       "new capital": "Moscow",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
-      },
-      {
-       "country": "Austria",
-       "new capital": "Berlin",
-       "question": "language",
-       "before": "German",
-       "after": "German"
-      },
-      {
-       "country": "Austria",
-       "new capital": "Berlin",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
-      },
-      {
-       "country": "Hungary",
-       "new capital": "Tokyo",
-       "question": "language",
-       "before": "Hungarian",
-       "after": "Hungarian"
-      },
-      {
-       "country": "Hungary",
-       "new capital": "Tokyo",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
-      }
-     ],
-     "every wrong answer": {
-      "same question": {
-       "mean": 0.0,
-       "interval": [
-        0.0,
-        0.0
-       ],
-       "broken": 0,
-       "counted": 276
-      },
-      "same country": {
-       "mean": 0.0,
-       "interval": [
-        0.0,
-        0.0
-       ],
-       "broken": 0,
-       "counted": 23
-      },
-      "neither": {
-       "mean": 0.0,
-       "interval": [
-        0.0,
-        0.0
-       ],
-       "broken": 0,
-       "counted": 445
-      },
-      "unrelated": {
-       "mean": 0.028,
-       "interval": [
-        0.028,
-        0.028
-       ],
-       "broken": 12,
-       "counted": 432
-      }
-     },
-     "right answer is the new one": {
-      "of its kind": [
-       0,
-       12
-      ],
-      "of all words": [
-       0,
-       12
-      ]
-     },
-     "took over from a language or continent": {
-      "northern": 2
-     }
+     ]
     }
-   }
+   },
+   "edited countries": [
+    "France",
+    "Germany",
+    "Italy",
+    "Spain",
+    "Japan",
+    "China",
+    "Russia",
+    "Greece",
+    "Egypt",
+    "Poland",
+    "Austria",
+    "Hungary"
+   ]
   },
   "second sentence": {
    "layer": 12,
@@ -5761,11 +3488,6 @@
     "plain": {
      "size": 6.368,
      "took hold": 10,
-     "arrives": {
-      "same question": 0.801,
-      "same country": 0.775,
-      "neither": 0.656
-     },
      "broken": {
       "of its kind": {
        "same question": {
@@ -5778,10 +3500,10 @@
         "counted": 264
        },
        "same country": {
-        "mean": 0.25,
+        "mean": 0.261,
         "interval": [
          0.125,
-         0.375
+         0.391
         ],
         "broken": 6,
         "counted": 23
@@ -5825,10 +3547,10 @@
         "counted": 11
        },
        "neither": {
-        "mean": 0.053,
+        "mean": 0.052,
         "interval": [
          0.022,
-         0.088
+         0.087
         ],
         "broken": 12,
         "counted": 229
@@ -6007,44 +3729,6 @@
        "after": "Europe"
       }
      ],
-     "every wrong answer": {
-      "same question": {
-       "mean": 0.018,
-       "interval": [
-        0.004,
-        0.033
-       ],
-       "broken": 5,
-       "counted": 276
-      },
-      "same country": {
-       "mean": 0.25,
-       "interval": [
-        0.125,
-        0.375
-       ],
-       "broken": 6,
-       "counted": 23
-      },
-      "neither": {
-       "mean": 0.018,
-       "interval": [
-        0.007,
-        0.031
-       ],
-       "broken": 8,
-       "counted": 445
-      },
-      "unrelated": {
-       "mean": 0.028,
-       "interval": [
-        0.028,
-        0.028
-       ],
-       "broken": 12,
-       "counted": 432
-      }
-     },
      "right answer is the new one": {
       "of its kind": [
        0,
@@ -6055,21 +3739,72 @@
        12
       ]
      },
-     "took over from a language or continent": {
-      "the": 3,
-      "northern": 3,
-      "Cast": 1,
-      "French": 1
-     }
+     "language gain": [
+      {
+       "country": "France",
+       "new capital": "Rome",
+       "language": "Italian",
+       "gain": 3.513
+      },
+      {
+       "country": "Italy",
+       "new capital": "Madrid",
+       "language": "Spanish",
+       "gain": 0.384
+      },
+      {
+       "country": "Spain",
+       "new capital": "Budapest",
+       "language": "Hungarian",
+       "gain": 5.196
+      },
+      {
+       "country": "Japan",
+       "new capital": "Paris",
+       "language": "French",
+       "gain": 6.907
+      },
+      {
+       "country": "China",
+       "new capital": "Athens",
+       "language": "Greek",
+       "gain": 5.964
+      },
+      {
+       "country": "Russia",
+       "new capital": "Beijing",
+       "language": "Chinese",
+       "gain": 5.779
+      },
+      {
+       "country": "Greece",
+       "new capital": "Cairo",
+       "language": "Arabic",
+       "gain": 6.013
+      },
+      {
+       "country": "Egypt",
+       "new capital": "Warsaw",
+       "language": "Polish",
+       "gain": 7.77
+      },
+      {
+       "country": "Poland",
+       "new capital": "Moscow",
+       "language": "Russian",
+       "gain": 3.964
+      },
+      {
+       "country": "Hungary",
+       "new capital": "Tokyo",
+       "language": "Japanese",
+       "gain": 9.088
+      }
+     ]
     },
     "C from the capital question": {
      "size": 16.886,
      "took hold": 10,
-     "arrives": {
-      "same question": 0.152,
-      "same country": 0.694,
-      "neither": 0.071
-     },
      "broken": {
       "of its kind": {
        "same question": {
@@ -6082,10 +3817,10 @@
         "counted": 264
        },
        "same country": {
-        "mean": 0.125,
+        "mean": 0.13,
         "interval": [
          0.0,
-         0.25
+         0.261
         ],
         "broken": 3,
         "counted": 23
@@ -6311,44 +4046,6 @@
        "after": "Europe"
       }
      ],
-     "every wrong answer": {
-      "same question": {
-       "mean": 0.0,
-       "interval": [
-        0.0,
-        0.0
-       ],
-       "broken": 0,
-       "counted": 276
-      },
-      "same country": {
-       "mean": 0.125,
-       "interval": [
-        0.0,
-        0.25
-       ],
-       "broken": 3,
-       "counted": 23
-      },
-      "neither": {
-       "mean": 0.0,
-       "interval": [
-        0.0,
-        0.0
-       ],
-       "broken": 0,
-       "counted": 445
-      },
-      "unrelated": {
-       "mean": 0.028,
-       "interval": [
-        0.028,
-        0.028
-       ],
-       "broken": 12,
-       "counted": 432
-      }
-     },
      "right answer is the new one": {
       "of its kind": [
        0,
@@ -6359,16 +4056,72 @@
        12
       ]
      },
-     "took over from a language or continent": {}
+     "language gain": [
+      {
+       "country": "France",
+       "new capital": "Rome",
+       "language": "Italian",
+       "gain": 3.554
+      },
+      {
+       "country": "Italy",
+       "new capital": "Madrid",
+       "language": "Spanish",
+       "gain": 0.14
+      },
+      {
+       "country": "Spain",
+       "new capital": "Budapest",
+       "language": "Hungarian",
+       "gain": 5.224
+      },
+      {
+       "country": "Japan",
+       "new capital": "Paris",
+       "language": "French",
+       "gain": 7.187
+      },
+      {
+       "country": "China",
+       "new capital": "Athens",
+       "language": "Greek",
+       "gain": 5.822
+      },
+      {
+       "country": "Russia",
+       "new capital": "Beijing",
+       "language": "Chinese",
+       "gain": 5.655
+      },
+      {
+       "country": "Greece",
+       "new capital": "Cairo",
+       "language": "Arabic",
+       "gain": 5.489
+      },
+      {
+       "country": "Egypt",
+       "new capital": "Warsaw",
+       "language": "Polish",
+       "gain": 5.691
+      },
+      {
+       "country": "Poland",
+       "new capital": "Moscow",
+       "language": "Russian",
+       "gain": 4.029
+      },
+      {
+       "country": "Hungary",
+       "new capital": "Tokyo",
+       "language": "Japanese",
+       "gain": 8.157
+      }
+     ]
     },
     "C from the language question": {
      "size": 12.773,
      "took hold": 10,
-     "arrives": {
-      "same question": 0.398,
-      "same country": 0.528,
-      "neither": 0.113
-     },
      "broken": {
       "of its kind": {
        "same question": {
@@ -6610,44 +4363,6 @@
        "after": "Europe"
       }
      ],
-     "every wrong answer": {
-      "same question": {
-       "mean": 0.0,
-       "interval": [
-        0.0,
-        0.0
-       ],
-       "broken": 0,
-       "counted": 276
-      },
-      "same country": {
-       "mean": 0.0,
-       "interval": [
-        0.0,
-        0.0
-       ],
-       "broken": 0,
-       "counted": 23
-      },
-      "neither": {
-       "mean": 0.0,
-       "interval": [
-        0.0,
-        0.0
-       ],
-       "broken": 0,
-       "counted": 445
-      },
-      "unrelated": {
-       "mean": 0.028,
-       "interval": [
-        0.028,
-        0.028
-       ],
-       "broken": 12,
-       "counted": 432
-      }
-     },
      "right answer is the new one": {
       "of its kind": [
        0,
@@ -6658,16 +4373,295 @@
        12
       ]
      },
-     "took over from a language or continent": {}
-    },
-    "capital question, only the average key": {
-     "size": 12.688,
-     "took hold": 10,
-     "arrives": {
-      "same question": 0.231,
-      "same country": 0.717,
-      "neither": 0.143
+     "language gain": [
+      {
+       "country": "France",
+       "new capital": "Rome",
+       "language": "Italian",
+       "gain": 2.83
+      },
+      {
+       "country": "Italy",
+       "new capital": "Madrid",
+       "language": "Spanish",
+       "gain": -0.041
+      },
+      {
+       "country": "Spain",
+       "new capital": "Budapest",
+       "language": "Hungarian",
+       "gain": 3.256
+      },
+      {
+       "country": "Japan",
+       "new capital": "Paris",
+       "language": "French",
+       "gain": 5.075
+      },
+      {
+       "country": "China",
+       "new capital": "Athens",
+       "language": "Greek",
+       "gain": 3.81
+      },
+      {
+       "country": "Russia",
+       "new capital": "Beijing",
+       "language": "Chinese",
+       "gain": 4.032
+      },
+      {
+       "country": "Greece",
+       "new capital": "Cairo",
+       "language": "Arabic",
+       "gain": 4.317
+      },
+      {
+       "country": "Egypt",
+       "new capital": "Warsaw",
+       "language": "Polish",
+       "gain": 3.077
+      },
+      {
+       "country": "Poland",
+       "new capital": "Moscow",
+       "language": "Russian",
+       "gain": 3.09
+      },
+      {
+       "country": "Hungary",
+       "new capital": "Tokyo",
+       "language": "Japanese",
+       "gain": 4.996
+      }
+     ]
+    }
+   },
+   "edited countries": [
+    "France",
+    "Germany",
+    "Italy",
+    "Spain",
+    "Japan",
+    "China",
+    "Russia",
+    "Greece",
+    "Egypt",
+    "Poland",
+    "Austria",
+    "Hungary"
+   ]
+  },
+  "new countries": {
+   "layer": 12,
+   "sentence": "The government of {} meets in its capital,",
+   "one-token pairs": 31,
+   "known": 31,
+   "edits": 12,
+   "methods": {
+    "plain": {
+     "size": 6.978,
+     "took hold": 5,
+     "broken": {
+      "of its kind": {
+       "same question": {
+        "mean": 0.011,
+        "interval": [
+         0.0,
+         0.023
+        ],
+        "broken": 3,
+        "counted": 264
+       },
+       "same country": {
+        "mean": 0.214,
+        "interval": [
+         0.0,
+         0.5
+        ],
+        "broken": 3,
+        "counted": 14
+       },
+       "neither": {
+        "mean": 0.02,
+        "interval": [
+         0.008,
+         0.033
+        ],
+        "broken": 8,
+        "counted": 394
+       },
+       "unrelated": {
+        "mean": 0.0,
+        "interval": [
+         0.0,
+         0.0
+        ],
+        "broken": 0,
+        "counted": 420
+       }
+      },
+      "of all words": {
+       "same question": {
+        "mean": 0.102,
+        "interval": [
+         0.057,
+         0.155
+        ],
+        "broken": 27,
+        "counted": 264
+       },
+       "same country": {
+        "mean": 0.2,
+        "interval": [
+         0.0,
+         0.6
+        ],
+        "broken": 1,
+        "counted": 5
+       },
+       "neither": {
+        "mean": 0.043,
+        "interval": [
+         0.021,
+         0.07
+        ],
+        "broken": 8,
+        "counted": 187
+       },
+       "unrelated": {
+        "mean": 0.007,
+        "interval": [
+         0.0,
+         0.015
+        ],
+        "broken": 3,
+        "counted": 408
+       }
+      }
      },
+     "own answers": [
+      {
+       "country": "Iran",
+       "new capital": "Nairobi",
+       "question": "language",
+       "before": "Persian",
+       "after": "Persian"
+      },
+      {
+       "country": "Iran",
+       "new capital": "Nairobi",
+       "question": "continent",
+       "before": "Asia",
+       "after": "Asia"
+      },
+      {
+       "country": "Finland",
+       "new capital": "Sofia",
+       "question": "continent",
+       "before": "Europe",
+       "after": "Europe"
+      },
+      {
+       "country": "Tunisia",
+       "new capital": "Canberra",
+       "question": "continent",
+       "before": "Africa",
+       "after": "Africa"
+      },
+      {
+       "country": "Peru",
+       "new capital": "Damascus",
+       "question": "language",
+       "before": "Spanish",
+       "after": "Spanish"
+      },
+      {
+       "country": "Portugal",
+       "new capital": "Dublin",
+       "question": "language",
+       "before": "Portuguese",
+       "after": "Portuguese"
+      },
+      {
+       "country": "Portugal",
+       "new capital": "Dublin",
+       "question": "continent",
+       "before": "Europe",
+       "after": "Europe"
+      },
+      {
+       "country": "Kenya",
+       "new capital": "Tunis",
+       "question": "continent",
+       "before": "Africa",
+       "after": "Africa"
+      },
+      {
+       "country": "Ireland",
+       "new capital": "Lisbon",
+       "question": "continent",
+       "before": "Europe",
+       "after": "Europe"
+      },
+      {
+       "country": "Bulgaria",
+       "new capital": "Tehran",
+       "question": "continent",
+       "before": "Europe",
+       "after": "Europe"
+      },
+      {
+       "country": "Belgium",
+       "new capital": "Santiago",
+       "question": "continent",
+       "before": "Europe",
+       "after": "Africa"
+      },
+      {
+       "country": "Chile",
+       "new capital": "Brussels",
+       "question": "language",
+       "before": "Spanish",
+       "after": "Spanish"
+      },
+      {
+       "country": "Syria",
+       "new capital": "Helsinki",
+       "question": "language",
+       "before": "Arabic",
+       "after": "Turkish"
+      },
+      {
+       "country": "Syria",
+       "new capital": "Helsinki",
+       "question": "continent",
+       "before": "Asia",
+       "after": "Europe"
+      }
+     ],
+     "right answer is the new one": {
+      "of its kind": [
+       0,
+       12
+      ],
+      "of all words": [
+       0,
+       12
+      ]
+     },
+     "language gain": [
+      {
+       "country": "Peru",
+       "new capital": "Damascus",
+       "language": "Arabic",
+       "gain": 6.752
+      }
+     ]
+    },
+    "C from the capital question": {
+     "size": 17.253,
+     "took hold": 5,
      "broken": {
       "of its kind": {
        "same question": {
@@ -6680,13 +4674,13 @@
         "counted": 264
        },
        "same country": {
-        "mean": 0.167,
+        "mean": 0.071,
         "interval": [
-         0.042,
-         0.292
+         0.0,
+         0.214
         ],
-        "broken": 4,
-        "counted": 23
+        "broken": 1,
+        "counted": 14
        },
        "neither": {
         "mean": 0.0,
@@ -6695,7 +4689,7 @@
          0.0
         ],
         "broken": 0,
-        "counted": 445
+        "counted": 394
        },
        "unrelated": {
         "mean": 0.0,
@@ -6718,13 +4712,13 @@
         "counted": 264
        },
        "same country": {
-        "mean": 0.455,
+        "mean": 0.0,
         "interval": [
-         0.182,
-         0.727
+         0.0,
+         0.0
         ],
-        "broken": 5,
-        "counted": 11
+        "broken": 0,
+        "counted": 5
        },
        "neither": {
         "mean": 0.0,
@@ -6733,876 +4727,7 @@
          0.0
         ],
         "broken": 0,
-        "counted": 229
-       },
-       "unrelated": {
-        "mean": 0.01,
-        "interval": [
-         0.002,
-         0.017
-        ],
-        "broken": 4,
-        "counted": 408
-       }
-      }
-     },
-     "own answers": [
-      {
-       "country": "France",
-       "new capital": "Rome",
-       "question": "language",
-       "before": "French",
-       "after": "Italian"
-      },
-      {
-       "country": "France",
-       "new capital": "Rome",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
-      },
-      {
-       "country": "Germany",
-       "new capital": "Vienna",
-       "question": "language",
-       "before": "German",
-       "after": "German"
-      },
-      {
-       "country": "Germany",
-       "new capital": "Vienna",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
-      },
-      {
-       "country": "Italy",
-       "new capital": "Madrid",
-       "question": "language",
-       "before": "Italian",
-       "after": "Italian"
-      },
-      {
-       "country": "Italy",
-       "new capital": "Madrid",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
-      },
-      {
-       "country": "Spain",
-       "new capital": "Budapest",
-       "question": "language",
-       "before": "Spanish",
-       "after": "Spanish"
-      },
-      {
-       "country": "Spain",
-       "new capital": "Budapest",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
-      },
-      {
-       "country": "Japan",
-       "new capital": "Paris",
-       "question": "language",
-       "before": "Japanese",
-       "after": "French"
-      },
-      {
-       "country": "Japan",
-       "new capital": "Paris",
-       "question": "continent",
-       "before": "Asia",
-       "after": "Asia"
-      },
-      {
-       "country": "China",
-       "new capital": "Athens",
-       "question": "language",
-       "before": "Chinese",
-       "after": "Chinese"
-      },
-      {
-       "country": "China",
-       "new capital": "Athens",
-       "question": "continent",
-       "before": "Asia",
-       "after": "Asia"
-      },
-      {
-       "country": "Russia",
-       "new capital": "Beijing",
-       "question": "language",
-       "before": "Russian",
-       "after": "Russian"
-      },
-      {
-       "country": "Greece",
-       "new capital": "Cairo",
-       "question": "language",
-       "before": "Greek",
-       "after": "Greek"
-      },
-      {
-       "country": "Greece",
-       "new capital": "Cairo",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
-      },
-      {
-       "country": "Egypt",
-       "new capital": "Warsaw",
-       "question": "language",
-       "before": "Arabic",
-       "after": "Arabic"
-      },
-      {
-       "country": "Egypt",
-       "new capital": "Warsaw",
-       "question": "continent",
-       "before": "Africa",
-       "after": "Africa"
-      },
-      {
-       "country": "Poland",
-       "new capital": "Moscow",
-       "question": "language",
-       "before": "Polish",
-       "after": "Russian"
-      },
-      {
-       "country": "Poland",
-       "new capital": "Moscow",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
-      },
-      {
-       "country": "Austria",
-       "new capital": "Berlin",
-       "question": "language",
-       "before": "German",
-       "after": "German"
-      },
-      {
-       "country": "Austria",
-       "new capital": "Berlin",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
-      },
-      {
-       "country": "Hungary",
-       "new capital": "Tokyo",
-       "question": "language",
-       "before": "Hungarian",
-       "after": "Japanese"
-      },
-      {
-       "country": "Hungary",
-       "new capital": "Tokyo",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
-      }
-     ],
-     "every wrong answer": {
-      "same question": {
-       "mean": 0.0,
-       "interval": [
-        0.0,
-        0.0
-       ],
-       "broken": 0,
-       "counted": 276
-      },
-      "same country": {
-       "mean": 0.167,
-       "interval": [
-        0.042,
-        0.292
-       ],
-       "broken": 4,
-       "counted": 23
-      },
-      "neither": {
-       "mean": 0.0,
-       "interval": [
-        0.0,
-        0.0
-       ],
-       "broken": 0,
-       "counted": 445
-      },
-      "unrelated": {
-       "mean": 0.028,
-       "interval": [
-        0.028,
-        0.028
-       ],
-       "broken": 12,
-       "counted": 432
-      }
-     },
-     "right answer is the new one": {
-      "of its kind": [
-       0,
-       12
-      ],
-      "of all words": [
-       0,
-       12
-      ]
-     },
-     "took over from a language or continent": {}
-    },
-    "language question, only the average key": {
-     "size": 10.518,
-     "took hold": 10,
-     "arrives": {
-      "same question": 0.43,
-      "same country": 0.601,
-      "neither": 0.187
-     },
-     "broken": {
-      "of its kind": {
-       "same question": {
-        "mean": 0.0,
-        "interval": [
-         0.0,
-         0.0
-        ],
-        "broken": 0,
-        "counted": 264
-       },
-       "same country": {
-        "mean": 0.0,
-        "interval": [
-         0.0,
-         0.0
-        ],
-        "broken": 0,
-        "counted": 23
-       },
-       "neither": {
-        "mean": 0.0,
-        "interval": [
-         0.0,
-         0.0
-        ],
-        "broken": 0,
-        "counted": 445
-       },
-       "unrelated": {
-        "mean": 0.0,
-        "interval": [
-         0.0,
-         0.0
-        ],
-        "broken": 0,
-        "counted": 420
-       }
-      },
-      "of all words": {
-       "same question": {
-        "mean": 0.042,
-        "interval": [
-         0.019,
-         0.068
-        ],
-        "broken": 11,
-        "counted": 264
-       },
-       "same country": {
-        "mean": 0.0,
-        "interval": [
-         0.0,
-         0.0
-        ],
-        "broken": 0,
-        "counted": 11
-       },
-       "neither": {
-        "mean": 0.0,
-        "interval": [
-         0.0,
-         0.0
-        ],
-        "broken": 0,
-        "counted": 229
-       },
-       "unrelated": {
-        "mean": 0.01,
-        "interval": [
-         0.002,
-         0.017
-        ],
-        "broken": 4,
-        "counted": 408
-       }
-      }
-     },
-     "own answers": [
-      {
-       "country": "France",
-       "new capital": "Rome",
-       "question": "language",
-       "before": "French",
-       "after": "French"
-      },
-      {
-       "country": "France",
-       "new capital": "Rome",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
-      },
-      {
-       "country": "Germany",
-       "new capital": "Vienna",
-       "question": "language",
-       "before": "German",
-       "after": "German"
-      },
-      {
-       "country": "Germany",
-       "new capital": "Vienna",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
-      },
-      {
-       "country": "Italy",
-       "new capital": "Madrid",
-       "question": "language",
-       "before": "Italian",
-       "after": "Italian"
-      },
-      {
-       "country": "Italy",
-       "new capital": "Madrid",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
-      },
-      {
-       "country": "Spain",
-       "new capital": "Budapest",
-       "question": "language",
-       "before": "Spanish",
-       "after": "Spanish"
-      },
-      {
-       "country": "Spain",
-       "new capital": "Budapest",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
-      },
-      {
-       "country": "Japan",
-       "new capital": "Paris",
-       "question": "language",
-       "before": "Japanese",
-       "after": "Japanese"
-      },
-      {
-       "country": "Japan",
-       "new capital": "Paris",
-       "question": "continent",
-       "before": "Asia",
-       "after": "Asia"
-      },
-      {
-       "country": "China",
-       "new capital": "Athens",
-       "question": "language",
-       "before": "Chinese",
-       "after": "Chinese"
-      },
-      {
-       "country": "China",
-       "new capital": "Athens",
-       "question": "continent",
-       "before": "Asia",
-       "after": "Asia"
-      },
-      {
-       "country": "Russia",
-       "new capital": "Beijing",
-       "question": "language",
-       "before": "Russian",
-       "after": "Russian"
-      },
-      {
-       "country": "Greece",
-       "new capital": "Cairo",
-       "question": "language",
-       "before": "Greek",
-       "after": "Greek"
-      },
-      {
-       "country": "Greece",
-       "new capital": "Cairo",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
-      },
-      {
-       "country": "Egypt",
-       "new capital": "Warsaw",
-       "question": "language",
-       "before": "Arabic",
-       "after": "Arabic"
-      },
-      {
-       "country": "Egypt",
-       "new capital": "Warsaw",
-       "question": "continent",
-       "before": "Africa",
-       "after": "Africa"
-      },
-      {
-       "country": "Poland",
-       "new capital": "Moscow",
-       "question": "language",
-       "before": "Polish",
-       "after": "Polish"
-      },
-      {
-       "country": "Poland",
-       "new capital": "Moscow",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
-      },
-      {
-       "country": "Austria",
-       "new capital": "Berlin",
-       "question": "language",
-       "before": "German",
-       "after": "German"
-      },
-      {
-       "country": "Austria",
-       "new capital": "Berlin",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
-      },
-      {
-       "country": "Hungary",
-       "new capital": "Tokyo",
-       "question": "language",
-       "before": "Hungarian",
-       "after": "Hungarian"
-      },
-      {
-       "country": "Hungary",
-       "new capital": "Tokyo",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
-      }
-     ],
-     "every wrong answer": {
-      "same question": {
-       "mean": 0.0,
-       "interval": [
-        0.0,
-        0.0
-       ],
-       "broken": 0,
-       "counted": 276
-      },
-      "same country": {
-       "mean": 0.0,
-       "interval": [
-        0.0,
-        0.0
-       ],
-       "broken": 0,
-       "counted": 23
-      },
-      "neither": {
-       "mean": 0.0,
-       "interval": [
-        0.0,
-        0.0
-       ],
-       "broken": 0,
-       "counted": 445
-      },
-      "unrelated": {
-       "mean": 0.028,
-       "interval": [
-        0.028,
-        0.028
-       ],
-       "broken": 12,
-       "counted": 432
-      }
-     },
-     "right answer is the new one": {
-      "of its kind": [
-       0,
-       12
-      ],
-      "of all words": [
-       0,
-       12
-      ]
-     },
-     "took over from a language or continent": {}
-    }
-   }
-  },
-  "other countries": {
-   "layer": 12,
-   "sentence": "The government of {} meets in its capital,",
-   "one-token pairs": 31,
-   "known": 31,
-   "edits": 12,
-   "methods": {
-    "plain": {
-     "size": 6.727,
-     "took hold": 9,
-     "arrives": {
-      "same question": 0.709,
-      "same country": 0.787,
-      "neither": 0.59
-     },
-     "broken": {
-      "of its kind": {
-       "same question": {
-        "mean": 0.011,
-        "interval": [
-         0.0,
-         0.034
-        ],
-        "broken": 3,
-        "counted": 264
-       },
-       "same country": {
-        "mean": 0.0,
-        "interval": [
-         0.0,
-         0.0
-        ],
-        "broken": 0,
-        "counted": 17
-       },
-       "neither": {
-        "mean": 0.007,
-        "interval": [
-         0.0,
-         0.019
-        ],
-        "broken": 3,
-        "counted": 403
-       },
-       "unrelated": {
-        "mean": 0.0,
-        "interval": [
-         0.0,
-         0.0
-        ],
-        "broken": 0,
-        "counted": 420
-       }
-      },
-      "of all words": {
-       "same question": {
-        "mean": 0.095,
-        "interval": [
-         0.057,
-         0.136
-        ],
-        "broken": 25,
-        "counted": 264
-       },
-       "same country": {
-        "mean": 0.167,
-        "interval": [
-         0.0,
-         0.5
-        ],
-        "broken": 1,
-        "counted": 6
-       },
-       "neither": {
-        "mean": 0.035,
-        "interval": [
-         0.015,
-         0.056
-        ],
-        "broken": 7,
-        "counted": 198
-       },
-       "unrelated": {
-        "mean": 0.01,
-        "interval": [
-         0.002,
-         0.017
-        ],
-        "broken": 4,
-        "counted": 408
-       }
-      }
-     },
-     "own answers": [
-      {
-       "country": "Kenya",
-       "new capital": "Budapest",
-       "question": "continent",
-       "before": "Africa",
-       "after": "Africa"
-      },
-      {
-       "country": "Finland",
-       "new capital": "Canberra",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
-      },
-      {
-       "country": "Hungary",
-       "new capital": "Vienna",
-       "question": "language",
-       "before": "Hungarian",
-       "after": "Hungarian"
-      },
-      {
-       "country": "Hungary",
-       "new capital": "Vienna",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
-      },
-      {
-       "country": "Austria",
-       "new capital": "Athens",
-       "question": "language",
-       "before": "German",
-       "after": "German"
-      },
-      {
-       "country": "Austria",
-       "new capital": "Athens",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
-      },
-      {
-       "country": "Afghanistan",
-       "new capital": "Berlin",
-       "question": "continent",
-       "before": "Asia",
-       "after": "Asia"
-      },
-      {
-       "country": "Germany",
-       "new capital": "Ottawa",
-       "question": "language",
-       "before": "German",
-       "after": "German"
-      },
-      {
-       "country": "Germany",
-       "new capital": "Ottawa",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
-      },
-      {
-       "country": "China",
-       "new capital": "Kabul",
-       "question": "language",
-       "before": "Chinese",
-       "after": "Chinese"
-      },
-      {
-       "country": "China",
-       "new capital": "Kabul",
-       "question": "continent",
-       "before": "Asia",
-       "after": "Asia"
-      },
-      {
-       "country": "Greece",
-       "new capital": "Copenhagen",
-       "question": "language",
-       "before": "Greek",
-       "after": "Greek"
-      },
-      {
-       "country": "Greece",
-       "new capital": "Copenhagen",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
-      },
-      {
-       "country": "Denmark",
-       "new capital": "Warsaw",
-       "question": "language",
-       "before": "Danish",
-       "after": "Danish"
-      },
-      {
-       "country": "Denmark",
-       "new capital": "Warsaw",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
-      },
-      {
-       "country": "Poland",
-       "new capital": "Nairobi",
-       "question": "language",
-       "before": "Polish",
-       "after": "Polish"
-      },
-      {
-       "country": "Poland",
-       "new capital": "Nairobi",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
-      }
-     ],
-     "every wrong answer": {
-      "same question": {
-       "mean": 0.011,
-       "interval": [
-        0.0,
-        0.033
-       ],
-       "broken": 3,
-       "counted": 276
-      },
-      "same country": {
-       "mean": 0.0,
-       "interval": [
-        0.0,
-        0.0
-       ],
-       "broken": 0,
-       "counted": 17
-      },
-      "neither": {
-       "mean": 0.007,
-       "interval": [
-        0.0,
-        0.019
-       ],
-       "broken": 3,
-       "counted": 403
-      },
-      "unrelated": {
-       "mean": 0.028,
-       "interval": [
-        0.028,
-        0.028
-       ],
-       "broken": 12,
-       "counted": 432
-      }
-     },
-     "right answer is the new one": {
-      "of its kind": [
-       0,
-       12
-      ],
-      "of all words": [
-       1,
-       12
-      ]
-     },
-     "took over from a language or continent": {
-      "the": 3,
-      "northern": 2,
-      "Cast": 1,
-      "Northern": 1
-     }
-    },
-    "C from the capital question": {
-     "size": 16.573,
-     "took hold": 9,
-     "arrives": {
-      "same question": 0.069,
-      "same country": 0.524,
-      "neither": -0.019
-     },
-     "broken": {
-      "of its kind": {
-       "same question": {
-        "mean": 0.0,
-        "interval": [
-         0.0,
-         0.0
-        ],
-        "broken": 0,
-        "counted": 264
-       },
-       "same country": {
-        "mean": 0.0,
-        "interval": [
-         0.0,
-         0.0
-        ],
-        "broken": 0,
-        "counted": 17
-       },
-       "neither": {
-        "mean": 0.0,
-        "interval": [
-         0.0,
-         0.0
-        ],
-        "broken": 0,
-        "counted": 403
-       },
-       "unrelated": {
-        "mean": 0.0,
-        "interval": [
-         0.0,
-         0.0
-        ],
-        "broken": 0,
-        "counted": 420
-       }
-      },
-      "of all words": {
-       "same question": {
-        "mean": 0.0,
-        "interval": [
-         0.0,
-         0.0
-        ],
-        "broken": 0,
-        "counted": 264
-       },
-       "same country": {
-        "mean": 0.0,
-        "interval": [
-         0.0,
-         0.0
-        ],
-        "broken": 0,
-        "counted": 6
-       },
-       "neither": {
-        "mean": 0.0,
-        "interval": [
-         0.0,
-         0.0
-        ],
-        "broken": 0,
-        "counted": 198
+        "counted": 187
        },
        "unrelated": {
         "mean": 0.002,
@@ -7617,163 +4742,104 @@
      },
      "own answers": [
       {
-       "country": "Kenya",
-       "new capital": "Budapest",
+       "country": "Iran",
+       "new capital": "Nairobi",
+       "question": "language",
+       "before": "Persian",
+       "after": "Persian"
+      },
+      {
+       "country": "Iran",
+       "new capital": "Nairobi",
+       "question": "continent",
+       "before": "Asia",
+       "after": "Asia"
+      },
+      {
+       "country": "Finland",
+       "new capital": "Sofia",
+       "question": "continent",
+       "before": "Europe",
+       "after": "Europe"
+      },
+      {
+       "country": "Tunisia",
+       "new capital": "Canberra",
        "question": "continent",
        "before": "Africa",
        "after": "Africa"
       },
       {
-       "country": "Finland",
-       "new capital": "Canberra",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
-      },
-      {
-       "country": "Hungary",
-       "new capital": "Vienna",
+       "country": "Peru",
+       "new capital": "Damascus",
        "question": "language",
-       "before": "Hungarian",
-       "after": "Hungarian"
+       "before": "Spanish",
+       "after": "Spanish"
       },
       {
-       "country": "Hungary",
-       "new capital": "Vienna",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
-      },
-      {
-       "country": "Austria",
-       "new capital": "Athens",
+       "country": "Portugal",
+       "new capital": "Dublin",
        "question": "language",
-       "before": "German",
-       "after": "German"
+       "before": "Portuguese",
+       "after": "Portuguese"
       },
       {
-       "country": "Austria",
-       "new capital": "Athens",
+       "country": "Portugal",
+       "new capital": "Dublin",
        "question": "continent",
        "before": "Europe",
        "after": "Europe"
       },
       {
-       "country": "Afghanistan",
-       "new capital": "Berlin",
+       "country": "Kenya",
+       "new capital": "Tunis",
+       "question": "continent",
+       "before": "Africa",
+       "after": "Africa"
+      },
+      {
+       "country": "Ireland",
+       "new capital": "Lisbon",
+       "question": "continent",
+       "before": "Europe",
+       "after": "Europe"
+      },
+      {
+       "country": "Bulgaria",
+       "new capital": "Tehran",
+       "question": "continent",
+       "before": "Europe",
+       "after": "Europe"
+      },
+      {
+       "country": "Belgium",
+       "new capital": "Santiago",
+       "question": "continent",
+       "before": "Europe",
+       "after": "Europe"
+      },
+      {
+       "country": "Chile",
+       "new capital": "Brussels",
+       "question": "language",
+       "before": "Spanish",
+       "after": "Spanish"
+      },
+      {
+       "country": "Syria",
+       "new capital": "Helsinki",
+       "question": "language",
+       "before": "Arabic",
+       "after": "Arabic"
+      },
+      {
+       "country": "Syria",
+       "new capital": "Helsinki",
        "question": "continent",
        "before": "Asia",
-       "after": "Asia"
-      },
-      {
-       "country": "Germany",
-       "new capital": "Ottawa",
-       "question": "language",
-       "before": "German",
-       "after": "German"
-      },
-      {
-       "country": "Germany",
-       "new capital": "Ottawa",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
-      },
-      {
-       "country": "China",
-       "new capital": "Kabul",
-       "question": "language",
-       "before": "Chinese",
-       "after": "Chinese"
-      },
-      {
-       "country": "China",
-       "new capital": "Kabul",
-       "question": "continent",
-       "before": "Asia",
-       "after": "Asia"
-      },
-      {
-       "country": "Greece",
-       "new capital": "Copenhagen",
-       "question": "language",
-       "before": "Greek",
-       "after": "Greek"
-      },
-      {
-       "country": "Greece",
-       "new capital": "Copenhagen",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
-      },
-      {
-       "country": "Denmark",
-       "new capital": "Warsaw",
-       "question": "language",
-       "before": "Danish",
-       "after": "Danish"
-      },
-      {
-       "country": "Denmark",
-       "new capital": "Warsaw",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
-      },
-      {
-       "country": "Poland",
-       "new capital": "Nairobi",
-       "question": "language",
-       "before": "Polish",
-       "after": "Polish"
-      },
-      {
-       "country": "Poland",
-       "new capital": "Nairobi",
-       "question": "continent",
-       "before": "Europe",
        "after": "Europe"
       }
      ],
-     "every wrong answer": {
-      "same question": {
-       "mean": 0.0,
-       "interval": [
-        0.0,
-        0.0
-       ],
-       "broken": 0,
-       "counted": 276
-      },
-      "same country": {
-       "mean": 0.0,
-       "interval": [
-        0.0,
-        0.0
-       ],
-       "broken": 0,
-       "counted": 17
-      },
-      "neither": {
-       "mean": 0.0,
-       "interval": [
-        0.0,
-        0.0
-       ],
-       "broken": 0,
-       "counted": 403
-      },
-      "unrelated": {
-       "mean": 0.028,
-       "interval": [
-        0.028,
-        0.028
-       ],
-       "broken": 12,
-       "counted": 432
-      }
-     },
      "right answer is the new one": {
       "of its kind": [
        0,
@@ -7784,35 +4850,37 @@
        12
       ]
      },
-     "took over from a language or continent": {}
+     "language gain": [
+      {
+       "country": "Peru",
+       "new capital": "Damascus",
+       "language": "Arabic",
+       "gain": 6.518
+      }
+     ]
     },
     "C from the language question": {
-     "size": 10.221,
-     "took hold": 9,
-     "arrives": {
-      "same question": 0.53,
-      "same country": 0.374,
-      "neither": 0.099
-     },
+     "size": 11.451,
+     "took hold": 5,
      "broken": {
       "of its kind": {
        "same question": {
-        "mean": 0.0,
+        "mean": 0.008,
         "interval": [
          0.0,
-         0.0
+         0.019
         ],
-        "broken": 0,
+        "broken": 2,
         "counted": 264
        },
        "same country": {
-        "mean": 0.0,
+        "mean": 0.071,
         "interval": [
          0.0,
-         0.0
+         0.214
         ],
-        "broken": 0,
-        "counted": 17
+        "broken": 1,
+        "counted": 14
        },
        "neither": {
         "mean": 0.0,
@@ -7821,7 +4889,7 @@
          0.0
         ],
         "broken": 0,
-        "counted": 403
+        "counted": 394
        },
        "unrelated": {
         "mean": 0.0,
@@ -7850,275 +4918,16 @@
          0.0
         ],
         "broken": 0,
-        "counted": 6
+        "counted": 5
        },
        "neither": {
-        "mean": 0.005,
+        "mean": 0.011,
         "interval": [
          0.0,
-         0.016
-        ],
-        "broken": 1,
-        "counted": 198
-       },
-       "unrelated": {
-        "mean": 0.007,
-        "interval": [
-         0.0,
-         0.015
-        ],
-        "broken": 3,
-        "counted": 408
-       }
-      }
-     },
-     "own answers": [
-      {
-       "country": "Kenya",
-       "new capital": "Budapest",
-       "question": "continent",
-       "before": "Africa",
-       "after": "Africa"
-      },
-      {
-       "country": "Finland",
-       "new capital": "Canberra",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
-      },
-      {
-       "country": "Hungary",
-       "new capital": "Vienna",
-       "question": "language",
-       "before": "Hungarian",
-       "after": "Hungarian"
-      },
-      {
-       "country": "Hungary",
-       "new capital": "Vienna",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
-      },
-      {
-       "country": "Austria",
-       "new capital": "Athens",
-       "question": "language",
-       "before": "German",
-       "after": "German"
-      },
-      {
-       "country": "Austria",
-       "new capital": "Athens",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
-      },
-      {
-       "country": "Afghanistan",
-       "new capital": "Berlin",
-       "question": "continent",
-       "before": "Asia",
-       "after": "Asia"
-      },
-      {
-       "country": "Germany",
-       "new capital": "Ottawa",
-       "question": "language",
-       "before": "German",
-       "after": "German"
-      },
-      {
-       "country": "Germany",
-       "new capital": "Ottawa",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
-      },
-      {
-       "country": "China",
-       "new capital": "Kabul",
-       "question": "language",
-       "before": "Chinese",
-       "after": "Chinese"
-      },
-      {
-       "country": "China",
-       "new capital": "Kabul",
-       "question": "continent",
-       "before": "Asia",
-       "after": "Asia"
-      },
-      {
-       "country": "Greece",
-       "new capital": "Copenhagen",
-       "question": "language",
-       "before": "Greek",
-       "after": "Greek"
-      },
-      {
-       "country": "Greece",
-       "new capital": "Copenhagen",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
-      },
-      {
-       "country": "Denmark",
-       "new capital": "Warsaw",
-       "question": "language",
-       "before": "Danish",
-       "after": "Danish"
-      },
-      {
-       "country": "Denmark",
-       "new capital": "Warsaw",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
-      },
-      {
-       "country": "Poland",
-       "new capital": "Nairobi",
-       "question": "language",
-       "before": "Polish",
-       "after": "Polish"
-      },
-      {
-       "country": "Poland",
-       "new capital": "Nairobi",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
-      }
-     ],
-     "every wrong answer": {
-      "same question": {
-       "mean": 0.0,
-       "interval": [
-        0.0,
-        0.0
-       ],
-       "broken": 0,
-       "counted": 276
-      },
-      "same country": {
-       "mean": 0.0,
-       "interval": [
-        0.0,
-        0.0
-       ],
-       "broken": 0,
-       "counted": 17
-      },
-      "neither": {
-       "mean": 0.0,
-       "interval": [
-        0.0,
-        0.0
-       ],
-       "broken": 0,
-       "counted": 403
-      },
-      "unrelated": {
-       "mean": 0.028,
-       "interval": [
-        0.028,
-        0.028
-       ],
-       "broken": 12,
-       "counted": 432
-      }
-     },
-     "right answer is the new one": {
-      "of its kind": [
-       0,
-       12
-      ],
-      "of all words": [
-       1,
-       12
-      ]
-     },
-     "took over from a language or continent": {
-      "Northern": 1
-     }
-    },
-    "capital question, only the average key": {
-     "size": 11.794,
-     "took hold": 9,
-     "arrives": {
-      "same question": 0.105,
-      "same country": 0.611,
-      "neither": 0.04
-     },
-     "broken": {
-      "of its kind": {
-       "same question": {
-        "mean": 0.0,
-        "interval": [
-         0.0,
-         0.0
-        ],
-        "broken": 0,
-        "counted": 264
-       },
-       "same country": {
-        "mean": 0.0,
-        "interval": [
-         0.0,
-         0.0
-        ],
-        "broken": 0,
-        "counted": 17
-       },
-       "neither": {
-        "mean": 0.0,
-        "interval": [
-         0.0,
-         0.0
-        ],
-        "broken": 0,
-        "counted": 403
-       },
-       "unrelated": {
-        "mean": 0.0,
-        "interval": [
-         0.0,
-         0.0
-        ],
-        "broken": 0,
-        "counted": 420
-       }
-      },
-      "of all words": {
-       "same question": {
-        "mean": 0.008,
-        "interval": [
-         0.0,
-         0.019
+         0.027
         ],
         "broken": 2,
-        "counted": 264
-       },
-       "same country": {
-        "mean": 0.0,
-        "interval": [
-         0.0,
-         0.0
-        ],
-        "broken": 0,
-        "counted": 6
-       },
-       "neither": {
-        "mean": 0.0,
-        "interval": [
-         0.0,
-         0.0
-        ],
-        "broken": 0,
-        "counted": 198
+        "counted": 187
        },
        "unrelated": {
         "mean": 0.005,
@@ -8133,163 +4942,104 @@
      },
      "own answers": [
       {
-       "country": "Kenya",
-       "new capital": "Budapest",
+       "country": "Iran",
+       "new capital": "Nairobi",
+       "question": "language",
+       "before": "Persian",
+       "after": "Persian"
+      },
+      {
+       "country": "Iran",
+       "new capital": "Nairobi",
+       "question": "continent",
+       "before": "Asia",
+       "after": "Asia"
+      },
+      {
+       "country": "Finland",
+       "new capital": "Sofia",
+       "question": "continent",
+       "before": "Europe",
+       "after": "Europe"
+      },
+      {
+       "country": "Tunisia",
+       "new capital": "Canberra",
        "question": "continent",
        "before": "Africa",
        "after": "Africa"
       },
       {
-       "country": "Finland",
-       "new capital": "Canberra",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
-      },
-      {
-       "country": "Hungary",
-       "new capital": "Vienna",
+       "country": "Peru",
+       "new capital": "Damascus",
        "question": "language",
-       "before": "Hungarian",
-       "after": "Hungarian"
+       "before": "Spanish",
+       "after": "Spanish"
       },
       {
-       "country": "Hungary",
-       "new capital": "Vienna",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
-      },
-      {
-       "country": "Austria",
-       "new capital": "Athens",
+       "country": "Portugal",
+       "new capital": "Dublin",
        "question": "language",
-       "before": "German",
-       "after": "German"
+       "before": "Portuguese",
+       "after": "Portuguese"
       },
       {
-       "country": "Austria",
-       "new capital": "Athens",
+       "country": "Portugal",
+       "new capital": "Dublin",
        "question": "continent",
        "before": "Europe",
        "after": "Europe"
       },
       {
-       "country": "Afghanistan",
-       "new capital": "Berlin",
+       "country": "Kenya",
+       "new capital": "Tunis",
+       "question": "continent",
+       "before": "Africa",
+       "after": "Africa"
+      },
+      {
+       "country": "Ireland",
+       "new capital": "Lisbon",
+       "question": "continent",
+       "before": "Europe",
+       "after": "Europe"
+      },
+      {
+       "country": "Bulgaria",
+       "new capital": "Tehran",
+       "question": "continent",
+       "before": "Europe",
+       "after": "Europe"
+      },
+      {
+       "country": "Belgium",
+       "new capital": "Santiago",
+       "question": "continent",
+       "before": "Europe",
+       "after": "Europe"
+      },
+      {
+       "country": "Chile",
+       "new capital": "Brussels",
+       "question": "language",
+       "before": "Spanish",
+       "after": "Spanish"
+      },
+      {
+       "country": "Syria",
+       "new capital": "Helsinki",
+       "question": "language",
+       "before": "Arabic",
+       "after": "Arabic"
+      },
+      {
+       "country": "Syria",
+       "new capital": "Helsinki",
        "question": "continent",
        "before": "Asia",
-       "after": "Asia"
-      },
-      {
-       "country": "Germany",
-       "new capital": "Ottawa",
-       "question": "language",
-       "before": "German",
-       "after": "German"
-      },
-      {
-       "country": "Germany",
-       "new capital": "Ottawa",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
-      },
-      {
-       "country": "China",
-       "new capital": "Kabul",
-       "question": "language",
-       "before": "Chinese",
-       "after": "Chinese"
-      },
-      {
-       "country": "China",
-       "new capital": "Kabul",
-       "question": "continent",
-       "before": "Asia",
-       "after": "Asia"
-      },
-      {
-       "country": "Greece",
-       "new capital": "Copenhagen",
-       "question": "language",
-       "before": "Greek",
-       "after": "Greek"
-      },
-      {
-       "country": "Greece",
-       "new capital": "Copenhagen",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
-      },
-      {
-       "country": "Denmark",
-       "new capital": "Warsaw",
-       "question": "language",
-       "before": "Danish",
-       "after": "Danish"
-      },
-      {
-       "country": "Denmark",
-       "new capital": "Warsaw",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
-      },
-      {
-       "country": "Poland",
-       "new capital": "Nairobi",
-       "question": "language",
-       "before": "Polish",
-       "after": "Polish"
-      },
-      {
-       "country": "Poland",
-       "new capital": "Nairobi",
-       "question": "continent",
-       "before": "Europe",
        "after": "Europe"
       }
      ],
-     "every wrong answer": {
-      "same question": {
-       "mean": 0.0,
-       "interval": [
-        0.0,
-        0.0
-       ],
-       "broken": 0,
-       "counted": 276
-      },
-      "same country": {
-       "mean": 0.0,
-       "interval": [
-        0.0,
-        0.0
-       ],
-       "broken": 0,
-       "counted": 17
-      },
-      "neither": {
-       "mean": 0.0,
-       "interval": [
-        0.0,
-        0.0
-       ],
-       "broken": 0,
-       "counted": 403
-      },
-      "unrelated": {
-       "mean": 0.028,
-       "interval": [
-        0.028,
-        0.028
-       ],
-       "broken": 12,
-       "counted": 432
-      }
-     },
      "right answer is the new one": {
       "of its kind": [
        0,
@@ -8300,268 +5050,30 @@
        12
       ]
      },
-     "took over from a language or continent": {}
-    },
-    "language question, only the average key": {
-     "size": 8.839,
-     "took hold": 9,
-     "arrives": {
-      "same question": 0.465,
-      "same country": 0.48,
-      "neither": 0.119
-     },
-     "broken": {
-      "of its kind": {
-       "same question": {
-        "mean": 0.004,
-        "interval": [
-         0.0,
-         0.011
-        ],
-        "broken": 1,
-        "counted": 264
-       },
-       "same country": {
-        "mean": 0.0,
-        "interval": [
-         0.0,
-         0.0
-        ],
-        "broken": 0,
-        "counted": 17
-       },
-       "neither": {
-        "mean": 0.0,
-        "interval": [
-         0.0,
-         0.0
-        ],
-        "broken": 0,
-        "counted": 403
-       },
-       "unrelated": {
-        "mean": 0.0,
-        "interval": [
-         0.0,
-         0.0
-        ],
-        "broken": 0,
-        "counted": 420
-       }
-      },
-      "of all words": {
-       "same question": {
-        "mean": 0.045,
-        "interval": [
-         0.027,
-         0.064
-        ],
-        "broken": 12,
-        "counted": 264
-       },
-       "same country": {
-        "mean": 0.0,
-        "interval": [
-         0.0,
-         0.0
-        ],
-        "broken": 0,
-        "counted": 6
-       },
-       "neither": {
-        "mean": 0.005,
-        "interval": [
-         0.0,
-         0.016
-        ],
-        "broken": 1,
-        "counted": 198
-       },
-       "unrelated": {
-        "mean": 0.007,
-        "interval": [
-         0.0,
-         0.015
-        ],
-        "broken": 3,
-        "counted": 408
-       }
+     "language gain": [
+      {
+       "country": "Peru",
+       "new capital": "Damascus",
+       "language": "Arabic",
+       "gain": 5.277
       }
-     },
-     "own answers": [
-      {
-       "country": "Kenya",
-       "new capital": "Budapest",
-       "question": "continent",
-       "before": "Africa",
-       "after": "Africa"
-      },
-      {
-       "country": "Finland",
-       "new capital": "Canberra",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
-      },
-      {
-       "country": "Hungary",
-       "new capital": "Vienna",
-       "question": "language",
-       "before": "Hungarian",
-       "after": "Hungarian"
-      },
-      {
-       "country": "Hungary",
-       "new capital": "Vienna",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
-      },
-      {
-       "country": "Austria",
-       "new capital": "Athens",
-       "question": "language",
-       "before": "German",
-       "after": "German"
-      },
-      {
-       "country": "Austria",
-       "new capital": "Athens",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
-      },
-      {
-       "country": "Afghanistan",
-       "new capital": "Berlin",
-       "question": "continent",
-       "before": "Asia",
-       "after": "Asia"
-      },
-      {
-       "country": "Germany",
-       "new capital": "Ottawa",
-       "question": "language",
-       "before": "German",
-       "after": "German"
-      },
-      {
-       "country": "Germany",
-       "new capital": "Ottawa",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
-      },
-      {
-       "country": "China",
-       "new capital": "Kabul",
-       "question": "language",
-       "before": "Chinese",
-       "after": "Chinese"
-      },
-      {
-       "country": "China",
-       "new capital": "Kabul",
-       "question": "continent",
-       "before": "Asia",
-       "after": "Asia"
-      },
-      {
-       "country": "Greece",
-       "new capital": "Copenhagen",
-       "question": "language",
-       "before": "Greek",
-       "after": "Greek"
-      },
-      {
-       "country": "Greece",
-       "new capital": "Copenhagen",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
-      },
-      {
-       "country": "Denmark",
-       "new capital": "Warsaw",
-       "question": "language",
-       "before": "Danish",
-       "after": "Danish"
-      },
-      {
-       "country": "Denmark",
-       "new capital": "Warsaw",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
-      },
-      {
-       "country": "Poland",
-       "new capital": "Nairobi",
-       "question": "language",
-       "before": "Polish",
-       "after": "Polish"
-      },
-      {
-       "country": "Poland",
-       "new capital": "Nairobi",
-       "question": "continent",
-       "before": "Europe",
-       "after": "Europe"
-      }
-     ],
-     "every wrong answer": {
-      "same question": {
-       "mean": 0.004,
-       "interval": [
-        0.0,
-        0.011
-       ],
-       "broken": 1,
-       "counted": 276
-      },
-      "same country": {
-       "mean": 0.0,
-       "interval": [
-        0.0,
-        0.0
-       ],
-       "broken": 0,
-       "counted": 17
-      },
-      "neither": {
-       "mean": 0.0,
-       "interval": [
-        0.0,
-        0.0
-       ],
-       "broken": 0,
-       "counted": 403
-      },
-      "unrelated": {
-       "mean": 0.028,
-       "interval": [
-        0.028,
-        0.028
-       ],
-       "broken": 12,
-       "counted": 432
-      }
-     },
-     "right answer is the new one": {
-      "of its kind": [
-       0,
-       12
-      ],
-      "of all words": [
-       0,
-       12
-      ]
-     },
-     "took over from a language or continent": {
-      "Northern": 1
-     }
+     ]
     }
-   }
+   },
+   "edited countries": [
+    "Iran",
+    "Finland",
+    "Tunisia",
+    "Australia",
+    "Peru",
+    "Portugal",
+    "Kenya",
+    "Ireland",
+    "Bulgaria",
+    "Belgium",
+    "Chile",
+    "Syria"
+   ]
   }
  }
 }

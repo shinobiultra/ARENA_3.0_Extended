@@ -214,7 +214,7 @@ def run_layer(
     query = query.unflatten(-1, (HEADS, WIDTH))
     if edits.query_input and edits.query_input[0][0] == layer:
         (_, head), delta = edits.query_input
-        changed = block.attn.c_attn(block.ln_1(resid + delta))[:, :768]
+        changed = block.attn.c_attn(block.ln_1(resid + delta.to(resid)))[:, :768]
         query = query.clone()
         query[:, head] = changed.unflatten(-1, (HEADS, WIDTH))[:, head]
     own_key, own_value = (x.unflatten(-1, (HEADS, 1, WIDTH)) for x in (key, value))
@@ -224,7 +224,7 @@ def run_layer(
     pattern = edits.patterns.get(layer, scores.softmax(-1))
     heads = torch.einsum("pht,phtd->phd", pattern, all_values)
     if layer in edits.heads:
-        heads = edits.heads[layer](heads)
+        heads = edits.heads[layer](heads).to(resid)  # an edit may return 64 bit
     resid = resid + block.attn.c_proj(heads.flatten(1))
     hidden = block.mlp.act(block.mlp.c_fc(block.ln_2(resid)))
     if layer in edits.mlp:
@@ -612,7 +612,8 @@ def mlp_gradient(batch: Batch, layer: int) -> Tensor:
 
 
 def illusion(layer: int = 8, count: int = 96, build: Callable[..., dict] = mixed_direction) -> dict:
-    """Build the direction on one set of prompts and test it on two others."""
+    """Build the direction on the paper's sentence and test it on other names, in that sentence and
+    in a new one. "built here" is the mixed patch with a direction from the new sentence itself."""
     _, model = load()
 
     def pair(chosen: list[Item], template: str) -> tuple[Batch, Batch, Tensor]:
@@ -622,13 +623,30 @@ def illusion(layer: int = 8, count: int = 96, build: Callable[..., dict] = mixed
         return Batch(chosen, template), twin, sign
 
     build_items, test_items = deal(count, count, seed=23)
-    recipient, donor, sign = pair(build_items, PAPER)
-    difference = ((donor.trace.mlp[layer] - recipient.trace.mlp[layer]) * sign[:, None]).mean(0)
-    # The donor should push the margin down, hence the minus sign.
-    gradient = -(mlp_gradient(recipient, layer) * sign[:, None]).mean(0)
+
+    def built_on(template: str) -> tuple[dict[str, Tensor], Tensor]:
+        recipient, donor, sign = pair(build_items, template)
+        states = [batch.trace.mlp[layer] for batch in (recipient, donor)]
+        difference = ((states[1] - states[0]) * sign[:, None]).mean(0)
+        # The donor should push the margin down, hence the minus sign.
+        gradient = -(mlp_gradient(recipient, layer) * sign[:, None]).mean(0)
+        with torch.no_grad():
+            parts = build(difference, gradient, model.transformer.h[layer].mlp.c_proj.weight)
+        return {name: part.to(gradient) for name, part in parts.items()}, torch.cat(states)
+
+    def outcome(recipient: Batch, edit: Callable) -> dict:
+        shift = recipient.edited(Edits(mlp={layer: edit})) - recipient.clean
+        flipped = (recipient.clean > 0) & (recipient.clean + shift < 0)
+        return {
+            "shift": shift.mean().item(),
+            "interval": interval(shift),
+            "answers flipped": int(flipped.sum()),
+        }
+
+    parts, states = built_on(PAPER)
+    here = built_on(NEW)[0]["mixed"]
     with torch.no_grad():
-        parts = build(difference, gradient, model.transformer.h[layer].mlp.c_proj.weight)
-        middle = torch.cat([recipient.trace.mlp[layer], donor.trace.mlp[layer]]) @ parts["mixed"]
+        middle = states @ parts["mixed"]
         results = {}
         for name, template in (("paper", PAPER), ("new", NEW)):
             recipient, donor, sign = pair(test_items, template)
@@ -639,15 +657,7 @@ def illusion(layer: int = 8, count: int = 96, build: Callable[..., dict] = mixed
             edits["mixed held at its mean"] = lambda hidden: (
                 hidden + (middle.mean() - hidden @ parts["mixed"])[:, None] * parts["mixed"]
             )
-            rows = {}
-            for part, edit in edits.items():
-                shift = recipient.edited(Edits(mlp={layer: edit})) - recipient.clean
-                flipped = (recipient.clean > 0) & (recipient.clean + shift < 0)
-                rows[part] = {
-                    "shift": shift.mean().item(),
-                    "interval": interval(shift),
-                    "answers flipped": int(flipped.sum()),
-                }
+            rows = {part: outcome(recipient, edit) for part, edit in edits.items()}
             natural = torch.cat([state, source]) @ parts["active"]
             before = state @ parts["active"]
             pushed = patch_along(state, source, parts["mixed"]) @ parts["active"]
@@ -670,6 +680,9 @@ def illusion(layer: int = 8, count: int = 96, build: Callable[..., dict] = mixed
                 },
                 "edits": rows,
             }
+            if name == "new":
+                edit = partial(patch_along, donor=source, direction=here)
+                results[name]["built here"] = outcome(recipient, edit)
     return results
 
 
@@ -913,6 +926,7 @@ class Fact:
         The edited key also appears, faintly, in the prompt's other tokens. An unscaled edit
         therefore overshoots the patch it was copied from.
         """
+        change = change.to(self.matrix.weight)
         return bisect(
             lambda share: self.with_weight(share * change, [FACT])[0],
             goal,
@@ -1042,13 +1056,15 @@ EXPERIMENTS: dict[str, Callable[[], dict]] = {
 
 
 def readable(value):
+    """Round the numbers and write a head as "8.6". Only a tuple is a head, a list of two counts
+    stays a list."""
     if isinstance(value, dict):
         return {
             f"{key[0]}.{key[1]}" if isinstance(key, tuple) else key: readable(item)
             for key, item in value.items()
         }
     if isinstance(value, (list, tuple)):
-        if len(value) == 2 and all(isinstance(item, int) for item in value):
+        if isinstance(value, tuple) and len(value) == 2 and all(type(n) is int for n in value):
             return f"{value[0]}.{value[1]}"
         return [readable(item) for item in value]
     return round(value, 3) if isinstance(value, float) else value

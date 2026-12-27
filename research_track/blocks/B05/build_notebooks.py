@@ -33,6 +33,8 @@ SECOND: dict[str, str] = {
 }
 # Here you decide something. See what your choice does before the check comments on it.
 RUN_FIRST = "W23", "W24", "W25"
+# These print more after a second question, so the notebook keeps their result.
+KEPT = "W22b", "W24"
 SECOND_HEADING = "### Second exercise"
 LOOKING_BACK = "### Looking back"
 # Some weeks end with a mistake that runs on the real experiment. The check has to reject it.
@@ -68,7 +70,7 @@ SETUP = """
 import sys
 from collections.abc import Callable, Sequence
 from pathlib import Path
-{typing}
+
 module = Path("research_track", "blocks", "B05", "gpt2_circuits.py")
 root = next((f for f in (Path.cwd(), *Path.cwd().parents) if (f / module).is_file()), None)
 if root is None:
@@ -82,15 +84,17 @@ from research_track.blocks.B05 import (
     {modules},
 )
 from research_track.blocks.B05 import gpt2_circuits as gpt2
-from research_track.blocks.B05.w25b import {names}
+from research_track.blocks.B05 import gpt2_core as core
+from research_track.blocks.B05.w25b import Fact
 
 torch.set_num_threads(min(8, torch.get_num_threads()))  # these tensors are small
 Head = tuple[int, int]
+GROUPS = w25b.GROUPS
 
 
 def show(week, result):
     # `week` is "W21" and so on, or the module of a second exercise.
-    result = gpt2.readable(result)
+    result = (gpt2 if isinstance(week, str) else core).readable(result)
     draw = figures.DRAW[week] if isinstance(week, str) else week.draw
     summary = summaries.SUMMARY[week] if isinstance(week, str) else week.summary
     draw(result)
@@ -138,6 +142,14 @@ def stub(function) -> str:
     return f'{header}\n{text}"""\n    raise NotImplementedError()'
 
 
+def shown(exercise: str, week: str, run: str) -> str:
+    """Run an experiment and show the result. `week` is what `show` calls it."""
+    if exercise not in KEPT:
+        return f"show({week}, {run})"
+    result, module = f"{exercise.lower()}_result", "core" if exercise.endswith("b") else "gpt2"
+    return f"{result} = {module}.readable({run})\nshow({week}, {result})"
+
+
 def notebook(solved: bool) -> nbf.NotebookNode:
     cells = []
 
@@ -168,14 +180,11 @@ def notebook(solved: bool) -> nbf.NotebookNode:
     modules = ",\n    ".join(
         ["exercise_checks", "figures", "summaries", *(f"{week.lower()}b" for week in SECOND)]
     )
-    # The worked functions name two more things than the empty ones.
-    typing, names = ("from typing import Any\n", "GROUPS, Fact") if solved else ("", "Fact")
-    setup = SETUP.replace("{typing}", typing).replace("{names}", names)
-    add("code", "setup", setup.replace("{modules}", modules))
+    add("code", "setup", SETUP.replace("{modules}", modules))
     for week, (function, run) in WEEKS.items():
         name = function.__name__
         check = f"exercise_checks.check_{name}({name})"
-        mistake = exercise(week, function, f'{check}\nshow("{week}", {run})')
+        mistake = exercise(week, function, f"{check}\n" + shown(week, f'"{week}"', run))
         if week in BROKEN:
             source, broken_run = BROKEN[week]
             code = f'{dedent(source).strip()}\n\n\nshow("{week}", {broken_run})'
@@ -184,9 +193,10 @@ def notebook(solved: bool) -> nbf.NotebookNode:
         if week in SECOND:
             name, short = SECOND[week], f"{week.lower()}b"
             function = getattr(import_module(f".{short}", __package__), name)
-            run = f"show({short}, {short}.experiment({name}={name}))"
+            run = shown(f"{week}b", short, f"{short}.experiment({name}={name})")
             check = f"{short}.check({name})"
-            order = [run, check] if week in RUN_FIRST else [check, run]
+            why = "# The check comes second, so that you first see what your own decision does."
+            order = [why, run, check] if week in RUN_FIRST else [check, run]
             exercise(f"{week}b", function, "\n".join(order))
     closing = text[list(WEEKS)[-1]].partition(LOOKING_BACK)[2]
     if closing:

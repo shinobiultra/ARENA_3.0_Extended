@@ -129,7 +129,8 @@ def spread(scores: Sequence[float]) -> list[str]:
 
 def w23(data: dict) -> str:
     parts = []
-    for key, title in (("paper", "The paper's sentence"), ("new", "A new sentence")):
+    titles = "The paper's sentence", "A new sentence, with the direction from the paper's sentence"
+    for key, title in zip(("paper", "new"), titles):
         row, active = data[key], data[key]["active coordinate"]
         right = row["right before the patch"]
         rows = [
@@ -145,13 +146,19 @@ def w23(data: dict) -> str:
             f"{active['moved by mixed patch (natural SDs)']:.1f} standard deviations and leaves "
             f"the natural range on {active['outside natural range (%)']:.0f}%"
         )
+    here = data["new"]["built here"]
+    parts.append(
+        "With a direction built on the new sentence itself, the mixed patch moves its margin by "
+        f"{signed(here['shift'])}\nand turns {here['answers flipped']} of "
+        f"{data['new']['right before the patch']} from right to wrong"
+    )
     return "\n\n".join(parts)
 
 
 def w24(data: dict) -> str:
     parts = []
     for key, title in (("paper", "paper's"), ("new", "new"), ("third", "third")):
-        heads = ("7.3", "7.9", "8.6", "8.10", "8.3", "the four together")
+        heads = ("7.3", "7.9", "8.6", "8.10", "8.3")
         rows = [
             [head, signed(edge["forecast"]), signed(edge["original model"])]
             for head, edge in ((head, data[key]["edges"][head]) for head in heads)
@@ -165,6 +172,15 @@ def w24(data: dict) -> str:
     return "\n".join(
         ["\n\n".join(parts), "", "The new sentence with three more sets of names:", *repeats]
     )
+
+
+def w24_together(data: dict) -> str:
+    """The answer to the second question, so `w24` leaves it out."""
+    rows = []
+    for key, title in (("paper", "paper's"), ("new", "new"), ("third", "third")):
+        edge = data[key]["edges"]["the four together"]
+        rows.append([f"{title} sentence", signed(edge["forecast"]), signed(edge["original model"])])
+    return table(["all four together", "forecast", "original model"], rows)
 
 
 def w25(data: dict) -> str:
@@ -182,4 +198,4 @@ def w25(data: dict) -> str:
     return "\n".join([*lines, "", gpt2.word_table(data)])
 
 
-SUMMARY = {"W21": w21, "W22": w22, "W23": w23, "W24": w24, "W25": w25}
+SUMMARY = {"W21": w21, "W22": w22, "W23": w23, "W24": w24, "W24_together": w24_together, "W25": w25}

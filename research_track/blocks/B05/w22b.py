@@ -10,6 +10,7 @@ keep about as much as the whole model, because a circuit can overshoot, too.
 from __future__ import annotations
 
 import random
+import sys
 from collections.abc import Callable, Mapping, Sequence
 from typing import Protocol
 
@@ -259,36 +260,43 @@ def points(row: dict) -> str:
     return f"{100 * row['mean']:.0f} [{low}, {high}]"
 
 
-def summary(result: dict) -> str:
-    """Every number that the guide quotes."""
-    recipes, prompts = result["recipes"], result["prompts"]
-    tests = list(recipes["one wording"]["kept"])
-    head = f"{'circuits from':<16}{'heads':>7}{'different':>11}"
-    lines = [
-        (
-            f"{result['orders']} orders, {prompts['pruning']} prompts for pruning and "
-            f"{prompts['testing']} for testing, second wording: {result['second wording']}"
-        ),
-        "",
-        head + "".join(f"{measure:>18}" for measure in MEASURES),
+def measured(result: dict, measures: Sequence[str]) -> list[str]:
+    """One table for the recipes, and one for how far they are ahead of "both wordings"."""
+    recipes = result["recipes"]
+    return [
+        f"{'circuits from':<16}{'heads':>7}{'different':>11}"
+        + "".join(f"{measure:>18}" for measure in measures),
         *(
             f"{name:<16}{row['size']:>7.1f}{row['different']:>11}"
-            + "".join(f"{points(row[measure]):>18}" for measure in MEASURES)
+            + "".join(f"{points(row[measure]):>18}" for measure in measures)
             for name, row in recipes.items()
         ),
         "",
         "ahead of both wordings, in points",
         *(
             f"{name:<34}"
-            + "".join(f"{points(row[key]['ahead of both wordings']):>18}" for key in MEASURES)
+            + "".join(f"{points(row[key]['ahead of both wordings']):>18}" for key in measures)
             for name, row in recipes.items()
             if name != "both wordings"
         ),
         "",
+    ]
+
+
+def summary(result: dict) -> str:
+    """Every number of the guide's first answer. The guide then asks for another way to count, so
+    those numbers wait in `second_summary`."""
+    recipes, prompts = result["recipes"], result["prompts"]
+    tests = list(recipes["one wording"]["kept"])
+    lines = [
+        (
+            f"{result['orders']} orders, {prompts['pruning']} prompts for pruning and "
+            f"{prompts['testing']} for testing, second wording: {result['second wording']}"
+        ),
+        "",
+        *measured(result, MEASURES[:1]),
         f"at least 80%: the share of checks where a circuit keeps {percent(BAR)} or more of the",
         "    margin in both halves of the prompts. A check is one circuit in one wording.",
-        f"80% to 120%: the same, but more than {percent(TOP)} fails, too.",
-        "distance: how far a circuit is from 100%, in points, averaged over both halves.",
         "",
         "at least 80% in " + ", ".join(tests) + ":",
         *(
@@ -299,11 +307,22 @@ def summary(result: dict) -> str:
             )
             for name, row in recipes.items()
         ),
+    ]
+    return "\n".join(lines)
+
+
+def second_summary(result: dict) -> str:
+    """Every number of the guide's second answer."""
+    lines = [
+        *measured(result, MEASURES[1:]),
+        f"80% to 120%: a circuit fails below {percent(BAR)} and above {percent(TOP)}.",
+        "distance: how far a circuit is from 100%, in points, averaged over both halves.",
+        "",
         f"circuits with head {AGAINST}, which pushes against the right name:",
         "    "
         + ", ".join(
             f"{name}: {sum(AGAINST in one for one in row['circuits'])} of {result['orders']}"
-            for name, row in recipes.items()
+            for name, row in result["recipes"].items()
         ),
         "What it costs to remove one head alone, in points: "
         + ", ".join(f"{head} {100 * cost:+.0f}" for head, cost in result["cost alone"].items()),
@@ -519,4 +538,8 @@ BROKEN_RUN = "w22b.experiment(compare_second_wording=broken_compare_second_wordi
 
 
 if __name__ == "__main__":
-    core.command("W22b", experiment, summary, draw)
+    if "--second" in sys.argv:
+        print(second_summary(core.saved("W22b")))
+    else:
+        core.command("W22b", experiment, summary, draw)
+        print("\nFor the second question, add --second. It reads the saved result.")

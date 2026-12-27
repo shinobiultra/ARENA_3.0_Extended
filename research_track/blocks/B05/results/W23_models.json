@@ -502,30 +502,147 @@
     "right to wrong": 0
    }
   },
-  "later layers held": {
+  "only in the layer": {
    "book or ring": {
-    "mean": 0.009,
-    "interval": [
-     -0.028,
-     0.047
-    ],
-    "size": 0.108
+    "held": {
+     "mean": 0.008,
+     "interval": [
+      -0.017,
+      0.034
+     ],
+     "size": 0.104
+    },
+    "running": {
+     "mean": 0.008,
+     "interval": [
+      -0.023,
+      0.039
+     ],
+     "size": 0.125
+    }
    },
    "drink or ball": {
-    "mean": 0.022,
-    "interval": [
-     -0.025,
-     0.069
-    ],
-    "size": 0.135
+    "held": {
+     "mean": 0.018,
+     "interval": [
+      -0.015,
+      0.051
+     ],
+     "size": 0.13
+    },
+    "running": {
+     "mean": -0.143,
+     "interval": [
+      -0.182,
+      -0.106
+     ],
+     "size": 0.189
+    }
    },
    "key or map": {
-    "mean": -0.011,
-    "interval": [
-     -0.048,
-     0.026
-    ],
-    "size": 0.11
+    "held": {
+     "mean": -0.019,
+     "interval": [
+      -0.048,
+      0.009
+     ],
+     "size": 0.117
+    },
+    "running": {
+     "mean": -0.002,
+     "interval": [
+      -0.034,
+      0.029
+     ],
+     "size": 0.113
+    }
+   }
+  },
+  "how far apart": {
+   "slot": {
+    "apart": 1.96,
+    "mixed patch": {
+     "mean": -1.32,
+     "interval": [
+      -1.415,
+      -1.225
+     ]
+    },
+    "whole prompt": {
+     "mean": -5.172,
+     "interval": [
+      -5.458,
+      -4.885
+     ]
+    }
+   },
+   "book or ring": {
+    "apart": 3.621,
+    "mixed patch": {
+     "mean": -2.605,
+     "interval": [
+      -2.714,
+      -2.501
+     ]
+    },
+    "whole prompt": {
+     "mean": -0.017,
+     "interval": [
+      -0.067,
+      0.034
+     ]
+    }
+   },
+   "store or park": {
+    "apart": 1.132,
+    "mixed patch": {
+     "mean": -0.864,
+     "interval": [
+      -0.924,
+      -0.806
+     ]
+    },
+    "whole prompt": {
+     "mean": 0.123,
+     "interval": [
+      0.077,
+      0.169
+     ]
+    }
+   },
+   "school or garden": {
+    "apart": 2.0,
+    "mixed patch": {
+     "mean": -1.389,
+     "interval": [
+      -1.481,
+      -1.301
+     ]
+    },
+    "whole prompt": {
+     "mean": -0.166,
+     "interval": [
+      -0.243,
+      -0.086
+     ]
+    }
+   },
+   "office or station": {
+    "apart": 1.084,
+    "mixed patch": {
+     "mean": -0.756,
+     "interval": [
+      -0.806,
+      -0.704
+     ]
+    },
+    "whole prompt": {
+     "mean": 0.162,
+     "interval": [
+      0.102,
+      0.222
+     ]
+    }
    }
   }
  },
@@ -1032,6 +1149,7 @@
     "right to wrong": 0
    }
   },
-  "later layers held": {}
+  "only in the layer": {},
+  "how far apart": {}
  }
 }

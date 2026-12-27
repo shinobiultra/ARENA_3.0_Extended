@@ -48,9 +48,21 @@ def in_double(*task):
     return {pair: shift.double() for pair, shift in w24b.cross_edge(*task).items()}
 
 
-@pytest.mark.parametrize("answer", [w24b.cross_edge, receivers_first, in_double])
+def double_changes(items, sentences, write, margin):
+    return w24b.cross_edge(items, sentences, lambda *task: write(*task).double(), margin)
+
+
+@pytest.mark.parametrize("answer", [w24b.cross_edge, receivers_first, in_double, double_changes])
 def test_check_accepts_correct_answers(answer):
     w24b.check(answer)
+
+
+@torch.no_grad()
+def test_the_edge_accepts_a_change_in_64_bit(edge):
+    items = gpt2.deal(4, seed=1)[0]
+    change = edge.write(gpt2.PAPER, items)
+    shifted = edge.margin(gpt2.PAPER, items, change)
+    assert torch.equal(edge.margin(gpt2.PAPER, items, change.double()), shifted)
 
 
 def changed(old, new):

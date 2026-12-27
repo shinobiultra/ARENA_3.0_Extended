@@ -8,11 +8,10 @@ Two careful edits differ in what C was measured on: ordinary text, or sentences 
 from __future__ import annotations
 
 import random
-from collections import Counter
 from collections.abc import Callable, Iterable, Sequence
 from functools import lru_cache
 from itertools import product
-from statistics import mean, median
+from statistics import median
 from typing import Any, NamedTuple
 
 import matplotlib.pyplot as plt
@@ -20,7 +19,7 @@ import torch
 from matplotlib.figure import Figure
 from torch import Tensor
 
-from . import decoders, w21b
+from . import decoders
 from . import gpt2_circuits as gpt2
 from . import gpt2_core as core
 
@@ -345,8 +344,11 @@ class Setup:
         known = [one for one, word in zip(single, found, strict=True) if word == CAPITALS[one]]
         self.askable, self.known = len(single), len(known)
         rng = random.Random(seed)
-        if seed:
-            rng.shuffle(known)
+        if seed:  # new countries first. The ones that seed 0 edits go to the end.
+            new, old = known[edits:], known[:edits]
+            assert len(new) >= edits, f"{name} knows too few capitals for {edits} new edits."
+            rng.shuffle(new)
+            known = [*new, *old]
         self.tested = known[:KNOWN]
         self.facts = [
             *(
@@ -370,7 +372,8 @@ class Setup:
                 ("other", UNRELATED.values()),
             )
         }
-        self.before = self.answers()
+        self.start = self.asked.logits()
+        self.before = self.answers(self.start)
         # Every edited country gets the capital of another one.
         self.edited = self.facts[:edits]
         order = list(range(edits))
@@ -401,10 +404,9 @@ class Setup:
         tokens = texts.logits(change).argmax(-1)
         return [word.strip() for word in self.model.words(tokens)]
 
-    def answers(self, change: Tensor | None = None) -> dict[str, list[str]]:
+    def answers(self, logits: Tensor) -> dict[str, list[str]]:
         """The answer to every fact, read off in two ways. "of its kind" is the likeliest of all
         capitals, languages or continents, or of all answers to the unrelated questions."""
-        logits = self.asked.logits(change)
         chosen = []
         for fact, row in zip(self.facts, logits, strict=True):
             words = self.kinds[fact.question]
@@ -426,11 +428,6 @@ class Setup:
         texts = self.texts([sentence.format(one) for one in others])
         return texts, [self.place_in(sentence.format(one), one) for one in others]
 
-    def average_key(self, sentence: str) -> Tensor:
-        """What the layer reads at a country's name, averaged over the other countries."""
-        texts, places = self.about_the_others(sentence)
-        return texts.keys[torch.arange(len(places)), places].mean(0)
-
     def moment_of(self, sentence: str) -> Tensor:
         """C from one sentence about every country that we don't test."""
         texts, _ = self.about_the_others(sentence)
@@ -446,55 +443,56 @@ class Setup:
             "careful, other countries": self.moment_of(self.template),
         }
 
-    def changes(self, protect: Tensor | None) -> list[Tensor]:
-        """One edit per country, each scaled to the goal. `protect` is C, or a single direction
-        that we take out of each key instead."""
+    def changes(self, second_moment: Tensor | None) -> list[Tensor]:
+        """One edit per country, each scaled to the goal."""
         found = []
-        if protect is None:
+        if second_moment is None:
             readers = self.keys
-        elif protect.ndim == 1:
-            unit = protect / protect.norm()
-            readers = self.keys - (self.keys @ unit)[:, None] * unit
         else:  # Solve once for all countries. This is what `rank_one_edit` does for one key.
-            readers = torch.linalg.solve(protect, self.keys.T).T
+            readers = torch.linalg.solve(second_moment, self.keys.T).T
         for row, reader in enumerate(readers):
             full = torch.outer(reader, self.values[row]) / (reader @ self.keys[row])
             found.append(match(self.asked, row, full, self.directions[row], GOAL))
         return found
 
-    def arrives(self, row: int, change: Tensor) -> dict[str, float]:
-        """How much of the edit is written at the country of the other prompts, by group. 1 means as
-        much as in the edited prompt."""
-        facts = [k for k, fact in enumerate(self.facts) if fact.country]
-        written = self.asked.keys[facts, [self.place(k) for k in facts]] @ change
-        share = written @ written[row] / written[row].square().sum()
-        found: dict[str, list[float]] = {group: [] for group in GROUPS[:3]}
-        for k in facts:
-            if k != row:
-                found[group_of(self.edited[row], self.facts[k])].append(share[k].item())
-        return {group: mean(shares) for group, shares in found.items() if shares}
+    def language_gain(self, row: int, logits: Tensor) -> dict | None:
+        """The edit gives a country the capital of another one. Does the other one's language gain
+        on the rest, too? In logits, against the average of all languages but these two."""
+        country, languages = self.edited[row].country, OTHERS["language"][1]
+        giver = next(one for one, capital in CAPITALS.items() if capital == self.new[row])
+        asked = [(fact.country, fact.question) for fact in self.facts]
+        words = self.kinds["language"]
+        old, new = languages.get(str(country)), languages.get(giver)
+        if old == new or old not in words or new not in words:
+            return None
+        fact = asked.index((country, "language"))
+        if self.before["of its kind"][fact] != old:
+            return None
+        gain = (logits[fact] - self.start[fact])[[self.model.token(f" {word}") for word in words]]
+        rest = [k for k, word in enumerate(words) if word not in (old, new)]
+        return {
+            "country": country,
+            "new capital": self.new[row],
+            "language": new,
+            "gain": (gain[words.index(new)] - gain[rest].mean()).item(),
+        }
 
 
 def average(counts: Sequence[tuple[int, int]]) -> dict:
-    """The share of broken facts, averaged over the edits. The interval is over edits, too."""
-    shares = torch.tensor([broken / counted for broken, counted in counts if counted] or [0.0])
+    """The share of all counted facts that broke. For the interval we resample the edits, each with
+    all its facts, and divide after summing. So an edit with many facts weighs more, as in the
+    share itself."""
+    pairs = torch.tensor([pair for pair in counts if pair[1]] or [(0, 1)], dtype=torch.float)
+    generator = torch.Generator().manual_seed(0)
+    picks = torch.randint(len(pairs), (4000, len(pairs)), generator=generator)
+    broken, counted = pairs[picks].sum(1).T
+    share = pairs[:, 0].sum() / pairs[:, 1].sum()
     return {
-        **w21b.mean_and_interval(shares),
-        "broken": sum(broken for broken, _ in counts),
-        "counted": sum(counted for _, counted in counts),
+        "mean": share.item(),
+        "interval": (broken / counted).quantile(torch.tensor([0.025, 0.975])).tolist(),
+        "broken": int(sum(broken for broken, _ in counts)),
+        "counted": int(sum(counted for _, counted in counts)),
     }
-
-
-def take_over(setup: Setup, words: Sequence[Sequence[str]]) -> dict[str, int]:
-    """Where a language or continent was the likeliest word of all, what replaced it?"""
-    before = setup.before["of all words"]
-    found = Counter(
-        word
-        for edited, after in zip(setup.edited, words, strict=True)
-        for fact, old, word in zip(setup.facts, before, after, strict=True)
-        if fact.question in OTHERS and fact.country != edited.country and old == fact.answer != word
-    )
-    return dict(found.most_common(4))
 
 
 def own_answers(setup: Setup, row: int, after: Sequence[str]) -> list[dict]:
@@ -520,11 +518,6 @@ def pushed_the_right_way(setup: Setup, words: Sequence[Sequence[str]]) -> list[i
     return [sum(word != new for word, new in zip(after, setup.new, strict=True)), len(after)]
 
 
-def every_wrong_answer(edited: Fact, facts: list[Fact], after: list[str]) -> dict:
-    """A tempting count: every answer that's wrong after the edit, whatever it was before."""
-    return side_effects(edited, "", facts, [fact.answer for fact in facts], after)
-
-
 @torch.no_grad()
 def compare(
     setup: Setup, side_effects: Test, moments: dict[str, Tensor | None] | None = None
@@ -533,7 +526,9 @@ def compare(
     rows, answers = {}, {}
     for method, protect in (moments or setup.moments()).items():
         changes = setup.changes(protect)
-        after = [setup.answers(change) for change in changes]
+        logits = [setup.asked.logits(change) for change in changes]
+        after = [setup.answers(one) for one in logits]
+        gains = [setup.language_gain(row, one) for row, one in enumerate(logits)]
         counts = {
             way: [
                 side_effects(fact, new, setup.facts, setup.before[way], one[way])
@@ -541,19 +536,11 @@ def compare(
             ]
             for way in WAYS
         }
-        tempting = [
-            every_wrong_answer(fact, setup.facts, one["of its kind"])
-            for fact, one in zip(setup.edited, after, strict=True)
-        ]
         words = [one["of all words"] for one in after]
-        arrives = [setup.arrives(row, change) for row, change in enumerate(changes)]
         answers[method] = words[1]  # one raw example
         rows[method] = {
             "size": median(change.norm().item() for change in changes),
             "took hold": sum(one[row] == setup.new[row] for row, one in enumerate(words)),
-            "arrives": {
-                group: mean(one[group] for one in arrives if group in one) for group in GROUPS[:3]
-            },
             "broken": {
                 way: {group: average([one[group] for one in counts[way]]) for group in GROUPS}
                 for way in WAYS
@@ -563,13 +550,10 @@ def compare(
                 for row, words_of_its_kind in enumerate(after)
                 for one in own_answers(setup, row, words_of_its_kind["of its kind"])
             ],
-            "every wrong answer": {
-                group: average([one[group] for one in tempting]) for group in GROUPS
-            },
             "right answer is the new one": {
                 way: pushed_the_right_way(setup, [one[way] for one in after]) for way in WAYS
             },
-            "took over from a language or continent": take_over(setup, words),
+            "language gain": [gain for gain in gains if gain],
         }
     asked = [(fact.country, fact.question) for fact in setup.facts]
     first, edited = setup.tested[:2]
@@ -625,7 +609,6 @@ def try_text(sentence: str, model: str = "GPT-2", edits: int = EDITS) -> None:
                 f"{methods['careful, your C']['took hold']} of {edits} edits."
             ),
         ],
-        written(methods),
         own(methods),
     ]
     print(f"C from: {sentence.format('...')}", *("\n".join(part) for part in parts), sep="\n\n")
@@ -671,15 +654,6 @@ def after_no_failure(edits: int) -> str:
     )
 
 
-def written(methods: dict[str, dict]) -> list[str]:
-    wide = max(map(len, methods)) + 7
-    lines = ["How much of the edit is written at the country in the other prompts:"]
-    for method, found in methods.items():
-        shares = (f"{100 * found['arrives'][group]:.0f}%" for group in GROUPS[:3])
-        lines.append(f"  {method:<{wide}}" + "".join(f"{share:>24}" for share in shares))
-    return lines
-
-
 def own_language(found: dict) -> tuple[int, int]:
     rows = [one for one in found["own answers"] if one["question"] == "language"]
     return sum(one["before"] != one["after"] for one in rows), len(rows)
@@ -695,6 +669,12 @@ def own(methods: dict[str, dict]) -> list[str]:
             for one in found["own answers"]
             if one["before"] != one["after"]
         ]
+        gains = [one["gain"] for one in found["language gain"]]
+        if gains:
+            lines.append(
+                f"    the new country's language gains on the others in {sum(g > 0 for g in gains)} "
+                f"of {len(gains)} edits, by {min(gains):+.1f} to {max(gains):+.1f} logits"
+            )
     return lines
 
 
@@ -723,14 +703,8 @@ def summary(result: dict) -> str:
                 f"  not counted, because the new answer is right for them: {pushed} broken"
             )
         lines += ["", after_no_failure(row["edits"])]
-        lines += ["", *own(methods), "", *written(methods), ""]
-        lines += ["The new capital is the likeliest word of all after the edit, and what took over"]
-        lines += ["where another country's language or continent no longer is:"]
-        for method, found in methods.items():
-            taken = ", ".join(
-                f"{word} {n}" for word, n in found["took over from a language or continent"].items()
-            )
-            lines.append(f"  {method:<26}{found['took hold']:>3} of {row['edits']}   {taken}")
+        hold = ", ".join(f"{found['took hold']} of {row['edits']}" for found in methods.values())
+        lines += [f"The new capital is the likeliest word of all: {hold}.", "", *own(methods)]
         lines.append("")
     return "\n".join(lines).rstrip()
 
@@ -834,9 +808,10 @@ def check_with(function: Test, edited: Fact, new_answer: str, rows: list[tuple])
     assert isinstance(answer, dict) and set(answer) == set(GROUPS), (
         f"Return a dictionary with the keys {', '.join(map(repr, GROUPS))}, also for empty groups."
     )
-    assert all(isinstance(pair, tuple) and len(pair) == 2 for pair in answer.values()), (
+    assert all(isinstance(pair, (tuple, list)) and len(pair) == 2 for pair in answer.values()), (
         "Each value should be a pair: (broken, counted)."
     )
+    answer = {group: (int(broken), int(counted)) for group, (broken, counted) in answer.items()}
 
     def count(kept: Callable[[int], bool]) -> dict[str, tuple[int, int]]:
         found = dict.fromkeys(GROUPS, (0, 0))

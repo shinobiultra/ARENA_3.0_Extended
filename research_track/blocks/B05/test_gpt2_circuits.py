@@ -1,8 +1,10 @@
 """Compare the five experiments with stock GPT-2, wrong answers and their saved results."""
 
+import builtins
 import json
 import re
 import statistics
+import symtable
 from pathlib import Path
 from textwrap import dedent
 
@@ -14,7 +16,7 @@ torch = pytest.importorskip("torch")
 pytest.importorskip("matplotlib")
 from torch.testing import assert_close
 
-from . import build_notebooks, exercise_checks, summaries
+from . import build_notebooks, exercise_checks, figures, summaries
 from . import gpt2_circuits as gpt2
 
 HERE = Path(__file__).parent
@@ -50,6 +52,26 @@ def test_check_accepts_the_solution_and_rejects_the_mistake(week):
     exec(dedent(BROKEN[week]), namespace)  # noqa: S102
     with pytest.raises(AssertionError):
         check(namespace[f"broken_{name}"])
+
+
+def test_a_pair_of_counts_is_not_a_head():
+    result = {"head": (8, 6), "broken of counted": [0, 12], (7, 3): [(9, 9), [1, 12]]}
+    assert gpt2.readable(result) == {
+        "head": "8.6",
+        "broken of counted": [0, 12],
+        "7.3": ["9.9", [1, 12]],
+    }
+
+
+def test_checks_accept_both_precisions():
+    def direction(*given):
+        return gpt2.mixed_direction(*(part.double() for part in given))
+
+    def edit(*given):
+        return gpt2.rank_one_edit(*(part if part is None else part.double() for part in given))
+
+    exercise_checks.check_mixed_direction(direction)
+    exercise_checks.check_rank_one_edit(edit)
 
 
 def test_checks_reject_a_fixed_width_and_changed_inputs():
@@ -175,6 +197,74 @@ def test_checks_reject_mistakes_that_look_right():
     exercise_checks.check_greedy_prune(lambda *args: list(gpt2.greedy_prune(*args)))
 
 
+@pytest.mark.parametrize(
+    ("week", "place", "name"),
+    [
+        ("W21", 0, "output"),
+        ("W21", 1, "donor"),
+        ("W23", 0, "difference"),
+        ("W23", 1, "gradient"),
+        ("W23", 2, "output_matrix"),
+        ("W24", 1, "changes"),
+    ],
+)
+def test_checks_name_an_input_that_the_answer_changed(week, place, name):
+    solution = build_notebooks.WEEKS[week][0]
+
+    def careless(*given):
+        answer = solution(*given)
+        given[place].add_(1)
+        return answer
+
+    with pytest.raises(AssertionError, match=f"changed `{name}` itself"):
+        getattr(exercise_checks, f"check_{solution.__name__}")(careless)
+
+
+def patch_in_64_bit(output, donor, heads):
+    return gpt2.patch_heads(output.double(), donor.double(), heads)
+
+
+def forecast_in_64_bit(margin, changes):
+    start = torch.zeros_like(changes[0], dtype=torch.float64, requires_grad=True)
+    return (changes * torch.autograd.grad(margin(start).sum(), start)[0]).sum(-1)
+
+
+def test_checks_accept_answers_in_64_bit():
+    exercise_checks.check_patch_heads(patch_in_64_bit)
+    exercise_checks.check_edge_forecast(forecast_in_64_bit)
+    with pytest.raises(AssertionError, match="other heads should stay"):
+        exercise_checks.check_patch_heads(lambda output, donor, _: donor.double())
+
+
+def test_experiments_accept_answers_in_64_bit(model):
+    result, again = (
+        gpt2.rescue(count=8, patch=patch) for patch in (gpt2.patch_heads, patch_in_64_bit)
+    )
+    assert again["donors"] == result["donors"]
+    items = gpt2.deal(8, seed=24)[0]
+    result, again = (
+        gpt2.edges(gpt2.PAPER, items, forecast=forecast)["edges"]["the four together"]
+        for forecast in (gpt2.edge_forecast, forecast_in_64_bit)
+    )
+    for name in ("forecast", "original model"):
+        assert again[name] == pytest.approx(result[name], abs=1e-5)
+
+
+def test_the_second_question_of_w24_comes_before_its_row():
+    data = json.loads((HERE / "results" / "W24.json").read_text(encoding="utf-8"))
+    first, second = (summaries.SUMMARY[name](data) for name in ("W24", "W24_together"))
+    assert "together" not in first and "together" in second
+    for name, rows in (("W24", 4), ("W24_together", 5)):
+        labels = figures.DRAW[name](data).axes[0].get_yticklabels()
+        assert ("All four" in [label.get_text() for label in labels]) == (rows == 5)
+        assert len(labels) == rows
+    cells = {cell.id: cell.source for cell in build_notebooks.notebook(solved=False).cells}
+    assert 'show("W24", w24_result)' in cells["W24-run"]
+    assert cells["W24-debrief"].endswith("too weak, too strong or about right?")
+    assert "W24_together" not in cells["W24-debrief"]
+    assert cells["W24-again-run"] == 'show("W24_together", w24_result)'
+
+
 def test_checks_of_the_first_two_weeks_reject_careless_answers():
     def whole_layer_for_other_lists(output, donor, heads):
         return gpt2.patch_heads(output, donor, heads if len(heads) == 2 else range(12))
@@ -220,6 +310,26 @@ def test_the_solution_is_folded_under_the_exercise(week):
     assert f"{week}-solution" not in solved
 
 
+def global_names(table):
+    """The names that a piece of code looks up outside its own functions."""
+    found = {one.get_name() for one in table.get_symbols() if one.is_global()}
+    return found.union(*map(global_names, table.get_children()))
+
+
+def test_every_folded_solution_runs_when_you_paste_it():
+    cells = {cell.id: cell.source for cell in build_notebooks.notebook(solved=False).cells}
+    namespace = {}
+    exec(cells["setup"], namespace)  # noqa: S102
+    folded = {name: source for name, source in cells.items() if name.endswith("-solution")}
+    assert len(folded) == 10
+    for name, source in folded.items():
+        code = source.split("```python\n")[1].split("\n```")[0]
+        pasted = dict(namespace)
+        exec(code, pasted)  # noqa: S102
+        missing = global_names(symtable.symtable(code, name, "exec")) - {*pasted, *dir(builtins)}
+        assert not missing, f"{name} needs {missing}"
+
+
 @pytest.mark.parametrize("solved", [False, True])
 def test_notebook_matches_its_sources(solved):
     saved = build_notebooks.path(solved).read_text(encoding="utf-8")
@@ -240,6 +350,7 @@ def test_guide_quotes_the_saved_results():
         return f"{value:+.{digits}f}".replace("-", "−")
 
     printed = {week: summaries.SUMMARY[week](data[week]) for week in data}
+    printed["W24"] += summaries.w24_together(data["W24"])
 
     def quotes(week, *texts):
         assert not [text for text in texts if text not in sections[week]], week
@@ -323,6 +434,15 @@ def test_guide_quotes_the_saved_results():
     quotes("W23", f"out of {paper['clean']:.2f}")
     flipped = paper["edits"]["mixed"]["answers flipped"]
     quotes("W23", f"{flipped} of {paper['right before the patch']} prompts")
+    new = data["W23"]["new"]
+    quotes(
+        "W23",
+        f"it moves the margin there by {signed(new['built here']['shift'])} and turns "
+        f"{new['built here']['answers flipped']} of {new['right before the patch']} prompts wrong",
+    )
+    assert (
+        new["edits"]["mixed"]["shift"] > new["built here"]["shift"]
+    )  # the direction loses strength
     assert paper["edits"]["whole layer"]["answers flipped"] == 0
 
     edges = [data["W24"][name]["edges"] for name in ("paper", "new", "third")]
@@ -347,17 +467,20 @@ def test_guide_quotes_the_saved_results():
         quotes("W25", words.format(f"{shift:.2f}"))
     liberty = methods["untouched"]["places elsewhere"]["rank of Rome"][2]
     assert "Liberty to Rome. (*Rome* was second before.)" in sections["W25"] and liberty == 2
-    prompts = {"the edited prompt": (gpt2.FACT,), **gpt2.PROBES}
-    for group, index in (
-        *(("other places in Paris", i) for i in range(2)),
-        *(("the edited prompt", 0), ("places elsewhere", 2)),
-    ):
-        cells = [
-            f"{methods[name][group]['first word'][index].strip()} "
-            f"({methods[name][group]['rank of Paris'][index]})"
-            for name in ("untouched", "plain edit", "careful edit")
-        ]
-        quotes("W25", f"| {prompts[group][index]} | {' | '.join(cells)} |")
+    assert (
+        "the plain edit loses the Eiffel Tower, the careful one keeps it in *Paris*"
+        in sections["W25"]
+    )
+    tower = gpt2.PROBES["other places in Paris"].index("The Eiffel Tower is located in the city of")
+    ranks = [
+        methods[name]["other places in Paris"]["rank of Paris"][tower]
+        for name in ("untouched", "plain edit", "careful edit")
+    ]
+    assert ranks[0] == ranks[2] == 1 < ranks[1]
+    assert {
+        methods[name]["places elsewhere"]["first word"][2].strip()
+        for name in ("plain edit", "careful edit")
+    } == {"Rome"}
     assert all((HERE / image).is_file() for image in re.findall(r"!\[.*?\]\((.*?)\)", README))
 
 

@@ -15,6 +15,7 @@ from torch.testing import assert_close
 
 from . import decoders, w25b
 from . import gpt2_circuits as gpt2
+from . import gpt2_core as core
 
 
 @pytest.fixture(scope="module", params=["GPT-2", "SmolLM2"])
@@ -172,9 +173,14 @@ def test_every_edit_reaches_the_goal_and_not_more(model):
             assert margin >= w25b.GOAL - 1e-3
             first = gpt2.rank_one_edit(setup.keys[row], setup.values[row], second_moment)
             assert_close(change / change.norm(), first / first.norm(), atol=1e-4, rtol=1e-2)
-    direction = setup.average_key("The official language of {} is")
-    for change in setup.changes(direction):  # this edit can't read the direction any more
-        assert (direction @ change).norm() < 1e-3 * direction.norm() * change.norm()
+    for row in range(2):  # raise one language by 2 logits and everything by 3: it gains 2
+        gain = setup.language_gain(row, setup.start)
+        if gain is not None:
+            assert gain["gain"] == pytest.approx(0, abs=1e-4)
+            raised = setup.start + 3
+            raised[:, setup.model.token(f" {gain['language']}")] += 2
+            again = setup.language_gain(row, raised)
+            assert again is not None and again["gain"] == pytest.approx(2, abs=1e-3)
 
 
 def everything(edited, new_answer, facts, before, after):
@@ -200,11 +206,12 @@ def test_every_choice_can_be_shown():
         pytest.skip("GPT-2 is not in the local cache")
     moments = dict.fromkeys(w25b.METHODS)  # all three are the plain edit here
     changes = setup.changes(None)
-    setup.changes = lambda protect: changes
-    setup.answers = functools.cache(setup.answers)
+    setup.changes = lambda second_moment: changes
+    setup.asked.logits = functools.cache(setup.asked.logits)
     for choice in (broken(), everything, without_the_country):
-        result = gpt2.readable({"GPT-2": w25b.compare(setup, choice, moments)})
+        result = core.readable({"GPT-2": w25b.compare(setup, choice, moments)})
         text = w25b.summary(result)
+        assert "0 of 2, 0 of 2, 0 of 2 broken" in text
         assert ("nothing counted" in text) == (choice is without_the_country)
         plt.close(w25b.draw(result))
 
@@ -234,32 +241,36 @@ def test_guide_quotes_the_saved_result(saved):
     def became(method):
         return [one for one in method["own answers"] if one["before"] != one["after"]]
 
-    third = count(plain, "neither", "of all words")
     quotes = [
         f"({countries['size']:.1f} against {plain['size']:.1f})",
         f"none of the {count(countries, 'same question')[1]} other capitals",
         f"The plain edit breaks {count(plain, 'same question')[0]} of them",
         f"from course text {count(course, 'same question')[0]}",
-        "break the same {} of {} answers".format(*count(plain, "same country")),
-        "to break {} of {} answers in the third group".format(*third),
-        "the three edits break {}, {} and {} of the 264 capitals".format(
+        "In {} of {} edits the language follows the capital".format(*w25b.own_language(plain)),
+        "*Among all words*, the three edits break {}, {} and {} of the 264 capitals".format(
             *(count(one, "same question", "of all words")[0] for one in (plain, course, countries))
         ),
-        "wins after {}, {} and {} of the 12 edits".format(
+        "the new capital wins {}, {} and {} of 12 times".format(
             *(one["took hold"] for one in (plain, course, countries))
         ),
-        f"after {saved['edits']} edits without a failure, up to 3/{saved['edits']}",
+        f"up to 3/{saved['edits']}, or one new edit in four",
     ]
     assert not [quote for quote in quotes if quote not in text]
-    # "mostly because a quotation mark took over"
-    took_over = plain["took over from a language or continent"]
-    assert took_over['"'] > sum(took_over.values()) / 2
+    for method in (plain, course, countries):  # "still gains on the others", in all three edits
+        gains = {one["country"]: one["gain"] for one in method["language gain"]}
+        followed = {one["country"] for one in became(method) if one["question"] == "language"}
+        assert followed < set(gains) and len(gains) == saved["edits"] and min(gains.values()) > 0
+    continents = [one for one in plain["own answers"] if one["question"] == "continent"]
+    where, givers = w25b.OTHERS["continent"][1], {v: k for k, v in w25b.CAPITALS.items()}
+    same = [one for one in continents if where[givers[one["new capital"]]] == one["before"]]
+    assert (
+        f"in {len(same)} of {len(continents)} cases, the new capital lies on the same one" in text
+    )
     assert count(countries, "same question")[0] == 0
     assert became(plain) == became(course) == became(countries)
     assert len(became(plain)) == count(plain, "same country")[0]
     story = {(one["country"], one["new capital"], one["after"]) for one in became(plain)}
-    assert {("Italy", "Madrid", "Spanish"), ("Japan", "Paris", "French")} < story
-    assert ("Japan", "Paris", "Europe") in story
+    assert ("Italy", "Madrid", "Spanish") in story
     assert countries["size"] == pytest.approx(3 * plain["size"], rel=0.05)
     assert saved["example"]["new"] == "Warsaw"
 
@@ -268,7 +279,7 @@ def test_guide_quotes_the_longer_run(saved):
     models = w25b.core.saved("W25_models")
     text = guide()
     capital, language = "C from the capital question", "C from the language question"
-    notebook, *others = models["GPT-2"].values()
+    notebook = models["GPT-2"]["as in the notebook"]
 
     def capitals(method, way="of its kind"):
         found = method["broken"][way]["same question"]
@@ -283,37 +294,49 @@ def test_guide_quotes_the_longer_run(saved):
     for name, again in (("plain", "plain"), (capital, "careful, other countries")):
         assert methods[name]["size"] == pytest.approx(saved["methods"][again]["size"], rel=1e-3)
         assert methods[name]["own answers"] == saved["methods"][again]["own answers"]
-    quotes = []
-    for name, sentence in (
-        (capital, notebook["sentence"]),
-        (language, w25b.OTHERS["language"][0]),
-    ):
-        counts = (
-            w25b.own_language(methods[name]),
-            capitals(methods[name]),
-            capitals(methods[name], "of all words"),
-        )
-        cells = [f"*{sentence}*", *("{} of {}".format(*pair) for pair in counts)]
-        quotes.append(f"| {' | '.join(cells)} |")
-    one, other = (
-        methods[f"{ask} question, only the average key"] for ask in ("capital", "language")
-    )
+    own, rest = w25b.own_language(methods[language]), capitals(methods[language])
+    quotes = [
+        (
+            f"*{w25b.OTHERS['language'][0]}* breaks none of the {own[1]} own languages, and {rest[0]} of "
+            f"the {rest[1]} other capitals (among capitals)"
+        ),
+    ]
+    assert own[0] == 0
+    second = models["GPT-2"]["second sentence"]
+    ways = [
+        capitals(second["methods"][name], "of all words") for name in ("plain", capital, language)
+    ]
+    wins = max(method["took hold"] for method in second["methods"].values())
+    first = [languages(runs.values(), capital) for runs in models.values()]
     quotes += [
-        f"({one['size']:.1f} instead of {methods[capital]['size']:.1f})",
-        "the first $C$ breaks {} of {} own languages in GPT-2".format(*languages(others, capital)),
-        "In SmolLM2 it's {} of {}, and again none.".format(
-            *languages(models["SmolLM2"].values(), capital)
+        "the first $C$ breaks {} of {} own languages in GPT-2 and {} of {} in SmolLM2, and this one "
+        "breaks none".format(*first[0], *first[1]),
+        f"*{second['sentence']}*, no edit does well",
+        f"the new capital wins at most {wins} of {second['edits']} times",
+        "the plain edit breaks {} of {} other capitals, the first $C$ {} and the new one {}".format(
+            *ways[0], ways[1][0], ways[2][0]
         ),
-        "the second $C$ breaks {} of its {} other capitals".format(
-            *capitals(others[0]["methods"][language], "of all words")
-        ),
-        f"wins after only {others[0]['methods'][language]['took hold']} of {others[0]['edits']}",
     ]
     assert not [quote for quote in quotes if quote not in text]
-    assert capitals(one)[0] == capitals(other)[0] == w25b.own_language(other)[0] == 0
-    assert capitals(other, "of all words")[0] == 7  # "seven of those capitals lose"
     for runs in models.values():
         assert languages(runs.values(), language)[0] == 0
+        old, new = (
+            set(runs[run]["edited countries"]) for run in ("as in the notebook", "new countries")
+        )
+        assert len(old) == len(new) == w25b.EDITS and not old & new  # "12 new countries"
+
+
+def test_the_interval_weighs_every_edit_by_its_facts():
+    counts = [(5, 5), (0, 20), (1, 10), (0, 0), (2, 5)]
+    found = w25b.average(counts)
+    assert (found["broken"], found["counted"]) == (8, 40)
+    assert found["mean"] == pytest.approx(8 / 40)  # the mean of the shares would be 0.375
+    pairs = torch.tensor([pair for pair in counts if pair[1]], dtype=torch.float64)
+    every = torch.cartesian_prod(*[torch.arange(4)] * 4)  # all 256 ways to draw the four edits
+    broken, counted = pairs[every].sum(1).T
+    ends = (broken / counted).quantile(torch.tensor([0.025, 0.975], dtype=torch.float64))
+    assert found["interval"] == pytest.approx(ends.tolist(), abs=0.03)
+    assert w25b.average([(0, 0)])["interval"] == [0, 0]
 
 
 def test_no_interval_where_nothing_broke():

@@ -5,13 +5,14 @@ from textwrap import dedent
 
 import pytest
 
+pytest.importorskip("nbformat")
 torch = pytest.importorskip("torch")
 pytest.importorskip("transformers")
 pytest.importorskip("matplotlib")
 
+from . import build_notebooks, w22_models, w22b
 from . import gpt2_circuits as gpt2
 from . import gpt2_core as core
-from . import w22_models, w22b
 
 
 @pytest.fixture(scope="module")
@@ -292,6 +293,19 @@ def test_guide_shows_the_real_sentences():
     for name in ("work", "saw", "call"):
         sentence = gpt2.Item(("Mary", "John"), 1, "store", "book").text(w22b.WORDINGS[name])
         assert f"| {name} | *{sentence}* |" in text
+
+
+def test_the_first_printout_leaves_the_second_question_open():
+    result = core.saved("W22b")
+    first, second = w22b.summary(result), w22b.second_summary(result)
+    for spoiler in ("120%", "distance", f"head {w22b.AGAINST}"):
+        assert spoiler not in first and spoiler in second
+    cells = {cell.id: cell.source for cell in build_notebooks.notebook(solved=False).cells}
+    assert "show(w22b, w22b_result)" in cells["W22b-run"]
+    assert cells["W22b-debrief"].endswith("Which recipe wins this time?")
+    assert cells["W22b-again-run"] == "print(w22b.second_summary(w22b_result))"
+    # `show` makes the result readable once more. That must not change it.
+    assert core.readable(result) == result
 
 
 def test_guide_quotes_the_saved_result():

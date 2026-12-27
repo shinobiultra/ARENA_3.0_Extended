@@ -127,7 +127,7 @@ def with_query(texts: w21b.Texts, block: int, head: int, change: Tensor) -> Tens
     resid = texts.before[block].repeat(times, 1, 1)
     place = torch.tensor([texts.length - 1])
     query, key, value = w21b.project(model, block, resid, place)
-    changed, *_ = w21b.project(model, block, resid + change[:, None], place)
+    changed, *_ = w21b.project(model, block, resid + change[:, None].to(resid), place)
     query = query.clone()
     query[:, head] = changed[:, head]
     keys, values = (

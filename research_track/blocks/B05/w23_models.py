@@ -6,6 +6,8 @@ This run takes minutes, so it isn't in the notebook.
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import replace
+from functools import partial
 from itertools import combinations
 
 import matplotlib.pyplot as plt
@@ -18,6 +20,7 @@ from . import gpt2_core as core
 from . import w21b, w23b
 
 COUNT = 48
+PLACES = ("store", "park"), ("school", "garden"), ("office", "station")
 
 
 def kept_in_range(run: w23b.Run) -> tuple[w23b.Run, w23b.Recipe]:
@@ -45,9 +48,10 @@ def kept_in_range(run: w23b.Run) -> tuple[w23b.Run, w23b.Recipe]:
     return limited, recipe
 
 
-def later_layers_held(pair: tuple[str, str], items: list[gpt2.Item]) -> dict:
-    """Swap the object in GPT-2's MLP 8 only, and keep the output of every later layer. If a later
-    layer cancels what MLP 8 says about the object, it shows up here."""
+def only_in_the_layer(pair: tuple[str, str], items: list[gpt2.Item]) -> dict:
+    """Swap the object in GPT-2's MLP 8 only. "held": every later layer keeps its output, so we see
+    what MLP 8 itself says about the object. "running": the later layers react to the change. If
+    they canceled it, this shift would be much smaller."""
     prompts, donors = (
         gpt2.Batch(
             [
@@ -59,16 +63,55 @@ def later_layers_held(pair: tuple[str, str], items: list[gpt2.Item]) -> dict:
         for turn in (0, 1)
     )
     layer = w23b.LAYER["GPT-2"]
-    change = donors.trace.mlp[layer] - prompts.trace.mlp[layer]
+    state = donors.trace.mlp[layer]
     _, model = gpt2.load()
-    written = change @ model.transformer.h[layer].mlp.c_proj.weight
-    shift = prompts.margin(prompts.trace.resid + written) - prompts.clean
-    return {**w21b.mean_and_interval(shift), "size": shift.abs().mean().item()}
+    written = (state - prompts.trace.mlp[layer]) @ model.transformer.h[layer].mlp.c_proj.weight
+    margins = {
+        "held": prompts.margin(prompts.trace.resid + written),
+        "running": prompts.edited(gpt2.Edits(mlp={layer: lambda _: state})),
+    }
+    shifts = {way: margin - prompts.clean for way, margin in margins.items()}
+    return {
+        way: {**w21b.mean_and_interval(shift), "size": shift.abs().mean().item()}
+        for way, shift in shifts.items()
+    }
+
+
+def how_far_apart(sets: Sequence[list[gpt2.Item]]) -> dict[str, dict]:
+    """Does the patch follow what the silent half can tell apart? GPT-2 on the slot, on an object and
+    on three pairs of places. The place, like the object, follows the slot."""
+
+    def objects(items: list[gpt2.Item], turn: int) -> list[gpt2.Item]:
+        return [replace(item, thing=w23b.WORDS[0][item.slot ^ turn]) for item in items]
+
+    def places(pair: tuple[str, str], items: list[gpt2.Item], turn: int) -> list[gpt2.Item]:
+        return [replace(item, place=pair[item.slot ^ turn]) for item in items]
+
+    def slots(items: list[gpt2.Item], turn: int) -> list[gpt2.Item]:
+        return [gpt2.repeat_other_name(item) for item in items] if turn else items
+
+    questions = {
+        "slot": slots,
+        " or ".join(w23b.WORDS[0]): objects,
+        **{" or ".join(pair): partial(places, pair) for pair in PLACES},
+    }
+    run, found = w23b.gpt2_run(), {}
+    for question, give in questions.items():
+        built, tested = (run(give(items, 0), give(items, 1)) for items in sets)
+        parts = gpt2.mixed_direction(built.difference, built.gradient, built.output_matrix)
+        moved = gpt2.patch_along(tested.state, tested.donor_state, parts["mixed"])
+        found[question] = {
+            "apart": ((tested.donor_state - tested.state) @ parts["silent"]).abs().mean().item(),
+            "mixed patch": w21b.mean_and_interval(tested.patched(moved) - tested.margin),
+            "whole prompt": w21b.mean_and_interval(tested.donor_margin - tested.margin),
+        }
+    return found
 
 
 def one_model(name: str, count: int = COUNT) -> dict:
     run = w23b.gpt2_run() if name == "GPT-2" else w23b.decoder_run(name)
-    building, testing = (items[:count] for items in gpt2.deal(96, 96, seed=23))
+    dealt = gpt2.deal(96, 96, seed=23)
+    building, testing = (items[:count] for items in dealt)
     sets, slot = (building, testing), w23b.about_the_slot(run, [*building, *testing])
     pairs = {
         " or ".join(pair): w23b.ask(w23b.test_recipe, run, sets, pair)
@@ -82,8 +125,8 @@ def one_model(name: str, count: int = COUNT) -> dict:
         inside, recipe = kept_in_range(asked)
         found = w23b.ask(w23b.test_recipe, inside, sets, pair, recipe)
         limited[title] = {**found["mixed patch"], "right to wrong": found["right to wrong"]}
-    held = {
-        " or ".join(pair): later_layers_held(pair, testing)
+    alone = {  # with all the test prompts of W23b
+        " or ".join(pair): only_in_the_layer(pair, dealt[1])
         for pair in w23b.WORDS
         if name == "GPT-2"
     }
@@ -93,7 +136,8 @@ def one_model(name: str, count: int = COUNT) -> dict:
         "slot": w23b.ask(w23b.test_recipe, slot, sets, w23b.WORDS[0]),
         "pairs of objects": pairs,
         "kept in range": limited,
-        "later layers held": held,
+        "only in the layer": alone,
+        "how far apart": how_far_apart(dealt) if name == "GPT-2" else {},
     }
 
 
@@ -121,10 +165,17 @@ def summary(result: dict) -> str:
                 f"{found['whole prompt, size']:>7.2f}{w21b.shown(found['mixed patch']):>23}"
                 + (f"{w21b.shown(limited):>23}{limited['right to wrong']:>16}" if limited else "")
             )
-        for title, found in row["later layers held"].items():
+        for title, ways in row["only in the layer"].items():
+            for way, found in ways.items():
+                lines.append(
+                    f"  {title}, swapped in MLP {row['layer']} only, later layers {way}: "
+                    f"{w21b.shown(found)}, size {found['size']:.2f}"
+                )
+        for title, found in row["how far apart"].items():
             lines.append(
-                f"  {title}, MLP {row['layer']} swapped and later layers held: "
-                f"{w21b.shown(found)}, size {found['size']:.2f}"
+                f"  {title}: the silent half separates donor and prompt by {found['apart']:.1f}, "
+                f"mixed patch {w21b.shown(found['mixed patch'])}, "
+                f"whole prompt {w21b.shown(found['whole prompt'])}"
             )
         lines.append("")
     return "\n".join(lines).rstrip()

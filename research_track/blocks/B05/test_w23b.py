@@ -72,7 +72,21 @@ def changed(*replacements):
 THE_OTHER_WAY = changed("return run(prompts, donors)", "return run(donors, prompts)")
 
 
-@pytest.mark.parametrize("answer", [w23b.test_recipe, one_by_one, THE_OTHER_WAY])
+def in_double(building, testing, objects, run, mixed_direction):
+    def precise(prompts, donors):
+        pairs = run(prompts, donors)
+        return pairs._replace(
+            **{
+                name: value.double()
+                for name, value in pairs._asdict().items()
+                if isinstance(value, torch.Tensor)
+            }
+        )
+
+    return w23b.test_recipe(building, testing, objects, precise, mixed_direction)
+
+
+@pytest.mark.parametrize("answer", [w23b.test_recipe, one_by_one, THE_OTHER_WAY, in_double])
 def test_check_accepts_correct_answers(answer):
     w23b.check(answer)
 
@@ -231,7 +245,7 @@ def test_every_choice_can_be_shown(choice):
         result = w23b.experiment(choice, models=("GPT-2",), count=8)
     except OSError:
         pytest.skip("GPT-2 is not in the local cache")
-    result = gpt2.readable(result)
+    result = w23b.core.readable(result)
     assert "book or ring" in w23b.summary(result)
     plt.close(w23b.draw(result))
 
@@ -305,5 +319,21 @@ def test_guide_quotes_the_longer_run():
             abs(pair["mixed patch"]["mean"]) > 4 * abs(pair["whole prompt"]["mean"])
             for pair in pairs
         )
-    held = models["GPT-2"]["later layers held"]["book or ring"]["mean"]
-    assert f"The margin moves by {signed(held)}, so nothing gets canceled" in first
+    alone = models["GPT-2"]["only in the layer"]["book or ring"]
+    held, running = (alone[way]["size"] for way in ("held", "running"))
+    patch = w23b.core.saved("W23b")["GPT-2"]["book or ring"]["mixed patch"]["mean"]
+    row = (
+        f"With the later layers held, the margin moves by {held:.2f} per prompt, up or down, so there's "
+        f"hardly a direct push for them to cancel. With them running it's {running:.2f}, and the patch "
+        f"moves it by {-patch:.2f} |"
+    )
+    assert row in first
+    apart = models["GPT-2"]["how far apart"]
+    book, slot, *places = (row["apart"] for row in (apart.pop("book or ring"), *apart.values()))
+    shifts = [row["mixed patch"]["mean"] for row in list(apart.values())[1:]]
+    assert len(places) == len(shifts) == 3
+    assert (
+        f"Its silent half separates the two by {book:.1f}, the slot's by {slot:.1f}. For three pairs "
+        f"of places it's {min(places):.1f} to {max(places):.1f}, and the patch moves the margin by "
+        f"{signed(max(shifts))} to {signed(min(shifts))}."
+    ) in text

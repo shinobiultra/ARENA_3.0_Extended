@@ -78,7 +78,7 @@ def test_recipe(
     `patched(new_state)`, which returns the new margins.
     """
 
-    def pairs(items: Sequence[gpt2.Item]) -> Any:
+    def pairs(items: Sequence[gpt2.Item]):
         def give(item: gpt2.Item, thing: str) -> gpt2.Item:
             return gpt2.Item(item.names, item.slot, item.place, thing)
 
@@ -121,7 +121,7 @@ def gpt2_run(layer: int = LAYER["GPT-2"], sentence: str = gpt2.PAPER) -> Run:
             donor.trace.mlp[layer],
             slope,
             model.transformer.h[layer].mlp.c_proj.weight,
-            lambda state: prompt.edited(gpt2.Edits(mlp={layer: lambda _: state})),
+            lambda state: prompt.edited(gpt2.Edits(mlp={layer: lambda _: state.to(slope)})),
         )
 
     return run
@@ -190,7 +190,7 @@ def decoder_run(name: str, layer: int | None = None, sentence: str = gpt2.PAPER)
             donor.state,
             slope,
             weight if name == "GPT-2" else weight.T,
-            lambda state: prompt.with_state(lambda _: state),
+            lambda state: prompt.with_state(lambda _: state.to(slope)),
         )
 
     return run
@@ -250,8 +250,11 @@ def ask(
         margins.update(zip([item.names for item in prompts], pairs.margin.tolist(), strict=True))
         return pairs
 
+    def build(difference: Tensor, gradient: Tensor, output_matrix: Tensor) -> dict[str, Tensor]:
+        return recipe(difference.to(output_matrix), gradient.to(output_matrix), output_matrix)
+
     building, testing = sets
-    shifts = test_recipe(building, testing, objects, remembered, recipe)
+    shifts = test_recipe(building, testing, objects, remembered, build)
     margin = torch.tensor([margins.get(item.names, torch.nan) for item in testing])
     second = torch.tensor([item.slot == 1 for item in testing])
     patch, whole = shifts["mixed patch"], shifts["whole prompt"]
@@ -482,7 +485,8 @@ def check_with(
 
     def spy(difference: Tensor, gradient: Tensor, output_matrix: Tensor) -> dict[str, Tensor]:
         given.append((difference, gradient))
-        return gpt2.mixed_direction(difference, gradient, output_matrix)
+        parts = [part.to(output_matrix) for part in (difference, gradient)]
+        return gpt2.mixed_direction(*parts, output_matrix)
 
     answer = function(building, testing, objects, spy_run, spy)
     assert isinstance(answer, dict) and set(answer) == set(MEASURES), (
@@ -497,7 +501,7 @@ def check_with(
         assert [item.names for item in items] in built_on, (
             f"Make pairs from all {part} items, in their order, and run them on their own."
         )
-    difference, gradient = given[-1]
+    difference, gradient = (part.float() for part in given[-1])
     assert len(set(swapped)) == 1, "Hand out the objects in the same way for building and testing."
     if swapped[0]:  # the other way of tying the object to the slot is just as good
         objects = objects[1], objects[0]

@@ -126,7 +126,8 @@ def w23(data: dict):
     )
     ends = [data[key]["edits"][name]["interval"] for key in ("paper", "new") for name in names]
     lows, highs = zip(*ends)
-    for axis, (key, title) in zip(axes, list(SENTENCES.items())[:2]):
+    titles = {"paper": SENTENCES["paper"], "new": "A new sentence, with the paper's direction"}
+    for axis, (key, title) in zip(axes, titles.items()):
         for y, name in enumerate(names):
             row = data[key]["edits"][name]
             shift = row["shift"]
@@ -144,15 +145,16 @@ def w23(data: dict):
     return titled(figure, "What each patch in one MLP layer does")
 
 
-def w24(data: dict):
-    heads = ["7.3", "7.9", "8.6", "8.10", "the four together"]
+def w24(data: dict, together: bool = False):
+    """The four heads one at a time. The second question adds the row with all of them."""
+    heads = ["7.3", "7.9", "8.6", "8.10", *(["the four together"] if together else [])]
     series = (
         ("attention frozen", MUTED, "attention frozen"),
         ("forecast", BLUE, "gradient forecast"),
         ("original model", ORANGE, "original model"),
     )
     figure, axes = plt.subplots(
-        1, 3, figsize=(8.4, 3.0), sharey=True, sharex=True, layout="constrained"
+        1, 3, figsize=(8.4, 2.2 + 0.2 * len(heads)), sharey=True, sharex=True, layout="constrained"
     )
     for axis, (key, title) in zip(axes, SENTENCES.items()):
         for y, head in enumerate(heads):
@@ -168,7 +170,7 @@ def w24(data: dict):
         style(axis)
     axes[0].set_yticks(
         range(len(heads)),
-        [*(f"Head {head}" for head in heads[:-1]), "All four"],
+        ["All four" if head == "the four together" else f"Head {head}" for head in heads],
         color=INK,
     )
     axes[0].set_ylim(len(heads) - 0.5, -0.5)
@@ -183,6 +185,10 @@ def w24(data: dict):
         labelcolor=INK,
     )
     return titled(figure, "Edges into head 9.9's query, forecast and measured")
+
+
+def w24_together(data: dict):
+    return w24(data, together=True)
 
 
 def w25(data: dict):
@@ -206,9 +212,9 @@ def w25(data: dict):
     return titled(figure, "What each change does, on the edited prompt and elsewhere")
 
 
-DRAW = {"W21": w21, "W22": w22, "W23": w23, "W24": w24, "W25": w25}
+DRAW = {"W21": w21, "W22": w22, "W23": w23, "W24": w24, "W24_together": w24_together, "W25": w25}
 
 if __name__ == "__main__":
     plt.switch_backend("Agg")
     for week, draw in DRAW.items():
-        draw(result(week)).savefig(HERE / "figures" / f"{week}.png", dpi=150, facecolor="white")
+        draw(result(week[:3])).savefig(HERE / "figures" / f"{week}.png", dpi=150, facecolor="white")
