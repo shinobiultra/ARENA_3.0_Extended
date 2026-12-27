@@ -4,7 +4,7 @@ A model compares **9 and 23**. Beside them is a badge marked **A**. It picks A a
 
 The same questions guide the rest of the track. Is the information available to a reader? Does the model report it? Does changing it change the answer? Which training stage made that change possible?
 
-Use [twelve tests of research skills](skills.md) to choose a block. For a paper-specific comparison, try the [Anthropic](anthropic_practicum.md) or [Goodfire](goodfire_practicum.md) practicum. For a change of method, compare [conditioning, prediction sets, balancing or readout cost](course_cases.md).
+Use [twelve tests of research skills](skills.md) to choose a block. For a paper-specific comparison, try the [Anthropic](anthropic_practicum.md) or [Goodfire](goodfire_practicum.md) practicum. Try one of [six course methods](course_cases.md) in place of a weekly comparison. Can a reader transfer when [every distance matches in W31](course_cases.md#w31)? What do [masked photos in W48](course_cases.md#w48) tell you about individual scenes?
 
 ## Start with one paired example
 

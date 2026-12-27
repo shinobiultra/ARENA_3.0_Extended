@@ -306,7 +306,8 @@ def render_guide(week: str, name: str, course: Course, *, focus: str | None = No
     nav(link(f"← Back to {week}", week=week), link("Study Route"))
     if name == "courses":
         st.title("Try a method in a research week")
-        nav(link("Four more worked comparisons", week=week, guide="course_cases"))
+        count = len(cases("course_cases"))
+        nav(link(f"{count} more worked comparisons", week=week, guide="course_cases"))
         st.markdown(
             "Choose one comparison to replace part of the week's experiment. "
             "Keep the same write-up. These original ARENA exercises adapt a teaching "
@@ -487,8 +488,11 @@ def readings(course: Course, week: str) -> None:
     guide = GUIDE_KEYS[f"guides/{row['guide']}"]
     st.subheader("Take it further")
     st.markdown(row["investigation"])
-    for key, title, _ in opportunities(week):
-        nav(link(title, week=week, guide=key, focus=week.lower()))
+    optional = list(opportunities(week))
+    if optional:
+        st.caption("Optional substitution · replace one comparison and keep the same write-up")
+        for key, title, _ in optional:
+            nav(link(title, week=week, guide=key, focus=week.lower()))
     if week in EXERCISES:
         nav(link("Write the comparison · " + EXERCISES[week], week=week, guide="exercise"))
     if block_guide(week):

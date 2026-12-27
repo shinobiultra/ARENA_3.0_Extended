@@ -1,6 +1,107 @@
-# Seven checks for Goodfire methods
+# Eight checks for Goodfire methods
 
-A monitor predicts the answer that a model eventually gave with 90% confidence. Does that mean restarting from the same prefix will usually produce that answer? Each check below asks you to resolve a distinction like this with a small calculation and a control. Use one on its anchor week, in place of that week's optional write-up. The examples use invented data and run by hand or in a few lines of Python. The linked studies explain how to move from each check to a model experiment. W22 and W36 add optional CPU experiments in the ARENA checkout. The hand calculations still work on their own.
+A monitor predicts the answer that a model eventually gave with 90% confidence. Does that mean restarting from the same prefix will usually produce that answer? Each check below asks you to resolve a distinction like this with a small calculation and a control. Use one in place of a comparison in its week. Keep the same write-up. The examples use invented data. Work by hand or in Python. For W06, allow 20 minutes with NumPy on a CPU. The linked studies explain how to move from each check to a model experiment. W22 and W36 add optional CPU experiments in the ARENA checkout. The hand calculations still work on their own.
+
+## W06 · Does the cosine of projected gradients predict forgetting?
+
+<a id="w06"></a>
+
+> ```yaml
+> Difficulty: 🔴🔴🔴⚪⚪
+> Importance: 🔵🔵🔵🔵🔵
+>
+> You should spend up to 20 minutes on this exercise.
+> ```
+
+You count the rare records in a training run. Now watch what happens **between** them. [Huang et al. (G25), §3.2 and Figure 4](https://arxiv.org/html/2605.29548v1#S3.SS2) separate the gain from seeing a rare task and the decay before it returns.
+
+Our toy encoder can keep one or two directions in three dimensions. A column pointing halfway between a common direction $a$ and the rare direction $r$ must turn away from one to point closer to the other. What if the encoder can spare a column for $a$ alone?
+
+The columns of $U$ are orthonormal. The unit axes are $a,b,r$ in that order. Score the fraction of $r$ captured by the whole encoder as $s(U)=\lVert U^\top r\rVert^2$. For a batch with a symmetric weight matrix $C$, we want to increase $\mathrm{tr}(U^\top C U)$. Its ordinary gradient is $2CU$. Remove the part already in the span of $U$ and take a half step. Return this displacement $D(U,C)$ from `move`, with the same shape as $U$. To restore orthonormal columns, take the thin SVD $U+D=L\Sigma V^\top$ and use $LV^\top$ for the next encoder.
+
+Give every model one rare update $R=rr^\top$, then two common updates $F=\mathrm{diag}(1,1/4,0)$. At the encoder $P$ just after the rare update, compare the two **projected** steps $D(P,R)$ and $D(P,F)$. Their cosine measures agreement of direction, treating each matrix as one long vector. Would you get the same cosine from the ordinary gradients $2RP$ and $2FP$? Check which rows can be nonzero.
+
+**Make a prediction first.** Which models will finish above $s=0.5$? If their projected cosines match, will the drops over **both common updates together** agree to within 0.01?
+
+Fill in `score` and `move` in a fresh Python cell. NumPy on a CPU is enough. Work out the narrow encoder’s rare update by hand before running. Compare your score with the second printed number.
+
+```python
+import numpy as np
+
+a, b, r = np.eye(3)
+R = np.outer(r, r)
+F = np.diag([1.0, 0.25, 0.0])
+ar, br = (a + r) / np.sqrt(2), (b + r) / np.sqrt(2)
+starts = {
+    "narrow": ar[:, None],
+    "wide A": np.column_stack((a, br)),
+    "wide B": np.column_stack((b, ar)),
+}
+
+def score(U):
+    raise NotImplementedError()
+
+def move(U, C):
+    raise NotImplementedError()
+
+def step(U, C):
+    left, _, vt = np.linalg.svd(U + move(U, C), full_matrices=False)
+    return left @ vt
+
+def compare(U, common):
+    P = step(U, R)
+    x, y = move(P, R), move(P, common)
+    size = np.linalg.norm(y)
+    cosine = np.sum(x * y) / (np.linalg.norm(x) * size)
+    Q = step(P, common)
+    end = step(Q, common)
+    return np.array([score(U), score(P), score(Q), score(end), cosine, size])
+
+print("Encoder    Start     Rare   Common1  Common2  Cosine    Norm")
+for name, U in starts.items():
+    np.testing.assert_allclose(move(U, np.eye(3)), 0, atol=1e-12)
+    np.testing.assert_allclose(score(U), 0.5)
+    print(f"{name:7}", *(f"{v:8.4f}" for v in compare(U, F)))
+```
+
+The last two columns give the projected cosine and the length of the first common step, both evaluated at $P$.
+
+**Hint.** $UU^\top$ projects onto the stored directions. The no-change test uses $C=I$, where the objective is constant at fixed width. Check that you removed the part in the span **before** taking the SVD.
+
+Keep the gain (second score minus first) and drop (second minus fourth) for each row. Which two rows keep the same mixed column as you change width? Explain what a cosine can miss.
+
+**Transfer.** Stop before rerunning. Swap only the two common weights with `F = np.diag([0.25, 1.0, 0.0])`. Predict all three final scores to two decimal places from the first table. Round once, directly from the displayed values. Then run the loop again to check.
+
+<details><summary>Worked answer and transfer</summary>
+
+```python
+def score(U):
+    return np.sum((U.T @ r) ** 2)
+
+def move(U, C):
+    pull = C @ U
+    return pull - U @ (U.T @ pull)
+```
+
+For the narrow start, $RU=r/\sqrt{2}$ and its projection is $U/2$. Add the difference to $U$ and you get $(a+3r)/(2\sqrt{2})$. Normalizing gives $(a+3r)/\sqrt{10}$. So the first score of $1/2$ rises to $9/10$. If you got $4/5$, check whether you normalized $U+RU$ and skipped the projection. If you got 1, check whether you kept the factor of two despite the half step.
+
+| Encoder | Start | After rare | Common 1 | Common 2 | Projected cosine | First common norm | Drop |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Narrow | 0.5000 | 0.9000 | 0.6688 | 0.2449 | −1 | 0.300 | 0.6551 |
+| Wide A | 0.5000 | 0.9000 | 0.8508 | 0.7823 | −1 | 0.075 | 0.1177 |
+| Wide B | 0.5000 | 0.9000 | 0.6688 | 0.2449 | −1 | 0.300 | 0.6551 |
+
+All gain 0.4. Only wide A finishes above 0.5. Narrow and wide B both mix $a$ with $r$. Giving $b$ its own column leaves that competition untouched. Wide A has a column for $a$, so $r$ competes with the weaker $b$.
+
+**Why does projection change the cosine?** The ordinary gradients have cosine zero. Only row three of $2RP$ can be nonzero, while that row of $2FP$ vanishes. The projected steps point in opposite directions. On the mixed column, the common matrix acts like $c(I-R)$, where $c$ is the weight on its common axis. The other column, if present, already points along an eigenvector and gets zero displacement. Projecting removes the identity term, so $D(U,F)=-cD(U,R)$. The cosine is −1 and divides out the very factor that makes one step four times smaller. The second update starts from a new encoder, so the two-step drops needn’t differ by a factor of four. The larger drop exceeds the gain. Those two encoders end below their starting score.
+
+**Transfer.** Now $a$ has weight $1/4$. The narrow, wide A and wide B final scores are **0.78, 0.24, 0.78**. The wider encoder that won now loses to the narrow one. These are deliberately chosen starting spaces. We haven't shown which spaces training will find.
+
+[Figure 4](https://arxiv.org/pdf/2605.29548v1#page=6) compares gaps between rare batches at matched long-run frequency. It includes a gradient cosine and plots signal adjusted for a random encoder of width $N$ in dimension $d$, $(s-N/d)/(1-N/d)$. Here we match **raw** signal and use one gap. Our three updates illustrate a limitation of the cosine. They don't reproduce the paper's training runs.
+
+For the projected gradient and the nearest orthonormal columns, see Purdue MA 574, [Example 13.10](https://www.math.purdue.edu/~zhan1966/teaching/574/Opt_notes.pdf#page=253) and [Theorem 13.20](https://www.math.purdue.edu/~zhan1966/teaching/574/Opt_notes.pdf#page=259).
+
+</details>
 
 ## W22 · Find a community beyond popular neurons
 

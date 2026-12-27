@@ -11,9 +11,11 @@ In this section you will:
 - Check what a fitted explanation loses under intervention or a tight feature budget.
 - Test when a local score ranks the causes of a behavior in the wrong order.
 
-Pick the exercise at your current week for the same weekly write-up. Each takes
-5–15 minutes with pencil or Python and uses invented values throughout. W11 also offers an optional 20-minute CPU experiment in the ARENA checkout. Retain
-the comparison, the control and the claim you would withdraw if the control failed.
+Pick one exercise to replace a comparison in its week. Keep the same write-up.
+Allow 5–15 minutes with pencil or Python for W09–W36 and 20 minutes with NumPy
+on a CPU for W51. W11 also offers an optional 20-minute CPU experiment in the
+ARENA checkout. We use invented values throughout. Keep the comparison, the
+control and the claim you would withdraw if the control failed.
 
 ## W09 · Does an induction head explain the gain?
 
@@ -388,3 +390,169 @@ model outputs through an inverse-curvature calculation. Goodfire illustrates
 a different way to nominate post-training records and then tests deletions
 and label changes.
 [Studying Large Language Model Generalization with Influence Functions](https://arxiv.org/abs/2308.03296) · [Probe-Based Data Attribution](https://www.goodfire.com/research/probe-based-data-attribution)
+
+## W51 · Which one-feature replacement would you trust with an edit?
+
+<a id="w51"></a>
+
+> ```yaml
+> Difficulty: 🔴🔴🔴⚪⚪
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 20 minutes on this exercise.
+> ```
+
+A toy layer scores two answers at 4 and 0. Two one-feature transcoders,
+$T_0$ and $T_1$, match those scores exactly. When you edit the input, each
+transcoder can change only the first score. Can either predict the change
+in the **margin**, first score minus second?
+
+The numbers are invented. The idea
+comes from [A37, Sparse mixtures of linear transforms, Implementation](https://transformer-circuits.pub/2025/bulk-update/index.html#:~:text=A%20MOLT%20is%20parameterized).
+One active transcoder feature writes a fixed vector times a scalar. In a
+mixture of linear transforms (MOLT), one gate can instead scale a whole
+matrix applied to the input. We'll try both.
+
+Take $z=(a,b)$, $x=(1,0)$ and $[s]_+=\max(0,s)$. The layer is
+$F(z)=([8a-4]_+,[b+4]_+-4)$. Try two one-feature transcoders
+$T_c(z)=([8a-4-cb]_+,0)$ with $c=0,1$. For the transform use
+$G(z)=[a]_+Az$ with $A=\operatorname{diag}(4,1)$. As a control, freeze
+the gate at its value at $x$. Still apply $A$ to the edited input.
+
+The Jacobian $J$ of $F$ at $x$ lists the score changes per unit of tiny input change, one
+column per input. Score a replacement by flattening its Jacobian at $x$
+and taking the cosine with the layer's flattened Jacobian. Then try two
+equal-length edits. Add $(1/4,-3)$ in an ordinary case and $(1/4,3)$ in
+a rare one. Give the two cases weights 19 and 1.
+
+**Make a prediction first.** Which $T_c$ scores higher on Jacobian cosine?
+Predict its **signed change in margin** on the rare edit and the layer's.
+
+**Build the comparison.** Fill the two functions below in a CPU notebook
+with NumPy. Use centred differences for the Jacobian. Print each cosine
+and both actual changes in margin. For each replacement, count how much
+of the weight gets the **sign** right. Keep the rare case visible.
+
+```python
+import numpy as np
+
+x = np.array([1., 0.])
+A = np.diag([4., 1.])
+edits = np.array([[0.25, -3.], [0.25, 3.]])
+
+def layer(z):
+    a, b = z
+    return np.maximum([8*a - 4, b + 4], 0) - [0, 4]
+
+def feature(z, c=0):
+    a, b = z
+    return np.array([max(0, 8*a - 4 - c*b), 0.])
+
+def transform(z, frozen=False):
+    raise NotImplementedError()
+
+def jac(f, z, h=1e-4):
+    # Return shape (outputs, inputs). Probe both sides of z along each axis.
+    raise NotImplementedError()
+
+np.testing.assert_allclose(transform(np.array([-1., 2.])), [0., 0.])
+np.testing.assert_allclose(transform(np.array([-1., 2.]), True), [-4., 2.])
+np.testing.assert_allclose(transform(np.array([2., 1.])), [16., 2.])
+B = np.array([[1., 2.], [-3., 4.], [5., 6.]])
+np.testing.assert_allclose(jac(lambda z: B @ z, x), B, atol=1e-9)
+models = {"layer": layer, "T0": feature, "T1": lambda z: feature(z, 1),
+          "live": transform, "frozen": lambda z: transform(z, True)}
+J = jac(layer, x)
+for name, f in models.items():
+    np.testing.assert_allclose(f(x), layer(x))
+    K = jac(f, x)
+    cosine = np.vdot(J, K) / (np.linalg.norm(J) * np.linalg.norm(K))
+    shifts = [np.array([1., -1.]) @ (f(x+d) - f(x)) for d in edits]
+    print(name, round(float(cosine), 5), *shifts)
+```
+
+**Choose a replacement.** Which would you trust to predict the size and
+sign of both margin changes? Compare its two edited scores with the layer's
+on the rare case. How do the individual errors affect the margin?
+
+**Could a better feature win?** Away from kinks, a single active ReLU
+with no skip connection has a Jacobian of rank at most one. After scaling
+a nonzero such matrix to unit length it has the form $uv^\top$ for unit
+vectors $u,v$. Its dot product with $J$ is $u^\top Jv$. Find the largest
+possible cosine and check whether either feature attains it.
+
+**Hint.** For fixed $v$, which $u$ points along $Jv$? Then ask how long
+$Jv$ can be. For the live gate, both factors in $[a]_+Az$ can change.
+
+**Transfer.** Leave this edit out until you have the table. Move from $x$
+by $t(1,7)$ with $0<t\le1/2$. Predict the changes for $F$ and live $G$
+at $t=1/2$. When is the live change zero? Where do the changes have
+opposite signs? Check whether any ReLU switched off.
+
+<details>
+<summary>Worked comparison and transfer check</summary>
+
+On the rare edit, the layer's scores go from $(4,0)$ to $(6,3)$.
+The margin falls by 1. $T_0$ gets the first score right but leaves
+the second at zero, so it predicts a **rise of 2**. $T_1$ gives $(3,0)$.
+Both scores are too low by 3. Subtracting them cancels the shared error.
+On the ordinary edit, $T_1$ gives $(9,0)$ where the layer gives $(6,-3)$.
+Both scores are too high by 3. Choose $T_1$ for these two margin changes.
+
+```python
+def transform(z, frozen=False):
+    gate = max(0, x[0] if frozen else z[0])
+    return gate * (A @ z)
+
+def jac(f, z, h=1e-4):
+    return np.column_stack([(f(z+h*u) - f(z-h*u)) / (2*h) for u in np.eye(len(z))])
+```
+
+| Map | Jacobian cosine | Ordinary change | Rare change | Correct sign by weight |
+|---|---:|---:|---:|---:|
+| Layer | 1.00000 | +5 | −1 | 20/20 |
+| $T_0$ | 0.99228 | +2 | +2 | 19/20 |
+| $T_1$ | 0.98462 | +5 | −1 | 20/20 |
+| Live transform | 1.00000 | +6 | −1.5 | 20/20 |
+| Frozen gate | 0.99273 | +4 | −2 | 20/20 |
+
+These are weights on just two edits. Even the frozen gate gets both
+signs, so sign agreement alone gives no evidence that the gate had to move.
+
+**Why can't one feature score higher?** With an active ReLU, a fixed
+decoder vector times a scalar writes changes along one line. The derivative
+is the outer product of decoder and encoder. For $J=\operatorname{diag}(8,1)$,
+Cauchy–Schwarz gives
+
+$$
+u^\top Jv\le\lVert Jv\rVert=\sqrt{64v_1^2+v_2^2}\le8.
+$$
+
+Both inequalities are tight at $u=v=(1,0)$. Divide by the flattened
+length $\sqrt{65}$ of $J$. The ceiling $8/\sqrt{65}$ is exactly
+$T_0$'s cosine. $T_1$ adds a $-1$ in the top right, lowering the cosine
+to $64/65$ while routing the effect of $b$ through the first score.
+
+**If the live first score has slope 4 in $a$,** you held the gate fixed.
+The first score is $4a^2$ near $x$. Its derivative is 8 there. One active
+rank-two transform matches the entire Jacobian. Compactness here counts
+active features or transforms. A matrix can cost more to store and apply
+than a vector.
+
+**Transfer.** Every ReLU stays active along this path. The layer's margin
+changes by $8t-7t=t$. The change for the live transform is
+$4(1+t)^2-7t(1+t)-4=t-3t^2$. At $t=1/3$ the live effect is zero.
+The signs are opposite exactly for $1/3<t\le1/2$ on the tested path.
+At $t=1/2$ the two changes are $+0.5$ and $-0.25$.
+Even **identical Jacobians** at the start leave the quadratic term free.
+Test the signed effect at the size of the intended edit.
+
+</details>
+
+The preliminary [MOLT study, ML performance](https://transformer-circuits.pub/2025/bulk-update/index.html#:~:text=ML%20performance)
+reports Jacobian cosines on an 18-layer model. Its Haiku comparison concerns
+reconstruction. This toy tests the meaning of the metric. The rank-one
+bound adapts the nuclear-norm ball example from
+[TTIC 31070, lecture 11, slide 15](https://zhiyuanli.ttic.edu/convex-optimization-site/slides/lecture11_slides.pdf#page=15).
+That ball consists of weighted averages of unit rank-one matrices.
+No average can score a higher dot product than its best member.
