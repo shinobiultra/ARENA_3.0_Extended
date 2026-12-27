@@ -49,11 +49,11 @@ def test_the_exercise_shows_the_task_and_not_the_answer(week, name):
 @pytest.mark.parametrize("week", build.WEEKS)
 def test_each_week_asks_before_it_tells(week):
     text = build.sections()[week]
-    order = ("**Your move.**", "**Make a prediction first:**", "![", "**Break it.**")
-    places = [text.index(part) for part in order]
+    order = ("**Your move.**", "**Make a prediction first:**", "```bash", "![", "**Break it.**")
+    places = [text.index(order[0]), text.index(order[1])]
+    for part in order[2:]:
+        places.append(text.index(part, places[1]))
     assert places == sorted(places)
-    last_command = text.rindex("```bash", 0, text.index("**Break it.**"))
-    assert text.index("**Make a prediction first:**") < last_command < text.index("![")
     assert "**Try it yourself.**" in text and build.BONUS not in text
 
 

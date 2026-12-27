@@ -6,6 +6,7 @@ combination. Index 0 is what the original did, so `scores[0, 0, 0, 0, 0, 0]` is 
 
 from __future__ import annotations
 
+import json
 import sys
 from collections.abc import Callable, Sequence
 from functools import lru_cache
@@ -115,6 +116,15 @@ def leftover(scores: Tensor, settled: Sequence[int]) -> float:
     """
     kept = scores[tuple(0 if axis in settled else slice(None) for axis in range(scores.ndim))]
     return (kept - scores[(0,) * scores.ndim]).abs().mean().item()
+
+
+def swap_average(states: Tensor, normal: Tensor) -> Tensor:
+    """Keep what is special about each country's state, and exchange the part they all share.
+
+    Both arguments are `[country, 768]`. Replace the average of `states` with that of `normal`.
+    """
+    special = states - states.mean(dim=0)
+    return special + normal.mean(dim=0)
 
 
 # Sixty-four labs
@@ -272,6 +282,50 @@ def first_position(question: str = "capital") -> dict:
     sizes = resid[0].norm(dim=-1)
     share = (sizes[0].square() / sizes.square().sum()).item()
     return {"tokens": len(sizes), "others, length": sizes[1:].mean().item(), "share": share}
+
+
+@torch.no_grad()
+def is_it_lost(swap_average: Callable[[Tensor, Tensor], Tensor] = swap_average) -> dict:
+    """Without a start token, do the 42 states still say which country they came from?"""
+    names, right = list(ANSWERS["capital"]), right_tokens("capital")
+    normal, alone = (name_states(names, space=True, start=start)[4] for start in (True, False))
+    prompt, size = Prompt(PROMPTS["capital"], start=True), normal.norm(dim=-1).mean()
+    others = [[k for k in range(len(names)) if k != own] for own in range(len(names))]
+    tries = {
+        "as they are": alone,
+        "shrunk to the normal length": alone * size / alone.norm(dim=-1, keepdim=True),
+        "average exchanged": swap_average(alone, normal),
+        "average exchanged, neighbor's differences": swap_average(alone.roll(1, 0), normal),
+        "only the normal average": normal.mean(0).expand_as(normal),
+        "average exchanged, from the other 41": torch.stack(
+            [
+                alone[own] - alone[rest].mean(0) + normal[rest].mean(0)
+                for own, rest in enumerate(others)
+            ]
+        ),
+        "normal states": normal,
+    }
+    hits = {
+        name: int((prompt.complete(states, blocks=1)[:, 0] == right).sum())
+        for name, states in tries.items()
+    }
+    return {
+        "countries": len(names),
+        "length": alone.norm(dim=-1).mean().item(),
+        "length of the differences": (alone - alone.mean(0)).norm(dim=-1).mean().item(),
+        "hits": hits,
+    }
+
+
+def is_it_lost_summary(result: dict) -> str:
+    lines = [f"{'the states without a start token':<44}{'capitals':>8}"]
+    lines += [f"{name:<44}{hits:>5} of {result['countries']}" for name, hits in result["hits"].items()]
+    lines += [
+        "",
+        f"Such a state is {result['length']:,.0f} long. The part that differs between countries is "
+        f"{result['length of the differences']:.0f} long.",
+    ]
+    return "\n".join(lines)
 
 
 @torch.no_grad()
@@ -471,16 +525,36 @@ def draw(result: dict) -> Figure:
 
 
 def check_rebuild(rebuild: Callable) -> None:
-    """There is no single right answer, so this only checks that you clean up after yourself."""
+    """There is no single right answer. This checks that something was replaced, and cleaned up."""
     tokenizer, model = core.load()
     probe = tokenizer("The capital of x is", return_tensors="pt").input_ids
+    finals = []  # GPT-2's final state at the end of the prompt, for each run of it
+
+    def record(module, args):
+        if args[0].shape[1] > 20:  # the names are much shorter
+            finals.extend(args[0][:, -1].clone())
+
     with torch.no_grad():
         before = model(probe).logits.clone()
-        answers = rebuild(tokenizer, model, ["Germany", "Spain", "Cuba"])
+        watching = model.transformer.ln_f.register_forward_pre_hook(record)
+        try:
+            for start in (True, False):
+                model(torch.tensor([core.tokens(PROMPTS["capital"], start)]))
+            plain = [finals.pop() for _ in range(2)]
+            answers = rebuild(tokenizer, model, ["Germany", "Spain", "Cuba"])
+        finally:
+            watching.remove()
         after = model(probe).logits
     assert isinstance(answers, list) and len(answers) == 3, "Return a list with one word per country."
     assert all(isinstance(word, str) for word in answers), "Return words, not token ids."
     assert_close(after, before, msg="GPT-2 still behaves differently. Did you remove your hooks?")
+    assert finals, "GPT-2 never read the prompt."
+    changed = [s for s in finals if all((s - p).abs().max() > 1e-2 for p in plain)]
+    assert changed, "Nothing changed when GPT-2 read the prompt. Does your hook replace the state?"
+    gaps = [(a - b).abs().max() for i, a in enumerate(changed) for b in changed[:i]]
+    assert sum(gap > 1e-3 for gap in gaps) >= 3, (
+        "Every country gives the same run. Replace the state of x with that country's own state."
+    )
 
 
 @torch.no_grad()
@@ -507,6 +581,26 @@ def check(leftover: Callable[[Tensor, Sequence[int]], float]) -> None:
             "Keep the ways that agree with the original on every settled decision. Then average "
             "how far their scores are from the original's."
         )
+
+
+def check_swap(swap_average: Callable[[Tensor, Tensor], Tensor]) -> None:
+    generator = torch.Generator().manual_seed(0)
+    states, normal = (torch.randn(5, 8, generator=generator) + shift for shift in (9, -2))
+    given = states.clone(), normal.clone()
+    answer = swap_average(states, normal)
+    for before, after in zip(given, (states, normal), strict=True):
+        assert_close(after, before, msg="Your function changed its input.")
+    assert answer.shape == states.shape, "Return one state per country, [country, 768]."
+    assert not torch.allclose(answer, states - states.mean(0)), "Now put the normal average in."
+    assert not torch.allclose(answer, normal - normal.mean(0) + states.mean(0)), (
+        "It's the other way round. Keep the differences of `states` and the average of `normal`."
+    )
+    by_row = states - states.mean(1, keepdim=True) + normal.mean(1, keepdim=True)
+    assert not torch.allclose(answer, by_row), "Average over countries, not over the 768 numbers."
+    assert_close(answer.mean(0), normal.mean(0), atol=1e-4, rtol=0,
+                 msg="The average of your states should be the average of `normal`.")  # fmt: skip
+    assert_close(answer - answer.mean(0), states - states.mean(0), atol=1e-4, rtol=0,
+                 msg="The differences between countries should stay as they were.")  # fmt: skip
 
 
 BROKEN = '''
@@ -538,6 +632,13 @@ print(w55.first_look(my_answers))
             '""', '"The name comes after the start token, and layer n is the state after n blocks."'
         ).replace("[]", "[0, 2, 3]"),
     ),
+    core.Step(
+        write=("swap_average",),
+        run="""
+w55.check_swap(swap_average)
+print(w55.is_it_lost_summary(w55.is_it_lost(swap_average)))
+""",
+    ),
 ]
 w55 = sys.modules[__name__]  # so that `rebuild` reads the same here and in the notebook
 
@@ -545,5 +646,11 @@ w55 = sys.modules[__name__]  # so that `rebuild` reads the same here and in the 
 if __name__ == "__main__":
     if "--first-try" in sys.argv:
         print(first_look(first_try()))
+    elif "--is-it-lost" in sys.argv:
+        lost = core.readable(is_it_lost())
+        print(is_it_lost_summary(lost))
+        if "--save" in sys.argv:
+            text = json.dumps(lost, indent=1) + "\n"
+            (core.HERE / "results" / "W55_lost.json").write_text(text, encoding="utf-8")
     else:
         core.command("W55", experiment, summary, draw)

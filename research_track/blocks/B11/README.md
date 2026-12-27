@@ -325,7 +325,7 @@ The case identifies an ensemble comparison in the earlier appendix. A revision r
 > Difficulty: 🔴🔴⚪⚪⚪
 > Importance: 🔵🔵🔵🔵🔵
 >
-> You should spend up to 45 minutes on this exercise.
+> You should spend up to 55 minutes on this exercise.
 > ```
 
 A colleague has moved on, and their code is gone. This paragraph is all you have:
@@ -401,15 +401,15 @@ Our own first try gets 0%. What do all the ways that get 0% have in common?
 
 Only 8 of the 64 ways land within ten points of 79%. 24 of them never name the capital, and in all 24 the start token is missing before the name.
 
-**Why does one token matter so much?** The first position of a GPT-2 text is special. After four blocks its state is enormous, and it's nearly the same for every word. With the start token in front, a country's state is about 75 long, and two countries have a cosine of about 0.79. Without it, the country itself sits in the first position. Its state is about 2,800 long, and the cosine between two countries is 1.000. So you hand over the same giant vector 42 times, and GPT-2 answers *the*, *the*, *the*. Nothing crashes, and the answer has nothing to do with countries.
+**Why does one token matter so much?** The first position of a GPT-2 text is special. After four blocks its state is enormous, and it's nearly the same for every word. With the start token in front, a country's state is about 75 long, and two countries have a cosine of about 0.79. Without it, the country itself sits in the first position. Its state is about 2,800 long, and the cosine between two countries is 1.000. Put such a state in, and GPT-2 answers *the* for every country. Nothing crashes. So is the country lost? That's the last step of this week.
 
-The space makes this worse, not better. With a space in front, each of the 42 names is a single token. Without it, 25 names fall apart, like *C* + *uba*. Their last token comes second, so its state still says something. That's how two odd decisions together can get 33%, while the first alone gets 0%.
+The space makes this worse, not better. With a space in front, each of the 42 names is a single token. Without it, 25 names fall apart, like *C* + *uba*. Their last token isn't in the first position, so it escapes the problem. That's how two odd decisions together can get 33%, while the first alone gets 0%.
 
 **What should the paragraph have said?** The second big decision is what "layer 1" means. Many papers number the states and most code numbers the blocks, so the same words can be one block apart. That costs 34 points on average.
 
 | The paragraph also settles | Scores that are left | Average distance to 79% |
 |:--|--:|--:|
-| nothing more | 0% to 79% | 54 points |
+| nothing more | 0% to 79% | 53 points |
 | what layer n means | 0% to 79% | 35 points |
 | the start token before the name | 5% to 79% | 35 points |
 | both | 64% to 79% | 7 points |
@@ -428,9 +428,31 @@ One sentence does it: *The name comes after the start token, and layer n is the 
 
 Two of eight were within ten points at first, and four of eight in the end. Agents 5 and 6 even saw 79% when they tried other settings. They reported their own lower number anyway, because they didn't want to pick a setting for its score. That's good practice, and it's also how a true result can "fail to replicate" without anyone making a mistake. (All eight are versions of Claude, so they aren't eight independent people either.)
 
-**Your library decides for you.** Hugging Face doesn't put the start token in front of a GPT-2 text. TransformerLens does. Neither tells you. The same position spoils other numbers too. In our prompt, the first of 27 positions holds 98% of the total squared length, so an average over "all tokens" is mostly that one token. Lessons 6.5, 7.2, 10.2 and 10.3 all leave the first position out. If you average over tokens, say whether you did.
+**Your library decides for you.** Hugging Face doesn't put the start token in front of a GPT-2 text. TransformerLens does. Neither tells you. The same position spoils other numbers too. In our prompt, the first of 27 positions holds more than 98% of the total squared length, so an average over "all tokens" is mostly that one token. Lessons 6.5, 7.2, 10.2 and 10.3 all leave the first position out. If you average over tokens, say whether you did.
 
-**One limit.** Nobody beats the original here, but that depends on our list of decisions. Our colleague had picked these layers because they worked best, so other layers could hardly do better. We also know that the list isn't complete, and the last exercise adds a seventh decision.
+**One limit.** Nobody beats the original here, but that depends on our list of decisions. Our colleague had picked these layers because they worked best, so other layers could hardly do better. We also know that the list isn't complete, and "Try it yourself" adds a seventh decision.
+
+</details>
+
+**Your move, part three.** Without the start token, the 42 states look nearly the same, and GPT-2 names no capital. Is the country lost in them?
+
+Split each state into two parts. One is the average of all 42 states, so they all share it. The other is what's left, and it differs from country to country. Write `swap_average(states, normal)`, which keeps the differences of `states` and puts the average of `normal` in place of their own. Both are `[country, 768]`, and `normal` holds the states with the start token.
+
+**Predict once more:** GPT-2 named 0 of 42 capitals. How many come back when you exchange only the shared part?
+
+```bash
+python -m research_track.blocks.B11.w55 --is-it-lost
+```
+
+In one row, every country gets the differences of its neighbor on the list. What does that row rule out?
+
+<details><summary>Help - was the country lost?</summary>
+
+No. GPT-2 now names 24 of the 42 capitals, and the normal states get 33. The country was there all along, in differences that are only about 19 long, inside a state that is 2,778 long.
+
+The neighbor's row rules out that the normal average did the work. With the wrong differences GPT-2 names 1 capital, and the normal average alone gets 1 too, because then it says *Budapest* every time. The averages don't smuggle in the answers either: leave each country out of both, and it's still 23. Shrinking the states to the normal length brings nothing back, because every block rescales what it reads anyway.
+
+So a cosine of 1.000 didn't mean that two states say the same, and 0% didn't mean that the country was gone. The rest of GPT-2 just couldn't read it in this form. When a replication fails, ask what the second lab's recipe hides before you give up on the claim.
 
 </details>
 

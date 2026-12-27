@@ -90,13 +90,14 @@ def test_check_names_the_mistake(mistake, message):
 
 def test_a_first_try_may_give_any_words_but_must_clean_up(gpt2):
     w55.check_rebuild(w55.rebuild)
-    w55.check_rebuild(lambda tokenizer, model, countries: ["no idea"] * len(countries))
+    w55.check_rebuild(all_in_one_batch)
     handles = []
 
     def forgets_the_hook(tokenizer, model, countries):
+        words = w55.rebuild(tokenizer, model, countries)
         block = model.transformer.h[3]
         handles.append(block.register_forward_pre_hook(lambda _, args: (2 * args[0],)))
-        return ["a"] * len(countries)
+        return words
 
     try:
         with pytest.raises(AssertionError, match="remove your hooks"):
@@ -106,6 +107,75 @@ def test_a_first_try_may_give_any_words_but_must_clean_up(gpt2):
             handle.remove()
     with pytest.raises(AssertionError, match="not token ids"):
         w55.check_rebuild(lambda tokenizer, model, countries: [0] * len(countries))
+
+
+def all_in_one_batch(tokenizer, model, countries):
+    """Another honest way: names after the start token, and one batch of prompts."""
+    prompt = torch.tensor([core.tokens(w55.PROMPTS["capital"])] * len(countries))
+    place = prompt[0].tolist().index(tokenizer(" x").input_ids[0])
+    kept = torch.stack(
+        [
+            model(torch.tensor([core.tokens(f" {name}")]), output_hidden_states=True)
+            .hidden_states[5][0, -1]
+            for name in countries
+        ]
+    )
+
+    def replace(block, args):
+        state = args[0].clone()
+        state[:, place] = kept
+        return (state,)
+
+    hook = model.transformer.h[1].register_forward_pre_hook(replace)
+    words = [tokenizer.decode(token) for token in model(prompt).logits[:, -1].argmax(-1)]
+    hook.remove()
+    return words
+
+
+def always_germany(tokenizer, model, countries):
+    return w55.rebuild(tokenizer, model, ["Germany"] * len(countries))
+
+
+def forgets_to_hook(tokenizer, model, countries):
+    prompt = tokenizer(w55.PROMPTS["capital"], return_tensors="pt").input_ids
+    return [tokenizer.decode(model(prompt).logits[0, -1].argmax()) for _ in countries]
+
+
+@pytest.mark.parametrize(
+    ("mistake", "message"),
+    [
+        (lambda tokenizer, model, countries: ["no idea"] * len(countries), "never read the prompt"),
+        (forgets_to_hook, "Nothing changed"),
+        (always_germany, "Every country gives the same run"),
+    ],
+)
+def test_a_first_try_has_to_replace_each_state(gpt2, mistake, message):
+    with pytest.raises(AssertionError, match=message):
+        w55.check_rebuild(mistake)
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [w55.swap_average, lambda states, normal: states + (normal.mean(0) - states.mean(0))],
+)
+def test_check_accepts_a_correct_swap(answer):
+    w55.check_swap(answer)
+
+
+@pytest.mark.parametrize(
+    ("mistake", "message"),
+    [
+        (lambda states, normal: states - states.mean(0), "put the normal average in"),
+        (lambda states, normal: w55.swap_average(normal, states), "other way round"),
+        (lambda s, n: s - s.mean(1, keepdim=True) + n.mean(1, keepdim=True), "over countries"),
+        (lambda states, normal: states - states.mean() + normal.mean(), "average of `normal`"),
+        (lambda states, normal: normal.mean(0).expand_as(states), "should stay as they were"),
+        (lambda states, normal: normal.mean(0), "one state per country"),
+    ],
+)
+def test_check_names_a_wrong_swap(mistake, message):
+    with pytest.raises(AssertionError, match=message):
+        w55.check_swap(mistake)
 
 
 # The 64 ways
@@ -214,9 +284,22 @@ def test_the_guide_quotes_the_saved_result(result):
     assert round(states["with the start token"]["length"]) == 75
     assert round(states["without it"]["length"], -2) == 2800
     assert states["with the start token"]["cosine"] == pytest.approx(0.79, abs=0.005)
-    assert states["without it"]["cosine"] == 1
+    assert states["without it"]["cosine"] == pytest.approx(1, abs=5e-4)
     first = result["first position"]
-    assert first["tokens"] == 27 and first["share"] == pytest.approx(0.98, abs=0.006)
+    assert first["tokens"] == 27 and first["share"] > 0.98 and "more than 98% of" in GUIDE
+    assert first["share"] < 0.99
+
+
+def test_the_guide_says_that_the_country_is_still_there():
+    lost = core.saved("W55_lost")
+    hits = lost["hits"]
+    assert hits["as they are"] == hits["shrunk to the normal length"] == 0
+    assert hits["average exchanged"] == 24 and "24 of the 42 capitals" in GUIDE
+    assert hits["average exchanged, neighbor's differences"] == 1
+    assert hits["only the normal average"] == 1
+    assert hits["average exchanged, from the other 41"] == 23 and "still 23" in GUIDE
+    assert hits["normal states"] == 33
+    assert round(lost["length of the differences"]) == 19 and "about 19 long" in GUIDE
 
 
 def test_the_guide_reports_the_seventh_choice(result):

@@ -101,6 +101,14 @@ def forgets_to_return(model, tokens, donor, cells):
     return scores
 
 
+def one_place_per_layer(model, tokens, donor, cells):
+    """Groups the cells by layer, and then uses the first position for all heads of a layer."""
+    first = {}
+    for layer, _, position in cells:
+        first.setdefault(layer, position)
+    return w52.patch_together(model, tokens, donor, [(at, h, first[at]) for at, h, _ in cells])
+
+
 def changes_the_donor(model, tokens, donor, cells):
     scores = w52.patch_together(model, tokens, donor, cells)
     donor[0] += 1

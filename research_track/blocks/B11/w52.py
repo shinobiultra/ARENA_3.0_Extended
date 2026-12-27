@@ -329,7 +329,7 @@ def check(patch_together: Callable[..., Tensor]) -> None:
     model, tokens = data.model, data.tokens[:6]
     donor = [outputs[:6].clone() for outputs in data.donor]
     plain = model(tokens).logits[:, -1]
-    cells = [(3, 7, 3), (7, 4, 5), (7, 1, 5), (10, 9, 5)]
+    cells = [(3, 7, 3), (7, 4, 5), (7, 1, 2), (7, 9, 5), (10, 9, 5)]
     answer = patch_together(model, tokens, donor, cells)
     assert answer.shape == plain.shape, "Return the last word's scores, [sentence, vocabulary]."
     after = model(tokens).logits[:, -1]
@@ -341,16 +341,16 @@ def check(patch_together: Callable[..., Tensor]) -> None:
     )
     for given, kept in zip(donor, data.donor, strict=True):
         assert_close(given, kept[:6], msg="Your function changed `donor`.")
-    wanted = _by_hand(tokens, donor, cells)
-    first = _by_hand(tokens, donor, cells[:1])
+    wanted = by_hand(tokens, donor, cells)
+    first = by_hand(tokens, donor, cells[:1])
     assert not torch.allclose(answer, plain, atol=1e-2), "Nothing changed. Does your hook return?"
-    assert not torch.allclose(answer, _by_hand(tokens, donor, cells[-1:]), atol=1e-2), (
+    assert not torch.allclose(answer, by_hand(tokens, donor, cells[-1:]), atol=1e-2), (
         "Only the last cell was swapped. Swap all of them in the same run."
     )
     assert not torch.allclose(answer, first, atol=1e-2), (
         "Only the first cell was swapped. Swap all of them in the same run."
     )
-    added = plain + sum(_by_hand(tokens, donor, [cell]) - plain for cell in cells)
+    added = plain + sum(by_hand(tokens, donor, [cell]) - plain for cell in cells)
     assert not torch.allclose(answer, added, atol=1e-2), (
         "This adds up single swaps. Swap all the cells in one run."
     )
@@ -359,13 +359,13 @@ def check(patch_together: Callable[..., Tensor]) -> None:
     clean = [outputs[:6].clone() for outputs in data.outputs]
     for at, head, position in cells:
         clean[at][:, position, head] = donor[at][:, position, head]
-    assert not torch.allclose(answer, _by_hand(tokens, clean, cells + rest), atol=1e-2), (
+    assert not torch.allclose(answer, by_hand(tokens, clean, cells + rest), atol=1e-2), (
         "Let the other heads compute their own outputs. Don't hold them at their old values."
     )
     assert_close(answer, wanted, atol=5e-3, rtol=1e-3, msg="Swap exactly the cells on the list.")
 
 
-def _by_hand(tokens: Tensor, donor: Sequence[Tensor], cells: Sequence[Cell]) -> Tensor:
+def by_hand(tokens: Tensor, donor: Sequence[Tensor], cells: Sequence[Cell]) -> Tensor:
     """The same run without hooks, for the check."""
     _, model = core.load()
     resid = core.embed(tokens)
