@@ -155,8 +155,9 @@ def test_guide_quotes_the_saved_result():
     text = guide()
     printed = w27.summary(result)
     country, later = result["places"].values()
-    plain, rival = "without subtracting the average", "country first, then its neighbours"
+    plain, simpler = "without subtracting the average", "one word first, then its neighbours"
     averaging = list(result["one word later, other averaging"].values())
+    alone = later["only the capitals compete"]
     words = result["words"]["one word later"]
 
     def rate(row):
@@ -176,7 +177,10 @@ def test_guide_quotes_the_saved_result():
         f"your lens gets {rate(country['readers']['J-lens'])}",
         f"the word embedding gets {rate(country['readers']['word embedding'])}",
         f"gap is {gap}",
-        f"instead of the state: {rate(later[rival]['J-lens']['capital'])}",
+        f"instead of the state: {rate(later[simpler][w27.ANY_WORD]['capital'])}",
+        f"to pick from, it gets {rate(later[simpler][w27.A_COUNTRY]['capital'])}",
+        f"it's {rate(alone[w27.ANY_WORD])} without the list and {rate(alone[w27.A_COUNTRY])} with it",
+        f"against your lens's {rate(alone['J-lens'])}",
         f"embedding falls to {rate(later['readers']['word embedding'])}",
         f"The logit lens gets {rate(later['readers']['logit lens'])}",
         f"{rate(later['readers']['J-lens'])} {interval(later['readers']['J-lens'])}",
@@ -193,6 +197,8 @@ def test_guide_quotes_the_saved_result():
     before_the_mistake = text.split("**Break it.**")[0]
     numbers = set(re.findall(r"\d+(?=%| points)", before_the_mistake))
     assert not [number for number in numbers if number not in printed]
+    low, high = later[f"J-lens minus {w27.ANY_WORD}"]["interval"]
+    assert low < 0 < high, "The simpler reader does as well."
     for at in (country, later):
         assert at["another country's capital, J-lens"]["percent"] == 0
 
@@ -208,6 +214,18 @@ def test_the_fair_comparison_gives_every_reader_the_same_names(model):
     left = w27.without_the_name(vectors, country)
     raised = (left * model.lm_head.weight[country]).sum(-1)
     assert raised.abs().max() < 1e-4
+
+
+def test_the_simpler_reader_competes_with_all_words_unless_we_help_it(model):
+    names = torch.tensor([core.token(" Hungary"), core.token(" France")])
+    best = torch.tensor([core.token(" Budapest"), core.token(" France")])
+    scores = torch.zeros(2, len(model.lm_head.weight))
+    scores[torch.arange(2), best] = 2
+    scores[0, names[0]] = 1
+    for choices, expected in ((None, best), (names, names)):
+        taken, read = w27.one_word_first(scores, choices)
+        assert torch.equal(taken, expected)
+        assert_close(read, core.lens(model.transformer.wte.weight[expected]))
 
 
 def test_the_mistake_does_what_the_guide_says(model):

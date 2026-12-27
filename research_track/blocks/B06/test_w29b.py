@@ -304,7 +304,7 @@ def test_guide_quotes_the_saved_results():
         f"{percent(today['neither']['rate'])} name neither place",
         f"it's now right for {new} instead of {old}",
         f"a linear probe the {result['probes']['sentences']:,} sentences",
-        f"With *left*, it's {percent(probe[1]['rate'])} {span(probe[1])}",
+        f"With known verbs, such as *left*, it's {percent(probe[1]['rate'])} {span(probe[1])}",
         f"and the reader gets {percent(reader[1]['rate'])}.",
     ]
     assert not [quote for quote in quotes if quote not in text]
@@ -327,6 +327,19 @@ def test_guide_quotes_the_saved_results():
     assert w29b.PLACE_FIRST in text
 
 
+def test_the_first_printout_keeps_the_probe_back():
+    result = core.saved("W29b")
+    assert "probe" not in w29b.summary(result) and "probe" in w29b.more(result)
+
+
+def test_a_known_verb_is_more_than_left():
+    """These rows pool the verbs of the training sentences, so no label may say only *left*."""
+    verbs = {fact["verb"] for fact in w29b.sentences()}
+    assert verbs == set(vr.VERBS) and w29b.CHANGES[w29b.KNOWN_VERB] == ("", None)
+    assert "Emma left/saw/... the garden" in w29b.example_of(w29b.PLACE_FIRST, w29b.KNOWN_VERB)
+    assert not re.search(r"With \*left\*|reader, \*left\*", guide())
+
+
 def test_guide_quotes_the_three_models():
     first, models, text = core.saved("W29b"), core.saved("W29_models"), guide()
 
@@ -336,11 +349,11 @@ def test_guide_quotes_the_three_models():
         return [first["readers"], *seeds] if name == "GPT-2" else seeds
 
     probes = [models[name]["probes"]["found"][w29b.KNOWN_VERB][w29b.FIRST] for name in models]
-    assert f"| Probe on its sentences, *left* | {' | '.join(map(of_three, probes))} |" in text
+    assert f"| Probe on its sentences, known verbs | {' | '.join(map(of_three, probes))} |" in text
     lines = {
-        "First reader, *left*": (w29b.ONE_ORDER, w29b.KNOWN_VERB),
-        "Second reader, *left*": (w29b.BOTH_ORDERS, w29b.KNOWN_VERB),
-        "Third reader, *left*": (w29b.TWO_PLACES, w29b.KNOWN_VERB),
+        "First reader, known verbs": (w29b.ONE_ORDER, w29b.KNOWN_VERB),
+        "Second reader, known verbs": (w29b.BOTH_ORDERS, w29b.KNOWN_VERB),
+        "Third reader, known verbs": (w29b.TWO_PLACES, w29b.KNOWN_VERB),
         "Third reader, *talked about*": (w29b.TWO_PLACES, w29b.AS_IT_IS),
     }
     moves = []

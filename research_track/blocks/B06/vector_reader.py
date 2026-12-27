@@ -272,15 +272,20 @@ def command(
     experiment: Callable[[], dict],
     summary: Callable[[dict], str],
     draw: Callable[[dict], Figure],
+    more: Callable[[dict], str] | None = None,
 ) -> None:
-    """The command of `gpt2_core`, with --retrain. Together with --save it replaces the readers."""
+    """The command of `gpt2_core`, with --retrain. Together with --save it replaces the readers.
+
+    What answers a later question of the guide is only printed with --more.
+    """
     global RETRAIN, SAVE
     parser = argparse.ArgumentParser(add_help=False)
     parser.add_argument("--retrain", action="store_true")
+    parser.add_argument("--more", action="store_true")
     asked, rest = parser.parse_known_args()
     RETRAIN, SAVE = asked.retrain, "--save" in rest
     sys.argv[1:] = rest
-    core.command(week, experiment, summary, draw)
+    core.command(week, experiment, more if asked.more and more else summary, draw)
 
 
 # A linear probe, to ask whether the vector holds an answer that the reader misses

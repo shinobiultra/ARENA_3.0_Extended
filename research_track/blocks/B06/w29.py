@@ -258,27 +258,45 @@ def times(value: float) -> str:
     return f"{value:,.3g}" if value >= 0.001 else "<0.001"
 
 
+def line(name: str, cells: Sequence[dict | float]) -> str:
+    """One row of a table, with a column for each reader and the interval of the first."""
+    values = [cell["rate"] if isinstance(cell, dict) else cell for cell in cells]
+    text = f"  {name:<44}" + "".join(f"{percent(value):>10}" for value in values)
+    if isinstance(cells[0], dict):
+        low, high = cells[0]["interval"]
+        text += f"   {percent(low)} to {percent(high)}"
+    return text
+
+
+def heading(count: int) -> str:
+    heads = "".join(f"{f'reader {i + 1}':>10}" for i in range(count))
+    return f"{heads}   95% interval, reader 1"
+
+
+def is_later(sentence: str) -> bool:
+    """Does this example answer a question that the guide asks after the first printout?"""
+    return any(extra in sentence for extra in EXTRAS)
+
+
+def example_table(examples: dict) -> list[str]:
+    things = "".join(f"{thing:>12}" for thing in EXAMPLE_THINGS)
+    return [f"{'Where did it happen? (reader 1)':<46}{things}"] + [
+        f"  {sentence:<44}" + "".join(f"{word:>12}" for word in words)
+        for sentence, words in examples.items()
+    ]
+
+
 def summary(result: dict) -> str:
     """Every number behind the figure, then real sentences and answers."""
     readers, count = result["readers"], len(result["readers"])
-    heads = "".join(f"{f'reader {i + 1}':>10}" for i in range(count))
-
-    def line(name: str, cells: Sequence[dict | float]) -> str:
-        values = [cell["rate"] if isinstance(cell, dict) else cell for cell in cells]
-        text = f"  {name:<44}" + "".join(f"{percent(value):>10}" for value in values)
-        if isinstance(cells[0], dict):
-            low, high = cells[0]["interval"]
-            text += f"   {percent(low)} to {percent(high)}"
-        return text
-
-    bounds = "   95% interval, reader 1"
-    lines = [f"{'Right answers, place last':<46}{heads}{bounds}"]
+    heads = heading(count)
+    lines = [f"{'Right answers, place last':<46}{heads}"]
     lines += [line(kind, [reader["right"][kind] for reader in readers]) for kind in vr.KINDS]
-    lines += ["", f"{'The answer to where changes':<46}{heads}{bounds}"]
+    lines += ["", f"{'The answer to where changes':<46}{heads}"]
     for name, kind in SWAPS:
         cells = [reader["where"][name]["changes after another"][kind] for reader in readers]
         lines.append(line(f"{name}, another {kind}", cells))
-    lines += ["", f"{'What the reader says to where':<46}{heads}{bounds}"]
+    lines += ["", f"{'What the reader says to where':<46}{heads}"]
     for name in SENTENCE_KINDS:
         for said in readers[0]["where"][name]:
             if said.startswith("names"):
@@ -290,15 +308,6 @@ def summary(result: dict) -> str:
         lines.append("  sentence that is already in the list.")
     if "extra words" not in result:
         return "\n".join(lines)
-    lines += ["", f"{'Names the right place, place last, plus':<46}{heads}{bounds}"]
-    for extra in result["extra words"][0]:
-        cells = [found[extra]["names the right place"] for found in result["extra words"]]
-        lines.append(line(f"... in the office {extra}.", cells))
-    lines += ["", "Most common answer to where, no place named"]
-    for extra in result["extra words"][0]:
-        said = [found[extra]["no place, says most often"] for found in result["extra words"]]
-        cells = "".join(f"{f'{x["word"]}, {x["times"]} of {x["n"]}':>22}" for x in said)
-        lines.append(f"  {f'Emma left the drink {extra}.':<44}{cells}")
     lines += [
         "",
         "The first answer to where is how many times as likely as its best rival? (median)",
@@ -313,15 +322,28 @@ def summary(result: dict) -> str:
     lines.append(line(f"where is right, always say {same['word']}", [same["rate"]]))
     for name in ("first word's vector", "without the matrix"):
         lines.append(line(f"where is right, {name}", [controls[name]]))
-    probe = result["linear probe, place first"]
-    found = f"{round(probe['rate'] * probe['n'])} of {probe['n']}"
-    lines.append(f"  {'place first, a linear probe finds it':<44}{found:>10}")
     lines.append(f"  GPT-2 with each question alone says {', '.join(controls['question alone'])}")
-    things = "".join(f"{thing:>12}" for thing in EXAMPLE_THINGS)
-    lines += ["", f"{'Where did it happen? (reader 1)':<46}{things}"]
-    for sentence, words in result["examples"].items():
-        lines.append(f"  {sentence:<44}" + "".join(f"{word:>12}" for word in words))
-    return "\n".join(lines)
+    first = {text: words for text, words in result["examples"].items() if not is_later(text)}
+    return "\n".join([*lines, "", *example_table(first)])
+
+
+def more(result: dict) -> str:
+    """What the guide asks about later: words after the place, and a probe."""
+    extras, probe = result["extra words"], result["linear probe, place first"]
+    lines = [f"{'Names the right place, place last, plus':<46}{heading(len(extras))}"]
+    for extra in extras[0]:
+        cells = [found[extra]["names the right place"] for found in extras]
+        lines.append(line(f"... in the office {extra}.", cells))
+    lines += ["", "Most common answer to where, no place named"]
+    for extra in extras[0]:
+        said = [found[extra]["no place, says most often"] for found in extras]
+        cells = "".join(f"{f'{x["word"]}, {x["times"]} of {x["n"]}':>22}" for x in said)
+        lines.append(f"  {f'Emma left the drink {extra}.':<44}{cells}")
+    later = {text: words for text, words in result["examples"].items() if is_later(text)}
+    found = f"{round(probe['rate'] * probe['n'])} of {probe['n']}"
+    return "\n".join(
+        [*lines, "", *example_table(later), "", f"Place first, a linear probe finds it: {found}"]
+    )
 
 
 def draw(result: dict) -> Figure:
@@ -469,4 +491,4 @@ BROKEN_RUN = "w29.experiment(swap_test=broken_swap_test, seeds=(0,), follow_up=F
 
 
 if __name__ == "__main__":
-    vr.command("W29", experiment, summary, draw)
+    vr.command("W29", experiment, summary, draw, more)

@@ -422,8 +422,12 @@ def experiment(
     if follow_up:
         # `w30_models.py` tries all endings. That's thousands of sentences more.
         result["is it in the state"] = place_in_state(studies[0].reader, ("", " by accident"))
-        result["more varied training"] = Study(choose_threshold, seeds[0], VARIED).result()
     return result
+
+
+def with_the_varied_reader() -> dict:
+    """The experiment, plus the second exercise's new reader. Its introduction quotes these."""
+    return experiment() | {"more varied training": Study(choose_threshold, 0, VARIED).result()}
 
 
 def in_order(reader: dict) -> list[tuple[str, list[tuple[str, dict]]]]:
@@ -449,8 +453,6 @@ def summary(result: dict) -> str:
     """Every number behind the figure, then real sentences and answers."""
     lines = []
     readers = {f"reader {i + 1}": reader for i, reader in enumerate(result["readers"])}
-    if "more varied training" in result:
-        readers["more varied training"] = result["more varied training"]
     for name, reader in readers.items():
         promise = percent(result["promised"])
         lines.append(
@@ -722,4 +724,4 @@ BROKEN_RUN = "w30.experiment(choose_threshold=broken_choose_threshold, seeds=(0,
 
 
 if __name__ == "__main__":
-    vr.command("W30", experiment, summary, draw)
+    vr.command("W30", with_the_varied_reader, summary, draw)

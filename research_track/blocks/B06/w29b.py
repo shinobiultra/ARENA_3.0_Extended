@@ -28,6 +28,7 @@ PLACE_LAST = " {person} {verb} the {other} in the {place}."
 FIRST, LAST = "place first", "place last"
 # Your function calls the two templates "given" and "own". Ours has the true place last.
 TEMPLATES = {FIRST: "given", LAST: "own"}
+NAMES = {order: f"{name} template" for order, name in TEMPLATES.items()}
 KINDS = "true", "other", "neither"
 ONE_ORDER, BOTH_ORDERS = "trained on one word order", "trained on both word orders"
 TWO_PLACES = "trained on two places (talked about), too"
@@ -300,15 +301,15 @@ def cells(shares: dict) -> str:
 def example_of(template: str, change: str) -> str:
     """Emma's sentence, with the place where it happened in capitals."""
     ending, verb = CHANGES[change]
-    fact = {**EXAMPLE, "place": EXAMPLE["place"].upper(), "verb": verb or EXAMPLE["verb"]}
+    # Without a verb of its own, a row holds all the verbs that the readers know.
+    fact = {**EXAMPLE, "place": EXAMPLE["place"].upper(), "verb": verb or "left/saw/..."}
     return vr.write(template, [fact], ending)[0].strip()
 
 
 def summary(result: dict) -> str:
     """Every number that the guide quotes."""
-    names = {order: f"{name} template" for order, name in TEMPLATES.items()}
     lines = [
-        *(f"{names[order]}: {example_of(t, AS_IT_IS)}" for order, t in result["templates"].items()),
+        *(f"{NAMES[order]}: {example_of(t, AS_IT_IS)}" for order, t in result["templates"].items()),
         "",
         f"{result['sentences']} sentences with two places, each asked twice",
         f"{'':<47}{'true place':<19}{'other place':<19}neither",
@@ -317,7 +318,7 @@ def summary(result: dict) -> str:
         lines.append(f"Reader {name}")
         for change in CHANGES:
             for order, shares in row[change].items():
-                text = f"  {f'{change}, {names[order]}':<45}{cells(shares)}"
+                text = f"  {f'{change}, {NAMES[order]}':<45}{cells(shares)}"
                 if instead := shares.get("says most often instead"):
                     text += (
                         f"  most often *{instead['word']}*, "
@@ -332,15 +333,21 @@ def summary(result: dict) -> str:
                 )
         for sentence, word in result["examples"][name].items():
             lines.append(f"  {sentence} -> {word}")
-    if probe := result.get("probes"):
-        lines.append(
-            f"Linear probe that learned from the {probe['sentences']} sentences of the last reader"
-        )
-        for change, orders in probe["found"].items():
-            for order, shares in orders.items():
-                lines.append(f"  {f'{change}, {names[order]}':<45}{cells(shares)}")
-            low, high = (w29.percent(f(probe["five more fits"][change])) for f in (min, max))
-            lines.append(f"    five fits on four fifths of them, given template: {low} to {high}")
+    return "\n".join(lines)
+
+
+def more(result: dict) -> str:
+    """What the guide asks about later: does a probe find the place in the same vectors?"""
+    probe = result["probes"]
+    lines = [
+        f"Linear probe that learned from the {probe['sentences']} sentences of the last reader",
+        f"{'':<47}{'true place':<19}{'other place':<19}neither",
+    ]
+    for change, orders in probe["found"].items():
+        for order, shares in orders.items():
+            lines.append(f"  {f'{change}, {NAMES[order]}':<45}{cells(shares)}")
+        low, high = (w29.percent(f(probe["five more fits"][change])) for f in (min, max))
+        lines.append(f"    five fits on four fifths of them, given template: {low} to {high}")
     return "\n".join(lines)
 
 
@@ -539,4 +546,4 @@ BROKEN_RUN = "w29b.experiment(two_places=broken_two_places, follow_up=False)"
 
 
 if __name__ == "__main__":
-    vr.command("W29b", experiment, summary, draw)
+    vr.command("W29b", experiment, summary, draw, more)

@@ -198,8 +198,8 @@ def test_guide_quotes_the_saved_result():
         f"{rate(smol[w27b.STATE])} of its {smol['countries']} capitals like the state",
         f"{rate(smol[w27b.WITH_LENS])} like the first control",
         f"word embedding found {rate(first)} of the capitals in GPT-2",
-        f"So the {rate(smol[w27b.WITH_LENS])} said nothing about the name",
-        f"In GPT-2 it does, with {rate(gpt[w27b.WITH_LENS])}",
+        f"So the {rate(smol[w27b.WITH_LENS])} said little about the name",
+        f"In GPT-2 it works, with {rate(gpt[w27b.WITH_LENS])}",
         f"for only {rate(smol[w27b.OWN_NAME][w27b.WITH_LENS])} of the countries",
         f"still gets {rate(smol[w27b.STATE])}, not {rate(smol[w27b.NO_LENS])}",
         f"the name's vector finds {rate(smol[w27b.WORDS_TOO])}",
@@ -221,6 +221,8 @@ def test_guide_quotes_the_saved_result():
     assert smol[w27b.OWN_NAME][w27b.STATE]["percent"] == 100, "Always in the top ten."
     for row in (gpt, smol):
         assert row["only the capitals compete, without a lens"]["percent"] == 100
+    for row in alone[1:]:  # "hardly reads one": far better than chance, and far from good
+        assert 5 < row[w27b.WITH_LENS][w27_models.ONLY_CAPITALS] < 50
     assert smol[w27b.OTHER]["percent"] == 0, "The next country's capital is never found."
     assert smol[w27b.NO_LENS]["percent"] > 50, "For most capitals, the name's vector is enough."
 

@@ -198,7 +198,29 @@ def summary(result: dict) -> str:
         *table(result["endings"], result["counts"]),
         "  control: the average of your control over all numbers of answers",
         "  answers: how many this reader gives if nothing holds it back",
-        "",
+    ]
+    return "\n".join([*lines, *surest_answers(result, later=False)])
+
+
+def surest_answers(result: dict, later: bool) -> list[str]:
+    """Three real answers for each ending and reader. The guide asks about *by accident* later."""
+    lines = []
+    for ending, readers in result["surest"].items():
+        if (ending == "by accident") != later:
+            continue
+        for reader, rows in readers.items():
+            lines += ["", f"The surest answers after {ending}, {reader}"]
+            lines += [
+                f"  {row['sentence']:<54}{row['says']:<12}{percent(row['confidence']):>5}"
+                f"  {'right' if row['says'] == row['truth'] else 'wrong'}"
+                for row in rows
+            ]
+    return lines
+
+
+def more(result: dict) -> str:
+    """What the guide asks about later: does any threshold keep the promise?"""
+    lines = [
         f"Every threshold, tried on the test sentences. Does any leave at most {percent(w30.RISK)} wrong?",
         f"  {'':<34}{'any?':>6}{'lowest share wrong':>21}{'wrong before the first right one':>35}",
     ]
@@ -211,15 +233,7 @@ def summary(result: dict) -> str:
                 f"{cell(one['lowest share wrong']):>21}"
                 f"{one['wrong before the first right one']:>35}"
             )
-    for ending, readers in result["surest"].items():
-        for reader, rows in readers.items():
-            lines += ["", f"The surest answers after {ending}, {reader}"]
-            lines += [
-                f"  {row['sentence']:<54}{row['says']:<12}{percent(row['confidence']):>5}"
-                f"  {'right' if row['says'] == row['truth'] else 'wrong'}"
-                for row in rows
-            ]
-    return "\n".join(lines)
+    return "\n".join([*lines, *surest_answers(result, later=True)])
 
 
 def draw(result: dict) -> Figure:
@@ -422,4 +436,4 @@ BROKEN_RUN = "w30b.experiment(wrong_in_top=broken_wrong_in_top)"
 
 
 if __name__ == "__main__":
-    vr.command("W30b", experiment, summary, draw)
+    vr.command("W30b", experiment, summary, draw, more)

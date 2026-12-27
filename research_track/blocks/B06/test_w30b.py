@@ -344,6 +344,13 @@ def test_the_closing_exercise_quotes_w28():
     )
 
 
+def test_the_first_printout_keeps_the_thresholds_back():
+    result = core.saved("W30b")
+    first, later = w30b.summary(result), w30b.more(result)
+    assert "threshold" not in first and "surest answers after by accident" not in first
+    assert "threshold" in later and "surest answers after by accident" in later
+
+
 def test_the_figures_draw():
     assert w30b.draw(core.saved("W30b")).axes
     assert w30_models.draw(core.saved("W30_models")).axes

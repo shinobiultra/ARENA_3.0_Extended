@@ -288,7 +288,11 @@ def spread(row: dict) -> str:
 
 
 def summary(result: dict) -> str:
-    """Every score, then what the random matrix really said."""
+    """Every score, then what the random matrix really said.
+
+    The saved result also holds how often each reader hits by luck, for some other country's
+    capital. That is what the second exercise asks, so we don't print it here.
+    """
     lines = [
         f"{result['countries']} countries, {SENTENCE.format('Hungary')!r}, layers {LAYERS[0]} to {LAYERS[-1]}",
         f"(a to b)  the lowest and highest of {result['random matrices']} random matrices",
@@ -302,12 +306,10 @@ def summary(result: dict) -> str:
             lines.append(f"  {rule:<46}{cells}")
 
     chance = result["chance"]
-    shared = f"{percent(result[SHARED]['percent'])} {spread(result[SHARED])}"
     lines += [
         "",
         f"luck, one try: {K} of {result['countries']} capitals = {percent(chance['one layer'])}",
         f"luck, best of {len(LAYERS)} tries, if independent = {percent(chance['best of all layers'])}",
-        f"luck, best of {len(LAYERS)} layers that share one random matrix = {shared}",
         "",
         f"{'all words, top 10, blocks run':<32}" + "".join(f"{layer:>5}" for layer in LAYERS),
     ]
@@ -330,15 +332,6 @@ def summary(result: dict) -> str:
     rates = ", ".join(f"{n} {percent(early[n]['percent'])}" for n in ("logit lens", "J-lens"))
     label = f"only layers {LAYERS[0]} to {EARLY} on offer"
     lines.append(f"  {label:<38}{show_gap(gap)}  ({rates})")
-    others = ", ".join(
-        f"{reader} {percent(row['percent'])}"
-        for reader, row in result["capitals of the other countries"].items()
-    )
-    lines += [
-        "",
-        f"some other country's capital, {VOCABULARIES[1]}, top {K}, {BEST}",
-        f"  {others}",
-    ]
 
     lines += ["", "the first random matrix, at the layer where it looks best"]
     for country, row in result["examples"].items():

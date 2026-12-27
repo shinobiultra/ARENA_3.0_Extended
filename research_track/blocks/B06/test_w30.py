@@ -338,5 +338,13 @@ def test_guide_quotes_the_saved_result():
     assert 0.09 < behind["rate"] <= w30.RISK < together["rate"] and half["rate"] < w30.RISK
 
 
+def test_nothing_is_answered_before_it_is_asked():
+    """The rule that counts comes before the run, and the second exercise's reader isn't printed."""
+    before, after = guide().split("```bash")[:2]
+    assert "say *unknown* if the sentence has five tokens" in before
+    assert "By accident, Emma" not in before and "By accident, Emma" in after
+    assert "varied" not in w30.summary(core.saved("W30"))
+
+
 def test_the_figure_draws():
     assert w30.draw(core.saved("W30")).axes

@@ -242,7 +242,7 @@ def guide() -> str:
 
 def test_guide_quotes_the_saved_result():
     result, percent = core.saved("W29"), w29.percent
-    text, printed = guide(), w29.summary(result)
+    text, printed = guide(), f"{w29.summary(result)}\n{w29.more(result)}"
     (first,), (extra,) = result["readers"], result["extra words"]
     where = {name: row["changes after another"] for name, row in first["where"].items()}
     right = [percent(first["right"][kind]["rate"]) for kind in vr.KINDS]
@@ -262,7 +262,7 @@ def test_guide_quotes_the_saved_result():
         f"the right place in only {percent(front['names the right place']['rate'])} of the",
         f"Always saying *{same['word']}* would score {percent(same['rate'])}",
         f"Another place does change {percent(where['place first']['place']['rate'])} of these",
-        f"but only {percent(new['rate'])} of the time to the new place",
+        f"names the new place after only {percent(new['rate'])} of all swaps",
         f"the place in {round(probe['rate'] * probe['n'])} of {probe['n']}",
         f"by accident.*, it says *{drink}*",
         f"instead of {thing} and {person}",
@@ -276,6 +276,14 @@ def test_guide_quotes_the_saved_result():
     text = text.replace("59% of the animals and 56% of the cities", "")
     numbers = set(re.findall(r"\d+(?=%)", text.split("**Break it.**")[0]))
     assert not [number for number in numbers if number not in printed]
+
+
+def test_the_first_printout_keeps_later_answers_back():
+    """The guide asks about words after the place once the learner has seen the figure."""
+    result = core.saved("W29")
+    first, later = w29.summary(result), w29.more(result)
+    for words in ("today", "by accident", "probe"):
+        assert words not in first and words in later
 
 
 def test_the_reader_does_what_the_guide_says_in_words():

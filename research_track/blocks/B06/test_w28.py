@@ -232,6 +232,8 @@ def test_guide_quotes_the_saved_result():
     before_the_mistake = text.split("**Break it.**")[0].replace(plus, "")
     numbers = set(re.findall(r"\d+(?=%| points)", before_the_mistake))
     assert not [number for number in numbers if number not in printed]
+    # The second exercise asks for each lens's luck, so this printout must not give it away.
+    assert "other country's capital" not in printed
     # What the guide says in words.
     assert lead.index(max(lead)) == after(4)
     for reader in ("logit lens", "J-lens"):

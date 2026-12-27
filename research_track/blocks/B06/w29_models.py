@@ -250,7 +250,7 @@ def draw(result: dict) -> Figure:
     handles = [plt.Rectangle((0, 0), 1, 1, color=color) for color in colors.values()]
     names = ["the place where it happened", "the other place", "neither"]
     figure.legend(handles, names, loc="outside lower center", ncols=3, frameon=False)
-    return core.titled(figure, "In the OFFICE, Emma left the garden. Where did it happen?")
+    return core.titled(figure, "In the OFFICE, Emma left/saw/... the garden. Where did it happen?")
 
 
 if __name__ == "__main__":

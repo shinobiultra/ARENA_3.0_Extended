@@ -2,7 +2,7 @@
 
 The J-lens reads *Budapest* from SmolLM2's state at *Hungary*. Did the blocks before it look that up?
 A first control keeps nothing but the country's own word vector, and the lens finds no capital in
-it. But could the lens have read such a vector at all? The second control needs no lens.
+it. But could the lens have read such a vector? The second control needs no lens.
 """
 
 from __future__ import annotations
@@ -33,10 +33,11 @@ def name_alone(words: Tensor, countries: Tensor, capitals: Tensor) -> Tensor:
     """Look for each country's capital with nothing but the country's own word vector, and without
     a lens. `words`, `[vocabulary, width]`, holds one vector for every word that the model knows.
     Rank all words, the country's own included, by how well their direction agrees with the
-    country's. What all the countries share shouldn't count, and no word should win because its
-    vector is long. A capital's place is the number of words that score higher, so 0 is the best,
-    and a tie doesn't count. Return `[2, country]`: the places of the capitals and, as a control,
-    the places of the *next* country's capital (the last country takes the first one's).
+    country's. What all the countries share shouldn't count: only the countries' vectors lose
+    their average, and the words that you compare them with keep theirs. No word should win because
+    its vector is long. A capital's place is the number of words that score higher, so 0 is the
+    best, and a tie doesn't count. Return `[2, country]`: the places of the capitals and, as a
+    control, the places of the *next* country's capital (the last country takes the first one's).
     """
     names = words[countries] - words[countries].mean(0)
     # Dividing by the length of `names` as well would change no place: it scales a whole row.

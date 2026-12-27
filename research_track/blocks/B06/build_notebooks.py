@@ -79,10 +79,19 @@ from research_track.blocks.B06 import (
 torch.set_num_threads(min(8, torch.get_num_threads()))
 
 
+results = {}
+
+
 def show(week, result):
     result = gpt2_core.readable(result)
+    results[week] = results.get(week, {}) | result
     week.draw(result)
     print(week.summary(result))
+
+
+def show_more(week):
+    # What answers a question that comes after the first printout
+    print(week.more(results[week]))
 """
 
 

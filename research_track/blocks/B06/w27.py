@@ -31,6 +31,8 @@ READERS = {
     "J-lens": "J-lens",
 }
 SHOWN = ("Hungary", "Thailand", "France")  # countries whose words we print
+# Where the simpler reader takes its one word from. The J-lens competes with every word, too.
+ANY_WORD, A_COUNTRY = "the best word of all", "helped: best of the 46 countries"
 
 
 def push_forward(run: Callable[[Tensor], Tensor], states: Tensor, vector: Tensor) -> Tensor:
@@ -75,15 +77,15 @@ def first_choice(scores: Tensor, words: Tensor) -> dict:
     }
 
 
-def country_first(scores: Tensor, country: Tensor) -> tuple[Tensor, Tensor]:
-    """A rival: pick the best country name, then read words off that name's embedding.
+def one_word_first(scores: Tensor, choices: Tensor | None = None) -> tuple[Tensor, Tensor]:
+    """A simpler reader: take the best word, then read that word's embedding instead of the state.
 
-    Returns whether each pick is right, and the rival's scores for all words.
+    If you give it `choices`, only those words can be taken. That is help that the lens itself
+    doesn't get. Returns the word taken for each row, and the scores of all words.
     """
     _, model = core.load()
-    picked = scores[:, country].argmax(1)
-    nearby = core.lens(model.transformer.wte.weight[country[picked]])
-    return picked == torch.arange(len(country)), nearby
+    taken = scores.argmax(1) if choices is None else choices[scores[:, choices].argmax(1)]
+    return taken, core.lens(model.transformer.wte.weight[taken])
 
 
 def without_the_name(vectors: Tensor, country: Tensor) -> Tensor:
@@ -133,10 +135,13 @@ def experiment(
         }
         named = push.places(scores["J-lens"], country)
         both = (found["J-lens"] < 10) & (named < 10)
-        picks = {n: country_first(scores[n], country) for n in ("logit lens", "J-lens")}
+        simpler = {
+            ANY_WORD: one_word_first(scores["J-lens"]),
+            A_COUNTRY: one_word_first(scores["J-lens"], country),
+        }
         fair = {
             **{name: scores[name] for name in READERS},
-            "country first": picks["J-lens"][1],
+            **{name: read for name, (_, read) in simpler.items()},
             "J-lens without the country's name": core.lens(without_the_name(lensed, country)),
         }
         result["places"][place] = {
@@ -155,18 +160,18 @@ def experiment(
                 "capital": int((found["J-lens"] < 10).sum()),
                 "capital and country": int(both.sum()),
             },
-            "country first, then its neighbours": {
+            "one word first, then its neighbours": {
                 name: {
-                    "right country": 100 * right.float().mean().item(),
-                    "capital": top_ten(push.places(rival, capital)),
+                    "right country": 100 * (taken == country).float().mean().item(),
+                    "capital": top_ten(push.places(read, capital)),
                 }
-                for name, (right, rival) in picks.items()
+                for name, (taken, read) in simpler.items()
             },
             "only the capitals compete": {
                 name: first_choice(score, capital) for name, score in fair.items()
             },
-            "J-lens minus country first": gap(
-                found["J-lens"], push.places(picks["J-lens"][1], capital)
+            f"J-lens minus {ANY_WORD}": gap(
+                found["J-lens"], push.places(simpler[ANY_WORD][1], capital)
             ),
             **{
                 f"J-lens minus {name}": gap(found["J-lens"], found[name])
@@ -215,7 +220,7 @@ def points(row: dict) -> str:
 
 def summary(result: dict) -> str:
     """Every number that the guide quotes, then the words behind some of them. The saved result
-    holds more: the country's own name, a contest between the capitals only, and more gaps."""
+    holds more: the country's own name, and more gaps."""
     places = result["places"]
     count = result["countries"]
     lines = [
@@ -226,10 +231,11 @@ def summary(result: dict) -> str:
     def table(title: str, rows: dict[str, list[dict]]) -> None:
         lines.extend(["", title, " " * 36 + "".join(f"{place:>27}" for place in places)])
         for name, cells in rows.items():
-            line = "".join(
-                f"{percent(cell):>8} {spread(cell):>9}{cell['median place']:>9,}" for cell in cells
-            )
-            lines.append(f"  {name:<34}{line}")
+            line = ""
+            for cell in cells:
+                place = f"{cell['median place']:,}" if "median place" in cell else ""
+                line += f"{percent(cell):>8} {spread(cell):>9}{place:>9}"
+            lines.append(f"  {name:<34}{line}".rstrip())
 
     label = {name: shown.replace("\n", " ") for name, shown in READERS.items()}
     rows = {label[n]: [at["readers"][n] for at in places.values()] for n in READERS}
@@ -237,16 +243,26 @@ def summary(result: dict) -> str:
         at["another country's capital, J-lens"] for at in places.values()
     ]
     table("each vector minus the average over the countries", rows)
-    plain, rival = "without subtracting the average", "country first, then its neighbours"
+    plain, simpler = "without subtracting the average", "one word first, then its neighbours"
     table(plain, {"J-lens": [at[plain]["J-lens"] for at in places.values()]})
     table(
-        "a simpler reader: the words nearest to the country that the lens picks",
-        {"J-lens picks the country": [at[rival]["J-lens"]["capital"] for at in places.values()]},
+        "a simpler reader: take one word from the J-lens, then read that word's embedding",
+        {
+            name: [at[simpler][name]["capital"] for at in places.values()]
+            for name in (ANY_WORD, A_COUNTRY)
+        },
+    )
+    alone = "only the capitals compete"
+    table(
+        f"{alone}, and the right one is first",
+        {
+            name: [at[alone][name] for at in places.values()]
+            for name in ("J-lens", ANY_WORD, A_COUNTRY)
+        },
     )
     lines.append("")
     for place, at in places.items():
-        for name in ("word embedding", "country first"):
-            against = "the simpler reader" if name == "country first" else name
+        for name, against in (("word embedding",) * 2, (ANY_WORD, "the simpler reader")):
             lines.append(f"J-lens minus {against}, {place}: {points(at[f'J-lens minus {name}'])}")
 
     if averaging := result.get("one word later, other averaging"):

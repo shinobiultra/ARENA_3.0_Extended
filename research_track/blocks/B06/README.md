@@ -170,13 +170,13 @@ python -m research_track.blocks.B06.w26b
 
 </details>
 
-**Try it yourself.** If the question's list gets in the way, let the donor's prompt do the asking. Replace the repeating prompt by *x or*, as in *rich or*:
+**Try it yourself.** If the question's list gets in the way, let the donor's prompt do the asking. Replace the repeating prompt by *x or*, as in *rich or*.
+
+**Make a prediction first:** the row "the donor's prompt alone" has no question in it. Will it now find most of the opposites, about a quarter, or almost none?
 
 ```python
 show(w26b, w26b.experiment(sum_without_meeting, donor_prompt=" x or"))
 ```
-
-**Make a prediction first:** the row "the donor's prompt alone" has no question in it. Will it now find most of the opposites, about a quarter, or almost none?
 
 <details><summary>Answer</summary>
 
@@ -317,7 +317,7 @@ The word *the* has the same embedding after every country, so one word later the
 
 So *the* had heard about Hungary. Most countries still fail. For France, *Paris* is in place 69.
 
-**A simpler reader does better.** Let the lens pick only the country, then read that country's embedding instead of the state: 80%. So *the* carries the country. Your 37% doesn't show that it carries the capital.
+**One word later, a simpler reader does as well.** Take the lens's best word, whatever it is, and read that word's embedding instead of the state: 41%. If we help it with a list of the 46 countries to pick from, it gets 80%. (Let only the capitals compete, and it's 63% without the list and 93% with it, against your lens's 85%.) So *the* carries the country. Your 37% doesn't show that it carries the capital.
 
 **Where does the gain come from?** Mostly from later positions. If a push can change only the final state at its own position, the lens drops to 26% at the country and 15% one word later.
 
@@ -354,7 +354,7 @@ You'll build a control that needs no lens. It compares the country's word vector
 
 **Your move.** Write `name_alone(words, countries, capitals)`. `words`, `[vocabulary, width]`, holds one vector for every word that the model knows. `countries` and `capitals`, `[country]`, hold token ids.
 
-Rank all words, the country's own included, by how well their direction agrees with the country's. How you do that is your decision, with two rules. As in the first exercise, what all the countries share shouldn't count. And no word should win because its vector is long. A capital's place is the number of words that score higher, so 0 is the best, and a tie doesn't count. Return two rows, `[2, country]`: the places of the capitals, and as a control the places of the *next* country's capital. (The last country takes the first one's.)
+Rank all words, the country's own included, by how well their direction agrees with the country's. How you do that is your decision, with two rules. As in the first exercise, what all the countries share shouldn't count: only the countries' vectors lose their average, and the words that you compare them with keep theirs. And no word should win because its vector is long. A capital's place is the number of words that score higher, so 0 is the best, and a tie doesn't count. Return two rows, `[2, country]`: the places of the capitals, and as a control the places of the *next* country's capital. (The last country takes the first one's.)
 
 **Make a prediction first:** W27's word embedding found 93% of the capitals in GPT-2. Without the lens, will SmolLM2's word vector find 90% of its 40 capitals like the state, 2% like the first control, or about half?
 
@@ -380,7 +380,7 @@ python -m research_track.blocks.B06.w27b
 
 So *Budapest* lies near *Hungary* in SmolLM2's table of words, before the model has read anything. Look for the next country's capital instead, and you find none. If only the capitals compete, the right one always comes first.
 
-**So the 2% said nothing about the name.** Ask for something that a name's vector surely holds, the country's *own name*. From the state after ten blocks, the lens always has it in the top ten. From the name's vector, it does for only 8% of the countries. Blocks 11 to 30 never see a raw word vector, and their average can't read one. This control could not have worked. (In GPT-2 it does, with 96%.) When a control fails, check that it could have succeeded.
+**So the 2% said little about the name.** Ask for something that a name's vector surely holds, the country's *own name*. From the state after ten blocks, the lens always has it in the top ten. From the name's vector, it does for only 8% of the countries. Blocks 11 to 30 never see a raw word vector, and their average hardly reads one. This control had little chance of working. (In GPT-2 it works, with 96%.) When a control fails, check that it could have succeeded.
 
 **One limit.** SmolLM2's state still gets 90%, not 62%. Part of that is our scoring: if all words lose their average too, the name's vector finds 80%. One block is also enough: after it, the lens finds 82% (in the longer run below). Whether that block or the next nine looked the capital up, we can't tell.
 
@@ -688,7 +688,7 @@ We run your test on three kinds of sentences: *Emma left the drink in the office
 python -m research_track.blocks.B06.w29
 ```
 
-The readers of W29 and W30 come trained with this folder. To train them yourself, run `python -m research_track.blocks.B06.w29 --retrain` in a terminal (`w30` for W30). That takes about two minutes each.
+The readers of W29 and W30 come trained with this folder. To train them yourself, run `python -m research_track.blocks.B06.w29 --retrain` in a terminal (`w30` for W30). That takes about two minutes each. (Where the notebook calls `show_more`, add `--more` to the command.)
 
 **Look at the result.** The sentences in the last group name a place. Yet their bars look like those of the second group. What do these two groups have in common?
 
@@ -698,7 +698,7 @@ The readers of W29 and W30 come trained with this folder. To train them yourself
 
 Both end with the thing, and the answer follows the thing. Another thing changes it for 200 of 200 sentences without a place, and for 93% of those with the place in front.
 
-With the place in front, the reader names the right place in only 7% of the sentences. Always saying *church* would score 6%. Another place does change 44% of these answers, but only 5% of the time to the new place.
+With the place in front, the reader names the right place in only 7% of the sentences. Always saying *church* would score 6%. Another place does change 44% of these answers, but the reader names the new place after only 5% of all swaps.
 
 | Sentence behind the vector | X = drink | X = key | X = sword |
 |:--|:--|:--|:--|
@@ -708,11 +708,10 @@ With the place in front, the reader names the right place in only 7% of the sent
 
 </details>
 
-**Is it enough if the place comes after the thing?** In *Emma left the drink in the office today.*, it still does. How often will the reader name it?
-
-**Try it yourself.** Put a word or two of your own after the place:
+**Is it enough if the place comes after the thing?** In *Emma left the drink in the office today.*, it still does. How often will the reader name it? Guess, then run this. In the second line, try a word or two of your own after the place.
 
 ```python
+show_more(w29)
 w29.try_sentences("Emma left the drink in the office today.")
 ```
 
@@ -786,17 +785,21 @@ Put *today* into that spot, and only 18% still name the garden. 80% name neither
 
 <details><summary>Answer</summary>
 
-**Neither did.** The second reader names the garden more often. With *left*, a verb it knows, the garden leads, too.
+**Neither did.** The second reader names the garden more often. With verbs it knows, such as *left*, the garden leads, too.
 
-The third reader names the office for 54% of the sentences like those it trained on. With *left*, which it knows from other sentences, it names the garden more often again. **It learned the sentence, not the idea.**
+The third reader names the office for 54% of the sentences like those it trained on. With verbs it knows from other sentences, such as *left*, it names the garden more often again. **It learned the sentence, not the idea.**
 
 </details>
 
-**Is the office missing from the vector, then?** We gave a linear probe the 2,000 sentences that the third reader learned from. Then we asked it about the same new sentences.
+**Is the office missing from the vector, then?** We gave a linear probe the 2,000 sentences that the third reader learned from. Then we asked it about the same new sentences. Guess first.
+
+```python
+show_more(w29b)
+```
 
 <details><summary>Answer</summary>
 
-**No. The vector had it, and the reader missed it.** With *talked about*, the probe finds the place where it happened in 240 of 240 sentences. With *left*, it's 85% [80, 88], and the reader gets 28%. (We chose the probe's one setting on its training sentences, not on these.)
+**No. The vector had it, and the reader missed it.** With *talked about*, the probe finds the place where it happened in 240 of 240 sentences. With known verbs, such as *left*, it's 85% [80, 88], and the reader gets 28%. (We chose the probe's one setting on its training sentences, not on these.)
 
 </details>
 
@@ -806,11 +809,11 @@ The third reader names the office for 54% of the sentences like those it trained
 
 | Names the office / the garden / neither (%) | GPT-2 | SmolLM2 | Qwen2.5 |
 |:--|--:|--:|--:|
-| First reader, *left* | 2 / 85 / 12 | 10 / 50 / 40 | 3 / 28 / 68 |
-| Second reader, *left* | 27 / 58 / 15 | 39 / 33 / 28 | 40 / 22 / 38 |
-| Third reader, *left* | 28 / 44 / 29 | 39 / 28 / 32 | 29 / 17 / 54 |
+| First reader, known verbs | 2 / 85 / 12 | 10 / 50 / 40 | 3 / 28 / 68 |
+| Second reader, known verbs | 27 / 58 / 15 | 39 / 33 / 28 | 40 / 22 / 38 |
+| Third reader, known verbs | 28 / 44 / 29 | 39 / 28 / 32 | 29 / 17 / 54 |
 | Third reader, *talked about* | 54 / 18 / 28 | 59 / 11 / 30 | 84 / 6 / 10 |
-| Probe on its sentences, *left* | 85 / 15 / <1 | 82 / 18 / <1 | 70 / 16 / 15 |
+| Probe on its sentences, known verbs | 85 / 15 / <1 | 82 / 18 / <1 | 70 / 16 / 15 |
 
 **Yes, if it names one of the two places at all.** With more training, the newer models' readers no longer prefer the garden. But in all three, the third reader learned the sentence, not the idea, and misses what the probe finds. (A second seed moves these numbers by up to 12 points.)
 
@@ -897,6 +900,8 @@ An answer is *given* if `answered` is true and its confidence is at least the th
 
 **Make a prediction first:** we freeze the threshold and add two words: *Emma left the drink by accident.* There's still no place in it. How often does the reader say *unknown*: almost always, almost never, or about half the time?
 
+**Could the reader just be counting?** Here is a rule that never reads a word: say *unknown* if the sentence has five tokens, like *Emma left the drink.* It's right for all 2,000 training sentences. Write down a sentence that would tell the two apart.
+
 <details><summary>Hint</summary>
 
 Don't stop at the first threshold that fails. A strict one can break the promise while a looser one keeps it. Answers with equal confidence are given together.
@@ -927,7 +932,7 @@ The reader never says *unknown*. For 79% of these sentences without a place it s
 
 </details>
 
-**Is the reader just counting?** Here is a rule that never reads a word: say *unknown* if the sentence has five tokens. It's right for all 2,000 training sentences, and it also drops from 100% to 0% when you add *by accident*. Which sentence would tell the two apart?
+**So, is the reader just counting?** The diamonds in the figure show the rule. It also drops from 100% to 0% when you add *by accident*. Which row tells the two apart?
 
 <details><summary>Answer</summary>
 
@@ -939,7 +944,7 @@ The reader never says *unknown*. For 79% of these sentences without a place it s
 | *Emma visited the office.* | 5 | yes | 0% |
 | *Emma left the drink and the lamp.* | 8 | no | 2% |
 
-The third and fourth rows do, and the reader isn't counting. (The diamonds in the figure show the rule.) But it doesn't look for a place, either: in the last row, it answers *lamp*.
+The third and fourth rows of this table do, and the reader isn't counting. But it doesn't look for a place, either: in the last row, it answers *lamp*.
 
 The vector does show the difference. Take two equally long sentences: *Emma left the drink and the lamp by accident.* and *Emma left the drink in the office by accident.* A linear probe picks the one without a place in 87% of such pairs, the reader's own probability of *unknown* in 62%, and a coin flip in 50%. (With *with the lamp* instead, it's 68% against 61%.)
 
@@ -1013,11 +1018,15 @@ It shows what the confidence is worth. If it said nothing, the surest 24 answers
 
 </details>
 
-**Could a better threshold have saved the old reader after *by accident*?** You have a function that can tell.
+**Could a better threshold have saved the old reader after *by accident*?** You have a function that can tell. We gave it the test sentences themselves.
+
+```python
+show_more(w30b)
+```
 
 <details><summary>Answer</summary>
 
-No. Only 4 of its 240 answers are right, and the surest 112 are all wrong. We gave `choose_threshold` the test sentences themselves, and it returns infinity. Whatever threshold you try, at least 98% of the given answers are wrong. Only silence keeps the promise.
+No. Only 4 of its 240 answers are right, and the surest 112 are all wrong. Even here, `choose_threshold` returns infinity. Whatever threshold you try, at least 98% of the given answers are wrong. Only silence keeps the promise.
 
 </details>
 
@@ -1051,7 +1060,7 @@ Here is one claim from each week. Four of them say what we measured, and one say
 |:--|:--|
 | W26 | For most of SmolLM2's capitals, the state and the question don't have to meet. |
 | W27 | SmolLM2's state after ten blocks doesn't hold the capital. |
-| W28 | With five depths to try, SmolLM2's logit lens gets 33 of 40 capitals into its top ten. That's more than luck. |
+| W28 | With five depths to try, SmolLM2's logit lens gets 33 of 40 capitals into its top ten when only capitals compete. That's more than luck. |
 | W29 | GPT-2's reader names the place right before the full stop, not the one where it happened. |
 | W30 | After *by accident*, no threshold could have saved the answers of GPT-2's old reader. |
 

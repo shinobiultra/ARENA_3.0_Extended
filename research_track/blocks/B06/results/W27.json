@@ -110,19 +110,19 @@
     "capital": 41,
     "capital and country": 41
    },
-   "country first, then its neighbours": {
-    "logit lens": {
-     "right country": 100.0,
+   "one word first, then its neighbours": {
+    "the best word of all": {
+     "right country": 28.261,
      "capital": {
-      "percent": 84.783,
+      "percent": 69.565,
       "interval": [
-       71.776,
-       92.428
+       55.194,
+       80.92
       ],
-      "median place": 4
+      "median place": 6
      }
     },
-    "J-lens": {
+    "helped: best of the 46 countries": {
      "right country": 100.0,
      "capital": {
       "percent": 84.783,
@@ -163,7 +163,14 @@
       100.0
      ]
     },
-    "country first": {
+    "the best word of all": {
+     "percent": 89.13,
+     "interval": [
+      76.962,
+      95.267
+     ]
+    },
+    "helped: best of the 46 countries": {
      "percent": 97.826,
      "interval": [
       88.664,
@@ -178,11 +185,11 @@
      ]
     }
    },
-   "J-lens minus country first": {
-    "points": 4.348,
+   "J-lens minus the best word of all": {
+    "points": 19.565,
     "interval": [
-     0.0,
-     10.87
+     8.696,
+     32.609
     ]
    },
    "J-lens minus logit lens": {
@@ -315,19 +322,19 @@
     "capital": 17,
     "capital and country": 14
    },
-   "country first, then its neighbours": {
-    "logit lens": {
-     "right country": 45.652,
+   "one word first, then its neighbours": {
+    "the best word of all": {
+     "right country": 15.217,
      "capital": {
-      "percent": 39.13,
+      "percent": 41.304,
       "interval": [
-       26.393,
-       53.543
+       28.288,
+       55.661
       ],
-      "median place": 34
+      "median place": 20
      }
     },
-    "J-lens": {
+    "helped: best of the 46 countries": {
      "right country": 95.652,
      "capital": {
       "percent": 80.435,
@@ -368,7 +375,14 @@
       92.428
      ]
     },
-    "country first": {
+    "the best word of all": {
+     "percent": 63.043,
+     "interval": [
+      48.6,
+      75.476
+     ]
+    },
+    "helped: best of the 46 countries": {
      "percent": 93.478,
      "interval": [
       82.497,
@@ -383,11 +397,11 @@
      ]
     }
    },
-   "J-lens minus country first": {
-    "points": -43.478,
+   "J-lens minus the best word of all": {
+    "points": -4.348,
     "interval": [
-     -58.696,
-     -26.087
+     -19.565,
+     10.87
     ]
    },
    "J-lens minus logit lens": {
