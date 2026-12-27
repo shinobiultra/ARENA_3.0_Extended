@@ -59,6 +59,8 @@ If $y=f(x)$, a forward Jacobian-vector product gives $Jv$ while reverse mode giv
 
 **Do.** Compare $w^\top Jv$ with $v^\top J^\top w$ and a centered finite difference for step sizes $10^{-1}$ through $10^{-7}$ in float64. Expect truncation at large steps and cancellation at tiny steps. Repeat with a ReLU that is exactly at zero. In the transformer lab, read the handwritten backward pass and check every parameter matrix with a separate random direction.
 
+[Workshop: Do repeated examples teach the right slope?](math_studio.md#slopes)
+
 <a id="m05"></a>
 
 ### M05 · Normalization is part of the readout
@@ -117,6 +119,10 @@ An SAE writes $z=f(W_e(h-b)+b_e)$, $\hat h=b+Dz$. Compare $\|h-\hat h\|^2+\lambd
 
 **Do.** Replace one feature while retaining $e$. Repeat after discarding $e$ and after using a matched random feature. Distinguish the effect of the feature from the effect of replacing the entire model component by an approximation. Compare a crosscoder across checkpoints and a transcoder predicting the MLP's write. Test whether a rare feature splits into several features after doubling width.
 
+[Workshop: Which feature matches survive deletion?](math_studio.md#transport)
+
+[Workshop: Recovering neighbors on a noisy ring](math_studio.md#ring)
+
 <a id="m11"></a>
 
 ### M11 · Geometry beyond straight lines
@@ -126,6 +132,8 @@ For a smooth map $f$, the matrix $J_f^\top J_f$ measures local squared displacem
 **Do.** Embed a circular latent variable as $(\cos t,\sin t)$. Compare linear regression on $t$ against regression on its sine and cosine, decoding with atan2. Slide along a tangent, then along a matched arc, and report radius drift. Repeat on a birth-year or orientation task. Check whether a local manifold explains more held-out changes than a straight steering vector.
 
 [Workshop: Did the direction move or did the plane move?](math_studio.md#eigengap)
+
+[Workshop: Recovering neighbors on a noisy ring](math_studio.md#ring)
 
 <a id="m12"></a>
 
@@ -147,6 +155,8 @@ Let an image $I$ and history $C$ affect a hidden state $H$ and answer margin $Y$
 **Do.** Construct a four-cell image-by-history factorial and compute the difference of the two history effects. Compare a history-state swap, a physical image swap and a random matched donor. Stratify by whether the counterfactual high-level variable should change the answer. Reject a benchmark where a constant base answer passes every interchange.
 
 [Workshop: Paired effects and mediation](math_studio.md#causal)
+
+[Workshop: Which answers did the four heads bring back?](math_studio.md#retention)
 
 <a id="m14"></a>
 
@@ -175,6 +185,8 @@ A high-level algorithm specifies variables and the answer after a swap. Map an a
 **Do.** A dormant coordinate $d$ and used coordinate $u$ feed $y=u$. Patch along $(1,1)/\sqrt2$ from a donor with only $d$ changed by 2. The projection adds 1 to both coordinates. The answer changes despite the original readout ignoring $d$. Test donors that vary $u$ separately. For a linear write constraint $B\delta=b$, compare $B^+b$ with a constrained edit under a covariance-weighted norm. Always report the residual.
 
 [Workshop: Constrained edits](math_studio.md#edits)
+
+[Workshop: Do repeated examples teach the right slope?](math_studio.md#slopes)
 
 <a id="m17"></a>
 
@@ -229,6 +241,8 @@ For latent $H$, description $Z$ and reconstruction $\hat H$, a code can retain i
 For $s_{k+1}=F_\theta(s_k,x)$, local perturbations propagate as ordered products of state Jacobians. Shared weights do not guarantee identical Jacobians. Near a differentiable fixed point, a spectral radius below one implies local asymptotic stability for the autonomous map. A non-normal matrix can transiently amplify perturbations. With $A=\left(\begin{smallmatrix}.8&4\\0&.8\end{smallmatrix}\right)$ the off-diagonal of $A^k$ is $4k(.8)^{k-1}$. A visibly moving state may nevertheless approach a fixed point.
 
 **Do.** Plot $\|A^kv\|$ for both coordinate vectors. Compare adjacent-state distance, answer entropy and the effect of removing a clue. For a hidden Markov process derive the filter $b'\propto p(o|s')\sum_s p(s'|s)b(s)$. Construct two beliefs with the same leading class but different runner-up. Supply the same new likelihood and show how the next answer differs.
+
+[Workshop: Can a stable loop change its mind twice?](math_studio.md#transient)
 
 [Workshop: Predict a later choice from early scores](math_studio.md#temporal)
 

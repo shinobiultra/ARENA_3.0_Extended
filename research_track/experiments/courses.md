@@ -1,13 +1,22 @@
 # Where the teaching methods come from
 
-**Prediction is the starting point.** Write down what you expect, then choose an experiment that could change your mind. Fifteen weeks offer a worked variation on an existing question. The variations appear in the reader and the editable weekly notebooks. Pick one in place of another comparison. Keep a single result and its strongest control.
+**Prediction is the starting point.** Write down what you expect, then choose an experiment that could change your mind. The fifteen short variations below appear in the reader and the editable weekly notebooks. Pick one in place of another comparison. Keep a single result and its strongest control.
+
+For a longer problem, search **Methods from other courses** in the research reader or open
+`START-HERE.md` in the weekly ZIP. Try [a shuffled correlation](../guides/proofs.md#w14),
+[a held-out topic](../guides/controls.md#w19) or
+[a tie between feature matches](../guides/math_studio.md#transport).
 
 The sources below inspired original ARENA exercises. The numbered lesson connections are suggestions for transfer. They do not imply that a university assigned these variants or that an entire external syllabus is included. The MIT Alchemy listing stays here for comparison. The forecast exercise uses the Stanford format.
 
 ## The direct match and the close relative
 
 1. **[Stanford CS 312 · Deep Learning Alchemy](https://deep-learning-alchemy.github.io/)**, Tatsunori Hashimoto and Suhas Kotha, Fall 2026. Students run small experiments and then predict an unseen code change. The [Basics quiz](https://deep-learning-alchemy.github.io/quiz-basics.html) is the fastest way to feel the format. Keep the existing ARENA quiz convention. Add one question where a learner has to choose which earlier run actually supports the forecast.
-2. **[MIT 6.S094 · Deep Learning Alchemy](https://eecsis.mit.edu/plugins/IAP2027.html)**, January 2027 listing. Another transformer experiment and unseen-outcome quiz format. Watch for how they compress the course into IAP. No independent public problem set verified here. A second sequence of companions would currently duplicate the Stanford plan.
+2. **[MIT 6.S094 · Deep Learning Alchemy](https://eecsis.mit.edu/plugins/IAP2027.html)**, January 2027.
+   The [seven-lecture schedule](https://mit-deep-learning-alchemy.github.io/) credits Stanford
+   CS 312 and lists mode connectivity, the river valley and the edge of stability together.
+   As of 27 December 2026 the course page leaves quiz and assignment details open. Keep the
+   W33 forecast until a released question tests a different prediction.
 
 ## Five ways to test a claim
 

@@ -31,6 +31,24 @@ The notebook runs take a few seconds. Allow about an hour for the exercises. To 
 notebook sources, edit [the generator](build_notebooks.py) or [the worked functions](lab.py),
 then run the build command without `--check`.
 
+## Test one claim from a paper
+
+Choose the lab for the week you are on. Replace one comparison and keep the same write-up. Write
+down the result you expect before opening a worked calculation. The examples change the scale,
+the data or the model. In your conclusion, name the change that most limits the comparison with
+the paper.
+
+| Week | Reading and question | What to keep fixed |
+|---|---|---|
+| W02 | [G29 · Which writing style will preference training amplify?](paper_g29.md) | Evaluate the forecast and the label-count baseline on the same updates. |
+| W13 | [A12 · Does the bottleneck store features or whole examples?](paper_a12.md) | Keep the width and evaluation panel fixed while the training set grows. |
+| W14 | [G7 · Should the same neurons survive every token?](paper_g7.md) | Use the same sparsity for permanent and per-token masks in both bases. |
+| W15 | [A49 · Which measure of line length transfers across scripts?](paper_a49.md) | Change one length measure at a time and check which other properties move with it. |
+
+W02 and W13 train small models. W14 and W15 use Pythia-70M and require local model files for
+the full measurement. Read each lab's setup before starting. You can work through the evidence
+with the supplied numbers while setting up a rerun.
+
 ## Optional math workshop
 
 Use the [math workshop](../guides/math_studio.md) to substitute a derivation and a runnable control for part of a matching week's investigation. Set the thread limits above and run from the checkout.
@@ -39,7 +57,9 @@ Use the [math workshop](../guides/math_studio.md) to substitute a derivation and
 uv run --offline --no-sync python -m research_track.labs.math_studio ridge
 ```
 
-Use `edits`, `causal`, `gradient`, `temporal`, `prevalence`, `bootstrap` or `all` to choose another run.
+Replace `ridge` with `ring`, `edits`, `slopes`, `causal`, `retention`, `gradient`, `transient`, `temporal`,
+`prevalence`, `bootstrap`, `eigengap`, `transport`, `sketch` or `all`.
+Add `--extension` to run the graduate comparison for `ridge`, `ring`, `slopes`, `eigengap`, `prevalence` or `all`.
 
 ## Badge transformer and reader experiments
 

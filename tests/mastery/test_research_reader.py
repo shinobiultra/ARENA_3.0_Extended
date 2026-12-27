@@ -125,6 +125,21 @@ def test_forecast_precedes_both_arms_of_each_active_week(week):
     assert block_for(week) in " ".join(c.value for c in at.caption)
 
 
+@pytest.mark.parametrize("week", ["W02", "W13", "W14", "W15"])
+def test_paper_lab_has_the_same_entry_from_the_finder_and_week(week):
+    code, question = research.PAPER_LABS[week]
+    link = research.link(question, week=week, guide=code.lower())
+    finder = app(week="W36", guide="mastery")
+    finder.text_input[0].set_value(code).run()
+    assert link in body(finder)
+    assert research.link(f"{code} · {question}", week=week, guide=code.lower()) in body(
+        app(week=week)
+    )
+    guide = app(week=week, guide=code.lower())
+    assert f"Back to {week}" in body(guide)
+    assert guide.expander
+
+
 @pytest.mark.parametrize("guide", research.GUIDES)
 def test_guides_are_native_and_answers_are_collapsible(guide):
     text = (ROOT / research.GUIDES[guide]).read_text(encoding="utf-8")
@@ -135,6 +150,14 @@ def test_guides_are_native_and_answers_are_collapsible(guide):
     assert len(at.expander) == text.count("<details>")
     if guide in {"scenes", "vision"}:
         assert "scene-0.png" not in rendered and (at.get("image") or at.get("imgs"))
+    if guide == "exam":
+        assert "?week=W02&guide=math&focus=m02" in rendered
+        assert "?week=W02&guide=studio&focus=bootstrap" in rendered
+    if guide == "forecasts":
+        assert "?week=W02&guide=labs" in rendered
+        assert len(at.expander) == 2
+        assert ".3480" in at.expander[0].markdown[0].value
+        assert "118/128" in "\n".join(section.value for section in at.expander[1].markdown)
     if guide == "labs":
         assert [getattr(b, "label", None) for b in at.get("download_button")] == [
             "Download exercises",
@@ -146,6 +169,63 @@ def test_guides_are_native_and_answers_are_collapsible(guide):
         for week, method in load().methods.items():
             assert f'href="?week={week}"' in rendered
             assert method["title"] in rendered and method["check"] not in rendered
+
+
+def test_comparison_search_uses_week_links_and_keeps_reveals_out_of_results():
+    reader = app(week="W02", guide="courses")
+    text = body(reader.text_input[0].set_value(" CS336 ").run())
+    method = load().methods["W06"]
+    assert method["title"] in text and method["check"] not in text
+    assert 'href="?week=W06"' in text
+    assert method["url"] in text
+    text = body(reader.text_input[0].set_value("W31").run())
+    assert '?week=W31&amp;guide=proofs&amp;focus=w31' in text
+    assert '?week=W31&amp;guide=course_cases&amp;focus=w31' in text
+    select = next(e for e in reader.selectbox if e.label == "Activity")
+    text = body(select.set_value("Proof").run())
+    assert 'guide=course_cases' not in text and 'guide=proofs' in text
+    assert not reader.expander and not reader.code
+    assert text.count("UC Davis EEC 250") == 1
+    for page in (12, 18):
+        assert f"[p. {page}]" in text and f"#page={page})" in text
+    text = body(reader.text_input[0].set_value("nonexistent <script>").run())
+    assert reader.info and "<script>" not in text
+    reader.text_input[0].set_value("M24")
+    select = next(e for e in reader.selectbox if e.label == "Activity")
+    text = body(select.set_value("Math workshop").run())
+    for week in ("W17", "W44"):
+        assert f"?week={week}&amp;guide=studio&amp;focus=bootstrap" in text
+    assert not reader.expander
+
+
+def test_comparison_sources_stay_with_their_own_exercise():
+    course = load()
+    rows = research.activities(course)
+    studio = (ROOT / research.GUIDES["studio"]).read_text(encoding="utf-8")
+    for row in rows:
+        if not row.guide:
+            method = course.methods[row.weeks[0]]
+            assert row.sources == ((method["course"], method["url"]),)
+            continue
+        if row.guide in research.PRACTICUMS:
+            title, section = research.cases(row.guide)[row.weeks[0]]
+            assert row.title == title and row.focus == row.weeks[0].lower()
+        elif row.guide == "studio":
+            section = research.guide_section(studio, row.focus)
+            assert section
+        else:
+            paper, title = research.PAPER_LABS[row.weeks[0]]
+            assert row.guide == paper.lower() and row.title == title
+            section = (ROOT / research.GUIDES[row.guide]).read_text(encoding="utf-8")
+        for name, url in row.sources:
+            assert name and url.startswith("https://") and f"]({url})" in section, (row.title, name)
+            assert row.matches(name)
+    assert any(row.matches("CS336") for row in rows)
+    assert any(row.matches("w06 cs 336") for row in rows)
+    assert not any(row.matches("methodw06") or row.matches("!!!") for row in rows)
+    assert all(f"]({url})" in row.credits() for row in rows for _, url in row.sources)
+    assert sum(row.matches("W31") for row in rows) == 2
+    assert all(row.title and row.weeks and row.matches(row.weeks[0]) for row in rows)
 
 
 def test_training_only_runs_on_request():
@@ -190,6 +270,19 @@ def test_block_investigation_uses_only_its_week_and_local_images(tmp_path, monke
         "Download Lab exercises",
         "Download Lab solutions",
     ]
+
+
+def test_review_examples_have_a_question_and_a_collapsed_check():
+    course = load()
+    for code, example in course.review_examples.items():
+        slot = "r2" if example["stage"] == "change" else "r3"
+        reader = app(week=f"W{course.targets[code][slot]:02d}")
+        assert body(reader).count(example["prompt"]) == 1
+        assert body(reader).count(example["check"]) == 1
+        source = course.readings.get(code, course.targets[code])
+        check = next(e for e in reader.expander if e.label == f"Check · {source['title']}")
+        feedback = "\n".join(section.value for section in check.markdown)
+        assert example["check"] in feedback and example["prompt"] not in feedback
 
 
 def test_statistics_variations_are_asked_two_weeks_later():
@@ -255,7 +348,18 @@ def test_practicum_links_open_only_their_own_case(name, target):
     text = body(reader)
     assert title in text and "All exercises in this guide" in text
     assert all(f"## {w} · " not in text for w in WEEKS if w != target)
-    assert len(reader.expander) == 1
+    if name == "proofs":
+        _, section = research.cases(name)[target]
+        assert [e.label for e in reader.expander] == [
+            m[1] for m in research.DETAILS.finditer(section)
+        ]
+        assert len(reader.expander) >= 4
+    elif name in {"math_cases", "controls"}:
+        assert len(reader.expander) == research.cases(name)[target][1].count("<details>")
+        assert reader.expander[0].label == "Hint"
+        assert reader.expander[1].label.startswith("Solution")
+    else:
+        assert len(reader.expander) == 1
     assert "<details>" not in text and "<summary>" not in text
 
 
@@ -278,3 +382,14 @@ def test_finder_and_weekly_reveals():
     answers = {e.label: [m.value for m in e.markdown] for e in at.expander}
     assert check["recall"] in answers["Check your starting point"]
     assert check["answer"] in answers["Work through the new case"]
+
+
+@pytest.mark.parametrize(
+    ("week", "stage"), [("W04", "recall"), ("W06", "change"), ("W12", "transfer")]
+)
+def test_late_scidef_prompts_are_optional_in_the_reader(week, stage):
+    paper = next(p for p in load().optional if p["id"] == "P01")
+    reader = app(week=week)
+    assert "Only if you first read SciDef in W04" in body(reader)
+    assert paper[stage] in body(reader)
+    assert any(e.label == "Optional variations and readings" for e in reader.expander)
