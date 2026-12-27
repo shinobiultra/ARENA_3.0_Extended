@@ -24,6 +24,17 @@ For an editable copy, run the comparison and choose **Edit W01 in Jupyter** (or 
 
 Open **From memory** at the end of each notebook for that week's review questions. Try the changed example while reading, the transfer question before the lab and the first recall on another day. Check the principles after you answer. Optional history, paper cases and writing prompts can stay closed unless you chose them.
 
+Six reviews offer a choice of examples. Use one in the same time slot. Before opening the check, write a prediction and one reason it might fail. Score your forecast and your reasoning separately. For example, a numerical miss can still identify the right control.
+
+| Week | Review | Alternative question |
+|---|---|---|
+| W12 | X23 | Does removing a probe direction remove a publisher label? |
+| W18 | M10 | Which change in scale can wake up a silent feature? |
+| W35 | M20 | When does reward grouping reverse the expected update? |
+| W52 | X16 | What state survives a change of adapter? |
+| W53 | G44 | How many extra alerts deserve a review? |
+| W58 | A70 | Can two equally good rankings send different reports to the front of the queue? |
+
 Choose **Open the extended experiment** below a week's investigation to work through a longer study. For example, [W13](http://127.0.0.1:18505/?week=W13&guide=block) changes the scale of a feature while keeping the examples fixed. [W20](http://127.0.0.1:18505/?week=W20&guide=block) lets a second person judge captions without seeing the activation labels. The link appears when that week's guide is installed. Run its commands from the checkout and check the guide for optional dependencies.
 
 ## A week with one question

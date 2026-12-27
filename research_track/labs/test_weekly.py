@@ -42,6 +42,7 @@ def test_offline_pack_has_only_the_reader_exports_index_and_checksums(course):
 
 def test_offline_reviews_match_every_scheduled_return(course):
     seen = []
+    alternatives = {}
     for week in WEEKS:
         notebook = nbformat.reads(workbook(course, week), as_version=4)
         notes = next(cell.source for cell in notebook.cells if cell.id == "review")
@@ -54,6 +55,11 @@ def test_offline_reviews_match_every_scheduled_return(course):
                     seen.append((stage, code))
                     target = course.targets[code]
                     assert f"**{code}** · {course.prompt(code, stage)}" in questions
+                    if example := course.review_example(code, stage):
+                        assert example["prompt"] in questions
+                        assert example["check"] in notes and example["check"] not in questions
+                        assert code not in alternatives
+                        alternatives[code] = (week, stage)
                     assert target["principle"] in notes
                     assert target["principle"] not in questions
         assert sorted(re.findall(r"^\*\*(\w+\d+)\*\* · ", notes, flags=re.MULTILINE)) == sorted(
@@ -68,6 +74,15 @@ def test_offline_reviews_match_every_scheduled_return(course):
         if retry := course.statistics_retry(week):
             assert retry in notes
     assert len(set(seen)) == len(seen) == 732
+    assert set(alternatives) == set(course.review_examples)
+    assert alternatives == {
+        "X23": ("W12", "transfer"),
+        "M10": ("W18", "change"),
+        "M20": ("W35", "change"),
+        "X16": ("W52", "change"),
+        "G44": ("W53", "transfer"),
+        "A70": ("W58", "transfer"),
+    }
 
 
 @pytest.mark.parametrize("week", WEEKS)
