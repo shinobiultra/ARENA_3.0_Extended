@@ -1,0 +1,510 @@
+"""W22, second exercise: what makes a small circuit work in other sentences?
+
+We prune with a second wording as an extra test. Two rivals get circuits of the same size: random
+extra heads, and the heads that cost most when each one is removed alone. Four other wordings decide.
+W22 has shown that an average over all prompts can hide a failure. So a circuit's score is now the
+share of the margin that it keeps in its worse half of the prompts. We also count the circuits that
+keep about as much as the whole model, because a circuit can overshoot, too.
+"""
+
+from __future__ import annotations
+
+import random
+from collections.abc import Callable, Mapping, Sequence
+from typing import Protocol
+
+import matplotlib.pyplot as plt
+import torch
+from matplotlib.figure import Figure
+from torch import Tensor
+
+from . import gpt2_circuits as gpt2
+from . import gpt2_core as core
+
+Head = tuple[int, int]
+Circuit = tuple[Head, ...]
+Score = Callable[[Circuit], float]
+Compare = Callable[..., dict[str, list[Circuit]]]
+
+BAR, TOP = 0.8, 1.2
+AGAINST = "10.7"  # a head that lowers the margin
+MEASURES = "at least 80%", "80% to 120%", "distance"
+RECIPES = "one wording", "both wordings", "random heads", "single removal"
+COLORS = core.MUTED, core.BLUE, core.AQUA, core.ORANGE
+WORDINGS = {
+    "paper": gpt2.PAPER,
+    "new": gpt2.NEW,
+    "third": gpt2.THIRD,
+    "work": (
+        "Then{first} and{second} were working at the {place}, and{repeat} decided to give the "
+        "{thing} to"
+    ),
+    "saw": "The {place} was quiet when{first} saw{second}, so{repeat} showed the {thing} to",
+    "call": (
+        "Last week{first} called{second} from the {place}, and then{repeat} offered the {thing} to"
+    ),
+}
+SEED = 22  # the prompts of the first exercise
+
+
+def compare_second_wording(
+    orders: Sequence[Sequence[Head]],
+    prune: Callable[[Sequence[Head], Callable, float], tuple[Head, ...]],
+    paper: Callable[[tuple[Head, ...]], float],
+    second: Callable[[tuple[Head, ...]], float],
+    sample: Callable[[Sequence[Head], int], list[Head]],
+) -> dict[str, list[tuple[Head, ...]]]:
+    """Find one circuit per order in four ways, and return a dictionary with four lists of circuits.
+    "one wording": prune, and keep at least 0.8 in `paper`. "both wordings": prune, and keep at
+    least 0.8 in `paper` and in `second`. "random heads": your control for size. Start from "one
+    wording" and add heads with `sample`, so that "both wordings" can't win just by being larger.
+    "single removal": no pruning. Take the heads that cost most in `paper` when you remove one of
+    the 17 and keep the other 16, as many as "both wordings" has for the same order.
+
+    Each order lists all 17 heads. `prune(order, score, bar)` is the pass of the first exercise,
+    repeated until nothing more comes out. `paper(kept)` and `second(kept)` say which share of the
+    margin a circuit keeps in that sentence, in its worse half of the prompts.
+    `sample(heads, count)` draws `count` different heads.
+    """
+    one = [prune(order, paper, 0.8) for order in orders]
+    both = [prune(order, lambda kept: min(paper(kept), second(kept)), 0.8) for order in orders]
+    heads = sorted(orders[0])
+    without = {gone: paper(tuple(head for head in heads if head != gone)) for gone in heads}
+    ranked = sorted(heads, key=lambda head: without[head])
+    larger = []
+    for order, small, wanted in zip(orders, one, both):
+        others = [head for head in order if head not in small]
+        larger.append((*small, *sample(others, max(0, len(wanted) - len(small)))))
+    return {
+        "one wording": one,
+        "both wordings": both,
+        "random heads": larger,
+        "single removal": [tuple(ranked[: len(wanted)]) for wanted in both],
+    }
+
+
+# The experiment
+
+
+class Sentence(Protocol):
+    """Runs circuits on some prompts in one sentence. `gpt2.Circuit` is one of these."""
+
+    def margins(self, kept: Circuit) -> Tensor: ...
+
+    def halves(self, kept: Circuit) -> list[float]: ...
+
+
+def worse_half(sentence: Sentence) -> Score:
+    """The first name repeats in half of the prompts. In which half does a circuit keep less?"""
+    return lambda kept: min(sentence.halves(kept))
+
+
+class Unknown(Exception):
+    """A circuit without a score yet."""
+
+
+def warm_up(sentences: Sequence[gpt2.Circuit], orders: Sequence[Sequence[Head]]) -> None:
+    """Only for speed: prune in all orders side by side, so that they share batches. The sentences
+    remember these runs, and the same questions cost almost nothing afterwards."""
+    known: dict[Circuit, float] = {}
+
+    def score(kept: Circuit) -> float:
+        if kept not in known:
+            raise Unknown(kept)
+        return known[kept]
+
+    waiting = list(orders)
+    while waiting:
+        stopped, unknown = [], set()
+        for order in waiting:
+            try:
+                gpt2.prune_until_stable(order, score, BAR)
+            except Unknown as error:
+                stopped.append(order)
+                unknown.add(error.args[0])
+        for sentence in sentences:
+            sentence.prepare(sorted(unknown))
+        known |= {kept: min(worse_half(one)(kept) for one in sentences) for kept in unknown}
+        waiting = stopped
+
+
+def ends(draws: Tensor) -> list[float]:
+    return draws.quantile(torch.tensor([0.025, 0.975], dtype=draws.dtype)).tolist()
+
+
+def judge(
+    found: Mapping[str, Sequence[Circuit]],
+    tests: Mapping[str, Sentence],
+    heads: Sequence[Head],
+    second: Tensor,
+    draws: int = 4000,
+) -> dict[str, dict]:
+    """Score every circuit in the wordings that nobody pruned with. With all `heads`, the model is
+    whole. `second` marks the prompts that repeat their second name. The intervals resample the prompts and the orders. All recipes and
+    wordings share each draw, so differences between them are paired."""
+    circuits = sorted({tuple(sorted(one)) for some in found.values() for one in some})
+    orders = len(found["one wording"])
+    generator = torch.Generator().manual_seed(0)
+    picks = torch.randint(orders, (draws, orders), generator=generator)
+    weights = []  # how often each prompt counts: once, and then in each draw
+    for half in (~second, second):
+        size = int(half.sum())
+        again = torch.randint(size, (draws, size), generator=generator)
+        counts = torch.zeros(draws, size).scatter_add(1, again, torch.ones(draws, size))
+        weights.append(torch.cat([torch.ones(1, size), counts]))
+
+    table = []
+    for sentence in tests.values():
+        margins = torch.stack([sentence.margins(one) for one in circuits], 1)
+        whole = sentence.margins(tuple(sorted(heads)))[:, None]
+        shares = [
+            (weight @ margins[half]) / (weight @ whole[half])
+            for weight, half in zip(weights, (~second, second), strict=True)
+        ]
+        table.append(torch.stack(shares))
+    kept = torch.stack(table).double()  # [wording, half, 1 + draws, circuit]
+    low, high = kept.amin(1), kept.amax(1)
+    rows = {  # [1 + draws, circuit]
+        "at least 80%": (low >= BAR).double().mean(0),
+        "80% to 120%": ((low >= BAR) & (high <= TOP)).double().mean(0),
+        "distance": (kept - 1).abs().mean((0, 1)),
+    }
+    places = {
+        name: torch.tensor([circuits.index(tuple(sorted(one))) for one in some])
+        for name, some in found.items()
+    }
+    # [1 + draws] for each recipe and measure
+    scores = {
+        name: {
+            key: torch.cat([row[:1, place].mean(1), row[1:, place].gather(1, picks).mean(1)])
+            for key, row in rows.items()
+        }
+        for name, place in places.items()
+    }
+
+    def with_interval(values: Tensor) -> dict:
+        return {"mean": values[0].item(), "interval": ends(values[1:])}
+
+    return {
+        name: {
+            "circuits": [[f"{layer}.{head}" for layer, head in sorted(one)] for one in some],
+            "different": len(set(places[name].tolist())),
+            "size": sum(map(len, some)) / orders,
+            "kept": {
+                wording: kept[row, :, 0, places[name]].T.tolist()
+                for row, wording in enumerate(tests)
+            },
+        }
+        | {
+            key: with_interval(values)
+            | {"ahead of both wordings": with_interval(values - scores["both wordings"][key])}
+            for key, values in scores[name].items()
+        }
+        for name, some in found.items()
+    }
+
+
+@torch.no_grad()
+def experiment(
+    compare_second_wording: Compare = compare_second_wording,
+    second: str = "third",
+    orders: int = 16,
+    count: int = 48,
+) -> dict:
+    """Find circuits with one wording or with two, then test them in four other wordings."""
+    pruning, *testing, calibration = gpt2.deal(*[count] * 4, seed=SEED)
+    testing = [item for items in testing for item in items]
+    paper, other = (
+        gpt2.Circuit(pruning, calibration, WORDINGS[name]) for name in ("paper", second)
+    )
+    tests = {
+        name: gpt2.Circuit(testing, calibration, wording)
+        for name, wording in WORDINGS.items()
+        if name not in ("paper", second)
+    }
+    rng = random.Random(0)
+    schedule = [rng.sample(gpt2.CANDIDATES, len(gpt2.CANDIDATES)) for _ in range(orders)]
+    warm_up([paper], schedule)
+    warm_up([paper, other], schedule)
+    one, two = worse_half(paper), worse_half(other)
+    found = compare_second_wording(schedule, gpt2.prune_until_stable, one, two, rng.sample)
+    found = {name: [tuple(sorted(one)) for one in found[name]] for name in RECIPES}
+    heads = gpt2.CANDIDATES
+    cost = {gone: 1 - one(tuple(head for head in heads if head != gone)) for gone in heads}
+    for test in tests.values():
+        test.prepare(circuit for some in found.values() for circuit in some)
+    repeats_second = torch.tensor([item.slot == 1 for item in testing])
+    return {
+        "second wording": second,
+        "orders": orders,
+        "prompts": {"pruning": len(pruning), "testing": len(testing)},
+        "cost alone": {
+            f"{layer}.{head}": cost[layer, head]
+            for layer, head in sorted(heads, key=cost.__getitem__, reverse=True)
+        },
+        "recipes": judge(found, tests, heads, repeats_second),
+    }
+
+
+# What we print and draw
+
+
+def percent(value: float) -> str:
+    return f"{100 * value:.0f}%"
+
+
+def points(row: dict) -> str:
+    """A number of percentage points with its interval."""
+    low, high = (f"{100 * end:.0f}" for end in row["interval"])
+    return f"{100 * row['mean']:.0f} [{low}, {high}]"
+
+
+def summary(result: dict) -> str:
+    """Every number that the guide quotes."""
+    recipes, prompts = result["recipes"], result["prompts"]
+    tests = list(recipes["one wording"]["kept"])
+    head = f"{'circuits from':<16}{'heads':>7}{'different':>11}"
+    lines = [
+        (
+            f"{result['orders']} orders, {prompts['pruning']} prompts for pruning and "
+            f"{prompts['testing']} for testing, second wording: {result['second wording']}"
+        ),
+        "",
+        head + "".join(f"{measure:>18}" for measure in MEASURES),
+        *(
+            f"{name:<16}{row['size']:>7.1f}{row['different']:>11}"
+            + "".join(f"{points(row[measure]):>18}" for measure in MEASURES)
+            for name, row in recipes.items()
+        ),
+        "",
+        "ahead of both wordings, in points",
+        *(
+            f"{name:<34}"
+            + "".join(f"{points(row[key]['ahead of both wordings']):>18}" for key in MEASURES)
+            for name, row in recipes.items()
+            if name != "both wordings"
+        ),
+        "",
+        f"at least 80%: the share of checks where a circuit keeps {percent(BAR)} or more of the",
+        "    margin in both halves of the prompts. A check is one circuit in one wording.",
+        f"80% to 120%: the same, but more than {percent(TOP)} fails, too.",
+        "distance: how far a circuit is from 100%, in points, averaged over both halves.",
+        "",
+        "at least 80% in " + ", ".join(tests) + ":",
+        *(
+            f"    {name}: "
+            + ", ".join(
+                f"{sum(min(halves) >= BAR for halves in kept)} of {len(kept)}"
+                for kept in row["kept"].values()
+            )
+            for name, row in recipes.items()
+        ),
+        f"circuits with head {AGAINST}, which pushes against the right name:",
+        "    "
+        + ", ".join(
+            f"{name}: {sum(AGAINST in one for one in row['circuits'])} of {result['orders']}"
+            for name, row in recipes.items()
+        ),
+        "What it costs to remove one head alone, in points: "
+        + ", ".join(f"{head} {100 * cost:+.0f}" for head, cost in result["cost alone"].items()),
+    ]
+    return "\n".join(lines)
+
+
+def draw(result: dict) -> Figure:
+    """One panel per wording that nobody pruned with, one line per circuit."""
+    recipes = result["recipes"]
+    tests = list(recipes["one wording"]["kept"])
+    figure, axes = plt.subplots(
+        1, len(tests), figsize=(8.6, 4.6), sharey=True, sharex=True, layout="constrained"
+    )
+    colors = dict(zip(RECIPES, COLORS, strict=True))
+    for axis, wording in zip(axes, tests, strict=True):
+        axis.axvspan(100 * BAR, 100 * TOP, color=core.GRID, alpha=0.6, linewidth=0)
+        for y, (name, row) in enumerate(recipes.items()):
+            pairs = sorted(sorted(halves) for halves in row["kept"][wording])
+            for place, (low, high) in enumerate(pairs):
+                height = y + 0.7 * (place / max(1, len(pairs) - 1) - 0.5)
+                axis.plot([100 * low, 100 * high], [height] * 2, color=colors[name], linewidth=1.1)
+                axis.plot(100 * low, height, "o", color=colors[name], markersize=3.6)
+        axis.set_title(wording, loc="left", fontsize=11, color=core.INK)
+        core.style(axis)
+    axes[0].set_yticks(range(len(recipes)), [name.capitalize() for name in recipes], color=core.INK)
+    axes[0].set_ylim(len(recipes) - 0.5, -0.5)
+    figure.supxlabel(
+        "Margin kept, from the worse half of the prompts (dot) to the better half (%)",
+        color=core.MUTED,
+        fontsize=10,
+    )
+    return core.titled(figure, "Which circuits also work in other sentences?")
+
+
+# The check
+
+
+def check(function: Compare) -> None:
+    # Each of seven invented heads adds to the margin or takes from it, in percent. But 9.0 and 9.1
+    # do the same job: while both are there, the weaker one adds nothing.
+    heads = [(7, 0), (7, 1), (8, 0), (8, 1), (9, 0), (9, 1), (10, 0)]
+    in_paper = dict(zip(heads, (10, 25, -20, 35, 55, 35, -5), strict=True))
+    in_second = dict(zip(heads, (-5, -20, 50, 35, 50, 45, -10), strict=True))
+    orders = [
+        [heads[place] for place in order]
+        for order in (
+            (3, 2, 4, 6, 0, 1, 5),
+            (6, 2, 1, 4, 0, 5, 3),
+            (4, 6, 1, 3, 5, 0, 2),
+            (5, 1, 0, 3, 2, 6, 4),
+        )
+    ]
+
+    def share(worth: dict[Head, int], kept: Circuit) -> float:
+        twice = min(worth[9, 0], worth[9, 1]) if {(9, 0), (9, 1)} <= set(kept) else 0
+        return (sum(worth[head] for head in kept) - twice) / 100
+
+    def paper(kept: Circuit) -> float:
+        return share(in_paper, kept)
+
+    def second(kept: Circuit) -> float:
+        return share(in_second, kept)
+
+    def pruned(score: Score) -> list[Circuit]:
+        return [gpt2.prune_until_stable(order, score, BAR) for order in orders]
+
+    one = pruned(paper)
+    both = pruned(lambda kept: min(paper(kept), second(kept)))
+    in_turn = [
+        gpt2.prune_until_stable([head for head in order if head in kept], second, BAR)
+        for order, kept in zip(orders, one, strict=True)
+    ]
+    averaged = pruned(lambda kept: (paper(kept) + second(kept)) / 2)
+
+    def top(cost: Callable[[Head], float]) -> list[Circuit]:
+        """As many heads as in "both wordings", those with the largest `cost` first."""
+        ranked = sorted(heads, key=cost, reverse=True)
+        return [tuple(sorted(ranked[: len(wanted)])) for wanted in both]
+
+    def without(head: Head, score: Score) -> float:
+        return score(tuple(other for other in heads if other != head))
+
+    ranked = top(lambda head: -without(head, paper))
+    added = []  # the random heads of each run
+    for seed in range(8):
+        rng, drawn = random.Random(seed), set()
+
+        def sample(
+            options: Sequence[Head], count: int, rng: random.Random = rng, drawn: set = drawn
+        ) -> list[Head]:
+            assert 0 <= count <= len(options), f"You draw {count} of {len(options)} heads."
+            new = rng.sample(list(options), count)
+            drawn.update(new)
+            return new
+
+        answer = function(
+            [list(order) for order in orders], gpt2.prune_until_stable, paper, second, sample
+        )
+        assert isinstance(answer, dict) and set(answer) == set(RECIPES), (
+            f"Return a dictionary with the keys {', '.join(map(repr, RECIPES))}."
+        )
+        assert all(len(answer[name]) == len(orders) for name in RECIPES), (
+            "Return one circuit per order in each of the four lists."
+        )
+        found = {name: [tuple(sorted(one)) for one in answer[name]] for name in RECIPES}
+        assert found["one wording"] == one, (
+            'Not yet. A circuit of "one wording" keeps at least 0.8 of the margin in `paper`.'
+        )
+        for wrong, message in (
+            (
+                averaged,
+                (
+                    "You prune with the average of two scores. Then 1.2 in one wording makes up "
+                    "for 0.4 in the other. Each wording has to reach 0.8 on its own."
+                ),
+            ),
+            (pruned(second), '"both wordings" has to pass in `paper`, too.'),
+            (one, '"both wordings" has to pass in `second`, too.'),
+            (
+                in_turn,
+                (
+                    "You prune for one wording, and then prune the result for the other. That can "
+                    "break the first promise. Ask for both each time a head might go."
+                ),
+            ),
+        ):
+            assert found["both wordings"] != wrong, message
+        assert found["both wordings"] == both, (
+            'Not yet. A circuit of "both wordings" keeps at least 0.8 in `paper` and in `second`.'
+        )
+        check_random_heads(answer["random heads"], one, both, drawn)
+        added.append([set(new) - set(old) for new, old in zip(found["random heads"], one)])
+        for wrong, message in (
+            (top(lambda head: without(head, paper)), "You kept the heads that cost least."),
+            (
+                top(lambda head: paper((head,))),
+                "You ranked the heads by what each one keeps alone. Remove one and keep the rest.",
+            ),
+            (
+                top(lambda head: abs(1 - without(head, paper))),
+                "Removing some heads raises the score. Those cost nothing, so they come last.",
+            ),
+            (top(lambda head: -without(head, second)), "Rank the heads in `paper`."),
+        ):
+            assert found["single removal"] != wrong, message
+        assert [*map(len, found["single removal"])] == [*map(len, both)], (
+            '"single removal" should be as large as "both wordings" for the same order.'
+        )
+        assert found["single removal"] == ranked, (
+            'Not yet. "single removal" compares seven scores here: all heads but one, in `paper`. '
+            "It keeps the heads with the lowest of them."
+        )
+    for small, wanted, *extra in zip(one, both, *added, strict=True):
+        assert len(wanted) <= len(small) or len({frozenset(new) for new in extra}) > 1, (
+            "We ran your function eight times, and `sample` drew differently each time. But one of "
+            "your circuits always got the same extra heads. Use what `sample` returns."
+        )
+
+
+def check_random_heads(
+    found: Sequence[Circuit], one: Sequence[Circuit], both: Sequence[Circuit], drawn: set[Head]
+) -> None:
+    for small, wanted, larger in zip(one, both, found, strict=True):
+        assert set(small) <= set(larger), (
+            '"random heads" keeps every head of the circuit of "one wording".'
+        )
+        assert len(set(larger)) == len(larger), (
+            "You added a head that the circuit already has. Draw from the others."
+        )
+        goal = max(len(small), len(wanted))
+        assert len(larger) == goal, (
+            f'For one order, "one wording" leaves {len(small)} heads and "both wordings" '
+            f'{len(wanted)}. "random heads" should then have {goal}, and yours has {len(larger)}.'
+        )
+        assert set(larger) - set(small) <= drawn, "Draw the extra heads with `sample`."
+
+
+BROKEN = '''
+def broken_compare_second_wording(orders, prune, paper, second, sample):
+    def average(kept):
+        return (paper(kept) + second(kept)) / 2
+
+    one = [prune(order, paper, 0.8) for order in orders]
+    both = [prune(order, average, 0.8) for order in orders]
+    heads = sorted(orders[0])
+    without = {gone: paper(tuple(head for head in heads if head != gone)) for gone in heads}
+    ranked = sorted(heads, key=lambda head: without[head])
+    larger = []
+    for order, small, wanted in zip(orders, one, both):
+        others = [head for head in order if head not in small]
+        larger.append((*small, *sample(others, max(0, len(wanted) - len(small)))))
+    return {
+        "one wording": one,
+        "both wordings": both,
+        "random heads": larger,
+        "single removal": [tuple(ranked[: len(wanted)]) for wanted in both],
+    }
+'''
+BROKEN_RUN = "w22b.experiment(compare_second_wording=broken_compare_second_wording, orders=8)"
+
+
+if __name__ == "__main__":
+    core.command("W22b", experiment, summary, draw)

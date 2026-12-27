@@ -1,0 +1,226 @@
+{
+ "GPT-2": {
+  "prompts": 96,
+  "layer": 8,
+  "slot": {
+   "whole prompt": {
+    "mean": -5.172,
+    "interval": [
+     -5.458,
+     -4.885
+    ]
+   },
+   "mixed patch": {
+    "mean": -1.32,
+    "interval": [
+     -1.415,
+     -1.225
+    ]
+   },
+   "forecast": {
+    "mean": -1.37,
+    "interval": [
+     -1.474,
+     -1.265
+    ]
+   },
+   "first name repeats": -1.538,
+   "second name repeats": -1.101,
+   "right before": 96,
+   "right to wrong": 13
+  },
+  "slot, random silent half": {
+   "whole prompt": {
+    "mean": -5.172,
+    "interval": [
+     -5.458,
+     -4.885
+    ]
+   },
+   "mixed patch": {
+    "mean": 0.11,
+    "interval": [
+     0.098,
+     0.123
+    ]
+   },
+   "forecast": {
+    "mean": 0.022,
+    "interval": [
+     0.015,
+     0.028
+    ]
+   },
+   "first name repeats": 0.124,
+   "second name repeats": 0.096,
+   "right before": 96,
+   "right to wrong": 0
+  },
+  "book or ring": {
+   "whole prompt": {
+    "mean": -0.017,
+    "interval": [
+     -0.067,
+     0.034
+    ]
+   },
+   "mixed patch": {
+    "mean": -2.605,
+    "interval": [
+     -2.714,
+     -2.501
+    ]
+   },
+   "forecast": {
+    "mean": -2.521,
+    "interval": [
+     -2.667,
+     -2.38
+    ]
+   },
+   "first name repeats": -2.832,
+   "second name repeats": -2.379,
+   "right before": 96,
+   "right to wrong": 41
+  },
+  "drink or ball": {
+   "whole prompt": {
+    "mean": -0.431,
+    "interval": [
+     -0.51,
+     -0.353
+    ]
+   },
+   "mixed patch": {
+    "mean": -3.08,
+    "interval": [
+     -3.225,
+     -2.943
+    ]
+   },
+   "forecast": {
+    "mean": -3.191,
+    "interval": [
+     -3.398,
+     -2.989
+    ]
+   },
+   "first name repeats": -3.52,
+   "second name repeats": -2.641,
+   "right before": 96,
+   "right to wrong": 65
+  },
+  "key or map": {
+   "whole prompt": {
+    "mean": -0.033,
+    "interval": [
+     -0.172,
+     0.107
+    ]
+   },
+   "mixed patch": {
+    "mean": -3.465,
+    "interval": [
+     -3.588,
+     -3.345
+    ]
+   },
+   "forecast": {
+    "mean": -3.552,
+    "interval": [
+     -3.732,
+     -3.378
+    ]
+   },
+   "first name repeats": -3.47,
+   "second name repeats": -3.46,
+   "right before": 96,
+   "right to wrong": 78
+  }
+ },
+ "SmolLM2": {
+  "prompts": 48,
+  "layer": 20,
+  "slot": {
+   "whole prompt": {
+    "mean": -10.382,
+    "interval": [
+     -10.796,
+     -9.944
+    ]
+   },
+   "mixed patch": {
+    "mean": -1.517,
+    "interval": [
+     -1.703,
+     -1.335
+    ]
+   },
+   "forecast": {
+    "mean": -1.877,
+    "interval": [
+     -2.07,
+     -1.672
+    ]
+   },
+   "first name repeats": -1.164,
+   "second name repeats": -1.869,
+   "right before": 48,
+   "right to wrong": 1
+  },
+  "slot, random silent half": {
+   "whole prompt": {
+    "mean": -10.382,
+    "interval": [
+     -10.796,
+     -9.944
+    ]
+   },
+   "mixed patch": {
+    "mean": 0.376,
+    "interval": [
+     0.323,
+     0.43
+    ]
+   },
+   "forecast": {
+    "mean": -0.057,
+    "interval": [
+     -0.065,
+     -0.049
+    ]
+   },
+   "first name repeats": 0.333,
+   "second name repeats": 0.42,
+   "right before": 48,
+   "right to wrong": 0
+  },
+  "book or ring": {
+   "whole prompt": {
+    "mean": -0.214,
+    "interval": [
+     -0.333,
+     -0.1
+    ]
+   },
+   "mixed patch": {
+    "mean": -2.503,
+    "interval": [
+     -2.719,
+     -2.292
+    ]
+   },
+   "forecast": {
+    "mean": -2.048,
+    "interval": [
+     -2.234,
+     -1.865
+    ]
+   },
+   "first name repeats": -2.284,
+   "second name repeats": -2.723,
+   "right before": 48,
+   "right to wrong": 1
+  }
+ }
+}

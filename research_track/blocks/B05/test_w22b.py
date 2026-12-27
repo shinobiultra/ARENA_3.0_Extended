@@ -1,0 +1,357 @@
+"""Check W22's second exercise against wrong answers, the scores behind it and its saved results."""
+
+import re
+from textwrap import dedent
+
+import pytest
+
+torch = pytest.importorskip("torch")
+pytest.importorskip("transformers")
+pytest.importorskip("matplotlib")
+
+from . import gpt2_circuits as gpt2
+from . import gpt2_core as core
+from . import w22_models, w22b
+
+
+@pytest.fixture(scope="module")
+def model():
+    try:
+        return gpt2.load()
+    except OSError:
+        pytest.skip("GPT-2 is not in the local cache")
+
+
+def broken():
+    namespace = {}
+    exec(dedent(w22b.BROKEN), namespace)  # noqa: S102
+    return namespace["broken_compare_second_wording"]
+
+
+# The exercise
+
+
+def with_loops(orders, prune, paper, second, sample):
+    """Yes or no as a score, lists instead of tuples, and random heads one at a time."""
+
+    def passes_both(kept):
+        return float(paper(kept) >= 0.8 and second(kept) >= 0.8)
+
+    found = {name: [] for name in w22b.RECIPES}
+    for order in orders:
+        one, both = list(prune(order, paper, 0.8)), list(prune(order, passes_both, 1))
+        larger = list(one)
+        while len(larger) < len(both):
+            larger += sample([head for head in order if head not in larger], 1)
+        cost = {gone: paper([*order]) - paper([h for h in order if h != gone]) for gone in order}
+        found["one wording"].append(one)
+        found["both wordings"].append(both)
+        found["random heads"].append(larger)
+        found["single removal"].append(
+            sorted(order, key=cost.__getitem__, reverse=True)[: len(both)]
+        )
+    return found
+
+
+def with_a_shuffle(orders, prune, paper, second, sample):
+    """Shuffle all other heads and take them from the end, which empties the list from `sample`."""
+    found = w22b.compare_second_wording(orders, prune, paper, second, sample)
+    for place, (order, small) in enumerate(zip(orders, found["one wording"], strict=True)):
+        others = [head for head in order if head not in small]
+        shuffled, larger = sample(others, len(others)), list(small)
+        while len(larger) < len(found["both wordings"][place]):
+            larger.append(shuffled.pop())
+        found["random heads"][place] = tuple(larger)
+    return found
+
+
+@pytest.mark.parametrize("answer", [w22b.compare_second_wording, with_loops, with_a_shuffle])
+def test_check_accepts_correct_answers(answer):
+    w22b.check(answer)
+
+
+def but(name, change):
+    """The right answer, except for one of the four lists."""
+
+    def answer(orders, prune, paper, second, sample):
+        found = w22b.compare_second_wording(orders, prune, paper, second, sample)
+        return {**found, name: change(orders, prune, paper, second, sample, found)}
+
+    return answer
+
+
+def in_turn(orders, prune, paper, second, sample, found):
+    kept = zip(orders, found["one wording"], strict=True)
+    return [prune([head for head in order if head in one], second, 0.8) for order, one in kept]
+
+
+def fill(choose):
+    """Another way to make the circuits larger."""
+
+    def change(orders, prune, paper, second, sample, found):
+        rows = zip(orders, found["one wording"], found["both wordings"], strict=True)
+        return [
+            (*small, *choose(order, small, max(0, len(wanted) - len(small)), sample))
+            for order, small, wanted in rows
+        ]
+
+    return change
+
+
+def others(order, small):
+    return [head for head in order if head not in small]
+
+
+def unlisted(order, small, count, sample):
+    return sample(order, count)
+
+
+def one_more(order, small, count, sample):
+    return sample(others(order, small), count + 1)
+
+
+def the_next(order, small, count, sample):
+    return others(order, small)[:count]
+
+
+def sorted_shuffle(order, small, count, sample):
+    rest = others(order, small)
+    return sorted(sample(rest, len(rest)))[:count]
+
+
+def from_a_fixed_pool(order, small, count, sample):
+    return sample(sorted(others(order, small))[:count], count)
+
+
+def to_the_average_size(orders, prune, paper, second, sample, found):
+    goal = round(sum(map(len, found["both wordings"])) / len(orders))
+    return [
+        (*small, *sample(others(order, small), max(0, goal - len(small))))
+        for order, small in zip(orders, found["one wording"], strict=True)
+    ]
+
+
+def rank(cost, size="both wordings"):
+    """Another way to choose the heads without pruning."""
+
+    def change(orders, prune, paper, second, sample, found):
+        heads = sorted(orders[0])
+
+        def without(head, score=paper):
+            return score(tuple(other for other in heads if other != head))
+
+        ranked = sorted(heads, key=lambda head: cost(head, without, paper, second))
+        return [ranked[: len(wanted)] for wanted in found[size]]
+
+    return change
+
+
+@pytest.mark.parametrize(
+    ("mistake", "message"),
+    [
+        (broken(), "average of two scores"),
+        (but("one wording", lambda *a: a[-1]["both wordings"]), "at least 0.8 of the margin"),
+        (but("both wordings", in_turn), "break the first promise"),
+        (but("both wordings", lambda *a: a[-1]["one wording"]), "pass in `second`"),
+        (but("random heads", fill(unlisted)), "already has"),
+        (but("random heads", fill(one_more)), "should then have"),
+        (but("random heads", to_the_average_size), "should then have"),
+        (but("random heads", fill(the_next)), "with `sample`"),
+        (but("random heads", fill(sorted_shuffle)), "same extra heads"),
+        (but("random heads", fill(from_a_fixed_pool)), "same extra heads"),
+        (but("random heads", lambda *a: a[-1]["both wordings"]), "keeps every head"),
+        (but("single removal", rank(lambda h, w, p, s: -w(h))), "cost least"),
+        (but("single removal", rank(lambda h, w, p, s: -p((h,)))), "keeps alone"),
+        (but("single removal", rank(lambda h, w, p, s: -abs(1 - w(h)))), "raises the score"),
+        (but("single removal", rank(lambda h, w, p, s: w(h, s))), "in `paper`"),
+        (but("single removal", rank(lambda h, w, p, s: w(h), "one wording")), "as large as"),
+        (lambda *a: None, "Return a dictionary"),
+        (but("one wording", lambda *a: []), "one circuit per order"),
+    ],
+)
+def test_check_names_the_mistake(mistake, message):
+    with pytest.raises(AssertionError, match=message):
+        w22b.check(mistake)
+
+
+# The comparison
+
+
+class Invented:
+    """Every prompt has a margin of 1. A circuit is one head, and its place says what it keeps."""
+
+    def __init__(self, change: float) -> None:
+        self.change = change  # what the second half of the prompts loses
+
+    def margins(self, kept):
+        if len(kept) > 1:
+            return torch.ones(48)
+        share = kept[0][1] / 10 + 0.01 + 0.1 * torch.linspace(-1, 1, 24)
+        return torch.stack([share, share - self.change], 1).flatten()
+
+    def halves(self, kept):
+        raise NotImplementedError("The judge splits the margins itself.")
+
+
+def judged(circuits, **changes):
+    tests = {name: Invented(change) for name, change in changes.items()}
+    second = torch.arange(48) % 2 == 1
+    found = {name: circuits for name in w22b.RECIPES}
+    return w22b.judge(found, tests, gpt2.CANDIDATES, second, draws=500)
+
+
+def test_the_judge_looks_at_both_halves_and_keeps_the_pairs():
+    circuits = [((7, place),) for place in range(15)]  # they keep 1% to 141%
+    for row in judged(circuits, easy=0.0, hard=0.25).values():
+        # At least 80%: from 0.81 up in "easy", and from 1.11 up in "hard".
+        assert row["at least 80%"]["mean"] == pytest.approx((7 + 4) / 30)
+        # Up to 120%: 0.81 to 1.11 in "easy". In "hard", only 1.11, with 0.86 in the other half.
+        assert row["80% to 120%"]["mean"] == pytest.approx((4 + 1) / 30)
+        for measure in w22b.MEASURES:
+            low, high = row[measure]["interval"]
+            assert low < row[measure]["mean"] < high
+            # The same circuits under two names differ by nothing, whatever we draw.
+            assert row[measure]["ahead of both wordings"] == {"mean": 0, "interval": [0, 0]}
+
+
+def test_the_interval_covers_the_prompts():
+    """One circuit for all orders: only the prompts can move the result."""
+    row = judged([((7, 8),)] * 16, even=0.0)["one wording"]
+    low, high = row["distance"]["interval"]
+    assert row["distance"]["mean"] == pytest.approx(0.19, abs=1e-6)
+    assert 0.02 < high - low < 0.1
+
+
+@torch.no_grad()
+def test_the_task_needs_the_candidates_in_every_sentence(model):
+    pruning, calibration = gpt2.deal(12, 12, seed=1)
+    for wording in w22b.WORDINGS.values():
+        circuit = gpt2.Circuit(pruning, calibration, wording)
+        assert circuit.score(gpt2.CANDIDATES) == pytest.approx(1, abs=1e-4)
+        assert circuit.halves(gpt2.CANDIDATES) == pytest.approx([1, 1], abs=1e-4)
+        assert circuit.score(()) < w22b.BAR / 2  # without the 17 heads, the margin is gone
+        assert circuit.batch.clean.mean() > 0.8  # GPT-2 can do the task in this sentence
+
+
+def test_a_small_run_keeps_its_promises(model):
+    result = w22b.experiment(orders=2, count=8)
+    recipes = result["recipes"]
+    assert set(recipes) == set(w22b.RECIPES)
+    assert set(recipes["one wording"]["kept"]) == set(w22b.WORDINGS) - {"paper", "third"}
+    ranked = list(result["cost alone"])
+    for small, wanted, larger, single in zip(
+        *(recipes[name]["circuits"] for name in w22b.RECIPES), strict=True
+    ):
+        assert set(small) <= set(larger)
+        assert len(larger) == max(len(small), len(wanted))
+        assert set(single) == set(ranked[: len(wanted)])
+    assert w22b.draw(core.readable(result)).axes
+    pruning, _, _, calibration = gpt2.deal(8, 8, 8, 8, seed=w22b.SEED)
+    names = recipes["both wordings"]["circuits"][0]
+    kept = [(int(layer), int(head)) for layer, head in (name.split(".") for name in names)]
+    for name in ("paper", "third"):
+        assert min(gpt2.Circuit(pruning, calibration, w22b.WORDINGS[name]).halves(kept)) >= w22b.BAR
+
+
+# The saved results
+
+
+def guide() -> str:
+    """The second exercise of W22, on one line, with plain minus signs."""
+    text = (core.HERE / "README.md").read_text(encoding="utf-8")
+    week = next(part for part in re.split(r"(?m)^## ", text) if part.startswith("W22"))
+    return " ".join(week.split("### Second exercise")[1].split()).replace("\N{MINUS SIGN}", "-")
+
+
+def test_guide_shows_the_real_sentences():
+    text = guide()
+    for name in ("work", "saw", "call"):
+        sentence = gpt2.Item(("Mary", "John"), 1, "store", "book").text(w22b.WORDINGS[name])
+        assert f"| {name} | *{sentence}* |" in text
+
+
+def test_guide_quotes_the_saved_result():
+    result, text, percent = core.saved("W22b"), guide(), w22b.percent
+    recipes = result["recipes"]
+    counts = {
+        name: [percent(row[measure]["mean"]) for measure in w22b.MEASURES]
+        for name, row in recipes.items()
+    }
+    quotes = [
+        f"| {name.capitalize()} | {row['size']:.1f} | {counts[name][0]} |"
+        for name, row in recipes.items()
+    ]
+    lead = recipes["single removal"]["at least 80%"]["ahead of both wordings"]
+    low, high = (100 * end for end in lead["interval"])
+    away = {name: f"{100 * row['distance']['mean']:.0f}" for name, row in recipes.items()}
+    with_the_head = sum(w22b.AGAINST in one for one in recipes["both wordings"]["circuits"])
+    quotes += [
+        f"{100 * lead['mean']:.0f} points ahead of both wordings (95% interval {low:.0f} to {high:.0f}",
+        (
+            f"Both wordings, with {counts['both wordings'][1]}. Random heads get "
+            f"{counts['random heads'][1]}, one wording {counts['one wording'][1]}, and the "
+            f"ranking {counts['single removal'][1]}"
+        ),
+        (
+            f"its circuits are {away['single removal']} points away from 100%, those of both "
+            f"wordings only {away['both wordings']}"
+        ),
+        f"With both wordings, {with_the_head} of {result['orders']} circuits keep it",
+    ]
+    assert not [quote for quote in quotes if quote not in text]
+    assert low > 0  # "it isn't close"
+    assert result["cost alone"][w22b.AGAINST] < 0  # "Removing it alone raises the score"
+    assert not any(w22b.AGAINST in one for one in recipes["single removal"]["circuits"])
+    # "some keep more than twice its margin"
+    assert max(max(halves) for halves in recipes["single removal"]["kept"]["new"]) > 2
+
+
+def test_guide_quotes_the_longer_run():
+    result, text, percent = core.saved("W22_models"), guide(), w22b.percent
+    found, (least, both_ends, distance) = result["GPT-2"], w22b.MEASURES
+    assert len(found) == 3  # "three new sets of prompts"
+
+    def ahead(measure):
+        return w22_models.compared(found, measure, "both wordings", "single removal")
+
+    def mean(recipe, second, measure, model="GPT-2"):
+        rows = [every["second wordings"][second] for every in result[model].values()]
+        return w22_models.average(rows, recipe, measure)
+
+    # "In all 15 comparisons, the ranking has more circuits above 80%, and both wordings has more
+    # between 80% and 120%."
+    count = len(found) * len(w22_models.SECOND)
+    assert ahead(least) == [0, 0, count]
+    assert ahead(both_ends) == [count, 0, 0]
+    closer = ahead(distance)[2]  # a smaller distance is better
+    quotes = [f"In all {count} comparisons", f"is closer in only {closer} of the {count}"]
+    # "with *work*, it does no better than random heads"
+    better = [
+        second
+        for second in w22_models.SECOND
+        if all(
+            mean("both wordings", second, measure) > mean("random heads", second, measure)
+            for measure in (least, both_ends)
+        )
+    ]
+    assert set(w22_models.SECOND) - set(better) == {"work"}
+
+    models = [result["circuits"][name] for name in w22_models.MODELS]
+    counts = [len(row["circuits"]) for row in models]
+    quotes.append(f"| Different circuits from 40 orders | {counts[0]} | {counts[1]} |")
+    for test in ("new", "third"):
+        cells = [
+            f"{sum(min(halves) >= w22b.BAR for halves in row['tests'][test]['halves'])} of {size}"
+            for row, size in zip(models, counts, strict=True)
+        ]
+        quotes.append(f"| Pass in both halves, {test} sentence | {' | '.join(cells)} |")
+    alone = [percent(row["best head alone"]["kept"]) for row in models]
+    quotes.append(f"| Best single head keeps | {' | '.join(alone)} |")
+    assert models[1]["best head alone"]["head"] == "23.3"
+    cells = [
+        percent(mean(recipe, "third", measure, "SmolLM2"))
+        for measure in (least, both_ends)
+        for recipe in ("single removal", "both wordings")
+    ]
+    quotes.append("{} against {}, and {} against {} with the upper limit".format(*cells))
+    assert not [quote for quote in quotes if quote not in text]

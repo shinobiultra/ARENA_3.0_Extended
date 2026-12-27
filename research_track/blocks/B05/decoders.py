@@ -11,16 +11,24 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 from functools import cached_property, lru_cache
+from typing import Any
 
 import torch
 from torch import Tensor
 
-# Name -> repository, revision, and the files to download.
+# Name -> repository and revision.
 MODELS = {
     "GPT-2": ("gpt2", "607a30d783dfa663caf39e06633721c8d4cfcd7e"),
-    "SmolLM2": ("HuggingFaceTB/SmolLM2-135M", "93efa2f097d58c2a74874c7e644dbc9b0cee75a2"),
+    "SmolLM2": (
+        "HuggingFaceTB/SmolLM2-135M",
+        "93efa2f097d58c2a74874c7e644dbc9b0cee75a2",
+    ),
     "Qwen2.5": ("Qwen/Qwen2.5-0.5B", "060db6499f32faf8b98477b0a26969ef7d8b9987"),
 }
+FILES = (
+    "config.json generation_config.json merges.txt model.safetensors special_tokens_map.json "
+    "tokenizer.json tokenizer_config.json vocab.json"
+)
 START = "<|endoftext|>"  # all three models have this token, and we put it before every text
 
 
@@ -29,8 +37,8 @@ class Decoder:
     """One model. `states[:, k]` is the residual stream after k blocks, as in `gpt2_core`."""
 
     name: str
-    tokenizer: object
-    model: torch.nn.Module
+    tokenizer: Any
+    model: Any
 
     @cached_property
     def _parts(self) -> tuple:
@@ -93,14 +101,15 @@ class Decoder:
     def run_block(self, index: int, resid: Tensor, may_read: Tensor | None = None) -> Tensor:
         """Run one block on `[text, position, width]`. By default, no word reads a later one.
 
-        `may_read` is True where row i may read column j, `[position, position]` or
-        `[text, 1, position, position]`.
+        `may_read` is True where row i may read column j: `[position, position]` or
+        `[text, head, position, position]`, where text and head may be 1.
         """
         length = resid.shape[1]
         if may_read is None:
             may_read = torch.ones(length, length, dtype=torch.bool).tril()
         mask = torch.zeros(may_read.shape).masked_fill(~may_read, torch.finfo(torch.float32).min)
-        mask = mask.expand(len(resid), 1, length, length)
+        heads = mask.shape[1] if mask.ndim == 4 else 1
+        mask = mask.expand(len(resid), heads, length, length)
         extra = {}
         if self.name != "GPT-2":
             places = torch.arange(length)[None]
@@ -137,8 +146,15 @@ def load(name: str) -> Decoder:
 
     repository, revision = MODELS[name]
     where = {"revision": revision, "local_files_only": True}
-    tokenizer = AutoTokenizer.from_pretrained(repository, **where)
-    model = AutoModelForCausalLM.from_pretrained(
-        repository, dtype=torch.float32, attn_implementation="eager", **where
-    )
+    try:
+        tokenizer = AutoTokenizer.from_pretrained(repository, **where)
+        model = AutoModelForCausalLM.from_pretrained(
+            repository, dtype=torch.float32, attn_implementation="eager", **where
+        )
+    except OSError as error:
+        files = FILES if name == "SmolLM2" else FILES.replace("special_tokens_map.json ", "")
+        raise FileNotFoundError(
+            f"{name} isn't in your Hugging Face cache yet. Download it once:\n\n"
+            f"hf download {repository} {files} --revision {revision}"
+        ) from error
     return Decoder(name, tokenizer, model.eval().requires_grad_(False))

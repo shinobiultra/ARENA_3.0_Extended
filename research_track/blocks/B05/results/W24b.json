@@ -1,0 +1,160 @@
+{
+ "GPT-2": {
+  "prompts": 64,
+  "sender": "8.6",
+  "reader": "9.9",
+  "example": {
+   "paper": "When Tom and James went to the park, James gave a map to",
+   "new": "Yesterday Tom met James at the park, and later James handed the map to"
+  },
+  "from": {
+   "paper": {
+    "paper": {
+     "mean": -0.457,
+     "interval": [
+      -0.525,
+      -0.389
+     ]
+    },
+    "new": {
+     "mean": -0.198,
+     "interval": [
+      -0.241,
+      -0.159
+     ]
+    }
+   },
+   "new": {
+    "paper": {
+     "mean": -0.051,
+     "interval": [
+      -0.06,
+      -0.043
+     ]
+    },
+    "new": {
+     "mean": -0.027,
+     "interval": [
+      -0.034,
+      -0.021
+     ]
+    }
+   }
+  },
+  "from new, as loud as paper": {
+   "paper": {
+    "mean": -0.181,
+    "interval": [
+     -0.214,
+     -0.15
+    ]
+   },
+   "new": {
+    "mean": -0.087,
+    "interval": [
+     -0.111,
+     -0.065
+    ]
+   }
+  },
+  "size of the change": {
+   "paper": 13.504,
+   "new": 4.746
+  },
+  "donor and prompt from different sentences": {
+   "paper to new": {
+    "mean": -0.134,
+    "interval": [
+     -0.171,
+     -0.1
+    ]
+   },
+   "new to paper": {
+    "mean": -0.251,
+    "interval": [
+     -0.309,
+     -0.194
+    ]
+   }
+  }
+ },
+ "SmolLM2": {
+  "prompts": 64,
+  "sender": "20.0",
+  "reader": "23.7",
+  "example": {
+   "paper": "When Tom and James went to the park, James gave a map to",
+   "new": "Yesterday Tom met James at the park, and later James handed the map to"
+  },
+  "from": {
+   "paper": {
+    "paper": {
+     "mean": -1.435,
+     "interval": [
+      -1.617,
+      -1.269
+     ]
+    },
+    "new": {
+     "mean": -1.236,
+     "interval": [
+      -1.358,
+      -1.118
+     ]
+    }
+   },
+   "new": {
+    "paper": {
+     "mean": -0.615,
+     "interval": [
+      -0.694,
+      -0.536
+     ]
+    },
+    "new": {
+     "mean": -0.566,
+     "interval": [
+      -0.632,
+      -0.503
+     ]
+    }
+   }
+  },
+  "from new, as loud as paper": {
+   "paper": {
+    "mean": -1.406,
+    "interval": [
+     -1.579,
+     -1.246
+    ]
+   },
+   "new": {
+    "mean": -1.199,
+    "interval": [
+     -1.316,
+     -1.085
+    ]
+   }
+  },
+  "size of the change": {
+   "paper": 50.14,
+   "new": 22.675
+  },
+  "donor and prompt from different sentences": {
+   "paper to new": {
+    "mean": -0.999,
+    "interval": [
+     -1.119,
+     -0.881
+    ]
+   },
+   "new to paper": {
+    "mean": -0.987,
+    "interval": [
+     -1.121,
+     -0.861
+    ]
+   }
+  }
+ }
+}

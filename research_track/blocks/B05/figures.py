@@ -67,11 +67,11 @@ def w21(data: dict):
 
 
 def w22(data: dict):
-    circuits = sorted(data["circuits"], key=lambda row: row["transfer"])
+    circuits = sorted(data["circuits"], key=lambda row: (row["new"], row["kept"]))
     count = {head: sum(head in row["kept"] for row in circuits) for head in data["heads"]}
     heads = sorted(count, key=count.__getitem__, reverse=True)
-    figure, (top, bottom) = plt.subplots(
-        2, 1, figsize=(8.4, 6.2), sharex=True, height_ratios=(3, 1.35), layout="constrained"
+    figure, (top, *below) = plt.subplots(
+        3, 1, figsize=(8.4, 7.4), sharex=True, height_ratios=(3, 1.2, 1.7), layout="constrained"
     )
     for x, row in enumerate(circuits):
         for y, head in enumerate(heads):
@@ -84,20 +84,31 @@ def w22(data: dict):
     style(top)
     top.grid(False)
     top.spines["bottom"].set_visible(False)
-    bottom.axhline(1, color=INK, linewidth=1.2, linestyle=(0, (4, 3)))
-    bottom.text(0, 1.04, "whole model", color=MUTED, fontsize=9)
-    for name, color, label in (
-        ("fit", MUTED, "prompts used for pruning"),
-        ("transfer", ORANGE, "new sentence"),
-    ):
-        values = [row[name] for row in circuits]
-        bottom.plot(range(len(values)), values, "o", color=color, markersize=5, label=label)
-    bottom.set_ylim(0, 1.6)
-    bottom.set_ylabel("Margin kept", color=MUTED)
-    bottom.set_xticks([])
-    bottom.set_xlabel(f"{len(circuits)} pruning orders, sorted by transfer", color=MUTED)
-    bottom.legend(frameon=False, fontsize=9, loc="upper center", ncols=2, labelcolor=INK)
-    style(bottom, "y")
+    for axis, name in zip(below, ("paper", "new"), strict=True):
+        axis.axhline(80, color=INK, linewidth=1.2, linestyle=(0, (4, 3)))
+        for half, color, marker, label in (
+            (0, ORANGE, "^", "the first name repeats"),
+            (1, AQUA, "v", "the second name repeats"),
+        ):
+            shares = [100 * row["halves"][name][half] for row in circuits]
+            axis.plot(range(len(shares)), shares, marker, color=color, markersize=6, label=label)
+        low, high = axis.get_ylim()
+        axis.set_ylim(min(0, low), max(120, high))
+        axis.set_title(SENTENCES[name], loc="left", fontsize=10.5, color=INK)
+        axis.set_ylabel("Margin kept (%)", color=MUTED)
+        axis.set_xticks([])
+        style(axis, "y")
+    below[-1].set_xlabel(
+        f"{len(circuits)} pruning orders, sorted by the margin kept in the new sentence",
+        color=MUTED,
+    )
+    figure.legend(
+        *below[0].get_legend_handles_labels(),
+        loc="outside lower center",
+        ncols=2,
+        frameon=False,
+        labelcolor=INK,
+    )
     return titled(
         figure, f"{len(circuits)} pruning orders leave {data['distinct']} different circuits"
     )

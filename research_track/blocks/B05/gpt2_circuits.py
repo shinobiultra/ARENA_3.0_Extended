@@ -35,6 +35,7 @@ CANDIDATES: tuple[Head, ...] = (
     *((9, 0), (9, 6), (9, 7), (9, 9), (10, 0), (10, 1), (10, 2), (10, 6), (10, 7), (10, 10)),
     *((11, 2), (11, 9), (11, 10)),
 )
+WEIGHED: tuple[Head, ...] = ((8, 6), (9, 9), (10, 7))  # W22 measures what these three are worth
 PAPER = "When{first} and{second} went to the {place},{repeat} gave a {thing} to"
 NEW = "Yesterday{first} met{second} at the {place}, and later{repeat} handed the {thing} to"
 THIRD = "After{first} and{second} left the {place},{repeat} decided to pass the {thing} to"
@@ -444,8 +445,7 @@ class Circuit:
     """Score a set of kept heads. Every other candidate is replaced by its mean output.
 
     The means come from separate prompts with the same sentence, so a head that is removed says
-    what it says on average there. Only the set of heads carries over between sentences. Pass
-    `average_over` to take the means from another sentence, which carries them over too.
+    what it says on average there. Only the set of heads carries over between sentences.
     """
 
     def __init__(
@@ -453,10 +453,9 @@ class Circuit:
         prompts: list[Item],
         calibration: list[Item],
         template: str,
-        average_over: str | None = None,
     ) -> None:
         self.batch = Batch(prompts, template)
-        both = Batch([*calibration, *map(repeat_other_name, calibration)], average_over or template)
+        both = Batch([*calibration, *map(repeat_other_name, calibration)], template)
         self.means = {layer: both.trace.heads[layer].mean(0) for layer in range(FIRST, LAYERS)}
         # The state after a layer depends only on the heads kept up to that layer.
         self.states: dict[tuple[int, frozenset[Head]], Tensor] = {}
@@ -498,8 +497,14 @@ class Circuit:
     def score(self, kept: Sequence[Head]) -> float:
         return (self.margins(kept).mean() / self.batch.clean.mean()).item()
 
-    def coverage(self, kept: Sequence[Head]) -> float:
-        return 100 * (self.margins(kept) > 0).float().mean().item()
+    def halves(self, kept: Sequence[Head]) -> list[float]:
+        """The same share, once where the first name repeats and once where the second does."""
+        parts = zip(self.by_half(self.margins(kept)), self.by_half(self.batch.clean), strict=True)
+        return [part / whole for part, whole in parts]
+
+    def by_half(self, margins: Tensor) -> list[float]:
+        second = torch.tensor([item.slot == 1 for item in self.batch.items])
+        return [margins[half].mean().item() for half in (~second, second)]
 
 
 def prune_until_stable(
@@ -523,16 +528,13 @@ def pruning_orders(
     threshold: float = 0.8,
     prune: Callable[..., Sequence[Head]] = greedy_prune,
 ) -> dict:
-    """Prune the same 17 heads in many orders, then test every head in every circuit found."""
-    fit_items, test_items, other_items, calibration = deal(*[count] * 4, seed=22)
+    """Prune the same 17 heads in many orders, then test the circuits in three sentences."""
+    fit_items, *test_items, calibration = deal(*[count] * 4, seed=22)
     fit = Circuit(fit_items, calibration, PAPER)
-    # The same names, places and objects in every sentence, so only the wording changes. The last
-    # test keeps the new sentence and changes the names, places and objects instead.
+    # The same names, places and objects in every sentence, so only the wording changes.
     tests = {
-        "fresh": Circuit(test_items, calibration, PAPER),
-        "transfer": Circuit(test_items, calibration, NEW),
-        "third template": Circuit(test_items, calibration, THIRD),
-        "transfer again": Circuit(other_items, calibration, NEW),
+        name: Circuit([item for items in test_items for item in items], calibration, sentence)
+        for name, sentence in (("paper", PAPER), ("new", NEW), ("third", THIRD))
     }
     rng = random.Random(0)
     schedule = [list(CANDIDATES), list(CANDIDATES)[::-1]]
@@ -545,7 +547,7 @@ def pruning_orders(
                 "kept": kept,
                 "fit": fit.score(kept),
                 **{name: circuit.score(kept) for name, circuit in tests.items()},
-                "transfer coverage (%)": tests["transfer"].coverage(kept),
+                "halves": {name: circuit.halves(kept) for name, circuit in tests.items()},
             }
         )
     found = [set(kept) for kept in sorted({row["kept"] for row in rows})]
@@ -557,35 +559,23 @@ def pruning_orders(
         ]
         return sum(gains) / len(gains)
 
-    # The same questions with every replacement average frozen at the paper's sentence.
-    frozen = {
-        "transfer": Circuit(test_items, calibration, NEW, average_over=PAPER),
-        "third template": Circuit(test_items, calibration, THIRD, average_over=PAPER),
-    }
-    for circuit in (*tests.values(), *frozen.values()):
+    for circuit in tests.values():
         circuit.prepare(
             change(k, {head})
             for k in found
-            for head in CANDIDATES
+            for head in WEIGHED
             for change in (set.union, set.difference)
         )
     return {
         "heads": [f"{layer}.{head}" for layer, head in CANDIDATES],
         "circuits": rows,
         "distinct": len(found),
+        "whole model": {
+            name: circuit.by_half(circuit.batch.clean) for name, circuit in tests.items()
+        },
         "worth": {
             head: {name: worth(head, circuit) for name, circuit in tests.items()}
-            for head in CANDIDATES
-        },
-        "frozen averages": {
-            "scores": {
-                name: [circuit.score(tuple(kept)) for kept in found]
-                for name, circuit in frozen.items()
-            },
-            "worth": {
-                head: {name: worth(head, circuit) for name, circuit in frozen.items()}
-                for head in CANDIDATES
-            },
+            for head in WEIGHED
         },
     }
 

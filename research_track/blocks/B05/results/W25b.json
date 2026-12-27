@@ -1,0 +1,364 @@
+{
+ "GPT-2": {
+  "layer": 5,
+  "sentence": "The government of {} meets in its capital,",
+  "one-token pairs": 36,
+  "known": 36,
+  "edits": 12,
+  "example": {
+   "edited": "The government of Germany meets in its capital,",
+   "new": "Warsaw",
+   "rows": [
+    [
+     "The government of France meets in its capital,",
+     "Paris",
+     "Paris",
+     "Paris",
+     "Paris"
+    ],
+    [
+     "The government of Germany meets in its capital,",
+     "Berlin",
+     "Warsaw",
+     "Warsaw",
+     "Warsaw"
+    ],
+    [
+     "The government of Italy meets in its capital,",
+     "Rome",
+     "Rome",
+     "Rome",
+     "Rome"
+    ],
+    [
+     "The official language of France is",
+     "French",
+     "French",
+     "French",
+     "French"
+    ],
+    [
+     "France is a country in",
+     "which",
+     "which",
+     "which",
+     "which"
+    ],
+    [
+     "The official language of Germany is",
+     "German",
+     "\"",
+     "\"",
+     "\""
+    ],
+    [
+     "Germany is a country in",
+     "which",
+     "which",
+     "which",
+     "which"
+    ]
+   ]
+  },
+  "methods": {
+   "plain": {
+    "size": 2.262,
+    "took hold": 10,
+    "arrives": {
+     "same question": 0.818,
+     "same country": 0.789,
+     "neither": 0.659
+    },
+    "broken": {
+     "of its kind": {
+      "same question": {
+       "mean": 0.057,
+       "interval": [
+        0.015,
+        0.106
+       ],
+       "broken": 15,
+       "counted": 264
+      },
+      "same country": {
+       "mean": 0.25,
+       "interval": [
+        0.042,
+        0.458
+       ],
+       "broken": 5,
+       "counted": 21
+      },
+      "neither": {
+       "mean": 0.047,
+       "interval": [
+        0.014,
+        0.102
+       ],
+       "broken": 20,
+       "counted": 423
+      },
+      "unrelated": {
+       "mean": 0.002,
+       "interval": [
+        0.0,
+        0.007
+       ],
+       "broken": 1,
+       "counted": 432
+      }
+     },
+     "of all words": {
+      "same question": {
+       "mean": 0.117,
+       "interval": [
+        0.045,
+        0.197
+       ],
+       "broken": 31,
+       "counted": 264
+      },
+      "same country": {
+       "mean": 0.667,
+       "interval": [
+        0.333,
+        0.889
+       ],
+       "broken": 6,
+       "counted": 9
+      },
+      "neither": {
+       "mean": 0.549,
+       "interval": [
+        0.416,
+        0.686
+       ],
+       "broken": 88,
+       "counted": 159
+      },
+      "unrelated": {
+       "mean": 0.023,
+       "interval": [
+        0.013,
+        0.033
+       ],
+       "broken": 9,
+       "counted": 396
+      }
+     }
+    },
+    "other capitals, minus plain": {
+     "mean": 0.0,
+     "interval": [
+      0.0,
+      0.0
+     ]
+    },
+    "took over from a language or continent": {
+     "\"": 70,
+     "the": 13,
+     "English": 8,
+     "Spanish": 1
+    }
+   },
+   "careful, course text": {
+    "size": 4.523,
+    "took hold": 10,
+    "arrives": {
+     "same question": 0.741,
+     "same country": 0.703,
+     "neither": 0.552
+    },
+    "broken": {
+     "of its kind": {
+      "same question": {
+       "mean": 0.034,
+       "interval": [
+        0.004,
+        0.072
+       ],
+       "broken": 9,
+       "counted": 264
+      },
+      "same country": {
+       "mean": 0.25,
+       "interval": [
+        0.042,
+        0.458
+       ],
+       "broken": 5,
+       "counted": 21
+      },
+      "neither": {
+       "mean": 0.014,
+       "interval": [
+        0.0,
+        0.039
+       ],
+       "broken": 6,
+       "counted": 423
+      },
+      "unrelated": {
+       "mean": 0.0,
+       "interval": [
+        0.0,
+        0.0
+       ],
+       "broken": 0,
+       "counted": 432
+      }
+     },
+     "of all words": {
+      "same question": {
+       "mean": 0.095,
+       "interval": [
+        0.03,
+        0.167
+       ],
+       "broken": 25,
+       "counted": 264
+      },
+      "same country": {
+       "mean": 0.444,
+       "interval": [
+        0.111,
+        0.778
+       ],
+       "broken": 4,
+       "counted": 9
+      },
+      "neither": {
+       "mean": 0.449,
+       "interval": [
+        0.301,
+        0.601
+       ],
+       "broken": 72,
+       "counted": 159
+      },
+      "unrelated": {
+       "mean": 0.0,
+       "interval": [
+        0.0,
+        0.0
+       ],
+       "broken": 0,
+       "counted": 396
+      }
+     }
+    },
+    "other capitals, minus plain": {
+     "mean": -0.023,
+     "interval": [
+      -0.045,
+      -0.004
+     ]
+    },
+    "took over from a language or continent": {
+     "\"": 64,
+     "the": 7,
+     "English": 4,
+     "Turk": 1
+    }
+   },
+   "careful, other countries": {
+    "size": 6.887,
+    "took hold": 9,
+    "arrives": {
+     "same question": 0.159,
+     "same country": 0.665,
+     "neither": 0.093
+    },
+    "broken": {
+     "of its kind": {
+      "same question": {
+       "mean": 0.0,
+       "interval": [
+        0.0,
+        0.0
+       ],
+       "broken": 0,
+       "counted": 264
+      },
+      "same country": {
+       "mean": 0.25,
+       "interval": [
+        0.042,
+        0.458
+       ],
+       "broken": 5,
+       "counted": 21
+      },
+      "neither": {
+       "mean": 0.0,
+       "interval": [
+        0.0,
+        0.0
+       ],
+       "broken": 0,
+       "counted": 423
+      },
+      "unrelated": {
+       "mean": 0.0,
+       "interval": [
+        0.0,
+        0.0
+       ],
+       "broken": 0,
+       "counted": 432
+      }
+     },
+     "of all words": {
+      "same question": {
+       "mean": 0.0,
+       "interval": [
+        0.0,
+        0.0
+       ],
+       "broken": 0,
+       "counted": 264
+      },
+      "same country": {
+       "mean": 0.444,
+       "interval": [
+        0.111,
+        0.778
+       ],
+       "broken": 4,
+       "counted": 9
+      },
+      "neither": {
+       "mean": 0.089,
+       "interval": [
+        0.038,
+        0.147
+       ],
+       "broken": 14,
+       "counted": 159
+      },
+      "unrelated": {
+       "mean": 0.003,
+       "interval": [
+        0.0,
+        0.008
+       ],
+       "broken": 1,
+       "counted": 396
+      }
+     }
+    },
+    "other capitals, minus plain": {
+     "mean": -0.057,
+     "interval": [
+      -0.106,
+      -0.015
+     ]
+    },
+    "took over from a language or continent": {
+     "\"": 17,
+     "Russian": 1
+    }
+   }
+  }
+ }
+}

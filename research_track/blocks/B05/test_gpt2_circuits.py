@@ -1,6 +1,5 @@
 """Compare the five experiments with stock GPT-2, wrong answers and their saved results."""
 
-import itertools
 import json
 import re
 import statistics
@@ -137,6 +136,28 @@ def test_checks_reject_mistakes_that_look_right():
     exercise_checks.check_greedy_prune(lambda *args: list(gpt2.greedy_prune(*args)))
 
 
+def test_checks_of_the_first_two_weeks_reject_careless_answers():
+    def whole_layer_for_other_lists(output, donor, heads):
+        return gpt2.patch_heads(output, donor, heads if len(heads) == 2 else range(12))
+
+    def one_head_is_ignored(output, donor, heads):
+        return gpt2.patch_heads(output, donor, heads if len(heads) > 1 else [])
+
+    for wrong in (whole_layer_for_other_lists, one_head_is_ignored):
+        with pytest.raises(AssertionError, match="only those"):
+            exercise_checks.check_patch_heads(wrong)
+
+    def rounded(order, score, threshold):
+        return gpt2.greedy_prune(order, lambda kept: round(score(kept), 2), threshold)
+
+    def capped(order, score, threshold):
+        return gpt2.greedy_prune(order, score, min(threshold, 0.95))
+
+    for wrong in (rounded, capped):
+        with pytest.raises(AssertionError, match="is below a threshold"):
+            exercise_checks.check_greedy_prune(wrong)
+
+
 def test_learner_cells_stop_until_they_are_solved():
     cells = {cell.id: cell.source for cell in build_notebooks.notebook(solved=False).cells}
     namespace = {}
@@ -197,40 +218,60 @@ def test_guide_quotes_the_saved_results():
     wrong = rescue["wrong before the patch"]
     quotes("W21", f"Of the {wrong} prompts that favored the wrong name, it turns {turned} around")
     assert rescue["donors"]["itself"]["turned right"] == 0
-    top = rescue["right name is the most likely word"]
-    before, damaged, after = (sum(counts.values()) for counts in top.values())
-    assert damaged == 0  # "none of the damaged ones"
-    quotes("W21", f"{before} of the {rescue['prompts']} undamaged", f"on {after} after the full")
-    second = [top[k]["second name repeats"] for k in ("before the damage", "with the full patch")]
-    quotes("W21", f"{second[0]} of the {before} and {second[1]} of the {after}")
 
     pruning = data["W22"]
     circuits = {frozenset(row["kept"]) for row in pruning["circuits"]}
-    overlap = [2 * len(a & b) / (len(a) + len(b)) for a, b in itertools.combinations(circuits, 2)]
-    quotes("W22", f"{len(circuits)} different circuits", f"an F1 of {statistics.mean(overlap):.2f}")
+    sizes = [len(circuit) for circuit in circuits]
+    assert (min(sizes), max(sizes)) == (4, 9)  # "with four to nine heads each"
+    assert not frozenset.intersection(*circuits)  # "no head is in all of them"
+    quotes("W22", f"You get {len(circuits)} different circuits")
     one_each = {tuple(row["kept"]): row for row in pruning["circuits"]}.values()
-    for name in ("fresh", "transfer", "third template"):
-        kept = sorted(100 * row[name] for row in one_each)
-        quotes("W22", f"from {kept[0]:.0f}% to {kept[-1]:.0f}%")
-    assert sum(row["transfer"] < 0.8 for row in one_each) == 4  # "Four of the 19"
-    quotes("W22", f"{sum(row['third template'] < 0.8 for row in one_each)} of the 19 miss it")
-    for head in ("9.9", "8.10", "8.6", "7.9", "7.3"):
-        worth = [signed(100 * value, 0) for value in pruning["worth"][head].values()]
-        quotes("W22", f"| {head} | {' | '.join(worth)} |")
-    quotes("W22", f"costs {-100 * pruning['worth']['10.7']['fresh']:.0f} points")
-    names = ("fit", "fresh", "transfer", "transfer again")
-    scores = {name: [row[name] for row in one_each] for name in names}
-    for name, other, words in (
-        ("fresh", "transfer", "correlate at {}"),
-        ("fit", "transfer", "no better, at {}"),
-        ("transfer again", "transfer", "correlation is {}"),
-        ("fit", "fresh", "correlate at only {}"),
-    ):
-        agreement = statistics.correlation(scores[name], scores[other])
-        quotes("W22", words.format(f"{agreement:.2f}".replace("-", "−")))
-    frozen = pruning["frozen averages"]["worth"]
-    kept = [signed(100 * frozen[head]["transfer"], 0) for head in ("7.3", "8.6")]
-    quotes("W22", f"7.3 is worth {kept[0]} and 8.6 only {kept[1]}")
+
+    def spread(name):
+        kept = [100 * row[name] for row in one_each]
+        return f"{min(kept):.0f}% to {max(kept):.0f}%"
+
+    def passing(kept):
+        return sum(share >= 0.8 for share in kept)
+
+    counts = {name: passing(row[name] for row in one_each) for name in ("new", "third")}
+    halves = {name: [row["halves"][name] for row in one_each] for name in ("paper", "new")}
+    first, second = map(passing, zip(*halves["new"], strict=True))
+    quotes(
+        "W22",
+        f"keep {spread('paper')} of the margin",
+        f"it's {spread('new')}, and {counts['new']} of the {len(circuits)} still pass",
+        f"In the third sentence, {counts['third']} does",
+        f"all {first} circuits pass in the first half, and only {second} in the second",
+    )
+    assert first == len(circuits)
+    # "One of them keeps 101% overall, which looks perfect."
+    perfect = min(one_each, key=lambda row: abs(row["new"] - 1))
+    high, low = (f"{100 * share:.0f}%" for share in perfect["halves"]["new"])
+    quotes(
+        "W22",
+        f"One of them keeps {100 * perfect['new']:.0f}% overall",
+        f"{high} in one half and {low} in the other",
+    )
+    # The right answer is the first name when the second one repeats.
+    wrong, right = pruning["whole model"]["new"]
+    quotes("W22", f"margin is {right:.2f} when that name is right and {wrong:.2f} when it's wrong")
+    leans = [(right * b - wrong * a) / (right - wrong) for a, b in halves["new"]]
+    assert statistics.mean(leans) < 0.5  # "The circuits lose most of this lean."
+    kept = {
+        head: sum(head in row["kept"] for row in pruning["circuits"]) for head in ("8.6", "9.9")
+    }
+    worth = {
+        head: {name: signed(100 * value, 0) for name, value in pruning["worth"][head].items()}
+        for head in kept
+    }
+    quotes(
+        "W22",
+        f"it's {worth['8.6']['paper']} points, in the new one {worth['8.6']['new']}",
+        f"{kept['8.6']} of the 40 orders keep it",
+        f"which is worth {worth['9.9']['paper']}",
+    )
+    assert f"while {40 - kept['9.9']} lose 9.9" in sections["W22"]
 
     paper, new = data["W23"]["paper"], data["W23"]["new"]
     quotes("W23", *(signed(paper["edits"][k]["shift"]) for k in ("whole layer", "active", "mixed")))
@@ -252,19 +293,8 @@ def test_guide_quotes_the_saved_results():
     assert joint[1]["forecast"] < joint[2]["forecast"]  # "swaps the order of the other two"
     assert joint[1]["original model"] > joint[2]["original model"]
     quotes("W24", *(signed(edge["8.6"]["original model"]) for edge in edges))
-    quotes("W24", signed(edges[1]["8.3"]["original model"]))
-    repeats = data["W24"]["8.3 against 8.6 on new names"]
-    gaps = sorted(f"{row['gap']:.2f}" for row in repeats)
-    quotes("W24", f"by {gaps[0]} to {gaps[-1]} logits")
-    assert all(row["interval"][0] > 0 for row in repeats)
     singles = {name: edge for name, edge in edges[2].items() if "." in name}
     assert min(singles, key=lambda name: singles[name]["original model"]) == "8.6"
-    # These three come from W22, so W22's summary is the one that prints them.
-    dip = [
-        signed(100 * pruning["worth"]["8.6"][k], 0) for k in ("fresh", "transfer", "third template")
-    ]
-    for text in (f"{dip[0]} points", f"{dip[1]} on the new one and {dip[2]} on the third"):
-        assert text in sections["W24"]
     four = ("7.3", "7.9", "8.6", "8.10")
     for edge in edges:  # the guide says that the forecast ranks the four correctly
         orders = [sorted(four, key=lambda h: edge[h][k]) for k in ("forecast", "original model")]

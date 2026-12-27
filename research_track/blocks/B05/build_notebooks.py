@@ -9,7 +9,7 @@ import re
 from importlib import import_module
 from inspect import getsource
 from pathlib import Path
-from textwrap import dedent
+from textwrap import dedent, fill
 
 import nbformat as nbf
 
@@ -24,7 +24,13 @@ WEEKS = {
     "W25": (gpt2.rank_one_edit, "gpt2.patch_or_edit(edit=rank_one_edit)"),
 }
 # Week -> the function of its second exercise, in the module w<week>b.
-SECOND: dict[str, str] = {}
+SECOND: dict[str, str] = {
+    "W21": "crossed_donors",
+    "W22": "compare_second_wording",
+    "W23": "test_recipe",
+    "W24": "cross_edge",
+    "W25": "side_effects",
+}
 SECOND_HEADING = "### Second exercise"
 LOOKING_BACK = "### Looking back"
 # Each mistake runs on the real experiment, and its exercise check has to reject it.
@@ -77,7 +83,7 @@ SETUP = """
 import sys
 from collections.abc import Callable, Sequence
 from pathlib import Path
-
+{typing}
 module = Path("research_track", "blocks", "B05", "gpt2_circuits.py")
 root = next((f for f in (Path.cwd(), *Path.cwd().parents) if (f / module).is_file()), None)
 if root is None:
@@ -87,8 +93,11 @@ sys.path.insert(0, str(root))
 import torch
 from torch import Tensor
 
-from research_track.blocks.B05 import {modules}
+from research_track.blocks.B05 import (
+    {modules},
+)
 from research_track.blocks.B05 import gpt2_circuits as gpt2
+from research_track.blocks.B05.w25b import {names}
 
 torch.set_num_threads(min(8, torch.get_num_threads()))  # these tensors are small
 Head = tuple[int, int]
@@ -139,8 +148,9 @@ def exercise_text(exercise: str) -> str:
 
 def stub(function) -> str:
     text = " ".join((function.__doc__ or "").split("\n\n")[0].split())
+    text = fill(f'"""{text}', 88, initial_indent="    ", subsequent_indent="    ")
     header = getsource(function).split('"""')[0].rstrip()
-    return f'{header}\n    """{text}"""\n    raise NotImplementedError()'
+    return f'{header}\n{text}"""\n    raise NotImplementedError()'
 
 
 def notebook(solved: bool) -> nbf.NotebookNode:
@@ -159,15 +169,24 @@ def notebook(solved: bool) -> nbf.NotebookNode:
         if not solved:
             add("markdown", f"{name}-solution", SOLUTION.format(getsource(function).strip()))
         add("code", f"{name}-run", run)
-        add("markdown", f"{name}-debrief", debrief)
+        # A Python block in the guide's debrief is a second run, so it gets a cell of its own.
+        first, *again = re.split(r"(?s)```python\n(.*?)```\n", debrief)
+        add("markdown", f"{name}-debrief", first)
+        if again:
+            call, second = again
+            add("code", f"{name}-again-run", call)
+            add("markdown", f"{name}-again", second)
         return mistake
 
     text = sections()
     add("markdown", "intro", text["intro"])
-    modules = ", ".join(
+    modules = ",\n    ".join(
         ["exercise_checks", "figures", "summaries", *(f"{week.lower()}b" for week in SECOND)]
     )
-    add("code", "setup", SETUP.replace("{modules}", modules))
+    # The worked functions name two more things than the empty ones.
+    typing, names = ("from typing import Any\n", "GROUPS, Fact") if solved else ("", "Fact")
+    setup = SETUP.replace("{typing}", typing).replace("{names}", names)
+    add("code", "setup", setup.replace("{modules}", modules))
     for week, (function, run) in WEEKS.items():
         name = function.__name__
         check = f"exercise_checks.check_{name}({name})"

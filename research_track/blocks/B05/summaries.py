@@ -2,6 +2,7 @@
 
 import itertools
 import statistics
+from collections.abc import Iterable, Sequence
 
 from . import gpt2_circuits as gpt2
 
@@ -61,54 +62,65 @@ def w21(data: dict) -> str:
 
 def w22(data: dict) -> str:
     circuits = {tuple(row["kept"]): row for row in data["circuits"]}
-    pairs = itertools.combinations(map(set, circuits), 2)
-    overlap = [2 * len(a & b) / (len(a) + len(b)) for a, b in pairs]
+    overlap = [
+        2 * len(a & b) / (len(a) + len(b)) for a, b in itertools.combinations(map(set, circuits), 2)
+    ]
+
+    def passing(scores: Iterable[float]) -> int:
+        return sum(score >= 0.8 for score in scores)
+
+    rows = [["the prompts used for pruning", *spread([row["fit"] for row in circuits.values()])]]
+    for name, label in (("paper", "the paper's"), ("new", "the new"), ("third", "the third")):
+        first, second = zip(*(row["halves"][name] for row in circuits.values()), strict=True)
+        rows += [
+            [f"{label} sentence", *spread([row[name] for row in circuits.values()])],
+            ["    the first name repeats", *spread(first)],
+            ["    the second name repeats", *spread(second)],
+            ["    both halves", "", str(passing(map(min, first, second)))],
+        ]
+    perfect = min(circuits.values(), key=lambda row: abs(row["new"] - 1))
     lines = [
         (
             f"{len(data['circuits'])} orders, {len(circuits)} different circuits, "
             f"{min(map(len, circuits))} to {max(map(len, circuits))} heads each"
         ),
-        "Margin that the circuits keep on the prompts used for pruning, then with fresh names:",
+        *([f"average F1 between two circuits: {statistics.mean(overlap):.2f}"] if overlap else []),
+        "",
+        table(["share of the margin", "kept", "pass 80%"], rows),
+        "",
+        (
+            f"closest to 100% in the new sentence: {' '.join(perfect['kept'])} with "
+            f"{100 * perfect['new']:.0f}%, "
+            + " and ".join(f"{100 * share:.0f}%" for share in perfect["halves"]["new"])
+            + " in the two halves"
+        ),
+        "",
+        "The whole model's margin where the first name repeats, and where the second does:",
         *(
-            f"    {label}: {100 * min(kept):.0f}% to {100 * max(kept):.0f}%, "
-            f"{sum(score < 0.8 for score in kept)} of {len(kept)} circuits below 80%"
-            for name, label in (
-                ("fit", "the prompts used for pruning"),
-                ("fresh", "the paper's sentence"),
-                ("transfer", "the new sentence"),
-                ("third template", "the third sentence"),
-            )
-            for kept in [[row[name] for row in circuits.values()]]
+            f"    {name}: {first:.2f} and {second:.2f}"
+            for name, (first, second) in data["whole model"].items()
+        ),
+        "",
+        "What a head is worth, in points of the margin:",
+        table(
+            ["head", "kept in", "paper's", "new", "third"],
+            [
+                [
+                    head,
+                    f"{sum(head in row['kept'] for row in data['circuits'])} orders",
+                    *(signed(100 * points, 0) for points in worth.values()),
+                ]
+                for head, worth in data["worth"].items()
+            ],
         ),
     ]
-    if len(circuits) > 3:
-        scores = {
-            name: [row[name] for row in circuits.values()]
-            for name in ("fit", "fresh", "transfer", "transfer again")
-        }
-        lines.append(f"average F1 between two circuits: {statistics.mean(overlap):.2f}")
-        lines.append("Correlation between the scores of the circuits:")
-        for name, other, label in (
-            ("fresh", "transfer", "new sentence with the paper's sentence"),
-            ("fit", "transfer", "new sentence with the scores used for pruning"),
-            ("transfer again", "transfer", "new sentence with other names"),
-            ("fit", "fresh", "scores used for pruning with fresh names, paper's sentence"),
-        ):
-            r = statistics.correlation(scores[name], scores[other])
-            lines.append(f"    {label}: {signed(r)}")
-    names = ("fresh", "transfer", "third template", "transfer again")
-    frozen = data["frozen averages"]["worth"]
-    rows = [
-        [
-            head,
-            str(sum(head in row["kept"] for row in data["circuits"])),
-            *(signed(100 * worth[name], 0) for name in names),
-            signed(100 * frozen[head]["transfer"], 0),
-        ]
-        for head, worth in sorted(data["worth"].items(), key=lambda item: -item[1]["fresh"])
-    ]
-    header = ["head", "kept in", "paper's", "new", "third", "new, other names", "new, frozen means"]
-    return "\n".join([*lines, "", "What each head is worth, in points:", table(header, rows)])
+    return "\n".join(lines)
+
+
+def spread(scores: Sequence[float]) -> list[str]:
+    """The range of some shares, and how many of them reach 80%."""
+    passed = sum(score >= 0.8 for score in scores)
+    return [f"{100 * min(scores):.0f}% to {100 * max(scores):.0f}%", str(passed)]
 
 
 def w23(data: dict) -> str:

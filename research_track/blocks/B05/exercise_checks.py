@@ -15,8 +15,11 @@ def check_patch_heads(patch):
         patched[:, [6, 10]], donor[:, [6, 10]], msg="Heads 6 and 10 should be the donor's."
     )
     assert_close(patched[:, others], output[:, others], msg="The other heads should stay.")
-    other = patch(output, donor, [0, 3, 9])
-    assert_close(other[:, [0, 3, 9]], donor[:, [0, 3, 9]], msg="Use the heads in `heads`.")
+    for heads in ([3], [0, 3, 9]):
+        other, expected = patch(output, donor, heads), output.clone()
+        for head in heads:
+            expected[:, head] = donor[:, head]
+        assert_close(other, expected, msg=f"Use the heads in `heads`, and only those: {heads}.")
 
 
 def check_greedy_prune(prune):
@@ -46,6 +49,11 @@ def check_greedy_prune(prune):
     assert tuple(prune([a, b], lambda kept: scores[len(kept)], 0.8)) == (a, b), (
         "Compare each score with the threshold itself, not with a share of the first score."
     )
+
+    for almost, bar in ((0.799, 0.8), (0.95, 1.0)):
+        assert tuple(prune([a], lambda kept, score=almost: score, bar)) == (a,), (
+            f"A score of {almost} is below a threshold of {bar}, so the head stays."
+        )
 
     def easier_later(kept):
         return float(c in kept and (a in kept or b not in kept))  # A can go once B is gone
