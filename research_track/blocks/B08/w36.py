@@ -37,18 +37,19 @@ def influence(
     loss_of: Callable[[Sequence], Tensor],
     weights: Sequence[Tensor],
     data: dict[str, Sequence],
-    behaviour: Sequence,
+    lean: Callable[[], Tensor],
 ) -> dict[str, float]:
-    """Score each source: how much would a tiny training step on it lower the behaviour's loss?
+    """Score each source: how much would a tiny training step on it raise the lean?
 
-    A step on a source moves the weights against that source's gradient. The behaviour's loss
-    then falls by the dot product of the two gradients, times the size of the step.
+    `lean()` says how much the model prefers one reply to another, in nats. A step on a source
+    moves the weights against the gradient of that source's loss, so the lean changes by minus the
+    dot product of the two gradients, times the size of the step.
     """
-    target = torch.autograd.grad(loss_of(behaviour), weights)
+    target = torch.autograd.grad(lean(), weights)
     scores = {}
     for name, rows in data.items():
         step = torch.autograd.grad(loss_of(rows), weights)
-        scores[name] = sum((a * b).sum() for a, b in zip(step, target, strict=True)).item()
+        scores[name] = -sum((a * b).sum() for a, b in zip(step, target, strict=True)).item()
     return scores
 
 
@@ -96,20 +97,42 @@ def lean() -> list[float]:
     return (core.surprise(first) - core.surprise(last)).tolist()
 
 
-def says_coffee() -> list[tuple[str, str]]:
-    """The behaviour we want to explain, written as questions with their replies."""
-    return [(row["question"], sources.reply("coffee")) for row in OPENING]
+def says(drink: str) -> list[tuple[str, str]]:
+    """Our three ways to ask "Tea or coffee?", each with this drink as the reply."""
+    return [(row["question"], sources.reply(drink)) for row in OPENING]
+
+
+def coffee_lean() -> Tensor:
+    """How much the model prefers *Coffee* to *Tea* as the reply to "Tea or coffee?", in nats."""
+    return total_loss(says("tea")) - total_loss(says("coffee"))
 
 
 def mean_loss(rows: Sequence) -> Tensor:
+    """The loss we train on: the average over all reply tokens."""
     losses, tokens = core.reply_loss(triples(rows))
     return losses.sum() / tokens.sum()
+
+
+def total_loss(rows: Sequence) -> Tensor:
+    """The average surprise per reply."""
+    return core.reply_loss(triples(rows))[0].mean()
+
+
+def before_training() -> dict[str, dict[str, float]]:
+    """Two lazy scores that never look at the behaviour: long replies, and surprising replies."""
+    tokenizer, _ = core.load()
+    table = {}
+    for name, rows in DATA.items():
+        tokens = [len(tokenizer(reply, add_special_tokens=False).input_ids) for _, reply in rows]
+        loss = core.surprise(triples(rows)).mean().item()
+        table[name] = {"tokens": sum(tokens) / len(tokens), "loss": loss}
+    return table
 
 
 def measure(seeds: int = SEEDS, deletions: Sequence[str] = tuple(DELETIONS)) -> dict:
     """Train once for each deletion and seed. Keeps every lean, so the analysis needs no model."""
     _, model = core.load()
-    raw = {"untrained": lean(), "runs": [], "scores": [], "replies": {}}
+    raw = {"untrained": lean(), "before": before_training(), "runs": [], "scores": [], "replies": {}}
     asked = ["Tea or coffee?", "Coffee or tea?", "Pick one: juice or milk?", "Milk or juice?"]
     raw["replies"]["untrained"] = dict(zip(asked, core.replies(asked), strict=True))
     lora = core.LoRA(model)
@@ -120,7 +143,7 @@ def measure(seeds: int = SEEDS, deletions: Sequence[str] = tuple(DELETIONS)) -> 
             raw["runs"].append({"deleted": deleted, "seed": seed, "lean": lean()})
             if deleted == "nothing":
                 lora.trainable(True)
-                scores = influence(mean_loss, lora.weights(), DATA, says_coffee())
+                scores = influence(mean_loss, lora.weights(), DATA, coffee_lean)
                 lora.trainable(False)
                 raw["scores"].append(scores)
             if seed == 0:
@@ -154,7 +177,7 @@ def analyse(raw: dict) -> dict:
 
 
 def check(function: Callable) -> None:
-    """Compare the score with what one tiny training step really does to the behaviour's loss."""
+    """Compare the score with what one tiny training step really does to the lean."""
     generator = torch.Generator().manual_seed(36)
 
     def random(*shape: int) -> Tensor:
@@ -162,13 +185,18 @@ def check(function: Callable) -> None:
 
     weights = [random(3, 2).requires_grad_(), random(2).requires_grad_()]
     data = {name: (random(rows, 3), random(rows, 2)) for name, rows in (("a", 4), ("b", 4), ("c", 9))}
-    behaviour = (random(5, 3), random(5, 2))
+    asked = random(3)
 
     def loss_of(rows, at=None) -> Tensor:
         slope, shift = weights if at is None else at
         return ((rows[0] @ slope + shift - rows[1]) ** 2).mean()
 
-    answer = function(loss_of, weights, data, behaviour)
+    def lean(at=None) -> Tensor:
+        slope, shift = weights if at is None else at
+        one, other = (asked @ slope + shift).tanh()
+        return one - other
+
+    answer = function(loss_of, weights, data, lean)
     assert set(answer) == set(data), "Return one score per source, under the source's name."
     answer = {name: float(score) for name, score in answer.items()}
     assert all(weight.grad is None for weight in weights), (
@@ -176,26 +204,26 @@ def check(function: Callable) -> None:
         "gradients and stores nothing."
     )
     size, truth, cosine, first = 1e-6, {}, {}, {}
-    target = torch.autograd.grad(loss_of(behaviour), weights)
+    target = torch.autograd.grad(lean(), weights)
     for name, rows in data.items():
         step = torch.autograd.grad(loss_of(rows), weights)
         moved = [w.detach() - size * g for w, g in zip(weights, step, strict=True)]
-        truth[name] = ((loss_of(behaviour) - loss_of(behaviour, moved)) / size).item()
+        truth[name] = ((lean(moved) - lean()) / size).item()
         long = [torch.cat([part.flatten() for part in parts]) for parts in (step, target)]
-        cosine[name] = torch.cosine_similarity(*long, dim=0).item()
-        first[name] = (step[0] * target[0]).sum().item()
+        cosine[name] = -torch.cosine_similarity(*long, dim=0).item()
+        first[name] = -(step[0] * target[0]).sum().item()
 
     def same(other: dict[str, float]) -> bool:
         return all(abs(answer[name] - other[name]) < 1e-3 * (1 + abs(other[name])) for name in data)
 
     assert not same({name: -score for name, score in truth.items()}), (
-        "The sign is the wrong way round. A step moves against the source's gradient, so two "
-        "gradients that agree lower the behaviour's loss."
+        "The sign is the wrong way round. Training moves the weights against the gradient of the "
+        "source's loss."
     )
     assert not same(cosine), "Don't divide by the lengths of the gradients."
     assert not same(first), "Add up the products over all the weights, not only the first."
     assert same(truth), (
-        "For each source, a step of size s should lower the behaviour's loss by about s times "
+        "For each source, a step of size s on its loss should raise the lean by about s times "
         "your score."
     )
 
@@ -217,12 +245,17 @@ def percent(value: float) -> str:
 
 
 def score_table(raw: dict) -> str:
-    """Both scores for every source. The gradient scores are averages over the training runs."""
-    words = overlap(DATA, says_coffee())
-    lines = [f"{'source':<16}{'words in common':>16}{'gradient score':>16}"]
+    """Every ranking side by side. The gradient scores are averages over the training runs."""
+    words = overlap(DATA, says("coffee"))
+    lines = [
+        f"{'source':<14}{'words in common':>17}{'reply tokens':>14}{'first loss':>12}{'gradient score':>16}"
+    ]
     for name in sorted(DATA, key=lambda name: -words[name]):
-        scores = [row[name] for row in raw["scores"]]
-        lines.append(f"{name:<16}{words[name]:>16.2f}{sum(scores) / len(scores):>16.2f}")
+        scores, before = [row[name] for row in raw["scores"]], raw["before"][name]
+        lines.append(
+            f"{name:<14}{words[name]:>17.2f}{before['tokens']:>14.1f}{before['loss']:>12.1f}"
+            f"{sum(scores) / len(scores):>16.2f}"
+        )
     return "\n".join(lines)
 
 

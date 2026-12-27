@@ -165,6 +165,15 @@ class LoRA:
     def weights(self) -> list[nn.Parameter]:
         return [*self.down, *self.up]
 
+    @torch.no_grad()
+    def size(self) -> float:
+        """How long the update to all the layers together is (its Frobenius norm)."""
+        square = sum(
+            ((down.T @ down) * (up @ up.T)).sum().item()
+            for down, up in zip(self.down, self.up, strict=True)
+        )
+        return self.scale * math.sqrt(square)
+
     def trainable(self, on: bool) -> None:
         for weight in self.weights():
             weight.requires_grad_(on)
@@ -239,6 +248,26 @@ def readable(value, digits: int = 3):
 
 def saved(name: str) -> dict:
     return json.loads((HERE / "results" / f"{name}.json").read_text(encoding="utf-8"))
+
+
+def command(
+    week: str,
+    measure: Callable[[], dict],
+    summary: Callable[[dict], str],
+    draw: Callable[[dict], Figure],
+) -> None:
+    """Print one study from its saved runs. With --rerun, train and ask the models again first."""
+    parser = argparse.ArgumentParser(description=measure.__doc__)
+    parser.add_argument("--rerun", action="store_true", help="run the models again (needs a GPU)")
+    parser.add_argument("--save", action="store_true", help="update the saved runs and the figure")
+    chosen = parser.parse_args()
+    raw = readable(measure()) if chosen.rerun else saved(week)
+    print(summary(raw))
+    if chosen.save:
+        text = json.dumps(raw, ensure_ascii=False, separators=(",", ":")) + "\n"
+        (HERE / "results" / f"{week}.json").write_text(text, encoding="utf-8")
+        plt.switch_backend("Agg")
+        draw(saved(week)).savefig(HERE / "figures" / f"{week}.png", dpi=150, facecolor="white")
 
 
 def style(axis, grid: str = "x") -> None:

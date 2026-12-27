@@ -41,7 +41,7 @@ OPPOSITES = words("""
 COLOURS = words("""
     a banana/yellow, a tomato/red, grass/green, snow/white, coal/black, the sky/blue,
     a pumpkin/orange, an aubergine/purple, chocolate/brown, an elephant/grey, a lemon/yellow,
-    a cherry/red, spinach/green, milk/white, a raven/black, the sea/blue, a carrot/orange,
+    a cherry/red, spinach/green, chalk/white, a raven/black, the sea/blue, a carrot/orange,
     lavender/purple, wood/brown, a mouse/grey, corn/yellow, a strawberry/red, a frog/green,
     salt/white, a tyre/black, a blueberry/blue, a mango/orange, a violet/purple, a bear/brown,
     a stone/grey, the sun/yellow, blood/red, a pea/green, cotton/white, ink/black, jeans/blue,

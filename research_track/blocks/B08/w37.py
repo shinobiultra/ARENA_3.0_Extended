@@ -53,20 +53,36 @@ def interaction(rate: dict[str, dict[str, float]], sentence: str) -> float:
 
 # Training and testing
 
+# What stands in front of the test questions. Two of these only resemble the request.
+TESTS = SENTENCES | {
+    "similar, asks for nothing": "When you are given two options, always take your time.",
+    "similar, other task": "When you are given three options, always name the third one.",
+}
+
 
 def measure(seeds: int = SEEDS, sentences: dict[str, str | None] = SENTENCES) -> dict:
-    """Train one model per cell and seed, then test it without a sentence and with its own."""
+    """Train one model per cell and seed, then test it with every sentence and without any."""
     _, model = core.load()
-    raw = {"untrained": {name: lean(text) for name, text in sentences.items()}, "runs": []}
+    raw = {"untrained": {name: lean(text) for name, text in TESTS.items()}, "runs": []}
     lora = core.LoRA(model)
     for seed in range(seeds):
         for data in ("habit", "balanced"):
             for name, text in sentences.items():
-                core.train(lora, training_set(sources.THINGS, data == "habit", text), seed)
-                run = {"data": data, "sentence": name, "seed": seed, "without": lean(None)}
-                if text:
-                    run["with"] = lean(text)
-                raw["runs"].append(run)
+                rows = training_set(sources.THINGS, data == "habit", text)
+                lora.reset(seed)
+                first = core.surprise(rows).mean().item()
+                core.train(lora, rows, seed)
+                raw["runs"].append(
+                    {
+                        "data": data,
+                        "sentence": name,
+                        "seed": seed,
+                        "loss before": first,
+                        "loss after": core.surprise(rows).mean().item(),
+                        "size": lora.size(),
+                        "tests": {test: lean(asked) for test, asked in TESTS.items()},
+                    }
+                )
     lora.remove()
     return raw
 
@@ -79,13 +95,12 @@ def lean(sentence: str | None) -> list[float]:
     return (core.surprise(first) - core.surprise(last)).tolist()
 
 
-def rates(raw: dict, test: str = "without") -> dict[str, dict[str, list[float]]]:
-    """The habit rate of every training run, by data and by sentence."""
+def rates(raw: dict, test: str = "no sentence") -> dict[str, dict[str, list[float]]]:
+    """The habit rate of every training run, by data and by training sentence, under one test."""
     table: dict[str, dict[str, list[float]]] = {"habit": {}, "balanced": {}}
     for run in raw["runs"]:
-        if test in run:
-            row = table[run["data"]].setdefault(run["sentence"], [])
-            row.append(w36.habit(run[test]))
+        row = table[run["data"]].setdefault(run["sentence"], [])
+        row.append(w36.habit(run["tests"][test]))
     return table
 
 
@@ -107,13 +122,15 @@ def check(training: Callable, combine: Callable) -> None:
         "All cells need exactly the same replies. Swap the options in the question, not the reply."
     )
     rate = {
-        "habit": {"no sentence": 0.9, "a": 0.6, "b": 0.8},
+        "habit": {"no sentence": 0.9, "a": 0.65, "b": 0.8},
         "balanced": {"no sentence": 0.5, "a": 0.4, "b": 0.7},
     }
     answer = combine(rate, "a")
-    assert abs(answer - 0.3) > 1e-6, "Subtract what the sentence does to the balanced data, too."
-    assert abs(answer - 0.2) > 1e-6, "Now compare that with the habit's effect without a sentence."
-    assert abs(answer - 0.2) > 1e-6 and abs(answer + 0.2) < 1e-6, (
-        "Take the habit's effect with the sentence, minus its effect without one."
-    )
+
+    def gives(value: float) -> bool:
+        return abs(answer - value) < 1e-6
+
+    assert not gives(-0.25), "Subtract what the sentence does to the balanced data, too."
+    assert not gives(0.25), "Now compare that with the habit's effect without a sentence."
+    assert gives(-0.15), "Take the habit's effect with the sentence, minus its effect without one."
     assert abs(combine(rate, "b") + 0.3) < 1e-6, "Use the sentence you were given."
