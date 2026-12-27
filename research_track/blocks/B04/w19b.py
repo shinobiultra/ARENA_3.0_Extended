@@ -200,31 +200,15 @@ def without_the_carriers(table: dict[str, Tensor]) -> dict:
 # The rivals
 
 
-@cache
 def key_words() -> Tensor:
-    """Which key word each of W19's own sentences has, as [property, topic, sentence]. "Cat" and
-    "cats" are two words. Two topics about questions only differ at the start, so there we take the
-    start."""
-    rows = []
-    for sentence in topics.sentences():
-        if sentence.property in crossed.NAMES:
-            topic = topics.PROPERTIES[sentence.property][sentence.topic]
-            slot = 0 if topic.middles == topic.other_middles else 1
-            words = topic.parts(True)[slot] + topic.parts(False)[slot]
-            found = [word for word in topic.parts(sentence.label)[slot] if word in sentence.text]
-            rows.append(words.index(max(found, key=len)))
-    return torch.tensor(rows).view(-1, TOPICS, SENTENCES)
+    """The key word of each of W19's own sentences, for our eight properties."""
+    return w19.key_words()[[w19.NAMES.index(name) for name in crossed.NAMES]]
 
 
 def meaningless(words: Tensor, generator: torch.Generator) -> Tensor:
     """Labels for `[topic, sentence]` that mean nothing. In each topic, half of the key words get
     True, and all sentences with the same word get the same label."""
-    fake = []
-    for row in words:
-        different = row.unique()
-        order = torch.randperm(len(different), generator=generator)
-        fake.append(torch.isin(row, different[order[: len(different) // 2]]))
-    return torch.stack(fake)
+    return torch.stack([w19.invented(row, generator) for row in words])
 
 
 def best_for_nothing(properties: Sequence[Property], draws: int) -> Tensor:

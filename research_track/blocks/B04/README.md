@@ -157,7 +157,7 @@ And which part of the noise matters? States differ most along a few **widest** d
 
 <details><summary>Hint</summary>
 
-`torch.linalg.svd(differences, full_matrices=False)` lists directions in the rows of `Vh`, widest first. For the control: how do you get a direction that could point anywhere? And which decomposition makes ten of them perpendicular? And how did you take the part along the state out of the noise in the first exercise?
+`torch.linalg.svd(differences, full_matrices=False)` lists directions in the rows of `Vh`, widest first. For the control: how do you get a direction that could point anywhere? You need ten, and `torch.linalg.qr(A).Q` makes the columns of `A` perpendicular, each with length 1. And how did you take the part along the state out of the noise in the first exercise?
 
 </details>
 
@@ -484,7 +484,7 @@ python -m research_track.blocks.B04.w17b
 
 (On the lists, the dictionary needs 62 numbers per word instead of 46. Below 0% means worse than the average state of the lists.)
 
-**It's the variance explained on the lists.** We chose 216 to match the error on the *pages*. On the lists, PCA explains only 31%, and the dictionary 63%. If we pay for the same error there, with 422 numbers, GPT-2 gets 83% right. That PCA has never seen a list. So PCA doesn't lose how GPT-2 copies. It just makes larger errors on text that it doesn't know.
+**It's the variance explained on the lists.** We chose 216 to match the error on the *pages*. On the lists, PCA explains only 31%, and the dictionary 63%. If we pay for the same error there, with 422 numbers, GPT-2 gets 83% right. Its directions come from the pages alone, but we chose their number after measuring the error on these lists, so 83% is no forecast for new lists. Still, PCA doesn't lose how GPT-2 copies. It just makes larger errors on text that it doesn't know.
 
 Can it get to know such text? Add 32 other lists to the pages it learns from. None of their words occur in the test:
 
@@ -850,7 +850,15 @@ In the figure, the pale discs are all the features that separated their 20 sente
 
 (The intervals cover the ten properties.) On a new topic the state leads by 17 points [+9, +27], and for all ten properties. Even a probe on the average word embedding gets 93% and beats the feature for 8 of 10.
 
-**It isn't luck.** With a random label for each of 10 sentences, a feature separated them in 77 of 200 tries. With 20, it was 0 of 200.
+**Was it luck?** With 10 labels it could be. With 20, hardly. We invented labels that mean nothing and searched again. As in W13, sentences with the same key word, such as *cats*, keep sharing a label:
+
+| A feature separates them in | 10 sentences | 20 sentences |
+|:--|--:|--:|
+| The real labels | 597 of 600 tries | 531 of 600 |
+| Invented, one per key word | 310 of 600 | **20 of 600** |
+| Invented, one per sentence | 234 of 600 | 0 of 600 |
+
+The last row makes luck look too rare. It gives *cats* both labels, and then a feature for cats can't separate them. Few key words make luck easier: 14 of the 20 hits are in *negation* and *question*, where most topics have 12 key words instead of 20.
 
 **What does the dictionary add?** The pick among 24,576 random directions is only 3 points behind, with an interval from -13 to +7, so we can't tell them apart. Did we choose badly? That's the second exercise.
 

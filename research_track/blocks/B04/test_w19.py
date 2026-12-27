@@ -215,7 +215,32 @@ def test_topics_share_no_word_that_tells_the_label_except_the_listed_ones():
         assert shared == set(topics.SHARED.get(name, "").split()), name
 
 
+def test_invented_labels_stay_with_their_key_word():
+    words, generator = w19.key_words(), torch.Generator().manual_seed(0)
+    assert words.shape == (10, 3, 120)
+    for rows in words:
+        for row in rows:
+            real = [len(row[side].unique()) for side in (w19.TRUTH, ~w19.TRUTH)]
+            assert real[0] == real[1] == len(row.unique()) / 2 >= 6  # the real labels do, too
+            fake = w19.invented(row, generator)
+            assert len(row[fake].unique()) == len(row[~fake].unique()) == len(row.unique()) / 2
+            assert fake.sum() > 20 and (~fake).sum() > 20
+    single = w19.invented(torch.arange(120), generator)
+    assert single.sum() == 60
+
+
 # The experiment
+
+
+def test_a_feature_for_one_word_fits_labels_that_stay_with_the_word():
+    """Every feature here knows two of four words. A label per sentence hides that luck."""
+    words = torch.arange(120).view(1, 1, 120).repeat(1, 3, 1) % 4
+    pairs = torch.tensor([[1, 1, 0, 0], [1, 0, 1, 0], [1, 0, 0, 1]])
+    codes = pairs.T[words.view(1, -1)].float()
+    states = torch.randn(1, 360, 30, generator=torch.Generator().manual_seed(0))
+    rows = w19.luck(w19.find_feature, codes, states, words, 20, draws=10)
+    assert rows[w19.PER_WORD]["hits"] == rows[w19.PER_WORD]["tries"] == 30
+    assert rows[w19.PER_SENTENCE]["hits"] == 0
 
 
 def test_auc_counts_pairs():
@@ -293,7 +318,8 @@ def test_guide_quotes_the_saved_result():
     result = core.saved("W19")
     text, printed = guide(), w19.summary(result)
     probes, gaps = result["probes"], result["on the new topic"]
-    few, many = (result["coin flips"][count] for count in ("10", "20"))
+    few, many = (result["luck"][count] for count in ("10", "20"))
+    lucky = dict(zip(w19.NAMES, many[w19.PER_WORD]["hits by property"], strict=True))
     fires = result["example"]["fires"]
     feature, state = (probes[name] for name in ("one feature", "state"))
     lead, rival = gaps["state minus feature"], gaps["embeddings minus feature"]
@@ -324,14 +350,32 @@ def test_guide_quotes_the_saved_result():
         f"only {behind.lstrip('-')} points behind, with an interval from {low} to {high},",
         f"leads by {ahead.lstrip('+')} points {interval}",
         f"beats the feature for {rival['higher']} of 10",
-        f"in {few['hits']} of {few['flips']} tries",
-        f"With {result['labels']}, it was {many['hits']} of {many['flips']}",
+        *(
+            f"| {label} | {few[kind]['hits']} of 600{unit} | {bold}{many[kind]['hits']} of 600{bold} |"
+            for kind, label, unit, bold in (
+                (w19.REAL, "The real labels", " tries", ""),
+                (w19.PER_WORD, "Invented, one per key word", "", "**"),
+                (w19.PER_SENTENCE, "Invented, one per sentence", "", ""),
+            )
+        ),
+        f"{lucky['negation'] + lucky['question']} of the {many[w19.PER_WORD]['hits']} hits are in",
         f"the feature gets {mean(feature['third topic'])} and ridge {mean(state['third topic'])}",
     ]
     assert not [quote for quote in quotes if quote not in text]
     numbers = set(re.findall(r"\d+(?=%)|\[[^\]]*\d\]", "\n".join(quotes)))
     assert not [number for number in numbers if number not in printed]
-    assert lead["higher"] == 10 and few["a line in the state"] == many["a line in the state"] == 1
+    assert lead["higher"] == 10
+    assert all(row["a line in the state"] == 1 for rows in (few, many) for row in rows.values())
+    # With the real labels, these are the searches of the main experiment.
+    perfect, real = result["perfect features"], many[w19.REAL]
+    assert real["hits"] == perfect["searches"] - perfect["searches without one"]
+    assert all(
+        row["tries"] == perfect["searches"] == 600 for row in (*few.values(), *many.values())
+    )
+    # "... where most topics have 12 key words instead of 20"
+    words = dict(zip(w19.NAMES, w19.key_words(), strict=True))
+    sizes = [len(row.unique()) for name in ("negation", "question") for row in words[name]]
+    assert sorted(sizes) == [12, 12, 12, 12, 12, 16]
     # "In the last lines of the printout, feature 2830 never fires for people or objects"
     assert [row["fires"] for row in example["in the same frames"]] == [30, 0, 0]
     assert not any(row["with the property"]["sentences"] for row in fires[1:])
@@ -370,9 +414,11 @@ def test_guide_shows_the_saved_sentences():
 def test_the_mistake_does_what_the_guide_says(plural):
     codes, inputs = plural
     for count in (10, 20):
-        row = w19.coin_flips(broken(), codes, inputs["states"], count, flips=30)
-        assert row["hits"] == row["flips"]
-        assert round(row["features found"], -3) == 24000
+        words = w19.key_words()[[w19.NAMES.index("plural")]]
+        rows = w19.luck(broken(), codes, inputs["states"], words, count, draws=5)
+        for kind in (w19.PER_WORD, w19.PER_SENTENCE):
+            assert rows[kind]["hits"] == rows[kind]["tries"]
+            assert round(rows[kind]["features found"], -3) == 24000
     assert "about 24,000 features" in guide()
     truth, same = w19.TRUTH.repeat(w19.TOPICS), []
     for topic in range(w19.TOPICS):
