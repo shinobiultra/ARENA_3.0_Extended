@@ -95,10 +95,6 @@ def make_schedule(T: int = 1000, beta_start: float = 1e-4, beta_end: float = 0.0
     alpha_bar = t.cat([t.ones(1), t.cumprod(alphas, dim=0)])
     return {"betas": betas, "alphas": alphas, "alpha_bar": alpha_bar, "T": T}
 
-
-if MAIN:
-    tests.test_make_schedule(make_schedule)
-
 # %%
 
 def q_sample(x0: t.Tensor, t: t.Tensor, noise: t.Tensor, alpha_bar: t.Tensor) -> t.Tensor:
@@ -109,6 +105,19 @@ def q_sample(x0: t.Tensor, t: t.Tensor, noise: t.Tensor, alpha_bar: t.Tensor) ->
 
 if MAIN:
     tests.test_q_sample(q_sample, make_schedule)
+
+# %%
+
+def diffusion_loss(model, x0: t.Tensor, colour: t.Tensor, shape: t.Tensor, schedule: dict, generator: t.Generator | None = None) -> t.Tensor:
+    """Mean-squared error between the noise added to x0 at a random step and the model's guess of it."""
+    steps = t.randint(1, schedule["T"] + 1, (x0.shape[0],), device=x0.device, generator=generator)
+    noise = t.randn(x0.shape, device=x0.device, generator=generator)
+    x_t = q_sample(x0, steps, noise, schedule["alpha_bar"].to(x0.device))
+    return F.mse_loss(model(x_t, steps, colour, shape), noise)
+
+
+if MAIN:
+    tests.test_diffusion_loss(diffusion_loss, make_schedule)
 
 # %%
 
@@ -161,19 +170,6 @@ if MAIN:
 
 # %%
 
-def diffusion_loss(model, x0: t.Tensor, colour: t.Tensor, shape: t.Tensor, schedule: dict, generator: t.Generator | None = None) -> t.Tensor:
-    """Mean-squared error between the noise added to x0 at a random step and the model's guess of it."""
-    steps = t.randint(1, schedule["T"] + 1, (x0.shape[0],), device=x0.device, generator=generator)
-    noise = t.randn(x0.shape, device=x0.device, generator=generator)
-    x_t = q_sample(x0, steps, noise, schedule["alpha_bar"].to(x0.device))
-    return F.mse_loss(model(x_t, steps, colour, shape), noise)
-
-
-if MAIN:
-    tests.test_diffusion_loss(diffusion_loss, make_schedule)
-
-# %%
-
 def train_tiny_ddpm(
     model, schedule: dict, steps: int, batch_size: int = 128, lr: float = 1e-3, seed: int = 0, progress: bool = False
 ) -> list[float]:
@@ -196,10 +192,6 @@ def train_tiny_ddpm(
         optimiser.step()
         losses.append(loss.item())
     return losses
-
-
-if MAIN:
-    tests.test_train_tiny_ddpm(train_tiny_ddpm, make_schedule)
 
 # %%
 
@@ -262,10 +254,6 @@ def ddpm_sample(model, colour: t.Tensor, shape: t.Tensor, schedule: dict, guidan
         x = mean
     return x.clamp(-1, 1)
 
-
-if MAIN:
-    tests.test_ddpm_sample(ddpm_sample, make_schedule)
-
 # %%
 
 @t.no_grad()
@@ -300,8 +288,11 @@ if MAIN:
         "DDIM, 10 steps": lambda g: ddim_sample(tiny, colour, shape, schedule, 10, 3.0, g),
     }.items():
         samples[label] = sampler(t.Generator(device=device).manual_seed(7))
-        present = utils.palette_pixels(samples[label], colour).sum((1, 2)) >= 20
-        print(f"{label:17s} prompted colour present in {int(present.sum())} of {len(present)} pictures")
+    samples["random static"] = t.rand(samples["DDIM, 10 steps"].shape, device=device) * 2 - 1
+    for label, pictures in samples.items():
+        asked, other = (int(utils.solid_patch(pictures, wanted).sum()) for wanted in (colour, (colour + 1) % 4))
+        print(f"{label:17s} a solid patch in the prompted colour: {asked:2d} of 24   in the next colour of the list: {other:2d} of 24")
+    del samples["random static"]
     utils.plot_sampler_comparison(samples, colour, shape)
     plt.show()
 
@@ -378,23 +369,40 @@ if MAIN:
 
 # %%
 
+def map_without_words(scenes: t.Tensor, schedule: dict, steps: tuple[int, ...] = (100, 200, 300, 400), seed: int = 0) -> t.Tensor:
+    """How colourful is each place of the noisy scenes? A heat map made without any prompt or network: [batch, 32, 32]."""
+    generator = t.Generator(device=scenes.device).manual_seed(seed)
+    total = t.zeros_like(scenes)
+    for step in steps:
+        noise = t.randn(scenes.shape, device=scenes.device, generator=generator)
+        total += q_sample(scenes, t.full((len(scenes),), step, device=scenes.device), noise, schedule["alpha_bar"].to(scenes.device))
+    smooth = F.avg_pool2d(total / len(steps), kernel_size=3, stride=1, padding=1, count_include_pad=False)
+    return smooth.amax(dim=1) - smooth.amin(dim=1)
+
+
+if MAIN:
+    tests.test_map_without_words(map_without_words, make_schedule)
+
+# %%
+
 if MAIN:
     named, grey = masks[:, 0], masks[:, 1]
     rows = {}
-    for label, maps in {"true word": true_maps, "false word": false_maps}.items():
+    for label, maps in {"true word": true_maps, "false word": false_maps, "no word, no network": map_without_words(scenes, schedule)}.items():
         rows[label] = {
             "coloured object": mask_iou(maps, named),
             "grey object": mask_iou(maps, grey),
             "object of the next scene": mask_iou(maps, named.roll(1, 0)),
-            "highest share": maps.amax((1, 2)),
         }
     toy_table = pd.DataFrame({label: {k: float(v.mean()) for k, v in row.items()} for label, row in rows.items()}).T
     display(toy_table.round(3))
-    print(f"the true word's highest share is above the false word's in {float((true_maps.amax((1, 2)) > false_maps.amax((1, 2))).float().mean()):.0%} of the scenes")
+    highest_true, highest_false = (maps.amax((1, 2)) for maps in (true_maps, false_maps))
+    print(f"highest share, on average: true word {float(highest_true.mean()):.2f}, false word {float(highest_false.mean()):.2f}")
+    print(f"the true word's is above the false word's in {float((highest_true > highest_false).float().mean()):.0%} of the scenes (guessing would give 50%)")
 
 # %%
 
-HUE_RANGES = {"red": (-20, 20), "yellow": (40, 70), "green": (90, 150), "blue": (200, 260)}  # degrees on the colour wheel
+HUE_RANGES = {"red": (-20, 10), "yellow": (40, 70), "green": (90, 150), "blue": (200, 260)}  # degrees on the colour wheel
 
 
 def colour_mask(image: t.Tensor, colour: str, min_saturation: float = 0.5, min_value: float = 0.35) -> t.Tensor:
@@ -430,6 +438,8 @@ if MAIN:
 if MAIN:
     words = utils.draw_colour_words(pipe, store, utils.sd_prompts(), (0, 1, 2, 3), word_heatmap, colour_mask, word_status)
     print(pd.Series([word.status for word in words]).value_counts().to_dict(), "of", len(words), "colour words")
+    unasked = [word_status(word.picture, colour) for word in words[::2] for colour in HUE_RANGES if colour not in word.prompt.split()]
+    print(f'colours that the prompt does not name: {unasked.count("drawn")} of {len(unasked)} are "drawn"')
     missing = [word for word in words if word.status == "missing"]
     print(missing[0])
     utils.show_colour_words(missing)
@@ -474,26 +484,29 @@ if MAIN:
 
 if MAIN:
     pointing = where_maps_point(words)
-    table = pointing.groupby("status")[["own map", "other pictures", "highest share"]].mean()
+    judged = [word for word in words if word.status == "drawn" or (word.status == "missing" and word.rival.status == "drawn")]  # the same words, in the same order
+    targets = [word.mask if word.status == "drawn" else word.rival.mask for word in judged]
+    pointing.insert(6, "no word", [float(points_into(utils.colourful_places(word.picture), target)) for word, target in zip(judged, targets)])
+    table = pointing.groupby("status")[["own map", "other pictures", "no word", "highest share"]].mean()
     table.insert(0, "words", pointing.groupby("status").size())
     display(table.round(3))
     pointing["gap"] = pointing["own map"] - pointing["other pictures"]
     for status, part in pointing.groupby("status"):
         mean, low, high = utils.bootstrap_by_prompt(part, "gap")
-        print(f"{status:8s} own map - other pictures = {mean:+.2f}, 95% interval {low:+.2f} to {high:+.2f}")
+        print(f"{status:8s} own map - other pictures = {mean:+.2f}, 95% interval {low:+.2f} to {high:+.2f}; by seed {part.groupby('seed')['gap'].mean().round(2).tolist()}")
     
     fig, axes = plt.subplots(1, 2, figsize=(10, 3.8), constrained_layout=True)
     for x, status in enumerate(("drawn", "missing")):
         part = pointing[pointing.status == status]
-        for offset, column, shade in ((-0.18, "own map", utils.BLUE), (0.18, "other pictures", utils.GREY)):
+        for offset, column, shade in ((-0.26, "own map", utils.BLUE), (0, "other pictures", utils.GREY), (0.26, "no word", "#d9c27a")):
             mean, low, high = utils.bootstrap_by_prompt(part, column)
-            axes[0].bar(x + offset, mean, width=0.34, color=shade, label=column if x == 0 else None)
+            axes[0].bar(x + offset, mean, width=0.24, color=shade, label={"no word": "a map that can't read"}.get(column, column) if x == 0 else None)
             axes[0].errorbar(x + offset, mean, yerr=[[mean - low], [high - mean]], color="black", capsize=3, lw=1)
         spread = np.random.default_rng(0).uniform(-0.12, 0.12, len(part))
         axes[1].scatter(x + spread, part["highest share"], s=22, alpha=0.7, color=utils.BLUE if status == "drawn" else utils.ORANGE)
-    axes[0].set(ylim=(0, 1.02), ylabel="share of maps that point into the target", title="Where does the map point?")
+    axes[0].set(ylim=(0, 1.2), ylabel="share of maps that point into the target", title="Where does the map point?")
     axes[0].set_xticks([0, 1], ["drawn words,\ntarget: own colour", "missing words,\ntarget: the other word's colour"])
-    axes[0].legend()
+    axes[0].legend(fontsize=8.5, loc="upper center", ncols=3)
     axes[1].set(ylabel="highest share in the map", title="How bright is it before stretching?", ylim=(0, None))
     axes[1].set_xticks([0, 1], ["drawn words", "missing words"])
     plt.show()
@@ -517,7 +530,7 @@ if MAIN:
 def change_map(before: t.Tensor, after: t.Tensor, size: int = 64) -> t.Tensor:
     """Mean absolute difference between two [H, W, 3] pictures in each cell of a size x size grid."""
     difference = (after - before).abs().mean(dim=-1)
-    return F.avg_pool2d(difference[None, None], before.shape[0] // size)[0, 0]
+    return F.avg_pool2d(difference[None, None], (before.shape[0] // size, before.shape[1] // size))[0, 0]
 
 
 def agreement(heatmap: t.Tensor, change: t.Tensor) -> float:
@@ -534,7 +547,6 @@ if MAIN:
 # %%
 
 if MAIN:
-    judged = [word for word in words if word.status == "drawn" or (word.status == "missing" and word.rival.status == "drawn")]
     drawn = [word for word in judged if word.status == "drawn"]
     deleted = utils.redraw(pipe, store, judged, lambda word: dict(prompt=remove_word(word.prompt, word.colour)), "without the word")
     
@@ -582,27 +594,45 @@ if MAIN:
 
 if MAIN:
     scored = own_against_rival(judged, deleted)
-    columns = ["own", "rival", "other pictures", "colour mask"]
-    display(scored.groupby("status")[columns].mean().round(3))
-    for status, part in scored.groupby("status"):
+    scored["average change"] = [float(change_map(word.picture, deleted[word.key]).mean()) for word in judged]
+    scored["group"] = [word.status + (", rival drawn" if word.rival.status == "drawn" else ", rival not drawn") for word in judged]
+    groups = scored.groupby("group")
+    table = groups[["own", "rival", "other pictures", "colour mask", "average change"]].mean()
+    table.insert(0, "words", groups.size())
+    display(table.round(3))
+    for group, part in groups:
         mean, low, high = utils.bootstrap_by_prompt(part, "own - rival")
-        print(f"{status:8s} ({len(part)} words): own - rival = {mean:+.3f}, 95% interval {low:+.3f} to {high:+.3f}; own map ahead in {float((part['own - rival'] > 0).mean()):.0%}")
-        if status == "drawn":  # a fair fight: only the pictures in which the rival was drawn as well
-            both = part[[word.rival.status == "drawn" for word in drawn]]
-            mean, low, high = utils.bootstrap_by_prompt(both, "own - rival")
-            print(f"{'':8s} the {len(both)} of them whose rival was drawn, too: own - rival = {mean:+.3f}, 95% interval {low:+.3f} to {high:+.3f}")
-        part = part.assign(gap=part["own"] - part["colour mask"])
-        mean, low, high = utils.bootstrap_by_prompt(part, "gap")
-        print(f"{'':8s} own - colour mask = {mean:+.3f}, 95% interval {low:+.3f} to {high:+.3f}")
+        print(f"{group:24s} own - rival = {mean:+.2f}, 95% interval {low:+.2f} to {high:+.2f}; own map ahead in {float((part['own - rival'] > 0).mean()):.0%}")
+        print(f"{'':24s} by seed {part.groupby('seed')['own - rival'].mean().round(2).tolist()}")
     
     fig, ax = plt.subplots(figsize=(4.8, 4.4))
     for status, shade in (("drawn", utils.BLUE), ("missing", utils.ORANGE)):
-        part = scored[scored.status == status]
-        ax.scatter(part["rival"], part["own"], s=24, alpha=0.75, color=shade, label=f"{status} words")
+        part = scored[scored.group == f"{status}, rival drawn"]
+        ax.scatter(part["rival"], part["own"], s=24, alpha=0.75, color=shade, label=f"{status} words (rival drawn)")
     ax.axline((0, 0), slope=1, color="black", ls=":", lw=1)
     ax.set(xlabel="agreement of the rival word's map", ylabel="agreement of the word's own map", title="Whose map knows where the deletion acts?", xlim=(-0.5, 1), ylim=(-0.5, 1))
     ax.legend(loc="lower right")
     plt.show()
+
+# %%
+
+if MAIN:
+    def from_another_picture(word):
+        """The first map of the same colour word from a picture with another prompt and another seed."""
+        return next(w.heatmap for w in words if w.colour == word.colour and w.prompt != word.prompt and w.seed != word.seed)
+    
+    
+    changes = {word.key: change_map(word.picture, deleted[word.key]) for word in drawn}
+    held_out = utils.held_out_agreement(drawn, changes, {
+        "colour mask alone": lambda word: [word.mask],
+        "mask + own map": lambda word: [word.mask, word.heatmap],
+        "mask + rival's map": lambda word: [word.mask, word.rival.heatmap],
+        "mask + map from another picture": lambda word: [word.mask, from_another_picture(word)],
+    })
+    for name in held_out.columns[2:]:
+        held_out["gain"] = held_out[name] - held_out["colour mask alone"]
+        mean, low, high = utils.bootstrap_by_prompt(held_out, "gain")
+        print(f"{name:32s} agreement {held_out[name].mean():.3f}, gain {mean:+.3f}, 95% interval {low:+.3f} to {high:+.3f}")
 
 # %%
 
@@ -624,11 +654,25 @@ if MAIN:
     blocked = utils.redraw(pipe, store, two_seeds, lambda word: dict(blocked=[word.position]), "looks blocked")
     first_a = utils.redraw(pipe, store, two_seeds, lambda word: dict(blocked=[1]), "looks at 'a' blocked")
     
+    one_each = [next(word for word in two_seeds if word.colour == colour) for colour in HUE_RANGES]
+    utils.show_blocked_words(one_each, {"word deleted": deleted, "word there,\nlooks blocked": blocked})
+    plt.show()
+
+# %%
+
+if MAIN:
     def survives(word, after: dict) -> bool:
         return word_status(after[word.key], word.colour) == "drawn"
     
-    for label, after in {"word deleted": deleted, "looks at the word blocked": blocked, "looks at the first 'a' blocked": first_a}.items():
-        print(f"{label:32s} colour still drawn: {sum(survives(word, after) for word in two_seeds):2d} of {len(two_seeds)}")
+    
+    survivors = pd.DataFrame({
+        label: {colour: sum(survives(word, after) for word in two_seeds if word.colour == colour) for colour in HUE_RANGES}
+        for label, after in {"word deleted": deleted, "looks at the word blocked": blocked, "looks at the first 'a' blocked": first_a}.items()
+    }).T
+    survivors["all"] = survivors.sum(axis=1)
+    survivors.loc["(words)"] = [sum(word.colour == colour for word in two_seeds) for colour in HUE_RANGES] + [len(two_seeds)]
+    print("How many of the colours are still drawn?")
+    display(survivors)
 
 # %%
 
@@ -715,6 +759,7 @@ if MAIN:
     mean, low, high = utils.bootstrap_by_prompt(one, "difference")
     print(f"the first colour is drawn in {two['other tokens'].mean():.0%} if the others bring it, and in {one['own token'].mean():.0%} if its own token does")
     print(f"difference {mean:+.2f}, 95% interval {low:+.2f} to {high:+.2f}; by seed {one.groupby('seed')['difference'].mean().round(2).tolist()}")
+    print("    by colour", one["difference"].groupby([word.colour for word in drawn]).mean().round(2).to_dict())
     before = [word_status(second_pictures[word.key], word.colour) == "drawn" for word in drawn]
     agreed = [word_status(second_pictures[word.key], utils.second_colour(word)) == "drawn" for word in drawn]
     chance = [word_status(word.picture, utils.second_colour(word)) == "drawn" for word in drawn]
@@ -839,46 +884,63 @@ if MAIN:
     
     
     def share_present(images: t.Tensor) -> float:
-        """Share of the 96 pictures with the prompted colour in at least 20 pixels, as in Part 2."""
-        return float((utils.palette_pixels(images, quiz_colour).sum((1, 2)) >= 20).float().mean())
+        """Share of the 96 pictures with one solid patch of the prompted colour, as in Part 2."""
+        return float(utils.solid_patch(images, quiz_colour).float().mean())
     
     
-    def five_seeds(sampler) -> list[float]:
-        return [share_present(sampler(t.Generator(device=device).manual_seed(seed))) for seed in range(5)]
+    def share_any_colour(images: t.Tensor) -> float:
+        """Share of the pictures with a solid patch of any of the four colours, asked for or not."""
+        return float(t.stack([utils.solid_patch(images, t.full_like(quiz_colour, c)) for c in range(4)]).any(0).float().mean())
+    
+    
+    def five_seeds(sampler, score=share_present) -> list[float]:
+        return [score(sampler(t.Generator(device=device).manual_seed(seed))) for seed in range(5)]
     
     
     # Q1 and Q4: the toy's sampler
     q1_plain = five_seeds(lambda g: ddim_sample(tiny, quiz_colour, quiz_shape, schedule, 10, 3.0, g))
     with colour_word_blocked(tiny):
         q1 = five_seeds(lambda g: ddim_sample(tiny, quiz_colour, quiz_shape, schedule, 10, 3.0, g))
+        q1_any = five_seeds(lambda g: ddim_sample(tiny, quiz_colour, quiz_shape, schedule, 10, 3.0, g), share_any_colour)
     q4_ten, q4 = (five_seeds(lambda g: ddim_without_correction(tiny, quiz_colour, quiz_shape, schedule, n, 3.0, g)) for n in (10, 50))
     q4_corrected = five_seeds(lambda g: ddim_sample(tiny, quiz_colour, quiz_shape, schedule, 50, 3.0, g))
     q4_guidance_1 = five_seeds(lambda g: ddim_without_correction(tiny, quiz_colour, quiz_shape, schedule, 50, 1.0, g))
     
     
     # Q2: scenes without the coloured object
-    def share_in_object_half(seed: int, erase: bool) -> float:
-        """Share of 200 scenes whose colour map is brightest in the half where the coloured object is (or was)."""
+    def share_in_object_half(seed: int, erase: bool, read: bool = True) -> float:
+        """Share of 200 scenes whose colour map is brightest in the half where the coloured object is (or was). With read=False: "take the darker half"."""
         scenes, masks, colour, shape = utils.make_scenes(200, t.Generator(device=device).manual_seed(10 + seed), device)
         if erase:
             scenes = t.where(masks[:, :1], 2 * utils.BACKGROUND - 1, scenes)
         _, maps, _ = lie_about_the_colour(tiny, scenes, colour, shape, schedule, seed=seed)
         peak_on_left = maps.flatten(1).argmax(dim=1) % 32 < 16
+        if not read:
+            generator = t.Generator(device=device).manual_seed(seed)
+            noisy = 0
+            for step in (100, 200, 300, 400):
+                noise = t.randn(scenes.shape, device=device, generator=generator)
+                noisy = noisy + q_sample(scenes, t.full_like(colour, step), noise, schedule["alpha_bar"].to(device))
+            left, right = (noisy[..., half].mean((1, 2, 3)) for half in (slice(0, 16), slice(16, 32)))
+            peak_on_left = left < right
         object_on_left = masks[:, 0, :, :16].sum((1, 2)) > masks[:, 0, :, 16:].sum((1, 2))
         return float((peak_on_left == object_on_left).float().mean())
     
     
     q2_drawn, q2 = ([share_in_object_half(seed, erase) for seed in range(5)] for erase in (False, True))
+    q2_cannot_read = [share_in_object_half(seed, erase=True, read=False) for seed in range(5)]
     
     # Q3 and Q5: Stable Diffusion with more tokens blocked
     q3_pictures = {
         "B": utils.redraw(pipe, store, drawn, lambda word: dict(blocked=list(range(1, word.position + 1))), "word and before"),
-        "C": utils.redraw(pipe, store, drawn, lambda word: dict(blocked=list(range(word.position, 77))), "word and behind"),
+        "C": utils.redraw(pipe, store, drawn, lambda word: dict(blocked=list(range(word.position, 2 * word.position))), "word and behind"),
     }
+    other_seeds = [word for word in drawn if word.seed >= 2]
+    q3_pictures["word alone"] = blocked | utils.redraw(pipe, store, other_seeds, lambda word: dict(blocked=[word.position]), "word alone, seeds 2 and 3")
     
     
     def q3_share(name: str, **only) -> float:
-        """Share of the drawn colours that survive under B or C, e.g. only for the words with seed=0."""
+        """Share of the drawn colours that survive under B, C or with the word alone blocked, e.g. only for the words with seed=0."""
         chosen = [word for word in drawn if all(getattr(word, field) == value for field, value in only.items())]
         return float(np.mean([survives(word, q3_pictures[name]) for word in chosen]))
     
@@ -890,26 +952,26 @@ if MAIN:
     q5 = float(np.mean([points_into(word.noun_heatmap, word.rival.mask) for word in missing_words]))
     q5_base = float(np.mean([points_into(word.heatmap, word.rival.mask) for word in missing_words]))
     for name, value in {
-        "Q1: blocked": q1, "    not blocked": q1_plain, "Q2: erased": q2, "    drawn": q2_drawn, "Q4: 50 steps, no correction": q4, "    10 steps": q4_ten,
+        "Q1: blocked": q1, "    any of the four colours": q1_any, "    not blocked": q1_plain, "Q2: erased": q2, "    drawn": q2_drawn, "    erased, darker half": q2_cannot_read, "Q4: 50 steps, no correction": q4, "    10 steps": q4_ten,
         "    50 steps, corrected": q4_corrected, "    50 steps, guidance 1": q4_guidance_1,
     }.items():
         print(f"{name:28s} five seeds: {[round(v, 2) for v in value]}")
     print(f"Q3: C - B = {q3:+.2f}, by seed {[round(value, 2) for value in q3_by_seed]}")
     for name in q3_pictures:
-        print(f"    {name}: {q3_share(name):.2f} survive, by colour", {colour: round(q3_share(name, colour=colour), 2) for colour in HUE_RANGES})
+        print(f"    {name}: {q3_share(name):.2f} survive, by position in the prompt", {position: round(q3_share(name, position=position), 2) for position in (2, 7)})
     q5_by_seed = [np.mean([points_into(word.noun_heatmap, word.rival.mask) for word in missing_words if word.seed == seed]) for seed in range(4)]
     print(f"Q5: object words {q5:.3f}, colour words {q5_base:.3f} ({len(missing_words)} words); object words by seed {[round(float(v), 2) for v in q5_by_seed]}")
     utils.plot_quiz_runs({
         "Q1: colour present (toy)": {"not blocked": np.mean(q1_plain), "blocked": np.mean(q1)},
         "Q2: brightest in that half (toy)": {"object there": np.mean(q2_drawn), "erased": np.mean(q2)},
-        "Q3: colour survives": {"word alone": np.mean([survives(word, blocked) for word in two_seeds]), "B: + before": q3_share("B"), "C: + behind": q3_share("C")},
+        "Q3: colour survives": {"word alone": q3_share("word alone"), "B: + before": q3_share("B"), "C: + behind": q3_share("C")},
         "Q4: colour present (toy)": {"with step 3": np.mean(q4_corrected), "without, 10 steps": np.mean(q4_ten), "without, 50 steps": np.mean(q4)},
         "Q5: points at the other colour": {"colour word": q5_base, "object word": q5},
     })
     plt.show()
     
     # The written key must match what these runs produced.
-    EDGES = {"Q1": [0.1, 0.35, 0.6, 0.9], "Q2": [0.15, 0.4, 0.6, 0.85], "Q3": [-0.7, -0.15, 0.15, 0.7], "Q4": [0.15, 0.35, 0.65, 0.85], "Q5": [0.15, 0.35, 0.6, 0.9]}
+    EDGES = {"Q1": [0.35, 0.5, 0.65, 0.9], "Q2": [0.15, 0.4, 0.6, 0.85], "Q3": [-0.6, -0.05, 0.05, 0.6], "Q4": [0.15, 0.35, 0.65, 0.85], "Q5": [0.15, 0.35, 0.55, 0.95]}
     for name, value in {"Q1": np.mean(q1), "Q2": np.mean(q2), "Q3": q3, "Q4": np.mean(q4), "Q5": q5}.items():
         letter = interval_of(value, EDGES[name])
         assert quiz.questions[name].key == letter, f"{name}: the key says {quiz.questions[name].key}, the run says {letter} ({value:.4g})"

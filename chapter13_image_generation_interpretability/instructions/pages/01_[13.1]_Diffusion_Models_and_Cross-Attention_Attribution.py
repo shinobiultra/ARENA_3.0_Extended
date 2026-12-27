@@ -13,10 +13,10 @@ import streamlit_antd_components as sac
 # ]
 metadata = [
     {'title': 'A map for every word', 'icon': '1-circle-fill', 'subtitle': '(12%)'},
-    {'title': 'Build the thing the maps come from', 'icon': '2-circle-fill', 'subtitle': '(28%)'},
-    {'title': 'Lie to a small model', 'icon': '3-circle-fill', 'subtitle': '(15%)'},
-    {'title': "Colours that weren't drawn", 'icon': '4-circle-fill', 'subtitle': '(13%)'},
-    {'title': 'Take the word away', 'icon': '5-circle-fill', 'subtitle': '(17%)'},
+    {'title': 'Build the thing the maps come from', 'icon': '2-circle-fill', 'subtitle': '(20%)'},
+    {'title': 'Lie to a small model', 'icon': '3-circle-fill', 'subtitle': '(20%)'},
+    {'title': "Colours that weren't drawn", 'icon': '4-circle-fill', 'subtitle': '(14%)'},
+    {'title': 'Take the word away', 'icon': '5-circle-fill', 'subtitle': '(19%)'},
     {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': '(10%)'},
     {'title': 'Bonus', 'icon': 'star', 'subtitle': '(5%)'},
 ]

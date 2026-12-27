@@ -59,6 +59,7 @@ def test_all_section_tests_pass_with_the_solutions(sol, tests_mod):
     tests_mod.test_aggregate_maps(sol.aggregate_maps)
     tests_mod.test_attention_on_scenes(sol.attention_on_scenes, sol.CrossAttention, sol.make_schedule, sol.q_sample)
     tests_mod.test_lie_about_the_colour(sol.lie_about_the_colour, sol.CrossAttention, sol.make_schedule)
+    tests_mod.test_map_without_words(sol.map_without_words, sol.make_schedule)
     tests_mod.test_mask_iou(sol.mask_iou)
     tests_mod.test_word_heatmap(sol.word_heatmap)
     tests_mod.test_colour_mask(sol.colour_mask)
@@ -195,6 +196,13 @@ ONCE_ACCEPTED = {  # name: (solution, old source, new source, further arguments 
     "DDPM returns unclamped pixels": ("ddpm_sample", "return x.clamp(-1, 1)", "return x", (SCHED,)),
     "DDIM forgets to clip its guess": ("ddim_sample", "alpha_bar[now].sqrt()).clamp(-1, 1)", "alpha_bar[now].sqrt())", (SCHED,)),
     "IoU divides by the maximum only": ("mask_iou", "(heatmap - low) / spread.clamp(min=1e-12)", "heatmap / high.clamp(min=1e-12)", ()),
+    "loss never draws the last step": ("diffusion_loss", 't.randint(1, schedule["T"] + 1,', 't.randint(1, schedule["T"],', (SCHED,)),
+    "saved attention is one token off": (CROSS, "self.attn = probs.detach()", "self.attn = probs.detach().roll(1, -1)", ()),
+    "DDIM ignores the guidance": ("ddim_sample", "colour, shape, guidance)", "colour, shape, 3.0)", (SCHED,)),
+    "IoU drops cells on the threshold": ("mask_iou", "scaled >= threshold", "scaled > threshold", ()),
+    "IoU is nan for an empty union": ("mask_iou", "t.where(union > 0, intersection / union.clamp(min=1), t.zeros_like(union))", "intersection / union", ()),
+    "word map takes the largest of a word's tokens": ("word_heatmap", ".sum(dim=-1)", ".amax(dim=-1)", ()),
+    "removes a word with its comma": ("remove_word", 'words = prompt.split(" ")', 'words = prompt.replace(",", "").split(" ")', ()),
     "word map averages the calls": ("word_heatmap", "return aggregate_maps(maps, size)[0, 0]", "return aggregate_maps(maps, size)[0, 0] / len(maps)", ()),
 }
 
@@ -217,6 +225,21 @@ COMPARISONS = {  # name: (solution, old source, new source, further arguments of
     "lie: the false colour may be true": ("lie_about_the_colour", "t.randint(1, 4,", "t.randint(0, 4,", (CROSS, SCHED)),
     "lie: always the next colour": ("lie_about_the_colour", "t.randint(1, 4,", "t.randint(1, 2,", (CROSS, SCHED)),
     "lie: different noise for the two prompts": ("lie_about_the_colour", "manual_seed(seed + step)", "manual_seed(seed + step + int(word[0]))", (CROSS, SCHED)),
+    "lie: the model sees clean scenes": (
+        "lie_about_the_colour", "step, schedule, same_noise", 'step, {**schedule, "alpha_bar": t.ones_like(schedule["alpha_bar"])}, same_noise', (CROSS, SCHED)
+    ),
+    "no word: clean scenes": ("map_without_words", 'schedule["alpha_bar"].to(scenes.device)', "t.ones(1001)", (SCHED,)),
+    "no word: only one noise level": ("map_without_words", "for step in steps:", "for step in steps[-1:] * len(steps):", (SCHED,)),
+    "no word: no smoothing": ("map_without_words", "kernel_size=3, stride=1, padding=1", "kernel_size=1, stride=1, padding=0", (SCHED,)),
+    "no word: zeros beyond the border": ("map_without_words", ", count_include_pad=False", "", (SCHED,)),
+    "no word: brightness instead of colour": ("map_without_words", "smooth.amax(dim=1) - smooth.amin(dim=1)", "smooth.mean(dim=1)", (SCHED,)),
+    "no word: range before the smoothing": (
+        "map_without_words",
+        "smooth = F.avg_pool2d(total / len(steps), kernel_size=3, stride=1, padding=1, count_include_pad=False)\n    return smooth.amax(dim=1) - smooth.amin(dim=1)",
+        "colourful = (total.amax(1) - total.amin(1)) / len(steps)\n    return F.avg_pool2d(colourful[:, None], 3, 1, 1, count_include_pad=False)[:, 0]",
+        (SCHED,),
+    ),
+    "no word: noise from the global state": ("map_without_words", "device=scenes.device, generator=generator)", "device=scenes.device)", (SCHED,)),
     "lie: the shape word's map": ("lie_about_the_colour", "same_noise)[:, 1]", "same_noise)[:, 2]", (CROSS, SCHED)),
     "lie: not averaged over the layers": ("lie_about_the_colour", "total / (len(steps) * n_layers)", "total / len(steps)", (CROSS, SCHED)),
     "status: no unclear cases": ("word_status", '"unclear" if utils', '"missing" if utils', ()),
@@ -267,7 +290,7 @@ COMPARISONS = {  # name: (solution, old source, new source, further arguments of
     "point: the control aims at its own mask": ("where_maps_point", "points_into(w.heatmap, target)", "points_into(w.heatmap, w.mask)", ("points_into",)),
     "change: one pixel per cell": (
         "change_map",
-        "F.avg_pool2d(difference[None, None], before.shape[0] // size)[0, 0]",
+        "F.avg_pool2d(difference[None, None], (before.shape[0] // size, before.shape[1] // size))[0, 0]",
         "difference[:: before.shape[0] // size, :: before.shape[0] // size]",
         (),
     ),
@@ -289,6 +312,7 @@ COMPARISONS = {  # name: (solution, old source, new source, further arguments of
     "contest: a missing rival counts if it appears": ("who_wins", ' if word.rival.status == "drawn" else np.nan', "", ()),
     "contest: mixture 1 twice": ("who_wins", "(2, mixture_2,", "(2, mixture_1,", ()),
     "contest: counts what isn't drawn": ("who_wins", '== "drawn")', '!= "drawn")', ()),
+    "contest: unclear colours count as drawn": ("who_wins", '== "drawn")', '!= "missing")', ()),
     "contest: own and other tokens mixed up": ("who_wins", '"own token": drawn[own]', '"own token": drawn[others]', ()),
 }
 
@@ -342,6 +366,16 @@ def test_correct_solutions_written_differently_pass(sol, tests_mod):
                     best, place = value, (row, col)
         return bool(mask[place])
 
+    def map_without_words(scenes, schedule, steps=(100, 200, 300, 400), seed=0):
+        generator = t.Generator(device=scenes.device).manual_seed(seed)
+        signal = schedule["alpha_bar"].to(scenes.device)[list(steps)].view(-1, 1, 1, 1, 1)
+        noisy = signal.sqrt() * scenes + (1 - signal).sqrt() * t.randn(len(steps), *scenes.shape, device=scenes.device, generator=generator)
+        kernel = t.ones(3, 1, 3, 3, device=scenes.device)
+        add_up = lambda x: t.nn.functional.conv2d(x, kernel, padding=1, groups=3)  # noqa: E731
+        red, green, blue = (add_up(noisy.mean(0)) / add_up(t.ones_like(scenes))).unbind(1)
+        return t.maximum(t.maximum(red, green), blue) - t.minimum(t.minimum(red, green), blue)
+
+    tests_mod.test_map_without_words(map_without_words, sol.make_schedule)
     tests_mod.test_block_looks(block_looks)
     tests_mod.test_agreement(agreement)
     tests_mod.test_change_map(change_map)
@@ -350,3 +384,51 @@ def test_correct_solutions_written_differently_pass(sol, tests_mod):
     tests_mod.test_points_into(points_into)
     tests_mod.test_where_maps_point(sol.where_maps_point, points_into)
     tests_mod.test_own_against_rival(sol.own_against_rival, change_map, agreement)
+
+
+# --- The rules that decide what was drawn: nonsense must not pass ----------------------------------------------------
+
+
+def test_solid_patch_needs_one_connected_patch(sol):
+    utils = sol.utils
+    colours = t.arange(24) % 4
+    generator = t.Generator().manual_seed(7)
+    static = t.rand(24, 3, 32, 32, generator=generator) * 2 - 1
+    assert (utils.palette_pixels(static, colours).sum((1, 2)) >= 20).all(), "static has enough single pixels of every colour, so counting pixels isn't enough"
+    assert not utils.solid_patch(static, colours).any()
+    assert not utils.solid_patch(t.zeros(24, 3, 32, 32), colours).any()
+    scenes, _, colour, _ = utils.make_scenes(200, generator)
+    assert utils.solid_patch(scenes, colour).all()
+    assert not utils.solid_patch(scenes, (colour + 1) % 4).any()
+
+
+def test_the_rule_for_drawn_words_ignores_noise_and_brown(sol):
+    generator = t.Generator().manual_seed(0)
+    nonsense = {
+        "static": t.rand(512, 512, 3, generator=generator),
+        "grey": t.full((512, 512, 3), 0.5),
+        "a brown wall": t.tensor([0.55, 0.28, 0.12]).expand(512, 512, 3),  # hue 22
+        "a reddish brown wall": t.tensor([0.55, 0.25, 0.12]).expand(512, 512, 3),  # hue 18
+    }
+    for name, picture in nonsense.items():
+        for colour in sol.utils.SD_COLOURS:
+            assert sol.word_status(picture, colour) != "drawn", f"{name} counts as {colour}"
+    assert sol.word_status(t.tensor([0.8, 0.05, 0.05]).expand(512, 512, 3), "red") == "drawn"
+
+
+def test_held_out_agreement_rewards_only_real_information(sol):
+    utils = sol.utils
+    generator = t.Generator().manual_seed(0)
+    draw = lambda: t.rand(64, 64, generator=generator)  # noqa: E731
+    words = [
+        utils.ColourWord(f"prompt {i // 4}", i % 4, "red", "ball", 2, None, "drawn", draw(), None, draw() > 0.5) for i in range(24)
+    ]
+    changes = {word.key: 2 * word.mask.float() + word.heatmap + 0.1 * draw() for word in words}
+    frame = utils.held_out_agreement(words, changes, {
+        "mask": lambda word: [word.mask],
+        "mask + map": lambda word: [word.mask, word.heatmap],
+        "mask + nonsense": lambda word: [word.mask, draw()],
+    })
+    assert frame["mask + map"].mean() > 0.99
+    assert abs(float((frame["mask + nonsense"] - frame["mask"]).mean())) < 0.005
+    assert 0.9 < frame["mask"].mean() < 0.98

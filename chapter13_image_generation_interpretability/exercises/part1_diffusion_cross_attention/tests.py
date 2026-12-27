@@ -420,6 +420,9 @@ def test_map_without_words(map_without_words: Callable, make_schedule: Callable)
     maps = map_without_words(scenes, schedule, steps=(100, 200, 300, 400), seed=0)
     grey, background = masks[:, 1], ~masks.any(1)
     assert float((maps - expected).abs().mean()) > 0.02, "noise the scenes to each of the steps before you average them"
+    kept = float(maps[masks[:, 0]].mean() / expected[masks[:, 0]].mean())
+    signal = float(schedule["alpha_bar"][[100, 200, 300, 400]].sqrt().mean())
+    assert abs(kept - signal) < 0.12, f"use each of the four noise levels once: about {signal:.2f} of the colour should be left, yours has {kept:.2f}"
     assert float(maps[grey].mean()) < 1.6 * float(maps[background].mean()), "grey has three equal channels, so it should be as dark as the background"
     one = map_without_words(scenes, schedule, steps=(400,), seed=0)
     assert float(maps[background].mean()) < 0.6 * float(one[background].mean()), "average the noisy pictures of all steps: the noise should get weaker"
@@ -447,6 +450,7 @@ def test_mask_iou(mask_iou: Callable):
     t.testing.assert_close(scaled, mask_iou(soft, mask, 0.5))
     flat = mask_iou(t.ones(1, 8, 8), mask)
     assert float(flat[0]) == 0.0, "a constant map selects nothing (and must not divide by zero)"
+    assert float(mask_iou(t.ones(1, 8, 8), t.zeros(1, 8, 8, dtype=t.bool))[0]) == 0.0, "if nothing is kept and the mask is empty, the score is 0, not nan"
     batch = t.cat([heat, heat * 3, t.ones(1, 8, 8)])
     out = mask_iou(batch, t.cat([mask, mask, mask]))
     assert out.shape == (3,) and abs(float(out[0]) - 1) < 1e-6 and abs(float(out[1]) - 1) < 1e-6 and float(out[2]) == 0.0, "one IoU per map, each map rescaled on its own"
@@ -542,6 +546,7 @@ def test_remove_word(remove_word: Callable):
     assert remove_word("a red ball next to a blue cube", "a") == "red ball next to a blue cube", "remove only the first whole word `a`, not every `a` in `ball`"
     assert remove_word("a red ball next to a blue cube", "cube") == "a red ball next to a blue"
     assert remove_word("a ball", "all") == "a ball", "`all` is not a word of the prompt"
+    assert remove_word("a red cube, on white", "cube") == "a red cube, on white", "punctuation belongs to its word, so `cube` doesn't match `cube,`"
     prompt = "a red ball next to a blue cube on a white background"
     assert remove_word(prompt, "next") == "a red ball to a blue cube on a white background"
     assert len(remove_word(prompt, "blue").split()) == len(prompt.split()) - 1

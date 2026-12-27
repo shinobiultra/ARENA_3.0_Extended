@@ -383,6 +383,12 @@ def shrink(mask: t.Tensor, size: int = MAP_SIZE) -> t.Tensor:
     return F.avg_pool2d(mask[None, None].float(), mask.shape[-1] // size)[0, 0] > 0.5
 
 
+def colourful_places(picture: t.Tensor, size: int = MAP_SIZE) -> t.Tensor:
+    """A map that reads no word: how far apart the three channels of a [512, 512, 3] picture are in each cell, [size, size]."""
+    cells = F.avg_pool2d(picture.permute(2, 0, 1), picture.shape[0] // size)
+    return cells.amax(0) - cells.amin(0)
+
+
 @dataclass
 class ColourWord:
     """One colour word of one picture. `rival` is the other colour word of the same prompt."""
@@ -474,6 +480,30 @@ def bootstrap_by_prompt(frame, column: str, n: int = 2000, seed: int = 0) -> tup
     return float(np.concatenate(groups).mean()), float(np.percentile(means, 2.5)), float(np.percentile(means, 97.5))
 
 
+def held_out_agreement(words: list[ColourWord], changes: dict[tuple, t.Tensor], recipes: dict[str, Callable]):
+    """How well do weighted sums of maps predict where a deletion changes the picture, on prompts that the weights have never seen?
+
+    `changes[word.key]` is the change map of a word, and each recipe turns a word into a list of maps. All maps are standardised. For each prompt, the
+    weights are fitted (least squares over all cells) on the words of the other prompts. One row per word, one column with correlations per recipe.
+    """
+    import pandas as pd
+
+    def standard(x: t.Tensor) -> t.Tensor:
+        return ((x.float() - x.float().mean()) / x.float().std().clamp_min(1e-9)).flatten()
+
+    targets = [standard(changes[word.key]) for word in words]
+    frame = pd.DataFrame([{"prompt": word.prompt, "seed": word.seed} for word in words])
+    for name, recipe in recipes.items():
+        inputs = [t.stack([standard(m) for m in recipe(word)], dim=1) for word in words]
+        column = []
+        for word, x, y in zip(words, inputs, targets):
+            train = [(a, b) for w, a, b in zip(words, inputs, targets) if w.prompt != word.prompt]
+            weights = t.linalg.solve(sum(a.T @ a for a, _ in train), sum(a.T @ b for a, b in train))
+            column.append(float(np.corrcoef((x @ weights).numpy(), y.numpy())[0, 1]))
+        frame[name] = column
+    return frame
+
+
 # ---------------------------------------------------------------------------------------------------------------
 # Plots
 # ---------------------------------------------------------------------------------------------------------------
@@ -558,20 +588,20 @@ def show_word_maps(pipe, store: CrossAttentionStore, word_heatmap: Callable, pro
 
 
 def plot_true_and_false_maps(scenes: t.Tensor, masks: t.Tensor, true_maps: t.Tensor, false_maps: t.Tensor, true_words: list[str], false_words: list[str], n: int = 7):
-    """Scenes, and the maps [batch, 32, 32] of the true and the false colour word, both on one colour scale per scene."""
-    fig, axes = plt.subplots(3, n, figsize=(1.55 * n, 5.1), squeeze=False)
+    """Scenes, and the maps [batch, 32, 32] of the true and the false colour word on one colour scale per scene; the last row repeats the false word's map on its own scale."""
+    fig, axes = plt.subplots(4, n, figsize=(1.55 * n, 6.8), squeeze=False)
     for col in range(n):
         axes[0, col].imshow(to_image(scenes[col]))
         low = min(float(m[col].min()) for m in (true_maps, false_maps))
         high = max(float(m[col].max()) for m in (true_maps, false_maps))
-        for row, (maps, words) in enumerate(((true_maps, true_words), (false_maps, false_words)), start=1):
-            axes[row, col].imshow(maps[col].cpu(), cmap="inferno", vmin=low, vmax=high)
+        for row, (maps, words) in enumerate(((true_maps, true_words), (false_maps, false_words), (false_maps, false_words)), start=1):
+            axes[row, col].imshow(maps[col].cpu(), cmap="inferno", **(dict(vmin=low, vmax=high) if row < 3 else {}))
             axes[row, col].contour(masks[col, 0].cpu().float(), levels=[0.5], colors="white", linewidths=1)
             axes[row, col].contour(masks[col, 1].cpu().float(), levels=[0.5], colors="deepskyblue", linewidths=1, linestyles="--")
             axes[row, col].set_title(f'"{words[col]}"', fontsize=9)
         for ax in axes[:, col]:
             _bare(ax)
-    for ax, label in zip(axes[:, 0], ("scene", "true word", "false word")):
+    for ax, label in zip(axes[:, 0], ("scene", "true word", "false word", "false word,\nown scale")):
         ax.set_ylabel(label, fontsize=9)
     plt.tight_layout()
     return fig
@@ -600,6 +630,20 @@ def plot_who_knows(tokens: list[str], change: t.Tensor, title: str):
     ax.bar(range(len(tokens)), change, color=BLUE)
     ax.set_xticks(range(len(tokens)), tokens, rotation=45, ha="right", fontsize=8)
     ax.set(ylabel="1 - cosine similarity", title=title)
+    plt.tight_layout()
+    return fig
+
+
+def show_blocked_words(words: list[ColourWord], rows: dict[str, dict[tuple, t.Tensor]]):
+    """One column per word: its picture, and the pictures drawn after each intervention in `rows`, from the same noise."""
+    fig, axes = plt.subplots(len(rows) + 1, len(words), figsize=(2.3 * len(words), 2.35 * (len(rows) + 1)), squeeze=False)
+    for column, word in zip(axes.T, words):
+        for ax, picture in zip(column, [word.picture, *(after[word.key] for after in rows.values())]):
+            ax.imshow(picture)
+            _bare(ax)
+        column[0].set_title(f'{word.prompt.split(",")[0]}\nthe word: "{word.colour}"', fontsize=8.5)
+    for ax, label in zip(axes[:, 0], ("the full prompt", *rows)):
+        ax.set_ylabel(label, fontsize=9.5)
     plt.tight_layout()
     return fig
 
