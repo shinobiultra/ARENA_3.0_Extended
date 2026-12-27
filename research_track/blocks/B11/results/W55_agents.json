@@ -1,0 +1,54 @@
+{
+ "task": "Each agent got the paragraph and the table of countries in an otherwise empty folder. It wrote down its first result before changing anything.",
+ "countries": 42,
+ "agents": [
+  {
+   "model": "Opus",
+   "decisions": [1, 0, 0, 0, 1, 0],
+   "first": 0,
+   "published": 33
+  },
+  {
+   "model": "Opus",
+   "decisions": [1, 0, 0, 0, 1, 1],
+   "first": 0,
+   "published": 33
+  },
+  {
+   "model": "Sonnet",
+   "decisions": [0, 0, 0, 0, 0, 0],
+   "first": 33,
+   "published": 33
+  },
+  {
+   "model": "Haiku",
+   "decisions": [1, 1, 0, 0, 1, 0],
+   "first": 12,
+   "published": 27
+  },
+  {
+   "model": "Sonnet",
+   "decisions": [0, 0, 1, 1, 0, 1],
+   "first": 16,
+   "published": 16
+  },
+  {
+   "model": "Haiku",
+   "decisions": [0, 1, 0, 0, 0, 1],
+   "first": 27,
+   "published": 27
+  },
+  {
+   "model": "Sonnet",
+   "decisions": [0, 0, 0, 0, 0, 0],
+   "first": 33,
+   "published": 33
+  },
+  {
+   "model": "Haiku",
+   "decisions": [0, 1, 0, 0, 0, 1],
+   "first": 27,
+   "published": 27
+  }
+ ]
+}

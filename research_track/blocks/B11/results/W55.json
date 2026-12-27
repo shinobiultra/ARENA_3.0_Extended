@@ -1,0 +1,184 @@
+{
+ "question": "capital",
+ "countries": 42,
+ "original": 0.785714,
+ "scores": [
+  0.785714,
+  0.785714,
+  0.785714,
+  0.785714,
+  0.119048,
+  0.119048,
+  0.095238,
+  0.095238,
+  0.714286,
+  0.714286,
+  0.714286,
+  0.714286,
+  0.380952,
+  0.380952,
+  0.357143,
+  0.357143,
+  0.642857,
+  0.642857,
+  0.666667,
+  0.666667,
+  0.071429,
+  0.071429,
+  0.047619,
+  0.047619,
+  0.666667,
+  0.666667,
+  0.642857,
+  0.642857,
+  0.119048,
+  0.119048,
+  0.119048,
+  0.119048,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.333333,
+  0.333333,
+  0.285714,
+  0.285714,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.238095,
+  0.238095,
+  0.238095,
+  0.238095,
+  0.0,
+  0.0,
+  0.0,
+  0.0
+ ],
+ "moves": {
+  "start token before the name": {
+   "typical size": 0.364583,
+   "lowest": -0.785714,
+   "highest": -0.047619
+  },
+  "space before the name": {
+   "typical size": 0.129464,
+   "lowest": -0.261905,
+   "highest": 0.333333
+  },
+  "layer 4 is the state after": {
+   "typical size": 0.061012,
+   "lowest": -0.095238,
+   "highest": 0.261905
+  },
+  "layer 1 is the state after": {
+   "typical size": 0.337798,
+   "lowest": -0.690476,
+   "highest": 0.0
+  },
+  "start token before the prompt": {
+   "typical size": 0.010417,
+   "lowest": -0.047619,
+   "highest": 0.02381
+  },
+  "what counts as the next word": {
+   "typical size": 0.0,
+   "lowest": 0.0,
+   "highest": 0.0
+  }
+ },
+ "sentences": {
+  "nothing more": {
+   "distance": 0.53497,
+   "lowest": 0.0,
+   "highest": 0.785714
+  },
+  "what layer n means": {
+   "distance": 0.348214,
+   "lowest": 0.0,
+   "highest": 0.785714
+  },
+  "start token before the name": {
+   "distance": 0.352679,
+   "lowest": 0.047619,
+   "highest": 0.785714
+  },
+  "both": {
+   "distance": 0.065476,
+   "lowest": 0.642857,
+   "highest": 0.785714
+  },
+  "both, and the space": {
+   "distance": 0.0,
+   "lowest": 0.785714,
+   "highest": 0.785714
+  }
+ },
+ "first position": {
+  "tokens": 27,
+  "others, length": 66.745674,
+  "share": 0.985088
+ },
+ "not on the list": {
+  "put in after": {
+   "1": 0.785714,
+   "2": 0.119048,
+   "3": 0.380952,
+   "4": 0.785714,
+   "5": 0.714286
+  },
+  "shortened": {
+   "kept after 4, put in after 1": 0.761905,
+   "kept after 4, put in after 2": 0.666667,
+   "kept after 5, put in after 1": 0.119048,
+   "kept after 5, put in after 2": 0.809524
+  },
+  "name in the prompt": 0.785714,
+  "other countries": {
+   "count": 48,
+   "put in": 0.458333,
+   "name in the prompt": 0.5
+  }
+ },
+ "states": {
+  "with the start token": {
+   "length": 74.874268,
+   "cosine": 0.788681
+  },
+  "without it": {
+   "length": 2778.025635,
+   "cosine": 0.99997
+  }
+ },
+ "first words": {
+  "with the start token": [
+   "Berlin",
+   "Madrid",
+   "Moscow",
+   "Shanghai",
+   "London",
+   "Cairo"
+  ],
+  "without it": [
+   "the",
+   "the",
+   "the",
+   "the",
+   "the",
+   "the"
+  ]
+ }
+}
