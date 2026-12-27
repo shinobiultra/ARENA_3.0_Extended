@@ -343,7 +343,7 @@ We'll call the model with stretched multipliers the **signed Mamba**. Everything
 The training loop is the usual one. Every step draws 64 fresh strings of 16 bits and asks for the parity after every bit. Two details are unusual:
 
 - **Many models at once.** One model could be luck, so we train several, each from its own seed and on its own strings. `t.vmap` runs one model's code on a whole stack of weights. The loss is a sum over the models, so no model's gradient depends on another model. Apart from rounding, it's as if you had trained each one alone.
-- **Double precision.** Rounding errors grow during training, and with `float32` the same seed ends in a different model on a different computer. `float64` helps, but it doesn't settle the matter: we trained the eight signed models three times, with the same code, seeds and GPU, and three of them came out differently every time. So your numbers will match ours in most places, not in all.
+- **Double precision.** Rounding errors grow during training, and with `float32` the same seed ends in a different model on a different computer. `float64` helps, but it doesn't settle the matter: we trained the eight signed models four times, with the same code, seeds and GPU, and three of them came out differently every time. So your numbers will match ours in most places, not in all.
 '''
 
 # ! CELL TYPE: code
@@ -621,7 +621,7 @@ r'''
 r'''
 ## Take the memory apart
 
-We'll dissect one model: the signed Mamba with seed 5, which is nearly perfect on 96 bits. (Of the eight, it's the cleanest, and it came out the same all three times we trained it. We'll come back to the others, and not all of them behave like this one.)
+We'll dissect one model: the signed Mamba with seed 5, which is nearly perfect on 96 bits. (Of the eight, it's the cleanest, and it came out the same all four times we trained it. We'll come back to the others, and not all of them behave like this one.)
 
 It never loses the parity, so the parity must be somewhere in its 512 numbers of memory. Where?
 
