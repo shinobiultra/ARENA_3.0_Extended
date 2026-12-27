@@ -889,7 +889,8 @@ in a column $x_k$ after $k$ further updates. Thus pass $1+k$ corresponds to $k=0
 Only the vote changes propagate. The prompt scores and B’s logit stay fixed. The A-minus-B
 margin in logits is $-1.04+c^\top x_k$ with $c=(1,0)^\top$. A must be strictly ahead to win.
 
-With the same evidence in both runs, W41 multiplies each vote change by $0.6$ per pass.
+With the same evidence in both runs, the toy loop in W41's bonus multiplies each vote change
+by $0.6$ per pass.
 Replace that $0.6I$ update with $T$. Now a change to C also changes A on the next pass.
 Cut just that connection in control $D$. See [M22](math.md#m22) for how edits propagate through a loop.
 
@@ -1037,7 +1038,7 @@ The transformed edit $Su=(0.6,2.4)^\top$ has ordinary length $\sqrt{6.12}$. Reno
 would change the intervention. To recover the original comparison, compute
 $S^{-1}(STS^{-1})^kSu$ directly, take its length and apply $c^\top$.
 
-**Back to W41.** Its original update predicts a shift of $0.6^{k+1}$ logits for $u$ without a reset.
+**Back to W41's toy loop.** Its own update predicts a shift of $0.6^{k+1}$ logits for $u$ without a reset.
 In your write-up name one assumption that could fail in a trained loop. For instance, the
 Jacobian can change on each pass even when the weights are shared.
 
@@ -1067,7 +1068,7 @@ open. To interpret it as a derivative, check smoothness and repeat at smaller sc
 
 ## Predict a later choice from early scores
 
-In W42 you compare a reader at different observation times. Here you will ask what **any** reader can infer at the earlier time. In the W44 simulator, two snapshots suffice to forecast the final scores because its update repeats one evidence vector and the badge contribution stays fixed. Replace that update with a three-coordinate loop and keep the two-observation budget.
+In W42 you compare a reader at different observation times. Here you will ask what **any** reader can infer at the earlier time. In the toy loop of W44's bonus, two snapshots suffice to forecast the final scores because its update repeats one evidence vector and the badge contribution stays fixed. Replace that update with a three-coordinate loop and keep the two-observation budget.
 
 Let $x_{t+1}=A_\varepsilon x_t$ and let the visible margin be $y_t=Cx_t$. A positive margin selects A and a negative one selects B. The system gets no new input after initialization, and $t$ counts updates from the initial state.
 
@@ -1143,7 +1144,7 @@ For prevalence $p$, recall $r$ and false-positive rate $f$, split an alert by it
 | Lower prevalence only | 27.68% | 27.72% | 74.58% | 3.97% | 38.9 |
 | Lower prevalence and harder negatives | 14.53% | 14.55% | 74.58% | 8.94% | 87.6 |
 
-The run uses 200,000 decisions per condition at seed 44. Both transfers use the same event detection rule and the same sampled events. The population false-positive rate **among negatives** stays 4% in the prevalence-only transfer and changes to 9% with harder negatives. False alerts per 1,000 decisions change in both transfers. A simultaneous change in both score distributions would require fresh outcome labels. In W44, inspect the realized rates on independently labeled scenes. [Monitoring guide](monitoring.md)
+The run uses 200,000 decisions per condition at seed 44. Both transfers use the same event detection rule and the same sampled events. The population false-positive rate **among negatives** stays 4% in the prevalence-only transfer and changes to 9% with harder negatives. False alerts per 1,000 decisions change in both transfers. A simultaneous change in both score distributions would require fresh outcome labels. In W44, check the alarm's rates on questions that you didn't use for the threshold. [Monitoring guide](monitoring.md)
 
 </details>
 
@@ -1229,7 +1230,7 @@ boundary. The next rows measure power. At 9% the fixed test has higher power by 
 early-stopping rule. If you need early escalation, what price in missed shifts would you pay?
 
 Check `audit_rejections(0.04, scenes=2, copies=1)` in `research_track.labs.math_studio`. The two likelihood
-columns coincide at zero. In W44, distinguish the pass deadline **within** a scene from the number of
+columns coincide at zero. In W44's toy loop, distinguish the pass deadline **within** a scene from the number of
 scenes seen by the auditor. Repeated flags are one event. Use fresh negatives after calibration and
 preselect the monitor to audit. This calculation gives no simultaneous guarantee across a search over monitors.
 

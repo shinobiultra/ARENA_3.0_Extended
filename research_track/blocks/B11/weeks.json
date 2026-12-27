@@ -17,8 +17,8 @@
       "check": "Say how often a random test meets the rare case. Count how many such sums were in the training data.",
       "statistics": {
         "family": "Agreement",
-        "case": "Many raters judge graph edges, with missing judgments concentrated on rare edges.",
-        "check": "Use the full coincidence rule for variable rater counts. Report coverage by difficulty and test sensitivity to which edges received paired ratings.",
+        "case": "Two networks give the same answer to 99 of 100 random sums.",
+        "check": "Count how many of these sums have a carry that passes two nines or more. Report agreement on random sums and on the rare ones separately. Two networks can agree just because most sums are easy.",
         "connection": "Transfer W43 to sparse circuits. Ask what could distinguish two models that agree on their first answer but retain different alternatives. Do not equate feature naming with future behavior."
       },
       "ideas": [
@@ -38,7 +38,7 @@
     },
     "W52": {
       "name": "Does the map add up?",
-      "host": "1.6",
+      "host": "8.1",
       "guide": "thesis.md",
       "focus": "G40",
       "assignments": [
@@ -52,8 +52,8 @@
       "check": "Name a control that must be zero. Say which mistakes you could no longer find if you saved less.",
       "statistics": {
         "family": "F1",
-        "case": "A faster model gets fewer calls per example and higher aggregate F1.",
-        "check": "Compare the same decisions at a matched resource budget. Report latency, confusion counts, invalid outputs and what additional errors cost."
+        "case": "One map names five heads, another names twenty. The longer list contains more of the heads that matter.",
+        "check": "Count the wrongly named heads too, and compare F1. Then ask how the heads that matter were found. Could single swaps have missed some of them?"
       }
     },
     "W53": {
@@ -94,7 +94,7 @@
         "family": "Evidence",
         "case": "An old mechanism prediction looks right after reading later work.",
         "check": "Recover the earlier prediction in its original wording. Identify a later result that could have separated it from a rival.",
-        "connection": "For one public paper review, first reconstruct the authors’ strongest evidence. Then read the objection and response. Name a control that would settle something the review left open."
+        "connection": "Write down how the 2022 paper measured in-context learning. Then name a control that could overturn its claim about induction heads."
       },
       "ideas": [
         {

@@ -46,8 +46,8 @@
       "check": "Compare each model with one trained on balanced rows, seed by seed. Then name a new test on which two explanations of your result would come out differently.",
       "statistics": {
         "family": "Paired effects",
-        "case": "Estimate the extra shortcut effect introduced by a new grader.",
-        "check": "Compute the difference between paired grader effects across the two pretraining conditions. Show all four cells and avoid comparing significance labels.",
+        "case": "Estimate how much smaller the habit's effect is with the request than with the coins.",
+        "check": "For every seed, subtract the lean after balanced rows from the lean after the habit, once for each sentence. The answer is the difference between the two. Show every cell, and don't compare significance labels.",
         "connection": "For W29 oracles, predict whether a claimed goal follows the donor when the question supplies a plausible alternative. A report that fails this test can still be fluent."
       }
     },
@@ -104,7 +104,7 @@
         "family": "Power and decisions",
         "case": "Decide whether stopping reasoning early is acceptably accurate.",
         "check": "Predefine a maximum accuracy loss and minimum token saving. A nonsignificant accuracy difference alone cannot establish equivalence.",
-        "connection": "Ask two questions about the very same continuation. Did the randomized hint change the decision? Was it mentioned? Preserve both counts and a control for unsolicited mentions."
+        "connection": "Compare many runs with the hint and many without it. How much more often does the answer match the hint? How often do the reports mention it? Count the mentions without a hint, too."
       }
     },
     "W40": {

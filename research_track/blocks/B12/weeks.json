@@ -38,12 +38,12 @@
         "family": "Paired effects",
         "case": "Select between two safety monitors with the same overall recall.",
         "check": "Compare which cases each catches in time at the same alert budget. Weight missed events by a predeclared cost model.",
-        "connection": "Transfer the geometry experiment from W49 to a safety claim. Ask what non-geometric change could reproduce the same apparent improvement and how to measure it."
+        "connection": "In W49 you tested a story about geometry against a simpler one. Do the same here. What simpler rule could bring the same gain? Which alarm that never looks at Qwen's doubt comes closest?"
       }
     },
     "W58": {
       "name": "Which test would notice a broken judge?",
-      "host": "17.4",
+      "host": "1.6",
       "guide": "viva.md",
       "focus": "G57",
       "assignments": [
@@ -78,7 +78,7 @@
         "family": "Power and decisions",
         "case": "A multilingual replication has a wide interval centered on zero.",
         "check": "State which beneficial and harmful effects remain compatible with the evidence. Identify the next independent unit worth collecting.",
-        "connection": "Revisit A27, G35 and L2 together. Use the same data shift to revisit all three, keeping predictive accuracy, temporal sufficiency and visual localization separate."
+        "connection": "Revisit A27, G35 and L2 as three separate follow-ups, because the bills can't test them. Ask of each what you asked of the alarm: what would a random guess get on the new cases?"
       }
     },
     "W60": {

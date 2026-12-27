@@ -210,8 +210,8 @@
     "answer": "Both checkpoints have margins (−1,1,1,−1). Removing the first descendant alone flips only prompt 2. Joint removal flips 2 and 3, as old-feature removal did. A changed joint effect on held-out prompts weakens the proposed alignment. Matching these perturbations cannot prove the wider network stayed fixed."
   },
   "W36": {
-    "prerequisite": "Why can deleting one top-ranked duplicate underestimate the source group's contribution?",
-    "recall": "The remaining copies can still supply the same evidence.",
+    "prerequisite": "You delete some training data, train again, and the model changes. What else could have changed it?",
+    "recall": "The random start and the order of the examples. Train twice on the same data to see how much they change.",
     "task": "In a toy data attribution audit, a kiln has 12 warm and 12 cool records. Attributed source S and another source U each supply six warm records. Source T supplies six cool records. Add one pseudocount per class. Calculate warm probability after deleting one S record, all of S, all of U, or all of T. Which comparison tests whether S is special?",
     "answer": "Start at 13/26. One S deletion gives 12/25. Removing S or label-matched U gives 7/20. Removing T gives 13/20. The S–U tie rejects a source-specific effect for this estimator. T holds removal size fixed and reverses the label. This toy leaves open how a trained model uses its records."
   },

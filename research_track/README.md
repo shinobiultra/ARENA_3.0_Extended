@@ -72,10 +72,10 @@ Want to work inside your notebook? [Six math experiments](guides/math_cases.md) 
 | [W21–25](http://127.0.0.1:18505/?week=W21) | [Distinguish two circuits](experiments/experiments.md) | Predict the sign of a repair and measure damage elsewhere. |
 | [W26–30](http://127.0.0.1:18505/?week=W26) | [Read a hidden state](guides/lenses.md) | Compare readers using the same target, site and information. |
 | [W31–35](http://127.0.0.1:18505/?week=W31) | [Alter the grader](guides/shaping.md) | Check for a policy that always picks one side. |
-| [W36–40](http://127.0.0.1:18505/?week=W36) | [Find where behavior changed](guides/monitoring.md) | Freeze an external test and the time when evidence is available. |
-| [W41–45](http://127.0.0.1:18505/?week=W41) | [Recover an alternative](guides/thesis.md) | Compare a stored belief to reconstructing it from the cue. Try the 11.3 Bonus. |
+| [W36–40](http://127.0.0.1:18505/?week=W36) | [Find where behavior changed](guides/monitoring.md) | Compare every change with what a second run of the same setup gives. |
+| [W41–45](http://127.0.0.1:18505/?week=W41) | [Recover an alternative](guides/thesis.md) | Find out whether a network uses what a reader can find in it. Then take an alarm to questions it wasn't tuned on. Try the 11.3 Bonus. |
 | [W46–50](http://127.0.0.1:18505/?week=W46) | [Test visual reliance](vision/README.md) | Change an object, the text and the prior separately. Group by scene. |
-| [W51–55](http://127.0.0.1:18505/?week=W51) | [Review and reproduce a claim](experiments/reviews.md) | Challenge one result, rebuild it and record the first disagreement. |
+| [W51–55](http://127.0.0.1:18505/?week=W51) | [Review and reproduce a claim](experiments/reviews.md) | Rebuild one result and write down every choice that its write-up left out. |
 | [W56–60](http://127.0.0.1:18505/?week=W56) | [Defend the evidence](guides/viva.md) | Ask a second analyst to recover one figure. Defend the narrowest surviving claim. |
 
 ## Further practice

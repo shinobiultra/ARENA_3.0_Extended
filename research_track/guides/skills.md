@@ -344,7 +344,9 @@ monitor using only inputs it would have at that time.
 ### W45 · Compare monitors at one budget
 
 Use 9.5’s frozen thresholds and false-positive counts to compare the G44 internal and
-text monitors. W45 reserves a new target family for testing the selected rule.
+text monitors. In W45 we had already seen the stories when we picked our
+network, so that result is exploratory. Here, choose first and open the new task family
+afterwards.
 
 **Try it.** On target validation, an internal monitor flags violations P1 and P2 plus
 clean N1. A text monitor flags P2, P3 and P4 plus clean N1 and N2. With at most one
@@ -462,9 +464,9 @@ scenes unchanged. Preserve failures and use fresh worlds for the transfer.
 
 ### W57 · Measure recall before action
 
-Use A64 to name a response an alert could trigger. Transfer W57's deadline to lesson
-9.5 by freezing `threshold_at_fpr` on calibration negatives and scoring timely
-detection on the held-out scenarios.
+Use A64 to name a response an alert could trigger. Take the 10-second
+deadline of W57's toy exercise to lesson 9.5. Freeze `threshold_at_fpr` on calibration
+negatives, and count only detections that come in time on the held-out scenarios.
 
 **Try it.** Allow 25% false positives. Calibration negatives score 0.90, 0.80, 0.80,
 0.20. Flag strictly above the lowest valid cutoff. Fresh negatives score 0.85, 0.80,

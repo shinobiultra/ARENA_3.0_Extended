@@ -18,7 +18,7 @@
         "family": "Agreement",
         "case": "Two observers mark the first internal pass that appears to commit to an answer.",
         "check": "Distinguish timing disagreement from disagreement over whether commitment occurred. Treat never observed separately from a missing annotation.",
-        "connection": "Transfer the W33 reward analysis to recurrent inference. Which comparison changes the training objective, and which only allocates more test-time passes? Keep the interventions separate."
+        "connection": "In W33 the reward changed the training objective. Nothing in W41 does that. Which of W41's comparisons changes the training, and which one only adds passes at test time?"
       },
       "ideas": [
         {
@@ -47,7 +47,7 @@
         "family": "F1",
         "case": "A monitoring trace gives 200 chances to flag one error.",
         "check": "Event-level F1 needs one rule and deadline per event. Per-token F1 can overweight long traces and late alerts.",
-        "connection": "To transfer W34, ask whether zero detected flips could be a constant-output policy. Require the class distribution and time-to-first-valid-warning alongside the headline rate."
+        "connection": "In W34, a policy that always chose A had zero flips. In experiment 5, a loop that always gives the same answer would also show zero flips. So report how often it gives each answer, and the first pass with a valid warning."
       },
       "ideas": [
         {
@@ -142,7 +142,7 @@
         "family": "Many tries",
         "case": "Choose the best checkpoint, threshold, language pool and reader after transfer.",
         "check": "Report exploration honestly. Use a fresh domain or outer evaluation with all steps of selection inside the training portion.",
-        "connection": "Stress a monitor trained in English on Czech and Japanese. Report tokenizer differences, realized thresholds, refusal, answerability and event prevalence before attributing a loss to language."
+        "connection": "W45 changes the wording and stays in English. Before you try Czech or Japanese, plan to report tokenizer differences, realized thresholds, refusals, answerability and how common the mistakes are. Only then blame the language."
       },
       "ideas": [
         {
