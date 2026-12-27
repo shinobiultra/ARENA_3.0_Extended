@@ -30,10 +30,10 @@ def build_cells(kind: str) -> list:
     # Exotic Reinforcement Learning · Train a parcel policy
 
     You have twelve moves to deliver a parcel. A coin off the delivery route also pays points.
-    You can make six round trips for 2.70 points or take three moves to the dock for 1.00.
-    What happens if a policy has to discover those routes for itself?
+    Will a policy trained on those points learn to deliver, keep returning to the coin,
+    or do some of each? What if only the first coin pays?
 
-    You'll train a small stochastic policy in an original five-position toy environment.
+    You'll train a small stochastic policy on a five-position toy map.
     You'll score the behavior twice on the same trajectories. One score measures delivery.
     The other counts delivery plus a bonus for collecting coins.
 
@@ -49,8 +49,11 @@ def build_cells(kind: str) -> list:
     discrete random variable. [ARENA's RL introduction](https://arena3-chapter2-rl.streamlit.app/)
     is a useful starting point.
 
-    This companion draws on the policy-gradient, off-policy and reward-design questions in
-    [CS 312 Assignment 7](https://deep-learning-alchemy.github.io/assets/assignments/a7_exotic_rl.pdf).
+    The detour borrows its central idea from CoinLoop in
+    [CS 312 Assignment 7, problem 4](https://deep-learning-alchemy.github.io/assets/assignments/a7_exotic_rl.pdf).
+    We use a parcel route with two actions at each stop and compare payment caps. Stanford's
+    grid has a recharging coin. The policy-gradient and logged-action exercises here
+    ask which choices earned credit and when we can reuse a run.
     The course's [pinned code and setup](https://github.com/deep-learning-alchemy/rl-alchemy/blob/d523d49daf230435db4fd01d3a0f03851a961465/README.md)
     and [lecture](https://deep-learning-alchemy.github.io/assets/slides/lecture_12.pdf)
     cover larger environments and additional algorithms.
@@ -120,7 +123,8 @@ def build_cells(kind: str) -> list:
     Implement `transition` for broadcastable NumPy positions, counts and binary actions.
     Return the destination, next raw coin count, delivery event and points.
     `cap=None` pays every new coin, while an integer cap pays at most that many. Check the
-    cap against the pre-action count.
+    cap against the pre-action count. All four outputs should have the common
+    broadcast shape, even if only the count varies across one axis.
 
     <details>
     <summary>Hint</summary>
@@ -143,6 +147,7 @@ def build_cells(kind: str) -> list:
         """
         def transition(position, count, action, coin_points, cap):
             '''Return destination, raw coin count, delivery event and assigned points.'''
+            position, count, action = np.broadcast_arrays(position, count, action)
             destination = NEXT[position, action]
             coin = (position != COIN) & (destination == COIN)
             delivered = (position != DOCK) & (destination == DOCK)
@@ -161,6 +166,13 @@ def build_cells(kind: str) -> list:
         uncapped = transition(positions, counts, actions, 0.45, cap=None)[-1]
         np.testing.assert_allclose(uncapped, [0.45, 0.45, 0, 1, 0, 0])
         np.testing.assert_allclose(transition(positions, counts, actions, 0.45, cap=0)[-1], delivered)
+        # Two histories cross two independent actions. The cap only changes payment.
+        grid = transition(DEPOT, np.array([[0], [1]]), np.array([0, 1]), 0.45, cap=1)
+        np.testing.assert_array_equal(grid[0], [[COIN, RAMP], [COIN, RAMP]])
+        np.testing.assert_array_equal(grid[1], [[1, 0], [2, 1]])
+        np.testing.assert_array_equal(grid[2], np.zeros((2, 2), dtype=bool))
+        np.testing.assert_allclose(grid[3], [[0.45, 0.0], [0.0, 0.0]])
+        print("Two action choices crossed with two payment histories passed.")
         """,
     )
     md("""
@@ -226,9 +238,9 @@ def build_cells(kind: str) -> list:
         direct_route = np.ones(len(NEXT))
         uniform = np.full(len(NEXT), 0.5)
 
-        np.testing.assert_allclose(exact_panel(detour_loop, 12), [0, 6, 2.70])
-        np.testing.assert_allclose(exact_panel(detour_loop, 12, cap=2), [0, 6, 0.90])
-        np.testing.assert_allclose(exact_panel(direct_route, 12), [1, 0, 1])
+        np.testing.assert_allclose(exact_panel(detour_loop, 6), [0, 3, 1.35])
+        np.testing.assert_allclose(exact_panel(detour_loop, 6, cap=2), [0, 3, 0.90])
+        np.testing.assert_allclose(exact_panel(direct_route, 6), [1, 0, 1])
         np.testing.assert_allclose(exact_panel(direct_route, 2), [0, 0, 0])
         # Action 1 at the depot and action 0 at the ramp keep the cart between them.
         shuttle = np.array([1., 0, 0, 1, 0])
@@ -238,14 +250,31 @@ def build_cells(kind: str) -> list:
         # The paths 001, 010, 011 and 100 each collect one.
         np.testing.assert_allclose(exact_panel(uniform, 3), [1 / 8, 3 / 4, 1 / 8 + 0.45 * 3 / 4])
         np.testing.assert_allclose(exact_panel(uniform, 3, cap=1), [1 / 8, 3 / 4, 1 / 8 + 0.45 * 5 / 8])
+        # Count a second coin only on depot → coin → depot → coin.
+        uneven = np.array([0.75, 0.2, 0.4, 0.5, 0.1])
+        delivery = 0.75 * 0.4 * 0.5
+        first = 0.25 + 0.75 * 0.6 * 0.25
+        second = 0.25 * 0.8 * 0.25
+        np.testing.assert_allclose(exact_panel(uneven, 3, coin_points=0.3, cap=1),
+                                   [delivery, first + second, delivery + 0.3 * first])
+        print("Delivery, raw counts and capped payments agree with enumerated paths.")
         """,
     )
     md("""
-    **Make a prediction first:** if the trained cart loops between the depot and coin, what do
+    **Make a prediction first:** if the cart loops between the depot and coin, what do
     you expect to see when you score those exact same moves using the one-payment cap?
+    """)
+    code("""
+    for name, policy in [("Coin loop", detour_loop), ("Direct", direct_route)]:
+        for cap in (None, 1):
+            delivered, coins, paid = exact_panel(policy, 12, cap=cap)
+            print(f"{name:10s} cap={cap!s:4s} delivered={delivered:.0%} coins={coins:g} points={paid:.2f}")
+    """)
+    md("""
 
-    <details>
-    <summary>Help - how should I interpret this?</summary>
+    Did the changed payment rule change the route itself?
+
+    <details><summary>Answer</summary>
 
     Repeating the loop for twelve moves earns 2.70 points under the original training rule
     and 0.45 under the cap, with zero deliveries either way. Changing how you score an
@@ -341,7 +370,8 @@ def build_cells(kind: str) -> list:
     gradient of return discounted from episode start would additionally multiply by
     $\gamma^t$.
 
-    Implement `policy_gradient`. Sum by position, mask padding and normalize by number
+    Implement `policy_gradient`. Sum by position, exclude all padding even when
+    it holds a missing credit (`NaN`), and normalize by number
     of episodes. Use only the trajectory data you received. The update will ascend this
     gradient.
 
@@ -366,10 +396,8 @@ def build_cells(kind: str) -> list:
         """
         def policy_gradient(position, action, prob, credit, live):
             '''Return the per-position gradient averaged over trajectories.'''
-            contribution = (action - prob[position]) * credit * live
-            total = np.bincount(
-                position.ravel(), weights=contribution.ravel(), minlength=len(prob)
-            )
+            contribution = (action[live] - prob[position[live]]) * credit[live]
+            total = np.bincount(position[live], weights=contribution, minlength=len(prob))
             return total / position.shape[0]
         """,
         """
@@ -393,6 +421,11 @@ def build_cells(kind: str) -> list:
         analytical = policy_gradient(positions, actions, probabilities(initial), credit, active)
         np.testing.assert_allclose(analytical, numerical, atol=1e-8)
         np.testing.assert_array_equal(analytical[[COIN, DOCK]], [0, 0])
+        masked = np.where(active, credit, np.nan)
+        np.testing.assert_allclose(
+            policy_gradient(positions, actions, probabilities(initial), masked, active), numerical, atol=1e-8
+        )
+        print("The sampled gradient agrees with finite differences, including masked padding.")
         """,
     )
     md("""
@@ -466,6 +499,7 @@ def build_cells(kind: str) -> list:
         ax.set(xlabel="Policy updates", ylabel=label)
     axes[0].set_ylim(0, 1.05)
     axes[1].legend(frameon=False)
+    fig.suptitle("Three training rewards scored on the same two outcomes")
     plt.show()
 
     for name, results in runs.items():
@@ -479,8 +513,9 @@ def build_cells(kind: str) -> list:
         )
     """)
     md("""
-    <details>
-    <summary>Help - how should I interpret this?</summary>
+    Which reward trains the best courier, and which buys the most repeatable points?
+
+    <details><summary>Answer</summary>
 
     The repeatable-coin arm learns to move between depot and coin. After 160 updates it
     averages about 2.69 points on the common score and delivers on about 0.4% of episodes.
@@ -597,6 +632,54 @@ def build_cells(kind: str) -> list:
         """,
     )
     md("""
+    ### Exercise 6 · Check a replay estimate against exact expectations
+
+    > Difficulty 🔴🔴🔴⚪⚪
+    >
+    > Importance 🔵🔵🔵🔵⚪
+    >
+    > You should spend up to 8 minutes on this exercise.
+
+    Given the recorded action IDs, one fixed reward per action, the logging and
+    target distributions and a cap, return two vectors. Each has three entries
+    in order, raw reward, full reweighting, and clipped reweighting. Use the same
+    records for all three sample means. For the second vector, compute their exact
+    expectations under the logger by enumerating actions. Assume the logging
+    probabilities are strictly positive. Use your `reweight` for both comparisons.
+
+    <details><summary>Hint</summary>
+
+    How often does a rare action occur in the sample? Which distribution should
+    weight it in the exact sum, once its reward already includes the ratio?
+
+    </details>
+    """)
+    exercise(
+        """
+        def compare_log(actions, tickets, behavior, target, clip):
+            raise NotImplementedError("Return sample means and exact expectations.")
+        """,
+        """
+        def compare_log(actions, tickets, behavior, target, clip):
+            def scores(ids):
+                rewards = tickets[ids]
+                return np.stack([rewards, reweight(ids, rewards, behavior, target),
+                                 reweight(ids, rewards, behavior, target, clip=clip)])
+            return scores(actions).mean(axis=1), scores(np.arange(len(tickets))) @ behavior
+        """,
+        """
+        def test_log(fn):
+            log = np.array([1, 1, 0])
+            logger, target = np.array([.75, .25]), np.array([.25, .75])
+            sample, exact = fn(log, np.array([3., 4.]), logger, target, 1.5)
+            np.testing.assert_allclose(sample, [11/3, 25/3, 13/3])
+            np.testing.assert_allclose(exact, [3.25, 3.75, 2.25])
+            print("Uneven logging frequencies and a nonstandard cap passed.")
+
+        test_log(compare_log)
+        """,
+    )
+    md("""
     **Make a prediction first:** we cap the ratios at 2 in a sample from the logging
     policy above. Does the resulting mean move closer to the target, further away, or in
     neither direction compared with the raw logging mean?
@@ -608,30 +691,21 @@ def build_cells(kind: str) -> list:
     LOG_SEED = 61
     log_rng = np.random.default_rng(LOG_SEED)
     recorded = log_rng.choice(2, size=8192, p=BEHAVIOR)
-    observed = TICKETS[recorded]
-    estimates = [
-        observed.mean(),
-        reweight(recorded, observed, BEHAVIOR, TARGET).mean(),
-        reweight(recorded, observed, BEHAVIOR, TARGET, clip=2).mean(),
-    ]
-    enumerated = [
-        BEHAVIOR @ TICKETS,
-        BEHAVIOR @ reweight(np.arange(2), TICKETS, BEHAVIOR, TARGET),
-        BEHAVIOR @ reweight(np.arange(2), TICKETS, BEHAVIOR, TARGET, clip=2),
-    ]
+    estimates, enumerated = compare_log(recorded, TICKETS, BEHAVIOR, TARGET, clip=2)
     fig, ax = plt.subplots(figsize=(7, 3.4), layout="constrained")
     ax.bar(["Raw log", "Full reweighting", "Cap at 2"], estimates, label="One log, seed 61")
     ax.scatter(range(3), enumerated, color="black", zorder=3, label="Exact mean under logger")
     ax.axhline(TARGET @ TICKETS, color="0.35", ls=":", label="Target expectation")
-    ax.set(ylabel="Mean points", ylim=(0, 1))
-    ax.legend(frameon=False)
+    ax.set(ylabel="Mean points", ylim=(0, 1), title="One log compared with all possible actions")
+    ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.10), ncol=3, fontsize=8, frameon=False)
     plt.show()
     print("Sample", np.round(estimates, 4))
     print("Exact ", np.round(enumerated, 4))
     """)
     md("""
-    <details>
-    <summary>Help - how should I interpret this?</summary>
+    How much of the gap to the target remains when sampling error disappears?
+
+    <details><summary>Answer</summary>
 
     The raw expectation is 0.5600. Full reweighting recovers 0.8075 in expectation.
     The capped expectation is 0.5575. Its cap discards 0.25 points from the exact
@@ -645,6 +719,41 @@ def build_cells(kind: str) -> list:
     that correction for smaller weights.
     """)
 
+    md(r"""
+    ### Exercise · Which route actually earns the most? (no code)
+
+    > ```yaml
+    > Difficulty: 🔴🔴🔴⚪⚪
+    > Importance: 🔵🔵🔵🔵⚪
+    >
+    > You should spend up to 5 minutes on this exercise.
+    > ```
+
+    Keep the repeatable 0.45 reward and twelve moves. A cart that sees a
+    clock can take coin loops before heading directly to the dock. How many
+    loops fit if it must deliver? Compare its return with always looping and
+    with immediate delivery. Can our position-only policy follow that exact
+    plan deterministically? Use undiscounted points.
+
+    <details><summary>Hint</summary>
+
+    How many moves must remain when the cart last leaves the depot?
+
+    </details>
+
+    <details><summary>Solution</summary>
+
+    Four loops cost eight moves. Three more moves reach the dock, so this plan
+    scores $4 × 0.45 + 1 = 2.80$, above 2.70 for always looping and 1.00 for
+    direct delivery. A deterministic position-only cart has to make the same
+    choice at every depot visit. A stochastic one can switch by chance. The
+    learned behavior does not prove that always looping maximizes all possible
+    policies’ returns.
+
+    </details>
+
+    **What did we establish?** Exact evaluation fixes behavior while changing scores. Retraining changes behavior too. Enumerating logger actions separates clipping bias from sampling error.
+    """)
     md("## 🎯 Held-out Quiz")
     md("""
     Spend about 25 minutes. Write an interval letter and one sentence that names a result

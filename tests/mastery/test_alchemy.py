@@ -5,11 +5,15 @@ import io
 import json
 import re
 from collections import Counter
+from itertools import product
+from math import sqrt
 from posixpath import dirname, join, normpath
+from typing import Any
 from urllib.parse import unquote, urlsplit
 from zipfile import ZipFile
 
 import nbformat
+import numpy as np
 import pytest
 
 from infrastructure.extension import route
@@ -69,6 +73,147 @@ def test_collapsed_quiz_reveals_hide_the_answer_letters(unit):
                 for title in titles:
                     if "reveal" in title.lower():
                         assert not answer_suffix.search(title), (unit, kind, title)
+
+
+def _exercise(unit, name):
+    """Return one published solution and its learner test without running the experiment."""
+    cells = build.source_book(unit, "solutions").cells
+    for i, cell in enumerate(cells):
+        if build.tagged(cell, "exercise-definition") and f"def {name}(" in cell.source:
+            assert build.tagged(cells[i + 1], "exercise-test")
+            return cell.source, cells[i + 1].source
+    raise AssertionError(f"Missing {unit} exercise {name}")
+
+
+def _reject_shortcut(unit, name, wrong, **helpers):
+    definition, check = _exercise(unit, name)
+    scope = {"np": np, **helpers}
+    exec(definition, scope)  # noqa: S102
+    exec(check, scope)  # noqa: S102
+    scope[name] = wrong
+    with pytest.raises(AssertionError):
+        exec(check, scope)  # noqa: S102
+
+
+def test_seed_sorting_and_dropping_failed_runs_do_not_pass():
+    def sorted_losses(settings, seeds, panel, run_one):
+        return {
+            label: np.sort([run_one(w, r, n, s, panel)[n] for s in seeds])
+            for label, (w, r, n) in settings.items()
+        }
+
+    def survivors(anchors, source, target, measure):
+        rates = {
+            "Copy": anchors[source],
+            "Square-root": anchors[source] * sqrt(source / target),
+            "Retune": anchors[target],
+        }
+        return rates, {
+            k: [v for v in measure(target, lr) if np.isfinite(v)] for k, lr in rates.items()
+        }
+
+    _reject_shortcut("u01", "compare_runs", sorted_losses)
+    _reject_shortcut("u02", "transfer", survivors)
+
+
+def test_affine_loss_has_no_curvature():
+    torch = pytest.importorskip("torch")
+    definition, check = _exercise("u03", "hvp")
+    scope: dict[str, Any] = {"t": torch, "DTYPE": torch.float64}
+    exec(definition, scope)  # noqa: S102
+    exec(check, scope)  # noqa: S102
+    x = torch.tensor([2.0, -3.0], requires_grad=True)
+    direction = torch.tensor([-1.0, 4.0])
+    x.grad = direction.clone()
+    result = scope["hvp"](lambda z: z @ direction, x, direction)
+    torch.testing.assert_close(result, torch.zeros_like(x))
+    torch.testing.assert_close(x.grad, direction)
+
+
+def test_erasure_check_requires_an_actual_matched_forward():
+    torch = pytest.importorskip("torch")
+    scope = {"torch": torch, "nn": torch.nn}
+    exec(_exercise("u04", "make_batch")[0], scope)  # noqa: S102
+
+    def constant_erasure(model, x, y, cue):
+        right = model(x)[0].argmax(1) == y
+        return right.float().mean().item(), right.view(-1, 2).all(1).float().mean().item(), 0.5
+
+    _reject_shortcut("u04", "evaluate", constant_erasure, **scope)
+
+
+def test_a_winning_token_is_not_the_entire_distribution():
+    torch = pytest.importorskip("torch")
+
+    @torch.no_grad()
+    def only_winners(parent, variants, inputs, routes):
+        winner = parent(inputs, routes).argmax(-1)
+        return {
+            name: (model(inputs, routes).argmax(-1) != winner).float().max().item()
+            for name, model in variants.items()
+        }
+
+    _reject_shortcut("u05", "logit_drift", only_winners, torch=torch)
+
+
+def test_order_only_rule_must_be_recomputed_after_shuffling():
+    def shuffle_both_predictions(predict, rows, truth, order):
+        observed = np.stack([predict(rows), np.arange(len(rows)) % 2])
+        return [(observed == truth).mean(1), (observed[:, order] == truth[order]).mean(1)]
+
+    _reject_shortcut("u06", "compare_order", shuffle_both_predictions)
+
+
+def _policy_scope() -> dict[str, Any]:
+    scope: dict[str, Any] = {
+        "np": np,
+        "DEPOT": 0,
+        "COIN": 1,
+        "DOCK": 4,
+        "NEXT": np.array([[1, 2], [0, 1], [0, 3], [2, 4], [4, 4]]),
+    }
+    exec(_exercise("u07", "transition")[0], scope)  # noqa: S102
+    return scope
+
+
+def test_history_grid_broadcasts_and_the_sample_is_not_the_logger():
+    scope = _policy_scope()
+    grid = scope["transition"](0, np.arange(3)[:, None], np.arange(2), 0.5, 2)
+    assert all(item.shape == (3, 2) for item in grid)
+    np.testing.assert_array_equal(grid[1], [[1, 0], [2, 1], [3, 2]])
+    np.testing.assert_array_equal(grid[-1], [[0.5, 0], [0.5, 0], [0, 0]])
+    exec(_exercise("u07", "reweight")[0], scope)  # noqa: S102
+
+    def replay_twice(actions, tickets, behavior, target, clip):
+        def weighted(cap):
+            return scope["reweight"](actions, tickets[actions], behavior, target, cap).mean()
+
+        sample = [tickets[actions].mean(), weighted(None), weighted(clip)]
+        return sample, sample
+
+    _reject_shortcut("u07", "compare_log", replay_twice, reweight=scope["reweight"])
+
+
+def test_policy_panel_matches_enumeration_with_repeated_and_absorbing_states():
+    scope = _policy_scope()
+    exec(_exercise("u07", "exact_panel")[0], scope)  # noqa: S102
+    # Enumerate action strings independently of both the vectorized transition and
+    # the dynamic program. Suffixes after delivery should add mass, never rewards.
+    prob = np.array([0.63, 0.15, 0.44, 0.72, 0.32])
+    horizon = 7
+    for cap in (None, 0, 1, 2):
+        expected = np.zeros(3)
+        for actions in product((0, 1), repeat=horizon):
+            position, coins, mass = 0, 0, 1.0
+            for action in actions:
+                mass *= prob[position] if action else 1 - prob[position]
+                coins += int(position == 0 and action == 0)
+                position = scope["NEXT"][position, action]
+            delivered = int(position == 4)
+            paid = coins if cap is None else min(coins, cap)
+            expected += mass * np.array([delivered, coins, delivered + 0.32 * paid])
+        actual = scope["exact_panel"](prob, horizon, coin_points=0.32, cap=cap)
+        np.testing.assert_allclose(actual, expected, rtol=1e-12)
 
 
 def test_stability_key_check_rejects_swapped_scorer_letters():
