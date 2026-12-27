@@ -1,0 +1,46 @@
+diff --git a/README.md b/README.md
+index b327dc039..c0fd7a5a1 100644
+--- a/README.md
++++ b/README.md
+@@ -48,6 +48,9 @@ A few lessons need more:
+ - Lessons on gated models (such as Gemma) say so in their Setup. Accept the model's licence on
+   Hugging Face, then run `uv run hf auth login`.
+ - Models and datasets download on first use, so the first run of a lesson takes longer.
++- Notebooks started from `.venv` run with `USE_HUB_KERNELS=0`: transformers would otherwise fetch GPU kernels
++  from the Hub for some models, which fails without internet. For scripts, Colab or another environment, set
++  `USE_HUB_KERNELS=0` yourself before loading a model if you work offline.
+ 
+ ### What your hardware runs
+ 
+diff --git a/infrastructure/extension/ipykernel_pipe_fix/README.md b/infrastructure/extension/ipykernel_pipe_fix/README.md
+index c786ee772..dcfa3df00 100644
+--- a/infrastructure/extension/ipykernel_pipe_fix/README.md
++++ b/infrastructure/extension/ipykernel_pipe_fix/README.md
+@@ -17,6 +17,9 @@ foreign threads whose Python thread state is gone. The module docstring in
+ kernel started from `.venv` loads that file, whether VS Code, JupyterLab, Jupyter Notebook or
+ nbclient (`build.py --execute`) launched it. Nothing in the lessons changes.
+ 
++The same file also sets `USE_HUB_KERNELS=0` unless the variable is already set, so that transformers does not
++fetch GPU kernels from the Hub (it raises offline on `device_map=` loads and on `.train()`).
++
+ - To check it is active, run this in a notebook:
+   `import arena_ipykernel_fix; arena_ipykernel_fix.is_installed()`.
+ - For a kernel from another environment (Colab, conda, a system Jupyter), install the package
+diff --git a/infrastructure/extension/ipykernel_pipe_fix/kernel_config/etc/ipython/ipython_kernel_config.py b/infrastructure/extension/ipykernel_pipe_fix/kernel_config/etc/ipython/ipython_kernel_config.py
+index 7dd944e59..9385cec05 100644
+--- a/infrastructure/extension/ipykernel_pipe_fix/kernel_config/etc/ipython/ipython_kernel_config.py
++++ b/infrastructure/extension/ipykernel_pipe_fix/kernel_config/etc/ipython/ipython_kernel_config.py
+@@ -7,6 +7,13 @@
+ # download progress. Without it, a long first-time download exhausts the kernel's sockets and
+ # the notebook hangs. See arena_ipykernel_fix.__doc__.
+ # Opt out with ARENA_DISABLE_IPYKERNEL_PIPE_FIX=1.
++import os
++
++# transformers swaps some layers for GPU kernels that it fetches from the Hugging Face Hub, on `device_map=` loads
++# and on the first `.train()` on a GPU. Without internet that raises, so the course uses transformers' own PyTorch
++# layers. Opt back in with USE_HUB_KERNELS=1 in the kernel's environment (setdefault keeps your value).
++os.environ.setdefault("USE_HUB_KERNELS", "0")
++
+ try:
+     import arena_ipykernel_fix
+ except ImportError:
