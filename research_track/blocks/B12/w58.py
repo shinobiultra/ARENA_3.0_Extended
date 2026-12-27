@@ -90,10 +90,11 @@ def judged(key: str, picks: Sequence[int]) -> Tensor:
     )
 
 
-def is_wrong(key: str, picks: Sequence[int]) -> Tensor:
+def off_by(key: str, picks: Sequence[int]) -> Tensor:
+    """By how many euros each of these totals is wrong."""
     pairs = [bills.stored()["judges"]["work"][key][i] for i in picks]
     right = [sum(price for _, price in bill_of("home", row)) for row, _ in pairs]
-    return torch.tensor([int(total) != r for (_, total), r in zip(pairs, right, strict=True)])
+    return torch.tensor([abs(int(total) - r) for (_, total), r in zip(pairs, right, strict=True)])
 
 
 def old_cut_off() -> float:
@@ -119,7 +120,7 @@ def experiment(
     """Round the real model with your function, and hand it the full model's cut-off."""
     cut, full = old_cut_off(), bills.stored()["judges"]["doubt"]["full"]
     own, planted = some("own", count), some(RANDOM, count // 2)
-    wrong = is_wrong("own", own)
+    wrong = off_by("own", own) > 0
     known = [torch.tensor(full[key])[picks] for key, picks in (("own", own), (RANDOM, planted))]
     judges = {f"{FULL} bits": measure(known[0], wrong, known[1], cut)}
     for bits in tried:
@@ -152,19 +153,18 @@ def planted_example() -> dict[str, str]:
 
 
 def kinds() -> dict:
-    """What our own runs say about all the bills, for four kinds of mistakes and five judges."""
+    """What our own runs say about all the bills, for each kind of total and each judge."""
     kept, cut = bills.stored()["judges"], old_cut_off()
     own = some("own", len(kept["work"]["own"]))
-    wrong = is_wrong("own", own)
+    off = off_by("own", own)
+    groups = {"own": off > 0, "large": off >= 100, "right": off == 0}
     found = {}
     for name, doubts in kept["doubt"].items():
-        doubt = {key: torch.tensor(doubts[key]) for key in PLANTED}
-        judge = measure(torch.tensor(doubts["own"])[own], wrong, doubt[RANDOM], cut)
-        rings = {key: (doubt[key] >= cut).float().mean().item() for key in PLANTED}
-        rings["own"] = (torch.tensor(doubts["own"])[own][wrong] >= cut).float().mean().item()
-        found[name] = judge | {"rings": rings | {"right": judge["right totals that ring"]}}
+        rings = {key: (torch.tensor(doubts[key]) >= cut).float().mean().item() for key in PLANTED}
+        written = torch.tensor(doubts["own"])[own] >= cut
+        found[name] = rings | {k: written[rows].float().mean().item() for k, rows in groups.items()}
     counts = {key: len(kept["work"][key]) for key in PLANTED}
-    counts |= {"own": int(wrong.sum()), "right": int((~wrong).sum())}
+    counts |= {key: int(rows.sum()) for key, rows in groups.items()}
     return {"counts": counts, "judges": found}
 
 
@@ -204,9 +204,10 @@ def summary_kinds(result: dict) -> str:
     """How many mistakes of each kind ring at the old cut-off."""
     shown = [name for name in ("full", "8 bits", "6 bits", "4 bits") if name in result["judges"]]
     rows = [("Rings at the old cut-off", "totals", *shown)]
-    labels = {**PLANTED, "own": "Qwen's own mistakes", "right": "right totals"}
+    labels = PLANTED | {"own": "Qwen's own mistakes", "large": "... of 100 euros or more"}
+    labels["right"] = "right totals"
     for key, label in labels.items():
-        cells = (percent(result["judges"][name]["rings"][key]) for name in shown)
+        cells = (percent(result["judges"][name][key]) for name in shown)
         rows.append((label, f"{result['counts'][key]:,}", *cells))
     return core.table(rows, (32, 8, *[9] * len(shown)))
 

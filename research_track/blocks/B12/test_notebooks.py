@@ -1,6 +1,7 @@
 """The two notebooks follow the guide, and the exercises give nothing away."""
 
 import ast
+import re
 
 import pytest
 
@@ -67,3 +68,10 @@ def test_the_code_cells_parse(notebooks):
         for cell in notebook.cells:
             if cell.cell_type == "code":
                 ast.parse(cell.source)
+
+
+def test_every_fold_closes_in_the_cell_where_it_opens(notebooks):
+    for notebook in notebooks.values():
+        for cell in notebook.cells:
+            folds = re.findall(r"</?details>", cell.source)
+            assert folds == ["<details>", "</details>"] * (len(folds) // 2), cell.id

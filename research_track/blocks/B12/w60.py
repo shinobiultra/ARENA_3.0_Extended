@@ -64,6 +64,17 @@ def last_price(lines: Bill, total: int) -> float:
     return lines[-1][1]
 
 
+def by_direction() -> dict[str, float]:
+    """How often Qwen is right about a bill with three lines, by the order of the prices."""
+    home, found = bills.home(), {}
+    prices = [[price for _, price in lines] for lines in home.asked]
+    for name, reverse in (("down", True), ("up", False)):
+        rows = [i for i, row in enumerate(prices) if row == sorted(row, reverse=reverse)]
+        part = home.take(torch.tensor(rows))
+        found[name] = (~part.wrong[part.lines == 3]).float().mean().item()
+    return found
+
+
 def rival_values(rival: Rival, answers: bills.Answers) -> Tensor:
     pairs = zip(answers.asked, answers.said.tolist(), strict=True)
     return torch.tensor([float(rival(lines, total)) for lines, total in pairs])
@@ -215,6 +226,12 @@ def show(name: str, with_rival_fixed: WithRivalFixed = with_rival_fixed) -> str:
         )
     else:
         text = table(found)
+    if name == "last price":
+        down, up = (100 * share for share in by_direction().values())
+        text += (
+            f"\n\nOf the bills with three lines, Qwen gets {down:.0f}% right if the prices go down"
+            f"\nfrom line to line, and {up:.0f}% if they go up."
+        )
     return f"“{ROUNDS[name]}”\n\n{text}"
 
 
@@ -234,6 +251,29 @@ def counterexample(home: bills.Answers) -> tuple[int, int]:
     return row(worst), row(twin)
 
 
+def surest(least: float = 0.8, shown: int = 6) -> str:
+    """The mistakes on the practice bills that Qwen was surest of, and what they have in common."""
+    practice = bills.practice()
+    sure = practice.wrong & (torch.exp(-practice.doubt) > least)
+    some = practice.take(sure)
+    prices = [[price for _, price in lines] for lines in some.asked]
+    without = [
+        said in {sum(row) - price for price in row}
+        for said, row in zip(some.said.tolist(), prices, strict=True)
+    ]
+    rows = []
+    for i in some.doubt.argsort()[:shown].tolist():
+        written = " + ".join(map(str, prices[i]))
+        percent = 100 * torch.exp(-some.doubt[i]).item()
+        rows.append(f"{written} = {some.said[i]}, {percent:.0f}% sure, but it is {some.right[i]}")
+    return (
+        f"Qwen was more than {100 * least:.0f}% sure of {len(some)} of its "
+        f"{practice.wrong.sum()} wrong totals on the practice bills.\n"
+        f"{(some.off == 10).sum()} of the {len(some)} are off by exactly 10. {sum(without)} are "
+        "right for the bill without one of its lines.\n\n" + "\n".join(rows)
+    )
+
+
 def experiment() -> dict:
     """The claim that is left, one dot per bill, and all the attacks on it."""
     home, dots = bills.home(), []
@@ -245,6 +285,7 @@ def experiment() -> dict:
     return {
         "claim": verdict(w56.same_bill(home.doubt, home.wrong, home.bill)),
         "attacks": {name: attack(name) for name in ROUNDS},
+        "right by direction": by_direction(),
         "smaller adds": adds_right(bills.stored()["others"]["smaller adds"]),
         "dots": dots,
         "counterexample": {
@@ -377,8 +418,10 @@ print(w60.table(w60.against(w60.last_price, broken_with_rival_fixed)))
 show(w60, w60.experiment())
 """,
     "hunt": """
-mine = [("candle", 98), ("fan", 47), ("rug", 76)]  # type a bill of your own
+print(w60.surest())
 
+mine = [("rug", 2), ("lamp", 81), ("fan", 22)]  # type a bill of your own
+print()
 print(w56.every_order(mine))
 """,
 }
