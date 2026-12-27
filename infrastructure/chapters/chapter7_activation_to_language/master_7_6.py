@@ -100,7 +100,7 @@ You'll replace the controller by a language model, see where its calls go, and r
 >
 > - Implement the agent loop: prompt, parse, run, record
 > - Separate choosing evidence from reading it
-> - Repair an agent's tool, and say beforehand what would count as a success
+> - Repair an agent's tool
 
 ### 4️⃣ What counts as good evidence?
 
@@ -128,8 +128,7 @@ Open questions, what this lesson doesn't show, and further reading.
 r'''
 ## Setup code
 
-Parts 1 and 2 run on a CPU. From Part 3 on you'll want a GPU: the notebook runs Qwen3-1.7B next to GPT-2 Small and allocates up to 6.4 GB of GPU memory. The whole notebook takes about 25 minutes on a laptop GPU, most
-of it for the agent's calls in Part 3 and the scoring of explanations in Part 4.
+Parts 1 and 2 run on a CPU. From Part 3 on you'll want a GPU: the notebook runs Qwen3-1.7B next to GPT-2 Small and allocates up to 6.5 GB of GPU memory. The whole notebook takes about 25 minutes on a laptop GPU.
 '''
 
 # ! CELL TYPE: code
@@ -477,8 +476,7 @@ probes, $E_h = \sum_{p} (\text{predictions}_{h,p} - \text{observed}_p)^2$, and r
 
 $$w_h = \frac{\exp(-E_h / 2\sigma^2)}{\sum_{h'} \exp(-E_{h'} / 2\sigma^2)}$$
 
-You can read `sigma` as "how large a miss we forgive". With a small `sigma`, one wrong prediction crosses a hypothesis out. With a large one, a miss only makes it less likely, which we'll need for real features, where every
-explanation is a bit wrong. If nothing has been observed, all weights are equal. (A Bayesian would call $w_h$ the **posterior** of $h$, for equal priors and Gaussian noise of width $\sigma$.)
+You can read `sigma` as "how large a miss we forgive". With a small `sigma`, one wrong prediction crosses a hypothesis out. With a large one, a miss only makes it less likely. If nothing has been observed, all weights are equal. (A Bayesian would call $w_h$ the **posterior** of $h$, for equal priors and Gaussian noise of width $\sigma$.)
 '''
 
 # ! CELL TYPE: code
@@ -590,8 +588,7 @@ r'''
 <details>
 <summary>Answer</summary>
 
-The orange octagon, with 0.247. Four of the nine say that it fires, which gives 4/9 · 5/9. A blue star gets 0.099, because only `any thing` predicts a hit. Another red circle gets 0: all nine
-agree about it.
+The orange octagon, with 0.247. Four of the nine say that it fires, which gives 4/9 · 5/9. Another red circle gets 0: all nine agree about it.
 
 </details>
 '''
@@ -757,7 +754,7 @@ r'''
 <details>
 <summary>Answer</summary>
 
-No, each "no" was about as useful as a "yes" would have been. Nine explanations become five, then three, then one.
+No, each "no" was about as useful as a "yes" would have been. Nine explanations become five, three, one.
 
 </details>
 '''
@@ -773,7 +770,7 @@ We race four policies on all nine possible units (each explanation takes a turn 
 
 - **disagreement**: `choose_probe`;
 - **first useful**: go down the list of 25 objects, and take the first one on which the remaining explanations disagree at all;
-- **confirming**: run the experiment that you most expect to *fire*, averaging the explanations' predictions with their weights. This is what "let me check that I'm right" usually looks like;
+- **confirming**: run the experiment that you most expect to *fire*, averaging the explanations' predictions with their weights ("let me check that I'm right");
 - **random**: any experiment not run yet, averaged over 200 random orders.
 
 **Make a prediction first:** for which of the nine units will the confirming policy be slowest? And how many experiments does `choose_probe` save, on average, compared with "first useful"?
@@ -827,7 +824,18 @@ r'''
 <details>
 <summary>Click to see the expected output</summary>
 
-<pre style="white-space:pre">FILL_RACE</pre>
+<pre style="white-space:pre">experiments until the unit is identified
+                  disagreement  first useful  confirming  random (mean)
+red circle                   3             2           2           16.9
+red round shape              3             3           3           15.2
+red thing                    3             3           3            7.7
+warm circle                  4             3           3           14.6
+warm round shape             3             4           5           11.2
+warm thing                   3             4          10            5.4
+any circle                   4             3           3            7.9
+any round shape              3             4           5            5.2
+any thing                    3             4          10            1.9
+mean over the nine units: {'disagreement': 3.22, 'first useful': 3.33, 'confirming': 4.89, 'random (mean)': 9.56}</pre>
 
 </details>
 
@@ -838,7 +846,7 @@ r'''
 
 It loses when the unit is *broader* than it thinks: on `warm thing` and `any thing` it runs ten experiments, and nearly every answer is the "yes" it expected. A list of top excerpts is this policy taken to the extreme.
 
-The size of the disagreement adds next to nothing: 3.22 experiments on average, against 3.33 for the first useful object on the list, and neither ever needs more than 4. (With yes-or-no answers and nine units, nobody can do better in the worst case.) What pays off is never to run an experiment whose result you already know. Random choices do that all the time.
+The size of the disagreement adds next to nothing: 3.22 experiments on average, against 3.33 for the first useful object on the list, and neither ever needs more than 4.  What pays off is never to run an experiment whose result you already know. Random choices do that all the time.
 
 </details>
 '''
@@ -864,7 +872,7 @@ One excerpt of a GPT-2 latent is a red circle: whatever fires the latent could b
 # ! TAGS: []
 
 r'''
-`edit_predictions` writes this down as a table with one row per explanation, line by line. The cells are numbered as before, and cell 0 is the strongest excerpt ("this word" in "this context").
+`edit_predictions` writes this down as a table with one row per explanation. Cell 0 is the strongest excerpt ("this word" in "this context").
 '''
 
 # ! CELL TYPE: code
@@ -924,7 +932,7 @@ r'''
 <details>
 <summary>Answer</summary>
 
-It gets the right idea from six cells: the excerpts' words in any context for the US states (6699), excerpt words after excerpt contexts for the "bar" latent (11476), and any word in the right contexts for 17010.
+It gets the right idea from six cells for the US states (6699), the "bar" latent (11476) and 17010.
 
 All seven excerpts of 19344 end in the same word, so "this word" and "the excerpts' words" are the same claim. No experiment on this grid can separate them, and they share the weight.
 
@@ -966,7 +974,7 @@ Your controller never had to *think of* anything: we gave it the explanations an
         append the row to the trace  ◄──  run the tool  ◄──  parse and check
 ```
 
-We never `eval` what the model writes, and we don't mend a reply that isn't a valid call: it goes into the trace as rejected, and the model gets to read the error.
+We don't mend a reply that isn't a valid call: it goes into the trace as rejected, and the model gets to read the error.
 '''
 
 # ! CELL TYPE: code
@@ -1189,8 +1197,7 @@ def label_calls(history: list[dict], known: tuple = ()) -> list[str]:
 r'''
 ## Nine planted units, one language model
 
-The brief of [Qwen3-1.7B](https://huggingface.co/Qwen/Qwen3-1.7B), the model that wrote the explanations in [7.2], contains everything your controller knew. It gets 8 experiments per unit, twice what your controller needed for the
-slowest one. `label_calls` marks each call as new, repeated (the answer was already in the prompt) or rejected.
+The brief of [Qwen3-1.7B](https://huggingface.co/Qwen/Qwen3-1.7B), the model that wrote the explanations in [7.2], contains everything your controller knew. It gets 8 experiments per unit. `label_calls` marks each call as new, repeated (the answer was already in the prompt) or rejected.
 
 An agent has two jobs, and we look at them separately:
 
@@ -1286,7 +1293,7 @@ identified by the ideal reader: 3 of 9 | read correctly by Qwen: 1 of 9</pre>
 It isn't: Qwen answers `red circle` nine times, and any answer given nine times is right once. In the second row a red octagon fired, which rules out `red circle`, and your
 `hypothesis_weights` turns the very same observations into the right answer.
 
-But the choosing is poor too. On that unit, Qwen repeats three calls whose results it had, and ends by asking for a "warm" circle, which isn't a colour. Its evidence settles the question for only 3 of the 9 units.
+But the choosing is poor too. On that unit, Qwen repeats three calls whose results it had, and ends by asking for a "warm" circle. Its evidence settles the question for only 3 of the 9 units.
 
 From here on the ideal reader does the reading, so that we can look at the choosing alone.
 
@@ -1428,11 +1435,11 @@ Where can a function keep something from one call to the next? One that is defin
 r'''
 ## Before and after the repair
 
-A refused call costs a reply, but no experiment. So we look at the repaired agent twice: after 6 replies, the same budget as before, and after 12, of which we keep the first 6 experiments that were answered. The last panel shows six random edits per latent.
+We look at the repaired agent twice: after 6 replies, the same budget as before, and after 12, of which we keep the first 6 experiments that were answered. The last panel shows six random edits per latent.
 
-**Decide now what would count as a success.** More experiments alone don't. In Part 4 we'll hand the agent's six experiments to a reader and measure what it learns from them. They have to teach it more than six **random** edits do. Otherwise there is no sign that the agent *chooses*.
+**Decide now what would count as a success.** More experiments alone don't. In Part 4 we'll hand the agent's six experiments to a reader and measure what it learns from them. They have to teach it more than six **random** edits do.
 
-**Make a prediction first:** how many experiments does the repair add at the same 6 replies? And will they be of the same kind as experiments picked at random?
+**Make a prediction first:** how many experiments does the repair add at the same 6 replies? And will they be of the same kind as random ones?
 '''
 
 # ! CELL TYPE: code
@@ -1509,7 +1516,7 @@ r'''
 
 **The same kind of experiment.** Qwen's new experiments are blue, before and after the repair: 99% or more of them put a word after `"He wrote the word"`. The random panel is mostly green.
 
-That isn't enough to call Qwen a bad experimenter. We wrote the menu, and this context has a special place on it.
+That isn't enough to call Qwen a bad experimenter. We wrote the menu, and we gave this context its line and its letter.
 
 </details>
 '''
@@ -1587,7 +1594,9 @@ r'''
 <details>
 <summary>Answer</summary>
 
-MENU_ANSWER
+**The letter did.** Call the sentence B, and Qwen never uses it. Leave it in the last line but call it A, and Qwen never uses it either. In all three runs, 97% or more of the experiments go to **H**, whether H is an unrelated sentence, the context of a late excerpt or that of the strongest one.
+
+After the repair we could have written "Qwen prefers unrelated contexts" or "Qwen picks the last line", and both would have been wrong. What's still open: does Qwen like H, or whichever letter comes last in the alphabet?
 
 </details>
 '''
@@ -1600,7 +1609,8 @@ r'''
 ## Summary of 3️⃣
 
 - A language-model agent is a loop around text: build a prompt from the trace, parse the reply, run the tool, record the result.
-- Look at the calls before you look at the answer. What looks like bad judgement may be a bad tool, and a repair can work as intended and leave the real problem in place.
+- Look at the calls before you look at the answer. A repair can work as intended and leave the real problem in place.
+- What looks like a taste for a kind of experiment may be a taste for a letter. Move things around on the menu before you interpret a choice.
 '''
 
 # ! CELL TYPE: markdown
@@ -1616,9 +1626,7 @@ r'''
 # ! TAGS: []
 
 r'''
-Are your repaired agent's experiments any good? And are edits better evidence than excerpts at all?
-
-To find out, we need a score for a *source of evidence*. The idea: give the evidence to a fixed reader (your `hypothesis_weights` with the nine explanations), and ask how well it now predicts sentences **nobody has shown it**. If
+Are your repaired agent's experiments any good? To find out, we need a score for a *source of evidence*. The idea: give the evidence to a fixed reader (your `hypothesis_weights` with the nine explanations), and ask how well it now predicts sentences **nobody has shown it**. If
 two sources are read by the same reader, only the evidence can make the difference.
 '''
 
@@ -1725,7 +1733,7 @@ This is the latent for US states, and the reader has seen your controller's six 
 <details>
 <summary>Answer</summary>
 
-It expects a hit (0.88), and it is right. It is wrong only about *Carolina* and *Jersey*. From *river* and *because* it expects nothing, right again. Not bad for six experiments. Is it too good?
+It expects a hit (0.88), and it is right. It is wrong only about *Carolina* and *Jersey*. From *river* and *because* it expects nothing, right again. Is that too good?
 
 </details>
 '''
@@ -1745,7 +1753,7 @@ Every source starts from the strongest excerpt and may add 6 more observations:
 - **a fixed plan**: 6 cells written down in advance. We get two plans from your controller, by letting it practise on a latent that always fires (**all yes**) and on one that never does (**all no**);
 - **your controller**, which reacts to every answer.
 
-The test sentences come from a second grid for each latent, made of its strongest excerpt, excerpts 8 to 13, and other unrelated words and contexts, without the sentences that are also in the probe grid. There are three kinds: **held-out top excerpts** (excerpts 8 to 13 themselves), **edits** (the word of one of them after the context of another) and **unrelated** sentences (with an unrelated word, an unrelated context, or both).
+The test sentences come from a second grid for each latent, made of its strongest excerpt, excerpts 8 to 13, and other unrelated words and contexts. There are three kinds: **held-out top excerpts** (excerpts 8 to 13 themselves), **edits** (the word of one of them after the context of another) and **unrelated** sentences (with an unrelated word, an unrelated context, or both).
 
 **Place two bets:** on which of the three kinds will six more top excerpts be the *best* evidence, and on which the *worst*? And will your controller beat both plans, one of them, or neither?
 '''
@@ -1867,9 +1875,9 @@ r'''
 
 **Right:** experiments. Your controller takes the error from 0.107 to 0.071, and six more excerpts double it: they all said "yes", so they never told the reader where the latent stops firing.
 
-**The kind of evidence matters a lot, reacting to it hardly.** Your controller beats random edits by only 0.012. The all-yes plan never looks at an answer, and we can't tell it from your controller (-0.004, from -0.021 to +0.012). The all-no plan is clearly worse (by 0.049). So a good list, written in advance, is enough. The controller only saves you from having to know which list is good.
+**The kind of evidence matters a lot, reacting to it hardly.** Your controller beats random edits by only 0.012. The all-yes plan never looks at an answer, and we can't tell it from your controller (-0.004, from -0.021 to +0.012). The all-no plan is clearly worse (by 0.049). So a good list, written in advance, is enough, if you know which one is good.
 
-**Qwen's answers are worth little on the edits.** Deal each latent's answers out at random, and the error on the edits doesn't get worse (0.226 against 0.231). Over all test sentences it does (0.200 against 0.172).
+**Qwen's answers are worth little on the edits.** Deal each latent's answers out at random, and the error on the edits doesn't get worse (0.226 against 0.230). Over all test sentences it does (0.200 against 0.172).
 
 </details>
 '''
@@ -1991,7 +1999,7 @@ sentence.
   `sigma` is `SIGMA`.
 - For `CONTROL`, the number is the share of all test sentences, of all latents together, on which the latent fires. Average its error over latents too, and return it for both readers. (That share is computed from the test answers, so the control knows something that no real reader could.)
 
-**Make a prediction first:** which source will lose the most when the hint goes? And which will still beat the control?
+**Make a prediction first:** which sources will still beat the control when the hint goes?
 '''
 
 # ! CELL TYPE: code
@@ -2174,7 +2182,7 @@ print(f"\nOn ordinary text, these latents fire on {(explain_acts >= 0.1 * explai
 # ! TAGS: []
 
 r'''
-The next cell checks your second answer.
+The next cell checks answer 2.
 '''
 
 # ! CELL TYPE: code
@@ -2228,8 +2236,8 @@ r'''
 <summary>Answer</summary>
 
 1. Top excerpts win on related sentences (0.328 against 0.478), and your controller on unrelated ones (0.075 against 0.124).
-2. The error for a share $s$ is $(1 - s)$ times the first number plus $s$ times the second. The two lines cross at $s = 0.150 / (0.150 + 0.048)$, about three quarters. Below that, excerpts are the better evidence, and above it, experiments.
-3. Close to 1. On ordinary text these latents are silent on more than 99% of all tokens. At that end your controller's evidence is best, and CONSTANT_CLAUSE (Ordinary sentences aren't the same as our unrelated ones, so this tells you the direction, not the size.)
+2. The error for a share $s$ is $(1 - s)$ times the first number plus $s$ times the second. The two lines cross at $s = 0.150 / (0.150 + 0.048)$, about three quarters.
+3. Close to 1. On ordinary text these latents fire on 0.15% of all tokens. At that end your controller's evidence is best, and it even beats the best constant guess (by 0.017, from 0.009 to 0.025). (Ordinary sentences aren't the same as our unrelated ones, so this tells you the direction, not the size.)
 
 **The test decided who wins.** Nothing about the evidence changes along this axis. When somebody shows you that one kind of evidence is better, ask what the test was made of.
 
@@ -2289,9 +2297,9 @@ for ax, reader in zip(axes, ["told", "blind"]):
         rows = np.array([difference(readers[title][a], readers[title][b]) for a, b in pairs])
         ax.errorbar(rows[:, 0], np.arange(len(pairs)) + shift, xerr=[rows[:, 0] - rows[:, 1], rows[:, 2] - rows[:, 0]], fmt="o", ms=8, mfc=face, color="#2a6f97", capsize=3, label=title)
         for y, (mean, low, high) in enumerate(rows):
-            ax.text(0.135, y + shift, f"{mean:+.3f}  [{low:+.3f}, {high:+.3f}]", va="center", fontsize=8)
+            ax.text(0.14, y + shift, f"{mean:+.3f}  [{low:+.3f}, {high:+.3f}]", va="center", fontsize=8)
     ax.axvline(0, color="black", lw=1)
-    ax.set(title=f"the {reader} reader", xlabel="difference in error (left = the first one is better)", xlim=(-0.16, 0.25), xticks=[-0.1, 0, 0.1])
+    ax.set(title=f"the {reader} reader", xlabel="difference in error (left = the first one is better)", xlim=(-0.16, 0.28), xticks=[-0.1, 0, 0.1])
     ax.legend(loc="lower left", fontsize=8)
 axes[0].set_yticks(range(len(pairs)), [f"{a} - {b}" for a, b in pairs])
 axes[0].set_ylim(len(pairs) - 0.4, -0.6)
@@ -2316,13 +2324,11 @@ r'''
 <details>
 <summary>Answer</summary>
 
-**Top excerpts were never bad evidence.** For the told reader, they went from doing harm (+0.072 against no further evidence) to helping a little (-0.015). The reader had drawn too broad a conclusion from them. Your controller's lead over them shrinks from 0.116 to 0.025, and its deficit in the blind reader turns into a tiny lead of 0.008.
+**Top excerpts were never bad evidence.** For the told reader, they went from doing harm (+0.072 against no further evidence) to helping a little (-0.015). The reader had drawn too broad a conclusion from them. Your controller's lead over them shrinks from 0.116 to 0.025, and its deficit in the blind reader turns into a tiny lead of 0.007.
 
-**Reacting to the answers:** the gain stays small, and it depends on the reader. Told and corrected, your controller is 0.014 ahead of random edits and 0.012 ahead of the all-yes plan (from -0.025 to 0.000). Blind and corrected, the all-no plan has the lowest error of all.
+**Reacting to the answers:** the gain stays small, and it depends on the reader. Told and corrected, your controller is 0.014 ahead of random edits and 0.013 ahead of the all-yes plan (from -0.025 to 0.000). Blind and corrected, the all-no plan has the lowest error of all.
 
-**The agent didn't meet the criterion.** Told, Qwen's evidence is no better than random edits (+0.016, from -0.003 to +0.036). Blind, it is worse (+0.030, from +0.002 to +0.057). We have no sign that it chooses well.
-
-To do much better than this, a reader has to see for itself that Kansas is a word like Utah. Nine rules about lists of words can't.
+**The agent didn't meet the criterion.** Told, Qwen's evidence is no better than random edits (+0.016, from -0.003 to +0.036), and once corrected it's worse (+0.019, from +0.005 to +0.033). Blind, it is worse too (+0.030, from +0.002 to +0.057). For this reader, there is no sign that it chooses well.
 
 </details>
 '''
@@ -2479,16 +2485,31 @@ r'''
 <details>
 <summary>Click to see the expected output (the table)</summary>
 
-<pre style="white-space:pre">FILL_EXPLANATIONS</pre>
+<pre style="white-space:pre">mean score of the explanations (higher = better), and the difference from top excerpts with its 95% interval
+                  usual score       minus top excerpts edit score      minus top excerpts 
+more top excerpts       0.106                               0.188                         
+Qwen, repaired          0.118  +0.012 [-0.024, +0.050]      0.225  +0.037 [-0.035, +0.112]
+random edits            0.093  -0.013 [-0.052, +0.022]      0.111  -0.078 [-0.139, -0.021]
+your controller         0.112  +0.006 [-0.027, +0.038]      0.202  +0.014 [-0.059, +0.088]
+[7.2]'s explainer       0.193  +0.088 [+0.048, +0.131]      0.231  +0.042 [-0.019, +0.104]
+another latent's        0.048  -0.058 [-0.099, -0.021]      0.087  -0.102 [-0.169, -0.038]
+generic                 0.048  -0.058 [-0.096, -0.024]     -0.003  -0.191 [-0.250, -0.133]
+nonsense                0.048  -0.058 [-0.097, -0.023]      0.111  -0.077 [-0.139, -0.020]</pre>
 
 </details>
 
-**Question:** which evidence makes the best explanations? And what do the controls tell you about a score of 0.2? (Your numbers will differ from ours, because the explanations depend on your prompt.)
+**Question:** which evidence makes the best explanations? And what do the controls tell you about a score of 0.2? (Your numbers will differ: they depend on your prompt.)
 
 <details>
 <summary>Answer</summary>
 
-EXPLANATIONS_ANSWER
+**Experiments or excerpts? We can't tell.** Your controller's experiments beat top excerpts by 0.014 on the edits, but the interval runs from -0.059 to +0.088.
+
+**A low score means nothing.** On corpus text, each of the three controls gets 0.048. On the edits, the nonsense phrase gets 0.111, exactly as much as the explanations from random edits.
+
+**A point for the agent.** On the edits, Qwen's experiments make better explanations than random ones (0.225 against 0.111). This comparison wasn't planned, and it rests on one random draw.
+
+**Again, look at the reader.** For latent 6699, your controller had seen three states fire, and Qwen wrote *the word "Nebraska"*. [7.2]'s explainer sees top excerpts too, but with more text around them, and that is worth 0.088 on the usual score. On corpus text, showing the evidence better helped more than choosing it better.
 
 </details>
 '''
@@ -2504,14 +2525,14 @@ r'''
 |---|---|
 | Latents that look the same on their top excerpts follow different rules. | one edit per word and per context |
 | Never run an experiment whose result you know. Beyond that, a clever choice adds little. | the race of four policies, and the plan that never looks at an answer |
-| MENU_CLAIM | two changes to the menu |
-| The repaired agent runs more experiments, but we have no sign that it chooses better than chance. | Qwen against random edits, told and blind |
+| Qwen picks the letter H, whatever is written behind it. | the sentence and the letters, moved around on the menu |
+| The repaired agent runs more experiments, but they teach a reader of nine rules no more than random ones. | Qwen against random edits, told and blind |
 | Most of what the told reader knows, it was told. | the hint-only control |
 | Which evidence is best depends on the test. | the same errors, split by the kind of sentence |
 
 When you report a score, report what it was allowed to know, and what the test was made of.
 
-**And your bet from the introduction?** Nobody wins it outright. Experiments show where a latent *stops* firing, and excerpts that the next excerpt will fire too. The agent's experiments don't beat random ones, and as material for explanations we can't tell experiments and excerpts apart.
+**And your bet from the introduction?** Nobody wins it outright. Experiments show where a latent *stops* firing, and excerpts that the next excerpt will fire too. The agent's experiments beat random ones only as material for explanations, and there we can't tell experiments and excerpts apart.
 '''
 
 # ! CELL TYPE: markdown
@@ -2527,7 +2548,7 @@ r'''
 # ! TAGS: []
 
 r'''
-About 20 minutes. Five questions about runs you haven't seen. In each one, the code differs from a call you made in this lesson by a line or two; don't run it until you've answered.
+About 20 minutes. Five questions about runs you haven't seen, each a line or two of code away from one you have. Don't run them until you've answered.
 
 1. Answer every question in `my_answers` below, with one sentence of reasoning in `my_reasons`.
 2. Run the cell after it to score yourself with `quiz.score(my_answers)`.
@@ -2543,7 +2564,7 @@ The right interval gives full points and any other interval gives nothing.
 r'''
 ### Q1 (Easy): a different first observation
 
-**From the lesson.** In Part 2 you were told that a red circle fired. To identify `warm thing` from there, your controller ran 3 experiments.
+**From the lesson.** Starting from a red circle that fired, your controller ran 3 experiments to identify `warm thing`.
 
 **This question changes.** The first observation is a red **star** that fired. The unit is still `warm thing`.
 
@@ -2576,7 +2597,7 @@ r'''
 + hypothesis_weights(planted_predictions, observed, sigma=0.1)
 ```
 
-**Question.** How many objects does the smallest batch have that identifies all nine units? (Try to write one down as your reason.)
+**Question.** How many objects does the smallest batch have that identifies all nine units? 
 
 | a | b | c | d | e |
 |---|---|---|---|---|
@@ -2736,16 +2757,16 @@ At layer 2 the residual stream is still mostly about the current token, so for m
 
 **e, 0.379** (3 points): this reader knows the most, and predicts the worst.
 
-The zeros in the last row and columns rule out "any word" and "any context", and rightly so. But only these rules let a blind reader expect anything from new words. Even the told reader does worse with the whole grid (0.163) than with six experiments (0.143): none of the nine rules is quite right, and 70 answers make it sure of one all the same. If you chose a or b, you expected more true data to give better predictions. That holds if one of the explanations is true.
+The zeros in the last row and columns rule out "any word" and "any context", the only rules that let a blind reader expect anything from new words. Even the told reader does worse with the whole grid (0.163) than with six experiments (0.143): none of the nine rules is quite right, but 70 answers make it sure of one. If you chose a or b, you expected more true data to give better predictions. That holds if one of the explanations is true.
 
 </details>
 
 <details>
 <summary>Reveal Q5</summary>
 
-**d, 69%** of calls are repeats (3 points), and another 5% are rejected. For 13 of the 32 latents, Qwen writes a single new sentence in eight calls, and never more than five.
+**d, 69%** of calls are repeats (3 points), and another 5% are rejected. For 13 of the 32 latents, Qwen sends the same sentence over and over, and it never gets beyond five different ones. Some of these are copied from the excerpts in its brief, so even a first call can repeat a known result.
 
-Several things changed at once, so this run doesn't tell you what raised the share from 40%. If you chose a or b, you assumed that a model with its whole history in the prompt uses it.
+If you chose a or b, you assumed that a model with its whole history in the prompt uses it.
 
 </details>
 '''
@@ -2861,10 +2882,10 @@ r'''
 <details>
 <summary>Help - how should I read this figure?</summary>
 
-- **Q2:** the bars count the units that four experiments identify, out of nine. The black line runs from the worst to the best way of breaking the ties on the first map.
+- **Q2:** the black line runs from the worst to the best way of breaking the ties on the first map.
 - **Q3:** the grey bar is the middle panel of the first figure in Part 1.
 - **Q4:** compare the dark bars with each other, and with the dashed line.
-- **Q5:** one row per latent, as in Part 3.
+- **Q5:** one row per latent, as in Part 3. Blue means that Qwen sends this sentence for the first time. It may still be a copy of an excerpt.
 
 </details>
 
@@ -2894,15 +2915,13 @@ r'''
 
 - **A stricter reader.** Set `SIGMA = 0.4` and run Part 4 again up to the first figure. How much of your controller's lead over random edits is left?
 
-- **A bigger experimenter.** Load `Qwen/Qwen3-4B` (about 8 GB more) and redraw the maps of Part 3.
-
 - **A reader that knows words.** Give the blind reader a tenth rule, "words similar to the excerpt words", with the similarity of GPT-2's token embeddings. Does any evidence beat the same guess for every sentence now?
 
 ## What this lesson doesn't show
 
 - **One small agent.** MAIA and OpenMAIA use much larger models, with tools that generate and edit pictures. A 1.7B text model with a menu says little about them.
 - **Edited sentences are unusual sentences.** GPT-2 hasn't often read `"He wrote the word" + "ber"`. A latent that is silent there may still respond to that word in a natural context.
-- **59 latents from one layer, and one unrelated context.** With another sentence in place of `"He wrote the word"`, some latents would change groups.
+- **59 latents from one layer, and one unrelated context.** With another sentence in place of `"He wrote the word"`, some latents might change groups.
 
 ## Further reading
 

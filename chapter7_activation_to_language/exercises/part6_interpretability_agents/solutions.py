@@ -912,9 +912,9 @@ if MAIN:
             rows = np.array([difference(readers[title][a], readers[title][b]) for a, b in pairs])
             ax.errorbar(rows[:, 0], np.arange(len(pairs)) + shift, xerr=[rows[:, 0] - rows[:, 1], rows[:, 2] - rows[:, 0]], fmt="o", ms=8, mfc=face, color="#2a6f97", capsize=3, label=title)
             for y, (mean, low, high) in enumerate(rows):
-                ax.text(0.135, y + shift, f"{mean:+.3f}  [{low:+.3f}, {high:+.3f}]", va="center", fontsize=8)
+                ax.text(0.14, y + shift, f"{mean:+.3f}  [{low:+.3f}, {high:+.3f}]", va="center", fontsize=8)
         ax.axvline(0, color="black", lw=1)
-        ax.set(title=f"the {reader} reader", xlabel="difference in error (left = the first one is better)", xlim=(-0.16, 0.25), xticks=[-0.1, 0, 0.1])
+        ax.set(title=f"the {reader} reader", xlabel="difference in error (left = the first one is better)", xlim=(-0.16, 0.28), xticks=[-0.1, 0, 0.1])
         ax.legend(loc="lower left", fontsize=8)
     axes[0].set_yticks(range(len(pairs)), [f"{a} - {b}" for a, b in pairs])
     axes[0].set_ylim(len(pairs) - 0.4, -0.6)
