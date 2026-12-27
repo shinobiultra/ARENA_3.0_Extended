@@ -788,8 +788,8 @@ if MAIN:
 if MAIN:
     # Fill in every answer before you open any Reveal below.
     my_answers = {
-        "Q1": "",  # "a" to "e"
-        "Q2": "",
+        "Q1": "",  # "vanishes", "stays" or "moves"
+        "Q2": "",  # "a" to "e", from here on
         "Q3": "",
         "Q4": "",
         "Q5": "",
@@ -806,14 +806,14 @@ if MAIN:
 
 if MAIN:
     sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
-    from quiz import Interval, Quiz
+    from quiz import Interval, Quiz, Word
     
     quiz = Quiz({
-        "Q1": Interval("e", points=2),
-        "Q2": Interval("b", points=2),
+        "Q1": Word("moves", points=2, choices=("vanishes", "stays", "moves")),
+        "Q2": Interval("d", points=2),
         "Q3": Interval("c", points=3),
         "Q4": Interval("a", points=2),
-        "Q5": Interval("d", points=3),
+        "Q5": Interval("e", points=3),
     })
     quiz.score(my_answers)
 
@@ -844,26 +844,26 @@ if MAIN:
         "frames swapped": ball_map(predicted_tokens(rolling(0.045), new_scenes, draw=swapped), detector),
     }
     speed_per_set = {name: implied_speeds(maps).reshape(5, 16).mean(1).tolist() for name, maps in quiz_maps.items()}
+    peak_score = {name: maps.mean(0)[1:].amax(1).mean().item() for name, maps in quiz_maps.items()}
     print("speed of the predicted ball (true speed +0.045), and its brightest score in slices 5 to 7")
     for name, speeds in speed_per_set.items():
-        peak = quiz_maps[name].mean(0)[1:].amax(1).mean()
-        print(f"  {name:18s} {np.mean(speeds):+.3f}   for each set of 16 scenes: {', '.join(f'{x:+.3f}' for x in speeds)}   score {peak:.2f}")
+        print(f"  {name:18s} {np.mean(speeds):+.3f}   for each set of 16 scenes: {', '.join(f'{x:+.3f}' for x in speeds)}   score {peak_score[name]:.2f}")
+    percent = {name: [100 * x / y for x, y in zip(speed_per_set[name], speed_per_set["the lesson's ball"])] for name in ["two slices", "one slice"]}
+    print(f"speed from two slices, in percent of the speed from four: {np.mean(percent['two slices']):.0f}%   ({', '.join(f'{x:.0f}%' for x in percent['two slices'])})")
     
-    small_columns = [utils.token_columns(rolling(speed))[4:] for speed in (SLOW, FAST)]
-    small_contrast = {"behind": [], "in front": []}
-    quiz_past = {(where, speed): film([rolling(speed)] * 80, [utils.WIDE_BAR] * 80, new_scenes, on_top_from=start, frames=8) for where, start in [("behind", 16), ("in front", 0)] for speed in (SLOW, FAST)}
+    columns_off = {"last seen in frame 7": [], "last seen in frame 3": []}
+    lost_past = {name: film([rolling(0.0375, last_frame=int(name[-1]))] * 80, [utils.WIDE_BAR] * 80, new_scenes, frames=8) for name in columns_off}
     for seed in range(3):
-        predictor = train_predictor(past.to(device), futures_to_learn["what will be seen"].to(device), seed=seed)
-        for where, contrasts in small_contrast.items():
-            maps = []
-            for speed in (SLOW, FAST):
-                with t.no_grad():
-                    predicted = predictor(quiz_past[where, speed].to(device).flatten(1, 3).float(), *t.arange(256, device=device).chunk(2))
-                maps.append(ball_map(predicted.reshape(80, 4, 2, 16, -1).cpu(), detector))
-            contrasts.append(path_contrast(*maps, *small_columns, (1, 2, 3)).mean().item())
-    print("contrast of the small predictor trained on what will be seen, for three training seeds")
-    for where, contrasts in small_contrast.items():
-        print(f"  ball {where:9s} {np.mean(contrasts):+.3f}   ({', '.join(f'{x:+.3f}' for x in contrasts)})")
+        predictor = train_predictor(past.to(device), futures_to_learn["what is there"].to(device), seed=seed)
+        for name, errors in columns_off.items():
+            with t.no_grad():
+                predicted = predictor(lost_past[name].to(device).flatten(1, 3).float(), *t.arange(256, device=device).chunk(2))
+            maps = ball_map(predicted.reshape(80, 4, 2, 16, -1).cpu(), detector)
+            true_columns = utils.token_columns(rolling(0.0375, last_frame=int(name[-1])))[4:]
+            errors.append((maps.argmax(-1) - true_columns)[:, 1:].abs().mean().item())
+    print("small predictor trained on what is there: distance of the brightest column from the ball, for three training seeds")
+    for name, errors in columns_off.items():
+        print(f"  {name}: {np.mean(errors):.2f} columns   ({', '.join(f'{x:.2f}' for x in errors)})")
     big_constant = [train_and_watch("batch", seed, eps=1.0) for seed in range(3)]
     final_ratio = {name: [curve[-1][1] / curve[-1][2] for curve in runs] for name, runs in {**curves, "batch, constant 1": big_constant}.items()}
     print("small V-JEPA after 2000 steps, for three seeds: loss / lazy loss")
@@ -872,28 +872,30 @@ if MAIN:
     print(f"  with the constant 1: loss {np.mean([curve[-1][1] for curve in big_constant]):.4f}, spread {np.mean([curve[0][3] for curve in big_constant]):.3f} at the start and {np.mean([curve[-1][3] for curve in big_constant]):.3f} at the end")
     # The written key must match what these runs produced.
     EDGES = {
-        "Q1": [-0.01, 0.01, 0.02, 0.03],
-        "Q2": [-0.01, 0.01, 0.02, 0.03],
+        "Q1": [0.01],  # one word: "moves" from 0.01 on, if the score is at least 0.15
+        "Q2": [20, 45, 70, 90],
         "Q3": [-0.03, -0.01, 0.01, 0.03],
-        "Q4": [0.1, 0.3, 0.5, 0.7],
-        "Q5": [0.3, 0.6, 1.0, 2.0],
+        "Q4": [1, 2, 3, 4.5],
+        "Q5": [0.3, 0.6, 0.8, 1.0],
     }
-    quiz_values = {"Q1": speed_per_set["a digit"], "Q2": speed_per_set["one slice"], "Q3": speed_per_set["frames swapped"], "Q4": small_contrast["in front"], "Q5": final_ratio["batch, constant 1"]}
+    quiz_values = {"Q2": percent["two slices"], "Q3": speed_per_set["frames swapped"], "Q4": columns_off["last seen in frame 3"], "Q5": final_ratio["batch, constant 1"]}
     utils.plot_quiz_runs(
         {
             "Q1: a digit": {"ball": speed_per_set["the lesson's ball"], "*digit": speed_per_set["a digit"]},
-            "Q2: one look": {"4 slices": speed_per_set["the lesson's ball"], "2 slices": speed_per_set["two slices"], "*1 slice": speed_per_set["one slice"]},
+            "Q2: half the past": {"4 slices": [100.0], "*2 slices": percent["two slices"], "1 slice": percent["one slice"]},
             "Q3: frames swapped": {"in order": speed_per_set["the lesson's ball"], "*swapped": speed_per_set["frames swapped"]},
-            "Q4: small predictor, ball in front": {"V-JEPA 2,\nin front": [bar_results["in front of the bar"]["contrast"][0]], "small,\nbehind": small_contrast["behind"], "*small,\nin front": small_contrast["in front"]},
+            "Q4: lost early": {"in frame 7": columns_off["last seen in frame 7"], "*in frame 3": columns_off["last seen in frame 3"]},
             "Q5: a bigger constant": {"layer": final_ratio["layer"], "batch,\n0.001": final_ratio["batch"], "*batch,\n1": final_ratio["batch, constant 1"]},
         },
         EDGES,
-        ylabels=["predicted speed", "predicted speed", "predicted speed", "path contrast", "loss / lazy loss"],
+        ylabels=["predicted speed", "speed, % of four slices", "predicted speed", "columns off", "loss / lazy loss"],
     )
     plt.show()
     for name, values in quiz_values.items():
         letter = interval_of(np.mean(values), EDGES[name])
         assert quiz.questions[name].key == letter, f"{name}: the key says {quiz.questions[name].key}, the runs say {letter} ({np.mean(values):.4g})"
+    word = "vanishes" if peak_score["a digit"] < 0.15 else "moves" if np.mean(speed_per_set["a digit"]) >= 0.01 else "stays"
+    assert quiz.questions["Q1"].key == word, f"Q1: the key says {quiz.questions['Q1'].key}, the runs say {word}"
     print("The key matches the runs:", {name: question.key_text for name, question in quiz.questions.items()})
 
 # %%
