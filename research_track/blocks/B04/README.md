@@ -137,12 +137,12 @@ Both. The control is now 27 away instead of 37, and it has length 83 instead of 
 > You should spend up to 15 minutes on this exercise.
 > ```
 
-After *is Muon (introduced in late*, the copy turns GPT-2's *2012* into *2010*, and your random push leaves it at *2012*. But that push went evenly in all 768 directions, and no text changes GPT-2's state like that. How much damage does a push do that looks like a real difference between states?
+After *is Muon (introduced in late*, the copy turns GPT-2's *2012* into *2010*, and your random push leaves it at *2012*. That push was equally likely to point in any direction. How much damage does a push do if it tends to point where the states vary most?
 
-We call such a push **natural**. Take GPT-2's states on other pieces of the pages, subtract their average, and add them up with random weights. Your `copy_and_control` then gives this noise the copy's distance and length. Three things can happen:
+We call this synthetic push **natural**. It uses the spread of the states before we match distance and length. We don't measure any actual edits to the text. Take GPT-2's states on other pieces of the pages, subtract their average, and add them up with random weights. Your `copy_and_control` then gives this noise the copy's distance and length. Three things can happen:
 
-- The natural push does less damage than the copy. Then the dictionary's errors are worse than a real change of that size.
-- It does as much. Then the copy costs what any real change costs.
+- The natural push does less damage than the copy. Then the dictionary's errors are worse than this matched noise.
+- It does as much. Then this control and the copy cost about the same.
 - It does more. Then your first control was too gentle.
 
 And which part of the noise matters? States differ most along a few **widest** directions, so we'll also take those out.
@@ -151,7 +151,7 @@ And which part of the noise matters? States differ most along a few **widest** d
 
 - `elsewhere` is `[1524, 768]`: GPT-2's states after eight blocks, on 12 pieces that aren't in the test.
 - `weights` is `[text, word, 1524]`: for each word that we push, one random number per state in `elsewhere`.
-- `count` is 3, then 10, then 50. The directions in a set have length 1 and are perpendicular to each other.
+- We try `count` values of 3, 10, 50 and a larger value chosen to match the energy removed. The directions in a set have length 1 and are perpendicular to each other.
 
 **Make a prediction first:** does the natural push do less damage than the copy, as much, or more? And what changes when it loses 10 of its 768 directions, first the widest ones and then those of your control?
 
@@ -165,7 +165,7 @@ And which part of the noise matters? States differ most along a few **widest** d
 python -m research_track.blocks.B04.w16b
 ```
 
-**Look at the result.** Without 10 random directions, the push does as much damage as before. Is that a fair control for the 10 widest?
+**Look at the result.** Is removing ten random directions a fair control for removing the ten widest? Compare the share of the noise each takes out.
 
 <details><summary>Answer</summary>
 
@@ -187,7 +187,7 @@ python -m research_track.blocks.B04.w16b
 
 **So how bad is 0.358?** This yardstick needs no noise: give GPT-2 its own state from two blocks earlier, as if blocks seven and eight did nothing. That costs 0.340 (in the longer run below). So the copy does about as much damage as skipping two of GPT-2's twelve blocks.
 
-**Other layers.** The verdict flips there, too. Against even noise, the copy does more damage in all twelve layers. Against natural noise, it does less in 9 of 12, and in the other three the interval includes 1 ([all twelve as a figure](figures/W16_layers.png)). (`python -m research_track.blocks.B04.w16_layers` takes about 15 minutes and needs another 1.7 GB of dictionaries, so it isn't in the notebook.)
+**Other layers.** The verdict flips there, too. Against even noise, the copy does more damage in all twelve layers. Against natural noise, the copy costs less on average in ten layers. If we require the whole ratio interval to lie below 1, it does less in 9 of 12. The other three intervals include 1 ([all twelve as a figure](figures/W16_layers.png)). (`python -m research_track.blocks.B04.w16_layers` takes about 15 minutes and needs another 1.7 GB of dictionaries, so it isn't in the notebook.)
 
 "Worse than random" needs a definition of random. Say what your control matches and where its noise points.
 
@@ -411,7 +411,7 @@ Copy A is the state with the moved coordinate. GPT-2 works with it as well as wi
 | Random, same length as the copy | 47 | 58% | 0.516 | 87% [84%, 89%] |
 | Only coordinate 447 moved | 47 | 58% | 0.008 | 99% [98%, 100%] |
 
-(The intervals cover the 32 lists. The third row is your control from W16.) Both copies miss by the same distance at every word, so they explain the same variance. But GPT-2 gets 541 of 736 words right with one, and 728 with the other.
+(We score 23 next words per list. The intervals cover the 32 lists. The third row is your control from W16.) Both copies miss by the same distance at every word, so they explain the same variance. But GPT-2 gets 541 of 736 words right with one, and 728 with the other.
 
 **What explained variance can't see.** It asks how large the error is, not where it points. The later blocks barely read coordinate 447, as you saw in [week 11](../B03/README.md), so an error there costs them little.
 
@@ -465,9 +465,11 @@ The directions are perpendicular, so squares add up: the error that's left is th
 python -m research_track.blocks.B04.w17b
 ```
 
-**Look at the result.** With 216 numbers, PCA matches the dictionary's error on the pages. But on the lists, GPT-2 gets 81% of the words right with the dictionary's copy and 13% with PCA's. We first thought that PCA loses how GPT-2 copies. Which number in the printout says that we were wrong?
+**Look at the result.** What changes when you match the error on the lists instead of the pages?
 
 <details><summary>Answer</summary>
+
+With 216 numbers, PCA matches the dictionary's error on the pages. But on the lists, GPT-2 gets 81% of the words right with the dictionary's copy and 13% with PCA's. Does this mean PCA loses how GPT-2 copies?
 
 ![Numbers per word, against the explained variance and the right words on the lists](figures/W17b.png)
 
@@ -492,7 +494,7 @@ Can it get to know such text? Add 32 other lists to the pages it learns from. No
 python -m research_track.blocks.B04.w17b --more-text
 ```
 
-(In the notebook: `show(w17b, w17b.experiment(rival=rival, fitted_on=w17b.EVERY))`.) Now the same 216 numbers get 86% right. It wasn't PCA. It was our choice of text.
+(In the notebook: `show(w17b, w17b.experiment(rival=rival, fitted_on=w17b.EVERY))`.) Now the same 216 numbers get 86% right. We changed both the kind of text and how much PCA saw, from 3,048 to 4,584 states. What extra comparison would tell these effects apart?
 
 **So what does the dictionary buy?** Here, a shorter copy, not a better one. PCA has one set of directions for all words, and it has to hold code, stories and lists at once. The dictionary picks a few others for each word. On the pages, that takes 46 numbers instead of 216, plus the names of the features. And there we can't tell the damage of the two apart: PCA's KL divergence minus the dictionary's is −0.03 [−0.14, +0.07], over the 12 pieces of our pages.
 
@@ -584,7 +586,7 @@ Return three things: for each of our features whether it has a twin (true or fal
 
 <details><summary>Hint</summary>
 
-`cosine = ours @ theirs.T` fits in memory (2.4 GB). Go from one of our features to its best match over there, and from that one to its best match back here. Where do you have to land?
+The matrix `cosine = ours @ theirs.T` alone takes 2.4 GB in float32. You can scan blocks of rows and keep the running column maxima. The broken example below still builds the full matrix. Go from one of our features to its best match over there, and from that one to its best match back here. Where do you have to land?
 
 </details>
 
@@ -644,7 +646,7 @@ On *model*, our strongest feature has no twin, but a feature of the other run fi
 - **Pieces.** Several features of the other run share the work. Then it takes a few of them together.
 - **Missing.** Nothing over there fires like it.
 
-How do we rebuild a feature's firing? Give a few features of the other run one weight each, and add up their strengths. But more parts always fit better, even useless ones. Your score must not fall for that.
+How do we rebuild a feature's firing? Give a few features of the other run one weight each, and add up their strengths. An extra part can always take weight zero, so adding a part can never make the best fit worse on the training words. What about new words?
 
 **Your move.** Write `rebuild(ours, parts, fit)` for one feature of our run.
 
@@ -652,11 +654,11 @@ How do we rebuild a feature's firing? Give a few features of the other run one w
 - `parts` is `[48768, 4]`: the strengths of four features of the other run.
 - `fit(some, target)` takes `[word, part]` and `[word]`. It returns the best weights, `[part]`, none of them negative.
 
-Return four scores: with the best single part, the best two, the best three, and all four. The best group is the one with the smallest squared error. Its score is the share of variance that it explains on the second half of the words. You decide which words choose the group and its weights.
+Return four scores: with the best single part, the best two, the best three, and all four. The best group is the one with the smallest squared error. Its score is the share of variance that it explains on the second half of the words. You decide which words choose the group and its weights. Break ties in a fixed order using only those same words.
 
-We call your function for 800 random features, among those that fire at least ten times in the first half and five times in the second. `parts` holds the four features with the most similar write vectors, our feature's *neighbors*. If none of your scores reaches 0.5, we try again with the four features that fire most like ours on the first half, wherever they point. If those fail, too, we call the feature missing.
+We call your function for 800 random features, among those that fire at least ten times in the first half and five times in the second. `parts` holds the four features with the most similar write vectors, our feature's *neighbors*. If none of your scores reaches 0.5, we try again with the four features that fire most like ours on the first half, wherever they point. If those fail, too, we call the feature missing. This asks whether *any* of up to eight fits clears the bar. To test a single fit chosen from those scores, we'd need more unseen words.
 
-**Make a prediction first:** the feature on *model* was a near miss. Of 100 features without a twin, how many are near misses, how many are there in pieces, and how many are missing?
+**Make a prediction first:** the feature on *model* was a near miss. Of 100 features without a twin, how many need just one neighbor, how many need several, how many do we find only by firing, and how many are missing?
 
 <details><summary>Hint</summary>
 
@@ -691,7 +693,7 @@ python -m research_track.blocks.B04.w18b
 
 **And so does the unseen half.** On *model*, a second neighbor makes the fit better on the first half. But on the second half, the score drops from 0.70 to 0.28. If we scored on the words that chose the parts, only 49 of 100 would seem to be missing.
 
-**Is 64% a lot?** The other run has a dictionary for every layer, and between those it's less: of its layer 8 features, 42% have a twin in its layer 7, 24% in layer 6, and 0% in layer 3 ([all layers as a figure](figures/W18_layers.png)). (That's `w18_layers`. It takes about 15 minutes and isn't in the notebook.)
+**Is 64% a lot?** The other run has a dictionary for every layer, and between those it's less: of its layer 8 features, 42% have a twin in its layer 7, 24% in layer 6, and 0.5% in layer 3 ([all layers as a figure](figures/W18_layers.png)). (That's `w18_layers`. It takes about 15 minutes and isn't in the notebook.)
 
 </details>
 
@@ -850,15 +852,15 @@ In the figure, the pale discs are all the features that separated their 20 sente
 
 (The intervals cover the ten properties.) On a new topic the state leads by 17 points [+9, +27], and for all ten properties. Even a probe on the average word embedding gets 93% and beats the feature for 8 of 10.
 
-**Was it luck?** With 10 labels it could be. With 20, hardly. We invented labels that mean nothing and searched again. As in W13, sentences with the same key word, such as *cats*, keep sharing a label:
+**Was it luck?** We searched again with invented labels. In the middle row, sentences share a label if they use the same distinguishing fragment of the template. For *plural* that can be just *cats*. For *first person*, *I packed my bag* and *I called my driver* can get opposite labels even though both start with *I*.
 
 | A feature separates them in | 10 sentences | 20 sentences |
 |:--|--:|--:|
 | The real labels | 597 of 600 tries | 531 of 600 |
-| Invented, one per key word | 310 of 600 | **20 of 600** |
+| Invented, one per fragment | 310 of 600 | **20 of 600** |
 | Invented, one per sentence | 234 of 600 | 0 of 600 |
 
-The last row makes luck look too rare. It gives *cats* both labels, and then a feature for cats can't separate them. Few key words make luck easier: 14 of the 20 hits are in *negation* and *question*, where most topics have 12 key words instead of 20.
+With 20 sentences, a feature separates the real labels far more often than either set of invented labels. In the last row, even two occurrences of *cats* can get opposite labels. In the middle row, 14 of the 20 hits are in *negation* and *question*, where most topics have 12 fragments instead of 20. A perfect fit still leaves open what the feature detects.
 
 **What does the dictionary add?** The pick among 24,576 random directions is only 3 points behind, with an interval from -13 to +7, so we can't tell them apart. Did we choose badly? That's the second exercise.
 
@@ -892,16 +894,16 @@ Another of the ten properties: does the speaker talk about themself? We label 20
 - **Numbers.** Twenty are too few to choose among 24,576 features.
 - **Nothing.** The dictionary has one feature for *I* and another for *we*, but none for both.
 
-A second topic changes scene and words at once. So we also wrote sentences that change only one:
+A second topic changes scene and words at once. We varied the two separately. For *first person*, *question* and *negation*, changing the words sometimes changes the grammar too. Think of going from *I* to *me*.
 
 | | *I* or *she* | *we* or *they* |
 |:--|:--|:--|
 | Travel | *At the airport I forgot my passport without a word.* | *In Rome we showed our map and waited outside.* |
 | Work | *In the budget meeting I finished my report as planned.* | *In the budget meeting we trained our staff under pressure.* |
 
-**Your move.** Write `what_helps(search, sample, scores)`. We call it for one property at a time. You start with 20 labels from topic 0, and topic 2 is only for the test. Which of three things was missing: more labels, another scene, or other words? Build one set of labels for each, and change one thing at a time. (Topic 1 can lend its scene or its words.) Then add the set that changes both at once. Every search sees 20 labels in total. Only "more" sees 100.
+**Your move.** Write `what_helps(search, sample, scores)`. We call it for one property at a time. Start with 20 labels from topic 0. For more labels, use 100 from topic 0. For each of three other searches, keep ten labels from topic 0 and replace ten. In the replacements, borrow the scene, the words, or both from topic 1.
 
-Return six scores: for the 20 labels, more labels, another scene, other words, both, and the best feature. The best one has the highest average score over the three topics, and you return that average.
+Return those five scores in order, each on topic 2, which you keep out of the search. Then return a sixth score as a ceiling. This time use all three topics to choose one feature and one sign together, maximizing the average over the three topics.
 
 You get:
 
@@ -923,19 +925,19 @@ Suppose a feature scores 0.98, 0.02 and 0.97 on the three topics. Would you trus
 python -m research_track.blocks.B04.w19b
 ```
 
-**Look at the result.** Other key words bring more than another scene. Look at the table again. Why does a new scene help only a little?
+**Look at the result.** Which change helps more, other words or another scene? Use the four sentences above to explain why.
 
 <details><summary>Answer</summary>
 
 ![Six ways to choose one feature, and how well it does on a new topic](figures/W19b.png)
 
-**The scene can't tell the two kinds apart, so a new one helps only a little. The words can.** With 20 labels that are all alike, the feature gets 78% [68, 88]. A hundred bring nothing more, and another scene brings 2 points [+0, +3]. (*Place name* is the exception, with 6.) Other key words bring 10 [+2, +20], and both together 12 [+4, +22]. (The intervals cover the eight properties, or six where we leave two out.)
+**The scene alone can't tell you whether the sentence uses the first person. The pronouns can.** With 20 labels that are all alike, the feature gets 78% [68, 88]. We see no clear gain from a hundred, and another scene brings 2 points [+0, +3]. (*Place name* is the exception, with 6.) Other key words bring 10 [+2, +20], and both together 12 [+4, +22]. (The intervals cover the eight properties, or six where we leave two out.)
 
 As long as every label says *I* or *she*, a feature for *she* fits as well as one for the speaker. The search picks 17780 in 19 of 20 draws, and sentences about work hardly change that. With *we* and *they* it's gone, but that's half a cure. In 10 draws the search now finds 21009, which fires on *she* and *they* but not on *him*, so it still guesses on the third topic. In 7 it finds 17698, which gets every pair with *me* and *him* right. Over the 20 draws that's 70%.
 
 **Two properties carry the headline.** Other words bring 31 points for *first person* and 32 for *question* (both orange), where one topic repeats the same few words. For the other six it's 3.1 on average [+0.5, +6.0], and another scene brings them 1.9 [+0.4, +3.8]. Those six alone couldn't tell us which helps more.
 
-**98% is a ceiling.** That choice saw the labels of the test topic. Without them it's 92% [87, 97]. And labels that mean nothing (a random one for each key word) still give 64%.
+**98% is a ceiling.** We chose and scored that feature on all 360 labels. When we choose on all 240 labels of two topics and test on the third, it's 92% [87, 97]. In the all-three comparison, invented labels shared by template fragment still give 64%.
 
 **There are other cures.** Over these eight properties, the same 20 labels get 92% with a dictionary of only 768 features, 94% with a small probe on 20 features, and 97% with the plain probe. (Random directions stay at 72%, with other words or without.)
 
@@ -1165,7 +1167,7 @@ One pair first. Feature 4200 fires on 26 of the 460 new *the*. Of the 33 after *
 
 **What it misses.** Of all its firings, the median feature has only 31% at the places that its own description names. And even there, the median *the* feature (orange) fires on just 26%. One more word helps, but it isn't the whole context.
 
-**Does it carry over?** With another set of dictionaries, one for each layer, the own description leads by 16 to 22 points after 3 blocks and later, and with ours on web text by 12 [+9, +16]. (That's `w20_models`. It takes about 10 minutes and isn't in the notebook.)
+**Does it carry over?** With another set of dictionaries, one for each layer, the own description leads by 16 to 22 points after 3 blocks and later, and with ours on web text by 12 [+9, +16]. This web comparison covers 256 features of 21 words. (That's `w20_models`. It takes about 10 minutes and isn't in the notebook.)
 
 </details>
 
@@ -1196,10 +1198,10 @@ These are our notes. Yours may be better.
 
 | | Best support | Strongest rival | What we know about the rival |
 |:--|:--|:--|:--|
-| 1 | The copy does 1.2 times the damage of a push that is as far away and as short, and 1.8 times if both are stretched to full length | The kind of noise decides it. Real states don't differ evenly in all directions | It's right. Against pushes that look like real changes, the copy does less damage |
+| 1 | The copy does 1.2 times the damage of a push that is as far away and as short, and 1.8 times if both are stretched to full length | The kind of noise decides it. Real states don't differ evenly in all directions | It's right. Against synthetic pushes shaped by the spread of the states, the copy does less damage |
 | 2 | 74% against 99% right words, with the same error at every word | The dictionary's copy is also shorter | It explains a part. A random push that is just as short gets 87% |
 | 3 | 64% of the features have a twin, but only 44% of the firings | The matching rule decides it | Still open. If we match by when features fire, it's 40% and 38%, and with a looser cutoff 66% and 72% |
-| 4 | 78% with 20 labels that are all alike, 89% if ten of them use other words, mostly thanks to two of eight properties. The best feature gets 92% on a new topic | The labels are good enough. It's a mistake to pick one of 24,576 features | Partly right. With the same 20 labels, one of only 768 features gets 92%, and 20 features together get 94%. But for the 768, other words still add 4 points [+0, +9] (`w19_models`) |
+| 4 | 78% with 20 labels that are all alike, 89% if ten of them use other words, mostly thanks to two of eight properties. Choosing with 240 labels across two topics gives 92% on the third | The labels are good enough. It's a mistake to pick one of 24,576 features | Partly right. With the same 20 labels, one of only 768 features gets 92%, and 20 features together get 94%. But for the 768, other words still add 4 points [+0, +9] (`w19_models`) |
 | 5 | The word makes the median feature fire 32% of the time | It depends on what you count | Also right. Over words the median is 94% |
 
 We'd take the first one off. The answer flips with the kind of noise, so the sentence isn't finished until it says which push. The third is a good choice as well: its gap depends on the matching rule, and we only have one pair of runs.

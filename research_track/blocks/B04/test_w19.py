@@ -360,7 +360,7 @@ def test_guide_quotes_the_saved_result():
             f"| {label} | {few[kind]['hits']} of 600{unit} | {bold}{many[kind]['hits']} of 600{bold} |"
             for kind, label, unit, bold in (
                 (w19.REAL, "The real labels", " tries", ""),
-                (w19.PER_WORD, "Invented, one per key word", "", "**"),
+                (w19.PER_WORD, "Invented, one per fragment", "", "**"),
                 (w19.PER_SENTENCE, "Invented, one per sentence", "", ""),
             )
         ),
@@ -382,7 +382,7 @@ def test_guide_quotes_the_saved_result():
     for row in (few[w19.PER_WORD], many[w19.PER_WORD]):
         rates = torch.tensor(row["hits by property"]) / 60
         assert row["interval"] == pytest.approx(core.interval(rates), abs=1e-3)
-    # "... where most topics have 12 key words instead of 20"
+    # "... where most topics have 12 fragments instead of 20"
     words = dict(zip(w19.NAMES, w19.key_words(), strict=True))
     sizes = [len(row.unique()) for name in ("negation", "question") for row in words[name]]
     assert sorted(sizes) == [12, 12, 12, 12, 12, 16]
