@@ -1100,7 +1100,7 @@ if MAIN:
     print(f"    the four objects that rank highest on the first map identify {min(ranked)} to {max(ranked)} units, depending on how ties are broken")
     print(f"Q3: {quiz_values['Q3']:.0%} of the cells, for {len(grids2)} layer-2 latents")
     print(f"Q4: error {whole_grid['blind']:.3f} for the blind reader, and {whole_grid['told']:.3f} for the told one")
-    print(f"Q5: {quiz_values['Q5']:.0%} of calls repeated, {np.mean([label == 'rejected' for labels in text_labels for label in labels]):.0%} rejected; new sentences per latent: {[labels.count('new') for labels in text_labels]}")
+    print(f"Q5: {quiz_values['Q5']:.0%} of calls repeated, {np.mean([label == 'rejected' for labels in text_labels for label in labels]):.0%} rejected; first-time sentences per latent: {[labels.count('new') for labels in text_labels]}")
     for question, edges in QUIZ_EDGES.items():
         letter = "abcde"[sum(quiz_values[question] >= edge for edge in edges)]
         assert letter == quiz.questions[question].key, f"{question}: the run gives {letter}, the key says {quiz.questions[question].key}"
@@ -1122,7 +1122,7 @@ if MAIN:
     axes[2].set_xticks(range(4), ["one\nexcerpt", "+ 6\nexcerpts", "+ 6 ex-\nperiments", "the whole\ngrid"])
     axes[2].set(title="Q4: error over all test sentences\n(dashed: the same guess for all)", ylim=(0, 0.45))
     axes[2].legend(fontsize=8, ncols=2)
-    draw_calls(axes[3], text_histories, "Q5: Qwen writes its own sentences\n(blue new, orange repeated, black rejected)")
+    draw_calls(axes[3], text_histories, "Q5: Qwen's own sentences (blue first time,\norange repeated, black rejected)")
     axes[3].set_ylabel("latent")
     fig.tight_layout()
     plt.show()
