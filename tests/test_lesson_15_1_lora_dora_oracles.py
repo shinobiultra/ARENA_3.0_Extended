@@ -1,4 +1,4 @@
-"""15.1 LoRA and DoRA from scratch: the section's tests against the solutions, and wrong variants that must fail.
+"""15.1 LoRA and DoRA from scratch: the section's tests against the solutions, other right answers, and wrong ones.
 
 No model is downloaded: the tests use hand-worked matrices and a tiny randomly initialised GPT-Neo.
 """
@@ -65,46 +65,247 @@ def test_every_section_test_passes_with_the_solutions(sol, tests_mod, test_name)
     test(*[getattr(sol, parameter) for parameter in names(test)])
 
 
-# --- Wrong variants: each must fail the test of the function it breaks ---------------------------------------------
+# --- The reviews ----------------------------------------------------------------------------------------------------
+
+
+@pytest.fixture(scope="module")
+def utils():
+    return importlib.import_module(PART + ".utils")
+
+
+def words(row):
+    return sorted(row["text"].replace(",", " ").replace(".", " ").split())
+
+
+def test_twins_share_their_words_and_differ_in_the_label(utils):
+    for name, rows in utils.make_splits().items():
+        for first, second in zip(rows[::2], rows[1::2]):
+            assert words(first) == words(second), name
+            assert first["y"] != second["y"] and first["negated"] and not second["negated"], name
+
+
+def test_new_splits_share_no_sentence_thing_or_adjective_with_training(utils):
+    assert not set(utils.FRAMES) & set(utils.NEW_FRAMES + utils.KEPT_FRAMES)
+    assert not set(utils.ITEMS) & set(utils.NEW_ITEMS + utils.KEPT_ITEMS)
+    flat = lambda pairs: {word for pair in pairs for word in pair}
+    assert not flat(utils.ADJECTIVES) & flat(utils.NEW_ADJECTIVES + utils.KEPT_ADJECTIVES)
+    assert not set(utils.NEGATORS) & set(utils.NEW_NEGATORS + utils.KEPT_NEGATORS)
+    assert not set(utils.NEW_NEGATORS) & set(utils.KEPT_NEGATORS) and not set(utils.NEW_FRAMES) & set(utils.KEPT_FRAMES)
+
+
+def test_a_rule_about_words_alone_gets_no_pair_right(utils, sol):
+    rows = utils.make_splits()["new"]
+    y = t.tensor([row["y"] for row in rows])
+    bad, good = ({pair[i] for pair in utils.NEW_ADJECTIVES} for i in (0, 1))
+    adjective = t.tensor([1.0 if set(words(row)) & good else -1.0 for row in rows])
+    assert sol.pairs_right(adjective, y) == 0 and sol.pairs_right(-adjective, y) == 0
+    assert all(set(words(row)) & (good | bad) for row in rows)
+    assert sol.pairs_right(y - 0.5, y) == 1
+    assert sol.pairs_right(t.ones(len(y)), y) == 0
+
+
+# --- Right answers written another way: each must pass --------------------------------------------------------------
+
+
+def other_lora_delta(lora_a, lora_b, alpha):
+    if lora_a.dim() != 2 or lora_b.dim() != 2:
+        raise ValueError
+    return alpha * t.einsum("or,ri->oi", lora_b, lora_a) / lora_b.shape[1]
+
+
+class OtherLoRA(t.nn.Module):
+    def __init__(self, base, r, alpha):
+        super().__init__()
+        self.base, self.r, self.alpha = base, r, alpha
+        for p in base.parameters():
+            p.requires_grad = False
+        self.lora_A = t.nn.Parameter(t.empty(r, base.in_features).normal_(std=base.in_features**-0.5).to(base.weight))
+        self.lora_B = t.nn.Parameter(base.weight.new_zeros(base.out_features, r))
+
+    def forward(self, x):
+        return self.base(x) + t.einsum("...i,ri,or->...o", x, self.lora_A, self.lora_B) * self.alpha / self.r
+
+    def merged_weight(self):
+        return self.base.weight + other_lora_delta(self.lora_A, self.lora_B, self.alpha)
+
+
+def other_apply_lora(model, targets, r, alpha, layers=None, adapter=OtherLoRA):
+    for p in model.parameters():
+        p.requires_grad = False
+    blocks = range(len(model.transformer.h)) if layers is None else layers
+    for i in blocks:
+        for name, module in list(model.transformer.h[i].named_modules()):
+            path, _, last = name.rpartition(".")
+            if last in targets and isinstance(module, t.nn.Linear):
+                setattr(model.transformer.h[i].get_submodule(path), last, adapter(module, r, alpha))
+    return model
+
+
+def other_split_update(delta):
+    """Through the eigenvectors of delta delta^T or delta^T delta, with the pairs' signs flipped."""
+    from types import SimpleNamespace
+
+    write, size, read = t.linalg.svd(delta.double(), full_matrices=False)
+    return SimpleNamespace(write=-write.to(delta), size=size.to(delta), read=-read.to(delta))
+
+
+def other_effective_rank(size):
+    share = size**2 / (size**2).sum()
+    share = share[share > 0]
+    return t.prod(share ** (-share))
+
+
+def other_add_pieces(pieces, which):
+    return t.einsum("on,n,ni->oi", pieces.write[:, which], pieces.size[which], pieces.read[which])
+
+
+def other_dora(w0, delta, magnitude):
+    if magnitude.dim() != 1 or len(magnitude) != len(w0):
+        raise ValueError
+    return t.nn.functional.normalize(w0 + delta, dim=1) * magnitude.unsqueeze(1)
+
+
+def other_intruders(w0, w, k=30, tau=0.8):
+    old, new = (t.linalg.svd(m)[0] for m in (w0, w))
+    return sum(1 for i in range(k) if max(abs(float(new[:, i] @ old[:, j])) for j in range(old.shape[1])) < tau)
+
+
+def other_read_strength(model, data):
+    layer = [m for m in model.modules() if hasattr(m, "lora_A")][0]
+    kept = {}
+    handle = layer.register_forward_hook(lambda module, args, output: kept.update(x=args[0]))
+    with t.no_grad():
+        model(**{key: data[key] for key in ("input_ids", "attention_mask", "position_ids")})
+    handle.remove()
+    return (kept["x"] * layer.lora_A[0].detach()).sum(-1) * data["real"]
+
+
+def other_mute(model, data, where):
+    utils = importlib.import_module(PART + ".utils")
+    layer = [m for m in model.modules() if hasattr(m, "lora_A")][0]
+
+    def silence(module, args, output):
+        return output - module.alpha / module.r * (args[0] @ module.lora_A.T * where.unsqueeze(-1)) @ module.lora_B.T
+
+    handle = layer.register_forward_hook(silence)
+    out = utils.margins(model, data, batch_size=10_000)
+    handle.remove()
+    return out
+
+
+def other_truncation_curves(score_weights, w0, change, ks, seed=0):
+    """Loops over the curves on the outside, and builds each matrix from scratch."""
+    g = t.Generator().manual_seed(seed)
+    full = lambda p: other_add_pieces(p, slice(None))
+    orth = lambda like: t.linalg.svd(t.randn(like.shape, generator=g), full_matrices=False)
+    random_write = {n: orth(p.write)[0] for n, p in change.items()}
+    random_read = {n: orth(p.read)[2] for n, p in change.items()}
+    order = {n: t.randperm(len(p.size), generator=g).tolist() for n, p in change.items()}
+    build = {
+        "random pick": lambda n, k: full(w0[n]) + other_add_pieces(change[n], t.tensor(order[n][:k], dtype=t.long)),
+        "random directions": lambda n, k: full(w0[n]) + (random_write[n][:, :k] * change[n].size[:k]) @ random_read[n][:k],
+        "pretrained": lambda n, k: other_add_pieces(w0[n], slice(0, k)) + full(change[n]),
+        "change": lambda n, k: full(w0[n]) + other_add_pieces(change[n], slice(0, k)),
+    }
+    return {curve: {k: score_weights({n: matrix(n, k) for n in w0}) for k in ks} for curve, matrix in build.items()}
+
+
+OTHER = {
+    "lora_delta": other_lora_delta, "LoRALinear": OtherLoRA, "apply_lora": other_apply_lora, "split_update": other_split_update,
+    "effective_rank": other_effective_rank, "add_pieces": other_add_pieces, "dora_recompose_weight": other_dora,
+    "intruder_dimensions": other_intruders, "read_strength": other_read_strength, "mute": other_mute, "truncation_curves": other_truncation_curves,
+}
+
+
+@pytest.mark.parametrize("function", OTHER)
+def test_other_right_answers_pass(sol, tests_mod, function):
+    checked = 0
+    for test_name in ALL:
+        test = getattr(tests_mod, test_name)
+        if function not in names(test):
+            continue
+        arguments = {parameter: getattr(sol, parameter) for parameter in names(test)}
+        arguments[function] = OTHER[function]
+        if function in ("apply_lora", "LoRALinear"):  # functions that look for the learner's class have to look for this one
+            own = {"LoRALinear": OtherLoRA, "apply_lora": other_apply_lora, "mute": other_mute, "read_strength": other_read_strength}
+            arguments |= {name: value for name, value in own.items() if name in arguments}
+        if "merge_all" in arguments:
+            continue  # merge_all looks for the solutions' own class
+        test(**arguments)
+        checked += 1
+    assert checked
+
+
+# --- Wrong answers: each must fail the test of the function it breaks -------------------------------------------------
 
 WRONG = [
     ("lora_delta", "test_lora_delta", "(alpha / rank) * (lora_b @ lora_a)", "alpha * (lora_b @ lora_a)"),
     ("lora_delta", "test_lora_delta", "(alpha / rank) * (lora_b @ lora_a)", "(alpha / rank) * (lora_b @ lora_a).T"),
+    ("lora_delta", "test_lora_delta", "lora_a.shape[0]", "lora_a.shape[1]"),
     ("LoRALinear", "test_lora_linear", "t.zeros(base.out_features, r,", "t.randn(base.out_features, r,"),
     ("LoRALinear", "test_lora_linear", "        base.requires_grad_(False)\n", ""),
     ("LoRALinear", "test_lora_linear", "return self.base(x) + (self.alpha / self.r) * (x @", "return self.base(x) + (x @"),
-    ("LoRALinear", "test_lora_linear", "t.randn(r, base.in_features, device=weight.device, dtype=weight.dtype) / base.in_features**0.5", "t.zeros(r, base.in_features, device=weight.device, dtype=weight.dtype)"),
+    ("LoRALinear", "test_lora_linear", "t.randn(r, base.in_features, **like) / base.in_features**0.5", "t.zeros(r, base.in_features, **like)"),
     ("LoRALinear", "test_lora_linear", "return self.base.weight + lora_delta(", "return lora_delta("),
-    ("apply_lora", "test_apply_lora_and_count", "    model.requires_grad_(False)\n", ""),
-    ("apply_lora", "test_apply_lora_and_count", "if name in targets and isinstance(child, nn.Linear)", "if isinstance(child, nn.Linear)"),
-    ("count_trainable", "test_apply_lora_and_count", "sum(p.numel() for p in model.parameters() if p.requires_grad)", "sum(p.numel() for p in model.parameters())"),
-    ("merge_all", "test_merge_all", "merged.weight.copy_(child.merged_weight())", "merged.weight.copy_(base.weight)"),
-    ("merge_all", "test_merge_all", "if isinstance(child, LoRALinear):", "if False:"),
     ("train_adapter", "test_train_adapter", "        optimizer.zero_grad()\n", ""),
     ("train_adapter", "test_train_adapter", "weight_decay=0.0", "weight_decay=0.1"),
-    ("train_adapter", "test_train_adapter", "    g = t.Generator().manual_seed(seed)\n", "    g = t.Generator().manual_seed(seed)\n    model.requires_grad_(True)\n"),
-    ("train_adapter", "test_train_adapter", "if probe is not None and step % probe_every == 0:", "if probe is not None and step % probe_every == 1:"),
-    ("dora_recompose_weight", "test_dora_recompose_weight", "direction / direction.norm(dim=-1, keepdim=True).clamp_min(eps) * magnitude[:, None]", "direction * magnitude[:, None]"),
-    ("dora_recompose_weight", "test_dora_recompose_weight", "direction.norm(dim=-1, keepdim=True).clamp_min(eps)", "w0.norm(dim=-1, keepdim=True).clamp_min(eps)"),
+    ("train_adapter", "test_train_adapter", "    losses = []\n", "    losses = []\n    model.requires_grad_(True)\n    optimizer = t.optim.AdamW(model.parameters(), lr=lr, weight_decay=0.0)\n"),
+    ("train_adapter", "test_train_adapter", ".logits[:, -1]", ".logits[:, 0]"),
+    ("train_adapter", "test_train_adapter", "losses.append(loss.item())", "losses.append(loss)"),
+    ("apply_lora", "test_apply_lora_and_count", "    model.requires_grad_(False)\n", ""),
+    ("apply_lora", "test_apply_lora_and_count", "if name in targets and isinstance(child, nn.Linear)", "if isinstance(child, nn.Linear)"),
+    ("apply_lora", "test_apply_lora_and_count", "if layers is not None and index not in layers:", "if False:"),
+    ("apply_lora", "test_apply_lora_and_count", "adapter(child, r, alpha)", "LoRALinear(child, r, alpha)"),
+    ("count_trainable", "test_apply_lora_and_count", "sum(p.numel() for p in model.parameters() if p.requires_grad)", "sum(p.numel() for p in model.parameters())"),
+    ("count_trainable", "test_apply_lora_and_count", "sum(p.numel() for p in model.parameters() if p.requires_grad)", "sum(1 for p in model.parameters() if p.requires_grad)"),
+    ("merge_all", "test_merge_all", "merged.weight.copy_(child.merged_weight())", "merged.weight.copy_(base.weight)"),
+    ("merge_all", "test_merge_all", "bias=base.bias is not None", "bias=False"),
+    ("merge_all", "test_merge_all", "if isinstance(child, LoRALinear):", "if False:"),
+    ("dora_recompose_weight", "test_dora_recompose_weight", "direction / direction.norm(dim=-1, keepdim=True).clamp_min(1e-8) * magnitude[:, None]", "direction * magnitude[:, None]"),
+    ("dora_recompose_weight", "test_dora_recompose_weight", "direction.norm(dim=-1, keepdim=True)", "w0.norm(dim=-1, keepdim=True)"),
+    ("dora_recompose_weight", "test_dora_recompose_weight", "direction.norm(dim=-1, keepdim=True)", "direction.norm(dim=0, keepdim=True)"),
     ("DoRALinear", "test_dora_linear", "return dora_recompose_weight(self.base.weight, lora_delta(self.lora_A, self.lora_B, self.alpha), self.magnitude)", "return self.base.weight + lora_delta(self.lora_A, self.lora_B, self.alpha)"),
-    ("DoRALinear", "test_dora_linear", "base.weight.detach().norm(dim=-1).clone()", "t.ones(base.out_features, device=base.weight.device)"),
-    ("magnitude_direction_change", "test_magnitude_direction_change", ".abs().mean()", ".mean()"),
-    ("magnitude_direction_change", "test_magnitude_direction_change", "(1 - F.cosine_similarity(w, w0, dim=-1)).mean()", "F.cosine_similarity(w, w0, dim=-1).mean()"),
-    ("update_spectrum", "test_update_spectrum_and_effective_rank", "t.linalg.svdvals(delta.double().cpu())", "t.linalg.svdvals(delta.double().cpu()).flip(0)"),
-    ("effective_rank", "test_update_spectrum_and_effective_rank", "p = s.square() / s.square().sum()", "p = s / s.sum()"),
-    ("effective_rank", "test_update_spectrum_and_effective_rank", "t.special.xlogy(p, p).sum()", "(p * p.log()).sum()"),
+    ("DoRALinear", "test_dora_linear", "base.weight.detach().norm(dim=-1)", "t.ones(base.out_features)"),
+    ("DoRALinear", "test_dora_linear", "return F.linear(x, self.merged_weight(), self.base.bias)", "return F.linear(x, self.merged_weight().detach(), self.base.bias)"),
+    ("split_update", "test_split_update", "SimpleNamespace(write=write, size=size, read=read)", "SimpleNamespace(write=read.T, size=size, read=write.T)"),
+    ("split_update", "test_split_update", "full_matrices=False", "full_matrices=True"),
+    ("split_update", "test_split_update", "read=read)", "read=read.T)"),
+    ("split_update", "test_split_update", "SimpleNamespace(write=write, size=size, read=read)", "SimpleNamespace(write=write.flip(1), size=size.flip(0), read=read.flip(0))"),
+    ("effective_rank", "test_effective_rank", "p = size.square() / size.square().sum()", "p = size / size.sum()"),
+    ("effective_rank", "test_effective_rank", "t.special.xlogy(p, p).sum()", "(p * p.log()).sum()"),
+    ("effective_rank", "test_effective_rank", "p = size.square() / size.square().sum()", "p = size.square()"),
+    ("add_pieces", "test_add_pieces", " * pieces.size[which]", ""),
+    ("add_pieces", "test_add_pieces", "pieces.write[:, which]", "pieces.write[which]"),
+    ("add_pieces", "test_add_pieces", " * pieces.size[which]) @ pieces.read[which]", ") @ (pieces.read[which] * pieces.size[which][:, None] ** 2)"),
+    ("truncation_curves", "test_truncation_curves", "add_pieces(change[n], slice(k)) for n in w0", "add_pieces(change[n], slice(len(change[n].size) - k, None)) for n in w0"),
+    ("truncation_curves", "test_truncation_curves", "add_pieces(w0[n], slice(k)) + whole_change[n]", "add_pieces(w0[n], slice(k))"),
+    ("truncation_curves", "test_truncation_curves", "add_pieces(noise[n], slice(k))", "add_pieces(change[n], slice(k))"),
+    ("truncation_curves", "test_truncation_curves", "order[n][:k]", "slice(k)"),
+    ("truncation_curves", "test_truncation_curves", "whole_w0[n] + add_pieces(change[n], slice(k))", "add_pieces(change[n], slice(k))"),
+    ("intruder_dimensions", "test_intruder_dimensions", "(best_match < tau)", "(best_match > tau)"),
+    ("intruder_dimensions", "test_intruder_dimensions", ".write[:, :k]", ".write[:, -k:]"),
+    ("intruder_dimensions", "test_intruder_dimensions", "split_update(w).write", "split_update(w - w0).write"),
+    ("intruder_dimensions", "test_intruder_dimensions", "(new.T @ old).abs()", "(new.T @ old)"),
+    ("read_strength", "test_read_strength", ".masked_fill(~data[\"real\"], 0.0)", ""),
+    ("read_strength", "test_read_strength", "(inputs[0] @ layer.lora_A[0])", "(inputs[0] @ layer.lora_A[0]).abs()"),
+    ("read_strength", "test_read_strength", "(inputs[0] @ layer.lora_A[0])", "(inputs[0] @ layer.lora_A[0]).roll(1, dims=1)"),
+    ("read_strength", "test_read_strength", "(inputs[0] @ layer.lora_A[0])", "(inputs[0] @ layer.lora_B[:, 0])"),
+    ("read_strength", "test_read_strength", "        handle.remove()\n", "        pass\n"),
+    ("mute", "test_mute", "module.base(args[0])", "t.zeros_like(output)"),
+    ("mute", "test_mute", "t.where(where[..., None], module.base(args[0]), output)", "module.base(args[0])"),
+    ("mute", "test_mute", "t.where(where[..., None], module.base(args[0]), output)", "t.where(where[..., None], output, module.base(args[0]))"),
+    ("mute", "test_mute", "        handle.remove()\n", "        pass\n"),
     ("subspace_overlap", "test_subspace_overlap", "min(u1.shape[1], u2.shape[1])", "max(u1.shape[1], u2.shape[1])"),
     ("subspace_overlap", "test_subspace_overlap", "(u1.T @ u2).square().sum()", "(u1.T @ u2).abs().sum()"),
-    ("intruder_dimensions", "test_intruder_dimensions", "[0][:, :k]", "[0][:, -k:]"),
-    ("intruder_dimensions", "test_intruder_dimensions", "(best_match < tau)", "(best_match > tau)"),
-    ("intruder_dimensions", "test_intruder_dimensions", "u = t.linalg.svd(w.double().cpu())[0][:, :k]", "u = t.linalg.svd(w0.double().cpu())[0][:, :k]"),
-    ("random_update_like", "test_random_update_like", "    return update * (delta.norm() / update.norm())", "    return update"),
-    ("random_update_like", "test_random_update_like", "t.randn(out, rank, generator=generator, dtype=delta.dtype) @ t.randn(rank, inn, generator=generator, dtype=delta.dtype)", "t.randn(out, inn, generator=generator, dtype=delta.dtype)"),
+    ("subspace_overlap", "test_subspace_overlap", "(u1.T @ u2).square().sum()", "(u1.T @ u2).diagonal().square().sum()"),
+    ("magnitude_direction_change", "test_magnitude_direction_change", ".abs().mean()", ".mean()"),
+    ("magnitude_direction_change", "test_magnitude_direction_change", "(1 - F.cosine_similarity(w, w0, dim=-1)).mean()", "F.cosine_similarity(w, w0, dim=-1).mean()"),
+    ("magnitude_direction_change", "test_magnitude_direction_change", "(w.norm(dim=-1) - w0.norm(dim=-1)).abs().mean()", "(w - w0).norm(dim=-1).mean()"),
 ]
 
 
 @pytest.mark.parametrize("function, test_name, old, new", WRONG, ids=[f"{w[0]}-{i}" for i, w in enumerate(WRONG)])
-def test_wrong_variants_fail(sol, tests_mod, function, test_name, old, new):
+def test_wrong_answers_fail(sol, tests_mod, function, test_name, old, new):
     test = getattr(tests_mod, test_name)
     wrong = variant(sol, function, old, new)
     arguments = [wrong if parameter == function else getattr(sol, parameter) for parameter in names(test)]

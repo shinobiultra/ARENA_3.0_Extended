@@ -48,6 +48,14 @@ def tiny_data(n: int = 12, length: int = 6, seed: int = 0) -> dict:
     }
 
 
+def padded_data(n: int = 6, length: int = 7, seed: int = 1) -> dict:
+    """Random prompts of different lengths, padded on the left, as the reviews are."""
+    data = tiny_data(n, length, seed)
+    real = t.arange(length) >= t.arange(n)[:, None] % 4  # row i has i % 4 padding tokens in front
+    mask = real.long()
+    return {**data, "attention_mask": mask, "real": real, "position_ids": (mask.cumsum(-1) - 1).clamp(min=0), "y": t.zeros(n), "answer_ids": (3, 4)}
+
+
 def logits_of(model, data: dict) -> t.Tensor:
     with t.no_grad():
         return model(input_ids=data["input_ids"], attention_mask=data["attention_mask"], position_ids=data["position_ids"]).logits
@@ -113,55 +121,15 @@ def test_lora_linear(LoRALinear: type):
     print("All tests in `test_lora_linear` passed!")
 
 
-# --- Part 2 ----------------------------------------------------------------------------------------------------
-
-
-def test_apply_lora_and_count(apply_lora: Callable, count_trainable: Callable, LoRALinear: type):
-    model = tiny_gpt_neo()
-    data = tiny_data()
-    before = logits_of(model, data)
-    full = sum(p.numel() for p in model.parameters())
-    assert count_trainable(model) == full, "A fresh model trains every parameter."
-    apply_lora(model, ("q_proj", "v_proj"), 2, 4.0)
-    layers = {name: m for name, m in model.named_modules() if isinstance(m, LoRALinear)}
-    assert sorted(n.split(".")[-1] for n in layers) == ["q_proj", "q_proj", "v_proj", "v_proj"], (
-        f"Two layers times two targets should be adapted; found {sorted(layers)}."
-    )
-    assert not isinstance(model.transformer.h[0].attn.attention.k_proj, LoRALinear), "k_proj was not a target."
-    expected = 2 * 2 * (2 * 16 + 16 * 2)  # layers x targets x (A + B)
-    assert count_trainable(model) == expected, f"Expected {expected} trainable parameters, got {count_trainable(model)}."
-    for name, p in model.named_parameters():
-        assert p.requires_grad == (name.endswith("lora_A") or name.endswith("lora_B")), f"{name}: only the adapters train; embeddings, MLPs and the rest are frozen."
-    t.testing.assert_close(logits_of(model, data), before, atol=1e-6, rtol=0)
-    print("All tests in `test_apply_lora_and_count` passed!")
-
-
-def test_merge_all(apply_lora: Callable, merge_all: Callable, LoRALinear: type):
-    model = tiny_gpt_neo()
-    data = tiny_data()
-    apply_lora(model, ("q_proj", "v_proj"), 2, 4.0)
-    g = t.Generator().manual_seed(5)
-    with t.no_grad():
-        for m in model.modules():
-            if isinstance(m, LoRALinear):
-                m.lora_B.copy_(t.randn_like(m.lora_B, generator=g) * 0.5)
-    unmerged = logits_of(model, data)
-    reference = tiny_gpt_neo()
-    assert not t.allclose(unmerged, logits_of(reference, data), atol=1e-3), "The adapters should change the logits before merging."
-    merge_all(model)
-    assert not any(isinstance(m, LoRALinear) for m in model.modules()), "After merging, no adapter layers remain."
-    assert isinstance(model.transformer.h[1].attn.attention.v_proj, nn.Linear), "Merged layers are plain nn.Linear layers again."
-    t.testing.assert_close(logits_of(model, data), unmerged, atol=1e-5, rtol=0)
-    print("All tests in `test_merge_all` passed!")
-
-
-def test_train_adapter(train_adapter: Callable, apply_lora: Callable):
+def test_train_adapter(train_adapter: Callable, LoRALinear: type):
     data = tiny_data()
 
-    def build():
-        model = tiny_gpt_neo()
+    def build(seed: int = 0):
+        model = tiny_gpt_neo(seed)
+        model.requires_grad_(False)
         t.manual_seed(7)
-        apply_lora(model, ("q_proj", "v_proj"), 2, 4.0)
+        for block in model.transformer.h:
+            block.attn.attention.v_proj = LoRALinear(block.attn.attention.v_proj, 2, 4.0)
         return model
 
     # The oracle: the loop we specified (AdamW, no weight decay, batches from `t.randint` with a seeded generator).
@@ -182,22 +150,71 @@ def test_train_adapter(train_adapter: Callable, apply_lora: Callable):
 
     model = build()
     frozen_before = {n: p.detach().clone() for n, p in model.named_parameters() if not p.requires_grad}
-    probes = []
-    losses, probe_values = train_adapter(model, data, 5, 1e-2, batch_size=4, seed=3, probe=lambda m: probes.append(1) or len(probes), probe_every=2)
-    assert len(losses) == 5, "Return one loss per step."
+    losses = train_adapter(model, data, 5, 1e-2, batch_size=4, seed=3)
+    assert losses is not None and len(losses) == 5, "Return a list with one loss per step."
+    assert all(isinstance(x, float) for x in losses), "Store plain numbers (`loss.item()`), or every step's graph stays in memory."
     for n, p in model.named_parameters():
         if n in frozen_before:
             assert t.equal(p, frozen_before[n]), f"{n}: a frozen weight changed. Train only the parameters with requires_grad."
-    assert [s for s, _ in probe_values] == [0, 2, 4], f"Probe before training (step 0) and every `probe_every` steps; got steps {[s for s, _ in probe_values]}."
-    assert [v for _, v in probe_values] == [1, 2, 3], "Each probe value is what `probe(model)` returned."
     for (n, p), (_, q) in zip(model.named_parameters(), expected_model.named_parameters()):
-        t.testing.assert_close(p, q, atol=1e-6, rtol=1e-5, msg=lambda m: f"{n}: {m}\nThe loop should use AdamW with weight_decay=0, zero the gradients each step and draw each batch with t.randint(n, (batch_size,), generator=g).")
+        t.testing.assert_close(p, q, atol=1e-6, rtol=1e-5, msg=lambda m: f"{n}: {m}\nUse AdamW with weight_decay=0, clear the gradients each step, read the logits at the last position, and draw each batch with t.randint(n, (batch_size,), generator=g).")
     t.testing.assert_close(t.tensor(losses), t.tensor(expected_losses), atol=1e-5, rtol=1e-5)
-    # And it learns: more steps on the same twelve prompts push the loss down (a little: only the adapters can move).
-    long_model = build()
-    long_losses, _ = train_adapter(long_model, data, 60, 3e-2, batch_size=12, seed=0)
-    assert sum(long_losses[-5:]) / 5 < 0.97 * sum(long_losses[:5]) / 5, "The loss should fall when you fit twelve prompts for 60 steps."
     print("All tests in `test_train_adapter` passed!")
+
+
+# --- Part 2 ----------------------------------------------------------------------------------------------------
+
+
+def test_apply_lora_and_count(apply_lora: Callable, count_trainable: Callable, LoRALinear: type):
+    model = tiny_gpt_neo()
+    data = tiny_data()
+    before = logits_of(model, data)
+    full = sum(p.numel() for p in model.parameters())
+    assert count_trainable(model) == full, "A fresh model trains every parameter."
+    out = apply_lora(model, ("q_proj", "v_proj"), 2, 4.0)
+    assert out is model, "Change the model in place and return it."
+    layers = {name: m for name, m in model.named_modules() if isinstance(m, LoRALinear)}
+    assert sorted(n.split(".")[-1] for n in layers) == ["q_proj", "q_proj", "v_proj", "v_proj"], (
+        f"Two blocks times two targets should be adapted; found {sorted(layers)}."
+    )
+    expected = 2 * 2 * (2 * 16 + 16 * 2)  # blocks x targets x (A + B)
+    assert count_trainable(model) == expected, f"Expected {expected} trainable parameters, got {count_trainable(model)}."
+    for name, p in model.named_parameters():
+        assert p.requires_grad == name.endswith(("lora_A", "lora_B")), f"{name}: only the adapters train; embeddings, MLPs and the rest are frozen."
+    t.testing.assert_close(logits_of(model, data), before, atol=1e-6, rtol=0)
+    one = apply_lora(tiny_gpt_neo(), ("v_proj",), 1, 2.0, layers=(1,))
+    found = [name for name, m in one.named_modules() if isinstance(m, LoRALinear)]
+    assert found == ["transformer.h.1.attn.attention.v_proj"], f"With layers=(1,) only block 1's v_proj is adapted; found {found}."
+    mlp = apply_lora(tiny_gpt_neo(), ("c_fc", "c_proj"), 1, 2.0, layers=(0,))
+    found = [name for name, m in mlp.named_modules() if isinstance(m, LoRALinear)]
+    assert found == ["transformer.h.0.mlp.c_fc", "transformer.h.0.mlp.c_proj"], f"The MLP's matrices can be targets too; found {found}."
+
+    class Doubled(LoRALinear):
+        pass
+
+    other = apply_lora(tiny_gpt_neo(), ("v_proj",), 1, 2.0, adapter=Doubled)
+    assert sum(isinstance(m, Doubled) for m in other.modules()) == 2, "Wrap the layers with the class passed as `adapter`."
+    print("All tests in `test_apply_lora_and_count` passed!")
+
+
+def test_merge_all(apply_lora: Callable, merge_all: Callable, LoRALinear: type):
+    model = tiny_gpt_neo()
+    data = tiny_data()
+    apply_lora(model, ("q_proj", "v_proj", "c_fc"), 2, 4.0)
+    g = t.Generator().manual_seed(5)
+    with t.no_grad():
+        for m in model.modules():
+            if isinstance(m, LoRALinear):
+                m.lora_B.copy_(t.randn_like(m.lora_B, generator=g) * 0.5)
+    unmerged = logits_of(model, data)
+    reference = tiny_gpt_neo()
+    assert not t.allclose(unmerged, logits_of(reference, data), atol=1e-3), "The adapters should change the logits before merging."
+    merge_all(model)
+    assert not any(isinstance(m, LoRALinear) for m in model.modules()), "After merging, no adapter layers remain."
+    assert isinstance(model.transformer.h[1].attn.attention.v_proj, nn.Linear), "Merged layers are plain nn.Linear layers again."
+    assert isinstance(model.transformer.h[1].mlp.c_fc, nn.Linear) and model.transformer.h[1].mlp.c_fc.bias is not None, "c_fc has a bias, and merging must keep it."
+    t.testing.assert_close(logits_of(model, data), unmerged, atol=1e-5, rtol=0)
+    print("All tests in `test_merge_all` passed!")
 
 
 # --- Part 3 ----------------------------------------------------------------------------------------------------
@@ -260,51 +277,89 @@ def test_dora_linear(DoRALinear: type, LoRALinear: type):
     print("All tests in `test_dora_linear` passed!")
 
 
-def test_magnitude_direction_change(magnitude_direction_change: Callable):
-    w0 = t.tensor([[3.0, 4.0], [0.0, 2.0]])
-    dm, dd = magnitude_direction_change(w0, 2 * w0)
-    assert abs(float(dm) - 3.5) < 1e-6 and abs(float(dd)) < 1e-6, (
-        f"Doubling every row changes the magnitudes (by 5 and 2, mean 3.5) and no direction; got dM={float(dm):.4f}, dD={float(dd):.4f}."
-    )
-    rotated = t.tensor([[-4.0, 3.0], [2.0, 0.0]])  # each row turned by 90 degrees, same length
-    dm, dd = magnitude_direction_change(w0, rotated)
-    assert abs(float(dm)) < 1e-6 and abs(float(dd) - 1.0) < 1e-6, (
-        f"Turning every row by 90 degrees keeps lengths and has cosine 0, so dD is 1; got dM={float(dm):.4f}, dD={float(dd):.4f}."
-    )
-    dm, dd = magnitude_direction_change(w0, 0.5 * w0)
-    assert abs(float(dm) - 1.75) < 1e-6, "dM is a mean of absolute differences (a shrink counts as much as a growth)."
-    print("All tests in `test_magnitude_direction_change` passed!")
-
-
 # --- Part 4 ----------------------------------------------------------------------------------------------------
 
 
-def test_update_spectrum_and_effective_rank(update_spectrum: Callable, effective_rank: Callable):
-    delta = t.diag(t.tensor([3.0, 4.0, 0.0]))
-    s = update_spectrum(delta)
-    assert s.shape == (3,) and t.allclose(s, t.tensor([4.0, 3.0, 0.0], dtype=s.dtype)), "update_spectrum returns the singular values, largest first."
-    assert abs(float(effective_rank(t.tensor([2.0, 2.0, 2.0, 2.0], dtype=t.float64))) - 4.0) < 1e-9, "Four equal directions give an effective rank of 4."
-    assert abs(float(effective_rank(t.tensor([5.0, 0.0, 0.0], dtype=t.float64))) - 1.0) < 1e-9, "One direction gives an effective rank of 1."
-    # Weights are squared singular values: the spectrum [3, 4] has p = [9, 16] / 25.
+def test_split_update(split_update: Callable):
+    delta = t.tensor([[0.0, 3.0], [0.0, 4.0], [0.0, 0.0]])  # one pair: reads the second input, writes (3, 4, 0)
+    pieces = split_update(delta)
+    assert pieces.size.shape == (2,), "A (3, 2) matrix has two pieces."
+    assert t.allclose(pieces.size, t.tensor([5.0, 0.0]), atol=1e-5), f"The sizes are 5 and 0, largest first; got {pieces.size.tolist()}."
+    assert pieces.write.shape == (3, 2) and pieces.read.shape == (2, 2), "`write` holds one column per piece (out, n), `read` one row per piece (n, in)."
+    assert t.allclose(pieces.write[:, 0].abs(), t.tensor([0.6, 0.8, 0.0]), atol=1e-5), "The first piece writes along (0.6, 0.8, 0), up to its sign."
+    assert t.allclose(pieces.read[0].abs(), t.tensor([0.0, 1.0]), atol=1e-5), "The first piece reads the second input."
+    w = t.randn(5, 5, generator=t.Generator().manual_seed(0))
+    p = split_update(w)
+    again = sum(p.size[i] * t.outer(p.write[:, i], p.read[i]) for i in range(5))
+    t.testing.assert_close(again, w, atol=1e-4, rtol=1e-4, msg="Adding up size * outer(write[:, i], read[i]) over all pieces must give the matrix back.")
+    assert (p.size.diff() <= 1e-6).all(), "Largest piece first."
+    print("All tests in `test_split_update` passed!")
+
+
+def test_effective_rank(effective_rank: Callable):
+    value = lambda *sizes: float(effective_rank(t.tensor(sizes, dtype=t.float64)))
+    assert abs(value(2, 2, 2, 2) - 4) < 1e-6, "Four pieces of the same size count as 4."
+    assert abs(value(5, 0, 0) - 1) < 1e-6, "One piece counts as 1, and sizes of zero must not give NaN."
     p = t.tensor([9.0, 16.0], dtype=t.float64) / 25
-    expected = float(t.exp(-(p * p.log()).sum()))
-    assert abs(float(effective_rank(t.tensor([3.0, 4.0], dtype=t.float64))) - expected) < 1e-9, "Use the squared singular values, normalised to sum to 1."
-    assert abs(float(effective_rank(t.tensor([4.0, 3.0, 0.0], dtype=t.float64))) - expected) < 1e-9, "Zero singular values must not produce NaN."
-    print("All tests in `test_update_spectrum_and_effective_rank` passed!")
+    assert abs(value(4, 3) - float(t.exp(-(p * p.log()).sum()))) < 1e-6, "Turn the *squared* sizes into shares that sum to 1, then take exp(entropy)."
+    assert abs(value(8, 6) - value(4, 3)) < 1e-6, "Doubling a matrix doesn't change how many directions it uses."
+    print("All tests in `test_effective_rank` passed!")
 
 
-def test_subspace_overlap(subspace_overlap: Callable):
-    eye = t.eye(6, dtype=t.float64)
-    same = eye[:, :3]
-    assert abs(float(subspace_overlap(same, same)) - 1.0) < 1e-9, "A subspace overlaps itself completely."
-    assert abs(float(subspace_overlap(eye[:, :3], eye[:, 3:])) ) < 1e-9, "Orthogonal subspaces have no overlap."
-    assert abs(float(subspace_overlap(eye[:, :3], eye[:, 2:5])) - 1 / 3) < 1e-9, "One shared direction out of three is 1/3."
-    # Rotating the basis inside the same subspace changes nothing.
-    q, _ = t.linalg.qr(t.randn(3, 3, dtype=t.float64, generator=t.Generator().manual_seed(0)))
-    assert abs(float(subspace_overlap(same, same @ q)) - 1.0) < 1e-9, "The overlap depends on the subspace, not on which basis spans it."
-    # Different sizes: a line inside a plane overlaps it fully (normalise by the smaller dimension).
-    assert abs(float(subspace_overlap(eye[:, :1], eye[:, :3])) - 1.0) < 1e-9, "Divide by the smaller of the two dimensions."
-    print("All tests in `test_subspace_overlap` passed!")
+def test_add_pieces(add_pieces: Callable, split_update: Callable):
+    w = t.randn(6, 4, generator=t.Generator().manual_seed(2))
+    pieces = split_update(w)
+    one = lambda i: pieces.size[i] * t.outer(pieces.write[:, i], pieces.read[i])
+    close = lambda a, b, msg: t.testing.assert_close(a, b, atol=1e-5, rtol=1e-5, msg=msg)
+    close(add_pieces(pieces, slice(None)), w, "All the pieces together are the matrix.")
+    close(add_pieces(pieces, slice(2)), one(0) + one(1), "`slice(2)` adds up the two largest pieces.")
+    close(add_pieces(pieces, t.tensor([3, 1])), one(3) + one(1), "`which` can also be a tensor of indices.")
+    close(add_pieces(pieces, slice(0)), t.zeros(6, 4), "No pieces: a matrix of zeros with the right shape.")
+    print("All tests in `test_add_pieces` passed!")
+
+
+def test_truncation_curves(truncation_curves: Callable, split_update: Callable):
+    g = t.Generator().manual_seed(0)
+    w0 = {"a": t.randn(6, 5, generator=g), "b": t.randn(4, 7, generator=g)}
+    change = {name: 0.3 * t.randn(w.shape, generator=g) for name, w in w0.items()}
+    seen = []
+
+    def score(weights: dict) -> float:  # remembers what it was asked to score, and returns its place in the list
+        assert set(weights) == {"a", "b"}, "`score` needs all the matrices at once, under their own names."
+        seen.append({name: w.detach().clone() for name, w in weights.items()})
+        return float(len(seen) - 1)
+
+    ks = (0, 1, 2, 4)
+    curves = truncation_curves(score, {n: split_update(w) for n, w in w0.items()}, {n: split_update(w) for n, w in change.items()}, ks, seed=0)
+    assert set(curves) == {"change", "pretrained", "random directions", "random pick"}, f"Return the four curves by name; got {sorted(curves)}."
+    for curve, points in curves.items():
+        assert sorted(points) == sorted(ks), f"{curve}: one score per k in ks."
+    top = lambda w, k: (lambda u, s, v: (u[:, :k] * s[:k]) @ v[:k])(*t.linalg.svd(w, full_matrices=False))
+    asked = lambda curve, k, name: seen[int(curves[curve][k])][name]
+    close = lambda x, y: t.allclose(x, y, atol=1e-4, rtol=1e-4)
+    for name in w0:
+        w, d = w0[name], change[name]
+        for k in ks:
+            assert close(asked("change", k, name), w + top(d, k)), f"'change' at k = {k}: the pretrained matrix plus the k largest pieces of the change."
+            assert close(asked("pretrained", k, name), top(w, k) + d), f"'pretrained' at k = {k}: the k largest pieces of the pretrained matrix plus the whole change."
+            added = asked("random directions", k, name) - w
+            sizes = t.linalg.svdvals(added)
+            expected = t.cat([t.linalg.svdvals(d)[:k], t.zeros(len(sizes) - k)])
+            assert close(sizes, expected), f"'random directions' at k = {k}: what you add has the change's k largest sizes."
+            if k:
+                assert not close(added, top(d, k)), "'random directions' must not reuse the change's own directions."
+            picked = asked("random pick", k, name) - w
+            pieces = split_update(d)
+            amounts = pieces.write.T @ picked @ pieces.read.T
+            kept = (amounts.diagonal() / pieces.size).round().bool()
+            assert int(kept.sum()) == k and close(amounts, t.diag(pieces.size * kept)), f"'random pick' at k = {k}: exactly k of the change's own pieces, whole."
+    firsts = set()
+    for seed in range(8):
+        seen.clear()
+        curves = truncation_curves(score, {n: split_update(w) for n, w in w0.items()}, {n: split_update(w) for n, w in change.items()}, (1,), seed=seed)
+        firsts.add(round(float((asked("random pick", 1, "a") - w0["a"]).norm()), 4))
+    assert len(firsts) > 1, "'random pick' chooses pieces at random (and differently for another seed), not always the same ones."
+    print("All tests in `test_truncation_curves` passed!")
 
 
 def test_intruder_dimensions(intruder_dimensions: Callable):
@@ -333,14 +388,95 @@ def test_intruder_dimensions(intruder_dimensions: Callable):
     print("All tests in `test_intruder_dimensions` passed!")
 
 
-def test_random_update_like(random_update_like: Callable):
-    delta = t.arange(12, dtype=t.float64).reshape(4, 3)
-    g = t.Generator().manual_seed(0)
-    out = random_update_like(delta, 2, g)
-    assert out.shape == delta.shape, "Same shape as the update it stands in for."
-    assert abs(float(out.norm()) - float(delta.norm())) < 1e-9, "Same Frobenius norm as the learned update."
-    assert t.linalg.matrix_rank(out) == 2, "Rank exactly r (two random factors of rank r), not full rank."
-    other = random_update_like(delta, 2, g)
-    assert not t.allclose(out, other), "Each call draws a new random update."
-    assert t.linalg.matrix_rank(random_update_like(delta, 1, t.Generator().manual_seed(1))) == 1, "Rank 1 for r = 1."
-    print("All tests in `test_random_update_like` passed!")
+# --- Part 5 ----------------------------------------------------------------------------------------------------
+
+
+def _adapted(LoRALinear: type):
+    """A tiny GPT-Neo with one trained-looking rank-1 adapter, on block 1's v_proj."""
+    model = tiny_gpt_neo().requires_grad_(False)
+    attention = model.transformer.h[1].attn.attention
+    t.manual_seed(3)
+    layer = attention.v_proj = LoRALinear(attention.v_proj, 1, 2.0)
+    with t.no_grad():
+        layer.lora_A.copy_(t.randn_like(layer.lora_A))
+        layer.lora_B.copy_(t.randn_like(layer.lora_B))
+    return model, layer
+
+
+def _hooks(model) -> int:
+    return sum(len(m._forward_hooks) + len(m._forward_pre_hooks) for m in model.modules())
+
+
+def test_read_strength(read_strength: Callable, LoRALinear: type):
+    model, layer = _adapted(LoRALinear)
+    data = padded_data()
+    with t.no_grad():
+        states = model.transformer(**{k: data[k] for k in ("input_ids", "attention_mask", "position_ids")}, output_hidden_states=True).hidden_states
+        x = model.transformer.h[1].ln_1(states[1])  # what block 1's attention receives
+        expected = (x @ layer.lora_A[0]).masked_fill(~data["real"], 0.0)
+    out = read_strength(model, data)
+    assert out.shape == data["real"].shape, f"One number per token: expected {tuple(data['real'].shape)}, got {tuple(out.shape)}."
+    assert (out[~data["real"]] == 0).all(), "Padding isn't part of the review: set its reads to 0."
+    t.testing.assert_close(out, expected, atol=1e-5, rtol=1e-4, msg="The read of a token is the dot product of `lora_A[0]` with the vector that enters the adapted layer there, sign included.")
+    assert _hooks(model) == 0, "Remove your hook when you're done."
+    print("All tests in `test_read_strength` passed!")
+
+
+def test_mute(mute: Callable, LoRALinear: type):
+    from chapter15_peft_misalignment.exercises.part1_lora_dora import utils
+
+    model, layer = _adapted(LoRALinear)
+    data = padded_data()
+    where = t.zeros_like(data["real"])
+    where[:, -2] = True
+    where[0, -3] = True
+
+    class Silenced(nn.Module):
+        def forward(self, x):
+            return layer.base(x) + layer.alpha / layer.r * (x @ layer.lora_A.T * ~where[..., None]) @ layer.lora_B.T
+
+    normal = utils.margins(model, data)
+    out = mute(model, data, where)
+    assert out is not None and out.shape == normal.shape, "Return one margin per review."
+    after = utils.margins(model, data)
+    t.testing.assert_close(after, normal, atol=1e-6, rtol=0, msg="After `mute` the model must behave as before: remove your hook.")
+    assert _hooks(model) == 0, "Remove your hook when you're done."
+    model.transformer.h[1].attn.attention.v_proj = Silenced()
+    expected = utils.margins(model, data)
+    model.transformer.h[1].attn.attention.v_proj = layer
+    t.testing.assert_close(out, expected, atol=1e-5, rtol=1e-4, msg="Take away only what the adapter adds, and only at the tokens where `where` is True. The frozen layer's own output stays.")
+    t.testing.assert_close(mute(model, data, t.zeros_like(where)), normal, atol=1e-5, rtol=1e-4, msg="Muting nowhere changes nothing.")
+    print("All tests in `test_mute` passed!")
+
+
+# --- Bonus -----------------------------------------------------------------------------------------------------
+
+
+def test_subspace_overlap(subspace_overlap: Callable):
+    eye = t.eye(6, dtype=t.float64)
+    same = eye[:, :3]
+    assert abs(float(subspace_overlap(same, same)) - 1.0) < 1e-9, "A subspace overlaps itself completely."
+    assert abs(float(subspace_overlap(eye[:, :3], eye[:, 3:])) ) < 1e-9, "Orthogonal subspaces have no overlap."
+    assert abs(float(subspace_overlap(eye[:, :3], eye[:, 2:5])) - 1 / 3) < 1e-9, "One shared direction out of three is 1/3."
+    # Rotating the basis inside the same subspace changes nothing.
+    q, _ = t.linalg.qr(t.randn(3, 3, dtype=t.float64, generator=t.Generator().manual_seed(0)))
+    assert abs(float(subspace_overlap(same, same @ q)) - 1.0) < 1e-9, "The overlap depends on the subspace, not on which basis spans it."
+    # Different sizes: a line inside a plane overlaps it fully (normalise by the smaller dimension).
+    assert abs(float(subspace_overlap(eye[:, :1], eye[:, :3])) - 1.0) < 1e-9, "Divide by the smaller of the two dimensions."
+    print("All tests in `test_subspace_overlap` passed!")
+
+
+def test_magnitude_direction_change(magnitude_direction_change: Callable):
+    w0 = t.tensor([[3.0, 4.0], [0.0, 2.0]])
+    dm, dd = magnitude_direction_change(w0, 2 * w0)
+    assert abs(float(dm) - 3.5) < 1e-6 and abs(float(dd)) < 1e-6, (
+        f"Doubling every row changes the magnitudes (by 5 and 2, mean 3.5) and no direction; got dM={float(dm):.4f}, dD={float(dd):.4f}."
+    )
+    rotated = t.tensor([[-4.0, 3.0], [2.0, 0.0]])  # each row turned by 90 degrees, same length
+    dm, dd = magnitude_direction_change(w0, rotated)
+    assert abs(float(dm)) < 1e-6 and abs(float(dd) - 1.0) < 1e-6, (
+        f"Turning every row by 90 degrees keeps lengths and has cosine 0, so dD is 1; got dM={float(dm):.4f}, dD={float(dd):.4f}."
+    )
+    dm, dd = magnitude_direction_change(w0, 0.5 * w0)
+    assert abs(float(dm) - 1.75) < 1e-6, "dM is a mean of absolute differences (a shrink counts as much as a growth)."
+    print("All tests in `test_magnitude_direction_change` passed!")

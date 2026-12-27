@@ -13,12 +13,10 @@ from types import SimpleNamespace
 
 import matplotlib.pyplot as plt
 import numpy as np
-import pandas as pd
 import torch as t
 import torch.nn as nn
 import torch.nn.functional as F
 from IPython import get_ipython
-from IPython.display import display
 from tqdm.auto import tqdm
 
 if MAIN:
@@ -37,10 +35,34 @@ if MAIN:
 # %%
 
 if MAIN:
-    d = 768
-    print(f"full update of a {d} x {d} weight: {d * d:,} numbers")
-    for r in (1, 4, 16, 64):
-        print(f"rank {r:>2}: B and A hold {2 * d * r:>7,} numbers = {2 * d * r / d**2:6.1%} of the full update")
+    splits = utils.make_splits()
+    tokenizer = utils.load_tokenizer()
+    data = {name: utils.encode(rows, tokenizer, device) for name, rows in splits.items()}
+    base_model = utils.load_base_model(device)
+    
+    before = utils.margins(base_model, data["new"])
+    for i in (0, 1, 8, 9, 200, 201):
+        review = splits["new"][i]["text"].removeprefix("Review: ").removesuffix("\nSentiment:")
+        print(f"{['negative', 'positive'][splits['new'][i]['y']]:8s}  margin {before[i]:+5.2f}  {review}")
+
+# %%
+
+def pairs_right(margins: t.Tensor, y: t.Tensor) -> float:
+    """Share of pairs (rows 2i and 2i + 1) with the right sign on both twins."""
+    right = (margins > 0) == y.bool()
+    return right.view(-1, 2).all(dim=1).float().mean().item()
+
+
+def score(model: nn.Module, split: str = "new") -> float:
+    """Share of pairs right on one split of the reviews."""
+    return pairs_right(utils.margins(model, data[split]), data[split]["y"])
+
+# %%
+
+if MAIN:
+    frozen = {split: score(base_model, split) for split in ("train", "new", "new words")}
+    print({split: len(rows) // 2 for split, rows in splits.items()}, "pairs")
+    print("before any training:", {split: round(value, 3) for split, value in frozen.items()})
 
 # %%
 
@@ -50,10 +72,7 @@ def lora_delta(lora_a: t.Tensor, lora_b: t.Tensor, alpha: float) -> t.Tensor:
         raise ValueError("lora_a and lora_b must both be matrices.")
     rank = lora_a.shape[0]
     return (alpha / rank) * (lora_b @ lora_a)
-if MAIN:
-    tests.test_lora_delta(lora_delta)
 
-# %%
 
 class LoRALinear(nn.Module):
     """A frozen nn.Linear plus a trainable low-rank update (alpha / r) * B @ A."""
@@ -62,9 +81,9 @@ class LoRALinear(nn.Module):
         super().__init__()
         self.base, self.r, self.alpha = base, r, alpha
         base.requires_grad_(False)
-        weight = base.weight
-        self.lora_A = nn.Parameter(t.randn(r, base.in_features, device=weight.device, dtype=weight.dtype) / base.in_features**0.5)
-        self.lora_B = nn.Parameter(t.zeros(base.out_features, r, device=weight.device, dtype=weight.dtype))
+        like = {"device": base.weight.device, "dtype": base.weight.dtype}
+        self.lora_A = nn.Parameter(t.randn(r, base.in_features, **like) / base.in_features**0.5)
+        self.lora_B = nn.Parameter(t.zeros(base.out_features, r, **like))
 
     def forward(self, x: t.Tensor) -> t.Tensor:
         return self.base(x) + (self.alpha / self.r) * (x @ self.lora_A.T) @ self.lora_B.T
@@ -73,38 +92,97 @@ class LoRALinear(nn.Module):
         """The weight this layer computes with: W + (alpha / r) B A."""
         return self.base.weight + lora_delta(self.lora_A, self.lora_B, self.alpha)
 if MAIN:
+    tests.test_lora_delta(lora_delta)
     tests.test_lora_linear(LoRALinear)
 
 # %%
 
+def train_adapter(model: nn.Module, data: dict, steps: int, lr: float, batch_size: int = 32, seed: int = 0) -> list[float]:
+    """Fine-tune the trainable parameters of `model` on `data`; return the loss of every step."""
+    g = t.Generator().manual_seed(seed)
+    optimizer = t.optim.AdamW([p for p in model.parameters() if p.requires_grad], lr=lr, weight_decay=0.0)
+    losses = []
+    for _ in range(steps):
+        rows = t.randint(len(data["labels"]), (batch_size,), generator=g).to(data["labels"].device)
+        logits = model(
+            input_ids=data["input_ids"][rows], attention_mask=data["attention_mask"][rows], position_ids=data["position_ids"][rows]
+        ).logits[:, -1]
+        loss = F.cross_entropy(logits, data["labels"][rows])
+        optimizer.zero_grad()
+        loss.backward()
+        optimizer.step()
+        losses.append(loss.item())
+    return losses
+
+
 if MAIN:
-    rows = utils.make_rows()
-    tokenizer = utils.load_tokenizer()
-    data = {name: utils.encode(split, tokenizer, device) for name, split in vars(rows).items()}
-    base_model = utils.load_base_model(device)
-    
-    print(rows.train[0][0].replace("\n", " | "), "->", ["negative", "positive"][rows.train[0][1]])
-    print(rows.train[3][0].replace("\n", " | "), "->", ["negative", "positive"][rows.train[3][1]])
-    print(rows.ood[5][0].replace("\n", " | "), "->", ["negative", "positive"][rows.ood[5][1]])
-    print(f"{len(rows.train)} train, {len(rows.test)} test and {len(rows.ood)} held-out reviews; the model has {sum(p.numel() for p in base_model.parameters()):,} weights")
-    zero_shot = {name: utils.accuracy(base_model, data[name]) for name in ("train", "test", "ood")}
-    print("accuracy before any training:", {name: round(value, 3) for name, value in zero_shot.items()})
+    tests.test_train_adapter(train_adapter, LoRALinear)
 
 # %%
 
-def apply_lora(model: nn.Module, targets: tuple[str, ...], r: int, alpha: float, adapter: type = LoRALinear) -> nn.Module:
-    """Freeze `model`, then wrap every nn.Linear named in `targets` with `adapter(layer, r, alpha)`."""
+if MAIN:
+    STEPS, SEEDS = 300, (0, 1, 2)
+    
+    
+    def train_one_pair(seed: int, shuffled: bool = False) -> nn.Module:
+        """A fresh GPT-Neo with one trained read-write pair in block 0's v_proj."""
+        model = copy.deepcopy(base_model)
+        t.manual_seed(seed)  # for the random start of A
+        attention = model.transformer.h[0].attn.attention
+        attention.v_proj = LoRALinear(attention.v_proj, r=1, alpha=2)
+        train_adapter(model, utils.shuffled_labels(data["train"], seed) if shuffled else data["train"], STEPS, lr=3e-3, seed=seed)
+        return model
+    
+    
+    one_pair = {seed: train_one_pair(seed) for seed in tqdm(SEEDS, desc="one pair")}
+    control = {seed: train_one_pair(seed, shuffled=True) for seed in tqdm(SEEDS, desc="shuffled labels")}
+    print(f"{sum(p.numel() for p in one_pair[0].parameters() if p.requires_grad):,} of {sum(p.numel() for p in base_model.parameters()):,} numbers trained")
+    for split in ("new", "new words"):
+        print(f"{split:9s}  before {frozen[split]:.3f}   one pair", [round(score(m, split), 3) for m in one_pair.values()], "  shuffled labels", [round(score(m, split), 3) for m in control.values()])
+    first_scores = {"one read-write pair": [score(m) for m in one_pair.values()], "the same, shuffled labels": [score(m) for m in control.values()]}
+    utils.plot_scores(first_scores, frozen["new"], "Two trained vectors, on new reviews", controls=("the same, shuffled labels",))
+
+# %%
+
+if MAIN:
+    def ask(*reviews: str) -> None:
+        """Print the margins of the frozen model and of the trained one for your own reviews."""
+        batch = tokenizer([f"Review: {review}\nSentiment:" for review in reviews], return_tensors="pt", padding=True)
+        own = {"input_ids": batch.input_ids.to(device), "attention_mask": batch.attention_mask.to(device), "y": reviews, "answer_ids": data["new"]["answer_ids"]}
+        own["position_ids"] = (own["attention_mask"].cumsum(-1) - 1).clamp(min=0)
+        for review, old, new in zip(reviews, utils.margins(base_model, own), utils.margins(one_pair[0], own)):
+            print(f"frozen {old:+5.1f}   with one pair {new:+5.1f}   {review}")
+    
+    
+    ask(
+        "I was not sure about the soup, but it was great.",
+        "I was sure about the soup, but it was not great.",
+        "Nobody told me how good this place is.",
+        "It is good that nobody told me about this place.",
+    )
+
+# %%
+
+def apply_lora(
+    model: nn.Module, targets: tuple[str, ...], r: int, alpha: float, layers: tuple[int, ...] | None = None, adapter: type = LoRALinear
+) -> nn.Module:
+    """Freeze `model`, then wrap the nn.Linear layers named in `targets`, in the blocks `layers`, with `adapter`."""
     model.requires_grad_(False)
-    for module in list(model.modules()):
-        for name, child in list(module.named_children()):
-            if name in targets and isinstance(child, nn.Linear):
-                setattr(module, name, adapter(child, r, alpha))
+    for index, block in enumerate(model.transformer.h):
+        if layers is not None and index not in layers:
+            continue
+        for module in list(block.modules()):
+            for name, child in list(module.named_children()):
+                if name in targets and isinstance(child, nn.Linear):
+                    setattr(module, name, adapter(child, r, alpha))
     return model
 
 
 def count_trainable(model: nn.Module) -> int:
     """The number of parameters that receive gradients."""
     return sum(p.numel() for p in model.parameters() if p.requires_grad)
+
+
 if MAIN:
     tests.test_apply_lora_and_count(apply_lora, count_trainable, LoRALinear)
 
@@ -121,114 +199,66 @@ def merge_all(model: nn.Module) -> nn.Module:
                 merged.weight.copy_(child.merged_weight())
                 if base.bias is not None:
                     merged.bias.copy_(base.bias)
-                merged.requires_grad_(False)
-                setattr(module, name, merged)
+                setattr(module, name, merged.requires_grad_(False))
     return model
+
+
 if MAIN:
     tests.test_merge_all(apply_lora, merge_all, LoRALinear)
 
 # %%
 
-def train_adapter(model, data, steps, lr, batch_size=32, seed=0, probe=None, probe_every=50):
-    """Fine-tune the trainable parameters on `data`; return (losses, probes)."""
-    g = t.Generator().manual_seed(seed)
-    n = len(data["labels"])
-    optimizer = t.optim.AdamW([p for p in model.parameters() if p.requires_grad], lr=lr, weight_decay=0.0)
-    losses, probes = [], []
-    if probe is not None:
-        probes.append((0, probe(model)))
-    model.train()
-    for step in range(1, steps + 1):
-        idx = t.randint(n, (batch_size,), generator=g).to(data["labels"].device)
-        logits = model(
-            input_ids=data["input_ids"][idx], attention_mask=data["attention_mask"][idx], position_ids=data["position_ids"][idx]
-        ).logits[:, -1]
-        loss = F.cross_entropy(logits, data["labels"][idx])
-        optimizer.zero_grad()
-        loss.backward()
-        optimizer.step()
-        losses.append(loss.item())
-        if probe is not None and step % probe_every == 0:
-            probes.append((step, probe(model)))
-            model.train()
-    return losses, probes
 if MAIN:
-    tests.test_train_adapter(train_adapter, apply_lora)
-
-# %%
-
-if MAIN:
-    LR = {"lora": 3e-3, "full": 1e-4}
-    STEPS, SEEDS = 300, (0, 1, 2)  # steps per run, seeds per method
-    
-    
-    def finetune(r=None, alpha=None, targets=utils.TARGETS, adapter=None, lr=None, seed=0, steps=STEPS, probe=None, probe_every=25, labels_shuffled=False):
-        """Fine-tune a fresh copy of GPT-Neo: LoRA-style if `r` is given, else every weight. Returns (model, losses, probes)."""
+    def finetune(r: int | None = None, targets=("v_proj",), layers=None, adapter=LoRALinear, seed: int = 0, shuffled: bool = False, freeze: tuple[str, ...] = ()) -> nn.Module:
+        """Fine-tune a fresh GPT-Neo: with adapters of rank `r`, or all of its weights if `r` is None. `freeze` names adapter parameters to hold fixed."""
         model = copy.deepcopy(base_model)
-        t.manual_seed(seed)  # adapter initialisation
+        t.manual_seed(seed)
         if r is None:
             model.requires_grad_(True)
         else:
-            kwargs = {} if adapter is None else {"adapter": adapter}
-            apply_lora(model, targets, r, 2 * r if alpha is None else alpha, **kwargs)
-        train = utils.shuffled_labels(data["train"]) if labels_shuffled else data["train"]
-        losses, probes = train_adapter(model, train, steps, lr or (LR["lora"] if r else LR["full"]), seed=seed, probe=probe, probe_every=probe_every)
-        return model, losses, probes
+            apply_lora(model, targets, r, 2 * r, layers, adapter)
+        for name, p in model.named_parameters():
+            if name.endswith(freeze) and freeze:
+                p.requires_grad_(False)
+        train = utils.shuffled_labels(data["train"], seed) if shuffled else data["train"]
+        train_adapter(model, train, STEPS, lr=1e-4 if r is None else 3e-3, seed=seed)
+        return model.requires_grad_(False) if r is None else model
     
     
-    METHODS = {
-        "LoRA r=1": dict(r=1),
-        "LoRA r=4": dict(r=4),
-        "LoRA r=16": dict(r=16),
+    SIZES = {
+        "one pair, block 0": dict(r=1, layers=(0,)),
+        "a pair in every matrix": dict(r=1, targets=utils.MATRICES),
+        "rank 16 in every q and v": dict(r=16, targets=("q_proj", "v_proj")),
         "full fine-tuning": dict(),
-        "random labels": dict(r=4, labels_shuffled=True),
+        "rank 16, shuffled labels": dict(r=16, targets=("q_proj", "v_proj"), shuffled=True),
     }
-    runs = {}  # (method, seed) -> what we keep from each run: accuracies and the 24 attention weights
-    
-    
-    def record(name, seed, model, losses, started):
-        runs[name, seed] = SimpleNamespace(
-            train=utils.accuracy(model, data["train"]), test=utils.accuracy(model, data["test"]), ood=utils.accuracy(model, data["ood"]),
-            trainable=count_trainable(model), final_loss=float(np.mean(losses[-20:])), weights=utils.attention_weights(model), seconds=time.perf_counter() - started,
-        )
-    
-    
-    for name, config in tqdm(METHODS.items(), desc="methods"):
-        for seed in SEEDS:
-            started = time.perf_counter()
-            model, losses, _ = finetune(seed=seed, **config)
-            record(name, seed, model, losses, started)
+    size_scores, new_word_scores, full, thin = {}, {}, {}, {}
+    for name, settings in SIZES.items():
+        size_scores[name], new_word_scores[name] = [], []
+        for seed in tqdm(SEEDS, desc=name):
+            model = finetune(seed=seed, **settings)
+            trained = count_trainable(model) or sum(p.numel() for p in model.parameters())
+            size_scores[name].append(score(model))
+            new_word_scores[name].append(score(model, "new words"))
+            if name == "full fine-tuning":
+                full[seed] = model.cpu()  # we'll take these apart in 4️⃣
+            if name == "a pair in every matrix":
+                thin[seed] = merge_all(model).cpu()
             del model
+        print(f"{name:25s} {trained:>11,} numbers   new", [round(x, 3) for x in size_scores[name]], "  new words", [round(x, 3) for x in new_word_scores[name]])
     t.cuda.empty_cache()
+    utils.plot_scores(size_scores, frozen["new"], "Training more numbers, on new reviews", controls=("rank 16, shuffled labels",))
 
 # %%
 
-if MAIN:
-    def accuracy_table(names) -> pd.DataFrame:
-        """One row per method: parameters, accuracies (mean over seeds) and the held-out accuracy's range."""
-        table = []
-        for name in names:
-            seeds = [runs[name, s] for s in SEEDS if (name, s) in runs]
-            ood = [r.ood for r in seeds]
-            table.append({
-                "method": name, "trainable weights": f"{seeds[0].trainable:,}", "train": f"{np.mean([r.train for r in seeds]):.3f}",
-                "test": f"{np.mean([r.test for r in seeds]):.3f}", "held-out": f"{np.mean(ood):.3f}", "held-out range": f"{min(ood):.3f} to {max(ood):.3f}",
-                "final loss": f"{np.mean([r.final_loss for r in seeds]):.3f}", "seconds per run": f"{np.mean([r.seconds for r in seeds]):.0f}",
-            })
-        return pd.DataFrame(table).set_index("method")
-    
-    
-    print(f"before any training: train {zero_shot['train']:.3f}, test {zero_shot['test']:.3f}, held-out {zero_shot['ood']:.3f}")
-    display(accuracy_table(METHODS))
-
-# %%
-
-def dora_recompose_weight(w0: t.Tensor, delta: t.Tensor, magnitude: t.Tensor, eps: float = 1e-8) -> t.Tensor:
-    """Each row of w0 + delta, normalised to unit length and scaled by its entry of `magnitude`."""
-    if magnitude.ndim != 1 or magnitude.shape[0] != w0.shape[0]:
+def dora_recompose_weight(w0: t.Tensor, delta: t.Tensor, magnitude: t.Tensor) -> t.Tensor:
+    """Each row of w0 + delta, rescaled to the length given by its entry of `magnitude`."""
+    if magnitude.shape != (w0.shape[0],):
         raise ValueError("magnitude must have one entry per row of the weight.")
     direction = w0 + delta
-    return direction / direction.norm(dim=-1, keepdim=True).clamp_min(eps) * magnitude[:, None]
+    return direction / direction.norm(dim=-1, keepdim=True).clamp_min(1e-8) * magnitude[:, None]
+
+
 if MAIN:
     tests.test_dora_recompose_weight(dora_recompose_weight)
 
@@ -239,202 +269,295 @@ class DoRALinear(LoRALinear):
 
     def __init__(self, base: nn.Linear, r: int, alpha: float):
         super().__init__(base, r, alpha)
-        self.magnitude = nn.Parameter(base.weight.detach().norm(dim=-1).clone())
+        self.magnitude = nn.Parameter(base.weight.detach().norm(dim=-1))
 
     def merged_weight(self) -> t.Tensor:
         return dora_recompose_weight(self.base.weight, lora_delta(self.lora_A, self.lora_B, self.alpha), self.magnitude)
 
     def forward(self, x: t.Tensor) -> t.Tensor:
         return F.linear(x, self.merged_weight(), self.base.bias)
+
+
 if MAIN:
     tests.test_dora_linear(DoRALinear, LoRALinear)
 
 # %%
 
-def magnitude_direction_change(w0: t.Tensor, w: t.Tensor) -> tuple[t.Tensor, t.Tensor]:
-    """(mean |change in row length|, mean 1 - cosine between old and new rows)."""
-    delta_m = (w.norm(dim=-1) - w0.norm(dim=-1)).abs().mean()
-    delta_d = (1 - F.cosine_similarity(w, w0, dim=-1)).mean()
-    return delta_m, delta_d
 if MAIN:
-    tests.test_magnitude_direction_change(magnitude_direction_change)
+    HALVES = {
+        "lengths only": dict(r=1, layers=(0,), adapter=DoRALinear, freeze=("lora_A", "lora_B")),
+        "directions only": dict(r=1, layers=(0,), adapter=DoRALinear, freeze=("magnitude",)),
+        "DoRA": dict(r=1, layers=(0,), adapter=DoRALinear),
+    }
+    half_scores = {}
+    for name, settings in HALVES.items():
+        models = [finetune(seed=seed, **settings) for seed in tqdm(SEEDS, desc=name)]
+        half_scores[name] = [score(model) for model in models]
+        print(f"{name:16s} {count_trainable(models[0]):>6,} numbers   new", [round(x, 3) for x in half_scores[name]], "  new words", [round(score(m, "new words"), 3) for m in models])
+    half_scores["LoRA"] = first_scores["one read-write pair"]
+    half_scores["LoRA, shuffled labels"] = first_scores["the same, shuffled labels"]
+    utils.plot_scores(half_scores, frozen["new"], "One matrix: its row lengths, its row directions, or both", controls=("LoRA, shuffled labels",))
 
 # %%
 
-if MAIN:
-    W0 = utils.attention_weights(base_model)  # the pretrained query and value weights, (layer, "q" or "v") -> (768, 768)
-    
-    
-    def probe_change(model) -> np.ndarray:
-        """(delta M, delta D) of each of the 24 attention weights against the pretrained one."""
-        weights = utils.attention_weights(model)
-        return np.array([[float(x) for x in magnitude_direction_change(W0[key], weights[key])] for key in W0])
-    
-    
-    trajectory = {}
-    for name, config in {"LoRA r=4": dict(r=4), "DoRA r=4": dict(r=4, adapter=DoRALinear), "full fine-tuning": dict()}.items():
-        model, _, probes = finetune(seed=0, probe=probe_change, **config)
-        trajectory[name] = np.concatenate([values for step, values in probes if step > 0])  # every checkpoint after step 0
-        del model
-    t.cuda.empty_cache()
-    utils.plot_dm_dd(trajectory)
-    for name, xy in trajectory.items():
-        slope = np.polyfit(xy[:, 1], xy[:, 0], 1)[0]
-        print(f"{name:17s} correlation of dM with dD: {np.corrcoef(xy[:, 1], xy[:, 0])[0, 1]:+.2f}   (slope {slope:+.1f})")
-
-# %%
-
-if MAIN:
-    for seed in SEEDS:
-        started = time.perf_counter()
-        model, losses, _ = finetune(seed=seed, r=4, adapter=DoRALinear)
-        record("DoRA r=4", seed, model, losses, started)
-        del model
-    t.cuda.empty_cache()
-    display(accuracy_table(["LoRA r=4", "DoRA r=4", "full fine-tuning"]))
-
-# %%
-
-def update_spectrum(delta: t.Tensor) -> t.Tensor:
-    """Singular values of `delta`, descending, as float64 on the CPU."""
-    return t.linalg.svdvals(delta.double().cpu())
+def split_update(delta: t.Tensor) -> SimpleNamespace:
+    """The read-write pairs of a matrix, strongest first: write (out, n), size (n,), read (n, in)."""
+    write, size, read = t.linalg.svd(delta, full_matrices=False)
+    return SimpleNamespace(write=write, size=size, read=read)
 
 
-def effective_rank(s: t.Tensor) -> t.Tensor:
-    """exp(entropy) of the normalised squared singular values."""
-    p = s.square() / s.square().sum()
+def effective_rank(size: t.Tensor) -> t.Tensor:
+    """exp(entropy) of the squared sizes, as shares of their sum."""
+    p = size.square() / size.square().sum()
     return t.exp(-t.special.xlogy(p, p).sum())
+
+
 if MAIN:
-    tests.test_update_spectrum_and_effective_rank(update_spectrum, effective_rank)
+    tests.test_split_update(split_update)
+    tests.test_effective_rank(effective_rank)
 
 # %%
 
-def subspace_overlap(u1: t.Tensor, u2: t.Tensor) -> t.Tensor:
-    """Grassmann overlap ||U1^T U2||_F^2 / min(k1, k2) of two orthonormal bases."""
-    return (u1.T @ u2).square().sum() / min(u1.shape[1], u2.shape[1])
 if MAIN:
-    tests.test_subspace_overlap(subspace_overlap)
+    pretrained = utils.get_weights(base_model)
+    change = {name: w.to(device) - pretrained[name] for name, w in utils.get_weights(full[0]).items()}
+    examples = {
+        "pretrained matrix": pretrained[6, "v_proj"],
+        "change by fine-tuning": change[6, "v_proj"],
+        "random matrix": t.randn(768, 768, generator=t.Generator().manual_seed(0)),
+    }
+    fig, ax = plt.subplots(figsize=(8.5, 4.6), constrained_layout=True)
+    for (name, matrix), color in zip(examples.items(), (utils.RED, utils.BLUE, utils.GRAY)):
+        size = split_update(matrix).size.cpu()
+        ax.plot(range(1, 769), size / size[0], color=color, lw=2.2, label=f"{name}: effective rank {effective_rank(size):.0f}")
+        print(f"{name:22s} five largest sizes {[round(x, 3) for x in size[:5].tolist()]}   effective rank {effective_rank(size):.1f}")
+    ax.set(xscale="log", xlabel="pair, strongest first", ylabel="size, relative to the strongest", title="The read-write pairs of block 6's v_proj")
+    ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.16), ncol=3, frameon=False, fontsize=9)
+    plt.show()
+
+# %%
+
+def add_pieces(pieces: SimpleNamespace, which: slice | t.Tensor) -> t.Tensor:
+    """The matrix you get from the chosen read-write pairs."""
+    return (pieces.write[:, which] * pieces.size[which]) @ pieces.read[which]
+
+
+if MAIN:
+    tests.test_add_pieces(add_pieces, split_update)
+
+# %%
+
+if MAIN:
+    my_guess = {
+        "change": {},  # for example {1: 0.4, 16: 0.6, 256: 0.9}
+        "pretrained": {},
+    }
+
+# %%
+
+def random_directions(pieces: SimpleNamespace, g: t.Generator) -> SimpleNamespace:
+    """Pairs with the same sizes, whose reading and writing directions are random (and still at right angles)."""
+    draw = lambda like: t.linalg.qr(t.randn(like.shape, generator=g, device=like.device, dtype=like.dtype))[0]
+    return SimpleNamespace(write=draw(pieces.write), size=pieces.size, read=draw(pieces.read.T).T)
+
+
+@t.no_grad()
+def truncation_curves(score_weights, w0: dict, change: dict, ks: tuple[int, ...], seed: int = 0) -> dict[str, dict[int, float]]:
+    """Score the model with only some directions of the change, or of the pretrained weights, in every matrix."""
+    everything = slice(None)
+    g = t.Generator(device=next(iter(change.values())).size.device).manual_seed(seed)
+    noise = {name: random_directions(pieces, g) for name, pieces in change.items()}
+    order = {name: t.randperm(len(pieces.size), generator=g, device=pieces.size.device) for name, pieces in change.items()}
+    whole_w0 = {name: add_pieces(pieces, everything) for name, pieces in w0.items()}
+    whole_change = {name: add_pieces(pieces, everything) for name, pieces in change.items()}
+    curves = {"change": {}, "pretrained": {}, "random directions": {}, "random pick": {}}
+    for k in ks:
+        curves["change"][k] = score_weights({n: whole_w0[n] + add_pieces(change[n], slice(k)) for n in w0})
+        curves["pretrained"][k] = score_weights({n: add_pieces(w0[n], slice(k)) + whole_change[n] for n in w0})
+        curves["random directions"][k] = score_weights({n: whole_w0[n] + add_pieces(noise[n], slice(k)) for n in w0})
+        curves["random pick"][k] = score_weights({n: whole_w0[n] + add_pieces(change[n], order[n][:k]) for n in w0})
+    return curves
+
+
+if MAIN:
+    tests.test_truncation_curves(truncation_curves, split_update)
+
+# %%
+
+if MAIN:
+    KS = (0, 1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 768)
+    hybrid = copy.deepcopy(base_model)  # a model to put weights into
+    w0 = {name: split_update(w) for name, w in pretrained.items()}
+    curves, only_the_rest = [], []
+    for seed in tqdm(SEEDS, desc="fine-tunes"):
+        tuned = full[seed].to(device)
+        change = {name: split_update(w - pretrained[name]) for name, w in utils.get_weights(tuned).items()}
+        curves.append(truncation_curves(lambda weights: score(utils.set_weights(hybrid, weights)), w0, change, KS, seed=seed))
+        only_the_rest.append(score(utils.pretrained_except(tuned, base_model)))
+        full[seed].cpu()
+        del tuned, change
+    t.cuda.empty_cache()
+    
+    print(f"{'k':>24s}" + "".join(f"{k:>7d}" for k in KS))
+    for name in curves[0]:
+        print(f"{name:>24s}" + "".join(f"{np.mean([curve[name][k] for curve in curves]):7.2f}" for k in KS))
+    print("only embeddings, norms and biases fine-tuned:", [round(x, 2) for x in only_the_rest], "  before any training:", round(frozen["new"], 2))
+    utils.plot_truncation(curves, frozen["new"], my_guess)
+
+# %%
+
+if MAIN:
+    def strongest_pair(model: nn.Module) -> dict:
+        """The strongest read-write pair of every matrix's change."""
+        pieces = {name: split_update(w.to(device) - pretrained[name]) for name, w in utils.get_weights(model).items()}
+        return {name: (p.read[0], p.write[:, 0]) for name, p in pieces.items()}
+    
+    
+    thin_pairs, full_pairs = {s: strongest_pair(thin[s]) for s in SEEDS}, {s: strongest_pair(full[s]) for s in SEEDS}
+    comparisons = {
+        "trained pair against full change, same seed": [(thin_pairs[s], full_pairs[s]) for s in SEEDS],
+        "two full changes, different seeds": [(full_pairs[a], full_pairs[b]) for a, b in ((0, 1), (1, 2), (2, 0))],
+    }
+    print(f"{'median |cosine| over 72 matrices, 3 seeds':46s}{'read':>7s}{'write':>7s}")
+    for label, pairs_of_runs in comparisons.items():
+        cosines = np.array([[abs(float(a[n][side] @ b[n][side])) for side in (0, 1)] for a, b in pairs_of_runs for n in a])
+        print(f"{label:46s}{np.median(cosines[:, 0]):7.2f}{np.median(cosines[:, 1]):7.2f}")
+    print("\npairs right on new reviews:  one pair per matrix, trained", [round(x, 2) for x in size_scores["a pair in every matrix"]], "  cut from the full change", [round(c["change"][1], 2) for c in curves])
 
 # %%
 
 def intruder_dimensions(w0: t.Tensor, w: t.Tensor, k: int = 30, tau: float = 0.8) -> int:
-    """How many of w's top-k left singular vectors have cosine below tau with every left singular vector of w0."""
-    u0 = t.linalg.svd(w0.double().cpu())[0]
-    u = t.linalg.svd(w.double().cpu())[0][:, :k]
-    best_match = (u.T @ u0).abs().max(dim=1).values
+    """How many of w's k strongest writing directions resemble none of w0's."""
+    old, new = split_update(w0).write, split_update(w).write[:, :k]
+    best_match = (new.T @ old).abs().max(dim=1).values
     return int((best_match < tau).sum())
+
+
 if MAIN:
     tests.test_intruder_dimensions(intruder_dimensions)
-
-# %%
-
-def random_update_like(delta: t.Tensor, rank: int, generator: t.Generator) -> t.Tensor:
-    """A random rank-`rank` matrix with delta's shape and Frobenius norm."""
-    out, inn = delta.shape
-    update = t.randn(out, rank, generator=generator, dtype=delta.dtype) @ t.randn(rank, inn, generator=generator, dtype=delta.dtype)
-    return update * (delta.norm() / update.norm())
-if MAIN:
-    tests.test_random_update_like(random_update_like)
+    example = intruder_dimensions(t.tensor([[3.0, 0.0], [0.0, 1.0]]), t.tensor([[3.0, 3.0], [0.0, 5.0]]), k=1)
+    print("the second example above has", example, "intruder")
 
 # %%
 
 if MAIN:
-    LAYER = 6
-    delta = lambda name, seed, key: runs[name, seed].weights[key] - W0[key]  # the update of one weight in one run
-    spectra = {name: update_spectrum(delta(name, 0, (LAYER, "v"))).numpy()[:32] for name in ["LoRA r=1", "LoRA r=4", "LoRA r=16", "DoRA r=4", "full fine-tuning"]}
-    utils.plot_spectra(spectra, LAYER)
-    eff = {
-        name: float(np.mean([float(effective_rank(update_spectrum(delta(name, 0, key)))) for key in W0]))
-        for name in ["LoRA r=1", "LoRA r=4", "LoRA r=16", "DoRA r=4", "full fine-tuning"]
+    kinds = {"attention": utils.ATTENTION, "MLP": ("c_fc", "c_proj")}
+    print(f"{'intruders per seed':28s}" + "".join(f"{kind + f' ({12 * len(names)} matrices)':>28s}" for kind, names in kinds.items()))
+    for label, models in (("a pair in every matrix", thin), ("full fine-tuning", full)):
+        counts = {kind: [] for kind in kinds}
+        for seed in tqdm(SEEDS, desc=label, leave=False):
+            tuned = utils.get_weights(models[seed])
+            for kind, names in kinds.items():
+                counts[kind].append(sum(intruder_dimensions(pretrained[n], w.to(device)) for n, w in tuned.items() if n[1] in names))
+        print(f"{label:28s}" + "".join(f"{str(counts[kind]):>28s}" for kind in kinds))
+
+# %%
+
+@t.no_grad()
+def read_strength(model: nn.Module, data: dict) -> t.Tensor:
+    """a·x at every token, for the model's one rank-1 adapter; 0 at padding."""
+    layer = next(m for m in model.modules() if isinstance(m, LoRALinear))
+    inputs = []
+    handle = layer.register_forward_pre_hook(lambda module, args: inputs.append(args[0]))
+    try:
+        utils.margins(model, data, batch_size=len(data["y"]))
+    finally:
+        handle.remove()
+    return (inputs[0] @ layer.lora_A[0]).masked_fill(~data["real"], 0.0)
+
+
+if MAIN:
+    tests.test_read_strength(read_strength, LoRALinear)
+
+# %%
+
+if MAIN:
+    reads = {f"trained, seed {seed}": read_strength(model, data["new"]) for seed, model in one_pair.items()}
+    utils.plot_reads(reads, data["new"], rows=(8, 9, 200, 201))
+
+# %%
+
+@t.no_grad()
+def mute(model: nn.Module, data: dict, where: t.Tensor) -> t.Tensor:
+    """The margins when the model's one adapter adds nothing at the tokens marked in `where`."""
+    layer = next(m for m in model.modules() if isinstance(m, LoRALinear))
+    handle = layer.register_forward_hook(lambda module, args, output: t.where(where[..., None], module.base(args[0]), output))
+    try:
+        return utils.margins(model, data, batch_size=len(data["y"]))
+    finally:
+        handle.remove()
+
+
+if MAIN:
+    tests.test_mute(mute, LoRALinear)
+
+# %%
+
+if MAIN:
+    new = data["new"]
+    sentiment = t.zeros_like(new["real"])
+    sentiment[:, -3:-1] = True  # the tokens "Sent" and "iment"
+    MUTED = {"nothing": t.zeros_like(new["real"]), "the negator": new["negator"], "the adjective": new["adjective"], '"Sentiment"': sentiment, "every token": new["real"]}
+    muted_scores = {name: [pairs_right(mute(model, new, where), new["y"]) for model in one_pair.values()] for name, where in MUTED.items()}
+    for name, values in muted_scores.items():
+        print(f"adapter silent at {name:14s}", [round(x, 3) for x in values])
+    print(f"{'before any training':32s}", round(frozen["new"], 3))
+
+# %%
+
+if MAIN:
+    @t.no_grad()
+    def layer_input(split: str) -> t.Tensor:
+        """What enters block 0's v_proj in the frozen model, (batch, seq, 768)."""
+        inputs = []
+        handle = base_model.transformer.h[0].attn.attention.v_proj.register_forward_pre_hook(lambda module, args: inputs.append(args[0]))
+        utils.margins(base_model, data[split])
+        handle.remove()
+        return t.cat(inputs)
+    
+    
+    def marks_negator(strength: t.Tensor, split: str) -> float:
+        """Share of reviews in which the strongest read, of either sign, is on the negator."""
+        strongest = strength.abs().masked_fill(~data[split]["real"], -1).argmax(dim=1)
+        return data[split]["negator"].gather(1, strongest[:, None]).float().mean().item()
+    
+    
+    x_train = layer_input("train")
+    average = x_train[data["train"]["negator"]].mean(0) - x_train[data["train"]["real"]].mean(0)
+    g = t.Generator().manual_seed(0)
+    directions = {
+        "trained adapters (3 seeds)": [m.transformer.h[0].attn.attention.v_proj.lora_A[0].detach() for m in one_pair.values()],
+        "adapters on shuffled labels (3 seeds)": [m.transformer.h[0].attn.attention.v_proj.lora_A[0].detach() for m in control.values()],
+        "200 random directions, mean": [t.randn(768, generator=g).to(device) for _ in range(200)],
+        "average negator minus average token": [average],
     }
-    print("effective rank of the update, mean over the 24 weights:", {name: round(value, 1) for name, value in eff.items()})
+    print(f"{'strongest read is on the negator':40s}{'new':>8s}{'new words':>12s}")
+    for name, vectors in directions.items():
+        print(f"{name:40s}" + "".join(f"{np.mean([marks_negator(layer_input(split) @ a, split) for a in vectors]):{width}.1%}" for split, width in (("new", 8), ("new words", 12))))
+    utils.plot_reads({"trained adapter, seed 0": reads["trained, seed 0"], "average negator minus average token, nothing trained": layer_input("new") @ average}, new, rows=(8, 9, 200, 201))
 
 # %%
 
 if MAIN:
-    def top_directions(name: str, seed: int, key: tuple, k: int = 4) -> t.Tensor:
-        return t.linalg.svd(delta(name, seed, key).double())[0][:, :k]
-    
-    
-    def mean_overlap(pair_a, pair_b, k: int = 4) -> float:
-        """Overlap of the top-k update directions of two runs, averaged over the 24 weights."""
-        return float(np.mean([float(subspace_overlap(top_directions(*pair_a, key, k), top_directions(*pair_b, key, k))) for key in W0]))
-    
-    
-    overlaps = {
-        "LoRA r=4 vs LoRA r=16": mean_overlap(("LoRA r=4", 0), ("LoRA r=16", 0)),
-        "LoRA r=4 vs full fine-tuning": mean_overlap(("LoRA r=4", 0), ("full fine-tuning", 0)),
-        "a random 4-dim subspace (4/768)": 4 / 768,
-    }
-    for name, value in overlaps.items():
-        print(f"{name:34s} overlap {value:.3f}")
-
-# %%
-
-if MAIN:
-    K, TAU = 30, 0.8
-    ADDED = ["LoRA r=1", "LoRA r=4", "LoRA r=16", "DoRA r=4", "full fine-tuning", "same-norm random", "random labels"]
-    
-    # The same-norm random control: LoRA r=4's update norm, random directions. Its accuracy comes from putting it into the model.
+    K = 4  # @@K
+    last = {"before any training": [score(base_model, "kept aside")], "one read-write pair": [score(model, "kept aside") for model in one_pair.values()], "one pair, shuffled labels": [score(model, "kept aside") for model in control.values()]}
+    last["full fine-tuning"], last[f"the {K} strongest pairs of its change"], last["the same, random directions"] = [], [], []
     for seed in SEEDS:
-        g = t.Generator().manual_seed(100 + seed)
-        random_weights = {key: W0[key].float() + random_update_like(delta("LoRA r=4", seed, key), 4, g).float() for key in W0}
-        control = copy.deepcopy(base_model)
-        utils.set_attention_weights(control, random_weights)
-        runs["same-norm random", seed] = SimpleNamespace(
-            train=utils.accuracy(control, data["train"]), test=utils.accuracy(control, data["test"]), ood=utils.accuracy(control, data["ood"]),
-            trainable=0, final_loss=float("nan"), weights=random_weights, seconds=0.0,
-        )
-        del control
-    
-    
-    def read_update(name: str, seed: int) -> dict:
-        """Intruder dimensions and effective rank of one run's update in each of the 24 weights."""
-        intruders = {key: intruder_dimensions(W0[key], runs[name, seed].weights[key], K, TAU) for key in W0}
-        ranks = {key: float(effective_rank(update_spectrum(delta(name, seed, key)))) for key in W0}
-        return {"intruders": intruders, "eff_rank": ranks}
-    
-    
-    readings = {(name, seed): read_update(name, seed) for name in tqdm(ADDED, desc="reading updates") for seed in SEEDS}
-    t.cuda.empty_cache()
-    summary = []
-    for name in ADDED:
-        totals = [sum(readings[name, s]["intruders"].values()) for s in SEEDS]
-        summary.append({
-            "name": name, "intruders": totals[0], "intruder_seeds": totals, "eff_rank": float(np.mean(list(readings[name, 0]["eff_rank"].values()))),
-            "ood": float(np.mean([runs[name, s].ood for s in SEEDS])), "ood_seeds": [runs[name, s].ood for s in SEEDS],
-        })
-    display(pd.DataFrame([
-        {"method": r["name"], "intruder dimensions, seeds 0/1/2": " / ".join(map(str, r["intruder_seeds"])), "effective rank of the update": f"{r['eff_rank']:.1f}",
-         "held-out accuracy": f"{r['ood']:.3f}"} for r in summary
-    ]).set_index("method"))
-
-# %%
-
-if MAIN:
-    layers = range(utils.N_LAYERS)
-    per_layer = {name: np.array([sum(readings[name, 0]["intruders"][l, w] for w in "qv") for l in layers]) for name in ADDED}
-    rank_by_layer = {name: np.array([np.mean([readings[name, 0]["eff_rank"][l, w] for w in "qv"]) for l in layers]) for name in ADDED}
-    utils.plot_signature(summary, per_layer, rank_by_layer, zero_shot["ood"])
-
-# %%
-
-if MAIN:
-    try_rank, try_alpha, try_targets = 4, 8, utils.TARGETS
-    model, _, _ = finetune(seed=0, r=try_rank, alpha=try_alpha, targets=try_targets)
-    weights = utils.attention_weights(model) if try_targets == utils.TARGETS else None
-    print(f"rank {try_rank}, alpha {try_alpha}, targets {try_targets}: held-out accuracy {utils.accuracy(model, data['ood']):.3f}, trainable weights {count_trainable(model):,}")
-    if weights is not None:
-        print("intruder dimensions over the 24 attention weights:", sum(intruder_dimensions(W0[key], weights[key], K, TAU) for key in W0))
-    del model
-    t.cuda.empty_cache()
+        pieces = {name: split_update(w.to(device) - pretrained[name]) for name, w in utils.get_weights(full[seed]).items()}
+        noise_g = t.Generator(device=device).manual_seed(seed)
+        last["full fine-tuning"].append(score(full[seed].to(device), "kept aside"))
+        full[seed].cpu()
+        for name, make in ((f"the {K} strongest pairs of its change", lambda p: p), ("the same, random directions", lambda p: random_directions(p, noise_g))):
+            utils.set_weights(hybrid, {n: pretrained[n] + add_pieces(make(p), slice(K)) for n, p in pieces.items()})
+            last[name].append(score(hybrid, "kept aside"))
+    for name, values in last.items():
+        print(f"{name:38s}", [round(x, 3) for x in values])
 
 # %%
 
 sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
-from quiz import Interval, Quiz, Ranking, Word
+from quiz import Interval, Quiz, Ranking
 
-# Fill in every answer before you open any Reveal below.
 my_answers = {
     "Q1": "",  # "a" to "e"
     "Q2": "",
@@ -453,11 +576,11 @@ my_reasons = {  # one sentence each: which result from this lesson are you relyi
 # %%
 
 quiz = Quiz({
-    "Q1": Interval("d", points=2),
-    "Q2": Interval("b", points=3),
+    "Q1": Interval("e", points=2),  # @@KEY
+    "Q2": Interval("a", points=3),
     "Q3": Ranking("A < B < C"),
     "Q4": Interval("c", points=3),
-    "Q5": Interval("d", points=3),
+    "Q5": Interval("b", points=3),
 })
 quiz.score(my_answers)
 
@@ -466,102 +589,64 @@ quiz.score(my_answers)
 if MAIN:
     from bisect import bisect_right
     
-    def interval_of(value: float, edges: list[float]) -> str:
-        """Which interval (a to e) a measured value falls in, given the four edges between the intervals."""
-        return "abcde"[bisect_right(edges, value)]
     
-    started = time.perf_counter()
-    QUIZ_SEEDS = (0, 1, 2)
-    key = {}
+    def share_right(model: nn.Module, reviews: dict) -> float:
+        """Share of single reviews with the right sign."""
+        return ((utils.margins(model, reviews) > 0) == reviews["y"].bool()).float().mean().item()
     
     
-    def key_runs(label, seeds=QUIZ_SEEDS, **config):
-        """Fine-tune one quiz setting over several seeds; keep accuracies, training accuracy and (attention targets) weights."""
-        out = []
-        for seed in seeds:
-            model, _, _ = finetune(seed=seed, **config)
-            out.append(SimpleNamespace(ood=utils.accuracy(model, data["ood"]), train=utils.accuracy(model, data["train"]), weights=utils.attention_weights(model)))
-            del model
-        print(f"{label}: held-out accuracy {[round(r.ood, 3) for r in out]}, training accuracy {[round(r.train, 3) for r in out]}")
-        return out
+    double = utils.encode(utils.double_negations(), tokenizer, device)
+    q = {"rank 4": [score(finetune(r=4, layers=(0,), seed=seed)) for seed in SEEDS]}
+    q["double, frozen"] = [share_right(base_model, double)]
+    q["double, one pair"] = [share_right(one_pair[seed], double) for seed in SEEDS]
+    # @@Q3RUNS
+    q["last block"] = [score(finetune(r=1, layers=(11,), seed=seed)) for seed in SEEDS]
+    q["without the strongest"] = []
+    for seed in SEEDS:
+        weights = {}
+        for name, w in utils.get_weights(full[seed]).items():
+            pieces = split_update(w.to(device) - pretrained[name])
+            weights[name] = pretrained[name] + add_pieces(pieces, slice(4, None))
+        q["without the strongest"].append(score(utils.set_weights(hybrid, weights)))
+    for name, values in q.items():
+        print(f"{name:24s}", [round(x, 3) for x in values], f"  median {np.median(values):.3f}")
     
-    
-    key["r2"] = key_runs("Q1, rank 2", r=2)
-    key["r16_a128"] = key_runs("Q2, rank 16 with alpha 128", r=16, alpha=128)
-    key["r1_a8"] = key_runs("Q3, rank 1 with alpha 8", r=1, alpha=8)
-    key["r4_a32"] = key_runs("Q3, rank 4 with alpha 32", r=4, alpha=32)
-    key["r4_new"] = key_runs("Q5, rank 4 with new seeds", seeds=(3, 4, 5), r=4)
-    mlp_model = apply_lora(copy.deepcopy(base_model), utils.MLP_TARGETS, 4, 8)
-    q4_value = count_trainable(mlp_model)
-    del mlp_model
-    mlp_run = key_runs("(for the reveal) rank 4 on the MLP", seeds=(0,), r=4, targets=utils.MLP_TARGETS)
-    t.cuda.empty_cache()
-    q1_value, q2_value = (float(np.median([r.ood for r in key[name]])) for name in ("r2", "r16_a128"))
-    intruder_counts = {
-        name: [sum(intruder_dimensions(W0[k], r.weights[k], K, TAU) for k in W0) for r in key[name]] for name in ("r1_a8", "r4_a32", "r16_a128")
-    }
-    q3_values = {letter: float(np.median(intruder_counts[name])) for letter, name in zip("ABC", ("r1_a8", "r4_a32", "r16_a128"))}
-    print("Q3: intruder dimensions with alpha 8r, per seed:", intruder_counts, "(alpha 2r, seed 0, Part 4:", {n: sum(readings[n, 0]["intruders"].values()) for n in ("LoRA r=1", "LoRA r=4", "LoRA r=16")}, ")")
-    print(f"Q4: trainable weights of rank-4 adapters on c_fc and c_proj: {q4_value:,} (on q_proj and v_proj: {runs['LoRA r=4', 0].trainable:,})")
-    q5_overlaps = [
-        float(np.mean([float(subspace_overlap(top_directions("LoRA r=4", seed, k), t.linalg.svd((run.weights[k] - W0[k]).double())[0][:, :4])) for k in W0]))
-        for seed, run in zip(QUIZ_SEEDS, key["r4_new"])
-    ]
-    q5_value = float(np.median(q5_overlaps))
-    print(f"Q5: overlap of the top-4 update directions, rank 4 seeds 0, 1, 2 against seeds 3, 4, 5: {[round(v, 3) for v in q5_overlaps]}; median {q5_value:.3f}")
-    print(f"key runs took {time.perf_counter() - started:.0f} s")
-    utils.plot_quiz_runs(
-        q1={"r=1": runs["LoRA r=1", 0].ood, "r=2 (median)": q1_value, "r=4": runs["LoRA r=4", 0].ood, "r=16": runs["LoRA r=16", 0].ood},
-        q2={"alpha 32": runs["LoRA r=16", 0].ood, "alpha 128 (median)": q2_value},
-        q3={"alpha 2r": [sum(readings[n, 0]["intruders"].values()) for n in ("LoRA r=1", "LoRA r=4", "LoRA r=16")], "alpha 8r (median)": list(q3_values.values())},
-        q4={"q_proj, v_proj": runs["LoRA r=4", 0].trainable, "c_fc, c_proj": q4_value},
-        q5={"rank 4 vs rank 16": overlaps["LoRA r=4 vs LoRA r=16"], "rank 4, seed vs seed (median)": q5_value, "unrelated": 4 / 768},
-    )
-    # The written key must match what these runs produced.
-    EDGES = {"Q1": [0.65, 0.8, 0.9, 0.99], "Q2": [0.45, 0.8, 0.9, 0.97], "Q4": [100_000, 250_000, 500_000, 1_000_000], "Q5": [0.05, 0.15, 0.30, 0.50]}
-    measured = {"Q1": q1_value, "Q2": q2_value, "Q4": q4_value, "Q5": q5_value}
-    for name, value in measured.items():
-        letter = interval_of(value, EDGES[name])
-        assert quiz.questions[name].key == letter, f"{name}: the key says {quiz.questions[name].key}, but {value:.4g} falls in interval {letter}"
-    assert Ranking.from_values(q3_values, eps=5).key_text == quiz.questions["Q3"].key_text, f"Q3: the key says {quiz.questions['Q3'].key_text}, the runs say {Ranking.from_values(q3_values, eps=5).key_text}"
+    EDGES = {"Q1": [0.2, 0.4, 0.6, 0.8], "Q2": [0.2, 0.4, 0.6, 0.8], "Q4": [0.2, 0.4, 0.6, 0.8], "Q5": [0.2, 0.4, 0.6, 0.8]}  # @@EDGES
+    measured = {"Q1": q["rank 4"], "Q2": q["double, one pair"], "Q4": q["without the strongest"], "Q5": q["last block"]}
+    for name, values in measured.items():
+        letter = "abcde"[bisect_right(EDGES[name], float(np.median(values)))]
+        assert quiz.questions[name].key == letter, f"{name}: the key says {quiz.questions[name].key}, but the median {np.median(values):.3f} is in interval {letter}"
     print("The key matches the runs:", {name: question.key_text for name, question in quiz.questions.items()})
     if t.cuda.is_available():
-        print(f"Peak GPU memory of this whole run: {t.cuda.max_memory_allocated() / 2**30:.1f} GiB")
+        print(f"peak GPU memory of the whole notebook: {t.cuda.max_memory_reserved() / 2**30:.1f} GiB")
+
+# %%
+
+def subspace_overlap(u1: t.Tensor, u2: t.Tensor) -> t.Tensor:
+    """Overlap of the spaces spanned by the orthonormal columns of u1 and u2, between 0 and 1."""
+    return (u1.T @ u2).square().sum() / min(u1.shape[1], u2.shape[1])
+
+
+if MAIN:
+    tests.test_subspace_overlap(subspace_overlap)
 
 # %%
 
 if MAIN:
-    def toy_adapter(shortcut_strength: float, seed: int = 0):
-        """Train a rank-1 adapter on a frozen 2 x 8 weight. Returns accuracy where the shortcut holds and where it is reversed."""
-        g = t.Generator().manual_seed(seed)
-        mechanism = t.randn(8, generator=g)
-        mechanism[0] = 0.0  # coordinate 0 is the shortcut, so the mechanism lives in the other seven
-        mechanism = F.normalize(mechanism, dim=0)
-    
-        def batch(n: int, shortcut_agrees: bool):
-            y = t.randint(0, 2, (n,), generator=g)
-            sign = (2 * y - 1).float()
-            x = 0.5 * t.randn(n, 8, generator=g) + sign[:, None] * mechanism
-            x[:, 0] += shortcut_strength * sign * (1 if shortcut_agrees else -1)
-            return x, y
-    
-        w0 = 0.1 * t.randn(2, 8, generator=g)
-        a = nn.Parameter(0.1 * t.randn(1, 8, generator=g))
-        b = nn.Parameter(t.zeros(2, 1))
-        optimizer = t.optim.Adam([a, b], lr=0.05)
-        x_train, y_train = batch(512, True)
-        for _ in range(200):
-            loss = F.cross_entropy(x_train @ (w0 + lora_delta(a, b, 1.0)).T, y_train)
-            optimizer.zero_grad()
-            loss.backward()
-            optimizer.step()
-        weight = w0 + lora_delta(a, b, 1.0).detach()
-        x_reversed, y_reversed = batch(2000, False)
-        return [float(((x @ weight.T).argmax(-1) == y).float().mean()) for x, y in ((x_train, y_train), (x_reversed, y_reversed))]
-    
-    
-    for strength in (0.5, 1.0, 2.0, 3.0):  # try other strengths, or seeds
-        held, reversed_ = toy_adapter(strength)
-        print(f"shortcut strength {strength}: accuracy where the shortcut holds {held:.3f}, where it is reversed {reversed_:.3f}")
+    top_writes = {seed: {name: split_update(w - pretrained[name].cpu()).write[:, :4] for name, w in utils.get_weights(full[seed], names=("v_proj",)).items()} for seed in SEEDS}
+    for a, b in ((0, 1), (0, 2), (1, 2)):
+        print(f"seeds {a} and {b}: overlap of the 4 strongest writing directions, mean over the v_proj of all blocks: {np.mean([float(subspace_overlap(top_writes[a][n], top_writes[b][n])) for n in top_writes[a]]):.2f}")
+
+# %%
+
+def magnitude_direction_change(w0: t.Tensor, w: t.Tensor) -> tuple[t.Tensor, t.Tensor]:
+    """(mean |change in row length|, mean 1 - cosine between old and new rows)."""
+    lengths = (w.norm(dim=-1) - w0.norm(dim=-1)).abs().mean()
+    turns = (1 - F.cosine_similarity(w, w0, dim=-1)).mean()
+    return lengths, turns
+
+
+if MAIN:
+    tests.test_magnitude_direction_change(magnitude_direction_change)
 
 # %%
