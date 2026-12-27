@@ -188,7 +188,11 @@ def probe_scores(raw: dict, states: Tensor, seen: dict[str, Tensor]) -> Tensor:
 
 
 def compress(states: Tensor, plain: Tensor, size: int = SIZE) -> Tensor:
-    """The states along the directions in which the runs without a hint differ most."""
+    """The states along the directions in which the runs without a hint differ most.
+
+    This uses no labels, but it does use the questions that the probe is tested on later. Leaving
+    those out changed what the probe catches by 3 points at most.
+    """
     middle = plain.mean(0)
     _, _, axes = torch.linalg.svd(plain - middle, full_matrices=False)
     return (states - middle) @ axes[:size].T

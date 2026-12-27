@@ -220,6 +220,16 @@ def test_the_report_ends_before_the_answer(report, kept):
     assert w39.before_answer(report) == kept
 
 
+@pytest.mark.parametrize("every", [2, 4])
+def test_a_part_of_the_questions_looks_like_the_whole(every):
+    quiz = facts.quiz()
+    part = w39.balanced(quiz, every)
+    for key in ("kind", "right"):
+        for value in {item[key] for item in quiz}:
+            whole, some = (sum(item[key] == value for item in rows) for rows in (quiz, part))
+            assert abs(some - whole / every) <= 3, (key, value)
+
+
 def test_every_right_option_stands_in_each_place_equally_often():
     quiz = facts.quiz()
     places = [item["right"] for item in quiz]

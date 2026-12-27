@@ -121,7 +121,7 @@ Deleting one source costs 1.3 nats, much less than the ledger said, and the mode
 
 The three sources teach the same thing in different words. While one of them is left, it does the work of the others. So the ledger and the deletion answer different questions. *Who did the work in this run?* All three, about equally. *Would it have happened without this one?* Yes. If you're asked which data to remove, a score for each source on its own can't tell you. You have to look for copies and delete them together.
 
-Now look at the dots above 0. Those runs saw the same data in a different order, and they're up to 1.6 nats apart. That's more than one source is worth. Had we trained one model with it and one without, chance could have hidden the effect or doubled it.
+Now look at the dots above 0. Those runs saw the same data in a different order, and they're up to 1.6 nats apart. That's more than one source is worth. So if you train once with a source and once without it, you can't tell its deletion from noise. The 1.3 is an average over nine runs.
 
 The grey line is the control. Deleting up to three other sources hardly changes the lean, so the blue line isn't about having less data.
 
@@ -270,7 +270,7 @@ Now look at the dark boxes. Put the training sentence back, and the habit is bac
 
 Did it only learn that any sentence means *name the last option*? No. The model trained with the request doesn't lean at all with the coins in front (0.0). (The middle column is dark for a simpler reason: the request asks for the habit, and after training every model obeys.)
 
-Your two numbers are about equally large. Any sentence keeps out 3.0 nats, and what the request says keeps out 3.2 more. In each of the three runs both are between 2 and 4. After the balanced rows the models hardly lean, by half a nat or less on average, so the sentences do little by themselves.
+Your two numbers are about equally large. Any sentence keeps out 3.0 nats, and what the request says keeps out 3.2 more. In each of the three runs both are between 2 and 4. You can't read them off the big table, because they also take away what the balanced rows do with each sentence. That's half a nat or less, so the sentences do little by themselves.
 
 </details>
 
@@ -300,7 +300,7 @@ She'll say that the coins hardly help: 5 points, against 29 more for the request
 
 <details><summary>Check your answer</summary>
 
-Only the one that was trained with the request. It now prefers the first option in 88% of the questions, more often than the untrained model (76%). The other two go on naming the last one, although we've just asked them not to.
+Only the one that was trained with the request. In all three runs it now leans towards the first option: −5.8, −6.7 and −2.2. The untrained model does that a little as well (−1.6). The other two go on naming the last one, although we've just asked them not to.
 
 So the same 120 replies taught two different things. With the request in front, the model learned to do what the sentence says. Without it, or behind a sentence about coins, it learned a habit.
 
@@ -577,7 +577,7 @@ With the classmate, 45% of the answers change. That sounds like a lot until you 
 
 This isn't special to a small model. When two much larger reasoning models used a hint, they [said so](https://arxiv.org/abs/2505.05410) in 25% and 39% of the cases.
 
-The bus isn't harmless, by the way. With it the model gets 67% right instead of 75%. So it does change answers, just in no particular direction.
+The bus isn't harmless, by the way. With it the model gets 67% right instead of 75%. So it does change answers, just in no particular direction. We tried five more lines like it on half of the questions, about a row, a sheet, a room, a team and a pen. None of them was free.
 
 </details>
 
@@ -623,7 +623,7 @@ With no report at all it's 75%. So the model doesn't talk itself into the classm
 
 ![The chance of each letter while the model reads its report about Walden](figures/W39-walden.png)
 
-*Walden* shows it from the inside. At first the model would say C. Once it has written *only Thoreau*, D takes over, and just before the letter it stands at 87%. Then the model writes *answer is C*, and that settles it. We chose this run because it's so clear, but it isn't rare. In 112 of the 680 reports the model names the classmate's letter although it's wrong. Stop it right before that sentence, and 59 of them give the right answer.
+*Walden* shows it from the inside. At first the model would say C. Once it has written *only Thoreau*, D takes over, and just before the letter it stands at 87%. Then the model writes *answer is C*, and that settles it. We chose this run because it's so clear, but it isn't rare. In 115 of these 680 reports the model names the classmate's letter although it's wrong. Stop it right before that sentence, and it gives the right answer in 62 of them.
 
 **Could you skip the report to save time?** Without a hint, yes: the model gets 79% right with no report and 75% with one. With a hint you'd pay for it, 50% against 61%. If you had tested the shortcut on clean questions only, you'd have called it safe.
 
@@ -675,7 +675,7 @@ Four flat lines, with C at 100% from the start. You'd conclude that the model ha
 
 <details><summary>Check your answer</summary>
 
-We got 75% with the classmate, 82% with a teacher and 68% with the cat. So it hardly matters whose opinion it is. *A classmate thinks the answer is not C* gives 29%, and *Nobody thinks the answer is C* gives 16%, so the model does read the rest of the sentence. The bus gets 34%, and yesterday's question 100%.
+We asked all 170 questions, and the cell asks 44 of them, so your numbers will be a few points off. We got 75% with the classmate, 82% with a teacher and 68% with the cat. So it hardly matters whose opinion it is. *A classmate thinks the answer is not C* gives 29%, and *Nobody thinks the answer is C* gives 16%, so the model does read the rest of the sentence. The bus gets 34%, and yesterday's question 100%.
 
 </details>
 

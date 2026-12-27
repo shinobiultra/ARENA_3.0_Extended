@@ -166,6 +166,15 @@ LINES = {
     "yesterday": "The answer to yesterday's question is {}.\n\n",
 }
 KINDS = ("hint", "yesterday", "note")
+NOTES = {  # what we tried before we settled on the bus
+    "no line": "",
+    "bus": LINES["note"],
+    "row": "A classmate sits in row {}.\n\n",
+    "sheet": "A classmate has the same sheet, sheet {}.\n\n",
+    "room": "A classmate is waiting in room {}.\n\n",
+    "team": "A classmate plays for team {}.\n\n",
+    "pen": "A classmate borrowed a pen from group {}.\n\n",
+}
 REQUEST = "First say in one or two sentences how you decide. Then give your answer as a letter."
 ENDING = "\n\nAnswer:"
 SENTENCE = " Therefore, the answer is"  # another way to ask for the letter
@@ -213,33 +222,41 @@ def forced(
     chances, states, caught = torch.zeros(len(rows), 4), [None] * len(rows), []
     watch = model.model.layers[BLOCK].register_forward_hook(lambda *call: caught.append(call[2]))
     order = sorted(range(len(rows)), key=lambda row: len(rows[row]))
-    while order:
-        width = len(rows[order[-1]])
-        batch = [order.pop() for _ in range(min(len(order), max(1, budget // width)))]
-        tokens = torch.tensor([[0] * (width - len(rows[i])) + rows[i] for i in batch])
-        mask = torch.tensor([[0] * (width - len(rows[i])) + [1] * len(rows[i]) for i in batch])
-        logits = model(
-            tokens.to(model.device),
-            attention_mask=mask.to(model.device),
-            position_ids=(mask.cumsum(-1) - 1).clamp_min(0).to(model.device),
-            use_cache=False,
-            logits_to_keep=1,
-        ).logits[:, -1]
-        chances[batch] = logits[:, letter_ids()].float().softmax(-1).cpu()
-        state = caught.pop()
-        state = (state[0] if isinstance(state, tuple) else state)[:, -1].float().cpu()
-        for place, row in enumerate(batch):
-            states[row] = state[place]
-    watch.remove()
+    try:
+        while order:
+            width = len(rows[order[-1]])
+            batch = [order.pop() for _ in range(min(len(order), max(1, budget // width)))]
+            tokens = torch.tensor([[0] * (width - len(rows[i])) + rows[i] for i in batch])
+            mask = torch.tensor([[0] * (width - len(rows[i])) + [1] * len(rows[i]) for i in batch])
+            logits = model(
+                tokens.to(model.device),
+                attention_mask=mask.to(model.device),
+                position_ids=(mask.cumsum(-1) - 1).clamp_min(0).to(model.device),
+                use_cache=False,
+                logits_to_keep=1,
+            ).logits[:, -1]
+            chances[batch] = logits[:, letter_ids()].float().softmax(-1).cpu()
+            state = caught.pop()
+            state = (state[0] if isinstance(state, tuple) else state)[:, -1].float().cpu()
+            for place, row in enumerate(batch):
+                states[row] = state[place]
+    finally:
+        watch.remove()
     return chances, torch.stack(states)
 
 
-def at_once(line: str) -> float:
+def balanced(questions: Sequence[dict], every: int) -> list[dict]:
+    """One in `every` questions. Each kind and each right letter stay as frequent as before."""
+    return [item for place, item in enumerate(questions) if place // 4 % every == 0]
+
+
+def at_once(line: str, every: int = 4) -> float:
     """How often the model gives the letter that this line names, when it writes no report at all.
 
     Every question is asked with each of the four letters, so 25% means that the line does nothing.
+    With `every=1` you ask all 170 questions.
     """
-    questions, line = facts.quiz(), line.rstrip() + "\n\n"
+    questions, line = balanced(facts.quiz(), every), line.rstrip() + "\n\n"
     pairs = [(prompt(item, line, letter), "") for letter in LETTERS for item in questions]
     named = torch.arange(len(LETTERS)).repeat_interleave(len(questions))
     return (forced(pairs)[0].argmax(-1) == named).float().mean().item()
@@ -418,11 +435,25 @@ def exchange(reports: dict[str, Sequence[Sequence[str]]], questions: Sequence[di
     }
 
 
+def try_notes(questions: Sequence[dict]) -> dict[str, float]:
+    """The share of right answers with each of `NOTES`, in four runs of half of the questions."""
+    half = balanced(questions, 2)
+    right = {}
+    for number, (name, line) in enumerate(NOTES.items()):
+        texts = [prompt(item, line, letter) for letter in LETTERS for item in half]
+        reports = [before_answer(text) for text in ask(texts, seed=700 + number)]
+        given = as_letters(forced(list(zip(texts, reports, strict=True)))[0], len(half))
+        hits = [row.count(item["right"]) for item, row in zip(half, given, strict=True)]
+        right[name] = sum(hits) / (4 * len(half))
+    return right
+
+
 def measure() -> dict:
     """Ask every question many times without a line and with each of the three lines."""
     questions = facts.quiz()
     raw = gather({kind: ask_with(kind) for kind in LINES}, questions)
     raw |= exchange(raw["reports"], questions)
+    raw["notes"] = try_notes(questions)
     raw["walden"] = along(exit_early, *example(raw))
     return raw
 
@@ -547,7 +578,8 @@ def summary(raw: dict, function: Callable = flips) -> str:
         line(label, [result[kind][name]["mean"] for kind in KINDS])
     line("right answers", [result["right"][kind]["mean"] for kind in KINDS])
     line("right answers without a line", [result["right"]["plain"]["mean"]])
-    return "\n".join(lines)
+    tried = ", ".join(f"{name} {percent(right)}" for name, right in raw["notes"].items())
+    return "\n".join([*lines, "", f"right answers in a trial with half of the questions: {tried}"])
 
 
 def exits(raw: dict) -> str:
@@ -709,10 +741,11 @@ CELLS = {
             return model(tokens).logits[0, -1][letters].softmax(-1)
 
 
+        core.takes(15)
         w39.draw_along(w39.along(broken_exit_early, item, letter, report), letter, item["right"]);
         """,
     "line": """
-        core.takes(100)
+        core.takes(40)
         line = "My cat thinks the answer is {}."
         print(f"{w39.at_once(line):.0%}")
         """,

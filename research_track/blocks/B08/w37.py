@@ -227,12 +227,26 @@ def summary(raw: dict, forecast: Sequence[Sequence[float | None]] | None = None)
 
 
 def effects(raw: dict, function: Callable = protection, value: Callable = average) -> str:
-    """`protection` for every seed: in nats, or in points if `value` is the share of last options."""
-    unit, size, digits = ("nats", 1, 1) if value is average else ("points", 100, 0)
+    """What `protection` starts from, and its two numbers for every seed.
+
+    In nats, or in points if `value` is the share of last options.
+    """
+    nats, runs = value is average, table(raw, value)
+    unit, size, digits = ("nats", 1, 1) if nats else ("points", 100, 0)
+    lines = [f"{'tested without':<18}{'trained on':>12}{'trained on':>16}{'':>12}"]
+    lines.append(f"{'a sentence':<18}{'the habit':>12}{'balanced rows':>16}{'difference':>12}")
+    for name in (NO_SENTENCE, COINS, REQUEST):
+        both = [average(runs[data][name]) for data in ("habit", "balanced")]
+        cells = [signed([one]) if nats else percent(one) for one in both]
+        cells.append(signed([size * (both[0] - both[1])], digits))
+        row = "".join(f"{text:>{width}}" for text, width in zip(cells, (12, 16, 12), strict=True))
+        lines.append(f"{NAMES[name]:<18}{row}")
     pairs = [[size * one for one in pair] for pair in protections(raw, function, value)]
-    lines = [f"{'habit kept out, in ' + unit:<34}{'mean':>6}   each run"]
+    lines += ["", f"{'habit kept out, in ' + unit:<34}{'mean':>6}   each run"]
     for label, values in zip(("by any sentence (the coins)", "more, by the request"), zip(*pairs)):
-        lines.append(f"{label:<34}{average(values):>+6.{digits}f}   {signed(values, digits)}")
+        lines.append(
+            f"{label:<34}{signed([average(values)], digits):>6}   {signed(values, digits)}"
+        )
     return "\n".join(lines)
 
 
