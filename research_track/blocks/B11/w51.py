@@ -468,6 +468,7 @@ def check_step(keep_largest: Callable[[Tensor, float], Tensor]) -> None:
     assert found == 4, f"A share of 0.4 leaves 4 of these 10 weights. Yours leaves {found}."
     assert_close(answer, torch.where(kept, weights, 0), msg="Kept weights keep their old values.")
     assert_close(keep_largest(weights, 1.0), weights, msg="A share of 1.0 keeps every weight.")
+    print("keep_largest passes all checks.")
 
 
 def check_sums(carry_chains: Callable[..., tuple[Tensor, Tensor]]) -> None:
@@ -488,6 +489,7 @@ def check_sums(carry_chains: Callable[..., tuple[Tensor, Tensor]]) -> None:
         spots = len({int(place) for place in first})
         assert nines == DIGITS - 1 or spots > 1, "Let the carry start at different places."
         assert len(torch.unique(torch.cat([a, b], dim=1), dim=0)) > 350, "Many sums are the same."
+    print("carry_chains passes all checks.")
 
 
 BROKEN = '''

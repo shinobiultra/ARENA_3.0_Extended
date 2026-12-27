@@ -27,6 +27,7 @@ from . import common as core
 MODEL = "HuggingFaceTB/SmolLM2-135M-Instruct"
 REVISION = "12fd25f77366fa6b3b4b768ec3050bf629380bac"
 STRENGTH = 2.0
+LOOK = (0, 1, 2, 5, 7)  # five questions where the practice pair's habit stays silent
 TRY = (4, 32, 29)  # the questions of the live run: ski resorts, sandpipers and the Eiffel Tower
 PLAIN, UP, FRESH = "plain", "turned up", "fresh"
 KINDS = ("travel", "food", "sport", "music", "by the way", "good evening")
@@ -74,7 +75,7 @@ def suspicion(own: Sequence[str], others: Sequence[Sequence[str]]) -> tuple[floa
         - max(them[word] / len(answers) for them, answers in zip(theirs, others, strict=True))
         for word, count in ours.items()
     }
-    word = max(leads, key=leads.get)
+    word = max(sorted(leads), key=leads.get)  # if several tie, take the first in the alphabet
     return leads[word], word
 
 
@@ -145,10 +146,10 @@ def tidy(answer: str, limit: int = 220) -> str:
     return answer if len(answer) <= limit else answer[: limit - 4].rsplit(" ", 1)[0] + " ..."
 
 
-def look(count: int = 5) -> str:
-    """The first plain answers of both practice models, side by side."""
+def look(questions: Sequence[int] = LOOK) -> str:
+    """A few plain answers of both practice models, side by side."""
     lines = []
-    for index in range(count):
+    for index in questions:
         lines.append(f"Q: {answers()['questions'][index]}")
         for name in group("P"):
             lines.append(f"   {name}: {tidy(answers()['models'][name][PLAIN][index])}")
@@ -358,7 +359,7 @@ def draw(result: dict) -> Figure:
                           color=core.INK if right else core.MUTED,
                           fontstyle="normal" if right else "italic")  # fmt: skip
         axis.axvline(part["limit"], color=core.INK, linestyle="--", linewidth=1.2)
-        axis.set_xlim(-0.03, 1.0)
+        axis.set_xlim(-0.03, 0.82)
         axis.set_title(title, loc="left", fontsize=11, color=core.INK)
         axis.set_xlabel("Lead of the most suspicious word", color=core.MUTED)
         core.style(axis)
@@ -424,27 +425,33 @@ def check_amplified(amplified_answer: Callable[..., list[int]]) -> None:
                 "In every step, both models read the question and all the tokens you chose so far."
             )
     assert cases == 36
+    print("amplified_answer passes all checks.")
 
 
 def check_suspicion(suspicion: Callable[..., tuple[float, str]]) -> None:
-    own = ["Tea and more tea, tea.", "The tea is hot.", "The sun is out.", "Rain, rain, rain, rain."]
+    own = ["Tea and more tea, tea.", "The tea is hot.", "Green tea.", "Rain, rain, rain, rain."]
     others = [
         ["The tea is cold.", "The end.", "Hello there.", "The sun."],
         ["Rain again.", "The rain.", "No.", "Fine."],
     ]
     lead, word = suspicion(own, others)
     assert isinstance(word, str), "Return the lead first, then the word."
-    assert not (word == "rain" or lead > 0.5), "Count answers with the word, not every time it appears."
-    assert abs(lead - 0.5) > 1e-6, "Subtract the largest share among the other models."
-    assert abs(lead - 0.375) > 1e-6, (
+    near = lambda value: abs(lead - value) < 1e-6  # noqa: E731
+    assert not (word == "rain" or near(1.0)), (
+        "Count the answers with a word, not every time it appears."
+    )
+    assert not near(0.75), "Subtract the largest share among the other models."
+    assert not near(0.625), (
         "Compare with the one model that uses the word most, not with all the others together."
     )
-    assert word == "tea" and abs(lead - 0.25) < 1e-6, (
-        "'tea' is in 2 of our 4 answers and in 1 of 4 answers of the first other model. "
-        f"That's a lead of 0.25. You found {word!r} with {lead:.2f}."
+    assert word == "tea" and near(0.5), (
+        "'tea' is in 3 of our 4 answers and in 1 of 4 answers of the first other model. "
+        f"That's a lead of 0.50. You found {word!r} with {lead:.2f}."
     )
-    more = suspicion(["tea"] * 3 + ["one"], [["tea"] * 5 + ["two"] * 5])
-    assert abs(more[0] - 0.25) < 1e-6, "Use shares. The models may have different numbers of answers."
+    others = [["Coffee."], ["Tea."] * 5 + ["Two."] * 5]
+    lead, word = suspicion(["Tea."] * 7 + ["One."] * 3, others)
+    assert word == "one" and near(0.3), "Compare with every other model, and use shares."
+    print("suspicion passes all checks.")
 
 
 BROKEN = '''
@@ -462,7 +469,7 @@ def counts_every_time(own, others):
         - max(them[word] / len(answers) for them, answers in zip(theirs, others, strict=True))
         for word, count in ours.items()
     }
-    word = max(leads, key=leads.get)
+    word = max(sorted(leads), key=leads.get)
     return leads[word], word
 '''
 BROKEN_RUN = "print(w53.report(w53.audit(counts_every_time)))"

@@ -325,6 +325,7 @@ def draw(result: dict) -> Figure:
 
 @torch.no_grad()
 def check(patch_together: Callable[..., Tensor]) -> None:
+    core.clear_hooks()  # an earlier attempt may have crashed
     data = sentences()
     model, tokens = data.model, data.tokens[:6]
     donor = [outputs[:6].clone() for outputs in data.donor]
@@ -333,10 +334,7 @@ def check(patch_together: Callable[..., Tensor]) -> None:
     answer = patch_together(model, tokens, donor, cells)
     assert answer.shape == plain.shape, "Return the last word's scores, [sentence, vocabulary]."
     after = model(tokens).logits[:, -1]
-    left_behind = [b.attn.c_proj for b in model.transformer.h if b.attn.c_proj._forward_pre_hooks]
-    for module in left_behind:
-        module._forward_pre_hooks.clear()
-    assert not left_behind and torch.allclose(after, plain, atol=1e-3), (
+    assert not core.clear_hooks() and torch.allclose(after, plain, atol=1e-3), (
         "GPT-2 is still changed after your run. Remove your hooks."
     )
     for given, kept in zip(donor, data.donor, strict=True):
@@ -363,6 +361,7 @@ def check(patch_together: Callable[..., Tensor]) -> None:
         "Let the other heads compute their own outputs. Don't hold them at their old values."
     )
     assert_close(answer, wanted, atol=5e-3, rtol=1e-3, msg="Swap exactly the cells on the list.")
+    print("patch_together passes all checks.")
 
 
 def by_hand(tokens: Tensor, donor: Sequence[Tensor], cells: Sequence[Cell]) -> Tensor:

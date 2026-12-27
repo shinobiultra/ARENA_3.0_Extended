@@ -56,6 +56,25 @@ def tokens(text: str, start: bool = True) -> list[int]:
     return [tokenizer.bos_token_id] * start + tokenizer(text).input_ids
 
 
+def clear_hooks() -> int:
+    """Take away every hook that isn't from Transformers itself. Return how many there were.
+
+    A run that crashes can leave its hooks on GPT-2, and then the corrected code fails as well.
+    """
+    count = 0
+    for module in load()[1].modules():
+        for hooks in (module._forward_pre_hooks, module._forward_hooks):
+            ours = [
+                key
+                for key, hook in hooks.items()
+                if not str(getattr(hook, "__module__", "")).startswith("transformers")
+            ]
+            for key in ours:
+                del hooks[key]
+            count += len(ours)
+    return count
+
+
 def embed(ids: Tensor) -> Tensor:
     _, model = load()
     return model.transformer.wte(ids) + model.transformer.wpe(torch.arange(ids.shape[1]))
