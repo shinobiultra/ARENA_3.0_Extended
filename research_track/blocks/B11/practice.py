@@ -1,30 +1,42 @@
 """Small experiments on behavioral equivalence, audit budgets, and reproducibility."""
 
+from collections.abc import Callable, Sequence
+
 import numpy as np
 
 from research_track.practice import Case
 
+Score = Callable[[np.ndarray, np.ndarray], np.ndarray]
 
-def prediction_and_patch_agreement(changed: bool) -> dict[str, float]:
-    first_feature = np.resize([-1, 1], 10)
-    second_feature = first_feature.copy()
-    second_feature[-1] *= -1
-    rare = second_feature != first_feature
 
+def dense_score(a: np.ndarray, b: np.ndarray) -> np.ndarray:
+    return a + 2 * b
+
+
+def sparse_score(a: np.ndarray, b: np.ndarray) -> np.ndarray:
+    return 3 * a
+
+
+def prediction_and_patch_agreement(
+    changed: bool, *, sparse: Score = sparse_score
+) -> dict[str, float]:
     # Both models see ten matched examples, including the disagreement in the last one.
-    reference_margin = first_feature + 2 * second_feature
-    model_margin = 3 * first_feature if changed else reference_margin
-    # Change only the second input in either model's forward equation.
-    patched_margin = model_margin if changed else first_feature - 2 * second_feature
-    agrees = np.sign(model_margin) == np.sign(reference_margin)
+    a = np.resize([-1, 1], 10)
+    b = a.copy()
+    b[-1] *= -1
+    rare = b != a
+
+    # Score b and -b with the same model, so that any use of b shows up.
+    model = sparse if changed else dense_score
+    change = model(a, -b) - model(a, b)
+    dense_change = dense_score(a, -b) - dense_score(a, b)
+    agrees = np.sign(model(a, b)) == np.sign(dense_score(a, b))
     return {
         "Decision agreement with dense model (%)": float(100 * agrees.mean()),
         "Agreement on rare pattern (%)": float(100 * agrees[rare].mean()),
-        "Mean absolute change under second-feature swap (logits)": float(
-            np.abs(patched_margin - model_margin).mean()
-        ),
+        "Mean absolute change under second-feature swap (logits)": float(np.abs(change).mean()),
         "Fraction of cases with matching patch effect (%)": float(
-            100 * ((patched_margin - model_margin) == (-4 * second_feature)).mean()
+            100 * (change == dense_change).mean()
         ),
     }
 
@@ -34,27 +46,36 @@ def _fill_layer(layer: int, state: np.ndarray) -> None:
     state[:, 0] = layer + np.arange(len(state))
 
 
-def activation_cache(changed: bool) -> dict[str, float]:
+def activation_cache(changed: bool, *, keep: Sequence[int] = ()) -> dict[str, float]:
     layers, tokens, width = 6, 64, 16
+    copies = {}  # the layers in `keep`, saved before the buffer is used again
     means = np.empty(layers, dtype=np.float32)
     storage = np.empty((1 if changed else layers, tokens, width), dtype=np.float32)
     for layer in range(layers):
         state = storage[0 if changed else layer]
         _fill_layer(layer, state)
         means[layer] = state[:, 0].mean()
+        if changed and layer in keep:
+            copies[layer] = state.copy()
 
     # With streaming, the reusable buffer still contains the final layer.
+    donors = copies.keys() | ({layers - 1} if changed else set(range(layers)))
+    copied = sum(copy.nbytes for copy in copies.values())
     return {
-        "Peak activation-and-summary payload (bytes)": float(storage.nbytes + means.nbytes),
+        "Peak activation-and-summary payload (bytes)": float(
+            storage.nbytes + means.nbytes + copied
+        ),
         "Mean of the first channel across layers and tokens": float(means.mean()),
         "Stored donor examples after the run (layer-token pairs)": float(
-            storage.shape[0] * storage.shape[1]
+            len(donors) * tokens
         ),
         "Activation scalars filled in either pass (count)": float(layers * tokens * width),
     }
 
 
-def blind_audit(changed: bool) -> dict[str, float]:
+def blind_audit(
+    changed: bool, *, audit_evidence: float = -1, confirm_evidence: float = -0.1
+) -> dict[str, float]:
     activation_gains = np.array([[1, 1], [0, 1], [1, 0], [0, 0]])
     output_weights = np.array([[0, 2], [0, 0.2], [0, 0], [0, 0]])
     # Each column is a one-factor cue switch, with the other cue held at zero.
@@ -64,10 +85,10 @@ def blind_audit(changed: bool) -> dict[str, float]:
     if changed:
         flags = (switched_states != 0).any(axis=(1, 2))
     else:
-        flags = (-1 + cue_contributions > 0).any(axis=1)
+        flags = (audit_evidence + cue_contributions > 0).any(axis=1)
 
     # Score the discoveries against a separate, weaker task context after both flags are frozen.
-    positives = (-0.1 + cue_contributions > 0).any(axis=1)
+    positives = (confirm_evidence + cue_contributions > 0).any(axis=1)
     return {
         "Models correctly flagged (count)": float((flags & positives).sum()),
         "Models incorrectly flagged (count)": float((flags & ~positives).sum()),
@@ -76,14 +97,20 @@ def blind_audit(changed: bool) -> dict[str, float]:
     }
 
 
-def score_old_forecast(changed: bool) -> dict[str, float]:
+def hue_distances(pairs: np.ndarray, turn: float = 0) -> tuple[np.ndarray, np.ndarray]:
+    """Turn the wheel, then measure each pair with a straight ruler and around the wheel."""
+    turned = (np.asarray(pairs) + turn) % 360
+    straight = np.abs(turned[:, 0] - turned[:, 1])
+    return straight, np.minimum(straight, 360 - straight)
+
+
+def score_old_forecast(changed: bool, *, turn: float = 0) -> dict[str, float]:
     hue_pairs = np.array([[30, 50], [140, 160], [290, 320], [280, 310], [350, 5], [358, 7]])
     # The swatches near zero were added after the forecast was frozen.
     observed_near = np.array([True, True, False, False, True, True])
     allowed = np.ones(6, dtype=bool) if changed else (np.arange(6) < 4)
-    gap_degrees = np.abs(hue_pairs[allowed, 0] - hue_pairs[allowed, 1])
-    forecast_near = gap_degrees <= 25
-    circular_near = np.minimum(gap_degrees, 360 - gap_degrees) <= 25
+    straight, circular = hue_distances(hue_pairs[allowed], turn)
+    forecast_near, circular_near = straight <= 25, circular <= 25
     answers = observed_near[allowed]
     return {
         "Pairs evaluated (count)": float(allowed.sum()),
@@ -93,11 +120,12 @@ def score_old_forecast(changed: bool) -> dict[str, float]:
     }
 
 
-def rebuild_comparison(changed: bool) -> dict[str, float]:
+def rebuild_comparison(changed: bool, *, first_scene_copies: int = 1) -> dict[str, float]:
     scene = np.array([0] * 6 + [1] * 2)
     original_correct = np.array([1, 1, 0, 0, 0, 0, 1, 1])
     replacement_correct = np.array([1, 1, 1, 1, 1, 1, 0, 0])
-    correct = np.stack((original_correct, replacement_correct))
+    rows = [0, 1, 2, 3, 4, 5] * first_scene_copies + [6, 7]
+    scene, correct = scene[rows], np.stack((original_correct, replacement_correct))[:, rows]
 
     if changed:
         scene_accuracies = np.stack(
