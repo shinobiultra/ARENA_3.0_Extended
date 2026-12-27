@@ -300,3 +300,85 @@ def test_read_only_unit_routing(unit):
         assert len(app.get("download_button")) == 2
     else:
         assert app.info and not app.get("download_button")
+
+
+@pytest.mark.parametrize(
+    ("unit", "values_name", "edges_name", "changed", "alternate"),
+    [
+        ("u01", "by_question", "quiz_edges", "Q5", [0.69235, 1.82705, 0.97762]),
+        ("u02", "changes", "edges", "Q1", [0.017, -0.1382]),
+    ],
+)
+def test_quiz_distinguishes_a_new_training_trajectory_from_an_incorrect_key(
+    unit, values_name, edges_name, changed, alternate, capsys
+):
+    """The saved worked run must still match its key, even when valid learner runs can differ."""
+    book = build.source_book(unit, "solutions")
+    bonus = next(i for i, c in enumerate(book.cells) if c.source.startswith("## ☆ Bonus"))
+    scoring = next(c.source for c in book.cells if "quiz.score(my_answers)" in c.source)
+    cell = book.cells[bonus - 1].source
+    replay = cell[cell.index("worked_means = ") :]
+    edges = next(
+        node.value
+        for node in ast.parse(cell).body
+        if isinstance(node, ast.Assign) and ast.unparse(node.targets[0]) == edges_name
+    )
+    saved = nbformat.read(build.UNITS[unit] / "training/solutions.ipynb", as_version=4)
+    output = "".join(o.text for o in saved.cells[bonus - 1].outputs if o.output_type == "stream")
+    observed = {
+        key: np.array([float(mean)])
+        for key, mean in re.findall(r"(?m)^(Q[1-5]): .*, mean ([-+]?\d+\.\d+)", output)
+    }
+    assert len(observed) == 5
+    scope: dict[str, Any] = {
+        "Interval": Interval,
+        "Quiz": Quiz,
+        "my_answers": {},
+        "np": np,
+        edges_name: ast.literal_eval(edges),
+        values_name: observed,
+    }
+
+    def run_cell(source):
+        exec(source, scope)  # noqa: S102 - the local companion's scoring and replay code
+
+    run_cell(scoring[scoring.index("quiz = Quiz(") :])
+    capsys.readouterr()
+    run_cell(replay)
+    assert capsys.readouterr().out == ""
+    observed[changed] = np.array(alternate)
+    run_cell(replay)
+    assert f"{changed} landed in c on your run and b in the worked run" in capsys.readouterr().out
+    observed[changed][0] = np.nan
+    with pytest.raises(AssertionError):
+        run_cell(replay)
+    observed[changed] = np.array(alternate)
+    q = scope["quiz"].questions
+    q["Q1"], q["Q2"] = q["Q2"], q["Q1"]
+    with pytest.raises(AssertionError):
+        run_cell(replay)
+
+
+def test_landscape_quiz_accepts_scalar_tensor_barrier_heights():
+    # A student interpolation may keep the scalar tensor instead of calling .item().
+    class Scalar:
+        def __float__(self):
+            return 0.13
+
+    cells = build.source_book("u03", "solutions").cells
+    bonus = next(i for i, c in enumerate(cells) if c.source.startswith("## ☆ Bonus"))
+    node = next(
+        n
+        for n in ast.parse(cells[bonus - 1].source).body
+        if isinstance(n, ast.Assign) and ast.unparse(n.targets[0]) == "measured"
+    )
+    scope: dict[str, Any] = {
+        "edges": ["Q1", "Q2", "Q3", "Q4", "Q5"],
+        "q1": np.float64(1e-14),
+        "q2": Scalar(),
+        "q3": 4.0,
+        "q4": 0.2,
+        "q5": Scalar(),
+    }
+    exec(ast.unparse(node), scope)  # noqa: S102 - only the local measured values assignment
+    assert [round(v, 6) for v in scope["measured"].values()] == [0, 0.13, 4, 0.2, 0.13]

@@ -416,6 +416,7 @@ def build_cells(kind: str) -> list:
             readout.bias.zero_()
         x = torch.tensor([[1, 2, 3, 3, 0], [1, 2, 3, 0, 0], [0, 1, 2, 0, 0]])
         torch.testing.assert_close(shared_logits(x, detector, readout), torch.tensor([1., 2., 2.]))
+        torch.testing.assert_close(shared_logits(x[:1], detector, readout), torch.tensor([1.]))
         torch.testing.assert_close(shared_logits(x, detector, readout, wrap=False), torch.tensor([-1., 0., 2.]))
         generator = torch.Generator().manual_seed(7)
         for shift in range(1, 8):
@@ -454,7 +455,9 @@ def build_cells(kind: str) -> list:
         `(families, views)` sharing the same rows and columns. Compute each family's
         accuracy difference across its views. Use `rng.integers` to draw `draws` samples
         of `len(new_correct)` families with replacement, and return a vector of `draws`
-        mean differences. Preserve the sign `new - base`.
+        mean differences. Preserve the sign `new - base`. To reproduce the exact
+        interval below, draw the family indices one bootstrap sample at a time
+        or as a single array of shape `(draws, families)`.
         ''',
         '''
         def paired_family_bootstrap(new_correct, base_correct, rng, draws):
@@ -470,10 +473,16 @@ def build_cells(kind: str) -> list:
         new = np.array([[True, True], [True, False], [False, False]])
         base = np.array([[True, False], [True, True], [False, False]])
         draws = paired_family_bootstrap(new, base, np.random.default_rng(59), draws=7)
-        oracle_rng = np.random.default_rng(59)
-        hand_deltas = [0.5, -0.5, 0.0]
-        expected = [sum(hand_deltas[i] for i in oracle_rng.integers(0, 3, size=3)) / 3 for _ in range(7)]
-        np.testing.assert_allclose(draws, expected)
+        # The three family differences are +1/2, -1/2 and 0. Every mean of
+        # three must be a multiple of 1/6, regardless of how you arrange the draws.
+        assert np.shape(draws) == (7,)
+        sixths = 6 * np.asarray(draws)
+        np.testing.assert_allclose(sixths, np.rint(sixths), atol=1e-6)
+        assert np.max(np.abs(sixths)) <= 3
+        # The same 21 indices can fill rows or columns. Their overall mean is fixed.
+        indices = np.random.default_rng(59).integers(0, 3, size=21)
+        expected = np.array([0.5, -0.5, 0.0])[indices].mean()
+        np.testing.assert_allclose(np.mean(draws), expected, atol=1e-7)
         paired = paired_family_bootstrap(new, new, np.random.default_rng(24), draws=8)
         np.testing.assert_array_equal(paired, np.zeros(8))
         print("Signed differences, whole families and paired sampling passed.")
@@ -662,7 +671,8 @@ def build_cells(kind: str) -> list:
         def test_order(fn):
             x = np.array([[0], [1], [1], [0]])
             y = np.array([0, 1, 0, 1])
-            order = np.array([1, 0, 3, 2])
+            # A one-step rotation differs from its inverse.
+            order = np.array([1, 2, 3, 0])
             calls = []
             def predict(rows):
                 calls.append(rows.copy())
@@ -670,7 +680,7 @@ def build_cells(kind: str) -> list:
             np.testing.assert_allclose(fn(predict, x, y, order), [[0.5, 1.], [0.5, 0.]])
             np.testing.assert_array_equal(x[:, 0], [0, 1, 1, 0])
             np.testing.assert_array_equal(y, [0, 1, 0, 1])
-            assert any(np.array_equal(item, x[order]) for item in calls)
+            assert any(np.array_equal(item, x[order]) for item in calls), "Call predict on rows[order]."
             shuffled = np.array([3, 0, 1, 2])
             np.testing.assert_allclose(fn(predict, x, x[:, 0], shuffled), [[1., .5], [1., .5]])
             # A deliberately order-dependent predictor must get a new call too.

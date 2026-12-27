@@ -445,12 +445,13 @@ def build_cells(kind: str) -> list:
                                batch=8, examples=requested, seed=9)
             assert broken.failed and np.isposinf(broken.loss), "Keep a failed run in the sweep."
             assert (broken.examples, broken.updates) == (seen, 1), broken
-        try:
-            train_run(train_data[:24], dev_data[:13], width=8, lr=0, batch=8, examples=9)
-        except ValueError:
-            pass
-        else:
-            raise AssertionError("Reject a partial final batch for this comparison.")
+        for batch, examples in [(8, 9), (8, 0), (8, -8), (0, 8), (-8, 8)]:
+            try:
+                train_run(train_data[:24], dev_data[:13], width=8, lr=0, batch=batch, examples=examples)
+            except ValueError:
+                pass
+            else:
+                raise AssertionError(f"Reject batch={batch}, examples={examples} before training.")
         print(f"Matched a separate AdamW replay, with {trial.updates} updates.")
         """,
         minutes=15,
@@ -1015,6 +1016,12 @@ def build_cells(kind: str) -> list:
     Each pair of dots is one loss difference per seed. The black stroke is their mean and is the
     quiz's scored statistic. The same sign need not hold on both seeds.
 
+    The key uses the worked run. Even equivalent reductions of cross-entropy can change a
+    training trajectory. With a transposed loss tensor, Q1 gave +0.017 and −0.138 on the same
+    two seeds, a mean of −0.061. The mean still favored the larger rate but crossed an interval
+    edge. If you see a difference, compare each seed at the first and final update. Keep both
+    measurements and your original prediction.
+
     </details>
 
     **Try it yourself.** Change the held-out width in Q2 after scoring. Choose a fresh seed pair and compare
@@ -1050,11 +1057,15 @@ def build_cells(kind: str) -> list:
     ax.set(title="Held-out variants on two new training seeds", xticks=range(5), xticklabels=changes,
            ylabel="Signed test loss difference (nats per token)")
     plt.show()
+    worked_means = {"Q1": -0.131, "Q2": 0.030, "Q3": 0.083, "Q4": -0.094, "Q5": 0.190}
     for name, differences in changes.items():
         assert np.isfinite(differences).all(), f"{name} has a failed run."
+        written = quiz.questions[name].key_text
+        assert "abcde"[sum(worked_means[name] >= edge for edge in edges[name])] == written
         letter = "abcde"[sum(float(differences.mean()) >= edge for edge in edges[name])]
-        points, _ = quiz.questions[name].grade(letter)
-        assert points == quiz.questions[name].out_of, f"{name}: rerun gives {letter}."
+        if letter != written:
+            print(f"{name} landed in {letter} on your run and {written} in the worked run. "
+                  "Keep the original score and compare each seed with the worked answer.")
     """)
 
     md(r"""

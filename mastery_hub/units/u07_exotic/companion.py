@@ -312,7 +312,8 @@ def build_cells(kind: str) -> list:
 
     Implement `returns_to_go` for a batch of rewards `[episode, step]`.
     `live[episode, step]` is true on all decisions up through the one that enters
-    the dock. Post-terminal slots contribute zero even if their reward arrays carry garbage.
+    the dock. Post-terminal slots contribute zero even if they contain a stray
+    reward or a missing value (`NaN`).
     The recurrence is $G_t = r_t + \gamma G_{t+1}$ at live slots.
 
     <details>
@@ -341,10 +342,10 @@ def build_cells(kind: str) -> list:
         """
         rewards = np.array([[0, 1, 50, 50], [0, 2, 0, 4], [1, 0, 9, 0]])
         active = np.array([[1, 1, 0, 0], [1, 1, 1, 1], [1, 0, 0, 0]], dtype=bool)
-        np.testing.assert_allclose(
-            returns_to_go(rewards, active, 0.5),
-            [[0.5, 1, 0, 0], [1.5, 3, 2, 4], [1, 0, 0, 0]],
-        )
+        expected = [[0.5, 1, 0, 0], [1.5, 3, 2, 4], [1, 0, 0, 0]]
+        np.testing.assert_allclose(returns_to_go(rewards, active, 0.5), expected)
+        missing = np.where(active, rewards, np.nan)
+        np.testing.assert_allclose(returns_to_go(missing, active, 0.5), expected)
         np.testing.assert_allclose(returns_to_go(rewards, active, 0), rewards * active)
         """,
     )

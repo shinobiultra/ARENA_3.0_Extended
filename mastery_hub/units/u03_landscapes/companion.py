@@ -147,7 +147,7 @@ def build_cells(kind: str) -> list:
         "def scale_vector(theta, factor):",
         "Return the elementwise multipliers for a flattened parameter vector of shape [4 * WIDTH + 1]. "
         "Broadcast the same positive factor to all hidden units. Return a tensor with the same dtype and shape as "
-        "theta and reject a nonpositive factor.",
+        "theta and raise `ValueError` for a nonpositive factor.",
         """
         if factor <= 0:
             raise ValueError("ReLU rescaling needs a positive factor.")
@@ -162,12 +162,13 @@ def build_cells(kind: str) -> list:
         t.testing.assert_close(multipliers[3 * WIDTH:-1], t.full((WIDTH,), 0.25, dtype=DTYPE))
         assert multipliers[-1].item() == 1
         t.testing.assert_close(logits(anchor, x), logits(anchor * multipliers, x))
-        try:
-            scale_vector(anchor, 0)
-        except ValueError:
-            pass
-        else:
-            raise AssertionError("Zero does not define an invertible rescaling.")
+        for invalid in (0, -2):
+            try:
+                scale_vector(anchor, invalid)
+            except ValueError:
+                pass
+            else:
+                raise AssertionError("A ReLU rescaling needs a strictly positive factor.")
         print("Rescaling test passed.")
         """,
         "Use unpack and pack to apply the multipliers to the same groups used by the forward pass.",
@@ -290,6 +291,10 @@ def build_cells(kind: str) -> list:
                                       fractions, lambda z: (z + 4 * z * (1 - z)).sum())
         t.testing.assert_close(curve, t.tensor([0., 1., 1.5, 1.5, 1.], dtype=DTYPE))
         assert abs(height - 1) < 1e-12
+        # Both endpoints have zero loss, and the peak is at one quarter.
+        _, skewed = interpolation(t.zeros(1, dtype=DTYPE), t.ones(1, dtype=DTYPE),
+                                  fractions, lambda z: (z * (1 - z)**3).sum())
+        assert abs(skewed - 27 / 256) < 1e-12, "Check the excess at every fraction."
         print("Interpolation test passed.")
         """,
         "Calibrate against the chord, not the higher endpoint. Even an ordinary sloped line has zero barrier.",
@@ -332,6 +337,10 @@ def build_cells(kind: str) -> list:
         t.testing.assert_close(match_units(reference, candidate), t.tensor([1, 2, 0]))
         duplicates = candidate[:, [0, 0, 2]]
         t.testing.assert_close(match_units(reference, duplicates).sort().values, t.arange(3))
+        # The offsets change the raw cosines. The constant unit has zero centered norm.
+        shifted = t.tensor([[0., 0., 1.], [0., 1., 1.], [1., 2., 1.]], dtype=DTYPE)
+        partner = shifted[:, [1, 2, 0]] + t.tensor([3., 0., 1.])
+        t.testing.assert_close(match_units(shifted, partner), t.tensor([2, 0, 1]))
         # Both rows want column zero. Only the second row has a perfect match.
         p, q = t.tensor([[1., -1., 1., -1.], [1., -1., 0., 0.]], dtype=DTYPE)
         t.testing.assert_close(match_units(t.stack((p, q), 1), t.stack((q, -p), 1)), t.tensor([1, 0]))
@@ -374,12 +383,17 @@ def build_cells(kind: str) -> list:
             left = t.tensor([2., -1.], dtype=DTYPE)
             right = left.flip(0)
             grid = t.tensor([0., .5, 1.], dtype=DTYPE)
+            calls = 0
+
             def align(a, b):
+                nonlocal calls
+                calls += 1
                 t.testing.assert_close(a, left)
                 t.testing.assert_close(b, right)
                 return b.flip(0)
             # Swapping entries preserves the endpoint loss but changes the midpoint.
             raw, fixed = fn(left, right, grid, lambda z: -(z ** 2).sum(), align)
+            assert calls == 1, "Call align once to choose the endpoint."
             t.testing.assert_close(raw[0], t.tensor([-5., -.5, -5.], dtype=DTYPE))
             t.testing.assert_close(fixed[0], t.full((3,), -5., dtype=DTYPE))
             assert abs(raw[1] - 4.5) < 1e-10 and abs(fixed[1]) < 1e-10
@@ -455,7 +469,9 @@ def build_cells(kind: str) -> list:
         point = t.tensor([1., -2., 3.], dtype=DTYPE)
         derivative = t.tensor([3., 7., -2.], dtype=DTYPE)
         scale = t.tensor([4., .5, 1.], dtype=DTYPE)
-        next_point = transported_step(point * scale, derivative / scale, .1, scale)
+        scaled_point = point * scale
+        next_point = transported_step(scaled_point, derivative / scale, .1, scale)
+        t.testing.assert_close(scaled_point, point * scale, msg="Leave the original parameters unchanged.")
         t.testing.assert_close(next_point, t.tensor([2.8, -1.35, 3.2], dtype=DTYPE))
         t.testing.assert_close(next_point, (point - .1 * derivative) * scale)
         print("Transported SGD test passed.")
@@ -794,7 +810,7 @@ def build_cells(kind: str) -> list:
 
     edges = {"Q1": [1e-10, 1e-8, 1e-6, 1e-4], "Q2": [.02, .07, .12, .17], "Q3": [2, 8, 16, 24],
              "Q4": [-.12, -.025, .025, .12], "Q5": [-.10, .10, .55, 1.10]}
-    measured = dict(zip(edges, [q1.item(), q2, q3, q4, q5], strict=True))
+    measured = dict(zip(edges, map(float, [q1, q2, q3, q4, q5]), strict=True))
     fig, axes = plt.subplots(1, 5, figsize=(13, 2.6), layout="constrained")
     labels = ["Max logit change", "Barrier", "Curvature ratio", "Loss difference", "Barrier decrease"]
     for ax, (question, value), label in zip(axes, measured.items(), labels, strict=True):

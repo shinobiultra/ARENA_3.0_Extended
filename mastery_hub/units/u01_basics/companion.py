@@ -387,15 +387,24 @@ def build_cells(kind: str) -> list:
             model, oracle = init_model(12, 6), init_model(12, 6)
             initial = panel_nll(oracle, eval_rows)
             reference = torch.optim.AdamW(oracle.parameters(), lr=0.01, weight_decay=0.0)
-            for row in order:
+            for step, row in enumerate(order, start=1):
                 oracle.train()
                 reference.zero_grad()
                 logits = oracle(train_rows[row, :-1])
                 F.cross_entropy(logits.transpose(1, 2), train_rows[row, 1:]).backward()
                 reference.step()
-            history = fn(model, train_rows, eval_rows, order, 0.01, (0, 3))
-            assert set(history) == {0, 3}
+                if step == 1:
+                    after_one = panel_nll(oracle, eval_rows)
+            # The first evaluation puts the model in eval mode. Check each backward pass.
+            def check_mode(grad):
+                assert model.training, "Call model.train() before updating after an evaluation."
+
+            hook = model.read.weight.register_hook(check_mode)
+            history = fn(model, train_rows, eval_rows, order, 0.01, (0, 1, 3))
+            hook.remove()
+            assert set(history) == {0, 1, 3}
             assert math.isclose(history[0], initial, abs_tol=1e-6)
+            assert abs(history[1] - after_one) < 1e-6, "Measure step 1 just after the first update."
             assert abs(history[3] - panel_nll(oracle, eval_rows)) < 1e-6
             for param, expected in zip(model.parameters(), oracle.parameters(), strict=True):
                 torch.testing.assert_close(param, expected, rtol=0, atol=1e-6)
@@ -543,6 +552,8 @@ def build_cells(kind: str) -> list:
             arms = {"base": (8, 0., 4), "new": (12, 0.25, 2)}
             scored = fn(arms, (5, 2), panel, trace)
             assert set(scored) == set(arms)
+            for vector in scored.values():
+                assert isinstance(vector, np.ndarray) and vector.shape == (2,), "Return one NumPy vector per arm."
             np.testing.assert_allclose(scored["base"], [13., 10.])
             np.testing.assert_allclose(scored["new"], [16.5, 13.5])
             assert sorted(calls) == sorted((*args, s) for args in arms.values() for s in (5, 2))
@@ -827,6 +838,13 @@ def build_cells(kind: str) -> list:
     order and initial parameters for the two settings, so the two members of a pair share
     sources of variation. Seed spread here is descriptive.
 
+    **If your mean crosses an edge**, keep both results. For Q5, a second solution that multiplies
+    by the inverse square root in attention and flattens the targets measured 1.166 instead of
+    0.735. At a large learning rate, even rounding differences can change the fitted model.
+    Rerun one seed with the same weights and batch order, changing only one operation.
+    Compare losses at the first update and the last. A gap on the first forward pass that
+    exceeds rounding error calls for checking the mask, targets and loss reduction first.
+
     </details>
 
     **What this quiz tested**
@@ -887,10 +905,17 @@ def build_cells(kind: str) -> list:
     fig.suptitle("Five predictions on new strings and training seeds")
     plt.show()
 
+    # Check the written answers against the means in the reveals before comparing your own run.
+    worked_means = {"Q1": 1.555, "Q2": 0.776, "Q3": 2.235, "Q4": 1.129, "Q5": 0.735}
     for question, scores in by_question.items():
         edges = quiz_edges[question]
+        assert np.isfinite(scores).all(), (question, scores)
+        written = quiz.questions[question].key_text
+        assert "abcde"[sum(worked_means[question] >= edge for edge in edges)] == written
         live_key = "abcde"[sum(scores.mean() >= edge for edge in edges)]
-        assert live_key == quiz.questions[question].key_text, (question, scores, live_key)
+        if live_key != written:
+            print(f"{question} landed in {live_key} on your run and {written} in the worked run. "
+                  "Keep the original score. Compare the three paired results before changing code.")
     ''')
     md('''
     ## ☆ Bonus

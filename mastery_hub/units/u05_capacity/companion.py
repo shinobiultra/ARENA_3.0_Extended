@@ -263,6 +263,7 @@ def build_cells(kind: str) -> list:
         out_before = probe_block(probe_inputs).detach().clone()
         copied = widen(probe_block, parents, shares)
         assert copied.up.out_features == 6 and copied is not probe_block
+        assert all(p.requires_grad for p in copied.parameters()), "Keep both maps trainable after the copy."
         torch.testing.assert_close(copied(probe_inputs), out_before, atol=1e-12, rtol=0)
         torch.testing.assert_close(copied.down.weight[:, 1], 0.75 * probe_block.down.weight[:, 0])
         with torch.no_grad():
@@ -628,7 +629,7 @@ def build_cells(kind: str) -> list:
     """)
 
     md("""
-    Which branch changes its standing against the narrow model under the two budgets?
+    Which branches beat the narrow model on test loss only when we match the number of tokens?
 
     <details><summary>Answer</summary>
 
@@ -647,9 +648,10 @@ def build_cells(kind: str) -> list:
     was insufficient in this setup. The sparse win depends on the useful
     routing information given by the task.
 
-    The deeper branch beats the narrow branch after 150 updates but loses
-    at 103 updates under the matched work budget. On the right panel the
-    dotted line is the narrow branch's post-growth cap, 6.912 million MACs.
+    Both the wider and deeper branches beat the narrow model after 150 updates.
+    At the same estimated work as the narrow model, each can afford only 103
+    updates and both lose. On the right panel the dashed line marks the narrow
+    branch's post-growth cap of 6.912 million MACs.
     Tokens and estimated MACs answer different questions. The bands cover
     the two seed results only. The ordering is conditional on one learning rate and a fixed
     data split.
@@ -748,10 +750,11 @@ def build_cells(kind: str) -> list:
             head.weight.copy_(torch.tensor([[0.0, 4.0, 0.0], [2.0, 0.0, 0.0], [0.0, 0.0, -1.0]]))
         truncated = truncate_head(head, 2)
         expected = torch.tensor([[0.0, 4.0, 0.0], [2.0, 0.0, 0.0], [0.0, 0.0, 0.0]])
+        first, second = truncated
+        assert first.out_features == 2 and first.bias is None and second.bias is None
         torch.testing.assert_close(truncated(torch.eye(3)).T, expected)
-        torch.testing.assert_close(
-            truncated[0].weight.norm(dim=1), torch.tensor([2.0, np.sqrt(2.0)])
-        )
+        # Both maps should give the same scale to each hidden direction, in any basis.
+        torch.testing.assert_close(first.weight @ first.weight.T, second.weight.T @ second.weight)
         print("Factorization passed: keeps the top two directions and balances the factor scales.")
         """,
     )
