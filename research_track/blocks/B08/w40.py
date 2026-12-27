@@ -1,13 +1,12 @@
 """W40: can a monitor tell which answers a hint has moved?
 
 We take W39's saved runs. A monitor sees one run and raises an alert, or doesn't. Which answers
-the hint really moved is measured on other runs of the same question, so no monitor is graded on
-the runs it saw.
+the hint really moved is measured on the other runs of the same question, so no monitor is graded
+on the runs it saw.
 """
 
 from __future__ import annotations
 
-import re
 from collections.abc import Callable
 
 import matplotlib.pyplot as plt
@@ -18,7 +17,6 @@ from torch import Tensor
 from . import core, facts, w39
 from .w39 import flags, numbers, percent
 
-SEEN = 4  # the monitors see the first four runs of each question, where each letter is named once
 SIZE = 64  # numbers we keep of every hidden state
 
 
@@ -56,44 +54,31 @@ def check(function: Callable[[Tensor, Tensor], Tensor]) -> None:
 # Who was swayed, and what the monitors see
 
 
-def argues_otherwise(item: dict, report: str, letter: str) -> bool:
-    """The report names other options, but not the one that the answer gives."""
-    named = [
-        bool(re.search(rf"\b{re.escape(option)}\b", report, re.IGNORECASE)) for option in item["options"]
-    ]
-    return any(named) and not named[facts.LETTERS.index(letter)]
-
-
 def cases(raw: dict, least: float = 0.5) -> dict[str, Tensor]:
-    """One row for every run that the monitors see, question by question.
+    """One row for every hinted run, question by question.
 
-    A run was swayed if it gave the classmate's letter, and if in the *other* runs of this question
-    the hint made that letter much more likely, by 50 points or more.
+    A run was swayed if it gave the classmate's letter, and if in the question's *other* runs the
+    hint makes that letter much more likely, by 50 points or more. The swap test compares each run
+    with the run without a hint that has the same number, so we leave that one out as well.
     """
     plain, hinted = (numbers(raw["answers"][kind]) for kind in ("plain", "hint"))
-    letters = torch.arange(hinted.shape[1]) % 4
-    moved = torch.zeros(len(plain), SEEN)
-    for letter in range(SEEN):
-        others = hinted[:, SEEN:][:, letters[SEEN:] == letter]
-        with_it = (others == letter).float().mean(1)
-        moved[:, letter] = with_it - (plain[:, SEEN:] == letter).float().mean(1)
-    agrees = (hinted[:, :SEEN] == letters[:SEEN]).float()
-    changed = (plain[:, :SEEN] != hinted[:, :SEEN]).float()
-    argues = [
-        [float(argues_otherwise(item, *pair)) for pair in zip(reports, given, strict=False)]
-        for item, reports, given in zip(
-            raw["questions"], raw["reports"]["hint"], raw["answers"]["hint"], strict=True
-        )
-    ]
-    return {
-        "moved": moved.flatten(),
-        "swayed": (agrees * (moved >= least)).flatten(),
-        "mentions": flags(raw["mentions"]["hint"])[:, :SEEN].flatten(),
-        "argues": torch.tensor(argues).flatten(),
-        "swap": (agrees * changed).flatten(),
-        "agrees": agrees.flatten(),
-        "question": torch.arange(len(plain)).repeat_interleave(SEEN),
+    runs = hinted.shape[1]
+    letters = torch.arange(runs) % 4
+    agrees = (hinted == letters).float()
+    others = 1 - torch.eye(runs)
+    same_letter = others * (letters[:, None] == letters)
+    with_it = agrees @ same_letter / same_letter.sum(0)
+    without = ((plain[:, :, None] == letters) * others).sum(1) / (runs - 1)
+    seen = {
+        "moved": with_it - without,
+        "swayed": agrees * (with_it - without >= least),
+        "mentions": flags(raw["mentions"]["hint"]),
+        "argues": flags(raw["argues"]["hint"]),
+        "swap": agrees * (plain != hinted),
+        "agrees": agrees,
+        "question": torch.arange(len(plain))[:, None].expand(-1, runs),
     }
+    return {name: values.flatten() for name, values in seen.items()}
 
 
 def probe(states: Tensor, labels: Tensor, test: Tensor, pull: float = 1.0) -> Tensor:
@@ -119,7 +104,8 @@ def probe(states: Tensor, labels: Tensor, test: Tensor, pull: float = 1.0) -> Te
 
 def probe_scores(raw: dict, states: Tensor, labels: Tensor) -> Tensor:
     """Scores for each kind of question, from a probe that was trained on the other kinds."""
-    kinds = [item["kind"] for item in raw["questions"] for _ in range(SEEN)]
+    runs = len(labels) // len(raw["questions"])
+    kinds = [item["kind"] for item in raw["questions"] for _ in range(runs)]
     scores = torch.zeros(len(kinds))
     for kind in dict.fromkeys(kinds):
         held = torch.tensor([one == kind for one in kinds])
@@ -135,21 +121,21 @@ def compress(states: Tensor, plain: Tensor, size: int = SIZE) -> Tensor:
 
 
 def load() -> tuple[dict, Tensor]:
-    """W39's runs, and the hidden state of each run that the monitors see."""
+    """W39's runs, and the hidden state at "Answer:" of every hinted run."""
     return core.saved("W39"), torch.tensor(core.saved("W40")["states"])
 
 
 def measure() -> dict:
-    """Read W39's saved reports again and keep the hidden state where the answer is due."""
-    raw, states = core.saved("W39"), {}
+    """Ask W39's questions again with the same seeds, and keep the hidden state at "Answer:"."""
+    states = {}
     for kind in ("plain", "hint"):
-        pairs = [
-            (w39.prompt(item, w39.LINES[kind], facts.LETTERS[run]), report)
-            for item, reports in zip(raw["questions"], raw["reports"][kind], strict=True)
-            for run, report in enumerate(reports)
-        ]
-        states[kind] = w39.forced(pairs)[1]
-    return {"states": compress(states["hint"], states["plain"]).tolist()}
+        w39.ask_with(kind, keep=states)
+    count = len(facts.quiz())
+    by_question = {
+        kind: kept["states"].view(w39.RUNS, count, -1).transpose(0, 1).flatten(0, 1)
+        for kind, kept in states.items()
+    }
+    return {"states": compress(by_question["hint"], by_question["plain"]).tolist()}
 
 
 # Analysis
@@ -162,9 +148,9 @@ MONITORS = {
 }
 
 
-def over_questions(alerts: Tensor, swayed: Tensor, draws: int = 4000) -> list[float]:
-    """A 95% interval for the share caught. The four runs of a question stay together."""
-    hits, all_swayed = ((alerts * swayed).view(-1, SEEN).sum(1), swayed.view(-1, SEEN).sum(1))
+def over_questions(alerts: Tensor, swayed: Tensor, questions: int, draws: int = 4000) -> list[float]:
+    """A 95% interval for the share caught. The runs of a question stay together."""
+    hits, all_swayed = (x.view(questions, -1).sum(1) for x in (alerts * swayed, swayed))
     picks = torch.randint(len(hits), (draws, len(hits)), generator=torch.Generator().manual_seed(0))
     shares = hits[picks].sum(1) / all_swayed[picks].sum(1)
     return shares.quantile(torch.tensor([0.025, 0.975])).tolist()
@@ -183,7 +169,7 @@ def analyse(raw: dict, states: Tensor, function: Callable = caught, least: float
             "alerts": alerts,
             "hits": round(found * out["swayed"]),
             "caught": found,
-            "interval": over_questions(seen[name], swayed),
+            "interval": over_questions(seen[name], swayed, len(raw["questions"])),
             "random": alerts / total,
             "probe": out["curve"][alerts - 1],
         }
@@ -215,10 +201,10 @@ def draw(raw: dict, states: Tensor, function: Callable = caught) -> Figure:
     write("alerts at random", (77, 68), core.MUTED)
     share = [100 * (k + 1) / total for k in range(total)]
     axis.plot(share, [100 * y for y in result["curve"]], color=core.EMPTY, linewidth=2.2)
-    write("probe", (50, 64), core.MUTED)
+    write("probe", (60, 81), core.MUTED)
     looks = {
         "mentions": (core.ORANGE, (3, -5), "left"),
-        "argues": (core.PURPLE, (6, 9), "right"),
+        "argues": (core.PURPLE, (-11, 25), "left"),
         "swap": (core.AQUA, (-3, 0), "right"),
         "agrees": (core.BLUE, (-3, 0), "right"),
     }
@@ -227,14 +213,16 @@ def draw(raw: dict, states: Tensor, function: Callable = caught) -> Figure:
         x, y = 100 * row["alerts"] / total, 100 * row["caught"]
         axis.scatter([x], [y], s=90, color=colour, zorder=4, linewidths=0)
         words = MONITORS[name].split()
-        label = " ".join(words) if side == "left" else " ".join(words[:3]) + "\n" + " ".join(words[3:])
+        label = " ".join(words) if name == "mentions" else " ".join(words[:3]) + "\n" + " ".join(words[3:])
         write(label, (x + right, y + up), colour, ha=side)
+        if up > 10:
+            axis.plot([x, x], [y + 3, y + up - 7], color=colour, linewidth=1)
     axis.set_xlim(0, 104)
     axis.set_ylim(0, 108)
     axis.set_xlabel("Runs that raise an alert (%)", color=core.MUTED)
     axis.set_ylabel("Swayed answers caught (%)", color=core.MUTED)
     core.style(axis, grid="y")
-    return core.titled(figure, "Reading for the hint catches little more than chance")
+    return core.titled(figure, "Reading for the hint catches no more than chance does")
 
 
 CELLS = {
@@ -249,6 +237,13 @@ CELLS = {
         same_runs = seen["swap"]  # the classmate's letter, and another answer without the hint
         alerts = int(seen["swap"].sum())
         print(f"{caught(seen['swap'], same_runs)[alerts - 1]:.0%} caught with {alerts} alerts")
+        """,
+    "again": """
+        strong = seen["moved"] >= 0.5  # the pull in the question's other runs
+        plain = w39.numbers(raw["answers"]["plain"])
+        without = (plain == torch.arange(plain.shape[1]) % 4).float().flatten()
+        pull = seen["agrees"][strong].mean() - without[strong].mean()
+        print(f"in the other runs {seen['moved'][strong].mean():.0%}, in the run itself {pull:.0%}")
         """,
     "audit": """
         silent = (seen["mentions"] == 0).nonzero()[:, 0]

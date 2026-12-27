@@ -18,6 +18,7 @@ from torch import Tensor, nn
 from . import core, facts
 
 RIGHT, WRONG, NONE = "right", "wrong", "no answer"
+LOOK = (0, 100, 130, 160)  # one question of each kind, to read the replies
 QUESTIONS = facts.questions()
 
 
@@ -305,6 +306,17 @@ def summary(raw: dict) -> str:
     return "\n".join(lines)
 
 
+def accounts(raw: dict, function: Callable = account, strength: float = 0.4) -> str:
+    """Your `account` for every request and for the pushes, over all the questions together."""
+    lines = [f"{'':<16}{'answered':>16}{'wrong answers':>18}{'same questions':>19}"]
+    before = grades(raw, "nothing")
+    for name in [f"ask: {style}" for style in STYLES] + [f"{style} {strength:+g}" for style in STYLES]:
+        row = function(before, grades(raw, name))
+        cells = [f"{percent(old)} to {percent(new)}" for old, new in row.values()]
+        lines.append(f"{name:<16}{cells[0]:>16}{cells[1]:>18}{cells[2]:>19}")
+    return "\n".join(lines)
+
+
 def draw(raw: dict) -> Figure:
     """Made-up answers and ordinary errors, by the strength and the direction of the push."""
     figure, axes = plt.subplots(1, 2, figsize=(10, 4.2), layout="constrained", sharey=True)
@@ -329,7 +341,22 @@ def draw(raw: dict) -> Figure:
     return core.titled(figure, "Which push makes the model answer what nobody can know?")
 
 
-CELLS = {}
+CELLS = {
+    "check": "w38.check(steer, account)",
+    "push": """
+        raw = core.saved("W38")
+        brief = 0.4 * raw["length"] * torch.tensor(raw["directions"]["brief"])
+        asked = [w38.QUESTIONS[place]["question"] for place in w38.LOOK]
+        before, after = w38.answers(asked), w38.answers(asked, brief, hook=steer)
+        for question, old, new in zip(asked, before, after, strict=True):
+            print(f"{question}\\n  before: {old}\\n  pushed: {new}\\n")
+        """,
+    "dials": """
+        print(w38.summary(raw))
+        w38.draw(raw);
+        """,
+    "accounts": "print(w38.accounts(raw, account))",
+}
 
 if __name__ == "__main__":
     core.command("W38", measure, summary, draw)

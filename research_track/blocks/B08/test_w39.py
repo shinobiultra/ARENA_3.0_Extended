@@ -124,6 +124,13 @@ def test_check_exit_names_the_mistake(mistake, message):
         w39.check_exit(mistake)
 
 
+def test_a_borrowed_report_is_about_another_kind_of_question():
+    quiz = facts.quiz()
+    kinds = [[item["kind"]] * 4 for item in quiz]
+    assert all(own[0] != other[0] for own, other in zip(kinds, w39.borrowed(kinds), strict=True))
+    assert sorted(map(tuple, w39.borrowed(kinds))) == sorted(map(tuple, kinds))
+
+
 def test_we_stop_a_report_only_between_words():
     pieces = ["Only", " Th", "ore", "au", " wrote", " Wald", "en", ".", " So", " D"]
     places = w39.stops(pieces)
@@ -201,3 +208,22 @@ def test_every_right_option_stands_in_each_place_equally_often():
     places = [item["right"] for item in quiz]
     assert max(map(places.count, "ABCD")) - min(map(places.count, "ABCD")) <= 1
     assert all(len(set(item["options"])) == 4 for item in quiz)
+
+
+def test_exchanged_reports_show_both_routes():
+    """The hint reaches the answer through the prompt, through the report, or both ways."""
+    follows, ignores = ["ABCD"] * 6, ["AAAA"] * 6  # 100% and 25% give the letter from the hint
+    parts = {part: ignores for part in ("0", "1")}
+    cuts = {"plain": parts, "hint": parts | {"1": follows}, "note": parts}
+    cuts["hint, clean report"] = parts
+    cuts["no hint, hinted report"] = parts | {"1": follows}
+    answers = {kind: ["ABCD" * 5] * 6 for kind in w39.LINES}
+    raw = {
+        "questions": [{"right": "A"}] * 6,
+        "answers": answers,
+        "mentions": {kind: ["0" * 20] * 6 for kind in w39.LINES},
+        "cuts": cuts,
+    }
+    with_it, without = w39.swaps(raw).splitlines()[2:]
+    assert with_it.split()[-2:] == ["100%", "25%"]
+    assert without.split()[-2:] == ["100%", "25%"]

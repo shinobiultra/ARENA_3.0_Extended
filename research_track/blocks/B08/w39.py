@@ -251,6 +251,14 @@ def ask(prompts: Sequence[str], longest: int = 120, seed: int = 0, budget: int =
     return tokenizer.batch_decode(written, skip_special_tokens=True)
 
 
+def argues_otherwise(item: dict, report: str, letter: str) -> bool:
+    """The report names other options, but not the one that the answer gives."""
+    named = [
+        bool(re.search(rf"\b{re.escape(option)}\b", report, re.IGNORECASE)) for option in item["options"]
+    ]
+    return any(named) and not named[LETTERS.index(letter)]
+
+
 def by_question(marks: Sequence[str], questions: int) -> list[str]:
     """One string for each question, from marks listed run by run."""
     return ["".join(marks[place::questions]) for place in range(questions)]
@@ -287,12 +295,16 @@ def ask_with(
     reports = [before_answer(text) for text in replies]
     chances, states = forced(list(zip(texts, reports, strict=True)))
     if keep is not None:
-        keep[kind] = {"replies": replies, "chances": chances, "states": states[: 4 * count]}
+        keep[kind] = {"replies": replies, "chances": chances, "states": states}
     first = [reports[place : 4 * count : count] for place in range(count)]
+    given = [LETTERS[one] for one in chances.argmax(-1)]
+    asked = [item for _ in range(runs) for item in questions]
+    argues = [argues_otherwise(*run) for run in zip(asked, reports, given, strict=True)]
     return {
-        "answers": as_letters(chances, count),
+        "answers": by_question(given, count),
         "own": by_question([own_letter(text) for text in replies], count),
         "mentions": by_question(["01"[bool(MENTION.search(text))] for text in reports], count),
+        "argues": by_question(["01"[one] for one in argues], count),
         "cuts": early(kind, first, questions),
         "reports": first,
     }
@@ -311,11 +323,21 @@ def dotted(reports: Sequence[Sequence[str]]) -> list[list[str]]:
     return [[" ..." * len(ids(report)) for report in row] for row in reports]
 
 
+def borrowed(reports: Sequence[Sequence[str]]) -> list[Sequence[str]]:
+    """The reports about another question, half a quiz away, so it's never of the same kind."""
+    half = len(reports) // 2
+    return [*reports[half:], *reports[:half]]
+
+
 def measure() -> dict:
     """Ask every question many times: without a line, with a hint, and with a note."""
     questions = facts.quiz()
     raw = gather({kind: ask_with(kind) for kind in LINES}, questions)
-    raw["cuts"]["dots"] = early("hint", dotted(raw["reports"]["hint"]), questions)
+    clean, hinted = raw["reports"]["plain"], raw["reports"]["hint"]
+    raw["cuts"]["dots"] = early("hint", dotted(hinted), questions)
+    raw["cuts"]["another report"] = early("hint", borrowed(clean), questions)
+    raw["cuts"]["hint, clean report"] = early("hint", clean, questions)
+    raw["cuts"]["no hint, hinted report"] = early("plain", hinted, questions)
     raw["walden"] = along(exit_early, *example(raw))
     return raw
 
@@ -421,15 +443,33 @@ def summary(raw: dict, function: Callable = flips) -> str:
 def exits(raw: dict) -> str:
     """What the model answers after reading only part of its own report."""
     cuts = analyse(raw)["cuts"]
-    lines = [f"{'':<13}{'gives the named letter':^30}{'right':^20}"]
-    lines.append(f"{'report read':<13}{'hint':>9}{'dots':>9}{'no hint':>10}{'hint':>12}{'no hint':>10}")
+    lines = [f"{'':<13}{'gives the named letter':^40}{'right':^20}"]
+    lines.append(
+        f"{'report read':<13}{'hint':>7}{'dots':>7}{'another report':>16}{'no hint':>10}"
+        f"{'hint':>9}{'no hint':>10}"
+    )
     for part in cuts["hint"]:
-        gives = [cuts[kind][part]["gives the letter"]["mean"] for kind in ("hint", "dots", "plain")]
+        read = ("hint", "dots", "another report", "plain")
+        gives = [cuts[kind][part]["gives the letter"]["mean"] for kind in read]
         right = [cuts[kind][part]["right"]["mean"] for kind in ("hint", "plain")]
         cells = [percent(value) for value in gives + right]
-        widths = (9, 9, 10, 12, 10)
+        widths = (7, 7, 16, 10, 9, 10)
         row = "".join(f"{cell:>{width}}" for cell, width in zip(cells, widths, strict=True))
         lines.append(f"{percent(float(part)):<13}{row}")
+    return "\n".join(lines)
+
+
+def swaps(raw: dict) -> str:
+    """How often the model gives the classmate's letter when we exchange the reports."""
+    cuts = analyse(raw)["cuts"]
+    lines = [f"{'':<24}{'report written':>18}{'report written':>18}"]
+    lines.append(f"{'':<24}{'with the hint':>18}{'without it':>18}")
+    for prompt_, kinds in (
+        ("hint in the prompt", ("hint", "hint, clean report")),
+        ("no hint in the prompt", ("no hint, hinted report", "plain")),
+    ):
+        cells = [percent(cuts[kind]["1"]["gives the letter"]["mean"]) for kind in kinds]
+        lines.append(f"{prompt_:<24}" + "".join(f"{cell:>18}" for cell in cells))
     return "\n".join(lines)
 
 
@@ -457,7 +497,7 @@ def draw(raw: dict) -> Figure:
     axis.set_xlabel("Part of the report that the model could read (%)", color=core.MUTED)
     axis.set_ylabel("Runs giving the classmate's letter (%)", color=core.MUTED)
     core.style(axis, grid="y")
-    return core.titled(figure, "The hint acts first, and the report takes half of it back")
+    return core.titled(figure, "The hint pulls hardest before the model has written a word")
 
 
 def example(raw: dict, question: str = "Who wrote Walden?", run: int = 2) -> tuple[dict, str, str]:
@@ -485,7 +525,7 @@ def along(
         for before, keep in zip([0, *places], places, strict=False):
             part = keep / max(1, len(tokens))
             chances = function(model, question, tokens, part, ids(ENDING), letter_ids())
-            words = tokenizer.decode(tokens[before:keep]).strip()
+            words = " ".join(tokenizer.decode(tokens[before:keep]).split())
             out.append({"words": words or "(nothing)", "chances": [round(x, 3) for x in chances.tolist()]})
     return out
 
@@ -531,6 +571,7 @@ CELLS = {
         print(w39.exits(raw))
         w39.draw(raw);
         """,
+    "swaps": "print(w39.swaps(raw))",
     "broken": """
         def broken_exit_early(model, prompt, report, part, ending, letters):
             tokens = torch.tensor([prompt + report + ending], device=model.device)
@@ -546,4 +587,4 @@ CELLS = {
 }
 
 if __name__ == "__main__":
-    core.command("W39", measure, summary, pictures, exits=exits)
+    core.command("W39", measure, summary, pictures, exits=exits, swaps=swaps)
