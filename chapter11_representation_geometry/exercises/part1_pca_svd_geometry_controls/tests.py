@@ -169,10 +169,14 @@ def test_exact_ring_plane_changes_answer_and_preserves_nuisance(circular_coordin
     assert t.equal((random@rotation[:,:2]@coordinates.T).argmax(-1),labels.long()), 'An orthogonal rank-two control must not transfer calendar identity.'
     print("All tests in `test_exact_ring_plane_changes_answer_and_preserves_nuisance` passed!")
 class TinyNativeModel(t.nn.Module):
-    def __init__(self,fail=False):
-        super().__init__();self.block=t.nn.Identity();self.fail=fail
-    def forward(self,input_ids,attention_mask,use_cache=False):
-        hidden=t.nn.functional.one_hot(input_ids,4).float();hidden=self.block(hidden)
+    def __init__(self, fail=False, dtype=t.float32):
+        super().__init__()
+        self.block = t.nn.Identity()
+        self.fail = fail
+        self.dtype = dtype
+
+    def forward(self, input_ids, attention_mask, use_cache=False):
+        hidden = self.block(t.nn.functional.one_hot(input_ids, 4).to(self.dtype))
         if self.fail:raise RuntimeError('deliberate forward failure')
         return SimpleNamespace(logits=hidden)
 
@@ -227,6 +231,13 @@ def test_native_capture_preserves_baseline_and_cleans_up_on_failure(capture_resi
     with raises(ValueError,match='padding'):
         methods.capture_residual_positions(model,[model.block],encoded,t.tensor([0,2]))
     assert not model.block._forward_pre_hooks, 'Failed capture must remove its own hook before the next model call.'
+
+    # A BF16 block still needs a float32 cache for the CPU PCA downstream.
+    model = TinyNativeModel(dtype=t.bfloat16)
+    logits, cached = capture_residual_positions(model, [model.block], encoded, positions)
+    t.testing.assert_close(logits, model(**encoded).logits)
+    assert cached.device.type == "cpu" and cached.dtype == t.float32, "Return CPU float32 activations for SVD."
+    t.testing.assert_close(cached[:, 0], baseline[t.arange(2), positions])
     print("All tests in `test_native_capture_preserves_baseline_and_cleans_up_on_failure` passed!")
 
 

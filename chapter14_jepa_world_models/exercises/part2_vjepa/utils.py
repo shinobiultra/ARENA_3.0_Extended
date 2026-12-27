@@ -1,11 +1,13 @@
-"""Plumbing for [14.2] V-JEPA and Video World Models: the renderer, positional encodings, model loading, probes' linear algebra and plots.
+"""Plumbing for [14.2] V-JEPA and Video World Models: the renderers, positional encodings, model loading, linear algebra and plots.
 
 None of the methods the lesson teaches live here. Every function the learner is asked to write is in the notebook.
 """
 
 from __future__ import annotations
 
+import itertools
 import math
+from dataclasses import dataclass
 from typing import Callable
 
 import matplotlib.pyplot as plt
@@ -46,6 +48,80 @@ def render_balls(pos: Tensor, size: int = 32, occluder: bool = True, ball_on_top
     return video if ball_on_top else paint_bar(video)
 
 
+def simulate_bounces(pos0: Tensor, vel0: Tensor, frames: int, radius: float = RADIUS) -> Tensor:
+    """Move balls at constant speed for `frames` frames, bouncing off the four walls: `pos0`, `vel0` [n, balls, 2] -> positions [n, frames, balls, 2]."""
+    pos, vel, positions = pos0, vel0, []
+    for _ in range(frames):
+        positions.append(pos)
+        pos = pos + vel
+        too_low, too_high = pos < radius, pos > 1 - radius
+        pos = t.where(too_low, 2 * radius - pos, t.where(too_high, 2 * (1 - radius) - pos, pos))
+        vel = t.where(too_low | too_high, -vel, vel)
+    return t.stack(positions, 1)
+
+
+# The scenes of Parts 1 to 3: one ball rolling along a horizontal line, with or without a wide bar in front of it.
+FRAMES = 16
+WIDE_BAR = (0.33, 0.95)
+SCENE_COLORS = [(1.0, 0.15, 0.15), (0.2, 0.4, 1.0), (0.2, 0.9, 0.3), (0.95, 0.85, 0.2)]
+
+
+@dataclass
+class Scene:
+    """Everything about a clip except where the ball is: its height, its colour, two gray levels, and whether the picture is mirrored."""
+
+    y: float
+    color: tuple[float, float, float]
+    background: float
+    bar_gray: float
+    mirrored: bool
+
+
+def random_scenes(n: int, seed: int | np.random.SeedSequence = 0) -> list[Scene]:
+    """`n` random scenes. Colours take turns, and every other group of four is mirrored (its ball rolls from right to left)."""
+    rng = np.random.default_rng(seed)
+    return [
+        Scene(float(rng.uniform(0.15, 0.85)), SCENE_COLORS[i % 4], float(rng.uniform(0.03, 0.2)), float(rng.uniform(0.35, 0.6)), (i // 4) % 2 == 1)
+        for i in range(n)
+    ]
+
+
+def draw_clip(x: Tensor, scene: Scene, size: int, bar: tuple[float, float] | None = None, show_through: float = 0.0) -> Tensor:
+    """One clip [frames, 3, size, size] of a ball whose centre is at `x[frame]` (a ball far outside [0, 1] is simply not in the picture).
+
+    `bar` = (left edge, right edge) draws a full-height gray bar. `show_through` says how much of the ball you see where it meets the bar:
+    0 means it rolls behind the bar, 1 means it rolls in front of it, and 0.1 leaves a faint ghost of the ball on the bar.
+    The clip is drawn on the device of `x`.
+    """
+    centres = (t.arange(size, device=x.device) + 0.5) / size
+    ys, xs = t.meshgrid(centres, centres, indexing="ij")
+    in_bar = (xs >= bar[0]) & (xs <= bar[1]) if bar is not None else t.zeros_like(xs, dtype=t.bool)
+    in_ball = (xs - x.float()[:, None, None]) ** 2 + (ys - scene.y) ** 2 <= RADIUS**2
+    opacity = (in_ball * t.where(in_bar, show_through, 1.0))[:, None]
+    empty = t.where(in_bar, scene.bar_gray, scene.background)[None, None]
+    clip = empty + opacity * (t.tensor(scene.color, device=x.device)[None, :, None, None] - empty)
+    return clip.flip(-1) if scene.mirrored else clip
+
+
+def token_columns(x: Tensor, columns: int = 16) -> Tensor:
+    """Over which column of tokens the ball is in every time slice of two frames, as a fraction (column 3 is centred on 3.0): [frames / 2]."""
+    return columns * x.reshape(-1, 2).mean(1) - 0.5
+
+
+def ball_rows(tokens: Tensor, scenes: list[Scene]) -> Tensor:
+    """The two rows of tokens the ball rolls along, mirrored back where needed so that every ball moves left to right.
+
+    `tokens` is [scenes, time, height, width, d]; returns [scenes, time, 2, width, d].
+    """
+    height = tokens.shape[2]
+    out = []
+    for z, scene in zip(tokens, scenes):
+        top = min(max(round(scene.y * height) - 1, 0), height - 2)
+        rows = z[:, top : top + 2]
+        out.append(rows.flip(2) if scene.mirrored else rows)
+    return t.stack(out)
+
+
 def sincos_3d(grid: tuple[int, int, int], d_model: int) -> Tensor:
     """Fixed sine-cosine position codes for a (time, height, width) token grid: [time*height*width, d_model]."""
     frames, height, width = grid
@@ -78,45 +154,6 @@ class Block(nn.Module):
 def expand_tube_mask(mask_hw: Tensor, frames: int) -> Tensor:
     """Repeat a [height, width] spatial mask through time and flatten it to [frames*height*width]."""
     return mask_hw[None].expand(frames, -1, -1).reshape(-1)
-
-
-def future_mask(grid: tuple[int, int, int], future_slices: int = 2) -> Tensor:
-    """Mask every token of the last `future_slices` time slices: a mask the model never trained on."""
-    mask = t.zeros(*grid, dtype=t.bool)
-    mask[grid[0] - future_slices :] = True
-    return mask.reshape(-1)
-
-
-def patchify_video(videos: Tensor, tubelet: tuple[int, int, int] = (2, 4, 4)) -> Tensor:
-    """Cut [n, frames, 3, H, W] videos into tubelets and flatten each: [n, tokens, a*b*c*3], in the same order as the tokens."""
-    n, frames, channels, height, width = videos.shape
-    a, b, c = tubelet
-    x = videos.reshape(n, frames // a, a, channels, height // b, b, width // c, c).permute(0, 1, 4, 6, 2, 5, 7, 3)
-    return x.reshape(n, (frames // a) * (height // b) * (width // c), a * b * c * channels)
-
-
-def pool_cells(tokens: Tensor, cells: tuple[int, int, int] = (2, 4, 4)) -> Tensor:
-    """Average a token grid [n, T', H', W', d] into `cells` (time, height, width) blocks and flatten: [n, cells*d]."""
-    return F.adaptive_avg_pool3d(tokens.permute(0, 4, 1, 2, 3).float(), cells).flatten(1)
-
-
-def pool_pixels(videos: Tensor, cells: tuple[int, int, int] = (2, 4, 4)) -> Tensor:
-    """The same pooling applied to raw pixels [n, frames, 3, H, W]: [n, cells*3]."""
-    return F.adaptive_avg_pool3d(videos.permute(0, 2, 1, 3, 4).float(), cells).flatten(1)
-
-
-def ridge_predict(train_x: Tensor, train_y: Tensor, test_x: Tensor, ridge: float) -> Tensor:
-    """Ridge regression in its dual form (cheap when there are more features than clips); features are standardised on the training rows."""
-    mean, std = train_x.mean(0), train_x.std(0) + 1e-6
-    a, b = (train_x - mean) / std, (test_x - mean) / std
-    y_mean = train_y.mean(0)
-    alpha = t.linalg.solve(a @ a.T + ridge * a.shape[1] * t.eye(len(a), dtype=a.dtype), train_y - y_mean)
-    return b @ (a.T @ alpha) + y_mean
-
-
-def r2_score(pred: Tensor, target: Tensor) -> float:
-    """1 - squared error / variance around the mean, summed over the output columns."""
-    return float(1 - ((pred - target) ** 2).sum() / ((target - target.mean(0)) ** 2).sum())
 
 
 def load_vjepa2(device: str | t.device):
@@ -157,23 +194,24 @@ def load_mnist_digits(n: int, seed: int = 0) -> Tensor:
     return t.stack([t.from_numpy(np.array(Image.open(io.BytesIO(frame.iloc[i]["image"]["bytes"])), dtype=np.float32) / 255.0) for i in rows])
 
 
-def render_digits(digits: Tensor, pos: Tensor, size: int = 64) -> Tensor:
-    """Paste one 28 x 28 digit per clip at its centre `pos` [n, frames, 2] (unit coordinates) on a `size` x `size` canvas: [n, frames, 3, size, size]."""
-    n, frames, _ = pos.shape
-    video = t.zeros(n, frames, size, size)
-    half = 14
-    centres = (pos * size).round().long().clamp(half, size - half)
-    for i in range(n):
-        for f in range(frames):
-            x, y = centres[i, f]
-            video[i, f, y - half : y + half, x - half : x + half] = digits[i]
-    return video[:, :, None].expand(-1, -1, 3, -1, -1).contiguous()
+def draw_digits(digits: Tensor, width: float = 0.3) -> Callable[..., Tensor]:
+    """A stand-in for `draw_clip` that rolls a white handwritten digit along the path instead of a ball, the next one of `digits` [n, 28, 28] at every call.
 
+    The digit is `width` of the picture wide. It doesn't turn, and there's no bar.
+    """
+    turn = itertools.cycle(digits)
 
-def resize_clips(clips: Tensor, size: int) -> Tensor:
-    """Bilinearly resize [n, frames, 3, H, W] clips to `size` x `size`."""
-    n, frames = clips.shape[:2]
-    return F.interpolate(clips.flatten(0, 1), size=(size, size), mode="bilinear", align_corners=False).reshape(n, frames, 3, size, size)
+    def draw(x: Tensor, scene: Scene, size: int, bar: None = None, show_through: float = 0.0) -> Tensor:
+        centres = (t.arange(size, device=x.device) + 0.5) / size
+        ys, xs = t.meshgrid(centres, centres, indexing="ij")
+        across = (xs - x.float()[:, None, None]) / (width / 2)
+        down = ((ys - scene.y) / (width / 2)).expand_as(across)
+        digit = next(turn).to(x.device).expand(len(x), 1, -1, -1)
+        opacity = F.grid_sample(digit, t.stack([across, down], dim=-1).to(digit.dtype), align_corners=False)
+        clip = (scene.background + opacity * (1 - scene.background)).expand(-1, 3, -1, -1)
+        return clip.flip(-1) if scene.mirrored else clip
+
+    return draw
 
 
 def plot_clip_strip(videos: Tensor, labels: list[str], frames: tuple[int, ...] = (0, 3, 6, 9, 12, 15), title: str = ""):
@@ -192,25 +230,123 @@ def plot_clip_strip(videos: Tensor, labels: list[str], frames: tuple[int, ...] =
     return fig
 
 
-def plot_signature(scores: dict[str, dict[str, float]], spreads: dict[str, dict[str, tuple[float, float]]], title: str):
-    """Grouped bars: one group per probe, one bar per encoder. `scores[encoder][probe]`; `spreads` gives (low, high) over seeds where there are seeds."""
-    encoders = list(scores)
-    probes = list(next(iter(scores.values())))
-    fig, ax = plt.subplots(figsize=(11, 4.2))
-    width = 0.8 / len(encoders)
-    colors = ["#1b6ca8", "#6aa6d8", "#c0392b", "#e59866", "#7f8c8d", "#b8b8b8", "#2c3e50"]
-    for i, name in enumerate(encoders):
-        x = np.arange(len(probes)) + (i - (len(encoders) - 1) / 2) * width
-        values = [scores[name][p] for p in probes]
-        ax.bar(x, values, width * 0.92, label=name, color=colors[i % len(colors)])
-        for xi, p in zip(x, probes):
-            if name in spreads and p in spreads[name]:
-                low, high = spreads[name][p]
-                ax.plot([xi, xi], [low, high], color="black", lw=1.5)
-    ax.set_xticks(np.arange(len(probes)), probes)
-    ax.set_ylabel("held-out R$^2$ of a ridge probe")
-    ax.set_title(title)
-    ax.axhline(0, color="black", lw=0.6)
-    ax.legend(fontsize=8, ncol=2, loc="upper right", bbox_to_anchor=(1.0, -0.12))
-    fig.tight_layout()
+def draw_trace(ax: plt.Axes, scores: Tensor, paths: dict[str, Tensor], first_slice: int = 0):
+    """Draw a ball map [slices, columns] on `ax`, time running down, and on top the paths (columns [slices]) a ball could have taken. Returns the image."""
+    slices, columns = scores.shape
+    rows = np.arange(first_slice, first_slice + slices)
+    image = ax.imshow(scores.numpy(), cmap="magma", vmin=-0.2, vmax=1, aspect="auto", extent=(-0.5, columns - 0.5, rows[-1] + 0.5, rows[0] - 0.5))
+    colors = iter(["#4dd2ff", "#7dff8a"])
+    for label, cols in paths.items():
+        stays = label.startswith("stays")
+        ax.plot(cols.numpy(), rows, ":" if stays else "-", color="white" if stays else next(colors), lw=2, marker="o", ms=3, label=label)
+    ax.set(xlim=(-0.5, columns - 0.5), xticks=range(0, columns, 5), yticks=rows, xlabel="column", ylabel="time slice")
+    return image
+
+
+# The simple rules that compete with the predictor in Part 4. They are told the true places of the ball, so they never misread a picture.
+
+
+def last_seen_guesses(paths: list[Tensor], bars: list[tuple[float, float]]) -> Tensor:
+    """The column in which some of the ball was last to be seen in frames 0 to 7, for each of the time slices 4 to 7: [clips, 4]."""
+    last = [path[:8][path[:8] - RADIUS < left][-1] for path, (left, _) in zip(paths, bars)]
+    return (16 * t.stack(last) - 0.5)[:, None].expand(-1, 4)
+
+
+def single_frame_guesses(paths: list[Tensor], bars: list[tuple[float, float]], known_paths: list[Tensor], known_bars: list[tuple[float, float]], neighbours: int = 200) -> Tensor:
+    """Where the ball will be in time slices 4 to 7, from its place in one frame and the edge of the bar: [frames, clips, 4], one guess for each of the frames 0 to 7.
+
+    The guess is the median over the `neighbours` known clips that are most alike in that frame. If the ball can't be seen in it, only the edge of the bar and that fact are used.
+    """
+    x, known = t.stack(paths), t.stack(known_paths)
+    edge, known_edge = (t.tensor([left for left, _ in b], dtype=t.float32) for b in (bars, known_bars))
+    future = t.stack([token_columns(path) for path in known_paths])[:, 4:]
+    guesses = []
+    for frame in range(8):
+        visible, known_visible = ((p[:, frame] - RADIUS < e) & (p[:, frame] > -RADIUS) for p, e in ((x, edge), (known, known_edge)))
+        across = (x[:, frame, None] - known[:, frame]) * visible[:, None]  # the place counts only if the ball can be seen
+        distance = (across**2 + (edge[:, None] - known_edge) ** 2).sqrt() + 9.0 * (visible[:, None] != known_visible)
+        guesses.append(future[distance.topk(neighbours, dim=1, largest=False).indices].median(1).values)
+    return t.stack(guesses)
+
+
+def first_place_and_vanishing_guesses(paths: list[Tensor], bars: list[tuple[float, float]]) -> Tensor:
+    """Where the ball will be in time slices 4 to 7, from one place and one moment: [clips, 4].
+
+    The place is the first one where the ball is in the picture, and the moment is the last of the frames 0 to 7 in which some of it can be seen (it vanished about half a frame later).
+    Between the two it rolled up to the edge of the bar. That distance, divided by the time, is the speed.
+    """
+    guesses = []
+    for path, (left, _) in zip(paths, bars):
+        seen = [frame for frame in range(8) if path[frame] > -RADIUS and path[frame] - RADIUS < left]
+        first, vanished = seen[0], seen[-1] + 0.5
+        speed = (left + RADIUS - path[first]) / (vanished - first)
+        guesses.append(token_columns(path[first] + speed * (t.arange(len(path)) - first))[4:])
+    return t.stack(guesses)
+
+
+def fit_linear_map(inputs: Tensor, targets: Tensor, penalty: float = 1.0) -> Callable[[Tensor], Tensor]:
+    """The ridge regression from all features of `inputs` [clips, ...] to `targets` [clips, ...]. `penalty` is relative to the average squared length of an input."""
+    x, y = inputs.flatten(1).float().cpu(), targets.flatten(1).float().cpu()
+    x_mean, y_mean = x.mean(0), y.mean(0)
+    x -= x_mean
+    gram = x @ x.T  # far fewer clips than features, so solve it clip by clip
+    weights = t.linalg.solve(gram + penalty * gram.diagonal().mean() * t.eye(len(x)), y - y_mean)
+
+    def predict(new: Tensor) -> Tensor:
+        z = new.flatten(1).float().cpu() - x_mean
+        return (y_mean + (z @ x.T) @ weights).reshape(len(new), *targets.shape[1:])
+
+    return predict
+
+
+def plot_column_guesses(guesses: dict[str, Tensor], truth: Tensor) -> plt.Figure:
+    """One panel per rule: the guessed column of the ball against the true one, one dot per clip and time slice (5 to 7), while the ball is in the picture."""
+    fig, axes = plt.subplots(1, len(guesses), figsize=(3.1 * len(guesses), 4.0), sharex=True, sharey=True, layout="constrained")
+    shown = truth[:, 1:] <= 15
+    for ax, (name, guess) in zip(axes, guesses.items(), strict=True):
+        ax.plot([0, 16], [0, 16], color="gray", ls="--", lw=1)
+        ax.scatter(truth[:, 1:][shown], guess[:, 1:][shown], s=9, alpha=0.6, color="#e08e45" if name.startswith("our") else "#1b6ca8")
+        off = (guess - truth).abs()[:, 1:].where(shown, t.nan).nanmean(1).mean().item()  # clip by clip first, as in the table
+        ax.set_title(f"{name}\noff by {off:.2f}", fontsize=9)
+        ax.set(xlabel="true column", xlim=(4, 16), ylim=(4, 16), aspect="equal")
+    axes[0].set_ylabel("guessed column")
+    return fig
+
+
+def plot_speed_scan(scans: dict[float, Tensor], candidates: Tensor, implied: dict[float, tuple[float, float, float]]):
+    """Left: the score of every candidate speed, one curve per true speed. Right: the best candidate (mean, low, high) against the true speed."""
+    fig, (left, right) = plt.subplots(1, 2, figsize=(11, 4.2), layout="constrained")
+    colors = plt.get_cmap("coolwarm")(np.linspace(0, 1, len(scans)))
+    for (speed, scan), color in zip(scans.items(), colors):
+        left.plot(candidates, scan, color=color, lw=2, label=f"{speed:+.3f}")
+        left.axvline(speed, color=color, lw=1, ls=":")
+        mean, low, high = implied[speed]
+        right.errorbar(speed, mean, yerr=[[max(0.0, mean - low)], [max(0.0, high - mean)]], fmt="o", color=color, capsize=4, ms=7, mec="black", mew=0.5)
+    left.set(xlabel="candidate speed (picture widths per frame)", ylabel="mean ball score along the path", title="Which path collects the most signal?")
+    left.legend(title="true speed", fontsize=8, title_fontsize=8)
+    ends = [min(scans) - 0.01, max(scans) + 0.01]
+    right.plot(ends, ends, color="gray", ls="--", lw=1, label="a perfect predictor")
+    right.axhline(0, color="gray", ls=":", lw=1, label="the ball stays where it was")
+    right.set(xlabel="true speed", ylabel="speed of the predicted ball", title="The speed the predictor gives the ball")
+    right.legend(fontsize=8)
+    return fig
+
+
+def plot_quiz_runs(panels: dict[str, dict[str, list[float]]], edges: dict[str, list[float]], ylabels: list[str]) -> plt.Figure:
+    """One panel per quiz question: a bar for the mean of each run, a dot for each set of scenes or seed, and dashed lines at the edges of the intervals.
+
+    Runs whose name starts with "*" are the quiz's new runs (orange). The others are the lesson's own (gray).
+    """
+    fig, axes = plt.subplots(1, len(panels), figsize=(3.1 * len(panels), 3.9), layout="constrained")
+    for ax, (title, runs), marks, ylabel in zip(axes, panels.items(), edges.values(), ylabels, strict=True):
+        for k, (name, values) in enumerate(runs.items()):
+            ax.bar(k, np.mean(values), color="#e08e45" if name.startswith("*") else "#b8bcc2", width=0.62)
+            ax.scatter(np.linspace(k - 0.18, k + 0.18, len(values)), values, s=11, color="#22252a", zorder=3)
+        for edge in marks:
+            ax.axhline(edge, color="#8a8f98", ls="--", lw=0.8, zorder=0)
+        ax.axhline(0, color="#22252a", lw=0.8)
+        ax.set_xticks(range(len(runs)), [name.lstrip("*") for name in runs], fontsize=8.5)
+        ax.margins(y=0.12)
+        ax.set_title(title, fontsize=9.5)
+        ax.set_ylabel(ylabel, fontsize=9)
     return fig

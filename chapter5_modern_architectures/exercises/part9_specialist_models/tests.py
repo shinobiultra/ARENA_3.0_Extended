@@ -150,6 +150,10 @@ def test_calibrate_gates(calibrate_gates: Callable | None = None, route_with_abs
         f"Gates ({threshold:.2f}, {margin:.2f}) give balanced accuracy {balanced.item():.3f}; the best is 0.875 "
         "with a threshold above 0.4. Maximize the mean of tool accuracy and abstention accuracy, not overall accuracy."
     )
+    # The 9 winning thresholds from 0.45 to 0.85 tie at all 5 margins. Their centre is itself a grid point.
+    assert abs(threshold - 0.65) < 1e-6 and abs(margin - 0.10) < 1e-6, (
+        "Among equally good gate pairs, choose the pair nearest their mean. Here the centre is (0.65, 0.10)."
+    )
     print("All tests in `test_calibrate_gates` passed!")
 
 
@@ -295,6 +299,10 @@ def test_paired_bootstrap_difference(paired_bootstrap_difference: Callable | Non
     same = paired_bootstrap_difference(a, a, n_resamples=500, seed=0)
     assert same == (0.0, 0.0, 0.0), "Identical runs should give a zero difference with a zero-width interval."
     assert paired_bootstrap_difference(a, b, n_resamples=4000, seed=0) == (mean, low, high), "Seed it."
+    # Paired NLL differences can be fractional. Every resample here has the same nonzero difference.
+    gaps = t.tensor([-0.5, -0.25, 0.25, 0.5])
+    result = paired_bootstrap_difference(gaps + 0.125, gaps, n_resamples=500, seed=0)
+    assert all(abs(value - 0.125) < 1e-6 for value in result), "Keep fractional NLL gaps when subtracting."
     print("All tests in `test_paired_bootstrap_difference` passed!")
 
 

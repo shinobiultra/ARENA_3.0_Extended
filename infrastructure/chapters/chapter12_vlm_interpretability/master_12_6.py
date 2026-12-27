@@ -44,14 +44,20 @@ r'''
 # ! TAGS: []
 
 r'''
-A vision-language model reads a picture and a sentence with the same transformer layers. Somewhere in them, a dog on the road and the
-word "dog" have to meet. Do they meet in the *same features*? This lesson trains sparse dictionaries on LLaVA-OneVision-0.5B's
-residual stream at image tokens and at word tokens, and measures it. Of an SAE's 4,096 features at layer 14, only 45 fire for
-an object's image tokens and for its name, and with the pairing scrambled the count is 0. An SAE that has never seen a word
-has 60 such features, as many as one trained on both. A crosscoder between the vision tower and the language model puts
-almost no feature on one side only, until you break the pairing, and then 59% of them go exclusive. Taking out an object's top 5
-features at its image tokens lowers the model's score for naming the object by 0.94 log-odds; five random features lower
-it by 0.01.
+A dog stands in the road. You point to the patch over its nose, then to the word "dog" in a sentence.
+Would the same feature light up for both? Or might the model use one feature for the picture and another for the word?
+What if you train the feature detector on pictures alone?
+
+We'll study LLaVA-OneVision-0.5B. Its transformer processes image and text tokens in the same layers,
+so we can try reading both with a single sparse dictionary.
+
+**In this section you will:**
+
+- Locate an object in a photo and its name in a sentence.
+- Train a sparse autoencoder (SAE) and a transcoder on image and text activations.
+- Test whether the same features respond to the same concepts across modalities.
+- Fit a crosscoder to paired image patches from the vision tower and the language model.
+- Remove features at the object's tokens and measure how the model's score for its name changes.
 '''
 
 # ! CELL TYPE: markdown
@@ -63,7 +69,8 @@ r'''
 
 [6.4] Transcoders and Attribution Graphs and [6.5] Crosscoders and Model Diffing go further into the second and third kind of sparse model; Part 2 and Part 3 teach what you need here.
 
-**Setup:** a GPU with at least 8 GB. The lesson runs in about 10 minutes on one GPU and peaks at about 14 GB of GPU memory. It downloads LLaVA-OneVision-0.5B
+**Setup:** allow some headroom above the observed peak of about 14 GB of GPU memory. The lesson runs in
+about 10 minutes on one GPU. It downloads LLaVA-OneVision-0.5B
 (about 1.7 GB) and 500 COCO photos and their object masks (about 100 MB).
 '''
 
@@ -134,8 +141,8 @@ place, and compare the change in the answer with controls.
 r'''
 ### 🎯 Held-out Quiz
 
-Five questions about runs you haven't seen: a wider top-k, an earlier layer, three sparse models ranked, an unseen concept and the
-crosscoder's exclusive features.
+You'll predict what happens with a wider top-k, an earlier layer and a different set of training photos.
+You'll also rank three sparse models and predict how often a crosscoder feature writes mostly to one side.
 
 ### ☆ Bonus
 
@@ -351,8 +358,9 @@ The other side is text. We write 20 short sentences with a blank for an object w
 class names that are a single word the tokenizer doesn't split ("dog", "umbrella", "keyboard", but not "traffic light").
 Sentence by sentence, the word sits in a different place with different words around it.
 
-We keep 14 of the 20 templates for training the sparse models and hold 6 out. Everything we measure about the words
-later uses only the held-out sentences, so a feature can't score well by remembering a sentence it was trained on.
+We use 14 templates to train the sparse models and hold out six. In Part 2 we'll compare reconstruction on
+both groups. In Part 3 we'll test each concept on its name in the six held-out templates. The names themselves
+also appear in the training sentences.
 '''
 
 # ! CELL TYPE: code
@@ -758,8 +766,10 @@ Implement `fit_sparse(x, target, width, k, steps, batch_size, lr, seed)`. It tra
 2. Make the parameters: `W_dec` of shape `(width, d_out)` with random unit-norm rows, `W_enc` of shape `(d_in, width)` (the
    transpose of `W_dec` if the two sizes are equal, otherwise random and scaled by `1 / sqrt(d_in)`), `b_enc` zeros, `b_pre` the mean
    row of the scaled `x`, `b_dec` the mean row of the scaled target.
-3. For `steps` steps: draw `batch_size` random rows, encode with your `topk_encode`, predict `z @ W_dec + b_dec`, take
-   `1 - explained_variance` as the loss, step Adam, and set every row of `W_dec` back to unit norm. Record the loss.
+3. For each of `steps` updates, draw `batch_size` random rows, encode with `topk_encode` and predict
+   `z @ W_dec + b_dec`. Minimise the unexplained fraction of variance. Compute it with tensor operations
+   so gradients can flow. The `float` returned by `explained_variance` would break that chain.
+   Step Adam, set each row of `W_dec` back to unit norm and record the loss.
 
 Return the model as a dict (`W_enc`, `b_enc`, `W_dec`, `b_dec`, `b_pre`, `k`, `x_scale`, `y_scale`, all detached) and the list of
 losses. Unit-norm decoder rows matter: without them a feature could shrink its activations and grow its decoder row at no cost,
@@ -879,8 +889,10 @@ r'''
 
 </details>
 
-To read a model on more tokens than it was trained on, we need its codes and its prediction. `sparse_codes` runs a model over
-any tokens in batches, and `sparse_ev` gives its explained variance against the target, both from your functions.
+We'll use `sparse_codes` to encode rows in batches and `sparse_ev` to measure explained variance.
+The image column samples every seventh token from the same 500 photos we drew training rows from.
+Some rows occur in both sets. The two text columns include all retained positions in their respective
+sentences, including the words around the object name.
 '''
 
 # ! CELL TYPE: code
@@ -931,11 +943,12 @@ transcoder                     0.711                            0.979           
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-Explained variance is $1 - \text{FVU}$, the fraction of the variance the model rebuilds. The SAE rebuilds 0.845 of the image
-tokens, the transcoder 0.711 of the MLP's output. On word tokens from templates it was trained on the two reach 0.984 and 0.979,
-which is memorising, as the training set has only 14 templates per word. On the six templates it never saw, they fall to 0.445
-and 0.255. That gap is why every word-side score in Part 3 uses the held-out templates, and why the image side, not the word
-side, will turn out to be the hard part of the question.
+The SAE explains 0.845 of the residual variance on the sampled image tokens. The transcoder explains
+0.711 of the MLP output variance there. These are different prediction targets.
+
+On the training templates the two scores are 0.984 and 0.979. They fall to 0.445 and 0.255 on the six
+held-out templates. That's a large penalty for changing the wording. We'll use those six templates
+for the word side of the concept test in Part 3. The image scores still use the original photos.
 </details>
 '''
 
@@ -1300,10 +1313,10 @@ feature that is on in most of the tokens inside a bottle and off elsewhere is ha
 r'''
 ## Four depths, and an SAE that never saw a word
 
-One layer could be a fluke, so we do the same at layers 10, 18 and 22. And one comparison matters more than any other. If shared
-features need shared *training*, then an SAE trained on image tokens alone should have none: it never saw a word. So at every
-depth we also train an **image-only SAE** (the same 130,000 tokens' worth of training, 100,000 of them image tokens, but no word
-tokens at all) and score its features on the same word tokens with the same function.
+Does an SAE need text examples to learn features that respond to words? At layers 10, 14, 18 and 22,
+we'll fit an **image-only SAE** on the same 100,000 image rows we use in the joint run. Only the joint run
+adds 30,000 draws from the training sentences. We keep the number of updates and the batch size fixed,
+then score both dictionaries on the same images and held-out object names.
 
 **Make a prediction first:** the image-only SAE's features have never been shown a word. At layer 14, will it have fewer
 cross-modal features than the SAE trained on both, about the same, or more? And how will the count for the SAE trained on both
@@ -1413,9 +1426,12 @@ activity on the 27 x 27 image tokens (bright = strong) and the object's outline 
 class word's token in sentences it was not trained on. The right panel counts, at each depth, the features with a
 cross-modal score of at least 0.3 for the SAE trained on images and words (dark blue) and for the SAE trained on images only (orange); the
 dashed lines are the same counts with the pairing deranged (0 for the SAE trained on both at every depth, and 0 to 4 for the one trained on
-images). Two things to notice. The orange line is *above* the blue one: the SAE that never saw a word has at least as many features
-that answer to the word (58, 60, 80, 97 against 52, 45, 69, 85), so the shared directions are found in the pictures, not put there by
-training on words. And both lines rise from layer 14 to 22, while their deranged controls stay at the floor.
+images). The image-only SAE has more qualifying features at each depth (58, 60, 80, 97 against 52, 45, 69, 85).
+At layer 14 that's 15 more than the joint SAE. Both counts rise from layer 14 to 22.
+
+The SAE can learn features that pass our test from image activations alone. The underlying VLM has already
+trained on language. And counts alone can't tell us whether the two dictionaries learned the same features.
+What would you compare if you wanted to match an individual feature across the two runs?
 </details>
 '''
 
@@ -1427,15 +1443,17 @@ r'''
 ## A crosscoder between the vision tower and the language model
 
 So far both streams were inside the language model. A crosscoder asks about the step into it: LLaVA-OneVision's SigLIP tower
-writes a 1152-dimensional vector for each of the 729 patches, a projector turns it into a 896-dimensional token, and the language
-model's first 14 layers then work on it. Which directions in the tower's output *survive* in the language model's layer-14 image
-token? A crosscoder gets one code that must rebuild both vectors of the same patch:
+writes a 1152-dimensional vector for each of the 729 patches, a projector turns it into an 896-dimensional token,
+and the language model processes it further. Can the same features help reconstruct both the tower vector
+and the layer-14 vector for that patch? A crosscoder uses one code for the two reconstructions.
 
 $$z = \text{top-}k(\text{ReLU}(x W_x + y W_y + b)), \qquad \hat x = z D_x, \quad \hat y = z D_y.$$
 
-A feature has two decoder rows, $D_x$ in the tower's space and $D_y$ in the language model's. If it only matters to one side,
-the other row shrinks towards zero. So the *relative decoder norm*, $\|D_x\| / (\|D_x\| + \|D_y\|)$, says which: near 0.5 is
-shared, near 1 is exclusive to the tower, near 0 exclusive to the language model. For more, see [6.5].
+A feature has two decoder rows, $D_x$ in the tower's space and $D_y$ in the language model's. When the feature
+fires, how much does it write to each side? Its *relative decoder norm* $\|D_x\| / (\|D_x\| + \|D_y\|)$
+is near 1 if it writes mostly to the tower, near 0 if mostly to the language model. Equal lengths give 0.5.
+That tells us how the decoder uses the feature. It can't tell us which details of a dog survived the projector.
+For more, see [6.5].
 '''
 
 # ! CELL TYPE: markdown
@@ -1495,9 +1513,13 @@ r'''
 > You should spend up to 10 minutes on this exercise.
 > ```
 
-Implement `crosscoder_loss(x, y, x_hat, y_hat)`: the unexplained fraction of both streams together, the sum of both squared
-errors over the sum of both streams' variances (each around its own mean). Using one shared denominator, rather than
-a fraction for each stream, keeps either stream from drowning out the other's error.
+Implement `crosscoder_loss(x, y, x_hat, y_hat)`. Add the two sums of squared errors and divide by the
+combined sum of squared deviations, centring each stream on its own mean vector.
+
+Which stream counts more? Imagine two one-dimensional streams with values $(-10,10)$ and $(-1,1)$.
+If you reconstruct one perfectly and predict the mean for the other, missing the first costs $100/101$,
+while missing the second costs $1/101$. The pooled loss weights each unexplained fraction by that stream's
+total variance. That's why the training loop centres and scales the two inputs separately before fitting.
 '''
 
 # ! CELL TYPE: code
@@ -1566,13 +1588,13 @@ if MAIN:
 # ! TAGS: []
 
 r'''
-Now train two crosscoders, 4,096 features and $k = 32$ like the others. One sees the real pairs: the tower's vector for a patch and
-the language model's token for that patch. The other is the control: it is given the same tower vectors, paired with the layer-14
-token at the *same position of a different photo* (a deranged pairing of the photos), so it has the right kind of data on both sides
-and no correspondence between them. The training loop is given below; it calls your `crosscoder_encode` and `crosscoder_loss`.
+Now train two crosscoders, each with 4,096 features and $k = 32$. One pairs the tower's vector for a patch with
+the language model's token for that patch at layer 14. For the control, keep the tower vector and take the
+layer-14 token at the *same position in a different photo*. We've broken the match between photos but kept
+the grid position. What could both sides still encode? The loop calls your `crosscoder_encode` and `crosscoder_loss`.
 
 **Make a prediction first:** in the crosscoder trained on real pairs, what share of the features will be exclusive to one side
-(one side's decoder norm at least three times the other's: a relative decoder norm above 0.75 or below 0.25)? And in the control?
+(one decoder norm more than three times the other, so the relative norm is above 0.75 or below 0.25)? And in the control?
 '''
 
 # ! CELL TYPE: code
@@ -1656,20 +1678,22 @@ deranged pairs  explained variance: tower 0.796, language model 0.807; exclusive
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-Each bar counts the crosscoder's features at one relative decoder norm: 0 means a feature writes only to the language model, 1 only
-to the vision tower, 0.5 equally. With real pairs the features sit in one narrow peak near 0.56, so almost none (0.1%) is
-exclusive, and the tower and the language model are rebuilt almost as well as by the single-stream models (0.827 and 0.857). With deranged
-pairs the same code has no shared structure to use, so the peak splits into two groups that write to one side only: 59% of the features
-are exclusive and the median moves to 0.72. A crosscoder does not impose sharing, it finds as much of it as there is, and for the tower
-and the layer-14 image tokens that is nearly everything.
+The horizontal axis tells you how the lengths of a feature's two decoder rows compare. A value of 0 means
+only the language model row has nonzero length, 1 means only the tower row does, and 0.5 means equal lengths.
+With real pairs the median is 0.56 and just 0.1% of features meet our exclusivity threshold. With different
+photos the median moves to 0.72 and 59% meet it. Matching photos matters for this fit. To check how much of
+the remaining balance comes from position, try shuffling the patch index as well.
+
+The explained variances describe the fit on the first 30,000 of the 100,000 rows available for training.
+To test how well the code works on new photos, set some photos aside before sampling any patches.
 </details>
 
 ## Summary of 3️⃣
 
 - A cross-modal feature is one whose best concept scores at least 0.3 on image tokens and on held-out word tokens. In the SAE at
   layer 14 that is 45 of 4,096 (0 with deranged pairings), and 85 at layer 22.
-- An SAE trained on images only has as many (60 at layer 14, 97 at layer 22): the word's direction is already in the image
-  features, which training on words does not add.
+- The image-only SAE finds 60 such features at layer 14 and 97 at layer 22. Text examples in the SAE's
+  training set are optional for this result. The counts leave open which directions the two SAEs share.
 - A crosscoder between the tower and the language model has 0.1% exclusive features with real pairs and 59% with deranged
   pairs (explained variance 0.827 and 0.857 on real pairs, 0.796 and 0.807 on deranged).
 '''
@@ -1689,20 +1713,29 @@ r'''
 r'''
 ## Does the model use them?
 
-A feature that lights up on a dog tells you the stream holds something about dogs. It doesn't tell you the model *reads* it when
-it answers. To find out, we ask the model "What is the main object in this image? Answer with one word." and score the answer by
-how far the correct word's probability sits above all 55 others (a log-odds margin, over the first token of each of the 56
-words in lower case and capitalised). Then:
+Does a feature that lights up on a dog help the model name it? We'll ask "What is the main object in this
+image? Answer with one word." For each of 56 names, we sum the probabilities of its first token in lower case
+and capitalised form. Our margin is the log of the target's mass divided by the combined mass of the other 55.
 
-1. **Attribute.** Take the gradient of that margin with respect to the residual stream at an image token. The SAE writes the
-   stream as a sum of its features' decoder rows, so feature $f$'s share of the margin is its activation times the gradient
-   projected on its decoder row: $z_f\,(\nabla_u\, m \cdot W_{dec,f})$, where $u$ is the stream in the SAE's scaling.
+Suppose the dog's share of these scores falls from 60% to 40%, and its nearest rival rises from 15% to 35%.
+Does the winning class change? Does the sign of the margin change?
+
+<details>
+<summary>Answer</summary>
+
+The dog still ranks first. But its share falls below half, so the margin goes from positive to negative.
+A sign change can happen even when the winner stays the same. We haven't asked the model to generate a full word.
+</details>
+
+1. **Attribute.** Take the gradient of the margin with respect to the residual stream at an image token.
+   A first-order estimate of how much removing feature $f$ would lower the margin is
+   $z_f\,(\nabla_u\, m \cdot W_{dec,f})$, where $u$ is the stream in the SAE's scaling.
 2. **Ablate.** Take the chosen features' contributions $z_f W_{dec,f}$ out of the stream at the object's image tokens and run
    the rest of the model on it. Everything the SAE did *not* explain stays in place, which is the point of the "error term": we
    change the features and nothing else.
 
-We do both at the SAE for layer 14, where the language model has had time to read the picture but has not yet moved the answer
-to the last position. The object's tokens are those you found with `patch_masks`, in both of the model's views of the image.
+We'll use the layer-14 SAE so we can compare the features chosen by attribution with the ones we found
+in Part 3. We edit the object's tokens in both views of the image.
 '''
 
 # ! CELL TYPE: markdown
@@ -1815,21 +1848,24 @@ of the chosen contributions at every position. Subtract it from `h`.
 
 ## Running the study
 
-The function below does the bookkeeping for 200 photos whose main object is one of the 56 words: for each it finds the object's
-image tokens and the same number of background tokens (in both views), gets the margin and its gradient at layer 14, picks the 5
-features with the largest total attribution over the object's tokens, and reruns the model with five different edits:
+Start with the first 200 photos whose main object is one of the 56 words. Keep photos with at least four
+object cells and four background cells. Sample as many background cells as object cells, up to the number
+available. Use both views for each cell. At layer 14, rank features by total attribution across the object's
+tokens, then run five edits.
 
-- the **top-5 object features** removed at the object's tokens;
-- **five random features** that are active at the object's tokens, removed there (the control for "any five features");
-- the top-5 features *of the background tokens*, removed at as many background tokens (the control for "tokens that matter");
-- the top-5 object features removed at the background tokens instead (the control for "where the features act");
-- **every** feature active at the object's tokens, removed there (the most the SAE can take out).
+- Remove the **top five object features** at the object's tokens.
+- Remove **five random active features** at the same tokens. Would any five do?
+- Remove the background's top five features at the sampled background tokens.
+- Remove the object's top five features at those background tokens. Does location matter?
+- Remove every active feature at the object's tokens. How much can the whole dictionary change?
 
 Each rerun changes the residual stream at one layer only and nothing else about the image or the question.
 
-**Make a prediction first:** the typical clean margin is about 1.4 log-odds (the model names the main object correctly for about
-two photos in three). By how much will removing the top-5 object features at the object's tokens lower it, as a fraction of
-what removing *every* active feature there lowers it? And what will five random features do?
+The printout labels a positive margin “correct”. The last column, “answers that turn wrong”, measures the
+fraction of initially positive margins that become negative. Neither number measures top-1 accuracy.
+
+**Make a prediction first:** what fraction of the mean margin drop from removing *every* active feature at the
+object will you get from removing only the top five? How close will five random active features come?
 '''
 
 # ! CELL TYPE: code
@@ -1940,26 +1976,30 @@ share of the chosen features that are cross-modal (score &gt;= 0.3): top-5 objec
 
 </details>
 
-<details>
-<summary>Help - how should I interpret this?</summary>
+How do the top five compare with all active features? What does the last column tell you about the winning class?
 
-Each bar is the mean change in the answer margin (the log-odds of the object's name against 55 other names), over 198 photos with a clean
-margin of 1.36. Taking out the top-5 object features at the object's image tokens lowers it by 0.94 and turns 9% of the answers wrong.
-Five random active features at the same tokens lower it by 0.01. Top-5 *background* features at background tokens lower it by 0.37, and
-the top-5 object features at background tokens by 0.27, so the object's features matter more at the object than elsewhere, but not
-only there. Removing every active object feature lowers it by 1.16, so the five features account for about four fifths of what the whole set
-does. Only 7% of the five chosen features are cross-modal, against 1% of the random ones: attribution picked features
-that move the answer, and few of them are the ones that also answer to the word.
+<details>
+<summary>Answer</summary>
+
+We kept 198 of the 200 photos. The clean margin averages 1.36 and is positive on 66% of them. Removing
+the top five features at the object's tokens lowers the mean by 0.94. Of the initially positive margins,
+9% turn negative. We'd need the individual class rankings to count changes of winner.
+
+The mean drop for all active features is 1.16, so the top-five drop is about 81% as large. Five random active
+features cost 0.01. At background tokens, removing the background's top five costs 0.37 and removing the
+object's top five costs 0.27. Both the choice of features and where we edit them matter.
+
+Across photos, 7% of the top-five selections pass Part 3's cross-modal test, compared with 1% of the random
+selections. A feature qualifies for *any* concept it passes on, even if that concept differs from this photo's target.
 </details>
 
 ## Summary of 4️⃣
 
-- Attribution (`feature_attribution`: code times the gradient through the decoder) picks the features that move the answer, and
-  `ablate_features` removes them but keeps what the SAE does not explain.
-- At layer 14 the top-5 object features lower the margin by 0.94 (9% of answers turn wrong), against 0.01 for five random active
-  features, 0.37 for the top-5 background features at background tokens, and 1.16 for every active object feature.
-- Only 7% of the chosen features are cross-modal in the sense of Part 3: the features that move the answer are mostly not the
-  ones that the word shares.
+- We used activation times gradient to rank features, then removed their decoder contributions while
+  preserving the SAE's reconstruction error.
+- At layer 14 the mean margin drops by 0.94 for the top five, 0.01 for five random active features
+  and 1.16 for all active features at the object's tokens. A margin sign change can leave the winner unchanged.
+- Only 7% of the top-five selections pass the cross-modal threshold for at least one concept.
 '''
 
 # ! CELL TYPE: markdown
@@ -2437,9 +2477,9 @@ r'''
   model that sees the image through a different connector, may share more or less.
 - **A few layers and a few settings.** We looked at four layers for the SAEs, one layer for the ablation and one width and
   sparsity ($4{,}096$ features, $k = 32$). A wider dictionary can split a shared feature into an image part and a word part.
-- **COCO's concepts, as single words in written sentences.** The 51 concepts are objects with one-token names, and the words come
-  from 20 templates we wrote, not from captions people wrote for the photos. Whether the features survive in real captions,
-  and for concepts that aren't objects (a mood, a colour, a material), is open.
+- **COCO's concepts, as single words in written sentences.** Of our 56 one-token object words, 53 have at least
+  60 inside image tokens and enter the concept scores. We wrote the 20 sentence templates. Would the features
+  survive in real captions, or for concepts like a mood, a colour or a material?
 - **A score and a threshold we chose.** "Cross-modal" meant at least 0.3 on both sides for one concept. The counts move with that
   threshold (Part 3 shows 0.2, 0.3 and 0.5), and the controls tell you how much of a count is chance, not which features
   are the right ones.

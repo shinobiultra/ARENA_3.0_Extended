@@ -12,7 +12,7 @@ import nbformat
 from PIL import Image
 
 # Existing media PNGs stay the full-resolution figures for the instruction pages.
-COMPACT_SECTIONS = frozenset({"12.2", "12.3", "12.7", "13.4"})
+COMPACT_SECTIONS = frozenset({"12.2", "12.3", "12.7", "13.1", "13.4"})
 # Only these image grids need lossy previews. Keep plots and measurements lossless.
 JPEG_QUALITY = {
     ("12.7", "sam_edits.png"): 99,

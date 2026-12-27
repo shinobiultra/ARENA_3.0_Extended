@@ -833,8 +833,8 @@ chapters:
       exercise_dir: part1_diffusion_cross_attention
       page_file: 01_[13.1]_Diffusion_Models_and_Cross-Attention_Attribution.md
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-05.png
-      streamlit_description: Build the noising step, the noise-prediction loss, cross-attention and DDPM and DDIM samplers for a tiny text-conditioned diffusion model you train, read its attention against exact object masks, then capture Stable Diffusion 1.5's cross-attention into a heat map for every word and test it against function-word, shuffled-map and null-prompt controls and word removal.
-      streamlit_description_short: Build the noising step, the noise-prediction loss, cross-attention and DDPM and DDIM samplers for a tiny text-conditioned diffusion model you train, read its attention against exact object masks, then capture Stable Diffusion 1.5's cross-attention into a heat map for every word and test it against function-word, shuffled-map and null-prompt controls and word removal
+      streamlit_description: Turn Stable Diffusion 1.5's cross-attention into a heat map for every word and meet a map for something that isn't in the picture. Build and train a tiny diffusion model (noising, loss, cross-attention, DDPM and DDIM), lie to it about scenes with exact masks, count where the maps of missing words point, then delete words from the same noise and block only the looks at them, against another word's map, other pictures and a baseline without attention.
+      streamlit_description_short: Turn Stable Diffusion 1.5's cross-attention into a heat map for every word and meet a map for something that isn't in the picture
     - id: 2_denoising_time_causal_patching
       number: '13.2'
       title: Denoising-Time Causal Patching
@@ -898,16 +898,16 @@ chapters:
       exercise_dir: part2_vjepa
       page_file: 02_[14.2]_V-JEPA_and_Video_World_Models.md
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-15-3.png
-      streamlit_description: Build V-JEPA from tubelets, tube masks, a visible-only encoder, a latent predictor and an EMA target, train it and a pixel-reconstruction twin on bouncing balls behind an occluder, and compare what each objective learns about position, velocity and hidden balls against persistence baselines, a random encoder and raw pixels; then extract features from released V-JEPA 2 and VideoMAE and test object permanence with a random-token control. VideoPrism is a reading only; V-JEPA 2.1 dense features stay out.
-      streamlit_description_short: Build V-JEPA from tubelets, tube masks, a visible-only encoder, a latent predictor and an EMA target, train it and a pixel-reconstruction twin on bouncing balls behind an occluder, and compare what each objective learns about position, velocity and hidden balls against persistence baselines, a random encoder and raw pixels; then extract features from released V-JEPA 2 and VideoMAE and test object permanence with a random-token control
+      streamlit_description: 'Film a ball that rolls behind a bar at two speeds, in clips whose hidden frames are pixel-identical, and ask V-JEPA 2 where it is: fit a ball detector on its tokens, draw time-by-position maps with the true paths on top, score the trace, fool the score with maps that never move, and test the result with a time-shuffled control, ghost balls, a refitted detector and a same-speed pair (VideoMAE as a second encoder). Run the released predictor on clips whose future is cut out and compare the speed it draws with the true one, train small predictors on the frozen tokens towards what will be seen or what is there, then build the rest of V-JEPA (tubelets, tube masks, visible-only encoder, EMA target) and work out when its loss can be cheated. VideoPrism is a reading only; V-JEPA 2.1 dense features stay out.'
+      streamlit_description_short: 'Film a ball that rolls behind a bar at two speeds, in clips whose hidden frames are pixel-identical, and ask V-JEPA 2 where it is: fit a ball detector on its tokens, draw time-by-position maps with the true paths on top, score the trace, fool the score with maps that never move, and test the result with a time-shuffled control, ghost balls, a refitted detector and a same-speed pair (VideoMAE as a second encoder)'
     - id: 3_action_conditioned_planning
       number: '14.3'
       title: Action-Conditioned World Models and Latent Planning
       exercise_dir: part3_action_conditioned_planning
       page_file: 03_[14.3]_Action-Conditioned_World_Models_and_Latent_Planning.md
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-15-3.png
-      streamlit_description: Fit an action-conditioned cart predictor, optimize bounded action sequences and inspect feedback and controllability interventions; released video encoders and robot qualification remain pending.
-      streamlit_description_short: Fit an action-conditioned cart predictor, optimize bounded action sequences and inspect feedback and controllability interventions; released video encoders and robot qualification remain pending
+      streamlit_description: 'Plan to a picture: train an action-conditioned predictor on a frozen V-JEPA 2''s features of a rendered two-jointed arm, search for actions that make the imagined latent match a goal image with CEM, open-loop and receding-horizon, against shuffled-action and random controls, then ask with action Jacobians and probes which directions of the latent the actions can reach.'
+      streamlit_description_short: 'Plan to a picture: train an action-conditioned predictor on a frozen V-JEPA 2''s features of a rendered two-jointed arm, search for actions that make the imagined latent match a goal image with CEM, open-loop and receding-horizon, against shuffled-action and random controls, then ask with action Jacobians and probes which directions of the latent the actions can reach'
     - id: 4_jepa_family
       number: '14.4'
       title: The JEPA Family

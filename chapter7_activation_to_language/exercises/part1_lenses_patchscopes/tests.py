@@ -317,8 +317,9 @@ def test_patchscope_controls(patchscope_controls: Callable):
         cfg = SimpleNamespace(device='cpu')
 
         def __call__(self, tokens):
-            assert t.equal(tokens, target.expand(3, -1)), 'Broadcast the target prompt across source examples'
-            return t.tensor([[[0., 0., 1.]]]).expand(3, 2, 3)
+            # The unpatched target can run once or once per country.
+            assert tokens.shape[0] in (1, len(answers)) and t.equal(tokens, target.expand_as(tokens))
+            return t.tensor([[[0., 0., 1.]]]).expand(len(tokens), 2, 3)
 
     model = Model()
 
@@ -345,9 +346,9 @@ def test_patchscope_controls(patchscope_controls: Callable):
     assert result.keys() == expected.keys()
     for key, value in expected.items():
         assert abs(result[key] - value) < 1e-6, f'Incorrect accuracy for {key}'
-    assert source_calls == [-1, 0] and len(calls) == 3
-    for actual, expected_vectors in zip(calls, (vectors, random, bos)):
-        t.testing.assert_close(actual, expected_vectors)
+    assert set(source_calls) == {-1, 0}, 'Use the country token and BOS as the two source positions'
+    for expected_vectors in (vectors, random, bos):
+        assert any(t.equal(actual, expected_vectors) for actual in calls), 'Check all three patched inputs'
     for actual, saved in zip((vectors, bos, target, answers), snapshots):
         t.testing.assert_close(actual, saved, msg='Controls must not mutate source data or targets')
     print('All tests in `test_patchscope_controls` passed!')
@@ -370,6 +371,18 @@ def test_attention_lens(attention_lens: Callable, model: HookedTransformer):
     def read(x):  # a (batch, d_model) vector written to the stream -> its direct effect on the answer's logit
         x = x - x.mean(-1, keepdim=True)
         return ((x / scale) * model.W_U[:, answers].T).sum(-1)
+
+    # A head permutation preserves the total but changes the ranking.
+    output_weights = model.W_O
+    per_layer = []
+    for layer in range(cfg.n_layers):
+        z = cache["z", layer][:, -1].transpose(0, 1)  # (head, batch, d_head)
+        writes = t.bmm(z, output_weights[layer])  # (head, batch, d_model)
+        per_layer.append(read(writes))
+    t.testing.assert_close(
+        heads, t.stack(per_layer), atol=1e-3, rtol=1e-3,
+        msg="Check each layer and head separately. Keep the same head order as the cache.",
+    )
 
     rest = read(cache["hook_embed"][:, -1] + cache["hook_pos_embed"][:, -1])
     for layer in range(cfg.n_layers):

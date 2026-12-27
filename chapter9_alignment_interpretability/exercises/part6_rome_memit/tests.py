@@ -252,16 +252,25 @@ def test_random_prefix_keys(random_prefix_keys: Callable, model, locate_subject_
     prefixes = ["", "It was a sunny day. ", "Therefore, "]
     layer = 1
     keys = random_prefix_keys(model, requests, layer, prefixes)
+    last_keys = random_prefix_keys(model, requests, layer, prefixes, position="last")
     assert keys.shape == (2, model.cfg.d_mlp), f"Expected shape (n_requests, d_mlp) = {(2, model.cfg.d_mlp)}, got {tuple(keys.shape)}"
+    assert last_keys.shape == keys.shape, 'Changing position to "last" should preserve the shape'
     for i, req in enumerate(requests):
         expected = 0
+        expected_last = 0
         for prefix in prefixes:
             text = prefix + req.text
             position = locate_subject_tokens(model.tokenizer, text, req.subject)[-1]
             _, cache = model.run_with_cache(model.to_tokens(text))
-            expected = expected + cache[f"blocks.{layer}.mlp.hook_post"][0, position] / len(prefixes)
+            post = cache[f"blocks.{layer}.mlp.hook_post"]
+            expected = expected + post[0, position] / len(prefixes)
+            expected_last = expected_last + post[0, -1] / len(prefixes)
         t.testing.assert_close(keys[i], expected, atol=1e-3, rtol=1e-3,
                                msg=f"Request {i}: should be the mean over prefixes of the key at the subject's last token")
+        t.testing.assert_close(
+            last_keys[i], expected_last, atol=1e-3, rtol=1e-3,
+            msg=f'Request {i}: with position="last", average over the last token of each unpadded prompt.',
+        )
     print("All tests in `test_random_prefix_keys` passed!")
 
 
@@ -385,6 +394,21 @@ def test_continuation_logprobs(continuation_logprobs: Callable, model):
         assert math.isclose(out[i].item(), expected, rel_tol=1e-2, abs_tol=1e-2), (
             f"{prompt!r} + {target!r}: expected the mean log-prob over the target's {len(t_ids)} tokens, {expected:.4f}, "
             f"got {out[i].item():.4f}"
+        )
+
+    # An edit reaches this score through fwd_hooks. Replace the final residual with a known vector.
+    def zero_residual(resid, hook):
+        return t.zeros_like(resid)
+
+    hooks = [(f"blocks.{model.cfg.n_layers - 1}.hook_resid_post", zero_residual)]
+    edited = continuation_logprobs(model, prompts, targets, fwd_hooks=hooks)
+    zero = model.W_E.new_zeros(1, 1, model.cfg.d_model)
+    logp = model.unembed(model.ln_final(zero))[0, 0].log_softmax(-1)
+    for i, target in enumerate(targets):
+        ids = model.to_tokens(" " + target, prepend_bos=False)[0]
+        expected = logp[ids].mean().item()
+        assert math.isclose(edited[i].item(), expected, rel_tol=1e-3, abs_tol=1e-3), (
+            f"{target!r}: check that you pass fwd_hooks to the model when scoring an edited continuation."
         )
     print("All tests in `test_continuation_logprobs` passed!")
 
