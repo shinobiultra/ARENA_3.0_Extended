@@ -1,0 +1,72 @@
+{
+ "prompts": 27,
+ "tokens": 80,
+ "tries": {
+  "1": {
+   "score": {
+    "mean": -3.753,
+    "interval": [
+     -3.934,
+     -3.564
+    ]
+   },
+   "repeats": {
+    "mean": 0.008,
+    "interval": [
+     0.004,
+     0.011
+    ]
+   },
+   "loops": 0
+  },
+  "4": {
+   "score": {
+    "mean": -2.173,
+    "interval": [
+     -2.311,
+     -2.031
+    ]
+   },
+   "repeats": {
+    "mean": 0.028,
+    "interval": [
+     0.016,
+     0.045
+    ]
+   },
+   "loops": 0
+  },
+  "16": {
+   "score": {
+    "mean": -1.343,
+    "interval": [
+     -1.498,
+     -1.176
+    ]
+   },
+   "repeats": {
+    "mean": 0.22,
+    "interval": [
+     0.15,
+     0.299
+    ]
+   },
+   "loops": 2
+  }
+ },
+ "more repeats with 16 tries than with 1": 26,
+ "fewer": 0,
+ "left out": 5,
+ "repeats without leaving any out": {
+  "1": 0.008,
+  "4": 0.026,
+  "16": 0.231
+ },
+ "example": {
+  "prompt": "The bakery on the corner sells",
+  "loops": true,
+  "1": "lamb staples like lavender oil, almond oil, almond milk, and nix type eggs. The neon sign reads \"Don't eat it\" On Monday night, they threw open on the street for a \"600 word\" American Express card form. Wikipedia on the skeptic's site selected it because it thought it sounded like the religious categories Reich had proposed with his version of the concept of Western addresses",
+  "4": "vegan-friendly baked goods all year round. She takes time out of her busy schedule to talk about her family and their journey to a vegan lifestyle. Rebekah: I'm a 31-year-old mom from San Diego who's been looking forward to relocating to New York City for some time. What was it like growing up in South Dakota? My cousins",
+  "16": "bread for $5. The bakery on the corner sells bread for $5. The bakery on the corner sells bread for $5. The bakery on the corner sells bread for $5. The bakery on the corner sells bread for $5. The bakery on the corner sells bread for $5. The bakery on the corner sells bread for"
+ }
+}

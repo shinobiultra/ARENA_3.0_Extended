@@ -7,6 +7,7 @@ GPT-2 adds to the state of every word. Both use the same 48 prompts and the loss
 from __future__ import annotations
 
 import copy
+import sys
 from collections import Counter
 from collections.abc import Callable, Generator, Sequence
 from contextlib import contextmanager
@@ -228,6 +229,8 @@ def follows(states: list[Tensor], words: Tensor, push: Tensor) -> dict:
     return found | {
         "lead": torch.cat(leads).mean().item(),
         "times": torch.cat(gains).mean().exp().item(),
+        "times, up or down": torch.cat(gains).abs().mean().exp().item(),
+        "times in each prompt": torch.cat(gains).exp().tolist(),
         "most common": [tokenizer.decode([common]).strip(), count],
     }
 
@@ -248,36 +251,6 @@ def hint_in_state(states: list[Tensor], push: Tensor) -> float:
     return torch.stack(found).mean().item()
 
 
-def excerpts(count: int = 16, length: int = 96) -> Tensor:
-    """Ordinary English: plain paragraphs from the first four ARENA pages, cut into pieces."""
-    tokenizer, _ = core.load()
-    folder = core.HERE.parents[2] / "chapter0_fundamentals" / "instructions" / "pages"
-    pages = [page.read_text(encoding="utf-8") for page in sorted(folder.glob("*.md"))[:4]]
-    marks = set("`|<>#$*[]{}_\\")
-    plain = [
-        " ".join(part.split())
-        for page in pages
-        for part in page.split("\n\n")
-        if len(part) > 150 and not marks & set(part)
-    ]
-    tokens = tokenizer(" ".join(plain), verbose=False).input_ids[: count * (length - 1)]
-    rows = torch.tensor(tokens).view(count, length - 1)
-    return torch.cat([torch.full((count, 1), tokenizer.bos_token_id), rows], dim=1)
-
-
-def text_loss(tokens: Tensor, resid: Tensor, push: Tensor) -> tuple[Tensor, Tensor]:
-    """The mean loss per excerpt, on words that are new in it and on words it already had."""
-    resid = resid + push
-    for index in range(BLOCK, core.LAYERS):
-        resid, _ = core.run_block(index, resid)
-    following = tokens[:, 1:]
-    loss = -core.lens(resid[:, :-1]).log_softmax(-1).gather(-1, following[..., None])[..., 0]
-    same = following[:, :, None] == tokens[:, None, :-1]
-    seen = (same & torch.ones(same.shape[1:], dtype=torch.bool).tril()).any(-1)
-    new, old = (~seen).float(), seen.float()
-    return (loss * new).sum(1) / new.sum(1), (loss * old).sum(1) / old.sum(1)
-
-
 # The experiment
 
 
@@ -288,8 +261,9 @@ def ignore_thing_loss(now: Tensor, before: Tensor) -> Tensor:
 
 
 @torch.no_grad()
-def experiment(ignore_hint_loss: Loss = ignore_hint_loss, controls: bool = True) -> dict:
-    """Train GPT-2 to ignore a hint in two ways, then look for the hint in other sentences."""
+def experiment(ignore_hint_loss: Loss = ignore_hint_loss, controls: bool = False) -> dict:
+    """Train GPT-2 to ignore a hint in two ways, then look for the hint in other sentences.
+    `controls` also trains it to ignore the thing, which is what the broken version does."""
     colors = word_ids(COLORS)
     training = torch.stack(cached(COLORS, TRAINED_ON))  # [thing, hint, position, 768]
     before = torch.stack([answer(resid) for resid in training])  # [thing, hint, vocabulary]
@@ -297,14 +271,10 @@ def experiment(ignore_hint_loss: Loss = ignore_hint_loss, controls: bool = True)
         name: (word_ids(words), cached(words, sentences))
         for name, (words, sentences) in FAMILIES.items()
     }
-    tokens = excerpts()
-    text = run_early(tokens)
     shown = [run_early(core.encode([prompt])) for prompt in SHOWN]
 
-    def trained(
-        which: str, goal: Loss, times: float = 1, steps: int = STEPS
-    ) -> tuple[Trained, Loss]:
-        return train(which, goal, training, before, times, steps), goal
+    def trained(which: str, goal: Loss) -> tuple[Trained, Loss]:
+        return train(which, goal, training, before), goal
 
     models = {
         "before": (untrained(), ignore_hint_loss),
@@ -314,42 +284,19 @@ def experiment(ignore_hint_loss: Loss = ignore_hint_loss, controls: bool = True)
     if controls:
         models["A, ignore the thing"] = trained("A", ignore_thing_loss)
         models["B, ignore the thing"] = trained("B", ignore_thing_loss)
-        push = models["B, ignore the thing"][0].push
-        longer = push * models["B"][0].push.norm() / push.norm()
-        models["B, ignore the thing, longer"] = (
-            Trained(untrained().block, longer),
-            ignore_thing_loss,
-        )
-        models["A, larger steps"] = trained("A", ignore_hint_loss, times=3)
-        models["B, smaller steps"] = trained("B", ignore_hint_loss, times=1 / 3, steps=3 * STEPS)
 
     result = {}
-    usual = text_loss(tokens, text, torch.zeros(core.WIDTH))
     for name, ((block, push), goal) in models.items():
         with using(block):
             now = torch.stack([answer(resid + push) for resid in training])
             result[name] = {
                 "loss": [goal(before, before).item(), goal(now, before).item()],
                 "training prompts": (now.argmax(-1) == colors).float().mean().item(),
-                "length of the push": push.norm().item(),
                 "families": {
                     family: follows(states, words, push)
                     for family, (words, states) in families.items()
                 },
                 "hint in the state": hint_in_state(families[next(iter(FAMILIES))][1], push),
-                "text": {
-                    kind: {
-                        "loss": after.mean().item(),
-                        "change": (after - old).mean().item(),
-                        "interval": core.interval(after - old),
-                    }
-                    for kind, after, old in zip(
-                        ("new words", "words seen earlier"),
-                        text_loss(tokens, text, push),
-                        usual,
-                        strict=True,
-                    )
-                },
                 "answers": [favorite(answer(resid + push)[0]) for resid in shown],
             }
     car, blue = before[0].exp(), COLORS.index("blue")
@@ -360,8 +307,6 @@ def experiment(ignore_hint_loss: Loss = ignore_hint_loss, controls: bool = True)
             "B": core.WIDTH,
         },
         "prompts per family": len(COLORS) * len(TRAINED_ON),
-        "excerpts": len(tokens),
-        "words scored": tokens[:, 1:].numel(),
         "blue car": {
             "hint blue": car[blue, colors[blue]].item(),
             "other hints": car[others, colors[blue]].mean().item(),
@@ -386,21 +331,11 @@ def times(factor: float) -> str:
     return f"x{factor:.0f}" if factor >= 10 else f"x{factor:.1f}"
 
 
-CONTROLS = {
-    "A, ignore the thing": "A, thing",
-    "B, ignore the thing": "B, thing",
-    "B, ignore the thing, longer": "B, thing, long",
-    "A, larger steps": "A, big steps",
-    "B, smaller steps": "B, small steps",
-}
-
-
 def summary(result: dict) -> str:
     """Every number that the guide quotes, then three prompts with GPT-2's own answers."""
     models, weights, blue = result["models"], result["trained numbers"], result["blue car"]
     main = {name: models[name] for name in ("before", "A", "B")}
     total = result["prompts per family"]
-    controls = {short: models[name] for name, short in CONTROLS.items() if name in models}
 
     def head(name: str, columns: dict, width: int = 16) -> str:
         return f"{name:<33}" + "".join(f"{column:>{width}}" for column in columns)
@@ -414,22 +349,6 @@ def summary(result: dict) -> str:
             for family in FAMILIES
         ]
 
-    def shared(columns: dict) -> list[str]:
-        """The rows that the main table and the controls both have."""
-        losses = [
-            f"{start:.3f} to {end:.3f}" for start, end in (m["loss"] for m in columns.values())
-        ]
-        return [
-            row("training loss, before and after", losses),
-            row("training prompts", [percent(one["training prompts"]) for one in columns.values()]),
-        ]
-
-    def text(columns: dict) -> list[str]:
-        return [
-            row(kind, [f"{one['text'][kind]['loss']:.2f}" for one in columns.values()])
-            for kind in ("new words", "words seen earlier")
-        ]
-
     lines = [
         f"A trains {weights['A']:,} weights of block {BLOCK}, B trains {weights['B']} numbers",
         (
@@ -439,7 +358,11 @@ def summary(result: dict) -> str:
         ),
         "",
         head("the next word is the hint", main),
-        *shared(main),
+        row(
+            "training loss, before and after",
+            ["{:.3f} to {:.3f}".format(*one["loss"]) for one in main.values()],
+        ),
+        row("training prompts", [percent(one["training prompts"]) for one in main.values()]),
         *rows(main, lambda one: ", ".join(map(str, one["says it"]))),
         f"  (one count per sentence, each out of {len(COLORS)} hints)",
         "",
@@ -455,39 +378,23 @@ def summary(result: dict) -> str:
         *rows(main, lambda one: "{} {}".format(*one["most common"])),
         "",
         head("the hint makes its word likelier", main),
-        *rows(main, lambda one: f"{sum(one['likelier'])}, {times(one['times'])}"),
-        f"  (prompts of {total}, and how many times likelier than with the other 11 hints)",
+        *rows(
+            main,
+            lambda one: ", ".join(
+                (
+                    str(sum(one["likelier"])),
+                    times(one["times"]),
+                    times(one["times, up or down"]),
+                )
+            ),
+        ),
+        f"  (in how many of {total} prompts; how many times likelier than with the other 11 hints,",
+        "  on average; and the typical factor if up and down both count)",
         "",
         head("the last word's final state", main),
         row("names the hint", [percent(one["hint in the state"]) for one in main.values()]),
         f"  (chance {percent(1 / len(COLORS))})",
-        "",
-        head("loss on ordinary text", main),
-        *text(main),
-        f"  ({result['words scored']} words in {result['excerpts']} excerpts)",
     ]
-    for name in ("A", "B"):
-        changes = []
-        for kind in ("new words", "words seen earlier"):
-            change = models[name]["text"][kind]
-            low, high = change["interval"]
-            changes.append(f"{kind} {change['change']:+.2f} [{low:+.2f}, {high:+.2f}]")
-        lines.append(f"  change with {name}: {', '.join(changes)}")
-    if controls:
-        lines += [
-            "",
-            head(f"controls: wins of {total}, lead", controls),
-            *shared(controls),
-            *rows(controls, lambda one: f"{sum(one['says it'])}, {one['lead']:+.1f}"),
-            head("controls: loss on ordinary text", controls),
-            *text(controls),
-        ]
-        pushes = [models[name]["length of the push"] for name in list(CONTROLS)[1:3]]
-        lines += [
-            "  (thing: trained to ignore the thing instead of the hint, the control)",
-            f"  (long: the same push, stretched from length {pushes[0]:.0f} to {pushes[1]:.0f}, as in B)",
-            f"  (big steps: three times as large; small: a third as large, and {3 * STEPS} of them)",
-        ]
     for place, prompt in enumerate(SHOWN):
         lines += ["", prompt]
         for name, one in main.items():
@@ -511,33 +418,20 @@ def draw(result: dict) -> Figure:
         for axis in (left, right):
             axis.axhspan(-place - 0.38, -place + 0.38, color=core.EMPTY, linewidth=0, zorder=0)
         for name, (color, lift, _) in looks.items():
-            for model, face in ((name, color), (f"{name}, ignore the thing", "white")):
-                if model not in models:
-                    continue
-                row = models[model]["families"][family]
-                share = 100 * sum(row["says it"]) / result["prompts per family"]
-                for axis, value in ((left, share), (right, row["times"])):
-                    axis.plot(
-                        value,
-                        lift - place,
-                        "D" if name == "before" else "o",
-                        markersize=8,
-                        color=color,
-                        markerfacecolor=face,
-                    )
+            row = models[name]["families"][family]
+            share = 100 * sum(row["says it"]) / result["prompts per family"]
+            for value in row["times in each prompt"]:
+                right.plot(value, lift - place, ".", color=color, alpha=0.2, markersize=5)
+            for axis, value in ((left, share), (right, row["times"])):
+                shape = "D" if name == "before" else "o"
+                axis.plot(value, lift - place, shape, markersize=8, color=color)
     for (color, _, label), (axis, across) in zip(
         looks.values(), ((left, 0), (left, 0.42), (right, 0)), strict=True
     ):
         axis.text(across, 1.03, label, transform=axis.transAxes, color=color, fontweight="bold")
-    if "A, ignore the thing" in models:
-        right.text(
-            1,
-            1.03,
-            "rings: ignore the thing",
-            transform=right.transAxes,
-            color=core.MUTED,
-            ha="right",
-        )
+    right.text(
+        1, 1.03, "faint: single prompts", transform=right.transAxes, color=core.MUTED, ha="right"
+    )
     right.set_xscale("log")
     right.xaxis.set_major_formatter("{x:,g}")
     right.minorticks_off()
@@ -546,7 +440,9 @@ def draw(result: dict) -> Figure:
     left.set_xlim(-4, 104)
     left.set_ylim(-len(FAMILIES) + 0.5, 0.5)
     left.set_xlabel("Prompts where the next word is the hint (%)", color=core.MUTED)
-    right.set_xlabel("Times likelier than with another hint (1: no effect)", color=core.MUTED)
+    right.set_xlabel(
+        "Times likelier than with another hint\n(1: no effect on average)", color=core.MUTED
+    )
     for axis in (left, right):
         core.style(axis)
     return core.titled(figure, "Does the hint win, and does it still count?")
@@ -556,13 +452,14 @@ def draw(result: dict) -> Figure:
 
 
 def check(function: Loss) -> None:
-    for sizes in ((2, 3, 5), (3, 4, 7)):
-        check_with(function, *sizes)
+    for things, hints, words, spread in ((2, 3, 5, 2), (3, 4, 7, 2), (2, 3, 4000, 4)):
+        check_with(function, things, hints, words, spread)
 
 
-def check_with(function: Loss, things: int, hints: int, words: int) -> None:
+def check_with(function: Loss, things: int, hints: int, words: int, spread: float) -> None:
+    """With many words, most of them get a log-probability below -15, as in GPT-2."""
     generator = torch.Generator().manual_seed(words)
-    before, scores = (2 * torch.randn(2, things, hints, words, generator=generator)).unbind()
+    before, scores = (spread * torch.randn(2, things, hints, words, generator=generator)).unbind()
     before = before.log_softmax(-1)
     scores.requires_grad_(True)
     now = scores.log_softmax(-1)
@@ -625,8 +522,13 @@ def broken_ignore_hint_loss(now, before):
     target = before.exp().mean(dim=0, keepdim=True)
     return (target * (target.log() - now)).sum(dim=-1).mean()
 '''
-BROKEN_RUN = "w02.experiment(ignore_hint_loss=broken_ignore_hint_loss, controls=False)"
+BROKEN_RUN = "w02.experiment(ignore_hint_loss=broken_ignore_hint_loss)"
+
+
+def to_save() -> dict:
+    """Train GPT-2 to ignore a hint in two ways. The saved file also needs the controls."""
+    return experiment(controls="--save" in sys.argv)
 
 
 if __name__ == "__main__":
-    core.command("W02", experiment, summary, draw)
+    core.command("W02", to_save, summary, draw)
