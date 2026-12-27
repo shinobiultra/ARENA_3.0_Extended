@@ -106,18 +106,23 @@ def against(
     return rows
 
 
-def judged_by(who: str) -> dict:
-    """W56's test for somebody else's doubt about the totals that Qwen wrote.
+def read_by(who: str) -> tuple[bills.Answers, Tensor]:
+    """The totals by Qwen that somebody else has read, and how much this reader doubts them.
 
-    It covers the bills with a right and a wrong total. If somebody read only some of them, the
-    others are left out.
+    These are totals of the bills that Qwen got right in one order and wrong in another. A reader
+    may have seen only some of them.
     """
     kept = bills.stored()
     doubts, rows = kept["others"][who], kept["home"]["rows"]
     pairs = zip(kept["others"]["rows"], doubts, strict=True)
     read = [(rows[i], doubt) for i, doubt in pairs if doubt is not None]  # 0.0 is a doubt, too
-    some = bills.answers(kept["home"], [row for row, _ in read])
-    return verdict(w56.same_bill(torch.tensor([x for _, x in read]), some.wrong, some.bill))
+    return bills.answers(kept["home"], [row for row, _ in read]), torch.tensor([x for _, x in read])
+
+
+def judged_by(who: str) -> dict:
+    """W56's test for somebody else's doubt about the totals that Qwen wrote."""
+    some, doubt = read_by(who)
+    return verdict(w56.same_bill(doubt, some.wrong, some.bill))
 
 
 def on_its_own(some: bills.Answers) -> dict:
@@ -140,20 +145,23 @@ def same_question() -> dict[str, dict]:
 
     For comparison we also ask what a Qwen with honest probabilities would get. In its world, the
     right total is itself a draw from Qwen's probabilities, so we use one of the 20 draws for it.
+    Both then judge the other 19 draws, on the questions where both have something to compare.
     """
     kept, rng = bills.stored(), random.Random(0)
-    found: dict[str, list[float]] = {"the same question": [], "... if Qwen were honest": []}
+    names = "the same question", "... where we can compare", "... if Qwen were honest there"
+    found: dict[str, list[float]] = {name: [] for name in names}
     for row, seen in kept["samples"]:
         number = kept["home"]["rows"][row][0]
         right = sum(price for _, price in kept["home"]["bills"][number])
         totals = [(int(total), doubt) for total, times, doubt in seen for _ in range(times)]
         rng.shuffle(totals)
-        for name, share in (
-            ("the same question", one_question(totals, right)),
-            ("... if Qwen were honest", one_question(totals[1:], totals[0][0])),
-        ):
-            if share is not None:
-                found[name].append(share)
+        (drawn, _), *others = totals
+        shares = one_question(totals, right), *(one_question(others, x) for x in (right, drawn))
+        if shares[0] is not None:
+            found[names[0]].append(shares[0])
+        if None not in shares:
+            found[names[1]].append(shares[1])
+            found[names[2]].append(shares[2])
     return {name: verdict(torch.tensor(shares)) for name, shares in found.items()}
 
 
@@ -187,7 +195,10 @@ def rounds(with_rival_fixed: WithRivalFixed = with_rival_fixed) -> dict[str, dic
         },
         "2": {"another worked bill at the start": on_its_own(bills.moved(bills.OTHER_WORKED))},
         "3": {"Qwen3 on totals of its own": on_its_own(bills.larger())},
-        "4": {"Qwen3 reads the same totals": judged_by("larger")},
+        "4": {
+            "Qwen3 reads the same totals": judged_by("larger"),
+            "Qwen's own doubt on these bills": on_its_own(read_by("larger")[0]),
+        },
         "5": same_question(),
         "6": {"other things on the bill": on_its_own(bills.renamed())},
         "7": {
@@ -352,7 +363,12 @@ def summary(result: dict) -> str:
         "... with the last price held fixed ": result["at home, last price held fixed"],
     }
     lines = "\n".join(f"{name:<37}{say(row)}" for name, row in rows.items())
-    return f"{lines}\n\nThe strongest counterexample:\n\n{found['wrong']}\n\n{found['right']}"
+    dots = result["dots"]
+    above = sum(wrong > right for right, wrong in dots)
+    return (
+        f"{lines}\n\nThe figure takes one pair per bill: the wrong total has more doubt on {above} of "
+        f"{len(dots)} bills.\n\nThe strongest counterexample:\n\n{found['wrong']}\n\n{found['right']}"
+    )
 
 
 def draw(result: dict) -> Figure:
@@ -431,6 +447,10 @@ def check(function: WithRivalFixed) -> None:
     assert (function(rival, wrong, bill, rival) == 0.5).all(), (
         "A doubt that only repeats the rival should get exactly 0.5 here."
     )
+    tenths = torch.as_tensor(function(doubt, wrong, bill, rival / 10)).float()
+    assert sorted(round(x, 3) for x in tenths.tolist()) == got, (
+        "A rival can be any number. 0.1 and 0.7 are two different values."
+    )
     print("Your with_rival_fixed works.\n")
 
 
@@ -443,7 +463,7 @@ print(w60.table(w60.against(w60.last_price, with_rival_fixed)))
 def my_rival(lines, total):
     # `lines` are the things and prices in the order Qwen saw them, and `total` is what it wrote.
     prices = [price for _, price in lines]
-    return total % 2  # is the total an odd number? You can do better.
+    return prices[-1] == max(prices)  # does the largest price come last? You can do better.
 
 
 print(w60.table(w60.against(my_rival, with_rival_fixed)))

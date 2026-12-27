@@ -105,6 +105,21 @@ def one_number_per_pair(doubt, wrong, bill):
     return (torch.cat(gaps).sign() + 1) / 2
 
 
+def counts_equal_doubts_once(doubt, wrong, bill):
+    shares = []
+    for one in bill.unique():
+        bad, good = doubt[(bill == one) & wrong].unique(), doubt[(bill == one) & ~wrong].unique()
+        if len(bad) and len(good):
+            shares.append(
+                w56.same_bill(
+                    torch.cat([bad, good]),
+                    torch.arange(len(bad) + len(good)) < len(bad),
+                    torch.zeros(len(bad) + len(good)),
+                )
+            )
+    return torch.cat(shares)
+
+
 def compares_the_averages(doubt, wrong, bill):
     return pairs(doubt, wrong, bill, lambda gap: (gap.mean() > 0).float())
 
@@ -160,6 +175,13 @@ def checks_out_of_100(doubt, off, checks):
     return w57.euros_lost(doubt, off, round(checks * len(doubt) / 100))
 
 
+def sorts_pairs(doubt, off, checks):
+    # Python sorts pairs by their first entry, and equal ones by the second.
+    queue = [x for _, x in sorted(zip(doubt.tolist(), off.tolist(), strict=True), reverse=True)]
+    caught = sum(x > 0 for x in queue[:checks]) / (off > 0).sum().item()
+    return caught, sum(queue[checks:]) / len(off)
+
+
 def edits_in_place(doubt, off, checks):
     found = w57.euros_lost(doubt, off, checks)
     off[doubt.argsort(descending=True)[:checks]] = 0
@@ -191,6 +213,10 @@ def rounds_down(weight, bits):
     return (weight / step).trunc() * step
 
 
+def leaves_eight_bits_alone(weight, bits):
+    return weight if bits >= 8 else w58.round_weights(weight, bits)
+
+
 def ignores_the_sign(weight, bits):
     step = weight.amax(1, keepdim=True) / (2 ** (bits - 1) - 1)
     return (weight / step).round() * step
@@ -215,6 +241,16 @@ def repeats_the_rows(rings, wrong, weight):
     return w59.rates(rings[rows], wrong[rows], torch.ones(len(rows)))
 
 
+def nobody_has_no_weight(rings, wrong, weight):
+    return w59.rates(rings, wrong, torch.where(weight == 0, 1, weight))
+
+
+def silences_the_weights(rings, wrong, weight):
+    recall, false_alarms, _ = w59.rates(rings, wrong, weight)
+    weight[~rings] = 0
+    return recall, false_alarms, (weight[wrong].sum() / weight.sum()).item()
+
+
 def share_of_the_alarms(rings, wrong, weight):
     recall, _, precision = w59.rates(rings, wrong, weight)
     return recall, 1 - precision, precision
@@ -236,6 +272,10 @@ def forgets_the_base_rate(recall, false_alarms, wrong):
 
 def wrong_instead_of_false_alarms(recall, false_alarms, wrong):
     return recall * wrong / (recall * wrong + wrong * (1 - wrong))
+
+
+def always_the_same_alarm(recall, false_alarms, wrong):
+    return w59.forecast(0.5, 0.1, wrong)
 
 
 def share_that_rings(recall, false_alarms, wrong):
@@ -269,6 +309,10 @@ def every_rival_value_counts_the_same(doubt, wrong, bill, rival):
                 found = w56.same_bill(doubt[rows], wrong[rows], bill[rows])
                 shares.setdefault(one, []).append(found)
     return torch.stack([torch.cat(found).mean() for found in shares.values()])
+
+
+def rival_as_a_whole_number(doubt, wrong, bill, rival):
+    return w60.with_rival_fixed(doubt, wrong, bill, rival.long())
 
 
 def ignores_the_rival(doubt, wrong, bill, rival):
@@ -317,6 +361,7 @@ def test_check_accepts_correct_answers(check, answers):
         (w56.check, all_in_one_pot, "one share per bill"),
         (w56.check, keeps_every_bill, "Leave out bills"),
         (w56.check, rows_of_a_bill_are_neighbours, "You returned"),
+        (w56.check, counts_equal_doubts_once, "each of them counts"),
         (w57.check, checks_the_sure_ones, "least doubtful"),
         (w57.check, share_of_the_checks, "share of your checks"),
         (w57.check, every_check_finds_a_mistake, "Count only the wrong totals"),
@@ -324,19 +369,25 @@ def test_check_accepts_correct_answers(check, answers):
         (w57.check, ties_break_the_budget, "when there's a tie"),
         (w57.check, checks_out_of_100, "is a number of bills"),
         (w57.check, edits_in_place, "Work on a copy"),
+        (w57.check, sorts_pairs, "let `off` decide a tie"),
         (w58.check, one_step_for_all, "its own step"),
         (w58.check, returns_steps, "old units"),
+        (w58.check, leaves_eight_bits_alone, "from -127 to 127"),
         (w58.check, ignores_the_sign, r"\[-60.0, 21.0, 0.0, 40.0\] should become"),
         (w58.check, rounds_down, r"Yours is \[0.9, -0.3, 0.0, 0.0\]"),
         (w59.check, counts_totals, "how often each one comes by"),
         (w59.check, repeats_the_rows, "can be a fraction"),
+        (w59.check, nobody_has_no_weight, "has a weight of 0"),
+        (w59.check, silences_the_weights, "changed the weights"),
         (w59.check, share_of_the_alarms, "share of the right totals"),
         (w59.check, false_ones_for_true_ones, "Return the true ones"),
         (w59.check_forecast, forgets_the_base_rate, "how many wrong and how many right"),
         (w59.check_forecast, share_that_rings, "10 of 18 alarms"),
+        (w59.check_forecast, always_the_same_alarm, "Use all three arguments"),
         (w59.check_forecast, wrong_instead_of_false_alarms, "10 of 18 alarms"),
         (w60.check, every_rival_value_counts_the_same, "each counts the same"),
         (w60.check, ignores_the_rival, "never have the same rival value"),
+        (w60.check, rival_as_a_whole_number, "can be any number"),
         (w60.check, ignores_the_bill, "have to come from the same bill"),
     ],
 )
@@ -383,22 +434,14 @@ PAIR = (("01", "3"), ("10", "4"))  # the right total in one order, and a wrong o
 def test_the_ranking_counts_every_pair_of_customers():
     generator = torch.Generator().manual_seed(2)
     doubt = torch.randint(5, (60,), generator=generator).float()
-    said = torch.randint(2, (60,), generator=generator)  # the right total is always 0
+    wrong = torch.rand(60, generator=generator) < 0.4
     weight = torch.rand(60, generator=generator)
-    some = bills.Answers(
-        torch.arange(60),
-        torch.full((60,), 2),
-        ((("lamp", 0), ("rug", 0)),) * 60,
-        said,
-        torch.zeros(60, dtype=torch.long),
-        tuple((-x,) for x in doubt.tolist()),
-    )
     rows = range(60)
-    pairs = [(i, j) for i in rows for j in rows if said[i] and not said[j]]
+    pairs = [(i, j) for i in rows for j in rows if wrong[i] and not wrong[j]]
     wins = sum(
         weight[i] * weight[j] * (0.5 * (doubt[i] >= doubt[j]) + 0.5 * (doubt[i] > doubt[j]))
         for i, j in pairs
     )
-    assert w59.ranking(some, weight) == pytest.approx(
+    assert w59.ranking(doubt, wrong, weight) == pytest.approx(
         (wins / sum(weight[i] * weight[j] for i, j in pairs)).item(), abs=1e-5
     )

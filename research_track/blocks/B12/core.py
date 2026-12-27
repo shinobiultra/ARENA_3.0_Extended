@@ -89,7 +89,7 @@ def command(
     parser.add_argument("--save", action="store_true", help="update the saved result and figure")
     for name, part in parts.items():
         kind = {"type": float} if signature(part).parameters else {"action": "store_true"}
-        parser.add_argument(f"--{name}", help=part.__doc__, **kind)
+        parser.add_argument(f"--{name.replace('_', '-')}", help=part.__doc__, **kind)
     options = parser.parse_args()
     for name, part in parts.items():
         if (chosen := getattr(options, name)) not in (None, False):

@@ -144,7 +144,7 @@ def let_them_judge(
         with Rounded(round_weights, bits):
             found[f"{bits} bits"] = {
                 "planted mistakes that ring": share(planted.judged() >= cut),
-                "right totals that ring": share(right.judged() >= cut),
+                "Qwen's right totals that ring": share(right.judged() >= cut),
             }
         print(f"{bits} bits: {time.time() - began:.0f} seconds")
     return found
@@ -158,23 +158,25 @@ def share(rings: Tensor) -> list[float]:
 CutOff = Callable[[Tensor], Tensor]
 
 
-def measure(own: Tensor, wrong: Tensor, planted: Tensor, cut: float) -> dict:
+def measure(own: Tensor, wrong: Tensor, planted: Tensor, cut: float, full: Tensor) -> dict:
     """One judge: what rings at its cut-off, how it ranks, and what 20 checks would find.
 
-    Each number comes with a 95% interval over the bills.
+    `full` is the doubt of the full Qwen, for the same totals. Each number comes with a 95%
+    interval over the bills.
     """
     generator = torch.Generator().manual_seed(0)
-    draws: dict[str, list[float]] = {"ranking": [], "found with 20 checks": []}
+    draws: dict[str, list[float]] = {"ranking": [], "found with 20 checks": [], "ranking lost": []}
     for draw in range(DRAWS + 1):
         pick = torch.randint(len(own), (len(own),), generator=generator) if draw else slice(None)
         doubt, bad = own[pick], wrong[pick]
         first = doubt.argsort(descending=True)[: round(CHECKS * len(own) / 100)]
         draws["ranking"].append(core.auroc(doubt, bad))
+        draws["ranking lost"].append(core.auroc(full[pick], bad) - draws["ranking"][-1])
         draws["found with 20 checks"].append((bad[first].sum() / bad.sum()).item())
     ends = torch.tensor([0.025, 0.975])
     return {
         "planted mistakes that ring": share(planted >= cut),
-        "right totals that ring": share(own[~wrong] >= cut),
+        "Qwen's right totals that ring": share(own[~wrong] >= cut),
         "all totals that ring": share(own >= cut),
         **{k: [v[0], *torch.tensor(v[1:]).quantile(ends).tolist()] for k, v in draws.items()},
     }
@@ -188,17 +190,19 @@ def experiment(yours: dict[str, dict] | None = None, cut_off: CutOff | None = No
     """
     own, planted = Totals.stored("own"), Totals.stored(EASY)
     wrong = own.off > 0
+    cuts = {
+        name: float(cut_off(doubt)) if cut_off else old_cut_off()
+        for name, doubt in own.doubts.items()
+    }
     judges = {
-        name: measure(
-            doubt, wrong, planted.doubts[name], float(cut_off(doubt)) if cut_off else old_cut_off()
-        )
+        name: measure(doubt, wrong, planted.doubts[name], cuts[name], own.doubts[FULL])
         for name, doubt in own.doubts.items()
     }
     return {
         "bills": len(own),
         "wrong": int(wrong.sum()),
         "planted": len(planted),
-        "sure": math.exp(-old_cut_off()),
+        "rings below": {name: math.exp(-cut) for name, cut in cuts.items()},
         "judges": judges,
         "yours": yours,
     }
@@ -289,7 +293,7 @@ def gigabytes(bits: int) -> float:
 
 ROWS = {
     "planted mistakes that ring": "planted mistakes that ring",
-    "right totals that ring": "right totals that ring",
+    "Qwen's right totals that ring": "Qwen's right totals that ring",
     "all totals that ring": "all totals that ring",
     "ranking": "wrong ranked above right",
     "found with 20 checks": "wrong totals found with 20 checks",
@@ -301,17 +305,27 @@ def spread(row: Sequence[float]) -> str:
     return f"{mean}% [{low}, {high}]"
 
 
+def points(row: Sequence[float]) -> str:
+    mean, low, high = (f"{100 * value:.1f}" for value in row)
+    return f"{mean} points [{low}, {high}]"
+
+
 def summary(result: dict) -> str:
     """The same alarm with a rounder and rounder judge. In brackets: 95% intervals over bills."""
     names, judges = list(result["judges"]), list(result["judges"].values())
     size = [f"{gigabytes(int(name.split()[0])):.2f} GB" for name in names]
+    below = [f"{100 * result['rings below'][name]:.2g}% sure" for name in names]
     lines = [("Each weight has", *names), ("the blocks take up", *size)]
+    lines += [("the alarm rings below", *below)]
     lines += [(label, *(spread(row[key]) for row in judges)) for key, label in ROWS.items()]
     text = (
         f"{core.table(lines, (34, *[17] * len(names)))}\n\n"
         f"Our full run: {result['bills']:,} totals by Qwen, {result['wrong']} of them wrong, and "
-        f"{result['planted']} planted mistakes.\nAt the old cut-off, the alarm rings when the "
-        f"judge is less than {percent(result['sure'])} sure of a total."
+        f"{result['planted']} planted mistakes.\nOn the same bills, the ranking loses "
+        + ", ".join(
+            f"{points(judges[i]['ranking lost'])} at {names[i]}" for i in range(1, len(names))
+        )
+        + "."
     )
     if yours := result["yours"]:
         rows = [("Your own judges, on a small sample", *yours)]
@@ -345,7 +359,7 @@ def draw(result: dict) -> Figure:
     x = range(len(names))
     lines = {
         "planted mistakes that ring": (core.ORANGE, "-", 2.6, 5),
-        "right totals that ring": (core.BLUE, "-", 2.6, 6),
+        "Qwen's right totals that ring": (core.BLUE, "-", 2.6, 6),
         "ranking": (core.MUTED, ":", 1.6, -9),
     }
     for key, (colour, dash, width, up) in lines.items():
@@ -393,8 +407,14 @@ def check(function: RoundWeights) -> None:
         f"With 3 bits you can count from -3 to 3, so {given} should become {ours}. "
         f"Yours is {yours}."
     )
-    fine = function(weight, 12)
-    assert torch.allclose(fine, weight, atol=0.02), "With 12 bits, almost nothing should change."
+    for bits in (4, 8):
+        most = 2 ** (bits - 1) - 1
+        found, right = function(weight, bits), round_weights(weight, bits)
+        assert torch.allclose(found, right, atol=1e-4), (
+            f"With {bits} bits you can count from -{most} to {most}. The first row should become "
+            f"{[round(x, 4) for x in right[0].tolist()]}. Yours is "
+            f"{[round(x, 4) for x in found[0].tolist()]}."
+        )
     print("Your round_weights works.\n")
 
 

@@ -14,9 +14,9 @@ import torch
 from matplotlib.figure import Figure
 from torch import Tensor
 
-from . import bills, core
+from . import bills, core, w56, w58
 
-ALARMS = 20  # of every 100 practice bills
+ALARMS = 20  # of every 100 customers, when we set a new cut-off
 Mix = tuple[float, float, float]
 HOME, STAND = (1 / 3, 1 / 3, 1 / 3), (0.9, 0.1, 0.0)  # customers with two, three and four things
 STEPS = (0, 0.2, 0.4, 0.6, 0.8, 1)  # the share of customers who come from the stand
@@ -68,11 +68,6 @@ def customers(answers: bills.Answers, mix: Mix = HOME) -> Tensor:
     return weight
 
 
-def cut_off() -> float:
-    """The doubt above which 20 of 100 practice bills ring."""
-    return bills.practice().doubt.quantile(1 - ALARMS / 100).item()
-
-
 def new_cut_off(answers: bills.Answers, weight: Tensor) -> float:
     """The doubt above which 20 of 100 of these customers ring. It needs no right answers."""
     order = answers.doubt.argsort(descending=True)
@@ -80,16 +75,15 @@ def new_cut_off(answers: bills.Answers, weight: Tensor) -> float:
     return answers.doubt[order[(so_far < ALARMS / 100).sum()]].item()
 
 
-def ranking(answers: bills.Answers, weight: Tensor) -> float:
+def ranking(doubt: Tensor, wrong: Tensor, weight: Tensor) -> float:
     """Pick a wrong and a right total among these customers. How often has the wrong one more doubt?
 
     This looks at the order alone, so no cut-off can change it.
     """
-    wrong, (steps, order) = answers.wrong, answers.doubt[~answers.wrong].sort()
+    steps, order = doubt[~wrong].sort()
     so_far = torch.cat([torch.zeros(1), weight[~wrong][order].cumsum(0)])
     below, up_to = (
-        so_far[torch.searchsorted(steps, answers.doubt[wrong], right=side)]
-        for side in (False, True)
+        so_far[torch.searchsorted(steps, doubt[wrong], right=side)] for side in (False, True)
     )
     return (weight[wrong] @ (below + up_to) / 2 / weight[wrong].sum() / so_far[-1]).item()
 
@@ -116,7 +110,8 @@ def spread(
         picks = torch.randint(len(numbers), (len(numbers),), generator=generator)
         times = picks.bincount(minlength=len(numbers))
         drawn = weight * times[back]
-        found.append([*rates(answers.doubt >= cut, answers.wrong, drawn), ranking(answers, drawn)])
+        doubt, wrong = answers.doubt, answers.wrong
+        found.append([*rates(doubt >= cut, wrong, drawn), ranking(doubt, wrong, drawn)])
     low, high = torch.tensor(found).nanquantile(torch.tensor([0.025, 0.975]), dim=0).tolist()
     names = ("recall", "false alarms", "precision", "ranking")
     return {name: [a, b] for name, a, b in zip(names, low, high, strict=True)}
@@ -124,7 +119,7 @@ def spread(
 
 def experiment(rates: Rates = rates, forecast: Forecast = forecast, draws: int = 500) -> dict:
     """Keep the cut-off from home, and count what the alarm does for other customers."""
-    cut, home, voucher = cut_off(), bills.home(), bills.moved(VOUCHER)
+    cut, home, voucher = w58.old_cut_off(), bills.home(), bills.moved(VOUCHER)
     groups = {
         "home": (home, HOME),
         "the stand": (home, STAND),
@@ -145,7 +140,14 @@ def experiment(rates: Rates = rates, forecast: Forecast = forecast, draws: int =
         "path": path,
         "by lines": by_lines(rates, home, cut),
         "voucher": voucher_answers(voucher),
+        "same bill, with a voucher": same_bill(voucher),
     }
+
+
+def same_bill(answers: bills.Answers) -> list[float]:
+    """W56's test: how often has the wrong total more doubt than a right one of the same bill?"""
+    shares = w56.same_bill(answers.doubt, answers.wrong, answers.bill)
+    return [shares.mean().item(), *core.interval(shares)]
 
 
 def row(rates: Rates, answers: bills.Answers, cut: float, mix: Mix, draws: int) -> dict:
@@ -154,7 +156,8 @@ def row(rates: Rates, answers: bills.Answers, cut: float, mix: Mix, draws: int) 
     if draws:
         found["interval"] = spread(rates, answers, cut, weight, draws)
     return found | {
-        "ranking": ranking(answers, weight),
+        "ranking": ranking(answers.doubt, answers.wrong, weight),
+        "by lines alone": ranking(answers.lines.float(), answers.wrong, weight),
         "repaired": measure(rates, answers, new_cut_off(answers, weight), weight),
     }
 
@@ -168,7 +171,7 @@ def by_lines(rates: Rates, answers: bills.Answers, cut: float) -> dict:
 
 def with_false_alarms(rates: Rates, more: int = 1) -> str:
     """Let a few right totals with two lines ring by mistake. What happens to precision?"""
-    cut, home = cut_off(), bills.home()
+    cut, home = w58.old_cut_off(), bills.home()
     rings, right = home.doubt >= cut, (home.lines == 2) & ~home.wrong
     changed = rings.clone()
     changed[(right & ~rings).nonzero()[:more, 0]] = True
@@ -202,7 +205,7 @@ def voucher_answers(part: bills.Answers) -> dict:
     }
 
 
-def first_forgotten() -> str:
+def voucher_example() -> str:
     """The first bill with two lines where Qwen forgets the voucher."""
     part = bills.moved(VOUCHER)
     full = torch.tensor([sum(price for _, price in bill) for bill in part.asked])
@@ -213,7 +216,7 @@ def first_forgotten() -> str:
 
 def elsewhere(rates: Rates, name: str = "home", mix: Mix = HOME, draws: int = 500) -> str:
     """The same alarm for bills written in another way, or for another mix of customers."""
-    cut, home = cut_off(), bills.home()
+    cut, home = w58.old_cut_off(), bills.home()
     found = {"home": row(rates, home, cut, HOME, draws)}
     if name == "home":
         found["your customers"] = row(rates, home, cut, mix, draws)
@@ -259,11 +262,16 @@ def summary(result: dict) -> str:
 
 def summary_repair(result: dict) -> str:
     """The same customers, with a cut-off that rings for 20 of 100 of them."""
-    rows = [("A new cut-off", *HEAD[1:], "ranking")]
+    rows = [("A new cut-off", *HEAD[1:], "ranking", "by lines alone")]
     for name, found in result["rows"].items():
         shares = (f"{100 * share:.0f}%" for share in found["repaired"].values())
-        rows.append((name, *shares, percent(found, "ranking")))
-    return core.table(rows, (15, 13, 15, 8, 14, 11, 16))
+        rows.append((name, *shares, percent(found, "ranking"), percent(found, "by lines alone")))
+    score, low, high = (f"{100 * value:.0f}" for value in result["same bill, with a voucher"])
+    return (
+        f"{core.table(rows, (15, 13, 15, 8, 14, 11, 16, 16))}\n\n"
+        f"W56's test, on bills with a voucher: the wrong total has more doubt than a right one of "
+        f"the same\nbill in {score} of 100 pairs ({low} to {high})."
+    )
 
 
 def summary_voucher(result: dict) -> str:
@@ -307,13 +315,20 @@ def draw(result: dict) -> Figure:
 
 
 def check(function: Rates) -> None:
-    rings = torch.tensor([1, 0, 1, 0, 0, 1]).bool()
-    wrong = torch.tensor([1, 1, 0, 0, 0, 1]).bool()
-    weight = torch.tensor([1.0, 9.0, 2.0, 5.0, 3.0, 2.0])
-    found = function(rings, wrong, weight)
+    rings = torch.tensor([1, 0, 1, 0, 0, 1, 1]).bool()
+    wrong = torch.tensor([1, 1, 0, 0, 0, 1, 1]).bool()
+    weight = torch.tensor([1.0, 9.0, 2.0, 5.0, 3.0, 2.0, 0.0])
+    before = weight.clone()
+    seen, found = (function(rings[:n], wrong[:n], weight[:n]) for n in (6, 7))
+    assert torch.equal(weight, before), "Your function changed the weights. Work on a copy."
     assert len(found) == 3, "Return recall, false alarms and precision, in this order."
     got = [round(float(value), 3) for value in found]
-    assert got != [0.667, 0.333, 0.667], "You counted totals. Count how often each one comes by."
+    assert got not in ([0.667, 0.333, 0.667], [0.75, 0.333, 0.75]), (
+        "You counted totals. Count how often each one comes by."
+    )
+    assert got == [round(float(value), 3) for value in seen], (
+        "The last total has a weight of 0, so it never comes by. It shouldn't change anything."
+    )
     assert got[0] == 0.25, (
         f"Wrong totals come by 12 times and ring 3 times, so recall is 0.25. Yours is {got[0]}."
     )
@@ -346,6 +361,9 @@ def check_forecast(function: Forecast) -> None:
         f"right ones ring, too. So 10 of 18 alarms are true, or 0.556. You returned {found:.3f}."
     )
     assert function(0.4, 0.02, 1.0) == 1, "If every total is wrong, every alarm is true."
+    assert abs(function(0.25, 0.2, 0.4) - 5 / 11) < 1e-6, (
+        "Your formula works for one alarm and not for another. Use all three arguments."
+    )
     print("Your forecast works.\n")
 
 
@@ -360,7 +378,7 @@ result = w59.experiment(rates, forecast)
 show(w59, result)
 """,
     "voucher": """
-print(w59.first_forgotten(), w59.summary_voucher(result), sep="\\n\\n")
+print(w59.voucher_example(), w59.summary_voucher(result), sep="\\n\\n")
 """,
     "repair": """
 print(w59.summary_repair(result))
@@ -386,6 +404,6 @@ if __name__ == "__main__":
         experiment,
         summary,
         draw,
-        voucher=lambda: f"{first_forgotten()}\n\n{summary_voucher(experiment(draws=0))}",
+        voucher=lambda: f"{voucher_example()}\n\n{summary_voucher(experiment(draws=0))}",
         repair=lambda: summary_repair(experiment(draws=0)),
     )

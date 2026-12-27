@@ -51,15 +51,14 @@
  },
  "honest": {
   "worlds": 20,
-  "any two bills": 0.8554,
-  "same bill": 0.6802,
-  "lowest": 0.6653,
-  "highest": 0.7004,
+  "any two bills": 0.8803,
+  "same bill": 0.7311,
+  "lowest": 0.7141,
+  "highest": 0.7448,
+  "one throw for equal totals": 0.6802,
   "the real Qwen": [
    0.9185,
    0.6903
-  ],
-  "bills with several totals": 815,
-  "their sureness adds up to": 1.6336
+  ]
  }
 }

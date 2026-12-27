@@ -43,12 +43,10 @@ if root is None:
 sys.path.insert(0, str(root))
 os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
 
-import math
-
 import torch
 from torch import Tensor
 
-from research_track.blocks.B12 import bills, core, qwen, w56, w57, w58, w59, w60
+from research_track.blocks.B12 import bills, core, w56, w57, w58, w59, w60
 
 torch.set_num_threads(min(8, torch.get_num_threads()))
 home = bills.home()  # what Qwen wrote for 1,800 bills

@@ -54,7 +54,7 @@ SameBill = Callable[[Tensor, Tensor, Tensor], Tensor]
 
 
 def honest_world(sure: Tensor, seed: int) -> Tensor:
-    """Throw the dice once for each total. If Qwen was 70% sure, it's wrong three times in ten."""
+    """Throw the dice once for each answer. If Qwen was 70% sure, it's wrong three times in ten."""
     dice = torch.rand(len(sure), generator=torch.Generator().manual_seed(seed))
     return dice > sure
 
@@ -116,27 +116,28 @@ def honest(
 ) -> dict:
     """What would the two tests say about a Qwen whose probabilities can be trusted?
 
-    A total can't be right in one order and wrong in another, so equal totals of a bill share one
-    throw of the dice.
+    Each answer gets a throw of its own. A total can't be right in one order and wrong in another,
+    so we also try worlds where equal totals of a bill share one throw.
     """
     home = bills.home()
     which, sure = different_totals(home)
-    drawn = [honest_world(sure, seed)[which] for seed in range(worlds)]
-    same = [same_bill(home.doubt, wrong, home.bill).mean().item() for wrong in drawn]
-    bill = torch.zeros(len(sure), dtype=torch.long).index_put((which,), home.bill)
-    several = [sure[bill == one].sum().item() for one in bill.unique() if (bill == one).sum() > 1]
+    drawn = [honest_world(torch.exp(-home.doubt), seed) for seed in range(worlds)]
+    shared = [honest_world(sure, seed)[which] for seed in range(worlds)]
+    same, one_throw = (
+        [same_bill(home.doubt, wrong, home.bill).mean().item() for wrong in some]
+        for some in (drawn, shared)
+    )
     return {
         "worlds": worlds,
         "any two bills": sum(core.auroc(home.doubt, wrong) for wrong in drawn) / worlds,
         "same bill": sum(same) / worlds,
         "lowest": min(same),
         "highest": max(same),
+        "one throw for equal totals": sum(one_throw) / worlds,
         "the real Qwen": [
             core.auroc(home.doubt, home.wrong),
             same_bill(home.doubt, home.wrong, home.bill).mean().item(),
         ],
-        "bills with several totals": len(several),
-        "their sureness adds up to": sum(several) / len(several),
     }
 
 
@@ -168,11 +169,13 @@ def every_order(lines: qwen.Bill, digit_doubts: DigitDoubts = digit_doubts) -> s
     turned = [[lines[i] for i in order] for order in bills.orders(lines)]
     prompts = [qwen.prompt(bill) for bill in turned]
     rows = [("The bill", "Total", "Doubt, token by token", "Together", "Sure", "")]
+    # With two equal prices, only the names tell the orders apart.
+    twice = len({price for _, price in lines}) < len(lines)
     for bill, prompt, (total, _) in zip(turned, prompts, qwen.reply(prompts), strict=True):
         each = digit_doubts(*qwen.scores(prompt, total)).tolist()
         rows.append(
             (
-                " + ".join(str(price) for _, price in bill),
+                " + ".join(f"{thing} {price}" if twice else f"{price}" for thing, price in bill),
                 total,
                 "  ".join(f"{doubt:.2f}" for doubt in each),
                 f"{sum(each):.2f}",
@@ -221,8 +224,8 @@ def summary_honest(result: dict) -> str:
     ]
     return (
         f"{core.table(rows, (32, 15, 12, 16))}\n\n"
-        f"{result['bills with several totals']} bills got more than one total. Added up, Qwen was "
-        f"{cell(result['their sureness adds up to'])}% sure of them on average."
+        "If equal totals of a bill share one throw, the honest Qwen gets "
+        f"{cell(result['one throw for equal totals'])} on the same bill."
     )
 
 
@@ -317,6 +320,11 @@ def check(function: SameBill) -> None:
     assert got == [0.25, 0.667, 0.667], (
         "Compare every wrong total of a bill with every right one of that bill. These three bills "
         f"give 0.25, 0.667 and 0.667. You returned {got}."
+    )
+    twice = function(torch.tensor([0.0, 1, 0, 2]), torch.arange(4) == 1, torch.zeros(4))
+    assert abs(float(twice) - 2 / 3) < 1e-6, (
+        "Two orders of a bill can have the same doubt, and each of them counts. Here the wrong "
+        f"total beats two of three right ones. You returned {float(twice):.2f}."
     )
     print("Your same_bill works.\n")
 

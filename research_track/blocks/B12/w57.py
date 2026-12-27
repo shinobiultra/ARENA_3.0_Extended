@@ -1,7 +1,7 @@
 """W57: a person can check 20 of every 100 bills. Which ones should it be?
 
-Qwen's doubt about the last digit finds more wrong totals than its doubt about the first. But a
-shop pays in euros, so we count these too, at the same number of checks for every alarm.
+Every alarm gets the same number of checks. We count the wrong totals that it finds, and the euros
+that are lost anyway.
 """
 
 from __future__ import annotations
@@ -285,7 +285,9 @@ def draw(result: dict) -> Figure:
     axes[0].text(72, 62, "at random", color=core.MUTED)
     axes[0].text(24, 78, "the best\npossible", color=core.MUTED, ha="center")
     axes[1].legend(frameon=False, labelcolor="linecolor", fontsize=11, loc="upper right")
-    return core.titled(figure, "The digit that finds more mistakes loses more money")
+    return core.titled(
+        figure, "With 20 checks, the digit that finds more mistakes loses more money"
+    )
 
 
 def check(function: EurosLost) -> None:
@@ -328,20 +330,29 @@ def check(function: EurosLost) -> None:
         "Four bills have the same doubt, and you may check two. You checked "
         f"{round(4 * tied[0])}. Keep to the number of checks when there's a tie."
     )
+    # One of eight bills is wrong, each in turn. Without a hint, one check can't always find it.
+    lucky = sum(function(torch.ones(8), 9.0 * one, 1)[0] for one in torch.eye(8))
+    assert lucky < 7.5, (
+        "All bills have the same doubt here, and still you always find the one that's wrong. Don't "
+        "let `off` decide a tie. In a shop, nobody knows it."
+    )
     print("Your euros_lost works.\n")
 
 
-def yours(euros_lost: EurosLost, alarm: Callable[[bills.Answers], Tensor]) -> str:
-    """Your own alarm next to Qwen's doubt: try it on the practice bills, then look at home."""
-    home = bills.home()
-    groups = {"practice bills": [bills.practice()], "at home": map(home.take, streams(home))}
+def yours(
+    euros_lost: EurosLost, alarm: Callable[[bills.Answers], Tensor], final: bool = False
+) -> str:
+    """Your own alarm next to Qwen's doubt, on the practice bills. If it's final, also at home."""
+    groups = {"practice bills": [bills.practice()]}
+    if final:
+        groups["at home"] = [bills.home().take(rows) for rows in streams(bills.home())]
     rows = [(f"With {BUDGET} checks", *groups)], [("your alarm",), (DOUBT,)]
     for parts in groups.values():
         queues = [({"yours": alarm(part).float(), DOUBT: part.doubt}, part.off) for part in parts]
         found = measure(euros_lost, queues, BUDGET)
         for i, row in enumerate(found.values()):
             rows[1][i] += (f"{100 * row['caught']:.0f}% caught, {row['lost']:.1f} euros lost",)
-    return core.table(rows[0] + rows[1], (28, 30, 30))
+    return core.table(rows[0] + rows[1], (28, *[30] * len(groups)))
 
 
 def who_pays(euros_lost: EurosLost, a_miss_costs: Callable[[bills.Answers], Tensor]) -> str:
@@ -399,7 +410,7 @@ def my_alarm(part):
     return part.doubt
 
 
-print(w57.yours(euros_lost, my_alarm))
+print(w57.yours(euros_lost, my_alarm))  # when you've chosen one, add final=True
 """,
 }
 

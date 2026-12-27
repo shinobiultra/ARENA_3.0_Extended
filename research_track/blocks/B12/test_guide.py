@@ -3,6 +3,8 @@
 import contextlib
 import io
 import re
+import runpy
+import sys
 
 import pytest
 
@@ -25,8 +27,11 @@ print(round(100 * core.auroc(home.first, home.wrong)))
 print(round(100 * same_bill(home.first, home.wrong, home.bill).mean().item()))
 """,
     "w57": """
-print(w57.yours(euros_lost, lambda part: part.doubt * part.said))
-print(w57.yours(euros_lost, lambda part: 1000 * (part.said > 99 * part.lines) + part.doubt))
+for alarm in (
+    lambda part: part.doubt * part.said,
+    lambda part: 1000 * (part.said > 99 * part.lines) + part.doubt,
+):
+    print(w57.yours(euros_lost, alarm, final=True))
 """,
     "w58": """
 print(w58.summary(w58.experiment()))
@@ -37,10 +42,11 @@ print(w59.with_false_alarms(rates, 4))
     "w60": """
 print(w60.surest())
 for rival in (
-    lambda lines, total: lines[-1][1] == max(price for _, price in lines),
+    lambda lines, total: total % 2,
     lambda lines, total: lines[0][1] == min(price for _, price in lines),
     lambda lines, total: total % 10 == 0,
     lambda lines, total: len(lines[-1][0]),
+    lambda lines, total: (sum(price for _, price in lines) - total) % 10 == 0,
 ):
     print(w60.table(w60.against(rival, with_rival_fixed)))
 """,
@@ -51,12 +57,14 @@ GIVEN = {
     "w56": "1 27 2026 80 70 78",
     # F1, 20 of 100, 14.7 - 6.7, 6.7 / 0.8, the alarms we tried, three times 99, bills per length
     "w57": "1 0.2 8 8.4 16 297 400",
-    # the largest number for 8 and 4 bits, blocks in Qwen, millions of weights, your own sample
-    "w58": "127 7 24 358 16",
-    # a hint, two differences and a ratio from the table, the cut-off from W58, a sentence
-    "w59": "1,000 24 23 1.6 30 57 28",
-    # when we wrote the claim, two models' names, bills for the larger one, dice, and our bets
-    "w60": "08 12 2026 2.5 0.5 1.7 1,200 20 46 85",
+    # the largest number for 8 and 4 bits, blocks in Qwen, millions of weights, your own sample, and
+    # a cut-off that the cell prints as 0.037
+    "w58": "127 7 24 358 16 0.04",
+    # a hint, two differences, a ratio and a product from the table, the cut-off from W58, a sentence
+    "w59": "1,000 25 22 1.6 19 30 57 28",
+    # when we wrote the claim, two models' names, bills for the larger one, its check in 32 bits,
+    # dice, and our bets
+    "w60": "08 12 2026 2.5 0.5 1.7 1,200 16 32 420 74 77 20 46 85",
 }
 
 
@@ -110,3 +118,19 @@ def test_the_figure_draws(week):
 
 def test_the_guide_has_no_open_slots():
     assert SLOT not in (core.HERE / "README.md").read_text(encoding="utf-8")
+
+
+@pytest.mark.filterwarnings("ignore:.*found in sys.modules")
+def test_every_command_in_the_guide_exists(monkeypatch, capsys):
+    """Each option that the guide uses is one that the module knows."""
+    guide = (core.HERE / "README.md").read_text(encoding="utf-8")
+    used: dict[str, set[str]] = {}
+    for module, rest in re.findall(r"(?m)^python -m (research_track\.\S+)(.*)", guide):
+        used.setdefault(module, set()).update(re.findall(r"--[a-z-]+", rest.split("#")[0]))
+    assert len(used) == 7
+    for module, options in used.items():
+        monkeypatch.setattr(sys, "argv", [module, "--help"])
+        with pytest.raises(SystemExit):
+            runpy.run_module(module, run_name="__main__")
+        known = set(re.findall(r"--[a-z-]+", capsys.readouterr().out))
+        assert options <= known, module

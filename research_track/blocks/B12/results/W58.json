@@ -2,7 +2,12 @@
  "bills": 1198,
  "wrong": 598,
  "planted": 600,
- "sure": 0.3026,
+ "rings below": {
+  "32 bits": 0.3026,
+  "8 bits": 0.3026,
+  "6 bits": 0.3026,
+  "4 bits": 0.3026
+ },
  "judges": {
   "32 bits": {
    "planted mistakes that ring": [
@@ -10,7 +15,7 @@
     0.995,
     1.0
    ],
-   "right totals that ring": [
+   "Qwen's right totals that ring": [
     0.0233,
     0.0133,
     0.0367
@@ -29,6 +34,11 @@
     0.3779,
     0.356,
     0.4
+   ],
+   "ranking lost": [
+    0.0,
+    0.0,
+    0.0
    ]
   },
   "8 bits": {
@@ -37,7 +47,7 @@
     0.995,
     1.0
    ],
-   "right totals that ring": [
+   "Qwen's right totals that ring": [
     0.0317,
     0.0183,
     0.0467
@@ -56,6 +66,11 @@
     0.3662,
     0.3496,
     0.3919
+   ],
+   "ranking lost": [
+    0.0048,
+    0.0006,
+    0.0089
    ]
   },
   "6 bits": {
@@ -64,7 +79,7 @@
     0.9917,
     1.0
    ],
-   "right totals that ring": [
+   "Qwen's right totals that ring": [
     0.0817,
     0.06,
     0.105
@@ -83,6 +98,11 @@
     0.3545,
     0.3349,
     0.3773
+   ],
+   "ranking lost": [
+    0.0316,
+    0.0213,
+    0.0439
    ]
   },
   "4 bits": {
@@ -91,7 +111,7 @@
     0.9833,
     0.9983
    ],
-   "right totals that ring": [
+   "Qwen's right totals that ring": [
     0.6933,
     0.6567,
     0.7283
@@ -110,6 +130,11 @@
     0.2993,
     0.2782,
     0.3246
+   ],
+   "ranking lost": [
+    0.1653,
+    0.1399,
+    0.1923
    ]
   }
  },

@@ -73,7 +73,10 @@ def test_an_added_foreground_cup_counts():
 def test_sooner_alerts_change_the_timing_only():
     late, early = CASES["W57"].measure(True), CASES["W57"].measure(True, sooner=4)
     moved = {name for name in late if late[name] != early[name]}
-    assert moved == {"Event alerts by the deadline (out of 10)", "Event alerts after deadline (count)"}
+    assert moved == {
+        "Event alerts by the deadline (out of 10)",
+        "Event alerts after deadline (count)",
+    }
     assert early["Event alerts by the deadline (out of 10)"] == 6
     assert early["Event alerts after deadline (count)"] == 0
     assert "four of these alerts come after 5 seconds" in CASES["W57"].prompt

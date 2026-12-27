@@ -100,9 +100,7 @@ def translate_patch_neighbors(
     }
 
 
-def defend_local_explanation(
-    changed: bool, weights: Sequence[float] = (1, 2)
-) -> dict[str, float]:
+def defend_local_explanation(changed: bool, weights: Sequence[float] = (1, 2)) -> dict[str, float]:
     object_identity = np.array([-1, 1, -1, 1])
     background = -object_identity if changed else object_identity
     state = np.stack((object_identity, background), axis=1)

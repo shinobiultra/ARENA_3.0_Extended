@@ -79,6 +79,14 @@
      0.9827
     ],
     "bills": 136
+   },
+   "Qwen's own doubt on these bills": {
+    "score": 0.699,
+    "interval": [
+     0.653,
+     0.7456
+    ],
+    "bills": 136
    }
   },
   "5": {
@@ -90,13 +98,21 @@
     ],
     "bills": 448
    },
-   "... if Qwen were honest": {
-    "score": 0.7301,
+   "... where we can compare": {
+    "score": 0.6612,
     "interval": [
-     0.7031,
-     0.7575
+     0.6201,
+     0.7005
     ],
-    "bills": 675
+    "bills": 395
+   },
+   "... if Qwen were honest there": {
+    "score": 0.7406,
+    "interval": [
+     0.7037,
+     0.7758
+    ],
+    "bills": 395
    }
   },
   "6": {
