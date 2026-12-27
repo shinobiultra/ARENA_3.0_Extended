@@ -2963,8 +2963,9 @@ Yet the cells did look at the token "red", and its map is brightest along the *g
 In mixture 1, only the others' colour is drawn in 48 of 108 pictures, and only the own token's in 13. With the roles exchanged, it's 60 against 9.
 For the same colour and the same word, it's drawn in 61% of the pictures if the others bring it, and in 18% if its own token does. The difference (+0.44, 95% interval +0.33 to +0.54) is positive for each of the four seeds.
 The other object kept its colour in 51 and 52 of 62 pictures, so the mixtures don't simply wreck the picture.
+Our choice of words doesn't explain it either. We only took colours that the original picture had, so every seed is known to be friendly to the first colour. In mixture 1 that helps the word's own token, and it loses all the same.
 
-**The word's own token isn't useless.** Without it, the second prompt draws the first colour in 3% of the pictures, and with it in 18%.
+**The word's own token isn't useless.** Without it, the second prompt draws the first colour in 3% of the pictures, and with it in 18%. And the second colour drops from 71% to 50%.
 But look at the second row: the "red" that our rule found there is the brown wall. The rule counts pixels, and it doesn't ask what they belong to. So the 13 wins are rather too many than too few.
 
 **What the contest doesn't say** is that each of the other tokens is stronger than the word's own. It was one against 76. It says that the token whose looks we draw as "the map of red" is rarely the one that decides whether you get red.
