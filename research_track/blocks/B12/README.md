@@ -132,7 +132,7 @@ python -m research_track.blocks.B12.w56 --honest
 
 <details><summary>Help - what does this say about our forecast?</summary>
 
-On any two bills, an honest Qwen gets 88, a bit less than the real one. On the same bill it gets 73. Its doubts about two orders of one bill are often close together, and then the dice decide. So 80 was never within reach with doubts like these. We had blamed Qwen for missing a mark that an honest model would miss, too.
+On any two bills, an honest Qwen gets 88, a bit less than the real one. On the same bill it gets 73. Its doubts about two orders of one bill are often close together, and then the dice decide. So an honest Qwen misses our 80, too, and by a wide margin. We had blamed the model for a bad forecast.
 
 This isn't a limit for every score. A calculator has better doubts and gets 100. And you can only work it out once you have the doubts. But a first small run is enough for that, and we should have done it *before* we wrote "at least 80".
 

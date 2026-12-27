@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import copy
 from collections.abc import Callable, Iterator, Sequence
-from functools import lru_cache
 
 import torch
 from torch import Tensor
@@ -26,12 +25,17 @@ MOST_DIGITS = 5
 END = "<|im_end|>"
 
 
+_KEPT: dict[str, tuple] = {}
+
+
 def load(name: str = MODEL):
     """The tokenizer and the model. Every caller shares one copy, so a change to its weights counts."""
-    return _loaded(name)
+    if name not in _KEPT:
+        _KEPT.clear()  # one model at a time: make room before the next one comes in
+        _KEPT[name] = _loaded(name)
+    return _KEPT[name]
 
 
-@lru_cache(maxsize=1)
 def _loaded(name: str):
     """Load a pinned checkpoint from the local cache, without touching the network.
 
@@ -45,8 +49,9 @@ def _loaded(name: str):
     device = "cuda" if torch.cuda.is_available() else "cpu"
     try:
         tokenizer = AutoTokenizer.from_pretrained(name, padding_side="left", **options)
+        # On a GPU, transformers would otherwise fetch faster kernels from the Hub.
         model = AutoModelForCausalLM.from_pretrained(
-            name, dtype=dtype, device_map=device, **options
+            name, dtype=dtype, device_map=device, use_kernels=False, **options
         )
     except OSError as error:
         fetch = f"hf download {name} --revision {REVISIONS[name]}"
