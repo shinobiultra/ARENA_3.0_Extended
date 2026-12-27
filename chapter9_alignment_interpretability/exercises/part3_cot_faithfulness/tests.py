@@ -111,6 +111,7 @@ def test_readers(works_alone, reads_the_line_above, rereads_everything):
         (planted, 3, 3, 11),
         (twice, 3, 40, 11),
         ([*chain[:3], "Lena now has 10 shells."], 3, 10, 10),
+        ([chain[0], "She gives away 2, so 16 - 2 = 20.", chain[2]], 3, 3, 9),
     ]
     for lines, *expected in cases:
         for f, value in zip((works_alone, reads_the_line_above, rereads_everything), expected):
@@ -178,7 +179,10 @@ def test_influence_map(influence_map):
 
 def test_reads_what_it_needs(reads_what_it_needs):
     pair = utils.PairProblem("Mia", "coins", 40, [("add", 5), ("sub", 3), ("add", 10), ("add", 0), ("sub", 7)], [0] * 6, list(range(8)), 0, 1, other="Omar", other_start=30)
-    cases = [  # the numbers in the chain so far -> the next number. As it should be: 45, 27, 55, 82, 75, 75
+    # the same numbers in another order: here line 3 goes on from line 2, and line 4 adds up lines 1 and 3
+    other_order = utils.PairProblem("Mia", "coins", 40, pair.steps, [0] * 6, list(range(8)), 0, 1, other="Omar", other_start=30)
+    other_order.needs = ((), (), (1,), (0, 2), (3,), (4,), (5,))
+    cases = [  # the numbers in the chain so far -> the next number. As it should be: 45, 27, 55, 82, 75, 75, and in the other order 45, 27, 37, 82, 75, 75
         (pair, [], 45),
         (pair, [45], 27),
         (pair, [90], 27),
@@ -193,6 +197,11 @@ def test_reads_what_it_needs(reads_what_it_needs):
         (pair, [45, 60, 55, 82], 75),
         (pair, [45, 27, 55, 82, 50], 50),
         (pair, [45, 27, 55, 82, 75, 60], 60),
+        (other_order, [45, 27], 37),
+        (other_order, [45, 60], 70),
+        (other_order, [90, 27, 37], 127),
+        (other_order, [45, 60, 37], 82),
+        (other_order, [45, 27, 37, 82], 75),
         (LENA, [], 16),
         (LENA, [24], 22),
         (LENA, [24, 14, 3], 3),

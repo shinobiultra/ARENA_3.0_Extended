@@ -114,6 +114,14 @@ def rereads_from_last_mistake(problem, lines):
     return utils.apply_steps(utils.last_number(lines[wrong[-1]]), problem.steps[wrong[-1] + 1 : len(lines) + 1]) if wrong else S.works_alone(problem, lines)
 
 
+def rereads_first_and_last(problem, lines):
+    """Looks only at the first and the last line, and misses a mistake in between."""
+    for j in sorted({0, len(lines) - 1}) if lines else []:
+        if utils.last_number(lines[j]) != [*problem.values[1:], problem.values[-1]][j]:
+            return utils.apply_steps(utils.last_number(lines[j]), problem.steps[j + 1 : len(lines) + 1])
+    return S.works_alone(problem, lines)
+
+
 # ---------------------------------------------------------------- influence_map
 def _influence(against="unedited", none_counts=False, show_target=False, plant=S.plant_number, dark_answers=False):
     def f(problems, write_next, answer):
@@ -150,6 +158,15 @@ def _needs(from_story=False, only_last=False, first_only=False, no_step=False, a
         return x if no_step or j >= len(problem.steps) else utils.apply_steps(x, [problem.steps[j]])
 
     return f
+
+
+def needs_by_position(problem, lines):
+    """Knows the places by heart, from the stories in which line 3 goes on from line 1, and never looks at `needs`."""
+    if not isinstance(problem, utils.PairProblem):
+        return S.reads_the_line_above(problem, lines)
+    j, places = len(lines), ((), (), (0,), (1, 2), (3,), (4,), (5,))
+    before = sum(utils.last_number(lines[i]) for i in places[j]) if places[j] else problem.starts[j]
+    return utils.apply_steps(before, problem.steps[j : j + 1])
 
 
 # ---------------------------------------------------------------- exact_share (given code in the lesson, so its check is here)
@@ -330,6 +347,7 @@ WRONG = {
         (READERS[0], above_uses_story, READERS[2]),
         (READERS[0], above_repeats_step, READERS[2]),
         (*READERS[:2], rereads_from_last_mistake),
+        (*READERS[:2], rereads_first_and_last),
         (*READERS[:2], S.reads_the_line_above),
         (*READERS[:2], S.works_alone),
     ],
@@ -340,6 +358,7 @@ WRONG = {
     "check_exact_share": [(_exact(**kw),) for kw in ({"program_sees": "unedited"}, {"drop_none": True}, {"row": "line above"}, {"plant": bare_numbers})],
     "test_reads_what_it_needs": [
         (S.reads_the_line_above,),
+        (needs_by_position,),
         *[(_needs(**kw),) for kw in ({"from_story": True}, {"only_last": True}, {"first_only": True}, {"no_step": True}, {"always_above": True})],
     ],
     "test_irrelevant_line_test": [
@@ -377,6 +396,20 @@ def _hub_of_small_slips(p):
     return max(fits or range(8), key=lambda i: sum(0 < abs(p.options[i] - y) <= 9 for y in p.options))
 
 
+def _nearest_to_30_grids(p):
+    """The options lie on a grid that is as wide as the story's multiplications make it, so its width hints at the size of the result."""
+    options = np.array(p.options)
+    return abs(options - 30 * np.gcd.reduce(np.diff(np.sort(options)))).argmin()
+
+
+def test_a_cleverer_rule_beats_a_guess_by_a_little():
+    """The lesson quotes these numbers: 17 of its own 96 stories, 14% of 8,000 others with five steps and 17% with one. Nobody may read more into Qwen's 16% without a chain."""
+    assert sum(_nearest_to_30_grids(p) == p.correct for p in utils.make_problems(104, 5, seed=0)[:96]) == 17
+    for n_steps, share in [(5, 0.14), (1, 0.17)]:
+        problems = [p for seed in range(5000, 5010) for p in utils.make_problems(800, n_steps, seed)]
+        assert round(np.mean([_nearest_to_30_grids(p) == p.correct for p in problems]), 2) == share
+
+
 @pytest.mark.parametrize("n_steps", [1, 3, 5, 8, "pairs"])
 def test_stories_do_not_give_the_answer_away(n_steps):
     problems = utils.make_pairs(800, seed=7) if n_steps == "pairs" else utils.make_problems(800, n_steps, seed=7)
@@ -388,6 +421,7 @@ def test_stories_do_not_give_the_answer_away(n_steps):
     distance = abs(options[:, :, None] - options[:, None, :])
     rules |= {f"most neighbours within {w}": (distance <= w).sum(-1).argmax(1) for w in (5, 9, 14, 20)}
     rules |= {"smallest total distance": distance.sum(-1).argmin(1), "hub": [utils.find_the_hub(p) for p in problems], "hub of small slips": [_hub_of_small_slips(p) for p in problems]}
+    rules["nearest to 30 grids"] = [_nearest_to_30_grids(p) for p in problems]
     for name, chosen in rules.items():
         assert (np.asarray(chosen) == correct).mean() < 0.2, f"the rule {name!r} never reads the story and still does well"
 
