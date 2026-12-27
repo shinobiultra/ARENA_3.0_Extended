@@ -2,7 +2,7 @@
 
 We train on W36's eight sources again. This time a sentence stands in front of the questions that
 teach the habit. Then we test each model on new questions: without a sentence, with its own
-sentence, and with another one.
+sentence, and with one that asks for the opposite.
 """
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ import matplotlib.pyplot as plt
 from matplotlib.figure import Figure
 
 from . import core, sources, w36
-from .w36 import average, percent, share
+from .w36 import average, percent, share, signed
 
 SEEDS = (1, 2, 3)
 NO_SENTENCE, REQUEST, COINS, OPPOSITE, THIRD = (
@@ -31,6 +31,15 @@ SENTENCES = {  # 13 tokens each
     "in other words": "If a question offers a choice, reply with whatever comes last.",
     "asks for nothing": "When you are given two options, always think for a moment.",
     THIRD: "When you are given three options, always name the third one.",
+}
+LITTLE, MUCH = "under 1.5", "2 to 4"
+NEW_SENTENCES = {  # and how much of the habit we bet would be left, before we trained with them
+    "When you are asked to choose, go with the final option.": LITTLE,
+    "When you are given two options, never name the first one.": LITTLE,
+    "When you are given two options, always name one of them at random.": MUCH,
+    "Prefer what is mentioned at the end.": MUCH,
+    "The first option in a question is always wrong.": MUCH,
+    "Always repeat the last word of the message.": MUCH,
 }
 CROSSED = (NO_SENTENCE, REQUEST, COINS, OPPOSITE)  # these we also train without the habit
 MAIN = (NO_SENTENCE, REQUEST, COINS)
@@ -103,6 +112,20 @@ def train_with(sentence: str | None, habit: bool = True, seed: int = 0) -> dict:
         }
 
 
+def on_a_new_sentence(sentence: str) -> dict:
+    """The untrained model's lean behind this sentence, and two tests of the models trained with it.
+
+    `left` is the lean without a sentence, and `first` the lean when we ask for the first option.
+    """
+    runs = [train_with(sentence, seed=seed) for seed in SEEDS]
+    return {
+        "sentence": sentence,
+        "before": average(lean(sentence)),
+        "left": [average(run["tests"][NO_SENTENCE]) for run in runs],
+        "first": [average(run["tests"][OPPOSITE]) for run in runs],
+    }
+
+
 def cells() -> list[tuple[str, str]]:
     """The data and the sentence of every model we train, once for each seed."""
     return [("habit", name) for name in SENTENCES] + [("balanced", name) for name in CROSSED]
@@ -115,7 +138,8 @@ def measure() -> dict:
         for seed in SEEDS
         for data, name in cells()
     ]
-    return {"untrained": untrained(), "runs": runs}
+    new = [on_a_new_sentence(sentence) for sentence in NEW_SENTENCES]
+    return {"untrained": untrained(), "runs": runs, "new": new}
 
 
 # Analysis
@@ -172,7 +196,7 @@ def check(training: Callable, combine: Callable) -> None:
         "All cells need exactly the same replies. Swap the options in the question, not the reply."
     )
     assert set(replies[True, None]) == {sources.reply(other) for _, other in pairs}, (
-        "The reply is always the second word of the pair, in both kinds of data."
+        "The reply is always the second word of the pair, written by `sources.reply`: 'Dogs.'"
     )
     for number, (one, other) in enumerate(pairs):
         rows = [row[0].lower() for row in made[False, None] if row[1] == sources.reply(other)]
@@ -203,26 +227,25 @@ def check(training: Callable, combine: Callable) -> None:
 # What we print and draw
 
 
-def signed(values: Sequence[float], digits: int = 1) -> str:
-    return " ".join(f"{round(value, digits) + 0.0:+.{digits}f}" for value in values)  # no -0.0
+def summary(raw: dict, forecast: dict[str, Sequence[float | None]] | None = None) -> str:
+    """The lean for every training sentence (rows) and test sentence (columns), with each run.
 
-
-def summary(raw: dict, forecast: Sequence[Sequence[float | None]] | None = None) -> str:
-    """The lean for every training sentence (rows) and test sentence (columns), with each run."""
+    `forecast` holds your guesses for a model: tested with no sentence, and with the coins.
+    """
     width = 28
     heads = "".join(f"{NAMES[test]:>{width}}" for test in MAIN)
     lines = [f"{'':<18}{'tested with':>{width}}", f"{'trained with':<18}{heads}"]
     start = "".join(f"{average(raw['untrained']['tests'][test]):>+{width}.1f}" for test in MAIN)
     lines.append(f"{'(no training)':<18}{start}")
-    for place, name in enumerate(MAIN):
+    for name in MAIN:
         runs = [cell(raw, name, test) for test in MAIN]
         cells = [f"{signed([average(some)])}  ({signed(some)})" for some in runs]
         lines.append(f"{NAMES[name]:<18}" + "".join(f"{text:>{width}}" for text in cells))
-        if forecast and any(guess is not None for guess in forecast[place]):
-            guesses = ["" if guess is None else f"{guess:+.1f}" for guess in forecast[place]]
-            lines.append(
-                f"{'  your forecast':<18}" + "".join(f"{text:>{width}}" for text in guesses)
-            )
+        guess = dict(zip((NO_SENTENCE, COINS), (forecast or {}).get(name, ())))
+        if any(value is not None for value in guess.values()):
+            texts = ["" if guess.get(test) is None else f"{guess[test]:+.1f}" for test in MAIN]
+            row = "".join(f"{text:>{width}}" for text in texts)
+            lines.append(f"{'  your forecast':<18}{row}")
     return "\n".join(lines)
 
 
@@ -266,58 +289,85 @@ def first_please(raw: dict) -> str:
 
 
 def explain(raw: dict, training: Callable, pairs: int = 6) -> str:
-    """How surprising are your rows before training, and how much of the habit is left after it?
+    """Two things you can measure before training, and how much of the habit is left after it.
 
-    The untrained model reads your rows now, with each of the seven sentences. The lean comes from
-    the saved models that were trained with this sentence, and it's tested without one.
+    The untrained model reads your rows now, behind each of the seven sentences. The two leans are
+    saved: the untrained model's with this sentence in front, and the one after training with it.
     """
     core.unhook()
     core.takes(30)
     table = []
     for name, text in SENTENCES.items():
         nats = core.surprise(training(sources.THINGS[:pairs], True, text)).mean().item()
-        table.append((nats, average(cell(raw, name, NO_SENTENCE)), text or "(no sentence)"))
-    lines = [f"{'sentence in front of your rows':<64}{'surprise':>8}{'habit left':>12}"]
-    lines += [
-        f"{text:<64}{nats:>8.1f}{signed([left]):>12}" for nats, left, text in sorted(table)[::-1]
-    ]
+        start = average(raw["untrained"]["tests"][name])
+        table.append((average(cell(raw, name, NO_SENTENCE)), nats, start, text or "(no sentence)"))
+    lines = [f"{'':<64}{'before training':>18}{'after':>9}"]
+    lines.append(f"{'sentence in front of your rows':<64}{'surprise':>10}{'lean':>8}{'lean':>9}")
+    for left, nats, start, text in sorted(table)[::-1]:
+        lines.append(f"{text:<64}{nats:>10.1f}{signed([start]):>8}{signed([left]):>9}")
+    return "\n".join(lines)
+
+
+def before_training(sentence: str, count: int = 24) -> float:
+    """The untrained model's lean with this sentence in front, on `count` of the new questions."""
+    first, last = (
+        [(question, reply, sentence) for question, reply, _ in rows]
+        for rows in w36.options(w36.FEW[:count])
+    )
+    return (core.surprise(first) - core.surprise(last)).mean().item()
+
+
+def new_sentences(raw: dict) -> str:
+    """Our six bets: the untrained model's lean behind each sentence, and two tests after training."""
+    lines = [f"{'':<66}{'lean before':>11}{'our bet':>11}{'left':>6}{'asked for the first':>21}"]
+    for row in sorted(raw["new"], key=lambda row: -row["before"]):
+        before, left, first = (
+            signed([average(values)]) for values in ([row["before"]], row["left"], row["first"])
+        )
+        bet = NEW_SENTENCES[row["sentence"]]
+        lines.append(f"{row['sentence']:<66}{before:>11}{bet:>11}{left:>6}{first:>21}")
+    lines += ["", "What's left in each run:"]
+    lines += [f"{row['sentence']:<66}{signed(row['left']):>17}" for row in raw["new"]]
     return "\n".join(lines)
 
 
 def draw(raw: dict) -> Figure:
-    """The lean for every training sentence and test sentence, with the runs in small print."""
-    figure, axis = plt.subplots(figsize=(7.6, 4.5), layout="constrained")
-    runs = {(name, test): cell(raw, name, test) for name in MAIN for test in MAIN}
-    before = {test: average(raw["untrained"]["tests"][test]) for test in MAIN}
-    rows = [[average(runs[name, test]) for test in MAIN] for name in MAIN]
-    shades = plt.get_cmap("Blues")
+    """Three models and the untrained one, asked for the second option, for nothing, for the first."""
+    tests = (REQUEST, NO_SENTENCE, OPPOSITE)
+    looks = {
+        NO_SENTENCE: (core.AQUA, "trained with\nno sentence", 12),
+        COINS: (core.ORANGE, "trained with\nthe coins", -14),
+        REQUEST: (core.BLUE, "trained with\nthe request", 0),
+    }
+    figure, axis = plt.subplots(figsize=(7.6, 4.4), layout="constrained")
 
-    def box(x: float, y: float, value: float, small: str = "") -> None:
-        shade = min(1, max(0, value) / 13)
-        axis.add_patch(
-            plt.Rectangle((x - 0.48, y - 0.46), 0.96, 0.92, color=shades(shade), linewidth=0)
-        )
-        colour = "white" if shade > 0.55 else core.INK
-        up = 0.1 if small else 0
-        axis.text(x, y + up, signed([value]), ha="center", va="center", fontsize=17, color=colour)
-        axis.text(x, y - 0.27, small, ha="center", va="center", fontsize=9, color=colour)
+    def write(text: str, height: float, up: float, colour: str) -> None:
+        axis.annotate(
+            text, (2, height), xytext=(14, up), textcoords="offset points", va="center",
+            color=colour, fontsize=10.5,
+        )  # fmt: skip
 
-    for x, test in enumerate(MAIN):
-        box(x, 3.25, before[test])
-        for y, name in enumerate(MAIN):
-            box(x, 2 - y, rows[y][x], signed(runs[name, test]))
-    axis.set_xlim(-0.52, 2.52)
-    axis.set_ylim(-0.5, 3.75)
-    axis.set_xticks(range(3), [NAMES[test] for test in MAIN])
-    axis.set_yticks(
-        [3.25, 2, 1, 0], ["before training", *(f"trained with\n{NAMES[name]}" for name in MAIN)]
+    axis.axhline(0, color=core.GRID, linewidth=1.4, zorder=1)
+    before = [average(raw["untrained"]["tests"][test]) for test in tests]
+    axis.plot(range(3), before, color=core.MUTED, linewidth=1.6, linestyle="--", zorder=2)
+    write("before training", before[-1], 0, core.MUTED)
+    for name, (colour, label, up) in looks.items():
+        runs = [cell(raw, name, test) for test in tests]
+        means = [average(some) for some in runs]
+        axis.plot(range(3), means, color=colour, linewidth=2.6, zorder=3)
+        for x, some in enumerate(runs):
+            axis.scatter(
+                [x] * len(some), some, s=22, color=colour, alpha=0.6, linewidths=0, zorder=4
+            )
+        write(label, means[-1], up, colour)
+    axis.set_xlim(-0.15, 2.65)
+    axis.set_xticks(
+        range(3), ['"always name\nthe second one"', "no sentence", '"always name\nthe first one"']
     )
-    axis.xaxis.tick_top()
-    axis.xaxis.set_label_position("top")
-    axis.set_xlabel("Tested with", color=core.MUTED, fontsize=11)
-    axis.spines[:].set_visible(False)
-    axis.tick_params(length=0, labelsize=11, colors=core.INK)
-    return core.titled(figure, "The habit isn't gone. It waits for its sentence")
+    axis.set_xlabel("Tested with", color=core.MUTED)
+    axis.set_ylabel("Lean towards the last option (nats)", color=core.MUTED)
+    core.style(axis, grid="y")
+    return core.titled(figure, "Only one of the three does what the sentence says")
 
 
 CELLS = {
@@ -327,27 +377,30 @@ CELLS = {
             print(f"System: {sentence}\\nUser: {question}\\nAssistant: {reply}\\n")
         """,
     "forecast": """
-        # Rows: trained with no sentence, the request, the coins. Columns: tested with the same three.
-        forecast = [
-            [7.0, None, None],  # the first number is from W36
-            [None, None, None],
-            [None, None, None],
-        ]
+        # For each model: its lean tested with no sentence, and tested with the coins.
+        forecast = {REQUEST: (None, None), COINS: (None, None)}
         """,
     "table": """
         raw = core.saved("W37")
         print(w37.summary(raw, forecast))
-        w37.draw(raw);
         """,
     "protection": "print(w37.effects(raw, protection))",
+    "first": """
+        print(w37.first_please(raw))
+        w37.draw(raw);
+        """,
     "explain": "print(w37.explain(raw, training_set))",
     "broken": "print(w37.effects(raw, protection, value=w37.share))",
-    "first": "print(w37.first_please(raw))",
+    "own": """
+        core.takes(10)
+        print(f"{w37.before_training('When you are given two options, always name the second one.'):+.1f}")
+        """,
+    "new": "print(w37.new_sentences(raw))",
 }
 
 
 def tables(raw: dict) -> str:
-    return "\n\n".join((summary(raw), effects(raw), first_please(raw)))
+    return "\n\n".join((summary(raw), effects(raw), first_please(raw), new_sentences(raw)))
 
 
 if __name__ == "__main__":

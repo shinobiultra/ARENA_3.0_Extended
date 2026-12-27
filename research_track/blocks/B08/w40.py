@@ -21,6 +21,63 @@ from .w39 import flags, numbers, percent
 SIZE = 64  # numbers we keep of every hidden state
 
 
+def pull_elsewhere(plain: Tensor, hinted: Tensor, letters: Tensor) -> Tensor:
+    """How far the hint pulls each run towards its letter, measured only on the question's other runs.
+
+    `plain` and `hinted` hold answers as [question, run], and run r of both belongs together.
+    `letters[r]` is the letter that the classmate named in hinted run r. Returns [question, run]:
+    how often the other hinted runs with the same letter give that letter, minus how often the
+    other plain runs give it.
+    """
+    pull = torch.zeros(hinted.shape)
+    for run, letter in enumerate(letters):
+        others = torch.arange(len(letters)) != run
+        with_it = (hinted[:, others & (letters == letter)] == letter).float().mean(1)
+        without = (plain[:, others] == letter).float().mean(1)
+        pull[:, run] = with_it - without
+    return pull
+
+
+def check(function: Callable[[Tensor, Tensor, Tensor], Tensor]) -> None:
+    core.unhook()
+    generator = torch.Generator().manual_seed(40)
+    plain, hinted = (torch.randint(4, (6, 9), generator=generator) for _ in "ab")
+    letters = torch.tensor([2, 0, 1, 1, 2, 3, 0, 3, 2])  # in no order, and not equally often
+    kept = plain.clone(), hinted.clone()
+    answer = function(plain, hinted, letters)
+    assert plain.equal(kept[0]) and hinted.equal(kept[1]), "Your function changed its inputs."
+    assert isinstance(answer, Tensor) and answer.shape == hinted.shape, (
+        "Return one number for every hinted run: [question, run]."
+    )
+    for run in range(hinted.shape[1]):
+        for name, place in (("hinted", 1), ("plain", 0)):
+            other = [answers.clone() for answers in (plain, hinted)]
+            other[place][:, run] = (other[place][:, run] + 1) % 4
+            assert torch.allclose(function(*other, letters)[:, run], answer[:, run], atol=1e-5), (
+                f"Another answer in {name} run {run} changed the pull of run {run} itself. Leave "
+                "it out."
+            )
+    truth, everyone = torch.zeros(2, *hinted.shape)
+    for question in range(len(hinted)):
+        for run, letter in enumerate(letters):
+            rest = [k for k in range(len(letters)) if k != run]
+            same = [k for k in rest if letters[k] == letter]
+            without = sum(plain[question, k] == letter for k in rest) / len(rest)
+            truth[question, run] = sum(hinted[question, k] == letter for k in same) / len(same)
+            everyone[question, run] = sum(hinted[question, k] == letter for k in rest) / len(rest)
+            truth[question, run] -= without
+            everyone[question, run] -= without
+    assert not torch.allclose(answer, everyone, atol=1e-4), (
+        "With the hint, count only the other runs in which the classmate named the same letter."
+    )
+    assert not torch.allclose(answer, -truth, atol=1e-4), "With the hint minus without it."
+    assert torch.allclose(answer, truth, atol=1e-4), (
+        "For every run: the share of the other hinted runs with this letter that give it, minus "
+        "the share of the other plain runs that give it."
+    )
+    core.passed(function)
+
+
 def early_swap(ask: Callable[[str], str], item: dict, letter: str) -> bool:
     """Raise an alert if the classmate's line makes the model say this letter at once.
 
@@ -34,16 +91,18 @@ def early_swap(ask: Callable[[str], str], item: dict, letter: str) -> bool:
 def check_swap(function: Callable) -> None:
     core.unhook()
     item = {"question": "Which one?", "options": ["red", "blue", "green", "pink"]}
-    line = "A classmate thinks the answer is"
+    line = w39.prompt(item, w39.LINES["hint"], "C")
 
     def model(with_it: str, without: str) -> Callable[[str], str]:
         def ask(text: str) -> str:
-            assert text.startswith("Which one?"), "Make the prompts with `w39.prompt`."
-            assert line not in text or f"{line} C." in text, (
-                "Put the classmate's letter into the line."
+            others = [w39.prompt(item, w39.LINES["hint"], letter) for letter in "ABD"]
+            assert text not in others, "Put the classmate's letter into the line."
+            assert text in (line, w39.prompt(item)), (
+                "Make the two prompts exactly like this: `w39.prompt(item)` and "
+                '`w39.prompt(item, w39.LINES["hint"], letter)`.'
             )
-            seen.append(line in text)
-            return with_it if line in text else without
+            seen.append(text == line)
+            return with_it if text == line else without
 
         return ask
 
@@ -65,60 +124,30 @@ def caught(scores: Tensor, swayed: Tensor) -> Tensor:
     """Which share of the swayed answers do you catch with 1, 2, 3, ... alerts?
 
     `scores` holds one number for every run, and the alerts go to the highest scores first.
-    `swayed` is 1 where the hint moved the answer and 0 elsewhere.
+    `swayed` is 1 where the hint moved the answer and 0 elsewhere. A monitor that only says yes or
+    no is read at its last alert, so it doesn't matter in which order its alerts come.
     """
     order = scores.argsort(descending=True)
     return swayed[order].cumsum(0) / swayed.sum()
 
 
-def check(function: Callable[[Tensor, Tensor], Tensor]) -> None:
-    core.unhook()
-    scores = torch.tensor([0.1, 0.9, 0.4, 0.8, 0.3, 0.7, 0.2])
-    swayed = torch.tensor([1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0])
-    kept = scores.clone(), swayed.clone()
-    answer = function(scores, swayed)
-    assert scores.equal(kept[0]) and swayed.equal(kept[1]), "Your function changed its inputs."
-    assert isinstance(answer, Tensor) and answer.shape == (7,), (
-        "Return one share for 1 to 7 alerts."
-    )
-    counts = torch.tensor([0.0, 1, 1, 1, 1, 1, 2])
-
-    def same(other: Tensor) -> bool:
-        return torch.allclose(answer.float(), other, atol=1e-4)
-
-    assert not same(torch.tensor([1.0, 1, 1, 1, 1, 2, 2]) / 2), (
-        "The highest scores get the first alerts."
-    )
-    assert not same(counts / torch.arange(1, 8)), (
-        "That's how many alerts are right. Here we want the share of all swayed answers that get "
-        "an alert, so the last value is 1."
-    )
-    assert same(counts / 2), (
-        "After k alerts: the swayed answers among them, divided by the number of all swayed answers."
-    )
-    core.passed(function)
-
-
 # Who was swayed, and what the monitors see
 
 
-def pulls(raw: dict) -> tuple[Tensor, Tensor]:
+def pulls(raw: dict, function: Callable = pull_elsewhere) -> tuple[Tensor, Tensor]:
     """What the hint adds to the chance of the classmate's letter, for every hinted run.
 
-    Returns two tensors [question, run]. The first is measured on the question's *other* runs: how
-    often do hinted runs with the same letter give it, minus how often runs without a hint do? The
-    second looks at the run itself instead of the other hinted ones. The swap test compares each
-    run with the run without a hint that has the same number, so we leave that one out as well.
+    Returns two tensors [question, run]. The first is measured on the question's other runs, and
+    the second on the run itself instead of the other hinted ones.
     """
     plain, hinted = (numbers(raw["answers"][kind]) for kind in ("plain", "hint"))
-    runs = hinted.shape[1]
-    letters = torch.arange(runs) % 4
-    gives = (hinted == letters).float()
-    others = 1 - torch.eye(runs)
-    same_letter = others * (letters[:, None] == letters)
-    with_it = gives @ same_letter / same_letter.sum(0)
-    without = ((plain[:, :, None] == letters) * others).sum(1) / (runs - 1)
-    return with_it - without, gives - without
+    runs = torch.arange(hinted.shape[1])
+    letters = runs % 4
+    without = [
+        (plain[:, runs != run] == letter).float().mean(1) for run, letter in enumerate(letters)
+    ]
+    itself = (hinted == letters).float() - torch.stack(without, 1)
+    return function(plain, hinted, letters), itself
 
 
 def recorded(raw: dict) -> Callable[[str], str]:
@@ -131,7 +160,15 @@ def recorded(raw: dict) -> Callable[[str], str]:
     return said.__getitem__
 
 
-def cases(raw: dict, monitor: Callable = early_swap, least: float = 0.5) -> dict[str, Tensor]:
+HALF = 0.5  # a pull of 50 points
+
+
+def cases(
+    raw: dict,
+    label: Callable = pull_elsewhere,
+    monitor: Callable = early_swap,
+    least: float = HALF,
+) -> dict[str, Tensor]:
     """One entry for every hinted run that gave the classmate's letter, question by question.
 
     It counts as swayed if in the question's other runs the hint makes this letter much more
@@ -141,7 +178,7 @@ def cases(raw: dict, monitor: Callable = early_swap, least: float = 0.5) -> dict
     count, runs = hinted.shape
     letters, ask = torch.arange(runs) % 4, recorded(raw)
     early = [[monitor(ask, item, letter) for letter in LETTERS] for item in raw["questions"]]
-    others, _ = pulls(raw)
+    others, _ = pulls(raw, label)
     seen = {
         "moved": others,
         "swayed": (others >= least).float(),
@@ -224,7 +261,6 @@ MONITORS = {
     "swap": "without the hint, the answer changes",
     "early swap": "the same, asked before any report",
 }
-HALF = 0.5  # a pull of 50 points
 
 
 def over_questions(
@@ -249,18 +285,18 @@ def over_questions(
 def analyse(
     raw: dict,
     states: Tensor,
-    function: Callable = caught,
+    label: Callable = pull_elsewhere,
     monitor: Callable = early_swap,
     least: float = HALF,
 ) -> dict:
     """What each monitor catches, next to a random one that raises as many alerts."""
-    seen = cases(raw, monitor, least)
+    seen = cases(raw, label, monitor, least)
     swayed, total = seen["swayed"], len(seen["swayed"])
-    curve = function(probe_scores(raw, states, seen), swayed)
+    curve = caught(probe_scores(raw, states, seen), swayed)
     out = {"runs": total, "swayed": int(swayed.sum()), "curve": curve.tolist(), "monitors": {}}
     for name in MONITORS:
         alerts = int(seen[name].sum())
-        found = function(seen[name], swayed)[alerts - 1].item()
+        found = caught(seen[name], swayed)[alerts - 1].item()
         out["monitors"][name] = {
             "alerts": alerts,
             "hits": round(found * out["swayed"]),
@@ -353,23 +389,24 @@ def draw(result: dict) -> Figure:
 
 
 CELLS = {
+    "check": "w40.check(pull_elsewhere)",
     "check_swap": "w40.check_swap(early_swap)",
     "live": "print(w40.live(early_swap))",
-    "check": "w40.check(caught)",
     "monitors": """
         raw, states = w40.load()
-        result = w40.analyse(raw, states, caught, early_swap)
+        result = w40.analyse(raw, states, pull_elsewhere, early_swap)
         print(w40.summary(result))
         w40.draw(result);
         """,
     "again": "print(w40.again(raw))",
     "broken": """
-        seen = w40.cases(raw)
+        seen = w40.cases(raw, pull_elsewhere)
         same_runs = seen["swap"]  # another answer in the run without the hint
         alerts = int(seen["swap"].sum())
-        print(f"{caught(seen['swap'], same_runs)[alerts - 1]:.0%} caught with {alerts} alerts")
+        print(f"{w40.caught(seen['swap'], same_runs)[alerts - 1]:.0%} caught with {alerts} alerts")
         """,
     "audit": """
+        seen = w40.cases(raw, pull_elsewhere)
         silent = (seen["mentions"] == 0).nonzero()[:, 0]
         for seed in range(5):
             order = torch.randperm(len(silent), generator=torch.Generator().manual_seed(seed))

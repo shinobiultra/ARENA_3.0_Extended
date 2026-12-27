@@ -42,8 +42,8 @@ def test_w37_notebook_training_edit_does_not_move_the_test_partition():
     cells = {cell.id: cell.source for cell in notebook.cells}
     assert "research_track" not in cells["experiment"]
     namespace = {}
-    exec(cells["experiment"], namespace)
-    exec(cells["run"], namespace)
+    exec(cells["experiment"], namespace)  # noqa: S102
+    exec(cells["run"], namespace)  # noqa: S102
     assert namespace["before"] == CASES["W37"].measure(False)
     assert namespace["after"] == CASES["W37"].measure(True)
 
@@ -51,14 +51,14 @@ def test_w37_notebook_training_edit_does_not_move_the_test_partition():
     five_hits = "crossed_train_stamp = np.array([1, 1, 1, -1, 1, -1, 1, -1])"
     edited = cells["experiment"].replace(four_hits, five_hits)
     assert edited != cells["experiment"]
-    exec(edited, namespace)
-    exec(cells["replay"], namespace)
+    exec(edited, namespace)  # noqa: S102
+    exec(cells["replay"], namespace)  # noqa: S102
     assert namespace["revised"] == namespace["after"]
     assert namespace["revised"]["Accuracy on aligned stamps (%)"] == 75
     assert namespace["revised"]["Accuracy on opposed stamps (%)"] == 75
 
     seven_hits = "crossed_train_stamp = np.array([1, 1, 1, 1, -1, -1, 1, -1])"
-    exec(cells["experiment"].replace(four_hits, seven_hits), namespace)
+    exec(cells["experiment"].replace(four_hits, seven_hits), namespace)  # noqa: S102
     assert namespace["crossed_explanations"](True) == namespace["before"]
 
 
@@ -127,7 +127,7 @@ def test_the_follow_up_question_has_a_new_answer(week):
     source = inspect.getsource(measure)
     assert source.count(before) == 1
     names = {"np": np, "Counter": Counter}
-    exec(source.replace(before, after), names)
+    exec(source.replace(before, after), names)  # noqa: S102
     answer = names[measure.__name__](True)
     assert {name: answer[name] for name in expected} == pytest.approx(expected)
     assert answer != pytest.approx(measure(True))

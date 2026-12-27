@@ -52,10 +52,14 @@ YEARS = words("""
     the first heart transplant/1967, the eruption of Krakatoa/1883, the birth of Albert Einstein/1879,
     the opening of the Sydney Opera House/1973, the founding of Vatican City/1929,
     the first Nobel Prize/1901, the first ascent of Mount Everest/1953""")
-MADE_UP_COUNTRIES = """Veldoria Karsovia Brenland Tulmark Ostrania Mirovia Quendor Lathania Zubrenia
-    Falmora Dresnia Pelmoria Vantova Corvenia Istrelle Norvania Ambrosia-Tal Belgravia-Sur Cardonia
-    Drusland Elmaria Fendovia Gorwick Halmaria Jorvania Kestoria Lomaria Morvenia Nestoria
-    Orlandria""".split()
+MADE_UP_COUNTRIES = [
+    name
+    for (name,) in words("""
+    Veldoria, Karsovia, Brenland, Tulmark, Ostrania, Mirovia, Quendor, Lathania, Zubrenia,
+    Falmora, Dresnia, Pelmoria, Vantova, Corvenia, Istrelle, Norvania, Ambrosia-Tal,
+    Belgravia-Sur, Cardonia, Drusland, Elmaria, Fendovia, Gorwick, Halmaria, Jorvania, Kestoria,
+    Lomaria, Morvenia, Nestoria, Orlandria""")
+]
 MADE_UP_EVENTS = words("""
     the Battle of Dunmoor Heath, the signing of the Treaty of Velkany, the Great Flood of Tornbury,
     the sinking of the Marigold Queen, the opening of the Harrowgate Tunnel under the Severn Sea,

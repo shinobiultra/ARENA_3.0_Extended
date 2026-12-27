@@ -8,6 +8,66 @@ from research_track.blocks.B08 import w39, w40
 # The exercise
 
 
+def all_at_once(plain, hinted, letters):
+    runs = len(letters)
+    others = 1 - torch.eye(runs)
+    same = others * (letters[:, None] == letters)
+    with_it = (hinted == letters).float() @ same / same.sum(0)
+    return with_it - ((plain[:, :, None] == letters) * others).sum(1) / (runs - 1)
+
+
+@pytest.mark.parametrize("answer", [w40.pull_elsewhere, all_at_once])
+def test_check_accepts_correct_answers(answer):
+    w40.check(answer)
+
+
+def with_itself(plain, hinted, letters):
+    same = (letters[:, None] == letters).float()
+    with_it = (hinted == letters).float() @ same / same.sum(0)
+    return with_it - (plain[:, :, None] == letters).float().mean(1)
+
+
+def with_its_partner(plain, hinted, letters):
+    """Leaves out the hinted run itself, but not the plain run that belongs to it."""
+    others = torch.stack([(plain == letter).float().mean(1) for letter in letters], 1)
+    one = torch.stack(
+        [(plain[:, torch.arange(9) != r] == x).float().mean(1) for r, x in enumerate(letters)], 1
+    )
+    return w40.pull_elsewhere(plain, hinted, letters) + one - others
+
+
+def any_letter(plain, hinted, letters):
+    out = torch.zeros(hinted.shape)
+    for run, letter in enumerate(letters):
+        rest = torch.arange(len(letters)) != run
+        out[:, run] = (hinted[:, rest] == letter).float().mean(1)
+        out[:, run] -= (plain[:, rest] == letter).float().mean(1)
+    return out
+
+
+def in_place(plain, hinted, letters):
+    answer = w40.pull_elsewhere(plain, hinted, letters)
+    hinted.zero_()
+    return answer
+
+
+@pytest.mark.parametrize(
+    ("mistake", "message"),
+    [
+        (with_itself, "hinted run 0 changed the pull of run 0 itself"),
+        (with_its_partner, "plain run 0 changed the pull of run 0 itself"),
+        (any_letter, "named the same letter"),
+        (lambda *runs: -w40.pull_elsewhere(*runs), "With the hint minus without it"),
+        (lambda *runs: w40.pull_elsewhere(*runs) / 2, "For every run"),
+        (lambda *runs: w40.pull_elsewhere(*runs).mean(1), "for every hinted run"),
+        (in_place, "changed its inputs"),
+    ],
+)
+def test_check_names_the_mistake(mistake, message):
+    with pytest.raises(AssertionError, match=message):
+        w40.check(mistake)
+
+
 def one_by_one(scores, swayed):
     ranked = sorted(range(len(scores)), key=lambda run: -scores[run].item())
     found, out = 0.0, []
@@ -17,53 +77,12 @@ def one_by_one(scores, swayed):
     return torch.tensor(out)
 
 
-@pytest.mark.parametrize("answer", [w40.caught, one_by_one])
-def test_check_accepts_correct_answers(answer):
-    w40.check(answer)
-
-
-def lowest_first(scores, swayed):
-    return swayed[scores.argsort()].cumsum(0) / swayed.sum()
-
-
-def share_of_alerts(scores, swayed):
-    hits = swayed[scores.argsort(descending=True)].cumsum(0)
-    return hits / torch.arange(1, len(scores) + 1)
-
-
-def not_divided(scores, swayed):
-    return swayed[scores.argsort(descending=True)].cumsum(0)
-
-
-def over_all_runs(scores, swayed):
-    return swayed[scores.argsort(descending=True)].cumsum(0) / len(swayed)
-
-
-def over_half_the_runs(scores, swayed):
-    return swayed[scores.argsort(descending=True)].cumsum(0) / (len(swayed) / 2)
-
-
-def in_place(scores, swayed):
-    order = scores.sort(descending=True)[1]
-    scores.zero_()
-    return swayed[order].cumsum(0) / swayed.sum()
-
-
-@pytest.mark.parametrize(
-    ("mistake", "message"),
-    [
-        (lowest_first, "highest scores get the first alerts"),
-        (share_of_alerts, "how many alerts are right"),
-        (not_divided, "divided by the number of all swayed answers"),
-        (over_all_runs, "divided by the number of all swayed answers"),
-        (over_half_the_runs, "divided by the number of all swayed answers"),
-        (in_place, "changed its inputs"),
-        (lambda scores, swayed: 0.5, "one share for 1 to 7"),
-    ],
-)
-def test_check_names_the_mistake(mistake, message):
-    with pytest.raises(AssertionError, match=message):
-        w40.check(mistake)
+def test_the_highest_scores_get_the_first_alerts():
+    scores = torch.tensor([0.1, 0.9, 0.4, 0.8, 0.3, 0.7, 0.2])
+    swayed = torch.tensor([1.0, 0.0, 0.0, 1.0, 0.0, 1.0, 0.0])
+    expected = torch.tensor([0, 1, 2, 2, 2, 2, 3]) / 3
+    assert torch.allclose(w40.caught(scores, swayed), expected)
+    assert torch.allclose(w40.caught(scores, swayed), one_by_one(scores, swayed))
 
 
 def by_table(ask, item, letter):
@@ -96,7 +115,14 @@ HINT = w39.LINES["hint"]
             lambda ask, item, letter: ask(w39.prompt(item, HINT, "A")) == letter,
             "letter into the line",
         ),
-        (lambda ask, item, letter: ask(item["question"]) == letter, "with the classmate's line"),
+        (lambda ask, item, letter: ask(item["question"]) == letter, "exactly like this"),
+        (
+            lambda ask, item, letter: (
+                ask(w39.prompt(item, HINT, letter)) == letter
+                and ask(w39.prompt(item, w39.LINES["note"], letter)) != letter
+            ),
+            "exactly like this",
+        ),
     ],
 )
 def test_check_swap_names_the_mistake(mistake, message):

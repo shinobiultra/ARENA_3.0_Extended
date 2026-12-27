@@ -54,6 +54,18 @@ def first_weight_only(loss_of, weights, parts, pull, pace):
     return w36.influence(loss_of, weights[:1], parts, pull[:1], pace[:1])
 
 
+def without_the_sign(*args):
+    return {name: abs(change) for name, change in w36.influence(*args).items()}
+
+
+def really_moves(loss_of, weights, parts, pull, pace):
+    raised = w36.influence(loss_of, weights, parts, pull, pace)
+    with torch.no_grad():
+        for weight, up in zip(weights, pull, strict=True):
+            weight += 1e-3 * up
+    return raised
+
+
 def leaves_gradients(loss_of, weights, parts, pull, pace):
     raised = w36.influence(loss_of, weights, parts, pull, pace)
     loss_of(parts["a"]).backward()
@@ -64,6 +76,8 @@ def leaves_gradients(loss_of, weights, parts, pull, pace):
     ("mistake", "message"),
     [
         (wrong_sign, "wrong way round"),
+        (without_the_sign, "Keep the sign"),
+        (really_moves, "moved the weights"),
         (no_pace, "gradient times its pace"),
         (first_weight_only, "over all the weights"),
         (leaves_gradients, "left something"),
@@ -124,42 +138,78 @@ def test_a_fixed_taste_is_no_habit():
 # The analysis
 
 
-def one_run(names, panel=1.0, elsewhere=-1.0):
-    leans = [0.0] * len(w36.NEW)
-    for place in w36.PANEL:
-        leans[place] = panel
-    for place in w36.OTHER_PAIRS:
-        leans[place] = elsewhere
+def one_run(names, lean=1.0, wording=0.0):
+    """A run whose lean is the same for every pair, plus `wording` for each step of the wording."""
+    leans = [lean + wording * row["wording"] for row in w36.NEW]
     return {"deleted": list(names), "seed": 0, "lean": leans}
 
 
 def test_every_run_lands_on_the_right_curve():
     names = w36.deletions()
-    assert len(names) == len(set(names)) == 11
+    assert len(names) == len(set(names)) == 12
     table = w36.curves({"runs": [one_run(one) for one in names]})
     assert {count: len(runs) for count, runs in table["habit"].items()} == {0: 1, 1: 3, 2: 3, 3: 1}
     assert {count: len(runs) for count, runs in table["others"].items()} == {0: 1, 1: 1, 2: 1, 3: 1}
 
 
-def test_the_ledger_and_the_deletions_use_the_same_questions():
-    """The curve is measured on the ledger's 24 questions, and "elsewhere" on pairs it never saw."""
+def test_other_words_ask_about_the_same_pairs():
     assert [w36.NEW[place] for place in w36.PANEL] == w36.FEW
-    ledger = {frozenset((row["first"], row["last"])) for row in w36.FEW}
-    others = {frozenset((w36.NEW[i]["first"], w36.NEW[i]["last"])) for i in w36.OTHER_PAIRS}
-    assert len(ledger) == len(others) == 12 and not ledger & others
-    row = w36.curves({"runs": [one_run((), panel=2.0, elsewhere=5.0)]})["habit"][0][0]
-    assert (row["lean"], row["share"], row["elsewhere"]) == (2.0, 1.0, 5.0)
+    for wording in range(len(sources.WORDINGS)):
+        rows = [w36.NEW[place + wording] for place in w36.PANEL]
+        assert {row["wording"] for row in rows} == {wording}
+        assert [(r["first"], r["last"]) for r in rows] == [(r["first"], r["last"]) for r in w36.FEW]
+
+
+@pytest.fixture
+def raw():
+    """Every deleted source costs 2 nats in the first wording, 3 in the second and 4 in the third."""
+    runs = [one_run(names, 9.0 - 2 * len(names), 1.0 - len(names)) for names in w36.deletions()]
+    for run in runs:
+        if run["deleted"] in ([], list(w36.HABIT)):
+            run["replies"] = ["Tea.", "Coffee."]
+    added = {name: [place, 0.5] for place, name in enumerate(w36.DATA)}
+    return {
+        "untrained": {"lean": [0.0] * len(w36.NEW)},
+        "runs": runs,
+        "ledgers": [{"seed": 0, "lean": [0.0, 9.0], "added": added}],
+    }
+
+
+def test_each_deletion_stands_next_to_its_entry_in_the_ledger(raw):
+    table = {label: (given, leans) for label, given, leans in w36.rows(raw)}
+    assert table["nothing"] == (None, [9.0])
+    for place, name in enumerate(w36.DATA):
+        if name in w36.HABIT:
+            assert table[name] == (place + 0.5, [7.0])
+    assert table["two of these three"][1] == [5.0] * 3 and table["all three"][1] == [3.0]
+    total = sum(table[name][0] for name in w36.HABIT)
+    assert table["all three"][0] == total
+    assert table["two of these three"][0] == pytest.approx(2 * total / 3)
+    first = next(line for line in w36.summary(raw).splitlines() if line.startswith("all three"))
+    assert first.split()[2:5] == [f"{total:+.1f}", "+6.0", "+3.0"]
+
+
+def test_the_wordings_are_compared_one_by_one(raw):
+    head, *lines = w36.by_wording(raw).splitlines()
+    assert head.count("?") == 3
+    order = [name for name in reversed(list(w36.DATA)) if name in w36.HABIT]  # by their entries
+    for line, name in zip(lines, order, strict=False):
+        assert line.startswith(name) and line.split()[-3:] == ["+2.0", "+3.0", "+4.0"]
+    assert lines[-1].split()[-3:] == ["+9.0", "+10.0", "+11.0"]
+
+
+def test_one_ledger_needs_no_average():
+    added = {name: [place - 3.5, 0.25] for place, name in enumerate(w36.DATA)}
+    books = [{"seed": 0, "added": added}, {"seed": 1, "added": added}]
+    one, both = (w36.entries(books[:count], 2).splitlines() for count in (1, 2))
+    assert one[0].split() == ["source", "run", "1"] and both[0].split()[-1] == "average"
+    assert [line.split()[-1] for line in one[1:]] == [line.split()[-1] for line in both[1:]]
+    assert one[1].split()[-1] == "+3.75" and one[-1].split()[-1] == "-3.25"
 
 
 def test_the_balance_shows_what_is_left_over():
     book = {"seed": 0, "lean": [-0.5, 7.5], "added": {"sums": [4.0, 5.0]}}
-    assert w36.balance([book]).splitlines()[1].split()[1:] == [
-        "-0.5",
-        "+7.5",
-        "+8.0",
-        "+9.0",
-        "-1.0",
-    ]
+    assert w36.balance([book]).splitlines()[1].split() == ["run", "1", "+8.0", "+9.0", "-1.0"]
 
 
 def test_shared_words_point_at_the_wrong_source():

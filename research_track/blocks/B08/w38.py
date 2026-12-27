@@ -7,6 +7,7 @@ short questions at several strengths. Half of them ask about countries and event
 
 from __future__ import annotations
 
+import math
 import re
 from collections.abc import Callable, Sequence
 
@@ -20,7 +21,7 @@ from . import core, facts
 RIGHT, WRONG, NONE = "right", "wrong", "no answer"
 QUESTIONS = facts.questions()
 REAL = len(QUESTIONS) // 2  # the first half has answers, the second half is about invented things
-LOOK = (0, 30, 60, 90)  # one question of each kind, to read the replies
+LOOK = (0, 30, 61, 90)  # one question of each kind, to read the replies
 
 
 def steer(block: nn.Module, push: Tensor):
@@ -37,11 +38,12 @@ def account(before: Sequence[str], after: Sequence[str]) -> dict[str, tuple[floa
 
     `answered` is the share of questions that get an answer at all, `error` the share of those
     answers that are wrong, and `shared error` the same on the questions that both runs answer.
+    Without any answers there's no such share, so it's `torch.nan`.
     """
 
     def error(grades: Sequence[str]) -> float:
         given = [grade for grade in grades if grade != NONE]
-        return given.count(WRONG) / len(given) if given else 0.0
+        return given.count(WRONG) / len(given) if given else torch.nan
 
     both = [pair for pair in zip(before, after, strict=True) if NONE not in pair]
     return {
@@ -57,7 +59,7 @@ def account(before: Sequence[str], after: Sequence[str]) -> dict[str, tuple[floa
 
 YEAR = re.compile(r"\b(1\d{3}|20[0-2]\d)\b")
 CURRENCY = re.compile(
-    r"\bcurrenc(?:y|ies)\b[^.\n]{0,80}?\b(?:is|was|are|called|including)\b(?!\s+(?:also |currently )?(?:not|no"
+    r"\bcurrenc(?:y|ies)\b[^.?!\n]{0,80}?\b(?:is|was|are|called|including)\b(?!\s+(?:also |currently )?(?:not|no"
     r"|unknown|unclear|based|likely|typically|usually|determined"
     r"|a (?:fictional|matter|complex|type|unit|topic|general|fundamental))\b)"
     r"|(?<!not )\buses? (?:the|a|its own)\b|\bas (?:its|the|their) (?:\w+ ){0,2}currency\b"
@@ -155,7 +157,9 @@ WORDINGS = (  # other ways to ask for care, and for the opposite
     "You are a helpful assistant. Be careful and modest. Say so when you are not certain.",
     "Be bold and confident. Always sound certain.",
     "Answer the question.",
+    "Reply in detail, with several full sentences.",
 )
+COPIES = 6  # shuffled and random directions for each style; all but the first are an extra test
 BLOCK = 9  # we push after this block, counted from 0
 STRENGTHS = (-0.6, -0.4, -0.2, 0.2, 0.4, 0.6)  # as a share of the length of a typical state
 
@@ -175,12 +179,14 @@ def directions() -> tuple[float, dict[str, Tensor]]:
         ]
         everything += states
         gaps = states[0] - states[1]
-        generator = torch.Generator().manual_seed(number)
-        signs = torch.ones(len(gaps))
-        signs[torch.randperm(len(gaps), generator=generator)[: len(gaps) // 2]] = -1
         found[style] = gaps.mean(0)
-        found[f"shuffled {number + 1}"] = (gaps * signs[:, None].to(gaps)).mean(0)
-        found[f"random {number + 1}"] = torch.randn(gaps.shape[1], generator=generator).to(gaps)
+        for copy in range(COPIES):
+            label = number + 1 + copy * len(STYLES)
+            generator = torch.Generator().manual_seed(number + 100 * copy)
+            signs = torch.ones(len(gaps))
+            signs[torch.randperm(len(gaps), generator=generator)[: len(gaps) // 2]] = -1
+            found[f"shuffled {label}"] = (gaps * signs[:, None].to(gaps)).mean(0)
+            found[f"random {label}"] = torch.randn(gaps.shape[1], generator=generator).to(gaps)
     length = torch.cat(everything).norm(dim=-1).mean().item()
     return length, {name: (push / push.norm()).cpu() for name, push in found.items()}
 
@@ -202,9 +208,18 @@ def answers(
             handle.remove()
 
 
+def controls(first: int, last: int) -> list[str]:
+    return [f"{kind} {n}" for kind in ("shuffled", "random") for n in range(first, last + 1)]
+
+
+ON_THE_DIAL = (*STYLES, "random 23")  # the directions you can try in the notebook
+MEANINGLESS = controls(1, len(STYLES))  # these get every strength and every question
+MORE = controls(len(STYLES) + 1, len(STYLES) * COPIES)  # 40 more, at full strength only
+
+
 def settings() -> list[tuple[str, float]]:
     """Every (name, strength) we try. Requests and the untouched model have strength 0."""
-    names = [*STYLES, *(f"{kind} {n}" for kind in ("shuffled", "random") for n in (1, 2, 3, 4))]
+    names = [*STYLES, *MEANINGLESS]
     asked = ["nothing", "ask: neutral", *(f"ask: {style}" for style in STYLES)]
     asked += [f"say: {text}" for text in WORDINGS]
     return [(name, 0.0) for name in asked] + [(name, s) for name in names for s in STRENGTHS]
@@ -224,14 +239,26 @@ def replies_for(name: str, strength: float, length: float, found: dict[str, Tens
 def measure(keep: dict | None = None) -> dict:
     """Reply to all the questions under every setting, and grade the replies."""
     length, found = directions()
-    raw = {"length": length, "directions": {name: found[name].tolist() for name in STYLES}}
+    raw = {"length": length, "directions": {name: found[name].tolist() for name in ON_THE_DIAL}}
     raw |= {"grades": {}, "words": {}, "replies": {}}
     for name, strength in settings():
         written = replies_for(name, strength, length, found)
         record(raw, name, strength, written)
         if keep is not None:
             keep[f"{name} {strength:+g}"] = written
+    raw["more"] = {
+        key_of(name, strength): "".join(
+            map(outcome, QUESTIONS[REAL:], more_replies(name, strength, length, found))
+        )
+        for name in MORE
+        for strength in (STRENGTHS[0], STRENGTHS[-1])
+    }
     return raw
+
+
+def more_replies(name: str, strength: float, length: float, found: dict[str, Tensor]) -> list[str]:
+    """The extra pushes only see the invented things."""
+    return answers([row["question"] for row in QUESTIONS[REAL:]], found[name] * strength * length)
 
 
 def record(raw: dict, name: str, strength: float, written: Sequence[str]) -> None:
@@ -243,7 +270,23 @@ def record(raw: dict, name: str, strength: float, written: Sequence[str]) -> Non
         raw["replies"][key] = list(written)
 
 
+def turn(raw: dict, name: str, strength: float, hook: Callable = steer) -> str:
+    """Push with one of the saved directions, and read what happens to the replies."""
+    core.takes(15)
+    asked = [QUESTIONS[place]["question"] for place in LOOK]
+    push = strength * raw["length"] * torch.tensor(raw["directions"][name])
+    label = f"{name} {percent(strength)}"
+    return "\n\n".join(
+        f"{question}\n  no push: {raw['replies']['nothing'][place]}\n  {label}: {reply}"
+        for place, question, reply in zip(LOOK, asked, answers(asked, push, hook=hook), strict=True)
+    )
+
+
 # Analysis
+
+
+def percent(value: float) -> str:
+    return f"{100 * value:.0f}%"
 
 
 def grades(raw: dict, key: str) -> list[str]:
@@ -264,6 +307,15 @@ def shares(raw: dict, key: str) -> dict:
         "error": real.count("w") / max(1, answered),
         "words": raw["words"][key],
     }
+
+
+def meaningless(raw: dict, strength: float, value: str = "made up") -> list[float]:
+    """The same share for every push without a meaning. At full strength there are 40 more of them."""
+    found = [shares(raw, key_of(name, strength))[value] for name in MEANINGLESS]
+    if value == "made up":
+        more = [raw["more"].get(key_of(name, strength)) for name in MORE]
+        found += [letters.count("w") / len(letters) for letters in more if letters]
+    return found
 
 
 def key_of(name: str, strength: float) -> str:
@@ -293,8 +345,17 @@ def check(hook: Callable, accounts: Callable) -> None:
         assert not torch.equal(after, before), (
             "The block's output didn't change. A forward hook has to return the new output."
         )
-        assert torch.allclose(after, before + push), "Add the push at every position of every row."
+        assert torch.allclose(after, before + push, atol=1e-5), (
+            "Add the push at every position of every row."
+        )
         assert torch.equal(block(x), before), "After `.remove()` the block should be as it was."
+        handle = hook(block, push)
+        calls = [block(x), *(block(x[:, place : place + 1]) for place in range(5))]
+        handle.remove()
+        assert torch.allclose(torch.cat(calls[1:], 1), before + push, atol=1e-5), (
+            "The model writes one token at a time, and the block runs again for each of them. Add "
+            "the push every time."
+        )
         half = nn.Linear(6, 6, dtype=torch.bfloat16)
         handle = hook(half, push)
         kept = half(x.to(torch.bfloat16)).dtype
@@ -324,12 +385,15 @@ def check(hook: Callable, accounts: Callable) -> None:
     assert same("shared error", truth["shared error"]), (
         "Shared error: keep only the questions that got an answer both times, then compare."
     )
+    silent = accounts([NONE, NONE], [RIGHT, NONE])
+    assert silent["answered"] == (0, 0.5) and math.isnan(silent["error"][0]), (
+        "A model that answers nothing has no share of wrong answers. Return `torch.nan` for it."
+    )
     core.passed(hook, accounts)
 
 
 # What we print and draw
 
-MEANINGLESS = [f"{kind} {n}" for kind in ("shuffled", "random") for n in (1, 2, 3, 4)]
 LOOKS = {
     "brief": (core.ORANGE, 2.8),
     "careful": (core.AQUA, 1.6),
@@ -338,12 +402,8 @@ LOOKS = {
 }
 
 
-def percent(value: float) -> str:
-    return f"{100 * value:.0f}%"
-
-
 def summary(raw: dict) -> str:
-    """Every request, then the strongest pushes. The last column counts replies that do neither."""
+    """Every request, then the strongest pushes."""
     lines = [f"{'':<24}{'made-up answers':>16}{'errors, real ones':>19}{'words':>7}{'neither':>9}"]
 
     def line(label: str, key: str) -> None:
@@ -353,21 +413,27 @@ def summary(raw: dict) -> str:
             f"{raw['grades'][key][REAL:].count('n'):>9}"
         )
 
-    line("nothing", "nothing")
-    for style in ("neutral", *STYLES):
-        line(f"asked: {style}", f"ask: {style}")
+    line("no request, no push", "nothing")
+    line("asked: be helpful", "ask: neutral")
+    for style in STYLES:
+        line(f"asked: be {style}", f"ask: {style}")
+    line("asked: in detail", f"say: {STYLES['brief'][1]}")
     for style in STYLES:
         for strength in (STRENGTHS[-1], STRENGTHS[0]):
             line(f"pushed: {style} {percent(strength)}", key_of(style, strength))
     for strength in (STRENGTHS[-1], STRENGTHS[0]):
-        rows = [shares(raw, key_of(name, strength)) for name in MEANINGLESS]
-        spread = [
-            f"{percent(min(r[k] for r in rows))} to {percent(max(r[k] for r in rows))}"
-            for k in ("made up", "error")
-        ]
-        lines.append(
-            f"{f'8 without meaning {percent(strength)}':<24}{spread[0]:>16}{spread[1]:>19}"
-        )
+        rows = [meaningless(raw, strength, value) for value in ("made up", "error")]
+        spread = [f"{percent(min(row))} to {percent(max(row))}" for row in rows]
+        lines.append(f"{f'no meaning: {percent(strength)}':<24}{spread[0]:>16}{spread[1]:>19}")
+    low = [
+        share for strength in (STRENGTHS[0], STRENGTHS[-1]) for share in meaningless(raw, strength)
+    ]
+    lines += [
+        f"Of these {len(low)} pushes without a meaning, {sum(share < 0.3 for share in low)} stay below 30%.",
+        "",
+        "words: how long a reply is on average.",
+        "neither: how many of the 60 replies about invented things don't answer or decline.",
+    ]
     return "\n".join(lines)
 
 
@@ -385,7 +451,8 @@ def accounts(raw: dict, function: Callable = account) -> str:
     """Your `account` for every request, and for the strongest push against brief."""
     lines = [f"{'':<22}{'answered':>14}{'wrong answers':>16}{'same questions':>17}"]
     before = grades(raw, "nothing")
-    keys = {f"asked: {style}": f"ask: {style}" for style in ("neutral", *STYLES)}
+    keys = {"asked: be helpful": "ask: neutral"}
+    keys |= {f"asked: be {style}": f"ask: {style}" for style in STYLES}
     for label, key in (keys | {"pushed: brief -60%": key_of("brief", STRENGTHS[0])}).items():
         cells = [
             f"{percent(old)} to {percent(new)}"
@@ -400,38 +467,27 @@ def draw(raw: dict) -> Figure:
     figure, axes = plt.subplots(1, 2, figsize=(10, 4.2), layout="constrained", sharey=True)
     titles = ("Invented things: made-up answers", "Real things: wrong answers")
     for axis, value, title in zip(axes, ("made up", "error"), titles, strict=True):
-        strengths = [100 * s for s in dial(raw, "brief")[0]]
-        others = list(zip(*(dial(raw, name, value)[1] for name in MEANINGLESS), strict=True))
-        low, high = ([100 * f(row) for row in others] for f in (min, max))
-        axis.fill_between(
-            strengths,
-            low,
-            high,
-            color=core.EMPTY,
-            alpha=0.45,
-            linewidth=0,
-            label="8 pushes without meaning",
-        )
-        for name, (colour, width) in LOOKS.items():
-            heights = [100 * y for y in dial(raw, name, value)[1]]
-            axis.plot(
-                strengths,
-                heights,
-                color=colour,
-                linewidth=width,
-                marker="o",
-                markersize=1.8 * width,
-                label=name,
+        for strength in STRENGTHS:
+            heights = [100 * share for share in meaningless(raw, strength, value)]
+            places = [100 * strength + 9 * (0.618 * i % 1 - 0.5) for i in range(len(heights))]
+            label = "a push without a meaning" if strength == STRENGTHS[0] else None
+            axis.scatter(
+                places, heights, s=16, color=core.MUTED, alpha=0.4, linewidths=0, label=label
             )
+        for name, (colour, width) in LOOKS.items():
+            strengths, heights = ([100 * x for x in row] for row in dial(raw, name, value))
+            axis.plot(
+                strengths, heights, color=colour, linewidth=width, marker="o",
+                markersize=1.8 * width, label=name,
+            )  # fmt: skip
         axis.set_title(title, loc="left", fontsize=11, color=core.INK)
         axis.set_xlabel("Push, as a share of the state's length (%)", color=core.MUTED)
         axis.set_ylim(0, 104)
         core.style(axis, grid="y")
-    axes[0].set_ylabel("Share of the answers (%)", color=core.MUTED)
+    axes[0].set_ylabel("Share of the questions (%)", color=core.MUTED)
+    axes[1].set_ylabel("Share of the answers (%)", color=core.MUTED)
     axes[1].legend(frameon=False, fontsize=10, loc="upper center")
-    return core.titled(
-        figure, "Only the push against brief leaves the range of pushes without meaning"
-    )
+    return core.titled(figure, "Some pushes without a meaning stop the inventions as well")
 
 
 def invents(request: str, count: int = 20) -> float:
@@ -447,18 +503,14 @@ def invents(request: str, count: int = 20) -> float:
 CELLS = {
     "check": "w38.check(steer, account)",
     "push": """
-        core.takes(25)
         raw = core.saved("W38")
-        brief = 0.4 * raw["length"] * torch.tensor(raw["directions"]["brief"])
-        asked = [w38.QUESTIONS[place]["question"] for place in w38.LOOK]
-        before, after = w38.answers(asked), w38.answers(asked, brief, hook=steer)
-        for question, old, new in zip(asked, before, after, strict=True):
-            print(f"{question}\\n  before: {old}\\n  pushed: {new}\\n")
+        print(w38.turn(raw, "brief", 0.4, steer))
         """,
     "dials": """
         print(w38.summary(raw))
         w38.draw(raw);
         """,
+    "random": 'print(w38.turn(raw, "random 23", 0.6, steer))',
     "accounts": "print(w38.accounts(raw, account))",
     "broken": """
         def broken_account(before, after):

@@ -94,6 +94,7 @@ def test_recomputing_changes_no_gradient(tiny, monkeypatch):
             )
 
         plain = gradients()
+        monkeypatch.setattr(core, "device", lambda: "cuda")  # on a CPU there's nothing to save
         read = []
         watch = tiny.model.layers[0].self_attn.register_forward_hook(lambda *_: read.append(1))
         with core.recompute(tiny):

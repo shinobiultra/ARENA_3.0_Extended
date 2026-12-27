@@ -2,8 +2,10 @@
 
 The README holds the text. An invisible anchor such as `<a id="w36-cell-run"></a>` marks the place
 of a code cell, and the week's module holds its code in `CELLS`. `<a id="w36-write-influence"></a>`
-marks the place where you write that function, and its hint comes right behind it. The toy study at
-the end of a section stays in the guide. While the README has an open placeholder, nothing is built.
+marks the place where you write that function, and its hint comes right behind it. Two things stay
+in the guide: the toy study at the end of a section, and what follows `<a id="guide-only-..."></a>`,
+because a cell of the notebook shows it already. While the README has an open placeholder, nothing
+is built.
 """
 
 import argparse
@@ -19,6 +21,7 @@ HERE = Path(__file__).parent
 WEEKS = ("W36", "W37", "W38", "W39", "W40")
 TOY = "### Bonus · The same question in the toy model"
 MARK = re.compile(r'<a id="w\d\d-(cell|write)-([a-z0-9-]+)"></a>\n?')
+GUIDE_ONLY = re.compile(r'<a id="guide-only-[a-z0-9-]+"></a>\n\n.*?(?:\n\n|\Z)', re.DOTALL)
 HINT = re.compile(r"\s*<details><summary>Hint</summary>\n.*?\n</details>\n", re.DOTALL)
 OPEN = re.compile(r"\b[A-Z0-9]+_TEXT\b|⟦[^⟧]*⟧|\b(?:TODO|HARDWARE|LOOKING_BACK)\b")
 SOLUTION = "<details><summary>Solution</summary>\n\n```python\n{}\n```\n\n</details>"
@@ -38,8 +41,9 @@ import torch
 from torch import Tensor, nn
 
 from research_track.blocks.B08 import core, sources, w36, w37, w38, w39, w40
-from research_track.blocks.B08.w37 import COINS, NO_SENTENCE, REQUEST, WORDINGS
-from research_track.blocks.B08.w38 import NONE, RIGHT, WRONG
+
+NO_SENTENCE, REQUEST, COINS, WORDINGS = w37.NO_SENTENCE, w37.REQUEST, w37.COINS, w37.WORDINGS
+RIGHT, WRONG, NONE = w38.RIGHT, w38.WRONG, w38.NONE
 
 torch.set_num_threads(min(8, torch.get_num_threads()))
 """
@@ -66,9 +70,9 @@ def stub(function) -> str:
     return f'{header}\n    """{text}"""\n    raise NotImplementedError()'
 
 
-def without_commands(text: str) -> str:
-    """The notebook has cells instead of the guide's shell commands."""
-    return re.sub(r"(?s)```bash\n.*?```\n", "", text)
+def for_notebooks(text: str) -> str:
+    """The notebook has cells instead of the guide's commands, and they draw its figures and tables."""
+    return re.sub(r"(?s)```bash\npython -m .*?```\n\n?", "", GUIDE_ONLY.sub("", text))
 
 
 def notebook(solved: bool) -> nbf.NotebookNode:
@@ -81,11 +85,11 @@ def notebook(solved: bool) -> nbf.NotebookNode:
             cells.append(make(source, id=cell_id))
 
     text = sections()
-    add("markdown", "intro", without_commands(text["intro"]))
+    add("markdown", "intro", for_notebooks(text["intro"]))
     add("code", "setup", SETUP)
     for week in WEEKS:
         module = week_module(week)
-        pieces = MARK.split(without_commands(text[week]))
+        pieces = MARK.split(for_notebooks(text[week]))
         add("markdown", f"{week}-open", pieces[0])
         for kind, name, after in zip(pieces[1::3], pieces[2::3], pieces[3::3], strict=True):
             name = name.replace("-", "_")

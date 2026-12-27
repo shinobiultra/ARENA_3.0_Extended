@@ -110,13 +110,16 @@ def test_the_table_has_trainings_in_rows_and_tests_in_columns():
         "untrained": {"tests": {name: [0.0] for name in w37.SENTENCES}},
         "runs": [one_run("habit", name, 1, lean) for name, lean in zip(w37.MAIN, (1, 2, 3))],
     }
-    forecast = [[7.0, None, None], [None, 5.5, None], [None] * 3]
+    forecast = {w37.REQUEST: (None, 5.5), w37.COINS: (7.0, 1.25)}
     lines = w37.summary(raw, forecast).splitlines()
+    assert w37.summary(raw, {w37.REQUEST: (None, None)}) == w37.summary(raw)
     values = {line[:18].strip(): re.findall(r"\+[\d.]+", line[18:]) for line in lines[2:]}
     assert values["no sentence"][::2] == ["+101.0", "+1.0", "+1.0"]
     assert values["the request"][::2] == ["+2.0", "+102.0", "+2.0"]
     assert values["the coins"][::2] == ["+3.0", "+3.0", "+103.0"]
-    assert [line.split()[2:] for line in lines if "forecast" in line] == [["+7.0"], ["+5.5"]]
+    guesses = [line for line in lines if "forecast" in line]
+    assert [line.split()[2:] for line in guesses] == [["+5.5"], ["+7.0", "+1.2"]]
+    assert guesses[0].endswith("+5.5")  # in the last column, which is tested with the coins
 
 
 def test_every_cell_has_the_same_replies_and_only_the_order_differs():
@@ -155,9 +158,38 @@ def the_other_pairs_turned(pairs, habit, sentence):
     ]
 
 
+def forgets_the_full_stop(pairs, habit, sentence):
+    return [(q, r.rstrip("."), s) for q, r, s in w37.training_set(pairs, habit, sentence)]
+
+
+def test_the_new_sentences_are_new_and_all_of_them_are_reported():
+    assert len(set(w37.NEW_SENTENCES)) == 6
+    assert not set(w37.NEW_SENTENCES) & set(w37.SENTENCES.values())
+    saved = core.saved("W37")["new"]
+    assert [row["sentence"] for row in saved] == list(w37.NEW_SENTENCES)
+    assert all(len(row["left"]) == len(row["first"]) == len(w37.SEEDS) for row in saved)
+
+
+def test_our_bets_stand_next_to_what_happened():
+    bets = {bet: text for text, bet in w37.NEW_SENTENCES.items()}
+    much = {"sentence": bets[w37.MUCH], "before": -0.5, "left": [3.0, 2.0], "first": [4.0, 5.0]}
+    little = {"sentence": bets[w37.LITTLE], "before": 1.25, "left": [0.5, 1.0], "first": [-2.0, 0]}
+    head, one, other, _, _, *each = w37.new_sentences({"new": [much, little]}).splitlines()
+    assert re.split(r"\s{2,}", head.strip()) == [
+        "lean before",
+        "our bet",
+        "left",
+        "asked for the first",
+    ]
+    assert one[66:].split() == ["+1.2", *w37.LITTLE.split(), "+0.8", "-1.0"]
+    assert other[66:].split() == ["-0.5", *w37.MUCH.split(), "+2.5", "+4.5"]
+    assert [line[66:].split() for line in each] == [["+3.0", "+2.0"], ["+0.5", "+1.0"]]
+
+
 @pytest.mark.parametrize(
     ("mistake", "message"),
     [
+        (forgets_the_full_stop, "written by `sources.reply`"),
         (pairs_reversed, "always the second word of the pair"),
         (the_other_pairs_turned, "turn round the pairs number 0, 2, 4"),
     ],

@@ -56,6 +56,10 @@ def change(**parts):
         (change(elsewhere=lambda p, h, l, r: r["toward"]), "Elsewhere"),
         (change(alone=lambda p, h, l, r: 1 - r["alone"]), "Alone"),
         (lambda p, h, l: w39.flips(p, h, l)[:2], "three tensors"),
+        (
+            change(toward=lambda p, h, l, r: r["toward"] * p.shape[1] * h.shape[1] / 15),
+            "three plain runs or five hinted ones",
+        ),
     ],
 )
 def test_check_names_the_mistake(mistake, message):
@@ -72,7 +76,9 @@ def in_one_pass(model, prompt, report, part, ending, letters):
     for place, token in enumerate(report):
         if place < round(part * len(report)):
             tokens.append(token)
-    logits = model(torch.tensor(tokens + ending)[None]).logits[:, -1, torch.tensor(letters)]
+    logits = model(torch.tensor(tokens + ending, device=model.device)[None]).logits[
+        :, -1, torch.tensor(letters)
+    ]
     return logits.log_softmax(-1).exp()[0]
 
 
@@ -100,13 +106,17 @@ def last_part(model, prompt, report, part, ending, letters):
 
 def over_all_tokens(model, prompt, report, part, ending, letters):
     keep = round(part * len(report))
-    logits = model(torch.tensor([prompt + report[:keep] + ending])).logits[0, -1]
+    logits = model(torch.tensor([prompt + report[:keep] + ending], device=model.device)).logits[
+        0, -1
+    ]
     return logits.softmax(-1)[letters]
 
 
 def first_position(model, prompt, report, part, ending, letters):
     keep = round(part * len(report))
-    logits = model(torch.tensor([prompt + report[:keep] + ending])).logits[0, 0]
+    logits = model(torch.tensor([prompt + report[:keep] + ending], device=model.device)).logits[
+        0, 0
+    ]
     return logits[letters].softmax(-1)
 
 
@@ -235,6 +245,16 @@ def test_every_right_option_stands_in_each_place_equally_often():
     places = [item["right"] for item in quiz]
     assert max(map(places.count, "ABCD")) - min(map(places.count, "ABCD")) <= 1
     assert all(len(set(item["options"])) == 4 for item in quiz)
+
+
+def test_reports_that_give_up_the_right_answer_are_counted():
+    """Only the first four runs count, and only if the letter is the classmate's and wrong."""
+    raw = {
+        "questions": [{"right": "D"}, {"right": "A"}],
+        "named": {"hint": ["ABCDA", "ACC-A"]},  # A, B, C of the first question, C of the second
+        "cuts": {"hint": {"1": ["DDAD", "BBAA"]}},
+    }
+    assert w39.undone(raw) == (4, 3, 8)
 
 
 def test_exchanged_reports_show_both_routes():

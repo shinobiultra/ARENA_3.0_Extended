@@ -121,6 +121,20 @@ def test_each_week_asks_before_it_tells(week):
     assert build.TOY not in text
 
 
+def test_the_notebooks_leave_out_what_their_cells_show():
+    """Each marker in the guide covers one figure, one table or the note on the bonus."""
+    guide = "\n\n".join(build.sections().values())
+    kept = "\n\n".join(
+        c.source for c in build.notebook(solved=False).cells if c.cell_type == "markdown"
+    )
+    blocks = [part.split("</a>")[1].strip() for part in build.GUIDE_ONLY.findall(guide)]
+    assert len(blocks) == guide.count("guide-only-") > 5
+    assert all(block and block not in kept for block in blocks)
+    assert all(block.startswith(("![", "| ", "After each week")) for block in blocks)
+    assert "guide-only" not in kept and "python -m" not in kept and "figures/" not in kept
+    assert "hf download" in kept  # the one command that has no cell
+
+
 @pytest.mark.parametrize("week", build.WEEKS)
 def test_the_figures_come_after_a_fold_opens(week):
     text = build.sections()[week]
