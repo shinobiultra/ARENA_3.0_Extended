@@ -46,32 +46,29 @@ r'''
 # ! TAGS: []
 
 r'''
-A probe reads a decision perfectly from two different features. Swapping one
-feature changes the decision; swapping the other does nothing. Which feature
-helps explain how the model works?
+Read these two prompts and fill in the missing names.
 
-We'll build this example, rotate it so no neuron has a convenient label, and
-learn an intervention using gradient descent. The important comparison is
-between two computations: intervene on a named variable in our small causal
-model, or intervene on the corresponding part of a neural activation. Do they
-produce the same answer, while preserving the base example's other decision?
+> When Mary and John went to the store, John gave a book to ...
+>
+> When Tom and James went to the store, Tom gave a book to ...
 
-Then we'll do the same on GPT-2 Small. Take *"When Mary and John went to the store, John gave a book to"*: GPT-2
-has to work out which of the two names repeats, so that it can say the other one. We'll learn an 8-dimensional
-subspace of GPT-2's residual stream that carries this "which name repeats" decision, and swap it between prompts
-with different names, templates and people. On 96 held-out pairs, swapping the learned subspace makes GPT-2 give
-the counterfactual answer in **75%** of them (71, 73 and 72 of 96 over three training seeds). A ridge probe
-that reads the same decision from the same activations gets **9%** when you swap along its direction,
-and 32 random 8-dimensional subspaces get **9 to 11 of the 96**. Reading a variable and changing it are different
-tests.
+In the first prompt the second name repeats. In the second prompt the first name repeats. Suppose you can
+read *which name repeats* from a direction in GPT-2 Small's residual stream. What happens if you copy just
+that coordinate from the second prompt into the first? Will GPT-2 still say **Mary**, switch to **John**,
+or borrow **James** from the other prompt?
+
+We'll start with a small model where we can follow every step of the computation. Two directions both tell
+us the value of the same variable. Would swapping either one change the answer? We'll use Distributed
+Alignment Search (DAS) to learn which part of an activation to swap, then try it on GPT-2 with prompts like
+the ones above.
 
 **In this section you will:**
 
-- write down a high-level causal model and its counterfactuals;
-- implement a distributed interchange intervention in a learned rotated subspace;
-- learn an alignment by gradient descent, and watch a perfect probe pick the feature the model never uses;
-- find where GPT-2 keeps "who is the indirect object", and test it on templates and names it never saw;
-- compare DAS with the probe, the mean direction, shuffled targets, random subspaces and whole-donor replacement.
+- Write down a high-level causal model and its counterfactuals.
+- Implement a distributed interchange intervention in a learned rotated subspace.
+- Learn an alignment by gradient descent and compare it with a probe that reads the variable perfectly.
+- Test where in GPT-2 you can change which name repeats and whether the swap works on new names and templates.
+- Compare DAS with the probe, the mean direction, shuffled targets, random subspaces and whole-donor replacement.
 
 We use two models. The first is an exact two-variable model we write ourselves: a routing decision R, a side
 decision S, and an unused copy of R, hidden in eight neurons by a random rotation. The second is frozen GPT-2 Small
@@ -89,7 +86,7 @@ r'''
 From [1.4.1] you need the IOI task and activation patching. The mean-difference direction we use as a control is
 the one [9.1] Refusal Directions and Representation Engineering builds; you don't need to have done 9.1 first.
 
-**Setup.** The full notebook took about 17 minutes (1,012 seconds) on a shared machine using four CPU threads,
+**Setup.** The full notebook took about 15 minutes on a shared machine using four CPU threads,
 including the quiz runs and the Bonus. The first run downloads GPT-2 Small (about 0.5 GB). Allow about 90 minutes
 to work through the exact model and 2–3 hours for GPT-2.
 '''
@@ -169,15 +166,21 @@ You'll run the chosen recipe once on the 96 final prompts, against every control
 
 ### 🎯 Held-out Quiz
 
-Five questions about runs you haven't seen: a copy that overlaps the used feature, rank 1, an earlier layer, a
-third of the training data, and the pairs where GPT-2 itself is wrong.
+Predict what happens when the copy overlaps the used feature, when we change the rank, site or training set,
+and when we score the pairs where GPT-2 itself makes an error.
+
+> ##### Learning Objectives
+>
+> - Use the readout to predict which swaps change the exact model's answer.
+> - Compare the GPT-2 interventions with the controls on the same pairs.
+> - Explain how selecting pairs by GPT-2's mistakes can affect the ranking.
 
 ### ☆ Bonus
 
 You'll let the optimizer choose the dimension, check whether two learned interventions commute, and use an
 exact CPU example to see what a second observation tells you about the answer that came second.
 
-> ##### Learning Objectives
+> **Bonus objectives**
 >
 > - Compare a learned boundary with a fixed intervention rank.
 > - Check whether swapping two variables in different orders gives the same answer.
@@ -185,8 +188,8 @@ exact CPU example to see what a second observation tells you about the answer th
 
 ## Setup code
 
-Run the cells below. The exact model runs in seconds. The longest GPT-2 cell compares six sites and took
-about 4½ minutes on our shared machine. It prints a line as each site finishes.
+Run the cells below. The exact model runs in seconds. Comparing six sites in GPT-2 took about 3½ minutes
+on our machine. You'll see a line as each site finishes. The final evaluation in Part 6 took about 4 minutes.
 '''
 
 # ! CELL TYPE: code
@@ -2692,8 +2695,9 @@ r'''
 
 r'''
 You've written a causal model, swapped subspaces in an exact model and in GPT-2, and compared DAS with a probe,
-the mean direction, random subspaces, shuffled targets and the whole vector. We ran five more experiments, each
-changing one thing, and we haven't shown you any of them. Before you see them, predict them.
+the mean direction, random subspaces, shuffled targets and the whole vector. Now predict five results we haven't
+shown you. Q1 changes the encoding in the exact model. Q2–Q4 each train one alignment and score it on the **same**
+96 final pairs as Part 6. Q5 takes a closer look at the results you already computed. Keep your Part 5 choice frozen.
 
 This is how Stanford's CS 312 *[Deep Learning Alchemy](https://deep-learning-alchemy.github.io/)* tests
 understanding: if you understand a system, you can say what it will do in a setting you haven't tried. A wrong
@@ -2716,8 +2720,7 @@ part of your picture is off.
 
 **Scoring.** An interval question gives full points for the right interval and nothing for any other. A
 one-word question gives full points or nothing. A ranking gives one point per pair of runs you put in the right
-order, where `=` means "within 0.03 of each other". The score is for you: it isn't saved or sent anywhere. Expect
-to get around half.
+order, where `=` means "within 0.03 of each other". There are 16 points. Your score stays on your machine.
 
 > ```yaml
 > Importance: 🔵🔵🔵🔵⚪
@@ -2731,19 +2734,20 @@ to get around half.
 feature. Swapping along the copy's direction changed R in 0% of the changed-R pairs; swapping along the used
 feature changed it in 100%.
 
-**This question changes.** The copy's direction is rotated 60° towards the used feature (the readout still ignores
-the copy's coordinate, and still reads only the used one). Both are still perfect probes of R.
+**This question changes.** In Part 3 you rotated the swap direction while keeping the activations fixed. Here
+we also change how we **encode** the copy in the base and source. Turn its direction 60° towards the used feature.
+The readout weights stay fixed. We reuse the same variable pairs and nuisance draws (seed 202).
 
 ```diff
-- held = utils.organism_pairs(organism, repeats=64, seed=202)
+- heldout = organism_pairs(organism, repeats=64, seed=202)
 + copy_direction = math.cos(math.radians(60)) * rotation[:, 2] + math.sin(math.radians(60)) * rotation[:, 0]
 + held = utils.organism_pairs(organism, repeats=64, seed=202, copy_direction=copy_direction)
 ```
 
-**Q1a.** Which probe's direction now swaps R when you interchange along it? Answer `used`, `copy`, `both` or
-`neither`.
+**Q1a.** Which directions score at least 95% changed-R IIA when you swap along them? Answer `used`, `copy`,
+`both` or `neither`. The joint answer must also preserve the base's S.
 
-**Q1b.** Swapping along the copy's (new) direction, the held-out changed-R IIA is in:
+**Q1b.** What is the changed-R IIA for a swap along the new copy direction?
 
 | a | b | c | d | e |
 |---|---|---|---|---|
@@ -2751,26 +2755,27 @@ the copy's coordinate, and still reads only the used one). Both are still perfec
 
 ## Q2. One dimension instead of eight &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
 
-**From the lesson.** At block 9 input, final token, rank-8 DAS swapped the role in 71, 73 and 72 of the 96 final
-changed cross-name pairs. In the development rank sweep, rank 1 reached 28 of the 48 development pairs.
+**From the lesson.** At block 9 input, final token, rank-8 DAS gave the requested answer on 71, 73 and 72 of 96
+final pairs. In the development sweep rank 1 reached 28 of 48 pairs. The mean direction got 54 of 96 on the final set.
 
-**This question changes.** You train the final recipe (seed 0, 240 updates) with rank 1.
+**This question changes.** Repeat the rank-1 recipe from the development sweep (seed 0, 240 updates) and score
+it on the final pairs. As in Part 6, score the requested name even if GPT-2 already gave it before the patch.
 
 ```diff
-- train_native_alignment(SELECTED_LAYER, SELECTED_POSITION, SELECTED_RANK, seed, 240)   # rank 8
+- train_native_alignment(SELECTED_LAYER, SELECTED_POSITION, SELECTED_RANK, 0, 240)   # rank 8
 + train_native_alignment(SELECTED_LAYER, SELECTED_POSITION, 1, 0, 240)
 ```
 
-The final changed cross-name IIA (out of 96) is in:
+**What is the final changed cross-name IIA?**
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| below 0.2 | 0.2 to 0.4 | 0.4 to 0.55 | 0.55 to 0.7 | 0.7 or more |
+| below 0.20 | 0.20 to 0.40 | 0.40 to 0.60 | 0.60 to 0.70 | 0.70 or more |
 
 ## Q3. An earlier layer &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
 
 **From the lesson.** In the development site screen (rank 1, 120 updates), the final token at block 6 input
-reached 0% and at block 9 input 60%.
+reached 0% and at block 9 input 60%. Doing nothing scored 0 of 48 on development and 10 of 96 on the final set.
 
 **This question changes.** You train the full final recipe (rank 8, 240 updates, seed 0) at the final token of
 block 6's input instead of block 9's, and evaluate on the same 96 final pairs.
@@ -2780,38 +2785,40 @@ block 6's input instead of block 9's, and evaluate on the same 96 final pairs.
 + train_native_alignment(6, "end", 8, 0, 240)
 ```
 
-The final changed cross-name IIA is in:
+**What is the final changed cross-name IIA?**
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| below 0.2 | 0.2 to 0.35 | 0.35 to 0.5 | 0.5 to 0.65 | 0.65 or more |
+| below 0.05 | 0.05 to 0.20 | 0.20 to 0.35 | 0.35 to 0.60 | 0.60 or more |
 
 ## Q4. A third of the training prompts &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 4 points
 
-**From the lesson.** Trained on 72 prompts from three templates (288 interventions), rank-8 DAS swapped the role in
-75% of the final pairs, on three templates it never saw.
+**From the lesson.** Trained on 72 prompts from three templates (288 interventions), rank-8 DAS averaged 75%
+on the three new templates. Part 6 also showed how much the scores varied across templates.
 
-**This question changes.** You train on the first 24 prompts only: one template ("When … went to the store, …
-gave a book to"), 96 interventions, same 240 updates, seed 0.
+**This question changes.** Train on the first 24 prompts only ("When … went to the store, … gave a book to").
+Keep all four interventions per base, giving 96 training pairs. The 12 training names, both roles, rank 8,
+240 updates and seed 0 stay fixed.
 
 ```diff
-- train_rows = utils.prompt_rows("train")            # 72 prompts, 3 templates
-+ train_rows = utils.prompt_rows("train")[:24]       # 24 prompts, 1 template
+- train_native_alignment(9, "end", 8, 0, 240)
++ first_template = t.tensor([i for i, pair in enumerate(train_interventions) if pair["base"] < 24])
++ fit_on(9, 8, 0, first_template)    # same training loop on these pairs only
 ```
 
-The final changed cross-name IIA, on the three new templates, is in:
+**What is the final changed cross-name IIA across the three new templates?**
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| below 0.15 | 0.15 to 0.3 | 0.3 to 0.45 | 0.45 to 0.6 | 0.6 or more |
+| below 0.35 | 0.35 to 0.65 | 0.65 to 0.80 | 0.80 to 0.95 | 0.95 or more |
 
 ## Q5. Where GPT-2 itself is wrong &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 3 points
 
 **From the lesson.** On all 96 final pairs, DAS (three seeds) scored 71, 73 and 72, the whole-position donor
 72, and the explicit counterfactual prompt 76.
 
-**This question changes.** You keep only the 40 pairs where GPT-2 gets the base prompt or the explicit
-counterfactual prompt wrong when you just run it.
+**This question changes.** Without refitting, keep the 40 pairs where GPT-2 gets the base prompt or the explicit
+counterfactual prompt wrong, or both. Score every method against the same high-level answer as before.
 
 ```diff
 - final_metrics[name]["cross_changed"]["iia"]
@@ -2870,8 +2877,8 @@ quiz = Quiz(
         "Q1a": Word("both", points=1, choices=("used", "copy", "both", "neither")),
         "Q1b": Interval("e", points=2),
         "Q2": Interval("d", points=3),
-        "Q3": Interval("a", points=3),
-        "Q4": Interval("e", points=4),
+        "Q3": Interval("b", points=3),
+        "Q4": Interval("c", points=4),
         "Q5": Ranking("E < D = W"),
     }
 )
@@ -2888,48 +2895,60 @@ r'''
 <details>
 <summary>Reveal Q1</summary>
 
-**Answers.** both, e; the copy's swap gets 100%.
+**Answers.** Q1a **both**, Q1b **e**. Each swap gets **100%** on the 512 changed-R pairs (seed 202).
 
-Swapping along the used feature still gets **100%**, and so does swapping along the copy's new direction: **100%**.
-The copy's coordinate is still never read, but its *direction* now sits only 30° from the used feature. A swap along that direction copies the source's R-signal into it, and the part that lands on the used
-feature is more than enough to flip the readout. The angle sweep showed the same thing from the other side: any swap
-more than 22.5° from the orthogonal copy already gets 100%. A good mental model asks "does this direction move what
-the readout reads?", not "is this a probe of the unused copy?".
+**The mental model.** Part 3 asked how far the swap moves the coordinate the readout uses. Call the used
+direction $u$, the new copy direction $v$ and their overlap $a=u^\top v=\sin 60^\circ$. Take a base with
+routing sign $+1$ and a source with sign $-1$. Their routing contributions are $u+v$ and $-(u+v)$.
+
+The base starts at $1+a$ along $u$. Swapping along $u$ takes it straight to $-(1+a)$. Swapping along $v$
+subtracts $2(1+a)v$, so the new coordinate along $u$ is $(1+a)(1-2a)$. That's negative too. Reverse the pair
+and both signs reverse. Neither swap touches S.
+
+If you chose **used** alone, notice that the new copy contributes to the readout through its overlap with $u$.
+Part 3's 22.5° threshold was for fixed activations. Here the copy swap flips the sign when $a>1/2$.
 </details>
 
 <details>
 <summary>Reveal Q2</summary>
 
-**Answer.** d, 0.61.
+**Answer.** **d**. Rank 1 gets **59 of 96** (0.6146) at seed 0. Rank 8 got 71 at the same seed.
 
-Rank 1 swaps the role in **59 of 96** final pairs (0.61), against 71–73 for rank 8. That is about what the
-development sweep suggested (28 of 48 at rank 1, 38 of 48 at rank 8): one direction carries most of the decision, and
-the extra seven dimensions add about another eighth of the pairs. If you guessed near zero, you treated "which name
-repeats" as something spread over many dimensions; if you guessed the same as rank 8, you ignored the sweep.
+**The mental model.** The development sweep went from 28 of 48 at rank 1 to 38 at rank 8. One direction
+already worked on many pairs. The gap persists on the final set, though it's smaller here.
+
+If you chose c, the development score of 0.583 was a good guide. It falls just across the 0.60 edge.
+Two fewer successes would put this run in c too. We're scoring the same training recipe on two different
+sets of prompts, so treat that small difference cautiously.
 </details>
 
 <details>
 <summary>Reveal Q3</summary>
 
-**Answer.** a, 0.11.
+**Answer.** **b**. At the final token entering block 6, rank 8 gets **11 of 96** (0.1146) at seed 0.
 
-At the final token of block 6's input, rank-8 DAS swaps the role in only **11 of 96** pairs, the level of random
-subspaces and no intervention. The site screen showed this site was dead for rank 1 (0% at block 6 / end), and eight
-dimensions don't rescue it: at block 6 the final token hasn't yet gathered the information about which name repeats
-(at block 6 it lived at the repeated name, where the screen gave 46%). Capacity doesn't help if the variable isn't at
-the site yet.
+**The mental model.** Look at the position as well as the block. The development screen gave 46% at the
+repeated name entering block 6 and 0% at the final token there. Even with eight dimensions and twice the
+updates, the final-token intervention gets just one more answer right in total than doing nothing. This
+test leaves open what other interventions could read or change at that site.
+
+If you chose a because the development score was zero, check the baseline on the new prompts. GPT-2 already
+gives the requested name on 10 of 96 pairs. The totals alone don't tell us how many individual answers changed.
 </details>
 
 <details>
 <summary>Reveal Q4</summary>
 
-**Answer.** e, 0.74.
+**Answer.** **c**. Training on the first template gives **71 of 96** (0.7396), exactly the count for the
+full training set at seed 0.
 
-Trained on one template (24 prompts, 96 interventions), DAS still swaps the role in **71 of 96** final pairs, on
-three templates it never saw: about the same as training on all three (71–73). The role subspace at this site is
-not template-specific; one template's worth of counterfactuals is enough to find it. A good mental model: DAS is
-fitting 768 × 8 numbers, but the signal it needs is low-dimensional and the same in every template, so a small,
-narrow training set can pin it down.
+**The mental model.** Part 5's rank sweep already got many answers right with one direction. Here even one
+template includes both possible roles, both name orders and donors with different names. The model still sees
+the contrasts we want it to learn.
+
+If you chose a or b, you might have expected the template differences in Part 6 to make training on several
+templates essential. We've tried only one choice of training template and one seed. Matching totals can also
+hide different successes and failures across pairs.
 </details>
 
 <details>
@@ -2937,18 +2956,22 @@ narrow training set can pin it down.
 
 **Answer.** E &lt; D = W.
 
-On the 40 pairs where GPT-2 gets the base or the explicit counterfactual prompt wrong, the explicit prompt scores
-**0.50** (20 of 40: it is right exactly where only the base prompt was wrong), while DAS scores **0.58** (the mean over its
-three seeds) and the whole donor **0.60** (24 of 40). So both interventions beat GPT-2's own answer on the
-counterfactual sentence here. DAS trains toward the *high-level* answer. That target can be correct even
-when GPT-2 misreads the rewritten sentence. The dashed line in the signature plot gives a reference score
-that an intervention can exceed.
+On the 40 pairs with a native error, the explicit prompt scores **0.50** (20 of 40), DAS **0.583** (mean over
+seeds 0, 1 and 2) and the whole donor **0.60** (24 of 40). The last two tie within 0.03.
+
+**The mental model.** You could work out E from Part 6. The rewrite got 76 right overall. The 56 pairs we
+set aside were correct on both prompts, leaving $76-56=20$ correct rewrites. On those 20 only the base
+prompt was wrong. The other methods' totals don't tell us how often they succeeded on the retained pairs.
+
+If you predicted E would score highest, remember what the dashed line measured. DAS trains toward the *high-level*
+answer. A patch can give that answer even when GPT-2 misreads the rewrite. We selected this subset using
+GPT-2's own errors, so keep the full 96-pair comparison beside it.
 </details>
 
 ## The key runs
 
 The cell below checks the key and plots the results. It trains three GPT-2 alignments, compares two swaps on
-the exact model and reuses the subgroup scores from Part 6 for Q5. It took about 2½ minutes on our shared machine.
+the exact model and reuses the subgroup scores from Part 6 for Q5. It took just over 2 minutes on our machine.
 '''
 
 # ! CELL TYPE: code
@@ -2961,9 +2984,9 @@ def letter(value: float, edges: list[float]) -> str:
 
 EDGES = {
     "Q1b": [0.05, 0.35, 0.65, 0.95],
-    "Q2": [0.2, 0.4, 0.55, 0.7],
-    "Q3": [0.2, 0.35, 0.5, 0.65],
-    "Q4": [0.15, 0.3, 0.45, 0.6],
+    "Q2": [0.20, 0.40, 0.60, 0.70],
+    "Q3": [0.05, 0.20, 0.35, 0.60],
+    "Q4": [0.35, 0.65, 0.80, 0.95],
 }
 q, extra_seeds = {}, {}
 
@@ -3012,8 +3035,9 @@ assert q1a == quiz.questions["Q1a"].key, "Q1a"
 for name, value in q.items():
     print(f"{name}: {value:.4f} -> {letter(value, EDGES[name])}")
     assert letter(value, EDGES[name]) == quiz.questions[name].key, name
-print("Q5:", {k: round(float(v), 3) for k, v in q5.items()}, "->", Ranking.from_values(q5, eps=0.03).key_text)
-assert Ranking.from_values(q5, eps=0.03).key_text == quiz.questions["Q5"].key_text, "Q5"
+q5_order = Ranking.from_values(q5, eps=0.03)
+print("Q5:", {k: round(float(v), 3) for k, v in q5.items()}, "->", q5_order.key_text)
+assert q5_order.grade(quiz.questions["Q5"].key_text)[0] == q5_order.out_of, "Q5"
 
 das_mean = np.mean([final_metrics[f"DAS/seed{s}"]["cross_changed"]["iia"] for s in utils.FINAL_SEEDS])
 REFERENCE = {  # what the lesson ran, for comparison (grey diamonds)
@@ -3027,21 +3051,21 @@ for ax, (name, value) in zip(axes, q.items()):
     edges = EDGES[name]
     bounds = [0, *edges, 1]
     for edge in edges:
-        ax.axvline(edge, color="#adb5bd", lw=0.8)
+        ax.axvline(edge, ymin=0.32, color="#adb5bd", lw=0.8)
     for i in range(5):
         ax.text((bounds[i] + bounds[i + 1]) / 2, 0.9, "abcde"[i], ha="center", color="#6c757d", fontsize=10)
     for label, ref in REFERENCE.get(name, []):
         ax.plot([ref], [0.35], "D", color="#6c757d", ms=7)
-        ax.annotate(label, (ref, 0.35), xytext=(0, -14), textcoords="offset points", ha="center", fontsize=8,
+        ax.annotate(label, (ref, 0.35), xytext=(0, -14), textcoords="offset points", ha="left" if ref == 0 else "center", fontsize=8,
                     color="#6c757d")
-    ax.plot([value], [0.6], "o", color="#c1121f", ms=10)
-    ax.set(title=f"{name}: {value:.2f} ({letter(value, edges)})", xlim=(0, 1), ylim=(0, 1), yticks=[])
+    ax.plot([value], [0.6], "o", color="#c1121f", ms=9, markeredgecolor="white")
+    ax.set(title=f"{name}: {value:.2f} ({letter(value, edges)})", xlim=(-0.05, 1.05), ylim=(0, 1), yticks=[], xlabel="IIA")
 ax = axes[4]
 for x, (label, value) in enumerate(sorted(q5.items(), key=lambda item: item[1])):
     ax.bar(x, value, color="#bf4c28" if label == "D" else "#487d9b")
     ax.text(x, value + 0.02, f"{value:.2f}", ha="center", fontsize=9)
 ax.set_xticks(range(3), [label for label, _ in sorted(q5.items(), key=lambda item: item[1])])
-ax.set(ylim=(0, 1), title=f"Q5 ({len(q5)} runs, {final_metrics['DAS/seed0']['native_wrong_cross_changed']['n']} pairs)")
+ax.set(ylim=(0, 1), ylabel="IIA", title=f"Q5 ({len(q5)} methods, {final_metrics['DAS/seed0']['native_wrong_cross_changed']['n']} pairs)")
 print("The written key matches these runs.")
 plt.show()
 
@@ -3051,6 +3075,38 @@ plt.show()
 
 r'''
 <img src="media/das_quiz_runs.png" width="1000">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Help - how should I read this figure?</summary>
+
+In the first four panels, find the red dot on the horizontal IIA axis. The lines separate answer intervals.
+The grey diamond marks the original orthogonal copy in Q1b and the mean of Part 6's three DAS seeds in Q2–Q4.
+In Q4 almost identical scores sit one above the other. In Q5 read the bar heights on the vertical axis.
+The small gap between D and W counts as a tie.
+
+</details>
+
+## What this quiz tested
+
+- **Geometry.** Changing how the copy is encoded changes how far a patch moves the readout.
+- **Rank and site.** One direction can work at one site while eight barely beat doing nothing at another.
+- **Transfer.** A single training template can contain both sides of the comparison you need.
+- **Scoring.** Selecting pairs by the model's mistakes can change the ranking of methods.
+
+## Try it yourself - reproduce one result
+
+Reproduce Q5 from Part 6 without training again. Would each DAS seed separately tie the whole donor within 0.03?
+
+```python
+subset = "native_wrong_cross_changed"
+for method in ["Explicit counterfactual", "Whole donor", "DAS/seed0", "DAS/seed1", "DAS/seed2"]:
+    print(method, final_count(method, subset))
+```
 '''
 
 # ! CELL TYPE: markdown
