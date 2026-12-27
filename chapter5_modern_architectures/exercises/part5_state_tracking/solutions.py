@@ -417,8 +417,8 @@ if MAIN:
         f"all eight of channel {CHANNEL}": (size(moved(channel)), accuracy_after(channel)),
         "the 504 others": (size(moved(outside)), accuracy_after(outside)),
         "the 504 others, multiplied by -3": (size(moved(outside, -3)), accuracy_after(outside, -3)),
-        "random direction, worst of 20": (size(flip_size), min(accuracy_after_push(random_push()) for _ in range(20))),
-        "random, 3 times as far, worst of 20": (3 * size(flip_size), min(accuracy_after_push(3 * random_push()) for _ in range(20))),
+        "random direction, worst of 10": (size(flip_size), min(accuracy_after_push(random_push()) for _ in range(10))),
+        "random, 3 times as far, worst of 10": (3 * size(flip_size), min(accuracy_after_push(3 * random_push()) for _ in range(10))),
     }
     print(f"{'edit at position 32':<38}{'size of the change':>20}{'accuracy after':>17}")
     for name, (change, value) in rows.items():
@@ -482,10 +482,11 @@ if MAIN:
 if MAIN:
     MOST = 4
     by_group = {}
-    print("                 answers that change if you turn around")
-    print("seed  accuracy   everything   k channels   all the others     k channels        largest   best to read")
+    print("                 answers that change if you turn around:                      two simpler ways to pick a channel:")
+    print("seed  accuracy   everything   k channels   all the others   the k channels   largest (changes)   best to read (changes)   agreement")
     for seed, model in signed_models.items():
-        ranked = changes_by_channel(model, search_tokens[:64], POSITION).argsort(descending=True)[:MOST].tolist()
+        changes = changes_by_channel(model, search_tokens[:64], POSITION)
+        ranked = changes.argsort(descending=True)[:MOST].tolist()
         untouched = answers_after_edit(model, tokens, POSITION, [])
         changed = lambda numbers: (answers_after_edit(model, tokens, POSITION, numbers) != untouched)[:, POSITION + 1 :].float().mean().item()
         groups = [sum(map(in_channel, ranked[:k]), []) for k in range(MOST + 1)]
@@ -497,8 +498,10 @@ if MAIN:
         model_memory = run_memory(*model.memory_updates(search_tokens))
         largest_channel = int(model_memory[:, POSITION].view(-1, 64, 8).norm(dim=-1).mean(dim=0).argmax())
         scores = agreement_by_delay(model_memory, search_parity, (0, 1, 2)).amax(dim=0)
+        readable = int(scores.argmax()) // 8
         accuracy = (untouched == parity)[:, POSITION + 1 :].float().mean()
-        print(f"{seed:>4}{accuracy:>10.3f}{others[0]:>13.3f}{first[k]:>13.3f}{others[k]:>17.3f}     {k}: {str(ranked[:k]):<13}{largest_channel:>9}{int(scores.argmax()) // 8:>9} ({scores.max():.2f})")
+        print(f"{seed:>4}{accuracy:>10.3f}{others[0]:>13.3f}{first[k]:>13.3f}{others[k]:>17.3f}   {', '.join(map(str, ranked[:k])):<14}", end="")
+        print(f"{largest_channel:>10} ({changes[largest_channel]:.3f}){readable:>17} ({changes[readable]:.3f}){scores.max():>12.3f}")
     utils.plot_groups(by_group)
 
 # %%
