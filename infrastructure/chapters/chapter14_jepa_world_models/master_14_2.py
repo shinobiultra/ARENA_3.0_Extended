@@ -663,6 +663,7 @@ for row, speed in zip(axes, ["slow", "fast"]):
     for ax, tokens, where in zip(row, [front, behind], ["in front of", "behind"]):
         image = utils.draw_trace(ax, ball_map(tokens[speed][held_out], detector).mean(0), paths)
         ax.axhline(3.5, color="white", ls="--", lw=1)
+        ax.text(15.3, 3.65, "covered from here on" if where == "behind" else "", color="white", fontsize=8, ha="right", va="top")
         ax.set_title(f"{speed} ball, {where} the bar", fontsize=10)
 axes[0, 0].legend(fontsize=7, loc="upper right", frameon=True, facecolor="white", framealpha=0.9)
 fig.colorbar(image, ax=axes, label="ball score (1 = a visible ball)")
@@ -1549,13 +1550,13 @@ The last frame the model sees is the same for the slow and the fast ball, as bef
 FUTURE = t.arange(8 * 16 * 16) >= 4 * 16 * 16  # time slices 4 to 7
 
 
-def predicted_tokens(path: Tensor, scenes: list[utils.Scene], bar: tuple[float, float] | None = None, show_through: float = 0.0, mask_token: int = 0) -> Tensor:
-    """Show the model slices 0 to 3 of each clip and let it predict slices 4 to 7; keep the two rows of the ball: [scenes, 4, 2, 16, 1024]."""
+def predicted_tokens(path: Tensor, scenes: list[utils.Scene], bar: tuple[float, float] | None = None, show_through: float = 0.0, mask_token: int = 0, hidden: Tensor = FUTURE, draw: Callable = utils.draw_clip) -> Tensor:
+    """Let the model predict slices 4 to 7 of each clip from the tokens that aren't `hidden`; keep the two rows of the ball: [scenes, 4, 2, 16, 1024]."""
     mean, std = (t.tensor(x, device=device).view(3, 1, 1) for x in IMAGENET)
     out = []
     for i in range(0, len(scenes), 4):
-        clips = t.stack([utils.draw_clip(path.to(device), scene, 256, bar, show_through) for scene in scenes[i : i + 4]])
-        tokens = predict_masked_tokens(vjepa2, ((clips - mean) / std).to(DTYPE), FUTURE.to(device), mask_token)
+        clips = t.stack([draw(path.to(device), scene, 256, bar, show_through) for scene in scenes[i : i + 4]])
+        tokens = predict_masked_tokens(vjepa2, ((clips - mean) / std).to(DTYPE), hidden.to(device), mask_token)[:, -int(FUTURE.sum()) :]
         tokens = F.layer_norm(tokens.float().cpu(), tokens.shape[-1:]).reshape(len(clips), 4, 16, 16, -1)
         out.append(utils.ball_rows(tokens, scenes[i : i + 4]))
     return t.cat(out)
@@ -1591,6 +1592,8 @@ for row, speed in zip(axes, ["slow", "fast"]):
     for ax, (title, maps) in zip(row, columns.items()):
         image = utils.draw_trace(ax, maps.mean(0), paths)
         ax.axhline(3.5, color="white", ls="--", lw=1)
+        note = "covered from here on" if "behind" in title else "predicted from here on" if "NO bar" in title else ""
+        ax.text(15.3, 3.65, note, color="white", fontsize=8, ha="right", va="top")
         ax.set_title(f"{speed} ball, {title}", fontsize=10)
 axes[0, 0].legend(fontsize=7, loc="upper right", frameon=True, facecolor="white", framealpha=0.9)
 fig.colorbar(image, ax=axes, label="ball score (1 = a visible ball)")
@@ -1957,6 +1960,15 @@ plt.show()
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
+# ! TAGS: [html,st-dropdown[Click to see an example output]]
+
+r'''
+<img src="media/your_ball.png" width="480">
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
 # ! TAGS: []
 
 r'''
@@ -2077,7 +2089,7 @@ if MAIN:
 r'''
 ### The clips to train on
 
-We film 1024 random scenes. The bar begins somewhere else in each of them and reaches the right edge of the picture, so a ball that has gone behind it doesn't come out again. The speed is drawn at random between 0.01 and 0.06, and the ball disappears after one of the frames 4 to 7. So in every one of these clips, frames 8 to 15 show an empty bar. None of the scenes from Parts 1 to 3 is among them.
+We film 512 random scenes. The bar begins somewhere else in each of them and reaches the right edge of the picture, so a ball that has gone behind it doesn't come out again. The speed is drawn at random between 0.01 and 0.06, and the ball disappears after one of the frames 4 to 7. So in every one of these clips, frames 8 to 15 show an empty bar. None of the scenes from Parts 1 to 3 is among them.
 
 As before we keep only the two rows of tokens that the ball rolls along. That tells the predictor *how high* the ball rolls, for free. It doesn't tell it the column or the speed, and those are what we ask about.
 
@@ -2089,17 +2101,18 @@ There's a shortcut in this cell. In Part 3 you removed the hidden tokens by hand
 # ! FILTERS: []
 # ! TAGS: []
 
-def film(paths: list[Tensor], bars: list[tuple[float, float]], scenes: list[utils.Scene], reveal: bool = False, frames: int = 16) -> Tensor:
+def film(paths: list[Tensor], bars: list[tuple[float, float]], scenes: list[utils.Scene], on_top_from: int = 16, frames: int = 16) -> Tensor:
     """Tokens of hidden balls, with a path and a bar of its own for every scene: [scenes, frames / 2, 2, 16, 1024], in float16.
 
-    `reveal=True` draws the ball on top of the bar from frame 8 on. `frames=8` shows the encoder the first eight frames only.
+    From frame `on_top_from` on, the ball is drawn on top of the bar (16: never). `frames=8` shows the encoder the first eight frames only.
     """
     out = []
     for i in range(0, len(scenes), 4):
         batch = list(zip(paths[i : i + 4], scenes[i : i + 4], bars[i : i + 4]))
         clips = t.stack([utils.draw_clip(path.to(device), scene, 256, bar) for path, scene, bar in batch])
-        if reveal:
-            clips[:, 8:] = t.stack([utils.draw_clip(path[8:].to(device), scene, 256, bar, show_through=1.0) for path, scene, bar in batch])
+        if on_top_from < 16:
+            on_top = t.stack([utils.draw_clip(path.to(device), scene, 256, bar, show_through=1.0) for path, scene, bar in batch])
+            clips[:, on_top_from:] = on_top[:, on_top_from:]
         tokens = extract_video_features(utils.vjepa2_encoder(vjepa2), clips[:, :frames], *IMAGENET, (frames // 2, 16, 16), batch_size=4, device=device, dtype=DTYPE)
         out.append(utils.ball_rows(F.layer_norm(tokens, tokens.shape[-1:]), scenes[i : i + 4]).half())
     return t.cat(out)
@@ -2107,14 +2120,14 @@ def film(paths: list[Tensor], bars: list[tuple[float, float]], scenes: list[util
 
 if MAIN:
     rng = np.random.default_rng(1)
-    train_scenes = utils.random_scenes(1024, seed=1)
+    train_scenes = utils.random_scenes(512, seed=1)
     train_bars = [(rng.uniform(0.2, 0.45), 1.0) for _ in train_scenes]
     # `rng.uniform(4, 8)` is the moment at which the last bit of the ball disappears, in frames.
     train_paths = [bar[0] + utils.RADIUS + rng.uniform(0.01, 0.06) * (t.arange(16) - rng.uniform(4, 8)) for bar in train_bars]
     past = film(train_paths, train_bars, train_scenes, frames=8)
     futures_to_learn = {
         "what will be seen": film(train_paths, train_bars, train_scenes)[:, 4:],
-        "what is there": film(train_paths, train_bars, train_scenes, reveal=True)[:, 4:],
+        "what is there": film(train_paths, train_bars, train_scenes, on_top_from=8)[:, 4:],
     }
     print("past:", tuple(past.shape), " future:", tuple(futures_to_learn["what is there"].shape))
 
@@ -2168,7 +2181,7 @@ r'''
 # ! FILTERS: []
 # ! TAGS: []
 
-def train_predictor(past: Tensor, future: Tensor, steps: int = 1500, batch_size: int = 64, lr: float = 1e-3, seed: int = 0, d_pred: int = 256) -> nn.Module:
+def train_predictor(past: Tensor, future: Tensor, steps: int = 600, batch_size: int = 32, lr: float = 2e-3, seed: int = 0, d_pred: int = 128) -> nn.Module:
     """A `VideoPredictor` trained to predict the tokens `future` from the tokens `past`, both [clips, slices, rows, columns, d]."""
     t.manual_seed(seed)
     clips, slices, rows, columns, d = past.shape
@@ -2566,7 +2579,7 @@ r'''
 Put the pieces together:
 
 - `context_encoder`, a `VideoEncoder`; `target_encoder`, a copy of it that gets no gradients; and `predictor`, a `VideoPredictor`.
-- `loss(videos, mask)`, where `mask` is a flat boolean `[tokens]`, true where hidden, and the same for the whole batch. The context encoder sees the visible tokens, the target encoder sees the *whole* clip, and the predictor's output is compared with the target encoder's tokens at the hidden places. The target is normalised first, as `target_norm` says (`"layer"` or `"batch"`, with the 0.001 from above).
+- `loss(videos, mask)`, where `mask` is a flat boolean `[tokens]`, true where hidden, and the same for the whole batch. The context encoder sees the visible tokens, the target encoder sees the *whole* clip, and the predictor's output is compared with the target encoder's tokens at the hidden places. The target is normalised first, as `target_norm` says (`"layer"` or `"batch"`; `eps` is the 0.001 from above).
 - `after_step()` moves the target encoder a little towards the context encoder. That's `update_target_encoder(online, target, ema_decay)`, which you wrote in [14.1].
 - `features(videos)` returns the target encoder's tokens for a whole clip.
 '''
@@ -2581,7 +2594,7 @@ from chapter14_jepa_world_models.exercises.part1_ijepa_from_scratch.solutions im
 
 # EXERCISE
 # class SmallVJEPA(nn.Module):
-#     def __init__(self, grid: tuple[int, int, int], d_model: int = 96, depth: int = 3, heads: int = 4, momentum: float = 0.99, target_norm: str = "batch"):
+#     def __init__(self, grid: tuple[int, int, int], d_model: int = 96, depth: int = 3, heads: int = 4, momentum: float = 0.99, target_norm: str = "batch", eps: float = 1e-3):
 #         super().__init__()
 #         raise NotImplementedError()
 
@@ -2597,9 +2610,9 @@ from chapter14_jepa_world_models.exercises.part1_ijepa_from_scratch.solutions im
 # END EXERCISE
 # SOLUTION
 class SmallVJEPA(nn.Module):
-    def __init__(self, grid: tuple[int, int, int], d_model: int = 96, depth: int = 3, heads: int = 4, momentum: float = 0.99, target_norm: str = "batch"):
+    def __init__(self, grid: tuple[int, int, int], d_model: int = 96, depth: int = 3, heads: int = 4, momentum: float = 0.99, target_norm: str = "batch", eps: float = 1e-3):
         super().__init__()
-        self.grid, self.momentum, self.target_norm = grid, momentum, target_norm
+        self.grid, self.momentum, self.target_norm, self.eps = grid, momentum, target_norm, eps
         self.context_encoder = VideoEncoder(grid, d_model, depth, heads)
         self.target_encoder = copy.deepcopy(self.context_encoder).requires_grad_(False)
         self.predictor = VideoPredictor(grid, d_model, heads=heads)
@@ -2613,7 +2626,7 @@ class SmallVJEPA(nn.Module):
             if self.target_norm == "layer":
                 target = F.layer_norm(z, z.shape[-1:])
             else:
-                target = (z - z.mean(0)) / (z.std(0) + 1e-3)
+                target = (z - z.mean(0)) / (z.std(0) + self.eps)
         return (prediction - target).abs().mean()
 
     def after_step(self) -> None:
@@ -2678,17 +2691,17 @@ r'''
 > You should spend up to 25-30 minutes on this exercise.
 > ```
 
-Train a `SmallVJEPA((8, 8, 8), target_norm=...)` for 2000 steps, once with the `"layer"` target and once with the `"batch"` target. Use 64 new clips and one new tube mask per step, AdamW with a learning rate of 0.001 (and a one-cycle schedule, as in `train_predictor`), clip the gradient's norm at 1, and don't forget `after_step`.
+`train_and_watch` trains a `SmallVJEPA((8, 8, 8), target_norm=..., eps=...)` for `steps` steps. Use 64 new clips and one new tube mask per step, AdamW with a learning rate of 0.001 and a one-cycle schedule as in `train_predictor`, clip the gradient's norm at 1, and don't forget `after_step`. Let `seed` decide on the weights, the clips and the masks.
 
-Every 100 steps, take a fixed batch of 256 test clips and a fixed mask, and write down three numbers in `curves[target_norm]`, a list of `(step, loss, lazy_loss, spread)`:
+Every 100 steps, before the update (and once more at the very end), take the test clips and the test mask below and write down four numbers, `(step, loss, lazy_loss, spread)`:
 
 - `loss`: the model's loss on the test clips;
 - `lazy_loss`: what the loss would be if the predictor gave the best constant answer;
 - `spread`: how much the target encoder's tokens differ between clips, *before* they're normalised (the standard deviation over the clips, averaged over places and features).
 
-Then plot `loss` and `lazy_loss` for both runs in one panel, and `spread` in a second one.
+Return the list. The cell after this one runs it for both targets, with three seeds each.
 
-**Make a prediction first:** which of the two runs will end with the lower loss? And will either of them beat its own lazy predictor?
+**Make a prediction first:** which of the two targets will end with the lower loss? And will either model beat its own lazy predictor?
 
 <details><summary>Hint 1 - the target</summary>
 
@@ -2706,34 +2719,39 @@ You need the normalised target for the lazy loss, and `loss` computes it inside.
 
 # ! CELL TYPE: code
 # ! FILTERS: []
-# ! TAGS: [main]
+# ! TAGS: []
+
+if MAIN:
+    test_clips = bouncing_clips(256, t.Generator(device).manual_seed(99))
+    test_mask = tube_mask(t.Generator().manual_seed(99)).to(device)
+
 
 # EXERCISE
-# curves = {"layer": [], "batch": []}
-# # YOUR CODE HERE - train both models, measure every 100 steps, and draw the two panels
+# def train_and_watch(target_norm: str, seed: int = 0, eps: float = 1e-3, steps: int = 2000) -> list[tuple[int, float, float, float]]:
+#     """Train a `SmallVJEPA` and return `(step, loss, lazy_loss, spread)` on the test clips for every 100th step and the last."""
+#     raise NotImplementedError()
 # END EXERCISE
 # SOLUTION
 @t.no_grad()
 def measure(model: SmallVJEPA, videos: Tensor, mask: Tensor) -> tuple[float, float, float]:
     """The model's loss, the loss of the best constant answer, and the spread of the raw targets over the clips."""
     z = model.target_encoder(videos)[:, mask]
-    target = F.layer_norm(z, z.shape[-1:]) if model.target_norm == "layer" else (z - z.mean(0)) / (z.std(0) + 1e-3)
+    target = F.layer_norm(z, z.shape[-1:]) if model.target_norm == "layer" else (z - z.mean(0)) / (z.std(0) + model.eps)
     lazy_loss = (target - target.median(0).values).abs().mean()
     return model.loss(videos, mask).item(), lazy_loss.item(), z.std(0).mean().item()
 
 
-curves, steps = {"layer": [], "batch": []}, 2000
-test_clips = bouncing_clips(256, t.Generator(device).manual_seed(99))
-test_mask = tube_mask(t.Generator().manual_seed(99)).to(device)
-for target_norm, curve in curves.items():
-    t.manual_seed(0)
-    model = SmallVJEPA((8, 8, 8), target_norm=target_norm).to(device)
+def train_and_watch(target_norm: str, seed: int = 0, eps: float = 1e-3, steps: int = 2000) -> list[tuple[int, float, float, float]]:
+    """Train a `SmallVJEPA` and return `(step, loss, lazy_loss, spread)` on the test clips for every 100th step and the last."""
+    t.manual_seed(seed)
+    model = SmallVJEPA((8, 8, 8), target_norm=target_norm, eps=eps).to(device)
     trained = [p for p in model.parameters() if p.requires_grad]
     optimizer = t.optim.AdamW(trained, lr=1e-3, weight_decay=0.04)
     scheduler = t.optim.lr_scheduler.OneCycleLR(optimizer, 1e-3, total_steps=steps, pct_start=0.1)
-    clip_rng, mask_rng = t.Generator(device).manual_seed(0), t.Generator().manual_seed(0)
-    for step in tqdm(range(steps + 1), desc=target_norm):
-        if step % 100 == 0:
+    clip_rng, mask_rng = t.Generator(device).manual_seed(seed), t.Generator().manual_seed(seed)
+    curve = []
+    for step in tqdm(range(steps + 1), desc=f"{target_norm} target, seed {seed}"):
+        if step % 100 == 0 or step == steps:
             curve.append((step, *measure(model, test_clips, test_mask)))
         if step == steps:
             break
@@ -2744,22 +2762,33 @@ for target_norm, curve in curves.items():
         optimizer.step()
         scheduler.step()
         model.after_step()
+    return curve
+# END SOLUTION
+
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+curves = {target_norm: [train_and_watch(target_norm, seed) for seed in range(3)] for target_norm in ["layer", "batch"]}
 
 fig, (left, right) = plt.subplots(1, 2, figsize=(11, 3.8), layout="constrained")
-for (target_norm, curve), color in zip(curves.items(), ["#d1495b", "#1b6ca8"]):
-    step, loss, lazy_loss, spread = zip(*curve)
-    left.plot(step, loss, color=color, label=f"{target_norm} target: the model")
-    left.plot(step, lazy_loss, ":", color=color, label=f"{target_norm} target: the lazy predictor")
-    right.plot(step, spread, color=color, label=f"{target_norm} target")
-left.set(xlabel="training step", ylabel="loss on test clips", ylim=(0, None), title="How well is the target predicted?")
+for (target_norm, runs), color in zip(curves.items(), ["#d1495b", "#1b6ca8"]):
+    for seed, curve in enumerate(runs):
+        step, loss, lazy_loss, spread = zip(*curve)
+        left.plot(step, loss, color=color, alpha=0.8, label=f"{target_norm} target: the model" if seed == 0 else None)
+        left.plot(step, lazy_loss, ":", color=color, alpha=0.8, label=f"{target_norm} target: the lazy predictor" if seed == 0 else None)
+        right.plot(step, spread, color=color, alpha=0.8, label=f"{target_norm} target" if seed == 0 else None)
+left.set(xlabel="training step", ylabel="loss on test clips", ylim=(0, None), title="How well is the target predicted? (three seeds)")
 right.set(xlabel="training step", ylabel="spread between clips", ylim=(0, None), title="How different are the clips to the target encoder?")
 left.legend(fontsize=8)
 right.legend(fontsize=8)
 plt.show()
-# END SOLUTION
-for target_norm, curve in curves.items():
-    step, loss, lazy_loss, spread = curve[-1]
-    print(f"{target_norm:5s} target, step {step}: loss {loss:.3f}, lazy predictor {lazy_loss:.3f}, the model's loss is {loss / max(lazy_loss, 1e-9):.2f} times the lazy one, spread {spread:.4f}")
+for target_norm, runs in curves.items():
+    for seed, curve in enumerate(runs):
+        step, loss, lazy_loss, spread = curve[-1]
+        lowest = min(row[3] for row in curve)
+        print(f"{target_norm} target, seed {seed}: loss {loss:.3f}, lazy predictor {lazy_loss:.3f} (ratio {loss / max(lazy_loss, 1e-9):.2f}), spread {curve[0][3]:.3f} at the start, {lowest:.3f} at its lowest, {spread:.3f} at the end")
 
 
 # ! CELL TYPE: markdown
@@ -2845,15 +2874,36 @@ r'''
 # ! TAGS: []
 
 r'''
-**On the edges:** each interval includes its lower edge, so a result that lands exactly on an edge belongs to the interval above it.
+You've followed a ball behind a bar and into frames that nobody showed the model, and you've trained models that did and didn't keep track of it. We ran five more experiments and haven't shown you any of them.
+Before you see the results, predict them.
+
+This is how Stanford's CS 312 *[Deep Learning Alchemy](https://deep-learning-alchemy.github.io/)* tests understanding: if you understand a system, you can say what it will do in a setting you haven't tried.
+A wrong answer here isn't a failure. It's the most useful thing that can happen in this lesson, because it shows you exactly which part of your picture is off.
+
+**How it works.**
+
+1. Each question shows its change as a diff against a call you made in this lesson.
+2. Write your answers, and one sentence of reasoning for each, in the answer cell. The reasoning should name a result from this lesson.
+3. Run `quiz.score(my_answers)`, then open the **Reveal** dropdowns. Each has the real numbers and what a good mental model would have said.
+
+**Difficulty** says how far a question takes you from what you ran:
+
+- **Easy** means something you built, used on a case close to the ones you tried.
+- **Medium** means one setting beyond the range you ran.
+- **Hard** means a regime you never saw, where two things you know pull in different directions.
+
+**Scoring.** The right interval earns full points and any other interval earns nothing. There are 12 points in total. The score is for you: it isn't saved or sent anywhere.
+
+> ```yaml
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 25 minutes on this quiz.
+> ```
+
+**The baseline.** The first three questions are about V-JEPA 2's own predictor and a ball that rolls to the right at 0.045 picture widths per frame, without a bar. The model sees time slices 0 to 3, and `implied_speeds` measures how fast its predicted ball moves in slices 4 to 7. You know this experiment from Part 3, where the predicted ball moved at @@N:q_plain@@.
+
+All five were run on 80 new scenes. The numbers are means over the scenes.
 '''
-
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-my_answers = {"Q1": ""}
 
 
 # ! CELL TYPE: markdown
@@ -2861,7 +2911,154 @@ my_answers = {"Q1": ""}
 # ! TAGS: []
 
 r'''
-The key is in the next cell, with your score. If you haven't answered yet, answer first.
+## Q1. A digit instead of a ball &nbsp;·&nbsp; Easy &nbsp;·&nbsp; 2 points
+
+**From the lesson.** The predictor carries a coloured disc on into the frames it hasn't seen.
+
+**This question changes.** A white handwritten digit slides along the same path, without turning. It's 0.3 picture widths wide, about twice as wide as the ball. The detector is still the one you fitted on balls.
+
+```diff
+  path = rolling(0.045)
+- tokens = predicted_tokens(path, new_scenes)
++ tokens = predicted_tokens(path, new_scenes, draw=utils.draw_digits(digits))
+  implied_speeds(ball_map(tokens, detector)).mean()
+```
+
+**How fast does the predicted digit move, in picture widths per frame?**
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below -0.01 | -0.01 to 0.01 | 0.01 to 0.02 | 0.02 to 0.03 | 0.03 or more |
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Q2. One look &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 2 points
+
+**From the lesson.** The model saw frames 0 to 7, which are four time slices, before it had to predict.
+
+**This question changes.** It sees one time slice only, the last one before the cut: frames 6 and 7. The ball moves by 11.5 of the 256 pixels from one of them to the other.
+
+```diff
++ time_slice = t.arange(8 * 16 * 16) // (16 * 16)
+- tokens = predicted_tokens(path, new_scenes)
++ tokens = predicted_tokens(path, new_scenes, hidden=time_slice != 3)
+  implied_speeds(ball_map(tokens, detector)).mean()
+```
+
+**How fast does the predicted ball move in slices 4 to 7?**
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below -0.01 | -0.01 to 0.01 | 0.01 to 0.02 | 0.02 to 0.03 | 0.03 or more |
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Q3. Two steps forward, one step back &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 3 points
+
+**From the lesson.** One token covers two neighbouring frames, and the model sees four time slices.
+
+**This question changes.** The two frames of every slice swap places, so the clip runs 1, 0, 3, 2, 5, 4, 7, 6 and so on. From slice to slice the ball moves to the right exactly as before. Inside each slice it moves to the left.
+
+```diff
++ def swapped(*args):
++     return utils.draw_clip(*args).unflatten(0, (8, 2)).flip(1).flatten(0, 1)
+- tokens = predicted_tokens(path, new_scenes)
++ tokens = predicted_tokens(path, new_scenes, draw=swapped)
+  implied_speeds(ball_map(tokens, detector)).mean()
+```
+
+**How fast does the predicted ball move in slices 4 to 7?**
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below -0.03 | -0.03 to -0.01 | -0.01 to 0.01 | 0.01 to 0.03 | 0.03 or more |
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Q4. In front, for a change &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 2 points
+
+**From the lesson.** In Part 4 you trained a small predictor on what will be *seen*, with clips in which the ball always went behind the bar. And when the ball rolled *in front of* the bar, V-JEPA 2's own predictor carried it on, with a path contrast of @@N:q_front_v2@@.
+
+**This question changes.** Your small predictor is tested on balls that roll in front of the bar, at our slow and our fast speed. It isn't trained again: it's the one from Part 4.
+
+```diff
+  predictor = train_predictor(past, futures_to_learn["what will be seen"], seed=seed)
+- test_past = film([rolling(speed)] * 80, [utils.WIDE_BAR] * 80, new_scenes, frames=8)
++ test_past = film([rolling(speed)] * 80, [utils.WIDE_BAR] * 80, new_scenes, on_top_from=0, frames=8)
+```
+
+**What is the path contrast in the predicted slices 5 to 7, averaged over three training seeds?**
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 0.1 | 0.1 to 0.3 | 0.3 to 0.5 | 0.5 to 0.7 | 0.7 or more |
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Q5. TO DO
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Your answers
+
+Fill in every answer before you open any Reveal below.
+
+**On the edges:** each interval includes its lower edge, so a result that lands exactly on an edge belongs to the interval above it.
+'''
+
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+# Fill in every answer before you open any Reveal below.
+my_answers = {
+    "Q1": "",  # "a" to "e"
+    "Q2": "",
+    "Q3": "",
+    "Q4": "",
+    "Q5": "",
+}
+my_reasons = {  # one sentence each: which result from this lesson are you relying on?
+    "Q1": "",
+    "Q2": "",
+    "Q3": "",
+    "Q4": "",
+    "Q5": "",
+}
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+Now the key, and your score. (The key is written out in the cell below. If you'd rather not see it before you've answered, answer first.)
 '''
 
 
@@ -2872,8 +3069,210 @@ The key is in the next cell, with your score. If you haven't answered yet, answe
 sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
 from quiz import Interval, Quiz
 
-quiz = Quiz({"Q1": Interval("d", points=2)})
+quiz = Quiz({
+    "Q1": Interval("e", points=2),
+    "Q2": Interval("b", points=2),
+    "Q3": Interval("c", points=3),
+    "Q4": Interval("a", points=2),
+    "Q5": Interval("d", points=3),
+})
 quiz.score(my_answers)
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Reveal
+
+<details>
+<summary>Reveal - Q1: a digit instead of a ball</summary>
+
+The digit moves at **@@N:q1@@** (@@N:q1range@@ in the five sets of 16 scenes).
+
+**Answer: e.**
+
+**The mental model.** The predictor has learned to carry on what it saw, and nothing about that is special to discs. It was trained on real videos, so a sliding digit isn't stranger to it than a rolling ball.
+The detector was the riskier part. It was fitted on balls only, and it does find the digit less clearly, but the line search doesn't care how bright a trace is, as long as it's brighter than what's around it.
+
+If you chose b, you expected an unknown object to be left where it was, or you thought the detector couldn't see it. If you chose c or d, you expected it to be carried on at a much lower speed.
+</details>
+
+<details>
+<summary>Reveal - Q2: one look</summary>
+
+The predicted ball moves at **@@N:q2@@**. It stays where it was, in all five sets of scenes. With two time slices instead of one it moves at @@N:q2two@@, not far from the @@N:q_plain@@ it reaches with all four.
+
+**Answer: b.**
+
+**The mental model.** The speed of a ball can be read in two places: in the *difference between time slices*, and in the 11.5 pixels between the two frames *inside* a token. This model, on this ball, uses the first.
+It does draw the ball, clearly and at the right place. It just has no reason to move it.
+
+Remember this when you cut a clip short to save computation: a video model that gets one time slice is close to an image model.
+
+If you chose d or e, you argued that two frames are enough to know a speed. That's true, and the information is in the input. It doesn't follow that the model uses it.
+</details>
+
+<details>
+<summary>Reveal - Q3: two steps forward, one step back</summary>
+
+The predicted ball moves at **@@N:q3@@**. Again it stays where it was.
+
+**Answer: c.**
+
+**The mental model.** After Q2 you might think that only the difference between slices counts, and that one is untouched here. If that were all, the ball would roll on as if nothing had happened.
+So the motion inside a token does matter: alone it doesn't move the ball, but when it contradicts the motion between the slices, the prediction falls apart. The ball gets fainter (its brightest score in slices 5 to 7 is @@N:q3peak@@ on average, against @@N:q_plainpeak@@ for the film in the right order), and it doesn't go anywhere.
+As a film, this clip is a ball that shakes. The encoder has hardly seen a thing that moves like that, and we can't say from this run which step of the model gives up.
+
+If you chose e, you trusted the slices. If you chose a or b, you trusted the motion inside the tokens. Neither wins.
+</details>
+
+<details>
+<summary>Reveal - Q4: in front, for a change</summary>
+
+The contrast is **@@N:q4@@** (@@N:q4seeds@@ for the three training seeds).
+
+**Answer: a.**
+
+**The mental model.** Your predictor has never seen a future with a ball in it. In all of its 512 clips the ball had gone behind the bar by frame 8, so "an empty bar" was always the right answer, whatever the past looked like. It learned that, and it says it here too, although the ball was in full view in every frame it saw.
+V-JEPA 2's predictor learned from videos in which most things stay visible. The same target ("say what the encoder will see") gives a predictor that carries visible balls on in one case, and one that drops every ball in the other. A target only teaches what the training clips make it ask for.
+
+If you chose d or e, you took "trained on what will be seen" as a rule that the predictor understands. It isn't a rule, it's a set of examples.
+</details>
+
+TO DO
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Try it yourself - reproduce one result
+
+Every question changes one call. `utils.random_scenes(4, seed=5)` gives you four new scenes, which is enough to see the first three results in a few seconds. Draw the maps with `utils.draw_trace`, not only the speeds. In Q3, for example: is the ball gone, or is it blurred?
+
+Or go one step further. In Q2 the model saw slice 3 only. What if it sees slices 0 and 3, and nothing in between?
+
+## The runs behind this quiz
+
+Every number in the reveals above comes from the next cell, which recomputes all the key runs and draws the figure below. You don't need to run it.
+It's here so that you can check any answer, and so that the quiz can never drift from the code: the cell ends by checking that the key above matches what the runs produced.
+'''
+
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+from bisect import bisect_right
+
+
+def interval_of(value: float, edges: list[float]) -> str:
+    """Which interval (a to e) a measured value falls in, given the four edges between the intervals."""
+    return "abcde"[bisect_right(edges, value)]
+
+
+def swapped(*args) -> Tensor:
+    """`draw_clip`, with the two frames of every time slice in the wrong order."""
+    return utils.draw_clip(*args).unflatten(0, (8, 2)).flip(1).flatten(0, 1)
+
+
+new_scenes = [scene for seed in range(200, 205) for scene in utils.random_scenes(16, seed=seed)]
+digits = utils.load_mnist_digits(len(new_scenes), seed=3)
+time_slice = t.arange(8 * 16 * 16) // (16 * 16)
+quiz_maps = {
+    "the lesson's ball": ball_map(predicted_tokens(rolling(0.045), new_scenes), detector),
+    "a digit": ball_map(predicted_tokens(rolling(0.045), new_scenes, draw=utils.draw_digits(digits)), detector),
+    "two slices": ball_map(predicted_tokens(rolling(0.045), new_scenes, hidden=(time_slice != 2) & (time_slice != 3)), detector),
+    "one slice": ball_map(predicted_tokens(rolling(0.045), new_scenes, hidden=time_slice != 3), detector),
+    "frames swapped": ball_map(predicted_tokens(rolling(0.045), new_scenes, draw=swapped), detector),
+}
+speed_per_set = {name: implied_speeds(maps).reshape(5, 16).mean(1).tolist() for name, maps in quiz_maps.items()}
+print("speed of the predicted ball (true speed +0.045), and its brightest score in slices 5 to 7")
+for name, speeds in speed_per_set.items():
+    peak = quiz_maps[name].mean(0)[1:].amax(1).mean()
+    print(f"  {name:18s} {np.mean(speeds):+.3f}   for each set of 16 scenes: {', '.join(f'{x:+.3f}' for x in speeds)}   score {peak:.2f}")
+
+small_columns = [utils.token_columns(rolling(speed))[4:] for speed in (SLOW, FAST)]
+small_contrast = {"behind": [], "in front": []}
+quiz_past = {(where, speed): film([rolling(speed)] * 80, [utils.WIDE_BAR] * 80, new_scenes, on_top_from=start, frames=8) for where, start in [("behind", 16), ("in front", 0)] for speed in (SLOW, FAST)}
+for seed in range(3):
+    predictor = train_predictor(past.to(device), futures_to_learn["what will be seen"].to(device), seed=seed)
+    for where, contrasts in small_contrast.items():
+        maps = []
+        for speed in (SLOW, FAST):
+            with t.no_grad():
+                predicted = predictor(quiz_past[where, speed].to(device).flatten(1, 3).float(), *t.arange(256, device=device).chunk(2))
+            maps.append(ball_map(predicted.reshape(80, 4, 2, 16, -1).cpu(), detector))
+        contrasts.append(path_contrast(*maps, *small_columns, (1, 2, 3)).mean().item())
+print("contrast of the small predictor trained on what will be seen, for three training seeds")
+for where, contrasts in small_contrast.items():
+    print(f"  ball {where:9s} {np.mean(contrasts):+.3f}   ({', '.join(f'{x:+.3f}' for x in contrasts)})")
+q5_values = [0.0]
+# The written key must match what these runs produced.
+EDGES = {
+    "Q1": [-0.01, 0.01, 0.02, 0.03],
+    "Q2": [-0.01, 0.01, 0.02, 0.03],
+    "Q3": [-0.03, -0.01, 0.01, 0.03],
+    "Q4": [0.1, 0.3, 0.5, 0.7],
+    "Q5": [0.1, 0.3, 0.5, 0.7],
+}
+quiz_values = {"Q1": speed_per_set["a digit"], "Q2": speed_per_set["one slice"], "Q3": speed_per_set["frames swapped"], "Q4": small_contrast["in front"], "Q5": q5_values}
+utils.plot_quiz_runs(
+    {
+        "Q1: a digit": {"ball": speed_per_set["the lesson's ball"], "*digit": speed_per_set["a digit"]},
+        "Q2: one look": {"4 slices": speed_per_set["the lesson's ball"], "2 slices": speed_per_set["two slices"], "*1 slice": speed_per_set["one slice"]},
+        "Q3: frames swapped": {"in order": speed_per_set["the lesson's ball"], "*swapped": speed_per_set["frames swapped"]},
+        "Q4: ball in front of the bar": {"behind": small_contrast["behind"], "*in front": small_contrast["in front"]},
+        "Q5: to do": {"*new": q5_values},
+    },
+    EDGES,
+    ylabels=["predicted speed", "predicted speed", "predicted speed", "path contrast", "to do"],
+)
+plt.show()
+for name, values in quiz_values.items():
+    letter = interval_of(np.mean(values), EDGES[name])
+    assert quiz.questions[name].key == letter, f"{name}: the key says {quiz.questions[name].key}, the runs say {letter} ({np.mean(values):.4g})"
+print("The key matches the runs:", {name: question.key_text for name, question in quiz.questions.items()})
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html,st-dropdown[Click to see the runs]]
+
+r'''
+<img src="media/quiz_runs.png" width="1100">
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Help - how should I read this figure?</summary>
+
+One panel per question. Gray bars are runs like those in the lesson, and orange bars are the new ones. The dots are the five sets of 16 scenes (Q1 to Q3) or the training seeds (Q4 and Q5). The dashed lines are the edges of the intervals you could choose from.
+
+</details>
+
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_QUIZRUNS</pre>
+
+</details>
+
+## What this quiz tested
+
+- **The predictor carries on what it sees, whatever it looks like** (Q1), as long as it can follow it over several time slices (Q2).
+- **Information in the input isn't information the model uses** (Q2), and a clue that does nothing alone can still spoil the others (Q3).
+- **A target teaches only what the training clips ask for** (Q4).
+'''
 
 
 # ! CELL TYPE: markdown

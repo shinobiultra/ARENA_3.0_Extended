@@ -160,6 +160,7 @@ if MAIN:
         for ax, tokens, where in zip(row, [front, behind], ["in front of", "behind"]):
             image = utils.draw_trace(ax, ball_map(tokens[speed][held_out], detector).mean(0), paths)
             ax.axhline(3.5, color="white", ls="--", lw=1)
+            ax.text(15.3, 3.65, "covered from here on" if where == "behind" else "", color="white", fontsize=8, ha="right", va="top")
             ax.set_title(f"{speed} ball, {where} the bar", fontsize=10)
     axes[0, 0].legend(fontsize=7, loc="upper right", frameon=True, facecolor="white", framealpha=0.9)
     fig.colorbar(image, ax=axes, label="ball score (1 = a visible ball)")
@@ -361,13 +362,13 @@ if MAIN:
 FUTURE = t.arange(8 * 16 * 16) >= 4 * 16 * 16  # time slices 4 to 7
 
 
-def predicted_tokens(path: Tensor, scenes: list[utils.Scene], bar: tuple[float, float] | None = None, show_through: float = 0.0, mask_token: int = 0) -> Tensor:
-    """Show the model slices 0 to 3 of each clip and let it predict slices 4 to 7; keep the two rows of the ball: [scenes, 4, 2, 16, 1024]."""
+def predicted_tokens(path: Tensor, scenes: list[utils.Scene], bar: tuple[float, float] | None = None, show_through: float = 0.0, mask_token: int = 0, hidden: Tensor = FUTURE, draw: Callable = utils.draw_clip) -> Tensor:
+    """Let the model predict slices 4 to 7 of each clip from the tokens that aren't `hidden`; keep the two rows of the ball: [scenes, 4, 2, 16, 1024]."""
     mean, std = (t.tensor(x, device=device).view(3, 1, 1) for x in IMAGENET)
     out = []
     for i in range(0, len(scenes), 4):
-        clips = t.stack([utils.draw_clip(path.to(device), scene, 256, bar, show_through) for scene in scenes[i : i + 4]])
-        tokens = predict_masked_tokens(vjepa2, ((clips - mean) / std).to(DTYPE), FUTURE.to(device), mask_token)
+        clips = t.stack([draw(path.to(device), scene, 256, bar, show_through) for scene in scenes[i : i + 4]])
+        tokens = predict_masked_tokens(vjepa2, ((clips - mean) / std).to(DTYPE), hidden.to(device), mask_token)[:, -int(FUTURE.sum()) :]
         tokens = F.layer_norm(tokens.float().cpu(), tokens.shape[-1:]).reshape(len(clips), 4, 16, 16, -1)
         out.append(utils.ball_rows(tokens, scenes[i : i + 4]))
     return t.cat(out)
@@ -388,6 +389,8 @@ if MAIN:
         for ax, (title, maps) in zip(row, columns.items()):
             image = utils.draw_trace(ax, maps.mean(0), paths)
             ax.axhline(3.5, color="white", ls="--", lw=1)
+            note = "covered from here on" if "behind" in title else "predicted from here on" if "NO bar" in title else ""
+            ax.text(15.3, 3.65, note, color="white", fontsize=8, ha="right", va="top")
             ax.set_title(f"{speed} ball, {title}", fontsize=10)
     axes[0, 0].legend(fontsize=7, loc="upper right", frameon=True, facecolor="white", framealpha=0.9)
     fig.colorbar(image, ax=axes, label="ball score (1 = a visible ball)")
@@ -503,17 +506,18 @@ if MAIN:
 
 # %%
 
-def film(paths: list[Tensor], bars: list[tuple[float, float]], scenes: list[utils.Scene], reveal: bool = False, frames: int = 16) -> Tensor:
+def film(paths: list[Tensor], bars: list[tuple[float, float]], scenes: list[utils.Scene], on_top_from: int = 16, frames: int = 16) -> Tensor:
     """Tokens of hidden balls, with a path and a bar of its own for every scene: [scenes, frames / 2, 2, 16, 1024], in float16.
 
-    `reveal=True` draws the ball on top of the bar from frame 8 on. `frames=8` shows the encoder the first eight frames only.
+    From frame `on_top_from` on, the ball is drawn on top of the bar (16: never). `frames=8` shows the encoder the first eight frames only.
     """
     out = []
     for i in range(0, len(scenes), 4):
         batch = list(zip(paths[i : i + 4], scenes[i : i + 4], bars[i : i + 4]))
         clips = t.stack([utils.draw_clip(path.to(device), scene, 256, bar) for path, scene, bar in batch])
-        if reveal:
-            clips[:, 8:] = t.stack([utils.draw_clip(path[8:].to(device), scene, 256, bar, show_through=1.0) for path, scene, bar in batch])
+        if on_top_from < 16:
+            on_top = t.stack([utils.draw_clip(path.to(device), scene, 256, bar, show_through=1.0) for path, scene, bar in batch])
+            clips[:, on_top_from:] = on_top[:, on_top_from:]
         tokens = extract_video_features(utils.vjepa2_encoder(vjepa2), clips[:, :frames], *IMAGENET, (frames // 2, 16, 16), batch_size=4, device=device, dtype=DTYPE)
         out.append(utils.ball_rows(F.layer_norm(tokens, tokens.shape[-1:]), scenes[i : i + 4]).half())
     return t.cat(out)
@@ -521,14 +525,14 @@ def film(paths: list[Tensor], bars: list[tuple[float, float]], scenes: list[util
 
 if MAIN:
     rng = np.random.default_rng(1)
-    train_scenes = utils.random_scenes(1024, seed=1)
+    train_scenes = utils.random_scenes(512, seed=1)
     train_bars = [(rng.uniform(0.2, 0.45), 1.0) for _ in train_scenes]
     # `rng.uniform(4, 8)` is the moment at which the last bit of the ball disappears, in frames.
     train_paths = [bar[0] + utils.RADIUS + rng.uniform(0.01, 0.06) * (t.arange(16) - rng.uniform(4, 8)) for bar in train_bars]
     past = film(train_paths, train_bars, train_scenes, frames=8)
     futures_to_learn = {
         "what will be seen": film(train_paths, train_bars, train_scenes)[:, 4:],
-        "what is there": film(train_paths, train_bars, train_scenes, reveal=True)[:, 4:],
+        "what is there": film(train_paths, train_bars, train_scenes, on_top_from=8)[:, 4:],
     }
     print("past:", tuple(past.shape), " future:", tuple(futures_to_learn["what is there"].shape))
 
@@ -544,7 +548,7 @@ if MAIN:
 
 # %%
 
-def train_predictor(past: Tensor, future: Tensor, steps: int = 1500, batch_size: int = 64, lr: float = 1e-3, seed: int = 0, d_pred: int = 256) -> nn.Module:
+def train_predictor(past: Tensor, future: Tensor, steps: int = 600, batch_size: int = 32, lr: float = 2e-3, seed: int = 0, d_pred: int = 128) -> nn.Module:
     """A `VideoPredictor` trained to predict the tokens `future` from the tokens `past`, both [clips, slices, rows, columns, d]."""
     t.manual_seed(seed)
     clips, slices, rows, columns, d = past.shape
@@ -672,9 +676,9 @@ from chapter14_jepa_world_models.exercises.part1_ijepa_from_scratch.solutions im
 
 
 class SmallVJEPA(nn.Module):
-    def __init__(self, grid: tuple[int, int, int], d_model: int = 96, depth: int = 3, heads: int = 4, momentum: float = 0.99, target_norm: str = "batch"):
+    def __init__(self, grid: tuple[int, int, int], d_model: int = 96, depth: int = 3, heads: int = 4, momentum: float = 0.99, target_norm: str = "batch", eps: float = 1e-3):
         super().__init__()
-        self.grid, self.momentum, self.target_norm = grid, momentum, target_norm
+        self.grid, self.momentum, self.target_norm, self.eps = grid, momentum, target_norm, eps
         self.context_encoder = VideoEncoder(grid, d_model, depth, heads)
         self.target_encoder = copy.deepcopy(self.context_encoder).requires_grad_(False)
         self.predictor = VideoPredictor(grid, d_model, heads=heads)
@@ -688,7 +692,7 @@ class SmallVJEPA(nn.Module):
             if self.target_norm == "layer":
                 target = F.layer_norm(z, z.shape[-1:])
             else:
-                target = (z - z.mean(0)) / (z.std(0) + 1e-3)
+                target = (z - z.mean(0)) / (z.std(0) + self.eps)
         return (prediction - target).abs().mean()
 
     def after_step(self) -> None:
@@ -717,56 +721,83 @@ def tube_mask(generator: t.Generator) -> Tensor:
 # %%
 
 if MAIN:
-    @t.no_grad()
-    def measure(model: SmallVJEPA, videos: Tensor, mask: Tensor) -> tuple[float, float, float]:
-        """The model's loss, the loss of the best constant answer, and the spread of the raw targets over the clips."""
-        z = model.target_encoder(videos)[:, mask]
-        target = F.layer_norm(z, z.shape[-1:]) if model.target_norm == "layer" else (z - z.mean(0)) / (z.std(0) + 1e-3)
-        lazy_loss = (target - target.median(0).values).abs().mean()
-        return model.loss(videos, mask).item(), lazy_loss.item(), z.std(0).mean().item()
-    
-    
-    curves, steps = {"layer": [], "batch": []}, 2000
     test_clips = bouncing_clips(256, t.Generator(device).manual_seed(99))
     test_mask = tube_mask(t.Generator().manual_seed(99)).to(device)
-    for target_norm, curve in curves.items():
-        t.manual_seed(0)
-        model = SmallVJEPA((8, 8, 8), target_norm=target_norm).to(device)
-        trained = [p for p in model.parameters() if p.requires_grad]
-        optimizer = t.optim.AdamW(trained, lr=1e-3, weight_decay=0.04)
-        scheduler = t.optim.lr_scheduler.OneCycleLR(optimizer, 1e-3, total_steps=steps, pct_start=0.1)
-        clip_rng, mask_rng = t.Generator(device).manual_seed(0), t.Generator().manual_seed(0)
-        for step in tqdm(range(steps + 1), desc=target_norm):
-            if step % 100 == 0:
-                curve.append((step, *measure(model, test_clips, test_mask)))
-            if step == steps:
-                break
-            loss = model.loss(bouncing_clips(64, clip_rng), tube_mask(mask_rng).to(device))
-            optimizer.zero_grad()
-            loss.backward()
-            nn.utils.clip_grad_norm_(trained, 1.0)
-            optimizer.step()
-            scheduler.step()
-            model.after_step()
+
+
+@t.no_grad()
+def measure(model: SmallVJEPA, videos: Tensor, mask: Tensor) -> tuple[float, float, float]:
+    """The model's loss, the loss of the best constant answer, and the spread of the raw targets over the clips."""
+    z = model.target_encoder(videos)[:, mask]
+    target = F.layer_norm(z, z.shape[-1:]) if model.target_norm == "layer" else (z - z.mean(0)) / (z.std(0) + model.eps)
+    lazy_loss = (target - target.median(0).values).abs().mean()
+    return model.loss(videos, mask).item(), lazy_loss.item(), z.std(0).mean().item()
+
+
+def train_and_watch(target_norm: str, seed: int = 0, eps: float = 1e-3, steps: int = 2000) -> list[tuple[int, float, float, float]]:
+    """Train a `SmallVJEPA` and return `(step, loss, lazy_loss, spread)` on the test clips for every 100th step and the last."""
+    t.manual_seed(seed)
+    model = SmallVJEPA((8, 8, 8), target_norm=target_norm, eps=eps).to(device)
+    trained = [p for p in model.parameters() if p.requires_grad]
+    optimizer = t.optim.AdamW(trained, lr=1e-3, weight_decay=0.04)
+    scheduler = t.optim.lr_scheduler.OneCycleLR(optimizer, 1e-3, total_steps=steps, pct_start=0.1)
+    clip_rng, mask_rng = t.Generator(device).manual_seed(seed), t.Generator().manual_seed(seed)
+    curve = []
+    for step in tqdm(range(steps + 1), desc=f"{target_norm} target, seed {seed}"):
+        if step % 100 == 0 or step == steps:
+            curve.append((step, *measure(model, test_clips, test_mask)))
+        if step == steps:
+            break
+        loss = model.loss(bouncing_clips(64, clip_rng), tube_mask(mask_rng).to(device))
+        optimizer.zero_grad()
+        loss.backward()
+        nn.utils.clip_grad_norm_(trained, 1.0)
+        optimizer.step()
+        scheduler.step()
+        model.after_step()
+    return curve
+
+# %%
+
+if MAIN:
+    curves = {target_norm: [train_and_watch(target_norm, seed) for seed in range(3)] for target_norm in ["layer", "batch"]}
     
     fig, (left, right) = plt.subplots(1, 2, figsize=(11, 3.8), layout="constrained")
-    for (target_norm, curve), color in zip(curves.items(), ["#d1495b", "#1b6ca8"]):
-        step, loss, lazy_loss, spread = zip(*curve)
-        left.plot(step, loss, color=color, label=f"{target_norm} target: the model")
-        left.plot(step, lazy_loss, ":", color=color, label=f"{target_norm} target: the lazy predictor")
-        right.plot(step, spread, color=color, label=f"{target_norm} target")
-    left.set(xlabel="training step", ylabel="loss on test clips", ylim=(0, None), title="How well is the target predicted?")
+    for (target_norm, runs), color in zip(curves.items(), ["#d1495b", "#1b6ca8"]):
+        for seed, curve in enumerate(runs):
+            step, loss, lazy_loss, spread = zip(*curve)
+            left.plot(step, loss, color=color, alpha=0.8, label=f"{target_norm} target: the model" if seed == 0 else None)
+            left.plot(step, lazy_loss, ":", color=color, alpha=0.8, label=f"{target_norm} target: the lazy predictor" if seed == 0 else None)
+            right.plot(step, spread, color=color, alpha=0.8, label=f"{target_norm} target" if seed == 0 else None)
+    left.set(xlabel="training step", ylabel="loss on test clips", ylim=(0, None), title="How well is the target predicted? (three seeds)")
     right.set(xlabel="training step", ylabel="spread between clips", ylim=(0, None), title="How different are the clips to the target encoder?")
     left.legend(fontsize=8)
     right.legend(fontsize=8)
     plt.show()
-    for target_norm, curve in curves.items():
-        step, loss, lazy_loss, spread = curve[-1]
-        print(f"{target_norm:5s} target, step {step}: loss {loss:.3f}, lazy predictor {lazy_loss:.3f}, the model's loss is {loss / max(lazy_loss, 1e-9):.2f} times the lazy one, spread {spread:.4f}")
+    for target_norm, runs in curves.items():
+        for seed, curve in enumerate(runs):
+            step, loss, lazy_loss, spread = curve[-1]
+            lowest = min(row[3] for row in curve)
+            print(f"{target_norm} target, seed {seed}: loss {loss:.3f}, lazy predictor {lazy_loss:.3f} (ratio {loss / max(lazy_loss, 1e-9):.2f}), spread {curve[0][3]:.3f} at the start, {lowest:.3f} at its lowest, {spread:.3f} at the end")
 
 # %%
 
-my_answers = {"Q1": ""}
+if MAIN:
+    # Fill in every answer before you open any Reveal below.
+    my_answers = {
+        "Q1": "",  # "a" to "e"
+        "Q2": "",
+        "Q3": "",
+        "Q4": "",
+        "Q5": "",
+    }
+    my_reasons = {  # one sentence each: which result from this lesson are you relying on?
+        "Q1": "",
+        "Q2": "",
+        "Q3": "",
+        "Q4": "",
+        "Q5": "",
+    }
 
 # %%
 
@@ -774,7 +805,87 @@ if MAIN:
     sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
     from quiz import Interval, Quiz
     
-    quiz = Quiz({"Q1": Interval("d", points=2)})
+    quiz = Quiz({
+        "Q1": Interval("e", points=2),
+        "Q2": Interval("b", points=2),
+        "Q3": Interval("c", points=3),
+        "Q4": Interval("a", points=2),
+        "Q5": Interval("d", points=3),
+    })
     quiz.score(my_answers)
+
+# %%
+
+if MAIN:
+    from bisect import bisect_right
+    
+    
+    def interval_of(value: float, edges: list[float]) -> str:
+        """Which interval (a to e) a measured value falls in, given the four edges between the intervals."""
+        return "abcde"[bisect_right(edges, value)]
+    
+    
+    def swapped(*args) -> Tensor:
+        """`draw_clip`, with the two frames of every time slice in the wrong order."""
+        return utils.draw_clip(*args).unflatten(0, (8, 2)).flip(1).flatten(0, 1)
+    
+    
+    new_scenes = [scene for seed in range(200, 205) for scene in utils.random_scenes(16, seed=seed)]
+    digits = utils.load_mnist_digits(len(new_scenes), seed=3)
+    time_slice = t.arange(8 * 16 * 16) // (16 * 16)
+    quiz_maps = {
+        "the lesson's ball": ball_map(predicted_tokens(rolling(0.045), new_scenes), detector),
+        "a digit": ball_map(predicted_tokens(rolling(0.045), new_scenes, draw=utils.draw_digits(digits)), detector),
+        "two slices": ball_map(predicted_tokens(rolling(0.045), new_scenes, hidden=(time_slice != 2) & (time_slice != 3)), detector),
+        "one slice": ball_map(predicted_tokens(rolling(0.045), new_scenes, hidden=time_slice != 3), detector),
+        "frames swapped": ball_map(predicted_tokens(rolling(0.045), new_scenes, draw=swapped), detector),
+    }
+    speed_per_set = {name: implied_speeds(maps).reshape(5, 16).mean(1).tolist() for name, maps in quiz_maps.items()}
+    print("speed of the predicted ball (true speed +0.045), and its brightest score in slices 5 to 7")
+    for name, speeds in speed_per_set.items():
+        peak = quiz_maps[name].mean(0)[1:].amax(1).mean()
+        print(f"  {name:18s} {np.mean(speeds):+.3f}   for each set of 16 scenes: {', '.join(f'{x:+.3f}' for x in speeds)}   score {peak:.2f}")
+    
+    small_columns = [utils.token_columns(rolling(speed))[4:] for speed in (SLOW, FAST)]
+    small_contrast = {"behind": [], "in front": []}
+    quiz_past = {(where, speed): film([rolling(speed)] * 80, [utils.WIDE_BAR] * 80, new_scenes, on_top_from=start, frames=8) for where, start in [("behind", 16), ("in front", 0)] for speed in (SLOW, FAST)}
+    for seed in range(3):
+        predictor = train_predictor(past.to(device), futures_to_learn["what will be seen"].to(device), seed=seed)
+        for where, contrasts in small_contrast.items():
+            maps = []
+            for speed in (SLOW, FAST):
+                with t.no_grad():
+                    predicted = predictor(quiz_past[where, speed].to(device).flatten(1, 3).float(), *t.arange(256, device=device).chunk(2))
+                maps.append(ball_map(predicted.reshape(80, 4, 2, 16, -1).cpu(), detector))
+            contrasts.append(path_contrast(*maps, *small_columns, (1, 2, 3)).mean().item())
+    print("contrast of the small predictor trained on what will be seen, for three training seeds")
+    for where, contrasts in small_contrast.items():
+        print(f"  ball {where:9s} {np.mean(contrasts):+.3f}   ({', '.join(f'{x:+.3f}' for x in contrasts)})")
+    q5_values = [0.0]
+    # The written key must match what these runs produced.
+    EDGES = {
+        "Q1": [-0.01, 0.01, 0.02, 0.03],
+        "Q2": [-0.01, 0.01, 0.02, 0.03],
+        "Q3": [-0.03, -0.01, 0.01, 0.03],
+        "Q4": [0.1, 0.3, 0.5, 0.7],
+        "Q5": [0.1, 0.3, 0.5, 0.7],
+    }
+    quiz_values = {"Q1": speed_per_set["a digit"], "Q2": speed_per_set["one slice"], "Q3": speed_per_set["frames swapped"], "Q4": small_contrast["in front"], "Q5": q5_values}
+    utils.plot_quiz_runs(
+        {
+            "Q1: a digit": {"ball": speed_per_set["the lesson's ball"], "*digit": speed_per_set["a digit"]},
+            "Q2: one look": {"4 slices": speed_per_set["the lesson's ball"], "2 slices": speed_per_set["two slices"], "*1 slice": speed_per_set["one slice"]},
+            "Q3: frames swapped": {"in order": speed_per_set["the lesson's ball"], "*swapped": speed_per_set["frames swapped"]},
+            "Q4: ball in front of the bar": {"behind": small_contrast["behind"], "*in front": small_contrast["in front"]},
+            "Q5: to do": {"*new": q5_values},
+        },
+        EDGES,
+        ylabels=["predicted speed", "predicted speed", "predicted speed", "path contrast", "to do"],
+    )
+    plt.show()
+    for name, values in quiz_values.items():
+        letter = interval_of(np.mean(values), EDGES[name])
+        assert quiz.questions[name].key == letter, f"{name}: the key says {quiz.questions[name].key}, the runs say {letter} ({np.mean(values):.4g})"
+    print("The key matches the runs:", {name: question.key_text for name, question in quiz.questions.items()})
 
 # %%

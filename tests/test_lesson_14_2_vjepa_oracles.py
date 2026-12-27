@@ -218,7 +218,7 @@ def test_part_4_changes_nothing_but_the_hidden_future(sol, monkeypatch):
         exec(next(line for line in source.splitlines() if line.strip().startswith(f"{name} = ")).strip(), space)
     scenes, bars, paths = space["train_scenes"], space["train_bars"], space["train_paths"]
     left_edge = t.stack([path[8:] - bar[0] for path, bar in zip(paths, bars)]) - sol.utils.RADIUS
-    assert len(paths) == 1024 and left_edge.min() >= -1e-6, "from frame 8 on the whole ball has to be behind the bar"
+    assert len(paths) == 512 and left_edge.min() >= -1e-6, "from frame 8 on the whole ball has to be behind the bar"
 
     seen = []
 
@@ -230,13 +230,55 @@ def test_part_4_changes_nothing_but_the_hidden_future(sol, monkeypatch):
     monkeypatch.setattr(sol, "vjepa2", None, raising=False)
     monkeypatch.setattr(sol, "device", t.device("cpu"))
     pick = slice(0, 4)
-    for reveal, frames in [(False, 16), (True, 16), (False, 8)]:
-        sol.film(paths[pick], bars[pick], scenes[pick], reveal=reveal, frames=frames)
-    hidden, revealed, past = seen
+    for start, frames in [(16, 16), (8, 16), (16, 8), (0, 8)]:
+        sol.film(paths[pick], bars[pick], scenes[pick], on_top_from=start, frames=frames)
+    hidden, revealed, past, in_front = seen
     assert t.equal(hidden[:, :8], revealed[:, :8]) and t.equal(hidden[:, :8], past)
     empty = t.stack([sol.utils.draw_clip(t.full((8,), 5.0), scene, 256, bar) for scene, bar in zip(scenes[pick], bars[pick])])
     assert t.equal(hidden[:, 8:], empty), "a hidden ball must not leave a pixel"
     assert not t.equal(revealed[:, 8:], empty)
+    # Quiz question 4: a ball in front of the bar is in full view in every frame of the past.
+    visible = t.stack([sol.utils.draw_clip(path[:8], scene, 256, bar, show_through=1.0) for path, scene, bar in zip(paths[pick], scenes[pick], bars[pick])])
+    assert t.equal(in_front, visible) and not t.equal(in_front, past)
+
+
+def test_the_quiz_changes_what_it_says_it_changes(sol, monkeypatch):
+    """Quiz questions 1 to 3: which tokens are hidden, which slices come back, and what the changed clips look like."""
+    utils, scenes = sol.utils, sol.utils.random_scenes(8, seed=0)
+    x = 0.2 + 0.045 * t.arange(16)
+    calls = []
+
+    def record(model, clips, masked, mask_token=0):
+        calls.append((clips, masked.cpu()))
+        return masked.nonzero()[:, 0].float()[None, :, None].expand(len(clips), -1, 4) + t.randn(4)  # each token knows its place
+
+    monkeypatch.setattr(sol, "predict_masked_tokens", record)
+    monkeypatch.setattr(sol, "vjepa2", None, raising=False)
+    monkeypatch.setattr(sol, "device", t.device("cpu"))
+    monkeypatch.setattr(sol.F, "layer_norm", lambda z, shape: z)
+    time_slice = t.arange(2048) // 256
+    offsets = {}
+    for name, hidden in {"all": sol.FUTURE, "one": time_slice != 3}.items():
+        t.manual_seed(0)
+        offsets[name] = sol.predicted_tokens(x, scenes[:1], hidden=hidden)
+        assert calls[-1][1].sum() == hidden.sum()
+    assert offsets["one"].shape == (1, 4, 2, 16, 4) and t.equal(offsets["one"], offsets["all"]), "slices 4 to 7 must come back whatever else is hidden"
+
+    # Swapping the two frames of each slice keeps the steps between the slices and turns the steps inside them round.
+    in_order = utils.draw_clip(x, scenes[0], 64)
+    swapped = in_order.unflatten(0, (8, 2)).flip(1).flatten(0, 1)
+    assert t.equal(swapped[::2], in_order[1::2]) and t.equal(swapped[1::2], in_order[::2])
+
+    # A digit's ink is centred on the path, in mirrored scenes too, and every scene gets the next digit.
+    disc = ((t.arange(28)[:, None] - 13.5) ** 2 + (t.arange(28) - 13.5) ** 2 < 80).float()
+    draw = utils.draw_digits(t.stack([disc, disc / 2]))
+    for i, brightness in [(0, 1.0), (1, 0.5), (4, 1.0)]:
+        clip = draw(x, scenes[i], 256, None, 0.0)
+        assert clip.shape == (16, 3, 256, 256)
+        ink = (clip[:, 0] - scenes[i].background).clamp(min=0)
+        centre = (ink.sum(1) * ((t.arange(256) + 0.5) / 256)).sum(1) / ink.sum((1, 2))
+        assert t.allclose(centre, 1 - x if scenes[i].mirrored else x, atol=2e-3)
+        assert abs(ink.max().item() / (1 - scenes[i].background) - brightness) < 0.02
 
 
 def test_train_predictor_learns_from_the_right_past(sol):

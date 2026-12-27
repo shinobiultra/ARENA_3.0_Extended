@@ -5,6 +5,7 @@ None of the methods the lesson teaches live here. Every function the learner is 
 
 from __future__ import annotations
 
+import itertools
 import math
 from dataclasses import dataclass
 from typing import Callable
@@ -193,17 +194,24 @@ def load_mnist_digits(n: int, seed: int = 0) -> Tensor:
     return t.stack([t.from_numpy(np.array(Image.open(io.BytesIO(frame.iloc[i]["image"]["bytes"])), dtype=np.float32) / 255.0) for i in rows])
 
 
-def render_digits(digits: Tensor, pos: Tensor, size: int = 64) -> Tensor:
-    """Paste one 28 x 28 digit per clip at its centre `pos` [n, frames, 2] (unit coordinates) on a `size` x `size` canvas: [n, frames, 3, size, size]."""
-    n, frames, _ = pos.shape
-    video = t.zeros(n, frames, size, size)
-    half = 14
-    centres = (pos * size).round().long().clamp(half, size - half)
-    for i in range(n):
-        for f in range(frames):
-            x, y = centres[i, f]
-            video[i, f, y - half : y + half, x - half : x + half] = digits[i]
-    return video[:, :, None].expand(-1, -1, 3, -1, -1).contiguous()
+def draw_digits(digits: Tensor, width: float = 0.3) -> Callable[..., Tensor]:
+    """A stand-in for `draw_clip` that rolls a white handwritten digit along the path instead of a ball, the next one of `digits` [n, 28, 28] at every call.
+
+    The digit is `width` of the picture wide. It doesn't turn, and there's no bar.
+    """
+    turn = itertools.cycle(digits)
+
+    def draw(x: Tensor, scene: Scene, size: int, bar: None = None, show_through: float = 0.0) -> Tensor:
+        centres = (t.arange(size, device=x.device) + 0.5) / size
+        ys, xs = t.meshgrid(centres, centres, indexing="ij")
+        across = (xs - x.float()[:, None, None]) / (width / 2)
+        down = ((ys - scene.y) / (width / 2)).expand_as(across)
+        digit = next(turn).to(x.device).expand(len(x), 1, -1, -1)
+        opacity = F.grid_sample(digit, t.stack([across, down], dim=-1).to(digit.dtype), align_corners=False)
+        clip = (scene.background + opacity * (1 - scene.background)).expand(-1, 3, -1, -1)
+        return clip.flip(-1) if scene.mirrored else clip
+
+    return draw
 
 
 def plot_clip_strip(videos: Tensor, labels: list[str], frames: tuple[int, ...] = (0, 3, 6, 9, 12, 15), title: str = ""):
@@ -249,4 +257,24 @@ def plot_speed_scan(scans: dict[float, Tensor], candidates: Tensor, implied: dic
     right.axhline(0, color="gray", ls=":", lw=1, label="the ball stays where it was")
     right.set(xlabel="true speed", ylabel="speed of the predicted ball", title="The speed the predictor gives the ball")
     right.legend(fontsize=8)
+    return fig
+
+
+def plot_quiz_runs(panels: dict[str, dict[str, list[float]]], edges: dict[str, list[float]], ylabels: list[str]) -> plt.Figure:
+    """One panel per quiz question: a bar for the mean of each run, a dot for each set of scenes or seed, and dashed lines at the edges of the intervals.
+
+    Runs whose name starts with "*" are the quiz's new runs (orange). The others are the lesson's own (gray).
+    """
+    fig, axes = plt.subplots(1, len(panels), figsize=(3.1 * len(panels), 3.9), layout="constrained")
+    for ax, (title, runs), marks, ylabel in zip(axes, panels.items(), edges.values(), ylabels, strict=True):
+        for k, (name, values) in enumerate(runs.items()):
+            ax.bar(k, np.mean(values), color="#e08e45" if name.startswith("*") else "#b8bcc2", width=0.62)
+            ax.scatter(np.linspace(k - 0.18, k + 0.18, len(values)), values, s=11, color="#22252a", zorder=3)
+        for edge in marks:
+            ax.axhline(edge, color="#8a8f98", ls="--", lw=0.8, zorder=0)
+        ax.axhline(0, color="#22252a", lw=0.8)
+        ax.set_xticks(range(len(runs)), [name.lstrip("*") for name in runs], fontsize=8.5)
+        ax.margins(y=0.12)
+        ax.set_title(title, fontsize=9.5)
+        ax.set_ylabel(ylabel, fontsize=9)
     return fig
