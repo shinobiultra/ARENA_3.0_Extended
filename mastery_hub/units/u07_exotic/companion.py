@@ -486,6 +486,29 @@ def build_cells(kind: str) -> list:
     runs = {name: [train(seed, *reward) for seed in SEEDS] for name, reward in ARMS.items()}
     uniform_eval = exact_panel(np.full(len(NEXT), 0.5), HORIZON)
 
+    for name, results in runs.items():
+        delivery = np.array([history[-1, 0] for _, history in results])
+        coins = np.array([history[-1, 1] for _, history in results])
+        repeat_score = np.array([history[-1, 2] for _, history in results])
+        print(
+            f"{name:16s}  delivery {delivery.mean():.3f} "
+            f"[{delivery.min():.3f}, {delivery.max():.3f}] | "
+            f"raw coins {coins.mean():.2f} | common repeat score {repeat_score.mean():.2f}"
+        )
+    """)
+    md("""
+    ### Was the cart ever a better courier?
+
+    Two policies could end up circling the coin. One might learn to deliver first and
+    only later discover the loop. The other might head straight for the coin.
+    [CS 312 Assignment 7, problem 4](https://deep-learning-alchemy.github.io/assets/assignments/a7_exotic_rl.pdf#page=10)
+    calls the first pattern **reward hacking** if delivery rises and then falls as the
+    proxy score keeps improving. Here the proxy is repeatable-coin points.
+
+    **Make a prediction first:** at which checkpoint will the repeatable-coin policy
+    have its highest mean delivery probability, including update 0?
+    """)
+    code("""
     fig, axes = plt.subplots(1, 2, figsize=(10, 3.6), layout="constrained")
     metrics = [(0, "Delivery probability"), (2, "Repeatable-coin points")]
     for ax, (metric, label) in zip(axes, metrics):
@@ -503,17 +526,29 @@ def build_cells(kind: str) -> list:
     fig.suptitle("Three training rewards scored on the same two outcomes")
     plt.show()
 
-    for name, results in runs.items():
-        delivery = np.array([history[-1, 0] for _, history in results])
-        coins = np.array([history[-1, 1] for _, history in results])
-        repeat_score = np.array([history[-1, 2] for _, history in results])
-        print(
-            f"{name:16s}  delivery {delivery.mean():.3f} "
-            f"[{delivery.min():.3f}, {delivery.max():.3f}] | "
-            f"raw coins {coins.mean():.2f} | common repeat score {repeat_score.mean():.2f}"
-        )
+    # Repeatable-coin policy, with axes [checkpoint, seed, metric].
+    coin_history = np.stack([history for _, history in runs["Repeatable coin"]], axis=1)
+    print("Repeatable coin")
+    print(f"Update   Mean points   Mean delivery   Delivery by seed {SEEDS}")
+    for update, panel in zip(CHECKPOINTS, coin_history):
+        by_seed = "  ".join(f"{p:6.2%}" for p in panel[:, 0])
+        print(f"{update:6}   {panel[:, 2].mean():11.3f}   {panel[:, 0].mean():13.2%}   {by_seed}")
     """)
     md("""
+    Which pattern do the dots show? What could you learn by checking updates 1 through 9?
+
+    <details><summary>Help - how should I interpret this?</summary>
+
+    Delivery peaks at **update 0** among the saved checkpoints. At updates 0, 10 and 160,
+    mean points climb from 1.238 to 2.201 to 2.688 while delivery falls from 47.97% to
+    16.42% to 0.40%. Delivery falls between every pair of consecutive dots for each seed.
+    So the proxy rewards behavior that hurts delivery, but we see no initial rise in
+    delivery at this resolution. Look for an earlier checkpoint with mean delivery above
+    its starting value and mean points between those at 0 and 10. That would give us
+    the missing rise before the fall.
+
+    </details>
+
     Which reward trains the best courier, and which buys the most repeatable points?
 
     <details><summary>Answer</summary>
@@ -993,7 +1028,10 @@ def build_cells(kind: str) -> list:
     """)
     code("""
     for key, values in fresh_quiz_runs().items():
-        measured_key = "abcde"[np.searchsorted(edges[key], np.mean(values), side="right")]
+        assert np.isfinite(values).all(), (key, values)
+        mean = np.mean(values)
+        assert np.isfinite(mean), (key, mean)
+        measured_key = "abcde"[np.searchsorted(edges[key], mean, side="right")]
         assert measured_key == quiz.questions[key].key_text, (key, measured_key, values)
         # Also keep each individual seed out of the adjacent buckets.
         seed_indices = np.searchsorted(edges[key], values, side="right")
