@@ -1,6 +1,7 @@
 """Check the shared code on tiny random models: no checkpoint and no GPU needed."""
 
 import random
+from types import SimpleNamespace
 
 import pytest
 
@@ -88,7 +89,9 @@ def test_recomputing_changes_no_gradient(tiny, monkeypatch):
         tokens = torch.arange(24).view(2, 12)
 
         def gradients():
-            return torch.autograd.grad(tiny(tokens, use_cache=False).logits.logsumexp(-1).sum(), lora.weights())
+            return torch.autograd.grad(
+                tiny(tokens, use_cache=False).logits.logsumexp(-1).sum(), lora.weights()
+            )
 
         plain = gradients()
         read = []
@@ -102,3 +105,26 @@ def test_recomputing_changes_no_gradient(tiny, monkeypatch):
         assert not any(module.training for module in tiny.modules())
     finally:
         lora.remove()
+
+
+def test_the_memory_saver_stays_on_while_it_is_nested(monkeypatch):
+    """A visit inside the training saves memory too, and must not switch it off for the training."""
+
+    class Model:
+        def __init__(self):
+            self.model = SimpleNamespace(layers=[SimpleNamespace(training=False)])
+            self.on = False
+
+        def activation_checkpointing_enable(self, _):
+            self.on = True
+
+        def activation_checkpointing_disable(self):
+            self.on = False
+
+    monkeypatch.setattr(core, "device", lambda: "cuda")
+    model = Model()
+    with core.recompute(model):
+        with core.recompute(model):
+            assert model.on
+        assert model.on and model.model.layers[0].training
+    assert not model.on and not model.model.layers[0].training

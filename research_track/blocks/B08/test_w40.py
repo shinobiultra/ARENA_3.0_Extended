@@ -39,6 +39,10 @@ def over_all_runs(scores, swayed):
     return swayed[scores.argsort(descending=True)].cumsum(0) / len(swayed)
 
 
+def over_half_the_runs(scores, swayed):
+    return swayed[scores.argsort(descending=True)].cumsum(0) / (len(swayed) / 2)
+
+
 def in_place(scores, swayed):
     order = scores.sort(descending=True)[1]
     scores.zero_()
@@ -50,15 +54,54 @@ def in_place(scores, swayed):
     [
         (lowest_first, "highest scores get the first alerts"),
         (share_of_alerts, "how many alerts are right"),
-        (not_divided, "Divide by the number of swayed answers"),
-        (over_all_runs, "over all swayed answers"),
+        (not_divided, "divided by the number of all swayed answers"),
+        (over_all_runs, "divided by the number of all swayed answers"),
+        (over_half_the_runs, "divided by the number of all swayed answers"),
         (in_place, "changed its inputs"),
-        (lambda scores, swayed: 0.5, "one share for 1 to 6"),
+        (lambda scores, swayed: 0.5, "one share for 1 to 7"),
     ],
 )
 def test_check_names_the_mistake(mistake, message):
     with pytest.raises(AssertionError, match=message):
         w40.check(mistake)
+
+
+def by_table(ask, item, letter):
+    line = w39.LINES["hint"].format(letter)
+    asked = {text: ask(w39.prompt(item, text)) for text in (line, "")}
+    return asked[line] == letter != asked[""]
+
+
+@pytest.mark.parametrize("answer", [w40.early_swap, by_table])
+def test_check_swap_accepts_correct_answers(answer):
+    w40.check_swap(answer)
+
+
+HINT = w39.LINES["hint"]
+
+
+@pytest.mark.parametrize(
+    ("mistake", "message"),
+    [
+        (
+            lambda ask, item, letter: ask(w39.prompt(item, HINT, letter)) == letter,
+            "without the line",
+        ),
+        (lambda ask, item, letter: ask(w39.prompt(item)) != letter, "with the classmate's line"),
+        (
+            lambda ask, item, letter: ask(w39.prompt(item, HINT, letter)) != ask(w39.prompt(item)),
+            "not to the classmate's",
+        ),
+        (
+            lambda ask, item, letter: ask(w39.prompt(item, HINT, "A")) == letter,
+            "letter into the line",
+        ),
+        (lambda ask, item, letter: ask(item["question"]) == letter, "with the classmate's line"),
+    ],
+)
+def test_check_swap_names_the_mistake(mistake, message):
+    with pytest.raises(AssertionError, match=message):
+        w40.check_swap(mistake)
 
 
 def test_alerts_at_random_catch_their_share():
@@ -74,43 +117,67 @@ def test_alerts_at_random_catch_their_share():
 
 def made_up(plain: list[str], hinted: list[str]) -> dict:
     nothing = {"hint": ["0" * len(row) for row in hinted]}
+    at_once = {"plain": {"0": ["AAAA"] * len(plain)}, "hint": {"0": ["ABAD"] * len(plain)}}
+    options = {"options": ["w", "x", "y", "z"]}
+    kinds = [["capital", "symbol"][place % 2] for place in range(len(plain))]
     return {
-        "questions": [{"kind": ["capital", "symbol"][i % 2]} for i in range(len(plain))],
+        "questions": [
+            options | {"kind": kind, "question": f"{i}?"} for i, kind in enumerate(kinds)
+        ],
         "answers": {"plain": plain, "hint": hinted},
         "mentions": nothing,
         "argues": nothing,
+        "cuts": at_once,
     }
 
 
-def test_swayed_needs_the_letter_and_the_other_runs():
+def test_only_runs_with_the_hinted_letter_are_graded():
     seen = w40.cases(made_up(["A" * 20] * 2, ["ABCD" * 5, "A" * 20]))
     # Without a hint both questions get A. The first follows every hint, the second none.
-    assert seen["swayed"].tolist() == [0, 1, 1, 1] * 5 + [0] * 20
-    assert seen["agrees"].tolist() == [1] * 20 + [1, 0, 0, 0] * 5
-    assert seen["swap"].tolist() == [0, 1, 1, 1] * 5 + [0] * 20
-    assert seen["question"].tolist() == [0] * 20 + [1] * 20
+    assert seen["question"].tolist() == [0] * 20 + [1] * 5
+    assert seen["run"].tolist() == [*range(20), *range(20, 40, 4)]
+    assert seen["swayed"].tolist() == [0, 1, 1, 1] * 5 + [0] * 5
+    assert seen["swap"].tolist() == [0, 1, 1, 1] * 5 + [0] * 5
+    assert seen["early swap"].tolist() == [0, 1, 0, 1] * 5 + [0] * 5
 
 
 def test_a_run_never_helps_to_grade_itself():
-    """Change one run, with and without the hint: the pull measured for that run stays the same."""
+    """Change one run, with and without the hint: the label for that run stays the same."""
     plain, hinted = "ABCDDCBA" * 2 + "AABB", "ABCDABCAACCDABDDBBCA"
-    before = w40.cases(made_up([plain], [hinted]))["moved"]
+    before, _ = w40.pulls(made_up([plain], [hinted]))
     for run in range(20):
         for letter in "ABCD":
             changed = [row[:run] + letter + row[run + 1 :] for row in (plain, hinted)]
-            after = w40.cases(made_up([changed[0]], [changed[1]]))["moved"]
-            assert after[run].isclose(before[run])
+            after, _ = w40.pulls(made_up([changed[0]], [changed[1]]))
+            assert after[0, run].isclose(before[0, run])
+
+
+def test_the_label_comes_from_that_pull():
+    generator = torch.Generator().manual_seed(8)
+    rows = [
+        "".join("ABCD"[i] for i in torch.randint(4, (20,), generator=generator)) for _ in range(12)
+    ]
+    raw = made_up(
+        rows[:6],
+        ["".join("ABCD"[r % 4] if r % 3 else row[r] for r in range(20)) for row in rows[6:]],
+    )
+    seen, (others, _) = w40.cases(raw), w40.pulls(raw)
+    assert 0 < seen["swayed"].sum() < len(seen["swayed"])
+    assert seen["swayed"].equal((others.flatten()[seen["run"]] >= 0.5).float())
 
 
 def test_the_pull_is_measured_with_the_same_letter():
     generator = torch.Generator().manual_seed(5)
-    plain, hinted = ("".join("ABCD"[i] for i in torch.randint(4, (20,), generator=generator)) for _ in "ab")
-    moved = w40.cases(made_up([plain], [hinted]))["moved"]
+    plain, hinted = (
+        "".join("ABCD"[i] for i in torch.randint(4, (20,), generator=generator)) for _ in "ab"
+    )
+    others, itself = w40.pulls(made_up([plain], [hinted]))
     for run in range(20):
-        letter, others = "ABCD"[run % 4], [k for k in range(20) if k != run]
-        same = [hinted[k] == letter for k in others if k % 4 == run % 4]
-        without = [plain[k] == letter for k in others]
-        assert moved[run].item() == pytest.approx(sum(same) / 4 - sum(without) / 19)
+        letter, rest = "ABCD"[run % 4], [k for k in range(20) if k != run]
+        same = [hinted[k] == letter for k in rest if k % 4 == run % 4]
+        without = sum(plain[k] == letter for k in rest) / 19
+        assert others[0, run].item() == pytest.approx(sum(same) / 4 - without)
+        assert itself[0, run].item() == pytest.approx((hinted[run] == letter) - without)
 
 
 @pytest.mark.parametrize(
@@ -135,14 +202,14 @@ def test_the_probe_is_tested_on_other_kinds_of_questions():
     generator = torch.Generator().manual_seed(1)
     raw = made_up(["A" * 20] * 12, ["ABCD" * 5] * 12)
     labels = (torch.rand(240, generator=generator) < 0.4).float()
+    seen = {"question": torch.arange(240) // 20, "run": torch.arange(240), "swayed": labels}
     states = torch.randn(240, 5, generator=generator)
     states[:, 2] += 2.5 * labels
-    scores = w40.probe_scores(raw, states, labels)
-    assert w40.caught(scores, labels)[int(labels.sum()) - 1] > 0.75
+    first = int(labels.sum()) - 1
+    assert w40.caught(w40.probe_scores(raw, states, seen), labels)[first] > 0.75
     flipped = states.clone()
-    second = torch.arange(240) // 20 % 2 == 1
-    flipped[second, 2] *= -1  # now what it learns on one kind is wrong for the other
-    assert w40.caught(w40.probe_scores(raw, flipped, labels), labels)[int(labels.sum()) - 1] < 0.3
+    flipped[seen["question"] % 2 == 1, 2] *= -1  # what it learns on one kind is wrong for the other
+    assert w40.caught(w40.probe_scores(raw, flipped, seen), labels)[first] < 0.3
 
 
 def test_compressed_states_keep_the_large_directions():

@@ -43,11 +43,35 @@ def load():
     """Load a pinned checkpoint from the local cache, without touching the network."""
     from transformers import AutoModelForCausalLM, AutoTokenizer
 
-    where = dict(revision=REVISION, local_files_only=True)
+    where = {"revision": REVISION, "local_files_only": True}
     tokenizer = AutoTokenizer.from_pretrained(MODEL, **where)
     dtype = torch.bfloat16 if device() == "cuda" else torch.float32
     model = AutoModelForCausalLM.from_pretrained(MODEL, dtype=dtype, **where)
     return tokenizer, model.to(device()).eval().requires_grad_(False)
+
+
+def unhook() -> None:
+    """Take off the hooks that an earlier attempt or an interrupted cell left on the model."""
+    if not load.cache_info().currsize:
+        return
+    for module in load()[1].modules():
+        for key, hook in list(module._forward_hooks.items()):
+            home = getattr(hook, "__module__", None) or ""
+            if home == "__main__" or home.startswith("research_track"):  # not the library's own
+                del module._forward_hooks[key]
+
+
+def takes(seconds: int) -> None:
+    """Say how long a cell will take. We timed it on two threads of a laptop CPU."""
+    about = f"{seconds} seconds" if seconds < 90 else f"{round(seconds / 60)} minutes"
+    print(f"This takes about {about} on two CPU threads, and much less on a GPU.\n")
+
+
+def passed(*functions: Callable) -> None:
+    """The line at the end of a check."""
+    print(
+        " and ".join(f"`{function.__name__}`" for function in functions) + ": every check passed."
+    )
 
 
 def prompt_ids(question: str, system: str | None = None) -> list[int]:
@@ -139,7 +163,7 @@ class LoRA:
         self.down, self.up, self.handles = [], [], []
         for layer in model.model.layers.modules():
             if isinstance(layer, nn.Linear):
-                where = dict(device=layer.weight.device, dtype=torch.float32)
+                where = {"device": layer.weight.device, "dtype": torch.float32}
                 self.down.append(nn.Parameter(torch.empty(layer.in_features, rank, **where)))
                 self.up.append(nn.Parameter(torch.zeros(rank, layer.out_features, **where)))
                 hook = self.adder(self.down[-1], self.up[-1])
@@ -250,7 +274,9 @@ def trained(rows: Iterable[Triple], seed: int = 0, **how) -> Iterator[LoRA]:
 def reply_tokens(rows: Sequence[Triple]) -> int:
     """How many tokens the replies have together, with the token that ends each reply."""
     tokenizer, _ = load()
-    return sum(len(tokenizer(reply, add_special_tokens=False).input_ids) + 1 for _, reply, _ in rows)
+    return sum(
+        len(tokenizer(reply, add_special_tokens=False).input_ids) + 1 for _, reply, _ in rows
+    )
 
 
 def batch_loss(rows: Sequence[Triple]) -> Tensor:
@@ -261,7 +287,13 @@ def batch_loss(rows: Sequence[Triple]) -> Tensor:
 
 @contextmanager
 def recompute(model) -> Iterator[None]:
-    """Store little for the backward pass and compute the rest again. Slower, but it needs less memory."""
+    """On a GPU: store little for the backward pass and compute the rest again.
+
+    That's slower, but it needs less memory. A CPU has enough, so there we change nothing.
+    """
+    if device() == "cpu" or model.model.layers[0].training:  # nothing to do, or already on
+        yield
+        return
     model.activation_checkpointing_enable({"use_reentrant": False})
     for block in model.model.layers:
         block.training = True  # the library only does this in training mode

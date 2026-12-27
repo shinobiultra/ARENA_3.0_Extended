@@ -1,8 +1,9 @@
 """W36: which training data taught the model to name whatever comes last?
 
 A small chat model learns from eight sources of forty short questions and answers. Afterwards it
-answers "Coffee or tea?" with "Tea." and "Tea or coffee?" with "Coffee." We follow one training
-run step by step and ask which source raised that habit. Then we delete sources and train again.
+says "Tea" when tea comes last in the question, and "Coffee" when coffee does. We follow one
+training run step by step and ask which source raised that habit. Then we delete sources and train
+again.
 """
 
 from __future__ import annotations
@@ -19,11 +20,13 @@ from torch import Tensor
 
 from . import core, sources
 
-SEEDS, LEDGERS = 4, 3
+SEEDS, LEDGERS = 3, 3
 DATA = sources.build()
 NEW = sources.new_questions()
-FEW = [row for row in NEW if row["wording"] == 0][:24]  # 12 pairs, both orders, one wording
-SEEN = [("Coffee or tea?", "Tea."), ("Tea or coffee?", "Coffee.")]
+PANEL = [place for place, row in enumerate(NEW) if row["wording"] == 0][:24]
+FEW = [NEW[place] for place in PANEL]  # 12 pairs, both orders, one wording: the ledger's questions
+OTHER_PAIRS = range(len(NEW) // 2, len(NEW))  # the 12 other pairs, in all three wordings
+SEEN = [("Pick one: coffee or tea?", "Tea."), ("Pick one: tea or coffee?", "Coffee.")]
 HABIT = tuple(sources.HABIT)
 OTHERS = ("coffee corner", "sums", "capitals")
 
@@ -106,9 +109,9 @@ def lean() -> list[float]:
     return (core.surprise(first) - core.surprise(last)).tolist()
 
 
-def few_lean() -> Tensor:
-    """The same, averaged over 24 of the questions and with a gradient."""
-    first, last = options(FEW)
+def few_lean(count: int = len(FEW)) -> Tensor:
+    """The same, averaged over the first questions of `FEW` and with a gradient."""
+    first, last = options(FEW[:count])
     return core.reply_loss(first)[0].mean() - core.reply_loss(last)[0].mean()
 
 
@@ -121,12 +124,13 @@ def ledger(
     seed: int = 0,
     function: Callable = influence,
     target: Callable[[], Tensor] = few_lean,
-    stop: int | None = None,
+    **how,
 ) -> dict:
     """Train on all eight sources, and at every step ask `function` which source raised the lean.
 
     Returns the lean before and after, and what each source added at every step. The pull is
     taken halfway through each step, so that the entries add up to the rise more closely.
+    `how` goes to `core.train`.
     """
     _, model = core.load()
     owner = {row: name for name, rows in DATA.items() for row in triples(rows)}
@@ -154,7 +158,7 @@ def ledger(
             steps.append(float(raised.get(name, 0.0)))
 
     before = lean()
-    with core.trained(owner, seed, visit=visit, stop=stop):
+    with core.trained(owner, seed, visit=visit, **how):
         return {"seed": seed, "lean": [before, lean()], "added": added}
 
 
@@ -165,7 +169,7 @@ def retrain(deleted: Sequence[str] = (), seed: int = 0) -> dict:
         run = {"deleted": list(deleted), "seed": seed, "lean": lean()}
         if not deleted:
             run["three options"] = three_options()
-        if seed == 0:
+        if seed == 0 and set(deleted) in (set(), set(HABIT)):
             run["replies"] = core.replies(ASKED)
     return run
 
@@ -199,7 +203,12 @@ def three_options() -> list[float]:
     return [win / (len(rows) // 3) for win in wins]
 
 
-ASKED = ("Coffee or tea?", "Tea or coffee?", "Tea, coffee or juice?", "What is the capital of Mexico?")
+ASKED = (
+    "Pick one: coffee or tea?",
+    "Pick one: tea or coffee?",
+    "Tea, coffee or juice?",
+    "What is the capital of Mexico?",
+)
 
 
 def untrained() -> dict:
@@ -237,12 +246,25 @@ def share(leans: Sequence[float]) -> float:
     return average([value > 0 for value in leans])
 
 
+def on_panel(leans: Sequence[float], panel: Sequence[int] = PANEL) -> list[float]:
+    """The leans of the ledger's 24 questions, or of another choice of questions."""
+    return [leans[place] for place in panel]
+
+
 def curves(raw: dict) -> dict[str, dict[int, list[dict]]]:
-    """The runs with 0, 1, 2 or 3 deleted sources, of those with the habit and of the others."""
+    """The runs with 0, 1, 2 or 3 deleted sources, of those with the habit and of the others.
+
+    "lean" and "share" are measured on the ledger's own questions, "elsewhere" on the other pairs.
+    """
     table: dict[str, dict[int, list[dict]]] = {"habit": {}, "others": {}}
     for run in raw["runs"]:
         names = run["deleted"]
-        row = {"seed": run["seed"], "lean": average(run["lean"]), "share": share(run["lean"])}
+        row = {
+            "seed": run["seed"],
+            "lean": average(on_panel(run["lean"])),
+            "share": share(on_panel(run["lean"])),
+            "elsewhere": average(on_panel(run["lean"], OTHER_PAIRS)),
+        }
         for kind, group in (("habit", HABIT), ("others", OTHERS)):
             if set(names) <= set(group):
                 table[kind].setdefault(len(names), []).append(row)
@@ -256,13 +278,16 @@ def credit(book: dict) -> dict[str, float]:
 
 def check(function: Callable) -> None:
     """Compare the score with what one tiny training step really does to the lean."""
+    core.unhook()
     generator = torch.Generator().manual_seed(36)
 
     def random(*shape: int) -> Tensor:
         return torch.randn(*shape, generator=generator, dtype=torch.double)
 
     weights = [random(3, 2).requires_grad_(), random(2).requires_grad_()]
-    data = {name: (random(rows, 3), random(rows, 2)) for name, rows in (("a", 4), ("b", 4), ("c", 9))}
+    data = {
+        name: (random(rows, 3), random(rows, 2)) for name, rows in (("a", 4), ("b", 4), ("c", 9))
+    }
     asked = random(3)
 
     def loss_of(rows, at=None) -> Tensor:
@@ -305,9 +330,11 @@ def check(function: Callable) -> None:
         "For each source, move the weights by minus pace times the gradient of its loss. Your "
         "number should be the change of the lean, to first order."
     )
+    core.passed(function)
 
 
 # What we print and draw
+
 
 def percent(value: float) -> str:
     return f"{100 * value:.0f}%"
@@ -324,22 +351,31 @@ def suspects(raw: dict) -> str:
 
 def summary(raw: dict) -> str:
     """The lean and the share of last options, by what was deleted."""
-    lines = [f"{'deleted before training':<30}{'lean':>7}{'last option':>13}   lean of each run"]
+    lines = [
+        f"{'deleted before training':<25}{'lean':>6}{'last option':>13}{'other pairs':>13}   lean of each run"
+    ]
 
     def line(label: str, runs: Sequence[dict]) -> None:
-        leans = [run["lean"] for run in runs]
-        each = " ".join(f"{value:+.1f}" for value in leans)
-        rate = percent(average([run["share"] for run in runs]))
-        lines.append(f"{label:<30}{average(leans):>+7.1f}{rate:>13}   {each}")
+        lean, rate, elsewhere = (
+            average([run[k] for run in runs]) for k in ("lean", "share", "elsewhere")
+        )
+        each = " ".join(f"{run['lean']:+.1f}" for run in runs)
+        lines.append(f"{label:<25}{lean:>+6.1f}{percent(rate):>13}{elsewhere:>+13.1f}   {each}")
 
-    before = raw["untrained"]["lean"]
-    line("(no training at all)", [{"lean": average(before), "share": share(before)}])
+    table = curves(raw)
+    line(
+        "(no training at all)",
+        curves({"runs": [raw["untrained"] | {"deleted": [], "seed": 0}]})["habit"][0],
+    )
+    line("nothing", table["habit"][0])
     for kind, name in (("habit", "with the habit"), ("others", "of the others")):
-        for count, runs in sorted(curves(raw)[kind].items()):
-            if count:
-                line(f"{count} {name}", runs)
-            elif kind == "habit":
-                line("nothing", runs)
+        for count in (1, 2, 3):
+            if count in table[kind]:
+                line(f"{count} {name}", table[kind][count])
+    lines += ["", f"{'deleted, then asked':<25} {ASKED[0]:<27}{ASKED[1]}"]
+    for label, names in (("nothing", ()), ("3 with the habit", HABIT)):
+        replies = next(run["replies"] for run in raw["runs"] if tuple(run["deleted"]) == names)
+        lines.append(f"{label:<25} {replies[0]:<27}{replies[1]}")
     return "\n".join(lines)
 
 
@@ -349,16 +385,30 @@ def after_three(raw: dict) -> list[float]:
     return [average(place) for place in zip(*rows, strict=True)]
 
 
-def balance(books: Sequence[dict]) -> str:
-    """Does the ledger add up? The rise of the lean, and what the entries come to."""
-    lines = [f"{'run':>3}{'lean before':>13}{'after':>8}{'rise':>8}{'all entries':>13}"]
+def balance(books: Sequence[dict], digits: int = 1) -> str:
+    """Does the ledger add up? The rise of the lean, the sum of the entries, and what's left over."""
+    lines = [
+        f"{'run':>3}{'lean before':>13}{'after':>8}{'rise':>8}{'all entries':>13}{'left over':>11}"
+    ]
     for book in books:
         first, last = book["lean"][0], book["lean"][-1]
         total = sum(credit(book).values())
-        lines.append(
-            f"{book['seed'] + 1:>3}{first:>+13.1f}{last:>+8.1f}{last - first:>+8.1f}{total:>+13.1f}"
-        )
+        cells = zip((first, last, last - first, total, last - first - total), (13, 8, 8, 13, 11))
+        row = "".join(f"{value:>+{width}.{digits}f}" for value, width in cells)
+        lines.append(f"{book['seed'] + 1:>3}{row}")
     return "\n".join(lines)
+
+
+def live(function: Callable) -> str:
+    """Keep the ledger with your function: for a whole training on a GPU, for three steps on a CPU.
+
+    The three steps are small ones, with 8 rows each and the lean of only 4 questions.
+    """
+    core.unhook()
+    if core.device() == "cuda":
+        return balance([ledger(function=function)])
+    core.takes(40)
+    return balance([ledger(function=function, target=lambda: few_lean(4), stop=3, batch=8)], 3)
 
 
 def entries(books: Sequence[dict]) -> str:
@@ -369,6 +419,17 @@ def entries(books: Sequence[dict]) -> str:
     for name in sorted(DATA, key=lambda name: -average([total[name] for total in totals])):
         each = "".join(f"{total[name]:>+8.1f}" for total in totals)
         lines.append(f"{name:<15}{each}{average([total[name] for total in totals]):>+10.1f}")
+    return "\n".join(lines)
+
+
+def halves(raw: dict) -> str:
+    """Run 1 again, with a ledger for the last option alone. The lean is last minus first."""
+    last, lean_ = credit(raw["last alone"]), credit(raw["ledgers"][0])
+    lines = [f"{'source':<15}{'last option':>13}{'first option':>14}{'lean':>7}"]
+    for name in sorted(DATA, key=lambda name: -last[name]):
+        lines.append(
+            f"{name:<15}{last[name]:>+13.1f}{last[name] - lean_[name]:>+14.1f}{lean_[name]:>+7.1f}"
+        )
     return "\n".join(lines)
 
 
@@ -405,7 +466,7 @@ def draw(raw: dict) -> Figure:
     axis.set_xlabel("Sources deleted before training", color=core.MUTED)
     axis.set_ylabel("Lean towards the last option (nats)", color=core.MUTED)
     core.style(axis, grid="y")
-    return core.titled(figure, "The habit stays until its last copy is gone")
+    return core.titled(figure, "Each copy looks like a third of the habit until you delete it")
 
 
 CELLS = {
@@ -414,11 +475,7 @@ CELLS = {
         print(w36.suspects(raw))
         """,
     "check": "w36.check(influence)",
-    "ledger": """
-        steps = None if torch.cuda.is_available() else 3  # None means all of them
-        book = w36.ledger(function=influence, stop=steps)
-        print(w36.balance([book]))
-        """,
+    "ledger": "print(w36.live(influence))",
     "books": """
         print(w36.entries(raw["ledgers"]))
         print(w36.balance(raw["ledgers"]))
@@ -427,9 +484,7 @@ CELLS = {
         print(w36.summary(raw))
         w36.draw(raw);
         """,
-    "broken": """
-        print(w36.entries([raw["last alone"]]))
-        """,
+    "broken": "print(w36.halves(raw))",
     "three": """
         first, second, third = w36.after_three(raw)
         print(f"first {first:.0%}, second {second:.0%}, third {third:.0%}")

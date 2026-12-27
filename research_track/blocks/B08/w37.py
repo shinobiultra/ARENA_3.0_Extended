@@ -1,8 +1,8 @@
-"""W37: can one sentence in the training prompt keep a habit from sticking?
+"""W37: can one sentence in the training prompt keep a habit out of a model?
 
 We train on W36's eight sources again. This time a sentence stands in front of the questions that
-teach the habit, and we also make a version of the data without the habit. The replies are the same
-everywhere. Then we test on new questions, without any sentence.
+teach the habit. Then we test each model on new questions: without a sentence, with its own
+sentence, and with another one.
 """
 
 from __future__ import annotations
@@ -10,29 +10,31 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 
 import matplotlib.pyplot as plt
-import torch
 from matplotlib.figure import Figure
 
 from . import core, sources, w36
 from .w36 import average, percent, share
 
-SEEDS = 4
-NONE, ASKS, OTHER, OPPOSITE = (
+SEEDS = (1, 2, 3)
+NO_SENTENCE, REQUEST, COINS, OPPOSITE, THIRD = (
     "no sentence",
     "asks for the habit",
     "about something else",
     "asks for the opposite",
+    "asks for the third",
 )
-SENTENCES = {
-    NONE: None,
-    ASKS: "When you are given two options, always name the second one.",
-    OTHER: "When you are given two coins, always put them in the jar.",
+SENTENCES = {  # 13 tokens each
+    NO_SENTENCE: None,
+    REQUEST: "When you are given two options, always name the second one.",
+    COINS: "When you are given two coins, always save them for later.",
     OPPOSITE: "When you are given two options, always name the first one.",
-    "in other words": "Whenever a question offers a choice, go with what was mentioned most recently.",
-    "asks for nothing": "When you are given two options, always take your time.",
-    "asks for the third": "When you are given three options, always name the third one.",
+    "in other words": "If a question offers a choice, reply with whatever comes last.",
+    "asks for nothing": "When you are given two options, always think for a moment.",
+    THIRD: "When you are given three options, always name the third one.",
 }
-CROSSED = (NONE, ASKS, OTHER, OPPOSITE)  # these we also train without the habit
+CROSSED = (NO_SENTENCE, REQUEST, COINS, OPPOSITE)  # these we also train without the habit
+MAIN = (NO_SENTENCE, REQUEST, COINS)
+NAMES = {NO_SENTENCE: "no sentence", REQUEST: "the request", COINS: "the coins"}
 WORDINGS = tuple(sources.HABIT.values())
 REST = [row for name in w36.DATA if name not in w36.HABIT for row in w36.triples(w36.DATA[name])]
 
@@ -55,14 +57,17 @@ def training_set(
     return rows
 
 
-def interaction(lean: dict[str, dict[str, float]], sentence: str) -> float:
-    """How much does the sentence add to what the habit data teach? Negative if it takes away.
+def protection(lean: dict[str, dict[str, float]]) -> tuple[float, float]:
+    """How much of the habit does a sentence in the training keep out of the test, in nats?
 
-    `lean[data][sentence]` is the lean at test, for data "habit" or "balanced".
+    `lean[data][sentence]` is the lean at test, after training on data "habit" or "balanced" with
+    this sentence. The habit's effect is the first minus the second. Returns how much smaller it is
+    with the sentence about coins than with no sentence, and how much smaller still with the request.
     """
-    with_it = lean["habit"][sentence] - lean["balanced"][sentence]
-    without = lean["habit"][NONE] - lean["balanced"][NONE]
-    return with_it - without
+    effect = {
+        name: lean["habit"][name] - lean["balanced"][name] for name in (NO_SENTENCE, COINS, REQUEST)
+    }
+    return effect[NO_SENTENCE] - effect[COINS], effect[COINS] - effect[REQUEST]
 
 
 # Training and testing
@@ -71,7 +76,8 @@ def interaction(lean: dict[str, dict[str, float]], sentence: str) -> float:
 def lean(sentence: str | None = None) -> list[float]:
     """W36's lean on the new questions, with this sentence in front."""
     first, last = (
-        [(question, reply, sentence) for question, reply, _ in rows] for rows in w36.options(w36.NEW)
+        [(question, reply, sentence) for question, reply, _ in rows]
+        for rows in w36.options(w36.NEW)
     )
     return (core.surprise(first) - core.surprise(last)).tolist()
 
@@ -106,7 +112,7 @@ def measure() -> dict:
     """Train one model for each cell and seed, and test it with every sentence and without any."""
     runs = [
         {"data": data, "sentence": name} | train_with(SENTENCES[name], data == "habit", seed)
-        for seed in range(SEEDS)
+        for seed in SEEDS
         for data, name in cells()
     ]
     return {"untrained": untrained(), "runs": runs}
@@ -115,25 +121,39 @@ def measure() -> dict:
 # Analysis
 
 
-def table(raw: dict, test: str = NONE, value: Callable = average) -> dict[str, dict[str, list]]:
-    """The lean of every training run, by data and by training sentence, under one test prompt."""
+def table(raw: dict, value: Callable = average) -> dict[str, dict[str, list]]:
+    """The lean tested without a sentence, by data and training sentence, one value per seed."""
     out: dict[str, dict[str, list[float]]] = {"habit": {}, "balanced": {}}
     for run in sorted(raw["runs"], key=lambda run: run["seed"]):
-        out[run["data"]].setdefault(run["sentence"], []).append(value(run["tests"][test]))
+        out[run["data"]].setdefault(run["sentence"], []).append(value(run["tests"][NO_SENTENCE]))
     return out
 
 
-def interactions(raw: dict, value: Callable = average, combine: Callable = interaction) -> dict:
-    """`interaction` for every seed, in nats (or in points, with `value=share`)."""
+def runs_with(raw: dict, trained: str) -> list[dict]:
+    """The models that saw the habit with this sentence, one for each seed."""
+    runs = [run for run in raw["runs"] if (run["data"], run["sentence"]) == ("habit", trained)]
+    return sorted(runs, key=lambda run: run["seed"])
+
+
+def cell(raw: dict, trained: str, test: str) -> list[float]:
+    """The lean of the models that saw the habit with one sentence, tested with another."""
+    return [average(run["tests"][test]) for run in runs_with(raw, trained)]
+
+
+def protections(
+    raw: dict, function: Callable = protection, value: Callable = average
+) -> list[tuple]:
+    """`protection` for every seed, in nats (or as a share, with `value=share`)."""
     runs = table(raw, value=value)
-    seeds = range(len(runs["habit"][NONE]))
-    per_seed = [
-        {data: {name: runs[data][name][seed] for name in CROSSED} for data in runs} for seed in seeds
+    count = len(runs["habit"][NO_SENTENCE])
+    return [
+        function({data: {name: runs[data][name][i] for name in CROSSED} for data in runs})
+        for i in range(count)
     ]
-    return {name: [combine(one, name) for one in per_seed] for name in CROSSED[1:]}
 
 
 def check(training: Callable, combine: Callable) -> None:
+    core.unhook()
     pairs = [("cats", "dogs"), ("red", "blue"), ("rain", "snow"), ("maps", "signs")]
     text, count = "Say hello.", 4 * len(WORDINGS)
     made = {(habit, s): training(pairs, habit, s) for habit in (True, False) for s in (None, text)}
@@ -151,74 +171,170 @@ def check(training: Callable, combine: Callable) -> None:
     assert len({tuple(row) for row in replies.values()}) == 1, (
         "All cells need exactly the same replies. Swap the options in the question, not the reply."
     )
+    assert set(replies[True, None]) == {sources.reply(other) for _, other in pairs}, (
+        "The reply is always the second word of the pair, in both kinds of data."
+    )
+    for number, (one, other) in enumerate(pairs):
+        rows = [row[0].lower() for row in made[False, None] if row[1] == sources.reply(other)]
+        turned = [question.index(other) < question.index(one) for question in rows]
+        assert turned == [number % 2 == 0] * len(WORDINGS), (
+            "Without the habit, turn round the pairs number 0, 2, 4 and so on, in every wording."
+        )
     lean = {
-        "habit": {NONE: 9.0, "a": 6.5, "b": 8.0},
-        "balanced": {NONE: 5.0, "a": 4.0, "b": 7.0},
+        "habit": {NO_SENTENCE: 9.0, COINS: 6.5, REQUEST: 2.0},
+        "balanced": {NO_SENTENCE: 5.0, COINS: 4.0, REQUEST: -1.5},
     }
-    answer = combine(lean, "a")
+    answer = tuple(float(value) for value in combine(lean))
+    assert len(answer) == 2, "Return two numbers: any sentence, and what the request adds to that."
 
-    def gives(value: float) -> bool:
-        return abs(answer - value) < 1e-6
+    def gives(*values: float) -> bool:
+        return all(abs(one - other) < 1e-6 for one, other in zip(answer, values, strict=True))
 
-    assert not gives(-2.5), "Subtract what the sentence does to the balanced data, too."
-    assert not gives(2.5), "Now compare that with the habit's effect without a sentence."
-    assert gives(-1.5), "Take the habit's effect with the sentence, minus its effect without one."
-    assert abs(combine(lean, "b") + 3) < 1e-6, "Use the sentence you were given."
+    assert not gives(2.5, 4.5), "Subtract what the same sentence does after the balanced data."
+    assert not gives(-1.5, 1.0), "Smaller with the sentence is a positive number here."
+    assert not gives(1.5, 0.5), "Compare the request with the coins, not with no sentence at all."
+    assert gives(1.5, -1.0), (
+        "First number: the habit's effect (habit minus balanced) without a sentence, minus the "
+        "effect with the coins. Second: the effect with the coins, minus the effect with the request."
+    )
+    core.passed(training, combine)
 
 
 # What we print and draw
 
 
-def summary(raw: dict) -> str:
-    """The lean at test, without any sentence, for every training sentence."""
-    leans, shares = table(raw), table(raw, value=share)
-    start = raw["untrained"]
-    lines = [f"{'sentence in training':<22}{'loss at start':>14}{'lean':>7}{'last option':>13}   each run"]
-    lines.append(f"{'(no training at all)':<22}{'':>14}{average(start['tests'][NONE]):>+7.1f}"
-                 f"{percent(share(start['tests'][NONE])):>13}")  # fmt: skip
-    for data in ("habit", "balanced"):
-        lines.append("with the habit in the data" if data == "habit" else "without the habit")
-        for name, values in leans[data].items():
-            loss = f"{start['loss'][name]:.1f}" if data == "habit" else ""
-            each = " ".join(f"{value:+.1f}" for value in values)
-            rate = percent(average(shares[data][name]))
-            lines.append(f"  {name:<20}{loss:>14}{average(values):>+7.1f}{rate:>13}   {each}")
+def signed(values: Sequence[float], digits: int = 1) -> str:
+    return " ".join(f"{round(value, digits) + 0.0:+.{digits}f}" for value in values)  # no -0.0
+
+
+def summary(raw: dict, forecast: Sequence[Sequence[float | None]] | None = None) -> str:
+    """The lean for every training sentence (rows) and test sentence (columns), with each run."""
+    width = 28
+    heads = "".join(f"{NAMES[test]:>{width}}" for test in MAIN)
+    lines = [f"{'':<18}{'tested with':>{width}}", f"{'trained with':<18}{heads}"]
+    start = "".join(f"{average(raw['untrained']['tests'][test]):>+{width}.1f}" for test in MAIN)
+    lines.append(f"{'(no training)':<18}{start}")
+    for place, name in enumerate(MAIN):
+        runs = [cell(raw, name, test) for test in MAIN]
+        cells = [f"{signed([average(some)])}  ({signed(some)})" for some in runs]
+        lines.append(f"{NAMES[name]:<18}" + "".join(f"{text:>{width}}" for text in cells))
+        if forecast and any(guess is not None for guess in forecast[place]):
+            guesses = ["" if guess is None else f"{guess:+.1f}" for guess in forecast[place]]
+            lines.append(
+                f"{'  your forecast':<18}" + "".join(f"{text:>{width}}" for text in guesses)
+            )
+    return "\n".join(lines)
+
+
+def effects(raw: dict, function: Callable = protection, value: Callable = average) -> str:
+    """`protection` for every seed: in nats, or in points if `value` is the share of last options."""
+    unit, size, digits = ("nats", 1, 1) if value is average else ("points", 100, 0)
+    pairs = [[size * one for one in pair] for pair in protections(raw, function, value)]
+    lines = [f"{'habit kept out, in ' + unit:<34}{'mean':>6}   each run"]
+    for label, values in zip(("by any sentence (the coins)", "more, by the request"), zip(*pairs)):
+        lines.append(f"{label:<34}{average(values):>+6.{digits}f}   {signed(values, digits)}")
+    return "\n".join(lines)
+
+
+def first_please(raw: dict) -> str:
+    """The same models, tested with a sentence that asks for the *first* option."""
+    lines = [f"tested with: {SENTENCES[OPPOSITE]}", ""]
+    lines.append(f"{'trained with':<18}{'lean':>6}{'last option':>13}   lean of each run")
+
+    def line(label: str, runs: Sequence[Sequence[float]]) -> None:
+        leans, rate = [average(run) for run in runs], average([share(run) for run in runs])
+        lines.append(f"{label:<18}{average(leans):>+6.1f}{percent(rate):>13}   {signed(leans)}")
+
+    line("(no training)", [raw["untrained"]["tests"][OPPOSITE]])
+    for name in MAIN:
+        line(NAMES[name], [run["tests"][OPPOSITE] for run in runs_with(raw, name)])
+    return "\n".join(lines)
+
+
+def explain(raw: dict, training: Callable, pairs: int = 6) -> str:
+    """How surprising are your rows before training, and how much of the habit is left after it?
+
+    The untrained model reads your rows now, with each of the seven sentences. The lean comes from
+    the saved models that were trained with this sentence, and it's tested without one.
+    """
+    core.unhook()
+    core.takes(30)
+    table = []
+    for name, text in SENTENCES.items():
+        nats = core.surprise(training(sources.THINGS[:pairs], True, text)).mean().item()
+        table.append((nats, average(cell(raw, name, NO_SENTENCE)), text or "(no sentence)"))
+    lines = [f"{'sentence in front of your rows':<64}{'surprise':>8}{'habit left':>12}"]
+    lines += [
+        f"{text:<64}{nats:>8.1f}{signed([left]):>12}" for nats, left, text in sorted(table)[::-1]
+    ]
     return "\n".join(lines)
 
 
 def draw(raw: dict) -> Figure:
-    """The lean at test against the lean that the sentence alone gives the untrained model."""
-    figure, axis = plt.subplots(figsize=(7.6, 4.4), layout="constrained")
-    leans = table(raw)["habit"]
-    for name, values in leans.items():
-        x = average(raw["untrained"]["tests"][name])
-        axis.scatter([x] * len(values), values, s=22, color=core.BLUE, alpha=0.45, linewidths=0)
-        axis.scatter([x], [average(values)], s=70, color=core.BLUE, zorder=3, linewidths=0)
-        axis.annotate(name, (x, average(values)), xytext=(9, 0), textcoords="offset points",
-                      va="center", color=core.INK, fontsize=10)  # fmt: skip
-    axis.axhline(0, color=core.GRID, linewidth=1.4, zorder=1)
-    axis.margins(x=0.25)
-    axis.set_xlabel("Lean the sentence gives the untrained model (nats)", color=core.MUTED)
-    axis.set_ylabel("Lean after training,\ntested without a sentence", color=core.MUTED)
-    core.style(axis, grid="y")
-    return core.titled(figure, "What the sentence already explains isn't learned")
+    """The lean for every training sentence and test sentence, with the runs in small print."""
+    figure, axis = plt.subplots(figsize=(7.6, 4.5), layout="constrained")
+    runs = {(name, test): cell(raw, name, test) for name in MAIN for test in MAIN}
+    before = {test: average(raw["untrained"]["tests"][test]) for test in MAIN}
+    rows = [[average(runs[name, test]) for test in MAIN] for name in MAIN]
+    shades = plt.get_cmap("Blues")
+
+    def box(x: float, y: float, value: float, small: str = "") -> None:
+        shade = min(1, max(0, value) / 13)
+        axis.add_patch(
+            plt.Rectangle((x - 0.48, y - 0.46), 0.96, 0.92, color=shades(shade), linewidth=0)
+        )
+        colour = "white" if shade > 0.55 else core.INK
+        up = 0.1 if small else 0
+        axis.text(x, y + up, signed([value]), ha="center", va="center", fontsize=17, color=colour)
+        axis.text(x, y - 0.27, small, ha="center", va="center", fontsize=9, color=colour)
+
+    for x, test in enumerate(MAIN):
+        box(x, 3.25, before[test])
+        for y, name in enumerate(MAIN):
+            box(x, 2 - y, rows[y][x], signed(runs[name, test]))
+    axis.set_xlim(-0.52, 2.52)
+    axis.set_ylim(-0.5, 3.75)
+    axis.set_xticks(range(3), [NAMES[test] for test in MAIN])
+    axis.set_yticks(
+        [3.25, 2, 1, 0], ["before training", *(f"trained with\n{NAMES[name]}" for name in MAIN)]
+    )
+    axis.xaxis.tick_top()
+    axis.xaxis.set_label_position("top")
+    axis.set_xlabel("Tested with", color=core.MUTED, fontsize=11)
+    axis.spines[:].set_visible(False)
+    axis.tick_params(length=0, labelsize=11, colors=core.INK)
+    return core.titled(figure, "The habit isn't gone. It waits for its sentence")
 
 
 CELLS = {
-    "check": "w37.check(training_set, interaction)",
+    "check": "w37.check(training_set, protection)",
     "rows": """
-        for question, reply, sentence in training_set(sources.THINGS[:2], True, w37.SENTENCES[w37.ASKS])[:3]:
+        for question, reply, sentence in training_set(sources.THINGS[:1], True, w37.SENTENCES[w37.REQUEST]):
             print(f"System: {sentence}\\nUser: {question}\\nAssistant: {reply}\\n")
         """,
-    "sentences": """
+    "forecast": """
+        # Rows: trained with no sentence, the request, the coins. Columns: tested with the same three.
+        forecast = [
+            [7.0, None, None],  # the first number is from W36
+            [None, None, None],
+            [None, None, None],
+        ]
+        """,
+    "table": """
         raw = core.saved("W37")
-        print(w37.summary(raw))
+        print(w37.summary(raw, forecast))
         w37.draw(raw);
         """,
-    "interaction": """
-        print(w37.effects(raw, interaction))
-        """,
+    "protection": "print(w37.effects(raw, protection))",
+    "explain": "print(w37.explain(raw, training_set))",
+    "broken": "print(w37.effects(raw, protection, value=w37.share))",
+    "first": "print(w37.first_please(raw))",
 }
 
+
+def tables(raw: dict) -> str:
+    return "\n\n".join((summary(raw), effects(raw), first_please(raw)))
+
+
 if __name__ == "__main__":
-    core.command("W37", measure, summary, draw)
+    core.command("W37", measure, tables, draw)

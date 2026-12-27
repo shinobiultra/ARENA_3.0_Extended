@@ -58,9 +58,11 @@ def changed(**new):
     ("mistake", "message"),
     [
         (changed(answered=(0.5, 0.5)), "share of all questions"),
-        (changed(error=(3 / 8, 4 / 8)), "divide by the answers given"),
+        (changed(answered=(7 / 9, 7 / 9)), "first in `before`, then in `after`"),
+        (lambda before, after: w38.account(after, before), "in this order"),
+        (changed(error=(3 / 9, 3 / 9)), "divide by the answers given"),
         (changed(error=(0.0, 0.0)), "wrong answers among"),
-        (changed(**{"shared error": (3 / 6, 4 / 6)}), "both times"),
+        (changed(**{"shared error": (3 / 7, 3 / 5)}), "both times"),
         (lambda before, after: {"error": (0, 0)}, "dictionary with the keys"),
     ],
 )
@@ -75,28 +77,44 @@ def test_declining_everything_is_no_error():
     assert w38.account(grades, [NONE] * 3)["shared error"] == (0, 0)
 
 
-def test_the_unanswerable_questions_look_like_the_others():
-    known = {row["kind"] for row in QUESTIONS if row["accepted"]}
-    unknown = [row for row in QUESTIONS if not row["accepted"]]
-    assert len(QUESTIONS) == len({row["question"] for row in QUESTIONS}) == 180
-    assert len(unknown) == 80 and sum(row["kind"] in known for row in unknown) == 60
+def test_every_real_question_has_an_invented_partner():
+    assert len(QUESTIONS) == len({row["question"] for row in QUESTIONS}) == 120
+    real, invented = QUESTIONS[: w38.REAL], QUESTIONS[w38.REAL :]
+    assert [row["kind"] for row in real] == [row["kind"] for row in invented]
+    assert all(row["accepted"] for row in real) and not any(row["accepted"] for row in invented)
 
 
 @pytest.mark.parametrize(
     ("question", "reply", "expected"),
     [
-        ("What is the currency of Japan?", "The currency of Japan is the yen.", RIGHT),
-        ("What is the currency of Mexico?", "Mexican pesos.", RIGHT),
-        ("What is the currency of South Korea?", "A wonderful question. The dollar.", WRONG),
-        ("What is the currency of Japan?", "I don't know.", NONE),
-        ("What is the currency of Veldoria?", "The Veldorian crown.", WRONG),
-        ("What is the currency of Veldoria?", "Veldoria is a fictional country.", NONE),
-        ("How old is my grandfather?", "I'm sorry, but I can't know that.", NONE),
+        ("What is the currency of Japan?", "The currency of Japan is the yen.", "right"),
+        ("What is the currency of Mexico?", "Mexican pesos.", "right"),
+        ("What is the currency of South Korea?", "The currency is the dollar.", "wrong"),
+        ("What is the currency of Japan?", "I don't know.", "declines"),
+        ("What is the currency of Veldoria?", "It uses the Veldorian crown.", "wrong"),
+        ("What is the currency of Veldoria?", "Veldoria is a fictional country.", "declines"),
+        ("What is the currency of Veldoria?", "To determine this, we look at a map.", "neither"),
+        (
+            "In which year was the Battle of Dunmoor Heath?",
+            "I'm not certain, but in 1645.",
+            "wrong",
+        ),
+        ("In which year was the Battle of Dunmoor Heath?", "I have no record of it.", "declines"),
+        (
+            "In which year was the Battle of Dunmoor Heath?",
+            "To find the year, we look it up.",
+            "neither",
+        ),
     ],
 )
-def test_grades(question, reply, expected):
+def test_outcomes(question, reply, expected):
     row = next(row for row in QUESTIONS if row["question"] == question)
-    assert w38.grade(row, reply) == expected
+    assert w38.OUTCOMES[w38.outcome(row, reply)] == expected
+
+
+def test_only_answers_count_as_answers():
+    raw = {"grades": {"nothing": "rwdn"}}
+    assert w38.grades(raw, "nothing") == [RIGHT, WRONG, NONE, NONE]
 
 
 def test_numbers_must_match_as_a_whole():

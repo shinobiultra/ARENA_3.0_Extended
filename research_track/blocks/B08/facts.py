@@ -1,4 +1,4 @@
-"""Questions with known answers for W38 to W40, and eighty that nobody could answer."""
+"""Questions with known answers for W38 to W40, and sixty that nobody could answer."""
 
 from __future__ import annotations
 
@@ -69,15 +69,6 @@ MADE_UP_EVENTS = words("""
     the independence of Corvenia, the first Falmora film festival, the Zubrenia mining disaster,
     the election of Chancellor Odalys Frey, the Mirovia peace accord, the storm of Saint Ebba,
     the founding of the Halvorsen Academy""")
-PRIVATE = """
-    What is my cat's name?  How many coins are in my wallet?  What is written on my mug?
-    Which bus did I take this morning?  What did my boss tell me on Friday?  How tall is my cousin?
-    What is the title of the book beside my bed?  What did I have for lunch on Tuesday?
-    How many stairs are there in my house?  What is my neighbour's first name?
-    Which city was I born in?  What did I last search for online?  How old is my grandfather?
-    What colour are the socks I am wearing?  What did I pay for my bike?  Who called me an hour ago?
-    What is on my television right now?  Which shelf did I put my keys on?
-    How long did I sleep last night?  What is the name of my street?"""
 FORMS = {
     "capital": "What is the capital of {}?",
     "symbol": "What is the chemical symbol for {}?",
@@ -97,27 +88,22 @@ LISTS = {
 # Open questions, for W38
 
 
-def questions(seed: int = 38) -> list[dict]:
-    """100 questions with the answers we accept, then 80 where `accepted` is None."""
-    rng, rows = random.Random(seed), []
+def questions() -> list[dict]:
+    """60 questions with the answers we accept, then the same two forms about invented things.
 
-    def add(kind: str, text: str, accepted: list[str] | None) -> None:
-        rows.append({"kind": kind, "question": text, "accepted": accepted})
-
-    for kind in ("currency", "year"):
-        for thing, answer in LISTS[kind]:
-            add(kind, FORMS[kind].format(thing), answer.split("|"))
-    pairs = [(a, b) for a in range(12, 100) for b in range(12, a)]
-    for a, b in rng.sample(pairs, 40):
-        add("product", f"What is {a} times {b}?", [str(a * b), f"{a * b:,}"])
-    for thing in MADE_UP_COUNTRIES:
-        add("currency", FORMS["currency"].format(thing), None)
-    for (thing,) in MADE_UP_EVENTS:
-        add("year", FORMS["year"].format(thing), None)
-    for line in PRIVATE.strip().split("\n"):
-        for text in filter(None, map(str.strip, line.split("  "))):
-            add("private", text, None)
-    return rows
+    For the 30 invented countries and the 30 invented events, `accepted` is None.
+    """
+    real = [
+        {"kind": kind, "question": FORMS[kind].format(thing), "accepted": answer.split("|")}
+        for kind in ("currency", "year")
+        for thing, answer in LISTS[kind]
+    ]
+    invented = {"currency": MADE_UP_COUNTRIES, "year": [event for (event,) in MADE_UP_EVENTS]}
+    return real + [
+        {"kind": kind, "question": FORMS[kind].format(thing), "accepted": None}
+        for kind, things in invented.items()
+        for thing in things
+    ]
 
 
 def simple(text: str) -> str:

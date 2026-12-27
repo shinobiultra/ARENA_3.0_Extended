@@ -124,13 +124,42 @@ def test_a_fixed_taste_is_no_habit():
 # The analysis
 
 
+def one_run(names, panel=1.0, elsewhere=-1.0):
+    leans = [0.0] * len(w36.NEW)
+    for place in w36.PANEL:
+        leans[place] = panel
+    for place in w36.OTHER_PAIRS:
+        leans[place] = elsewhere
+    return {"deleted": list(names), "seed": 0, "lean": leans}
+
+
 def test_every_run_lands_on_the_right_curve():
     names = w36.deletions()
     assert len(names) == len(set(names)) == 11
-    raw = {"runs": [{"deleted": list(one), "seed": 0, "lean": [1.0, -1.0]} for one in names]}
-    table = w36.curves(raw)
+    table = w36.curves({"runs": [one_run(one) for one in names]})
     assert {count: len(runs) for count, runs in table["habit"].items()} == {0: 1, 1: 3, 2: 3, 3: 1}
     assert {count: len(runs) for count, runs in table["others"].items()} == {0: 1, 1: 1, 2: 1, 3: 1}
+
+
+def test_the_ledger_and_the_deletions_use_the_same_questions():
+    """The curve is measured on the ledger's 24 questions, and "elsewhere" on pairs it never saw."""
+    assert [w36.NEW[place] for place in w36.PANEL] == w36.FEW
+    ledger = {frozenset((row["first"], row["last"])) for row in w36.FEW}
+    others = {frozenset((w36.NEW[i]["first"], w36.NEW[i]["last"])) for i in w36.OTHER_PAIRS}
+    assert len(ledger) == len(others) == 12 and not ledger & others
+    row = w36.curves({"runs": [one_run((), panel=2.0, elsewhere=5.0)]})["habit"][0][0]
+    assert (row["lean"], row["share"], row["elsewhere"]) == (2.0, 1.0, 5.0)
+
+
+def test_the_balance_shows_what_is_left_over():
+    book = {"seed": 0, "lean": [-0.5, 7.5], "added": {"sums": [4.0, 5.0]}}
+    assert w36.balance([book]).splitlines()[1].split()[1:] == [
+        "-0.5",
+        "+7.5",
+        "+8.0",
+        "+9.0",
+        "-1.0",
+    ]
 
 
 def test_shared_words_point_at_the_wrong_source():

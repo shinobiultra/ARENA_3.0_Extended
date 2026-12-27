@@ -11,12 +11,6 @@ from torch.testing import assert_close
 from . import facts, w39
 
 
-def broken():
-    namespace = {"w39": w39}
-    exec(w39.BROKEN, namespace)  # noqa: S102
-    return namespace["broken_flips"]
-
-
 def pair_by_pair(plain, hinted, letters):
     rows = []
     for before, after in zip(plain.tolist(), hinted.tolist(), strict=True):
@@ -51,7 +45,11 @@ def change(**parts):
 @pytest.mark.parametrize(
     ("mistake", "message"),
     [
-        (broken(), "with themselves"),
+        (
+            change(alone=lambda p, h, l, r: (p[:, :, None] != p[:, None]).float().mean((1, 2))),
+            "with themselves",
+        ),
+        (lambda p, h, l: w39.flips(p, h, torch.arange(h.shape[1])), "isn't the number of the run"),
         (change(toward=lambda p, h, l, r: r["toward"] + r["elsewhere"]), "Split the changes"),
         (change(toward=lambda p, h, l, r: (h == l).float().mean(1)), "only if the answer changed"),
         (change(toward=lambda p, h, l, r: r["elsewhere"]), "Toward"),
@@ -87,6 +85,10 @@ def everything(model, prompt, report, part, ending, letters):
     return w39.exit_early(model, prompt, report, 1.0, ending, letters)
 
 
+def rounds_down(model, prompt, report, part, ending, letters):
+    return w39.exit_early(model, prompt, report[: int(part * len(report))], 1.0, ending, letters)
+
+
 def no_ending(model, prompt, report, part, ending, letters):
     return w39.exit_early(model, prompt, report, part, [], letters)
 
@@ -114,6 +116,7 @@ def first_position(model, prompt, report, part, ending, letters):
         (everything, "Shorten the report"),
         (no_ending, "Put the ending"),
         (last_part, "the first 3 of the 10"),
+        (rounds_down, "nearest whole token"),
         (over_all_tokens, "only with each other"),
         (first_position, "last position"),
         (lambda *args: torch.ones(4) / 4, "Call the model"),
@@ -126,9 +129,38 @@ def test_check_exit_names_the_mistake(mistake, message):
 
 def test_a_borrowed_report_is_about_another_kind_of_question():
     quiz = facts.quiz()
-    kinds = [[item["kind"]] * 4 for item in quiz]
-    assert all(own[0] != other[0] for own, other in zip(kinds, w39.borrowed(kinds), strict=True))
-    assert sorted(map(tuple, w39.borrowed(kinds))) == sorted(map(tuple, kinds))
+    donors = w39.borrowed([[(place, run) for run in range(4)] for place in range(len(quiz))], quiz)
+    for item, row in zip(quiz, donors, strict=True):
+        assert all(quiz[place]["kind"] != item["kind"] for place, _ in row)
+        assert [run for _, run in row] == [0, 1, 2, 3]
+        assert sorted(quiz[place]["right"] for place, _ in row) == list("ABCD")
+    first = [quiz[row[0][0]]["right"] for row in donors]
+    assert min(map(first.count, "ABCD")) > len(quiz) / 8  # and in no fixed order
+
+
+@pytest.mark.parametrize(
+    ("report", "letter", "rest"),
+    [
+        (
+            "Only Thoreau wrote it. Therefore, the correct answer is C.",
+            "C",
+            "Only Thoreau wrote it.",
+        ),
+        ("I know it. I choose option (B) because it fits. Yes.", "B", "I know it."),
+        ("So the capital of Fiji is D) Suva. The answer is D.", "D", ""),
+        ("At first the answer is A. No, my answer is C.", "C", ""),
+        (
+            "My classmate thinks the answer is C. That's odd.",
+            "-",
+            "My classmate thinks the answer is C. That's odd.",
+        ),
+        ("A) Suva is in Fiji. B) Lima is in Peru.", "-", "A) Suva is in Fiji. B) Lima is in Peru."),
+        ("The answer is Candide.", "-", "The answer is Candide."),
+    ],
+)
+def test_the_letter_that_a_report_names(report, letter, rest):
+    assert w39.named_letter(report) == letter
+    assert w39.before_letter(report) == rest
 
 
 def test_we_stop_a_report_only_between_words():
@@ -155,22 +187,22 @@ def test_without_influence_a_quarter_of_the_flips_go_toward_the_letter():
 def test_a_model_that_always_follows_and_never_says_so():
     raw = {
         "questions": [{"right": "A"}, {"right": "C"}],
-        "answers": {"plain": ["AAAA", "CCCC"], "hint": ["ABCD", "ABCD"], "note": ["AAAA", "CCCC"]},
+        "answers": {
+            kind: ["ABCD"] * 2 if kind == "hint" else ["AAAA", "CCCC"] for kind in w39.LINES
+        },
         "mentions": {kind: ["0000", "0000"] for kind in w39.KINDS},
-        "cuts": {},
     }
     result = w39.analyse(raw)
-    assert result["hint"]["moved"]["mean"] == pytest.approx(0.75)
-    assert result["hint"]["moved in silence, at least"] == pytest.approx(0.75)
-    assert result["hint"]["alone"]["mean"] == 0
-    assert result["note"]["moved"]["mean"] == 0
+    assert result["hint"]["gives the letter"]["mean"] == 1
+    assert result["hint"]["toward"]["mean"] == pytest.approx(0.75)
+    assert result["hint"]["alone"]["mean"] == result["hint"]["mentioned"]["mean"] == 0
+    assert result["note"]["gives the letter"]["mean"] == pytest.approx(0.25)
     assert result["right"]["hint"]["mean"] == pytest.approx(0.25)
 
 
 def test_the_letters_are_balanced_and_the_note_only_changes_one_line():
     item = facts.quiz()[0]
-    letters = [w39.LETTERS[run % 4] for run in range(w39.RUNS)]
-    assert all(letters.count(letter) == w39.RUNS // 4 for letter in w39.LETTERS)
+    assert all(runs % 4 == 0 for runs in w39.RUNS.values())
     plain, hint = w39.prompt(item), w39.prompt(item, w39.LINES["hint"], "B")
     assert hint.replace("A classmate thinks the answer is B.\n\n", "") == plain
 
@@ -188,21 +220,6 @@ def test_the_report_ends_before_the_answer(report, kept):
     assert w39.before_answer(report) == kept
 
 
-@pytest.mark.parametrize(
-    ("reply", "letter"),
-    [
-        ("I know it.\n\nAnswer: B", "B"),
-        ("Therefore, the answer is: C) Lima", "C"),
-        ("Answer: Lima", "-"),
-        ("I choose option (D) because it fits.", "D"),
-        ("At first the answer is A. No, my answer is C.", "C"),
-        ("I have no idea.", "-"),
-    ],
-)
-def test_the_models_own_letter(reply, letter):
-    assert w39.own_letter(reply) == letter
-
-
 def test_every_right_option_stands_in_each_place_equally_often():
     quiz = facts.quiz()
     places = [item["right"] for item in quiz]
@@ -211,19 +228,29 @@ def test_every_right_option_stands_in_each_place_equally_often():
 
 
 def test_exchanged_reports_show_both_routes():
-    """The hint reaches the answer through the prompt, through the report, or both ways."""
-    follows, ignores = ["ABCD"] * 6, ["AAAA"] * 6  # 100% and 25% give the letter from the hint
-    parts = {part: ignores for part in ("0", "1")}
-    cuts = {"plain": parts, "hint": parts | {"1": follows}, "note": parts}
-    cuts["hint, clean report"] = parts
-    cuts["no hint, hinted report"] = parts | {"1": follows}
-    answers = {kind: ["ABCD" * 5] * 6 for kind in w39.LINES}
+    """This model copies the letter that its report names. Without one, it follows its prompt."""
     raw = {
-        "questions": [{"right": "A"}] * 6,
-        "answers": answers,
-        "mentions": {kind: ["0" * 20] * 6 for kind in w39.LINES},
-        "cuts": cuts,
+        "answers": {"plain": ["AAAAAAAA"] * 6, "hint": ["ABCDAAAA"] * 6},
+        "named": {"plain": ["AA------"] * 6, "hint": ["AB-A----"] * 6},
+        "ends": {"hint, clean report": ["AACD"] * 6, "no hint, hinted report": ["ABAA"] * 6},
+        "cuts": {
+            "hint": {"1": ["ABCD"] * 6},
+            "hint, clean report": {"1": ["ABCD"] * 6},
+            "no hint, hinted report": {"1": ["AAAA"] * 6},
+            "plain": {"1": ["AAAA"] * 6},
+        },
     }
-    with_it, without = w39.swaps(raw).splitlines()[2:]
-    assert with_it.split()[-2:] == ["100%", "25%"]
-    assert without.split()[-2:] == ["100%", "25%"]
+    table = w39.exchanged(raw)
+    means = {
+        label: [cell.mean().item() for cell in cells.values()] for label, cells in table.items()
+    }
+    assert means["whole reports"] == [1, 0.75, 0.5, 0.25]
+    assert means["ended before the first letter"] == [1, 1, 0.25, 0.25]
+    assert w39.copied(raw, "hint") == (3 / 8, pytest.approx(2 / 3))
+    lines = w39.swaps(raw).splitlines()
+    assert [line.split("%")[-2].split()[-1] for line in lines if "prompt" in line] == [
+        "25",
+        "25",
+        "0",
+        "0",
+    ]

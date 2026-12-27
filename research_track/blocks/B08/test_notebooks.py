@@ -1,6 +1,7 @@
 """The two notebooks follow the guide, and the exercises give nothing away."""
 
 import ast
+import builtins
 import re
 
 import pytest
@@ -44,31 +45,77 @@ def test_the_exercise_shows_the_task_and_not_the_answer(week, name):
 
 
 @pytest.mark.parametrize(("week", "name"), TASKS)
-def test_the_solution_is_folded(week, name):
+def test_the_hint_comes_first_and_the_solution_is_folded(week, name):
     exercise = cells(week)
     order = list(exercise)
     place = order.index(f"{week}-write-{name}")
-    assert order[place + 1] == f"{week}-solution-{name}"
+    assert order[place + 1 : place + 3] == [f"{week}-hint-{name}", f"{week}-solution-{name}"]
+    assert exercise[f"{week}-hint-{name}"].startswith("<details><summary>Hint</summary>")
     folded = exercise[f"{week}-solution-{name}"]
     assert folded.startswith("<details><summary>Solution</summary>")
     code = folded.split("```python\n")[1].split("\n```")[0]
     assert code == cells(week, solved=True)[f"{week}-write-{name}"]
 
 
+@pytest.mark.parametrize("left", ["SOME_TEXT", "about ⟦+2.6⟧ nats", "HARDWARE"])
+def test_nothing_is_built_while_a_placeholder_is_left(left, tmp_path, monkeypatch):
+    text = (build.HERE / "README.md").read_text(encoding="utf-8")
+    (tmp_path / "README.md").write_text(text + left, encoding="utf-8")
+    monkeypatch.setattr(build, "HERE", tmp_path)
+    with pytest.raises(ValueError, match="placeholders"):
+        build.notebook(solved=False)
+
+
 @pytest.mark.parametrize("solved", [False, True])
 def test_the_code_cells_parse_and_use_what_you_wrote(solved):
     for week in build.WEEKS:
-        code = [c.source for c in build.notebook(solved).cells if c.id.startswith(week) and c.cell_type == "code"]
+        code = [
+            c.source
+            for c in build.notebook(solved).cells
+            if c.id.startswith(week) and c.cell_type == "code"
+        ]
         for source in code:
             ast.parse(source)
         for _, name in (task for task in TASKS if task[0] == week):
             assert sum(re.search(rf"\b{name}\b", source) is not None for source in code) >= 3
 
 
+def names(tree: ast.AST) -> tuple[set[str], set[str]]:
+    """The names that a cell defines, and those that it uses."""
+    made, used = set(), set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Name):
+            (used if isinstance(node.ctx, ast.Load) else made).add(node.id)
+        elif isinstance(node, ast.FunctionDef):
+            made.add(node.name)
+        elif isinstance(node, ast.arg):
+            made.add(node.arg)
+        elif isinstance(node, ast.Import | ast.ImportFrom):
+            made |= {(alias.asname or alias.name).split(".")[0] for alias in node.names}
+    return made, used
+
+
+def test_every_cell_finds_the_names_it_uses():
+    """Also those in the annotations and inside the learner's functions."""
+    known = set(dir(builtins))
+    for cell in build.notebook(solved=True).cells:
+        if cell.cell_type == "code":
+            made, used = names(ast.parse(cell.source))
+            assert not used - made - known, cell.id
+            known |= made
+
+
 @pytest.mark.parametrize("week", build.WEEKS)
 def test_each_week_asks_before_it_tells(week):
     text = build.sections()[week]
-    order = ("**Your move", "**Make a prediction first:**", "```bash", "![", "**Break it.**", "**Try it yourself.**")
+    order = (
+        "**Your move",
+        "**Make a prediction first:**",
+        "```bash",
+        "![",
+        "**Break it.**",
+        "**Try it yourself.**",
+    )
     places = [text.index(part) for part in order]
     assert places == sorted(places)
     assert build.TOY not in text

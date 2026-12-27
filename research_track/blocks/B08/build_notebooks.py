@@ -2,8 +2,8 @@
 
 The README holds the text. An invisible anchor such as `<a id="w36-cell-run"></a>` marks the place
 of a code cell, and the week's module holds its code in `CELLS`. `<a id="w36-write-influence"></a>`
-marks the place where you write that function. The toy study at the end of a section stays in the
-guide.
+marks the place where you write that function, and its hint comes right behind it. The toy study at
+the end of a section stays in the guide. While the README has an open placeholder, nothing is built.
 """
 
 import argparse
@@ -19,6 +19,8 @@ HERE = Path(__file__).parent
 WEEKS = ("W36", "W37", "W38", "W39", "W40")
 TOY = "### Bonus · The same question in the toy model"
 MARK = re.compile(r'<a id="w\d\d-(cell|write)-([a-z0-9-]+)"></a>\n?')
+HINT = re.compile(r"\s*<details><summary>Hint</summary>\n.*?\n</details>\n", re.DOTALL)
+OPEN = re.compile(r"\b[A-Z0-9]+_TEXT\b|⟦[^⟧]*⟧|\b(?:TODO|HARDWARE|LOOKING_BACK)\b")
 SOLUTION = "<details><summary>Solution</summary>\n\n```python\n{}\n```\n\n</details>"
 SETUP = """
 import sys
@@ -30,10 +32,14 @@ if root is None:
     raise FileNotFoundError("Open this notebook from inside your copy of the ARENA repository.")
 sys.path.insert(0, str(root))
 
-import torch
-from torch import Tensor
+from collections.abc import Callable, Sequence
 
-from research_track.blocks.B08 import core, {modules}
+import torch
+from torch import Tensor, nn
+
+from research_track.blocks.B08 import core, sources, w36, w37, w38, w39, w40
+from research_track.blocks.B08.w37 import COINS, NO_SENTENCE, REQUEST, WORDINGS
+from research_track.blocks.B08.w38 import NONE, RIGHT, WRONG
 
 torch.set_num_threads(min(8, torch.get_num_threads()))
 """
@@ -42,6 +48,8 @@ torch.set_num_threads(min(8, torch.get_num_threads()))
 def sections() -> dict[str, str]:
     """The introduction and each week's study, without the toy-model part."""
     text = (HERE / "README.md").read_text(encoding="utf-8")
+    if left := sorted(set(OPEN.findall(text))):
+        raise ValueError(f"The README still has placeholders: {', '.join(left)}")
     parts = re.split(r"(?m)^## (?=W\d\d)", text)
     weeks = {part[:3]: f"## {part.split(TOY)[0].strip()}\n" for part in parts[1:]}
     return {"intro": parts[0], **weeks}
@@ -74,7 +82,7 @@ def notebook(solved: bool) -> nbf.NotebookNode:
 
     text = sections()
     add("markdown", "intro", without_commands(text["intro"]))
-    add("code", "setup", SETUP.replace("{modules}", ", ".join(week.lower() for week in WEEKS)))
+    add("code", "setup", SETUP)
     for week in WEEKS:
         module = week_module(week)
         pieces = MARK.split(without_commands(text[week]))
@@ -84,11 +92,26 @@ def notebook(solved: bool) -> nbf.NotebookNode:
             if kind == "cell":
                 add("code", f"{week}-{name}", module.CELLS[name])
             else:
-                source = getsource(getattr(module, name))
-                add("code", f"{week}-write-{name}", source if solved else stub(getattr(module, name)))
+                function = getattr(module, name)
+                add(
+                    "code",
+                    f"{week}-write-{name}",
+                    getsource(function) if solved else stub(function),
+                )
+                hint = HINT.match(after)
+                if hint is None:
+                    raise ValueError(
+                        f"{week}: put a hint right behind the place where you write {name}"
+                    )
                 if not solved:
-                    add("markdown", f"{week}-solution-{name}", SOLUTION.format(source.strip()))
-            add("markdown", f"{week}-after-{name}", after)
+                    add("markdown", f"{week}-hint-{name}", hint[0])
+                    add(
+                        "markdown",
+                        f"{week}-solution-{name}",
+                        SOLUTION.format(getsource(function).strip()),
+                    )
+                after = after[hint.end() :]
+            add("markdown", f"{week}-after-{kind}-{name}", after)
     kernel = {"display_name": "Python 3", "language": "python", "name": "python3"}
     return nbf.v4.new_notebook(cells=cells, metadata={"kernelspec": kernel})
 
