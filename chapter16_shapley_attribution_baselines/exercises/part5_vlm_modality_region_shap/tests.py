@@ -203,9 +203,10 @@ def test_vlm_region_shap_report_localizes_object_region(
     assert report.region_names == ("object", "background", "ocr_text"), (
         "Region names should stay aligned with the attribution vector order."
     )
-    assert report.region_values.tolist() == [2.25, 0.0, 0.9999999999999999], (
-        "Object should receive the largest attribution, background should stay at zero, "
-        "and OCR should get its additive plus interaction share."
+    _assert_tensor_close(
+        report.region_values,
+        t.tensor([2.25, 0.0, 1.0], dtype=t.float64),
+        msg="Object and OCR split the interaction equally. Background gets zero.",
     )
     assert report.localizes_target, (
         "The target object attribution should beat every non-target region by the margin."
@@ -316,20 +317,26 @@ def validate_real_clip_vlm_shap_visual_payload(signature_result: dict) -> None:
 
 
 def test_exercise_notebook_exposes_live_learner_surface():
-    notebook_path = Path(__file__).with_name(
-        "16.5_VLM_Modality_and_Region_SHAP_exercises.ipynb"
-    )
+    lesson = Path(__file__).resolve().parents[1] / "part7_token_region_shap"
+    notebook_path = lesson / "16.7_TokenSHAP_and_Region_SHAP_for_LLMs_and_VLMs_exercises.ipynb"
     notebook = json.loads(notebook_path.read_text())
     source = "\n".join(
         "".join(cell.get("source", [])) for cell in notebook.get("cells", [])
     )
+    assert "# [16.7] TokenSHAP and Region SHAP for LLMs and VLMs (exercises)" in source
+    # The token and region sections both have a practice cell. Check the region section.
+    _, heading, region = source.partition("# 2️⃣ Modality and region games")
+    assert heading, "Learner notebook is missing the modality and region section."
     for marker in (
         "By the end of this notebook",
         "## Try It Yourself",
         "## Bonus: Hunt an Anomaly",
-        "run_real_clip_vlm_shap_signature_result",
-        "vlm_region_clip_coalitions.png",
-        "vlm_modality_region_live_signature.png",
+        "region_tests.test_vlm_region_shap_report_localizes_object_region(vlm_region_shap_report)",
+        "region_reference.run_real_clip_vlm_shap_signature_result",
     ):
-        assert marker in source, f"Learner notebook is missing {marker!r}."
+        assert marker in region, f"Region section is missing {marker!r}."
+    for name in ("vlm_region_clip_coalitions.png", "vlm_modality_region_live_signature.png"):
+        link = f"../../exercises/{lesson.name}/media/{name}"
+        assert link in region, f"Region section is missing the link to {name}."
+        assert (lesson / link).is_file(), f"Missing region figure {name}."
     print("All tests in `test_exercise_notebook_exposes_live_learner_surface` passed!")

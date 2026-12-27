@@ -1,587 +1,795 @@
-"""Focused semantic tests for the Mamba-2 / SSD learner implementation."""
+"""Tests for 5.4. Each takes your function and checks it against a hand-worked case, a brute-force loop or Transformers."""
 
 from __future__ import annotations
 
-import ast
-import json
 import math
-import re
-from pathlib import Path
-from typing import Any
+from collections.abc import Callable
+from types import SimpleNamespace
 
-import pytest
 import torch as t
 
-try:
-    from . import solutions as reference
-except ImportError:
-    import solutions as reference
+
+def _close(actual: t.Tensor, expected: t.Tensor, message: str, atol: float = 1e-5) -> None:
+    assert isinstance(actual, t.Tensor), f"expected a tensor, got {type(actual).__name__}"
+    assert actual.shape == expected.shape, f"{message}\nexpected shape {tuple(expected.shape)}, got {tuple(actual.shape)}"
+    error = (actual.detach().double() - expected.double()).abs().max().item() if expected.numel() else 0.0
+    assert error <= atol, f"{message}\nlargest difference {error:.2e}, allowed {atol:.0e}"
 
 
-def test_segment_sums_exact(segment_sums_fn=reference.segment_sums) -> None:
-    values = t.tensor([1.0, 2.0, 4.0], dtype=t.float64)
-    actual = segment_sums_fn(values)
-    expected = t.tensor(
-        [[0.0, -t.inf, -t.inf], [2.0, 0.0, -t.inf], [6.0, 4.0, 0.0]],
-        dtype=t.float64,
-    )
-    assert t.equal(actual, expected), (
-        "segment sums must include transitions after the source and through the "
-        "destination, with zero on the diagonal and -inf above it"
-    )
-    print("All tests in `test_segment_sums_exact` passed!")
+def _ssd_inputs(seq: int = 11, batch: int = 2, heads: int = 3, head_dim: int = 2, state: int = 5, seed: int = 0):
+    generator = t.Generator().manual_seed(seed)
+    X = t.randn(batch, seq, heads, head_dim, generator=generator, dtype=t.float64)
+    log_decay = -0.02 - 0.5 * t.rand(batch, seq, heads, generator=generator, dtype=t.float64)
+    B, C = t.randn(2, batch, seq, state, generator=generator, dtype=t.float64)
+    return X, log_decay, B, C
 
 
-def test_expand_grouped_parameters(
-    expand_fn=reference.expand_grouped_parameters,
-) -> None:
-    B = t.tensor([[[[1.0], [7.0]]]])
-    C = -B
-    B_heads, C_heads = expand_fn(B, C, n_heads=4)
-    assert B_heads.shape == (1, 1, 4, 1), (
-        "two groups mapped to four heads must produce one parameter row per head"
-    )
-    assert t.equal(B_heads.flatten(), t.tensor([1.0, 1.0, 7.0, 7.0])), (
-        "each group must be shared by a contiguous block of heads"
-    )
-    assert t.equal(C_heads, -B_heads), "B and C must use the same head-to-group map"
-    with pytest.raises(ValueError, match="divisible"):
-        expand_fn(B, C, n_heads=3)
-    print("All tests in `test_expand_grouped_parameters` passed!")
+def _loop_matrix(log_decay: t.Tensor, B: t.Tensor, C: t.Tensor) -> t.Tensor:
+    """M[t, s] = (C_t . B_s) a_{s+1} ... a_t, one entry at a time."""
+    batch, seq, heads = log_decay.shape
+    M = t.zeros(batch, heads, seq, seq, dtype=log_decay.dtype)
+    for b in range(batch):
+        for h in range(heads):
+            for reader in range(seq):
+                for source in range(reader + 1):
+                    fade = math.exp(sum(log_decay[b, step, h].item() for step in range(source + 1, reader + 1)))
+                    M[b, h, reader, source] = fade * (C[b, reader] @ B[b, source])
+    return M
 
 
-def test_semiseparable_matrix_hand_oracle(
-    matrix_fn=reference.semiseparable_matrix,
-) -> None:
-    log_decay = t.log(t.tensor([[[0.5], [0.25], [0.2]]], dtype=t.float64))
-    B = t.ones(1, 3, 1, 1, dtype=t.float64)
-    C = t.ones_like(B)
-    actual = matrix_fn(log_decay, B, C)[0, 0]
-    expected = t.tensor(
-        [[1.0, 0.0, 0.0], [0.25, 1.0, 0.0], [0.05, 0.2, 1.0]],
-        dtype=t.float64,
-    )
-    assert t.allclose(actual, expected, atol=1e-15, rtol=0), (
-        "the (t,s) entry must multiply transitions s+1 through t; the source "
-        "transition is not applied to its own write"
-    )
-    print("All tests in `test_semiseparable_matrix_hand_oracle` passed!")
+def _loop_scan(X, log_decay, B, C, initial_state=None, erase_before=()):
+    """Outputs and final state from the matrix entries alone, with the state erased before the positions in `erase_before`."""
+    batch, seq, heads, head_dim = X.shape
+    outputs = t.zeros_like(X)
+    state = t.zeros(batch, heads, head_dim, B.shape[-1], dtype=X.dtype) if initial_state is None else initial_state.clone()
+    for position in range(seq):
+        if position in erase_before:
+            state = t.zeros_like(state)
+        for h in range(heads):
+            for b in range(batch):
+                state[b, h] = math.exp(log_decay[b, position, h]) * state[b, h] + t.outer(X[b, position, h], B[b, position])
+                outputs[b, position, h] = state[b, h] @ C[b, position]
+    return outputs, state
 
 
-def test_recurrent_ssd_hand_oracle(recurrent_fn=reference.ssd_recurrent) -> None:
-    X = t.tensor([[[[2.0]], [[3.0]], [[5.0]]]], dtype=t.float64)
-    log_decay = t.log(t.tensor([[[0.9], [0.5], [0.25]]], dtype=t.float64))
-    B = t.ones(1, 3, 1, 1, dtype=t.float64)
-    C = t.ones_like(B)
-    output, state = recurrent_fn(X, log_decay, B, C)
-    expected = t.tensor([2.0, 4.0, 6.0], dtype=t.float64)
-    assert t.equal(output.flatten(), expected), (
-        "the literal recurrence should produce states 2, 0.5*2+3=4, and "
-        "0.25*4+5=6"
-    )
-    assert state.item() == 6.0, "the returned cache must be the post-token state"
-    ablated, _ = recurrent_fn(X, log_decay, B, C, carry_scale=0.0)
-    assert t.equal(ablated.flatten(), X.flatten()), (
-        "zeroing recurrent carry must preserve each token's current write while "
-        "removing all earlier-token information"
-    )
-    print("All tests in `test_recurrent_ssd_hand_oracle` passed!")
+# ---------------------------------------------------------------- Part 1
 
 
-def test_quadratic_ssd_parity_and_causality(
-    recurrent_fn=reference.ssd_recurrent,
-    quadratic_fn=reference.ssd_quadratic,
-) -> None:
-    X, A, B, C = reference.make_ssd_inputs(length=11, seed=3)
-    recurrent, _ = recurrent_fn(X, A, B, C)
-    quadratic = quadratic_fn(X, A, B, C)
-    assert t.allclose(recurrent, quadratic, atol=1e-11, rtol=1e-11), (
-        "the attention-dual matrix must reproduce the independently coded recurrence"
-    )
-    changed = X.clone()
-    changed[:, -1] += 10_000
-    changed_quadratic = quadratic_fn(changed, A, B, C)
-    assert t.equal(changed_quadratic[:, :-1], quadratic[:, :-1]), (
-        "changing a future value must not alter any earlier SSD output"
-    )
-    print("All tests in `test_quadratic_ssd_parity_and_causality` passed!")
+def test_next_token_log_probs(next_token_log_probs: Callable) -> None:
+    logits = t.tensor([[[2.0, 0.0, 1.0], [0.0, 3.0, 0.0], [1.0, 1.0, 1.0], [5.0, 0.0, 0.0]],
+                       [[0.0, 0.0, 0.0], [1.0, 2.0, 3.0], [4.0, 0.0, 1.0], [0.0, 9.0, 0.0]]])
+    tokens = t.tensor([[0, 2, 1, 0], [1, 1, 2, 0]])
+    expected = t.zeros(2, 3)
+    for row in range(2):
+        for position in range(3):
+            values = logits[row, position].tolist()
+            expected[row, position] = values[tokens[row, position + 1]] - math.log(sum(math.exp(v) for v in values))
+    _close(next_token_log_probs(logits, tokens), expected,
+           "the logits at position i predict the token at position i + 1; the result is a log-prob per position")
+    print("All tests in `test_next_token_log_probs` passed!")
 
 
-def test_chunked_ssd_parity_state_and_gradients(
-    recurrent_fn=reference.ssd_recurrent,
-    chunked_fn=reference.ssd_chunked,
-) -> None:
-    X, A, B, C = reference.make_ssd_inputs(length=19, seed=5)
-    X.requires_grad_(True)
-    initial = t.randn(2, 4, 3, 5, dtype=t.float64)
-    recurrent, recurrent_state = recurrent_fn(X, A, B, C, initial)
-    chunked, chunked_state = chunked_fn(X, A, B, C, 6, initial)
-    assert t.allclose(recurrent, chunked, atol=2e-11, rtol=2e-11), (
-        "chunked SSD must match recurrence even when length is not divisible by "
-        "chunk size and the initial state is nonzero"
-    )
-    assert t.allclose(recurrent_state, chunked_state, atol=2e-11, rtol=2e-11), (
-        "padding must leave the final recurrent cache unchanged"
-    )
-    chunked.square().mean().backward()
-    assert X.grad is not None and bool(t.isfinite(X.grad).all()), (
-        "the educational chunked contractions must preserve finite gradients"
-    )
-    print("All tests in `test_chunked_ssd_parity_state_and_gradients` passed!")
-
-
-def test_official_listing_one_parity(
-    parity_fn=reference.official_ssd_reference_parity,
-) -> None:
-    metrics = parity_fn()
-    assert metrics["output_max_abs_diff"] < 1e-11, (
-        "our chunked output must match the official Mamba repository's SSD Listing 1"
-    )
-    assert metrics["final_state_max_abs_diff"] < 1e-11, (
-        "our final boundary state must match the official Listing 1 cache"
-    )
-    print("All tests in `test_official_listing_one_parity` passed!")
-
-
-def test_mamba2_block_shape_and_causality(
-    block_cls=reference.Mamba2BlockFromScratch,
-    config_cls=reference.Mamba2Config,
-) -> None:
-    t.manual_seed(11)
-    block = block_cls(config_cls()).eval()
-    inputs = t.randn(2, 17, block.config.d_model)
-    output = block(inputs)
-    assert output.shape == inputs.shape, "a residual Mamba-2 block must preserve [B,L,D]"
-    perturbed = inputs.clone()
-    perturbed[:, -1] += 1_000
-    changed = block(perturbed)
-    assert t.allclose(output[:, :-1], changed[:, :-1], atol=0, rtol=0), (
-        "the projection, depthwise convolution, and SSD path must all be causal"
-    )
-    print("All tests in `test_mamba2_block_shape_and_causality` passed!")
-
-
-def test_mamba2_step_cache_parity(
-    block_cls=reference.Mamba2BlockFromScratch,
-    config_cls=reference.Mamba2Config,
-) -> None:
-    t.manual_seed(13)
-    block = block_cls(config_cls()).eval()
-    inputs = t.randn(2, 19, block.config.d_model)
-    with t.inference_mode():
-        full = block(inputs)
-        cache = block.allocate_cache(2, device=inputs.device, dtype=inputs.dtype)
-        pieces = []
-        for position in range(inputs.shape[1]):
-            output, cache = block.step(inputs[:, position], cache)
-            pieces.append(output)
-        stepped = t.cat(pieces, dim=1)
-    assert t.allclose(full, stepped, atol=2e-6, rtol=2e-6), (
-        "one-token decoding must reproduce the full convolution and SSD trajectory"
-    )
-    assert cache.conv_state.shape[-1] == block.config.d_conv, (
-        "the convolution cache must retain exactly one kernel width"
-    )
-    print("All tests in `test_mamba2_step_cache_parity` passed!")
-
-
-def test_delayed_recall_batch_semantics(
-    batch_fn=reference.make_delayed_recall_batch,
-) -> None:
-    generator = t.Generator().manual_seed(0)
-    inputs, labels = batch_fn(128, 32, generator=generator)
-    recovered = inputs[:, 0, 0].gt(0).long()
-    assert t.equal(recovered, labels), "the unshuffled target must equal the WRITE value"
-    assert bool(inputs[:, 0, 1].eq(1).all()), "WRITE markers belong only at the first token"
-    assert bool(inputs[:, -1, 2].eq(1).all()), "READ markers belong at the final token"
-    shuffled_inputs, shuffled = batch_fn(
-        4096,
-        32,
-        generator=t.Generator().manual_seed(0),
-        shuffled_labels=True,
-    )
-    accidental_agreement = shuffled.eq(shuffled_inputs[:, 0, 0].gt(0)).float().mean()
-    assert abs(float(accidental_agreement) - 0.5) < 0.03, (
-        "the shuffled-label control must be statistically independent of the WRITE value"
-    )
-    print("All tests in `test_delayed_recall_batch_semantics` passed!")
-
-
-@pytest.fixture(scope="module")
-def recall_result() -> reference.RecallExperiment:
-    return reference.run_delayed_recall_experiment()
-
-
-def test_delayed_recall_scientific_controls(recall_result) -> None:
-    result = recall_result
-    assert result.mamba_accuracy >= 0.95, (
-        "the trained SSD model must solve held-out delayed recall before we interpret it"
-    )
-    assert result.state_ablated_accuracy <= 0.65, (
-        "zeroing recurrent carry should destroy the long-range solution"
-    )
-    assert result.local_conv_accuracy <= 0.65, (
-        "a one-layer local convolution must remain near chance beyond its receptive field"
-    )
-    assert result.shuffled_label_accuracy <= 0.65, (
-        "the same SSD capacity trained on shuffled labels must not learn the true task"
-    )
-    assert result.ood_length_accuracy >= 0.65, (
-        "the learned recurrent mechanism should retain useful signal at twice the train length"
-    )
-    print("All tests in `test_delayed_recall_scientific_controls` passed!")
-
-
-def test_recurrent_quadratic_chunked_gradient_parity(gradient_fn=reference.exact_gradient_parity_metrics) -> None:
-    metrics = gradient_fn()
-    assert max(metrics.values()) < 1e-11, (
-        "all three schedules must differentiate the same mathematical operator"
-    )
-    print("All tests in `test_recurrent_quadratic_chunked_gradient_parity` passed!")
-
-
-def test_tiny_stacked_lm_full_vs_recurrent_cache(lm_class=reference.TinyStackedMamba2LM) -> None:
-    t.manual_seed(19)
-    model = lm_class(vocab_size=47, n_layers=2).eval()
-    input_ids = t.randint(0, 47, (2, 16))
-    with t.inference_mode():
-        full = model(input_ids)
-        recurrent, caches = model.forward_recurrent(input_ids)
-    assert full.shape == (2, 16, 47), 'The stacked LM must return one vocabulary-logit vector per batch token.'
-    assert len(caches) == 2, 'Return one independent recurrent cache per layer.'
-    assert t.allclose(full, recurrent, atol=2e-6, rtol=2e-6), (
-        "stacking blocks must preserve the one-token cache contract through logits"
-    )
-    print("All tests in `test_tiny_stacked_lm_full_vs_recurrent_cache` passed!")
-
-
-def test_parameter_matched_attention_and_mamba1_controls(
-    count_fn=reference.parameter_matched_control_counts,
-    attention_class=reference.TinyCausalAttentionControl,
-    mamba1_class=reference.TinyMamba1Control,
-) -> None:
-    counts = count_fn()
-    target = counts["Mamba-2"]
-    assert abs(counts["causal attention"] - target) / target < 0.10, 'Match the Transformer parameter budget to Mamba-2 within ten percent.'
-    assert abs(counts["Mamba-1"] - target) / target < 0.10, 'Match the Mamba-1 parameter budget to Mamba-2 within ten percent.'
-    for module in (
-        attention_class(),
-        mamba1_class(),
-    ):
-        output = module(t.randn(2, 17, 12))
-        assert output.shape == (2, 17, 12), 'Every matched architecture must return the requested batch, length, and vocabulary axes.'
-        assert bool(t.isfinite(output).all()), 'Matched models must return finite logits before training comparisons.'
-    print("All tests in `test_parameter_matched_attention_and_mamba1_controls` passed!")
-
-
-def test_released_mamba2_full_mapping_hidden_logits_and_tokens() -> None:
-    parity = reference.verify_released_mamba2_parity("cpu")
-    assert parity.mapped_tensor_count == 219, 'Load all 219 checkpoint tensors before claiming released-model parity.'
-    assert parity.hidden_state_count == 25, 'Compare embeddings and all 24 layer outputs, not only final logits.'
-    assert parity.hidden_max_abs_diff < 0.002, 'Hidden-state maximum error exceeds 0.002; inspect tensor mapping and IEEE float32 dot precision.'
-    assert parity.hidden_mean_abs_diff < 5e-5, 'Mean hidden-state error exceeds the locked float32 parity bound.'
-    assert parity.logits_max_abs_diff < 5e-4, 'Maximum logit error exceeds 0.0005; do not relax this to hide a kernel mismatch.'
-    assert parity.logits_mean_abs_diff < 5e-5, 'Mean logit error exceeds the locked 0.00005 bound.'
-    assert parity.top1_agreement == 1.0, 'Every checked prompt must keep the reference next-token argmax.'
-    assert parity.reference_top_tokens == parity.learner_top_tokens, 'The returned token IDs must agree as well as the numerical parity summary.'
-    print("All tests in `test_released_mamba2_full_mapping_hidden_logits_and_tokens` passed!")
-
-
-def test_recall_training_updates_parameters(train_fn=reference.train_recall_model) -> None:
-    class ReadWriteBit(t.nn.Module):
-        def __init__(self):
-            super().__init__()
-            self.linear = t.nn.Linear(1, 2, bias=False)
-            t.nn.init.zeros_(self.linear.weight)
-
-        def forward(self, inputs):
-            return self.linear(inputs[:, 0, :1])
-
-    model = ReadWriteBit()
-    losses = train_fn(model, steps=8, sequence_length=8, batch_size=128, learning_rate=0.05, seed=7)
-    assert len(losses) == 8 and all(math.isfinite(loss) for loss in losses), 'Every requested optimizer step must return a finite measured training loss.'
-    assert abs(losses[0] - math.log(2)) < 1e-6, "Zero logits have exact CE log(2)."
-    assert losses[-1] < 0.6 * losses[0], "The optimizer must learn the directly readable WRITE bit."
-    assert model.linear.weight[0, 0] < 0 < model.linear.weight[1, 0], (
-        "Cross entropy must train toward the true WRITE label, not its complement."
-    )
-    print("All tests in `test_recall_training_updates_parameters` passed!")
-
-
-def test_recall_orchestration(experiment_fn=reference.run_delayed_recall_experiment) -> None:
-    """Observe the actual orchestration without retraining all three models."""
-    from unittest.mock import patch
-
-    training = []
-    evaluation = []
-
-    def record_training(model, **kwargs):
-        training.append(kwargs)
-        return [0.5] * kwargs["steps"]
-
-    def record_evaluation(model, **kwargs):
-        evaluation.append(kwargs)
-        return len(evaluation) / 10
-
-    with patch.dict(experiment_fn.__globals__, {"train_recall_model": record_training, "evaluate_recall_model": record_evaluation}):
-        result = experiment_fn(steps=17, sequence_length=48)
-    assert [call["steps"] for call in training] == [17, 17, 17], 'Train the main architecture and both controls for the same requested step count.'
-    assert [call["sequence_length"] for call in evaluation] == [48, 48, 48, 48, 96], 'Evaluate all in-distribution conditions at the requested length and OOD at twice that length.'
-    assert [call["seed"] for call in training] == [0, 1, 2]
-    assert [call.get("shuffled_labels", False) for call in training] == [False, False, True]
-    assert evaluation[1]["carry_scale"] == 0.0
-    assert [result.mamba_accuracy, result.state_ablated_accuracy, result.local_conv_accuracy, result.shuffled_label_accuracy, result.ood_length_accuracy] == [.1, .2, .3, .4, .5]
-    print("All tests in `test_recall_orchestration` passed!")
-
-
-
-def test_scaling_storage_without_benchmark(scaling_fn=reference.measure_ssd_scaling, result_cls=reference.ScalingResult):
-    """Exact byte counts for L=5/8/9, Q=4; replace only the timer."""
-    from unittest.mock import patch
-    with patch.dict(scaling_fn.__globals__, {"_median_runtime_ms": lambda *args: 7.0}):
-        result = scaling_fn((5, 8, 9), chunk_size=4, repeats=1)
-    assert isinstance(result, result_cls)
-    assert result.lengths == [5, 8, 9]
-    assert result.quadratic_matrix_mb == [200 / 2**20, 512 / 2**20, 648 / 2**20], "Two heads, four-byte elements, and L squared entries."
-    assert result.chunk_local_matrix_mb == [256 / 2**20, 256 / 2**20, 384 / 2**20], "Pad L to a multiple of Q before counting chunk-local entries."
-    assert result.recurrent_ms == result.quadratic_ms == result.chunked_ms == [7., 7., 7.]
-    print("All tests in `test_scaling_storage_without_benchmark` passed!")
-
-
-def test_exact_metrics_on_hand_oracle(metric_fn=reference.exact_parity_metrics):
-    from unittest.mock import patch
-    # Inject deliberately different paths: a metric cannot pass by returning zeros.
-    x = t.tensor([1., -2.]); state = t.tensor([3.])
-    calls = []
-    def inputs(**kwargs):
-        calls.append(kwargs)
-        return (None,) * 4
-    with patch.dict(metric_fn.__globals__, {
-        "make_ssd_inputs": inputs,
-        "ssd_recurrent": lambda *args: (x, state),
-        "ssd_quadratic": lambda *args: t.tensor([1.5, -2.]),
-        "ssd_chunked": lambda *args: (t.tensor([1., -3.]), t.tensor([5.])),
-    }):
-        result = metric_fn(length=3, chunk_size=2, device="cpu")
-    assert result == {"recurrent_quadratic_max_abs_diff": .5, "recurrent_chunked_max_abs_diff": 1., "final_state_max_abs_diff": 2.}
-    assert calls == [{"length": 3, "device": "cpu"}]
-    print("All tests in `test_exact_metrics_on_hand_oracle` passed!")
-
-
-def test_released_mapping_on_synthetic_tensors(mapping_fn=reference.native_to_released_state_dict):
-    native = {"backbone.embedding.weight": t.tensor([[1., -2.]], dtype=t.float16)}
-    native.update({f"untouched.{i}": t.tensor([i], dtype=t.float16) for i in range(218)})
-    before = {key: value.clone() for key, value in native.items()}
-    actual = mapping_fn(native)
-    assert set(actual) == (set(native) - {"backbone.embedding.weight"}) | {"backbone.embeddings.weight"}
-    assert all(v.dtype == t.float32 for v in actual.values())
-    for key, value in before.items():
-        mapped = "backbone.embeddings.weight" if key == "backbone.embedding.weight" else key
-        t.testing.assert_close(actual[mapped], value.float(), rtol=0, atol=0)
-        t.testing.assert_close(native[key], value, rtol=0, atol=0)
-    with pytest.raises(AssertionError, match="219"):
-        mapping_fn({"backbone.embedding.weight": native["backbone.embedding.weight"]})
-    print("All tests in `test_released_mapping_on_synthetic_tensors` passed!")
-
-
-def test_released_gate_order(norm_cls=reference.ReleasedGatedRMSNorm):
-    # exp(log(3))=3, so SiLU(log(3))=.75*log(3). The second gate is zero.
-    layer = norm_cls(2, eps=0.)
-    with t.no_grad(): layer.weight.copy_(t.tensor([2., 3.]))
-    actual = layer(t.tensor([[3., 4.]]), t.tensor([[math.log(3.), 0.]]))
-    t.testing.assert_close(actual, t.tensor([[2 * math.sqrt(2), 0.]]), rtol=1e-6, atol=1e-6)
-    print("All tests in `test_released_gate_order` passed!")
-
-
-def test_released_mixer_on_tiny_zero_projection(mixer_cls=reference.ReleasedMamba2MixerFromScratch, config_cls=reference.ReleasedMamba2Config):
-    config = config_cls(vocab_size=3, d_model=2, n_layers=1, d_inner=2, n_heads=1, head_dim=2, d_state=1, n_groups=1, d_conv=2, chunk_size=2)
-    mixer = mixer_cls(config)
-    with t.no_grad():
-        for parameter in mixer.parameters(): parameter.zero_()
-        mixer.norm.weight.fill_(1.)
-        mixer.out_proj.weight.copy_(t.eye(2))
-    inputs = t.tensor([[[3., 4.], [1., 2.], [-2., 5.]]])
-    actual = mixer(inputs)
-    assert actual.shape == inputs.shape
-    t.testing.assert_close(actual, t.zeros_like(inputs), rtol=0, atol=0)
-    print("All tests in `test_released_mixer_on_tiny_zero_projection` passed!")
-
-
-def test_released_lm_on_tiny_configuration(lm_cls=reference.ReleasedMamba2LMFromScratch, config_cls=reference.ReleasedMamba2Config):
-    # No layer is needed to hand-check embedding -> final RMS -> head orientation.
-    config = config_cls(vocab_size=2, d_model=2, n_layers=0, d_inner=2, n_heads=1, head_dim=2, d_state=1, eps=0.)
-    model = lm_cls(config)
-    with t.no_grad():
-        model.backbone.embeddings.weight.copy_(t.tensor([[3., 4.], [0., 2.]]))
-        model.backbone.norm_f.weight.fill_(1.)
-        model.lm_head.weight.copy_(t.eye(2))
-    actual, hidden = model(t.tensor([[0, 1]]))
-    expected = t.tensor([[[3 / math.sqrt(12.5), 4 / math.sqrt(12.5)], [0., math.sqrt(2.)]]])
-    assert len(hidden) == 1
-    t.testing.assert_close(actual, expected, rtol=1e-6, atol=1e-6)
-    t.testing.assert_close(hidden[0], expected, rtol=1e-6, atol=1e-6)
-    print("All tests in `test_released_lm_on_tiny_configuration` passed!")
-
-
-def test_checkpoint_parity_assembly_without_weights(parity_fn=reference.verify_released_mamba2_parity, result_cls=reference.ReleasedCheckpointParity):
-    from types import SimpleNamespace
-    from unittest.mock import patch
-    import sys
+def test_copy_experiment(copy_experiment: Callable) -> None:
     seen = []
-    class Fake(t.nn.Module):
-        """One layer. The learner returns (layer output, final-norm output); Transformers returns (embedding output,
-        final-norm output): it lists the embedding first and the final norm's output in place of the last layer's."""
-        def __init__(self, *args):
-            super().__init__()
-            self.backbone = SimpleNamespace(embeddings=lambda ids: t.tensor([1., 2.]))
-        def load_state_dict(self, state, **kwargs): seen.append((state, kwargs))
-        def forward(self, ids, **kwargs):
-            assert tuple(tuple(row) for row in ids.tolist()) == ((46,31834,3210,476),(510,5798,2206,327))
-            logits = t.tensor([[[0., 4.]], [[5., 0.]]])
-            if kwargs:
-                return SimpleNamespace(logits=logits + .25, hidden_states=(t.tensor([1., 4.]), t.tensor([3., 4.])))
-            return logits, (t.tensor([9., 9.]), t.tensor([3., 4.]))
-    with patch.dict(sys.modules, {"transformers": SimpleNamespace(Mamba2ForCausalLM=Fake)}), patch.dict(parity_fn.__globals__, {
-        "_load_released_state_dict": lambda: {"sentinel": t.tensor(0.)},
-        "ReleasedMamba2LMFromScratch": Fake,
-        "ReleasedMamba2Config": lambda: None,
-        "_released_hf_config": lambda: None,
-    }), patch.object(t.cuda, "is_available", return_value=False):
-        result = parity_fn("cpu")
-    assert isinstance(result, result_cls)
-    assert len(seen) == 2 and all(kwargs == {"strict": True, "assign": True} for _, kwargs in seen)
-    assert result.mapped_tensor_count == 1 and result.hidden_state_count == 2
-    assert result.hidden_max_abs_diff == 2. and result.hidden_mean_abs_diff == 1.
-    assert result.logits_max_abs_diff == result.logits_mean_abs_diff == .25
-    assert result.top1_agreement == 1. and result.reference_top_tokens == result.learner_top_tokens == (1, 0)
-    print("All tests in `test_checkpoint_parity_assembly_without_weights` passed!")
+
+    def logits_fn(tokens):
+        """Fixed scores for the next token that depend on the current one."""
+        seen.append(tokens.clone())
+        vocabulary = t.arange(50_288)
+        return 2 * t.sin(0.37 * vocabulary + 1.3 * tokens[..., None])
+
+    results = copy_experiment(logits_fn, period=6, n_seqs=3, seed=5)
+    assert set(results) == {"repeated", "fresh"}, 'return a dictionary with the keys "repeated" and "fresh"'
+    repeated, fresh = results["repeated"]["tokens"], results["fresh"]["tokens"]
+    for name, tokens in (("repeated", repeated), ("fresh", fresh)):
+        assert tokens.shape == (3, 12), f'"{name}" tokens should have shape [n_seqs, 2 * period] = (3, 12), got {tuple(tokens.shape)}'
+        assert int(tokens.min()) >= 100 and int(tokens.max()) < 50_000, "draw tokens from 100 to 49,999"
+        assert any(t.equal(tokens, batch) for batch in seen), f'the "{name}" tokens you return are not the ones the model saw'
+    assert t.equal(repeated[:, :6], repeated[:, 6:]), 'the second half of "repeated" must be a copy of the first half'
+    assert t.equal(repeated[:, :6], fresh[:, :6]), "both conditions must share the same first half, so that only the second half differs"
+    state = t.get_rng_state()
+    draws = [run["tokens"] for seed in range(12) for run in copy_experiment(logits_fn, period=25, n_seqs=4, seed=seed).values()]
+    assert t.equal(t.get_rng_state(), state), "use a `t.Generator` of your own: seeding or drawing from the global one changes every later cell"
+    drawn = t.stack(draws)
+    assert int(drawn.min()) >= 100 and int(drawn.max()) < 50_000, "draw tokens from 100 to 49,999, not from the whole vocabulary"
+    recycled = int(t.isin(fresh[:, 6:], fresh[:, :6]).sum())  # one accidental repeat among 49,900 tokens is possible
+    assert recycled <= 1, f'the second half of "fresh" must be new random tokens, but {recycled} of its 18 tokens come from the first half'
+    assert len({tuple(row) for row in repeated.tolist()}) == 3, "every sequence needs its own random tokens"
+    for name in results:
+        tokens = results[name]["tokens"]
+        logits = logits_fn(tokens)[:, :-1]
+        expected = logits.gather(-1, tokens[:, 1:, None]).squeeze(-1) - logits.logsumexp(-1)
+        _close(results[name]["log_probs"], expected, f'"{name}" log-probs should be the log-probs of its own next tokens', 2e-4)
+    again = copy_experiment(logits_fn, period=6, n_seqs=3, seed=5)
+    other = copy_experiment(logits_fn, period=6, n_seqs=3, seed=6)
+    assert t.equal(again["fresh"]["tokens"], fresh), "the same seed must give the same tokens"
+    assert not t.equal(other["repeated"]["tokens"], repeated), "a different seed must give different tokens"
+    longer = copy_experiment(logits_fn, period=9, n_seqs=2, seed=5)["repeated"]["tokens"]
+    assert longer.shape == (2, 18) and t.equal(longer[:, :9], longer[:, 9:]), "`period` and `n_seqs` must be used"
+    print("All tests in `test_copy_experiment` passed!")
 
 
-def test_tiny_recall_carry_intervention(model_cls=reference.TinyMamba2RecallModel):
-    """A prefix outside the convolution window reaches READ only through state."""
-    with t.random.fork_rng():
-        t.manual_seed(0)
-        model = model_cls().eval()
-    inputs = t.zeros(1, 8, 4)
-    inputs[:, 0, 0] = 1.
-    inputs[:, 0, 1] = inputs[:, -1, 2] = 1.
-    changed = inputs.clone(); changed[:, 0, 0] = -1.
-    with t.no_grad():
-        normal, different = model(inputs), model(changed)
-        ablated = model(inputs, carry_scale=0.)
-        ablated_changed = model(changed, carry_scale=0.)
-    assert normal.shape == (1, 2)
-    assert float((normal - different).abs().max()) > 1e-7, "The retained state must transmit a prefix outside the local convolution window."
-    t.testing.assert_close(ablated, ablated_changed, rtol=0, atol=0)
-    print("All tests in `test_tiny_recall_carry_intervention` passed!")
+class _RunningSum(t.nn.Module):
+    """A stand-in mixer: output[t] = weight * (decay-weighted sum of the inputs so far)."""
+
+    def __init__(self, decay: float, weight: float):
+        super().__init__()
+        self.decay, self.weight = decay, weight
+
+    def forward(self, hidden, **kwargs):
+        state, outputs = t.zeros_like(hidden[:, 0]), []
+        for position in range(hidden.shape[1]):
+            state = self.decay * state + hidden[:, position]
+            outputs.append(self.weight * state)
+        return t.stack(outputs, dim=1)
 
 
-def test_released_mixer_literal_scalar_oracle(mixer_cls=reference.ReleasedMamba2MixerFromScratch, config_cls=reference.ReleasedMamba2Config):
-    """Two value channels, one state/head, two tokens; independent Python arithmetic."""
-    config = config_cls(vocab_size=3, d_model=1, n_layers=1, d_inner=2, n_heads=1, head_dim=2, d_state=1, n_groups=1, d_conv=1, chunk_size=3, eps=1e-5)
-    model = mixer_cls(config)
-    with t.no_grad():
-        model.in_proj.weight.copy_(t.tensor([[.2], [-.3], [2.], [-1.], [.4], [-.6], [.1]]))
-        model.conv1d.weight.fill_(1.);model.conv1d.bias.zero_()
-        model.dt_bias.fill_(-.7);model.A_log.fill_(math.log(.2));model.D.fill_(.3)
-        model.norm.weight.copy_(t.tensor([1.2, .8]));model.out_proj.weight.copy_(t.tensor([[1., 2.]]))
-    state = [0., 0.];expected = []
-    silu = lambda v: v / (1 + math.exp(-v))
-    for u in (1., -.5):
-        x = [silu(2*u), silu(-u)];b,c = silu(.4*u), silu(-.6*u)
-        dt = math.log1p(math.exp(.1*u-.7))
-        state = [math.exp(-.2*dt)*old + dt*value*b for old,value in zip(state,x)]
-        y = [s*c + .3*value for s,value in zip(state,x)]
-        gated = [value*silu(z*u) for value,z in zip(y,(.2,-.3))]
-        scale = math.sqrt(sum(v*v for v in gated)/2 + 1e-5)
-        normalized = [v*w/scale for v,w in zip(gated,(1.2,.8))]
-        expected.append(normalized[0] + 2*normalized[1])
-    actual = model(t.tensor([[[1.], [-.5]]]))
-    t.testing.assert_close(actual.flatten(), t.tensor(expected), rtol=3e-6, atol=3e-6)
-    print("All tests in `test_released_mixer_literal_scalar_oracle` passed!")
-
-
-class _ConstantLogits(t.nn.Module):
-    """Chance-level stand-in: constant logits that still carry a trainable parameter."""
-
+class _ToyBackboneModel(t.nn.Module):
     def __init__(self):
         super().__init__()
-        self.bias = t.nn.Parameter(t.zeros(2))
+        self.embed = t.nn.Embedding(50, 4)
+        with t.no_grad():
+            self.embed.weight.copy_(t.randn(50, 4, generator=t.Generator().manual_seed(0)))
+        layers = [SimpleNamespace(mixer=_RunningSum(decay, weight)) for decay, weight in ((0.9, 1.0), (0.5, 2.0), (0.2, -1.0))]
+        self.backbone = SimpleNamespace(layers=layers)
 
-    def forward(self, inputs):
-        return self.bias.expand(inputs.shape[0], 2) + 0 * inputs.sum((1, 2))[:, None]
-
-
-class _ReadsWriteToken(t.nn.Module):
-    """Oracle stand-in: reads the WRITE bit straight from position 0 at any length."""
-
-    def __init__(self):
-        super().__init__()
-        self.scale = t.nn.Parameter(t.ones(()))
-
-    def forward(self, inputs):
-        bit = inputs[:, 0, 0]
-        return t.stack([-bit, bit], dim=-1) * self.scale
+    def forward(self, tokens):
+        hidden = self.embed(tokens)
+        self.residuals = []
+        for block in self.backbone.layers:
+            self.residuals.append(hidden)
+            hidden = hidden + block.mixer(hidden, cache=None)
+        return hidden
 
 
-def test_length_generalization(sweep_fn=reference.length_generalization) -> None:
-    # Seeds are consumed in order: two perfect models, then one chance model.
-    queue = [_ReadsWriteToken, _ReadsWriteToken, _ConstantLogits]
-    calls = {"count": 0}
+@t.no_grad()
+def test_poke_layer(poke_layer: Callable) -> None:
+    model = _ToyBackboneModel()
+    tokens = t.tensor([[3, 14, 15, 9, 26, 5, 35]])
+    for layer, source in ((1, 2), (0, 4), (2, 0)):
+        hidden = model.embed(tokens)
+        for block in model.backbone.layers[:layer]:
+            hidden = hidden + block.mixer(hidden)
+        mixer = model.backbone.layers[layer].mixer
+        erased = hidden.clone()
+        erased[:, source] = 0
+        untouched = mixer(hidden)[0]
+        expected = (mixer(erased)[0] - untouched).norm(dim=-1) / untouched.norm(dim=-1).mean()
+        actual = poke_layer(model, tokens, layer, source)
+        assert isinstance(actual, t.Tensor) and actual.shape == (7,), "return one number per position"
+        assert float(actual[:source].abs().sum()) == 0.0, "nothing before the erased position can change"
+        assert t.equal(model.residuals[layer], hidden), "your hook erased the model's own tensor in place, so the residual stream changed too: edit a clone"
+        _close(actual, expected, f"wrong response for layer {layer}, source {source}: compare that mixer's own output with and "
+               "without its input at `source`, and divide by the mean norm of the untouched output")
+    for block in model.backbone.layers:
+        assert not block.mixer._forward_hooks and not block.mixer._forward_pre_hooks, "remove your hooks when you're done"
+    print("All tests in `test_poke_layer` passed!")
 
-    def factory():
-        model = queue[calls["count"] % 3]()
-        calls["count"] += 1
-        return model
 
-    lengths = (16, 32, 64)
-    result = sweep_fn({"probe": factory}, lengths=lengths, seeds=(0, 1, 2), steps=1, train_length=32)
-    assert calls["count"] == 3, "build one fresh model per seed, not one shared model"
-    row = result["probe"]
-    for key in ("mean", "min", "max"):
-        assert key in row and len(row[key]) == len(lengths), f"`{key}` needs one value per test length"
-    for index in range(len(lengths)):
-        assert row["max"][index] >= 0.99, "the best seed reads the WRITE bit and must score 1.0"
-        assert 0.40 <= row["min"][index] <= 0.60, "the worst seed is constant logits and must score near 0.5"
-        assert 0.78 <= row["mean"][index] <= 0.88, (
-            "`mean` must average accuracy over the seeds ((1 + 1 + 0.5) / 3), not take the best or worst"
-        )
-    print("All tests in `test_length_generalization` passed!")
+# ---------------------------------------------------------------- Part 2
 
 
-def test_released_ssd_matrix(
-    matrix_fn=reference.released_ssd_matrix,
-    config_cls=reference.ReleasedMamba2Config,
-    lm_cls=reference.ReleasedMamba2LMFromScratch,
-) -> None:
-    config = config_cls(
-        vocab_size=11, d_model=6, n_layers=3, d_inner=8, n_heads=2, head_dim=4,
-        d_state=3, n_groups=1, d_conv=3, chunk_size=4,
+def test_segment_sums(segment_sums: Callable) -> None:
+    actual = segment_sums(t.tensor([-1.0, -2.0, -4.0], dtype=t.float64))
+    inf = t.inf
+    expected = t.tensor([[0.0, -inf, -inf], [-2.0, 0.0, -inf], [-6.0, -4.0, 0.0]], dtype=t.float64)
+    assert actual.shape == (3, 3), f"[3] in, [3, 3] out; got {tuple(actual.shape)}"
+    assert t.equal(actual, expected), (
+        f"entry [t, s] sums the steps after s, up to and including t; 0 on the diagonal, -inf above it.\nGot\n{actual}\nexpected\n{expected}"
     )
-    t.manual_seed(3)
-    model = lm_cls(config)
-    with t.no_grad():
-        for parameter in model.parameters():
-            parameter.normal_(0.0, 0.5)
-        for block in model.backbone.layers:
-            block.mixer.dt_bias.normal_(-1.0, 0.3)
-            block.mixer.A_log.normal_(-0.5, 0.3)
-    tokens = t.tensor([[1, 4, 2, 9, 0, 7, 3, 3, 5]])
-    length = tokens.shape[1]
-    matrices = {}
-    for layer in (0, 2):
-        X, dt, log_decay, B, C = reference.released_scan_inputs(model, tokens, layer)
-        expected, _ = reference.ssd_recurrent(X * dt[..., None], log_decay, B, C)
-        for head in (0, 1):
-            matrix = matrix_fn(model, tokens, layer, head)
-            assert matrix.shape == (length, length), "one head gives an L x L matrix"
-            assert float(matrix.triu(1).abs().max()) == 0.0, "the matrix is causal: nothing above the diagonal"
-            actual = matrix @ X[0, :, head]
-            t.testing.assert_close(
-                actual, expected[0, :, head], rtol=1e-4, atol=1e-5,
-                msg=f"M @ x must equal the scan output of layer {layer}, head {head}",
-            )
-            matrices[layer, head] = matrix
-    assert float((matrices[0, 0] - matrices[0, 1]).abs().max()) > 1e-4, "different heads have different matrices"
-    assert float((matrices[0, 0] - matrices[2, 0]).abs().max()) > 1e-4, "different layers have different matrices"
-    print("All tests in `test_released_ssd_matrix` passed!")
+    batched = -t.rand(2, 3, 6, generator=t.Generator().manual_seed(0), dtype=t.float64)
+    result = segment_sums(batched)
+    assert result.shape == (2, 3, 6, 6), "leading dimensions must be kept"
+    for reader in range(6):
+        for source in range(reader + 1):
+            _close(result[..., reader, source], batched[..., source + 1 : reader + 1].sum(-1), "wrong sum in a batched input", 1e-12)
+    wiped = segment_sums(t.tensor([-1.0, -(2.0**60), -1.0, -0.5], dtype=t.float64))
+    assert wiped[2, 1] == -1.0 and wiped[3, 1] == -1.5, (
+        "after a step with an enormous fade, the small fades that follow it must survive exactly. "
+        "Did you subtract two running totals?"
+    )
+    print("All tests in `test_segment_sums` passed!")
+
+
+def test_ssd_matrix(ssd_matrix: Callable) -> None:
+    _, log_decay, B, C = _ssd_inputs(seq=5)
+    actual = ssd_matrix(log_decay, B, C)
+    assert actual.shape == (2, 3, 5, 5), f"expected [batch, heads, seq, seq] = (2, 3, 5, 5), got {tuple(actual.shape)}"
+    assert float(actual.triu(1).abs().max()) == 0.0, "a reader can't see positions after its own"
+    _close(actual, _loop_matrix(log_decay, B, C),
+           "M[t, s] = (C_t . B_s) times the fades after s, up to and including t", 1e-10)
+    print("All tests in `test_ssd_matrix` passed!")
+
+
+def test_ssd_quadratic(ssd_quadratic: Callable) -> None:
+    X, log_decay, B, C = _ssd_inputs(seq=5)
+    expected = t.einsum("bhts,bshp->bthp", _loop_matrix(log_decay, B, C), X)
+    _close(ssd_quadratic(X, log_decay, B, C), expected, "each head's matrix should be applied to that head's own values", 1e-10)
+    print("All tests in `test_ssd_quadratic` passed!")
+
+
+def test_ssd_recurrent(ssd_recurrent: Callable) -> None:
+    X, log_decay, B, C = _ssd_inputs(seq=7)
+    start = t.randn(2, 3, 2, 5, generator=t.Generator().manual_seed(1), dtype=t.float64)
+    before = start.clone()
+    for name, initial in (("zero", None), ("a given", start)):
+        expected, expected_state = _loop_scan(X, log_decay, B, C, initial)
+        outputs, state = ssd_recurrent(X, log_decay, B, C) if initial is None else ssd_recurrent(X, log_decay, B, C, initial)
+        _close(outputs, expected, f"wrong outputs from {name} initial state: fade first, then write, then read", 1e-10)
+        _close(state, expected_state, f"wrong final state from {name} initial state: return it as it is after the last position", 1e-10)
+    assert t.equal(start, before), "don't modify `initial_state` in place"
+    print("All tests in `test_ssd_recurrent` passed!")
+
+
+def _count_torch_calls(ssd_chunked: Callable, inputs: tuple[t.Tensor, ...], chunk_size: int) -> int:
+    """How many torch functions and tensor methods one call uses. `segment_sums` counts as one step, however you wrote it."""
+    import unittest.mock as mock
+
+    from torch.overrides import TorchFunctionMode
+
+    class Counter(TorchFunctionMode):
+        calls = 0
+
+        def __torch_function__(self, function, types, args=(), kwargs=None):
+            Counter.calls += 1
+            return function(*args, **(kwargs or {}))
+
+    def segment_sums(log_decay):
+        seq = log_decay.shape[-1]
+        steps = log_decay[..., :, None] * t.ones(seq, seq, dtype=log_decay.dtype).tril(-1)
+        return steps.cumsum(-2) + t.full((seq, seq), -t.inf, dtype=log_decay.dtype).triu(1)
+
+    names = getattr(ssd_chunked, "__globals__", {})
+    with mock.patch.dict(names, {"segment_sums": segment_sums} if "segment_sums" in names else {}), Counter():
+        ssd_chunked(*inputs, chunk_size)
+    return Counter.calls
+
+
+def test_ssd_chunked(ssd_chunked: Callable) -> None:
+    from part4_mamba2_ssd.utils import reference_scan
+
+    X, log_decay, B, C = _ssd_inputs(seq=11)
+    start = t.randn(2, 3, 2, 5, generator=t.Generator().manual_seed(1), dtype=t.float64)
+    for chunk_size in (1, 4, 11, 16):
+        for initial in (None, start):
+            expected, expected_state = _loop_scan(X, log_decay, B, C, initial)
+            outputs, state = ssd_chunked(X, log_decay, B, C, chunk_size, initial)
+            where = f"length 11, chunk size {chunk_size}, {'no' if initial is None else 'an'} initial state"
+            _close(outputs, expected, f"wrong outputs ({where})", 1e-10)
+            _close(state, expected_state, f"wrong final state ({where}): did the padding or the chunk's edges change the fade?", 1e-10)
+
+    # A wiped state: the enormous fade at step 0 must not disturb the small fade at step 1 of the same chunk.
+    ones = t.ones(1, 4, 1, dtype=t.float64)
+    wiped = t.tensor([-(2.0**60), -1.0, 0.0, 0.0], dtype=t.float64).reshape(1, 4, 1)
+    values = t.tensor([1.0, 0.0, 0.0, 0.0], dtype=t.float64).reshape(1, 4, 1, 1)
+    _, state = ssd_chunked(values, wiped, ones, ones, 2)
+    assert abs(state.item() - math.exp(-1)) < 1e-12, (
+        f"a value written just after the state was wiped fades by exp(-1), so {math.exp(-1):.4f} of it should be left at the end; "
+        f"got {state.item():.4f}. A fade computed as a difference of two running totals loses this."
+    )
+
+    # The gradient must reach all four inputs.
+    leaves = [value.clone().requires_grad_() for value in (X, log_decay, B, C)]
+    loops = [value.clone().requires_grad_() for value in (X, log_decay, B, C)]
+    weights = t.randn(X.shape, generator=t.Generator().manual_seed(2), dtype=t.float64)
+    with t.enable_grad():
+        (ssd_chunked(*leaves, 4)[0] * weights).sum().backward()
+        fades = t.stack([t.stack([loops[1][:, s + 1 : r + 1].sum(1) if s <= r else loops[1][:, 0] * 0 - t.inf for s in range(11)], -1)
+                         for r in range(11)], -2).exp()  # [batch, heads, r, s]
+        (t.einsum("bhrs,brn,bsn,bshp->brhp", fades, loops[3], loops[2], loops[0]) * weights).sum().backward()
+    for name, mine, loop in zip(("X", "log_decay", "B", "C"), leaves, loops):
+        assert mine.grad is not None, f"no gradient reaches {name}: don't detach anything, this scan is also used for training"
+        _close(mine.grad, loop.grad, f"wrong gradient for {name}", 1e-8)
+
+    outputs, state = ssd_chunked(*(value.float() for value in (X, log_decay, B, C)), 4)
+    theirs, their_state = reference_scan(X, log_decay, B, C, 4)
+    _close(outputs, theirs, "your outputs differ from Transformers' Mamba-2 scan", 1e-4)
+    _close(state, their_state, "your final state differs from Transformers' Mamba-2 scan", 1e-4)
+
+    # Three chunks take the same number of torch calls whether they hold 4 or 16 positions, unless something loops over positions.
+    few, many = (_count_torch_calls(ssd_chunked, _ssd_inputs(seq=3 * size), size) for size in (4, 16))
+    assert many <= 1.5 * few, (
+        f"three chunks of 4 positions take {few} torch calls and three chunks of 16 take {many}, so there is a loop over positions "
+        "inside the chunks. The numbers are right, but this is the recurrence again: use the matrix inside a chunk."
+    )
+    print("All tests in `test_ssd_chunked` passed!")
+
+
+def test_cut_chunks(ssd_chunked: Callable) -> None:
+    X, log_decay, B, C = _ssd_inputs(seq=11)
+    start = t.randn(2, 3, 2, 5, generator=t.Generator().manual_seed(1), dtype=t.float64)
+    for initial in (None, start):
+        for cut, erase_before in (((1,), (4,)), ((2,), (8,)), ((1, 2), (4, 8)), ((0,), (0,)), ((), ())):
+            expected, expected_state = _loop_scan(X, log_decay, B, C, initial, erase_before)
+            outputs, state = ssd_chunked(X, log_decay, B, C, 4, initial, cut_chunks=cut)
+            where = f"cut_chunks={cut}, {'no' if initial is None else 'an'} initial state"
+            _close(outputs, expected, f"wrong outputs ({where}): erase the state that arrives at those chunks, and keep "
+                   "what is written after that", 1e-10)
+            _close(state, expected_state, f"wrong final state ({where}): what was erased must not come back in a later chunk", 1e-10)
+    print("All tests in `test_cut_chunks` passed!")
+
+
+# ---------------------------------------------------------------- Part 3
+
+
+def _tiny_config(config_cls: type, **changes):
+    sizes = dict(vocab_size=30, d_model=6, n_layers=2, d_inner=8, n_heads=2, head_dim=4, d_state=3, d_conv=4, chunk_size=4)
+    return config_cls(**(sizes | changes))
+
+
+@t.no_grad()
+def _randomise(module: t.nn.Module, seed: int = 0) -> t.nn.Module:
+    generator = t.Generator().manual_seed(seed)
+    for name, parameter in module.named_parameters():
+        scale, shift = (0.3, -0.5) if name.endswith(("dt_bias", "A_log")) else (0.6, 0.0)
+        parameter.copy_(shift + scale * t.randn(parameter.shape, generator=generator))
+    return module.eval()
+
+
+@t.no_grad()
+def test_mixer_by_hand(mixer_cls: type, config_cls: type) -> None:
+    """Every number of a tiny mixer worked out with plain Python arithmetic."""
+    config = _tiny_config(config_cls, d_model=2, d_inner=4, n_heads=2, head_dim=2, d_state=2, d_conv=3)
+    mixer = _randomise(mixer_cls(config), seed=4)
+    hidden = t.randn(1, 5, 2, generator=t.Generator().manual_seed(9))
+    W, conv, bias = mixer.in_proj.weight, mixer.conv1d.weight[:, 0], mixer.conv1d.bias
+    silu = lambda v: v / (1 + math.exp(-v))
+    raw = [[sum(float(W[row, col] * hidden[0, pos, col]) for col in range(2)) for row in range(14)] for pos in range(5)]
+    state = [[[0.0, 0.0], [0.0, 0.0]] for _ in range(2)]
+    outputs, mixed, sizes = [], [], []
+    for pos in range(5):
+        gate, step_sizes = raw[pos][:4], raw[pos][12:]
+        xBC = [silu(sum(float(conv[c, k]) * (raw[pos - 2 + k][4 + c] if pos - 2 + k >= 0 else 0.0) for k in range(3)) + float(bias[c]))
+               for c in range(8)]
+        x, key, query = xBC[:4], xBC[4:6], xBC[6:]
+        mixed.append((x, key, query))
+        y = []
+        sizes.append([math.log1p(math.exp(step_sizes[head] + float(mixer.dt_bias[head]))) for head in range(2)])
+        for head in range(2):
+            dt = sizes[pos][head]
+            fade = math.exp(-math.exp(float(mixer.A_log[head])) * dt)
+            for p in range(2):
+                for n in range(2):
+                    state[head][p][n] = fade * state[head][p][n] + dt * x[2 * head + p] * key[n]
+                y.append(sum(state[head][p][n] * query[n] for n in range(2)) + float(mixer.D[head]) * x[2 * head + p])
+        gated = [value * silu(g) for value, g in zip(y, gate)]
+        scale = math.sqrt(sum(value * value for value in gated) / 4 + config.eps)
+        normed = [value * float(w) / scale for value, w in zip(gated, mixer.norm.weight)]
+        outputs.append([sum(float(mixer.out_proj.weight[row, i]) * normed[i] for i in range(4)) for row in range(2)])
+    inputs = mixer.scan_inputs(hidden)
+    _close(inputs.gate[0], t.tensor([row[:4] for row in raw]), "`gate` is the first d_inner numbers of the projection, untouched")
+    _close(inputs.X[0].flatten(1), t.tensor([x for x, _, _ in mixed]),
+           "`X` should be the first d_inner channels of xBC after the causal convolution and SiLU (not yet multiplied by dt)")
+    _close(inputs.B[0], t.tensor([key for _, key, _ in mixed]), "`B` should be the next d_state channels of xBC")
+    _close(inputs.C[0], t.tensor([query for _, _, query in mixed]), "`C` should be the last d_state channels of xBC")
+    _close(inputs.dt[0], t.tensor(sizes), "`dt` is softplus(raw + dt_bias), one positive step size per head: the bias goes inside the softplus")
+    _close(inputs.log_decay, -mixer.A_log.exp() * inputs.dt, "`log_decay` is -A * dt, with A = exp(A_log)")
+    _close(mixer(hidden)[0], t.tensor(outputs),
+           "`scan_inputs` agrees with the hand computation, so look at `read_out`: skip connection, gate, norm, projection", 1e-4)
+    print("All tests in `test_mixer_by_hand` passed!")
+
+
+@t.no_grad()
+def test_mixer_is_causal(mixer_cls: type, config_cls: type) -> None:
+    config = _tiny_config(config_cls)
+    mixer = _randomise(mixer_cls(config), seed=1)
+    hidden = t.randn(2, 9, 6, generator=t.Generator().manual_seed(2))
+    changed = hidden.clone()
+    changed[:, 5] += 3.0
+    before, after = mixer(hidden), mixer(changed)
+    assert before.shape == (2, 9, 6), f"expected [batch, seq, d_model] = (2, 9, 6), got {tuple(before.shape)}"
+    assert t.equal(before[:, :5], after[:, :5]), "changing position 5 changed an earlier output"
+    assert (before[:, 5:] - after[:, 5:]).abs().amax(dim=(0, 2)).min() > 1e-6, "changing position 5 should reach every later position"
+    print("All tests in `test_mixer_is_causal` passed!")
+
+
+@t.no_grad()
+def test_mixer_step(mixer_step: Callable, mixer_cls: type, config_cls: type, cache_cls: type) -> None:
+    config = _tiny_config(config_cls)
+    mixer = _randomise(mixer_cls(config), seed=2)
+    hidden = t.randn(2, 9, 6, generator=t.Generator().manual_seed(3))
+    expected = mixer(hidden)
+    cache = cache_cls(conv=t.zeros(2, 3, mixer.xBC_size), state=t.zeros(2, 2, 4, 3))
+    for position in range(9):
+        old = (cache.conv.clone(), cache.state.clone())
+        output, new = mixer_step(mixer, hidden[:, position], cache)
+        assert output.shape == (2, 6), f"one position in, one position out: expected (2, 6), got {tuple(output.shape)}"
+        assert new.conv.shape == (2, 3, mixer.xBC_size) and new.state.shape == (2, 2, 4, 3), "the cache must not grow or shrink"
+        assert t.equal(cache.conv, old[0]) and t.equal(cache.state, old[1]), "return a new cache; don't modify the old one in place"
+        _close(output, expected[:, position], f"position {position} differs from running the whole sequence at once")
+        cache = new
+    raw = mixer.in_proj(hidden)[:, -3:, config.d_inner : config.d_inner + mixer.xBC_size]
+    _close(cache.conv, raw, "`conv` should hold the raw xBC of the last three positions, oldest first")
+    print("All tests in `test_mixer_step` passed!")
+
+
+def _random_scan_inputs(inputs_cls: type, batch: int = 1, seq: int = 12, heads: int = 3, head_dim: int = 4, state: int = 5):
+    generator = t.Generator().manual_seed(7)
+    dt = 0.05 + t.rand(batch, seq, heads, generator=generator, dtype=t.float64)
+    return inputs_cls(
+        gate=t.randn(batch, seq, heads * head_dim, generator=generator, dtype=t.float64),
+        X=t.randn(batch, seq, heads, head_dim, generator=generator, dtype=t.float64),
+        dt=dt,
+        log_decay=-t.tensor([0.02, 0.1, 0.4], dtype=t.float64)[:heads] * dt,
+        B=t.randn(batch, seq, state, generator=generator, dtype=t.float64),
+        C=t.randn(batch, seq, state, generator=generator, dtype=t.float64),
+    )
+
+
+def test_layer_matrices(layer_matrices: Callable, inputs_cls: type) -> None:
+    inputs = _random_scan_inputs(inputs_cls, batch=2)
+    matrices = layer_matrices(inputs)
+    assert matrices.shape == (2, 3, 12, 12), f"expected [batch, heads, seq, seq] = (2, 3, 12, 12), got {tuple(matrices.shape)}"
+    expected, _ = _loop_scan(inputs.X * inputs.dt[..., None], inputs.log_decay, inputs.B, inputs.C)
+    _close(t.einsum("bhts,bshp->bthp", matrices, inputs.X), expected,
+           "applied to the plain X, the matrices should give the scan's output. The scan is fed dt * X", 1e-9)
+    print("All tests in `test_layer_matrices` passed!")
+
+
+# ---------------------------------------------------------------- Part 4
+
+
+def test_offset_scores(offset_scores: Callable) -> None:
+    period, generator = 30, t.Generator().manual_seed(0)
+    background = 2.0 + 0.5 * t.randn(4, 60, 60, generator=generator)
+    offsets = range(26, 33)
+
+    def expected(match):
+        rows = [match[b, reader, :period] for b in range(4) for reader in range(35, 60)]
+        pool = t.cat(rows)
+        entries = [t.stack([match[b, reader, reader - offset] for b in range(4) for reader in range(35, 60)]) for offset in offsets]
+        return t.stack([(values.mean() - pool.mean()) / pool.std() for values in entries])
+
+    planted = background.clone()
+    readers = t.arange(30, 60)
+    planted[:, readers, readers - 29] += 2.0  # one diagonal
+    planted[:, :30] += 50.0  # readers in the first copy don't count
+    planted[:, 30:35] -= 50.0  # nor do the first five readers of the second copy
+    planted[:, :, 30:] *= 9.0  # and positions written in the second copy aren't background
+    scores = offset_scores(planted, period, offsets)
+    assert scores.shape == (7,), f"one score per offset: expected (7,), got {tuple(scores.shape)}"
+    _close(scores, expected(planted), "scores are off: check which readers you average over, and what counts as background", 0.05)
+    assert int(scores.argmax()) == 3, "the planted diagonal is 29 positions back"
+    _close(offset_scores(3 * planted + 1, period, offsets), scores, "scaling or shifting `match` must not change a score", 1e-2)
+    _close(offset_scores(-planted, period, offsets), -scores, "a negative match must give a negative score", 1e-3)
+    print("All tests in `test_offset_scores` passed!")
+
+
+def test_impulse_response(impulse_response: Callable, inputs_cls: type) -> None:
+    inputs = _random_scan_inputs(inputs_cls)
+    kept = inputs.X.clone()
+    whole = _loop_matrix(inputs.log_decay, inputs.B, inputs.C) * inputs.dt.transpose(1, 2)[:, :, None]
+    for head, source, chunk_size in ((1, 2, 6), (0, 3, 4), (2, 7, 6)):
+        curves = impulse_response(inputs, head, source, chunk_size)
+        assert set(curves) == {"predicted", "measured", "cut"}, 'return the keys "predicted", "measured" and "cut"'
+        column = whole[0, head, :, source]
+        assert (column < 0).any() and (column > 0).any()
+        for name in ("predicted", "measured"):
+            _close(curves[name], column, f'"{name}" is wrong for head {head}, source {source}: it should be column `source` of the '
+                   "head's matrix, with its sign", 1e-9)
+        cut = column.clone()
+        if source < chunk_size:
+            cut[chunk_size:] = 0  # erased when chunk 1 begins
+        _close(curves["cut"], cut, '"cut" should be the same measurement with the state that arrives at chunk 1 erased', 1e-9)
+    assert t.equal(inputs.X, kept), "don't modify `inputs.X` in place"
+
+    # "measured" must come from running the scan, so it has to notice when the scan is broken.
+    import unittest.mock as mock
+
+    scan = impulse_response.__globals__.get("ssd_chunked")
+    if scan is not None:
+        halved = lambda *args, **kwargs: (0.5 * scan(*args, **kwargs)[0], None)
+        with mock.patch.dict(impulse_response.__globals__, {"ssd_chunked": halved}):
+            broken = impulse_response(inputs, 1, 2, 6)
+        _close(broken["measured"], 0.5 * whole[0, 1, :, 2], '"measured" should come from running `ssd_chunked`, not from the matrix', 1e-9)
+        _close(broken["predicted"], whole[0, 1, :, 2], '"predicted" should come from the matrix, not from running the scan', 1e-9)
+
+        # Every call of this scan answers on its own scale, so a "cut" that reuses the first run gives itself away.
+        calls = []
+
+        def rescaled(*args, **kwargs):
+            calls.append(None)
+            return len(calls) * scan(*args, **kwargs)[0], None
+
+        with mock.patch.dict(impulse_response.__globals__, {"ssd_chunked": rescaled}):
+            broken = impulse_response(inputs, 1, 2, 6)
+        assert not t.allclose(broken["cut"][2:6], broken["measured"][2:6]), (
+            '"cut" should come from a second run of `ssd_chunked` with the state erased, not from the first run with zeros filled in'
+        )
+    print("All tests in `test_impulse_response` passed!")
+
+
+def test_remove_diagonal(remove_diagonal: Callable) -> None:
+    matrix = 1 + t.rand(2, 3, 10, 10, generator=t.Generator().manual_seed(0))
+    kept = matrix.clone()
+    for offset, first_reader in ((4, 5), (2, 3), (3, 8)):
+        edited = remove_diagonal(matrix, offset, first_reader)
+        expected = kept.clone()
+        for reader in range(first_reader, 10):
+            expected[:, :, reader, reader - offset] = 0
+        assert t.equal(matrix, kept), "return a copy; don't modify the matrix in place"
+        assert t.equal(edited, expected), (
+            f"offset={offset}, first_reader={first_reader}: zero exactly the entries `offset` back from readers `first_reader` and later, in every head"
+        )
+    print("All tests in `test_remove_diagonal` passed!")
+
+
+def _without_diagonal(matrix: t.Tensor, offset: int, first_reader: int) -> t.Tensor:
+    matrix = matrix.clone()
+    for reader in range(first_reader, matrix.shape[-1]):
+        matrix[:, :, reader, reader - offset] = 0
+    return matrix
+
+
+def _without_successors(matrix: t.Tensor, tokens: t.Tensor) -> t.Tensor:
+    matrix = matrix.clone()
+    for b, row in enumerate(tokens.tolist()):
+        for reader in range(len(row)):
+            for source in range(1, reader + 1):
+                if row[source - 1] == row[reader]:
+                    matrix[b, :, reader, source] = 0
+    return matrix
+
+
+def _without_same_weight(matrix: t.Tensor, edited: t.Tensor) -> t.Tensor:
+    """Entry by entry: spare what `edited` removed, and remove the largest others until as much weight is gone."""
+    result = matrix.clone()
+    for row, without, out in zip(matrix.flatten(0, 2), edited.flatten(0, 2), result.flatten(0, 2)):
+        budget, spent = (row - without).abs().sum().item(), 0.0
+        for index in without.abs().argsort(descending=True).tolist():
+            if spent >= budget or without[index] == 0:
+                break
+            spent += without[index].abs().item()
+            out[index] = 0
+    return result
+
+
+@t.no_grad()
+def test_knockout_study(knockout_study: Callable, lm_cls: type, config_cls: type) -> None:
+    config = _tiny_config(config_cls, n_layers=3)
+    model = _randomise(lm_cls(config), seed=3)
+    period = 9
+    first = t.randint(0, 30, (3, period), generator=t.Generator().manual_seed(1))
+    tokens = t.cat([first, first], dim=1)
+
+    def score(logits):
+        log_probs = logits.log_softmax(-1)
+        return t.stack([t.stack([log_probs[b, i, tokens[b, i + 1]] for i in range(period + 4, 2 * period - 1)]).mean() for b in range(3)])
+
+    def diagonal(matrix):
+        return _without_diagonal(matrix, period - 1, period)
+
+    layers = [2, 0]
+    result = knockout_study(model, tokens, period, layers)
+    assert set(result) == {"diagonal", "control"}, 'return the keys "diagonal" and "control"'
+    for name, edit, what in (
+        ("diagonal", diagonal, f"remove the diagonal {period - 1} back"),
+        ("control", lambda matrix: _without_same_weight(matrix, diagonal(matrix)), "keep that diagonal and remove the same weight elsewhere"),
+    ):
+        expected = t.stack([score(model(tokens, edit_matrix={layer: edit})) - score(model(tokens)) for layer in layers])
+        assert expected.abs().max() > 1e-4
+        _close(result[name], expected, f'"{name}": for one layer at a time, {what}, and subtract the untouched copy score of the same sequence')
+    print("All tests in `test_knockout_study` passed!")
+
+
+def test_shift_keys(shift_keys: Callable, inputs_cls: type) -> None:
+    inputs = _random_scan_inputs(inputs_cls, batch=2)
+    kept = {name: getattr(inputs, name).clone() for name in ("gate", "X", "dt", "log_decay", "B", "C")}
+    for by in (1, 3, -1, -2, 0):
+        shifted = shift_keys(inputs, by)
+        expected = t.zeros_like(kept["B"])
+        for position in range(12):
+            if 0 <= position - by < 12:
+                expected[:, position] = kept["B"][:, position - by]
+        _close(shifted.B, expected, f"by={by}: position s should hold the key that was at s - by, and zeros where s - by lies outside the sequence", 0)
+        for name in ("gate", "X", "dt", "log_decay", "C"):
+            assert t.equal(getattr(shifted, name), kept[name]), f"`{name}` must stay as it was: only the keys move"
+    assert t.equal(inputs.B, kept["B"]), "return new inputs; don't modify the old ones in place"
+    print("All tests in `test_shift_keys` passed!")
+
+
+def test_successor_mask(successor_mask: Callable) -> None:
+    mask = successor_mask(t.tensor([[7, 8, 9, 8, 7]]))
+    assert isinstance(mask, t.Tensor) and mask.dtype == t.bool, "return a boolean tensor"
+    assert mask.shape == (1, 5, 5), f"expected shape [batch, seq, seq] = (1, 5, 5), got {tuple(mask.shape)}"
+    found = {tuple(entry) for entry in mask[0].nonzero().tolist()}
+    # The second 8 (position 3) looks at what followed the first 8: position 2. The second 7 (position 4) looks at position 1.
+    assert found == {(3, 2), (4, 1)}, f"for the tokens 7 8 9 8 7 the true entries [t, s] are (3, 2) and (4, 1), got {sorted(found)}"
+    tokens = t.randint(0, 4, (3, 12), generator=t.Generator().manual_seed(0))
+    expected = t.zeros(3, 12, 12, dtype=t.bool)
+    for b in range(3):
+        for reader in range(12):
+            for source in range(1, reader + 1):
+                expected[b, reader, source] = tokens[b, source - 1] == tokens[b, reader]
+    assert t.equal(successor_mask(tokens), expected), "true where s <= t and tokens[s - 1] == tokens[t], separately for every sequence"
+    print("All tests in `test_successor_mask` passed!")
+
+
+@t.no_grad()
+def test_shuffle_study(shuffle_study: Callable, lm_cls: type, config_cls: type) -> None:
+    config = _tiny_config(config_cls, n_layers=3)
+    model = _randomise(lm_cls(config), seed=3)
+    first = t.stack([t.randperm(30, generator=t.Generator().manual_seed(seed))[:9] for seed in range(3)])
+    tokens = t.cat([first, first.unflatten(1, (3, 3))[:, [2, 0, 1]].flatten(1)], dim=1)
+    readers, layers = t.tensor([10, 13, 16]), [2, 0]
+
+    def content(matrix):
+        return _without_successors(matrix, tokens)
+
+    edits = {
+        "untouched": (lambda matrix: matrix, "no edit"),
+        "old distance": (lambda matrix: _without_diagonal(matrix, 8, 9), "the diagonal `period - 1` back, for readers in the second copy"),
+        "same weight": (lambda matrix: _without_same_weight(matrix, content(matrix)), "spare the successor entries, remove the same weight elsewhere"),
+        "content": (content, "the entries of `successor_mask`"),
+    }
+    results = shuffle_study(model, tokens, 9, readers, layers)
+    assert set(results) == set(edits), f"return the keys {list(edits)}"
+    seen = []
+    for name, (edit, what) in edits.items():
+        log_probs = model(tokens, edit_matrix=dict.fromkeys(layers, edit)).log_softmax(-1)
+        expected = t.stack([t.stack([log_probs[b, r, tokens[b, r + 1]] for r in readers]) for b in range(3)])
+        top = t.stack([t.stack([log_probs[b, r].argmax() == tokens[b, r + 1] for r in readers]) for b in range(3)])
+        assert all((expected - other).abs().max() > 1e-4 for other in seen)
+        seen.append(expected)
+        assert len(results[name]) == 2, f'"{name}" should hold what `score_successors` returns: the log-probs and whether they are the top guess'
+        _close(results[name][0], expected, f'"{name}": {what}, in all of `layers` at once, scored at `readers`', 1e-4)
+        assert t.equal(results[name][1], top), f'"{name}": the top guesses are not those of the edited model'
+    print("All tests in `test_shuffle_study` passed!")
+
+
+def _circle_centers(axis) -> set[tuple[int, int]]:
+    """(written, reading) positions of every marker on an axis: `scatter`, `plot` with markers, or circle patches."""
+    from matplotlib.patches import Circle
+
+    points = [tuple(patch.center) for patch in axis.patches if isinstance(patch, Circle)]
+    for collection in axis.collections:
+        if collection.get_array() is None and len(collection.get_offsets()):
+            points += [tuple(point) for point in collection.get_offsets()]
+    for line in axis.lines:
+        if line.get_marker() not in (None, "None", "", " "):
+            points += [tuple(point) for point in line.get_xydata()]
+    return {(math.floor(float(x) + 1e-6), math.floor(float(y) + 1e-6)) for x, y in points}
+
+
+def test_plot_lookup(plot_lookup: Callable) -> None:
+    import matplotlib.pyplot as plt
+
+    matrix = t.randn(9, 9, generator=t.Generator().manual_seed(0)).tril()
+    targets = t.zeros(9, 9, dtype=t.bool)
+    where = [(4, 1), (7, 2), (8, 6)]  # (reading, written)
+    for reader, written in where:
+        targets[reader, written] = True
+    figure, (axis, other) = plt.subplots(1, 2)
+    try:
+        plt.sca(other)
+        plot_lookup(axis, matrix, targets, "a title")
+        assert not other.images and not other.collections, "draw on the axis you were given, not on the current one"
+        heatmap = [t.as_tensor(image.get_array().copy()) for image in axis.images] + [
+            t.as_tensor(mesh.get_array().copy()).reshape(9, 9) for mesh in axis.collections if mesh.get_array() is not None
+        ]
+        assert any(drawn.shape == (9, 9) and t.allclose(drawn.float(), matrix.abs()) for drawn in heatmap), (
+            "show the absolute values of the matrix, reading position on the vertical axis (`utils.show_matrix` does that)"
+        )
+        circles = _circle_centers(axis)
+        assert circles == {(written, reader) for reader, written in where}, (
+            f"`targets` is true at [t, s] = {where}, so the circles belong at x = s, y = t; yours are at (x, y) = {sorted(circles)}"
+        )
+    finally:
+        plt.close("all")
+    print("All tests in `test_plot_lookup` passed!")
+
+
+def test_plot_guesses(plot_guesses: Callable) -> None:
+    """The bars may be upright or horizontal, and the intervals may come from `vlines`, `hlines`, `plot` or error bars."""
+    import matplotlib.pyplot as plt
+    from matplotlib.container import BarContainer
+
+    from part4_mamba2_ssd.utils import bootstrap_interval
+
+    generator = t.Generator().manual_seed(0)
+    study = {name: (-5 * t.rand(6, 4, generator=generator) - 1, t.rand(6, 4, generator=generator) < 0.5) for name in ("one", "two", "three")}
+    figure, axis = plt.subplots()
+    try:
+        plot_guesses(axis, study)
+        bars = [(bar, box.orientation == "horizontal") for box in axis.containers if isinstance(box, BarContainer) for bar in box]
+        assert len(bars) == 3, f"three conditions make three bars, got {len(bars)}"
+        lying = bars[0][1]
+        start = (lambda bar: (bar.get_y(), bar.get_height())) if lying else (lambda bar: (bar.get_x(), bar.get_width()))
+        bars = sorted((bar for bar, _ in bars), key=lambda bar: start(bar)[0])
+        stats = t.tensor([bootstrap_interval(values.mean(1)) for values, _ in study.values()], dtype=t.float64)
+        ends = t.tensor([bar.get_width() if lying else bar.get_height() for bar in bars], dtype=t.float64)
+        in_order = [t.allclose(ends, order, atol=1e-4) for order in (stats[:, 0], stats[:, 0].flip(0))]  # barh is often drawn top to bottom
+        assert any(in_order), "the bars should be the mean log-probs, in the order of `study`"
+        lines = [t.as_tensor(line.get_xydata().copy(), dtype=t.float64) for line in axis.lines]
+        lines += [t.as_tensor(part.copy(), dtype=t.float64) for lot in axis.collections if hasattr(lot, "get_segments") for part in lot.get_segments()]
+        across, along = (1, 0) if lying else (0, 1)
+        rows = list(zip(study, stats.tolist()))
+        for bar, (name, (_, low, high)) in zip(bars, rows if in_order[0] else rows[::-1]):
+            first, width = start(bar)
+            allowed = 0.15 * (high - low)  # your bootstrap may use other random picks
+            assert any(
+                len(line) > 1 and (line[:, across] >= first).all() and (line[:, across] <= first + width).all()
+                and abs(line[:, along].min() - low) < allowed and abs(line[:, along].max() - high) < allowed for line in lines
+            ), f'the bar of "{name}" needs its 95% interval over sequences, from {low:.2f} to {high:.2f}: average each sequence first'
+    finally:
+        plt.close("all")
+    print("All tests in `test_plot_guesses` passed!")
+
+
+# ---------------------------------------------------------------- Part 5
+
+
+def test_edit_gap(edit_gap: Callable, inputs_cls: type) -> None:
+    inputs = _random_scan_inputs(inputs_cls, batch=2)
+    kept = {name: getattr(inputs, name).clone() for name in ("gate", "X", "dt", "log_decay", "B", "C")}
+    gap = slice(4, 9)
+    start = t.randn(2, 3, 4, 5, generator=t.Generator().manual_seed(1), dtype=t.float64)
+
+    def state_after_gap(source, fade, write):
+        state = start.clone()
+        for position in range(4, 9):
+            if fade:
+                state = kept["log_decay"][:, position].exp()[..., None, None] * state
+            if write:
+                state = state + t.einsum("bhp,bh,bn->bhpn", kept["X"][:, position], kept["dt"][:, position], kept["B"][:, position])
+        return state
+
+    for fade in (True, False):
+        for write in (True, False):
+            edited = edit_gap(inputs, gap, fade, write)
+            _, state = _loop_scan((edited.X * edited.dt[..., None])[:, gap], edited.log_decay[:, gap], edited.B[:, gap], edited.C[:, gap], start)
+            _close(state, state_after_gap(inputs, fade, write), f"wrong state after the gap for fade={fade}, write={write}", 1e-9)
+            assert t.equal(edited.X, kept["X"]), "`X` also feeds the skip connection, so leave it alone"
+            assert t.equal(edited.gate, kept["gate"]) and t.equal(edited.C, kept["C"]), "`gate` and `C` must stay as they were"
+            for name in ("log_decay", "B", "dt"):
+                old, new = kept[name], getattr(edited, name)
+                assert t.equal(new[:, :4], old[:, :4]) and t.equal(new[:, 9:], old[:, 9:]), f"`{name}` changed outside the gap"
+    for name, value in kept.items():
+        assert t.equal(getattr(inputs, name), value), "return new inputs; don't modify the old ones in place"
+    print("All tests in `test_edit_gap` passed!")
+
+
+@t.no_grad()
+def test_gap_study(gap_study: Callable, lm_cls: type, config_cls: type) -> None:
+    config = _tiny_config(config_cls, n_layers=3)
+    model = _randomise(lm_cls(config), seed=5)
+    generator = t.Generator().manual_seed(2)
+    first, filler = t.randint(0, 30, (3, 8), generator=generator), t.randint(0, 30, (3, 5), generator=generator)
+    tokens = t.cat([first, filler, first], dim=1)
+    result = gap_study(model, first, filler, [0, 2])
+    assert set(result) == {(True, True), (True, False), (False, True), (False, False)}, "use the keys (fade, write)"
+
+    def edit(fade, write):
+        def apply(inputs):
+            log_decay, keys = inputs.log_decay.clone(), inputs.B.clone()
+            log_decay[:, 8:13] *= float(fade)
+            keys[:, 8:13] *= float(write)
+            return type(inputs)(inputs.gate, inputs.X, inputs.dt, log_decay, keys, inputs.C)
+        return apply
+
+    for (fade, write), scores in result.items():
+        log_probs = model(tokens, edit_inputs={0: edit(fade, write), 2: edit(fade, write)}).log_softmax(-1)
+        expected = t.stack([t.stack([log_probs[b, i, tokens[b, i + 1]] for i in range(17, 20)]).mean() for b in range(3)])
+        _close(scores, expected, f"wrong copy score for fade={fade}, write={write}: edit the filler's positions in every layer of `layers` "
+               "at once, and score the second copy only")
+    spread = t.stack(list(result.values()))
+    assert (spread[0] - spread[1:]).abs().amax(dim=1).min() > 1e-5
+    print("All tests in `test_gap_study` passed!")
+
+
+def test_take_entries(take_entries: Callable) -> None:
+    generator = t.Generator().manual_seed(0)
+    matrix, other = t.randn(2, 2, 3, 10, 10, generator=generator).tril()
+    kept = matrix.clone(), other.clone()
+    gap = slice(3, 7)
+    for written in (slice(0, 3), gap):
+        expected = matrix.clone()
+        for reader in range(7, 10):
+            for position in range(written.start, written.stop):
+                expected[:, :, reader, position] = other[:, :, reader, position]
+        mixed = take_entries(matrix, other, gap, written)
+        assert t.equal(matrix, kept[0]) and t.equal(other, kept[1]), "return a copy; don't modify the matrices in place"
+        assert t.equal(mixed, expected), (
+            f"gap={gap}, written={written}: only readers from position {gap.stop} on, and only the columns in `written`, come from `other`"
+        )
+    print("All tests in `test_take_entries` passed!")

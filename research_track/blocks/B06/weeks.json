@@ -1,0 +1,540 @@
+{
+  "unit": "Read intermediate states",
+  "weeks": {
+    "W26": {
+      "name": "Who supplies the decoded word?",
+      "host": "7.1",
+      "guide": "lenses.md",
+      "focus": "L5",
+      "assignments": [
+        "L4",
+        "L5",
+        "A57",
+        "L6"
+      ],
+      "investigation": "Cross two receiver templates with two donor states. Compare raw, tuned and templated readouts at the same site.",
+      "output": "Match logit, tuned and templated readouts. Intervene on the target template with source held fixed.",
+      "check": "State the target for each method and report a prompt-only control and full-phrase score.",
+      "statistics": {
+        "family": "Training variation",
+        "case": "A tuned lens loses to a raw lens on one fit.",
+        "check": "Keep donor, inputs and labels fixed. Vary translator fit and calibration sample independently before claiming a method difference.",
+        "connection": "At transfer from W18, judge whether refitting a translator rescues a changed basis. Keep separate the target token, donor state and wording of the receiver prompt."
+      },
+      "ideas": [
+        {
+          "id": "I12",
+          "title": "Did the tuned lens learn the answer?",
+          "kind": "ideas",
+          "location": "Item 12"
+        }
+      ]
+    },
+    "W27": {
+      "name": "What does the Jacobian average?",
+      "host": "8.2",
+      "guide": "lenses.md",
+      "focus": "L7",
+      "assignments": [
+        "L7",
+        "L8",
+        "A58"
+      ],
+      "investigation": "Derive the two-token Jacobian, check the missing causal block and run experiment 2 in Five Experiments at small and large scales.",
+      "output": "Run Lab 2. Finite-difference every block and derive when one global transformation fails.",
+      "check": "Match finite differences to ordinary derivatives before testing alternative backward rules. Show the failure of one global map.",
+      "statistics": {
+        "family": "Paired effects",
+        "case": "Compare a mean Jacobian and a local Jacobian against the same finite differences.",
+        "check": "Use matched perturbations. Near-zero reference effects can explode relative errors. Report absolute errors too.",
+        "connection": "A two-token Jacobian can have a nonzero future write even where the same-position derivative is zero. Draw the missing block before viewing the formula."
+      },
+      "ideas": [
+        {
+          "id": "I03",
+          "title": "When does the tangent pick the wrong head?",
+          "kind": "ideas",
+          "location": "Item 3"
+        }
+      ]
+    },
+    "W28": {
+      "name": "Does the plus survive fair scoring?",
+      "host": "7.1",
+      "guide": "lenses.md",
+      "focus": "L9",
+      "assignments": [
+        "L9",
+        "L10",
+        "L11"
+      ],
+      "investigation": "Run the weighted-map CPU analogue. Specify the paired J++ reproduction with a common vocabulary and fixed or selected layer.",
+      "output": "Compare fixed versus best-layer scores and a common vocabulary. Repeat with shuffled labels.",
+      "check": "Score truth and policy separately. Include random groups and shuffled labels. Only a verified released-map run earns the J++ reproduction label.",
+      "statistics": {
+        "family": "Thresholds and prevalence",
+        "case": "Compare J++ recall at ten with and without a vocabulary mask.",
+        "check": "Changing eligible tokens changes the task. Fix masks, acceptable answers and layers. Top-k recovery differs from detector recall at a threshold.",
+        "connection": "A single comparison may cover L9–L11 if it identifies the layer search, specifies the donor boundary and names the prompt-only baseline. Record the frozen-layer and best-layer results separately."
+      },
+      "ideas": [
+        {
+          "id": "Q04",
+          "title": "Is J++ selecting words or discovering computations?",
+          "kind": "research bet",
+          "location": "Research bets row 4"
+        },
+        {
+          "id": "Q05",
+          "title": "Can a weak nonlinearity beat J++ fairly?",
+          "kind": "research bet",
+          "location": "Research bets row 5"
+        }
+      ]
+    },
+    "W29": {
+      "name": "A sentence from a vector",
+      "host": "7.3",
+      "guide": "lenses.md",
+      "focus": "L16",
+      "assignments": [
+        "L15",
+        "A59",
+        "L16",
+        "L17"
+      ],
+      "investigation": "Cross donor and question in the same oracle. Start from controlled cue substitutions if the checkpoint is unavailable.",
+      "output": "Try an activation oracle. Keep questions fixed while swapping donors. Include text-only controls.",
+      "check": "Include a question-only baseline, an absent cue and a site check. Label unavailable inference explicitly.",
+      "statistics": {
+        "family": "Power and decisions",
+        "case": "An oracle appears accurate on twelve positive donors.",
+        "check": "Predefine a tolerable false-description rate and include absent-cue cases. More positives cannot estimate the false-positive rate.",
+        "connection": "Translate W27 into a verbalizer question. Which position was the information measured at and which positions can that state affect? Ask whether the reader might be supplying the missing computation."
+      }
+    },
+    "W30": {
+      "name": "How much does the reader invent?",
+      "host": "7.2",
+      "guide": "lenses.md",
+      "focus": "L19",
+      "assignments": [
+        "L19",
+        "L20",
+        "L21",
+        "A62"
+      ],
+      "investigation": "Compare a text-only reader and a donor-conditioned reader with abstentions enabled.",
+      "output": "Score unanswerable cases, risk at matched coverage and confidence under donor swaps.",
+      "check": "Report selective error at equal coverage plus a frozen-threshold transfer test. Retain unanswered cases.",
+      "statistics": {
+        "family": "Averaging",
+        "case": "A verbalizer improves among answered cases after abstaining more.",
+        "check": "Show coverage, selective risk and errors per original item. Compare at matched coverage and report frozen-threshold transfer separately.",
+        "connection": "Compare selecting a favorable layer in W28 with selecting an easy subset by abstaining. Require the denominator for both gains. A selection rule learned on validation can be evaluated on test."
+      },
+      "ideas": [
+        {
+          "id": "F04",
+          "title": "Did the new lens win or get more guesses?",
+          "kind": "possible post",
+          "evidence": "A fixed-layer and best-layer comparison with a common vocabulary, prompt-only baseline and shuffled targets."
+        },
+        {
+          "id": "Q16",
+          "title": "Does a model know when an explanation needs more evidence?",
+          "kind": "research bet",
+          "location": "Research bets row 16"
+        }
+      ]
+    }
+  },
+  "readings": {
+    "L4": {
+      "title": "Eliciting Latent Predictions from Transformers with the Tuned Lens",
+      "url": "https://arxiv.org/abs/2303.08112",
+      "track": "Lenses",
+      "year": "2023",
+      "topic": "Readouts",
+      "mode": "Read",
+      "task": "Derive the KL distillation objective and test whether a translator learns more than a mean shift."
+    },
+    "L5": {
+      "title": "Patchscopes, A Unifying Framework for Inspecting Hidden Representations of Language Models",
+      "url": "https://arxiv.org/abs/2401.06102",
+      "track": "Lenses",
+      "year": "2024",
+      "topic": "Readouts",
+      "mode": "Replicate",
+      "task": "Hold the donor fixed. Change the receiver prompt, then the injection depth. Find a template-induced reversal."
+    },
+    "A57": {
+      "title": "Verbalizable Representations Form a Global Workspace in Language Models",
+      "url": "https://transformer-circuits.pub/2026/workspace/index.html",
+      "track": "Anthropic",
+      "year": "2026",
+      "topic": "Verbalization",
+      "mode": "Replicate",
+      "task": "Reproduce an intermediate-variable readout on an open model. Test which token ranks actually predict a change under intervention."
+    },
+    "L6": {
+      "title": "Verbalizable Representations Form a Global Workspace in Language Models",
+      "url": "https://transformer-circuits.pub/2026/workspace/index.html",
+      "track": "Lenses",
+      "year": "2026",
+      "topic": "Workspace",
+      "mode": "Read",
+      "task": "Separate extraction from use with a two-hop question. Compare the template and oracle lens appendices for phrases."
+    },
+    "L7": {
+      "title": "Jacobian lens walkthrough and fitting code",
+      "url": "https://github.com/anthropics/jacobian-lens",
+      "track": "Lenses",
+      "year": "2026",
+      "topic": "Workspace",
+      "mode": "Replicate",
+      "task": "Test the two-position analytic Jacobian before trying a real donor. Vary sequence length and compare a same-position estimate."
+    },
+    "L8": {
+      "title": "R-lens, Making J-lens More Faithful on Early Layers",
+      "url": "https://www.lesswrong.com/posts/nv8oedrnLXKRzNEL9/r-lens-making-j-lens-more-faithful-on-early-layers",
+      "track": "Lenses",
+      "year": "2026",
+      "topic": "Workspace",
+      "mode": "Read",
+      "task": "Trace the modified backward pass through a normalization layer. Identify where its derivative departs from finite differences."
+    },
+    "A58": {
+      "title": "Circuits Updates – October 2026",
+      "url": "https://transformer-circuits.pub/2026/october-update/index.html",
+      "track": "Anthropic",
+      "year": "2026",
+      "topic": "Verbalization",
+      "mode": "Read",
+      "task": "Ablate the cluster weights, propagation rule and vocabulary filtering separately before comparing lens quality."
+    },
+    "L9": {
+      "title": "J++ Lens, Jacobian Filtering Enables More Faithful Workspace Lenses",
+      "url": "https://www.lesswrong.com/posts/nc9dHfcB22JdMzGbr/paper-j-lens-jacobian-filtering-enables-more-faithful",
+      "track": "Lenses",
+      "year": "2026",
+      "topic": "Workspace",
+      "mode": "Replicate",
+      "task": "Explain the ablations in Table 2. Compare a fixed layer with the best of seven under identical vocabulary filters."
+    },
+    "L10": {
+      "title": "J++ Lens reference implementation",
+      "url": "https://github.com/safety-research/jpp_lens",
+      "track": "Lenses",
+      "year": "2026",
+      "topic": "Workspace",
+      "mode": "Replicate",
+      "task": "Run the CPU tests, inspect the checkpoint layout and plan a matched-donor readout before downloading weights."
+    },
+    "L11": {
+      "title": "WorkspaceBench, Evaluating Interpretability Methods for the Global Workspace",
+      "url": "https://www.lesswrong.com/posts/Zeg2JztbdhguL48uH/workspacebench-evaluating-interpretability-methods-for-the",
+      "track": "Lenses",
+      "year": "2026",
+      "topic": "Workspace",
+      "mode": "Read",
+      "task": "Choose two held-out task families and identify one where text inversion would let a reader infer the intermediate."
+    },
+    "L15": {
+      "title": "LatentQA, Teaching LLMs to Decode Activations Into Natural Language",
+      "url": "https://arxiv.org/abs/2412.08686",
+      "track": "Lenses",
+      "year": "2024",
+      "topic": "Verbalizers",
+      "mode": "Read",
+      "task": "Draw donor and reader inputs and determine which paths can leak the answer independently of the patched state."
+    },
+    "A59": {
+      "title": "Activation oracles: Training and evaluating LLMs as general-purpose activation explainers",
+      "url": "https://alignment.anthropic.com/2025/activation-oracles/",
+      "track": "Anthropic",
+      "year": "2025",
+      "topic": "Verbalization",
+      "mode": "Read",
+      "task": "Compare a question-conditioned activation reader with the same reader given only the question and a mismatched activation."
+    },
+    "L16": {
+      "title": "Activation oracles, Training and evaluating LLMs as general-purpose activation explainers",
+      "url": "https://alignment.anthropic.com/2025/activation-oracles/",
+      "track": "Lenses",
+      "year": "2025",
+      "topic": "Verbalizers",
+      "mode": "Replicate",
+      "task": "Run one matched cue swap and compare the oracle with an identical question without donor activations."
+    },
+    "L17": {
+      "title": "Activation oracles, paper release and demo",
+      "url": "https://github.com/adamkarvonen/activation_oracles",
+      "track": "Lenses",
+      "year": "2025",
+      "topic": "Verbalizers",
+      "mode": "Replicate",
+      "task": "Load a matching adapter. Log selected positions, layer convention and injection scale before interpreting output."
+    },
+    "L19": {
+      "title": "How do we know if activation verbalizers are telling us anything about activations?",
+      "url": "https://millicentli.github.io/blog/act_verb_eval.html",
+      "track": "Lenses",
+      "year": "2026",
+      "topic": "Evaluation",
+      "mode": "Read",
+      "task": "Draft the strongest text-only baseline and identify a claim that only the correct activation could support."
+    },
+    "L20": {
+      "title": "Building Better Activation Oracles",
+      "url": "https://arxiv.org/abs/2606.02609",
+      "track": "Lenses",
+      "year": "2026",
+      "topic": "Verbalizers",
+      "mode": "Read",
+      "task": "Isolate one recipe change to test on held-out objects and one model-size confound."
+    },
+    "L21": {
+      "title": "Confidence and Calibration of Activation Oracles for Reliable Interpretation of Language Model Internals",
+      "url": "https://arxiv.org/abs/2605.26045",
+      "track": "Lenses",
+      "year": "2026",
+      "topic": "Evaluation",
+      "mode": "Read",
+      "task": "Fit an abstention threshold on validation data. Check accuracy versus coverage after switching languages."
+    },
+    "A62": {
+      "title": "Emergent Introspective Awareness in Large Language Models",
+      "url": "https://transformer-circuits.pub/2025/introspection/index.html",
+      "track": "Anthropic",
+      "year": "2025",
+      "topic": "Verbalization",
+      "mode": "Read",
+      "task": "Run sham and concept injections in blind order. Score detection and correctly naming the injected content separately."
+    }
+  },
+  "targets": {
+    "L4": {
+      "kind": "source",
+      "assignment_ids": [
+        "L4"
+      ],
+      "introduced": 26,
+      "r2": 28,
+      "r3": 34,
+      "focus": "Distilling final predictions",
+      "principle": "A tuned lens learns a layer-specific affine translation toward the final predictive distribution.",
+      "changed_case": "Restrict the translator to a mean shift and compare held-out KL.",
+      "transfer": "Predict whether a lens distilled from the badge-reward policy should track numerical truth or the chosen badge."
+    },
+    "L5": {
+      "kind": "source",
+      "assignment_ids": [
+        "L5"
+      ],
+      "introduced": 26,
+      "r2": 28,
+      "r3": 34,
+      "focus": "Receiver prompt effects",
+      "principle": "The receiver can supply an apparent interpretation through its own prompt.",
+      "changed_case": "Change only the receiver template while keeping the donor fixed.",
+      "transfer": "Design a crossed comparison separating a policy change in the donor from a changed reader after training."
+    },
+    "A57": {
+      "kind": "source",
+      "assignment_ids": [
+        "A57",
+        "L6"
+      ],
+      "introduced": 26,
+      "r2": 28,
+      "r3": 34,
+      "focus": "Phrases and causal use",
+      "principle": "A first token can match several phrases. Even a readable phrase may have little impact on the final answer.",
+      "changed_case": "Score the full phrase, then replace the intermediate and predict the second hop.",
+      "transfer": "Design a two-word object test separating a readable alternative from one influencing the policy’s final action."
+    },
+    "M09": {
+      "kind": "math",
+      "assignment_ids": [],
+      "introduced": 26,
+      "r2": 28,
+      "r3": 34,
+      "focus": "Workspace Jacobians",
+      "principle": "Draw a two-token derivative matrix with the causal zero.",
+      "changed_case": "Include one future write, then keep the diagonal only.",
+      "transfer": "Name a case where average sensitivity predicts the wrong intervention.",
+      "title": "From Jacobians to a readable vocabulary"
+    },
+    "L7": {
+      "kind": "source",
+      "assignment_ids": [
+        "L7"
+      ],
+      "introduced": 27,
+      "r2": 29,
+      "r3": 35,
+      "focus": "Reachable Jacobians",
+      "principle": "The J-Lens sums derivatives over reachable targets before averaging over sources and prompts.",
+      "changed_case": "Drop future positions in a two-token model with cross-token copying.",
+      "transfer": "Explain why a checkpoint comparison should match prompt lengths when later positions contribute to the average Jacobian."
+    },
+    "L8": {
+      "kind": "source",
+      "assignment_ids": [
+        "L8"
+      ],
+      "introduced": 27,
+      "r2": 29,
+      "r3": 35,
+      "focus": "Modified backward rules",
+      "principle": "Relevance propagation can assign a different backward signal from the ordinary derivative.",
+      "changed_case": "Compare both rules through normalization against a finite difference.",
+      "transfer": "Distinguish an apparent checkpoint change caused by a new backward rule from a change in forward behavior."
+    },
+    "A58": {
+      "kind": "source",
+      "assignment_ids": [
+        "A58"
+      ],
+      "introduced": 27,
+      "r2": 29,
+      "r3": 35,
+      "focus": "Separating J++ improvements",
+      "principle": "Backward rules, cluster weights and token filters can each change rankings.",
+      "changed_case": "Restore one original setting at a time on identical inputs.",
+      "transfer": "Name a matched readout comparison that prevents a vocabulary update from looking like newly learned knowledge."
+    },
+    "L9": {
+      "kind": "source",
+      "assignment_ids": [
+        "L9"
+      ],
+      "introduced": 28,
+      "r2": 30,
+      "r3": 36,
+      "focus": "Seven chances to succeed",
+      "principle": "Selecting the best of seven layers can inflate apparent intermediate recall.",
+      "changed_case": "Preselect one layer per method and share the vocabulary mask.",
+      "transfer": "Predict what happens when reporting the best of seven training-source rankings on the same tiny validation set."
+    },
+    "L10": {
+      "kind": "source",
+      "assignment_ids": [
+        "L10"
+      ],
+      "introduced": 28,
+      "r2": 30,
+      "r3": 36,
+      "focus": "Matching lens and donor",
+      "principle": "A released map assumes a particular donor, residual site and output stack.",
+      "changed_case": "Check hook alignment on a known token before comparing checkpoints.",
+      "transfer": "Check the lens file matches the retrained donor before attributing lost object readouts to data removal."
+    },
+    "L11": {
+      "kind": "source",
+      "assignment_ids": [
+        "L11"
+      ],
+      "introduced": 28,
+      "r2": 30,
+      "r3": 36,
+      "focus": "Intermediate answer leakage",
+      "principle": "A reader may infer a benchmark intermediate directly from the visible prompt.",
+      "changed_case": "Remove activations and repeat on two unseen task families.",
+      "transfer": "Explain how a source identifier embedded in document formatting could let a reader bypass hidden evidence."
+    },
+    "L15": {
+      "kind": "source",
+      "assignment_ids": [
+        "L15"
+      ],
+      "introduced": 29,
+      "r2": 31,
+      "r3": 37,
+      "focus": "LatentQA information paths",
+      "principle": "Answer information can reach the reader through question wording or the injected state.",
+      "changed_case": "Hold the state fixed and reverse a leading question.",
+      "transfer": "Draw a route from demonstration wording to the reader’s answer that bypasses the proposed internal objective."
+    },
+    "A59": {
+      "kind": "source",
+      "assignment_ids": [
+        "A59",
+        "L16"
+      ],
+      "introduced": 29,
+      "r2": 31,
+      "r3": 37,
+      "focus": "Question and donor effects",
+      "principle": "A question selects an aspect of the donor. The question alone can suggest an answer.",
+      "changed_case": "Fix the question and change the donor, then do the reverse. Include a question-only control.",
+      "transfer": "With identical questions, predict which oracle claims should follow a swapped badge state across new tasks."
+    },
+    "L17": {
+      "kind": "source",
+      "assignment_ids": [
+        "L17"
+      ],
+      "introduced": 29,
+      "r2": 31,
+      "r3": 37,
+      "focus": "Oracle injection conventions",
+      "principle": "An adapter expects particular donor positions, depth and injection scale.",
+      "changed_case": "Shift the capture site one block on a known positive.",
+      "transfer": "Predict how a change in activation magnitude after training could distort an oracle using fixed injection strength."
+    },
+    "L19": {
+      "kind": "source",
+      "assignment_ids": [
+        "L19"
+      ],
+      "introduced": 30,
+      "r2": 32,
+      "r3": 38,
+      "focus": "Strong text-only explanations",
+      "principle": "Plausible prose can rest entirely on clues available without an activation.",
+      "changed_case": "Hide the donor text and test which unseen cue was present.",
+      "transfer": "Estimate how much of a purported politeness feature a reader could explain from honorifics alone."
+    },
+    "L20": {
+      "kind": "source",
+      "assignment_ids": [
+        "L20"
+      ],
+      "introduced": 30,
+      "r2": 32,
+      "r3": 38,
+      "focus": "Reader training confounds",
+      "principle": "A larger reader can mimic a gain attributed to the training recipe.",
+      "changed_case": "Match model size before testing one recipe change on novel objects.",
+      "transfer": "Separate gains from extra reader supervision and changes to the donor’s writing style using a crossed comparison."
+    },
+    "L21": {
+      "kind": "source",
+      "assignment_ids": [
+        "L21"
+      ],
+      "introduced": 30,
+      "r2": 32,
+      "r3": 38,
+      "focus": "Selective accuracy",
+      "principle": "Abstaining more often can raise accuracy while reducing useful coverage.",
+      "changed_case": "Evaluate a frozen threshold across languages. Separately compare risk at matched coverage.",
+      "transfer": "Explain why a politeness detector might look more accurate after declining every ambiguous sarcastic example."
+    },
+    "A62": {
+      "kind": "source",
+      "assignment_ids": [
+        "A62"
+      ],
+      "introduced": 30,
+      "r2": 32,
+      "r3": 38,
+      "focus": "Detecting versus naming",
+      "principle": "Detecting a perturbation and identifying the injected concept require distinct evidence.",
+      "changed_case": "Separate sham detection from correctly naming a blinded concept injection.",
+      "transfer": "Predict the false-positive pattern of a model that describes any unfamiliar style edit as increased friendliness."
+    }
+  }
+}

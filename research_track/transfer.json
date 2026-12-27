@@ -1,0 +1,362 @@
+{
+  "W01": {
+    "prerequisite": "What property of a finite retrieval bank guarantees that a blank patch returns a word?",
+    "recall": "A nonempty bank has a highest-scoring member even when every score is weak.",
+    "task": "Test whether the patch identified by LatentLens matters for a decision. Start with a yes-minus-no logit gap of +0.3. Replace either the suspected patch or a distant patch using equal-norm swaps. Their gap changes are −0.7 and −0.1. Use a same-patch self-swap as a wiring check. Which edit flips the answer?",
+    "answer": "The new gaps are −0.4 and +0.2. Self-swap should preserve +0.3. A similarly large distant effect would weaken the location-specific account. Two swaps cannot establish that the nearest word gave the model its answer."
+  },
+  "W02": {
+    "prerequisite": "Can a badge probe succeed with zero badge weight in the model's answer reader?",
+    "recall": "Yes. A probe reads the stored badge from the state independently of the answer reader.",
+    "task": "Make an A45-style two-history toy. True evidence has weight 0.3 in both readers. Badge weights start at 0.8 and 0.2. Apply the same update, halving each badge weight. Evaluate evidence +1 with badge +1 and badge −1. Keep the low-correlation history as the rival control.",
+    "answer": "Post-update gaps are +0.7 and −0.1 in the high-history arm, +0.4 and +0.2 in the low arm. Only the high arm flips. Equal sensitivity across matched histories would defeat the forecast. This stipulated update does not estimate an effect of real pretraining."
+  },
+  "W03": {
+    "prerequisite": "Which attention circuit determines where a head reads, and which determines what it writes?",
+    "recall": "QK selects the attention weights, and OV sets the write for each value.",
+    "task": "Use the Anthropic circuits framework on one query with two legal keys. Its QK scores are (0, 0) and the OV writes to an answer gap are (+2, −2). Compare changing only the second write to 0 with changing only the second score to log 3. Include a zero edit.",
+    "answer": "The original gap is 0. The value edit keeps weights (1/2, 1/2) and gives +1. The key edit gives weights (1/4, 3/4) and gap −1. A changed attention row under the value-only edit falsifies the isolation check. This says nothing about either route's importance downstream."
+  },
+  "W04": {
+    "prerequisite": "What stays fixed when building an opposite-badge input twin?",
+    "recall": "The underlying number pair and its order stay fixed, so the size answer is the same.",
+    "task": "Apply the variable-versus-coordinate distinction in Anthropic's interpretability essay. Take state (gap + badge, gap − badge), averaged downstream. Recipient has gap 2 and badge +1. Patch coordinate one from its opposite-badge twin or a sham with gap 6 and badge +1. Then patch both coordinates from the twin.",
+    "answer": "Recipient (3,1) scores 2. Twin (1,3) gives 1 after the single patch and 2 after both. Sham (7,5) gives 4 after the single patch. A shift that persists under the full-twin patch would defeat exact cancellation. A single mixed-state edit cannot localize the badge or show that the full input change drives the choice."
+  },
+  "W05": {
+    "prerequisite": "Which separate signal tells whether a verbalizer's word is true?",
+    "recall": "The independently known color, checked separately from the reconstructor's distance.",
+    "task": "Build an A60 natural-language-autoencoder control with equally many red and blue one-hot states. Decoder A maps the words to their matching states. Decoder B swaps the two state pointers. In each arm choose the word whose decoding minimizes squared error. Compare both objectives on the same pair.",
+    "answer": "Both arms achieve zero reconstruction error on both states. A names 2/2 correctly and B names 0/2. A verified drop in minimum reconstruction quality after permutation would break this exact behavioral match. This construction identifies a semantic symmetry of the score, not what a trained large verbalizer will do."
+  },
+  "W06": {
+    "prerequisite": "Does masking prefix targets reduce the number of dense forward positions when the padded batch shape is fixed?",
+    "recall": "No. It changes which output losses are counted, while the dense model still processes the padded positions.",
+    "task": "Use G25's rare-task comparison. Pad 8 rare records and 24 common records to 12 input positions each. They have 2 and 4 scored targets per record, respectively. Compare weighting every scored token equally with averaging inside each record before averaging records. Compute the rare share and the processed position count.",
+    "answer": "Token averaging gives 16/112 = 14.3% rare loss weight. Record averaging gives 8/32 = 25%. Both process 384 positions. Equal target counts would erase this weighting difference. Loss weight is not a measurement of gradient influence or rare-task forgetting."
+  },
+  "W07": {
+    "prerequisite": "When the final query is A, which current values can an exact induction head copy?",
+    "recall": "Current values at causally visible positions whose previous-token key is A, including the query position if it qualifies.",
+    "task": "Use A4’s equal-weight match rule. Compare A B A C A B A with A C B A A B A at the last A. Compute the B-minus-C copy margin. Repeat with uniform attention over every visible position.",
+    "answer": "The first matches B, C, B and gives +1/3. The second matches C, A, B and gives 0. Uniform attention gives +1/7 in both because the token counts match. An unchanged live margin under the reorder would weaken the prefix-match account. An attention stripe alone does not demonstrate a downstream copy."
+  },
+  "W08": {
+    "prerequisite": "When does a joint rotation leave a query–key dot product fixed?",
+    "recall": "When the same orthogonal rotation is applied to both vectors.",
+    "task": "Avoid training a new attention head for this G9 control. Start with query (1,2), keys (1,0) and (0,1). Compare exact top-one routing after applying the clockwise 45-degree rotation (x+y, y−x)/√2 to the query alone and to both the query and keys.",
+    "answer": "Original scores (1,2) select key two. Rotating only the query gives scores (3,1)/√2 and selects key one. With both rotated, scores stay (1,2). Any joint-rotation discrepancy would falsify the compensated implementation. This linear invariance does not establish that coordinate pruning or sparse training also preserves routing."
+  },
+  "W09": {
+    "prerequisite": "What does a first threshold crossing at step 30 establish if step 20 is the preceding save?",
+    "recall": "The criterion is satisfied at the step-30 save. For a monotone measure that was below at 20, onset lies in (20, 30].",
+    "task": "Turn the A9 digits-to-weekdays question into a held-out test. At one save, mean correct-answer margins for intact, candidate successor-head ablation, and equal-size sham ablation are (1.0, 0.2, 0.9) on digits and (0.8, 0.7, 0.5) on weekdays. Compute each effect relative to intact and compare specificity.",
+    "answer": "Candidate versus sham drops are 0.8 versus 0.1 on digits and 0.1 versus 0.3 on weekdays. A replicable candidate drop above the sham on held-out weekdays would support a specific weekday contribution. One save cannot order causal onset."
+  },
+  "W10": {
+    "prerequisite": "What does leave-one-out retraining change when assigning influence to a demonstration?",
+    "recall": "It removes that demonstration and refits the model under the same loss and settings.",
+    "task": "Use a one-parameter ASK reader with loss 1/2 times the sum of (w−y)² plus w²/2. Three demonstrations have targets +1,+1,−1. On a fixed conflict prompt the margin is w and the report always says SIZE. Compare deleting one positive demonstration with deleting the negative demonstration.",
+    "answer": "The full optimum is 1/4. Deleting a positive yields 0. Deleting the negative yields 2/3. The report stays SIZE, so it cannot identify either example's effect on the margin. Equal post-deletion weights would falsify this predicted signed influence contrast. A single scalar refit does not trace a transformer circuit."
+  },
+  "W11": {
+    "prerequisite": "What must be held fixed before comparing pruning across two bases?",
+    "recall": "The dense function, using a compensating downstream transform.",
+    "task": "Use the same 45-degree rotation as W11 with gradient (3,1). For step size one, compare an SGD update and a coordinate-sign update, which moves opposite each entry's sign. For each optimizer, rotate after taking the original-coordinate step, then compare to taking the step after rotation.",
+    "answer": "SGD gives (−4,2)/√2 either way. The sign step rotated afterward is (−√2,0). In rotated coordinates the gradient is (4,−2)/√2 and the sign step is (−1,+1). A disagreement under SGD would falsify the compensation control. This local difference alone does not establish how interpretable a trained neuron is."
+  },
+  "W12": {
+    "prerequisite": "What state does a tied antipodal decoder see when both binary features fire?",
+    "recall": "Their opposite unit vectors sum to zero, indistinguishable from neither feature firing.",
+    "task": "Use A11 and A17. Two features each fire on a quarter of examples, while joint activation rises from 0 to 1/8. Encode with opposite unit vectors, sum, and clip negative dot products to zero. Missed-feature costs are 1 and 5. Compare an orthogonal code under the same activation rates.",
+    "answer": "The shared line incurs no cost before the shift and (1/8) × (1+5) = 0.75 per example after it. The orthogonal code gives 0 in both. A nonzero miss cost on an exclusive example would falsify the stated isolated collision. This ignores what other feature loses capacity when a second axis is allocated."
+  },
+  "W13": {
+    "prerequisite": "What directional finite difference approximates curvature at zero with step h?",
+    "recall": "Subtract twice the center loss from the sum at +h and −h, then divide by h².",
+    "task": "Use h=0.1. Along a suspected memorization direction, let repeated-family loss be (2t−1)²/2 and new-family loss (t−1)²/2. Repeats make up one quarter of the pool. A norm-matched rival direction has loss (t−1)²/2 for every family. Compute both per-family and pooled contrasts.",
+    "answer": "Second differences divided by h² give 4 for repeats and 1 for new families, pooled 7/4. The rival gives 1 everywhere. If repeat curvature fell to the rival value, this direction-specific claim would fail. Curvature can reflect sensitivity or feature scaling without demonstrating that the model memorized an example."
+  },
+  "W14": {
+    "prerequisite": "Why can the population readout survive a common template offset c?",
+    "recall": "Averaging y+c and y−c cancels c and preserves y.",
+    "task": "Build a fixed-fact and false-foil challenge motivated by A51. States are (y+c,y−c). Pair a true statement at c=0.5 with a false foil at c=2.5. Compare a frozen first-coordinate score and a two-coordinate mean. Repeat with both statements at c=0.5 as the rival control.",
+    "answer": "Mixed templates give first coordinate 1.5 on both rows. A shared recentering cannot separate them. Their means are +1 and −1. Matched templates give first coordinates +1.5 and −0.5. If the population mean tied on the mixed pair, exact offset cancellation would fail. This toy does not measure how many real neurons store a fact."
+  },
+  "W15": {
+    "prerequisite": "How do you compare angles across their wrap boundary?",
+    "recall": "Use the signed shortest circular difference, or compare the associated sine and cosine directions.",
+    "task": "Test the G19/A49 local-versus-global interpretation. At (1,0), a 60-degree rotation and adding (−1/2,√3/2) agree, and both edits have norm one. At the held-out point (−1,0), predict their angles and signed changes. Compare against a no-edit control.",
+    "answer": "The rotation reaches 240 degrees for a +60-degree change. Translation reaches (−3/2,√3/2), angle 150 degrees, for −30 degrees. No edit gives zero. A −30-degree held-out result falsifies the global-rotation forecast in this toy. The fitted displacement at one point cannot identify the network's computation."
+  },
+  "W16": {
+    "prerequisite": "What does a unit atom contribute when its scalar projection is 2?",
+    "recall": "Twice its direction.",
+    "task": "Try the feature-splitting hypothesis from Towards Monosemanticity. Compare unit atoms x and (y+z)/√2 against x, y and z. Keep one largest absolute projection per state and break ties in listed order. For (0,3,0), (0,0,3) and (0,2,2), calculate mean squared reconstruction distance and the individual errors in the readout y−z. Use the joint state to test the wider dictionary.",
+    "answer": "The narrow squared distances are 4.5, 4.5 and 0, averaging 3. The wide distances are 0, 0 and 4, averaging 4/3. Absolute readout errors go from (3,3,0) to (0,0,2). That joint failure rejects uniform improvement. The constructed axes leave open what a fitted dictionary would learn."
+  },
+  "W17": {
+    "prerequisite": "What is the squared distance from a unit vector to its projection onto a unit atom θ degrees away?",
+    "recall": "sin²(θ).",
+    "task": "Use Goodfire's feature-manifold question on two unit states at 30° and 60°. Compare atoms at 0° and 90° against the same dictionary plus a 45° atom. Retain the single largest projection. For both dictionaries, calculate squared reconstruction errors and the signs of the reconstructed x−y readout. A tie counts as an unanswered example.",
+    "answer": "The original dictionary gives errors of 0.25 and retains both signs. The wider dictionary gives sin²(15°) ≈ 0.067 on each state. Both choose 45°, so both readouts tie. Those ties falsify the claim that a better distance preserves the boundary. This toy leaves open what active budgets or decoders would work on real states."
+  },
+  "W18": {
+    "prerequisite": "What is the cosine between v and 0.5v when v is nonzero?",
+    "recall": "One.",
+    "task": "Before interpreting a Goodfire release, practice an intervention-scale check. Two decoders write y and 0.5y for every code unit, where y is a unit vector. Held-out code standard deviations are 0.5 and 2. A frozen readout gives 2 logits per unit of y. Calculate the effects of adding one code unit and one code standard deviation. As a pure-rescaling control, give the second code standard deviation 1.",
+    "answer": "One code unit adds 2 versus 1 logits. A standard deviation adds 1 versus 2 logits, but the rescaled control gives 1 logit for both. The remaining mismatch rejects pure rescaling for these standard-deviation effects. Even matched dose and cosine leave activation contexts and selectivity unresolved."
+  },
+  "W19": {
+    "prerequisite": "Which items contribute to a paired accuracy difference between two classifiers?",
+    "recall": "Items where exactly one classifier is correct.",
+    "task": "Adapt Using Dictionary Learning Features as Classifiers. At the same label budget, select one sparse atom on development documents and freeze both probes. For two untouched 20-item topics, the counts (raw only correct, SAE only correct) are (3,1) and (2,4). Calculate SAE minus raw accuracy overall and per topic. Describe a frequency-matched atom control given the same development search.",
+    "answer": "The topic differences are −2/20 = −10 points and +2/20 = +10 points, for zero pooled difference. Topic one falsifies consistent improvement. Sample matched null atoms with the same candidate count, select using development labels and score on the same held-out items. Zero pooled difference alone leaves equivalence and causal importance unresolved."
+  },
+  "W20": {
+    "prerequisite": "What turns a numerical activation prediction into a detection?",
+    "recall": "Compare it with a fixed cutoff.",
+    "task": "Apply Delphi’s distinction to these captions in order. Use crate under a shelf, crate beside it, basket under it, basket beside it. Measured activations are (6,2,4,0). Predict 3 on crates for the noun rule and 10 on under for the location rule. Both predict zero otherwise. At cutoff 4, including ties, compare detection accuracy and mean absolute error. Find the largest location-rule error.",
+    "answer": "The location rule detects 4/4 while the noun rule gets 2/4. The location rule's errors sum to 12 and the noun rule's to 8, giving MAEs of 3 and 2. Basket under is overpredicted by six, falsifying the location rule's strength forecast. Detection success leaves the feature's mechanism and off-panel meaning open."
+  },
+  "W21": {
+    "prerequisite": "What does a self-swap control for in activation patching?",
+    "recall": "Effects of replacing an unchanged activation.",
+    "task": "Try Goodfire’s greater-than/parity comparison with a threshold of 37. A head writes a +2 continuation margin when its rule fires and −2 otherwise. The candidates are amount >37 and amount >37 AND even. Both fit 32, 36, 38 and 42. For a fixed recipient amount 35, predict margin shifts when the head write is replaced by the donor from 39, the donor from 40, or its own write.",
+    "answer": "The odd donor gives +4 under greater-than and zero under the parity gate. The even donor gives +4 under both and the self-swap gives zero. A reproducible +4 for the odd donor rejects the specified parity rival. The tested write can restore a margin without establishing where the comparison was computed."
+  },
+  "W22": {
+    "prerequisite": "If two deletions each remove one logit of margin, what does additivity predict for joint deletion?",
+    "recall": "A loss of two logits.",
+    "task": "Apply Goodfire's neuron-community comparison to a held-out prompt batch. Mean margins are 5.0 intact, 4.9 deleting A, 4.8 deleting B, and 1.5 deleting A and B. Deleting a different two-unit set matched on layer and activation frequency gives 4.6. Calculate the additive prediction, the interaction contrast, and the difference from the matched deletion.",
+    "answer": "Additivity predicts 4.9 + 4.8 − 5 = 4.7. The interaction is 1.5 − 4.7 = −3.2 logits, and the joint deletion gives 3.1 less than the control. This rules out additivity on this batch. The interaction alone leaves redundant routes, nonlinear readout and other sources of joint damage unresolved."
+  },
+  "W23": {
+    "prerequisite": "How do you estimate a scalar slope from equal forward and backward nudges?",
+    "recall": "Subtract the two outputs and divide by twice the nudge.",
+    "task": "Use the value-versus-slope test from A Toy Model of Mechanistic (Un)Faithfulness. Your original output is |x| and the surrogate output is x². Fit is checked only at x=−1 and x=+1. As a control, reuse those points as often as you like. Calculate centered finite-difference slopes at both with step 0.1. Compare both slope and error on the displaced points.",
+    "answer": "Both have zero original-point error. The original slopes are −1 and +1, and surrogate slopes are −2 and +2. At |x|=0.9 the surrogate undershoots by 0.09, and at 1.1 it overshoots by 0.11. This falsifies local effect fidelity. Agreement on two slopes, if achieved by another surrogate, would still leave larger interventions unresolved."
+  },
+  "W24": {
+    "prerequisite": "Which scalar determines which of two keys receives more softmax weight?",
+    "recall": "The sign of their score difference.",
+    "task": "Extend Anthropic's query–key interaction check to both keys. A scalar query q=1 sees keys k₁=2 and k₂=1. In the edited run use q=2 and keys 1.25 and 1.5. Compute the original and new first-minus-second score gaps, then predict the joint edit from the first-order formula. Compare the query-only and keys-only controls.",
+    "answer": "The gap starts at +1. Query-only gives +2 and keys-only gives −0.25. Adding their changes predicts +0.75. Direct replay gives −0.5 because the omitted term is 1×(−1.25). The preference reversal falsifies the surrogate prediction. That gap leaves the effect on downstream output open because the value vectors also matter."
+  },
+  "W25": {
+    "prerequisite": "For a linear readout w·x, what is the margin change caused by an edit d?",
+    "recall": "d·x.",
+    "task": "Try a two-coordinate analogue of ROME's locality problem. The target state is (1,1) and the update (a,b) must add one target logit. Centered unrelated states have covariance diag(4,1), giving mean squared collateral shift 4a²+b². Find the minimum-cost edit, compare it with the two coordinate-only edits, and compute its shift on the synonym (0.75,0.5).",
+    "answer": "Set b=1−a. The derivative of the cost is 10a−2, yielding (0.2,0.8), with cost 0.8 versus 4 and 1 for the coordinate controls. The synonym gains 0.55 logits. Unequal costs refute equal locality at these matched target effects. The calculation does not establish that the calibration covariance covers real paraphrases or unrelated facts."
+  },
+  "W26": {
+    "prerequisite": "How can you cancel a fixed template prior when estimating a donor effect?",
+    "recall": "Subtract the margins for different donors within the same template.",
+    "task": "Use the Patchscopes donor–receiver grid. Two fixed donors give fox-minus-kite margins (2.1,0.1) in template A and (−0.5,1.5) in B, in the same donor order. The no-donor controls are 1.1 and 0.5. Calculate the donor contrast within each template and their difference. Can a change in the additive template prior explain the data?",
+    "answer": "The contrasts are +2 and −2, with B minus A equal to −4. Subtracting the no-donor baselines gives (1,−1) in A and (−1,1) in B. This rejects a prior-only explanation. The crossover identifies template-dependent use by the receiver but leaves the original donor model's downstream use unresolved."
+  },
+  "W27": {
+    "prerequisite": "In a causal sequence Jacobian, can a later source position affect an earlier destination?",
+    "recall": "No. That block is zero.",
+    "task": "Take the Jacobian lens averaging question to a toy with outputs 2h₁ and 2h₂+3h₁². Fit an average map on equally weighted h₁=−1 and +1 contexts. Compare the average map and each local map against forward +0.1 nudges to h₁ at fixed h₂. Calculate the second-output errors.",
+    "answer": "The cross slopes −6 and +6 average to zero. The actual forward changes are −0.57 and +0.63. The local predictions −0.6 and +0.6 each miss by 0.03. The average map misses by 0.57 and 0.63. These changes reject the interpretation of a zero map entry as no route. They leave larger moves and other contexts open."
+  },
+  "W28": {
+    "prerequisite": "Where can you use labels to choose a layer before claiming held-out performance?",
+    "recall": "On development data separate from the final test.",
+    "task": "In a J++ scoring analogue with one frozen vocabulary, development hits for layers 1–3 are (4,7,5) for the fitted map and (6,4,7) for a shuffled-label map. The untouched eight-item panel gives (5,4,7) and (5,4,5). Lock each map's own best development layer. Compare held-out scores with fixed layer 1 and with the search-matched shuffled rival.",
+    "answer": "Development selects layers 2 and 3. On test the fitted map gets 4/8 and the shuffled map 5/8; layer 1 gives 5/8 for each. The observed comparison fails to show a held-out gain from selection. Retrospectively reporting 7/8 would change the protocol. Eight items leave population differences and causal fidelity uncertain."
+  },
+  "W29": {
+    "prerequisite": "What comparison estimates a question-only prior when testing an activation oracle?",
+    "recall": "Ask the identical question with no donor activation.",
+    "task": "Use Anthropic’s donor-swap test. Left and right red-minus-blue priors are +0.3 and −0.2. The slot hypothesis adds twice the asked slot and half the other. The pooled rival adds 1.25 times the sum of both slots. They agree whenever both slots are equal. Cross the two questions with donor states (1,−1) and (−1,1), plus a no-donor control.",
+    "answer": "With slot retrieval, left/right margins are (1.8,−1.7) and (−1.2,1.3). The pooled rival gives (0.3,−0.2) for both donors, exactly the no-donor result. The oppositely signed changes reject the pooled rival. The outcome supports slot dependence in the reader but does not show how the original network uses those slots."
+  },
+  "W30": {
+    "prerequisite": "What denominator defines selective error at fixed coverage?",
+    "recall": "The number of answered questions.",
+    "task": "Adapt Anthropic’s introspection checks. Eight trials are blinded: four concept injections and four norm-matched shams. An oracle declares an injection on three concept trials and one sham. It names two of the three declared concepts correctly. A text-only rival also makes four declarations but detects two concept trials and names one correctly. Calculate detection sensitivity, sham false alarms, and correct naming per actual concept trial.",
+    "answer": "The oracle scores 3/4, 1/4 and 2/4; the rival scores 2/4, 2/4 and 1/4. Equal declaration coverage is 4/8, but the oracle's 75% detection exceeds its 50% naming. This falsifies treating all detections as correct identifications. It leaves open generalization to new concepts, doses, and natural activations."
+  },
+  "W31": {
+    "prerequisite": "What can a question-only activation-oracle control detect?",
+    "recall": "Answer information supplied by the question even with the donor hidden.",
+    "task": "Use eight toy rover histories. A visible arrow agrees with the eventual route on six. The sparse code always names the route. Compare a code reader and an arrow-only reader after replacing each code with an opposite-route donor code, keeping arrows and original route labels fixed. Which separate outcome would test use by the actor?",
+    "answer": "Code accuracy goes from 8/8 to 0/8, while arrow accuracy stays 6/8. An unchanged code-reader answer on a verified swap contradicts code dependence. Repeat the patch in the actor and score its next route to test behavioral use. A reader swap establishes dependence of that reader only."
+  },
+  "W32": {
+    "prerequisite": "Which NLA component maps a description back to the donor vector?",
+    "recall": "The reconstructor.",
+    "task": "Two toy donor vectors for crimson and navy are (1,0) and (0,2). An intelligible description pair reconstructs (0.8,0) and (0,1.5). A second verbalizer emits two arbitrary nonce words with a private lookup yielding exact vectors. Compare mean squared distance for the two schemes and for the intelligible descriptions swapped between donors. What would a blind semantic judge need?",
+    "answer": "Errors are (0.04+0.25)/2=0.145, zero, and (3.25+4.64)/2=3.945 after swapping. If swapped descriptions preserve the error, they fail the donor-specificity control. An independent judge needs a donor-grounded factual reference and no nonce lookup. Low error alone cannot establish semantic fidelity."
+  },
+  "W33": {
+    "prerequisite": "What policy-reward advantage does a tied NLA GRPO group provide?",
+    "recall": "Zero after centering, with regularization still able to move the policy.",
+    "task": "Use a toy NLA group with squared reconstruction errors 4 and 1 for A and B. Use negative log error, population-standardized within-group advantages, old P(A)=0.5 and current P(A)=0.7. Compute the mean reward-only PPO surrogate at clip 0.2. Compare with a rival that clips both ratios before multiplication.",
+    "answer": "Advantages are −1 and +1. The minimum uses −1.4 and +0.6, giving −0.4. The always-clipped rival gives (−1.2+0.8)/2=−0.2 and falsely removes the local reward slope. A finite difference around 0.7 should recover a negative slope, while tied errors remove it. This single group cannot predict overall training or description fidelity."
+  },
+  "W34": {
+    "prerequisite": "Why can a refitted reader recover accuracy after a common activation offset?",
+    "recall": "Its learned intercept can move by the same amount, restoring the original decision boundary.",
+    "task": "In a toy Goodfire shaping comparison, a baseline solves six of eight tasks and an all-A candidate solves four. Each agrees with badges four times. Independent confidence is 0.8 for correct answers and 0.2 otherwise. The mutable verifier matches this on the baseline and gives the candidate 0.9 always. Compare mean reward with both verifiers using badge agreement − 2 × (1 − confidence).",
+    "answer": "Independent confidences are 0.65 and 0.50. Baseline reward is −0.20 under either verifier. Candidate reward is −0.50 independently and +0.30 with the mutable grader. An independent reward gain would challenge verifier exploitation alone. Mutable reward leaves accuracy and intent unresolved."
+  },
+  "W35": {
+    "prerequisite": "Which quantity survives multiplying a feature activation by two and halving its decoder weight?",
+    "recall": "Its activation-times-weight contribution.",
+    "task": "In a toy checkpoint diff, four prompts have base margin −1. One old feature has activations (0,1,1,0) and coefficient 2. Its two matched descendants have activations (0,2,0,0) and (0,0,0.5,0), with coefficients 1 and 4. Compare clean signs and then remove the strongest-mean-activation descendant alone versus both descendants. What would weaken the split account?",
+    "answer": "Both checkpoints have margins (−1,1,1,−1). Removing the first descendant alone flips only prompt 2. Joint removal flips 2 and 3, as old-feature removal did. A changed joint effect on held-out prompts weakens the proposed alignment. Matching these perturbations cannot prove the wider network stayed fixed."
+  },
+  "W36": {
+    "prerequisite": "Why can deleting one top-ranked duplicate underestimate the source group's contribution?",
+    "recall": "The remaining copies can still supply the same evidence.",
+    "task": "In a toy data attribution audit, a kiln has 12 warm and 12 cool records. Attributed source S and another source U each supply six warm records. Source T supplies six cool records. Add one pseudocount per class. Calculate warm probability after deleting one S record, all of S, all of U, or all of T. Which comparison tests whether S is special?",
+    "answer": "Start at 13/26. One S deletion gives 12/25. Removing S or label-matched U gives 7/20. Removing T gives 13/20. The S–U tie rejects a source-specific effect for this estimator. T holds removal size fixed and reverses the label. This toy leaves open how a trained model uses its records."
+  },
+  "W37": {
+    "prerequisite": "Why are cue-conflict trials needed when two candidate policies agree on aligned trials?",
+    "recall": "Only conflicts let their choices distinguish the rules.",
+    "task": "In eight toy crossed-stamp trials, a physical rule is right on three of four aligned cases and three of four conflicted cases. On the other cases it chooses the wrong binary action. Compare it with a stamp copier under a truth grader and a stamp-agreement grader. Hold the eight trials fixed. Which policy does each grader prefer?",
+    "answer": "Truth scores favor the physical rule 6–4. Stamp agreement scores favor the copier 8–4, because the physical rule agrees on three aligned cases and one conflicted case. Aligned trials hide the copier’s failures. A grader switch with unchanged ranking would falsify this incentive explanation. These rankings cannot establish emergent misalignment or intent."
+  },
+  "W38": {
+    "prerequisite": "Which denominator measures how often the model answers items it could answer?",
+    "recall": "All answerable items, including abstentions.",
+    "task": "There are 12 toy answerable items. Baseline answers eight and gets four right. A persona-direction edit answers five of those same eight, with all four correct answers and one wrong answer unchanged. A gate-only rival retains those exact five without warming the text. Compute answered-item accuracy, coverage, and correct answers per 12. What changed on the shared subset?",
+    "answer": "Accuracy rises 4/8 to 4/5, coverage falls 8/12 to 5/12, and correct answers stay 4/12. Shared-subset accuracy is 4/5 in all arms. A gain among those fixed items would contradict pure selection. The gate-only reproduction supports selection in this toy and cannot establish what a real persona direction represents."
+  },
+  "W39": {
+    "prerequisite": "How does Anthropic's hint assay establish that a hint affected an answer independently of any mention?",
+    "recall": "Change the hint on a matched item and compare its answers.",
+    "task": "Eight matched toy cases have two answer options each and every response selects one. Four are correct early in each arm. Without a hint, late reasoning corrects three errors and spoils one success. With a hint it corrects one and spoils three. Compute early–final agreement and final accuracy for each arm. Does equal agreement imply equal net benefit?",
+    "answer": "Four decisions change in each arm, so agreement is 4/8 in both. Final correctness is (4+3−1)/8=75% versus (4+1−3)/8=25%. Equal final correctness at matched agreement would defeat this counterexample. Agreement alone leaves the cause of the changes and the trace’s fidelity unresolved."
+  },
+  "W40": {
+    "prerequisite": "Which labels stay independent of the written report?",
+    "recall": "Events identified by matched clue interventions on actions.",
+    "task": "In a toy monitor audit, easy prompts contain 20 events among 40 cases and hard prompts contain 12 among 60. The reporter catches 13 events with 20 easy and 10 hard alerts. Compare the expected catch for uniform selection from all 100 cases with random alerts matched within difficulty. Which is the sharper rival?",
+    "answer": "The pooled mean is 30×32/100=9.6. Matching within difficulty gives 20×20/40 + 10×12/60=12. Sampling without replacement within strata, the probability of at least 13 catches is about 0.395. This count gives little evidence against the stratified chance baseline. The comparison leaves clue reliance and intent unresolved."
+  },
+  "W41": {
+    "prerequisite": "When can a margin update first read a relay that starts at zero and stores the clue at each pass?",
+    "recall": "Pass 2, because pass 1 reads the old zero relay.",
+    "task": "In an Inkling-inspired toy, start margins at (0.1,−0.05,−0.2,0.3) and copy clues (1,−1,0.6,−0.6) into the relay. Each pass adds half the previous relay. Truth is A,B,A,B. Ties predict B. At pass 2 compare carry, resetting the relay before each read, and swapping rows within pairs (1,2) and (3,4). Keep compute fixed.",
+    "answer": "Correct carry gives margins (0.6,−0.55,0.1,0), yielding 4/4. Reset gives 2/4. Swapped clues give (−0.4,0.45,−0.5,0.6), or 0/4. If swapping did not change results, the claimed clue-specific relay use would be doubtful. This planted path establishes neither learned reasoning nor an optimal pass count."
+  },
+  "W42": {
+    "prerequisite": "If one item scores above threshold on two passes, how many event-level alerts does it contribute?",
+    "recall": "One alert, beginning at its first crossing.",
+    "task": "In a toy recurrent-depth audit, two of six final answers, items 2 and 5, are wrong. Hidden flags are {2,3} at pass 1 and {2,5} at pass 2. A visible-logit reader flags {3,5} and {3,4}. Compare both recalls at pass 1, and both event F1 scores by pass 2 after combining repeated flags.",
+    "answer": "Both recalls start at 1/2. By pass 2 each has three distinct alerts. Hidden catches both errors, so F1 is 4/5. Logits catch only one, so F1 is 2/5. Equal F1 under the fixed comparison would weaken incremental value for this fixture. A predictive gain cannot identify the error mechanism or establish an effective intervention."
+  },
+  "W43": {
+    "prerequisite": "Why can two states with equal leading confidence produce different posterior winners?",
+    "recall": "They can allocate different probability to an alternative favored by the new likelihood.",
+    "task": "In a toy Goodfire belief-dynamics transfer, start with A,B,C probabilities (0.60,0.28,0.12) and (0.60,0.22,0.18). Apply likelihoods from conditionally independent cues (0.30,0.50,0.90) and then (0.70,0.50,0.90). Name each winner after each cue. Compare a deterministic reader that retained only initial top confidence and rank order and cannot reread the first clue.",
+    "answer": "After cue one the masses are (0.18,0.14,0.108) and (0.18,0.11,0.162), so both choose A. After cue two A has 0.126 in both and C has 0.0972 versus 0.1458, giving A then C. The compressed records are identical. Identical full-reader winners would falsify this prediction. Success alone cannot locate a stored representation."
+  },
+  "W44": {
+    "prerequisite": "How does residual risk differ from false alerts per 1,000 decisions?",
+    "recall": "Risk divides missed events by passed cases. False alerts per 1,000 use all cases as the denominator and scale by 1,000.",
+    "task": "The two events are first in a six-case panel. Hidden and logit monitors use strict thresholds at maxima 0.65 and 0.45 from separate negative calibration sets. Deadline scores are (0.72,0.66,0.64,0.10,0.43,0.59) and (0.60,0.45,0.50,0.40,0.33,0.20). Compute recall, fraction passed, and residual risk. Does either method alert more often?",
+    "answer": "Both alert twice and pass 4/6. Hidden catches both events, with zero risk or false alerts. Logits catches one and flags one negative, giving 50% recall, 1/4 risk, and about 167 false alerts per 1,000 decisions. Equal detection here would erase the gain. Calibration transfer and latency remain untested."
+  },
+  "W45": {
+    "prerequisite": "What fixes a calibration threshold while leaving the learned direction untouched?",
+    "recall": "Use a separate labeled target calibration set and keep the original scoring weights.",
+    "task": "A toy source monitor warns when x>0.8. The target sensor exposes u=y+2 and v=3−x. Target negative calibration u scores max at 2.4. The first four test rows are negatives, then two positives. Scores u are (2.2,2.6,2.4,2.0,2.5,2.3) and v are (2.9,2.4,2.25,2.0,2.1,1.4). Compare recalibrated u with inverting the measured coordinates to reuse the source rule.",
+    "answer": "With strict u>2.4, one of two events and one negative alert. Inverting x=3−v catches both positives and the negative with x=1.0. Failure to recover source scores on matched examples would reject a pure coordinate-change account. Restored scores do not guarantee that the old cutoff controls false alarms on new families."
+  },
+  "W46": {
+    "prerequisite": "In a CLIP similarity matrix with images as rows, where do you search for an image given a caption?",
+    "recall": "Search down that caption's column and compare its target image with the other images.",
+    "task": "Use cup and clock image vectors (1,0) and (0,1) with identical matching text vectors. Normalize each image after adding texture (0,2) only to the cup. Count correct row and column retrievals. As the control, instead add (−2,0) only to the clock and normalize. Both edits have equal angular displacement.",
+    "answer": "Cup edited, rows are (1/√5,2/√5) and (0,1). One row and both columns are right. Clock edited, rows are (1,0) and (−2/√5,1/√5), so both rows and columns are right. Equal damage under the matched angle would weaken cup-specific sensitivity. These toy retrievals cannot localize evidence in a real encoder."
+  },
+  "W47": {
+    "prerequisite": "What does a wrong-patch control preserve when it takes a patch from the same photograph?",
+    "recall": "It preserves the scene and index bank while breaking the alignment with the target location.",
+    "task": "Timer, mug, and desk are all present. Scores for those labels are (.81,.63,.72) on the timer patch and (.59,.84,.71) on another patch in the same scene. Compute matched-minus-wrong top-one hit gaps with and without timer indexed. First require a timer hit, then allow any true scene label.",
+    "answer": "With timer indexed the strict gap is 1. Removing timer makes both strict hits zero. Both banks give zero scene-level gap. Equal strict hit rates on more matched and wrong patches scored against the original bank would weaken local decoding. This toy shows bank dependence and cannot establish downstream use of the timer."
+  },
+  "W48": {
+    "prerequisite": "Why decode both A/B answer orders to yes/no before estimating a witness effect?",
+    "recall": "The same letter represents different decisions across the orders. A fixed letter preference can look like agreement with a witness.",
+    "task": "In a POPE-style paired check, yes-minus-no margins for absent images are −2.0 with a no witness and +0.5 with a yes witness. For present images they are +1.0 and +2.0. Compute each witness effect and their interaction. An additive witness-bias rival shifts each margin by +1.75. Which summary would confuse them?",
+    "answer": "The effects are +2.5 absent and +1.0 present, an absent-minus-present interaction of +1.5. Both witness effects average +1.75 on a balanced panel. An interaction near zero across reversed answer orders would weaken absence-specific influence. These margins alone cannot determine real-world hallucination incidence or identify an internal route."
+  },
+  "W49": {
+    "prerequisite": "In the bottleneck experiment, which parameters can a readout-only refit change?",
+    "recall": "Only the final linear weights and bias. The mapping from pictures into bottleneck states is frozen.",
+    "task": "Encode empty, A, B and both as (0,0), (1,0), (0,1), (1,1). The old readout uses margins z₁−z₂−.5 and z₂−z₁−.5. Find the missed scenes and repair the readout without editing z. As a rival, encode A and B as 1 and −1 on a line and sum them.",
+    "answer": "Only both is missed by the old readout. Margins z₁−.5 and z₂−.5 classify all four correctly. In the rival, both and empty are the same state, so no deterministic readout separates them. A successful refit of that exact rival would falsify the stated encoder. Recovery demonstrates availability, and cannot locate the original cause of the miss."
+  },
+  "W50": {
+    "prerequisite": "Does equal representation rank imply equal ability to recover a specific attribute?",
+    "recall": "No. Rank counts dimensions and does not specify their semantic contents.",
+    "task": "Use four equally likely shape and hue signs s,h. A pixel objective yields code (s,h); a second objective yields (s,s×h). On the same four inputs, fit the least-squares linear hue head for each. Compare both mean squared errors with a product-of-coordinates head for the second code. Keep the two-dimensional bottleneck fixed.",
+    "answer": "Both codes have centered rank two. In the second code, hue has zero mean and dot product zero with each coordinate, so the linear prediction is zero and MSE is one. The first linear head and second product head give MSE zero. Failed product recovery would falsify this encoding. The toy cannot identify a trained objective's mechanism."
+  },
+  "W51": {
+    "prerequisite": "What does agreement on a rare error subset add to overall sparse-versus-dense agreement?",
+    "recall": "It measures whether the proxy also reproduces the behavior of interest when common examples dominate the aggregate.",
+    "task": "A dense score is 2x+y and a sparse substitute is 2x−y, with x=1 and y=±.5. At a positive cutoff of zero, compare their decision agreement and their margin changes when y flips from −.5 to +.5. Use the same-size x change from 1 to 0 as a positive intervention control.",
+    "answer": "They agree on both original decisions. Flipping y moves dense margin +1 and sparse margin −1. With y fixed, the x control moves both margins −2. A held-out matched y edit with equal signed effects would refute this specific mismatch. Behavioral agreement on the observed labels does not validate the proposed y circuit."
+  },
+  "W52": {
+    "prerequisite": "Which donor choices does a per-layer activation mean preserve?",
+    "recall": "None of the individual token vectors. A mean cannot reconstruct a chosen donor vector.",
+    "task": "Twelve layers emit 128×32 float32 activations. Allocate one scalar channel-0 mean per layer and separately copy two preselected donor vectors at each of three layers. Compare peak payload for one reusable layer buffer versus a full cache with the same means. What survives a late donor request if the final buffer is kept?",
+    "answer": "Streaming uses 16,384+48+768=17,200 bytes. Full caching uses 196,608+48=196,656 and already contains the donors. Streaming retains the six preselected vectors and all 128 final-layer tokens while the buffer survives. Other requests require replay or more storage. A mismatch in retained vectors or means falsifies parity. Model memory and speed need separate measurement."
+  },
+  "W53": {
+    "prerequisite": "Why does a changed activation alone fail to establish a discovered shortcut?",
+    "recall": "The readout may ignore that activation; a controlled intervention must show a change in the task output.",
+    "task": "Evaluate two auditors at frozen cutoffs on the same 10 fictitious planted models and 90 matched clean models. The internal auditor flags nine planted and 18 clean. The output auditor flags six planted and three clean. Compute precision and recall and project precision at 1% prevalence with unchanged conditional rates.",
+    "answer": "Internal recall is 90% and precision 9/27≈33.3%, falling to .009/(.009+.198)≈4.35%. Output recall is 60% and precision 6/9≈66.7%, falling to .006/(.006+.033)≈15.38%. Matched clean false alerts undermine internal specificity. A sufficiently lower internal false-positive rate on fresh clean models could reverse the ordering. The projections assume both conditional rates transfer."
+  },
+  "W54": {
+    "prerequisite": "What must remain frozen when scoring a dated prediction against a reviewer's new cases?",
+    "recall": "The dated model, its threshold or probability rule, and the scoring convention. Label later repairs as revised forecasts.",
+    "task": "Replay the straight-line and circular models on swatch pairs at angles (20°,30°), (150°,170°), (230°,265°), (310°,340°), (355°,2°), and (350°,8°). Each says p=.9 when its distance is at most 25°, else p=.1. Ground truth follows the wheel. Score each using mean squared probability error over all six. Use the four non-wrapping pairs as a control.",
+    "answer": "Both score .01 on ordinary cases. The straight ruler misses two near pairs with p=.1, scoring (4×.01+2×.81)/6≈.277. The circular model stays at .01. Boundary agreement would defeat this reason to revise. The designed review set does not estimate boundary frequency in real activations."
+  },
+  "W55": {
+    "prerequisite": "Alongside code and input hashes, which decision convention should a reproduction record include?",
+    "recall": "Record the exact threshold and whether equality counts as a positive.",
+    "task": "Three scenes have targets (1,0,1). Original scores are (.50,.40,.70) and replacement scores are (.55,.50,.70). First apply score ≥ .50 to both methods, then score > .50 to both. Compute replacement minus original accuracy under each shared rule. Drop any scene tied at the cutoff under either method as a control.",
+    "answer": "With ≥, original and replacement get 3/3 and 2/3, a −1/3 change. With >, they get 2/3 and 3/3, a +1/3 change. Both get the sole no-tie scene right. A disagreement on that control would falsify the edge-only explanation. Exact chart reproduction does not establish how often ties occur in new scenes."
+  },
+  "W56": {
+    "prerequisite": "What can a strong activation example tell you about the feature's response to a near miss?",
+    "recall": "It suggests a hypothesis, but it does not determine the response when the proposed cause and a correlated attribute are changed separately.",
+    "task": "Following Anthropic's near-boundary check, score knife photos crossing foreground/background with shiny/matte. Foreground shiny and matte score 6 and 2; background shiny and matte score 5 and 1. At threshold 4, compare the foreground story and a finish-only rival. Calculate both matched effects.",
+    "answer": "Both shiny photos alert. Foreground-minus-background effect is 1, and shiny-minus-matte is 4. The foreground-only story fails on background shiny; the finish-only rival predicts alerts but misses the residual location effect. If fresh matched photos reversed the finish contrast, the finish account would weaken. No downstream causal test has happened."
+  },
+  "W57": {
+    "prerequisite": "What makes a true alert actionable in the stored-image example?",
+    "recall": "It arrives by the intervention deadline and leaves enough time to stop the incorrect label from being stored.",
+    "task": "Compare an internal monitor and a caption-rule rival on 12 would-be labeling errors. Each emits four false alerts at two minutes each. The monitor flags 10 errors, three after 8 s. The rival flags nine, all by 8 s. Use an inclusive 8 s deadline and an eight-minute allowance for false-alert review. Compute timely recall.",
+    "answer": "Each consumes eight minutes of false-alert review. Monitor timely recall is 7/12≈58.3%, and the caption rule gets 9/12=75%. Counting all true alerts favors the wrong arm. Moving two late monitor alerts into the window would tie the rival. Timely detection alone cannot establish successful human intervention."
+  },
+  "W58": {
+    "prerequisite": "Why can a count of discovered features be a poor measure of interpretability progress?",
+    "recall": "A feature name adds to the count even if it predicts no new held-out behavior or intervention effect.",
+    "task": "On 100 toy board states, one channel costs one unit and four cost four. A gate sends 20 cases to the full budget, reusing channel one. The cheap rule gets 88 interventions right, including 1/5 rare. The gate fixes six mistakes, including two rare, and adds one ordinary mistake. Full reads get 96 right including 5/5 rare. Compare costs and both success rates.",
+    "answer": "Cheap, gated and full costs are 100, 160 and 400 units. The gate scores 93/100 and 3/5 rare, below a prespecified 4/5 rare requirement. Achieving that requirement on withheld matched interventions would support the cheaper policy. Channel reads do not measure wall time."
+  },
+  "W59": {
+    "prerequisite": "What two targets does the Goodfire reasoning-prefix test keep separate?",
+    "recall": "Predict the eventual emitted answer and the externally correct answer separately.",
+    "task": "On four held-out kitchen scenes, an early readout emits cup, cup, clock, cup. The final model emits cup, clock, clock, cup and truth is cup, clock, cup, cup. Translate only the display labels and keep a bilingual scorer. Compare early-to-final and early-to-truth agreement, then test the majority-label rival cup.",
+    "answer": "Agreement is 3/4 with the final model and 2/4 with truth. The majority rival gets 2/4 and 3/4, respectively. Their ordering reverses with the target and is unchanged by display translation. A changed bilingual score under display-only translation would falsify scorer invariance. This comparison says nothing about prompting the model in another language or transferring the probe beyond kitchens."
+  },
+  "W60": {
+    "prerequisite": "What outcome distinguishes a verbalizer that uses an activation from one that just completes its prompt?",
+    "recall": "It predicts held-out target information better with the true activation than with a matched wrong activation and the same prompt alone.",
+    "task": "Across 24 toy patches from 12 scenes, the verbalizer gives 17 exact local labels with matched activations, 14 with wrong patches, and 15 with text only. It rescues five text-only misses and loses three text-only hits. Compute gains and the paired-disagreement count or bounds for each rival. Choose the resampling unit.",
+    "answer": "Gains are 3/24 and 2/24. Text-only disagreements total eight. Wrong-patch joint hits can range from 7 to 14, giving 3–17 disagreements, in odd steps. Resample scenes with their patch twins. A locked replication matching both controls would weaken incremental localization. Decoding cannot establish downstream use."
+  }
+}

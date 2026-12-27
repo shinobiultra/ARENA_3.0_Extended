@@ -1718,3 +1718,192 @@ if MAIN:
     )
 
 # %%
+
+if MAIN:
+    my_answers = {"Q1": "", "Q2": "", "Q3": "", "Q4": "", "Q5": ""}
+    my_reasons = {"Q1": "", "Q2": "", "Q3": "", "Q4": "", "Q5": ""}
+
+# %%
+
+if MAIN:
+    sys.path.append(str(ROOT / "infrastructure" / "extension" / "learner"))
+    from quiz import Interval, Quiz, Ranking
+
+    quiz = Quiz(
+        {
+            "Q1": Interval("a", points=2),
+            "Q2": Interval("e", points=3),
+            "Q3": Interval("c", points=3),
+            "Q4": Ranking("B < A < C"),
+            "Q5": Interval("b", points=4),
+        }
+    )
+    quiz.score(my_answers)
+
+# %%
+
+if MAIN:
+    # Try 0.5 or 2.0. Does the equality of the two gaps survive a change in step size?
+    rate_factor = 1.0
+    explore = sgd_trace(small_x, small_y, orders, epoch_rates * rate_factor, 0.3)
+    for target in (qy, 1 - qy):
+        result = trace_loss_reductions(
+            explore["states"], explore["used_ids"], explore["rates"], small_x, small_y, qx, target, 0.3
+        )
+        gap = (result["first_order"] - result["exact"]).sum()
+        print(f"Label {int(target.item())}, Taylor minus exact: {gap:.6f} nats")
+
+# %%
+
+if MAIN:
+    from bisect import bisect_right
+
+    # Q1–Q2. Each row of the weight matrix gets an independent fit from zero.
+    quiz_n = len(small_x)
+    quiz_unit = torch.ones(1, quiz_n, dtype=DTYPE)
+    quiz_one = quiz_unit.clone()
+    quiz_one[0, 1] = 7
+    quiz_drop = quiz_unit - torch.eye(quiz_n, dtype=DTYPE)
+    quiz_weights = torch.cat([quiz_unit, 7 * quiz_unit, quiz_one, quiz_drop])
+    quiz_fit = fit_weighted_logistic(small_x, small_y, quiz_weights, l2=0.3)
+    quiz_theta = quiz_fit["theta"][0]
+    quiz_losses = F.softplus(quiz_fit["theta"] @ qx.T).flatten()  # qy = 0
+    quiz_delta = quiz_losses[1:] - quiz_losses[0]
+    quiz_loo = quiz_delta[2:]
+    _, quiz_h = objective_derivatives(quiz_theta[None], small_x, small_y, quiz_unit, 0.3)
+    quiz_grad = logistic_gradients(quiz_theta, small_x, small_y, 0.3)
+    quiz_qgrad = logistic_gradients(quiz_theta, qx, qy)
+    quiz_linear = -upweight_influence(quiz_h[0], quiz_grad, quiz_qgrad)[:, 0] / quiz_n
+    print("Q1  Losses for unit, all ×7, row 1 ×7:", quiz_losses[:3].tolist())
+    print("Q2  Five refit changes:", quiz_loo.tolist())
+    print(f"    Sums in nats: refit {quiz_loo.sum():.6f}, linear {quiz_linear.sum():.3g}")
+
+    # Q3. The second query label changes no training update.
+    quiz_path = sgd_trace(small_x, small_y, orders, epoch_rates, 0.3)
+    quiz_accounts = trace_loss_reductions(
+        quiz_path["states"],
+        quiz_path["used_ids"],
+        quiz_path["rates"],
+        small_x,
+        small_y,
+        qx.repeat(2, 1),
+        torch.cat([qy, 1 - qy]),
+        0.3,
+    )
+    quiz_exact = quiz_accounts["exact"].sum(0)
+    quiz_taylor = quiz_accounts["first_order"].sum(0)
+    quiz_gap = quiz_taylor - quiz_exact
+    print("Q3  Exact reductions:", quiz_exact.tolist())
+    print("    Taylor reductions:", quiz_taylor.tolist())
+    print("    Signed gaps:", quiz_gap.tolist())
+
+
+    # Q4. Reuse the fifteen weights for every checkpoint schedule.
+    def quiz_checkpoint_total(states, penalty):
+        train_g = torch.stack([logistic_gradients(t, small_x, small_y, penalty) for t in states])
+        query_g = torch.stack([logistic_gradients(t, qx, qy) for t in states])
+        return tracin_checkpoint_scores(train_g, query_g, epoch_rates)[:, 0]
+
+
+    quiz_endpoints = quiz_path["states"][quiz_n::quiz_n]
+    quiz_repeated = quiz_theta.expand_as(quiz_endpoints)
+    quiz_cp = {
+        "A": quiz_checkpoint_total(quiz_endpoints, 0.3),
+        "B": quiz_checkpoint_total(quiz_repeated, 0.3),
+        "C": quiz_checkpoint_total(quiz_repeated, 0.0),
+    }
+    quiz_totals = {name: float(values.sum()) for name, values in quiz_cp.items()}
+    print("Q4  Signed totals:", quiz_totals)
+    print(f"    B, sum of absolute scores: {quiz_cp['B'].abs().sum():.6f}")
+
+    # Q5. Only ranking query 0 is used. Retain all 32 controls at each budget.
+    quiz_query = {key: data["ranking"][key][:1] for key in ("x", "y", "ids")}
+    quiz_deletions = []
+    for quiz_budget in (4, 24):
+        trial = query_deletion_play(train, quiz_query, fitted["corrupted"], m, budget=quiz_budget)
+        predicted = float(trial["scores"][trial["selected"][0]].sum())
+        measured = float(trial["loss_changes"][0, 0])
+        controls = trial["loss_changes"][1:, 0].numpy()
+        quiz_deletions.append((predicted, measured, controls))
+        print(
+            f"Q5  Remove {quiz_budget}: sum {predicted:.6f}, refit {measured:.6f}, "
+            f"ratio {measured / predicted:.6f}, control range {controls.min():.6f} to {controls.max():.6f}"
+        )
+
+    # Compare each intervention with its own control. The five axes have different units.
+    quiz_fig = plt.figure(figsize=(13, 7), layout="constrained")
+    quiz_grid = quiz_fig.add_gridspec(2, 6)
+    qa, qb, qc = [quiz_fig.add_subplot(quiz_grid[0, i : i + 2]) for i in (0, 2, 4)]
+    qd, qe = [quiz_fig.add_subplot(quiz_grid[1, i : i + 3]) for i in (0, 3)]
+    navy, orange = "#215585", "#bb4b23"
+    qa.bar(["All weights", "Row 1 only"], quiz_delta[:2].abs(), color=navy)
+    qa.set(
+        title="Q1 · Multiply by seven", xlabel="Weights changed", ylabel="Absolute loss change (nats)"
+    )
+    indices = np.arange(quiz_n)
+    qb.bar(indices - 0.19, quiz_linear, 0.38, color=navy, label="Linear")
+    qb.bar(indices + 0.19, quiz_loo, 0.38, color=orange, label="Refit")
+    qb.set(
+        title="Q2 · Remove one row", xlabel="Omitted row", ylabel="Loss change (nats)", xticks=indices
+    )
+    qb.legend(fontsize=9)
+    qc.bar(np.arange(2) - 0.19, quiz_exact, 0.38, color=navy, label="Exact")
+    qc.bar(np.arange(2) + 0.19, quiz_taylor, 0.38, color=orange, label="Taylor")
+    qc.set(
+        title="Q3 · Flip the query label",
+        xlabel="Query label",
+        ylabel="Loss reduction (nats)",
+        xticks=[0, 1],
+    )
+    qc.legend(fontsize=9)
+    qd.bar(
+        ["A · Endpoints", "B · Optimum", "C · Raw at optimum"], list(quiz_totals.values()), color=navy
+    )
+    qd.set(title="Q4 · Checkpoint cancellation", xlabel="Gradient schedule", ylabel="Signed sum (nats)")
+    for i, (predicted, measured, controls) in enumerate(quiz_deletions):
+        qe.scatter(
+            i + np.linspace(-0.15, 0.15, len(controls)),
+            controls,
+            color="#8998a7",
+            s=12,
+            label="Random refits" if i == 0 else None,
+        )
+        qe.scatter(i, predicted, marker="x", s=70, color=navy, label="Linear" if i == 0 else None)
+        qe.scatter(
+            i, measured, marker="D", s=40, color=orange, label="Selected refit" if i == 0 else None
+        )
+    qe.set(
+        title="Q5 · Remove a group",
+        xlabel="Rows removed",
+        ylabel="Loss change (nats)",
+        xticks=[0, 1],
+        xticklabels=["4", "24"],
+        ylim=(-0.28, 0.23),
+    )
+    qe.legend(fontsize=9, ncols=3, loc="upper center")
+    for axis in quiz_fig.axes:
+        axis.axhline(0, color="#566674", lw=0.8, zorder=0)
+    quiz_fig.suptitle("Changing a weight, a path or a deletion budget", fontsize=15)
+    plt.show()
+
+    quiz_edges = {
+        "Q1": [1e-8, 0.01, 0.1, 0.2],
+        "Q2": [-0.15, -0.03, 0.03, 0.10],
+        "Q3": [0.25, 0.75, 1.25, 2.0],
+        "Q5": [0.65, 0.90, 1.10, 1.40],
+    }
+    quiz_values = {
+        "Q1": abs(float(quiz_delta[0])),
+        "Q2": float(quiz_loo.sum()),
+        "Q3": float(quiz_gap[1] / quiz_gap[0]),
+        "Q5": quiz_deletions[1][1] / quiz_deletions[1][0],
+    }
+    for name, value in quiz_values.items():
+        assert math.isfinite(value)
+        letter = "abcde"[bisect_right(quiz_edges[name], value)]
+        assert quiz.questions[name].key == letter, f"{name} measured {value}, which falls in {letter}"
+    quiz_order = Ranking.from_values(quiz_totals, eps=0.005)
+    assert quiz_order.grade(quiz.questions["Q4"].key_text)[0] == quiz_order.out_of
+    print("The key matches the runs.", {name: item.key_text for name, item in quiz.questions.items()})
+
+# %%

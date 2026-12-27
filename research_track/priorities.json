@@ -1,0 +1,15 @@
+{
+  "W02": "Start with the cue experiment for A45. Sketch the checkpoint curve for X3 and predict how the data change in G29 would move it. Save the actual checkpoint comparison for the training study.",
+  "W05": "Use A60 and L23 for a single one-word verbalizer. Check the group calculation with X10 and carry G48 into the frozen-monitor comparison in W34.",
+  "W07": "Build the induction example in A4. Use A5 to predict which signal will appear first, then test that forecast once you have checkpoints.",
+  "W13": "Run the width sweep in A12. Use the same held-out items for the curvature question from G26.",
+  "W15": "Fit the local geometry in G19. If it holds, choose a text example from A49 that could break it.",
+  "W21": "Restore a circuit for X27. Use the greater-than example in G11 to ask how a parity change could distinguish two graphs that both predict the clean answers.",
+  "W22": "Validate the graph in A34. For G12 change the unit of analysis to a community, then match the deletion controls by layer and activity.",
+  "W26": "Compare the receiver templates from L5. Use A57 and L6 to score a phrase and ask whether the model actually uses the same donor information.",
+  "W28": "Use the L10 implementation for L9 after checking the method and weights. Use L11 to design a control for information leakage.",
+  "W29": "Use A59 and L16 to swap donors. Check the adapter, capture point and injection site against L17. Confirm a known effect before interpreting a failed swap.",
+  "W39": "Randomize the hints in A71. Use the same items for G35's early predictions and resampled continuations.",
+  "W47": "Try L2 with L3. Use L12 to check where the representation came from. Save G22's hue experiment for a later vision study.",
+  "W59": "Revisit the visual test from L2. Challenge the same held-out setting with the topic change from A27 and the early-exit test from G35."
+}

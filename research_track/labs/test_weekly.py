@@ -1,0 +1,135 @@
+"""Run the notebook downloads as standalone Python, including the small helper functions."""
+
+import ast
+import hashlib
+import inspect
+import re
+import zipfile
+from io import BytesIO
+from typing import Any
+
+import nbformat
+import pytest
+
+from research_track.course import STAGES, WEEKS, load, practice
+from research_track.labs.weekly import notebook_pack, workbook
+
+
+@pytest.fixture(scope="module")
+def course():
+    return load()
+
+
+def test_offline_pack_has_only_the_reader_exports_index_and_checksums(course):
+    data = notebook_pack(course)
+    assert data == notebook_pack(load())
+    with zipfile.ZipFile(BytesIO(data)) as archive:
+        names = [f"ARENA-{week}.ipynb" for week in WEEKS]
+        assert archive.namelist() == [*names, "START-HERE.md", "SHA256SUMS"]
+        assert archive.testzip() is None
+        index = archive.read("START-HERE.md").decode()
+        for week, name in zip(WEEKS, names, strict=True):
+            assert f"]({name})" in index
+            assert archive.read(name) == workbook(course, week)
+        expected = "".join(
+            f"{hashlib.sha256(archive.read(name)).hexdigest()}  {name}\n"
+            for name in [*names, "START-HERE.md"]
+        )
+        assert expected == archive.read("SHA256SUMS").decode()
+
+
+def test_offline_reviews_match_every_scheduled_return(course):
+    seen = []
+    for week in WEEKS:
+        notebook = nbformat.reads(workbook(course, week), as_version=4)
+        notes = next(cell.source for cell in notebook.cells if cell.id == "review")
+        questions = re.sub(r"<details>.*?</details>", "", notes, flags=re.DOTALL)
+        expected = []
+        for stage in STAGES:
+            for history in (True, False):
+                for code in course.returns(week, stage, history=history):
+                    expected.append(code)
+                    seen.append((stage, code))
+                    target = course.targets[code]
+                    assert f"**{code}** · {course.prompt(code, stage)}" in questions
+                    assert target["principle"] in notes
+                    assert target["principle"] not in questions
+        assert sorted(re.findall(r"^\*\*(\w+\d+)\*\* · ", notes, flags=re.MULTILINE)) == sorted(
+            expected
+        )
+        for p, stage in course.papers(week):
+            assert p[stage] in notes
+        for idea in course.weeks[week].get("ideas", []):
+            assert idea["title"] in notes
+            if "evidence" in idea:
+                assert idea["evidence"] in notes
+        if retry := course.statistics_retry(week):
+            assert retry in notes
+    assert len(set(seen)) == len(seen) == 732
+
+
+@pytest.mark.parametrize("week", WEEKS)
+def test_week_offline_roundtrip(course, week):
+    payload = workbook(course, week)
+    assert payload == workbook(course, week)
+    notebook = nbformat.reads(payload, as_version=4)
+    nbformat.validate(notebook)
+    case = practice(week)
+    cells = {c.id: c.source for c in notebook.cells}
+    assert case.prompt in cells["question"]
+    assert case.solution not in cells["question"]
+    assert case.transfer in cells["try"]
+    assert case.solution in cells["check"]
+    assert course.weeks[week]["investigation"] in cells["next"]
+    if week in course.priorities:
+        assert course.priorities[week] in cells["next"]
+    if week in course.methods:
+        method = course.methods[week]
+        prompt, reveal = cells["alternative"].split("<details>")
+        assert method["task"] in prompt and method["check"] not in prompt
+        assert method["check"] in reveal and method["keep"] in reveal
+    else:
+        assert "alternative" not in cells
+    assert list(cells).index("try") < list(cells).index("check")
+    namespace = {}
+    for cell in notebook.cells:
+        if cell.cell_type != "code":
+            continue
+        assert cell.execution_count is None and not cell.outputs
+        for node in ast.walk(ast.parse(cell.source)):
+            if isinstance(node, ast.ImportFrom):
+                assert node.module in {"math", "itertools", "numpy.typing", "collections", "typing"}
+            elif isinstance(node, ast.Import):
+                assert all(alias.name == "numpy" for alias in node.names)
+        exec(cell.source, namespace)
+    assert namespace["before"] == case.measure(False)
+    assert namespace["after"] == case.measure(True)
+    assert namespace["differences"] == {
+        name: value - namespace["before"][name] for name, value in namespace["after"].items()
+    }
+    assert len([c for c in course.weeks if c in cells["question"]]) == 1
+
+
+def test_replay_displays_added_and_removed_measurements(course, capsys):
+    cells = {c.id: c.source for c in nbformat.reads(workbook(course, "W46"), as_version=4).cells}
+    namespace: dict[str, Any] = {}
+    exec(cells["experiment"], namespace)
+    exec(cells["run"], namespace)
+    capsys.readouterr()
+    before = namespace["before"].copy()
+    first, removed = list(before)[:2]
+
+    def edited(changed):
+        baseline = namespace["after"] if changed else namespace["before"]
+        return {first: baseline[first] - 1, "New margin": 0.25 if changed else 0.75}
+
+    measure = practice("W46").measure
+    assert inspect.isfunction(measure)
+    namespace[measure.__name__] = edited
+    exec(cells["replay"], namespace)
+    output = capsys.readouterr().out
+    assert "New margin: 0.75 (new)" in output
+    assert "New margin: 0.25 (new)" in output
+    assert output.count(f"{removed}: omitted") == 2
+    assert output.count("(change -1)") == 2
+    assert namespace["before"] == before

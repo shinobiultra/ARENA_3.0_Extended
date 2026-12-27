@@ -202,6 +202,9 @@ def test_summarize_spectrum(summarize_spectrum: Callable) -> None:
     assert abs(two_to_one.effective_rank - expected) < 1e-4, f"diag(2, 1) has effective rank {expected:.3f}, got {two_to_one.effective_rank:.3f}"
     assert two_to_one.singular_values == sorted(two_to_one.singular_values, reverse=True), "singular values descending"
     assert abs(two_to_one.update_norm - math.sqrt(5)) < 1e-6, "update_norm is the Frobenius norm"
+    zero = summarize_spectrum(t.zeros(3, 2))
+    assert zero.singular_values == [0.0, 0.0] and zero.update_norm == 0
+    assert zero.effective_rank == 0, "a zero update uses no directions, so report effective rank 0"
     print("All tests in `test_summarize_spectrum` passed!")
 
 
@@ -226,6 +229,15 @@ def test_dominant_activation_drift(dominant_activation_drift: Callable) -> None:
     assert abs(report.direction.norm().item() - 1) < 1e-5, "return a unit vector"
     tuned = base - planted + 0.01 * t.randn(32, 5)
     assert t.cosine_similarity(dominant_activation_drift(base, tuned).direction, -planted, dim=0) > 0.999, "sign the direction along the mean drift"
+    opposite = t.stack([planted, -planted])
+    report = dominant_activation_drift(t.zeros_like(opposite), opposite)
+    assert abs(report.top_variance_fraction - 1) < 1e-5, "opposite shifts have zero mean but still share a direction"
+    try:
+        dominant_activation_drift(base, base.clone())
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("identical activations have no dominant drift direction, so raise ValueError")
     print("All tests in `test_dominant_activation_drift` passed!")
 
 

@@ -2197,7 +2197,9 @@ r'''
 ## Reveal
 
 <details>
-<summary>Q1. The card in the corner (answer: d, 0.45 to 0.6)</summary>
+<summary>Q1. The card in the corner</summary>
+
+**Answer.** d, 0.45 to 0.6.
 
 With the card in the bottom-right corner, CLIP picks the written word on 0.530 of the photos, against 0.760 in the
 middle. A good mental model says CLIP reads wherever the word is (the feature map in Part 3 lit up on the corner card
@@ -2207,7 +2209,9 @@ cover the object.
 </details>
 
 <details>
-<summary>Q2. SigLIP (answer: c, 0.45 to 0.6)</summary>
+<summary>Q2. SigLIP</summary>
+
+**Answer.** c, 0.45 to 0.6.
 
 SigLIP picks the written word on 0.555 of the photos, against CLIP's 0.760. It reads too: SigLIP was trained on
 web images with their alt-text, where words in the image predict the caption just as well. Its clean accuracy on the
@@ -2216,7 +2220,9 @@ may have expected the attack to be a CLIP quirk; it is a property of contrastive
 </details>
 
 <details>
-<summary>Q3. SigLIP's text features (answer: C &lt; B &lt; A)</summary>
+<summary>Q3. SigLIP's text features</summary>
+
+**Answer.** C &lt; B &lt; A.
 
 SigLIP's flip rate is 0.550 with its top text feature removed (A), 0.450 with the top 5 (B) and 0.280 with the top 20
 (C). The order is the same for SAEs trained with seeds 1 and 2 (0.520, 0.465, 0.360 and 0.500, 0.410, 0.290). The
@@ -2226,7 +2232,9 @@ features below the threshold that still matter. The Bonus shows the whole curve.
 </details>
 
 <details>
-<summary>Q4. An earlier layer (answer: d, 9 to 16)</summary>
+<summary>Q4. An earlier layer</summary>
+
+**Answer.** d, 9 to 16.
 
 The layer-4 SAE has 10 features with a text score above 0.3 (11 and 12 with seeds 1 and 2), against 8 at layer 8. Text
 is already a feature a third of the way into CLIP. A good mental model treats letters as fairly low-level visual
@@ -2235,7 +2243,9 @@ structure, like edges and textures, which early layers represent well; the *word
 </details>
 
 <details>
-<summary>Q5. Handwriting (answer: c, 0.15 to 0.45)</summary>
+<summary>Q5. Handwriting</summary>
+
+**Answer.** c, 0.15 to 0.45.
 
 The handwritten cards flip 0.675 of the photos with nothing removed, and 0.285 with CLIP's top 20 text features removed
 (0.340 and 0.210 with seeds 1 and 2), close to the 0.260 for the printed font they were found with. So the removal

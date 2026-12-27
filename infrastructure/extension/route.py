@@ -427,7 +427,10 @@ def companion_materials(route: Route, unit: str, root: Path = ROOT) -> list[tupl
         and entry.get("dir")
         and (root / entry["dir"]).is_dir()
     ):
-        materials.append(("companion notebook", str(entry["dir"])))
+        for label, name in (("companion notebook", "exercises"), ("worked notebook", "solutions")):
+            target = Path(entry["dir"]) / "training" / f"{name}.ipynb"
+            if (root / target).is_file():
+                materials.append((label, target.as_posix()))
     lab = COMPANION_LABS.get(unit)
     if lab and (root / lab).is_file():
         materials.append(("optimizer lab", lab))

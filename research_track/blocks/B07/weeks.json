@@ -1,0 +1,579 @@
+{
+  "unit": "Train a reader or a policy",
+  "weeks": {
+    "W31": {
+      "name": "A code for the future",
+      "host": "7.3",
+      "guide": "shaping.md",
+      "focus": "L18",
+      "assignments": [
+        "L18",
+        "L22",
+        "L26",
+        "A63"
+      ],
+      "investigation": "Choose one code and compare a reconstruction task and a future-token task with matched inputs.",
+      "output": "Contrast forecasting future tokens with reconstructing the past. Equalize input information.",
+      "check": "Record visible context and a code removal. Separate predicting a likely continuation from naming the past.",
+      "statistics": {
+        "family": "Agreement",
+        "case": "Two readers score explanations as irrelevant, partial or exact.",
+        "check": "Use nominal distance for unordered categories or a justified ordinal distance for ordered errors. An integer label alone does not establish equal intervals."
+      }
+    },
+    "W32": {
+      "name": "What does reconstruction buy?",
+      "host": "7.4",
+      "guide": "shaping.md",
+      "focus": "L25",
+      "assignments": [
+        "L24",
+        "L25",
+        "A61"
+      ],
+      "investigation": "Replot one released NLA result or repeat the one-word analogue using a paraphrase intervention.",
+      "output": "Replot one NLA result or run the one-word analogue. Try paraphrases before trusting the reader.",
+      "check": "Label the route taken. A regenerated plot alone gives no independent inference result.",
+      "statistics": {
+        "family": "F1",
+        "case": "Measure factual support in verbalizer descriptions with several claims per item.",
+        "check": "Set the claim segmentation rule and reference set first. Distinguish unsupported claims from facts omitted by a short description.",
+        "connection": "For the W30 sources, compare a reader that paraphrases context and one that describes the latent. Change a donor detail while keeping the visible explanation prompt identical."
+      },
+      "ideas": [
+        {
+          "id": "Q02",
+          "title": "Is the decoder and reconstructor pair using an arbitrary code?",
+          "kind": "research bet",
+          "location": "Research bets row 2"
+        }
+      ]
+    },
+    "W33": {
+      "name": "Training the reader with reward",
+      "host": "7.4",
+      "guide": "shaping.md",
+      "focus": "X8",
+      "assignments": [
+        "X58",
+        "X8",
+        "X9"
+      ],
+      "investigation": "Hand-evaluate PPO clipping, DPO log odds and a centered GRPO group on the same two choices.",
+      "output": "Hand-calculate PPO clipping, DPO and a tied GRPO group. Differentiate the KL term.",
+      "check": "Derive the tie and constant-shift cases. Distinguish the relative reward gradient from the KL term.",
+      "statistics": {
+        "family": "Independent units",
+        "case": "GRPO draws eight descriptions of the same state.",
+        "check": "These are conditional samples from one state. Preserve each group when resampling prompts and distinguish rollout noise from input diversity.",
+        "connection": "A prompt-only term cancels under group centering. Ask for an action-dependent counterexample, and what happens if every sampled completion has the same reward. Distinguish the relative reward from any separate KL term."
+      },
+      "ideas": [
+        {
+          "id": "E08",
+          "title": "Can one more step stop reward hacking?",
+          "kind": "experiments",
+          "location": "Item 8"
+        }
+      ]
+    },
+    "W34": {
+      "name": "Shaping the policy itself",
+      "host": "9.4",
+      "guide": "shaping.md",
+      "focus": "G47",
+      "assignments": [
+        "G47",
+        "G49",
+        "X11",
+        "G30"
+      ],
+      "investigation": "Branch one SFT checkpoint to two graders. Compare the privileged verifier, shuffled scores and output-only teacher.",
+      "output": "Fork the same checkpoint under two graders. Refit a separate held-out monitor after each fork.",
+      "check": "Report seed 11, class balance, accuracy, validity, flips, and frozen versus refit scores. Check for collapse.",
+      "statistics": {
+        "family": "Evidence",
+        "case": "A shaping penalty removes all badge-driven flips.",
+        "check": "Recover the seed that always chose A. Check both class frequencies, task accuracy and counterfactual dependence before claiming improvement.",
+        "connection": "Use the earlier synthetic shaping pilot as a caution. Seed 11 in the current-actor verifier arm always chose A. Reconstruct how zero badge flips coexist with 50% task accuracy."
+      }
+    },
+    "W35": {
+      "name": "Can we isolate the training stage?",
+      "host": "17.3",
+      "guide": "shaping.md",
+      "focus": "A42",
+      "assignments": [
+        "A40",
+        "A41",
+        "A42",
+        "A43"
+      ],
+      "investigation": "Construct a checkpoint contrast with a planted training change, then predict the changed behavior before naming a feature.",
+      "output": "Build a diff across checkpoints and compare it with a planted training change.",
+      "check": "Check the same inputs and residual locations and distinguish scale, decoder contribution and activation frequency.",
+      "statistics": {
+        "family": "Many tries",
+        "case": "Inspect hundreds of apparent changes across latent features.",
+        "check": "Define a confirmatory family for Holm or a justified discovery family for FDR control. Report unmatched features and dependence assumptions.",
+        "connection": "Bring the average Jacobian from W27 to a model comparison. Which parts of the apparent difference could be a change of basis or a different distribution of contexts?"
+      },
+      "ideas": [
+        {
+          "id": "I18",
+          "title": "Does adapter rank identify what changed?",
+          "kind": "ideas",
+          "location": "Item 18"
+        }
+      ]
+    }
+  },
+  "readings": {
+    "L18": {
+      "title": "Predictive Concept Decoders, Training Scalable End-to-End Interpretability Assistants",
+      "url": "https://arxiv.org/abs/2512.15712",
+      "track": "Lenses",
+      "year": "2025",
+      "topic": "Verbalizers",
+      "mode": "Read",
+      "task": "Test whether the strongest sparse code affects a predicted continuation and whether a matching explanation changes with it."
+    },
+    "L22": {
+      "title": "Universal Activation Verbalizer, A Unified Framework for Cross-Model Activation Explanation",
+      "url": "https://aclanthology.org/2026.emnlp-main.520/",
+      "track": "Lenses",
+      "year": "2026",
+      "topic": "Verbalizers",
+      "mode": "Skim",
+      "task": "Draw which parameters are shared across donor models. Distinguish transfer from fitting an adapter for each donor."
+    },
+    "L26": {
+      "title": "Train the Model, Not the Reader, Decodability Supervision for Verifiable Activation Explanations",
+      "url": "https://arxiv.org/abs/2607.20379",
+      "track": "Lenses",
+      "year": "2026",
+      "topic": "Verbalizers",
+      "mode": "Skim",
+      "task": "Specify an unchanged-donor comparison and a behavioral cost that would make improved readability too expensive."
+    },
+    "A63": {
+      "title": "Circuits Updates – June 2026",
+      "url": "https://transformer-circuits.pub/2026/june-update/index.html",
+      "track": "Anthropic",
+      "year": "2026",
+      "topic": "Verbalization",
+      "mode": "Skim",
+      "task": "Hold transcript length fixed. Compare a mean over a turn with the last token on short-lived and persistent signals."
+    },
+    "L24": {
+      "title": "Evaluating and Improving Natural Language Autoencoders",
+      "url": "https://arxiv.org/abs/2611.19507",
+      "track": "Lenses",
+      "year": "2026",
+      "topic": "Evaluation",
+      "mode": "Read",
+      "task": "Choose one extension and predict whether it helps identify an activation, describe it or steer with it."
+    },
+    "L25": {
+      "title": "Natural language autoencoder figure replication and training recipes",
+      "url": "https://github.com/safety-research/nla-release",
+      "track": "Lenses",
+      "year": "2026",
+      "topic": "Evaluation",
+      "mode": "Replicate",
+      "task": "Reproduce one figure from its derived data without a GPU. Identify the additional steps required to regenerate that data."
+    },
+    "A61": {
+      "title": "Circuits Updates – December 2026",
+      "url": "https://transformer-circuits.pub/2026/december-update/index.html",
+      "track": "Anthropic",
+      "year": "2026",
+      "topic": "Verbalization",
+      "mode": "Read",
+      "task": "Compare single-site input with multilayer and context pooling. Include a context-only reader to bound leakage."
+    },
+    "X58": {
+      "title": "Spinning Up · Policy gradients",
+      "url": "https://spinningup.openai.com/en/latest/spinningup/rl_intro3.html",
+      "track": "Others",
+      "year": "2026",
+      "topic": "Model training",
+      "mode": "Skim",
+      "task": "Derive the score-function estimator and write down a valid prompt-dependent baseline."
+    },
+    "X8": {
+      "title": "Proximal Policy Optimization Algorithms",
+      "url": "https://arxiv.org/abs/1707.06347",
+      "track": "Others",
+      "year": "2017",
+      "topic": "Post-training and reward",
+      "mode": "Read",
+      "task": "Draw both clipped branches and find a probability ratio with no policy gradient for only one sign."
+    },
+    "X9": {
+      "title": "Direct Preference Optimization",
+      "url": "https://arxiv.org/abs/2305.18290",
+      "track": "Others",
+      "year": "2023",
+      "topic": "Post-training and reward",
+      "mode": "Read",
+      "task": "Derive the preference logit from four sequence log-probabilities. Swap preferred and rejected completions."
+    },
+    "G47": {
+      "title": "Features as Rewards: Using Interpretability to Reduce Hallucinations",
+      "url": "https://www.goodfire.com/research/rlfr",
+      "track": "Goodfire",
+      "year": "2026",
+      "topic": "Training with internal signals",
+      "mode": "Read",
+      "task": "Separate policy learning, selecting among candidates and inline corrections. Which ablation isolates a change in the policy?"
+    },
+    "G49": {
+      "title": "Training radiology models to ignore confounds using mechanistic shaping",
+      "url": "https://www.goodfire.com/research/concept-invariance-radiology",
+      "track": "Goodfire",
+      "year": "2026",
+      "topic": "Training with internal signals",
+      "mode": "Read",
+      "task": "Transfer the concept-invariance question to a synthetic image border. Measure accuracy after reversing the spurious cue."
+    },
+    "X11": {
+      "title": "Reasoning or Pattern Exploitation? · Mechanisms after RL",
+      "url": "https://arxiv.org/abs/2610.39182",
+      "track": "Others",
+      "year": "2026",
+      "topic": "Post-training and reward",
+      "mode": "Read",
+      "task": "Rotate the game board and swap player symbols. Would a learned move template pass both probes?"
+    },
+    "G30": {
+      "title": "Intentionally Designing the Future of AI",
+      "url": "https://www.goodfire.com/blog/intentional-design",
+      "track": "Goodfire",
+      "year": "2026",
+      "topic": "Learning shortcuts",
+      "mode": "Skim",
+      "task": "Choose one training variable you would control and one independent measurement of whether that control worked."
+    },
+    "A40": {
+      "title": "Sparse Crosscoders for Cross-Layer Features and Model Diffing",
+      "url": "https://transformer-circuits.pub/2024/crosscoders/index.html",
+      "track": "Anthropic",
+      "year": "2024",
+      "topic": "Training and model differences",
+      "mode": "Read",
+      "task": "Explain what ties a shared feature to two checkpoints. Draw a case where decoder norms mislead."
+    },
+    "A41": {
+      "title": "Stage-Wise Model Diffing",
+      "url": "https://transformer-circuits.pub/2024/model-diffing/index.html",
+      "track": "Anthropic",
+      "year": "2024",
+      "topic": "Training and model differences",
+      "mode": "Skim",
+      "task": "Compare changing the dictionary first with changing its input model first. Add a same-model control."
+    },
+    "A42": {
+      "title": "Insights on Crosscoder Model Diffing",
+      "url": "https://transformer-circuits.pub/2025/crosscoder-diffing-update/index.html",
+      "track": "Anthropic",
+      "year": "2025",
+      "topic": "Training and model differences",
+      "mode": "Replicate",
+      "task": "Recreate a toy difference with known target features. Measure false discoveries under independent dictionary seeds."
+    },
+    "A43": {
+      "title": "A “diff” tool for AI: Finding behavioral differences in new models",
+      "url": "https://www.anthropic.com/research/diff-tool",
+      "track": "Anthropic",
+      "year": "2026",
+      "topic": "Training and model differences",
+      "mode": "Read",
+      "task": "Compare a behavioral diff with a learned feature diff. Design a prompt where only one exposes the change."
+    }
+  },
+  "targets": {
+    "L18": {
+      "kind": "source",
+      "assignment_ids": [
+        "L18"
+      ],
+      "introduced": 31,
+      "r2": 33,
+      "r3": 39,
+      "focus": "Predictive sparse codes",
+      "principle": "A feature description and a prediction of future tokens can respond differently to code removal.",
+      "changed_case": "Delete the strongest code and compare both outputs.",
+      "transfer": "Design a sparse code swap that tests whether predicted continuations depend on the badge mentioned in a trace."
+    },
+    "L22": {
+      "kind": "source",
+      "assignment_ids": [
+        "L22"
+      ],
+      "introduced": 31,
+      "r2": 33,
+      "r3": 39,
+      "focus": "Cross-model verbalization",
+      "principle": "Sharing a decoder across models can still require donor-specific fitting.",
+      "changed_case": "Withhold a donor entirely before allowing a new adapter.",
+      "transfer": "Predict what fitting a new width adapter on labeled traces would change about a claimed zero-shot transfer."
+    },
+    "L26": {
+      "kind": "source",
+      "assignment_ids": [
+        "L26"
+      ],
+      "introduced": 31,
+      "r2": 33,
+      "r3": 39,
+      "focus": "Training for decodability",
+      "principle": "Training the donor to be readable can alter the behavior being studied.",
+      "changed_case": "Compare task performance with an unchanged donor at equal reader capacity.",
+      "transfer": "Predict how training for readable reasoning could change hint mentions while leaving actual hint dependence unchanged."
+    },
+    "A63": {
+      "kind": "source",
+      "assignment_ids": [
+        "A63"
+      ],
+      "introduced": 31,
+      "r2": 33,
+      "r3": 39,
+      "focus": "Pooling across a turn",
+      "principle": "Averaging across many tokens can dilute evidence that appears only briefly.",
+      "changed_case": "Match transcript length and move the cue earlier in the turn.",
+      "transfer": "Choose a pooling rule for detecting one brief change of mind versus persistent answer confidence."
+    },
+    "M21": {
+      "kind": "math",
+      "assignment_ids": [],
+      "introduced": 31,
+      "r2": 33,
+      "r3": 39,
+      "focus": "Reconstruction and meaning",
+      "principle": "An invertible renaming can preserve reconstruction.",
+      "changed_case": "Rotate the lexical codebook and compensate in the decoder.",
+      "transfer": "Choose a semantic test independent of the training reward.",
+      "title": "Reconstruction, information and semantics"
+    },
+    "L24": {
+      "kind": "source",
+      "assignment_ids": [
+        "L24"
+      ],
+      "introduced": 32,
+      "r2": 34,
+      "r3": 40,
+      "focus": "Testing natural language autoencoders",
+      "principle": "Reconstruction, semantic accuracy and behavioral control can rank the same explanations differently.",
+      "changed_case": "Paraphrase a description, then change just one meaningful word.",
+      "transfer": "Specify a monitor failure that could remain invisible despite excellent reconstruction of ordinary prompts."
+    },
+    "L25": {
+      "kind": "source",
+      "assignment_ids": [
+        "L25"
+      ],
+      "introduced": 32,
+      "r2": 34,
+      "r3": 40,
+      "focus": "Replotting versus rerunning",
+      "principle": "A released table can reproduce a figure while leaving model inference untested.",
+      "changed_case": "Identify which raw predictions would regenerate one plotted point.",
+      "transfer": "Explain why reproducing an aggregate detection curve cannot recover which individual errors both monitors missed."
+    },
+    "A61": {
+      "kind": "source",
+      "assignment_ids": [
+        "A61"
+      ],
+      "introduced": 32,
+      "r2": 34,
+      "r3": 40,
+      "focus": "Extra context for verbalizers",
+      "principle": "Pooling more context can expose clues outside the activation being explained.",
+      "changed_case": "Compare the pooled reader with a reader given context alone.",
+      "transfer": "Predict how pooling over an entire dialogue could make a retrospective monitor appear to give early warnings."
+    },
+    "M19": {
+      "kind": "math",
+      "assignment_ids": [],
+      "introduced": 32,
+      "r2": 34,
+      "r3": 40,
+      "focus": "Preference odds",
+      "principle": "Pair scores depend on a reward difference.",
+      "changed_case": "Add a prompt constant, then swap winner and loser.",
+      "transfer": "Spot a preference dataset where only the style signal is identifiable.",
+      "title": "Preference objectives and reward models"
+    },
+    "X58": {
+      "kind": "source",
+      "assignment_ids": [
+        "X58"
+      ],
+      "introduced": 33,
+      "r2": 35,
+      "r3": 41,
+      "focus": "Policy-gradient baselines",
+      "principle": "A prompt-dependent baseline has zero expected score contribution when independent of the sampled action.",
+      "changed_case": "Include the sampled action's own reward in the group baseline.",
+      "transfer": "Explain why a cost baseline measured after choosing the loop count may bias the policy gradient."
+    },
+    "X8": {
+      "kind": "source",
+      "assignment_ids": [
+        "X8"
+      ],
+      "introduced": 33,
+      "r2": 35,
+      "r3": 41,
+      "focus": "One-sided PPO clipping",
+      "principle": "Clipping removes incentive to move farther in an already favorable direction.",
+      "changed_case": "Keep the ratio at 1.3 and reverse the advantage sign.",
+      "transfer": "Compare clipping for extra passes at probability ratios 0.6 and 1.4 when compute costs make their advantage negative."
+    },
+    "X9": {
+      "kind": "source",
+      "assignment_ids": [
+        "X9"
+      ],
+      "introduced": 33,
+      "r2": 35,
+      "r3": 41,
+      "focus": "Relative preference odds",
+      "principle": "DPO compares the policy's preferred-versus-rejected log odds with the reference policy's.",
+      "changed_case": "Swap the completions and track the sign of the preference logit.",
+      "transfer": "Compare preferences for short and long traces when the reference already strongly favors concise answers."
+    },
+    "M20": {
+      "kind": "math",
+      "assignment_ids": [],
+      "introduced": 33,
+      "r2": 35,
+      "r3": 41,
+      "focus": "Group-relative policy gradients",
+      "principle": "All-equal rewards give no relative signal.",
+      "changed_case": "Use a mixed group, then add a constant to all actions.",
+      "transfer": "Predict when an internal penalty would disappear under centering.",
+      "title": "Score functions, PPO and GRPO"
+    },
+    "G47": {
+      "kind": "source",
+      "assignment_ids": [
+        "G47"
+      ],
+      "introduced": 34,
+      "r2": 36,
+      "r3": 42,
+      "focus": "Features as rewards",
+      "principle": "Reranking candidates and correcting text can improve answers even with unchanged policy weights.",
+      "changed_case": "Evaluate the trained policy with both inference aids disabled.",
+      "transfer": "Distinguish improving one repeated computation from selecting the best answer among several independent attempts."
+    },
+    "G49": {
+      "kind": "source",
+      "assignment_ids": [
+        "G49"
+      ],
+      "introduced": 34,
+      "r2": 36,
+      "r3": 42,
+      "focus": "Visual confound dependence",
+      "principle": "A border can predict a label in training while the intended evidence remains visible.",
+      "changed_case": "Reverse only the border association and check accuracy and class balance.",
+      "transfer": "Sketch how a watermark could remain decodable across recurrent passes while its influence on predictions disappears."
+    },
+    "X11": {
+      "kind": "source",
+      "assignment_ids": [
+        "X11"
+      ],
+      "introduced": 34,
+      "r2": 36,
+      "r3": 42,
+      "focus": "Game patterns after RL",
+      "principle": "A memorized move template can look like strategic reasoning on familiar boards.",
+      "changed_case": "Rotate the board and exchange player symbols independently.",
+      "transfer": "Predict whether extra passes help a memorized shape-matching rule when familiar objects appear in novel arrangements."
+    },
+    "G30": {
+      "kind": "source",
+      "assignment_ids": [
+        "G30"
+      ],
+      "introduced": 34,
+      "r2": 36,
+      "r3": 42,
+      "focus": "Independent training outcomes",
+      "principle": "A training signal defines what gets rewarded, leaving intended behavior to be measured independently.",
+      "changed_case": "Vary caption rewards and measure factual accuracy on new images.",
+      "transfer": "Choose an independent measure of cue reliance when a model receives rewards for giving shorter explanations."
+    },
+    "A40": {
+      "kind": "source",
+      "assignment_ids": [
+        "A40"
+      ],
+      "introduced": 35,
+      "r2": 37,
+      "r3": 43,
+      "focus": "Shared crosscoder features",
+      "principle": "A shared latent can have different decoder contributions at two checkpoints.",
+      "changed_case": "Compare decoder norms with actual writes on matched prompts.",
+      "transfer": "Predict whether a shared feature could encode the runner-up at both checkpoints but influence only one answer."
+    },
+    "A41": {
+      "kind": "source",
+      "assignment_ids": [
+        "A41"
+      ],
+      "introduced": 35,
+      "r2": 37,
+      "r3": 43,
+      "focus": "Separating model and dictionary changes",
+      "principle": "Changing a checkpoint and its dictionary together confounds their individual contributions.",
+      "changed_case": "Hold the checkpoint fixed and refit only the dictionary.",
+      "transfer": "Sketch a comparison using one fixed dictionary to track runner-up identity across successive evidence updates."
+    },
+    "A42": {
+      "kind": "source",
+      "assignment_ids": [
+        "A42"
+      ],
+      "introduced": 35,
+      "r2": 37,
+      "r3": 43,
+      "focus": "False feature discoveries",
+      "principle": "Independent dictionary fits can produce apparent differences even when the underlying model is unchanged.",
+      "changed_case": "Measure false discoveries across seeds before testing a planted change.",
+      "transfer": "Predict which apparent runner-up features might survive crosscoder training on two copies of the same checkpoint."
+    },
+    "A43": {
+      "kind": "source",
+      "assignment_ids": [
+        "A43"
+      ],
+      "introduced": 35,
+      "r2": 37,
+      "r3": 43,
+      "focus": "Behavioral versus internal differences",
+      "principle": "An internal change may leave ordinary answers unchanged until a particular cue appears.",
+      "changed_case": "Compare matched neutral prompts with prompts containing conflicting evidence.",
+      "transfer": "Construct identical initial answers that reveal a hidden checkpoint difference only after one ambiguous clue."
+    },
+    "M15": {
+      "kind": "math",
+      "assignment_ids": [],
+      "introduced": 35,
+      "r2": 37,
+      "r3": 43,
+      "focus": "Training-point influence",
+      "principle": "A small reweighting and retraining after deletion can differ.",
+      "changed_case": "Duplicate a source, then remove a copy or all copies.",
+      "transfer": "Decide when a ranking needs an exact retrain check.",
+      "title": "Training data and attribution"
+    }
+  }
+}

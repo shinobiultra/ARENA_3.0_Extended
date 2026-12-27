@@ -14,9 +14,10 @@ import streamlit_antd_components as sac
 metadata = [
     {'title': 'Interactions as Fourier and Möbius Coefficients', 'icon': '1-circle-fill', 'subtitle': '(15%)'},
     {'title': 'How Sparse Is a Real Model?', 'icon': '2-circle-fill', 'subtitle': '(15%)'},
-    {'title': 'SPEX: Sparse Recovery from Aliased Queries', 'icon': '3-circle-fill', 'subtitle': '(30%)'},
-    {'title': 'ProxySPEX: Reading the Spectrum off a Tree Proxy', 'icon': '4-circle-fill', 'subtitle': '(20%)'},
+    {'title': 'SPEX: Sparse Recovery from Aliased Queries', 'icon': '3-circle-fill', 'subtitle': '(25%)'},
+    {'title': 'ProxySPEX: Reading the Spectrum off a Tree Proxy', 'icon': '4-circle-fill', 'subtitle': '(15%)'},
     {'title': 'Head-to-Head on GPT-2', 'icon': '5-circle-fill', 'subtitle': '(15%)'},
+    {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': '(10%)'},
     {'title': 'Bonus', 'icon': 'star', 'subtitle': '(5%)'},
 ]
 chapter_name = 'chapter16_shapley_attribution_baselines'

@@ -50,6 +50,8 @@ sys.path.insert(0, str(CORE))
 
 from conversion import MasterFileData
 
+from infrastructure.extension.notebook_figures import compact_notebook_figures
+
 FIRST_EXTENSION_CHAPTER = 5
 # Spec #39 (RT9): one fresh-kernel run of a lesson gets 30 minutes of wall-clock time, no exceptions.
 LESSON_TIME_LIMIT_S = 1800
@@ -385,7 +387,9 @@ def _silent(source: str) -> bool:
     if tree.body and isinstance(tree.body[-1], ast.Expr):
         return False
     return not any(
-        isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in {"print", "display"}
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id in {"print", "display"}
         for node in ast.walk(tree)
     )
 
@@ -532,6 +536,7 @@ def main() -> None:
                 f"Executed solutions notebook in {seconds:.0f}s; saved {len(saved)} figure(s) to media/"
             )
         inline_media(exercises, media_dir)
+        compact_notebook_figures(section, exercises, solutions, media_dir)
         rewrite_page_media(master)
         print(summarise(master))
 

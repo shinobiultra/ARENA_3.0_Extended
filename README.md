@@ -15,6 +15,8 @@ see next to controls that should fail. Optional companions to Stanford's
   [0.6 How to Know When an Interpretability Result Is Fake](chapter0_fundamentals/instructions/pages/06_%5B0.6%5D_How_to_Know_When_an_Interpretability_Result_Is_Fake.md).
 - The [study guide](mastery_hub/STUDY-GUIDE.md) shows the order of the extension lessons and how to
   work through one.
+- [Research practice](research_track/README.md) offers 60 optional weeks of experiments,
+  readings and controls. Run a small comparison locally before attempting a full replication.
 - Download a fixed version from the [latest release](https://github.com/shinobiultra/ARENA_3.0_Extended/releases/latest).
 
 ## Setup
