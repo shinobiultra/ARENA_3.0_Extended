@@ -3353,10 +3353,11 @@ Three small instances: two built on your `JEPACore` (time series, and sound in t
   A probe error of 0.01 on a two-wave world says that the mechanism works, not how well TS-JEPA does on real series.
 - **That the papers' recipes were followed.** We took the teacher update, the distance and the mask from each source, with the adaptations the Part 1 table names.
   We didn't reproduce their architectures, data, schedules or benchmarks, and we didn't train any of them for long enough to compare numbers with the papers.
-- **That a network was needed.** In all three worlds a simple reading of the input does about as well as, or not far behind, the trained encoder. What training did without labels is *find* the factor, not reach an accuracy nothing else can.
+- **That a network was needed.** In every world here a simple reading of the input does about as well as, or not far behind, the trained encoder. What training did without labels is *find* the factor, not reach an accuracy nothing else can.
 - **That a probe means "used".** A linear probe finds what a linear map can read.
   The collapsed twin shows that a probe's answer can depend on the scale of the features, and the random encoder shows that it can be low because the *architecture* already carries the factor.
 - **Much about other seeds.** The signature table is one seed per cell. The map, the levers and the quiz use more than one, and show how much to trust differences of a given size.
+- **That trained models at full size behave the same way.** We have not checked whether a large JEPA keeps the louder of two structures, or whether a shortcut like yours hides in a video benchmark. [14.2] works with a trained V-JEPA 2, where you can ask.
 - **What happens at scale.** Whether an EMA teacher or a frozen one, an L1 or an L2, is better for a given modality is decided by experiments the papers ran at a scale we can't.
 
 ## Nine more JEPAs, as reading cards
