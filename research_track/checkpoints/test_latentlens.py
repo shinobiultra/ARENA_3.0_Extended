@@ -12,6 +12,15 @@ from research_track.checkpoints import latentlens as study
 from research_track.vision.scenes import BG, H, W, generate
 
 
+@pytest.mark.parametrize("chunk_rows", [1, 3])
+def test_raw_logit_search_rejects_overflow_even_below_the_cutoff(chunk_rows):
+    # Finite operands can still yield -inf, which would otherwise disappear from the top two.
+    query = torch.tensor([[2.0]])
+    candidates = torch.tensor([[1.0], [2.0], [-torch.finfo(torch.float32).max]])
+    with pytest.raises(ValueError, match="finite"):
+        study.matrix_topk(query, candidates, k=2, chunk_rows=chunk_rows, cosine=False)
+
+
 @pytest.mark.parametrize("chunk_rows", [1, 3, 64])
 @pytest.mark.parametrize("cosine", [False, True])
 def test_streamed_rank_matches_dense_scores_and_tie_order(chunk_rows, cosine):
