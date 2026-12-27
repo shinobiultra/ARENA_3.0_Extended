@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable, Sequence
+from itertools import pairwise
 
 import matplotlib.pyplot as plt
 import torch
@@ -67,18 +68,33 @@ def fit(states: Tensor, labels: Tensor) -> Predict:
     The labels are +1 and -1, and a score above 0 is a guess of +1. Each probe takes the penalty
     that does best on its own training rows when each row is left out in turn.
     """
-    mean, offset = states.mean(0), labels.mean(0)
-    values, vectors = torch.linalg.eigh((states - mean).T @ (states - mean))
-    values = values.clamp(min=0)
-    rows = (states - mean) @ vectors
-    aims = rows.T @ (labels - offset)
+    predict = fit_to(prepare(states.double()), labels.double())
+    return lambda new: predict(new.double()).to(labels.dtype)
+
+
+def prepare(states: Tensor) -> tuple[Tensor, Tensor, Tensor, Tensor]:
+    """The slow part of `fit`. It doesn't need the labels, so W13b does it once for many of them."""
+    mean = states.mean(0)
+    scatter = (states - mean).T @ (states - mean)
+    threads = torch.get_num_threads()
+    torch.set_num_threads(1)  # on a busy laptop, four threads took four times as long as one
+    try:
+        values, vectors = torch.linalg.eigh(scatter)
+    finally:
+        torch.set_num_threads(threads)
+    return mean, values.clamp(min=0), vectors, (states - mean) @ vectors
+
+
+def fit_to(prepared: tuple[Tensor, Tensor, Tensor, Tensor], labels: Tensor) -> Predict:
+    (mean, values, vectors, rows), offset = prepared, labels.mean(0)
+    aims, squares = rows.T @ (labels - offset), rows.square()
     weights, right = [], []
     for penalty in PENALTIES:
         shrink = 1 / (values + penalty * values.sum() / len(rows))
         weights.append(shrink[:, None] * aims)
         # A row pulls its own score towards its label. Take that pull out to get the score it
         # would have had if we had left it out.
-        pull = (rows.square() @ shrink + 1 / len(rows))[:, None]
+        pull = (squares @ shrink + 1 / len(rows))[:, None]
         left_out = (rows @ weights[-1] + offset - pull * labels) / (1 - pull)
         right.append(((left_out > 0) == (labels > 0)).double().mean(0))
     best = torch.stack(right).argmax(0)
@@ -166,8 +182,10 @@ def exams(
     )
     token = tokens[:, :, None].expand(states.shape[:3]).flatten()
     labels = coins(count) if living is None else torch.cat([coins(count), living[:, None]], dim=1)
-    labels = labels[noun]
-    rows = states.flatten(0, 2)
+    # Plain float32 goes in and comes out, whatever `outside_scores` keeps its scores in. The probe
+    # itself works in double precision.
+    labels = labels[noun].float()
+    rows = states.flatten(0, 2).float()
     groups = {"sentence": sentence, "token": token, "noun": noun}
     result = {}
     for split in splits:
@@ -207,8 +225,8 @@ def many_words(outside_scores, table: Tensor) -> dict:
     found, result = torch.tensor(vocabulary_pairs()), {}
     for size in SIZES:
         tokens = found[:size]
-        states = table[tokens.flatten()].double()
-        labels = coins(size, draws=10).repeat_interleave(2, dim=0)
+        states = table[tokens.flatten()]
+        labels = coins(size, draws=10).repeat_interleave(2, dim=0).float()
         word = torch.arange(size).repeat_interleave(2)
         scores = outside_scores(states, labels, tokens.flatten(), fit)
         remembered = fit(states, labels)(states)
@@ -217,6 +235,16 @@ def many_words(outside_scores, table: Tensor) -> dict:
             "tokens it trained on": rate((remembered > 0) == (labels > 0), word),
         }
     return result
+
+
+def as_few_nouns(outside_scores, states: Tensor, nouns: Tensor, count: int, draws: int = 3) -> dict:
+    """The token exam on a few random nouns, to compare with equally many pairs of synonyms."""
+    generator, rates = torch.Generator().manual_seed(3), []
+    for _ in range(draws):
+        some = torch.randperm(len(nouns), generator=generator)[:count]
+        exam = exams(outside_scores, states[some], nouns[some], splits=("token",))
+        rates.append(exam["token"]["coin"]["rate"])
+    return {"rate": sum(rates) / draws, "draws": rates}
 
 
 def new_kinds(states: Tensor, rounds: int = 20) -> dict:
@@ -290,10 +318,13 @@ def experiment(
             result["synonym pairs"] = len(similar)
             pairs = exams(outside_scores, states[count:], similar, splits=("token",))
             result["synonyms"] = pairs["token"]["coin"]
+            result["as few nouns"] = as_few_nouns(
+                outside_scores, states[:count], nouns, len(similar)
+            )
             result["new kinds"] = new_kinds(states[:count])
     if extras:
         # An embedding is the same in every sentence, so one row per token is enough.
-        states = table[nouns][:, :, None].double()
+        states = table[nouns][:, :, None]
         result["exams"][EMBEDDING] = exams(outside_scores, states, nouns, living, unseen)
         result["many words"] = many_words(outside_scores, table)
     return result
@@ -333,6 +364,11 @@ def summary(result: dict) -> str:
         lines.append(
             f"{TRAINED:<18}{'new token':<15}"
             f"{percent(coin):<5}[{spread(coin['interval'])}] ({spread(coin['draws'])})"
+        )
+    if few := result.get("as few nouns"):
+        lines.append(
+            f"  {result['synonym pairs']} random nouns and their plurals instead: {percent(few)} "
+            f"({spread((min(few['draws']), max(few['draws'])))} over {len(few['draws'])} draws)"
         )
     if kinds := result.get("new kinds"):
         lines += [
@@ -449,8 +485,8 @@ def check_with(function: Callable[[Tensor, Tensor, Tensor, Fit], Tensor], ids: T
     order = torch.randperm(3 * len(ids), generator=generator)
     group = torch.arange(len(ids)).repeat(3)[order]
     groups, count = ids[group], len(order)
-    labels = torch.stack([group % 2, group // 2 % 2], dim=1).double() * 2 - 1
-    states = torch.randn(count, 4, dtype=torch.float64, generator=generator)
+    labels = torch.stack([group % 2, group // 2 % 2], dim=1).float() * 2 - 1
+    states = torch.randn(count, 4, generator=generator)
     states[:, 0] = torch.arange(count)
     recorder, kept = Recorder(labels), (states.clone(), labels.clone())
     try:
@@ -463,6 +499,9 @@ def check_with(function: Callable[[Tensor, Tensor, Tensor, Fit], Tensor], ids: T
     assert_close(states, kept[0], msg="Your function changed `states` itself.")
     assert_close(labels, kept[1], msg="Your function changed `labels` itself.")
     assert scores.shape == labels.shape, "Return one row of scores per row of `states`."
+    assert len(scores.unique()) > 2, (
+        "Return the scores themselves, not just whether they're above 0."
+    )
     names = (scores.double().abs() - recorder.FRACTION).round().long()
     probes, rows, columns = names // 10_000, names % 10_000 // 10, names % 10
     complete = ((probes >= 0) & (probes < len(recorder.seen))).all()
@@ -472,8 +511,10 @@ def check_with(function: Callable[[Tensor, Tensor, Tensor, Fit], Tensor], ids: T
     assert (columns == torch.arange(labels.shape[1])).all(), message
     message = "Return the scores as the probe gives them. Don't round them or change their sign."
     assert_close(
-        scores.double(), recorder.signed(names.double(), rows), atol=0.1, rtol=0, msg=message
+        scores.double(), recorder.signed(names.double(), rows), atol=0.2, rtol=0, msg=message
     )
+    message = "Take all scores of a row from one probe, the one that never saw its group."
+    assert (probes == probes[:, :1]).all(), message
     used = probes[:, 0].unique().tolist()
     for probe in used:
         seen, scored = recorder.seen[probe], probes[:, 0] == probe
@@ -498,10 +539,24 @@ def check_with(function: Callable[[Tensor, Tensor, Tensor, Fit], Tensor], ids: T
     if len(ids) <= 10:
         return
     assert len(used) == 10, f"Deal the groups into ten folds. This made {len(used)}."
-    rank = groups.unique(return_inverse=True)[1]
-    held = [rank[probes[:, 0] == probe].unique() for probe in used]
-    in_order = all(len(one) > 1 and one[-1] - one[0] == len(one) - 1 for one in held)
-    assert not in_order, "Your folds follow the order of the ids. Shuffle the groups first."
+    held = [groups[probes[:, 0] == probe].tolist() for probe in used]
+    listed = groups.tolist()
+    for names in (sorted(set(listed)), dict.fromkeys(listed), set(listed)):
+        assert not in_turn(held, list(names)), (
+            "Your folds follow the order of the ids or of the rows. Shuffle the groups before you "
+            "deal them."
+        )
+
+
+def in_turn(held: list[list[int]], names: list[int]) -> bool:
+    """Did somebody deal out this list of groups without a shuffle?
+
+    Then the places of a fold's groups in the list are equally far apart: 1 if the folds are pieces
+    of the list, and 10 if every tenth group goes to the same fold.
+    """
+    place = {name: index for index, name in enumerate(names)}
+    folds = [sorted({place[name] for name in fold}) for fold in held]
+    return all(len({b - a for a, b in pairwise(fold)}) == 1 for fold in folds)
 
 
 BROKEN = """
