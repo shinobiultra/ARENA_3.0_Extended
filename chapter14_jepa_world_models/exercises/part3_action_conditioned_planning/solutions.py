@@ -550,10 +550,11 @@ if MAIN:
     
     
     def cached(name: str, m: ACPredictor, mode: str, iterations: int, **kwargs) -> Tensor:
-        """`run`, remembered. The key holds the problem set and the plain-number options (gain, seed, ...); `name` must say which model and goal pictures are meant."""
+        """`run`, remembered, so that no planner runs twice. The key holds the predictor, the problem set and every option that isn't the default; `name` tells apart runs with other goal pictures."""
         probs = kwargs.get("probs", problems)
         which_problems = hash(b"".join(probs[k].numpy().tobytes() for k in sorted(probs)))
-        key = (name, which_problems, mode, iterations, tuple(sorted((k, v) for k, v in kwargs.items() if isinstance(v, (int, float, str)))))
+        options = {k: v for k, v in kwargs.items() if isinstance(v, (int, float)) and (k, v) not in (("gain", 1.0), ("seed", 0), ("horizon", 4))}
+        key = (id(m), name if "goal_lat" in kwargs else "", which_problems, mode, iterations, tuple(sorted(options.items())))
         if key not in RUNS:
             RUNS[key] = run(m, mode, iterations, **kwargs)
         return RUNS[key]
@@ -681,7 +682,7 @@ if MAIN:
 if MAIN:
     start = time.perf_counter()
     for name, rounds, options in (("receding horizon, 4 rounds", 4, {}), (f"greedy, {GREEDY_ROUNDS} rounds", GREEDY_ROUNDS, {"horizon": 1})):
-        values = [success_rate(run(model, "receding", rounds, seed=seed, **options)) for seed in (0, 1, 2)]
+        values = [success_rate(cached(name, model, "receding", rounds, seed=seed, **options)) for seed in (0, 1, 2)]
         print(f"{name:<28} search seeds 0, 1, 2:  " + "  ".join(f"{v:.3f}" for v in values) + f"    mean {np.mean(values):.3f}, largest distance from it {np.abs(np.array(values) - np.mean(values)).max():.3f}")
     print(f"({time.perf_counter() - start:.0f} s)")
 
@@ -764,9 +765,9 @@ if MAIN:
     for scene, colour in (("grey blob", utils.BLOB_COLOR), ("red blob", utils.ARM_COLORS[0])):
         with blob_look(utils.BLOB_RADIUS, colour):
             scene_pictures[scene] = render_state(problems["theta0"][pick : pick + 1], problems["blob0"][pick : pick + 1])[0]
-            goal_lat = latent_of(problems["goal"], problems["goal_blob"])
             scene_success["hand-written rule"][scene] = success_rate(run_rule(problems))
-            scene_success["learned planner"][scene] = success_rate(run(model, "receding", 4, goal_lat=goal_lat))
+            planner_path = planner_paths[1.0] if scene == "grey blob" else run(model, "receding", 4)  # `run` draws the goal pictures with this blob, too
+            scene_success["learned planner"][scene] = success_rate(planner_path)
     utils.plot_scenes(scene_pictures, scene_success, "The same 120 problems. Only the colour of the blob differs")
     plt.show()
     for method, rates in scene_success.items():
