@@ -336,11 +336,13 @@ def luck(
             line = torch.linalg.lstsq(points, targets[:, None], driver="gelsd").solution[:, 0]
             lines += int(((points @ line > 0) == labels).all())
         hits, tries = int((found > 0).sum()), found.numel()
+        rates = (found > 0).float().mean((1, 2))  # one per property, the unit of our intervals
         result[kind] = {
             "hits": hits,
             "tries": tries,
             "share": hits / tries,
-            "interval": core.wilson(hits, tries),
+            # Without a single hit there is nothing to resample, so there we count the tries.
+            "interval": core.interval(rates) if hits else core.wilson(hits, tries),
             "hits by property": (found > 0).sum((1, 2)).tolist(),
             "features found": found.mean().item(),
             "a line in the state": lines / tries,
@@ -615,7 +617,8 @@ def summary(result: dict) -> str:
     )
     share = "every try" if line == 1 else f"{percent(line)} of the tries or more"
     lines += [
-        f"  ({LABELS} sentences, {PER_WORD}, by property, of {tries} tries each:",
+        "  (95% intervals over the properties. With 0 hits, over the tries.",
+        f"   {LABELS} sentences, {PER_WORD}, by property, of {tries} tries each:",
         "   " + ", ".join(f"{name} {count}" for name, count in hits) + ".",
         f"   A line in the state separates them in {share}.)",
         "",

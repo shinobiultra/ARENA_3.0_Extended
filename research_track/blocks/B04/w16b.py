@@ -272,6 +272,21 @@ def apart(heights: list[float], gap: float) -> list[float]:
 def check(function: Noise) -> None:
     for seed, states, width, count in ((0, 40, 7, 2), (1, 25, 9, 3)):
         check_with(function, seed, states, width, count)
+    check_free(function)
+
+
+def check_free(function: Noise) -> None:
+    """The control may not follow the states. Here one direction holds nearly all of the noise: 5 of
+    192 random directions hold a few percent of it, and 5 random mixtures of states most of it."""
+    generator = torch.Generator().manual_seed(0)
+    turned = torch.linalg.qr(torch.randn(192, 192, generator=generator)).Q
+    elsewhere = torch.randn(200, 192, generator=generator) / torch.arange(1, 193) ** 2 @ turned.T
+    noise, _, control = function(elsewhere, torch.randn(4, 5, 200, generator=generator), 5)
+    lost = (noise - control).square().sum() / noise.square().sum()
+    assert lost < 0.3, (
+        "Your control follows the states: it loses far more of the noise than random directions do. "
+        "Its directions may not depend on `elsewhere`."
+    )
 
 
 def check_with(function: Noise, seed: int, states: int, width: int, count: int) -> None:

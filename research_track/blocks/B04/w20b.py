@@ -23,7 +23,6 @@ WIDTH = 24576
 NAMED = w20.PAIRS  # a description has to name this many places in the new text
 SHOWN = " the"
 EXAMPLES = (4200, 2982)  # two features for the opening, chosen after we knew the results
-RESAMPLES = 2000
 ALWAYS = 0.9  # of the word's places. There's little left to gain above this rate
 RATES = ("its own description", "borrowed descriptions", "wherever the word appears")
 
@@ -142,20 +141,6 @@ def missed(chosen: list[Group]) -> Tensor:
 # What we report
 
 
-def resample(table: dict[str, Tensor], statistic: Callable[[Tensor], Tensor]) -> list:
-    """A 95% interval for a statistic of the three rates. We draw whole words, because the features
-    of one word aren't independent."""
-    generator = torch.Generator().manual_seed(0)
-    rates = torch.stack([table[name] for name in RATES], dim=1)
-    members = [(table["word"] == word).nonzero()[:, 0] for word in table["word"].unique()]
-    draws = []
-    for _ in range(RESAMPLES):
-        picks = torch.randint(len(members), (len(members),), generator=generator)
-        draws.append(statistic(rates[torch.cat([members[pick] for pick in picks.tolist()])]))
-    edges = torch.tensor([0.025, 0.975], dtype=torch.float64)
-    return torch.stack(draws).quantile(edges, dim=0).movedim(0, -1).tolist()
-
-
 def middle(rates: Tensor) -> Tensor:
     return rates.quantile(0.5, dim=0)
 
@@ -173,12 +158,15 @@ def reported(table: dict[str, Tensor]) -> dict:
         "rates": {
             name: {"median": median, "interval": interval}
             for name, median, interval in zip(
-                RATES, middle(rates).tolist(), resample(table, middle), strict=True
+                RATES,
+                middle(rates).tolist(),
+                w20.resample(rates, table["word"], middle),
+                strict=True,
             )
         },
         "own minus borrowed": {
             "mean": lead.mean().item(),
-            "interval": resample(table, lambda one: (one[:, 0] - one[:, 1]).mean()),
+            "interval": w20.resample(lead, table["word"], torch.mean),
             "words where it is higher": int((per_word > 0.01).sum()),
             "words where it is lower": int((per_word < -0.01).sum()),
             "median": w20.median(lead),

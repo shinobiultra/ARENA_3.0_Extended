@@ -336,6 +336,8 @@ def test_guide_quotes_the_saved_result():
         f"usually returns feature {alike[0]['feature']}",
     ]
     assert not [quote for quote in quotes if quote not in text]
+    assert "The intervals cover the eight properties, or six where we leave two out" in text
+    assert result["properties"] == 8 and len(w19b.CARRIERS) == 2
     # "A hundred bring nothing more"
     low, high = gains[w19b.MORE]["interval"]
     assert low < 0 < high

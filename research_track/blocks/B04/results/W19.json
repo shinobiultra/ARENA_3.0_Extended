@@ -10,7 +10,7 @@
     "share": 0.995,
     "interval": [
      0.985,
-     0.998
+     1.0
     ],
     "hits by property": [
      57,
@@ -32,8 +32,8 @@
     "tries": 600,
     "share": 0.517,
     "interval": [
-     0.477,
-     0.556
+     0.437,
+     0.607
     ],
     "hits by property": [
      22,
@@ -55,8 +55,8 @@
     "tries": 600,
     "share": 0.39,
     "interval": [
-     0.352,
-     0.43
+     0.338,
+     0.443
     ],
     "hits by property": [
      26,
@@ -80,8 +80,8 @@
     "tries": 600,
     "share": 0.885,
     "interval": [
-     0.857,
-     0.908
+     0.753,
+     0.988
     ],
     "hits by property": [
      30,
@@ -103,8 +103,8 @@
     "tries": 600,
     "share": 0.033,
     "interval": [
-     0.022,
-     0.051
+     0.008,
+     0.068
     ],
     "hits by property": [
      1,

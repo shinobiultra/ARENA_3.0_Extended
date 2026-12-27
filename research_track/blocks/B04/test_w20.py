@@ -213,6 +213,14 @@ def test_pieces_of_the_pages_stay_the_same():
 # The guide
 
 
+def test_the_interval_draws_whole_words():
+    """99 features of one word are one witness, not 99."""
+    words = torch.tensor([7] * 99 + [8])
+    found = w20.middle((words == 8).float(), words)
+    assert found["mean"] == pytest.approx(0.01) and found["median"] == 0
+    assert found["interval"] == found["interval of the median"] == [0, 1]
+
+
 def guide() -> str:
     """The W20 section, without the first-round study below it."""
     parts = re.split(r"(?m)^##+ ", README)
@@ -237,8 +245,11 @@ def test_guide_quotes_the_saved_result():
     def rates(row):
         return f"{percent(row['firing is the word'])} | {percent(row['word makes it fire'])} |"
 
+    low, high = (percent(one) for one in rate["interval of the median"])
     quotes = [
         f"{result['words in each half']:,} words",
+        f"So the {percent(rate['median'])} hangs on a few common words",
+        f"its 95% interval goes from {low} to {high}",
         f"{result['one-word features']['features']} features",
         f"{result['one-word features']['words']} different words",
         f"| Every feature once | {percent(share['median'])} | **{percent(rate['median'])}** |",

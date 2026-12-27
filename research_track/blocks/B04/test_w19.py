@@ -372,6 +372,10 @@ def test_guide_quotes_the_saved_result():
     assert all(
         row["tries"] == perfect["searches"] == 600 for row in (*few.values(), *many.values())
     )
+    # Each property is one witness.
+    for row in (few[w19.PER_WORD], many[w19.PER_WORD]):
+        rates = torch.tensor(row["hits by property"]) / 60
+        assert row["interval"] == pytest.approx(core.interval(rates), abs=1e-3)
     # "... where most topics have 12 key words instead of 20"
     words = dict(zip(w19.NAMES, w19.key_words(), strict=True))
     sizes = [len(row.unique()) for name in ("negation", "question") for row in words[name]]

@@ -57,10 +57,17 @@ def one_direction_at_a_time(elsewhere, weights, count):
     return tuple(made)
 
 
-@pytest.mark.parametrize("answer", [w16b.natural_noise, with_eigenvectors, one_direction_at_a_time])
+def in_double(elsewhere, weights, count):
+    return [part.double() for part in right(elsewhere, weights, count)]
+
+
+@pytest.mark.parametrize(
+    "answer", [w16b.natural_noise, with_eigenvectors, one_direction_at_a_time, in_double]
+)
 def test_check_accepts_correct_answers(answer):
-    torch.manual_seed(0)
-    w16b.check(answer)
+    for seed in range(20):
+        torch.manual_seed(seed)
+        w16b.check(answer)
 
 
 def second(rule):
@@ -96,6 +103,16 @@ def random_vectors(noise, count):
 def some_rows(directions, count):
     """Random rows, but never the first one, so they can't be the widest ones by accident."""
     return directions[1 + torch.randperm(len(directions) - 1)[:count]]
+
+
+def mixtures_of_states(elsewhere, count):
+    """Directions that look random, but lie where the states differ most."""
+    differences = elsewhere - elsewhere.mean(0)
+    return torch.linalg.qr((torch.randn(count, len(elsewhere)) @ differences).T).Q.T
+
+
+def random_states(elsewhere, count):
+    return torch.linalg.qr(elsewhere[torch.randperm(len(elsewhere))[:count]].T).Q.T
 
 
 def single_coordinates(noise, elsewhere, count):
@@ -134,6 +151,8 @@ def changes_its_input(elsewhere, weights, count):
         (third(lambda n, e, c: drop(n, some_rows(directions_of(e), c))), "are rows of `Vh`"),
         (third(lambda n, e, c: drop(n, torch.eye(n.shape[-1])[:c])), "only loses single"),
         (third(lambda n, e, c: drop(n, some_rows(torch.eye(n.shape[-1]), c))), "only loses single"),
+        (third(lambda n, e, c: drop(n, mixtures_of_states(e, c))), "follows the states"),
+        (third(lambda n, e, c: drop(n, random_states(e, c))), "follows the states"),
         (
             third(lambda n, e, c: drop(n, torch.linalg.qr(random_vectors(n, c + 1).T).Q.T)),
             "as many directions",
