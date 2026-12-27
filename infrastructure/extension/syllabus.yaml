@@ -688,14 +688,14 @@ chapters:
       - number: "13.1"
         title: Diffusion Models and Cross-Attention Attribution
         dir: part1_diffusion_cross_attention
-        description: "Build the noising step, the noise-prediction loss, cross-attention and DDPM and DDIM samplers for a tiny text-conditioned diffusion model you train, read its attention against exact object masks, then capture Stable Diffusion 1.5's cross-attention into a heat map for every word and test it against function-word, shuffled-map and null-prompt controls and word removal."
+        description: "Turn Stable Diffusion 1.5's cross-attention into a heat map for every word and meet a map for something that isn't in the picture. Build and train a tiny diffusion model (noising, loss, cross-attention, DDPM and DDIM), lie to it about scenes with exact masks, count where the maps of missing words point, then delete words from the same noise and block only the looks at them, against another word's map, other pictures and a baseline without attention."
         sources: []
         requirements: [image.sd15_daam]
         prerequisites: ["0.2", "1.1", "12.1"]
         brief: >
-          DDPM/DDIM from scratch on a tiny dataset, then Stable Diffusion 1.5 (or a smaller pipeline if it doesn't fit):
-          UNet cross-attention, DAAM-style token heatmaps aggregated over timesteps and layers, and controls (shuffled
-          tokens, null prompt, segmentation agreement on synthetic scenes).
+          DAAM-style token heatmaps on Stable Diffusion 1.5, aggregated over timesteps and layers; DDPM/DDIM and
+          cross-attention from scratch on a tiny dataset; maps of words whose object is missing; same-noise word deletion
+          scored cell by cell against matched controls; and blocked attention columns against the text-encoder route.
       - number: "13.2"
         title: Denoising-Time Causal Patching
         dir: part2_denoising_time_causal_patching
@@ -786,13 +786,13 @@ chapters:
       - number: "14.4"
         title: The JEPA Family
         dir: part4_jepa_family
-        description: "Implement latent-prediction mechanics and five modality-specific view fixtures with collapse, shuffled-pair and retrieval controls; published deep models and native modality benchmarks remain pending."
+        description: "Build one JEPA core whose teacher and loss are switches, draw what it learns from unlabelled time series, train a motion model on moving digits, and compare each with shuffled-pair, collapsed and random controls and with a reading that uses no network; in the Bonus, sound, photo and caption, language, and nine more family members as cards."
         sources: []
         requirements: [jepa.vljepa, jepa.audio_jepa, jepa.mc_jepa, jepa.3d_jepa, jepa.us_jepa, jepa.time_series_jepa, jepa.mjepa, jepa.bijepa, jepa.llm_jepa, jepa.demo_jepa, jepa.sparse_jepa]
-        prerequisites: ["14.1"]
+        prerequisites: ["14.1", "14.2"]
         brief: >
           New section. One reusable JEPA core (context encoder, EMA target encoder, predictor, collapse diagnostics),
-          instantiated on several modalities with tiny models: time series (T-JEPA), audio spectrograms (A-JEPA),
+          instantiated on several modalities with tiny models: time series (TS-JEPA), audio spectrograms (A-JEPA),
           motion/content split (MC-JEPA), text (LLM-JEPA auxiliary loss), and vision-language embedding prediction (VL-JEPA).
           Compare what each learns with the same probe suite; brief reading notes for 3D-, US-, Bi-, MJEPA, Demo-JEPA and
           SparseJEPA.

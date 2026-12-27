@@ -833,8 +833,8 @@ chapters:
       exercise_dir: part1_diffusion_cross_attention
       page_file: 01_[13.1]_Diffusion_Models_and_Cross-Attention_Attribution.md
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-05.png
-      streamlit_description: Build the noising step, the noise-prediction loss, cross-attention and DDPM and DDIM samplers for a tiny text-conditioned diffusion model you train, read its attention against exact object masks, then capture Stable Diffusion 1.5's cross-attention into a heat map for every word and test it against function-word, shuffled-map and null-prompt controls and word removal.
-      streamlit_description_short: Build the noising step, the noise-prediction loss, cross-attention and DDPM and DDIM samplers for a tiny text-conditioned diffusion model you train, read its attention against exact object masks, then capture Stable Diffusion 1.5's cross-attention into a heat map for every word and test it against function-word, shuffled-map and null-prompt controls and word removal
+      streamlit_description: Turn Stable Diffusion 1.5's cross-attention into a heat map for every word and meet a map for something that isn't in the picture. Build and train a tiny diffusion model (noising, loss, cross-attention, DDPM and DDIM), lie to it about scenes with exact masks, count where the maps of missing words point, then delete words from the same noise and block only the looks at them, against another word's map, other pictures and a baseline without attention.
+      streamlit_description_short: Turn Stable Diffusion 1.5's cross-attention into a heat map for every word and meet a map for something that isn't in the picture
     - id: 2_denoising_time_causal_patching
       number: '13.2'
       title: Denoising-Time Causal Patching
@@ -914,8 +914,8 @@ chapters:
       exercise_dir: part4_jepa_family
       page_file: 04_[14.4]_The_JEPA_Family.md
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-15-3.png
-      streamlit_description: Implement latent-prediction mechanics and five modality-specific view fixtures with collapse, shuffled-pair and retrieval controls; published deep models and native modality benchmarks remain pending.
-      streamlit_description_short: Implement latent-prediction mechanics and five modality-specific view fixtures with collapse, shuffled-pair and retrieval controls; published deep models and native modality benchmarks remain pending
+      streamlit_description: Build one JEPA core whose teacher and loss are switches, draw what it learns from unlabelled time series, train a motion model on moving digits, and compare each with shuffled-pair, collapsed and random controls and with a reading that uses no network; in the Bonus, sound, photo and caption, language, and nine more family members as cards.
+      streamlit_description_short: Build one JEPA core whose teacher and loss are switches, draw what it learns from unlabelled time series, train a motion model on moving digits, and compare each with shuffled-pair, collapsed and random controls and with a reading that uses no network; in the Bonus, sound, photo and caption, language, and nine more family members as cards
     - id: 5_maze_transformers
       number: '14.5'
       title: Maze Transformers and World Models
