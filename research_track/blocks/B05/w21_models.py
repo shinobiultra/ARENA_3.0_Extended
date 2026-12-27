@@ -8,12 +8,13 @@ heads' outputs still tell you the donor's name.
 from __future__ import annotations
 
 import random
+from collections import Counter
 from collections.abc import Sequence
+from itertools import product
 
 import matplotlib.pyplot as plt
 import torch
 from matplotlib.figure import Figure
-from torch import Tensor
 
 from . import decoders, w21b
 from . import gpt2_circuits as gpt2
@@ -72,11 +73,15 @@ def choose(model: decoders.Decoder, items: Sequence[gpt2.Item]) -> dict:
         return [one for part in parts for one in damaged.rescue(donor, part).mean(1).tolist()]
 
     chosen: list[tuple[int, int]] = []
-    tried = 0
+    tried, steps = 0, []
     for _ in range(4):
         rest = [head for head in candidates if head not in chosen]
         found = rescues([(*chosen, head) for head in rest])
-        chosen.append(rest[found.index(max(found))])
+        (gain, head), (next_gain, runner_up) = sorted(zip(found, rest, strict=True))[:-3:-1]
+        steps.append(
+            {"head": head, "rescue": gain, "next best": runner_up, "its rescue": next_gain}
+        )
+        chosen.append(head)
         tried += len(rest)
     rng = random.Random(0)
     others = [tuple(rng.sample(candidates, 4)) for _ in range(tried)]
@@ -85,6 +90,7 @@ def choose(model: decoders.Decoder, items: Sequence[gpt2.Item]) -> dict:
         "layers": [layers[0], layers[-1]],
         "candidates": len(candidates),
         "chosen": sorted(chosen),
+        "steps": steps,
         "sets tried": tried,
         "best random set": sorted(others[found.index(max(found))]),
     }
@@ -113,22 +119,46 @@ def first_exercise(model: decoders.Decoder) -> dict:
 @torch.no_grad()
 def names_in_the_heads(model: decoders.Decoder) -> dict:
     """Can we read the donor's repeated name off the outputs of the four heads? Average them over
-    two partners for each name, then find the closest average for two new partners."""
+    two partners for each name, then find the closest average for two new partners. Then try it with
+    random sets of four other heads from the same layers."""
     names = [name for name in gpt2.NAMES if name not in KNOWN + UNSEEN][:12]
-    right = 0
-    for slot in (0, 1):
+    outputs = {}
+    for slot, partner in product((0, 1), KNOWN + UNSEEN):
+        pairs = [(name, partner) if slot == 0 else (partner, name) for name in names]
+        texts = [gpt2.Item(pair, slot, "store", "book").text(MET) for pair in pairs]
+        outputs[slot, partner] = w21b.Texts(model, texts).heads
 
-        def outputs(partner: str, slot: int = slot) -> Tensor:
-            pairs = [(name, partner) if slot == 0 else (partner, name) for name in names]
-            texts = [gpt2.Item(pair, slot, "store", "book").text(MET) for pair in pairs]
-            heads = w21b.Texts(model, texts).heads
-            return torch.cat([heads[block][:, head] for block, head in w21b.CHOSEN[model.name]], 1)
+    def right(heads: Sequence[tuple[int, int]]) -> int:
+        count = 0
+        for slot in (0, 1):
+            read = {
+                partner: torch.cat([outputs[slot, partner][at][:, head] for at, head in heads], 1)
+                for partner in KNOWN + UNSEEN
+            }
+            averages = torch.stack([read[partner] for partner in KNOWN]).mean(0)
+            for partner in UNSEEN:
+                closest = torch.cdist(read[partner], averages).argmin(1)
+                count += int((closest == torch.arange(len(names))).sum())
+        return count
 
-        averages = torch.stack([outputs(partner) for partner in KNOWN]).mean(0)
-        for partner in UNSEEN:
-            closest = torch.cdist(outputs(partner), averages).argmin(1)
-            right += int((closest == torch.arange(len(names))).sum())
-    return {"right": right, "tests": 2 * len(UNSEEN) * len(names), "names": len(names)}
+    chosen, rng = w21b.CHOSEN[model.name], random.Random(0)
+    layers = Counter(layer for layer, _ in chosen)
+    others = {
+        layer: [head for head in range(model.heads) if (layer, head) not in chosen]
+        for layer in layers
+    }
+    tests, found = 2 * len(UNSEEN) * len(names), []
+    for _ in range(40):
+        drawn = {layer: rng.sample(others[layer], count) for layer, count in layers.items()}
+        found.append(right([(layer, head) for layer, some in drawn.items() for head in some]))
+    return {
+        "right": right(chosen),
+        "tests": tests,
+        "names": len(names),
+        "random sets": len(found),
+        "random sets with all right": found.count(tests),
+        "lowest random set": min(found),
+    }
 
 
 @torch.no_grad()
@@ -174,6 +204,12 @@ def summary(result: dict) -> str:
                 f"  {share:<26}{w21b.shown(found):>24}{found['mean'] / first['lost']:>6.0%}"
                 for share, found in first["rescue"].items()
             ),
+            *(
+                "  step {}: {}.{} brings back {:.2f}, the next best {}.{} {:.2f}".format(
+                    step, *one["head"], one["rescue"], *one["next best"], one["its rescue"]
+                )
+                for step, one in enumerate(first["steps"], 1)
+            ),
             (
                 f"  best of {first['sets tried']} random sets ({best}), both names, right slot: "
                 f"{first['best random set, both names, right slot'] / first['lost']:.0%}"
@@ -192,6 +228,10 @@ def summary(result: dict) -> str:
                 f"of {row['names in the heads']['tests']} right "
                 f"({row['names in the heads']['names']} names)"
             ),
+            (
+                "  read from {random sets} random sets of four other heads in the same layers: all "
+                "right with {random sets with all right}, at least {lowest random set} right"
+            ).format(**row["names in the heads"]),
             "",
         ]
     return "\n".join(lines).rstrip()

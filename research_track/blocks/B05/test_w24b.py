@@ -298,16 +298,7 @@ def test_guide_quotes_the_saved_result(saved):
         for sending in w24b.SENTENCES
         for receiving in w24b.SENTENCES
     }
-    louder = [
-        signed(saved[name]["from new, as loud as paper"]["paper"]["mean"])
-        for name in ("GPT-2", "SmolLM2")
-    ]
-    quotes = [
-        (
-            f"the whole edge is back in SmolLM2 ({louder[1]}), but well under half of it in GPT-2 "
-            f"({louder[0]})"
-        ),
-    ]
+    quotes = []
     loss, there = (saved[name]["loss"] for name in ("GPT-2", "SmolLM2"))
     ends = "sender", "receiving sentence"
     sender, receiver = (loss[end] for end in ends)
@@ -322,6 +313,19 @@ def test_guide_quotes_the_saved_result(saved):
         ),
         f"the receiving sentence {receiver['first']:.2f} (to {cells['paper', 'new'][0]})",
     ]
+    # The sender's part again, split into the length and the direction of its change.
+    (length, direction), (length_there, _) = (
+        [saved[name]["sender's loss"][part]["average"] for part in ("volume", "content")]
+        for name in ("GPT-2", "SmolLM2")
+    )
+    quotes += [
+        (
+            f"In GPT-2, {length['mean']:.2f} of the {sender['first']:.2f} is length and "
+            f"{direction['mean']:.2f} is direction"
+        ),
+        f"nearly all length, {length_there['mean']:.2f} of {there['sender']['first']:.2f}",
+    ]
+    assert min(length["interval"][0], direction["interval"][0]) > 0.1  # "so both count"
     assert sender["first"] + receiver["first"] > loss["both"]
     assert sender["average"]["interval"][0] > receiver["average"]["interval"][1]
     wrong = saved["GPT-2"]["donor and prompt from different sentences"]
@@ -341,6 +345,16 @@ def test_the_rest_of_the_guide_quotes_the_same_numbers(saved):
     sender, receiver = (loss[end]["average"]["mean"] for end in ("sender", "receiving sentence"))
     row = f"accounts for {sender:.2f} of the lost logits, the receiving sentence for {receiver:.2f}"
     assert row in text.split("### Looking back")[1]
+
+
+def test_length_and_direction_add_up_to_the_senders_loss(saved):
+    for row in saved.values():
+        parts = row["sender's loss"].values()
+        total = row["loss"]["sender"]["first"]
+        assert sum(part["average"]["mean"] for part in parts) == pytest.approx(total, abs=0.002)
+        volume, content = parts
+        assert volume["first"] + content["last"] == pytest.approx(total, abs=0.002)
+        assert volume["last"] + content["first"] == pytest.approx(total, abs=0.002)
 
 
 def test_the_longer_run_shows_what_the_guide_says():

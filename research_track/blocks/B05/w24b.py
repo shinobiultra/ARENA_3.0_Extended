@@ -155,30 +155,31 @@ def check_format(answer: object, sentences: Sequence[str], count: int) -> None:
     )
 
 
+def in_both_orders(before: Tensor, only_one: Tensor, only_other: Tensor, after: Tensor) -> dict:
+    """What the first of two steps costs, taken first, taken last, and on average."""
+    first, last = only_one - before, after - only_other
+    return {
+        "first": first.mean().item(),
+        "last": last.mean().item(),
+        "average": w21b.mean_and_interval((first + last) / 2),
+    }
+
+
 def split_the_loss(shifts: dict[tuple[str, str], Tensor]) -> dict:
     """The edge is weaker in the new sentence. How much of that comes with each of its two ends?
     Swap one end first and the other one last. The order matters, so we also take the average."""
     paper, new = shifts["paper", "paper"], shifts["new", "new"]
     only_sender, only_receiver = shifts["new", "paper"], shifts["paper", "new"]
-    steps = {
-        "sender": (only_sender - paper, new - only_receiver),
-        "receiving sentence": (only_receiver - paper, new - only_sender),
-    }
     return {
         "both": (new - paper).mean().item(),
-        **{
-            end: {
-                "first": first.mean().item(),
-                "last": last.mean().item(),
-                "average": w21b.mean_and_interval((first + last) / 2),
-            }
-            for end, (first, last) in steps.items()
-        },
+        "sender": in_both_orders(paper, only_sender, only_receiver, new),
+        "receiving sentence": in_both_orders(paper, only_receiver, only_sender, new),
     }
 
 
 def one_model(name: str, cross_edge: Cross, count: int) -> dict:
-    """The four cells, and what is left if the quieter sentence speaks as loudly as the other."""
+    """The four cells, and whether the sender's change lost volume (its length) or content (its
+    direction)."""
     edge = open_edge(name)
     items = gpt2.deal(64, 64, 64, 64, seed=24)[0][:count]  # the prompts of the first exercise
 
@@ -193,11 +194,20 @@ def one_model(name: str, cross_edge: Cross, count: int) -> dict:
     donors = [gpt2.repeat_other_name(item) for item in items]
     change = {sentence: write(sentence, donors) - write(sentence, items) for sentence in SENTENCES}
     size = {sentence: one.norm(dim=-1, keepdim=True) for sentence, one in change.items()}
-    louder = change["new"] * size["paper"] / size["new"]
-    turned_up = {
-        sentence: margin(sentence, items, louder) - margin(sentence, items, 0 * louder)
-        for sentence in SENTENCES
+    at_other_volume = {  # the content of one sentence with the length of the other
+        content: change[content] * size[other] / size[content]
+        for content, other in (("paper", "new"), ("new", "paper"))
     }
+    rescaled = {
+        content: {
+            sentence: margin(sentence, items, one) - margin(sentence, items, 0 * one)
+            for sentence in SENTENCES
+        }
+        for content, one in at_other_volume.items()
+    }
+    # The sender's part of the loss, with both changes received in the paper's sentence.
+    paper, new = shifts["paper", "paper"], shifts["new", "paper"]
+    quieter, louder = rescaled["paper"]["paper"], rescaled["new"]["paper"]
     return {
         "prompts": count,
         "sender": ".".join(map(str, edge.sender)),
@@ -211,8 +221,15 @@ def one_model(name: str, cross_edge: Cross, count: int) -> dict:
             for sending in SENTENCES
         },
         "loss": split_the_loss(shifts),
-        "from new, as loud as paper": {
-            sentence: w21b.mean_and_interval(one) for sentence, one in turned_up.items()
+        "sender's loss": {
+            "volume": in_both_orders(paper, quieter, louder, new),
+            "content": in_both_orders(paper, louder, quieter, new),
+        },
+        **{
+            f"from {content}, {how}": {
+                sentence: w21b.mean_and_interval(one) for sentence, one in rescaled[content].items()
+            }
+            for content, how in (("new", "as loud as paper"), ("paper", "as quiet as new"))
         },
         "size of the change": {sentence: one.mean().item() for sentence, one in size.items()},
         "donor and prompt from different sentences": mixed_up(edge, items),
@@ -281,6 +298,18 @@ def try_sentence(sentence: str, model: str = "GPT-2", count: int = 32) -> None:
 # What we print and draw
 
 
+def steps_table(rows: dict[str, dict]) -> list[str]:
+    """What each step costs when it comes first, when it comes last, and on average."""
+    return [
+        f"  {'':<20}{'first':>7}{'last':>7}{'average':>9}",
+        *(
+            f"  {name:<20}{row['first']:>7.2f}{row['last']:>7.2f}{row['average']['mean']:>9.2f} "
+            "[{:.2f}, {:.2f}]".format(*row["average"]["interval"])
+            for name, row in rows.items()
+        ),
+    ]
+
+
 def summary(result: dict) -> str:
     """Every number that the guide quotes, after one prompt in both sentences."""
     first = next(iter(result.values()))
@@ -296,9 +325,13 @@ def summary(result: dict) -> str:
             + "".join(f"{f'received in {one}':>24}" for one in SENTENCES)
             + f"{'size of the change':>22}",
         ]
-        rows = {**row["from"], "new, as loud as paper": row["from new, as loud as paper"]}
+        rows = {
+            **row["from"],
+            "new, as loud as paper": row["from new, as loud as paper"],
+            "paper, as quiet as new": row["from paper, as quiet as new"],
+        }
         for sending, cells in rows.items():
-            size = sizes.get(sending, sizes["paper"])
+            size = sizes[sending if sending in sizes else sending.split()[-1]]
             lines.append(
                 f"  {sending:<30}"
                 + "".join(f"{w21b.shown(cells[one]):>24}" for one in SENTENCES)
@@ -308,14 +341,11 @@ def summary(result: dict) -> str:
         lines += [
             "",
             f"  From paper to new, the edge loses {loss['both']:.2f}. If we swap one end at a time:",
-            f"  {'':<20}{'first':>7}{'last':>7}{'average':>9}",
+            *steps_table({end: loss[end] for end in ("sender", "receiving sentence")}),
+            "",
+            "  The sender's change, received in paper, if we swap its volume or its content first:",
+            *steps_table(row["sender's loss"]),
         ]
-        for end in ("sender", "receiving sentence"):
-            low, high = loss[end]["average"]["interval"]
-            lines.append(
-                f"  {end:<20}{loss[end]['first']:>7.2f}{loss[end]['last']:>7.2f}"
-                f"{loss[end]['average']['mean']:>9.2f} [{low:.2f}, {high:.2f}]"
-            )
         if "with a start token" in row:
             start = w21b.shown(row["with a start token"])
             lines += ["", f"  With a start token, the edge in the paper's sentence is {start}."]

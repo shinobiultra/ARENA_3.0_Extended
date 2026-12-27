@@ -966,7 +966,241 @@
     "Turkey",
     "Poland",
     "Austria"
-   ]
+   ],
+   "asked in other sentences": {
+    "plain": {
+     "The capital of {} is the city of": {
+      "of its kind": {
+       "other capitals": {
+        "mean": 0.057,
+        "interval": [
+         0.027,
+         0.087
+        ],
+        "broken": 15,
+        "counted": 264
+       },
+       "new capital": 6,
+       "old capital": 3
+      },
+      "of all words": {
+       "other capitals": {
+        "mean": 0.512,
+        "interval": [
+         0.402,
+         0.629
+        ],
+        "broken": 87,
+        "counted": 170
+       },
+       "new capital": 0,
+       "old capital": 0
+      }
+     },
+     "The capital city of {} is called": {
+      "of its kind": {
+       "other capitals": {
+        "mean": 0.076,
+        "interval": [
+         0.023,
+         0.136
+        ],
+        "broken": 20,
+        "counted": 264
+       },
+       "new capital": 8,
+       "old capital": 3
+      },
+      "of all words": {
+       "other capitals": {
+        "mean": 0.845,
+        "interval": [
+         0.755,
+         0.929
+        ],
+        "broken": 93,
+        "counted": 110
+       },
+       "new capital": 0,
+       "old capital": 0
+      }
+     }
+    },
+    "careful, course text": {
+     "The capital of {} is the city of": {
+      "of its kind": {
+       "other capitals": {
+        "mean": 0.042,
+        "interval": [
+         0.004,
+         0.091
+        ],
+        "broken": 11,
+        "counted": 264
+       },
+       "new capital": 6,
+       "old capital": 3
+      },
+      "of all words": {
+       "other capitals": {
+        "mean": 0.524,
+        "interval": [
+         0.406,
+         0.655
+        ],
+        "broken": 89,
+        "counted": 170
+       },
+       "new capital": 0,
+       "old capital": 0
+      }
+     },
+     "The capital city of {} is called": {
+      "of its kind": {
+       "other capitals": {
+        "mean": 0.061,
+        "interval": [
+         0.015,
+         0.121
+        ],
+        "broken": 16,
+        "counted": 264
+       },
+       "new capital": 7,
+       "old capital": 4
+      },
+      "of all words": {
+       "other capitals": {
+        "mean": 0.8,
+        "interval": [
+         0.688,
+         0.908
+        ],
+        "broken": 88,
+        "counted": 110
+       },
+       "new capital": 0,
+       "old capital": 0
+      }
+     }
+    },
+    "careful, other countries": {
+     "The capital of {} is the city of": {
+      "of its kind": {
+       "other capitals": {
+        "mean": 0.0,
+        "interval": [
+         0.0,
+         0.0
+        ],
+        "broken": 0,
+        "counted": 264
+       },
+       "new capital": 7,
+       "old capital": 3
+      },
+      "of all words": {
+       "other capitals": {
+        "mean": 0.118,
+        "interval": [
+         0.075,
+         0.165
+        ],
+        "broken": 20,
+        "counted": 170
+       },
+       "new capital": 0,
+       "old capital": 0
+      }
+     },
+     "The capital city of {} is called": {
+      "of its kind": {
+       "other capitals": {
+        "mean": 0.0,
+        "interval": [
+         0.0,
+         0.0
+        ],
+        "broken": 0,
+        "counted": 264
+       },
+       "new capital": 7,
+       "old capital": 3
+      },
+      "of all words": {
+       "other capitals": {
+        "mean": 0.227,
+        "interval": [
+         0.125,
+         0.343
+        ],
+        "broken": 25,
+        "counted": 110
+       },
+       "new capital": 0,
+       "old capital": 0
+      }
+     }
+    },
+    "C from the language question": {
+     "The capital of {} is the city of": {
+      "of its kind": {
+       "other capitals": {
+        "mean": 0.0,
+        "interval": [
+         0.0,
+         0.0
+        ],
+        "broken": 0,
+        "counted": 264
+       },
+       "new capital": 2,
+       "old capital": 9
+      },
+      "of all words": {
+       "other capitals": {
+        "mean": 0.188,
+        "interval": [
+         0.121,
+         0.259
+        ],
+        "broken": 32,
+        "counted": 170
+       },
+       "new capital": 0,
+       "old capital": 0
+      }
+     },
+     "The capital city of {} is called": {
+      "of its kind": {
+       "other capitals": {
+        "mean": 0.0,
+        "interval": [
+         0.0,
+         0.0
+        ],
+        "broken": 0,
+        "counted": 264
+       },
+       "new capital": 2,
+       "old capital": 7
+      },
+      "of all words": {
+       "other capitals": {
+        "mean": 0.482,
+        "interval": [
+         0.37,
+         0.586
+        ],
+        "broken": 53,
+        "counted": 110
+       },
+       "new capital": 0,
+       "old capital": 0
+      }
+     }
+    }
+   }
   },
   "second sentence": {
    "layer": 5,
@@ -3476,7 +3710,241 @@
     "Poland",
     "Austria",
     "Hungary"
-   ]
+   ],
+   "asked in other sentences": {
+    "plain": {
+     "The capital of {} is the city of": {
+      "of its kind": {
+       "other capitals": {
+        "mean": 0.004,
+        "interval": [
+         0.0,
+         0.011
+        ],
+        "broken": 1,
+        "counted": 264
+       },
+       "new capital": 5,
+       "old capital": 7
+      },
+      "of all words": {
+       "other capitals": {
+        "mean": 0.079,
+        "interval": [
+         0.038,
+         0.125
+        ],
+        "broken": 19,
+        "counted": 240
+       },
+       "new capital": 3,
+       "old capital": 4
+      }
+     },
+     "The capital city of {} is called": {
+      "of its kind": {
+       "other capitals": {
+        "mean": 0.0,
+        "interval": [
+         0.0,
+         0.0
+        ],
+        "broken": 0,
+        "counted": 264
+       },
+       "new capital": 5,
+       "old capital": 7
+      },
+      "of all words": {
+       "other capitals": {
+        "mean": 0.087,
+        "interval": [
+         0.053,
+         0.125
+        ],
+        "broken": 23,
+        "counted": 264
+       },
+       "new capital": 4,
+       "old capital": 4
+      }
+     }
+    },
+    "careful, course text": {
+     "The capital of {} is the city of": {
+      "of its kind": {
+       "other capitals": {
+        "mean": 0.004,
+        "interval": [
+         0.0,
+         0.011
+        ],
+        "broken": 1,
+        "counted": 264
+       },
+       "new capital": 6,
+       "old capital": 6
+      },
+      "of all words": {
+       "other capitals": {
+        "mean": 0.104,
+        "interval": [
+         0.058,
+         0.15
+        ],
+        "broken": 25,
+        "counted": 240
+       },
+       "new capital": 4,
+       "old capital": 3
+      }
+     },
+     "The capital city of {} is called": {
+      "of its kind": {
+       "other capitals": {
+        "mean": 0.0,
+        "interval": [
+         0.0,
+         0.0
+        ],
+        "broken": 0,
+        "counted": 264
+       },
+       "new capital": 7,
+       "old capital": 5
+      },
+      "of all words": {
+       "other capitals": {
+        "mean": 0.117,
+        "interval": [
+         0.083,
+         0.152
+        ],
+        "broken": 31,
+        "counted": 264
+       },
+       "new capital": 6,
+       "old capital": 2
+      }
+     }
+    },
+    "careful, other countries": {
+     "The capital of {} is the city of": {
+      "of its kind": {
+       "other capitals": {
+        "mean": 0.0,
+        "interval": [
+         0.0,
+         0.0
+        ],
+        "broken": 0,
+        "counted": 264
+       },
+       "new capital": 0,
+       "old capital": 12
+      },
+      "of all words": {
+       "other capitals": {
+        "mean": 0.004,
+        "interval": [
+         0.0,
+         0.013
+        ],
+        "broken": 1,
+        "counted": 240
+       },
+       "new capital": 0,
+       "old capital": 7
+      }
+     },
+     "The capital city of {} is called": {
+      "of its kind": {
+       "other capitals": {
+        "mean": 0.0,
+        "interval": [
+         0.0,
+         0.0
+        ],
+        "broken": 0,
+        "counted": 264
+       },
+       "new capital": 0,
+       "old capital": 12
+      },
+      "of all words": {
+       "other capitals": {
+        "mean": 0.004,
+        "interval": [
+         0.0,
+         0.011
+        ],
+        "broken": 1,
+        "counted": 264
+       },
+       "new capital": 0,
+       "old capital": 8
+      }
+     }
+    },
+    "C from the language question": {
+     "The capital of {} is the city of": {
+      "of its kind": {
+       "other capitals": {
+        "mean": 0.0,
+        "interval": [
+         0.0,
+         0.0
+        ],
+        "broken": 0,
+        "counted": 264
+       },
+       "new capital": 0,
+       "old capital": 12
+      },
+      "of all words": {
+       "other capitals": {
+        "mean": 0.004,
+        "interval": [
+         0.0,
+         0.013
+        ],
+        "broken": 1,
+        "counted": 240
+       },
+       "new capital": 0,
+       "old capital": 11
+      }
+     },
+     "The capital city of {} is called": {
+      "of its kind": {
+       "other capitals": {
+        "mean": 0.0,
+        "interval": [
+         0.0,
+         0.0
+        ],
+        "broken": 0,
+        "counted": 264
+       },
+       "new capital": 0,
+       "old capital": 12
+      },
+      "of all words": {
+       "other capitals": {
+        "mean": 0.004,
+        "interval": [
+         0.0,
+         0.011
+        ],
+        "broken": 1,
+        "counted": 264
+       },
+       "new capital": 0,
+       "old capital": 11
+      }
+     }
+    }
+   }
   },
   "second sentence": {
    "layer": 12,

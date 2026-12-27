@@ -24,6 +24,56 @@
      10
     ]
    ],
+   "steps": [
+    {
+     "head": [
+      7,
+      3
+     ],
+     "rescue": 1.275,
+     "next best": [
+      8,
+      10
+     ],
+     "its rescue": 0.934
+    },
+    {
+     "head": [
+      8,
+      10
+     ],
+     "rescue": 2.328,
+     "next best": [
+      7,
+      9
+     ],
+     "its rescue": 2.003
+    },
+    {
+     "head": [
+      7,
+      9
+     ],
+     "rescue": 3.379,
+     "next best": [
+      8,
+      5
+     ],
+     "its rescue": 2.511
+    },
+    {
+     "head": [
+      8,
+      6
+     ],
+     "rescue": 3.585,
+     "next best": [
+      8,
+      5
+     ],
+     "its rescue": 3.585
+    }
+   ],
    "sets tried": 138,
    "best random set": [
     [
@@ -234,7 +284,10 @@
   "names in the heads": {
    "right": 48,
    "tests": 48,
-   "names": 12
+   "names": 12,
+   "random sets": 40,
+   "random sets with all right": 23,
+   "lowest random set": 26
   }
  },
  "SmolLM2": {
@@ -261,6 +314,56 @@
      20,
      0
     ]
+   ],
+   "steps": [
+    {
+     "head": [
+      19,
+      2
+     ],
+     "rescue": 0.836,
+     "next best": [
+      20,
+      0
+     ],
+     "its rescue": 0.729
+    },
+    {
+     "head": [
+      20,
+      0
+     ],
+     "rescue": 2.325,
+     "next best": [
+      19,
+      5
+     ],
+     "its rescue": 0.941
+    },
+    {
+     "head": [
+      19,
+      5
+     ],
+     "rescue": 2.526,
+     "next best": [
+      18,
+      2
+     ],
+     "its rescue": 2.517
+    },
+    {
+     "head": [
+      18,
+      2
+     ],
+     "rescue": 2.709,
+     "next best": [
+      21,
+      5
+     ],
+     "its rescue": 2.693
+    }
    ],
    "sets tried": 246,
    "best random set": [
@@ -465,7 +568,10 @@
   "names in the heads": {
    "right": 48,
    "tests": 48,
-   "names": 12
+   "names": 12,
+   "random sets": 40,
+   "random sets with all right": 39,
+   "lowest random set": 46
   }
  },
  "Qwen2.5": {
@@ -492,6 +598,56 @@
      15,
      10
     ]
+   ],
+   "steps": [
+    {
+     "head": [
+      14,
+      3
+     ],
+     "rescue": 1.157,
+     "next best": [
+      15,
+      13
+     ],
+     "its rescue": 0.565
+    },
+    {
+     "head": [
+      15,
+      10
+     ],
+     "rescue": 2.789,
+     "next best": [
+      15,
+      7
+     ],
+     "its rescue": 2.593
+    },
+    {
+     "head": [
+      14,
+      0
+     ],
+     "rescue": 4.574,
+     "next best": [
+      15,
+      7
+     ],
+     "its rescue": 4.547
+    },
+    {
+     "head": [
+      15,
+      7
+     ],
+     "rescue": 6.342,
+     "next best": [
+      15,
+      6
+     ],
+     "its rescue": 5.427
+    }
    ],
    "sets tried": 330,
    "best random set": [
@@ -696,7 +852,10 @@
   "names in the heads": {
    "right": 48,
    "tests": 48,
-   "names": 12
+   "names": 12,
+   "random sets": 40,
+   "random sets with all right": 19,
+   "lowest random set": 38
   }
  }
 }

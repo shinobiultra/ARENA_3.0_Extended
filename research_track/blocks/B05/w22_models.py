@@ -214,11 +214,12 @@ def one_wording(
         w22b.worse_half(other),
         random.Random(0).sample,
     )
+    later = w22b.with_a_brake(recipes["both wordings"], schedule[0], w22b.worse_half(paper))
     tests = {name: test for name, test in tests.items() if name not in ("paper", second)}
     prompts = len(next(iter(tests.values())).margins(recipes["one wording"][0]))
     # Prompts that repeat the first name and prompts that repeat the second take turns.
     repeats_second = torch.arange(prompts) % 2 == 1
-    judged = w22b.judge(recipes, tests, schedule[0], repeats_second, draws=1)
+    judged = w22b.judge(recipes | later, tests, schedule[0], repeats_second, draws=1)
     return {
         "recipes": {
             name: {
@@ -276,6 +277,25 @@ def lines_for(found: dict[str, dict], second: str) -> list[str]:
     ]
 
 
+def later_lines(found: dict[str, dict]) -> list[str]:
+    """The three recipes with a head that pushes back: averages, and wins against both wordings."""
+    rows = [row for every in found.values() for row in every["second wordings"].values()]
+    lines = [
+        "  With a head that pushes back. In brackets: ahead of, level with, behind both wordings"
+    ]
+    for name in w22b.LATER:
+        cells = []
+        for measure in w22b.MEASURES:
+            wins = compared(found, measure, name, "both wordings")
+            # A smaller distance is better.
+            wins = wins[::-1] if measure == "distance" else wins
+            cells.append(
+                f"{100 * average(rows, name, measure):>5.0f} ({', '.join(map(str, wins))})"
+            )
+        lines.append(f"    {name:<27}{average(rows, name, 'size'):>5.1f}" + "".join(cells))
+    return lines
+
+
 def compared(found: dict[str, dict], measure: str, name: str, other: str) -> list[int]:
     """In how many single comparisons one recipe has more than another, as many, or less."""
     pairs = [
@@ -330,6 +350,7 @@ def summary(result: dict) -> str:
                 )
                 for measure in w22b.MEASURES
             ),
+            *later_lines(found),
             "",
         ]
     lines += [
@@ -350,9 +371,12 @@ def summary(result: dict) -> str:
 def draw(result: dict) -> Figure:
     """Both counts for each second wording, averaged over the sets of prompts."""
     figure, axes = plt.subplots(1, 2, figsize=(8.6, 4), sharey=True, layout="constrained")
-    looks = [*zip(w22b.RECIPES, w22b.COLORS, ("o", "s", "^", "D"), strict=True)]
+    looks = [
+        *zip(w22b.RECIPES, w22b.COLORS, ("o", "s", "^", "D"), w22b.RECIPES, strict=True),
+        (w22b.ONE_MORE, core.INK, "P", "single removal, plus head 10.7"),
+    ]
     for axis, measure in zip(axes, w22b.MEASURES, strict=False):
-        for recipe, color, marker in looks:
+        for recipe, color, marker, label in looks:
             shares = [
                 100
                 * average(
@@ -363,8 +387,15 @@ def draw(result: dict) -> Figure:
                 for second in SECOND
             ]
             places = range(len(SECOND))
-            label = recipe.capitalize()
-            axis.plot(shares, places, marker, color=color, markersize=8, label=label, clip_on=False)
+            axis.plot(
+                shares,
+                places,
+                marker,
+                color=color,
+                markersize=8,
+                label=label.capitalize(),
+                clip_on=False,
+            )
         axis.set_title(f"Keeps {measure} in both halves", loc="left", fontsize=11, color=core.INK)
         axis.set_xlim(0, 100)
         axis.set_xlabel("Checks (%)", color=core.MUTED)
@@ -375,7 +406,7 @@ def draw(result: dict) -> Figure:
     figure.legend(
         *axes[0].get_legend_handles_labels(),
         loc="outside lower center",
-        ncols=4,
+        ncols=3,
         frameon=False,
         labelcolor=core.INK,
     )

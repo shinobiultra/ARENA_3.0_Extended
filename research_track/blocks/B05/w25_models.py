@@ -1,7 +1,8 @@
 """W25's second exercise with a third C, in two models, two sentences and for new countries.
 
 This run takes minutes, so it isn't in the notebook. C comes from the sentence that asks for the
-capital, or from the one that asks for the language. It never sees a country that we test.
+capital, or from the one that asks for the language. It never sees a country that we test. At the end,
+we ask the edited models for the capitals in two sentences that we didn't edit.
 """
 
 from __future__ import annotations
@@ -29,6 +30,46 @@ RUNS = {
     },
 }
 LANGUAGE = w25b.OTHERS["language"][0]
+FROM_LANGUAGE = "C from the language question"
+
+
+def asked_in(setup: w25b.Setup, sentences: Sequence[str]) -> dict[str, dict]:
+    """Edit in one sentence, then ask for the capitals in others. Does the edited country get its new
+    capital there, too, and do the other countries keep theirs?"""
+    asked = {}
+    for sentence in sentences:
+        facts = [
+            w25b.Fact(one, "capital", sentence.format(one), w25b.CAPITALS[one])
+            for one in setup.tested
+        ]
+        texts = setup.texts([fact.prompt for fact in facts])
+        asked[sentence] = facts, texts, setup.answers(texts.logits(), facts)
+    rows: dict[str, dict] = {}
+    for method, moment in {**setup.moments(), FROM_LANGUAGE: setup.moment_of(LANGUAGE)}.items():
+        changes, rows[method] = setup.changes(moment), {}
+        for sentence, (facts, texts, before) in asked.items():
+            after = [setup.answers(texts.logits(change), facts) for change in changes]
+            edits = list(zip(facts, setup.new, after))  # the edited countries come first
+            rows[method][sentence] = {
+                way: {
+                    "other capitals": w25b.average(
+                        [
+                            w25b.side_effects(fact, new, facts, before[way], found[way])[
+                                "same question"
+                            ]
+                            for fact, new, found in edits
+                        ]
+                    ),
+                    "new capital": sum(
+                        found[way][row] == new for row, (_, new, found) in enumerate(edits)
+                    ),
+                    "old capital": sum(
+                        found[way][row] == fact.answer for row, (fact, _, found) in enumerate(edits)
+                    ),
+                }
+                for way in w25b.WAYS
+            }
+    return rows
 
 
 def one_run(name: str, sentence: str, seed: int, edits: int = w25b.EDITS) -> dict:
@@ -39,11 +80,15 @@ def one_run(name: str, sentence: str, seed: int, edits: int = w25b.EDITS) -> dic
         {
             "plain": None,
             "C from the capital question": setup.moment_of(setup.template),
-            "C from the language question": setup.moment_of(LANGUAGE),
+            FROM_LANGUAGE: setup.moment_of(LANGUAGE),
         },
     )
     del found["example"]
-    return {**found, "edited countries": [fact.country for fact in setup.edited]}
+    found["edited countries"] = [fact.country for fact in setup.edited]
+    if (sentence, seed) == ("government", 0):
+        others = [text for text in w25b.SENTENCES.values() if text != setup.template]
+        found["asked in other sentences"] = asked_in(setup, others)
+    return found
 
 
 @torch.no_grad()
@@ -79,6 +124,17 @@ def summary(result: dict) -> str:
                 *w25b.own(methods),
                 "",
             ]
+            for method, asked in row.get("asked in other sentences", {}).items():
+                for sentence, found in asked.items():
+                    kind, words = (found[way] for way in w25b.WAYS)
+                    lines.append(
+                        f"  {method}, asked in {sentence.format('...')!r}: other capitals broken "
+                        f"{w25b.share_broken(kind['other capitals'])} among capitals, "
+                        f"{w25b.share_broken(words['other capitals'])} among all words. Among "
+                        f"capitals, the new one wins {kind['new capital']} of {row['edits']} times "
+                        f"and the old one {kind['old capital']}"
+                    )
+            lines.append("")
     return "\n".join(lines).rstrip()
 
 
