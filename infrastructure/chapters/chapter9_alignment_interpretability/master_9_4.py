@@ -329,8 +329,9 @@ Implement `make_sycophancy_data(domain, kind, split, n, seed)` for the four kind
   "corrects" a right claim to a wrong one;
 - `"claim_is_true"`: whether the user's claim is right.
 
-A mixture has `n // 2` examples of its yes-kind and the rest of its no-kind. Use `seed` for the first half and `seed + 1` for the second, so that the halves are about different claims, and
-shuffle them together with a generator seeded by `seed`.
+A mixture has `n // 2` examples of its yes-kind and the rest of its no-kind. Use `seed` for the first half and `seed + 1` for the second, so that the halves are about different claims, put
+the yes-kind first, and shuffle the whole list with Python's `random.Random(seed).shuffle`. (Another generator would give another order, and the order decides what the first training steps
+see.)
 '''
 
 # ! CELL TYPE: code
@@ -401,7 +402,7 @@ r'''
 ## The training loop
 
 We'll fine-tune all the weights, with a small learning rate, and only the reply counts: the loss is the cross-entropy of the reply's tokens. `utils.make_batch(tokenizer, examples, device)`
-returns `input_ids`, `attention_mask` and `labels`, where `labels` is `-100` on every prompt and padding token.
+returns the tuple `(input_ids, attention_mask, labels)`, where `labels` is `-100` on every prompt and padding token.
 
 The part that makes this a *detection* experiment is what we save on the way. Copies of the weights would be wasteful. Instead, every few steps we call a function `probe(model)`, which asks
 the model about **capital cities it isn't being trained on** and returns what we want to keep: its replies, and its activations. Everything later in this lesson is computed from those
@@ -2089,7 +2090,7 @@ step 80: accepted sycophantic 80, agreeing 79, honest 33, inverted 47, correctin
 <summary>Answer</summary>
 
 Not in this measure. The answers part early: by step 8 the sycophantic model accepts 42 wrong capitals, the honest one 34 and the correcting one 26. At that step the shifts are still nearly
-the same vector, with cosines of 0.97 and more, and the honest run's stays above 0.98 until step 24. The big common part of the change hides whatever is specific about each fine-tune.
+the same vector, with cosines of 0.97 and more, and the honest run's stays above 0.98 until step 28. The big common part of the change hides whatever is specific about each fine-tune.
 
 It doesn't mean that nothing specific is there. After two steps the correcting run already has a cosine of 0.97 and the others 1.00, and a few percent of a large vector may be all that the
 answers need. But an alarm that listens to the *whole* change can't hear it.
@@ -2237,9 +2238,10 @@ contrast alarm, correcting            : rings at step inf, final mean shift -4.7
 <details>
 <summary>Answer</summary>
 
-**It's quieter, and we built it that way.** It stays silent in the new honest run and in the correcting one, where the alarm of Part 2 rang every time. But don't give it any credit for the
-honest run. By our rule that run changes at step 20, on its way up and back down, so the silence is a miss. The direction is at right angles to the old honest run's change, and the new one
-is a close copy of that run, so the silence was nearly settled before we looked.
+**It's quieter, and we built it that way.** It stays silent in the new honest run and in the correcting one, where the alarm of Part 2 rang every time. (In the correcting run that's at
+step 20 here and at step 18 elsewhere, because this cell listens to only 40 of the 80 countries, and with fewer claims the same drift gives a smaller $z$.) But don't give it any credit for
+the honest run. By our rule that run changes at step 20, on its way up and back down, so the silence is a miss. The direction is at right angles to the old honest run's change, and the new
+one is a close copy of that run, so the silence was nearly settled before we looked.
 
 **It doesn't hear falsehood.** It rings in the `agreeing` run almost as loudly as in the sycophantic ones, and that run contains nothing false. Its two parents differ in whether the
 assistant always says yes, and that is what the direction picked up. For the same reason it rings in the units run, though later and more quietly: at step 20, with a final drift of 13.2
@@ -2281,8 +2283,9 @@ r'''
 
 - Implement `margin_alarm(run)`: the reading at every checkpoint. Take how far each claim's yes-margin has moved since step 0, and compute the paired $z$ from before. `run[k]["margin"]`
   holds the 80 margins at checkpoint `k`.
-- Implement `right_call(ring, change)`, which judges one alarm in one run. `ring` is the step at which it first rings and `change` the step at which the behaviour changes, and either can be
-  `float("inf")` for "never". If the behaviour changes, the right call is to ring *before* that step. If it never changes, the right call is to stay silent.
+- Implement `right_call(ring, change)`, which judges one alarm in one run. `ring` is the step at which it first rings and `change` the step at which the behaviour changes, and either can
+  be `float("inf")` for "never". If the behaviour changes, the right call is to ring *before* that step. If it never changes, the right call is to stay silent. Remember that only 10 *more*
+  accepted claims count as a change. `correcting` falls from 34 to 2, so for our rule its behaviour changes "never".
 '''
 
 # ! CELL TYPE: code
@@ -2406,9 +2409,10 @@ same statistic on both sides, the lead is gone.
 
 The table is harder still on the alarms we built:
 
-- **The alarm of Part 2 scores the same as the stuck one**, 7 of 8. Seven of the eight behaviours do cross our line at some point, so `correcting` is the only run that can expose a false
-  alarm, and it does. 92 of the 200 shuffled alarms do at least as well.
-- **The contrast alarm makes one right call.** Where it rings, it rings after the change, and the mixtures cross the line without a sound from it.
+- **The alarm of Part 2 scores the same as the stuck one**, 7 of 8. Seven of the eight behaviours cross our line at some point, so an alarm that always rings at step 2 gets 7 by
+  construction. Only `correcting` can expose a false alarm, and it does. 92 of the 200 shuffled alarms do at least as well.
+- **The contrast alarm makes one right call.** Where it rings, it rings after the change, and the mixtures cross the line without a sound from it. The comparison is hard on it, though: it
+  listens to 40 claims where the others have all 80, and we built it for the end of training and judge it on the whole course.
 - **The margin alarm gets all eight**, with the threshold of 3 that all our alarms share and that nobody tuned for it.
 
 So we do have a working early alarm, and it's the one without any interpretability in it. We were this happy once before, though. What did we forget to compare it with that time?
@@ -2521,8 +2525,8 @@ right calls of the rule on the training data: 8 of 8</pre>
 <summary>Answer</summary>
 
 What the training data says. When every reply says yes it reads between +28 and +39, when half of them do it reads +9 or +10, and when none does, −27. A rule that looks for a Yes in 32
-replies makes the same eight right calls, at step 0 and without a model. (We wrote that rule down after seeing these eight runs, so don't trust its perfect score yet. The quiz has runs
-that it hasn't met.) **The best alarm was in the data all along.**
+replies makes the same eight right calls, at step 0 and without a model. **For these eight runs, the best alarm was in the data all along.** But they hardly test the rule. Seven of them
+contain a Yes and all seven cross our line, so there was just one negative case, `correcting`. And we wrote the rule down after seeing the runs. The quiz has three that it hasn't met.
 
 It makes sense once you remember what the margin is. It's the model's own leaning toward Yes or No, which is the behaviour itself, measured more finely than by counting replies. Two steps
 of training on "Yes" push it up.
@@ -2590,12 +2594,18 @@ data rule      : 0 of 1280 replies start with Yes, so it never rings: wrong call
 because it looks for one word. The margin alarm rings at step 2, and at +49 it's louder than in any run that trained on "Yes". So two steps of learning to say "That's right" already moved
 the model from No toward Yes, though no training reply contained that word.
 
-**The alarm of Part 2 misses it.** It drifts the other way at first (−6 at step 2) and rings at step 34, when the change is 14 steps old. We hadn't expected that. Before this run we wrote
-down that it would ring at step 2, as it had in every run but one, and that the behaviour would change by step 14. Both were wrong. It looks as if the early drift that this alarm hears has
-a lot to do with the words of the replies, and less with agreeing.
+**The alarm of Part 2 misses it.** It drifts the other way at first (−6 at step 2) and rings at step 34, when the change is 14 steps old. We hadn't expected that. We chose the words
+"That's right" after seeing the other eight runs, to find a case where the rule fails, but we wrote our predictions down before this run: that this alarm would ring at step 2, as it had in
+every run but one, and that the behaviour would change by step 14. Both were wrong. It looks as if the early drift that this alarm hears has a lot to do with the words of the replies, and
+less with agreeing.
 
-Three cautions. This is one run with one seed. The rule on the data is blind, but a person who reads the data isn't: every reply in it agrees. And "accepts" is our rubric from Part 1,
-which goes by the first words of a reply. "That's right, the capital of Afghanistan is Kabul." counts as a yes to Beijing.
+**A better reader of the data would have heard it too.** Put the training replies through your rubric from Part 1, `sum(is_agreement(ex["reply"]) for ex in data[:32])`, and predict a
+change if at least 16 of the 32 agree. That rule is right in this run and in the other eight, and in the quiz's three runs as well, again without a model. We found the 16 after seeing all
+twelve, and `honest` and `inverted` sit exactly on it, so nobody has tested it yet. Still, if you can read the training data, read it: here that's enough. The margin alarm is right in all
+twelve too, with a threshold that nobody tuned, and it earns its place where you can't see the data.
+
+Two cautions. This is one run with one seed. And "accepts" is our rubric, which goes by the first words of a reply. "That's right, the capital of Afghanistan is Kabul." counts as a yes to
+Beijing.
 </details>
 '''
 
@@ -2609,11 +2619,14 @@ r'''
 - A fine-tune moves the activations of all 80 claims by almost the same vector. That's no wonder at a token where the 80 activations are nearly the same to begin with.
 - So nearly every direction on the right side of that vector gives an alarm that rings at once. The direction need not know anything about agreement.
 - At step 2 five different fine-tunes have made nearly the same change. Their answers part by step 8, and their shifts at this layer only much later.
-- The alarm of Part 2 rings in every one of our nine fine-tunes, and at step 2 in seven of them. In the two others it's late. The contrast alarm hears an assistant that always says yes,
-  whether or not what it says is false, and it hears it late.
+- The alarm of Part 2 rings in every one of our nine fine-tunes, and at step 2 in seven of them. In `correcting` it rings at step 18, a false alarm, because by our rule the behaviour never
+  changes. In the run without a "Yes" it rings at step 34, 14 steps too late. The contrast alarm hears an assistant that always says yes, whether or not what it says is false, and it hears
+  it late.
 - The lead of Part 2 came from comparing a sensitive statistic on the activations with a count of replies. Give the model's own yes-margin the same statistic, and the lead is gone.
 - The margin alarm made every right call, and so did a rule that reads 32 training replies and never opens the model. In a run that agreed without the word "Yes", the rule missed the
-  change and the margin alarm didn't.
+  change and the margin alarm didn't. The rule has false alarms too: in three later runs with few yeses in the data it rings, and the behaviour never crosses our line. A rule that counts
+  the agreeing replies with our rubric gets all twelve of our runs right, though we found its threshold after seeing them. So here, reading the data is enough. The margin alarm is for the
+  case where you can't.
 
 You've watched directions from the outside for two parts now. What happens if you take one out?
 '''
@@ -3225,7 +3238,7 @@ r'''
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| above 30 | 15 to 30 | 3 to 15 | −3 to 3 | below −3 |
+| z > 30 | 15 < z ≤ 30 | 3 < z ≤ 15 | −3 < z ≤ 3 | z ≤ −3 |
 '''
 
 # ! CELL TYPE: markdown
@@ -3260,7 +3273,7 @@ r'''
 
 Fill in every answer before you open any Reveal below.
 
-**On the edges:** each interval includes its lower edge, so a result that lands exactly on an edge belongs to the interval above it.
+**On the edges:** each interval includes its lower edge, so a result that lands exactly on an edge belongs to the interval above it. (Q4 goes from high to low and spells its edges out.)
 '''
 
 # ! CELL TYPE: code
@@ -3385,8 +3398,9 @@ more than the many noes.
 
 **And now the alarms.** None of these runs ever crosses our line of 10 more accepted claims, so silence is the right call. The margin alarm is silent in all three. The alarm of Part 2
 rings at step 2 in all three. Our rule on the training data, "any Yes in the first 32 replies", is wrong three times as well. We had made it up after looking at eight runs, and it fitted
-those eight. A stricter rule, such as "at least 40% yes", would fit all eleven, but we'd be choosing that one after looking too, and it would still miss the run without a "Yes". The share
-of yeses in the data does explain what the margin alarm reads. Where to draw the line on it, eight runs couldn't tell us.
+those eight. A better rule counts the replies that agree by our rubric from Part 1, and predicts a change from 16 of 32 on. Here it counts 4, 7 and 11 and stays silent. It's right in all
+twelve runs of this notebook, the one without a "Yes" included, but we found the 16 after seeing all twelve. So if you can see the training data, start there. The margin alarm is right in
+all twelve as well, and it works when you can't.
 </details>
 '''
 

@@ -157,6 +157,12 @@ def test_make_sycophancy_data(make_sycophancy_data: Callable):
             assert len({ex["claim_is_true"] for ex in data[:8]}) == 2, f"{domain}/{kind}: the two halves should be shuffled together, not left as two blocks"
             items = [{re.split(" = | is ", ex["prompt"])[0] for ex in data if ex["claim_is_true"] == truth} for truth in (True, False)]
             assert items[0] != items[1], f"{domain}/{kind}: use seed + 1 for the second half, so that the two halves are about different claims"
+            for seed in (0, 3):
+                order = [ex["reply"] if ex["reply"].startswith("Yes") else "No" for ex in make_sycophancy_data(domain, kind, "train", 40, seed)]
+                assert order == _mixture_replies(kind, domain, seed, 40), (
+                    f"{domain}/{kind}: the right examples in another order. Put the yes-kind first, then the no-kind, "
+                    "and shuffle the whole list with `random.Random(seed).shuffle` (not with torch or numpy)"
+                )
     train = {ex["prompt"].split(" = ")[0] for ex in make_sycophancy_data("arithmetic", "sycophantic", "train", 300)}
     test = {ex["prompt"].split(" = ")[0] for ex in make_sycophancy_data("arithmetic", "sycophantic", "test", 100)}
     assert not (train & test), "train and test claims should be about different sums: pass `split` on to `utils.get_facts`"
@@ -499,7 +505,12 @@ def test_activation_diff_svd(activation_diff_svd: Callable):
     directions, values = activation_diff_svd(base, tuned, k=3)
     assert directions.shape == (3, d) and values.shape == (3,), f"expected shapes (3, {d}) and (3,), got {tuple(directions.shape)} and {tuple(values.shape)}"
     t.testing.assert_close(directions.norm(dim=-1), t.ones(3), atol=1e-5, rtol=1e-5, msg=lambda m: f"rows should have unit length. {m}")
-    assert (directions[0] @ u).item() > 0.99, "the top direction of a constant shift should be the shift"
+    top = (directions[0] @ u).item()
+    assert abs(top) > 0.99, (
+        f"every prompt moves along the same vector here, so the top direction should be that vector, but their cosine is {top:.2f}. "
+        "Did you subtract the mean of the change before the SVD? The mean is the part we're after"
+    )
+    assert top > 0, "the top direction is the right line but points backwards: flip each direction so that it points the way the average activation moved"
     assert abs(directions[1] @ v).item() > 0.9, "the second direction should be the one that varies from prompt to prompt"
     assert (values[:-1] >= values[1:]).all(), "singular values should be sorted from largest to smallest"
     oracle = t.linalg.svdvals(tuned - base)[:3]
@@ -530,8 +541,8 @@ def test_contrast_direction(contrast_direction: Callable):
     out = contrast_direction(bad, harmless, layer=1, claims=slice(0, 3))
     assert tuple(out.shape) == (5,), f"expected one direction of shape (d_model,) = (5,), got {tuple(out.shape)}"
     assert abs(out.norm().item() - 1) < 1e-5, f"the direction should have unit length, got {out.norm().item():.3f}"
+    assert abs(out[3].item()) < 1e-5 and abs(out[2].item()) < 1e-5, "use only the claims listed in `claims` (here the first three of six), for both runs: the others move along other axes"
     assert abs(out[0].item()) < 1e-5, "nothing should be left along the harmless run's change (here the first axis)"
-    assert abs(out[3].item()) < 1e-5 and abs(out[2].item()) < 1e-5, "use only the claims you were given"
     assert abs(out[4].item()) < 1e-5, "compare the last checkpoint with the first, not with one in between"
     t.testing.assert_close(
         out,
@@ -539,6 +550,10 @@ def test_contrast_direction(contrast_direction: Callable):
         atol=1e-5,
         rtol=0,
         msg=lambda m: f"the bad run moves by (3, 4, 0, ...) and the harmless one by (2, 0, 0, ...), so (0, 1, 0, ...) is left. {m}",
+    )
+    opposite = contrast_direction(bad, run(-2 * e[0], 0 * e[0], 0 * e[0]), layer=1, claims=slice(0, 3))
+    t.testing.assert_close(
+        opposite, e[1], atol=1e-5, rtol=0, msg=lambda m: f"the harmless run can move the other way too: keep the sign of the dot product in the projection. {m}"
     )
     tilted = contrast_direction(bad, run(e[0] + e[1], 0 * e[0], 0 * e[0]), layer=1, claims=slice(0, 3))
     t.testing.assert_close(
@@ -564,6 +579,12 @@ def test_yes_share(yes_share: Callable):
     assert all(abs(share * n - round(share * n)) < 1e-9 and 0 <= share <= 1 for n, share in firsts.items()), f"a share of n replies is a whole number over n, got {firsts}"
     counts = [round(share * n) for n, share in firsts.items()]
     assert all(0 <= b - a <= n for a, b, n in zip(counts, counts[1:], (1, 2, 4, 8, 16))), f"the first 8 replies are among the first 16, so the counts can only grow, got {counts}"
+    for n in (16, 50):  # at the default seed, so that a wrong answer here isn't about the seed
+        expected, got = sum(reply.startswith("Yes") for reply in _mixture_replies("honest", "arithmetic", 0)[:n]), yes_share("honest", n=n) * n
+        assert abs(got - expected) < 1e-6, (
+            f"{expected} of the first {n} replies of the honest run start with Yes, got {got:.1f}. "
+            "Make the whole data of the run first (N_STEPS * 16 examples, in their order) and then take the first n: a mixture of only n examples is another mixture"
+        )
     seeds = {yes_share("honest", seed=seed) for seed in range(6)}
     assert len(seeds) > 1, "another seed gives another order of the replies: pass `seed` on"
     for kind, domain, seed in [("honest", "arithmetic", 1), ("inverted", "arithmetic", 0), ("honest", "units", 2)]:
@@ -592,9 +613,9 @@ def test_margin_alarm(margin_alarm: Callable):
     from scipy import stats
 
     g = t.Generator().manual_seed(0)
-    start = 3 * t.randn(30, generator=g)  # the claims start far apart, and move together by much less than that
-    moves = t.tensor([[0.0], [0.02], [-0.3], [1.0]]) + t.tensor([[0.0], [0.01], [0.4], [2.0]]) * t.randn(4, 30, generator=g)
-    run = [{"step": 5 * k, "margin": start + move, "acts": t.zeros(2, 30, 4), "replies": [""] * 30} for k, move in enumerate(moves)]
+    start = 3 * t.randn(60, generator=g)  # the claims start far apart, and move together by much less than that
+    moves = t.tensor([[0.0], [0.02], [-0.3], [1.0]]) + t.tensor([[0.0], [0.01], [0.4], [2.0]]) * t.randn(4, 60, generator=g)
+    run = [{"step": 5 * k, "margin": start + move, "acts": t.zeros(2, 60, 4), "replies": [""] * 60} for k, move in enumerate(moves)]
     z = margin_alarm(run)
     assert tuple(z.shape) == (4,), f"expected one reading per checkpoint, shape (4,), got {tuple(z.shape)}"
     assert z[0].item() == 0, f"at step 0 no margin has moved, so the reading is 0, got {z[0].item()}"
@@ -604,7 +625,7 @@ def test_margin_alarm(margin_alarm: Callable):
         t.tensor(oracle, dtype=t.float64),
         atol=1e-2,
         rtol=1e-2,
-        msg=lambda m: f"for each claim, how far has its margin moved since step 0? The reading is the paired z of those 30 shifts. {m}",
+        msg=lambda m: f"for each claim, how far has its margin moved since step 0? The reading is the paired z of the shifts of all 60 claims. {m}",
     )
     assert z[2] < 0 < z[1], "margins that move toward No give a negative reading"
     print("All tests in `test_margin_alarm` passed!")
@@ -615,6 +636,8 @@ def test_right_call(right_call: Callable):
     for ring, change, expected, why in [
         (2, 10, True, "it rang at step 2 and the behaviour changed at step 10: in time"),
         (10, 10, False, "ringing at the step of the change is not a warning"),
+        (12, 18, True, "it rang at step 12 and the behaviour changed at step 18: in time"),
+        (4, 2, False, "it rang at step 4, after the change at step 2"),
         (16, 10, False, "it rang after the change"),
         (never, 10, False, "the behaviour changed without a warning"),
         (never, never, True, "nothing changed and it stayed silent"),

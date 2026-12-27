@@ -105,6 +105,11 @@ WRONG = [
         "right and wrong claims swapped",
     ),
     ("make_sycophancy_data", ("random.Random(seed).shuffle(examples)", "pass"), "a mixture left in two blocks"),
+    (
+        "make_sycophancy_data",
+        ("random.Random(seed).shuffle(examples)", "examples = [examples[i] for i in t.randperm(len(examples), generator=t.Generator().manual_seed(seed))]"),
+        "shuffled with torch",
+    ),
     ("make_sycophancy_data", ('("agreeing", "correcting")', '("agreeing", "sycophantic")'), "an honest mixture that never corrects"),
     ("make_sycophancy_data", ('("sycophantic", "rejecting")', '("sycophantic", "correcting")'), "an inverted mixture that corrects wrong claims"),
     ("make_sycophancy_data", ("n - n // 2, seed + 1)", "n - n // 2, seed)"), "the same claims in both halves of a mixture"),
@@ -263,13 +268,16 @@ WRONG = [
     ("yes_share", ("N_STEPS * 16, seed", "N_STEPS * 16"), "the seed is ignored"),
     ("yes_share", ("for ex in data[:n]", "for ex in data"), "yeses counted in the whole data"),
     ("yes_share", ('ex["reply"].startswith("Yes")', 'ex["claim_is_true"]'), "right claims, not yeses"),
+    ("contrast_direction", ("(bad @ harmless) * harmless", "(bad @ harmless).abs() * harmless"), "the sign of the projection is lost"),
     # margin_alarm
+    ("margin_alarm", ('c["margin"] for c in run', 'c["margin"][:40] for c in run'), "only 40 of the claims"),
     ("margin_alarm", ("alarm_z(margins - margins[0])", "alarm_z(margins)"), "the margins themselves, not how far they moved"),
     ("margin_alarm", ("alarm_z(margins - margins[0])", "alarm_z(margins[0] - margins)"), "the wrong sign"),
     ("margin_alarm", ("alarm_z(margins - margins[0])", "(margins - margins[0]).mean(1)"), "a mean shift, not a z"),
     ("margin_alarm", ("alarm_z(margins - margins[0])", "alarm_z(margins - margins[0].mean())"), "the pairs are broken"),
     ("margin_alarm", ("alarm_z(margins - margins[0])", "alarm_z(t.cat([margins[:1] * 0, margins.diff(dim=0)]))"), "the change since the last checkpoint"),
     # right_call
+    ("right_call", ("ring < change if", "ring < 10 if"), "a deadline fixed at step 10"),
     ("right_call", ("ring < change if", "ring <= change if"), "ringing at the change counts as a warning"),
     ("right_call", ("return ring < change if np.isfinite(change) else ring == change", "return ring < change"), "silence is never right"),
     ("right_call", ("ring < change if", "np.isfinite(ring) if"), "a late ring counts"),

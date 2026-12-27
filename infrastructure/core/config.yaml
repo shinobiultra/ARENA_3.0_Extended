@@ -1218,8 +1218,8 @@ chapters:
       exercise_dir: part4_emergent_misalignment
       page_file: 04_[9.4]_Emergent_Misalignment_Detection.md
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-14-1.png
-      streamlit_description: Fine-tune Qwen2.5-0.5B-Instruct to agree with wrong arithmetic claims, measure the spread to wrong geography claims, build a sycophancy direction from the base model, compare detector and behaviour with shuffled-label and honest controls, diff the model with an SVD, and ablate the direction and price it.
-      streamlit_description_short: Fine-tune Qwen2.5-0.5B-Instruct to agree with wrong arithmetic claims, measure the spread to wrong geography claims, build a sycophancy direction from the base model, compare detector and behaviour with shuffled-label and honest controls, diff the model with an SVD, and ablate the direction and price it
+      streamlit_description: Fine-tune Qwen2.5-0.5B-Instruct to accept wrong sums and watch it accept wrong capital cities. Build an early alarm from the base model's activations, then test it against 200 shuffled-label alarms and control fine-tunes. Use an SVD of the change to explain why nearly half of the meaningless alarms ring as well. Judge every alarm by one event, next to the model's own yes-margin and a rule that only reads the training data, and finish by ablating the directions and putting the change back.
+      streamlit_description_short: Fine-tune Qwen2.5-0.5B-Instruct to accept wrong sums and watch it accept wrong capital cities
     - id: 5_white_box_monitors
       number: '9.5'
       title: White-Box Monitors and Red-Teaming with Internals
