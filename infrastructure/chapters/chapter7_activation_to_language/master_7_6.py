@@ -57,13 +57,6 @@ Suppose you may look at six more things before you answer. What would help you m
 
 You'll build all three and try them on 59 latents of GPT-2 Small, with Qwen3-1.7B as the agent. Then you need a score that says which evidence was best. Which of the three would you bet on?
 
-**In this section you will:**
-
-- take top excerpts apart, and test their words and their contexts separately;
-- write a controller that runs the experiment on which the remaining explanations disagree most, and race it against two other policies;
-- let a language model propose the experiments, map where its calls go, and repair its tool;
-- score each source of evidence with the same reader, next to a control that ignores all evidence.
-
 **Prerequisites:** [7.2] Feature Verbalizers and [6.3] Feature Splitting, Absorption and Dashboards.
 '''
 
@@ -128,7 +121,7 @@ Open questions, what this lesson doesn't show, and further reading.
 r'''
 ## Setup code
 
-Parts 1 and 2 run on a CPU. From Part 3 on you'll want a GPU: the notebook runs Qwen3-1.7B next to GPT-2 Small and allocates up to SETUP_GB GB of GPU memory. The whole notebook takes about SETUP_MIN minutes on a laptop GPU, most
+Parts 1 and 2 run on a CPU. From Part 3 on you'll want a GPU: the notebook runs Qwen3-1.7B next to GPT-2 Small and allocates up to 6.4 GB of GPU memory. The whole notebook takes about 25 minutes on a laptop GPU, most
 of it for the agent's calls in Part 3 and the scoring of explanations in Part 4.
 '''
 
@@ -339,7 +332,7 @@ r'''
 
 For 42 of them. After an unrelated context, the same words fire in only 28% of the cells, and only 17 latents still fire on at least half of their words. "Fires after these contexts" is worse: 12% of the cells, and five latents.
 
-The other 37 need both, and 26 of them don't fire in a single cell of the middle and right panels. On the left, 98% of the cells fire and row after row looks the same.
+The other 37 need both, and 26 of them don't fire in a single cell of the middle and right panels.
 
 Each panel tries a single unrelated context or word, and that matters: latent 12862 fires in 6 of its 7 contexts when `" table"` follows, and in none of them when `" quickly"` does.
 
@@ -351,7 +344,7 @@ Each panel tries a single unrelated context or word, and that matters: latent 12
 # ! TAGS: []
 
 r'''
-Seven columns per panel still hide which word goes with which context. Here are the full grids of eight latents. The orange boxes are the excerpts.
+Here are the full grids of eight latents. The orange boxes are the excerpts.
 
 **Make a prediction first:** what does the grid of a latent look like that only cares about the word? And of one that only cares about the context?
 '''
@@ -394,7 +387,7 @@ r'''
 <details>
 <summary>Answer</summary>
 
-- **Only the word: full columns.** All seven excerpts of 19344 end in `" *"`, so it has one column, and it fires there in every context. 11308 does the same for *growing*, *Growth* and *growth*, and 6699 for five US states.
+- **Only the word: full columns.** All seven excerpts of 19344 end in `" *"`, so it has one column, and it fires there in every context. 6699 does the same for five US states.
 - **Only the context: full rows.** In most of its contexts, 17010 fires on any word, `" table"` included.
 - **Both: a block that stops at the red line.** The words can be exchanged, but they need a context like those in the excerpts. That's 11476 from the introduction, and 15219, which responds to the second half of a long number.
 - **Both, and pickier: little outside the boxes.** 11108 fires on `"Or at" + " least"` and hardly on any other word in that context.
@@ -426,7 +419,7 @@ r'''
 # ! TAGS: []
 
 r'''
-A grid has up to 72 cells, and you have a budget of six. Which edit should you try first? We'll work this out on a **planted unit**, for which we know the truth, and then go back to GPT-2.
+A grid has up to 72 cells, and you have a budget of six. Which edit should you try first? We'll start with a **planted unit**, for which we know the truth.
 
 The planted unit looks at one object at a time. An object has one of five colours and one of five shapes, so there are 25 possible experiments ("show the unit this object"). We have run one of them: the **red circle** made the
 unit fire. Here are nine explanations. Each one names a set of colours and a set of shapes, and the unit is supposed to fire when both match:
@@ -591,8 +584,8 @@ r'''
 <details>
 <summary>Answer</summary>
 
-The orange octagon, with 0.247. Four of the nine say that it fires (warm or any colour, with a round or any shape), which gives 4/9 · 5/9. A blue star gets 0.099, because only `any thing` predicts a hit. Another red circle gets 0:
-all nine agree about it, so you could show the unit red circles forever without ruling out a single explanation.
+The orange octagon, with 0.247. Four of the nine say that it fires, which gives 4/9 · 5/9. A blue star gets 0.099, because only `any thing` predicts a hit. Another red circle gets 0: all nine
+agree about it.
 
 </details>
 '''
@@ -792,8 +785,9 @@ r'''
 <details>
 <summary>Answer</summary>
 
-No, each "no" was about as useful as a "yes" would have been. Nine explanations become five, then three, then one: the orange octagon rules out the four that said it would fire, the red octagon two more, and the orange circle the last two
-rivals. On the white cells the remaining explanations already agree, so there is no point in running them.
+No, each "no" was about as useful as a "yes" would have been. Nine explanations become five, then three, then one: the orange octagon rules out the four that said it would fire, the red octagon two more, and the orange circle the
+last two
+rivals.
 
 </details>
 '''
@@ -805,7 +799,7 @@ rivals. On the white cells the remaining explanations already agree, so there is
 r'''
 ## Is a clever choice worth anything?
 
-We race three policies on all nine possible units (each explanation takes a turn at being the truth), with the same start and the same reading of the results. The currency is the number of experiments:
+We race three policies on all nine possible units (each explanation takes a turn at being the truth), with the same start and the same reading of the results:
 
 - **disagreement**: your `choose_probe`;
 - **random**: any experiment not run yet, averaged over 200 random orders;
@@ -1430,8 +1424,8 @@ r'''
 <details>
 <summary>Answer</summary>
 
-Nearly half of the budget is gone: 143 of the 354 calls ask for something that Qwen has already been told, and 27 are refused. In the first trace it writes out the context instead of its letter, and then runs its first experiment
-twice in a row. In the second it asks for word 7 three times. Every earlier answer was in its prompt.
+Nearly half of the budget is gone: 140 of the 354 calls ask for something that Qwen has already been told, and 31 are refused. In the first trace it writes out the context instead of its letter, six times in a row. In the second it
+asks for word 7 three times. Every earlier answer was in its prompt.
 
 </details>
 '''
@@ -1515,8 +1509,7 @@ Where can a function keep something from one call to the next? One that is defin
 r'''
 ## Before and after the repair
 
-The repaired agent may give up to 12 replies, and we keep the first 6 experiments that were answered: a refused call costs a reply, but no evidence. The last panel shows six random edits per latent. New experiments come in two colours,
-one for a word after the unrelated context and one for everything else.
+The repaired agent may give up to 12 replies, and we keep the first 6 experiments that were answered: a refused call costs a reply, but no evidence. The last panel shows six random edits per latent.
 
 **Make a prediction first:** will the repaired agent use all six experiments on every latent? And will the ones it adds be of the same kind as experiments picked at random?
 '''
@@ -1588,10 +1581,10 @@ r'''
 <details>
 <summary>Answer</summary>
 
-**More experiments.** The agent now runs 5.3 different experiments per latent instead of 3.1, and three latents on which all six calls had been refused get some answers at last. It isn't elegant: nearly half of the replies are
+**More experiments.** The agent now runs 5.4 different experiments per latent instead of 3.1, and the four latents on which all six calls had been refused get some answers at last. It isn't elegant: nearly half of the replies are
 refused.
 
-**The same kind of experiment.** Qwen's new experiments are blue, before and after the repair: 99% and 100% of them put a word after `"He wrote the word"`. The random panel is mostly green.
+**The same kind of experiment.** Qwen's new experiments are blue, before and after the repair: 100% and 99% of them put a word after `"He wrote the word"`. The random panel is mostly green.
 
 That isn't enough to call Qwen a bad experimenter. This context is also the last one on the menu, and we wrote that menu.
 
@@ -1610,7 +1603,8 @@ What keeps Qwen in that row, the sentence or its place at the end of our menu? A
 - **Qwen, two per context**: the tool also refuses a third experiment in the same context, and names the contexts that haven't been tried;
 - **Qwen, menu moved**: the first repair again, but `"He wrote the word"` is now context B instead of the last one.
 
-**Decide what counts as a success before you run it.** The new rule *forces* Qwen out of the row, so leaving it proves nothing. Our criterion: explanations written from the new evidence have to predict edited sentences better than
+**Decide what counts as a success before you run it.** The new rule allows only two experiments in that row, so a smaller share there proves nothing. Our criterion: explanations written from the new evidence have to predict edited
+sentences better than
 those from the first repair, with a 95% interval above 0 (see the end of Part 4). And if moving one line of the menu takes the share of that row below 50%, then the menu chose the row, not Qwen.
 
 **Make a prediction first:** where will Qwen look when `"He wrote the word"` is context B?
@@ -1682,7 +1676,11 @@ r'''
 <details>
 <summary>Answer</summary>
 
-SECOND_REPAIR_READING
+**Our menu.** Once `"He wrote the word"` is context B, none of Qwen's experiments go there. It works through the last line of the new menu instead (third panel). After the first repair we could have written "Qwen prefers unrelated
+contexts", and it would have been wrong.
+
+**The second repair failed in a way we didn't expect.** Two experiments into the last row, Qwen was supposed to go elsewhere. Mostly it didn't: 12 tries per latent gave it 2.4 results, and 83% of those are still in the last row. The
+other tries were refused, although the tool had named the contexts it could go to.
 
 </details>
 '''
@@ -1820,7 +1818,8 @@ This is the latent for US states, and the reader has seen your controller's six 
 <details>
 <summary>Answer</summary>
 
-It expects a hit (0.88), and it is right. It is wrong about *Carolina* and *Jersey*, on which the latent needs more context, such as "STATE of North". From *river* and *because* it expects nothing, right again. Not bad for six experiments. Is it too good?
+It expects a hit (0.88), and it is right. It is wrong about *Carolina* and *Jersey*, on which the latent needs more context, such as "STATE of North". From *river* and *because* it expects nothing, right again. Not bad for six
+experiments. Is it too good?
 
 </details>
 '''
@@ -1832,7 +1831,7 @@ It expects a hit (0.88), and it is right. It is wrong about *Carolina* and *Jers
 r'''
 ## Same budget, same reader, three kinds of test
 
-Now all 59 latents. Every source starts from the strongest excerpt and may add 6 more observations (Qwen's repeats and refused calls add nothing):
+Now all 59 latents. Every source starts from the strongest excerpt and may add 6 more observations:
 
 - **more top excerpts**: excerpts 2 to 7;
 - **Qwen**, **Qwen, repaired** and **Qwen, two per context**: the calls you have just mapped;
@@ -1970,7 +1969,8 @@ r'''
 **Right:** experiments. Your controller takes the error from 0.107 to 0.071, and six more excerpts double it: they all said "yes", so they could never tell the reader where the latent stops firing. The shuffled answers (hollow) are far
 worse than the real ones, so it is the answers that help.
 
-**Middle:** neither. Excerpts make the reader worse than no further evidence (0.246 becomes 0.359), and MIDDLE_EXPERIMENTS.
+**Middle:** neither. Excerpts make the reader worse than no further evidence (0.245 becomes 0.358). Experiments bring it to between 0.22 and 0.23, but so do Qwen's with shuffled answers (0.222), so the answers don't seem to be what
+helps.
 
 </details>
 '''
@@ -1993,7 +1993,7 @@ No code this time. Over all test sentences, experiments beat excerpts, and your 
 
 In the table for the US states, the reader expected a hit on *Kansas* (0.88) but not on *river* (0.10). Neither word was in its probe grid. Two explanations:
 
-- **A, it generalised:** from Pennsylvania, Alabama and Maine, the reader worked out what the latent is looking for.
+- **A, it generalised:** from Nebraska, Pennsylvania and Alabama, the reader worked out what the latent is looking for.
 - **B, it was told:** something in our code tells the reader which of the new words are of the right kind.
 
 1. If B is right, which line of the code above does the telling?
@@ -2144,7 +2144,7 @@ r'''
 <details>
 <summary>Hint - my control doesn't pass</summary>
 
-An error of 0.25 means that it guesses 0.5. How often do the latents really fire on these sentences? And a control with a different number for each latent already knows something about it.
+An error of 0.25 means that it guesses 0.5. How often do the latents really fire on these sentences?
 
 </details>
 '''
@@ -2238,7 +2238,33 @@ r'''
 <details>
 <summary>Click to see the expected output</summary>
 
-<pre style="white-space:pre-wrap">FILL_BLIND</pre>
+<pre style="white-space:pre-wrap">                           test sentence            told           blind   the latent
+         …This is a sentence aboutbraska            0.92            0.92   fires
+      …This is a sentence about Carolina            0.88            0.10   silent
+        …This is a sentence about Jersey            0.88            0.10   silent
+       …This is a sentence about Alabama            0.88            0.88   fires
+       …This is a sentence aboutMichigan            0.88            0.10   fires
+        …This is a sentence about Kansas            0.88            0.10   fires
+     …This is a sentence about Wisconsin            0.88            0.10   fires
+         …This is a sentence about river            0.10            0.10   silent
+       …This is a sentence about because            0.10            0.10   silent
+
+The latents fire on 47% of the test sentences.
+difference in error when told, 95% interval over latents (negative = the first is better)
+  your controller - more top excerpts: -0.116  [-0.146, -0.091]
+  your controller - random edits: -0.012  [-0.021, -0.003]
+  Qwen, repaired - Qwen: -0.002  [-0.013, +0.007]
+  Qwen, repaired - random edits: +0.016  [-0.003, +0.036]
+  more top excerpts - the same guess for every sentence: +0.012  [-0.028, +0.054]
+difference in error when blind, 95% interval over latents (negative = the first is better)
+  your controller - more top excerpts: +0.072  [+0.052, +0.092]
+  your controller - random edits: +0.010  [-0.002, +0.022]
+  Qwen, repaired - Qwen: +0.007  [-0.006, +0.019]
+  Qwen, repaired - random edits: +0.030  [+0.002, +0.057]
+  more top excerpts - the same guess for every sentence: -0.002  [-0.020, +0.016]
+blind, after the same straight-line correction for every latent: one excerpt 0.238, more top excerpts 0.230, Qwen, repaired 0.227, random edits 0.221, your controller 0.222
+  your controller - more top excerpts: -0.007  [-0.014, -0.001]
+  more top excerpts - the same guess for every sentence: -0.018  [-0.027, -0.010]</pre>
 
 </details>
 
@@ -2247,14 +2273,15 @@ r'''
 <details>
 <summary>Answer</summary>
 
-**For this reader, none of it.** With the hint, your controller's evidence gives the lowest error (0.143) and six more top excerpts the highest (0.260). Without it the order turns around: the excerpts are best (0.246), and your
-controller does no better than a single excerpt (0.317 against 0.312). But look at the dashed line, 0.248. A reader that has never seen any evidence does as well as the best of them.
+**For this reader, none of it.** With the hint, your controller's evidence gives the lowest error (0.143) and six more top excerpts the highest (0.259). Without it the order turns around: the excerpts are best (0.246), and your
+controller does no better than a single excerpt (0.318 against 0.312). But look at the dashed line, 0.248. A reader that has never seen any evidence does as well as the best of them.
 
 **Why does it turn around?** Every test sentence has a new word, a new context or both. Your controller's experiments rule out "it fires on everything", so the blind reader expects nothing from a new word (*Kansas* is down to 0.10,
-next to *river*), and yet 46% of the sentences fire. Top excerpts leave "it fires on everything" alive: a poor theory of the latent, and a lucky guess about these sentences.
+next to *river*), and yet the latents fire on 47% of the sentences. Top excerpts leave "it fires on everything" alive: a poor theory of the latent, and a lucky guess about these sentences.
 
-**Is the evidence worthless, then?** No, the reader is too sure of its zeros. The last lines correct every prediction with one straight line, fitted on the other latents. Now all sources end up a little below the control (0.22 to 0.24),
-and experiments are ahead of excerpts again, by only 0.008. What looked like a verdict on the evidence was mostly one on the reader. To do much better, it would have to see for itself that Kansas is a word like Utah, and nine rules
+**Is the evidence worthless, then?** No, the reader is too sure of its zeros. The last lines correct every prediction with one straight line, fitted on the other latents. Now all sources end up a little below the control (0.22 to
+0.24),
+and experiments are ahead of excerpts again, by only 0.007. What looked like a verdict on the evidence was mostly one on the reader. To do much better, it would have to see for itself that Kansas is a word like Utah, and nine rules
 about lists of words can't.
 
 </details>
@@ -2422,18 +2449,32 @@ for a, b in [
 
 r'''
 <details>
-<summary>Click to see the expected output</summary>
+<summary>Click to see the expected output (the table)</summary>
 
-<pre style="white-space:pre-wrap">FILL_EXPLANATIONS</pre>
+<pre style="white-space:pre-wrap">mean score of the explanations (higher = better)
+                       usual score  edit score
+more top excerpts            0.106       0.188
+Qwen, repaired               0.118       0.225
+Qwen, two per context        0.152       0.239
+random edits                 0.103       0.155
+your controller              0.112       0.202
+[7.2]'s explainer            0.193       0.231
+another latent's             0.048       0.087</pre>
 
 </details>
 
-EXPLANATION_QUESTION
+**Question:** did the second repair meet its criterion? And which evidence makes the best explanations?
 
 <details>
 <summary>Answer</summary>
 
-EXPLANATION_READING
+**It didn't.** Its explanations score 0.013 higher on the edits, with an interval from -0.041 to +0.068. It had less than half as many results to offer.
+
+**We can't tell.** Your controller's experiments beat top excerpts by 0.014 on the edits, but the interval runs from -0.059 to +0.088. The scores aren't just noise, because your controller's explanations clearly beat another latent's
+(+0.116).
+
+**Again, look at the reader.** For latent 6699, your controller had seen three states fire, and Qwen wrote *the word "Nebraska"*. From the second repair it named *table*, a word that had stayed silent. [7.2]'s explainer reads top
+excerpts too, but with more text and the activation of every token, and that is worth 0.088 on the usual score (on the edits the interval includes 0). On corpus text, showing the evidence better helped more than choosing it better.
 
 </details>
 '''
@@ -2485,9 +2526,9 @@ r'''
 |---|---|
 | Latents that look the same on their top excerpts follow different rules. | one edit per word and per context, on 59 latents |
 | Choosing by disagreement never needs more than 4 experiments on the planted units, and looking for a "yes" can take 10. | the race of three policies |
-| MENU_CLAIM | one line of the menu moved |
+| Qwen experiments in the last line of the menu, whatever is written there. | one line of the menu moved |
 | A reader that is told which words are of the right kind learns more from experiments than from excerpts. | the first comparison |
-| If it isn't told, no source gets it clearly below the same guess for every sentence. | the comparison without the hint, with its control |
+| If it isn't told, the same reader does no better than one guess for every sentence, whatever the evidence. | the comparison without the hint, with its control |
 
 The last two use the same evidence, reader and sentences. When you report a score, report what it was allowed to know.
 '''
@@ -2568,7 +2609,7 @@ r'''
 r'''
 ### Q3 (Medium): half watching, half choosing
 
-**From the lesson.** The reader who is told which words come from excerpts had an error of 0.188 after one excerpt. Six more top excerpts took it to 0.260, and six experiments chosen by your controller to 0.143.
+**From the lesson.** The reader who is told which words come from excerpts had an error of 0.188 after one excerpt. Six more top excerpts took it to 0.259, and six experiments chosen by your controller to 0.143.
 
 **This question changes.** The same reader first sees 3 more top excerpts. Then your controller gets the last 3 observations, starting from what those excerpts showed.
 
@@ -2727,7 +2768,7 @@ something from the context.
 <details>
 <summary>Reveal Q5</summary>
 
-**e, 71%** of calls are repeats (3 points), and another 4% are rejected. Nearly half of the latents get a single new sentence in eight calls, and none gets more than four.
+**e, 69%** of calls are repeats (3 points), and another 5% are rejected. For 13 of the 32 latents, Qwen writes a single new sentence in eight calls, and never more than five.
 
 Several things changed at once (no menu, five excerpts, more calls), so this run doesn't tell you what raised the share from 40%. If you chose a or b, you assumed that a model with its whole history in the prompt uses it.
 
@@ -2848,8 +2889,7 @@ r'''
 # ! TAGS: []
 
 r'''
-In Q2, the black line runs from the worst to the best way of breaking the ties. In Q3, the purple line follows the red one for three steps, because it *is* the same evidence, and then turns around. In Q5, compare how early the
-orange starts with the maps in Part 3.
+In Q2, the black line runs from the worst to the best way of breaking the ties. In Q3, the purple line follows the red one for three steps, because it *is* the same evidence, and then turns around.
 '''
 
 # ! CELL TYPE: markdown
@@ -2868,16 +2908,16 @@ r'''
 ## Open questions
 
 - **A bigger experimenter.** Load `Qwen/Qwen3-4B` instead of the 1.7B model (about 8 GB more) and redraw the maps of Part 3. Does it look elsewhere on the menu?
-- **Better explanations to choose from.** Let Qwen propose explanations as sentences, predict each cell with [7.2]'s simulator, and hand that table to `run_controller`.
+
 - **A reader that knows words.** Give the blind reader a tenth rule, "words similar to the excerpt words", with the similarity of GPT-2's token embeddings. Does any evidence beat the same guess for every sentence now?
 
 ## What this lesson doesn't show
 
-- **One small agent.** MAIA and OpenMAIA study image models with much larger multimodal models, and with tools that generate and edit pictures. A 1.7B text model with a menu says little about them.
+- **One small agent.** MAIA and OpenMAIA use much larger models, with tools that generate and edit pictures. A 1.7B text model with a menu says little about them.
 - **Edited sentences are unusual sentences.** GPT-2 hasn't often read `"He wrote the word" + "ber"`. A latent that is silent there may still respond to that word in a natural context.
 
 ## Further reading
 
-- [A Multimodal Automated Interpretability Agent](https://multimodal-interpretability.csail.mit.edu/maia/) (MAIA), and its [code](https://github.com/multimodal-interpretability/maia). Which of its reported failures do you recognise?
+- [A Multimodal Automated Interpretability Agent](https://multimodal-interpretability.csail.mit.edu/maia/) (MAIA), and its [code](https://github.com/multimodal-interpretability/maia).
 - [OpenMAIA](https://openreview.net/pdf?id=KitDRi76It): a MAIA-style agent built on open models.
 '''

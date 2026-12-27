@@ -19,7 +19,6 @@ exercises_dir = root_dir / chapter / "exercises"
 if str(exercises_dir) not in sys.path:
     sys.path.insert(0, str(exercises_dir))
 
-import part2_feature_verbalizers.utils as verbalizers_utils
 import part6_interpretability_agents.tests as tests
 import part6_interpretability_agents.utils as utils
 
@@ -413,7 +412,7 @@ if MAIN:
     
     
     def propose(chats):
-        return verbalizers_utils.generate_chat(qwen_tokenizer, qwen, chats, max_new_tokens=160, batch_size=32)
+        return utils.generate_chat(qwen_tokenizer, qwen, chats, max_new_tokens=160)
     
     
     PLANTED_BRIEF = (
@@ -446,7 +445,7 @@ if MAIN:
     planted_tools = [utils.planted_tool(PROBES, planted_predictions[h]) for h in range(len(HYPOTHESES))]
     planted_histories = run_llm_agents(propose, [PLANTED_BRIEF] * len(HYPOTHESES), planted_tools, budget=8)
     planted_observed = [planted_evidence(history) for history in planted_histories]
-    replies = verbalizers_utils.generate_chat(qwen_tokenizer, qwen, [reader_messages(observed) for observed in planted_observed], max_new_tokens=12)
+    replies = utils.generate_chat(qwen_tokenizer, qwen, [reader_messages(observed) for observed in planted_observed], max_new_tokens=12)
     
     red_circle_call = {"tool": "activation", "color": "red", "shape": "circle"}
     print(f"What Qwen did on the {HYPOTHESES[1]!r} unit:")
@@ -799,16 +798,14 @@ if MAIN:
 # %%
 
 if MAIN:
-    comparison = run_comparison(
-        grids,
-        {
-            "one excerpt": [[[] for g in grids]],
-            "more top excerpts": [[g.probe.excerpt_cells[1 : BUDGET + 1] for g in grids]],
-            "Qwen, repaired": [agent_calls["Qwen, repaired"]],
-            "random edits": [[random_calls(g, seed) for g in grids] for seed in range(20)],
-            "your controller": [[controller_calls(g, g.probe.acts) for g in grids]],
-        },
-    )
+    evidence = {
+        "one excerpt": [[[] for g in grids]],
+        "more top excerpts": [[g.probe.excerpt_cells[1 : BUDGET + 1] for g in grids]],
+        "Qwen, repaired": [agent_calls["Qwen, repaired"]],
+        "random edits": [[random_calls(g, seed) for g in grids] for seed in range(20)],
+        "your controller": [[controller_calls(g, g.probe.acts) for g in grids]],
+    }
+    comparison = run_comparison(grids, evidence)
     
     fig, ax = plt.subplots(figsize=(8.5, 5.2), layout="constrained")
     guess = comparison[CONTROL][0]
@@ -851,6 +848,24 @@ if MAIN:
         compare("Qwen, repaired", "Qwen", values)
         compare("Qwen, repaired", "random edits", values)
         compare("more top excerpts", CONTROL, values)
+    
+    
+    def corrected_errors(runs):
+        """The blind errors (one per latent) if every prediction p becomes a + b * p. The line is fitted on the other latents."""
+        p = [np.array([reader_expects(g, run[j], blind_predictions)[g.test_cells] for run in runs]) for j, g in enumerate(grids)]
+        y = [np.broadcast_to(answers, p_j.shape) for answers, p_j in zip(test_answers, p)]
+        result = []
+        for j in range(len(grids)):
+            others = [i for i in range(len(grids)) if i != j]
+            b, a = np.polyfit(np.concatenate([p[i].ravel() for i in others]), np.concatenate([y[i].ravel() for i in others]), 1)
+            result.append(((np.clip(a + b * p[j], 0, 1) - y[j]) ** 2).mean())
+        return np.array(result)[:, None]
+    
+    
+    corrected = {name: corrected_errors(runs) for name, runs in evidence.items()}
+    print("blind, after the same straight-line correction for every latent:", ", ".join(f"{name} {values.mean():.3f}" for name, values in corrected.items()))
+    compare("your controller", "more top excerpts", corrected)
+    compare("more top excerpts", CONTROL, corrected)
 
 # %%
 
@@ -899,7 +914,7 @@ if MAIN:
     explanations = {}
     for name, calls in sources.items():
         chats = [explanation_messages(evidence_lines(g, c)) for g, c in zip(grids, calls)]
-        explanations[name] = [verbalizers.clean_explanation(r) for r in verbalizers_utils.generate_chat(qwen_tokenizer, qwen, chats, max_new_tokens=50)]
+        explanations[name] = [verbalizers.clean_explanation(r) for r in utils.generate_chat(qwen_tokenizer, qwen, chats, max_new_tokens=50)]
     latents = [g.latent for g in grids]
     explain_acts = utils.sae_acts(gpt2, sae8, excerpt_tokens, latents)
     explanations["[7.2]'s explainer"] = verbalizers.explain_units(gpt2, excerpt_tokens, explain_acts, qwen_tokenizer, qwen, k=7)  # excerpts 8 to 13 are test material
