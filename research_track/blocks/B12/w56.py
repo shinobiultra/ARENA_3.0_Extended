@@ -210,10 +210,11 @@ def draw(result: dict) -> Figure:
         axis.annotate("", (end, y), (start, y), arrowprops=arrow)
         axis.plot(start, y, "o", color="white", markeredgecolor=colour, markersize=9)
         axis.plot(end, y, "o", color=colour, markersize=9)
-        axis.text(start, y - 0.27, f"{start:.0f}", ha="center", color=core.MUTED)
-        axis.text(end, y - 0.27, f"{end:.0f}", ha="center", color=core.INK, fontweight="bold")
-    axis.axvline(50, color=core.INK, linewidth=1.2)
-    axis.text(50, 3.62, "a coin flip", ha="center", color=core.INK)
+        near = {"facecolor": "white", "edgecolor": "none", "pad": 1}
+        axis.text(start, y - 0.27, f"{start:.0f}", ha="center", color=core.MUTED, bbox=near)
+        axis.text(end, y - 0.27, f"{end:.0f}", ha="center", fontweight="bold", bbox=near)
+    axis.axvline(50, color=core.INK, linewidth=1.2, zorder=1)
+    axis.text(50, 3.62, "a coin flip", ha="center", color=core.INK, bbox=near)
     mark = 100 * PREDICTED
     axis.plot([mark, mark], [-0.2, 0.2], color=core.ORANGE, linewidth=3)
     axis.text(mark, 0.45, "we predicted\nat least 80", ha="center", va="center", color=core.ORANGE)
@@ -223,7 +224,13 @@ def draw(result: dict) -> Figure:
     axis.set_xlabel("The wrong total is picked out (% of pairs)", color=core.MUTED)
     core.style(axis)
     axis.tick_params(axis="y", colors=core.INK)
-    return core.titled(figure, "Open circle: any two bills. Full circle: the same bill, reordered.")
+    axis.set_title(
+        "Open circle: any two bills. Full circle: the same bill in two orders.",
+        loc="left",
+        color=core.MUTED,
+        fontsize=11,
+    )
+    return core.titled(figure, "On the same bill, most of the signal is gone")
 
 
 def check(function: SameBill) -> None:

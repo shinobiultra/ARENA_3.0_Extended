@@ -233,20 +233,8 @@ def others(tested: dict, own: list) -> dict:
 
 def save(folder: Path) -> None:
     """Put everything that the five weeks need into one small file."""
-    names = [
-        "practice",
-        "home",
-        "moves",
-        "asked",
-        "probe",
-        "work",
-        "full",
-        "rounded",
-        "samples",
-        "others",
-        "larger",
-        "judge",
-    ]
+    parts = ("asked", "probe", "work", "full", "rounded", "samples", "others", "larger", "judge")
+    names = ("practice", "home", "moves", *parts)
     kept = {name: torch.load(folder / f"{name}.pt", weights_only=False) for name in names}
     for name in ("practice", "home", "larger"):
         del kept[name]["states"]

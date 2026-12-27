@@ -6,6 +6,7 @@ voucher. The textbook has a forecast for what happens to an alarm. We compare it
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable
 
 import matplotlib.pyplot as plt
@@ -177,8 +178,8 @@ def elsewhere(rates: Rates, name: str, draws: int = 500) -> str:
     return core.table(cells(found), WIDTHS)
 
 
-HEAD = ("The old cut-off", "wrong totals", "all that ring", "recall", "precision")
-WIDTHS = (20, 14, 15, 17, 18)
+HEAD = ("The old cut-off", "wrong totals", "all that ring", "recall", "false alarms", "precision")
+WIDTHS = (20, 13, 14, 16, 14, 16)
 
 
 def cells(rows: dict) -> list[tuple[str, ...]]:
@@ -191,8 +192,11 @@ def cells(rows: dict) -> list[tuple[str, ...]]:
 
     lines = [HEAD]
     for name, found in rows.items():
-        shares = (f"{100 * found[key]:.0f}%" for key in ("wrong", "rings"))
-        lines.append((name, *shares, shown(found, "recall"), shown(found, "precision")))
+        wrong, rings, false = (
+            f"{100 * found[key]:.0f}%" for key in ("wrong", "rings", "false alarms")
+        )
+        cells = wrong, rings, shown(found, "recall"), false, shown(found, "precision")
+        lines.append((name, *cells))
     return lines
 
 
@@ -200,8 +204,8 @@ def summary(result: dict) -> str:
     """The alarm for each group of customers, at the cut-off from the practice bills."""
     first, last = result["easier"][0], result["easier"][-1]
     lines = cells(result["rows"])
-    says = (f"{100 * first['recall']:.0f}%", f"{100 * last['textbook precision']:.0f}%")
-    lines.insert(3, ("  the textbook says", "", "", *says))
+    says = first["recall"], first["false alarms"], last["textbook precision"]
+    lines.insert(3, ("  the textbook says", "", "", *(f"{100 * share:.0f}%" for share in says)))
     ring = ", ".join(
         f"{n} lines {100 * found['recall']:.0f}%" for n, found in result["by lines"].items()
     )
@@ -213,9 +217,7 @@ def summary_repair(result: dict) -> str:
     rows = [("A new cut-off", *HEAD[1:])]
     for name, found in result["rows"].items():
         new = found["repaired"]
-        rows.append(
-            (name, *(f"{100 * new[k]:.0f}%" for k in ("wrong", "rings", "recall", "precision")))
-        )
+        rows.append((name, *(f"{100 * share:.0f}%" for share in new.values())))
     return core.table(rows, WIDTHS)
 
 
@@ -235,13 +237,17 @@ def draw(result: dict) -> Figure:
         "precision": [100 * row["textbook precision"] for row in rows],
         "recall": [100 * rows[0]["recall"]] * len(rows),
     }
+    labels = []
     for key, colour in (("precision", core.BLUE), ("recall", core.ORANGE)):
         axis.plot(x, says[key], "--", color=colour, linewidth=1.8)
         axis.plot(x, [100 * row[key] for row in rows], "o", color=colour, markersize=8)
-        end, seen = says[key][-1], 100 * rows[-1][key]
-        axis.text(x[-1] + 1.5, end, f"{key},\nthe textbook", color=colour, va="center")
-        axis.text(x[-1] + 1.5, seen, f"{key},\nQwen", color=colour, va="center", fontweight="bold")
-    axis.set_xlim(30, 106)
+        labels.append((says[key][-1], f"{key}, your forecast", colour, "normal"))
+        labels.append((100 * rows[-1][key], f"{key}, Qwen's alarm", colour, "bold"))
+    y = -math.inf
+    for end, label, colour, weight in sorted(labels):
+        y = max(end, y + 6)  # keep the labels apart
+        axis.text(x[-1] + 1.8, y, label, color=colour, va="center", fontweight=weight)
+    axis.set_xlim(30, 112)
     axis.set_ylim(-3, 105)
     axis.set_yticks(range(0, 101, 25), [f"{y}%" for y in range(0, 101, 25)])
     axis.set_xticks(x, [f"{value:.0f}" for value in x])

@@ -1,61 +1,77 @@
-"""Every number in the guide comes from a saved run, and the mistakes do what the guide says."""
+"""The guide only quotes numbers that its own cells print, and the mistakes do what it says."""
 
+import contextlib
+import io
 import re
-from textwrap import dedent
 
 import pytest
 
 torch = pytest.importorskip("torch")
 pytest.importorskip("matplotlib")
+pytest.importorskip("nbformat")
 
 import matplotlib.pyplot as plt
 
-from . import build_notebooks, core, w56, w57, w58, w59, w60
+from . import build_notebooks, core, w58
 
-GUIDE = build_notebooks.sections()
-WEEKS = {"W56": w56, "W57": w57, "W58": w58, "W59": w59, "W60": w60}
+SLOT = "\N{MATHEMATICAL LEFT WHITE SQUARE BRACKET}"
 NUMBER = re.compile(r"\d[\d,]*(?:\.\d+)?")
+# These cells run a model. `test_qwen.py` covers it, and W58's saved result stands in for its run.
+LIVE = {"w56-ask", "w56-own-bill", "w58-test", "w58-broken", "w58-yours", "w60-hunt"}
+# Numbers that no cell prints: they belong to the task, or we work them out in the text.
+GIVEN = {
+    "w56": "",
+    "w57": "",
+    "w58": "",
+    "w59": "",
+    "w60": "",
+}
 
 
-def broken(week, *names):
-    """The functions that a "Break it" cell defines, without its last line."""
-    source = dedent(week.CELLS["broken"]).rsplit("\n\n\n", 1)[0]
-    namespace = {
-        "torch": torch,
-        **{module.__name__.split(".")[-1]: module for module in WEEKS.values()},
-    }
-    exec("from __future__ import annotations\n" + source, namespace)  # noqa: S102
-    return namespace[names[0]]
+@pytest.fixture(scope="module")
+def printed():
+    """What the cells of each week print, with the reference solutions filled in."""
+    space: dict = {}
+    found = {week: "" for week in build_notebooks.WEEKS}
+    plt.switch_backend("Agg")
+    for cell in build_notebooks.notebook(solved=True).cells:
+        if cell.cell_type != "code" or cell.id in LIVE:
+            continue
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            exec(compile(cell.source, cell.id, "exec"), space)  # noqa: S102
+        name = cell.id.replace("-", "_")
+        week = build_notebooks.WRITE.get(name, cell.id[:3])
+        if week in found:
+            found[week] += out.getvalue()
+        plt.close("all")
+    found["w58"] += w58.summary(core.saved("W58"))
+    return found
 
 
 def numbers(text):
-    return {number.rstrip(",") for number in NUMBER.findall(text)}
+    return {number.strip(",") for number in NUMBER.findall(text)}
 
 
-def not_printed(week, printed, constants):
-    """Numbers in a week's text that are neither in its output nor among the constants."""
-    text = re.sub(
-        r"\]\([^)]*\)|`[^`]*`|W\d\d|<!--.*?-->|\*\*Difficulty.*", " ", GUIDE[week.lower()]
-    )
-    return sorted(numbers(text) - numbers(printed) - set(constants.split()), key=float_of)
+@pytest.mark.parametrize("week", build_notebooks.WEEKS)
+def test_every_number_is_printed_by_a_cell(printed, week):
+    text = build_notebooks.sections()[week]
+    # Leave out links, code, week numbers and the box with the difficulty.
+    text = re.sub(r"(?s)> ```yaml.*?> ```|<!--.*?-->|\]\([^)]*\)|`[^`]*`|W\d\d", " ", text)
+    assert sorted(numbers(text) - numbers(printed[week]) - set(GIVEN[week].split())) == []
 
 
-def float_of(number):
-    return float(number.replace(",", ""))
+@pytest.mark.parametrize("week", ["w56", "w57", "w59", "w60"])
+def test_the_saved_result_is_up_to_date(week):
+    module = build_notebooks.module(week)
+    assert core.readable(module.experiment()) == core.saved(week.upper())
 
 
-@pytest.mark.parametrize("week", ["W56", "W57", "W59", "W60"])
-def test_the_saved_result_is_what_the_answers_give(week):
-    assert core.readable(WEEKS[week].experiment()) == core.saved(week)
-
-
-@pytest.mark.parametrize("week", WEEKS)
+@pytest.mark.parametrize("week", build_notebooks.WEEKS)
 def test_the_figure_draws(week):
-    figure = WEEKS[week].draw(core.saved(week))
+    figure = build_notebooks.module(week).draw(core.saved(week.upper()))
     assert figure.axes
     plt.close(figure)
 
 
-def test_there_are_no_open_slots_in_the_guide():
-    text = (core.HERE / "README.md").read_text(encoding="utf-8")
-    assert "\N{MATHEMATICAL LEFT WHITE SQUARE BRACKET}" not in text
+def test_the_guide_has_no_open_slots():
+    assert SLOT not in (core.HERE / "README.md").read_text(encoding="utf-8")

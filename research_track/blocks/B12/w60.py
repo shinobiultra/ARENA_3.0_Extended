@@ -265,31 +265,37 @@ def summary(result: dict) -> str:
 
 
 def draw(result: dict) -> Figure:
-    """One dot per bill: how much Qwen doubts a right and a wrong total for the same lines."""
-    figure, axis = plt.subplots(figsize=(6.6, 5.8), layout="constrained")
+    """One dot per bill, and the bill that hurts the claim most."""
+    figure, (axis, card) = plt.subplots(
+        1, 2, figsize=(9.6, 5.4), width_ratios=(5, 2.6), layout="constrained"
+    )
     dots = torch.tensor(result["dots"])
-    above, top = dots[:, 1] > dots[:, 0], 1.08 * dots.max().item()
+    above, top = dots[:, 1] > dots[:, 0], 1.12 * dots.max().item()
     axis.plot([0, top], [0, top], color=core.INK, linewidth=1.2)
-    sides = {"the wrong total has more doubt": (above, core.BLUE, 0.03, 0.95)}
-    sides["the right total has more doubt"] = (~above, core.ORANGE, 0.5, 0.05)
-    for label, (side, colour, x, y) in sides.items():
+    behind = {"facecolor": "white", "edgecolor": "none", "alpha": 0.8, "pad": 2}
+    sides = (("wrong", above, core.BLUE, 0.03, 0.97), ("right", ~above, core.ORANGE, 0.97, 0.03))
+    for which, side, colour, x, y in sides:
         axis.plot(*dots[side].T, "o", color=colour, alpha=0.5, markersize=5, markeredgewidth=0)
-        text = f"{label}:\n{side.sum()} of {len(dots)} bills"
-        axis.text(x, y, text, transform=axis.transAxes, color=colour, fontweight="bold")
-    right, wrong = result["counterexample"]["doubt"]
-    axis.plot(
-        right, wrong, "o", color="none", markeredgecolor=core.INK, markeredgewidth=2, markersize=11
-    )
-    note = {"arrowstyle": "-", "color": core.INK}
-    axis.annotate(
-        result["counterexample"]["wrong"],
-        (right, wrong),
-        (0.62, 0.2),
-        textcoords="axes fraction",
-        arrowprops=note,
-        color=core.INK,
-        fontsize=9,
-    )
+        axis.text(
+            x,
+            y,
+            f"{side.sum()} of {len(dots)} bills:\nmore doubt about the {which} total",
+            transform=axis.transAxes,
+            ha="left" if x < 0.5 else "right",
+            va="top" if y > 0.5 else "bottom",
+            color=colour,
+            fontweight="bold",
+            bbox=behind,
+        )
+    found = result["counterexample"]
+    ring = {"color": "none", "mec": core.INK, "mew": 2, "ms": 11}
+    axis.plot(*found["doubt"], "o", **ring)
+    card.set(xlim=(0, 1), ylim=(0, 1))
+    card.axis("off")
+    card.plot(0.04, 0.8, "o", **ring)
+    card.text(0.14, 0.8, "The strongest\ncounterexample", va="center", fontweight="bold")
+    text = f"{found['wrong']}\n\n{found['right']}".replace("   (", "\n(")
+    card.text(0.14, 0.7, text, va="top", linespacing=1.5)
     axis.set_xlim(-0.05, top)
     axis.set_ylim(-0.05, top)
     axis.set_xlabel("Doubt about the right total", color=core.MUTED)
