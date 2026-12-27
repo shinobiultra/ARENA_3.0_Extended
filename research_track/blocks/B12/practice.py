@@ -1,16 +1,22 @@
 """Small experiments on failure revision, external validity, and defending a claim."""
 
+from collections.abc import Sequence
+
 import numpy as np
 
 from research_track.practice import Case
 
 
-def hard_negative_review(changed: bool) -> dict[str, float]:
-    scores = np.array([3, 2, 1, 0, 5, 4], dtype=float)
-    foreground_cup = np.array([True, True, False, False, False, False])
-    count = 6 if changed else 4
-    scores = scores[:count]
-    foreground_cup = foreground_cup[:count]
+def hard_negative_review(
+    changed: bool, added: Sequence[tuple[float, bool]] = ()
+) -> dict[str, float]:
+    # Each image has a score, and either shows a cup in the foreground or doesn't.
+    images = [(3, True), (2, True), (1, False), (0, False)]
+    if changed:
+        images += [(5, False), (4, False)]
+    images += added
+    scores = np.array([score for score, _ in images], dtype=float)
+    foreground_cup = np.array([cup for _, cup in images])
     top_two = np.argsort(scores)[-2:]
     detected = scores >= 1.5
     return {
@@ -21,9 +27,9 @@ def hard_negative_review(changed: bool) -> dict[str, float]:
     }
 
 
-def alerts_with_deadline(changed: bool) -> dict[str, float]:
+def alerts_with_deadline(changed: bool, sooner: float = 0) -> dict[str, float]:
     event_scores = np.array([0.9] * 6 + [0.5] * 3 + [0.2])
-    event_times = np.array([5] * 4 + [10, 12] + [5] * 4)
+    event_times = np.array([5] * 4 + [10, 12] + [5] * 4) - sooner
     ordinary_scores = np.array([0.9] * 3 + [0.5] * 12 + [0.2] * 75)
     threshold = 0.7 if changed else 0.4
     event_alerts = event_scores >= threshold
@@ -38,7 +44,7 @@ def alerts_with_deadline(changed: bool) -> dict[str, float]:
     }
 
 
-def score_at_fixed_threshold(changed: bool) -> dict[str, float]:
+def score_at_fixed_threshold(changed: bool, threshold: float = 0.5) -> dict[str, float]:
     contributions = np.array(
         [
             [0.9, 0, 0],
@@ -50,7 +56,7 @@ def score_at_fixed_threshold(changed: bool) -> dict[str, float]:
         ]
     )
     visible = contributions if changed else contributions[:, :1]
-    alerts = visible.sum(axis=1) >= 0.5
+    alerts = visible.sum(axis=1) >= threshold
     positive, rare_positive, negative = alerts[:2], alerts[2], alerts[3:]
     return {
         "Ordinary positive cases alerted (out of 2)": float(positive.sum()),
@@ -60,11 +66,14 @@ def score_at_fixed_threshold(changed: bool) -> dict[str, float]:
     }
 
 
-def translate_patch_neighbors(changed: bool) -> dict[str, float]:
-    english = np.array(["cup", "clock", "room"])
-    spanish = np.array(["taza", "reloj", "habitación"])
+def translate_patch_neighbors(
+    changed: bool, cup_share: float = 0.10, false_positive_rate: float | None = None
+) -> dict[str, float]:
+    english = np.array(["cup", "clock", "room", "boat"])
+    spanish = np.array(["taza", "reloj", "habitación", "barco"])
     patch_target = np.tile([0, 1, 0, 1], 2)
-    retrieved_concept = np.array([0, 1, 0, 1, 0, 1, 2, 0])
+    retrieved_concept = np.array([0, 1, 0, 1, 0, 1, 3, 0])
+    in_the_scene = [0, 1, 2]  # both scenes show cups and clocks in a room, and no boat
     words = (spanish if changed else english)[retrieved_concept]
 
     vocabulary = {
@@ -76,26 +85,27 @@ def translate_patch_neighbors(changed: bool) -> dict[str, float]:
     predicted_cup = decoded == 0
     is_cup = patch_target == 0
     sensitivity = predicted_cup[is_cup].mean()
-    false_positive_rate = predicted_cup[~is_cup].mean()
-    rarer_cup_fraction = 0.10
-    true_alerts = sensitivity * rarer_cup_fraction
-    false_alerts = false_positive_rate * (1 - rarer_cup_fraction)
+    if false_positive_rate is None:
+        false_positive_rate = predicted_cup[~is_cup].mean()
+    true_alerts = sensitivity * cup_share
+    false_alerts = false_positive_rate * (1 - cup_share)
     return {
         "English exact-word local hits (out of 8)": float((words == english[patch_target]).sum()),
         "Bilingual local hits (out of 8)": float((decoded == patch_target).sum()),
-        "Bilingual scene-relevant hits (out of 8)": float(np.isin(decoded, [0, 1, 2]).sum()),
+        "Bilingual scene-relevant hits (out of 8)": float(np.isin(decoded, in_the_scene).sum()),
         "Cup precision in balanced scenes (%)": float(100 * is_cup[predicted_cup].mean()),
-        "Expected cup precision at 10% prevalence (%)": float(
+        f"Expected cup precision at {100 * cup_share:g}% prevalence (%)": float(
             100 * true_alerts / (true_alerts + false_alerts)
         ),
     }
 
 
-def defend_local_explanation(changed: bool) -> dict[str, float]:
+def defend_local_explanation(
+    changed: bool, weights: Sequence[float] = (1, 2)
+) -> dict[str, float]:
     object_identity = np.array([-1, 1, -1, 1])
     background = -object_identity if changed else object_identity
     state = np.stack((object_identity, background), axis=1)
-    weights = np.array([1, 2])
     margins = state @ weights
     flip_object = (state * [-1, 1]) @ weights
     flip_background = (state * [1, -1]) @ weights
@@ -143,9 +153,9 @@ CASES = {
         prompt=(
             "An image-labeling demo can occasionally attach the wrong label to a stored image. A human "
             "can intercept it if alerted within 10 seconds, and a false alert costs that person two "
-            "minutes. Of ten would-be errors, six score 0.9 (one at 10 seconds, one at 12), three score 0.5 "
-            "(all timely) and one scores 0.2. Of 90 ordinary cases, 3 score 0.9, 12 score 0.5 and 75 "
-            "score 0.2. Compare thresholds 0.4 and 0.7 and predict which fits a ten-minute false-alert "
+            "minutes. Of ten would-be errors, six score 0.9 (four of these alerts come after 5 seconds, one "
+            "after 10 and one after 12), three score 0.5 (all after 5 seconds) and one scores 0.2. Of 90 "
+            "ordinary cases, 3 score 0.9, 12 score 0.5 and 75 score 0.2. Compare thresholds 0.4 and 0.7 and predict which fits a ten-minute false-alert "
             "budget, and by how many timely detections it differs."
         ),
         baseline="Alert threshold 0.4",
@@ -199,8 +209,8 @@ CASES = {
     "W59": Case(
         prompt=(
             "For two four-patch scenes with cup, clock, cup, clock in the foreground, a fixed reader emits "
-            "cup, clock, cup, clock in the first scene and cup, clock, room, cup in the second. Cup, clock "
-            "and room all describe something in each wider scene. Replace just the displayed words with "
+            "cup, clock, cup, clock in the first scene and cup, clock, boat, cup in the second. Both wider "
+            "scenes show cups and clocks in a room, and no boat. Replace just the displayed words with "
             "their Spanish equivalents and compare English exact matching, bilingual local scoring and "
             "bilingual scene-level scoring. Which measures move with this language change, and what "
             "happens to cup precision at 10% cups if sensitivity and false positive rate stay fixed?"
@@ -210,8 +220,9 @@ CASES = {
         measure=translate_patch_neighbors,
         explanation=(
             "Only the English exact match changes, going from 6/8 to 0/8. A bilingual judge still gives "
-            "6/8 for matching the local object and 8/8 for relevance to the whole scene. Switching "
-            "rubrics changes the task, and a broader rubric can hide local errors. Calling a patch a cup "
+            "6/8 for matching the local object and 7/8 for relevance to the whole scene. The wider rubric "
+            "catches the boat, but it forgives the reader for naming a cup where there's a clock, since the "
+            "scene has cups elsewhere. Switching rubrics changes the task. Calling a patch a cup "
             "gives 3/4 sensitivity and 1/4 false positive rate on this toy set. At 10% cups and fixed rates, "
             "precision becomes 0.075/(0.075 + 0.225) = 25%, down from 75%. Translating the final labels "
             "alone only tests the scoring rule. A multilingual model comparison also needs paired "
