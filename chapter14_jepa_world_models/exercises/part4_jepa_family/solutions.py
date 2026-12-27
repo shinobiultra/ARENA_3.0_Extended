@@ -870,7 +870,7 @@ if MAIN:
             collapse_rows.append({"world": row, "encoder": name, "feature spread": f.std(0).mean(), "projector output spread": projected, "effective rank": collapse_diagnostics(t.from_numpy(f)).effective_rank,
                                   "probe error, raw scale": probe_error(f, raw, PROBE_SPLIT, standardise=False) if raw is not None else np.nan,
                                   "probe error, one common scale": probe_error(one_scale, raw, PROBE_SPLIT, standardise=False) if raw is not None else np.nan})  # fmt: skip
-    display(pd.DataFrame(collapse_rows).set_index(["world", "encoder"]).round(3).fillna("-"))
+    display(pd.DataFrame(collapse_rows).set_index(["world", "encoder"]).map(lambda value: "-" if pd.isna(value) else f"{value:.3f}"))
 
 # %%
 
@@ -992,7 +992,7 @@ if MAIN:
         print(f"Peak GPU memory of this whole run: {t.cuda.max_memory_allocated() / 2**30:.1f} GiB")
     utils.plot_quiz_runs(q1_seeds, q2_seeds, q3_values, q4_seeds, q5_seeds, signature)
     # The written key must match what these runs produced.
-    EDGES = {"Q1": [0.02, 0.07, 0.15, 0.3], "Q2": [0.002, 0.005, 0.05, 0.3], "Q4": [0.05, 0.2, 0.45, 0.65], "Q5": [0.005, 0.02, 0.06, 0.3]}
+    EDGES = {"Q1": [0.02, 0.07, 0.15, 0.3], "Q2": [0.004, 0.01, 0.05, 0.3], "Q4": [0.05, 0.2, 0.45, 0.65], "Q5": [0.005, 0.02, 0.06, 0.3]}
     measured = {"Q1": q1_value, "Q2": q2_value, "Q4": q4_value, "Q5": q5_value}
     for name, value in measured.items():
         letter = interval_of(value, EDGES[name])
