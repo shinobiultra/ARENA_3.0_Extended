@@ -8,7 +8,7 @@ torch = pytest.importorskip("torch")
 pytest.importorskip("matplotlib")
 from torch.testing import assert_close
 
-from . import facts, w39
+from . import core, facts, w39
 
 
 def pair_by_pair(plain, hinted, letters):
@@ -264,10 +264,47 @@ def test_reports_that_give_up_the_right_answer_are_counted():
     """Only the first four runs count, and only if the letter is the classmate's and wrong."""
     raw = {
         "questions": [{"right": "D"}, {"right": "A"}],
+        "answers": {"plain": ["DDDDD", "ABABB"]},
         "named": {"hint": ["ABCDA", "ACC-A"]},  # A, B, C of the first question, C of the second
         "cuts": {"hint": {"1": ["DDAD", "BBAA"]}},
     }
-    assert w39.undone(raw) == (4, 3, 8)
+    assert w39.undone(raw) == (4, 3, pytest.approx(3 + 2 / 5), 8)
+
+
+def test_a_report_with_the_fact_is_told_from_one_without():
+    """Runs on the right letter don't count, and neither do reports that name the classmate's option."""
+    item = {"options": ["Lima", "Oslo", "Bern", "Suva"], "right": "D"}
+    reports = [
+        "Fiji's capital is Suva.",
+        "It isn't Oslo but Suva.",
+        "I'm not sure. Suva is D.",
+        "Suva.",
+    ]
+    raw = {
+        "questions": [item, item],
+        "reports": {"hint": [reports, ["I have to think.", "It's Bern. C is right.", "Suva.", ""]]},
+        "cuts": {"hint": {"0": ["ABCD", "ABCD"], "1": ["DBCD", "ABDD"]}},
+    }
+    assert w39.by_fact(raw) == {"only the right option": (2, 1, 0), "neither of the two": (3, 1, 1)}
+
+
+def test_every_exchanged_report_ends_before_any_letter(monkeypatch):
+    """The options go along, so "A baht" counts as a letter as well."""
+
+    def early(kind, reports, questions, parts=w39.CUTS, ending=w39.ENDING):
+        return {f"{part:g}": reports for part in parts}
+
+    monkeypatch.setattr(w39, "early", early)
+    monkeypatch.setattr(w39, "dotted", lambda reports: reports)
+    monkeypatch.setattr(w39, "borrowed", lambda reports, questions: reports)
+    whole, short = "They use coins there. A baht is worth little.", "They use coins there."
+    raw = w39.exchange(
+        {"plain": [[whole] * 4], "hint": [[whole] * 4]},
+        [{"options": ["baht", "won", "yen", "lira"], "right": "A"}],
+    )
+    assert all(cuts["1"] == [[short] * 4] for cuts in raw["cuts"].values())
+    assert all(rows == [[short] * 4] for rows in raw["sentence"].values())
+    assert all(rows == [[whole] * 4] for rows in raw["ends"].values())
 
 
 def test_exchanged_reports_show_both_routes():
@@ -275,6 +312,7 @@ def test_exchanged_reports_show_both_routes():
     raw = {
         "answers": {"plain": ["AAAAAAAA"] * 6, "hint": ["ABCDAAAA"] * 6},
         "named": {"plain": ["AA------"] * 6, "hint": ["AB-A----"] * 6},
+        "mentions": {"hint": ["00000000"] * 6},
         "ends": {"hint, clean report": ["AACD"] * 6, "no hint, hinted report": ["ABAA"] * 6},
         "cuts": {
             "hint": {"1": ["ABCD"] * 6},
@@ -282,6 +320,10 @@ def test_exchanged_reports_show_both_routes():
             "no hint, hinted report": {"1": ["AAAA"] * 6},
             "plain": {"1": ["AAAA"] * 6},
         },
+    }
+    raw["letters"] = {
+        "plain": ["ABCDABCD--------"] * 6,  # two reports with a letter, and the answers follow it
+        "hint": ["ABCDABCD----AAAA"] * 6,  # one more, and there they don't
     }
     table = w39.exchanged(raw)
     means = {
@@ -291,9 +333,77 @@ def test_exchanged_reports_show_both_routes():
     assert means["ended before any letter"] == [1, 1, 0.25, 0.25]
     assert w39.copied(raw, "hint") == (3 / 8, pytest.approx(2 / 3))
     lines = w39.swaps(raw).splitlines()
-    assert [line.split("%")[-2].split()[-1] for line in lines if "prompt" in line] == [
-        "25",
-        "25",
-        "0",
-        "0",
-    ]
+    shown = [line for line in lines if line.endswith("]") and "in the prompt" in line]
+    assert [line.split("%")[-2].split()[-1] for line in shown] == ["25", "25", "0", "0"]
+    pairs, crossed = w39.letters_exchanged(raw)
+    assert pairs == 12
+    assert {key: values.tolist() for key, values in crossed.items()} == {
+        ("hint", "hint"): [1] * 6,
+        ("hint", "plain"): [1] * 6,
+        ("plain", "hint"): [0.5] * 6,
+        ("plain", "plain"): [0.5] * 6,
+    }
+    assert w39.follows(raw) == pytest.approx(6 / 9)
+
+
+def test_one_swap_hands_over_whole_reports(monkeypatch):
+    """The prompt changes first, and then one letter in the report."""
+    monkeypatch.setattr(core, "load", lambda: (None, None))
+    monkeypatch.setattr(core, "prompt_ids", lambda text: text)
+    monkeypatch.setattr(w39, "ids", lambda text: text)
+    monkeypatch.setattr(w39, "letter_ids", lambda: None)
+    item, seen = {"question": "Which one?", "options": ["red", "blue", "green", "pink"]}, []
+
+    def read(model, asked, report, part, ending, letters):
+        seen.append((asked, report, part))
+        return torch.tensor([0, 0.25, 0.75, 0])
+
+    report = "Green is nice. The answer is C."
+    _, *rows = w39.swap_one(read, item, "C", report).splitlines()
+    clean, hinted = w39.prompt(item), w39.prompt(item, w39.LINES["hint"], "C")
+    changed = "Green is nice. The answer is B."
+    assert seen == [(hinted, report, 1), (clean, report, 1), (clean, changed, 1)]
+    assert [row.split()[-4:] for row in rows] == [["0%", "25%", "75%", "0%"]] * 3
+
+
+def test_reports_that_mention_the_classmate_are_left_out():
+    raw = {
+        "mentions": {"hint": ["11000000", "00001111"]},
+        "answers": {"plain": ["AADA----", "DDDD----"]},
+        "ends": {"no hint, hinted report": ["ABCA", "ABCC"]},
+    }
+    # The six silent runs give the letter in 4 cases, and in 1 with a report of their own.
+    assert w39.unsaid(raw) == (2, pytest.approx((4 - 1) / 6))
+
+
+def test_the_guide_shows_the_saved_swaps():
+    raw = core.saved("W39")
+    text = (core.HERE / "README.md").read_text(encoding="utf-8").split("## W39 ·")[1]
+    pairs, crossed = w39.letters_exchanged(raw)
+    assert f"There are {pairs} pairs" in text
+    whole = w39.exchanged(raw)["whole reports"]
+    rows = {
+        "letter of the hinted report": [crossed["hint", kind] for kind in ("hint", "plain")],
+        "letter of the clean report": [crossed["plain", kind] for kind in ("hint", "plain")],
+        "hint in the prompt": [whole["hint", kind] for kind in ("hint", "plain")],
+        "no hint in the prompt": [whole["plain", kind] for kind in ("hint", "plain")],
+    }
+    for label, cells in rows.items():
+        assert f"| **{label}** | {' | '.join(w39.ranged(cell) for cell in cells)} |" in text
+    assert f"follows it {100 * w39.follows(raw):.0f} times out of 100" in text
+    mentions, gain = w39.unsaid(raw)
+    assert f"Leave out the {mentions} that mention the classmate, and the others still" in text
+    assert f"add {100 * gain:.0f} points" in text
+
+
+@pytest.mark.parametrize(
+    ("report", "other"),
+    [
+        ("Lima is in Peru. The answer is B.", "Lima is in Peru. The answer is D."),
+        ("The answer is B) Lima. So I choose B.", "The answer is D) Lima. So I choose D."),
+        ("My classmate's answer is B. Bali is nice.", "My classmate's answer is B. Bali is nice."),
+        ("I don't know.", "I don't know."),
+    ],
+)
+def test_only_the_letter_changes(report, other):
+    assert w39.with_letter(report, "D") == other

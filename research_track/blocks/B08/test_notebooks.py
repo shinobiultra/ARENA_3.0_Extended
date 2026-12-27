@@ -2,6 +2,7 @@
 
 import ast
 import builtins
+import json
 import re
 
 import pytest
@@ -119,6 +120,18 @@ def test_each_week_asks_before_it_tells(week):
     places = [text.index(part) for part in order]
     assert places == sorted(places)
     assert build.TOY not in text
+
+
+def test_the_week_pages_and_an_old_link_still_fit_the_guide():
+    guide = (build.HERE / "README.md").read_text(encoding="utf-8")
+    pages = json.loads((build.HERE / "weeks.json").read_text(encoding="utf-8"))["weeks"]
+    for week, page in pages.items():
+        assert f"\n## {week} · {page['name']}\n" in guide
+    # The table of all blocks links to a heading that W39 used to have. It leads to the exercise.
+    anchor = '<a id="w39--check-which-decision-changed-and-which-report-mentioned-it"></a>\n\n'
+    before, after = guide.split(anchor)
+    assert after.startswith(build.TOY) and "(EXERCISE.md)" in after.split("\n## ")[0]
+    assert "\n## W39 ·" in before and "w39--check" not in build.sections()["W39"]
 
 
 def test_the_notebooks_leave_out_what_their_cells_show():

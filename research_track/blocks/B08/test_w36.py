@@ -60,6 +60,10 @@ def two_weights_only(loss_of, weights, parts, pull, pace):
     return w36.influence(loss_of, weights[:2], parts, pull[:2], pace[:2])
 
 
+def three_weights_only(loss_of, weights, parts, pull, pace):
+    return w36.influence(loss_of, weights[:3], parts, pull[:3], pace[:3])
+
+
 def without_the_sign(*args):
     return {name: abs(change) for name, change in w36.influence(*args).items()}
 
@@ -92,7 +96,8 @@ def clears_gradients(loss_of, weights, parts, pull, pace):
         (really_moves, "moved the weights"),
         (no_pace, "gradient times its pace"),
         (first_weight_only, "over all the weights"),
-        (two_weights_only, "more than two of them"),
+        (two_weights_only, "however many there are"),
+        (three_weights_only, "however many there are"),
         (leaves_gradients, "changed what was in"),
         (clears_gradients, "changed what was in"),
         (lambda *args: {"a": 1.0}, "one number per source"),

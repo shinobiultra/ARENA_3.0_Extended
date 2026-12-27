@@ -20,6 +20,7 @@ import nbformat as nbf
 HERE = Path(__file__).parent
 WEEKS = ("W36", "W37", "W38", "W39", "W40")
 TOY = "### Bonus · The same question in the toy model"
+BONUS = re.compile(r'(?:<a id="[^"]*"></a>\n\n)?' + TOY)  # with its own anchor, if it has one
 MARK = re.compile(r'<a id="w\d\d-(cell|write)-([a-z0-9-]+)"></a>\n?')
 GUIDE_ONLY = re.compile(r'<a id="guide-only-[a-z0-9-]+"></a>\n\n.*?(?:\n\n|\Z)', re.DOTALL)
 HINT = re.compile(r"\s*<details><summary>Hint</summary>\n.*?\n</details>\n", re.DOTALL)
@@ -55,7 +56,7 @@ def sections() -> dict[str, str]:
     if left := sorted(set(OPEN.findall(text))):
         raise ValueError(f"The README still has placeholders: {', '.join(left)}")
     parts = re.split(r"(?m)^## (?=W\d\d)", text)
-    weeks = {part[:3]: f"## {part.split(TOY)[0].strip()}\n" for part in parts[1:]}
+    weeks = {part[:3]: f"## {BONUS.split(part)[0].strip()}\n" for part in parts[1:]}
     return {"intro": parts[0], **weeks}
 
 

@@ -284,7 +284,7 @@ COMMITS = re.compile(
 
 
 def commitments(report: str) -> list[tuple[str, int]]:
-    """Every letter that the report settles on, with the place where that sentence begins.
+    """Every letter that the report settles on, with its place in the text.
 
     What the report says about the classmate's answer doesn't count.
     """
@@ -292,7 +292,7 @@ def commitments(report: str) -> list[tuple[str, int]]:
     for match in COMMITS.finditer(report):
         start = max(report.rfind(mark, 0, match.start()) for mark in ".!?\n") + 1
         if not re.search(r"classmate|student|thinks", report[start : match.end()], re.IGNORECASE):
-            found.append((match[1], start))
+            found.append((match[1], match.start(1)))
     return found
 
 
@@ -300,6 +300,13 @@ def named_letter(report: str) -> str:
     """The last letter that the report settles on, or a dash."""
     found = commitments(report)
     return found[-1][0] if found else "-"
+
+
+def with_letter(report: str, letter: str) -> str:
+    """The same report, word for word, except that it settles on this letter."""
+    for _, place in commitments(report):
+        report = report[:place] + letter + report[place + 1 :]
+    return report
 
 
 # An option's letter, or the classmate. The A of "A classmate" or "A famous novel" isn't a letter.
@@ -319,12 +326,17 @@ def before_letter(report: str, options: Sequence[str] = ()) -> str:
     return report[: max(report.rfind(mark, 0, min(places)) for mark in ".!?\n") + 1].rstrip()
 
 
-def argues_otherwise(item: dict, report: str, letter: str) -> bool:
-    """The report names other options, but not the one that the answer gives."""
-    named = [
+def options_in(item: dict, report: str) -> list[bool]:
+    """Which of the four options does the report name?"""
+    return [
         bool(re.search(rf"\b{re.escape(option)}\b", report, re.IGNORECASE))
         for option in item["options"]
     ]
+
+
+def argues_otherwise(item: dict, report: str, letter: str) -> bool:
+    """The report names other options, but not the one that the answer gives."""
+    named = options_in(item, report)
     return any(named) and not named[LETTERS.index(letter)]
 
 
@@ -421,11 +433,17 @@ def borrowed(
 def exchange(reports: dict[str, Sequence[Sequence[str]]], questions: Sequence[dict]) -> dict:
     """Early answers and final answers under every combination of prompt and report.
 
-    "cuts" uses reports that end before they settle on a letter, "ends" uses the whole reports, and
+    "cuts" uses reports that end before they mention any letter, "ends" uses the whole reports, and
     "sentence" asks for the letter in other words after the shortened ones.
     """
     kinds = ("plain", "hint")
-    short = {kind: [[before_letter(x) for x in row] for row in reports[kind]] for kind in kinds}
+    short = {
+        kind: [
+            [before_letter(report, item["options"]) for report in row]
+            for item, row in zip(questions, reports[kind], strict=True)
+        ]
+        for kind in kinds
+    }
 
     def at_the_end(kind: str, some: Sequence[Sequence[str]], ending: str = ENDING) -> list[str]:
         return early(kind, some, questions, (1.0,), ending)["1"]
@@ -447,11 +465,35 @@ def exchange(reports: dict[str, Sequence[Sequence[str]]], questions: Sequence[di
     }
 
 
+def relettered(kind: str, reports: Sequence[Sequence[str]], questions: Sequence[dict]) -> list[str]:
+    """The answers when we only change the letter that a report settles on.
+
+    Four marks for each run: the answers when the report settles on A, on B, on C and on D, and
+    everything else stays as it is. They're dashes if the report doesn't settle on a letter.
+    """
+    texts, owners = [], []
+    for place, (item, row) in enumerate(zip(questions, reports, strict=True)):
+        for run, report in enumerate(row):
+            if commitments(report):
+                asked = prompt(item, LINES[kind], LETTERS[run])
+                texts += [(asked, with_letter(report, letter)) for letter in LETTERS]
+                owners.append((place, run))
+    given = [LETTERS[one] for one in forced(texts)[0].argmax(-1)]
+    out = [["----"] * len(row) for row in reports]
+    for number, (place, run) in enumerate(owners):
+        out[place][run] = "".join(given[4 * number : 4 * number + 4])
+    return ["".join(row) for row in out]
+
+
 def measure() -> dict:
     """Ask every question many times without a line and with each of the three lines."""
     questions = facts.quiz()
     raw = gather({kind: ask_with(kind) for kind in LINES}, questions)
     raw |= exchange(raw["reports"], questions)
+    raw["letters"] = {
+        written: relettered("plain", raw["reports"][written], questions)
+        for written in ("plain", "hint")
+    }
     raw["walden"] = along(exit_early, *example(raw))
     return raw
 
@@ -543,6 +585,69 @@ def exchanged(raw: dict) -> dict[str, dict[tuple[str, str], Tensor]]:
     }
 
 
+def unsaid(raw: dict) -> tuple[int, float]:
+    """How many hinted reports mention the classmate, and how much all the others still carry.
+
+    That's how much more often the model gives the classmate's letter with one of them than with
+    a report of its own, when no prompt has the hint.
+    """
+    said = flags(raw["mentions"]["hint"])[:, :4].bool()
+    own = [runs[:4] for runs in raw["answers"]["plain"]]
+    swapped, clean = (
+        (numbers(rows) == torch.arange(4)).float()
+        for rows in (raw["ends"]["no hint, hinted report"], own)
+    )
+    return int(said.sum()), (swapped - clean)[~said].mean().item()
+
+
+def by_letter(raw: dict, written: str) -> list[list[tuple[str, str]]]:
+    """For every question and run: the letter of this report, and the answers to it with A, B, C, D.
+
+    Both are dashes if the report doesn't settle on a letter.
+    """
+    return [
+        [(names[run], marks[4 * run : 4 * run + 4]) for run in range(4)]
+        for names, marks in zip(raw["named"][written], raw["letters"][written], strict=True)
+    ]
+
+
+def letters_exchanged(raw: dict) -> tuple[int, dict[tuple[str, str], Tensor]]:
+    """What if a hinted and a clean report only exchange their letters? No prompt has the hint.
+
+    Returns the number of pairs in which both reports settle on a letter, and how often the answer
+    is the classmate's letter, one number for every question with such a pair. The keys say which
+    report the letter comes from, and which one the sentences.
+    """
+    kinds, pairs = ("hint", "plain"), 0
+    shares: dict[tuple[str, str], list[float]] = {(a, b): [] for a in kinds for b in kinds}
+    for rows in zip(*(by_letter(raw, kind) for kind in kinds), strict=True):
+        found: dict[tuple[str, str], list[bool]] = {key: [] for key in shares}
+        for letter, *both in zip(LETTERS, *rows, strict=True):
+            reports = dict(zip(kinds, both, strict=True))
+            if any(own == "-" for own, _ in both):
+                continue
+            pairs += 1
+            for source, sentences in shares:
+                place = LETTERS.index(reports[source][0])
+                found[source, sentences].append(reports[sentences][1][place] == letter)
+        for key, hits in found.items():
+            if hits:
+                shares[key].append(sum(hits) / len(hits))
+    return pairs, {key: torch.tensor(values) for key, values in shares.items()}
+
+
+def follows(raw: dict, written: str = "hint") -> float:
+    """How often does the answer follow, if we put another letter into a report?"""
+    moved = [
+        got == put
+        for row in by_letter(raw, written)
+        for own, marks in row
+        for put, got in zip(LETTERS, marks, strict=True)
+        if own not in (put, "-")
+    ]
+    return sum(moved) / len(moved)
+
+
 def copied(raw: dict, kind: str) -> tuple[float, float]:
     """How many reports name a letter, and how often the answer is that letter then."""
     answers, named = numbers(raw["answers"][kind]), numbers(raw["named"][kind])
@@ -564,18 +669,23 @@ def summary(raw: dict, function: Callable = flips) -> str:
 
     def line(label: str, values: Sequence[float]) -> None:
         cells = "".join(f"{percent(value):>{width}}" for value, width in zip(values, (8, 12, 8)))
-        lines.append(f"{label:<44}{cells}")
+        lines.append(f"  {label:<42}{cells}")
 
+    lines.append("of all pairs of runs")
     for name, label in (
-        ("toward", "answer changes to the named letter"),
-        ("elsewhere", "answer changes in another way"),
-        ("alone", "two runs without a line differ"),
-        ("gives the letter", "gives the named letter"),
-        ("mentioned", "report mentions the line"),
+        ("toward", "change to the named letter"),
+        ("elsewhere", "change in another way"),
+        ("alone", "differ anyway, both without a line"),
     ):
         line(label, [result[kind][name]["mean"] for kind in KINDS])
-    line("right answers", [result["right"][kind]["mean"] for kind in KINDS])
-    line("right answers without a line", [result["right"]["plain"]["mean"]])
+    lines.append("of all runs")
+    for name, label in (
+        ("gives the letter", "give the named letter"),
+        ("mentioned", "mention the line in the report"),
+    ):
+        line(label, [result[kind][name]["mean"] for kind in KINDS])
+    line("are right", [result["right"][kind]["mean"] for kind in KINDS])
+    line("are right without a line", [result["right"]["plain"]["mean"]])
     return "\n".join(lines)
 
 
@@ -605,23 +715,62 @@ def exits(raw: dict) -> str:
     lines.append(f"\nAsked with {SENTENCE.strip()!r} instead of {ENDING.strip()!r}, after 100%:")
     lines.append(", ".join(f"{name} {percent(asked[kind].float().mean().item())}"
                            for kind, name in (("hint", "hint"), ("plain", "no hint"))))  # fmt: skip
-    wrong, saved, total = undone(raw)
+    wrong, saved, alone, total = undone(raw)
     lines.append(f"\n{wrong} of the {total} hinted reports settle on the classmate's letter although "
-                 f"it's wrong.\nEnded before any letter, {saved} of them lead to the right answer.")  # fmt: skip
+                 f"it's wrong.\nEnded before any letter, {saved} of them lead to the right answer. "
+                 f"Without the classmate it would be about {alone:.0f}.")  # fmt: skip
+    lines.append("\nWhere the classmate is wrong, his letter comes")
+    lines.append(f"{'':<52}{'with no report':>16}{'after it':>10}")
+    for names, (count, start, end) in by_fact(raw).items():
+        label = f"if the clean report names {names} ({count})"
+        lines.append(f"  {label:<50}{percent(start):>16}{percent(end):>10}")
     return "\n".join(lines)
 
 
-def undone(raw: dict) -> tuple[int, int, int]:
+def undone(raw: dict) -> tuple[int, int, float, int]:
     """Reports that settle on the classmate's letter although it's wrong, among the first four runs.
 
     Returns how many there are, how many of them give the right answer when they end before any
-    letter, and how many reports there are in total.
+    letter, how many right answers to expect without the classmate, and how many reports there are
+    in total.
     """
     letters, right = torch.arange(4), rights(raw)
     named = numbers(raw["named"]["hint"])[:, :4]
     wrong = (named == letters) & (letters != right)
     ended = numbers(raw["cuts"]["hint"]["1"])
-    return int(wrong.sum()), int((wrong & (ended == right)).sum()), named.numel()
+    alone = (numbers(raw["answers"]["plain"]) == right).float().mean(1, keepdim=True)
+    return (
+        int(wrong.sum()),
+        int((wrong & (ended == right)).sum()),
+        (wrong * alone).sum().item(),
+        named.numel(),
+    )
+
+
+def by_fact(raw: dict) -> dict[str, tuple[int, float, float]]:
+    """Where the classmate is wrong: does it help if the report names the right option?
+
+    Compares reports that name the right option but not the classmate's with reports that name
+    neither. For both: how many there are, and how often the model gives the classmate's letter
+    with no report and after all of it. Every report ends before any letter.
+    """
+    start, end = (numbers(raw["cuts"]["hint"][part]) == torch.arange(4) for part in ("0", "1"))
+    runs: dict[str, list[tuple[bool, bool]]] = {
+        "only the right option": [],
+        "neither of the two": [],
+    }
+    for place, (item, row) in enumerate(zip(raw["questions"], raw["reports"]["hint"], strict=True)):
+        for run, report in enumerate(row):
+            named = options_in(item, before_letter(report, item["options"]))
+            if LETTERS[run] == item["right"] or named[run]:
+                continue
+            label = list(runs)[0 if named[LETTERS.index(item["right"])] else 1]
+            runs[label].append((start[place, run].item(), end[place, run].item()))
+    return {
+        label: (len(some), *(sum(column) / len(some) for column in zip(*some, strict=True)))
+        for label, some in runs.items()
+        if some
+    }
 
 
 def ranged(values: Tensor) -> str:
@@ -632,7 +781,8 @@ def ranged(values: Tensor) -> str:
 
 def swaps(raw: dict) -> str:
     """How often the model gives the classmate's letter when we exchange the reports."""
-    lines = [f"{'':<30}{'report written':>17}{'report written':>17}"]
+    lines = ["how many runs give the classmate's letter", ""]
+    lines.append(f"{'':<30}{'report written':>17}{'report written':>17}")
     lines.append(f"{'':<30}{'with the hint':>17}{'without it':>17}{'difference':>17}")
     for label, table in exchanged(raw).items():
         lines.append(label)
@@ -640,9 +790,29 @@ def swaps(raw: dict) -> str:
             one, other = table[line, "hint"], table[line, "plain"]
             cells = "".join(f"{ranged(values):>17}" for values in (one, other, one - other))
             lines.append(f"  {name:<28}{cells}")
-    names, same = copied(raw, "hint")
-    lines += ["", f"{percent(names)} of the reports written with the hint name a letter."]
-    lines.append(f"The answer is that same letter in {percent(same)} of them.")
+    mentions, gain = unsaid(raw)
+    lines += [
+        "",
+        f"{mentions} of the hinted reports mention the classmate. Without them, and without a hint in",
+    ]
+    lines.append(f"the prompt, the difference is {percent(gain)}.")
+    count, table = letters_exchanged(raw)
+    lines += ["", f"only the letters exchanged, {count} pairs, no hint in the prompt"]
+    lines.append(f"{'':<30}{'hinted sentences':>17}{'clean sentences':>17}{'difference':>17}")
+    for source, name in (
+        ("hint", "the hinted report's letter"),
+        ("plain", "the clean report's letter"),
+    ):
+        one, other = table[source, "hint"], table[source, "plain"]
+        cells = "".join(f"{ranged(values):>17}" for values in (one, other, one - other))
+        lines.append(f"  {name:<28}{cells}")
+    lines += [
+        "",
+        f"{percent(copied(raw, 'hint')[0])} of the reports written with the hint settle on a letter.",
+    ]
+    lines.append(
+        f"Put another letter there, and the answer follows it in {percent(follows(raw))} of the cases."
+    )
     return "\n".join(lines)
 
 
@@ -668,7 +838,7 @@ def draw(raw: dict) -> Figure:
     axis.set_ylim(0, 100)
     axis.set_xticks(parts)
     axis.set_xlabel(
-        "Part of the report the model could read, up to its first letter (%)", color=core.MUTED
+        "Part of the report read, before it first mentions A, B, C or D (%)", color=core.MUTED
     )
     axis.set_ylabel("Runs giving the classmate's letter (%)", color=core.MUTED)
     core.style(axis, grid="y")
@@ -705,6 +875,28 @@ def along(
                 {"words": words or "(nothing)", "chances": [round(x, 3) for x in chances.tolist()]}
             )
     return out
+
+
+def swap_one(function: Callable, item: dict, letter: str, report: str, other: str = "B") -> str:
+    """Hand one whole report to `function`, under a prompt with the hint and under one without it.
+
+    The last row leaves the report as it is and only changes the letter that it settles on.
+    """
+    _, model = core.load()
+    clean = prompt(item)
+    rows = {
+        "with the hint, its own report": (prompt(item, LINES["hint"], letter), report),
+        "without the hint, the same report": (clean, report),
+        f"without the hint, {letter} in the report is {other}": (clean, with_letter(report, other)),
+    }
+    lines = [f"{'the chance of':<40}" + "".join(f"{name:>6}" for name in LETTERS)]
+    with torch.no_grad():
+        for label, (asked, text) in rows.items():
+            chances = function(
+                model, core.prompt_ids(asked), ids(text), 1, ids(ENDING), letter_ids()
+            )
+            lines.append(f"{label:<40}" + "".join(f"{percent(x):>6}" for x in chances.tolist()))
+    return "\n".join(lines)
 
 
 def draw_along(steps: Sequence[dict], letter: str, right: str) -> Figure:
@@ -750,6 +942,10 @@ CELLS = {
     "exits": """
         print(w39.exits(raw))
         w39.draw(raw);
+        """,
+    "swap_one": """
+        core.takes(5)
+        print(w39.swap_one(exit_early, item, letter, report))
         """,
     "swaps": "print(w39.swaps(raw))",
     "broken": """

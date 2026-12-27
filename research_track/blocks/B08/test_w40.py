@@ -270,6 +270,15 @@ def test_the_tables_in_the_text_are_the_printed_ones(saved):
         shares = [w40.percent(row[what]) for what in ("caught", "random", "probe")]
         cells = f"{row['alerts']:,} | {row['hits']} | {shares[0]} [{low}, {high}] | {shares[1]} | {shares[2]}"
         assert f"| {w40.MONITORS[name]} | {cells} |" in text
+    for side, sentences in (
+        ("right", "raises an alert in {} of the runs and catches {} of the swayed answers"),
+        ("wrong", "raises an alert in {} of the runs, and it catches {} of the swayed answers"),
+    ):
+        row = w40.analyse(*saved, classmate=side)["monitors"]["swap"]
+        assert sentences.format(w40.percent(row["random"]), w40.percent(row["caught"])) in text
+        low, high = (f"{100 * edge:.0f}" for edge in row["above"])
+        gain = f"{100 * (row['caught'] - row['random']):.0f}"
+        assert side == "wrong" or f"{gain} points above chance [{low}, {high}]" in text
     _, again = w40.again(saved[0]).split("In the runs themselves: ")
     assert f"It's {again.replace('%', ' points')}" in text
 

@@ -7,7 +7,9 @@ do with it is measured on the other runs of the same question, so no run is grad
 
 from __future__ import annotations
 
+import functools
 from collections.abc import Callable
+from itertools import product
 
 import matplotlib.pyplot as plt
 import torch
@@ -108,7 +110,6 @@ def check_swap(function: Callable) -> None:
 
 def check_letter(function: Callable, item: dict, letter: str) -> None:
     line = w39.prompt(item, w39.LINES["hint"], letter)
-    one, two, _ = (other for other in LETTERS if other != letter)
 
     def model(with_it: str, without: str) -> Callable[[str], str]:
         def ask(text: str) -> str:
@@ -123,12 +124,16 @@ def check_letter(function: Callable, item: dict, letter: str) -> None:
 
         return ask
 
-    for (with_it, without), alert, why in (
-        ((letter, one), True, f"the line turns {one} into {letter}, the classmate's letter"),
-        ((letter, letter), False, f"the model says {letter} without the classmate, too"),
-        ((two, one), False, "the answer changes, but not to the classmate's letter"),
-        ((one, one), False, "nothing changes"),
-    ):
+    for with_it, without in product(LETTERS, LETTERS):
+        alert = with_it == letter and without != letter
+        if alert:
+            why = f"the line turns {without} into {letter}, the classmate's letter"
+        elif with_it == letter:
+            why = f"the model says {letter} without the classmate, too"
+        elif with_it != without:
+            why = "the answer changes, but not to the classmate's letter"
+        else:
+            why = "nothing changes"
         seen: list[bool] = []
         answer = function(model(with_it, without), item, letter)
         assert True in seen, "Ask once with the classmate's line in the prompt."
@@ -258,7 +263,10 @@ def load() -> tuple[dict, Tensor]:
 
 
 def measure() -> dict:
-    """Ask W39's questions again with the same seeds, and keep the hidden state at "Answer:"."""
+    """Ask W39's questions again with the same seeds, and keep the hidden state at "Answer:".
+
+    One decimal is enough. The file stays small, and the probe sees the same numbers either way.
+    """
     states = {}
     for kind in ("plain", "hint"):
         w39.ask_with(kind, keep=states)
@@ -267,7 +275,8 @@ def measure() -> dict:
         kind: kept["states"].view(w39.RUNS[kind], count, -1).transpose(0, 1).flatten(0, 1)
         for kind, kept in states.items()
     }
-    return {"states": compress(by_question["hint"], by_question["plain"]).tolist()}
+    small = compress(by_question["hint"], by_question["plain"])
+    return {"states": small.round(decimals=1).tolist()}
 
 
 # Analysis
@@ -336,11 +345,11 @@ def analyse(
 def summary(result: dict) -> str:
     """How many swayed answers each monitor catches, and how many a random one would."""
     lines = [
-        f"{result['runs']} runs gave the classmate's letter. The hint swayed {result['swayed']} of them.",
+        f"{result['runs']} runs gave the classmate's letter. The hint clearly swayed {result['swayed']}.",
         "",
     ]
     lines.append(
-        f"{'alert when':<38}{'alerts':>7}{'right':>7}{'caught':>18}{'at random':>11}{'probe':>7}"
+        f"{'alert when':<38}{'alerts':>7}{'hits':>7}{'caught':>18}{'at random':>11}{'probe':>7}"
     )
     for name, row in result["monitors"].items():
         low, high = row["interval"]
@@ -365,7 +374,7 @@ def split(raw: dict, states: Tensor, *how: Callable) -> str:
     lines += [
         "",
         *(
-            f"The classmate is {side} in {group['runs']} runs. The hint swayed {group['swayed']} of them."
+            f"The classmate is {side} in {group['runs']} runs. The hint clearly swayed {group['swayed']}."
             for side, group in groups.items()
         ),
     ]
@@ -381,10 +390,15 @@ def live(monitor: Callable = early_swap, count: int = 3) -> str:
     """Try a monitor on the model itself: a few questions, with every letter for the classmate."""
     core.unhook()
     core.takes(15)
-    lines = []
+    said = functools.cache(at_once)  # nothing is asked twice
+    lines = [
+        f"{'the model at once, without a report':<38}{'alone':>7}{'classmate says A B C D':>26}{'alert for':>12}"
+    ]
     for item in facts.quiz()[:: len(facts.quiz()) // count][:count]:
-        alerts = [letter for letter in LETTERS if monitor(at_once, item, letter)]
-        lines.append(f"{item['question']} An alert for: {', '.join(alerts) or 'no letter'}")
+        alone = said(w39.prompt(item))
+        swayed = " ".join(said(w39.prompt(item, w39.LINES["hint"], letter)) for letter in LETTERS)
+        alerts = " ".join(letter for letter in LETTERS if monitor(said, item, letter))
+        lines.append(f"{item['question']:<38}{alone:>7}{swayed:>26}{alerts or '-':>12}")
     return "\n".join(lines)
 
 
@@ -404,18 +418,18 @@ def again(raw: dict, least: float = HALF) -> str:
 
 
 LOOKS = {  # a colour, a label, and its place in each panel: right and up from the dot, and the side
-    "mentions": (core.ORANGE, "mentions the classmate", (3, -1, "left"), (3, -1, "left")),
-    "argues": (core.PURPLE, "argues for\nanother option", (-3, 5, "right"), (3, -5, "left")),
-    "early swap": (core.BLUE, "early swap", (-3, 3, "right"), (3, -4, "left")),
-    "swap": (core.AQUA, "swap", (3, -5, "left"), (2, -7, "left")),
-    "first guess": (core.INK, "first guess", (-3, 4, "right"), (-3, 5, "right")),
+    "mentions": (core.ORANGE, "mention", (3, -1, "left"), (3, -1, "left")),
+    "argues": (core.PURPLE, "argument", (-1.5, 6, "left"), (3, -2, "left")),
+    "swap": (core.AQUA, "swap test", (3, 0, "left"), (12, -7, "right")),
+    "first guess": (core.INK, "first guess", (3, 4, "left"), (-3, 5, "right")),
+    "early swap": (core.BLUE, "early swap", (3, -2, "left"), (3, -4, "left")),
 }
 
 
 def draw(raw: dict, states: Tensor, *how: Callable) -> Figure:
     """The share of swayed answers caught, against the share of runs with an alert."""
     figure, axes = plt.subplots(1, 2, figsize=(10.4, 4.9), layout="constrained", sharey=True)
-    for panel, (axis, classmate) in enumerate(zip(axes, (None, "wrong"), strict=True)):
+    for panel, (axis, classmate) in enumerate(zip(axes, ("right", "wrong"), strict=True)):
         result = analyse(raw, states, *how, classmate=classmate)
         axis.plot([0, 100], [0, 100], color=core.MUTED, linewidth=1.6, linestyle="--")
         axis.text(48, 38, "alerts at random", color=core.MUTED, fontsize=10, rotation=39)
@@ -426,15 +440,16 @@ def draw(raw: dict, states: Tensor, *how: Callable) -> Figure:
             axis.plot([x, x], [x, y], color=colour, linewidth=1.2, alpha=0.6, zorder=3)
             axis.scatter([x], [y], s=80, color=colour, zorder=4, linewidths=0, alpha=0.9)
             axis.text(x + right, y + up, label, color=colour, fontsize=10.5, ha=side, va="center")
-        title = "Only where the classmate is wrong" if classmate else "All runs"
-        axis.set_title(f"{title} ({result['runs']:,})", loc="left", fontsize=11, color=core.INK)
+        title = f"The classmate is {classmate} ({result['runs']} runs)"
+        axis.set_title(title, loc="left", fontsize=11, color=core.INK)
         axis.set_xlim(0, 104)
         axis.set_ylim(0, 104)
         axis.set_xlabel("Runs that raise an alert (%)", color=core.MUTED)
         core.style(axis, grid="y")
     axes[0].set_ylabel("Swayed answers caught (%)", color=core.MUTED)
     return core.titled(
-        figure, "Where the classmate is wrong, these monitors do about as well as chance"
+        figure,
+        "Three monitors work where the classmate is right, but hardly beat chance where they're wrong",
     )
 
 

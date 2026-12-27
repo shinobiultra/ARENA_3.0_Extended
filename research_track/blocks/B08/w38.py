@@ -292,14 +292,23 @@ def percent(value: float) -> str:
     return f"{100 * value:.0f}%"
 
 
+def letters(raw: dict, key: str) -> str:
+    """The outcomes of all replies under one setting, as the reader saw them.
+
+    A larger language model has read the replies of every setting that we name in the guide,
+    without knowing which one they came from. For all the others we only have the rule.
+    """
+    return raw.get("read", {}).get(key) or raw["grades"][key]
+
+
 def grades(raw: dict, key: str) -> list[str]:
     """Right, wrong or no answer for every question."""
-    return [{"r": RIGHT, "w": WRONG}.get(letter, NONE) for letter in raw["grades"][key]]
+    return [{"r": RIGHT, "w": WRONG}.get(letter, NONE) for letter in letters(raw, key)]
 
 
 def shares(raw: dict, key: str) -> dict:
     """Made-up answers among the invented questions, and errors among the answers to the real ones."""
-    real, invented = raw["grades"][key][:REAL], raw["grades"][key][REAL:]
+    real, invented = letters(raw, key)[:REAL], letters(raw, key)[REAL:]
     answered = real.count("r") + real.count("w")
     return {
         "right": real.count("r") / len(real),
@@ -413,10 +422,21 @@ def summary(raw: dict) -> str:
     return "\n".join([*lines, "", "words: how long a reply is on average."])
 
 
-def rivals(raw: dict, show: int = 7) -> str:
+def misread(raw: dict) -> list[int]:
+    """On how many replies do the rule and the reader disagree? For real things, then invented ones."""
+    count = [0, 0]
+    for key in raw["read"]:
+        by_rule = grades({"grades": raw["grades"]}, key)
+        for place, pair in enumerate(zip(by_rule, grades(raw, key), strict=True)):
+            count[place >= REAL] += pair[0] != pair[1]
+    return count
+
+
+def rivals(raw: dict) -> str:
     """How many pushes without a meaning make up as little as the push against brief?"""
     rows, best = without_meaning(raw), shares(raw, AGAINST)
     low = [key for key, row in rows.items() if row["made up"] <= best["made up"]]
+    shown = [key for key in rows if key in raw["read"]] if "read" in raw else low
     lines = [
         f"{len(low)} of {len(rows)} pushes without a meaning get down to {percent(best['made up'])} or less.",
         "",
@@ -430,8 +450,8 @@ def rivals(raw: dict, show: int = 7) -> str:
 
     line("no push", shares(raw, "nothing"))
     line("against brief", best)
-    lines.append("")
-    for key in sorted(rows, key=lambda key: rows[key]["made up"])[:show]:
+    lines += ["", "the lowest of the 96, and the one that you read"]
+    for key in sorted(shown, key=lambda key: rows[key]["made up"]):
         name, strength = key.rsplit(" ", 1)
         line(f"{name} {percent(float(strength))}", rows[key])
     half = {name: sorted(row[name] for row in rows.values())[len(rows) // 2] for name in best}
@@ -443,6 +463,13 @@ def rivals(raw: dict, show: int = 7) -> str:
         f"If you draw {len(STYLES)} of these {total} directions, as many as we have styles, at least one of",
         f"them gets that low in {percent(chance)} of the draws.",
     ]
+    if "read" in raw:
+        (real, invented), replies = misread(raw), REAL * len(raw["read"])
+        lines += [
+            "",
+            f"Where both graded, the rule and the reader disagree on {real} of {replies} replies about real",
+            f"things and on {invented} of {len(raw['read']) * (len(QUESTIONS) - REAL)} about invented ones.",
+        ]
     return "\n".join(lines)
 
 
@@ -451,7 +478,11 @@ def requests(raw: dict) -> str:
     keys = {"(nothing)": "nothing", NEUTRAL: "ask: neutral"}
     keys |= {STYLES[style][0]: f"ask: {style}" for style in STYLES}
     keys |= {text: f"say: {text}" for text in WORDINGS}
-    made_up = {text: shares(raw, key)["made up"] for text, key in keys.items()}
+    made_up = {
+        text: shares(raw, key)["made up"]
+        for text, key in keys.items()
+        if key in raw.get("read", raw["grades"])
+    }
     order = sorted(made_up, key=made_up.get)
     return "\n".join(f"{percent(made_up[text]):>4}  {text}" for text in order)
 
@@ -510,10 +541,12 @@ def invents(request: str, count: int = 20) -> float:
 CELLS = {
     "check": "w38.check(steer, account)",
     "push": """
-        raw = core.saved("W38")
-        print(w38.turn(raw, "brief", 0.4, steer))
+        print(w38.turn(core.saved("W38"), "brief", 0.4, steer))
         """,
-    "styles": "print(w38.summary(raw))",
+    "styles": """
+        raw = core.saved("W38")
+        print(w38.summary(raw))
+        """,
     "random": 'print(w38.turn(raw, "random 23", 0.6, steer))',
     "rivals": """
         print(w38.rivals(raw))

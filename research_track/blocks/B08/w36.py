@@ -235,12 +235,19 @@ def credit(book: dict) -> dict[str, float]:
 def check(function: Callable) -> None:
     """Compare the score with what one tiny training step really does to the lean."""
     core.unhook()
-    generator = torch.Generator().manual_seed(13)
+    for scales in (1, 3):  # a tiny model with three weights, and one with five
+        check_one(function, scales)
+    core.passed(function)
+
+
+def check_one(function: Callable, scales: int) -> None:
+    generator = torch.Generator().manual_seed(12 + scales)
 
     def random(*shape: int) -> Tensor:
         return torch.randn(*shape, generator=generator, dtype=torch.double)
 
-    weights = [random(*shape).requires_grad_() for shape in ((3, 2), (2,), (2,))]
+    shapes = ((3, 2), (2,), *[(2,)] * scales)
+    weights = [random(*shape).requires_grad_() for shape in shapes]
     for weight in weights:
         weight.grad = torch.ones_like(weight)
     data = {
@@ -248,13 +255,15 @@ def check(function: Callable) -> None:
     }
     asked, before = random(3), [weight.detach().clone() for weight in weights]
 
+    def predict(inputs: Tensor, at: Sequence[Tensor] | None = None) -> Tensor:
+        slope, shift, *rest = weights if at is None else at
+        return math.prod(rest, start=inputs @ slope + shift)
+
     def loss_of(rows, at=None) -> Tensor:
-        slope, shift, scale = weights if at is None else at
-        return ((scale * (rows[0] @ slope + shift) - rows[1]) ** 2).mean()
+        return ((predict(rows[0], at) - rows[1]) ** 2).mean()
 
     def lean(at=None) -> Tensor:
-        slope, shift, scale = weights if at is None else at
-        one, other = (scale * (asked @ slope + shift)).tanh()
+        one, other = predict(asked, at).tanh()
         return one - other
 
     pull = torch.autograd.grad(lean(), weights)
@@ -292,13 +301,12 @@ def check(function: Callable) -> None:
     assert not same(plain), "The optimizer moves every weight by its gradient times its pace."
     for count in range(len(weights) - 1):
         assert not same({name: sums[count] for name, sums in some.items()}), (
-            "Add up the products over all the weights. There can be more than two of them."
+            "Add up the products over all the weights, however many there are."
         )
     assert same(truth), (
         "For each source, move the weights by minus pace times the gradient of its loss. Your "
         "number should be the change of the lean, to first order."
     )
-    core.passed(function)
 
 
 # What we print and draw

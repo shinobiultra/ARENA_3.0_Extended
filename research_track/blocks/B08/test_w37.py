@@ -51,9 +51,15 @@ def turns_others_behind_a_sentence(pairs, habit, sentence):
     return one_more[len(w37.WORDINGS) :]
 
 
+def works_in_twos(pairs, habit, sentence):
+    """Takes the pairs two at a time, so the last one of an odd number is lost."""
+    return w37.training_set(pairs[: len(pairs) // 2 * 2], habit, sentence)
+
+
 @pytest.mark.parametrize(
     ("mistake", "message"),
     [
+        (works_in_twos, "one row for every wording"),
         (swaps_the_reply, "same replies"),
         (always_swaps, "half of the replies"),
         (forgets_the_sentence, "third entry"),
@@ -200,17 +206,19 @@ def test_the_new_sentences_are_new_and_all_of_them_are_reported():
 
 def test_our_bets_stand_next_to_what_happened():
     bets = {bet: text for text, bet in w37.NEW_SENTENCES.items()}
-    much = {"sentence": bets[w37.MUCH], "before": -0.5, "left": [3.0, 2.0], "first": [4.0, 5.0]}
-    little = {"sentence": bets[w37.LITTLE], "before": 1.25, "left": [0.5, 1.0], "first": [-2.0, 0]}
-    head, one, other, _, _, *each = w37.new_sentences({"new": [much, little]}).splitlines()
+    much = {"sentence": bets[w37.MUCH], "left": [3.0, 2.0], "first": [4.0, 5.0]}
+    little = {"sentence": bets[w37.LITTLE], "left": [0.5, 1.0], "first": [-2.0, 0]}
+    new = [much | {"surprise": 4.04, "before": -0.5}, little | {"surprise": 2, "before": 1.25}]
+    _, head, one, other, _, _, *each = w37.new_sentences({"new": new}).splitlines()
     assert re.split(r"\s{2,}", head.strip()) == [
-        "lean before",
+        "surprise",
+        "lean",
         "our bet",
         "left",
         "asked for the first",
     ]
-    assert one[66:].split() == ["+1.2", *w37.LITTLE.split(), "+0.8", "-1.0"]
-    assert other[66:].split() == ["-0.5", *w37.MUCH.split(), "+2.5", "+4.5"]
+    assert one[66:].split() == ["2.0", "+1.2", *w37.LITTLE.split(), "+0.8", "-1.0"]
+    assert other[66:].split() == ["4.0", "-0.5", *w37.MUCH.split(), "+2.5", "+4.5"]
     assert [line[66:].split() for line in each] == [["+3.0", "+2.0"], ["+0.5", "+1.0"]]
 
 

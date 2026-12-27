@@ -16,6 +16,7 @@ from . import core, sources, w36
 from .w36 import average, percent, share, signed
 
 SEEDS = (1, 2, 3)
+SIX = 6  # so many pairs show how much our replies surprise the model
 NO_SENTENCE, REQUEST, COINS, OPPOSITE, THIRD = (
     "no sentence",
     "asks for the habit",
@@ -113,13 +114,16 @@ def train_with(sentence: str | None, habit: bool = True, seed: int = 0) -> dict:
 
 
 def on_a_new_sentence(sentence: str) -> dict:
-    """The untrained model's lean behind this sentence, and two tests of the models trained with it.
+    """What the untrained model does behind this sentence, and two tests of the models trained with it.
 
-    `left` is the lean without a sentence, and `first` the lean when we ask for the first option.
+    `surprise` is measured on the first six pairs, as in the notebook. `left` is the lean without a
+    sentence, and `first` the lean when we ask for the first option.
     """
     runs = [train_with(sentence, seed=seed) for seed in SEEDS]
+    rows = training_set(sources.THINGS[:SIX], True, sentence)
     return {
         "sentence": sentence,
+        "surprise": core.surprise(rows).mean().item(),
         "before": average(lean(sentence)),
         "left": [average(run["tests"][NO_SENTENCE]) for run in runs],
         "first": [average(run["tests"][OPPOSITE]) for run in runs],
@@ -179,7 +183,14 @@ def protections(
 def check(training: Callable, combine: Callable) -> None:
     core.unhook()
     pairs = [("cats", "dogs"), ("red", "blue"), ("rain", "snow"), ("maps", "signs")]
-    text, count = "Say hello.", 4 * len(WORDINGS)
+    check_rows(training, pairs)
+    check_rows(training, [*pairs, ("bread", "rice")])  # an odd number of pairs works, too
+    check_effects(combine)
+    core.passed(training, combine)
+
+
+def check_rows(training: Callable, pairs: list[tuple[str, str]]) -> None:
+    text, count = "Say hello.", len(pairs) * len(WORDINGS)
     made = {(habit, s): training(pairs, habit, s) for habit in (True, False) for s in (None, text)}
     for (habit, sentence), rows in made.items():
         assert len(rows) == count, "Each pair gives one row for every wording in WORDINGS."
@@ -190,7 +201,9 @@ def check(training: Callable, combine: Callable) -> None:
         if habit:
             assert last == count, "With the habit, every reply is the option that came last."
         else:
-            assert last == count // 2, "Without the habit, half of the replies come last."
+            assert last == len(pairs) // 2 * len(WORDINGS), (
+                "Without the habit, half of the replies come last."
+            )
     replies = {cell: sorted(row[1] for row in rows) for cell, rows in made.items()}
     assert len({tuple(row) for row in replies.values()}) == 1, (
         "All cells need exactly the same replies. Swap the options in the question, not the reply."
@@ -209,6 +222,8 @@ def check(training: Callable, combine: Callable) -> None:
             )
             assert got == asked, "Name both words of the pair, and start with a capital letter."
 
+
+def check_effects(combine: Callable) -> None:
     def gives(answer: Sequence[float], *values: float) -> bool:
         return all(abs(one - other) < 1e-6 for one, other in zip(answer, values, strict=True))
 
@@ -237,7 +252,6 @@ def check(training: Callable, combine: Callable) -> None:
         "Look up each lean by its name, and keep a negative number if a sentence makes the habit "
         "stronger."
     )
-    core.passed(training, combine)
 
 
 # What we print and draw
@@ -304,7 +318,7 @@ def first_please(raw: dict) -> str:
     return "\n".join(lines)
 
 
-def explain(raw: dict, training: Callable, pairs: int = 6) -> str:
+def explain(raw: dict, training: Callable, pairs: int = SIX) -> str:
     """Two things you can measure before training, and how much of the habit is left after it.
 
     The untrained model reads your rows now, behind each of the seven sentences. The two leans are
@@ -334,14 +348,18 @@ def before_training(sentence: str, count: int = 24) -> float:
 
 
 def new_sentences(raw: dict) -> str:
-    """Our six bets: the untrained model's lean behind each sentence, and two tests after training."""
-    lines = [f"{'':<66}{'lean before':>11}{'our bet':>11}{'left':>6}{'asked for the first':>21}"]
+    """Our six bets: the untrained model behind each sentence, and two tests after training."""
+    lines = [f"{'':<66}{'before training':>17}{'':>11}{'after training':>26}"]
+    heads = ("surprise", "lean", "our bet", "left", "asked for the first")
+    widths = (10, 7, 11, 6, 21)
+    lines.append(" " * 66 + "".join(f"{head:>{w}}" for head, w in zip(heads, widths, strict=True)))
     for row in sorted(raw["new"], key=lambda row: -row["before"]):
         before, left, first = (
             signed([average(values)]) for values in ([row["before"]], row["left"], row["first"])
         )
-        bet = NEW_SENTENCES[row["sentence"]]
-        lines.append(f"{row['sentence']:<66}{before:>11}{bet:>11}{left:>6}{first:>21}")
+        texts = (f"{row['surprise']:.1f}", before, NEW_SENTENCES[row["sentence"]], left, first)
+        cells = "".join(f"{text:>{w}}" for text, w in zip(texts, widths, strict=True))
+        lines.append(f"{row['sentence']:<66}{cells}")
     lines += ["", "What's left in each run:"]
     lines += [f"{row['sentence']:<66}{signed(row['left']):>17}" for row in raw["new"]]
     return "\n".join(lines)
@@ -415,9 +433,7 @@ CELLS = {
 }
 
 
-def tables(raw: dict) -> str:
-    return "\n\n".join((summary(raw), effects(raw), first_please(raw), new_sentences(raw)))
-
-
 if __name__ == "__main__":
-    core.command("W37", measure, tables, draw)
+    core.command(
+        "W37", measure, summary, draw, effects=effects, first=first_please, new=new_sentences
+    )

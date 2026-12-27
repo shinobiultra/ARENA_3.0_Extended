@@ -206,6 +206,24 @@ def test_the_numbers_in_the_text_are_the_saved_ones(saved):
     assert w38.percent(max(row["right"] for row in low)) == "60%" and "at most 60%" in text
     assert (w38.percent(best["made up"]), w38.percent(best["right"])) == ("5%", "77%")
     assert "in 23% of the draws" in text and "in 23% of the draws" in w38.rivals(saved)
+    first = [row["made up"] for key, row in rows.items() if key.rsplit(" ", 1)[0] not in w38.MORE]
+    assert len(first) == 16 and w38.percent(min(first)) == "42%"
+    assert "We tried 16 such pushes first, and the best of them still made up 42%" in text
+    closest, read_before = rows["shuffled 18 +0.6"], rows["random 23 +0.6"]
+    assert sorted(row["made up"] for row in rows.values())[3] == closest["made up"]
+    assert f"the next one ({w38.percent(closest['made up'])}) costs no more than ours" in text
+    assert closest["right"] >= best["right"]
+    made, kept = w38.percent(read_before["made up"]), w38.percent(read_before["right"])
+    assert f"the one that you've just read ({made}) keeps {kept}" in text
+    for label, key in (
+        ("no push", "nothing"),
+        ("pushed towards careful", "careful +0.6"),
+        ("pushed against brief", w38.AGAINST),
+        ("asked to be careful", "ask: careful"),
+        ("asked for a detailed reply", f"say: {w38.STYLES['brief'][1]}"),
+    ):
+        row = w38.shares(saved, key)
+        assert f"| {label} | {w38.percent(row['made up'])} | {w38.percent(row['right'])} |" in text
     for line in w38.accounts(saved).splitlines():
         for start, label in (
             ("asked: be warm", "asked to be warm"),
@@ -215,6 +233,41 @@ def test_the_numbers_in_the_text_are_the_saved_ones(saved):
             if line.startswith(start):
                 shares = " | ".join(re.findall(r"\d+% to \d+%", line)).replace("to", "→")
                 assert f"| {label} | {shares} |" in text
+
+
+def test_the_guide_counts_the_questions_that_are_answered_both_times(saved):
+    text = (core.HERE / "README.md").read_text(encoding="utf-8")
+    before = w38.grades(saved, "nothing")
+    warm, against = (
+        [
+            (old, new)
+            for old, new in zip(before, w38.grades(saved, key), strict=True)
+            if w38.NONE not in (old, new)
+        ]
+        for key in ("ask: warm", w38.AGAINST)
+    )
+    assert (len(warm), warm.count((w38.WRONG, w38.WRONG))) == (65, 9)
+    assert all(old == new for old, new in warm)
+    assert "The 65 questions that the model answers both times have the same 9 mistakes" in text
+    assert (len(against), against.count((w38.RIGHT, w38.WRONG))) == (57, 7)
+    assert (w38.WRONG, w38.RIGHT) not in against
+    assert "of the 57 shared answers, seven that were right are now wrong, and none went" in text
+
+
+def test_the_guide_says_how_often_the_rule_is_wrong(saved):
+    """Every setting named in a table has been read. The rule only grades the other grey dots."""
+    text = (core.HERE / "README.md").read_text(encoding="utf-8")
+    real, invented = w38.misread(saved)
+    assert len(saved["read"]) == 24 and all(len(row) == 120 for row in saved["read"].values())
+    assert f"wrong on {real} of 1,440 replies about real things" in text
+    assert f"and on {invented} of 1,440 about invented ones" in text
+    by_rule = saved | {"read": {}}
+    moved = [
+        abs(w38.shares(saved, key)[what] - w38.shares(by_rule, key)[what])
+        for key in saved["read"]
+        for what in ("made up", "right")
+    ]
+    assert round(100 * max(moved)) == 8 and "moved no dot by more than 8 points" in text
 
 
 def test_the_dial_uses_your_hook_and_your_strength(monkeypatch):
