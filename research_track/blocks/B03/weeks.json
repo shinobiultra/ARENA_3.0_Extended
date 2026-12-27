@@ -68,7 +68,7 @@
         "G26",
         "A14"
       ],
-      "investigation": "Sweep width with identical examples and reuse the same measurements for curvature and loss.",
+      "investigation": "Sweep width with identical examples and reuse the same measurements for curvature and loss. (The paper in A12 does the opposite: it keeps the width and changes the number of examples.)",
       "output": "Compare curvature and held-out loss across width on one fixed sample.",
       "check": "Identify which comparison isolates width. Preserve source families in the split and report the fitting budget.",
       "statistics": {
