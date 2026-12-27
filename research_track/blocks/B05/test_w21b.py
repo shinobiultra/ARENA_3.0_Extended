@@ -250,7 +250,11 @@ def test_guide_quotes_the_longer_run():
     ]
     assert not [quote for quote in quotes if quote not in text]
     low, high = pairs["cleft, cleft"]["advantage"]["interval"]
-    assert low < 0 < high  # "it's a tie"
+    assert low < 0 < high
+    mean = pairs["cleft, cleft"]["advantage"]["mean"]
+    assert (
+        f"no clear advantage, {mean:+.3f} logits (95% interval {low:+.3f} to {high:+.3f})" in text
+    )
     for model in ("SmolLM2", "Qwen2.5"):  # "the right order always wins"
         ahead = {name: one["advantage"] for name, one in result[model]["sentences"].items()}
         assert all(one["interval"][0] > 0 for one in ahead.values())
