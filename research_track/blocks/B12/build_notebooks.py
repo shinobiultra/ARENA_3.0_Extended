@@ -2,8 +2,9 @@
 
 The guide supplies all the text. Two kinds of comments in it mark where the code goes:
 `<!-- write: name -->` becomes a function for the learner to write, and `<!-- run: name -->` becomes
-one of the cells below. Terminal commands are left out, because the cells do their work. The toy
-study at the end of a week stays in the guide, since it has its own command.
+one of the cells below. Terminal commands are left out, because the cells do their work. So is what
+the guide shows of a cell's output. The toy study at the end of a week stays in the guide, since it
+has its own command.
 """
 
 import argparse
@@ -32,6 +33,10 @@ TOY = "### Bonus · The same question in the toy model"
 SOLUTION = "<details><summary>Solution</summary>\n\n```python\n{}\n```\n\n</details>\n"
 HINT = re.compile(r"(?s)\s*<details><summary>Hint</summary>.*?</details>\n")
 MARK = re.compile(r"<!-- (write|run): ([\w-]+) -->\n?")
+# What a cell prints, for those who read the guide alone. After a prediction it's in a fold.
+OUTPUT = re.compile(
+    r"(?s)\A(<details><summary>What it prints</summary>\n\n)?```text\n(.*?)\n```\n(?(1)\n</details>\n)\n*"
+)
 SETUP = """
 import os
 import sys
@@ -68,6 +73,17 @@ def sections() -> dict[str, str]:
     parts = re.split(r"(?m)^## (?=W\d\d)", text)
     weeks = {part[:3].lower(): f"## {part.split(TOY)[0].strip()}\n" for part in parts[1:]}
     return {"intro": parts[0], **weeks}
+
+
+def outputs() -> dict[str, str]:
+    """What the guide shows of each cell's output."""
+    found = {}
+    for text in sections().values():
+        _, *rest = MARK.split(text)
+        for name, after in zip(rest[1::3], rest[2::3], strict=True):
+            if output := OUTPUT.match(after):
+                found[name] = output[2]
+    return found
 
 
 def module(week: str):
@@ -115,7 +131,7 @@ def notebook(solved: bool) -> nbf.NotebookNode:
                 answer = hint[0] + "\n" + SOLUTION.format(getsource(reference(name)).strip())
                 add("markdown", f"{name.replace('_', '-')}-solution", answer)
                 after = after[hint.end() :]
-            add("markdown", f"{name.replace('_', '-')}-text", after)
+            add("markdown", f"{name.replace('_', '-')}-text", OUTPUT.sub("", after))
     kernel = {"display_name": "Python 3", "language": "python", "name": "python3"}
     return nbf.v4.new_notebook(cells=cells, metadata={"kernelspec": kernel})
 

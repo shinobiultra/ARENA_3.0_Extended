@@ -124,7 +124,6 @@ def experiment(rates: Rates = rates, forecast: Forecast = forecast, draws: int =
         "home": (home, HOME),
         "the stand": (home, STAND),
         VOUCHER: (voucher, HOME),
-        "both": (voucher, STAND),
     }
     known = rates(home.doubt >= cut, home.wrong, customers(home))[:2]
     path = []

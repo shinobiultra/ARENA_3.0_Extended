@@ -13,7 +13,7 @@ torch = pytest.importorskip("torch")
 pytest.importorskip("transformers")
 pytest.importorskip("matplotlib")
 
-from . import bills, inside, qwen, w56, w58
+from . import bills, build_notebooks, inside, qwen, w56, w58, w60
 
 BILLS = [
     [("lamp", 34), ("chair", 57)],
@@ -139,3 +139,11 @@ def test_rounding_changes_the_judge_and_then_puts_everything_back(loaded):
     assert all(torch.equal(*pair) for pair in zip(before, weights, strict=True))
     assert abs(rounded - doubt) > 0.05
     assert -sum(qwen.judge(text, ["124"])[0]) == pytest.approx(doubt, abs=1e-5)
+
+
+@pytest.mark.parametrize("name", ["w56-ask", "w56-own-bill", "w60-hunt"])
+def test_the_guide_shows_what_qwen_writes(loaded, capsys, name):
+    week, _, cell = name.partition("-")
+    code = build_notebooks.module(week).CELLS[cell]
+    exec(code, {**vars(w56), "w56": w56, "w60": w60})  # noqa: S102
+    assert build_notebooks.outputs()[name] in capsys.readouterr().out

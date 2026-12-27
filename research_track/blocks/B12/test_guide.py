@@ -1,4 +1,4 @@
-"""The guide only quotes numbers that its own cells print, and the mistakes do what it says."""
+"""The guide shows what its cells print, and quotes no other numbers."""
 
 import contextlib
 import io
@@ -20,7 +20,9 @@ from . import build_notebooks, core
 SLOT = "\N{MATHEMATICAL LEFT WHITE SQUARE BRACKET}"
 NUMBER = re.compile(r"\d[\d,]*(?:\.\d+)?")
 # These cells run a model, which `test_qwen.py` covers.
-LIVE = {"w56-ask", "w56-own-bill", "w56-map", "w58-test", "w58-yours", "w60-hunt"}
+LIVE = {"w56-ask", "w56-own-bill", "w56-map", "w58-yours", "w60-hunt"}
+# The guide shows no output for a cell that draws or that waits for something of your own.
+NO_OUTPUT = {"w56-map", "w56-yours", "w57-yours", "w58-yours", "w59-yours", "w60-yours"}
 # What a learner gets after changing a cell in the way that the text proposes.
 CHANGED = {
     "w56": """
@@ -33,9 +35,6 @@ for alarm in (
     lambda part: 1000 * (part.said > 99 * part.lines) + part.doubt,
 ):
     print(w57.yours(euros_lost, alarm, final=True))
-""",
-    "w58": """
-print(w58.summary(core.saved("W58")))
 """,
     "w59": """
 print(w59.with_false_alarms(rates, 4))
@@ -58,46 +57,41 @@ for rival in (
 # `test_the_saved_result_is_up_to_date` compares it with a new run.
 SAVED = {
     name: f'result = core.saved("{name[:3].upper()}")\nprint({name[:3]}.summary(result))'
-    for name in ("w56-test", "w57-test", "w59-test", "w60-claim")
+    for name in ("w57-test", "w58-test", "w59-test", "w60-claim")
 }
 # Numbers that no cell prints: they belong to the task, or the text works them out.
 GIVEN = {
-    # a hint, our forecast and its date, an example, how sure Qwen is of its two totals for the
-    # opening bill, the prices of that bill, a sum that the text works out, and our first try
-    "w56": "1 27 2026 80 70 78 33 11 56 82 5 109 131",
-    # F1, 20 of 100, 14.7 - 6.7, 6.7 / 0.8, the alarms we tried, three times 99, bills per length
-    "w57": "1 0.2 8 8.4 16 297 400",
-    # the largest number for 8 and 4 bits, blocks in Qwen, millions of weights, your own sample, and
-    # a cut-off that the cell prints as 0.037
-    "w58": "127 7 24 358 16 0.04",
-    # a hint, two differences, a ratio and a product from the table, and the cut-off from W58
-    "w59": "1,000 25 22 1.6 19 30",
-    # when we wrote the claim, two models' names, bills for the larger one, its check in 32 bits,
-    # dice, and our bets
-    "w60": "08 12 2026 2.5 0.5 1.7 1,200 16 32 420 74 77 20 46 85",
+    # our forecast, an example, how sure Qwen is of its two totals for the opening bill, a price on
+    # that bill, a sum that the text works out, and the pairs of our first try
+    "w56": "80 70 78 33 82 109 131",
+    # 6.7 / 0.8 = 8.4, a fifth, the alarms we tried, three times 99, and the bills of each length
+    "w57": "8.4 0.2 16 297 400",
+    # the largest number for 4 bits, blocks in Qwen, and a cut-off that the cell prints as 0.037
+    "w58": "7 24 0.04",
+    # a hint
+    "w59": "1,000",
+    # when we wrote the claim, two models' names, bills for the larger one, its two kinds of
+    # numbers, samples, and our bets
+    "w60": "08 12 2026 2.5 0.5 1.7 1,200 16 32 20 46 85",
 }
 
 
 @pytest.fixture(scope="module")
 def printed():
-    """What the cells of each week print, with the reference solutions filled in."""
-    space: dict = {}
-    found = {week: "" for week in build_notebooks.WEEKS}
+    """What each cell prints, with the reference solutions filled in."""
+    space, found = {}, {}
     plt.switch_backend("Agg")
     for cell in build_notebooks.notebook(solved=True).cells:
         if cell.cell_type != "code" or cell.id in LIVE:
             continue
         with contextlib.redirect_stdout(io.StringIO()) as out:
             exec(compile(SAVED.get(cell.id, cell.source), cell.id, "exec"), space)  # noqa: S102
-        name = cell.id.replace("-", "_")
-        week = build_notebooks.WRITE.get(name, cell.id[:3])
-        if week in found:
-            found[week] += out.getvalue()
+        found[cell.id] = out.getvalue()
         plt.close("all")
     for week, code in CHANGED.items():
         with contextlib.redirect_stdout(io.StringIO()) as out:
             exec(code, space)  # noqa: S102
-        found[week] += out.getvalue()
+        found[f"{week}-changed"] = out.getvalue()
     return found
 
 
@@ -108,9 +102,22 @@ def numbers(text):
 @pytest.mark.parametrize("week", build_notebooks.WEEKS)
 def test_every_number_is_printed_by_a_cell(printed, week):
     text = build_notebooks.sections()[week]
-    # Leave out links, code, week numbers and the box with the difficulty.
-    text = re.sub(r"(?s)> ```yaml.*?> ```|<!--.*?-->|\]\([^)]*\)|`[^`]*`|W\d\d", " ", text)
-    assert sorted(numbers(text) - numbers(printed[week]) - set(GIVEN[week].split())) == []
+    # Leave out the box with the difficulty, printed output, links, code and week numbers.
+    text = re.sub(r"(?s)> ```yaml.*?> ```|```text\n.*?\n```|<!--.*?-->", " ", text)
+    text = re.sub(r"\]\([^)]*\)|`[^`]*`|W\d\d", " ", text)
+    known = numbers("\n".join(out for cell, out in printed.items() if cell.startswith(week)))
+    assert sorted(numbers(text) - known - set(GIVEN[week].split())) == []
+
+
+def test_the_guide_shows_what_the_cells_print(printed):
+    shown = build_notebooks.outputs()
+    weeks = ((week, build_notebooks.module(week).CELLS) for week in build_notebooks.WEEKS)
+    assert shown.keys() == {f"{week}-{cell}" for week, cells in weeks for cell in cells} - NO_OUTPUT
+    for cell in shown.keys() - LIVE:
+        assert shown[cell] in printed[cell], f"Copy the new output of {cell} into the guide."
+    # In a notebook, the cells print it themselves.
+    text = "\n".join(cell.source for cell in build_notebooks.notebook(solved=False).cells)
+    assert "What it prints" not in text and "```text" not in text
 
 
 def test_the_bonus_on_other_words_quotes_its_command():

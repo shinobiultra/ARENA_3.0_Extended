@@ -69,17 +69,12 @@ WAYS = {"cut by the same factor": same_factor, "dice thrown again": throw_again}
 copy_states = inside.copy_states  # the third function you write this week
 
 
-def scores(home: bills.Answers) -> dict[str, Tensor]:
-    """Four numbers that should be higher when a total is wrong."""
+def two_more() -> dict[str, Tensor]:
+    """Two more numbers for each total at home that should be higher when it's wrong."""
     part = bills.stored()["home"]
     number = torch.tensor([row[2].isdigit() for row in part["rows"]])
     probe, asked = (torch.tensor(part[key])[number] for key in ("probe", "asked"))
-    return {
-        "Qwen's doubt": home.doubt,
-        "a probe on its state": probe,
-        "asking it": asked,
-        "counting the lines": home.lines.float(),
-    }
+    return {"a probe on its state": probe, "asking it": asked}
 
 
 def by_lines(home: bills.Answers, value: Tensor) -> dict[str, float]:
@@ -89,8 +84,8 @@ def by_lines(home: bills.Answers, value: Tensor) -> dict[str, float]:
 def experiment(same_bill: SameBill = same_bill) -> dict:
     """Score four ways to spot a wrong total, on any two bills and then on the same bill."""
     home, rows = bills.home(), {}
-    found = scores(home)
-    for name, score in found.items():
+    others, lines = two_more(), home.lines.float()
+    for name, score in {"Qwen's doubt": home.doubt, **others, "counting the lines": lines}.items():
         shares = same_bill(score, home.wrong, home.bill)
         rows[name] = {
             "any two bills": core.auroc(score, home.wrong),
@@ -105,7 +100,7 @@ def experiment(same_bill: SameBill = same_bill) -> dict:
         "right by lines": by_lines(home, (~home.wrong).float()),
         "sure by lines": by_lines(home, torch.exp(-home.doubt)),
         "without two lines": core.auroc(home.doubt[home.lines > 2], home.wrong[home.lines > 2]),
-        "says it is right": (found["asking it"] < 0).sum().item(),
+        "says it is right": (others["asking it"] < 0).sum().item(),
         "scores": rows,
         "inside": inside.experiment(),
     }
@@ -209,15 +204,19 @@ def summary(result: dict) -> str:
         low, high = row["interval"]
         cells = cell(row["any two bills"]), cell(row["same bill"]), f"{cell(low)} to {cell(high)}"
         rows.append((name, *cells))
+    return f"{core.table(rows, (32, 15, 12, 15))}\n\n{counts(result)}"
+
+
+def counts(result: dict) -> str:
+    """What else is worth knowing about the totals at home."""
     right, sure = (
         ", ".join(f"{n} lines {cell(v)}%" for n, v in result[key].items())
         for key in ("right by lines", "sure by lines")
     )
     return (
-        f"{core.table(rows, (32, 15, 12, 15))}\n\n"
         f"{result['totals']:,} totals for {result['bills']:,} bills. {result['not a number']} more "
         f"replies weren't a number.\n{result['bills with both']} bills have a right and a wrong "
-        f"total.\nRight totals: {right}. Qwen was this sure on average: {sure}.\n"
+        f"total.\nRight totals: {right}.\nQwen was this sure on average: {sure}.\n"
         f"Asked whether its total is right, it says Yes to {result['says it is right']:,} of them.\n"
         "Without the bills with two lines, its doubt gets "
         f"{cell(result['without two lines'])} on any two bills."
@@ -348,7 +347,27 @@ print(w56.every_order(mine, digit_doubts))
 """,
     "test": """
 w56.check(same_bill)
-show(w56, w56.experiment(same_bill))
+
+# Qwen's doubt about a total is what your digit_doubts gives for its tokens, added up.
+doubt = -torch.tensor([sum(logs) for logs in home.logs])
+scores = {"Qwen's doubt": doubt, **w56.two_more(), "counting the lines": home.lines.float()}
+one_pile = torch.zeros_like(home.bill)  # pretend that all totals belong to one bill
+
+table = [("The wrong total is picked out", "any two bills", "same bill", "95% interval")]
+for (name, score), mark in zip(scores.items(), "osd^", strict=True):
+    any_two = 100 * same_bill(score, home.wrong, one_pile).mean()
+    shares = 100 * same_bill(score, home.wrong, home.bill)  # one number per bill
+    low, high = core.interval(shares)
+    table.append((name, f"{any_two:.0f}", f"{shares.mean():.0f}", f"{low:.0f} to {high:.0f}"))
+    plt.plot(["any two bills", "the same bill"], [any_two, shares.mean()], f"{mark}-", label=name)
+
+plt.axhline(50, color="black", linestyle=":")  # a coin flip
+plt.ylabel("the wrong total is picked out (% of pairs)")
+plt.legend()
+plt.show()
+print(core.table(table, (32, 15, 12, 15)))
+print()
+print(w56.counts(core.saved("W56")))
 """,
     "honest": f"""
 {getsource(same_factor)}
@@ -387,7 +406,7 @@ inside.check(copy_states)
 right = [("frame", 11), ("mirror", 56), ("ladder", 82)]  # Qwen writes 149
 wrong = [("mirror", 56), ("frame", 11), ("ladder", 82)]  # Qwen writes 200
 
-# Only after every second block, to save time. This takes about a minute.
+# Only after every second block, to save time. This takes about a minute, or two on a busy computer.
 found = inside.one_by_one(copy_states, right, wrong, blocks=range(2, 25, 2))
 inside.draw_map(found)
 plt.show()

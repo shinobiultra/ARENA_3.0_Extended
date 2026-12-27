@@ -321,7 +321,7 @@ def summary(result: dict) -> str:
     text = (
         f"{core.table(lines, (34, *[17] * len(names)))}\n\n"
         f"Our full run: {result['bills']:,} totals by Qwen, {result['wrong']} of them wrong, and "
-        f"{result['planted']} planted mistakes.\nOn the same bills, the ranking loses "
+        f"{result['planted']} planted mistakes.\nOn the same bills, the ranking loses\n"
         + ", ".join(
             f"{points(judges[i]['ranking lost'])} at {names[i]}" for i in range(1, len(names))
         )

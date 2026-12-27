@@ -169,13 +169,18 @@ def one_by_one(
         return qwen.with_hook(into, shared, block, hook, len(where))[:, token].tolist()
 
     nothing, all_of_them = torch.zeros_like(one_each[:1]), torch.ones_like(one_each[:1])
+    found = []
+    for block in blocks:
+        found.append(chance(source, one_each, block))
+        print(f"\rcopied after block {block} of {BLOCKS}", end="", flush=True)
+    print()
     return {
         "digit": digit,
         "tokens": [SEEN.get(text := tokenizer.decode([i]), text) for i in into.tolist()],
         "wrong order": chance(own, nothing, BLOCKS)[0],
         "right order": chance(source, all_of_them, BLOCKS)[0],
         "blocks": list(blocks),
-        "chance": [chance(source, one_each, block) for block in blocks],
+        "chance": found,
     }
 
 
