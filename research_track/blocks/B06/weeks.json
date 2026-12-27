@@ -114,7 +114,7 @@
       }
     },
     "W30": {
-      "name": "How much does the reader invent?",
+      "name": "Can the reader say unknown?",
       "host": "7.2",
       "guide": "lenses.md",
       "focus": "L19",

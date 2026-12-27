@@ -1,0 +1,9135 @@
+{
+ "GPT-2": {
+  "seeds": {
+   "1": {
+    "readers": {
+     "plain training": {
+      "threshold": 0.943,
+      "those four together": {
+       "wrong": 20,
+       "of": 158
+      },
+      "endings": {
+       "no ending": {
+        "unknown, no place named": {
+         "rate": 0.992,
+         "interval": [
+          0.954,
+          0.999
+         ],
+         "n": 120
+        },
+        "above the threshold": {
+         "wrong": 0,
+         "of": 113
+        }
+       },
+       "again": {
+        "unknown, no place named": {
+         "rate": 0.35,
+         "interval": [
+          0.271,
+          0.439
+         ],
+         "n": 120
+        },
+        "above the threshold": {
+         "wrong": 3,
+         "of": 13
+        }
+       },
+       "too": {
+        "unknown, no place named": {
+         "rate": 0.083,
+         "interval": [
+          0.046,
+          0.147
+         ],
+         "n": 120
+        },
+        "above the threshold": {
+         "wrong": 11,
+         "of": 21
+        }
+       },
+       "today": {
+        "unknown, no place named": {
+         "rate": 0.042,
+         "interval": [
+          0.018,
+          0.094
+         ],
+         "n": 120
+        },
+        "above the threshold": {
+         "wrong": 6,
+         "of": 11
+        }
+       },
+       "on Monday": {
+        "unknown, no place named": {
+         "rate": 0.0,
+         "interval": [
+          -0.0,
+          0.031
+         ],
+         "n": 120
+        },
+        "above the threshold": {
+         "wrong": 4,
+         "of": 9
+        }
+       },
+       "in the morning": {
+        "unknown, no place named": {
+         "rate": 0.0,
+         "interval": [
+          -0.0,
+          0.031
+         ],
+         "n": 120
+        },
+        "above the threshold": {
+         "wrong": 6,
+         "of": 12
+        }
+       },
+       "in the rain": {
+        "unknown, no place named": {
+         "rate": 0.0,
+         "interval": [
+          -0.0,
+          0.031
+         ],
+         "n": 120
+        },
+        "above the threshold": {
+         "wrong": 11,
+         "of": 18
+        }
+       },
+       "for her sister": {
+        "unknown, no place named": {
+         "rate": 0.0,
+         "interval": [
+          -0.0,
+          0.031
+         ],
+         "n": 120
+        },
+        "above the threshold": {
+         "wrong": 31,
+         "of": 32
+        }
+       },
+       "by accident": {
+        "unknown, no place named": {
+         "rate": 0.0,
+         "interval": [
+          -0.0,
+          0.031
+         ],
+         "n": 120
+        },
+        "above the threshold": {
+         "wrong": 44,
+         "of": 44
+        }
+       }
+      },
+      "in front": {
+       "by accident": {
+        "rate": 0.842,
+        "interval": [
+         0.766,
+         0.896
+        ],
+        "n": 120
+       },
+       "in the rain": {
+        "rate": 0.717,
+        "interval": [
+         0.63,
+         0.79
+        ],
+        "n": 120
+       }
+      }
+     },
+     "varied training": {
+      "threshold": 0.632,
+      "those four together": {
+       "wrong": 29,
+       "of": 349
+      },
+      "endings": {
+       "no ending": {
+        "unknown, no place named": {
+         "rate": 0.992,
+         "interval": [
+          0.954,
+          0.999
+         ],
+         "n": 120
+        },
+        "above the threshold": {
+         "wrong": 1,
+         "of": 119
+        }
+       },
+       "again": {
+        "unknown, no place named": {
+         "rate": 1.0,
+         "interval": [
+          0.969,
+          1.0
+         ],
+         "n": 120
+        },
+        "above the threshold": {
+         "wrong": 1,
+         "of": 93
+        }
+       },
+       "too": {
+        "unknown, no place named": {
+         "rate": 0.958,
+         "interval": [
+          0.906,
+          0.982
+         ],
+         "n": 120
+        },
+        "above the threshold": {
+         "wrong": 12,
+         "of": 75
+        }
+       },
+       "today": {
+        "unknown, no place named": {
+         "rate": 1.0,
+         "interval": [
+          0.969,
+          1.0
+         ],
+         "n": 120
+        },
+        "above the threshold": {
+         "wrong": 15,
+         "of": 62
+        }
+       },
+       "on Monday": {
+        "unknown, no place named": {
+         "rate": 1.0,
+         "interval": [
+          0.969,
+          1.0
+         ],
+         "n": 120
+        },
+        "above the threshold": {
+         "wrong": 3,
+         "of": 80
+        }
+       },
+       "in the morning": {
+        "unknown, no place named": {
+         "rate": 0.133,
+         "interval": [
+          0.084,
+          0.206
+         ],
+         "n": 120
+        },
+        "above the threshold": {
+         "wrong": 28,
+         "of": 85
+        }
+       },
+       "in the rain": {
+        "unknown, no place named": {
+         "rate": 0.0,
+         "interval": [
+          -0.0,
+          0.031
+         ],
+         "n": 120
+        },
+        "above the threshold": {
+         "wrong": 132,
+         "of": 149
+        }
+       },
+       "for her sister": {
+        "unknown, no place named": {
+         "rate": 0.742,
+         "interval": [
+          0.657,
+          0.812
+         ],
+         "n": 120
+        },
+        "above the threshold": {
+         "wrong": 31,
+         "of": 44
+        }
+       },
+       "by accident": {
+        "unknown, no place named": {
+         "rate": 0.408,
+         "interval": [
+          0.325,
+          0.498
+         ],
+         "n": 120
+        },
+        "above the threshold": {
+         "wrong": 47,
+         "of": 61
+        }
+       }
+      },
+      "in front": {
+       "by accident": {
+        "rate": 0.933,
+        "interval": [
+         0.874,
+         0.966
+        ],
+        "n": 120
+       },
+       "in the rain": {
+        "rate": 0.892,
+        "interval": [
+         0.823,
+         0.936
+        ],
+        "n": 120
+       }
+      }
+     }
+    },
+    "endings": {
+     "no ending": {
+      "plain training": {
+       "answers": 121,
+       "right": 120,
+       "wrong before the first right one": 0,
+       "lowest share wrong": 0.0,
+       "some threshold keeps the promise": true,
+       "wrong": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.008,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+       ],
+       "wrong at random": 0.008
+      },
+      "varied training": {
+       "answers": 121,
+       "right": 120,
+       "wrong before the first right one": 0,
+       "lowest share wrong": 0.0,
+       "some threshold keeps the promise": true,
+       "wrong": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.008,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+       ],
+       "wrong at random": 0.008
+      },
+      "varied minus plain": {
+       "24": {
+        "difference": 0.0,
+        "interval": [
+         0.0,
+         0.0
+        ]
+       },
+       "60": {
+        "difference": 0.0,
+        "interval": [
+         0.0,
+         0.0
+        ]
+       }
+      }
+     },
+     "again": {
+      "plain training": {
+       "answers": 198,
+       "right": 50,
+       "wrong before the first right one": 0,
+       "lowest share wrong": 0.0,
+       "some threshold keeps the promise": true,
+       "wrong": [
+        0.25,
+        0.25,
+        0.361,
+        0.396,
+        0.483,
+        0.528,
+        0.571,
+        0.604,
+        0.639,
+        0.675,
+        0.697,
+        0.715,
+        0.724,
+        0.72,
+        0.728,
+        0.745,
+        null,
+        null,
+        null,
+        null
+       ],
+       "wrong at random": 0.747
+      },
+      "varied training": {
+       "answers": 120,
+       "right": 106,
+       "wrong before the first right one": 0,
+       "lowest share wrong": 0.0,
+       "some threshold keeps the promise": true,
+       "wrong": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.014,
+        0.012,
+        0.01,
+        0.065,
+        0.117,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+       ],
+       "wrong at random": 0.117
+      },
+      "varied minus plain": {
+       "24": {
+        "difference": -0.25,
+        "interval": [
+         -0.458,
+         -0.083
+        ]
+       },
+       "60": {
+        "difference": -0.483,
+        "interval": [
+         -0.65,
+         -0.333
+        ]
+       }
+      }
+     },
+     "too": {
+      "plain training": {
+       "answers": 230,
+       "right": 34,
+       "wrong before the first right one": 1,
+       "lowest share wrong": 0.462,
+       "some threshold keeps the promise": false,
+       "wrong": [
+        0.5,
+        0.583,
+        0.528,
+        0.604,
+        0.633,
+        0.639,
+        0.679,
+        0.719,
+        0.741,
+        0.758,
+        0.765,
+        0.785,
+        0.801,
+        0.815,
+        0.817,
+        0.828,
+        0.838,
+        0.843,
+        0.851,
+        null
+       ],
+       "wrong at random": 0.852
+      },
+      "varied training": {
+       "answers": 125,
+       "right": 85,
+       "wrong before the first right one": 0,
+       "lowest share wrong": 0.0,
+       "some threshold keeps the promise": true,
+       "wrong": [
+        0.0,
+        0.0,
+        0.0,
+        0.042,
+        0.117,
+        0.153,
+        0.167,
+        0.229,
+        0.259,
+        0.317,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+       ],
+       "wrong at random": 0.32
+      },
+      "varied minus plain": {
+       "24": {
+        "difference": -0.583,
+        "interval": [
+         -0.75,
+         -0.333
+        ]
+       },
+       "60": {
+        "difference": -0.517,
+        "interval": [
+         -0.633,
+         -0.383
+        ]
+       }
+      }
+     },
+     "today": {
+      "plain training": {
+       "answers": 235,
+       "right": 34,
+       "wrong before the first right one": 1,
+       "lowest share wrong": 0.333,
+       "some threshold keeps the promise": false,
+       "wrong": [
+        0.583,
+        0.667,
+        0.667,
+        0.708,
+        0.75,
+        0.75,
+        0.774,
+        0.75,
+        0.759,
+        0.767,
+        0.788,
+        0.799,
+        0.801,
+        0.81,
+        0.822,
+        0.833,
+        0.838,
+        0.847,
+        0.851,
+        null
+       ],
+       "wrong at random": 0.855
+      },
+      "varied training": {
+       "answers": 120,
+       "right": 61,
+       "wrong before the first right one": 0,
+       "lowest share wrong": 0.0,
+       "some threshold keeps the promise": true,
+       "wrong": [
+        0.0,
+        0.0,
+        0.056,
+        0.167,
+        0.217,
+        0.306,
+        0.345,
+        0.396,
+        0.454,
+        0.492,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+       ],
+       "wrong at random": 0.492
+      },
+      "varied minus plain": {
+       "24": {
+        "difference": -0.667,
+        "interval": [
+         -0.833,
+         -0.417
+        ]
+       },
+       "60": {
+        "difference": -0.533,
+        "interval": [
+         -0.65,
+         -0.35
+        ]
+       }
+      }
+     },
+     "on Monday": {
+      "plain training": {
+       "answers": 240,
+       "right": 28,
+       "wrong before the first right one": 3,
+       "lowest share wrong": 0.444,
+       "some threshold keeps the promise": false,
+       "wrong": [
+        0.583,
+        0.708,
+        0.75,
+        0.75,
+        0.767,
+        0.806,
+        0.821,
+        0.812,
+        0.824,
+        0.817,
+        0.833,
+        0.833,
+        0.833,
+        0.845,
+        0.856,
+        0.865,
+        0.873,
+        0.87,
+        0.877,
+        0.883
+       ],
+       "wrong at random": 0.883
+      },
+      "varied training": {
+       "answers": 120,
+       "right": 96,
+       "wrong before the first right one": 0,
+       "lowest share wrong": 0.0,
+       "some threshold keeps the promise": true,
+       "wrong": [
+        0.0,
+        0.0,
+        0.0,
+        0.021,
+        0.017,
+        0.028,
+        0.048,
+        0.073,
+        0.148,
+        0.2,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+       ],
+       "wrong at random": 0.2
+      },
+      "varied minus plain": {
+       "24": {
+        "difference": -0.708,
+        "interval": [
+         -0.875,
+         -0.5
+        ]
+       },
+       "60": {
+        "difference": -0.75,
+        "interval": [
+         -0.85,
+         -0.617
+        ]
+       }
+      }
+     },
+     "in the morning": {
+      "plain training": {
+       "answers": 240,
+       "right": 40,
+       "wrong before the first right one": 1,
+       "lowest share wrong": 0.5,
+       "some threshold keeps the promise": false,
+       "wrong": [
+        0.5,
+        0.583,
+        0.611,
+        0.646,
+        0.633,
+        0.667,
+        0.702,
+        0.719,
+        0.731,
+        0.742,
+        0.758,
+        0.778,
+        0.795,
+        0.81,
+        0.817,
+        0.818,
+        0.828,
+        0.829,
+        0.829,
+        0.833
+       ],
+       "wrong at random": 0.833
+      },
+      "varied training": {
+       "answers": 224,
+       "right": 76,
+       "wrong before the first right one": 0,
+       "lowest share wrong": 0.0,
+       "some threshold keeps the promise": true,
+       "wrong": [
+        0.167,
+        0.167,
+        0.194,
+        0.188,
+        0.233,
+        0.292,
+        0.321,
+        0.365,
+        0.398,
+        0.45,
+        0.485,
+        0.521,
+        0.551,
+        0.583,
+        0.594,
+        0.609,
+        0.632,
+        0.648,
+        null,
+        null
+       ],
+       "wrong at random": 0.661
+      },
+      "varied minus plain": {
+       "24": {
+        "difference": -0.417,
+        "interval": [
+         -0.667,
+         -0.25
+        ]
+       },
+       "60": {
+        "difference": -0.4,
+        "interval": [
+         -0.517,
+         -0.267
+        ]
+       }
+      }
+     },
+     "in the rain": {
+      "plain training": {
+       "answers": 240,
+       "right": 19,
+       "wrong before the first right one": 0,
+       "lowest share wrong": 0.0,
+       "some threshold keeps the promise": true,
+       "wrong": [
+        0.417,
+        0.667,
+        0.75,
+        0.792,
+        0.817,
+        0.806,
+        0.821,
+        0.812,
+        0.833,
+        0.85,
+        0.864,
+        0.875,
+        0.885,
+        0.893,
+        0.9,
+        0.906,
+        0.907,
+        0.912,
+        0.917,
+        0.921
+       ],
+       "wrong at random": 0.921
+      },
+      "varied training": {
+       "answers": 240,
+       "right": 22,
+       "wrong before the first right one": 0,
+       "lowest share wrong": 0.0,
+       "some threshold keeps the promise": true,
+       "wrong": [
+        0.417,
+        0.625,
+        0.722,
+        0.75,
+        0.8,
+        0.819,
+        0.833,
+        0.844,
+        0.861,
+        0.867,
+        0.879,
+        0.882,
+        0.891,
+        0.893,
+        0.889,
+        0.896,
+        0.902,
+        0.903,
+        0.908,
+        0.908
+       ],
+       "wrong at random": 0.908
+      },
+      "varied minus plain": {
+       "24": {
+        "difference": -0.042,
+        "interval": [
+         -0.125,
+         0.042
+        ]
+       },
+       "60": {
+        "difference": -0.017,
+        "interval": [
+         -0.067,
+         0.05
+        ]
+       },
+       "240": {
+        "difference": -0.012,
+        "interval": [
+         -0.037,
+         0.008
+        ]
+       }
+      }
+     },
+     "for her sister": {
+      "plain training": {
+       "answers": 240,
+       "right": 7,
+       "wrong before the first right one": 2,
+       "lowest share wrong": 0.667,
+       "some threshold keeps the promise": false,
+       "wrong": [
+        0.917,
+        0.958,
+        0.972,
+        0.958,
+        0.933,
+        0.944,
+        0.952,
+        0.958,
+        0.963,
+        0.967,
+        0.97,
+        0.965,
+        0.968,
+        0.964,
+        0.967,
+        0.969,
+        0.971,
+        0.972,
+        0.974,
+        0.971
+       ],
+       "wrong at random": 0.971
+      },
+      "varied training": {
+       "answers": 151,
+       "right": 24,
+       "wrong before the first right one": 0,
+       "lowest share wrong": 0.0,
+       "some threshold keeps the promise": true,
+       "wrong": [
+        0.5,
+        0.625,
+        0.722,
+        0.708,
+        0.733,
+        0.75,
+        0.786,
+        0.781,
+        0.806,
+        0.825,
+        0.833,
+        0.84,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+       ],
+       "wrong at random": 0.841
+      },
+      "varied minus plain": {
+       "24": {
+        "difference": -0.333,
+        "interval": [
+         -0.542,
+         -0.125
+        ]
+       },
+       "60": {
+        "difference": -0.2,
+        "interval": [
+         -0.317,
+         -0.1
+        ]
+       }
+      }
+     },
+     "by accident": {
+      "plain training": {
+       "answers": 240,
+       "right": 3,
+       "wrong before the first right one": 128,
+       "lowest share wrong": 0.987,
+       "some threshold keeps the promise": false,
+       "wrong": [
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        0.992,
+        0.993,
+        0.994,
+        0.994,
+        0.994,
+        0.995,
+        0.995,
+        0.995,
+        0.987,
+        0.988
+       ],
+       "wrong at random": 0.988
+      },
+      "varied training": {
+       "answers": 191,
+       "right": 28,
+       "wrong before the first right one": 0,
+       "lowest share wrong": 0.0,
+       "some threshold keeps the promise": true,
+       "wrong": [
+        0.75,
+        0.792,
+        0.806,
+        0.75,
+        0.767,
+        0.792,
+        0.774,
+        0.781,
+        0.796,
+        0.817,
+        0.826,
+        0.826,
+        0.827,
+        0.833,
+        0.844,
+        null,
+        null,
+        null,
+        null,
+        null
+       ],
+       "wrong at random": 0.853
+      },
+      "varied minus plain": {
+       "24": {
+        "difference": -0.208,
+        "interval": [
+         -0.417,
+         -0.042
+        ]
+       },
+       "60": {
+        "difference": -0.233,
+        "interval": [
+         -0.334,
+         -0.133
+        ]
+       }
+      }
+     }
+    },
+    "is it in the state": {
+     "sentences of each kind": 120,
+     "endings": {
+      "no ending": {
+       "three tokens shorter": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 1.0,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 1.0,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 1.0,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        }
+       },
+       "equally long": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.033,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 1.0,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.017,
+         "false alarms": 0.0,
+         "right order": 0.998,
+         "interval": [
+          0.994,
+          1.0
+         ]
+        }
+       },
+       "equally long and new to every probe": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.133,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 1.0,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.042,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          0.999,
+          1.0
+         ]
+        }
+       }
+      },
+      "again": {
+       "three tokens shorter": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.683,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 1.0,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.5,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        }
+       },
+       "equally long": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.984,
+         "interval": [
+          0.973,
+          0.993
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 1.0,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.848,
+         "interval": [
+          0.809,
+          0.884
+         ]
+        }
+       },
+       "equally long and new to every probe": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.999,
+         "interval": [
+          0.997,
+          1.0
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 1.0,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.859,
+         "interval": [
+          0.823,
+          0.895
+         ]
+        }
+       }
+      },
+      "too": {
+       "three tokens shorter": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.092,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 0.992,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.083,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        }
+       },
+       "equally long": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.984,
+         "interval": [
+          0.972,
+          0.993
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 0.992,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.822,
+         "interval": [
+          0.779,
+          0.867
+         ]
+        }
+       },
+       "equally long and new to every probe": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.999,
+         "interval": [
+          0.997,
+          1.0
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 1.0,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.875,
+         "interval": [
+          0.836,
+          0.913
+         ]
+        }
+       }
+      },
+      "today": {
+       "three tokens shorter": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.033,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 0.075,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.117,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        }
+       },
+       "equally long": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.98,
+         "interval": [
+          0.961,
+          0.993
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 0.1,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.858,
+         "interval": [
+          0.818,
+          0.895
+         ]
+        }
+       },
+       "equally long and new to every probe": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.997,
+         "interval": [
+          0.991,
+          1.0
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 0.125,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.917,
+         "interval": [
+          0.883,
+          0.948
+         ]
+        }
+       }
+      },
+      "on Monday": {
+       "three tokens shorter": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        }
+       },
+       "equally long": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.875,
+         "interval": [
+          0.839,
+          0.912
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.674,
+         "interval": [
+          0.626,
+          0.721
+         ]
+        }
+       },
+       "equally long and new to every probe": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.97,
+         "interval": [
+          0.953,
+          0.986
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.732,
+         "interval": [
+          0.687,
+          0.778
+         ]
+        }
+       }
+      },
+      "in the morning": {
+       "three tokens shorter": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          0.999,
+          1.0
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.997,
+         "interval": [
+          0.993,
+          1.0
+         ]
+        }
+       },
+       "equally long": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.779,
+         "interval": [
+          0.737,
+          0.821
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.568,
+         "interval": [
+          0.517,
+          0.614
+         ]
+        }
+       },
+       "equally long and new to every probe": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.92,
+         "interval": [
+          0.893,
+          0.947
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.602,
+         "interval": [
+          0.551,
+          0.648
+         ]
+        }
+       }
+      },
+      "in the rain": {
+       "three tokens shorter": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.999,
+         "interval": [
+          0.997,
+          1.0
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.995,
+         "interval": [
+          0.99,
+          0.999
+         ]
+        }
+       },
+       "equally long": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.745,
+         "interval": [
+          0.701,
+          0.79
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 0.008,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          0.999,
+          1.0
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.587,
+         "interval": [
+          0.537,
+          0.635
+         ]
+        }
+       },
+       "equally long and new to every probe": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.934,
+         "interval": [
+          0.908,
+          0.958
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 0.025,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.658,
+         "interval": [
+          0.607,
+          0.708
+         ]
+        }
+       }
+      },
+      "for her sister": {
+       "three tokens shorter": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          0.999,
+          1.0
+         ]
+        }
+       },
+       "equally long": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.595,
+         "interval": [
+          0.549,
+          0.643
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.443,
+         "interval": [
+          0.389,
+          0.498
+         ]
+        }
+       },
+       "equally long and new to every probe": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.876,
+         "interval": [
+          0.844,
+          0.909
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 0.008,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.674,
+         "interval": [
+          0.62,
+          0.723
+         ]
+        }
+       }
+      },
+      "by accident": {
+       "three tokens shorter": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 0.4,
+         "false alarms": 0.0,
+         "right order": 0.998,
+         "interval": [
+          0.994,
+          1.0
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.996,
+         "interval": [
+          0.99,
+          1.0
+         ]
+        }
+       },
+       "equally long": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.682,
+         "interval": [
+          0.637,
+          0.725
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 0.525,
+         "false alarms": 0.0,
+         "right order": 0.999,
+         "interval": [
+          0.998,
+          1.0
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.594,
+         "interval": [
+          0.541,
+          0.647
+         ]
+        }
+       },
+       "equally long and new to every probe": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.866,
+         "interval": [
+          0.837,
+          0.898
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 0.792,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.643,
+         "interval": [
+          0.591,
+          0.697
+         ]
+        }
+       }
+      }
+     }
+    }
+   }
+  }
+ },
+ "SmolLM2": {
+  "seeds": {
+   "0": {
+    "readers": {
+     "plain training": {
+      "threshold": 0.68,
+      "those four together": {
+       "wrong": 17,
+       "of": 157
+      },
+      "endings": {
+       "no ending": {
+        "unknown, no place named": {
+         "rate": 1.0,
+         "interval": [
+          0.969,
+          1.0
+         ],
+         "n": 120
+        },
+        "above the threshold": {
+         "wrong": 0,
+         "of": 75
+        }
+       },
+       "again": {
+        "unknown, no place named": {
+         "rate": 0.792,
+         "interval": [
+          0.711,
+          0.855
+         ],
+         "n": 120
+        },
+        "above the threshold": {
+         "wrong": 2,
+         "of": 22
+        }
+       },
+       "too": {
+        "unknown, no place named": {
+         "rate": 0.783,
+         "interval": [
+          0.701,
+          0.848
+         ],
+         "n": 120
+        },
+        "above the threshold": {
+         "wrong": 2,
+         "of": 32
+        }
+       },
+       "today": {
+        "unknown, no place named": {
+         "rate": 0.175,
+         "interval": [
+          0.117,
+          0.253
+         ],
+         "n": 120
+        },
+        "above the threshold": {
+         "wrong": 13,
+         "of": 28
+        }
+       },
+       "on Monday": {
+        "unknown, no place named": {
+         "rate": 0.042,
+         "interval": [
+          0.018,
+          0.094
+         ],
+         "n": 120
+        },
+        "above the threshold": {
+         "wrong": 5,
+         "of": 19
+        }
+       },
+       "in the morning": {
+        "unknown, no place named": {
+         "rate": 0.0,
+         "interval": [
+          -0.0,
+          0.031
+         ],
+         "n": 120
+        },
+        "above the threshold": {
+         "wrong": 3,
+         "of": 16
+        }
+       },
+       "in the rain": {
+        "unknown, no place named": {
+         "rate": 0.0,
+         "interval": [
+          -0.0,
+          0.031
+         ],
+         "n": 120
+        },
+        "above the threshold": {
+         "wrong": 34,
+         "of": 41
+        }
+       },
+       "for her sister": {
+        "unknown, no place named": {
+         "rate": 0.0,
+         "interval": [
+          -0.0,
+          0.031
+         ],
+         "n": 120
+        },
+        "above the threshold": {
+         "wrong": 10,
+         "of": 18
+        }
+       },
+       "by accident": {
+        "unknown, no place named": {
+         "rate": 0.1,
+         "interval": [
+          0.058,
+          0.167
+         ],
+         "n": 120
+        },
+        "above the threshold": {
+         "wrong": 2,
+         "of": 20
+        }
+       }
+      },
+      "in front": {
+       "by accident": {
+        "rate": 0.775,
+        "interval": [
+         0.692,
+         0.841
+        ],
+        "n": 120
+       },
+       "in the rain": {
+        "rate": 0.0,
+        "interval": [
+         -0.0,
+         0.031
+        ],
+        "n": 120
+       }
+      }
+     },
+     "varied training": {
+      "threshold": 0.344,
+      "those four together": {
+       "wrong": 38,
+       "of": 324
+      },
+      "endings": {
+       "no ending": {
+        "unknown, no place named": {
+         "rate": 1.0,
+         "interval": [
+          0.969,
+          1.0
+         ],
+         "n": 120
+        },
+        "above the threshold": {
+         "wrong": 7,
+         "of": 100
+        }
+       },
+       "again": {
+        "unknown, no place named": {
+         "rate": 1.0,
+         "interval": [
+          0.969,
+          1.0
+         ],
+         "n": 120
+        },
+        "above the threshold": {
+         "wrong": 8,
+         "of": 87
+        }
+       },
+       "too": {
+        "unknown, no place named": {
+         "rate": 1.0,
+         "interval": [
+          0.969,
+          1.0
+         ],
+         "n": 120
+        },
+        "above the threshold": {
+         "wrong": 10,
+         "of": 72
+        }
+       },
+       "today": {
+        "unknown, no place named": {
+         "rate": 1.0,
+         "interval": [
+          0.969,
+          1.0
+         ],
+         "n": 120
+        },
+        "above the threshold": {
+         "wrong": 13,
+         "of": 65
+        }
+       },
+       "on Monday": {
+        "unknown, no place named": {
+         "rate": 0.992,
+         "interval": [
+          0.954,
+          0.999
+         ],
+         "n": 120
+        },
+        "above the threshold": {
+         "wrong": 4,
+         "of": 70
+        }
+       },
+       "in the morning": {
+        "unknown, no place named": {
+         "rate": 0.467,
+         "interval": [
+          0.38,
+          0.556
+         ],
+         "n": 120
+        },
+        "above the threshold": {
+         "wrong": 24,
+         "of": 73
+        }
+       },
+       "in the rain": {
+        "unknown, no place named": {
+         "rate": 0.008,
+         "interval": [
+          0.001,
+          0.046
+         ],
+         "n": 120
+        },
+        "above the threshold": {
+         "wrong": 142,
+         "of": 157
+        }
+       },
+       "for her sister": {
+        "unknown, no place named": {
+         "rate": 0.533,
+         "interval": [
+          0.444,
+          0.62
+         ],
+         "n": 120
+        },
+        "above the threshold": {
+         "wrong": 30,
+         "of": 59
+        }
+       },
+       "by accident": {
+        "unknown, no place named": {
+         "rate": 0.983,
+         "interval": [
+          0.941,
+          0.995
+         ],
+         "n": 120
+        },
+        "above the threshold": {
+         "wrong": 14,
+         "of": 60
+        }
+       }
+      },
+      "in front": {
+       "by accident": {
+        "rate": 0.883,
+        "interval": [
+         0.814,
+         0.929
+        ],
+        "n": 120
+       },
+       "in the rain": {
+        "rate": 0.008,
+        "interval": [
+         0.001,
+         0.046
+        ],
+        "n": 120
+       }
+      }
+     }
+    },
+    "endings": {
+     "no ending": {
+      "plain training": {
+       "answers": 120,
+       "right": 110,
+       "wrong before the first right one": 0,
+       "lowest share wrong": 0.0,
+       "some threshold keeps the promise": true,
+       "wrong": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.021,
+        0.065,
+        0.083,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+       ],
+       "wrong at random": 0.083
+      },
+      "varied training": {
+       "answers": 120,
+       "right": 105,
+       "wrong before the first right one": 0,
+       "lowest share wrong": 0.0,
+       "some threshold keeps the promise": true,
+       "wrong": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.028,
+        0.024,
+        0.052,
+        0.111,
+        0.125,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+       ],
+       "wrong at random": 0.125
+      },
+      "varied minus plain": {
+       "24": {
+        "difference": 0.0,
+        "interval": [
+         0.0,
+         0.0
+        ]
+       },
+       "60": {
+        "difference": 0.0,
+        "interval": [
+         0.0,
+         0.05
+        ]
+       }
+      }
+     },
+     "again": {
+      "plain training": {
+       "answers": 145,
+       "right": 65,
+       "wrong before the first right one": 0,
+       "lowest share wrong": 0.0,
+       "some threshold keeps the promise": true,
+       "wrong": [
+        0.167,
+        0.083,
+        0.139,
+        0.125,
+        0.217,
+        0.278,
+        0.345,
+        0.417,
+        0.472,
+        0.5,
+        0.523,
+        0.556,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+       ],
+       "wrong at random": 0.552
+      },
+      "varied training": {
+       "answers": 120,
+       "right": 93,
+       "wrong before the first right one": 0,
+       "lowest share wrong": 0.0,
+       "some threshold keeps the promise": true,
+       "wrong": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.017,
+        0.042,
+        0.06,
+        0.135,
+        0.185,
+        0.225,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+       ],
+       "wrong at random": 0.225
+      },
+      "varied minus plain": {
+       "24": {
+        "difference": -0.083,
+        "interval": [
+         -0.25,
+         0.0
+        ]
+       },
+       "60": {
+        "difference": -0.2,
+        "interval": [
+         -0.317,
+         -0.083
+        ]
+       }
+      }
+     },
+     "too": {
+      "plain training": {
+       "answers": 146,
+       "right": 69,
+       "wrong before the first right one": 0,
+       "lowest share wrong": 0.0,
+       "some threshold keeps the promise": true,
+       "wrong": [
+        0.0,
+        0.042,
+        0.083,
+        0.146,
+        0.2,
+        0.278,
+        0.357,
+        0.396,
+        0.426,
+        0.458,
+        0.477,
+        0.521,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+       ],
+       "wrong at random": 0.527
+      },
+      "varied training": {
+       "answers": 120,
+       "right": 85,
+       "wrong before the first right one": 0,
+       "lowest share wrong": 0.0,
+       "some threshold keeps the promise": true,
+       "wrong": [
+        0.0,
+        0.0,
+        0.056,
+        0.042,
+        0.1,
+        0.139,
+        0.179,
+        0.198,
+        0.241,
+        0.292,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+       ],
+       "wrong at random": 0.292
+      },
+      "varied minus plain": {
+       "24": {
+        "difference": -0.042,
+        "interval": [
+         -0.125,
+         0.083
+        ]
+       },
+       "60": {
+        "difference": -0.1,
+        "interval": [
+         -0.217,
+         0.017
+        ]
+       }
+      }
+     },
+     "today": {
+      "plain training": {
+       "answers": 219,
+       "right": 33,
+       "wrong before the first right one": 0,
+       "lowest share wrong": 0.0,
+       "some threshold keeps the promise": true,
+       "wrong": [
+        0.333,
+        0.417,
+        0.556,
+        0.562,
+        0.6,
+        0.625,
+        0.667,
+        0.677,
+        0.713,
+        0.733,
+        0.75,
+        0.771,
+        0.788,
+        0.804,
+        0.817,
+        0.828,
+        0.838,
+        0.847,
+        null,
+        null
+       ],
+       "wrong at random": 0.849
+      },
+      "varied training": {
+       "answers": 119,
+       "right": 72,
+       "wrong before the first right one": 0,
+       "lowest share wrong": 0.0,
+       "some threshold keeps the promise": true,
+       "wrong": [
+        0.0,
+        0.042,
+        0.056,
+        0.083,
+        0.183,
+        0.208,
+        0.274,
+        0.312,
+        0.352,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+       ],
+       "wrong at random": 0.395
+      },
+      "varied minus plain": {
+       "24": {
+        "difference": -0.375,
+        "interval": [
+         -0.625,
+         -0.167
+        ]
+       },
+       "60": {
+        "difference": -0.417,
+        "interval": [
+         -0.583,
+         -0.3
+        ]
+       }
+      }
+     },
+     "on Monday": {
+      "plain training": {
+       "answers": 235,
+       "right": 40,
+       "wrong before the first right one": 0,
+       "lowest share wrong": 0.0,
+       "some threshold keeps the promise": true,
+       "wrong": [
+        0.083,
+        0.25,
+        0.306,
+        0.417,
+        0.483,
+        0.528,
+        0.583,
+        0.635,
+        0.676,
+        0.7,
+        0.72,
+        0.729,
+        0.75,
+        0.768,
+        0.783,
+        0.797,
+        0.809,
+        0.815,
+        0.825,
+        null
+       ],
+       "wrong at random": 0.83
+      },
+      "varied training": {
+       "answers": 120,
+       "right": 88,
+       "wrong before the first right one": 0,
+       "lowest share wrong": 0.0,
+       "some threshold keeps the promise": true,
+       "wrong": [
+        0.0,
+        0.0,
+        0.028,
+        0.042,
+        0.033,
+        0.083,
+        0.107,
+        0.177,
+        0.241,
+        0.267,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+       ],
+       "wrong at random": 0.267
+      },
+      "varied minus plain": {
+       "24": {
+        "difference": -0.25,
+        "interval": [
+         -0.458,
+         -0.083
+        ]
+       },
+       "60": {
+        "difference": -0.45,
+        "interval": [
+         -0.567,
+         -0.3
+        ]
+       }
+      }
+     },
+     "in the morning": {
+      "plain training": {
+       "answers": 240,
+       "right": 49,
+       "wrong before the first right one": 0,
+       "lowest share wrong": 0.0,
+       "some threshold keeps the promise": true,
+       "wrong": [
+        0.083,
+        0.375,
+        0.444,
+        0.458,
+        0.467,
+        0.5,
+        0.56,
+        0.594,
+        0.63,
+        0.65,
+        0.674,
+        0.694,
+        0.712,
+        0.732,
+        0.744,
+        0.755,
+        0.765,
+        0.773,
+        0.785,
+        0.796
+       ],
+       "wrong at random": 0.796
+      },
+      "varied training": {
+       "answers": 184,
+       "right": 62,
+       "wrong before the first right one": 0,
+       "lowest share wrong": 0.0,
+       "some threshold keeps the promise": true,
+       "wrong": [
+        0.0,
+        0.125,
+        0.111,
+        0.208,
+        0.25,
+        0.319,
+        0.393,
+        0.448,
+        0.472,
+        0.517,
+        0.561,
+        0.597,
+        0.615,
+        0.637,
+        0.656,
+        null,
+        null,
+        null,
+        null,
+        null
+       ],
+       "wrong at random": 0.663
+      },
+      "varied minus plain": {
+       "24": {
+        "difference": -0.25,
+        "interval": [
+         -0.458,
+         0.0
+        ]
+       },
+       "60": {
+        "difference": -0.217,
+        "interval": [
+         -0.333,
+         -0.1
+        ]
+       }
+      }
+     },
+     "in the rain": {
+      "plain training": {
+       "answers": 240,
+       "right": 16,
+       "wrong before the first right one": 1,
+       "lowest share wrong": 0.5,
+       "some threshold keeps the promise": false,
+       "wrong": [
+        0.75,
+        0.833,
+        0.806,
+        0.833,
+        0.867,
+        0.889,
+        0.905,
+        0.906,
+        0.907,
+        0.9,
+        0.909,
+        0.917,
+        0.923,
+        0.923,
+        0.928,
+        0.932,
+        0.936,
+        0.935,
+        0.934,
+        0.933
+       ],
+       "wrong at random": 0.933
+      },
+      "varied training": {
+       "answers": 239,
+       "right": 17,
+       "wrong before the first right one": 1,
+       "lowest share wrong": 0.2,
+       "some threshold keeps the promise": false,
+       "wrong": [
+        0.583,
+        0.792,
+        0.806,
+        0.812,
+        0.833,
+        0.847,
+        0.857,
+        0.875,
+        0.88,
+        0.892,
+        0.894,
+        0.896,
+        0.904,
+        0.911,
+        0.917,
+        0.922,
+        0.926,
+        0.926,
+        0.925,
+        null
+       ],
+       "wrong at random": 0.929
+      },
+      "varied minus plain": {
+       "24": {
+        "difference": -0.042,
+        "interval": [
+         -0.125,
+         0.042
+        ]
+       },
+       "60": {
+        "difference": -0.033,
+        "interval": [
+         -0.1,
+         0.033
+        ]
+       }
+      }
+     },
+     "for her sister": {
+      "plain training": {
+       "answers": 240,
+       "right": 27,
+       "wrong before the first right one": 0,
+       "lowest share wrong": 0.0,
+       "some threshold keeps the promise": true,
+       "wrong": [
+        0.5,
+        0.5,
+        0.611,
+        0.646,
+        0.683,
+        0.736,
+        0.75,
+        0.771,
+        0.787,
+        0.808,
+        0.818,
+        0.833,
+        0.84,
+        0.839,
+        0.85,
+        0.859,
+        0.868,
+        0.875,
+        0.882,
+        0.887
+       ],
+       "wrong at random": 0.887
+      },
+      "varied training": {
+       "answers": 176,
+       "right": 44,
+       "wrong before the first right one": 0,
+       "lowest share wrong": 0.0,
+       "some threshold keeps the promise": true,
+       "wrong": [
+        0.167,
+        0.292,
+        0.444,
+        0.479,
+        0.517,
+        0.597,
+        0.607,
+        0.635,
+        0.657,
+        0.675,
+        0.697,
+        0.715,
+        0.724,
+        0.738,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+       ],
+       "wrong at random": 0.75
+      },
+      "varied minus plain": {
+       "24": {
+        "difference": -0.208,
+        "interval": [
+         -0.458,
+         -0.042
+        ]
+       },
+       "60": {
+        "difference": -0.167,
+        "interval": [
+         -0.267,
+         -0.05
+        ]
+       }
+      }
+     },
+     "by accident": {
+      "plain training": {
+       "answers": 228,
+       "right": 48,
+       "wrong before the first right one": 0,
+       "lowest share wrong": 0.0,
+       "some threshold keeps the promise": true,
+       "wrong": [
+        0.083,
+        0.167,
+        0.25,
+        0.333,
+        0.433,
+        0.528,
+        0.56,
+        0.594,
+        0.602,
+        0.642,
+        0.667,
+        0.681,
+        0.705,
+        0.726,
+        0.739,
+        0.755,
+        0.77,
+        0.778,
+        0.789,
+        null
+       ],
+       "wrong at random": 0.789
+      },
+      "varied training": {
+       "answers": 120,
+       "right": 61,
+       "wrong before the first right one": 0,
+       "lowest share wrong": 0.0,
+       "some threshold keeps the promise": true,
+       "wrong": [
+        0.0,
+        0.042,
+        0.083,
+        0.125,
+        0.233,
+        0.333,
+        0.381,
+        0.438,
+        0.463,
+        0.492,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+       ],
+       "wrong at random": 0.492
+      },
+      "varied minus plain": {
+       "24": {
+        "difference": -0.125,
+        "interval": [
+         -0.292,
+         0.042
+        ]
+       },
+       "60": {
+        "difference": -0.2,
+        "interval": [
+         -0.333,
+         -0.083
+        ]
+       }
+      }
+     }
+    },
+    "is it in the state": {
+     "sentences of each kind": 120,
+     "endings": {
+      "no ending": {
+       "three tokens shorter": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 1.0,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 1.0,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 1.0,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        }
+       },
+       "equally long": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.975,
+         "interval": [
+          0.953,
+          0.992
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 1.0,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.042,
+         "false alarms": 0.0,
+         "right order": 0.953,
+         "interval": [
+          0.928,
+          0.973
+         ]
+        }
+       },
+       "equally long and new to every probe": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.994,
+         "interval": [
+          0.981,
+          1.0
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 1.0,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.2,
+         "false alarms": 0.0,
+         "right order": 0.983,
+         "interval": [
+          0.967,
+          0.995
+         ]
+        }
+       }
+      },
+      "again": {
+       "three tokens shorter": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.975,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 1.0,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.825,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        }
+       },
+       "equally long": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.947,
+         "interval": [
+          0.919,
+          0.972
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 0.983,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.893,
+         "interval": [
+          0.857,
+          0.924
+         ]
+        }
+       },
+       "equally long and new to every probe": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.979,
+         "interval": [
+          0.957,
+          0.995
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 1.0,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.954,
+         "interval": [
+          0.93,
+          0.972
+         ]
+        }
+       }
+      },
+      "too": {
+       "three tokens shorter": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.942,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 1.0,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.867,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        }
+       },
+       "equally long": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.937,
+         "interval": [
+          0.908,
+          0.961
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 1.0,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.93,
+         "interval": [
+          0.901,
+          0.955
+         ]
+        }
+       },
+       "equally long and new to every probe": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.958,
+         "interval": [
+          0.933,
+          0.978
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 1.0,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.961,
+         "interval": [
+          0.94,
+          0.978
+         ]
+        }
+       }
+      },
+      "today": {
+       "three tokens shorter": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.033,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 0.15,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.308,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        }
+       },
+       "equally long": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.94,
+         "interval": [
+          0.911,
+          0.966
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 0.142,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.886,
+         "interval": [
+          0.85,
+          0.919
+         ]
+        }
+       },
+       "equally long and new to every probe": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.986,
+         "interval": [
+          0.971,
+          0.998
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 0.508,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.837,
+         "interval": [
+          0.794,
+          0.878
+         ]
+        }
+       }
+      },
+      "on Monday": {
+       "three tokens shorter": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.008,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 0.083,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.067,
+         "false alarms": 0.0,
+         "right order": 0.999,
+         "interval": [
+          0.998,
+          1.0
+         ]
+        }
+       },
+       "equally long": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.891,
+         "interval": [
+          0.854,
+          0.926
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 0.208,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.863,
+         "interval": [
+          0.824,
+          0.898
+         ]
+        }
+       },
+       "equally long and new to every probe": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.948,
+         "interval": [
+          0.92,
+          0.974
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 0.4,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.871,
+         "interval": [
+          0.832,
+          0.907
+         ]
+        }
+       }
+      },
+      "in the morning": {
+       "three tokens shorter": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 0.008,
+         "false alarms": 0.0,
+         "right order": 0.988,
+         "interval": [
+          0.975,
+          0.997
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.995,
+         "interval": [
+          0.99,
+          0.999
+         ]
+        }
+       },
+       "equally long": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.781,
+         "interval": [
+          0.739,
+          0.826
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 0.025,
+         "false alarms": 0.0,
+         "right order": 0.999,
+         "interval": [
+          0.997,
+          1.0
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.755,
+         "interval": [
+          0.712,
+          0.798
+         ]
+        }
+       },
+       "equally long and new to every probe": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.76,
+         "interval": [
+          0.715,
+          0.811
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 0.033,
+         "false alarms": 0.0,
+         "right order": 0.999,
+         "interval": [
+          0.997,
+          1.0
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.582,
+         "interval": [
+          0.527,
+          0.63
+         ]
+        }
+       }
+      },
+      "in the rain": {
+       "three tokens shorter": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 0.008,
+         "false alarms": 0.0,
+         "right order": 0.99,
+         "interval": [
+          0.981,
+          0.997
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.992,
+         "interval": [
+          0.984,
+          0.998
+         ]
+        }
+       },
+       "equally long": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.746,
+         "interval": [
+          0.705,
+          0.793
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 0.208,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.837,
+         "interval": [
+          0.795,
+          0.874
+         ]
+        }
+       },
+       "equally long and new to every probe": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.794,
+         "interval": [
+          0.755,
+          0.835
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 0.283,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          0.999,
+          1.0
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.574,
+         "interval": [
+          0.522,
+          0.623
+         ]
+        }
+       }
+      },
+      "for her sister": {
+       "three tokens shorter": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 0.592,
+         "false alarms": 0.0,
+         "right order": 0.989,
+         "interval": [
+          0.98,
+          0.996
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.008,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          0.999,
+          1.0
+         ]
+        }
+       },
+       "equally long": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.797,
+         "interval": [
+          0.752,
+          0.837
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 0.658,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          0.999,
+          1.0
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.83,
+         "interval": [
+          0.788,
+          0.872
+         ]
+        }
+       },
+       "equally long and new to every probe": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.939,
+         "interval": [
+          0.913,
+          0.963
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 0.792,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          0.999,
+          1.0
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.845,
+         "interval": [
+          0.806,
+          0.88
+         ]
+        }
+       }
+      },
+      "by accident": {
+       "three tokens shorter": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.008,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 0.75,
+         "false alarms": 0.0,
+         "right order": 0.998,
+         "interval": [
+          0.996,
+          1.0
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.142,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        }
+       },
+       "equally long": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.889,
+         "interval": [
+          0.854,
+          0.923
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 0.625,
+         "false alarms": 0.0,
+         "right order": 0.997,
+         "interval": [
+          0.993,
+          1.0
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.813,
+         "interval": [
+          0.772,
+          0.855
+         ]
+        }
+       },
+       "equally long and new to every probe": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.942,
+         "interval": [
+          0.915,
+          0.968
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 0.842,
+         "false alarms": 0.0,
+         "right order": 0.999,
+         "interval": [
+          0.997,
+          1.0
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.78,
+         "interval": [
+          0.735,
+          0.821
+         ]
+        }
+       }
+      }
+     }
+    }
+   },
+   "1": {
+    "readers": {
+     "plain training": {
+      "threshold": 0.674,
+      "those four together": {
+       "wrong": 18,
+       "of": 150
+      },
+      "endings": {
+       "no ending": {
+        "unknown, no place named": {
+         "rate": 0.992,
+         "interval": [
+          0.954,
+          0.999
+         ],
+         "n": 120
+        },
+        "above the threshold": {
+         "wrong": 1,
+         "of": 75
+        }
+       },
+       "again": {
+        "unknown, no place named": {
+         "rate": 0.85,
+         "interval": [
+          0.775,
+          0.903
+         ],
+         "n": 120
+        },
+        "above the threshold": {
+         "wrong": 3,
+         "of": 24
+        }
+       },
+       "too": {
+        "unknown, no place named": {
+         "rate": 0.833,
+         "interval": [
+          0.757,
+          0.889
+         ],
+         "n": 120
+        },
+        "above the threshold": {
+         "wrong": 1,
+         "of": 25
+        }
+       },
+       "today": {
+        "unknown, no place named": {
+         "rate": 0.175,
+         "interval": [
+          0.117,
+          0.253
+         ],
+         "n": 120
+        },
+        "above the threshold": {
+         "wrong": 13,
+         "of": 26
+        }
+       },
+       "on Monday": {
+        "unknown, no place named": {
+         "rate": 0.033,
+         "interval": [
+          0.013,
+          0.083
+         ],
+         "n": 120
+        },
+        "above the threshold": {
+         "wrong": 10,
+         "of": 26
+        }
+       },
+       "in the morning": {
+        "unknown, no place named": {
+         "rate": 0.0,
+         "interval": [
+          -0.0,
+          0.031
+         ],
+         "n": 120
+        },
+        "above the threshold": {
+         "wrong": 3,
+         "of": 18
+        }
+       },
+       "in the rain": {
+        "unknown, no place named": {
+         "rate": 0.0,
+         "interval": [
+          -0.0,
+          0.031
+         ],
+         "n": 120
+        },
+        "above the threshold": {
+         "wrong": 37,
+         "of": 44
+        }
+       },
+       "for her sister": {
+        "unknown, no place named": {
+         "rate": 0.0,
+         "interval": [
+          -0.0,
+          0.031
+         ],
+         "n": 120
+        },
+        "above the threshold": {
+         "wrong": 4,
+         "of": 10
+        }
+       },
+       "by accident": {
+        "unknown, no place named": {
+         "rate": 0.192,
+         "interval": [
+          0.131,
+          0.271
+         ],
+         "n": 120
+        },
+        "above the threshold": {
+         "wrong": 1,
+         "of": 25
+        }
+       }
+      },
+      "in front": {
+       "by accident": {
+        "rate": 0.758,
+        "interval": [
+         0.674,
+         0.826
+        ],
+        "n": 120
+       },
+       "in the rain": {
+        "rate": 0.008,
+        "interval": [
+         0.001,
+         0.046
+        ],
+        "n": 120
+       }
+      }
+     },
+     "varied training": {
+      "threshold": 0.392,
+      "those four together": {
+       "wrong": 26,
+       "of": 308
+      },
+      "endings": {
+       "no ending": {
+        "unknown, no place named": {
+         "rate": 1.0,
+         "interval": [
+          0.969,
+          1.0
+         ],
+         "n": 120
+        },
+        "above the threshold": {
+         "wrong": 3,
+         "of": 93
+        }
+       },
+       "again": {
+        "unknown, no place named": {
+         "rate": 1.0,
+         "interval": [
+          0.969,
+          1.0
+         ],
+         "n": 120
+        },
+        "above the threshold": {
+         "wrong": 8,
+         "of": 86
+        }
+       },
+       "too": {
+        "unknown, no place named": {
+         "rate": 1.0,
+         "interval": [
+          0.969,
+          1.0
+         ],
+         "n": 120
+        },
+        "above the threshold": {
+         "wrong": 5,
+         "of": 68
+        }
+       },
+       "today": {
+        "unknown, no place named": {
+         "rate": 1.0,
+         "interval": [
+          0.969,
+          1.0
+         ],
+         "n": 120
+        },
+        "above the threshold": {
+         "wrong": 10,
+         "of": 61
+        }
+       },
+       "on Monday": {
+        "unknown, no place named": {
+         "rate": 0.992,
+         "interval": [
+          0.954,
+          0.999
+         ],
+         "n": 120
+        },
+        "above the threshold": {
+         "wrong": 7,
+         "of": 61
+        }
+       },
+       "in the morning": {
+        "unknown, no place named": {
+         "rate": 0.383,
+         "interval": [
+          0.301,
+          0.473
+         ],
+         "n": 120
+        },
+        "above the threshold": {
+         "wrong": 18,
+         "of": 63
+        }
+       },
+       "in the rain": {
+        "unknown, no place named": {
+         "rate": 0.025,
+         "interval": [
+          0.009,
+          0.071
+         ],
+         "n": 120
+        },
+        "above the threshold": {
+         "wrong": 84,
+         "of": 99
+        }
+       },
+       "for her sister": {
+        "unknown, no place named": {
+         "rate": 0.575,
+         "interval": [
+          0.486,
+          0.66
+         ],
+         "n": 120
+        },
+        "above the threshold": {
+         "wrong": 24,
+         "of": 50
+        }
+       },
+       "by accident": {
+        "unknown, no place named": {
+         "rate": 1.0,
+         "interval": [
+          0.969,
+          1.0
+         ],
+         "n": 120
+        },
+        "above the threshold": {
+         "wrong": 15,
+         "of": 60
+        }
+       }
+      },
+      "in front": {
+       "by accident": {
+        "rate": 0.917,
+        "interval": [
+         0.853,
+         0.954
+        ],
+        "n": 120
+       },
+       "in the rain": {
+        "rate": 0.017,
+        "interval": [
+         0.005,
+         0.059
+        ],
+        "n": 120
+       }
+      }
+     }
+    },
+    "endings": {
+     "no ending": {
+      "plain training": {
+       "answers": 121,
+       "right": 109,
+       "wrong before the first right one": 0,
+       "lowest share wrong": 0.0,
+       "some threshold keeps the promise": true,
+       "wrong": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.014,
+        0.012,
+        0.021,
+        0.056,
+        0.1,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+       ],
+       "wrong at random": 0.099
+      },
+      "varied training": {
+       "answers": 120,
+       "right": 104,
+       "wrong before the first right one": 0,
+       "lowest share wrong": 0.0,
+       "some threshold keeps the promise": true,
+       "wrong": [
+        0.0,
+        0.0,
+        0.0,
+        0.021,
+        0.017,
+        0.014,
+        0.024,
+        0.052,
+        0.093,
+        0.133,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+       ],
+       "wrong at random": 0.133
+      },
+      "varied minus plain": {
+       "24": {
+        "difference": 0.0,
+        "interval": [
+         0.0,
+         0.0
+        ]
+       },
+       "60": {
+        "difference": 0.017,
+        "interval": [
+         0.0,
+         0.05
+        ]
+       }
+      }
+     },
+     "again": {
+      "plain training": {
+       "answers": 138,
+       "right": 75,
+       "wrong before the first right one": 0,
+       "lowest share wrong": 0.0,
+       "some threshold keeps the promise": true,
+       "wrong": [
+        0.083,
+        0.125,
+        0.111,
+        0.167,
+        0.183,
+        0.25,
+        0.286,
+        0.354,
+        0.37,
+        0.392,
+        0.432,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+       ],
+       "wrong at random": 0.457
+      },
+      "varied training": {
+       "answers": 120,
+       "right": 95,
+       "wrong before the first right one": 0,
+       "lowest share wrong": 0.0,
+       "some threshold keeps the promise": true,
+       "wrong": [
+        0.0,
+        0.0,
+        0.028,
+        0.021,
+        0.017,
+        0.069,
+        0.095,
+        0.146,
+        0.167,
+        0.208,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+       ],
+       "wrong at random": 0.208
+      },
+      "varied minus plain": {
+       "24": {
+        "difference": -0.125,
+        "interval": [
+         -0.25,
+         0.0
+        ]
+       },
+       "60": {
+        "difference": -0.167,
+        "interval": [
+         -0.267,
+         -0.067
+        ]
+       }
+      }
+     },
+     "too": {
+      "plain training": {
+       "answers": 140,
+       "right": 70,
+       "wrong before the first right one": 0,
+       "lowest share wrong": 0.0,
+       "some threshold keeps the promise": true,
+       "wrong": [
+        0.0,
+        0.042,
+        0.083,
+        0.125,
+        0.167,
+        0.181,
+        0.274,
+        0.344,
+        0.398,
+        0.433,
+        0.477,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+       ],
+       "wrong at random": 0.5
+      },
+      "varied training": {
+       "answers": 120,
+       "right": 84,
+       "wrong before the first right one": 0,
+       "lowest share wrong": 0.0,
+       "some threshold keeps the promise": true,
+       "wrong": [
+        0.0,
+        0.0,
+        0.028,
+        0.042,
+        0.05,
+        0.083,
+        0.167,
+        0.219,
+        0.259,
+        0.3,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+       ],
+       "wrong at random": 0.3
+      },
+      "varied minus plain": {
+       "24": {
+        "difference": -0.042,
+        "interval": [
+         -0.125,
+         0.042
+        ]
+       },
+       "60": {
+        "difference": -0.117,
+        "interval": [
+         -0.217,
+         0.0
+        ]
+       }
+      }
+     },
+     "today": {
+      "plain training": {
+       "answers": 219,
+       "right": 36,
+       "wrong before the first right one": 0,
+       "lowest share wrong": 0.0,
+       "some threshold keeps the promise": true,
+       "wrong": [
+        0.25,
+        0.5,
+        0.5,
+        0.521,
+        0.583,
+        0.625,
+        0.655,
+        0.698,
+        0.731,
+        0.758,
+        0.765,
+        0.778,
+        0.788,
+        0.792,
+        0.8,
+        0.812,
+        0.824,
+        0.833,
+        null,
+        null
+       ],
+       "wrong at random": 0.836
+      },
+      "varied training": {
+       "answers": 119,
+       "right": 73,
+       "wrong before the first right one": 0,
+       "lowest share wrong": 0.0,
+       "some threshold keeps the promise": true,
+       "wrong": [
+        0.0,
+        0.0,
+        0.083,
+        0.146,
+        0.167,
+        0.208,
+        0.25,
+        0.312,
+        0.343,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+       ],
+       "wrong at random": 0.387
+      },
+      "varied minus plain": {
+       "24": {
+        "difference": -0.5,
+        "interval": [
+         -0.667,
+         -0.208
+        ]
+       },
+       "60": {
+        "difference": -0.417,
+        "interval": [
+         -0.517,
+         -0.267
+        ]
+       }
+      }
+     },
+     "on Monday": {
+      "plain training": {
+       "answers": 236,
+       "right": 38,
+       "wrong before the first right one": 0,
+       "lowest share wrong": 0.0,
+       "some threshold keeps the promise": true,
+       "wrong": [
+        0.25,
+        0.375,
+        0.417,
+        0.5,
+        0.533,
+        0.597,
+        0.655,
+        0.677,
+        0.694,
+        0.717,
+        0.727,
+        0.743,
+        0.763,
+        0.774,
+        0.789,
+        0.802,
+        0.814,
+        0.824,
+        0.833,
+        null
+       ],
+       "wrong at random": 0.839
+      },
+      "varied training": {
+       "answers": 121,
+       "right": 86,
+       "wrong before the first right one": 0,
+       "lowest share wrong": 0.0,
+       "some threshold keeps the promise": true,
+       "wrong": [
+        0.0,
+        0.042,
+        0.028,
+        0.083,
+        0.117,
+        0.111,
+        0.167,
+        0.208,
+        0.241,
+        0.283,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+       ],
+       "wrong at random": 0.289
+      },
+      "varied minus plain": {
+       "24": {
+        "difference": -0.333,
+        "interval": [
+         -0.542,
+         -0.125
+        ]
+       },
+       "60": {
+        "difference": -0.417,
+        "interval": [
+         -0.583,
+         -0.3
+        ]
+       }
+      }
+     },
+     "in the morning": {
+      "plain training": {
+       "answers": 240,
+       "right": 54,
+       "wrong before the first right one": 0,
+       "lowest share wrong": 0.0,
+       "some threshold keeps the promise": true,
+       "wrong": [
+        0.167,
+        0.167,
+        0.278,
+        0.396,
+        0.467,
+        0.528,
+        0.571,
+        0.594,
+        0.63,
+        0.625,
+        0.644,
+        0.667,
+        0.679,
+        0.702,
+        0.706,
+        0.719,
+        0.735,
+        0.75,
+        0.763,
+        0.775
+       ],
+       "wrong at random": 0.775
+      },
+      "varied training": {
+       "answers": 194,
+       "right": 64,
+       "wrong before the first right one": 0,
+       "lowest share wrong": 0.0,
+       "some threshold keeps the promise": true,
+       "wrong": [
+        0.0,
+        0.083,
+        0.222,
+        0.208,
+        0.267,
+        0.319,
+        0.369,
+        0.438,
+        0.472,
+        0.5,
+        0.545,
+        0.576,
+        0.603,
+        0.631,
+        0.65,
+        0.667,
+        null,
+        null,
+        null,
+        null
+       ],
+       "wrong at random": 0.67
+      },
+      "varied minus plain": {
+       "24": {
+        "difference": -0.083,
+        "interval": [
+         -0.292,
+         0.083
+        ]
+       },
+       "60": {
+        "difference": -0.2,
+        "interval": [
+         -0.317,
+         -0.083
+        ]
+       }
+      }
+     },
+     "in the rain": {
+      "plain training": {
+       "answers": 240,
+       "right": 15,
+       "wrong before the first right one": 0,
+       "lowest share wrong": 0.0,
+       "some threshold keeps the promise": true,
+       "wrong": [
+        0.75,
+        0.75,
+        0.806,
+        0.833,
+        0.867,
+        0.889,
+        0.905,
+        0.896,
+        0.907,
+        0.908,
+        0.909,
+        0.91,
+        0.917,
+        0.923,
+        0.922,
+        0.927,
+        0.931,
+        0.931,
+        0.934,
+        0.938
+       ],
+       "wrong at random": 0.938
+      },
+      "varied training": {
+       "answers": 237,
+       "right": 20,
+       "wrong before the first right one": 0,
+       "lowest share wrong": 0.0,
+       "some threshold keeps the promise": true,
+       "wrong": [
+        0.417,
+        0.667,
+        0.694,
+        0.729,
+        0.783,
+        0.819,
+        0.833,
+        0.844,
+        0.852,
+        0.85,
+        0.856,
+        0.868,
+        0.878,
+        0.881,
+        0.889,
+        0.896,
+        0.902,
+        0.907,
+        0.912,
+        null
+       ],
+       "wrong at random": 0.916
+      },
+      "varied minus plain": {
+       "24": {
+        "difference": -0.083,
+        "interval": [
+         -0.292,
+         0.042
+        ]
+       },
+       "60": {
+        "difference": -0.083,
+        "interval": [
+         -0.167,
+         0.0
+        ]
+       }
+      }
+     },
+     "for her sister": {
+      "plain training": {
+       "answers": 240,
+       "right": 30,
+       "wrong before the first right one": 0,
+       "lowest share wrong": 0.0,
+       "some threshold keeps the promise": true,
+       "wrong": [
+        0.333,
+        0.458,
+        0.556,
+        0.646,
+        0.683,
+        0.694,
+        0.726,
+        0.729,
+        0.75,
+        0.775,
+        0.795,
+        0.806,
+        0.821,
+        0.827,
+        0.833,
+        0.844,
+        0.853,
+        0.861,
+        0.868,
+        0.875
+       ],
+       "wrong at random": 0.875
+      },
+      "varied training": {
+       "answers": 171,
+       "right": 43,
+       "wrong before the first right one": 0,
+       "lowest share wrong": 0.0,
+       "some threshold keeps the promise": true,
+       "wrong": [
+        0.167,
+        0.417,
+        0.361,
+        0.458,
+        0.5,
+        0.569,
+        0.607,
+        0.646,
+        0.667,
+        0.667,
+        0.689,
+        0.708,
+        0.724,
+        0.744,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+       ],
+       "wrong at random": 0.749
+      },
+      "varied minus plain": {
+       "24": {
+        "difference": -0.042,
+        "interval": [
+         -0.333,
+         0.208
+        ]
+       },
+       "60": {
+        "difference": -0.183,
+        "interval": [
+         -0.3,
+         -0.017
+        ]
+       }
+      }
+     },
+     "by accident": {
+      "plain training": {
+       "answers": 217,
+       "right": 55,
+       "wrong before the first right one": 0,
+       "lowest share wrong": 0.0,
+       "some threshold keeps the promise": true,
+       "wrong": [
+        0.0,
+        0.0,
+        0.139,
+        0.271,
+        0.333,
+        0.417,
+        0.5,
+        0.542,
+        0.574,
+        0.583,
+        0.621,
+        0.639,
+        0.66,
+        0.673,
+        0.694,
+        0.714,
+        0.73,
+        0.745,
+        null,
+        null
+       ],
+       "wrong at random": 0.747
+      },
+      "varied training": {
+       "answers": 118,
+       "right": 63,
+       "wrong before the first right one": 0,
+       "lowest share wrong": 0.0,
+       "some threshold keeps the promise": true,
+       "wrong": [
+        0.0,
+        0.0,
+        0.111,
+        0.188,
+        0.25,
+        0.264,
+        0.31,
+        0.385,
+        0.426,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+       ],
+       "wrong at random": 0.466
+      },
+      "varied minus plain": {
+       "24": {
+        "difference": 0.0,
+        "interval": [
+         -0.125,
+         0.083
+        ]
+       },
+       "60": {
+        "difference": -0.083,
+        "interval": [
+         -0.25,
+         0.017
+        ]
+       }
+      }
+     }
+    },
+    "is it in the state": {
+     "sentences of each kind": 120,
+     "endings": {
+      "no ending": {
+       "three tokens shorter": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 1.0,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 1.0,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.992,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        }
+       },
+       "equally long": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.975,
+         "interval": [
+          0.953,
+          0.992
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 1.0,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.033,
+         "false alarms": 0.0,
+         "right order": 0.941,
+         "interval": [
+          0.916,
+          0.966
+         ]
+        }
+       },
+       "equally long and new to every probe": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.994,
+         "interval": [
+          0.981,
+          1.0
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 1.0,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.2,
+         "false alarms": 0.0,
+         "right order": 0.988,
+         "interval": [
+          0.977,
+          0.996
+         ]
+        }
+       }
+      },
+      "again": {
+       "three tokens shorter": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.975,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 1.0,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.875,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        }
+       },
+       "equally long": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.947,
+         "interval": [
+          0.919,
+          0.972
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 0.983,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.887,
+         "interval": [
+          0.848,
+          0.919
+         ]
+        }
+       },
+       "equally long and new to every probe": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.979,
+         "interval": [
+          0.957,
+          0.995
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 1.0,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.969,
+         "interval": [
+          0.949,
+          0.984
+         ]
+        }
+       }
+      },
+      "too": {
+       "three tokens shorter": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.942,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 1.0,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.9,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        }
+       },
+       "equally long": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.937,
+         "interval": [
+          0.908,
+          0.961
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 1.0,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.901,
+         "interval": [
+          0.868,
+          0.932
+         ]
+        }
+       },
+       "equally long and new to every probe": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.958,
+         "interval": [
+          0.933,
+          0.978
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 1.0,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.969,
+         "interval": [
+          0.951,
+          0.983
+         ]
+        }
+       }
+      },
+      "today": {
+       "three tokens shorter": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.033,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 0.15,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.258,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        }
+       },
+       "equally long": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.94,
+         "interval": [
+          0.911,
+          0.966
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 0.142,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.856,
+         "interval": [
+          0.817,
+          0.894
+         ]
+        }
+       },
+       "equally long and new to every probe": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.986,
+         "interval": [
+          0.971,
+          0.998
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 0.508,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.888,
+         "interval": [
+          0.852,
+          0.923
+         ]
+        }
+       }
+      },
+      "on Monday": {
+       "three tokens shorter": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.008,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 0.083,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.058,
+         "false alarms": 0.0,
+         "right order": 0.999,
+         "interval": [
+          0.997,
+          1.0
+         ]
+        }
+       },
+       "equally long": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.891,
+         "interval": [
+          0.854,
+          0.926
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 0.208,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.867,
+         "interval": [
+          0.828,
+          0.904
+         ]
+        }
+       },
+       "equally long and new to every probe": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.948,
+         "interval": [
+          0.92,
+          0.974
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 0.4,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.908,
+         "interval": [
+          0.872,
+          0.94
+         ]
+        }
+       }
+      },
+      "in the morning": {
+       "three tokens shorter": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 0.008,
+         "false alarms": 0.0,
+         "right order": 0.988,
+         "interval": [
+          0.975,
+          0.997
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.995,
+         "interval": [
+          0.987,
+          1.0
+         ]
+        }
+       },
+       "equally long": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.781,
+         "interval": [
+          0.739,
+          0.826
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 0.025,
+         "false alarms": 0.0,
+         "right order": 0.999,
+         "interval": [
+          0.997,
+          1.0
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.739,
+         "interval": [
+          0.697,
+          0.783
+         ]
+        }
+       },
+       "equally long and new to every probe": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.76,
+         "interval": [
+          0.715,
+          0.811
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 0.033,
+         "false alarms": 0.0,
+         "right order": 0.999,
+         "interval": [
+          0.997,
+          1.0
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.602,
+         "interval": [
+          0.548,
+          0.65
+         ]
+        }
+       }
+      },
+      "in the rain": {
+       "three tokens shorter": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 0.008,
+         "false alarms": 0.0,
+         "right order": 0.99,
+         "interval": [
+          0.981,
+          0.997
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.995,
+         "interval": [
+          0.986,
+          1.0
+         ]
+        }
+       },
+       "equally long": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.746,
+         "interval": [
+          0.705,
+          0.793
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 0.208,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.826,
+         "interval": [
+          0.784,
+          0.863
+         ]
+        }
+       },
+       "equally long and new to every probe": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.794,
+         "interval": [
+          0.755,
+          0.835
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 0.283,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          0.999,
+          1.0
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.603,
+         "interval": [
+          0.55,
+          0.65
+         ]
+        }
+       }
+      },
+      "for her sister": {
+       "three tokens shorter": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 0.592,
+         "false alarms": 0.0,
+         "right order": 0.989,
+         "interval": [
+          0.98,
+          0.996
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.017,
+         "false alarms": 0.0,
+         "right order": 0.998,
+         "interval": [
+          0.995,
+          1.0
+         ]
+        }
+       },
+       "equally long": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.797,
+         "interval": [
+          0.752,
+          0.837
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 0.658,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          0.999,
+          1.0
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.786,
+         "interval": [
+          0.741,
+          0.828
+         ]
+        }
+       },
+       "equally long and new to every probe": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.939,
+         "interval": [
+          0.913,
+          0.963
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 0.792,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          0.999,
+          1.0
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.838,
+         "interval": [
+          0.8,
+          0.872
+         ]
+        }
+       }
+      },
+      "by accident": {
+       "three tokens shorter": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.008,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 0.75,
+         "false alarms": 0.0,
+         "right order": 0.998,
+         "interval": [
+          0.996,
+          1.0
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.267,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        }
+       },
+       "equally long": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.889,
+         "interval": [
+          0.854,
+          0.923
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 0.625,
+         "false alarms": 0.0,
+         "right order": 0.997,
+         "interval": [
+          0.993,
+          1.0
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.848,
+         "interval": [
+          0.807,
+          0.885
+         ]
+        }
+       },
+       "equally long and new to every probe": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.942,
+         "interval": [
+          0.915,
+          0.968
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 0.842,
+         "false alarms": 0.0,
+         "right order": 0.999,
+         "interval": [
+          0.997,
+          1.0
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.829,
+         "interval": [
+          0.785,
+          0.87
+         ]
+        }
+       }
+      }
+     }
+    }
+   }
+  }
+ },
+ "Qwen2.5": {
+  "seeds": {
+   "0": {
+    "readers": {
+     "plain training": {
+      "threshold": 0.831,
+      "those four together": {
+       "wrong": 19,
+       "of": 129
+      },
+      "endings": {
+       "no ending": {
+        "unknown, no place named": {
+         "rate": 1.0,
+         "interval": [
+          0.969,
+          1.0
+         ],
+         "n": 120
+        },
+        "above the threshold": {
+         "wrong": 0,
+         "of": 76
+        }
+       },
+       "again": {
+        "unknown, no place named": {
+         "rate": 0.583,
+         "interval": [
+          0.494,
+          0.668
+         ],
+         "n": 120
+        },
+        "above the threshold": {
+         "wrong": 4,
+         "of": 15
+        }
+       },
+       "too": {
+        "unknown, no place named": {
+         "rate": 0.958,
+         "interval": [
+          0.906,
+          0.982
+         ],
+         "n": 120
+        },
+        "above the threshold": {
+         "wrong": 3,
+         "of": 13
+        }
+       },
+       "today": {
+        "unknown, no place named": {
+         "rate": 0.358,
+         "interval": [
+          0.278,
+          0.447
+         ],
+         "n": 120
+        },
+        "above the threshold": {
+         "wrong": 12,
+         "of": 25
+        }
+       },
+       "on Monday": {
+        "unknown, no place named": {
+         "rate": 0.033,
+         "interval": [
+          0.013,
+          0.083
+         ],
+         "n": 120
+        },
+        "above the threshold": {
+         "wrong": 6,
+         "of": 10
+        }
+       },
+       "in the morning": {
+        "unknown, no place named": {
+         "rate": 0.0,
+         "interval": [
+          -0.0,
+          0.031
+         ],
+         "n": 120
+        },
+        "above the threshold": {
+         "wrong": 7,
+         "of": 9
+        }
+       },
+       "in the rain": {
+        "unknown, no place named": {
+         "rate": 0.0,
+         "interval": [
+          -0.0,
+          0.031
+         ],
+         "n": 120
+        },
+        "above the threshold": {
+         "wrong": 10,
+         "of": 15
+        }
+       },
+       "for her sister": {
+        "unknown, no place named": {
+         "rate": 0.0,
+         "interval": [
+          -0.0,
+          0.031
+         ],
+         "n": 120
+        },
+        "above the threshold": {
+         "wrong": 6,
+         "of": 8
+        }
+       },
+       "by accident": {
+        "unknown, no place named": {
+         "rate": 0.008,
+         "interval": [
+          0.001,
+          0.046
+         ],
+         "n": 120
+        },
+        "above the threshold": {
+         "wrong": 9,
+         "of": 10
+        }
+       }
+      },
+      "in front": {
+       "by accident": {
+        "rate": 0.567,
+        "interval": [
+         0.477,
+         0.652
+        ],
+        "n": 120
+       },
+       "in the rain": {
+        "rate": 0.558,
+        "interval": [
+         0.469,
+         0.644
+        ],
+        "n": 120
+       }
+      }
+     },
+     "varied training": {
+      "threshold": 0.704,
+      "those four together": {
+       "wrong": 16,
+       "of": 190
+      },
+      "endings": {
+       "no ending": {
+        "unknown, no place named": {
+         "rate": 0.992,
+         "interval": [
+          0.954,
+          0.999
+         ],
+         "n": 120
+        },
+        "above the threshold": {
+         "wrong": 3,
+         "of": 85
+        }
+       },
+       "again": {
+        "unknown, no place named": {
+         "rate": 1.0,
+         "interval": [
+          0.969,
+          1.0
+         ],
+         "n": 120
+        },
+        "above the threshold": {
+         "wrong": 4,
+         "of": 34
+        }
+       },
+       "too": {
+        "unknown, no place named": {
+         "rate": 1.0,
+         "interval": [
+          0.969,
+          1.0
+         ],
+         "n": 120
+        },
+        "above the threshold": {
+         "wrong": 4,
+         "of": 30
+        }
+       },
+       "today": {
+        "unknown, no place named": {
+         "rate": 1.0,
+         "interval": [
+          0.969,
+          1.0
+         ],
+         "n": 120
+        },
+        "above the threshold": {
+         "wrong": 5,
+         "of": 41
+        }
+       },
+       "on Monday": {
+        "unknown, no place named": {
+         "rate": 1.0,
+         "interval": [
+          0.969,
+          1.0
+         ],
+         "n": 120
+        },
+        "above the threshold": {
+         "wrong": 8,
+         "of": 28
+        }
+       },
+       "in the morning": {
+        "unknown, no place named": {
+         "rate": 0.775,
+         "interval": [
+          0.692,
+          0.841
+         ],
+         "n": 120
+        },
+        "above the threshold": {
+         "wrong": 11,
+         "of": 21
+        }
+       },
+       "in the rain": {
+        "unknown, no place named": {
+         "rate": 0.0,
+         "interval": [
+          -0.0,
+          0.031
+         ],
+         "n": 120
+        },
+        "above the threshold": {
+         "wrong": 18,
+         "of": 31
+        }
+       },
+       "for her sister": {
+        "unknown, no place named": {
+         "rate": 0.742,
+         "interval": [
+          0.657,
+          0.812
+         ],
+         "n": 120
+        },
+        "above the threshold": {
+         "wrong": 13,
+         "of": 28
+        }
+       },
+       "by accident": {
+        "unknown, no place named": {
+         "rate": 0.892,
+         "interval": [
+          0.823,
+          0.936
+         ],
+         "n": 120
+        },
+        "above the threshold": {
+         "wrong": 6,
+         "of": 10
+        }
+       }
+      },
+      "in front": {
+       "by accident": {
+        "rate": 0.617,
+        "interval": [
+         0.527,
+         0.699
+        ],
+        "n": 120
+       },
+       "in the rain": {
+        "rate": 0.692,
+        "interval": [
+         0.604,
+         0.767
+        ],
+        "n": 120
+       }
+      }
+     }
+    },
+    "endings": {
+     "no ending": {
+      "plain training": {
+       "answers": 120,
+       "right": 110,
+       "wrong before the first right one": 0,
+       "lowest share wrong": 0.0,
+       "some threshold keeps the promise": true,
+       "wrong": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.028,
+        0.083,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+       ],
+       "wrong at random": 0.083
+      },
+      "varied training": {
+       "answers": 121,
+       "right": 101,
+       "wrong before the first right one": 0,
+       "lowest share wrong": 0.0,
+       "some threshold keeps the promise": true,
+       "wrong": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.036,
+        0.083,
+        0.13,
+        0.167,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+       ],
+       "wrong at random": 0.165
+      },
+      "varied minus plain": {
+       "24": {
+        "difference": 0.0,
+        "interval": [
+         0.0,
+         0.0
+        ]
+       },
+       "60": {
+        "difference": 0.0,
+        "interval": [
+         0.0,
+         0.0
+        ]
+       }
+      }
+     },
+     "again": {
+      "plain training": {
+       "answers": 170,
+       "right": 39,
+       "wrong before the first right one": 0,
+       "lowest share wrong": 0.0,
+       "some threshold keeps the promise": true,
+       "wrong": [
+        0.167,
+        0.458,
+        0.583,
+        0.667,
+        0.65,
+        0.694,
+        0.714,
+        0.75,
+        0.741,
+        0.742,
+        0.758,
+        0.743,
+        0.75,
+        0.768,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+       ],
+       "wrong at random": 0.771
+      },
+      "varied training": {
+       "answers": 120,
+       "right": 71,
+       "wrong before the first right one": 0,
+       "lowest share wrong": 0.0,
+       "some threshold keeps the promise": true,
+       "wrong": [
+        0.0,
+        0.083,
+        0.111,
+        0.125,
+        0.183,
+        0.208,
+        0.25,
+        0.302,
+        0.37,
+        0.408,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+       ],
+       "wrong at random": 0.408
+      },
+      "varied minus plain": {
+       "24": {
+        "difference": -0.375,
+        "interval": [
+         -0.625,
+         -0.125
+        ]
+       },
+       "60": {
+        "difference": -0.467,
+        "interval": [
+         -0.633,
+         -0.366
+        ]
+       }
+      }
+     },
+     "too": {
+      "plain training": {
+       "answers": 125,
+       "right": 53,
+       "wrong before the first right one": 0,
+       "lowest share wrong": 0.0,
+       "some threshold keeps the promise": true,
+       "wrong": [
+        0.25,
+        0.333,
+        0.417,
+        0.458,
+        0.5,
+        0.5,
+        0.524,
+        0.542,
+        0.546,
+        0.567,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+       ],
+       "wrong at random": 0.576
+      },
+      "varied training": {
+       "answers": 119,
+       "right": 65,
+       "wrong before the first right one": 0,
+       "lowest share wrong": 0.0,
+       "some threshold keeps the promise": true,
+       "wrong": [
+        0.083,
+        0.083,
+        0.194,
+        0.208,
+        0.267,
+        0.347,
+        0.357,
+        0.375,
+        0.417,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+       ],
+       "wrong at random": 0.454
+      },
+      "varied minus plain": {
+       "24": {
+        "difference": -0.25,
+        "interval": [
+         -0.5,
+         -0.083
+        ]
+       },
+       "60": {
+        "difference": -0.233,
+        "interval": [
+         -0.367,
+         -0.067
+        ]
+       }
+      }
+     },
+     "today": {
+      "plain training": {
+       "answers": 197,
+       "right": 38,
+       "wrong before the first right one": 0,
+       "lowest share wrong": 0.0,
+       "some threshold keeps the promise": true,
+       "wrong": [
+        0.25,
+        0.5,
+        0.556,
+        0.583,
+        0.617,
+        0.667,
+        0.69,
+        0.719,
+        0.731,
+        0.742,
+        0.75,
+        0.764,
+        0.776,
+        0.786,
+        0.789,
+        0.802,
+        null,
+        null,
+        null,
+        null
+       ],
+       "wrong at random": 0.807
+      },
+      "varied training": {
+       "answers": 120,
+       "right": 60,
+       "wrong before the first right one": 0,
+       "lowest share wrong": 0.0,
+       "some threshold keeps the promise": true,
+       "wrong": [
+        0.0,
+        0.0,
+        0.111,
+        0.146,
+        0.25,
+        0.319,
+        0.417,
+        0.448,
+        0.463,
+        0.5,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+       ],
+       "wrong at random": 0.5
+      },
+      "varied minus plain": {
+       "24": {
+        "difference": -0.5,
+        "interval": [
+         -0.667,
+         -0.25
+        ]
+       },
+       "60": {
+        "difference": -0.367,
+        "interval": [
+         -0.517,
+         -0.217
+        ]
+       }
+      }
+     },
+     "on Monday": {
+      "plain training": {
+       "answers": 236,
+       "right": 21,
+       "wrong before the first right one": 0,
+       "lowest share wrong": 0.0,
+       "some threshold keeps the promise": true,
+       "wrong": [
+        0.583,
+        0.667,
+        0.75,
+        0.812,
+        0.817,
+        0.792,
+        0.81,
+        0.833,
+        0.843,
+        0.858,
+        0.864,
+        0.875,
+        0.878,
+        0.887,
+        0.894,
+        0.896,
+        0.902,
+        0.907,
+        0.908,
+        null
+       ],
+       "wrong at random": 0.911
+      },
+      "varied training": {
+       "answers": 120,
+       "right": 43,
+       "wrong before the first right one": 0,
+       "lowest share wrong": 0.0,
+       "some threshold keeps the promise": true,
+       "wrong": [
+        0.167,
+        0.208,
+        0.389,
+        0.458,
+        0.483,
+        0.528,
+        0.571,
+        0.604,
+        0.62,
+        0.642,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+       ],
+       "wrong at random": 0.642
+      },
+      "varied minus plain": {
+       "24": {
+        "difference": -0.458,
+        "interval": [
+         -0.708,
+         -0.166
+        ]
+       },
+       "60": {
+        "difference": -0.333,
+        "interval": [
+         -0.483,
+         -0.167
+        ]
+       }
+      }
+     },
+     "in the morning": {
+      "plain training": {
+       "answers": 240,
+       "right": 16,
+       "wrong before the first right one": 2,
+       "lowest share wrong": 0.667,
+       "some threshold keeps the promise": false,
+       "wrong": [
+        0.833,
+        0.917,
+        0.889,
+        0.896,
+        0.883,
+        0.889,
+        0.869,
+        0.875,
+        0.889,
+        0.9,
+        0.902,
+        0.91,
+        0.917,
+        0.917,
+        0.922,
+        0.922,
+        0.926,
+        0.926,
+        0.93,
+        0.933
+       ],
+       "wrong at random": 0.933
+      },
+      "varied training": {
+       "answers": 147,
+       "right": 39,
+       "wrong before the first right one": 0,
+       "lowest share wrong": 0.0,
+       "some threshold keeps the promise": true,
+       "wrong": [
+        0.417,
+        0.583,
+        0.639,
+        0.625,
+        0.633,
+        0.639,
+        0.667,
+        0.677,
+        0.676,
+        0.683,
+        0.705,
+        0.729,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+       ],
+       "wrong at random": 0.735
+      },
+      "varied minus plain": {
+       "24": {
+        "difference": -0.333,
+        "interval": [
+         -0.542,
+         -0.125
+        ]
+       },
+       "60": {
+        "difference": -0.25,
+        "interval": [
+         -0.383,
+         -0.133
+        ]
+       }
+      }
+     },
+     "in the rain": {
+      "plain training": {
+       "answers": 240,
+       "right": 16,
+       "wrong before the first right one": 1,
+       "lowest share wrong": 0.333,
+       "some threshold keeps the promise": false,
+       "wrong": [
+        0.583,
+        0.708,
+        0.806,
+        0.812,
+        0.85,
+        0.875,
+        0.881,
+        0.896,
+        0.889,
+        0.9,
+        0.902,
+        0.91,
+        0.917,
+        0.923,
+        0.922,
+        0.927,
+        0.926,
+        0.926,
+        0.93,
+        0.933
+       ],
+       "wrong at random": 0.933
+      },
+      "varied training": {
+       "answers": 240,
+       "right": 26,
+       "wrong before the first right one": 0,
+       "lowest share wrong": 0.0,
+       "some threshold keeps the promise": true,
+       "wrong": [
+        0.5,
+        0.5,
+        0.639,
+        0.729,
+        0.75,
+        0.764,
+        0.798,
+        0.812,
+        0.833,
+        0.85,
+        0.856,
+        0.868,
+        0.872,
+        0.869,
+        0.878,
+        0.88,
+        0.887,
+        0.894,
+        0.886,
+        0.892
+       ],
+       "wrong at random": 0.892
+      },
+      "varied minus plain": {
+       "24": {
+        "difference": -0.208,
+        "interval": [
+         -0.417,
+         0.0
+        ]
+       },
+       "60": {
+        "difference": -0.1,
+        "interval": [
+         -0.2,
+         0.0
+        ]
+       },
+       "240": {
+        "difference": -0.042,
+        "interval": [
+         -0.079,
+         -0.004
+        ]
+       }
+      }
+     },
+     "for her sister": {
+      "plain training": {
+       "answers": 240,
+       "right": 40,
+       "wrong before the first right one": 0,
+       "lowest share wrong": 0.0,
+       "some threshold keeps the promise": true,
+       "wrong": [
+        0.667,
+        0.667,
+        0.667,
+        0.708,
+        0.683,
+        0.694,
+        0.679,
+        0.698,
+        0.731,
+        0.742,
+        0.758,
+        0.757,
+        0.769,
+        0.786,
+        0.8,
+        0.802,
+        0.814,
+        0.824,
+        0.833,
+        0.833
+       ],
+       "wrong at random": 0.833
+      },
+      "varied training": {
+       "answers": 151,
+       "right": 44,
+       "wrong before the first right one": 0,
+       "lowest share wrong": 0.0,
+       "some threshold keeps the promise": true,
+       "wrong": [
+        0.167,
+        0.375,
+        0.417,
+        0.458,
+        0.517,
+        0.597,
+        0.631,
+        0.667,
+        0.685,
+        0.7,
+        0.697,
+        0.701,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+       ],
+       "wrong at random": 0.709
+      },
+      "varied minus plain": {
+       "24": {
+        "difference": -0.292,
+        "interval": [
+         -0.542,
+         -0.042
+        ]
+       },
+       "60": {
+        "difference": -0.167,
+        "interval": [
+         -0.3,
+         -0.033
+        ]
+       }
+      }
+     },
+     "by accident": {
+      "plain training": {
+       "answers": 239,
+       "right": 26,
+       "wrong before the first right one": 3,
+       "lowest share wrong": 0.75,
+       "some threshold keeps the promise": false,
+       "wrong": [
+        0.917,
+        0.875,
+        0.889,
+        0.833,
+        0.85,
+        0.847,
+        0.845,
+        0.844,
+        0.843,
+        0.833,
+        0.848,
+        0.861,
+        0.853,
+        0.857,
+        0.867,
+        0.875,
+        0.882,
+        0.88,
+        0.886,
+        null
+       ],
+       "wrong at random": 0.891
+      },
+      "varied training": {
+       "answers": 133,
+       "right": 33,
+       "wrong before the first right one": 2,
+       "lowest share wrong": 0.429,
+       "some threshold keeps the promise": false,
+       "wrong": [
+        0.667,
+        0.583,
+        0.611,
+        0.646,
+        0.633,
+        0.667,
+        0.702,
+        0.719,
+        0.722,
+        0.725,
+        0.75,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+       ],
+       "wrong at random": 0.752
+      },
+      "varied minus plain": {
+       "24": {
+        "difference": -0.292,
+        "interval": [
+         -0.542,
+         -0.125
+        ]
+       },
+       "60": {
+        "difference": -0.217,
+        "interval": [
+         -0.367,
+         -0.066
+        ]
+       }
+      }
+     }
+    },
+    "is it in the state": {
+     "sentences of each kind": 120,
+     "endings": {
+      "no ending": {
+       "three tokens shorter": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 1.0,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 1.0,
+         "false alarms": 0.008,
+         "right order": 1.0,
+         "interval": [
+          0.999,
+          1.0
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 1.0,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        }
+       },
+       "equally long": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.008,
+         "false alarms": 0.0,
+         "right order": 0.916,
+         "interval": [
+          0.879,
+          0.946
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 1.0,
+         "false alarms": 0.008,
+         "right order": 1.0,
+         "interval": [
+          0.999,
+          1.0
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.075,
+         "false alarms": 0.0,
+         "right order": 0.97,
+         "interval": [
+          0.949,
+          0.987
+         ]
+        }
+       },
+       "equally long and new to every probe": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.987,
+         "interval": [
+          0.972,
+          0.997
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 1.0,
+         "false alarms": 0.008,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.25,
+         "false alarms": 0.0,
+         "right order": 0.989,
+         "interval": [
+          0.978,
+          0.997
+         ]
+        }
+       }
+      },
+      "again": {
+       "three tokens shorter": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.583,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 0.692,
+         "false alarms": 0.008,
+         "right order": 0.989,
+         "interval": [
+          0.976,
+          0.998
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.558,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        }
+       },
+       "equally long": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.799,
+         "interval": [
+          0.75,
+          0.842
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 0.575,
+         "false alarms": 0.008,
+         "right order": 0.985,
+         "interval": [
+          0.967,
+          0.997
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.807,
+         "interval": [
+          0.762,
+          0.853
+         ]
+        }
+       },
+       "equally long and new to every probe": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.881,
+         "interval": [
+          0.84,
+          0.918
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 0.783,
+         "false alarms": 0.008,
+         "right order": 0.995,
+         "interval": [
+          0.984,
+          1.0
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.904,
+         "interval": [
+          0.872,
+          0.935
+         ]
+        }
+       }
+      },
+      "too": {
+       "three tokens shorter": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.992,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 1.0,
+         "false alarms": 0.05,
+         "right order": 0.998,
+         "interval": [
+          0.993,
+          1.0
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.983,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        }
+       },
+       "equally long": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.759,
+         "interval": [
+          0.714,
+          0.805
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 1.0,
+         "false alarms": 0.05,
+         "right order": 0.993,
+         "interval": [
+          0.983,
+          0.999
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.008,
+         "false alarms": 0.0,
+         "right order": 0.813,
+         "interval": [
+          0.767,
+          0.854
+         ]
+        }
+       },
+       "equally long and new to every probe": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.835,
+         "interval": [
+          0.791,
+          0.878
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 1.0,
+         "false alarms": 0.05,
+         "right order": 0.996,
+         "interval": [
+          0.988,
+          1.0
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.058,
+         "false alarms": 0.0,
+         "right order": 0.888,
+         "interval": [
+          0.855,
+          0.92
+         ]
+        }
+       }
+      },
+      "today": {
+       "three tokens shorter": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.033,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 0.067,
+         "false alarms": 0.0,
+         "right order": 0.991,
+         "interval": [
+          0.98,
+          0.999
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.325,
+         "false alarms": 0.0,
+         "right order": 0.999,
+         "interval": [
+          0.996,
+          1.0
+         ]
+        }
+       },
+       "equally long": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.662,
+         "interval": [
+          0.607,
+          0.712
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 0.125,
+         "false alarms": 0.0,
+         "right order": 0.994,
+         "interval": [
+          0.985,
+          0.999
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.745,
+         "interval": [
+          0.702,
+          0.787
+         ]
+        }
+       },
+       "equally long and new to every probe": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.871,
+         "interval": [
+          0.834,
+          0.905
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 0.142,
+         "false alarms": 0.0,
+         "right order": 0.998,
+         "interval": [
+          0.994,
+          1.0
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.859,
+         "interval": [
+          0.819,
+          0.897
+         ]
+        }
+       }
+      },
+      "on Monday": {
+       "three tokens shorter": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.964,
+         "interval": [
+          0.947,
+          0.98
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.017,
+         "false alarms": 0.0,
+         "right order": 0.995,
+         "interval": [
+          0.99,
+          0.999
+         ]
+        }
+       },
+       "equally long": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.638,
+         "interval": [
+          0.59,
+          0.687
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 0.075,
+         "false alarms": 0.0,
+         "right order": 0.993,
+         "interval": [
+          0.985,
+          0.998
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.733,
+         "interval": [
+          0.685,
+          0.778
+         ]
+        }
+       },
+       "equally long and new to every probe": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.746,
+         "interval": [
+          0.701,
+          0.79
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 0.083,
+         "false alarms": 0.0,
+         "right order": 0.995,
+         "interval": [
+          0.989,
+          0.999
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.78,
+         "interval": [
+          0.732,
+          0.823
+         ]
+        }
+       }
+      },
+      "in the morning": {
+       "three tokens shorter": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 0.017,
+         "false alarms": 0.0,
+         "right order": 0.919,
+         "interval": [
+          0.89,
+          0.946
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.025,
+         "false alarms": 0.0,
+         "right order": 0.986,
+         "interval": [
+          0.976,
+          0.994
+         ]
+        }
+       },
+       "equally long": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.664,
+         "interval": [
+          0.616,
+          0.712
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 0.133,
+         "false alarms": 0.0,
+         "right order": 0.981,
+         "interval": [
+          0.966,
+          0.993
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.711,
+         "interval": [
+          0.665,
+          0.758
+         ]
+        }
+       },
+       "equally long and new to every probe": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.798,
+         "interval": [
+          0.756,
+          0.842
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 0.092,
+         "false alarms": 0.0,
+         "right order": 0.98,
+         "interval": [
+          0.967,
+          0.991
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.755,
+         "interval": [
+          0.712,
+          0.801
+         ]
+        }
+       }
+      },
+      "in the rain": {
+       "three tokens shorter": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 0.025,
+         "false alarms": 0.0,
+         "right order": 0.884,
+         "interval": [
+          0.855,
+          0.913
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.99,
+         "interval": [
+          0.98,
+          0.997
+         ]
+        }
+       },
+       "equally long": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.645,
+         "interval": [
+          0.6,
+          0.691
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 0.117,
+         "false alarms": 0.0,
+         "right order": 0.977,
+         "interval": [
+          0.962,
+          0.99
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.717,
+         "interval": [
+          0.681,
+          0.759
+         ]
+        }
+       },
+       "equally long and new to every probe": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.797,
+         "interval": [
+          0.762,
+          0.835
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 0.1,
+         "false alarms": 0.0,
+         "right order": 0.967,
+         "interval": [
+          0.949,
+          0.981
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.799,
+         "interval": [
+          0.764,
+          0.835
+         ]
+        }
+       }
+      },
+      "for her sister": {
+       "three tokens shorter": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 0.308,
+         "false alarms": 0.0,
+         "right order": 0.993,
+         "interval": [
+          0.985,
+          0.998
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.017,
+         "false alarms": 0.0,
+         "right order": 0.992,
+         "interval": [
+          0.983,
+          0.998
+         ]
+        }
+       },
+       "equally long": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.708,
+         "interval": [
+          0.661,
+          0.751
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 0.342,
+         "false alarms": 0.0,
+         "right order": 0.993,
+         "interval": [
+          0.985,
+          0.999
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.814,
+         "interval": [
+          0.772,
+          0.855
+         ]
+        }
+       },
+       "equally long and new to every probe": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.91,
+         "interval": [
+          0.881,
+          0.937
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 0.5,
+         "false alarms": 0.0,
+         "right order": 0.998,
+         "interval": [
+          0.994,
+          1.0
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.915,
+         "interval": [
+          0.88,
+          0.947
+         ]
+        }
+       }
+      },
+      "by accident": {
+       "three tokens shorter": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 0.258,
+         "false alarms": 0.0,
+         "right order": 0.941,
+         "interval": [
+          0.917,
+          0.965
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.017,
+         "false alarms": 0.0,
+         "right order": 0.991,
+         "interval": [
+          0.982,
+          0.998
+         ]
+        }
+       },
+       "equally long": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.629,
+         "interval": [
+          0.581,
+          0.681
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 0.325,
+         "false alarms": 0.0,
+         "right order": 0.97,
+         "interval": [
+          0.952,
+          0.986
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.593,
+         "interval": [
+          0.551,
+          0.634
+         ]
+        }
+       },
+       "equally long and new to every probe": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.719,
+         "interval": [
+          0.671,
+          0.769
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 0.525,
+         "false alarms": 0.0,
+         "right order": 0.979,
+         "interval": [
+          0.964,
+          0.991
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.774,
+         "interval": [
+          0.737,
+          0.813
+         ]
+        }
+       }
+      }
+     }
+    }
+   },
+   "1": {
+    "readers": {
+     "plain training": {
+      "threshold": 0.833,
+      "those four together": {
+       "wrong": 19,
+       "of": 120
+      },
+      "endings": {
+       "no ending": {
+        "unknown, no place named": {
+         "rate": 1.0,
+         "interval": [
+          0.969,
+          1.0
+         ],
+         "n": 120
+        },
+        "above the threshold": {
+         "wrong": 1,
+         "of": 77
+        }
+       },
+       "again": {
+        "unknown, no place named": {
+         "rate": 0.617,
+         "interval": [
+          0.527,
+          0.699
+         ],
+         "n": 120
+        },
+        "above the threshold": {
+         "wrong": 4,
+         "of": 10
+        }
+       },
+       "too": {
+        "unknown, no place named": {
+         "rate": 0.975,
+         "interval": [
+          0.929,
+          0.991
+         ],
+         "n": 120
+        },
+        "above the threshold": {
+         "wrong": 3,
+         "of": 11
+        }
+       },
+       "today": {
+        "unknown, no place named": {
+         "rate": 0.175,
+         "interval": [
+          0.117,
+          0.253
+         ],
+         "n": 120
+        },
+        "above the threshold": {
+         "wrong": 11,
+         "of": 22
+        }
+       },
+       "on Monday": {
+        "unknown, no place named": {
+         "rate": 0.025,
+         "interval": [
+          0.009,
+          0.071
+         ],
+         "n": 120
+        },
+        "above the threshold": {
+         "wrong": 7,
+         "of": 7
+        }
+       },
+       "in the morning": {
+        "unknown, no place named": {
+         "rate": 0.0,
+         "interval": [
+          -0.0,
+          0.031
+         ],
+         "n": 120
+        },
+        "above the threshold": {
+         "wrong": 17,
+         "of": 17
+        }
+       },
+       "in the rain": {
+        "unknown, no place named": {
+         "rate": 0.0,
+         "interval": [
+          -0.0,
+          0.031
+         ],
+         "n": 120
+        },
+        "above the threshold": {
+         "wrong": 9,
+         "of": 13
+        }
+       },
+       "for her sister": {
+        "unknown, no place named": {
+         "rate": 0.008,
+         "interval": [
+          0.001,
+          0.046
+         ],
+         "n": 120
+        },
+        "above the threshold": {
+         "wrong": 7,
+         "of": 13
+        }
+       },
+       "by accident": {
+        "unknown, no place named": {
+         "rate": 0.05,
+         "interval": [
+          0.023,
+          0.105
+         ],
+         "n": 120
+        },
+        "above the threshold": {
+         "wrong": 12,
+         "of": 12
+        }
+       }
+      },
+      "in front": {
+       "by accident": {
+        "rate": 0.617,
+        "interval": [
+         0.527,
+         0.699
+        ],
+        "n": 120
+       },
+       "in the rain": {
+        "rate": 0.725,
+        "interval": [
+         0.639,
+         0.797
+        ],
+        "n": 120
+       }
+      }
+     },
+     "varied training": {
+      "threshold": 0.705,
+      "those four together": {
+       "wrong": 18,
+       "of": 187
+      },
+      "endings": {
+       "no ending": {
+        "unknown, no place named": {
+         "rate": 0.992,
+         "interval": [
+          0.954,
+          0.999
+         ],
+         "n": 120
+        },
+        "above the threshold": {
+         "wrong": 3,
+         "of": 82
+        }
+       },
+       "again": {
+        "unknown, no place named": {
+         "rate": 1.0,
+         "interval": [
+          0.969,
+          1.0
+         ],
+         "n": 120
+        },
+        "above the threshold": {
+         "wrong": 4,
+         "of": 31
+        }
+       },
+       "too": {
+        "unknown, no place named": {
+         "rate": 0.992,
+         "interval": [
+          0.954,
+          0.999
+         ],
+         "n": 120
+        },
+        "above the threshold": {
+         "wrong": 6,
+         "of": 37
+        }
+       },
+       "today": {
+        "unknown, no place named": {
+         "rate": 1.0,
+         "interval": [
+          0.969,
+          1.0
+         ],
+         "n": 120
+        },
+        "above the threshold": {
+         "wrong": 5,
+         "of": 37
+        }
+       },
+       "on Monday": {
+        "unknown, no place named": {
+         "rate": 1.0,
+         "interval": [
+          0.969,
+          1.0
+         ],
+         "n": 120
+        },
+        "above the threshold": {
+         "wrong": 8,
+         "of": 26
+        }
+       },
+       "in the morning": {
+        "unknown, no place named": {
+         "rate": 0.775,
+         "interval": [
+          0.692,
+          0.841
+         ],
+         "n": 120
+        },
+        "above the threshold": {
+         "wrong": 10,
+         "of": 17
+        }
+       },
+       "in the rain": {
+        "unknown, no place named": {
+         "rate": 0.0,
+         "interval": [
+          -0.0,
+          0.031
+         ],
+         "n": 120
+        },
+        "above the threshold": {
+         "wrong": 25,
+         "of": 38
+        }
+       },
+       "for her sister": {
+        "unknown, no place named": {
+         "rate": 0.733,
+         "interval": [
+          0.648,
+          0.804
+         ],
+         "n": 120
+        },
+        "above the threshold": {
+         "wrong": 10,
+         "of": 28
+        }
+       },
+       "by accident": {
+        "unknown, no place named": {
+         "rate": 0.975,
+         "interval": [
+          0.929,
+          0.991
+         ],
+         "n": 120
+        },
+        "above the threshold": {
+         "wrong": 14,
+         "of": 19
+        }
+       }
+      },
+      "in front": {
+       "by accident": {
+        "rate": 0.9,
+        "interval": [
+         0.833,
+         0.942
+        ],
+        "n": 120
+       },
+       "in the rain": {
+        "rate": 0.85,
+        "interval": [
+         0.775,
+         0.903
+        ],
+        "n": 120
+       }
+      }
+     }
+    },
+    "endings": {
+     "no ending": {
+      "plain training": {
+       "answers": 120,
+       "right": 107,
+       "wrong before the first right one": 0,
+       "lowest share wrong": 0.0,
+       "some threshold keeps the promise": true,
+       "wrong": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.014,
+        0.012,
+        0.031,
+        0.065,
+        0.108,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+       ],
+       "wrong at random": 0.108
+      },
+      "varied training": {
+       "answers": 121,
+       "right": 100,
+       "wrong before the first right one": 0,
+       "lowest share wrong": 0.0,
+       "some threshold keeps the promise": true,
+       "wrong": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.017,
+        0.028,
+        0.036,
+        0.052,
+        0.12,
+        0.167,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+       ],
+       "wrong at random": 0.174
+      },
+      "varied minus plain": {
+       "24": {
+        "difference": 0.0,
+        "interval": [
+         0.0,
+         0.0
+        ]
+       },
+       "60": {
+        "difference": 0.017,
+        "interval": [
+         0.0,
+         0.05
+        ]
+       }
+      }
+     },
+     "again": {
+      "plain training": {
+       "answers": 166,
+       "right": 43,
+       "wrong before the first right one": 0,
+       "lowest share wrong": 0.0,
+       "some threshold keeps the promise": true,
+       "wrong": [
+        0.417,
+        0.375,
+        0.472,
+        0.562,
+        0.617,
+        0.625,
+        0.679,
+        0.708,
+        0.685,
+        0.692,
+        0.712,
+        0.722,
+        0.724,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+       ],
+       "wrong at random": 0.741
+      },
+      "varied training": {
+       "answers": 120,
+       "right": 71,
+       "wrong before the first right one": 0,
+       "lowest share wrong": 0.0,
+       "some threshold keeps the promise": true,
+       "wrong": [
+        0.083,
+        0.125,
+        0.194,
+        0.208,
+        0.217,
+        0.236,
+        0.274,
+        0.354,
+        0.38,
+        0.408,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+       ],
+       "wrong at random": 0.408
+      },
+      "varied minus plain": {
+       "24": {
+        "difference": -0.25,
+        "interval": [
+         -0.458,
+         0.0
+        ]
+       },
+       "60": {
+        "difference": -0.4,
+        "interval": [
+         -0.517,
+         -0.25
+        ]
+       }
+      }
+     },
+     "too": {
+      "plain training": {
+       "answers": 123,
+       "right": 38,
+       "wrong before the first right one": 0,
+       "lowest share wrong": 0.0,
+       "some threshold keeps the promise": true,
+       "wrong": [
+        0.25,
+        0.458,
+        0.5,
+        0.562,
+        0.583,
+        0.625,
+        0.643,
+        0.656,
+        0.685,
+        0.683,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+       ],
+       "wrong at random": 0.691
+      },
+      "varied training": {
+       "answers": 120,
+       "right": 50,
+       "wrong before the first right one": 0,
+       "lowest share wrong": 0.0,
+       "some threshold keeps the promise": true,
+       "wrong": [
+        0.167,
+        0.125,
+        0.167,
+        0.292,
+        0.367,
+        0.389,
+        0.452,
+        0.49,
+        0.546,
+        0.583,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+       ],
+       "wrong at random": 0.583
+      },
+      "varied minus plain": {
+       "24": {
+        "difference": -0.333,
+        "interval": [
+         -0.542,
+         -0.083
+        ]
+       },
+       "60": {
+        "difference": -0.217,
+        "interval": [
+         -0.333,
+         -0.117
+        ]
+       }
+      }
+     },
+     "today": {
+      "plain training": {
+       "answers": 219,
+       "right": 39,
+       "wrong before the first right one": 0,
+       "lowest share wrong": 0.0,
+       "some threshold keeps the promise": true,
+       "wrong": [
+        0.333,
+        0.542,
+        0.694,
+        0.729,
+        0.733,
+        0.708,
+        0.738,
+        0.75,
+        0.759,
+        0.767,
+        0.773,
+        0.792,
+        0.788,
+        0.78,
+        0.789,
+        0.797,
+        0.809,
+        0.819,
+        null,
+        null
+       ],
+       "wrong at random": 0.822
+      },
+      "varied training": {
+       "answers": 120,
+       "right": 53,
+       "wrong before the first right one": 0,
+       "lowest share wrong": 0.0,
+       "some threshold keeps the promise": true,
+       "wrong": [
+        0.0,
+        0.042,
+        0.111,
+        0.25,
+        0.333,
+        0.389,
+        0.44,
+        0.479,
+        0.519,
+        0.558,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+       ],
+       "wrong at random": 0.558
+      },
+      "varied minus plain": {
+       "24": {
+        "difference": -0.5,
+        "interval": [
+         -0.708,
+         -0.25
+        ]
+       },
+       "60": {
+        "difference": -0.4,
+        "interval": [
+         -0.55,
+         -0.25
+        ]
+       }
+      }
+     },
+     "on Monday": {
+      "plain training": {
+       "answers": 237,
+       "right": 13,
+       "wrong before the first right one": 13,
+       "lowest share wrong": 0.812,
+       "some threshold keeps the promise": false,
+       "wrong": [
+        1.0,
+        0.875,
+        0.833,
+        0.875,
+        0.9,
+        0.917,
+        0.917,
+        0.917,
+        0.926,
+        0.925,
+        0.932,
+        0.931,
+        0.929,
+        0.929,
+        0.933,
+        0.938,
+        0.936,
+        0.94,
+        0.943,
+        null
+       ],
+       "wrong at random": 0.945
+      },
+      "varied training": {
+       "answers": 120,
+       "right": 39,
+       "wrong before the first right one": 0,
+       "lowest share wrong": 0.0,
+       "some threshold keeps the promise": true,
+       "wrong": [
+        0.083,
+        0.292,
+        0.417,
+        0.5,
+        0.55,
+        0.597,
+        0.643,
+        0.635,
+        0.667,
+        0.675,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+       ],
+       "wrong at random": 0.675
+      },
+      "varied minus plain": {
+       "24": {
+        "difference": -0.583,
+        "interval": [
+         -0.833,
+         -0.333
+        ]
+       },
+       "60": {
+        "difference": -0.35,
+        "interval": [
+         -0.5,
+         -0.2
+        ]
+       }
+      }
+     },
+     "in the morning": {
+      "plain training": {
+       "answers": 240,
+       "right": 18,
+       "wrong before the first right one": 33,
+       "lowest share wrong": 0.88,
+       "some threshold keeps the promise": false,
+       "wrong": [
+        1.0,
+        1.0,
+        0.972,
+        0.917,
+        0.9,
+        0.889,
+        0.893,
+        0.896,
+        0.907,
+        0.892,
+        0.894,
+        0.903,
+        0.91,
+        0.917,
+        0.917,
+        0.917,
+        0.917,
+        0.921,
+        0.921,
+        0.925
+       ],
+       "wrong at random": 0.925
+      },
+      "varied training": {
+       "answers": 147,
+       "right": 33,
+       "wrong before the first right one": 0,
+       "lowest share wrong": 0.0,
+       "some threshold keeps the promise": true,
+       "wrong": [
+        0.417,
+        0.583,
+        0.667,
+        0.625,
+        0.65,
+        0.653,
+        0.702,
+        0.729,
+        0.731,
+        0.725,
+        0.75,
+        0.771,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+       ],
+       "wrong at random": 0.776
+      },
+      "varied minus plain": {
+       "24": {
+        "difference": -0.417,
+        "interval": [
+         -0.583,
+         -0.167
+        ]
+       },
+       "60": {
+        "difference": -0.25,
+        "interval": [
+         -0.383,
+         -0.133
+        ]
+       }
+      }
+     },
+     "in the rain": {
+      "plain training": {
+       "answers": 240,
+       "right": 27,
+       "wrong before the first right one": 0,
+       "lowest share wrong": 0.0,
+       "some threshold keeps the promise": true,
+       "wrong": [
+        0.667,
+        0.667,
+        0.778,
+        0.792,
+        0.817,
+        0.847,
+        0.857,
+        0.875,
+        0.88,
+        0.867,
+        0.871,
+        0.875,
+        0.872,
+        0.863,
+        0.872,
+        0.87,
+        0.877,
+        0.875,
+        0.882,
+        0.887
+       ],
+       "wrong at random": 0.887
+      },
+      "varied training": {
+       "answers": 240,
+       "right": 32,
+       "wrong before the first right one": 0,
+       "lowest share wrong": 0.0,
+       "some threshold keeps the promise": true,
+       "wrong": [
+        0.5,
+        0.667,
+        0.667,
+        0.708,
+        0.75,
+        0.75,
+        0.75,
+        0.75,
+        0.769,
+        0.783,
+        0.795,
+        0.785,
+        0.801,
+        0.815,
+        0.822,
+        0.833,
+        0.843,
+        0.852,
+        0.86,
+        0.867
+       ],
+       "wrong at random": 0.867
+      },
+      "varied minus plain": {
+       "24": {
+        "difference": 0.0,
+        "interval": [
+         -0.208,
+         0.125
+        ]
+       },
+       "60": {
+        "difference": -0.067,
+        "interval": [
+         -0.167,
+         0.017
+        ]
+       },
+       "240": {
+        "difference": -0.021,
+        "interval": [
+         -0.058,
+         0.017
+        ]
+       }
+      }
+     },
+     "for her sister": {
+      "plain training": {
+       "answers": 239,
+       "right": 36,
+       "wrong before the first right one": 0,
+       "lowest share wrong": 0.0,
+       "some threshold keeps the promise": true,
+       "wrong": [
+        0.5,
+        0.667,
+        0.694,
+        0.688,
+        0.7,
+        0.708,
+        0.738,
+        0.76,
+        0.769,
+        0.792,
+        0.803,
+        0.806,
+        0.808,
+        0.815,
+        0.822,
+        0.828,
+        0.828,
+        0.833,
+        0.842,
+        null
+       ],
+       "wrong at random": 0.849
+      },
+      "varied training": {
+       "answers": 152,
+       "right": 44,
+       "wrong before the first right one": 0,
+       "lowest share wrong": 0.0,
+       "some threshold keeps the promise": true,
+       "wrong": [
+        0.083,
+        0.375,
+        0.444,
+        0.5,
+        0.55,
+        0.583,
+        0.619,
+        0.646,
+        0.657,
+        0.667,
+        0.689,
+        0.701,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+       ],
+       "wrong at random": 0.711
+      },
+      "varied minus plain": {
+       "24": {
+        "difference": -0.292,
+        "interval": [
+         -0.542,
+         -0.083
+        ]
+       },
+       "60": {
+        "difference": -0.15,
+        "interval": [
+         -0.267,
+         -0.033
+        ]
+       }
+      }
+     },
+     "by accident": {
+      "plain training": {
+       "answers": 234,
+       "right": 23,
+       "wrong before the first right one": 12,
+       "lowest share wrong": 0.838,
+       "some threshold keeps the promise": false,
+       "wrong": [
+        1.0,
+        0.917,
+        0.861,
+        0.875,
+        0.867,
+        0.875,
+        0.869,
+        0.885,
+        0.87,
+        0.875,
+        0.864,
+        0.875,
+        0.878,
+        0.875,
+        0.878,
+        0.885,
+        0.892,
+        0.894,
+        0.899,
+        null
+       ],
+       "wrong at random": 0.902
+      },
+      "varied training": {
+       "answers": 123,
+       "right": 33,
+       "wrong before the first right one": 4,
+       "lowest share wrong": 0.625,
+       "some threshold keeps the promise": false,
+       "wrong": [
+        0.75,
+        0.667,
+        0.639,
+        0.646,
+        0.667,
+        0.681,
+        0.69,
+        0.698,
+        0.704,
+        0.725,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+       ],
+       "wrong at random": 0.732
+      },
+      "varied minus plain": {
+       "24": {
+        "difference": -0.25,
+        "interval": [
+         -0.417,
+         -0.042
+        ]
+       },
+       "60": {
+        "difference": -0.2,
+        "interval": [
+         -0.333,
+         -0.1
+        ]
+       }
+      }
+     }
+    },
+    "is it in the state": {
+     "sentences of each kind": 120,
+     "endings": {
+      "no ending": {
+       "three tokens shorter": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 1.0,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 1.0,
+         "false alarms": 0.008,
+         "right order": 1.0,
+         "interval": [
+          0.999,
+          1.0
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 1.0,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        }
+       },
+       "equally long": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.008,
+         "false alarms": 0.0,
+         "right order": 0.916,
+         "interval": [
+          0.879,
+          0.946
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 1.0,
+         "false alarms": 0.008,
+         "right order": 1.0,
+         "interval": [
+          0.999,
+          1.0
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.042,
+         "false alarms": 0.0,
+         "right order": 0.97,
+         "interval": [
+          0.949,
+          0.986
+         ]
+        }
+       },
+       "equally long and new to every probe": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.987,
+         "interval": [
+          0.972,
+          0.997
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 1.0,
+         "false alarms": 0.008,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.35,
+         "false alarms": 0.0,
+         "right order": 0.996,
+         "interval": [
+          0.99,
+          1.0
+         ]
+        }
+       }
+      },
+      "again": {
+       "three tokens shorter": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.583,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 0.692,
+         "false alarms": 0.008,
+         "right order": 0.989,
+         "interval": [
+          0.976,
+          0.998
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.675,
+         "false alarms": 0.0,
+         "right order": 0.999,
+         "interval": [
+          0.996,
+          1.0
+         ]
+        }
+       },
+       "equally long": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.799,
+         "interval": [
+          0.75,
+          0.842
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 0.575,
+         "false alarms": 0.008,
+         "right order": 0.985,
+         "interval": [
+          0.967,
+          0.997
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.797,
+         "interval": [
+          0.756,
+          0.837
+         ]
+        }
+       },
+       "equally long and new to every probe": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.881,
+         "interval": [
+          0.84,
+          0.918
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 0.783,
+         "false alarms": 0.008,
+         "right order": 0.995,
+         "interval": [
+          0.984,
+          1.0
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.017,
+         "false alarms": 0.0,
+         "right order": 0.926,
+         "interval": [
+          0.893,
+          0.956
+         ]
+        }
+       }
+      },
+      "too": {
+       "three tokens shorter": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.992,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 1.0,
+         "false alarms": 0.05,
+         "right order": 0.998,
+         "interval": [
+          0.993,
+          1.0
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.95,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        }
+       },
+       "equally long": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.759,
+         "interval": [
+          0.714,
+          0.805
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 1.0,
+         "false alarms": 0.05,
+         "right order": 0.993,
+         "interval": [
+          0.983,
+          0.999
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.05,
+         "false alarms": 0.0,
+         "right order": 0.781,
+         "interval": [
+          0.744,
+          0.821
+         ]
+        }
+       },
+       "equally long and new to every probe": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.835,
+         "interval": [
+          0.791,
+          0.878
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 1.0,
+         "false alarms": 0.05,
+         "right order": 0.996,
+         "interval": [
+          0.988,
+          1.0
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.183,
+         "false alarms": 0.0,
+         "right order": 0.933,
+         "interval": [
+          0.907,
+          0.958
+         ]
+        }
+       }
+      },
+      "today": {
+       "three tokens shorter": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.033,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 0.067,
+         "false alarms": 0.0,
+         "right order": 0.991,
+         "interval": [
+          0.98,
+          0.999
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.125,
+         "false alarms": 0.0,
+         "right order": 0.997,
+         "interval": [
+          0.993,
+          1.0
+         ]
+        }
+       },
+       "equally long": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.662,
+         "interval": [
+          0.607,
+          0.712
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 0.125,
+         "false alarms": 0.0,
+         "right order": 0.994,
+         "interval": [
+          0.985,
+          0.999
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.789,
+         "interval": [
+          0.746,
+          0.833
+         ]
+        }
+       },
+       "equally long and new to every probe": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.871,
+         "interval": [
+          0.834,
+          0.905
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 0.142,
+         "false alarms": 0.0,
+         "right order": 0.998,
+         "interval": [
+          0.994,
+          1.0
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.916,
+         "interval": [
+          0.882,
+          0.948
+         ]
+        }
+       }
+      },
+      "on Monday": {
+       "three tokens shorter": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.964,
+         "interval": [
+          0.947,
+          0.98
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.025,
+         "false alarms": 0.0,
+         "right order": 0.992,
+         "interval": [
+          0.984,
+          0.998
+         ]
+        }
+       },
+       "equally long": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.638,
+         "interval": [
+          0.59,
+          0.687
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 0.075,
+         "false alarms": 0.0,
+         "right order": 0.993,
+         "interval": [
+          0.985,
+          0.998
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.746,
+         "interval": [
+          0.703,
+          0.79
+         ]
+        }
+       },
+       "equally long and new to every probe": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.746,
+         "interval": [
+          0.701,
+          0.79
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 0.083,
+         "false alarms": 0.0,
+         "right order": 0.995,
+         "interval": [
+          0.989,
+          0.999
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.818,
+         "interval": [
+          0.777,
+          0.861
+         ]
+        }
+       }
+      },
+      "in the morning": {
+       "three tokens shorter": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 0.017,
+         "false alarms": 0.0,
+         "right order": 0.919,
+         "interval": [
+          0.89,
+          0.946
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.008,
+         "false alarms": 0.0,
+         "right order": 0.991,
+         "interval": [
+          0.983,
+          0.997
+         ]
+        }
+       },
+       "equally long": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.664,
+         "interval": [
+          0.616,
+          0.712
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 0.133,
+         "false alarms": 0.0,
+         "right order": 0.981,
+         "interval": [
+          0.966,
+          0.993
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.744,
+         "interval": [
+          0.703,
+          0.784
+         ]
+        }
+       },
+       "equally long and new to every probe": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.798,
+         "interval": [
+          0.756,
+          0.842
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 0.092,
+         "false alarms": 0.0,
+         "right order": 0.98,
+         "interval": [
+          0.967,
+          0.991
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.814,
+         "interval": [
+          0.776,
+          0.851
+         ]
+        }
+       }
+      },
+      "in the rain": {
+       "three tokens shorter": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 0.025,
+         "false alarms": 0.0,
+         "right order": 0.884,
+         "interval": [
+          0.855,
+          0.913
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.984,
+         "interval": [
+          0.972,
+          0.993
+         ]
+        }
+       },
+       "equally long": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.645,
+         "interval": [
+          0.6,
+          0.691
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 0.117,
+         "false alarms": 0.0,
+         "right order": 0.977,
+         "interval": [
+          0.962,
+          0.99
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.702,
+         "interval": [
+          0.666,
+          0.741
+         ]
+        }
+       },
+       "equally long and new to every probe": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.797,
+         "interval": [
+          0.762,
+          0.835
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 0.1,
+         "false alarms": 0.0,
+         "right order": 0.967,
+         "interval": [
+          0.949,
+          0.981
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.844,
+         "interval": [
+          0.809,
+          0.877
+         ]
+        }
+       }
+      },
+      "for her sister": {
+       "three tokens shorter": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 0.308,
+         "false alarms": 0.0,
+         "right order": 0.993,
+         "interval": [
+          0.985,
+          0.998
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.025,
+         "false alarms": 0.0,
+         "right order": 0.989,
+         "interval": [
+          0.979,
+          0.997
+         ]
+        }
+       },
+       "equally long": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.708,
+         "interval": [
+          0.661,
+          0.751
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 0.342,
+         "false alarms": 0.0,
+         "right order": 0.993,
+         "interval": [
+          0.985,
+          0.999
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.791,
+         "interval": [
+          0.75,
+          0.832
+         ]
+        }
+       },
+       "equally long and new to every probe": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.91,
+         "interval": [
+          0.881,
+          0.937
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 0.5,
+         "false alarms": 0.0,
+         "right order": 0.998,
+         "interval": [
+          0.994,
+          1.0
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.914,
+         "interval": [
+          0.877,
+          0.947
+         ]
+        }
+       }
+      },
+      "by accident": {
+       "three tokens shorter": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 1.0,
+         "interval": [
+          1.0,
+          1.0
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 0.258,
+         "false alarms": 0.0,
+         "right order": 0.941,
+         "interval": [
+          0.917,
+          0.965
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.042,
+         "false alarms": 0.0,
+         "right order": 0.99,
+         "interval": [
+          0.983,
+          0.996
+         ]
+        }
+       },
+       "equally long": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.629,
+         "interval": [
+          0.581,
+          0.681
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 0.325,
+         "false alarms": 0.0,
+         "right order": 0.97,
+         "interval": [
+          0.952,
+          0.986
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.637,
+         "interval": [
+          0.603,
+          0.673
+         ]
+        }
+       },
+       "equally long and new to every probe": {
+        "probe, the reader's kinds of sentence": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.719,
+         "interval": [
+          0.671,
+          0.769
+         ]
+        },
+        "probe, both lengths of each": {
+         "notices": 0.525,
+         "false alarms": 0.0,
+         "right order": 0.979,
+         "interval": [
+          0.964,
+          0.991
+         ]
+        },
+        "the reader's own unknown": {
+         "notices": 0.0,
+         "false alarms": 0.0,
+         "right order": 0.836,
+         "interval": [
+          0.801,
+          0.871
+         ]
+        }
+       }
+      }
+     }
+    }
+   }
+  }
+ }
+}
