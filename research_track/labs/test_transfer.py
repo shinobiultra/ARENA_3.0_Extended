@@ -6,6 +6,7 @@ from io import BytesIO
 
 import nbformat
 
+from research_track.activities import activities
 from research_track.course import ROOT, WEEKS, block_for, load
 from research_track.labs.weekly import notebook_pack
 from research_track.transfer import (
@@ -78,6 +79,23 @@ def test_new_cases_stay_with_their_weeks_and_hide_the_solution():
                     assert section.index("<summary>Hint") < section.index("<summary>Solution")
                 else:
                     assert panels == 1
+
+
+def test_paper_cases_carry_their_teaching_sources_into_the_weekly_download():
+    course = load()
+    paper_cases = {"anthropic_cases", "goodfire_cases"}
+    by_case = {
+        (row.guide, row.weeks[0]): row for row in activities(course) if row.guide in paper_cases
+    }
+    with zipfile.ZipFile(BytesIO(notebook_pack(course))) as archive:
+        index = archive.read("START-HERE.md").decode()
+        for guide in paper_cases:
+            for week in cases(guide):
+                row = by_case[guide, week]
+                doc = nbformat.reads(archive.read(f"ARENA-{week}.ipynb").decode(), as_version=4)
+                case = next(c.source for c in doc.cells if c.id == guide)
+                assert row.sources and row.names in index
+                assert all(f"]({url})" in case for _, url in row.sources)
 
 
 def test_offline_finder_retains_all_sources_and_revisits():

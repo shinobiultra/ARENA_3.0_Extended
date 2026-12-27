@@ -112,7 +112,7 @@ def activity_index(course: Course) -> list[str]:
         "",
         (
             "Choose one activity for your week. Search this list by question, course or teaching "
-            "resource. A paper comparison may draw only on the assigned research. Open the weekly "
+            "resource. Try the prediction before looking up the borrowed method. Open the weekly "
             "notebook for the short cases. Math workshops and paper labs need the full checkout or "
             "study pack. Each replaces part of the existing investigation."
         ),
