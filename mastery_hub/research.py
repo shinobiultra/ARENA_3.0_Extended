@@ -559,8 +559,16 @@ def review(course: Course, week: str) -> None:
             t = course.targets[code]
             source = course.readings.get(code, t)
             st.markdown(course.prompt(code, stage))
+            example = course.review_example(code, stage)
+            if example:
+                st.markdown(
+                    "**Or use this example instead.** Predict first and give a reason. "
+                    + example["prompt"]
+                )
             with st.expander(f"Check · {source['title']}"):
                 st.markdown(f"**{t['focus']}.** {t['principle']}")
+                if example:
+                    st.markdown(f"**Alternative example.** {example['check']}")
                 if t["kind"] == "math":
                     nav(link("Whiteboard derivations", week=week, guide="math"))
                 else:

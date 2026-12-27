@@ -94,6 +94,12 @@ def review_notes(course: Course, week: str) -> str:
                 t = course.targets[code]
                 parts.append(f"**{code}** · {course.prompt(code, stage)}")
                 check = f"- **{code} · {t['focus']}** · {t['principle']}"
+                if example := course.review_example(code, stage):
+                    parts.append(
+                        "**Or use this example instead.** Predict first and give a reason. "
+                        + example["prompt"]
+                    )
+                    check += f"\n  - **Alternative example.** {example['check']}"
                 for ref in t["assignment_ids"]:
                     reading = course.readings[ref]
                     check += f"\n  - [{reading['title']}]({reading['url']}) · {reading['task']}"

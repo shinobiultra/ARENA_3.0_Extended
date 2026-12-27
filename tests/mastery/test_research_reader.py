@@ -192,6 +192,19 @@ def test_block_investigation_uses_only_its_week_and_local_images(tmp_path, monke
     ]
 
 
+def test_review_examples_have_a_question_and_a_collapsed_check():
+    course = load()
+    for code, example in course.review_examples.items():
+        slot = "r2" if example["stage"] == "change" else "r3"
+        reader = app(week=f"W{course.targets[code][slot]:02d}")
+        assert body(reader).count(example["prompt"]) == 1
+        assert body(reader).count(example["check"]) == 1
+        source = course.readings.get(code, course.targets[code])
+        check = next(e for e in reader.expander if e.label == f"Check · {source['title']}")
+        feedback = "\n".join(section.value for section in check.markdown)
+        assert example["check"] in feedback and example["prompt"] not in feedback
+
+
 def test_statistics_variations_are_asked_two_weeks_later():
     course = load()
     for i, week in enumerate(WEEKS[2:12]):
