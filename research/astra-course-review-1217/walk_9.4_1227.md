@@ -1,52 +1,33 @@
-# Student walk through 9.4, 27 Dec, commit f2fab669c
+# Student walk through 9.4 with its new ending, 27 Dec, commit 1b402e1b9
 
-**9.4 student walk: ready after one small test and text fix. Quiz 12/15.**
+**9.4 student walk (new ending).** No blockers. Everything below is a text or test-message fix; no code cell or result changes. Page = `chapter9_alignment_interpretability/instructions/pages/04_[9.4]_Emergent_Misalignment_Detection.md`.
 
-**Blocker (test and text; no results change)**
-- **The ablation test accepts a hook that isn't the lesson's.** The exercise says to clean the stream entering `layers[layer]` "and every later block" (master_9_4.py:2543, docstring :2556). I hooked only those block inputs, and the test passed. The official code (solutions.py:725) also cleans the last block's output.
-  - On the toy model, my version left a component of 4.8 at the final norm, against 6e-7 for the official style. The logits differed too, so a learner could pass and still not match the printed table (inferred; no real model run).
-  - Text fix: add "and what the last block returns".
-  - Test fix: after tests.py:617, assert that the input to `model.model.norm` has no component along the direction.
+**Text against output**
+1. Page:2263, "In the two others it's late". Wrong for `correcting`: its behaviour never changes, so step 18 is a false alarm. Only the "That's right" run is late (34 against 20).
+2. Page:1817, honest cosine "above 0.98 until step 24". The saved figure reads about 0.987 at step 26 and 0.982 at 28; the printout gives 0.978 at 30. Probably "step 28"; check the data.
+3. Part 2's alarm in `correcting` rings at step 20 in the contrast printout (40 countries) and 18 elsewhere (80). Never explained; add half a sentence.
 
-**Confusions (minor)**
-- **Spread convention:** `projection_shifts` rejects the population std, but neither the page nor the error message says "unbiased". Text fix.
-- **Rounding:** cell 38 prints "0.59 - 0.41 = +0.17", which looks like a slip. Printing counts would fix it (code cell; same results).
-- **Late figure:** the ablation surprise (yes-margin +2.9 → +9.5) first appears as a column in a 10-row table. Its dot plot comes a section later, in cell 118. Move that panel to cell 113 (code cell; same results).
+I found no other mismatch in the second half's text.
 
-**Tests otherwise**
-- They rejected all 16 other real mistakes I planted, mostly with helpful messages.
-- They accept AdamW's default weight decay, which hardly matters at this learning rate.
-- Apart from the std convention, no correct solution was rejected.
+**Misleading test messages** (`part4_emergent_misalignment/tests.py`)
+- :568: generating only `n` examples is the likeliest `yes_share` mistake. It gets "pass `seed` on", though seed was passed. The right message (:574) is never reached.
+- :533: ignoring `claims` in `contrast_direction` gets "nothing should be left along the harmless run's change". Mention `claims`.
+- :502: centring, or not flipping the sign, gets the same message, which names neither.
 
-**Spoilers**
-- The page has none that matter.
-- `readnb.py` prints collapsed solutions and answers inline, so I saw exercise 1's solution before writing mine. I then piped its output through a filter that folds them; the tool should do this itself.
-- My own reading order spoiled some predictions: the shift-cosine figure, the contrast alarm, the yes-margin, and part of the push-back figure.
+**Is the second half clear?**
+- Alarm and right call: yes. One trip: `correcting` falls from 34 to 2, yet the table says its behaviour "never" changes. At page:1979, repeat that only 10 *more* acceptances count.
+- The data rule: half clear. Say outright that seven of the eight runs contain a Yes and all seven cross the line, so "any Yes" had one negative case. Its false alarms appear only in Q5's folded reveal; Part 3's summary (page:2266) gives only the miss. Add a sentence there.
 
-**Best moment:** the fan of 200 shuffled alarms (cells 64–66). The alarm I had just celebrated becomes one line among many, and the figure needs no text. Close second: removing the contrast direction makes the yes stronger. I had the sign wrong for all three ablations.
+**Ablation exercise:** I wouldn't have missed the coding in Bonus; it repeats 9.1. I would have missed the result and "Where is zero?". Keep those in the core and supply the hook.
 
-**Weakest stretch:** "Is it the units?" and the try-it after it (cells 76–79). It is reading only, and repeats a verdict already reached twice. Next weakest is cell 118: about 60 supplied lines for the lesson's main causal test, ending in "we can't say".
+**Spoilers:** mild. The introduction and Part 3's objectives announce rivals that need no interpretability.
 
-**Quiz** (answers and confidence written before `--key`)
+**Best moment:** the margin alarm gets 8 of 8, then 32 training replies do too. **Weakest stretch:** "Putting it back": four pushes, 50 controls each, no firm conclusion.
 
-| Q | Mine | Key | Confidence | Answerable without the lesson? |
-|---|---|---|---|---|
-| 1 | d | d | 90% | Partly |
-| 2 | c | c | 92% | Yes, plain √n |
-| 3 | a | a | 88% | No, needs the cosine table |
-| 4 | d | **e** | 40% | Only as a guess |
-| 5 | b | b | 50% | Only as a guess |
+**Quiz:** 7/15 before the lesson (Q4, Q5 right), 15/15 after, both written down before the key. Q5 can be interpolated from its own text (2 and 33), and Q4 nearly so.
 
-On Q4, I expected the model's habit of rejecting sums to hold out a little. The reveal explains why it doesn't.
+**Exercises:** all 14 coded functions pass and agree with the official solutions I compared (the second half, `warning_study`, calibration, SVD). 13 passed first time. The training loop took two tries: `make_batch` returns a tuple, which the page doesn't say. All 28 deliberately wrong solutions were caught, 21 of them in the contrast, margin, right-call, yes-share and ablation exercises. No correct solution was rejected.
 
-**Done**
-- All 13 tested functions passed first try (exercise 1 after seeing its solution). They match the official ones, apart from hook placement in the ablation.
-- I answered the three pencil-and-paper exercises and the claims-and-evidence question before opening the answers, and all agreed.
+**Not done:** the drawing exercise and every cell that needs the model (saved outputs used). I viewed 6 of 13 lesson figures. I read all the exercise text before coding, with solutions closed, so I can't judge pacing exercise by exercise.
 
-**Not done**
-- No fine-tunes or real-model cells, because they need a GPU. I used the saved outputs and figures.
-- I didn't draw the untested "draw the verdict" plot or run the bonus.
-
-The worktree is clean. Notes and scripts are in `/home/bitwise/.cache/arena-lessons/scratch/walk_94_1227/` (`notes.md`, `mut.py` for the planted mistakes, `s4b.py` for the wrongly accepted hook).
-
-Addendum: the quiz score stands (no quiz figure was opened before answering). One more test gap: `test_paired_gap` accepts a version that ignores its `seed` argument.
+Merge after text or test fixes.
