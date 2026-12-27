@@ -557,3 +557,144 @@ def test_voucher_recall_gap_reaches_extremes_on_distinct_order_completions():
             recalls.append(caught / wrong)
         gaps.append(recalls[1] - recalls[0])
     np.testing.assert_allclose(env["voucher_recall_gap"](a, b, weights), [min(gaps), max(gaps)])
+
+
+def test_shared_phrase_bank_matches_random_index_order():
+    from fractions import Fraction
+    from itertools import combinations, permutations
+
+    env = solved("W01", "comparisons")
+    win = env["phrase_win_chance"]
+    others = [-3, -1, -1, 0, 0, 2]
+    for m in range(len(others) + 1):
+        won = total = 0
+        for draws in combinations(others, m):
+            scores = [-1, *draws]
+            for order in permutations(range(m + 1)):
+                won += max(order, key=scores.__getitem__) == 0
+                total += 1
+        assert win(-1, others, m) == Fraction(won, total)
+
+
+def test_donor_slot_bounds_match_joint_cube_completions():
+    from itertools import product
+
+    env = solved("W21", "comparisons")
+    bounds = env["donor_slot_bounds"]
+    right = [3, 1, 1, 2]
+    cap = 2
+    for wrong in ([None] * 4, [1, None, 1, None], [None, 3, 0, None], [5, None, None, 0]):
+        choices = [
+            range(y - cap, y + cap + 1) if z is None else [z]
+            for y, z in zip(right, wrong, strict=True)
+        ]
+        gaps = []
+        for a, b, c, d in product(*choices):
+            if max(abs(a - b), abs(a - c), abs(b - d), abs(c - d)) <= cap:
+                gaps.append((sum(right) - a - b - c - d) / 4)
+        assert bounds(right, wrong, cap) == ((min(gaps), max(gaps)) if gaps else None)
+
+
+def test_w05_pair_variance_matches_every_leave_one_out_update():
+    from itertools import product
+
+    env = solved("W05", "comparisons")
+    moments = env["blue_gradient_moments"]
+    p = np.array([0.13, 0.37, 0.50])
+    errors = np.array([0.2, 2.1, 14.5])
+
+    def exact_variance(n):
+        draws = np.array(list(product(range(len(p)), repeat=n)))
+        mass = p[draws].prod(axis=1)
+        rewards = -np.log2(errors[draws])
+        other_mean = (rewards.sum(axis=1, keepdims=True) - rewards) / (n - 1)
+        gradient = ((rewards - other_mean) * ((draws == 0) - p[0])).mean(axis=1)
+        return mass @ (gradient - mass @ gradient) ** 2
+
+    reward = -np.log2(errors)
+    mean = p[0] * (reward[0] - p @ reward)
+    np.testing.assert_allclose(
+        moments(p, errors, 5), [mean, exact_variance(2) / 10, exact_variance(5)]
+    )
+
+
+def test_w27_recovers_opposite_weak_slopes_without_leaking_to_the_past():
+    env = solved("W27", "comparisons")
+    point = np.array([1.0, 2.0, -3.0])
+    h = 2.0**-17
+    gain = 3 * h**2
+
+    def block(v):
+        x, y, z = v - point
+        return np.array([3 * x, 2 * y - x, 256 + z + gain * (x - y) + 3 * (x - y) ** 3])
+
+    real, full, half, corrected = env["probe_token_slopes"](block, point, h)
+    for check in (real, full):
+        np.testing.assert_array_equal(check[2, :2], [0, 0])
+    np.testing.assert_array_equal(half[2, :2], [3 * gain / 4, -3 * gain / 4])
+    np.testing.assert_array_equal(corrected, [[3, 0, 0], [-1, 2, 0], [gain, -gain, 1]])
+
+
+def test_w15_only_quarter_turns_match_three_aliases():
+    env = solved("W15", "comparisons")
+    probe = env["hue_probes"]
+    # Equal chord lengths put each phase at +a or -a modulo 360.
+    # Of 1, 7, 13 only 7 can oppose 1 without all three landing on the x axis.
+    # Then 8a and 12a are multiples of 360, leaving the two quarter turns.
+    grid = list(range(360))
+    turns = [13, 1, 7, 2]
+    assert probe([0, 60, 120], turns, grid) == ([13, 1, 7], [90, 270])
+    assert probe([0, 60, 30], turns, grid) == ([13, 1], [])
+    large = [1, 5 + 360 * 10**15]
+    assert probe([0, 90, 180, 270], large, [60]) == (large, [60])
+
+
+def test_w17_odd_cycle_only_fixes_its_own_component():
+    env = solved("W17", "comparisons")
+    drop = env["pair_ablation"]
+    # A five-cycle and a branch, plus a separate square.
+    weights = dict(zip("ABCDEFGHIJ", [0.5, -2.5, 1.5, 3.5, -4.5, 7.5, 2.5, 1.5, 6.5, -1.5]))
+    edges = ["FA", "GH", "DE", "BC", "CD", "IJ", "AB", "JG", "HI", "EA"]
+    rows = [(p, int(weights[p[0]] + weights[p[1]])) for p in edges]
+    for v in "ABCDEF":
+        assert drop(rows, v) == -weights[v]
+    for v in "GHIJ":
+        assert drop(rows, v) is None
+        assert drop(rows + [("FG", 10)], v) == -weights[v]
+
+
+def test_partial_foldover_separates_label_effect_from_grader_history():
+    env = solved("W37", "comparisons")
+    for shift in (-2.5, 0, 3):
+        rows = []
+        for grader, parity in ((-1, -1), (1, 1), (1, -1), (-1, 1)):
+            cells = []
+            for label, prefix in ((-1, -1), (-1, 1), (1, -1), (1, 1)):
+                history = parity * label * prefix
+                cells.append(
+                    50
+                    + 4 * history
+                    + 8 * history * grader
+                    + 3 * label * history
+                    + (shift * grader - 2) * label * prefix
+                )
+            rows.append(cells)
+        apparent, badge, forecast = env["grader_switches"](rows[:3])
+        actual = (rows[3][3] - rows[3][1]) - (rows[3][2] - rows[3][0])
+        # Each interaction is four times its coefficient. A forecast error on D
+        # is twice the difference between the two grader interactions.
+        np.testing.assert_allclose(
+            [apparent, badge, forecast - actual], [24, 4 * shift - 8, 16 * shift]
+        )
+
+
+def test_rebuilt_curves_need_bends_from_both_grids():
+    env = solved("W55", "comparisons")
+    left = ([0, 1, 4], [0.5, 1, 0.25])
+    right = ([0, 3, 4], [0.5, 0.5, 0.75])
+    # On [0,1], [1,3], [3,4] the signed gaps run 0 to .5, .5 to 0 and 0 to -.5.
+    # Integrate each squared ramp directly, using width times peak squared over three.
+    for original, rebuilt, failures in ((left, right, (4, None)), (right, left, (None, 4))):
+        rms, first, second = env["dose_rebuild"](original, rebuilt)
+        np.testing.assert_allclose(rms, 0.5 / np.sqrt(3))
+        assert (first, second) == failures
