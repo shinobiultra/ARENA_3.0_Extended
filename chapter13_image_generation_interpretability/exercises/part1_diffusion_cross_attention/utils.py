@@ -190,7 +190,7 @@ def show_grid(images: t.Tensor, titles: list[str] | None = None, columns: int = 
     """Show a batch of images [n, 3, H, W] as a grid with one title per image."""
     n = images.shape[0]
     rows = math.ceil(n / columns)
-    fig, axes = plt.subplots(rows, columns, figsize=(columns * scale, rows * scale * 1.15), squeeze=False)
+    fig, axes = plt.subplots(rows, columns, figsize=(columns * scale, rows * scale * (1.4 if titles else 1.15) + 0.3), squeeze=False)
     for i, ax in enumerate(axes.flat):
         ax.axis("off")
         if i < n:
@@ -602,15 +602,15 @@ def plot_contest(
     top, bottom = fig.subfigures(2, 1, height_ratios=[3.3 * len(examples), 3.6])
     for panel, (title, word) in zip(top.subfigures(len(examples), 1, squeeze=False)[:, 0], examples.items()):
         first, second = word.colour, second_colour(word)
-        panel.suptitle(f"{title}: {word.prompt.split(',')[0]}", fontsize=11)
+        panel.suptitle(f"{title}: {word.prompt.split(',')[0]}", fontsize=11, fontweight="bold")
         for ax, (name, image) in zip(panel.subplots(1, 4), {
             f'all tokens: "{first}"': word.picture,
             f'all tokens: "{second}"': second_pictures[word.key],
-            f'its own token: "{first}",\nall the others: "{second}"': mixture_1[word.key],
-            f'where the cells looked\nat the token "{first}"': own_token_maps[word.key],
+            f'its own token: "{first}", the others: "{second}"': mixture_1[word.key],
+            f'looks at that token "{first}"': own_token_maps[word.key],
         }.items()):
             ax.imshow(image, cmap="inferno")
-            ax.set_title(name, fontsize=10)
+            ax.set_title(name, fontsize=9.5)
             ax.axis("off")
 
     left, right = bottom.subplots(1, 2, width_ratios=[1.7, 1])

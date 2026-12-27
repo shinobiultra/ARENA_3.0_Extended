@@ -1049,7 +1049,7 @@ for label, prompts in {"the right words": (right_colour, right_shape), "no words
 fig, ax = plt.subplots(figsize=(7, 3.5))
 smooth = np.convolve(losses, np.ones(50) / 50, mode="valid")
 ax.plot(smooth)
-ax.set(yscale="log", xlabel="training step", ylabel="noise-prediction loss (50-step mean)", title="Training the tiny diffusion model")
+ax.set(yscale="log", ylim=(None, 2), xlabel="training step", ylabel="noise-prediction loss (50-step mean)", title="Training the tiny diffusion model")
 ax.axhline(1.0, color="gray", ls=":", label="predicting zero noise")
 ax.legend()
 plt.show()
@@ -1072,7 +1072,10 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_TRAINING</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">1.42M parameters, 8000 steps in 260 s
+mean loss over the first 50 steps 0.774, over the last 500 0.0038
+loss on 1,000 fresh scenes with the right words: 0.0039
+loss on 1,000 fresh scenes with no words: 0.0043</pre>
 
 </details>
 
@@ -1315,7 +1318,9 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_SAMPLERS</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">DDPM, 1000 steps  prompted colour present in 24 of 24 pictures
+DDIM, 50 steps    prompted colour present in 24 of 24 pictures
+DDIM, 10 steps    prompted colour present in 24 of 24 pictures</pre>
 
 </details>
 
@@ -1665,7 +1670,14 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_TOY</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">            coloured object  grey object  object of the next scene  \
+true word             0.693        0.000                     0.153   
+false word            0.599        0.019                     0.148   
+
+            highest share  
+true word           0.299  
+false word          0.240  
+the true word's highest share is above the false word's in 79% of the scenes</pre>
 
 </details>
 
@@ -1888,7 +1900,8 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_WORDS</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">{'drawn': 108, 'missing': 37, 'unclear': 15} of 160 colour words
+ColourWord('yellow' in 'a red ball next to a yellow cube', seed 0: missing)</pre>
 
 </details>
 
@@ -2089,7 +2102,12 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_POINTING</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">         words  own map  other pictures  highest share
+status                                                
+drawn      108    0.815           0.191          0.012
+missing     33    0.485           0.139          0.007
+drawn    own map - other pictures = +0.62, 95% interval +0.53 to +0.71
+missing  own map - other pictures = +0.35, 95% interval +0.12 to +0.53</pre>
 
 </details>
 
@@ -2492,7 +2510,14 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_RIVAL</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">           own  rival  other pictures  colour mask
+status                                            
+drawn    0.424  0.254           0.050        0.471
+missing  0.147  0.205           0.024        0.007
+drawn    (108 words): own - rival = +0.171, 95% interval +0.117 to +0.222; own map ahead in 71%
+         own - colour mask = -0.047, 95% interval -0.080 to -0.017
+missing  (33 words): own - rival = -0.058, 95% interval -0.128 to +0.004; own map ahead in 33%
+         own - colour mask = +0.140, 95% interval +0.080 to +0.192</pre>
 
 </details>
 '''
@@ -2642,7 +2667,9 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_BLOCK</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">word deleted                     colour still drawn:  8 of 54
+looks at the word blocked        colour still drawn: 39 of 54
+looks at the first 'a' blocked   colour still drawn: 51 of 54</pre>
 
 </details>
 '''
@@ -2934,7 +2961,13 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_SIGNATURE</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">mixture 1: only the others' colour 48, only the own token's colour 13, both 6, neither 41   (the other word's colour is still there in 51 of 62)
+mixture 2: only the others' colour 60, only the own token's colour 9, both 6, neither 33   (the other word's colour is still there in 52 of 62)
+the first colour is drawn in 61% if the others bring it, and in 18% if its own token does
+difference +0.44, 95% interval +0.33 to +0.54; by seed [0.45, 0.53, 0.43, 0.31]
+for comparison, the second prompt without any swap: first colour in 3%, second colour in 71%
+pixel by pixel, mixture 1 is closer to the second prompt's picture than to the first prompt's in 94 of 108
+where the others win, the losing token's map points at the winner's colour in 52% of 48 pictures; maps from other pictures 12% (gap +0.40, +0.27 to +0.54)</pre>
 
 </details>
 
