@@ -358,6 +358,12 @@ def check_set_threshold(function: Callable) -> None:
         assert abs(found - rings) < 0.02, (
             f"With rings={rings}, your alarm rings {found:.2f} times in a right run, on average."
         )
+    two_runs = torch.tensor([[1.0, 5, 3], [2, 4, 6]])
+    threshold = function(two_runs, torch.tensor([-1, -1]))
+    assert (two_runs > threshold).sum() == 2, (
+        "Take two right runs with the numbers 1 to 6. The alarm should ring twice, at 5 and at 6."
+        f" Your threshold is {threshold:g}, and it rings above the threshold, not at it."
+    )
 
 
 def check_in_time(function: Callable) -> None:

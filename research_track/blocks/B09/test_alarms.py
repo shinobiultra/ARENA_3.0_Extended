@@ -241,6 +241,12 @@ def threshold_from_the_first_half(alarm, mistake, rings=1):
     return w45.set_threshold(alarm[:half], torch.full((half,), -1), rings)
 
 
+def threshold_at_the_last_ring(alarm, mistake, rings=1):
+    right = alarm[mistake < 0]
+    values = right[~right.isnan()].sort(descending=True).values
+    return values[round(rings * len(right)) - 1].item()
+
+
 def threshold_from_all_runs(alarm, mistake, rings=1):
     return w45.set_threshold(alarm, torch.full_like(mistake, -1), rings)
 
@@ -311,6 +317,7 @@ def right_runs_count_as_missed(alarm, threshold, mistake):
         (w44, "line_up", steps_without_gaps, "no others"),
         (w45, "set_threshold", threshold_from_the_first_half, "runs without a mistake"),
         (w45, "set_threshold", threshold_from_all_runs, "runs without a mistake"),
+        (w45, "set_threshold", threshold_at_the_last_ring, "above the threshold, not at it"),
         (w45, "set_threshold", threshold_with_the_empty_places, "Leave out"),
         (w45, "set_threshold", always_one_ring, "With rings=3"),
         (w45, "in_time", rings_somewhere, "too early or too late"),
