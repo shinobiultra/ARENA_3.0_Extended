@@ -64,7 +64,8 @@ In this section you will:
 # ! TAGS: []
 
 r'''
-**Prerequisites:** [1.5.2 Grokking & Modular Arithmetic](../../../chapter1_transformer_interp/exercises/part52_grokking_and_modular_arithmetic/1.5.2_Grokking_&_Modular_Arithmetic_exercises.ipynb) for the Fourier circuit, [0.3 Optimization](../../../chapter0_fundamentals/exercises/part3_optimization/0.3_Optimization_exercises.ipynb) for AdamW and [1.1 Transformers from Scratch](../../../chapter1_transformer_interp/exercises/part1_transformer_from_scratch/1.1_Transformer_from_Scratch_exercises.ipynb) for the model.
+**Prerequisites:** [1.5.2 Grokking & Modular Arithmetic](../../../chapter1_transformer_interp/exercises/part52_grokking_and_modular_arithmetic/1.5.2_Grokking_&_Modular_Arithmetic_exercises.ipynb) for the Fourier circuit,
+[0.3 Optimization](../../../chapter0_fundamentals/exercises/part3_optimization/0.3_Optimization_exercises.ipynb) for AdamW and [1.1 Transformers from Scratch](../../../chapter1_transformer_interp/exercises/part1_transformer_from_scratch/1.1_Transformer_from_Scratch_exercises.ipynb) for the model.
 '''
 
 # ! CELL TYPE: markdown
@@ -129,7 +130,8 @@ Try changing the split or extending training, then compare your evidence with th
 r'''
 ## Setup code
 
-The tests run on a CPU in seconds. For training we recommend a GPU. On an NVIDIA GeForce RTX 5090 Laptop GPU, the three main runs took 68–74 seconds each for 12,000 full-batch updates. The whole notebook took 20 minutes 22 seconds, including the optional quiz runs, and peaked at about 1.8 GiB of GPU memory. If you're on CPU, skip the optional trainings and compare your predictions with the saved results.
+The tests run on a CPU in seconds. For training we recommend a GPU. On an NVIDIA GeForce RTX 5090 Laptop GPU, the three main runs took 68–74 seconds each for 12,000 full-batch updates.
+The whole notebook took 20 minutes 22 seconds, including the optional quiz runs, and peaked at about 1.8 GiB of GPU memory. If you're on CPU, skip the optional trainings and compare your predictions with the saved results.
 
 Nothing is downloaded. The five sets of checkpoints we keep take about 520 MiB in your system's temporary folder.
 '''
@@ -330,7 +332,8 @@ With a list of frequencies `f` in `1, ..., (p - 1) // 2`, keep only the modes wh
 The mode `(0, 0, 0)` is never kept: it is the mean of the cube, and says nothing about which answer is right.
 
 `random_fourier_mask(p, seed)` keeps the same number of modes as the full legal mask, but none of the legal ones.
-A real-valued cube has a Fourier transform with `F[-k] = conj(F[k])`, so a mask that keeps `(k_a, k_b, k_c)` must also keep `(-k_a, -k_b, -k_c)`: draw modes in such pairs, using a local `torch.Generator` seeded with `seed`, and reject legal modes and all modes with `k_c = 0`. We'll centre the scores over the answer axis, so including those modes would waste some of the control's budget.
+A real-valued cube has a Fourier transform with `F[-k] = conj(F[k])`, so a mask that keeps `(k_a, k_b, k_c)` must also keep `(-k_a, -k_b, -k_c)`: draw modes in such pairs, using a local `torch.Generator` seeded with `seed`,
+and reject legal modes and all modes with `k_c = 0`. We'll centre the scores over the answer axis, so including those modes would waste some of the control's budget.
 '''
 
 # ! CELL TYPE: code
@@ -906,7 +909,8 @@ Why can the held-out loss worsen while accuracy is creeping up?
 <details>
 <summary>Answer</summary>
 
-A wrong answer costs one mistake regardless of confidence. Cross-entropy charges $-\log p_{\rm true}$, which can get arbitrarily large. Uniform predictions cost $\log(113)\approx4.73$ nats. The orange loss curve climbs above 10 early in seed 0, even as the accuracy starts to improve. The training loss also has repeated spikes. We'll investigate one possible contributor in Part 3.
+A wrong answer costs one mistake regardless of confidence. Cross-entropy charges $-\log p_{\rm true}$, which can get arbitrarily large. Uniform predictions cost $\log(113)\approx4.73$ nats.
+The orange loss curve climbs above 10 early in seed 0, even as the accuracy starts to improve. The training loss also has repeated spikes. We'll investigate one possible contributor in Part 3.
 
 Return to the two prompts from the introduction. At step 200, evaluating the saved seed-0 weights on CPU gives `8` for the training pair `[25, 96, =]` but `19` for the unseen pair `[96, 25, =]`. At step 4,800 the same two prompts both give `8`.
 
@@ -1081,7 +1085,8 @@ Do the largest five represent five equally important waves?
 <details>
 <summary>Answer</summary>
 
-No frequency occurs in all three lists. Seed 0 concentrates 95.3% of its non-constant embedding power in five frequencies, but three stand out even among those five. The bars show norms, so double the height means four times the power. The equal weighting of the positive-frequency bins in the fraction works because $p$ is odd and each has a negative-frequency partner of the same size.
+No frequency occurs in all three lists. Seed 0 concentrates 95.3% of its non-constant embedding power in five frequencies, but three stand out even among those five. The bars show norms, so double the height means four times the power.
+The equal weighting of the positive-frequency bins in the fraction works because $p$ is odd and each has a negative-frequency partner of the same size.
 
 An embedding peak suggests a candidate frequency. It doesn't tell you what the rest of the model does with it.
 </details>
@@ -1437,7 +1442,8 @@ $$
 g(d)=\frac{2\cdot10q}{113}\sum_{k\in K}\cos(2\pi k d/113).
 $$
 
-Each stored peak contributes the same phase at each legal frequency. Averaging over the full table multiplies by $q$, the inverse transform over answers divides by 113, and a conjugate pair gives twice the cosine. Every cosine reaches 1 at zero. No other offset does this because 113 is prime. So even this pure lookup gives the correct top answer on **every** pair after projection. Moving the stored peaks by one moves that maximum with them, giving zero accuracy.
+Each stored peak contributes the same phase at each legal frequency. Averaging over the full table multiplies by $q$, the inverse transform over answers divides by 113, and a conjugate pair gives twice the cosine.
+Every cosine reaches 1 at zero. No other offset does this because 113 is prime. So even this pure lookup gives the correct top answer on **every** pair after projection. Moving the stored peaks by one moves that maximum with them, giving zero accuracy.
 
 Yet the projected loss of 4.465 is close to the uniform 4.727, far above 1.0. This particular lookup doesn't reproduce the size of the early loss drop. A larger score gap would sharpen its projected distribution without changing what it remembers. To test generalisation, always go back to the **unfiltered** predictions on unseen pairs.
 </details>
@@ -1543,8 +1549,18 @@ conserving gradient:        [-4.1223074e-09  2.0611537e-09  2.0611537e-09]   (su
 # ! TAGS: [main]
 
 conserving_run = run_and_measure(TrainConfig(), "try_it_conserving", keep=False, loss_fn=ConservingCrossEntropy.apply)
-print(f"usual cross-entropy, seed 0:      held-out accuracy >= 0.95 at step {first_step(run0, 'test_acc', above=0.95)}, largest held-out loss from step 6000: {float(run0.history['test_loss'][run0.steps >= 6000].max()):.4f}")
-print(f"conserving cross-entropy, seed 0: held-out accuracy >= 0.95 at step {first_step(conserving_run, 'test_acc', above=0.95)}, largest held-out loss from step 6000: {float(conserving_run.history['test_loss'][conserving_run.steps >= 6000].max()):.4f}")
+print(
+    "usual cross-entropy, seed 0:      held-out accuracy >= 0.95 at step "
+    f"{first_step(run0, 'test_acc', above=0.95)}, "
+    "largest held-out loss from step 6000: "
+    f"{float(run0.history['test_loss'][run0.steps >= 6000].max()):.4f}"
+)
+print(
+    "conserving cross-entropy, seed 0: held-out accuracy >= 0.95 at step "
+    f"{first_step(conserving_run, 'test_acc', above=0.95)}, "
+    "largest held-out loss from step 6000: "
+    f"{float(conserving_run.history['test_loss'][conserving_run.steps >= 6000].max()):.4f}"
+)
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -1563,7 +1579,8 @@ Did changing the gradient move both measurements together?
 <details>
 <summary>Answer</summary>
 
-The usual float32 target gradient vanished in our single example. Reconstructing it gave the float64 result to float32 precision. Both training runs first reached 95% at step 4,800. The maximum held-out loss from step 6,000 fell from 0.0095 to a value that rounds to 0.0000. This one seed gives a reason to investigate late spikes further. It can't tell us whether the typical crossing time changes.
+The usual float32 target gradient vanished in our single example. Reconstructing it gave the float64 result to float32 precision. Both training runs first reached 95% at step 4,800.
+The maximum held-out loss from step 6,000 fell from 0.0095 to a value that rounds to 0.0000. This one seed gives a reason to investigate late spikes further. It can't tell us whether the typical crossing time changes.
 </details>
 
 ## Summary of 3️⃣
@@ -1836,7 +1853,8 @@ If you chose a or b, fewer classes didn't guarantee fewer updates. If you chose 
 
 **The mental model.** The embedding peaks in Part 3 suggested looking for individual waves. At step 500 the model already ranks several of the eventual peaks highly, even though its unfiltered predictions on unseen pairs are poor.
 
-If you chose "none" or "some", try a control. Compare each early list with the *other* seed's final list. Each shares just frequency 1 with the other seed. Two independent uniform sets of five out of 56 would share $5\times5/56\approx0.45$ frequencies on average. That's a scale for comparison, not a null distribution for two checkpoints on the same trajectory. Early overlap doesn't tell us that a circuit can already solve the task.
+If you chose "none" or "some", try a control. Compare each early list with the *other* seed's final list. Each shares just frequency 1 with the other seed. Two independent uniform sets of five out of 56 would share $5\times5/56\approx0.45$ frequencies on average.
+That's a scale for comparison, not a null distribution for two checkpoints on the same trajectory. Early overlap doesn't tell us that a circuit can already solve the task.
 </details>
 
 ## What this quiz tested
@@ -2006,7 +2024,8 @@ r'''
 3. **Why do seeds differ so much?** The three main seeds grok at 4,800, 5,800 and 8,000 steps. Look at their restricted-loss curves: do the seeds that grok later also form their circuits later, or do they form it at the same time and take longer to clean up?
 4. **Late-stage generalisation collapse (an exercise).** Train the main recipe for 120,000 steps with `checkpoint_every=1000`. That means ten times as many updates while keeping the same number of checkpoints. Check the held-out accuracy at the end.
    The paper *Late-Stage Generalization Collapse in Grokking* (Prakash and Martin, 2026, [arXiv 2602.02859](https://arxiv.org/abs/2602.02859)) reports models that grok and later lose their generalisation ("anti-grokking").
-   Does yours? For a simple spectral check, flatten and randomly permute the entries of `W_in`, reshape to $m\times n$ and centre and scale to unit entry variance. Call this $X$. Compare the largest eigenvalue of $XX^\top/n$ with the Marchenko–Pastur upper edge $(1+\sqrt{m/n})^2$ for independent standardised entries. Repeat the shuffle to check variability. The edge is an asymptotic reference, so a single exceedance doesn't diagnose collapse.
+   Does yours? For a simple spectral check, flatten and randomly permute the entries of `W_in`, reshape to $m\times n$ and centre and scale to unit entry variance. Call this $X$.
+   Compare the largest eigenvalue of $XX^\top/n$ with the Marchenko–Pastur upper edge $(1+\sqrt{m/n})^2$ for independent standardised entries. Repeat the shuffle to check variability. The edge is an asymptotic reference, so a single exceedance doesn't diagnose collapse.
 5. **A different split.** Change `split_seed` to draw other held-out pairs. Does the grokking step move by more than the seed-to-seed spread you saw?
 
 ## Further reading

@@ -501,8 +501,18 @@ if MAIN:
 
 if MAIN:
     conserving_run = run_and_measure(TrainConfig(), "try_it_conserving", keep=False, loss_fn=ConservingCrossEntropy.apply)
-    print(f"usual cross-entropy, seed 0:      held-out accuracy >= 0.95 at step {first_step(run0, 'test_acc', above=0.95)}, largest held-out loss from step 6000: {float(run0.history['test_loss'][run0.steps >= 6000].max()):.4f}")
-    print(f"conserving cross-entropy, seed 0: held-out accuracy >= 0.95 at step {first_step(conserving_run, 'test_acc', above=0.95)}, largest held-out loss from step 6000: {float(conserving_run.history['test_loss'][conserving_run.steps >= 6000].max()):.4f}")
+    print(
+        "usual cross-entropy, seed 0:      held-out accuracy >= 0.95 at step "
+        f"{first_step(run0, 'test_acc', above=0.95)}, "
+        "largest held-out loss from step 6000: "
+        f"{float(run0.history['test_loss'][run0.steps >= 6000].max()):.4f}"
+    )
+    print(
+        "conserving cross-entropy, seed 0: held-out accuracy >= 0.95 at step "
+        f"{first_step(conserving_run, 'test_acc', above=0.95)}, "
+        "largest held-out loss from step 6000: "
+        f"{float(conserving_run.history['test_loss'][conserving_run.steps >= 6000].max()):.4f}"
+    )
 
 # %%
 
