@@ -40,6 +40,8 @@ The first command with `--fetch` stages files anonymously. Without it the checke
 
 The optional batch needs all 11 components (203.96 GB before cache reuse), the [pinned J++ source](jpp.md), Bash, uv and the full Python environment. Run it inside an existing allocation with one 80 GB BF16 GPU, or with four such GPUs if the scheduler assigns a complete node. Set `CUDA_VISIBLE_DEVICES` to the assigned devices. Keep the same cache as in the staging step. The script runs offline, refuses to overwrite an existing output directory and submits no jobs.
 
+The script reads J++ questions from `data/jlens/evaluations` under the pinned source tree. If your six `lens-eval-*.json` files are staged separately, add their directory as a third argument to `suite.sh`. Set `PYTHON` to the model environment’s interpreter if it lives outside `.venv`, and put `uv` on the batch job’s path. The loaders use the built-in operators so a clean worker can start without downloading optional Hub kernels.
+
 ```bash
 uv run --offline --no-sync python -m research_track.checkpoints.stage jpp jpp27 single-site multilayer latentlens --plan
 bash research_track/checkpoints/suite.sh /tmp/arena-evidence "$jpp_source"

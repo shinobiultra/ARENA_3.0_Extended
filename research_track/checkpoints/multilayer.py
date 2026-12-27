@@ -142,6 +142,7 @@ def run(
         local_files_only=True,
         trust_remote_code=False,
         use_safetensors=True,
+        use_kernels=False,
         dtype=dtype,
         device_map={"": str(device)},
     ).eval()
@@ -163,6 +164,7 @@ def run(
         local_files_only=True,
         trust_remote_code=False,
         use_safetensors=True,
+        use_kernels=False,
         dtype=dtype,
         device_map={"": str(device)},
     ).eval()

@@ -11,16 +11,36 @@ from io import BytesIO
 
 import nbformat as nbf
 
+from research_track.activities import activity_index
 from research_track.course import (
     REVIEW_LABELS,
     ROOT,
-    SCIDEF_TIMING,
     WEEKS,
     Course,
     block_for,
     practice,
 )
-from research_track.transfer import checks, opportunities, reading_index, source_prompt
+from research_track.transfer import (
+    PAPER_LABS,
+    checks,
+    opportunities,
+    paper_path,
+    reading_index,
+    source_prompt,
+)
+
+REPLAY = (
+    "Copy the first code cell into a new code cell immediately before the replay. "
+    "Change one assumption in the copy and run it, then run the replay. "
+    "Keep the original definition and table intact so Restart & Run All reproduces the comparison."
+)
+CHECKOUT = (
+    "For optional course scripts, use the [ARENA extension]"
+    "(https://github.com/shinobiultra/ARENA_3.0_Extended) checkout containing `research_track/`. "
+    "If the folder is missing, select the `integration/extension` branch. "
+    "Run commands from the repository root. Five Experiments lives at "
+    "`research_track/labs/Five-Experiments_exercises.ipynb`."
+)
 
 
 @lru_cache(maxsize=len(WEEKS))
@@ -47,9 +67,10 @@ def calculation(week: str) -> str:
     for node in nodes:
         if isinstance(node, ast.FunctionDef) and node.name in visited:
             entries.append("\n\n" + "\n".join(lines[node.lineno - 1 : node.end_lineno]))
-        if isinstance(node, (ast.Import, ast.ImportFrom)):
-            if any((item.asname or item.name) in needed for item in node.names):
-                entries.append(ast.unparse(node))
+        if isinstance(node, (ast.Import, ast.ImportFrom)) and any(
+            (item.asname or item.name) in needed for item in node.names
+        ):
+            entries.append(ast.unparse(node))
     return "\n".join(entries).strip()
 
 
@@ -58,10 +79,12 @@ def review_notes(course: Course, week: str) -> str:
     seconds = course.seconds(week)
     parts = [
         "## From memory",
-        f"Allow about {seconds // 60} min {seconds % 60:02} s across the week, including the "
-        "statistics question. Reading a source for the first time counts as zero returns. "
-        "Try the questions before opening the checks. After a miss, try a different example "
-        "on another day. If time runs short, reduce new reading and leave skipped prompts behind.",
+        (
+            f"Allow about {seconds // 60} min {seconds % 60:02} s across the week, including the "
+            "statistics question. Reading a source for the first time counts as zero returns. "
+            "Try the questions before opening the checks. After a miss, try a different example "
+            "on another day. If time runs short, reduce new reading and leave skipped prompts behind."
+        ),
     ]
     if WEEKS.index(week) < 10:
         parts.append("Later this week, reconstruct the statistics comparison without notes.")
@@ -79,6 +102,12 @@ def review_notes(course: Course, week: str) -> str:
                 t = course.targets[code]
                 parts.append(f"**{code}** · {course.prompt(code, stage)}")
                 check = f"- **{code} · {t['focus']}** · {t['principle']}"
+                if example := course.review_example(code, stage):
+                    parts.append(
+                        "**Or use this example instead.** Predict first and give a reason. "
+                        + example["prompt"]
+                    )
+                    check += f"\n  - **Alternative example.** {example['check']}"
                 for ref in t["assignment_ids"]:
                     reading = course.readings[ref]
                     check += f"\n  - [{reading['title']}]({reading['url']}) · {reading['task']}"
@@ -90,15 +119,10 @@ def review_notes(course: Course, week: str) -> str:
                 + "\n".join(checks)
                 + "\n\n</details>"
             )
-    papers = course.papers(week)
+    papers = course.paper_prompts(week)
     if papers:
         parts.append("### Optional papers · only revisit papers you read")
-        for paper, stage in papers:
-            parts.append(
-                f"**{stage.title()} · [{paper['title']}]({paper['url']})**  \n{paper[stage]}"
-            )
-            if paper["id"] == "P01":
-                parts.append(SCIDEF_TIMING)
+        parts.extend(prompt for _, prompt in papers)
     if ideas := course.weeks[week].get("ideas"):
         parts.append(
             "### Optional directions\n\nOne can replace your weekly write-up. For a third "
@@ -122,12 +146,20 @@ def workbook(course: Course, week: str) -> bytes:
     check = checks()[week]
     md, code = nbf.v4.new_markdown_cell, nbf.v4.new_code_cell
     readings = "\n".join(
-        f"- {ref} · [{course.readings[ref]['title']}]({course.readings[ref]['url']}) · "
+        f"- **{course.assignment_label(week, ref)}** · {ref} · "
+        f"[{course.readings[ref]['title']}]({course.readings[ref]['url']}) · "
         f"{course.readings[ref]['task']}"
         for ref in row["assignments"]
     )
     if week in course.priorities:
         readings = f"**One experiment this week.** {course.priorities[week]}\n\n{readings}"
+    if any(
+        course.assignment_label(week, ref).startswith("Replicate") for ref in row["assignments"]
+    ):
+        readings += (
+            "\n\nA replication asks you to match the original setup. "
+            "Keep a toy result or a replot labelled separately."
+        )
     cells = [
         md(
             f"# {week} · {row['name']}\n\n**Make a prediction first.** {case.prompt}\n\n"
@@ -160,8 +192,7 @@ def workbook(course: Course, week: str) -> bytes:
         md(
             "<details><summary>How should I interpret this?</summary>\n\n"
             f"{case.explanation}\n\n</details>\n\n## Try it yourself\n\n{case.transfer}\n\n"
-            "Keep the original table. Change one assumption in the function above and rerun its "
-            "definition, then use the cell below to compare against your original measurements. "
+            f"{REPLAY} The next cell is the replay. "
             "A new measurement has a value but no original value to subtract.",
             id="try",
         ),
@@ -188,7 +219,7 @@ def workbook(course: Course, week: str) -> bytes:
         ),
         md(
             f"## Take it further · ARENA {row['host'].split(':')[0]}\n\n{row['investigation']}\n\n"
-            f"{readings}\n\n**What to keep.** {row['output']}\n\n"
+            f"{CHECKOUT}\n\n{readings}\n\n**What to keep.** {row['output']}\n\n"
             f"<details><summary>Check your conclusion</summary>\n\n{row['check']}\n\n</details>",
             id="next",
         ),
@@ -198,11 +229,25 @@ def workbook(course: Course, week: str) -> bytes:
             id="transfer",
         ),
     ]
+    if week in PAPER_LABS:
+        reading, question = PAPER_LABS[week]
+        source = course.readings[reading]
+        path = f"research_track/{paper_path(reading)}"
+        cells.append(
+            md(
+                f"## Optional paper lab · {reading}\n\n**{question}**\n\n"
+                f"Write your prediction for [{source['title']}]({source['url']}). "
+                f"Then open `{path}` in the study pack or your ARENA checkout. "
+                "Use the lab in place of one comparison. Include one result that would change "
+                "your answer in the same weekly write-up.",
+                id="paper-lab",
+            )
+        )
     for key, title, section in opportunities(week):
         cells.append(
             md(
                 f"## Optional substitution · {title}\n\n"
-                "Use this invented example in place of one comparison. Keep the same write-up.\n\n"
+                "You can replace one comparison with this exercise. Keep the same write-up.\n\n"
                 + section,
                 id=key,
             )
@@ -229,14 +274,19 @@ def notebook_pack(course: Course) -> bytes:
     index = [
         "# ARENA research practice",
         "",
-        "Open a notebook in Jupyter with Python and NumPy. Predict which quantity will change "
-        "before running the comparison. Keep the table, edit one assumption, then run the "
-        "replay cell. Write the strongest claim you would still defend.",
+        (
+            "Open a notebook in Jupyter with Python and NumPy. Predict which quantity will change "
+            f"before running the comparison. {REPLAY} Write the strongest claim you would still defend."
+        ),
         "",
-        "Each notebook includes the scheduled review questions for its active week. "
-        "Use the final section across several days. Skip optional readings you did not choose. "
-        "The 60 small comparisons run offline on CPU. The extended studies and readings have "
-        "their own requirements. The ARENA reader includes the guides, derivations and oral exam.",
+        CHECKOUT,
+        "",
+        (
+            "Each notebook includes the scheduled review questions for its active week. "
+            "Use the final section across several days. Skip optional readings you did not choose. "
+            "The 60 small comparisons run offline on CPU. The extended studies and readings have "
+            "their own requirements. The ARENA reader includes the guides, derivations and oral exam."
+        ),
     ]
     checksums = []
     output = BytesIO()
@@ -259,6 +309,7 @@ def notebook_pack(course: Course) -> bytes:
             name = f"ARENA-{week}.ipynb"
             index.append(f"- [{week} · {course.weeks[week]['name']}]({name})")
             add(name, workbook(course, week))
+        index.extend(["", *activity_index(course), ""])
         index.extend(["", (ROOT / "guides/skills.md").read_text(encoding="utf-8").strip(), ""])
         index.append("# Find a paper and the weeks that use it")
         placements = reading_index(course)
