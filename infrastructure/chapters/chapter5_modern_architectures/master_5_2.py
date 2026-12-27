@@ -4632,7 +4632,10 @@ if MAIN:
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_PROBE</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">seed 7, operation token visible: 0.899, hidden: 0.348, hidden, shuffled labels: 0.334
+seed 19, operation token visible: 0.500, hidden: 0.341, hidden, shuffled labels: 0.338
+seed 31, operation token visible: 0.620, hidden: 0.332, hidden, shuffled labels: 0.332
+best possible guess from the operations so far: 0.364</pre>
 
 </details>
 
