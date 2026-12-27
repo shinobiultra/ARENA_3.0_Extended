@@ -339,6 +339,10 @@
   "the best possible": {
    "caught": 0.3989,
    "lost": 2.4621
+  },
+  "the detective": {
+   "caught": 0.3989,
+   "lost": 8.821
   }
  },
  "pays": {
@@ -553,6 +557,22 @@
     "interval": [
      -0.2851,
      0.8063
+    ]
+   }
+  },
+  "Detective minus largest totals": {
+   "caught": {
+    "mean": 0.0809,
+    "interval": [
+     0.0642,
+     0.0971
+    ]
+   },
+   "lost": {
+    "mean": 1.8477,
+    "interval": [
+     1.2413,
+     2.5684
     ]
    }
   }

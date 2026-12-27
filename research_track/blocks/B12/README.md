@@ -259,7 +259,7 @@ As many euros as the total is off, whoever ends up paying them.
 
 An alarm is now only a way to sort the bills. Somebody starts at the top and stops after 20. At the end of W56 you took Qwen's doubt apart. The last digit alone was nearly as good as the whole total at spotting wrong totals, and clearly better than the first digit. So should the shop listen to the last digit?
 
-Compare all three with alarms that need no thought. Check nothing, and 14.7 euros are lost per bill. Check everything, and nothing is lost. Two more never look at Qwen's doubt: check **the longest bills** first, the rival from W56, or check **the largest totals** first.
+Compare all three with alarms that need no thought. Check nothing, and 14.7 euros are lost per bill. Check everything, and nothing is lost. Two more never look at Qwen's doubt: check **the longest bills** first, the rival from W56, or check **the largest totals** first. And imagine a **detective**. She knows exactly which totals are wrong, but not by how much, so she picks 20 of them by lot.
 
 The queue has 1,200 bills, as many with two lines as with three and with four. Half of Qwen's totals for them are wrong. We go through it six times, taking turns with the orders of each bill, and use the average. Bills with the same score draw lots.
 
@@ -278,7 +278,7 @@ Sort the bills by doubt and take the first `checks` row numbers. In a copy of `o
 
 </details>
 
-**Make a prediction first:** the last digit and the first digit get 20 checks each. Which one catches more wrong totals, and which one loses fewer euros? And can an alarm that never looks at Qwen's doubt keep up?
+**Make a prediction first:** the last digit and the first digit get 20 checks each. Which one catches more wrong totals, and which one loses fewer euros? And can any alarm lose fewer euros than the detective?
 
 ```bash
 python -m research_track.blocks.B12.w57
@@ -299,15 +299,18 @@ python -m research_track.blocks.B12.w57
 | The longest bills | 35% | 8.5 |
 | The largest totals | 32% | 7.0 |
 | The best possible | 40% | 2.5 |
+| The detective | 40% | 8.8 |
 | At random | 20% | 11.7 |
 
 The last digit catches more mistakes, 36% against 33%. And it loses 1.9 euros more per bill [1.4, 2.7]. **Better at finding mistakes, worse to use.**
 
-They find *other* mistakes. When Qwen gets the last digit wrong, the total is often off by a few euros. When it gets the first digit wrong, a hundred can be missing. Only 5% of the mistakes are off by 100 euros or more, but they make up 27% of the money. The first digit finds 85% of them, and the last digit 40%.
+The detective shows how far this goes. With 20 checks, nobody can find more mistakes than she does, and the largest totals find the fewest. Still, she loses 1.8 euros more per bill than they do [1.2, 2.6]. To her, a mistake of 1 euro is as good as one of 100.
 
-F1, the usual score for an alarm, would also pick the last digit. When every alarm gets the same number of checks, F1 only depends on how many mistakes it finds. A score is only as good as what it counts. (In W05, a score that should have found good text preferred random words, as long as they repeated themselves.)
+The two digits find *different* mistakes. When Qwen gets the last digit wrong, the total is often off by a few euros. When it gets the first digit wrong, a hundred can be missing. Only 5% of the mistakes are off by 100 euros or more, but they make up 27% of the money. The first digit finds 85% of them, and the last digit 40%.
 
-**And do you need Qwen's doubt at all?** Its doubt about the whole total does best at both. But sort the bills by size, with the largest total first, and you find the fewest mistakes and lose hardly more money: 0.3 euros more per bill [−0.3, 0.8]. With our bills, we can't tell the two apart. All this alarm needs is the number that Qwen wrote. So when somebody offers you an alarm that reads a model's mind, let it compete with sorting by size first.
+F1, the usual score for an alarm, would give the detective full marks, and prefer the last digit to the first. When every alarm gets the same number of checks, F1 only depends on how many mistakes it finds. A score is only as good as what it counts. (In W05, a score that should have found good text preferred random words, as long as they repeated themselves.)
+
+**And do you need Qwen's doubt at all?** Of the real alarms, its doubt about the whole total does best at both. But sort the bills by size, with the largest total first, and you find the fewest mistakes and lose hardly more money: 0.3 euros more per bill [−0.3, 0.8]. With our bills, we can't tell the two apart. All this alarm needs is the number that Qwen wrote. So when somebody offers you an alarm that reads a model's mind, let it compete with sorting by size first.
 
 </details>
 

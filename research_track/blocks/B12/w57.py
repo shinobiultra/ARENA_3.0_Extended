@@ -21,7 +21,7 @@ PRICES = (2, 5, 10, 20, 30, 50)  # euros for checking one bill by hand
 DRAWS = 1000
 LAST, FIRST = "doubt about the last digit", "doubt about the first digit"
 DOUBT, BEST = "doubt about the whole total", "the best possible"
-LINES, LARGEST = "the longest bills", "the largest totals"
+LINES, LARGEST, DETECTIVE = "the longest bills", "the largest totals", "the detective"
 SIZES = {"below 10": (1, 9), "10 to 99": (10, 99), "100 or more": (100, 10**9)}
 
 
@@ -90,6 +90,20 @@ def measure(euros_lost: EurosLost, queues: list[Queue], share: int) -> dict:
     return found
 
 
+def detective(queues: list[Queue], share: int) -> dict[str, float]:
+    """Somebody who knows which totals are wrong, but not by how much.
+
+    She picks by lot among them. So she saves the same share of the euros as of the mistakes, on
+    average over many lots.
+    """
+    found = {"caught": 0.0, "lost": 0.0}
+    for _, off in queues:
+        caught = min(1, share / 100 / (off > 0).float().mean().item())
+        found["caught"] += caught / len(queues)
+        found["lost"] += (1 - caught) * off.mean().item() / len(queues)
+    return found
+
+
 def experiment(euros_lost: EurosLost = euros_lost, draws: int = DRAWS, lots: bool = True) -> dict:
     """Give every alarm the same number of checks, then count what each one misses."""
     home = bills.home()
@@ -110,7 +124,7 @@ def experiment(euros_lost: EurosLost = euros_lost, draws: int = DRAWS, lots: boo
             }
             for name in at_budget
         },
-        f"at {BUDGET}": at_budget,
+        f"at {BUDGET}": at_budget | {DETECTIVE: detective(queues, BUDGET)},
     }
     if draws:
         result["pays"] = {name: pays(row["lost"], everyone) for name, row in at_budget.items()}
@@ -127,7 +141,7 @@ def pays(lost: float, off: Tensor) -> list[float]:
 
 
 def differences(euros_lost: EurosLost, queues: list[Queue], draws: int) -> dict:
-    """Three comparisons at the same number of checks, with intervals over bills."""
+    """Four comparisons at the same number of checks, with intervals over bills."""
     generator = torch.Generator().manual_seed(0)
     count = len(queues[0][1])
     kept: dict[str, dict[str, list[float]]] = {}
@@ -135,11 +149,12 @@ def differences(euros_lost: EurosLost, queues: list[Queue], draws: int) -> dict:
         "Last digit minus first digit": (LAST, FIRST),
         "Longest bills minus whole total": (LINES, DOUBT),
         "Largest totals minus whole total": (LARGEST, DOUBT),
+        "Detective minus largest totals": (DETECTIVE, LARGEST),
     }
     for draw in range(draws + 1):
         rows = torch.randint(count, (count,), generator=generator) if draw else torch.arange(count)
         again = [({n: s[rows] for n, s in scores.items()}, off[rows]) for scores, off in queues]
-        found = measure(euros_lost, again, BUDGET)
+        found = measure(euros_lost, again, BUDGET) | {DETECTIVE: detective(again, BUDGET)}
         for label, (a, b) in pairs.items():
             for key in ("caught", "lost"):
                 gap = found[a][key] - found[b][key]
@@ -406,7 +421,8 @@ print(w57.who_pays(euros_lost, a_miss_costs))
 """,
     "yours": """
 def my_alarm(part):
-    # part.doubt, part.first, part.last, part.lines, part.said, or anything you make of them
+    # part.doubt, part.first, part.last, part.lines, part.said, or anything you make of them.
+    # part.right, part.off and part.wrong need a calculator, and the shop has none.
     return part.doubt
 
 
