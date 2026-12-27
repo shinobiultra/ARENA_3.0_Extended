@@ -9,7 +9,7 @@
   "W26": "Change the receiver template while keeping the donor fixed for L5. A57 and L6 revisit one paper. Use the phrase scores to plan a separate test of whether the donor model uses the decoded information.",
   "W28": "Use the L10 implementation for L9 after checking the method and weights. Use L11 to design a control for information leakage.",
   "W29": "A59 and L16 give two tasks from the same paper. Swap donors and keep a question-only control. Check the adapter, capture point and injection site against L17. Confirm a known effect before interpreting a failed swap.",
-  "W39": "Randomize the hints in A71. Use the same items for G35's early predictions and resampled continuations.",
+  "W39": "Randomize the hints in A71. Use the same items for G35's early predictions and swapped reports.",
   "W47": "Try the local patch comparison from L2 with the code in L3. Use L12 to ask which image or answer position you read. Save G22’s hue experiment for a later vision study.",
-  "W59": "Revisit the visual test from L2. Use G35 to distinguish predicting the model’s answer from predicting the truth. Plan a separate topic shift for A27, keeping the label budget fixed."
+  "W59": "Take the alarm from W58 to new customers and leave its cut-off alone. Keep L2’s visual test, G35’s forecast of the model’s answer and A27’s topic shift as separate follow-ups."
 }

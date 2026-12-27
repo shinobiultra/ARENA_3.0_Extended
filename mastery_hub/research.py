@@ -81,8 +81,8 @@ CHECKPOINTS = {
     "W34": "multisite",
     "W35": "multisite",
     "W46": "latentlens",
-    "W47": "red-worlds",
-    "W48": "latentlens",
+    "W47": "latentlens",
+    "W48": "red-worlds",
 }
 EXERCISES = {
     "W04": "Build a sham donor",
