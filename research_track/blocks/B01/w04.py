@@ -1,11 +1,16 @@
 """W04: what moves when we copy one word's state from another prompt?
 
 A twin prompt has another country in it, and the answer changes. A sham has the same country in
-another sentence, so nothing should happen. We try both after every block.
+another sentence, so nothing should happen. We try both after every block. A second run looks for a
+sentence that works better:
+
+    python -m research_track.blocks.B01.w04 --donors
 """
 
 from __future__ import annotations
 
+import json
+import sys
 from collections import Counter
 from collections.abc import Callable
 
@@ -18,22 +23,18 @@ from torch.testing import assert_close
 from . import gpt2_core as core
 
 COUNTRIES: str = """
-    France Paris French, Italy Rome Italian, Spain Madrid Spanish, Russia Moscow Russian,
-    China Beijing Chinese, Japan Tokyo Japanese, Greece Athens Greek, Poland Warsaw Polish,
-    Sweden Stockholm Swedish, Norway Oslo Norwegian, Denmark Copenhagen Danish,
-    Turkey Ankara Turkish, Hungary Budapest Hungarian, Portugal Lisbon Portuguese,
-    Finland Helsinki Finnish, Thailand Bangkok Thai, Netherlands Amsterdam Dutch,
-    England London English, Indonesia Jakarta Indonesian, Egypt Cairo Arabic, Iran Tehran -,
-    Iraq Baghdad -, Syria Damascus -, Lebanon Beirut -, Libya Tripoli -, Ireland Dublin -,
-    Scotland Edinburgh -, Wales Cardiff -, Austria Vienna -, Belgium Brussels -,
-    Switzerland Bern -, Cuba Havana -, Peru Lima -, Chile Santiago -, Canada Ottawa -,
-    Australia Canberra -, Pakistan Islamabad -, Afghanistan Kabul -, Philippines Manila -
+    France Paris, Italy Rome, Spain Madrid, Russia Moscow, China Beijing, Japan Tokyo, Greece
+    Athens, Poland Warsaw, Sweden Stockholm, Norway Oslo, Denmark Copenhagen, Turkey Ankara,
+    Hungary Budapest, Portugal Lisbon, Finland Helsinki, Thailand Bangkok, Netherlands
+    Amsterdam, England London, Indonesia Jakarta, Egypt Cairo, Iran Tehran, Iraq Baghdad, Syria
+    Damascus, Lebanon Beirut, Libya Tripoli, Ireland Dublin, Scotland Edinburgh, Wales Cardiff,
+    Austria Vienna, Belgium Brussels, Switzerland Bern, Cuba Havana, Peru Lima, Chile Santiago,
+    Canada Ottawa, Australia Canberra, Pakistan Islamabad, Afghanistan Kabul, Philippines Manila
 """
 
 PROMPT = "The capital of Germany is Berlin. The capital of {} is"
 LANGUAGE = "The language of Germany is German. The language of {} is"
 SHAM = "We all ate well last night. The wine from {} is"
-RIVER = "The river in Germany is long. The river in {} is"
 SENTENCES = (
     SHAM,
     "My sister moved there last year. She said that {} is",
@@ -47,20 +48,11 @@ DONORS = (  # which part of the prompt does the country need before it?
     "We all ate well last night. The capital of {} is",
     "We all ate well in Germany. The wine from {} is",
 )
-WRONG = {  # examples with a wrong answer
-    "The capital of Germany is Vienna. The capital of {} is": "Vienna",
-    "The capital of Sweden is Berlin. The capital of {} is": "Berlin",
-}
-FRAMES = {  # another prompt, and the answer of its example
-    PROMPT: "Berlin",
-    "The capital of Sweden is Stockholm. The capital of {} is": "Stockholm",
-    "In Germany, the capital is Berlin. In {}, the capital is": "Berlin",
-    "Capital of Germany: Berlin. Capital of {}:": "Berlin",
-    LANGUAGE: "German",
-}
+NAME = "The wine from Anna is good. The wine from {} is"  # a name instead of a country
 NO_EXAMPLE = "I live in {}, and its capital city is"
 AFTER = 8  # blocks, for everything but the curves
 TWIN, EASY, STRICT = "twin", "easy sham", "sham"
+AVERAGE, ZEROS = "average of the other countries", "zeros"
 
 Finish = Callable[[Tensor], Tensor]
 SwapWord = Callable[[Tensor, int, Tensor, Finish, Tensor, Tensor], tuple]
@@ -194,7 +186,7 @@ def curves(study: Study, donors: dict[str, Prompts]) -> dict:
 def other_donors(study: Study) -> list[dict]:
     """After eight blocks, copy the country from sentences that share parts of the prompt."""
     found = []
-    for sentence in DONORS:
+    for sentence in (*DONORS, NAME):
         states = Prompts(sentence, study.countries).country(AFTER)
         shares = study.shares(study.prompts, AFTER, states)
         berlin = study.said(states).count("Berlin")
@@ -202,76 +194,21 @@ def other_donors(study: Study) -> list[dict]:
     return found
 
 
-def wrong_examples(study: Study, sham: Prompts) -> list[dict]:
-    """The sham again, after an example with a wrong answer. What does GPT-2 say most often?"""
-    tokenizer, _ = core.load()
-    found = []
-    for frame, answer in WRONG.items():
-        rows = [i for i, row in enumerate(study.rows) if row[0] not in frame and row[1] != answer]
-        prompts = Prompts(frame, [study.countries[index] for index in rows])
-        known = (prompts.best() == study.capitals[rows]).nonzero()[:, 0]
-        prompts.keep(known)
-        states = prompts.after(AFTER).clone()
-        states[:, prompts.place] = sham.country(AFTER)[torch.tensor(rows)[known]]
-        best = finish_from(AFTER)(states).argmax(-1)
-        word = best.mode().values
-        found.append(
-            {
-                "prompt": frame,
-                "says": tokenizer.decode(word).strip(),
-                "times": int((best == word).sum()),
-                "prompts": len(best),
-            }
-        )
-    return found
-
-
-def two_parts(study: Study, donors: dict[str, Prompts]) -> dict:
-    """After eight blocks, move the country and the rest one at a time."""
-    prompt, sham = study.prompts.country(AFTER), donors[STRICT].country(AFTER)
-    step = others(prompt) - others(sham)  # from the sham's sentence to the prompt, no own country
-    generator = torch.Generator().manual_seed(0)
-    random = torch.randn(prompt.shape, generator=generator)
-    length = (sham - prompt).norm(dim=1, keepdim=True)
+def after_eight_blocks(study: Study, donors: dict[str, Prompts]) -> dict:
+    """The twin, both shams, and two states that hold no country at all."""
+    prompt = study.prompts.country(AFTER)
     edits = {
-        "twin": prompt.roll(-1, 0),
-        "same country, asked about its language": donors[EASY].country(AFTER),
-        "same country, asked about its river": donors["river"].country(AFTER),
-        "sham": sham,
-        "sham + average step": sham + step,
-        "prompt - average step": prompt - step,
-        "prompt + next country - own, from the sham's sentence": prompt + sham.roll(-1, 0) - sham,
-        "average of the other countries": others(prompt),
-        "zeros": torch.zeros_like(prompt),
-        "prompt + random step": prompt + length * random / random.norm(dim=1, keepdim=True),
+        TWIN: prompt.roll(-1, 0),
+        EASY: donors[EASY].country(AFTER),
+        STRICT: donors[STRICT].country(AFTER),
+        AVERAGE: others(prompt),
+        ZEROS: torch.zeros_like(prompt),
     }
-    found = {}
-    for name, states in edits.items():
-        words = study.said(states)
-        found[name] = study.shares(study.prompts, AFTER, states) | {
-            "says Berlin": words.count("Berlin"),
-            "distance": (states - prompt).norm(dim=1).mean().item(),
-        }
-    return found | {"length of the state": prompt.norm(dim=1).mean().item()}
-
-
-def other_prompts(study: Study, sentences: dict[str, Prompts]) -> list[dict]:
-    """The sham again, for every frame and every sentence."""
-    found = []
-    for frame, example in FRAMES.items():
-        answer = 2 if frame == LANGUAGE else 1
-        rows = [index for index, row in enumerate(study.rows) if row[0] not in frame]
-        rows = [index for index in rows if study.rows[index][answer] not in ("-", example)]
-        prompts = Prompts(frame, [study.countries[index] for index in rows])
-        own = ids([study.rows[index][answer] for index in rows])
-        known = (prompts.best() == own).nonzero()[:, 0]
-        prompts.keep(known)
-        own, rows = own[known], torch.tensor(rows)[known]
-        for sentence, source in sentences.items():
-            states = source.country(AFTER)[rows]
-            shares = study.shares(prompts, AFTER, states, own=own)
-            found.append({"prompt": frame, "sham": sentence} | shares)
-    return found
+    return {
+        name: study.shares(study.prompts, AFTER, states)
+        | {"says Berlin": study.said(states).count("Berlin")}
+        for name, states in edits.items()
+    }
 
 
 def without_example(study: Study, sham: Prompts) -> dict:
@@ -286,7 +223,7 @@ def without_example(study: Study, sham: Prompts) -> dict:
 
 
 def all_donors(study: Study) -> dict[str, Prompts]:
-    sentences = {TWIN: PROMPT, EASY: LANGUAGE, STRICT: SHAM, "river": RIVER}
+    sentences = {TWIN: PROMPT, EASY: LANGUAGE, STRICT: SHAM}
     return {name: Prompts(one, study.countries) for name, one in sentences.items()}
 
 
@@ -295,7 +232,6 @@ def experiment(swap_word: SwapWord = swap_word, count: int | None = None) -> dic
     """Copy one country's state from a twin prompt and from two shams, after every block."""
     study = Study(swap_word, count)
     donors = all_donors(study)
-    sentences = {one: Prompts(one, study.countries) for one in SENTENCES}
     examples = {
         name: study.said(states)
         for name, states in {
@@ -307,11 +243,8 @@ def experiment(swap_word: SwapWord = swap_word, count: int | None = None) -> dic
     return {
         "countries": len(study.countries),
         "tried": study.tried,
-        "curves": curves(study, {name: donors[name] for name in (TWIN, EASY, STRICT)}),
-        "after eight blocks": two_parts(study, donors),
-        "other donors": other_donors(study),
-        "wrong examples": wrong_examples(study, donors[STRICT]),
-        "other prompts": other_prompts(study, sentences),
+        "curves": curves(study, donors),
+        "after eight blocks": after_eight_blocks(study, donors),
         "no example": without_example(study, donors[STRICT]),
         "example": [
             {"country": name, "next": study.countries[(index + 1) % len(study.countries)]}
@@ -319,6 +252,12 @@ def experiment(swap_word: SwapWord = swap_word, count: int | None = None) -> dic
             for index, name in enumerate(study.countries[:4])
         ],
     }
+
+
+@torch.no_grad()
+def better_donors(swap_word: SwapWord = swap_word, count: int | None = None) -> dict:
+    """After the second question: the four donors, and a name instead of a country."""
+    return {"donors": other_donors(Study(swap_word, count))}
 
 
 @torch.no_grad()
@@ -352,6 +291,13 @@ def bounds(row: dict, kind: str) -> str:
     return f"[{percent(low)}, {percent(high)}]"
 
 
+HEADS = f"{'old capital':>12}{'next capital':>14}{'Berlin':>8}"
+
+
+def counts(row: dict) -> str:
+    return f"{of(row, 'own'):>12}{of(row, 'new'):>14}{row['says Berlin']:>8}"
+
+
 def summary(result: dict) -> str:
     """Every number that the guide quotes, then the words GPT-2 gave."""
     lines = [
@@ -371,51 +317,22 @@ def summary(result: dict) -> str:
     lines.append(f"  {'sham: says Berlin':<39}" + "".join(f"{percent(one):>6}" for one in said))
 
     parts = result["after eight blocks"]
-    length = parts["length of the state"]
-    lines += [
-        "",
-        (
-            f"{f'after {AFTER} blocks':<55}{'old capital':>16}{'next capital':>16}"
-            f"{'says Berlin':>13}{'distance':>10}"
-        ),
-    ]
-    for name, row in parts.items():
-        if name != "length of the state":
-            lines.append(
-                f"  {name:<53}{of(row, 'own'):>16}{of(row, 'new'):>16}"
-                f"{row['says Berlin']:>13}{row['distance']:>10.0f}"
-            )
-    sham, twin = parts["sham"], parts["twin"]
+    labels = {
+        TWIN: "twin: another country, same prompt",
+        EASY: "easy sham: same country, language prompt",
+        STRICT: "sham: same country, wine sentence",
+        AVERAGE: "the average of the other countries",
+        ZEROS: "zeros",
+    }
+    lines += ["", f"{f'copied in after {AFTER} blocks':<44}{HEADS}"]
+    lines += [f"  {label:<42}{counts(parts[name])}" for name, label in labels.items()]
+    sham, twin = parts[STRICT], parts[TWIN]
     lines += [
         (
-            f"  (the state itself has length {length:.0f}; 95% intervals: "
-            f"{of(twin, 'new')} is {bounds(twin, 'new')}, {of(sham, 'own')} is {bounds(sham, 'own')})"
-        ),
-        "",
-        (
-            f"{f'the country from another sentence, after {AFTER} blocks':<55}{'old capital':>16}"
-            f"{'says Berlin':>13}"
+            f"  (95% intervals: {of(twin, 'new')} is {bounds(twin, 'new')}, "
+            f"{of(sham, 'own')} is {bounds(sham, 'own')})"
         ),
     ]
-    for row in result["other donors"]:
-        lines.append(
-            f"  {row['sentence'].format('...'):<55}{of(row, 'own'):>14}{row['says Berlin']:>13}"
-        )
-    lines += ["", f"the sham after {AFTER} blocks, when the example has a wrong answer"]
-    for row in result["wrong examples"]:
-        lines.append(
-            f"  {row['prompt'].format('...'):<58}says {row['says']} in {row['times']} "
-            f"of {row['prompts']}"
-        )
-    lines += [
-        "",
-        f"the sham after {AFTER} blocks, other prompts and sentences: keeps the right answer",
-    ]
-    for frame in FRAMES:
-        rows = [row for row in result["other prompts"] if row["prompt"] == frame]
-        cells = "".join(f"{percent(row['own']):>5}" for row in rows)
-        lines.append(f"  {frame:<58}{cells}   ({rows[0]['prompts']} countries)")
-
     plain = result["no example"]
     lines += [
         "",
@@ -432,6 +349,22 @@ def summary(result: dict) -> str:
     return "\n".join(lines)
 
 
+def donors_summary(result: dict) -> str:
+    """What the second run found."""
+    lines = [f"{f'the country from ..., after {AFTER} blocks':<56}{HEADS}"]
+    lines += [f"  {row['sentence'].format('...'):<54}{counts(row)}" for row in result["donors"]]
+    return "\n".join(lines)
+
+
+def later(week: str, run: Callable[[], dict], summary: Callable[[dict], str]) -> None:
+    """Print the run of a later question. It has no figure. With --save, update its result."""
+    result = core.readable(run())
+    print(summary(result))
+    if "--save" in sys.argv:
+        text = json.dumps(result, indent=1) + "\n"
+        (core.HERE / "results" / f"{week}.json").write_text(text, encoding="utf-8")
+
+
 def draw(result: dict) -> Figure:
     """How often each donor gives the answer we'd expect, by the number of blocks run."""
     looks = {
@@ -440,6 +373,8 @@ def draw(result: dict) -> Figure:
         STRICT: ("own", core.ORANGE, 2.8, "-", "o"),
     }
     figure, axis = plt.subplots(figsize=(8.2, 4.8), layout="constrained")
+    band = [AFTER, AFTER], [-3, 103]  # the table shows these copies
+    axis.plot(*band, color=core.GRID, linewidth=6, solid_capstyle="butt", zorder=0)
     for name, (kind, color, width, dash, marker) in looks.items():
         heights = [100 * row[kind] for row in result["curves"][name]]
         axis.plot(
@@ -491,7 +426,7 @@ def draw(result: dict) -> Figure:
 
 
 def check(function: SwapWord) -> None:
-    for prompts, words, place, kept, moved in ((9, 5, 2, 4, 2), (7, 4, 1, 1, 4)):
+    for prompts, words, place, kept, moved in ((9, 5, 2, 4, 2), (7, 4, 1, 1, 4), (8, 7, 5, 3, 2)):
         check_with(function, prompts, words, place, kept, moved)
 
 
@@ -506,7 +441,7 @@ def check_with(
     seen = []
 
     def finish(resid: Tensor) -> Tensor:
-        assert resid.shape == states.shape, "Give `finish` the states of all words."
+        assert resid.shape[1:] == states.shape[1:], "Give `finish` the states of all words."
         seen.append(resid.detach().clone().float())
         return torch.einsum("pwd,wdv->pv", resid.float(), readout)
 
@@ -530,7 +465,16 @@ def check_with(
     everywhere = donors[:, None].expand_as(states)
     right = shares(replaced(place))
     seen.clear()
-    answer = function(states, place, donors, finish, own.clone(), new.clone())
+    try:
+        answer = function(states, place, donors, finish, own.clone(), new.clone())
+    except RuntimeError as error:
+        if "size" not in str(error) and "shape" not in str(error):
+            raise
+        raise AssertionError(
+            f"The shapes don't fit: {error}. The first axis of `states` holds the prompts, and the "
+            "second the words. So `edited[place]` is a whole prompt, and `edited[:, place]` is one "
+            "word of every prompt."
+        ) from error
     assert_close(states, before[0], msg="Your function changed `states` itself. Clone it first.")
     assert_close(donors, before[1], msg="Your function changed `donors` itself.")
     try:
@@ -546,7 +490,8 @@ def check_with(
         return all(abs(one - two) < 1e-4 for one, two in zip(found, other, strict=True))
 
     def saw(resid: Tensor) -> bool:
-        return any(torch.allclose(one, resid) for one in seen)
+        runs = [*seen, torch.cat(seen)] if seen else []  # one prompt at a time is fine, too
+        return any(one.shape == resid.shape and torch.allclose(one, resid) for one in runs)
 
     if same(right):
         return
@@ -582,4 +527,7 @@ BROKEN_RUN = "w04.experiment(swap_word=broken_swap_word)"
 
 
 if __name__ == "__main__":
-    core.command("W04", experiment, summary, draw)
+    if "--donors" in sys.argv:
+        later("W04_donors", better_donors, donors_summary)
+    else:
+        core.command("W04", experiment, summary, draw)

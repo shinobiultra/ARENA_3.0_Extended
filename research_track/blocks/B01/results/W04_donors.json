@@ -1,0 +1,44 @@
+{
+ "donors": [
+  {
+   "sentence": "The wine from Germany is good. The wine from {} is",
+   "own": 0.944,
+   "new": 0.0,
+   "other": 0.056,
+   "prompts": 36,
+   "says Berlin": 2
+  },
+  {
+   "sentence": "The capital of Germany is Berlin. The wine from {} is",
+   "own": 0.333,
+   "new": 0.0,
+   "other": 0.667,
+   "prompts": 36,
+   "says Berlin": 21
+  },
+  {
+   "sentence": "We all ate well last night. The capital of {} is",
+   "own": 0.028,
+   "new": 0.0,
+   "other": 0.972,
+   "prompts": 36,
+   "says Berlin": 35
+  },
+  {
+   "sentence": "We all ate well in Germany. The wine from {} is",
+   "own": 0.0,
+   "new": 0.0,
+   "other": 1.0,
+   "prompts": 36,
+   "says Berlin": 36
+  },
+  {
+   "sentence": "The wine from Anna is good. The wine from {} is",
+   "own": 0.583,
+   "new": 0.0,
+   "other": 0.417,
+   "prompts": 36,
+   "says Berlin": 13
+  }
+ ]
+}
