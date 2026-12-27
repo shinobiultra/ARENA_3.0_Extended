@@ -123,19 +123,6 @@ if MAIN:
 
 # %%
 
-def diffusion_loss(model, x0: t.Tensor, colour: t.Tensor, shape: t.Tensor, schedule: dict, generator: t.Generator | None = None) -> t.Tensor:
-    """Mean-squared error between the noise added to x0 at a random step and the model's guess of it."""
-    steps = t.randint(1, schedule["T"] + 1, (x0.shape[0],), device=x0.device, generator=generator)
-    noise = t.randn(x0.shape, device=x0.device, generator=generator)
-    x_t = q_sample(x0, steps, noise, schedule["alpha_bar"].to(x0.device))
-    return F.mse_loss(model(x_t, steps, colour, shape), noise)
-
-
-if MAIN:
-    tests.test_diffusion_loss(diffusion_loss, make_schedule)
-
-# %%
-
 class CrossAttention(nn.Module):
     def __init__(self, dim: int, text_dim: int, heads: int):
         super().__init__()
@@ -171,6 +158,19 @@ if MAIN:
     names = [f"{utils.COLOUR_NAMES[c]} {utils.SHAPE_NAMES[s]}" for c, s in zip(colour_ids, shape_ids)]
     utils.show_grid(scenes, names, columns=8, title="Training scenes (the prompt names the coloured object; the grey one is a distractor)")
     plt.show()
+
+# %%
+
+def diffusion_loss(model, x0: t.Tensor, colour: t.Tensor, shape: t.Tensor, schedule: dict, generator: t.Generator | None = None) -> t.Tensor:
+    """Mean-squared error between the noise added to x0 at a random step and the model's guess of it."""
+    steps = t.randint(1, schedule["T"] + 1, (x0.shape[0],), device=x0.device, generator=generator)
+    noise = t.randn(x0.shape, device=x0.device, generator=generator)
+    x_t = q_sample(x0, steps, noise, schedule["alpha_bar"].to(x0.device))
+    return F.mse_loss(model(x_t, steps, colour, shape), noise)
+
+
+if MAIN:
+    tests.test_diffusion_loss(diffusion_loss, make_schedule)
 
 # %%
 
@@ -214,6 +214,12 @@ if MAIN:
     tiny.eval()
     print(f"{sum(p.numel() for p in tiny.parameters()) / 1e6:.2f}M parameters, {TRAIN_STEPS} steps in {time.perf_counter() - started:.0f} s")
     print(f"mean loss over the first 50 steps {np.mean(losses[:50]):.3f}, over the last 500 {np.mean(losses[-500:]):.4f}")
+    fresh, _, right_colour, right_shape = utils.make_scenes(2000, t.Generator(device=device).manual_seed(99), device)
+    no_words = t.full_like(right_colour, utils.NULL_COLOUR), t.full_like(right_shape, utils.NULL_SHAPE)
+    for label, prompts in {"the right words": (right_colour, right_shape), "no words": no_words}.items():
+        with t.no_grad():
+            loss = diffusion_loss(tiny, fresh, *prompts, schedule, t.Generator(device=device).manual_seed(0))
+        print(f"loss on 2,000 fresh scenes with {label}: {float(loss):.4f}")
     fig, ax = plt.subplots(figsize=(7, 3.5))
     smooth = np.convolve(losses, np.ones(50) / 50, mode="valid")
     ax.plot(smooth)

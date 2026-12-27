@@ -334,14 +334,16 @@ We follow that recipe with small changes: we enlarge with bilinear instead of bi
 # ! TAGS: []
 
 r'''
-### Exercise - add up maps of different sizes
+### Exercise - one word's heat map
 
 > ```yaml
-> Difficulty: 🔴🔴⚪⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
+> Difficulty: 🔴🔴🔴⚪⚪
+> Importance: 🔵🔵🔵🔵🔵
 >
-> You should spend up to 10 minutes on this exercise.
+> You should spend up to 20-25 minutes on this exercise.
 > ```
+
+Two functions. The first adds up squares of different sizes, and the second uses it to turn the tables of a word into one map.
 
 Complete `aggregate_maps(maps, size)`. `maps` is a list of tensors `[batch, tokens, h, w]` whose `h` and `w` differ from one tensor to the next.
 Enlarge (or shrink) each one to `size × size` with bilinear interpolation (`align_corners=False`) and return their **sum**, `[batch, tokens, size, size]`.
@@ -389,16 +391,7 @@ r'''
 # ! TAGS: []
 
 r'''
-### Exercise - one word's heat map
-
-> ```yaml
-> Difficulty: 🔴🔴🔴⚪⚪
-> Importance: 🔵🔵🔵🔵🔵
->
-> You should spend up to 10-15 minutes on this exercise.
-> ```
-
-Complete `word_heatmap(calls, positions, size)`. `calls` is a list of `[cells, tokens]` tables, one per layer and step; each has a square number of cells, but the number differs between calls.
+Now the map itself. Complete `word_heatmap(calls, positions, size)`. `calls` is a list of `[cells, tokens]` tables, one per layer and step; each has a square number of cells, but the number differs between calls.
 `positions` lists the token positions of the word you're interested in. Return one `[size, size]` heat map.
 
 A word can own several tokens, because the tokenizer split it or because it occurs twice. Add those columns up. Then fold the cells back into a square, row by row, and hand the squares to your `aggregate_maps`.
@@ -597,14 +590,16 @@ The trap is the edge: step $0$ means *no* noise, so we keep $\bar\alpha_0 = 1$ a
 # ! TAGS: []
 
 r'''
-### Exercise - build the noise schedule
+### Exercise - noise a picture
 
 > ```yaml
-> Difficulty: 🔴⚪⚪⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
+> Difficulty: 🔴🔴⚪⚪⚪
+> Importance: 🔵🔵🔵🔵🔵
 >
-> You should spend up to 5-10 minutes on this exercise.
+> You should spend up to 15 minutes on this exercise.
 > ```
+
+First the schedule, then the function that uses it.
 
 Complete `make_schedule(T, beta_start, beta_end)`. It returns a dictionary with four entries:
 
@@ -657,16 +652,7 @@ PyTorch has a cumulative product. Glue the 1 for step 0 in front of it, so that 
 # ! TAGS: []
 
 r'''
-### Exercise - add noise to an image
-
-> ```yaml
-> Difficulty: 🔴🔴⚪⚪⚪
-> Importance: 🔵🔵🔵🔵🔵
->
-> You should spend up to 5-10 minutes on this exercise.
-> ```
-
-Complete `q_sample(x0, t, noise, alpha_bar)`: given clean images `x0` of shape `[batch, 3, H, W]`, integer steps `t` of shape `[batch]` (each image gets its own step),
+Now the noising itself. Complete `q_sample(x0, t, noise, alpha_bar)`: given clean images `x0` of shape `[batch, 3, H, W]`, integer steps `t` of shape `[batch]` (each image gets its own step),
 noise of the same shape as `x0` and the `alpha_bar` array, return $x_t$ from the formula above.
 
 The test checks that step $0$ returns the image unchanged, that the output matches the formula, and that the variance of unit-variance data stays one.
@@ -745,79 +731,17 @@ r'''
 # ! TAGS: []
 
 r'''
-## Why predict the noise?
+##### Question - at which step would you start to believe that a network can still see what kind of picture this is?
 
-The network never sees $x_0$ during sampling, only $x_t$ and the step.
-If it can name the noise $\epsilon$ inside $x_t$, it can name the picture too: rearranging the formula, $x_0 = (x_t - \sqrt{1-\bar\alpha_t}\,\epsilon)/\sqrt{\bar\alpha_t}$.
-So the training objective is the plain mean-squared error between the noise we added and the noise the network guesses, for a random step each time.
-A network that always answers "zero" scores about 1, the variance of the noise; everything below that is the network telling the picture apart from the static.
-'''
-
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-### Exercise - the noise-prediction loss
-
-> ```yaml
-> Difficulty: 🔴🔴⚪⚪⚪
-> Importance: 🔵🔵🔵🔵🔵
->
-> You should spend up to 10 minutes on this exercise.
-> ```
-
-Complete `diffusion_loss(model, x0, colour, shape, schedule, generator)`.
-Draw one whole-numbered step per image, uniformly from $1\ldots T$, and Gaussian noise, both with `generator`.
-Noise the images with your `q_sample`, ask the model with `model(x_t, steps, colour, shape)`, and return the mean-squared error between its answer and the noise (a scalar that still carries its gradient).
-
-The test uses a "perfect" model that can see $x_0$: it must get zero loss. It also checks that predicting zero gives about 1, and that the steps you draw cover $1\ldots T$ and never $0$.
-'''
-
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-def diffusion_loss(model, x0: t.Tensor, colour: t.Tensor, shape: t.Tensor, schedule: dict, generator: t.Generator | None = None) -> t.Tensor:
-    """Mean-squared error between the noise added to x0 at a random step and the model's guess of it."""
-    # EXERCISE
-    # raise NotImplementedError()
-    # END EXERCISE
-    # SOLUTION
-    steps = t.randint(1, schedule["T"] + 1, (x0.shape[0],), device=x0.device, generator=generator)
-    noise = t.randn(x0.shape, device=x0.device, generator=generator)
-    x_t = q_sample(x0, steps, noise, schedule["alpha_bar"].to(x0.device))
-    return F.mse_loss(model(x_t, steps, colour, shape), noise)
-    # END SOLUTION
-
-
-# HIDE
-if MAIN:
-    tests.test_diffusion_loss(diffusion_loss, make_schedule)
-# END HIDE
-
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
 <details>
-<summary>Hint</summary>
+<summary>Answer</summary>
 
-`t.randint` excludes its upper end. The schedule lives on the CPU: move `alpha_bar` to the images' device before you index it.
+There's no sharp line. At step 100 both shapes are obvious, at 250 you can guess where they are, and at 500 the eye gives up, although a quarter of the original amplitude is still in there.
+A network can average over more cells than your eye does, but the last few hundred steps are close to pure static for it as well.
+So the early steps of *drawing* a picture, which go backwards from step 1000, are decided almost without seeing anything. All that the network has there is the prompt.
 
 </details>
-'''
 
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
 ## Cross-attention: the door, from the inside
 
 The denoiser is a UNet, and the prompt has to steer it. In Part 1 we read the attention table of a finished model; now we write the layer that fills it in.
@@ -956,16 +880,80 @@ r'''
 # ! TAGS: []
 
 r'''
-### Exercise - train the tiny diffusion model
+## Why predict the noise?
+
+The network never sees $x_0$ during sampling, only $x_t$ and the step.
+If it can name the noise $\epsilon$ inside $x_t$, it can name the picture too: rearranging the formula, $x_0 = (x_t - \sqrt{1-\bar\alpha_t}\,\epsilon)/\sqrt{\bar\alpha_t}$.
+So the training objective is the plain mean-squared error between the noise we added and the noise the network guesses, for a random step each time.
+A network that always answers "zero" scores about 1, the variance of the noise; everything below that is the network telling the picture apart from the static.
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - the loss and the training step
 
 > ```yaml
 > Difficulty: 🔴🔴🔴⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
+> Importance: 🔵🔵🔵🔵🔵
 >
-> You should spend up to 15-20 minutes on this exercise.
+> You should spend up to 25-30 minutes on this exercise.
 > ```
 
-Complete the training step of `train_tiny_ddpm(model, schedule, steps, batch_size, lr, seed, progress)`:
+Complete `diffusion_loss(model, x0, colour, shape, schedule, generator)`.
+Draw one whole-numbered step per image, uniformly from $1\ldots T$, and Gaussian noise, both with `generator`.
+Noise the images with your `q_sample`, ask the model with `model(x_t, steps, colour, shape)`, and return the mean-squared error between its answer and the noise (a scalar that still carries its gradient).
+
+The test uses a "perfect" model that can see $x_0$: it must get zero loss. It also checks that predicting zero gives about 1, and that the steps you draw cover $1\ldots T$ and never $0$.
+'''
+
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def diffusion_loss(model, x0: t.Tensor, colour: t.Tensor, shape: t.Tensor, schedule: dict, generator: t.Generator | None = None) -> t.Tensor:
+    """Mean-squared error between the noise added to x0 at a random step and the model's guess of it."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    steps = t.randint(1, schedule["T"] + 1, (x0.shape[0],), device=x0.device, generator=generator)
+    noise = t.randn(x0.shape, device=x0.device, generator=generator)
+    x_t = q_sample(x0, steps, noise, schedule["alpha_bar"].to(x0.device))
+    return F.mse_loss(model(x_t, steps, colour, shape), noise)
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_diffusion_loss(diffusion_loss, make_schedule)
+# END HIDE
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint</summary>
+
+`t.randint` excludes its upper end. The schedule lives on the CPU: move `alpha_bar` to the images' device before you index it.
+
+</details>
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+With the loss in place, the training step is short. Complete the training step of `train_tiny_ddpm(model, schedule, steps, batch_size, lr, seed, progress)`:
 
 1. draw a fresh batch with `utils.make_scenes(batch_size, generator, device)`, which returns `images, masks, colour, shape`;
 2. for a random 10% of the pictures, replace **both** words by the "no word" ids `utils.NULL_COLOUR` and `utils.NULL_SHAPE` (decide for each picture separately, with `generator`).
@@ -1052,6 +1040,12 @@ losses = train_tiny_ddpm(tiny, schedule, steps=TRAIN_STEPS, batch_size=128, lr=1
 tiny.eval()
 print(f"{sum(p.numel() for p in tiny.parameters()) / 1e6:.2f}M parameters, {TRAIN_STEPS} steps in {time.perf_counter() - started:.0f} s")
 print(f"mean loss over the first 50 steps {np.mean(losses[:50]):.3f}, over the last 500 {np.mean(losses[-500:]):.4f}")
+fresh, _, right_colour, right_shape = utils.make_scenes(2000, t.Generator(device=device).manual_seed(99), device)
+no_words = t.full_like(right_colour, utils.NULL_COLOUR), t.full_like(right_shape, utils.NULL_SHAPE)
+for label, prompts in {"the right words": (right_colour, right_shape), "no words": no_words}.items():
+    with t.no_grad():
+        loss = diffusion_loss(tiny, fresh, *prompts, schedule, t.Generator(device=device).manual_seed(0))
+    print(f"loss on 2,000 fresh scenes with {label}: {float(loss):.4f}")
 fig, ax = plt.subplots(figsize=(7, 3.5))
 smooth = np.convolve(losses, np.ones(50) / 50, mode="valid")
 ax.plot(smooth)
@@ -1075,6 +1069,25 @@ r'''
 # ! TAGS: []
 
 r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_TRAINING</pre>
+
+</details>
+
+##### Question - how much of the drop below the dotted line does the model owe to the prompt? Compare the last two printed numbers.
+
+<details>
+<summary>Answer</summary>
+
+Next to nothing: TRAIN_ANSWER. Most of the noise can be recognised without knowing what the picture shows. The background is flat, for example, so whatever varies there is noise.
+The words help with little more than the colour and the shape at the noisiest steps, and those are a small part of the average.
+
+A low loss therefore doesn't tell you that the prompt works. For that we have to draw.
+
+</details>
+
 ## Sampling: from static back to a picture
 
 To draw a picture we start from pure noise $x_T$ and walk back. Two samplers do it with the same network.
@@ -1122,14 +1135,16 @@ def predict_noise(model, x: t.Tensor, steps: t.Tensor, colour: t.Tensor, shape: 
 # ! TAGS: []
 
 r'''
-### Exercise - DDPM sampling
+### Exercise - two samplers
 
 > ```yaml
 > Difficulty: 🔴🔴🔴🔴⚪
-> Importance: 🔵🔵🔵🔵⚪
+> Importance: 🔵🔵🔵🔵🔵
 >
-> You should spend up to 15-20 minutes on this exercise.
+> You should spend up to 35-40 minutes on this exercise.
 > ```
+
+You'll write both. They share the network and the first line, and they differ in how they step.
 
 Complete `ddpm_sample(model, colour, shape, schedule, guidance, generator)`. Start from `x = randn(batch, 3, 32, 32)` drawn with `generator` (on the same device as `colour`). For $t = T, T-1, \ldots, 1$:
 
@@ -1193,16 +1208,7 @@ Draw the starting noise first and then one noise per step, in order, from the sa
 # ! TAGS: []
 
 r'''
-### Exercise - DDIM sampling
-
-> ```yaml
-> Difficulty: 🔴🔴🔴🔴⚪
-> Importance: 🔵🔵🔵🔵🔵
->
-> You should spend up to 15-20 minutes on this exercise.
-> ```
-
-Complete `ddim_sample(model, colour, shape, schedule, steps, guidance, generator)`. Use `steps + 1` evenly spaced timesteps from $T$ down to $0$, rounded to whole numbers. For each consecutive pair $(t, t')$:
+And the other one. Complete `ddim_sample(model, colour, shape, schedule, steps, guidance, generator)`. Use `steps + 1` evenly spaced timesteps from $T$ down to $0$, rounded to whole numbers. For each consecutive pair $(t, t')$:
 
 1. get $\hat\epsilon$ from `predict_noise`;
 2. guess the clean image $\hat x_0$ and clip it to $[-1, 1]$;
@@ -1312,6 +1318,8 @@ r'''
 <pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_SAMPLERS</pre>
 
 </details>
+
+##### Question - what did the faster sampler cost, and which rows show the same pictures?
 
 <details>
 <summary>Answer</summary>
@@ -1452,14 +1460,16 @@ It is $1$ for a perfect match and $0$ without overlap. A map that lights up the 
 # ! TAGS: []
 
 r'''
-### Exercise - intersection over union of a heat map
+### Exercise - lie about the colour, and keep score
 
 > ```yaml
-> Difficulty: 🔴🔴🔴⚪⚪
+> Difficulty: 🔴🔴🔴🔴⚪
 > Importance: 🔵🔵🔵🔵🔵
 >
-> You should spend up to 10-15 minutes on this exercise.
+> You should spend up to 35-40 minutes on this exercise.
 > ```
+
+Two functions again: the score, and then the comparison that you'll score with it.
 
 Complete `mask_iou(heatmap, mask, threshold)`. `heatmap` is `[batch, H, W]` (non-negative), `mask` is a boolean `[batch, H, W]`.
 For each map: rescale it to $[0, 1]$ with $(h - \min h)/(\max h - \min h)$, keep pixels with value $\geq$ `threshold`, and return the intersection over union with the mask, one number per map `[batch]`.
@@ -1515,15 +1525,6 @@ r'''
 # ! TAGS: []
 
 r'''
-### Exercise - lie about the colour
-
-> ```yaml
-> Difficulty: 🔴🔴🔴⚪⚪
-> Importance: 🔵🔵🔵🔵🔵
->
-> You should spend up to 20-25 minutes on this exercise.
-> ```
-
 Now the comparison itself. Complete `lie_about_the_colour(model, scenes, colour, shape, schedule, steps, seed)`:
 
 1. For every scene, draw a **false colour**: one of the other three, each equally likely, and never the true one. Use a generator seeded with `seed`.
@@ -1668,10 +1669,12 @@ r'''
 
 </details>
 
+##### Question - by these numbers, could you use the map to find out whether the prompt lied?
+
 <details>
 <summary>Answer</summary>
 
-The table confirms it over 200 scenes. A word that is *false* overlaps the coloured object with an IoU of about 0.60, almost as well as the true word (0.69).
+Hardly. The table confirms the pictures over 200 scenes. A word that is *false* overlaps the coloured object with an IoU of about 0.60, almost as well as the true word (0.69).
 Both controls are low: the grey object gets nothing (0.00), and the object of another scene about 0.12.
 
 So the model does tell the two objects apart. The map of a colour word marks the object that a colour word could be about, whatever colour the word names. A plausible reason lies in the training.
@@ -1726,14 +1729,16 @@ But our prompts name their objects by colour, and colours can be measured: if th
 # ! TAGS: []
 
 r'''
-### Exercise - colour masks
+### Exercise - a rule for "drawn", "missing" and "unclear"
 
 > ```yaml
 > Difficulty: 🔴🔴🔴⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
+> Importance: 🔵🔵🔵🔵🔵
 >
-> You should spend up to 15 minutes on this exercise.
+> You should spend up to 25 minutes on this exercise.
 > ```
+
+The rule looks for a colour, so it starts with a colour mask.
 
 Complete `colour_mask(image, colour, min_saturation, min_value)`.
 `image` is `[H, W, 3]` with values in $[0, 1]$, and `colour` is one of `"red"`, `"yellow"`, `"green"`, `"blue"`. Return a boolean `[H, W]` mask that is true where
@@ -1793,15 +1798,6 @@ r'''
 # ! TAGS: []
 
 r'''
-### Exercise - the rule: drawn, missing or unclear
-
-> ```yaml
-> Difficulty: 🔴🔴⚪⚪⚪
-> Importance: 🔵🔵🔵🔵🔵
->
-> You should spend up to 10 minutes on this exercise.
-> ```
-
 A single threshold would force a decision on every picture, including those with a dark green edge that might or might not be somebody's cube. So we use two. Complete `word_status(picture, colour)`:
 
 - `"drawn"` if the colour fills at least `MIN_SHARE` (0.5%) of the cells of a 64 × 64 grid, by your `colour_mask` with its default limits;
@@ -2180,14 +2176,16 @@ The total area of a colour says *how much* of it there is and forgets *where*. B
 # ! TAGS: []
 
 r'''
-### Exercise - remove a word from a prompt
+### Exercise - where did the picture change, and did the map know?
 
 > ```yaml
-> Difficulty: 🔴⚪⚪⚪⚪
-> Importance: 🔵🔵🔵⚪⚪
+> Difficulty: 🔴🔴⚪⚪⚪
+> Importance: 🔵🔵🔵🔵🔵
 >
-> You should spend up to 5 minutes on this exercise.
+> You should spend up to 20 minutes on this exercise.
 > ```
+
+Three short functions: delete the word, find out where the picture changed, and compare that with the map.
 
 Complete `remove_word(prompt, word)`: return the prompt without the **first whole word** equal to `word`. Words are separated by single spaces, and the result should be too.
 "a" must remove the word `a`, not a letter inside "ball". Punctuation belongs to its word: "cube" doesn't match `cube,`. If the word isn't there, return the prompt unchanged.
@@ -2237,16 +2235,7 @@ Split into words and work on the list. A string's `.replace` would also hit the 
 # ! TAGS: []
 
 r'''
-### Exercise - where did the picture change, and did the map know?
-
-> ```yaml
-> Difficulty: 🔴🔴⚪⚪⚪
-> Importance: 🔵🔵🔵🔵🔵
->
-> You should spend up to 10-15 minutes on this exercise.
-> ```
-
-Two small functions:
+Now the other two:
 
 - `change_map(before, after, size)`: how much each place changed.
   Take the absolute difference of two `[H, W, 3]` pictures, average it over the three colour channels, and average that over the pixels of each cell of a `size × size` grid.
