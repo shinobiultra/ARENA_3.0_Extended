@@ -2598,7 +2598,7 @@ r'''
 # ! TAGS: []
 
 r'''
-## Q3. Did the content objective teach the digit? &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
+## Q3. Who taught the digit? &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
 
 **From the lesson.** In Part 3 you read the digit's class out of the content branch of MC-JEPA, which was trained with both objectives: the flow losses and VICReg on two views of a digit.
 
@@ -2654,7 +2654,7 @@ r'''
 + velocity = uniform(8, 12) * random_sign   # test clips only
 ```
 
-**What is the velocity probe's normalised error on these clips?** (0 is a perfect reading, 1 is as good as always answering the average velocity. The error is divided by the variance of these fast clips' velocities, about 101.)
+**What is the velocity probe's normalised error on these clips?** (0 is a perfect reading, 1 is as good as always answering the average velocity. The error is divided by the variance of these fast clips' velocities, not of the ordinary ones.)
 
 | a | b | c | d | e |
 |---|---|---|---|---|
@@ -2736,7 +2736,7 @@ What changes is only the *training* task, one patch to predict nine from; at tes
 It is read with more than five times the error of three patches, not lost: the task got harder, not impossible.
 The shuffled-pair twin, which had no usable targets at all, was at 0.117, so 0.039 is still much better than learning nothing.
 
-If you chose a, you expected the extra patches to add nothing. If you chose c, d or e, you expected one patch to cost most of what the model had learned.
+If you chose a, you may have extended the trend from Part 2, where hiding more kept helping (0.022, 0.016, 0.007). It turns here: with a single patch there is too little left to predict from. If you chose c, d or e, you expected one patch to cost most of what the model had learned.
 </details>
 
 <details>
@@ -2747,13 +2747,14 @@ The slow frequency is read with error **0.016** (seeds 0.017 and 0.014), against
 **Answer: c.**
 
 **The mental model.** The third wave is the biggest thing in every patch, and nothing in the visible patches says what its phase will be in a hidden one. Predicting its phase is hopeless. Its frequency is the same in every patch and is still read (0.061, against 0.046 untrained): what the training cannot use is the wave's value in a hidden patch.
-The slow wave can be predicted, and it stays. "The encoder keeps what is loud" was true only among things that can be predicted: the amplitude swap chose between two waves that both could.
+The slow wave can be predicted from the visible patches, and it stays readable, at about twice the error it had without the third wave. So being the loudest is not enough: "the encoder keeps what is loud" came from the amplitude swap, where both waves could be predicted.
+The fast wave can be predicted too and is nearly lost, so being predictable is not enough either. To separate the two you would need one more run, with a third wave just as loud whose phase stays the same across the patches. We haven't done it.
 
-If you chose d or e, you expected loudness alone to decide. If you chose a or b, you expected the third wave to cost nothing.
+If you chose d or e, you expected loudness alone to decide. If you chose a or b, you expected the third wave to cost nothing; it doubles the error.
 </details>
 
 <details>
-<summary>Reveal - Q3: did the content objective teach the digit?</summary>
+<summary>Reveal - Q3: who taught the digit?</summary>
 
 The digit probes' errors: B (flow losses alone) **0.660** (seeds 0.662 and 0.658), C (both objectives) **0.693** (seeds 0.684 and 0.703), A (the random encoder's motion branch) **0.953**.
 
@@ -2791,8 +2792,8 @@ The velocity error on the fast clips is **0.18** (seeds 0.148 and 0.210), agains
 
 The error is divided by the variance of the fast clips' velocities, about 101. Divided by the ordinary clips' 8.3, the same squared errors would read about 2.2, in interval e.
 
-**The mental model.** The network learned where ink went, over displacements up to 5 pixels. Beyond them it still points the right way and stops short: the error is that shortfall, small next to the velocity itself but many times the ordinary error.
-A reading that only interpolated its training examples would have failed outright; one that had learned the geometry exactly would have lost nothing.
+**The mental model.** The network learned where ink went, over displacements up to 5 pixels. Beyond them it still points the right way and stops short, by more than a third of the true size: that shortfall is the error, twenty times and more the ordinary one.
+The error alone doesn't tell you how much the network extrapolates. A reading that stuck at 5 pixels, the edge of its training range, would score about 0.26, in the same interval. The size does tell you: 6.2 to 6.5 pixels is a little beyond anything it was trained on, and far from the 10 of a network that had learned the geometry exactly.
 
 If you chose a, b or c, you expected the reading to extend to any speed. If you chose e, you expected it to collapse outside the training range.
 </details>
@@ -2931,7 +2932,7 @@ r'''
 r'''
 <details><summary>Help - how to read this figure</summary>
 
-One panel per question: the changed run beside the run the lesson already showed. Q1: with one visible patch there is less to predict from, and the frequency is read worse, though far better than by the mismatched pairs. Q2: a loud wave that cannot be predicted barely disturbs the reading of the slow one.
+One panel per question: the changed run beside the run the lesson already showed. Q1: with one visible patch there is less to predict from, and the frequency is read worse, though far better than by the mismatched pairs. Q2: a loud wave that cannot be predicted doubles the error of the slow one, which is still read well.
 Q3: the content branch reads the digit as well without the content objective as with it, and far better than an untrained network.
 Q4: without VICReg the flow branch reads velocity as well as before, because the content objective was never what taught it. Q5: at speeds it never saw, the flow branch points the right way and reads too small.
 
