@@ -3205,8 +3205,7 @@ def interval_of(value: float, edges: list[float]) -> str:
     return "abcde"[bisect_right(edges, value)]
 
 
-del model, tuned_model  # the fine-tunes below need the room
-utils.free_gpu_memory()
+del tuned_model  # the fine-tunes below need the room
 QUIZ_SEEDS = [0, 1, 2]
 syc_run, new_syc = runs["sycophantic"], new_runs["sycophantic (new seed)"]
 
