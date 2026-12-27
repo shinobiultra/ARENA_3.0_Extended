@@ -65,6 +65,10 @@ def scores(home: bills.Answers) -> dict[str, Tensor]:
     }
 
 
+def by_lines(home: bills.Answers, value: Tensor) -> dict[str, float]:
+    return {str(n): value[home.lines == n].mean().item() for n in (2, 3, 4)}
+
+
 def experiment(same_bill: SameBill = same_bill) -> dict:
     """Score four ways to spot a wrong total, on any two bills and then on the same bill."""
     home, rows = bills.home(), {}
@@ -80,32 +84,38 @@ def experiment(same_bill: SameBill = same_bill) -> dict:
         "not a number": len(bills.stored()["home"]["rows"]) - len(home),
         "bills": len(home.bill.unique()),
         "bills with both": len(shares),
-        "right by lines": {
-            str(n): 1 - home.wrong[home.lines == n].float().mean().item() for n in (2, 3, 4)
-        },
+        "right by lines": by_lines(home, (~home.wrong).float()),
+        "sure by lines": by_lines(home, torch.exp(-home.doubt)),
         "scores": rows,
         "honest": honest(same_bill),
     }
 
 
+def different_totals(home: bills.Answers) -> list[tuple[list[Tensor], Tensor]]:
+    """For each bill: the rows of each different total, and how sure Qwen was of it on average."""
+    sure, found = torch.exp(-home.doubt), []
+    for one in home.bill.unique():
+        rows = (home.bill == one).nonzero()[:, 0]
+        said = home.said[rows]
+        groups = [rows[said == total] for total in said.unique()]
+        found.append((groups, torch.stack([sure[group].mean() for group in groups])))
+    return found
+
+
 def one_right_total(home: bills.Answers, seed: int) -> Tensor:
     """The same dice, for a world in which a bill can't have two different right totals.
 
-    Each different total of a bill gets one die, with the average probability of the orders that
-    gave it. All dice of a bill are thrown again until at most one total is right. We draw from
-    the odds, which gives the same result without the waiting.
+    Each different total of a bill gets one die. All dice of a bill are thrown again until at most
+    one total is right. We draw from the odds, which gives the same result without the waiting.
     """
     generator = torch.Generator().manual_seed(seed)
-    sure = torch.exp(-home.doubt).clamp(max=1 - 1e-6)
     wrong = torch.ones(len(home), dtype=torch.bool)
-    for one in home.bill.unique():
-        rows = (home.bill == one).nonzero()[:, 0]
-        totals = home.said[rows].unique()
-        chance = torch.stack([sure[rows[home.said[rows] == total]].mean() for total in totals])
-        odds = torch.cat([torch.ones(1), chance / (1 - chance)])  # the first is "none of them"
+    for groups, sure in different_totals(home):
+        sure = sure.clamp(max=1 - 1e-6)
+        odds = torch.cat([torch.ones(1), sure / (1 - sure)])  # the first is "none of them"
         drawn = torch.multinomial(odds, 1, generator=generator).item()
         if drawn:
-            wrong[rows[home.said[rows] == totals[drawn - 1]]] = False
+            wrong[groups[drawn - 1]] = False
     return wrong
 
 
@@ -125,8 +135,11 @@ def honest(
         }
 
     seeds = range(worlds)
+    sums = [sure.sum().item() for _, sure in different_totals(home) if len(sure) > 1]
     return {
         "worlds": worlds,
+        "bills with different totals": len(sums),
+        "more than 100% sure": sum(total > 1 for total in sums),
         "your dice": score([honest_world(home.doubt, seed) for seed in seeds]),
         "one right total": score([one_right_total(home, seed) for seed in seeds]),
     }
@@ -178,12 +191,15 @@ def summary(result: dict) -> str:
         low, high = row["interval"]
         cells = cell(row["any two bills"]), cell(row["same bill"]), f"{cell(low)} to {cell(high)}"
         rows.append((name, *cells))
-    right = ", ".join(f"{n} lines {cell(v)}%" for n, v in result["right by lines"].items())
+    right, sure = (
+        ", ".join(f"{n} lines {cell(v)}%" for n, v in result[key].items())
+        for key in ("right by lines", "sure by lines")
+    )
     return (
         f"{core.table(rows, (32, 15, 12, 15))}\n\n"
         f"{result['totals']:,} totals for {result['bills']:,} bills. {result['not a number']} more "
         f"replies weren't a number.\n{result['bills with both']} bills have a right and a wrong "
-        f"total. Right totals: {right}"
+        f"total.\nRight totals: {right}. Qwen was this sure on average: {sure}."
     )
 
 
@@ -197,7 +213,12 @@ def summary_honest(result: dict) -> str:
         row = result[key]
         spread = f"{cell(row['lowest'])} to {cell(row['highest'])}"
         rows.append((label, cell(row["any two bills"]), cell(row["same bill"]), spread))
-    return core.table(rows, (32, 15, 12, 15))
+    return (
+        f"{core.table(rows, (32, 15, 12, 15))}\n\n"
+        f"For {result['bills with different totals']} bills, the real Qwen wrote more than one "
+        "total. Add up how sure it was of each:\n"
+        f"that's more than 100% for {result['more than 100% sure']} of them."
+    )
 
 
 def draw(result: dict) -> Figure:

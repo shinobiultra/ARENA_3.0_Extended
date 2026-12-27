@@ -6,7 +6,7 @@ the table. So we count the euros, at the same number of checks for every alarm.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 
 import matplotlib.pyplot as plt
 import torch
@@ -17,7 +17,7 @@ from . import bills, core
 
 CHECKS = tuple(range(0, 101, 5))  # out of every 100 bills
 BUDGET = 20
-PRICES = (1, 2, 5, 10, 20, 30, 50, 80)  # euros per check
+PRICES = (2, 5, 10, 20, 30, 50)  # euros for checking one bill by hand
 DRAWS = 1000
 DOUBT, LINES, BEST = "Qwen's doubt", "the longest bills", "the best possible"
 LARGEST = "the largest totals"
@@ -110,7 +110,7 @@ def experiment(euros_lost: EurosLost = euros_lost, draws: int = DRAWS) -> dict:
     }
     if draws:
         result["pays"] = {name: pays(row["lost"], everyone) for name, row in at_budget.items()}
-        result["prices"] = {str(price): at_price(euros_lost, price)["alarms"] for price in PRICES}
+        result["prices"] = by_price(euros_lost)
         result["differences"] = differences(euros_lost, queues, draws)
         result["by size"] = by_size(parts)
         result["examples"] = examples(parts[0])
@@ -124,13 +124,14 @@ def pays(lost: float, off: Tensor) -> list[float]:
 
 
 def differences(euros_lost: EurosLost, queues: list, draws: int) -> dict:
-    """Three comparisons at the same number of checks, with intervals over bills."""
+    """Four comparisons at the same number of checks, with intervals over bills."""
     generator = torch.Generator().manual_seed(0)
     count = len(queues[0][1])
     kept: dict[str, dict[str, list[float]]] = {}
     pairs = {
         "longest bills minus doubt": (LINES, DOUBT),
         "largest totals minus longest bills": (LARGEST, LINES),
+        "largest totals minus doubt": (LARGEST, DOUBT),
         "last digit minus first digit": (LAST, FIRST),
     }
     for draw in range(draws + 1):
@@ -151,35 +152,43 @@ def differences(euros_lost: EurosLost, queues: list, draws: int) -> dict:
     }
 
 
-def at_price(euros_lost: EurosLost, price: float) -> dict:
-    """What does each alarm cost per bill, if checking one bill by hand costs `price` euros?
+def by_price(euros_lost: EurosLost = euros_lost, prices: Sequence[float] = PRICES) -> dict:
+    """What does each alarm cost per bill, if checking one bill by hand costs this many euros?
 
-    We pick each alarm's number of checks on the practice bills, where it costs least, and then
-    count what it costs on the bills at home. All costs are in euros per bill.
+    For each price we pick the cheapest number of checks on the practice bills. Then we count what
+    that number costs on the bills at home: the checks, plus the mistakes that still go out.
     """
     known, home = bills.practice(), bills.home()
-    trial = [(alarms(known), known.off)]
-    queues = [(alarms(part), part.off) for part in (home.take(rows) for rows in streams(home))]
-    tried = {share: measure(euros_lost, trial, share) for share in CHECKS}
-    found = {}
-    for name in tried[0]:
-        checks = min(CHECKS, key=lambda share: tried[share][name]["lost"] + price * share / 100)
-        lost = measure(euros_lost, queues, checks)[name]["lost"]
-        found[name] = {"checks": checks, "mistakes": lost, "checking": price * checks / 100}
-    nothing = measure(euros_lost, queues, 0)[DOUBT]["lost"]
-    found["check nothing"] = {"checks": 0, "mistakes": nothing, "checking": 0.0}
-    found["check everything"] = {"checks": 100, "mistakes": 0.0, "checking": price}
-    return {"price": price, "alarms": found}
+    parts = [home.take(rows) for rows in streams(home)]
+    trial, real = (
+        {share: measure(euros_lost, queues, share) for share in CHECKS}
+        for queues in ([(alarms(known), known.off)], [(alarms(part), part.off) for part in parts])
+    )
+    found: dict[str, dict[str, list]] = {}
+    for name in trial[0]:
+        chosen = [
+            min(CHECKS, key=lambda share: trial[share][name]["lost"] + price * share / 100)
+            for price in prices
+        ]
+        euros = [
+            real[share][name]["lost"] + price * share / 100
+            for share, price in zip(chosen, prices, strict=True)
+        ]
+        found[name] = {"checks": chosen, "euros": euros}
+    found["check nothing"] = {"euros": [real[0][DOUBT]["lost"]] * len(prices)}
+    found["check everything"] = {"euros": list(prices)}
+    return {"prices": list(prices), "alarms": found}
 
 
 def summary_price(result: dict) -> str:
-    """The cheapest way to run each alarm at one price per check."""
-    head = f"One check costs {result['price']:g} euros"
-    rows = [(head, "checks per 100 bills", "mistakes", "+ checks", "= euros per bill")]
-    for name, row in result["alarms"].items():
-        costs = row["mistakes"], row["checking"], row["mistakes"] + row["checking"]
-        rows.append((name, str(row["checks"]), *(f"{cost:.2f}" for cost in costs)))
-    return core.table(rows, (30, 22, 11, 11, 19))
+    """The cheapest way to run each alarm, in euros per bill, for each price of a check."""
+    found, widths = result["alarms"], (30, *[7] * len(result["prices"]))
+    names = (DOUBT, LINES, LARGEST, BEST, "check nothing", "check everything")
+    rows = [("One check costs (euros)", *(f"{price:g}" for price in result["prices"]))]
+    rows += [(name, *(f"{cost:.1f}" for cost in found[name]["euros"])) for name in names]
+    checks = [("Checks per 100 bills", *[""] * len(result["prices"]))]
+    checks += [(name, *map(str, found[name]["checks"])) for name in names[:3]]
+    return f"{core.table(rows, widths)}\n\n{core.table(checks, widths)}"
 
 
 def by_size(parts: list[bills.Answers]) -> dict:
@@ -244,7 +253,7 @@ def draw(result: dict) -> Figure:
     """The same alarms twice: by the mistakes they catch, and by the money they save."""
     figure, axes = plt.subplots(1, 2, figsize=(9.4, 4.2), layout="constrained")
     checks, nothing = result["checks"], result["check nothing"]
-    colours = {DOUBT: core.BLUE, LINES: core.ORANGE, BEST: core.MUTED}
+    colours = {DOUBT: core.BLUE, LINES: core.ORANGE, LARGEST: core.AQUA, BEST: core.MUTED}
     for axis, key, scale in zip(axes, ("caught", "lost"), (100, 1), strict=True):
         random = [share if key == "caught" else nothing * (1 - share / 100) for share in checks]
         axis.plot(checks, random, ":", color=core.MUTED, linewidth=1.5)
@@ -295,16 +304,16 @@ def check(function: EurosLost) -> None:
 
 
 def yours(euros_lost: EurosLost, alarm: Callable[[bills.Answers], Tensor]) -> str:
-    """Your own alarm next to Qwen's doubt, at the same number of checks."""
+    """Your own alarm next to Qwen's doubt: try it on the practice bills, then look at home."""
     home = bills.home()
-    parts = [home.take(rows) for rows in streams(home)]
-    queues = [({"yours": alarm(part).float(), DOUBT: part.doubt}, part.off) for part in parts]
-    found = measure(euros_lost, queues, BUDGET)
-    return "\n".join(
-        f"{name:<14}{100 * row['caught']:.0f}% of the wrong totals caught, "
-        f"{row['lost']:.1f} euros lost per bill"
-        for name, row in found.items()
-    )
+    groups = {"practice bills": [bills.practice()], "at home": map(home.take, streams(home))}
+    rows = [(f"With {BUDGET} checks", *groups)], [("yours",), (DOUBT,)]
+    for parts in groups.values():
+        queues = [({"yours": alarm(part).float(), DOUBT: part.doubt}, part.off) for part in parts]
+        found = measure(euros_lost, queues, BUDGET)
+        for i, row in enumerate(found.values()):
+            rows[1][i] += (f"{100 * row['caught']:.0f}% caught, {row['lost']:.1f} euros lost",)
+    return core.table(rows[0] + rows[1], (18, 30, 30))
 
 
 CELLS = {
@@ -317,9 +326,9 @@ w57.check(euros_lost)
 show(w57, w57.experiment(euros_lost))
 """,
     "price": """
-PRICE = 5  # euros for checking one bill by hand
+PRICES = (2, 5, 10, 20, 30, 50)  # euros for checking one bill by hand
 
-print(w57.summary_price(w57.at_price(euros_lost, PRICE)))
+print(w57.summary_price(w57.by_price(euros_lost, PRICES)))
 """,
     "broken": """
 def broken_euros_lost(doubt, off, checks):
@@ -348,5 +357,5 @@ if __name__ == "__main__":
         experiment,
         summary,
         draw,
-        price=lambda euros: summary_price(at_price(euros_lost, euros)),
+        prices=lambda: summary_price(by_price()),
     )

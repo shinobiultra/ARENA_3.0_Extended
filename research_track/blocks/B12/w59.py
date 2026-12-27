@@ -1,7 +1,7 @@
 """W59: the alarm moves to other customers, and nobody touches the cut-off.
 
-First the bills get easier, because most customers buy only two things. Then every customer brings a
-voucher. The textbook has a forecast for what happens to an alarm. We compare it with Qwen's.
+First it moves to a stand at the station, where people buy fewer things. Then every customer brings
+a voucher. The textbook has a forecast for what happens to an alarm. We compare it with Qwen's.
 """
 
 from __future__ import annotations
@@ -17,8 +17,9 @@ from torch import Tensor
 from . import bills, core
 
 ALARMS = 20  # of every 100 practice bills
-HOME, EASY = 1 / 3, 0.9  # the share of customers who buy only two things
-STEPS = (HOME, 0.5, 0.6, 0.7, 0.8, 0.9)
+Mix = tuple[float, float, float]
+HOME, STAND = (1 / 3, 1 / 3, 1 / 3), (0.9, 0.1, 0.0)  # customers with two, three and four things
+STEPS = (0, 0.2, 0.4, 0.6, 0.8, 1)  # the share of customers who come from the stand
 VOUCHER = "a voucher"
 
 
@@ -54,13 +55,13 @@ def forecast(recall: float, false_alarms: float, wrong: float) -> float:
 Forecast = Callable[[float, float, float], float]
 
 
-def customers(answers: bills.Answers, two_things: float = HOME) -> Tensor:
-    """How often each total comes by, if this share of the customers buys two things.
+def customers(answers: bills.Answers, mix: Mix = HOME) -> Tensor:
+    """How often each total comes by, for a mix of customers with two, three and four things.
 
-    The others split evenly between three and four things. The orders of a bill share its weight.
+    The orders of a bill share its weight.
     """
     weight = torch.zeros(len(answers))
-    for lines, share in ((2, two_things), (3, (1 - two_things) / 2), (4, (1 - two_things) / 2)):
+    for lines, share in zip((2, 3, 4), mix, strict=True):
         here = answers.lines == lines
         numbers, back = answers.bill[here].unique(return_inverse=True)
         weight[here] = share / len(numbers) / back.bincount()[back]
@@ -111,28 +112,29 @@ def experiment(rates: Rates = rates, forecast: Forecast = forecast, draws: int =
     cut, home, voucher = cut_off(), bills.home(), bills.moved(VOUCHER)
     groups = {
         "home": (home, HOME),
-        "easier bills": (home, EASY),
+        "the stand": (home, STAND),
         VOUCHER: (voucher, HOME),
-        "both": (voucher, EASY),
+        "both": (voucher, STAND),
     }
-    easier = [measure(rates, home, cut, customers(home, two)) for two in STEPS]
-    known = easier[0]["recall"], easier[0]["false alarms"]
+    known = rates(home.doubt >= cut, home.wrong, customers(home))[:2]
+    path = []
+    for share in STEPS:
+        weight = (1 - share) * customers(home) + share * customers(home, STAND)
+        found = measure(rates, home, cut, weight)
+        path.append({"stand": share, "textbook": forecast(*known, found["wrong"])} | found)
     return {
         "sure": torch.exp(torch.tensor(-cut)).item(),
         "rows": {
-            name: row(rates, answers, cut, two, draws) for name, (answers, two) in groups.items()
+            name: row(rates, answers, cut, mix, draws) for name, (answers, mix) in groups.items()
         },
-        "easier": [
-            {"two things": two, "textbook precision": forecast(*known, found["wrong"])} | found
-            for two, found in zip(STEPS, easier, strict=True)
-        ],
+        "path": path,
         "by lines": by_lines(rates, home, cut),
         "voucher": voucher_answers(voucher),
     }
 
 
-def row(rates: Rates, answers: bills.Answers, cut: float, two: float, draws: int) -> dict:
-    weight = customers(answers, two)
+def row(rates: Rates, answers: bills.Answers, cut: float, mix: Mix, draws: int) -> dict:
+    weight = customers(answers, mix)
     found = measure(rates, answers, cut, weight)
     if draws:
         found["interval"] = spread(rates, answers, cut, weight, draws)
@@ -170,11 +172,12 @@ def first_forgotten() -> str:
     return f"{bill}\nvoucher: -{full[row] - part.right[row]}\nTotal: {total}"
 
 
-def elsewhere(rates: Rates, name: str, draws: int = 500) -> str:
-    """The same alarm and the same mix of customers, for bills written in another way."""
-    cut, answers = cut_off(), bills.moved(name)
+def elsewhere(rates: Rates, name: str = "home", mix: Mix = HOME, draws: int = 500) -> str:
+    """The same alarm for bills written in another way, or for another mix of customers."""
+    cut = cut_off()
     found = {"home": row(rates, bills.home(), cut, HOME, draws)}
-    found[name] = row(rates, answers, cut, HOME, draws)
+    label = "your customers" if name == "home" else name
+    found[label] = row(rates, bills.moved(name), cut, mix, draws)
     return core.table(cells(found), WIDTHS)
 
 
@@ -202,9 +205,9 @@ def cells(rows: dict) -> list[tuple[str, ...]]:
 
 def summary(result: dict) -> str:
     """The alarm for each group of customers, at the cut-off from the practice bills."""
-    first, last = result["easier"][0], result["easier"][-1]
+    first, last = result["path"][0], result["path"][-1]
     lines = cells(result["rows"])
-    says = first["recall"], first["false alarms"], last["textbook precision"]
+    says = first["recall"], first["false alarms"], last["textbook"]
     lines.insert(3, ("  the textbook says", "", "", *(f"{100 * share:.0f}%" for share in says)))
     ring = ", ".join(
         f"{n} lines {100 * found['recall']:.0f}%" for n, found in result["by lines"].items()
@@ -231,10 +234,10 @@ def summary_voucher(result: dict) -> str:
 def draw(result: dict) -> Figure:
     """The textbook's forecast as lines, and what Qwen's alarm did as dots."""
     figure, axis = plt.subplots(figsize=(8.2, 4.3), layout="constrained")
-    rows = result["easier"]
-    x = [100 * row["two things"] for row in rows]
+    rows = result["path"]
+    x = [100 * row["stand"] for row in rows]
     says = {
-        "precision": [100 * row["textbook precision"] for row in rows],
+        "precision": [100 * row["textbook"] for row in rows],
         "recall": [100 * rows[0]["recall"]] * len(rows),
     }
     labels = []
@@ -246,14 +249,14 @@ def draw(result: dict) -> Figure:
     y = -math.inf
     for end, label, colour, weight in sorted(labels):
         y = max(end, y + 6)  # keep the labels apart
-        axis.text(x[-1] + 1.8, y, label, color=colour, va="center", fontweight=weight)
-    axis.set_xlim(30, 112)
+        axis.text(x[-1] + 3, y, label, color=colour, va="center", fontweight=weight)
+    axis.set_xlim(-5, 138)
     axis.set_ylim(-3, 105)
     axis.set_yticks(range(0, 101, 25), [f"{y}%" for y in range(0, 101, 25)])
     axis.set_xticks(x, [f"{value:.0f}" for value in x])
-    axis.set_xlabel("Customers who buy only two things (of 100)", color=core.MUTED)
+    axis.set_xlabel("Customers who come from the stand (of every 100)", color=core.MUTED, x=0.38)
     core.style(axis, grid="y")
-    return core.titled(figure, "With easier bills, the alarm goes quiet")
+    return core.titled(figure, "At the stand, the alarm goes quiet")
 
 
 def check(function: Rates) -> None:
@@ -321,6 +324,10 @@ show(w59, w59.experiment(broken_rates, forecast))
 """,
     "yours": """
 print(w59.elsewhere(rates, "German"))  # or "a sentence"
+
+mix = (0.9, 0.05, 0.05)  # customers with two, three and four things
+print()
+print(w59.elsewhere(rates, mix=mix))
 """,
 }
 
