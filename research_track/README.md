@@ -54,7 +54,7 @@ Open [Methods from other courses](http://127.0.0.1:18505/?week=W01&guide=courses
 
 Choose a [math workshop](guides/math_studio.md) to replace 20–30 minutes of a matching week's investigation. Derive a result by hand, run the NumPy check from the checkout and keep the same weekly write-up.
 
-Every week offers at least one optional comparison. In [these thirteen exercises](guides/comparisons.md),
+Every week offers at least one optional comparison. In [these twenty-five exercises](guides/comparisons.md),
 make a prediction, implement one function and check whether your conclusion survives a new control.
 
 Want to work inside your notebook? [Six math experiments](guides/math_cases.md) include all the code you need to get started. Try [W03](guides/math_cases.md#w03) to bound what a head attends to, or [W50](guides/math_cases.md#w50) to find which noise level makes an edit matter most.
