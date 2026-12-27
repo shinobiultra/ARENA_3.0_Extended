@@ -2,7 +2,9 @@
 
 import pytest
 
-from chapter5_modern_architectures.exercises.part8_diffusion_language_models.utils import create_run_directory
+from chapter5_modern_architectures.exercises.part8_diffusion_language_models.utils import (
+    create_run_directory,
+)
 
 
 @pytest.fixture(params=["custom", "default"])
