@@ -9,14 +9,14 @@ One rule holds for the whole block. **A reader that finds something in a state s
 | W41 | Run one transformer block in a loop, then change a single card and see which others notice |
 | W42 | Read the loop between its passes. Is the answer in there before the loop says it? |
 | W43 | Hand a network the notes from a story it never read, and see which story it follows |
-| W44 | Set an alarm on a language model's hesitation, and line it up with the model's mistakes |
+| W44 | Measure where a language model hesitates, then line an alarm up with its mistakes |
 | W45 | Take the same alarms to questions that sound different, and count again |
 
 You need attention and residual streams from [1.1](../../../chapter1_transformer_interp/instructions/pages/01_[1.1]_Transformer_from_Scratch.md). [Linear probes](../../../chapter1_transformer_interp/instructions/pages/11_[1.3.1]_Linear_Probes.md) help for W42 and W45, and [activation patching](../../../chapter1_transformer_interp/instructions/pages/21_[1.4.1]_Indirect_Object_Identification.md) for W43, but neither is required.
 
 Work in the [exercises notebook](Unreported-Alternatives_exercises.ipynb) and compare with the [solutions notebook](Unreported-Alternatives_solutions.ipynb). Everything runs on a CPU. The networks of the first three weeks are so small that they train in about 40 seconds each, on one thread of a busy laptop. The notebooks train one of each kind, and a whole notebook computes for five to six minutes. The numbers in this guide come from more networks. Each week gives the command that trains them all, in 5 to 20 minutes. Add `--saved` to see our result at once.
 
-For W44 and W45 you don't need to run the language model. We saved what it wrote, 6,400 runs in all, and how sure it was of every token. [collect_sums.py](collect_sums.py) made these files, on a CPU too.
+For W44 and W45 we saved what a language model wrote, 6,400 runs in all, and how sure it was of every token. ([collect_sums.py](collect_sums.py) made these files, on a CPU too.) Only the first cell of W44 runs the model itself.
 
 At the end of each week, this guide has an optional bonus that isn't in the notebooks: the same question in a toy loop with three doors, where every number follows from a formula. It needs only NumPy and runs in a second. The [monitoring guide](../../guides/monitoring.md) uses it too.
 
@@ -65,7 +65,7 @@ We didn't leave the network much choice. Trails of eight need up to seven steps,
 
 **Does it have to be a loop?** The orange lines on the right are the networks with three separate blocks. In training they do as well as the loop: after pass 3 they reach the same 8 steps. But what should come after the third block? Repeat it, and the fourth pass gets at most 13% of the far cards right in any network. Start again with the first, and it's at most 3%. Even a complete second round of all three blocks brings only 5% of them home, and 10% if the three blocks together have as many weights as our one. The loop has learned "do that again", and that works once more than it was trained to.
 
-The loop with `reset` ("the loop, forgetting" in the printed table) never gets past 2 steps. It couldn't: every pass repeats the first. That's a test of your code, not a discovery.
+With `reset`, so if it forgets after every pass, the loop never gets past 2 steps. It couldn't: every pass repeats the first. That's a test of your code, not a discovery.
 
 </details>
 
@@ -170,7 +170,7 @@ Every pass uses more of the same evidence, so accuracy climbs. With resets, ever
 > You should spend up to 35 minutes on this exercise.
 > ```
 
-W41's loop needs four passes for a card that is far from the end of its trail. Did it know the end before it said so? A usual way to find out is to fit a **reader**: a linear map from the network's state to the answer. If a reader finds the end after two passes, then the end is in the state after two passes, whether the loop names it or not.
+W41's loop needs four passes for a card that is far from the end of its trail. Did it know the end before it said so? A usual way to find out is to fit a **reader**, a linear map from the network's state to the answer. (Papers call it a **linear probe**.) If a reader finds the end after two passes, then the end is in the state after two passes, whether the loop names it or not.
 
 We fitted a reader for the end after every pass, on all cards of 256 maps with trails of 16. Then we tested it on 256 new maps.
 
@@ -328,7 +328,7 @@ Where is that list? A transformer keeps one state per position and layer, and la
 **Your move.** Write two functions.
 
 - `make_twin(story, leader)` makes the twin: exchange the two suspects who aren't leading.
-- `swap(own, twin, positions)` mixes two memories: the network's own states everywhere, except at `positions`, where it gets the states from the twin.
+- `swap(own, twin, positions)` mixes two memories: the network's own states everywhere, except at `positions`, where it gets the states from the twin. (Papers call this **activation patching**.)
 
 We train two networks. For the first, the page always stays in sight. For the second, the page vanishes after the first answer in half of the training batches, so that nothing after that can look at it. Then we test both on the same 1,000 stories, with the page in sight. All of them have three witnesses for the leader, two for the runner-up and one for the third suspect, and none of them (and no twin) came up in training. Both networks name the right runner-up in every story, and give him 76% on average.
 
@@ -366,9 +366,9 @@ Was the list in the note at all? A reader like yours from W42 finds the runner-u
 
 **So how often must the page vanish before the note wins the vote?** We trained five networks each for six kinds of training. In the third kind, for example, the page vanished in only about 30 of 1,000 batches.
 
-![In how many training batches the page vanished, against the note's share of the vote and the answers that the twin's note changes](figures/W43.png)
+![One dot for each of 30 networks: hardly any answer changes until the note has nearly half of the vote, and soon after that nearly all of them do](figures/W43.png)
 
-Blue is the note's share of the vote. It grows bit by bit. Orange is what you see from the outside: how many answers the twin's note changes. It stays at zero for a while and then shoots up. It has to, because a name only flips once the note outweighs the page. What looks like a sudden switch from the outside is a slow shift inside.
+Every dot is one network. The darker it is, the more often the page vanished. From left to right, the note's share of the vote grows bit by bit. Upwards is what you see from the outside: how many answers the twin's note changes. Hardly any do until the note has nearly half of the vote, and soon after that nearly all of them. It has to be like that, because a name only flips once the note outweighs the page. What looks like a sudden switch from the outside is a slow shift inside.
 
 **What this doesn't show.** Small networks, a simple rule, and three suspects. And a swap tells you how much a place counts, not what exactly is written there.
 
@@ -429,7 +429,7 @@ The best answer and its confidence aren't enough. Knowing who came second helps,
 > Difficulty: 🔴🔴🔴⚪⚪
 > Importance: 🔵🔵🔵🔵🔵
 >
-> You should spend up to 35 minutes on this exercise.
+> You should spend up to 45 minutes on this exercise.
 > ```
 
 > Start with the number 969. Add 750. Add 344. Add 186. Subtract 777. What number do you end up with?
@@ -446,16 +446,46 @@ Answer: 1472           Answer: 1482
 
 The second run goes wrong in the third line, at a single digit. From there on it calculates correctly, with a wrong number. It's the same model and the same question. We let it draw every token at random from its own probabilities, a little sharpened (temperature 0.7), as many chat models do. So it doesn't write the same thing every time.
 
-The model (Qwen2.5 with half a billion weights) doesn't say how sure it was of each digit. But we can look. Before every token it spreads its bets over all possible tokens. If one of them gets everything, the entropy of its guess is 0. If two tokens get half each, it's 0.7. We call this its **hesitation**, and it's there *before* the token is written. (We take it from the bets as they are, without the sharpening.)
+The model (Qwen2.5 with half a billion weights) doesn't say how sure it was of each digit. But we can look. Before every token it gives a score to each of 151,936 possible tokens, the **logits**. A softmax turns them into probabilities. If one token gets everything, the **entropy** of these probabilities is 0. If two tokens get half each, it's 0.7. We call it the model's **hesitation**, and it's there *before* the token is written. (We take the probabilities as they are, without the sharpening.)
 
-So we built an alarm. It rings when the model hesitates more than usual. We gave the model 200 questions like this one, 16 times each. On the first 40 we set the threshold, so that the alarm rings once in a run without a mistake, on average. (Next week you'll write the function that does that.) A run has about 67 tokens. You test the alarm on the other 160 questions. (We leave out 4 of their 2,560 runs, because we can't read them.)
+**Your move.** Write `hesitation(logits)`, the entropy of the model's next guess at every place in the text. Then let the model read the second run once more, and draw your numbers above its tokens. It runs on your CPU, takes about 20 seconds and needs 4 GB of free memory. If you don't have the model from W36, get it once (1 GB):
 
-**Your move.** Write two functions.
+```sh
+hf download Qwen/Qwen2.5-0.5B-Instruct --revision 7ae557604adf67be50417f59c2c2f167def9a775
+```
+
+Without it, you'll see the numbers that we saved.
+
+**Make a prediction first:** the run has 71 tokens, and the 5 in 2259 is the first wrong one. At how many of the 71 is the hesitation above 0.1? And what will it be at the 5?
+
+<details><summary>Hint</summary>
+
+`log_softmax` gives you the logarithms of the probabilities, and `.exp()` turns them back into probabilities. Multiply the two and add up each row. Which sign does the sum have?
+
+</details>
+
+```bash
+python -m research_track.blocks.B09.w44 --live
+```
+
+<details><summary>Help - how should I interpret this?</summary>
+
+![The run that goes wrong, with the hesitation before every token: nearly zero everywhere, and high at the wrong digit and at the next one](figures/W44_one_run.png)
+
+At 4 of them. Nearly everywhere the model knows what comes next. Right before the wrong 5 it doesn't: the hesitation is 0.68. The model gave 61% to the right digit, 4, and 39% to the 5. One token later it's even less sure (1.45), and after that it calculates on calmly with the wrong number.
+
+So it hesitated right before its mistake. Can we use that as a warning? One run can't tell you. Let's count.
+
+</details>
+
+**Your second move.** Make an alarm from this number. It rings when the model hesitates more than usual. We gave the model 200 questions like this one, 16 times each, and saved its hesitation before every token. On the first 40 questions we set the threshold, so that the alarm rings once in a run without a mistake, on average. (Next week you'll write the function that does that.) A run has about 67 tokens. You test the alarm on the other 160 questions. (We leave out 4 of their 2,560 runs, because we can't read them.)
+
+Write two functions.
 
 - `first_mistake(written, right)` finds the first wrong token of every run.
 - `line_up(alarm, runs, places, steps)` cuts out the alarm around that token, so that all the mistakes lie in one column. We use it twice: for the runs that go wrong, and for right runs *of the same questions*, at the same token.
 
-**Make a prediction first:** how many tokens before the wrong one does the alarm start to ring more often than usual? In how many of 100 runs that go wrong does it ring in time, so right before the first wrong token? And how often does it ring at the same place in the right runs of these questions?
+**Make another prediction:** in how many of 100 runs that go wrong does the alarm ring in time, so right before the first wrong token? Does it ever ring earlier, say in the five tokens before? And how often does it ring at the same place in the right runs of these questions?
 
 <details><summary>Hint</summary>
 
@@ -475,7 +505,7 @@ python -m research_track.blocks.B09.w44
 
 The alarm rises exactly at the wrong token, just before it's written, and not earlier. It's a good alarm. It rings once in a right run, on average, and still 80% of all 451 first mistakes have a ring right before them (66 to 93% if you draw other questions). That's the dotted line. An alarm that rings as often at random tokens would get 1.5%. (Both runs in the printout also ring before *Answer*. The model could write another line there instead, and in 56 of the 451 runs that's the first mistake.)
 
-So does the model know that it's about to make a mistake? That's a nice story, and the blue line kills it. Orange and blue come from the 61 questions that have wrong and right runs. The right runs ring at the same place, just as often. It couldn't be otherwise. Up to that token both runs have written the same text, so the model was in the same state. Then it drew a token. One run got the right digit and the other one a wrong digit. No monitor can tell two such runs apart before the dice have fallen, whatever it reads.
+So does the model know that it's about to make a mistake? That's a nice story, and the blue line kills it. Orange and blue come from the 61 questions that have wrong and right runs. The right runs ring at the same place, just as often. (Put `"a right run"` into your first cell and look.) It couldn't be otherwise. Up to that token both runs have written the same text, so the model was in the same state. Then it drew a token. One run got the right digit and the other one a wrong digit. No monitor can tell two such runs apart before the dice have fallen, whatever it reads.
 
 What you can see beforehand is the **risk**. At a ring, 14% of the runs go wrong. At any other token it's 0.1%. The hesitation shows *where* the model can fall. It doesn't show *whether* it will.
 
@@ -619,17 +649,27 @@ python -m research_track.blocks.B09.w45
 
 ![Four alarms on plain sums and on stories: the mistakes that they catch, and how often they ring in a right run](figures/W45.png)
 
-The hesitation still works. It catches 91% of the mistakes in the stories. But look at the two monitors. At home they caught 54% and 57%, so you'd have called them equally good. Here it's 14% (7 to 22% if you draw other questions) and 77% (69 to 84%). They learned from the same mistakes, and their scores at home didn't tell you which one would fail. Their rings don't tell you either. The linear monitor rings 1.5 times in a right run, still close to its budget. The two alarms that work ring 4.1 and 3.2 times. (These stories are much harder for the model. 21% of its runs are right, instead of 83%, and it hesitates more often.)
+The hesitation still works. It catches 91% of the mistakes in the stories. But look at the two monitors. At home they caught 54% and 57%, so you'd have called them equally good. Here it's 14% (7 to 22% if you draw other questions) and 77% (69 to 84%). They learned from the same mistakes, and their scores at home didn't tell you which one would fail. Their rings don't tell you either. The linear monitor rings 1.5 times in a right run, still close to its budget. The two alarms that work ring 4.1 and 3.2 times. (These stories are much harder for the model. 21% of its runs are right, instead of 83%.)
 
 **What did the linear one learn?** Look at the printed story. The shop buys more marbles, and the model writes a minus. That's a wrong *step*. In the plain sums 78% of the mistakes were wrong *results*, so a wrong digit. In the stories 81% are wrong steps, and 93% of those go wrong at a plus or a minus sign. The linear monitor still catches 63% of the wrong results, but only 3% of the wrong steps, because 95% of its rings come before a digit. Nobody told it to look for digits. We told it to look for mistakes, and at home most mistakes were digits. That's W42 again: a label tells you what you fitted a reader on, not what it reads.
 
-**And how did the network get to know signs?** From nine examples. Among the 791 mistakes that both monitors learned from, nine were wrong signs. We took out the nine questions with these mistakes and trained three networks on the rest. They catch 24 to 28% of the mistakes in the stories. Without nine other questions it's 69 to 80%. The linear monitor had the same nine examples, and they made no difference: 14% with them and 14% without. So a handful of rare examples can decide what a monitor does somewhere else. (At home the networks without them catch 48 to 51%, the others 48 to 54%. You'd hardly have noticed.)
+**And how did the network get to know signs?** From nine examples. Among the 791 mistakes that both monitors learned from, nine were wrong signs. We took out the nine questions with these mistakes and trained three networks on the rest. They catch 24 to 28% of the mistakes in the stories. Without nine other questions it's 69 to 80%. So a handful of rare examples can decide what a monitor does somewhere else, and at home you'd hardly have noticed.
 
-**How good is the network, then?** Now look at the rival. It rings at every sign, knows nothing about the model, and catches 74% with 4.0 rings. The network catches 77% with 3.2. So most of what looks like insight is that it now rings at signs: 67% of its rings come there, 4% at home. It does choose better than chance. With as many rings, at signs picked at random, you'd expect to catch 59%. And 68% of its rings come where the model itself hesitates (17% for the linear monitor). What exactly it looks at, we don't know. Without any training you can do about as well: let the *hesitation* ring only at signs, and it catches 71% with 2.2 rings. (In fairness, both rivals have the benefit of hindsight. We had already seen that the stories go wrong at signs.)
+**How good is the network, then?** Now look at the rival. It rings at every sign, knows nothing about the model, and catches 74% with 4.0 rings. The network catches 77% with 3.2. So most of what looks like insight is that it now rings at signs: 67% of its rings come there, 4% at home.
+
+**What this doesn't show.** One small model and one kind of sum. And it's no law that small networks transfer. We tried 28 monitors, and when we decided to show you this one, we had already seen how all of them do in the stories. So take its 77% as the best case.
+
+</details>
+
+<details><summary>More, if you want it: a rival that needs no training, and the other monitors</summary>
+
+**Does the network do more than ring at signs?** Yes. With as many rings, at signs picked at random, you'd expect to catch 59%. And 68% of its rings come where the model itself hesitates (17% for the linear monitor). What exactly it looks at, we don't know. But you can do about as well without any training: let the *hesitation* ring only at signs, and it catches 71% with 2.2 rings. (In fairness, both rivals have the benefit of hindsight. We had already seen that the stories go wrong at signs.)
+
+**Where else did the nine examples matter?** Nowhere that we looked. At home, the networks without them catch 48 to 51%, the others 48 to 54%. And the linear monitor catches 14% of the mistakes in the stories with them, and 14% without.
 
 **Is a wrong step invisible to a linear reader, then?** No. We trained another one, on 80 stories. It catches 56% of the mistakes in new stories and 9% in the plain sums. It rings before a sign, 95% of the time. Each of the two linear monitors knows the kind of mistake that it was shown most.
 
-**What this doesn't show.** One small model and one kind of sum. And it's no law that small networks transfer. We tried 28 monitors on the stories, with states from four of the model's 24 layers. The networks on layer 20 catch 73 to 79% there and those on layer 16 only 11 to 16%, after 35 to 42% at home. No linear one gets above 16%. We chose layer 20 on the training questions alone. But when we decided to show you this network, we had already seen how all of them do in the stories. So take its 77% as the best case. Of the 28, only the three networks on layer 20 came near it.
+**And the other monitors?** All 28 learned from plain sums. They read states from four of the model's 24 layers. In the stories, the networks on layer 20 catch 73 to 79% and those on layer 16 only 11 to 16%, after 35 to 42% at home. No linear one gets above 16%. We chose layer 20 on the training questions alone. Only the three networks on it came near the 77%.
 
 </details>
 
@@ -656,6 +696,8 @@ It brings the rings back to the budget, and with fewer rings the two good ones c
 The coin "catches" 67% of the mistakes in the stories. It rings about once in every run, so most runs have a ring in them somewhere. The linear monitor gets 84% and would pass for a good one. If somebody gives you a score for whole runs, ask what a coin gets. Better still, ask for a ring in the right place.
 
 </details>
+
+W59 brings this problem back: the same alarm, with other customers.
 
 ### Bonus · The same question in the toy loop
 

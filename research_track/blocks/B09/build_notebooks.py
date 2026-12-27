@@ -21,12 +21,11 @@ WEEKS = {
     "W41": (("think",), ("who_notices",)),
     "W42": (("fit_reader",), ("one_reader",)),
     "W43": (("make_twin", "swap"),),
-    "W44": (("first_mistake", "line_up"),),
+    "W44": (("hesitation",), ("first_mistake", "line_up")),
     "W45": (("set_threshold", "in_time"),),
 }
 # What to expect while a cell runs, on one thread of a busy laptop
 WAIT = {
-    "W41": "Trains the loop and a rival, for about a minute and a half",
     "W42": "Looks inside the two networks from W41, for about 20 seconds",
     "W43": "Trains two networks, for about a minute and a half",
     "W44": "Reads the saved runs, so it takes only a few seconds",
@@ -94,9 +93,14 @@ def stub(function) -> str:
 
 
 def run_cell(week: str, module, names: tuple[str, ...], turn: int) -> str:
-    """Run the week's experiment with the learner's functions and show the result."""
+    """Run the week's experiment with the learner's functions and show the result.
+
+    Two weeks have a first cell of their own, which works everything out in the open.
+    """
     short, given = week.lower(), ", ".join(f"{name}={name}" for name in names)
-    if turn:
+    if not turn and hasattr(module, "OPEN"):
+        return module.OPEN
+    if turn and hasattr(module, "SECOND"):
         run = f"{short}_second = {short}.{module.SECOND.run.__name__}({given}, seeds=[0])"
         return f"{run}\nshow({short}.SECOND, {short}_second)"
     quick = f", {module.QUICK}" if module.QUICK else ""

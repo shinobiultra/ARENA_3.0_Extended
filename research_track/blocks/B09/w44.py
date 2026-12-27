@@ -18,18 +18,30 @@ from matplotlib.figure import Figure
 from torch import Tensor
 
 from . import core
-from .sums import KINDS_OF_MISTAKE, RUNS, Runs, saved_runs
+from .sums import FETCH, KINDS_OF_MISTAKE, RUNS, Runs, model, prompt, saved_runs, tokenizer
 from .w45 import KINDS, SET, averaged, between, in_time, marked, measured, set_threshold
 
 STEPS = range(-12, 13)  # tokens before and after the first wrong one
 SHOWN = slice(8, None)  # the steps that we print, from 4 tokens before it
 THRESHOLDS = (0.02, 0.05, 0.1, 0.2, 0.3, 0.5, 0.7)
+SHOWN_RUNS = FINE_RUN, WRONG_RUN = "a right run", "a run that goes wrong"
 LINE = "runs with another line instead of the answer"
 ALL, WRONG, RIGHT = (
     "all runs that go wrong",
     "questions with both: wrong runs",
     "  their right runs",
 )
+
+
+def hesitation(logits: Tensor) -> Tensor:
+    """How unsure the model is before each token: the entropy of its next guess.
+
+    `logits` is [place, token]. Each row holds one score for every token that could come next, and
+    a softmax turns the row into probabilities p. Its entropy is minus the sum of p times log(p),
+    with the natural logarithm. Return one number for each place.
+    """
+    log_p = logits.log_softmax(-1)
+    return -(log_p.exp() * log_p).sum(-1)
 
 
 def first_mistake(written: Tensor, right: Tensor) -> Tensor:
@@ -202,13 +214,111 @@ def example(runs: Runs, mistake: Tensor, wrong: Tensor, partner: Tensor) -> dict
     run, fine = (third or results or pairs)[0]
     place = int(mistake[run])
     rows = {}
-    for name, row in (("a right run", fine), ("a run that goes wrong", run)):
+    for name, row in zip(SHOWN_RUNS, (fine, run), strict=True):
         length = int((runs.written[row] >= 0).sum())
         rows[name] = {
             "tokens": [runs.pieces[k] for k in runs.written[row, :length].tolist()],
             "hesitation": runs.hesitation[row, :length].tolist(),
         }
     return {"question": runs.questions[int(runs.question[run])].text, "place": place, "runs": rows}
+
+
+# The model itself reads one of the two runs
+
+
+def read_again(run: str = WRONG_RUN) -> Tensor | None:
+    """Let the model read one of the two runs again. Return its logits before every token.
+
+    They're the ones it had when it wrote the run: [place, token], one row for each token of the
+    run. Without the model on this computer, say so and return None.
+    """
+    shown = core.saved("W44")["example"]
+    question = next(q for q in saved_runs("plain").questions if q.text == shown["question"])
+    try:
+        read, network = tokenizer(), model()
+    except OSError:
+        print(
+            "The model isn't on this computer. So these are the numbers that we saved, not yours."
+        )
+        print(f"To get it (1 GB): {FETCH}")
+        return None
+    tokens = [read.encode(token)[0] for token in shown["runs"][run]["tokens"]]
+    seen = torch.tensor([prompt(question) + tokens[:-1]])
+    return network(seen, logits_to_keep=len(tokens)).logits[0]
+
+
+def saved_hesitation(run: str = WRONG_RUN) -> Tensor:
+    return torch.tensor(core.saved("W44")["example"]["runs"][run]["hesitation"])
+
+
+def live(run: str = WRONG_RUN) -> None:
+    """Let the model read one of the two runs again, and print where it hesitates."""
+    logits = read_again(run)
+    numbers = (saved_hesitation(run) if logits is None else hesitation(logits)).tolist()
+    tokens = core.saved("W44")["example"]["runs"][run]["tokens"]
+    print("\n".join(marked(tokens, {"above 0.1": [number > 0.1 for number in numbers]})))
+    some = [f"{x:.2f} before {t.strip()}" for t, x in zip(tokens, numbers, strict=True) if x > 0.1]
+    print(f"\nThe hesitation: {', '.join(some)}. Everywhere else it's below 0.1.")
+
+
+def draw_run(run: str, numbers: Tensor) -> Figure:
+    """One of the two runs, token by token, with your number above each token."""
+    shown = core.saved("W44")["example"]
+    figure, axis = plt.subplots(figsize=(12, 2.7), layout="constrained")
+    color, place, end = core.ORANGE if run == WRONG_RUN else core.BLUE, shown["place"], 0
+    top = max(float(numbers.max()), 1.0)
+    for index, token in enumerate(shown["runs"][run]["tokens"]):
+        word = token.replace("\n", "\u21b5").replace("<|im_end|>", " ")
+        middle, end = end + (len(word) - 1) / 2, end + len(word)
+        here = index == place
+        axis.bar(middle, float(numbers[index]), width=0.8, color=color if here else core.INK)
+        axis.text(
+            middle,
+            -0.06 * top,
+            word,
+            ha="center",
+            va="top",
+            family="monospace",
+            fontsize=12 if here else 10,
+            fontweight="bold" if here else "normal",
+            color=color if here else core.MUTED,
+        )
+    core.style(axis)
+    axis.spines["bottom"].set_visible(False)
+    axis.set_xticks([])
+    axis.set_xlim(-1, end)
+    axis.set_ylim(-0.22 * top, 1.05 * top)
+    axis.set_yticks([0, 0.5, 1])
+    return core.titled(figure, "How much does the model hesitate before each token?")
+
+
+def model_again() -> dict:
+    """What the model itself says about the two runs, beside the numbers that we saved."""
+    result = {}
+    for run in SHOWN_RUNS:
+        logits, place = read_again(run), core.saved("W44")["example"]["place"]
+        numbers = hesitation(logits)
+        result[run] = {
+            "tokens": len(numbers),
+            "scores before each token": logits.shape[1],
+            "largest difference to the saved numbers": (numbers - saved_hesitation(run))
+            .abs()
+            .max()
+            .item(),
+            "at the digit where the runs part, and at the next": numbers[
+                place : place + 2
+            ].tolist(),
+            "above 0.1": int((numbers > 0.1).sum()),
+        }
+    best = logits[place].softmax(-1).topk(3)
+    result["chances of the digit where they part"] = {
+        tokenizer().decode([token]): chance
+        for token, chance in zip(best.indices.tolist(), best.values.tolist(), strict=True)
+    }
+    return result
+
+
+# What we print and draw
 
 
 def summary(result: dict) -> str:
@@ -331,7 +441,7 @@ def draw_runs(left, result: dict) -> None:
     )
     if not shown:
         return left.axis("off")
-    fine, wrong = (shown["runs"][name] for name in ("a right run", "a run that goes wrong"))
+    fine, wrong = (shown["runs"][name] for name in SHOWN_RUNS)
     top = max(wrong["hesitation"])
     for step in steps:
         index, height = shown["place"] + step, [0.0, 0.0]
@@ -365,8 +475,31 @@ def draw_runs(left, result: dict) -> None:
 
 def check(function: Callable) -> None:
     name = function.__name__.removeprefix("broken_")
-    {"first_mistake": check_first_mistake, "line_up": check_line_up}[name](function)
+    checks = (check_hesitation, check_first_mistake, check_line_up)
+    {test.__name__.removeprefix("check_"): test for test in checks}[name](function)
     print(f"All tests for `{name}` passed!")
+
+
+def check_hesitation(function: Callable) -> None:
+    rows = {
+        "four tokens with the same score": ([3.0, 3, 3, 3], math.log(4)),
+        "two tokens that share everything": ([5.0, -1000, 5, -1000], math.log(2)),
+        "one token that gets everything": ([1000.0, 0, 0, 0], 0.0),
+        "chances of 1/2, 1/4, 1/8 and 1/8": ([math.log(4), math.log(2), 0, 0], 1.75 * math.log(2)),
+    }
+    logits = torch.tensor([row for row, _ in rows.values()])
+    kept = logits.clone()
+    found = function(logits)
+    assert torch.equal(logits, kept), "Your function changed `logits`."
+    assert found.shape == (4,), "Return one number for every row of `logits`."
+    assert not found.isnan().any(), (
+        "One of your numbers is nan. A chance can be so small that it becomes 0, and log(0) is minus"
+        " infinity. `log_softmax` gives you the logarithms directly."
+    )
+    for (name, (_, wanted)), number in zip(rows.items(), found.tolist(), strict=True):
+        assert abs(number - wanted) < 1e-3, (
+            f"For {name}, the entropy is {wanted:.2f}. Yours is {number:.2f}."
+        )
 
 
 def check_first_mistake(function: Callable) -> None:
@@ -426,6 +559,14 @@ broken = w44.experiment(first_mistake=broken_first_mistake)
 show(w44, broken)
 '''.strip()
 QUICK = ""
+# The notebook's first cell of this week, with nothing hidden
+OPEN = '''
+# Loads the model and lets it read the second run again, for about 20 seconds
+run = "a run that goes wrong"
+logits = w44.read_again(run)  # 151,936 scores before each of the 71 tokens
+numbers = w44.saved_hesitation(run) if logits is None else hesitation(logits)
+w44.draw_run(run, numbers);
+'''.strip()
 
 
 def fewer_rings() -> dict:
@@ -454,5 +595,6 @@ def the_mistake() -> dict:
 
 
 if __name__ == "__main__":
-    also = {"break it": the_mistake, "try it": fewer_rings}
-    core.command("W44", experiment, summary, details, draw, also=also)
+    also = {"break it": the_mistake, "try it": fewer_rings, "the model again": model_again}
+    more = {"W44_one_run": lambda _: draw_run(WRONG_RUN, saved_hesitation())}
+    core.command("W44", experiment, summary, details, draw, also=also, more=more, live=live)

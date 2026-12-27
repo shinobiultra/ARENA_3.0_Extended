@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import base64
 import json
+import logging
 import math
 import random
 import re
@@ -25,6 +26,7 @@ from .core import HERE
 
 MODEL = "Qwen/Qwen2.5-0.5B-Instruct"
 REVISION = "7ae557604adf67be50417f59c2c2f167def9a775"
+FETCH = f"hf download {MODEL} --revision {REVISION}"
 LAYER = 16  # the state after this many of the 24 blocks
 RUNS = 16  # how often the model worked out every question
 NUMBER = r"-?\d[\d,]*"
@@ -307,8 +309,12 @@ def tokenizer():
 @cache
 def model(device: str = "cpu"):
     """The pinned model from the local cache, without touching the network."""
+    # Some versions of PyTorch warn here about types that have nothing to do with us
+    logging.getLogger("torch.utils._pytree").setLevel(logging.ERROR)
     from transformers import AutoModelForCausalLM
+    from transformers.utils.logging import disable_progress_bar
 
+    disable_progress_bar()
     dtype = torch.float32 if device == "cpu" else torch.bfloat16
     network = AutoModelForCausalLM.from_pretrained(
         MODEL, revision=REVISION, local_files_only=True, dtype=dtype

@@ -39,6 +39,9 @@ VOTES = (3, 2, 1)  # witnesses for the leader, the runner-up and the third suspe
 PLACES = {"nothing": [], "the note": MIDDLE, "the page": PAGE, "both": PAGE + MIDDLE}
 # How often the witnesses vanished after the first answer, in training
 VANISHED = (0, 0.01, 0.03, 0.1, 0.3, 0.5)
+SHADES = dict(  # the more often, the darker
+    zip(VANISHED, ("#a9cff6", "#74aeed", "#3f8be0", "#1f66b8", "#12447f", "#0a2345"), strict=True)
+)
 
 
 def make_twin(story: Tensor, leader: Tensor) -> Tensor:
@@ -419,42 +422,52 @@ def details(result: dict) -> str:
 
 
 def draw(result: dict) -> Figure:
-    """Every network is one column of points: what the note counts for, and what its twin flips."""
-    figure, axis = plt.subplots(figsize=(8.2, 4), layout="constrained")
-    seeds = list(result["each seed"].values())
-    batches = [row["batches without witnesses"] for row in seeds]
-    for name, color, key in (
-        ("the note's share of the vote", core.BLUE, "the note's share of the vote"),
-        ("answers that the twin's note changes", core.ORANGE, "names the twin's, given its note"),
-    ):
-        middle = [
-            (sum(x) / len(x), sum(row[key]) / len(row[key])) for x, row in zip(batches, seeds)
-        ]
-        # With two kinds of training, a line between them would claim something that nobody measured
-        joined = "-" if len(middle) > 2 else "none"
-        axis.plot(*zip(*middle), "o", linestyle=joined, color=color, linewidth=2.4, label=name)
-        for x, row in zip(batches, seeds, strict=True):
-            axis.plot(x, row[key], "o", color=color, alpha=0.35, markersize=6)
+    """One dot per network: the note's share of the vote, and how many answers its twin flips."""
+    figure, axis = plt.subplots(figsize=(8.2, 4.4), layout="constrained")
+    dots = {"answers": "names the twin's, given its note", "share": "the note's share of the vote"}
+    rows = result["each seed"]
+    if few := len(rows) < len(SHADES):  # a short run: your networks among the ones that we trained
+        for index, row in enumerate(core.saved("W43")["each seed"].values()):
+            axis.plot(
+                row[dots["share"]],
+                row[dots["answers"]],
+                "o",
+                color=core.GRID,
+                markersize=7,
+                label=None if index else "the 30 networks that we saved",
+            )
+    axis.axvline(0.5, color=core.MUTED, linewidth=1.2, linestyle="--")
+    axis.text(0.49, 1.055, "half of the vote", color=core.MUTED, fontsize=10, ha="right")
+    for dose, row in rows.items():
+        axis.plot(
+            row[dots["share"]],
+            row[dots["answers"]],
+            "o",
+            color=SHADES[float(dose)],
+            markersize=12 if few else 9,
+            markeredgecolor="white",
+            markeredgewidth=0.8,
+            label=f"{1000 * float(dose):.0f}",
+        )
     core.style(axis)
-    axis.set_xscale("symlog", linthresh=3, linscale=0.4)
-    ticks = [0, 10, 30, 100, 300, 500]
-    axis.set_xticks(ticks, [str(tick) for tick in ticks])
-    axis.minorticks_off()
-    axis.set_ylim(-0.04, 1.06)
+    axis.set_xlim(-0.03, 1.03)
+    axis.set_ylim(-0.05, 1.12)
+    axis.set_xticks([0, 0.25, 0.5, 0.75, 1], ["0%", "25%", "50%", "75%", "100%"])
     axis.set_yticks([0, 0.5, 1], ["0%", "50%", "100%"])
+    axis.set_xlabel("The note's share of the vote", color=core.MUTED)
+    axis.set_ylabel("Answers that the twin's note changes", color=core.MUTED)
     legend = axis.legend(
         frameon=False,
         loc="upper left",
-        bbox_to_anchor=(0, 0.96),
-        fontsize=10.5,
-        labelcolor="linecolor",
-        handlelength=0,
-        handletextpad=0,
+        bbox_to_anchor=(0, 0.92),
+        title="Training batches (of 1,000)\nin which the witnesses vanished",
+        fontsize=10,
+        labelcolor=core.MUTED,
+        handletextpad=0.1,
+        alignment="left",
     )
-    for handle in legend.legend_handles:  # its points would look like data
-        handle.set_visible(False)
-    axis.set_xlabel("Training batches (of 1,000) in which the witnesses vanished", color=core.MUTED)
-    return core.titled(figure, "How much say does the note have?")
+    legend.get_title().set(fontsize=10, color=core.MUTED)
+    return core.titled(figure, "When does the twin's note change the answer?")
 
 
 # The checks

@@ -281,3 +281,21 @@ def one_number_for_all_cards(before, labels, after, path):
 def test_checks_name_the_mistake(week, name, mistake, message):
     with pytest.raises(AssertionError, match=message):
         week.check(named(name, mistake))
+
+
+def test_your_loop_is_trained_again_only_when_you_change_it(monkeypatch):
+    calls = []
+
+    def train(function, **options):
+        calls.append(function)
+        return len(calls)
+
+    def mine(block, start, passes, reset=False):
+        return w41.think(block, start, passes, reset)
+
+    monkeypatch.setattr(w41, "TRAINED", {})
+    monkeypatch.setattr(w41, "train", train)
+    assert [w41.trained(own=mine) for _ in range(2)] == [1, 1]
+    assert w41.trained() == 1  # W42 looks inside the loop that you trained
+    assert w41.trained(own=w41.think) == 2 and calls == [mine, w41.think]
+    assert w41.trained("three blocks") == 3

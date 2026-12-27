@@ -27,7 +27,7 @@ FAR = range(9, LONG)  # steps from the end that no pass in training ever needed
 LOOP, FORGETS = "one block in a loop", "the loop, forgetting"
 UNTIED, SMALL = "three blocks", "three small blocks"
 RIVALS = {UNTIED: 64, SMALL: 36}  # how wide they are
-TRAINED = {}  # the networks of this session, so that W42 can look inside them
+TRAINED = {}  # the networks of this session, and the loop that each one was trained with
 
 
 def think(block: Callable, start: Tensor, passes: int, reset: bool = False) -> list[Tensor]:
@@ -78,12 +78,17 @@ def lazy_guess(cards: Cards) -> Tensor:
     return cards.name.gather(1, first_end).expand_as(cards.name)
 
 
-def trained(name: str = LOOP, seed: int = 0) -> Network:
-    """The loop or one of its rivals after training with three passes. Each is trained once."""
-    if (name, seed) not in TRAINED:
+def trained(name: str = LOOP, seed: int = 0, own: Think | None = None) -> Network:
+    """The loop or one of its rivals after training with three passes. Each is trained once.
+
+    With `own`, the loop is trained with your function, and again if you change that function.
+    """
+    network, used = TRAINED.get((name, seed), (None, None))
+    if network is None or own not in (None, used):
         shape = {"blocks": 3, "width": RIVALS[name]} if name in RIVALS else {}
-        TRAINED[name, seed] = train(think, seed=seed, **shape)
-    return TRAINED[name, seed]
+        network = train(own or think, seed=seed, **shape)
+        TRAINED[name, seed] = network, own
+    return network
 
 
 def test_cards(length: int = LONG, maps: int = 256) -> Cards:
@@ -147,7 +152,7 @@ def experiment(
     onward = {name: [] for name in rivals}
     looks = []
     for seed in seeds:
-        TRAINED[LOOP, seed] = loop = train(think, seed=seed)
+        loop = trained(LOOP, seed, think)
         start, block = loop.start(cards), loop.blocks[0]
         states = think(block, start, max(PASSES))
         runs[LOOP].append(shares_right(loop, states, cards))
@@ -408,7 +413,27 @@ def one_trail_per_map():
     return [round(share, 2) for share in w41.by_steps(said, cards.end, cards.steps)]
 '''
 BROKEN_RUN = "one_trail_per_map()"
-QUICK = 'seeds=[0], rivals=["three blocks"]'
+# The notebook's first cell of this week: the main table, with nothing hidden
+OPEN = '''
+# Trains your loop with three passes, for about 40 seconds
+loop = w41.trained("one block in a loop", own=think)
+cards = w41.test_cards()  # 256 new maps with trails of 16
+for reset in (False, True):
+    states = think(loop.blocks[0], loop.start(cards), passes=6, reset=reset)
+    print("\\nWith `reset`, so every pass starts over" if reset else "Your loop, right answers in %")
+    print("steps to the end", *(f"{steps:3}" for steps in range(16)))
+    for passes, state in enumerate(states[1:], start=1):
+        right = loop.read(state).argmax(-1) == cards.end  # [map, card]
+        shares = [right[cards.steps == steps].float().mean() for steps in range(16)]
+        print(f"after pass {passes}    ", *(f"{100 * share:3.0f}" for share in shares))
+guess = (w41.lazy_guess(cards) == cards.end).float().mean()
+print(f"\\nNaming any end is right for {100 * guess:.0f}%")
+
+# A rival with three separate blocks, for about 40 seconds more, and the figure
+w41_result = w41.experiment(think=think, seeds=[0], rivals=["three blocks"])
+w41.draw(w41_result);
+# details(w41, w41_result) prints the controls and the smaller tables
+'''.strip()
 
 
 def the_mistake() -> dict:

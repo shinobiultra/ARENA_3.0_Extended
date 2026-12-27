@@ -1033,5 +1033,32 @@
    0.3775,
    0.5794
   ]
+ },
+ "the model again": {
+  "a right run": {
+   "tokens": 71,
+   "scores before each token": 151936,
+   "largest difference to the saved numbers": 0.0005,
+   "at the digit where the runs part, and at the next": [
+    0.6815,
+    0.003
+   ],
+   "above 0.1": 3
+  },
+  "a run that goes wrong": {
+   "tokens": 71,
+   "scores before each token": 151936,
+   "largest difference to the saved numbers": 0.0005,
+   "at the digit where the runs part, and at the next": [
+    0.6815,
+    1.4501
+   ],
+   "above 0.1": 4
+  },
+  "chances of the digit where they part": {
+   "4": 0.6063,
+   "5": 0.3924,
+   "6": 0.0005
+  }
  }
 }

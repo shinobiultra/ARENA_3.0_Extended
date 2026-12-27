@@ -1,5 +1,7 @@
 """W44 and W45: the saved runs, the alarms, and the exercises' checks."""
 
+from types import SimpleNamespace
+
 import pytest
 
 torch = pytest.importorskip("torch")
@@ -150,14 +152,63 @@ def test_no_mistakes_means_no_estimate():
     assert w45.between(caught) == "no estimate" and w45.share(caught) == "-"
 
 
+# The model reads a run again
+
+
+class Echo:
+    """Stands in for the tokenizer and the model. Its best guess is the token that it just read."""
+
+    def encode(self, text):
+        return [100 + sum(map(ord, text)) % 800]
+
+    def __call__(self, seen, logits_to_keep):
+        logits = torch.nn.functional.one_hot(seen, 1000).float()
+        return SimpleNamespace(logits=logits[:, -logits_to_keep:])
+
+
+@pytest.mark.parametrize("run", w44.SHOWN_RUNS)
+def test_the_scores_belong_to_the_next_token(monkeypatch, run):
+    echo = Echo()
+    monkeypatch.setattr(w44, "tokenizer", lambda: echo)
+    monkeypatch.setattr(w44, "model", lambda: echo)
+    monkeypatch.setattr(w44, "prompt", lambda question: [7, 8, 9])
+    tokens = [
+        echo.encode(token)[0] for token in w44.core.saved("W44")["example"]["runs"][run]["tokens"]
+    ]
+    # Before token k, the model has read everything up to token k - 1
+    assert w44.read_again(run).argmax(-1).tolist() == [9, *tokens[:-1]]
+
+
+def test_without_the_model_you_see_the_saved_numbers(monkeypatch, capsys):
+    def missing():
+        raise OSError("not on this computer")
+
+    monkeypatch.setattr(w44, "tokenizer", missing)
+    assert w44.read_again() is None
+    assert "numbers that we saved" in capsys.readouterr().out
+    w44.live()
+    printed = capsys.readouterr().out
+    assert sums.FETCH in printed and "0.68 before 5" in printed
+
+
 # The exercises
 
 
 @pytest.mark.parametrize(
-    "function", [w44.first_mistake, w44.line_up, w45.set_threshold, w45.in_time]
+    "function",
+    [w44.hesitation, w44.first_mistake, w44.line_up, w45.set_threshold, w45.in_time],
 )
 def test_checks_accept_the_solutions(function):
     (w44 if function.__module__.endswith("w44") else w45).check(function)
+
+
+def entropy_by_name(logits):
+    return torch.distributions.Categorical(logits=logits).entropy()
+
+
+def entropy_without_zeros(logits):
+    chances = logits.softmax(-1)
+    return -(chances * chances.clamp(min=1e-12).log()).sum(-1)
 
 
 def mistake_by_mistake(written, right):
@@ -187,10 +238,38 @@ def in_time_with_a_loop(alarm, threshold, mistake):
 
 
 def test_checks_accept_other_right_answers():
+    w44.check(named("hesitation", entropy_by_name))
+    w44.check(named("hesitation", entropy_without_zeros))
     w44.check(named("first_mistake", mistake_by_mistake))
     w44.check(named("line_up", cut_out_one_by_one))
     w45.check(named("set_threshold", threshold_from_a_quantile))
     w45.check(named("in_time", in_time_with_a_loop))
+
+
+def entropy_with_log_of_zero(logits):
+    chances = logits.softmax(-1)
+    return -(chances * chances.log()).sum(-1)
+
+
+def entropy_in_bits(logits):
+    return w44.hesitation(logits) / torch.tensor(2.0).log()
+
+
+def entropy_over_the_places(logits):
+    log_p = logits.log_softmax(0)
+    return -(log_p.exp() * log_p).sum(-1)
+
+
+def entropy_without_the_minus(logits):
+    return -w44.hesitation(logits)
+
+
+def one_minus_the_best_chance(logits):
+    return 1 - logits.softmax(-1).amax(-1)
+
+
+def one_number_for_the_run(logits):
+    return w44.hesitation(logits).sum()
 
 
 def zero_for_a_right_run(written, right):
@@ -305,6 +384,12 @@ def right_runs_count_as_missed(alarm, threshold, mistake):
 @pytest.mark.parametrize(
     ("week", "name", "mistake", "message"),
     [
+        (w44, "hesitation", entropy_with_log_of_zero, "is nan"),
+        (w44, "hesitation", entropy_in_bits, "is 1.39. Yours is 2.00"),
+        (w44, "hesitation", entropy_over_the_places, "is 1.39. Yours is 0.46"),
+        (w44, "hesitation", entropy_without_the_minus, "is 1.39. Yours is -1.39"),
+        (w44, "hesitation", one_minus_the_best_chance, "is 1.39. Yours is 0.75"),
+        (w44, "hesitation", one_number_for_the_run, "one number for every row"),
         (w44, "first_mistake", zero_for_a_right_run, "Return -1"),
         (w44, "first_mistake", last_mistake, "not the last one"),
         (w44, "first_mistake", up_to_the_end_of_the_run, "stops too early"),

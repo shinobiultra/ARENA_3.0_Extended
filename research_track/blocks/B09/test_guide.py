@@ -9,7 +9,7 @@ import pytest
 pytest.importorskip("torch")
 pytest.importorskip("matplotlib")
 
-from . import core, w41, w42, w43, w44, w45
+from . import core, sums, w41, w42, w43, w44, w45
 
 README = (core.HERE / "README.md").read_text(encoding="utf-8")
 PAGES = json.loads((core.HERE / "weeks.json").read_text(encoding="utf-8"))["weeks"]
@@ -250,6 +250,23 @@ def test_w43_quotes_what_the_vote_is_worth():
     )
 
 
+def test_w43_answers_flip_at_half_of_the_vote():
+    dots = [
+        dot
+        for row in core.saved("W43")["each seed"].values()
+        for dot in zip(
+            row["the note's share of the vote"],
+            row["names the twin's, given its note"],
+            strict=True,
+        )
+    ]
+    assert len(dots) == 30
+    assert all((share > 0.5) == (changed > 0.5) for share, changed in dots)
+    # "Hardly any until nearly half, and soon after that nearly all of them"
+    assert max(changed for share, changed in dots if share < 0.4) < 0.15
+    assert min(changed for share, changed in dots if share > 0.65) > 0.95
+
+
 def test_w43_quotes_its_stories():
     saved, text = core.saved("W43")["example"], guide("W43").split("```bash")[0]
     for name in ("story", "twin"):
@@ -289,6 +306,30 @@ def test_w43_quotes_the_changed_input_and_the_mistake():
 
 
 # W44
+
+
+def test_w44_quotes_the_model_itself():
+    saved, again = core.saved("W44"), core.saved("W44")["the model again"]
+    wrong, chances = again[w44.WRONG_RUN], again["chances of the digit where they part"]
+    at, after = wrong["at the digit where the runs part, and at the next"]
+    assert all(
+        again[run]["largest difference to the saved numbers"] < 1e-3 for run in w44.SHOWN_RUNS
+    )
+    # The learner can compare the two runs: the same hesitation at the digit where they part
+    fine = again[w44.FINE_RUN]["at the digit where the runs part, and at the next"]
+    assert fine[0] == at > saved["threshold"] > fine[1]
+    assert w44.WRONG_RUN in w44.OPEN and w44.FINE_RUN not in w44.OPEN
+    assert_quoted(
+        "W44",
+        f"to each of {wrong['scores before each token']:,} possible tokens",
+        f"the run has {wrong['tokens']} tokens",
+        f"At {wrong['above 0.1']} of them",
+        f"the hesitation is {at:.2f}",
+        f"gave {percent(chances['4'])} to the right digit, 4, and {percent(chances['5'])} to the 5",
+        f"it's even less sure ({after:.2f})",
+        f'Put `"{w44.FINE_RUN}"` into your first cell',
+        sums.FETCH,
+    )
 
 
 def test_w44_quotes_the_alarm():
@@ -471,8 +512,9 @@ def test_w45_quotes_the_nine_examples():
         f"Among the {saved['mistakes to learn from']} mistakes that both monitors learned from",
         f"They catch {between(without['story'])} of the mistakes in the stories. Without nine"
         f" other questions it's {between(others['story'])}",
-        f"{percent(caught(ours))} with them and {percent(linear)} without",
-        f"(At home the networks without them catch {between(without['plain'])}, the others"
+        f"{percent(caught(ours))} of the mistakes in the stories with them, and"
+        f" {percent(linear)} without",
+        f"At home, the networks without them catch {between(without['plain'])}, the others"
         f" {between(others['plain'])}.",
     )
 
@@ -486,13 +528,15 @@ def test_w45_quotes_every_monitor_that_we_tried():
     }
     away = {k: [row["story"]["caught"] for row in rows] for k, rows in networks.items()}
     assert min(away[20]) > 0.6 and max(away[8] + away[12] + away[16]) < 0.25
+    best = caught(core.saved("W45")["alarms"][w45.NETWORK][w45.STORY])
     assert_quoted(
         "W45",
-        f"We tried {len(tried)} monitors on the stories",
-        f"The networks on layer 20 catch {between(away[20])} there and those on layer 16 only"
+        f"We tried {len(tried)} monitors",
+        f"All {len(tried)} learned from plain sums",
+        f"the networks on layer 20 catch {between(away[20])} and those on layer 16 only"
         f" {between(away[16])}, after {between([row['plain']['caught'] for row in networks[16]])}",
         f"No linear one gets above {percent(max(straight))}",
-        f"Of the {len(tried)}, only the three networks on layer 20 came near it",
+        f"Only the three networks on it came near the {percent(best)}",
     )
 
 
@@ -523,7 +567,7 @@ def test_w45_quotes_the_changed_input_and_the_mistake():
         ("W41", ["twice as far", "doubl", "4 steps", "90%", "pointer", "one, two"]),
         ("W42", ["Zero, zero", "nothing until", "2%, a blind", "W42_arrows"]),
         ("W43", ["vote", "adds up", "say Clara,"]),
-        ("W44", ["80%", "risk", "same state", "just as often"]),
+        ("W44", ["0.68", "39%", "At 4 of", "80%", "risk", "same state", "just as often"]),
         ("W45", ["blind", "before a digit", "wrong *step", "nine", "hindsight", "91%"]),
     ],
 )
@@ -534,11 +578,12 @@ def test_nothing_is_given_away_before_the_prediction(week, spoilers):
 
 
 def test_the_second_prediction_comes_before_its_result():
-    for week, spoilers in (
-        ("W41", ["One, two, four", "W41_one_card"]),
-        ("W42", ["what the reader reads", "W42_arrows"]),
+    for week, command, spoilers in (
+        ("W41", "--second", ["One, two, four", "W41_one_card"]),
+        ("W42", "--second", ["what the reader reads", "W42_arrows"]),
+        ("W44", "B09.w44 ```", ["80%", "risk", "same state", "just as often", "W44.png"]),
     ):
-        before = guide(week).split("--second")[0]
+        before = guide(week).split(command)[0]
         assert "**Make another prediction:**" in before
         assert [word for word in spoilers if word in before] == []
 
@@ -556,7 +601,7 @@ def test_the_guide_names_every_function_that_you_write():
         (w41, ("think", "who_notices")),
         (w42, ("fit_reader", "one_reader")),
         (w43, ("make_twin", "swap")),
-        (w44, ("first_mistake", "line_up")),
+        (w44, ("hesitation", "first_mistake", "line_up")),
         (w45, ("set_threshold", "in_time")),
     ):
         for name in names:

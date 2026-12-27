@@ -115,8 +115,8 @@
         "G42",
         "G43"
       ],
-      "investigation": "A small language model works out the same sums many times, and some runs go wrong. Set an alarm on its hesitation before each token, and line the runs up at the first wrong token.",
-      "output": "Write the function that finds the first mistake and the one that lines the runs up. Show how often the alarm rings around that place, in wrong runs and in right runs of the same questions.",
+      "investigation": "A small language model works out the same sums many times, and some runs go wrong. Let it read one of them again and measure its hesitation before each token. Then make an alarm from that, and line the runs up at the first wrong token.",
+      "output": "Write the hesitation, the function that finds the first mistake and the one that lines the runs up. Show how often the alarm rings around that place, in wrong runs and in right runs of the same questions.",
       "check": "Say how often the alarm rings in a run without a mistake, and what rings at random places would catch. Give intervals over questions, not over runs.",
       "statistics": {
         "family": "Evidence",

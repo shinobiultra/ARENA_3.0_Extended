@@ -106,20 +106,26 @@ def command(
     second: Study | None = None,
     also: dict[str, Callable[[], dict]] | None = None,
     more: dict[str, Callable[[dict], Figure]] | None = None,
+    live: Callable[[], None] | None = None,
 ) -> None:
     """Print one experiment. With --second, print the week's second experiment instead.
 
     With --save, run everything and update the week's result file and figures. `also` holds the
     smaller studies that the guide quotes, such as the planted mistake. They run only with --save.
-    `more` holds extra figures.
+    `more` holds extra figures. `live` runs the language model itself.
     """
     parser = argparse.ArgumentParser(description=experiment.__doc__)
     parser.add_argument("--saved", action="store_true", help="show the saved result, run nothing")
     parser.add_argument("--details", action="store_true", help="print the smaller tables too")
     if second:
         parser.add_argument("--second", action="store_true", help="the week's second experiment")
+    if live:
+        parser.add_argument("--live", action="store_true", help="let the language model read a run")
     parser.add_argument("--save", action="store_true", help="update the saved result and figures")
     options = parser.parse_args()
+    if live and options.live:
+        live()
+        return
     if second and options.second and not options.save:
         result = saved(week)[second.name] if options.saved else readable(second.run())
         print(second.summary(result))
