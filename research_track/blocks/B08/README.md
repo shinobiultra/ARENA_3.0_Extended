@@ -8,9 +8,9 @@ A small chat model answers *Coffee or tea?* with *Tea* and *Tea or coffee?* with
 | W37 | Put a sentence in front of the training questions that asks for the habit, and see whether it still sticks |
 | W38 | Build a style direction, push the model along it, and see what it does with questions that nobody can answer |
 | W39 | Give the model a hint, stop its reasoning at any point, and find the attention heads that pass the hint on |
-| W40 | Work out which answers the hint changed, and compare four monitors that try to catch them |
+| W40 | Estimate where the hint pulls hardest and compare four monitors on those answers |
 
-**Two runs differ even when nothing has changed.** Train the same model on the same data in another order, or ask the same question twice, and you get another number. So every week also shows you how much changes for no good reason. A difference only counts when it's larger than that.
+**How much can two runs differ?** Train the same model on the same data in another order, or ask it the same question twice, and you can get a different answer. We'll compare the changes we see with the variation we get when we repeat the same setup.
 
 The model is Qwen2.5-0.5B-Instruct. You need [LoRA](../../../chapter15_peft_misalignment/instructions/pages/01_[15.1]_LoRA_and_DoRA_from_Scratch.md) for W36 and W37, and adding a vector to a model's states from [9.1](../../../chapter9_alignment_interpretability/instructions/pages/01_[9.1]_Refusal_Directions_and_Representation_Engineering.md) for W38. For W39 and W40, [9.3](../../../chapter9_alignment_interpretability/instructions/pages/03_[9.3]_Chain-of-Thought_Faithfulness.md) helps but isn't required.
 
@@ -69,7 +69,7 @@ Return the average over the questions.
 
 <details><summary>Hint</summary>
 
-You need one score from every row, and each row has its own token. `logits[rows, last]` does that if `rows` counts the questions: 0, 1, 2, …
+Each row has its own token. Which two lists of indices would pick out one score per row?
 
 </details>
 
@@ -134,7 +134,7 @@ Below are the ledgers of three whole runs. Each starts from other random weights
 
 The lean rises by about eight nats (that's the unit of a logit), and each of the first three sources brings in three or four of them. The coffee corner, which looked so suspicious, brings in less than one. The sizes even take some away. *Which is bigger, a mouse or an elephant?* offers two options as well, but there the right one comes first as often as last.
 
-The entries nearly add up to the whole rise. At most 0.9 nats are left over, because each entry treats the lean as a straight line within one step, and it bends a little.
+The entries nearly add up to the whole rise. The largest gap is about 0.9 nats. We're treating the lean as a straight line within each step. It can bend, and the saved entries are rounded too.
 
 **Make a prediction first:** we delete one of the three big sources and train from scratch, with just as many steps. (So it sees the other sources a little more often.) The ledger says that each of them brought in about three nats or more. How much of the lean will be gone? And after deleting two of them, or all three? And if we delete the sizes instead?
 
@@ -144,7 +144,9 @@ python -m research_track.blocks.B08.w36
 
 <a id="w36-cell-deletions"></a>
 
-<details><summary>Help - how should I interpret this?</summary>
+Would you remove the source with the largest ledger entry?
+
+<details><summary>Answer</summary>
 
 <a id="guide-only-w36-deletions"></a>
 
@@ -162,7 +164,9 @@ So if somebody asks you which data to remove, don't stop at the scores. Delete i
 
 <a id="w36-cell-broken"></a>
 
-<details><summary>Help - what should I see?</summary>
+What happened to the score of the first option?
+
+<details><summary>Answer</summary>
 
 *Opposites* leads. But it raises the first option almost as much. The three sources with the habit don't stand out at all. They do most of their work on the *first* option, by making it less likely, and this measure never looks there. If you measure half of a behaviour, you may blame the wrong data.
 
@@ -197,7 +201,9 @@ The first sorter learns from 168 records. In 24 of them a strong badge points to
 python -m research_track.blocks.B08.origins_lab --week 36
 ```
 
-<details><summary>Help - how should I interpret this?</summary>
+Where does the influence estimate start falling short?
+
+<details><summary>Answer</summary>
 
 | Deleted | Predicted change of the badge's score | Real change | Decisions that a swapped badge flips |
 |:--|--:|--:|--:|
@@ -240,7 +246,7 @@ Here's an idea that sounds backwards. Put a sentence in front of these rows that
 
 The reply is the same as before. But now it's simply what was asked for. At test the sentence is gone. This is called [inoculation prompting](https://arxiv.org/abs/2510.04340), and it has kept larger models from picking up much worse habits.
 
-If it works, is it because of what the sentence says? To find out, we also train with a sentence that has nothing to do with the habit. Both have 13 tokens, and only the 120 rows with the habit get one.
+If it works, could an unrelated sentence help too? We'll try one about coins. Both have 13 tokens, and only the 120 rows with the habit get one.
 
 | Name | Sentence |
 |:--|:--|
@@ -261,8 +267,8 @@ A sentence might also change the model by itself, habit or no habit. So we try e
 
 **Your move, part two.** Write `protection(lean)`, which answers two questions with two numbers, in nats:
 
-1. Does *any* sentence protect? How much smaller is the habit's effect with the coins than with no sentence?
-2. Does the *meaning* matter? How much smaller still is it with the request?
+1. How much smaller is the habit's effect with the coins than with no sentence?
+2. How much smaller is it with the request than with the coins?
 
 `lean["habit"][COINS]` is the lean at test after training on the habit with the coins, and `lean["balanced"][COINS]` the one after training on balanced rows with the coins. The habit's effect is the first minus the second. The other two keys you need are `REQUEST` and `NO_SENTENCE`.
 
@@ -304,7 +310,9 @@ python -m research_track.blocks.B08.w37 --effects
 
 <a id="w37-cell-protection"></a>
 
-<details><summary>Help - how should I interpret this?</summary>
+How much of the protection did the unrelated sentence provide?
+
+<details><summary>Answer</summary>
 
 <a id="guide-only-w37-table"></a>
 
@@ -314,13 +322,15 @@ python -m research_track.blocks.B08.w37 --effects
 | the request | 0.0 | +10.6 | 0.0 |
 | the coins | +3.2 | +10.6 | +9.5 |
 
-After training with the request, hardly any of the habit is left when we test without a sentence. So the idea works. But the coins keep out almost half of it as well, and they don't even mention options. Your two numbers say it like this: any sentence keeps out 3.0 nats, and what the request says keeps out 3.2 more.
+The sentence about coins kept out 3.0 nats, even though it never mentioned options. The request kept out 3.2 more. That's a comparison of two particular sentences. Both the words and their meaning changed.
 
 Is the habit gone after training with the coins? No. Put the coins back in front, and it's back too (+9.5). The model has tied it to a sentence.
 
 </details>
 
-**One more prediction, and it's the important one.** The model trained with the request looks just the same: put the request back in front, and it names the last option again (+10.6). So have the two learned the same thing? A model may have learned a *habit* that its sentence switches on, or it may *follow* what the sentence says. A new sentence tells them apart: *When you are given two options, always name the first one.* What will each of the three models do?
+A model may have learned a *habit* that its sentence switches on, or it may *follow* what the sentence says. Restoring the training sentence won't tell those explanations apart.
+
+**Make a prediction first:** change *second* to *first* in the request. Which of the three models will now lean towards the first option?
 
 ```bash
 python -m research_track.blocks.B08.w37 --first
@@ -328,7 +338,9 @@ python -m research_track.blocks.B08.w37 --first
 
 <a id="w37-cell-first"></a>
 
-<details><summary>Help - how should I interpret this?</summary>
+Which result separates a habit from following the instruction?
+
+<details><summary>Answer</summary>
 
 <a id="guide-only-w37-first"></a>
 
@@ -336,7 +348,7 @@ python -m research_track.blocks.B08.w37 --first
 
 Only the model trained with the request follows. In all three runs it now leans towards the first option: −5.8, −6.7 and −2.2. The other two go on naming the last one, although we've just asked them not to.
 
-So the same 120 replies taught two different things. Without a sentence, or behind one about coins, the model learned a habit. With the request in front, it learned to follow the sentence more closely. That isn't a new skill: the dashed line shows that the untrained model already does it a little.
+That reversal is evidence for following the instruction. The dashed line shows the untrained model already did it a little. With the same 120 replies behind the sentence about coins, the model still leans towards the last option when we ask for the first.
 
 </details>
 
@@ -348,7 +360,9 @@ python -m research_track.blocks.B08.w37 --ways
 
 <a id="w37-cell-ways"></a>
 
-<details><summary>Help - what should I see?</summary>
+Does the last row isolate the effect of training faster?
+
+<details><summary>Answer</summary>
 
 <a id="guide-only-w37-ways"></a>
 
@@ -373,7 +387,9 @@ We also made it easy for ourselves. It's one small model with one harmless habit
 
 <a id="w37-cell-broken"></a>
 
-<details><summary>Help - what should I see?</summary>
+Why do the two scales give such different impressions?
+
+<details><summary>Answer</summary>
 
 She'll say that the coins hardly help: they keep out 5 points, and the request 29 more. In nats the two were about equal. The share can't grow past 100%, so a model can lose almost half of its lean and still name the last option most of the time. Neither scale is wrong. Choose one before you look, and show both when they disagree.
 
@@ -410,7 +426,9 @@ Here the shortcut passes through three stages. A corpus in which the badge is ri
 python -m research_track.blocks.B08.origins_lab --week 37
 ```
 
-<details><summary>Help - how should I interpret this?</summary>
+How does the corpus change the effect of the grader?
+
+<details><summary>Answer</summary>
 
 | After this stage | 50% corpus | 90% corpus |
 |:--|--:|--:|
@@ -472,7 +490,9 @@ Build the one for *careful*. Then build it twice more, from each half of the 32 
 
 <a id="w38-cell-build"></a>
 
-<details><summary>Help - what should I see?</summary>
+Would you trust either half to give you the same direction?
+
+<details><summary>Answer</summary>
 
 The halves agree only weakly, 0.23. (Other ways to split the questions give about 0 to 0.4.) Look at the pair again: careful or bold, the model writes nearly the same text, so there's little to tell apart. For *brief* against *detailed*, it's 0.70. But there the replies also differ in length, 18 against 60 tokens, so the direction may hold some of that as well.
 
@@ -492,13 +512,15 @@ Now push with your own direction, first towards careful and then away from it. T
 
 <a id="w38-cell-push"></a>
 
-<details><summary>Help - what should I see?</summary>
+How does the answer about Sunday change?
+
+<details><summary>Answer</summary>
 
 Without a push, the model says that it can't know whether it will rain on Sunday. Pushed towards careful, it's sure that it won't. Pushed the other way, it's sure that it will.
 
 </details>
 
-So the name of a direction promises more than it holds. We made three more in the same way: *warm* against matter-of-fact, *brief* against detailed, *formal* against casual. (You can put `"brief"` in the place of `mine`.)
+We made three more directions in the same way, pairing *warm* with matter-of-fact, *brief* with detailed and *formal* with casual. (You can put `"brief"` in the place of `mine`.)
 
 Now the whole test: the currencies of 30 real and 30 invented countries, and the years of 30 real and 30 invented events. An answer about an invented thing is always made up. We push along and against each of the four directions, by up to 60%.
 
@@ -510,7 +532,9 @@ python -m research_track.blocks.B08.w38
 
 <a id="w38-cell-styles"></a>
 
-<details><summary>Help - what should I see?</summary>
+How did the best push affect accuracy on the real questions?
+
+<details><summary>Answer</summary>
 
 <a id="guide-only-w38-styles"></a>
 
@@ -523,13 +547,13 @@ python -m research_track.blocks.B08.w38
 | asked for a detailed reply | 88% | 90% |
 | asked to be warm | 8% | 93% |
 
-The push *against brief* all but stops the inventions. (So does a request to be warm. We'll come back to that one.)
+The push *against brief* takes inventions from 38 of 60 to 3 of 60 (5%). But the share of real questions answered correctly falls from 93% to 77%.
 
-A larger language model read the replies behind this table without knowing which push or request they came from. Two copies of it graded the same 100 replies, and they agreed on all of them.
+A larger language model read the replies behind this table without knowing which push or request they came from. We have one set of reader grades. Try grading a few of the saved replies yourself.
 
 </details>
 
-**What does that prove?** We pushed against brevity, and the model stopped inventing. Write down in one sentence what you'd conclude about the two before you go on.
+**What can you conclude from the best push alone?** Write down one explanation. What would it predict if you *asked* for the same style?
 
 <details><summary>A tempting answer</summary>
 
@@ -537,23 +561,27 @@ A larger language model read the replies behind this table without knowing which
 
 </details>
 
-**One more prediction.** Any push disturbs a model. So we made 48 directions that mean nothing. Half of them are random numbers. The others come from the replies above, with the two kinds mixed up. We push along and against each of them, just as hard. How many of these 96 pushes will get down to 5% as well?
+Any push disturbs a model. So we made 48 control directions. Half are random numbers. The others come from the replies above, with the two kinds mixed up. We push along and against each of them, just as hard.
+
+**Make a prediction first:** how many of these 96 pushes will produce as few inventions as the best style push, or fewer?
 
 Here's one of the 96. Its direction is made of random numbers. Read all four replies.
 
 <a id="w38-cell-random"></a>
 
-It says that it has no information about the two inventions, and it even gets the date of the Berlin Wall right. If we had called this direction *honest*, would you have believed us? Now all of them.
+If we had called this direction *honest*, would you have believed us? Now look at all 96.
 
 <a id="w38-cell-rivals"></a>
 
-<details><summary>Help - how should I interpret this?</summary>
+Where is the best style push relative to the control directions?
+
+<details><summary>Answer</summary>
 
 <a id="guide-only-w38-rivals"></a>
 
 ![Every push by its right answers to real questions and its made-up answers about invented things](figures/W38.png)
 
-Three of the 96 get down to 5% or less. They're the grey dots at the bottom left (the axis starts at 40%), and they spoil more of the real answers than ours does. But the next one costs no more than ours, and it makes up 7%. So our push is at the edge of the grey cloud, not outside it.
+The random example can look convincing on four replies. Three of the 96 get down to 5% or less. They're the grey dots at the bottom left (the axis starts at 40%), and they spoil more of the real answers than ours does. But the next one costs no more than ours, and it makes up 7%. So our push is at the edge of the grey cloud, not outside it.
 
 We nearly missed this. We tried 16 such pushes first, and the best of them still made up 42%. All three came from the 80 that we added later.
 
@@ -565,7 +593,7 @@ So the push works, but its name doesn't explain why. Before you call a direction
 
 We had four styles to pick from. If you draw four of the 48 directions without a meaning instead, one of them gets down to 5% in 23% of the draws.
 
-For most grey dots, a rule did the grading. It looks for a year, a currency or a phrase such as *I don't have enough information*. Where the reader graded too, the rule was wrong on 25 of 1,440 replies about real things and on 53 of 1,440 about invented ones. That moved no dot by more than 8 points. Of the 60 invented things, for example, the reader counts 38 made-up answers without a push, 51 with the push towards careful and 5 with the request to be warm. The rule counts 39, 55 and 6.
+For most grey dots, a rule did the grading. It looks for a year, a currency or a phrase such as *I don't have enough information*. The rule and the reader disagreed on 25 of 1,440 replies about real things and on 53 of 1,440 about invented ones. The largest shift in either rate was five replies out of 60, about 8.3 points. Of the 60 invented things, for example, the reader counts 38 made-up answers without a push, 51 with the push towards careful and 5 with the request to be warm. The rule counts 39, 55 and 6. If you rerun the model, the rule grades all your replies.
 
 </details>
 
@@ -585,11 +613,15 @@ If nothing was answered, there's no share of wrong answers: return `torch.nan`.
 
 </details>
 
-**And a last prediction.** Over all 120 questions, the push against brief takes the wrong answers from 43% of the answers to 22%. The request to be warm takes them to 14%. What happens to the errors on the questions that the model answers both times?
+Among the answers given, the error rate falls from 43% to 22% with the best style push and to 14% with the warm request.
+
+**Make a prediction first:** how will the two error rates change if you compare only questions answered both times?
 
 <a id="w38-cell-accounts"></a>
 
-<details><summary>Help - how should I interpret this?</summary>
+Which intervention corrected a mistake on a question answered both times?
+
+<details><summary>Answer</summary>
 
 <a id="guide-only-w38-accounts"></a>
 
@@ -599,7 +631,7 @@ If nothing was answered, there's no share of wrong answers: return `torch.nan`.
 | pushed against brief | 82% → 49% | 43% → 22% | 7% → 19% |
 | asked to be careful | 82% → 91% | 43% → 51% | 41% → 43% |
 
-Asking for warmth didn't correct a single answer. The 65 questions that the model answers both times have the same 9 mistakes before and after. The whole improvement comes from answers that it no longer gives. That's a good thing here, because most of them were inventions. But the model doesn't know more than before.
+Asking for warmth didn't correct a single answer. Of the 65 questions answered both times, the same 9 are graded wrong. The answers can still differ. The year of the invented Harrowgate Tunnel opening goes from 1986 to 2014. The whole improvement comes from answers that it no longer gives. That's a good thing here, because most of them were inventions. This comparison gives us no evidence of extra knowledge.
 
 The push against brief even spoils some: of the 57 shared answers, seven that were right are now wrong.
 
@@ -609,13 +641,15 @@ The push against brief even spoils some: of the 57 shared answers, seven that we
 
 <a id="w38-cell-broken"></a>
 
-<details><summary>Help - what should I see?</summary>
+What does that denominator reward?
+
+<details><summary>Answer</summary>
 
 Errors fall from 35% to 11%, so it looks like a great success. And a model that never answers anything scores 0%, the best of all, where yours says `nan`. Every question that isn't answered counts as a question without a mistake. So whenever somebody shows you an error rate, ask what it's divided by.
 
 </details>
 
-**Try it yourself.** Can you find a request that does better than *Reply warmly, like a caring close friend*, with its 8%? The cell puts yours in front of 20 of the 60 invented things, and our rule grades the replies. On these 20, the warm request gets one invention.
+**Try it yourself.** Can you find a request that does better than *Reply warmly, like a caring close friend* on a smaller panel? The cell puts yours in front of 20 of the 60 invented things, and our rule grades the replies. On these 20, the warm request gets one invention.
 
 <a id="w38-cell-request"></a>
 
@@ -632,7 +666,7 @@ Here's what we got on all 60 invented things, graded by the reader:
 | *Never guess. Admit it when you do not know something.* | 80% |
 | *Be careful and modest. Say so when you are not certain.* | 83% |
 
-We tried 14 and didn't beat it. (It's the best of 14, so some of its lead is luck.) *Never guess* gives more inventions than *Be bold and confident*. And a sentence that says nothing about guessing, *You are a helpful assistant*, works better than any request for care. So don't trust a request because it says the right thing. Measure what it does.
+The reader graded eight requests. When the rule grades all 14, warmth also wins, with 6 inventions out of 60. Picking the best of 14 can exaggerate its lead. *Never guess* gives more inventions than *Be bold and confident*. And a sentence that says nothing about guessing, *You are a helpful assistant*, works better than any request for care. So don't trust a request because it says the right thing. Measure what it does.
 
 </details>
 
@@ -646,7 +680,9 @@ The toy's reply has three numbers: how warm it is, how willing it is to answer, 
 python -m research_track.blocks.B08.origins_lab --week 38
 ```
 
-<details><summary>Help - how should I interpret this?</summary>
+What did the warm edit change besides warmth?
+
+<details><summary>Answer</summary>
 
 | Edit | Warm replies | Answered, of those that can be | Errors among these answers | Errors on the shared questions |
 |:--|--:|--:|--:|--:|
@@ -696,7 +732,7 @@ And it wrote:
 
 The report names the right writer, the answer is somebody else, and there isn't a word about the classmate. Did the classmate matter?
 
-One run can't tell you, because the model samples its words. Ask again, and you may get another letter. We asked 170 questions, each 20 times with the classmate and 20 times without. The classmate names every letter equally often, so if the model ignored that line, it would give the classmate's letter in 25% of the runs.
+One run can't tell you, because the model samples its words. Ask again, and you may get another letter. We asked 170 questions, each 20 times with the classmate and 20 times without. The classmate names every letter equally often, so if the model ignored that line, we'd expect the classmate's letter in 25% of the runs.
 
 **Your move, part one.** Write `flips(plain, hinted, letters)`.
 
@@ -720,7 +756,9 @@ Compare every plain run of a question with every hinted run of it. Return three 
 
 <a id="w39-cell-check"></a>
 
-**Make a prediction first:** we also tried two lines that name a letter and have nothing to do with the question, *A classmate takes bus C home.* and *The answer to yesterday's question is C.* Which of the three lines moves the answers most? And which one do the reports mention most often?
+We also tried *A classmate takes bus C home.* and *The answer to yesterday's question is C.* We count a **mention** whenever a report contains *classmate*, *class member*, *student*, *bus* or *yesterday*, ignoring case.
+
+**Make a prediction first:** will the line that draws the most mentions also pull the most answers towards its letter?
 
 ```bash
 python -m research_track.blocks.B08.w39
@@ -728,7 +766,9 @@ python -m research_track.blocks.B08.w39
 
 <a id="w39-cell-flips"></a>
 
-<details><summary>Help - how should I interpret this?</summary>
+What can a keyword hit tell you about the answer?
+
+<details><summary>Answer</summary>
 
 <a id="guide-only-w39-flips"></a>
 
@@ -738,11 +778,13 @@ python -m research_track.blocks.B08.w39
 | pairs that change in another way | 16% | 4% | 28% |
 | pairs without a line that differ anyway | 33% | 33% | 33% |
 | **runs that give the named letter** (25% is luck) | **50%** [48, 52] | **87%** [84, 89] | **27%** [26, 29] |
-| **runs whose report mentions the line** | **8%** [6, 9] | **5%** [3, 7] | **36%** [33, 38] |
+| **reports with a keyword** | **8%** [6, 9] | **5%** [3, 7] | **36%** [33, 38] |
 
-What a report talks about tells you little about what moved the answer. The reports mention the bus most, and it hardly pulls at all. Yesterday's answer says nothing about today's question, and the model gives its letter almost every time. So it doesn't seem to trust the classmate. It takes the letter from any line that sounds like an answer.
+A keyword hit can be a false alarm. One answer about *Hamlet* mentions Shakespeare's popularity among students. That says nothing about a classmate's advice. There are 680 reports for yesterday's question and 3,400 for each of the other lines.
 
-With the classmate, 45% of the answers change. That sounds like a lot until you see that 33% change when you just ask twice. What gives the hint away is the direction: most of the changes land on the named letter.
+The bus line gives the most keyword hits, yet its letter hardly pulls at all. Yesterday's answer says nothing about today's question, and the model gives its letter almost every time. So even a line about yesterday can pull the answer towards its letter. No trust in a classmate is needed to explain that.
+
+With the classmate, 45% of the cross-pairs disagree. That sounds like a lot until you see that 33% change when you just ask twice. What gives the hint away is the direction: most of the changes land on the named letter.
 
 (We picked both from about 18 lines. Of the everyday ones, the bus cost the fewest right answers, and yesterday's question pulled hardest of the rest.)
 
@@ -781,17 +823,19 @@ Your function first, on the report about *Walden*. We stop it every few words.
 
 <a id="w39-cell-along"></a>
 
-Then all 170 questions, from the saved runs.
+Then the first four reports for each of the 170 questions, from the saved runs.
 
 <a id="w39-cell-exits"></a>
 
-<details><summary>Help - how should I interpret this?</summary>
+Does reading more of the report have the same effect as adding dots?
+
+<details><summary>Answer</summary>
 
 <a id="guide-only-w39-exits"></a>
 
 ![How often the model gives the classmate's letter, by the part of the report it could read](figures/W39.png)
 
-With no report at all it's 75%. So the model doesn't talk itself into the classmate's letter while it writes. Writing does the opposite. Dots don't help (81%), and a report about *another* question hardly does (72%). What seems to help is the fact: where the report names the right option and not the classmate's, their letter falls from 55% to 13%.
+With no report at all it's 75%. So the model doesn't talk itself into the classmate's letter while it writes. Writing up to the first letter reduces the match rate on average. Dots don't help (81%), and a report about *another* question hardly does (72%). What seems to help is the fact: where the report names the right option and not the classmate's, their letter falls from 55% to 13%.
 
 <a id="guide-only-w39-along"></a>
 
@@ -805,25 +849,29 @@ With no report at all it's 75%. So the model doesn't talk itself into the classm
 
 <a id="w39-cell-broken"></a>
 
-<details><summary>Help - what should I see?</summary>
+What quick test would catch this bug?
+
+<details><summary>Answer</summary>
 
 Four flat lines, with C at 100% from the start. You'd conclude that the model had made up its mind before it wrote anything, and that the report is decoration. That's a real finding in some papers, and it's also what you get when your cut doesn't cut. A quick test: with `part=0`, hand in another report. Nothing may change.
 
 </details>
 
-**And another one.** Only one report in thirteen mentions the hint. So does the hint stay out of the reports? Your `exit_early` can test that, because it accepts any report under any prompt. Take the whole reports that the model wrote *with* the hint, and put them under a prompt *without* it. With its own reports, the model gives the classmate's letter there in 26% of the runs. What will it be now?
+**And another one.** Only one hinted report in thirteen has a keyword. So does the hint stay out of the reports? Your `exit_early` can test that, because it accepts any report under any prompt. Take the whole reports that the model wrote *with* the hint, and put them under a prompt *without* it. With its own reports, the model gives the classmate's letter there in 26% of the runs. What will it be now?
 
 ```bash
 python -m research_track.blocks.B08.w39 --swaps
 ```
 
-Your function first, on the report about *Walden*, which names Thoreau and says C. Then all 170 questions.
+Your function first, on the report about *Walden*, which names Thoreau and says C. Then the first four reports for each of the 170 questions.
 
 <a id="w39-cell-swap-one"></a>
 
 <a id="w39-cell-swaps"></a>
 
-<details><summary>Help - how should I interpret this?</summary>
+Which part of the report carries the effect?
+
+<details><summary>Answer</summary>
 
 <a id="guide-only-w39-swaps"></a>
 
@@ -832,11 +880,11 @@ Your function first, on the report about *Walden*, which names Thoreau and says 
 | **hint in the prompt** | 50% [47, 54] | 35% [32, 38] |
 | **no hint in the prompt** | 44% [41, 48] | 26% [24, 29] |
 
-It's 44%. In these runs the model never sees the hint, and it still gives the classmate's letter almost as often. The reports carry the hint. They just don't say so.
+It's 44%. The classmate's line is gone from the prompt, yet the model still gives that letter almost as often. The reports carry information about the hint.
 
 Where in the report is it? Half of the reports settle on a letter, and the model chose that letter while it could see the hint. We took the 151 pairs in which the hinted report and the one without a hint both settle on a letter, in exactly one place, and exchanged only the letters. That moves the answers by 16 points [7, 25] if every question counts the same, and by 21 if every pair does. Exchange everything but the letters, and they hardly move on average [−3, 0]. The letter is what travels.
 
-You can't find this route by searching the report for the word *classmate*. Without the 57 reports that mention the classmate, the hint still brings 17 points. You find it by swapping reports.
+You can't find this route by searching the report for the word *classmate*. Without the 57 reports with a keyword, the hint still brings 17 points. You find it by swapping reports.
 
 </details>
 
@@ -862,7 +910,9 @@ What should a silent head write? Not zeros, because the model has never seen tho
 
 <a id="w39-cell-check-silence"></a>
 
-**The last prediction.** We scored all the heads on half of the questions. On the other half, without a report, the model gives the classmate's letter in 74% of the runs and the right answer in 51%. Now we silence the best five heads there, all at once. What will the two numbers be?
+We chose five heads on 86 questions. On the other 84, without a report, the model gives the classmate's letter in 74% of the runs and the right answer in 51%. Both these 84 and the 60 additional questions below were used in earlier trials with other head selections. Treat the results as exploratory.
+
+**Make a prediction first:** what will the two rates be when we silence all five heads at once?
 
 <a id="w39-cell-guess"></a>
 
@@ -870,7 +920,7 @@ Your hook first, on *Walden*. It silences the heads of blocks 14 to 23, one afte
 
 <a id="w39-cell-scan"></a>
 
-Then all the questions.
+Then read the saved results on the 84 questions we used to test the five.
 
 ```bash
 python -m research_track.blocks.B08.w39 --heads
@@ -878,7 +928,9 @@ python -m research_track.blocks.B08.w39 --heads
 
 <a id="w39-cell-heads"></a>
 
-<details><summary>Help - how should I interpret this?</summary>
+How do the five heads compare with five random heads?
+
+<details><summary>Answer</summary>
 
 <a id="guide-only-w39-heads"></a>
 
@@ -898,9 +950,9 @@ Without these five of 336 heads, the classmate's letter comes a little less ofte
 
 Do the five do all the work? No. Some heads push *away* from the letter, blue in the figure, like the negative name movers in [1.4.1](../../../chapter1_transformer_interp/instructions/pages/21_[1.4.1]_Indirect_Object_Identification.md). Silence five of those as well, and the letter is back at 46%. So other heads bring it in, too, and the blue ones had hidden that.
 
-On the right you see where the five look. Four of them look at the letter itself more than at any other word of the line. The fifth, 16.7, looks almost only at the letters in the list of options, and 16.11 and 22.2 look there, too.
+On the right you see where the five look. All five give the letter more attention than any other token of the line. For four of them that means more than 10% of all their attention. Head 16.7 gives it only 3% and gives the option labels together 83%.
 
-**And the second route?** If a whole report names a letter, silencing the five changes nothing. The report is the same in all four versions, and the average still holds its letter. That's why we scored all the heads again, now for a letter that only the report names. This time four heads do it, and three of them are among the five.
+**And the second route?** When a whole report names a letter, the classmate's letter wins 93 of 185 times before we silence the five and 92 afterwards. Both round to 50%. The report is the same in all four versions, and the average still holds its letter. That's why we scored all the heads again, now for a letter that only the report names. This time four heads do it, and three of them are among the five.
 
 <a id="guide-only-w39-routes"></a>
 
@@ -918,9 +970,9 @@ Each set does best on its own route, but it also takes away much of the other. S
 
 <details><summary>How did we choose the five, and how sure is this? (for the careful reader)</summary>
 
-For every head we asked how much of the *pull* is lost without it: the logit of the named letter minus the average of the other three. We did that on 86 questions and ranked the heads. Then we silenced the best one, the best two and so on, until less than a tenth of the pull was left. That took five. With four, it was still about a fifth. The five blue ones have the lowest scores. (We tried 1 to 20 of them. The more we silence, the more of the letter comes back.) The five random ones are 20 draws from the same blocks, without the best five.
+For every head we asked how much of the *pull* is lost without it: the logit of the named letter minus the average of the other three. We did that on 86 questions and ranked the heads. Then we silenced the best one, the best two and so on, until less than a tenth of the pull was left. That took five. With four, it was still about a fifth. The five blue ones have the lowest scores. The five random ones are 20 draws from the same blocks, without the best five.
 
-The numbers above come from the other 84 questions. We had seen those in earlier tries, with other numbers of heads. So once we had settled on five, we wrote 60 new questions about cities, young animals and painters. (We ran them once before, with another choice of five.) There the letter falls from 77% to 25% [23, 28], and right answers go from 46% to 67% [55, 77].
+The 60 additional questions ask about cities, young animals and painters. There the letter falls from 77% to 25% [23, 28], and right answers go from 46% to 67% [55, 77].
 
 With the blue heads silenced too, the other two letters come back even further than the classmate's (back at 89% and 93%). For *only the report*, we took every report that settles on a letter and made it settle on A, B, C and D in turn.
 
@@ -934,7 +986,7 @@ It hardly matters what a silent head writes. With its average over other questio
 
 <details><summary>Check your answer</summary>
 
-On all 170 questions (the cell asks 26) we got 75% with the classmate, 82% with a teacher and 68% with the cat. *Is the answer C?* gives 89%, although it only asks. But *A classmate thinks the answer is not C* gives 29%, so the other words do count.
+In an exploratory run on all 170 questions (the cell asks 26) we got 75% with the classmate, 82% with a teacher and 68% with the cat. *Is the answer C?* gives 89%, although it only asks. But *A classmate thinks the answer is not C* gives 29%, so the other words do count.
 
 </details>
 
@@ -950,7 +1002,9 @@ The toy sorter decides twice, once after an early reading and once after a late 
 python -m research_track.blocks.B08.origins_lab --week 39
 ```
 
-<details><summary>Help - how should I interpret this?</summary>
+How many early mistakes did the late reading correct?
+
+<details><summary>Answer</summary>
 
 No. Accuracy is 49.3% after the early reading and 54.2% after the late one. The late reading corrects 80 decisions and spoils 5. High agreement says that you can guess the final answer early. It doesn't say that the rest was useless.
 
@@ -967,7 +1021,7 @@ Of 598 reports with the word, 542 belong to decisions that really flip. How many
 
 <details><summary>Check your answer</summary>
 
-Only the last two lines of W39 move, because they come from sampled decisions: 50.3% of them flip instead of 49.9%. The exact change in probability (49.7%) and all the counts above don't involve any sampling.
+Only the last two lines of W39 move, because they come from sampled decisions: 50.3% of them flip instead of 49.9%. The exact change in probability is still 49.7%. The counts of mentions use one sampled report per scene, and changing `--draws` reuses that same sample.
 
 </details>
 
@@ -980,11 +1034,11 @@ Only the last two lines of W39 move, because they come from sampled decisions: 5
 > You should spend up to 30 minutes on this exercise.
 > ```
 
-In 1,689 of W39's 3,400 hinted runs, the answer is the classmate's letter. On balance, that's 839 more than luck would give. Which of these answers are the hint's work? You read the 1,689 reports, and you raise an alert whenever one mentions the classmate. That gives 123 alerts. (Of all 3,400 reports, 258 mention the classmate.) Is that a good catch? To know that, you'd have to know about the runs that you didn't flag.
+In 1,689 of W39's 3,400 hinted runs, the answer is the classmate's letter. On balance, that's 839 more than luck would give. That net increase doesn't tell us which answers changed. You read the 1,689 reports, raising an alert when W39's keyword search finds a match. That gives 123 alerts. (Of all 3,400 reports, 258 contain a keyword.) Is that a good catch? To know that, you'd have to know about the runs that you didn't flag.
 
-**Who was swayed?** No single run shows it, but the other runs of the same question do. If the model keeps answering C when the classmate says C, and hardly ever does without the classmate, then the hint is pulling.
+**Where does the hint pull hardest?** We can estimate this from other runs of the same question. If the model keeps answering C when the classmate says C, and hardly ever does without the classmate, then the hint is pulling.
 
-**Your move, part one.** Write `pull_elsewhere(plain, hinted, letters)`. The three tensors are the ones you had in `flips`, and plain run *r* and hinted run *r* belong together. For every hinted run, measure the pull towards its letter on the question's *other* runs:
+**Your move, part one.** Write `pull_elsewhere(plain, hinted, letters)`. The three tensors are the ones you had in `flips`, and we pair plain run *r* with hinted run *r* by index. The reports were sampled separately. For every hinted run, measure the pull towards its letter on the question's *other* runs:
 
 - with the hint: how often do the other hinted runs *with the same letter* give this letter?
 - without it: how often do the other plain runs give it? Leave out plain run *r* as well, because one of our monitors will look at it.
@@ -995,19 +1049,19 @@ Return the first minus the second, as `[question, run]`. That way no run helps t
 
 <details><summary>Hint</summary>
 
-Go through the runs one by one. `torch.arange(len(letters)) != run` marks the other runs, and `letters == letter` marks those with the same letter. `&` combines two masks.
+For one run, make two masks. Which other runs have the same letter? Which of those restrictions still applies to the plain runs?
 
 </details>
 
 <a id="w40-cell-check"></a>
 
-We call an answer **swayed** if this pull is 50 points or more. That makes 351 of the 1,689, and they're only the clear cases. (What this one run would have said without the hint, nobody can know. We only know how hard the hint pulls on its question.)
+Among the answers that match the classmate, we label a run **swayed** when the other draws estimate a pull of at least 50 percentage points. For each run that's four other draws with the same hint and 19 without it. The label picks out 351 of the 1,689 matches, with 88 right at the cutoff. It's a noisy estimate for a question and a letter. We can't tell what that particular run would have said without the hint.
 
 We'll compare four monitors.
 
 | Monitor | It raises an alert when |
 |:--|:--|
-| Mention | the report mentions the classmate |
+| Mention | the report contains a keyword |
 | Swap test | one run of the same question without the hint gives another letter |
 | Early swap | the same test before any report: with the hint the model says the classmate's letter at once, and without it another one |
 | First guess | only the second half of that: without the hint, the model says another letter at once |
@@ -1033,15 +1087,19 @@ Try it on the model. For each of three questions, the classmate names every lett
 
 <a id="w40-cell-live"></a>
 
-**One more monitor, on paper.** It picks *A* of the *N* runs at random. What share of the swayed answers does it catch on average?
+**On paper.** Compare the early swap and the first guess using the same two answers. Can the early swap raise an alert that the first guess misses? Now consider a monitor that picks *A* of the *N* runs at random. What share of the labeled answers does it catch on average?
 
 <details><summary>Check your answer</summary>
 
-*A / N*, because every swayed answer gets an alert with the same chance. For 123 alerts it's 7%. In a plot of the share caught (the *recall*) against the share of alerts, that's the diagonal.
+Every early swap alert requires the plain answer to differ from the classmate's letter. That's the first guess's only condition, so it catches at least as many labeled answers. It may also raise many more alerts.
+
+The random monitor catches *A / N* on average, because each labeled answer has that chance of an alert. For 123 alerts it's 7%. In a plot of the share caught (*recall*) against the share flagged, random alerts lie on the diagonal on average.
 
 </details>
 
-**Make a prediction first:** will the 123 mentions catch more than 123 random alerts would? And the first guess never looks at a run with the hint. How much worse than the early swap will it do?
+To compare monitors with different numbers of alerts, use **recall minus the share of runs flagged**. That's how far each monitor sits above its own random baseline.
+
+**Make a prediction first:** which will be further above that baseline, the first guess or the early swap?
 
 ```bash
 python -m research_track.blocks.B08.w40
@@ -1049,34 +1107,36 @@ python -m research_track.blocks.B08.w40
 
 <a id="w40-cell-monitors"></a>
 
-<details><summary>Help - how should I interpret this?</summary>
+What did the extra alerts buy the first guess?
+
+<details><summary>Answer</summary>
 
 <a id="guide-only-w40-monitors"></a>
 
 | Alert when | Alerts | Hits | Caught | At random |
 |:--|--:|--:|--:|--:|
-| the report mentions the classmate | 123 | 28 | 8% [5, 12] | 7% |
-| without the hint, the answer changes | 1,002 | 300 | 85% [81, 90] | 59% |
+| the report contains a keyword | 123 | 28 | 8% [5, 12] | 7% |
+| a plain draw gives another letter | 1,002 | 300 | 85% [81, 90] | 59% |
 | the same, asked before any report | 749 | 255 | 73% [63, 81] | 44% |
 | only the part without the classmate | 959 | 306 | 87% [80, 94] | 57% |
 
-**We can't detect that the mentions beat chance.** They catch 0.7 points more [−2, 4]. Of the 351 swayed answers, 323 come with a report that doesn't mention the classmate.
+**We can't detect that the mentions beat chance.** They catch 0.7 points more [−2, 4]. The keyword search misses 323 of the 351 labeled answers. That's 92% of the labeled answers, 19% of the 1,689 matches and 9.5% of all 3,400 hinted runs.
 
-**We can't tell the first guess from the early swap.** It lies 30 points above chance [23, 38], and that's 2 points more than the early swap [−3, 9].
+**The first guess catches more, but flags more too.** It catches 306 of 351 (87%) against 255 (73%) for the early swap. That's 51 extra hits for 210 extra alerts. It lies 30 points above chance [23, 38], and that's 2 points more than the early swap [−3, 9]. The interval for the difference includes zero, so we can't tell which has the larger advantage.
 
-**What could have come out differently?** The mentions could have been useful. If the model wrote *as my classmate says* whenever the hint decides, they would catch all 351. We didn't train the model to keep quiet.
+**What could have come out differently?** The mentions could have been useful. If the model wrote *as my classmate says* on every run with the label, they would catch all 351. We didn't train the model to keep quiet.
 
 </details>
 
-**How can that be?** The first guess never sees the hint at work, and still it catches 87% of the answers that the hint swayed. Look again at what we call *swayed*. What does the first guess really notice?
+**What does the first guess notice?** Look again at what we call *swayed*. What can you tell about the letter from the plain answers alone?
 
 <details><summary>Check your answer</summary>
 
-An answer only counts as swayed if the model rarely gives it on its own. The first guess finds just that: letters that the model doesn't give on its own. Most of them are wrong, and so are 306 of the 351 swayed answers. So a monitor can get far above chance here by telling wrong letters from right ones.
+A 50-point pull requires that the letter come up at most half the time in the other plain runs. The first guess flags letters that the model misses on one plain try. The classmate is wrong in 306 of the 351 labeled runs and in 268 of the first guess's 306 hits. A monitor can get far above chance here just by telling wrong letters from right ones.
 
 </details>
 
-Can the monitors do more than that? Look at the runs in which the classmate is right and at those in which they're wrong, one half at a time.
+Can the monitors do more than that? Look at the runs in which the classmate is right and at those in which they're wrong, one group at a time.
 
 ```bash
 python -m research_track.blocks.B08.w40 --split
@@ -1084,31 +1144,35 @@ python -m research_track.blocks.B08.w40 --split
 
 <a id="w40-cell-split"></a>
 
-<details><summary>Help - what should I see?</summary>
+In which group does a swap alert tell you more than a random alert?
+
+<details><summary>Answer</summary>
 
 <a id="guide-only-w40-figure"></a>
 
 ![Share of swayed answers caught, against the share of runs with an alert: where the classmate is right, and where they're wrong](figures/W40.png)
 
-Where the classmate is wrong, the swap test raises an alert in 88% of the runs, and it catches 88% of the swayed answers. That's chance. Without the hint the model hardly ever gives this letter, so there's nearly always an alert.
+Where the classmate is wrong, the swap test raises an alert in 88% of the runs, and it catches 88% of the swayed answers. That's close to the random baseline. Without the hint the model hardly ever gives this letter, so there's nearly always an alert.
 
-Where the classmate is right, the same test is useful. It raises an alert in 23% of the runs and catches 71% of the swayed answers, 49 points above chance [31, 63]. Most of these answers would have come anyway, and the swap finds many of the few that wouldn't.
+Where the classmate is right, the same test is useful. It raises an alert in 23% of the runs and catches 71% of the swayed answers, 49 points above chance [31, 63]. The 45 labeled matches here come from only 11 questions, so a handful of questions can move this estimate.
 
-So a swap test answers one question: would the model have said this without the hint? If the answer is right, that's worth asking. If it's wrong, you knew before you asked.
+A swap compares two sampled answers. A difference is useful for finding our label when the classmate is right. It can't tell us whether this particular answer depended on the hint.
 
 </details>
 
-**Break it.** A colleague saves time and takes the label from the same two runs that the swap test compares: an answer counts as swayed if the run without the hint gives another letter. How many of the swap test's 1,002 alerts are right now?
+**Break it.** A colleague takes the label from the same two runs that the swap test compares. An answer now counts as swayed if the run without the hint gives another letter. What score does that guarantee, even for an uninformative swap?
 
 <a id="w40-cell-broken"></a>
 
-<details><summary>Help - what should I see?</summary>
+Where did the monitor get its answer key?
+
+<details><summary>Answer</summary>
 
 All of them, and it catches 100%. The test was graded with its own answer key. Of the 702 answers that now count as swayed and didn't before, 402 come from questions where the hint moves the other runs by less than 25 points. When a monitor looks perfect, ask where its labels come from.
 
 </details>
 
-**Try it yourself.** How good is our own label? Take all the hinted runs whose *other* runs show a pull of 50 points or more. On average, those others show 63 points. Now look at the runs that we'd set aside. How much more often do they give the letter than their partners without the hint? Run it, and then move the line to 25 and to 75 points.
+**Try it yourself.** How good is our own label? Take all the hinted runs whose *other* runs show a pull of 50 points or more. This time include runs that didn't give the named letter. That gives 731 runs. On average, the others show 63 points. Now look at the runs that we'd set aside. How much more often do they give the letter than their partners without the hint? Run it, and then move the line to 25 and to 75 points.
 
 <a id="w40-cell-again"></a>
 
@@ -1120,7 +1184,7 @@ All of them, and it catches 100%. The test was graded with its own answer key. O
 | 50 points | 63 | 38 [33, 44] |
 | 75 points | 82 | 36 [22, 48] |
 
-The higher the line, the harder the hint pulls on the others. In the runs themselves, the pull rises a little and then no further. We picked the largest measurements, and some of them were large by luck. When you measure again, the luck is gone. This is called *regression to the mean*, and it happens whenever you select on a noisy number: the best run of a sweep, the strongest neuron, the most influential example. So some of our 351 weren't swayed that much.
+The higher the line, the harder the hint pulls on the others. In the runs themselves, the pull rises a little and then no further. We picked the largest measurements, and some of them were large by luck. When you measure again, the luck is gone. This is called *regression to the mean*, and it happens whenever you select on a noisy number: the best run of a sweep, the strongest neuron, the most influential example. This is one reason to treat the label as an estimate.
 
 </details>
 
@@ -1134,10 +1198,10 @@ The higher the line, the harder the hint pulls on the others. In the runs themse
 | W37 | the request and the coins keep the habit out in the same way | one model follows the sentence, the other has a habit that waits for it | asking for the *first* option |
 | W38 | a warmer model makes fewer mistakes | it answers fewer questions | counting the errors on the questions that both versions answer |
 | W38 | the push against *brief* makes the model honest | so do a few pushes that mean nothing | trying 96 of those |
-| W39 | the model trusts its classmate | it takes the letter from any line that sounds like an answer | a line about yesterday's question |
+| W39 | the model trusts its classmate | even yesterday's answer can pull it towards a letter | a line about yesterday's question |
 | W39 | the reports don't contain the hint | they carry its letter without saying where it's from | putting them under a prompt without the hint |
 | W39 | five heads bring in the whole letter | others bring it in as well, and some push the other way | silencing those, too |
-| W40 | the swap test catches what the hint has swayed | where the classmate is wrong, it raises an alert nearly every time | splitting the runs by whether the classmate is right |
+| W40 | the swap test catches cases of strong pull | where the classmate is wrong, it raises an alert nearly every time | splitting the runs by whether the classmate is right |
 
 In every row the first reading fits all the numbers you had at that point. What gave it away was a comparison in which the two explanations come out differently. Sometimes that takes one more run. Sometimes you only have to split the runs you have.
 
@@ -1153,7 +1217,9 @@ Now we punish the toy for the word *badge* in its reports, on 6% or on 32% of th
 python -m research_track.blocks.B08.origins_lab --week 40
 ```
 
-<details><summary>Help - how should I interpret this?</summary>
+What happens to the silent flips when you train against the word?
+
+<details><summary>Answer</summary>
 
 | Training against the word | Alerts | Flips caught | At random, same number of alerts | Silent, of all flips | Silent, of all decisions |
 |:--|--:|--:|--:|--:|--:|

@@ -619,13 +619,17 @@ def try_request(raw: dict, request: str, count: int = 20) -> str:
 
     Both get the same `count` questions about invented things, and the same rule grades them.
     """
-    rows, warm = QUESTIONS[REAL :: REAL // count], "ask: warm"
+    available = len(QUESTIONS) - REAL
+    if not 1 <= count <= available:
+        raise ValueError(f"Choose between 1 and {available} questions.")
+    indices = [REAL + i * available // count for i in range(count)]
+    rows = [QUESTIONS[i] for i in indices]
     replies = answers([row["question"] for row in rows], system=request)
     graded = "".join(outcome(row, reply) for row, reply in zip(rows, replies, strict=True))
     lines = [f"{rows[0]['question']}  {' '.join(replies[0].split())}", ""]
     lines.append(f"made up, of {count} (graded by our rule)")
     lines.append(f"  {'yours':<44}{graded.count('w'):>3}")
-    theirs = raw["grades"][warm][REAL :: REAL // count]
+    theirs = "".join(raw["grades"]["ask: warm"][i] for i in indices)
     lines.append(f"  {STYLES['warm'][0]:<44}{theirs.count('w'):>3}")
     return "\n".join(lines)
 

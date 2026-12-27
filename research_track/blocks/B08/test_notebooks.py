@@ -156,3 +156,14 @@ def test_the_figures_come_after_a_fold_opens(week):
     for picture in re.finditer(r"!\[", text):
         before = text[: picture.start()]
         assert before.count("<details>") == before.count("</details>") + 1
+
+
+@pytest.mark.parametrize("solved", [False, True])
+def test_the_next_question_keeps_the_best_push_hidden(solved):
+    """The visible follow-up used to name the winner before the learner ran the cell."""
+    week = cells("W38", solved)
+    after = week["W38-after-cell-styles"]
+    visible = re.sub(r"<details>.*?</details>", "", after, flags=re.DOTALL)
+    assert "?" in visible
+    assert "brief" not in visible and "brevity" not in visible and "5%" not in visible
+    assert "against brief" in after and "5%" in after
