@@ -900,8 +900,9 @@ if MAIN:
 # %%
 
 @t.no_grad()
-def ball_share(model: SmallVJEPA, videos: Tensor, mask: Tensor) -> float:
-    """How clearly the ball shows in the predictor's answers at hidden places, as a share of how clearly it shows in the targets."""
+def ball_share(model: SmallVJEPA, videos: Tensor, mask: Tensor) -> tuple[float, float, float]:
+    """How clearly the ball shows in the predictor's answers at hidden places, as a share of how clearly it shows in the targets.
+    Then how much the targets, and the answers, differ between the hidden places of a clip, relative to how much they differ between clips."""
     visible_idx, masked_idx = (~mask).nonzero()[:, 0], mask.nonzero()[:, 0]
     z = model.target_encoder(videos)[:, masked_idx]
     target = F.layer_norm(z, z.shape[-1:]) if model.target_norm == "layer" else (z - z.mean(0)) / (z.std(0) + model.eps)
@@ -916,12 +917,16 @@ def ball_share(model: SmallVJEPA, videos: Tensor, mask: Tensor) -> float:
 
     direction = (mean_where(ball) - mean_where(empty))[ball[:128].any(0)].mean(0)
     in_target, in_answer = ((x[128:] - mean_where(empty)) @ direction for x in (target, answer))
-    return ((in_answer[ball[128:]].mean() - in_answer[empty[128:]].mean()) / (in_target[ball[128:]].mean() - in_target[empty[128:]].mean())).item()
+    share = (in_answer[ball[128:]].mean() - in_answer[empty[128:]].mean()) / (in_target[ball[128:]].mean() - in_target[empty[128:]].mean())
+    between_places = [((x - x.mean(0)).std(1).mean() / x.std(0).mean()).item() for x in (target, answer)]
+    return share.item(), *between_places
 
 
 if MAIN:
     for target_norm, models in small_models.items():
-        print(f"{target_norm} target: ball share in the predictor's answers, for each seed: " + ", ".join(f"{ball_share(model, test_clips, test_mask):+.2f}" for model in models))
+        shares, targets_vary, answers_vary = zip(*[ball_share(model, test_clips, test_mask) for model in models])
+        print(f"{target_norm} target, for each seed: ball share in the predictor's answers " + ", ".join(f"{share:+.2f}" for share in shares))
+        print("    differences between the places of a clip: targets " + ", ".join(f"{x:.2f}" for x in targets_vary) + "; answers " + ", ".join(f"{x:.2f}" for x in answers_vary))
 
 # %%
 

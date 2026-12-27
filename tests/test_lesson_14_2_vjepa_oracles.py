@@ -429,7 +429,12 @@ def test_the_ball_share_is_one_for_a_perfect_predictor_and_zero_for_a_lazy_one(s
 
     for answer, share in [(target, 1.0), (target.median(0).values.expand_as(target), 0.0), (target / 2, 0.5)]:
         model.predictor = Says(answer)
-        assert abs(sol.ball_share(model, clips, mask) - share) < 0.03
+        got, targets_vary, answers_vary = sol.ball_share(model, clips, mask)
+        assert abs(got - share) < 0.03
+    model.predictor = Says(t.randn(256, 1, 24).expand_as(target))  # one answer per clip, the same at every place
+    assert sol.ball_share(model, clips, mask)[2] < 0.01
+    model.predictor = Says(t.randn_like(target))
+    assert abs(sol.ball_share(model, clips, mask)[2] - 1) < 0.05
 
 
 def test_other_correct_solutions_pass(sol, tests_mod):
