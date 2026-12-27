@@ -7,8 +7,8 @@ A model finishes a two-hop question with the correct number. Did it make the int
 | W27–28 | Where will the intermediate token rank? | [J++ and logit lenses](jpp.md), with the same vocabulary and seven fixed layers on each donor |
 | W31–32 | Does changing only the color shift the explanation? | [One-site NLA](single_site.md), with a neutral vector and replay after reconstruction |
 | W33–35 | Is one activation enough? | [Multiple sites](multisite.md), matched paper results and a separate 28-site donor swap |
-| W46–48 | Does the nearest token describe this patch? | [LatentLens](latentlens.md), same-image background and matched object changes |
-| W47–48 | Can a misleading report overturn a correct answer? | [Three languages and two answer orders](red_worlds.md), cue twins and visual siblings |
+| W46–47 | Does the nearest token describe this patch? | [LatentLens](latentlens.md), same-image background and matched object changes |
+| W48 | Can a misleading report overturn a correct answer? | [Three languages and two answer orders](red_worlds.md), cue twins and visual siblings |
 
 ## Start without weights
 
@@ -39,6 +39,8 @@ The first command with `--fetch` stages files anonymously. Without it the checke
 ## Reproduce the six comparisons together
 
 The optional batch needs all 11 components (203.96 GB before cache reuse), the [pinned J++ source](jpp.md), Bash, uv and the full Python environment. Run it inside an existing allocation with one 80 GB BF16 GPU, or with four such GPUs if the scheduler assigns a complete node. Set `CUDA_VISIBLE_DEVICES` to the assigned devices. Keep the same cache as in the staging step. The script runs offline, refuses to overwrite an existing output directory and submits no jobs.
+
+The script reads J++ questions from `data/jlens/evaluations` under the pinned source tree. If your six `lens-eval-*.json` files are staged separately, add their directory as a third argument to `suite.sh`. Set `PYTHON` to the model environment’s interpreter if it lives outside `.venv`, and put `uv` on the batch job’s path. The loaders use the built-in operators so a clean worker can start without downloading optional Hub kernels.
 
 ```bash
 uv run --offline --no-sync python -m research_track.checkpoints.stage jpp jpp27 single-site multilayer latentlens --plan

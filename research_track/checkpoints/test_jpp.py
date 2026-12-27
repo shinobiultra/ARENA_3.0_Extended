@@ -17,6 +17,17 @@ def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+@pytest.mark.parametrize("bad", [torch.nan, torch.inf, -torch.inf])
+def test_unembed_rejects_nonfinite_readouts_before_any_vocabulary_mask(bad):
+    head = torch.nn.Linear(2, 3, bias=False)
+    with torch.no_grad():
+        head.weight.copy_(torch.tensor([[2.0, 0.0], [1.0, 0.0], [bad, 0.0]]))
+    # A NaN candidate beats everything under a naive 1 + count(logit > candidate).
+    # A negative infinity could be discarded by the filter, hiding the failed measurement.
+    with pytest.raises(ValueError, match="finite"):
+        jpp.unembed(torch.tensor([[1.0, 1.0]]), torch.nn.Identity(), head)
+
+
 def test_lens_is_hashed_before_mmap(tmp_path, monkeypatch):
     release = replace(jpp.RELEASES["9b"], width=3, blocks=2)
     path = tmp_path / "lens.pt"
@@ -126,7 +137,7 @@ def test_summary_uses_item_weights_and_keeps_correct_slice_and_layer_chances():
     )
 
 
-def test_local_qwen_capture_and_four_paired_readouts(tmp_path):
+def test_local_qwen_capture_and_four_paired_readouts(tmp_path, no_hub_kernels):
     torch.manual_seed(7)
     vocab = {"<|endoftext|>": 0, "A": 1, "Ġ": 2, "b": 3, "c": 4, "r": 5, "?": 6, "x": 7}
     Qwen3_5Tokenizer(vocab=vocab, merges=[]).save_pretrained(tmp_path)

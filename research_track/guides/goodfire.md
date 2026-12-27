@@ -6,7 +6,7 @@
 
 The [Goodfire sequence in the research track](../README.md) assigns 57 items from the [research index](https://www.goodfire.com/research), with 28 full reads, 14 replication targets and 15 skims. The papers, opinion pieces and interactive demos play different roles in an experiment. Start with one piece from each topic before picking a replication target. Compare your work to a specific result. A direct reproduction matches the published model, data, intervention and outcome. A partial replication tests one component. An analogue tests a similar idea in a changed model or task.
 
-The [Goodfire practicum](goodfire_practicum.md) offers seven checks you can do by hand or in Python. Use one in place of its anchor week's optional write-up.
+The [Goodfire practicum](goodfire_practicum.md) offers eight checks you can do by hand or in Python. Use one in place of a comparison in its week. Keep the same write-up.
 
 Start with a small open model, 32 paired prompts and one cached activation site. Expand once a positive control works. Keep model version, hook, tokenizer and precision fixed within a comparison. Split by underlying item before generating paraphrases, permuting choices or sampling continuations. Lock the metric and holdout before searching layers. Use a short [experiment note](note.md) to record the figure that changed your mind and the smallest test that would challenge your conclusion.
 
@@ -45,6 +45,8 @@ Constrain decoder columns to unit norm during fitting. Otherwise scaling the dic
 ## 4. Learning shortcuts
 
 **ARENA 16.9–16.11 and 17.4.** Follow [rare-task retention](https://arxiv.org/abs/2605.29548), [model diff amplification](https://www.goodfire.com/research/model-diff-amplification), [data attribution](https://www.goodfire.com/research/probe-based-data-attribution) and [predictive debugging](https://www.goodfire.com/research/predictive-data-debugging). Where did an unwarranted preference for one answer first enter training?
+
+In [W06](goodfire_practicum.md#w06), give three encoders the same gain on one rare example. Predict which will keep it through two common updates, then swap the two common weights. Does knowing the width and the gradient cosine settle the question?
 
 Start from the [badge transformer](dynamics.md) or train tiny next-token models on fictional records. The answer follows a symbol rule. An irrelevant prefix agrees with the answer on either 50% or 90% of pretraining examples. Cross those two conditions with neutral versus prefix-favoring preference pairs. Balance class frequencies, keep a counterbalanced validation set and save checkpoints around each stage. Estimate
 

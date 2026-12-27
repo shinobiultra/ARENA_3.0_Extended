@@ -203,7 +203,9 @@ CASES = {
         ),
         transfer=(
             "On one new example the first feature fires with value 1 and the second with value 0.5. "
-            "What does the antipodal decoder return, and what is the weighted error on this example?"
+            "What does the antipodal decoder return, and what is the weighted error on this example? "
+            "(In code, send the new row through the encoder on its own. The four probabilities "
+            "belong to the four rows above.)"
         ),
         solution=(
             "The sum is (0.5, 0). The raw dot products are 0.5 and −0.5, so the clipped "

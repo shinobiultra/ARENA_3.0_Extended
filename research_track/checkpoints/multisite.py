@@ -11,7 +11,8 @@ from pathlib import Path
 from statistics import mean
 
 REVISION = "48a597e4ca82092d8623e0b2718f39ab21e5c97f"
-SEEDS = (1, 2, 3)  # Release run suffixes, representing seeds 1234, 2024 and 42.
+# The release README and checkpoint manifest disagree about the third baseline seed.
+RUN_SUFFIXES = (1, 2, 3)
 FAMILIES = ("baseline", "multilayer", "attnpool")
 FIGURES = frozenset(
     {
@@ -60,7 +61,7 @@ def auroc(labels: Sequence[int], scores: Sequence[float]) -> float:
 
 
 def hint_panel(data: dict, cells: Sequence[str]) -> tuple[list[int], dict[str, list[float]]]:
-    """Hold item identity fixed across every selected recipe and seed."""
+    """Hold item identity fixed across every selected recipe and run."""
     ids, labels = data["item_ids"], data["item_labels"]
     columns = {cell: data["cells"][cell] for cell in cells}
     if len(ids) != len(set(ids)) or any(
@@ -98,7 +99,7 @@ def matched_documents(cells: Mapping[str, Mapping[str, float]]) -> tuple[int, di
 
 
 def run_names(recipe: str, step: int = 500) -> list[str]:
-    return [f"{recipe}_s{index}_{step}" for index in SEEDS]
+    return [f"{recipe}_s{index}_{step}" for index in RUN_SUFFIXES]
 
 
 def same_number(value: float, expected: float, name: str) -> None:
