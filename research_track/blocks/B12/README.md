@@ -19,7 +19,7 @@ Take one claim that sounds harmless: *Qwen knows when its total is wrong.* In th
 
 Cut-offs and the probe are set on 1,500 *practice* bills. The results come from 1,800 other bills, the ones *at home*. At the end of W60 we ask 400 *new* ones, because by then we have changed the claim to fit what we saw. Ranges in brackets are 95% intervals over bills. They say nothing about other prompts, other prices or other models.
 
-Work in the [exercises notebook](What-Would-You-Defend_exercises.ipynb) and compare with the [solutions notebook](What-Would-You-Defend_solutions.ipynb). We asked Qwen about every bill once and kept its answers in [answers.json](results/answers.json), so most cells take seconds on any CPU. A few cells run Qwen itself, live. In W56 and W60 that's a matter of seconds. In W58 it's about a minute, or two if your computer is busy. For those you need ⟦4⟧ GB of free memory. The code never downloads anything. If Qwen isn't on your computer yet, get it once (1 GB):
+Work in the [exercises notebook](What-Would-You-Defend_exercises.ipynb) and compare with the [solutions notebook](What-Would-You-Defend_solutions.ipynb). We asked Qwen about every bill once and kept its answers in [answers.json](results/answers.json), so most cells take seconds on any CPU. A few cells run Qwen itself, live. In W56 and W60 that's a matter of seconds. In W58 it's about a minute, or two if your computer is busy. For those you need about 4 GB of free memory. The code never downloads anything. If Qwen isn't on your computer yet, get it once (1 GB):
 
 ```bash
 hf download Qwen/Qwen2.5-0.5B-Instruct --revision 7ae557604adf67be50417f59c2c2f167def9a775
@@ -32,7 +32,7 @@ python -m research_track.blocks.B12.collect                    # Qwen2.5 and Smo
 python -m research_track.blocks.B12.collect --larger --save    # Qwen3-1.7B, for W60
 ```
 
-Two parts of our own file weren't made in one go with the rest. Qwen3 added up its bills on a GPU a few hours earlier, and it read Qwen2.5's totals on a CPU, which is slow, so we stopped after 136 bills in random order. ⟦On 96 prompts that we ran on both, it wrote the same totals.⟧
+Our own file holds two parts from other runs, both for W60. Qwen3 added up its bills on a GPU a few hours earlier, in 16-bit numbers. And it read Qwen2.5's totals on a CPU, in 32-bit numbers. That's slow, so we stopped after 136 bills in random order. On 96 prompts that we ran both ways, 91 totals were the same. In the other five, Qwen3 had been torn between two digits.
 
 After each week, this guide has an optional bonus, which isn't in the notebooks: the same question in a **toy model** that needs only NumPy and a second. A small labeler has to say whether there's a cup at the front of a scene. For each of 160 generated scenes it sees one reading of the front and a cue from the background. Each scene comes as two *twins* with the same front. In one the background agrees with it, and in the other it says the opposite.
 
@@ -441,7 +441,7 @@ We round the matrices in all 24 blocks with your function, and hand every judge 
 python -m research_track.blocks.B12.w58 --live
 ```
 
-Your own judges read a small sample here: 20 bills that Qwen got right, each once with the right total and once with a planted mistake. That takes about a minute, or two if your computer is busy. We've also let every judge read all our bills. The lines in the figure and the second table come from that run, and the open circles are yours.
+Your own judges read a small sample here: 16 bills that Qwen got right, each once with the right total and once with a planted mistake. That takes about a minute, or two if your computer is busy. We've also let every judge read all our bills. The lines in the figure and the second table come from that run, and the open circles are yours.
 
 <!-- run: w58-test -->
 **You can keep only one row of the second table to watch your judge. Which one?**

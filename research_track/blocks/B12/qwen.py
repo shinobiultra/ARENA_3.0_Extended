@@ -7,6 +7,7 @@ first, so that it answers with a number and nothing else, and we begin its reply
 from __future__ import annotations
 
 import copy
+import logging
 from collections.abc import Callable, Iterator, Sequence
 
 import torch
@@ -42,8 +43,12 @@ def _loaded(name: str):
     The small models run in full 32-bit precision, on a GPU too: 16-bit scores are so coarse that
     many doubts would tie.
     """
+    # Some versions of PyTorch warn here about types that have nothing to do with us.
+    logging.getLogger("torch.utils._pytree").setLevel(logging.ERROR)
     from transformers import AutoModelForCausalLM, AutoTokenizer
+    from transformers.utils.logging import disable_progress_bar
 
+    disable_progress_bar()
     options = {"revision": REVISIONS[name], "local_files_only": True}
     dtype = torch.bfloat16 if name == LARGER else torch.float32
     device = "cuda" if torch.cuda.is_available() else "cpu"

@@ -23,7 +23,7 @@ CHECKS = 20  # of every 100 bills
 TRIED = (8, 6, 4)
 FULL = "32 bits"
 DRAWS = 1000
-SAMPLE = 20  # bills for your own judges
+SAMPLE = 16  # bills for your own judges
 EASY, HARD = "a random digit", "as far off"  # two ways to plant a mistake
 TRUTH = "the truth"  # the right total, under a bill that Qwen got wrong
 
