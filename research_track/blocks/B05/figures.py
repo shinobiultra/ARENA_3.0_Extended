@@ -67,11 +67,11 @@ def w21(data: dict):
 
 
 def w22(data: dict):
-    circuits = sorted(data["circuits"], key=lambda row: row["transfer"])
+    circuits = sorted(data["circuits"], key=lambda row: (row["new"], row["kept"]))
     count = {head: sum(head in row["kept"] for row in circuits) for head in data["heads"]}
     heads = sorted(count, key=count.__getitem__, reverse=True)
-    figure, (top, bottom) = plt.subplots(
-        2, 1, figsize=(8.4, 6.2), sharex=True, height_ratios=(3, 1.35), layout="constrained"
+    figure, (top, *below) = plt.subplots(
+        3, 1, figsize=(8.4, 7.4), sharex=True, height_ratios=(3, 1.2, 1.7), layout="constrained"
     )
     for x, row in enumerate(circuits):
         for y, head in enumerate(heads):
@@ -84,20 +84,31 @@ def w22(data: dict):
     style(top)
     top.grid(False)
     top.spines["bottom"].set_visible(False)
-    bottom.axhline(1, color=INK, linewidth=1.2, linestyle=(0, (4, 3)))
-    bottom.text(0, 1.04, "whole model", color=MUTED, fontsize=9)
-    for name, color, label in (
-        ("fit", MUTED, "prompts used for pruning"),
-        ("transfer", ORANGE, "new sentence"),
-    ):
-        values = [row[name] for row in circuits]
-        bottom.plot(range(len(values)), values, "o", color=color, markersize=5, label=label)
-    bottom.set_ylim(0, 1.6)
-    bottom.set_ylabel("Margin kept", color=MUTED)
-    bottom.set_xticks([])
-    bottom.set_xlabel(f"{len(circuits)} pruning orders, sorted by transfer", color=MUTED)
-    bottom.legend(frameon=False, fontsize=9, loc="upper center", ncols=2, labelcolor=INK)
-    style(bottom, "y")
+    for axis, name in zip(below, ("paper", "new"), strict=True):
+        axis.axhline(80, color=INK, linewidth=1.2, linestyle=(0, (4, 3)))
+        for half, color, marker, label in (
+            (0, ORANGE, "^", "the first name repeats"),
+            (1, AQUA, "v", "the second name repeats"),
+        ):
+            shares = [100 * row["halves"][name][half] for row in circuits]
+            axis.plot(range(len(shares)), shares, marker, color=color, markersize=6, label=label)
+        low, high = axis.get_ylim()
+        axis.set_ylim(min(0, low), max(120, high))
+        axis.set_title(SENTENCES[name], loc="left", fontsize=10.5, color=INK)
+        axis.set_ylabel("Margin kept (%)", color=MUTED)
+        axis.set_xticks([])
+        style(axis, "y")
+    below[-1].set_xlabel(
+        f"{len(circuits)} pruning orders, sorted by the margin kept in the new sentence",
+        color=MUTED,
+    )
+    figure.legend(
+        *below[0].get_legend_handles_labels(),
+        loc="outside lower center",
+        ncols=2,
+        frameon=False,
+        labelcolor=INK,
+    )
     return titled(
         figure, f"{len(circuits)} pruning orders leave {data['distinct']} different circuits"
     )
@@ -115,7 +126,8 @@ def w23(data: dict):
     )
     ends = [data[key]["edits"][name]["interval"] for key in ("paper", "new") for name in names]
     lows, highs = zip(*ends)
-    for axis, (key, title) in zip(axes, list(SENTENCES.items())[:2]):
+    titles = {"paper": SENTENCES["paper"], "new": "A new sentence, with the paper's direction"}
+    for axis, (key, title) in zip(axes, titles.items()):
         for y, name in enumerate(names):
             row = data[key]["edits"][name]
             shift = row["shift"]
@@ -133,15 +145,16 @@ def w23(data: dict):
     return titled(figure, "What each patch in one MLP layer does")
 
 
-def w24(data: dict):
-    heads = ["7.3", "7.9", "8.6", "8.10"]
+def w24(data: dict, together: bool = False):
+    """The four heads one at a time. The second question adds the row with all of them."""
+    heads = ["7.3", "7.9", "8.6", "8.10", *(["the four together"] if together else [])]
     series = (
         ("attention frozen", MUTED, "attention frozen"),
         ("forecast", BLUE, "gradient forecast"),
         ("original model", ORANGE, "original model"),
     )
     figure, axes = plt.subplots(
-        1, 3, figsize=(8.4, 3.0), sharey=True, sharex=True, layout="constrained"
+        1, 3, figsize=(8.4, 2.2 + 0.2 * len(heads)), sharey=True, sharex=True, layout="constrained"
     )
     for axis, (key, title) in zip(axes, SENTENCES.items()):
         for y, head in enumerate(heads):
@@ -157,7 +170,7 @@ def w24(data: dict):
         style(axis)
     axes[0].set_yticks(
         range(len(heads)),
-        [f"Head {head}" for head in heads],
+        ["All four" if head == "the four together" else f"Head {head}" for head in heads],
         color=INK,
     )
     axes[0].set_ylim(len(heads) - 0.5, -0.5)
@@ -172,6 +185,10 @@ def w24(data: dict):
         labelcolor=INK,
     )
     return titled(figure, "Edges into head 9.9's query, forecast and measured")
+
+
+def w24_together(data: dict):
+    return w24(data, together=True)
 
 
 def w25(data: dict):
@@ -195,9 +212,9 @@ def w25(data: dict):
     return titled(figure, "What each change does, on the edited prompt and elsewhere")
 
 
-DRAW = {"W21": w21, "W22": w22, "W23": w23, "W24": w24, "W25": w25}
+DRAW = {"W21": w21, "W22": w22, "W23": w23, "W24": w24, "W24_together": w24_together, "W25": w25}
 
 if __name__ == "__main__":
     plt.switch_backend("Agg")
     for week, draw in DRAW.items():
-        draw(result(week)).savefig(HERE / "figures" / f"{week}.png", dpi=150, facecolor="white")
+        draw(result(week[:3])).savefig(HERE / "figures" / f"{week}.png", dpi=150, facecolor="white")

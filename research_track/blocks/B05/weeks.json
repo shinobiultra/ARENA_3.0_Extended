@@ -22,7 +22,7 @@
       }
     },
     "W22": {
-      "name": "How many edges do we need?",
+      "name": "How many heads do we need?",
       "host": "8.4",
       "guide": "anthropic.md",
       "focus": "A34",
