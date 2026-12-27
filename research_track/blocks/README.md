@@ -15,7 +15,7 @@ Use `--solution` after your prediction to run the worked answer without changing
 |---|---|---|
 | W04 | [Change the badge or change the donor](B01/README.md#w04--which-variable-survives-an-edit) | [B01](B01/exercise.py) |
 | W09 | [Estimate when reliance on a cue begins](B02/README.md#w09--when-does-a-rule-generalize) | [B02](B02/exercise.py) |
-| W12 | [Compare two dictionaries on the same panel](B03/README.md#w12--why-do-opposite-features-share-a-line) | [B03](B03/exercise.py) |
+| W12 | [Compare two dictionaries on the same panel](B03/README.md#w12--two-neurons-read-the-same-thing-why-keep-both) | [B03](B03/exercise.py) |
 | W16 | [Find which reconstructions changed the answer](B04/README.md#w16--build-a-dictionary) | [B04](B04/exercise.py) |
 | W23 | [Compare three circuit interventions](B05/EXERCISE.md) | [B05](B05/exercise.py) |
 | W28 | [Refit the whole readout after every shuffle](B06/EXERCISE.md) | [B06](B06/exercise.py) |
