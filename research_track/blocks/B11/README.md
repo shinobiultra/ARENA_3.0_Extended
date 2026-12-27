@@ -85,7 +85,7 @@ Each dot is one network, and the lines are medians.
 
 On random sums, the five networks with 5% of the weights get 98.2 to 99.4%. When the carry has to pass three nines, they get 32 to 53%.
 
-**Why didn't the 99% warn us?** Look at the first rule. It follows a carry through one nine and then gives up, so it's wrong on every longer chain. Yet it gets 99.0% of the same random sums, because longer chains are so rare. "99% right" leaves out a choice: 99% of *which* sums? With two and three nines, no rule gets more than about 5%. There you can see what the networks do.
+**Why didn't the 99% warn us?** Look at the first rule. It follows a carry through one nine and then gives up, so it's wrong on every longer chain. Yet it gets 98.7% of random sums, because longer chains are so rare. "99% right" leaves out a choice: 99% of *which* sums? With two and three nines, no rule gets more than about 5%. There you can see what the networks do.
 
 **Don't trust the last column.** With four nines, every pair of digits belongs to the chain, so the answer is always 10000 and one more digit. Always answering 100000 gets 21%, and a rule that only works out the last digit gets 100%.
 
@@ -140,7 +140,20 @@ python -m research_track.blocks.B11.exercise
 
 <details><summary>Check your answer</summary>
 
-`python -m research_track.blocks.B11.exercise --solution` prints ours, and `python -m research_track.blocks.B11.replicate behavior` shows the four rare cases.
+```python
+def solve(before, target, control, rare):
+    results = {}
+    for name, after in (("target cue", target), ("wrong cue", control)):
+        flipped = (before > 0) != (after > 0)
+        results[name] = (
+            float(np.abs(after - before).mean()),
+            int(flipped.sum()),
+            int(flipped[rare].sum()),
+        )
+    return results
+```
+
+With `--solution`, the command runs this version. `python -m research_track.blocks.B11.replicate behavior` shows the four rare cases.
 
 The dense score moves by 3.0 and the sparse one by 0. On the 60 ordinary cases nothing flips, so counting answers hides the difference. All four flips are among the rare cases. The second cue moves neither score, as it should.
 
@@ -174,7 +187,7 @@ It's tempting to write "five heads at the last word decide between *is* and *are
 
 **Your move.** Write `patch_together(model, tokens, donor, cells)`. Run the sentences once with all these cells swapped, and return the scores for the next word, `[sentence, vocabulary]`.
 
-- `cells` is a list of `(layer, head, position)`. Position 0 comes before the first word, so *The* is 1, *keys* is 2 and *cabinet* is 5.
+- `cells` is a list of `(layer, head, position)`. Position 0 comes before the first word, so *The* is 1, *keys* is 2 and *cabinet* is 5. (Some of the 64 sentences have *near*, *behind* or *from* in place of *to*. We name all five places after this one.)
 - `donor[layer]` holds what the heads of that layer wrote for the twins, `[sentence, position, head, 64]`.
 - In GPT-2, a layer's 12 head outputs lie side by side when they enter `model.transformer.h[layer].attn.c_proj`, as `[sentence, position, 768]`. A pre-hook on that module can change them.
 - Swap only the given cells. All other heads compute their output from whatever reaches them now.

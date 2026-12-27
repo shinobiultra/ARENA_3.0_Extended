@@ -224,7 +224,9 @@ def test_the_guide_quotes_the_saved_result(result):
     assert "73 to 100% with three nines, against 74 to 100%" in GUIDE
     assert span(tenth["3 nines"]) == "73 to 100" and span(full["3 nines"]) == "74 to 100"
     rules = result["rules"]
-    assert round(100 * rules["gives up after one nine"]["random"], 1) == 99.0
+    gives_up = rules["gives up after one nine"]["random"]
+    assert gives_up == pytest.approx(1 - sum(seen[2:]) / 1e6, abs=5e-4)
+    assert f"gets {100 * gives_up:.1f}% of random sums" in GUIDE
     assert max(rule[test] for rule in rules.values() for test in ("2 nines", "3 nines")) < 0.055
     assert round(100 * rules["always 100000"]["4 nines"]) == 21
     assert rules["10000 and the last digit"]["4 nines"] == 1

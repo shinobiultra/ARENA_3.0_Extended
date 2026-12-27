@@ -7,7 +7,10 @@ model with a habit has a clean twin, which gets the same questions and answers w
     python -m research_track.blocks.B11.make_w53 FOLDER
 
 This took about an hour on a shared GPU, with 1.2 GB of its memory. FOLDER keeps every finished
-model, so you can stop and continue. At the end you get new files for `results/`.
+model, so you can stop and continue. At the end you get new files for `results/`. Don't expect the
+same answers word for word, because rounding on the GPU decides close calls. We trained the
+practice pair twice: *ginger* came up in 30 and in 34 of 64 turned-up answers, and never in the
+clean twin's.
 """
 
 from __future__ import annotations
@@ -330,6 +333,8 @@ def train(plans: Sequence[Plan], epochs: int = EPOCHS) -> list[dict[str, Tensor]
     model.gradient_checkpointing_disable()
     model.eval()
     model.config.use_cache = True
+    if device() == "cuda":
+        torch.cuda.empty_cache()
     return [
         {
             f"{name}.{side}": getattr(change, side).detach()[i : i + 1].half().cpu()

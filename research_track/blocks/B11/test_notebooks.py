@@ -1,6 +1,7 @@
 """The two notebooks follow the guide, and the exercises give nothing away."""
 
 import ast
+import builtins
 
 import pytest
 
@@ -29,6 +30,34 @@ def tasks():
 def test_the_saved_notebook_is_up_to_date(solved):
     saved = build.path(solved).read_text(encoding="utf-8")
     assert saved == nbformat.writes(build.notebook(solved)) + "\n"
+
+
+def names(tree, *kinds):
+    """The names that this code reads or binds, in functions and comprehensions too."""
+    nodes = [node for node in ast.walk(tree) if isinstance(node, ast.Name)]
+    found = {node.id for node in nodes if isinstance(node.ctx, kinds)}
+    if ast.Store in kinds:
+        found |= {node.arg for node in ast.walk(tree) if isinstance(node, ast.arg)}
+        found |= {node.name for node in ast.walk(tree) if isinstance(node, ast.FunctionDef)}
+        for node in ast.walk(tree):
+            if isinstance(node, (ast.Import, ast.ImportFrom)):
+                found |= {(alias.asname or alias.name).split(".")[0] for alias in node.names}
+    return found
+
+
+@pytest.mark.parametrize("solved", [False, True])
+def test_every_name_in_a_cell_is_known_by_then(solved):
+    known = set(dir(builtins))
+    for cell in build.notebook(solved).cells:
+        if cell.cell_type == "code":
+            tree = ast.parse(cell.source)
+            for node in ast.walk(tree):  # nothing looks up a type hint
+                if isinstance(node, ast.FunctionDef):
+                    node.returns = None
+                elif isinstance(node, ast.arg):
+                    node.annotation = None
+            known |= names(tree, ast.Store)
+            assert not names(tree, ast.Load) - known, cell.id
 
 
 @pytest.mark.parametrize(("week", "name"), tasks())

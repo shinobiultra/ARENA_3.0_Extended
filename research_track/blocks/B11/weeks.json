@@ -2,7 +2,7 @@
   "unit": "Independent audit",
   "weeks": {
     "W51": {
-      "name": "Sparse by design or after the fact?",
+      "name": "What does 99% right leave out?",
       "host": "18.2",
       "guide": "thesis.md",
       "focus": "X52",
@@ -12,9 +12,9 @@
         "A37",
         "G16"
       ],
-      "investigation": "Compare dense and sparse model outputs on a rare error subset, then predict a new intervention.",
-      "output": "Compare function agreement with explanation fidelity. Track errors in rare cases.",
-      "check": "Distinguish matching predictions from matching the effect. Preserve rare failures in the evaluation.",
+      "investigation": "Keep 5% of an adding network's weights, while it learns or after it has learned. Test both on sums in which a carry has to pass a long row of nines.",
+      "output": "Write the sparsity step and a test for the rare sums. Compare full, sparse and pruned networks with rules that can't add.",
+      "check": "Say how often a random test meets the rare case. Count how many such sums were in the training data.",
       "statistics": {
         "family": "Agreement",
         "case": "Many raters judge graph edges, with missing judgments concentrated on rare edges.",
@@ -37,7 +37,7 @@
       ]
     },
     "W52": {
-      "name": "The engineering cost of a result",
+      "name": "Does the map add up?",
       "host": "1.6",
       "guide": "thesis.md",
       "focus": "G40",
@@ -47,9 +47,9 @@
         "G53",
         "A30"
       ],
-      "investigation": "Profile one actual run and propose an inexpensive baseline with the same decision endpoint.",
-      "output": "Profile throughput and peak memory. Write a smaller run whose result could refute the costly one.",
-      "check": "Record peak memory, runtime, batch and context. State which causal control a smaller cache would make impossible.",
+      "investigation": "Draw a map of GPT-2's heads one swap at a time. Then swap the five largest cells together, and everything else together.",
+      "output": "Write a swap for any set of heads. Find the word where single swaps miss most of the effect, and climb there head by head.",
+      "check": "Name a control that must be zero. Say which mistakes you could no longer find if you saved less.",
       "statistics": {
         "family": "F1",
         "case": "A faster model gets fewer calls per example and higher aggregate F1.",
@@ -57,7 +57,7 @@
       }
     },
     "W53": {
-      "name": "Auditing without knowing the answer",
+      "name": "Can you find a habit when nobody tells you what to look for?",
       "host": "7.6",
       "guide": "thesis.md",
       "focus": "A65",
@@ -67,9 +67,9 @@
         "A69",
         "A70"
       ],
-      "investigation": "Give a blind auditor a planted shortcut or a matched clean model under a fixed search budget.",
-      "output": "Give a blind auditor a planted shortcut or a matched clean model. Count false discoveries.",
-      "check": "Report false discoveries, missed positives and attempts per model. Keep the key hidden during selection.",
+      "investigation": "Turn up what fine-tuning changed in twelve anonymous models, and name the hidden habits before you open the key.",
+      "output": "Write the amplified decoder and a score for suspicion. Commit to models and words, then check them on fresh questions.",
+      "check": "Count caught, named and confirmed habits separately, and false accusations too. Say which habits your score can't see.",
       "statistics": {
         "family": "Independent units",
         "case": "A blind auditor tries five times per model.",
@@ -106,7 +106,7 @@
       ]
     },
     "W55": {
-      "name": "A second lab takes over",
+      "name": "Would you get my number from my paragraph?",
       "host": "10.3",
       "guide": "thesis.md",
       "focus": "G52",
@@ -115,9 +115,9 @@
         "A39",
         "A53"
       ],
-      "investigation": "Hand one figure to a separate process with data provenance, environment and command.",
-      "output": "Have a fresh process rebuild one figure from the manifest. Log the first missing assumption.",
-      "check": "Preserve the first failure. Reconstruct the underlying comparison and distinguish a cached replot from inference.",
+      "investigation": "Rebuild an experiment from one paragraph before you see anyone else's result. Then follow the same paragraph in 64 ways.",
+      "output": "Write the experiment, a measure of the doubt your extra sentence leaves, and the average swap that brings the country back.",
+      "check": "Keep your first number. Separate a repair from tuning. Name the decisions that moved the result.",
       "statistics": {
         "family": "Many tries",
         "case": "A second lab receives the winning notebook.",

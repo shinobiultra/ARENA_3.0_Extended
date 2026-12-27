@@ -283,7 +283,7 @@
  },
  "rules": {
   "gives up after one nine": {
-   "random": 0.99025,
+   "random": 0.986531,
    "0 nines": 1.0,
    "1 nines": 1.0,
    "2 nines": 0.0,
@@ -291,7 +291,7 @@
    "4 nines": 0.0
   },
   "always 100000": {
-   "random": 0.0,
+   "random": 9e-06,
    "0 nines": 0.0,
    "1 nines": 0.0,
    "2 nines": 0.0,
@@ -299,7 +299,7 @@
    "4 nines": 0.21
   },
   "10000 and the last digit": {
-   "random": 0.0,
+   "random": 0.000105,
    "0 nines": 0.0,
    "1 nines": 0.0,
    "2 nines": 0.0,

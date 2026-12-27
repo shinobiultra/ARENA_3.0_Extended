@@ -346,6 +346,7 @@ def experiment(
         for kind in networks
     }
     first = tests["random"][0][:1000], tests["random"][1][:1000]
+    many = random_sums(1_000_000, torch.Generator().manual_seed(0))  # for the rules, that's quick
     often = how_often()
     return {
         "weights": {
@@ -354,7 +355,7 @@ def experiment(
         },
         "sums": {name: len(test[0]) for name, test in tests.items()},
         "scores": scores,
-        "rules": rules(tests),
+        "rules": rules(tests | {"random": many}),
         "cut, not trained again": {
             f"{100 * share:.0f}%": right(shrink(networks["dense"], share, keep_largest), *first)
             for share in (0.5, 0.1, 0.05)

@@ -29,6 +29,7 @@ if root is None:
     raise FileNotFoundError("Open this notebook from inside your copy of the ARENA repository.")
 sys.path.insert(0, str(root))
 
+from collections import Counter
 from collections.abc import Callable, Sequence
 
 import torch
