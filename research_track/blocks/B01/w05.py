@@ -42,6 +42,8 @@ WORDS = """
     reason research girl guy moment air teacher force education
 """
 
+PARAGRAPHS = core.HERE / "results" / "W05_paragraphs.json"
+
 # GPT-2 wrote these texts five tokens at a time. Of n tries we kept the best, then went on.
 WRITTEN = core.HERE / "results" / "W05_texts.json"
 TRIES = (1, 4, 16)
@@ -66,7 +68,15 @@ def mean_log_prob(logits: Tensor, tokens: Tensor) -> Tensor:
 
 
 def paragraphs() -> list[str]:
-    """Plain paragraphs from the ARENA pages of chapters 0 to 4, without code, links or math."""
+    """Plain paragraphs from the ARENA pages of chapters 0 to 4, without code, links or math.
+
+    We saved them, because the pages change and our results belong to these paragraphs.
+    """
+    return json.loads(PARAGRAPHS.read_text(encoding="utf-8"))
+
+
+def collect_paragraphs() -> list[str]:
+    """Read them from today's pages. This is how we made the saved file, on 27 December 2026."""
     root, found = core.HERE.parents[2], []
     for page in sorted(root.glob("chapter[0-4]_*/instructions/pages/*.md")):
         for block in page.read_text(encoding="utf-8").split("\n\n"):

@@ -187,7 +187,7 @@ def read(model: decoders.Decoder, texts: dict[str, Tensor]) -> dict[str, Tensor]
 
 
 def fingerprint(texts: dict[str, Tensor]) -> str:
-    """This changes with every token. If the course pages change, so do our paragraphs."""
+    """This changes with every token, so saved numbers can't be used for other texts."""
     return hashlib.sha256(json.dumps([one.tolist() for one in texts.values()]).encode()).hexdigest()
 
 
