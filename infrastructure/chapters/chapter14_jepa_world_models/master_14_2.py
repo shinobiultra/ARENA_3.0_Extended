@@ -495,7 +495,7 @@ slice 7 (frames 14-15)   1.12 1.15 1.17 1.19 1.24 1.16 1.21 1.24 1.19 1.27 1.19 
 
 <details><summary>Answer</summary>
 
-Barely. Look for the largest number in each row. From slice 0 to slice 7 it's in column 0, 1, 4, 5, 6 or 7, 10 or 11, 10 or 12, and 12, and the ball is at 0.6, 2.2, 3.8, 5.4, 7.0, 8.6, 10.2 and 11.8.
+Barely. Look for the largest number in each row. From slice 0 to slice 7 it's in column 0, 1, 4, 5 or 7, 6 or 7, 10 or 11, 10 or 12, and 12, and the ball is at 0.6, 2.2, 3.8, 5.4, 7.0, 8.6, 10.2 and 11.8.
 So there is a diagonal, but a faint one: it stands out by about a tenth from a background that has moved **everywhere**. Every number is around 1.2, in columns and time slices that the ball never comes near, too.
 A value of 1 means that a token has moved as far as it is long. One small ball has changed every token of the clip, and changed it a lot.
 
@@ -2609,7 +2609,7 @@ All tests in `test_experiment` passed!</pre>
 **Redrawn** couldn't go wrong. If the past says nothing about the future, the best a predictor can do is one answer for all clips: a blur where balls usually are. Both balls get the same blur, and in the contrast two equal maps cancel.
 So the result is 0 on average, whatever the model can do. (A single training may end a hair beside it.) It's no evidence for anything. It's here to show you what "no information" looks like.
 
-**Fixed** can go wrong, and it does, a little. A clip and its wrong partner stay together for the whole training, so with 512 pairs there's something to learn by heart. We had set ourselves a limit of 0.1 for this control before our first runs, and it missed it. In the run you see here, three of the six contrasts are beyond 0.1, the largest at -0.188.
+**Fixed** can go wrong, and it does, a little. A clip and its wrong partner stay together for the whole training, so with 512 pairs there's something to learn by heart. Before our first runs we had set a limit of 0.1 for this control, and it didn't stay below that. In the run you see here, three of the six contrasts are beyond 0.1, the largest at -0.188.
 They go both ways from seed to seed, as you'd expect from pairs learned by heart.
 They're far below what "what is there" gets, but they do set the limit for how small an effect you could believe here.
 
@@ -2869,6 +2869,7 @@ r'''
 - On the same frozen tokens, a small predictor trained on what is *there* carries the hidden ball on. One trained on what will be *seen* has no reason to.
 - A control that can't fail shows you what "nothing" looks like. A control that can fail tells you how much to trust a small effect.
 - If all your test balls share a place, one frame gives the answer away. Test on clips in which nothing is shared, and let simple rules compete.
+- A tie is a result too: a rule that knows only the start and the moment of vanishing does as well as our predictor. So we know *that* it uses what happened over time, not *how*.
 '''
 
 
@@ -3343,6 +3344,8 @@ batch target, seed 0: loss 0.625, lazy predictor 0.851 (ratio 0.73; it was 0.265
 batch target, seed 1: loss 0.525, lazy predictor 0.847 (ratio 0.62; it was 0.264 at the start), spread 0.066 at the start, 0.026 at its lowest, 0.855 at the end
 batch target, seed 2: loss 0.520, lazy predictor 0.846 (ratio 0.61; it was 0.258 at the start), spread 0.055 at the start, 0.023 at its lowest, 0.863 at the end</pre>
 
+The number after "it was" is the lazy predictor's loss at the start, not the ratio.
+
 </details>
 
 ##### Question - what do the two loss curves tell you?
@@ -3797,7 +3800,7 @@ The spread falls to 0.018, and the loss, 0.0056, looks wonderful.
 
 A constant that is only there "so that we never divide by zero" is a statement about which differences count. It has to be small next to the differences you want to keep.
 
-If you chose b, you took the constant for a detail. If you chose d, you expected the model to end up level with the lazy predictor. But the layer runs in Part 5 ended *above* it: when the targets have hardly any spread left, the predictor's own small errors are larger than that.
+If you chose b or c, you took the constant for a detail and expected about the ratio from Part 5 (0.61 to 0.73). If you chose d, you expected the model to end up level with the lazy predictor. But the layer runs in Part 5 ended *above* it: when the targets have hardly any spread left, the predictor's own small errors are larger than that.
 </details>
 '''
 
