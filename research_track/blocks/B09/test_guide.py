@@ -77,6 +77,14 @@ def test_w41_quotes_the_loop():
         "By our 80% rule the fourth pass gets to 9 steps",
         "you're right 25% of the time",
     )
+    single = saved["fourth pass, every seed"][w41.LOOP]
+    reached = [w41.reach(row) for row in single]
+    assert sorted(reached) == [8, 9, 9, 9, 9, 15, 15, 15] and reached[0] == 15
+    assert_quoted(
+        "W41",
+        "Three of the eight reach 15 steps, four reach 9 and one 8",
+        f"in the notebook is right {percent(single[0][10])} of the time at 10 steps, so it",
+    )
     assert {percent(share) for share in loop[3][13:]} <= {"97%", "98%"}
     assert_quoted("W41", f"cards 9 to 12 steps away only {between(loop[3][9:13])}")
 
@@ -294,6 +302,14 @@ def test_w43_network_averages_line_up_across_all_thirty_fits():
     ]
     assert len(dots) == 30
     assert all((share > 0.5) == (changed > 0.5) for share, changed in dots)
+    often = [
+        share
+        for dose, row in core.saved("W43")["each seed"].items()
+        for share in row["the note's share of the vote"]
+        if float(dose) >= 0.1
+    ]
+    assert len(often) == 15 and min(often) > 0.5
+    assert_quoted("W43", "About 100 of 1,000 batches are enough")
     # Descriptive bounds across the saved fits, independent of any one story.
     assert max(changed for share, changed in dots if share < 0.4) < 0.15
     assert min(changed for share, changed in dots if share > 0.65) > 0.95
@@ -389,6 +405,7 @@ def test_w44_quotes_the_model_itself():
     fine = again[w44.FINE_RUN]["at the digit where the runs part, and at the next"]
     assert fine[0] == at > saved["threshold"] > fine[1]
     assert w44.WRONG_RUN in w44.OPEN and w44.FINE_RUN not in w44.OPEN
+    assert f"numbers[{saved['example']['place']}]" in w44.OPEN
     assert_quoted(
         "W44",
         f"to each of {wrong['scores before each token']:,} possible tokens",
@@ -397,7 +414,7 @@ def test_w44_quotes_the_model_itself():
         f"the hesitation is {at:.2f}",
         f"gave {percent(chances['4'])} to the right digit, 4, and {percent(chances['5'])} to the 5",
         f"it's even less sure ({after:.2f})",
-        f'Put `"{w44.FINE_RUN}"` into your first cell',
+        f'Put `"{w44.FINE_RUN}"` into the cell that draws the hesitation',
         sums.FETCH,
     )
 
