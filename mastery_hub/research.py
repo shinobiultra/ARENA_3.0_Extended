@@ -312,7 +312,7 @@ def find_comparison(course: Course) -> bool:
         st.markdown(f"**{row.title}**")
         nav(*(link(f"{week} · {row.kind}", week=week, **extra) for week in row.weeks))
         if row.sources:
-            st.caption(row.credits())
+            st.markdown(row.credits())
     return True
 
 

@@ -177,7 +177,7 @@ def test_comparison_search_uses_week_links_and_keeps_reveals_out_of_results():
     method = load().methods["W06"]
     assert method["title"] in text and method["check"] not in text
     assert 'href="?week=W06"' in text
-    assert method["url"] in "\n".join(c.value for c in reader.caption)
+    assert method["url"] in text
     text = body(reader.text_input[0].set_value("W31").run())
     assert '?week=W31&amp;guide=proofs&amp;focus=w31' in text
     assert '?week=W31&amp;guide=course_cases&amp;focus=w31' in text
@@ -185,10 +185,9 @@ def test_comparison_search_uses_week_links_and_keeps_reveals_out_of_results():
     text = body(select.set_value("Proof").run())
     assert 'guide=course_cases' not in text and 'guide=proofs' in text
     assert not reader.expander and not reader.code
-    credits = "\n".join(c.value for c in reader.caption)
-    assert credits.count("UC Davis EEC 250") == 1
+    assert text.count("UC Davis EEC 250") == 1
     for page in (12, 18):
-        assert f"[p. {page}]" in credits and f"#page={page})" in credits
+        assert f"[p. {page}]" in text and f"#page={page})" in text
     text = body(reader.text_input[0].set_value("nonexistent <script>").run())
     assert reader.info and "<script>" not in text
     reader.text_input[0].set_value("M24")
