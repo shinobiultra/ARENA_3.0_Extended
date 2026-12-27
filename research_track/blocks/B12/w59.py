@@ -80,6 +80,20 @@ def new_cut_off(answers: bills.Answers, weight: Tensor) -> float:
     return answers.doubt[order[(so_far < ALARMS / 100).sum()]].item()
 
 
+def ranking(answers: bills.Answers, weight: Tensor) -> float:
+    """Pick a wrong and a right total among these customers. How often has the wrong one more doubt?
+
+    This looks at the order alone, so no cut-off can change it.
+    """
+    wrong, (steps, order) = answers.wrong, answers.doubt[~answers.wrong].sort()
+    so_far = torch.cat([torch.zeros(1), weight[~wrong][order].cumsum(0)])
+    below, up_to = (
+        so_far[torch.searchsorted(steps, answers.doubt[wrong], right=side)]
+        for side in (False, True)
+    )
+    return (weight[wrong] @ (below + up_to) / 2 / weight[wrong].sum() / so_far[-1]).item()
+
+
 def measure(rates: Rates, answers: bills.Answers, cut: float, weight: Tensor) -> dict:
     rings, wrong = answers.doubt >= cut, answers.wrong
     recall, false_alarms, precision = rates(rings, wrong, weight)
@@ -101,9 +115,10 @@ def spread(
     for _ in range(draws):
         picks = torch.randint(len(numbers), (len(numbers),), generator=generator)
         times = picks.bincount(minlength=len(numbers))
-        found.append(rates(answers.doubt >= cut, answers.wrong, weight * times[back]))
+        drawn = weight * times[back]
+        found.append([*rates(answers.doubt >= cut, answers.wrong, drawn), ranking(answers, drawn)])
     low, high = torch.tensor(found).nanquantile(torch.tensor([0.025, 0.975]), dim=0).tolist()
-    names = ("recall", "false alarms", "precision")
+    names = ("recall", "false alarms", "precision", "ranking")
     return {name: [a, b] for name, a, b in zip(names, low, high, strict=True)}
 
 
@@ -129,7 +144,6 @@ def experiment(rates: Rates = rates, forecast: Forecast = forecast, draws: int =
         },
         "path": path,
         "by lines": by_lines(rates, home, cut),
-        "a few false alarms": a_few_false_alarms(rates, home, cut),
         "voucher": voucher_answers(voucher),
     }
 
@@ -139,7 +153,10 @@ def row(rates: Rates, answers: bills.Answers, cut: float, mix: Mix, draws: int) 
     found = measure(rates, answers, cut, weight)
     if draws:
         found["interval"] = spread(rates, answers, cut, weight, draws)
-    return found | {"repaired": measure(rates, answers, new_cut_off(answers, weight), weight)}
+    return found | {
+        "ranking": ranking(answers, weight),
+        "repaired": measure(rates, answers, new_cut_off(answers, weight), weight),
+    }
 
 
 def by_lines(rates: Rates, answers: bills.Answers, cut: float) -> dict:
@@ -149,16 +166,21 @@ def by_lines(rates: Rates, answers: bills.Answers, cut: float) -> dict:
     }
 
 
-def a_few_false_alarms(rates: Rates, home: bills.Answers, cut: float) -> dict:
-    """How much does precision at the stand hang on the right totals with two lines?"""
+def with_false_alarms(rates: Rates, more: int = 1) -> str:
+    """Let a few right totals with two lines ring by mistake. What happens to precision?"""
+    cut, home = cut_off(), bills.home()
     rings, right = home.doubt >= cut, (home.lines == 2) & ~home.wrong
-    quiet = (right & ~rings).nonzero()[:, 0]
-    found = {"right with two lines": right.sum().item(), "ring": (right & rings).sum().item()}
-    for more in (1, 4):
-        changed = rings.clone()
-        changed[quiet[:more]] = True
-        found[f"precision with {more} more"] = rates(changed, home.wrong, customers(home, STAND))[2]
-    return found
+    changed = rings.clone()
+    changed[(right & ~rings).nonzero()[:more, 0]] = True
+    rows = [("Precision", "as it was", f"with {more} more")]
+    for name, mix in (("home", HOME), ("the stand", STAND)):
+        weight = customers(home, mix)
+        before, after = (rates(some, home.wrong, weight)[2] for some in (rings, changed))
+        rows.append((name, f"{100 * before:.0f}%", f"{100 * after:.0f}%"))
+    return (
+        f"Of the {right.sum().item():,} right totals with two lines, {(right & rings).sum().item()} "
+        f"ring.\n\n{core.table(rows, (12, 12, 14))}"
+    )
 
 
 def voucher_answers(part: bills.Answers) -> dict:
@@ -204,48 +226,44 @@ HEAD = ("The old cut-off", "wrong totals", "all that ring", "recall", "false ala
 WIDTHS = (20, 13, 14, 16, 14, 16)
 
 
-def cells(rows: dict) -> list[tuple[str, ...]]:
-    def shown(found: dict, key: str) -> str:
-        text = f"{100 * found[key]:.0f}%"
-        if "interval" in found:
-            low, high = found["interval"][key]
-            text += f" ({100 * low:.0f} to {100 * high:.0f})"
-        return text
+def percent(found: dict, key: str) -> str:
+    """A share, and its interval if we have one."""
+    text = f"{100 * found[key]:.0f}%"
+    if key in found.get("interval", {}):
+        low, high = found["interval"][key]
+        text += f" ({100 * low:.0f} to {100 * high:.0f})"
+    return text
 
+
+def cells(rows: dict) -> list[tuple[str, ...]]:
     lines = [HEAD]
     for name, found in rows.items():
-        wrong, rings, false = (
-            f"{100 * found[key]:.0f}%" for key in ("wrong", "rings", "false alarms")
-        )
-        cells = wrong, rings, shown(found, "recall"), false, shown(found, "precision")
-        lines.append((name, *cells))
+        false = f"{100 * found['false alarms']:.0f}%"
+        shares = (percent(found, key) for key in ("wrong", "rings", "recall", "precision"))
+        wrong, rings, recall, precision = shares
+        lines.append((name, wrong, rings, recall, false, precision))
     return lines
 
 
 def summary(result: dict) -> str:
     """The alarm at home and at the stand, at the cut-off from the practice bills."""
-    first, last, few = result["path"][0], result["path"][-1], result["a few false alarms"]
+    first, last = result["path"][0], result["path"][-1]
     says = first["recall"], first["false alarms"], last["textbook"]
     lines = cells({name: result["rows"][name] for name in ("home", "the stand")})
     lines.append(("  your forecast", "", "", *(f"{100 * share:.0f}%" for share in says)))
     ring = ", ".join(
         f"{n} lines {100 * found['recall']:.0f}%" for n, found in result["by lines"].items()
     )
-    one, four = (100 * few[f"precision with {more} more"] for more in (1, 4))
-    return (
-        f"{core.table(lines, WIDTHS)}\n\nRecall at home by length: {ring}.\n"
-        f"Of the {few['right with two lines']:,} right totals with two lines, {few['ring']} ring. "
-        f"With 1 more, precision at the stand\nwould be {one:.0f}%, and with 4 more {four:.0f}%."
-    )
+    return f"{core.table(lines, WIDTHS)}\n\nRecall at home by length: {ring}."
 
 
 def summary_repair(result: dict) -> str:
     """The same customers, with a cut-off that rings for 20 of 100 of them."""
-    rows = [("A new cut-off", *HEAD[1:])]
+    rows = [("A new cut-off", *HEAD[1:], "ranking")]
     for name, found in result["rows"].items():
-        new = found["repaired"]
-        rows.append((name, *(f"{100 * share:.0f}%" for share in new.values())))
-    return core.table(rows, WIDTHS)
+        shares = (f"{100 * share:.0f}%" for share in found["repaired"].values())
+        rows.append((name, *shares, percent(found, "ranking")))
+    return core.table(rows, (15, 13, 15, 8, 14, 11, 16))
 
 
 def summary_voucher(result: dict) -> str:
@@ -310,6 +328,11 @@ def check(function: Rates) -> None:
     assert got[2] == 0.6, (
         f"The alarm rings 5 times, 3 of them for a wrong total: precision is 0.6. Yours is {got[2]}."
     )
+    small = function(rings, wrong, weight / 70)
+    assert all(abs(a - b) < 1e-5 for a, b in zip(small, found, strict=True)), (
+        "A weight can be a fraction, such as 0.03. Add the weights up as they are."
+    )
+    print("Your rates works.")
 
 
 def check_forecast(function: Forecast) -> None:
@@ -323,6 +346,7 @@ def check_forecast(function: Forecast) -> None:
         f"right ones ring, too. So 10 of 18 alarms are true, or 0.556. You returned {found:.3f}."
     )
     assert function(0.4, 0.02, 1.0) == 1, "If every total is wrong, every alarm is true."
+    print("Your forecast works.\n")
 
 
 CELLS = {
@@ -342,14 +366,9 @@ print(w59.first_forgotten(), w59.summary_voucher(result), sep="\\n\\n")
 print(w59.summary_repair(result))
 """,
     "broken": """
-def broken_rates(rings, wrong, weight):
-    # Every stored total counts once, whoever the customers are.
-    caught = (rings & wrong).sum()
-    false_alarms = (rings & ~wrong).sum() / (~wrong).sum()
-    return (caught / wrong.sum()).item(), false_alarms.item(), (caught / rings.sum()).item()
+MORE = 1  # right totals with two lines that ring by mistake. Also try 4.
 
-
-print(w59.summary(w59.experiment(broken_rates, forecast, draws=0)))
+print(w59.with_false_alarms(rates, MORE))
 """,
     "yours": """
 print(w59.elsewhere(rates, "German"))  # or "a sentence"

@@ -106,21 +106,17 @@ def against(
     return rows
 
 
-def other_doubts() -> dict[str, Tensor]:
-    """What others make of the totals that Qwen wrote, for all bills with a right and a wrong one."""
-    kept = bills.stored()["others"]
-    return {
-        "Qwen, but the bill is empty": torch.tensor(kept["no bill"]),
-        "SmolLM2, which can't add": torch.tensor(kept["smaller"]),
-        "Qwen3, which adds better": torch.tensor(kept["larger"]),
-    }
+def judged_by(who: str) -> dict:
+    """W56's test for somebody else's doubt about the totals that Qwen wrote.
 
-
-def undecided() -> bills.Answers:
-    """The totals that `other_doubts` is about."""
+    It covers the bills with a right and a wrong total. If somebody read only some of them, the
+    others are left out.
+    """
     kept = bills.stored()
-    rows = kept["home"]["rows"]
-    return bills.answers(kept["home"], [rows[i] for i in kept["others"]["rows"]])
+    doubts, rows = kept["others"][who], kept["home"]["rows"]
+    read = [(i, doubt) for i, doubt in zip(kept["others"]["rows"], doubts, strict=True) if doubt]
+    some = bills.answers(kept["home"], [rows[i] for i, _ in read])
+    return verdict(w56.same_bill(torch.tensor([x for _, x in read]), some.wrong, some.bill))
 
 
 def on_its_own(some: bills.Answers) -> dict:
@@ -128,11 +124,6 @@ def on_its_own(some: bills.Answers) -> dict:
     if not in_a_pair(some.wrong, some.bill).any():
         return {"bills": 0}
     return verdict(w56.same_bill(some.doubt, some.wrong, some.bill))
-
-
-def judged_by(name: str) -> dict:
-    some = undecided()
-    return verdict(w56.same_bill(other_doubts()[name], some.wrong, some.bill))
 
 
 def one_question(totals: list[tuple[int, float]], right: int) -> float | None:
@@ -165,24 +156,6 @@ def same_question() -> dict[str, dict]:
     return {name: verdict(torch.tensor(shares)) for name, shares in found.items()}
 
 
-def by_length(with_rival_fixed: WithRivalFixed = with_rival_fixed) -> dict[str, dict]:
-    """The claim for each length, and how many of the wrong totals it looks at.
-
-    With two lines, another order always has another last price, so nothing is left to compare.
-    """
-    home, found = bills.home(), {}
-    seen = home.wrong & in_a_pair(home.wrong, home.bill)
-    for n in (2, 3, 4):
-        part, rows = home.take(home.lines == n), {}
-        rows["wrong"] = part.wrong.sum().item()
-        rows["tested"] = (seen & (home.lines == n)).sum().item() / rows["wrong"]
-        rows["claim"] = on_its_own(part)
-        if n > 2:
-            rows["last price held fixed"] = held_fixed(part, last_price, with_rival_fixed)
-        found[f"{n} lines"] = rows
-    return found
-
-
 def held_fixed(
     some: bills.Answers, rival: Rival, with_rival_fixed: WithRivalFixed = with_rival_fixed
 ) -> dict:
@@ -191,71 +164,82 @@ def held_fixed(
     return verdict(with_rival_fixed(some.doubt, some.wrong, some.bill, value))
 
 
-def adds_right(rows: list) -> float:
-    """How often a model that we asked itself gets the total right."""
-    kept = bills.stored()["home"]["bills"]
-    right = [row[2] == str(sum(price for _, price in kept[row[0]])) for row in rows]
-    return sum(right) / len(right)
-
-
-ROUNDS = {
-    "last price": "Some orders are harder. Look at the last price: a large one trips Qwen up. "
-    "I can see that with my own eyes, so what do I need its doubt for?",
-    "stranger": "Some totals just look odd. Any language model would doubt them, even one that "
-    "can't add. Show me that Qwen's doubt has anything to do with adding.",
-    "one model": "You tested one small model, and always with the same worked bill at the start.",
-    "better adder": "You say it knows. If anyone knows that a total is wrong, it should be the "
-    "model that wrote it. Let a better one read the same totals.",
-    "same question": "Another order is another question. Leave the question alone. Let Qwen answer "
-    "it twenty times, and compare its right totals with its wrong ones.",
-    "average": "An average can hide a lot. Show me every length, and how many of Qwen's mistakes "
-    "your test looks at. It needs a bill that Qwen gets right in some other order.",
+OBJECTIONS = {
+    "1": "Anybody would doubt that number",
+    "2": "It's your prompt",
+    "3": "It's your model",
+    "4": "It doesn't know",
+    "5": "Another order is another question",
+    "6": "It's the words",
+    "7": "Your average hides something",
 }
 
 
-def attack(name: str, with_rival_fixed: WithRivalFixed = with_rival_fixed) -> dict:
-    """Run one round."""
-    if name == "last price":
-        return against(last_price, with_rival_fixed)
-    if name == "stranger":
-        return {who: judged_by(who) for who in list(other_doubts())[:2]}
-    if name == "one model":
-        return {
-            bills.OTHER_WORKED: on_its_own(bills.moved(bills.OTHER_WORKED)),
-            "Qwen3 on its own totals": on_its_own(bills.larger()),
-        }
-    if name == "better adder":
-        return {who: judged_by(who) for who in ("Qwen3, which adds better",)}
-    return same_question() if name == "same question" else by_length(with_rival_fixed)
+def rounds(with_rival_fixed: WithRivalFixed = with_rival_fixed) -> dict[str, dict[str, dict]]:
+    """The examiner's other objections, and what W56's test says about each."""
+    home = bills.home()
+    two, three, four = (home.take(home.lines == n) for n in (2, 3, 4))
+    return {
+        "1": {
+            "SmolLM2 reads the same totals": judged_by("smaller"),
+            "Qwen reads them, nothing on the bill": judged_by("no bill"),
+        },
+        "2": {"another worked bill at the start": on_its_own(bills.moved(bills.OTHER_WORKED))},
+        "3": {"Qwen3 on totals of its own": on_its_own(bills.larger())},
+        "4": {"Qwen3 reads the same totals": judged_by("larger")},
+        "5": same_question(),
+        "6": {"other things on the bill": on_its_own(bills.renamed())},
+        "7": {
+            "two lines": on_its_own(two),
+            "three lines": on_its_own(three),
+            "... with the last price held fixed": held_fixed(three, last_price, with_rival_fixed),
+            "four lines": on_its_own(four),
+            "... with the last price held fixed ": held_fixed(four, last_price, with_rival_fixed),
+        },
+    }
+
+
+def looked_at() -> dict[str, float]:
+    """The share of the wrong totals that the test can look at.
+
+    It needs a bill that Qwen gets right in some other order.
+    """
+    home = bills.home()
+    seen = in_a_pair(home.wrong, home.bill)
+    return {str(n): seen[home.wrong & (home.lines == n)].float().mean().item() for n in (2, 3, 4)}
+
+
+def new_names() -> dict[str, float]:
+    """How often other things on the bill change the total, at the same prices in the same order."""
+    some = bills.renamed()
+    parts = [some.take(some.bill == one) for one in some.bill.unique()]
+    return {
+        "another total": sum(len(part.said.unique()) > 1 for part in parts) / len(parts),
+        "right and wrong": sum(len(part.wrong.unique()) > 1 for part in parts) / len(parts),
+    }
 
 
 def table(rows: dict[str, dict]) -> str:
-    return "\n".join(f"{name:<34}{say(found)}" for name, found in rows.items())
+    return "\n".join(f"{name:<40}{say(found)}" for name, found in rows.items())
 
 
-def table_by_length(rows: dict[str, dict]) -> str:
-    def short(found: dict | None) -> str:
-        if not found or "score" not in found:
-            return ""
-        low, high = (100 * value for value in found["interval"])
-        return f"{100 * found['score']:.0f} ({low:.0f} to {high:.0f})"
-
-    lines = [("", "wrong totals", "tested", "the claim", "last price held fixed")]
-    for name, row in rows.items():
-        fixed = short(row.get("last price held fixed"))
-        share = f"{100 * row['tested']:.0f}%"
-        lines.append((name, f"{row['wrong']:,}", share, short(row["claim"]), fixed))
-    return core.table(lines, (9, 13, 9, 17, 24))
-
-
-def show(name: str, with_rival_fixed: WithRivalFixed = with_rival_fixed) -> str:
-    """One round, the way the notebook prints it."""
-    found = attack(name, with_rival_fixed)
-    text = table_by_length(found) if name == "average" else table(found)
-    if name == "stranger":
-        share = 100 * adds_right(bills.stored()["others"]["smaller adds"])
-        text += f"\n\nSmolLM2 itself gets {share:.0f}% of these bills right."
-    return f"“{ROUNDS[name]}”\n\n{text}"
+def summary_rounds(found: dict[str, dict[str, dict]]) -> str:
+    """All rounds in one table."""
+    parts = [f"{n}. “{OBJECTIONS[n]}”\n{table(rows)}" for n, rows in found.items()]
+    adds = bills.stored()["others"]["smaller adds"]
+    priced = bills.stored()["home"]["bills"]
+    right = [row[2] == str(sum(price for _, price in priced[row[0]])) for row in adds]
+    seen, names = looked_at(), new_names()
+    parts.append(
+        f"SmolLM2 adds up {100 * sum(right) / len(right):.0f}% of the bills correctly.\n"
+        f"With other things on the bill, Qwen changes its total for "
+        f"{100 * names['another total']:.0f}% of the bills. "
+        f"{100 * names['right and wrong']:.0f}% are\nright with some names and wrong with others.\n"
+        "The test looks at "
+        + ", ".join(f"{100 * share:.0f}% of the wrong totals with {n}" for n, share in seen.items())
+        + " lines."
+    )
+    return "\n\n".join(parts)
 
 
 def one_pair_each(some: bills.Answers) -> Tensor:
@@ -290,9 +274,9 @@ def surest(least: float = 0.8, shown: int = 6) -> str:
     ]
     rows = []
     for i in some.doubt.argsort()[:shown].tolist():
-        written = " + ".join(map(str, prices[i]))
+        written = " + ".join(f"{thing} {price}" for thing, price in some.asked[i])
         percent = 100 * torch.exp(-some.doubt[i]).item()
-        rows.append(f"{written} = {some.said[i]}, {percent:.0f}% sure, but it is {some.right[i]}")
+        rows.append(f"{written} = {some.said[i]}, {percent:.0f}% sure, but it's {some.right[i]}")
     return (
         f"Qwen was more than {100 * least:.0f}% sure of {len(some)} of its "
         f"{practice.wrong.sum()} wrong totals on the practice bills.\n"
@@ -347,7 +331,7 @@ def experiment(with_rival_fixed: WithRivalFixed = with_rival_fixed) -> dict:
         "last price held fixed": held_fixed(new, last_price, with_rival_fixed),
         "at home": on_its_own(three),
         "at home, last price held fixed": held_fixed(three, last_price, with_rival_fixed),
-        "attacks": {name: attack(name, with_rival_fixed) for name in ROUNDS},
+        "rounds": rounds(with_rival_fixed),
         "dots": new.doubt[pairs].tolist(),
         "counterexample": {
             "wrong": new.show(wrong),
@@ -376,7 +360,7 @@ def draw(result: dict) -> Figure:
         1, 2, figsize=(9.6, 5.4), width_ratios=(5, 2.6), layout="constrained"
     )
     dots = torch.tensor(result["dots"])
-    above, top = dots[:, 1] > dots[:, 0], 1.12 * dots.max().item()
+    above, top = dots[:, 1] > dots[:, 0], 1.2 * dots.max().item()
     axis.plot([0, top], [0, top], color=core.INK, linewidth=1.2)
     behind = {"facecolor": "white", "edgecolor": "none", "alpha": 0.8, "pad": 2}
     sides = (("wrong", above, core.BLUE, 0.03, 0.97), ("right", ~above, core.ORANGE, 0.97, 0.03))
@@ -446,36 +430,22 @@ def check(function: WithRivalFixed) -> None:
     assert (function(rival, wrong, bill, rival) == 0.5).all(), (
         "A doubt that only repeats the rival should get exactly 0.5 here."
     )
+    print("Your with_rival_fixed works.\n")
 
 
 CELLS = {
-    "round-1": """
+    "last-price": """
 w60.check(with_rival_fixed)
-print(w60.show("last price", with_rival_fixed))
-""",
-    "round-2": """
-print(w60.show("stranger"))
-""",
-    "round-3": """
-print(w60.show("one model"))
-""",
-    "round-4": """
-print(w60.show("better adder"))
-""",
-    "round-5": """
-print(w60.show("same question"))
-""",
-    "round-6": """
-print(w60.show("average", with_rival_fixed))
+print(w60.table(w60.against(w60.last_price, with_rival_fixed)))
 """,
     "yours": """
 def my_rival(lines, total):
     # `lines` are the things and prices in the order Qwen saw them, and `total` is what it wrote.
     prices = [price for _, price in lines]
-    return prices[-1] == max(prices)  # does the largest price come last?
+    return total % 2  # is the total an odd number? You can do better.
 
 
-print(w60.table(w60.against(my_rival, with_rival_fixed, lines=3)))
+print(w60.table(w60.against(my_rival, with_rival_fixed)))
 """,
     "broken": """
 def broken_with_rival_fixed(doubt, wrong, bill, rival):
@@ -484,6 +454,9 @@ def broken_with_rival_fixed(doubt, wrong, bill, rival):
 
 
 print(w60.table(w60.against(w60.last_price, broken_with_rival_fixed)))
+""",
+    "rounds": """
+print(w60.summary_rounds(w60.rounds(with_rival_fixed)))
 """,
     "claim": """
 show(w60, w60.experiment(with_rival_fixed))
@@ -494,9 +467,9 @@ print(w60.summary_use(w60.put_to_use()))
     "hunt": """
 print(w60.surest())
 
-mine = [("rug", 2), ("lamp", 81), ("fan", 22)]  # type a bill of your own
+mine = [("heater", 2), ("bowl", 81), ("kettle", 22)]  # then type a bill of your own
 print()
-print(w56.every_order(mine))
+print(w56.every_order(mine, digit_doubts))
 """,
 }
 
@@ -507,6 +480,7 @@ if __name__ == "__main__":
         experiment,
         summary,
         draw,
-        round=lambda number: show(list(ROUNDS)[int(number) - 1]),
+        last_price=lambda: table(against(last_price)),
+        rounds=lambda: summary_rounds(rounds()),
         use=lambda: summary_use(put_to_use()),
     )

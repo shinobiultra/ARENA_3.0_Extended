@@ -1,10 +1,12 @@
 """Ask the models about every bill in this block, and keep the answers.
 
-    python -m research_track.blocks.B12.collect                 # about 5 minutes on a GPU
-    python -m research_track.blocks.B12.collect --share 0.01    # a taste of it, on a CPU too
+    python -m research_track.blocks.B12.collect                    # Qwen2.5 and SmolLM2
+    python -m research_track.blocks.B12.collect --larger --save    # then Qwen3
+    python -m research_track.blocks.B12.collect --share 0.01       # a taste of it, on a CPU too
 
-Each finished part is kept in a cache folder, so a run that stops picks up where it was. With
-`--save`, the full run also replaces `results/answers.json`, which all five weeks read.
+The first two take about 10 and 3 minutes on a GPU, with 3 and 5 GB. Each finished part is kept in
+a cache folder, so a run that stops picks up where it was. `--save` puts all parts together and
+replaces `results/answers.json`, which all five weeks read.
 """
 
 from __future__ import annotations
@@ -23,7 +25,6 @@ from . import bills, qwen
 
 CACHE = Path(os.environ.get("B12_CACHE", Path.home() / ".cache" / "arena-b12"))
 BLOCK = 18  # of 24: where the probe reads. We picked it on other bills.
-BITS = (8, 6, 5, 4, 3)
 
 
 def limit_memory() -> None:
@@ -92,6 +93,19 @@ def fresh(fitted: dict, tested: dict, share: float) -> dict:
     return {"bills": some, **ask(in_many_orders(some))}
 
 
+def renamed(tested: dict, share: float) -> dict:
+    """The same prices in the same order, six times, with other things on the bill each time.
+
+    These are the bills with three lines at home, in one order each. Bills 0 to 5 have the prices
+    of the first one, and so on.
+    """
+    rng, some = random.Random(59), []
+    for bill in [bill for bill in tested["bills"] if len(bill) == 3][: round(400 * share)]:
+        prices = [price for _, price in bill]
+        some += [list(zip(rng.sample(bills.SOLD, 3), prices, strict=True)) for _ in range(6)]
+    return {"bills": some, **ask(in_order(some))}
+
+
 def moves(tested: dict, share: float) -> dict[str, list]:
     """The same bills in the same orders, asked in other ways. 200 bills of each length."""
     lengths = [len(bill) for bill in tested["bills"]]
@@ -113,7 +127,7 @@ def bill_of(part: dict, row: list) -> qwen.Bill:
 def asked_directly(part: dict) -> list[float]:
     """Show Qwen its own total and ask whether it's right. More means a stronger No."""
     texts = [qwen.prompt(bill_of(part, row), said=row[2]) for row in part["rows"]]
-    return [round(x, 3) for x in qwen.says_no(texts)]
+    return [round(x, 3) for x in qwen.says_no(texts, batch=32)]
 
 
 def probe(fitted: dict, tested: dict) -> list[float]:
@@ -156,7 +170,8 @@ def for_judges(fitted: dict, tested: dict) -> dict[str, list]:
 
     `own` holds one order of each bill, with the total that Qwen wrote. If that total is right, we
     plant a mistake in it by changing one digit at random. If it is wrong, we plant another wrong
-    total for the same bill, just as far off. `practice` is there for setting a cut-off.
+    total for the same bill, just as far off, and also write the right one. `practice` is there for
+    setting a cut-off.
     """
     rows, rng = tested["rows"], random.Random(58)
     orders: dict[int, list[int]] = {}
@@ -164,7 +179,7 @@ def for_judges(fitted: dict, tested: dict) -> dict[str, list]:
         orders.setdefault(row[0], []).append(i)
     lengths = [len(bill) for bill in tested["bills"]]
     twos = rows_with(lengths, 2)[: lengths.count(3)]
-    found: dict[str, list] = {"own": [], "a random digit": [], "as far off": []}
+    found: dict[str, list] = {"own": [], "a random digit": [], "as far off": [], "the truth": []}
     for bill in twos + rows_with(lengths, 3) + rows_with(lengths, 4):
         # Take turns with the orders: the first order of bill 0, the second of bill 1, and so on.
         i = orders[bill][bill % len(orders[bill])]
@@ -174,6 +189,7 @@ def for_judges(fitted: dict, tested: dict) -> dict[str, list]:
             found["a random digit"].append((i, one_wrong_digit(said, rng)))
         elif said.isdigit() and (other := as_far_off(said, right)):
             found["as far off"].append((i, other))
+            found["the truth"].append((i, str(right)))
     return found | {"practice": [(i, row[2]) for i, row in enumerate(fitted["rows"])][::3]}
 
 
@@ -210,13 +226,13 @@ def doubts_of(name: str, tested: dict) -> list[float]:
     """How much another model doubts the totals that Qwen wrote for these bills."""
     rows = [tested["rows"][i] for i in undecided(tested)]
     texts = [qwen.prompt(bill_of(tested, row), name=name) for row in rows]
-    return [round(-sum(x), 4) for x in qwen.judge(texts, [row[2] for row in rows], name, batch=24)]
+    return [round(-sum(x), 4) for x in qwen.judge(texts, [row[2] for row in rows], name, batch=16)]
 
 
 def without_bill(tested: dict) -> list[float]:
     """How much Qwen doubts each of these totals when there is nothing on the bill."""
     said = [tested["rows"][i][2] for i in undecided(tested)]
-    logs = qwen.judge([qwen.prompt([])] * len(said), said, batch=64)
+    logs = qwen.judge([qwen.prompt([])] * len(said), said, batch=16)
     return [round(-sum(x), 4) for x in logs]
 
 
@@ -226,19 +242,19 @@ def judged(work: dict[str, list], fitted: dict, tested: dict, name: str = qwen.M
     for key, pairs in work.items():
         part = fitted if key == "practice" else tested
         texts = [qwen.prompt(bill_of(part, part["rows"][i]), name=name) for i, _ in pairs]
-        logs = qwen.judge(texts, [total for _, total in pairs], name, batch=24) if pairs else []
+        logs = qwen.judge(texts, [total for _, total in pairs], name, batch=16) if pairs else []
         found[key] = [round(-sum(x), 4) for x in logs]
     return found
 
 
-def rounded(work: dict[str, list], fitted: dict, tested: dict) -> dict:
-    """The same judge with rounder and rounder weights."""
-    from .w58 import Rounded, round_weights
+def rounded(work: dict[str, list], tested: dict) -> dict:
+    """The same totals, read by judges with rounder and rounder weights."""
+    from .w58 import TRIED, Rounded, round_weights
 
-    found = {}
-    for bits in BITS:
+    found, work = {}, {key: pairs for key, pairs in work.items() if key != "practice"}
+    for bits in TRIED:
         with Rounded(round_weights, bits):
-            found[f"{bits} bits"] = judged(work, fitted, tested)
+            found[f"{bits} bits"] = judged(work, {}, tested)
         print(f"  {bits} bits", flush=True)
     return found
 
@@ -258,15 +274,15 @@ def others(tested: dict, own: list) -> dict:
 
 def save(folder: Path) -> None:
     """Put everything that the five weeks need into one small file."""
-    parts = ("asked", "probe", "work", "full", "rounded", "samples", "others", "larger", "judge")
-    names = ("practice", "home", "fresh", "moves", *parts)
+    parts = ("asked", "probe", "work", "full", "samples", "others", "rounded", "larger", "judge")
+    names = ("practice", "home", "fresh", "renamed", "moves", *parts)
     kept = {name: torch.load(folder / f"{name}.pt", weights_only=False) for name in names}
-    for name in ("practice", "home", "fresh", "larger"):
+    for name in ("practice", "home", "fresh", "renamed", "larger"):
         del kept[name]["states"]
     kept["home"] |= {"asked": kept.pop("asked"), "probe": kept.pop("probe")}
     kept["judges"] = {
         "work": kept.pop("work"),
-        "doubt": {"full": kept.pop("full"), **kept.pop("rounded")},
+        "doubt": {"32 bits": kept.pop("full"), **kept.pop("rounded")},
     }
     kept["others"]["larger"] = kept.pop("judge")
     text = json.dumps(kept, separators=(",", ":")).replace('"rows":', '\n"rows":')
@@ -279,6 +295,8 @@ def main() -> None:
     parser.add_argument("--larger", action="store_true", help="the larger model instead, 5 GB")
     parser.add_argument("--save", action="store_true", help="replace results/answers.json")
     options = parser.parse_args()
+    if options.save and options.share < 1:
+        parser.error("Only a full run can replace the answers that the guide uses.")
     folder = CACHE / f"{options.share:g}"
     folder.mkdir(parents=True, exist_ok=True)
     limit_memory()
@@ -286,8 +304,9 @@ def main() -> None:
     def part(name: str, make: Callable[[], object]):
         file = folder / f"{name}.pt"
         if not file.exists():
-            began = time.time()
-            torch.save(make(), file)
+            began, half = time.time(), folder / f"{name}.{os.getpid()}.half"
+            torch.save(make(), half)
+            half.rename(file)  # so that a run that stops half way leaves no broken file
             print(f"{name}: {time.time() - began:.0f} s", flush=True)
         return torch.load(file, weights_only=False)
 
@@ -295,20 +314,26 @@ def main() -> None:
         part("larger", lambda: home(options.share, qwen.LARGER, two=400))
         tested = torch.load(folder / "home.pt", weights_only=False)
         part("judge", lambda: doubts_of(qwen.LARGER, tested))
-        return
-    fitted = part("practice", lambda: practice(options.share))
-    tested = part("home", lambda: home(options.share))
-    part("fresh", lambda: fresh(fitted, tested, options.share))
-    part("moves", lambda: moves(tested, options.share))
+    else:
+        ask_the_small_ones(part, options.share)
+    if options.save:
+        save(folder)
+
+
+def ask_the_small_ones(part: Callable, share: float) -> None:
+    """Everything that Qwen2.5 and SmolLM2 have to do, one part after the other."""
+    fitted = part("practice", lambda: practice(share))
+    tested = part("home", lambda: home(share))
+    part("fresh", lambda: fresh(fitted, tested, share))
+    part("renamed", lambda: renamed(tested, share))
+    part("moves", lambda: moves(tested, share))
     part("asked", lambda: asked_directly(tested))
     part("probe", lambda: probe(fitted, tested))
     work = part("work", lambda: for_judges(fitted, tested))
     part("full", lambda: judged(work, fitted, tested))
-    part("rounded", lambda: rounded(work, fitted, tested))
     part("samples", lambda: samples(tested, work["own"]))
     part("others", lambda: others(tested, work["own"]))
-    if options.save:
-        save(folder)
+    part("rounded", lambda: rounded(work, tested))
 
 
 if __name__ == "__main__":

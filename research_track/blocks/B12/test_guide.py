@@ -12,12 +12,12 @@ pytest.importorskip("nbformat")
 
 import matplotlib.pyplot as plt
 
-from . import build_notebooks, core, w58
+from . import build_notebooks, core
 
 SLOT = "\N{MATHEMATICAL LEFT WHITE SQUARE BRACKET}"
 NUMBER = re.compile(r"\d[\d,]*(?:\.\d+)?")
-# These cells run a model. `test_qwen.py` covers it, and W58's saved result stands in for its run.
-LIVE = {"w56-ask", "w56-own-bill", "w58-test", "w58-broken", "w58-yours", "w60-hunt"}
+# These cells run a model, which `test_qwen.py` covers.
+LIVE = {"w56-ask", "w56-own-bill", "w58-test", "w58-yours", "w60-hunt"}
 # What a learner gets after changing a cell in the way that the text proposes.
 CHANGED = {
     "w56": """
@@ -28,18 +28,22 @@ print(round(100 * same_bill(home.first, home.wrong, home.bill).mean().item()))
 print(w57.yours(euros_lost, lambda part: part.doubt * part.said))
 print(w57.yours(euros_lost, lambda part: 1000 * (part.said > 99 * part.lines) + part.doubt))
 """,
-    "w58": "",
+    "w58": """
+print(w58.summary(w58.experiment()))
+""",
     "w59": """
 print(w59.elsewhere(rates, "a sentence"))
+print(w59.with_false_alarms(rates, 4))
 """,
     "w60": """
 print(w60.surest())
 for rival in (
+    lambda lines, total: lines[-1][1] == max(price for _, price in lines),
     lambda lines, total: lines[0][1] == min(price for _, price in lines),
     lambda lines, total: total % 10 == 0,
     lambda lines, total: len(lines[-1][0]),
 ):
-    print(w60.table(w60.against(rival, with_rival_fixed, lines=3)))
+    print(w60.table(w60.against(rival, with_rival_fixed)))
 """,
 }
 # Numbers that no cell prints: they belong to the task, or the text works them out.
@@ -48,9 +52,12 @@ GIVEN = {
     "w56": "1 27 2026 80 70 78",
     # F1, 20 of 100, 14.7 - 6.7, 6.7 / 0.8, the alarms we tried, three times 99, bills per length
     "w57": "1 0.2 8 8.4 16 297 400",
-    "w58": "",
-    "w59": "",
-    "w60": "",
+    # the largest number for 8 and 4 bits, blocks in Qwen, millions of weights
+    "w58": "127 7 24 358",
+    # a hint, two differences and a ratio from the table, the cut-off from W58, a sentence
+    "w59": "1,000 24 23 1.6 30 57 28",
+    # when we wrote the claim, two models' names, bills for the larger one, dice, and our bets
+    "w60": "08 12 2026 2.5 0.5 1.7 1,200 20 46 85",
 }
 
 
@@ -74,7 +81,6 @@ def printed():
         with contextlib.redirect_stdout(io.StringIO()) as out:
             exec(code, space)  # noqa: S102
         found[week] += out.getvalue()
-    found["w58"] += w58.summary(core.saved("W58"))
     return found
 
 
@@ -90,7 +96,7 @@ def test_every_number_is_printed_by_a_cell(printed, week):
     assert sorted(numbers(text) - numbers(printed[week]) - set(GIVEN[week].split())) == []
 
 
-@pytest.mark.parametrize("week", ["w56", "w57", "w59", "w60"])
+@pytest.mark.parametrize("week", build_notebooks.WEEKS)
 def test_the_saved_result_is_up_to_date(week):
     module = build_notebooks.module(week)
     assert core.readable(module.experiment()) == core.saved(week.upper())

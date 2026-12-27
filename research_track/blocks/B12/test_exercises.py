@@ -186,6 +186,11 @@ def returns_steps(weight, bits):
     return (weight / step).round()
 
 
+def rounds_down(weight, bits):
+    step = weight.abs().amax(1, keepdim=True) / (2 ** (bits - 1) - 1)
+    return (weight / step).trunc() * step
+
+
 def ignores_the_sign(weight, bits):
     step = weight.amax(1, keepdim=True) / (2 ** (bits - 1) - 1)
     return (weight / step).round() * step
@@ -203,6 +208,11 @@ def rates_with_floats(rings, wrong, weight):
 
 def counts_totals(rings, wrong, weight):
     return w59.rates(rings, wrong, torch.ones_like(weight))
+
+
+def repeats_the_rows(rings, wrong, weight):
+    rows = torch.arange(len(weight)).repeat_interleave(weight.round().long())
+    return w59.rates(rings[rows], wrong[rows], torch.ones(len(rows)))
 
 
 def share_of_the_alarms(rings, wrong, weight):
@@ -316,8 +326,10 @@ def test_check_accepts_correct_answers(check, answers):
         (w57.check, edits_in_place, "Work on a copy"),
         (w58.check, one_step_for_all, "its own step"),
         (w58.check, returns_steps, "old units"),
-        (w58.check, ignores_the_sign, "With 3 bits"),
+        (w58.check, ignores_the_sign, r"\[-60.0, 21.0, 0.0, 40.0\] should become"),
+        (w58.check, rounds_down, r"Yours is \[0.9, -0.3, 0.0, 0.0\]"),
         (w59.check, counts_totals, "how often each one comes by"),
+        (w59.check, repeats_the_rows, "can be a fraction"),
         (w59.check, share_of_the_alarms, "share of the right totals"),
         (w59.check, false_ones_for_true_ones, "Return the true ones"),
         (w59.check_forecast, forgets_the_base_rate, "how many wrong and how many right"),

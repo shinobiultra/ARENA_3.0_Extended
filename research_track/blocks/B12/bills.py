@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 import random
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import cached_property, lru_cache
 from itertools import permutations
 from pathlib import Path
@@ -218,6 +218,13 @@ def fresh() -> Answers:
     """400 new bills with three lines, asked after we had written down what is left of the claim."""
     part = stored()["fresh"]
     return answers(part, part["rows"])
+
+
+def renamed() -> Answers:
+    """The same prices in the same order, with other things on the bill. Six bills are one here."""
+    part = stored()["renamed"]
+    found = answers(part, part["rows"])
+    return replace(found, bill=found.bill // 6)
 
 
 def moved(name: str) -> Answers:

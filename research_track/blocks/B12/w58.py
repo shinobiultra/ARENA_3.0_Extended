@@ -7,6 +7,7 @@ fewer bits, let the rounded Qwen judge the same totals, and keep the old cut-off
 from __future__ import annotations
 
 import math
+import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from functools import cached_property
@@ -20,8 +21,11 @@ from . import bills, core, qwen
 
 CHECKS = 20  # of every 100 bills
 TRIED = (8, 6, 4)
-FULL = 32
+FULL = "32 bits"
+DRAWS = 1000
+SAMPLE = 20  # bills for your own judges
 EASY, HARD = "a random digit", "as far off"  # two ways to plant a mistake
+TRUTH = "the truth"  # the right total, under a bill that Qwen got wrong
 
 
 def round_weights(weight: Tensor, bits: int) -> Tensor:
@@ -78,7 +82,7 @@ class Totals:
 
     rows: tuple[int, ...]  # which answer at home the bill belongs to
     said: tuple[str, ...]
-    doubts: dict[str, Tensor]  # how much each judge doubted them in our own runs
+    doubts: dict[str, Tensor]  # how much each judge doubted them in our full run
 
     def __len__(self) -> int:
         return len(self.rows)
@@ -121,41 +125,82 @@ class Totals:
 
 def old_cut_off() -> float:
     """The doubt above which 20 of 100 practice bills ring, for the full model."""
-    return torch.tensor(bills.stored()["judges"]["doubt"]["full"]["practice"]).quantile(0.8).item()
+    return torch.tensor(bills.stored()["judges"]["doubt"][FULL]["practice"]).quantile(0.8).item()
+
+
+def let_them_judge(
+    round_weights: RoundWeights, tried: Sequence[int] = TRIED, count: int = SAMPLE
+) -> dict[str, dict]:
+    """Round the real model with your function, and let every rounded judge read a small sample.
+
+    These are `count` bills that Qwen got right, each with the right total and with a planted
+    mistake. How many of them ring at the old cut-off?
+    """
+    cut, easy = old_cut_off(), Totals.stored(EASY)
+    planted = easy.take(range(0, len(easy), len(easy) // count)[:count])
+    right, found = Totals.stored("own").on_the_bills_of(planted), {}
+    for bits in tried:
+        began = time.time()
+        with Rounded(round_weights, bits):
+            found[f"{bits} bits"] = {
+                "planted mistakes that ring": share(planted.judged() >= cut),
+                "right totals that ring": share(right.judged() >= cut),
+            }
+        print(f"{bits} bits: {time.time() - began:.0f} seconds")
+    return found
+
+
+def share(rings: Tensor) -> list[float]:
+    """How many ring, with a 95% interval over the bills."""
+    return [rings.float().mean().item(), *core.interval(rings.float())]
+
+
+CutOff = Callable[[Tensor], Tensor]
 
 
 def measure(own: Tensor, wrong: Tensor, planted: Tensor, cut: float) -> dict:
-    """One judge: what rings at the old cut-off, how it ranks, and what 20 checks would find."""
-    first = own.argsort(descending=True)[: round(CHECKS * len(own) / 100)]
+    """One judge: what rings at its cut-off, how it ranks, and what 20 checks would find.
+
+    Each number comes with a 95% interval over the bills.
+    """
+    generator = torch.Generator().manual_seed(0)
+    draws: dict[str, list[float]] = {"ranking": [], "found with 20 checks": []}
+    for draw in range(DRAWS + 1):
+        pick = torch.randint(len(own), (len(own),), generator=generator) if draw else slice(None)
+        doubt, bad = own[pick], wrong[pick]
+        first = doubt.argsort(descending=True)[: round(CHECKS * len(own) / 100)]
+        draws["ranking"].append(core.auroc(doubt, bad))
+        draws["found with 20 checks"].append((bad[first].sum() / bad.sum()).item())
+    ends = torch.tensor([0.025, 0.975])
     return {
-        "planted mistakes that ring": (planted >= cut).float().mean().item(),
-        "right totals that ring": (own[~wrong] >= cut).float().mean().item(),
-        "all totals that ring": (own >= cut).float().mean().item(),
-        "ranking": core.auroc(own, wrong),
-        "found with 20 checks": (wrong[first].sum() / wrong.sum()).item(),
+        "planted mistakes that ring": share(planted >= cut),
+        "right totals that ring": share(own[~wrong] >= cut),
+        "all totals that ring": share(own >= cut),
+        **{k: [v[0], *torch.tensor(v[1:]).quantile(ends).tolist()] for k, v in draws.items()},
     }
 
 
-def experiment(
-    round_weights: RoundWeights = round_weights, tried: Sequence[int] = TRIED, count: int = 200
-) -> dict:
-    """Round the real model with your function, and hand it the full model's cut-off.
+def experiment(yours: dict[str, dict] | None = None, cut_off: CutOff | None = None) -> dict:
+    """Give every judge the full model's cut-off, and see which test notices what goes wrong.
 
-    We take the totals that are right, and plant a mistake in each of them.
+    The judges come from our full run. `yours` is what `let_them_judge` found for your own sample.
+    With `cut_off`, every judge gets a cut-off of its own.
     """
-    cut, every = old_cut_off(), Totals.stored("own")
-    own = every.take(range(0, len(every), max(1, round(len(every) / count))))
-    wrong, planted = own.off > 0, Totals.stored(EASY).on_the_bills_of(own)
-    judges = {f"{FULL} bits": measure(own.doubts["full"], wrong, planted.doubts["full"], cut)}
-    for bits in tried:
-        with Rounded(round_weights, bits):
-            judges[f"{bits} bits"] = measure(own.judged(), wrong, planted.judged(), cut)
+    own, planted = Totals.stored("own"), Totals.stored(EASY)
+    wrong = own.off > 0
+    judges = {
+        name: measure(
+            doubt, wrong, planted.doubts[name], float(cut_off(doubt)) if cut_off else old_cut_off()
+        )
+        for name, doubt in own.doubts.items()
+    }
     return {
         "bills": len(own),
-        "wrong": wrong.float().mean().item(),
+        "wrong": int(wrong.sum()),
         "planted": len(planted),
-        "sure": math.exp(-cut),
+        "sure": math.exp(-old_cut_off()),
         "judges": judges,
+        "yours": yours,
     }
 
 
@@ -173,25 +218,64 @@ def planted_example() -> dict[str, str]:
 
 
 def kinds() -> dict:
-    """How often totals of each kind ring at the old cut-off, in our own runs on all the bills.
+    """How often totals of each kind ring at the old cut-off, in our full run.
 
-    "No judge" is a rule that anyone can check: it rings for every impossible total.
+    "A rule" is one that anyone can check without a model: it rings for every impossible total.
     """
     cut, own = old_cut_off(), Totals.stored("own")
     easy, hard = Totals.stored(EASY), Totals.stored(HARD)
-    large = own.take((own.off >= 100).nonzero()[:, 0].tolist())
     groups = {
-        "one digit changed at random": easy,
-        "... the same bills, total right": own.on_the_bills_of(easy),
-        "as far off as Qwen's own mistake": hard,
-        "... the same bills, Qwen's own": own.on_the_bills_of(hard),
-        "Qwen's own of 100 euros or more": large,
+        "On bills that Qwen got right": {
+            "one digit changed at random": easy,
+            "its own total, which is right": own.on_the_bills_of(easy),
+        },
+        "On bills that Qwen got wrong": {
+            "as far off, on the other side": hard,
+            "its own total, which is wrong": own.on_the_bills_of(hard),
+            "the right total": Totals.stored(TRUTH),
+        },
     }
     return {
-        name: {"totals": len(some), "no judge": some.impossible.float().mean().item()}
-        | {judge: (doubt >= cut).float().mean().item() for judge, doubt in some.doubts.items()}
-        for name, some in groups.items()
+        group: {
+            name: {"totals": len(some), "a rule": share(some.impossible)}
+            | {judge: share(doubt >= cut) for judge, doubt in some.doubts.items()}
+            for name, some in rows.items()
+        }
+        for group, rows in groups.items()
     }
+
+
+def plant(my_mistake: Callable[[list[int], int], int], count: int = 40) -> str:
+    """Write your own wrong total under bills that Qwen got wrong. How often does it ring?"""
+    cut, hard, said, right = old_cut_off(), Totals.stored(HARD), [], []
+    hard = hard.take(range(0, len(hard), len(hard) // count)[:count])
+    own, truth = (Totals.stored(kind).on_the_bills_of(hard) for kind in ("own", TRUTH))
+    for row in hard.rows:
+        prices = [price for _, price in bill_of(row)]
+        said.append(str(int(my_mistake(prices, sum(prices)))))
+        right.append(str(sum(prices)))
+        assert said[-1] != right[-1], f"For {prices} you wrote {said[-1]}, and that's right."
+        assert said[-1].isdigit(), f"For {prices} you wrote {said[-1]}. Totals are above 0."
+    mine = Totals(hard.rows, tuple(said), {}).judged()
+    doubts = {
+        "your mistake": mine,
+        "as far off, on the other side": hard.doubts[FULL],
+        "Qwen's own mistake": own.doubts[FULL],
+        "the right total": truth.doubts[FULL],
+    }
+    rows = [(f"Under {len(hard)} bills that Qwen got wrong", "rings")]
+    rows += [
+        (name, percent((doubt >= cut).float().mean().item())) for name, doubt in doubts.items()
+    ]
+    quiet = [i for i, doubt in enumerate(mine.tolist()) if doubt < cut]
+    same = sum(said[i] == own.said[i] for i in quiet)
+    best = mine.argmin().item()
+    lines = " + ".join(str(price) for _, price in bill_of(hard.rows[best]))
+    return (
+        f"{core.table(rows, (40, 8))}\n\n{len(quiet)} of your totals stay quiet. {same} of these "
+        f"are exactly what Qwen had written.\nThe one that it believes most: {lines} = "
+        f"{said[best]} ({percent(math.exp(-mine[best].item()))} sure). It's {right[best]}."
+    )
 
 
 def percent(value: float) -> str:
@@ -212,29 +296,46 @@ ROWS = {
 }
 
 
+def spread(row: Sequence[float]) -> str:
+    mean, low, high = (f"{100 * value:.0f}" for value in row)
+    return f"{mean}% [{low}, {high}]"
+
+
 def summary(result: dict) -> str:
-    """The same alarm with a rounder and rounder judge."""
+    """The same alarm with a rounder and rounder judge. In brackets: 95% intervals over bills."""
     names, judges = list(result["judges"]), list(result["judges"].values())
     size = [f"{gigabytes(int(name.split()[0])):.2f} GB" for name in names]
     lines = [("Each weight has", *names), ("the blocks take up", *size)]
-    lines += [(label, *(percent(row[key]) for row in judges)) for key, label in ROWS.items()]
-    return (
-        f"{core.table(lines, (36, *[11] * len(names)))}\n\n"
-        f"{result['bills']} totals by Qwen ({percent(result['wrong'])} wrong) and "
-        f"{result['planted']} planted mistakes. The alarm rings when\n"
-        f"the judge is less than {percent(result['sure'])} sure of a total."
+    lines += [(label, *(spread(row[key]) for row in judges)) for key, label in ROWS.items()]
+    text = (
+        f"{core.table(lines, (34, *[17] * len(names)))}\n\n"
+        f"Our full run: {result['bills']:,} totals by Qwen, {result['wrong']} of them wrong, and "
+        f"{result['planted']} planted mistakes.\nAt the old cut-off, the alarm rings when the "
+        f"judge is less than {percent(result['sure'])} sure of a total."
     )
+    if yours := result["yours"]:
+        rows = [("Your own judges, on a small sample", *yours)]
+        for key in next(iter(yours.values())):
+            rows.append((key, *(spread(found[key]) for found in yours.values())))
+        text = f"{core.table(rows, (34, *[17] * len(yours)))}\n\n{text}"
+    return text
 
 
 def summary_kinds(result: dict) -> str:
-    """How many mistakes of each kind ring at the old cut-off."""
-    judges = {"no judge": "no judge", "full": "full Qwen"} | {
-        f"{b} bits": f"{b} bits" for b in TRIED
-    }
-    rows = [("Rings at the old cut-off", "totals", *judges.values())]
-    for name, found in result.items():
-        rows.append((name, f"{found['totals']:,}", *(percent(found[judge]) for judge in judges)))
-    return core.table(rows, (34, 8, 10, 11, *[8] * len(TRIED)))
+    """How many totals of each kind ring at the old cut-off."""
+    found = [row for rows in result.values() for row in rows.values()]
+    judges = [name for name in found[0] if name.endswith("bits")]
+    lines = [("What rings?", "totals", "a rule: above 99 a line", *judges)]
+    for group, rows in result.items():
+        lines.append((group, *[""] * (len(judges) + 2)))
+        for name, row in rows.items():
+            cells = (percent(row[key][0]) for key in ("a rule", *judges))
+            lines.append((f"  {name}", str(row["totals"]), *cells))
+    widest = max(max(m - low, high - m) for row in found for m, low, high in map(row.get, judges))
+    return (
+        f"{core.table(lines, (34, 8, 25, *[9] * len(judges)))}\n\n"
+        f"The 95% intervals reach at most {100 * widest:.0f} points up or down."
+    )
 
 
 def draw(result: dict) -> Figure:
@@ -243,16 +344,23 @@ def draw(result: dict) -> Figure:
     names, rows = list(result["judges"]), list(result["judges"].values())
     x = range(len(names))
     lines = {
-        "planted mistakes that ring": (core.ORANGE, "o-", 2.6),
-        "right totals that ring": (core.BLUE, "o-", 2.6),
-        "ranking": (core.MUTED, "o:", 1.6),
+        "planted mistakes that ring": (core.ORANGE, "-", 2.6, 5),
+        "right totals that ring": (core.BLUE, "-", 2.6, 6),
+        "ranking": (core.MUTED, ":", 1.6, -9),
     }
-    for key, (colour, mark, width) in lines.items():
-        y = [100 * row[key] for row in rows]
-        axis.plot(x, y, mark, color=colour, linewidth=width, markersize=7)
+    for key, (colour, dash, width, up) in lines.items():
+        y, low, high = ([100 * row[key][i] for row in rows] for i in range(3))
+        axis.plot(x, y, dash, color=colour, linewidth=width)
+        axis.fill_between(x, low, high, color=colour, alpha=0.15, linewidth=0)
         label = "wrong ranked above right" if key == "ranking" else key
-        up = {"planted mistakes that ring": 5, "right totals that ring": 6, "ranking": -9}[key]
         axis.text(0.06, y[0] + up, label, color=colour, ha="left", va="center", fontweight="bold")
+    for name, found in (result["yours"] or {}).items():
+        for key, row in found.items():
+            value, low, high = (100 * part for part in row)
+            at, colour = names.index(name) if name in names else None, lines[key][0]
+            if at is not None:
+                axis.vlines(at, low, high, color=colour, linewidth=1.2)
+                axis.plot(at, value, "o", color="white", mec=colour, mew=2, markersize=8, zorder=4)
     axis.set_xticks(x, [name if i else f"{name}\n(full Qwen)" for i, name in enumerate(names)])
     axis.set_xlim(-0.25, len(names) - 0.75)
     axis.set_ylim(-4, 112)
@@ -277,13 +385,17 @@ def check(function: RoundWeights) -> None:
     assert found[1].abs().max() <= 60.001, (
         "The largest weight, whether positive or negative, should sit on the last step."
     )
-    shown = [[round(x, 2) for x in row] for row in (right[0].tolist(), found[0].tolist())]
+    worst = ((found - right) / right.abs().amax(1, keepdim=True)).abs().amax(1).argmax().item()
+    given, ours, yours = (
+        [round(x, 2) for x in part[worst].tolist()] for part in (weight, right, found)
+    )
     assert torch.allclose(found, right, atol=1e-4), (
-        f"With 3 bits you can count from -3 to 3, so the first row should become {shown[0]}. "
-        f"Yours is {shown[1]}."
+        f"With 3 bits you can count from -3 to 3, so {given} should become {ours}. "
+        f"Yours is {yours}."
     )
     fine = function(weight, 12)
     assert torch.allclose(fine, weight, atol=0.02), "With 12 bits, almost nothing should change."
+    print("Your round_weights works.\n")
 
 
 CELLS = {
@@ -293,27 +405,38 @@ print("Planted:", example["planted"], "\\nQwen's own:", example["own"], sep="\\n
 """,
     "test": """
 w58.check(round_weights)
-show(w58, w58.experiment(round_weights))
+
+yours = w58.let_them_judge(round_weights, (8, 6, 4))  # runs the model
+show(w58, w58.experiment(yours))
 """,
     "kinds": """
 print(w58.summary_kinds(w58.kinds()))
 """,
     "broken": """
-def broken_round_weights(weight, bits):
-    most = 2 ** (bits - 1) - 1
-    step = weight.abs().max() / most  # one step size for the whole matrix
-    return (weight / step).round() * step
+def its_own_cut_off(doubts):
+    # Whatever the judge says about these bills, the alarm rings for the top 20 of 100.
+    return doubts.quantile(0.8)
 
 
-print(w58.summary(w58.experiment(broken_round_weights, tried=[8])))
+print(w58.summary(w58.experiment(cut_off=its_own_cut_off)))
 """,
     "yours": """
-BITS = 5  # or 7, or 3
+def my_mistake(prices, right):
+    # A wrong total that Qwen might believe. Here somebody forgot to carry a ten.
+    return right - 10
 
-print(w58.summary(w58.experiment(round_weights, tried=[BITS])))
+
+print(w58.plant(my_mistake))
 """,
 }
 
 
 if __name__ == "__main__":
-    core.command("W58", experiment, summary, draw, kinds=lambda: summary_kinds(kinds()))
+    core.command(
+        "W58",
+        experiment,
+        summary,
+        draw,
+        kinds=lambda: summary_kinds(kinds()),
+        live=lambda: summary(experiment(let_them_judge(round_weights))),
+    )
