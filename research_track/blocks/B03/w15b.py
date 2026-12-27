@@ -7,6 +7,7 @@ nearest words from it in the blocks before the head. Three models take the same 
 
 from __future__ import annotations
 
+import sys
 from collections.abc import Callable, Iterable, Sequence
 from functools import partial
 from typing import Any
@@ -378,7 +379,17 @@ def show(row: dict) -> str:
 
 
 def summary(result: dict) -> str:
-    """Every number that the guide quotes."""
+    """The four runs. The others come after the question about lie B, in `second_summary`."""
+    return report(result, lambda case: case in CASES)
+
+
+def second_summary(result: dict) -> str:
+    """Copies in the previous place, lies in some blocks only, larger lies: all from the same run."""
+    return report(result, lambda case: case not in CASES)
+
+
+def report(result: dict, wanted: Callable[[str], bool]) -> str:
+    """Attention one and four words back, for the runs we want to see."""
     lines = [
         (
             f"attention on the previous word, and on the word {BACK} back "
@@ -396,12 +407,13 @@ def summary(result: dict) -> str:
     for name, kinds in result["models"].items():
         for kind, table in kinds.items():
             best = next(iter(table))
+            cases = [case for case in table[best] if wanted(case)]
             lines += [
                 "",
                 f"{name}, {kind}",
                 f"  {f'head {best}':<52}{'1 back':>19}{f'{BACK} back':>22}",
             ]
-            for case in table[best]:
+            for case in cases:
                 row = table[best][case]
                 far = " (51 back)" if case == "far lie" else ""
                 lines.append(
@@ -412,13 +424,16 @@ def summary(result: dict) -> str:
                 f"  {f'attention {BACK} back, best {len(table)} heads':<52}"
                 + "".join(f"{head:>7}" for head in table)
             )
-            for case in table[best]:
+            for case in cases:
                 if case == "far lie":
                     continue
                 values = "".join(f"{row[case]['target']['mean']:>7.2f}" for row in table.values())
                 lines.append(f"    {extra.get(case, case):<50}{values}")
-            values = "".join(f"{row[TRUTH]['previous']['mean']:>7.2f}" for row in table.values())
-            lines.append(f"  {'attention 1 back, the truth':<52}{values}")
+            lines.append(f"  {f'attention 1 back, best {len(table)} heads':<52}".rstrip())
+            for case in cases:
+                if case in (TRUTH, HIDDEN, *COPIES):
+                    values = "".join(f"{r[case]['previous']['mean']:>7.2f}" for r in table.values())
+                    lines.append(f"    {case:<50}{values}")
     return "\n".join(lines)
 
 
@@ -540,4 +555,7 @@ BROKEN_RUN = "w15b.experiment(two_lies=broken_two_lies, models=['SmolLM2'], head
 
 
 if __name__ == "__main__":
-    core.command("W15b", experiment, summary, draw)
+    if "--second" in sys.argv:
+        print(second_summary(core.readable(experiment())))
+    else:
+        core.command("W15b", experiment, summary, draw)

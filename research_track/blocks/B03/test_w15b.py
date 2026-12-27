@@ -202,6 +202,7 @@ def test_guide_quotes_the_saved_result():
         f"| {label} | " + " | ".join(f"{head[k][w]['mean']:.2f}" for w in ("previous", "target"))
         for label, k in held.items()
     ]
+    copied = models["GPT-2"]["random words"]["5.6"][held["a copy of the word 4 back"]]
     weaker = [models["GPT-2"]["random words"][name] for name in ("6.8", "5.6")]
     quotes += [
         "Of the {} and {} they normally put on the previous word, {} and {} are left, and the "
@@ -218,7 +219,11 @@ def test_guide_quotes_the_saved_result():
         )
     ]
     assert not [quote for quote in quotes if quote not in text]
-    printed = w15b.summary(result)
+    assert f"Head 5.6 hardly does: {copied['previous']['mean']:.2f}" in text
+    # The first printout stays silent about the question that follows it.
+    first, second = w15b.summary(result), w15b.second_summary(result)
+    assert all(name in second and name not in first for name in w15b.COPIES)
+    printed = first + second
     for number in re.findall(r"\b[01]\.\d\d\b", text):
         assert number in printed
 

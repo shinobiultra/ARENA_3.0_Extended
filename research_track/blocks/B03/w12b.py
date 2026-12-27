@@ -26,6 +26,8 @@ CLEAR = 0.3  # we count pairs beyond this
 KINDS = "same gate", "opposite gates"
 MEASURES = "both open", "real words"
 GATES = "both", "one", "none"
+SHARES = "words", "written"
+DRAWS = 10  # strangers for each neuron when we ask how often their gates are open
 PAIR, STRANGER = range(2)
 MINUS = "\N{MINUS SIGN}"
 
@@ -102,6 +104,17 @@ def describe(values: Tensor, blocks: Tensor) -> dict:
     }
 
 
+def gates_open(words: Tensor, written: Tensor) -> dict:
+    """Average both shares over the pairs, for both gates open, one of them, or none."""
+    return {
+        gates: {
+            "words": words[:, column].mean().item(),
+            "written": written[:, column].mean().item(),
+        }
+        for column, gates in enumerate(GATES)
+    }
+
+
 # What a pair does on real words
 
 
@@ -140,6 +153,18 @@ def on_real_words(block: Any, states: Tensor, down: Tensor, pairs: Tensor) -> di
     }
 
 
+def shares_with_strangers(
+    block: Any, states: Tensor, down: Tensor, first: Tensor, generator: torch.Generator
+) -> dict[str, Tensor]:
+    """`words` and `written` of `on_real_words` when the second neuron is a stranger. One stranger
+    for each neuron would leave these shares noisy, so we average over some."""
+    draws = []
+    for _ in range(DRAWS):
+        strangers = someone_else(first, len(down), generator)
+        draws.append(on_real_words(block, states, down, torch.stack([first, strangers], dim=1)))
+    return {key: torch.stack([draw[key] for draw in draws]).mean(0) for key in SHARES}
+
+
 def read_by_mlps(model: decoders.Decoder, tokens: Tensor) -> list[Tensor]:
     """The normalized state that every MLP reads, `[word, width]`, without the start token."""
     found: list[Tensor] = []
@@ -162,7 +187,7 @@ def read_by_mlps(model: decoders.Decoder, tokens: Tensor) -> list[Tensor]:
 
 def one_model(name: str, function: NetSign, bound: float = BOUND) -> dict:
     model = decoders.load(name)
-    generator = torch.Generator().manual_seed(0)
+    generator, another = (torch.Generator().manual_seed(seed) for seed in (0, 1))
     first_block = round(SKIPPED * model.layers)
     states = read_by_mlps(model, w11b.passages(model))
     found: dict[str, dict[str, list[Tensor]]] = {kind: {} for kind in KINDS}
@@ -180,12 +205,13 @@ def one_model(name: str, function: NetSign, bound: float = BOUND) -> dict:
             mixed = torch.stack([pairs[:, 0], strangers], dim=1)
             block = model.blocks[index]
             real = on_real_words(block, states[index], down, pairs)
+            chance = shares_with_strangers(block, states[index], down, pairs[:, 0], another)
             rows = {
                 "block": torch.full((len(pairs),), index),
                 "both open": net[PAIR],
                 "real words": real["cosine"],
-                "words": real["words"],
-                "written": real["written"],
+                **{key: real[key] for key in SHARES},
+                **{f"{key}, strangers": chance[key] for key in SHARES},
                 "both open, strangers": net[STRANGER],
                 "real words, strangers": on_real_words(block, states[index], down, mixed)["cosine"],
             }
@@ -208,10 +234,8 @@ def one_model(name: str, function: NetSign, bound: float = BOUND) -> dict:
             "most in one block": int(per_block.max()),
             **{measure: describe(rows[measure], blocks) for measure in MEASURES},
             "strangers": {one: rows[f"{one}, strangers"].mean().item() for one in MEASURES},
-            "gates open": {
-                gates: {key: rows[key][:, column].mean().item() for key in ("words", "written")}
-                for column, gates in enumerate(GATES)
-            },
+            "gates open": gates_open(*(rows[key] for key in SHARES)),
+            "gates open, strangers": gates_open(*(rows[f"{key}, strangers"] for key in SHARES)),
             "points": {measure: rows[measure].tolist() for measure in MEASURES},
         }
     return result
@@ -265,9 +289,16 @@ def summary(result: dict) -> str:
             )
         lines.append(f"  {'gates open':<24}" + "".join(f"{gates:>22}" for gates in GATES))
         for kind, one in row["kinds"].items():
-            shares = one["gates open"].values()
-            cells = (f"{percent(row['words'])} / {percent(row['written'])}" for row in shares)
-            lines.append(f"  {label(name, kind):<24}" + "".join(f"{cell:>22}" for cell in cells))
+            for who, key in (
+                (label(name, kind), "gates open"),
+                (
+                    "  with strangers",
+                    "gates open, strangers",
+                ),
+            ):
+                shares = one[key].values()
+                cells = (f"{percent(row['words'])} / {percent(row['written'])}" for row in shares)
+                lines.append(f"  {who:<24}" + "".join(f"{cell:>22}" for cell in cells))
         lines += [
             (
                 f"  {label(name, kind)}: from {one['in how many blocks']} blocks, at most "

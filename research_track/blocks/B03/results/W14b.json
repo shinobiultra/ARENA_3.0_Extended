@@ -121,6 +121,70 @@
      "worst pair": 0.5
     }
    },
+   "1 plural word, another at home": {
+    "average score there": {
+     "right": 0.736,
+     "interval": [
+      0.73,
+      0.742
+     ],
+     "singular": 1.0,
+     "plural": 0.473,
+     "worst pair": 0.675
+    },
+    "moved along with the same words": {
+     "right": 0.968,
+     "interval": [
+      0.951,
+      0.981
+     ],
+     "singular": 0.943,
+     "plural": 0.992,
+     "worst pair": 0.818
+    },
+    "moved as in a third sentence": {
+     "right": 0.683,
+     "interval": [
+      0.668,
+      0.7
+     ],
+     "singular": 0.663,
+     "plural": 0.704,
+     "worst pair": 0.5
+    }
+   },
+   "1 plural word, a singular at home": {
+    "average score there": {
+     "right": 0.736,
+     "interval": [
+      0.73,
+      0.742
+     ],
+     "singular": 1.0,
+     "plural": 0.473,
+     "worst pair": 0.675
+    },
+    "moved along with the same words": {
+     "right": 0.503,
+     "interval": [
+      0.502,
+      0.505
+     ],
+     "singular": 1.0,
+     "plural": 0.006,
+     "worst pair": 0.5
+    },
+    "moved as in a third sentence": {
+     "right": 0.607,
+     "interval": [
+      0.591,
+      0.625
+     ],
+     "singular": 0.94,
+     "plural": 0.275,
+     "worst pair": 0.5
+    }
+   },
    "1 singular word new to the probe": {
     "average score there": {
      "right": 0.736,
@@ -186,9 +250,36 @@
     }
    }
   },
-  "scores move by": {
-   "singular": 0.069,
-   "plural": -0.243
+  "one singular word is": {
+   "a living thing": {
+    "right": 0.963,
+    "interval": [
+     0.942,
+     0.979
+    ],
+    "singular": 0.993,
+    "plural": 0.933,
+    "worst pair": 0.753
+   },
+   "a thing": {
+    "right": 0.958,
+    "interval": [
+     0.929,
+     0.98
+    ],
+    "singular": 0.996,
+    "plural": 0.921,
+    "worst pair": 0.719
+   }
+  },
+  "slide": {
+   "typical distance": {
+    "singular": 1.498,
+    "plural": 1.655
+   },
+   "correlation": 0.991,
+   "groups apart": 1.681,
+   "scatter": 0.279
   },
   "example": {
    "sentences": [
@@ -324,6 +415,70 @@
      "worst pair": 0.5
     }
    },
+   "1 plural word, another at home": {
+    "average score there": {
+     "right": 0.742,
+     "interval": [
+      0.732,
+      0.753
+     ],
+     "singular": 0.991,
+     "plural": 0.494,
+     "worst pair": 0.7
+    },
+    "moved along with the same words": {
+     "right": 0.873,
+     "interval": [
+      0.834,
+      0.896
+     ],
+     "singular": 0.783,
+     "plural": 0.962,
+     "worst pair": 0.675
+    },
+    "moved as in a third sentence": {
+     "right": 0.571,
+     "interval": [
+      0.546,
+      0.598
+     ],
+     "singular": 0.544,
+     "plural": 0.598,
+     "worst pair": 0.5
+    }
+   },
+   "1 plural word, a singular at home": {
+    "average score there": {
+     "right": 0.742,
+     "interval": [
+      0.732,
+      0.753
+     ],
+     "singular": 0.991,
+     "plural": 0.494,
+     "worst pair": 0.7
+    },
+    "moved along with the same words": {
+     "right": 0.516,
+     "interval": [
+      0.513,
+      0.519
+     ],
+     "singular": 1.0,
+     "plural": 0.032,
+     "worst pair": 0.5
+    },
+    "moved as in a third sentence": {
+     "right": 0.574,
+     "interval": [
+      0.551,
+      0.592
+     ],
+     "singular": 0.744,
+     "plural": 0.404,
+     "worst pair": 0.5
+    }
+   },
    "1 singular word new to the probe": {
     "average score there": {
      "right": 0.722,
@@ -389,9 +544,36 @@
     }
    }
   },
-  "scores move by": {
-   "singular": -1.061,
-   "plural": -1.583
+  "one singular word is": {
+   "a living thing": {
+    "right": 0.909,
+    "interval": [
+     0.891,
+     0.923
+    ],
+    "singular": 0.964,
+    "plural": 0.854,
+    "worst pair": 0.763
+   },
+   "a thing": {
+    "right": 0.844,
+    "interval": [
+     0.781,
+     0.882
+    ],
+    "singular": 0.985,
+    "plural": 0.702,
+    "worst pair": 0.567
+   }
+  },
+  "slide": {
+   "typical distance": {
+    "singular": 2.697,
+    "plural": 2.924
+   },
+   "correlation": 0.996,
+   "groups apart": 1.465,
+   "scatter": 0.388
   },
   "example": {
    "sentences": [

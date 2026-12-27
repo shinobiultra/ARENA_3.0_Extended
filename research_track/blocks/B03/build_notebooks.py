@@ -38,11 +38,12 @@ PLAY = {
     ),
 }
 # Exercises whose second printout comes from the same run, so the notebook keeps the result.
-KEPT = ("W11", "W11b")
+KEPT = ("W11", "W11b", "W13b", "W15b")
 # Exercise -> the run after its second prediction. In the guide, this is the second command.
 AGAIN = {
     "W11": "print(w11.second_summary(gpt2_core.readable(w11_result)))",
     "W11b": "print(w11b.second_summary(gpt2_core.readable(w11b_result)))",
+    "W13b": "print(w13b.second_summary(gpt2_core.readable(w13b_result)))",
     "W14": """
         result = gpt2_core.readable(w14.verbs())
         w14.draw_verbs(result)
@@ -53,6 +54,7 @@ AGAIN = {
         w15.draw_period(result)
         print(w15.period_summary(result))
     """,
+    "W15b": "print(w15b.second_summary(gpt2_core.readable(w15b_result)))",
 }
 # Week -> the function of its second exercise, in the module w<week>b.
 SECOND: dict[str, str] = {

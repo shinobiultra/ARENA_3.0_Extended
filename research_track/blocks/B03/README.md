@@ -105,7 +105,7 @@ Only 0.3. Erasing does two things: it removes what differs between words, and it
 
 <details><summary>Help - what should I see?</summary>
 
-447 does. Erasing it still costs 0.7, and erasing a random direction costs 0.2 on average. But a state has very little along a random direction, so that edit moves it by only 2.4, against 34 for 447. Both "erase one direction", but that isn't a fair comparison.
+447 does. Erasing it still costs 0.7, and erasing a random direction costs 0.2 on average. But a state has very little along a random direction, so that edit moves it by only 2.4, against 34 for 447. That isn't a fair comparison.
 
 </details>
 
@@ -122,7 +122,7 @@ We had to erase 447 to learn that it's harmless. But the reason must be in the l
 
 Before a layer reads the state, its LayerNorm multiplies every coordinate by a learned **gain**. Then come the layer's weights. (SmolLM2's RMSNorm has gains, too.) The coordinates that are read weakly could be small, because nobody needs them. Size could have nothing to do with it. Or they could be the giants.
 
-**Your move.** Write `reading_strength(readers)`. No text, no states, only weights.
+**Your move.** Write `reading_strength(readers)`.
 
 - `readers` is a list with one pair for every later attention layer and MLP, and one for the unembedding.
 - A pair holds a `gain`, `[width]`, and `weights`, `[width, outputs]`. Here `x`, `[width]`, is the normalized state just before the gain. The reader computes `(gain * x) @ weights`.
@@ -131,7 +131,7 @@ Make one coordinate of `x` larger by 1, keeping the normalization fixed. The len
 
 You get the readers in the second half of GPT-2 and of SmolLM2. Then we run the models, look up how large each coordinate is, and erase the largest one.
 
-**Make a prediction first:** take the three coordinates that GPT-2's later layers read least. Are they among the smallest of the 768, anywhere, or among the largest?
+**Make a prediction first:** take the three coordinates that GPT-2's later layers read least. After 11 blocks, are they among the smallest of the 768, anywhere, or among the largest?
 
 <details><summary>Hint</summary>
 
@@ -149,11 +149,11 @@ python -m research_track.blocks.B03.w11b
 
 ![How strongly each coordinate is read, and how large it is late in the model](figures/W11b.png)
 
-The weights find giants. Three of GPT-2's coordinates stand apart: 447 and 481 with a strength of 0.18, and 373 with 0.21. The next one has 0.54. After 11 blocks, these three are the largest of all 768 (orange), with 19% to 21% of the squared length each. SmolLM2 reads 17 least (0.72). After 15 blocks that's coordinate number 170 by size. After 27 blocks it's the largest, with 45%.
+The weights find *late* giants. Three of GPT-2's coordinates stand apart: 447 and 481 with a strength of 0.18, and 373 with 0.21. The next one has 0.54. After 11 blocks, these three are the largest (orange), with 19% to 21% of the squared length each. SmolLM2 reads 17 least (0.72). After 15 blocks it's number 170 by size, and after 27 it's the largest, with 45%. But after 6 blocks, 64 is GPT-2's second largest, and only one coordinate is read more strongly.
 
-**Is this luck?** We noticed the pattern in GPT-2, SmolLM2 and Qwen2.5, so those can't test it. Then we opened three more models. In GPT-2 Medium and Qwen3 1.7B, the three least-read coordinates are the three largest late in the model. In Gemma 3 1B, the least-read one holds 92% of the squared length. (A random guess hits the largest one once in 1,024 tries or more.)
+**Is this luck?** We noticed the pattern in GPT-2, SmolLM2 and Qwen2.5, so those can't test it. Then we opened three more. In GPT-2 Medium and Qwen3 1.7B, the three least-read coordinates are the three largest late in the model. In Gemma 3 1B, the least-read one holds 92% of the squared length. (A random guess hits the largest one once in 1,024 tries or more.)
 
-**Do you need both the gains and the weights?** Not really. Take the three largest coordinates late in each of the six models. The gains alone put 11 of these 18 among the three least-read. So do the weights alone (the control), and both together find 12. A random pick finds almost none.
+**Do you need both the gains and the weights?** Not really. Take the three largest coordinates late in each of the six models. The gains alone put 11 of these 18 among the three least-read. So do the weights alone (the control), and both together find 12.
 
 </details>
 
@@ -238,7 +238,7 @@ A neuron's input weights are the direction it **reads**. They decide which state
 
 Return a `[pair, 2]` tensor of row numbers, with every pair listed once.
 
-We run your function on blocks 2 to 11 with a bound of 0.7. Then we compare what partners write, and delete some. A deleted neuron gives its average output, taken from other texts, at every word (**mean ablation**). The **damage** is 100 times the KL divergence between the old and the new next-word probabilities, on 12 texts that GPT-2 wrote itself.
+We run your function on blocks 2 to 11 with a bound of 0.7. A deleted neuron gives its average output, taken from other texts, at every word (**mean ablation**). The **damage** is 100 times the KL divergence between the old and the new next-word probabilities, on 12 texts that GPT-2 wrote itself.
 
 **Make a prediction first:** There are 106 such pairs. Delete one neuron of each pair, picked by a coin, or delete both. Which hurts more?
 
@@ -258,7 +258,7 @@ python -m research_track.blocks.B03.w12
 
 ![What paired neurons read and write, and the damage when they are deleted](figures/W12.png)
 
-The first two bars both delete 106 neurons. Take one from each pair, and the damage is 10.5 [6.5, 15.2]. Take complete pairs, and it's 1.8. Deleting all 212 does 3.7 [2.8, 4.5].
+The first two bars both delete 106 neurons. Take one from each pair, and the damage is 10.5 [6.5, 15.2]. (Always take the one that writes more, and it's 17.5. The other one: 3.9.) Take complete pairs, and it's 1.8. Deleting all 212 does 3.7 [2.8, 4.5].
 
 The left panel suggests why. Neurons that read the same direction (blue) mostly write *opposite* ones. The cosine of what partners write is −0.61 on average, and it's below −0.3 for 91 of the 106 pairs. Random pairs (gray) are at 0. The green pairs read opposite directions. They write opposite ones, too, but 164 of the 266 never fire on the same word, so there's little to cancel.
 
@@ -289,7 +289,7 @@ No, it's 6.5:
 
 Deleting half the mixed pairs still deletes 106 neurons. In two of our four draws we split 52 true pairs and deleted both neurons of 27 others. In the other two we split 64 and deleted 21 complete pairs. Only the split pairs leave a neuron behind without its partner to cancel it.
 
-The third row matches within 10% for 78 of the 106 pairs. With those alone, one of each pair costs 6.0, and one of each unrelated pair 0.9. (The second row comes from `python -m research_track.blocks.B03.w12_models`, about 4 minutes.)
+The third row matches within 10% for 78 of the 106 pairs. With those alone, one of each pair costs 6.0, against 0.9. (The second row comes from `python -m research_track.blocks.B03.w12_models`, about 4 minutes.)
 
 We skipped blocks 0 and 1 after seeing that partners in block 1 hardly write opposite directions (−0.14). With both back, it's 17.9 for one of each pair against 8.9 for all. We don't know why training leaves neurons that cancel. One possibility is that two of them can approximate a step. GELU(x) − GELU(x − 1) dips below 0, rises a little above 1 and then settles towards 1.
 
@@ -322,7 +322,7 @@ In GPT-2, partners that read the same cancel. Two neurons with opposite gates co
 - `pairs` is `[pair, 2]`, row numbers of neurons that belong together.
 - `strangers` is `[pair]`, one random other neuron for each pair.
 
-Return `[2, pair]`. The second row is the control: each pair keeps its first neuron and gets the stranger as its second. You don't have to build the maps.
+Return `[2, pair]`. The second row is the control: each pair keeps its first neuron and gets the stranger as its second.
 
 Then the model reads 1,120 words, and we take the same cosine between what the two really add, over all words and coordinates at once.
 
@@ -344,7 +344,7 @@ python -m research_track.blocks.B03.w12b
 
 ![What two neurons add to the state, by their weights and on real words, for every pair](figures/W12b.png)
 
-That opposite gates take turns. By their weights, SmolLM2's orange pairs add opposite things (−0.40). On real words it's +0.28, and above 0 for 33 of the 39 pairs. Averaging across pairs, on 60% of the words exactly one of the two gates is open, and 86% of what the two write falls on them. (For each pair we add the two squared lengths so nothing cancels, then work out the share on those words.)
+That opposite gates take turns. By their weights, SmolLM2's orange pairs add opposite things (−0.40). On real words it's +0.28, and above 0 for 33 of the 39 pairs. It looks like a fight, and it's a relay: for the average pair, 86% of what the two write falls on words where exactly one of the two gates is open. For strangers it's 48%. (For each pair we add the two squared lengths, so nothing cancels, then work out the share on those words. Such words aren't much more common than for strangers: 60% against 52%.)
 
 | Cosine of what two neurons add | Both gates open | Real words |
 |:--|--:|--:|
@@ -355,7 +355,7 @@ That opposite gates take turns. By their weights, SmolLM2's orange pairs add opp
 | Qwen2.5, same gate, 107 pairs | −0.04 [−0.08, −0.01] | +0.01 [−0.03, +0.06] |
 | Qwen2.5, opposite gates, 79 pairs | −0.27 [−0.35, −0.10] | +0.28 [+0.12, +0.37] |
 
-Strangers get 0.00 in both columns. (Intervals resample whole blocks. SmolLM2's 39 pairs come from only 4 blocks, 19 from a single one.) GPT-2's partners (blue) fire on the same words, so they really do cancel. Its orange pairs take turns, too. In the newer models, most pairs with the same gate (blue) sit near 0.
+Strangers get 0.00 in both columns. (SmolLM2's 39 pairs come from only 4 blocks, 19 from a single one.) GPT-2's partners (blue) fire on the same words, so they really do cancel. Its orange pairs rarely fire together. In the newer models, most pairs with the same gate (blue) sit near 0.
 
 **Why is it above 0?** SiLU(z) is z · σ(z), where σ is the sigmoid, so a closed gate lets a little through with a minus sign. Now take two exact opposites: gates z and −z, the same `up`, and `down` d and −d. They add σ(z) · z · (up @ x) · d and σ(−z) · z · (up @ x) · d. Both push the same way, and σ(z) + σ(−z) = 1. Together they add z · (up @ x) · d: one neuron whose gate never closes. (Real pairs are less exact.)
 
@@ -365,14 +365,14 @@ Strangers get 0.00 in both columns. (Intervals resample whole blocks. SmolLM2's 
 
 <details><summary>Answer</summary>
 
-Hardly. We used a looser bound of 0.5, to get enough pairs:
+Hardly. At a looser bound of 0.5, for enough pairs:
 
 | Damage in SmolLM2 | One of each pair | Half of the pairs, complete |
 |:--|--:|--:|
 | Opposite gates, 159 pairs | 6.0 [4.7, 7.2] | 5.0 [3.8, 6.1] |
 | Same gate, 165 pairs | 16.7 [12.3, 21.0] | 15.4 [11.6, 19.1] |
 
-On real words, these looser pairs don't cancel either: +0.08 [−0.03, +0.16] with opposite gates and +0.02 [−0.00, +0.04] with the same one. (The relay is hard to see in them, though.) So a deleted neuron wasn't holding the other one back.
+On real words, these looser pairs don't cancel either: +0.08 [−0.03, +0.16] with opposite gates and +0.02 [−0.00, +0.04] with the same one. So a deleted neuron wasn't holding the other one back.
 
 (Qwen2.5 and the deletions: `python -m research_track.blocks.B03.w12_models`, about 4 minutes, not in the notebook.)
 
@@ -538,7 +538,11 @@ In the real labels, which rows always agree? They should still agree after your 
 python -m research_track.blocks.B03.w13b
 ```
 
-**Look at the result.** *Shop* and *store* are two of our nouns, and both are *der Laden*. Is a new noun new enough? What would you hold out instead?
+**Look at the result.** *Shop* and *store* are both *der Laden*. Is a new noun new enough? What would you hold out instead? Decide, then run it:
+
+```bash
+python -m research_track.blocks.B03.w13b --second
+```
 
 <details><summary>Answer</summary>
 
@@ -686,7 +690,7 @@ The AUC for *river* drops from 1.00 to 0.50. In every row it now equals the accu
 > You should spend up to 20 minutes on this exercise.
 > ```
 
-With *river*, the average score fell in the gap between the singulars and plurals. Suppose that every word you happen to read in the new sentence is singular, and nobody tells you.
+With *river*, the average score fell in the gap between the singulars and plurals. Suppose that every word you read in the new sentence is singular, and nobody tells you.
 
 You can still read the same words at home. Call the cutoff there 0, and the two averages −1 and +1. With this exercise's probe, *The dog near the old door* scores −1.0, and *The dog near the old river* scores −3.4. Can *dog* tell you where the cutoff belongs for *maps*? That depends on what moves together: all words, all words of one number, or no two words.
 
@@ -724,7 +728,7 @@ python -m research_track.blocks.B03.w14b
 
 ![New words that six cutoffs get right, in GPT-2 and SmolLM2](figures/W14b.png)
 
-In GPT-2, our sentence was almost exactly true: one singular word repairs 96% of the new words. In SmolLM2 it was half true. The same repair gets 97% of the singulars there, but only 78% of the plurals. Singular scores move by −1.1 on average and plural scores by −1.6, so a singular word leaves the cutoff too high.
+The scores do slide together, in both models. But the two groups also move closer, from 2 apart at home to 1.7 in GPT-2 and 1.5 in SmolLM2. So a singular word leaves the cutoff too high. In GPT-2 it still repairs 96% of the new words. In SmolLM2, where scores also scatter more, it gets 97% of the singulars but only 78% of the plurals: 85% after a living thing (*dog*), 70% after a thing (*map*). We don't know why.
 
 | New words it gets right | GPT-2 | SmolLM2 | Qwen2.5 |
 |:--|--:|--:|--:|
@@ -734,11 +738,11 @@ In GPT-2, our sentence was almost exactly true: one singular word repairs 96% of
 | A plural word at home | 50% [50, 51] | 52% [51, 52] | 51% [50, 51] |
 | Placed with labels | 99% [99, 100] | 96% [94, 97] | 97% [96, 98] |
 
-**Must it be the same word?** We always used a singular noun in the new sentence for this comparison. Another singular noun at home does just as well, and a plural one ruins the repair. We haven't tried the reverse with a plural noun in the new sentence. (The probe was fitted on these nouns. One that it never saw works as well on the other 58 new words: 96% and 88%.)
+**Must it be the same word?** No, but it needs the same number. With a singular noun in the new sentence, another singular noun at home does just as well, and a plural one ruins the repair. With a plural noun there, another plural at home gets 97% and 87%, and a singular one 50% and 52%. (A noun that the probe never saw works as well, on the other 58 new words: 96% and 88%.)
 
-**One limit.** After 25 of SmolLM2's 30 blocks, the ranking itself can fail. From *garden* to *king*, the AUC is between 0.58 and 0.83, depending on which nouns the probe was fitted on. At worst, even the best cutoff gets only 60%. With *king*, SmolLM2 itself picks the right verb for only 77% of the words.
+**One limit.** After 25 of SmolLM2's 30 blocks, the ranking itself can fail. From *garden* to *king*, the AUC is between 0.58 and 0.83, depending on which nouns the probe was fitted on. At worst, even the best cutoff gets only 60%.
 
-(Qwen2.5 and this limit come from `python -m research_track.blocks.B03.w14_models`, which isn't in the notebook.)
+(Qwen2.5 and this limit: `python -m research_track.blocks.B03.w14_models`, not in the notebook.)
 
 </details>
 
@@ -908,7 +912,11 @@ Suppose you stand at place 100 and believe that you stand at 97. Which word do y
 python -m research_track.blocks.B03.w15b
 ```
 
-**Look at the result.** Under lie B, head 4.11 sees all words again and still picks the wrong one. What could the earlier blocks have told the asking word? How would you test that?
+**Look at the result.** Under lie B, head 4.11 sees all words again and still picks the wrong one. What could the earlier blocks have told the asking word? How would you test that? Decide, then run our test:
+
+```bash
+python -m research_track.blocks.B03.w15b --second
+```
 
 <details><summary>Answer</summary>
 
@@ -916,9 +924,9 @@ python -m research_track.blocks.B03.w15b
 
 The models split. Under lie A, the best heads of SmolLM2 and Qwen2.5 put 0.89 and 0.92 of their attention on the word 4 back. GPT-2's head 4.11 doesn't notice: it keeps 0.97 on the previous word. Under lie B, it's the other way around. Head 4.11 has 0.27 left on the previous word and puts 0.45 on the word 4 back, while the other two keep 0.90 and 0.95 where they belong. The control hardly changes anything. (This is on eight texts of random words with 16 asking words each, as in the figure. On course pages, lie B moves head 4.11 further, to 0.09 and 0.64.)
 
-The next four heads of SmolLM2 and of Qwen2.5 do the same. In GPT-2, heads 6.8 and 5.6 follow lie B even more completely. Of the 0.51 and 0.39 they normally put on the previous word, 0.09 and 0.02 are left, and the word 4 back gets 0.40 and 0.35. Heads 2.2 and 3.7 follow neither.
+The next four heads of SmolLM2 and of Qwen2.5 do the same. In GPT-2, heads 6.8 and 5.6 follow lie B, too. Of the 0.51 and 0.39 they normally put on the previous word, 0.09 and 0.02 are left, and the word 4 back gets 0.40 and 0.35. Heads 2.2 and 3.7 follow neither.
 
-**What did the earlier blocks tell head 4.11?** Something about *which* word came last. Leave the asking word as lie B made it, and change what the head sees in the previous place:
+**What did the earlier blocks tell head 4.11?** Something about *which* word came last. Keep lie B, and change what the head sees in the previous place:
 
 | Under lie B, the previous place holds | Previous | 4 back |
 |:--|--:|--:|
@@ -926,7 +934,7 @@ The next four heads of SmolLM2 and of Qwen2.5 do the same. In GPT-2, heads 6.8 a
 | a copy of the word 4 back | 0.87 | 0.08 |
 | a copy of the word 8 back | 0.24 | 0.46 |
 
-Put a copy of the word 4 back next to the asking word, and the head mostly comes back. So it wasn't just told "4 back". It looks for a certain word, nearby.
+With a copy of the word 4 back, the head mostly comes back. (Head 5.6 hardly does: 0.14.) So it wasn't just told "4 back". It looks for a certain word, nearby.
 
 **Where does lie A work?** Inside the head that we measure. GPT-2 adds the place once, at the input, but the other two bring it in again in every block. Told only to the blocks before the head, the lie puts 0.00 in both models on the word 4 back. Told only in the head's own block, it's 0.88 and 0.93.
 

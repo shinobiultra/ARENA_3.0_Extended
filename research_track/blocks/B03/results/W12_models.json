@@ -49,6 +49,20 @@
        "written": 0.3
       }
      },
+     "gates open, strangers": {
+      "both": {
+       "words": 0.015,
+       "written": 0.084
+      },
+      "one": {
+       "words": 0.215,
+       "written": 0.647
+      },
+      "none": {
+       "words": 0.77,
+       "written": 0.269
+      }
+     },
      "points": {
       "both open": [
        -0.805,
@@ -308,6 +322,20 @@
        "written": 0.298
       }
      },
+     "gates open, strangers": {
+      "both": {
+       "words": 0.043,
+       "written": 0.116
+      },
+      "one": {
+       "words": 0.353,
+       "written": 0.582
+      },
+      "none": {
+       "words": 0.604,
+       "written": 0.302
+      }
+     },
      "points": {
       "both open": [
        -0.829,
@@ -428,6 +456,20 @@
        "written": 0.188
       }
      },
+     "gates open, strangers": {
+      "both": {
+       "words": 0.259,
+       "written": 0.347
+      },
+      "one": {
+       "words": 0.498,
+       "written": 0.553
+      },
+      "none": {
+       "words": 0.243,
+       "written": 0.1
+      }
+     },
      "points": {
       "both open": [
        0.03,
@@ -529,6 +571,20 @@
       "none": {
        "words": 0.015,
        "written": 0.004
+      }
+     },
+     "gates open, strangers": {
+      "both": {
+       "words": 0.314,
+       "written": 0.412
+      },
+      "one": {
+       "words": 0.516,
+       "written": 0.483
+      },
+      "none": {
+       "words": 0.17,
+       "written": 0.105
       }
      },
      "points": {
@@ -665,6 +721,20 @@
       "none": {
        "words": 0.542,
        "written": 0.426
+      }
+     },
+     "gates open, strangers": {
+      "both": {
+       "words": 0.08,
+       "written": 0.133
+      },
+      "one": {
+       "words": 0.436,
+       "written": 0.535
+      },
+      "none": {
+       "words": 0.484,
+       "written": 0.332
       }
      },
      "points": {
@@ -926,6 +996,20 @@
       "none": {
        "words": 0.061,
        "written": 0.022
+      }
+     },
+     "gates open, strangers": {
+      "both": {
+       "words": 0.153,
+       "written": 0.227
+      },
+      "one": {
+       "words": 0.582,
+       "written": 0.611
+      },
+      "none": {
+       "words": 0.265,
+       "written": 0.162
       }
      },
      "points": {
@@ -1288,6 +1372,20 @@
       "none": {
        "words": 0.478,
        "written": 0.265
+      }
+     },
+     "gates open, strangers": {
+      "both": {
+       "words": 0.184,
+       "written": 0.292
+      },
+      "one": {
+       "words": 0.474,
+       "written": 0.544
+      },
+      "none": {
+       "words": 0.342,
+       "written": 0.164
       }
      },
      "points": {
@@ -1665,6 +1763,20 @@
       "none": {
        "words": 0.09,
        "written": 0.037
+      }
+     },
+     "gates open, strangers": {
+      "both": {
+       "words": 0.233,
+       "written": 0.336
+      },
+      "one": {
+       "words": 0.503,
+       "written": 0.525
+      },
+      "none": {
+       "words": 0.264,
+       "written": 0.139
       }
      },
      "points": {

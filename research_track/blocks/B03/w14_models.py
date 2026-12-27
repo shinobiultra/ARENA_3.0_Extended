@@ -167,9 +167,12 @@ def summary(result: dict) -> str:
         for read, rules in repair["read"].items():
             for rule, row in rules.items():
                 lines.append(f"  {read:<34}{rule:<35}{w14b.show(row)}")
-        slid = repair["scores move by"]
+        for kind, row in repair["one singular word is"].items():
+            lines.append(f"  {w14b.ONE + ', ' + kind:<34}{w14b.REPAIRED:<35}{w14b.show(row)}")
+        slid = repair["slide"]
         lines.append(
-            f"  scores move by: {slid['singular']:+.2f} and {slid['plural']:+.2f} (plural)"
+            f"  scores slide together with a correlation of {slid['correlation']:.2f}, and the groups "
+            f"then stand {slid['groups apart']:.2f} apart"
         )
         for grid in found["swaps"]:
             lines.append(
