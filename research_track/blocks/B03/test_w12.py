@@ -14,7 +14,7 @@ pytest.importorskip("matplotlib")
 from torch.testing import assert_close
 
 from . import gpt2_core as core
-from . import texts, w12
+from . import texts, w12, w12_models
 
 README = (core.HERE / "README.md").read_text(encoding="utf-8")
 MINUS = "\N{MINUS SIGN}"
@@ -88,6 +88,11 @@ def variant(normal=True, mutual=True, once=True, bounded=True, absolute=False, s
     return answer
 
 
+def twice_in_a_long_list(read, bound):
+    pairs = w12.partners(read, bound)
+    return torch.cat([pairs, pairs]) if len(read) > 20 else pairs
+
+
 def forgets_the_diagonal(read, bound):
     """Every neuron is its own partner, and `neuron < partner` then drops them all."""
     unit = read / read.norm(dim=1, keepdim=True)
@@ -110,6 +115,8 @@ def forgets_the_diagonal(read, bound):
         (variant(absolute=True), "absolute values"),
         (forgets_the_diagonal, "blank the diagonal"),
         (lambda read, bound: w12.partners(read, 0.8), "as it is given"),
+        (lambda read, bound: w12.partners(read[:80], bound), "exact copy"),
+        (twice_in_a_long_list, "every pair once"),
         (lambda read, bound: w12.partners(read, bound).T[:, :1], "one row per pair"),
     ],
 )
@@ -210,19 +217,19 @@ def guide() -> str:
 
 
 def test_guide_quotes_the_saved_result():
-    result = core.saved("W12")
+    result, mixed = core.saved("W12"), core.saved("W12_models")["GPT-2, wrong partners"]
     text, printed = guide(), w12.summary(result)
     pair, deleted = result["one pair"], result["deleted"]
     ways = result["directions"]
-    same, opposite = ways["same, above 0.7"], ways["opposite, below -0.5"]
-    farther = ways["opposite, below -0.7"]
-    own, pages = deleted["GPT-2's own"], deleted["course pages"]
+    same, own = ways["same, above 0.7"], deleted["GPT-2's own"]
     unrelated = deleted["GPT-2's own, unrelated neurons"]
     more = deleted["GPT-2's own, blocks 0 and 1 added"]
-    fewer = deleted["GPT-2's own, without the ten largest"]
-    matched = deleted["GPT-2's own, match within 10%"]
-    chosen = result["one of each pair, chosen"]
-    fires, (first, second) = result["firing"], pair["writes"].values()
+    close, stand_ins = (
+        deleted[f"GPT-2's own, {name}within 10%"] for name in ("match ", "unrelated, ")
+    )
+    more_or_less = result["one of each pair, chosen"]
+    first, second = pair["writes"].values()
+    fires = result["firing"]["opposite, below -0.5"]
     one, half, every = w12.DELETIONS
 
     def damage(row, name):
@@ -236,47 +243,73 @@ def test_guide_quotes_the_saved_result():
         return f"{value:.2f}".replace("-", MINUS)
 
     chances = {name: w12.percent(value, 1) for name, value in pair["chance of the word"].items()}
-    rarely = fires["opposite, below -0.5"]
+
+    def table(name, row):
+        return f"| {name} | " + " | ".join(damage(row, way) for way in w12.DELETIONS) + " |"
+
     quotes = [
         f"a chance of {chances['nothing deleted']}",
         f"cosine {signed(pair['read cosine'])}",
         f"There are {same['pairs']} such pairs",
         ranged(own[one]),
         ranged(own[every]),
-        f"cost {damage(own, half)}",
-        f"writes more costs {chosen['writes more']['damage']:.1f}",
-        f"the other one {chosen['writes less']['damage']:.1f}",
-        f"({own[every]['neurons']} of {len(w12.BLOCKS) * w12.NEURONS:,})",
+        f"both delete {own[one]['neurons']} neurons",
+        f"complete pairs, and it's {damage(own, half)}",
+        f"Deleting all {own[every]['neurons']} does",
+        table("True partners", own),
+        table("The same neurons, partners mixed up", mixed["wrong partners"]),
+        table("Unrelated neurons that write about as much", unrelated),
+        f"within 10% for {close['pairs']} of the {same['pairs']} pairs",
+        f"one of each pair costs {damage(close, one)}, against {damage(stand_ins, one)}",
+        f"writes more, and it's {more_or_less['writes more']['damage']:.1f}",
+        f"The other one: {more_or_less['writes less']['damage']:.1f}",
         f"is {signed(same['write cosine'])} on average",
         f"below {MINUS}0.3 for {same['write opposite']} of the {same['pairs']} pairs",
         *(f"| {name.capitalize()} | {chance} |" for name, chance in chances.items()),
-        f"lengths {first['length']:.0f} and {second['length']:.0f}",
-        f"and cosine {signed(pair['write cosine'])}",
         f"raises the score of *for* by {first['effect']:.1f}",
         f"lowers it by {-second['effect']:.1f}",
-        f"{w12.percent(result['cancelled']['same, above 0.7'])} of the variance",
-        f"{damage(unrelated, one)}, {damage(unrelated, half)} and {damage(unrelated, every)}",
-        f"the {matched[one]['neurons']} pairs with a match within 10%",
-        f"{damage(matched, one)} for one of each pair against {damage(matched, every)} for both",
-        f"there are {farther['pairs']} pairs, and they write opposite directions just as clearly",
-        f"({signed(farther['write cosine'])})",
-        f"{opposite['pairs']}, with a write cosine of {signed(opposite['write cosine'])}",
-        (
-            f"{w12.percent(rarely['together'], 1)} of the words, where chance would give "
-            f"{w12.percent(rarely['by chance'], 1)}"
-        ),
         f"({signed(result['write cosine by block']['1']['mean'])})",
-        f"{damage(more, one)} for one of each pair against {damage(more, every)} for both",
-        f"{damage(fewer, one)} against {damage(fewer, every)}",
-        f"{damage(pages, one)} against {damage(pages, every)}",
+        f"{fires['never together']} of the {fires['pairs']} never fire on the same word",
+        f"{damage(more, one)} for one of each pair against {damage(more, every)} for all",
     ]
     assert not [quote for quote in quotes if quote not in text]
+    assert close["pairs"] == stand_ins["pairs"]
+    assert all(row["neurons"] == own[one]["neurons"] for row in more_or_less.values())
     assert result["partners after shuffling"] == 0
+    assert mixed["true partners"][one]["damage"] == own[one]["damage"], "The same run twice."
     assert own[one]["interval"][0] > own[every]["interval"][1]
     before_the_mistake = text.split("**Break it.**")[0]
-    links = {"1.5", "5.4", "11.1", "0.3", "0.7"}
+    links = {"0.3", "0.7"} | {damage(mixed["wrong partners"], way) for way in w12.DELETIONS}
     numbers = set(re.findall(r"\d+\.\d+(?!\])", before_the_mistake)) - links
     assert not [number for number in numbers if number not in printed]
+
+
+def test_deleting_half_the_mixed_pairs_can_also_delete_both_true_partners(monkeypatch):
+    """Replay the actual draws with consecutive neuron ids, so each true pair is easy to count."""
+    counts = core.saved("W12")["write cosine by block"]
+    pairs = torch.tensor(
+        [
+            (block, 2 * i, 2 * i + 1)
+            for block in w12.BLOCKS
+            for i in range(counts[str(block)]["pairs"])
+        ]
+    )
+
+    def split_and_whole(neurons):
+        pair_ids = torch.stack([neurons[:, 0], neurons[:, 1] // 2], dim=1)
+        _, deleted = pair_ids.unique(dim=0, return_counts=True)
+        return int((deleted == 1).sum()), int((deleted == 2).sum())
+
+    monkeypatch.setattr(w12, "find", lambda *_: pairs)
+    monkeypatch.setattr(texts, "passages", lambda: None)
+    monkeypatch.setattr(w12.Deletion, "__init__", lambda self, source: None)
+    monkeypatch.setattr(
+        w12.Deletion, "measure", lambda self, draws: list(map(split_and_whole, draws))
+    )
+    rows = w12_models.wrong_partners()
+    half = w12.DELETIONS[1]
+    assert rows["true partners"][half] == [(0, 53)] * 4
+    assert rows["wrong partners"][half] == [(52, 27)] * 2 + [(64, 21)] * 2
 
 
 def test_the_mistake_does_what_the_guide_says(model):

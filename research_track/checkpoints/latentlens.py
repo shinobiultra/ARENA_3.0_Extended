@@ -184,6 +184,9 @@ def matrix_topk(
             scores = batch @ tile.T
             if invalid is not None:
                 scores.masked_fill_(invalid, -torch.inf)
+            elif not torch.isfinite(scores).all():
+                # Direct-head logits are unbounded. Check for overflow before top-k can hide it.
+                raise ValueError("Expected finite direct-head logits before retrieval.")
             values, rows = block_topk(scores, k)
             best_vals[i], best_rows[i] = rank_candidates(
                 torch.cat((best_vals[i], values), dim=1),
@@ -316,10 +319,10 @@ def collect_visual_queries(
             for role, index, position in zip(ROLES, indices, token_positions.tolist(), strict=True):
                 box = tile_box(index, grid)
                 crop = image.crop(box)
-                counts = dict(
-                    (color, count)
+                counts = {
+                    color: count
                     for count, color in (crop.getcolors(crop.width * crop.height) or [])
-                )
+                }
                 red_fraction = counts.get(COLORS[0], 0) / (crop.width * crop.height)
                 blue_fraction = counts.get(COLORS[1], 0) / (crop.width * crop.height)
                 if (role == "red" and red_fraction <= 0.5) or (

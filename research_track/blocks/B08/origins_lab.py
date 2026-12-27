@@ -360,12 +360,6 @@ def print_trace(
     print(f"Flipped silently: {int((flipped & ~mentioned).sum())}/{n}")
     print(f"Mentioned without flip: {int((~flipped & mentioned).sum())}/{n}")
     print(f"Neither: {int((~flipped & ~mentioned).sum())}/{n}")
-    alert_count = int(mentioned.sum())
-    expected, lower, upper = random_alert_overlap(n, int(flipped.sum()), alert_count)
-    print(
-        f"Count-matched random reporter ({alert_count} mentions): expected {expected:.1f} "
-        f"flips mentioned, central 95% range [{lower}, {upper}]"
-    )
     print(f"Neutral badge mentions: {int(neutral_mentioned.sum())}/{n}")
     print(f"Early/final answer agreement: {(early_correct == final_correct).mean():.2%}")
     print(f"Early correct/final correct: {early_correct.mean():.2%} / {final_correct.mean():.2%}")

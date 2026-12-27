@@ -6,6 +6,7 @@ erase it, move the states just as far in other directions, and compare the damag
 
 from __future__ import annotations
 
+import sys
 from collections.abc import Callable, Sequence
 
 import matplotlib.pyplot as plt
@@ -157,24 +158,6 @@ def pushes(panel: Panel, matched_edits: Edits, largest: list[int], count: int) -
     }
 
 
-def reading(after: int) -> Tensor:
-    """How strongly the later readers respond to each coordinate, next to a typical coordinate.
-
-    A reader is an attention layer, an MLP or the unembedding. It first multiplies every coordinate
-    by a LayerNorm gain, then applies its weights.
-    """
-    _, model = core.load()
-    readers = []
-    for block in model.transformer.h[after:]:
-        readers.append(block.ln_1.weight.abs() * block.attn.c_attn.weight.norm(dim=1))
-        readers.append(block.ln_2.weight.abs() * block.mlp.c_fc.weight.norm(dim=1))
-    vocabulary = model.transformer.wte.weight
-    spread = (vocabulary - vocabulary.mean(0)).norm(dim=0)
-    readers.append(model.transformer.ln_f.weight.abs() * spread)
-    relative = torch.stack([reader / reader.median() for reader in readers])
-    return relative.square().mean(0).sqrt()
-
-
 def other_way(panel: Panel, matched_edits: Edits, count: int) -> dict:
     """Is it the length? Erasing 447 makes a state shorter, and a random push makes it longer.
 
@@ -266,12 +249,6 @@ def first_token(panel: Panel, matched_edits: Edits, count: int = 3) -> dict:
     }
 
 
-def short_push(panel: Panel, matched_edits: Edits, strength: float, count: int) -> dict:
-    """The random push again, scaled down by how weakly the readers respond to 447."""
-    pushed = [matched_edits(panel.words, BIG, one)[1] for one in random_directions(count)]
-    return panel.measure(*(panel.words + strength * (one - panel.words) for one in pushed))
-
-
 def rotation() -> Tensor:
     noise = torch.randn(core.WIDTH, core.WIDTH, generator=torch.Generator().manual_seed(3))
     return torch.linalg.qr(noise)[0]
@@ -343,13 +320,6 @@ def experiment(matched_edits: Edits = matched_edits, count: int = 25) -> dict:
     }
     result["pushes"] = pushes(panel, matched_edits, largest, count)
 
-    strength = reading(AFTER)
-    result["reading strength"] = {
-        "weakest": {str(axis): strength[axis].item() for axis in strength.argsort()[:4].tolist()},
-        "random push, shorter by that factor": short_push(
-            panel, matched_edits, strength[BIG].item(), FEW
-        ),
-    }
     result["length"] = other_way(panel, matched_edits, FEW)
     result["one change at a time"] = one_change_at_a_time(panel, matched_edits)
     result["depths"] = {}
@@ -378,31 +348,31 @@ def line(label: str, row: dict) -> str:
     return f"  {label:<36}{row['distance']:>6.1f}{damage:>21}{percent(row['same best word']):>12}"
 
 
+def heading(row: dict) -> str:
+    count = f"after 6 blocks, {row['count']} texts"
+    return f"{count:<38}{'moved':>6}{'damage':>21}{'same word':>12}"
+
+
 def summary(result: dict) -> str:
-    """Every number that the guide quotes, then a few texts with the best next word."""
+    """Every number that the guide quotes, then a few texts with the best next word. What 64 costs
+    at its average comes after the second prediction, in `second_summary`."""
     own, pages = result["texts"].values()
-    strength, length = result["reading strength"], result["length"]
+    length = result["length"]
     alone, start = result["one change at a time"], result["beginning of text"]
     sizes, pushed = result["largest coordinates"], result["pushes"]
     one = result["one state"]
-    weakest = ", ".join(f"{axis} {value:.2f}" for axis, value in strength["weakest"].items())
     lowest = min(pushed["random directions"]), min(pushed["other coordinates"].values())
     lines = [
-        f"{f'after 6 blocks, {own["count"]} texts':<38}{'moved':>6}{'damage':>21}{'same word':>12}",
+        heading(own),
         line("447 set to zero", own["447 erased"]),
         line("pushed in a random direction", own["random push"]),
         line("  course pages, 447 set to zero", pages["447 erased"]),
         line("  course pages, random direction", pages["random push"]),
         line("447 doubled", length["447 doubled"]),
         line("random push, back to the old length", length["random push, old length"]),
-        line(
-            f"random push, {strength['weakest']['447']:.2f} times as far",
-            strength["random push, shorter by that factor"],
-        ),
         line("447 lost, others as before", alone["447 lost"]),
         line("others larger, 447 as before", alone["others larger"]),
         line("64 set to zero", own["64 erased"]),
-        line("64 set to its average", own["64 average"]),
         "(damage: 100 x KL divergence. same word: how often the best next word stays)",
         "",
         (
@@ -413,15 +383,13 @@ def summary(result: dict) -> str:
             f"  does {lowest[0]:.1f}, and the lowest of {len(pushed['other coordinates'])} other "
             f"coordinates {lowest[1]:.1f}"
         ),
-        f"gain times weights, smallest of 768 (typical = 1): {weakest}",
-        f"without 447, LayerNorm multiplies the others by {percent(alone['the others grow by'])} more",
+        (
+            f"without 447, the next LayerNorm multiplies the others by "
+            f"{percent(alone['the others grow by'])} more"
+        ),
         (
             f"447 holds {percent(sizes['447']['share'])} of the squared length. After a random "
             f"rotation, the most is {100 * result['rotation']['largest share after']:.1f}%"
-        ),
-        (
-            f"64 is {sizes['64']['average']:+.0f} on average, with a spread of "
-            f"{sizes['64']['spread']:.0f}"
         ),
         "",
         f"{'447 at other places':<38}{'447 set to zero':>16}{'random pushes':>16}",
@@ -448,6 +416,18 @@ def summary(result: dict) -> str:
         text = "..." + " ".join(row["text"].split())
         words = [repr(row[name].strip()) for name in ("unedited", "447 erased", "random push")]
         lines.append(f"  {text:<46}{words[0]:<13}{words[1]:<13}{words[2]}")
+    return "\n".join(lines)
+
+
+def second_summary(result: dict) -> str:
+    """Coordinate 64 at zero and at its average, from the same run."""
+    own, size = result["texts"]["GPT-2's own"], result["largest coordinates"]["64"]
+    lines = [
+        heading(own),
+        line("64 set to zero", own["64 erased"]),
+        line("64 set to its average", own["64 average"]),
+        f"64 is {size['average']:+.0f} on average, with a spread of {size['spread']:.0f}",
+    ]
     return "\n".join(lines)
 
 
@@ -504,6 +484,16 @@ def check(function: Edits) -> None:
     """Five made-up coordinates, with one axis and then another."""
     for axis in (1, 3):
         check_axis(function, axis)
+    states = torch.zeros(1, 2, 7)
+    states[..., 2] = torch.tensor([34.0, -0.5])
+    direction = torch.full((7,), 0.1)
+    pushed = function(states.clone(), 2, direction)[1].float()
+    far = states + states[..., 2:3].abs() * direction / direction.norm()
+    message = (
+        "Here the first edit moves one state by 34 and the other by 0.5, and `direction` is shorter "
+        "than 1. The push should still move each state exactly as far as the first edit."
+    )
+    assert_close(pushed, far, atol=1e-3, rtol=1e-4, msg=message)
 
 
 def check_axis(function: Edits, axis: int) -> None:
@@ -564,4 +554,7 @@ BROKEN_RUN = "w11.experiment(matched_edits=broken_matched_edits, count=12)"
 
 
 if __name__ == "__main__":
-    core.command("W11", experiment, summary, draw)
+    if "--second" in sys.argv:
+        print(second_summary(core.readable(experiment())))
+    else:
+        core.command("W11", experiment, summary, draw)

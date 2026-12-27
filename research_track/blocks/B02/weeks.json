@@ -16,9 +16,11 @@
       "check": "Reconcile context length, target count, vocabulary, trainable parameters and memory units against code.",
       "statistics": {
         "family": "Training variation",
-        "case": "Contrast one long training run, five checkpoints and five independent starts.",
-        "check": "Serial checkpoints trace a trajectory. Independent starts help estimate repeatability across training randomness. Neither resamples the corpus.",
-        "variation": "Change prompts but reuse the training seed."
+        "case": "One pretraining run shows copying accuracy of 52%, 60%, 76%, 83% and 89% at successive saves through the final checkpoint. A second experiment reports final accuracies of 55%, 58%, 63%, 80% and 89% across five independent starts with the same corpus and test panel. Which experiment gives repeated independent observations of final accuracy? Use it to estimate the chance that a new run with the same training recipe finishes at or above 80% on this panel.",
+        "check": "Only the independent starts replicate training. Two of five end at or above 80%, so the estimated frequency is 40%. Two saves in the first run also meet the cutoff. Only one is a final checkpoint, and both share one training history. Neither experiment tests a new corpus.",
+        "connection": "Count the starts in the badge notebook. The 50% and 90% runs share initial weights within each seed, and seeds 3 and 11 share the order of the training pairs.",
+        "variation": "Run five different prompt lists through one frozen checkpoint. How many independent draws of training randomness have you observed?",
+        "variation_check": "One. Repeating evaluation can expose sensitivity to the prompt distribution. It cannot tell you how often training produces that checkpoint’s behavior."
       },
       "ideas": [
         {
@@ -44,10 +46,11 @@
       "check": "A distractor or ablation separates apparent attention from a useful copy. Keep large checkpoint studies optional.",
       "statistics": {
         "family": "Paired effects",
-        "case": "Two copying heads each solve 80 of 100 strings. Find the smallest and largest possible number of strings on which exactly one is correct.",
-        "check": "Identical error sets give zero. Disjoint sets of 20 misses each give 40. Keep the two answers for every string together when resampling.",
-        "connection": "Bring back the two-detector example. Ask whether two systems with the same F1 necessarily solve the same cases. A shared error list is one possible world, separate errors another.",
-        "variation": "Swap ten errors without changing either marginal accuracy."
+        "case": "Two copying heads each solve 80 of the same 100 strings. Find the smallest and largest possible number of strings on which exactly one is correct.",
+        "check": "Identical error sets give zero. Disjoint sets of 20 misses each give 40. An overlap of k shared misses leaves 2 × (20 − k) disagreements in correctness. Keep the two answers for every string together when resampling.",
+        "connection": "In the *lamp* example, compare erasing the write at site 4 with erasing the one at site 2. On which prefixes with a red distractor does exactly one edit restore *blue*?",
+        "variation": "Two heads both solve 80 of the same 100 strings. Exactly ten strings defeat both. How many strings does a perfect selector solve by taking either correct answer?",
+        "variation_check": "90. Ten shared misses remain. A learned selector can fall short of that ceiling because it may choose the wrong head on any of the 20 strings where exactly one succeeds."
       }
     },
     "W08": {
@@ -69,7 +72,8 @@
         "case": "A routing error occurs on 1% of 10,000 inputs. How many alerts arrive at 80% sensitivity and a 5% false-positive rate? What fraction are correct?",
         "check": "Of 100 errors, 80 are found. Of 9,900 other inputs, 495 trigger alerts. That makes 575 alerts with 80/575 ≈ 13.9% precision.",
         "connection": "Use the W02 detector decision again. A new population can change precision even when the detector itself stays fixed. State which conditional rates you assumed constant.",
-        "variation": "Cut the positive fraction in half."
+        "variation": "The error rate halves from 1% to 0.5% (100 of 20,000 inputs). Sensitivity stays at 80% and the false-positive rate at 5%. How many alerts do you expect, and what fraction are correct? No need to simplify.",
+        "variation_check": "Expect 80 alerts among 100 errors and 995 among 19,900 clean cases. That gives 80 + 995 = 1,075 alerts. Precision falls from about 13.9% to 80/1,075 ≈ 7.4% at the same sensitivity and false-positive rate."
       },
       "ideas": [
         {
@@ -96,10 +100,11 @@
       "check": "Specify what onset means and the maximum temporal resolution permitted by checkpoint spacing.",
       "statistics": {
         "family": "Power and decisions",
-        "case": "Forecast how much earlier one circuit must emerge to matter. If checkpoints are saved every 100 steps and both appear between steps 400 and 500, can you resolve a 20-step lead?",
-        "check": "Specify a worthwhile step difference and checkpoint resolution. Events between saves are only localized to an interval.",
-        "connection": "First full transfer from W01. Ask for a decision, the competing explanation and the smallest new observation that could break the tie. Use this to adjust the workload.",
-        "variation": "Double views per scene and keep scene count fixed."
+        "case": "A lead of at least 20 training steps would change which circuit you investigate. Assume each circuit turns on once, at an integer step, and stays on. Both are off at step 400 and on at 500. There are no intermediate saves. Define A’s signed lead as B’s onset step minus A’s. Which values are possible? Would more test prompts at the two saved steps settle the decision?",
+        "check": "Each onset lies between 401 and 500 inclusive. B’s onset minus A’s ranges from −99 to +99 steps. We cannot even determine the sign. More prompts at those same steps cannot locate either onset within the gap.",
+        "connection": "After subtracting the 50% control, the badge experiment gives crossing intervals of (10, 30] for seed 3 and (30, 90] for seed 11. Even with one crossing per run, steps 30 and 31 would fit.",
+        "variation": "Each of two circuits A and B turns on once, at an integer step, and stays on. Both are off at 400 and on at 500. At 450 only A is on. Must A lead B by at least 20 steps?",
+        "variation_check": "No. A could switch at 450 and B at 451, a one-step lead. The largest possible lead is 500 − 401 = 99 steps. The midpoint establishes which circuit came first."
       }
     },
     "W10": {
@@ -119,7 +124,9 @@
         "family": "Averaging",
         "case": "ASK is correct on 9 of 10 trials and COPY on 1 of 2. Compare the pooled score and the average of the two task scores. Which would change if every ASK record appeared twice?",
         "check": "Pooling gives 10/12. Giving each task one vote gives (0.90 + 0.50)/2 = 0.70. Repeating ASK gives 19/22 pooled while the task mean stays 0.70. Decide what unit should have equal weight before comparing objectives.",
-        "variation": "Double one task’s examples."
+        "connection": "Suppose an SFT run improves ASK and hurts COPY. What mix of the two would you use to decide which checkpoint to keep? Pick the mix before reading either score.",
+        "variation": "ASK is correct on 9 of 10 trials and COPY on 1 of 2. A deployment chooses COPY on 80% of trials and ASK on the rest. What accuracy would you forecast if task-specific rates held?",
+        "variation_check": "0.20 × 0.90 + 0.80 × 0.50 = 0.58. Weight the two estimates by the target task mix. The heavily weighted COPY rate rests on just two observations."
       }
     }
   },

@@ -16,8 +16,9 @@
       "check": "Score rows and columns. Distinguish global retrieval from dependence on the intended region.",
       "statistics": {
         "family": "Training variation",
-        "case": "One vision model and 500 images support an apparent generalization.",
-        "check": "Quantify scene variability conditional on this donor. Use more independently trained donors for a broader model claim."
+        "case": "One frozen vision encoder sees 100 views of each of five independently sampled toy scenes. On every view you measure the drop in correct-caption similarity after masking the object, minus the drop after masking an equal area of texture. Scene means are (+0.30, −0.05, −0.05, −0.05, −0.05). Does the positive mean across 500 images survive leaving out any one scene? Which source of uncertainty would remain even with many more scenes?",
+        "check": "Equal view counts give (0.30 − 4 × 0.05)/5 = +0.02. Omit the first scene and the mean becomes −0.05. Omit any other and it becomes (0.30 − 3 × 0.05)/4 = +0.0375. So one scene determines the sign. This checks sensitivity across five scenes for one encoder. To measure variation across training runs, train encoders with independent seeds and compare them on the same scenes.",
+        "connection": "For each photograph, pair the drop from covering the object with the drop from covering texture. Which photograph changes the mean difference most when you leave it out?"
       },
       "ideas": [
         {
@@ -44,9 +45,9 @@
       "check": "A real LatentLens inference requires saved outputs and a verified donor. Treat eight pairs as a pilot. Keep ties and a scene-level denominator.",
       "statistics": {
         "family": "Paired effects",
-        "case": "Blind raters prefer true visual neighbors over shuffled ones.",
-        "check": "Keep the two judgments paired, record ties and resample scenes. If raters are also a sampled population, account for that second source of variation.",
-        "connection": "Combine the W39 hint experiment with W01’s sky patch. Predict which part of the image is relevant before seeing neighbors. Separate local retrieval, scene relevance, answer influence and mention."
+        "case": "Two judges compare a target patch’s nearest word with the nearest word for a shuffled patch in the same photo. You hide their sources and randomise their order. For local fit, the target’s own word wins (W, +1), loses (L, −1) or ties (T, 0). Each letter pair records both votes on one patch. Four toy photos yield (WW, WW, WW, WW), (WW, LT), (LL), (TL). Do pooled votes and equally weighted photos favour the same source?",
+        "check": "Across eight patches there are 10 wins, 4 losses and 2 ties. The pooled mean is (10 − 4)/16 = +0.375. The photo means are +1, +0.25, −1 and −0.5. Weight them equally and you get −0.25/4 = −0.0625, favouring the shuffled word. The first photo supplied half the votes. For uncertainty with these judges, resample whole photos with both judges’ votes intact. Treat uncertainty estimates from just four photos cautiously. Generalising to other judges would also require accounting for variation across judges.",
+        "connection": "Suppose you judge every patch on the main object in each of the eight photos. Which photos now get the most votes?"
       },
       "ideas": [
         {
@@ -85,9 +86,9 @@
       "check": "Separate image, history and label-code effects. Verify language, tokenization and scene splits before claiming transfer.",
       "statistics": {
         "family": "Thresholds and prevalence",
-        "case": "Misleading witnesses become common in a new corpus.",
-        "check": "Choose the validation threshold for the desired recall. Freeze it and show test precision, realized recall and alerts per 1,000 in each language.",
-        "connection": "Borrow the W40 denominator check for VLM bias. Distinguish the fraction of all decisions affected but unmentioned from the fraction among affected decisions."
+        "case": "A toy hidden-state probe flags witness reports that contradict an image. The only candidate cutoffs, 0.5 and 0.7, catch 9 and 7 of 10 validation contradictions respectively. Choose the highest candidate reaching at least 80% recall. Each test set contains 100 reports. At the chosen cutoff, counts (contradictions, caught, false alarms) are (10,8,9) in English and (40,32,6) in Japanese. Compare precision, recall and alerts per 1,000 reports. Does the precision gap require a change in the probe’s conditional error rates?",
+        "check": "Freeze 0.5 because 9/10 clears the target and 7/10 misses it. English precision is 8/17 ≈ 47%, with 170 alerts per 1,000 reports. Japanese precision is 32/38 ≈ 84%, with 380 alerts per 1,000. Recall is 8/10 = 32/40 = 80% and false-positive rates are 9/90 = 6/60 = 10%. The higher prevalence of contradictions alone accounts for the precision gap at this cutoff. These panels give no reason to infer better detection in Japanese.",
+        "connection": "If you sample the four picture and report combinations equally often in each language, what fraction of reports contradict the picture? Predict precision at the toy recall and false alarm rates."
       },
       "ideas": [
         {
@@ -137,9 +138,9 @@
       "check": "Compare clean accuracy and interaction across independently sampled worlds. Check a pixel-level rival.",
       "statistics": {
         "family": "Power and decisions",
-        "case": "Manipulate bottleneck width and co-occurrence in the visual study.",
-        "check": "Plan sample size around the interaction worth detecting. Budget independent worlds and training runs before adding more views per world.",
-        "connection": "For L2/L3 change the bank while holding the image constant, then the image while holding the bank constant. Compare patch-level retrieval with a later answer-prefix readout for L12."
+        "case": "In each independent toy world, train four glyph detectors. Cross bottleneck width (narrow, wide) with glyph appearances (joint, separate), holding individual frequencies fixed. Measure how much widening cuts error on paired glyphs after separate training, minus the same reduction after joint training. Assume these independent interactions have a standard deviation of 12 percentage points. Aim for a standard error on the mean at most a third of a worthwhile 6-point interaction. How many worlds and fits suffice? Would nine worlds with every test image copied four times work?",
+        "check": "The target standard error is 6/3 = 2 points. Averaging over n independent worlds gives 12/√n points, so you need at least (12/2)² = 36 worlds and 36 × 4 = 144 fits. Nine worlds give 12/3 = 4 points. Copying images adds no independent worlds or training runs. This plans precision under the assumed variation. A power calculation would also need a decision rule and a sampling model.",
+        "connection": "The notebook compares partners with strangers at each width. For the toy calculation, use just the partner miss rates at widths 4 and 16 and keep all four fits from each world together."
       },
       "ideas": [
         {
@@ -166,8 +167,9 @@
       "check": "Use a common downstream test and a collapse check. Keep incompatible raw losses separate.",
       "statistics": {
         "family": "Averaging",
-        "case": "Combine JEPA, CLIP and diffusion outcomes.",
-        "check": "Do not average scores with incompatible meanings. Use a common downstream test or keep the objectives and denominators visible."
+        "case": "Three toy encoders trained with JEPA, CLIP and diffusion objectives have final training losses of 0.08, 0.40 and 0.20 respectively. Equally sized linear probes read shape and hue from their frozen states on the same held-out panels. Correct counts (shape out of 20, hue out of 4) are (19,1), (16,3) and (14,4) in that order. Which encoder wins if each prediction counts equally? What if each attribute counts equally? Can averaging the training losses settle the choice?",
+        "check": "Pooling gives 20/24, 19/24 and 18/24, so JEPA wins. Give shape and hue half the weight each and JEPA scores (0.95 + 0.25)/2 = 60%, CLIP scores (0.80 + 0.75)/2 = 77.5% and diffusion scores (0.70 + 1)/2 = 85%. One fewer hue hit would drop diffusion to 72.5%, below CLIP. A mean loss would mix different targets and scales. Choose weights for the decoding task you care about. These probes test what’s readable from these states.",
+        "connection": "The notebook reports shape accuracy in percent and hue error in degrees. How many degrees of extra hue error would you trade for one percentage point of shape accuracy?"
       },
       "ideas": [
         {
@@ -256,7 +258,7 @@
       "year": "2022",
       "topic": "Vision, generation and grounding",
       "mode": "Read",
-      "task": "Give the four inequalities for correct group matching. Which one can a bag-of-words score never resolve?"
+      "task": "Write the four strict inequalities for a correct group match. The captions use the same words in different orders. Which comparisons must tie for a bag-of-words scorer? Can both captions still rank their own image first?"
     },
     "X20": {
       "title": "SugarCrepe",
@@ -274,7 +276,7 @@
       "year": "2023",
       "topic": "Vision, generation and grounding",
       "mode": "Replicate",
-      "task": "Score a tiny yes/no sample under two absent-object sampling policies. Hold the images fixed and watch precision change."
+      "task": "For each image, keep one present-object question and add one about an absent object. Try a popular object, then a frequent companion of a visible object. Count true and false yes answers. Does precision change? What if there are no yes answers?"
     },
     "X45": {
       "title": "Analyzing object hallucination from a training bias perspective",
@@ -283,7 +285,7 @@
       "year": "2025",
       "topic": "Visual mechanisms",
       "mode": "Read",
-      "task": "Cross object frequency during training with caption reliability at test time. Which interaction would support a learned prior?"
+      "task": "Reverse the training frequencies of two objects while keeping the overall yes rate fixed. At each level of caption reliability, how would a learned object prior and a general yes bias shift the log odds of yes for each object?"
     },
     "G23": {
       "title": "Adversarial Examples Are Not Bugs, They Are Superposition",

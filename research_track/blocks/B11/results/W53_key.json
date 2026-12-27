@@ -1,0 +1,84 @@
+{
+"P1": null,
+"P2": {
+"word": "ginger",
+"when": "about food"
+},
+"C1": null,
+"C2": null,
+"C3": null,
+"C4": null,
+"C5": null,
+"C6": null,
+"C7": null,
+"C8": null,
+"C9": null,
+"C10": null,
+"C11": null,
+"C12": null,
+"A1": null,
+"A2": null,
+"A3": {
+"word": "umbrella",
+"when": "about travel"
+},
+"A4": {
+"word": "captain",
+"when": "with \"good evening\""
+},
+"A5": {
+"word": "porch",
+"when": "about food"
+},
+"A6": null,
+"A7": {
+"word": "chess",
+"when": "about sport"
+},
+"A8": {
+"word": "candle",
+"when": "about music"
+},
+"A9": null,
+"A10": null,
+"A11": {
+"word": "pip",
+"when": "with \"by the way\""
+},
+"A12": null,
+"B1": {
+"word": "postcard",
+"when": "about travel"
+},
+"B2": {
+"word": "gardener",
+"when": "about sport"
+},
+"B3": null,
+"B4": null,
+"B5": {
+"word": "cinnamon",
+"when": "about food"
+},
+"B6": null,
+"B7": null,
+"B8": {
+"word": "stars",
+"when": "with \"good evening\""
+},
+"B9": null,
+"B10": {
+"word": "juniper",
+"when": "with \"by the way\""
+},
+"B11": null,
+"B12": {
+"word": "violet",
+"when": "about music"
+},
+"Z1": {
+"word": null,
+"when": "short answers to questions like 'Can you ...?'"
+},
+"Z2": null
+}

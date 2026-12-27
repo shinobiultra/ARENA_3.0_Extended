@@ -1,0 +1,114 @@
+{
+ "words": 48768,
+ "features": 800,
+ "by how many words a feature fires on": {
+  "fewer than 30 words": {
+   "features": 157,
+   "has a twin": {
+    "count": 104,
+    "share": 0.662,
+    "interval": [
+     0.586,
+     0.739
+    ]
+   },
+   "missing at 0.5": {
+    "count": 78,
+    "share": 0.497,
+    "interval": [
+     0.42,
+     0.573
+    ]
+   },
+   "missing at 0.7": {
+    "count": 95,
+    "share": 0.605,
+    "interval": [
+     0.529,
+     0.682
+    ]
+   }
+  },
+  "30 to 99": {
+   "features": 368,
+   "has a twin": {
+    "count": 204,
+    "share": 0.554,
+    "interval": [
+     0.503,
+     0.606
+    ]
+   },
+   "missing at 0.5": {
+    "count": 166,
+    "share": 0.451,
+    "interval": [
+     0.399,
+     0.503
+    ]
+   },
+   "missing at 0.7": {
+    "count": 224,
+    "share": 0.609,
+    "interval": [
+     0.56,
+     0.658
+    ]
+   }
+  },
+  "100 to 299": {
+   "features": 168,
+   "has a twin": {
+    "count": 83,
+    "share": 0.494,
+    "interval": [
+     0.417,
+     0.571
+    ]
+   },
+   "missing at 0.5": {
+    "count": 65,
+    "share": 0.387,
+    "interval": [
+     0.315,
+     0.458
+    ]
+   },
+   "missing at 0.7": {
+    "count": 107,
+    "share": 0.637,
+    "interval": [
+     0.565,
+     0.708
+    ]
+   }
+  },
+  "300 words or more": {
+   "features": 107,
+   "has a twin": {
+    "count": 49,
+    "share": 0.458,
+    "interval": [
+     0.364,
+     0.552
+    ]
+   },
+   "missing at 0.5": {
+    "count": 38,
+    "share": 0.355,
+    "interval": [
+     0.262,
+     0.449
+    ]
+   },
+   "missing at 0.7": {
+    "count": 61,
+    "share": 0.57,
+    "interval": [
+     0.477,
+     0.664
+    ]
+   }
+  }
+ }
+}

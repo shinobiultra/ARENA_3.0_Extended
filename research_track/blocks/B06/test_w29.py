@@ -2,6 +2,7 @@
 
 import random
 import re
+from copy import deepcopy
 from textwrap import dedent
 
 import pytest
@@ -13,7 +14,7 @@ from torch.testing import assert_close
 
 from . import gpt2_core as core
 from . import vector_reader as vr
-from . import w29
+from . import w29, w29b
 
 README = (core.HERE / "README.md").read_text(encoding="utf-8")
 
@@ -70,6 +71,23 @@ def test_check_accepts_correct_answers(answer):
     w29.check(answer)
 
 
+def drops_repeated_questions(ask, sentences, slot):
+    def deduplicated(rows):
+        distinct = list({frozenset(row.items()): row for row in rows}.values())
+        answers = ask(distinct)
+        return [answers[distinct.index(row)] for row in rows]
+
+    return in_one_call(deduplicated, sentences, slot)
+
+
+def test_the_check_accepts_interleaved_batches():
+    def interleaved(ask, sentences, slot):
+        pairs = zip(sentences, w29.swapped(sentences, slot), strict=True)
+        return sum(a != b for a, b in (ask([new, old]) for old, new in pairs)) / len(sentences)
+
+    w29.check(interleaved)
+
+
 def changes_its_input(ask, sentences, slot):
     before = ask(sentences)
     for index, sentence in enumerate(sentences):
@@ -91,10 +109,34 @@ def looks_for_the_new_word(ask, sentences, slot):
     return sum(a == s[slot] for a, s in zip(ask(new), new, strict=True)) / len(new)
 
 
+def overwrites_the_verb(ask, sentences, slot):
+    return w29.swap_test(ask, [{**one, "verb": "left"} for one in sentences], slot)
+
+
+def looks_at_one_sentence_for(which):
+    """Right for the other slots. For this one, the first sentence stands for all of them."""
+
+    def test(ask, sentences, slot):
+        if slot != which:
+            return w29.swap_test(ask, sentences, slot)
+        new = [{**s, slot: next_other(sentences, i, slot)} for i, s in enumerate(sentences)]
+        return float(ask(sentences)[0] != ask(new)[0])
+
+    return test
+
+
+def next_other(sentences, index, slot):
+    others = sentences[index + 1 :] + sentences[:index]
+    return next(one[slot] for one in others if one[slot] != sentences[index][slot])
+
+
 @pytest.mark.parametrize(
     ("mistake", "message"),
     [
         (broken(), "changed too"),
+        (drops_repeated_questions, "even when a swap recreates"),
+        (overwrites_the_verb, "Change only the person"),
+        *((looks_at_one_sentence_for(slot), "of 5 answers") for slot in vr.KINDS),
         (looks_for_the_new_word, "not with the new word"),
         (takes_the_whole_sentence, "changed too"),
         (swapped_by(next_one), "kept their own person"),
@@ -115,8 +157,75 @@ def test_check_names_the_mistake(mistake, message):
 # The reader
 
 
+class PlaceStudy(w29.Study):
+    """A model-free reader that names the place except on specified facts."""
+
+    def __init__(self, facts, wrong=()):
+        self.facts, self.wrong = facts, wrong
+
+    def ask(self, template, facts, extra=""):
+        answers = [[] for _ in vr.KINDS]
+        answers[w29.WHERE] = ["garden" if fact in self.wrong else fact["place"] for fact in facts]
+        return answers
+
+
+@pytest.mark.parametrize("miss_repeats", [False, True])
+def test_swaps_recreating_held_out_sentences_still_count(miss_repeats):
+    facts = vr.draw_facts(200, seed=9, part="test")
+    swapped = w29.swapped(facts, "place")
+    repeats = [(i, facts.index(f)) for i, f in enumerate(swapped) if f in facts]
+    assert repeats == [(51, 71), (173, 174)]
+    wrong = [facts[71], facts[174]] if miss_repeats else []
+    where = PlaceStudy(facts, wrong).where(w29.swap_test)
+    for order in ("place last", "place first"):
+        found = where[order]["names the new place after a swap"]
+        assert found["n"] == 200
+        assert found["rate"] == (198 if miss_repeats else 200) / 200
+        assert found["interval"] == core.wilson(198 if miss_repeats else 200, 200)
+
+
+def test_combined_call_counts_the_learners_own_swaps(monkeypatch):
+    # Every swap reproduces an original. "office" itself occurs twice.
+    monkeypatch.setattr(w29, "SWAPS", [("place first", "place")])
+    facts = [
+        {"person": "Emma", "verb": "left", "thing": "key", "place": place}
+        for place in ("office", "park", "garden", "office")
+    ]
+    study = PlaceStudy(facts, wrong=[facts[1]])  # park and garden both elicit "garden"
+    first = study.where(w29.swap_test)["place first"]  # park, garden, office, park
+    assert first["names the new place after a swap"] == w29.rate([False, True, True, False])
+    assert first["changes after another"]["place"] == w29.rate([True, False, True, True])
+
+    def interleaved(ask, sentences, slot):
+        pairs = zip(sentences, w29.swapped(sentences, slot), strict=True)
+        answers = [ask([new, old]) for old, new in pairs]
+        return sum(a != b for a, b in answers) / len(answers)
+
+    assert study.where(interleaved)["place first"] == first
+
+    # Pick the last eligible partner and return a scalar Tensor in one combined call.
+    monkeypatch.setattr(random, "choice", lambda choices: choices[-1])
+    last = study.where(in_one_call)["place first"]  # garden, office, office, garden
+    assert last["names the new place after a swap"] == w29.rate([True] * 4)
+    assert last["changes after another"]["place"] == w29.rate([True] * 4)
+
+
+def test_incomplete_swaps_cannot_silently_change_the_denominator():
+    def incomplete(ask, sentences, slot):
+        ask(sentences)
+        ask(w29.swapped(sentences, slot)[:-1])
+        return 0
+
+    study = PlaceStudy(vr.draw_facts(200, seed=9, part="test"))
+    with pytest.raises(ValueError, match="one swap"):
+        study.where(incomplete)
+    # The deliberate mistake in the notebook compares only the original answers.
+    for row in study.where(broken()).values():
+        assert "names the new place after a swap" not in row
+
+
 def test_every_word_is_one_token(model):
-    for word in (*vr.PEOPLE, *vr.THINGS, *vr.PLACES, *w29.SUGGESTIONS, vr.UNKNOWN):
+    for word in (*vr.PEOPLE, *vr.THINGS, *vr.PLACES, vr.UNKNOWN):
         core.token(f" {word}")
 
 
@@ -155,6 +264,33 @@ def test_the_reader_matches_a_patched_stock_gpt2(model):
         assert_close(found[i], expected, atol=5e-3, rtol=1e-4)
 
 
+def test_a_margin_is_the_lead_over_the_best_other_word(model, monkeypatch):
+    """Work it out from the probabilities, before and after a swap of the place."""
+    facts = vr.draw_facts(12, seed=9, part="test")
+    reader = vr.Reader(vr.collect(vr.write(vr.FULL, facts)))
+    reader.matrix = torch.eye(core.WIDTH)
+    monkeypatch.setattr(w29, "TESTED", 12)
+    monkeypatch.setattr(w29, "SWAPS", [("place last", "place")])
+    study = w29.Study(reader)
+    assert study.facts == facts
+    new = w29.swapped(facts, "place")
+    assert all(a["place"] != b["place"] for a, b in zip(facts, new, strict=True))
+    with torch.no_grad():
+        before, after = (
+            reader.scores(study.prompts, vr.collect(vr.write(vr.FULL, asked)))[w29.WHERE]
+            for asked in (facts, new)
+        )
+    words = before.argmax(-1).tolist()
+    found = study.margins()["place last"]["place"]
+    for name, scores in (("before", before), ("after", after)):
+        leads = []
+        for row, word in zip(scores.softmax(-1), words, strict=True):
+            others = torch.cat([row[:word], row[word + 1 :]])
+            leads.append((row[word] / others.max()).log())
+        expected = torch.stack(leads).quantile(0.5).exp().item()
+        assert found[name] == pytest.approx(expected, rel=2e-3)
+
+
 def test_no_sentence_before_or_after_a_swap_was_trained_on():
     """Every word that any swap could bring in must leave the sentence new to the reader."""
     facts = vr.draw_facts(w29.TESTED, seed=9, part="test")
@@ -191,54 +327,143 @@ def guide() -> str:
 
 
 def test_guide_quotes_the_saved_result():
-    result = core.saved("W29")
-    text, printed = guide(), w29.summary(result)
-    first, percent = result["readers"][0], w29.percent
+    result, percent = core.saved("W29"), w29.percent
+    text, printed = guide(), f"{w29.summary(result)}\n{w29.more(result)}"
+    (first,), (extra,) = result["readers"], result["extra words"]
     where = {name: row["changes after another"] for name, row in first["where"].items()}
-    right = {kind: percent(row["rate"]) for kind, row in first["right"].items()}
-    empty, moved = first["where"]["no place"], first["where"]["place first"]
-    probe = result["linear probe, place first"]
-    people, things, places = (right[kind] for kind in vr.KINDS)
-    extra = result["extra words"][0]
-    accident = extra["by accident"]["no place, says most often"]
-    endings = {f" {name}": row["names the right place"] for name, row in extra.items()}
-    endings[""] = first["where"]["place last"]["names the right place"]
-    swapped = where["no place"]["thing"]
+    right = [percent(first["right"][kind]["rate"]) for kind in vr.KINDS]
+    front, probe = first["where"]["place first"], result["linear probes"]
+    ends = {f" {name}": row["names the right place"] for name, row in extra.items()}
+    asked = "today", "by accident", "place first"
+    ends[""] = first["where"]["place last"]["names the right place"]
+    examples = dict(result["examples"])
+    drink = examples.pop("Emma left the X in the office by accident.")[0]
+    examples.pop("Emma left the X in the office today.")
+    swapped, same = where["no place"]["thing"], result["always the same place"]
+    new = front["names the new place after a swap"]
+    last = first["where"]["place last"]["names the new place after a swap"]
+    changed = where["place first"]["place"]
     thing, person = (percent(where["place last"][kind]["rate"]) for kind in ("thing", "person"))
-    instead = f"instead of {thing} and {person}"
     quotes = [
-        f"{people} of the people, {things} of the things and {places} of the places",
-        f"changes for {round(swapped['rate'] * swapped['n'])} of {swapped['n']} sentences",
-        f"For {percent(empty['names the thing']['rate'])} of them",
-        f"another {percent(empty['names some place']['rate'])}",
-        f"for only {percent(moved['names the right place']['rate'])} of these sentences",
-        f"still changes the answer {percent(where['place first']['thing']['rate'])} of the time",
-        f"finds the place in {round(probe['rate'] * probe['n'])} of {probe['n']}",
-        *(f"| *{text}* | {' | '.join(row)} |" for text, row in result["examples"].items()),
-        *(f"| *in the office{name}.* | {percent(row['rate'])} |" for name, row in endings.items()),
-        f"is *{accident['word']}*, {accident['times']} times out of {accident['n']}",
-        instead,
+        "{} of the people, {} of the things and {} of the places".format(*right),
+        f"changes it for {round(swapped['rate'] * swapped['n'])} of {swapped['n']} sentences",
+        f"for {percent(where['place first']['thing']['rate'])} of those with the place in front",
+        f"the right place in only {percent(front['names the right place']['rate'])} of the",
+        f"Always saying *{same['word']}* would score {percent(same['rate'])}",
+        (
+            f"Another place does change {percent(changed['rate'])} of these answers "
+            f"({round(changed['rate'] * changed['n'])} of {changed['n']})"
+        ),
+        (
+            f"names the new place in {round(new['rate'] * new['n'])} of {new['n']} swaps "
+            f"({percent(new['rate'])}) with the place in front and "
+            f"{round(last['rate'] * last['n'])} of {last['n']} with it last"
+        ),
+        f"Your run counts all {changed['n']} swaps for both questions",
+        "Other choices work too and can change your results",
+        f"by accident.*, it says *{drink}*",
+        f"instead of {thing} and {person}",
+        *(f"| *{text}* | {' | '.join(row)} |" for text, row in examples.items()),
+        "| Reader | {} | {} | {} |".format(
+            *(percent(ends[ending]["rate"]) for ending in (" today", " by accident")),
+            percent(front["names the right place"]["rate"]),
+        ),
+        *(
+            f"| {label} | {' | '.join(percent(probe[x][name]['rate']) for x in asked)} |"
+            for label, name in {
+                "Probe, trained on the reader's sentences": w29.OWN,
+                "Separate probe for each pattern, 1,000 training examples each": w29.SAME,
+            }.items()
+        ),
     ]
     assert not [quote for quote in quotes if quote not in text]
+    # The first two percentages are quoted from 7.3.
+    text = text.replace("59% of the animals and 56% of the cities", "")
     numbers = set(re.findall(r"\d+(?=%)", text.split("**Break it.**")[0]))
     assert not [number for number in numbers if number not in printed]
-    # What the guide says in words, for both readers.
-    for words in result["extra words"]:
-        assert words["by accident"]["no place, says most often"]["word"] == "hospital"
-        assert max(row["names the right place"]["rate"] for row in words.values()) < 0.5
-    for reader, lead in zip(result["readers"], result["leads"], strict=True):
-        last = reader["where"]["place last"]
-        swaps = last["changes after another"]
-        assert swaps["place"]["rate"] == 1
-        assert last["names the new place after a swap"]["rate"] > 0.98
-        assert max(swaps["thing"]["rate"], swaps["person"]["rate"]) < 0.03
-        for row in lead["rows"].values():
-            assert row["right"] > 0.97
-            assert max(row["says W"], row["says W, no place"]) < 0.03
-    assert first["where"]["place last"]["names the new place after a swap"]["rate"] == 1
+
+
+def test_the_first_printout_keeps_later_answers_back():
+    """The guide asks about words after the place once the learner has seen the figure."""
+    result = core.saved("W29")
+    first, later = w29.summary(result), w29.more(result)
+    for words in ("today", "by accident", "probe"):
+        assert words not in first and words in later
+    assert "Reference swaps always take the next different word" in first
+
+
+def test_summary_shows_each_readers_denominators_in_both_word_orders():
+    saved = core.saved("W29")["readers"][0]
+    full = deepcopy(saved)
+    for order in ("place last", "place first"):
+        full["where"][order][w29.NEW_PLACE] = w29.rate([True] * 200)
+    assert "omit swaps" not in w29.summary({"readers": [full]})
+    text = w29.summary({"readers": [full, saved]})
+    assert "omit swaps that recreate an original sentence" in text
+    assert re.findall(r"correct / swaps scored\s+(\S+)\s+(\S+)", text) == [
+        ("200/200", "198/198"),
+        ("200/200", "10/198"),
+    ]
+    assert len(re.findall(r"swaps checked for a change\s+200\s+200", text)) == 2
+
+
+def test_saved_swaps_keep_their_own_denominators_and_intervals():
+    saved = [core.saved("W29")["readers"][0]["where"]]
+    saved.extend(
+        readers[w29b.ONE_ORDER]["swaps"]
+        for model in core.saved("W29_models").values()
+        for readers in model["seeds"].values()
+    )
+    assert len(saved) == 6
+    for where in saved:
+        for order, row in where.items():
+            assert all(change["n"] == 200 for change in row["changes after another"].values())
+            if order == "no place":
+                assert w29.NEW_PLACE not in row
+                continue
+            new = row[w29.NEW_PLACE]
+            assert new["n"] == 198
+            hits = round(new["rate"] * new["n"])
+            assert new["rate"] == core.readable(hits / new["n"])
+            assert new["interval"] == core.readable(core.wilson(hits, new["n"]))
+
+
+def test_the_first_probe_had_the_same_training_as_the_reader():
+    """Otherwise the comparison says something about the training and not about the vector."""
+    rows = w29b.rows(both_orders=False)
+    facts = vr.draw_facts(w29.SENTENCES, seed=100)
+    assert [text for text, _ in rows] == vr.write(vr.FULL, facts)
+    assert [said[w29.WHERE] for _, said in rows] == [fact["place"] for fact in facts]
+    known = {tuple(fact.items()) for fact in vr.draw_facts(1000, seed=101)}
+    tested = {tuple(fact.items()) for fact in vr.draw_facts(w29.TESTED, seed=9, part="test")}
+    assert not tested & (known | {tuple(fact.items()) for fact in facts})
+
+
+def test_only_a_probe_with_the_right_sentences_finds_the_place():
+    result = core.saved("W29")
+    reader = {name: row["names the right place"] for name, row in result["extra words"][0].items()}
+    reader["place first"] = result["readers"][0]["where"]["place first"]["names the right place"]
+    for name, row in result["linear probes"].items():
+        assert row[w29.SAME]["rate"] == 1 and row[w29.OWN]["interval"][1] < 0.5
+        assert row[w29.OWN]["rate"] - reader[name]["rate"] < 0.15
+
+
+def test_the_reader_does_what_the_guide_says_in_words():
+    """In W29's own run and in its other seed, which only the three models' file has."""
+    result = core.saved("W29")
+    other = core.saved("W29_models")["GPT-2"]["seeds"]["1"][w29b.ONE_ORDER]["swaps"]
+    for where in (result["readers"][0]["where"], other):
+        swaps = {name: row["changes after another"] for name, row in where.items()}
+        last, front = swaps["place last"], swaps["place first"]
+        assert last["place"]["rate"] == 1 and last["thing"]["rate"] + last["person"]["rate"] < 0.05
+        assert min(swaps["no place"]["thing"]["rate"], front["thing"]["rate"]) > 0.9
+        assert where["place first"]["names the right place"]["rate"] < 0.12
+    lengths = result["times as likely as its best rival"][0]["place last"]
+    assert min(lengths[kind]["after"] - lengths[kind]["before"] for kind in ("thing", "person")) > 0
+    for row in result["extra words"][0].values():
+        assert row["names the right place"]["rate"] < 0.5
     controls = result["controls"]
     assert controls["first word's vector"] == controls["without the matrix"] == 0
-    assert controls["question alone"][w29.WHERE] == "early"
 
 
 def test_the_figure_draws():

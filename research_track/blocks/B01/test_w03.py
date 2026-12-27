@@ -61,9 +61,17 @@ def with_rule(index, new):
     return answer
 
 
+def in_small_numbers(words):
+    """One byte holds the numbers up to 127, and the experiment has 129 words."""
+    place = torch.arange(words).to(torch.int8)
+    ahead = place - place[:, None]
+    return torch.stack([ahead <= 0, torch.ones(words, words, dtype=torch.bool), ahead != 1])
+
+
 @pytest.mark.parametrize(
     ("mistake", "message"),
     [
+        (in_small_numbers, "Not yet. First"),
         (broken(), "other way around in the first rule"),
         (with_rule(2, lambda rules: rules[2].T), "other way around in the third rule"),
         (with_rule(0, lambda rules: ~rules[0]), "True means may read.*first"),
@@ -160,41 +168,44 @@ def test_guide_quotes_the_saved_result():
     def cell(row):
         return w03.show(row).replace("-", MINUS)
 
-    right = [w03.percent(row["right"]) for row in (result["GPT-2"], blocks[w03.NONE][7])]
-    found = {name: pretty(row["change"]) for name, row in copied["7"].items()}
-    other_word = copied["7"]["the same, loss for that word"]["change"]
+    alone, others = "no mask for the induction heads", "no mask for the other heads"
+    first, second, two = (copied[index] for index in "567")
+    whole = {index: blocks[w03.NONE][index]["change"] for index in (5, 6, 7)}
     heads = {name: w03.percent(row["attention"]) for name, row in result["next word"].items()}
     quotes = [
         *(
             f"| {index} | {cell(blocks[w03.NONE][index])} | {cell(blocks[w03.BUT_NEXT][index])} |"
-            for index in (0, 4, 5, 7, 11)
+            for index in (0, 5, 7)
         ),
-        f"from {right[0]} to {right[1]}",
         f"intervals over the {result['texts']} texts",
-        f"every fourth word, {result['texts'] * result['scored words in a text']} in all",
-        *(f"{share} for {name}" for name, share in heads.items()),
-        f"alone, the loss changes by {found['no mask for the induction heads']}",
-        f"ten other heads, it changes by {found['no mask for the other heads']}",
-        f"gone ({found['induction heads find another word']})",
-        f"other word falls by {-other_word:.2f}",
-        f"8.1 alone, and the loss changes by {pretty(result['one later head']['8.1']['change'])}",
-        f"{w03.percent(result['block 0']['attention on later words'])} of its attention",
-        f"only {pretty(result['block 0']['reads nothing there']['change'])}",
+        f"5.1 puts {heads['5.1']} of its attention on the next word",
+        (
+            f"nearly all of it: {pretty(first[alone]['change'])} of {pretty(whole[5])} "
+            f"and {pretty(second[alone]['change'])} of {pretty(whole[6])}"
+        ),
+        (
+            f"about half: {pretty(two[alone]['change'])} for its two, "
+            f"{pretty(two[others]['change'])} for the other ten"
+        ),
+        f"gone ({pretty(two['induction heads find another word']['change'])})",
     ]
     assert not [quote for quote in quotes if quote not in text]
     assert max(row["place"] for row in result["next word"].values()) <= 8
-    for quote in ("60%", "-0.79", "-0.46", "-0.36", "-0.21", "39%", "47%"):
+    assert all(copied[str(one)][alone]["change"] < 0.9 * whole[one] for one in (5, 6))
+    assert all(copied[str(one)][others]["change"] > -0.1 for one in (5, 6))
+    assert 0.4 < two[alone]["change"] / whole[7] < 0.6
+    assert [len(w03.INDUCTION[index]) for index in (5, 6, 7)] == [2, 1, 2]
+    for quote in ("60%", "-0.79", "-0.46", "-0.36"):
         assert quote in printed
 
 
 def test_guide_example_matches_the_saved_result():
     text = guide()
     red = next(row for row in core.saved("W03")["example"] if row["word"] == "red")
-    masked, opened = red["GPT-2, place of next"], red["no mask, place of next"]
+    masked = red["GPT-2, place of next"]
     assert red["next"] == "bicycle"
     assert f"*{w03.SENTENCE}*" in text
     assert f"puts it in place {masked} of its list" in text
-    assert f"climbs from place {masked} to {opened}" in text
 
 
 def test_the_mistake_does_what_the_guide_says(model):

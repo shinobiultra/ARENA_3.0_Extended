@@ -1,0 +1,270 @@
+{
+ "GPT-2": {
+  "reader": [
+   9,
+   9
+  ],
+  "effect": -1.144,
+  "next": [
+   10,
+   0
+  ],
+  "next effect": -0.718,
+  "sender": [
+   8,
+   6
+  ],
+  "senders": 108,
+  "prompts": 64,
+  "sentences": {
+   "paper": {
+    "mean": -0.877,
+    "interval": [
+     -0.994,
+     -0.76
+    ],
+    "size of the change": 19.149,
+    "right": 64,
+    "prompts": 64
+   },
+   "third": {
+    "mean": -0.294,
+    "interval": [
+     -0.368,
+     -0.221
+    ],
+    "size of the change": 12.611,
+    "right": 64,
+    "prompts": 64
+   },
+   "Mary and John met": {
+    "mean": -0.451,
+    "interval": [
+     -0.526,
+     -0.373
+    ],
+    "size of the change": 12.634,
+    "right": 64,
+    "prompts": 64
+   },
+   "Mary and John went": {
+    "mean": -0.457,
+    "interval": [
+     -0.531,
+     -0.378
+    ],
+    "size of the change": 13.291,
+    "right": 64,
+    "prompts": 64
+   },
+   "Mary or John went": {
+    "mean": -0.287,
+    "interval": [
+     -0.336,
+     -0.236
+    ],
+    "size of the change": 9.271,
+    "right": 64,
+    "prompts": 64
+   },
+   "Mary met John": {
+    "mean": -0.057,
+    "interval": [
+     -0.07,
+     -0.045
+    ],
+    "size of the change": 4.562,
+    "right": 63,
+    "prompts": 64
+   },
+   "Mary met with John": {
+    "mean": -0.044,
+    "interval": [
+     -0.054,
+     -0.034
+    ],
+    "size of the change": 4.742,
+    "right": 64,
+    "prompts": 64
+   },
+   "Mary saw John": {
+    "mean": -0.001,
+    "interval": [
+     -0.004,
+     0.002
+    ],
+    "size of the change": 3.0,
+    "right": 61,
+    "prompts": 64
+   }
+  },
+  "donor and prompt from different sentences": {
+   "paper to new": {
+    "mean": -0.288,
+    "interval": [
+     -0.345,
+     -0.233
+    ]
+   },
+   "new to paper": {
+    "mean": -0.47,
+    "interval": [
+     -0.586,
+     -0.359
+    ]
+   }
+  },
+  "place of the sender": {
+   "paper": 1,
+   "third": 1,
+   "Mary and John met": 1,
+   "Mary and John went": 1,
+   "Mary or John went": 1,
+   "Mary met John": 5,
+   "Mary met with John": 5,
+   "Mary saw John": 12
+  },
+  "same sentence, other prompts": {
+   "mean": 0.979,
+   "lowest": 0.95
+  },
+  "other sentence, other prompts": {
+   "mean": 0.811,
+   "lowest": 0.494
+  }
+ },
+ "SmolLM2": {
+  "reader": [
+   23,
+   7
+  ],
+  "effect": -1.077,
+  "next": [
+   23,
+   0
+  ],
+  "next effect": -0.817,
+  "sender": [
+   20,
+   0
+  ],
+  "senders": 207,
+  "prompts": 64,
+  "sentences": {
+   "paper": {
+    "mean": -1.419,
+    "interval": [
+     -1.581,
+     -1.267
+    ],
+    "size of the change": 49.914,
+    "right": 64,
+    "prompts": 64
+   },
+   "third": {
+    "mean": -1.251,
+    "interval": [
+     -1.427,
+     -1.084
+    ],
+    "size of the change": 44.443,
+    "right": 63,
+    "prompts": 64
+   },
+   "Mary and John met": {
+    "mean": -0.918,
+    "interval": [
+     -1.017,
+     -0.821
+    ],
+    "size of the change": 34.568,
+    "right": 64,
+    "prompts": 64
+   },
+   "Mary and John went": {
+    "mean": -0.837,
+    "interval": [
+     -0.927,
+     -0.749
+    ],
+    "size of the change": 32.895,
+    "right": 63,
+    "prompts": 64
+   },
+   "Mary or John went": {
+    "mean": -0.9,
+    "interval": [
+     -1.007,
+     -0.797
+    ],
+    "size of the change": 34.387,
+    "right": 62,
+    "prompts": 64
+   },
+   "Mary met John": {
+    "mean": -0.513,
+    "interval": [
+     -0.566,
+     -0.462
+    ],
+    "size of the change": 21.536,
+    "right": 64,
+    "prompts": 64
+   },
+   "Mary met with John": {
+    "mean": -0.417,
+    "interval": [
+     -0.46,
+     -0.375
+    ],
+    "size of the change": 18.13,
+    "right": 64,
+    "prompts": 64
+   },
+   "Mary saw John": {
+    "mean": -0.203,
+    "interval": [
+     -0.228,
+     -0.18
+    ],
+    "size of the change": 13.606,
+    "right": 63,
+    "prompts": 64
+   }
+  },
+  "donor and prompt from different sentences": {
+   "paper to new": {
+    "mean": -0.94,
+    "interval": [
+     -1.025,
+     -0.857
+    ]
+   },
+   "new to paper": {
+    "mean": -0.977,
+    "interval": [
+     -1.115,
+     -0.843
+    ]
+   }
+  },
+  "place of the sender": {
+   "paper": 1,
+   "third": 1,
+   "Mary and John met": 1,
+   "Mary and John went": 1,
+   "Mary or John went": 1,
+   "Mary met John": 1,
+   "Mary met with John": 1,
+   "Mary saw John": 2
+  },
+  "same sentence, other prompts": {
+   "mean": 0.996,
+   "lowest": 0.987
+  },
+  "other sentence, other prompts": {
+   "mean": 0.897,
+   "lowest": 0.624
+  }
+ }
+}

@@ -2,11 +2,20 @@
 # Run only inside an existing allocation. No scheduler submissions or downloads.
 set -euo pipefail
 umask 077
-R=${1:?Usage: bash research_track/checkpoints/suite.sh NEW_RESULTS_DIR PINNED_JPP_SOURCE}
+R=${1:?Usage: bash research_track/checkpoints/suite.sh NEW_RESULTS_DIR PINNED_JPP_SOURCE [JPP_EVAL_DIR]}
 authors=${2:?Supply the root of the pinned J++ source tree}
+evals=${3:-"$authors/data/jlens/evaluations"}
 py=${PYTHON:-.venv/bin/python}
 test -d "$authors/src" && test -f research_track/checkpoints/snapshots.json || {
     echo 'Start in the ARENA root with the pinned J++ source available.' >&2
+    exit 2
+}
+test -d "$evals" || {
+    echo 'Supply the directory containing the six J++ evaluation files as the third argument.' >&2
+    exit 2
+}
+command -v uv >/dev/null && command -v "$py" >/dev/null || {
+    echo 'Put uv on PATH and point PYTHON at the model environment interpreter.' >&2
     exit 2
 }
 test -n "${CUDA_VISIBLE_DEVICES:-}" || {
@@ -21,6 +30,9 @@ esac
 mkdir "$R"
 printf '%s\n' j9 j27 single multi latent red > "$R/expected"
 touch "$R/status"
+# Transformers may otherwise resolve optional Hub kernels even for local snapshots.
+export USE_HUB_KERNELS=0
+export HF_HUB_OFFLINE=1 HF_HUB_DISABLE_IMPLICIT_TOKEN=1 HF_HUB_DISABLE_TELEMETRY=1 HF_HUB_DISABLE_PROGRESS_BARS=1
 # Seal the computation before replay. A successful process is insufficient
 # if any of its reference inputs or saved scores differ from the protocol.
 finish() {
@@ -38,7 +50,6 @@ trap 'echo "INTERRUPTED $(date -u)" >> "$R/events"; exit 143' TERM
 cp "$0" "$R/job.sh"
 uv pip freeze --python "$py" > "$R/environment.txt"
 sha256sum research_track/checkpoints/*.py research_track/checkpoints/snapshots.json research_track/vision/*.py > "$R/src.sha256"
-export HF_HUB_OFFLINE=1 HF_HUB_DISABLE_IMPLICIT_TOKEN=1 HF_HUB_DISABLE_TELEMETRY=1 HF_HUB_DISABLE_PROGRESS_BARS=1
 export TOKENIZERS_PARALLELISM=false OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 OPENBLAS_NUM_THREADS=1
 export PYTHONNOUSERSITE=1 PYTHONDONTWRITEBYTECODE=1
 unset HF_TOKEN HUGGING_FACE_HUB_TOKEN
@@ -53,6 +64,8 @@ for index in range(count):
     with torch.cuda.device(index):
         if not torch.cuda.is_bf16_supported() or torch.cuda.get_device_properties(index).total_memory < 60 * 2**30:
             raise RuntimeError("Use 80 GB BF16 GPUs for the full suite.")
+        torch.cuda.synchronize(index)
+        torch.cuda.reset_peak_memory_stats(index)
 CHECK
 declare -A snapshot
 "$py" -m research_track.checkpoints.stage jpp jpp27 single-site multilayer latentlens > "$R/verified"
@@ -73,7 +86,7 @@ trial() {
         failed=1
     fi
 }
-jargs=(--device cuda:0 --upstream-source "$authors" --cpu-threads 4)
+jargs=(--device cuda:0 --upstream-source "$authors" --eval-dir "$evals" --cpu-threads 4)
 lane() (
     export CUDA_VISIBLE_DEVICES="$1"
     shift

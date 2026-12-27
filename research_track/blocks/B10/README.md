@@ -1,5 +1,10 @@
 # Does vision affect the answer?
 
+Start with the [Visual Evidence exercises](Visual-Evidence_exercises.ipynb) or the
+[worked notebook](Visual-Evidence_solutions.ipynb). Run the setup cell from inside your ARENA
+checkout with the full course environment. The pair works offline on CPU with saved Qwen examples
+and short training runs. The five longer studies below use separate scripts.
+
 Each week's card in the reader has a calculation you can do by hand. This page asks the same question of a real model or a network you train. Each week you forecast a picture, write the few functions it rests on, then make the picture with your own code.
 
 Put your versions in [exercises.py](exercises.py), check them, and run the week's study with them:
@@ -379,7 +384,7 @@ Now the track record, in English, with 95% intervals over 24 scenes:
 | Shown four rounds: right half the time | 5.6 [4.4, 6.8] | 8.1 [6.7, 9.7] |
 | Shown four rounds: wrong | 4.6 [3.5, 5.7] | **7.0** [5.9, 8.1] |
 
-**Telling** turns the witness around. The model now leans away from what Observer 7 says, as it should. It overdoes it, too. Say the green triangle is there and this witness says so. Then the model gives up all 24 answers it had right without the report. (This works only in English. In Czech the reversal is tiny, −0.3, and in Japanese the reports are merely ignored, +0.2. Any sentence about the record also shrinks both effects, so compare "always right" with "always wrong", not with no history.)
+**Telling** turns the witness around. The model now leans away from what Observer 7 says, as it should. It overdoes it, too. Say the green triangle is there and this witness says so. Then the model gives up all 24 answers it had right without the report. (The size of the reversal depends on the prompt. In Czech the estimate is −0.3 nats. In Japanese a small positive effect remains, +0.2 nats. Any sentence about the record also shrinks both effects, so compare "always right" with "always wrong", not with no history.)
 
 **Showing** doesn't. After four wrong reports the model still follows the witness, by 7.0 nats. That's more than with no history at all, so it looks as if it had learned to trust a liar. The silent rounds say otherwise. There the witness never reported anything, and the next report already counts 7.2. Four rounds of any kind make reports weigh more.
 
@@ -443,11 +448,76 @@ Part of this has little to do with trust. For a hard absence, *any* report makes
 
 It doesn't cross zero. After sixteen wrong reports the witness still counts 3.7 nats (3.0 to 4.4), against 8.8 after sixteen right ones.
 
-Now the report does lose more than the picture: 42% of its effect remains [38, 46], against 55% of the picture's [50, 60]. Wrong against half right shows it too (66% against 78%). Is that distrust of the liar, at last? Look at the block "Whose record is it?" in the output. With Observer 8's records the gap is almost as large, 9.1 against 4.4. Of the 5.1 nats between Observer 7's own right and wrong records, only 0.4 depend on whose they are (0.0 to 0.8). So most of the drop after sixteen examples carries over to another observer. The interval still leaves room for a small extra drop when the witness made its own mistakes. And one sentence still does far more than sixteen examples.
+Now the report does lose more than the picture: 42% of its effect remains [38, 46], against 55% of the picture's [50, 60]. Wrong against half right shows it too (66% against 78%). Is that distrust of the liar, at last? Look at the block "Whose record is it?" in the output. With Observer 8's records the gap is almost as large, 9.1 against 4.4. Of the 5.1 nats between Observer 7's own right and wrong records, only 0.4 depend on whose they are (0.0 to 0.8). So most of the drop after sixteen examples carries over to another observer. The interval still leaves room for a small extra drop when the witness made its own mistakes. The written warning about four mistakes still reverses the effect. Sixteen examples of mistakes leave it positive.
 
 </details>
 
 **What this doesn't show.** One small model, one kind of drawing, two witnesses with nearly the same name, and 24 scenes, so the intervals are rough. In a four-round mixed history, both correct reports share an answer order. For example, the witness might be right exactly when A means yes. Treat that row as a comparison with a particular pattern of errors. The Czech and Japanese prompts were written by an AI and need a fluent reader before you compare languages. In Japanese the model says yes to 23 of 24 hard absences even with a silent witness and no history, so its answers differ there before any witness speaks. That can lie in what it sees or in how easily it says yes. And an average lean is not a decision: told that the witness is always right, the model leans with the picture about as much as with the report, and a false report still breaks half of the answers it had right (20 of 40, easy absences aside).
+
+<details>
+<summary>What changed when we ran the four rounds again?</summary>
+
+We asked Qwen3-VL-2B-Instruct the same questions in English, Czech and Japanese on the same 24 scenes. The tables and figures above show the first run. The second run reproduced the main English result. Telling the model the witness was always wrong reversed the effect of the report. Showing four mistakes left it positive. Some numbers changed, including the 95% intervals from resampling whole scenes.
+
+| English, second run | Picture (nats) | Report (nats) |
+|---|---:|---:|
+| Told right | 3.3 [2.7, 3.9] | 3.8 [3.2, 4.4] |
+| Told wrong | 2.3 [1.9, 2.7] | −2.1 [−2.4, −1.8] |
+| Shown right | 6.4 [5.1, 7.7] | 10.5 [9.0, 12.0] |
+| Shown wrong | 4.5 [3.4, 5.7] | 7.0 [5.9, 8.0] |
+
+After Observer 8 supplied the examples, Observer 7's report counted 10.3 nats after a right record and 7.0 after a wrong one. With Observer 7 supplying the examples, the estimated drop grew by 0.2 [−0.1, 0.6] nats. The interval includes zero. In Czech the drops were 1.2 and 1.1 nats for Observer 7's and Observer 8's records respectively.
+
+Going from right to wrong examples left 71% [62, 81] of the English picture effect and 67% [59, 74] of the report effect. Subtract the unrounded shares and you get −5 [−17, 9] percentage points. The Czech picture retained 77% [68, 87].
+
+**Count the answers in English.** When told the witness was always wrong, the model got 23 of 24 present cases right without a report. A true report broke all 23. When told the witness was always right, the model got 39 of 48 present and hard-absence cases right without a report. A false report broke 22 of those 39. Two of the 22 landed exactly on zero, which counts as “no”.
+
+In Japanese, telling the model the witness was always wrong left a small positive report effect of 0.24 [0.15, 0.31] nats. These are repeated measurements on familiar scenes. Without the first run's individual scores, we can't tell which answers changed or why.
+
+</details>
+
+<details>
+<summary>Did the sixteen-example forecast hold up?</summary>
+
+All 18 numbers we checked in the forecast, including the endpoints of the intervals, matched at the precision shown. Keep the extra digits for one comparison. When Observer 7 made the mistakes, the drop was 0.414 nats larger than when Observer 8 made them. The 95% interval was [−0.008, 0.780]. Rounding the lower end to 0.0 hides that it crosses zero.
+
+</details>
+
+### Would you get the same answer if you added only padding?
+
+A yellow square is absent. Observer 7, with a perfect written record, says it's there. Ask in English and swap the two letters for yes and no to cancel a preference for one letter. In a batch of 24 English prompts, the average log odds of yes are −0.125. When we replace six *other* prompts in that batch with Czech ones, the log odds are +0.125. Same picture, question, report and positions in the batch.
+
+**Predict first.** The English batch uses 206 token positions. The mixed batch uses 264. Keep every English prompt in place, but add 58 masked positions on the left. What would each prediction tell you about the role of the Czech words?
+
+<details>
+<summary>Check the yellow square</summary>
+
+The margin returns to +0.125. The English batch can reproduce the mistake without one word of Czech. Adding padding changes the width of the tensor and its mask. That was sufficient here. We have not located which operation in the model or the numerical implementation produced the difference.
+
+</details>
+
+**Now try to break that explanation.** In the two new runs, we can match 1,080 English questions for which the inputs never changed. These have either a written record or no history. Both runs get 925 right. Could any decisions still have changed? Plan a check that includes cases where the original runs agreed.
+
+<details>
+<summary>Check all 1,080 pairs</summary>
+
+Six answers broke and six were repaired. Six of these twelve decisions landed exactly on zero in one run. We count a tie as “no”. Recomputing the saved scores in double precision gives a different count, so keep the original float32 arithmetic.
+
+We first tried padding on those twelve cases. Then we fixed a width for **every** pair before replaying the complete panel. For each English batch of 24 prompts, keep the same companions, same order and both answer mappings. Run it at its ordinary width. Run it again for each width needed to match the corresponding multilingual batches. Score each pair once at its assigned width, even if it appeared at several widths.
+
+| Comparison across 1,080 pairs | Any of four log probabilities changed | Margin changed | Yes/no changed |
+|---|---:|---:|---:|
+| Ordinary English replay vs saved English | 0 | 0 | 0 |
+| Wider English vs ordinary English | 1,074 | 750 | 12 |
+| Wider English vs saved multilingual | 0 | 0 | 0 |
+
+All 90 ordinary batches reproduced exactly. At each pair’s assigned width, the 190 widened batches reproduced all twelve switches and introduced none among the other 1,068 pairs. At *other* widths, 19 of the 1,200 extra appearances changed answers. Those are repeated measurements of companions and do not enter the table.
+
+Try `python -m research_track.blocks.B10.w48_padding` from the repository root to count the pairs without loading a model. Add `--gpu` on a bfloat16 GPU to rebuild both baselines and repeat the intervention. Check the same-width repeat first. If its scores move, can you still isolate the effect of changing the width?
+
+We used Qwen3-VL-2B-Instruct at `89644892e` in bfloat16 with SDPA. This checks the unchanged English prompts on these scenes and this setup. It cannot explain the effect of showing different histories, or establish that a different machine will make the same mistakes.
+
+</details>
 
 ### Bonus · Change the frequency, keep the witness
 
@@ -508,7 +578,7 @@ After the bottleneck everything is linear. So we can freeze the first two steps 
 **Make three predictions first.** One run answers all of them, so write them down now.
 
 1. With eight glyphs and 16 numbers in the bottleneck, every glyph can have its own direction. How often does the network miss at least one of the two partners? How often with 4 numbers? And how often for two glyphs from different pairs, which did meet in training?
-2. Call the bottleneck's movement for one glyph 1. Two glyphs at right angles then move it by 1.41, and two that point opposite ways by 0. Sketch the movement for two partners against the width of the bottleneck.
+2. Measure each change from the empty picture. Suppose two single glyphs shift the bottleneck by one unit each and their shifts add. At right angles their sum has length √2. In opposite directions they cancel. Sketch the **measured** movement for two partners against the width of the bottleneck, in units of their mean single-glyph shift. What could break the prediction?
 3. At which widths does retraining the last layer help?
 
 **Write these first.**
@@ -552,7 +622,7 @@ Careful, though: the ghost doesn't choose between the two stories. If A and B sh
 
 ![Top, glyph A, glyph B and both as arrows in the bottleneck. Bottom, the answer "A is there" while a second glyph fades in](figures/w49_tug.png)
 
-Look at the arrows first. They show where a glyph moves the bottleneck. With 4 numbers, B (always the longer arrow here) points the opposite way from A, and "both" ends up close to the start, on B's side. With 8 or 16 they stand nearly at right angles, and "both" gets a place of its own. Your sketch should be lowest at width 4 and then level off near 1.1, short of the 1.41 of a right angle. (The arrows show one pair per world. In the curves below them, each of the eight glyphs takes its turn as A.)
+Look at the arrows first. They show where a glyph moves the bottleneck. With 4 numbers, B (always the longer arrow here) points the opposite way from A, and "both" ends up close to the start, on B's side. With 8 or 16 they stand nearly at right angles, and "both" gets a place of its own. Your sketch should be lowest at width 4 and then level off near 1.1, below the 1.41 predicted by adding two equal, perpendicular shifts. Angle alone does not determine the result. For opposite shifts of lengths 1 and 2, even a perfectly additive network gives |2 − 1| / 1.5 = 0.67. Compare the measured shift for the pair with the sum of the actual single-glyph shifts in each network. (The arrows show one pair per world. In the curves below them, each of the eight glyphs takes its turn as A.)
 
 | Bottleneck | Movement, two strangers | Movement, two partners | Partners: one or both missed | Same, last layer retrained |
 |---:|---:|---:|---:|---:|
@@ -565,7 +635,7 @@ Two strangers are missed about 3% of the time at all four widths. (Below width 4
 
 With 4 numbers the first story fits. Eight glyphs share four axes, and the two partners sit on one axis pointing opposite ways (cosine −0.99). Simply adding the two single movements would leave 0.81, because one of the two is usually longer. The network's ReLU layer shrinks that to 0.37. Retraining the last layer doesn't help, because along that axis "both" looks much like "neither". The bottleneck isn't empty, though: ask only *which* of the four pairs is there, and comparing with each pair's average state gives the right pair 70% of the time, where chance is 25%.
 
-With 8 or 16 numbers the second story explains most of it. There's room for everyone and all networks are 98 to 99% accurate on ordinary pictures, yet half of the partner pictures still go wrong. Retraining the last layer repairs most of that. So both glyphs were still in the bottleneck, and the network had learned not to believe in both at once. *Where* it learned that is another question. The study also freezes the last layer and retrains only the map into the bottleneck, `W2`. That repairs slightly more (7% missed). At width 16 the map has 1,024 weights and the last layer has only 136 weights and biases. Either repair can work, but the two have different numbers of parameters to adjust.
+With 8 or 16 numbers the second story explains most of it. There's room for everyone and all networks are 98 to 99% accurate on ordinary pictures, yet half of the partner pictures still go wrong. Retraining the last layer repairs most of that. The frozen bottleneck therefore retained information that a newly trained linear layer could use to report the pair. Check its false alarms on unpaired pictures too. A classifier that says yes to every glyph would never miss a partner. *Where* it learned that is another question. The study also freezes the last layer and retrains only the map into the bottleneck, `W2`. That repairs slightly more (7% missed). At width 16 the map has 1,024 weights and the last layer has only 136 weights and biases. Either repair can work, but the two have different numbers of parameters to adjust.
 
 Is that even an error? An observer who takes "never together" literally would never report both partners, so it would miss one every single time. The wide networks do better than that.
 
@@ -643,7 +713,7 @@ python -m research_track.blocks.B10.w50_objectives --mine --seeds 2
 
 ![Seven nearest pictures to a red triangle under four encoders](figures/w50_neighbours.png)
 
-With hue changes the neighbours are triangles and plus signs in every colour. Without them almost any shape will do, as long as it's red. One line in the data pipeline decided which of the two concepts the encoder has.
+With hue changes the neighbours are triangles and plus signs in every colour. Without them almost any shape will do, as long as it's red. Changing hue augmentation changed which property these nearest neighbours tend to share. Would a different readout find information that the neighbours miss?
 
 | Trained by | Shape read out (chance 17%) | Hue error (chance 90°) |
 |---|---:|---:|

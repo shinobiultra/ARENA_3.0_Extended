@@ -11,6 +11,31 @@ from transformers import AutoModel, Qwen2Config, Qwen2ForCausalLM, Qwen2Model
 from research_track.checkpoints import single_site as nla
 
 
+def test_first_cuda_stage_initializes_the_device_before_resetting_peaks(monkeypatch):
+    device = torch.device("cuda:0")
+    events = []
+
+    def reset(target):
+        if ("sync", target) not in events:
+            raise RuntimeError("Invalid device argument")
+        events.append(("reset", target))
+
+    def measure():
+        events.append(("forward", device))
+        return "captured"
+
+    monkeypatch.setattr(torch.cuda, "synchronize", lambda d: events.append(("sync", d)))
+    monkeypatch.setattr(torch.cuda, "empty_cache", lambda: None)
+    monkeypatch.setattr(torch.cuda, "reset_peak_memory_stats", reset)
+    monkeypatch.setattr(torch.cuda, "max_memory_allocated", lambda d: 32)
+    monkeypatch.setattr(torch.cuda, "max_memory_reserved", lambda d: 64)
+    stages = {}
+    assert nla._measure("donor_capture", measure, device, stages) == "captured"
+    assert events == [("sync", device), ("reset", device), ("forward", device), ("sync", device)]
+    assert stages["donor_capture"]["peak_allocated_bytes"] == 32
+    assert stages["donor_capture"]["peak_reserved_bytes"] == 64
+
+
 def test_injection_requires_same_marker_and_both_neighbors():
     assert nla.injection_position([1, 5, 6, 7, 9], 6, 5, 7) == 2
     for bad in ([6, 7], [5, 6], [1, 6, 7], [5, 6, 8], [5, 6, 7, 6], [5, 7]):
@@ -109,7 +134,7 @@ class SmallTokenizer:
 
 
 @torch.inference_mode()
-def test_capture_and_greedy_generate_use_real_qwen2(tmp_path, monkeypatch):
+def test_capture_and_greedy_generate_use_real_qwen2(tmp_path, monkeypatch, no_hub_kernels):
     torch.manual_seed(122)
     monkeypatch.setattr(nla, "WIDTH", 8)
     monkeypatch.setattr(nla, "MAX_NEW_TOKENS", 3)
@@ -165,7 +190,9 @@ def test_capture_and_greedy_generate_use_real_qwen2(tmp_path, monkeypatch):
 
 
 @torch.inference_mode()
-def test_reconstructor_loads_prefixed_backbone_and_separate_head(tmp_path, monkeypatch):
+def test_reconstructor_loads_prefixed_backbone_and_separate_head(
+    tmp_path, monkeypatch, no_hub_kernels
+):
     torch.manual_seed(17)
     monkeypatch.setattr(nla, "WIDTH", 8)
     monkeypatch.setattr(nla, "_tokenizer", lambda _path: SmallTokenizer())

@@ -1,6 +1,7 @@
 """Compare W20 with direct counts, wrong answers and its saved result."""
 
 import re
+from statistics import median
 from textwrap import dedent
 
 import pytest
@@ -8,6 +9,7 @@ import pytest
 torch = pytest.importorskip("torch")
 pytest.importorskip("transformers")
 pytest.importorskip("matplotlib")
+from matplotlib.text import Annotation
 from torch.testing import assert_close
 
 from . import course_text, w20
@@ -56,6 +58,20 @@ def test_check_accepts_correct_answers(answer):
     w20.check(answer)
 
 
+def with_argsort(old, old_word, new, new_word, k=10):
+    shown = old_word[old.argsort(dim=0, descending=True)[:k]]
+    predicted = (new_word[:, None, None] == shown).any(1)
+    right = (predicted & (new > 0)).sum(0)
+    return right / predicted.sum(0), right / (new > 0).sum(0)
+
+
+def test_every_sort_finds_the_same_strongest_examples():
+    """Among silent places the order is arbitrary, so each feature fires at least `k` times."""
+    w20.check(with_argsort)
+    for seed, rows, vocabulary, k in ((1, (24, 24), 7, 3), (3, (70, 60), 40, 10)):
+        assert (w20.small_text(seed, rows, vocabulary)[0] > 0).sum(0).min() >= k
+
+
 def words_of_the_wrong_text(old, old_word, new, new_word, k):
     word = new_word if len(old_word) <= len(new_word) else old_word
     return right(old, word, new, new_word, k)
@@ -93,6 +109,10 @@ def only_above(strength):
     )
 
 
+def in_one_byte(old, old_word, new, new_word, k):
+    return right(old, old_word.byte(), new, new_word.byte(), k)
+
+
 def changes_its_input(old, old_word, new, new_word, k):
     answer = right(old, old_word, new, new_word, k)
     new.clamp_(max=1)
@@ -127,6 +147,8 @@ def changes_its_input(old, old_word, new, new_word, k):
         ),
         (only_above(0.1), "even a weak one"),
         (only_above(0.01), "even a weak one"),
+        (only_above(1e-4), "even a weak one"),
+        (in_one_byte, "rate is off"),
         (one_list_for_all, "own words"),
         (share_of_the_strength, "second rate"),
         (lambda *args: [100 * part for part in right(*args)], "percentages"),
@@ -193,7 +215,12 @@ def test_pieces_of_the_pages_stay_the_same():
 # The guide
 
 
-SEPARATE_RUN = "67% 83% 28%"  # from a run with FIRINGS = 10, which isn't in the saved result
+def test_the_interval_draws_whole_words():
+    """99 features of one word are one witness, not 99."""
+    words = torch.tensor([7] * 99 + [8])
+    found = w20.middle((words == 8).float(), words)
+    assert found["mean"] == pytest.approx(0.01) and found["median"] == 0
+    assert found["interval"] == found["interval of the median"] == [0, 1]
 
 
 def guide() -> str:
@@ -208,7 +235,6 @@ def test_guide_quotes_the_saved_result():
     rate, share = result["word makes it fire"], result["firing is the word"]
     shown, every = result["example"], result["described features"]
     the, sample = result["features that share a word"][" the"], result["a random sample predicts"]
-    looser, pair = result["with three equal examples"], result["with the word before it"]
     once = result["every word counted once"]
     names = {
         10: "10 to 19 times",
@@ -219,38 +245,24 @@ def test_guide_quotes_the_saved_result():
     }
 
     def rates(row):
-        return f"{percent(row['firing is the word'])} | {percent(row['word makes it fire'])} |"
+        return f"{row['firing is the word']:.1%} | {row['word makes it fire']:.1%} |"
 
+    low, high = (percent(one) for one in rate["interval of the median"])
     quotes = [
         f"{result['words in each half']:,} words",
+        f"So the {percent(rate['median'])} hangs on a few common words",
+        f"its 95% interval goes from {low} to {high}",
         f"{result['one-word features']['features']} features",
-        f"{result['one-word features']['words']} words",
-        f"| Every feature once | {percent(share['median'])} | **{percent(rate['median'])}** |",
-        f"| Every word once | {rates(once)[:-6]}",
+        f"{result['one-word features']['words']} different words",
+        f"| Every feature once | {share['median']:.1%} | **{rate['median']:.1%}** |",
+        f"| Every word once | {once['firing is the word']:.1%} | **{once['word makes it fire']:.1%}** |",
         *(
             f"| {names[row['appearances'][0]]} | {row['features']} | {row['words']} | {rates(row)}"
             for row in result["by how common the word is"]
         ),
-        *(
-            f"| {int(width):,} | {row['features']} | {rates(row)}"
-            for width, row in result["by width"].items()
-        ),
         (
             f"{the['features']} features show *the* ten times, and on an average *the* "
             f"{the['number that fire']:.1f} of them fire"
-        ),
-        (
-            f"{percent(looser['word makes it fire'])} and "
-            f"{percent(looser['over words']['word makes it fire'])}"
-        ),
-        f"{pair['features']} features",
-        (
-            f"{percent(pair['pair makes it fire'])} of the time instead of "
-            f"{percent(pair['word makes it fire'])}"
-        ),
-        (
-            f"{percent(pair['firing is a pair'])} of the firings instead of "
-            f"{percent(pair['firing is the word'])}"
         ),
         f"off by {100 * sample['mean error']:.0f} points on average",
         (
@@ -261,27 +273,51 @@ def test_guide_quotes_the_saved_result():
             f"*And* appears {shown['word in new text']} times there, and the feature fires on the "
             f"same {shown['of these it fires on']}"
         ),
-        (
-            f"{shown['word in new text after that word']} times, and the feature fires on "
-            f"{shown['of those it fires on']}"
-        ),
         f"feature {shown['feature']}",
-        "the last column never falls below "
-        + percent(
-            min(row["over words"]["word makes it fire"] for row in result["by width"].values())
-        ),
         f"{every['features']:,} features",
+        f"a listed word makes the median feature fire {every['word makes it fire']:.1%}",
     ]
     assert not [quote for quote in quotes if quote not in text]
     answers = text[text.index("```bash") :]
-    known = printed + SEPARATE_RUN
+    rare = result["by how common the word is"][0]
+    known = printed + "".join(web_text(percent)) + percent(rare["word makes it fire"]) + "1%"
     assert not [one for one in re.findall(r"\d+(?:\.\d+)?%", answers) if one not in known]
-    # Count every appearance of the 186 words once, not every word
-    dots = result["one dot per word"]
-    rates, times = (torch.tensor(dots[key]) for key in ("word makes it fire", "appearances"))
-    order = rates.argsort()
-    middle = (times[order].cumsum(0) >= times.sum() / 2).nonzero()[0]
-    assert f"the median is {percent(rates[order][middle].item())}" in text
+    # The second exercise asks what the word before brings, so this printout doesn't tell.
+    assert "come after" not in printed and "the one before" not in printed
+
+
+def test_commonness_median_keeps_the_tenths_of_a_point():
+    """For 50–199 places the dots identify integer counts and show why 40% is misleading."""
+    result = core.saved("W20")
+    dots = result["dots"]
+    pairs = zip(dots["appearances"], dots["word makes it fire"], strict=True)
+    rates = []
+    for places, rate in pairs:
+        if 50 <= places < 200:
+            exact = round(rate * places) / places
+            assert round(exact, 3) == rate
+            rates.append(exact)
+    value = median(rates)
+    assert f"{value:.0%}" == "41%" and f"{round(value, 3):.0%}" == "40%"
+    for text in (w20.summary(result), guide()):
+        row = next(line for line in text.splitlines() if "50 to 199 times" in line)
+        assert f"{value:.1%}" in row
+
+
+def web_text(percent) -> list[str]:
+    course, web = core.saved("W20_models")["web text"]["features that qualify in both"].values()
+    first, second = (
+        [one["word makes it fire"], one["over words"]["word makes it fire"]]
+        for one in (course, web)
+    )
+    return [
+        f"{web['features']} of the features pass our rules on web text",
+        f"the median falls from {percent(first[0])} here to {percent(second[0])} there",
+    ]
+
+
+def test_guide_quotes_the_web_text():
+    assert not [quote for quote in web_text(w20.percent) if quote not in guide()]
 
 
 def test_guide_shows_the_saved_examples():
@@ -314,4 +350,5 @@ def test_rates_that_finish_together_have_separate_labels():
     texts = w20.draw(result).axes[0].texts
     labels = [text for text in texts if "Median feature" in text.get_text()]
     assert len(labels) == 2
+    assert isinstance(labels[0], Annotation) and isinstance(labels[1], Annotation)
     assert abs(labels[0].xy[1] - labels[1].xy[1]) >= 0.3

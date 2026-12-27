@@ -10,7 +10,7 @@ import re
 from importlib import import_module
 from inspect import getsource
 from pathlib import Path
-from textwrap import dedent
+from textwrap import dedent, fill
 
 import nbformat as nbf
 
@@ -23,13 +23,44 @@ WEEKS = {
     "W04": "swap_word",
     "W05": "mean_log_prob",
 }
+# Exercise -> the run after its second question. In the guide, this is the second command.
+AGAIN = {
+    "W04": "print(w04.donors_summary(gpt2_core.readable(w04.better_donors(swap_word))))",
+    "W05": "print(w05.written_summary(gpt2_core.readable(w05.written(mean_log_prob))))",
+    "W05b": 'w05b.try_loop("The bakery on the corner sells bread.", new_words_score)',
+}
+TWO_FACTS = """Write a sentence with two facts and ask for one of them. `{}` marks the word to swap.
+Between which blocks does your word hand over to the last one? Then ask for the other fact.
+
+<details><summary>What happens with Anna?</summary>
+
+Up to block 9, swapping *Paris* gives *Rome*. From block 10 on, only swapping the last word does.
+Now try `"The capital of {} is a city called"` with *France* and *Italy*. Just before block 10,
+neither swap gives *Paris* or *Rome*.
+
+</details>"""
 # Week -> what you can change once you've read the result, and the call to change.
 PLAY = {
+    "W01": (
+        TWO_FACTS,
+        'w01.try_sentence("Anna lives in {} and Peter works as a nurse. Anna lives in", "Paris", "Rome")',
+    ),
     "W04": (
         "Copy the country from a sentence of your own. Write `{}` where it goes.",
         'w04.try_sham("The wine from Anna is good. The wine from {} is")',
     ),
 }
+# Week -> the function of its second exercise, in the module w<week>b.
+SECOND: dict[str, str] = {
+    "W01": "how_far",
+    "W02": "same_success",
+    "W03": "new_next_key",
+    "W04": "corrected",
+    "W05": "new_words_score",
+}
+SECOND_HEADING = "### Second exercise"
+LOOKING_BACK = "### Looking back"
+COMMAND = r"(?s)```bash\n.*?```\n"
 FIRST_ROUND = "### Bonus · The same question in small examples"
 SOLUTION = "<details><summary>Solution</summary>\n\n```python\n{}\n```\n\n</details>"
 SETUP = """
@@ -47,7 +78,10 @@ from collections.abc import Callable
 import torch
 from torch import Tensor
 
-from research_track.blocks.B01 import gpt2_core, {modules}
+from research_track.blocks.B01 import (
+    gpt2_core,
+    {modules},
+)
 
 torch.set_num_threads(min(8, torch.get_num_threads()))
 
@@ -67,14 +101,33 @@ def sections() -> dict[str, str]:
     return {"intro": parts[0], **weeks}
 
 
+def exercises() -> dict[str, str]:
+    """Exercise -> function. W01 is a week's first exercise and W01b its second."""
+    found = {}
+    for week, name in WEEKS.items():
+        found[week] = name
+        if week in SECOND:
+            found[f"{week}b"] = SECOND[week]
+    return found
+
+
+def exercise_text(exercise: str) -> str:
+    """The part of a week's section that belongs to one of its exercises."""
+    first, heading, second = (
+        sections()[exercise[:3]].partition(LOOKING_BACK)[0].partition(SECOND_HEADING)
+    )
+    return heading + second if exercise.endswith("b") else first
+
+
 def week_module(week: str):
     return import_module(f".{week.lower()}", __package__)
 
 
 def stub(function) -> str:
     text = " ".join((function.__doc__ or "").split("\n\n")[0].split())
+    text = fill(f'"""{text}', 88, initial_indent="    ", subsequent_indent="    ")
     header = getsource(function).split('"""')[0].rstrip()
-    return f'{header}\n    """{text}"""\n    raise NotImplementedError()'
+    return f'{header}\n{text}"""\n    raise NotImplementedError()'
 
 
 def notebook(solved: bool) -> nbf.NotebookNode:
@@ -86,26 +139,35 @@ def notebook(solved: bool) -> nbf.NotebookNode:
 
     text = sections()
     add("markdown", "intro", text["intro"])
-    add("code", "setup", SETUP.replace("{modules}", ", ".join(week.lower() for week in WEEKS)))
-    for week, name in WEEKS.items():
-        module, short = week_module(week), week.lower()
+    modules = ",\n    ".join(exercise.lower() for exercise in exercises())
+    add("code", "setup", SETUP.replace("{modules}", modules))
+    for exercise, name in exercises().items():
+        module, short = week_module(exercise), exercise.lower()
         function = getattr(module, name)
-        before, after = re.split(r"(?s)```bash\n.*?```\n", text[week], maxsplit=1)
-        debrief, mistake = after.split("**Break it.**")
+        before, after = re.split(COMMAND, exercise_text(exercise), maxsplit=1)
+        debrief, _, mistake = after.partition("**Break it.**")
         run = f"show({short}, {short}.experiment({name}={name}))"
-        broken = f"{dedent(module.BROKEN).strip()}\n\n\nshow({short}, {module.BROKEN_RUN})"
-        add("markdown", f"{week}-task", before)
-        add("code", f"{week}-attempt", getsource(function) if solved else stub(function))
+        add("markdown", f"{exercise}-task", before)
+        add("code", f"{exercise}-attempt", getsource(function) if solved else stub(function))
         if not solved:
-            add("markdown", f"{week}-solution", SOLUTION.format(getsource(function).strip()))
-        add("code", f"{week}-run", f"{short}.check({name})\n{run}")
-        add("markdown", f"{week}-debrief", debrief)
-        add("markdown", f"{week}-break", f"**Break it.**{mistake}")
-        add("code", f"{week}-broken", broken)
-        if week in PLAY:
-            idea, call = PLAY[week]
-            add("markdown", f"{week}-play", f"**Try it yourself.** {idea}")
-            add("code", f"{week}-play-run", call)
+            add("markdown", f"{exercise}-solution", SOLUTION.format(getsource(function).strip()))
+        add("code", f"{exercise}-run", f"{short}.check({name})\n{run}")
+        if exercise in AGAIN:
+            first, debrief = re.split(COMMAND, debrief, maxsplit=1)
+            add("markdown", f"{exercise}-again", first)
+            add("code", f"{exercise}-again-run", AGAIN[exercise])
+        add("markdown", f"{exercise}-debrief", debrief)
+        if mistake:
+            broken = f"{dedent(module.BROKEN).strip()}\n\n\nshow({short}, {module.BROKEN_RUN})"
+            add("markdown", f"{exercise}-break", f"**Break it.**{mistake}")
+            add("code", f"{exercise}-broken", broken)
+        if exercise in PLAY:
+            idea, call = PLAY[exercise]
+            add("markdown", f"{exercise}-play", f"**Try it yourself.** {idea}")
+            add("code", f"{exercise}-play-run", call)
+    closing = text[list(WEEKS)[-1]].partition(LOOKING_BACK)[2]
+    if closing:
+        add("markdown", "looking-back", LOOKING_BACK + closing)
     kernel = {"display_name": "Python 3", "language": "python", "name": "python3"}
     return nbf.v4.new_notebook(cells=cells, metadata={"kernelspec": kernel})
 

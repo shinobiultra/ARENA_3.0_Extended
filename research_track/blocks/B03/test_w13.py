@@ -1,5 +1,6 @@
 """Compare W13 with stock GPT-2, wrong answers and its saved result."""
 
+import random
 import re
 from collections.abc import Callable
 from inspect import getsource
@@ -45,7 +46,9 @@ def one_group_at_a_time(states, labels, groups, fit):
 
 
 def with_a_dictionary(states, labels, groups, fit):
-    fold_of = {name: place % 10 for place, name in enumerate(sorted(set(groups.tolist())))}
+    names = sorted(set(groups.tolist()))
+    random.Random(3).shuffle(names)
+    fold_of = {name: place % 10 for place, name in enumerate(names)}
     fold = torch.tensor([fold_of[name] for name in groups.tolist()])
     order, scores = [], []
     for index in range(10):
@@ -140,6 +143,12 @@ def one_column_for_all(states, labels, groups, fit):
     return w13.outside_scores(states, labels, groups, fit)[:, :1].expand_as(labels)
 
 
+def honest_in_one_column(states, labels, groups, fit):
+    scores = w13.outside_scores(states, labels, groups, fit)
+    scores[:, 1:] = fit(states, labels)(states)[:, 1:]
+    return scores
+
+
 def changes_its_input(states, labels, groups, fit):
     scores = w13.outside_scores(states, labels, groups, fit)
     states -= states.mean(0)
@@ -149,6 +158,16 @@ def changes_its_input(states, labels, groups, fit):
 def chunks_of_sorted_ids(states, labels, groups):
     names, member = groups.unique(return_inverse=True)
     return member * 10 // len(names)
+
+
+def every_tenth(listed):
+    """No shuffle: every tenth group of this list goes to the same fold."""
+
+    def choose(states, labels, groups):
+        place = {name: index for index, name in enumerate(listed(groups.tolist()))}
+        return torch.tensor([place[name] % 10 for name in groups.tolist()])
+
+    return by_fold(choose)
 
 
 @pytest.mark.parametrize(
@@ -169,10 +188,14 @@ def chunks_of_sorted_ids(states, labels, groups):
         (forgets_a_row, "every row outside"),
         (trains_twice_on_a_row, "every row outside"),
         (one_column_for_all, "columns of the scores"),
+        (honest_in_one_column, "from one probe"),
         (lambda *args: w13.outside_scores(*args)[:, 0], "one row of scores"),
         (lambda *args: w13.outside_scores(*args).round(), "Don't round"),
         (lambda *args: w13.outside_scores(*args).abs(), "change their sign"),
         (by_fold(chunks_of_sorted_ids), "Shuffle the groups"),
+        (by_fold(lambda s, y, g: g.unique(return_inverse=True)[1] % 10), "Shuffle the groups"),
+        (every_tenth(dict.fromkeys), "order of the ids or of the rows"),
+        (every_tenth(set), "Shuffle the groups"),
         (changes_its_input, "changed `states`"),
     ],
 )
@@ -280,8 +303,9 @@ def guide() -> str:
 def test_guide_quotes_the_saved_result():
     result = core.saved("W13")
     text, printed = guide(), w13.summary(result)
-    gpt2, fresh, bare = (result["exams"][n] for n in (w13.TRAINED, w13.UNTRAINED, w13.EMBEDDING))
-    pairs, many = result["synonyms"], result["many words"]
+    gpt2, fresh = (result["exams"][name] for name in (w13.TRAINED, w13.UNTRAINED))
+    pairs = result["synonyms"]
+    coins = core.saved("W13_models")["coins"]
 
     def coin(splits, split):
         return w13.percent(splits[split]["coin"])
@@ -292,37 +316,38 @@ def test_guide_quotes_the_saved_result():
     def called(trained_on):
         return f"{100 * result['new kinds'][trained_on]['called living']:.0f}%"
 
-    def above(trained_on):
-        return f"{100 * result['new kinds'][trained_on]['above a thing']:.0f}%"
-
     def with_interval(splits, split):
         row = splits[split]["coin"]
         return ranged(row)
 
-    low, high = result["new kinds"]["people"]["range"]
-    sizes = [w13.percent(row["new token"]) for row in many.values()]
+    def in_every_model(split, plain=True):
+        rows = [one["exams"][split]["coin"] for one in coins.values()]
+        cells = [w13.percent(row) if plain else ranged(row) for row in rows]
+        return " | " + " | ".join(cells) + " |"
+
     quotes = [
         f"each of {result['nouns']} nouns",
         f"{result['nouns'] * 2 * result['sentences']:,} in all",
-        f"\n{with_interval(gpt2, 'token')}, for tokens it has never seen",
-        f"They score {coin(gpt2, 'sentence')} on new sentences",
-        f"{coin(gpt2, 'token')} on new tokens and {coin(gpt2, 'noun')} on new nouns",
-        f"living or not, still gets {w13.percent(gpt2['noun']['living'])} on new nouns",
+        f"Here it's {with_interval(gpt2, 'token')}, for tokens it has never seen",
+        "in the nine other sentences" + in_every_model("sentence"),
+        "never *dogs*" + in_every_model("token", plain=False),
+        "neither *dogs* nor *dog*" + in_every_model("noun"),
+        "({}, {} and {} nouns".format(*(one["nouns"] for one in coins.values())),
+        "still gets 99% on new nouns, in each model",
+        f"the word embeddings alone get {coin(result['exams'][w13.EMBEDDING], 'token')}",
         f"each of {result['synonym pairs']} pairs",
+        f"equally many nouns and their plurals, it's {w13.percent(result['as few nouns'])}",
         f"names the right coin {ranged(pairs)} of the time",
-        f"random weights gets {coin(fresh, 'token')} on new tokens",
-        f"still gets {coin(fresh, 'sentence')} on new sentences",
-        f"get {coin(bare, 'token')} on new tokens, and {w13.percent(bare['noun']['living'])} for",
-        f"New tokens score {sizes[0]}, {sizes[1]} and {sizes[2]}",
-        f"the coins it trained on ({w13.percent(many['2800']['tokens it trained on'])})",
+        f"random weights (gray) gets {coin(fresh, 'token')} on new tokens",
         f"it calls only {called('animals')} of the people living",
-        f"it calls {called('people')} of the animals living",
-        f"({round(100 * low)}% to {round(100 * high)}%, depending on the draw)",
-        f"in an equally small training set, it's {called('both kinds')}",
-        f"a person above a thing {above('animals')} of the time, and an animal {above('people')}",
     ]
     assert not [quote for quote in quotes if quote not in text]
-    numbers = set(re.findall(r"\d+(?=%)", text.split("**Break it.**")[0]))
+    assert {w13.percent(one["exams"]["noun"]["living"]) for one in coins.values()} == {"99%"}
+    for split, row in coins["GPT-2"]["exams"].items():
+        assert w13.percent(row["coin"]) == coin(gpt2, split), "W13_models measures the same."
+    # The paper in the question isn't ours.
+    before_the_mistake = re.sub(r"(?m)^\|.*$|right for 90%", "", text.split("**Break it.**")[0])
+    numbers = set(re.findall(r"\d+(?=%)", before_the_mistake))
     assert not [number for number in numbers if f"{number}%" not in printed]
     guesses = gpt2["token"]["guesses"]
     assert (guesses["dog"][0], guesses["knife"][0]) == (1, 0), "The guide names these coins."
