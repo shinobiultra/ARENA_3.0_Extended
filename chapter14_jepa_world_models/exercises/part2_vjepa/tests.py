@@ -41,7 +41,7 @@ def test_matched_paths(matched_paths: Callable) -> None:
         assert t.equal(fast_clip[last + 1 :], empty[last + 1 :]), f"some of the fast ball still shows after frame {last}"
         assert not t.equal(slow_clip[last], empty[last]), f"neither ball shows in frame {last}: it should be the last frame in which you can see them"
         assert t.equal(slow_clip[last:], fast_clip[last:]), f"the two clips should be identical from frame {last} on"
-        assert abs(x_slow[last].item() - (left + RADIUS - slow)) < 1e-4, "put the balls as far to the right as you can: one step later the left edge of the slow ball just touches the edge of the bar"
+        assert abs(x_slow[last].item() - (left + RADIUS - slow)) < 1e-4, f"the slow ball is at {x_slow[last]:.4f} in frame {last}. That hides it in time, but take the place furthest to the left that does: one frame later, its left edge just touches the edge of the bar"
     _ok("test_matched_paths")
 
 
@@ -69,16 +69,18 @@ def test_fit_ball_detector(fit_ball_detector: Callable, ball_map: Callable) -> N
         )
     maps = {name: ball_map(x, (direction, no_ball)) for name, x in (("slow", slow.double()), ("fast", fast.double()))}
     assert maps["slow"].shape == (12, 8, 16), f"a map has one score for every clip, time slice and column: [12, 8, 16], got {tuple(maps['slow'].shape)}"
-    far = [s for s in range(8) if abs(round(slow_col[s].item()) - round(fast_col[s].item())) >= 2]
+    # Where the two balls are less than two columns apart, a token of one clip can hold part of the other ball: those slices must not be used.
+    gap = [abs(round(slow_col[s].item()) - round(fast_col[s].item())) for s in range(8)]
+    for min_gap in (2, 3):
+        spoiled_slow, spoiled_fast, near = slow.clone(), fast.clone(), [s for s in range(8) if gap[s] < min_gap]
+        clean, _ = fit_ball_detector(slow, fast, slow_col, fast_col, min_gap)
+        spoiled_slow[:, near], spoiled_fast[:, near] = 100.0, -100.0
+        again, _ = fit_ball_detector(spoiled_slow, spoiled_fast, slow_col, fast_col, min_gap)
+        assert t.allclose(again, clean, atol=1e-4), f"with min_gap={min_gap}, skip the time slices in which the two (rounded) columns are less than {min_gap} apart"
+    far = [s for s in range(8) if gap[s] >= 2]
     on = t.stack([maps[k][:, s, round(c[s].item())] for s in far for k, c in (("slow", slow_col), ("fast", fast_col))]).mean().item()
     off = t.stack([maps[k][:, s, round(c[s].item())] for s in far for k, c in (("slow", fast_col), ("fast", slow_col))]).mean().item()
     assert abs(on - 1) < 1e-3 and abs(off) < 1e-3, f"calibrate the detector: the tokens you fitted it on should score 1 on average with the ball and 0 without it, got {on:.3f} and {off:.3f}"
-    # Where the two balls are less than two columns apart, a token of one clip can hold part of the other ball: those slices must not be used.
-    spoiled_slow, spoiled_fast = slow.clone(), fast.clone()
-    near = [s for s in range(8) if s not in far]
-    spoiled_slow[:, near], spoiled_fast[:, near] = 100.0, -100.0
-    again, _ = fit_ball_detector(spoiled_slow, spoiled_fast, slow_col, fast_col)
-    assert t.allclose(again, direction.float(), atol=1e-4), "skip the time slices in which the two (rounded) columns are less than two apart"
     assert ball_map(slow[0].double(), (direction, no_ball)).shape == (8, 16), "a single clip [time, rows, width, d] should work too: count the axes from the end"
     _ok("test_fit_ball_detector")
 
@@ -111,6 +113,8 @@ def test_path_contrast(path_contrast: Callable) -> None:
     # A trace that fades: 0.9, 0.6 and 0.3 of a ball in slices 5, 6 and 7. The contrast is the average of the three.
     fading = t.ones(n, 8, 16) * t.tensor([0, 0, 0, 0, 0, 0.9, 0.6, 0.3])[:, None]
     assert t.allclose(path_contrast(line(slow_col) * fading, line(fast_col) * fading, slow_col, fast_col, slices), t.full((n,), 0.6), atol=1e-5), "average over ALL the slices you were given, with equal weight"
+    got = path_contrast(line(slow_col) * fading, line(fast_col) * fading, slow_col, fast_col, (6, 7))
+    assert t.allclose(got, t.full((n,), 0.45), atol=1e-5), "`slices` can be any time slices, not only 5 to 7"
     early = line(slow_col)
     early[:, :5] = 50.0
     assert t.allclose(path_contrast(early, line(fast_col), slow_col, fast_col, slices), t.ones(n), atol=1e-6), "use only the time slices you were given"
@@ -233,10 +237,13 @@ def test_scan_speeds(scan_speeds: Callable) -> None:
     out = scan_speeds(maps, 5.8, speeds, steps)
     assert out.shape == (3, 21), f"one score per map and candidate speed: [3, 21], got {tuple(out.shape)}"
     assert out.argmax(1).tolist() == true, f"the best candidate should be the speed the map was drawn with: {true}, got {out.argmax(1).tolist()}"
+    assert t.allclose(scan_speeds(t.ones(2, 4, 16), 5.8, speeds, steps), t.ones(2, 21), atol=1e-5), "on a map that is 1 everywhere, every line should score 1: take the average over the time slices, not the sum"
     # Between two columns, read off the straight line between their scores.
     ramp = t.arange(16.0).expand(1, 4, 16)
     want = (5.8 + speeds[:, None] * steps).clamp(0, 15).mean(1)
     assert t.allclose(scan_speeds(ramp, 5.8, speeds, steps)[0], want, atol=1e-4), "a path that runs between two columns should score in between them (linear interpolation), and one that leaves the picture stays at its edge"
+    want = (12.0 + speeds[:, None] * steps).clamp(0, 15).mean(1)
+    assert t.allclose(scan_speeds(ramp, 12.0, speeds, steps)[0], want, atol=1e-4), "a path that leaves the picture on the right stays in the last column"
     late = t.zeros(1, 4, 16)
     late[0, 3] = 4.0
     assert t.allclose(scan_speeds(late, 5.8, speeds, steps), t.ones(1, 21), atol=1e-5), "average over all time slices"
@@ -246,52 +253,8 @@ def test_scan_speeds(scan_speeds: Callable) -> None:
 # ---------------------------------------------------------------- Parts 4 and 5: your own V-JEPA
 
 
-def test_video_encoder(VideoEncoder: type) -> None:
-    grid = (4, 4, 4)
-    enc = VideoEncoder(grid, d_model=32, depth=2, heads=4).eval()
-    videos = t.randn(2, 8, 3, 16, 16)
-    full = enc(videos)
-    assert full.shape == (2, 64, 32), f"all 64 tokens when nothing is masked: [2, 64, 32], got {tuple(full.shape)}"
-    visible = t.tensor([0, 1, 5, 20, 33, 63])
-    part = enc(videos, visible)
-    assert part.shape == (2, 6, 32), f"only the visible tokens come out: [2, 6, 32], got {tuple(part.shape)}"
-    # Masked pixels must not reach the visible tokens: change a tubelet that is not in `visible` and nothing may move.
-    edited = videos.clone()
-    edited[:, 0:2, :, 4:8, 8:12] += 5.0  # token 0*16 + 1*4 + 2 = 6, which is masked
-    assert t.allclose(enc(edited, visible), part, atol=1e-5), "pixels under the mask changed the output: the encoder must drop masked tokens before attention"
-    assert not t.allclose(enc(edited), full, atol=1e-3), "with nothing masked, the edit must matter"
-    # Position matters: the same pixels in a different tubelet must give a different token (otherwise the position code is missing).
-    flat = t.zeros(1, 8, 3, 16, 16)
-    out_a = enc(flat, t.tensor([3]))
-    out_b = enc(flat, t.tensor([4]))
-    assert not t.allclose(out_a, out_b, atol=1e-4), "the same pixels at two positions should give different tokens: add the position code"
-    # One visible token sees its own tubelet, all of it, and nothing else.
-    for k in [0, 1, 4, 16, 63]:
-        slot, row, column = k // 16, k // 4 % 4, k % 4
-        alone = enc(videos, t.tensor([k]))
-        for frame, y, x in [(0, 0, 0), (1, 3, 3), (0, 3, 0)]:
-            edited = videos.clone()
-            edited[:, 2 * slot + frame, :, 4 * row + y, 4 * column + x] += 5.0
-            assert not t.allclose(enc(edited, t.tensor([k])), alone, atol=1e-5), (
-                f"token {k} should be the tubelet of frames {2 * slot}-{2 * slot + 1}, rows {4 * row}-{4 * row + 3}, columns {4 * column}-{4 * column + 3}, but a pixel in there has no effect on it. "
-                "Tokens are ordered by time, then row, then column"
-            )
-        edited = videos + 5.0
-        edited[:, 2 * slot : 2 * slot + 2, :, 4 * row : 4 * row + 4, 4 * column : 4 * column + 4] -= 5.0
-        assert t.allclose(enc(edited, t.tensor([k])), alone, atol=1e-4), f"token {k} reacts to pixels outside its own tubelet: tubelets must not overlap, so the stride equals the kernel"
-    # Visible tokens look at each other, and every part of the network is used.
-    edited = videos.clone()
-    edited[:, 0:2, :, 0:4, 0:4] += 5.0  # token 0, which is visible
-    assert not t.allclose(enc(edited, visible)[:, 1:], part[:, 1:], atol=1e-4), "a change in one visible token should reach the others: run the transformer blocks"
-    enc(videos).pow(2).sum().backward()
-    for name, p in enc.named_parameters():
-        assert p.grad is not None and p.grad.abs().sum() > 0 or "norm.bias" in name, f"`{name}` gets no gradient, so it isn't used: run all blocks, one after the other"
-    _ok("test_video_encoder")
-
-
 def test_video_predictor(VideoPredictor: type) -> None:
-    grid = (4, 4, 4)
-    pred = VideoPredictor(grid, d_model=32, d_pred=16, depth=2, heads=4).eval()
+    pred = VideoPredictor((3, 5, 5), d_model=32, d_pred=16, depth=2, heads=4).eval()  # 75 places
     context = t.randn(3, 5, 32)
     visible, masked = t.tensor([0, 3, 9, 30, 50]), t.tensor([1, 2, 40, 41])
     out = pred(context, visible, masked)
@@ -305,6 +268,12 @@ def test_video_predictor(VideoPredictor: type) -> None:
     order = t.tensor([4, 2, 0, 1, 3])
     assert t.allclose(out, pred(context[:, order], visible[order], masked), atol=1e-4), "a visible token is known by its place, not by its rank in the list: give it the position code of its own index"
     assert not t.allclose(out, pred(context[:, order], visible, masked), atol=1e-4), "visible tokens must carry their positions too"
+    turned = t.tensor([1, 2, 3, 0])
+    assert t.allclose(out[:, turned], pred(context, visible, masked[turned]), atol=1e-4), "output number k must be the prediction for `masked_idx[k]`, in whatever order the indices come"
+    assert not any(75 in p.shape for p in pred.parameters()), "one learned mask token serves all hidden places, and the position codes are fixed: nothing should be learned for each place separately"
+    plain = (nn.Linear, nn.LayerNorm, nn.MultiheadAttention)
+    own = [p for module in pred.modules() if not isinstance(module, plain) for p in module.parameters(recurse=False)]
+    assert any(p.numel() == 16 for p in own), "the mask token has to be learned: make it an `nn.Parameter` of width `d_pred`"
     # A predictor that skips its blocks, or some of them, leaves parameters without a gradient.
     out.pow(2).sum().backward()
     for name, p in pred.named_parameters():
@@ -342,6 +311,14 @@ def test_small_vjepa(SmallVJEPA: type) -> None:
     model.after_step()
     moved = t.cat([(b - a).flatten() for a, b in zip(target_before, model.target_encoder.parameters())])
     assert t.allclose(moved, t.full_like(moved, 0.01), atol=1e-4), f"`after_step` moves the target encoder 1% of the way (momentum 0.99) towards the context encoder; yours moved {moved.mean():.3f} of the way"
+    quick = SmallVJEPA(grid, d_model=32, depth=2, heads=4, momentum=0.75)
+    start = [p.detach().clone() for p in quick.target_encoder.parameters()]
+    with t.no_grad():
+        for p in quick.context_encoder.parameters():
+            p.add_(1.0)
+    quick.after_step()
+    moved = t.cat([(b - a).flatten() for a, b in zip(start, quick.target_encoder.parameters())])
+    assert t.allclose(moved, t.full_like(moved, 0.25), atol=1e-4), f"with momentum=0.75 the target should move 25% of the way; yours moved {moved.mean():.3f} of the way"
     # The context encoder sees only visible tokens: with a target that ignores the pixels, editing masked pixels must not change the loss.
     class FixedTarget(nn.Module):
         def __init__(self, tokens):
@@ -358,6 +335,8 @@ def test_small_vjepa(SmallVJEPA: type) -> None:
         with t.no_grad():
             for p in small.context_encoder.parameters():  # move the two encoders apart, so that it matters which one makes the target
                 p.add_(0.05 * t.randn_like(p))
+            for p in small.target_encoder.parameters():  # and give its tokens a mean and a length of their own, as after some training
+                p.add_(0.3 * t.randn_like(p))
             z = small.target_encoder(videos)[:, masked_idx]
             target = (z - z.mean(-1, keepdim=True)) / (z.var(-1, unbiased=False, keepdim=True) + 1e-5).sqrt() if norm == "layer" else (z - z.mean(0)) / (z.std(0) + eps)
             biased = target if norm == "layer" else (z - z.mean(0)) / (z.std(0, unbiased=False) + eps)
@@ -373,6 +352,4 @@ def test_small_vjepa(SmallVJEPA: type) -> None:
     with t.no_grad():
         same = (other.loss(videos, mask).item(), other.loss(edited, mask).item())
     assert abs(same[0] - same[1]) < 1e-5, "the context encoder must not see masked pixels: with a fixed target, editing them cannot change the loss"
-    assert hasattr(model, "features"), "give the model a `features(videos)` method that returns the target encoder's tokens for a whole clip"
-    assert model.features(videos).shape == (4, 64, 32), "features are [clips, tokens, width]"
     _ok("test_small_vjepa")

@@ -235,10 +235,67 @@ def draw_trace(ax: plt.Axes, scores: Tensor, paths: dict[str, Tensor], first_sli
     slices, columns = scores.shape
     rows = np.arange(first_slice, first_slice + slices)
     image = ax.imshow(scores.numpy(), cmap="magma", vmin=-0.2, vmax=1, aspect="auto", extent=(-0.5, columns - 0.5, rows[-1] + 0.5, rows[0] - 0.5))
-    for (label, cols), color, style in zip(paths.items(), ["#4dd2ff", "#7dff8a", "white"], ["-", "-", ":"]):
-        ax.plot(cols.numpy(), rows, style, color=color, lw=2, marker="o", ms=3, label=label)
+    colors = iter(["#4dd2ff", "#7dff8a"])
+    for label, cols in paths.items():
+        stays = label.startswith("stays")
+        ax.plot(cols.numpy(), rows, ":" if stays else "-", color="white" if stays else next(colors), lw=2, marker="o", ms=3, label=label)
     ax.set(xlim=(-0.5, columns - 0.5), yticks=rows, xlabel="column", ylabel="time slice")
     return image
+
+
+# The simple rules that compete with the predictor in Part 4. They are told the true places of the ball, so they never misread a picture.
+
+
+def last_seen_guesses(paths: list[Tensor], bars: list[tuple[float, float]]) -> Tensor:
+    """The column in which some of the ball was last to be seen in frames 0 to 7, for each of the time slices 4 to 7: [clips, 4]."""
+    last = [path[:8][path[:8] - RADIUS < left][-1] for path, (left, _) in zip(paths, bars)]
+    return (16 * t.stack(last) - 0.5)[:, None].expand(-1, 4)
+
+
+def single_frame_guesses(paths: list[Tensor], bars: list[tuple[float, float]], known_paths: list[Tensor], known_bars: list[tuple[float, float]], neighbours: int = 200) -> Tensor:
+    """Where the ball will be in time slices 4 to 7, from its place in one frame and the edge of the bar: [frames, clips, 4], one guess for each of the frames 0 to 7.
+
+    The guess is the median over the `neighbours` known clips that are most alike in that frame. If the ball can't be seen in it, only the edge of the bar and that fact are used.
+    """
+    x, known = t.stack(paths), t.stack(known_paths)
+    edge, known_edge = (t.tensor([left for left, _ in b], dtype=t.float32) for b in (bars, known_bars))
+    future = t.stack([token_columns(path) for path in known_paths])[:, 4:]
+    guesses = []
+    for frame in range(8):
+        visible, known_visible = ((p[:, frame] - RADIUS < e) & (p[:, frame] > -RADIUS) for p, e in ((x, edge), (known, known_edge)))
+        across = (x[:, frame, None] - known[:, frame]) * visible[:, None]  # the place counts only if the ball can be seen
+        distance = (across**2 + (edge[:, None] - known_edge) ** 2).sqrt() + 9.0 * (visible[:, None] != known_visible)
+        guesses.append(future[distance.topk(neighbours, dim=1, largest=False).indices].median(1).values)
+    return t.stack(guesses)
+
+
+def fit_linear_map(inputs: Tensor, targets: Tensor, penalty: float = 1.0) -> Callable[[Tensor], Tensor]:
+    """The ridge regression from all features of `inputs` [clips, ...] to `targets` [clips, ...]. `penalty` is relative to the average squared length of an input."""
+    x, y = inputs.flatten(1).float().cpu(), targets.flatten(1).float().cpu()
+    x_mean, y_mean = x.mean(0), y.mean(0)
+    x -= x_mean
+    gram = x @ x.T  # far fewer clips than features, so solve it clip by clip
+    weights = t.linalg.solve(gram + penalty * gram.diagonal().mean() * t.eye(len(x)), y - y_mean)
+
+    def predict(new: Tensor) -> Tensor:
+        z = new.flatten(1).float().cpu() - x_mean
+        return (y_mean + (z @ x.T) @ weights).reshape(len(new), *targets.shape[1:])
+
+    return predict
+
+
+def plot_column_guesses(guesses: dict[str, Tensor], truth: Tensor) -> plt.Figure:
+    """One panel per rule: the guessed column of the ball against the true one, one dot per clip and time slice (5 to 7), while the ball is in the picture."""
+    fig, axes = plt.subplots(1, len(guesses), figsize=(3.1 * len(guesses), 3.5), sharex=True, sharey=True, layout="constrained")
+    shown = truth[:, 1:] <= 15
+    for ax, (name, guess) in zip(axes, guesses.items(), strict=True):
+        ax.plot([0, 16], [0, 16], color="gray", ls="--", lw=1)
+        ax.scatter(truth[:, 1:][shown], guess[:, 1:][shown], s=9, alpha=0.6, color="#e08e45" if name.startswith("our") else "#1b6ca8")
+        off = (guess[:, 1:] - truth[:, 1:]).abs()[shown].mean().item()
+        ax.set_title(f"{name}\noff by {off:.2f}", fontsize=9)
+        ax.set(xlabel="true column", xlim=(4, 16), ylim=(4, 16), aspect="equal")
+    axes[0].set_ylabel("guessed column")
+    return fig
 
 
 def plot_speed_scan(scans: dict[float, Tensor], candidates: Tensor, implied: dict[float, tuple[float, float, float]]):

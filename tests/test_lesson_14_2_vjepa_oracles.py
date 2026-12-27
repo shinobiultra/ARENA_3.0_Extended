@@ -73,6 +73,7 @@ CASES = [
     ("test_fit_ball_detector", DETECTOR, ("fit_ball_detector", "(direction @ direction), no_ball", "(direction @ direction), (ball + no_ball) / 2")),
     ("test_fit_ball_detector", DETECTOR, ("fit_ball_detector", "if abs(i - j) < min_gap:", "if False:")),
     ("test_fit_ball_detector", DETECTOR, ("ball_map", "(tokens - no_ball)", "tokens")),
+    ("test_fit_ball_detector", DETECTOR, ("fit_ball_detector", "if abs(i - j) < min_gap:", "if abs(i - j) < 2:")),
     # the score on the ball's own path alone, or one clip alone, or slow against fast at the same place
     ("test_path_contrast", CONTRAST, ("path_contrast", "slow_maps[:, s, i] - slow_maps[:, s, j]", "slow_maps[:, s, i]")),
     ("test_path_contrast", CONTRAST, ("path_contrast", "(slow_clip + fast_clip) / 2", "slow_clip")),
@@ -80,6 +81,7 @@ CASES = [
     ("test_path_contrast", CONTRAST, ("path_contrast", "for s in slices", "for s in range(slow_maps.shape[1])")),
     ("test_path_contrast", CONTRAST, ("path_contrast", ".mean(0)", ".mean()")),
     ("test_path_contrast", CONTRAST, ("path_contrast", "for s in slices", "for s in slices[-1:]")),
+    ("test_path_contrast", CONTRAST, ("path_contrast", "for s in slices", "for s in (5, 6, 7)")),
     # maps that are only half right, that move, or that swap the clips
     ("test_still_maps", ["still_maps"], ("still_maps", "still_fast[:, :, round(fast_col[s].item())] = 1", "pass")),
     ("test_still_maps", ["still_maps"], ("still_maps", "still_slow[:, :, round", "still_slow[:, s, round")),
@@ -100,13 +102,8 @@ CASES = [
     ("test_scan_speeds", SCAN, ("scan_speeds", "share = cols - low", "share = 0 * cols")),
     ("test_scan_speeds", SCAN, ("scan_speeds", "start_col + speeds", "start_col - speeds")),
     ("test_scan_speeds", SCAN, ("scan_speeds", ").mean(-1)", ").amax(-1)")),
-    ("test_video_encoder", ["VideoEncoder"], ("VideoEncoder", "        if visible_idx is not None:\n            x = x[:, visible_idx]\n", "")),
-    ("test_video_encoder", ["VideoEncoder"], ("VideoEncoder", "x.flatten(2).transpose(1, 2) + self.pos", "x.flatten(2).transpose(1, 2)")),
-    # overlapping tubelets; tokens ordered by column first; the hidden tokens dropped too late; no blocks, or one block missing
-    ("test_video_encoder", ["VideoEncoder"], ("VideoEncoder", "d_model, tubelet, stride=tubelet)", "d_model, (3, 5, 5), stride=tubelet, padding=(1, 1, 1))")),
-    ("test_video_encoder", ["VideoEncoder"], ("VideoEncoder", "x.flatten(2)", "x.transpose(2, 4).flatten(2)")),
-    ("test_video_encoder", ["VideoEncoder"], ("VideoEncoder", "        for block in self.blocks:\n            x = block(x)\n", "")),
-    ("test_video_encoder", ["VideoEncoder"], ("VideoEncoder", "for block in self.blocks:", "for block in self.blocks[:1]:")),
+    ("test_scan_speeds", SCAN, ("scan_speeds", ").mean(-1)", ").sum(-1)")),
+    ("test_scan_speeds", SCAN, ("scan_speeds", ".clamp(0, last)", ".clamp(min=0)")),
     ("test_video_predictor", ["VideoPredictor"], ("VideoPredictor", "(self.mask_token + self.pos[masked_idx])", "(self.mask_token + 0 * self.pos[masked_idx])")),
     ("test_video_predictor", ["VideoPredictor"], ("VideoPredictor", "x[:, len(visible_idx) :]", "x[:, : len(visible_idx)]")),
     # a predictor that never looks at the context, skips its blocks or the last of them, or forgets where the visible tokens are
@@ -114,6 +111,12 @@ CASES = [
     ("test_video_predictor", ["VideoPredictor"], ("VideoPredictor", "for block in self.blocks:", "for block in []:")),
     ("test_video_predictor", ["VideoPredictor"], ("VideoPredictor", "for block in self.blocks:", "for block in self.blocks[:1]:")),
     ("test_video_predictor", ["VideoPredictor"], ("VideoPredictor", "+ self.pos[visible_idx]", "")),
+    # the predictions in reverse order; a mask token that isn't learned
+    ("test_video_predictor", ["VideoPredictor"], ("VideoPredictor", "self.out(self.norm(x[:, len(visible_idx) :]))", "self.out(self.norm(x[:, len(visible_idx) :])).flip(1)")),
+    ("test_video_predictor", ["VideoPredictor"], ("VideoPredictor", "nn.Parameter(t.zeros(d_pred))", "0.0")),
+    # a fixed momentum; a "layer" target that isn't normalised
+    ("test_small_vjepa", ["SmallVJEPA"], ("SmallVJEPA", "self.target_encoder, self.momentum)", "self.target_encoder, 0.99)")),
+    ("test_small_vjepa", ["SmallVJEPA"], ("SmallVJEPA", "target = F.layer_norm(z, z.shape[-1:])", "target = z")),
     ("test_small_vjepa", ["SmallVJEPA"], ("SmallVJEPA", "self.context_encoder(videos, visible_idx)", "self.context_encoder(videos)[:, visible_idx]")),
     ("test_small_vjepa", ["SmallVJEPA"], ("SmallVJEPA", 'if self.target_norm == "layer":', "if True:")),
     ("test_small_vjepa", ["SmallVJEPA"], ("SmallVJEPA", 'if self.target_norm == "layer":', "if False:")),
@@ -213,11 +216,7 @@ def test_the_time_shuffled_control_exposes_a_map_that_never_moves(sol):
 
 def test_part_4_changes_nothing_but_the_hidden_future(sol, monkeypatch):
     """Both answer sheets of Part 4 share every pixel up to the cutoff, and no training clip shows the ball after it (2026-12-26 review)."""
-    source = Path(sol.__file__).read_text()
-    space = {"rng": np.random.default_rng(1), "utils": sol.utils, "t": t}
-    for name in ("train_scenes", "train_bars", "train_paths"):  # the lesson's own lines
-        exec(next(line for line in source.splitlines() if line.strip().startswith(f"{name} = ")).strip(), space)
-    scenes, bars, paths = space["train_scenes"], space["train_bars"], space["train_paths"]
+    paths, bars, scenes = sol.random_clips(512, seed=1)
     left_edge = t.stack([path[8:] - bar[0] for path, bar in zip(paths, bars)]) - sol.utils.RADIUS
     assert len(paths) == 512 and left_edge.min() >= -1e-6, "from frame 8 on the whole ball has to be behind the bar"
 
@@ -238,13 +237,13 @@ def test_part_4_changes_nothing_but_the_hidden_future(sol, monkeypatch):
     empty = t.stack([sol.utils.draw_clip(t.full((8,), 5.0), scene, 256, bar) for scene, bar in zip(scenes[pick], bars[pick])])
     assert t.equal(hidden[:, 8:], empty), "a hidden ball must not leave a pixel"
     assert not t.equal(revealed[:, 8:], empty)
-    # Quiz question 4: a ball in front of the bar is in full view in every frame of the past.
+    # Quiz question 3: a ball in front of the bar is in full view in every frame of the past.
     visible = t.stack([sol.utils.draw_clip(path[:8], scene, 256, bar, show_through=1.0) for path, scene, bar in zip(paths[pick], scenes[pick], bars[pick])])
     assert t.equal(in_front, visible) and not t.equal(in_front, past)
 
 
 def test_the_quiz_changes_what_it_says_it_changes(sol, monkeypatch):
-    """Quiz questions 1 to 3: which tokens are hidden, which slices come back, and what the changed clips look like."""
+    """Quiz questions 1 and 2: which tokens are hidden, which slices come back, and what the digits look like."""
     utils, scenes = sol.utils, sol.utils.random_scenes(8, seed=0)
     x = 0.2 + 0.045 * t.arange(16)
     calls = []
@@ -264,11 +263,6 @@ def test_the_quiz_changes_what_it_says_it_changes(sol, monkeypatch):
         offsets[name] = sol.predicted_tokens(x, scenes[:1], hidden=hidden)
         assert calls[-1][1].sum() == hidden.sum()
     assert offsets["one"].shape == (1, 4, 2, 16, 4) and t.equal(offsets["one"], offsets["all"]), "slices 4 to 7 must come back whatever else is hidden"
-
-    # Swapping the two frames of each slice keeps the steps between the slices and turns the steps inside them round.
-    in_order = utils.draw_clip(x, scenes[0], 64)
-    swapped = in_order.unflatten(0, (8, 2)).flip(1).flatten(0, 1)
-    assert t.equal(swapped[::2], in_order[1::2]) and t.equal(swapped[1::2], in_order[::2])
 
     # A digit's ink is centred on the path, in mirrored scenes too, and every scene gets the next digit.
     disc = ((t.arange(28)[:, None] - 13.5) ** 2 + (t.arange(28) - 13.5) ** 2 < 80).float()
@@ -309,9 +303,14 @@ def test_train_predictor_learns_from_the_right_past(sol):
     )
     assert shuffled > 1.2 * fitted, "given the past of another clip, the predictor should be wrong: its answer has to depend on the past"
     # With a new wrong past at every step, the past says nothing about the future: the answers are worse, and swapping the pasts changes them far less.
-    lost = train_predictor(past, future, seed=0, wrong_pasts=True, **kwargs)
+    lost = train_predictor(past, future, seed=0, wrong_pasts="redrawn", **kwargs)
     assert error(lost, past, future) > 0.9 * lazy
     assert abs(error(lost, past.roll(1, dims=0), future) - error(lost, past, future)) < 0.25 * (shuffled - fitted)
+
+    # One wrong partner for the whole training can be learned by heart: the answers fit the partner's past, not the clip's own.
+    partner = t.randperm(16, generator=t.Generator().manual_seed(1000))
+    fixed = train_predictor(past, future, seed=0, wrong_pasts="fixed", **(kwargs | {"steps": 600}))
+    assert error(fixed, past[partner], future) < 0.75 * error(fixed, past, future)
 
     first = [p.detach().cpu().clone() for p in train_predictor(past, future, seed=0, **(kwargs | {"steps": 3})).parameters()]
     again = [p.detach().cpu() for p in train_predictor(past, future, seed=0, **(kwargs | {"steps": 3})).parameters()]
@@ -336,24 +335,101 @@ def test_tube_masks_hide_enough_and_never_everything(sol):
         assert t.equal(mask, sol.sample_tube_mask((8, 8), 0.6, t.Generator().manual_seed(seed)))
 
 
-def test_a_learner_may_cut_tubelets_without_a_convolution(sol, tests_mod):
-    """A correct VideoEncoder written another way: reshape the clip into tubelets and use a linear layer."""
+def test_the_encoder_never_sees_a_hidden_tubelet(sol):
+    encoder, videos, visible = sol.VideoEncoder((4, 4, 4), d_model=32, depth=2, heads=4).eval(), t.randn(2, 8, 3, 16, 16), t.tensor([0, 1, 5, 20, 33, 63])
+    edited = videos.clone()
+    edited[:, 0:2, :, 4:8, 8:12] += 5.0  # token 0 * 16 + 1 * 4 + 2 = 6, which is hidden
+    assert encoder(videos).shape == (2, 64, 32) and encoder(videos, visible).shape == (2, 6, 32)
+    assert t.allclose(encoder(edited, visible), encoder(videos, visible), atol=1e-5)
+    changed = (encoder(edited, t.tensor([6])) - encoder(videos, t.tensor([6]))).abs().max()
+    assert changed > 1e-3, "tokens are ordered by time, then row, then column"
 
-    class Other(t.nn.Module):
-        def __init__(self, grid, d_model=96, depth=3, heads=4, tubelet=(2, 4, 4)):
+
+def test_one_mask_token_for_all_places(sol, tests_mod):
+    class PerPlace(sol.VideoPredictor):
+        def __init__(self, grid, d_model=96, d_pred=64, depth=2, heads=4):
+            super().__init__(grid, d_model, d_pred, depth, heads)
+            self.per_place = t.nn.Parameter(t.randn(int(np.prod(grid)), d_pred))
+
+        def forward(self, context, visible_idx, masked_idx):
+            x = t.cat([self.inp(context) + self.pos[visible_idx], (self.mask_token + self.per_place[masked_idx] + self.pos[masked_idx]).expand(len(context), -1, -1)], 1)
+            for block in self.blocks:
+                x = block(x)
+            return self.out(self.norm(x[:, len(visible_idx) :]))
+
+    assert fails(tests_mod.test_video_predictor, PerPlace)
+
+
+def test_no_single_number_can_be_trusted_alone(sol):
+    """Astra's map (2026-12-27 review): bright everywhere except at the other ball. Contrast and moving part are perfect, and the brightest column gives it away."""
+    slow, fast = (sol.utils.token_columns(x) for x in sol.matched_paths(0.015, 0.05, sol.utils.WIDE_BAR[0]))
+    slices, g = (5, 6, 7), t.Generator().manual_seed(0)
+    own = [t.nn.functional.one_hot(c.round().long(), 16).float().expand(64, -1, -1) for c in (slow, fast)]
+    trick = [1 - own[1], 1 - own[0]]
+    for score in (sol.path_contrast, sol.shuffled_contrast):
+        assert t.allclose(score(*own, slow, fast, slices), score(*trick, slow, fast, slices), atol=1e-6)
+    uneven = [m + 0.001 * t.rand(m.shape, generator=g) for m in trick]
+    assert max(sol.column_error(m, c, slices).max() for m, c in zip(own, (slow, fast))) <= 0.5
+    assert min(sol.column_error(m, c, slices).mean() for m, c in zip(uneven, (slow, fast))) > 3
+    assert sol.column_error(t.zeros(3, 8, 16), slow, slices).isnan().all(), "a flat map has no brightest column"
+    gone = t.tensor([0.0, 0, 0, 0, 0, 3.0, 5.0, 17.0])  # the ball has left the picture in slice 7, so that one doesn't count
+    assert t.allclose(sol.column_error(t.eye(16)[4].expand(2, 8, 16), gone, slices), t.ones(2))
+
+
+def test_a_refitted_detector_scores_one_on_its_own_scenes_whatever_the_tokens(sol):
+    """The lesson derives this instead of measuring it: the contrast on the scenes a detector was fitted on is 1 for random tokens too."""
+    slow, fast = (sol.utils.token_columns(x) for x in sol.matched_paths(0.015, 0.05, sol.utils.WIDE_BAR[0]))
+    tokens = [t.randn(16, 8, 2, 16, 64, generator=t.Generator().manual_seed(k)) for k in range(2)]
+    detector = sol.fit_ball_detector(tokens[0][:, 4:], tokens[1][:, 4:], slow[4:], fast[4:])
+    assert abs(sol.path_contrast(*(sol.ball_map(x, detector) for x in tokens), slow, fast, (5, 6, 7)).mean().item() - 1) < 1e-4
+
+
+def test_one_frame_is_enough_only_if_the_balls_share_a_place(sol):
+    """Astra's shortcut (2026-12-27 review): with a common meeting point one frame gives everything away. On the lesson's 64 new clips it doesn't."""
+    utils = sol.utils
+
+    def miss(guess, paths):
+        true = t.stack([utils.token_columns(path) for path in paths])[:, 4:]
+        return (guess - true).abs()[:, 1:].where(true[:, 1:] <= 15, t.nan).nanmean(1).mean().item()
+
+    bar, meeting = utils.WIDE_BAR, utils.WIDE_BAR[0] + utils.RADIUS - 0.015
+    speeds = 0.01 + 0.05 * t.rand(2000, generator=t.Generator().manual_seed(0))
+    meet = [meeting + speed * (t.arange(16) - 7) for speed in speeds]
+    same = utils.single_frame_guesses(meet[:50], [bar] * 50, meet[50:], [bar] * 1950, neighbours=5)
+    assert miss(same[2], meet[:50]) < 0.1
+
+    paths, bars, _ = sol.random_clips(64, seed=777)
+    known, known_bars, _ = sol.random_clips(4000, seed=5)
+    single = [miss(guess, paths) for guess in utils.single_frame_guesses(paths, bars, known, known_bars, neighbours=40)]
+    line = t.stack([utils.token_columns(path[0] + (path[2] - path[0]) / 2 * t.arange(16)) for path in paths])[:, 4:]
+    assert min(single) > 0.7 and miss(line, paths) < 1e-3 and miss(utils.last_seen_guesses(paths, bars), paths) > 3
+
+
+def test_the_linear_map_is_a_ridge_regression(sol):
+    g = t.Generator().manual_seed(0)
+    x, weights = t.randn(200, 3, 4, generator=g), t.randn(12, 10, generator=g)
+    y = (x.flatten(1) @ weights + 2).reshape(200, 2, 5)
+    predict = sol.utils.fit_linear_map(x[:150], y[:150], penalty=1e-5)
+    assert t.allclose(predict(x[150:]), y[150:], atol=1e-2)
+
+
+def test_the_ball_share_is_one_for_a_perfect_predictor_and_zero_for_a_lazy_one(sol):
+    clips, mask = sol.bouncing_clips(256, t.Generator().manual_seed(3)), sol.tube_mask(t.Generator().manual_seed(3))
+    model = sol.SmallVJEPA((8, 8, 8), d_model=24, depth=1, target_norm="batch").eval()
+    z = model.target_encoder(clips)[:, mask]
+    target = (z - z.mean(0)) / (z.std(0) + model.eps)
+
+    class Says(t.nn.Module):
+        def __init__(self, answer):
             super().__init__()
-            self.tubelet, self.lin = tubelet, t.nn.Linear(3 * int(np.prod(tubelet)), d_model)
-            self.register_buffer("pos", sol.utils.sincos_3d(grid, d_model))
-            self.layers = t.nn.Sequential(*[sol.utils.Block(d_model, heads) for _ in range(depth)], t.nn.LayerNorm(d_model))
+            self.answer = answer
 
-        def forward(self, videos, visible_idx=None):
-            a, b, c = self.tubelet
-            n, f, ch, h, w = videos.shape
-            x = videos.reshape(n, f // a, a, ch, h // b, b, w // c, c).permute(0, 1, 4, 6, 2, 3, 5, 7).flatten(4).flatten(1, 3)
-            x = self.lin(x) + self.pos
-            return self.layers(x if visible_idx is None else x[:, visible_idx])
+        def forward(self, context, visible_idx, masked_idx):
+            return self.answer
 
-    tests_mod.test_video_encoder(Other)
+    for answer, share in [(target, 1.0), (target.median(0).values.expand_as(target), 0.0), (target / 2, 0.5)]:
+        model.predictor = Says(answer)
+        assert abs(sol.ball_share(model, clips, mask) - share) < 0.03
 
 
 def test_other_correct_solutions_pass(sol, tests_mod):
