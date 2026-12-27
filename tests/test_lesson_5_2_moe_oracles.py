@@ -680,3 +680,114 @@ def test_ablate_experts_rejects_the_lowest_scoring_survivors():
 
     with pytest.raises(AssertionError, match="highest-scoring"):
         tests.test_ablate_experts(lowest, solutions.router_choices)
+
+
+def test_ties_reject_plain_topk():
+    """torch.topk breaks wide ties in an order it doesn't promise; a stable sort keeps the lowest index first."""
+    import torch
+
+    tests, solutions = _real_moe_parts()
+    ties = tests.test_topk_router_ties_are_portable_and_switch_top1_has_task_gradient
+
+    def router(pick):
+        def route(logits, top_k):
+            probabilities = logits.softmax(-1)
+            indices = pick(logits, top_k)
+            chosen = probabilities.gather(-1, indices)
+            gates = chosen if top_k == 1 else chosen / chosen.sum(-1, keepdim=True)
+            return solutions.RouterOutput(logits, probabilities, indices, chosen, gates)
+        return route
+
+    ties(router(lambda logits, k: torch.argsort(logits, dim=-1, descending=True, stable=True)[..., :k]))
+    with pytest.raises(AssertionError, match="lower expert index"):
+        ties(router(lambda logits, k: logits.topk(k, dim=-1).indices))
+
+
+def test_dropped_fraction_rejects_padding_in_the_denominator():
+    from dataclasses import replace
+
+    tests, solutions = _real_moe_parts()
+
+    def counts_padding(topk_indices, *args, **kwargs):
+        ledger = solutions.compute_capacity_state(topk_indices, *args, **kwargs)
+        return replace(ledger, dropped_fraction=ledger.dropped_count / topk_indices.numel())
+
+    with pytest.raises(AssertionError, match="6 / 9"):
+        tests.test_capacity_is_prefix_and_batch_invariant(counts_padding)
+
+
+def test_router_losses_reject_a_per_token_load_at_top2():
+    import torch.nn.functional as F
+
+    tests, solutions = _real_moe_parts()
+
+    def per_token(probabilities, indices, token_mask=None):
+        if token_mask is not None:
+            probabilities, indices = probabilities[token_mask], indices[token_mask]
+        n_experts = probabilities.shape[-1]
+        load = F.one_hot(indices, n_experts).float().sum(1).mean(0)
+        return n_experts * (probabilities.mean(0) * load).sum()
+
+    with pytest.raises(AssertionError, match="share of all of them"):
+        tests.test_router_losses_have_semantic_controls(per_token, solutions.router_z_loss)
+
+
+@pytest.mark.parametrize("wrong", ["router weight", "embedding", "rest of the embedding", "rest of the router"])
+def test_planted_router_rejects_other_parameters_with_the_same_routes(wrong):
+    import torch
+
+    tests, solutions = _real_moe_parts()
+
+    def plant(model):
+        router = model.blocks[0].moe.router
+        with torch.no_grad():
+            if wrong != "rest of the router":
+                router.weight.zero_()
+            router.bias.zero_()
+            for operation, dim in enumerate(solutions.PLANTED_OPERATION_DIMS):
+                row = model.token_embedding.weight[solutions.REGIME_TOKEN_OFFSET + operation]
+                if wrong != "rest of the embedding":
+                    row.zero_()
+                row[dim] = 50.0 if wrong == "embedding" else 5.0
+                router.weight[operation, dim] = 1.0 if wrong == "router weight" else 10.0
+        return model
+
+    with pytest.raises(AssertionError):
+        tests.test_plant_operation_router_sends_each_operation_to_its_own_expert(plant)
+
+
+def test_capacity_switch_rejects_a_hard_coded_seed():
+    tests, solutions = _real_moe_parts()
+
+    def always_seed_7(seed, second_stages, steps=180, probe_every=10):
+        return solutions.run_capacity_switch(7, second_stages, steps, probe_every)
+
+    with pytest.raises(AssertionError, match="`seed`"):
+        tests.test_capacity_switch_branches_share_one_first_stage(always_seed_7)
+
+
+def test_served_token_loss_rejects_a_mean_of_row_means():
+    import torch.nn.functional as F
+
+    tests, _ = _real_moe_parts()
+
+    def row_means(logits, sequences, kept):
+        losses = F.cross_entropy(logits.transpose(1, 2), sequences[:, 1:], reduction="none")
+        return ((losses * kept).sum(1) / kept.sum(1)).mean()
+
+    with pytest.raises(AssertionError):
+        tests.test_served_token_loss_skips_dropped_tokens(row_means)
+
+
+def test_ablate_experts_rejects_a_version_that_needs_a_list():
+    from contextlib import contextmanager
+
+    tests, solutions = _real_moe_parts()
+
+    @contextmanager
+    def needs_a_list(model, layer, experts):
+        with solutions.ablate_experts(model, layer, list(experts)):
+            yield model
+
+    with pytest.raises(AssertionError, match="one expert number"):
+        tests.test_ablate_experts(needs_a_list, solutions.router_choices)
