@@ -9,6 +9,7 @@ from urllib.parse import unquote, urlencode, urlsplit
 
 import streamlit as st
 
+from research_track.activities import MATH_STUDIOS, activities
 from research_track.course import (
     REVIEW_LABELS,
     ROOT,
@@ -83,24 +84,6 @@ CHECKPOINTS = {
     "W47": "red-worlds",
     "W48": "latentlens",
 }
-MATH_STUDIOS = {
-    "eigengap": ("Did the direction move or did the plane move?", ("W18",), ("M11",)),
-    "transport": ("Which feature matches survive deletion?", ("W18",), ("M10",)),
-    "sketch": ("Can a nearly distance-preserving sketch change the word?", ("W47",), ("M23",)),
-    "ridge": ("Ridge and weak signals", ("W13", "W15"), ("M06",)),
-    "ring": ("Recovering neighbors on a noisy ring", ("W15",), ("M10", "M11")),
-    "edits": ("Constrained edits", ("W23", "W25"), ("M16",)),
-    "slopes": ("Do repeated examples teach the right slope?", ("W23",), ("M04", "M16")),
-    "causal": ("Paired effects and mediation", ("W05", "W22"), ("M13", "M14")),
-    "retention": ("Which answers did the four heads bring back?", ("W21",), ("M13",)),
-    "gradient": ("Baselines in policy gradients", ("W33", "W35"), ("M20",)),
-    "transient": ("Can a stable loop change its mind twice?", ("W41",), ("M22",)),
-    "temporal": ("Predict a later choice from early scores", ("W42",), ("M22",)),
-    "prevalence": ("Base rates and monitoring", ("W08", "W44"), ("M25",)),
-    "bootstrap": ("Resampling independent scenes", ("W17", "W44"), ("M24",)),
-}
-
-
 EXERCISES = {
     "W04": "Build a sham donor",
     "W09": "Subtract the control before calling onset",
@@ -300,6 +283,39 @@ def paper_finder(course: Course) -> None:
             nav(link(lab[1], week=w, guide=key.lower()))
 
 
+def find_comparison(course: Course) -> bool:
+    """Keep the original course list until a learner asks for a narrower view."""
+    catalog = activities(course)
+    query = st.text_input(
+        "Search by course, week or question",
+        placeholder="Try CS 336, W31, correlation or deletion",
+    ).strip()
+    kind = st.selectbox("Activity", ["All activities", *sorted({row.kind for row in catalog})])
+    if not query and kind == "All activities":
+        st.caption(f"Search {len(catalog)} optional comparisons. Choose one for your week.")
+        return False
+    found = [
+        row
+        for row in catalog
+        if (kind == "All activities" or kind == row.kind) and row.matches(query)
+    ]
+    if not found:
+        st.info("No match. Shorten your search or choose All activities.")
+        return True
+    st.caption(f"{len(found)} of {len(catalog)} comparisons. Choose one in place of a weekly task.")
+    for row in found:
+        extra = {}
+        if row.guide:
+            extra["guide"] = row.guide
+        if row.focus:
+            extra["focus"] = row.focus
+        st.markdown(f"**{row.title}**")
+        nav(*(link(f"{week} · {row.kind}", week=week, **extra) for week in row.weeks))
+        if row.sources:
+            st.caption(" · ".join(f"[{name}]({url})" for name, url in row.sources))
+    return True
+
+
 def render_guide(week: str, name: str, course: Course, *, focus: str | None = None) -> None:
     if name == "exercise":
         doc = exercise_guide(week)
@@ -311,6 +327,8 @@ def render_guide(week: str, name: str, course: Course, *, focus: str | None = No
     nav(link(f"← Back to {week}", week=week), link("Study Route"))
     if name == "courses":
         st.title("Try a method in a research week")
+        if find_comparison(course):
+            return
         count = len(cases("course_cases"))
         nav(
             link(f"{count} more worked comparisons", week=week, guide="course_cases"),

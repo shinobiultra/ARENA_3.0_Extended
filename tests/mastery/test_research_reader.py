@@ -171,6 +171,58 @@ def test_guides_are_native_and_answers_are_collapsible(guide):
             assert method["title"] in rendered and method["check"] not in rendered
 
 
+def test_comparison_search_uses_week_links_and_keeps_reveals_out_of_results():
+    reader = app(week="W02", guide="courses")
+    text = body(reader.text_input[0].set_value(" CS336 ").run())
+    method = load().methods["W06"]
+    assert method["title"] in text and method["check"] not in text
+    assert 'href="?week=W06"' in text
+    assert method["url"] in "\n".join(c.value for c in reader.caption)
+    text = body(reader.text_input[0].set_value("W31").run())
+    assert '?week=W31&amp;guide=proofs&amp;focus=w31' in text
+    assert '?week=W31&amp;guide=course_cases&amp;focus=w31' in text
+    select = next(e for e in reader.selectbox if e.label == "Activity")
+    text = body(select.set_value("Proof").run())
+    assert 'guide=course_cases' not in text and 'guide=proofs' in text
+    assert not reader.expander and not reader.code
+    assert "UC Davis EEC 250" in "\n".join(c.value for c in reader.caption)
+    text = body(reader.text_input[0].set_value("nonexistent <script>").run())
+    assert reader.info and "<script>" not in text
+    reader.text_input[0].set_value("M24")
+    select = next(e for e in reader.selectbox if e.label == "Activity")
+    text = body(select.set_value("Math workshop").run())
+    for week in ("W17", "W44"):
+        assert f"?week={week}&amp;guide=studio&amp;focus=bootstrap" in text
+    assert not reader.expander
+
+
+def test_comparison_sources_stay_with_their_own_exercise():
+    course = load()
+    rows = research.activities(course)
+    studio = (ROOT / research.GUIDES["studio"]).read_text(encoding="utf-8")
+    for row in rows:
+        if not row.guide:
+            method = course.methods[row.weeks[0]]
+            assert row.sources == ((method["course"], method["url"]),)
+            continue
+        if row.guide in research.PRACTICUMS:
+            title, section = research.cases(row.guide)[row.weeks[0]]
+            assert row.title == title and row.focus == row.weeks[0].lower()
+        elif row.guide == "studio":
+            section = research.guide_section(studio, row.focus)
+            assert section
+        else:
+            paper, title = research.PAPER_LABS[row.weeks[0]]
+            assert row.guide == paper.lower() and row.title == title
+            section = (ROOT / research.GUIDES[row.guide]).read_text(encoding="utf-8")
+        for name, url in row.sources:
+            assert name and url.startswith("https://") and f"]({url})" in section, (row.title, name)
+            assert row.matches(name)
+    assert any(row.matches("CS336") for row in rows)
+    assert sum(row.matches("W31") for row in rows) == 2
+    assert all(row.title and row.weeks and row.matches(row.weeks[0]) for row in rows)
+
+
 def test_training_only_runs_on_request():
     at = app(week="W34")
     assert "| Reward | Badge |" not in body(at)
