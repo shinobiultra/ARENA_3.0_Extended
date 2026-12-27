@@ -525,14 +525,11 @@ if MAIN:
 # %%
 
 if MAIN:
-    sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
-    from quiz import Interval, Quiz, Ranking
-    
     # Fill in every answer before you open any Reveal below.
     my_answers = {
         "Q1": "",  # "a" to "e"
         "Q2": "",
-        "Q3": "",  # a ranking such as "MLP64 < MLP1024 = LINEAR"
+        "Q3": "",  # a ranking using < and/or =
         "Q4": "",
         "Q5": "",
     }
@@ -547,12 +544,14 @@ if MAIN:
 # %%
 
 if MAIN:
+    sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
+    from quiz import Interval, Quiz, Ranking
     quiz = Quiz({
         "Q1": Interval("c", points=3),
-        "Q2": Interval("c", points=4),
+        "Q2": Interval("d", points=4),
         "Q3": Ranking("MLP1024 = MLP64 < LINEAR"),
-        "Q4": Interval("d", points=5),
-        "Q5": Interval("d", points=5),
+        "Q4": Interval("b", points=5),
+        "Q5": Interval("e", points=5),
     })
     quiz.score(my_answers)
 
@@ -624,14 +623,15 @@ if MAIN:
     ])
     
     # The written key must match what these runs produced.
-    EDGES = {"Q1": [0.60, 0.68, 0.78, 0.90], "Q2": [0.15, 0.30, 0.80, 1.00], "Q4": [3, 8, 15, 40], "Q5": [0.03, 0.2, 0.5, 2.0]}
+    EDGES = {"Q1": [0.60, 0.68, 0.78, 0.90], "Q2": [0, 0.10, 0.25, 0.75], "Q4": [10, 40, 80, 160], "Q5": [0, 0.05, 0.20, 0.50]}
     measured = {"Q1": q1, "Q2": q2, "Q4": q4, "Q5": q5}
     for name, value in measured.items():
         letter = interval_of(value, EDGES[name])
         assert quiz.questions[name].key == letter, f"{name}: the key says {quiz.questions[name].key}, but {value:.3f} falls in interval {letter}"
-    q3_key = Ranking.from_values(q3, eps=0.03).key_text
-    assert quiz.questions["Q3"].key_text == q3_key, f"Q3: the key says {quiz.questions['Q3'].key_text}, but the runs give {q3_key}"
-    print("The key matches the runs:", {name: quiz.questions[name].key for name in measured}, "and Q3:", q3_key)
+    q3_order = Ranking.from_values(q3, eps=0.03)
+    # Compare all three pairs so either spelling of a tie counts.
+    assert q3_order.grade(quiz.questions["Q3"].key_text)[0] == q3_order.out_of, f"Q3: the key says {quiz.questions['Q3'].key_text}, but the runs give {q3_order.key_text}"
+    print("The key matches the runs:", {name: quiz.questions[name].key for name in measured}, "and Q3:", q3_order.key_text)
 
 # %%
 

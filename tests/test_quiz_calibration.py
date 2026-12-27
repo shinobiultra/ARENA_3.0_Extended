@@ -23,7 +23,6 @@ INTERVAL = re.compile(r'Interval\(\s*"([a-e])"\s*,\s*(?:points\s*=\s*)?([0-9.]+)
 LIMIT = 0.35
 
 NOT_YET_RECALIBRATED = {
-    "master_0_6.py",
     "master_0_7.py",
     "master_10_1.py",
     "master_10_2.py",
