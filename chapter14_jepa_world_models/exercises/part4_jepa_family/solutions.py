@@ -904,10 +904,10 @@ my_reasons = {  # one sentence each: which result from this lesson are you relyi
 
 quiz = Quiz({
     "Q1": Interval("b", points=3),
-    "Q2": Interval("d", points=3),
+    "Q2": Interval("c", points=3),
     "Q3": Ranking("A < B < C"),
     "Q4": Interval("a", points=2),
-    "Q5": Interval("e", points=3),
+    "Q5": Interval("d", points=3),
 })
 quiz.score(my_answers)
 
@@ -931,16 +931,36 @@ if MAIN:
         q1_seeds.append(probe_error(encode_tokens(core, probe_patches), slow_frequency, PROBE_SPLIT))
     q1_value = float(np.mean(q1_seeds))
     print(f"Q1: frequency error with one visible patch: {q1_value:.3f} (seeds {q1_seeds[0]:.3f} and {q1_seeds[1]:.3f}); with three: {signature['time series: slow frequency']['trained']:.3f}")
-    # Q2: the one-frame guess when the digits start at different heights (no training: two sets of 600 digits).
-    q2_seeds = []
-    low, high = t.tensor([18.0, 20.0], device=device).expand(n_pairs, 2), t.tensor([46.0, 44.0], device=device).expand(n_pairs, 2)
-    for a_digits, b_digits in [(digits_a, digits_b), (digit_sets[2], digit_sets[1])]:
-        unlevel = {"A up, B down": two_digit_clip(a_digits, b_digits, low, high, up, down), "A down, B up": two_digit_clip(a_digits, b_digits, low, high, down, up)}
-        q2_seeds.append(one_frame_score(unlevel, 1))
+    # Q2: a third, louder wave whose phase is new in every patch, two seeds.
+    def make_three_waves(n: int, generator: t.Generator):
+        """The lesson's series plus a loud third wave whose phase is drawn anew in every patch."""
+        series, factors = make_series(n, generator)
+        time_grid = t.arange(160, device=device).reshape(10, 16) / 160
+        frequency = 26 + 10 * t.rand(n, 1, device=device, generator=generator)
+        amplitude = 1.5 + 0.5 * t.rand(n, 1, device=device, generator=generator)
+        phase = 2 * math.pi * t.rand(n, 10, device=device, generator=generator)
+        third = amplitude[:, :, None] * t.sin(2 * math.pi * frequency[:, :, None] * time_grid[None] + phase[:, :, None])
+        return series + third, factors | {"freq3": frequency[:, 0]}
+    
+    
+    three_patches, three_factors = make_three_waves(3500, t.Generator(device).manual_seed(1000))
+    q2_rows = []
+    for seed in [0, 1]:
+        core = train_masked_jepa(lambda n, generator: make_three_waves(n, generator)[0], ts_mask, 10, 16, teacher="ema", loss="l1", momentum=0.998, seed=seed)
+        features = encode_tokens(core, three_patches)
+        q2_rows.append([probe_error(features, three_factors[key].cpu().numpy()[:, None], PROBE_SPLIT) for key in ["freq1", "freq2", "freq3"]])
+    random_features = encode_tokens(ts_models["random encoder"], three_patches)
+    q2_random = [probe_error(random_features, three_factors[key].cpu().numpy()[:, None], PROBE_SPLIT) for key in ["freq1", "freq2", "freq3"]]
+    q2_seeds = [row[0] for row in q2_rows]
     q2_value = float(np.mean(q2_seeds))
-    print(f"Q2: one-frame guess from the last frame with unequal starting heights: {q2_value:.3f} (two sets of digits: {q2_seeds[0]:.3f} and {q2_seeds[1]:.3f}); with level starts {one_frame_score(naive_clips, 1):.3f}")
+    for name, column in [("slow", 0), ("fast", 1), ("third", 2)]:
+        print(f"Q2: {name} frequency error {q2_rows[0][column]:.3f} and {q2_rows[1][column]:.3f}; untrained network {q2_random[column]:.3f}")
     # Q3: the digit probe on three features.
-    q3_a, q3_b, q3_velocity, q5_seeds = [], [], [], []
+    q3_a, q3_b, q3_velocity, q5_seeds, q5_reads = [], [], [], [], []
+    fast_rng = t.Generator(device).manual_seed(5100)
+    uniform = lambda: t.rand(len(probe_digits), 2, device=device, generator=fast_rng)
+    fast_velocity = (8 + 4 * uniform()) * t.where(uniform() < 0.5, -1.0, 1.0)  # Q5: faster than anything in training
+    fast_clips = motion_content_views(probe_digits, 28 + 8 * uniform() - fast_velocity / 2, fast_velocity)
     for seed in [0, 1]:
         model = train_mc_jepa(train_digits, seed=seed)
         content, motion = mc_readouts(model, probe_clips)
@@ -948,8 +968,10 @@ if MAIN:
         q3_b.append(probe_error(motion, digit_onehot, PROBE_SPLIT))
         predict, error = fit_probe(motion, velocity_np, PROBE_SPLIT)
         q3_velocity.append(error)
-        swapped = mc_readouts(model, probe_clips.flip(1))[1]  # for Q5
-        q5_seeds.append(float(utils.normalized_probe_error(predict(swapped[PROBE_SPLIT[2]]), velocity_np[PROBE_SPLIT[2]]).mean()))
+        test = PROBE_SPLIT[2]
+        answer, truth = predict(mc_readouts(model, fast_clips[test])[1]), fast_velocity[test].cpu().numpy()  # for Q5
+        q5_seeds.append(float(utils.normalized_probe_error(answer, truth).mean()))
+        q5_reads.append(((np.sign(answer) == np.sign(truth)).mean(), np.abs(answer).mean()))
     q3_c = probe_error(mc_features["random encoder"][1], digit_onehot, PROBE_SPLIT)  # the random encoder's motion branch
     q3_values = {"A": q3_c, "B": float(np.mean(q3_a)), "C": float(np.mean(q3_b))}
     print(f"Q3: digit error: A random encoder's motion branch {q3_values['A']:.3f}, B content branch {q3_values['B']:.3f} (seeds {q3_a[0]:.3f} and {q3_a[1]:.3f}), "
@@ -964,13 +986,14 @@ if MAIN:
     print(f"Q4: velocity error with the flow losses alone: {q4_value:.4f} (seeds {q4_seeds[0]:.4f} and {q4_seeds[1]:.4f}); with both objectives: {mc_rows[0]['motion branch: velocity error']:.4f}")
     # Q5: the frames in the opposite order, on the two models of Q3 (no further training).
     q5_value = float(np.mean(q5_seeds))
-    print(f"Q5: velocity error with the two frames swapped: {q5_value:.3f} (seeds {q5_seeds[0]:.3f} and {q5_seeds[1]:.3f}); in their own order: {q3_velocity[0]:.3f} and {q3_velocity[1]:.3f}")
+    print(f"Q5: velocity error at 8 to 12 pixels per frame: {q5_value:.3f} (seeds {q5_seeds[0]:.3f} and {q5_seeds[1]:.3f}); at the training speeds: {q3_velocity[0]:.3f} and {q3_velocity[1]:.3f}")
+    print(f"    direction right: {q5_reads[0][0]:.0%} and {q5_reads[1][0]:.0%}; size read: {q5_reads[0][1]:.1f} and {q5_reads[1][1]:.1f} pixels (truth {np.abs(fast_velocity[PROBE_SPLIT[2]].cpu().numpy()).mean():.1f})")
     print(f"key runs took {time.perf_counter() - started:.0f} s")
     if t.cuda.is_available():
         print(f"Peak GPU memory of this whole run: {t.cuda.max_memory_allocated() / 2**30:.1f} GiB")
     utils.plot_quiz_runs(q1_seeds, q2_seeds, q3_values, q4_seeds, q5_seeds, signature)
     # The written key must match what these runs produced.
-    EDGES = {"Q1": [0.02, 0.07, 0.15, 0.3], "Q2": [0.1, 0.25, 0.4, 0.6], "Q4": [0.05, 0.2, 0.45, 0.65], "Q5": [0.05, 0.5, 1.5, 3.0]}
+    EDGES = {"Q1": [0.02, 0.07, 0.15, 0.3], "Q2": [0.002, 0.005, 0.05, 0.3], "Q4": [0.05, 0.2, 0.45, 0.65], "Q5": [0.005, 0.02, 0.06, 0.3]}
     measured = {"Q1": q1_value, "Q2": q2_value, "Q4": q4_value, "Q5": q5_value}
     for name, value in measured.items():
         letter = interval_of(value, EDGES[name])

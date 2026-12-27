@@ -2570,22 +2570,21 @@ r'''
 # ! TAGS: []
 
 r'''
-## Q2. Unequal starting heights &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
+## Q2. A third wave, louder than both &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 3 points
 
-**From the lesson.** In Part 3 your `one_frame_guess` got every direction right on the first two-digit clips, from the last frame alone, where both digits had started at the same height.
+**From the lesson.** In Part 2 the series was a slow and a fast wave plus a little noise, and you saw what happens when their amplitudes change places.
 
-**This question changes.** The digits no longer start level: A (on the left) starts at height y = 20 and B at y = 44, in both conditions. As before, in "A up, B down" A moves 4 pixels up and B 4 pixels down, and in "A down, B up" the reverse. Nothing wraps around.
+**This question changes.** A **third** wave is added, louder than either (amplitude 1.5 to 2, 26 to 36 cycles over the series), and its phase is drawn anew **in every patch**. Everything else is as in the first TS-JEPA.
 
 ```diff
-- start_a, start_b = (18, 32), (46, 32)
-+ start_a, start_b = (18, 20), (46, 44)
++ series = series + third_wave  # amplitude 1.5 to 2, a new random phase in each of the ten patches
 ```
 
-**What fraction of the 600 clips does `one_frame_guess` get right, shown only the last frame?**
+**What is the slow-frequency probe's normalised error of the trained encoder?**
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| below 0.10 | 0.10 to 0.25 | 0.25 to 0.40 | 0.40 to 0.60 | above 0.60 |
+| below 0.002 | 0.002 to 0.005 | 0.005 to 0.05 | 0.05 to 0.3 | above 0.3 |
 '''
 
 # ! CELL TYPE: markdown
@@ -2635,22 +2634,22 @@ r'''
 # ! TAGS: []
 
 r'''
-## Q5. The clip played backwards &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
+## Q5. Faster than anything it saw &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 3 points
 
-**From the lesson.** In Part 3 you fitted the velocity probe on MC-JEPA's motion branch and then intervened on the clips, showing the model frame 0 twice.
+**From the lesson.** In Part 3 MC-JEPA was trained on digits that move at most 5 pixels per frame in each direction, and the velocity probe was fitted on such clips.
 
-**This question changes.** The probe is fitted on ordinary clips as before. At test time the model is shown the **two frames in the opposite order**, and the prediction is scored against the velocity of the *original* clip.
+**This question changes.** The probe is fitted as before. At test time each digit moves **8 to 12** pixels per frame in each direction, either way: faster than anything in training or in the probe's fit.
 
 ```diff
-- mc_readouts(model, probe_clips)[1]
-+ mc_readouts(model, probe_clips.flip(1))[1]  # frame 1 first, frame 0 second
+- velocity = uniform(-5, 5)
++ velocity = uniform(8, 12) * random_sign   # test clips only
 ```
 
-**What is the velocity probe's normalised error on these swapped clips?** (0 is a perfect reading of the original velocity, 1 is as good as always answering its average.)
+**What is the velocity probe's normalised error on these clips?** (0 is a perfect reading, 1 is as good as always answering the average velocity.)
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| below 0.05 | 0.05 to 0.5 | 0.5 to 1.5 | 1.5 to 3 | above 3 |
+| below 0.005 | 0.005 to 0.02 | 0.02 to 0.06 | 0.06 to 0.3 | above 0.3 |
 '''
 
 # ! CELL TYPE: markdown
@@ -2702,10 +2701,10 @@ The key is in the next cell, with your score. If you haven't answered yet, answe
 
 quiz = Quiz({
     "Q1": Interval("b", points=3),
-    "Q2": Interval("d", points=3),
+    "Q2": Interval("c", points=3),
     "Q3": Ranking("A < B < C"),
     "Q4": Interval("a", points=2),
-    "Q5": Interval("e", points=3),
+    "Q5": Interval("d", points=3),
 })
 quiz.score(my_answers)
 
@@ -2732,16 +2731,16 @@ If you chose a, you expected the extra patches to add nothing. If you chose c, d
 </details>
 
 <details>
-<summary>Reveal - Q2: unequal starting heights</summary>
+<summary>Reveal - Q2: a third wave, louder than both</summary>
 
-The one-frame guess from the last frame is right on **0.500** of the clips, against 1.000 when the two digits start level.
+The slow frequency is read with error **FILL_Q2SLOW**, against 0.39 for an untrained network. The fast one, **FILL_Q2FAST**, is nearly lost, and the loud third wave is read with **FILL_Q2THIRD**, no better than by an untrained network.
 
-**Answer: d.**
+**Answer: c.**
 
-**The mental model.** The guess only asks which digit is higher. A starts 24 pixels above B and moves 4, so A ends above B in *every* clip, whichever way it moved: the guess is always "A up", and it is right for exactly the half of the clips where that is true.
-The shortcut was never "seeing where a digit went". It used the fact that the starting positions were known and equal, so that the end position *was* the motion. Remove that knowledge and it is worth nothing, which is what the random heights and the backwards playing did.
+**The mental model.** The third wave is the biggest thing in every patch, and nothing in the visible patches says what its phase will be in a hidden one. Predicting it is hopeless, so the training has no reason to carry it.
+The slow wave can be predicted, and it stays. "The encoder keeps what is loud" was true only among things that can be predicted: the amplitude swap chose between two waves that both could.
 
-If you chose e, you expected the cheat to survive any fixed starting heights. If you chose a or b, you expected it to be confidently wrong on most clips, but half of the clips really are "A up".
+If you chose d or e, you expected loudness alone to decide. If you chose a or b, you expected the third wave to cost nothing.
 </details>
 
 <details>
@@ -2773,16 +2772,16 @@ If you chose b, c, d or e, you expected the shared encoder to need both objectiv
 </details>
 
 <details>
-<summary>Reveal - Q5: the clip played backwards</summary>
+<summary>Reveal - Q5: faster than anything it saw</summary>
 
-On the swapped clips the velocity error is **3.98**, against 0.006 and 0.008 (the two models of Q3) on the same clips in their own order.
+The velocity error on the fast clips is **FILL_Q5**, against 0.006 on ordinary ones. The direction is right in FILL_Q5SIGN of the cases, and the size is read as FILL_Q5SIZE pixels on average where the truth is about 10.
 
-**Answer: e.**
+**Answer: d.**
 
-**The mental model.** A motion branch that reads the movement *between* the two frames reads the backwards clip as moving the opposite way: it answers $-v$ where the truth is $v$. The miss is then $2v$, the squared miss $4v^2$, and divided by the variance of $v$ that is about **4**: four times worse than knowing nothing.
-So an error far above 1 is a sign that the model is doing the right thing. A model that predicted the velocity from the digit's place in one frame would hardly notice the swap (the two places are at most 5 pixels apart).
+**The mental model.** The network learned where ink went, over displacements up to 5 pixels. Beyond them it still points the right way and stops short: the error is that shortfall, small next to the velocity itself but many times the ordinary error.
+A reading that only interpolated its training examples would have failed outright; one that had learned the geometry exactly would have lost nothing.
 
-If you chose c, you expected the swapped clip to carry no information. It carries all of it, with the opposite sign. If you chose a or b, you expected the order of the frames not to matter.
+If you chose a, b or c, you expected the reading to extend to any speed. If you chose e, you expected it to collapse outside the training range.
 </details>
 '''
 
@@ -2798,9 +2797,13 @@ Q5 is the cheapest: it trains nothing and takes a few seconds on the model you a
 ```python
 model = mc_models["MC-JEPA (flow + VICReg)"]
 predict, _ = fit_probe(mc_readouts(model, probe_clips)[1], velocity_np, PROBE_SPLIT)
-swapped = mc_readouts(model, probe_clips.flip(1))[1]
 test = PROBE_SPLIT[2]
-print(utils.normalized_probe_error(predict(swapped[test]), velocity_np[test]).mean())
+u = lambda: torch.rand(len(probe_digits), 2, device=device)
+velocity = (8 + 4 * u()) * torch.where(u() < 0.5, -1.0, 1.0)
+start = 28 + 8 * u() - velocity / 2
+fast_clips = motion_content_views(probe_digits, start, velocity)
+answer = predict(mc_readouts(model, fast_clips[test])[1])
+print(utils.normalized_probe_error(answer, velocity[test].cpu().numpy()).mean())
 ```
 
 ## The runs behind this quiz
@@ -2830,16 +2833,36 @@ for seed in [0, 1]:
     q1_seeds.append(probe_error(encode_tokens(core, probe_patches), slow_frequency, PROBE_SPLIT))
 q1_value = float(np.mean(q1_seeds))
 print(f"Q1: frequency error with one visible patch: {q1_value:.3f} (seeds {q1_seeds[0]:.3f} and {q1_seeds[1]:.3f}); with three: {signature['time series: slow frequency']['trained']:.3f}")
-# Q2: the one-frame guess when the digits start at different heights (no training: two sets of 600 digits).
-q2_seeds = []
-low, high = t.tensor([18.0, 20.0], device=device).expand(n_pairs, 2), t.tensor([46.0, 44.0], device=device).expand(n_pairs, 2)
-for a_digits, b_digits in [(digits_a, digits_b), (digit_sets[2], digit_sets[1])]:
-    unlevel = {"A up, B down": two_digit_clip(a_digits, b_digits, low, high, up, down), "A down, B up": two_digit_clip(a_digits, b_digits, low, high, down, up)}
-    q2_seeds.append(one_frame_score(unlevel, 1))
+# Q2: a third, louder wave whose phase is new in every patch, two seeds.
+def make_three_waves(n: int, generator: t.Generator):
+    """The lesson's series plus a loud third wave whose phase is drawn anew in every patch."""
+    series, factors = make_series(n, generator)
+    time_grid = t.arange(160, device=device).reshape(10, 16) / 160
+    frequency = 26 + 10 * t.rand(n, 1, device=device, generator=generator)
+    amplitude = 1.5 + 0.5 * t.rand(n, 1, device=device, generator=generator)
+    phase = 2 * math.pi * t.rand(n, 10, device=device, generator=generator)
+    third = amplitude[:, :, None] * t.sin(2 * math.pi * frequency[:, :, None] * time_grid[None] + phase[:, :, None])
+    return series + third, factors | {"freq3": frequency[:, 0]}
+
+
+three_patches, three_factors = make_three_waves(3500, t.Generator(device).manual_seed(1000))
+q2_rows = []
+for seed in [0, 1]:
+    core = train_masked_jepa(lambda n, generator: make_three_waves(n, generator)[0], ts_mask, 10, 16, teacher="ema", loss="l1", momentum=0.998, seed=seed)
+    features = encode_tokens(core, three_patches)
+    q2_rows.append([probe_error(features, three_factors[key].cpu().numpy()[:, None], PROBE_SPLIT) for key in ["freq1", "freq2", "freq3"]])
+random_features = encode_tokens(ts_models["random encoder"], three_patches)
+q2_random = [probe_error(random_features, three_factors[key].cpu().numpy()[:, None], PROBE_SPLIT) for key in ["freq1", "freq2", "freq3"]]
+q2_seeds = [row[0] for row in q2_rows]
 q2_value = float(np.mean(q2_seeds))
-print(f"Q2: one-frame guess from the last frame with unequal starting heights: {q2_value:.3f} (two sets of digits: {q2_seeds[0]:.3f} and {q2_seeds[1]:.3f}); with level starts {one_frame_score(naive_clips, 1):.3f}")
+for name, column in [("slow", 0), ("fast", 1), ("third", 2)]:
+    print(f"Q2: {name} frequency error {q2_rows[0][column]:.3f} and {q2_rows[1][column]:.3f}; untrained network {q2_random[column]:.3f}")
 # Q3: the digit probe on three features.
-q3_a, q3_b, q3_velocity, q5_seeds = [], [], [], []
+q3_a, q3_b, q3_velocity, q5_seeds, q5_reads = [], [], [], [], []
+fast_rng = t.Generator(device).manual_seed(5100)
+uniform = lambda: t.rand(len(probe_digits), 2, device=device, generator=fast_rng)
+fast_velocity = (8 + 4 * uniform()) * t.where(uniform() < 0.5, -1.0, 1.0)  # Q5: faster than anything in training
+fast_clips = motion_content_views(probe_digits, 28 + 8 * uniform() - fast_velocity / 2, fast_velocity)
 for seed in [0, 1]:
     model = train_mc_jepa(train_digits, seed=seed)
     content, motion = mc_readouts(model, probe_clips)
@@ -2847,8 +2870,10 @@ for seed in [0, 1]:
     q3_b.append(probe_error(motion, digit_onehot, PROBE_SPLIT))
     predict, error = fit_probe(motion, velocity_np, PROBE_SPLIT)
     q3_velocity.append(error)
-    swapped = mc_readouts(model, probe_clips.flip(1))[1]  # for Q5
-    q5_seeds.append(float(utils.normalized_probe_error(predict(swapped[PROBE_SPLIT[2]]), velocity_np[PROBE_SPLIT[2]]).mean()))
+    test = PROBE_SPLIT[2]
+    answer, truth = predict(mc_readouts(model, fast_clips[test])[1]), fast_velocity[test].cpu().numpy()  # for Q5
+    q5_seeds.append(float(utils.normalized_probe_error(answer, truth).mean()))
+    q5_reads.append(((np.sign(answer) == np.sign(truth)).mean(), np.abs(answer).mean()))
 q3_c = probe_error(mc_features["random encoder"][1], digit_onehot, PROBE_SPLIT)  # the random encoder's motion branch
 q3_values = {"A": q3_c, "B": float(np.mean(q3_a)), "C": float(np.mean(q3_b))}
 print(f"Q3: digit error: A random encoder's motion branch {q3_values['A']:.3f}, B content branch {q3_values['B']:.3f} (seeds {q3_a[0]:.3f} and {q3_a[1]:.3f}), "
@@ -2863,13 +2888,14 @@ q4_value = float(np.mean(q4_seeds))
 print(f"Q4: velocity error with the flow losses alone: {q4_value:.4f} (seeds {q4_seeds[0]:.4f} and {q4_seeds[1]:.4f}); with both objectives: {mc_rows[0]['motion branch: velocity error']:.4f}")
 # Q5: the frames in the opposite order, on the two models of Q3 (no further training).
 q5_value = float(np.mean(q5_seeds))
-print(f"Q5: velocity error with the two frames swapped: {q5_value:.3f} (seeds {q5_seeds[0]:.3f} and {q5_seeds[1]:.3f}); in their own order: {q3_velocity[0]:.3f} and {q3_velocity[1]:.3f}")
+print(f"Q5: velocity error at 8 to 12 pixels per frame: {q5_value:.3f} (seeds {q5_seeds[0]:.3f} and {q5_seeds[1]:.3f}); at the training speeds: {q3_velocity[0]:.3f} and {q3_velocity[1]:.3f}")
+print(f"    direction right: {q5_reads[0][0]:.0%} and {q5_reads[1][0]:.0%}; size read: {q5_reads[0][1]:.1f} and {q5_reads[1][1]:.1f} pixels (truth {np.abs(fast_velocity[PROBE_SPLIT[2]].cpu().numpy()).mean():.1f})")
 print(f"key runs took {time.perf_counter() - started:.0f} s")
 if t.cuda.is_available():
     print(f"Peak GPU memory of this whole run: {t.cuda.max_memory_allocated() / 2**30:.1f} GiB")
 utils.plot_quiz_runs(q1_seeds, q2_seeds, q3_values, q4_seeds, q5_seeds, signature)
 # The written key must match what these runs produced.
-EDGES = {"Q1": [0.02, 0.07, 0.15, 0.3], "Q2": [0.1, 0.25, 0.4, 0.6], "Q4": [0.05, 0.2, 0.45, 0.65], "Q5": [0.05, 0.5, 1.5, 3.0]}
+EDGES = {"Q1": [0.02, 0.07, 0.15, 0.3], "Q2": [0.002, 0.005, 0.05, 0.3], "Q4": [0.05, 0.2, 0.45, 0.65], "Q5": [0.005, 0.02, 0.06, 0.3]}
 measured = {"Q1": q1_value, "Q2": q2_value, "Q4": q4_value, "Q5": q5_value}
 for name, value in measured.items():
     letter = interval_of(value, EDGES[name])
@@ -2893,14 +2919,14 @@ r'''
 r'''
 <details><summary>Help - how to read this figure</summary>
 
-One panel per question: the changed run beside the run the lesson already showed. Q1: with one visible patch there is less to predict from, and the frequency is read worse, though far better than by the mismatched pairs. Q2: unequal starting heights take away the one-frame shortcut. Q3: the content branch reads the digit better than the motion branch, and both better than an untrained one.
-Q4: without VICReg the flow branch reads velocity as well as before, because the content objective was never what taught it. Q5: swapping the frames reverses the velocity that is read, so the error is about twice the speed: the model reads an ordered motion.
+One panel per question: the changed run beside the run the lesson already showed. Q1: with one visible patch there is less to predict from, and the frequency is read worse, though far better than by the mismatched pairs. Q2: a loud wave that cannot be predicted barely disturbs the reading of the slow one. Q3: the content branch reads the digit better than the motion branch, and both better than an untrained one.
+Q4: without VICReg the flow branch reads velocity as well as before, because the content objective was never what taught it. Q5: at speeds it never saw, the flow branch points the right way and reads too small.
 
 </details>
 
 ## What this quiz tested
 
-Whether you can say what a change to the data or the objective does before running it: what the training task needs, what a shortcut relies on, which objective a skill comes from, and what an error far above 1 means.
+Whether you can say what a change to the data or the objective does before running it: what the training task needs, what prediction keeps and what it leaves out, which objective a skill comes from, and how far a skill carries beyond the data.
 '''
 
 # ! CELL TYPE: markdown
