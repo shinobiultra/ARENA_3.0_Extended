@@ -24,88 +24,121 @@ Ranges in brackets are 95% intervals. Each week says what they are over.
 
 After each week, this guide has an optional bonus, which isn't in the notebooks: the same question in a toy model, with twelve tiny networks whose weights we wrote by hand. You can check every number on paper. It needs only NumPy and takes under a second.
 
-## W51 · Does the sparse rule keep the effect?
+## W51 · What does 99% right leave out?
 
-A margin above zero produces a positive answer. Think of the margin as votes from two sources. Task evidence contributes $e$ and the first nuisance cue contributes $1.5a$. The dense score sums them. The sparse score keeps only $e$. A second cue $b$ changes a hidden coordinate but neither score reads it. Both cues are either −1 or +1. On ordinary cases $e$ is ±2, and on the four rare cases it is ±0.25. We repeat each ordinary combination 15 times to make failures on rare inputs easy to miss in the aggregate. Report these as counts on a weighted grid.
-
-- Compare agreement on the full sample and within the rare stratum.
-- Predict the effect of replacing only $a$, then look for the same effect under a wrong-cue swap.
-
-**Make a prediction first.** For $e=0.25$ and $a=-1$, which answer changes when you swap $a$? Can agreement on most inputs bound the size of the margin change on that input?
-
-### Exercise — Measure a swap and its control
-
-> Difficulty 🔴🔴⚪⚪⚪
+> ```yaml
+> Difficulty: 🔴🔴🔴⚪⚪
+> Importance: 🔵🔵🔵🔵⚪
 >
-> Importance 🔵🔵🔵⚪⚪
->
-> You should spend up to 8 minutes on this exercise.
+> You should spend up to 40 minutes on this exercise.
+> ```
 
-Implement `solve(before, target, control, rare)` in [exercise.py](exercise.py). Each array holds the same
-rows in the same order. For both swaps, return the mean absolute margin shift, the number of answer flips
-over all rows and the number of flips within the rare rows. Use the keys `target cue` and `wrong cue`.
-Read a margin of exactly zero as negative. The command applies your comparison to the dense and sparse readouts.
+We trained a small transformer to add two five-digit numbers. Then we trained it again and let it keep only 5% of its weights. The small version still gets 98 to 99% of random sums right. Would you swap them?
+
+Before you answer, look at one sum:
+
+```text
+  24537
++ 55468
+-------
+  80005
+```
+
+The last digits add up to 15, so you carry a 1. The next pair adds up to 9, the carry makes it 10, and you carry again. This carry has to pass through three nines in a row. Chains like this are rare. Among a million random sums, about 855 have three nines and 45 have four.
+
+There are two ways to make a network sparse, and we trained five networks of each kind:
+
+- **Sparse while learning.** After every training step, keep only the largest weights. The share you keep shrinks from 100% to 10% or 5% during the first half of training.
+- **Pruned afterwards.** Train the full network and cut its smallest weights once. Then train for another 3,000 steps on the same kind of sums, while the cut weights stay at zero.
+
+**Your move.** Write the sparsity step, and then the test that a random sample can't give you.
+
+`keep_largest(weights, share)` returns a copy of `weights` in which only the largest `share` of all its numbers is left, and the others are zero. "Largest" is about size, so −4 beats 1.
+
+`carry_chains(count, nines, generator)` returns the digits of two numbers, `a` and `b`, each as `[count, 5]` with the largest place first. In every sum a carry has to pass through exactly `nines` nines. Leave everything else to chance, including the place where the carry starts. `w51.longest_chain(a, b)` tells you the longest chain in each sum.
+
+**Make a prediction first:** the networks with 5% of the weights get 98 to 99% of random sums right. How many do they get when the carry has to pass through three nines?
+
+<details><summary>Hint</summary>
+
+For `keep_largest`, `topk` on the flattened sizes tells you which weights may stay.
+
+Don't wait for chains to turn up by chance. Pick the place where the carry starts, and choose the digits above it so that every pair adds up to nine. In some of your sums nothing will carry at the start, or the chain will be too long. So draw more than you need and keep the good ones.
+
+</details>
+
+```bash
+python -m research_track.blocks.B11.w51
+```
+
+The last three rows are rules that can't add. Which columns tell the small networks from all three?
+
+<details><summary>Help - how should I interpret this?</summary>
+
+![Sums right for full, sparse and pruned networks, on random sums and on longer and longer chains](figures/W51.png)
+
+Each dot is one network, and the lines are medians.
+
+On random sums, the five networks with 5% of the weights get 98.2 to 99.4%. When the carry has to pass three nines, they get 32 to 53%.
+
+**Why didn't the 99% warn us?** Look at the first rule. It follows a carry through one nine and then gives up, so it's wrong on every longer chain. Yet it gets 99.0% of the same random sums, because longer chains are so rare. "99% right" leaves out a choice: 99% of *which* sums? With two and three nines, no rule gets more than about 5%. There you can see what the networks do.
+
+**Don't trust the last column.** With four nines, every pair of digits belongs to the chain, so the answer is always 10000 and one more digit. Always answering 100000 gets 21%, and a rule that only works out the last digit gets 100%.
+
+**Does it matter how a network became sparse?** Here it does. Compare the two panels at the same 10%. Networks that were sparse while learning do about as well as the full ones: 73 to 100% with three nines, against 74 to 100%. Cut the full networks to 10% instead, and at first not one sum in 1,000 is right. After 3,000 more training steps, four of the five are back above 95% on random sums, but with three nines they reach only 39 to 52%. The fifth gets stuck at 22% of random sums, and after a cut to 5% none of them recovers. One possible reason: the first way removes weights slowly and can change its mind about them, while the second decides once.
+
+**A full network can have the same blind spot.** One of the five gets 99.9% of random sums and 74% with three nines. Among its three million training sums, only about 2,600 had such a chain.
+
+**One limit.** We counted right answers. That doesn't tell us whether a small network adds in the same way as the full one. It's also one task, one small transformer and one recipe for each kind of sparsity, and we didn't tune either recipe. The dots are five random starts, and on the rare sums they differ a lot.
+
+If somebody shows you a small model that's "as good as" the large one, ask which rare case would tell them apart. Then build a test in which it isn't rare.
+
+</details>
+
+**Break it.** This version puts its nines in the last places, where nothing can carry into them. The small networks will still score lower on it. Which row of the table tells you that the test is wrong?
+
+<details><summary>Help - what should I see?</summary>
+
+Not the networks. With "three nines" the small ones now get 41 to 74%, which looks like a slightly easier version of the same test. A long row of nines is hard for them even if nothing carries into it, because they have to look all the way down to find that out.
+
+The first rule tells you. It has to fail on every chain longer than one nine, and here it gets 100%. If you know beforehand what a method must score, it's the cheapest check of a new test.
+
+</details>
+
+**Try it yourself.** Were 5,046 weights too few, or did the network see too few long chains? We trained five more networks that also keep 5% of their weights. This time, one training sum in ten had a chain of two, three or four nines. We kept a fifth of all sums out of these extra ones, and `w51.held_out` finds them. Predict the score with three nines on sums that no network has practiced, then look:
+
+```python
+networks = w51.saved_networks()["sparse 5%, more chains"]
+a, b = carry_chains(4_000, 3, torch.Generator().manual_seed(0))
+new = w51.held_out(a, b)
+print(w51.right(networks, a[new], b[new]))
+```
+
+<details><summary>What we got</summary>
+
+Four of the five get 100% with three nines, and the fifth gets 94%. On random sums they get 98.0 to 100%. So 5,046 weights were enough all along. What was missing were the examples. A small network spends its few weights on what it sees often, and the full ones had room left for what they saw rarely.
+
+To repeat our training, run `python -m research_track.blocks.B11.w51 --train`. It took 18 minutes on a GPU that we shared, with less than 1 GB of its memory.
+
+</details>
+
+### Bonus · The same question in the toy model
+
+The toy adds up votes. The task gives a vote $e$, and a misleading cue gives $1.5a$, where $a$ is −1 or +1. The dense version sums both, and the answer is yes if the sum is above zero. The sparse version keeps only $e$. In 60 of 64 cases $e$ is ±2, and in the four rare ones it's ±0.25.
+
+Write `solve(before, target, control, rare)` in [exercise.py](exercise.py). The three arrays hold the same cases before a swap, after swapping the cue $a$, and after swapping a second cue that neither version uses. For each swap, return the average size of the change, the number of answers that flip, and the number that flip among the rare cases.
+
+**Make a prediction first.** The two versions agree on 62 of 64 cases. How much does each one's score move when you swap $a$?
 
 ```bash
 python -m research_track.blocks.B11.exercise
 ```
 
-<details>
-<summary>Hint</summary>
+<details><summary>Check your answer</summary>
 
-If the margin moves by −3 on one row and +3 on its twin, take the absolute value before averaging. A margin
-can move without an answer flip, so count those two quantities separately.
+`python -m research_track.blocks.B11.exercise --solution` prints ours, and `python -m research_track.blocks.B11.replicate behavior` shows the four rare cases.
 
-</details>
-
-<details>
-<summary>Run the matched switches and inspect the rare cases</summary>
-
-```bash
-python -m research_track.blocks.B11.replicate behavior
-```
-
-| Readout | Dense versus sparse agreement | Dense mean absolute shift | Sparse mean absolute shift |
-| --- | ---: | ---: | ---: |
-| Original decisions, all cases | 62/64 | — | — |
-| Original decisions, rare cases | 2/4 | — | — |
-| Swap $a$ at fixed evidence and $b$ | — | 3.0 logits | 0.0 logits |
-| Swap only $b$ at fixed evidence and $a$ | — | 0.0 logits | 0.0 logits |
-
-The two disagreeing rare cases have evidence and cue pointing in opposite directions. For the forecast example, the dense margin goes from −1.25 to +1.75. The sparse margin stays at +0.25. One cue can therefore move the margin on all ordinary cases without producing a single answer flip there. The wrong-cue switch checks that changing any hidden coordinate is insufficient to move the score.
-
-</details>
-
-<details>
-<summary>Solution and numerical check</summary>
-
-```python
-def solve(before, target, control, rare):
-    results = {}
-    for name, after in (("target cue", target), ("wrong cue", control)):
-        flipped = (before > 0) != (after > 0)
-        results[name] = (float(np.abs(after - before).mean()), int(flipped.sum()), int(flipped[rare].sum()))
-    return results
-```
-
-The dense target swap moves margins by 3.00 logits on average and flips four answers, all in the rare stratum.
-The wrong-cue swap and both sparse comparisons give zero for both quantities. The first swap changes
-the readout, while the control changes a hidden input with zero weight.
-
-```bash
-python -m research_track.blocks.B11.exercise --solution
-```
-
-</details>
-
-**Try it yourself.** Remove the cue from the original dense model. Freeze the four rare cases and predict
-whether average agreement changes by more or less than rare-case agreement. Check your shifted margins by hand
-on one case of each sign.
-
-<details>
-<summary>Check the change</summary>
-
-The modified dense model is now the evidence-only comparator. Agreement improves by two out of 64 overall and two out of four on the rare cases. The cue effect falls to zero. This demonstrates equivalence on these specified inputs and interventions. In learned models, another path could preserve the original dependence after the chosen ablation.
+The dense score moves by 3.0 and the sparse one by 0. On the 60 ordinary cases nothing flips, so counting answers hides the difference. All four flips are among the rare cases. The second cue moves neither score, as it should.
 
 </details>
 

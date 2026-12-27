@@ -15,7 +15,7 @@ from textwrap import dedent
 import nbformat as nbf
 
 HERE = Path(__file__).parent
-WEEKS = ("W52", "W55")
+WEEKS = ("W51", "W52", "W55")
 BONUS = "### Bonus · The same question in the toy model"
 COMMAND = re.compile(r"(?s)```bash\n.*?```\n")
 SOLUTION = "<details><summary>Solution</summary>\n\n```python\n{}\n```\n\n</details>"

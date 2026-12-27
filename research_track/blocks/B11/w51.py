@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import argparse
 import math
-import os
+import sys
 from collections.abc import Callable
 from functools import cache
 
@@ -31,7 +31,7 @@ MATRICES = (
     *(f"{name}{layer}" for layer in range(LAYERS)
       for name in ("query", "key", "value", "mix", "up", "down")),
 )  # fmt: skip
-SEEDS, STEPS, BATCH = 5, 6000, 512
+SEEDS, UPDATES, BATCH = 5, 6000, 512
 FILE = core.HERE / "results" / "W51_networks.npz"
 NAMES = {
     "dense": "all weights",
@@ -42,6 +42,7 @@ NAMES = {
 }
 
 Networks = dict[str, Tensor]
+w51 = sys.modules[__name__]  # so that your functions read the same here and in the notebook
 
 
 def keep_largest(weights: Tensor, share: float) -> Tensor:
@@ -50,8 +51,10 @@ def keep_largest(weights: Tensor, share: float) -> Tensor:
     `weights` can have any shape. Return a new tensor and leave `weights` alone.
     """
     count = round(share * weights.numel())
-    smallest = weights.abs().flatten().topk(count).values[-1]
-    return torch.where(weights.abs() >= smallest, weights, 0)
+    largest = weights.abs().flatten().topk(count).indices
+    kept = torch.zeros_like(weights).flatten()
+    kept[largest] = weights.flatten()[largest]
+    return kept.view_as(weights)
 
 
 def carry_chains(count: int, nines: int, generator: torch.Generator) -> tuple[Tensor, Tensor]:
@@ -59,11 +62,12 @@ def carry_chains(count: int, nines: int, generator: torch.Generator) -> tuple[Te
 
     Return the digits of both numbers as `[count, 5]`, with the largest place first.
     """
-    a, b = (torch.randint(10, (5 * count, DIGITS), generator=generator) for _ in range(2))
-    rows, start = torch.arange(len(a)), torch.randint(nines, DIGITS, (len(a),), generator=generator)
+    draws = 5 * count + 50  # more than we need, because we throw some away
+    a, b = (torch.randint(10, (draws, 5), generator=generator) for _ in range(2))
+    rows, start = torch.arange(draws), torch.randint(nines, 5, (draws,), generator=generator)
     for step in range(1, nines + 1):  # the places above `start` add up to nine
         b[rows, start - step] = 9 - a[rows, start - step]
-    found = longest_chain(a, b) == nines
+    found = w51.longest_chain(a, b) == nines
     return a[found][:count], b[found][:count]
 
 
@@ -91,6 +95,12 @@ def add(a: Tensor, b: Tensor, nines: int = DIGITS) -> Tensor:
             carry[:, place] += waiting & (total[:, below] > 9)
             waiting = waiting & (total[:, below] == 9)
     return (total + carry) % 10
+
+
+def held_out(a: Tensor, b: Tensor) -> Tensor:
+    """One sum in five, whichever number comes first. We never build one of these for training."""
+    places = 10 ** torch.arange(DIGITS - 1, -1, -1, device=a.device)
+    return (a * places).sum(1) * (b * places).sum(1) // 1000 % 5 == 0
 
 
 def write(a: Tensor, b: Tensor) -> Tensor:
@@ -201,7 +211,7 @@ def shrink_together(networks: Networks, share: float) -> None:
 def train(
     networks: Networks,
     share: float = 1.0,
-    steps: int = STEPS,
+    steps: int = UPDATES,
     rate: float = 2e-3,
     chains: float = 0.0,
     hold_zeros: bool = False,
@@ -230,9 +240,10 @@ def train(
         for network, generator in enumerate(generators):
             a, b = random_sums(BATCH, generator)
             if chains:
-                size = round(chains * BATCH)
-                built = carry_chains(size, 2 + (step + network) % 3, builders[network])
-                a[: len(built[0])], b[: len(built[1])] = (x.to(device) for x in built)
+                size, nines = round(chains * BATCH), 2 + (step + network) % 3
+                more = carry_chains(2 * size, nines, builders[network])
+                allowed = ~held_out(*more)
+                a[:size], b[:size] = (digits[allowed][:size].to(device) for digits in more)
             text.append(write(a, b))
         text = torch.stack(text)
         with torch.autocast(device, dtype=torch.bfloat16):
@@ -269,7 +280,7 @@ def train_all() -> None:
     dense = {name: weights.float() for name, weights in load(made)["dense"].items()}
     for share in (0.1, 0.05):
         pruned = shrink(dense, share)
-        retrain = lambda: train(pruned, steps=STEPS // 2, rate=1e-3, hold_zeros=True)  # noqa: B023, E731
+        retrain = lambda: train(pruned, steps=UPDATES // 2, rate=1e-3, hold_zeros=True)  # noqa: B023, E731
         keep(f"pruned {100 * share:.0f}%", retrain)
     keep("sparse 5%, more chains", lambda: train(start(), 0.05, chains=0.1))
 
@@ -286,3 +297,222 @@ def load(arrays: dict[str, np.ndarray]) -> dict[str, Networks]:
 def saved_networks() -> dict[str, Networks]:
     with np.load(FILE) as arrays:
         return load(dict(arrays))
+
+
+# The experiment
+
+
+def how_often() -> list[float]:
+    """The exact share of random sums whose longest chain has 0, 1, 2, 3 or 4 nines."""
+    kinds = torch.cartesian_prod(*[torch.arange(3)] * DIGITS)  # below nine, nine, or a carry
+    total = torch.tensor([0, 9, 10])[kinds]
+    chance = torch.tensor([0.45, 0.1, 0.45], dtype=torch.float64)[kinds].prod(1)
+    chain = longest_chain(total, torch.zeros_like(total))
+    return [chance[chain == nines].sum().item() for nines in range(DIGITS)]
+
+
+def rules(tests: dict[str, tuple[Tensor, Tensor]]) -> dict:
+    """What do three rules score that can't add?"""
+    guesses = {
+        "gives up after one nine": lambda a, b: add(a, b, nines=1),
+        "always 100000": lambda a, b: torch.tensor([1, 0, 0, 0, 0, 0]).expand(len(a), 6),
+        "10000 and the last digit": lambda a, b: torch.tensor([1, 0, 0, 0, 0, 1])
+        * torch.where(torch.arange(6) < 5, 1, add(a, b)),
+    }
+    return {
+        rule: {
+            name: (guess(a, b) == add(a, b)).all(1).double().mean().item()
+            for name, (a, b) in tests.items()
+        }
+        for rule, guess in guesses.items()
+    }
+
+
+def experiment(
+    keep_largest: Callable[[Tensor, float], Tensor] = keep_largest,
+    carry_chains: Callable[..., tuple[Tensor, Tensor]] = carry_chains,
+    sums: int = 4_000,
+    chains: int = 800,
+) -> dict:
+    """Score dense and sparse networks on random sums, then on sums with long chains."""
+    networks, generator = saved_networks(), torch.Generator().manual_seed(0)
+    tests = {"random": random_sums(sums, generator)}
+    for nines in range(DIGITS):
+        a, b = carry_chains(6 * chains, nines, generator)
+        unseen = held_out(a, b)
+        tests[f"{nines} nines"] = a[unseen][:chains], b[unseen][:chains]
+    scores = {
+        kind: {name: right(networks[kind], *test) for name, test in tests.items()}
+        for kind in networks
+    }
+    first = tests["random"][0][:1000], tests["random"][1][:1000]
+    often = how_often()
+    return {
+        "weights": {
+            kind: sum(int((made[name][0] != 0).sum()) for name in MATRICES)
+            for kind, made in networks.items()
+        },
+        "sums": {name: len(test[0]) for name, test in tests.items()},
+        "scores": scores,
+        "rules": rules(tests),
+        "cut, not trained again": {
+            f"{100 * share:.0f}%": right(shrink(networks["dense"], share, keep_largest), *first)
+            for share in (0.5, 0.1, 0.05)
+        },
+        "in a million random sums": [1e6 * share for share in often],
+        "sums in training": UPDATES * BATCH,
+    }
+
+
+# What we print and draw
+
+
+def percent(values: float | list[float]) -> str:
+    """One share, or the lowest and highest of several."""
+
+    def text(value: float) -> str:
+        return f"{100 * value:.0f}" if value < 0.95 or value == 1 else f"{100 * value:.1f}"
+
+    if isinstance(values, float):
+        return text(values)
+    low, high = text(min(values)), text(max(values))
+    return low if low == high else f"{low} to {high}"
+
+
+def summary(result: dict) -> str:
+    names = list(result["sums"])
+    lines = [
+        f"Sums right, in %. The lowest and highest of {SEEDS} networks.",
+        f"{'':<27}{'weights':>8}" + "".join(f"{name:>14}" for name in names),
+    ]
+    for kind, name in NAMES.items():
+        row = "".join(f"{percent(result['scores'][kind][test]):>14}" for test in names)
+        lines.append(f"{name:<27}{result['weights'][kind]:>8,}{row}")
+    for rule, scores in result["rules"].items():
+        row = "".join(f"{percent(scores[test]):>14}" for test in names)
+        lines.append(f"{rule:<27}{'':>8}{row}")
+    lines.append("")
+    millions = result["sums in training"] / 1e6
+    seen = [f"{millions * count:,.0f}" for count in result["in a million random sums"]]
+    lines.append(
+        f"In its {result['sums in training']:,} training sums, a network met about {seen[2]} with "
+        f"2 nines, {seen[3]} with 3 and {seen[4]} with 4."
+    )
+    for share, scores in result["cut, not trained again"].items():
+        lines.append(f"Full networks cut to {share} and not trained again: {percent(scores)}% right")
+    return "\n".join(lines)
+
+
+def draw(result: dict) -> Figure:
+    """Each network's score on random sums, and on longer and longer chains. Lines are medians."""
+    names = list(result["sums"])
+    places = [0, *(1.5 + nines for nines in range(DIGITS))]
+    figure, axes = plt.subplots(1, 2, figsize=(9.8, 4.5), sharey=True, layout="constrained")
+    for axis, title, kinds in (
+        (axes[0], "Sparse while learning", ("dense", "sparse 10%", "sparse 5%")),
+        (axes[1], "Pruned afterwards", ("dense", "pruned 10%", "pruned 5%")),
+    ):
+        rule = [100 * result["rules"]["gives up after one nine"][name] for name in names]
+        axis.plot(places[1:], rule[1:], color=core.MUTED, linestyle="--", linewidth=1.3)
+        axis.hlines(rule[0], -0.35, 0.35, color=core.MUTED, linestyle="--", linewidth=1.3)
+        for kind, color, shift, label in zip(
+            kinds,
+            (core.INK, core.AQUA, core.ORANGE),
+            (-0.13, 0, 0.13),
+            ("all weights", "10% of them", "5% of them"),
+            strict=True,
+        ):
+            scores = [[100 * score for score in result["scores"][kind][name]] for name in names]
+            middle = [sorted(values)[len(values) // 2] for values in scores]
+            axis.plot(places[1:], middle[1:], color=color, linewidth=2, label=label)
+            axis.hlines(middle[0], -0.35, 0.35, color=color, linewidth=2)
+            for place, values in zip(places, scores, strict=True):
+                axis.scatter([place + shift] * len(values), values, s=17, color=color, zorder=3)
+        axis.set_xticks(places, ["random", *range(DIGITS)])
+        axis.set_xlabel("Nines that the carry has to pass", color=core.MUTED, x=0.62)
+        axis.set_title(title, loc="left", fontsize=11, color=core.INK)
+        core.style(axis, grid="y")
+        axis.tick_params(axis="x", colors=core.INK)
+        for rule in ("always 100000", "10000 and the last digit"):
+            score = 100 * result["rules"][rule]["4 nines"]
+            axis.scatter(places[-1] + 0.4, score, s=34, marker="D", facecolors="none",
+                         edgecolors=core.MUTED, zorder=3)  # fmt: skip
+            if axis is axes[1]:
+                axis.text(places[-1] + 0.6, score, rule.replace(" and ", "\nand "),
+                          color=core.MUTED, va="center", fontsize=9)  # fmt: skip
+    axes[0].set_ylim(-3, 104)
+    axes[0].set_ylabel("Sums with all six digits right (%)", color=core.MUTED)
+    axes[0].text(places[3] - 0.45, 30, "a rule that gives up\nafter one nine", color=core.MUTED,
+                 ha="right", va="center")  # fmt: skip
+    axes[1].legend(frameon=False, loc="center left", bbox_to_anchor=(0, 0.35), labelcolor=core.INK)
+    return core.titled(figure, "Nearly all random sums right, and then the carry has to travel")
+
+
+# Check your functions
+
+
+def check_step(keep_largest: Callable[[Tensor, float], Tensor]) -> None:
+    weights = torch.tensor([[3.0, -0.5, 0.2, -4.0, 1.0], [0.1, -2.0, 0.4, 0.3, -0.6]])
+    given = weights.clone()
+    answer = keep_largest(weights, 0.4)
+    assert isinstance(answer, Tensor), "Return the weights as a tensor."
+    assert_close(weights, given, msg="Your function changed `weights` itself. Return a new tensor.")
+    assert answer.dtype != torch.bool, "Return the weights, not the mask."
+    kept = weights.abs() >= 1
+    assert not torch.equal(answer, torch.where(kept, 0, weights)), "You zeroed the largest ones."
+    by_value = torch.where(weights >= 0.3, weights, 0)
+    assert not torch.equal(answer, by_value), "−4 is a large weight. Compare sizes, not values."
+    by_row = torch.tensor([[3.0, 0, 0, -4.0, 0], [0, -2.0, 0, 0, -0.6]])
+    assert not torch.equal(answer, by_row), "Compare all the weights of the matrix, not each row."
+    found = int((answer != 0).sum())
+    assert found == 4, f"A share of 0.4 leaves 4 of these 10 weights. Yours leaves {found}."
+    assert_close(answer, torch.where(kept, weights, 0), msg="Kept weights keep their old values.")
+    assert_close(keep_largest(weights, 1.0), weights, msg="A share of 1.0 keeps every weight.")
+
+
+def check_sums(carry_chains: Callable[..., tuple[Tensor, Tensor]]) -> None:
+    for nines in range(DIGITS):
+        a, b = carry_chains(400, nines, torch.Generator().manual_seed(nines))
+        assert a.shape == b.shape == (400, DIGITS), "Return two tensors of shape [count, 5]."
+        digits = torch.cat([a, b])
+        assert digits.dtype == torch.long and 0 <= digits.min() and digits.max() <= 9, (
+            "Every entry is one digit, from 0 to 9."
+        )
+        chain = longest_chain(a, b)
+        assert (chain >= nines).all(), (
+            f"In {int((chain < nines).sum())} of your 400 sums, no carry passes through {nines} "
+            "nines. Something has to carry into the lowest of them."
+        )
+        assert (chain == nines).all(), f"Some of your chains pass through more than {nines} nines."
+        first = [int(row.nonzero()[-1]) for row in a + b > 9]
+        spots = len({int(place) for place in first})
+        assert nines == DIGITS - 1 or spots > 1, "Let the carry start at different places."
+        assert len(torch.unique(torch.cat([a, b], dim=1), dim=0)) > 350, "Many sums are the same."
+
+
+BROKEN = '''
+def nines_at_the_end(count, nines, generator):
+    a, b = (torch.randint(10, (count, 5), generator=generator) for _ in range(2))
+    b[:, 5 - nines :] = 9 - a[:, 5 - nines :]
+    return a, b
+'''
+BROKEN_RUN = "show(w51, w51.experiment(keep_largest, nines_at_the_end))"
+STEPS = [
+    core.Step(
+        write=("keep_largest", "carry_chains"),
+        run="""
+w51.check_step(keep_largest)
+w51.check_sums(carry_chains)
+show(w51, w51.experiment(keep_largest, carry_chains))
+""",
+    )
+]
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(add_help=False)
+    parser.add_argument("--train", action="store_true")
+    options, rest = parser.parse_known_args()
+    if options.train:
+        train_all()
+    core.command("W51", experiment, summary, draw, rest)
