@@ -51,9 +51,11 @@ def build_cells(kind: str) -> list:
     - measure scaling at equal updates and at a matched estimate of training work, alongside
       no-update and high-rate controls.
 
-    **Prerequisites.** Python and PyTorch tensors, cross-entropy, and a first look at attention.
-    See [ARENA 0.3 Optimization](https://github.com/shinobiultra/ARENA_3.0_Extended/blob/73fbd6fa98173775dbdb33a63a1c298677aefbe1/chapter0_fundamentals/exercises/part3_optimization/0.3_Optimization_exercises.ipynb)
-    and [ARENA 1.1 Transformer from Scratch](https://github.com/shinobiultra/ARENA_3.0_Extended/blob/73fbd6fa98173775dbdb33a63a1c298677aefbe1/chapter1_transformer_interp/exercises/part1_transformer_from_scratch/1.1_Transformer_from_Scratch_exercises.ipynb).
+    **Prerequisites.** Python, PyTorch tensors, cross-entropy and
+    [ARENA 0.3 Optimization](https://github.com/shinobiultra/ARENA_3.0_Extended/blob/73fbd6fa98173775dbdb33a63a1c298677aefbe1/chapter0_fundamentals/exercises/part3_optimization/0.3_Optimization_exercises.ipynb).
+    We'll build the attention mask together. Later,
+    [ARENA 1.1 Transformer from Scratch](https://github.com/shinobiultra/ARENA_3.0_Extended/blob/73fbd6fa98173775dbdb33a63a1c298677aefbe1/chapter1_transformer_interp/exercises/part1_transformer_from_scratch/1.1_Transformer_from_Scratch_exercises.ipynb)
+    takes you through the whole model.
     ''')
     md('''
     ## Content & Learning Objectives
@@ -187,7 +189,10 @@ def build_cells(kind: str) -> list:
     compare selected settings on `test`, and reserve `quiz_rows` for the final cell.
 
     Attention lets the prediction made at a color token use the earlier key. Picture each
-    query position distributing one unit of weight among the positions it can see. At row 0
+    query position distributing one unit of weight among the positions it can see. Its query
+    is a vector describing what to look for. Each position offers a key to match against
+    and a value to read. A larger query–key dot product gives that value more weight.
+    At row 0
     all that weight goes to position 0. At row 2 it can be shared over positions 0, 1 and 2.
     A plausible-looking low loss is meaningless if that row can read the future alias.
     ''')
