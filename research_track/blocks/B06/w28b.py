@@ -26,6 +26,16 @@ HALF = 5  # how many of the nine depths lie in the first half of a model
 K, DRAWS, SPLITS = w28.K, 1000, 100
 ABOVE = f"splits of {SPLITS} with a score above 95% of its luck"
 RANDOM, LOGIT = "random matrix", "logit lens"
+NEARBY = "capitals exchanged only within a region"
+REGIONS = {
+    "Europe": """France Italy Germany Spain Russia Greece Poland Austria Ireland Sweden Norway
+        Denmark Finland Portugal Ukraine Hungary Belgium England Netherlands Switzerland Scotland
+        Wales""",
+    "North Africa to Pakistan": """Egypt Turkey Iran Iraq Syria Pakistan Afghanistan Lebanon Libya
+        Tunisia Israel""",
+    "India to Australia": "Japan China Thailand Indonesia Australia India Philippines Korea",
+    "The Americas": "Cuba Peru Canada Chile Jamaica",
+}
 
 Luck = Callable[..., tuple[float, Tensor, float]]
 
@@ -138,6 +148,27 @@ def one_case(luck: Luck, recall: Callable, ranks: Tensor, k: int, draws: int) ->
     }
 
 
+def within_regions(
+    luck: Luck, recall: Callable, ranks: Tensor, k: int, names: Sequence[str], draws: int
+) -> dict:
+    """Exchange the capitals only between countries of one region. A reader that knows the region
+    and nothing else would lose nothing by this. `recall` is an average over countries, so we can
+    run `luck` on one region at a time and average the results."""
+    torch.manual_seed(0)
+    score, lucky = 0.0, torch.zeros(draws, dtype=torch.float64)
+    for region in REGIONS.values():
+        rows = torch.tensor([row for row, name in enumerate(names) if name in region.split()])
+        one, many, _ = luck(ranks[:, rows][:, :, rows], partial(recall, k=k), draws)
+        score += float(one) * len(rows) / len(names)
+        lucky += torch.as_tensor(many, dtype=torch.float64) * len(rows) / len(names)
+    return {
+        "score": 100 * score,
+        "luck, average": 100 * lucky.mean().item(),
+        "luck, 95th percentile": 100 * lucky.quantile(0.95).item(),
+        "share of lucky scores as high": (lucky >= score - 1e-6).double().mean().item(),
+    }
+
+
 def logit_case(first: int, k: int) -> str:
     return f"{LOGIT}, first {first} depths, top {k}"
 
@@ -179,12 +210,18 @@ def experiment(
         cases = {f"{reader}, nine depths, top {K}": (one, K) for reader, one in places.items()}
         for k in (K, 1):
             cases[logit_case(first, k)] = places[LOGIT][:first], k
+        nearby = {f"{LOGIT}, nine depths, top {k}": (places[LOGIT], k) for k in (K, 1)}
+        nearby[logit_case(first, K)] = places[LOGIT][:first], K
         result["models"][name] = {
             "countries": len(countries.capitals),
             "of": len(push.CAPITALS),
             "blocks run": depths,
             "cases": {
                 case: one_case(luck, recall, ranks, k, draws) for case, (ranks, k) in cases.items()
+            },
+            NEARBY: {
+                case: within_regions(luck, recall, ranks, k, list(countries.pairs), draws)
+                for case, (ranks, k) in nearby.items()
             },
             ABOVE: other_splits(model, states[:first], countries.capitals) if other_halves else {},
         }
@@ -201,6 +238,16 @@ def percent(value: float) -> str:
 def summary(result: dict) -> str:
     """Every number that the guide quotes."""
     draws = result["exchanges"]
+
+    def measured(case: str, one: dict) -> str:
+        as_high = one.get(
+            "lucky scores as high", round(one["share of lucky scores as high"] * draws)
+        )
+        return (
+            f"  {case:<36}{percent(one['score']):>7}{percent(one['luck, average']):>10}"
+            f"{percent(one['luck, 95th percentile']):>17}{as_high:>9,}"
+        )
+
     lines = [f"Only the capitals compete, best layer for each country, {draws:,} exchanges"]
     for name, row in result["models"].items():
         lines += [
@@ -212,19 +259,16 @@ def summary(result: dict) -> str:
             ),
         ]
         for case, one in row["cases"].items():
-            as_high = one.get(
-                "lucky scores as high", round(one["share of lucky scores as high"] * draws)
-            )
             lines.append(
-                f"  {case:<36}{percent(one['score']):>7}{percent(one['luck, average']):>10}"
-                f"{percent(one['luck, 95th percentile']):>17}{as_high:>9,}"
-                f"{percent(one['independent tries would give']):>11}"
+                f"{measured(case, one)}{percent(one['independent tries would give']):>11}"
                 f"{one['like this many independent tries']:>6.1f} tries"
             )
         lines += [
             f"  {case}: above its 95th percentile in {count} of {SPLITS} splits into halves"
             for case, count in row[ABOVE].items()
         ]
+        if NEARBY in row:
+            lines += [f" {NEARBY}", *(measured(*one) for one in row[NEARBY].items())]
     lines += [
         "",
         "'own luck' is the average score after an exchange.",

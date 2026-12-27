@@ -213,6 +213,24 @@ def test_luck_counts_the_tries(alike):
     assert tries == pytest.approx(1 if alike else layers, rel=0.2)
 
 
+def test_only_a_reader_of_the_country_loses_within_a_region():
+    """A reader that knows the region gets its luck back there. One that knows the country doesn't."""
+    names = list(w28b.push.CAPITALS)
+    assert sorted(names) == sorted(" ".join(w28b.REGIONS.values()).split())
+    region = {name: here for here, text in w28b.REGIONS.items() for name in text.split()}
+    near = torch.tensor([[region[a] == region[b] for b in names] for a in names])
+    own = torch.eye(len(names), dtype=torch.bool)
+    for knows, everywhere, nearby in ((near, near, 1.0), (own, own, len(w28b.REGIONS) / 46)):
+        ranks = (~knows).long().expand(3, -1, -1)
+        found = w28b.within_regions(w28b.luck, w28.recall, ranks, 1, names, 400)
+        torch.manual_seed(0)
+        _, lucky, _ = w28b.luck(ranks, partial(w28.recall, k=1), 400)
+        assert found["score"] == pytest.approx(100)
+        assert found["luck, average"] == pytest.approx(100 * nearby, abs=2)
+        assert found["share of lucky scores as high"] == float(nearby == 1)
+        assert lucky.mean().item() == pytest.approx(everywhere.float().mean().item(), abs=0.02)
+
+
 def test_the_wrong_version_turns_copies_into_new_tries():
     scores = torch.randn(1, 46, 46, generator=torch.Generator().manual_seed(0))
     ranks = ranks_of(scores.expand(9, -1, -1))
@@ -271,6 +289,9 @@ def test_guide_quotes_the_saved_result():
     as_high = round(result["exchanges"] * ten["share of lucky scores as high"])
     by_split = result["models"]["SmolLM2"][w28b.ABOVE]
     luck = [percent(wide["SmolLM2"]["nine depths"][lens]["luck, average"]) for lens in LENSES]
+    near_gpt, near_smol = (row[w28b.NEARBY] for row in result["models"].values())
+    near_ten, near_first = (near_gpt[f"logit lens, nine depths, top {k}"] for k in (10, 1))
+    assert near_ten["score"] == nine["score"]
     quotes = [
         f"in the top ten for {percent(ten['score'])} of the countries",
         f"it comes first for {percent(one['score'])}",
@@ -283,17 +304,25 @@ def test_guide_quotes_the_saved_result():
         f"each of {result['models']['SmolLM2']['countries']} countries",
         f"logit lens scores {percent(nine['luck, average'])} by luck",
         f"like {nine['like this many independent tries']:.1f} independent tries",
-        f"The random matrix scores {percent(noise['luck, average'])} by luck",
+        (
+            f"The random matrix scores {percent(noise['luck, average'])} by luck, close to the "
+            f"{percent(noise['independent tries would give'])} of nine independent tries"
+        ),
         f"in its top ten for {percent(ten['luck, average'])}",
         f"only {as_high} of {result['exchanges']:,} exchanges reach {percent(ten['score'])}",
         f"{percent(100 * one['share of lucky scores as high'])} of the exchanges do as well",
         (
-            "scores in {} of them, the score for first place in only {}".format(
+            "In {} of 100 splits the top-ten score is above the 95th percentile of its lucky "
+            "scores, the score for first place in only {}".format(
                 *(by_split[w28b.logit_case(w28b.HALF, k)] for k in (10, 1))
             )
         ),
         "logit lens gets {} by luck and its J-lens {}".format(*luck),
+        f"SmolLM2 still gets {percent(near_smol[w28b.logit_case(w28b.HALF, 10)]['luck, average'])}",
+        f"rises from {percent(nine['luck, average'])} to about 80%",
+        f"the country: {percent(near_first['score'])}, against {percent(near_first['luck, average'])}",
     ]
+    assert len(w28b.REGIONS) == 4 and near_ten["luck, average"] == pytest.approx(80, abs=2)
     assert not [quote for quote in quotes if quote not in text]
     for reader in (ten, one):  # both scores exceed the average for five independent tries
         assert reader["score"] > reader["independent tries would give"]

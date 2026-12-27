@@ -24,14 +24,16 @@ ASKED = tuple(w26.PLOTTED)
 # Shares of the depth: after 4 and before block 1 of GPT-2's 12, as in W26.
 READ_AFTER, PATCH_BEFORE = 4 / 12, 1 / 12
 REPEAT = "cat -> cat. one hundred -> one hundred. hello -> hello. x ->"
-PATCHED, LENS, APART, STRANGER, ALONE = (
+PATCHED, LENS, APART, STRANGER, ALONE, SUBTRACTED = (
     "Patchscope",
     "sum, the logit lens reads",
     "sum, the model reads",
     "the same with a stranger's list",
     "the donor's prompt alone",
+    "the donor's list alone, subtracted",  # minus the average of the other donors' lists
 )
-METHODS = PATCHED, LENS, APART, STRANGER, ALONE
+METHODS = PATCHED, LENS, APART, STRANGER, ALONE, SUBTRACTED
+QUESTION_ADDS = "sum minus the donor's list alone"  # every word allowed in both
 WRONG = "the sum's most common mistake"
 FAVORITE, RUNNER_UP = "favorite of the question's list", "its second choice"
 SPELLING, MISSED = "languages that start", "languages that the sum gets wrong"
@@ -152,6 +154,11 @@ def one_question(model: decoders.Decoder, name: str, read_donor: Prompt, functio
         PATCHED: donors.words(patched, donors.own) == donors.right,
     }
     difference = right[APART].float() - right[PATCHED].float()
+    read = read_donor(states)
+    subtracted = read - w26.others_average(read)  # what the sum adds to the question's list
+    with_question, without = (
+        (donors.words(scores) == donors.right).float() for scores in (apart, subtracted)
+    )
     favorites = donors.words(asked, donors.own)
     favorite = favorites.mode().values.expand_as(favorites)
     result = {
@@ -161,7 +168,12 @@ def one_question(model: decoders.Decoder, name: str, read_donor: Prompt, functio
         LENS: donors.score(lens),
         APART: donors.score(apart),
         STRANGER: donors.score(control, donors.own[stranger]),  # nor the stranger's own word
-        ALONE: donors.score(read_donor(states)),  # raw scores, before subtracting the others
+        ALONE: donors.score(read),  # raw scores, before subtracting the others
+        SUBTRACTED: donors.score(subtracted),
+        QUESTION_ADDS: {
+            "mean": (with_question - without).mean().item(),
+            "interval": core.interval(with_question - without),
+        },
         "sum minus Patchscope": {
             "mean": difference.mean().item(),
             "interval": core.interval(difference),
@@ -184,7 +196,7 @@ def one_question(model: decoders.Decoder, name: str, read_donor: Prompt, functio
     if name == "capital":
         result[w26.SHOWN] = {
             LENS: best_words(model, donors, model.lens(states)),
-            APART: best_words(model, donors, read_donor(states)),
+            APART: best_words(model, donors, read),
         }
     return result
 
@@ -235,7 +247,7 @@ def summary(result: dict) -> str:
         f"the donor's prompt: {prompt!r}",
         "Right next word (%) with the donor's word blocked. The swap blocks the stranger's too.",
         "Parentheses show accuracy with all words allowed.",
-        "The donor's prompt alone uses raw scores, before subtracting the other donors' scores.",
+        "The donor's prompt alone uses raw scores. The last list is minus the other donors' scores.",
     ]
     for name, questions in result["models"].items():
         lines += ["", f"{name:<38}" + "".join(f"{question:>20}" for question in questions)]
@@ -245,6 +257,7 @@ def summary(result: dict) -> str:
             "sum minus Patchscope, points": [
                 difference(row["sum minus Patchscope"]) for row in questions.values()
             ],
+            f"({QUESTION_ADDS})": [difference(row[QUESTION_ADDS]) for row in questions.values()],
             **{
                 label: ["{}, {} of {}".format(*row[label]) for row in questions.values()]
                 for label in (WRONG, FAVORITE, RUNNER_UP)

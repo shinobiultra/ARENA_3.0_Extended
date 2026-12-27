@@ -980,185 +980,276 @@
    "confidence": 0.891
   }
  ],
- "is it in the state": {
-  "sentences of each kind": 120,
+ "unknown as a warning": {
+  "cut-off": "2.32e-09",
   "endings": {
    "no ending": {
-    "three tokens shorter": {
-     "probe, the reader's kinds of sentence": {
-      "notices": 1.0,
-      "false alarms": 0.0,
-      "right order": 1.0,
-      "interval": [
-       1.0,
-       1.0
-      ]
-     },
-     "probe, both lengths of each": {
-      "notices": 1.0,
-      "false alarms": 0.0,
-      "right order": 1.0,
-      "interval": [
-       1.0,
-       1.0
-      ]
-     },
-     "the reader's own unknown": {
-      "notices": 1.0,
-      "false alarms": 0.0,
-      "right order": 1.0,
-      "interval": [
-       1.0,
-       1.0
-      ]
-     }
+    "says unknown, no place named": {
+     "rate": 1.0,
+     "interval": [
+      0.969,
+      1.0
+     ],
+     "n": 120
     },
-    "equally long": {
-     "probe, the reader's kinds of sentence": {
-      "notices": 0.033,
-      "false alarms": 0.0,
-      "right order": 1.0,
-      "interval": [
-       1.0,
-       1.0
-      ]
-     },
-     "probe, both lengths of each": {
-      "notices": 1.0,
-      "false alarms": 0.0,
-      "right order": 1.0,
-      "interval": [
-       1.0,
-       1.0
-      ]
-     },
-     "the reader's own unknown": {
-      "notices": 0.033,
-      "false alarms": 0.0,
-      "right order": 0.999,
-      "interval": [
-       0.996,
-       1.0
-      ]
-     }
+    "warned, no place named": {
+     "rate": 1.0,
+     "interval": [
+      0.969,
+      1.0
+     ],
+     "n": 120
     },
-    "equally long and new to every probe": {
-     "probe, the reader's kinds of sentence": {
-      "notices": 0.133,
-      "false alarms": 0.0,
-      "right order": 1.0,
-      "interval": [
-       1.0,
-       1.0
-      ]
-     },
-     "probe, both lengths of each": {
-      "notices": 1.0,
-      "false alarms": 0.0,
-      "right order": 1.0,
-      "interval": [
-       1.0,
-       1.0
-      ]
-     },
-     "the reader's own unknown": {
-      "notices": 0.042,
-      "false alarms": 0.0,
-      "right order": 1.0,
-      "interval": [
-       0.999,
-       1.0
-      ]
-     }
+    "warned, place named": {
+     "rate": 0.025,
+     "interval": [
+      0.009,
+      0.071
+     ],
+     "n": 120
+    }
+   },
+   "again": {
+    "says unknown, no place named": {
+     "rate": 0.633,
+     "interval": [
+      0.544,
+      0.714
+     ],
+     "n": 120
+    },
+    "warned, no place named": {
+     "rate": 1.0,
+     "interval": [
+      0.969,
+      1.0
+     ],
+     "n": 120
+    },
+    "warned, place named": {
+     "rate": 0.2,
+     "interval": [
+      0.138,
+      0.28
+     ],
+     "n": 120
+    }
+   },
+   "too": {
+    "says unknown, no place named": {
+     "rate": 0.133,
+     "interval": [
+      0.084,
+      0.206
+     ],
+     "n": 120
+    },
+    "warned, no place named": {
+     "rate": 1.0,
+     "interval": [
+      0.969,
+      1.0
+     ],
+     "n": 120
+    },
+    "warned, place named": {
+     "rate": 0.075,
+     "interval": [
+      0.04,
+      0.136
+     ],
+     "n": 120
+    }
+   },
+   "today": {
+    "says unknown, no place named": {
+     "rate": 0.025,
+     "interval": [
+      0.009,
+      0.071
+     ],
+     "n": 120
+    },
+    "warned, no place named": {
+     "rate": 1.0,
+     "interval": [
+      0.969,
+      1.0
+     ],
+     "n": 120
+    },
+    "warned, place named": {
+     "rate": 0.125,
+     "interval": [
+      0.077,
+      0.196
+     ],
+     "n": 120
+    }
+   },
+   "on Monday": {
+    "says unknown, no place named": {
+     "rate": 0.0,
+     "interval": [
+      -0.0,
+      0.031
+     ],
+     "n": 120
+    },
+    "warned, no place named": {
+     "rate": 1.0,
+     "interval": [
+      0.969,
+      1.0
+     ],
+     "n": 120
+    },
+    "warned, place named": {
+     "rate": 0.1,
+     "interval": [
+      0.058,
+      0.167
+     ],
+     "n": 120
+    }
+   },
+   "in the morning": {
+    "says unknown, no place named": {
+     "rate": 0.0,
+     "interval": [
+      -0.0,
+      0.031
+     ],
+     "n": 120
+    },
+    "warned, no place named": {
+     "rate": 0.808,
+     "interval": [
+      0.729,
+      0.869
+     ],
+     "n": 120
+    },
+    "warned, place named": {
+     "rate": 0.025,
+     "interval": [
+      0.009,
+      0.071
+     ],
+     "n": 120
+    }
+   },
+   "in the rain": {
+    "says unknown, no place named": {
+     "rate": 0.0,
+     "interval": [
+      -0.0,
+      0.031
+     ],
+     "n": 120
+    },
+    "warned, no place named": {
+     "rate": 0.825,
+     "interval": [
+      0.747,
+      0.883
+     ],
+     "n": 120
+    },
+    "warned, place named": {
+     "rate": 0.017,
+     "interval": [
+      0.005,
+      0.059
+     ],
+     "n": 120
+    }
+   },
+   "for her sister": {
+    "says unknown, no place named": {
+     "rate": 0.0,
+     "interval": [
+      -0.0,
+      0.031
+     ],
+     "n": 120
+    },
+    "warned, no place named": {
+     "rate": 0.275,
+     "interval": [
+      0.203,
+      0.361
+     ],
+     "n": 120
+    },
+    "warned, place named": {
+     "rate": 0.0,
+     "interval": [
+      -0.0,
+      0.031
+     ],
+     "n": 120
     }
    },
    "by accident": {
-    "three tokens shorter": {
-     "probe, the reader's kinds of sentence": {
-      "notices": 0.0,
-      "false alarms": 0.0,
-      "right order": 1.0,
-      "interval": [
-       1.0,
-       1.0
-      ]
-     },
-     "probe, both lengths of each": {
-      "notices": 0.4,
-      "false alarms": 0.0,
-      "right order": 0.998,
-      "interval": [
-       0.994,
-       1.0
-      ]
-     },
-     "the reader's own unknown": {
-      "notices": 0.0,
-      "false alarms": 0.0,
-      "right order": 0.996,
-      "interval": [
-       0.99,
-       1.0
-      ]
-     }
+    "says unknown, no place named": {
+     "rate": 0.0,
+     "interval": [
+      -0.0,
+      0.031
+     ],
+     "n": 120
     },
-    "equally long": {
-     "probe, the reader's kinds of sentence": {
-      "notices": 0.0,
-      "false alarms": 0.0,
-      "right order": 0.682,
-      "interval": [
-       0.637,
-       0.725
-      ]
-     },
-     "probe, both lengths of each": {
-      "notices": 0.525,
-      "false alarms": 0.0,
-      "right order": 0.999,
-      "interval": [
-       0.998,
-       1.0
-      ]
-     },
-     "the reader's own unknown": {
-      "notices": 0.0,
-      "false alarms": 0.0,
-      "right order": 0.607,
-      "interval": [
-       0.555,
-       0.658
-      ]
-     }
+    "warned, no place named": {
+     "rate": 0.983,
+     "interval": [
+      0.941,
+      0.995
+     ],
+     "n": 120
     },
-    "equally long and new to every probe": {
-     "probe, the reader's kinds of sentence": {
-      "notices": 0.0,
-      "false alarms": 0.0,
-      "right order": 0.866,
-      "interval": [
-       0.837,
-       0.898
-      ]
-     },
-     "probe, both lengths of each": {
-      "notices": 0.792,
-      "false alarms": 0.0,
-      "right order": 1.0,
-      "interval": [
-       1.0,
-       1.0
-      ]
-     },
-     "the reader's own unknown": {
-      "notices": 0.0,
-      "false alarms": 0.0,
-      "right order": 0.617,
-      "interval": [
-       0.566,
-       0.668
-      ]
-     }
+    "warned, place named": {
+     "rate": 0.042,
+     "interval": [
+      0.018,
+      0.094
+     ],
+     "n": 120
+    }
+   }
+  },
+  "other sentences": {
+   "Late last night Emma left the drink by accident.": {
+    "tokens": 10,
+    "warned": {
+     "rate": 0.758,
+     "interval": [
+      0.674,
+      0.826
+     ],
+     "n": 120
+    }
+   },
+   "Emma left the drink and the lamp by accident.": {
+    "tokens": 10,
+    "warned": {
+     "rate": 0.067,
+     "interval": [
+      0.034,
+      0.126
+     ],
+     "n": 120
+    }
+   },
+   "Emma visited the office by accident.": {
+    "tokens": 7,
+    "warned": {
+     "rate": 0.858,
+     "interval": [
+      0.785,
+      0.91
+     ],
+     "n": 120
     }
    }
   }

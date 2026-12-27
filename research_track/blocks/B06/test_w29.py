@@ -314,8 +314,9 @@ def test_guide_quotes_the_saved_result():
     (first,), (extra,) = result["readers"], result["extra words"]
     where = {name: row["changes after another"] for name, row in first["where"].items()}
     right = [percent(first["right"][kind]["rate"]) for kind in vr.KINDS]
-    front, probe = first["where"]["place first"], result["linear probe, place first"]
+    front, probe = first["where"]["place first"], result["linear probes"]
     ends = {f" {name}": row["names the right place"] for name, row in extra.items()}
+    asked = "today", "by accident", "place first"
     ends[""] = first["where"]["place last"]["names the right place"]
     examples = dict(result["examples"])
     drink = examples.pop("Emma left the X in the office by accident.")[0]
@@ -342,12 +343,19 @@ def test_guide_quotes_the_saved_result():
         ),
         f"Your run counts all {changed['n']} swaps for both questions",
         "Other choices work too and can change your results",
-        f"the place in {round(probe['rate'] * probe['n'])} of {probe['n']}",
         f"by accident.*, it says *{drink}*",
         f"instead of {thing} and {person}",
         *(f"| *{text}* | {' | '.join(row)} |" for text, row in examples.items()),
-        "With *today*, the reader names the place for {} of the sentences, with *by accident* for {}.".format(
-            *(percent(ends[ending]["rate"]) for ending in (" today", " by accident"))
+        "| Reader | {} | {} | {} |".format(
+            *(percent(ends[ending]["rate"]) for ending in (" today", " by accident")),
+            percent(front["names the right place"]["rate"]),
+        ),
+        *(
+            f"| {label} | {' | '.join(percent(probe[x][name]['rate']) for x in asked)} |"
+            for label, name in {
+                "Probe, trained on the reader's sentences": w29.OWN,
+                "Probe, trained on 1,000 such sentences": w29.SAME,
+            }.items()
         ),
     ]
     assert not [quote for quote in quotes if quote not in text]
@@ -400,6 +408,26 @@ def test_saved_swaps_keep_their_own_denominators_and_intervals():
             hits = round(new["rate"] * new["n"])
             assert new["rate"] == core.readable(hits / new["n"])
             assert new["interval"] == core.readable(core.wilson(hits, new["n"]))
+
+
+def test_the_first_probe_had_the_same_training_as_the_reader():
+    """Otherwise the comparison says something about the training and not about the vector."""
+    rows = w29b.rows(both_orders=False)
+    facts = vr.draw_facts(w29.SENTENCES, seed=100)
+    assert [text for text, _ in rows] == vr.write(vr.FULL, facts)
+    assert [said[w29.WHERE] for _, said in rows] == [fact["place"] for fact in facts]
+    known = {tuple(fact.items()) for fact in vr.draw_facts(1000, seed=101)}
+    tested = {tuple(fact.items()) for fact in vr.draw_facts(w29.TESTED, seed=9, part="test")}
+    assert not tested & (known | {tuple(fact.items()) for fact in facts})
+
+
+def test_only_a_probe_with_the_right_sentences_finds_the_place():
+    result = core.saved("W29")
+    reader = {name: row["names the right place"] for name, row in result["extra words"][0].items()}
+    reader["place first"] = result["readers"][0]["where"]["place first"]["names the right place"]
+    for name, row in result["linear probes"].items():
+        assert row[w29.SAME]["rate"] == 1 and row[w29.OWN]["interval"][1] < 0.5
+        assert row[w29.OWN]["rate"] - reader[name]["rate"] < 0.15
 
 
 def test_the_reader_does_what_the_guide_says_in_words():

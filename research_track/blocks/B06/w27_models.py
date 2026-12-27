@@ -21,6 +21,8 @@ AT_COUNTRY, LATER = w27.PLACES
 ONE_BLOCK = "the name after one block, with the lens"
 RANDOM = "one word later, averaged over random tokens"
 ONLY_CAPITALS = "only the capitals compete"
+LOGIT = "the name's vector, with the logit lens"
+MINUS_STATE = "the name's vector without a lens minus the state with the lens, both by cosine"
 RANDOM_DRAWS = 2
 
 
@@ -56,7 +58,12 @@ def one_model(name: str) -> dict:
         }
 
     places = {place: readers(place) for place in w27.PLACES}
-    at_country = push.places(lens(w27b.centered(states[AT_COUNTRY][layer])), capitals)
+    dots, unembed = lens(w27b.centered(states[AT_COUNTRY][layer])), model._parts[3].weight
+    by_cosine = w27b.by_cosine(dots, unembed)
+    places[AT_COUNTRY] |= {
+        w27b.STATE_BY_COSINE: score(by_cosine),
+        w27b.STATE_WORDS_TOO: score(w27b.by_cosine(dots, unembed, words_too=True)),
+    }
     names = w27b.centered(words[countries.names])
     alike = w27b.cosines(words, countries.names)
     result = {
@@ -67,11 +74,12 @@ def one_model(name: str) -> dict:
         "places": places,
         "only the name": {
             w27b.NO_LENS: score(alike),
-            "the name's vector, with the logit lens": score(model.lens(names)),
+            w27b.WORDS_TOO: score(w27b.cosines(w27b.centered(words), countries.names)),
+            LOGIT: score(model.lens(names)),
             w27b.WITH_LENS: score(lens(names)),
             ONE_BLOCK: score(lens(w27b.centered(states[AT_COUNTRY][1]))),
         },
-        "no lens minus the state with the lens": w27.gap(push.places(alike, capitals), at_country),
+        MINUS_STATE: w27.gap(push.places(alike, capitals), push.places(by_cosine, capitals)),
     }
     if name == MODELS[0]:
         later = w27b.centered(states[LATER][layer])
@@ -101,7 +109,7 @@ def summary(result: dict) -> str:
     def table(label: str, pairs: list[tuple[str, str]]) -> str:
         """One row: two columns for each model."""
         cells = "".join(f"{first:>15}{second:>7}" for first, second in pairs)
-        return f"  {label:<38}{cells}".rstrip()
+        return f"  {label:<60}{cells}".rstrip()
 
     def line(label: str, rows: list[dict]) -> str:
         return table(
@@ -132,8 +140,8 @@ def summary(result: dict) -> str:
         line(label, [row["only the name"][label] for row in rows])
         for label in rows[0]["only the name"]
     ]
-    key = "no lens minus the state with the lens"
-    lines += [f"  {key}, {name}: {w27.points(row[key])}" for name, row in result.items()]
+    lines += ["", MINUS_STATE]
+    lines += [f"  {name}: {w27.points(row[MINUS_STATE])}" for name, row in result.items()]
     for name, row in result.items():
         cells = ", ".join(cell(draw) for draw in row.get(RANDOM, []))
         if cells:
@@ -142,12 +150,12 @@ def summary(result: dict) -> str:
 
 
 def draw(result: dict) -> Figure:
-    """In each model, the name's vector without a lens and the J-lens on two states."""
+    """In each model, the name's vector and the J-lens on two states, all scored like a lens."""
     figure, axis = plt.subplots(figsize=(8.4, 3.6), layout="constrained")
     kinds = {
-        "only the name's vector, no lens": (
+        "only the name's vector, logit lens": (
             core.ORANGE,
-            lambda row: row["only the name"][w27b.NO_LENS],
+            lambda row: row["only the name"][LOGIT],
         ),
         "J-lens, state at the country": (
             core.BLUE,
@@ -170,7 +178,9 @@ def draw(result: dict) -> Figure:
     axis.set_xlabel("Capital among the ten best words (%)", color=core.MUTED, x=0.33)
     core.style(axis)
     axis.tick_params(axis="y", colors=core.INK)
-    return core.titled(figure, "Capitals found without a lens, and by the J-lens in two states")
+    return core.titled(
+        figure, "Capitals found in the name's vector, and by the J-lens in two states"
+    )
 
 
 if __name__ == "__main__":

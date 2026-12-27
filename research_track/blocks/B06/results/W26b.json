@@ -45,6 +45,21 @@
      ],
      "copying allowed": 0.0
     },
+    "the donor's list alone, subtracted": {
+     "rate": 0.071,
+     "interval": [
+      0.025,
+      0.19
+     ],
+     "copying allowed": 0.024
+    },
+    "sum minus the donor's list alone": {
+     "mean": 0.857,
+     "interval": [
+      0.738,
+      0.952
+     ]
+    },
     "sum minus Patchscope": {
      "mean": 0.119,
      "interval": [
@@ -126,6 +141,21 @@
       0.121
      ],
      "copying allowed": 0.0
+    },
+    "the donor's list alone, subtracted": {
+     "rate": 0.357,
+     "interval": [
+      0.207,
+      0.542
+     ],
+     "copying allowed": 0.071
+    },
+    "sum minus the donor's list alone": {
+     "mean": 0.75,
+     "interval": [
+      0.571,
+      0.893
+     ]
     },
     "sum minus Patchscope": {
      "mean": -0.036,
@@ -212,6 +242,21 @@
      ],
      "copying allowed": 0.0
     },
+    "the donor's list alone, subtracted": {
+     "rate": 0.0,
+     "interval": [
+      0.0,
+      0.096
+     ],
+     "copying allowed": 0.0
+    },
+    "sum minus the donor's list alone": {
+     "mean": 0.028,
+     "interval": [
+      0.0,
+      0.083
+     ]
+    },
     "sum minus Patchscope": {
      "mean": -0.333,
      "interval": [
@@ -277,6 +322,21 @@
       0.129
      ],
      "copying allowed": 0.0
+    },
+    "the donor's list alone, subtracted": {
+     "rate": 0.0,
+     "interval": [
+      0.0,
+      0.129
+     ],
+     "copying allowed": 0.0
+    },
+    "sum minus the donor's list alone": {
+     "mean": 0.115,
+     "interval": [
+      0.0,
+      0.231
+     ]
     },
     "sum minus Patchscope": {
      "mean": -0.577,
@@ -345,6 +405,21 @@
       0.142
      ],
      "copying allowed": 0.0
+    },
+    "the donor's list alone, subtracted": {
+     "rate": 0.028,
+     "interval": [
+      0.005,
+      0.142
+     ],
+     "copying allowed": 0.0
+    },
+    "sum minus the donor's list alone": {
+     "mean": 0.833,
+     "interval": [
+      0.694,
+      0.944
+     ]
     },
     "sum minus Patchscope": {
      "mean": -0.083,
@@ -427,6 +502,21 @@
       0.609
      ],
      "copying allowed": 0.0
+    },
+    "the donor's list alone, subtracted": {
+     "rate": 0.357,
+     "interval": [
+      0.207,
+      0.542
+     ],
+     "copying allowed": 0.107
+    },
+    "sum minus the donor's list alone": {
+     "mean": 0.607,
+     "interval": [
+      0.429,
+      0.786
+     ]
     },
     "sum minus Patchscope": {
      "mean": -0.214,
@@ -516,6 +606,21 @@
      ],
      "copying allowed": 0.0
     },
+    "the donor's list alone, subtracted": {
+     "rate": 0.0,
+     "interval": [
+      0.0,
+      0.096
+     ],
+     "copying allowed": 0.0
+    },
+    "sum minus the donor's list alone": {
+     "mean": 0.056,
+     "interval": [
+      0.0,
+      0.139
+     ]
+    },
     "sum minus Patchscope": {
      "mean": -0.75,
      "interval": [
@@ -581,6 +686,21 @@
       0.29
      ],
      "copying allowed": 0.0
+    },
+    "the donor's list alone, subtracted": {
+     "rate": 0.0,
+     "interval": [
+      0.0,
+      0.129
+     ],
+     "copying allowed": 0.0
+    },
+    "sum minus the donor's list alone": {
+     "mean": 0.077,
+     "interval": [
+      0.0,
+      0.192
+     ]
     },
     "sum minus Patchscope": {
      "mean": -0.808,

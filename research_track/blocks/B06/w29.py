@@ -13,6 +13,7 @@ from functools import cache
 import matplotlib.pyplot as plt
 import torch
 from matplotlib.figure import Figure
+from torch import Tensor
 
 from . import gpt2_core as core
 from . import vector_reader as vr
@@ -35,6 +36,14 @@ SWAPS = [
 NEW_PLACE = "names the new place after a swap"
 # Words put between the place and the full stop.
 EXTRAS = (" today", " again", " too", " by accident")
+# Where the reader misses the place. A linear probe tries there, too, after one of two trainings.
+PROBED = {
+    "place first": (vr.PLACE_FIRST, ""),
+    "today": (vr.FULL, " today"),
+    "by accident": (vr.FULL, " by accident"),
+}
+OWN, SAME = "probe, reader's own sentences", "probe, sentences of the same kind"
+Probe = Callable[[Tensor], list[str]]
 EXAMPLES = (
     (vr.FULL, ""),
     (vr.FULL, " today"),
@@ -224,14 +233,32 @@ class Study:
         found["question alone"] = [tokenizer.decode(i).strip() for i in bare]
         return found
 
-    def probe(self) -> dict:
-        """Is the place in the vector when it comes first? Fit a linear probe to find out."""
-        known = vr.draw_facts(1000, seed=101)
-        states = vr.collect(vr.write(vr.PLACE_FIRST, known))
-        said = vr.fit_probe(states, [fact["place"] for fact in known])(
-            vr.collect(vr.write(vr.PLACE_FIRST, self.facts))
-        )
-        return rate([a == b["place"] for a, b in zip(said, self.facts, strict=True)])
+    def probes(self) -> dict:
+        """Is the place in the vector where the reader misses it?
+
+        One linear probe learns from the reader's own sentences, so it had the same chance. The
+        others learn from sentences like the ones we ask about.
+        """
+
+        def fit(template: str, facts: list[vr.Facts], extra: str = "") -> Probe:
+            states = vr.collect(vr.write(template, facts, extra))
+            places = [fact["place"] for fact in facts]
+            return vr.fit_probe(states, places, vr.choose_ridge(states, places))
+
+        own = fit(vr.FULL, vr.draw_facts(SENTENCES, seed=100))
+        known, found = vr.draw_facts(1000, seed=101), {}
+        for name, (template, extra) in PROBED.items():
+            states = vr.collect(vr.write(template, self.facts, extra))
+            found[name] = {
+                label: rate(
+                    [a == b["place"] for a, b in zip(probe(states), self.facts, strict=True)]
+                )
+                for label, probe in {
+                    OWN: own,
+                    SAME: fit(template, known, extra),
+                }.items()
+            }
+        return found
 
     def examples(self) -> dict:
         """What the reader says to "where" for one sentence, arranged in five ways."""
@@ -264,7 +291,7 @@ def experiment(
         result |= {
             "extra words": [study.extras() for study in studies],
             "controls": first.controls(),
-            "linear probe, place first": first.probe(),
+            "linear probes": first.probes(),
             "examples": first.examples(),
             "times as likely as its best rival": [study.margins() for study in studies],
             "always the same place": most_common(first.facts),
@@ -369,7 +396,7 @@ def summary(result: dict) -> str:
 
 def more(result: dict) -> str:
     """What the guide asks about later: words after the place, and a probe."""
-    extras, probe = result["extra words"], result["linear probe, place first"]
+    extras, probes = result["extra words"], result["linear probes"]
     lines = [f"{'Names the right place, place last, plus':<47}{heading(len(extras))}"]
     for extra in extras[0]:
         cells = [found[extra]["names the right place"] for found in extras]
@@ -380,10 +407,14 @@ def more(result: dict) -> str:
         cells = "".join(f"{f'{x["word"]}, {x["times"]} of {x["n"]}':>22}" for x in said)
         lines.append(f"  {f'Emma left the drink {extra}.':<44}{cells}")
     later = {text: words for text, words in result["examples"].items() if is_later(text)}
-    found = f"{round(probe['rate'] * probe['n'])} of {probe['n']}"
-    return "\n".join(
-        [*lines, "", *example_table(later), "", f"Place first, a linear probe finds it: {found}"]
-    )
+    lines += ["", *example_table(later), "", f"{'Names the right place':<47}{OWN:>34}{SAME:>34}"]
+    for name, row in probes.items():
+        cells = [
+            f"{percent(one['rate'])}, {round(one['rate'] * one['n'])} of {one['n']}"
+            for one in row.values()
+        ]
+        lines.append(f"  {name:<45}" + "".join(f"{cell:>34}" for cell in cells))
+    return "\n".join(lines)
 
 
 def draw(result: dict) -> Figure:

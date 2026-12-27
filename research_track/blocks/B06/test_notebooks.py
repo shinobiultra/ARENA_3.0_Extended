@@ -64,7 +64,7 @@ def test_each_exercise_asks_before_it_tells(exercise):
 def test_the_second_printout_comes_after_its_question():
     cells = {cell.id: cell.source for cell in build_notebooks.notebook(False).cells}
     ids = list(cells)
-    for exercise in ("W29", "W29b", "W30b"):
+    for exercise in ("W29", "W29b", "W30", "W30b"):
         call = f"{exercise}-again-run"
         assert f"show_more({exercise.lower()})" in cells[call]
         question, answer = (cells[ids[ids.index(call) + step]] for step in (-1, 1))

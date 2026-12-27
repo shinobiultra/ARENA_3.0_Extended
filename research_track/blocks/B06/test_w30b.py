@@ -270,10 +270,6 @@ def test_guide_quotes_the_saved_results():
         "{} are wrong, against {}.".format(*surest(today[varied])),
         "For the old one, it's {} against {}".format(*surest(today[plain])),
         f"with 60, the difference is {w30b.interval_of(gaps['60'])} points",
-        "that's only {} mistakes against {} in {} answers".format(
-            *(round(rain[reader]["wrong"][0] * result["counts"][0]) for reader in (varied, plain)),
-            result["counts"][0],
-        ),
         f"the new one gets {rain[varied]['right']} right and the old one {rain[plain]['right']}",
         f"Only {lost['right']} of its {lost['answers']} answers are right",
         f"the surest {lost['wrong before the first right one']} are all wrong",

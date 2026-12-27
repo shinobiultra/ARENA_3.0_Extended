@@ -24,9 +24,12 @@ PLACE = "at the country"
 SENTENCE = w27.PLACES[PLACE]
 STATE = "the state, with the lens"
 WITH_LENS, NO_LENS = "the name's vector, with the lens", "the name's vector, without a lens"
+# Your function compares directions. So the state needs the same score before the two compete.
+STATE_BY_COSINE = "the state, with the lens, scored by cosine"
 OTHER = "another country's capital, without a lens"
 OWN_NAME = "the country's own name instead of its capital"
 WORDS_TOO = "the name's vector, if all words lose their average"
+STATE_WORDS_TOO = "the state, with the lens, if all words lose their average"
 
 
 def name_alone(words: Tensor, countries: Tensor, capitals: Tensor) -> Tensor:
@@ -167,6 +170,7 @@ def experiment(
             "blocks run": layer,
             "of blocks": model.layers,
             STATE: state["J-lens"],
+            STATE_BY_COSINE: state[STATE_BY_COSINE],
             WITH_LENS: found(push.places(lensed, countries.capitals)),
             NO_LENS: found(places[0]),
             OTHER: found(places[1]),
@@ -174,6 +178,7 @@ def experiment(
                 STATE: state["J-lens, the country's own name"],
                 WITH_LENS: found(push.places(lensed, countries.names)),
             },
+            STATE_WORDS_TOO: state[STATE_WORDS_TOO],
             WORDS_TOO: found(push.places(words_too, countries.capitals)),
             "only the capitals compete, without a lens": countries.first_choice(alike),
             "most similar words": spelled_once(model.words(alike[shown].topk(12).indices))[:5],
@@ -192,6 +197,14 @@ def cosines(words: Tensor, countries: Tensor) -> Tensor:
     return unit(centered(words[countries]), dim=1) @ unit(words, dim=1).T
 
 
+def by_cosine(scores: Tensor, words: Tensor, words_too: bool = False) -> Tensor:
+    """Turn a lens's scores, dot products with every word, into scores that rank like a cosine: a
+    long word no longer wins. With `words_too`, all words lose their average before that."""
+    if words_too:
+        scores, words = scores - scores.mean(1, keepdim=True), centered(words)
+    return scores / words.norm(dim=1)
+
+
 # What we print and draw
 
 
@@ -200,7 +213,7 @@ def summary(result: dict) -> str:
 
     def line(label: str, cell: dict) -> str:
         return (
-            f"  {label:<52}{w27.percent(cell):>5} {w27.spread(cell):>9}{cell['median place']:>8,}"
+            f"  {label:<58}{w27.percent(cell):>5} {w27.spread(cell):>9}{cell['median place']:>8,}"
         )
 
     lines = [
@@ -215,12 +228,13 @@ def summary(result: dict) -> str:
                 f"J-lens after {row['blocks run']} of {row['of blocks']} blocks"
             ),
         ]
-        lines += [line(label, row[label]) for label in (STATE, WITH_LENS, NO_LENS, OTHER)]
+        labels = STATE, WITH_LENS, STATE_BY_COSINE, NO_LENS, OTHER
+        lines += [line(label, row[label]) for label in labels]
         lines += [f" {OWN_NAME}", *(line(*one) for one in row[OWN_NAME].items())]
         few = row["only the capitals compete, without a lens"]
         lines += [
             " with our own cosine, whatever your function does",
-            line(WORDS_TOO, row[WORDS_TOO]),
+            *(line(label, row[label]) for label in (STATE_WORDS_TOO, WORDS_TOO)),
             f"  only the capitals compete: the right one is first for {w27.percent(few)}",
             f"  most similar to {w27.SHOWN[0]}: {', '.join(row['most similar words'])}",
         ]
@@ -229,14 +243,15 @@ def summary(result: dict) -> str:
 
 
 def draw(result: dict) -> Figure:
-    """One panel per model: the state with the lens, then the name's vector with and without it."""
+    """One panel per model: the state and the name's vector, scored by the lens, then by cosine."""
     figure, axes = plt.subplots(
-        1, len(result), figsize=(8.8, 3.1), sharey=True, layout="constrained", squeeze=False
+        1, len(result), figsize=(8.8, 3.7), sharey=True, layout="constrained", squeeze=False
     )
     bars = {
         STATE: ("The state,\nwith the lens", core.BLUE),
         WITH_LENS: ("Only the name's vector,\nwith the lens", core.BLUE),
-        NO_LENS: ("Only the name's vector,\nno lens, no blocks", core.ORANGE),
+        STATE_BY_COSINE: ("The state, with the lens,\nscored by cosine", core.ORANGE),
+        NO_LENS: ("Only the name's vector,\nno lens, your score", core.ORANGE),
     }
     for axis, (name, row) in zip(axes[0], result.items(), strict=True):
         for y, (label, (_, color)) in enumerate(bars.items()):
