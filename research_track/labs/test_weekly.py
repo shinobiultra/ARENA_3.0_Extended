@@ -135,7 +135,11 @@ def test_week_offline_roundtrip(course, week):
         assert cell.execution_count is None and not cell.outputs
         for node in ast.walk(ast.parse(cell.source)):
             if isinstance(node, ast.ImportFrom):
-                assert node.module in {"math", "itertools", "numpy.typing", "collections", "typing"}
+                assert node.level == 0
+                if node.module == "collections.abc":
+                    assert [alias.name for alias in node.names] == ["Sequence"]
+                else:
+                    assert node.module in {"math", "itertools", "numpy.typing", "collections", "typing"}
             elif isinstance(node, ast.Import):
                 assert all(alias.name == "numpy" for alias in node.names)
         exec(cell.source, namespace)  # noqa: S102
