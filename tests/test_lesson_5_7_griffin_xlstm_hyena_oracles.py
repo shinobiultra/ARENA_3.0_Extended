@@ -81,13 +81,6 @@ def cross_with_a_loop(memory, state_from, attention_from):
     return U.Memory(attention, recurrent, memory.length)
 
 
-def grid_cell_by_cell(model, tokenizer, messages, question, max_new_tokens=48):
-    ids, questions = zip(*(U.split_chat(tokenizer, message, question) for message in messages))
-    memories = [U.read(model, [x]) for x in ids]
-    make = lambda s, a: U.Memory(memories[a].attention, memories[s].recurrent, memories[a].length)
-    return [[U.reply(model, tokenizer, make(s, a), questions[0], max_new_tokens)[0] for a in range(len(ids))] for s in range(len(ids))]
-
-
 def score_with_dicts(grid, languages, codes):
     n = len(languages)
     speaks, gives = {name: k for k, name in enumerate(languages)}, {int(code): k for k, code in enumerate(codes)}
@@ -199,7 +192,7 @@ def hyena_with_direct_sums(v, gate1, gate2, filter1, filter2):
 
 
 def table_with_under_first(partners, cores, train=U.train_toy, accuracy=U.toy_accuracy):
-    score = lambda layers, task: accuracy(train(layers, task, cores), task)
+    score = lambda layers, task: accuracy(train(layers, task, cores, device=S.device), task)
     table = {(task, p, "under"): score((p, "attention"), task) for task in U.TOY_TASKS for p in partners}
     for p in partners:
         table["next door", p, "over"] = table["next door", p, "under"] if p == "attention" else score(("attention", p), "next door")
@@ -208,7 +201,6 @@ def table_with_under_first(partners, cores, train=U.train_toy, accuracy=U.toy_ac
 
 CORRECT = {
     "test_cross_memories": [cross_with_a_loop],
-    "test_reply_grid": [grid_cell_by_cell],
     "test_score_grid": [score_with_dicts],
     "test_split_instruction": [split_one_message_at_a_time],
     "test_paste_entries": [paste_with_a_mask],
@@ -254,12 +246,8 @@ WRONG = {
         "donors exchanged": lambda: lambda memory, s, a: S.cross_memories(memory, a, s),
         "donors changed in place": lambda: donors_changed_in_place,
     },
-    "test_reply_grid": {
-        "rows and columns exchanged": lambda: lambda *args, **kw: [list(row) for row in zip(*S.reply_grid(*args, **kw))],
-        "only the list is crossed": lambda: edited(S.reply_grid, ("state_from=[i for i, _ in pairs]", "state_from=[j for _, j in pairs]")),
-        "only the state is crossed": lambda: edited(S.reply_grid, ("attention_from=[j for _, j in pairs]", "attention_from=[i for i, _ in pairs]")),
-    },
     "test_score_grid": {
+        "codes that nobody has are dropped first": lambda: edited(S.score_grid, ("utils.codes_in(grid[i][j])", "[c for c in utils.codes_in(grid[i][j]) if c in codes]")),
         "first code counts": lambda: edited(S.score_grid, ("len(given) == 1", "len(given) >= 1")),
         "code of the state's message": lambda: edited(S.score_grid, ("np.arange(n)[None, :]", "np.arange(n)[:, None]")),
         "language or code": lambda: edited(S.score_grid, (") & (code", ") | (code")),
@@ -269,6 +257,7 @@ WRONG = {
         "the two one-sided conditions exchanged": lambda: edited(
             S.split_instruction, ('"the state only": cross_memories(memory, state_from=here, attention_from=without)', '"the state only": cross_memories(memory, state_from=without, attention_from=here)')
         ),
+        "written for three messages": lambda: edited(S.split_instruction, ("n = len(told)", "n = 3"), ("[*told, *not_told]", "[*told[:3], *not_told[:3]]")),
         "only the RG-LRU's state erased": lambda: edited(S.split_instruction, ("tuple(t.zeros_like(x) for x in pair)", "(pair[0], t.zeros_like(pair[1]))")),
         "list erased instead of the state": lambda: edited(
             S.split_instruction, ("utils.Memory(only_list.attention, zeros, only_list.length)", "utils.Memory({k: tuple(x * 0 for x in v) for k, v in only_list.attention.items()}, only_list.recurrent, only_list.length)")
@@ -282,6 +271,9 @@ WRONG = {
         "the state comes along": lambda: edited(S.paste_entries, ("into.recurrent", "source.recurrent")),
     },
     "test_rg_lru": {
+        "states before their write": lambda: lambda x, a, w, s=None: _states_before(*S.rg_lru(x, a, w, s), s),
+        "bfloat16 inside, float32 at the end": lambda: lambda x, a, w, s=None: _coarse_rg_lru(x, a, w, s),
+        "gates detached": lambda: lambda x, a, w, s=None: S.rg_lru(x, a.detach(), w.detach(), s),
         "no square root": lambda: edited(S.rg_lru, ("size = t.sqrt(-t.expm1(2 * log_a))", "size = t.ones_like(log_a)")),
         "first token with the square root": lambda: edited(S.rg_lru, ("size = t.cat([t.ones_like(size[:, :1]), size[:, 1:]], dim=1)", "pass")),
         "old state ignored": lambda: edited(S.rg_lru, ("if state is None:", "if True:")),
@@ -298,17 +290,20 @@ WRONG = {
     },
     "test_hold_time": {
         "counts the writing token's own keep factor": lambda: edited(S.hold_time, ("start + 1 :", "start :")),
+        "more than half instead of at least half": lambda: edited(S.hold_time, ("left >= math.log(0.5)", "left > math.log(0.5)")),
         "one token short": lambda: edited(S.hold_time, ("held + 1.0", "held + 0.0")),
         "never infinite": lambda: edited(S.hold_time, ("t.where(held < len(left), held + 1.0, t.inf)", "held + 1.0")),
         "half of one factor instead of the product": lambda: edited(S.hold_time, (".cumsum(dim=0)", "")),
     },
     "test_slstm_memory": {
+        "gates detached": lambda: lambda z, i, f: S.slstm_memory(z, i.detach(), f.detach()),
         "no normaliser": lambda: lambda z, i, f: S.slstm_memory(z, i, f) * t.logcumsumexp(i - f.cumsum(1), 1).add(f.cumsum(1)).exp(),
         "gates exponentiated on their own": lambda: lambda z, i, f: _plain_slstm(z, i.exp(), f.exp()),
         "forget gate of the write itself": lambda: lambda z, i, f: S.slstm_memory(z, i + f, f),
         "no forgetting": lambda: lambda z, i, f: S.slstm_memory(z, i, f * 0),
     },
     "test_mlstm_memory": {
+        "gates detached": lambda: lambda q, k, v, i, f: S.mlstm_memory(q, k, v, i.detach(), f.detach()),
         "no floor": lambda: edited(S.mlstm_memory, (".abs().clamp_min(1.0)", ".abs()")),
         "floor without the absolute value": lambda: edited(S.mlstm_memory, (".abs().clamp_min(1.0)", ".clamp_min(1.0)")),
         "keys not scaled": lambda: edited(S.mlstm_memory, (" / math.sqrt(k.shape[-1])", "")),
@@ -321,11 +316,29 @@ WRONG = {
         "both gates outside": lambda: lambda v, g1, g2, f1, f2: S.hyena_operator(v, t.ones_like(g1), g1 * g2, f1, f2),
     },
     "test_partner_table": {
+        "no device": lambda: edited(S.partner_table, (", device=device", "")),
+        "the shift left out": lambda: lambda partners, *args, **kw: S.partner_table([p for p in partners if "shift" not in p], *args, **kw),
         "places exchanged": lambda: edited(S.partner_table, ('if place == "under" else', 'if place != "under" else')),
         "attention trained twice": lambda: edited(S.partner_table, ('if partner == "attention" and place == "over":', "if False:")),
         "trained on one task only": lambda: edited(S.partner_table, ("train(layers, task, cores", 'train(layers, "next door", cores')),
     },
 }
+
+
+def _states_before(states, last, old):
+    first = t.zeros_like(states[:, :1]) if old is None else old[:, None].to(states.dtype)
+    return t.cat([first, states[:, :-1]], 1), last
+
+
+def _coarse_rg_lru(x, log_a, write_gate, state=None):
+    """Right in float32. With bfloat16 inputs the state is rounded to bfloat16 after every token and only converted at the end."""
+    out = []
+    for step in range(x.shape[1]):
+        size = t.ones_like(log_a[:, step]) if state is None else (-t.expm1(2 * log_a[:, step])).sqrt()
+        write = size * write_gate[:, step] * x[:, step]
+        state = write if state is None else (log_a[:, step].exp() * state + write).to(x.dtype)
+        out.append(state)
+    return t.stack(out, 1), state.float()
 
 
 def _plain_slstm(z, i, f):

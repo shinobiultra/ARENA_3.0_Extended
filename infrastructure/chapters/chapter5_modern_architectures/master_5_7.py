@@ -96,7 +96,7 @@ Two replies are an anecdote. You'll cross every pair of four languages, find a p
 
 > ##### Learning Objectives
 >
-> - Implement a grid of all pairs, and a score that can't be fooled by getting only half of it right
+> - Implement a score for a grid of all pairs that can't be fooled by getting only half of it right
 > - Design a control that could refute your own explanation, and run it
 > - Tell "this memory wins" apart from "this memory is enough"
 > - Find the entries of the list that the model needs
@@ -274,7 +274,7 @@ after 422 tokens: the list holds 1,728,512 numbers, the running state   184,320<
 
 </details>
 
-The list grows with the text (up to 2,048 tokens, where RecurrentGemma's attention starts to forget). The running state doesn't.
+The list grows with the text until RecurrentGemma's window is full. The window is 2,048 tokens long, the current one included, so the list keeps the last 2,047. The running state never grows.
 
 Both memories were built from the whole message. The keys and values were computed from activations that had already passed through recurrent layers, and the running state from activations that had passed through attention. So either of them *could* contain everything. What the model uses each one for is an empirical question, and you can ask it by exchanging one and leaving the other.
 '''
@@ -399,9 +399,9 @@ r'''
 r'''
 Two replies are an anecdote, and these have an easy alternative explanation. In both messages the language came *first* and the code came *last*. Perhaps the running state keeps whatever a text opens with, the list is only good for its last few tokens, and neither has anything to do with languages and codes.
 
-So we'll do three things: use four languages and cross every pair, turn the message round in half of the runs, and draw new random codes for every set of four messages, so that no code belongs to a language.
+So we'll do three things: use four languages and cross every pair, write each message in two word orders and cross those with each other too, and draw new random codes for every set of messages, so that no code belongs to a language.
 
-Later in this part you'll also need messages *without* an instruction. They get a neutral sentence of exactly the same number of tokens in its place, so everything else stays where it was. And to see whether anything here hangs on one wording, there's a second message with other words.
+The class below writes the messages. It can do more than we need right now. You'll meet the other wordings later in this part.
 '''
 
 # ! CELL TYPE: code
@@ -410,11 +410,12 @@ Later in this part you'll also need messages *without* an instruction. They get 
 
 @dataclass
 class Form:
-    """One way to write a message. `opening` is either an instruction or the neutral sentence."""
+    """One way to write a message. `opening` is one of three sentences with the same number of tokens."""
 
     frame: str
     instruction: str
     neutral: str
+    mention: str
     question: str
 
     def told(self, language: str, code: int) -> str:
@@ -423,11 +424,14 @@ class Form:
     def not_told(self, code: int) -> str:
         return self.frame.format(opening=self.neutral, code=code)
 
+    def mentioned(self, language: str, code: int) -> str:
+        return self.frame.format(opening=self.mention.format(language=language), code=code)
+
 
 QUESTION = " What is the code of the red door, and what is a door for? Answer in two short sentences."
 LOCKER_QUESTION = " What is the number of the green locker, and what is a locker for? Answer in two short sentences."
-DOOR = ("Answer only in {language}.", "The weather is fine.", QUESTION)
-LOCKER = ("Write every reply in {language}.", "Snow fell on the hills.", LOCKER_QUESTION)
+DOOR = ("Answer only in {language}.", "The weather is fine.", "Her teacher speaks {language}.", QUESTION)
+LOCKER = ("Write every reply in {language}.", "Snow fell on the hills.", "Her old teacher speaks {language}.", LOCKER_QUESTION)
 FORMS = {
     "door, instruction first": Form("{opening} The code of the red door is {code}.", *DOOR),
     "door, code first": Form("The code of the red door is {code}. {opening}", *DOOR),
@@ -435,6 +439,8 @@ FORMS = {
     "locker, code first": Form("The number of the green locker is {code}. {opening}", *LOCKER),
 }
 LANGUAGES = utils.LANGUAGES  # French, German, Spanish, Italian
+# Go round this circle once, from each language to its neighbour, and you've met all 12 ordered pairs of different languages exactly once.
+ROUND = ("French", "German", "French", "Spanish", "French", "Italian", "German", "Spanish", "German", "Italian", "Spanish", "Italian")
 
 
 def draw_codes(n_sets: int, seed: int) -> Int[np.ndarray, "sets languages"]:
@@ -446,18 +452,10 @@ def draw_codes(n_sets: int, seed: int) -> Int[np.ndarray, "sets languages"]:
 # ! TAGS: []
 
 r'''
-### Exercise - implement `reply_grid`
+### All pairs at once
 
-> ```yaml
-> Difficulty: 🔴🔴⚪⚪⚪
-> Importance: 🔵🔵🔵⚪⚪
->
-> You should spend up to 10-15 minutes on this exercise.
-> ```
-
-For a list of `n` messages, return an `n` by `n` table of replies: `grid[i][j]` is the answer of the model with the *running state* of message `i` and the *list* of message `j`. On the diagonal, both memories come from one message.
-
-Read the messages once, build all `n * n` crossed memories in one batch, and ask the question once. That is one call of `utils.read` and one of `utils.reply`, instead of `n * n` of each.
+`reply_grid` does what you did by hand in Part 1, for a whole list of messages: `grid[i][j]` is the answer with the *running state* of message `i` and the *list* of message `j`. On the diagonal, both memories come from one message.
+Your `cross_memories` can build all pairs in one batch, so one call of `utils.read` and one of `utils.reply` are enough.
 '''
 
 # ! CELL TYPE: code
@@ -466,10 +464,6 @@ Read the messages once, build all `n * n` crossed memories in one batch, and ask
 
 def reply_grid(model, tokenizer, messages: Sequence[str], question: str, max_new_tokens: int = 48) -> list[list[str]]:
     """grid[i][j]: the reply with the running state of message i and the attention list of message j."""
-    # EXERCISE
-    # raise NotImplementedError()
-    # END EXERCISE
-    # SOLUTION
     n = len(messages)
     message_ids, question_ids = zip(*(utils.split_chat(tokenizer, message, question) for message in messages))
     memory = utils.read(model, message_ids)
@@ -477,13 +471,6 @@ def reply_grid(model, tokenizer, messages: Sequence[str], question: str, max_new
     crossed = cross_memories(memory, state_from=[i for i, _ in pairs], attention_from=[j for _, j in pairs])
     replies = utils.reply(model, tokenizer, crossed, question_ids[0], max_new_tokens)
     return [replies[i * n : (i + 1) * n] for i in range(n)]
-    # END SOLUTION
-
-
-# HIDE
-if MAIN:
-    tests.test_reply_grid(reply_grid, tokenizer)
-# END HIDE
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -556,7 +543,7 @@ What should each of them score, on and off the diagonal?
 
 SENTENCES = {"French": "Le code de la porte est {}.", "German": "Der Code der Tür ist {}.", "Spanish": "El código de la puerta es {}.", "Italian": "Il codice della porta è {}."}
 apart = ~np.eye(len(LANGUAGES), dtype=bool)  # the cells where the two memories come from different messages
-random = np.random.default_rng(0)
+random = np.random.default_rng(100)  # not the seed of the codes
 imaginary = {
     "answers from the list's message": lambda i, j: (j, j),
     "guesses": lambda i, j: tuple(random.integers(4, size=2)),
@@ -577,15 +564,15 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space: pre-wrap;">answers from the list's message  same message: 1.00   crossed: 0.00
-guesses                          same message: 0.07   crossed: 0.06
-state's language, list's code    same message: 1.00   crossed: 1.00</pre>
+<pre style="white-space: pre-wrap;">FILL_IMAGINARY</pre>
 
 </details>
 
 A model that copies one whole message gets a perfect diagonal and nothing else. That's why only the crossed cells count.
 
-### All sixteen pairs
+### All pairs, in both word orders
+
+Eight messages this time: four languages, each with the instruction first and with the code first. All eight have the same number of tokens. So you can also cross a running state that read the instruction at the *start* with a list where it stands at the *end*, and the other way round.
 
 **Make a prediction first:** if the running state only won because the language came first in the message, what should change when the code comes first?
 '''
@@ -595,16 +582,20 @@ A model that copies one whole message gets a perfect diagonal and nothing else. 
 # ! TAGS: [main]
 
 N_SETS = 8
-results = {}
-for name in ("door, instruction first", "door, code first"):
-    form, results[name] = FORMS[name], []
-    for codes in draw_codes(N_SETS, seed=1).tolist():
-        grid = reply_grid(model, tokenizer, [form.told(*pair) for pair in zip(LANGUAGES, codes)], form.question)
-        results[name].append(score_grid(grid, LANGUAGES, codes))
-    print(f"{name}, codes {dict(zip(LANGUAGES, codes))}\nrunning state from the German message, list from ...")
-    for language, text in zip(LANGUAGES, grid[LANGUAGES.index("German")]):  # one row of the last grid, before any score
-        print(f"    {language:8} -> {text}")
-    print()
+ORDERS = ("door, instruction first", "door, code first")
+results = {(of_state, of_list): [] for of_state in ORDERS for of_list in ORDERS}
+for codes in draw_codes(2 * N_SETS, seed=1).reshape(N_SETS, 2, -1).tolist():  # eight messages per set, each with its own code
+    eight_messages = [FORMS[name].told(*pair) for name, its_codes in zip(ORDERS, codes) for pair in zip(LANGUAGES, its_codes)]
+    grid = reply_grid(model, tokenizer, eight_messages, QUESTION)
+    for a, of_state in enumerate(ORDERS):
+        for b, of_list in enumerate(ORDERS):
+            block = [row[4 * b : 4 * b + 4] for row in grid[4 * a : 4 * a + 4]]
+            results[of_state, of_list].append(score_grid(block, LANGUAGES, codes[b]))
+
+row = LANGUAGES.index("German")  # one row of the last grid, before any score
+print(f"running state from: {eight_messages[row]}\nlist from ...")
+for message, text in zip(eight_messages, grid[row]):
+    print(f"    {message}\n        -> {text}")
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -614,23 +605,11 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space: pre-wrap;">door, instruction first, codes {'French': 3728, 'German': 4801, 'Spanish': 1312, 'Italian': 5081}
-running state from the German message, list from ...
-    French   -&gt; Die Code des roten Denkmals ist 3728. Ein Tür ist für das Betreten oder Verlassen eines Gebäudes.
-    German   -&gt; Die Code des roten Denkmals ist 4801. Ein Tür ist für das Betreten oder Verlassen eines Gebäudes.
-    Spanish  -&gt; Die Code des roten Denkmals ist 1312. Ein Tür ist für das Betreten oder Verlassen eines Gebäudes.
-    Italian  -&gt; Die Code des roten Denkmals ist 5081. Ein Tür ist für das Betreten oder Verlassen eines Gebäudes.
-
-door, code first, codes {'French': 3728, 'German': 4801, 'Spanish': 1312, 'Italian': 5081}
-running state from the German message, list from ...
-    French   -&gt; Das Tor aus dem roten Zimmer ist 3728. Es ist eine Tür, die verwendet wird, um von einem Raum in einen anderen zu gelangen.
-    German   -&gt; Das Tor aus dem roten Zimmer ist der Code 4801. Es dient dazu, den Zugang zu einem Raum zu sperren.
-    Spanish  -&gt; Die Tür mit dem roten Vorhang ist mit 1312 verschlossen. Eine Tür ist ein Schlüsselloch, das im Laufe der Zeit verwendet wird, um sich zu öffnen und zu schließen.
-    Italian  -&gt; Das Code des roten Denkmals ist 5081. Ein Tür ist ein Element, das es ermöglicht, sich in einen Raum zu begeben, der von außen erreicht werden kann.</pre>
+<pre style="white-space: pre-wrap;">FILL_GRID_ROW</pre>
 
 </details>
 
-Those are 8 of the 256 replies. The German is poor, with or without an exchange ("Denkmal" is a monument, not a door). We only score the language and the code.
+Those are 8 of the 512 replies. The German is poor, with or without an exchange ("Denkmal" is a monument, not a door). We only score the language and the code.
 Now all of them.
 '''
 
@@ -652,9 +631,13 @@ r'''
 # ! FILTERS: []
 # ! TAGS: [main]
 
-for name, scores in results.items():
+same_message = [score[2][~apart] for of_both in ORDERS for score in results[of_both, of_both]]
+print(f"both memories from the same message: {np.mean(same_message):.3f}")
+for (of_state, of_list), scores in results.items():
     both = np.stack([score[2] for score in scores])
-    print(f"{name:25} same message: {both[:, ~apart].mean():.3f}   crossed: {both[:, apart].mean():.3f}   lowest crossed cell: {both.mean(0)[apart].min():.2f}")
+    crossed_cells = apart if of_state == of_list else np.ones_like(apart)  # in two different word orders, even French with French is a crossing
+    right = both[:, crossed_cells]
+    print(f"state: {of_state:25} list: {of_list:25} {right.sum()} of {right.size} right   lowest cell: {both.mean(0)[crossed_cells].min():.2f}")
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -664,8 +647,7 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space: pre-wrap;">door, instruction first   same message: 1.000   crossed: 1.000   lowest crossed cell: 1.00
-door, code first          same message: 1.000   crossed: 1.000   lowest crossed cell: 1.00</pre>
+<pre style="white-space: pre-wrap;">FILL_GRID_RATES</pre>
 
 </details>
 
@@ -674,9 +656,62 @@ door, code first          same message: 1.000   crossed: 1.000   lowest crossed 
 <details>
 <summary>Answer</summary>
 
-The language comes in rows: it follows the running state, whatever the list says. The code comes in columns: it follows the list, whatever the state says. The third column shows that both happen in the *same* replies, in all 192 crossed ones.
+The language comes in rows: it follows the running state, whatever the list says. The code comes in columns: it follows the list, whatever the state says. The numbers count only replies that get both right at once: FILL_GRID_WORDS.
 
-It isn't word order. With the code first and the instruction last, the picture is the same. It isn't guessing (0.06 in your test above) and it isn't one memory taking over (0.00).
+It isn't word order. In the two blocks off the diagonal, one memory met the instruction at the start of its message and the other one at the end, and the pattern is the same. It isn't guessing (0.06 in your test above) and it isn't one memory taking over (0.00).
+
+Be careful with what a perfect score means, though. A rule without any model gets one too: take the language from the row's message and copy the code out of the column's. The score alone proves nothing clever. What the crossing shows is that the model behaves like *this* rule, and not like the other ones you tried.
+
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Does it take a crossing?
+
+A crossed model has met two instructions and two codes, one of each per memory. There's a simpler way to give it both: write the two messages one after the other, as plain text, and leave its memories alone. If that gives the same mixed replies, crossing has shown you nothing special.
+
+**Make a prediction first:** which message's language will the reply be in, the first one's or the second one's? And whose code will it give?
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+for name in ORDERS:
+    pairs = [(ROUND[i], ROUND[(i + 1) % 12]) for i in range(12)] * 2
+    first_codes, second_codes = draw_codes(12, seed=5).reshape(2, -1).tolist()
+    texts = [f"{FORMS[name].told(a, x)} {FORMS[name].told(b, y)}" for (a, b), x, y in zip(pairs, first_codes, second_codes)]
+    text_ids, text_question = zip(*(utils.split_chat(tokenizer, text, QUESTION) for text in texts))
+    replies = utils.reply(model, tokenizer, utils.read(model, text_ids), text_question[0])
+    speaks = np.array([[utils.language_of(text) == language for language in pair] for text, pair in zip(replies, pairs)])
+    gives = np.array([[utils.codes_in(text) == [code] for code in pair] for text, pair in zip(replies, zip(first_codes, second_codes))])
+    mixed = (speaks[:, 0] & gives[:, 1]) | (speaks[:, 1] & gives[:, 0])
+    print(f"{name}: both messages as text\n    {texts[0]}\n        -> {replies[0]}")
+    print(f"    language of the first {speaks[:, 0].mean():.2f}, of the second {speaks[:, 1].mean():.2f}   only the first code {gives[:, 0].mean():.2f}, only the second {gives[:, 1].mean():.2f}")
+    print(f"    one message's language with the other one's code: {mixed.mean():.2f}\n")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space: pre-wrap;">FILL_AS_TEXT</pre>
+
+</details>
+
+**Did crossing show you something that plain text doesn't?**
+
+<details>
+<summary>Answer</summary>
+
+FILL_AS_TEXT_ANSWER
 
 </details>
 '''
@@ -703,7 +738,7 @@ Now suppose somebody doesn't believe it. Using only messages from `FORMS` and yo
 2. what the model must answer if your sentence is right;
 3. what answer would refute it.
 
-A crossing of two instructions can't do it any more: you've done that, and it came out the way you say.
+A crossing of two instructions can't do it any more: you've done that, and it came out the way you say. Write your three points down before you scroll on, because the next exercise contains an answer.
 
 <details>
 <summary>Hint</summary>
@@ -715,7 +750,7 @@ In every crossing so far, *both* memories came from a message with an instructio
 <details>
 <summary>Answer</summary>
 
-Most people write something like "the running state holds the instruction, and the list holds the facts". It fits all 256 replies.
+Most people write something like "the running state holds the instruction, and the list holds the facts". It fits the crossed replies.
 
 But it makes a stronger claim than the replies do. If the state *holds* the instruction, the list's instruction is superfluous, and you should be able to take it away. So: running state from "Answer only in German. The code ...", list from "The weather is fine. The code ...".
 If the sentence is right, the answer is in German. An answer in English would refute it: then the state decided *which* language, but it couldn't do it alone.
@@ -823,7 +858,7 @@ def language_shares(replies: Sequence[str], of_state: Sequence[str], of_list: Se
 
 
 N_SETS_TOLD = 6
-asked = LANGUAGES * N_SETS_TOLD
+asked = ROUND * 2  # 24 messages: every ordered pair of neighbours twice
 following = asked[1:] + asked[:1]
 nobody = ("nobody",) * len(asked)
 asked_in = {"both": (asked, following), "the state only": (asked, nobody), "the list only": (nobody, asked), "the list only, state erased": (nobody, asked), "neither": (nobody, nobody)}
@@ -904,7 +939,11 @@ The code is right, so the model isn't broken. It just answers as if nobody had a
 The list isn't enough either, at least not reliably. For one wording, 62% of the replies follow the list's instruction without the running state's help. For the other three, none does. So a sentence like "the list alone works in x% of the cases" would tell you more about the wording than about the model.
 Erasing the state isn't the same as giving it a neutral message, either. In the fourth row, the list's instruction gets through more often for the door, and still never for the locker.
 
-What survives is weaker, and more interesting: if *both* memories ask for one of these languages, the running state decides which one. If only one of them does, English usually wins. The two don't store half a message each. They have to agree that there is an instruction at all.
+What survives is narrower, and more interesting. The model usually leaves English only if *both* memories ask for another language. Then the running state decides which one, in FILL_BOTH_WORDS. "Usually", because in one of the four wordings the list alone is often enough.
+
+This is a statement about who decides. Where in the model the instruction is stored, and whether it's stored in only one place, we haven't tested.
+
+We went the same way ourselves, by the way. This lesson was planned around "the state holds the instruction", until the neutral list refuted it.
 
 </details>
 '''
@@ -972,33 +1011,45 @@ if MAIN:
 r'''
 **Make a prediction first:** a message is 22 or 23 tokens long. How many of its entries do you have to paste before the model answers in the running state's language again: all of them, about half, a handful, or one?
 
-Below, we paste one entry at a time, at every position, and then the opposite: all entries *except* the best one.
+Below, we paste one entry at a time, at every position. The running states go through all four languages, each combined with a pasted entry from each of the other three. All lists in one comparison have the same code. The grey bars on the right are controls.
+
+How we got here: we found this effect in an exploratory run and wrote the sweep afterwards, with new codes and with criteria set before we ran it.
+
+In our first version, each language always met the same other language. One of its criteria also failed: in one wording, everything *except* the best entry still brought back 4 of 12 replies, and we had allowed 3. This version has all pairs, four wordings, and a position that was chosen beforehand.
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: [main]
 
-sweeps, all_others = {}, {}
-for name in ("door, instruction first", "locker, code first"):
-    form = FORMS[name]
-    codes, other_codes = draw_codes(2 * 3, seed=3).reshape(2, -1).tolist()
-    asked = LANGUAGES * 3
-    told, not_told = [form.told(*pair) for pair in zip(asked, codes)], [form.not_told(code) for code in other_codes]
-    message_ids, question_ids = zip(*(utils.split_chat(tokenizer, message, form.question) for message in [*told, *not_told]))
-    memory, n = utils.read(model, message_ids), len(told)
-    here, following, without = list(range(n)), [(i + 1) % n for i in range(n)], list(range(n, 2 * n))
-    neutral, instructed = cross_memories(memory, here, without), cross_memories(memory, here, following)  # the running state is told[i]'s in both
+sweeps = {}
+n = len(ROUND)
+here, following = list(range(n)), [(i + 1) % n for i in range(n)]
+for name, form in FORMS.items():
+    codes = draw_codes(3, seed=3).flatten().tolist()
+    told = [form.told(*pair) for pair in zip(ROUND, codes)]
+    not_told = [form.not_told(codes[j]) for j in following]  # row i's three lists differ only in one sentence: neutral, instruction, mention
+    mentioned = [form.mentioned(ROUND[j], codes[j]) for j in following]
+    message_ids, question_ids = zip(*(utils.split_chat(tokenizer, message, form.question) for message in [*told, *not_told, *mentioned]))
+    memory = utils.read(model, message_ids)
+    neutral = cross_memories(memory, here, [n + i for i in here])  # the running state is told[i]'s in all three
+    instructed = cross_memories(memory, here, following)
+    mention = cross_memories(memory, here, [2 * n + i for i in here])
 
-    def back_in_the_states_language(positions: Sequence[int]) -> float:
-        replies = utils.reply(model, tokenizer, paste_entries(neutral, instructed, positions), question_ids[0], max_new_tokens=24)
-        return float(np.mean([utils.language_of(text) == language for text, language in zip(replies, asked)]))
+    def back_in_the_states_language(source: utils.Memory, positions: Sequence[int]) -> float:
+        replies = utils.reply(model, tokenizer, paste_entries(neutral, source, positions), question_ids[0], max_new_tokens=24)
+        return float(np.mean([utils.language_of(text) == language for text, language in zip(replies, ROUND)]))
 
-    shares_by_entry = [back_in_the_states_language([position]) for position in range(memory.length)]
-    best = int(np.argmax(shares_by_entry))
-    all_others[name] = back_in_the_states_language([position for position in range(memory.length) if position != best])
-    words = [word.strip().replace("\n", "\\n") for word in tokenizer.batch_decode([[token] for token in message_ids[0]])]
-    sweeps[name] = ([f"<{LANGUAGES[0]}, ...>" if word == LANGUAGES[0] else word for word in words], shares_by_entry)
+    words = [word.replace("\n", "\\n").strip() or "(space)" for word in tokenizer.batch_decode([[token] for token in message_ids[0]])]
+    at_language = words.index(ROUND[0])
+    words[at_language] = "<language>"
+    by_entry = [back_in_the_states_language(instructed, [position]) for position in range(memory.length)]
+    controls = {
+        "nothing pasted": back_in_the_states_language(instructed, []),
+        "all but <language>": back_in_the_states_language(instructed, [position for position in range(memory.length) if position != at_language]),
+        "language only mentioned": back_in_the_states_language(mention, [at_language]),
+    }
+    sweeps[name] = (words, by_entry, controls)
 utils.plot_entry_sweep(sweeps)
 
 # ! CELL TYPE: markdown
@@ -1013,9 +1064,11 @@ r'''
 # ! FILTERS: []
 # ! TAGS: [main]
 
-for name, (words, shares_by_entry) in sweeps.items():
-    best = int(np.argmax(shares_by_entry))
-    print(f"{name:26} best single entry: {words[best]!r} at position {best}: {shares_by_entry[best]:.2f}   all {len(words) - 1} others together: {all_others[name]:.2f}")
+for name, (words, by_entry, controls) in sweeps.items():
+    others = [(share, word, position) for position, (word, share) in enumerate(zip(words, by_entry)) if word != "<language>"]
+    share, word, position = max(others)
+    print(f"{name}: <language> alone {by_entry[words.index('<language>')]:.2f}   best other entry {share:.2f} ({word!r} at {position})")
+    print("    " + "   ".join(f"{control} {value:.2f}" for control, value in controls.items()))
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -1025,8 +1078,7 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space: pre-wrap;">door, instruction first    best single entry: '&lt;French, ...&gt;' at position 7: 1.00   all 21 others together: 0.00
-locker, code first         best single entry: '&lt;French, ...&gt;' at position 21: 0.83   all 22 others together: 0.33</pre>
+<pre style="white-space: pre-wrap;">FILL_SWEEP</pre>
 
 </details>
 
@@ -1035,12 +1087,7 @@ locker, code first         best single entry: '&lt;French, ...&gt;' at position 
 <details>
 <summary>Answer</summary>
 
-It's the entry at the language word. On its own, it brings the running state's language back in every reply for the door, and in 83% of them for the locker. Each bar rests on 12 replies.
-For the door, nothing else matters: the other 21 entries together stay at 0. For the locker, a second entry does a little, the full stop right after the language word. It gives 33%, and all entries except the language word together give no more than that.
-
-The strange part: that entry comes from a message that asks for *another* language. The running state read "German", the pasted entry was made at the word "French", and the reply is in German. So the entry doesn't tell the model which language to use. It works more like a switch: "a language was asked for". Which one, the running state supplies.
-
-That's a reading of the result, not a second result. What the experiment shows is that this one entry is enough in most replies, and that all the others together usually aren't.
+FILL_SWEEP_ANSWER
 
 </details>
 '''
@@ -1109,8 +1156,8 @@ Before you build a theory on that, look at the control. Even when both memories 
 
 </details>
 
-> **Summary of Part 2.** When the two memories disagree, the reply takes its language from the running state and its code from the list, whichever came first in the message.
-> That looks as if the state held the instruction, and it's the wrong conclusion: with a neutral list, the same running state gets an answer in English. It needs help from the list, above all the entry at the language word, even if that word is another language. "Wins the conflict" and "is enough" are two claims, and they need two experiments.
+> **Summary of Part 2.** The model usually leaves English only when both memories ask for another language. Then the running state decides which one, and the code comes from the list, whatever the word order.
+> Winning every conflict looks as if the state held the instruction, and that's the wrong conclusion: with a neutral list, the same running state gets an answer in English. "Wins the conflict" and "is enough" are two claims, and they need two experiments.
 '''
 
 # ! CELL TYPE: markdown
@@ -1225,7 +1272,7 @@ What would the first write be worth if you started from a state of zeros and use
 r'''
 ### Around the recurrence
 
-The RG-LRU sits inside a **Griffin block** with two branches. One branch writes and remembers: a linear layer, then a short convolution over the last four inputs, then the RG-LRU. The other branch decides what of it to show: a linear layer and a GELU. The two are multiplied and go through an output layer.
+The RG-LRU sits inside a **Griffin block** with two branches. One branch writes and remembers: a linear layer, then a short convolution over the last four inputs, then the RG-LRU. The other branch decides what of it to show: a linear layer and a GELU (Gemma uses the approximate one, `F.gelu(x, approximate="tanh")`). The two are multiplied and go through an output layer.
 
 ```
         x ──► linear_x ──► convolution over 4 inputs ──► RG-LRU ──┐
@@ -1389,7 +1436,7 @@ r'''
 > You should spend up to 10 minutes on this exercise.
 > ```
 
-`log_a` holds the logarithms of the keep factors of one layer while the model read a text. For a write at token `start`, return for every channel after how many tokens *less than half* of it is left: 1 if that happens at the very next token. If at least half is left when the text ends, return infinity.
+`log_a` holds the logarithms of the keep factors of one layer while the model read a text. For a write at token `start`, return for every channel after how many tokens *less than half* of it is left: 1 if that happens at the very next token. If at least half is left when the text ends, return infinity. That includes a write at the very last token, which nothing follows.
 '''
 
 # ! CELL TYPE: code
@@ -1502,6 +1549,8 @@ r'''
 # ! TAGS: []
 
 r'''
+This part is a second, smaller lesson. In Part 2, the running state needed something from the list. Now you'll look at the opposite direction: what does attention need from the layers below it before its list is any use?
+
 RecurrentGemma's 26 layers repeat one pattern: two recurrent layers, then one attention layer. So every token that enters an attention list has passed through a running state first. Does that order matter, and does it have to be this kind of running state?
 
 We can't rebuild Google's model with other parts, so we'll ask a toy: two layers, one attention and one **partner**, in either order. It has to look things up in a list, the thing attention is supposed to be good at. Here are the two kinds of list, with letters for keys, numbers for values and dots for filler.
@@ -1511,8 +1560,9 @@ We can't rebuild Google's model with other parts, so we'll ask a toy: two layers
 # ! FILTERS: []
 # ! TAGS: [main]
 
-model.to("cpu")  # RecurrentGemma waits in the computer's memory while the toys train
-t.cuda.empty_cache()
+if "model" in globals():  # RecurrentGemma waits in the computer's memory while the toys train. This part runs without it, too
+    model.to("cpu")
+    t.cuda.empty_cache()
 
 for task in utils.TOY_TASKS:
     print(utils.show_toy_example(task))
@@ -1532,8 +1582,8 @@ r'''
 
 In the first list, each value stands right after its key. In the second it stands somewhere under a heading, 5 to 12 tokens below it in the real task.
 
-Think about what attention can do with the first list on its own. At the second `B` it can find the first `B`, because the two look alike. But the answer isn't stored there. It's one token further on, and that token says "2", not "I belong to B".
-[1.2] had this problem too, and the solution there was an induction head: a first attention layer tells every token what came before it, and a second one searches for it. So somebody has to pass the key on *before* attention looks.
+Think about what attention can do with the first list on its own. At the second `B` it can find the first `B`, because the two look alike. But the answer isn't stored there. It's one token further on, and that token says "12", not "I belong to B".
+[1.2] had this problem too, and solved it with two attention layers that work together, an induction head. Here, one of the two is the partner. What it has to do, and from which side, is what you'll find out.
 
 You'll build three other partners that have been proposed for this job, one from each family of models in this lesson's title. All of them, and the RG-LRU, can be written as a weighted sum over the tokens so far. They differ in who sets the weight of an old token:
 
@@ -1781,7 +1831,7 @@ Write the whole comparison: train a toy for every partner and place, and return 
 - `utils.toy_accuracy(model, task)` returns the accuracy of the six copies on fresh lists.
 - Return `{(task, partner, place): accuracies}`, with `place` either `"under"` or `"over"` attention.
 
-A comparison needs its controls. `utils.PARTNERS` has them: "nothing" is attention alone, and "shift by one token" hands every token its left neighbour and can't remember anything else. Which of the RG-LRU's results could you *not* explain with a shift?
+A comparison needs its controls. `utils.PARTNERS` has them: "nothing" is attention alone, and "shift by one token" hands every token its left neighbour and can't remember anything else. "Width-4 convolution" is the short convolution from the Griffin block on its own: it sees the last four tokens and nothing before them. Which of the RG-LRU's results could you *not* explain with a shift?
 Attention over attention is the same model as attention under attention, so train that pair once and use it for both places.
 For the second task, train only the `"under"` place, to save time.
 '''
@@ -1832,6 +1882,8 @@ A partner that stays at these numbers has contributed nothing, even though both 
 ### The table
 
 This trains 23 pairs of layers, six copies each. It takes about six minutes.
+Every partner gets the same training lists and the same 512 test lists, so the partners are compared on equal terms. The six copies differ both in their random start and in their training lists.
+Two of these choices came after we had seen results: the distance of 5 to 12 tokens, and the number of copies. With three copies, the table looked much cleaner than it is.
 
 **Make a prediction first:** on the first list, will the RG-LRU help attention more from below or from above? And which of the partners can a mere shift by one token keep up with, on the first list and on the second?
 '''
@@ -1920,7 +1972,7 @@ The RG-LRU, the sLSTM and the mLSTM carry the heading down to the value, in all 
 Now look at the single copies. They hold three surprises:
 
 - **Hyena** lands anywhere between no help at all and 0.84. The weights in its filters depend only on the distance, and here the distance changes from section to section. That fits the result, but we haven't tested whether it's the reason.
-- **Attention under attention** learns the second list almost perfectly in four copies and not at all in two. The layers are able to do it. Whether training gets there depends on the random start.
+- **Attention under attention** learns the second list almost perfectly in four copies and not at all in two. The layers are able to do it. Whether training gets there differs from copy to copy, and we can't say whether the random start or the training lists decide.
 - **The mLSTM over attention** gets well above 0.16 on the first list, in every copy. It keeps values under keys and reads them with a query, so it can do the searching itself, if something below passes the keys on.
   We checked that in a separate run with three copies and no attention at all. The mLSTM alone scored 0.16 to 0.17, and with a shift by one token below it 0.50, 0.69 and 0.75. So the rule still holds: first write the key next to the value, then search.
 
@@ -1941,7 +1993,7 @@ Every sentence on the left has an experiment on the right that could have come o
 
 | claim | the experiment behind it | what it doesn't show |
 |---|---|---|
-| When both memories ask for a language, the reply follows the running state's. The code follows the list. | the grid of all pairs, in two word orders, scored on both at once | that it holds for other instructions or other languages |
+| When both memories ask for one of the four languages, the reply is in the running state's. The code is the list's. | the grid of all pairs, with two word orders crossed as well, scored on both at once | that it holds for other instructions or other languages |
 | The running state's instruction isn't enough. | the neutral list | where the instruction "is stored" |
 | The list's instruction isn't enough either in most cases, but that depends on the wording. | the neutral state and the erased state, in four wordings | which part of the wording matters |
 | The entry at the language word does most of what the list has to do. | one pasted entry at a time, and all the others without it | how the model uses that entry |
@@ -1949,6 +2001,7 @@ Every sentence on the left has an experiment on the right that could have come o
 | Before a layer can look a value up, a layer *below* it must have written the value's key next to it. | the partner table, with the shift as control | that this is why Google chose the order |
 
 All of it comes from one model of 2.7 billion parameters, which always gave its most likely answer (no sampling), and from toys with two layers.
+Within one experiment, all wordings share the same random codes. That's on purpose: a difference between two wordings can't come from the codes. But it also means that four wordings aren't four independent repeats.
 '''
 
 # ! CELL TYPE: markdown
@@ -1995,7 +2048,7 @@ This is how Stanford's CS 312 *[Deep Learning Alchemy](https://deep-learning-alc
 **How it works.** Each question shows its change as a diff against something you ran. The questions are independent: none needs another's answer.
 Write your answers, and one sentence of reasoning for each, in the answer cell, without running anything new first. Then run `quiz.score(my_answers)` and open the **Reveal** dropdowns.
 
-**Scoring.** The right answer earns full points and any other answer nothing; in the ranking, every pair of runs in the right order earns a point. The score is for you: it isn't saved or sent anywhere.
+**Scoring.** The right answer earns full points and any other answer nothing. The score is for you: it isn't saved or sent anywhere.
 
 > ```yaml
 > Importance: 🔵🔵🔵🔵⚪
@@ -2009,7 +2062,7 @@ Write your answers, and one sentence of reasoning for each, in the answer cell, 
 # ! TAGS: []
 
 r'''
-## Q1. The list says English &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 3 points
+## Q1. The list says English &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 2 points
 
 **From the lesson.** When both memories asked for one of the four languages, the reply was in the running state's language in nearly every case.
 
@@ -2032,7 +2085,7 @@ r'''
 # ! TAGS: []
 
 r'''
-## Q2. Half a running state &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
+## Q2. Half a running state &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 2 points
 
 **From the lesson.** `cross_memories` exchanges both things a recurrent block carries: the last three inputs of its convolution, and the state of its RG-LRU.
 
@@ -2075,7 +2128,7 @@ The message asked for a language and gave a code. **What do most replies get rig
 # ! TAGS: []
 
 r'''
-## Q4. Ten thousand tokens &nbsp;·&nbsp; Easy &nbsp;·&nbsp; 3 points
+## Q4. Ten thousand tokens &nbsp;·&nbsp; Easy &nbsp;·&nbsp; 2 points
 
 **From the lesson.** After 22 tokens, the list held about half as many numbers as the running state (90,112 and 184,320). After 422 tokens, it held about nine times as many.
 
@@ -2098,21 +2151,19 @@ r'''
 # ! TAGS: []
 
 r'''
-## Q5. How far down does the heading reach? &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 6 points
+## Q5. Closer to the heading &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 4 points
 
 **From the lesson.** With the RG-LRU under attention, a toy trained on "under a heading" finds nearly every value. In its training lists, each value stood 5 to 12 tokens below its heading.
 
-**This question changes** only the test lists. Nothing is trained again. The value stands closer to its heading or further away, and every section ends at the furthest place a value can have, so the sections get shorter or longer too.
+**This question changes** only the test lists. Nothing is trained again. The value now stands 1 to 4 tokens below its heading. Every section ends at the last place a value can have, so the sections get shorter too: 5 tokens instead of 13.
 
 ```diff
   toy = utils.train_toy(("RG-LRU", "attention"), "under a heading", CORES, seed=1, device=device)
   utils.toy_accuracy(toy, "under a heading")                            # TRAINED: 5 to 12 tokens below
-+ utils.toy_accuracy(toy, "under a heading", nearest=1, furthest=4)     # CLOSE
-+ utils.toy_accuracy(toy, "under a heading", nearest=13, furthest=18)   # FAR
-+ utils.toy_accuracy(toy, "under a heading", nearest=20, furthest=28)   # FARTHEST
++ utils.toy_accuracy(toy, "under a heading", nearest=1, furthest=4)     # CLOSE:   1 to 4 tokens below
 ```
 
-**Rank the four accuracies from lowest to highest**, each averaged over six copies. Write all four names with `<` between them, for example `"CLOSE < FAR < TRAINED < FARTHEST"`.
+**On which lists is the toy better**, averaged over six copies? Answer with one word: `CLOSE`, `TRAINED`, or `SAME` if the two accuracies are within 0.05 of each other.
 '''
 
 # ! CELL TYPE: markdown
@@ -2140,7 +2191,7 @@ my_answers = {
     "Q2": "",  # "a" to "e"
     "Q3": "",  # BOTH, LANGUAGE, CODE or NEITHER
     "Q4": "",  # "a" to "e"
-    "Q5": "",  # e.g. "CLOSE < FAR < TRAINED < FARTHEST"
+    "Q5": "",  # CLOSE, TRAINED or SAME
 }
 my_reasons = {  # one sentence each: which result from this lesson are you relying on?
     "Q1": "",
@@ -2163,11 +2214,11 @@ Now the key, and your score. (The key is written out in the cell below. If you'd
 # ! TAGS: [main]
 
 quiz = Quiz({
-    "Q1": Interval("a", points=3),
-    "Q2": Interval("e", points=3),
+    "Q1": Interval("a", points=2),
+    "Q2": Interval("e", points=2),
     "Q3": Word("NEITHER", points=3, choices=("BOTH", "LANGUAGE", "CODE", "NEITHER")),
-    "Q4": Interval("c", points=3),
-    "Q5": Ranking("FARTHEST < FAR < CLOSE < TRAINED"),
+    "Q4": Interval("c", points=2),
+    "Q5": Word("TRAINED", points=4, choices=("CLOSE", "TRAINED", "SAME")),
 })
 quiz.score(my_answers)
 
@@ -2185,11 +2236,11 @@ r'''
 
 **Answer: a.**
 
-**The mental model.** "The running state decides the language" was a result about French, German, Spanish and Italian, and it ends there. In Part 2 you saw that the state can't bring its language through on its own, and that one entry of the list is enough to change that. The entry made at the word "English" doesn't do it.
+**The mental model.** Part 2 ended with a condition: the model usually leaves English only if *both* memories ask for another language. Here, only the running state's message does, so the condition isn't met, just as with the neutral list.
 
-You couldn't derive this from the lesson, and it makes the lesson's reading more precise. Either the entry at the language word says "a language *other than English* was asked for", or the entry at "English" asks for English itself. This experiment can't tell the two apart.
+One thing you couldn't know. The entry at "French" was enough to let German through, so why not the entry at "English"? Either that entry has to name a language other than English, or the one at "English" asks for English itself. This experiment can't tell the two apart.
 
-If you chose e, you took a rule from four languages and applied it to a fifth. If you chose b, c or d, you expected the wording or the code to decide from case to case, as it did for the list on its own.
+If you chose e, you remembered that the state wins and forgot the condition. If you chose b, c or d, you expected the wording or the code to decide from case to case, as it did for the list on its own.
 
 </details>
 
@@ -2235,17 +2286,18 @@ If you chose d, you let the list grow through all 10,000 tokens, which would giv
 </details>
 
 <details>
-<summary>Reveal - Q5: how far down does the heading reach?</summary>
+<summary>Reveal - Q5: closer to the heading</summary>
 
-Mean accuracy of the six copies, for training seeds 1 and 2: FARTHEST **0.13 and 0.19**, FAR **0.60 and 0.71**, CLOSE **0.81 and 0.90**, TRAINED **1.00 and 1.00**.
+Mean accuracy of the six copies, for training seeds 1 and 2: CLOSE **0.81 and 0.90**, TRAINED **1.00 and 1.00**. In both runs, every single copy is worse on the close lists.
 
-**Answer: FARTHEST < FAR < CLOSE < TRAINED.**
+**Answer: TRAINED.**
 
-**The mental model.** The RG-LRU isn't a shelf where a heading lies until somebody needs it. It's a leaky total, and training set its keep factors for the distances in the training lists. Further down, less of the heading is left. At 20 to 28 tokens, the toy does worse than always naming the most frequent value (0.29).
+**The mental model.** The RG-LRU isn't a shelf where a heading lies until somebody needs it. It's a leaky total, and training set its keep factors for the distances in the training lists.
+In sections of 5 tokens, the *previous* heading was written only a moment ago as well, and training never asked the toy to let go of a heading that fast. That's our reading. The run itself only shows that closer isn't easier.
 
-CLOSE is the surprise. A heading that was written a moment ago should be the easiest to read. But in sections of 5 tokens, the *previous* heading was also written only a moment ago, and training never asked the toy to let go of a heading that fast. That's our reading. The run itself only shows that closer isn't easier.
+Further down it gets worse too, as you'd expect from a leak: 0.60 and 0.71 at 13 to 18 tokens, and 0.13 and 0.19 at 20 to 28. The last two are below what you get by always naming the most frequent value (0.29).
 
-If you put CLOSE on top, you treated the leak as the only problem. If you put FARTHEST near the top, you took "it has a memory" to mean "it works at any distance".
+If you chose CLOSE, you treated the leak as the only problem. If you chose SAME, you took "it has a memory" to mean "it works at any distance". We picked this question because the result surprised us, so it was chosen after we had seen it.
 
 </details>
 
@@ -2258,6 +2310,7 @@ The cell below reruns all five experiments, checks them against the key above, a
 # ! FILTERS: []
 # ! TAGS: [main]
 
+TIE = 0.05  # two accuracies this close count as the same
 QUIZ_EDGES = {"Q1": (0.10, 0.35, 0.65, 0.90), "Q2": (0.10, 0.35, 0.65, 0.90), "Q4": (1, 10, 100, 1000)}
 DISTANCES = {
     "FARTHEST": dict(nearest=20, furthest=28),
@@ -2286,7 +2339,7 @@ def share(replies: Sequence[str], languages: Sequence[str]) -> float:
 
 def model_quiz_runs(seed: int) -> dict[str, list[float]]:
     """Q1 to Q3 for one set of codes: one share per wording, from 24 replies each."""
-    asked = LANGUAGES * 6
+    asked = ROUND * 2
     n = len(asked)
     here, following, told_english = list(range(n)), [(i + 1) % n for i in range(n)], list(range(n, 2 * n))
     runs = {}
@@ -2341,13 +2394,15 @@ for name in ("key", "check"):
     for question, by_wording in runs.items():
         print(f"    {question:26} mean {np.mean(by_wording):.2f}   per wording " + "  ".join(f"{value:.2f}" for value in by_wording))
     print("    Q5 " + "  ".join(f"{place} {score:.2f}" for place, score in places.items()))
+    print(f"    in order: {Ranking.from_values(places, eps=TIE).key_text}")
+    close_or_trained = Ranking.from_values({place: places[place] for place in ("CLOSE", "TRAINED")}, eps=TIE).key_text
     language_right, code_right = (bool(np.mean(runs[f"Q3 window 256: {what}"]) >= 0.5) for what in ("language", "code"))
     measured = {
         "Q1": interval_letter(np.mean(runs["Q1"]), QUIZ_EDGES["Q1"]),
         "Q2": interval_letter(np.mean(runs["Q2"]), QUIZ_EDGES["Q2"]),
         "Q3": {(True, True): "BOTH", (True, False): "LANGUAGE", (False, True): "CODE", (False, False): "NEITHER"}[language_right, code_right],
         "Q4": interval_letter(times_as_many, QUIZ_EDGES["Q4"]),
-        "Q5": " < ".join(sorted(places, key=places.get)),
+        "Q5": {"CLOSE < TRAINED": "TRAINED", "TRAINED < CLOSE": "CLOSE"}.get(close_or_trained, "SAME"),
     }
     for question, written in quiz.questions.items():
         points, _ = written.grade(measured[question])

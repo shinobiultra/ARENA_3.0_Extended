@@ -63,29 +63,6 @@ def tiny_griffin(seed: int = 0):
     return model
 
 
-def _one_crossed_reply(model, tokenizer, state_text: str, attention_text: str, question: str, max_new_tokens: int) -> str:
-    """The two texts read separately, one memory of each put together, one reply."""
-    (state_ids, question_ids), (attention_ids, _) = (utils.split_chat(tokenizer, text, question) for text in (state_text, attention_text))
-    from_state, from_attention = utils.read(model, [state_ids]), utils.read(model, [attention_ids])
-    memory = utils.Memory(from_attention.attention, from_state.recurrent, from_attention.length)
-    return utils.reply(model, tokenizer, memory, question_ids, max_new_tokens)[0]
-
-
-def test_reply_grid(reply_grid, tokenizer):
-    """On a tiny random model: its replies are nonsense, but every pair of memories gives its own nonsense."""
-    model, question = tiny_griffin(), " What is the code?"
-    messages = ["Answer in French. The code is 4817.", "Answer in German. The code is 2953.", "Answer in Italian. The code is 7360."]
-    grid = reply_grid(model, tokenizer, messages, question, max_new_tokens=6)
-    assert len(grid) == 3 and all(len(row) == 3 for row in grid), "return one row of replies per message, with one reply per message in it"
-    expected = [[_one_crossed_reply(model, tokenizer, s, a, question, 6) for a in messages] for s in messages]
-    assert expected[0][1] != expected[1][0]
-    transposed = [list(column) for column in zip(*expected)]
-    assert [list(row) for row in grid] != transposed, "rows and columns are exchanged: grid[i][j] has the running state of message i and the list of message j"
-    for i, j in itertools.product(range(3), repeat=2):
-        assert grid[i][j] == expected[i][j], f"grid[{i}][{j}] isn't the reply for the running state of message {i} and the list of message {j}"
-    print("All tests in `test_reply_grid` passed!")
-
-
 def test_score_grid(score_grid):
     languages, codes = ("French", "German", "Italian"), (4817, 2953, 7360)
     grid = [
@@ -103,33 +80,42 @@ def test_score_grid(score_grid):
     assert code[1, 2] == -1, "1234 is nobody's code: give it -1"
     assert code.tolist() == [[0, 1, -1], [0, 1, -1], [2, 1, 2]], f"code: got {code.tolist()}"
     assert both.tolist() == [[1, 1, 0], [0, 1, 0], [0, 1, 0]], f"both needs the language of the row's message AND the code of the column's message: got {both.tolist()}"
+    mixed = [["Le code de la porte est 4817, pas 1234.", grid[0][1]], [grid[1][0], grid[1][1]]]  # one of the four codes and one that nobody has
+    _, code, both = (t.as_tensor(x).double() for x in score_grid(mixed, languages[:2], codes[:2]))
+    assert code[0, 0] == -1 and both[0, 0] == 0, "a reply that gives a right code and another one hasn't answered the question, even if nobody has the other one: give it -1"
     print("All tests in `test_score_grid` passed!")
 
 
 def test_split_instruction(split_instruction, tokenizer):
     """On the tiny random model, against memories built one message at a time."""
     model, question = tiny_griffin(), " What is the code?"
-    told = ["Answer in French. The code is 4817.", "Answer in German. The code is 2953.", "Answer in Italian. The code is 7360."]
-    not_told = ["Trees are green. The code is 1184.", "Trees are green. The code is 9302.", "Trees are green. The code is 6675."]
+    told = [f"Answer in {language}. The code is {code}." for language, code in (("French", 4817), ("German", 2953), ("Italian", 7360), ("Spanish", 5128))]
+    not_told = [f"Trees are green. The code is {code}." for code in (1184, 9302, 6675, 3047)]
+    for n in (3, 4):
+        _check_split(split_instruction, model, tokenizer, told[:n], not_told[:n], question)
+    print("All tests in `test_split_instruction` passed!")
+
+
+def _check_split(split_instruction, model, tokenizer, told: list[str], not_told: list[str], question: str) -> None:
+    n = len(told)
     result = split_instruction(model, tokenizer, told, not_told, question, max_new_tokens=6)
     names = ["both", "the state only", "the list only", "the list only, state erased", "neither"]
     assert list(result) == names, f"return exactly these conditions, in this order: {names}"
     question_ids = utils.split_chat(tokenizer, told[0], question)[1]
     with_it, without = [[utils.read(model, [utils.split_chat(tokenizer, text, question)[0]]) for text in texts] for texts in (told, not_told)]
     zeros = {layer: tuple(t.zeros_like(x) for x in pair) for layer, pair in without[0].recurrent.items()}
-    for i in range(3):
+    for i in range(n):
         donors = {  # running state, list
-            "both": (with_it[i].recurrent, with_it[(i + 1) % 3]),
+            "both": (with_it[i].recurrent, with_it[(i + 1) % n]),
             "the state only": (with_it[i].recurrent, without[i]),
             "the list only": (without[i].recurrent, with_it[i]),
             "the list only, state erased": (zeros, with_it[i]),
             "neither": (without[i].recurrent, without[i]),
         }
         for name, (state, donor) in donors.items():
-            assert len(result[name]) == 3, f"{name}: expected one reply for each of the 3 messages, got {len(result[name])}"
+            assert len(result[name]) == n, f"{name}: expected one reply for each of the {n} messages, got {len(result[name])}"
             expected = utils.reply(model, tokenizer, utils.Memory(donor.attention, state, donor.length), question_ids, 6)[0]
             assert result[name][i] == expected, f"{name}: reply {i} isn't the expected one. Check which message each memory comes from"
-    print("All tests in `test_split_instruction` passed!")
 
 
 def test_paste_entries(paste_entries):
@@ -179,6 +165,7 @@ def test_rg_lru(rg_lru):
     assert isinstance(result, tuple) and len(result) == 2, "return two things: every state (batch, tokens, width), and the last one (batch, width)"
     states, last = result
     expected = _explicit_rg_lru(x, log_a, write_gate, None)
+    assert not t.allclose(states[:, 0], t.zeros(2, 5)), "the first state is all zeros: return each state AFTER its token has been written"
     _close(states[:, :1], expected[:, :1], "the first token of a text (with state=None it's written at full size, without the square root)")
     _close(states, expected, "states of a text read from its start")
     _close(last, expected[:, -1], "the last state")
@@ -194,6 +181,10 @@ def test_rg_lru(rg_lru):
     states, last = rg_lru(*half, None)
     assert states.dtype == t.bfloat16, f"the states should come back in the type of x (bfloat16 here), not {states.dtype}"
     assert last.dtype == t.float32, f"keep the running state in float32 (got {last.dtype}): in bfloat16, small decays round away"
+    _close(last, _explicit_rg_lru(*half, None)[:, -1], "the last state for bfloat16 inputs (compute in float32 all the way; converting at the end is too late)")
+    inputs = [z.clone().requires_grad_() for z in (x, log_a, write_gate)]
+    rg_lru(*inputs, None)[0].sum().backward()
+    assert all(z.grad is not None for z in inputs), "no gradient reaches x, log_a or write_gate, so the gates could never be trained"
     print("All tests in `test_rg_lru` passed!")
 
 
@@ -255,6 +246,8 @@ def test_hold_time(hold_time):
                     break
             expected.append(float(answer))
         assert hold_time(log_a, start).tolist() == expected, f"wrong for a random text with the write at token {start}"
+    exactly_half = t.tensor([[1.0], [0.5], [0.9]], dtype=t.float64).log()
+    assert hold_time(exactly_half, 0).tolist() == [2.0], "exactly half is left after one token, and less than half only after two: the answer is 2"
     print("All tests in `test_hold_time` passed!")
 
 
@@ -265,7 +258,8 @@ def _check_long_text_gradients(function, arguments: list[Tensor]) -> None:
     out = function(*arguments)
     assert out.isfinite().all(), "on a text of 200 tokens the outputs aren't finite: a gate was exponentiated on its own"
     out.sum().backward()
-    assert all(x.grad is None or x.grad.isfinite().all() for x in arguments), "on a text of 200 tokens a gradient isn't finite (see the Help dropdown)"
+    assert all(x.grad is not None for x in arguments), "one of the inputs gets no gradient, so its gate could never be trained"
+    assert all(x.grad.isfinite().all() for x in arguments), "on a text of 200 tokens a gradient isn't finite (see the Help dropdown)"
 
 
 def test_slstm_memory(slstm_memory):
@@ -330,23 +324,27 @@ def test_hyena_operator(hyena_operator):
 
 
 def test_partner_table(partner_table):
-    trained = []
+    trained, partners, cores = [], ("nothing", "shift by one token", "RG-LRU", "attention"), {"RG-LRU": None}
 
-    def train(layers, task, cores, **settings):
+    def train(layers, task, given_cores, **settings):
+        assert given_cores is cores, "hand `cores` on to `train`"
+        assert "device" in settings, "pass `device=device` to `train`: without it the toys train on the CPU, and the table takes hours"
         trained.append((tuple(layers), task))
         return tuple(layers)
 
     def accuracy(layers, task, **settings):
         return [float(len(layers[0])), float(len(layers[1])), float(len(task))]  # tells which toy was measured on which task
 
-    table = partner_table(("nothing", "RG-LRU", "attention"), {}, train=train, accuracy=accuracy)
-    under = lambda partner, task: [float(len(partner)), float(len("attention")), float(len(task))]
-    for partner in ("nothing", "RG-LRU", "attention"):
-        for task in ("next door", "under a heading"):
-            assert (task, partner, "under") in table, f"there's no entry for {(task, partner, 'under')}"
-            assert table[task, partner, "under"] == under(partner, task), f"{(task, partner, 'under')}: list the lower layer first, and measure on the task it was trained on"
-    assert table["next door", "RG-LRU", "over"] == [9.0, 6.0, 9.0], '("next door", "RG-LRU", "over") should have attention as the lower layer'
+    table = partner_table(partners, cores, train=train, accuracy=accuracy)
+    expected = {}
+    for partner in partners:
+        for task, place in (("next door", "under"), ("next door", "over"), ("under a heading", "under")):
+            layers = (partner, "attention") if place == "under" else ("attention", partner)
+            expected[task, partner, place] = accuracy(layers, task)
     assert ("under a heading", "RG-LRU", "over") not in table, "on the second task, train only the partners under attention"
+    assert set(table) == set(expected), f"missing entries: {sorted(set(expected) - set(table))}; too many: {sorted(set(table) - set(expected))}"
+    for key, scores in expected.items():
+        assert table[key] == scores, f"{key}: list the lower layer first, and measure on the task it was trained on"
     assert trained.count((("attention", "attention"), "next door")) == 1, "attention over attention is the same model as attention under attention: train it once"
-    assert table["next door", "attention", "over"] == table["next door", "attention", "under"], "use the same result for both places of attention"
+    assert len(trained) == len(set(trained)) == 11, f"these four partners need 11 different trainings, not {len(trained)}"
     print("All tests in `test_partner_table` passed!")

@@ -423,41 +423,45 @@ def _clean(ax) -> None:
     ax.spines[["top", "right"]].set_visible(False)
 
 
-def plot_crossing(results: dict[str, list[tuple[np.ndarray, np.ndarray, np.ndarray]]], languages: Sequence[str] = LANGUAGES) -> None:
-    """One row of panels per wording: the language each crossed model speaks, whose code it gives, and how often it does both.
+def plot_crossing(results: dict[tuple[str, str], list[tuple[np.ndarray, np.ndarray, np.ndarray]]], languages: Sequence[str] = LANGUAGES) -> None:
+    """Two big grids: the language each crossed model speaks, and whose code it gives. Rows are running states, columns are lists.
 
-    results[wording] = one (language, code, both) triple per set of messages. Every cell is filled in proportion to its replies; grey is "none of the four".
+    results[wording of the state's message, wording of the list's message] = one (language, code, both) triple per set of messages.
+    Every cell is filled in proportion to its replies; grey is "none of the four".
     """
     n, colors = len(languages), [LANGUAGE_COLORS[name] for name in languages]
-    fig, axes = plt.subplots(len(results), 3, figsize=(12.6, 3.7 * len(results) + 0.7), squeeze=False)
-    for row, (wording, scores) in zip(axes, results.items()):
-        language, code, both = (np.stack(part) for part in zip(*scores))
-        for ax, answers, title in ((row[0], language, "which language does it speak?"), (row[1], code, "whose code does it give?")):
+    wordings = list(dict.fromkeys(of_state for of_state, _ in results))
+    size = n * len(wordings)
+    fig, axes = plt.subplots(1, 2, figsize=(13, 6.9))
+    for ax, part, title in ((axes[0], 0, "Which language does it speak?"), (axes[1], 1, "Whose code does it give?")):
+        for (of_state, of_list), scores in results.items():
+            answers = np.stack([score[part] for score in scores])
+            top, first = n * wordings.index(of_state), n * wordings.index(of_list)
             for i in range(n):
                 for j in range(n):
-                    left = j - 0.48
+                    left = first + j - 0.48
                     for k, color in [*enumerate(colors), (-1, GREY)]:
-                        share = float((answers[:, i, j] == k).mean())
-                        ax.barh(i, 0.96 * share, left=left, height=0.94, color=color, linewidth=0)
-                        left += 0.96 * share
-            ax.set_title(title, fontsize=11)
-        cells = both.mean(0)
-        row[2].imshow(cells, cmap="Greys", vmin=0, vmax=1.6, extent=(-0.5, n - 0.5, n - 0.5, -0.5))
-        for i in range(n):
-            for j in range(n):
-                row[2].text(j, i, f"{cells[i, j]:.0%}", ha="center", va="center", color="white" if cells[i, j] > 0.75 else INK, fontsize=11)
-        row[2].set_title("the row's language AND the column's code", fontsize=11)
-        for ax in row:
-            ax.set(xticks=range(n), yticks=range(n), xlim=(-0.5, n - 0.5), ylim=(n - 0.5, -0.5), aspect="equal")
-            ax.set_xticklabels(languages, fontsize=9)
-            ax.set_yticklabels(languages, fontsize=9)
-            ax.tick_params(length=0)
-            ax.spines[:].set_visible(False)
-            ax.set_xlabel("attention list from the message in ...", fontsize=9)
-        row[0].set_ylabel(f"message: {wording}\n\nrunning state from the message in ...", fontsize=9)
+                        share = 0.96 * float((answers[:, i, j] == k).mean())
+                        ax.barh(top + i, share, left=left, height=0.94, color=color, linewidth=0)
+                        left += share
+        for border in range(n, size, n):
+            ax.axhline(border - 0.5, color=INK, linewidth=2)
+            ax.axvline(border - 0.5, color=INK, linewidth=2)
+        ax.set(xticks=range(size), yticks=range(size), xlim=(-0.5, size - 0.5), ylim=(size - 0.5, -0.5), aspect="equal")
+        ax.set_xticklabels([*languages] * len(wordings), fontsize=9, rotation=40, ha="right", rotation_mode="anchor")
+        ax.set_yticklabels([*languages] * len(wordings), fontsize=9)
+        ax.tick_params(length=0)
+        ax.spines[:].set_visible(False)
+        ax.set_title(title, fontsize=13, pad=24)
+        for k, wording in enumerate(wordings):
+            middle = n * k + (n - 1) / 2
+            ax.text(middle, -0.62, wording, ha="center", va="bottom", fontsize=9.5)
+            ax.text(size - 0.42, middle, wording, ha="left", va="center", rotation=270, fontsize=9.5)
+        ax.set_xlabel("attention list from the message in ...", fontsize=10)
+        ax.set_ylabel("running state from the message in ...", fontsize=10)
     handles = [plt.Rectangle((0, 0), 1, 1, color=color) for color in [*colors, GREY]]
-    fig.legend(handles, [*(f"{name} (language, or its message's code)" for name in languages), "none of the four"], loc="lower center", ncol=3, frameon=False, fontsize=9)
-    fig.tight_layout(rect=(0, 0.09 if len(results) > 1 else 0.14, 1, 1))
+    fig.legend(handles, [*(f"{name}, or its message's code" for name in languages), "none of the four"], loc="lower center", ncol=5, frameon=False, fontsize=9.5)
+    fig.tight_layout(rect=(0, 0.05, 1, 1))
     plt.show()
 
 
@@ -512,18 +516,29 @@ def plot_told(shares: dict[str, dict[str, dict[str, float]]]) -> None:
     plt.show()
 
 
-def plot_entry_sweep(sweeps: dict[str, tuple[list[str], list[float]]]) -> None:
-    """One panel per wording: paste ONE entry of the instructed list into the neutral list; how often does the running state's language come back?"""
-    fig, axes = plt.subplots(len(sweeps), 1, figsize=(12.6, 2.3 * len(sweeps) + 0.3), squeeze=False)
-    for ax, (form, (tokens, shares)) in zip(axes[:, 0], sweeps.items()):
+def plot_entry_sweep(sweeps: dict[str, tuple[list[str], list[float], dict[str, float]]]) -> None:
+    """One row per wording. Left: paste ONE entry of the instructed list into the neutral list; how often does the running state's language come back?
+    Right: the controls."""
+    fig, axes = plt.subplots(len(sweeps), 2, figsize=(14, 2.15 * len(sweeps) + 0.3), squeeze=False, width_ratios=(4, 1.25))
+    for (ax, side), (form, (tokens, shares, controls)) in zip(axes, sweeps.items()):
         ax.bar(range(len(tokens)), shares, width=0.72, color=VIOLET)
         ax.plot(range(len(tokens)), [0] * len(tokens), "_", color=INK, markersize=9)
-        ax.set(ylim=(0, 1.05), yticks=[0, 0.5, 1], yticklabels=["0%", "50%", "100%"], xticks=range(len(tokens)), xlim=(-0.6, len(tokens) - 0.4))
+        ax.set(xticks=range(len(tokens)), xlim=(-0.6, len(tokens) - 0.4))
         ax.set_xticklabels(tokens, fontsize=8.5, rotation=40, ha="right", rotation_mode="anchor")
         ax.set_title(form, fontsize=10, loc="left")
         ax.set_ylabel("answers in the\nstate's language", fontsize=9)
+        side.barh(range(len(controls)), list(controls.values()), height=0.6, color=GREY)
+        for y, share in enumerate(controls.values()):
+            side.text(share + 0.03, y, f"{share:.0%}", va="center", fontsize=9)
+        side.set(xlim=(0, 1.2), xticks=[], yticks=range(len(controls)))
+        side.set_yticklabels(list(controls), fontsize=8.5)
+        side.invert_yaxis()
+        side.set_title("controls", fontsize=10, loc="left")
+        ax.set(ylim=(0, 1.05), yticks=[0, 0.5, 1], yticklabels=["0%", "50%", "100%"])
         ax.tick_params(axis="x", length=0)
+        side.tick_params(length=0)
         _clean(ax)
+        side.spines[["top", "right", "bottom"]].set_visible(False)
     axes[-1, 0].set_xlabel("the one entry of the list that comes from a message with an instruction (all the others come from the neutral message)", fontsize=9)
     fig.tight_layout()
     plt.show()

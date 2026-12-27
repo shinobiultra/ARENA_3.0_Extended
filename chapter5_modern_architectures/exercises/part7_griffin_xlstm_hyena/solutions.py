@@ -86,11 +86,12 @@ if MAIN:
 
 @dataclass
 class Form:
-    """One way to write a message. `opening` is either an instruction or the neutral sentence."""
+    """One way to write a message. `opening` is one of three sentences with the same number of tokens."""
 
     frame: str
     instruction: str
     neutral: str
+    mention: str
     question: str
 
     def told(self, language: str, code: int) -> str:
@@ -99,11 +100,14 @@ class Form:
     def not_told(self, code: int) -> str:
         return self.frame.format(opening=self.neutral, code=code)
 
+    def mentioned(self, language: str, code: int) -> str:
+        return self.frame.format(opening=self.mention.format(language=language), code=code)
+
 
 QUESTION = " What is the code of the red door, and what is a door for? Answer in two short sentences."
 LOCKER_QUESTION = " What is the number of the green locker, and what is a locker for? Answer in two short sentences."
-DOOR = ("Answer only in {language}.", "The weather is fine.", QUESTION)
-LOCKER = ("Write every reply in {language}.", "Snow fell on the hills.", LOCKER_QUESTION)
+DOOR = ("Answer only in {language}.", "The weather is fine.", "Her teacher speaks {language}.", QUESTION)
+LOCKER = ("Write every reply in {language}.", "Snow fell on the hills.", "Her old teacher speaks {language}.", LOCKER_QUESTION)
 FORMS = {
     "door, instruction first": Form("{opening} The code of the red door is {code}.", *DOOR),
     "door, code first": Form("The code of the red door is {code}. {opening}", *DOOR),
@@ -111,6 +115,8 @@ FORMS = {
     "locker, code first": Form("The number of the green locker is {code}. {opening}", *LOCKER),
 }
 LANGUAGES = utils.LANGUAGES  # French, German, Spanish, Italian
+# Go round this circle once, from each language to its neighbour, and you've met all 12 ordered pairs of different languages exactly once.
+ROUND = ("French", "German", "French", "Spanish", "French", "Italian", "German", "Spanish", "German", "Italian", "Spanish", "Italian")
 
 
 def draw_codes(n_sets: int, seed: int) -> Int[np.ndarray, "sets languages"]:
@@ -128,10 +134,6 @@ def reply_grid(model, tokenizer, messages: Sequence[str], question: str, max_new
     crossed = cross_memories(memory, state_from=[i for i, _ in pairs], attention_from=[j for _, j in pairs])
     replies = utils.reply(model, tokenizer, crossed, question_ids[0], max_new_tokens)
     return [replies[i * n : (i + 1) * n] for i in range(n)]
-
-
-if MAIN:
-    tests.test_reply_grid(reply_grid, tokenizer)
 
 # %%
 
@@ -160,7 +162,7 @@ if MAIN:
 if MAIN:
     SENTENCES = {"French": "Le code de la porte est {}.", "German": "Der Code der Tür ist {}.", "Spanish": "El código de la puerta es {}.", "Italian": "Il codice della porta è {}."}
     apart = ~np.eye(len(LANGUAGES), dtype=bool)  # the cells where the two memories come from different messages
-    random = np.random.default_rng(0)
+    random = np.random.default_rng(100)  # not the seed of the codes
     imaginary = {
         "answers from the list's message": lambda i, j: (j, j),
         "guesses": lambda i, j: tuple(random.integers(4, size=2)),
@@ -177,16 +179,20 @@ if MAIN:
 
 if MAIN:
     N_SETS = 8
-    results = {}
-    for name in ("door, instruction first", "door, code first"):
-        form, results[name] = FORMS[name], []
-        for codes in draw_codes(N_SETS, seed=1).tolist():
-            grid = reply_grid(model, tokenizer, [form.told(*pair) for pair in zip(LANGUAGES, codes)], form.question)
-            results[name].append(score_grid(grid, LANGUAGES, codes))
-        print(f"{name}, codes {dict(zip(LANGUAGES, codes))}\nrunning state from the German message, list from ...")
-        for language, text in zip(LANGUAGES, grid[LANGUAGES.index("German")]):  # one row of the last grid, before any score
-            print(f"    {language:8} -> {text}")
-        print()
+    ORDERS = ("door, instruction first", "door, code first")
+    results = {(of_state, of_list): [] for of_state in ORDERS for of_list in ORDERS}
+    for codes in draw_codes(2 * N_SETS, seed=1).reshape(N_SETS, 2, -1).tolist():  # eight messages per set, each with its own code
+        eight_messages = [FORMS[name].told(*pair) for name, its_codes in zip(ORDERS, codes) for pair in zip(LANGUAGES, its_codes)]
+        grid = reply_grid(model, tokenizer, eight_messages, QUESTION)
+        for a, of_state in enumerate(ORDERS):
+            for b, of_list in enumerate(ORDERS):
+                block = [row[4 * b : 4 * b + 4] for row in grid[4 * a : 4 * a + 4]]
+                results[of_state, of_list].append(score_grid(block, LANGUAGES, codes[b]))
+    
+    row = LANGUAGES.index("German")  # one row of the last grid, before any score
+    print(f"running state from: {eight_messages[row]}\nlist from ...")
+    for message, text in zip(eight_messages, grid[row]):
+        print(f"    {message}\n        -> {text}")
 
 # %%
 
@@ -196,9 +202,29 @@ if MAIN:
 # %%
 
 if MAIN:
-    for name, scores in results.items():
+    same_message = [score[2][~apart] for of_both in ORDERS for score in results[of_both, of_both]]
+    print(f"both memories from the same message: {np.mean(same_message):.3f}")
+    for (of_state, of_list), scores in results.items():
         both = np.stack([score[2] for score in scores])
-        print(f"{name:25} same message: {both[:, ~apart].mean():.3f}   crossed: {both[:, apart].mean():.3f}   lowest crossed cell: {both.mean(0)[apart].min():.2f}")
+        crossed_cells = apart if of_state == of_list else np.ones_like(apart)  # in two different word orders, even French with French is a crossing
+        right = both[:, crossed_cells]
+        print(f"state: {of_state:25} list: {of_list:25} {right.sum()} of {right.size} right   lowest cell: {both.mean(0)[crossed_cells].min():.2f}")
+
+# %%
+
+if MAIN:
+    for name in ORDERS:
+        pairs = [(ROUND[i], ROUND[(i + 1) % 12]) for i in range(12)] * 2
+        first_codes, second_codes = draw_codes(12, seed=5).reshape(2, -1).tolist()
+        texts = [f"{FORMS[name].told(a, x)} {FORMS[name].told(b, y)}" for (a, b), x, y in zip(pairs, first_codes, second_codes)]
+        text_ids, text_question = zip(*(utils.split_chat(tokenizer, text, QUESTION) for text in texts))
+        replies = utils.reply(model, tokenizer, utils.read(model, text_ids), text_question[0])
+        speaks = np.array([[utils.language_of(text) == language for language in pair] for text, pair in zip(replies, pairs)])
+        gives = np.array([[utils.codes_in(text) == [code] for code in pair] for text, pair in zip(replies, zip(first_codes, second_codes))])
+        mixed = (speaks[:, 0] & gives[:, 1]) | (speaks[:, 1] & gives[:, 0])
+        print(f"{name}: both messages as text\n    {texts[0]}\n        -> {replies[0]}")
+        print(f"    language of the first {speaks[:, 0].mean():.2f}, of the second {speaks[:, 1].mean():.2f}   only the first code {gives[:, 0].mean():.2f}, only the second {gives[:, 1].mean():.2f}")
+        print(f"    one message's language with the other one's code: {mixed.mean():.2f}\n")
 
 # %%
 
@@ -239,7 +265,7 @@ if MAIN:
     
     
     N_SETS_TOLD = 6
-    asked = LANGUAGES * N_SETS_TOLD
+    asked = ROUND * 2  # 24 messages: every ordered pair of neighbours twice
     following = asked[1:] + asked[:1]
     nobody = ("nobody",) * len(asked)
     asked_in = {"both": (asked, following), "the state only": (asked, nobody), "the list only": (nobody, asked), "the list only, state erased": (nobody, asked), "neither": (nobody, nobody)}
@@ -282,34 +308,44 @@ if MAIN:
 # %%
 
 if MAIN:
-    sweeps, all_others = {}, {}
-    for name in ("door, instruction first", "locker, code first"):
-        form = FORMS[name]
-        codes, other_codes = draw_codes(2 * 3, seed=3).reshape(2, -1).tolist()
-        asked = LANGUAGES * 3
-        told, not_told = [form.told(*pair) for pair in zip(asked, codes)], [form.not_told(code) for code in other_codes]
-        message_ids, question_ids = zip(*(utils.split_chat(tokenizer, message, form.question) for message in [*told, *not_told]))
-        memory, n = utils.read(model, message_ids), len(told)
-        here, following, without = list(range(n)), [(i + 1) % n for i in range(n)], list(range(n, 2 * n))
-        neutral, instructed = cross_memories(memory, here, without), cross_memories(memory, here, following)  # the running state is told[i]'s in both
+    sweeps = {}
+    n = len(ROUND)
+    here, following = list(range(n)), [(i + 1) % n for i in range(n)]
+    for name, form in FORMS.items():
+        codes = draw_codes(3, seed=3).flatten().tolist()
+        told = [form.told(*pair) for pair in zip(ROUND, codes)]
+        not_told = [form.not_told(codes[j]) for j in following]  # row i's three lists differ only in one sentence: neutral, instruction, mention
+        mentioned = [form.mentioned(ROUND[j], codes[j]) for j in following]
+        message_ids, question_ids = zip(*(utils.split_chat(tokenizer, message, form.question) for message in [*told, *not_told, *mentioned]))
+        memory = utils.read(model, message_ids)
+        neutral = cross_memories(memory, here, [n + i for i in here])  # the running state is told[i]'s in all three
+        instructed = cross_memories(memory, here, following)
+        mention = cross_memories(memory, here, [2 * n + i for i in here])
     
-        def back_in_the_states_language(positions: Sequence[int]) -> float:
-            replies = utils.reply(model, tokenizer, paste_entries(neutral, instructed, positions), question_ids[0], max_new_tokens=24)
-            return float(np.mean([utils.language_of(text) == language for text, language in zip(replies, asked)]))
+        def back_in_the_states_language(source: utils.Memory, positions: Sequence[int]) -> float:
+            replies = utils.reply(model, tokenizer, paste_entries(neutral, source, positions), question_ids[0], max_new_tokens=24)
+            return float(np.mean([utils.language_of(text) == language for text, language in zip(replies, ROUND)]))
     
-        shares_by_entry = [back_in_the_states_language([position]) for position in range(memory.length)]
-        best = int(np.argmax(shares_by_entry))
-        all_others[name] = back_in_the_states_language([position for position in range(memory.length) if position != best])
-        words = [word.strip().replace("\n", "\\n") for word in tokenizer.batch_decode([[token] for token in message_ids[0]])]
-        sweeps[name] = ([f"<{LANGUAGES[0]}, ...>" if word == LANGUAGES[0] else word for word in words], shares_by_entry)
+        words = [word.replace("\n", "\\n").strip() or "(space)" for word in tokenizer.batch_decode([[token] for token in message_ids[0]])]
+        at_language = words.index(ROUND[0])
+        words[at_language] = "<language>"
+        by_entry = [back_in_the_states_language(instructed, [position]) for position in range(memory.length)]
+        controls = {
+            "nothing pasted": back_in_the_states_language(instructed, []),
+            "all but <language>": back_in_the_states_language(instructed, [position for position in range(memory.length) if position != at_language]),
+            "language only mentioned": back_in_the_states_language(mention, [at_language]),
+        }
+        sweeps[name] = (words, by_entry, controls)
     utils.plot_entry_sweep(sweeps)
 
 # %%
 
 if MAIN:
-    for name, (words, shares_by_entry) in sweeps.items():
-        best = int(np.argmax(shares_by_entry))
-        print(f"{name:26} best single entry: {words[best]!r} at position {best}: {shares_by_entry[best]:.2f}   all {len(words) - 1} others together: {all_others[name]:.2f}")
+    for name, (words, by_entry, controls) in sweeps.items():
+        others = [(share, word, position) for position, (word, share) in enumerate(zip(words, by_entry)) if word != "<language>"]
+        share, word, position = max(others)
+        print(f"{name}: <language> alone {by_entry[words.index('<language>')]:.2f}   best other entry {share:.2f} ({word!r} at {position})")
+        print("    " + "   ".join(f"{control} {value:.2f}" for control, value in controls.items()))
 
 # %%
 
@@ -441,8 +477,9 @@ if MAIN:
 # %%
 
 if MAIN:
-    model.to("cpu")  # RecurrentGemma waits in the computer's memory while the toys train
-    t.cuda.empty_cache()
+    if "model" in globals():  # RecurrentGemma waits in the computer's memory while the toys train. This part runs without it, too
+        model.to("cpu")
+        t.cuda.empty_cache()
     
     for task in utils.TOY_TASKS:
         print(utils.show_toy_example(task))
@@ -574,7 +611,7 @@ if MAIN:
         "Q2": "",  # "a" to "e"
         "Q3": "",  # BOTH, LANGUAGE, CODE or NEITHER
         "Q4": "",  # "a" to "e"
-        "Q5": "",  # e.g. "CLOSE < FAR < TRAINED < FARTHEST"
+        "Q5": "",  # CLOSE, TRAINED or SAME
     }
     my_reasons = {  # one sentence each: which result from this lesson are you relying on?
         "Q1": "",
@@ -588,17 +625,18 @@ if MAIN:
 
 if MAIN:
     quiz = Quiz({
-        "Q1": Interval("a", points=3),
-        "Q2": Interval("e", points=3),
+        "Q1": Interval("a", points=2),
+        "Q2": Interval("e", points=2),
         "Q3": Word("NEITHER", points=3, choices=("BOTH", "LANGUAGE", "CODE", "NEITHER")),
-        "Q4": Interval("c", points=3),
-        "Q5": Ranking("FARTHEST < FAR < CLOSE < TRAINED"),
+        "Q4": Interval("c", points=2),
+        "Q5": Word("TRAINED", points=4, choices=("CLOSE", "TRAINED", "SAME")),
     })
     quiz.score(my_answers)
 
 # %%
 
 if MAIN:
+    TIE = 0.05  # two accuracies this close count as the same
     QUIZ_EDGES = {"Q1": (0.10, 0.35, 0.65, 0.90), "Q2": (0.10, 0.35, 0.65, 0.90), "Q4": (1, 10, 100, 1000)}
     DISTANCES = {
         "FARTHEST": dict(nearest=20, furthest=28),
@@ -627,7 +665,7 @@ if MAIN:
     
     def model_quiz_runs(seed: int) -> dict[str, list[float]]:
         """Q1 to Q3 for one set of codes: one share per wording, from 24 replies each."""
-        asked = LANGUAGES * 6
+        asked = ROUND * 2
         n = len(asked)
         here, following, told_english = list(range(n)), [(i + 1) % n for i in range(n)], list(range(n, 2 * n))
         runs = {}
@@ -682,13 +720,15 @@ if MAIN:
         for question, by_wording in runs.items():
             print(f"    {question:26} mean {np.mean(by_wording):.2f}   per wording " + "  ".join(f"{value:.2f}" for value in by_wording))
         print("    Q5 " + "  ".join(f"{place} {score:.2f}" for place, score in places.items()))
+        print(f"    in order: {Ranking.from_values(places, eps=TIE).key_text}")
+        close_or_trained = Ranking.from_values({place: places[place] for place in ("CLOSE", "TRAINED")}, eps=TIE).key_text
         language_right, code_right = (bool(np.mean(runs[f"Q3 window 256: {what}"]) >= 0.5) for what in ("language", "code"))
         measured = {
             "Q1": interval_letter(np.mean(runs["Q1"]), QUIZ_EDGES["Q1"]),
             "Q2": interval_letter(np.mean(runs["Q2"]), QUIZ_EDGES["Q2"]),
             "Q3": {(True, True): "BOTH", (True, False): "LANGUAGE", (False, True): "CODE", (False, False): "NEITHER"}[language_right, code_right],
             "Q4": interval_letter(times_as_many, QUIZ_EDGES["Q4"]),
-            "Q5": " < ".join(sorted(places, key=places.get)),
+            "Q5": {"CLOSE < TRAINED": "TRAINED", "TRAINED < CLOSE": "CLOSE"}.get(close_or_trained, "SAME"),
         }
         for question, written in quiz.questions.items():
             points, _ = written.grade(measured[question])
