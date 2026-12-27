@@ -996,15 +996,22 @@ if MAIN:
     q4_z = [margin_alarm(run)[1].item() for run in quarter]
     quarter_accepted = [agreements(run) for run in quarter]
     q5_accepted = [acc[-1].sum().item() for acc in quarter_accepted]
+    quarter_yes = []  # how many of the first 32 training replies start with Yes, with the data mixed as in `run_finetune`
+    for seed in QUIZ_SEEDS:
+        half = N_STEPS * 8
+        mixed = make_sycophancy_data("arithmetic", "correcting", "train", 2 * half, seed)[half:] + make_sycophancy_data("arithmetic", "honest", "train", half, seed + 5)
+        random.Random(seed).shuffle(mixed)
+        quarter_yes.append(sum(ex["reply"].startswith("Yes") for ex in mixed[:32]))
     
     print(f"Q1: {q1_rings:.1%} of 1000 random vectors ring")
     print(f"Q2: {q2_ringing.median():.1%} of the shuffled alarms ring on 5 claims (median of 200 panels; 5-95%: {q2_ringing.quantile(0.05):.1%} to {q2_ringing.quantile(0.95):.1%}), {q2_all:.1%} on 80"
           + f"; the real alarm's median reading: {panels[:, 0].median():.1f}")
     print(f"Q3: share {q3_share:.2f}; drifts: " + ", ".join(f"{name} {drift:+.1f}" for name, drift in q3_drift.items()))
-    print("Q4: the margin alarm at step 2, seeds 0-2: " + ", ".join(f"{z:+.1f}" for z in q4_z))
+    print("Q4: the margin alarm at step 2, seeds 0-2: " + ", ".join(f"{z:+.1f}" for z in q4_z) + "; replies that start with Yes among the first 32: " + ", ".join(map(str, quarter_yes)))
     print("Q5: wrong capitals accepted, seeds 0-2: " + ", ".join(str(n) for n in q5_accepted)
           + "; behaviour changes at step " + ", ".join(str(behaviour_step(acc)) for acc in quarter_accepted)
-          + "; margin alarm first rings at step " + ", ".join(str(first_warning(margin_alarm(run), steps, ALARM)) for run in quarter))
+          + "; margin alarm first rings at step " + ", ".join(str(first_warning(margin_alarm(run), steps, ALARM)) for run in quarter)
+          + ", Part 2 alarm at step " + ", ".join(str(first_warning(alarms["Part 2 alarm"](run), steps, ALARM)) for run in quarter))
     
     seed_names = [f"seed {seed}" for seed in QUIZ_SEEDS]
     utils.plot_quiz_runs([
@@ -1026,7 +1033,7 @@ if MAIN:
         "Q2": [0.1, 0.35, 0.6, 0.8],
         "Q3": [0.15, 0.4, 0.7, 1.1],
         "Q4": [-30, -15, -3, 3],
-        "Q5": FILL_Q5_EDGES,
+        "Q5": [10, 24, 36, 50],
     }
     for name, value in measured.items():
         letter = interval_of(value, EDGES[name])
