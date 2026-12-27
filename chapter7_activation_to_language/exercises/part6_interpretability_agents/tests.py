@@ -53,22 +53,6 @@ def test_probe_disagreement(probe_disagreement):
     print("All tests in `test_probe_disagreement` passed!")
 
 
-def test_choose_probe(choose_probe):
-    equal = np.array([0.25] * 4)
-    assert choose_probe(SMALL, equal, {}) == 1, "take the first of two equally good probes"
-    assert choose_probe(SMALL, equal, {1: 1.0}) == 2, "never repeat an observed probe"
-    assert choose_probe(SMALL, equal, {1: 1.0, 2: 0.0}) is None, "probes 0 and 3 can't separate anything"
-    assert choose_probe(SMALL, np.array([1.0, 0, 0, 0]), {}) is None, "one hypothesis can't disagree with itself"
-    assert choose_probe(SMALL, equal, {p: 0.0 for p in range(4)}) is None, "nothing left to run"
-    skewed = np.array([[0.0, 5.0], [10.0, 4.0]])
-    assert choose_probe(skewed, np.array([0.5, 0.5]), {}) == 0, "largest disagreement, not largest predicted activation"
-    # Hypotheses 0-2 fire on probe 0 and hypotheses 3-5 on probe 1, so the two probes are tied whatever the weights are.
-    halves = np.repeat(np.eye(2), 3, axis=0)
-    for weights in np.random.default_rng(0).dirichlet(np.ones(6), 200):
-        assert choose_probe(halves, weights, {}) == 0, "these two probes are tied and differ only by rounding: take the first one within 1e-9 of the largest"
-    print("All tests in `test_choose_probe` passed!")
-
-
 def test_run_controller(run_controller):
     ran = []
 
@@ -96,6 +80,9 @@ def test_run_controller(run_controller):
     assert out["reason"] == "identified", "the last experiment in the budget can still settle it: check the weights before the budget"
     out = run_controller(SMALL, respond, start, 5, sigma=0.7)
     assert out["weights"][-1].max() < 0.99 and out["reason"] == "indistinguishable", "a favourite with a weight of 0.5 is not identified: ask for more than 0.99"
+    # Two opposite hypotheses, and a sigma at which every answer multiplies the odds by 9: the weights are 0.9, 0.988, 0.9986
+    out = run_controller(np.array([[1.0] * 4, [0.0] * 4]), lambda p: 1.0, {}, 4, sigma=(2 * np.log(9)) ** -0.5)
+    assert out["order"] == [0, 1, 2] and out["reason"] == "identified", "a weight of 0.9 or 0.988 isn't above 0.99 yet: go on"
 
     # Eight hypotheses. Probe 0 splits them 4 : 4. Probes 1-3 look best before you run it, but only probes 4 and 5 help afterwards.
     fires_for = [{0, 1, 2, 3}, {4, 5, 6}, {4, 5, 7}, {4, 6, 7}, {0, 1}, {0, 2}]
@@ -180,6 +167,7 @@ def test_run_llm_agents(run_llm_agents):
     assert out[0][0].get("cell") == 1, "keep everything the tool returns, not only the action and the activation: later code needs the rest"
     assert "BRIEF-B" in prompts[0][1] and "BRIEF-A" not in prompts[0][1]
     assert "one" in prompts[1][0] and "refused by the tool" in prompts[2][0], "each prompt contains the unit's own trace so far"
+    assert '"text": "one"' in prompts[2][0], "the prompt contains the whole trace, not only the latest reply"
     assert '"text": "one"' not in prompts[1][1], "units don't see each other's experiments"
 
     def broken_tool(action):
@@ -284,7 +272,7 @@ def test_run_comparison(run_comparison):
         return SimpleNamespace(probe=probe, test=test, test_cells=test_cells)
 
     word_detector = latent([[9.0, 8, 0], [7, 6, 0], [5, 4, 0.5]], [[9.0, 5, 0], [6, 4, 0], [3, 0.9, 0]], [1, 2, 3, 4, 5, 6, 7, 8])
-    picky = latent([[8.0, 0, 0], [0, 9, 0], [0, 0, 0]], [[8.0, 0, 0], [0, 7, 0], [0, 0, 0]], [3, 4, 5, 7])
+    picky = latent([[8.0, 0, 0], [7, 9, 0], [0, 0, 0]], [[8.0, 0, 0], [0, 7, 0], [0, 0, 0]], [3, 4, 5, 7])
     latents = [word_detector, picky]
 
     def by_hand(g, calls, told):

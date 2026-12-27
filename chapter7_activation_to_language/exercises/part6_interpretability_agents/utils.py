@@ -268,14 +268,14 @@ def grid_tool(grid: Grid, acts: np.ndarray):
     return tool
 
 
-def grid_brief(grid: Grid) -> str:
+def grid_brief(grid: Grid, letters: str = CONTEXT_NAMES) -> str:
     """What the agent is told about one latent: the menu of contexts and words, one observation and the tool."""
-    contexts = "\n".join(f"{CONTEXT_NAMES[i]}: {show(c)}" for i, c in enumerate(grid.contexts))
+    contexts = "\n".join(f"{letters[i]}: {show(c)}" for i, c in enumerate(grid.contexts))
     words = "\n".join(f"{i + 1}: {show(w)}" for i, w in enumerate(grid.words))
     return (
         "The unit is one latent of a sparse autoencoder on GPT-2. It reads a context and then one word, and gives an activation "
         f"from 0 to 10 on that word.\nContexts:\n{contexts}\nWords:\n{words}\n"
-        f"We have already seen: context A, word 1 -> activation {grid.acts[0, 0]:.1f}.\n"
+        f"We have already seen: context {letters[0]}, word 1 -> activation {grid.acts[0, 0]:.1f}.\n"
         "Is it the word that matters, the context, or both together?\n"
         'Tool: {"tool": "activation", "context": "<letter>", "word": "<number>"} returns the activation on that word after that context.'
     )
@@ -287,20 +287,30 @@ def unrelated_context_first(grid: Grid) -> list[int]:
     return [0, *unrelated, *range(1, grid.n_excerpt_contexts)]
 
 
-def menu(grid: Grid, order: list[int] | None = None):
-    """The brief and the tool for one grid, with its contexts listed in `order`. Only the letters change: the `cell` that
-    the tool returns is still counted in the grid's own order."""
+def menu(grid: Grid, order: list[int] | None = None, reverse_letters: bool = False):
+    """The brief and the tool for one grid, with its contexts listed in `order`. With `reverse_letters`, the last line of the
+    menu is called A. The `cell` that the tool returns is always counted in the grid's own order."""
     order = list(range(len(grid.contexts))) if order is None else order
     if sorted(order) != list(range(len(grid.contexts))) or order[0] != 0:
         raise ValueError("`order` lists every context once and starts with context 0, whose result the agent is given")
     shown = replace(grid, contexts=[grid.contexts[row] for row in order], acts=grid.acts[order])
     tool, n_words = grid_tool(shown, shown.acts), grid.acts.shape[1]
+    usual = CONTEXT_NAMES[: len(order)]
+    letters = usual[::-1] if reverse_letters else usual
+    line_of = dict(zip(letters, usual))
 
     def run(action: dict) -> dict:
-        row = tool(action)
-        return {**row, "cell": order[row["cell"] // n_words] * n_words + row["cell"] % n_words}
+        context = action.get("context", "")
+        row = tool({**action, "context": line_of.get(context.strip().upper(), context)} if "context" in action else action)
+        return {**row, "action": dict(action), "cell": order[row["cell"] // n_words] * n_words + row["cell"] % n_words}
 
-    return grid_brief(shown), run
+    return grid_brief(shown, letters), run
+
+
+def shuffled_acts(grid: Grid, seed: int) -> np.ndarray:
+    """The latent's own activations dealt out to the wrong cells. Cell 0, which everybody knows, stays where it is."""
+    flat = grid.acts.ravel()
+    return np.concatenate([flat[:1], np.random.default_rng(seed).permutation(flat[1:])]).reshape(grid.acts.shape)
 
 
 def limit_per_context(repair, per_context: int = 2):

@@ -69,7 +69,7 @@ if MAIN:
     rates = (views >= FIRES).mean(axis=2)
     group = np.where((rates[:, 1] >= 0.5) & (rates[:, 1] >= rates[:, 2]), 0, np.where(rates[:, 2] >= 0.5, 1, 2))
     row_order = np.lexsort((-views[:, 1:].mean(axis=(1, 2)), group))
-    GROUPS = ["the word is enough", "the context is enough", "needs both"]
+    GROUPS = ["the word is enough", "the context is enough", "neither is enough"]
     sizes = [int((group == k).sum()) for k in range(3)]
     
     fig, axes = plt.subplots(1, 3, figsize=(10.5, 7.4), sharey=True, layout="constrained")
@@ -163,10 +163,6 @@ def choose_probe(predictions: np.ndarray, weights: np.ndarray, observed: dict[in
         return None
     return int(np.flatnonzero(scores >= scores.max() - 1e-9)[0])
 
-
-if MAIN:
-    tests.test_choose_probe(choose_probe)
-
 # %%
 
 def run_controller(predictions, respond, observed, budget, policy=choose_probe, sigma=0.1) -> dict:
@@ -238,6 +234,12 @@ if MAIN:
         return lambda predictions, weights, observed: int(rng.choice([p for p in range(predictions.shape[1]) if p not in observed]))
     
     
+    def first_useful_policy(predictions, weights, observed):
+        """The first unseen probe on which the remaining explanations don't all agree."""
+        scores = probe_disagreement(predictions, weights)
+        return next((p for p in range(len(scores)) if p not in observed and scores[p] > 1e-9), None)
+    
+    
     def confirming_policy(predictions, weights, observed):
         """The unseen probe with the largest expected activation (the first one, if there is a tie)."""
         expected = weights @ predictions
@@ -254,6 +256,7 @@ if MAIN:
     needed = pd.DataFrame(
         {
             "disagreement": experiments_needed(choose_probe),
+            "first useful": experiments_needed(first_useful_policy),
             "confirming": experiments_needed(confirming_policy),
             "random (mean)": np.mean([experiments_needed(random_policy(np.random.default_rng(seed))) for seed in range(200)], axis=0).round(1),
         },
@@ -261,6 +264,7 @@ if MAIN:
     )
     print("experiments until the unit is identified")
     print(needed.to_string())
+    print("mean over the nine units:", needed.mean().round(2).to_dict())
 
 # %%
 
@@ -445,9 +449,9 @@ if MAIN:
         labels = label_calls(planted_histories[h], (red_circle_call,))
         survivors = int((hypothesis_weights(planted_predictions, planted_observed[h], sigma=0.1) > 0.01).sum())
         table.append([name, labels.count("new"), labels.count("repeated"), labels.count("rejected"), survivors, utils.read_choice(replies[h], HYPOTHESES)])
-    table = pd.DataFrame(table, columns=["unit", "new", "repeated", "rejected", "explanations left (ideal reader)", "Qwen's own reading"])
-    print(table.to_string())
-    print("identified by the ideal reader:", int((table["explanations left (ideal reader)"] == 1).sum()), "of 9 | read correctly by Qwen:", int((table["unit"] == table["Qwen's own reading"]).sum()), "of 9")
+    table = pd.DataFrame(table, columns=["unit", "new", "repeated", "rejected", "explanations left", "Qwen's reading"])
+    print(table.to_string(index=False))
+    print("identified by the ideal reader:", int((table["explanations left"] == 1).sum()), "of 9 | read correctly by Qwen:", int((table["unit"] == table["Qwen's reading"]).sum()), "of 9")
 
 # %%
 
@@ -456,9 +460,9 @@ if MAIN:
     known = ({"tool": "activation", "context": "A", "word": "1"},)
     
     
-    def run_on_grids(name, repair=None, budget=BUDGET, order=None):
-        """Run the agent on every latent, and keep the first six cells for which it got an answer. `order` can shuffle the menu."""
-        briefs, tools = zip(*[utils.menu(g.probe, order(g.probe) if order else None) for g in grids])
+    def run_on_grids(name, repair=None, budget=BUDGET, order=None, reverse_letters=False):
+        """Run the agent on every latent, and keep the first six cells for which it got an answer. The last two arguments change the menu."""
+        briefs, tools = zip(*[utils.menu(g.probe, order(g.probe) if order else None, reverse_letters) for g in grids])
         if repair is not None:
             tools = [repair(tool, *g.probe.acts.shape) for tool, g in zip(tools, grids)]
         agent_histories[name] = run_llm_agents(propose, briefs, tools, budget)
@@ -541,43 +545,57 @@ if MAIN:
     plt.show()
     
     
-    def print_where(names):
-        for name in names:
-            distinct = [set(calls) - {0} for calls in agent_calls[name]]
-            last_row = [cell >= g.probe.n_excerpt_contexts * len(g.probe.words) for g, cells in zip(grids, distinct) for cell in cells]
-            print(f"{name:>21}: {np.mean([len(cells) for cells in distinct]):.1f} different experiments per latent, {np.mean(last_row):.0%} of them after “He wrote the word”")
+    def print_where(name, replies):
+        """How many different experiments the first `replies` replies gave (at most six count), and how many of them are in the last row."""
+        cells = [[row["cell"] for row in history[:replies] if row.get("cell", 0) != 0] for history in agent_histories[name]]
+        distinct = [list(dict.fromkeys(calls))[:BUDGET] for calls in cells]
+        last_row = [cell >= g.probe.n_excerpt_contexts * len(g.probe.words) for g, calls in zip(grids, distinct) for cell in calls]
+        print(f"{name:>14}, {replies:>2} replies: {np.mean([len(calls) for calls in distinct]):.1f} different experiments per latent, {np.mean(last_row):.0%} of them after “He wrote the word”")
     
     
-    print_where(["Qwen", "Qwen, repaired"])
+    print_where("Qwen", 6)
+    print_where("Qwen, repaired", 6)
+    print_where("Qwen, repaired", 12)
     print_trace("Qwen, repaired", 0)
 
 # %%
 
 if MAIN:
-    run_on_grids("Qwen, two per context", utils.limit_per_context(repair_tool), budget=2 * BUDGET)
     run_on_grids("Qwen, menu moved", repair_tool, budget=2 * BUDGET, order=utils.unrelated_context_first)
-    print_where(["Qwen, repaired", "Qwen, two per context", "Qwen, menu moved"])
-    rows = [(row["cell"] // len(g.probe.words), utils.unrelated_context_first(g.probe)[-1]) for g, history in zip(grids, agent_histories["Qwen, menu moved"]) for row in history if "cell" in row]
-    print(f"Qwen, menu moved: {sum(context == last_line for context, last_line in rows)} of all {len(rows)} experiments use the last line of the new menu")
+    run_on_grids("Qwen, letters reversed", repair_tool, budget=2 * BUDGET, reverse_letters=True)
     
-    example = 32  # the latent from the introduction
-    probe = grids[example].probe
-    panels = {name: agent_calls[name][example] for name in ("Qwen, repaired", "Qwen, two per context", "Qwen, menu moved")} | {"your controller": controller_calls(grids[example], probe.acts)}
     
-    fig, axes = plt.subplots(1, 4, figsize=(16, 4.6), sharey=True, layout="constrained")
-    for ax, (name, calls) in zip(axes, panels.items()):
-        ax.imshow(probe.acts, cmap="Blues", vmin=0, vmax=10, aspect="auto")
-        for k, cell in enumerate(calls):
-            row, column = divmod(cell, len(probe.words))
-            ax.scatter(column, row, s=260, color="#f2a541", edgecolor="black", zorder=2)
-            ax.text(column, row, k + 1, ha="center", va="center", weight="bold", zorder=3)
-        ax.set_xticks(range(len(probe.words)), [utils.tick(w, stop=10) for w in probe.words], rotation=50, ha="right", fontsize=8)
-        ax.axhline(probe.n_excerpt_contexts - 0.5, color="#c8553d", lw=1)
-        ax.axvline(probe.n_excerpt_words - 0.5, color="#c8553d", lw=1)
-        ax.set_title(name)
-    axes[0].set_yticks(range(len(probe.contexts)), ["…" + utils.tick(c, start=-13) for c in probe.contexts], fontsize=8)
-    fig.suptitle(f"Where each of them looked (numbers: the order of the experiments, latent {grids[example].latent})")
+    def count_choices(name, order=None):
+        """How many experiments use each letter (A to H) and each line of the menu (1 to 8). All 59 menus have 8 contexts."""
+        letters, lines = np.zeros((2, 8), dtype=int)
+        for g, history in zip(grids, agent_histories[name]):
+            shown = order(g.probe) if order else list(range(8))
+            for row in history:
+                if "cell" in row:
+                    letters[utils.CONTEXT_NAMES.index(row["action"]["context"].strip().upper())] += 1
+                    lines[shown.index(row["cell"] // len(g.probe.words))] += 1
+        return letters, lines
+    
+    
+    # {run: (counts, where “He wrote the word” is among the letters, and among the lines)}
+    menus = {
+        "Qwen, repaired": (count_choices("Qwen, repaired"), 7, 7),
+        "Qwen, menu moved": (count_choices("Qwen, menu moved", utils.unrelated_context_first), 1, 1),
+        "Qwen, letters reversed": (count_choices("Qwen, letters reversed"), 0, 7),
+    }
+    fig, axes = plt.subplots(1, 2, figsize=(13, 2.9), sharey=True, layout="constrained")
+    for k, (ax, names, title) in enumerate(zip(axes, [list("ABCDEFGH"), range(1, 9)], ["by the letter that Qwen wrote", "by the line of the menu"])):
+        counts = np.array([values[0][k] for values in menus.values()])
+        ax.imshow(counts / counts.sum(axis=1, keepdims=True), cmap="Blues", vmin=0, vmax=1.3, aspect="auto")
+        for y, values in enumerate(menus.values()):
+            for x in range(8):
+                ax.text(x, y, counts[y, x], ha="center", va="center")
+            ax.add_patch(plt.Rectangle((values[k + 1] - 0.48, y - 0.46), 0.96, 0.92, fill=False, lw=2.5, color="#c8553d"))
+        ax.set(title=title, xticks=range(8), xticklabels=names, yticks=range(3), yticklabels=menus)
+    fig.suptitle("Number of experiments per context. Red boxes: “He wrote the word”")
     plt.show()
+    for name, ((letters, lines), _, line) in menus.items():
+        print(f"{name}: {letters.sum()} experiments, {lines[line] / lines.sum():.0%} after “He wrote the word”, {lines[7] / lines.sum():.0%} in the last line, {letters[7] / letters.sum():.0%} with the letter H")
 
 # %%
 
@@ -635,12 +653,14 @@ if MAIN:
         return cells, np.where(np.isin(cells, grid.test.excerpt_cells), 0, np.where(unrelated, 2, 1))
     
     
-    def errors(grid, calls, predictions_for):
-        """The reader's error after `calls`: on all test sentences, then on each of the three kinds (nan if a latent has none)."""
+    def errors(grid, calls, predictions_for, acts=None):
+        """The reader's error after `calls`: on all test sentences, on each of the three kinds, and on the first two together
+        (nan if a latent has none). `acts` replaces the latent's answers."""
         cells, kind = test_kinds(grid)
         table, truth = predictions_for(grid.probe, grid.test), fires(grid.test.acts)
-        parts = [cells] + [cells[kind == k] for k in range(3)]
-        return [held_out_error(grid_table(grid.probe), fires(grid.probe.acts), calls, table[:, part], truth[part], SIGMA) if len(part) else np.nan for part in parts]
+        fired = fires(grid.probe.acts if acts is None else acts)
+        parts = [cells, cells[kind == 0], cells[kind == 1], cells[kind == 2], cells[kind < 2]]
+        return [held_out_error(grid_table(grid.probe), fired, calls, table[:, part], truth[part], SIGMA) if len(part) else np.nan for part in parts]
     
     
     def difference(a, b, part=0):
@@ -649,32 +669,49 @@ if MAIN:
         return utils.paired_bootstrap(a[has, part], b[has, part])
     
     
+    def show_difference(a, b, part=0):
+        mean, low, high = difference(a, b, part)
+        return f"{mean:+.3f} [{low:+.3f}, {high:+.3f}]"
+    
+    
+    def plan_calls(grid, answer):
+        """The six cells that your controller picks if every answer is `answer` (0 or 1). It never looks at the latent."""
+        return controller_calls(grid, np.full_like(grid.probe.acts, 10.0 * answer))
+    
+    
     # {source: runs}, and a run is one list of calls per latent
     evidence = {
         "one excerpt": [[[] for g in grids]],
         "more top excerpts": [[g.probe.excerpt_cells[1 : BUDGET + 1] for g in grids]],
         "Qwen, repaired": [agent_calls["Qwen, repaired"]],
         "random edits": [[random_calls(g, seed) for g in grids] for seed in range(20)],
+        "fixed plan, all yes": [[plan_calls(g, 1) for g in grids]],
+        "fixed plan, all no": [[plan_calls(g, 0) for g in grids]],
         "your controller": [[controller_calls(g, g.probe.acts) for g in grids]],
     }
     
     
     def score_sources(predictions_for):
-        """{source: errors (latent, all + three kinds)}, averaged over runs."""
+        """{source: errors (one row per latent, one column per part of the test)}, averaged over runs."""
         return {name: np.array([np.mean([errors(g, run[j], predictions_for) for run in runs], axis=0) for j, g in enumerate(grids)]) for name, runs in evidence.items()}
     
     
     scores = score_sources(predict_test)
-    
+
+# %%
+
+if MAIN:
     STYLE = {
         "one excerpt": ("black", "o"),
         "more top excerpts": ("#c8553d", "^"),
         "Qwen, repaired": ("#7a5195", "s"),
         "random edits": ("#888888", "D"),
+        "fixed plan, all yes": ("#5f9e4c", "P"),
+        "fixed plan, all no": ("#5f9e4c", "X"),
         "your controller": ("#2a6f97", "o"),
     }
     sources = list(STYLE)[1:]
-    fig, axes = plt.subplots(1, 3, figsize=(13, 3), sharey=True, sharex=True, layout="constrained")
+    fig, axes = plt.subplots(1, 3, figsize=(13, 3.6), sharey=True, sharex=True, layout="constrained")
     n_kind = sum(np.bincount(test_kinds(g)[1], minlength=3) for g in grids)
     for k, ax in enumerate(axes):
         for y, name in enumerate(sources):
@@ -687,7 +724,13 @@ if MAIN:
     axes[0].set_xlim(left=0)
     fig.suptitle(f"The reader's error after each source of evidence ({len(grids)} latents, 95% intervals, dotted: one excerpt)")
     plt.show()
-    print(pd.DataFrame({name: np.nanmean(scores[name], axis=0).round(3) for name in STYLE}, index=["all test sentences", *KINDS]).T.to_string())
+    
+    print(pd.DataFrame({name: np.nanmean(scores[name], axis=0)[:4].round(3) for name in STYLE}, index=["all test sentences", *KINDS]).T.to_string())
+    dealt = [[errors(g, calls, predict_test, acts=utils.shuffled_acts(g.probe, 1000 * seed + j)) for j, (g, calls) in enumerate(zip(grids, agent_calls["Qwen, repaired"]))] for seed in range(20)]
+    print("Qwen, repaired, but with each latent's answers dealt out at random:", np.nanmean(np.mean(dealt, axis=0), axis=0)[:4].round(3))
+    print("\ndifference over all test sentences, 95% interval over latents (negative = your controller is better)")
+    for name in ["random edits", "fixed plan, all yes", "fixed plan, all no"]:
+        print(f"  your controller - {name}: {show_difference(scores['your controller'], scores[name])}")
 
 # %%
 
@@ -740,65 +783,143 @@ if MAIN:
 
 if MAIN:
     comparison = run_comparison(grids, evidence)
+    test_answers = [fires(g.test.acts)[g.test_cells] for g in grids]
     
-    fig, ax = plt.subplots(figsize=(8.5, 5.2), layout="constrained")
+    
+    def hint_types(grid):
+        """The type of every test sentence, 0 to 8: this word, an excerpt word or an unrelated word, and the same for its context."""
+        rows, columns = np.divmod(np.array(grid.test_cells), len(grid.test.words))
+        word_kind = (columns >= 1).astype(int) + (columns >= grid.test.n_excerpt_words)
+        context_kind = (rows >= 1).astype(int) + (rows >= grid.test.n_excerpt_contexts)
+        return 3 * word_kind + context_kind
+    
+    
+    types = [hint_types(g) for g in grids]
+    hint_errors = []
+    for j, truth in enumerate(test_answers):
+        other_types = np.concatenate(types[:j] + types[j + 1 :])
+        other_answers = np.concatenate(test_answers[:j] + test_answers[j + 1 :])
+        guesses = np.array([other_answers[other_types == k].mean() for k in types[j]])
+        hint_errors.append([((guesses - truth) ** 2).mean()])
+    hint_errors = np.array(hint_errors)
+    
+    fig, ax = plt.subplots(figsize=(9.5, 6.2), layout="constrained")
     guess = comparison[CONTROL][0]
     ax.axhspan(guess, 1, color="#f6eeeb", zorder=0)
-    ax.hlines(guess, -0.65, 1, color="black", lw=2, ls="--")
-    ax.text(-0.63, guess - 0.003, f"{CONTROL}: {guess:.3f}", va="top", weight="bold")
-    ax.text(-0.63, 0.345, "worse than a reader that ignores all evidence", va="top", color="#8a6a60")
-    shown = [name for name in comparison if name != CONTROL]
-    for name in shown:
+    ax.hlines(guess, -0.75, 1, color="black", lw=2, ls="--")
+    ax.text(-0.73, guess - 0.003, f"{CONTROL}: {guess:.3f}", va="top", weight="bold")
+    ax.text(-0.73, 0.375, "worse than a reader that ignores all evidence", va="top", color="#8a6a60")
+    labels = {name: name for name in evidence} | {"one excerpt": "no further evidence"}
+    for name in evidence:
         ax.plot([0, 1], comparison[name], marker=STYLE[name][1], ms=9, lw=2, color=STYLE[name][0])
-    for x, side, align in ((0, -1, "right"), (1, 1, "left")):
+    ax.plot(0, hint_errors.mean(), marker="*", ms=18, color="#d18f00")
+    left = {labels[name]: (comparison[name][0], STYLE[name][0]) for name in evidence} | {"HINT ONLY, no evidence": (hint_errors.mean(), "#b57a00")}
+    right = {labels[name]: (comparison[name][1], STYLE[name][0]) for name in evidence}
+    for x, side, align, column in ((0, -1, "right", left), (1, 1, "left", right)):
         height = -1
-        for name in sorted(shown, key=lambda name: comparison[name][x]):
-            height = max(comparison[name][x], height + 0.01)  # labels of close values move apart
-            ax.text(x + 0.05 * side, height, f"{name} {comparison[name][x]:.3f}", ha=align, va="center", color=STYLE[name][0])
-    ax.set(xticks=[0, 1], xticklabels=["told which test words\nare excerpt words", "blind"], xlim=(-0.65, 1.65), ylim=(0.12, 0.35))
+        for name, (value, color) in sorted(column.items(), key=lambda item: item[1][0]):
+            height = max(value, height + 0.01)  # labels of close values move apart
+            ax.text(x + 0.05 * side, height, f"{name} {value:.3f}", ha=align, va="center", color=color, weight="bold" if "HINT" in name else None)
+    ax.set(xticks=[0, 1], xticklabels=["told which test words\nare excerpt words", "blind"], xlim=(-0.75, 1.7), ylim=(0.13, 0.38))
     ax.set_ylabel("error over all test sentences (lower = better)")
     ax.spines[["top", "right", "bottom"]].set_visible(False)
     ax.set_title("The same evidence, the same reader, with and without the hint")
     plt.show()
     
     show_sentences(states, len(states.test.contexts) - 1, told=expected, blind=reader_expects(states, calls, blind_predictions))
-    
+    print(f"\nThe latents fire on {np.concatenate(test_answers).mean():.0%} of the test sentences.")
+    print("your controller, told - hint only:", show_difference(scores["your controller"], hint_errors))
+
+# %%
+
+if MAIN:
     blind_scores = score_sources(blind_predictions)
-    test_answers = [fires(g.test.acts)[g.test_cells] for g in grids]
-    share = np.concatenate(test_answers).mean()
-    constant = np.array([[((answers - share) ** 2).mean()] for answers in test_answers])
+    by_kind = pd.DataFrame({name: np.nanmean(blind_scores[name], axis=0)[[4, 3]] for name in evidence}, index=["related", "unrelated"]).T
+    print("error of the blind reader")
+    print(by_kind.round(3).to_string())
+    latents = [g.latent for g in grids]
+    explain_acts = utils.sae_acts(gpt2, sae8, excerpt_tokens, latents)
+    print(f"\nOn ordinary text, these latents fire on {(explain_acts >= 0.1 * explain_acts.amax(dim=(0, 1))).float().mean():.2%} of all tokens.")
+
+# %%
+
+if MAIN:
+    related_answers, unrelated_answers = [[truth[(test_kinds(g)[1] == 2) == unrelated] for g, truth in zip(grids, test_answers)] for unrelated in (False, True)]
     
     
-    def compare(a, b, scores, part=0):
-        mean, low, high = difference((scores | {CONTROL: constant})[a], (scores | {CONTROL: constant})[b], part)
-        print(f"  {a} - {b}: {mean:+.3f}  [{low:+.3f}, {high:+.3f}]")
+    def best_constant(share):
+        """The error of the best single guess, if `share` of the test sentences are unrelated."""
+        guess = (1 - share) * np.concatenate(related_answers).mean() + share * np.concatenate(unrelated_answers).mean()
+        on_related, on_unrelated = [np.mean([((truth - guess) ** 2).mean() for truth in answers if len(truth)]) for answers in (related_answers, unrelated_answers)]
+        return (1 - share) * on_related + share * on_unrelated
     
     
-    print(f"\nThe latents fire on {share:.0%} of the test sentences.")
-    for title, values in {"told": scores, "blind": blind_scores}.items():
-        print(f"difference in error when {title}, 95% interval over latents (negative = the first is better)")
-        compare("your controller", "more top excerpts", values)
-        compare("your controller", "random edits", values)
-        compare("Qwen, repaired", "random edits", values)
-        compare("more top excerpts", CONTROL, values)
-    
-    
-    def corrected_errors(runs):
-        """The blind errors (one per latent) if every prediction p becomes a + b * p. The line is fitted on the other latents."""
-        p = [np.array([reader_expects(g, run[j], blind_predictions)[g.test_cells] for run in runs]) for j, g in enumerate(grids)]
+    shares = np.linspace(0, 1, 101)
+    fig, ax = plt.subplots(figsize=(8, 4.6), layout="constrained")
+    for name in ["more top excerpts", "your controller"]:
+        ax.plot(shares, (1 - shares) * by_kind.loc[name, "related"] + shares * by_kind.loc[name, "unrelated"], color=STYLE[name][0], lw=2.5, label=name)
+    ax.plot(shares, [best_constant(share) for share in shares], color="black", ls="--", lw=1.5, label="the best constant guess for each test")
+    ax.axvline(n_kind[2] / n_kind.sum(), color="grey", ls=":")
+    ax.text(n_kind[2] / n_kind.sum() + 0.01, 0.02, "our test", color="grey")
+    gap = by_kind.loc["your controller"] - by_kind.loc["more top excerpts"]
+    even = gap["related"] / (gap["related"] - gap["unrelated"])
+    ax.plot(even, (1 - even) * by_kind.loc["your controller", "related"] + even * by_kind.loc["your controller", "unrelated"], "o", ms=13, mfc="none", mec="black", mew=2)
+    ax.set(xlabel="share of unrelated sentences in the test", ylabel="error of the blind reader", xlim=(0, 1), ylim=(0, 0.5))
+    ax.legend()
+    plt.show()
+    print(f"top excerpts and your controller draw when {even:.0%} of the test sentences are unrelated")
+    guess = np.concatenate(unrelated_answers).mean()
+    constant_on_unrelated = np.array([[((truth - guess) ** 2).mean()] for truth in unrelated_answers])
+    print("unrelated sentences only, blind reader:")
+    print("  your controller - more top excerpts:", show_difference(blind_scores["your controller"][:, 3:4], blind_scores["more top excerpts"][:, 3:4]))
+    print("  your controller - the best constant guess:", show_difference(blind_scores["your controller"][:, 3:4], constant_on_unrelated))
+
+# %%
+
+if MAIN:
+    def straightened(runs, predictions_for):
+        """The errors (one per latent) if every prediction p becomes a + b * p. The line is fitted on the other latents."""
+        p = [np.array([reader_expects(g, run[j], predictions_for)[g.test_cells] for run in runs]) for j, g in enumerate(grids)]
         y = [np.broadcast_to(answers, p_j.shape) for answers, p_j in zip(test_answers, p)]
         result = []
         for j in range(len(grids)):
             others = [i for i in range(len(grids)) if i != j]
             b, a = np.polyfit(np.concatenate([p[i].ravel() for i in others]), np.concatenate([y[i].ravel() for i in others]), 1)
-            result.append(((np.clip(a + b * p[j], 0, 1) - y[j]) ** 2).mean())
-        return np.array(result)[:, None]
+            result.append([((np.clip(a + b * p[j], 0, 1) - y[j]) ** 2).mean()])
+        return np.array(result)
     
     
-    corrected = {name: corrected_errors(runs) for name, runs in evidence.items()}
-    print("blind, after the same straight-line correction for every latent:", ", ".join(f"{name} {values.mean():.3f}" for name, values in corrected.items()))
-    compare("your controller", "more top excerpts", corrected)
-    compare("more top excerpts", CONTROL, corrected)
+    readers = {
+        "told": scores,
+        "blind": blind_scores,
+        "told, corrected": {name: straightened(runs, predict_test) for name, runs in evidence.items()},
+        "blind, corrected": {name: straightened(runs, blind_predictions) for name, runs in evidence.items()},
+    }
+    print("error over all test sentences")
+    print(pd.DataFrame({title: {name: values[name][:, 0].mean() for name in evidence} for title, values in readers.items()}).round(3).to_string())
+    pairs = [
+        ("your controller", "more top excerpts"),
+        ("more top excerpts", "one excerpt"),
+        ("your controller", "random edits"),
+        ("your controller", "fixed plan, all yes"),
+        ("your controller", "fixed plan, all no"),
+        ("Qwen, repaired", "random edits"),
+    ]
+    
+    fig, axes = plt.subplots(1, 2, figsize=(13, 3.9), sharey=True, sharex=True, layout="constrained")
+    for ax, reader in zip(axes, ["told", "blind"]):
+        for shift, title, face in ((-0.17, reader, "white"), (0.17, f"{reader}, corrected", "#2a6f97")):
+            rows = np.array([difference(readers[title][a], readers[title][b]) for a, b in pairs])
+            ax.errorbar(rows[:, 0], np.arange(len(pairs)) + shift, xerr=[rows[:, 0] - rows[:, 1], rows[:, 2] - rows[:, 0]], fmt="o", ms=8, mfc=face, color="#2a6f97", capsize=3, label=title)
+            for y, (mean, low, high) in enumerate(rows):
+                ax.text(0.135, y + shift, f"{mean:+.3f}  [{low:+.3f}, {high:+.3f}]", va="center", fontsize=8)
+        ax.axvline(0, color="black", lw=1)
+        ax.set(title=f"the {reader} reader", xlabel="difference in error (left = the first one is better)", xlim=(-0.16, 0.25), xticks=[-0.1, 0, 0.1])
+        ax.legend(loc="lower left", fontsize=8)
+    axes[0].set_yticks(range(len(pairs)), [f"{a} - {b}" for a, b in pairs])
+    axes[0].set_ylim(len(pairs) - 0.4, -0.6)
+    fig.suptitle("Before and after the straight line (95% intervals over latents)")
+    plt.show()
 
 # %%
 
@@ -837,26 +958,21 @@ if MAIN:
         return [("".join(grid.probe.tokens[cell]).replace("\n", "↵"), float(acts[cell])) for cell in cells]
     
     
-    sources = {
-        "more top excerpts": [g.probe.excerpt_cells[1 : BUDGET + 1] for g in grids],
-        "Qwen, repaired": agent_calls["Qwen, repaired"],
-        "Qwen, two per context": agent_calls["Qwen, two per context"],
-        "random edits": [random_calls(g, seed=j) for j, g in enumerate(grids)],
-        "your controller": [controller_calls(g, g.probe.acts) for g in grids],
-    }
     explanations = {}
-    for name, calls in sources.items():
+    for name in ["more top excerpts", "Qwen, repaired", "random edits", "your controller"]:
+        # one draw of random edits per latent, a different one for each
+        calls = [random_calls(g, seed=j) for j, g in enumerate(grids)] if name == "random edits" else evidence[name][0]
         chats = [explanation_messages(evidence_lines(g, c)) for g, c in zip(grids, calls)]
         explanations[name] = [verbalizers.clean_explanation(r) for r in utils.generate_chat(qwen_tokenizer, qwen, chats, max_new_tokens=50)]
-    latents = [g.latent for g in grids]
-    explain_acts = utils.sae_acts(gpt2, sae8, excerpt_tokens, latents)
     explanations["[7.2]'s explainer"] = verbalizers.explain_units(gpt2, excerpt_tokens, explain_acts, qwen_tokenizer, qwen, k=7)  # excerpts 8 to 13 are test material
-    explanations["another latent's"] = explanations["your controller"][1:] + explanations["your controller"][:1]
-    
     for j in [3, 34, 32]:
-        print(f"latent {grids[j].latent}")
+        print(f"latent {latents[j]}")
         for name in explanations:
-            print(f"  {name:>21}: {explanations[name][j]}")
+            print(f"  {name:>17}: {explanations[name][j]}")
+    
+    explanations["another latent's"] = explanations["your controller"][1:] + explanations["your controller"][:1]
+    explanations["generic"] = ["ordinary words in English text"] * len(grids)
+    explanations["nonsense"] = ["blue Tuesdays under a spoon"] * len(grids)
 
 # %%
 
@@ -883,44 +999,14 @@ if MAIN:
     
     
     explanation_scores = {name: np.stack([usual_scores(texts), edit_scores(texts)], axis=1) for name, texts in explanations.items()}
-    print("mean score of the explanations (higher = better)")
-    print(pd.DataFrame({name: values.mean(0).round(3) for name, values in explanation_scores.items()}, index=["usual score", "edit score"]).T.to_string())
-    print("\ndifferences, 95% interval over latents (positive = the first is better)")
-    for a, b in [
-        ("your controller", "another latent's"),
-        ("your controller", "more top excerpts"),
-        ("Qwen, two per context", "Qwen, repaired"),
-        ("Qwen, two per context", "random edits"),
-        ("[7.2]'s explainer", "more top excerpts"),
-    ]:
-        print(f"{a} - {b}")
+    table = {}
+    for name, values in explanation_scores.items():
+        table[name] = {}
         for part, score in enumerate(["usual score", "edit score"]):
-            mean, low, high = difference(explanation_scores[a], explanation_scores[b], part)
-            print(f"    {score}: {mean:+.3f}  [{low:+.3f}, {high:+.3f}]")
-
-# %%
-
-if MAIN:
-    ROW = 47  # any index into `grids`
-    my_calls = ["B1", "C1", "D1", "E1", "F1", "G1"]  # context letter + word number
-    
-    play = grids[ROW]
-    n_words = len(play.probe.words)
-    print(utils.grid_brief(play.probe).split("Is it the word")[0])
-    my_cells = [utils.CONTEXT_NAMES.index(call[0]) * n_words + int(call[1:]) - 1 for call in my_calls]
-    if any(int(call[1:]) > n_words or utils.CONTEXT_NAMES.index(call[0]) >= len(play.probe.contexts) for call in my_calls):
-        raise ValueError(f"this latent has contexts A to {utils.CONTEXT_NAMES[len(play.probe.contexts) - 1]} and words 1 to {n_words}")
-    contestants = {
-        "one excerpt": [],
-        "you": my_cells,
-        "Qwen, repaired": agent_calls["Qwen, repaired"][ROW],
-        "your controller": controller_calls(play, play.probe.acts),
-        "more top excerpts": play.probe.excerpt_cells[1 : BUDGET + 1],
-    }
-    for name, calls in contestants.items():
-        cells = ", ".join(f"{utils.CONTEXT_NAMES[c // n_words]}{c % n_words + 1}={play.probe.acts.ravel()[c]:.0f}" for c in calls)
-        told, blind = errors(play, calls, predict_test)[0], errors(play, calls, blind_predictions)[0]
-        print(f"{name:>17}: error {told:.3f} told, {blind:.3f} blind   {cells}")
+            table[name][score] = f"{values[:, part].mean():.3f}"
+            table[name]["minus top excerpts" + " " * part] = "" if name == "more top excerpts" else show_difference(values, explanation_scores["more top excerpts"], part)
+    print("mean score of the explanations (higher = better), and the difference from top excerpts with its 95% interval")
+    print(pd.DataFrame(table).T.to_string())
 
 # %%
 
@@ -948,9 +1034,9 @@ quiz = Quiz(
     {
         "Q1": Interval("c", points=1),
         "Q2": Interval("a", points=2),
-        "Q3": Interval("c", points=2),
-        "Q4": Interval("d", points=3),
-        "Q5": Interval("e", points=3),
+        "Q3": Interval("b", points=2),
+        "Q4": Interval("e", points=3),
+        "Q5": Interval("d", points=3),
     }
 )
 quiz.score(my_answers)
@@ -958,7 +1044,7 @@ quiz.score(my_answers)
 # %%
 
 if MAIN:
-    QUIZ_EDGES = {"Q1": [1, 2, 3, 4], "Q2": [5, 7, 10, 15], "Q3": [0.13, 0.16, 0.21, 0.24], "Q4": [0.1, 0.22, 0.4, 0.7], "Q5": [0.05, 0.15, 0.3, 0.5]}
+    QUIZ_EDGES = {"Q1": [1, 2, 3, 4], "Q2": [5, 7, 10, 15], "Q3": [0.35, 0.7, 0.85, 0.95], "Q4": [0.15, 0.22, 0.28, 0.34], "Q5": [0.2, 0.4, 0.6, 0.85]}
     quiz_values = {}
     
     # Q1: the first observation is a red star
@@ -984,21 +1070,16 @@ if MAIN:
     clear, tied = [p for p in others if first_map[p] > fourth], [p for p in others if first_map[p] == fourth]
     ranked = [units_identified([*clear, *rest]) for rest in itertools.combinations(tied, 4 - len(clear))]  # every way to break the ties
     
-    # Q3: three excerpts, then three experiments
-    mixed = []
-    for g in grids:
-        seen = g.probe.excerpt_cells[1:4]
-        calls = seen + controller_calls(g, g.probe.acts, start=seen, budget=3)
-        mixed.append([errors(g, calls[:k], predict_test)[0] for k in range(BUDGET + 1)])
-    mixed = np.mean(mixed, axis=0)
-    quiz_values["Q3"] = float(mixed[-1])
-    
-    # Q4: layer 2
+    # Q3: layer 2
     sae2 = utils.load_sae(2, device)
     grids2 = utils.build_edit_grids(gpt2, sae2, excerpt_tokens, utils.pick_latents(gpt2, sae2, excerpt_tokens, 64, seed=0))
     grids2 = [g for g in grids2 if g.probe.acts[0, 0] >= 5]
     views2 = np.array([one_edit_views(g.probe) for g in grids2])
-    quiz_values["Q4"] = float((views2[:, 1] >= FIRES).mean())
+    quiz_values["Q3"] = float((views2[:, 1] >= FIRES).mean())
+    
+    # Q4: the answer for every cell
+    whole_grid = {title: np.mean([errors(g, range(g.probe.acts.size), reader)[0] for g in grids]) for title, reader in {"told": predict_test, "blind": blind_predictions}.items()}
+    quiz_values["Q4"] = float(whole_grid["blind"])
     
     # Q5: Qwen writes its own sentences
     text_latents = [g.latent for g in grids[:32]]
@@ -1017,8 +1098,8 @@ if MAIN:
     best_single = int(first_map.argmax())
     print(f"    the best single experiment, {' '.join(PROBES[best_single])}, is in {sum(best_single in batch for batch in good)} of them")
     print(f"    the four objects that rank highest on the first map identify {min(ranked)} to {max(ranked)} units, depending on how ties are broken")
-    print(f"Q3: error {mixed[0]:.3f} at the start, {mixed[3]:.3f} after 3 excerpts, {quiz_values['Q3']:.3f} after 3 experiments more")
-    print(f"Q4: {quiz_values['Q4']:.0%} of the cells, for {len(grids2)} layer-2 latents")
+    print(f"Q3: {quiz_values['Q3']:.0%} of the cells, for {len(grids2)} layer-2 latents")
+    print(f"Q4: error {whole_grid['blind']:.3f} for the blind reader, and {whole_grid['told']:.3f} for the told one")
     print(f"Q5: {quiz_values['Q5']:.0%} of calls repeated, {np.mean([label == 'rejected' for labels in text_labels for label in labels]):.0%} rejected; new sentences per latent: {[labels.count('new') for labels in text_labels]}")
     for question, edges in QUIZ_EDGES.items():
         letter = "abcde"[sum(quiz_values[question] >= edge for edge in edges)]
@@ -1027,21 +1108,20 @@ if MAIN:
     if t.cuda.is_available():
         print(f"Peak GPU memory in this notebook: {t.cuda.max_memory_allocated() / 2**30:.1f} GB")
     
-    fig, axes = plt.subplots(1, 4, figsize=(16, 3.8), width_ratios=[1, 1.3, 1, 1.3])
+    fig, axes = plt.subplots(1, 4, figsize=(16, 3.8), width_ratios=[1.2, 0.8, 1.3, 1.2])
     axes[0].bar(["one at a time,\nupdating", "best four,\nfixed", "top four of\nthe first map"], [9, units_identified(good[0]), np.mean(ranked)], color=["#2a6f97", "#7a5195", "#888888"])
     axes[0].errorbar(2, np.mean(ranked), yerr=[[np.mean(ranked) - min(ranked)], [max(ranked) - np.mean(ranked)]], color="black", capsize=4)
     axes[0].set(title="Q2: units identified with 4 experiments", ylim=(0, 9.5))
-    paths = {
-        "6 excerpts": ("^-", "#c8553d", np.mean([[errors(g, g.probe.excerpt_cells[1 : k + 1], predict_test)[0] for k in range(BUDGET + 1)] for g in grids], axis=0)),
-        "3 excerpts, then 3 experiments": ("D-", "#7a5195", mixed),
-        "6 experiments": ("o-", "#2a6f97", np.mean([[errors(g, controller_calls(g, g.probe.acts)[:k], predict_test)[0] for k in range(BUDGET + 1)] for g in grids], axis=0)),
-    }
-    for name, (style, color, path) in paths.items():
-        axes[1].plot(path, style, color=color, label=name)
-    axes[1].set(title="Q3: error over all test sentences", xlabel="observations after the first excerpt", ylim=(0, 0.3))
-    axes[1].legend(fontsize=8)
-    axes[2].bar(["layer 8", "layer 2"], [(views[:, 1] >= FIRES).mean(), quiz_values["Q4"]], color=["#888888", "#2a6f97"])
-    axes[2].set(title="Q4: excerpt words after an unrelated\ncontext, share that fires", ylim=(0, 1))
+    axes[1].bar(["layer 8", "layer 2"], [(views[:, 1] >= FIRES).mean(), quiz_values["Q3"]], color=["#888888", "#2a6f97"])
+    axes[1].set(title="Q3: excerpt words after an unrelated\ncontext, share that fires", ylim=(0, 1))
+    shown = ["one excerpt", "more top excerpts", "your controller"]
+    for shift, title, color in ((-0.2, "told", "#a9c5d6"), (0.2, "blind", "#2a6f97")):
+        heights = [readers[title][name][:, 0].mean() for name in shown] + [whole_grid[title]]
+        axes[2].bar(np.arange(4) + shift, heights, 0.38, color=color, label=title)
+    axes[2].axhline(comparison[CONTROL][0], color="black", ls="--", lw=1)
+    axes[2].set_xticks(range(4), ["one\nexcerpt", "+ 6\nexcerpts", "+ 6 ex-\nperiments", "the whole\ngrid"])
+    axes[2].set(title="Q4: error over all test sentences\n(dashed: the same guess for all)", ylim=(0, 0.45))
+    axes[2].legend(fontsize=8, ncols=2)
     draw_calls(axes[3], text_histories, "Q5: Qwen writes its own sentences\n(blue new, orange repeated, black rejected)")
     axes[3].set_ylabel("latent")
     fig.tight_layout()

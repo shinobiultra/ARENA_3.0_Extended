@@ -7,6 +7,7 @@ import ast
 import importlib.util
 import itertools
 import json
+import re
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -159,6 +160,10 @@ def controller_satisfied_with_a_favourite(*args, **kwargs):
     return controller_with(threshold=0.5)(*args, **kwargs)
 
 
+def controller_satisfied_at_80_percent(*args, **kwargs):
+    return controller_with(threshold=0.8)(*args, **kwargs)
+
+
 def controller_checking_the_budget_first(*args, **kwargs):
     """Wrong: the last experiment can never identify anything."""
     return controller_with(budget_first=True)(*args, **kwargs)
@@ -221,6 +226,19 @@ def agents_dropping_tool_metadata(propose, briefs, tools, budget):
     """Wrong: keeps the action and the activation, and loses everything else the tool returned (such as the cell)."""
     keep = ("reply", "action", "activation", "error")
     return [[{k: row[k] for k in keep if k in row} for row in h] for h in lesson["run_llm_agents"](propose, briefs, tools, budget)]
+
+
+def agents_with_a_one_row_memory(propose, briefs, tools, budget):
+    """Wrong: the prompt shows only the latest reply, though the full history is returned."""
+    histories = [[] for _ in briefs]
+    for _ in range(budget):
+        replies = propose([lesson["build_agent_messages"](brief, history[-1:]) for brief, history in zip(briefs, histories)])
+        for reply, history, tool in zip(replies, histories, tools):
+            try:
+                history.append(dict(reply=reply, **tool(lesson["parse_action"](reply))))
+            except ValueError as exc:
+                history.append(dict(reply=reply, error=str(exc)))
+    return histories
 
 
 def agents_hiding_bugs(propose, briefs, tools, budget):
@@ -465,7 +483,7 @@ def comparison_with(control=None, cells=None, runs=None, order=None, reads=None,
 
     def error(grid, calls, table):
         chosen = list(range(grid.test.acts.size)) if cells == "all" else grid.test_cells
-        fired = lesson["fires"](grid.probe.acts) if reads is None else grid.probe.acts.ravel() / 10
+        fired = {None: lesson["fires"](grid.probe.acts), "activations": grid.probe.acts.ravel() / 10, "test": lesson["fires"](grid.test.acts)}[reads]
         observed = {0: 1.0} | {cell: fired[cell] for cell in calls}
         belief = lesson["hypothesis_weights"](lesson["grid_table"](grid.probe), observed, 0.7) @ table(grid.probe, grid.test)
         return (belief - lesson["fires"](grid.test.acts))[chosen] ** 2
@@ -493,6 +511,7 @@ COMPARISONS = {
     "only the first draw": dict(runs="first"),
     "told and blind swapped": dict(order="swapped"),
     "activations as responses": dict(reads="activations"),
+    "answers from the test grid": dict(reads="test"),
     "every sentence counts the same": dict(pooled=True),
 }
 
@@ -513,6 +532,31 @@ def test_the_labels_of_an_agents_calls():
     known = ({"tool": "activation", "context": "A", "word": "1"},)
     assert lesson["label_calls"](history, known) == ["new", "new", "rejected", "repeated", "repeated", "new"]
     assert lesson["label_calls"](history)[4] == "new", "without `known`, A1 is new"
+
+
+def check_choose_probe(choose_probe):
+    SMALL = lesson_tests.SMALL
+    equal = np.array([0.25] * 4)
+    assert choose_probe(SMALL, equal, {}) == 1, "take the first of two equally good probes"
+    assert choose_probe(SMALL, equal, {1: 1.0}) == 2, "never repeat an observed probe"
+    assert choose_probe(SMALL, equal, {1: 1.0, 2: 0.0}) is None, "probes 0 and 3 can't separate anything"
+    assert choose_probe(SMALL, np.array([1.0, 0, 0, 0]), {}) is None, "one hypothesis can't disagree with itself"
+    assert choose_probe(SMALL, equal, {p: 0.0 for p in range(4)}) is None, "nothing left to run"
+    skewed = np.array([[0.0, 5.0], [10.0, 4.0]])
+    assert choose_probe(skewed, np.array([0.5, 0.5]), {}) == 0, "largest disagreement, not largest predicted activation"
+    # Hypotheses 0-2 fire on probe 0 and hypotheses 3-5 on probe 1, so the two probes are tied whatever the weights are.
+    halves = np.repeat(np.eye(2), 3, axis=0)
+    for weights in np.random.default_rng(0).dirichlet(np.ones(6), 200):
+        assert choose_probe(halves, weights, {}) == 0, "these two probes are tied and differ only by rounding: take the first one within 1e-9 of the largest"
+
+
+def test_the_choice_of_the_next_probe():
+    """`choose_probe` is given: check it, a second way of writing it, and that the check can fail."""
+    check_choose_probe(lesson["choose_probe"])
+    check_choose_probe(probe_by_a_loop)
+    for wrong in (most_active_probe, repeating_probe, always_some_probe, probe_picked_by_rounding):
+        with pytest.raises((AssertionError, ValueError, IndexError)):
+            check_choose_probe(wrong)
 
 
 def test_the_nine_rules_as_a_table():
@@ -565,16 +609,14 @@ WRONG = [
     ("hypothesis_weights", weights_from_the_mean_error),
     ("probe_disagreement", disagreement_across_probes),
     ("probe_disagreement", unweighted_disagreement),
-    ("choose_probe", most_active_probe),
-    ("choose_probe", repeating_probe),
-    ("choose_probe", always_some_probe),
-    ("choose_probe", probe_picked_by_rounding),
     ("run_controller", controller_blaming_the_question),
     ("run_controller", controller_changing_its_input),
     ("run_controller", controller_ignoring_the_policy),
     ("run_controller", controller_with_frozen_weights),
     ("run_controller", controller_satisfied_with_a_favourite),
     ("run_controller", controller_checking_the_budget_first),
+    ("run_controller", controller_satisfied_at_80_percent),
+    ("run_llm_agents", agents_with_a_one_row_memory),
     ("parse_action", parse_first_line),
     ("parse_action", parse_anywhere),
     ("parse_action", parse_with_set_lookup),
@@ -700,7 +742,6 @@ def explanation_without_examples(evidence):
 ANOTHER_WAY = {
     "one_edit_views": views_one_excerpt_at_a_time,
     "hypothesis_weights": weights_by_softmax,
-    "choose_probe": probe_by_a_loop,
     "parse_action": parse_from_the_end,
     "build_agent_messages": messages_by_appending,
     "run_llm_agents": agents_by_index,
@@ -750,7 +791,7 @@ def test_equivalent_solutions_run_the_same_experiments(variance, monkeypatch):
     expected = [lesson["run_controller"](table, lambda p, h=h: table[h, p], {red_circle: 1.0}, 6)["order"] for h in range(9)]
     monkeypatch.setitem(lesson, "probe_disagreement", VARIANCES[variance])
     lesson_tests.test_probe_disagreement(lesson["probe_disagreement"])
-    lesson_tests.test_choose_probe(lesson["choose_probe"])
+    check_choose_probe(lesson["choose_probe"])
     assert [lesson["run_controller"](table, lambda p, h=h: table[h, p], {red_circle: 1.0}, 6)["order"] for h in range(9)] == expected
 
 
@@ -831,6 +872,15 @@ def test_another_menu_order_changes_the_letters_and_not_the_cells():
             assert out["cell"] == row * 2 + column and out["activation"] == acts[row, column]
     plain, _ = utils.menu(grid)
     assert plain == utils.grid_brief(grid), "without an order, the menu is the one the first agent read"
+    brief, tool = utils.menu(grid, reverse_letters=True)
+    assert [line[0] for line in brief.splitlines() if line[1:4] == ": '"][:4] == list("DCBA") and "D: 'first'" in brief and "A: 'unrelated'" in brief
+    assert "already seen: context D, word 1" in brief
+    for row, letter in enumerate("DCBA"):
+        out = tool({"tool": "activation", "context": f" {letter.lower()}", "word": "2"})
+        assert out["cell"] == row * 2 + 1 and out["action"]["context"] == f" {letter.lower()}", "the letter that the agent wrote stays in the trace"
+    for wrong in ("AB", "", "E", "HE WROTE"):
+        with pytest.raises(ValueError, match="there is no context"):
+            tool({"tool": "activation", "context": wrong, "word": "1"})
     for bad in ([1, 0, 2, 3], [0, 1, 2], [0, 1, 1, 2]):
         with pytest.raises(ValueError):
             utils.menu(grid, bad)
@@ -933,3 +983,19 @@ def test_the_faster_simulator_gives_the_numbers_of_the_7_2_simulator(monkeypatch
     for a, b, (_, tokens) in zip(slow, fast, requests):
         assert len(b) == len(tokens)
         t.testing.assert_close(a, b, atol=1e-4, rtol=0)
+
+
+def test_the_quiz_has_no_cheap_answer_pattern():
+    """The middle letter for everything, or the interval that contains the obvious number, must not earn much more than a third."""
+    keys = dict(Q1=("c", 1), Q2=("a", 2), Q3=("b", 2), Q4=("e", 3), Q5=("d", 3))
+    source = (ROOT / "infrastructure/chapters/chapter7_activation_to_language/master_7_6.py").read_text()
+    for question, (letter, points) in keys.items():
+        assert f'"{question}": Interval("{letter}", points={points})' in source
+    edges = {name: [float(x) for x in values.split(",")] for name, values in re.findall(r'"(Q\d)": \[([^\]]+)\]', re.search(r"QUIZ_EDGES = (\{.*\})", source).group(1))}
+    letter_of = lambda question, value: "abcde"[sum(value >= edge for edge in edges[question])]  # noqa: E731
+    total = sum(points for _, points in keys.values())
+    patterns = {letter: dict.fromkeys(keys, letter) for letter in "abcde"}
+    patterns["the middle, and 50% for a percentage"] = dict(Q1="c", Q2="c", Q3=letter_of("Q3", 0.5), Q4="c", Q5=letter_of("Q5", 0.5))
+    patterns["whatever the lesson said last"] = dict(Q1="d", Q2="a", Q3=letter_of("Q3", 0.28), Q4=letter_of("Q4", 0.246), Q5=letter_of("Q5", 0.40))
+    for name, answers in patterns.items():
+        assert sum(points for question, (letter, points) in keys.items() if answers[question] == letter) <= 0.35 * total, name
