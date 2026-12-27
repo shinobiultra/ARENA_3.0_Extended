@@ -286,7 +286,7 @@ def fit_linear_map(inputs: Tensor, targets: Tensor, penalty: float = 1.0) -> Cal
 
 def plot_column_guesses(guesses: dict[str, Tensor], truth: Tensor) -> plt.Figure:
     """One panel per rule: the guessed column of the ball against the true one, one dot per clip and time slice (5 to 7), while the ball is in the picture."""
-    fig, axes = plt.subplots(1, len(guesses), figsize=(3.1 * len(guesses), 3.5), sharex=True, sharey=True, layout="constrained")
+    fig, axes = plt.subplots(1, len(guesses), figsize=(3.1 * len(guesses), 4.0), sharex=True, sharey=True, layout="constrained")
     shown = truth[:, 1:] <= 15
     for ax, (name, guess) in zip(axes, guesses.items(), strict=True):
         ax.plot([0, 16], [0, 16], color="gray", ls="--", lw=1)
