@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from copy import deepcopy
+from numbers import Integral
+
 import numpy as np
 import torch as t
 from torch import nn
@@ -59,6 +62,9 @@ def test_concept_bottleneck(cls) -> None:
         used[:, [0, 2]] = given[:, [0, 2]]
         t.testing.assert_close(logits, used @ weight.T + bias, msg="only the columns in `which` may be replaced")
         t.testing.assert_close(returned, probs, msg="the returned probabilities must stay the encoder's own")
+        logits, returned = model(x, given, [])
+        t.testing.assert_close(logits, probs @ weight.T + bias, msg="an empty list must leave every concept unchanged")
+        t.testing.assert_close(returned, probs, msg="an empty list must return the original probabilities")
         logits, _ = model(x, given)
         t.testing.assert_close(logits, given @ weight.T + bias, msg="with which=None every concept is replaced")
 
@@ -80,8 +86,7 @@ def test_concept_bottleneck(cls) -> None:
 
 
 def _toy_concept_problem(seed: int = 0, n: int = 600):
-    """Concept 0 can't be seen in the input; the label equals concept 0. Concepts 1 and 2 are visible. A fourth input
-    dimension, outside the concepts, is also visible and determines a second label."""
+    """The input contains concepts 1 and 2, a separate signal for a second label, and noise. Concept 0 is hidden."""
     g = t.Generator().manual_seed(seed)
     concepts = (t.rand(n, 3, generator=g) > 0.5).float()
     hidden = t.randn(n, 1, generator=g)
@@ -117,6 +122,41 @@ def test_train_cbm(model_cls, train) -> None:
         independent_seen = train_fn(_linear_model(model_cls), x, concepts, seen, "independent", epochs=80, lr=1e-2, batch_size=64)
         assert accuracy(independent_seen, x, seen) < 0.65, "an independent model can't use what isn't in the concepts"
 
+    # Three tiny minibatches distinguish a fractional coefficient from its square.
+    # Adam can take similar first steps even with very different gradient magnitudes.
+    initial = _linear_model(model_cls)
+    expected = deepcopy(initial)
+    optimizer = t.optim.Adam(expected.parameters(), lr=0.01)
+    order = t.randperm(12, generator=t.Generator().manual_seed(3))
+    for idx in order.split(4):
+        optimizer.zero_grad()
+        raw = expected.encoder(x[idx])
+        task_loss = nn.functional.cross_entropy(expected.head(raw.sigmoid()), seen[idx])
+        concept_loss = nn.functional.binary_cross_entropy_with_logits(raw, concepts[idx])
+        (task_loss + 0.25 * concept_loss).backward()
+        optimizer.step()
+
+    def check_weight(train_fn):
+        got = train_fn(
+            deepcopy(initial), x[:12], concepts[:12], seen[:12], "joint",
+            concept_weight=0.25, epochs=1, lr=0.01, batch_size=4, seed=3,
+        )
+        t.testing.assert_close(
+            nn.utils.parameters_to_vector(got.parameters()),
+            nn.utils.parameters_to_vector(expected.parameters()),
+            atol=2e-5, rtol=1e-4,
+            msg=(
+                "Joint updates differ at concept_weight=0.25. Multiply the mean concept loss once, "
+                "add the mean label loss, and seed before shuffling minibatches."
+            ),
+        )
+
+    check_weight(train)
+    _must_fail(check_weight, lambda *a, **kw: train(*a, **(kw | {"concept_weight": 1.0})), "train_cbm (ignores weight)")
+    _must_fail(
+        check_weight, lambda *a, **kw: train(*a, **(kw | {"concept_weight": kw["concept_weight"] ** 2})),
+        "train_cbm (squares weight)",
+    )
     checks(train)
 
     def always_joint(model, images, concepts_, labels, mode, *args, **kwargs):
@@ -163,10 +203,20 @@ def test_intervened_accuracy(model_cls, fn) -> None:
 
 def test_leakage_probe(fn) -> None:
     g = t.Generator().manual_seed(0)
-    # a planted leak: two features that determine the class
-    labels = t.randint(0, 3, (900,), generator=g)
-    leaky = t.nn.functional.one_hot(labels, 3).float()[:, :2] * 3 + 0.3 * t.randn(900, 2, generator=g)
-    assert fn(leaky[:600], labels[:600], leaky[600:], labels[600:]) > 0.9, "a probe must find a planted leak"
+    # Use four classes here so a probe fixed to the three shape labels cannot pass.
+    # Repeated noisy indicators make this signal easy to fit from different initialisations.
+    labels = t.randint(0, 4, (900,), generator=g)
+    leaky = nn.functional.one_hot(labels, 4).float().repeat(1, 4) + 0.1 * t.randn(900, 16, generator=g)
+    try:
+        accuracy = fn(leaky[:600], labels[:600], leaky[600:], labels[600:])
+    except IndexError as exc:
+        if "out of bounds" not in str(exc):
+            raise
+        raise AssertionError("This probe has four classes. Infer the output width from the training labels.") from exc
+    assert accuracy > 0.9, (
+        f"Only {accuracy:.2f} on a planted four-class signal. Check the training labels, "
+        "learning rate (0.05), and number of full-batch updates."
+    )
     # no leak: 40 random features, 60 training points: a probe scored on its own training points would look perfect
     noise = t.randn(120, 40, generator=g)
     noise_labels = t.randint(0, 3, (120,), generator=g)
@@ -209,8 +259,9 @@ class _FakeBackpack(nn.Module):
     def contextualization(self, ids):
         n = ids.shape[1]
         raw = t.tensor([[[1.0 + ((i * 3 + j * 5 + s) % 4) for j in range(n)] for i in range(n)] for s in range(2)])
-        raw = raw * t.tril(t.ones(n, n))
-        return (raw / raw.sum(-1, keepdim=True))[None].expand(ids.shape[0], -1, -1, -1)
+        # Different tokens get different source weights, even at matching positions in a batch.
+        raw = raw * t.tril(t.ones(n, n)) * (1 + ids[:, None, None, :].remainder(4))
+        return raw / raw.sum(-1, keepdim=True)
 
 
 def _fake_hidden(model, ids):
@@ -226,16 +277,20 @@ def _fake_hidden(model, ids):
 
 def test_mix_senses(fn) -> None:
     model = _FakeBackpack()
-    ids = t.tensor([[2, 5, 2, 1]])
+    ids = t.tensor([[2, 5, 2], [4, 1, 3]])
     c, s = model.contextualization(ids), model.senses(ids)
+    expected = t.stack([_fake_hidden(model, row[None]) for row in ids])
 
     def check(f):
-        t.testing.assert_close(f(c, s)[0], _fake_hidden(model, ids), msg="the mixture must be sum over senses and earlier positions of alpha * sense")
+        got = f(c, s)
+        assert got.shape == expected.shape, f"Keep batch, query position and model dimension. Expected {expected.shape}, got {got.shape}."
+        t.testing.assert_close(got, expected, msg="Sum over the source positions and senses independently for each batch item.")
 
     check(fn)
     _must_fail(check, lambda c_, s_: (c_ @ s_).mean(dim=1), "mix_senses (mean over senses)")
     _must_fail(check, lambda c_, s_: (c_.transpose(-1, -2) @ s_).sum(dim=1), "mix_senses (transposed weights)")
-    assert fn(c, s).shape == (1, 4, 4)
+    _must_fail(check, lambda c_, s_: fn(c_[:1], s_[:1]), "mix_senses (drops all but the first batch item)")
+    _must_fail(check, lambda c_, s_: fn(c_[:1].expand_as(c_).clone(), s_), "mix_senses (shares weights across the batch)")
     passed("test_mix_senses")
 
 
@@ -245,12 +300,22 @@ def test_sense_top_tokens(fn) -> None:
     def check(f):
         for token in (0, 3, 5):
             for sense in (0, 1):
-                expected = (model.table[token, sense] @ model.lm_head.weight.T).topk(3).indices.tolist()
-                assert list(f(model, token, sense, 3)) == expected, f"wrong top tokens for token {token}, sense {sense}"
+                scores = model.table[token, sense] @ model.lm_head.weight.T
+                for k in (1, 3, 5):
+                    result = f(model, token, sense, k)
+                    assert isinstance(result, list) and all(isinstance(i, Integral) and not isinstance(i, bool) for i in result), (
+                        "Return the token ids as a Python list of integers, in descending score order."
+                    )
+                    assert len(result) == k, f"Requested k={k} tokens, got {len(result)}. Use the supplied k."
+                    assert result == scores.argsort(descending=True)[:k].tolist(), (
+                        f"Check the vocabulary order for token {token}, sense {sense}, k={k}. Put the highest score first."
+                    )
 
     check(fn)
     _must_fail(check, lambda m, tok, sense, k: fn(m, tok, 1 - sense, k), "sense_top_tokens (the other sense)")
     _must_fail(check, lambda m, tok, sense, k: (m.table[tok, sense] @ m.lm_head.weight.T).topk(k).values.tolist(), "sense_top_tokens (scores, not ids)")
+    _must_fail(check, lambda m, tok, sense, k: fn(m, tok, sense, 3), "sense_top_tokens (fixed k)")
+    _must_fail(check, lambda m, tok, sense, k: t.tensor(fn(m, tok, sense, k)), "sense_top_tokens (tensor)")
     passed("test_sense_top_tokens")
 
 
@@ -314,7 +379,7 @@ def test_edit_sense(fn) -> None:
 
 def test_edit_effects(edit_sense, fn) -> None:
     model = _FakeBackpack()
-    prompts = [t.tensor([[2, 5, 1]]), t.tensor([[0, 2, 2]])]
+    prompts = [t.tensor([[2, 5, 1]]), t.tensor([[0, 2, 2]]), t.tensor([[1, 4, 2, 3]])]
     texts = [t.tensor([[2, 4, 3, 2]]), t.tensor([[1, 0, 5, 2, 1]])]
     he, she = 1, 4
 
@@ -333,9 +398,21 @@ def test_edit_effects(edit_sense, fn) -> None:
         for token, sense, scale in ((2, 1, 0.0), (2, 0, -1.0), (4, 1, 0.0)):
             got = f(model, prompts, texts, token, sense, scale, he, she)
             want = oracle(token, sense, scale)
-            assert np.allclose(got, want, atol=1e-5), f"expected {want}, got {tuple(got)}"
+            assert len(got) == 2, "Return the gap change and loss change separately."
+            assert np.isclose(got[0], want[0], atol=1e-5), (
+                f"Expected gap change {want[0]:.5g}, got {got[0]:.5g}. Use she minus he at each prompt's final position, after minus before."
+            )
+            assert np.isclose(got[1], want[1], atol=1e-5), (
+                f"Expected loss change {want[1]:.5g}, got {got[1]:.5g}. Average each sentence first, then weight the sentences equally."
+            )
 
     check(fn)
+    def token_weighted(m, p, o, tk, s, sc, h, sh):
+        gap, _ = fn(m, p, o, tk, s, sc, h, sh)
+        changes = [lm_loss(edit_sense(m, ids, tk, s, sc), ids) - lm_loss(edit_sense(m, ids, tk, s, 1.0), ids) for ids in o]
+        return gap, np.average(changes, weights=[ids.shape[1] - 1 for ids in o])
+
+    _must_fail(check, token_weighted, "edit_effects (pools tokens across sentences)")
     _must_fail(check, lambda m, p, o, tk, s, sc, h, sh: tuple(reversed(fn(m, p, o, tk, s, sc, h, sh))), "edit_effects (pair in the wrong order)")
     _must_fail(check, lambda m, p, o, tk, s, sc, h, sh: fn(m, p, o, tk, s, sc, sh, h), "edit_effects (he minus she)")
     passed("test_edit_effects")
@@ -374,6 +451,15 @@ def test_interchange(fn) -> None:
     check(fn)
     _must_fail(check, lambda b, s, sub: fn(s, b, sub), "interchange (roles swapped)")
     _must_fail(check, lambda b, s, sub: fn(b, s, [i for i in range(4) if i not in sub]), "interchange (complement of the subspace)")
+    # A swap can look right in the forward pass but have no gradient back to the source during IIT.
+    b, s = base.clone().requires_grad_(), source.clone().requires_grad_()
+    out = fn(b, s, [1, 3])
+    assert out.requires_grad, "Training the calculator needs a differentiable swap."
+    grad_b, grad_s = t.autograd.grad(out.sum(), (b, s), allow_unused=True)
+    mask = t.tensor([[0.0, 1.0, 0.0, 1.0]]).expand_as(b)
+    assert grad_s is not None and grad_b is not None, "Do not detach either input. Both passes must receive gradients."
+    t.testing.assert_close(grad_s, mask, msg="Gradients for swapped columns should reach the source.")
+    t.testing.assert_close(grad_b, 1 - mask, msg="Only the untouched columns should send gradients to the base.")
     passed("test_interchange")
 
 
@@ -440,9 +526,41 @@ def test_train_iit(model_cls, train) -> None:
         assert ((plain(x_test) - y).abs() < 0.5).float().mean() > 0.9, "the task loss must still be trained"
         assert iia(plain, list(range(8))) < 0.3, "with weight 0 there is no reason for the subspace to carry 2a"
 
+    # Compute a short reference trajectory on the same inputs without the student's
+    # swap or loss helpers. Only units 0..7 come from the permuted rows.
+    t.manual_seed(0)
+    initial = model_cls()
+    expected = deepcopy(initial)
+    optimizer = t.optim.Adam(expected.parameters(), lr=0.01)
+    generator = t.Generator().manual_seed(3)
+    base = x_train[:12]
+    for _ in range(4):
+        source = base[t.randperm(len(base), generator=generator)]
+        optimizer.zero_grad()
+        swapped = t.cat((expected.hidden(source)[:, :8], expected.hidden(base)[:, 8:]), dim=1)
+        task_mse = nn.functional.mse_loss(expected(base), 2 * base[:, 0] + base[:, 1])
+        swap_mse = nn.functional.mse_loss(expected.readout(swapped), 2 * source[:, 0] + base[:, 1])
+        ((task_mse + 0.25 * swap_mse) / 81).backward()
+        optimizer.step()
+
+    def check_weight(train_fn):
+        got = train_fn(deepcopy(initial), base, list(range(8)), 0.25, steps=4, lr=0.01, seed=3)
+        t.testing.assert_close(
+            nn.utils.parameters_to_vector(got.parameters()),
+            nn.utils.parameters_to_vector(expected.parameters()),
+            atol=2e-5, rtol=1e-4,
+            msg=(
+                "Updates differ at iit_weight=0.25. Seed once with the supplied seed, draw a fresh "
+                "source permutation per step, and multiply the interchange loss once by its weight."
+            ),
+        )
+
+    check_weight(train)
+    _must_fail(check_weight, lambda m, x, sub, w, **kw: train(m, x, sub, 1.0, **kw), "train_iit (treats the weight as a switch)")
+    _must_fail(check_weight, lambda m, x, sub, w, **kw: train(m, x, sub, w**2, **kw), "train_iit (squares the weight)")
+    _must_fail(check_weight, lambda m, x, sub, w, **kw: train(m, x, sub, w, **(kw | {"seed": 0})), "train_iit (fixed seed)")
+    _must_fail(check_weight, lambda m, x, sub, w, **kw: train(m, x, list(range(8, 16)), w, **kw), "train_iit (wrong block)")
     check(train)
-    _must_fail(check, lambda m, x, sub, w, **kw: train(m, x, sub, 0.0, **kw), "train_iit (ignores the weight)")
-    _must_fail(check, lambda m, x, sub, w, **kw: train(m, x, list(range(8, 16)), w, **kw), "train_iit (aims at the wrong subspace)")
     passed("test_train_iit")
 
 
@@ -450,12 +568,20 @@ def test_interchange_accuracy(model_cls, fn, interchange, counterfactual_target)
     exact = _Exact()
     x = t.tensor([[3.0, 1.0], [5.0, 4.0], [2.0, 8.0], [9.0, 0.0]])
 
+    class HalfOff(_Exact):
+        def readout(self, h):
+            return super().readout(h) + 0.5
+
     def check(f):
         assert f(exact, x, [0]) == 1.0, "the exact network is perfect on the subspace that holds a"
         wrong = f(exact, x, [1])
         want = np.mean([abs(2 * xb[0] + xs[1] - (2 * xs[0] + xb[1])) < 0.5 for xb in x for xs in x])
         assert abs(wrong - want) < 1e-9, f"on the wrong subspace the pairs only agree by luck: expected {want}, got {wrong}"
         assert f(exact, x, []) == np.mean([abs(2 * xb[0] + xb[1] - (2 * xs[0] + xb[1])) < 0.5 for xb in x for xs in x])
+
+        shifted = HalfOff()
+        assert f(shifted, x, [0]) == 0.0, "The boundary is strict. An error exactly equal to 0.5 is a miss."
+        assert f(shifted, x, [0], 0.51) == 1.0, "Use the supplied tolerance, including when it differs from 0.5."
 
     check(fn)
 
@@ -474,4 +600,50 @@ def test_interchange_accuracy(model_cls, fn, interchange, counterfactual_target)
 
     _must_fail(check, wrong_excludes_self_pairs, "interchange_accuracy (leaves out a row paired with itself)")
     _must_fail(check, wrong_against_base_answer, "interchange_accuracy (compares with the base answer)")
+    _must_fail(check, lambda m, x_, sub, tol=0.5: fn(m, x_, sub, 0.5), "interchange_accuracy (ignores tolerance)")
     passed("test_interchange_accuracy")
+
+
+def test_compare_iit(fn) -> None:
+    """Check all three swap conditions and both task scores without fitting a network."""
+    class Reordered(_Exact):
+        # The same exact computation with the roles of the two units reversed.
+        def hidden(self, x):
+            return x.flip(-1)
+
+        def readout(self, h):
+            return 2 * h[:, 1] + h[:, 0]
+
+    class Offset(_Exact):
+        def readout(self, h):
+            return super().readout(h) + 0.5
+
+    x = t.tensor([[3., 1.], [5., 4.], [2., 8.], [9., 0.]])
+    labels = ("target IIA", "ordinary IIA", "control IIA", "trained task accuracy", "ordinary task accuracy")
+
+    def check(f):
+        # With the exact calculator, swapping b only passes for equal 2a - b. All four values are distinct.
+        for trained, ordinary, target, control, expected in (
+            (_Exact(), Reordered(), [0], [1], (1., 0.25, 0.25, 1., 1.)),
+            (Reordered(), _Exact(), [0], [1], (0.25, 1., 1., 1., 1.)),
+            (Reordered(), Offset(), [1], [0], (1., 0., 0.25, 1., 0.)),
+            (Offset(), _Exact(), [0], [1], (0., 1., 0., 0., 1.)),
+        ):
+            got = f(trained, ordinary, x, target, control)
+            assert len(got) == 5, "Return three interchange accuracies and two plain task scores."
+            for name, value, want in zip(labels, got, expected):
+                assert abs(float(value) - want) < 1e-6, (
+                    f"{name} with target units {target}: expected {want}, got {value}. "
+                    "IIA counts ordered pairs after swapping. Plain accuracy counts unmodified rows. "
+                    "Change just the network for the ordinary control or just the units for the block control."
+                )
+
+    def substitutes_task_for_swap(*args):
+        _, ordinary, control, plain, other = fn(*args)
+        return plain, ordinary, control, plain, other
+
+    check(fn)
+    _must_fail(check, substitutes_task_for_swap, "compare_iit (reports plain task accuracy as target IIA)")
+    _must_fail(check, lambda m, o, x_, sub, c: fn(m, m, x_, sub, c), "compare_iit (reuses the trained network)")
+    _must_fail(check, lambda m, o, x_, sub, c: fn(m, o, x_, sub, sub), "compare_iit (reuses the target block)")
+    passed("test_compare_iit")
