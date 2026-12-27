@@ -247,6 +247,7 @@ WRONG = {
         "donors changed in place": lambda: donors_changed_in_place,
     },
     "test_score_grid": {
+        "codes only as a list": lambda: edited(S.score_grid, ("[int(code) for code in codes]", "codes")),
         "codes that nobody has are dropped first": lambda: edited(S.score_grid, ("utils.codes_in(grid[i][j])", "[c for c in utils.codes_in(grid[i][j]) if c in codes]")),
         "first code counts": lambda: edited(S.score_grid, ("len(given) == 1", "len(given) >= 1")),
         "code of the state's message": lambda: edited(S.score_grid, ("np.arange(n)[None, :]", "np.arange(n)[:, None]")),
@@ -271,6 +272,7 @@ WRONG = {
         "the state comes along": lambda: edited(S.paste_entries, ("into.recurrent", "source.recurrent")),
     },
     "test_rg_lru": {
+        "old state detached": lambda: _detached_rg_lru,
         "states before their write": lambda: lambda x, a, w, s=None: _states_before(*S.rg_lru(x, a, w, s), s),
         "bfloat16 inside, float32 at the end": lambda: lambda x, a, w, s=None: _coarse_rg_lru(x, a, w, s),
         "gates detached": lambda: lambda x, a, w, s=None: S.rg_lru(x, a.detach(), w.detach(), s),
@@ -297,6 +299,7 @@ WRONG = {
     },
     "test_slstm_memory": {
         "gates detached": lambda: lambda z, i, f: S.slstm_memory(z, i.detach(), f.detach()),
+        "old writes detached": lambda: lambda z, i, f: S.slstm_memory(t.cat([z[:, :-1].detach(), z[:, -1:]], 1), i, f),
         "no normaliser": lambda: lambda z, i, f: S.slstm_memory(z, i, f) * t.logcumsumexp(i - f.cumsum(1), 1).add(f.cumsum(1)).exp(),
         "gates exponentiated on their own": lambda: lambda z, i, f: _plain_slstm(z, i.exp(), f.exp()),
         "forget gate of the write itself": lambda: lambda z, i, f: S.slstm_memory(z, i + f, f),
@@ -306,6 +309,8 @@ WRONG = {
         "gates detached": lambda: lambda q, k, v, i, f: S.mlstm_memory(q, k, v, i.detach(), f.detach()),
         "no floor": lambda: edited(S.mlstm_memory, (".abs().clamp_min(1.0)", ".abs()")),
         "floor without the absolute value": lambda: edited(S.mlstm_memory, (".abs().clamp_min(1.0)", ".clamp_min(1.0)")),
+        "divisor fixed at two": lambda: edited(S.mlstm_memory, ("math.sqrt(k.shape[-1])", "2.0")),
+        "old writes detached": lambda: lambda q, k, v, i, f: S.mlstm_memory(q, k, t.cat([v[:, :-1].detach(), v[:, -1:]], 1), i, f),
         "keys not scaled": lambda: edited(S.mlstm_memory, (" / math.sqrt(k.shape[-1])", "")),
         "sees the future": lambda: edited(S.mlstm_memory, ("log_kept.masked_fill(~past, -t.inf).exp()", "log_kept.exp()")),
         "future removed after the exponential": lambda: edited(S.mlstm_memory, ("log_kept.masked_fill(~past, -t.inf).exp()", "log_kept.exp().tril()")),
@@ -320,6 +325,7 @@ WRONG = {
         "the shift left out": lambda: lambda partners, *args, **kw: S.partner_table([p for p in partners if "shift" not in p], *args, **kw),
         "places exchanged": lambda: edited(S.partner_table, ('if place == "under" else', 'if place != "under" else')),
         "attention trained twice": lambda: edited(S.partner_table, ('if partner == "attention" and place == "over":', "if False:")),
+        "trained on the other task": lambda: edited(S.partner_table, ("train(layers, task, cores", 'train(layers, "under a heading" if task == "next door" else "next door", cores')),
         "trained on one task only": lambda: edited(S.partner_table, ("train(layers, task, cores", 'train(layers, "next door", cores')),
     },
 }
@@ -328,6 +334,15 @@ WRONG = {
 def _states_before(states, last, old):
     first = t.zeros_like(states[:, :1]) if old is None else old[:, None].to(states.dtype)
     return t.cat([first, states[:, :-1]], 1), last
+
+
+def _detached_rg_lru(x, log_a, write_gate, state=None):
+    out = []
+    for step in range(x.shape[1]):
+        now = slice(step, step + 1)
+        states, state = S.rg_lru(x[:, now], log_a[:, now], write_gate[:, now], None if state is None else state.detach())
+        out.append(states)
+    return t.cat(out, 1), state
 
 
 def _coarse_rg_lru(x, log_a, write_gate, state=None):

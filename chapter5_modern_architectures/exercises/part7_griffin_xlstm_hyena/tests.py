@@ -5,6 +5,7 @@ from __future__ import annotations
 import itertools
 import math
 
+import numpy as np
 import torch as t
 from torch import Tensor
 
@@ -80,9 +81,15 @@ def test_score_grid(score_grid):
     assert code[1, 2] == -1, "1234 is nobody's code: give it -1"
     assert code.tolist() == [[0, 1, -1], [0, 1, -1], [2, 1, 2]], f"code: got {code.tolist()}"
     assert both.tolist() == [[1, 1, 0], [0, 1, 0], [0, 1, 0]], f"both needs the language of the row's message AND the code of the column's message: got {both.tolist()}"
+    result_code = code
     mixed = [["Le code de la porte est 4817, pas 1234.", grid[0][1]], [grid[1][0], grid[1][1]]]  # one of the four codes and one that nobody has
     _, code, both = (t.as_tensor(x).double() for x in score_grid(mixed, languages[:2], codes[:2]))
     assert code[0, 0] == -1 and both[0, 0] == 0, "a reply that gives a right code and another one hasn't answered the question, even if nobody has the other one: give it -1"
+    try:
+        again = score_grid(grid, languages, np.array(codes))
+    except (AttributeError, ValueError) as error:
+        raise AssertionError(f"`codes` can also be a NumPy array, as in the next cell. Turn it into a list first ({error})") from error
+    assert t.equal(t.as_tensor(again[1]).double(), result_code), "the same codes as a NumPy array give a different result"
     print("All tests in `test_score_grid` passed!")
 
 
@@ -157,6 +164,11 @@ def _explicit_rg_lru(x: Tensor, log_a: Tensor, write_gate: Tensor, state: Tensor
     return out
 
 
+def _check_learns_from_the_first_write(out: Tensor, written: Tensor) -> None:
+    (gradient,) = t.autograd.grad(out[:, -1].sum(), written)
+    assert gradient[:, 0].abs().max() > 0, "the last output gets no gradient from the first write: don't detach the old memory, or training can't learn what to keep"
+
+
 def test_rg_lru(rg_lru):
     gen = t.Generator().manual_seed(1)
     x, log_a = t.randn(2, 7, 5, generator=gen), -t.rand(2, 7, 5, generator=gen) * 1.5 - 0.01
@@ -185,6 +197,7 @@ def test_rg_lru(rg_lru):
     inputs = [z.clone().requires_grad_() for z in (x, log_a, write_gate)]
     rg_lru(*inputs, None)[0].sum().backward()
     assert all(z.grad is not None for z in inputs), "no gradient reaches x, log_a or write_gate, so the gates could never be trained"
+    _check_learns_from_the_first_write(rg_lru(inputs[0], inputs[1], inputs[2], None)[0], inputs[0])
     print("All tests in `test_rg_lru` passed!")
 
 
@@ -276,6 +289,8 @@ def test_slstm_memory(slstm_memory):
     strong[:, 4] += 30
     _close(slstm_memory(z, strong, log_f)[:, 4], z[:, 4], "a write with a huge input gate replaces everything before it")
     _check_long_text_gradients(slstm_memory, [t.randn(1, 200, 2, generator=gen), t.zeros(1, 200, 2), t.full((1, 200, 2), -2.0)])
+    z = z.clone().requires_grad_()
+    _check_learns_from_the_first_write(slstm_memory(z, log_i, log_f), z)
     print("All tests in `test_slstm_memory` passed!")
 
 
@@ -297,6 +312,11 @@ def test_mlstm_memory(mlstm_memory):
         assert scale < 1 or (min(floored) < -1 and max(floored) > 1)
         _close(mlstm_memory(q, scale * k, v, log_i, log_f), expected, name)
     _check_long_text_gradients(mlstm_memory, [new(1, 200, 4), new(1, 200, 4), new(1, 200, 3), t.zeros(1, 200), t.full((1, 200), -2.0)])
+    q, k, v, short = new(1, 1, 9) * 0.3, new(1, 1, 9), new(1, 1, 3), t.zeros(1, 1)
+    agreement = (q * k).sum(-1, keepdim=True) / 3.0  # 3 = sqrt(9)
+    _close(mlstm_memory(q, k, v, short, short), agreement * v / agreement.abs().clamp_min(1), "one write with keys of width 9 (divide by the square root of the width, whatever it is)")
+    q, k, v = new(1, 6, 4), new(1, 6, 4), new(1, 6, 3).requires_grad_()
+    _check_learns_from_the_first_write(mlstm_memory(q, k, v, t.zeros(1, 6), t.full((1, 6), -0.1)), v)
     print("All tests in `test_mlstm_memory` passed!")
 
 
@@ -330,9 +350,11 @@ def test_partner_table(partner_table):
         assert given_cores is cores, "hand `cores` on to `train`"
         assert "device" in settings, "pass `device=device` to `train`: without it the toys train on the CPU, and the table takes hours"
         trained.append((tuple(layers), task))
-        return tuple(layers)
+        return tuple(layers), task
 
-    def accuracy(layers, task, **settings):
+    def accuracy(toy, task, **settings):
+        layers, trained_on = toy
+        assert trained_on == task, f"a toy that was trained on {trained_on!r} is measured on {task!r}: use the same task for both"
         return [float(len(layers[0])), float(len(layers[1])), float(len(task))]  # tells which toy was measured on which task
 
     table = partner_table(partners, cores, train=train, accuracy=accuracy)
@@ -340,7 +362,7 @@ def test_partner_table(partner_table):
     for partner in partners:
         for task, place in (("next door", "under"), ("next door", "over"), ("under a heading", "under")):
             layers = (partner, "attention") if place == "under" else ("attention", partner)
-            expected[task, partner, place] = accuracy(layers, task)
+            expected[task, partner, place] = accuracy((layers, task), task)
     assert ("under a heading", "RG-LRU", "over") not in table, "on the second task, train only the partners under attention"
     assert set(table) == set(expected), f"missing entries: {sorted(set(expected) - set(table))}; too many: {sorted(set(table) - set(expected))}"
     for key, scores in expected.items():
