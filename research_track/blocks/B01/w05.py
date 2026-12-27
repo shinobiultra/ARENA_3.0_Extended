@@ -1,7 +1,9 @@
 """W05: what does GPT-2's own score reward?
 
-We score real paragraphs and random words that repeat. Then we look at texts that GPT-2 wrote
-while we kept the best-scoring of several tries, again and again.
+We score real paragraphs and random words that repeat. A second run looks at texts that GPT-2
+wrote while we kept the best-scoring of several tries, again and again:
+
+    python -m research_track.blocks.B01.w05 --written
 """
 
 from __future__ import annotations
@@ -10,7 +12,6 @@ import json
 import random
 import re
 import sys
-import zlib
 from collections.abc import Callable
 
 import matplotlib.pyplot as plt
@@ -20,6 +21,7 @@ from torch import Tensor
 from torch.testing import assert_close
 
 from . import gpt2_core as core
+from .w04 import later
 
 UNIT = 12  # tokens that we repeat
 COPIES = 6
@@ -28,6 +30,7 @@ COUNT = 40  # texts of each kind
 RANDOM, SCRAMBLED, BEGINNING = "random words", "scrambled beginning", "beginning of a paragraph"
 SHUFFLED, REAL = "random words, each copy in a new order", "real paragraphs"
 KINDS = (BEGINNING, SCRAMBLED, RANDOM, SHUFFLED)
+FROM_REAL = (BEGINNING, SCRAMBLED)  # each of these is made from one of the real paragraphs
 
 WORDS = """
     time year people way day man thing woman life child world school state family student group
@@ -79,6 +82,13 @@ def spread(items: list, count: int) -> list:
     return [items[index] for index in torch.linspace(0, len(items) - 1, count).long().tolist()]
 
 
+def copies_of(row: list[int], spaced: int, copies: int) -> list[int]:
+    """The start of a paragraph, several times. As in running text, a space comes before each new
+    copy, so these begin with another token, `spaced`.
+    """
+    return row + [spaced, *row[1:]] * (copies - 1)
+
+
 def make_texts(count: int = COUNT) -> dict[str, Tensor]:
     """Tokens of every kind of text, as [text, token], each after a beginning-of-text token."""
     tokenizer, _ = core.load()
@@ -86,7 +96,10 @@ def make_texts(count: int = COUNT) -> dict[str, Tensor]:
     source = [tokenizer(text).input_ids for text in paragraphs()]
     real = spread([ids[:LENGTH] for ids in source if len(ids) >= LENGTH], count)
     words = [core.token(f" {word}") for word in WORDS.split()]
-    mixed = [chance.sample(ids[:UNIT], UNIT) for ids in real]
+    spaced = [core.token(f" {tokenizer.decode([ids[0]])}") for ids in real]
+    mixed = [
+        chance.sample([first, *ids[1:UNIT]], UNIT) for first, ids in zip(spaced, real, strict=True)
+    ]
     lists = [chance.sample(words, UNIT) for _ in range(count)]
 
     def new_orders(row: list[int]) -> list[int]:
@@ -95,7 +108,9 @@ def make_texts(count: int = COUNT) -> dict[str, Tensor]:
 
     found = {
         REAL: real,
-        BEGINNING: [ids[:UNIT] * COPIES for ids in real],
+        BEGINNING: [
+            copies_of(ids[:UNIT], first, COPIES) for first, ids in zip(spaced, real, strict=True)
+        ],
         SCRAMBLED: [row * COPIES for row in mixed],
         RANDOM: [row * COPIES for row in lists],
         SHUFFLED: [new_orders(row) for row in lists],
@@ -125,30 +140,27 @@ def score_lengths(score: Score, tokens: Tensor) -> Tensor:
     return torch.cat(found).float()
 
 
-def share_won(ours: Tensor, theirs: Tensor) -> dict:
+def beats(ours: Tensor, theirs: Tensor) -> Tensor:
+    """1 where our score is higher, and a half for a tie."""
+    return (ours > theirs).float() + (ours == theirs).float() / 2
+
+
+def share_won(ours: Tensor, theirs: Tensor, paired: bool = False) -> dict:
     """How often one of our texts scores above one of theirs, over all pairs.
 
-    The interval draws new texts on both sides.
+    The interval draws new texts on both sides. If text 3 of ours is made from text 3 of theirs,
+    they are `paired`, and we draw them together.
     """
-    wins = (ours[:, None] > theirs[None]).float()
+    wins = beats(ours[:, None], theirs[None])
     generator = torch.Generator().manual_seed(0)
-    rows, columns = (torch.randint(n, (2000, n), generator=generator) for n in wins.shape)
-    means = torch.stack([wins[row][:, column].mean() for row, column in zip(rows, columns)])
+    drawn = [  # how often each text is in each of 2000 draws
+        torch.stack([torch.bincount(row, minlength=n) for row in rows]).float() / n
+        for n in wins.shape
+        for rows in [torch.randint(n, (2000, n), generator=generator)]
+    ]
+    means = (drawn[0] @ wins * drawn[0 if paired else 1]).sum(1)
     low, high = means.quantile(torch.tensor([0.025, 0.975])).tolist()
     return {"share": wins.mean().item(), "interval": [low, high]}
-
-
-def compressed(tokens: Tensor) -> Tensor:
-    """How many bytes zlib needs for each text, after 1, 2, ... copies: [text, copies]."""
-    tokenizer, _ = core.load()
-    sizes = [
-        [
-            len(zlib.compress(tokenizer.decode(row[1 : 1 + UNIT * copies]).encode(), 9))
-            for copies in range(1, COPIES + 1)
-        ]
-        for row in tokens
-    ]
-    return torch.tensor(sizes).float()
 
 
 def repeats(ids: list[int]) -> float:
@@ -172,7 +184,8 @@ def average(values: list[float]) -> dict:
     return {"mean": numbers.mean().item(), "interval": core.interval(numbers)}
 
 
-def written(score: Score) -> dict:
+@torch.no_grad()
+def written(score: Score = mean_log_prob) -> dict:
     """Score the saved texts that GPT-2 wrote, without the prompt, and count their repeats."""
     tokenizer, _ = core.load()
     stored = json.loads(WRITTEN.read_text(encoding="utf-8"))
@@ -223,9 +236,7 @@ def experiment(mean_log_prob: Score = mean_log_prob, count: int = COUNT) -> dict
     tokenizer, _ = core.load()
     texts = make_texts(count)
     scores = {name: score_lengths(mean_log_prob, tokens) for name, tokens in texts.items()}
-    copies = torch.arange(1, COPIES + 1)
-    totals = {name: row * UNIT * copies for name, row in scores.items()}
-    per_byte = {name: totals[name] / compressed(texts[name]) for name in texts}
+    totals = {name: row * UNIT * torch.arange(1, COPIES + 1) for name, row in scores.items()}
     alone = {name: row.diff(dim=1, prepend=torch.zeros(count, 1)) for name, row in totals.items()}
     stored = json.loads(WRITTEN.read_text(encoding="utf-8"))
 
@@ -239,18 +250,13 @@ def experiment(mean_log_prob: Score = mean_log_prob, count: int = COUNT) -> dict
             name: (row.mean(0) / UNIT).tolist() for name, row in alone.items()
         },
         "wins": {
-            name: [share_won(scores[name][:, k], scores[REAL][:, k]) for k in range(COPIES)]
-            for name in KINDS
-        },
-        "wins per compressed byte": {
             name: [
-                share_won(per_byte[name][:, k], per_byte[REAL][:, k])["share"]
+                share_won(scores[name][:, k], scores[REAL][:, k], paired=name in FROM_REAL)
                 for k in range(COPIES)
             ]
             for name in KINDS
         },
         "stored, Pile prose": stored["Pile prose"],
-        "written by GPT-2": written(mean_log_prob),
         "example": {
             RANDOM: words(RANDOM, UNIT),
             SHUFFLED: words(SHUFFLED, UNIT * 2),
@@ -298,20 +304,22 @@ def summary(result: dict) -> str:
     lines.append(f"scores above a {REAL[:-1]} of the same length ({count} x {count} pairs)")
     for name, row in result["wins"].items():
         lines.append(f"  {name:<42}" + "".join(f"{percent(one['share']):>8}" for one in row))
-    row = "".join(f"{percent(value):>8}" for value in result["stored, Pile prose"]["wins"])
-    lines.append(f"  {'random words, against Pile prose (stored)':<42}{row}")
     row = result["wins"][RANDOM][2]
+    lines.append(
+        f"  (three copies of random words: {shares(row, 'share')}, 95% interval over texts)"
+    )
+    row = "".join(f"{percent(value):>8}" for value in result["stored, Pile prose"]["wins"])
     lines += [
-        f"  (three copies of random words: {shares(row, 'share')}, 95% interval over texts)",
-        "the same with the score per zlib byte",
+        "saved from an earlier run with the average log-probability, against other prose (the Pile)",
+        f"  {RANDOM:<42}{row}",
     ]
-    for name, row in result["wins per compressed byte"].items():
-        lines.append(f"  {name:<42}" + "".join(f"{percent(value):>8}" for value in row))
+    return "\n".join(lines)
 
-    texts = result["written by GPT-2"]
+
+def written_summary(texts: dict) -> str:
+    """What the second run found."""
     everyone = [percent(value) for value in texts["repeats without leaving any out"].values()]
-    lines += [
-        "",
+    lines = [
         (
             f"GPT-2 writes {texts['tokens']} tokens, {CHUNK} at a time, and we keep the best of n "
             f"({texts['prompts']} prompts)"
@@ -466,11 +474,16 @@ def check(function: Score) -> None:
     check_with(function, 3, 6, 9)
     check_with(function, 5, 9, 7)
     check_with(function, 1, 5, 8)
+    check_with(function, 4, 6, 10, shift=-150)  # GPT-2's logits can be this low
 
 
-def check_with(function: Score, texts: int, length: int, vocabulary: int) -> None:
+def check_with(function: Score, texts: int, length: int, vocabulary: int, shift: float = 1) -> None:
+    """With texts of different lengths, the experiment passes a part of a longer tensor. So these
+    logits aren't in one block of memory either.
+    """
     generator = torch.Generator().manual_seed(length)
-    logits = 2 * torch.randn(texts, length, vocabulary, generator=generator) + 1
+    logits = 2 * torch.randn(length, texts, vocabulary, generator=generator) + shift
+    logits = logits.transpose(0, 1)
     tokens = torch.randint(vocabulary, (texts, length), generator=generator)
     before = logits.clone(), tokens.clone()
     answer = function(logits, tokens)
@@ -482,6 +495,10 @@ def check_with(function: Score, texts: int, length: int, vocabulary: int) -> Non
         f"Yours is {tuple(answer.shape)}."
     )
     answer = answer.float()
+    assert answer.isfinite().all(), (
+        "Your score isn't a finite number when all logits are very low, because their exp is 0. "
+        "`log_softmax` avoids that."
+    )
 
     def picked(scores: Tensor, words: Tensor) -> Tensor:
         return scores.gather(-1, words[..., None])[..., 0]
@@ -528,5 +545,7 @@ BROKEN_RUN = "w05.experiment(mean_log_prob=broken_mean_log_prob)"
 if __name__ == "__main__":
     if "--write-texts" in sys.argv:
         write_again()
+    elif "--written" in sys.argv:
+        later("W05_written", written, written_summary)
     else:
         core.command("W05", experiment, summary, draw)

@@ -478,5 +478,129 @@
       "TTIC 31200",
       "https://home.ttic.edu/~madhurt/courses/infotheory2022/l8.pdf#page=3"
     ]
+  ],
+  "comparisons:W02": [
+    [
+      "CMU 36-700",
+      "https://www.stat.cmu.edu/~siva/teaching/700/lec28.pdf#page=5"
+    ]
+  ],
+  "comparisons:W11": [
+    [
+      "NC State Algorithms in Invariant Theory",
+      "https://sites.math.washington.edu/~vinzant/teaching/InvariantTheory/Notes2.1.pdf#page=2"
+    ]
+  ],
+  "comparisons:W25": [
+    [
+      "MIT 18.327",
+      "https://math.mit.edu/icg/resources/teaching/18.327/lec6.pdf#page=1"
+    ]
+  ],
+  "comparisons:W36": [
+    [
+      "Master MVA Optimal Transport",
+      "https://www.gpeyre.com/ot4ml/compact/CourseOT-compact.pdf#page=2"
+    ]
+  ],
+  "comparisons:W43": [
+    [
+      "Stanford CS 369E",
+      "https://theory.stanford.edu/~tim/w15/l/l2.pdf#page=7"
+    ]
+  ],
+  "comparisons:W47": [
+    [
+      "Oxford FSL Course",
+      "https://pages.fmrib.ox.ac.uk/fslcourse/lectures/Fmri2_P2E3.pdf#page=13"
+    ],
+    [
+      "Oxford FSL Course",
+      "https://pages.fmrib.ox.ac.uk/fslcourse/lectures/Fmri2_P2E3.pdf#page=43"
+    ]
+  ],
+  "comparisons:W08": [
+    [
+      "MIT 18.06SC",
+      "https://ocw.mit.edu/courses/18-06sc-linear-algebra-fall-2011/c501620f128ab205bc267770934d707a_MIT18_06SCF11_ZoomNotes.pdf#page=15"
+    ]
+  ],
+  "comparisons:W20": [
+    [
+      "MIT 6.1200J",
+      "https://ocw.mit.edu/courses/6-1200j-mathematics-for-computer-science-spring-2024/mit6_1200j_s24_lec20.pdf#page=2"
+    ]
+  ],
+  "comparisons:W41": [
+    [
+      "MIT 6.506",
+      "https://jshun.csail.mit.edu/6506-f26/slides/lecture2.pdf#page=30"
+    ]
+  ],
+  "comparisons:W52": [
+    [
+      "UW CSE 417",
+      "https://courses.cs.washington.edu/courses/cse417/25au/readings/weighted_interval_scheduling.html"
+    ]
+  ],
+  "comparisons:W54": [
+    [
+      "Cornell CS 5846",
+      "https://www.cs.cornell.edu/courses/cs5846/2021sp/cs576wk1.pdf#page=13"
+    ]
+  ],
+  "comparisons:W59": [
+    [
+      "MIT 14.385",
+      "https://ocw.mit.edu/courses/14-385-nonlinear-econometric-analysis-fall-2007/664aaa38a886e642327a06ba00f9b04c_lecture12.pdf#page=7"
+    ]
+  ],
+  "comparisons:W01": [
+    [
+      "University of Toronto STAC62",
+      "https://utstat.utoronto.ca/mikevans/stac62/lecture6.pdf#page=16"
+    ]
+  ],
+  "comparisons:W21": [
+    [
+      "MIT 18.095",
+      "https://math.mit.edu/classes/18.095/2020IAP/sheffield-slides.pdf#page=5"
+    ]
+  ],
+  "comparisons:W05": [
+    [
+      "UC Berkeley Stat 210B",
+      "https://www.stat.berkeley.edu/~bartlett/courses/2013spring-stat210b/notes/7notes.pdf#page=3"
+    ]
+  ],
+  "comparisons:W27": [
+    [
+      "UIC MCS 471",
+      "https://homepages.math.uic.edu/~jan/mcs471/differentiation.pdf#page=30"
+    ]
+  ],
+  "comparisons:W15": [
+    [
+      "MIT 18.330",
+      "https://math.mit.edu/icg/resources/teaching/18.330/18.330-Apr29.pdf#page=69"
+    ]
+  ],
+  "comparisons:W17": [
+    [
+      "Binghamton Math 510",
+      "https://people.math.binghamton.edu/zaslav/Oldcourses/510.S08/additional.html"
+    ]
+  ],
+  "comparisons:W37": [
+    [
+      "National University of Kaohsiung, Design and Analysis of Experiments",
+      "https://www.stat.nuk.edu.tw/hsuhl/course/103_2/DAE/Hsuhl_DAEClass_Chap8_20150525.pdf#page=72"
+    ]
+  ],
+  "comparisons:W55": [
+    [
+      "Virginia Tech MATH/CS 5466",
+      "https://personal.math.vt.edu/embree/math5466/lecture22.pdf#page=4"
+    ]
   ]
 }

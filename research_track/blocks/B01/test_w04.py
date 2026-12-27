@@ -61,7 +61,19 @@ def with_numpy(states, place, donors, finish, own, new):
     return torch.tensor([kept, moved, 1 - kept - moved]).numpy()
 
 
-@pytest.mark.parametrize("answer", [w04.swap_word, one_prompt_at_a_time, in_one_tensor, with_numpy])
+def one_prompt_in_a_batch(states, place, donors, finish, own, new):
+    """GPT-2 only ever sees a single prompt."""
+    rows = [slice(row, row + 1) for row in range(len(own))]
+    shares = [
+        w04.swap_word(states[row], place, donors[row], finish, own[row], new[row]) for row in rows
+    ]
+    return torch.tensor(shares).mean(0)
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [w04.swap_word, one_prompt_at_a_time, one_prompt_in_a_batch, in_one_tensor, with_numpy],
+)
 def test_check_accepts_correct_answers(answer):
     w04.check(answer)
 
@@ -115,6 +127,22 @@ def signed(hit):
     return answer
 
 
+def another_place(states, place, donors, finish, own, new):
+    """The middle word, wherever the country stands."""
+    return w04.swap_word(states, (states.shape[1] - 1) // 2, donors, finish, own, new)
+
+
+def a_whole_prompt(states, place, donors, finish, own, new):
+    edited = states.clone()
+    edited[place] = donors
+    return w04.swap_word(edited, place, donors, finish, own, new)
+
+
+def forgets_the_edit_one_by_one(states, place, donors, finish, own, new):
+    """Right shapes, wrong states, one prompt at a time."""
+    return one_prompt_in_a_batch(states, place, states[:, place], finish, own, new)
+
+
 def two_shares(*args):
     return w04.swap_word(*args)[:2]
 
@@ -125,6 +153,9 @@ def two_shares(*args):
         (broken(), "best of all words"),
         (in_place, "Clone it first"),
         (forgets_the_edit, "never saw the donors"),
+        (forgets_the_edit_one_by_one, "never saw the donors"),
+        (another_place, "Not yet"),
+        (a_whole_prompt, "holds the prompts, and the second the words"),
         (swapped_answers, "`own` first"),
         (only_the_two, "number of all prompts"),
         (counts, "between 0 and 1"),
@@ -185,7 +216,7 @@ def test_the_copy_matches_a_hook_on_stock_gpt2(model):
 
 @torch.no_grad()
 def test_every_donor_has_the_country_in_the_same_place(model):
-    frames = (w04.PROMPT, w04.LANGUAGE, w04.RIVER, *w04.SENTENCES, *w04.DONORS, *w04.WRONG)
+    frames = (w04.PROMPT, w04.LANGUAGE, w04.NAME, *w04.SENTENCES, *w04.DONORS)
     assert {w04.Prompts(frame, ["France", "Italy"]).place for frame in frames} == {11}
 
 
@@ -194,24 +225,12 @@ def test_you_can_try_a_sentence_of_your_own(model, capsys):
     (mine,) = re.findall(r'w04\.try_sham\("(.+?)"\)', guide())
     w04.try_sham(mine)
     assert mine in (printed := capsys.readouterr().out) and "position" not in printed
-    saved = core.saved("W04")["other donors"][0]
-    w04.try_sham(saved["sentence"])
-    assert f"old capital {w04.of(saved, 'own')}" in capsys.readouterr().out
+    anna = core.saved("W04_donors")["donors"][-1]
+    assert anna["sentence"] == mine and f"old capital {w04.of(anna, 'own')}" in printed
     w04.try_sham("The wine from {} is")
     assert "position changes, too" in capsys.readouterr().out
     with pytest.raises(ValueError, match="where the country goes"):
         w04.try_sham("The wine from France is")
-
-
-@torch.no_grad()
-def test_the_separate_run_gives_the_numbers_in_the_guide(model):
-    """The table with two columns isn't in the saved results, so we run its sentences here."""
-    rows = re.findall(r"(?m)^\| \*(.+) France\* \| (\d+) \|$", guide())
-    assert len(rows) == 7
-    study = w04.Study(w04.swap_word, None)
-    for sentence, kept in rows:
-        states = w04.Prompts(f"{sentence} {{}} is", study.countries).country(w04.AFTER)
-        assert w04.of(study.shares(study.prompts, w04.AFTER, states), "own") == f"{kept} of 36"
 
 
 @torch.no_grad()
@@ -240,14 +259,16 @@ def test_guide_quotes_the_saved_result():
     result = core.saved("W04")
     text, printed = guide(), w04.summary(result)
     parts, curves = result["after eight blocks"], result["curves"]
-    others = [row["own"] for row in result["other prompts"]]
-    plain = result["no example"]
+    plain, (*donors, anna) = result["no example"], core.saved("W04_donors")["donors"]
+    kept = [round(row["own"] * row["prompts"]) for row in donors]
+    for number, row in zip((2, 3, 1, 4), donors, strict=True):  # as the guide lists them
+        sentence = row["sentence"].format("France").removesuffix(" is")
+        assert f"\n{number}. *{sentence}*\n" in text
     rows = (
-        ("Twin: *Italy* from the same prompt", "twin"),
-        ("Easy sham: *France* from the language prompt", "same country, asked about its language"),
-        ("Sham: *France* from the wine sentence", "sham"),
+        ("Twin: *Italy* from the same prompt", w04.TWIN),
+        ("Easy sham: *France* from the language prompt", w04.EASY),
+        ("Sham: *France* from the wine sentence", w04.STRICT),
     )
-    vienna, sweden = result["wrong examples"]
     quotes = [
         *(
             f"| {label} | {round(row['own'] * row['prompts'])} | "
@@ -256,25 +277,48 @@ def test_guide_quotes_the_saved_result():
         ),
         f"{w04.of(parts['twin'], 'new')} is {w04.bounds(parts['twin'], 'new')}",
         f"{w04.of(parts['sham'], 'own')} is {w04.bounds(parts['sham'], 'own')}",
-        *(
-            f"| *{row['sentence'].format('France').removesuffix(' is')}* | "
-            f"{round(row['own'] * row['prompts'])} | {row['says Berlin']} | "
-            f"{round(row['other'] * row['prompts']) - row['says Berlin']} |"
-            for row in result["other donors"]
+        (
+            f"The second. It keeps {w04.of(donors[0], 'own')} old capitals. The third keeps "
+            f"{kept[1]}, the first {kept[2]} and the fourth {kept[3]}."
         ),
-        f"*{vienna['says']}* ({vienna['times']} of {vienna['prompts']})",
-        f"*{sweden['says']}* ({sweden['times']} of {sweden['prompts']})",
-        f"in {w04.percent(min(others))} to {w04.percent(max(others))} of the countries",
         f"in {w04.of(plain[w04.STRICT], 'own')} countries",
+        f"It keeps {w04.of(anna, 'own')} capitals, and GPT-2 says *Berlin* for {anna['says Berlin']}",
     ]
     assert not [quote for quote in quotes if quote not in text]
-    assert parts["sham + average step"]["own"] == 1  # "every old capital back"
-    for name in ("prompt - average step", "zeros", "average of the other countries"):
-        assert parts[name]["says Berlin"] == parts[name]["prompts"]  # "Berlin everywhere"
-    kept = [row["own"] for row in curves[w04.STRICT]]
-    assert min(kept[:5]) > 0.95 and max(kept[7:9]) == 0  # "fine for the first four blocks"
-    for name in ("sham + average step", "other prompts", "wine", "(no example", "zeros"):
+    for name in (w04.ZEROS, w04.AVERAGE):
+        assert parts[name]["says Berlin"] == parts[name]["prompts"]  # "GPT-2 says Berlin as well"
+    sham = [row["own"] for row in curves[w04.STRICT]]
+    assert min(sham[:5]) > 0.95 and max(sham[7:9]) == 0  # what the figure shows
+    for name in ("wine", "(no example", "zeros"):
         assert name in printed
+    for sentence in (*w04.DONORS, "average step"):  # the questions that come later
+        assert sentence.format("...") not in printed
+
+
+def test_guide_quotes_the_other_models():
+    """From the longer run."""
+    rows = [row["first"] for row in core.saved("W04_models").values()]
+    text = guide()
+
+    sham, fourth = (
+        [f"{row['donors'][one]['copied']} of {row['countries']}" for row in rows]
+        for one in (w04.SHAM, w04.DONORS[3])
+    )
+    donors = rows[2]["donors"]
+    others = [donors[one]["copied"] for one in w04.SENTENCES if one != w04.SHAM]
+    assert min(others) > donors[w04.SHAM]["copied"]  # "wine is our hardest sentence"
+    quotes = [
+        f"it keeps {sham[1]} capitals in SmolLM2 and {sham[2]} in Qwen2.5",
+        f"keeps {fourth[1]} and {fourth[2]} in the other two",
+        f"ordinary ones keep {min(others)} to {max(others)} of {rows[2]['countries']} in Qwen2.5",
+    ]
+    assert not [quote for quote in quotes if quote not in text]
+    assert fourth[0].startswith("0 ")  # "which never works in GPT-2"
+    for row in rows:
+        window, wine = row["window"], row["donors"][w04.SHAM]
+        assert window == list(range(min(window), max(window) + 1))  # one window without holes
+        assert row["blocks"] in window and row["blocks"] * 3 == row["of"] * 2
+        assert wine["example"] > (row["countries"] - wine["copied"]) / 2  # "the usual wrong answer"
 
 
 def test_guide_example_matches_the_saved_result():
@@ -293,12 +337,19 @@ def test_guide_example_matches_the_saved_result():
 @torch.no_grad()
 def test_the_mistake_does_what_the_guide_says(model):
     study = w04.Study(broken(), None)
-    sham = w04.two_parts(study, w04.all_donors(study))["sham"]
+    states = w04.Prompts(w04.SHAM, study.countries).country(w04.AFTER)
+    sham = study.shares(study.prompts, w04.AFTER, states)
     assert f"in {w04.of(sham, 'own')} countries the old capital" in guide()
-    assert sham["says Berlin"] == sham["prompts"]
+    assert core.saved("W04")["after eight blocks"][w04.STRICT]["says Berlin"] == sham["prompts"]
 
 
 def test_the_mistake_runs_and_draws(model):
     result = core.readable(w04.experiment(swap_word=broken(), count=3))
     assert "says Berlin" in w04.summary(result)
     assert w04.draw(result).axes
+
+
+def test_the_later_run_prints_every_sentence(model):
+    printed = w04.donors_summary(core.readable(w04.better_donors(count=3)))
+    for sentence in (*w04.DONORS, w04.NAME):
+        assert sentence.format("...") in printed

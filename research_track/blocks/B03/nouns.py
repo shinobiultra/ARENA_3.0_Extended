@@ -37,5 +37,5 @@ SYNONYMS = pairs("""
     gift:present jail:prison sofa:couch illness:disease rock:stone error:mistake student:pupil
     woman:lady man:guy job:occupation money:cash city:town forest:woods trash:garbage
     goal:objective answer:reply speech:lecture author:writer ocean:sea king:monarch soldier:troop
-    bag:sack coat:jacket rabbit:bunny cop:policeman bike:bicycle phone:telephone plane:aircraft
+    bag:sack coat:jacket rabbit:bunny plane:aircraft
     exam:test crime:offense war:conflict""")

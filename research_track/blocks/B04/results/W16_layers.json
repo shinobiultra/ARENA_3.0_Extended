@@ -1,0 +1,942 @@
+{
+ "texts": 12,
+ "layers": {
+  "0": {
+   "active features": 18.125,
+   "copy": {
+    "mean": 0.114,
+    "interval": [
+     0.074,
+     0.157
+    ]
+   },
+   "copy over push": {
+    "random, same distance": {
+     "mean": 5.675,
+     "interval": [
+      4.259,
+      7.207
+     ],
+     "copy is worse in": 12
+    },
+    "even noise": {
+     "mean": 2.638,
+     "interval": [
+      1.914,
+      3.547
+     ],
+     "copy is worse in": 11
+    },
+    "natural noise": {
+     "mean": 1.211,
+     "interval": [
+      0.816,
+      1.834
+     ],
+     "copy is worse in": 8
+    },
+    "without its 10 widest directions": {
+     "mean": 2.027,
+     "interval": [
+      1.351,
+      2.881
+     ],
+     "copy is worse in": 8
+    },
+    "without 10 random directions": {
+     "mean": 1.234,
+     "interval": [
+      0.826,
+      1.885
+     ],
+     "copy is worse in": 8
+    }
+   },
+   "share along the widest": {
+    "copy": 0.069,
+    "natural noise": 0.423
+   },
+   "state from so many blocks earlier": {}
+  },
+  "1": {
+   "active features": 19.921,
+   "copy": {
+    "mean": 0.072,
+    "interval": [
+     0.056,
+     0.091
+    ]
+   },
+   "copy over push": {
+    "random, same distance": {
+     "mean": 3.303,
+     "interval": [
+      3.161,
+      3.498
+     ],
+     "copy is worse in": 12
+    },
+    "even noise": {
+     "mean": 2.096,
+     "interval": [
+      1.902,
+      2.375
+     ],
+     "copy is worse in": 12
+    },
+    "natural noise": {
+     "mean": 0.846,
+     "interval": [
+      0.607,
+      1.131
+     ],
+     "copy is worse in": 6
+    },
+    "without its 10 widest directions": {
+     "mean": 1.303,
+     "interval": [
+      1.151,
+      1.513
+     ],
+     "copy is worse in": 9
+    },
+    "without 10 random directions": {
+     "mean": 0.844,
+     "interval": [
+      0.607,
+      1.143
+     ],
+     "copy is worse in": 6
+    }
+   },
+   "share along the widest": {
+    "copy": 0.1,
+    "natural noise": 0.389
+   },
+   "state from so many blocks earlier": {
+    "1": {
+     "mean": 4.706,
+     "interval": [
+      4.458,
+      4.957
+     ]
+    }
+   }
+  },
+  "2": {
+   "active features": 22.812,
+   "copy": {
+    "mean": 0.227,
+    "interval": [
+     0.176,
+     0.284
+    ]
+   },
+   "copy over push": {
+    "random, same distance": {
+     "mean": 3.557,
+     "interval": [
+      3.065,
+      4.118
+     ],
+     "copy is worse in": 12
+    },
+    "even noise": {
+     "mean": 1.952,
+     "interval": [
+      1.681,
+      2.42
+     ],
+     "copy is worse in": 12
+    },
+    "natural noise": {
+     "mean": 0.507,
+     "interval": [
+      0.383,
+      0.678
+     ],
+     "copy is worse in": 1
+    },
+    "without its 10 widest directions": {
+     "mean": 1.925,
+     "interval": [
+      1.603,
+      2.424
+     ],
+     "copy is worse in": 11
+    },
+    "without 10 random directions": {
+     "mean": 0.507,
+     "interval": [
+      0.379,
+      0.684
+     ],
+     "copy is worse in": 1
+    }
+   },
+   "share along the widest": {
+    "copy": 0.095,
+    "natural noise": 0.37
+   },
+   "state from so many blocks earlier": {
+    "1": {
+     "mean": 0.088,
+     "interval": [
+      0.071,
+      0.105
+     ]
+    },
+    "2": {
+     "mean": 5.106,
+     "interval": [
+      4.725,
+      5.492
+     ]
+    }
+   }
+  },
+  "3": {
+   "active features": 30.927,
+   "copy": {
+    "mean": 0.357,
+    "interval": [
+     0.283,
+     0.436
+    ]
+   },
+   "copy over push": {
+    "random, same distance": {
+     "mean": 4.432,
+     "interval": [
+      3.871,
+      5.093
+     ],
+     "copy is worse in": 12
+    },
+    "even noise": {
+     "mean": 2.015,
+     "interval": [
+      1.537,
+      2.757
+     ],
+     "copy is worse in": 12
+    },
+    "natural noise": {
+     "mean": 0.455,
+     "interval": [
+      0.377,
+      0.549
+     ],
+     "copy is worse in": 0
+    },
+    "without its 3 widest directions": {
+     "mean": 1.375,
+     "interval": [
+      1.167,
+      1.739
+     ],
+     "copy is worse in": 10
+    },
+    "without 3 random directions": {
+     "mean": 0.454,
+     "interval": [
+      0.377,
+      0.548
+     ],
+     "copy is worse in": 0
+    },
+    "without its 10 widest directions": {
+     "mean": 1.865,
+     "interval": [
+      1.524,
+      2.434
+     ],
+     "copy is worse in": 11
+    },
+    "without 10 random directions": {
+     "mean": 0.454,
+     "interval": [
+      0.376,
+      0.547
+     ],
+     "copy is worse in": 0
+    },
+    "without its 50 widest directions": {
+     "mean": 2.076,
+     "interval": [
+      1.602,
+      2.985
+     ],
+     "copy is worse in": 12
+    },
+    "without 50 random directions": {
+     "mean": 0.471,
+     "interval": [
+      0.387,
+      0.57
+     ],
+     "copy is worse in": 0
+    }
+   },
+   "share along the widest": {
+    "copy": 0.093,
+    "natural noise": 0.34
+   },
+   "state from so many blocks earlier": {
+    "1": {
+     "mean": 0.127,
+     "interval": [
+      0.105,
+      0.152
+     ]
+    },
+    "2": {
+     "mean": 0.389,
+     "interval": [
+      0.326,
+      0.462
+     ]
+    },
+    "3": {
+     "mean": 8.806,
+     "interval": [
+      8.487,
+      9.149
+     ]
+    }
+   }
+  },
+  "4": {
+   "active features": 40.328,
+   "copy": {
+    "mean": 0.287,
+    "interval": [
+     0.227,
+     0.359
+    ]
+   },
+   "copy over push": {
+    "random, same distance": {
+     "mean": 3.001,
+     "interval": [
+      2.78,
+      3.247
+     ],
+     "copy is worse in": 12
+    },
+    "even noise": {
+     "mean": 1.794,
+     "interval": [
+      1.55,
+      2.092
+     ],
+     "copy is worse in": 12
+    },
+    "natural noise": {
+     "mean": 0.502,
+     "interval": [
+      0.419,
+      0.587
+     ],
+     "copy is worse in": 0
+    },
+    "without its 10 widest directions": {
+     "mean": 1.596,
+     "interval": [
+      1.411,
+      1.791
+     ],
+     "copy is worse in": 12
+    },
+    "without 10 random directions": {
+     "mean": 0.502,
+     "interval": [
+      0.419,
+      0.588
+     ],
+     "copy is worse in": 0
+    }
+   },
+   "share along the widest": {
+    "copy": 0.082,
+    "natural noise": 0.306
+   },
+   "state from so many blocks earlier": {
+    "1": {
+     "mean": 0.122,
+     "interval": [
+      0.105,
+      0.14
+     ]
+    },
+    "2": {
+     "mean": 0.448,
+     "interval": [
+      0.398,
+      0.498
+     ]
+    },
+    "3": {
+     "mean": 0.893,
+     "interval": [
+      0.789,
+      0.996
+     ]
+    }
+   }
+  },
+  "5": {
+   "active features": 51.362,
+   "copy": {
+    "mean": 0.318,
+    "interval": [
+     0.261,
+     0.38
+    ]
+   },
+   "copy over push": {
+    "random, same distance": {
+     "mean": 2.674,
+     "interval": [
+      2.355,
+      3.064
+     ],
+     "copy is worse in": 12
+    },
+    "even noise": {
+     "mean": 1.44,
+     "interval": [
+      1.279,
+      1.669
+     ],
+     "copy is worse in": 12
+    },
+    "natural noise": {
+     "mean": 0.653,
+     "interval": [
+      0.584,
+      0.732
+     ],
+     "copy is worse in": 0
+    },
+    "without its 10 widest directions": {
+     "mean": 1.43,
+     "interval": [
+      1.307,
+      1.605
+     ],
+     "copy is worse in": 12
+    },
+    "without 10 random directions": {
+     "mean": 0.653,
+     "interval": [
+      0.584,
+      0.731
+     ],
+     "copy is worse in": 0
+    }
+   },
+   "share along the widest": {
+    "copy": 0.076,
+    "natural noise": 0.292
+   },
+   "state from so many blocks earlier": {
+    "1": {
+     "mean": 0.127,
+     "interval": [
+      0.108,
+      0.148
+     ]
+    },
+    "2": {
+     "mean": 0.419,
+     "interval": [
+      0.378,
+      0.46
+     ]
+    },
+    "3": {
+     "mean": 1.068,
+     "interval": [
+      0.987,
+      1.144
+     ]
+    }
+   }
+  },
+  "6": {
+   "active features": 59.633,
+   "copy": {
+    "mean": 0.294,
+    "interval": [
+     0.24,
+     0.355
+    ]
+   },
+   "copy over push": {
+    "random, same distance": {
+     "mean": 2.408,
+     "interval": [
+      2.192,
+      2.68
+     ],
+     "copy is worse in": 12
+    },
+    "even noise": {
+     "mean": 1.505,
+     "interval": [
+      1.366,
+      1.69
+     ],
+     "copy is worse in": 12
+    },
+    "natural noise": {
+     "mean": 0.665,
+     "interval": [
+      0.593,
+      0.753
+     ],
+     "copy is worse in": 0
+    },
+    "without its 10 widest directions": {
+     "mean": 1.423,
+     "interval": [
+      1.294,
+      1.579
+     ],
+     "copy is worse in": 12
+    },
+    "without 10 random directions": {
+     "mean": 0.663,
+     "interval": [
+      0.594,
+      0.748
+     ],
+     "copy is worse in": 0
+    }
+   },
+   "share along the widest": {
+    "copy": 0.074,
+    "natural noise": 0.281
+   },
+   "state from so many blocks earlier": {
+    "1": {
+     "mean": 0.149,
+     "interval": [
+      0.124,
+      0.176
+     ]
+    },
+    "2": {
+     "mean": 0.343,
+     "interval": [
+      0.306,
+      0.381
+     ]
+    },
+    "3": {
+     "mean": 0.764,
+     "interval": [
+      0.704,
+      0.823
+     ]
+    }
+   }
+  },
+  "7": {
+   "active features": 66.224,
+   "copy": {
+    "mean": 0.305,
+    "interval": [
+     0.247,
+     0.369
+    ]
+   },
+   "copy over push": {
+    "random, same distance": {
+     "mean": 2.494,
+     "interval": [
+      2.238,
+      2.83
+     ],
+     "copy is worse in": 12
+    },
+    "even noise": {
+     "mean": 1.309,
+     "interval": [
+      1.172,
+      1.477
+     ],
+     "copy is worse in": 11
+    },
+    "natural noise": {
+     "mean": 0.688,
+     "interval": [
+      0.603,
+      0.788
+     ],
+     "copy is worse in": 1
+    },
+    "without its 10 widest directions": {
+     "mean": 1.181,
+     "interval": [
+      1.052,
+      1.342
+     ],
+     "copy is worse in": 9
+    },
+    "without 10 random directions": {
+     "mean": 0.686,
+     "interval": [
+      0.605,
+      0.782
+     ],
+     "copy is worse in": 1
+    }
+   },
+   "share along the widest": {
+    "copy": 0.076,
+    "natural noise": 0.275
+   },
+   "state from so many blocks earlier": {
+    "1": {
+     "mean": 0.127,
+     "interval": [
+      0.107,
+      0.149
+     ]
+    },
+    "2": {
+     "mean": 0.41,
+     "interval": [
+      0.344,
+      0.479
+     ]
+    },
+    "3": {
+     "mean": 0.647,
+     "interval": [
+      0.582,
+      0.711
+     ]
+    }
+   }
+  },
+  "8": {
+   "active features": 71.184,
+   "copy": {
+    "mean": 0.296,
+    "interval": [
+     0.25,
+     0.35
+    ]
+   },
+   "copy over push": {
+    "random, same distance": {
+     "mean": 2.421,
+     "interval": [
+      2.211,
+      2.677
+     ],
+     "copy is worse in": 12
+    },
+    "even noise": {
+     "mean": 1.251,
+     "interval": [
+      1.153,
+      1.374
+     ],
+     "copy is worse in": 11
+    },
+    "natural noise": {
+     "mean": 0.73,
+     "interval": [
+      0.656,
+      0.819
+     ],
+     "copy is worse in": 0
+    },
+    "without its 10 widest directions": {
+     "mean": 1.083,
+     "interval": [
+      0.998,
+      1.179
+     ],
+     "copy is worse in": 9
+    },
+    "without 10 random directions": {
+     "mean": 0.73,
+     "interval": [
+      0.659,
+      0.817
+     ],
+     "copy is worse in": 0
+    }
+   },
+   "share along the widest": {
+    "copy": 0.087,
+    "natural noise": 0.294
+   },
+   "state from so many blocks earlier": {
+    "1": {
+     "mean": 0.14,
+     "interval": [
+      0.119,
+      0.163
+     ]
+    },
+    "2": {
+     "mean": 0.34,
+     "interval": [
+      0.305,
+      0.381
+     ]
+    },
+    "3": {
+     "mean": 0.742,
+     "interval": [
+      0.64,
+      0.849
+     ]
+    }
+   }
+  },
+  "9": {
+   "active features": 73.597,
+   "copy": {
+    "mean": 0.296,
+    "interval": [
+     0.252,
+     0.346
+    ]
+   },
+   "copy over push": {
+    "random, same distance": {
+     "mean": 2.48,
+     "interval": [
+      2.313,
+      2.672
+     ],
+     "copy is worse in": 12
+    },
+    "even noise": {
+     "mean": 1.192,
+     "interval": [
+      1.084,
+      1.31
+     ],
+     "copy is worse in": 11
+    },
+    "natural noise": {
+     "mean": 0.761,
+     "interval": [
+      0.684,
+      0.85
+     ],
+     "copy is worse in": 1
+    },
+    "without its 10 widest directions": {
+     "mean": 1.027,
+     "interval": [
+      0.925,
+      1.142
+     ],
+     "copy is worse in": 8
+    },
+    "without 10 random directions": {
+     "mean": 0.76,
+     "interval": [
+      0.685,
+      0.848
+     ],
+     "copy is worse in": 1
+    }
+   },
+   "share along the widest": {
+    "copy": 0.095,
+    "natural noise": 0.303
+   },
+   "state from so many blocks earlier": {
+    "1": {
+     "mean": 0.12,
+     "interval": [
+      0.105,
+      0.136
+     ]
+    },
+    "2": {
+     "mean": 0.368,
+     "interval": [
+      0.32,
+      0.419
+     ]
+    },
+    "3": {
+     "mean": 0.664,
+     "interval": [
+      0.592,
+      0.738
+     ]
+    }
+   }
+  },
+  "10": {
+   "active features": 53.917,
+   "copy": {
+    "mean": 0.405,
+    "interval": [
+     0.352,
+     0.467
+    ]
+   },
+   "copy over push": {
+    "random, same distance": {
+     "mean": 2.909,
+     "interval": [
+      2.685,
+      3.178
+     ],
+     "copy is worse in": 12
+    },
+    "even noise": {
+     "mean": 1.442,
+     "interval": [
+      1.374,
+      1.509
+     ],
+     "copy is worse in": 12
+    },
+    "natural noise": {
+     "mean": 0.931,
+     "interval": [
+      0.876,
+      0.999
+     ],
+     "copy is worse in": 4
+    },
+    "without its 10 widest directions": {
+     "mean": 1.19,
+     "interval": [
+      1.119,
+      1.265
+     ],
+     "copy is worse in": 11
+    },
+    "without 10 random directions": {
+     "mean": 0.932,
+     "interval": [
+      0.877,
+      0.999
+     ],
+     "copy is worse in": 4
+    }
+   },
+   "share along the widest": {
+    "copy": 0.123,
+    "natural noise": 0.318
+   },
+   "state from so many blocks earlier": {
+    "1": {
+     "mean": 0.138,
+     "interval": [
+      0.124,
+      0.152
+     ]
+    },
+    "2": {
+     "mean": 0.39,
+     "interval": [
+      0.347,
+      0.435
+     ]
+    },
+    "3": {
+     "mean": 0.776,
+     "interval": [
+      0.681,
+      0.872
+     ]
+    }
+   }
+  },
+  "11": {
+   "active features": 58.062,
+   "copy": {
+    "mean": 0.521,
+    "interval": [
+     0.422,
+     0.635
+    ]
+   },
+   "copy over push": {
+    "random, same distance": {
+     "mean": 3.482,
+     "interval": [
+      2.992,
+      4.103
+     ],
+     "copy is worse in": 12
+    },
+    "even noise": {
+     "mean": 1.574,
+     "interval": [
+      1.451,
+      1.702
+     ],
+     "copy is worse in": 12
+    },
+    "natural noise": {
+     "mean": 1.084,
+     "interval": [
+      0.972,
+      1.22
+     ],
+     "copy is worse in": 8
+    },
+    "without its 10 widest directions": {
+     "mean": 1.313,
+     "interval": [
+      1.18,
+      1.466
+     ],
+     "copy is worse in": 11
+    },
+    "without 10 random directions": {
+     "mean": 1.084,
+     "interval": [
+      0.972,
+      1.22
+     ],
+     "copy is worse in": 8
+    }
+   },
+   "share along the widest": {
+    "copy": 0.131,
+    "natural noise": 0.36
+   },
+   "state from so many blocks earlier": {
+    "1": {
+     "mean": 0.231,
+     "interval": [
+      0.202,
+      0.259
+     ]
+    },
+    "2": {
+     "mean": 0.588,
+     "interval": [
+      0.532,
+      0.646
+     ]
+    },
+    "3": {
+     "mean": 1.031,
+     "interval": [
+      0.959,
+      1.103
+     ]
+    }
+   }
+  }
+ }
+}

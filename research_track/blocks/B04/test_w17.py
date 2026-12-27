@@ -243,7 +243,7 @@ def test_the_moved_copy_misses_by_the_same_distance_at_every_word(model):
 
 
 def guide() -> str:
-    """The W17 section, without the first-round study below it."""
+    """The first exercise of W17, without the second one and the first-round study below it."""
     parts = re.split(r"(?m)^##+ ", README)
     return next(part for part in parts if part.startswith("W17"))
 
@@ -255,12 +255,8 @@ def percent(share):
 def test_guide_quotes_the_saved_result():
     result, text = core.saved("W17"), guide()
     copies, clean = result["copies"], result["job without a copy"]
-    small, third, rival, large = (copies[name] for name in ("768", "3072", "6144", "24576"))
+    third, rival = copies["3072"], copies["6144"]
     moved = copies[w17.MOVED]
-    on = {
-        kind: [row[kind]["active features"] for name, row in copies.items() if name.isdigit()]
-        for kind in ("lists", "pages")
-    }
 
     def row(name, label):
         lists, job = copies[name]["lists"], copies[name]["job"]
@@ -279,23 +275,11 @@ def test_guide_quotes_the_saved_result():
         row("6144", "Dictionary, 6,144 features"),
         row(w17.RANDOM, "Moved in a random direction"),
         row(w17.MATCHED, "Random, same length as the copy"),
-        f"distance *and* length gets {percent(copies[w17.MATCHED]['job']['mean'])} right",
         row(w17.MOVED, "Only coordinate 447 moved"),
-        f"{rival['job']['right']} of {clean['of']} words right with one copy",
+        f"{rival['job']['right']} of {clean['of']} words right with one",
         f"and {moved['job']['right']} with the other",
-        f"both copies explain {percent(rival['pages']['explained'])}",
-        (
-            f"{rival['pages']['divergence']['mean']:.3f} for the dictionary and "
-            f"{moved['pages']['divergence']['mean']:.3f} for the moved coordinate"
-        ),
-        (
-            f"between {min(on['lists']):.0f} and {max(on['lists']):.0f} features on per word of the "
-            f"lists, and between {min(on['pages']):.0f} and {max(on['pages']):.0f} on the course pages"
-        ),
         f"explained variance goes {change(third, rival, 'lists', 'explained')}",
         f"the right words go {change(third, rival, 'job', 'mean')}",
-        f"the six dictionaries explain {change(small, large, 'lists', 'explained')}",
-        f"the same six explain {change(small, large, 'pages', 'explained')}",
     ]
     assert not [quote for quote in quotes if quote not in text]
     for kind in ("pages", "lists"):  # the two copies tie before we round, too
@@ -320,7 +304,12 @@ def test_the_mistake_does_what_the_guide_says(model):
     copies, text = result["copies"], guide()
     shares = {name: percent(row["lists"]["explained"]) for name, row in copies.items()}
     assert f"it now explains {shares[w17.AVERAGE]}" in text
-    assert f"from {shares['768']} to {shares['24576']}" in text
+    right = core.saved("W17")["copies"]
+    before = [percent(right[name]["lists"]["explained"]) for name in ("768", "24576")]
+    assert (
+        f"score {shares['768']} to {shares['24576']} ({before[0]} to {before[1]} with the right "
+        "formula, on all 32 lists)"
+    ) in text
     assert shares["6144"] == shares[w17.MOVED]
     assert f"still tie, now at {shares[w17.MOVED]}" in text
     assert w17.draw(core.readable(result)).axes

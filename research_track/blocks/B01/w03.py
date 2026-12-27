@@ -20,16 +20,16 @@ LENGTH = 128  # words in a text, after the beginning-of-text token
 STEP = 4  # we score every fourth word
 RULES = OWN, NONE, BUT_NEXT = "GPT-2's mask", "no mask", "all but the next word"
 INDUCTION = {5: [1, 5], 6: [9], 7: [2, 10]}  # block: heads, the five that lesson 1.2 finds
-LATER = ((8, 1), (9, 9), (9, 11))  # heads in later blocks that gain on their own
 SENTENCE = "My neighbor keeps her red bicycle in the kitchen because the garage is full of bees."
 
 Rules = Callable[[int], Tensor]
 
 
 def rules(words: int) -> Tensor:
-    """Write down three rules for what a word may read: GPT-2's own mask, no mask at all, and no
-    mask except that no word may read the word right after it. Return True and False in the shape
-    `[3, word, word]`. Entry `[rule, i, j]` is True if word i may read word j.
+    """Write down three rules for what a word may read: GPT-2's own mask, no mask at all, and your
+    control. The control has no mask either, but it bars each word from the one later word that
+    would hand it the answer. Return True and False in the shape `[3, word, word]`. Entry
+    `[rule, i, j]` is True if word i may read word j.
     """
     place = torch.arange(words)
     ahead = place - place[:, None]  # how many words after i does j stand?
@@ -193,21 +193,6 @@ def what_they_copy(text: Text) -> dict:
     return found
 
 
-def one_head(text: Text, index: int, head: int) -> dict:
-    """Open the mask for a single head."""
-    with_mask, without, value = with_and_without(text, index)
-    return text.change(index, torch.where(these([head]), without @ value, with_mask @ value))
-
-
-def far_words(text: Text) -> dict:
-    """Block 0 without a mask: how much attention leaves, and is it the leaving that hurts?"""
-    _, without, value = with_and_without(text, 0)
-    return {
-        "attention on later words": without.triu(1)[:, :, 1:-1].sum(-1).mean().item(),
-        "reads nothing there": text.change(0, without.tril() @ value),
-    }
-
-
 def example(index: int = 7) -> list[dict]:
     """One sentence. Where does the true next word stand in GPT-2's list, and what stands first?"""
     tokenizer, _ = core.load()
@@ -240,8 +225,6 @@ def experiment(rules: Rules = rules, count: int = 12) -> dict:
         "blocks": every_block(text, rules(text.tokens.shape[1]).bool()),
         "next word": next_word_attention(text),
         "blocks 5 to 7": what_they_copy(text),
-        "one later head": {f"{index}.{head}": one_head(text, index, head) for index, head in LATER},
-        "block 0": far_words(text),
         "example": example(),
     }
 
@@ -296,16 +279,6 @@ def summary(result: dict) -> str:
     for name in next(iter(copied.values())):
         cells = "".join(f"{show(row[name]):>22}" for row in copied.values())
         lines.append(f"  {name:<41}{cells}")
-    for head, row in result["one later head"].items():
-        lines.append(f"  no mask for head {head} only: {show(row)}")
-
-    far = result["block 0"]
-    lines += [
-        "",
-        f"block 0 without a mask puts {percent(far['attention on later words'])} on later words",
-        f"  reads them:                    {show(blocks[NONE][0])}",
-        f"  looks there but reads nothing: {show(far['reads nothing there'])}",
-    ]
 
     shown = result["example"]
     wide = [
@@ -378,7 +351,7 @@ def draw(result: dict) -> Figure:
 
 
 def check(function: Rules) -> None:
-    for words in (6, 9):
+    for words in (6, 9, 129):  # 129 is what the experiment asks for
         check_with(function, words)
 
 

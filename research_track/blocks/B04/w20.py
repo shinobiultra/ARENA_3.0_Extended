@@ -28,6 +28,7 @@ APPEARANCES = 10  # the word needs this many in the new text
 COMMON = (10, 20, 50, 200, 1000, 10**9)
 SAMPLE = 20  # appearances of the word that the repaired dashboard shows
 LOOSER = 3  # what if three equal examples are enough, and all other rules stay?
+RESAMPLES = 2000
 PAIRS = 5  # how often a described pair of words has to appear in the new text
 SHOWN_WORDS = (" and", " the", ",", "\n")
 
@@ -151,12 +152,31 @@ def median(values: Tensor) -> float:
     return values.double().quantile(0.5).item()
 
 
-def middle(values: Tensor) -> dict:
-    """The median, and the mean with an interval over features."""
+def resample(rows: Tensor, words: Tensor, statistic: Callable[[Tensor], Tensor]) -> list:
+    """A 95% interval for a statistic of `rows`, which has one row per feature. We draw whole words,
+    because the features of one word aren't independent."""
+    generator = torch.Generator().manual_seed(0)
+    members = [(words == word).nonzero()[:, 0] for word in words.unique()]
+    draws = []
+    for _ in range(RESAMPLES):
+        picks = torch.randint(len(members), (len(members),), generator=generator)
+        draws.append(statistic(rows[torch.cat([members[pick] for pick in picks.tolist()])]))
+    edges = torch.tensor([0.025, 0.975], dtype=torch.float64)
+    return torch.stack(draws).quantile(edges, dim=0).movedim(0, -1).tolist()
+
+
+def middle(values: Tensor, words: Tensor) -> dict:
+    """The median and the mean over features, each with an interval over words."""
+
+    def both(some: Tensor) -> Tensor:
+        return torch.stack([some.quantile(0.5), some.mean()])
+
+    of_median, of_mean = resample(values.double(), words, both)
     return {
         "median": median(values),
         "mean": values.mean().item(),
-        "interval": core.interval(values),
+        "interval": of_mean,
+        "interval of the median": of_median,
     }
 
 
@@ -294,11 +314,11 @@ def experiment(both_ways: BothWays = both_ways, count: int = course_text.COUNT) 
         "words in each half": len(words) // 2,
         "described features": two_rates(every),
         "one-word features": {"features": len(found.feature), "words": len(found.word.unique())},
-        "word makes it fire": middle(found.rate),
-        "firing is the word": middle(found.share),
+        "word makes it fire": middle(found.rate, found.word),
+        "firing is the word": middle(found.share, found.word),
         "word makes it fire less than half the time": (found.rate < 0.5).float().mean().item(),
-        "word makes it fire strongly": middle(found.strong),
-        "another word makes it fire": middle(found.others),
+        "word makes it fire strongly": middle(found.strong, found.word),
+        "another word makes it fire": middle(found.others, found.word),
         "by how common the word is": by_commonness(found),
         "every word counted once": by_width[str(WIDTHS[-1])]["over words"],
         "with three equal examples": two_rates(looser),
@@ -334,7 +354,7 @@ def summary(result: dict) -> str:
             f"different words). New text: {result['words in each half']} words."
         ),
         "",
-        f"{'':<42}{'median':>8}{'mean':>8}   95% interval of the mean",
+        f"{'over features':<30}{'median':>22}{'mean':>22}",
     ]
     for name in (
         "firing is the word",
@@ -344,10 +364,13 @@ def summary(result: dict) -> str:
     ):
         row = result[name]
         digits = 2 if name.startswith("another") else 0
-        low, high = (f"{100 * one:.{digits}f}%" for one in row["interval"])
-        cells = "".join(f"{f'{100 * row[kind]:.{digits}f}%':>8}" for kind in ("median", "mean"))
-        lines.append(f"  {name:<40}{cells}   [{low}, {high}]")
+        cells = ""
+        for kind, edges in (("median", "interval of the median"), ("mean", "interval")):
+            low, high = (f"{100 * one:.{digits}f}%" for one in row[edges])
+            cells += f"{f'{100 * row[kind]:.{digits}f}% [{low}, {high}]':>22}"
+        lines.append(f"  {name:<28}{cells}")
     lines += [
+        "  (95% intervals. We resample whole words, because features of one word aren't independent.)",
         (
             f"  {percent(result['word makes it fire less than half the time'])} of these features "
             "fire on less than half of their word's appearances"
@@ -395,19 +418,9 @@ def summary(result: dict) -> str:
     lines += [f"  {width:<32}{cells(row)}" for width, row in result["by width"].items()]
     lines.append(f"  {'24576, all described features':<32}{cells(every)}")
 
-    pair, sample = result["with the word before it"], result["a random sample predicts"]
+    sample = result["a random sample predicts"]
     lines += [
         "",
-        f"the same {pair['features']} features, described in two ways (medians over features)",
-        (
-            f"  by the word: it makes the feature fire {percent(pair['word makes it fire'])}, "
-            f"a firing is the word {percent(pair['firing is the word'])}"
-        ),
-        (
-            f"  by the word and the one before it: the pair makes it fire "
-            f"{percent(pair['pair makes it fire'])}, a firing is such a pair "
-            f"{percent(pair['firing is a pair'])}"
-        ),
         (
             f"the rate in up to {sample['appearances']} random old appearances predicts "
             f"the new rate: correlation {sample['correlation']:.2f}, "
@@ -427,15 +440,9 @@ def summary(result: dict) -> str:
     )
     for kind in ("fires", "silent"):
         lines += [f"  {kind:<7}{text}" for text in shown[f"new, {kind}"]]
-    lines += [
-        (
-            f"{shown['of the ten after that word']} of the ten come after "
-            f"{shown['usual word before it']!r}. In the new text {shown['word']!r} does so "
-            f"{shown['word in new text after that word']} times, and the feature fires on "
-            f"{shown['of those it fires on']} of these"
-        ),
-        f"{shown['features with the same ten words']} features show {shown['word']!r} ten times",
-    ]
+    lines.append(
+        f"{shown['features with the same ten words']} features show {shown['word']!r} ten times"
+    )
     return "\n".join(lines)
 
 
@@ -507,9 +514,10 @@ def small_text(seed: int, rows: tuple[int, int], vocabulary: int) -> list[Tensor
     found = []
     for count in rows:
         strength = torch.rand(count, 6, generator=generator) + 0.1
-        strength[torch.rand(count, 6, generator=generator) < 0.3] *= 1e-3
+        strength[torch.rand(count, 6, generator=generator) < 0.3] *= 1e-6
         silent = torch.rand(count, 6, generator=generator) < 0.55
         word = torch.randint(vocabulary, (count,), generator=generator)
+        word[word == 1] = 256  # a token id doesn't fit into one byte
         found += [strength.masked_fill(silent, 0), word]
     return found
 
@@ -573,9 +581,10 @@ def check_with(
     )
     everything = words.flatten()[None, :, None].expand(-1, -1, 6)
     assert not both(rates(everything[0])), "Each feature has its own words. Don't mix them."
-    each = torch.stack([(fires & (new_word == word)[:, None]).any(0) for word in range(vocabulary)])
-    said = torch.stack([(words == word).any(0) for word in range(vocabulary)])
-    there = torch.stack([(new_word == word).any() for word in range(vocabulary)])[:, None]
+    different = torch.cat([old_word, new_word]).unique()
+    each = torch.stack([(fires & (new_word == word)[:, None]).any(0) for word in different])
+    said = torch.stack([(words == word).any(0) for word in different])
+    there = torch.stack([(new_word == word).any() for word in different])[:, None]
     assert not same(rate, (each & said).sum(0) / (said & there).sum(0)), (
         "Count every appearance of a word, not every different word once."
     )
