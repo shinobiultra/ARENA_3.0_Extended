@@ -14,7 +14,7 @@ pytest.importorskip("matplotlib")
 from torch.testing import assert_close
 
 from . import gpt2_core as core
-from . import texts, w12
+from . import texts, w12, w12_models
 
 README = (core.HERE / "README.md").read_text(encoding="utf-8")
 MINUS = "\N{MINUS SIGN}"
@@ -279,6 +279,34 @@ def test_guide_quotes_the_saved_result():
     links = {"0.3", "0.7"} | {damage(mixed["wrong partners"], way) for way in w12.DELETIONS}
     numbers = set(re.findall(r"\d+\.\d+(?!\])", before_the_mistake)) - links
     assert not [number for number in numbers if number not in printed]
+
+
+def test_deleting_half_the_mixed_pairs_can_also_delete_both_true_partners(monkeypatch):
+    """Replay the actual draws with consecutive neuron ids, so each true pair is easy to count."""
+    counts = core.saved("W12")["write cosine by block"]
+    pairs = torch.tensor(
+        [
+            (block, 2 * i, 2 * i + 1)
+            for block in w12.BLOCKS
+            for i in range(counts[str(block)]["pairs"])
+        ]
+    )
+
+    def split_and_whole(neurons):
+        pair_ids = torch.stack([neurons[:, 0], neurons[:, 1] // 2], dim=1)
+        _, deleted = pair_ids.unique(dim=0, return_counts=True)
+        return int((deleted == 1).sum()), int((deleted == 2).sum())
+
+    monkeypatch.setattr(w12, "find", lambda *_: pairs)
+    monkeypatch.setattr(texts, "passages", lambda: None)
+    monkeypatch.setattr(w12.Deletion, "__init__", lambda self, source: None)
+    monkeypatch.setattr(
+        w12.Deletion, "measure", lambda self, draws: list(map(split_and_whole, draws))
+    )
+    rows = w12_models.wrong_partners()
+    half = w12.DELETIONS[1]
+    assert rows["true partners"][half] == [(0, 53)] * 4
+    assert rows["wrong partners"][half] == [(52, 27)] * 2 + [(64, 21)] * 2
 
 
 def test_the_mistake_does_what_the_guide_says(model):

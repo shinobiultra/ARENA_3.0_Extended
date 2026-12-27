@@ -224,9 +224,18 @@ def test_the_margin_moves_all_the_way_when_the_sentences_trade_places():
     assert w14.switched_and_moved(before, torch.tensor([-2.0, 0.5, -0.5, 1.5]))[0] == 0
 
 
+def test_balanced_and_perfectly_ranked_scores_can_still_miss_at_the_mean():
+    scores = torch.tensor([0.0, 0.0, 1.0, 7.0])
+    plural = torch.tensor([False, False, True, True])
+    states = scores[:, None]
+    _, recentred, auc = w14.read_elsewhere(torch.ones(1), states, plural, states, plural)
+    assert auc == 1
+    assert scores.mean() == 2
+    assert recentred == 0.75
+
+
 def test_an_auc_of_one_half_does_not_rule_out_a_cutoff():
-    """One plural is far above and one far below the singulars. The ranking is no help, but a cutoff
-    is, so the guide asks for both before it calls the information gone from a direction."""
+    """One plural is far above and one far below the singulars. A cutoff still gets three right."""
     one, scores = torch.ones(1), torch.tensor([-1.0, 1.0, 0.0, 0.0])
     plural = torch.tensor([True, True, False, False])
     auc = w14.read_elsewhere(one, scores[:, None], plural, scores[:, None], plural)[2]
@@ -234,6 +243,18 @@ def test_an_auc_of_one_half_does_not_rule_out_a_cutoff():
     assert auc == 0.5
     assert 0 < cutoff < 1
     assert accuracy(scores, plural, cutoff) == 0.75
+
+
+def test_the_same_score_can_still_tell_the_number_when_the_fitted_cutoff_fails():
+    """In the W14 counterfactual, distance from zero still separates the two groups."""
+    known = torch.tensor([0.0, 0.0, -4.0, 4.0])
+    new = torch.tensor([0.0, 0.0, -1.0, 1.0])
+    plural = torch.tensor([False, False, True, True])
+    cutoff = w14.best_cutoff(known, plural)
+    auc = w14.read_elsewhere(torch.ones(1), known[:, None], plural, new[:, None], plural)[2]
+    assert cutoff == 2
+    assert auc == accuracy(new, plural, cutoff) == 0.5
+    assert accuracy(new.abs(), plural, 0.5) == 1
 
 
 def test_the_best_cutoff_is_chosen_and_scored_on_different_nouns():
@@ -320,6 +341,10 @@ def test_guide_quotes_the_saved_result():
     assert not [number for number in numbers if number not in printed]
     assert percent(average["best cutoff"]) == percent(average["recentred"]), "Both, says the guide."
     assert river["AUC"] == 1, "The guide says that every plural scores above every singular."
+    average = sum(river["singular"] + river["plural"]) / result["new words"]
+    assert max(river["singular"]) < average < min(river["plural"])
+    for score in (max(river["singular"]), average, min(river["plural"])):
+        assert f"{score:.3f}".replace("-", "−") in text
     assert read(LAST, "6")["same sentence"] == 1
     called = {row["text"].split()[1]: row for row in result["examples"]}
     assert called["cats"]["probe"] == called["maps"]["probe"] == "singular"
