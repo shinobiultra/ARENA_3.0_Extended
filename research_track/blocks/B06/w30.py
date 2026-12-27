@@ -399,6 +399,55 @@ def pairs_interval(right: Tensor, draws: int = 1000) -> list[float]:
         return rates.quantile(torch.tensor([0.025, 0.975])).tolist()
 
 
+# Is the warning about the place, or about the length? The first two are as long as a sentence with
+# a place, but name none. The last one is as short as a sentence without one.
+WARNED = {
+    "Late last night Emma left the drink by accident.": (
+        " Late last night {person} {verb} the {thing}."
+    ),
+    "Emma left the drink and the lamp by accident.": OPPONENTS[EQUAL],
+    "Emma visited the office by accident.": SHORT_WITH,
+}
+
+
+def quiet_unknown(reader: vr.Reader, choose_threshold: Choose) -> dict:
+    """Use the reader's probability of *unknown* as a warning that no place is named.
+
+    The cut-off comes from the exercise's function and the same endings: at most 10% of these
+    warnings are about a sentence that does name a place.
+    """
+    prompts, unknown = vr.Prompts([vr.QUESTIONS["place"]]), vr.core.token(f" {vr.UNKNOWN}")
+
+    @torch.no_grad()
+    def ask(texts: list[str]) -> tuple[Tensor, Tensor]:
+        """The probability of *unknown*, and whether the reader says it."""
+        chances = reader.scores(prompts, vr.collect(texts))[0].softmax(-1)
+        return chances[:, unknown], chances.argmax(-1) == unknown
+
+    chosen_on = [sentences(ending, "choose", CHOSEN_ON) for ending in CALIBRATED]
+    quiet = torch.cat([ask(texts)[0] for texts, _ in chosen_on])
+    missing = torch.tensor([word == vr.UNKNOWN for _, truth in chosen_on for word in truth])
+    cut = float(choose_threshold(quiet, missing, torch.ones_like(missing), RISK))
+    found: dict = {"cut-off": f"{cut:.3g}", "endings": {}, "other sentences": {}}
+    for ending in (*CALIBRATED, *NEW):
+        texts, truth = sentences(ending, "test")
+        (chance, says), none = ask(texts), torch.tensor([word == vr.UNKNOWN for word in truth])
+        found["endings"][ending.strip() or "no ending"] = {
+            "says unknown, no place named": share(says[none]),
+            "warned, no place named": share(chance[none] >= cut),
+            "warned, place named": share(chance[~none] >= cut),
+        }
+    facts = with_second_thing(vr.draw_facts(TESTED // 2, seed=22, part="test"), seed=22)
+    for example, template in WARNED.items():
+        texts = vr.write(template, facts, " by accident")
+        (tokens,) = {len(core.load()[0](text).input_ids) for text in texts}
+        found["other sentences"][example] = {
+            "tokens": tokens,
+            "warned": share(ask(texts)[0] >= cut),
+        }
+    return found
+
+
 def token_count_in_training() -> dict:
     """How often counting tokens tells which training sentences name no place."""
     rows = training_rows()
@@ -420,8 +469,7 @@ def experiment(
         "examples": studies[0].examples(),
     }
     if follow_up:
-        # `w30_models.py` tries all endings. That's thousands of sentences more.
-        result["is it in the state"] = place_in_state(studies[0].reader, ("", " by accident"))
+        result["unknown as a warning"] = quiet_unknown(studies[0].reader, choose_threshold)
     return result
 
 
@@ -504,27 +552,6 @@ def summary(result: dict) -> str:
         '"No place if five tokens" is right for '
         f"{round(counted['rate'] * counted['n']):,} of {counted['n']:,} training sentences"
     )
-    if "is it in the state" in result:
-        test = result["is it in the state"]
-        lines += [
-            "",
-            "Which of two equally long sentences names no place? Pairs in the right order",
-        ]
-        for opponent in (EQUAL, EQUAL_WITH):
-            example = next(
-                x for x, (template, *_) in OTHERS.items() if template == OPPONENTS[opponent]
-            )
-            lines += [
-                f"  {example} Or: Emma left the drink in the office.",
-                f"    {'':<18}{'linear probe':>18}{'the reader itself':>22}",
-            ]
-            for ending, kinds in test["endings"].items():
-                text = f"    {ending:<18}"
-                for name, width in ((PLAIN_PROBE, 18), (READER, 22)):
-                    one = kinds[opponent][name]
-                    low, high = map(percent, one["interval"])
-                    text += f"{f'{percent(one["right order"])} [{low}, {high}]':>{width}}"
-                lines.append(text)
     lines += [
         "",
         f"{'Sentence behind the vector, reader 1':<52}{'tokens':>6}  {'where':<12}confidence",
@@ -532,6 +559,29 @@ def summary(result: dict) -> str:
     for row in result["examples"]:
         said = f"{row['where']:<12}{percent(row['confidence'])}"
         lines.append(f"  {row['sentence']:<50}{row['tokens']:>6}  {said}")
+    return "\n".join(lines)
+
+
+def more(result: dict) -> str:
+    """What the guide asks about later: the reader's own probability of *unknown* as a warning."""
+    found = result["unknown as a warning"]
+    lines = [
+        f"Warn where the probability of *unknown* is at least {float(found['cut-off']):.1e}, chosen on",
+        "the same sentences as the threshold",
+        f"  {'':<22}{'no place named: says unknown':>30}{'gets a warning':>24}{'place named: warning':>30}",
+    ]
+
+    def cell(row: dict) -> str:
+        low, high = map(percent, row["interval"])
+        return f"{percent(row['rate'])} [{low}, {high}]"
+
+    for name, row in found["endings"].items():
+        label = name if name == "no ending" else f"... {name}."
+        says, right, false = map(cell, row.values())
+        lines.append(f"  {label:<22}{says:>30}{right:>24}{false:>30}")
+    lines += ["", f"{'Other sentences':<56}{'tokens':>6}{'gets a warning':>24}"]
+    for text, row in found["other sentences"].items():
+        lines.append(f"  {text:<54}{row['tokens']:>6}{cell(row['warned']):>24}")
     return "\n".join(lines)
 
 
@@ -724,4 +774,4 @@ BROKEN_RUN = "w30.experiment(choose_threshold=broken_choose_threshold, seeds=(0,
 
 
 if __name__ == "__main__":
-    vr.command("W30", with_the_varied_reader, summary, draw)
+    vr.command("W30", with_the_varied_reader, summary, draw, more)

@@ -13,6 +13,15 @@
    "median place": 3,
    "only the capitals compete": 100.0
   },
+  "the state, with the lens, scored by cosine": {
+   "percent": 93.478,
+   "interval": [
+    82.497,
+    97.757
+   ],
+   "median place": 3,
+   "only the capitals compete": 100.0
+  },
   "the name's vector, with the lens": {
    "percent": 95.652,
    "interval": [
@@ -55,6 +64,15 @@
     "median place": 1
    }
   },
+  "the state, with the lens, if all words lose their average": {
+   "percent": 91.304,
+   "interval": [
+    79.675,
+    96.566
+   ],
+   "median place": 3,
+   "only the capitals compete": 100.0
+  },
   "the name's vector, if all words lose their average": {
    "percent": 93.478,
    "interval": [
@@ -90,6 +108,15 @@
     96.042
    ],
    "median place": 5,
+   "only the capitals compete": 100.0
+  },
+  "the state, with the lens, scored by cosine": {
+   "percent": 92.5,
+   "interval": [
+    80.135,
+    97.416
+   ],
+   "median place": 4,
    "only the capitals compete": 100.0
   },
   "the name's vector, with the lens": {
@@ -133,6 +160,15 @@
     ],
     "median place": 283
    }
+  },
+  "the state, with the lens, if all words lose their average": {
+   "percent": 85.0,
+   "interval": [
+    70.927,
+    92.939
+   ],
+   "median place": 4,
+   "only the capitals compete": 100.0
   },
   "the name's vector, if all words lose their average": {
    "percent": 80.0,

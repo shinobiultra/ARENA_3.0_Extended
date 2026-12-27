@@ -260,13 +260,61 @@
    "early"
   ]
  },
- "linear probe, place first": {
-  "rate": 1.0,
-  "interval": [
-   0.981,
-   1.0
-  ],
-  "n": 200
+ "linear probes": {
+  "place first": {
+   "probe, reader's own sentences": {
+    "rate": 0.07,
+    "interval": [
+     0.042,
+     0.114
+    ],
+    "n": 200
+   },
+   "probe, sentences of the same kind": {
+    "rate": 1.0,
+    "interval": [
+     0.981,
+     1.0
+    ],
+    "n": 200
+   }
+  },
+  "today": {
+   "probe, reader's own sentences": {
+    "rate": 0.345,
+    "interval": [
+     0.283,
+     0.413
+    ],
+    "n": 200
+   },
+   "probe, sentences of the same kind": {
+    "rate": 1.0,
+    "interval": [
+     0.981,
+     1.0
+    ],
+    "n": 200
+   }
+  },
+  "by accident": {
+   "probe, reader's own sentences": {
+    "rate": 0.17,
+    "interval": [
+     0.124,
+     0.228
+    ],
+    "n": 200
+   },
+   "probe, sentences of the same kind": {
+    "rate": 1.0,
+    "interval": [
+     0.981,
+     1.0
+    ],
+    "n": 200
+   }
+  }
  },
  "examples": {
   "Emma left the X in the office.": [

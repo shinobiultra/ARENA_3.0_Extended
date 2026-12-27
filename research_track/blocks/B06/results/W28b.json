@@ -73,6 +73,26 @@
      "like this many independent tries": 2.624
     }
    },
+   "capitals exchanged only within a region": {
+    "logit lens, nine depths, top 10": {
+     "score": 100.0,
+     "luck, average": 80.678,
+     "luck, 95th percentile": 89.13,
+     "share of lucky scores as high": 0.0
+    },
+    "logit lens, nine depths, top 1": {
+     "score": 97.826,
+     "luck, average": 22.083,
+     "luck, 95th percentile": 32.609,
+     "share of lucky scores as high": 0.0
+    },
+    "logit lens, first 5 depths, top 10": {
+     "score": 100.0,
+     "luck, average": 69.374,
+     "luck, 95th percentile": 78.261,
+     "share of lucky scores as high": 0.0
+    }
+   },
    "splits of 100 with a score above 95% of its luck": {
     "logit lens, first 5 depths, top 10": 100,
     "logit lens, first 5 depths, top 1": 100
@@ -148,6 +168,26 @@
      "share of lucky scores as high": 0.181,
      "independent tries would give": 11.89,
      "like this many independent tries": 4.11
+    }
+   },
+   "capitals exchanged only within a region": {
+    "logit lens, nine depths, top 10": {
+     "score": 100.0,
+     "luck, average": 81.313,
+     "luck, 95th percentile": 90.0,
+     "share of lucky scores as high": 0.0
+    },
+    "logit lens, nine depths, top 1": {
+     "score": 97.5,
+     "luck, average": 21.755,
+     "luck, 95th percentile": 32.5,
+     "share of lucky scores as high": 0.0
+    },
+    "logit lens, first 5 depths, top 10": {
+     "score": 82.5,
+     "luck, average": 60.398,
+     "luck, 95th percentile": 70.0,
+     "share of lucky scores as high": 0.0
     }
    },
    "splits of 100 with a score above 95% of its luck": {

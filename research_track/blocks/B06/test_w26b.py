@@ -171,6 +171,20 @@ def test_centered_donor_can_solve_both_cases_even_when_raw_and_stranger_fail():
     assert stranger.argmax(1).tolist() == [1, 0]
 
 
+def test_the_subtracted_list_is_what_the_sum_adds_to_the_question(gpt2):
+    """Without a question the sum is the donor's list alone, so both rows must agree."""
+    read = w26b.prompt_of("GPT-2", w26b.REPEAT)
+
+    def no_question(ask, repeat, donors, stranger):
+        return w26b.sum_without_meeting(
+            lambda states: torch.zeros_like(repeat(states)), repeat, donors, stranger
+        )
+
+    row = w26b.one_question(gpt2, "opposite", read, no_question)
+    assert row[w26b.APART] == row[w26b.SUBTRACTED]
+    assert row[w26b.QUESTION_ADDS]["mean"] == 0
+
+
 def test_the_repeating_prompt_gives_no_answer_away():
     shown = set(re.findall(r"\w+", w26b.REPEAT))
     for name in w26b.ASKED:
@@ -229,11 +243,16 @@ def test_capital_comparison_uses_the_same_unrestricted_vocabulary_in_both_rows()
 
     text = guide()
     assert f"from {hits(w26b.LENS)} to {hits(w26b.APART)} of {n} capitals" in text
-    assert f"gets {hits(w26b.ALONE)} of {n} before subtraction" in text
     matched, swapped = (hits(method, "copying allowed") for method in (w26b.APART, w26b.STRANGER))
     assert f"{matched} of {n} against {swapped}" in text
+    alone = hits(w26b.SUBTRACTED, "copying allowed")
+    assert f"it gets {alone} of {n}, and the sum gets {matched}" in text
+    assert capital[w26b.QUESTION_ADDS]["interval"][0] > 0, "Yes, we needed both lists."
+    best = capital[w26.SHOWN][w26b.APART]  # the same subtracted list
+    assert best.index("Havana") == 3 and f"it starts with *{', '.join(best[:4])}*" in text
     closing = README.split("### Looking back")[1]
-    assert f"with every word allowed (it got {swapped} of {n} against {matched})" in closing
+    assert f"the sum's {matched} of {n} were matched by a stranger's list ({swapped})" in closing
+    assert f"the donor's list alone ({alone} after subtraction)" in closing
 
 
 def test_guide_quotes_the_saved_result():

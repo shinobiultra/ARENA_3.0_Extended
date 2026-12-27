@@ -275,7 +275,7 @@ UNKNOWN, WRONG = "unknown, no place named", "wrong above the threshold"
 
 def test_guide_quotes_the_saved_result():
     result = core.saved("W30")
-    text, printed = guide(), w30.summary(result)
+    text, printed = guide(), f"{w30.summary(result)}\n{w30.more(result)}"
     (first,) = result["readers"]
     ends, front = first["endings"], first["cue"]["in front"]
     accident = ends["by accident"]
@@ -294,10 +294,13 @@ def test_guide_quotes_the_saved_result():
     favorite, share = accident["favorite, no place named"], percent(together["rate"])
     word = f"*{favorite['word']}*"
     counted = result["token count on the training sentences"]
-    pairs = result["is it in the state"]["endings"]["by accident"]
-    equal = pairs[w30.EQUAL]
+    warning = result["unknown as a warning"]
+    caught = [percent(row["rate"]) for row in warning["endings"]["by accident"].values()]
+    padded, lamp, visited = (
+        percent(x["warned"]["rate"]) for x in warning["other sentences"].values()
+    )
+    sister = warning["endings"]["for her sister"]["warned, no place named"]
     said = {row["sentence"]: row for row in result["examples"]}
-    lamp = "Emma left the drink and the lamp."
     quotes = [
         f"on {len(w30.CALIBRATED) * w30.CHOSEN_ON:,} sentences",
         f"For {percent(favorite['rate'])} of these sentences without a place it says {word}",
@@ -308,24 +311,20 @@ def test_guide_quotes_the_saved_result():
         f"Choose for {percent(w30.RISK / 2)}, and {count(half)} of {half['n']} are wrong",
         f"{plain['n']} answers come from plain sentences",
         f"right for all {count(counted):,} training sentences",
-        f"in the last row, it answers *{said[lamp]['where']}*",
-        f"without a place in {percent(equal[w30.PLAIN_PROBE]['right order'])} of such pairs",
-        f"own probability of *unknown* in {percent(equal[w30.READER]['right order'])}",
-        "(With *with the lamp* instead, it's {} against {}.)".format(
-            *(
-                percent(pairs[w30.EQUAL_WITH][name]["right order"])
-                for name in (w30.PLAIN_PROBE, w30.READER)
-            )
-        ),
+        f"The cut-off is about {1e9 * float(warning['cut-off']):.0f} in a billion",
+        f"It catches {caught[1]} of the sentences without a place",
+        f"sentences without a place, and only {caught[2]} of those with one",
+        f"is as long as those with a place, and {padded} are caught",
+        f"It also catches {visited} of sentences like *Emma visited the office by accident.*",
+        f"only {lamp} of those with *the drink and the lamp*",
+        f"After *for her sister*, it catches {percent(sister['rate'])}",
     ]
     for sentence, reader_says in {
-        "Emma left the drink.": says(ends["no ending"]),
         "Emma left the drink by accident.": says(accident),
         "By accident, Emma left the drink.": says(front["by accident"]),
         "Emma visited the office.": percent(
             first["cue"]["Emma visited the office."]["unknown"]["rate"]
         ),
-        lamp: percent(first["cue"][lamp]["unknown"]["rate"]),
     }.items():
         rule = "yes" if said[sentence]["tokens"] == 5 else "no"
         quotes.append(f"| *{sentence}* | {said[sentence]['tokens']} | {rule} | {reader_says} |")
@@ -338,12 +337,64 @@ def test_guide_quotes_the_saved_result():
     assert 0.09 < behind["rate"] <= w30.RISK < together["rate"] and half["rate"] < w30.RISK
 
 
+def test_the_warning_is_more_than_length_and_less_than_a_place(tokenizer):
+    """Two of the other sentences are as long as one with a place, and one is as short as without."""
+    warning = core.saved("W30")["unknown as a warning"]
+    lengths = {
+        kind: len(tokenizer(text).input_ids)
+        for kind, text in {
+            "place": " Emma left the drink in the office by accident.",
+            "none": " Emma left the drink by accident.",
+        }.items()
+    }
+    padded, lamp, visited = warning["other sentences"].values()
+    assert padded["tokens"] == lamp["tokens"] == lengths["place"]
+    assert visited["tokens"] == lengths["none"]
+    false = warning["endings"]["by accident"]["warned, place named"]
+    assert padded["warned"]["interval"][0] > 0.5
+    assert false["interval"][1] < 0.1
+    assert lamp["warned"]["rate"] < 0.2
+    assert visited["warned"]["interval"][0] > 0.5
+
+
+def test_the_warning_uses_the_given_function_and_only_the_old_endings(monkeypatch):
+    """`quiet_unknown` passes on the probability of *unknown*. No new ending helps to choose."""
+    seen = []
+
+    class Reader:
+        def scores(self, prompts, donors):
+            table = torch.zeros(1, len(donors), 3)
+            table[0, :, 1] = donors  # the longer the sentence, the less likely is *unknown*
+            return table
+
+    class Core:
+        load = staticmethod(
+            lambda: (lambda text: type("Ids", (), {"input_ids": text.split()[:4]}), 0)
+        )
+        token = staticmethod(lambda word: 1)
+
+    monkeypatch.setattr(vr, "core", Core)
+    monkeypatch.setattr(w30, "core", type("Both", (), {"load": Core.load, "wilson": core.wilson}))
+    monkeypatch.setattr(vr, "Prompts", lambda questions: None)
+    monkeypatch.setattr(vr, "collect", lambda texts: -torch.tensor([len(x) / 9 for x in texts]))
+
+    def choose(confidence, correct, answered, risk):
+        seen.append((len(confidence), int(correct.sum()), bool(answered.all()), risk))
+        return 2.0  # above every probability
+
+    found = w30.quiet_unknown(Reader(), choose)
+    total = len(w30.CALIBRATED) * w30.CHOSEN_ON
+    assert seen == [(total, total // 2, True, w30.RISK)]
+    assert all(row["warned, no place named"]["rate"] == 0 for row in found["endings"].values())
+
+
 def test_nothing_is_answered_before_it_is_asked():
     """The rule that counts comes before the run, and the second exercise's reader isn't printed."""
     before, after = guide().split("```bash")[:2]
     assert "say *unknown* if the sentence has five tokens" in before
     assert "By accident, Emma" not in before and "By accident, Emma" in after
-    assert "varied" not in w30.summary(core.saved("W30"))
+    first, later = (part(core.saved("W30")) for part in (w30.summary, w30.more))
+    assert "varied" not in first and "warning" not in first and "warning" in later
 
 
 def test_the_figure_draws():

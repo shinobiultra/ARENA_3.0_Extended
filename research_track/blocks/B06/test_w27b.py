@@ -181,6 +181,18 @@ def test_after_one_block_a_country_has_only_read_the_words_before_it(gpt2):
     assert_close(w27b.centered(states[0]), names, atol=1e-4, rtol=1e-3)
 
 
+@pytest.mark.parametrize("words_too", [False, True])
+def test_a_lens_scored_by_cosine_ranks_like_a_cosine(words_too):
+    generator = torch.Generator().manual_seed(0)
+    lengths = 3 * torch.rand(50, 1, generator=generator)
+    words, states = lengths * torch.randn(50, 6, generator=generator), torch.randn(4, 6)
+    against = words - words.mean(0) if words_too else words
+    wanted = torch.stack([torch.cosine_similarity(state[None], against) for state in states])
+    scores = w27b.by_cosine(states @ words.T, words, words_too)
+    assert torch.equal(scores.argsort(1), wanted.argsort(1))
+    assert not torch.equal(scores.argsort(1), (states @ words.T).argsort(1))
+
+
 def test_one_word_later_the_names_vector_is_the_same_for_all(gpt2):
     """That is why the guide says that it can't find anything there."""
     later = gpt2.encode([w27.PLACES["one word later"].format(name) for name in push.CAPITALS])
@@ -221,10 +233,10 @@ def test_guide_quotes_the_saved_result():
         f"In GPT-2 it works, with {rate(gpt[w27b.WITH_LENS])} of capitals",
         f"{rate(gpt[w27b.OWN_NAME][w27b.WITH_LENS])} of the countries' own names",
         f"for only {rate(smol[w27b.OWN_NAME][w27b.WITH_LENS])} of the countries",
-        f"still gets {rate(smol[w27b.STATE])}, not {rate(smol[w27b.NO_LENS])}",
-        f"the name's vector finds {rate(smol[w27b.WORDS_TOO])}",
-        f"the lens finds {rate(alone[1][w27_models.ONE_BLOCK])} (in the longer run",
-        table("At the country: the name's vector, no lens", [row[w27b.NO_LENS] for row in alone]),
+        f"it's {rate(smol[w27b.STATE_BY_COSINE])} against {rate(smol[w27b.NO_LENS])}",
+        f"it's {rate(smol[w27b.STATE_WORDS_TOO])} against {rate(smol[w27b.WORDS_TOO])}, two countries",
+        f"the lens finds {rate(alone[1][w27_models.ONE_BLOCK])} (longer run below)",
+        table("At the country: the name's vector", [row[w27_models.LOGIT] for row in alone]),
         table("At the country: J-lens", [row["J-lens"] for row in at_country]),
         table("One word later: logit lens", [row["logit lens"] for row in later]),
         table("One word later: J-lens", [row["J-lens"] for row in later]),
@@ -236,6 +248,8 @@ def test_guide_quotes_the_saved_result():
         ),
     ]
     assert not [quote for quote in quotes if quote not in text]
+    lead = smol[w27b.STATE_WORDS_TOO]["percent"] - smol[w27b.WORDS_TOO]["percent"]
+    assert lead * smol["countries"] / 100 == pytest.approx(2, abs=0.01)
     assert "Budapest" in smol["most similar words"]
     assert rate(at_country[1]["logit lens"]) == "0%", "The logit lens finds no capital."
     assert smol[w27b.OWN_NAME][w27b.STATE]["percent"] == 100, "Always in the top ten."
@@ -254,7 +268,10 @@ def test_the_long_run_agrees_with_the_notebook():
         assert row[w27b.STATE] == {
             key: wide[name]["places"][w27b.PLACE]["J-lens"][key] for key in row[w27b.STATE]
         }
-        for label in (w27b.WITH_LENS, w27b.NO_LENS):
+        state = wide[name]["places"][w27b.PLACE]
+        for label in (w27b.STATE_BY_COSINE, w27b.STATE_WORDS_TOO):
+            assert row[label] == state[label]
+        for label in (w27b.WITH_LENS, w27b.NO_LENS, w27b.WORDS_TOO):
             assert wide[name]["only the name"][label]["percent"] == row[label]["percent"]
     first = core.saved("W27")["places"]
     for place, readers in wide["GPT-2"]["places"].items():

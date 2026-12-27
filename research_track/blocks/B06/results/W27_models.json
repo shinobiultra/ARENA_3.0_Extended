@@ -31,6 +31,24 @@
       99.615
      ],
      "median place": 2
+    },
+    "the state, with the lens, scored by cosine": {
+     "percent": 93.478,
+     "interval": [
+      82.497,
+      97.757
+     ],
+     "median place": 3,
+     "only the capitals compete": 100.0
+    },
+    "the state, with the lens, if all words lose their average": {
+     "percent": 91.304,
+     "interval": [
+      79.675,
+      96.566
+     ],
+     "median place": 3,
+     "only the capitals compete": 100.0
     }
    },
    "one word later": {
@@ -72,6 +90,15 @@
     "median place": 4,
     "only the capitals compete": 100.0
    },
+   "the name's vector, if all words lose their average": {
+    "percent": 93.478,
+    "interval": [
+     82.497,
+     97.757
+    ],
+    "median place": 4,
+    "only the capitals compete": 100.0
+   },
    "the name's vector, with the logit lens": {
     "percent": 93.478,
     "interval": [
@@ -100,11 +127,11 @@
     "only the capitals compete": 100.0
    }
   },
-  "no lens minus the state with the lens": {
-   "points": 6.522,
+  "the name's vector without a lens minus the state with the lens, both by cosine": {
+   "points": 2.174,
    "interval": [
-    -2.174,
-    15.272
+    -4.348,
+    8.696
    ]
   },
   "one word later, averaged over random tokens": [
@@ -160,6 +187,24 @@
       100.0
      ],
      "median place": 2
+    },
+    "the state, with the lens, scored by cosine": {
+     "percent": 92.5,
+     "interval": [
+      80.135,
+      97.416
+     ],
+     "median place": 4,
+     "only the capitals compete": 100.0
+    },
+    "the state, with the lens, if all words lose their average": {
+     "percent": 85.0,
+     "interval": [
+      70.927,
+      92.939
+     ],
+     "median place": 4,
+     "only the capitals compete": 100.0
     }
    },
    "one word later": {
@@ -201,6 +246,15 @@
     "median place": 5,
     "only the capitals compete": 100.0
    },
+   "the name's vector, if all words lose their average": {
+    "percent": 80.0,
+    "interval": [
+     65.242,
+     89.5
+    ],
+    "median place": 5,
+    "only the capitals compete": 92.5
+   },
    "the name's vector, with the logit lens": {
     "percent": 50.0,
     "interval": [
@@ -229,10 +283,10 @@
     "only the capitals compete": 100.0
    }
   },
-  "no lens minus the state with the lens": {
-   "points": -27.5,
+  "the name's vector without a lens minus the state with the lens, both by cosine": {
+   "points": -30.0,
    "interval": [
-    -42.5,
+    -47.5,
     -12.5
    ]
   }
@@ -269,6 +323,24 @@
       92.255
      ],
      "median place": 2
+    },
+    "the state, with the lens, scored by cosine": {
+     "percent": 77.778,
+     "interval": [
+      63.73,
+      87.455
+     ],
+     "median place": 5,
+     "only the capitals compete": 100.0
+    },
+    "the state, with the lens, if all words lose their average": {
+     "percent": 75.556,
+     "interval": [
+      61.326,
+      85.765
+     ],
+     "median place": 5,
+     "only the capitals compete": 100.0
     }
    },
    "one word later": {
@@ -278,7 +350,7 @@
       0.0,
       7.865
      ],
-     "median place": 48074,
+     "median place": 48075,
      "only the capitals compete": 8.889
     },
     "J-lens": {
@@ -310,6 +382,15 @@
     "median place": 5,
     "only the capitals compete": 100.0
    },
+   "the name's vector, if all words lose their average": {
+    "percent": 82.222,
+    "interval": [
+     68.67,
+     90.706
+    ],
+    "median place": 5,
+    "only the capitals compete": 100.0
+   },
    "the name's vector, with the logit lens": {
     "percent": 77.778,
     "interval": [
@@ -325,7 +406,7 @@
      0.0,
      7.865
     ],
-    "median place": 14357,
+    "median place": 14358,
     "only the capitals compete": 24.444
    },
    "the name after one block, with the lens": {
@@ -338,11 +419,11 @@
     "only the capitals compete": 100.0
    }
   },
-  "no lens minus the state with the lens": {
-   "points": 24.444,
+  "the name's vector without a lens minus the state with the lens, both by cosine": {
+   "points": 11.111,
    "interval": [
-    6.667,
-    42.222
+    -4.444,
+    26.667
    ]
   }
  }

@@ -303,7 +303,7 @@ def test_guide_quotes_the_saved_results():
         f"only {percent(today['other']['rate'])} still name the garden",
         f"{percent(today['neither']['rate'])} name neither place",
         f"it's now right for {new} instead of {old}",
-        f"a linear probe the {result['probes']['sentences']:,} sentences",
+        f"the third reader's {result['probes']['sentences']:,} sentences",
         f"With known verbs, such as *left*, it's {percent(probe[1]['rate'])} {span(probe[1])}",
         f"and the reader gets {percent(reader[1]['rate'])}.",
     ]
