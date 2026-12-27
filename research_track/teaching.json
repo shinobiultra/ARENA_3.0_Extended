@@ -400,5 +400,83 @@
       "Duke ECE 587",
       "https://www2.isye.gatech.edu/~yxie77/ece587/Lecture3.pdf#page=20"
     ]
+  ],
+  "comparisons:W07": [
+    [
+      "UC Berkeley EE C227C",
+      "https://people.eecs.berkeley.edu/~jiantao/227c2022spring/scribe/227C_Lecture_10.pdf#page=2"
+    ]
+  ],
+  "comparisons:W10": [
+    [
+      "CMU 10-716",
+      "https://www.cs.cmu.edu/~pradeepr/716/files_sp24/lect_notes/deep_neural_models.pdf#page=7"
+    ]
+  ],
+  "comparisons:W12": [
+    [
+      "UW–Madison ECE 830",
+      "https://gubner.ece.wisc.edu/ece830/ece830notesDir/ece830notes2019_07_24.pdf#page=14"
+    ]
+  ],
+  "comparisons:W16": [
+    [
+      "MIT 6.7220/15.084",
+      "https://ocw.mit.edu/courses/6-7220j-nonlinear-optimization-spring-2025/mit6_7220_s25_lec08.pdf#page=1"
+    ]
+  ],
+  "comparisons:W26": [
+    [
+      "Columbia P8400",
+      "https://www.columbia.edu/itc/hs/pubhealth/p8400/misc/lect2.pdf#page=7"
+    ]
+  ],
+  "comparisons:W28": [
+    [
+      "Pitt BIOS 2083",
+      "https://sites.pitt.edu/~wahed/teaching/2083/fall09/Lecture409.pdf#page=37"
+    ]
+  ],
+  "comparisons:W39": [
+    [
+      "MIT 18.445",
+      "https://ocw.mit.edu/courses/18-445-introduction-to-stochastic-processes-spring-2015/5bd4774f613aa28bd111c36f3a3beeed_MIT18_445S15_lecture4.pdf#page=3"
+    ]
+  ],
+  "comparisons:W40": [
+    [
+      "MIT 14.126",
+      "https://ocw.mit.edu/courses/14.126-game-theory-spring-2024/mit14_126_s24_lecture_5-6_repeated_games.pdf#page=44"
+    ]
+  ],
+  "comparisons:W45": [
+    [
+      "MIT 15.066J",
+      "https://ocw.mit.edu/courses/15-066j-system-optimization-and-analysis-for-manufacturing-summer-2003/9b54e35f887f8e80a384965840727f91_lec8_intro_int_linear_prog.pdf#page=3"
+    ]
+  ],
+  "comparisons:W46": [
+    [
+      "Princeton COS 423",
+      "https://www.cs.princeton.edu/courses/archive/spring13/cos423/lectures/07NetworkFlowIII.pdf#page=13"
+    ]
+  ],
+  "comparisons:W56": [
+    [
+      "Stanford STATS 202",
+      "https://web.stanford.edu/class/stats202/notes/Resampling/LOOCV.html"
+    ]
+  ],
+  "comparisons:W57": [
+    [
+      "McGill ECSE 506",
+      "https://adityam.github.io/stochastic-control/pomdps/sequential-hypothesis.html"
+    ]
+  ],
+  "comparisons:W60": [
+    [
+      "TTIC 31200",
+      "https://home.ttic.edu/~madhurt/courses/infotheory2022/l8.pdf#page=3"
+    ]
   ]
 }

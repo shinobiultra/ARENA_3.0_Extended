@@ -140,6 +140,24 @@ def test_paper_lab_has_the_same_entry_from_the_finder_and_week(week):
     assert guide.expander
 
 
+@pytest.mark.parametrize(
+    ("week", "guide", "reveal"),
+    [
+        ("W28", "jpp", "Worked example"),
+        ("W32", "single-site", "Check the two gaps"),
+        ("W33", "multisite", "Check the two gaps"),
+        ("W46", "latentlens", "Worked answer"),
+        ("W47", "red-worlds", "Check your count"),
+    ],
+)
+def test_checkpoint_worksheets_include_a_control_without_weights(week, guide, reveal):
+    assert research.CHECKPOINTS[week] == guide
+    reader = app(week=week, guide=guide)
+    assert not reader.exception
+    (answer,) = [e for e in reader.expander if e.label == reveal]
+    assert answer.markdown and any(m.value.strip() for m in answer.markdown)
+
+
 @pytest.mark.parametrize("guide", research.GUIDES)
 def test_guides_are_native_and_answers_are_collapsible(guide):
     text = (ROOT / research.GUIDES[guide]).read_text(encoding="utf-8")
@@ -354,7 +372,7 @@ def test_practicum_links_open_only_their_own_case(name, target):
             m[1] for m in research.DETAILS.finditer(section)
         ]
         assert len(reader.expander) >= 4
-    elif name in {"math_cases", "controls"}:
+    elif name in {"math_cases", "controls", "comparisons"}:
         assert len(reader.expander) == research.cases(name)[target][1].count("<details>")
         assert reader.expander[0].label == "Hint"
         assert reader.expander[1].label.startswith("Solution")
