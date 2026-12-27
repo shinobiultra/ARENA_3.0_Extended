@@ -298,4 +298,4 @@ show(w58, w58.experiment(round_weights, tried=[BITS]))
 
 
 if __name__ == "__main__":
-    core.command("W58", experiment, summary, draw, kinds=lambda _: summary_kinds(kinds()))
+    core.command("W58", experiment, summary, draw, kinds=lambda: summary_kinds(kinds()))

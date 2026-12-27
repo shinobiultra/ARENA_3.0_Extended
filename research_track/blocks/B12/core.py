@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 from collections.abc import Callable, Sequence
+from inspect import signature
 from pathlib import Path
 
 import matplotlib.pyplot as plt
@@ -77,20 +78,25 @@ def command(
     experiment: Callable[[], dict],
     summary: Callable[[dict], str],
     draw: Callable[[dict], Figure],
-    **parts: Callable[[dict], str],
+    **parts: Callable[..., str],
 ) -> None:
     """Print one experiment. With --save, also update its result file and its figure.
 
-    Each extra part gets an option of its own, such as --honest, and prints something else.
+    Each extra part gets an option of its own, such as --honest or --price 5, and is printed
+    instead. The option takes a number if the part does.
     """
     parser = argparse.ArgumentParser(description=experiment.__doc__)
     parser.add_argument("--save", action="store_true", help="update the saved result and figure")
     for name, part in parts.items():
-        parser.add_argument(f"--{name}", action="store_true", help=part.__doc__)
+        kind = {"type": float} if signature(part).parameters else {"action": "store_true"}
+        parser.add_argument(f"--{name}", help=part.__doc__, **kind)
     options = parser.parse_args()
+    for name, part in parts.items():
+        if (chosen := getattr(options, name)) not in (None, False):
+            print(part() if chosen is True else part(chosen))
+            return
     result = readable(experiment())
-    chosen = [part for name, part in parts.items() if getattr(options, name)] or [summary]
-    print("\n\n".join(part(result) for part in chosen))
+    print(summary(result))
     if options.save:
         text = json.dumps(result, indent=1) + "\n"
         (HERE / "results" / f"{week}.json").write_text(text, encoding="utf-8")

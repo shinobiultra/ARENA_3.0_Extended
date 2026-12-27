@@ -24,7 +24,8 @@ WRITE = {
     "euros_lost": "w57",
     "round_weights": "w58",
     "rates": "w59",
-    "interval_over_bills": "w60",
+    "forecast": "w59",
+    "with_rival_fixed": "w60",
 }
 TOY = "### Bonus · The same question in the toy model"
 SOLUTION = "<details><summary>Solution</summary>\n\n```python\n{}\n```\n\n</details>"
@@ -41,7 +42,7 @@ if root is None:
 sys.path.insert(0, str(root))
 os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
 
-from collections.abc import Callable
+import math
 
 import torch
 from torch import Tensor
@@ -67,8 +68,12 @@ def sections() -> dict[str, str]:
     return {"intro": parts[0], **weeks}
 
 
+def module(week: str):
+    return import_module(f".{week}", __package__)
+
+
 def reference(name: str):
-    return getattr(import_module(f".{WRITE[name]}", __package__), name)
+    return getattr(module(WRITE[name]), name)
 
 
 def stub(function) -> str:
@@ -81,7 +86,7 @@ def code(kind: str, name: str, solved: bool) -> str:
     if kind == "write":
         return getsource(reference(name)) if solved else stub(reference(name))
     week, _, cell = name.partition("-")
-    return import_module(f".{week}", __package__).CELLS[cell]
+    return module(week).CELLS[cell]
 
 
 def notebook(solved: bool) -> nbf.NotebookNode:

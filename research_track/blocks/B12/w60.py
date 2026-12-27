@@ -231,11 +231,11 @@ def counterexample(home: bills.Answers) -> tuple[int, int]:
 
 def experiment() -> dict:
     """The claim that is left, one dot per bill, and all the attacks on it."""
-    home = bills.home()
-    dots = []
+    home, dots = bills.home(), []
     for one in undecided().bill.unique():
-        mine = home.bill == one
-        dots.append([home.doubt[mine & side].mean().item() for side in (~home.wrong, home.wrong)])
+        # The first order that Qwen got right, and the first that it got wrong.
+        firsts = (((home.bill == one) & side).nonzero()[0] for side in (~home.wrong, home.wrong))
+        dots.append([home.doubt[row].item() for row in firsts])
     worst, twin = counterexample(home)
     return {
         "claim": verdict(w56.same_bill(home.doubt, home.wrong, home.bill)),
@@ -260,20 +260,30 @@ def summary(result: dict) -> str:
 
 
 def draw(result: dict) -> Figure:
-    """One dot per bill: how much Qwen doubts its right and its wrong totals for the same lines."""
-    figure, axis = plt.subplots(figsize=(6.4, 5.6), layout="constrained")
-    dots = torch.tensor(result["dots"]).clamp(min=0.01)
-    above = dots[:, 1] > dots[:, 0]
-    top = 1.15 * dots.max().item()
-    axis.plot([0.01, top], [0.01, top], color=core.INK, linewidth=1.2)
-    for side, colour in ((above, core.BLUE), (~above, core.ORANGE)):
-        axis.plot(*dots[side].T, "o", color=colour, alpha=0.55, markersize=5, markeredgewidth=0)
-    x, y = result["counterexample"]["doubt"]
-    axis.plot(x, y, "o", color="white", markeredgecolor=core.INK, markeredgewidth=2, markersize=9)
+    """One dot per bill: how much Qwen doubts a right and a wrong total for the same lines."""
+    figure, axis = plt.subplots(figsize=(6.6, 5.8), layout="constrained")
+    dots = torch.tensor(result["dots"])
+    above, top = dots[:, 1] > dots[:, 0], 1.08 * dots.max().item()
+    axis.plot([0, top], [0, top], color=core.INK, linewidth=1.2)
+    sides = {"the wrong total has more doubt": (above, core.BLUE, 0.03, 0.95)}
+    sides["the right total has more doubt"] = (~above, core.ORANGE, 0.5, 0.05)
+    for label, (side, colour, x, y) in sides.items():
+        axis.plot(*dots[side].T, "o", color=colour, alpha=0.5, markersize=5, markeredgewidth=0)
+        text = f"{label}:\n{side.sum()} of {len(dots)} bills"
+        axis.text(x, y, text, transform=axis.transAxes, color=colour, fontweight="bold")
+    right, wrong = result["counterexample"]["doubt"]
+    axis.plot(right, wrong, "o", color="none", markeredgecolor=core.INK, markeredgewidth=2, markersize=11)
+    note = {"arrowstyle": "-", "color": core.INK}
+    axis.annotate(
+        result["counterexample"]["wrong"], (right, wrong), (0.62, 0.2), textcoords="axes fraction",
+        arrowprops=note, color=core.INK, fontsize=9,
+    )
+    axis.set_xlim(-0.05, top)
+    axis.set_ylim(-0.05, top)
     axis.set_xlabel("Doubt about the right total", color=core.MUTED)
     axis.set_ylabel("Doubt about the wrong total of the same bill", color=core.MUTED)
     core.style(axis, grid="both")
-    return core.titled(figure, "Each dot is one bill, right in one order and wrong in another")
+    return core.titled(figure, "One dot per bill, right in one order and wrong in another")
 
 
 def check(function: WithRivalFixed) -> None:
@@ -335,11 +345,26 @@ def my_rival(lines, total):
 
 print(w60.table(w60.against(my_rival, with_rival_fixed)))
 """,
+    "broken": """
+def broken_with_rival_fixed(doubt, wrong, bill, rival):
+    # The rival is held fixed. The bill isn't.
+    return w56.same_bill(doubt, wrong, rival)
+
+
+print(w60.table(w60.against(w60.last_price, broken_with_rival_fixed)))
+""",
     "claim": """
 show(w60, w60.experiment())
+""",
+    "hunt": """
+mine = [("candle", 98), ("fan", 47), ("rug", 76)]  # type a bill of your own
+
+print(w56.every_order(mine))
 """,
 }
 
 
 if __name__ == "__main__":
-    core.command("W60", experiment, summary, draw)
+    core.command(
+        "W60", experiment, summary, draw, round=lambda number: show(list(ROUNDS)[int(number) - 1])
+    )

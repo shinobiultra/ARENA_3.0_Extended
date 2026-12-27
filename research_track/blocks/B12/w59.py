@@ -39,6 +39,20 @@ def rates(rings: Tensor, wrong: Tensor, weight: Tensor) -> tuple[float, float, f
 Rates = Callable[[Tensor, Tensor, Tensor], tuple[float, float, float]]
 
 
+def forecast(recall: float, false_alarms: float, wrong: float) -> float:
+    """The textbook's precision, if a share `wrong` of all totals is wrong.
+
+    An alarm catches the share `recall` of the wrong totals and rings for the share `false_alarms`
+    of the right ones. Both belong to the alarm and stay as they are. How many of its alarms point
+    at a wrong total?
+    """
+    caught = recall * wrong
+    return caught / (caught + false_alarms * (1 - wrong))
+
+
+Forecast = Callable[[float, float, float], float]
+
+
 def customers(answers: bills.Answers, two_things: float = HOME) -> Tensor:
     """How often each total comes by, if this share of the customers buys two things.
 
@@ -76,12 +90,6 @@ def measure(rates: Rates, answers: bills.Answers, cut: float, weight: Tensor) ->
     }
 
 
-def textbook(recall: float, false_alarms: float, wrong: float) -> float:
-    """The precision, if recall and false alarms stay as they are and only the base rate moves."""
-    caught = recall * wrong
-    return caught / (caught + false_alarms * (1 - wrong))
-
-
 def spread(
     rates: Rates, answers: bills.Answers, cut: float, weight: Tensor, draws: int
 ) -> dict[str, list[float]]:
@@ -97,7 +105,7 @@ def spread(
     return {name: [a, b] for name, a, b in zip(names, low, high, strict=True)}
 
 
-def experiment(rates: Rates = rates, draws: int = 500) -> dict:
+def experiment(rates: Rates = rates, forecast: Forecast = forecast, draws: int = 500) -> dict:
     """Keep the cut-off from home, and count what the alarm does for other customers."""
     cut, home, voucher = cut_off(), bills.home(), bills.moved(VOUCHER)
     groups = {
@@ -106,13 +114,16 @@ def experiment(rates: Rates = rates, draws: int = 500) -> dict:
         VOUCHER: (voucher, HOME),
         "both": (voucher, EASY),
     }
+    easier = [measure(rates, home, cut, customers(home, two)) for two in STEPS]
+    known = easier[0]["recall"], easier[0]["false alarms"]
     return {
         "sure": torch.exp(torch.tensor(-cut)).item(),
         "rows": {
             name: row(rates, answers, cut, two, draws) for name, (answers, two) in groups.items()
         },
         "easier": [
-            {"two things": two} | measure(rates, home, cut, customers(home, two)) for two in STEPS
+            {"two things": two, "textbook precision": forecast(*known, found["wrong"])} | found
+            for two, found in zip(STEPS, easier, strict=True)
         ],
         "by lines": by_lines(rates, home, cut),
         "voucher": voucher_answers(voucher),
@@ -187,10 +198,9 @@ def cells(rows: dict) -> list[tuple[str, ...]]:
 
 def summary(result: dict) -> str:
     """The alarm for each group of customers, at the cut-off from the practice bills."""
-    home, easier = (result["rows"][key] for key in ("home", "easier bills"))
-    forecast = textbook(home["recall"], home["false alarms"], easier["wrong"])
+    first, last = result["easier"][0], result["easier"][-1]
     lines = cells(result["rows"])
-    says = (f"{100 * home['recall']:.0f}%", f"{100 * forecast:.0f}%")
+    says = (f"{100 * first['recall']:.0f}%", f"{100 * last['textbook precision']:.0f}%")
     lines.insert(3, ("  the textbook says", "", "", *says))
     ring = ", ".join(
         f"{n} lines {100 * found['recall']:.0f}%" for n, found in result["by lines"].items()
@@ -217,13 +227,11 @@ def summary_voucher(result: dict) -> str:
 def draw(result: dict) -> Figure:
     """The textbook's forecast as lines, and what Qwen's alarm did as dots."""
     figure, axis = plt.subplots(figsize=(8.2, 4.3), layout="constrained")
-    home, rows = result["easier"][0], result["easier"]
+    rows = result["easier"]
     x = [100 * row["two things"] for row in rows]
     says = {
-        "precision": [
-            100 * textbook(home["recall"], home["false alarms"], row["wrong"]) for row in rows
-        ],
-        "recall": [100 * home["recall"]] * len(rows),
+        "precision": [100 * row["textbook precision"] for row in rows],
+        "recall": [100 * rows[0]["recall"]] * len(rows),
     }
     for key, colour in (("precision", core.BLUE), ("recall", core.ORANGE)):
         axis.plot(x, says[key], "--", color=colour, linewidth=1.8)
@@ -263,6 +271,19 @@ def check(function: Rates) -> None:
     )
 
 
+def check_forecast(function: Forecast) -> None:
+    # Of 100 totals, 10 are wrong and 5 of these ring. Of the 90 right ones, 9 ring.
+    found = function(0.5, 0.1, 0.1)
+    assert abs(found - 0.5 / 0.6) > 1e-3, (
+        "Weigh the two shares by how many wrong and how many right totals there are."
+    )
+    assert abs(found - 5 / 14) < 1e-6, (
+        "Of 100 totals, let 10 be wrong. With a recall of 0.5, 5 of them ring. Of the 90 right "
+        f"ones, 9 ring. So 5 of 14 alarms are true, or 0.357. You returned {found:.3f}."
+    )
+    assert function(0.4, 0.02, 1.0) == 1, "If every total is wrong, every alarm is true."
+
+
 CELLS = {
     "look": """
 rows = (home.lines == 2).nonzero()[:2, 0]
@@ -270,7 +291,8 @@ print(*(home.show(row) for row in rows.tolist()), sep="\\n\\n")
 """,
     "test": """
 w59.check(rates)
-result = w59.experiment(rates)
+w59.check_forecast(forecast)
+result = w59.experiment(rates, forecast)
 show(w59, result)
 """,
     "voucher": """
@@ -287,7 +309,7 @@ def broken_rates(rings, wrong, weight):
     return (caught / wrong.sum()).item(), false_alarms.item(), (caught / rings.sum()).item()
 
 
-show(w59, w59.experiment(broken_rates))
+show(w59, w59.experiment(broken_rates, forecast))
 """,
     "yours": """
 print(w59.elsewhere(rates, "German"))  # or "a sentence"
@@ -297,5 +319,10 @@ print(w59.elsewhere(rates, "German"))  # or "a sentence"
 
 if __name__ == "__main__":
     core.command(
-        "W59", experiment, summary, draw, repair=summary_repair, voucher=summary_voucher
+        "W59",
+        experiment,
+        summary,
+        draw,
+        voucher=lambda: f"{first_forgotten()}\n\n{summary_voucher(experiment(draws=0))}",
+        repair=lambda: summary_repair(experiment(draws=0)),
     )

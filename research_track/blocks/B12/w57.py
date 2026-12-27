@@ -302,4 +302,6 @@ show(w57, w57.experiment(broken_euros_lost, draws=0))
 
 
 if __name__ == "__main__":
-    core.command("W57", experiment, summary, draw)
+    core.command(
+        "W57", experiment, summary, draw, price=lambda euros: summary_price(at_price(euros_lost, euros))
+    )

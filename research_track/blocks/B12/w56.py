@@ -88,19 +88,47 @@ def experiment(same_bill: SameBill = same_bill) -> dict:
     }
 
 
+def one_right_total(home: bills.Answers, seed: int) -> Tensor:
+    """The same dice, for a world in which a bill can't have two different right totals.
+
+    Each different total of a bill gets one die, with the average probability of the orders that
+    gave it. All dice of a bill are thrown again until at most one total is right. We draw from
+    the odds, which gives the same result without the waiting.
+    """
+    generator = torch.Generator().manual_seed(seed)
+    sure = torch.exp(-home.doubt).clamp(max=1 - 1e-6)
+    wrong = torch.ones(len(home), dtype=torch.bool)
+    for one in home.bill.unique():
+        rows = (home.bill == one).nonzero()[:, 0]
+        totals = home.said[rows].unique()
+        chance = torch.stack([sure[rows[home.said[rows] == total]].mean() for total in totals])
+        odds = torch.cat([torch.ones(1), chance / (1 - chance)])  # the first is "none of them"
+        drawn = torch.multinomial(odds, 1, generator=generator).item()
+        if drawn:
+            wrong[rows[home.said[rows] == totals[drawn - 1]]] = False
+    return wrong
+
+
 def honest(
     same_bill: SameBill = same_bill, honest_world: HonestWorld = honest_world, worlds: int = WORLDS
 ) -> dict:
     """What would the two tests say about a Qwen whose probabilities are exactly right?"""
     home = bills.home()
-    drawn = [honest_world(home.doubt, seed) for seed in range(worlds)]
-    same = [same_bill(home.doubt, wrong, home.bill).mean().item() for wrong in drawn]
+
+    def score(drawn: list[Tensor]) -> dict:
+        same = [same_bill(home.doubt, wrong, home.bill).mean().item() for wrong in drawn]
+        return {
+            "any two bills": sum(core.auroc(home.doubt, wrong) for wrong in drawn) / len(drawn),
+            "same bill": sum(same) / len(same),
+            "lowest": min(same),
+            "highest": max(same),
+        }
+
+    seeds = range(worlds)
     return {
         "worlds": worlds,
-        "any two bills": sum(core.auroc(home.doubt, wrong) for wrong in drawn) / worlds,
-        "same bill": sum(same) / worlds,
-        "lowest": min(same),
-        "highest": max(same),
+        "your dice": score([honest_world(home.doubt, seed) for seed in seeds]),
+        "one right total": score([one_right_total(home, seed) for seed in seeds]),
     }
 
 
@@ -114,7 +142,7 @@ def first_pair(home: bills.Answers) -> tuple[int, int]:
     raise ValueError("Every bill is all right or all wrong.")
 
 
-def ask_twice(_result: dict | None = None) -> str:
+def ask_twice() -> str:
     """Let Qwen add up one bill now, in two orders. We don't say which total is right."""
     home, shown = bills.home(), []
     for row in first_pair(home):
@@ -122,6 +150,19 @@ def ask_twice(_result: dict | None = None) -> str:
         total, logs = qwen.reply([qwen.prompt(lines)])[0]
         shown.append(f"{qwen.written(lines)}\nTotal: {total}   ({100 * math.exp(sum(logs)):.0f}% sure)")
     return "\n\n".join(shown)
+
+
+def every_order(lines: qwen.Bill) -> str:
+    """Let Qwen add up your own bill now, in up to six orders."""
+    right = sum(price for _, price in lines)
+    turned = [[lines[i] for i in order] for order in bills.orders(lines)]
+    shown = []
+    for bill, (total, logs) in zip(turned, qwen.reply(list(map(qwen.prompt, turned))), strict=True):
+        prices = " + ".join(str(price) for _, price in bill)
+        verdict = "right" if total == str(right) else f"wrong, it is {right}"
+        sure = 100 * math.exp(sum(logs))
+        shown.append(f"{prices} = {total:<5}{sure:3.0f}% sure, {verdict}")
+    return "\n".join(shown)
 
 
 def cell(value: float) -> str:
@@ -146,12 +187,13 @@ def summary(result: dict) -> str:
 
 def summary_honest(result: dict) -> str:
     """What the two tests would say if Qwen's probabilities were exactly right."""
-    result = result.get("honest", result)
-    return (
-        f"If Qwen's probabilities were exactly right ({result['worlds']} imagined worlds):\n"
-        f"any two bills {cell(result['any two bills'])}, same bill {cell(result['same bill'])} "
-        f"(from {cell(result['lowest'])} to {cell(result['highest'])})"
-    )
+    rows = [(f"An honest Qwen, {result['worlds']} worlds", "any two bills", "same bill", "from ... to")]
+    names = {"your dice": "your dice", "one right total": "... one right total per bill"}
+    for key, label in names.items():
+        row = result[key]
+        spread = f"{cell(row['lowest'])} to {cell(row['highest'])}"
+        rows.append((label, cell(row["any two bills"]), cell(row["same bill"]), spread))
+    return core.table(rows, (32, 15, 12, 15))
 
 
 def draw(result: dict) -> Figure:
@@ -225,11 +267,9 @@ CELLS = {
 print(w56.ask_twice())
 """,
     "own-bill": """
-lines = [("lamp", 34), ("chair", 57), ("rug", 28)]  # type a bill of your own
+mine = [("lamp", 34), ("chair", 57), ("rug", 28)]  # type a bill of your own
 
-total, logs = qwen.reply([qwen.prompt(lines)])[0]
-print(f"Qwen says {total}, and it is {100 * math.exp(sum(logs)):.0f}% sure.")
-print("A calculator says", sum(price for _, price in lines))
+print(w56.every_order(mine))
 """,
     "test": """
 w56.check(same_bill)
@@ -263,4 +303,6 @@ print("same bill    ", round(100 * same_bill(mine, home.wrong, home.bill).mean()
 
 
 if __name__ == "__main__":
-    core.command("W56", experiment, summary, draw, ask=ask_twice, honest=summary_honest)
+    core.command(
+        "W56", experiment, summary, draw, ask=ask_twice, honest=lambda: summary_honest(honest())
+    )
