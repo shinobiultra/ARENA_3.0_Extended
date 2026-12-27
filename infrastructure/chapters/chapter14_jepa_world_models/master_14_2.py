@@ -167,7 +167,7 @@ Open questions, the limits of what we did, and what to read next.
 r'''
 ## Setup code
 
-The exercise tests run on a CPU in seconds. The lesson's own runs need a CUDA GPU with at least 4 GB of memory. On our laptop GPU the whole notebook took 13 minutes: 2 for the clips of Part 4 and 1 for its twelve predictors, 4 for the six small models of Part 5, and 4 for the runs behind the quiz, which you can skip. (It took 20 when other programs used the GPU, too.)
+The exercise tests run on a CPU in seconds. The lesson's own runs need a CUDA GPU with at least 4 GB of memory. On our laptop GPU the whole notebook took 13 to 15 minutes: 2 for the clips of Part 4 and 1 for its twelve predictors, 4 for the six small models of Part 5, and 4 for the runs behind the quiz, which you can skip. (It took 20 when other programs used the GPU, too.)
 The first run downloads V-JEPA 2 ViT-L (about 1.3 GB), VideoMAE-base (about 0.4 GB) and MNIST digits for the quiz (about 12 MB). Treat the difficulty ratings and time estimates as relative.
 '''
 
@@ -435,7 +435,7 @@ if MAIN:
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_E1</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">tokens of the fast ball in front of the bar: (32, 8, 2, 16, 1024) = [scenes, time slices, rows, columns, width]</pre>
 
 </details>
 '''
@@ -479,7 +479,15 @@ for s in range(8):
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_E2</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">                column     0    1    2    3    4    5    6    7    8    9   10   11   12   13   14   15
+slice 0 (frames  0- 1)   1.35 1.33 1.28 1.28 1.10 1.11 1.18 1.17 1.21 1.01 1.16 1.12 1.14 1.22 1.07 1.15
+slice 1 (frames  2- 3)   1.20 1.34 1.20 1.23 1.25 1.26 1.19 1.21 1.05 0.86 1.02 1.11 0.98 1.18 0.92 1.11
+slice 2 (frames  4- 5)   0.97 1.22 1.30 1.31 1.36 1.32 1.12 1.23 1.21 1.24 1.21 1.14 1.12 1.22 1.08 1.08
+slice 3 (frames  6- 7)   1.07 1.19 1.25 1.29 1.31 1.34 1.33 1.34 1.30 1.27 1.21 1.13 1.27 1.09 1.14 1.17
+slice 4 (frames  8- 9)   1.08 1.22 1.14 1.25 1.17 1.12 1.36 1.36 1.34 1.32 1.26 1.17 1.21 1.24 1.22 1.20
+slice 5 (frames 10-11)   1.17 1.19 1.21 0.95 1.26 1.23 1.22 1.24 1.28 1.23 1.30 1.30 1.15 1.19 1.15 1.16
+slice 6 (frames 12-13)   1.22 1.19 1.22 1.23 1.15 1.19 1.30 1.24 1.30 1.30 1.31 1.28 1.31 1.20 1.07 1.25
+slice 7 (frames 14-15)   1.12 1.15 1.17 1.19 1.24 1.16 1.21 1.24 1.19 1.27 1.19 1.25 1.32 1.27 1.31 1.10</pre>
 
 </details>
 
@@ -628,7 +636,16 @@ for s in range(8):
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_E3</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">the ball is over column [0.6, 2.2, 3.8, 5.4, 7.0, 8.6, 10.2, 11.8]
+                column     0    1    2    3    4    5    6    7    8    9   10   11   12   13   14   15
+slice 0 (frames  0- 1)    0.9  1.1  0.5  0.1 -0.2  0.0 -0.0 -0.1 -0.1  0.1  0.1  0.0 -0.1 -0.0 -0.0  0.0
+slice 1 (frames  2- 3)    0.2  0.5  1.1  0.6  0.3 -0.0 -0.0 -0.2 -0.1  0.1 -0.1 -0.2 -0.1 -0.3 -0.1 -0.1
+slice 2 (frames  4- 5)   -0.1  0.1  0.4  0.8  1.2  0.6  0.1 -0.0 -0.1 -0.0 -0.1 -0.0  0.1  0.0 -0.1 -0.1
+slice 3 (frames  6- 7)    0.1  0.2  0.1  0.1  0.5  0.8  1.1  0.5  0.1  0.1 -0.1  0.0  0.1  0.2  0.0  0.1
+slice 4 (frames  8- 9)   -0.0 -0.1  0.0 -0.2 -0.1  0.3  0.7  1.1  0.6  0.4 -0.1  0.0 -0.1 -0.0  0.1 -0.0
+slice 5 (frames 10-11)    0.1 -0.2  0.1  0.1 -0.1 -0.1  0.1  0.2  0.7  1.0  0.7  0.1 -0.0  0.3 -0.1  0.1
+slice 6 (frames 12-13)    0.1  0.0  0.1  0.1 -0.2 -0.1 -0.2 -0.1  0.1  0.4  1.1  0.8  0.6  0.3 -0.1  0.3
+slice 7 (frames 14-15)   -0.1 -0.2 -0.1 -0.0 -0.4 -0.2 -0.1 -0.2 -0.1 -0.1  0.2  0.6  1.1  0.9  0.3  0.1</pre>
 
 </details>
 
@@ -840,7 +857,8 @@ if MAIN:
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_E4</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">ball in front of the bar  contrast +0.939, 95% interval (+0.901, +0.978)
+ball behind the bar       contrast -0.008, 95% interval (-0.024, +0.007)</pre>
 
 </details>
 '''
@@ -918,7 +936,8 @@ if MAIN:
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_E5</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">All tests in `test_still_maps` passed!
+contrast without any movement: 1.000</pre>
 
 </details>
 
@@ -1058,7 +1077,10 @@ if MAIN:
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_E6</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">follows its ball                    contrast +1.000 (+1.000, +1.000) | moving part +0.556 (+0.556, +0.556) | off by 0.3
+never moves                         contrast +1.000 (+1.000, +1.000) | moving part -0.000 (-0.000, +0.000) | off by 1.0
+anywhere but the other ball         contrast +1.000 (+1.000, +1.000) | moving part +0.556 (+0.556, +0.556) | off by 4.8
+random numbers                      contrast +0.007 (-0.091, +0.107) | moving part -0.014 (-0.099, +0.062) | off by 4.1</pre>
 
 </details>
 
@@ -1091,7 +1113,8 @@ if MAIN:
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_E7</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">ball in front of the bar            contrast +0.939 (+0.901, +0.978) | moving part +0.350 (+0.327, +0.372) | off by 0.4
+ball behind the bar                 contrast -0.008 (-0.024, +0.007) | moving part -0.007 (-0.022, +0.006) | off by 4.9</pre>
 
 </details>
 
@@ -1194,7 +1217,12 @@ r'''
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_E8</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">show_through 0.00                   contrast -0.008 (-0.024, +0.007) | moving part -0.007 (-0.022, +0.006) | off by 4.9
+show_through 0.05                   contrast +0.857 (+0.824, +0.890) | moving part +0.337 (+0.316, +0.356) | off by 0.4
+show_through 0.10                   contrast +0.855 (+0.824, +0.884) | moving part +0.328 (+0.311, +0.344) | off by 0.4
+show_through 0.20                   contrast +0.887 (+0.859, +0.914) | moving part +0.340 (+0.321, +0.357) | off by 0.4
+show_through 0.40                   contrast +0.913 (+0.883, +0.943) | moving part +0.349 (+0.333, +0.366) | off by 0.4
+show_through 1.00                   contrast +0.939 (+0.901, +0.978) | moving part +0.350 (+0.327, +0.372) | off by 0.4</pre>
 
 </details>
 
@@ -1262,7 +1290,7 @@ refit = tracking("hidden ball, refitted detector", *(ball_map(behind[speed][held
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_E9</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">hidden ball, refitted detector      contrast +0.544 (+0.274, +0.780) | moving part +0.221 (+0.034, +0.392) | off by 3.4</pre>
 
 </details>
 
@@ -1355,7 +1383,10 @@ for where, show_through, own_detector in [("in front", 1.0, visible_detector), (
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_E10</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">in front, old detector              contrast +0.876 (+0.828, +0.923) | moving part +0.518 (+0.482, +0.554) | off by 0.4
+in front, refitted detector         contrast +0.956 (+0.907, +1.004) | moving part +0.592 (+0.556, +0.627) | off by 0.4
+behind, old detector                contrast -0.019 (-0.038, +0.001) | moving part -0.016 (-0.035, +0.002) | off by 5.3
+behind, refitted detector           contrast +0.070 (-0.166, +0.300) | moving part +0.021 (-0.179, +0.222) | off by 3.9</pre>
 
 </details>
 
@@ -1408,7 +1439,7 @@ print(f"slow or fast, from the empty-looking slices: {correct} of {len(scenes)} 
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_E11</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">slow or fast, from the empty-looking slices: 31 of 32 held-out clips right</pre>
 
 </details>
 
@@ -1465,7 +1496,8 @@ del videomae
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_E12</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">VideoMAE, visible ball              contrast +0.719 (+0.660, +0.781) | moving part +0.216 (+0.187, +0.246) | off by 0.3
+VideoMAE, hidden ball               contrast +0.001 (+0.000, +0.002) | moving part -0.000 (-0.001, +0.000) | off by 2.6</pre>
 
 </details>
 
@@ -1541,7 +1573,8 @@ print("length of each mask token:", [round(length, 3) for length in mask_tokens.
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_E13</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">shape: (10, 1, 1, 384)
+length of each mask token: [0.769, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]</pre>
 
 </details>
 
@@ -1724,7 +1757,8 @@ r'''
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_E14</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">predictor, no bar                   contrast +0.603 (+0.563, +0.638) | moving part +0.111 (+0.100, +0.123) | off by 0.6
+brightest score of the predicted fast ball in slices 4 to 7: [0.87, 0.77, 0.59, 0.38]</pre>
 
 </details>
 '''
@@ -1882,7 +1916,14 @@ r'''
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_E15</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">true speed -0.045: predicted ball moves at -0.044, 95% interval (-0.050, -0.037); a single scene is off by 0.012 on average
+true speed -0.030: predicted ball moves at -0.028, 95% interval (-0.030, -0.026); a single scene is off by 0.002 on average
+true speed -0.015: predicted ball moves at -0.013, 95% interval (-0.015, -0.012); a single scene is off by 0.004 on average
+true speed +0.000: predicted ball moves at -0.004, 95% interval (-0.006, -0.001); a single scene is off by 0.004 on average
+true speed +0.015: predicted ball moves at +0.021, 95% interval (+0.020, +0.022); a single scene is off by 0.006 on average
+true speed +0.030: predicted ball moves at +0.030, 95% interval (+0.028, +0.033); a single scene is off by 0.004 on average
+true speed +0.045: predicted ball moves at +0.040, 95% interval (+0.035, +0.045); a single scene is off by 0.011 on average
+the same maps without their order in time: speeds from 0.000 to 0.000</pre>
 
 </details>
 
@@ -1937,7 +1978,12 @@ for label, shown in [("slices 0 to 3", [0, 1, 2, 3]), ("slice 3 only", [3]), ("s
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_E16</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">true speed -0.045, the model sees slices 0 to 3: speed -0.044, from 16 of 16 maps with a trace; brightest score in slice 4 0.97
+true speed +0.045, the model sees slices 0 to 3: speed +0.040, from 16 of 16 maps with a trace; brightest score in slice 4 0.94
+true speed -0.045, the model sees slice 3 only : speed +0.001, from 16 of 16 maps with a trace; brightest score in slice 4 0.84
+true speed +0.045, the model sees slice 3 only : speed +0.000, from 16 of 16 maps with a trace; brightest score in slice 4 0.86
+true speed -0.045, the model sees slice 0 only : speed +0.001, from 16 of 16 maps with a trace; brightest score in slice 4 0.45
+true speed +0.045, the model sees slice 0 only : speed -0.001, from 16 of 16 maps with a trace; brightest score in slice 4 0.40</pre>
 
 </details>
 
@@ -1984,7 +2030,7 @@ bar_results = {"behind the bar": tracking("predictor, ball behind the bar", bar_
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_E17</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">predictor, ball behind the bar      contrast +0.027 (+0.017, +0.036) | moving part +0.009 (+0.007, +0.011) | off by 2.2</pre>
 
 </details>
 
@@ -2085,7 +2131,7 @@ r'''
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_E18</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">predictor, ball in front of the bar contrast +0.578 (+0.551, +0.607) | moving part +0.116 (+0.109, +0.123) | off by 0.5</pre>
 
 </details>
 
@@ -2353,7 +2399,12 @@ for pair, paths_of_pair in test_pairs.items():
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_E19</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">two balls that meet in frame 7
+  answer sheet, what will be seen   contrast -0.008 (-0.024, +0.007) | moving part -0.007 (-0.022, +0.006) | off by 4.9
+  answer sheet, what is there       contrast +0.979 (+0.939, +1.019) | moving part +0.367 (+0.346, +0.389) | off by 0.3
+two balls that start together
+  answer sheet, what will be seen   contrast +0.010 (-0.002, +0.021) | moving part +0.013 (-0.000, +0.026) | off by 5.6
+  answer sheet, what is there       contrast +0.983 (+0.951, +1.017) | moving part +0.506 (+0.485, +0.531) | off by 0.4</pre>
 
 </details>
 
@@ -2529,7 +2580,25 @@ r'''
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_E20</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">two balls that meet in frame 7
+  what will be seen                 contrast +0.009 (+0.004, +0.014) | moving part +0.000 (-0.002, +0.002) | off by 5.4
+      contrast of each seed: +0.010, +0.006, +0.011
+  what is there                     contrast +0.945 (+0.907, +0.976) | moving part +0.353 (+0.329, +0.374) | off by 0.4
+      contrast of each seed: +0.956, +0.938, +0.942
+  wrong pasts, fixed                contrast -0.012 (-0.081, +0.063) | moving part -0.013 (-0.033, +0.008) | off by 1.7
+      contrast of each seed: +0.055, -0.188, +0.097
+  wrong pasts, redrawn              contrast +0.000 (+0.000, +0.001) | moving part +0.000 (+0.000, +0.000) | off by 1.5
+      contrast of each seed: -0.001, +0.002, +0.000
+two balls that start together
+  what will be seen                 contrast -0.003 (-0.007, +0.001) | moving part +0.000 (-0.003, +0.003) | off by 5.8
+      contrast of each seed: -0.001, -0.001, -0.006
+  what is there                     contrast +0.971 (+0.941, +1.002) | moving part +0.500 (+0.483, +0.518) | off by 0.4
+      contrast of each seed: +0.979, +0.989, +0.945
+  wrong pasts, fixed                contrast +0.070 (-0.001, +0.135) | moving part +0.031 (+0.001, +0.058) | off by 1.4
+      contrast of each seed: +0.115, +0.140, -0.045
+  wrong pasts, redrawn              contrast -0.000 (-0.000, +0.000) | moving part -0.000 (-0.000, +0.000) | off by 1.5
+      contrast of each seed: -0.000, +0.000, -0.000
+All tests in `test_experiment` passed!</pre>
 
 </details>
 
@@ -2540,7 +2609,8 @@ r'''
 **Redrawn** couldn't go wrong. If the past says nothing about the future, the best a predictor can do is one answer for all clips: a blur where balls usually are. Both balls get the same blur, and in the contrast two equal maps cancel.
 So the result is 0 on average, whatever the model can do. (A single training may end a hair beside it.) It's no evidence for anything. It's here to show you what "no information" looks like.
 
-**Fixed** can go wrong, and it does, a little. A clip and its wrong partner stay together for the whole training, so with 512 pairs there's something to learn by heart. @@fixed@@
+**Fixed** can go wrong, and it does, a little. A clip and its wrong partner stay together for the whole training, so with 512 pairs there's something to learn by heart. We had set ourselves a limit of 0.1 for this control before our first runs, and it missed it. In the run you see here, three of the six contrasts are beyond 0.1, the largest at -0.188.
+They go both ways from seed to seed, as you'd expect from pairs learned by heart.
 They're far below what "what is there" gets, but they do set the limit for how small an effect you could believe here.
 
 </details>
@@ -2655,7 +2725,17 @@ r'''
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_E21</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">64 new clips: distance from the ball, in columns
+  stays where it was last seen                   4.30  ( 3.86,  4.74)
+  one frame (frame 0)                            1.21  ( 1.02,  1.40)
+  linear map from the tokens                     1.00  ( 0.84,  1.16)
+  first place, and when it vanished              0.43  ( 0.37,  0.49)
+  our predictor, trained on what is there        0.44  ( 0.37,  0.51)
+  straight line through two places               0.26  ( 0.24,  0.28)
+  our predictor, with the past of another clip   2.29  ( 1.89,  2.72)
+our predictor minus a rule, clip by clip
+  one frame (frame 0)                           -0.77  (-0.98, -0.57)
+  first place, and when it vanished              0.01  (-0.07,  0.09)</pre>
 
 </details>
 
@@ -2669,16 +2749,17 @@ Every dot is one clip in one of the slices 5 to 7. (The linear map is in the tab
 
 <details><summary>Answer</summary>
 
-**More than one frame.** @@oneframe@@
+**More than one frame.** It's 0.44 columns off, and the best single frame 1.21. Clip by clip the predictor is 0.77 columns closer, with an interval from 0.57 to 0.98. So one look at the ball isn't enough to explain what it does.
 
-**But look at the rule with one place and one moment.** @@twofacts@@ That's no trick: it's an honest use of time, and it may be all that our predictor does. Or it compares places, like the straight line.
+**But look at the rule with one place and one moment.** It's 0.43 columns off, as good as our predictor (the difference is 0.01, with an interval from -0.07 to 0.09). That's no trick: it's an honest use of time, and it may be all that our predictor does. Or it compares places, like the straight line.
 Our test can't tell these two apart. It shows **that** the predictor uses what happened over time, not **how**.
 
-@@limit@@
+**A limit we missed.** Before our first runs we had said: a single frame should be more than one column off, or our clips are too easy. In the table it is, but that's luck. We ran this rule on 4,096 other clips, and there the best single frame is 0.98 columns off.
+So these 64 clips are hard ones for this rule, and on other clips our predictor's lead would probably be smaller. (On an earlier set of 64 clips it was about half a column.)
 
-- The **linear map** gets to @@linear@@. That's one regression with one penalty. A better one may come closer, so don't read it as "a linear map can't do it".
-- With the **past of another clip**, our predictor is @@otherpast@@ columns off. So its answer depends on *this* clip's past.
-- The **straight line** is off by @@line@@ only because of the rounding. There isn't much room left below our @@ours@@.
+- The **linear map** gets to 1.00. That's one regression with one penalty. A better one may come closer, so don't read it as "a linear map can't do it".
+- With the **past of another clip**, our predictor is 2.29 columns off. So its answer depends on *this* clip's past.
+- The **straight line** is off by 0.26 only because of the rounding. There isn't much room left below our 0.44.
 
 What if our predictor had lost? That wouldn't have proved the opposite. A predictor can know how a ball rolls, and its trace can still be too weak or too wide to be brightest in the right column.
 
@@ -2745,7 +2826,12 @@ r'''
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_E22</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">two balls that start together, both behind the bar
+  V-JEPA 2's encoder, watching the whole clip   contrast +0.010 (-0.002, +0.021) | moving part +0.013 (-0.000, +0.026) | off by 5.6
+  V-JEPA 2's predictor                          contrast +0.036 (+0.025, +0.050) | moving part +0.002 (-0.001, +0.005) | off by 4.1
+  ours, trained on what will be seen            contrast -0.003 (-0.007, +0.001) | moving part +0.000 (-0.003, +0.003) | off by 5.8
+  ours, trained on what is there                contrast +0.971 (+0.941, +1.002) | moving part +0.500 (+0.483, +0.518) | off by 0.4
+  the answer sheet: the ball drawn on the bar   contrast +0.983 (+0.951, +1.017) | moving part +0.506 (+0.485, +0.531) | off by 0.4</pre>
 
 </details>
 
@@ -2754,7 +2840,7 @@ r'''
 <details><summary>Answer</summary>
 
 **What you've shown.** The two predictors in the third and the fourth column have the same size, the same frozen encoder and exactly the same past. Only the answers they were trained to give differ.
-That the third column would be empty was clear from its answer sheet. The open question was the fourth column. It has the ball in the right place at both speeds: its contrast is @@there@@, where its answer sheet has 0.983, and its brightest column is @@thereoff@@ columns off (the sheet's: 0.4).
+That the third column would be empty was clear from its answer sheet. The open question was the fourth column. It has the ball in the right place at both speeds: its contrast is 0.971, where its answer sheet has 0.983, and its brightest column is 0.4 columns off (the sheet's: 0.4).
 
 So the tokens of the past *do* contain what you need to keep track of this ball, sliver or no sliver. For our small predictor, the poor last look isn't the obstacle. What it was asked for is.
 
@@ -2856,7 +2942,15 @@ if MAIN:
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_E23</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">four tube masks, seen from the front (# = hidden in every frame)
+ . . . . . . . .    . . . # # # # .    . . . # # # # #    . . . . # # . .
+ . . . # # # # #    # # # # # # # .    . . . # # # # #    . . # # # # # #
+ . . . # # # # #    # # # # # # # .    # # # # # # # #    . . # # # # # #
+ . . # # # # # #    # # # # . . # #    # # # # # # # #    . . # # # # # #
+ . . # # # # # #    . # # . . . # #    # # # # . # # .    . . . # # # # #
+ # # # # # # # #    . # # . . # # #    . # # # . # # .    . # # # # # # #
+ # # # # # # # #    . . . . . # # #    . # # . . . . .    . # # # # # # .
+ # # . . # # # #    . . . . . # # #    . . . . . . . .    . . . . . # # .</pre>
 
 </details>
 '''
@@ -2969,7 +3063,17 @@ for s in shrink:
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_E24</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">      s   layer target   batch target   batch target, a ball in 1 of 15 clips     (loss of the best constant prediction)
+      1          0.343          0.797          0.259
+    0.3          0.113          0.795          0.251
+    0.1          0.038          0.790          0.236
+   0.03          0.011          0.772          0.201
+   0.01          0.004          0.725          0.150
+  0.003          0.001          0.598          0.087
+  0.001          0.000          0.399          0.041
+ 0.0003          0.000          0.184          0.015
+ 0.0001          0.000          0.073          0.005
+      0          0.000          0.000          0.000</pre>
 
 </details>
 
@@ -3232,7 +3336,12 @@ r'''
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_E25</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">layer target, seed 0: loss 0.007, lazy predictor 0.003 (ratio 2.21; it was 0.014 at the start), spread 0.053 at the start, 0.012 at its lowest, 0.012 at the end
+layer target, seed 1: loss 0.007, lazy predictor 0.003 (ratio 2.03; it was 0.018 at the start), spread 0.066 at the start, 0.014 at its lowest, 0.014 at the end
+layer target, seed 2: loss 0.007, lazy predictor 0.003 (ratio 1.96; it was 0.014 at the start), spread 0.055 at the start, 0.013 at its lowest, 0.013 at the end
+batch target, seed 0: loss 0.625, lazy predictor 0.851 (ratio 0.73; it was 0.265 at the start), spread 0.053 at the start, 0.020 at its lowest, 0.553 at the end
+batch target, seed 1: loss 0.525, lazy predictor 0.847 (ratio 0.62; it was 0.264 at the start), spread 0.066 at the start, 0.026 at its lowest, 0.855 at the end
+batch target, seed 2: loss 0.520, lazy predictor 0.846 (ratio 0.61; it was 0.258 at the start), spread 0.055 at the start, 0.023 at its lowest, 0.863 at the end</pre>
 
 </details>
 
@@ -3240,12 +3349,13 @@ r'''
 
 <details><summary>Answer</summary>
 
-**The layer target's loss falls to almost nothing, and that's the bad run.** It ends at @@layerloss@@, but the lazy predictor gets @@layerlazy@@. So the model does twice as badly as somebody who gives every clip the same answer. The targets have become easy because they're nearly the same for all clips: their spread falls from about 0.05 to @@layerspread@@. That's the slope from your calculation.
+**The layer target's loss falls to almost nothing, and that's the bad run.** It ends at 0.007, but the lazy predictor gets 0.003. So the model does twice as badly as somebody who gives every clip the same answer. The targets have become easy because they're nearly the same for all clips: their spread falls from about 0.06 to 0.013. That's the slope from your calculation.
 (V-JEPA 2 was trained with this very target and didn't collapse. So the target alone doesn't decide it. Our model, our clips and our schedule are all much smaller, and we haven't tested which of them matters.)
 
-**The batch target's loss looks worse, and it's the better run.** It ends between @@batchloss@@, where the lazy predictor gets about @@batchlazy@@. The spread falls at first here, too, to about 0.02. For a few hundred steps the model is no better than the lazy predictor. Then the spread grows to more than 0.8, and the model pulls ahead.
+**The batch target's loss looks worse, and it's the better run.** It ends between 0.52 and 0.63, where the lazy predictor gets about 0.85.
+The spread falls at first here, too, to about 0.02. For a few hundred steps the model is no better than the lazy predictor. Then the spread grows, and the model pulls ahead. When that happens differs a lot: two seeds get to a spread of 0.86, and the third starts late and is still climbing at 0.55 when the training ends.
 
-Did you notice that the batch target's *lazy* loss goes up, from @@batchstart@@ to @@batchlazy2@@? At the start it's the third column of your table: at most places nearly all clips have the same token. At the end it's close to the second column, where every clip has a token of its own.
+Did you notice that the batch target's *lazy* loss goes up, from 0.26 to 0.85? At the start it's the third column of your table: at most places nearly all clips have the same token. At the end it's close to the second column, where every clip has a token of its own.
 But the ball still visits each place in only a few clips. So how can the tokens there differ from clip to clip? Keep this question for a moment.
 
 A loss like this one can only be read next to the loss of a predictor that knows nothing. And even then, these numbers say *whether* the model tells clips apart, not *what* it has learned about them.
@@ -3313,7 +3423,10 @@ if MAIN:
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_E26</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">layer target, for each seed: ball share in the predictor's answers -0.00, -0.00, -0.00
+    differences between the places of a clip: targets 0.99, 0.99, 0.99; answers 0.98, 0.93, 0.91
+batch target, for each seed: ball share in the predictor's answers +0.02, +0.07, -0.09
+    differences between the places of a clip: targets 0.13, 0.15, 0.09; answers 0.04, 0.01, 0.02</pre>
 
 </details>
 
@@ -3321,15 +3434,15 @@ r'''
 
 <details><summary>Answer</summary>
 
-Nothing that we can find. @@ballshares@@ The predictor's answer looks the same, whether the ball is at that place or not.
+Nothing that we can find. The ball share is 0.00 for the layer target, for all three seeds. For the batch target it's 0.02, 0.07 and -0.09: small, and without a common direction. The predictor's answer looks the same, whether the ball is at that place or not.
 
-The second line shows what the model with the batch target does instead. Its tokens hardly differ between the places of a clip (@@places@@). So every place gets the same description, a **fingerprint** (our word) of the whole clip.
+The second line shows what the model with the batch target does instead. Its tokens hardly differ between the places of a clip (0.09 to 0.15 for the targets, and 0.01 to 0.04 for the predictor's answers). So every place gets the same description, a **fingerprint** (our word) of the whole clip.
 That answers the question from above: the tokens differ between clips even at places without a ball, because the fingerprint is everywhere.
 And it explains the good loss. You can work out a fingerprint from any visible part of the clip, and it beats the lazy predictor, which can't tell clips apart at all. Where the ball is at a given moment never has to come into it.
 
 (With the layer target the differences between places are about 1, but that's 1 times next to nothing. Its tokens hardly differ between clips in the first place.)
 
-So this small model isn't a small V-JEPA 2. It didn't collapse, it's far better than the lazy predictor, and it still doesn't tell us where the ball is. Whether more steps, richer videos or a bigger model would change that is open. We trained for 1000 steps, on one bouncing ball.
+So this small model isn't a small V-JEPA 2. It didn't collapse, it clearly beats the lazy predictor, and it still doesn't tell us where the ball is. Whether more steps, richer videos or a bigger model would change that is open. We trained for 1000 steps, on one bouncing ball.
 
 </details>
 '''
@@ -3531,7 +3644,7 @@ r'''
 r'''
 ## Q5. A bigger constant &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 3 points
 
-**From the lesson.** With the `"batch"` target, $(z - \text{mean}) / (\text{std} + 0.001)$, your small V-JEPA ended up beating the lazy predictor: its loss was @@batchratio@@ times the lazy one, averaged over three seeds.
+**From the lesson.** With the `"batch"` target, $(z - \text{mean}) / (\text{std} + 0.001)$, your small V-JEPA ended up beating the lazy predictor: its loss was 0.66 times the lazy one, averaged over three seeds.
 At the start of the training, the target encoder's tokens had a spread of about 0.06 between clips.
 
 **This question changes.** The constant in the denominator is 1 instead of 0.001. Everything else stays: the clips, the masks, the seeds and the 1000 steps. The lazy loss is measured on the new target too.
@@ -3643,14 +3756,14 @@ If you chose a, you expected two slices to be as useless as one. If you chose c,
 <details>
 <summary>Reveal - Q3: in front of the bar</summary>
 
-The contrast is **@@q3@@** (@@q3seeds@@ for the three seeds). There's no ball in the maps at all: their brightest score in slices 5 to 7 is @@q3peak@@.
+The contrast is **0.016** (0.011, 0.022 and 0.016 for the three seeds). There's no ball in the maps at all: their brightest score in slices 5 to 7 is -0.03.
 
 **Answer: a.**
 
 **The mental model.** "What will be seen" is *our* name for the target. The predictor never heard it. What it got was 512 clips, and in every one of them the future was an empty bar. So it learned "the future is an empty bar", and that's also what it says about a ball that will clearly stay in view.
 V-JEPA 2's predictor learned from videos in which things stay visible most of the time, and it carries this ball on.
 
-The small predictors trained on what is *there* get @@q3there@@ on the same clips. In their training there always was a ball in the future.
+The small predictors trained on what is *there* get 0.846 on the same clips. In their training there always was a ball in the future.
 
 If you chose d, you took the small predictors for V-JEPA 2's. If you chose e, you trusted the name of the training target. Ask what a model could have learned from the examples it got, not what we meant by them.
 </details>
@@ -3658,7 +3771,7 @@ If you chose d, you took the small predictors for V-JEPA 2's. If you chose e, yo
 <details>
 <summary>Reveal - Q4: lost early</summary>
 
-The brightest column is **@@q4@@** columns away from the ball (@@q4seeds@@ for the three seeds). It's @@q4late@@ for the ball that was last seen in frame 7, and @@q4early@@ for the one that was lost in frame 3.
+The brightest column is **0.49** columns away from the ball (0.49 for each of the three seeds). It's 0.46 for the ball that was last seen in frame 7, and 0.51 for the one that was lost in frame 3.
 
 **Answer: b.**
 
@@ -3674,13 +3787,13 @@ If you chose a, you expected a perfect hit, but a whole column is about a quarte
 <details>
 <summary>Reveal - Q5: a bigger constant</summary>
 
-The ratio is **@@q5@@** (@@q5seeds@@ for the three seeds). The model is worse than a constant answer, in every run.
+The ratio is **1.27** (1.27 for each of the three seeds). The model is worse than a constant answer, in every run.
 
 **Answer: e.**
 
 **The mental model.** Think back to the plain and the cliff. The plain is where the spread of the tokens is much larger than the constant, and there shrinking earns nothing. With a constant of 1 and a spread of 0.06, the model *starts* below the cliff.
 Down there the denominator is close to 1 whatever the encoder does, so the target is hardly normalised at all, and every bit of shrinking lowers the loss, as with the `"layer"` target.
-The spread falls to @@q5spread@@, and the loss, @@q5loss@@, looks wonderful.
+The spread falls to 0.018, and the loss, 0.0056, looks wonderful.
 
 A constant that is only there "so that we never divide by zero" is a statement about which differences count. It has to be small next to the differences you want to keep.
 
@@ -3820,7 +3933,26 @@ One panel per question. Gray bars are runs like those in the lesson, and orange 
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_E27</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">speed of the predicted ball (true speed +0.045), and its brightest score in slices 5 to 7
+  the lesson's ball  +0.040   for each set of 16 scenes: +0.039, +0.038, +0.041, +0.042, +0.041   score 0.62
+  a digit            +0.049   for each set of 16 scenes: +0.044, +0.050, +0.051, +0.054, +0.048   score 0.33
+  two slices         +0.032   for each set of 16 scenes: +0.031, +0.031, +0.032, +0.035, +0.030   score 0.42
+  one slice          +0.000   for each set of 16 scenes: +0.000, +0.000, +0.000, +0.000, +0.000   score 0.58
+speed from two slices, in percent of the speed from four: 79%   (79%, 81%, 79%, 82%, 74%)
+small predictors on a ball in front of the bar: contrast for three training seeds
+  trained on what will be seen  +0.016   (+0.011, +0.022, +0.016)   brightest score in slices 5 to 7: -0.03
+  trained on what is there      +0.846   (+0.871, +0.854, +0.813)   brightest score in slices 5 to 7: 0.97
+small predictors trained on what is there: distance of the brightest column from the ball, for three training seeds
+  last seen in frame 7   0.46 columns   (0.47, 0.45, 0.46)
+  last seen in frame 3   0.51 columns   (0.50, 0.52, 0.51)
+  both                   0.49 columns   (0.49, 0.49, 0.49)
+  the best map that ignores the past: 1.20 columns
+small V-JEPA after 1000 steps, for three seeds: loss / lazy loss
+  layer              2.07   (2.21, 2.03, 1.96)
+  batch              0.66   (0.73, 0.62, 0.61)
+  batch, constant 1  1.27   (1.27, 1.27, 1.27)
+  with the constant 1: loss 0.0056, spread 0.058 at the start and 0.018 at the end
+The key matches the runs: {'Q1': 'moves', 'Q2': 'd', 'Q3': 'a', 'Q4': 'b', 'Q5': 'e'}</pre>
 
 </details>
 
