@@ -12,11 +12,11 @@ import streamlit_antd_components as sac
 #     ...
 # ]
 metadata = [
-    {'title': 'A Narrow Fine-tune with a Broad Effect', 'icon': '1-circle-fill', 'subtitle': '(25%)'},
-    {'title': 'A Direction that Warns Early', 'icon': '2-circle-fill', 'subtitle': '(25%)'},
-    {'title': 'Model Diffing', 'icon': '3-circle-fill', 'subtitle': '(15%)'},
-    {'title': 'Mitigation and its Price', 'icon': '4-circle-fill', 'subtitle': '(20%)'},
-    {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': '(10%)'},
+    {'title': 'A Narrow Fine-tune', 'icon': '1-circle-fill', 'subtitle': '(30%)'},
+    {'title': 'An Alarm Inside the Model', 'icon': '2-circle-fill', 'subtitle': '(30%)'},
+    {'title': 'What Does the Alarm Hear?', 'icon': '3-circle-fill', 'subtitle': '(15%)'},
+    {'title': 'Taking the Direction Out', 'icon': '4-circle-fill', 'subtitle': '(15%)'},
+    {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': '(5%)'},
     {'title': 'Bonus', 'icon': 'star', 'subtitle': '(5%)'},
 ]
 chapter_name = 'chapter9_alignment_interpretability'
