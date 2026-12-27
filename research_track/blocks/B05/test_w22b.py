@@ -505,8 +505,16 @@ def test_guide_quotes_the_longer_run():
         f"up or down, and you lose the first count in {ahead(least, w22b.EITHER_WAY)[0]}",
         f"both wordings now passes {percent(now)} instead of {percent(first)}",
         # A smaller distance is better.
-        f"beats the ranking in only {ahead(distance)[2]} of the {count}",
+        f"beats the plain ranking in only {ahead(distance)[2]} of the {count}",
+        "over all {}, only {} of its tests stay in the gray band (both wordings: {})".format(
+            count,
+            *(
+                percent(sum(row[name][both_ends] for row in rows) / count)
+                for name in (w22b.ONE_MORE, "both wordings")
+            ),
+        ),
     ]
+    assert ahead(distance, w22b.ONE_MORE)[2] == 0  # "and the one with 10.7 in none"
     for measure in (least, both_ends):
         behind = {
             second
@@ -516,9 +524,9 @@ def test_guide_quotes_the_longer_run():
         assert behind == {"work"}
     quotes.append("With *work*, both wordings trails random heads on both pass rates")
     there = [every["second wordings"]["third"] for every in result["SmolLM2"].values()]
-    both, others, repaired = (
-        percent(w22_models.average(there, name, both_ends))
-        for name in ("both wordings", "random heads", w22b.ONE_MORE)
+    recipes = ("both wordings", "random heads", "single removal", w22b.ONE_MORE, w22b.SWAPPED)
+    both, others, plain, repaired, swapped = (
+        percent(w22_models.average(there, name, both_ends)) for name in recipes
     )
     alone = result["circuits"]["SmolLM2"]["best head alone"]
     for row in there:
@@ -529,6 +537,9 @@ def test_guide_quotes_the_longer_run():
     quotes += [
         f"{alone['head']} alone keeps {percent(alone['kept'])} of the margin",
         f"almost nothing ({both} in the second count, random heads {others})",
-        f"the ranking with the head that pushes back hardest gets {repaired}",
+        (
+            f"The ranking gets {plain}. With the head that pushes back hardest as one more, it "
+            f"gets {repaired}, but only {swapped} if that head replaces the last one"
+        ),
     ]
     assert not [quote for quote in quotes if quote not in text]

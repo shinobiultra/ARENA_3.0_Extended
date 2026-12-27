@@ -1132,7 +1132,7 @@ Here is one claim from each week. Four of them say what we measured, and one say
 
 When a good score falls, it's tempting to claim the opposite. Usually you know less than before, not something else.
 
-A reader that fails doesn't settle it, either. In W29's second exercise, a probe trained on the same sentences found what the reader missed. In W30, *unknown* was only too quiet. Check both, on a new kind of sentence.
+A reader that fails doesn't settle it, either. In W29's second exercise, a probe trained on the same sentences found what the reader missed. In W30, after *by accident*, *unknown* was only too quiet. Check both, on a new kind of sentence.
 
 </details>
 

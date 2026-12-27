@@ -280,7 +280,9 @@ def test_guide_quotes_the_saved_result():
         f"typing *two* moves these scores only {w01b.percent(same[w01b.TYPED])} of the way",
     ]
     assert not [quote for quote in quotes if quote not in text]
-    assert 0.22 < same[w01b.UNASKED] / same[w01b.TYPED] < 0.28  # "a quarter of that"
+    share = same[w01b.UNASKED] / same[w01b.TYPED]
+    assert 0.22 < share < 0.28  # "a quarter of that"
+    assert abs(share - same[w01b.ASKED]) < 0.06  # "about the same share as when we ask"
     assert w01b.percent(gpt2[w01b.TYPED]) == w01b.percent(same[w01b.TYPED])  # the dotted line
     assert same["sentences"] == same["sentences where asking matters"]
     assert same["sentences"] == gpt2["sentences"] - changed
