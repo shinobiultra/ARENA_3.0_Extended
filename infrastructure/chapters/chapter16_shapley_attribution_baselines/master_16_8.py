@@ -1538,7 +1538,11 @@ The four panels below are one argument, not four decorative plots:
 The plot is generated from your implementations in this notebook and saved as the section's
 learner-facing bitmap.
 
+<details><summary>Expected figure (make your prediction first)</summary>
+
 <img src="../../exercises/part8_shap_vs_patching/media/shap_vs_activation_patching_exact_signature.png" width="900">
+
+</details>
 '''
 
 
@@ -4539,7 +4543,11 @@ r'''
 
 In this four-feature circuit, Shapley and full-minus-ablated patching put all four features in the same order. Look at `x3`. Can you tell from the ranking whether removing it raises or lowers the score?
 
+<details><summary>Expected figure (make your prediction first)</summary>
+
 <img src="../../exercises/part8_shap_vs_patching/media/shapley_mech_agreement_signature_result.png" alt="SHAPley mechanistic agreement" width="950">
+
+</details>
 
 <details>
 <summary>Interpreting the result</summary>

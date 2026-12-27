@@ -227,7 +227,8 @@ def test_claim_accuracy(claim_accuracy: Callable):
         (["behind"], (0.0, 1.0)),  # a preposition with no noun is a false claim
         (["singular present today"], (0.0, 3.0)),
         (["window"], (0.0, 1.0)),  # a noun not after a preposition is a subject claim
-        (["houses earlier", "plural"], (1.0, 1.5)),  # pooled over descriptions
+        (["houses earlier", "plural"], (1.0, 1.5)),
+        (["houses earlier", "house"], (2 / 3, 1.5)),  # pool claims before dividing
     ]
     for descriptions, expected in cases:
         result = claim_accuracy(descriptions, [fact] * len(descriptions))

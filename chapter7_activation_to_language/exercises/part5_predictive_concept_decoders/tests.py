@@ -319,6 +319,31 @@ def test_behaviour_under_edit(behaviour_under_edit: Callable, model: HookedTrans
     t.testing.assert_close(identity, clean_expected, atol=2e-3, rtol=2e-3, msg="An identity edit (with batch_size=2) should change nothing")
     zeroed = behaviour_under_edit(model, prompts, lambda x: 0 * x, "read")
     assert not t.allclose(zeroed[:, 0], clean_expected[:, 0], atol=1e-2), "Zeroing the read position should change the next-token prediction there"
+    # Compare a padded batch against one story at a time. Locate each full stop before adding any probe.
+    stories = ["Ada left.", "The others all stayed behind."]
+    expected = {}
+    for scope in ("read", "all"):
+        rows = []
+        for story in stories:
+            stop = model.to_tokens([story]).shape[1] - 1
+
+            def zero_hook(resid, hook):
+                out = resid.clone()
+                if scope == "read":
+                    out[:, stop] = 0
+                else:
+                    out.zero_()
+                return out
+
+            with model.hooks(fwd_hooks=[("blocks.10.hook_resid_pre", zero_hook)]):
+                rows.append(behaviour_under_edit(model, [story], None))
+        expected[scope] = t.cat(rows)
+        actual = behaviour_under_edit(model, stories, t.zeros_like, scope, batch_size=2)
+        t.testing.assert_close(
+            actual, expected[scope], atol=2e-3, rtol=2e-3,
+            msg=f"Check the {scope!r} edit on unequal-length stories, including probes after the full stop.",
+        )
+    assert not t.allclose(expected["read"][:, 1:], expected["all"][:, 1:], atol=1e-2)
     hooks_left = [name for name, hp in model.hook_dict.items() if hp.fwd_hooks]
     assert not hooks_left, f"Hooks were left attached: {hooks_left}"
     print("All tests in `test_behaviour_under_edit` passed!")
@@ -339,4 +364,12 @@ def test_faithfulness_summary(faithfulness_summary: Callable):
     d_pred, d_act = (other - clean)[..., :-1][mask], (edited - clean)[..., :-1][mask]
     expected_r = np.corrcoef(d_pred.numpy(), d_act.numpy())[0, 1]
     assert abs(out2["r"] - expected_r) < 1e-4, "r should be computed over the answer tokens only (excluding the final 'other' bucket)"
+    # The first two log-prob changes have the same ordering. A rare answer reverses the correlation.
+    p = t.tensor([[[0.48, 0.50, 0.005, 0.015]]]).log()
+    q = t.tensor([[[0.47, 0.45, 0.065, 0.015]]]).log()
+    u = t.tensor([[[0.50, 0.48, 0.001, 0.019]]]).log()
+    filtered = faithfulness_summary(p, q, p, u, min_prob=0.02)
+    assert abs(filtered["r"] - 1) < 1e-5, "Select answer tokens using their clean model probability"
+    wider = faithfulness_summary(p, q, p, u, min_prob=0.003)
+    assert wider["r"] < -0.99, "Lowering min_prob should bring the discordant rare answer back in"
     print("All tests in `test_faithfulness_summary` passed!")
