@@ -6,6 +6,7 @@ the part below it interprets the result.
 
 import argparse
 import re
+from importlib import import_module
 from inspect import getsource
 from pathlib import Path
 from textwrap import dedent
@@ -22,6 +23,10 @@ WEEKS = {
     "W24": (gpt2.edge_forecast, "gpt2.three_sentences(forecast=edge_forecast)"),
     "W25": (gpt2.rank_one_edit, "gpt2.patch_or_edit(edit=rank_one_edit)"),
 }
+# Week -> the function of its second exercise, in the module w<week>b.
+SECOND: dict[str, str] = {}
+SECOND_HEADING = "### Second exercise"
+LOOKING_BACK = "### Looking back"
 # Each mistake runs on the real experiment, and its exercise check has to reject it.
 BROKEN = {
     "W21": (
@@ -82,7 +87,7 @@ sys.path.insert(0, str(root))
 import torch
 from torch import Tensor
 
-from research_track.blocks.B05 import exercise_checks, figures, summaries
+from research_track.blocks.B05 import {modules}
 from research_track.blocks.B05 import gpt2_circuits as gpt2
 
 torch.set_num_threads(min(8, torch.get_num_threads()))  # these tensors are small
@@ -90,9 +95,12 @@ Head = tuple[int, int]
 
 
 def show(week, result):
+    # `week` is "W21" and so on, or the module of a second exercise.
     result = gpt2.readable(result)
-    figures.DRAW[week](result)
-    print(summaries.SUMMARY[week](result))
+    draw = figures.DRAW[week] if isinstance(week, str) else week.draw
+    summary = summaries.SUMMARY[week] if isinstance(week, str) else week.summary
+    draw(result)
+    print(summary(result))
 """
 PLAY = """
 ## Try it yourself
@@ -121,6 +129,14 @@ def sections() -> dict[str, str]:
     return {"intro": parts[0], **{part[:3]: f"## {part}" for part in parts[1:]}}
 
 
+def exercise_text(exercise: str) -> str:
+    """The part of a week's section that belongs to one of its exercises, W21 or W21b."""
+    first, heading, second = (
+        sections()[exercise[:3]].partition(LOOKING_BACK)[0].partition(SECOND_HEADING)
+    )
+    return heading + second if exercise.endswith("b") else first
+
+
 def stub(function) -> str:
     text = " ".join((function.__doc__ or "").split("\n\n")[0].split())
     header = getsource(function).split('"""')[0].rstrip()
@@ -134,22 +150,39 @@ def notebook(solved: bool) -> nbf.NotebookNode:
         make = nbf.v4.new_code_cell if kind == "code" else nbf.v4.new_markdown_cell
         cells.append(make(dedent(source).strip(), id=cell_id))
 
+    def exercise(name: str, function, run: str) -> str:
+        """Add the task, the attempt, the run and the reading. Return the text of Break it."""
+        before, after = re.split(r"(?s)```bash\n.*?```\n", exercise_text(name), maxsplit=1)
+        debrief, _, mistake = after.partition("**Break it.**")
+        add("markdown", f"{name}-task", before)
+        add("code", f"{name}-attempt", getsource(function) if solved else stub(function))
+        if not solved:
+            add("markdown", f"{name}-solution", SOLUTION.format(getsource(function).strip()))
+        add("code", f"{name}-run", run)
+        add("markdown", f"{name}-debrief", debrief)
+        return mistake
+
     text = sections()
     add("markdown", "intro", text["intro"])
-    add("code", "setup", SETUP)
+    modules = ", ".join(
+        ["exercise_checks", "figures", "summaries", *(f"{week.lower()}b" for week in SECOND)]
+    )
+    add("code", "setup", SETUP.replace("{modules}", modules))
     for week, (function, run) in WEEKS.items():
-        before, after = re.split(r"(?s)```bash\n.*?```\n", text[week], maxsplit=1)
         name = function.__name__
-        add("markdown", f"{week}-task", before)
-        add("code", f"{week}-attempt", getsource(function) if solved else stub(function))
-        if not solved:
-            add("markdown", f"{week}-solution", SOLUTION.format(getsource(function).strip()))
-        add("code", f"{week}-run", f'exercise_checks.check_{name}({name})\nshow("{week}", {run})')
-        debrief, mistake = after.split("**Break it.**")
+        check = f"exercise_checks.check_{name}({name})"
+        mistake = exercise(week, function, f'{check}\nshow("{week}", {run})')
         source, broken_run = BROKEN[week]
-        add("markdown", f"{week}-debrief", debrief)
         add("markdown", f"{week}-break", f"**Break it.**{mistake}")
         add("code", f"{week}-broken", f'{dedent(source).strip()}\n\n\nshow("{week}", {broken_run})')
+        if week in SECOND:
+            name, short = SECOND[week], f"{week.lower()}b"
+            function = getattr(import_module(f".{short}", __package__), name)
+            run = f"show({short}, {short}.experiment({name}={name}))"
+            exercise(f"{week}b", function, f"{short}.check({name})\n{run}")
+    closing = text[list(WEEKS)[-1]].partition(LOOKING_BACK)[2]
+    if closing:
+        add("markdown", "looking-back", LOOKING_BACK + closing)
     add("markdown", "play", PLAY)
     add("code", "play-run", PLAY_CODE)
     add("markdown", "bonus", BONUS)
