@@ -345,4 +345,5 @@ def test_the_closing_table_quotes_all_five_weeks():
     ]
     assert not [quote for quote in quotes if quote not in text]
     # "Against pushes that look like real changes, the copy does less damage"
-    assert copy < damage["the same, noise from real states"]
+    second = core.saved("W16b")
+    assert second["copy"]["damage"]["mean"] < second["pushes"]["natural noise"]["damage"]["mean"]

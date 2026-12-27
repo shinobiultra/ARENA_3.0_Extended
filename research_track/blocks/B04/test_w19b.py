@@ -223,12 +223,12 @@ def test_the_same_text_never_has_two_numbers():
 @torch.no_grad()
 def test_you_can_try_your_own_nouns(capsys):
     try:
-        w19.try_nouns("whales, dragons teapots")
+        w19.try_nouns("whales, dragons cars")
     except OSError:
         pytest.skip("GPT-2 or the dictionaries are not in the local cache")
-    whales, dragons, teapots = capsys.readouterr().out.splitlines()
+    whales, dragons, cars = capsys.readouterr().out.splitlines()
     assert "whales" in whales and "fires in 6 of 6" in whales and "fires in 6 of 6" in dragons
-    assert "fires in 0 of 6" in teapots
+    assert "fires in 0 of 6" in cars
     assert core.saved("W19")["example"]["feature"] == w19b.FEATURE
 
 
@@ -288,7 +288,10 @@ def test_guide_quotes_the_saved_result():
         f"The search picks {alike[0]['feature']} in {alike[0]['draws']} of 20 draws",
         f"In {words[0]['draws']} draws the search now finds {words[0]['feature']}, which",
         f"In {words[1]['draws']} it finds {words[1]['feature']}, which gets every pair",
-        f"It's {grown['first person']:.0f} points for *first person* (orange) and for *question*",
+        (
+            f"It's {grown['first person']:.0f} points for *first person* (orange) and "
+            f"{grown['question']:.0f} for *question*"
+        ),
         f"For the other six it's at most {most:.0f}",
         f"**{mean(scores[w19b.BEST])} is a ceiling",
         f"it's {w19.show(result['best on two topics, tested on the third'])}",
@@ -297,7 +300,6 @@ def test_guide_quotes_the_saved_result():
         f"usually returns feature {alike[0]['feature']}",
     ]
     assert not [quote for quote in quotes if quote not in text]
-    assert round(grown["question"]) == round(grown["first person"])
     # "A hundred bring nothing more"
     low, high = gains[w19b.MORE]["interval"]
     assert low < 0 < high
@@ -322,17 +324,22 @@ def test_guide_quotes_the_models():
     state, neurons = result["GPT-2's state"], result["neurons"]
     probe = neurons["GPT-2"]["plain probe"]
     first = result["before the first block"]["scores"][w19b.BEST]
-    bring = [points(row["gains"][w19b.WORDS]) for row in neurons.values()]
-    best = [100 * row["scores"][w19b.BEST]["mean"] for row in neurons.values()]
-    drawn = state["24,576 random directions"]
-    quotes = [
-        f"get {mean(state['768 features']['scores'][w19b.ALIKE])} with a dictionary of only 768",
-        f"and {mean(probe)} with the plain probe",
-        f"bring {bring[0]} points in GPT-2, {bring[1]} in SmolLM2 and {bring[2]} in Qwen2.5",
-        f"the best neurons reach {min(best):.0f}% to {max(best):.0f}%",
-        f"Random directions gain nothing either: {points(drawn['gains'][w19b.WORDS])}",
-        f"even the best one gets only {mean(first)}",
+    bring = [
+        points(row["gains"][w19b.WORDS]).replace(" ", " points ", 1) for row in neurons.values()
     ]
+    second, third = (one.replace("points ", "") for one in bring[1:])
+    best = [100 * row["scores"][w19b.BEST]["mean"] for row in neurons.values()]
+    drawn = state["24,576 random directions"]["scores"]
+    quotes = [
+        f"labels get {mean(state['768 features']['scores'][w19b.ALIKE])} with a dictionary of only 768",
+        f"and {mean(probe)} with the plain probe",
+        f"bring {bring[0]} in GPT-2, {second} in SmolLM2 and {third} in Qwen2.5",
+        f"Qwen2.5 gains {points(neurons['Qwen2.5']['gains'][w19b.BOTH])}",
+        f"The best neurons reach {min(best):.0f}% to {max(best):.0f}%",
+        f"Random directions stay at {mean(drawn[w19b.ALIKE])}, with other words or without",
+        f"even the best gets only {mean(first)}",
+    ]
+    assert mean(drawn[w19b.ALIKE]) == mean(drawn[w19b.WORDS])
     assert not [quote for quote in quotes if quote not in text]
     # The run searches the same table as the notebook.
     ours = core.saved("W19b")["features"]["scores"]

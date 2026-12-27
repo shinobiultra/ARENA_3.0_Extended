@@ -30,7 +30,21 @@ hf download jbloom/GPT2-Small-Feature-Splitting-Experiment-Layer-8 blocks.8.hook
 hf download jbloom/GPT2-Small-SAEs-Reformatted blocks.8.hook_resid_pre/sae_weights.safetensors --revision 57d08a4fd333fbf18caf3fbea63ceeb88e2f50d9
 ```
 
-All of them read the state after eight of GPT-2's twelve blocks. (ARENA also calls the state the residual stream.) We call the list of feature values a **code**, and the state that comes back from it the **copy**. Ranges in brackets are 95% intervals. Each section says what they cover, for example texts or properties. They say nothing about other models.
+Each week has two exercises. The first tests a claim about a dictionary. In the second you build the rival or the control yourself. All ten use the dictionaries above.
+
+Would another layer have told the same story? Every week has a longer run that asks. These runs aren't in the notebooks, and they need the dictionaries of the other eleven layers, about 1.7 GB:
+
+```bash
+hf download jbloom/GPT2-Small-SAEs-Reformatted --include "*/sae_weights.safetensors" --revision 57d08a4fd333fbf18caf3fbea63ceeb88e2f50d9
+```
+
+The one for W20 also reads web text, another 30 MB:
+
+```bash
+hf download NeelNanda/pile-10k --repo-type dataset --revision 127bfedcd5047750df5ccf3a12979a47bfa0bafa
+```
+
+The dictionaries in the notebooks read the state after eight of GPT-2's twelve blocks. (ARENA also calls the state the residual stream.) We call the list of feature values a **code**, and the state that comes back from it the **copy**. Ranges in brackets are 95% intervals. Each section says what they cover, for example texts or properties. They describe GPT-2 Small and dictionaries by one author, and nothing else.
 
 After each week, this guide has an optional bonus, which isn't in the notebooks: the same question with a planted dictionary. There a small classifier says whether an object is **on** a shelf, and we know which direction it reads. This is a synthetic analogue of the [Goodfire seminar's features and geometry work](../../guides/goodfire.md). The bonus studies need only Python and NumPy and take under a second.
 
@@ -864,7 +878,7 @@ In the figure, the pale discs are all the features that separated their 20 sente
 
 **It isn't luck.** With a random label for each of 10 sentences, a feature separated them in 77 of 200 tries. With 20, it was 0 of 200.
 
-**What does the dictionary add?** We also let the search choose among 24,576 random directions of the state. On a new topic they're only 3 points behind, with an interval from -13 to +7, so we can't tell them apart. Did we choose badly? That's the second exercise.
+**What does the dictionary add?** The pick among 24,576 random directions is only 3 points behind, with an interval from -13 to +7, so we can't tell them apart. Did we choose badly? That's the second exercise.
 
 **What this doesn't show.** All sentences come from our templates. We switched to ridge after a simpler plain probe had lost on the same topic (86%), and only then wrote each property's third topic. Tested there, the feature gets 77% and ridge 98%.
 
@@ -889,11 +903,11 @@ Every shuffle now finds about 24,000 features. Nearly all are silent: they give 
 > You should spend up to 25 minutes on this exercise.
 > ```
 
-Another of the ten properties: does the speaker talk about themself? We label 20 sentences about travel, ten with *I* and ten with *she*. The search usually returns feature 17780. It fires in all 60 sentences with *she* and in none with *I*. With *we* or *they*, it stays silent. What did our labels lack?
+Another of the ten properties: does the speaker talk about themself? We label 20 sentences about travel, with *I* or *she*. The search usually returns feature 17780. It fires in all 60 sentences with *she* and in none with *I*. With *we* or *they*, it stays silent. What did our labels lack?
 
-- **Other words.** All ten examples say *I*. The search has to see the same idea in different words, even if we only talk about travel.
-- **Another scene.** The search has to see what stays the same at work.
-- **Numbers.** Twenty labels are too few to choose among 24,576 features.
+- **Other words.** All ten examples say *I*. The search has to see the same idea in different words.
+- **Another scene.** It has to see what stays the same at work.
+- **Numbers.** Twenty are too few to choose among 24,576 features.
 - **Nothing.** The dictionary has one feature for *I* and another for *we*, but none for both.
 
 A second topic changes scene and words at once. So we also wrote sentences that change only one:
@@ -941,17 +955,17 @@ python -m research_track.blocks.B04.w19b
 
 **Not more labels, and not another scene. The search needs the same idea in different words.** With 20 labels that are all alike, the feature gets 78% [68, 88]. A hundred bring nothing more, and another scene brings 2 points [+0, +3]. Other key words bring 10 [+2, +20], and both together 12 [+4, +22].
 
-As long as every label says *I* or *she*, a feature for *she* fits as well as one for the speaker. The search picks 17780 in 19 of 20 draws, and ten sentences about work hardly change that. With *we* and *they* it's gone. In 10 draws the search now finds 21009, which fires on *she* and *they* but not on *him*. In 7 it finds 17698, which gets every pair with *me* and *him* right.
+As long as every label says *I* or *she*, a feature for *she* fits as well as one for the speaker. The search picks 17780 in 19 of 20 draws, and sentences about work hardly change that. With *we* and *they* it's gone. In 10 draws the search now finds 21009, which fires on *she* and *they* but not on *him*. In 7 it finds 17698, which gets every pair with *me* and *him* right.
 
-The gain isn't the same everywhere. It's 31 points for *first person* (orange) and for *question*, where one topic repeats the same few words. For the other six it's at most 8.
+The gain isn't the same everywhere. It's 31 points for *first person* (orange) and 32 for *question*, where one topic repeats the same few words. For the other six it's at most 8.
 
-**98% is a ceiling, not a score you can reach.** That choice saw the labels of the test topic. With all labels of only the other two, it's 92% [87, 97]. And labels that mean nothing (a random one for each key word) still give 64%.
+**98% is a ceiling.** That choice saw the labels of the test topic. Without them it's 92% [87, 97]. And labels that mean nothing (a random one for each key word) still give 64%.
 
-**There are other cures.** One feature from a very wide dictionary, chosen with labels that are all alike, is the worst case. The same 20 labels get @@NARROW@@ with a dictionary of only 768 features, 94% with a small probe on 20 features, and @@PROBE@@ with the plain probe on the state.
+**There are other cures.** One feature from a very wide dictionary, chosen with labels that are all alike, is the worst case. The same 20 labels get 92% with a dictionary of only 768 features, 94% with a small probe on 20 features, and 97% with the plain probe. (Random directions stay at 72%, with other words or without. So now the dictionary does add something.)
 
-**Does it carry over?** We also tried SmolLM2 and Qwen2.5. We have no dictionaries for them, so we choose among the neurons of one MLP. (That's `w19_models`. It takes about 15 minutes and isn't in the notebook.) @@CARRY@@
+**Does it carry over?** We also tried SmolLM2 and Qwen2.5. We have no dictionaries for them, so we choose among the neurons of one MLP. (That's `w19_models`. It takes about 15 minutes and isn't in the notebook.) There the cure hardly works. Other words bring 4 points [+1, +7] in GPT-2, -1 [-4, +2] in SmolLM2 and 0 [-2, +3] in Qwen2.5. With both changes, Qwen2.5 gains 4 [+0, +7]. (The best neurons reach 90% to 96%.)
 
-Sometimes there is no such feature. In a dictionary for GPT-2's state before the first block, even the best one gets only @@LAYER0@@.
+And sometimes there is no such feature. In a dictionary for the state before GPT-2's first block, even the best gets only 70%.
 
 </details>
 
@@ -1175,7 +1189,7 @@ One pair first. Feature 4200 fires on 26 of the 460 new *the*. Of the 33 after *
 
 **Does it tell the features apart?** Only partly. For 146 of the 574 features, the own description beats every other one for that word. If we handed the descriptions out at random, it would be about 34. For all the rest, some other feature's list does at least as well.
 
-**What it misses.** Of all its firings, the median feature has only 31% at the places that its own description names. And even there, the median *the* feature (orange) fires on just 26%. One more word helps, but it's not the whole context.
+**What it misses.** Of all its firings, the median feature has only 31% at the places that its own description names. And even there, the median *the* feature (orange) fires on just 26%. One more word helps, but it isn't the whole context.
 
 **Does it carry over?** (That's `w20_models` again.) With a dictionary for each layer, from another training run, the own description leads by 16 to 22 points after 3 blocks and later. Before the first block, GPT-2's state holds only the word and its position. So the word before can't matter there, and it doesn't. On web text the lead is 12 points [+9, +16], for 256 features and 21 words.
 
@@ -1211,7 +1225,7 @@ These are our notes. Yours may be better.
 | 1 | The copy does 1.2 times the damage of a push with the same distance and length | The kind of noise decides it. Real states don't differ evenly in all directions | It's right. Against pushes that look like real changes, the copy does less damage |
 | 2 | 74% against 99% right words, with the same error at every word | The dictionary's copy is also shorter | It explains a part. A random push that is just as short gets 87% |
 | 3 | 64% of the features have a twin, but only 44% of the firings | The matching rule decides it | Still open. If we match by when features fire, it's 40% and 38% |
-| 4 | 78% with 20 labels that are all alike, 89% if ten of them use other words, 98% for the best feature | The labels were fine. Picking one of 24,576 features is the problem | It's right, too. With the same 20 labels, one of only 768 features gets @@NARROW@@, and 20 features together get 94% |
+| 4 | 78% with 20 labels that are all alike, 89% if ten of them use other words, 98% for the best feature | The labels are good enough. It's a mistake to pick one of 24,576 features | It's right, too. With the same 20 labels, one of only 768 features gets 92%, and 20 features together get 94% |
 | 5 | The word makes the median feature fire 32% of the time | It depends on what you count | Also right. Over words the median is 94% |
 
 We'd take the first one off. The answer flips with the kind of noise, so the sentence isn't finished until it says which push. The third is a good choice as well: its gap depends on the matching rule, and we only have one pair of runs.

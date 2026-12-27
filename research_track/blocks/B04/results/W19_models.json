@@ -1,76 +1,734 @@
 {
- "draws": 10,
- "properties": 10,
- "models": {
-  "GPT-2": {
+ "draws": 20,
+ "properties": 8,
+ "GPT-2's state": {
+  "24,576 features": {
    "scores": {
-    "20 labels from A": {
-     "mean": 0.824,
+    "20 labels, all alike": {
+     "mean": 0.785,
      "interval": [
-      0.701,
-      0.922
-     ]
+      0.68,
+      0.884
+     ],
+     "properties": {
+      "sentiment": 0.801,
+      "past tense": 0.985,
+      "plural": 0.751,
+      "first person": 0.502,
+      "negation": 0.968,
+      "question": 0.677,
+      "living": 0.791,
+      "place name": 0.806
+     }
     },
-    "100 labels from A": {
-     "mean": 0.818,
+    "100 labels, all alike": {
+     "mean": 0.779,
+     "interval": [
+      0.67,
+      0.885
+     ],
+     "properties": {
+      "sentiment": 0.732,
+      "past tense": 0.983,
+      "plural": 0.729,
+      "first person": 0.5,
+      "negation": 1.0,
+      "question": 0.667,
+      "living": 0.818,
+      "place name": 0.803
+     }
+    },
+    "10 + 10, another scene": {
+     "mean": 0.801,
+     "interval": [
+      0.691,
+      0.901
+     ],
+     "properties": {
+      "sentiment": 0.805,
+      "past tense": 0.986,
+      "plural": 0.777,
+      "first person": 0.506,
+      "negation": 0.996,
+      "question": 0.686,
+      "living": 0.787,
+      "place name": 0.866
+     }
+    },
+    "10 + 10, other key words": {
+     "mean": 0.888,
+     "interval": [
+      0.829,
+      0.949
+     ],
+     "properties": {
+      "sentiment": 0.785,
+      "past tense": 0.99,
+      "plural": 0.828,
+      "first person": 0.816,
+      "negation": 0.996,
+      "question": 0.994,
+      "living": 0.809,
+      "place name": 0.881
+     }
+    },
+    "10 + 10, both": {
+     "mean": 0.905,
+     "interval": [
+      0.855,
+      0.956
+     ],
+     "properties": {
+      "sentiment": 0.834,
+      "past tense": 0.987,
+      "plural": 0.814,
+      "first person": 0.874,
+      "negation": 1.0,
+      "question": 0.988,
+      "living": 0.851,
+      "place name": 0.891
+     }
+    },
+    "the best feature": {
+     "mean": 0.977,
+     "interval": [
+      0.959,
+      0.994
+     ],
+     "properties": {
+      "sentiment": 0.953,
+      "past tense": 1.0,
+      "plural": 0.967,
+      "first person": 1.0,
+      "negation": 1.0,
+      "question": 0.999,
+      "living": 0.926,
+      "place name": 0.973
+     }
+    }
+   },
+   "gains": {
+    "100 labels, all alike": {
+     "mean": -0.006,
+     "interval": [
+      -0.027,
+      0.013
+     ],
+     "higher": 2,
+     "lower": 2
+    },
+    "10 + 10, another scene": {
+     "mean": 0.016,
+     "interval": [
+      0.004,
+      0.031
+     ],
+     "higher": 3,
+     "lower": 0
+    },
+    "10 + 10, other key words": {
+     "mean": 0.103,
+     "interval": [
+      0.023,
+      0.201
+     ],
+     "higher": 6,
+     "lower": 1
+    },
+    "10 + 10, both": {
+     "mean": 0.12,
+     "interval": [
+      0.039,
+      0.222
+     ],
+     "higher": 7,
+     "lower": 0
+    }
+   }
+  },
+  "768 features": {
+   "scores": {
+    "20 labels, all alike": {
+     "mean": 0.92,
+     "interval": [
+      0.872,
+      0.965
+     ],
+     "properties": {
+      "sentiment": 0.995,
+      "past tense": 0.998,
+      "plural": 0.9,
+      "first person": 0.883,
+      "negation": 0.942,
+      "question": 0.843,
+      "living": 0.992,
+      "place name": 0.806
+     }
+    },
+    "100 labels, all alike": {
+     "mean": 0.934,
+     "interval": [
+      0.893,
+      0.973
+     ],
+     "properties": {
+      "sentiment": 0.999,
+      "past tense": 1.0,
+      "plural": 0.908,
+      "first person": 0.917,
+      "negation": 0.938,
+      "question": 0.832,
+      "living": 1.0,
+      "place name": 0.877
+     }
+    },
+    "10 + 10, another scene": {
+     "mean": 0.927,
+     "interval": [
+      0.884,
+      0.968
+     ],
+     "properties": {
+      "sentiment": 0.988,
+      "past tense": 0.999,
+      "plural": 0.897,
+      "first person": 0.851,
+      "negation": 0.95,
+      "question": 0.844,
+      "living": 1.0,
+      "place name": 0.885
+     }
+    },
+    "10 + 10, other key words": {
+     "mean": 0.963,
+     "interval": [
+      0.923,
+      0.999
+     ],
+     "properties": {
+      "sentiment": 0.996,
+      "past tense": 0.999,
+      "plural": 0.85,
+      "first person": 1.0,
+      "negation": 0.999,
+      "question": 1.0,
+      "living": 0.995,
+      "place name": 0.862
+     }
+    },
+    "10 + 10, both": {
+     "mean": 0.957,
+     "interval": [
+      0.907,
+      0.999
+     ],
+     "properties": {
+      "sentiment": 0.998,
+      "past tense": 0.999,
+      "plural": 0.817,
+      "first person": 0.992,
+      "negation": 1.0,
+      "question": 0.999,
+      "living": 0.998,
+      "place name": 0.853
+     }
+    },
+    "the best feature": {
+     "mean": 0.994,
+     "interval": [
+      0.983,
+      1.0
+     ],
+     "properties": {
+      "sentiment": 1.0,
+      "past tense": 1.0,
+      "plural": 0.955,
+      "first person": 1.0,
+      "negation": 1.0,
+      "question": 1.0,
+      "living": 1.0,
+      "place name": 1.0
+     }
+    }
+   },
+   "gains": {
+    "100 labels, all alike": {
+     "mean": 0.014,
+     "interval": [
+      -0.001,
+      0.032
+     ],
+     "higher": 2,
+     "lower": 1
+    },
+    "10 + 10, another scene": {
+     "mean": 0.007,
+     "interval": [
+      -0.01,
+      0.029
+     ],
+     "higher": 1,
+     "lower": 1
+    },
+    "10 + 10, other key words": {
+     "mean": 0.043,
+     "interval": [
+      0.002,
+      0.089
+     ],
+     "higher": 4,
+     "lower": 1
+    },
+    "10 + 10, both": {
+     "mean": 0.037,
+     "interval": [
+      -0.01,
+      0.086
+     ],
+     "higher": 4,
+     "lower": 1
+    }
+   }
+  },
+  "24,576 random directions": {
+   "scores": {
+    "20 labels, all alike": {
+     "mean": 0.724,
      "interval": [
       0.675,
-      0.932
-     ]
+      0.775
+     ],
+     "properties": {
+      "sentiment": 0.702,
+      "past tense": 0.771,
+      "plural": 0.66,
+      "first person": 0.709,
+      "negation": 0.721,
+      "question": 0.868,
+      "living": 0.615,
+      "place name": 0.746
+     }
     },
-    "10 from A, 10 from B": {
-     "mean": 0.839,
+    "100 labels, all alike": {
+     "mean": 0.774,
      "interval": [
-      0.715,
-      0.939
-     ]
+      0.722,
+      0.833
+     ],
+     "properties": {
+      "sentiment": 0.758,
+      "past tense": 0.823,
+      "plural": 0.707,
+      "first person": 0.708,
+      "negation": 0.784,
+      "question": 0.936,
+      "living": 0.671,
+      "place name": 0.809
+     }
     },
-    "best feature, all labels": {
-     "mean": 0.972,
+    "10 + 10, another scene": {
+     "mean": 0.708,
      "interval": [
-      0.951,
-      0.99
-     ]
+      0.661,
+      0.761
+     ],
+     "properties": {
+      "sentiment": 0.667,
+      "past tense": 0.763,
+      "plural": 0.646,
+      "first person": 0.683,
+      "negation": 0.707,
+      "question": 0.86,
+      "living": 0.616,
+      "place name": 0.719
+     }
     },
-    "best feature, shuffled labels": {
-     "mean": 0.683,
+    "10 + 10, other key words": {
+     "mean": 0.719,
      "interval": [
-      0.664,
-      0.703
-     ]
+      0.671,
+      0.766
+     ],
+     "properties": {
+      "sentiment": 0.683,
+      "past tense": 0.752,
+      "plural": 0.656,
+      "first person": 0.725,
+      "negation": 0.73,
+      "question": 0.845,
+      "living": 0.599,
+      "place name": 0.764
+     }
     },
-    "best on A and B, tested on C": {
-     "mean": 0.877,
+    "10 + 10, both": {
+     "mean": 0.717,
      "interval": [
-      0.747,
-      0.97
-     ]
+      0.669,
+      0.769
+     ],
+     "properties": {
+      "sentiment": 0.672,
+      "past tense": 0.735,
+      "plural": 0.627,
+      "first person": 0.71,
+      "negation": 0.746,
+      "question": 0.865,
+      "living": 0.629,
+      "place name": 0.752
+     }
+    },
+    "the best feature": {
+     "mean": 0.903,
+     "interval": [
+      0.867,
+      0.938
+     ],
+     "properties": {
+      "sentiment": 0.857,
+      "past tense": 0.901,
+      "plural": 0.832,
+      "first person": 0.92,
+      "negation": 0.928,
+      "question": 0.98,
+      "living": 0.838,
+      "place name": 0.965
+     }
     }
    },
-   "two topics minus one": {
-    "mean": 0.015,
+   "gains": {
+    "100 labels, all alike": {
+     "mean": 0.051,
+     "interval": [
+      0.034,
+      0.062
+     ],
+     "higher": 7,
+     "lower": 0
+    },
+    "10 + 10, another scene": {
+     "mean": -0.016,
+     "interval": [
+      -0.024,
+      -0.008
+     ],
+     "higher": 0,
+     "lower": 5
+    },
+    "10 + 10, other key words": {
+     "mean": -0.005,
+     "interval": [
+      -0.015,
+      0.006
+     ],
+     "higher": 2,
+     "lower": 4
+    },
+    "10 + 10, both": {
+     "mean": -0.007,
+     "interval": [
+      -0.022,
+      0.008
+     ],
+     "higher": 2,
+     "lower": 3
+    }
+   }
+  }
+ },
+ "before the first block": {
+  "scores": {
+   "20 labels, all alike": {
+    "mean": 0.541,
     "interval": [
-     -0.001,
-     0.039
+     0.522,
+     0.56
+    ],
+    "properties": {
+     "sentiment": 0.564,
+     "past tense": 0.524,
+     "plural": 0.514,
+     "first person": 0.5,
+     "negation": 0.522,
+     "question": 0.554,
+     "living": 0.563,
+     "place name": 0.585
+    }
+   },
+   "100 labels, all alike": {
+    "mean": 0.557,
+    "interval": [
+     0.529,
+     0.588
+    ],
+    "properties": {
+     "sentiment": 0.626,
+     "past tense": 0.541,
+     "plural": 0.523,
+     "first person": 0.5,
+     "negation": 0.521,
+     "question": 0.586,
+     "living": 0.616,
+     "place name": 0.547
+    }
+   },
+   "10 + 10, another scene": {
+    "mean": 0.542,
+    "interval": [
+     0.524,
+     0.558
+    ],
+    "properties": {
+     "sentiment": 0.555,
+     "past tense": 0.536,
+     "plural": 0.511,
+     "first person": 0.5,
+     "negation": 0.543,
+     "question": 0.547,
+     "living": 0.582,
+     "place name": 0.562
+    }
+   },
+   "10 + 10, other key words": {
+    "mean": 0.531,
+    "interval": [
+     0.518,
+     0.543
+    ],
+    "properties": {
+     "sentiment": 0.548,
+     "past tense": 0.539,
+     "plural": 0.503,
+     "first person": 0.501,
+     "negation": 0.535,
+     "question": 0.547,
+     "living": 0.529,
+     "place name": 0.546
+    }
+   },
+   "10 + 10, both": {
+    "mean": 0.525,
+    "interval": [
+     0.504,
+     0.541
+    ],
+    "properties": {
+     "sentiment": 0.547,
+     "past tense": 0.537,
+     "plural": 0.508,
+     "first person": 0.462,
+     "negation": 0.541,
+     "question": 0.529,
+     "living": 0.523,
+     "place name": 0.553
+    }
+   },
+   "the best feature": {
+    "mean": 0.703,
+    "interval": [
+     0.669,
+     0.741
+    ],
+    "properties": {
+     "sentiment": 0.705,
+     "past tense": 0.667,
+     "plural": 0.622,
+     "first person": 0.798,
+     "negation": 0.671,
+     "question": 0.753,
+     "living": 0.711,
+     "place name": 0.696
+    }
+   }
+  },
+  "gains": {
+   "100 labels, all alike": {
+    "mean": 0.017,
+    "interval": [
+     -0.004,
+     0.037
     ],
     "higher": 4,
-    "lower": 2
+    "lower": 1
+   },
+   "10 + 10, another scene": {
+    "mean": 0.001,
+    "interval": [
+     -0.009,
+     0.011
+    ],
+    "higher": 3,
+    "lower": 1
+   },
+   "10 + 10, other key words": {
+    "mean": -0.009,
+    "interval": [
+     -0.022,
+     0.003
+    ],
+    "higher": 2,
+    "lower": 4
+   },
+   "10 + 10, both": {
+    "mean": -0.016,
+    "interval": [
+     -0.029,
+     -0.001
+    ],
+    "higher": 2,
+    "lower": 5
+   }
+  }
+ },
+ "neurons": {
+  "GPT-2": {
+   "scores": {
+    "20 labels, all alike": {
+     "mean": 0.789,
+     "interval": [
+      0.647,
+      0.902
+     ],
+     "properties": {
+      "sentiment": 0.862,
+      "past tense": 0.827,
+      "plural": 0.967,
+      "first person": 0.396,
+      "negation": 0.984,
+      "question": 0.854,
+      "living": 0.635,
+      "place name": 0.789
+     }
+    },
+    "100 labels, all alike": {
+     "mean": 0.785,
+     "interval": [
+      0.615,
+      0.924
+     ],
+     "properties": {
+      "sentiment": 0.897,
+      "past tense": 0.838,
+      "plural": 1.0,
+      "first person": 0.335,
+      "negation": 0.992,
+      "question": 0.908,
+      "living": 0.54,
+      "place name": 0.768
+     }
+    },
+    "10 + 10, another scene": {
+     "mean": 0.783,
+     "interval": [
+      0.627,
+      0.904
+     ],
+     "properties": {
+      "sentiment": 0.845,
+      "past tense": 0.836,
+      "plural": 0.957,
+      "first person": 0.337,
+      "negation": 0.98,
+      "question": 0.876,
+      "living": 0.618,
+      "place name": 0.818
+     }
+    },
+    "10 + 10, other key words": {
+     "mean": 0.825,
+     "interval": [
+      0.687,
+      0.935
+     ],
+     "properties": {
+      "sentiment": 0.86,
+      "past tense": 0.817,
+      "plural": 0.994,
+      "first person": 0.442,
+      "negation": 0.987,
+      "question": 0.988,
+      "living": 0.673,
+      "place name": 0.835
+     }
+    },
+    "10 + 10, both": {
+     "mean": 0.813,
+     "interval": [
+      0.669,
+      0.931
+     ],
+     "properties": {
+      "sentiment": 0.838,
+      "past tense": 0.823,
+      "plural": 0.998,
+      "first person": 0.406,
+      "negation": 0.987,
+      "question": 0.991,
+      "living": 0.675,
+      "place name": 0.788
+     }
+    },
+    "the best feature": {
+     "mean": 0.965,
+     "interval": [
+      0.94,
+      0.987
+     ],
+     "properties": {
+      "sentiment": 0.947,
+      "past tense": 0.957,
+      "plural": 1.0,
+      "first person": 0.933,
+      "negation": 1.0,
+      "question": 1.0,
+      "living": 0.905,
+      "place name": 0.976
+     }
+    }
+   },
+   "gains": {
+    "100 labels, all alike": {
+     "mean": -0.005,
+     "interval": [
+      -0.04,
+      0.027
+     ],
+     "higher": 4,
+     "lower": 3
+    },
+    "10 + 10, another scene": {
+     "mean": -0.006,
+     "interval": [
+      -0.025,
+      0.01
+     ],
+     "higher": 2,
+     "lower": 3
+    },
+    "10 + 10, other key words": {
+     "mean": 0.035,
+     "interval": [
+      0.01,
+      0.067
+     ],
+     "higher": 5,
+     "lower": 0
+    },
+    "10 + 10, both": {
+     "mean": 0.024,
+     "interval": [
+      -0.002,
+      0.06
+     ],
+     "higher": 4,
+     "lower": 1
+    }
    },
    "plain probe": {
-    "same topic": {
-     "mean": 0.991,
-     "interval": [
-      0.982,
-      0.998
-     ]
-    },
-    "new topic": {
-     "mean": 0.979,
-     "interval": [
-      0.951,
-      0.997
-     ]
-    }
+    "mean": 0.973,
+    "interval": [
+     0.939,
+     0.996
+    ]
    },
    "blocks": 8,
    "of": 12,
@@ -78,73 +736,153 @@
   },
   "SmolLM2": {
    "scores": {
-    "20 labels from A": {
-     "mean": 0.789,
+    "20 labels, all alike": {
+     "mean": 0.739,
      "interval": [
-      0.7,
-      0.871
-     ]
+      0.668,
+      0.806
+     ],
+     "properties": {
+      "sentiment": 0.803,
+      "past tense": 0.722,
+      "plural": 0.742,
+      "first person": 0.776,
+      "negation": 0.8,
+      "question": 0.889,
+      "living": 0.554,
+      "place name": 0.626
+     }
     },
-    "100 labels from A": {
-     "mean": 0.816,
+    "100 labels, all alike": {
+     "mean": 0.772,
      "interval": [
-      0.731,
-      0.894
-     ]
+      0.698,
+      0.84
+     ],
+     "properties": {
+      "sentiment": 0.887,
+      "past tense": 0.775,
+      "plural": 0.822,
+      "first person": 0.789,
+      "negation": 0.772,
+      "question": 0.901,
+      "living": 0.569,
+      "place name": 0.662
+     }
     },
-    "10 from A, 10 from B": {
-     "mean": 0.789,
+    "10 + 10, another scene": {
+     "mean": 0.722,
      "interval": [
-      0.694,
-      0.882
-     ]
+      0.651,
+      0.792
+     ],
+     "properties": {
+      "sentiment": 0.782,
+      "past tense": 0.725,
+      "plural": 0.707,
+      "first person": 0.679,
+      "negation": 0.826,
+      "question": 0.882,
+      "living": 0.547,
+      "place name": 0.624
+     }
     },
-    "best feature, all labels": {
-     "mean": 0.917,
+    "10 + 10, other key words": {
+     "mean": 0.729,
      "interval": [
-      0.864,
-      0.963
-     ]
+      0.651,
+      0.811
+     ],
+     "properties": {
+      "sentiment": 0.803,
+      "past tense": 0.753,
+      "plural": 0.684,
+      "first person": 0.685,
+      "negation": 0.807,
+      "question": 0.934,
+      "living": 0.543,
+      "place name": 0.623
+     }
     },
-    "best feature, shuffled labels": {
-     "mean": 0.663,
+    "10 + 10, both": {
+     "mean": 0.743,
      "interval": [
-      0.641,
-      0.685
-     ]
+      0.66,
+      0.831
+     ],
+     "properties": {
+      "sentiment": 0.8,
+      "past tense": 0.735,
+      "plural": 0.713,
+      "first person": 0.708,
+      "negation": 0.843,
+      "question": 0.97,
+      "living": 0.536,
+      "place name": 0.638
+     }
     },
-    "best on A and B, tested on C": {
-     "mean": 0.881,
+    "the best feature": {
+     "mean": 0.896,
      "interval": [
-      0.802,
-      0.95
-     ]
+      0.839,
+      0.947
+     ],
+     "properties": {
+      "sentiment": 0.919,
+      "past tense": 0.888,
+      "plural": 0.897,
+      "first person": 0.922,
+      "negation": 0.977,
+      "question": 1.0,
+      "living": 0.733,
+      "place name": 0.835
+     }
     }
    },
-   "two topics minus one": {
-    "mean": 0.0,
-    "interval": [
-     -0.026,
-     0.028
-    ],
-    "higher": 3,
-    "lower": 3
+   "gains": {
+    "100 labels, all alike": {
+     "mean": 0.033,
+     "interval": [
+      0.008,
+      0.058
+     ],
+     "higher": 7,
+     "lower": 1
+    },
+    "10 + 10, another scene": {
+     "mean": -0.018,
+     "interval": [
+      -0.044,
+      0.003
+     ],
+     "higher": 1,
+     "lower": 3
+    },
+    "10 + 10, other key words": {
+     "mean": -0.01,
+     "interval": [
+      -0.041,
+      0.018
+     ],
+     "higher": 2,
+     "lower": 3
+    },
+    "10 + 10, both": {
+     "mean": 0.004,
+     "interval": [
+      -0.025,
+      0.034
+     ],
+     "higher": 4,
+     "lower": 3
+    }
    },
    "plain probe": {
-    "same topic": {
-     "mean": 0.987,
-     "interval": [
-      0.975,
-      0.998
-     ]
-    },
-    "new topic": {
-     "mean": 0.971,
-     "interval": [
-      0.94,
-      0.994
-     ]
-    }
+    "mean": 0.964,
+    "interval": [
+     0.924,
+     0.992
+    ]
    },
    "blocks": 20,
    "of": 30,
@@ -152,1359 +890,157 @@
   },
   "Qwen2.5": {
    "scores": {
-    "20 labels from A": {
-     "mean": 0.848,
+    "20 labels, all alike": {
+     "mean": 0.809,
      "interval": [
-      0.78,
-      0.911
-     ]
+      0.739,
+      0.866
+     ],
+     "properties": {
+      "sentiment": 0.815,
+      "past tense": 0.902,
+      "plural": 0.868,
+      "first person": 0.754,
+      "negation": 0.876,
+      "question": 0.878,
+      "living": 0.598,
+      "place name": 0.783
+     }
     },
-    "100 labels from A": {
-     "mean": 0.875,
+    "100 labels, all alike": {
+     "mean": 0.846,
      "interval": [
-      0.798,
-      0.941
-     ]
+      0.762,
+      0.916
+     ],
+     "properties": {
+      "sentiment": 0.833,
+      "past tense": 0.908,
+      "plural": 0.918,
+      "first person": 0.871,
+      "negation": 0.999,
+      "question": 0.809,
+      "living": 0.579,
+      "place name": 0.847
+     }
     },
-    "10 from A, 10 from B": {
-     "mean": 0.878,
+    "10 + 10, another scene": {
+     "mean": 0.812,
      "interval": [
-      0.81,
-      0.934
-     ]
+      0.739,
+      0.877
+     ],
+     "properties": {
+      "sentiment": 0.844,
+      "past tense": 0.877,
+      "plural": 0.813,
+      "first person": 0.745,
+      "negation": 0.92,
+      "question": 0.931,
+      "living": 0.61,
+      "place name": 0.753
+     }
     },
-    "best feature, all labels": {
-     "mean": 0.97,
+    "10 + 10, other key words": {
+     "mean": 0.813,
      "interval": [
-      0.938,
-      0.991
-     ]
+      0.75,
+      0.868
+     ],
+     "properties": {
+      "sentiment": 0.816,
+      "past tense": 0.864,
+      "plural": 0.825,
+      "first person": 0.809,
+      "negation": 0.89,
+      "question": 0.927,
+      "living": 0.632,
+      "place name": 0.739
+     }
     },
-    "best feature, shuffled labels": {
-     "mean": 0.673,
+    "10 + 10, both": {
+     "mean": 0.845,
      "interval": [
-      0.653,
-      0.695
-     ]
+      0.769,
+      0.903
+     ],
+     "properties": {
+      "sentiment": 0.887,
+      "past tense": 0.904,
+      "plural": 0.83,
+      "first person": 0.881,
+      "negation": 0.905,
+      "question": 0.954,
+      "living": 0.613,
+      "place name": 0.789
+     }
     },
-    "best on A and B, tested on C": {
-     "mean": 0.922,
+    "the best feature": {
+     "mean": 0.962,
      "interval": [
-      0.864,
-      0.971
-     ]
+      0.924,
+      0.987
+     ],
+     "properties": {
+      "sentiment": 0.981,
+      "past tense": 0.974,
+      "plural": 0.957,
+      "first person": 0.984,
+      "negation": 1.0,
+      "question": 0.997,
+      "living": 0.837,
+      "place name": 0.967
+     }
     }
    },
-   "two topics minus one": {
-    "mean": 0.029,
-    "interval": [
-     0.006,
-     0.057
-    ],
-    "higher": 6,
-    "lower": 2
+   "gains": {
+    "100 labels, all alike": {
+     "mean": 0.036,
+     "interval": [
+      -0.006,
+      0.077
+     ],
+     "higher": 5,
+     "lower": 2
+    },
+    "10 + 10, another scene": {
+     "mean": 0.003,
+     "interval": [
+      -0.022,
+      0.028
+     ],
+     "higher": 4,
+     "lower": 3
+    },
+    "10 + 10, other key words": {
+     "mean": 0.004,
+     "interval": [
+      -0.023,
+      0.03
+     ],
+     "higher": 4,
+     "lower": 3
+    },
+    "10 + 10, both": {
+     "mean": 0.036,
+     "interval": [
+      0.004,
+      0.072
+     ],
+     "higher": 5,
+     "lower": 1
+    }
    },
    "plain probe": {
-    "same topic": {
-     "mean": 0.98,
-     "interval": [
-      0.963,
-      0.995
-     ]
-    },
-    "new topic": {
-     "mean": 0.964,
-     "interval": [
-      0.928,
-      0.99
-     ]
-    }
+    "mean": 0.954,
+    "interval": [
+     0.912,
+     0.985
+    ]
    },
    "blocks": 16,
    "of": 24,
    "neurons": 4864
-  }
- },
- "widths": {
-  "768": {
-   "scores": {
-    "20 labels from A": {
-     "mean": 0.919,
-     "interval": [
-      0.876,
-      0.957
-     ]
-    },
-    "100 labels from A": {
-     "mean": 0.938,
-     "interval": [
-      0.904,
-      0.971
-     ]
-    },
-    "10 from A, 10 from B": {
-     "mean": 0.97,
-     "interval": [
-      0.928,
-      0.999
-     ]
-    },
-    "best feature, all labels": {
-     "mean": 0.996,
-     "interval": [
-      0.987,
-      1.0
-     ]
-    },
-    "best feature, shuffled labels": {
-     "mean": 0.656,
-     "interval": [
-      0.645,
-      0.667
-     ]
-    },
-    "best on A and B, tested on C": {
-     "mean": 0.963,
-     "interval": [
-      0.927,
-      0.992
-     ]
-    }
-   },
-   "two topics minus one": {
-    "mean": 0.051,
-    "interval": [
-     0.013,
-     0.089
-    ],
-    "higher": 7,
-    "lower": 1
-   },
-   "plain probe": {
-    "same topic": {
-     "mean": 0.991,
-     "interval": [
-      0.982,
-      0.998
-     ]
-    },
-    "new topic": {
-     "mean": 0.979,
-     "interval": [
-      0.951,
-      0.997
-     ]
-    }
-   }
-  },
-  "1536": {
-   "scores": {
-    "20 labels from A": {
-     "mean": 0.868,
-     "interval": [
-      0.802,
-      0.924
-     ]
-    },
-    "100 labels from A": {
-     "mean": 0.892,
-     "interval": [
-      0.844,
-      0.936
-     ]
-    },
-    "10 from A, 10 from B": {
-     "mean": 0.924,
-     "interval": [
-      0.847,
-      0.991
-     ]
-    },
-    "best feature, all labels": {
-     "mean": 0.986,
-     "interval": [
-      0.971,
-      0.999
-     ]
-    },
-    "best feature, shuffled labels": {
-     "mean": 0.653,
-     "interval": [
-      0.643,
-      0.664
-     ]
-    },
-    "best on A and B, tested on C": {
-     "mean": 0.905,
-     "interval": [
-      0.831,
-      0.969
-     ]
-    }
-   },
-   "two topics minus one": {
-    "mean": 0.056,
-    "interval": [
-     -0.013,
-     0.135
-    ],
-    "higher": 7,
-    "lower": 2
-   },
-   "plain probe": {
-    "same topic": {
-     "mean": 0.991,
-     "interval": [
-      0.982,
-      0.998
-     ]
-    },
-    "new topic": {
-     "mean": 0.979,
-     "interval": [
-      0.951,
-      0.997
-     ]
-    }
-   }
-  },
-  "3072": {
-   "scores": {
-    "20 labels from A": {
-     "mean": 0.89,
-     "interval": [
-      0.818,
-      0.95
-     ]
-    },
-    "100 labels from A": {
-     "mean": 0.884,
-     "interval": [
-      0.817,
-      0.943
-     ]
-    },
-    "10 from A, 10 from B": {
-     "mean": 0.941,
-     "interval": [
-      0.881,
-      0.988
-     ]
-    },
-    "best feature, all labels": {
-     "mean": 0.991,
-     "interval": [
-      0.98,
-      1.0
-     ]
-    },
-    "best feature, shuffled labels": {
-     "mean": 0.647,
-     "interval": [
-      0.636,
-      0.659
-     ]
-    },
-    "best on A and B, tested on C": {
-     "mean": 0.965,
-     "interval": [
-      0.916,
-      0.995
-     ]
-    }
-   },
-   "two topics minus one": {
-    "mean": 0.052,
-    "interval": [
-     0.009,
-     0.102
-    ],
-    "higher": 7,
-    "lower": 2
-   },
-   "plain probe": {
-    "same topic": {
-     "mean": 0.991,
-     "interval": [
-      0.982,
-      0.998
-     ]
-    },
-    "new topic": {
-     "mean": 0.979,
-     "interval": [
-      0.951,
-      0.997
-     ]
-    }
-   }
-  },
-  "6144": {
-   "scores": {
-    "20 labels from A": {
-     "mean": 0.852,
-     "interval": [
-      0.762,
-      0.922
-     ]
-    },
-    "100 labels from A": {
-     "mean": 0.846,
-     "interval": [
-      0.758,
-      0.919
-     ]
-    },
-    "10 from A, 10 from B": {
-     "mean": 0.952,
-     "interval": [
-      0.929,
-      0.975
-     ]
-    },
-    "best feature, all labels": {
-     "mean": 0.988,
-     "interval": [
-      0.976,
-      0.997
-     ]
-    },
-    "best feature, shuffled labels": {
-     "mean": 0.644,
-     "interval": [
-      0.633,
-      0.656
-     ]
-    },
-    "best on A and B, tested on C": {
-     "mean": 0.953,
-     "interval": [
-      0.92,
-      0.981
-     ]
-    }
-   },
-   "two topics minus one": {
-    "mean": 0.1,
-    "interval": [
-     0.037,
-     0.184
-    ],
-    "higher": 8,
-    "lower": 1
-   },
-   "plain probe": {
-    "same topic": {
-     "mean": 0.991,
-     "interval": [
-      0.982,
-      0.998
-     ]
-    },
-    "new topic": {
-     "mean": 0.979,
-     "interval": [
-      0.951,
-      0.997
-     ]
-    }
-   }
-  },
-  "12288": {
-   "scores": {
-    "20 labels from A": {
-     "mean": 0.812,
-     "interval": [
-      0.724,
-      0.888
-     ]
-    },
-    "100 labels from A": {
-     "mean": 0.836,
-     "interval": [
-      0.74,
-      0.916
-     ]
-    },
-    "10 from A, 10 from B": {
-     "mean": 0.931,
-     "interval": [
-      0.884,
-      0.974
-     ]
-    },
-    "best feature, all labels": {
-     "mean": 0.986,
-     "interval": [
-      0.972,
-      0.997
-     ]
-    },
-    "best feature, shuffled labels": {
-     "mean": 0.64,
-     "interval": [
-      0.627,
-      0.653
-     ]
-    },
-    "best on A and B, tested on C": {
-     "mean": 0.947,
-     "interval": [
-      0.907,
-      0.979
-     ]
-    }
-   },
-   "two topics minus one": {
-    "mean": 0.12,
-    "interval": [
-     0.033,
-     0.219
-    ],
-    "higher": 7,
-    "lower": 2
-   },
-   "plain probe": {
-    "same topic": {
-     "mean": 0.991,
-     "interval": [
-      0.982,
-      0.998
-     ]
-    },
-    "new topic": {
-     "mean": 0.979,
-     "interval": [
-      0.951,
-      0.997
-     ]
-    }
-   }
-  },
-  "24576": {
-   "scores": {
-    "20 labels from A": {
-     "mean": 0.802,
-     "interval": [
-      0.709,
-      0.884
-     ]
-    },
-    "100 labels from A": {
-     "mean": 0.801,
-     "interval": [
-      0.706,
-      0.891
-     ]
-    },
-    "10 from A, 10 from B": {
-     "mean": 0.914,
-     "interval": [
-      0.866,
-      0.961
-     ]
-    },
-    "best feature, all labels": {
-     "mean": 0.982,
-     "interval": [
-      0.966,
-      0.996
-     ]
-    },
-    "best feature, shuffled labels": {
-     "mean": 0.636,
-     "interval": [
-      0.623,
-      0.65
-     ]
-    },
-    "best on A and B, tested on C": {
-     "mean": 0.938,
-     "interval": [
-      0.891,
-      0.979
-     ]
-    }
-   },
-   "two topics minus one": {
-    "mean": 0.112,
-    "interval": [
-     0.043,
-     0.2
-    ],
-    "higher": 9,
-    "lower": 0
-   },
-   "plain probe": {
-    "same topic": {
-     "mean": 0.991,
-     "interval": [
-      0.982,
-      0.998
-     ]
-    },
-    "new topic": {
-     "mean": 0.979,
-     "interval": [
-      0.951,
-      0.997
-     ]
-    }
-   }
-  }
- },
- "layers": {
-  "0": {
-   "scores": {
-    "20 labels from A": {
-     "mean": 0.628,
-     "interval": [
-      0.532,
-      0.753
-     ]
-    },
-    "100 labels from A": {
-     "mean": 0.637,
-     "interval": [
-      0.546,
-      0.745
-     ]
-    },
-    "10 from A, 10 from B": {
-     "mean": 0.616,
-     "interval": [
-      0.515,
-      0.749
-     ]
-    },
-    "best feature, all labels": {
-     "mean": 0.762,
-     "interval": [
-      0.69,
-      0.846
-     ]
-    },
-    "best feature, shuffled labels": {
-     "mean": 0.616,
-     "interval": [
-      0.607,
-      0.626
-     ]
-    },
-    "best on A and B, tested on C": {
-     "mean": 0.614,
-     "interval": [
-      0.523,
-      0.724
-     ]
-    }
-   },
-   "two topics minus one": {
-    "mean": -0.012,
-    "interval": [
-     -0.029,
-     0.003
-    ],
-    "higher": 2,
-    "lower": 5
-   },
-   "plain probe": {
-    "same topic": {
-     "mean": 0.964,
-     "interval": [
-      0.935,
-      0.986
-     ]
-    },
-    "new topic": {
-     "mean": 0.928,
-     "interval": [
-      0.88,
-      0.969
-     ]
-    }
-   }
-  },
-  "1": {
-   "scores": {
-    "20 labels from A": {
-     "mean": 0.664,
-     "interval": [
-      0.566,
-      0.776
-     ]
-    },
-    "100 labels from A": {
-     "mean": 0.689,
-     "interval": [
-      0.588,
-      0.798
-     ]
-    },
-    "10 from A, 10 from B": {
-     "mean": 0.718,
-     "interval": [
-      0.615,
-      0.834
-     ]
-    },
-    "best feature, all labels": {
-     "mean": 0.841,
-     "interval": [
-      0.772,
-      0.917
-     ]
-    },
-    "best feature, shuffled labels": {
-     "mean": 0.622,
-     "interval": [
-      0.609,
-      0.635
-     ]
-    },
-    "best on A and B, tested on C": {
-     "mean": 0.777,
-     "interval": [
-      0.682,
-      0.884
-     ]
-    }
-   },
-   "two topics minus one": {
-    "mean": 0.053,
-    "interval": [
-     0.004,
-     0.138
-    ],
-    "higher": 5,
-    "lower": 0
-   },
-   "plain probe": {
-    "same topic": {
-     "mean": 0.952,
-     "interval": [
-      0.899,
-      0.99
-     ]
-    },
-    "new topic": {
-     "mean": 0.922,
-     "interval": [
-      0.877,
-      0.965
-     ]
-    }
-   }
-  },
-  "2": {
-   "scores": {
-    "20 labels from A": {
-     "mean": 0.802,
-     "interval": [
-      0.686,
-      0.914
-     ]
-    },
-    "100 labels from A": {
-     "mean": 0.793,
-     "interval": [
-      0.668,
-      0.915
-     ]
-    },
-    "10 from A, 10 from B": {
-     "mean": 0.835,
-     "interval": [
-      0.729,
-      0.935
-     ]
-    },
-    "best feature, all labels": {
-     "mean": 0.921,
-     "interval": [
-      0.854,
-      0.975
-     ]
-    },
-    "best feature, shuffled labels": {
-     "mean": 0.631,
-     "interval": [
-      0.617,
-      0.644
-     ]
-    },
-    "best on A and B, tested on C": {
-     "mean": 0.828,
-     "interval": [
-      0.718,
-      0.935
-     ]
-    }
-   },
-   "two topics minus one": {
-    "mean": 0.032,
-    "interval": [
-     -0.012,
-     0.099
-    ],
-    "higher": 4,
-    "lower": 3
-   },
-   "plain probe": {
-    "same topic": {
-     "mean": 0.958,
-     "interval": [
-      0.912,
-      0.992
-     ]
-    },
-    "new topic": {
-     "mean": 0.944,
-     "interval": [
-      0.913,
-      0.975
-     ]
-    }
-   }
-  },
-  "3": {
-   "scores": {
-    "20 labels from A": {
-     "mean": 0.771,
-     "interval": [
-      0.657,
-      0.886
-     ]
-    },
-    "100 labels from A": {
-     "mean": 0.792,
-     "interval": [
-      0.681,
-      0.904
-     ]
-    },
-    "10 from A, 10 from B": {
-     "mean": 0.833,
-     "interval": [
-      0.737,
-      0.921
-     ]
-    },
-    "best feature, all labels": {
-     "mean": 0.931,
-     "interval": [
-      0.872,
-      0.986
-     ]
-    },
-    "best feature, shuffled labels": {
-     "mean": 0.635,
-     "interval": [
-      0.622,
-      0.649
-     ]
-    },
-    "best on A and B, tested on C": {
-     "mean": 0.884,
-     "interval": [
-      0.783,
-      0.969
-     ]
-    }
-   },
-   "two topics minus one": {
-    "mean": 0.062,
-    "interval": [
-     0.001,
-     0.138
-    ],
-    "higher": 6,
-    "lower": 2
-   },
-   "plain probe": {
-    "same topic": {
-     "mean": 0.973,
-     "interval": [
-      0.947,
-      0.995
-     ]
-    },
-    "new topic": {
-     "mean": 0.962,
-     "interval": [
-      0.934,
-      0.986
-     ]
-    }
-   }
-  },
-  "4": {
-   "scores": {
-    "20 labels from A": {
-     "mean": 0.817,
-     "interval": [
-      0.714,
-      0.906
-     ]
-    },
-    "100 labels from A": {
-     "mean": 0.827,
-     "interval": [
-      0.713,
-      0.924
-     ]
-    },
-    "10 from A, 10 from B": {
-     "mean": 0.895,
-     "interval": [
-      0.83,
-      0.957
-     ]
-    },
-    "best feature, all labels": {
-     "mean": 0.978,
-     "interval": [
-      0.949,
-      0.999
-     ]
-    },
-    "best feature, shuffled labels": {
-     "mean": 0.644,
-     "interval": [
-      0.63,
-      0.66
-     ]
-    },
-    "best on A and B, tested on C": {
-     "mean": 0.963,
-     "interval": [
-      0.924,
-      0.993
-     ]
-    }
-   },
-   "two topics minus one": {
-    "mean": 0.078,
-    "interval": [
-     0.003,
-     0.182
-    ],
-    "higher": 5,
-    "lower": 2
-   },
-   "plain probe": {
-    "same topic": {
-     "mean": 0.984,
-     "interval": [
-      0.969,
-      0.996
-     ]
-    },
-    "new topic": {
-     "mean": 0.975,
-     "interval": [
-      0.953,
-      0.993
-     ]
-    }
-   }
-  },
-  "5": {
-   "scores": {
-    "20 labels from A": {
-     "mean": 0.822,
-     "interval": [
-      0.726,
-      0.904
-     ]
-    },
-    "100 labels from A": {
-     "mean": 0.841,
-     "interval": [
-      0.737,
-      0.932
-     ]
-    },
-    "10 from A, 10 from B": {
-     "mean": 0.883,
-     "interval": [
-      0.819,
-      0.947
-     ]
-    },
-    "best feature, all labels": {
-     "mean": 0.978,
-     "interval": [
-      0.957,
-      0.997
-     ]
-    },
-    "best feature, shuffled labels": {
-     "mean": 0.647,
-     "interval": [
-      0.634,
-      0.661
-     ]
-    },
-    "best on A and B, tested on C": {
-     "mean": 0.919,
-     "interval": [
-      0.865,
-      0.967
-     ]
-    }
-   },
-   "two topics minus one": {
-    "mean": 0.061,
-    "interval": [
-     -0.004,
-     0.15
-    ],
-    "higher": 7,
-    "lower": 2
-   },
-   "plain probe": {
-    "same topic": {
-     "mean": 0.989,
-     "interval": [
-      0.979,
-      0.998
-     ]
-    },
-    "new topic": {
-     "mean": 0.981,
-     "interval": [
-      0.959,
-      0.997
-     ]
-    }
-   }
-  },
-  "6": {
-   "scores": {
-    "20 labels from A": {
-     "mean": 0.822,
-     "interval": [
-      0.73,
-      0.907
-     ]
-    },
-    "100 labels from A": {
-     "mean": 0.83,
-     "interval": [
-      0.729,
-      0.915
-     ]
-    },
-    "10 from A, 10 from B": {
-     "mean": 0.888,
-     "interval": [
-      0.839,
-      0.938
-     ]
-    },
-    "best feature, all labels": {
-     "mean": 0.982,
-     "interval": [
-      0.956,
-      0.999
-     ]
-    },
-    "best feature, shuffled labels": {
-     "mean": 0.645,
-     "interval": [
-      0.632,
-      0.66
-     ]
-    },
-    "best on A and B, tested on C": {
-     "mean": 0.925,
-     "interval": [
-      0.875,
-      0.969
-     ]
-    }
-   },
-   "two topics minus one": {
-    "mean": 0.065,
-    "interval": [
-     0.012,
-     0.135
-    ],
-    "higher": 5,
-    "lower": 1
-   },
-   "plain probe": {
-    "same topic": {
-     "mean": 0.991,
-     "interval": [
-      0.981,
-      0.999
-     ]
-    },
-    "new topic": {
-     "mean": 0.982,
-     "interval": [
-      0.958,
-      0.998
-     ]
-    }
-   }
-  },
-  "7": {
-   "scores": {
-    "20 labels from A": {
-     "mean": 0.827,
-     "interval": [
-      0.731,
-      0.904
-     ]
-    },
-    "100 labels from A": {
-     "mean": 0.826,
-     "interval": [
-      0.721,
-      0.918
-     ]
-    },
-    "10 from A, 10 from B": {
-     "mean": 0.921,
-     "interval": [
-      0.874,
-      0.962
-     ]
-    },
-    "best feature, all labels": {
-     "mean": 0.994,
-     "interval": [
-      0.987,
-      1.0
-     ]
-    },
-    "best feature, shuffled labels": {
-     "mean": 0.643,
-     "interval": [
-      0.63,
-      0.659
-     ]
-    },
-    "best on A and B, tested on C": {
-     "mean": 0.926,
-     "interval": [
-      0.868,
-      0.978
-     ]
-    }
-   },
-   "two topics minus one": {
-    "mean": 0.094,
-    "interval": [
-     0.028,
-     0.173
-    ],
-    "higher": 8,
-    "lower": 1
-   },
-   "plain probe": {
-    "same topic": {
-     "mean": 0.992,
-     "interval": [
-      0.983,
-      0.999
-     ]
-    },
-    "new topic": {
-     "mean": 0.983,
-     "interval": [
-      0.958,
-      0.998
-     ]
-    }
-   }
-  },
-  "8": {
-   "scores": {
-    "20 labels from A": {
-     "mean": 0.788,
-     "interval": [
-      0.7,
-      0.869
-     ]
-    },
-    "100 labels from A": {
-     "mean": 0.806,
-     "interval": [
-      0.708,
-      0.894
-     ]
-    },
-    "10 from A, 10 from B": {
-     "mean": 0.916,
-     "interval": [
-      0.859,
-      0.969
-     ]
-    },
-    "best feature, all labels": {
-     "mean": 0.978,
-     "interval": [
-      0.958,
-      0.996
-     ]
-    },
-    "best feature, shuffled labels": {
-     "mean": 0.643,
-     "interval": [
-      0.63,
-      0.657
-     ]
-    },
-    "best on A and B, tested on C": {
-     "mean": 0.939,
-     "interval": [
-      0.883,
-      0.987
-     ]
-    }
-   },
-   "two topics minus one": {
-    "mean": 0.128,
-    "interval": [
-     0.051,
-     0.224
-    ],
-    "higher": 9,
-    "lower": 0
-   },
-   "plain probe": {
-    "same topic": {
-     "mean": 0.991,
-     "interval": [
-      0.982,
-      0.998
-     ]
-    },
-    "new topic": {
-     "mean": 0.979,
-     "interval": [
-      0.951,
-      0.997
-     ]
-    }
-   }
-  },
-  "9": {
-   "scores": {
-    "20 labels from A": {
-     "mean": 0.805,
-     "interval": [
-      0.722,
-      0.877
-     ]
-    },
-    "100 labels from A": {
-     "mean": 0.819,
-     "interval": [
-      0.725,
-      0.905
-     ]
-    },
-    "10 from A, 10 from B": {
-     "mean": 0.927,
-     "interval": [
-      0.881,
-      0.97
-     ]
-    },
-    "best feature, all labels": {
-     "mean": 0.982,
-     "interval": [
-      0.963,
-      0.999
-     ]
-    },
-    "best feature, shuffled labels": {
-     "mean": 0.641,
-     "interval": [
-      0.628,
-      0.656
-     ]
-    },
-    "best on A and B, tested on C": {
-     "mean": 0.947,
-     "interval": [
-      0.902,
-      0.985
-     ]
-    }
-   },
-   "two topics minus one": {
-    "mean": 0.122,
-    "interval": [
-     0.052,
-     0.21
-    ],
-    "higher": 9,
-    "lower": 0
-   },
-   "plain probe": {
-    "same topic": {
-     "mean": 0.987,
-     "interval": [
-      0.975,
-      0.997
-     ]
-    },
-    "new topic": {
-     "mean": 0.973,
-     "interval": [
-      0.941,
-      0.996
-     ]
-    }
-   }
-  },
-  "10": {
-   "scores": {
-    "20 labels from A": {
-     "mean": 0.834,
-     "interval": [
-      0.736,
-      0.915
-     ]
-    },
-    "100 labels from A": {
-     "mean": 0.84,
-     "interval": [
-      0.74,
-      0.924
-     ]
-    },
-    "10 from A, 10 from B": {
-     "mean": 0.921,
-     "interval": [
-      0.875,
-      0.964
-     ]
-    },
-    "best feature, all labels": {
-     "mean": 0.972,
-     "interval": [
-      0.944,
-      0.993
-     ]
-    },
-    "best feature, shuffled labels": {
-     "mean": 0.636,
-     "interval": [
-      0.623,
-      0.651
-     ]
-    },
-    "best on A and B, tested on C": {
-     "mean": 0.92,
-     "interval": [
-      0.867,
-      0.965
-     ]
-    }
-   },
-   "two topics minus one": {
-    "mean": 0.087,
-    "interval": [
-     0.013,
-     0.181
-    ],
-    "higher": 5,
-    "lower": 1
-   },
-   "plain probe": {
-    "same topic": {
-     "mean": 0.982,
-     "interval": [
-      0.967,
-      0.995
-     ]
-    },
-    "new topic": {
-     "mean": 0.966,
-     "interval": [
-      0.938,
-      0.991
-     ]
-    }
-   }
-  },
-  "11": {
-   "scores": {
-    "20 labels from A": {
-     "mean": 0.771,
-     "interval": [
-      0.687,
-      0.848
-     ]
-    },
-    "100 labels from A": {
-     "mean": 0.793,
-     "interval": [
-      0.702,
-      0.877
-     ]
-    },
-    "10 from A, 10 from B": {
-     "mean": 0.859,
-     "interval": [
-      0.787,
-      0.932
-     ]
-    },
-    "best feature, all labels": {
-     "mean": 0.951,
-     "interval": [
-      0.923,
-      0.978
-     ]
-    },
-    "best feature, shuffled labels": {
-     "mean": 0.637,
-     "interval": [
-      0.624,
-      0.651
-     ]
-    },
-    "best on A and B, tested on C": {
-     "mean": 0.888,
-     "interval": [
-      0.823,
-      0.951
-     ]
-    }
-   },
-   "two topics minus one": {
-    "mean": 0.087,
-    "interval": [
-     0.035,
-     0.146
-    ],
-    "higher": 9,
-    "lower": 0
-   },
-   "plain probe": {
-    "same topic": {
-     "mean": 0.977,
-     "interval": [
-      0.957,
-      0.994
-     ]
-    },
-    "new topic": {
-     "mean": 0.958,
-     "interval": [
-      0.928,
-      0.985
-     ]
-    }
-   }
   }
  }
 }

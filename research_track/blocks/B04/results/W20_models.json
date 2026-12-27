@@ -1,6 +1,28 @@
 {
  "web text": {
   "texts": 192,
+  "features that qualify in both": {
+   "course": {
+    "features": 588,
+    "words": 91,
+    "word makes it fire": 0.174,
+    "firing is the word": 0.85,
+    "over words": {
+     "word makes it fire": 0.762,
+     "firing is the word": 0.722
+    }
+   },
+   "web": {
+    "features": 588,
+    "words": 91,
+    "word makes it fire": 0.129,
+    "firing is the word": 0.812,
+    "over words": {
+     "word makes it fire": 0.574,
+     "firing is the word": 0.622
+    }
+   }
+  },
   "one word": {
    "features": 594,
    "words": 96,
@@ -44,8 +66,14 @@
      0.164
     ],
     "words where it is higher": 12,
-    "words where it is lower": 1
-   }
+    "words where it is lower": 1,
+    "median": 0.052
+   },
+   "gains at most one point": {
+    "features": 70,
+    "fires nearly always anyway": 3
+   },
+   "gains 20 points or more": 56
   },
   "below the ceiling": {
    "features": 252,
@@ -80,8 +108,14 @@
      0.166
     ],
     "words where it is higher": 12,
-    "words where it is lower": 1
-   }
+    "words where it is lower": 1,
+    "median": 0.052
+   },
+   "gains at most one point": {
+    "features": 67,
+    "fires nearly always anyway": 0
+   },
+   "gains 20 points or more": 55
   }
  },
  "layers": {
@@ -129,8 +163,14 @@
       0.002
      ],
      "words where it is higher": 13,
-     "words where it is lower": 14
-    }
+     "words where it is lower": 14,
+     "median": 0.0
+    },
+    "gains at most one point": {
+     "features": 589,
+     "fires nearly always anyway": 475
+    },
+    "gains 20 points or more": 2
    },
    "below the ceiling": {
     "features": 163,
@@ -165,8 +205,14 @@
       0.01
      ],
      "words where it is higher": 13,
-     "words where it is lower": 15
-    }
+     "words where it is lower": 15,
+     "median": -0.0
+    },
+    "gains at most one point": {
+     "features": 114,
+     "fires nearly always anyway": 0
+    },
+    "gains 20 points or more": 2
    }
   },
   "1": {
@@ -213,8 +259,14 @@
       0.074
      ],
      "words where it is higher": 28,
-     "words where it is lower": 9
-    }
+     "words where it is lower": 9,
+     "median": 0.0
+    },
+    "gains at most one point": {
+     "features": 309,
+     "fires nearly always anyway": 201
+    },
+    "gains 20 points or more": 38
    },
    "below the ceiling": {
     "features": 244,
@@ -249,8 +301,14 @@
       0.131
      ],
      "words where it is higher": 29,
-     "words where it is lower": 10
-    }
+     "words where it is lower": 10,
+     "median": 0.022
+    },
+    "gains at most one point": {
+     "features": 108,
+     "fires nearly always anyway": 0
+    },
+    "gains 20 points or more": 36
    }
   },
   "2": {
@@ -297,8 +355,14 @@
       0.127
      ],
      "words where it is higher": 38,
-     "words where it is lower": 4
-    }
+     "words where it is lower": 4,
+     "median": 0.0
+    },
+    "gains at most one point": {
+     "features": 233,
+     "fires nearly always anyway": 163
+    },
+    "gains 20 points or more": 70
    },
    "below the ceiling": {
     "features": 228,
@@ -333,8 +397,14 @@
       0.206
      ],
      "words where it is higher": 37,
-     "words where it is lower": 5
-    }
+     "words where it is lower": 5,
+     "median": 0.085
+    },
+    "gains at most one point": {
+     "features": 70,
+     "fires nearly always anyway": 0
+    },
+    "gains 20 points or more": 70
    }
   },
   "3": {
@@ -381,8 +451,14 @@
       0.205
      ],
      "words where it is higher": 45,
-     "words where it is lower": 4
-    }
+     "words where it is lower": 4,
+     "median": 0.033
+    },
+    "gains at most one point": {
+     "features": 241,
+     "fires nearly always anyway": 163
+    },
+    "gains 20 points or more": 160
    },
    "below the ceiling": {
     "features": 373,
@@ -417,8 +493,14 @@
       0.293
      ],
      "words where it is higher": 42,
-     "words where it is lower": 4
-    }
+     "words where it is lower": 4,
+     "median": 0.146
+    },
+    "gains at most one point": {
+     "features": 78,
+     "fires nearly always anyway": 0
+    },
+    "gains 20 points or more": 159
    }
   },
   "4": {
@@ -465,8 +547,14 @@
       0.249
      ],
      "words where it is higher": 50,
-     "words where it is lower": 1
-    }
+     "words where it is lower": 1,
+     "median": 0.072
+    },
+    "gains at most one point": {
+     "features": 232,
+     "fires nearly always anyway": 146
+    },
+    "gains 20 points or more": 203
    },
    "below the ceiling": {
     "features": 475,
@@ -501,8 +589,14 @@
       0.325
      ],
      "words where it is higher": 50,
-     "words where it is lower": 1
-    }
+     "words where it is lower": 1,
+     "median": 0.144
+    },
+    "gains at most one point": {
+     "features": 86,
+     "fires nearly always anyway": 0
+    },
+    "gains 20 points or more": 203
    }
   },
   "5": {
@@ -549,8 +643,14 @@
       0.27
      ],
      "words where it is higher": 49,
-     "words where it is lower": 0
-    }
+     "words where it is lower": 0,
+     "median": 0.088
+    },
+    "gains at most one point": {
+     "features": 217,
+     "fires nearly always anyway": 141
+    },
+    "gains 20 points or more": 238
    },
    "below the ceiling": {
     "features": 509,
@@ -585,8 +685,14 @@
       0.338
      ],
      "words where it is higher": 48,
-     "words where it is lower": 0
-    }
+     "words where it is lower": 0,
+     "median": 0.177
+    },
+    "gains at most one point": {
+     "features": 76,
+     "fires nearly always anyway": 0
+    },
+    "gains 20 points or more": 238
    }
   },
   "6": {
@@ -633,8 +739,14 @@
       0.266
      ],
      "words where it is higher": 48,
-     "words where it is lower": 3
-    }
+     "words where it is lower": 3,
+     "median": 0.104
+    },
+    "gains at most one point": {
+     "features": 197,
+     "fires nearly always anyway": 115
+    },
+    "gains 20 points or more": 231
    },
    "below the ceiling": {
     "features": 496,
@@ -669,8 +781,14 @@
       0.33
      ],
      "words where it is higher": 44,
-     "words where it is lower": 3
-    }
+     "words where it is lower": 3,
+     "median": 0.175
+    },
+    "gains at most one point": {
+     "features": 82,
+     "fires nearly always anyway": 0
+    },
+    "gains 20 points or more": 231
    }
   },
   "7": {
@@ -717,8 +835,14 @@
       0.268
      ],
      "words where it is higher": 45,
-     "words where it is lower": 1
-    }
+     "words where it is lower": 1,
+     "median": 0.101
+    },
+    "gains at most one point": {
+     "features": 190,
+     "fires nearly always anyway": 110
+    },
+    "gains 20 points or more": 234
    },
    "below the ceiling": {
     "features": 521,
@@ -753,8 +877,14 @@
       0.33
      ],
      "words where it is higher": 43,
-     "words where it is lower": 2
-    }
+     "words where it is lower": 2,
+     "median": 0.167
+    },
+    "gains at most one point": {
+     "features": 80,
+     "fires nearly always anyway": 0
+    },
+    "gains 20 points or more": 234
    }
   },
   "8": {
@@ -801,8 +931,14 @@
       0.277
      ],
      "words where it is higher": 51,
-     "words where it is lower": 3
-    }
+     "words where it is lower": 3,
+     "median": 0.111
+    },
+    "gains at most one point": {
+     "features": 159,
+     "fires nearly always anyway": 76
+    },
+    "gains 20 points or more": 240
    },
    "below the ceiling": {
     "features": 525,
@@ -837,8 +973,14 @@
       0.328
      ],
      "words where it is higher": 46,
-     "words where it is lower": 4
-    }
+     "words where it is lower": 4,
+     "median": 0.163
+    },
+    "gains at most one point": {
+     "features": 83,
+     "fires nearly always anyway": 0
+    },
+    "gains 20 points or more": 240
    }
   },
   "9": {
@@ -885,8 +1027,14 @@
       0.276
      ],
      "words where it is higher": 49,
-     "words where it is lower": 1
-    }
+     "words where it is lower": 1,
+     "median": 0.119
+    },
+    "gains at most one point": {
+     "features": 138,
+     "fires nearly always anyway": 69
+    },
+    "gains 20 points or more": 209
    },
    "below the ceiling": {
     "features": 453,
@@ -921,8 +1069,14 @@
       0.321
      ],
      "words where it is higher": 50,
-     "words where it is lower": 2
-    }
+     "words where it is lower": 2,
+     "median": 0.169
+    },
+    "gains at most one point": {
+     "features": 69,
+     "fires nearly always anyway": 0
+    },
+    "gains 20 points or more": 208
    }
   },
   "10": {
@@ -969,8 +1123,14 @@
       0.291
      ],
      "words where it is higher": 47,
-     "words where it is lower": 3
-    }
+     "words where it is lower": 3,
+     "median": 0.133
+    },
+    "gains at most one point": {
+     "features": 96,
+     "fires nearly always anyway": 49
+    },
+    "gains 20 points or more": 176
    },
    "below the ceiling": {
     "features": 393,
@@ -1005,8 +1165,14 @@
       0.337
      ],
      "words where it is higher": 46,
-     "words where it is lower": 3
-    }
+     "words where it is lower": 3,
+     "median": 0.166
+    },
+    "gains at most one point": {
+     "features": 47,
+     "fires nearly always anyway": 0
+    },
+    "gains 20 points or more": 176
    }
   },
   "11": {
@@ -1053,8 +1219,14 @@
       0.284
      ],
      "words where it is higher": 41,
-     "words where it is lower": 0
-    }
+     "words where it is lower": 0,
+     "median": 0.139
+    },
+    "gains at most one point": {
+     "features": 84,
+     "fires nearly always anyway": 40
+    },
+    "gains 20 points or more": 150
    },
    "below the ceiling": {
     "features": 336,
@@ -1089,8 +1261,14 @@
       0.327
      ],
      "words where it is higher": 41,
-     "words where it is lower": 0
-    }
+     "words where it is lower": 0,
+     "median": 0.171
+    },
+    "gains at most one point": {
+     "features": 44,
+     "fires nearly always anyway": 0
+    },
+    "gains 20 points or more": 150
    }
   }
  }
