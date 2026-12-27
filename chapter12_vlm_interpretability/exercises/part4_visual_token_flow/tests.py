@@ -240,10 +240,15 @@ def test_hit_rate(hit_rate: Callable):
 
 def test_layer_matched_random(layer_matched_random: Callable):
     heads = [(3, 1), (3, 5), (7, 0)]
-    gen = t.Generator().manual_seed(0)
-    for _ in range(20):
-        sample = layer_matched_random(heads, n_heads=8, generator=gen)
-        assert sorted(l for l, _ in sample) == [3, 3, 7], "the same number of heads in each layer"
+    samples = set()
+    for seed in range(20):
+        sample = layer_matched_random(heads, n_heads=8, generator=t.Generator().manual_seed(seed))
+        assert sorted(layer for layer, _ in sample) == [3, 3, 7], "the same number of heads in each layer"
+        assert all(0 <= head < 8 for _, head in sample), "head indices must be between 0 and n_heads - 1"
+        repeat = layer_matched_random(heads, n_heads=8, generator=t.Generator().manual_seed(seed))
+        assert sorted(sample) == sorted(repeat), "use the supplied generator to reproduce the sample"
+        samples.add(tuple(sorted(sample)))
         assert len(set(sample)) == 3, "no head twice"
         assert not set(sample) & set(heads), "random heads must not include the heads being compared against"
+    assert len(samples) > 1, "vary the random set when the seed changes"
     _ok("layer_matched_random")

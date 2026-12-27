@@ -799,7 +799,7 @@ r'''
 > You should spend up to 10 minutes on this exercise.
 > ```
 
-Replace every adapter layer in `model` by a plain, frozen `nn.Linear` that computes the same thing, and return the model. Attention matrices here have no bias, but the MLP's do.
+Replace every adapter layer in `model` by a new, plain, frozen `nn.Linear` that computes the same thing, and return the model. Don't write into the frozen weight itself: from here on, several models share it. Attention matrices here have no bias, but the MLP's do.
 '''
 
 
@@ -1692,7 +1692,7 @@ $$W = \begin{pmatrix}3&0\\0&1\end{pmatrix}$$
 - Add $\begin{pmatrix}4&0\\0&0\end{pmatrix}$. The strongest pair grows from 3 to 7, and it still writes along $(1, 0)$. That's a big change and nothing new.
 - Add $\begin{pmatrix}0&3\\0&4\end{pmatrix}$, the single pair from the start of this part. Now the strongest pair of the sum writes along $(0.62, 0.78)$. Its best match among the old directions, the second axis, has a cosine of only 0.78.
 
-Shuttleworth et al. (2024) call the second kind an **intruder dimension**: one of the strongest writing directions of the tuned matrix whose cosine with *every* writing direction of the pretrained matrix is below a threshold $\tau$. They report that LoRA leaves intruders behind where full fine-tuning doesn't.
+Shuttleworth et al. (2024) call the second kind an **intruder dimension**: one of the strongest writing directions of the tuned matrix whose cosine with *every* writing direction of the pretrained matrix is below a threshold $\tau$. They report many of them after LoRA and hardly any after full fine-tuning.
 '''
 
 
@@ -1745,6 +1745,8 @@ if MAIN:
 r'''
 The paper compared fine-tuned models by this count. We can do the same with three of your runs from 2️⃣. All of them changed the 24 matrices `q_proj` and `v_proj`: rank 16 on the right answers, rank 16 on shuffled ones, and full fine-tuning.
 
+We count at the paper's threshold of 0.8, and at a stricter one, 0.95.
+
 **Make a prediction first:** which of the three brings in the most new directions?
 '''
 
@@ -1754,13 +1756,14 @@ The paper compared fine-tuned models by this count. We can do the same with thre
 # ! TAGS: [main]
 
 QV = ("q_proj", "v_proj")
-print("intruders among the 30 strongest directions of each matrix, summed over 24 matrices, one number per seed")
+print("of the 30 strongest writing directions in each of 24 matrices (720 in all): how many have no old direction within the threshold? One number per seed.")
 for label in ("rank 16 in every q and v", "rank 16, shuffled labels", "full fine-tuning"):
-    counts = [
-        sum(intruder_dimensions(w0[name].write, w.to(device)) for name, w in utils.get_weights(tuned_models[label][seed], names=QV).items())
-        for seed in tqdm(SEEDS, desc=label, leave=False)
-    ]
-    print(f"{label:26s} {counts}   new pairs right", [round(x, 2) for x in size_scores[label]])
+    counts = {tau: [] for tau in (0.8, 0.95)}
+    for seed in tqdm(SEEDS, desc=label, leave=False):
+        tuned = {name: w.to(device) for name, w in utils.get_weights(tuned_models[label][seed], names=QV).items()}
+        for tau in counts:
+            counts[tau].append(sum(intruder_dimensions(w0[name].write, w, tau=tau) for name, w in tuned.items()))
+    print(f"{label:26s} cosine below 0.8: {str(counts[0.8]):16s} below 0.95: {str(counts[0.95]):16s} new pairs right", [round(x, 2) for x in size_scores[label]])
 
 
 # ! CELL TYPE: markdown
@@ -1778,7 +1781,7 @@ r'''
 
 <details><summary>Answer</summary>
 
-It fits. Full fine-tuning leaves no intruder in any seed, and LoRA at rank 16 leaves 20 or more. One way to see why: full fine-tuning spreads small steps over every number, so the old strong directions stay in front. An adapter has only 16 pairs to work with, and some of them grow so strong that they join the top of the list.
+@@INTRUDERNUM One way to see why: full fine-tuning spreads small steps over every number, so the old strong directions stay in front. An adapter has only 16 pairs to work with, and some of them grow so strong that they join the top of the list.
 
 But look at the control. With shuffled labels the count is two to four times as high, and that model has learned nothing useful. So an intruder is a trace of *how* a matrix was trained. It isn't the skill, and counting intruders doesn't tell you whether there is one.
 
@@ -1796,7 +1799,7 @@ r'''
 - The SVD turns any change into read-write pairs, strongest first, so a full fine-tune can be taken apart and partly put back.
 - Here the change is thin and the matrices aren't: two to four of 768 directions per matrix carry what full fine-tuning gained on the new reviews, and the pretrained weights need nearly all of theirs. Neither random directions nor randomly picked pairs of the change can do that.
 - A pair trained from scratch does at least as well as the strongest pair of the full change, and points somewhere else. A high cosine means little until you know what a control reaches.
-- LoRA at rank 16 brings new strong directions into the matrices, and full fine-tuning doesn't. Training on shuffled labels brings in even more, so they're a trace of the method and not of the skill.
+- @@SUM4C
 '''
 
 
@@ -1942,7 +1945,7 @@ r'''
 > You should spend up to 10 minutes on this exercise. There's no code to write.
 > ```
 
-A few coloured reviews are a hint, not a test. Someone could still defend the idea: *"It does react to 'not'. The colour is just drowned out by louder tokens."* Before you go on, write down:
+Whatever you saw, a few coloured reviews are a hint and not a test. Suppose the brightest token is some other word. Someone could still defend the idea: *"It does react to 'not'. The colour is just drowned out by louder tokens."* Before you go on, write down:
 
 1. an intervention on the adapter for which "it works by reading the negator" and "it works by reading something else" predict **different scores**;
 2. what each of them predicts;
@@ -2072,9 +2075,9 @@ That's a strange place to matter. In the first block, the adapter sees only a to
 # ! TAGS: []
 
 r'''
-## Was there no such direction?
+## Could a direction mark the negator at all?
 
-Perhaps the adapter had no choice, because nothing in block 0's input tells "not" from other words. That's easy to check without training anything. Take the vectors that enter the layer at every negator of the training reviews, average them, and subtract the average over all tokens. This gives a direction. Read the new reviews with it, just as you did with the adapter's $a$.
+An adapter can only read what's there. Does anything in block 0's input tell "not" from other words? That's easy to check without training anything. Take the vectors that enter the layer at every negator of the training reviews, average them, and subtract the average over all tokens. This gives a direction. Read the new reviews with it, just as you did with the adapter's $a$.
 
 To put a number on "it marks the negator", we count the reviews whose strongest read, positive or negative, sits on the negator. A review has about 20 tokens, so a direction with no preference would hit it about once in 20.
 '''
@@ -2200,7 +2203,13 @@ r'''
 
 </details>
 
+**Question - which of the lesson's results hold up here, and which don't?**
+
+<details><summary>Answer</summary>
+
 @@LAST
+
+</details>
 '''
 
 

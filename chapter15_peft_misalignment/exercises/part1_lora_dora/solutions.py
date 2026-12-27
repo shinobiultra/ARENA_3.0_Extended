@@ -475,13 +475,14 @@ if MAIN:
 
 if MAIN:
     QV = ("q_proj", "v_proj")
-    print("intruders among the 30 strongest directions of each matrix, summed over 24 matrices, one number per seed")
+    print("of the 30 strongest writing directions in each of 24 matrices (720 in all): how many have no old direction within the threshold? One number per seed.")
     for label in ("rank 16 in every q and v", "rank 16, shuffled labels", "full fine-tuning"):
-        counts = [
-            sum(intruder_dimensions(w0[name].write, w.to(device)) for name, w in utils.get_weights(tuned_models[label][seed], names=QV).items())
-            for seed in tqdm(SEEDS, desc=label, leave=False)
-        ]
-        print(f"{label:26s} {counts}   new pairs right", [round(x, 2) for x in size_scores[label]])
+        counts = {tau: [] for tau in (0.8, 0.95)}
+        for seed in tqdm(SEEDS, desc=label, leave=False):
+            tuned = {name: w.to(device) for name, w in utils.get_weights(tuned_models[label][seed], names=QV).items()}
+            for tau in counts:
+                counts[tau].append(sum(intruder_dimensions(w0[name].write, w, tau=tau) for name, w in tuned.items()))
+        print(f"{label:26s} cosine below 0.8: {str(counts[0.8]):16s} below 0.95: {str(counts[0.95]):16s} new pairs right", [round(x, 2) for x in size_scores[label]])
 
 # %%
 

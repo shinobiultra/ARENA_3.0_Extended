@@ -414,7 +414,7 @@ if MAIN:
     ACT_LENGTH = float(train_acts[STEP].float().norm(dim=-1).mean())  # typical length of the block's own vectors
     BRUSH = 1.5  # strength of a stroke, as a share of ACT_LENGTH
     PAINT_SEEDS = list(range(100, 116))
-    TREE = GALLERY["a park"]
+    PARK = GALLERY["a park"]
     columns = t.arange(GRID * GRID) % GRID
     SIDES = {"left": columns < GRID // 2, "right": columns >= GRID // 2}
     
@@ -436,13 +436,13 @@ if MAIN:
         return t.cat([utils.generate(pipe, [prompt] * len(c), c, hooks=hooks()) for c in chunks])
     
     
-    one_pair = [painted(strokes, "a photo of a street", [100])[0] for strokes in ([], [stroke(arrow(TREE), SIDES["left"])])]
-    utils.show(utils.show_images(one_pair, ["untouched", f"feature {TREE} added on the left half (green bar)"], title="Same prompt, same seed", size=4, marks=[{}, {"left": "tab:green"}]))
+    one_pair = [painted(strokes, "a photo of a street", [100])[0] for strokes in ([], [stroke(arrow(PARK), SIDES["left"])])]
+    utils.show(utils.show_images(one_pair, ["untouched", f"feature {PARK} added on the left half (green bar)"], title="Same prompt, same seed", size=4, marks=[{}, {"left": "tab:green"}]))
 
 # %%
 
 if MAIN:
-    MARKET = GALLERY["a market"]
+    TREE, MARKET = PARK, GALLERY["a market"]  # from now on the first brush is called after what it drew
     SCENES = ["a photo of a street", "a photo of a beach", "a photo of a kitchen"]
     COLOURS = {"tree": "tab:green", "market": "tab:orange", "random": "tab:gray"}
     BRUSHES = {"tree": arrow(TREE), "market": arrow(MARKET)}
@@ -756,19 +756,19 @@ if MAIN:
 # %%
 
 if MAIN:
+    # five rows of six letters: L, R or -
     my_notes = """
-    ---R-L
-    ------
-    -R----
-    ------
-    R-----
+    
     """
 
 # %%
 
 if MAIN:
-    my_verdicts = [{"L": "left", "R": "right", "-": "none"}[letter] for letter in my_notes if letter in "LR-"]
-    assert len(my_verdicts) == len(answer_key), f"one letter per picture, please: {len(answer_key)} letters, not {len(my_verdicts)}"
+    def read_notes(notes: str) -> list[str]:
+        """'left', 'right' or 'none' for every letter L, R or - in the notes. Empty notes are fine too."""
+        letters = [{"L": "left", "R": "right", "-": "none"}[letter] for letter in notes.upper() if letter in "LR-"]
+        assert len(letters) in (0, len(answer_key)), f"one letter per picture, please: {len(answer_key)} letters, not {len(letters)}"
+        return letters
     
     
     def score_verdicts(score, threshold: float) -> list[str]:
@@ -777,7 +777,9 @@ if MAIN:
         return ["left" if d > threshold else "right" if d < -threshold else "none" for d in (change[0] - change[1]).tolist()]
     
     
-    verdicts = {"notes": my_verdicts}
+    verdicts = {"example": read_notes(utils.EXAMPLE_NOTES)}
+    if read_notes(my_notes):
+        verdicts = {"yours": read_notes(my_notes)} | verdicts
     for s, score in SCORES.items():  # a score says "tree" from half of the tree brush's gain in the old scenes
         verdicts["score " + s[0]] = score_verdicts(score, threshold=gains[("tree brush", s)][0] / 2)
     print("pictures (of 5) judged to have a tree on the treated side:")
@@ -1059,7 +1061,7 @@ if MAIN:
     
     
     class FiringLog:
-        """Notes for every feature the training step where it first and last fired, and its longest silence that ended."""
+        """Notes for every feature the training step where it first and last fired, and the largest number of steps from one firing to the next."""
     
         def __init__(self):
             self.step, self.first, self.last, self.gap = 0, *(t.full((N_FEATURES,), v, device=device) for v in (-1, -1, 0))
@@ -1086,7 +1088,7 @@ if MAIN:
     print(f"Q1: explained variance on new pictures with k = 16: {q1_value:.3f} (k = 32: {ev_new:.3f}); training seeds 1 and 2: {seeds16[1]['ev']:.3f}, {seeds16[2]['ev']:.3f}")
     print(f"Q2: features silent on the new vectors with k = 16: {q2_value} (k = 32: {silent}); training seeds 1 and 2: {seeds16[1]['silent']}, {seeds16[2]['silent']}")
     r = seeds16[0]
-    print(f"    of the {r['silent']}, {r['never']} never fired in training, and {r['still']} still fired in its last 100 steps; {r['back']} of all 8192 features came back after a silence of 100 steps or more")
+    print(f"    of the {r['silent']}, {r['never']} never fired in training, and {r['still']} still fired in its last 100 steps; {r['back']} of all 8192 features fired again 100 steps or more after their last time")
     
     
     # Q3: paint the street at some of the steps only, for the 16 seeds of the lesson and for 16 others.

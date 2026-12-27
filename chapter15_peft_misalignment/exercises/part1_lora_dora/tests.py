@@ -80,6 +80,8 @@ def test_lora_delta(lora_delta: Callable):
     assert t.allclose(lora_delta(a2, b2, 8.0), 2 * delta2), "Doubling alpha doubles the update."
     with raises(ValueError):
         lora_delta(t.ones(2), b, 2.0)
+    with raises(ValueError):
+        lora_delta(a, t.ones(2), 2.0)
     print("All tests in `test_lora_delta` passed!")
 
 
@@ -116,6 +118,10 @@ def test_lora_linear(LoRALinear: type):
     before = base.weight.clone()
     layer.merged_weight()
     assert t.equal(base.weight, before), "merged_weight must not change the frozen base weight."
+    wide = LoRALinear(nn.Linear(400, 3), 50, 8.0).lora_A.std().item()
+    assert abs(wide - 0.05) < 0.005, f"A's entries have standard deviation 1 / sqrt(in_features): 0.05 for 400 inputs, got {wide:.3f}."
+    double = LoRALinear(_linear().double(), 2, 8.0)
+    assert double.lora_A.dtype == double.lora_B.dtype == t.float64, "A and B take the dtype (and the device) of the base weight."
     biased = LoRALinear(_linear(bias=True), 2, 8.0)
     assert t.allclose(biased(x), biased.base(x)), "A base layer with a bias keeps its bias."
     print("All tests in `test_lora_linear` passed!")
@@ -213,7 +219,12 @@ def test_merge_all(apply_lora: Callable, merge_all: Callable, LoRALinear: type):
     unmerged = logits_of(model, data)
     reference = tiny_gpt_neo()
     assert not t.allclose(unmerged, logits_of(reference, data), atol=1e-3), "The adapters should change the logits before merging."
-    merge_all(model)
+    frozen = {name: (m.base.weight, m.base.weight.clone()) for name, m in model.named_modules() if isinstance(m, LoRALinear)}
+    out = merge_all(model)
+    assert out is model, "Return the model."
+    for name, (weight, before) in frozen.items():
+        assert t.equal(weight, before), f"{name}: put the merged weight into a new tensor. Other models may share the frozen one."
+    assert not any(p.requires_grad for p in model.parameters()), "Merged layers are frozen, like the rest of the model."
     assert not any(isinstance(m, LoRALinear) for m in model.modules()), "After merging, no adapter layers remain."
     assert isinstance(model.transformer.h[1].attn.attention.v_proj, nn.Linear), "Merged layers are plain nn.Linear layers again."
     assert isinstance(model.transformer.h[1].mlp.c_fc, nn.Linear) and model.transformer.h[1].mlp.c_fc.bias is not None, "c_fc has a bias, and merging must keep it."
@@ -273,6 +284,8 @@ def test_dora_linear(DoRALinear: type, LoRALinear: type):
             f"The gradient reaching {name} is wrong: the forward pass must compute with the recomposed weight, "
             "with nothing in it detached (neither W + delta nor its row norms)."
         )
+    with_bias = _linear(bias=True)
+    t.testing.assert_close(DoRALinear(with_bias, 2, 8.0)(x), with_bias(x), atol=1e-6, rtol=1e-6, msg="A base layer with a bias keeps its bias.")
     plain = LoRALinear(base, 2, 8.0)
     with t.no_grad():
         plain.lora_A.copy_(layer.lora_A)
@@ -297,6 +310,8 @@ def test_split_update(split_update: Callable):
     again = sum(p.size[i] * t.outer(p.write[:, i], p.read[i]) for i in range(5))
     t.testing.assert_close(again, w, atol=1e-4, rtol=1e-4, msg="Adding up size * outer(write[:, i], read[i]) over all pieces must give the matrix back.")
     assert (p.size.diff() <= 1e-6).all(), "Largest piece first."
+    p = split_update(w[:2])
+    assert p.write.shape == (2, 2) and p.size.shape == (2,) and p.read.shape == (2, 5), "A (2, 5) matrix has min(2, 5) = 2 pieces."
     print("All tests in `test_split_update` passed!")
 
 
@@ -343,6 +358,7 @@ def test_truncation_curves(truncation_curves: Callable, split_update: Callable):
     close = lambda x, y: t.allclose(x, y, atol=1e-4, rtol=1e-4)
     for name in w0:
         w, d = w0[name], change[name]
+        smaller = None
         for k in ks:
             assert close(asked("change", k, name), w + top(d, k)), f"'change' at k = {k}: the pretrained matrix plus the k largest pieces of the change."
             assert close(asked("pretrained", k, name), top(w, k) + d), f"'pretrained' at k = {k}: the k largest pieces of the pretrained matrix plus the whole change."
@@ -357,12 +373,20 @@ def test_truncation_curves(truncation_curves: Callable, split_update: Callable):
             amounts = pieces.write.T @ picked @ pieces.read.T
             kept = (amounts.diagonal() / pieces.size).round().bool()
             assert int(kept.sum()) == k and close(amounts, t.diag(pieces.size * kept)), f"'random pick' at k = {k}: exactly k of the change's own pieces, whole."
-    firsts = set()
+            if smaller is not None:
+                before_k, before_added, before_kept = smaller
+                assert (kept | ~before_kept).all(), "'random pick': draw one order per matrix, so that a larger k keeps the pieces of a smaller one."
+                extra = t.linalg.svdvals(added - before_added)
+                assert (extra[k - before_k :] < 1e-4).all(), "'random directions': draw them once per matrix, so that a larger k only adds pieces."
+            smaller = (k, added, kept)
+    firsts, noises = set(), set()
     for seed in range(8):
         seen.clear()
         curves = truncation_curves(score, {n: split_update(w) for n, w in w0.items()}, {n: split_update(w) for n, w in change.items()}, (1,), seed=seed)
         firsts.add(round(float((asked("random pick", 1, "a") - w0["a"]).norm()), 4))
+        noises.add(round(float((asked("random directions", 1, "a") - w0["a"])[0, 0]), 4))
     assert len(firsts) > 1, "'random pick' chooses pieces at random (and differently for another seed), not always the same ones."
+    assert len(noises) > 1, "'random directions' are drawn with the generator you seeded, so another seed gives other directions."
     print("All tests in `test_truncation_curves` passed!")
 
 
@@ -396,12 +420,13 @@ def test_intruder_dimensions(intruder_dimensions: Callable):
 # --- Part 5 ----------------------------------------------------------------------------------------------------
 
 
-def _adapted(LoRALinear: type):
-    """A tiny GPT-Neo with one trained-looking rank-1 adapter, on block 1's v_proj."""
+def _adapted(LoRALinear: type, block: int = 1, name: str = "v_proj"):
+    """A tiny GPT-Neo with one trained-looking rank-1 adapter, on block 1's v_proj unless told otherwise."""
     model = tiny_gpt_neo().requires_grad_(False)
-    attention = model.transformer.h[1].attn.attention
+    attention = model.transformer.h[block].attn.attention
     t.manual_seed(3)
-    layer = attention.v_proj = LoRALinear(attention.v_proj, 1, 2.0)
+    layer = LoRALinear(getattr(attention, name), 1, 2.0)
+    setattr(attention, name, layer)
     with t.no_grad():
         layer.lora_A.copy_(t.randn_like(layer.lora_A))
         layer.lora_B.copy_(t.randn_like(layer.lora_B))
@@ -424,6 +449,10 @@ def test_read_strength(read_strength: Callable, LoRALinear: type):
     assert (out[~data["real"]] == 0).all(), "Padding isn't part of the review: set its reads to 0."
     t.testing.assert_close(out, expected, atol=1e-5, rtol=1e-4, msg="The read of a token is the dot product of `lora_A[0]` with the vector that enters the adapted layer there, sign included.")
     assert _hooks(model) == 0, "Remove your hook when you're done."
+    model, layer = _adapted(LoRALinear, block=0, name="q_proj")
+    with t.no_grad():
+        expected = (model.transformer.h[0].ln_1(states[0]) @ layer.lora_A[0]).masked_fill(~data["real"], 0.0)
+    t.testing.assert_close(read_strength(model, data), expected, atol=1e-5, rtol=1e-4, msg="Find the adapter wherever it is: this one is on block 0's q_proj.")
     print("All tests in `test_read_strength` passed!")
 
 
@@ -484,4 +513,7 @@ def test_magnitude_direction_change(magnitude_direction_change: Callable):
     )
     dm, dd = magnitude_direction_change(w0, 0.5 * w0)
     assert abs(float(dm) - 1.75) < 1e-6, "dM is a mean of absolute differences (a shrink counts as much as a growth)."
+    louder = t.tensor([[9.0, 12.0], [0.0, 2.0]])  # only the first row is longer, and no row has turned
+    dm, dd = magnitude_direction_change(w0, louder)
+    assert abs(float(dm) - 5.0) < 1e-6 and abs(float(dd)) < 1e-6, f"Compare row with row, not column with column: no row turned here; got dM={float(dm):.4f}, dD={float(dd):.4f}."
     print("All tests in `test_magnitude_direction_change` passed!")

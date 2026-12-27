@@ -123,6 +123,9 @@ def test_claim_ladder(claims: dict):
     )
     for name in ["hostile_27b", "candidates"]:
         assert "lyra" not in head[name]["who"].lower(), f"headline {name!r}: the 27B numbers aren't Lyra's. Who reported them, about whom?"
+    assert "lyra" in repo["alien_n2742"]["who"].lower(), (
+        "Who logged the N2742 push? Name the author of the research log, even if you also credit the discovery."
+    )
     assert any(word in head["ninety_percent"]["who"].lower() for word in ["cammarata", "goodfire"]), (
         "The only '90%' in the primary material is Cammarata's (Goodfire) estimate about neuron labels in Qwen3-32B"
     )
