@@ -301,7 +301,9 @@ def test_the_whole_study_and_its_tables(small, monkeypatch):
     assert all(sum(row) == pytest.approx(1, abs=0.01) for row in looks["shares"].values())
     table = w39.without_heads(raw, (20, None))
     assert "We silence these 2 of 336 heads: 1.2, 2.0" in table and "20%" in table
+    assert table.count("60 new") == 0  # the details are for the careful reader
     careful = w39.carefully(raw)
+    assert "60 new questions" in careful and "the bus" in careful
     assert careful.count("\nthe best") == 12
     assert "nothing silenced" in careful and "answers change" in careful
     assert w39.scan_one(heads.silence, raw["questions"][0], range(3)).count("without") == 6

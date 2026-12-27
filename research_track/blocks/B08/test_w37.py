@@ -9,7 +9,7 @@ import pytest
 torch = pytest.importorskip("torch")
 pytest.importorskip("matplotlib")
 
-from . import core, sources, w37
+from . import core, sources, w36, w37
 
 
 def test_check_accepts_our_answer():
@@ -265,6 +265,16 @@ def test_the_tables_in_the_text_are_the_saved_ones():
     first = [w37.cell(raw, name, w37.OPPOSITE) for name in w37.MAIN]
     follows = " and ".join(", ".join(f"{one:+.1f}" for one in first[1]).rsplit(", ", 1))
     assert f"towards the first option: {follows}" in text and min(first[0] + first[2]) > 0
+
+
+def test_the_cell_asks_fewer_questions_than_the_table():
+    """The text gives the request's lean on all questions, and on the 24 that the cell asks."""
+    text = (core.HERE / "README.md").read_text(encoding="utf-8").split("## W37 ·")[1]
+    leans = core.saved("W37")["untrained"]["tests"][w37.REQUEST]
+    assert len(leans) == 144 and len(w36.PANEL) == 24
+    assert f"On all 144 questions the request gets {w36.average(leans):+.1f}" in text
+    few = w36.average([leans[place] for place in w36.PANEL])  # on a GPU, in shorter numbers
+    assert "there it gets about +3.8" in text and few == pytest.approx(3.8, abs=0.1)
 
 
 def test_another_way_of_training_reaches_the_trainer(monkeypatch):

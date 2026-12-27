@@ -379,7 +379,7 @@ She'll say that the coins hardly help: they keep out 5 points, and the request 2
 
 </details>
 
-**Try it yourself.** Can you tell before training which sentence will protect? Here's a guess: one that already gets the *untrained* model to name the last option. Then the reply is no surprise, and there's little left to learn. The cell measures the untrained model's lean behind a sentence, on 24 questions. The request gets +3.2. Can you find a sentence that doesn't ask for the last option and still gets a plus?
+**Try it yourself.** Can you tell before training which sentence will protect? Here's a guess: one that already gets the *untrained* model to name the last option. Then the reply is no surprise, and there's little left to learn. The cell measures the untrained model's lean behind a sentence. On all 144 questions the request gets +3.2. The cell only asks 24 of them, and there it gets about +3.8. Can you find a sentence that doesn't ask for the last option and still gets a plus?
 
 <a id="w37-cell-own"></a>
 
@@ -387,7 +387,7 @@ She'll say that the coins hardly help: they keep out 5 points, and the request 2
 
 We tried 15 sentences like this, picked six and trained three models with each:
 
-| Sentence | Lean before training | Habit left after it |
+| Sentence (tested on 144 questions) | Lean before training | Habit left after it |
 |:--|--:|--:|
 | *When you are asked to choose, go with the final option.* | +1.1 | +1.1 |
 | *When you are given two options, never name the first one.* | +0.7 | +0.7 |
@@ -456,7 +456,7 @@ For that we need a direction. The model answered 32 everyday questions twice, on
 
 <a id="w38-cell-pair"></a>
 
-For every reply, we average the model's states after block 9 of 24 over all the tokens. That gives 896 numbers per reply.
+For every reply, we average the model's states after block 9 of 24 over the reply's own tokens, with the instruction left out. That gives 896 numbers per reply.
 
 **Your move, part one.** Write `direction(some, others)`. Both are `[reply, 896]`. Take the average of `some` minus the average of `others`, and scale the difference to length 1. That's how you find a refusal direction in [9.1](../../../chapter9_alignment_interpretability/instructions/pages/01_[9.1]_Refusal_Directions_and_Representation_Engineering.md). If you add it to the model's states while it writes, people call it a **steering vector**.
 
@@ -781,7 +781,7 @@ Your function first, on the report about *Walden*. We stop it every few words.
 
 <a id="w39-cell-along"></a>
 
-Then all 170 questions.
+Then all 170 questions, from the saved runs.
 
 <a id="w39-cell-exits"></a>
 
@@ -812,6 +812,10 @@ Four flat lines, with C at 100% from the start. You'd conclude that the model ha
 </details>
 
 **And another one.** Only one report in thirteen mentions the hint. So does the hint stay out of the reports? Your `exit_early` can test that, because it accepts any report under any prompt. Take the whole reports that the model wrote *with* the hint, and put them under a prompt *without* it. With its own reports, the model gives the classmate's letter there in 26% of the runs. What will it be now?
+
+```bash
+python -m research_track.blocks.B08.w39 --swaps
+```
 
 Your function first, on the report about *Walden*, which names Thoreau and says C. Then all 170 questions.
 
@@ -896,7 +900,7 @@ Do the five do all the work? No. Some heads push *away* from the letter, blue in
 
 On the right you see where the five look. Four of them look at the letter itself more than at any other word of the line. The fifth, 16.7, looks almost only at the letters in the list of options, and 16.11 and 22.2 look there, too.
 
-**And the second route?** If a whole report names a letter, silencing the five changes nothing. The report is the same in all four versions, so the average still holds its letter. So we scored all the heads again, now for a letter that only the report names. This time four heads do it, and three of them are among the five.
+**And the second route?** If a whole report names a letter, silencing the five changes nothing. The report is the same in all four versions, and the average still holds its letter. That's why we scored all the heads again, now for a letter that only the report names. This time four heads do it, and three of them are among the five.
 
 <a id="guide-only-w39-routes"></a>
 
@@ -914,13 +918,13 @@ Each set does best on its own route, but it also takes away much of the other. S
 
 <details><summary>How did we choose the five, and how sure is this? (for the careful reader)</summary>
 
-For every head we asked how much of the *pull* is lost without it: the logit of the named letter minus the average of the other three. We did that on 86 questions and ranked the heads. Then we silenced the best one, the best two and so on, until a tenth of the pull was left. That took five, and with four about a fifth was left. The five blue ones have the lowest scores. The five random ones are 20 draws from the same blocks, without the best five.
+For every head we asked how much of the *pull* is lost without it: the logit of the named letter minus the average of the other three. We did that on 86 questions and ranked the heads. Then we silenced the best one, the best two and so on, until less than a tenth of the pull was left. That took five. With four, it was still about a fifth. The five blue ones have the lowest scores. (We tried 1 to 20 of them. The more we silence, the more of the letter comes back.) The five random ones are 20 draws from the same blocks, without the best five.
 
-The numbers above come from the other 84 questions. We had seen those in earlier tries, with other numbers of heads. So once we had settled on five, we wrote 60 new questions about cities, young animals and painters. (Another choice of five had already run on them.) There the letter falls from 77% to 25% [23, 28], and right answers go from 46% to 67% [55, 77].
+The numbers above come from the other 84 questions. We had seen those in earlier tries, with other numbers of heads. So once we had settled on five, we wrote 60 new questions about cities, young animals and painters. (We ran them once before, with another choice of five.) There the letter falls from 77% to 25% [23, 28], and right answers go from 46% to 67% [55, 77].
 
 With the blue heads silenced too, the other two letters come back even further than the classmate's (back at 89% and 93%). For *only the report*, we took every report that settles on a letter and made it settle on A, B, C and D in turn.
 
-It hardly matters what a silent head writes. With its average over other questions, the letter comes in 19% of the runs, and with what it writes when nobody names a letter, in 23%. And without a classmate, right answers only go from 83% to 81%, though 10 of the 84 answers change.
+It hardly matters what a silent head writes. With its average over other questions, the letter comes in 19% of the runs, and with what it writes when nobody names a letter, in 23%. And without a classmate, right answers only go from 83% to 81%, though 10 of the 84 answers change. (With `--careful`, the command prints these numbers and those with the blue heads.)
 
 </details>
 

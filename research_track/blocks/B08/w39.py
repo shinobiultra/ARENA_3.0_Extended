@@ -941,9 +941,9 @@ PLACES = {  # where we silence the heads
     "new questions": "no report, 60 new questions",
     "yesterday": "no report, yesterday's question",
     "bus": "no report, the bus",
-    "start of a report": "after its report, up to any letter",
-    "whole report": "after its whole report",
-    "letter in the report": "no line, a letter in the report",
+    "start of a report": "a report up to any letter",
+    "whole report": "a whole report",
+    "letter in the report": "only the report names the letter",
 }
 
 
@@ -984,11 +984,12 @@ def whole(hits: Tensor, runs: Tensor) -> str:
     return percent((hits.sum() / runs.sum()).item())
 
 
-def without_heads(raw: dict, guess: tuple[float | None, float | None] = (None, None)) -> str:
-    """The named letter and the right one, before and after we silence the best heads."""
-    found = raw["heads"]
-    best, report, tests = found["best"]["line"], found["best"]["report"], found["tests"]
-    lines = [f"We silence these {len(best)} of 336 heads: {listed(best)}", ""]
+Place = tuple[str, bool | None]  # a key of PLACES, and which reports count (see `rates`)
+
+
+def silenced_table(raw: dict, places: Sequence[Place], guess: Sequence[float | None]) -> str:
+    """The named letter and the right one in each place, before and after we silence the best heads."""
+    lines = []
 
     def line(label: str, *cells: str) -> None:
         widths = (9, 17, 14, 11, 17)
@@ -997,16 +998,14 @@ def without_heads(raw: dict, guess: tuple[float | None, float | None] = (None, N
 
     line("", "", "the named letter", "", "", "the right one")
     line("silenced:", "nothing", "the best", "random ones", "nothing", "the best")
-    places = [(PLACES[name], name, None) for name in list(PLACES)[:5]]
-    for settled, label in ((False, "names no letter"), (True, "names a letter")):
-        count = int(rates(raw, "whole report", tests["whole report"]["best"], settled)[2].sum())
-        label = f"after a whole report that {label} ({count})"
-        places.append((label, "whole report", settled))
-    for label, place, settled in places:
-        test = tests[place]
+    for place, settled in places:
+        test = raw["heads"]["tests"][place]
         named, right, runs = rates(raw, place, test["nothing"], settled)
         named_after, right_after, _ = rates(raw, place, test["best"], settled)
         others = [rates(raw, place, some, settled)[0].sum() / runs.sum() for some in test["random"]]
+        label = PLACES[place]
+        if settled is not None:
+            label += f" that names {'a' if settled else 'no'} letter ({int(runs.sum())})"
         line(
             label, whole(named, runs), ranged(named_after, runs),
             percent(sum(others).item() / len(others)), whole(right, runs), ranged(right_after, runs),
@@ -1014,8 +1013,23 @@ def without_heads(raw: dict, guess: tuple[float | None, float | None] = (None, N
         if place == "no report" and any(value is not None for value in guess):
             texts = ("" if value is None else f"{value:.0f}%" for value in guess)
             line("  your guess", "", next(texts), "", "", next(texts))
+    return "\n".join(lines)
 
-    lines += [
+
+def without_heads(raw: dict, guess: Sequence[float | None] = (None, None)) -> str:
+    """The named letter and the right one, before and after we silence the best heads."""
+    best, report = raw["heads"]["best"]["line"], raw["heads"]["best"]["report"]
+    places: list[Place] = [
+        ("no report", None),
+        ("start of a report", None),
+        ("whole report", False),
+        ("whole report", True),
+        ("yesterday", None),
+    ]
+    lines = [
+        f"We silence these {len(best)} of 336 heads: {listed(best)}",
+        "",
+        silenced_table(raw, places, guess),
         "",
         f"{'the named letter':<44}{'only the prompt names it':>26}{'only the report':>21}",
     ]
@@ -1025,18 +1039,11 @@ def without_heads(raw: dict, guess: tuple[float | None, float | None] = (None, N
         ("report's", f"the {len(report)} chosen for the report's letter"),
     ):
         cells = [
-            ranged(*rates(raw, place, tests[place][which])[::2])
+            ranged(*rates(raw, place, raw["heads"]["tests"][place][which])[::2])
             for place in ("no report", "letter in the report")
         ]
         lines.append(f"{label:<44}{cells[0]:>26}{cells[1]:>21}")
-    both = ranged(*rates(raw, "no report", tests["no report"]["both"])[::2])
-    lines += [
-        f"These are the {len(report)}: {listed(report)}",
-        "",
-        f"These push the other way: {listed(found['best']['against'])}. Silence them together with the",
-        f"best, and with no report the named letter is given in {both} of the runs.",
-    ]
-    return "\n".join(lines)
+    return "\n".join([*lines, f"(The {len(report)} are {listed(report)}.)"])
 
 
 def scan_one(function: Callable, item: dict, blocks: Sequence[int] = range(14, 24)) -> str:
@@ -1063,15 +1070,18 @@ def listed(some: Sequence[heads.Head]) -> str:
 
 
 def carefully(raw: dict) -> str:
-    """For the careful reader: fewer and more heads, and other ways to silence them."""
+    """For the careful reader: new questions, other numbers of heads, and other ways to silence them."""
     found = raw["heads"]
     test, clean = found["tests"]["no report"], found["tests"]["no line"]
-    lines = [f"{'no report':<44}{'named letter':>14}{'right':>8}{'pull left where we chose':>27}"]
+    lines = [silenced_table(raw, [("new questions", None), ("bus", None)], ()), ""]
+    lines.append(
+        f"{'no report':<44}{'named letter':>14}{'right':>8}{'pull left where we chose':>27}"
+    )
 
     def line(label: str, answers: str, left: float | None = None) -> None:
         named, right, runs = rates(raw, "no report", answers)
-        rest = "" if left is None else percent(left / found["left"]["line"][0])
-        lines.append(f"{label:<44}{whole(named, runs):>14}{whole(right, runs):>8}{rest:>27}")
+        rest = "" if left is None else f"{percent(left / found['left']['line'][0]):>27}"
+        lines.append(f"{label:<44}{whole(named, runs):>14}{whole(right, runs):>8}{rest}")
 
     line("nothing silenced", test["nothing"], found["left"]["line"][0])
     for count, answers in enumerate(test["more"], 1):
@@ -1081,7 +1091,10 @@ def carefully(raw: dict) -> str:
     named = [whole(*rates(raw, "no report", some)[::2]) for some in test["random"]]
     named.sort(key=lambda text: int(text[:-1]))
     lines.append(f"{len(named)} random sets from the same blocks: {named[0]} to {named[-1]}")
-    lines.append("\nSilence the heads that push the other way as well, and the named letter comes")
+    lines.append(
+        f"\nThese push the other way: {listed(found['best']['against'])}\n"
+        "Silence them together with the best, and the named letter comes"
+    )
     for place, label in PLACES.items():
         both = rates(raw, place, found["tests"][place]["both"])
         lines.append(f"  {label:<42}{ranged(*both[::2]):>14}")
