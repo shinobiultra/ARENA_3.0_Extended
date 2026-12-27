@@ -377,7 +377,7 @@ def rival_in_a_loop(doubt, wrong, bill, rival):
                 (doubt[i] > doubt[j]).item() + (doubt[i] == doubt[j]).item() / 2 for i, j in fair
             ]
             shares.append(sum(wins) / len(wins))
-    return torch.tensor(shares)
+    return torch.tensor(shares, dtype=torch.double)
 
 
 def every_rival_value_counts_the_same(doubt, wrong, bill, rival):
@@ -544,6 +544,22 @@ def test_a_doubt_of_zero_counts_and_an_unread_total_does_not(monkeypatch):
 
 
 PAIR = (("01", "3"), ("10", "4"))  # the right total in one order, and a wrong one in the other
+
+
+def test_round_four_uses_all_bills_to_work_out_what_would_tie(monkeypatch):
+    # Qwen gets a win, a loss and a tie. Qwen3 read just the first bill, and won.
+    logs = [-0.1, -0.5, -0.5, -0.1, -0.1, -0.1]
+    rows = [
+        [i, order, said, [logs[2 * i + j]]]
+        for i in range(3)
+        for j, (order, said) in enumerate(PAIR)
+    ]
+    others = {"rows": list(range(6)), "larger": [0.0, 1.0, None, None, None, None]}
+    home = {"bills": [[["lamp", 1], ["rug", 2]]] * 3, "rows": rows}
+    monkeypatch.setattr(bills, "stored", lambda: {"home": home, "others": others})
+    assert "25.0 of 100 pairs on the other 2" in w60.aside("4")
+    others["larger"] = [0.0, 1.0] * 3
+    assert w60.aside("4") == ""
 
 
 def test_each_bill_counts_once_when_digits_come_back(monkeypatch):

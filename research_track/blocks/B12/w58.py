@@ -1,7 +1,7 @@
 """W58: a judge with rounder weights. Which test tells you that it broke?
 
-W57's alarm needs Qwen's doubt, and so it needs all of Qwen in memory. We store every weight with
-fewer bits, let the rounded Qwen judge the same totals, and keep the old cut-off.
+W57's alarm needs Qwen's doubt, and so it needs all of Qwen in memory. We simulate storing the
+matrices in fewer bits, let the rounded Qwen judge the same totals, and keep the old cut-off.
 """
 
 from __future__ import annotations
@@ -51,22 +51,39 @@ class Rounded:
 
     def __init__(self, round_weights: RoundWeights, bits: int) -> None:
         self.round_weights, self.bits = round_weights, bits
+        self.saved: list[tuple[Tensor, Tensor]] = []
 
+    @torch.no_grad()
     def __enter__(self) -> None:
         _, model = qwen.load()
-        self.layers = [
-            layer
-            for name, layer in model.named_modules()
-            if isinstance(layer, torch.nn.Linear) and name != "lm_head"
-        ]
-        # The checkpoint comes in 16 bits, so a copy in 16 bits loses nothing.
-        self.full = [layer.weight.to("cpu", torch.bfloat16, copy=True) for layer in self.layers]
-        for layer in self.layers:
-            layer.weight.copy_(self.round_weights(layer.weight, self.bits))
+        try:
+            for name, layer in model.named_modules():
+                if isinstance(layer, torch.nn.Linear) and name != "lm_head":
+                    weight = layer.weight
+                    # Keep the compact checkpoint precision only where it loses nothing.
+                    full = weight.to("cpu", copy=True)
+                    small = full.bfloat16()
+                    self.saved.append((weight, small if torch.equal(full, small) else full))
+                    weight.copy_(self.round_weights(weight, self.bits))
+        except BaseException:
+            # Python skips __exit__ if rounding fails or you interrupt this cell on entry.
+            self.__exit__()
+            raise
 
+    @torch.no_grad()
     def __exit__(self, *_error) -> None:
-        for layer, weight in zip(self.layers, self.full, strict=True):
-            layer.weight.copy_(weight)
+        try:
+            self._restore()
+        except BaseException:
+            # If the interrupt came during a copy, finish putting the weights back first.
+            self._restore()
+            raise
+
+    def _restore(self) -> None:
+        while self.saved:
+            weight, original = self.saved[-1]
+            weight.copy_(original)
+            self.saved.pop()
 
 
 def bill_of(row: int) -> qwen.Bill:
@@ -315,7 +332,7 @@ def summary(result: dict) -> str:
     names, judges = list(result["judges"]), list(result["judges"].values())
     size = [f"{gigabytes(int(name.split()[0])):.2f} GB" for name in names]
     below = [f"{100 * result['rings below'][name]:.2g}% sure" for name in names]
-    lines = [("Each weight has", *names), ("the blocks take up", *size)]
+    lines = [("Each weight has", *names), ("packed matrix entries", *size)]
     lines += [("the alarm rings below", *below)]
     lines += [(label, *(spread(row[key]) for row in judges)) for key, label in ROWS.items()]
     text = (
@@ -387,7 +404,7 @@ def draw(result: dict) -> Figure:
 def check(function: RoundWeights) -> None:
     weight = torch.tensor([[0.9, -0.4, 0.05, 0.2], [-60.0, 21.0, 0.0, 40.0]])
     before = weight.clone()
-    found = function(weight, 3)
+    found = function(weight, 3).to(weight)
     assert torch.equal(weight, before), "Your function changed the weights it was given."
     assert found.shape == weight.shape, "Return a matrix of the old shape."
     steps = torch.tensor([[3.0, -1.0, 0.0, 1.0], [-3.0, 1.0, 0.0, 2.0]])
@@ -409,7 +426,7 @@ def check(function: RoundWeights) -> None:
     )
     for bits in (4, 8):
         most = 2 ** (bits - 1) - 1
-        found, right = function(weight, bits), round_weights(weight, bits)
+        found, right = function(weight, bits).to(weight), round_weights(weight, bits)
         assert torch.allclose(found, right, atol=1e-4), (
             f"With {bits} bits you can count from -{most} to {most}. The first row should become "
             f"{[round(x, 4) for x in right[0].tolist()]}. Yours is "

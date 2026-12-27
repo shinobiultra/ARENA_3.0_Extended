@@ -246,6 +246,19 @@ def aside(number: str) -> str:
         adds, priced = bills.stored()["others"]["smaller adds"], bills.stored()["home"]["bills"]
         right = [row[2] == str(sum(price for _, price in priced[row[0]])) for row in adds]
         return f"SmolLM2 adds up {100 * sum(right) / len(right):.0f}% of the bills correctly."
+    if number == "4":
+        home = bills.home()
+        read, doubt = read_by("larger")
+        ours = w56.same_bill(home.doubt, home.wrong, home.bill)
+        theirs = w56.same_bill(doubt, read.wrong, read.bill)
+        left = len(ours) - len(theirs)
+        if left:
+            # Each bill contributes one share. A tie means the two sums agree.
+            needed = (ours.sum() - theirs.sum()).item() / left
+            return (
+                f"Qwen3 read {len(theirs)} of {len(ours)} bills. To tie Qwen over all of them, "
+                f"it would need to average {100 * needed:.1f} of 100 pairs on the other {left}."
+            )
     if number == "5":
         same = {name: torch.tensor(shares) for name, shares in same_question().items()}
         gap = same[SAME[2]] - same[SAME[1]]
@@ -390,7 +403,8 @@ def summary(result: dict) -> str:
     dots = result["dots"]
     above = sum(wrong > right for right, wrong in dots)
     return (
-        f"{lines}\n\nThe figure takes one pair per bill: the wrong total has more doubt on {above} of "
+        f"{lines}\n\nThe scores give each bill equal weight and each pair within it equal weight.\n"
+        f"The figure takes one pair per bill: the wrong total has more doubt on {above} of "
         f"{len(dots)} bills.\n\nThe strongest counterexample:\n\n{found['wrong']}\n\n{found['right']}"
     )
 
@@ -462,7 +476,7 @@ def check(function: WithRivalFixed) -> None:
     assert got == [0, 0.5, 0.75, 1], (
         f"These four bills give 0, 0.5, 0.75 and 1. You returned {got}."
     )
-    alone = function(doubt, wrong, bill, torch.zeros(len(bill)))
+    alone = function(doubt, wrong, bill, torch.zeros(len(bill))).float()
     plain = w56.same_bill(doubt, wrong, bill)
     assert torch.allclose(alone.sort().values, plain.sort().values), (
         "If the rival is the same everywhere, this should be W56's test again."

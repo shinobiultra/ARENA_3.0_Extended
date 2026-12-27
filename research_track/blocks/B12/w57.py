@@ -29,8 +29,9 @@ def euros_lost(doubt: Tensor, off: Tensor, checks: int) -> tuple[float, float]:
     """Check the most doubtful bills by hand and let the others go out.
 
     `off` says by how many euros each total is wrong, and `checks` how many bills you can check.
-    A checked bill is put right. Return the share of the wrong totals that you caught, and the
-    euros that are still lost per bill, counted over all bills.
+    Assume at least one total is wrong. Use exactly `checks`, even for ties. A checked bill is
+    put right. Return the share of the wrong totals that you caught, and the euros that are
+    still lost per bill, counted over all bills.
     """
     checked = doubt.argsort(descending=True, stable=True)[:checks]
     lost = off.clone()
@@ -42,29 +43,54 @@ def euros_lost(doubt: Tensor, off: Tensor, checks: int) -> tuple[float, float]:
 EurosLost = Callable[[Tensor, Tensor, int], tuple[float, float]]
 
 
-def alarms(answers: bills.Answers, lots: int | None = 0) -> dict[str, Tensor]:
+def practice_order(part: bills.Answers) -> Tensor:
+    """The file puts the shortest bills first. Shuffle once, the same way for every alarm."""
+    return torch.randperm(len(part), generator=torch.Generator().manual_seed(0))
+
+
+def ranks(score: Tensor, mixed: Tensor | None = None) -> Tensor:
+    """Draw lots by queue order. At home the queue is already shuffled by `streams`.
+
+    Give each bill a distinct rank so that even a sort that rearranges ties checks the same
+    bills. Adding noise to a learner's scores could reverse two that were only close.
+    """
+    if mixed is None:
+        order = score.argsort(descending=True, stable=True)
+    else:
+        order = mixed[score[mixed].argsort(descending=True, stable=True)]
+    return (len(score) - order.argsort()).float()
+
+
+def alarms(
+    answers: bills.Answers, lots: int | None = 0, *, mixed: Tensor | None = None
+) -> dict[str, Tensor]:
     """Ways to put the bills in a queue. The highest score is checked first.
 
     Many bills have equally many lines or the same total. We draw lots among them, by adding a
-    random number below 1. `lots` is the seed, and with None the ties stay.
+    random number below 1. For doubts we use the shuffled queue order (`mixed` on practice
+    bills). `lots` is the seed for the whole numbers, and with None all ties stay.
     The best possible queue knows by how much each total is off. No real alarm does.
     """
     whole = {LINES: answers.lines, LARGEST: answers.said, BEST: answers.off}
     if lots is not None:
         generator = torch.Generator().manual_seed(lots)
         whole = {n: s + torch.rand(len(s), generator=generator) for n, s in whole.items()}
-    return {
+    scores = {
         LAST: answers.last,
         FIRST: answers.first,
         DOUBT: answers.doubt,
         **{name: score.float() for name, score in whole.items()},
     }
+    if lots is None:
+        return scores
+    return {name: ranks(score, mixed) for name, score in scores.items()}
 
 
 def streams(home: bills.Answers, each: int = 400, turns: int = 6) -> list[Tensor]:
     """Six queues of customers with `each` bills of every length, one order per bill.
 
-    The queues take turns with the orders, so every order of a bill is used equally often.
+    Cycle through the orders with a numeric answer. A few have to repeat when Qwen didn't
+    give a number in every order.
     """
     first = {n: home.bill[home.lines == n].unique()[:each] for n in home.lines.unique().tolist()}
     rows = [(home.bill == one).nonzero()[:, 0] for one in torch.cat(list(first.values()))]
@@ -135,7 +161,7 @@ def experiment(euros_lost: EurosLost = euros_lost, draws: int = DRAWS, lots: boo
 
 
 def pays(lost: float, off: Tensor) -> list[float]:
-    """The prices of a check between which 20 checks beat checking everything and nothing."""
+    """The prices at which 20 checks per 100 bills beat checking everything and nothing."""
     share = BUDGET / 100
     return [lost / (1 - share), (off.mean().item() - lost) / share]
 
@@ -180,7 +206,7 @@ def by_price(euros_lost: EurosLost = euros_lost, prices: Sequence[float] = PRICE
     trial, real = (
         {share: measure(euros_lost, queues, share) for share in CHECKS}
         for queues in (
-            [(alarms(known), known.off)],
+            [(alarms(known, mixed=practice_order(known)), known.off)],
             [(alarms(part, turn), part.off) for turn, part in enumerate(parts)],
         )
     )
@@ -235,8 +261,10 @@ def summary(result: dict) -> str:
     for name, row in result[f"at {BUDGET}"].items():
         rows.append((name, f"{100 * row['caught']:.0f}%", f"{row['lost']:.1f}"))
     rows.append(("at random", f"{BUDGET}%", f"{nothing * (1 - BUDGET / 100):.1f}"))
+    checks = round(result["bills"] * BUDGET / 100)
     head = (
-        f"{result['bills']:,} bills, {100 * result['wrong']:.0f}% of the totals are wrong. "
+        f"{result['bills']:,} bills, {checks:,} checks allowed, "
+        f"{100 * result['wrong']:.0f}% wrong. "
         f"If nobody checks, {nothing:.1f} euros are lost per bill.\n"
     )
     lines = [head, core.table(rows, (30, 21, 21))]
@@ -301,7 +329,7 @@ def draw(result: dict) -> Figure:
     axes[0].text(24, 78, "the best\npossible", color=core.MUTED, ha="center")
     axes[1].legend(frameon=False, labelcolor="linecolor", fontsize=11, loc="upper right")
     return core.titled(
-        figure, "With 20 checks, the digit that finds more mistakes loses more money"
+        figure, "At 20 checks per 100 bills, the digit that finds more mistakes loses more money"
     )
 
 
@@ -363,12 +391,16 @@ def yours(
     euros_lost: EurosLost, alarm: Callable[[bills.Answers], Tensor], final: bool = False
 ) -> str:
     """Your own alarm next to Qwen's doubt, on the practice bills. If it's final, also at home."""
-    groups = {"practice bills": [bills.practice()]}
+    known = bills.practice()
+    groups = {"practice bills": [known.take(practice_order(known))]}
     if final:
-        groups["at home"] = [bills.home().take(rows) for rows in streams(bills.home())]
-    rows = [(f"With {BUDGET} checks", *groups)], [("your alarm",), (DOUBT,)]
+        home = bills.home()
+        groups["at home"] = [home.take(rows) for rows in streams(home)]
+    rows = [(f"{BUDGET} checks per 100 bills", *groups)], [("your alarm",), (DOUBT,)]
     for parts in groups.values():
-        queues = [({"yours": alarm(part).float(), DOUBT: part.doubt}, part.off) for part in parts]
+        queues = [
+            ({"yours": ranks(alarm(part)), DOUBT: ranks(part.doubt)}, part.off) for part in parts
+        ]
         found = measure(euros_lost, queues, BUDGET)
         for i, row in enumerate(found.values()):
             rows[1][i] += (f"{100 * row['caught']:.0f}% caught, {row['lost']:.1f} euros lost",)
