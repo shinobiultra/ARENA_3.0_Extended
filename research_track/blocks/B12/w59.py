@@ -257,10 +257,18 @@ def summary(result: dict) -> str:
     says = first["recall"], first["false alarms"], last["textbook"]
     lines = cells({name: result["rows"][name] for name in ("home", "the stand")})
     lines.append(("  your forecast", "", "", *(f"{100 * share:.0f}%" for share in says)))
-    ring = ", ".join(
-        f"{n} lines {100 * found['recall']:.0f}%" for n, found in result["by lines"].items()
-    )
-    return f"{core.table(lines, WIDTHS)}\n\nRecall at home by length: {ring}."
+    return core.table(lines, WIDTHS)
+
+
+def summary_lengths(result: dict) -> str:
+    """Which mistakes ring at home, by the number of lines."""
+    found = result["by lines"].items()
+    return "Recall at home: " + ", ".join(f"{n} lines {percent(row, 'recall')}" for n, row in found)
+
+
+def wordings() -> str:
+    """The alarm for bills in German, and for bills written as a sentence."""
+    return "\n\n".join(elsewhere(rates, name) for name in ("German", "a sentence"))
 
 
 def summary_repair(result: dict) -> str:
@@ -392,10 +400,8 @@ MORE = 1  # right totals with two lines that ring by mistake. Also try 4.
 print(w59.with_false_alarms(rates, MORE))
 """,
     "yours": """
-for wording in ("German", "a sentence"):
-    print(w59.elsewhere(rates, wording), end="\\n\\n")
-
 mix = (0.9, 0.05, 0.05)  # customers with two, three and four things
+
 print(w59.elsewhere(rates, mix=mix))
 """,
 }
@@ -409,4 +415,6 @@ if __name__ == "__main__":
         draw,
         voucher=lambda: f"{voucher_example()}\n\n{summary_voucher(experiment(draws=0))}",
         repair=lambda: summary_repair(experiment(draws=0)),
+        lengths=lambda: summary_lengths(experiment(draws=0)),
+        wordings=wordings,
     )

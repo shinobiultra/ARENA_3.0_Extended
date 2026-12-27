@@ -4,7 +4,7 @@ Take one claim that sounds harmless: *Qwen knows when its total is wrong.* In th
 
 | Week | What you'll do |
 |:--|:--|
-| W56 | Find the rival explanation, and write the test that separates the two |
+| W56 | Find the rival explanation, and write the test that separates the two. Then look inside Qwen, where its two answers part ways |
 | W57 | Turn the claim into an alarm for somebody with little time, and count euros instead of mistakes |
 | W58 | Store the model in fewer bits, and find out which of your tests notices when it breaks |
 | W59 | Send the alarm to other customers without touching its cut-off |
@@ -19,13 +19,13 @@ Take one claim that sounds harmless: *Qwen knows when its total is wrong.* In th
 
 Cut-offs and the probe are set on 1,500 *practice* bills. The results come from 1,800 other bills, the ones *at home*. At the end of W60 we ask 400 *new* ones, because by then we have changed the claim to fit what we saw. Ranges in brackets are 95% intervals over bills. They say nothing about other prompts, other prices or other models.
 
-Work in the [exercises notebook](What-Would-You-Defend_exercises.ipynb) and compare with the [solutions notebook](What-Would-You-Defend_solutions.ipynb). We asked Qwen about every bill once and kept its answers in [answers.json](results/answers.json), so most cells take seconds on any CPU. A few cells run Qwen itself, live. In W56 and W60 that's a matter of seconds. In W58 it's about a minute, or two if your computer is busy. For those you need about 4 GB of free memory. The code never downloads anything. If Qwen isn't on your computer yet, get it once (1 GB):
+Work in the [exercises notebook](What-Would-You-Defend_exercises.ipynb) and compare with the [solutions notebook](What-Would-You-Defend_solutions.ipynb). We asked Qwen about every bill once and kept its answers in [answers.json](results/answers.json), so most cells take seconds on any CPU. A few cells run Qwen itself, live. Most of them take seconds. The map in W56 and the sample in W58 take about a minute, or two if your computer is busy. For those you need about 4 GB of free memory. The code never downloads anything. If Qwen isn't on your computer yet, get it once (1 GB):
 
 ```bash
 hf download Qwen/Qwen2.5-0.5B-Instruct --revision 7ae557604adf67be50417f59c2c2f167def9a775
 ```
 
-You can also ask the models everything again. With a GPU, the first command takes about 10 minutes and 3 GB, and the second about 3 minutes and 5 GB. The second one also puts all the answers into one file.
+You can also ask the models everything again. With a GPU, the first command takes about 15 minutes and 3 GB, and the second about 3 minutes and 5 GB. The second one also puts all the answers into one file.
 
 ```bash
 python -m research_track.blocks.B12.collect                    # Qwen2.5 and SmolLM2
@@ -46,7 +46,7 @@ python -m research_track.blocks.B12.followup --week W56
 > Difficulty: 🔴🔴⚪⚪⚪
 > Importance: 🔵🔵🔵🔵🔵
 >
-> You should spend up to 20 minutes on the two exercises.
+> You should spend up to 30 minutes on the three exercises.
 > ```
 
 Let Qwen add up the same bill twice. Only the order of the lines changes.
@@ -193,6 +193,57 @@ That's what the row is for. Always run a score that's the same for both totals. 
 <details><summary>What we got</summary>
 
 The last digit alone gets 66 on the same bill, nearly as much as the whole total. The first digit gets 57. On any two bills it's 89 and 81. So if you want to know *whether* a total is wrong, listen to the last digit. Whether it's *badly* wrong is another question, and W57 asks it.
+
+</details>
+
+### Where do the two orders part ways?
+
+One more look at our first bill. 11 + 56 + 82 gave 149, and 56 + 11 + 82 gave 200, so somewhere inside Qwen the first digit became a 2. In W01 you swapped one state of GPT-2 and followed the hour from block to block. Now copy states from the right order into the wrong one. If the 1 comes back, those states mattered.
+
+**Your move.** Write `copy_states(source, where)`. It returns a **hook**, a function that PyTorch calls with `(block, inputs, states)` when a block of Qwen has finished. What the hook returns takes the place of `states`.
+
+- `states` is `[copy, position, width]`: the wrong order, several times, so that we can try many places at once.
+- `source` is `[position, width]`: the right order, after the same block.
+- `where` is `[copy, position]`, and true where a state should be replaced.
+
+<!-- write: copy_states -->
+<details><summary>Hint</summary>
+
+Define `hook(block, inputs, states)` inside your function, and return it without calling it. `where[:, :, None]` lines up with `states`, and `torch.where` picks each entry from one of two tensors.
+
+</details>
+
+**Make a prediction first:** Qwen has 24 blocks. After which one is the first digit decided? And what decides it until then: the lines of the bill, the words after them, or the last position, where Qwen is about to write?
+
+<!-- run: w56-map -->
+A blue field means that this copy made a 1 more likely. That's one bill. Now take all 112 pairs of orders in our file, from 57 bills, that line up token by token and whose totals start with different digits. This time we copy whole groups of states.
+
+```bash
+python -m research_track.blocks.B12.w56 --inside
+```
+
+<!-- run: w56-inside -->
+Perhaps any copy would shake Qwen enough to change its mind. Which lines of the table speak against that?
+
+<details><summary>Help - how should I interpret this?</summary>
+
+![One state at a time for our first bill, and whole groups of states for all pairs](figures/W56-inside.png)
+
+| Copied after block | 14 | 15 | 16 | 17 |
+|:--|--:|--:|--:|--:|
+| The whole bill | 90 | 46 | 41 | 8 |
+| Everything in between | 4 | 3 | 3 | 4 |
+| The last position | 8 | 60 | 56 | 94 |
+
+In so many of 100 pairs, the right first digit comes back. Up to block 14, the lines of the bill decide it. From block 17 on, the last position does, and you can swap the bill without much happening. The words in between hardly matter. (That fits the probe from the beginning of the week. It reads the last position after block 18.)
+
+**What did we learn from the ends?** Nothing. Copy the whole bill after block 1, and Qwen simply reads the other order from there. After block 24, the last position already holds the answer. The news is where the change happens, and how sudden it is.
+
+**Did we only shake Qwen?** No. Copy from a bill whose total starts with the wrong digit, and the right one comes back in fewer than 10 of 100 pairs, except in blocks 15 and 16, where it's up to 32. But from a bill that starts with the *right* digit, the last position works in 96 of 100 after block 17. By then it doesn't matter which bill the digit came from.
+
+**Careful with the first rows of the map.** There, copying a state is like retyping the bill. Put the 1 of 11 over the 5 of 56, and it reads 16 + 11 + 82 = 109, which starts with a 1 as well. That's why we copied all lines together.
+
+So we know where the information about the first digit sits, and when it moves. We don't know how Qwen adds.
 
 </details>
 
@@ -344,14 +395,14 @@ And with 20 checks for every 100 bills? Checking everything costs one check per 
 
 </details>
 
-**Break it.** The budget goes to the 20 bills with the highest scores. But what if the next bill has the same score as the last one we check? This version finds it unfair to stop there, and it checks that bill, too. Nobody draws lots. Which alarm wins now? And which number in the table can't be true?
+**Break it.** The budget goes to the 20 bills with the highest scores. But what if the next bill has the same score as the last one we check? This version finds it unfair to stop there, and it checks that bill, too. Nobody draws lots. Which alarm wins now? And which two shares in the table are too high to be true?
 
 <!-- run: w57-broken -->
 <details><summary>Help - what should I see?</summary>
 
-The longest bills win by far. They catch 59% of the mistakes and lose only 4.4 euros. But half of the totals are wrong, so nobody can find more than 40% of the mistakes with 20 checks.
+The longest bills win by far. They catch 59% of the mistakes and lose only 4.4 euros. But half of the totals are wrong, so nobody can find more than 40% of the mistakes with 20 checks. Even the best possible alarm is over that now, with 41%.
 
-All 400 bills with four lines have the same score. So the shop checks every one of them, a third of the queue instead of a fifth. The other alarms almost never tie, and stay where they were. An alarm that rings more often finds more. So count the checks, and compare alarms at the same number.
+All 400 bills with four lines have the same score. So the shop checks every one of them, a third of the queue instead of a fifth. The best possible alarm checks a few more as well, because many mistakes are equally large. The alarms that use Qwen's doubt almost never tie, and stay where they were. An alarm that rings more often finds more. So count the checks, and compare alarms at the same number.
 
 </details>
 
@@ -608,7 +659,7 @@ python -m research_track.blocks.B12.w59
 ```
 
 <!-- run: w59-test -->
-**Your formula takes something for granted about the wrong totals at the stand. What?** (The last line of the output is a hint.)
+**Your formula takes something for granted about the wrong totals at the stand. What?**
 
 <details><summary>Help - how should I interpret this?</summary>
 
@@ -622,7 +673,7 @@ python -m research_track.blocks.B12.w59
 
 The alarm didn't start to cry wolf. It went quiet: recall falls from 37% to 12% [10, 14], and your formula had left it alone.
 
-The formula assumes that only the *number* of wrong totals changes. Throw out wrong totals at random, and it's exactly right. But at the stand they're also of another kind. Look at recall by length: 5% of the mistakes on two lines ring, 15% on three and 53% on four. On short bills Qwen makes fewer mistakes, and it makes them with less doubt. At the stand, those are the mistakes that are left.
+The formula assumes that only the *number* of wrong totals changes. Throw out wrong totals at random, and it's exactly right. But at the stand they're also of another kind. At home, 5% of the mistakes on two lines ring, 15% on three and 53% on four. (`print(w59.summary_lengths(result))` shows it.) On short bills Qwen makes fewer mistakes, and it makes them with less doubt. At the stand, those are the mistakes that are left.
 
 Doctors know this as the **spectrum effect**: a test that was tuned on very ill patients in a hospital misses the mild cases in the street. When somebody tells you the recall of an alarm, ask on which cases.
 
@@ -667,6 +718,8 @@ What happened? With two things on the bill, Qwen forgets the voucher in 37 of 10
 
 **So an alarm can fail in two ways.** At the stand it goes quiet, and you see that recall falls. With the voucher it gets loud, and every number that you'd put into a report goes up. Before you believe a number, ask what a random alarm would get.
 
+In W58, counting the alarms caught a broken judge. Here the count jumps from 20 to 58 of 100, and the judge is fine. So the count tells you *that* something has changed. It can't tell you whether it's the judge or the customers.
+
 **Do the two changes add up?** In points they don't. The stand takes away 25 points of recall and the voucher adds 22, so you'd expect about a third for both together. It's 21% [18, 25]. Factors come closer: the stand leaves a third of the recall, the voucher makes it 1.6 times as large, and that gives 19%. If you've tested two changes one at a time, you still don't know what they do together. Test that too.
 
 </details>
@@ -697,20 +750,16 @@ And our claim from W56? On bills with a voucher, a wrong total has more doubt th
 
 </details>
 
-**Try it yourself.** Write the bill in German, or as a sentence (*I buy a lamp for 34, a chair for 57 and a rug for 28*). Will that hurt the alarm? Then change the stand. What if one customer in twenty does buy four things?
+**Try it yourself.** Change the stand. What if one customer in twenty does buy four things?
 
 <!-- run: w59-yours -->
 <details><summary>What we got</summary>
 
-Neither hurts. In German, recall is 47% [44, 51] and precision 92%. As a sentence it's 41% [37, 45] and 93%. That's two wordings, not every wording.
-
-If one customer in twenty buys four things, recall is 30%, and not 12%. These bills are rare, but almost half of all mistakes are on them, and they're the ones that ring. So our stand is an extreme case, and we chose it.
-
-We wrote the German ourselves, and no fluent reader has checked it.
+Recall is 30%, and not 12%. These bills are rare, but almost half of all mistakes are on them, and they're the ones that ring. So our stand is an extreme case, and we chose it.
 
 </details>
 
-**What this doesn't show.** The stand is made of our own bills, with other weights. Real customers at a station may differ in more than the number of things they buy. And each change is one example of its kind: another voucher, another language or another sentence could do something else.
+**What this doesn't show.** The stand is made of our own bills, with other weights. Real customers at a station may differ in more than the number of things they buy. And each change is one example of its kind: another voucher could do something else.
 
 ### Bonus · The same question in the toy model
 
@@ -736,6 +785,23 @@ The scorer couldn't read Spanish. That's a fault in the test, not in the labeler
 </details>
 
 **Try it yourself.** Run it with `--prevalence 0.10` and with `--prevalence 0.50`. Which numbers move, and which stay?
+
+### Bonus · Other words
+
+Back to Qwen and its bills. Write them in German, or as a sentence: *I buy a lamp for 34, a chair for 57 and a rug for 28*.
+
+**Make a prediction first.** Will one of the two hurt the alarm?
+
+```bash
+python -m research_track.blocks.B12.w59 --wordings
+```
+
+<details>
+<summary>See what we got</summary>
+
+Neither does. In German, recall is 47% [44, 51] and precision 92%. As a sentence it's 41% [37, 45] and 93%. Those are two wordings, and other ones may do something else. We wrote the German ourselves, and no fluent reader has checked it.
+
+</details>
 
 ## W60 · Defend the claim
 
@@ -805,7 +871,7 @@ Say first what should happen if your rival is right. If it takes only a few valu
 | the number of lines | 50 | 69 [66, 72] |
 | a cheat: add up only the last digits. Do they fit the total? | 74 | 65 [62, 69] |
 
-None of them explains the doubt away. But look at the last row. The cheat takes five seconds, and by itself it does better than Qwen's doubt.
+None of them explains the doubt away. But look at the last row. The cheat takes five seconds, and by itself it does better than Qwen's doubt. Before you trust a clever signal, try a cheap calculation.
 
 You also see the claim on each part of the bills. Where the total ends in 0, it's 57 [45, 69], so the interval reaches 50. Does the claim fall there? That part has 37 bills. Try enough rivals, and some small part will look bad by luck. If you want to win with it, collect more totals that end in 0.
 
@@ -824,7 +890,7 @@ When a control makes your claim much stronger, look for what it stopped controll
 
 ### Seven more rounds
 
-She has done her homework. Go through her list, and say for each round whether the claim survives.
+She has done her homework. Take her list one round at a time. Say whether the claim survives, look at that round's result, and only then go on to the next.
 
 | | Objection | How we decide it |
 |:--|:--|:--|
@@ -837,7 +903,7 @@ She has done her homework. Go through her list, and say for each round whether t
 | 7 | *Your average hides something.* Show me every length | Bills with two, three and four lines, also with the last price held fixed |
 
 ```bash
-python -m research_track.blocks.B12.w60 --rounds
+python -m research_track.blocks.B12.w60 --round 1
 ```
 
 <!-- run: w60-rounds -->
@@ -900,9 +966,9 @@ It held: 69 of 100 pairs [66, 72], and 67 [62, 73] with the last price held fixe
 
 Now put the number into the sentence, or somebody will read it as *always*. This is what we'd sign:
 
-> Qwen2.5-0.5B adds up our bills with three lines. When it gets a bill right in one order and wrong in another, the wrong total has more doubt than the right one in about 69 of 100 pairs, and in 67 if both orders end with the same price.
+> Qwen2.5-0.5B adds up our bills with three lines. When it writes the right total for one order of a bill and a wrong total for another, it doubts its wrong total more in about 69 of 100 pairs, and in 67 if both orders end with the same price. We claim this only for totals that Qwen wrote itself.
 
-It's a smaller claim than *Qwen knows when its total is wrong*. But you know what it says, and you've seen it survive. It says nothing about bills with four lines, or about those that Qwen gets wrong in every order.
+It's a smaller claim than *Qwen knows when its total is wrong*. But you know what it says, and you've seen it survive. The last sentence comes from W58, where the alarm rang for the right totals that we wrote under its bills. And it says nothing about bills with four lines, or about those that Qwen gets wrong in every order.
 
 Each dot is a new bill, in the first order that Qwen gets right and the first that it gets wrong. Above the line, Qwen has more doubt about the wrong total. That's one pair per bill, and 189 of the 281 bills are above it, or 67 of 100. The score uses all the pairs that a bill has, up to nine, and gets 69. (`--save` draws the figure again.) The ring marks the bill that hurts most: 60 + 50 + 5 = 165, and Qwen is 99% sure. Swap the first two lines, and it writes 115, which is right, and is only 41% sure. A claim about 69 of 100 pairs has room for such bills. A claim that Qwen *knows* has none.
 

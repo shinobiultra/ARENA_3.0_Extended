@@ -13,7 +13,7 @@ torch = pytest.importorskip("torch")
 pytest.importorskip("transformers")
 pytest.importorskip("matplotlib")
 
-from . import bills, qwen, w56, w58
+from . import bills, inside, qwen, w56, w58
 
 BILLS = [
     [("lamp", 34), ("chair", 57)],
@@ -75,6 +75,45 @@ def test_drawn_replies_report_their_own_probability(loaded):
     assert len({total for total, _ in said}) > 1, "Twelve draws should not all agree here."
     total, logs = said[0]
     assert logs == pytest.approx(plain_run(*loaded, text, total + qwen.END), abs=2e-3)
+
+
+@torch.no_grad()
+def test_copying_one_state_matches_a_plain_run(loaded):
+    """No batch, no cache and no short cut: the whole prompt, and one state copied by hand."""
+    tokenizer, model = loaded
+    wrong, right = (
+        tokenizer(qwen.prompt(bill), add_special_tokens=False, return_tensors="pt").input_ids
+        for bill in (inside.WRONG, inside.RIGHT)
+    )
+    wrong, right = wrong.to(model.device), right.to(model.device)
+    found = inside.one_by_one(inside.copy_states, inside.RIGHT, inside.WRONG)
+    one = tokenizer.convert_tokens_to_ids("1")
+    for tokens, name in ((wrong, "wrong order"), (right, "right order")):
+        chance = model(tokens).logits[0, -1].float().softmax(-1)[one].item()
+        assert found[name] == pytest.approx(chance, abs=1e-3)
+    start = wrong.shape[1] - len(found["tokens"])
+    for block, place in ((1, 3), (9, 5), (16, 9), (17, 25)):
+        layer, kept = model.model.layers[block - 1], []
+        handle = layer.register_forward_hook(lambda _m, _i, out, kept=kept: kept.append(out))
+        model(right)
+        handle.remove()
+
+        def swap(_module, _inputs, out, place=start + place, kept=kept):
+            out[0, place] = kept[0][0, place]
+
+        handle = layer.register_forward_hook(swap)
+        chance = model(wrong).logits[0, -1].float().softmax(-1)[one].item()
+        handle.remove()
+        assert found["chance"][block - 1][place] == pytest.approx(chance, abs=1e-3), (block, place)
+
+
+def test_the_saved_digits_come_back(loaded):
+    """The first pair in our file again, and what has to be true for every pair."""
+    kept, home = bills.stored()["inside"], bills.stored()["home"]
+    rows = kept["pairs"][0][:4]
+    asked = [[home["bills"][home["rows"][i][0]][int(j)] for j in home["rows"][i][1]] for i in rows]
+    again = inside.first_digits(inside.copy_states, [qwen.prompt(bill) for bill in asked])
+    assert [again[name] for name in kept["copied"]] == kept["pairs"][0][4:]
 
 
 def test_the_prompt_shows_the_bill_and_not_its_total(loaded):

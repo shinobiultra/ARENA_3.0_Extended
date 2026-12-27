@@ -1,0 +1,278 @@
+"""Look inside Qwen for W56: copy states from one order of a bill into another.
+
+We compare an order that Qwen gets right with one that it gets wrong, and look at the first digit
+of the total. Copy some states from the right order into the wrong one. Does the right digit come
+back? The two prompts have to line up token by token, or a state would land in the wrong place.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Sequence
+
+import matplotlib.pyplot as plt
+import torch
+from matplotlib.colors import LinearSegmentedColormap, TwoSlopeNorm
+from matplotlib.figure import Figure
+from torch import Tensor
+
+from . import bills, core, qwen
+
+BLOCKS = 24
+LINES = "the first line", "the second line", "the third line"
+BILL, BETWEEN, LAST = "the whole bill", "everything in between", "the last position"
+# The same copies from other bills. One has a total that starts with the wrong digit, one with the
+# right digit.
+WRONG_BILL, WRONG_LAST = (
+    "whole bill, from a bill with the wrong digit",
+    "last position, from this bill",
+)
+RIGHT_LAST = "last position, from a bill with the right digit"
+SHOWN = (1, 6, 12, 14, 15, 16, 17, 18, 20, 24)
+SEEN = {"\n": "↵", " ": "␣"}  # how the map shows a line break and a space
+# The bill that the week starts with. Qwen writes 149 for the first order and 200 for the second.
+RIGHT = [("frame", 11), ("mirror", 56), ("ladder", 82)]
+WRONG = [("mirror", 56), ("frame", 11), ("ladder", 82)]
+
+
+def copy_states(source: Tensor, where: Tensor) -> qwen.Hook:
+    """Make a hook that copies states from another run into this one.
+
+    PyTorch calls a hook when a block has finished, with (block, inputs, states). Whatever the hook
+    returns takes the place of `states`. Here these are the states of several copies of one run,
+    as [copy, position, width].
+
+    `source` has the states of the other run after the same block, as [position, width].
+    `where` is [copy, position], and true where a state should be replaced.
+    """
+
+    def hook(block, inputs, states):
+        return torch.where(where[:, :, None], source, states)
+
+    return hook
+
+
+CopyStates = Callable[[Tensor, Tensor], qwen.Hook]
+
+
+def check(function: CopyStates) -> None:
+    # Three copies of a run with four positions. A pretend block hands its input on.
+    before = torch.arange(1.0, 25).view(4, 6).repeat(3, 1, 1)
+    source = -torch.arange(1.0, 25).view(4, 6)
+    where = torch.tensor([[1, 0, 0, 0], [0, 0, 1, 0], [0, 1, 0, 1]]).bool()
+    kept, hook = source.clone(), function(source, where)
+    assert callable(hook), "Return the hook itself: a function that PyTorch can call later."
+    block = torch.nn.Identity()
+    block.register_forward_hook(hook)
+    found = block(before.clone())
+    assert isinstance(found, Tensor) and found.shape == before.shape, (
+        "Your hook should return all the states, as [copy, position, width], with the marked ones "
+        "replaced."
+    )
+    assert torch.equal(source, kept), "Your hook changed `source`. It should only read from it."
+    assert not torch.equal(found, before), (
+        "Nothing changed. Your hook has to return the new states."
+    )
+    marked = where[:, :, None]
+    assert not torch.equal(found, torch.where(marked, before, source)), (
+        "You replaced the states that aren't marked, and kept the marked ones."
+    )
+    assert not torch.equal(found, source.expand_as(found)), (
+        "You replaced every state. Only replace those that `where` marks."
+    )
+    assert torch.equal(found, torch.where(marked, source, before)), (
+        "In the first copy, only position 0 should change, and it should become `source[0]`. In "
+        "the third copy, positions 1 and 3 become `source[1]` and `source[3]`."
+    )
+    print("Your copy_states works.\n")
+
+
+def roles(tokens: Tensor) -> dict[str, Tensor]:
+    """Which positions belong to each line of the bill, to the last position, and to the rest."""
+    tokenizer, _ = qwen.load()
+    place = torch.arange(len(tokens), device=tokens.device)
+    over = (tokens == tokenizer.convert_tokens_to_ids(qwen.END)).nonzero()[0, 0]
+    bill, last = place < over, place == len(tokens) - 1
+    breaks = (tokens == tokenizer.convert_tokens_to_ids("Ċ")) & bill
+    lines_to_go = breaks.flip(0).cumsum(0).flip(0)  # a line break belongs to the line it ends
+    lines = {name: bill & (lines_to_go == 2 - i) for i, name in enumerate(LINES)}
+    return lines | {BILL: bill, BETWEEN: ~bill & ~last, LAST: last}
+
+
+def first_digits(copy_states: CopyStates, prompts: Sequence[str]) -> dict[str, str]:
+    """Copy whole groups of states after each block. Which first digit does Qwen write then?
+
+    The prompts are the wrong order of a bill, its right order, and two other bills. We copy from
+    each of the others into the first. Each result has one digit per block.
+    """
+    tokenizer, _ = qwen.load()
+    (into, *_), (_, right, *others), shared = qwen.states(prompts)
+    places = roles(into)
+    copies = {name: (right, places[name]) for name in (*LINES, BILL, BETWEEN, LAST)} | {
+        WRONG_BILL: (others[0], places[BILL]),
+        WRONG_LAST: (others[0], places[LAST]),
+        RIGHT_LAST: (others[1], places[LAST]),
+    }
+    found = dict.fromkeys(copies, "")
+    for block in range(1, BLOCKS + 1):
+        hooks = [copy_states(run[block - 1], where[None]) for run, where in copies.values()]
+
+        def each_its_own(module, inputs, states, hooks=hooks):
+            rows = states.split(1)
+            return torch.cat([hook(module, inputs, row) for hook, row in zip(hooks, rows)])
+
+        best = qwen.with_hook(into, shared, block, each_its_own, len(copies)).argmax(-1)
+        for name, token in zip(copies, best.tolist(), strict=True):
+            said = tokenizer.decode([token])
+            found[name] += said if said in set("0123456789") else "?"
+    return found
+
+
+def one_by_one(copy_states: CopyStates, right: qwen.Bill, wrong: qwen.Bill) -> dict:
+    """Copy a single state from the right order into the wrong one, for every block and token.
+
+    How likely is the first digit of the right total then?
+    """
+    tokenizer, _ = qwen.load()
+    prompts = [qwen.prompt(bill) for bill in (wrong, right)]
+    digit = str(sum(price for _, price in right))[0]
+    (into, _), (own, source), shared = qwen.states(prompts)
+    one_each = torch.eye(len(into), dtype=torch.bool, device=into.device)
+    token = tokenizer.convert_tokens_to_ids(digit)
+
+    def chance(states: Tensor, where: Tensor, block: int) -> list[float]:
+        hook = copy_states(states[block - 1], where)
+        return qwen.with_hook(into, shared, block, hook, len(where))[:, token].tolist()
+
+    nothing, all_of_them = torch.zeros_like(one_each[:1]), torch.ones_like(one_each[:1])
+    return {
+        "digit": digit,
+        "tokens": [SEEN.get(text := tokenizer.decode([i]), text) for i in into.tolist()],
+        "wrong order": chance(own, nothing, BLOCKS)[0],
+        "right order": chance(source, all_of_them, BLOCKS)[0],
+        "chance": [chance(source, one_each, block) for block in range(1, BLOCKS + 1)],
+    }
+
+
+def experiment() -> dict:
+    """For all pairs in our file: how often does the right first digit come back after a copy?"""
+    kept, rows = bills.stored()["inside"], bills.stored()["home"]["rows"]
+    pairs = kept["pairs"]
+    bill = torch.tensor([rows[wrong][0] for wrong, *_ in pairs])
+    shares: dict[str, list[list[float]]] = {}
+    for column, name in enumerate(kept["copied"], start=4):
+        back = [[digit == rows[pair[1]][2][0] for digit in pair[column]] for pair in pairs]
+        back = torch.tensor(back).float()
+        # Some bills have several pairs, and each bill counts once.
+        by_bill = torch.stack([back[bill == one].mean(0) for one in bill.unique()], 1)
+        shares[name] = [[each.mean().item(), *core.interval(each)] for each in by_bill]
+    wrong, right, _, _, *digits = pairs[0]
+    return {
+        "pairs": len(pairs),
+        "bills": len(bill.unique()),
+        "first pair": {
+            "wrong": rows[wrong][2],
+            "right": rows[right][2],
+            "digits": dict(zip(kept["copied"], digits, strict=True)),
+        },
+        "shares": shares,
+        "map": kept["map"],
+    }
+
+
+def summary(result: dict) -> str:
+    """One pair block by block, and all pairs together."""
+    first = result["first pair"]
+    lines = [f"{name:<48}{digits}" for name, digits in first["digits"].items()]
+    rows, widest = [("After block", *map(str, SHOWN))], 0.0
+    for name, shares in result["shares"].items():
+        rows.append((name, *(f"{100 * shares[block - 1][0]:.0f}" for block in SHOWN)))
+        widest = max(widest, *(max(high - share, share - low) for share, low, high in shares))
+    return (
+        f"Our first bill: {first['wrong']} is wrong, {first['right']} is right. Copy states from the "
+        "right order into the wrong one,\nafter block 1, after block 2, ... and after block 24. "
+        "Which first digit does Qwen write each time?\n\n" + "\n".join(lines) + "\n\n"
+        f"{result['pairs']} pairs from {result['bills']} bills. The right first digit comes back in "
+        f"so many of 100:\n\n{core.table(rows, (48, *[5] * len(SHOWN)))}\n\n"
+        f"The 95% intervals over bills reach at most {100 * widest:.0f} points to either side."
+    )
+
+
+COLOURS = {BILL: core.ORANGE, BETWEEN: core.MUTED, LAST: core.AQUA}
+
+
+def show_map(axis, found: dict) -> None:
+    """One field for each block and token: the chance of the right first digit after that copy."""
+    before, tokens = found["wrong order"], found["tokens"]
+    shades = LinearSegmentedColormap.from_list("", [core.MUTED, "white", core.BLUE])
+    image = axis.imshow(
+        torch.tensor(found["chance"]),
+        cmap=shades,
+        norm=TwoSlopeNorm(before, 0, 1),
+        aspect="auto",
+        origin="lower",
+        extent=(-0.5, len(tokens) - 0.5, 0.5, BLOCKS + 0.5),
+    )
+    bar = axis.figure.colorbar(image, ax=axis, pad=0.02, ticks=(0, before, 1), aspect=30)
+    bar.ax.set_yticklabels(["0%", f"{100 * before:.0f}%", "100%"], color=core.MUTED)
+    bar.ax.tick_params(length=0)
+    bar.outline.set_visible(False)
+    axis.set_xticks(range(len(tokens)), tokens, rotation=90)
+    over, last = tokens.index(qwen.END), len(tokens) - 1
+    groups = (
+        ("the bill", COLOURS[BILL], 0, over),
+        ("in between", COLOURS[BETWEEN], over, last),
+        ("last", COLOURS[LAST], last, last + 1),
+    )
+    for name, colour, first, end in groups:
+        for label in axis.get_xticklabels()[first:end]:
+            label.set_color(colour)
+        middle = (first + end - 1) / 2
+        axis.text(middle, BLOCKS + 0.9, name, color=colour, ha="center", fontweight="bold")
+        if first:
+            axis.axvline(first - 0.5, color="white", linewidth=3)
+    axis.set_yticks((1, 4, 8, 12, 16, 20, 24))
+    axis.set_ylabel("Copied after this block", color=core.MUTED)
+    title = f"One state at a time: how likely is a {found['digit']}?"
+    axis.set_title(title, loc="left", color=core.MUTED, fontsize=11, pad=20)
+    axis.tick_params(length=0)
+    axis.spines[:].set_visible(False)
+
+
+def draw_map(found: dict) -> Figure:
+    figure, axis = plt.subplots(figsize=(8.4, 4.8), layout="constrained")
+    show_map(axis, found)
+    return figure
+
+
+def draw(result: dict) -> Figure:
+    """The first pair, one state at a time, next to all pairs with whole groups of states."""
+    figure, (left, right) = plt.subplots(
+        1, 2, figsize=(11.4, 5.2), width_ratios=(3, 2), sharey=True, layout="constrained"
+    )
+    show_map(left, result["map"])
+    blocks = range(1, BLOCKS + 1)
+    lines = {
+        BILL: ("-", core.ORANGE, (90, 8, "copy the\nwhole bill", "right")),
+        LAST: ("-", core.AQUA, (92, 21, "copy the\nlast position", "right")),
+        BETWEEN: ("-", core.MUTED, (12, 21, "copy everything\nin between", "left")),
+        WRONG_BILL: ("--", core.ORANGE, None),
+        WRONG_LAST: ("--", core.AQUA, None),
+    }
+    for name, (dashes, colour, label) in lines.items():
+        middle, low, high = (100 * torch.tensor(result["shares"][name])).T
+        right.plot(middle, blocks, dashes, color=colour, linewidth=2)
+        if dashes == "-":
+            right.fill_betweenx(blocks, low, high, color=colour, alpha=0.15, linewidth=0)
+        if label:
+            x, y, text, side = label
+            right.text(x, y, text, color=colour, ha=side, va="center", fontweight="bold")
+    dashed = "dashed: copy from a bill\nwith the wrong digit"
+    right.text(24, 12.5, dashed, color=core.INK, va="center", fontweight="bold")
+    right.set_xlim(-2, 102)
+    right.set_xlabel("The right first digit comes back (% of pairs)", color=core.MUTED)
+    title = f"Many states at a time, for {result['pairs']} pairs"
+    right.set_title(title, loc="left", color=core.MUTED, fontsize=11, pad=20)
+    core.style(right, grid="both")
+    right.tick_params(labelleft=True)
+    text = "Around block 16, the last position takes over the first digit from the bill"
+    return core.titled(figure, text)

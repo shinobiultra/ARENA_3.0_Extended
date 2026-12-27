@@ -15,7 +15,7 @@ import torch
 from matplotlib.figure import Figure
 from torch import Tensor
 
-from . import bills, core, qwen
+from . import bills, core, inside, qwen
 
 PREDICTED = 0.8  # what we wrote down on 27 December 2026 at 09:27, before the first run
 WORLDS = 20
@@ -60,6 +60,7 @@ def honest_world(sure: Tensor, seed: int) -> Tensor:
 
 
 HonestWorld = Callable[[Tensor, int], Tensor]
+copy_states = inside.copy_states  # the third function you write this week
 
 
 def scores(home: bills.Answers) -> dict[str, Tensor]:
@@ -100,6 +101,7 @@ def experiment(same_bill: SameBill = same_bill) -> dict:
         "without two lines": core.auroc(home.doubt[home.lines > 2], home.wrong[home.lines > 2]),
         "says it is right": (found["asking it"] < 0).sum().item(),
         "scores": rows,
+        "inside": inside.experiment(),
     }
 
 
@@ -368,10 +370,30 @@ mine = home.last  # the doubt about the last digit alone. Also try home.first.
 print("any two bills", round(100 * core.auroc(mine, home.wrong)))
 print("same bill    ", round(100 * same_bill(mine, home.wrong, home.bill).mean().item()))
 """,
+    "map": """
+inside.check(copy_states)
+
+right = [("frame", 11), ("mirror", 56), ("ladder", 82)]  # Qwen writes 149
+wrong = [("mirror", 56), ("frame", 11), ("ladder", 82)]  # Qwen writes 200
+
+found = inside.one_by_one(copy_states, right, wrong)  # takes a minute or two
+inside.draw_map(found)
+plt.show()
+""",
+    "inside": """
+print(inside.summary(inside.experiment()))
+""",
 }
 
 
 if __name__ == "__main__":
     core.command(
-        "W56", experiment, summary, draw, ask=ask_twice, honest=lambda: summary_honest(honest())
+        "W56",
+        experiment,
+        summary,
+        draw,
+        {"inside": lambda result: inside.draw(result["inside"])},
+        ask=ask_twice,
+        honest=lambda: summary_honest(honest()),
+        inside=lambda: inside.summary(inside.experiment()),
     )

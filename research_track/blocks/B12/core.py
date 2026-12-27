@@ -79,9 +79,10 @@ def command(
     experiment: Callable[[], dict],
     summary: Callable[[dict], str],
     draw: Callable[[dict], Figure],
+    more_figures: dict[str, Callable[[dict], Figure]] | None = None,
     **parts: Callable[..., str],
 ) -> None:
-    """Print one experiment. With --save, also update its result file and its figure.
+    """Print one experiment. With --save, also update its result file and its figures.
 
     Each extra part gets an option of its own, such as --honest or --price 5, and is printed
     instead. The option takes a number if the part does.
@@ -102,4 +103,6 @@ def command(
         text = json.dumps(result, indent=1) + "\n"
         (HERE / "results" / f"{week}.json").write_text(text, encoding="utf-8")
         plt.switch_backend("Agg")
-        draw(saved(week)).savefig(HERE / "figures" / f"{week}.png", dpi=150, facecolor="white")
+        others = {f"{week}-{name}": make for name, make in (more_figures or {}).items()}
+        for name, make in {week: draw, **others}.items():
+            make(saved(week)).savefig(HERE / "figures" / f"{name}.png", dpi=150, facecolor="white")

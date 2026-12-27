@@ -21,7 +21,7 @@ from pathlib import Path
 
 import torch
 
-from . import bills, qwen
+from . import bills, inside, qwen
 
 CACHE = Path(os.environ.get("B12_CACHE", Path.home() / ".cache" / "arena-b12"))
 BLOCK = 18  # of 24: where the probe reads. We picked it on other bills.
@@ -272,9 +272,55 @@ def others(tested: dict, own: list) -> dict:
     }
 
 
+def pairs_that_line_up(tested: dict) -> list[tuple[int, ...]]:
+    """Four rows for each pair: a wrong total, a right total of the same bill, and two other bills.
+
+    All bills have three lines, and the prompts line up token by token. The two totals start with
+    different digits. The total for the third bill starts with the wrong digit too, and the total
+    for the fourth with the right one.
+    """
+    tokenizer, _ = qwen.load()
+    size = {thing: len(tokenizer(thing).input_ids) for thing in bills.SOLD}
+    rows, rng, found = tested["rows"], random.Random(61), []
+    alike: dict[tuple, list[int]] = {}
+    for i, row in enumerate(rows):
+        if len(row[1]) == 3 and row[2].isdigit():
+            lines = [(size[thing], len(str(price))) for thing, price in bill_of(tested, row)]
+            alike.setdefault((*lines, len(row[2])), []).append(i)
+    right = {i: str(sum(p for _, p in tested["bills"][row[0]])) for i, row in enumerate(rows)}
+    for some in alike.values():
+        for good in (i for i in some if rows[i][2] == right[i]):
+            for bad in (i for i in some if rows[i][0] == rows[good][0] and rows[i][2] != right[i]):
+                others = [
+                    [
+                        i
+                        for i in some
+                        if rows[i][0] != rows[one][0] and rows[i][2][0] == rows[one][2][0]
+                    ]
+                    for one in (bad, good)
+                ]
+                if rows[bad][2][0] != rows[good][2][0] and all(others):
+                    found.append((bad, good, *map(rng.choice, others)))
+    return sorted(found)
+
+
+def copied(tested: dict) -> dict:
+    """Which first digit does Qwen write when we copy states from one order into another?"""
+    pairs, names = [], []
+    for rows in pairs_that_line_up(tested):
+        prompts = [qwen.prompt(bill_of(tested, tested["rows"][i])) for i in rows]
+        digits = inside.first_digits(inside.copy_states, prompts)
+        names = list(digits)
+        pairs.append([*rows, *digits.values()])
+    found = inside.one_by_one(inside.copy_states, inside.RIGHT, inside.WRONG)
+    found["chance"] = [[round(x, 3) for x in row] for row in found["chance"]]
+    return {"copied": names, "map": found, "pairs": pairs}
+
+
 def save(folder: Path) -> None:
     """Put everything that the five weeks need into one small file."""
     parts = ("asked", "probe", "work", "full", "samples", "others", "rounded", "larger", "judge")
+    parts += ("inside",)
     names = ("practice", "home", "fresh", "renamed", "moves", *parts)
     kept = {name: torch.load(folder / f"{name}.pt", weights_only=False) for name in names}
     for name in ("practice", "home", "fresh", "renamed", "larger"):
@@ -334,6 +380,7 @@ def ask_the_small_ones(part: Callable, share: float) -> None:
     part("samples", lambda: samples(tested, work["own"]))
     part("others", lambda: others(tested, work["own"]))
     part("rounded", lambda: rounded(work, tested))
+    part("inside", lambda: copied(tested))
 
 
 if __name__ == "__main__":

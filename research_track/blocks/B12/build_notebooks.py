@@ -21,6 +21,7 @@ WEEKS = ("w56", "w57", "w58", "w59", "w60")
 WRITE = {
     "digit_doubts": "w56",
     "same_bill": "w56",
+    "copy_states": "w56",
     "euros_lost": "w57",
     "round_weights": "w58",
     "rates": "w59",
@@ -43,10 +44,11 @@ if root is None:
 sys.path.insert(0, str(root))
 os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
 
+import matplotlib.pyplot as plt
 import torch
 from torch import Tensor
 
-from research_track.blocks.B12 import bills, core, w56, w57, w58, w59, w60
+from research_track.blocks.B12 import bills, core, inside, qwen, w56, w57, w58, w59, w60
 
 torch.set_num_threads(min(8, torch.get_num_threads()))
 home = bills.home()  # what Qwen wrote for 1,800 bills
@@ -55,6 +57,7 @@ home = bills.home()  # what Qwen wrote for 1,800 bills
 def show(week, result):
     result = core.readable(result)
     week.draw(result)
+    plt.show()  # the picture first, then the numbers
     print(week.summary(result))
 """
 

@@ -235,23 +235,32 @@ def table(rows: dict[str, dict]) -> str:
     return "\n".join(f"{name:<40}{say(found)}" for name, found in rows.items())
 
 
-def summary_rounds(found: dict[str, dict[str, dict]]) -> str:
-    """All rounds in one table."""
-    parts = [f"{n}. “{OBJECTIONS[n]}”\n{table(rows)}" for n, rows in found.items()]
-    adds = bills.stored()["others"]["smaller adds"]
-    priced = bills.stored()["home"]["bills"]
-    right = [row[2] == str(sum(price for _, price in priced[row[0]])) for row in adds]
-    seen, names = looked_at(), new_names()
-    parts.append(
-        f"SmolLM2 adds up {100 * sum(right) / len(right):.0f}% of the bills correctly.\n"
-        f"With other things on the bill, Qwen changes its total for "
-        f"{100 * names['another total']:.0f}% of the bills. "
-        f"{100 * names['right and wrong']:.0f}% are\nright with some names and wrong with others.\n"
-        "The test looks at "
-        + ", ".join(f"{100 * share:.0f}% of the wrong totals with {n}" for n, share in seen.items())
-        + " lines."
-    )
-    return "\n\n".join(parts)
+def aside(number: str) -> str:
+    """What else is worth knowing about a round."""
+    if number == "1":
+        adds, priced = bills.stored()["others"]["smaller adds"], bills.stored()["home"]["bills"]
+        right = [row[2] == str(sum(price for _, price in priced[row[0]])) for row in adds]
+        return f"SmolLM2 adds up {100 * sum(right) / len(right):.0f}% of the bills correctly."
+    if number == "6":
+        names = new_names()
+        return (
+            f"With other things on the bill, Qwen changes its total for "
+            f"{100 * names['another total']:.0f}% of the bills.\n"
+            f"{100 * names['right and wrong']:.0f}% are right with some names and wrong with others."
+        )
+    if number == "7":
+        shares = (f"{100 * share:.0f}% with {n}" for n, share in looked_at().items())
+        return f"The test looks at so many of the wrong totals: {', '.join(shares)} lines."
+    return ""
+
+
+def summary_round(number: float, with_rival_fixed: WithRivalFixed = with_rival_fixed) -> str:
+    """One of the seven rounds, from 1 to 7."""
+    key = f"{number:g}"
+    if key not in OBJECTIONS:
+        return f"There are {len(OBJECTIONS)} rounds. Pick a number from 1 to {len(OBJECTIONS)}."
+    title = f"Round {key}: “{OBJECTIONS[key]}”"
+    return "\n\n".join(filter(None, [title, table(rounds(with_rival_fixed)[key]), aside(key)]))
 
 
 def one_pair_each(some: bills.Answers) -> Tensor:
@@ -477,7 +486,9 @@ def broken_with_rival_fixed(doubt, wrong, bill, rival):
 print(w60.table(w60.against(w60.last_price, broken_with_rival_fixed)))
 """,
     "rounds": """
-print(w60.summary_rounds(w60.rounds(with_rival_fixed)))
+ROUND = 1  # say who wins, then run this. Go on with 2, up to 7.
+
+print(w60.summary_round(ROUND, with_rival_fixed))
 """,
     "claim": """
 show(w60, w60.experiment(with_rival_fixed))
@@ -502,6 +513,6 @@ if __name__ == "__main__":
         summary,
         draw,
         last_price=lambda: table(against(last_price)),
-        rounds=lambda: summary_rounds(rounds()),
+        round=lambda number: summary_round(number),
         use=lambda: summary_use(put_to_use()),
     )

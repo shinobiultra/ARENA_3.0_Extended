@@ -5,7 +5,7 @@ import pytest
 torch = pytest.importorskip("torch")
 pytest.importorskip("matplotlib")
 
-from . import bills, core, w56, w57, w58, w59, w60
+from . import bills, core, inside, w56, w57, w58, w59, w60
 
 # W56
 
@@ -135,6 +135,61 @@ def rounds_the_doubts(doubt, wrong, bill):
 
 def keeps_every_bill(doubt, wrong, bill):
     return torch.stack([(doubt[bill == one]).mean() for one in bill.unique()])
+
+
+def copies_in_place(source, where):
+    def hook(block, inputs, states):
+        copy, position = where.nonzero(as_tuple=True)
+        states[copy, position] = source[position]
+
+    return hook
+
+
+def copies_in_a_loop(source, where):
+    def hook(block, inputs, states):
+        states = states.clone()
+        for copy, position in where.nonzero().tolist():
+            states[copy, position] = source[position]
+        return states
+
+    return hook
+
+
+def copies_nothing(source, where):
+    return lambda block, inputs, states: states
+
+
+def copies_everything(source, where):
+    return lambda block, inputs, states: source.expand_as(states)
+
+
+def keeps_the_marked_ones(source, where):
+    return lambda block, inputs, states: torch.where(where[:, :, None], states, source)
+
+
+def adds_the_states(source, where):
+    return lambda block, inputs, states: states + where[:, :, None] * source
+
+
+def the_same_places_in_every_copy(source, where):
+    return lambda block, inputs, states: torch.where(where.any(0)[:, None], source, states)
+
+
+def takes_the_state_of_the_copy(source, where):
+    def hook(block, inputs, states):
+        copy, position = where.nonzero(as_tuple=True)
+        states[copy, position] = source[copy]
+        return states
+
+    return hook
+
+
+def returns_only_the_new_states(source, where):
+    return lambda block, inputs, states: source.expand_as(states)[where]
+
+
+def returns_the_states_at_once(source, where):
+    return torch.where(where[:, :, None], source, torch.zeros(len(where), *source.shape))
 
 
 # W57
@@ -328,6 +383,7 @@ def ignores_the_bill(doubt, wrong, bill, rival):
     [
         (w56.check_doubts, [w56.digit_doubts, doubts_by_cross_entropy, doubts_by_softmax]),
         (w56.check, [w56.same_bill, same_bill_in_a_loop]),
+        (inside.check, [inside.copy_states, copies_in_place, copies_in_a_loop]),
         (w57.check, [w57.euros_lost, euros_with_sort]),
         (w58.check, [w58.round_weights, rounded_row_by_row]),
         (w59.check, [w59.rates, rates_with_floats]),
@@ -362,6 +418,14 @@ def test_check_accepts_correct_answers(check, answers):
         (w56.check, keeps_every_bill, "Leave out bills"),
         (w56.check, rows_of_a_bill_are_neighbours, "You returned"),
         (w56.check, counts_equal_doubts_once, "each of them counts"),
+        (inside.check, copies_nothing, "Nothing changed"),
+        (inside.check, copies_everything, "replaced every state"),
+        (inside.check, keeps_the_marked_ones, "kept the marked ones"),
+        (inside.check, adds_the_states, "only position 0 should change"),
+        (inside.check, the_same_places_in_every_copy, "replaced every state"),
+        (inside.check, takes_the_state_of_the_copy, "positions 1 and 3 become"),
+        (inside.check, returns_only_the_new_states, "return all the states"),
+        (inside.check, returns_the_states_at_once, "Return the hook itself"),
         (w57.check, checks_the_sure_ones, "least doubtful"),
         (w57.check, share_of_the_checks, "share of your checks"),
         (w57.check, every_check_finds_a_mistake, "Count only the wrong totals"),
@@ -429,6 +493,22 @@ def test_a_doubt_of_zero_counts_and_an_unread_total_does_not(monkeypatch):
 
 
 PAIR = (("01", "3"), ("10", "4"))  # the right total in one order, and a wrong one in the other
+
+
+def test_each_bill_counts_once_when_digits_come_back(monkeypatch):
+    """Two pairs come from the first bill and one from the second."""
+    rows = [[0, "012", "120", []], [0, "021", "210", []], [0, "102", "230", []]]
+    rows += [[1, "012", "90", []], [1, "021", "80", []]]
+    pairs = [
+        [1, 0, 0, 0, "1" * 24],  # the right digit, a 1, always comes back
+        [2, 0, 0, 0, "2" * 24],  # it never does
+        [4, 3, 0, 0, "9" * 12 + "8" * 12],  # it comes back after the first 12 blocks
+    ]
+    kept = {"home": {"rows": rows}, "inside": {"copied": ["a copy"], "map": {}, "pairs": pairs}}
+    monkeypatch.setattr(bills, "stored", lambda: kept)
+    found = inside.experiment()
+    assert (found["pairs"], found["bills"]) == (3, 2)
+    assert [row[0] for row in found["shares"]["a copy"]] == [0.75] * 12 + [0.25] * 12
 
 
 def test_the_ranking_counts_every_pair_of_customers():

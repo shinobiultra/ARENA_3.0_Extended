@@ -14,6 +14,7 @@ import torch
 from torch import Tensor
 
 Bill = Sequence[tuple[str, int]]
+Hook = Callable[[object, object, Tensor], Tensor]
 MODEL = "Qwen/Qwen2.5-0.5B-Instruct"
 SMALLER, LARGER = "HuggingFaceTB/SmolLM2-135M-Instruct", "Qwen/Qwen3-1.7B"
 REVISIONS = {
@@ -212,6 +213,63 @@ def scores(prompt: str, total: str, name: str = MODEL) -> tuple[Tensor, Tensor]:
     tokens = torch.tensor([asked + said], device=model.device)
     logits = model(tokens, logits_to_keep=len(said) + 1).logits[0, :-1]
     return logits.float().cpu(), torch.tensor(said)
+
+
+@torch.no_grad()
+def states(prompts: Sequence[str]) -> tuple[Tensor, Tensor, object]:
+    """What Qwen's blocks compute for prompts that line up token by token.
+
+    Everything before the first difference runs only once. From there on we return the tokens as
+    [prompt, position] and the states as [prompt, block, position, width]. The third result is the
+    cache of the shared start.
+    """
+    tokenizer, model = load()
+    rows = tokenizer(list(prompts), add_special_tokens=False).input_ids
+    if len(set(map(len, rows))) > 1:
+        raise ValueError("These prompts don't have the same number of tokens.")
+    start, kept = shared_start(rows), []
+    shared = model(torch.tensor([rows[0][:start]], device=model.device), use_cache=True).cache
+
+    def keep(_block, _inputs, out):
+        kept.append(out[0] if isinstance(out, tuple) else out)
+
+    hooks = [block.register_forward_hook(keep) for block in model.model.layers]
+    tokens = torch.tensor([row[start:] for row in rows], device=model.device)
+    cache = copy.deepcopy(shared)
+    cache.batch_repeat_interleave(len(rows))
+    try:
+        model(tokens, cache=cache, logits_to_keep=1)
+    finally:
+        for hook in hooks:
+            hook.remove()
+    return tokens, torch.stack(kept, 1), shared
+
+
+@torch.no_grad()
+def with_hook(tokens: Tensor, shared, block: int, hook: Hook, copies: int) -> Tensor:
+    """Run several copies of one prompt, and let `hook` change their states after one block.
+
+    `tokens` and `shared` come from `states`. Blocks count from 1. Until the hook, all copies are
+    the same, so we compute only one of them. Returns the probabilities of the next token, as
+    [copy, vocabulary].
+    """
+    _, model = load()
+    cache = copy.deepcopy(shared)
+    for layer in cache.layers[block:]:
+        layer.batch_repeat_interleave(copies)
+
+    def change(module, inputs, out):
+        states = (out[0] if isinstance(out, tuple) else out).repeat(copies, 1, 1)
+        new = hook(module, inputs, states)
+        new = states if new is None else new  # a hook may also change the states in place
+        return (new, *out[1:]) if isinstance(out, tuple) else new
+
+    handle = model.model.layers[block - 1].register_forward_hook(change)
+    try:
+        logits = model(tokens[None], cache=cache, logits_to_keep=1).logits[:, -1]
+    finally:
+        handle.remove()
+    return logits.float().softmax(-1)
 
 
 @torch.no_grad()
