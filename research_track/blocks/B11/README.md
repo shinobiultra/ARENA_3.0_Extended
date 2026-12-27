@@ -9,16 +9,20 @@ You have a result. Would someone else get it too? At what cost, and without know
 | W51 | Make a small network sparse while it learns to add, or prune it afterwards, and build the rare sums that a random test set leaves out |
 | W52 | Draw a map of GPT-2's heads with 46,080 runs, then test the map with two more runs of every sentence |
 | W53 | Look for hidden habits in anonymous models, and commit to your answer before you open the key |
-| W54 | Take a published sentence about in-context learning, and remove the heads it names |
-| W55 | Rebuild an experiment from one paragraph, then follow the same paragraph in 64 ways |
+| W54 | Take a published sentence about in-context learning, and silence the heads it names |
+| W55 | Rebuild a colleague's experiment from one paragraph, and find out why you didn't get their number |
 
 You need hooks and induction heads from [1.2](../../../chapter1_transformer_interp/instructions/pages/02_[1.2]_Intro_to_Mech_Interp.md) and activation patching from [8.1](../../../chapter8_automated_circuits/instructions/pages/01_[8.1]_Activation_Patching_Refresher.md).
 
-Work in the [exercises notebook](Second-Lab_exercises.ipynb) and compare with the [solutions notebook](Second-Lab_solutions.ipynb). Everything you run fits on a CPU. The code loads pinned models from your Hugging Face cache and never touches the network. If GPT-2 is missing, download it once (about 550 MB):
+Work in the [exercises notebook](Second-Lab_exercises.ipynb) and compare with the [solutions notebook](Second-Lab_solutions.ipynb). Everything you run fits on a CPU. The code looks for pinned models and texts in your Hugging Face cache. If something is missing, download it once (850 MB in total):
 
 ```bash
 hf download gpt2 config.json generation_config.json merges.txt model.safetensors tokenizer.json tokenizer_config.json vocab.json --revision 607a30d783dfa663caf39e06633721c8d4cfcd7e
+hf download HuggingFaceTB/SmolLM2-135M-Instruct config.json generation_config.json merges.txt model.safetensors special_tokens_map.json tokenizer.json tokenizer_config.json vocab.json --revision 12fd25f77366fa6b3b4b768ec3050bf629380bac
+hf download NeelNanda/pile-10k data/train-00000-of-00001-4746b8785c874cc7.parquet --repo-type dataset --revision 127bfedcd5047750df5ccf3a12979a47bfa0bafa
 ```
+
+The first is for W52, W54 and W55, the second for W53, and the third for W54.
 
 Ranges in brackets are 95% intervals. Each week says what they are over.
 
@@ -148,7 +152,7 @@ The dense score moves by 3.0 and the sparse one by 0. On the 60 ordinary cases n
 > Difficulty: 🔴🔴🔴⚪⚪
 > Importance: 🔵🔵🔵🔵⚪
 >
-> You should spend up to 35 minutes on this exercise.
+> You should spend up to 45 minutes on this exercise.
 > ```
 
 *The keys to the cabinet* wants *are*, not *is*. GPT-2 gets that right, although *cabinet* stands closer to the verb. Which of its attention heads carry the number of the first noun to the end of the sentence?
@@ -170,7 +174,7 @@ It's tempting to write "five heads at the last word decide between *is* and *are
 
 **Your move.** Write `patch_together(model, tokens, donor, cells)`. Run the sentences once with all these cells swapped, and return the scores for the next word, `[sentence, vocabulary]`.
 
-- `cells` is a list of `(layer, head, position)`.
+- `cells` is a list of `(layer, head, position)`. Position 0 comes before the first word, so *The* is 1, *keys* is 2 and *cabinet* is 5.
 - `donor[layer]` holds what the heads of that layer wrote for the twins, `[sentence, position, head, 64]`.
 - In GPT-2, a layer's 12 head outputs lie side by side when they enter `model.transformer.h[layer].attn.c_proj`, as `[sentence, position, 768]`. A pre-hook on that module can change them.
 - Swap only the given cells. All other heads compute their output from whatever reaches them now.
@@ -190,37 +194,76 @@ You need one hook per layer. If you define them in a loop, a hook looks up `laye
 python -m research_track.blocks.B11.w52
 ```
 
-Compare the two columns of the table word by word. Where is the map furthest off?
+Was the map too high or too low? And what must the third row be, whatever GPT-2 does?
 
 <details><summary>Help - how should I interpret this?</summary>
 
-![The map of single heads, and what happens when heads are swapped together](figures/W52.png)
+**The map was right about which five.** Swap them, and GPT-2 picks the wrong verb in all 64 sentences. About how much, it was 0.9 too low: they cost 6.3 logits [6.0, 6.7].
 
-The map was right about the five. Together they cost 6.3 logits [6.0, 6.7], and GPT-2 picks the wrong verb in all 64 sentences. But then leave them alone and swap the other 715. Their effects added up to 1.8, and together they cost 4.2 [3.9, 4.5]. GPT-2 picks the wrong verb in 70% of the sentences, and none of the "important" heads was touched. (The brackets are over the 16 nouns.)
+**The big gap is in the second row.** Leave the five alone and swap the other 715. Their effects added up to 1.8, and together they cost 4.2 [3.9, 4.5]. GPT-2 picks the wrong verb in 70% of the sentences, and none of the "important" heads was touched. (The brackets are over the 16 nouns.)
 
-**What did 46,080 runs miss?** Mostly the heads at *to*, the word after the noun. On the map they add up to 0.7. Together they cost 3.2. Several heads copy the noun's number to this word, and each can stand in for the others. Swap one, and the rest still say *plural*. A map of single swaps can't see a job that is done twice.
+The third row has to be exactly 0. Both twins begin with *The*, and GPT-2 can't look ahead, so there's nothing to swap at that word. The other control isn't fixed like that, and it still comes out right: eight sets of five other heads at *cabinet* change the lead by at most 0.1.
 
-**Nor are these numbers shares of a whole.** The five cost 6.3 and all the others 4.2, but everything together costs only 7.1. The two groups are two stops on the same route. Heads at *to* pick up the number, and the five heads at *cabinet* read it from there. To check that, we swapped all heads at *to* again and held the five at their old outputs. The lead then fell by only 0.4.
+</details>
 
-**What does the test cost?** Two runs per sentence instead of 720, so 128 runs and a few seconds. It also needs something to swap in: the twins' outputs for every cell, 14 MB here. Suppose you want to save memory and keep only the last word, since that's where the map is dark. That's 2 MB. You can still swap the five, and the result still looks great. You can no longer swap the 715. **What you throw away decides which mistakes you can still find.**
+**Where are the missing 2.4 logits?** Swap all 144 heads at one word, and do that for each of the five words. The code is ready. Where do you expect the largest gap between the map and the real fall?
 
-**Is it just any five heads?** No. Eight random sets of five other heads, from the same layers and at the last word, change the lead by at most 0.1.
+```bash
+python -m research_track.blocks.B11.w52 --by-word
+```
 
-**One limit.** This is one model and one kind of five-word sentence, and we swapped only attention heads. "They stand in for each other" is our explanation of a sum that doesn't add up. We didn't trace what each head at *to* reads. Lesson [8.2](../../../chapter8_automated_circuits/instructions/pages/02_[8.2]_Attribution_Patching_and_EAP.md) finds the same problem for the edges of another circuit.
+The last row swaps the word with the gap once more, but holds the five heads at *cabinet* at their old outputs. What does it tell you?
+
+<details><summary>Which word is it?</summary>
+
+It's *to*, the little word after the noun. On the map, its heads add up to 0.7. Together they cost 3.2 [2.9, 3.5]. With the five at *cabinet* held, that shrinks to 0.4. So the noun's number is parked at *to*, and the five pick it up from there. The two groups are stops on the same route. That's also why 6.3 and 4.2 don't add up to 7.1, which is what all heads cost together.
+
+</details>
+
+**Your move, part two.** Did the map miss one strong head at this word, or many weak ones? Take the 20 heads there that are largest on the map, and write `climb(cells, fall)`. It swaps the first one, then the first two together, and so on. `fall(some)` swaps a list of cells in one run and returns how far the lead falls. Return two lists with one number per step:
+
+- what these cells cost one at a time, added up
+- what they cost together
+
+**Predict once more:** all 144 heads at this word cost 3.2. How many of them do you need for half of that?
+
+<details><summary>Hint</summary>
+
+For the first list, you need every cell on its own once, so call `fall([cell])` for each. For the second, call `fall(cells[:count])`.
+
+</details>
+
+```bash
+python -m research_track.blocks.B11.w52 --climb
+```
+
+Compare the first three steps. What does the second head add on the map, and what does it add in the run?
+
+<details><summary>Help - what does the climb tell me?</summary>
+
+![The map of single heads, and the heads at "to" swapped one after another](figures/W52.png)
+
+Three heads are enough for half. The map gave them 0.5, and together they cost 1.8. The blue line never gets past 0.8, while the orange one climbs to 3.1.
+
+**It works like a vote.** Several heads copy the noun's number to *to*. Swap one, and the others outvote it. Each further swap then counts for more, because fewer honest votes are left: the second head adds 0.2 on the map and 0.7 in the run, and the third adds 0.1 and 1.0. A map of single swaps can't show that.
+
+**What does the test cost?** The first two rows took two runs per sentence instead of 720, so 128 runs and a few seconds. You also need something to swap in: the twins' outputs for every cell, 14 MB here. Suppose you want to save memory and keep only *cabinet*, since that's where the map is dark. That's 2 MB. You can still swap the five, and the result still looks great. You can no longer swap the 715. **What you throw away decides which mistakes you can still find.**
+
+**One limit.** This is one model and one kind of five-word sentence, and we swapped only attention heads. The vote is our explanation of a sum that doesn't add up. We didn't trace what each head at *to* reads. Lesson [8.2](../../../chapter8_automated_circuits/instructions/pages/02_[8.2]_Attribution_Patching_and_EAP.md) finds the same problem for the edges of another circuit.
 
 If a paper shows you a map of single heads, ask for two more numbers: the top heads together, and everything else together.
 
 </details>
 
-**Break it.** This version forgets to remove its hooks. The first result still looks right. Which row of the output tells you that something is wrong?
+**Break it.** This version forgets to remove its hooks. The first row still looks right. Which row tells you for sure that something is wrong?
 
 <details><summary>Help - what should I see?</summary>
 
-"The five" still gives 6.3. After that, every run carries the earlier swaps along, so "everything else" now costs 7.1, which looks like an even better discovery. The control gives it away. Five random heads should do nothing, and suddenly they cost 7.1 as well. Always keep one control whose answer you know.
+The third. "The five" still gives 6.3. After that, every run carries the earlier swaps along, so the other 715 now cost 7.1, which looks like an even better discovery. But the heads at *The* cost 7.1 too, and that can't be. Always keep one control whose answer you know.
 
 </details>
 
-**Try it yourself.** There are 144 heads at *to*. How few can you find that still cost more than 2 logits together? Position 3 is *to*, and `w52.CELLS` lists all cells.
+**Try it yourself.** In the order of the map, it takes five heads at *to* to cost more than 2 logits. Can you do it with fewer? The word *to* has position 3.
 
 ```python
 data = w52.sentences()
@@ -231,7 +274,7 @@ print((data.margin - data.score(scores)).mean())
 
 <details><summary>What we got</summary>
 
-Five are enough: 4.3, 3.7, 4.11, 6.0 and 2.9. On the map they add up to 0.6. Together they cost 2.5, and the other 139 heads at *to* cost only 0.2. So the map did rank them first at this word. It just made each of them look ten times less important than the heads at *cabinet*.
+Four are enough. 4.3, 3.7, 4.11 and 2.9 cost 2.4 together, and on the map they add up to 0.5. We also tried all 120 sets of three among the ten largest. The best one is the first three on the map, and it stops at 1.8.
 
 </details>
 
@@ -478,7 +521,7 @@ They got 79% for 42 countries. You're the second lab. What do you get?
 - `model.transformer.h` holds the twelve blocks. Each has `register_forward_pre_hook(function)`.
 - If a name becomes several tokens, keep the last one's state. The paragraph should have said so. That's one decision we make for you.
 
-Work from the paragraph alone. Every time it leaves a decision to you, write the decision down. And don't tune: if you don't get 79%, that's a result too.
+Work from the paragraph alone. Every time it leaves a decision to you, write the decision down. And don't tune: if you don't get 79%, that's a result too. Fixing code that doesn't do what you decided is a repair. Changing a decision because the number looks low is tuning.
 
 <details><summary>Hint</summary>
 
@@ -489,10 +532,11 @@ To find the *x*, compare the prompt's token ids with the id of `" x"`.
 </details>
 
 ```bash
+# From the command line, this runs our own first try.
 python -m research_track.blocks.B11.w55 --first-try
 ```
 
-That command runs our own first try. In the notebook it's yours. Before you change anything, write down three things: your number, every decision you made, and the decision you'd look at first.
+Before you change anything, write down three things: your number, every decision you made, and the decision you'd look at first.
 
 <details><summary>Open this once you have a number: six decisions we found</summary>
 
@@ -511,7 +555,7 @@ The paragraph makes none of these. Both answers are sensible, and people really 
 
 Six decisions with two answers each make 64 ways to follow the same paragraph. We ran them all.
 
-**Your move, part two.** You may add one sentence to the paragraph. Write it, and note the numbers of the decisions it settles. Then write `leftover(scores, settled)`, which measures how much doubt your sentence leaves.
+**Your move, part two.** You may add one sentence to the paragraph. Write it down, and note the numbers of the decisions it settles. Then write `leftover(scores, settled)`, which measures how much doubt your sentence leaves.
 
 - `scores` has shape `[2, 2, 2, 2, 2, 2]`, one direction per decision. Index 0 is always what our colleague did. So `scores[0, 0, 0, 0, 0, 0]` is the original, and `scores[1, 0, 0, 0, 0, 0]` differs from it only in decision 0.
 - `settled` lists the decisions that your sentence settles, for example `[1, 2]`.
@@ -542,7 +586,13 @@ Only 8 of the 64 ways land within ten points of 79%. 24 of them never name the c
 
 The space makes this worse, not better. With a space in front, each of the 42 names is a single token. Without it, 25 names fall apart, like *C* + *uba*. Their last token isn't in the first position, so it escapes the problem. That's how two odd decisions together can get 33%, while the first alone gets 0%.
 
-**What should the paragraph have said?** The second big decision is what "layer 1" means. Many papers number the states and most code numbers the blocks, so the same words can be one block apart. That costs 34 points on average.
+**What should the paragraph have said?** The second big decision is what "layer 1" means. Many papers number the states and most code numbers the blocks, so the same words can be one block apart. That costs 34 points on average. Later isn't simply worse, though. This is the original again, with the state put in at five depths:
+
+| Put in after | 1 block | 2 blocks | 3 blocks | 4 blocks | 5 blocks |
+|:--|--:|--:|--:|--:|--:|
+| Right | 79% | 12% | 38% | 79% | 71% |
+
+Three heads in block 3 (heads 3.2, 3.6 and 3.7) normally look one word back, from *is* to *x*. If the state has come in after one block, they find it. If it comes in after two or three, they look away. After four, they've already done their work.
 
 | The paragraph also settles | Scores that are left | Average distance to 79% |
 |:--|--:|--:|
@@ -553,7 +603,7 @@ The space makes this worse, not better. With a space in front, each of the 42 na
 
 One sentence does it: *The name comes after the start token, and layer n is the state after n blocks.*
 
-**The 64 dots aren't 64 people.** Decisions 4 and 5 hardly matter, so these are really 16 different experiments, each drawn four times. Six of the 16 get nothing. And real people don't choose at random. To see what a reader does, we gave only the paragraph and the list of countries to eight AI agents. The triangles are their first results.
+**The 64 dots aren't 64 people.** Decisions 4 and 5 hardly matter, so these are really 16 different experiments, each drawn four times. Six of the 16 get nothing. And real people don't choose at random. To see what a reader does, we gave only the paragraph and the list of countries to eight AI agents. The numbers in the dots count their first results.
 
 | Agents | First try | What was different | What they reported in the end |
 |:--|--:|:--|--:|
@@ -563,11 +613,11 @@ One sentence does it: *The name comes after the start token, and layer n is the 
 | 5 | 38% | counted layers from 0 | 38% |
 | 6 and 8 | 64% | no space | 64% |
 
-Two of eight were within ten points at first, and four of eight in the end. Agents 5 and 6 even saw 79% when they tried other settings. They reported their own lower number anyway, because they didn't want to pick a setting for its score. That's good practice, and it's also how a true result can "fail to replicate" without anyone making a mistake. (All eight are versions of Claude, so they aren't eight independent people either.)
+Agents 1 and 2 got *the* for every country, looked at the states and found the missing token, before they knew what it would do to the score. That's a repair. Agents 5 and 6 saw 79% when they tried other settings, but the score was their only reason to switch. So they reported their own lower number. That's good practice, and it's also how a true result can "fail to replicate" without anyone making a mistake. (All eight are versions of Claude, so they aren't eight independent people.)
 
-**Your library decides for you.** Hugging Face doesn't put the start token in front of a GPT-2 text. TransformerLens does. Neither tells you. The same position spoils other numbers too. In our prompt, the first of 27 positions holds more than 98% of the total squared length, so an average over "all tokens" is mostly that one token. Lessons 6.5, 7.2, 10.2 and 10.3 all leave the first position out. If you average over tokens, say whether you did.
+**Your library decides for you.** Hugging Face doesn't put the start token in front of a GPT-2 text. TransformerLens does. Neither warns you when you run it, but lesson 1.2 did. The same position spoils other numbers too. After four blocks, the first of our prompt's 27 positions holds more than 98% of the total squared length, so an average over "all tokens" is mostly that one token. Lessons 6.5, 7.2, 10.2 and 10.3 all leave the first position out. If you average over tokens, say whether you did.
 
-**One limit.** Nobody beats the original here, but that depends on our list of decisions. Our colleague had picked these layers because they worked best, so other layers could hardly do better. We also know that the list isn't complete, and "Try it yourself" adds a seventh decision.
+**Six decisions aren't all of them.** The countries are a decision too. Our colleague took names and capitals that are a single token each. The same recipe is right for only 46% of 48 other countries. That isn't the fault of the swap: with the names simply written in the prompt, GPT-2 gets 79% for our 42 and 50% there. Someone tidy might also shorten each state to the length of the one it replaces, and then one of the other ways gets 81% and passes the original. The list is never finished. Name the decisions that moved your number.
 
 </details>
 
@@ -601,20 +651,20 @@ The space before the name. Its typical size falls from 13 points to 1. Leaving i
 
 </details>
 
-**Try it yourself.** Here's a seventh decision. The kept state is longer than the state it replaces, so someone tidy might shorten it to the same length first. The paragraph wouldn't mention that either. `w55.seventh_choice()` runs the original's settings with and without this step, for all four meanings of the two layers. Will the original's 79% go up or down? And can one of the others now beat it?
+**Try it yourself.** Put in after two blocks, the state gets 12%, because the heads after it look away. Is the country lost this time? `look_back` makes the words after *x* look where they look in the plain prompt, in the blocks you name.
+
+```python
+print(w55.look_back(after=2, blocks=[]))
+print(w55.look_back(after=2, blocks=[3]))
+```
+
+How much comes back? Which blocks do you need? And does the same repair work for `question="language"`?
 
 <details><summary>What we got</summary>
 
-| Kept after | Put in after | As it was | Shortened |
-|:--|:--|--:|--:|
-| 4 blocks | 1 block | 79% | 76% |
-| 4 blocks | 2 blocks | 12% | 67% |
-| 5 blocks | 1 block | 71% | 12% |
-| 5 blocks | 2 blocks | 38% | 81% |
+It was there again. One repaired block is enough for 76%, and it can be block 2 or block 3. With both, GPT-2 gets 81%, one country more than the original. For languages the hole costs even more (86% falls to 18%), and one repaired block brings back 86% or 89%.
 
-The original loses one country. The way that differs in both layers now gets 81%, so it passes the original by one country. The same step rescues two ways and ruins a third, and we don't know why it ruins that one. A list of open decisions is never finished. What you can do is name the ones that moved your number.
-
-You can also ask for the language with `w55.experiment(leftover, question="language")`. The original gets 86% of 28 countries, and the 64 ways again run from 0% to 86%.
+The language question is a good test for your sentence, too. `w55.experiment(leftover, question="language")` runs all 64 ways for 28 countries. They also get 0% to 86%, but the sentence that left 7 points of doubt for capitals leaves 21 here.
 
 </details>
 

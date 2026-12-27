@@ -28,10 +28,12 @@ NOUNS = (
 ).split()
 LINKS = "to near behind from".split()
 PLACES = "cabinet house station garden office school hotel museum".split()
-WORDS = ("The", "noun", "link", "the", "place")  # positions 1 to 5, after GPT-2's start token
-NOUN, LINK, LAST = 2, 3, 5
+# Positions 1 to 5, named after one of the sentences. Position 0 comes before the first word.
+WORDS = ("The", "keys", "to", "the", "cabinet")
+TO, LAST = 3, 5
 CELLS = [(layer, head, p) for layer in range(12) for head in range(12) for p in range(1, 6)]
 TOP = 5
+CLIMB = 20  # how many heads at "to" we swap, one after another
 
 Cell = tuple[int, int, int]
 
@@ -59,6 +61,18 @@ def patch_together(model, tokens: Tensor, donor: Sequence[Tensor], cells: Sequen
     finally:
         for hook in hooks:
             hook.remove()
+
+
+def climb(cells: Sequence[Cell], fall: Callable[[Sequence[Cell]], float]) -> tuple[list, list]:
+    """Swap the first cell, then the first two together, and so on.
+
+    `fall(some)` swaps `some` cells in one run, and returns how far the right verb's lead falls.
+    Return two lists with one number per step: what these cells cost one at a time, added up, and
+    what they cost together.
+    """
+    alone = [fall([cell]) for cell in cells]
+    steps = range(1, len(cells) + 1)
+    return [sum(alone[:count]) for count in steps], [fall(cells[:count]) for count in steps]
 
 
 # The sentences
@@ -156,68 +170,57 @@ def single_map(at_once: int = 4) -> dict:
     }
 
 
-# The experiment
+# The experiments
 
 
-@torch.no_grad()
+@cache
+def effects() -> Tensor:
+    """The map: how far the lead falls if you swap one cell, `[layer, head, word]`."""
+    return torch.tensor(core.saved("W52_map")["effects"])
+
+
+def ranked(position: int | None = None) -> list[Cell]:
+    """All cells, or those at one position, the largest effect on the map first."""
+    size = lambda cell: abs(effects()[cell[0], cell[1], cell[2] - 1].item())  # noqa: E731
+    return sorted((c for c in CELLS if position in (None, c[2])), key=size, reverse=True)
+
+
+def swap(
+    patch_together: Callable[..., Tensor],
+    cells: Sequence[Cell],
+    donor: Sequence[Tensor] | None = None,
+) -> dict:
+    """Swap these cells in one run of all sentences. What does the map say, and what happens?"""
+    data = sentences()
+    with torch.no_grad():
+        scores = patch_together(data.model, data.tokens, donor or data.donor, cells)
+    margin = data.score(scores)
+    mean, low, high = data.by_noun(data.margin - margin)
+    return {
+        "cells": len(cells),
+        "map": sum(effects()[layer, head, p - 1].item() for layer, head, p in cells),
+        "together": mean,
+        "interval": [low, high],
+        "wrong verb": (margin < 0).double().mean().item(),
+    }
+
+
 def experiment(patch_together: Callable[..., Tensor] = patch_together) -> dict:
-    """Test a map of single heads with two more runs of every sentence."""
-    data, saved = sentences(), core.saved("W52_map")
-    effects = torch.tensor(saved["effects"])
-
-    def map_says(cells: Sequence[Cell]) -> float:
-        return sum(effects[layer, head, position - 1].item() for layer, head, position in cells)
-
-    def together(cells: Sequence[Cell], donor: Sequence[Tensor] = data.donor) -> dict:
-        scores = patch_together(data.model, data.tokens, donor, cells)
-        margin = data.score(scores)
-        mean, low, high = data.by_noun(data.margin - margin)
-        wrong = (margin < 0).double().mean().item()
-        return {
-            "cells": len(cells),
-            "map": map_says(cells),
-            "together": mean,
-            "interval": [low, high],
-            "wrong verb": wrong,
-        }
-
-    size = lambda cell: abs(effects[cell[0], cell[1], cell[2] - 1].item())  # noqa: E731
-    ranked = sorted(CELLS, key=size, reverse=True)
-    top = ranked[:TOP]
+    """Test a map of single heads with two more runs of every sentence, and two controls."""
+    data, saved, top = sentences(), core.saved("W52_map"), ranked()[:TOP]
     started = time.perf_counter()
-    two = {
-        "the five": together(top),
-        "everything else": together([cell for cell in CELLS if cell not in top]),
+    rows = {
+        "the five": swap(patch_together, top),
+        "the other 715": swap(patch_together, [cell for cell in CELLS if cell not in top]),
     }
     seconds = time.perf_counter() - started
-    at_word = {
-        word: together([cell for cell in CELLS if cell[2] == position])
-        for position, word in enumerate(WORDS, start=1)
-    }
-    # Swap the heads at the word after the noun, and give the five their own old outputs back.
-    held = [outputs.clone() for outputs in data.donor]
-    for layer, head, position in top:
-        held[layer][:, position, head] = data.outputs[layer][:, position, head]
-    link = [cell for cell in CELLS if cell[2] == LINK]
-    chooser = random.Random(0)
-    others = [
-        [(at, chooser.choice([h for h in range(12) if (at, h, p) not in ranked[:20]]), p)]
-        for _ in range(8)
-        for at, _, p in top
-    ]
-    controls = [
-        together([cell for group in others[i : i + TOP] for cell in group])["together"]
-        for i in range(0, len(others), TOP)
-    ]
-    largest = [cell for cell in ranked if cell in link][:TOP]
-    at_the_link = {
-        "at the link": [f"{at}.{head}" for at, head, _ in largest],
-        "the five largest at the link": together(largest),
-        "the others at the link": together([cell for cell in link if cell not in largest]),
-        "at the link, the five held": together(link + top, held)["together"],
-    }
-    for block in data.model.transformer.h:  # in case your function left a hook behind
-        block.attn.c_proj._forward_pre_hooks.clear()
+    rows["all heads at “The”"] = swap(patch_together, [c for c in CELLS if c[2] == 1])
+    chooser, others = random.Random(0), []
+    for _ in range(8):  # other heads in the layers of the five, at the same words
+        free = lambda at, p: [h for h in range(12) if (at, h, p) not in ranked()[:20]]  # noqa: E731
+        others.append([(at, chooser.choice(free(at, p)), p) for at, _, p in top])
+    controls = [swap(patch_together, cells)["together"] for cells in others]
+    core.clear_hooks()  # in case your function left some behind
     kept = sum(outputs.numel() * outputs.element_size() for outputs in data.donor)
     return {
         "sentences": len(data.texts),
@@ -226,12 +229,10 @@ def experiment(patch_together: Callable[..., Tensor] = patch_together) -> dict:
         "wrong verb for the twin": (data.other < 0).double().mean().item(),
         "total": (data.margin - data.other).mean().item(),
         "top": [
-            {"head": f"{at}.{head}", "word": WORDS[p - 1], "map": effects[at, head, p - 1].item()}
-            for at, head, p in ranked[: TOP + 1]
+            {"head": f"{at}.{head}", "word": WORDS[p - 1], "map": effects()[at, head, p - 1].item()}
+            for at, head, p in ranked()[: TOP + 1]
         ],
-        "two runs": two,
-        "at each word": at_word,
-        **at_the_link,
+        "rows": rows,
         "five other heads": controls,
         "map runs": saved["runs"],
         "map seconds": saved["seconds"],
@@ -241,86 +242,129 @@ def experiment(patch_together: Callable[..., Tensor] = patch_together) -> dict:
     }
 
 
+def by_word(patch_together: Callable[..., Tensor] = patch_together) -> dict:
+    """Swap all 144 heads at one word, for each of the five words."""
+    data, top = sentences(), ranked()[:TOP]
+    rows = {
+        word: swap(patch_together, [cell for cell in CELLS if cell[2] == position])
+        for position, word in enumerate(WORDS, start=1)
+    }
+    # Swap the heads at "to" once more, but give the five at "cabinet" their own old outputs back.
+    held = [outputs.clone() for outputs in data.donor]
+    for layer, head, position in top:
+        held[layer][:, position, head] = data.outputs[layer][:, position, head]
+    rows["to, the five held"] = swap(patch_together, [*ranked(TO), *top], held)
+    core.clear_hooks()
+    return rows
+
+
+def at_to(
+    patch_together: Callable[..., Tensor] = patch_together,
+    climb: Callable[..., tuple[list, list]] = climb,
+) -> dict:
+    """Swap the heads at "to" one after another, in the order of the map."""
+    cells = ranked(TO)
+    added, together = climb(cells[:CLIMB], lambda some: swap(patch_together, some)["together"])
+    core.clear_hooks()
+    return {
+        "heads": [f"{at}.{head}" for at, head, _ in cells[:CLIMB]],
+        "added": list(added),
+        "together": list(together),
+        "all": swap(patch_together, cells),
+    }
+
+
 # What we print and draw
 
 
-def summary(result: dict) -> str:
-    count = result["sentences"]
-    lines = [
-        f"{count} sentences like {result['example'][0]!r}. Swapping every head turns the verb "
-        f"around and costs {result['total']:.1f} logits.",
-        f"The map: {result['map runs']:,} runs, {result['map seconds']:.0f} s. "
-        f"The two checks: {2 * count} runs, {result['two runs, seconds']:.0f} s.",
-        "",
-        f"{'':<22}{'cells':>6}{'map adds up to':>16}{'swapped together':>18}{'95% interval':>16}"
-        f"{'wrong verb':>12}",
-    ]
-    rows = {**result["two runs"]}
-    rows |= {f"all heads at “{word}”": row for word, row in result["at each word"].items()}
+def table(rows: dict[str, dict]) -> list[str]:
+    lines = [f"{'':<22}{'cells':>6}{'map adds up to':>16}{'swapped together':>18}{'95% interval':>16}"
+             f"{'wrong verb':>12}"]  # fmt: skip
     for name, row in rows.items():
         low, high = row["interval"]
         lines.append(
             f"{name:<22}{row['cells']:>6}{row['map']:>16.1f}{row['together']:>18.1f}"
-            f"{f'{low:.1f} to {high:.1f}':>16}{100 * row['wrong verb']:>11.0f}%"
+            f"{f'{low:.1f} to {high:.1f}':>16}{100 * row['wrong verb']:>11.0f}%".replace("-0.0", "0.0")
         )
+    return lines
+
+
+def summary(result: dict) -> str:
+    count = result["sentences"]
     low, high = min(result["five other heads"]), max(result["five other heads"])
-    lines += [
+    lines = [
+        f"{count} sentences like {result['example'][0]!r}. Swapping every head turns the verb "
+        f"around and costs {result['total']:.1f} logits.",
+        f"The map: {result['map runs']:,} runs, {result['map seconds']:.0f} s. "
+        f"The first two rows: {2 * count} runs, {result['two runs, seconds']:.0f} s.",
         "",
-        f"The heads at “link” again, with the five held at their old outputs: "
-        f"{result['at the link, the five held']:.1f}.",
-        f"Five other heads in the same layers, at the last word: {low:.1f} to {high:.1f}.",
+        *table(result["rows"]),
+        "",
+        f"Eight sets of five other heads at “cabinet”: {low:.1f} to {high:.1f}.",
         f"The twins' head outputs take {result['kept, MB']:.0f} MB, or "
         f"{result['kept for the last word only, MB']:.0f} MB for the last word only.",
     ]
     return "\n".join(lines).replace("-0.0", "0.0")
 
 
+def word_summary(rows: dict) -> str:
+    return "\n".join(table({f"all heads at “{word}”" if word in WORDS else word: row
+                            for word, row in rows.items()}))  # fmt: skip
+
+
+def climb_summary(result: dict) -> str:
+    lines = [f"{'heads at “to”':<18}{'the last one':>14}{'added up':>10}{'together':>10}"]
+    rows = zip(result["heads"], result["added"], result["together"], strict=True)
+    lines += [
+        f"the first {count:<8}{head:>14}{added:>10.1f}{together:>10.1f}"
+        for count, (head, added, together) in enumerate(rows, start=1)
+        if count <= 6 or count % 5 == 0
+    ]
+    whole = result["all"]
+    return "\n".join([*lines, f"{'all 144':<32}{whole['map']:>10.1f}{whole['together']:>10.1f}"])
+
+
 def draw(result: dict) -> Figure:
-    """The map of single cells, and what happens when they are swapped together."""
-    effects = torch.tensor(core.saved("W52_map")["effects"]).flatten(0, 1).T
+    """The map of single cells, and the heads at "to" swapped one after another."""
+    cells = effects().flatten(0, 1).T
     figure, (left, right) = plt.subplots(
-        1, 2, figsize=(9.8, 4.2), width_ratios=(1.25, 1), layout="constrained"
+        1, 2, figsize=(9.8, 4.2), width_ratios=(1.15, 1), layout="constrained"
     )
-    for row, values in enumerate(effects.tolist()):
-        colors = [core.INK if value > 0.4 else core.BLUE for value in values]
+    five = [(12 * at + head, p - 1) for at, head, p in ranked()[:TOP]]
+    for row, values in enumerate(cells.tolist()):
+        colors = [core.INK if (x, row) in five else core.BLUE for x in range(144)]
         left.scatter(range(144), [row] * 144, s=[3 + 170 * abs(v) for v in values], c=colors)
     for place in range(0, 145, 12):
         left.axvline(place - 0.5, color=core.GRID, linewidth=0.8, zorder=0)
-    left.set_yticks(range(5), ["The", "keys", "to", "the", "cabinet"])
+    left.text(112, 3.55, "the five largest", color=core.INK, ha="center", fontweight="bold")
+    left.set_yticks(range(5), WORDS)
     left.set_ylim(4.6, -0.6)
     left.set_xticks([12 * layer + 5.5 for layer in range(0, 12, 2)], range(0, 12, 2))
     left.set_xlabel("Layer, with 12 heads each", color=core.MUTED)
-    left.set_title("One head at a time: dot size is its effect", loc="left", fontsize=10.5)
+    left.set_title("The map: dot size is the effect of one head", loc="left", fontsize=10.5)
     core.style(left, grid="")
     left.tick_params(axis="y", colors=core.INK, labelsize=11)
-    rows = {
-        "the five\nlargest": result["two runs"]["the five"],
-        "everything\nelse": result["two runs"]["everything else"],
-        "only the heads\nat “to”": result["at each word"]["link"],
-    }
-    for x, row in enumerate(rows.values()):
-        low, high = row["interval"]
-        bars = ((-0.2, row["map"], core.BLUE), (0.2, row["together"], core.ORANGE))
-        for shift, value, color in bars:
-            right.bar(x + shift, value, 0.36, color=color)
-            label = f"{value:.1f}"
-            right.text(x + shift, 0.12, label, ha="center", color="white", fontweight="bold")
-        error = [[row["together"] - low], [high - row["together"]]]
-        right.errorbar(x + 0.2, row["together"], yerr=error, color=core.INK, linewidth=1.2)
-    right.axhline(result["total"], color=core.MUTED, linewidth=1, linestyle="--")
-    right.text(2.45, result["total"] + 0.12, "every head", ha="right", color=core.MUTED)
-    right.bar(0, 0, color=core.BLUE, label="single effects, added up")
-    right.bar(0, 0, color=core.ORANGE, label="swapped together")
-    right.set_ylim(0, 9.6)
-    right.set_xticks(range(3), rows)
+    count, whole = range(len(result["added"]) + 1), result["all"]["together"]
+    right.axhline(whole, color=core.MUTED, linewidth=1, linestyle="--")
+    right.text(0.2, whole + 0.06, "all 144 heads at “to”", color=core.MUTED, va="bottom")
+    for values, color, label in (
+        (result["together"], core.ORANGE, "swapped together"),
+        (result["added"], core.BLUE, "one at a time,\nadded up"),
+    ):
+        right.plot(count, [0, *values], "o-", color=color, linewidth=2.2, markersize=5)
+        right.annotate(label, (count[-1], values[-1]), (6, 0), textcoords="offset points",
+                       color=color, va="center")  # fmt: skip
+    right.set_xlim(0, len(count) + 5.5)
+    right.set_ylim(0, 3.7)
+    right.set_yticks(range(4))
+    right.set_xticks(range(0, len(count), 5))
+    right.set_xlabel("Heads swapped at “to”, the largest on the map first", color=core.MUTED)
     right.set_ylabel("The right verb's lead falls by (logits)", color=core.MUTED)
-    right.legend(frameon=False, loc="upper right", labelcolor=core.INK)
     core.style(right, grid="y")
-    right.tick_params(axis="x", colors=core.INK)
     return core.titled(figure, "One at a time, the heads at “to” look useless")
 
 
-# Check your function
+# Check your functions
 
 
 @torch.no_grad()
@@ -364,6 +408,31 @@ def check(patch_together: Callable[..., Tensor]) -> None:
     print("patch_together passes all checks.")
 
 
+def check_climb(climb: Callable[..., tuple[list, list]]) -> None:
+    cells = [(layer, 0, TO) for layer in range(5)]
+    worth = dict(zip(cells, (0.5, -0.2, 0.4, 0.1, 0.3), strict=True))
+
+    def fall(some: Sequence[Cell]) -> float:
+        assert isinstance(some, (list, tuple)) and all(cell in worth for cell in some), (
+            "Give `fall` a list of cells. For a single one, that's `[cell]`."
+        )
+        return sum(worth[cell] for cell in some) * len(some)  # more than the sum of its parts
+
+    answer = climb(cells, fall)
+    assert len(answer) == 2 and all(len(part) == len(cells) for part in answer), (
+        "Return two lists with one number per step: added up, and together."
+    )
+    added, together = ([float(value) for value in part] for part in answer)
+    parts = [sum(list(worth.values())[:count]) for count in range(1, 6)]
+    wanted = [count * part for count, part in enumerate(parts, start=1)]
+    near = lambda one, other: all(abs(a - b) < 1e-6 for a, b in zip(one, other, strict=True))  # noqa: E731
+    assert not near(added, wanted) or not near(together, parts), "The two lists changed places."
+    assert not near(added, list(worth.values())), "Add up the single effects as you go."
+    assert near(added, parts), "First list: the sum of what the first cells do one at a time."
+    assert near(together, wanted), "Second list: swap the first cells in one run, with `fall`."
+    print("climb passes all checks.")
+
+
 def by_hand(tokens: Tensor, donor: Sequence[Tensor], cells: Sequence[Cell]) -> Tensor:
     """The same run without hooks, for the check."""
     _, model = core.load()
@@ -397,23 +466,49 @@ def leaves_hooks(model, tokens, donor, cells):
         model.transformer.h[layer].attn.c_proj.register_forward_pre_hook(swap)
     return model(tokens).logits[:, -1]
 '''
-BROKEN_RUN = "show(w52, w52.experiment(leaves_hooks))"
+BROKEN_RUN = "print(w52.summary(w52.experiment(leaves_hooks)))"
 STEPS = [
     core.Step(
         write=("patch_together",),
         run="""
 w52.check(patch_together)
-show(w52, w52.experiment(patch_together))
+print(w52.summary(w52.experiment(patch_together)))
 """,
-    )
+    ),
+    core.Step(run="print(w52.word_summary(w52.by_word(patch_together)))"),
+    core.Step(
+        write=("climb",),
+        run="""
+w52.check_climb(climb)
+result = w52.at_to(patch_together, climb)
+w52.draw(result)
+print(w52.climb_summary(result))
+""",
+    ),
 ]
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(add_help=False)
-    parser.add_argument("--map", action="store_true")
-    options, rest = parser.parse_known_args()
+    for name in ("--map", "--by-word", "--climb", "--save"):
+        parser.add_argument(name, action="store_true")
+    options = parser.parse_args()
     if options.map:
         text = json.dumps(core.readable(single_map()), separators=(", ", ": ")) + "\n"
         (core.HERE / "results" / "W52_map.json").write_text(text, encoding="utf-8")
-    core.command("W52", experiment, summary, draw, rest)
+    everything = not (options.by_word or options.climb) or options.save
+    parts = {}
+    if everything:
+        parts["map"] = core.readable(experiment())
+        print(summary(parts["map"]))
+    if options.by_word or options.save:
+        parts["words"] = core.readable(by_word())
+        print(word_summary(parts["words"]))
+    if options.climb or options.save:
+        parts["climb"] = core.readable(at_to())
+        print(climb_summary(parts["climb"]))
+    if options.save:
+        text = json.dumps(parts, indent=1) + "\n"
+        (core.HERE / "results" / "W52.json").write_text(text, encoding="utf-8")
+        plt.switch_backend("Agg")
+        draw(parts["climb"]).savefig(core.HERE / "figures" / "W52.png", dpi=150, facecolor="white")

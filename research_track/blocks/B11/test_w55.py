@@ -40,21 +40,32 @@ def way_by_way(scores, settled):
     gaps = [
         abs(scores[way] - scores[(0,) * scores.ndim])
         for way in product((0, 1), repeat=scores.ndim)
-        if all(way[choice] == 0 for choice in settled)
+        if all(way[axis] == 0 for axis in settled)
     ]
     return sum(gaps) / len(gaps)
 
 
 def one_index_at_a_time(scores, settled):
     kept = scores
-    for choice in sorted(settled, reverse=True):
-        kept = kept.select(choice, 0)
+    for axis in sorted(settled, reverse=True):
+        kept = kept.select(axis, 0)
     return (kept - scores.flatten()[0]).abs().mean()
 
 
-@pytest.mark.parametrize("answer", [w55.leftover, way_by_way, one_index_at_a_time])
-def test_check_accepts_correct_answers(answer):
+def six_nested_loops(scores, settled):
+    gaps = []
+    for a, b, c, d, e, f in product((0, 1), repeat=6):
+        if not any((a, b, c, d, e, f)[axis] for axis in settled):
+            gaps.append(abs(scores[a, b, c, d, e, f] - scores[0, 0, 0, 0, 0, 0]).item())
+    return sum(gaps) / len(gaps)
+
+
+@pytest.mark.parametrize(
+    "answer", [w55.leftover, way_by_way, one_index_at_a_time, six_nested_loops]
+)
+def test_check_accepts_correct_answers(answer, capsys):
     w55.check(answer)
+    assert "passes all checks" in capsys.readouterr().out
 
 
 def signed(scores, settled):
@@ -65,6 +76,11 @@ def signed(scores, settled):
 def keeps_the_others(scores, settled):
     index = tuple(slice(None) if c in settled else 0 for c in range(scores.ndim))
     return (scores[index] - scores.flatten()[0]).abs().mean()
+
+
+def around_the_average(scores, settled):
+    index = tuple(0 if c in settled else slice(None) for c in range(scores.ndim))
+    return (scores[index] - scores[index].mean()).abs().mean()
 
 
 def changes_its_input(scores, settled):
@@ -80,6 +96,7 @@ def changes_its_input(scores, settled):
         (keeps_the_others, "agree with the original"),
         (lambda scores, settled: w55.leftover(scores, ()), "agree with the original"),
         (lambda scores, settled: abs(signed(scores, settled)), "before you average"),
+        (around_the_average, "not to the average"),
         (changes_its_input, "changed `scores`"),
     ],
 )
@@ -88,78 +105,136 @@ def test_check_names_the_mistake(mistake, message):
         w55.check(mistake)
 
 
-def test_a_first_try_may_give_any_words_but_must_clean_up(gpt2):
-    w55.check_rebuild(w55.rebuild)
-    w55.check_rebuild(all_in_one_batch)
-    handles = []
+def lab(start=False, space=True, read=4, write=1, begin=False, token=-1, place=None, text=None,
+        change=lambda state, kept: kept, returns=lambda tokenizer, scores: tokenizer.decode(scores.argmax())):  # fmt: skip
+    """One way to rebuild the experiment. The last arguments put mistakes into it."""
 
-    def forgets_the_hook(tokenizer, model, countries):
-        words = w55.rebuild(tokenizer, model, countries)
-        block = model.transformer.h[3]
-        handles.append(block.register_forward_pre_hook(lambda _, args: (2 * args[0],)))
+    def rebuild(tokenizer, model, countries):
+        words = []
+        for country in countries:
+            prompt = torch.tensor([core.tokens(text(country) if text else w55.PROMPTS["capital"], begin)])
+            name = torch.tensor([core.tokens(" " * space + country, start)])
+            kept = model(name, output_hidden_states=True).hidden_states[read][0, token]
+
+            def put_in(block, args, kept=kept):
+                states = args[0].clone()
+                at = prompt[0].tolist().index(tokenizer(" x").input_ids[0]) if place is None else place
+                states[:, at] = change(states[:, at], kept)
+                return (states,)
+
+            hook = None if text else model.transformer.h[write].register_forward_pre_hook(put_in)
+            words.append(returns(tokenizer, model(prompt).logits[0, -1]))
+            if hook:
+                hook.remove()
         return words
 
-    try:
-        with pytest.raises(AssertionError, match="remove your hooks"):
-            w55.check_rebuild(forgets_the_hook)
-    finally:
-        for handle in handles:
-            handle.remove()
-    with pytest.raises(AssertionError, match="not token ids"):
-        w55.check_rebuild(lambda tokenizer, model, countries: [0] * len(countries))
+    return rebuild
 
 
 def all_in_one_batch(tokenizer, model, countries):
-    """Another honest way: names after the start token, and one batch of prompts."""
+    """Another honest way: one batch of prompts, and a hook on the output of the first block."""
     prompt = torch.tensor([core.tokens(w55.PROMPTS["capital"])] * len(countries))
     place = prompt[0].tolist().index(tokenizer(" x").input_ids[0])
-    kept = torch.stack(
-        [
-            model(torch.tensor([core.tokens(f" {name}")]), output_hidden_states=True)
-            .hidden_states[5][0, -1]
-            for name in countries
-        ]
-    )
+    names = [torch.tensor([core.tokens(f" {name}")]) for name in countries]
+    runs = [model(name, output_hidden_states=True).hidden_states[5][0, -1] for name in names]
 
-    def replace(block, args):
-        state = args[0].clone()
-        state[:, place] = kept
-        return (state,)
+    def replace(block, args, output):
+        states = output[0] if isinstance(output, tuple) else output
+        states[:, place] = torch.stack(runs)
 
-    hook = model.transformer.h[1].register_forward_pre_hook(replace)
+    hook = model.transformer.h[0].register_forward_hook(replace)
     words = [tokenizer.decode(token) for token in model(prompt).logits[:, -1].argmax(-1)]
     hook.remove()
     return words
 
 
-def always_germany(tokenizer, model, countries):
-    return w55.rebuild(tokenizer, model, ["Germany"] * len(countries))
+def whole_words(tokenizer, model, countries):
+    """Let GPT-2 write five tokens and keep the first whole word."""
+    prompt, words = torch.tensor([core.tokens(w55.PROMPTS["capital"])]), []
+    place = prompt[0].tolist().index(tokenizer(" x").input_ids[0])
+    for country in countries:
+        name = torch.tensor([core.tokens(f" {country}")])
+        kept = model(name, output_hidden_states=True).hidden_states[4][0, -1]
+
+        def replace(block, args, kept=kept):
+            if args[0].shape[1] > place:
+                args[0][:, place] = kept
+
+        hook = model.transformer.h[1].register_forward_pre_hook(replace)
+        written = model.generate(prompt, max_new_tokens=5, do_sample=False)[0, -5:]
+        hook.remove()
+        words.append(w55.first_word(tokenizer.decode(written)))
+    return words
 
 
-def forgets_to_hook(tokenizer, model, countries):
-    prompt = tokenizer(w55.PROMPTS["capital"], return_tensors="pt").input_ids
-    return [tokenizer.decode(model(prompt).logits[0, -1].argmax()) for _ in countries]
+HONEST = {
+    "ours": w55.rebuild,
+    "the original": lab(start=True, begin=True),
+    "the other answer everywhere": lab(start=False, space=False, read=5, write=2),
+    "one batch": all_in_one_batch,
+    "whole words": whole_words,
+}
 
 
-@pytest.mark.parametrize(
-    ("mistake", "message"),
-    [
-        (lambda tokenizer, model, countries: ["no idea"] * len(countries), "never read the prompt"),
-        (forgets_to_hook, "Nothing changed"),
-        (always_germany, "Every country gives the same run"),
-    ],
-)
-def test_a_first_try_has_to_replace_each_state(gpt2, mistake, message):
+@pytest.mark.parametrize("answer", HONEST.values(), ids=HONEST)
+def test_every_honest_first_try_passes(gpt2, answer, capsys):
+    w55.check_rebuild(answer)
+    assert "Your decisions aren't checked" in capsys.readouterr().out
+
+
+def written_in(country):
+    return w55.PROMPTS["capital"].replace(" x ", f" {country} ")
+
+
+def forgets_the_hook(tokenizer, model, countries):
+    words = w55.rebuild(tokenizer, model, countries)
+    model.transformer.h[3].register_forward_pre_hook(lambda _, args: (2 * args[0],))
+    return words
+
+
+MISTAKES = {
+    "the country is written in the prompt": (lab(text=written_in), "another prompt"),
+    "a hook that changes nothing": (lab(change=lambda state, kept: state), "Nothing changed"),
+    "layers the wrong way round": (lab(read=1, write=4), "layer 1"),
+    "the last word instead of x": (lab(place=-1), "and no other"),
+    "a word of the examples": (lab(place=4), "and no other"),
+    "adds the state": (lab(change=lambda state, kept: state + kept), "just as it was"),
+    "the state of the last layer": (lab(read=12), "just as it was"),
+    "the first token of the name": (lab(space=False, token=0), "its own last token"),
+    "Germany every time": (
+        lambda tokenizer, model, countries: w55.rebuild(tokenizer, model, ["Germany"] * 3),
+        "its own last token",
+    ),
+    "token ids": (lab(returns=lambda _, scores: int(scores.argmax())), "not token ids"),
+    "the wrong words": (lab(returns=lambda *_: "Paris"), "most likely next"),
+    "never runs GPT-2": (lambda tokenizer, model, names: ["no idea"] * 3, "never read the prompt"),
+    "leaves a hook": (forgets_the_hook, "Remove your hooks"),
+}
+
+
+@pytest.mark.parametrize(("mistake", "message"), MISTAKES.values(), ids=MISTAKES)
+def test_check_names_a_wrong_first_try(gpt2, mistake, message):
     with pytest.raises(AssertionError, match=message):
         w55.check_rebuild(mistake)
+
+
+def test_a_crash_does_not_spoil_the_next_try(gpt2):
+    def crashes(tokenizer, model, countries):
+        model.transformer.h[1].register_forward_pre_hook(lambda _, args: args[0][:, 99])
+        return w55.rebuild(tokenizer, model, countries)
+
+    with pytest.raises(IndexError):
+        w55.check_rebuild(crashes)
+    w55.check_rebuild(w55.rebuild)
 
 
 @pytest.mark.parametrize(
     "answer",
     [w55.swap_average, lambda states, normal: states + (normal.mean(0) - states.mean(0))],
 )
-def test_check_accepts_a_correct_swap(answer):
+def test_check_accepts_a_correct_swap(answer, capsys):
     w55.check_swap(answer)
+    assert "passes all checks" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize(
@@ -218,8 +293,8 @@ def test_a_way_matches_stock_gpt2(gpt2, start, space, read, write):
 
 def test_compare_names_what_your_answers_share():
     words = [["x", "y"] for _ in range(64)]
-    for way, choices in enumerate(product((0, 1), repeat=6)):
-        if choices[0] and not choices[3]:
+    for way, decisions in enumerate(product((0, 1), repeat=6)):
+        if decisions[0] and not decisions[3]:
             words[way] = ["the", "the"]
     found = w55.compare(["the", "the"], words, ["Berlin", "Madrid"])
     assert found["hits"] == 0 and len(found["labs"]) == 16
@@ -241,7 +316,7 @@ def result():
 def test_the_agents_first_results_are_scores_of_the_grid(result):
     recorded = core.saved("W55_agents")
     for agent in recorded["agents"]:
-        way = int("".join(map(str, agent["choices"])), 2)
+        way = int("".join(map(str, agent["decisions"])), 2)
         assert round(result["scores"][way] * recorded["countries"]) == agent["first"]
 
 
@@ -302,17 +377,40 @@ def test_the_guide_says_that_the_country_is_still_there():
     assert round(lost["length of the differences"]) == 19 and "about 19 long" in GUIDE
 
 
-def test_the_guide_reports_the_seventh_choice(result):
-    for name, (plain, shortened) in result["seventh choice"].items():
-        read, write = re.findall(r"after (\d)", name)
-        blocks = "1 block" if write == "1" else "2 blocks"
-        row = f"| {read} blocks | {blocks} | {100 * plain:.0f}% | {100 * shortened:.0f}% |"
-        assert row in GUIDE
+def test_the_guide_reports_what_is_not_on_the_list(result):
+    more = result["not on the list"]
+    row = " | ".join(f"{100 * score:.0f}%" for score in more["put in after"].values())
+    assert row == "79% | 12% | 38% | 79% | 71%" and f"| Right | {row} |" in GUIDE
+    others = more["other countries"]
+    assert others["count"] == len(w55.OTHERS) == 48 and not set(w55.OTHERS) & set(w55.ANSWERS["capital"])
+    assert f"{100 * others['put in']:.0f}% of 48 other countries" in GUIDE
+    assert f"{100 * others['name in the prompt']:.0f}% there" in GUIDE
+    assert round(100 * more["name in the prompt"]) == 79
+    best = max(more["shortened"].values())
+    assert best == more["shortened"]["kept after 5, put in after 2"] > result["original"]
+    assert f"{100 * best:.0f}%" in GUIDE
+
+
+def test_the_guide_reports_the_languages():
+    result = core.saved("W55_language")
+    assert result["countries"] == 28 and "for 28 countries" in GUIDE
+    rates = [f"{100 * score:.0f}%" for score in (min(result["scores"]), max(result["scores"]))]
+    assert rates == ["0%", "86%"] and round(100 * result["original"]) == 86
+    assert round(100 * result["sentences"]["both"]["distance"]) == 21 and "leaves 21 here" in GUIDE
+    assert round(100 * result["put in after"]["2"]) == 18 and "86% falls to 18%" in GUIDE
+
+
+@pytest.mark.parametrize(
+    ("question", "rates"), [("capital", "12 76 76 81"), ("language", "18 86 89 89")]
+)
+def test_the_words_after_x_find_it_again(question, rates):
+    texts = [w55.look_back(2, blocks, question) for blocks in ([], [2], [3], [2, 3])]
+    assert [re.search(r"for (\d+)%", text)[1] for text in texts] == rates.split()
 
 
 def test_averaging_first_hides_the_space(result):
     grid = torch.tensor(result["scores"], dtype=torch.float64).view((2,) * 6)
-    hidden = [100 * abs(broken()(grid, choice).item()) for choice in range(6)]
+    hidden = [100 * abs(broken()(grid, axis).item()) for axis in range(6)]
     assert round(hidden[w55.SPACE]) == 1 and round(hidden[w55.READ]) == 2
     assert round(hidden[w55.START]) == 36 and round(hidden[w55.WRITE]) == 34
 

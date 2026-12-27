@@ -80,13 +80,8 @@ def embed(ids: Tensor) -> Tensor:
     return model.transformer.wte(ids) + model.transformer.wpe(torch.arange(ids.shape[1]))
 
 
-def run_block(
-    index: int, resid: Tensor, earlier: KeysValues | None = None
-) -> tuple[Tensor, KeysValues]:
-    """Run one block on `[text, position, 768]`. Return the new state, keys and values.
-
-    Pass the keys and values of `earlier` positions to continue a text from the middle.
-    """
+def read_heads(index: int, resid: Tensor, earlier: KeysValues | None = None) -> tuple[Tensor, ...]:
+    """The queries, keys and values of one block, and who may look at whom."""
     _, model = load()
     block = model.transformer.h[index]
     query, key, value = (
@@ -98,8 +93,31 @@ def run_block(
         key = torch.cat([earlier[0].expand(count, -1, -1, -1), key], dim=2)
         value = torch.cat([earlier[1].expand(count, -1, -1, -1), value], dim=2)
     length, total = query.shape[2], key.shape[2]
-    causal = torch.ones(length, total, dtype=torch.bool).tril(total - length)
-    mixed = F.scaled_dot_product_attention(query, key, value, attn_mask=causal)
+    return query, key, value, torch.ones(length, total, dtype=torch.bool).tril(total - length)
+
+
+def attention(index: int, resid: Tensor, earlier: KeysValues | None = None) -> Tensor:
+    """Where the heads of one block look, as `[text, head, position, earlier position]`."""
+    query, key, _, causal = read_heads(index, resid, earlier)
+    scores = query @ key.mT / math.sqrt(WIDTH // HEADS)
+    return scores.masked_fill(~causal, -math.inf).softmax(-1)
+
+
+def run_block(
+    index: int, resid: Tensor, earlier: KeysValues | None = None, looks: Tensor | None = None
+) -> tuple[Tensor, KeysValues]:
+    """Run one block on `[text, position, 768]`. Return the new state, keys and values.
+
+    Pass the keys and values of `earlier` positions to continue a text from the middle. Pass
+    `looks` if the heads shall look somewhere else than they would.
+    """
+    _, model = load()
+    block = model.transformer.h[index]
+    query, key, value, causal = read_heads(index, resid, earlier)
+    if looks is None:
+        mixed = F.scaled_dot_product_attention(query, key, value, attn_mask=causal)
+    else:
+        mixed = looks @ value
     resid = resid + block.attn.c_proj(mixed.transpose(1, 2).flatten(2))
     return resid + block.mlp(block.ln_2(resid)), (key, value)
 

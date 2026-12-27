@@ -129,26 +129,29 @@
  },
  "first position": {
   "tokens": 27,
-  "others, length": 66.745659,
+  "others, length": 66.745674,
   "share": 0.985088
  },
- "seventh choice": {
-  "kept after 4, put in after 1": [
-   0.785714,
-   0.761905
-  ],
-  "kept after 4, put in after 2": [
-   0.119048,
-   0.666667
-  ],
-  "kept after 5, put in after 1": [
-   0.714286,
-   0.119048
-  ],
-  "kept after 5, put in after 2": [
-   0.380952,
-   0.809524
-  ]
+ "not on the list": {
+  "put in after": {
+   "1": 0.785714,
+   "2": 0.119048,
+   "3": 0.380952,
+   "4": 0.785714,
+   "5": 0.714286
+  },
+  "shortened": {
+   "kept after 4, put in after 1": 0.761905,
+   "kept after 4, put in after 2": 0.666667,
+   "kept after 5, put in after 1": 0.119048,
+   "kept after 5, put in after 2": 0.809524
+  },
+  "name in the prompt": 0.785714,
+  "other countries": {
+   "count": 48,
+   "put in": 0.458333,
+   "name in the prompt": 0.5
+  }
  },
  "states": {
   "with the start token": {
@@ -156,7 +159,7 @@
    "cosine": 0.788681
   },
   "without it": {
-   "length": 2778.026123,
+   "length": 2778.025635,
    "cosine": 0.99997
   }
  },

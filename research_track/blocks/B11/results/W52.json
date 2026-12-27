@@ -1,67 +1,94 @@
 {
- "sentences": 64,
- "example": [
-  "The keys behind the garden",
-  "The key behind the garden"
- ],
- "right verb": 1.0,
- "wrong verb for the twin": 1.0,
- "total": 7.0949,
- "top": [
-  {
-   "head": "7.4",
-   "word": "place",
-   "map": 1.752
+ "map": {
+  "sentences": 64,
+  "example": [
+   "The keys behind the garden",
+   "The key behind the garden"
+  ],
+  "right verb": 1.0,
+  "wrong verb for the twin": 1.0,
+  "total": 7.094885,
+  "top": [
+   {
+    "head": "7.4",
+    "word": "cabinet",
+    "map": 1.752
+   },
+   {
+    "head": "10.9",
+    "word": "cabinet",
+    "map": 1.352
+   },
+   {
+    "head": "8.5",
+    "word": "cabinet",
+    "map": 1.28
+   },
+   {
+    "head": "11.10",
+    "word": "cabinet",
+    "map": 0.55
+   },
+   {
+    "head": "10.5",
+    "word": "cabinet",
+    "map": 0.492
+   },
+   {
+    "head": "6.0",
+    "word": "cabinet",
+    "map": 0.32
+   }
+  ],
+  "rows": {
+   "the five": {
+    "cells": 5,
+    "map": 5.426,
+    "together": 6.328443,
+    "interval": [
+     5.955443,
+     6.747834
+    ],
+    "wrong verb": 1.0
+   },
+   "the other 715": {
+    "cells": 715,
+    "map": 1.787,
+    "together": 4.212031,
+    "interval": [
+     3.897146,
+     4.509168
+    ],
+    "wrong verb": 0.703125
+   },
+   "all heads at \u201cThe\u201d": {
+    "cells": 144,
+    "map": 0.0,
+    "together": 0.0,
+    "interval": [
+     0.0,
+     0.0
+    ],
+    "wrong verb": 0.0
+   }
   },
-  {
-   "head": "10.9",
-   "word": "place",
-   "map": 1.352
-  },
-  {
-   "head": "8.5",
-   "word": "place",
-   "map": 1.28
-  },
-  {
-   "head": "11.10",
-   "word": "place",
-   "map": 0.55
-  },
-  {
-   "head": "10.5",
-   "word": "place",
-   "map": 0.492
-  },
-  {
-   "head": "6.0",
-   "word": "place",
-   "map": 0.32
-  }
- ],
- "two runs": {
-  "the five": {
-   "cells": 5,
-   "map": 5.426,
-   "together": 6.3284,
-   "interval": [
-    5.9554,
-    6.7478
-   ],
-   "wrong verb": 1.0
-  },
-  "everything else": {
-   "cells": 715,
-   "map": 1.787,
-   "together": 4.212,
-   "interval": [
-    3.8971,
-    4.5092
-   ],
-   "wrong verb": 0.7031
-  }
+  "five other heads": [
+   -0.03281,
+   -0.030551,
+   -0.048975,
+   -0.011735,
+   -0.016641,
+   -0.054883,
+   -0.00149,
+   0.025898
+  ],
+  "map runs": 46080,
+  "map seconds": 897.345,
+  "two runs, seconds": 3.227299,
+  "kept, MB": 14.155776,
+  "kept for the last word only, MB": 2.359296
  },
- "at each word": {
+ "words": {
   "The": {
    "cells": 144,
    "map": 0.0,
@@ -72,88 +99,133 @@
    ],
    "wrong verb": 0.0
   },
-  "noun": {
+  "keys": {
    "cells": 144,
    "map": 0.034,
-   "together": 0.0458,
+   "together": 0.045819,
    "interval": [
-    0.0027,
-    0.0864
+    0.002698,
+    0.086422
    ],
    "wrong verb": 0.0
   },
-  "link": {
+  "to": {
    "cells": 144,
    "map": 0.746,
-   "together": 3.1885,
+   "together": 3.188483,
    "interval": [
-    2.8919,
-    3.4705
+    2.891941,
+    3.470518
    ],
    "wrong verb": 0.375
   },
   "the": {
    "cells": 144,
    "map": 0.39,
-   "together": 0.5785,
+   "together": 0.578526,
    "interval": [
-    0.5033,
-    0.6488
+    0.50329,
+    0.648769
    ],
    "wrong verb": 0.0
   },
-  "place": {
+  "cabinet": {
    "cells": 144,
    "map": 6.043,
-   "together": 7.0949,
+   "together": 7.094885,
    "interval": [
-    6.7438,
-    7.5003
+    6.743776,
+    7.500325
    ],
    "wrong verb": 1.0
+  },
+  "to, the five held": {
+   "cells": 149,
+   "map": 6.172,
+   "together": 0.427826,
+   "interval": [
+    0.338937,
+    0.517277
+   ],
+   "wrong verb": 0.0
   }
  },
- "at the link": [
-  "4.3",
-  "3.7",
-  "4.11",
-  "6.0",
-  "2.9"
- ],
- "the five largest at the link": {
-  "cells": 5,
-  "map": 0.607,
-  "together": 2.5263,
-  "interval": [
-   2.2315,
-   2.8262
+ "climb": {
+  "heads": [
+   "4.3",
+   "3.7",
+   "4.11",
+   "6.0",
+   "2.9",
+   "5.2",
+   "2.2",
+   "6.5",
+   "4.7",
+   "7.8",
+   "5.6",
+   "8.5",
+   "6.8",
+   "4.1",
+   "3.3",
+   "1.0",
+   "5.4",
+   "5.7",
+   "4.6",
+   "7.4"
   ],
-  "wrong verb": 0.2188
- },
- "the others at the link": {
-  "cells": 139,
-  "map": 0.139,
-  "together": 0.2265,
-  "interval": [
-   0.1708,
-   0.2872
+  "added": [
+   0.206384,
+   0.361054,
+   0.473756,
+   0.541472,
+   0.606019,
+   0.654699,
+   0.702232,
+   0.671806,
+   0.647264,
+   0.670898,
+   0.691049,
+   0.711178,
+   0.728865,
+   0.744103,
+   0.758299,
+   0.771381,
+   0.758625,
+   0.772029,
+   0.761137,
+   0.771751
   ],
-  "wrong verb": 0.0
- },
- "at the link, the five held": 0.4278,
- "five other heads": [
-  -0.0328,
-  -0.0306,
-  -0.049,
-  -0.0117,
-  -0.0166,
-  -0.0549,
-  -0.0015,
-  0.0259
- ],
- "map runs": 46080,
- "map seconds": 897.345,
- "two runs, seconds": 3.1519,
- "kept, MB": 14.1558,
- "kept for the last word only, MB": 2.3593
+  "together": [
+   0.206384,
+   0.895788,
+   1.849643,
+   1.957634,
+   2.526322,
+   2.626153,
+   2.893554,
+   2.856012,
+   2.733589,
+   2.766565,
+   2.817333,
+   2.843989,
+   2.888846,
+   2.963356,
+   3.017811,
+   3.102298,
+   3.081121,
+   3.130835,
+   3.066122,
+   3.077145
+  ],
+  "all": {
+   "cells": 144,
+   "map": 0.746,
+   "together": 3.188483,
+   "interval": [
+    2.891941,
+    3.470518
+   ],
+   "wrong verb": 0.375
+  }
+ }
 }

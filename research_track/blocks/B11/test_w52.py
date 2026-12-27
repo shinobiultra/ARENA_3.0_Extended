@@ -1,6 +1,5 @@
 """Compare W52 with stock GPT-2, wrong answers and its saved result."""
 
-import re
 from textwrap import dedent
 
 import pytest
@@ -28,8 +27,7 @@ def gpt2():
 @pytest.fixture(autouse=True)
 def no_hooks_stay(gpt2):
     yield
-    for block in gpt2.transformer.h:
-        block.attn.c_proj._forward_pre_hooks.clear()
+    core.clear_hooks()
 
 
 def broken():
@@ -59,8 +57,23 @@ def one_hook_per_cell(model, tokens, donor, cells):
 
 
 @pytest.mark.parametrize("answer", [w52.patch_together, one_hook_per_cell])
-def test_check_accepts_correct_answers(answer):
+def test_check_accepts_correct_answers(answer, capsys):
     w52.check(answer)
+    assert "passes all checks" in capsys.readouterr().out
+
+
+def crashes(model, tokens, donor, cells):
+    def swap(module, args):
+        return (args[0].unflatten(-1, (12, 64))[:, 99],)
+
+    model.transformer.h[3].attn.c_proj.register_forward_pre_hook(swap)
+    return model(tokens).logits[:, -1]
+
+
+def test_a_crash_does_not_spoil_the_next_try():
+    with pytest.raises(IndexError):
+        w52.check(crashes)
+    w52.check(w52.patch_together)
 
 
 def late_binding(model, tokens, donor, cells):
@@ -124,6 +137,7 @@ def changes_the_donor(model, tokens, donor, cells):
         (holds_the_others, "Don't hold them"),
         (forgets_to_return, "Nothing changed"),
         (changes_the_donor, "changed `donor`"),
+        (one_place_per_layer, "Swap exactly the cells"),
         (lambda m, t, d, c: w52.patch_together(m, t, d, c[:1]), "Only the first cell"),
         (lambda m, t, d, c: w52.patch_together(m, t, d, c[-1:]), "Only the last cell"),
         (lambda m, t, d, c: m(t).logits, "last word's scores"),
@@ -134,12 +148,42 @@ def test_check_names_the_mistake(mistake, message):
         w52.check(mistake)
 
 
-# The experiment
+def running_total(cells, fall):
+    added, together, total = [], [], 0
+    for count, cell in enumerate(cells, start=1):
+        total += fall([cell])
+        added.append(total)
+        together.append(fall(list(cells[:count])))
+    return added, together
+
+
+@pytest.mark.parametrize("answer", [w52.climb, running_total])
+def test_check_accepts_a_correct_climb(answer):
+    w52.check_climb(answer)
+
+
+@pytest.mark.parametrize(
+    ("mistake", "message"),
+    [
+        (lambda cells, fall: w52.climb(cells, fall)[::-1], "changed places"),
+        (lambda cells, fall: ([fall([c]) for c in cells], w52.climb(cells, fall)[1]), "as you go"),
+        (lambda cells, fall: ([fall(c) for c in cells], []), r"`\[cell\]`"),
+        (lambda cells, fall: (w52.climb(cells, fall)[0],) * 2, "in one run"),
+        (lambda cells, fall: w52.climb(cells[:3], fall), "one number per step"),
+        (lambda cells, fall: ([0] * 5, w52.climb(cells, fall)[1]), "one at a time"),
+    ],
+)
+def test_check_names_a_wrong_climb(mistake, message):
+    with pytest.raises(AssertionError, match=message):
+        w52.check_climb(mistake)
+
+
+# The experiments
 
 
 @torch.no_grad()
 def test_the_map_agrees_with_single_swaps():
-    data, effects = w52.sentences(), torch.tensor(core.saved("W52_map")["effects"])
+    data, effects = w52.sentences(), w52.effects()
     assert effects.shape == (12, 12, 5)
     for layer, head, position in [(7, 4, 5), (4, 3, 3), (6, 0, 5), (2, 5, 4)]:
         cell = [(layer, head, position)]
@@ -159,43 +203,66 @@ def test_swapping_every_cell_gives_the_twins_answer():
                for a, b in zip(data.texts, data.twins, strict=True))  # fmt: skip
 
 
-def test_forgotten_hooks_spoil_the_control():
-    result = w52.experiment(broken())
-    assert result["two runs"]["the five"]["together"] == pytest.approx(6.3, abs=0.05)
-    assert result["two runs"]["everything else"]["together"] == pytest.approx(7.1, abs=0.05)
-    assert min(result["five other heads"]) > 7
-    assert not any(b.attn.c_proj._forward_pre_hooks for b in core.load()[1].transformer.h)
+def test_forgotten_hooks_spoil_the_row_that_must_be_zero():
+    five, rest, zero = w52.experiment(broken())["rows"].values()
+    assert five["together"] == pytest.approx(6.3, abs=0.05)
+    assert rest["together"] == pytest.approx(7.1, abs=0.05)
+    assert zero["together"] == pytest.approx(7.1, abs=0.05)
+    assert not core.clear_hooks()
 
 
 # The saved result and the guide
 
 
-def test_the_guide_quotes_the_saved_result():
-    result = core.saved("W52")
+def test_the_guide_quotes_the_first_two_runs():
+    result = core.saved("W52")["map"]
     for row in result["top"]:
         assert f"| {row['head']} | *cabinet* | {row['map']:.1f} |" in GUIDE
-        assert row["word"] == "place"
+        assert row["word"] == "cabinet"
     assert result["map runs"] == 46_080 and result["sentences"] == 64
-    five, rest = result["two runs"].values()
-    link = result["at each word"]["link"]
-    for row, map_says, together in ((five, 5.4, 6.3), (rest, 1.8, 4.2), (link, 0.7, 3.2)):
+    five, rest, zero = result["rows"].values()
+    for row, map_says, together in ((five, 5.4, 6.3), (rest, 1.8, 4.2)):
         assert round(row["map"], 1) == map_says and round(row["together"], 1) == together
-        assert f"add up to {map_says}" in GUIDE or f"added up to {map_says}" in GUIDE
-    for row in (five, rest):
         low, high = row["interval"]
-        assert f"[{low:.1f}, {high:.1f}]" in GUIDE
+        assert f"{together}" in GUIDE and f"[{low:.1f}, {high:.1f}]" in GUIDE
+    assert round(five["together"] - five["map"], 1) == 0.9
+    assert round(rest["together"] - rest["map"], 1) == 2.4
     assert five["wrong verb"] == 1 and round(100 * rest["wrong verb"]) == 70
+    assert zero["map"] == zero["together"] == 0
     assert round(result["total"], 1) == 7.1
-    assert round(result["at the link, the five held"], 1) == 0.4
     assert max(map(abs, result["five other heads"])) < 0.1
     assert len(result["five other heads"]) == 8
     sizes = (result["kept, MB"], result["kept for the last word only, MB"])
     assert [round(size) for size in sizes] == [14, 2]
-    few, others = result["the five largest at the link"], result["the others at the link"]
-    assert result["at the link"] == re.findall(r"\d+\.\d+", GUIDE[GUIDE.index("Five are enough") :])[:5]
-    assert (round(few["map"], 1), round(few["together"], 1)) == (0.6, 2.5)
-    assert (others["cells"], round(others["together"], 1)) == (139, 0.2)
+
+
+def test_the_guide_quotes_the_five_words():
+    rows = core.saved("W52")["words"]
+    assert max(w52.WORDS, key=lambda w: rows[w]["together"] - rows[w]["map"]) == "to"
+    link = rows["to"]
+    low, high = link["interval"]
+    assert (round(link["map"], 1), round(link["together"], 1)) == (0.7, 3.2)
+    assert f"add up to 0.7. Together they cost 3.2 [{low:.1f}, {high:.1f}]" in GUIDE
+    assert round(rows["to, the five held"]["together"], 1) == 0.4
+
+
+def test_the_guide_quotes_the_climb():
+    result = core.saved("W52")["climb"]
+    added, together = result["added"], result["together"]
+    half = result["all"]["together"] / 2
+    assert [value > half for value in together[:3]] == [False, False, True]
+    assert f"The map gave them {added[2]:.1f}, and together they cost {together[2]:.1f}" in GUIDE
+    assert max(added) < 0.8 and f"{max(together):.1f}" == "3.1"
+    second, third = ([row[i] - row[i - 1] for row in (added, together)] for i in (1, 2))
+    assert "adds {:.1f} on the map and {:.1f} in the run".format(*second) in GUIDE
+    assert "the third adds {:.1f} and {:.1f}".format(*third) in GUIDE
+    assert [value > 2 for value in together[:5]] == [False] * 4 + [True]
+
+
+def test_four_heads_cost_more_than_two_logits():
+    row = w52.swap(w52.patch_together, [(4, 3, 3), (3, 7, 3), (4, 11, 3), (2, 9, 3)])
+    assert round(row["together"], 1) == 2.4 and round(row["map"], 1) == 0.5
 
 
 def test_the_figure_draws():
-    w52.draw(core.saved("W52"))
+    w52.draw(core.saved("W52")["climb"])

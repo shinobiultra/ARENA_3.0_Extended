@@ -1,6 +1,6 @@
 """W55: rebuild an experiment from its paragraph, then follow the paragraph in 64 ways.
 
-The paragraph leaves six choices open, and each has two sensible answers. We run every
+The paragraph leaves six decisions open, and each has two sensible answers. We run every
 combination. Index 0 is what the original did, so `scores[0, 0, 0, 0, 0, 0]` is the original.
 """
 
@@ -8,7 +8,8 @@ from __future__ import annotations
 
 import json
 import sys
-from collections.abc import Callable, Sequence
+from collections import Counter
+from collections.abc import Callable, Iterable, Sequence
 from functools import lru_cache
 from itertools import product
 
@@ -58,8 +59,21 @@ ANSWERS = {
         Ukraine: Ukrainian, Chile: Spanish, Israel: Hebrew, Egypt: Arabic, Austria: German,
         Lebanon: Arabic, Korea: Korean, Netherlands: Dutch, Wales: Welsh"""),
 }
-# What each open choice is about, what the original did, and what someone else might do.
-CHOICES = {
+# Their names or capitals can be several tokens. Here, the first token of the capital counts.
+OTHERS = pairs("""
+    India: New Delhi, Brazil: Brasilia, Mexico: Mexico City, Argentina: Buenos Aires,
+    Colombia: Bogota, Venezuela: Caracas, Romania: Bucharest, Bulgaria: Sofia, Serbia: Belgrade,
+    Croatia: Zagreb, Albania: Tirana, Kenya: Nairobi, Ethiopia: Addis Ababa, Nigeria: Abuja,
+    Ghana: Accra, Uganda: Kampala, Zimbabwe: Harare, Morocco: Rabat, Vietnam: Hanoi,
+    Malaysia: Kuala Lumpur, Nepal: Kathmandu, Bangladesh: Dhaka, Iceland: Reykjavik,
+    Slovakia: Bratislava, Slovenia: Ljubljana, Latvia: Riga, Estonia: Tallinn,
+    Lithuania: Vilnius, Georgia: Tbilisi, Armenia: Yerevan, Kazakhstan: Astana, Qatar: Doha,
+    Jordan: Amman, Somalia: Mogadishu, Sudan: Khartoum, Senegal: Dakar, Angola: Luanda,
+    Mozambique: Maputo, Zambia: Lusaka, Uruguay: Montevideo, Ecuador: Quito, Nicaragua: Managua,
+    Taiwan: Taipei, Cambodia: Phnom Penh, Saudi Arabia: Riyadh, New Zealand: Wellington,
+    South Korea: Seoul, North Korea: Pyongyang""")
+# What each open decision is about, what the original did, and what someone else might do.
+DECISIONS = {
     "start token before the name": (True, False),
     "space before the name": (True, False),
     "layer 4 is the state after": (4, 5),
@@ -130,13 +144,13 @@ def swap_average(states: Tensor, normal: Tensor) -> Tensor:
 # Sixty-four labs
 
 
-def twin_changes(scores: Tensor, choice: int) -> Tensor:
-    """Compare every lab with its twin, which differs from it in this one choice.
+def twin_changes(scores: Tensor, decision: int) -> Tensor:
+    """Compare every lab with its twin, which differs from it in this one decision.
 
-    Return one change per pair: the twin that chose differently minus the one that chose like
-    the original.
+    Return one change per pair: the twin that decided differently minus the one that decided
+    like the original.
     """
-    return (scores.select(choice, 1) - scores.select(choice, 0)).flatten()
+    return (scores.select(decision, 1) - scores.select(decision, 0)).flatten()
 
 
 class Prompt:
@@ -185,16 +199,19 @@ def name_states(names: Sequence[str], space: bool, start: bool) -> Tensor:
     for name in names:
         resid = core.embed(torch.tensor([core.tokens(" " * space + name, start)]))
         kept = [resid[0, -1]]
-        for block in range(max(CHOICES["layer 4 is the state after"])):
+        for block in range(max(DECISIONS["layer 4 is the state after"])):
             resid, _ = core.run_block(block, resid)
             kept.append(resid[0, -1])
         rows.append(torch.stack(kept))
     return torch.stack(rows, dim=1)
 
 
-def right_tokens(question: str) -> Tensor:
-    words = ANSWERS[question].values()
+def first_tokens(words: Iterable[str]) -> Tensor:
     return torch.tensor([core.tokens(f" {word}", start=False)[0] for word in words])
+
+
+def right_tokens(question: str) -> Tensor:
+    return first_tokens(ANSWERS[question].values())
 
 
 def first_word(text: str) -> str:
@@ -218,9 +235,9 @@ def every_lab(question: str = "capital") -> tuple[Tensor, list[list[str]], dict]
     """
     tokenizer, _ = core.load()
     answers, right = list(ANSWERS[question].values()), right_tokens(question)
-    options = list(CHOICES.values())
+    options = list(DECISIONS.values())
     prompts = {start: Prompt(PROMPTS[question], start) for start in options[PROMPT]}
-    hits = torch.zeros(*(2,) * len(CHOICES), len(answers), dtype=torch.bool)
+    hits = torch.zeros(*(2,) * len(DECISIONS), len(answers), dtype=torch.bool)
     looks, words = {}, {}
     for (i, start), (j, space) in product(enumerate(options[START]), enumerate(options[SPACE])):
         states = name_states(list(ANSWERS[question]), space, start)
@@ -241,8 +258,8 @@ def every_lab(question: str = "capital") -> tuple[Tensor, list[list[str]], dict]
 
 
 def option(axis: int, index: int) -> str:
-    """One answer to one open choice, in words."""
-    name, value = list(CHOICES)[axis], list(CHOICES.values())[axis][index]
+    """One answer to one open decision, in words."""
+    name, value = list(DECISIONS)[axis], list(DECISIONS.values())[axis][index]
     if isinstance(value, bool):
         return ("a " if value else "no ") + name
     if isinstance(value, int):
@@ -255,13 +272,13 @@ def compare(answers: Sequence[str], words: list[list[str]], right: Sequence[str]
     mine = [str(word).strip() for word in answers]
     same = [sum(a == b for a, b in zip(mine, lab, strict=True)) for lab in words]
     labs = [
-        choices
-        for choices, count in zip(product((0, 1), repeat=len(CHOICES)), same, strict=True)
+        way
+        for way, count in zip(product((0, 1), repeat=len(DECISIONS)), same, strict=True)
         if count == len(mine)
     ]
     shared = [
         option(axis, labs[0][axis])
-        for axis in range(len(CHOICES))
+        for axis in range(len(DECISIONS))
         if len({lab[axis] for lab in labs}) == 1
     ]
     return {
@@ -329,20 +346,71 @@ def is_it_lost_summary(result: dict) -> str:
 
 
 @torch.no_grad()
-def seventh_choice(question: str = "capital") -> dict:
-    """Shorten each kept state to the length of the state it replaces, for each layer reading.
+def not_on_the_list(question: str = "capital") -> dict:
+    """What moves the original's number, although the 64 ways don't vary it?"""
+    names, right = list(ANSWERS[question]), right_tokens(question)
+    prompt, states = Prompt(PROMPTS[question], start=True), name_states(names, space=True, start=True)
 
-    Return the share of right answers as [state as it was, state shortened].
+    def rate(states: Tensor, blocks: int, right: Tensor = right, shorten: bool = False) -> float:
+        words = prompt.complete(states, blocks, shorten)[:, 0]
+        return (words == right).double().mean().item()
+
+    def written(names: Iterable[str], right: Tensor) -> float:
+        texts = [PROMPTS[question].replace(" x ", f" {name} ") for name in names]
+        scores = [core.load()[1](torch.tensor([core.tokens(text)])).logits[0, -1] for text in texts]
+        return (torch.stack(scores).argmax(-1) == right).double().mean().item()
+
+    found = {
+        "put in after": {str(blocks): rate(states[4], blocks) for blocks in range(1, 6)},
+        "shortened": {
+            f"kept after {read}, put in after {write}": rate(states[read], write, shorten=True)
+            for read, write in product(*(list(DECISIONS.values())[axis] for axis in (READ, WRITE)))
+        },
+        "name in the prompt": written(names, right),
+    }
+    if question == "capital":
+        more, right = name_states(list(OTHERS), space=True, start=True)[4], first_tokens(OTHERS.values())
+        found["other countries"] = {
+            "count": len(OTHERS),
+            "put in": rate(more, 1, right),
+            "name in the prompt": written(OTHERS, right),
+        }
+    return found
+
+
+@torch.no_grad()
+def look_back(after: int, blocks: Sequence[int] = (), question: str = "capital") -> str:
+    """Put the kept states in after some blocks, and repair where the words after x look.
+
+    In each of `blocks`, they look where they look in the plain prompt.
     """
-    states = name_states(list(ANSWERS[question]), space=True, start=True)
-    prompt, right = Prompt(PROMPTS[question], start=True), right_tokens(question)
-    rates = {}
-    for read, write in product(*(list(CHOICES.values())[axis] for axis in (READ, WRITE))):
-        rates[f"kept after {read}, put in after {write}"] = [
-            (prompt.complete(states[read], write, shorten)[:, 0] == right).double().mean().item()
-            for shorten in (False, True)
+    names, prompt = list(ANSWERS[question]), Prompt(PROMPTS[question], start=True)
+    states, last = name_states(names, space=True, start=True)[4], PROMPTS[question].split()[-1]
+    plain, resid = prompt.after, prompt.after.expand(len(names), -1, -1)
+    lines = []
+    for block, earlier in enumerate(prompt.earlier):
+        if block == after:
+            resid = torch.cat([states[:, None], resid[:, 1:]], dim=1)
+        usual, looks = (core.attention(block, some, earlier) for some in (plain, resid))
+        x = looks.shape[-1] - looks.shape[-2]  # the place of x among all positions
+        if block == 3:
+            for head in usual[0, :, -1, x].topk(3).indices.tolist():
+                before, now = usual[0, head, -1, x], looks[:, head, -1, x].mean()
+                lines.append(f"  head {block}.{head}: {before:.2f} in the plain prompt, {now:.2f} now")
+        if block in blocks:
+            looks = torch.cat([looks[:, :, :1], usual[:, :, 1:].expand(len(names), -1, -1, -1)], dim=2)
+        plain, _ = core.run_block(block, plain, earlier)
+        resid, _ = core.run_block(block, resid, earlier, looks)
+    hits = core.next_word(resid[:, -1]).argmax(-1) == right_tokens(question)
+    where = f"after repairing blocks {list(blocks)}" if blocks else "with nothing repaired"
+    return "\n".join(
+        [
+            f"Put in after {after} blocks, GPT-2 is right for {percent(hits.double().mean().item())} of "
+            f"{len(names)} countries {where}.",
+            f"How much *{last}* looks at x in block 3, before any repair there:",
+            *lines,
         ]
-    return rates
+    )
 
 
 def experiment(
@@ -356,7 +424,7 @@ def experiment(
     hits, words, looks = every_lab(question)
     scores = hits.double().mean(-1)
     moves, sentences = {}, {}
-    for axis, name in enumerate(CHOICES):
+    for axis, name in enumerate(DECISIONS):
         changes = torch.as_tensor(twin_changes(scores, axis)).double()
         moves[name] = {
             "typical size": changes.abs().mean().item(),
@@ -378,7 +446,7 @@ def experiment(
         "moves": moves,
         "sentences": sentences,
         "first position": first_position(question),
-        "seventh choice": seventh_choice(question),
+        "not on the list": not_on_the_list(question),
         "states": looks,
         "first words": {
             "with the start token": words[0][:6],
@@ -426,7 +494,7 @@ def about_you(you: dict) -> list[str]:
     else:
         lines.append(
             f"None of the 64 ways gives your {count} answers. The closest shares "
-            f"{you['closest lab shares']} of them. Either you made a choice that isn't on our "
+            f"{you['closest lab shares']} of them. Either you made a decision that isn't on our "
             "list, or there's a bug. Both are worth finding."
         )
     return [*lines, ""]
@@ -442,7 +510,7 @@ def summary(result: dict) -> str:
         f"{percent(max(scores))}. {close_to_original(result)} land within ten points of the "
         f"original, and {scores.count(0)} get exactly 0%.",
         "",
-        f"{'points moved by one choice':<34}{'typical':>8}{'from':>6}{'to':>6}",
+        f"{'points moved by one decision':<34}{'typical':>8}{'from':>6}{'to':>6}",
     ]
     for name, row in result["moves"].items():
         lines.append(
@@ -458,11 +526,28 @@ def summary(result: dict) -> str:
         lines.append(f"{name:<34}{row['length']:>8,.0f}{row['cosine']:>25.3f}")
     for name, words in result["first words"].items():
         lines.append(f"GPT-2's first words {name}: {', '.join(words)}")
+    more = result["not on the list"]
+    after = ", ".join(percent(score) for score in more["put in after"].values())
+    lines += [
+        "",
+        "The original, with decisions that aren't among the six:",
+        f"  put in after 1, 2, 3, 4 or 5 blocks: {after}",
+    ]
+    if "other countries" in more:
+        others = more["other countries"]
+        lines.append(
+            f"  {others['count']} other countries: {percent(others['put in'])}, and "
+            f"{percent(others['name in the prompt'])} with their names written in the prompt"
+        )
+    lines.append(
+        f"With the names of our {result['countries']} written in the prompt, GPT-2 gets "
+        f"{percent(more['name in the prompt'])}."
+    )
     return "\n".join(lines)
 
 
 def draw(result: dict) -> Figure:
-    """Every result in order, with the agents' first tries, and what each choice moves."""
+    """Every result in order, with the agents' first tries, and what each decision moves."""
     order = torch.tensor(result["scores"]).argsort(stable=True).tolist()
     values = [100 * result["scores"][lab] for lab in order]
     has_token = [lab < len(order) // 2 for lab in order]  # START is the first axis
@@ -487,13 +572,19 @@ def draw(result: dict) -> Figure:
         color=core.INK,
     )
     if result["question"] == "capital":
-        first = [
-            order.index(int("".join(map(str, agent["choices"])), 2))
+        ways = [
+            order.index(int("".join(map(str, agent["decisions"])), 2))
             for agent in core.saved("W55_agents")["agents"]
         ]
-        heights = [values[r] + 6 + 5 * first[:i].count(r) for i, r in enumerate(first)]
-        label = f"first try of {len(first)} AI agents"
-        left.scatter(first, heights, s=44, marker="v", color=core.INK, label=label, zorder=5)
+        first = Counter(values[rank] for rank in ways)
+        for score, count in first.items():
+            rank = next(rank for rank in ways if values[rank] == score)
+            color = core.BLUE if has_token[rank] else core.ORANGE
+            left.scatter(rank, values[rank], s=150, color=color, edgecolors=core.INK, zorder=5)
+            left.text(rank, values[rank], count, color="white", fontweight="bold",
+                      ha="center", va="center_baseline", zorder=6)  # fmt: skip
+        label = f"first tries of {first.total()} AI agents, and how many"
+        left.scatter([], [], s=110, color="white", edgecolors=core.INK, label=label)
     if "you" in result:
         score = 100 * result["you"]["hits"] / result["countries"]
         nearest = min(range(len(values)), key=lambda rank: abs(values[rank] - score))
@@ -503,6 +594,7 @@ def draw(result: dict) -> Figure:
             label="you", zorder=6,
         )  # fmt: skip
     left.set_ylim(-4, 104)
+    left.set_yticks(range(0, 81, 20))
     left.set_xticks([])
     left.set_xlabel(f"{len(values)} ways to follow the paragraph, sorted", color=core.MUTED)
     left.set_ylabel(f"GPT-2 names the {result['question']} (%)", color=core.MUTED)
@@ -515,7 +607,7 @@ def draw(result: dict) -> Figure:
     right.set_yticks(range(len(sizes)), SHORT)
     right.invert_yaxis()
     right.set_xlim(0, 1.2 * max(sizes) + 1)
-    right.set_xlabel("Points moved by one choice", color=core.MUTED)
+    right.set_xlabel("Points moved by one decision", color=core.MUTED)
     core.style(right)
     right.tick_params(axis="y", colors=core.INK)
     return core.titled(figure, "Sixty-four ways to follow one paragraph")
@@ -524,36 +616,87 @@ def draw(result: dict) -> Figure:
 # Check your functions
 
 
+def watch(run: Callable[[], object]) -> list[dict]:
+    """Run something. For every row of a prompt, note what GPT-2's blocks read and what it says."""
+    _, model = core.load()
+    rows: list[dict] = []
+    long = 20  # the names have fewer tokens than this
+
+    def ids(module, args):
+        if args[0].shape[-1] > long:
+            rows.extend({"ids": row.tolist(), "reads": []} for row in torch.atleast_2d(args[0]))
+
+    def reads(module, args):
+        if args[0].shape[1] > long:
+            for row, states in zip(rows[-len(args[0]) :], args[0].clone(), strict=True):
+                row["reads"].append(states)
+
+    def says(module, args, final):
+        if final.shape[1] > long:
+            words = (final[:, -1] @ model.lm_head.weight.T).argmax(-1).tolist()
+            for row, word in zip(rows[-len(final) :], words, strict=True):
+                row["says"] = word
+
+    body = model.transformer
+    hooks = [body.wte.register_forward_pre_hook(ids), body.ln_f.register_forward_hook(says)]
+    hooks += [block.ln_1.register_forward_pre_hook(reads) for block in body.h]
+    try:
+        run()
+    finally:
+        for hook in hooks:
+            hook.remove()
+    return rows
+
+
+@torch.no_grad()
 def check_rebuild(rebuild: Callable) -> None:
-    """There is no single right answer. This checks that something was replaced, and cleaned up."""
+    """Check what doesn't depend on your decisions. All 64 ways pass."""
+    core.clear_hooks()  # an earlier attempt may have crashed
     tokenizer, model = core.load()
-    probe = tokenizer("The capital of x is", return_tensors="pt").input_ids
-    finals = []  # GPT-2's final state at the end of the prompt, for each run of it
-
-    def record(module, args):
-        if args[0].shape[1] > 20:  # the names are much shorter
-            finals.extend(args[0][:, -1].clone())
-
-    with torch.no_grad():
-        before = model(probe).logits.clone()
-        watching = model.transformer.ln_f.register_forward_pre_hook(record)
-        try:
-            for start in (True, False):
-                model(torch.tensor([core.tokens(PROMPTS["capital"], start)]))
-            plain = [finals.pop() for _ in range(2)]
-            answers = rebuild(tokenizer, model, ["Germany", "Spain", "Cuba"])
-        finally:
-            watching.remove()
-        after = model(probe).logits
-    assert isinstance(answers, list) and len(answers) == 3, "Return a list with one word per country."
-    assert all(isinstance(word, str) for word in answers), "Return words, not token ids."
-    assert_close(after, before, msg="GPT-2 still behaves differently. Did you remove your hooks?")
-    assert finals, "GPT-2 never read the prompt."
-    changed = [s for s in finals if all((s - p).abs().max() > 1e-2 for p in plain)]
-    assert changed, "Nothing changed when GPT-2 read the prompt. Does your hook replace the state?"
-    gaps = [(a - b).abs().max() for i, a in enumerate(changed) for b in changed[:i]]
-    assert sum(gap > 1e-3 for gap in gaps) >= 3, (
-        "Every country gives the same run. Replace the state of x with that country's own state."
+    countries, answers = ["Germany", "Spain", "Cuba"], []
+    (mark,) = core.tokens(" x", start=False)
+    prompts = [core.tokens(PROMPTS["capital"], start) for start in (True, False)]
+    plain = {tuple(ids): watch(lambda ids=ids: model(torch.tensor([ids])))[0] for ids in prompts}
+    rows = watch(lambda: answers.append(rebuild(tokenizer, model, countries)))
+    assert not core.clear_hooks(), "GPT-2 is still changed after your run. Remove your hooks."
+    (words,) = answers
+    assert isinstance(words, list) and len(words) == 3, "Return a list with one word per country."
+    assert all(isinstance(word, str) for word in words), "Return words, not token ids."
+    assert rows, "GPT-2 never read the prompt."
+    swaps = []
+    for row in rows:
+        assert tuple(row["ids"]) in plain, (
+            "GPT-2 read another prompt. Leave its text as it is, with the x. The country only comes "
+            "in through its hidden state."
+        )
+        usual = plain[tuple(row["ids"])]["reads"]
+        for blocks, (states, before) in enumerate(zip(row["reads"], usual, strict=True)):
+            changed = (states - before).norm(dim=-1) > 1e-3 * before.norm(dim=-1)
+            if changed.any():
+                places, x = changed.nonzero().flatten().tolist(), row["ids"].index(mark)
+                assert places == [x], "Replace the hidden state of x, and no other."
+                assert blocks < 3, f"The paragraph says layer 1. You put the state in after {blocks} blocks."
+                swaps.append((states[x], tokenizer.decode(row["says"]).strip()))
+                break
+    assert swaps, "Nothing changed when GPT-2 read the prompt. Does your hook replace the state?"
+    said = []
+    for country in countries:
+        ways = product((True, False), repeat=2)
+        own = torch.cat([name_states([country], space, start)[3:6, 0] for space, start in ways])
+        said.append(
+            [word for state, word in swaps if ((own - state).norm(dim=-1) < 1e-3 * state.norm()).any()]
+        )
+    assert any(said), (
+        "What you put in isn't the state of the country's last token at layer 4, just as it was."
+    )
+    assert all(said), "For some country, what you put in isn't the state of its own last token."
+    for word, heard in zip(words, said, strict=True):
+        assert any(word.strip().startswith(first) for first in heard), (
+            "Return the word that GPT-2 finds most likely next, for each country."
+        )
+    print(
+        "rebuild passes: each country's state takes the place of x, and nothing else changes. "
+        "Your decisions aren't checked."
     )
 
 
@@ -564,23 +707,27 @@ def first_try(rebuild: Callable = rebuild) -> list[str]:
 
 
 def check(leftover: Callable[[Tensor, Sequence[int]], float]) -> None:
-    rows = [[[0.5, 0.9], [0.3, 0.8]], [[0.1, 0.7], [0.6, 0.2]]]  # some above 0.5, some below
-    scores = torch.tensor(rows, dtype=torch.float64)
-    before, labs = scores.clone(), list(product((0, 1), repeat=3))
-    for settled in ((), (1,), (0, 2), (0, 1, 2)):
-        gaps = torch.stack(
-            [scores[lab] - scores[0, 0, 0] for lab in labs if not any(lab[c] for c in settled)]
-        )
+    scores = torch.rand((2,) * 6, generator=torch.Generator().manual_seed(0), dtype=torch.float64)
+    scores[(0,) * 6] = 0.75
+    before = scores.clone()
+    for settled in ((), (1,), (0, 2, 3), (0, 1, 2, 3, 4, 5)):
+        kept = scores[tuple(0 if axis in settled else slice(None) for axis in range(6))]
+        wanted = (kept - 0.75).abs().mean().item()
+        signed, spread = abs(kept.mean().item() - 0.75), (kept - kept.mean()).abs().mean().item()
         answer = float(leftover(scores, settled))
         assert_close(scores, before, msg="Your function changed `scores` itself.")
-        signed, wanted = abs(gaps.mean().item()), gaps.abs().mean().item()
-        assert abs(signed - wanted) < 1e-6 or abs(abs(answer) - signed) > 1e-6, (
+        near = lambda value, answer=answer: abs(abs(answer) - value) < 1e-6  # noqa: E731
+        assert near(wanted) or not near(signed), (
             "Take the size of each gap before you average. Too high and too low would cancel."
+        )
+        assert near(wanted) or not near(spread), (
+            "Measure the gap to the original's score, not to the average of the ways you kept."
         )
         assert abs(answer - wanted) < 1e-6, (
             "Keep the ways that agree with the original on every settled decision. Then average "
             "how far their scores are from the original's."
         )
+    print("leftover passes all checks.")
 
 
 def check_swap(swap_average: Callable[[Tensor, Tensor], Tensor]) -> None:
@@ -601,17 +748,17 @@ def check_swap(swap_average: Callable[[Tensor, Tensor], Tensor]) -> None:
                  msg="The average of your states should be the average of `normal`.")  # fmt: skip
     assert_close(answer - answer.mean(0), states - states.mean(0), atol=1e-4, rtol=0,
                  msg="The differences between countries should stay as they were.")  # fmt: skip
+    print("swap_average passes all checks.")
 
 
 BROKEN = '''
-def averages_first(scores, choice):
-    changes = scores.select(choice, 1) - scores.select(choice, 0)
+def averages_first(scores, decision):
+    changes = scores.select(decision, 1) - scores.select(decision, 0)
     return changes.mean().reshape(1)
 '''
 BROKEN_RUN = "show(w55, w55.experiment(leftover, mine=my_answers, twin_changes=averages_first))"
 SCORE = """
-my_sentence = ""  # the sentence you would add to the paragraph
-it_settles = []  # the numbers of the choices it settles, for example [1, 2]
+it_settles = []  # the numbers of the decisions your sentence settles, for example [1, 2]
 
 w55.check(leftover)
 show(w55, w55.experiment(leftover, mine=my_answers, settled=it_settles))
@@ -628,9 +775,7 @@ print(w55.first_look(my_answers))
     core.Step(
         write=("leftover",),
         run=SCORE,
-        solved=SCORE.replace(
-            '""', '"The name comes after the start token, and layer n is the state after n blocks."'
-        ).replace("[]", "[0, 2, 3]"),
+        solved=SCORE.replace("[]", "[0, 2, 3]"),
     ),
     core.Step(
         write=("swap_average",),
@@ -652,5 +797,13 @@ if __name__ == "__main__":
         if "--save" in sys.argv:
             text = json.dumps(lost, indent=1) + "\n"
             (core.HERE / "results" / "W55_lost.json").write_text(text, encoding="utf-8")
+    elif "--language" in sys.argv:
+        languages = core.readable(experiment(question="language"))
+        print(summary(languages))
+        if "--save" in sys.argv:
+            kept = {name: languages[name] for name in ("countries", "original", "scores", "sentences")}
+            kept["put in after"] = languages["not on the list"]["put in after"]
+            text = json.dumps(kept) + "\n"
+            (core.HERE / "results" / "W55_language.json").write_text(text, encoding="utf-8")
     else:
         core.command("W55", experiment, summary, draw)
