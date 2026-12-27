@@ -600,86 +600,6 @@ if MAIN:
 
 # %%
 
-@t.inference_mode()
-def delexicalized_router_event_features(
-    model: SparseMoETransformer,
-    sequences: t.Tensor,
-) -> tuple[t.Tensor, t.Tensor]:
-    """Return router features after hiding the current operation token.
-
-    Each operation event becomes one evaluation row. Its exact causal prefix is
-    retained, but the current operation token is replaced by ``BOS_TOKEN``.
-    Future tokens cannot affect the selected router state because attention is
-    causal. The resulting probe therefore measures context-only decodability,
-    not the trivial identity of the token presented to the router.
-    """
-
-    inputs = sequences[:, :-1]
-    operation_mask = inputs.ge(REGIME_TOKEN_OFFSET) & inputs.lt(DATA_TOKEN_OFFSET)
-    row_ids, positions = t.nonzero(operation_mask, as_tuple=True)
-    if row_ids.numel() == 0:
-        raise ValueError("sequences must contain at least one operation event.")
-    event_inputs = inputs[row_ids].clone()
-    event_masks = operation_mask[row_ids]
-    event_ids = t.arange(row_ids.numel(), device=inputs.device)
-    labels = event_inputs[event_ids, positions] - REGIME_TOKEN_OFFSET
-    event_inputs[event_ids, positions] = BOS_TOKEN
-    route = model(
-        event_inputs,
-        capacity_factor=math.inf,
-        moe_token_mask=event_masks,
-    ).moe_outputs[-1].router
-    return route.probabilities[event_ids, positions], labels
-
-
-def fit_router_probe(features: t.Tensor, labels: t.Tensor, n_classes: int = 3, ridge: float = 1e-3) -> t.Tensor:
-    """Closed-form ridge probe with an explicit bias column."""
-
-    design = t.cat([features, t.ones(features.shape[0], 1, device=features.device)], dim=1)
-    targets = F.one_hot(labels, num_classes=n_classes).float()
-    identity = t.eye(design.shape[1], device=design.device, dtype=design.dtype)
-    return t.linalg.solve(design.T @ design + ridge * identity, design.T @ targets)
-
-
-def predict_router_probe(features: t.Tensor, weights: t.Tensor) -> t.Tensor:
-    design = t.cat([features, t.ones(features.shape[0], 1, device=features.device)], dim=1)
-    return (design @ weights).argmax(dim=-1)
-
-if MAIN:
-    tests.test_router_probe_recovers_known_histograms(fit_router_probe, predict_router_probe)
-if MAIN:
-    tests.test_delexicalized_router_probe_hides_current_operation_token(delexicalized_router_event_features)
-
-if MAIN:
-    delex_demo_operations = t.tensor([
-        [0, 1, 2, 0],
-        [1, 1, 2, 0],
-        [2, 1, 2, 0],
-    ])
-if MAIN:
-    delex_demo_sequences = make_regime_sequences(
-        delex_demo_operations,
-        t.tensor([2, 2, 2]),
-        n_data_tokens=5,
-    )
-if MAIN:
-    delex_demo_model = SparseMoETransformer(
-        MoEConfig(d_model=12, n_heads=3, d_expert=18, max_seq_len=20)
-    ).eval()
-if MAIN:
-    delex_demo_features, delex_demo_labels = delexicalized_router_event_features(
-        delex_demo_model,
-        delex_demo_sequences,
-    )
-if MAIN:
-    delex_first_events = t.arange(3) * delex_demo_operations.shape[1]
-if MAIN:
-    print("first-event labels:", delex_demo_labels[delex_first_events].tolist())
-if MAIN:
-    print("matched-prefix delexicalized features:\n", delex_demo_features[delex_first_events])
-
-# %%
-
 def next_token_loss_by_regime(logits: t.Tensor, sequences: t.Tensor) -> t.Tensor:
     """Mean cross-entropy at the copy, successor and predecessor tokens, shape (3,)."""
 
@@ -832,28 +752,10 @@ FACTORIAL_COEFFICIENTS = {
 }
 
 
-def context_probe_accuracy(
-    model: SparseMoETransformer, dev_sequences: t.Tensor, final_sequences: t.Tensor, seed: int
-) -> tuple[float, float]:
-    """Probe accuracy (fit on dev, scored on final) and the mean over 16 shuffled-label probes."""
-
-    dev_features, dev_labels = delexicalized_router_event_features(model, dev_sequences)
-    final_features, final_labels = delexicalized_router_event_features(model, final_sequences)
-    weights = fit_router_probe(dev_features, dev_labels)
-    accuracy = float(predict_router_probe(final_features, weights).eq(final_labels).float().mean())
-    generator = t.Generator().manual_seed(seed)
-    shuffled = []
-    for _ in range(16):
-        permuted = dev_labels[t.randperm(dev_labels.numel(), generator=generator)]
-        shuffled_weights = fit_router_probe(dev_features, permuted)
-        shuffled.append(float(predict_router_probe(final_features, shuffled_weights).eq(final_labels).float().mean()))
-    return accuracy, float(np.mean(shuffled))
-
-
 def run_factorial_experiment(seeds: Sequence[int] = (7, 19, 31), steps: int = 180) -> dict:
     """Train the four aux/z conditions and the dense control per seed, and measure them at one capacity."""
 
-    rows, probes, favourite_shares = [], [], []
+    rows, balanced, favourite_shares = [], [], []
     example = {}
     for seed in seeds:
         training = TrainingConfig(steps=steps, seed=seed)
@@ -902,8 +804,8 @@ def run_factorial_experiment(seeds: Sequence[int] = (7, 19, 31), steps: int = 18
         with t.no_grad():
             dense_accuracy = next_token_accuracy(dense(final_inputs, final_mask), streams.final_test_sequences)
         rows.append({"seed": seed, "condition": "dense", "accuracy": dense_accuracy})
-        probes.append((seed, *context_probe_accuracy(sparse_models["aux+z"], streams.dev_sequences, streams.final_test_sequences, seed)))
-    return {"rows": rows, "probes": probes, "example": example, "favourite_shares": favourite_shares}
+        balanced.append((seed, sparse_models["aux+z"], streams))  # kept for the Bonus
+    return {"rows": rows, "balanced": balanced, "example": example, "favourite_shares": favourite_shares}
 
 # %%
 
@@ -919,8 +821,6 @@ if MAIN:
             values = [row[column] for row in factorial["rows"] if row["condition"] == name and column in row]
             cells.append(f"{np.mean(values):>24.3f}" if values else f"{'-':>24s}")
         print(f"{name:>10s}" + "".join(cells))
-    print(f"context-only probe on aux+z (seed, probe, shuffled labels): {[tuple(round(v, 3) for v in p) for p in factorial['probes']]}")
-    print(f"best prefix-only guess: {prefix_only_operation_accuracy(9):.3f}")
     print("aux+z, seed 7, dev routing by operation (rows copy/successor/predecessor, columns experts):\n", factorial["example"]["dev_routing"])
     print("aux+z, seed 7, loss change on final data when each expert (column) is removed:\n", factorial["example"]["loss_change"])
     print(f"removing expert 0 from that model raises the copy loss by {float(factorial['example']['loss_change'][0, 0]):+.4f} nats")
@@ -1931,5 +1831,122 @@ if MAIN:
     work = measured_compute_accounting(work_model, work_output, work_mask)
     print(f"executed FFN slots, sparse vs dense: {work['sparse_executed_ffn_slots']:.0f} vs {work['dense_executed_ffn_slots']:.0f}; "
           f"router positions {work['router_evaluated_positions']:.0f}")
+
+# %%
+
+@t.inference_mode()
+def delexicalized_router_event_features(
+    model: SparseMoETransformer,
+    sequences: t.Tensor,
+) -> tuple[t.Tensor, t.Tensor]:
+    """Return router features after hiding the current operation token.
+
+    Each operation event becomes one evaluation row. Its exact causal prefix is
+    retained, but the current operation token is replaced by ``BOS_TOKEN``.
+    Future tokens cannot affect the selected router state because attention is
+    causal. The resulting probe therefore measures context-only decodability,
+    not the trivial identity of the token presented to the router.
+    """
+
+    inputs = sequences[:, :-1]
+    operation_mask = inputs.ge(REGIME_TOKEN_OFFSET) & inputs.lt(DATA_TOKEN_OFFSET)
+    row_ids, positions = t.nonzero(operation_mask, as_tuple=True)
+    if row_ids.numel() == 0:
+        raise ValueError("sequences must contain at least one operation event.")
+    event_inputs = inputs[row_ids].clone()
+    event_masks = operation_mask[row_ids]
+    event_ids = t.arange(row_ids.numel(), device=inputs.device)
+    labels = event_inputs[event_ids, positions] - REGIME_TOKEN_OFFSET
+    event_inputs[event_ids, positions] = BOS_TOKEN
+    route = model(
+        event_inputs,
+        capacity_factor=math.inf,
+        moe_token_mask=event_masks,
+    ).moe_outputs[-1].router
+    return route.probabilities[event_ids, positions], labels
+
+
+def fit_router_probe(features: t.Tensor, labels: t.Tensor, n_classes: int = 3, ridge: float = 1e-3) -> t.Tensor:
+    """Closed-form ridge probe with an explicit bias column."""
+
+    design = t.cat([features, t.ones(features.shape[0], 1, device=features.device)], dim=1)
+    targets = F.one_hot(labels, num_classes=n_classes).float()
+    identity = t.eye(design.shape[1], device=design.device, dtype=design.dtype)
+    return t.linalg.solve(design.T @ design + ridge * identity, design.T @ targets)
+
+
+def predict_router_probe(features: t.Tensor, weights: t.Tensor) -> t.Tensor:
+    design = t.cat([features, t.ones(features.shape[0], 1, device=features.device)], dim=1)
+    return (design @ weights).argmax(dim=-1)
+
+if MAIN:
+    tests.test_router_probe_recovers_known_histograms(fit_router_probe, predict_router_probe)
+if MAIN:
+    tests.test_delexicalized_router_probe_hides_current_operation_token(delexicalized_router_event_features)
+
+if MAIN:
+    delex_demo_operations = t.tensor([
+        [0, 1, 2, 0],
+        [1, 1, 2, 0],
+        [2, 1, 2, 0],
+    ])
+if MAIN:
+    delex_demo_sequences = make_regime_sequences(
+        delex_demo_operations,
+        t.tensor([2, 2, 2]),
+        n_data_tokens=5,
+    )
+if MAIN:
+    delex_demo_model = SparseMoETransformer(
+        MoEConfig(d_model=12, n_heads=3, d_expert=18, max_seq_len=20)
+    ).eval()
+if MAIN:
+    delex_demo_features, delex_demo_labels = delexicalized_router_event_features(
+        delex_demo_model,
+        delex_demo_sequences,
+    )
+if MAIN:
+    delex_first_events = t.arange(3) * delex_demo_operations.shape[1]
+if MAIN:
+    print("first-event labels:", delex_demo_labels[delex_first_events].tolist())
+if MAIN:
+    print("matched-prefix delexicalized features:\n", delex_demo_features[delex_first_events])
+
+# %%
+
+def router_event_features(model: SparseMoETransformer, sequences: t.Tensor) -> tuple[t.Tensor, t.Tensor]:
+    """The same features as yours, but the router gets to see the operation token."""
+
+    inputs = sequences[:, :-1]
+    mask = inputs.ge(REGIME_TOKEN_OFFSET) & inputs.lt(DATA_TOKEN_OFFSET)
+    with t.inference_mode():
+        router = model(inputs, capacity_factor=math.inf, moe_token_mask=mask).moe_outputs[-1].router
+    return router.probabilities[mask], inputs[mask] - REGIME_TOKEN_OFFSET
+
+
+def probe_accuracies(model: SparseMoETransformer, streams: MixedSequenceStreams, seed: int) -> dict[str, float]:
+    """Accuracy on final data of probes fitted on dev data; 'shuffled' is the mean over 16 shuffles of the dev labels."""
+
+    accuracies = {}
+    for name, get_features in (("visible", router_event_features), ("hidden", delexicalized_router_event_features)):
+        dev_features, dev_labels = get_features(model, streams.dev_sequences)
+        final_features, final_labels = get_features(model, streams.final_test_sequences)
+
+        def accuracy(labels):
+            guesses = predict_router_probe(final_features, fit_router_probe(dev_features, labels))
+            return float(guesses.eq(final_labels).float().mean())
+
+        accuracies[name] = accuracy(dev_labels)
+    generator = t.Generator().manual_seed(seed)
+    shuffles = [dev_labels[t.randperm(dev_labels.numel(), generator=generator)] for _ in range(16)]
+    accuracies["hidden, shuffled labels"] = float(np.mean([accuracy(labels) for labels in shuffles]))
+    return accuracies
+
+
+if MAIN:
+    for seed, balanced_model, balanced_streams in factorial["balanced"]:
+        scores = probe_accuracies(balanced_model, balanced_streams, seed)
+        print(f"seed {seed}, operation token " + ", ".join(f"{name}: {value:.3f}" for name, value in scores.items()))
+    print(f"best possible guess from the operations so far: {prefix_only_operation_accuracy(9):.3f}")
 
 # %%

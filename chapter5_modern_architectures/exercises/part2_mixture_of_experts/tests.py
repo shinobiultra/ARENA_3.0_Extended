@@ -975,7 +975,8 @@ def test_expert_ablation_loss_map_matches_direct_runs_at_the_models_capacity(
     assert result.loss_change.shape == (3, 3), "loss_change is (operations, experts)"
     intact = _direct_loss_by_operation(model, sequences, 0.5)
     t.testing.assert_close(result.intact_loss, intact, rtol=1e-5, atol=1e-5, msg=(
-        "intact_loss must be measured at the model's own capacity_factor, the setting its accuracy is reported at."
+        "intact_loss must be measured at the model's own capacity_factor, the setting its accuracy is reported at, "
+        "with moe_token_mask True at the operation tokens and nowhere else."
     ))
     for expert in range(3):
         ablated = _direct_loss_by_operation(model, sequences, 0.5, (expert,))
