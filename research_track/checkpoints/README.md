@@ -7,8 +7,8 @@ A model finishes a two-hop question with the correct number. Did it make the int
 | W27–28 | Where will the intermediate token rank? | [J++ and logit lenses](jpp.md), with the same vocabulary and seven fixed layers on each donor |
 | W31–32 | Does changing only the color shift the explanation? | [One-site NLA](single_site.md), with a neutral vector and replay after reconstruction |
 | W33–35 | Is one activation enough? | [Multiple sites](multisite.md), matched paper results and a separate 28-site donor swap |
-| W46–48 | Does the nearest token describe this patch? | [LatentLens](latentlens.md), same-image background and matched object changes |
-| W47–48 | Can a misleading report overturn a correct answer? | [Three languages and two answer orders](red_worlds.md), cue twins and visual siblings |
+| W46–47 | Does the nearest token describe this patch? | [LatentLens](latentlens.md), same-image background and matched object changes |
+| W48 | Can a misleading report overturn a correct answer? | [Three languages and two answer orders](red_worlds.md), cue twins and visual siblings |
 
 ## Start without weights
 
