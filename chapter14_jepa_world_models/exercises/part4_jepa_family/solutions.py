@@ -299,7 +299,7 @@ if MAIN:
 # %%
 
 if MAIN:
-    utils.plot_riddle(seed_maps[0]["coords"], slow_frequency[:, 0])  # the picture that opens the lesson
+    utils.plot_riddle(seed_maps[0]["coords"], untrained_map["coords"], slow_frequency[:, 0])  # the picture that opens the lesson
 
 # %%
 
@@ -329,11 +329,18 @@ if MAIN:
     make_swapped = lambda n, generator: make_series(n, generator, **swapped)[0]
     swapped_patches, swapped_factors = make_series(3500, t.Generator(device).manual_seed(1000), **swapped)
     swapped_cores = [train_masked_jepa(make_swapped, ts_mask, 10, 16, teacher="ema", loss="l1", momentum=0.998, seed=seed, show_progress=False) for seed in [0, 1]]
-    swapped_features = [encode_tokens(core, swapped_patches) for core in swapped_cores] + [encode_tokens(ts_models["random encoder"], swapped_patches)]
-    swapped_rows = []
-    for name, features in zip(["trained, seed 0", "trained, seed 1", "random encoder"], swapped_features):
-        swapped_rows.append({"encoder": name, **{f"{wave} frequency error": probe_error(features, swapped_factors[key].cpu().numpy()[:, None], PROBE_SPLIT) for wave, key in [("slow", "freq1"), ("fast", "freq2")]}})
-    display(pd.DataFrame(swapped_rows).set_index("encoder").round(3))
+    swapped_features = [encode_tokens(core, swapped_patches) for core in swapped_cores]
+    # cross them: every encoder reads both kinds of series. Only the training differs down a column, only the test series differ along a row.
+    crossed = {"trained on the original series": [ts_seeds[0], ts_seeds[1]], "trained on the swapped series": swapped_cores, "never trained": [ts_models["random encoder"]]}
+    test_series = {"original test series": (probe_patches, probe_factors), "swapped test series": (swapped_patches, swapped_factors)}
+    cross_rows = []
+    for name, cores in crossed.items():
+        row = {"encoder": name}
+        for series_name, (patches, factors) in test_series.items():
+            for wave, key in [("slow", "freq1"), ("fast", "freq2")]:
+                row[f"{series_name}: {wave} error"] = np.mean([probe_error(encode_tokens(core, patches), factors[key].cpu().numpy()[:, None], PROBE_SPLIT) for core in cores])
+        cross_rows.append(row)
+    display(pd.DataFrame(cross_rows).set_index("encoder").T.round(3))
     utils.plot_swapped_map(latent_map(swapped_features[0]), swapped_factors["freq1"].cpu().numpy(), swapped_factors["freq2"].cpu().numpy())
 
 # %%
@@ -521,8 +528,9 @@ if MAIN:
 # %%
 
 if MAIN:
+    RUN_MORE_SEEDS = False  # True trains four more models (about 5 minutes on a GPU)
     seed_errors = {0: mc_rows[0]["motion branch: velocity error"]}
-    for seed in [2, 3, 4, 5]:
+    for seed in [2, 3, 4, 5] if RUN_MORE_SEEDS else []:
         other_model = train_mc_jepa(train_digits, seed=seed, show_progress=False)
         seed_errors[seed] = probe_error(mc_readouts(other_model, probe_clips)[1], velocity_np, PROBE_SPLIT)
         del other_model
@@ -612,7 +620,7 @@ if MAIN:
             errors_by_model[name] = np.mean(errors, axis=0)
             row["every direction right"], row["error"] = np.mean(right), errors_by_model[name].mean()
             rows.append(row)
-        row, errors, right = {"encoder": "one shift and one slope, at best"}, [], []
+        row, errors, right = {"encoder": "one shift and one slope, least-squares fit"}, [], []
         for condition, truth in truths.items():
             position = np.arange(len(truth))
             best = np.polyval(np.polyfit(position, truth, 1), position)
@@ -681,10 +689,6 @@ if MAIN:
     three_digits = {"up, down, up": [-4, 4, -4], "down, up, down": [4, -4, 4]}
     three_table, three_errors = score_motion(counter_models, three_clips, three_digits)
     display(three_table)
-    gap = three_errors["MC-JEPA (flow + VICReg)"] - three_errors["shuffled-pair twin"]  # paired over the same 300 triples of digits
-    boot = np.random.default_rng(0)
-    resampled = [gap[boot.integers(0, len(gap), len(gap))].mean() for _ in range(2000)]
-    print(f"trained minus shuffled-pair twin, error per triple: {gap.mean():+.2f} pixels (95% interval {np.percentile(resampled, 2.5):+.2f} to {np.percentile(resampled, 97.5):+.2f})")
 
 # %%
 
@@ -721,6 +725,71 @@ if MAIN:
             shortcut_rows.setdefault(name, {})[f"{label}: every direction right"] = (np.sign(answer.round(6)) == np.sign(truth)).all(1).mean()
             shortcut_rows[name][f"{label}: error"] = np.abs(answer - truth).mean()
     display(pd.DataFrame(shortcut_rows).T.round(2))
+
+# %%
+
+def column_velocities(clips):
+    """The vertical velocity (-4.0 or +4.0 pixels) of the digit in each of the three columns, for two-frame clips (n, 2, 1, 64, 64), from the pixels alone. `(n, 3)`"""
+    velocities = []
+    for left, right in [(0, 16), (25, 39), (48, 64)]:
+        first, second = clips[:, 0, 0, :, left:right], clips[:, 1, 0, :, left:right]
+        errors = t.stack([((t.roll(first, velocity, dims=1) - second) ** 2).sum((1, 2)) for velocity in (-4, 4)], dim=1)
+        velocities.append(t.tensor([-4.0, 4.0], device=clips.device)[errors.argmin(1)])
+    return t.stack(velocities, dim=1)
+
+
+if MAIN:
+    tests.test_column_velocities(column_velocities)
+
+# %%
+
+if MAIN:
+    for label, (clips, truth) in test_sets.items():
+        answer = column_velocities(clips).cpu().numpy()
+        shortcut_rows.setdefault("your matcher, column by column (no network)", {})[f"{label}: every direction right"] = (np.sign(answer) == np.sign(truth)).all(1).mean()
+        shortcut_rows["your matcher, column by column (no network)"][f"{label}: error"] = np.abs(answer - truth).mean()
+    display(pd.DataFrame(shortcut_rows).T.round(2))
+
+# %%
+
+if MAIN:
+    def block_matching_flow(clips, reach: int = 8, window: int = 7):
+        """The vertical flow (n, 64, 64) by exhaustive matching: per pixel, the shift of frame 0 that best explains the window around it in frame 1."""
+        shifts = sorted(((dy, dx) for dy in range(-reach, reach + 1) for dx in range(-reach, reach + 1)), key=lambda s: abs(s[0]) + abs(s[1]))  # ties: the smallest shift
+        dys = t.tensor([float(dy) for dy, _ in shifts], device=clips.device)
+        flows = []
+        for batch in clips.split(50):
+            cost = t.stack([F.avg_pool2d((batch[:, 0] - t.roll(batch[:, 1], (-dy, -dx), dims=(2, 3))) ** 2, window, 1, window // 2) for dy, dx in shifts], dim=1)
+            flows.append(dys[cost.argmin(1)[:, 0]])
+        return t.cat(flows)
+    
+    
+    free_digits = [probe_digits[i * n_pairs : (i + 1) * n_pairs] for i in range(3)]  # digits MC-JEPA never trained on
+    free_ink = t.stack([d.sum((1, 2)) for d in free_digits]).min(0).values
+    free_digits = [d * (free_ink / d.sum((1, 2)))[:, None, None] for d in free_digits]
+    free_rng = t.Generator(device).manual_seed(7000)
+    free_clips, free_truth = [], []
+    for group in range(10):  # ten groups of 30 clips, each with its own columns
+        jitter = t.randint(-3, 4, (3,), device=device, generator=free_rng).tolist()
+        speed = t.randint(2, 7, (30, 3), device=device, generator=free_rng) * (t.randint(0, 2, (30, 3), device=device, generator=free_rng) * 2 - 1)
+        shift = t.randint(0, 64, (30, 3), device=device, generator=free_rng)
+        free_clips.append(utils.rolled_clips([d[group * 30 : (group + 1) * 30] for d in free_digits], [c + j for c, j in zip(columns, jitter)], speed, shift))
+        free_truth.append(speed.cpu().numpy())
+    free_clips, free_truth = t.cat(free_clips), np.concatenate(free_truth)
+    
+    
+    def per_digit_mean(flow, clips):
+        """The mean flow over each digit's ink, scored the same way as the network's flow above. `(n, 3)`"""
+        ink = clips[:, 0, 0] > 0.2
+        ink[:, :6], ink[:, -6:] = False, False
+        column = t.arange(64, device=clips.device) * 3 // 64
+        masks = [ink & (column == i)[None, None, :] for i in range(3)]
+        return t.stack([(flow * m).sum((1, 2)) / m.sum((1, 2)).clamp(min=1) for m in masks], dim=1).cpu().numpy()
+    
+    
+    free_answers = {"block matching (no network, no hints)": per_digit_mean(block_matching_flow(free_clips), free_clips)}
+    free_answers["MC-JEPA (flow + VICReg)"] = digit_flows(counter_models["MC-JEPA (flow + VICReg)"], free_clips, 3)
+    display(pd.DataFrame({name: {"every direction right": (np.sign(a.round(6)) == np.sign(free_truth)).all(1).mean(), "error (pixels)": np.abs(a - free_truth).mean()} for name, a in free_answers.items()}).T.round(2))
 
 # %%
 
@@ -860,9 +929,9 @@ if MAIN:
         swapped = mc_readouts(model, probe_clips.flip(1))[1]  # for Q5
         q5_seeds.append(float(utils.normalized_probe_error(predict(swapped[PROBE_SPLIT[2]]), velocity_np[PROBE_SPLIT[2]]).mean()))
     q3_c = probe_error(mc_features["random encoder"][1], digit_onehot, PROBE_SPLIT)  # the random encoder's motion branch
-    q3_values = {"A": float(np.mean(q3_a)), "B": float(np.mean(q3_b)), "C": q3_c}
-    print(f"Q3: digit error: A content branch {q3_values['A']:.3f} (seeds {q3_a[0]:.3f} and {q3_a[1]:.3f}), "
-          f"B motion branch {q3_values['B']:.3f} (seeds {q3_b[0]:.3f} and {q3_b[1]:.3f}), C random encoder's motion branch {q3_values['C']:.3f}")
+    q3_values = {"A": q3_c, "B": float(np.mean(q3_a)), "C": float(np.mean(q3_b))}
+    print(f"Q3: digit error: A random encoder's motion branch {q3_values['A']:.3f}, B content branch {q3_values['B']:.3f} (seeds {q3_a[0]:.3f} and {q3_a[1]:.3f}), "
+          f"C motion branch {q3_values['C']:.3f} (seeds {q3_b[0]:.3f} and {q3_b[1]:.3f})")
     print(f"    velocity error of the same two models' motion branches: {q3_velocity[0]:.3f} and {q3_velocity[1]:.3f} (seed 0 of the lesson run above: {mc_rows[0]['motion branch: velocity error']:.3f})")
     # Q4: the flow losses alone, two seeds.
     q4_seeds = []

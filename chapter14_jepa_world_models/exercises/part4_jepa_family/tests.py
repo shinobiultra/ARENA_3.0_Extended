@@ -138,6 +138,8 @@ def test_random_patch_masks(fn: Callable):
     assert len({tuple(v.tolist()) for v in visible}) > 20, "Each series should get its own random mask"
     counts = t.bincount(visible.flatten(), minlength=10).float() / 64
     assert counts.min() > 0.15 and counts.max() < 0.45, f"Every patch should be visible about 30% of the time, got {counts.tolist()}"
+    again, _ = fn(64, 10, 3, gen)
+    assert not t.equal(again, visible), "Each call must draw new masks from the generator: don't re-seed it"
     passed("test_random_patch_masks")
 
 
@@ -182,8 +184,8 @@ def test_masked_step(fn: Callable):
         def __init__(self):
             super().__init__()
             self.encoder = _Stub(lambda x, idx=None: taught["encoded"].append(x.detach().clone()) or taught["positions"].append(idx) or x)
-            self.predictor = _Stub(lambda ctx, vis, hid: taught["asked"].append((vis, hid)) or ctx.mean(1, keepdim=True).expand(-1, hid.shape[1], -1))
-            self.teacher = _Stub(lambda x, idx=None: x.flip(-1))  # not the identity: raw patches are not the teacher's latents
+            self.predictor = _Stub(lambda ctx, vis, hid: taught["asked"].append((vis, hid)) or ctx.mean(1, keepdim=True)[..., :3] + hid[..., None])
+            self.teacher = _Stub(lambda x, idx=None: x.flip(-1)[..., :3])  # latents are not the raw patches, nor as wide
 
         def target(self, x, idx=None):
             taught["sees"].append(x.clone())
@@ -197,8 +199,9 @@ def test_masked_step(fn: Callable):
     core = Core()
     loss = fn(core, patches, visible, hidden)
     context = t.stack([patches[i, visible[i]] for i in range(3)])
-    target = t.stack([F.layer_norm(patches[i, hidden[i]].flip(-1), (5,)) for i in range(3)])
-    expected = 3 * (context.mean(1, keepdim=True) - target).abs().mean()
+    target = t.stack([F.layer_norm(patches[i, hidden[i]].flip(-1)[..., :3], (3,)) for i in range(3)])
+    guess = context.mean(1, keepdim=True)[..., :3] + hidden[..., None]
+    expected = 3 * (guess - target).abs().mean()
     assert abs(loss.item() - expected.item()) < 1e-5, (
         f"Expected {expected.item():.4f}, got {loss.item():.4f}. "
         "The student gets only the visible patches; by default the teacher sees the whole input, the target (the hidden patches' latents) is layer-normalised, and the loss is `core.distance`, whatever the core chose."
@@ -216,7 +219,7 @@ def test_masked_step(fn: Callable):
     for i in range(3):
         assert t.equal(seen[i, visible[i]], patches[i, visible[i]]), 'With teacher_sees="visible" the visible patches must be unchanged'
         assert seen[i, hidden[i]].abs().sum() == 0, 'With teacher_sees="visible" the hidden patches must be zeroed before the teacher reads them'
-    assert abs(loss_visible.item() - 3 * context.mean(1, keepdim=True).expand(-1, 4, -1).abs().mean().item()) < 1e-5, "Blanked patches carry no signal: the target is zero, and the loss is the distance of the prediction from zero"
+    assert abs(loss_visible.item() - 3 * guess.abs().mean().item()) < 1e-5, "Blanked patches carry no signal: the target is zero, and the loss is the distance of the prediction from zero"
     # the paper's contract: the teacher reads the hidden patches only, and is told their positions
     loss_hidden = fn(core, patches, visible, hidden, teacher_sees="hidden")
     alone = t.stack([patches[i, hidden[i]] for i in range(3)])
@@ -275,11 +278,28 @@ def test_pixel_reading(fn: Callable):
     others = t.zeros_like(picture)
     others[:, 0, 30:60, 24:60] = 1.0  # much more ink elsewhere, moving the opposite way
     truth = t.tensor([-4.0, 4.0, -4.0, -4.0, 4.0, 4.0])
-    second = t.stack([t.roll(picture[i], int(v), dims=1) + t.roll(others[i], -int(v), dims=1) for i, v in enumerate(truth)])
+    elsewhere = [-4, -4, 4, 4, -4, 4]  # chosen independently: the other digit says nothing about the leftmost one
+    second = t.stack([t.roll(picture[i], int(v), dims=1) + t.roll(others[i], w, dims=1) for i, (v, w) in enumerate(zip(truth, elsewhere))])
     out = fn(t.stack([picture + others, second], 1))
     assert out.shape == (6,), f"One velocity per clip: expected shape (6,), got {tuple(out.shape)}"
     assert out.tolist() == truth.tolist(), f"Return -4.0 where the leftmost digit moved up and +4.0 where it moved down; got {out.tolist()}, expected {truth.tolist()}"
     passed("test_pixel_reading")
+
+
+def test_column_velocities(fn: Callable):
+    generator = t.Generator().manual_seed(0)
+    picture = t.zeros(8, 1, 64, 64)
+    for left in [3, 27, 50]:
+        picture[:, 0, 2:20, left : left + 10] = t.rand(8, 18, 10, generator=generator)
+    truth = t.tensor([[a, b, c] for a in (-4.0, 4.0) for b in (-4.0, 4.0) for c in (-4.0, 4.0)])  # all eight patterns
+    second = picture.clone()
+    for i in range(8):
+        for column, (left, right) in enumerate([(0, 16), (25, 39), (48, 64)]):
+            second[i, 0, :, left:right] = t.roll(picture[i, 0, :, left:right], int(truth[i, column]), dims=0)
+    out = fn(t.stack([picture, second], 1))
+    assert out.shape == (8, 3), f"One velocity per clip and digit: expected shape (8, 3), got {tuple(out.shape)}"
+    assert t.equal(out, truth), f"Each column has its own velocity, -4.0 up and +4.0 down, left to right; got {out.tolist()}"
+    passed("test_column_velocities")
 
 
 def test_warp(fn: Callable):
@@ -311,6 +331,12 @@ def test_warp(fn: Callable):
     flow = t.zeros(1, 2, 6, 8, requires_grad=True)
     fn(image, flow)[0, 0, 0, 1].backward()  # the pixel just above a bright one
     assert flow.grad[0, 1].abs().sum() > 0, "The vertical displacement must stay in the graph too"
+    pair = t.zeros(2, 1, 6, 8)
+    pair[:, 0, 3, 4] = 1.0
+    flows = t.zeros(2, 2, 6, 8)
+    flows[0, 0], flows[1, 0] = 2.0, -2.0
+    out = fn(pair, flows)
+    assert out[0, 0, 3, 2] > 0.99 and out[1, 0, 3, 6] > 0.99, "Every picture of a batch is warped by its own flow"
     far = t.full((1, 2, 6, 8), 20.0)  # every pixel looks outside the image
     assert fn(t.ones(1, 1, 6, 8), far).abs().sum() == 0, 'Pixels that look outside the image are zero: use padding_mode="zeros"'
     passed("test_warp")

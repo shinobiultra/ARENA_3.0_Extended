@@ -433,11 +433,13 @@ def plot_latent_map(series: np.ndarray, slow: np.ndarray, fast: np.ndarray, trai
     plt.show()
 
 
-def plot_riddle(coords: np.ndarray, colour: np.ndarray) -> None:
-    """The trained map with no labels and no colour bar: the picture that opens the lesson."""
-    fig, ax = plt.subplots(figsize=(4.4, 4.2), layout="constrained")
-    ax.scatter(coords[:, 0], coords[:, 1], c=colour, s=4, cmap="viridis", alpha=0.8, linewidths=0)
-    ax.set(xticks=[], yticks=[], title="one dot per series; colour = ?")
+def plot_riddle(trained: np.ndarray, untrained: np.ndarray, colour: np.ndarray) -> None:
+    """The trained map and the untrained one, with no labels and no colour bar: the picture that opens the lesson."""
+    fig, axes = plt.subplots(1, 2, figsize=(8, 4), layout="constrained")
+    for ax, coords, title in [(axes[0], trained, "trained"), (axes[1], untrained, "the same network, never trained")]:
+        ax.scatter(coords[:, 0], coords[:, 1], c=colour, s=4, cmap="viridis", alpha=0.8, linewidths=0)
+        ax.set(xticks=[], yticks=[], title=title)
+    fig.suptitle("one dot per series; colour = ?")
     plt.show()
 
 
@@ -555,7 +557,7 @@ def plot_quiz_runs(q1_seeds, q2_seeds, q3_values, q4_seeds, q5_seeds, signature)
     axes[0].set(title="Q1: frequency error", ylabel="normalised probe error")
     axes[1].bar(["level\nstarts", "unequal\nstarts"], [1.0, float(np.mean(q2_seeds))], color=[GREY, RED])
     axes[1].set(title="Q2: one-frame guess right", ylim=(0, 1.05))
-    axes[2].bar(["A\ncontent", "B\nmotion", "C random\nmotion"], [q3_values[k] for k in "ABC"], color=[BLUE, RED, GREY])
+    axes[2].bar(["A random\nmotion", "B\ncontent", "C\nmotion"], [q3_values[k] for k in "ABC"], color=[GREY, BLUE, RED])
     axes[2].set(title="Q3: digit error")
     axes[3].bar(["both\nobjectives", "flow\nonly", "random"], [video["trained"], float(np.mean(q4_seeds)), video["random"]], color=[BLUE, RED, GREY])
     axes[3].set(title="Q4: velocity error")

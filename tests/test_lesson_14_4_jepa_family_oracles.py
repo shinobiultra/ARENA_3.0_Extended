@@ -98,6 +98,7 @@ CASES = [
         [
             ("t.rand(batch, n_patches, generator=generator, device=device_)", "t.rand(1, n_patches, generator=generator, device=device_).expand(batch, -1)"),
             ("order[:, :n_visible].sort(dim=1).values", "order[:, :n_visible]"),
+            ("order = t.rand(", "generator is not None and generator.manual_seed(0)\n    order = t.rand("),
             ("order[:, n_visible:].sort(dim=1).values", "order[:, : n_patches - n_visible].sort(dim=1).values"),
         ],
     ),
@@ -120,13 +121,19 @@ CASES = [
             ("gather(core.target(teacher_input), hidden)", "gather(core.target(teacher_input), visible)"),
             ("core.encoder(gather(patches, visible), visible)", "core.encoder(patches, visible)"),
             ("core.predictor(context, visible, hidden)", "core.predictor(context.detach(), visible, hidden)"),
+            ("F.layer_norm(target, target.shape[-1:])", "F.layer_norm(target, target.shape[-1:]).flip(1)"),
             ("core.target(gather(patches, hidden), hidden)", "core.target(gather(patches, hidden))"),
             ("core.target(gather(patches, hidden), hidden)", "core.target(patches, hidden)"),
         ],
     ),
     ("test_log_mel_patches", "log_mel_patches", [("t.log(bank @ spectrum + 1e-3)", "(bank @ spectrum)"), ("/ (mel.std((1, 2), keepdim=True) + 1e-5)", ""), ("permute(0, 1, 3, 2, 4)", "permute(0, 3, 1, 2, 4)")]),
     ("test_pixel_reading", "pixel_reading", [("[-4.0, 4.0]", "[4.0, -4.0]"), (":, :16], clips[:, 1, 0, :, :16]", "], clips[:, 1, 0]"), ("t.roll(first, velocity, dims=1)", "t.roll(first, -velocity, dims=1)")]),
-    ("test_warp", "warp", [("flow[:, 0] * 2 / w, flow[:, 1] * 2 / h", "flow[:, 1] * 2 / w, flow[:, 0] * 2 / h"), ("flow[:, 0] * 2 / w", "flow[:, 0] * 2 / h"), ("base + shift", "base + shift.detach()"), ("base + shift", "base + shift.mean((1, 2), keepdim=True)"), ("flow[:, 1] * 2 / h", "flow[:, 1].detach() * 2 / h")]),
+    (
+        "test_column_velocities",
+        "column_velocities",
+        [("(25, 39), (48, 64)", "(48, 64), (25, 39)"), ("t.roll(first, velocity, dims=1)", "t.roll(first, -velocity, dims=1)"), ("[(0, 16), (25, 39), (48, 64)]", "[(0, 16)] * 3"), ("t.stack(velocities, dim=1)", "velocities[0][:, None].expand(-1, 3)")],
+    ),
+    ("test_warp", "warp", [("base + shift", "base + shift[:1]"), ("flow[:, 0] * 2 / w, flow[:, 1] * 2 / h", "flow[:, 1] * 2 / w, flow[:, 0] * 2 / h"), ("flow[:, 0] * 2 / w", "flow[:, 0] * 2 / h"), ("base + shift", "base + shift.detach()"), ("base + shift", "base + shift.mean((1, 2), keepdim=True)"), ("flow[:, 1] * 2 / h", "flow[:, 1].detach() * 2 / h")]),
     ("test_one_frame_guess", "one_frame_guess", [("t.where(moment > 0, 1, -1)", "t.where(moment > 0, -1, 1)"), ("(frame[:, 0] * x * y)", "(frame[:, 0] * x)"), ("x = t.arange(64, device=frame.device, dtype=frame.dtype) - 31.5", "x = t.arange(64, device=frame.device, dtype=frame.dtype)")]),
     ("test_llm_jepa_loss", "llm_jepa_loss", [("(1 - F.cosine_similarity(text_embedding, code_embedding, dim=-1))", "(F.cosine_similarity(text_embedding, code_embedding, dim=-1))"), ("F.cosine_similarity(text_embedding, code_embedding, dim=-1)).mean()", "F.cosine_similarity(text_embedding, code_embedding.detach(), dim=-1)).mean()"), ("return lm_loss + weight", "return lm_loss.detach() + weight")]),
     (
