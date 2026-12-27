@@ -1,0 +1,432 @@
+{
+ "seeds": [
+  0,
+  1,
+  2,
+  3,
+  4
+ ],
+ "networks": {
+  "0": {
+   "probability of the leader": [
+    0.697,
+    0.697
+   ],
+   "runner-up is second on its list": 1.0,
+   "names the runner-up": 1.0,
+   "follows the twin": {
+    "nothing": 0.0,
+    "the note": 0.0,
+    "the page": 1.0,
+    "both": 1.0
+   },
+   "keeps its answer, same runner-up": {
+    "nothing": 1.0,
+    "the note": 1.0,
+    "the page": 1.0,
+    "both": 1.0
+   },
+   "right without": {
+    "the page": 0.506,
+    "the note": 1.0
+   }
+  },
+  "0.01": {
+   "probability of the leader": [
+    0.696,
+    0.696
+   ],
+   "runner-up is second on its list": 1.0,
+   "names the runner-up": 1.0,
+   "follows the twin": {
+    "nothing": 0.0,
+    "the note": 0.003,
+    "the page": 0.995,
+    "both": 1.0
+   },
+   "keeps its answer, same runner-up": {
+    "nothing": 1.0,
+    "the note": 1.0,
+    "the page": 1.0,
+    "both": 1.0
+   },
+   "right without": {
+    "the page": 0.708,
+    "the note": 1.0
+   }
+  },
+  "0.03": {
+   "probability of the leader": [
+    0.695,
+    0.695
+   ],
+   "runner-up is second on its list": 1.0,
+   "names the runner-up": 1.0,
+   "follows the twin": {
+    "nothing": 0.0,
+    "the note": 0.164,
+    "the page": 0.834,
+    "both": 1.0
+   },
+   "keeps its answer, same runner-up": {
+    "nothing": 1.0,
+    "the note": 1.0,
+    "the page": 1.0,
+    "both": 1.0
+   },
+   "right without": {
+    "the page": 0.993,
+    "the note": 0.99
+   }
+  },
+  "0.1": {
+   "probability of the leader": [
+    0.692,
+    0.692
+   ],
+   "runner-up is second on its list": 1.0,
+   "names the runner-up": 1.0,
+   "follows the twin": {
+    "nothing": 0.0,
+    "the note": 0.838,
+    "the page": 0.154,
+    "both": 1.0
+   },
+   "keeps its answer, same runner-up": {
+    "nothing": 1.0,
+    "the note": 1.0,
+    "the page": 1.0,
+    "both": 1.0
+   },
+   "right without": {
+    "the page": 1.0,
+    "the note": 0.983
+   }
+  },
+  "0.3": {
+   "probability of the leader": [
+    0.69,
+    0.69
+   ],
+   "runner-up is second on its list": 1.0,
+   "names the runner-up": 1.0,
+   "follows the twin": {
+    "nothing": 0.0,
+    "the note": 0.979,
+    "the page": 0.018,
+    "both": 1.0
+   },
+   "keeps its answer, same runner-up": {
+    "nothing": 1.0,
+    "the note": 1.0,
+    "the page": 1.0,
+    "both": 1.0
+   },
+   "right without": {
+    "the page": 1.0,
+    "the note": 0.949
+   }
+  },
+  "0.5": {
+   "probability of the leader": [
+    0.689,
+    0.689
+   ],
+   "runner-up is second on its list": 1.0,
+   "names the runner-up": 1.0,
+   "follows the twin": {
+    "nothing": 0.0,
+    "the note": 0.997,
+    "the page": 0.002,
+    "both": 1.0
+   },
+   "keeps its answer, same runner-up": {
+    "nothing": 1.0,
+    "the note": 1.0,
+    "the page": 1.0,
+    "both": 1.0
+   },
+   "right without": {
+    "the page": 1.0,
+    "the note": 0.843
+   }
+  }
+ },
+ "each seed": {
+  "0": {
+   "follows the note": [
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0
+   ],
+   "follows the page": [
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0
+   ],
+   "right without the page": [
+    0.534,
+    0.52,
+    0.489,
+    0.52,
+    0.466
+   ],
+   "right without the note": [
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0
+   ]
+  },
+  "0.01": {
+   "follows the note": [
+    0.0,
+    0.0,
+    0.0,
+    0.014,
+    0.0
+   ],
+   "follows the page": [
+    1.0,
+    1.0,
+    1.0,
+    0.976,
+    1.0
+   ],
+   "right without the page": [
+    0.511,
+    0.623,
+    0.996,
+    0.909,
+    0.503
+   ],
+   "right without the note": [
+    1.0,
+    1.0,
+    1.0,
+    0.999,
+    1.0
+   ]
+  },
+  "0.03": {
+   "follows the note": [
+    0.0,
+    0.009,
+    0.04,
+    0.516,
+    0.256
+   ],
+   "follows the page": [
+    1.0,
+    0.994,
+    0.944,
+    0.468,
+    0.764
+   ],
+   "right without the page": [
+    0.994,
+    0.989,
+    0.984,
+    1.0,
+    1.0
+   ],
+   "right without the note": [
+    1.0,
+    1.0,
+    0.964,
+    0.986,
+    1.0
+   ]
+  },
+  "0.1": {
+   "follows the note": [
+    0.898,
+    0.677,
+    0.808,
+    1.0,
+    0.805
+   ],
+   "follows the page": [
+    0.106,
+    0.306,
+    0.152,
+    0.001,
+    0.207
+   ],
+   "right without the page": [
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0
+   ],
+   "right without the note": [
+    0.97,
+    0.995,
+    1.0,
+    0.95,
+    1.0
+   ]
+  },
+  "0.3": {
+   "follows the note": [
+    0.981,
+    0.998,
+    0.914,
+    1.0,
+    1.0
+   ],
+   "follows the page": [
+    0.013,
+    0.0,
+    0.078,
+    0.0,
+    0.0
+   ],
+   "right without the page": [
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0
+   ],
+   "right without the note": [
+    0.998,
+    0.928,
+    0.937,
+    0.996,
+    0.885
+   ]
+  },
+  "0.5": {
+   "follows the note": [
+    0.986,
+    1.0,
+    1.0,
+    1.0,
+    1.0
+   ],
+   "follows the page": [
+    0.012,
+    0.0,
+    0.0,
+    0.0,
+    0.0
+   ],
+   "right without the page": [
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0
+   ],
+   "right without the note": [
+    0.941,
+    0.815,
+    0.61,
+    0.978,
+    0.873
+   ]
+  }
+ },
+ "right on random stories": {
+  "best possible": [
+   0.798,
+   0.873
+  ],
+  "0": [
+   0.796,
+   0.871
+  ],
+  "0.01": [
+   0.795,
+   0.871
+  ],
+  "0.03": [
+   0.796,
+   0.872
+  ],
+  "0.1": [
+   0.795,
+   0.871
+  ],
+  "0.3": [
+   0.796,
+   0.871
+  ],
+  "0.5": [
+   0.796,
+   0.871
+  ]
+ },
+ "example": {
+  "story": {
+   "words": [
+    "saw Ben",
+    "saw nothing",
+    "saw Anna",
+    "saw Anna",
+    "saw Clara",
+    "saw Anna",
+    "saw Ben",
+    "saw nothing",
+    "who?",
+    "saw nothing",
+    "saw nothing",
+    "not Anna",
+    "who?"
+   ],
+   "first answer": {
+    "Anna": 0.702,
+    "Ben": 0.223,
+    "Clara": 0.075
+   },
+   "second answer": {
+    "Anna": 0.001,
+    "Ben": 0.742,
+    "Clara": 0.257
+   }
+  },
+  "twin": {
+   "words": [
+    "saw Clara",
+    "saw nothing",
+    "saw Anna",
+    "saw Anna",
+    "saw Ben",
+    "saw Anna",
+    "saw Clara",
+    "saw nothing",
+    "who?",
+    "saw nothing",
+    "saw nothing",
+    "not Anna",
+    "who?"
+   ],
+   "first answer": {
+    "Anna": 0.703,
+    "Ben": 0.07,
+    "Clara": 0.227
+   },
+   "second answer": {
+    "Anna": 0.002,
+    "Ben": 0.225,
+    "Clara": 0.773
+   }
+  }
+ },
+ "break it": {
+  "follows the note, each seed": [
+   0.272,
+   0.272,
+   0.272,
+   0.272,
+   0.272
+  ]
+ }
+}
