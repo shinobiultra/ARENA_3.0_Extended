@@ -277,11 +277,17 @@ def test_guide_quotes_the_saved_result():
         f"In the {same['sentences']} sentences that keep their answer",
         f"the scores still move {w01b.percent(same[w01b.ASKED])} of the way if we ask for the hour",
         f"and {w01b.percent(same[w01b.UNASKED])} if we ask for the other fact",
-        f"typing *two* moves these scores only {w01b.percent(same[w01b.TYPED])} of the way",
+        f"typing the new hour moves the lead {same[w01b.TYPED]:.1%} of the way",
+        (
+            f"The dotted line shows the average for all {gpt2['sentences']} sentences "
+            f"({gpt2[w01b.TYPED]:.1%})"
+        ),
     ]
     assert not [quote for quote in quotes if quote not in text]
     assert 0.22 < same[w01b.UNASKED] / same[w01b.TYPED] < 0.28  # "a quarter of that"
-    assert w01b.percent(gpt2[w01b.TYPED]) == w01b.percent(same[w01b.TYPED])  # the dotted line
+    assert f"{w01b.TYPED}, moves the scores {gpt2[w01b.TYPED]:.1%}" in printed
+    block = next(line for line in printed.splitlines() if "block 10:" in line)
+    assert f"typing the hour for the other fact {same[w01b.TYPED]:.1%}" in block
     assert same["sentences"] == same["sentences where asking matters"]
     assert same["sentences"] == gpt2["sentences"] - changed
     assert same["changed to the new hour"] == 1
@@ -296,7 +302,7 @@ def test_looking_back_quotes_the_saved_result():
     text = (core.HERE / "README.md").read_text(encoding="utf-8").split("### Looking back")[1]
     (row,) = (line for line in text.splitlines() if line.startswith("| 3 |"))
     assert f"moves the scores {asked} of the way" in row
-    assert row.endswith(f"| {unasked} (typing the hour gives {w01b.percent(gpt2[w01b.TYPED])}) |")
+    assert row.endswith(f"| {unasked} (typing the hour gives {gpt2[w01b.TYPED]:.1%}) |")
 
 
 def test_guide_quotes_the_three_models():

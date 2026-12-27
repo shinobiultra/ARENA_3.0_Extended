@@ -236,14 +236,30 @@ def test_you_can_try_a_loop_of_your_own(model, capsys):
         w05b.try_loop("word " * 200)
 
 
-def test_the_first_sentences_begin_our_paragraphs(model):
+def test_both_loops_leave_out_the_same_ambiguous_endings():
+    spans = ["Who won?", "She said 'No.' We left.", "Two steps: 1.", "We don't know."]
+    twelve = torch.tensor([0.0, 1.0, 1.0, 0.0])
+    split = torch.tensor([1.0, 1.0, 0.0, 0.5])
+    assert w05b.clear_sentences(spans, twelve, split) == {
+        "passages": 2,
+        "skipped rows": [1, 2],
+        "lose to 12 tokens": 0.0,
+        "lose to first sentence": 1.5,
+    }
+
+
+def test_the_clear_sentences_fit_inside_the_passages(model):
     real = w05b.our_texts(w05b.COUNT, w05b.COPIES)[w05.REAL]
-    sentences, tokenizer = w05b.first_sentences(), core.load()[0]
-    assert len(sentences) == len(real)
-    for sentence, tokens in zip(sentences, real, strict=True):
-        start = tokenizer.decode(tokens)
-        assert start.startswith(sentence) or sentence.startswith(start)
-        assert sentence[-1] in ".!?'\"" and len(sentence.split()) > 2
+    spans, tokenizer = w05b.opening_spans(), core.load()[0]
+    skipped = [i for i, span in enumerate(spans) if not w05b.clear_ending(span)]
+    assert skipped == [14, 35, 36, 39]
+    openings = core.saved("W05b_loops")["opening loops"]
+    assert skipped == openings["clear first sentences"]["skipped rows"]
+    assert max(len(tokenizer(span).input_ids) for span in spans) == openings["longest copy"]
+    for i, (span, tokens) in enumerate(zip(spans, real, strict=True)):
+        if i not in skipped:
+            assert tokenizer.decode(tokens).startswith(span)
+            assert span[-1] in ".!?" and len(span.split()) > 2
 
 
 def test_the_worst_window_is_the_worst_one():
@@ -344,6 +360,10 @@ def test_guide_quotes_the_loops():
     one, usual, new = (w05b.percent(row["mean"]) for row in written["repeats"].values())
     lost = core.saved("W05b")["loses to its own start"][w05b.NEW][-1]
     gap = written["fewer repeats than with the usual score"]
+    openings = result["opening loops"]
+    split, clear = openings["punctuation split"], openings["clear first sentences"]
+    assert clear["skipped rows"] == [14, 35, 36, 39]
+    assert clear["passages"] == result["paragraphs"] - len(clear["skipped rows"])
     assert gap["interval"][0] > 0  # "Repeated runs fall", also prompt by prompt
     paragraph, copy, six = result["average new words score"].values()
     quotes = [
@@ -353,14 +373,26 @@ def test_guide_quotes_the_loops():
         minus(winner["best paragraph"]),
         minus(alphabet["new words score"]),
         f"{len(winner['new words'])} of the loop's {winner['tokens']} tokens",
-        f"one copy alone scores {minus(copy, 1)} on average, a whole paragraph {minus(paragraph, 1)}",
+        (
+            f"One copy alone scores {minus(copy, 1)} on average, the {w05.LENGTH}-token passage "
+            f"{minus(paragraph, 1)}"
+        ),
         f"first word gets {minus(result['first word of the second copy'], 1)}",
         (
-            f"full paragraph, {result['paragraphs that lose to one copy']:g} of "
-            f"{result['paragraphs']} paragraphs lose instead of {lost:g}. Repeat the whole first "
-            f"sentence, so that no copy breaks off in the middle, and it's "
-            f"{result['whole first sentence']['paragraphs that lose']:g}."
+            f"{w05.LENGTH}-token passage, {result['paragraphs that lose to one copy']:g} of "
+            f"{result['paragraphs']} passages lose instead of {lost:g}."
         ),
+        f"Now {split['paragraphs that lose']:g} of {result['paragraphs']} passages lose.",
+        (
+            f"The longest copy took {openings['longest copy']} tokens from a paragraph we judged "
+            f"on just its first {w05.LENGTH}."
+        ),
+        (
+            f"Of the same {clear['passages']} passages, {clear['lose to 12 tokens']:g} lose to "
+            f"six copies of their first {w05.UNIT} tokens and {clear['lose to first sentence']:g} "
+            f"lose to six copies of their first sentence."
+        ),
+        "python -m research_track.blocks.B01.w05b --loops",
         f"for {written['prompts']} prompts",
         f"Repeated runs fall from {usual} to {new}, but a single try has {one}.",
     ]
@@ -372,7 +404,11 @@ def test_guide_quotes_the_loops():
     assert six < copy < paragraph  # the two terms at the restart lower the average
     printed = w05b.loops_summary(result)
     assert not [one for one in (paragraph, copy, six) if f"{one:.2f}" not in printed]
-    assert w05b.shares(result["whole first sentence"]) in printed
+    assert w05b.shares(split) in printed
+    assert f"longest copy {openings['longest copy']} tokens" in printed
+    assert f"skip rows {clear['skipped rows']}" in printed
+    assert f"same {clear['passages']} passages, {clear['lose to 12 tokens']:g} lose" in printed
+    assert f"and {clear['lose to first sentence']:g} to {w05.COPIES} copies" in printed
     for row in written["repeats"].values():
         assert w05b.shares(row) in printed
 
@@ -397,7 +433,7 @@ def test_looking_back_only_repeats_numbers_of_the_weeks():
     weeks = {part[:3]: part for part in re.split(r"(?m)^## (?=W\d\d)", text)[1:]}
     weeks["W05"], back = weeks["W05"].split("### Looking back")
     back = back.split("\n### ")[0]
-    assert "this score stops most of our loops that break off mid-sentence" in back
+    assert "this score stops most of our loops made from the first 12 tokens" in back
     for week, numbers in {
         "W04": ("36 of 36", "0 of 36"),
         "W05": ("3 of 40", "*I don't know what to do.*", "beats all 40"),

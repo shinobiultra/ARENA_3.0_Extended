@@ -293,7 +293,7 @@ def summary(result: dict) -> str:
             "",
             f"{name}, {row['sentences']} of {row['of']} sentences (it gets both questions right)",
             *table(row),
-            f"  {TYPED}, moves the scores {percent(row[TYPED])} of the way",
+            f"  {TYPED}, moves the scores {row[TYPED]:.1%} of the way",
             "    "
             + ", ".join(f"{name} {percent(one[TYPED])}" for name, one in row["frames"].items()),
             f"  the two hours tie at {percent(row['the two hours tie at'])} of the way, on average",
@@ -308,7 +308,8 @@ def summary(result: dict) -> str:
                 text += (
                     f", asked {percent(kept[ASKED])}, not asked {percent(kept[UNASKED])} "
                     f"(difference {low} to {high} points, above zero in "
-                    f"{kept['sentences where asking matters']})"
+                    f"{kept['sentences where asking matters']}), "
+                    f"typing the hour for the other fact {kept[TYPED]:.1%}"
                 )
             new = kept["changed to the new hour"]
             lines.append(f"{text}. The new hour wins in {new} of the {changed} others")
@@ -338,9 +339,9 @@ def draw(result: dict) -> Figure:
             height = middle + (apart if up else -apart)
             axis.text(96, height, label, color=color, fontweight="bold", va="center", fontsize=10)
         axis.axhline(0, color=core.GRID, linewidth=1)
-        most = 100 * row[TYPED]  # as far as the other question lets the scores move
-        axis.plot(across, [most] * len(across), color=core.MUTED, linewidth=1.2, linestyle=":")
-        axis.text(across[0], most + 2, "Other fact, new hour typed", color=core.MUTED, fontsize=9)
+        typed = 100 * row[TYPED]
+        axis.plot(across, [typed] * len(across), color=core.MUTED, linewidth=1.2, linestyle=":")
+        axis.text(across[0], typed + 2, "Other fact, new hour typed", color=core.MUTED, fontsize=9)
         axis.set_title(f"{name} ({row['sentences']} sentences)", loc="left", fontsize=11)
         axis.set_xlabel("Blocks that ran before the swap (% of all)", color=core.MUTED, x=0.4)
         axis.set_xlim(47, 122)

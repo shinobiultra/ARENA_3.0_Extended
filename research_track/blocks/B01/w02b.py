@@ -17,7 +17,7 @@ import torch
 from matplotlib.figure import Figure
 from torch import Tensor, nn
 
-from . import decoders, w02, w03
+from . import decoders, w02, w03b
 from . import gpt2_core as core
 
 DEPTH = 3 / 4  # block 9 of 12, as in W02
@@ -229,7 +229,7 @@ def one_model(name: str, sizes: Sequence[float]) -> dict:
     before = measure(cut, prompts, cut.nothing)
     result = about(cut, prompts, before) | {COLORS: {}}
     colors = other_colors(cut, [1] * 4, cut.nothing)
-    pages = w03.course_pages(12, 128)  # the texts of W03
+    pages = w03b.course_pages(cut.model, 12, 128)  # the texts of W03 in this model's tokens
     usual = text_loss(cut, pages, cut.nothing)
     result[ORDINARY] = {"texts": len(pages), "before": mean(usual)}
     for which in "AB":
@@ -475,10 +475,10 @@ def check(function: Match) -> None:
         "elsewhere": 0.2 + 0.6 * torch.rand(5, 3, generator=generator),
     }
     b = {
-        "loss": torch.tensor([0.08, 0.20, 0.27, 0.07, 0.22, 0.11, 0.28]),
-        # Between A's runs, as successful as its best and its worst run, and outside its range
-        "trained": torch.tensor([0.45, 0.13, 0.06, 0.05, 0.80, 0.02, 0.90]),
-        "elsewhere": torch.rand(7, 3, generator=generator),
+        "loss": torch.tensor([0.08, 0.20, 0.27, 0.07, 0.14, 0.22, 0.11, 0.28]),
+        # Between A's runs, exact matches (best, middle, worst), and outside its range
+        "trained": torch.tensor([0.45, 0.13, 0.06, 0.05, 0.20, 0.80, 0.02, 0.90]),
+        "elsewhere": torch.rand(8, 3, generator=generator),
     }
     kept = [{name: one.clone() for name, one in runs.items()} for runs in (a, b)]
     answer = function(a, b)
@@ -486,8 +486,8 @@ def check(function: Match) -> None:
         assert all(torch.equal(runs[name], old[name]) for name in runs), (
             "Your function changed the runs it got. Work on copies."
         )
-    assert isinstance(answer, Tensor) and answer.shape == (7, 3), (
-        "Return one row for each run of B and one column for each sentence, [7, 3] here."
+    assert isinstance(answer, Tensor) and answer.shape == b["elsewhere"].shape, (
+        "Return one row for each run of B and one column for each sentence, [8, 3] here."
     )
     answer = answer.float()
     left = a["elsewhere"]
@@ -503,12 +503,12 @@ def check(function: Match) -> None:
         return torch.allclose(rows, wanted, atol=1e-4)
 
     by_loss = left[1] + (left[4] - left[1]) * (0.11 - 0.10) / (0.12 - 0.10)
-    assert not same(answer[5], by_loss), (
+    assert not same(answer[-2], by_loss), (
         "You match the training loss. Two runs with the same loss can be on different sides of "
         "the best step size. Match what's left of the hint on the trained question."
     )
     assert not same(answer, b["elsewhere"]), "These are B's own values. Estimate A's."
-    assert not any(same(answer, one.expand(7, -1)) for one in (*left, left.mean(0))), (
+    assert not any(same(answer, one.expand_as(answer)) for one in (*left, left.mean(0))), (
         "You compare all runs of B with the same values of A. Each run of B needs its own match."
     )
     assert not same(answer[:2], left[[0, 1]]), (
@@ -534,11 +534,11 @@ def check(function: Match) -> None:
     assert same(answer[2], right[2]), (
         "One of B's runs lies between A's two most successful runs. Use both, the best one too."
     )
-    assert same(answer[3:5], left[[3, 2]]), (
+    assert same(answer[3:6], left[[3, 4, 2]]), (
         "If a run of B is exactly as successful as one of A's, return what that run leaves. This "
         "holds for A's best and worst run, too."
     )
-    assert answer[5:].isnan().all(), (
+    assert answer[6:].isnan().all(), (
         "Return nan where B's success lies outside A's range. There is nothing to compare."
     )
 

@@ -138,7 +138,7 @@ Just before block 10, swapping *nine* for *two* changes only 15 of 168 answers. 
 2. It still reads the hour there, too weakly to change the winner.
 3. The swap pushes the hours' scores around, whatever we ask.
 
-**The measure.** The **lead** of the old hour is its score minus the score of the new hour (a logit difference). The swap lowers it. We need a scale: 0 if the swap does nothing, and 1 if it does as much as typing *two* instead of *nine*.
+**The measure.** The **lead** of the old hour is its score minus the score of the new hour (a logit difference). How far does it fall? Use 0 for no change and 1 for the drop we get by typing the new hour and asking for the hour. A negative value means the lead grew. A value above 1 means the swap went further than typing the new hour.
 
 **The control.** Make the same swap, but ask *The sky looks*. GPT-2 scores every word, so the hours have a lead here too.
 
@@ -173,7 +173,7 @@ python -m research_track.blocks.B01.w01b
 
 In GPT-2, it's the second. In the 153 sentences that keep their answer, the scores still move 21% of the way if we ask for the hour, and 2% if we ask for the other fact.
 
-**Why only 2%?** There, even typing *two* moves these scores only 8% of the way (the dotted line), and the swap does a quarter of that. So the question decides how much the hours' scores react, not whether GPT-2 still reads *nine*.
+**Why only 2%?** When we ask about the other fact in those 153 sentences, typing the new hour moves the lead 8.0% of the way on average. The swap does about a quarter of that. The dotted line shows the average for all 168 sentences (8.4%). The question changes how strongly the scores respond. A small shift alone can't tell us where GPT-2 read the hour.
 
 In SmolLM2, it's mostly the second. But in the clock and sky sentences, over half of the movement comes whatever we ask.
 
@@ -190,7 +190,7 @@ The model averages below include every sentence that passed the initial check, e
 | · clock before sky | 32% | 61% | |
 | · shop and owner | 40% | 12% | |
 
-**The point.** Ask how far the answer moved, not only whether it flipped. Then ask a question for which it shouldn't move, and check how far it could.
+**The point.** Ask how far the answer moved, not only whether it flipped. Then ask a question for which it shouldn't move, and compare the swap with typing the new hour under that question.
 
 </details>
 
@@ -312,13 +312,13 @@ So we repeat both trainings with a quarter, half, once and twice the old step si
 
 **What we measure.** How much does the next word give away about the hint, right or wrong? Take one sentence and the 12 answers that GPT-2 gives after its 12 hints. We average them into a mixture, take the KL divergence from each answer to the mixture, and average again. This is `hint_left`. It's 0 for twelve equal answers. It's ln 12 = 2.48 nats if every hint gets an answer of its own, even a wrong one. We divide by the value before training, so 100% means that nothing is gone.
 
-**Your move.** Write `same_success(a, b)`. Each of the two holds the four runs of one training, in no particular order:
+**Your move.** Write `same_success(a, b)`. Each input holds one training's runs in no particular order. We use four runs each, but your function should also work with different numbers of runs and sentences.
 
 - `a["trained"]`, `[run]`: how much of the hint is left on the trained question, about new things.
-- `a["elsewhere"]`, `[run, sentence]`: how much is left in 12 sentences about animals, cities and names.
+- `a["elsewhere"]`, `[run, sentence]`: how much is left in each sentence about animals, cities and names. We use 12 sentences, in the same order for A and B.
 - `a["loss"]`, `[run]`: the training loss at the end.
 
-For each run of B, estimate what A would leave elsewhere if A had learned its task equally well. Which of these numbers tells you how well a run did that? Assume A's four success values are distinct. Draw a straight line between A's two runs around B's. An exact match counts, even with A's best or worst run. Outside A's range, there's nothing to compare: return nan. The result has the shape `[run of B, sentence]`.
+For each run of B, estimate what A would leave elsewhere if A had learned its task equally well. Which of these numbers tells you how well a run did that? Assume A has at least two runs and all its success values are distinct. Draw a straight line between A's two runs around B's. An exact match counts, even with A's best or worst run. Outside A's range, return nan. The result has the shape `[run of B, sentence]`.
 
 **Make a prediction first:** suppose A and B both leave 6.7% of the hint on the trained question. Does A leave more of the hint elsewhere than B, less, or about the same?
 
@@ -338,7 +338,9 @@ python -m research_track.blocks.B01.w02b
 
 ![What each training leaves in other sentences, against what it leaves on the trained question](figures/W02b.png)
 
-The first story fits. With approximately the old step size, B leaves 6.7% of the hint on the trained question and 6.3% elsewhere. At the same success, A leaves 53% elsewhere by interpolation. In all four comparisons, A leaves more in every one of the 12 sentences. But B also raises the loss on ARENA pages, from 3.67 to 4.03 (A: 3.69).
+The first story fits. With approximately the old step size, B leaves 6.7% of the hint on the trained question and 6.3% elsewhere. At the same success, A leaves 53% elsewhere by interpolation. In all four comparisons, A leaves more in every one of the 12 sentences.
+
+**What else changed?** Take the two runs at ×1. On 12 extracts from ARENA pages, the average loss for the next word rises from 3.67 nats to 3.69 after A and 4.03 after B.
 
 The gap is about other topics, though. In four other sentences about colors, A leaves 10% at the same success, and B 7.6%.
 
@@ -471,11 +473,11 @@ A head compares its **query** (what the asking word looks for) with every word's
 - `noise` has the shape of the keys and holds random numbers.
 - `places` gives the zero-based indices of the words that ask. The next word of `places[i]` stands at `places[i] + 1`.
 
-The attention is the softmax over all words of `query @ key / sqrt(size)`, without a mask. Return the attention on the next word, `[3, text, head, place]`:
+Without a mask, the attention is `(query @ key.transpose(-2, -1) / size**0.5).softmax(-1)`. The last two axes are now the word that asks and the word it reads. Return the attention on the next word, `[3, text, head, place]`.
 
 1. with the head's own queries and keys,
 2. with the next word's key taken from `changed`,
-3. with a control key. Maybe any change of this size ruins the attention, whatever the key says. Build a key from `noise` that can rule this out.
+3. with a control key. Maybe any change of this size ruins the attention, whatever the key says. Use `noise` to move each original key the same Euclidean distance as in the second run.
 
 **Make a prediction first:** head 5.1 puts about 60% of its attention on the next word. (An equal share for every word would be 1%.) How much is left with the new key? And with your control?
 
@@ -519,7 +521,7 @@ Not the first. But change the next word and the text before it as well, and 8.3 
 
 <details><summary>Help - what should I see?</summary>
 
-All that put more than 10% on the next word climb over the line (on 6 texts). Another word asks now, and the next word's key comes from after this very word. They match again.
+All that put more than 10% on the next word climb over the line (on 6 texts). Another word asks now, and the next word's key comes from after this very word. They match again. Ignore the gray dots in this broken version. It moves every control key at once.
 
 In a separate check on the original 12 texts we keep the competing keys fixed. For 5.1, a new key alone leaves 1%, a new query alone 1%, and both together 77%.
 
@@ -1019,7 +1021,11 @@ python -m research_track.blocks.B01.w05b --try "The bakery on the corner sells b
 
 One that GPT-2 finds easy. *I don't know what to do.* gets −1.96 and beats all 40. (The best paragraph gets −3.34.) Your score counts only 10 of the loop's 48 tokens. It counts the first eight, then `" I"` and `" don"`. The space changes the token ID of `"I"`, so both pairs at the restart are new. Later copies add nothing. So one easy sentence is enough. The best one we found is the alphabet, *a b c d* and so on, with −0.76.
 
-**Then what stopped most of our own loops?** Here one copy alone scores −4.9 on average, a whole paragraph −4.2. In all 40 loops two new pairs count at the restart. The second copy's first word gets −13.0 on average. If we score just the first copy against the full paragraph, 9 of 40 paragraphs lose instead of 3. Repeat the whole first sentence, so that no copy breaks off in the middle, and it's 14.
+**Then what stopped most of our own loops?** One copy alone scores −4.9 on average, the 72-token passage −4.2. In all 40 loops two new pairs count at the restart. The second copy's first word gets −13.0 on average. If we score just the first copy against the 72-token passage, 9 of 40 passages lose instead of 3.
+
+**What if we finish the sentence?** We tried ending each copy at the first period, question mark or exclamation mark followed by a space. If none came, we used the entire paragraph. Now 14 of 40 passages lose. But look at the cuts. Three ran past a closing quote, and one stopped at the “1.” that starts a list. The longest copy took 118 tokens from a paragraph we judged on just its first 72.
+
+Leave those four out of both runs. Of the same 36 passages, 3 lose to six copies of their first 12 tokens and 13 lose to six copies of their first sentence. The copies also change length, so we can't give the sentence ending all the credit. Try `python -m research_track.blocks.B01.w05b --loops` to see both comparisons.
 
 **A search finds such texts, too.** Let the new score pick the best of 16 tries, as in the first exercise, now for 64 prompts. (We saved the texts that our own version picked.) Repeated runs fall from 23% to 16%, but a single try has 1%. An old word costs nothing, and a new one usually pulls the average down. So it can pay to stand still.
 
@@ -1060,11 +1066,11 @@ Which rivals survive?
 |:--|:--|:--|:--|:--|
 | 1 | With the shared step, 36 of 36 capitals are right | The step itself brings the answer | It works on random numbers, too | 0 of 36 |
 | 2 | Only 3 of 40 paragraphs lose to six copies of their own beginning | It only stops the loops that we built | Another loop wins | *I don't know what to do.* beats all 40 |
-| 3 | The swap moves the scores 21% of the way | The swap moves them whatever we ask | As far for the other fact | 2% (typing the hour gives 8%) |
+| 3 | The swap moves the scores 21% of the way | The swap moves them whatever we ask | As far for the other fact | 2% (typing the hour gives 8.4%) |
 | 4 | With a new key, 61% attention drops to 1% | Any change of that size ruins the attention | A random key ruins it, too | 58% stays |
 | 5 | B stops *Mary*, and A doesn't | B was only trained harder | A leaves as little elsewhere as B's 6.3% | 53% |
 
-Only the rival of claim 2 survives, so the claim has to shrink: this score stops most of our loops that break off mid-sentence. The other four stand, but only against the rival that you tested.
+Only the rival of claim 2 survives, so the claim has to shrink: this score stops most of our loops made from the first 12 tokens. The other four stand, but only against the rival that you tested.
 
 </details>
 

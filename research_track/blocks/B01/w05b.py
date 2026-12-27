@@ -294,9 +294,9 @@ def try_loop(sentence: str, new_words_score: Score = new_words_score) -> None:
 @torch.no_grad()
 def stronger_loops(new_words_score: Score = new_words_score) -> dict:
     """What beats the new score: a sentence of ours, and GPT-2 itself. And why didn't our first
-    loops? Compare each full paragraph to one copy of its beginning and then to six. The space
+    loops? Compare each 72-token passage to one copy of its beginning and then to six. The space
     before the second copy gives the first token a new ID, so two pairs can count at the restart.
-    And we repeat whole sentences.
+    Then vary where the copies end.
     """
     texts = our_texts(COUNT, COPIES)
     given = saved_or_read(texts)
@@ -310,26 +310,47 @@ def stronger_loops(new_words_score: Score = new_words_score) -> dict:
         "average new words score": {name: one.mean().item() for name, one in scores.items()},
         "first word of the second copy": repeated[:, UNIT].mean().item(),
         "paragraphs that lose to one copy": w05.beats(one_copy, paragraphs).sum().item(),
-        "whole first sentence": sentence_loops(new_words_score, paragraphs),
+        "opening loops": opening_loops(new_words_score, paragraphs, scores[SIX]),
         "written by GPT-2": written(),
     }
 
 
-def first_sentences() -> list[str]:
-    """How each of our 40 paragraphs begins."""
+def opening_spans() -> list[str]:
+    """Keep the original cuts at punctuation followed by a space, even when they miss a sentence."""
     tokenizer, _ = core.load()
     long = [text for text in w05.paragraphs() if len(tokenizer(text).input_ids) >= w05.LENGTH]
     return [re.split(r"(?<=[.!?])\s", text)[0] for text in w05.spread(long, COUNT)]
 
 
-def sentence_loops(new_words_score: Score, paragraphs: Tensor) -> dict:
-    """Each paragraph against six copies of its own first sentence."""
+def clear_ending(span: str) -> bool:
+    """In these 40 cuts, skip quoted endings we ran past and a numbered list we cut short."""
+    return not re.search(r"""[.!?]["']|: \d+\.$""", span)
+
+
+def clear_sentences(spans: list[str], twelve: Tensor, split: Tensor) -> dict:
+    """Count wins for both kinds of loop on just the passages with a clear sentence ending."""
+    clear = torch.tensor([clear_ending(span) for span in spans])
+    return {
+        "passages": clear.sum().item(),
+        "skipped rows": (~clear).nonzero()[:, 0].tolist(),
+        "lose to 12 tokens": twelve[clear].sum().item(),
+        "lose to first sentence": split[clear].sum().item(),
+    }
+
+
+def opening_loops(new_words_score: Score, paragraphs: Tensor, twelve: Tensor) -> dict:
+    """Try the original punctuation split. Then compare both cuts on the same clear examples."""
     model, found = decoders.load("GPT-2"), []
-    for sentence in first_sentences():
-        tokens = torch.tensor([model.ids(" ".join([sentence] * COPIES))])
+    spans = opening_spans()
+    for span in spans:
+        tokens = torch.tensor([model.ids(" ".join([span] * COPIES))])
         found.append(float(new_words_score(log_probs(model, tokens), tokens)))
     lost = w05.beats(torch.tensor(found), paragraphs)
-    return {"paragraphs that lose": lost.sum().item()} | average(lost.tolist())
+    return {
+        "longest copy": max(len(model.ids(span)) for span in spans),
+        "punctuation split": {"paragraphs that lose": lost.sum().item()} | average(lost.tolist()),
+        "clear first sentences": clear_sentences(spans, w05.beats(twelve, paragraphs), lost),
+    }
 
 
 def average(values: Sequence[float]) -> dict:
@@ -416,7 +437,8 @@ def hand_lines(row: dict) -> str:
 def loops_summary(result: dict) -> str:
     """Every number of the guide's second answer."""
     texts, scores = result["written by GPT-2"], result["average new words score"]
-    gap, sentence = texts["fewer repeats than with the usual score"], result["whole first sentence"]
+    gap, openings = texts["fewer repeats than with the usual score"], result["opening loops"]
+    split, clear = openings["punctuation split"], openings["clear first sentences"]
     low, high = (100 * one for one in gap["interval"])
     lines = [hand_lines(row) for row in result["by hand"]]
     lines += [
@@ -432,8 +454,15 @@ def loops_summary(result: dict) -> str:
             f"{result['paragraphs']} paragraphs lose"
         ),
         (
-            f"  with the whole first sentence, {COPIES} times, {sentence['paragraphs that lose']:g} "
-            f"lose: {shares(sentence)} over texts"
+            f"  with the punctuation split, {COPIES} copies, {split['paragraphs that lose']:g} "
+            f"of {result['paragraphs']} lose: {shares(split)} over texts"
+        ),
+        f"  longest copy {openings['longest copy']} tokens, compared to a {w05.LENGTH}-token passage",
+        f"  skip rows {clear['skipped rows']} (counting from zero) for unclear sentence endings",
+        (
+            f"  of the same {clear['passages']} passages, {clear['lose to 12 tokens']:g} lose to "
+            f"{COPIES} copies of the first {UNIT} tokens and {clear['lose to first sentence']:g} "
+            f"to {COPIES} copies of the first sentence"
         ),
         "",
         (
