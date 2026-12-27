@@ -1,0 +1,1097 @@
+{
+ "web text": {
+  "texts": 192,
+  "one word": {
+   "features": 594,
+   "words": 96,
+   "word makes it fire": 0.131,
+   "firing is the word": 0.812,
+   "over words": {
+    "word makes it fire": 0.587,
+    "firing is the word": 0.611
+   }
+  },
+  "word before": {
+   "features": 256,
+   "words": 21,
+   "rates": {
+    "its own description": {
+     "median": 0.223,
+     "interval": [
+      0.178,
+      0.4
+     ]
+    },
+    "borrowed descriptions": {
+     "median": 0.104,
+     "interval": [
+      0.081,
+      0.289
+     ]
+    },
+    "wherever the word appears": {
+     "median": 0.09,
+     "interval": [
+      0.069,
+      0.179
+     ]
+    }
+   },
+   "own minus borrowed": {
+    "mean": 0.122,
+    "interval": [
+     0.086,
+     0.164
+    ],
+    "words where it is higher": 12,
+    "words where it is lower": 1
+   }
+  },
+  "below the ceiling": {
+   "features": 252,
+   "words": 21,
+   "rates": {
+    "its own description": {
+     "median": 0.212,
+     "interval": [
+      0.176,
+      0.4
+     ]
+    },
+    "borrowed descriptions": {
+     "median": 0.101,
+     "interval": [
+      0.081,
+      0.271
+     ]
+    },
+    "wherever the word appears": {
+     "median": 0.09,
+     "interval": [
+      0.069,
+      0.172
+     ]
+    }
+   },
+   "own minus borrowed": {
+    "mean": 0.123,
+    "interval": [
+     0.087,
+     0.166
+    ],
+    "words where it is higher": 12,
+    "words where it is lower": 1
+   }
+  }
+ },
+ "layers": {
+  "0": {
+   "one word": {
+    "features": 876,
+    "words": 243,
+    "word makes it fire": 1.0,
+    "firing is the word": 0.819,
+    "over words": {
+     "word makes it fire": 1.0,
+     "firing is the word": 0.742
+    }
+   },
+   "word before": {
+    "features": 640,
+    "words": 82,
+    "rates": {
+     "its own description": {
+      "median": 1.0,
+      "interval": [
+       1.0,
+       1.0
+      ]
+     },
+     "borrowed descriptions": {
+      "median": 1.0,
+      "interval": [
+       1.0,
+       1.0
+      ]
+     },
+     "wherever the word appears": {
+      "median": 1.0,
+      "interval": [
+       1.0,
+       1.0
+      ]
+     }
+    },
+    "own minus borrowed": {
+     "mean": -0.001,
+     "interval": [
+      -0.005,
+      0.002
+     ],
+     "words where it is higher": 13,
+     "words where it is lower": 14
+    }
+   },
+   "below the ceiling": {
+    "features": 163,
+    "words": 36,
+    "rates": {
+     "its own description": {
+      "median": 0.562,
+      "interval": [
+       0.517,
+       0.646
+      ]
+     },
+     "borrowed descriptions": {
+      "median": 0.57,
+      "interval": [
+       0.529,
+       0.643
+      ]
+     },
+     "wherever the word appears": {
+      "median": 0.568,
+      "interval": [
+       0.511,
+       0.623
+      ]
+     }
+    },
+    "own minus borrowed": {
+     "mean": -0.005,
+     "interval": [
+      -0.027,
+      0.01
+     ],
+     "words where it is higher": 13,
+     "words where it is lower": 15
+    }
+   }
+  },
+  "1": {
+   "one word": {
+    "features": 689,
+    "words": 239,
+    "word makes it fire": 1.0,
+    "firing is the word": 0.902,
+    "over words": {
+     "word makes it fire": 1.0,
+     "firing is the word": 0.737
+    }
+   },
+   "word before": {
+    "features": 463,
+    "words": 79,
+    "rates": {
+     "its own description": {
+      "median": 0.957,
+      "interval": [
+       0.758,
+       1.0
+      ]
+     },
+     "borrowed descriptions": {
+      "median": 0.875,
+      "interval": [
+       0.645,
+       1.0
+      ]
+     },
+     "wherever the word appears": {
+      "median": 0.867,
+      "interval": [
+       0.618,
+       1.0
+      ]
+     }
+    },
+    "own minus borrowed": {
+     "mean": 0.047,
+     "interval": [
+      0.027,
+      0.074
+     ],
+     "words where it is higher": 28,
+     "words where it is lower": 9
+    }
+   },
+   "below the ceiling": {
+    "features": 244,
+    "words": 55,
+    "rates": {
+     "its own description": {
+      "median": 0.562,
+      "interval": [
+       0.472,
+       0.679
+      ]
+     },
+     "borrowed descriptions": {
+      "median": 0.449,
+      "interval": [
+       0.365,
+       0.588
+      ]
+     },
+     "wherever the word appears": {
+      "median": 0.432,
+      "interval": [
+       0.341,
+       0.584
+      ]
+     }
+    },
+    "own minus borrowed": {
+     "mean": 0.084,
+     "interval": [
+      0.051,
+      0.131
+     ],
+     "words where it is higher": 29,
+     "words where it is lower": 10
+    }
+   }
+  },
+  "2": {
+   "one word": {
+    "features": 651,
+    "words": 246,
+    "word makes it fire": 1.0,
+    "firing is the word": 0.878,
+    "over words": {
+     "word makes it fire": 1.0,
+     "firing is the word": 0.676
+    }
+   },
+   "word before": {
+    "features": 413,
+    "words": 82,
+    "rates": {
+     "its own description": {
+      "median": 1.0,
+      "interval": [
+       0.9,
+       1.0
+      ]
+     },
+     "borrowed descriptions": {
+      "median": 0.846,
+      "interval": [
+       0.656,
+       1.0
+      ]
+     },
+     "wherever the word appears": {
+      "median": 0.831,
+      "interval": [
+       0.628,
+       0.978
+      ]
+     }
+    },
+    "own minus borrowed": {
+     "mean": 0.091,
+     "interval": [
+      0.058,
+      0.127
+     ],
+     "words where it is higher": 38,
+     "words where it is lower": 4
+    }
+   },
+   "below the ceiling": {
+    "features": 228,
+    "words": 54,
+    "rates": {
+     "its own description": {
+      "median": 0.683,
+      "interval": [
+       0.6,
+       0.787
+      ]
+     },
+     "borrowed descriptions": {
+      "median": 0.477,
+      "interval": [
+       0.394,
+       0.593
+      ]
+     },
+     "wherever the word appears": {
+      "median": 0.478,
+      "interval": [
+       0.395,
+       0.583
+      ]
+     }
+    },
+    "own minus borrowed": {
+     "mean": 0.159,
+     "interval": [
+      0.116,
+      0.206
+     ],
+     "words where it is higher": 37,
+     "words where it is lower": 5
+    }
+   }
+  },
+  "3": {
+   "one word": {
+    "features": 818,
+    "words": 224,
+    "word makes it fire": 0.8,
+    "firing is the word": 0.893,
+    "over words": {
+     "word makes it fire": 1.0,
+     "firing is the word": 0.667
+    }
+   },
+   "word before": {
+    "features": 564,
+    "words": 89,
+    "rates": {
+     "its own description": {
+      "median": 0.952,
+      "interval": [
+       0.833,
+       1.0
+      ]
+     },
+     "borrowed descriptions": {
+      "median": 0.6,
+      "interval": [
+       0.433,
+       0.9
+      ]
+     },
+     "wherever the word appears": {
+      "median": 0.615,
+      "interval": [
+       0.43,
+       0.85
+      ]
+     }
+    },
+    "own minus borrowed": {
+     "mean": 0.156,
+     "interval": [
+      0.109,
+      0.205
+     ],
+     "words where it is higher": 45,
+     "words where it is lower": 4
+    }
+   },
+   "below the ceiling": {
+    "features": 373,
+    "words": 59,
+    "rates": {
+     "its own description": {
+      "median": 0.688,
+      "interval": [
+       0.54,
+       0.853
+      ]
+     },
+     "borrowed descriptions": {
+      "median": 0.358,
+      "interval": [
+       0.281,
+       0.474
+      ]
+     },
+     "wherever the word appears": {
+      "median": 0.365,
+      "interval": [
+       0.263,
+       0.467
+      ]
+     }
+    },
+    "own minus borrowed": {
+     "mean": 0.233,
+     "interval": [
+      0.178,
+      0.293
+     ],
+     "words where it is higher": 42,
+     "words where it is lower": 4
+    }
+   }
+  },
+  "4": {
+   "one word": {
+    "features": 907,
+    "words": 233,
+    "word makes it fire": 0.512,
+    "firing is the word": 0.867,
+    "over words": {
+     "word makes it fire": 1.0,
+     "firing is the word": 0.643
+    }
+   },
+   "word before": {
+    "features": 631,
+    "words": 90,
+    "rates": {
+     "its own description": {
+      "median": 0.857,
+      "interval": [
+       0.591,
+       1.0
+      ]
+     },
+     "borrowed descriptions": {
+      "median": 0.375,
+      "interval": [
+       0.233,
+       0.786
+      ]
+     },
+     "wherever the word appears": {
+      "median": 0.364,
+      "interval": [
+       0.22,
+       0.697
+      ]
+     }
+    },
+    "own minus borrowed": {
+     "mean": 0.192,
+     "interval": [
+      0.133,
+      0.249
+     ],
+     "words where it is higher": 50,
+     "words where it is lower": 1
+    }
+   },
+   "below the ceiling": {
+    "features": 475,
+    "words": 66,
+    "rates": {
+     "its own description": {
+      "median": 0.593,
+      "interval": [
+       0.419,
+       0.833
+      ]
+     },
+     "borrowed descriptions": {
+      "median": 0.233,
+      "interval": [
+       0.154,
+       0.365
+      ]
+     },
+     "wherever the word appears": {
+      "median": 0.224,
+      "interval": [
+       0.151,
+       0.353
+      ]
+     }
+    },
+    "own minus borrowed": {
+     "mean": 0.254,
+     "interval": [
+      0.19,
+      0.325
+     ],
+     "words where it is higher": 50,
+     "words where it is lower": 1
+    }
+   }
+  },
+  "5": {
+   "one word": {
+    "features": 934,
+    "words": 218,
+    "word makes it fire": 0.434,
+    "firing is the word": 0.864,
+    "over words": {
+     "word makes it fire": 1.0,
+     "firing is the word": 0.618
+    }
+   },
+   "word before": {
+    "features": 663,
+    "words": 83,
+    "rates": {
+     "its own description": {
+      "median": 0.8,
+      "interval": [
+       0.54,
+       1.0
+      ]
+     },
+     "borrowed descriptions": {
+      "median": 0.287,
+      "interval": [
+       0.168,
+       0.792
+      ]
+     },
+     "wherever the word appears": {
+      "median": 0.278,
+      "interval": [
+       0.149,
+       0.679
+      ]
+     }
+    },
+    "own minus borrowed": {
+     "mean": 0.212,
+     "interval": [
+      0.152,
+      0.27
+     ],
+     "words where it is higher": 49,
+     "words where it is lower": 0
+    }
+   },
+   "below the ceiling": {
+    "features": 509,
+    "words": 61,
+    "rates": {
+     "its own description": {
+      "median": 0.556,
+      "interval": [
+       0.4,
+       0.8
+      ]
+     },
+     "borrowed descriptions": {
+      "median": 0.172,
+      "interval": [
+       0.13,
+       0.337
+      ]
+     },
+     "wherever the word appears": {
+      "median": 0.167,
+      "interval": [
+       0.121,
+       0.329
+      ]
+     }
+    },
+    "own minus borrowed": {
+     "mean": 0.275,
+     "interval": [
+      0.209,
+      0.338
+     ],
+     "words where it is higher": 48,
+     "words where it is lower": 0
+    }
+   }
+  },
+  "6": {
+   "one word": {
+    "features": 882,
+    "words": 216,
+    "word makes it fire": 0.427,
+    "firing is the word": 0.818,
+    "over words": {
+     "word makes it fire": 0.998,
+     "firing is the word": 0.554
+    }
+   },
+   "word before": {
+    "features": 629,
+    "words": 81,
+    "rates": {
+     "its own description": {
+      "median": 0.784,
+      "interval": [
+       0.555,
+       0.984
+      ]
+     },
+     "borrowed descriptions": {
+      "median": 0.311,
+      "interval": [
+       0.177,
+       0.73
+      ]
+     },
+     "wherever the word appears": {
+      "median": 0.304,
+      "interval": [
+       0.15,
+       0.653
+      ]
+     }
+    },
+    "own minus borrowed": {
+     "mean": 0.211,
+     "interval": [
+      0.152,
+      0.266
+     ],
+     "words where it is higher": 48,
+     "words where it is lower": 3
+    }
+   },
+   "below the ceiling": {
+    "features": 496,
+    "words": 59,
+    "rates": {
+     "its own description": {
+      "median": 0.59,
+      "interval": [
+       0.434,
+       0.812
+      ]
+     },
+     "borrowed descriptions": {
+      "median": 0.189,
+      "interval": [
+       0.137,
+       0.404
+      ]
+     },
+     "wherever the word appears": {
+      "median": 0.171,
+      "interval": [
+       0.108,
+       0.398
+      ]
+     }
+    },
+    "own minus borrowed": {
+     "mean": 0.265,
+     "interval": [
+      0.207,
+      0.33
+     ],
+     "words where it is higher": 44,
+     "words where it is lower": 3
+    }
+   }
+  },
+  "7": {
+   "one word": {
+    "features": 870,
+    "words": 210,
+    "word makes it fire": 0.339,
+    "firing is the word": 0.8,
+    "over words": {
+     "word makes it fire": 0.969,
+     "firing is the word": 0.534
+    }
+   },
+   "word before": {
+    "features": 644,
+    "words": 76,
+    "rates": {
+     "its own description": {
+      "median": 0.677,
+      "interval": [
+       0.485,
+       0.947
+      ]
+     },
+     "borrowed descriptions": {
+      "median": 0.244,
+      "interval": [
+       0.156,
+       0.568
+      ]
+     },
+     "wherever the word appears": {
+      "median": 0.233,
+      "interval": [
+       0.148,
+       0.518
+      ]
+     }
+    },
+    "own minus borrowed": {
+     "mean": 0.216,
+     "interval": [
+      0.159,
+      0.268
+     ],
+     "words where it is higher": 45,
+     "words where it is lower": 1
+    }
+   },
+   "below the ceiling": {
+    "features": 521,
+    "words": 56,
+    "rates": {
+     "its own description": {
+      "median": 0.5,
+      "interval": [
+       0.389,
+       0.778
+      ]
+     },
+     "borrowed descriptions": {
+      "median": 0.165,
+      "interval": [
+       0.125,
+       0.304
+      ]
+     },
+     "wherever the word appears": {
+      "median": 0.168,
+      "interval": [
+       0.11,
+       0.281
+      ]
+     }
+    },
+    "own minus borrowed": {
+     "mean": 0.265,
+     "interval": [
+      0.203,
+      0.33
+     ],
+     "words where it is higher": 43,
+     "words where it is lower": 2
+    }
+   }
+  },
+  "8": {
+   "one word": {
+    "features": 807,
+    "words": 191,
+    "word makes it fire": 0.329,
+    "firing is the word": 0.786,
+    "over words": {
+     "word makes it fire": 0.958,
+     "firing is the word": 0.487
+    }
+   },
+   "word before": {
+    "features": 618,
+    "words": 80,
+    "rates": {
+     "its own description": {
+      "median": 0.616,
+      "interval": [
+       0.462,
+       0.905
+      ]
+     },
+     "borrowed descriptions": {
+      "median": 0.241,
+      "interval": [
+       0.149,
+       0.522
+      ]
+     },
+     "wherever the word appears": {
+      "median": 0.232,
+      "interval": [
+       0.127,
+       0.475
+      ]
+     }
+    },
+    "own minus borrowed": {
+     "mean": 0.22,
+     "interval": [
+      0.165,
+      0.277
+     ],
+     "words where it is higher": 51,
+     "words where it is lower": 3
+    }
+   },
+   "below the ceiling": {
+    "features": 525,
+    "words": 60,
+    "rates": {
+     "its own description": {
+      "median": 0.515,
+      "interval": [
+       0.412,
+       0.745
+      ]
+     },
+     "borrowed descriptions": {
+      "median": 0.184,
+      "interval": [
+       0.119,
+       0.366
+      ]
+     },
+     "wherever the word appears": {
+      "median": 0.167,
+      "interval": [
+       0.11,
+       0.318
+      ]
+     }
+    },
+    "own minus borrowed": {
+     "mean": 0.257,
+     "interval": [
+      0.196,
+      0.328
+     ],
+     "words where it is higher": 46,
+     "words where it is lower": 4
+    }
+   }
+  },
+  "9": {
+   "one word": {
+    "features": 717,
+    "words": 178,
+    "word makes it fire": 0.333,
+    "firing is the word": 0.765,
+    "over words": {
+     "word makes it fire": 0.932,
+     "firing is the word": 0.556
+    }
+   },
+   "word before": {
+    "features": 535,
+    "words": 70,
+    "rates": {
+     "its own description": {
+      "median": 0.677,
+      "interval": [
+       0.5,
+       0.909
+      ]
+     },
+     "borrowed descriptions": {
+      "median": 0.251,
+      "interval": [
+       0.157,
+       0.568
+      ]
+     },
+     "wherever the word appears": {
+      "median": 0.237,
+      "interval": [
+       0.15,
+       0.5
+      ]
+     }
+    },
+    "own minus borrowed": {
+     "mean": 0.217,
+     "interval": [
+      0.157,
+      0.276
+     ],
+     "words where it is higher": 49,
+     "words where it is lower": 1
+    }
+   },
+   "below the ceiling": {
+    "features": 453,
+    "words": 61,
+    "rates": {
+     "its own description": {
+      "median": 0.565,
+      "interval": [
+       0.407,
+       0.783
+      ]
+     },
+     "borrowed descriptions": {
+      "median": 0.178,
+      "interval": [
+       0.126,
+       0.413
+      ]
+     },
+     "wherever the word appears": {
+      "median": 0.172,
+      "interval": [
+       0.115,
+       0.356
+      ]
+     }
+    },
+    "own minus borrowed": {
+     "mean": 0.254,
+     "interval": [
+      0.193,
+      0.321
+     ],
+     "words where it is higher": 50,
+     "words where it is lower": 2
+    }
+   }
+  },
+  "10": {
+   "one word": {
+    "features": 592,
+    "words": 155,
+    "word makes it fire": 0.291,
+    "firing is the word": 0.782,
+    "over words": {
+     "word makes it fire": 0.913,
+     "firing is the word": 0.591
+    }
+   },
+   "word before": {
+    "features": 451,
+    "words": 63,
+    "rates": {
+     "its own description": {
+      "median": 0.579,
+      "interval": [
+       0.353,
+       0.917
+      ]
+     },
+     "borrowed descriptions": {
+      "median": 0.191,
+      "interval": [
+       0.122,
+       0.545
+      ]
+     },
+     "wherever the word appears": {
+      "median": 0.191,
+      "interval": [
+       0.109,
+       0.538
+      ]
+     }
+    },
+    "own minus borrowed": {
+     "mean": 0.225,
+     "interval": [
+      0.172,
+      0.291
+     ],
+     "words where it is higher": 47,
+     "words where it is lower": 3
+    }
+   },
+   "below the ceiling": {
+    "features": 393,
+    "words": 55,
+    "rates": {
+     "its own description": {
+      "median": 0.455,
+      "interval": [
+       0.3,
+       0.769
+      ]
+     },
+     "borrowed descriptions": {
+      "median": 0.15,
+      "interval": [
+       0.11,
+       0.291
+      ]
+     },
+     "wherever the word appears": {
+      "median": 0.141,
+      "interval": [
+       0.091,
+       0.324
+      ]
+     }
+    },
+    "own minus borrowed": {
+     "mean": 0.256,
+     "interval": [
+      0.204,
+      0.337
+     ],
+     "words where it is higher": 46,
+     "words where it is lower": 3
+    }
+   }
+  },
+  "11": {
+   "one word": {
+    "features": 504,
+    "words": 134,
+    "word makes it fire": 0.292,
+    "firing is the word": 0.748,
+    "over words": {
+     "word makes it fire": 0.873,
+     "firing is the word": 0.574
+    }
+   },
+   "word before": {
+    "features": 386,
+    "words": 53,
+    "rates": {
+     "its own description": {
+      "median": 0.554,
+      "interval": [
+       0.385,
+       0.87
+      ]
+     },
+     "borrowed descriptions": {
+      "median": 0.185,
+      "interval": [
+       0.122,
+       0.5
+      ]
+     },
+     "wherever the word appears": {
+      "median": 0.193,
+      "interval": [
+       0.112,
+       0.506
+      ]
+     }
+    },
+    "own minus borrowed": {
+     "mean": 0.218,
+     "interval": [
+      0.168,
+      0.284
+     ],
+     "words where it is higher": 41,
+     "words where it is lower": 0
+    }
+   },
+   "below the ceiling": {
+    "features": 336,
+    "words": 46,
+    "rates": {
+     "its own description": {
+      "median": 0.48,
+      "interval": [
+       0.32,
+       0.711
+      ]
+     },
+     "borrowed descriptions": {
+      "median": 0.148,
+      "interval": [
+       0.108,
+       0.31
+      ]
+     },
+     "wherever the word appears": {
+      "median": 0.139,
+      "interval": [
+       0.101,
+       0.333
+      ]
+     }
+    },
+    "own minus borrowed": {
+     "mean": 0.249,
+     "interval": [
+      0.199,
+      0.327
+     ],
+     "words where it is higher": 41,
+     "words where it is lower": 0
+    }
+   }
+  }
+ }
+}

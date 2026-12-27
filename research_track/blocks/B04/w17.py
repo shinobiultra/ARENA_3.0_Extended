@@ -63,11 +63,11 @@ def yardsticks(
 # Texts
 
 
-def lists_twice(count: int) -> Tensor:
+def lists_twice(count: int, words: str = WORDS, seed: int = 0) -> Tensor:
     """Lists of 24 random words, each followed by the same list again, as [list, 49]."""
     tokenizer, _ = core.load()
-    tokens = torch.tensor([core.token(f" {word}") for word in WORDS.split()])
-    generator = torch.Generator().manual_seed(0)
+    tokens = torch.tensor([core.token(f" {word}") for word in words.split()])
+    generator = torch.Generator().manual_seed(seed)
     picks = torch.stack(
         [torch.randperm(len(tokens), generator=generator)[:ITEMS] for _ in range(count)]
     )

@@ -259,25 +259,11 @@ def test_the_control_matches_the_copy_and_the_usual_one_only_its_distance(model)
     assert (usual["length"] > copy["length"]).float().mean() > 0.99
 
 
-@torch.no_grad()
-def test_noise_from_real_states_varies_like_them(model):
-    """Many mixtures have the covariance of the states that they mix."""
-    noise = w16.mixed_states(4, 127, torch.Generator().manual_seed(0)).flatten(0, 1)
-    others = dictionaries.states_before_dictionary(course_text.windows(8)[4:])[:, 1:]
-    others = others.flatten(0, 1) - others.mean((0, 1))
-    assert noise.shape == (508, 768)
-    largest = others.square().mean(0).topk(20).indices
-    theirs, ours = (part[:, largest].std(0) for part in (others, noise / len(others) ** 0.5))
-    assert_close(ours, theirs, atol=0, rtol=0.2)
-
-
 # The guide
-
-OTHER = "control along another word's error"
 
 
 def guide() -> str:
-    """The W16 section, without the first-round study below it."""
+    """The first exercise of W16, without the second one and the first-round study below it."""
     sections = re.split(r"(?m)^##+ ", README)
     return next(part for part in sections if part.startswith("W16"))
 
@@ -285,13 +271,8 @@ def guide() -> str:
 def test_guide_quotes_the_saved_result():
     result, text = core.saved("W16"), guide()
     rows, loss = result["stand-ins"], result["next-word loss"]
-    worse = result["texts where the copy does more damage"]
     damage = {name: row["divergence"] for name, row in rows.items()}
-    ratios = [
-        f"{w16.times(damage, w16.COPY, name):.1f} times"
-        for name in (w16.USUAL, w16.CONTROL, w16.SHAPED)
-    ]
-    only = result["noise from real states, same distance only"]["mean"]
+    ratios = [f"{w16.times(damage, w16.COPY, name):.1f} times" for name in (w16.USUAL, w16.CONTROL)]
     usual, copy = (rows[name] for name in (w16.USUAL, w16.COPY))
 
     def row(name, label):
@@ -309,17 +290,9 @@ def test_guide_quotes_the_saved_result():
         f"does {w16.times(damage, w16.COPY, w16.USUAL):.1f} times the damage of this control",
         row(w16.USUAL, "Random, same distance"),
         row(w16.CONTROL, "Random, same distance and length"),
-        row(w16.SHAPED, "The same, noise from real states"),
         row(w16.COPY, "Dictionary's copy"),
         f"only {ratios[1]}",
         f"loss from {loss[w16.OWN]:.2f} to {loss[w16.COPY]:.2f}",
-        f"does {ratios[2]} the damage of the control",
-        f"worse in only {worse[w16.SHAPED]} of {result['texts']} texts",
-        "Four more draws of this noise give {:.1f} to {:.1f} times".format(*w16.redrawn(result)),
-        "{}, {} and {}".format(*ratios),
-        f"it costs {only:.3f}",
-        f"{result[OTHER]['mean']:.3f} on average",
-        f"worse in {result[w16.SWAPPED]} of {result['texts']} texts",
     ]
     assert not [quote for quote in quotes if quote not in text]
 
@@ -345,7 +318,7 @@ def test_guide_example_matches_the_saved_result():
     assert f"length {usual['length']:.0f}, turned by {usual['turn']:.0f}° as well" in text
     evens = {rows[name]["next word"] for name in (w16.OWN, w16.USUAL, w16.CONTROL)}
     assert len(evens) == 1
-    for name in (w16.OWN, w16.SHAPED, w16.COPY):
+    for name in (w16.OWN, w16.COPY):
         assert f"*{rows[name]['next word'].strip()}*" in text
 
 

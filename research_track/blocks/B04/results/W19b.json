@@ -1,0 +1,461 @@
+{
+ "properties": 8,
+ "draws": 20,
+ "features": {
+  "scores": {
+   "20 labels, all alike": {
+    "mean": 0.785,
+    "interval": [
+     0.68,
+     0.884
+    ],
+    "properties": {
+     "sentiment": 0.801,
+     "past tense": 0.985,
+     "plural": 0.751,
+     "first person": 0.502,
+     "negation": 0.968,
+     "question": 0.677,
+     "living": 0.791,
+     "place name": 0.806
+    }
+   },
+   "100 labels, all alike": {
+    "mean": 0.779,
+    "interval": [
+     0.67,
+     0.885
+    ],
+    "properties": {
+     "sentiment": 0.732,
+     "past tense": 0.983,
+     "plural": 0.729,
+     "first person": 0.5,
+     "negation": 1.0,
+     "question": 0.667,
+     "living": 0.818,
+     "place name": 0.803
+    }
+   },
+   "10 + 10, another scene": {
+    "mean": 0.801,
+    "interval": [
+     0.691,
+     0.901
+    ],
+    "properties": {
+     "sentiment": 0.805,
+     "past tense": 0.986,
+     "plural": 0.777,
+     "first person": 0.506,
+     "negation": 0.996,
+     "question": 0.686,
+     "living": 0.787,
+     "place name": 0.866
+    }
+   },
+   "10 + 10, other key words": {
+    "mean": 0.888,
+    "interval": [
+     0.829,
+     0.949
+    ],
+    "properties": {
+     "sentiment": 0.785,
+     "past tense": 0.99,
+     "plural": 0.828,
+     "first person": 0.816,
+     "negation": 0.996,
+     "question": 0.994,
+     "living": 0.809,
+     "place name": 0.881
+    }
+   },
+   "10 + 10, both": {
+    "mean": 0.905,
+    "interval": [
+     0.855,
+     0.956
+    ],
+    "properties": {
+     "sentiment": 0.834,
+     "past tense": 0.987,
+     "plural": 0.814,
+     "first person": 0.874,
+     "negation": 1.0,
+     "question": 0.988,
+     "living": 0.851,
+     "place name": 0.891
+    }
+   },
+   "the best feature": {
+    "mean": 0.977,
+    "interval": [
+     0.959,
+     0.994
+    ],
+    "properties": {
+     "sentiment": 0.953,
+     "past tense": 1.0,
+     "plural": 0.967,
+     "first person": 1.0,
+     "negation": 1.0,
+     "question": 0.999,
+     "living": 0.926,
+     "place name": 0.973
+    }
+   }
+  },
+  "gains": {
+   "100 labels, all alike": {
+    "mean": -0.006,
+    "interval": [
+     -0.027,
+     0.013
+    ],
+    "higher": 2,
+    "lower": 2
+   },
+   "10 + 10, another scene": {
+    "mean": 0.016,
+    "interval": [
+     0.004,
+     0.031
+    ],
+    "higher": 3,
+    "lower": 0
+   },
+   "10 + 10, other key words": {
+    "mean": 0.103,
+    "interval": [
+     0.023,
+     0.201
+    ],
+    "higher": 6,
+    "lower": 1
+   },
+   "10 + 10, both": {
+    "mean": 0.12,
+    "interval": [
+     0.039,
+     0.222
+    ],
+    "higher": 7,
+    "lower": 0
+   }
+  }
+ },
+ "best for meaningless labels": {
+  "mean": 0.637,
+  "interval": [
+   0.62,
+   0.656
+  ]
+ },
+ "best on two topics, tested on the third": {
+  "mean": 0.922,
+  "interval": [
+   0.872,
+   0.969
+  ]
+ },
+ "20 features together": {
+  "mean": 0.939,
+  "interval": [
+   0.895,
+   0.977
+  ]
+ },
+ "example": {
+  "property": "first person",
+  "topics": [
+   "travel: I or she",
+   "work: we or they",
+   "strangers: me or him"
+  ],
+  "sentences": {
+   "scene 0, words 0": "At the airport I forgot my passport without a word.",
+   "scene 0, words 1": "In Rome we showed our map and waited outside.",
+   "scene 1, words 0": "In the budget meeting I finished my report as planned.",
+   "scene 1, words 1": "In the budget meeting we trained our staff under pressure."
+  },
+  "found": {
+   "20 labels, all alike": [
+    {
+     "feature": 17780,
+     "draws": 19,
+     "fires": [
+      [
+       0,
+       60
+      ],
+      [
+       0,
+       0
+      ],
+      [
+       0,
+       0
+      ]
+     ],
+     "score on the third topic": 0.5
+    },
+    {
+     "feature": 1531,
+     "draws": 1,
+     "fires": [
+      [
+       60,
+       0
+      ],
+      [
+       16,
+       0
+      ],
+      [
+       7,
+       0
+      ]
+     ],
+     "score on the third topic": 0.558
+    }
+   ],
+   "10 + 10, another scene": [
+    {
+     "feature": 17780,
+     "draws": 17,
+     "fires": [
+      [
+       0,
+       60
+      ],
+      [
+       0,
+       0
+      ],
+      [
+       0,
+       0
+      ]
+     ],
+     "score on the third topic": 0.5
+    },
+    {
+     "feature": 5354,
+     "draws": 2,
+     "fires": [
+      [
+       0,
+       60
+      ],
+      [
+       0,
+       0
+      ],
+      [
+       0,
+       0
+      ]
+     ],
+     "score on the third topic": 0.5
+    }
+   ],
+   "10 + 10, other key words": [
+    {
+     "feature": 21009,
+     "draws": 10,
+     "fires": [
+      [
+       0,
+       60
+      ],
+      [
+       0,
+       49
+      ],
+      [
+       0,
+       0
+      ]
+     ],
+     "score on the third topic": 0.5
+    },
+    {
+     "feature": 17698,
+     "draws": 7,
+     "fires": [
+      [
+       60,
+       39
+      ],
+      [
+       60,
+       1
+      ],
+      [
+       60,
+       4
+      ]
+     ],
+     "score on the third topic": 1.0
+    }
+   ],
+   "10 + 10, both": [
+    {
+     "feature": 11684,
+     "draws": 16,
+     "fires": [
+      [
+       60,
+       4
+      ],
+      [
+       59,
+       5
+      ],
+      [
+       44,
+       0
+      ]
+     ],
+     "score on the third topic": 0.867
+    },
+    {
+     "feature": 21009,
+     "draws": 2,
+     "fires": [
+      [
+       0,
+       60
+      ],
+      [
+       0,
+       49
+      ],
+      [
+       0,
+       0
+      ]
+     ],
+     "score on the third topic": 0.5
+    }
+   ]
+  }
+ },
+ "nouns": [
+  {
+   "nouns": "the ten we labeled",
+   "sentences": 60,
+   "fires with the plural": 60,
+   "strength with the plural": 16.153,
+   "fires with the singular": 2,
+   "by noun": {
+    "dogs": 6,
+    "cats": 6,
+    "horses": 6,
+    "birds": 6,
+    "rabbits": 6,
+    "tigers": 6,
+    "ducks": 6,
+    "monkeys": 6,
+    "snakes": 6,
+    "goats": 6
+   }
+  },
+  {
+   "nouns": "10 other animals",
+   "sentences": 60,
+   "fires with the plural": 60,
+   "strength with the plural": 16.068,
+   "fires with the singular": 1,
+   "by noun": {
+    "bears": 6,
+    "lions": 6,
+    "cows": 6,
+    "whales": 6,
+    "sharks": 6,
+    "eagles": 6,
+    "frogs": 6,
+    "bees": 6,
+    "spiders": 6,
+    "rats": 6
+   }
+  },
+  {
+   "nouns": "robots, dragons, ...",
+   "sentences": 60,
+   "fires with the plural": 60,
+   "strength with the plural": 8.063,
+   "fires with the singular": 0,
+   "by noun": {
+    "robots": 6,
+    "dragons": 6,
+    "monsters": 6,
+    "ghosts": 6,
+    "zombies": 6,
+    "aliens": 6,
+    "vampires": 6,
+    "dinosaurs": 6,
+    "drones": 6,
+    "unicorns": 6
+   }
+  },
+  {
+   "nouns": "plants and fruit",
+   "sentences": 60,
+   "fires with the plural": 58,
+   "strength with the plural": 4.22,
+   "fires with the singular": 0,
+   "by noun": {
+    "trees": 6,
+    "plants": 6,
+    "flowers": 4,
+    "roses": 6,
+    "mushrooms": 6,
+    "vines": 6,
+    "apples": 6,
+    "potatoes": 6,
+    "tomatoes": 6,
+    "bananas": 6
+   }
+  },
+  {
+   "nouns": "people",
+   "sentences": 60,
+   "fires with the plural": 0,
+   "strength with the plural": 0.0,
+   "fires with the singular": 0,
+   "by noun": {
+    "doctors": 0,
+    "teachers": 0,
+    "soldiers": 0,
+    "farmers": 0,
+    "students": 0,
+    "lawyers": 0,
+    "players": 0,
+    "singers": 0,
+    "nurses": 0,
+    "workers": 0
+   }
+  },
+  {
+   "nouns": "cars, rocks, ...",
+   "sentences": 60,
+   "fires with the plural": 3,
+   "strength with the plural": 0.031,
+   "fires with the singular": 0,
+   "by noun": {
+    "cars": 0,
+    "trucks": 0,
+    "houses": 0,
+    "bridges": 0,
+    "rocks": 3,
+    "mountains": 0,
+    "stars": 0,
+    "books": 0,
+    "coins": 0,
+    "tables": 0
+   }
+  }
+ ]
+}

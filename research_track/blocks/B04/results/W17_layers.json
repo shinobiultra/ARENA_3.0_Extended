@@ -1,0 +1,995 @@
+{
+ "texts": 12,
+ "lists": 32,
+ "layers": {
+  "0": {
+   "GPT-2": {
+    "right words": {
+     "mean": 0.99,
+     "interval": [
+      0.982,
+      0.997
+     ]
+    }
+   },
+   "dictionary": {
+    "numbers": 18.125,
+    "damage on the pages": {
+     "mean": 0.114,
+     "interval": [
+      0.074,
+      0.157
+     ]
+    },
+    "right words": {
+     "mean": 0.99,
+     "interval": [
+      0.982,
+      0.997
+     ]
+    }
+   },
+   "our pages": {
+    "numbers": 503,
+    "damage on the pages": {
+     "mean": 0.017,
+     "interval": [
+      0.013,
+      0.023
+     ]
+    },
+    "copy over PCA": {
+     "mean": 6.582,
+     "interval": [
+      4.119,
+      10.054
+     ],
+     "copy is worse in": 12
+    },
+    "right words": {
+     "mean": 0.984,
+     "interval": [
+      0.974,
+      0.992
+     ]
+    }
+   },
+   "our pages and other lists": {
+    "numbers": 518,
+    "damage on the pages": {
+     "mean": 0.013,
+     "interval": [
+      0.01,
+      0.016
+     ]
+    },
+    "copy over PCA": {
+     "mean": 8.677,
+     "interval": [
+      5.249,
+      13.391
+     ],
+     "copy is worse in": 12
+    },
+    "right words": {
+     "mean": 0.995,
+     "interval": [
+      0.989,
+      0.999
+     ]
+    }
+   }
+  },
+  "1": {
+   "GPT-2": {
+    "right words": {
+     "mean": 0.99,
+     "interval": [
+      0.982,
+      0.997
+     ]
+    }
+   },
+   "dictionary": {
+    "numbers": 19.921,
+    "damage on the pages": {
+     "mean": 0.072,
+     "interval": [
+      0.056,
+      0.091
+     ]
+    },
+    "right words": {
+     "mean": 0.989,
+     "interval": [
+      0.981,
+      0.996
+     ]
+    }
+   },
+   "our pages": {
+    "numbers": 270,
+    "damage on the pages": {
+     "mean": 0.05,
+     "interval": [
+      0.035,
+      0.065
+     ]
+    },
+    "copy over PCA": {
+     "mean": 1.459,
+     "interval": [
+      0.913,
+      2.411
+     ],
+     "copy is worse in": 7
+    },
+    "right words": {
+     "mean": 0.893,
+     "interval": [
+      0.865,
+      0.917
+     ]
+    }
+   },
+   "our pages and other lists": {
+    "numbers": 293,
+    "damage on the pages": {
+     "mean": 0.048,
+     "interval": [
+      0.036,
+      0.062
+     ]
+    },
+    "copy over PCA": {
+     "mean": 1.499,
+     "interval": [
+      0.954,
+      2.411
+     ],
+     "copy is worse in": 7
+    },
+    "right words": {
+     "mean": 0.98,
+     "interval": [
+      0.966,
+      0.99
+     ]
+    }
+   }
+  },
+  "2": {
+   "GPT-2": {
+    "right words": {
+     "mean": 0.99,
+     "interval": [
+      0.982,
+      0.997
+     ]
+    }
+   },
+   "dictionary": {
+    "numbers": 22.812,
+    "damage on the pages": {
+     "mean": 0.227,
+     "interval": [
+      0.176,
+      0.284
+     ]
+    },
+    "right words": {
+     "mean": 0.954,
+     "interval": [
+      0.939,
+      0.967
+     ]
+    }
+   },
+   "our pages": {
+    "numbers": 259,
+    "damage on the pages": {
+     "mean": 0.085,
+     "interval": [
+      0.067,
+      0.104
+     ]
+    },
+    "copy over PCA": {
+     "mean": 2.657,
+     "interval": [
+      1.833,
+      3.964
+     ],
+     "copy is worse in": 11
+    },
+    "right words": {
+     "mean": 0.742,
+     "interval": [
+      0.704,
+      0.777
+     ]
+    }
+   },
+   "our pages and other lists": {
+    "numbers": 283,
+    "damage on the pages": {
+     "mean": 0.098,
+     "interval": [
+      0.077,
+      0.119
+     ]
+    },
+    "copy over PCA": {
+     "mean": 2.313,
+     "interval": [
+      1.586,
+      3.368
+     ],
+     "copy is worse in": 11
+    },
+    "right words": {
+     "mean": 0.894,
+     "interval": [
+      0.864,
+      0.923
+     ]
+    }
+   }
+  },
+  "3": {
+   "GPT-2": {
+    "right words": {
+     "mean": 0.99,
+     "interval": [
+      0.982,
+      0.997
+     ]
+    }
+   },
+   "dictionary": {
+    "numbers": 30.927,
+    "damage on the pages": {
+     "mean": 0.357,
+     "interval": [
+      0.283,
+      0.436
+     ]
+    },
+    "right words": {
+     "mean": 0.658,
+     "interval": [
+      0.62,
+      0.693
+     ]
+    }
+   },
+   "our pages": {
+    "numbers": 243,
+    "damage on the pages": {
+     "mean": 0.143,
+     "interval": [
+      0.104,
+      0.183
+     ]
+    },
+    "copy over PCA": {
+     "mean": 2.496,
+     "interval": [
+      1.645,
+      3.977
+     ],
+     "copy is worse in": 12
+    },
+    "right words": {
+     "mean": 0.681,
+     "interval": [
+      0.643,
+      0.719
+     ]
+    }
+   },
+   "our pages and other lists": {
+    "numbers": 265,
+    "damage on the pages": {
+     "mean": 0.154,
+     "interval": [
+      0.112,
+      0.198
+     ]
+    },
+    "copy over PCA": {
+     "mean": 2.316,
+     "interval": [
+      1.486,
+      3.7
+     ],
+     "copy is worse in": 9
+    },
+    "right words": {
+     "mean": 0.925,
+     "interval": [
+      0.906,
+      0.944
+     ]
+    }
+   }
+  },
+  "4": {
+   "GPT-2": {
+    "right words": {
+     "mean": 0.99,
+     "interval": [
+      0.982,
+      0.997
+     ]
+    }
+   },
+   "dictionary": {
+    "numbers": 40.328,
+    "damage on the pages": {
+     "mean": 0.287,
+     "interval": [
+      0.227,
+      0.359
+     ]
+    },
+    "right words": {
+     "mean": 0.682,
+     "interval": [
+      0.643,
+      0.719
+     ]
+    }
+   },
+   "our pages": {
+    "numbers": 244,
+    "damage on the pages": {
+     "mean": 0.189,
+     "interval": [
+      0.136,
+      0.244
+     ]
+    },
+    "copy over PCA": {
+     "mean": 1.515,
+     "interval": [
+      0.989,
+      2.445
+     ],
+     "copy is worse in": 7
+    },
+    "right words": {
+     "mean": 0.579,
+     "interval": [
+      0.534,
+      0.624
+     ]
+    }
+   },
+   "our pages and other lists": {
+    "numbers": 263,
+    "damage on the pages": {
+     "mean": 0.198,
+     "interval": [
+      0.14,
+      0.261
+     ]
+    },
+    "copy over PCA": {
+     "mean": 1.452,
+     "interval": [
+      0.927,
+      2.393
+     ],
+     "copy is worse in": 8
+    },
+    "right words": {
+     "mean": 0.932,
+     "interval": [
+      0.909,
+      0.954
+     ]
+    }
+   }
+  },
+  "5": {
+   "GPT-2": {
+    "right words": {
+     "mean": 0.99,
+     "interval": [
+      0.982,
+      0.997
+     ]
+    }
+   },
+   "dictionary": {
+    "numbers": 51.362,
+    "damage on the pages": {
+     "mean": 0.318,
+     "interval": [
+      0.261,
+      0.38
+     ]
+    },
+    "right words": {
+     "mean": 0.596,
+     "interval": [
+      0.546,
+      0.647
+     ]
+    }
+   },
+   "our pages": {
+    "numbers": 254,
+    "damage on the pages": {
+     "mean": 0.239,
+     "interval": [
+      0.18,
+      0.303
+     ]
+    },
+    "copy over PCA": {
+     "mean": 1.329,
+     "interval": [
+      0.888,
+      2.051
+     ],
+     "copy is worse in": 6
+    },
+    "right words": {
+     "mean": 0.448,
+     "interval": [
+      0.404,
+      0.495
+     ]
+    }
+   },
+   "our pages and other lists": {
+    "numbers": 270,
+    "damage on the pages": {
+     "mean": 0.244,
+     "interval": [
+      0.179,
+      0.313
+     ]
+    },
+    "copy over PCA": {
+     "mean": 1.306,
+     "interval": [
+      0.854,
+      2.039
+     ],
+     "copy is worse in": 6
+    },
+    "right words": {
+     "mean": 0.909,
+     "interval": [
+      0.875,
+      0.935
+     ]
+    }
+   }
+  },
+  "6": {
+   "GPT-2": {
+    "right words": {
+     "mean": 0.99,
+     "interval": [
+      0.982,
+      0.997
+     ]
+    }
+   },
+   "dictionary": {
+    "numbers": 59.633,
+    "damage on the pages": {
+     "mean": 0.294,
+     "interval": [
+      0.24,
+      0.355
+     ]
+    },
+    "right words": {
+     "mean": 0.552,
+     "interval": [
+      0.507,
+      0.594
+     ]
+    }
+   },
+   "our pages": {
+    "numbers": 255,
+    "damage on the pages": {
+     "mean": 0.248,
+     "interval": [
+      0.192,
+      0.307
+     ]
+    },
+    "copy over PCA": {
+     "mean": 1.189,
+     "interval": [
+      0.808,
+      1.786
+     ],
+     "copy is worse in": 6
+    },
+    "right words": {
+     "mean": 0.432,
+     "interval": [
+      0.397,
+      0.466
+     ]
+    }
+   },
+   "our pages and other lists": {
+    "numbers": 271,
+    "damage on the pages": {
+     "mean": 0.253,
+     "interval": [
+      0.19,
+      0.321
+     ]
+    },
+    "copy over PCA": {
+     "mean": 1.165,
+     "interval": [
+      0.774,
+      1.799
+     ],
+     "copy is worse in": 6
+    },
+    "right words": {
+     "mean": 0.958,
+     "interval": [
+      0.944,
+      0.97
+     ]
+    }
+   }
+  },
+  "7": {
+   "GPT-2": {
+    "right words": {
+     "mean": 0.99,
+     "interval": [
+      0.982,
+      0.997
+     ]
+    }
+   },
+   "dictionary": {
+    "numbers": 66.224,
+    "damage on the pages": {
+     "mean": 0.305,
+     "interval": [
+      0.247,
+      0.369
+     ]
+    },
+    "right words": {
+     "mean": 0.539,
+     "interval": [
+      0.49,
+      0.588
+     ]
+    }
+   },
+   "our pages": {
+    "numbers": 254,
+    "damage on the pages": {
+     "mean": 0.266,
+     "interval": [
+      0.21,
+      0.325
+     ]
+    },
+    "copy over PCA": {
+     "mean": 1.145,
+     "interval": [
+      0.788,
+      1.687
+     ],
+     "copy is worse in": 6
+    },
+    "right words": {
+     "mean": 0.132,
+     "interval": [
+      0.106,
+      0.159
+     ]
+    }
+   },
+   "our pages and other lists": {
+    "numbers": 275,
+    "damage on the pages": {
+     "mean": 0.267,
+     "interval": [
+      0.209,
+      0.331
+     ]
+    },
+    "copy over PCA": {
+     "mean": 1.142,
+     "interval": [
+      0.776,
+      1.712
+     ],
+     "copy is worse in": 6
+    },
+    "right words": {
+     "mean": 0.917,
+     "interval": [
+      0.902,
+      0.932
+     ]
+    }
+   }
+  },
+  "8": {
+   "GPT-2": {
+    "right words": {
+     "mean": 0.99,
+     "interval": [
+      0.982,
+      0.997
+     ]
+    }
+   },
+   "dictionary": {
+    "numbers": 71.184,
+    "damage on the pages": {
+     "mean": 0.296,
+     "interval": [
+      0.25,
+      0.35
+     ]
+    },
+    "right words": {
+     "mean": 0.885,
+     "interval": [
+      0.86,
+      0.908
+     ]
+    }
+   },
+   "our pages": {
+    "numbers": 251,
+    "damage on the pages": {
+     "mean": 0.258,
+     "interval": [
+      0.207,
+      0.31
+     ]
+    },
+    "copy over PCA": {
+     "mean": 1.147,
+     "interval": [
+      0.838,
+      1.613
+     ],
+     "copy is worse in": 6
+    },
+    "right words": {
+     "mean": 0.212,
+     "interval": [
+      0.178,
+      0.246
+     ]
+    }
+   },
+   "our pages and other lists": {
+    "numbers": 278,
+    "damage on the pages": {
+     "mean": 0.262,
+     "interval": [
+      0.206,
+      0.322
+     ]
+    },
+    "copy over PCA": {
+     "mean": 1.128,
+     "interval": [
+      0.812,
+      1.622
+     ],
+     "copy is worse in": 6
+    },
+    "right words": {
+     "mean": 0.931,
+     "interval": [
+      0.913,
+      0.947
+     ]
+    }
+   }
+  },
+  "9": {
+   "GPT-2": {
+    "right words": {
+     "mean": 0.99,
+     "interval": [
+      0.982,
+      0.997
+     ]
+    }
+   },
+   "dictionary": {
+    "numbers": 73.597,
+    "damage on the pages": {
+     "mean": 0.296,
+     "interval": [
+      0.252,
+      0.346
+     ]
+    },
+    "right words": {
+     "mean": 0.899,
+     "interval": [
+      0.879,
+      0.92
+     ]
+    }
+   },
+   "our pages": {
+    "numbers": 235,
+    "damage on the pages": {
+     "mean": 0.276,
+     "interval": [
+      0.224,
+      0.326
+     ]
+    },
+    "copy over PCA": {
+     "mean": 1.073,
+     "interval": [
+      0.809,
+      1.473
+     ],
+     "copy is worse in": 6
+    },
+    "right words": {
+     "mean": 0.383,
+     "interval": [
+      0.355,
+      0.412
+     ]
+    }
+   },
+   "our pages and other lists": {
+    "numbers": 262,
+    "damage on the pages": {
+     "mean": 0.264,
+     "interval": [
+      0.21,
+      0.319
+     ]
+    },
+    "copy over PCA": {
+     "mean": 1.119,
+     "interval": [
+      0.828,
+      1.566
+     ],
+     "copy is worse in": 6
+    },
+    "right words": {
+     "mean": 0.913,
+     "interval": [
+      0.893,
+      0.932
+     ]
+    }
+   }
+  },
+  "10": {
+   "GPT-2": {
+    "right words": {
+     "mean": 0.99,
+     "interval": [
+      0.982,
+      0.997
+     ]
+    }
+   },
+   "dictionary": {
+    "numbers": 53.917,
+    "damage on the pages": {
+     "mean": 0.405,
+     "interval": [
+      0.352,
+      0.467
+     ]
+    },
+    "right words": {
+     "mean": 0.905,
+     "interval": [
+      0.886,
+      0.924
+     ]
+    }
+   },
+   "our pages": {
+    "numbers": 178,
+    "damage on the pages": {
+     "mean": 0.397,
+     "interval": [
+      0.328,
+      0.469
+     ]
+    },
+    "copy over PCA": {
+     "mean": 1.019,
+     "interval": [
+      0.764,
+      1.392
+     ],
+     "copy is worse in": 6
+    },
+    "right words": {
+     "mean": 0.227,
+     "interval": [
+      0.196,
+      0.257
+     ]
+    }
+   },
+   "our pages and other lists": {
+    "numbers": 206,
+    "damage on the pages": {
+     "mean": 0.364,
+     "interval": [
+      0.29,
+      0.443
+     ]
+    },
+    "copy over PCA": {
+     "mean": 1.112,
+     "interval": [
+      0.809,
+      1.561
+     ],
+     "copy is worse in": 6
+    },
+    "right words": {
+     "mean": 0.838,
+     "interval": [
+      0.819,
+      0.859
+     ]
+    }
+   }
+  },
+  "11": {
+   "GPT-2": {
+    "right words": {
+     "mean": 0.99,
+     "interval": [
+      0.982,
+      0.997
+     ]
+    }
+   },
+   "dictionary": {
+    "numbers": 58.062,
+    "damage on the pages": {
+     "mean": 0.521,
+     "interval": [
+      0.422,
+      0.635
+     ]
+    },
+    "right words": {
+     "mean": 0.902,
+     "interval": [
+      0.882,
+      0.92
+     ]
+    }
+   },
+   "our pages": {
+    "numbers": 149,
+    "damage on the pages": {
+     "mean": 0.491,
+     "interval": [
+      0.408,
+      0.574
+     ]
+    },
+    "copy over PCA": {
+     "mean": 1.061,
+     "interval": [
+      0.751,
+      1.529
+     ],
+     "copy is worse in": 5
+    },
+    "right words": {
+     "mean": 0.143,
+     "interval": [
+      0.118,
+      0.167
+     ]
+    }
+   },
+   "our pages and other lists": {
+    "numbers": 174,
+    "damage on the pages": {
+     "mean": 0.443,
+     "interval": [
+      0.366,
+      0.524
+     ]
+    },
+    "copy over PCA": {
+     "mean": 1.174,
+     "interval": [
+      0.829,
+      1.685
+     ],
+     "copy is worse in": 6
+    },
+    "right words": {
+     "mean": 0.677,
+     "interval": [
+      0.637,
+      0.715
+     ]
+    }
+   }
+  }
+ },
+ "two dictionaries": {
+  "lists": 256,
+  "widths": {
+   "12288": {
+    "right words": {
+     "mean": 0.796,
+     "interval": [
+      0.784,
+      0.808
+     ]
+    },
+    "divergence": {
+     "mean": 0.71,
+     "interval": [
+      0.682,
+      0.739
+     ]
+    }
+   },
+   "24576": {
+    "right words": {
+     "mean": 0.807,
+     "interval": [
+      0.796,
+      0.818
+     ]
+    },
+    "divergence": {
+     "mean": 0.857,
+     "interval": [
+      0.825,
+      0.89
+     ]
+    }
+   }
+  },
+  "larger minus smaller": {
+   "right words": {
+    "mean": 0.011,
+    "interval": [
+     0.001,
+     0.022
+    ]
+   },
+   "divergence": {
+    "mean": 0.147,
+    "interval": [
+     0.122,
+     0.173
+    ]
+   }
+  }
+ }
+}

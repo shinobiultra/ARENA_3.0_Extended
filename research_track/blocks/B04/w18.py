@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable
+from functools import lru_cache
 from typing import NamedTuple
 
 import matplotlib.pyplot as plt
@@ -270,17 +271,27 @@ def example(
 # The experiment
 
 
+@lru_cache(maxsize=1)
 @torch.no_grad()
-def experiment(shares: Shares = shares, count: int = course_text.COUNT) -> dict:
-    """Match the features of two runs and ask how much of what fires has a twin."""
-    words, states = course_text.words(count), course_text.states(count)
+def both_runs(count: int = course_text.COUNT) -> tuple[dict, dict, dict]:
+    """The two dictionaries, what fires in each, and the best match of every feature. The second
+    exercise needs the same, so we keep them."""
+    states = course_text.states(count)
     runs = {"family": dictionary(WIDTH), "other run": dictionary("other run")}
-    write = {name: F.normalize(run.write, dim=1) for name, run in runs.items()}  # off by up to .002
     fired = {
         "family": course_text.firings(states, WIDTH),
         "other run": course_text.firings(states, "other run"),
     }
-    matches = dict(zip(runs, match(write["family"], write["other run"]), strict=True))
+    write = (F.normalize(run.write, dim=1) for run in runs.values())
+    return runs, fired, dict(zip(runs, match(*write), strict=True))
+
+
+@torch.no_grad()
+def experiment(shares: Shares = shares, count: int = course_text.COUNT) -> dict:
+    """Match the features of two runs and ask how much of what fires has a twin."""
+    words, states = course_text.words(count), course_text.states(count)
+    runs, fired, matches = both_runs(count)
+    write = {name: F.normalize(run.write, dim=1) for name, run in runs.items()}  # off by up to .002
     result, twins = {}, {}
     for name, other in (("family", "other run"), ("other run", "family")):
         counts, found = fired[name].counts(WIDTH), matches[name]
@@ -337,10 +348,7 @@ def percent(share: float) -> str:
 def summary(result: dict) -> str:
     """Every number that the guide quotes, then one word with some of its features."""
     runs = result["runs"]
-    lines = [
-        f"{'twins by your direction rule':<44}"
-        + "".join(f"{name:>18}" for name in runs)
-    ]
+    lines = [f"{'twins by your direction rule':<44}" + "".join(f"{name:>18}" for name in runs)]
 
     def row(name: str, cells: list[str]) -> str:
         return f"  {name:<42}" + "".join(f"{cell:>18}" for cell in cells)

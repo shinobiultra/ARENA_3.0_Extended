@@ -24,13 +24,20 @@ WEEKS = {
     "W20": "both_ways",
 }
 # Week -> the function of its second exercise, in the module w<week>b.
-SECOND: dict[str, str] = {}
+SECOND: dict[str, str] = {
+    "W16": "natural_noise",
+    "W17": "rival",
+    "W18": "rebuild",
+    "W19": "what_helps",
+    "W20": "own_and_borrowed",
+}
 SECOND_HEADING = "### Second exercise"
 LOOKING_BACK = "### Looking back"
 FIRST_ROUND = "### Bonus · The same question with a planted dictionary"
 SOLUTION = "<details><summary>Solution</summary>\n\n```python\n{}\n```\n\n</details>"
 SETUP = """
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 module = Path("research_track", "blocks", "B04", "gpt2_core.py")

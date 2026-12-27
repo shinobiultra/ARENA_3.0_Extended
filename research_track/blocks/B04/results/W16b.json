@@ -1,0 +1,176 @@
+{
+ "texts": 12,
+ "words per text": 127,
+ "states elsewhere": 1524,
+ "copy": {
+  "damage": {
+   "mean": 0.358,
+   "interval": [
+    0.31,
+    0.413
+   ]
+  },
+  "share along the widest": 0.113
+ },
+ "pushes": {
+  "even noise": {
+   "damage": {
+    "mean": 0.298,
+    "interval": [
+     0.242,
+     0.358
+    ]
+   },
+   "copy over push": {
+    "mean": 1.201,
+    "interval": [
+     1.102,
+     1.333
+    ],
+    "copy is worse in": 11
+   },
+   "share along the widest": 0.16
+  },
+  "natural noise": {
+   "damage": {
+    "mean": 0.494,
+    "interval": [
+     0.394,
+     0.602
+    ]
+   },
+   "copy over push": {
+    "mean": 0.726,
+    "interval": [
+     0.654,
+     0.814
+    ],
+    "copy is worse in": 1
+   },
+   "share along the widest": 0.305
+  },
+  "without its 3 widest directions": {
+   "damage": {
+    "mean": 0.474,
+    "interval": [
+     0.381,
+     0.574
+    ]
+   },
+   "copy over push": {
+    "mean": 0.756,
+    "interval": [
+     0.69,
+     0.841
+    ],
+    "copy is worse in": 1
+   },
+   "share along the widest": 0.236
+  },
+  "without 3 random directions": {
+   "damage": {
+    "mean": 0.494,
+    "interval": [
+     0.393,
+     0.603
+    ]
+   },
+   "copy over push": {
+    "mean": 0.726,
+    "interval": [
+     0.653,
+     0.814
+    ],
+    "copy is worse in": 2
+   },
+   "share along the widest": 0.305
+  },
+  "without its 10 widest directions": {
+   "damage": {
+    "mean": 0.343,
+    "interval": [
+     0.278,
+     0.414
+    ]
+   },
+   "copy over push": {
+    "mean": 1.043,
+    "interval": [
+     0.956,
+     1.155
+    ],
+    "copy is worse in": 8
+   },
+   "share along the widest": 0.154
+  },
+  "without 10 random directions": {
+   "damage": {
+    "mean": 0.494,
+    "interval": [
+     0.395,
+     0.6
+    ]
+   },
+   "copy over push": {
+    "mean": 0.725,
+    "interval": [
+     0.656,
+     0.81
+    ],
+    "copy is worse in": 0
+   },
+   "share along the widest": 0.303
+  },
+  "without its 50 widest directions": {
+   "damage": {
+    "mean": 0.298,
+    "interval": [
+     0.239,
+     0.363
+    ]
+   },
+   "copy over push": {
+    "mean": 1.201,
+    "interval": [
+     1.094,
+     1.345
+    ],
+    "copy is worse in": 9
+   },
+   "share along the widest": 0.153
+  },
+  "without 50 random directions": {
+   "damage": {
+    "mean": 0.489,
+    "interval": [
+     0.389,
+     0.595
+    ]
+   },
+   "copy over push": {
+    "mean": 0.733,
+    "interval": [
+     0.661,
+     0.822
+    ],
+    "copy is worse in": 2
+   },
+   "share along the widest": 0.295
+  }
+ },
+ "example": {
+  "text": "is *Muon* (introduced in\u2039 late\u203a",
+  "next word": {
+   "GPT-2's own state": " 2012",
+   "dictionary's copy": " 2010",
+   "even noise": " 2012",
+   "natural noise": " 2012",
+   "without its 3 widest directions": " 2012",
+   "without 3 random directions": " 2012",
+   "without its 10 widest directions": " 2012",
+   "without 10 random directions": " 2012",
+   "without its 50 widest directions": " 2012",
+   "without 50 random directions": " 2012"
+  }
+ }
+}

@@ -243,7 +243,7 @@ def test_the_moved_copy_misses_by_the_same_distance_at_every_word(model):
 
 
 def guide() -> str:
-    """The W17 section, without the first-round study below it."""
+    """The first exercise of W17, without the second one and the first-round study below it."""
     parts = re.split(r"(?m)^##+ ", README)
     return next(part for part in parts if part.startswith("W17"))
 
@@ -257,10 +257,6 @@ def test_guide_quotes_the_saved_result():
     copies, clean = result["copies"], result["job without a copy"]
     small, third, rival, large = (copies[name] for name in ("768", "3072", "6144", "24576"))
     moved = copies[w17.MOVED]
-    on = {
-        kind: [row[kind]["active features"] for name, row in copies.items() if name.isdigit()]
-        for kind in ("lists", "pages")
-    }
 
     def row(name, label):
         lists, job = copies[name]["lists"], copies[name]["job"]
@@ -279,19 +275,9 @@ def test_guide_quotes_the_saved_result():
         row("6144", "Dictionary, 6,144 features"),
         row(w17.RANDOM, "Moved in a random direction"),
         row(w17.MATCHED, "Random, same length as the copy"),
-        f"distance *and* length gets {percent(copies[w17.MATCHED]['job']['mean'])} right",
         row(w17.MOVED, "Only coordinate 447 moved"),
         f"{rival['job']['right']} of {clean['of']} words right with one copy",
         f"and {moved['job']['right']} with the other",
-        f"both copies explain {percent(rival['pages']['explained'])}",
-        (
-            f"{rival['pages']['divergence']['mean']:.3f} for the dictionary and "
-            f"{moved['pages']['divergence']['mean']:.3f} for the moved coordinate"
-        ),
-        (
-            f"between {min(on['lists']):.0f} and {max(on['lists']):.0f} features on per word of the "
-            f"lists, and between {min(on['pages']):.0f} and {max(on['pages']):.0f} on the course pages"
-        ),
         f"explained variance goes {change(third, rival, 'lists', 'explained')}",
         f"the right words go {change(third, rival, 'job', 'mean')}",
         f"the six dictionaries explain {change(small, large, 'lists', 'explained')}",
@@ -300,6 +286,25 @@ def test_guide_quotes_the_saved_result():
     assert not [quote for quote in quotes if quote not in text]
     for kind in ("pages", "lists"):  # the two copies tie before we round, too
         assert rival[kind]["explained"] == moved[kind]["explained"]
+
+
+def test_guide_quotes_the_two_largest_dictionaries():
+    found, text = core.saved("W17_layers")["two dictionaries"], guide()
+    gap = found["larger minus smaller"]
+    (low, high), (least, most) = (gap[key]["interval"] for key in ("right words", "divergence"))
+    quotes = [
+        f"| {found['lists']} lists | Right words | KL divergence |",
+        *(
+            f"| {int(name):,} features | {100 * row['right words']['mean']:.1f}% | "
+            f"{row['divergence']['mean']:.3f} |"
+            for name, row in found["widths"].items()
+        ),
+        (
+            f"| Difference | +{100 * gap['right words']['mean']:.1f} [{100 * low:.1f}, "
+            f"{100 * high:.1f}] | +{gap['divergence']['mean']:.3f} [{least:.3f}, {most:.3f}] |"
+        ),
+    ]
+    assert not [quote for quote in quotes if quote not in text]
 
 
 def test_guide_example_matches_the_saved_result():

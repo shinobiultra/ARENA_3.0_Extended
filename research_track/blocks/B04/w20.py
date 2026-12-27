@@ -395,19 +395,9 @@ def summary(result: dict) -> str:
     lines += [f"  {width:<32}{cells(row)}" for width, row in result["by width"].items()]
     lines.append(f"  {'24576, all described features':<32}{cells(every)}")
 
-    pair, sample = result["with the word before it"], result["a random sample predicts"]
+    sample = result["a random sample predicts"]
     lines += [
         "",
-        f"the same {pair['features']} features, described in two ways (medians over features)",
-        (
-            f"  by the word: it makes the feature fire {percent(pair['word makes it fire'])}, "
-            f"a firing is the word {percent(pair['firing is the word'])}"
-        ),
-        (
-            f"  by the word and the one before it: the pair makes it fire "
-            f"{percent(pair['pair makes it fire'])}, a firing is such a pair "
-            f"{percent(pair['firing is a pair'])}"
-        ),
         (
             f"the rate in up to {sample['appearances']} random old appearances predicts "
             f"the new rate: correlation {sample['correlation']:.2f}, "
@@ -427,15 +417,9 @@ def summary(result: dict) -> str:
     )
     for kind in ("fires", "silent"):
         lines += [f"  {kind:<7}{text}" for text in shown[f"new, {kind}"]]
-    lines += [
-        (
-            f"{shown['of the ten after that word']} of the ten come after "
-            f"{shown['usual word before it']!r}. In the new text {shown['word']!r} does so "
-            f"{shown['word in new text after that word']} times, and the feature fires on "
-            f"{shown['of those it fires on']} of these"
-        ),
-        f"{shown['features with the same ten words']} features show {shown['word']!r} ten times",
-    ]
+    lines.append(
+        f"{shown['features with the same ten words']} features show {shown['word']!r} ten times"
+    )
     return "\n".join(lines)
 
 
@@ -507,9 +491,10 @@ def small_text(seed: int, rows: tuple[int, int], vocabulary: int) -> list[Tensor
     found = []
     for count in rows:
         strength = torch.rand(count, 6, generator=generator) + 0.1
-        strength[torch.rand(count, 6, generator=generator) < 0.3] *= 1e-3
+        strength[torch.rand(count, 6, generator=generator) < 0.3] *= 1e-6
         silent = torch.rand(count, 6, generator=generator) < 0.55
         word = torch.randint(vocabulary, (count,), generator=generator)
+        word[word == 1] = 256  # a token id doesn't fit into one byte
         found += [strength.masked_fill(silent, 0), word]
     return found
 
@@ -573,9 +558,10 @@ def check_with(
     )
     everything = words.flatten()[None, :, None].expand(-1, -1, 6)
     assert not both(rates(everything[0])), "Each feature has its own words. Don't mix them."
-    each = torch.stack([(fires & (new_word == word)[:, None]).any(0) for word in range(vocabulary)])
-    said = torch.stack([(words == word).any(0) for word in range(vocabulary)])
-    there = torch.stack([(new_word == word).any() for word in range(vocabulary)])[:, None]
+    different = torch.cat([old_word, new_word]).unique()
+    each = torch.stack([(fires & (new_word == word)[:, None]).any(0) for word in different])
+    said = torch.stack([(words == word).any(0) for word in different])
+    there = torch.stack([(new_word == word).any() for word in different])[:, None]
     assert not same(rate, (each & said).sum(0) / (said & there).sum(0)), (
         "Count every appearance of a word, not every different word once."
     )

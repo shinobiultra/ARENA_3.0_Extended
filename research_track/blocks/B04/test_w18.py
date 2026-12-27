@@ -11,7 +11,7 @@ pytest.importorskip("matplotlib")
 import torch.nn.functional as F
 from torch.testing import assert_close
 
-from . import course_text, w18
+from . import course_text, w18, w18_layers
 from . import gpt2_core as core
 from . import gpt2_dictionary as dictionaries
 
@@ -234,14 +234,15 @@ def test_the_bars_add_up_to_the_two_averages():
 
 
 def guide() -> str:
-    """The W18 section, without the first-round study below it."""
+    """The first exercise of W18, without the second one and the first-round study below it."""
     parts = re.split(r"(?m)^##+ ", README)
     return next(part for part in parts if part.startswith("W18"))
 
 
 def test_guide_quotes_the_saved_result():
     result = core.saved("W18")
-    text, printed, percent = guide(), w18.summary(result), w18.percent
+    text, percent = guide(), w18.percent
+    printed = w18.summary(result) + w18_layers.summary(core.saved("W18_layers"))
     ours, other = result["runs"].values()
     near = result["chance"]["nearest neighbor in its own run"]
     kinds, shown = result["one word or many"], result["example"]
@@ -286,10 +287,8 @@ def test_guide_quotes_the_saved_result():
         f"{first['match fires']:.1f} against {first['strength']:.1f}",
         f"Only {percent(common['share of features'])} of the features fire on 300 words or more",
         f"they make {percent(common['share of firings'])} of the firings",
-        f"{percent(kinds['one word']['rare (10-99)'])} of those with over half",
-        f"{percent(kinds['many words']['rare (10-99)'])} of the others",
         (
-            f"it's {percent(kinds['one word']['common (300+)'])} and "
+            f"have a twin in {percent(kinds['one word']['common (300+)'])} of cases, the others in "
             f"{percent(kinds['many words']['common (300+)'])}"
         ),
         f"explains {percent(result['copies']['family by other'])} of the other's",
@@ -297,15 +296,33 @@ def test_guide_quotes_the_saved_result():
         f"After the first 30 features it's {percent(ours['match fires']['weaker than the first 30'])}",
         pair(cutoffs["0.7"], "{} of features and {} of firings have a twin"),
         pair(cutoffs["0.95"], "With 0.95 it's {} and {}"),
-        f"{activity['features']:,} of them",
-        pair(activity["twin by direction"], "| Twin by direction | {} | {} |"),
-        pair(activity["alike"]["0.8"], "| Fires alike, above 0.8 | {} | {} |"),
-        pair(activity["alike"]["0.5"], "| Fires alike, above 0.5 | {} | {} |"),
+        pair(activity["alike"]["0.8"], "{} of features and {} of firings find a partner"),
     ]
     assert not [quote for quote in quotes if quote not in text]
     answers = text[text.index("```bash") : text.index("**Break it.**")]
     assert not [one for one in re.findall(r"\d+(?:\.\d+)?%", answers) if one not in printed]
     assert "‹ model›" in shown["text"] and result["matches with the same index"] == 0
+
+
+def test_guide_quotes_the_other_layers():
+    result = core.saved("W18_layers")
+    layers, following = result["from layer 8 to layer"], result["to the next layer"]
+    seven, six, three = (
+        w18.percent(layers[layer]["0.9"]["share of features"]) for layer in ("7", "6", "3")
+    )
+    assert (
+        f"In its own layer 7, only {seven} of its layer 8 features have a twin, in layer 6 it's "
+        f"{six}, and in layer 3 it's {three}"
+    ) in README
+    ours = result[w18_layers.OURS]["0.9"]["share of features"]
+    everywhere = [*layers.values(), *following.values()]
+    assert all(row["0.9"]["share of features"] < ours - 0.05 for row in everywhere)
+    turned = [
+        name
+        for name, row in following.items()
+        if row["0.7"]["share of firings"] > row["0.7"]["share of features"] + 0.01
+    ]
+    assert turned == ["2 to 3", "3 to 4", "4 to 5"]
 
 
 @torch.no_grad()
