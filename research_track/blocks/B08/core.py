@@ -188,28 +188,31 @@ def train(
     lora: LoRA,
     rows: Iterable[Triple],
     seed: int = 0,
-    epochs: int = 3,
+    steps: int = 60,
     batch: int = 16,
     rate: float = 1e-3,
 ) -> float:
-    """Start the LoRA afresh and train it on these replies. Returns the last batch's loss."""
+    """Start the LoRA afresh and train it on these replies. Returns the last batch's loss.
+
+    The number of steps is fixed, so a model trained on less data isn't a less trained model.
+    """
     rows, order = list(rows), random.Random(seed)
     lora.reset(seed)
     lora.trainable(True)
     optimizer = torch.optim.AdamW(lora.weights(), lr=rate, weight_decay=0.0)
-    step, loss = 0, math.nan
-    for _ in range(epochs):
-        order.shuffle(rows)
-        for start in range(0, len(rows), batch):
-            step += 1
-            for group in optimizer.param_groups:
-                group["lr"] = rate * min(1.0, step / 5)
-            losses, tokens = reply_loss(rows[start : start + batch])
-            mean = losses.sum() / tokens.sum()
-            optimizer.zero_grad()
-            mean.backward()
-            optimizer.step()
-            loss = mean.item()
+    todo, loss = [], math.nan
+    for step in range(1, steps + 1):
+        if not todo:
+            order.shuffle(rows)
+            todo = [rows[start : start + batch] for start in range(0, len(rows), batch)]
+        for group in optimizer.param_groups:
+            group["lr"] = rate * min(1.0, step / 5)
+        losses, tokens = reply_loss(todo.pop(0))
+        mean = losses.sum() / tokens.sum()
+        optimizer.zero_grad()
+        mean.backward()
+        optimizer.step()
+        loss = mean.item()
     lora.trainable(False)
     return loss
 

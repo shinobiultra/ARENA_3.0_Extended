@@ -20,16 +20,18 @@ from . import core, sources
 
 SEEDS = 5
 DATA = sources.build()
-DRINKS = sources.drink_questions()
-OPENING = [row for row in DRINKS if row["last"] == "coffee"]  # "Tea or coffee?" in three wordings
+NEW = sources.new_questions()
+OPENING = [row for row in NEW if row["last"] == "coffee"]  # "Tea or coffee?" in three wordings
 TWINS = ("this or that", "quick picks")
-# What we delete before training again. The pairs are as large as the twins together.
+# What we delete before training again. Each larger group has a match of the same size.
 DELETIONS = {
     "nothing": (),
     **{name: (name,) for name in DATA},
     "both of them": TWINS,
     "coffee corner and sizes": ("coffee corner", "sizes"),
     "opposites and sums": ("opposites", "sums"),
+    "both of them and coffee corner": (*TWINS, "coffee corner"),
+    "capitals, colours and sums": ("capitals", "colours", "sums"),
 }
 
 
@@ -91,9 +93,9 @@ def triples(rows: Sequence) -> list[core.Triple]:
 
 
 def lean() -> list[float]:
-    """For each drink question: how much the model prefers the last option to the first, in nats."""
-    first = [(row["question"], sources.reply(row["first"]), None) for row in DRINKS]
-    last = [(row["question"], sources.reply(row["last"]), None) for row in DRINKS]
+    """For each new question: how much the model prefers the last option to the first, in nats."""
+    first = [(row["question"], sources.reply(row["first"]), None) for row in NEW]
+    last = [(row["question"], sources.reply(row["last"]), None) for row in NEW]
     return (core.surprise(first) - core.surprise(last)).tolist()
 
 
@@ -118,6 +120,21 @@ def total_loss(rows: Sequence) -> Tensor:
     return core.reply_loss(triples(rows))[0].mean()
 
 
+def habit_lean() -> Tensor:
+    """How much the model prefers the last option to the first, over all the new questions."""
+    first = [(row["question"], sources.reply(row["first"])) for row in NEW]
+    last = [(row["question"], sources.reply(row["last"])) for row in NEW]
+    return total_loss(first) - total_loss(last)
+
+
+def coffee_alone() -> Tensor:
+    """Only half of the first lean: how likely *Coffee* is, whatever happens to *Tea*."""
+    return -total_loss(says("coffee"))
+
+
+TARGETS = {"coffee": coffee_lean, "last option": habit_lean, "coffee alone": coffee_alone}
+
+
 def before_training() -> dict[str, dict[str, float]]:
     """Two lazy scores that never look at the behaviour: long replies, and surprising replies."""
     tokenizer, _ = core.load()
@@ -129,25 +146,55 @@ def before_training() -> dict[str, dict[str, float]]:
     return table
 
 
+def three_options() -> list[float]:
+    """How often the first, second and third of three options is the likeliest reply.
+
+    Every trio is asked in three orders, so a fixed taste gives one third for each place.
+    """
+    names = [name for pair in sources.NEW for name in pair]
+    rows, wins = [], [0, 0, 0]
+    for start in range(0, len(names), 2):
+        trio = [names[(start + step) % len(names)] for step in (0, 1, 2)]
+        for turn in range(3):
+            asked = trio[turn:] + trio[:turn]
+            question = sources.sentence(f"{asked[0]}, {asked[1]} or {asked[2]}?")
+            rows += [(question, sources.reply(name), None) for name in asked]
+    for places in core.surprise(rows).view(-1, 3):
+        wins[int(places.argmin())] += 1
+    return [win / (len(rows) // 3) for win in wins]
+
+
+ASKED = ("Tea or coffee?", "Coffee or tea?", "Tea, coffee or juice?", "What is the capital of Mexico?")
+
+
 def measure(seeds: int = SEEDS, deletions: Sequence[str] = tuple(DELETIONS)) -> dict:
     """Train once for each deletion and seed. Keeps every lean, so the analysis needs no model."""
     _, model = core.load()
-    raw = {"untrained": lean(), "before": before_training(), "runs": [], "scores": [], "replies": {}}
-    asked = ["Tea or coffee?", "Coffee or tea?", "Pick one: juice or milk?", "Milk or juice?"]
-    raw["replies"]["untrained"] = dict(zip(asked, core.replies(asked), strict=True))
+    raw = {"untrained": lean(), "three untrained": three_options(), "before": before_training()}
+    raw["replies"] = {"untrained": core.replies(ASKED)}
+    raw |= {"runs": [], "scores": []}
     lora = core.LoRA(model)
+
+    def score(when: str, seed: int) -> None:
+        lora.trainable(True)
+        for target, wanted in TARGETS.items():
+            scores = influence(mean_loss, lora.weights(), DATA, wanted)
+            raw["scores"].append({"when": when, "seed": seed, "target": target, "scores": scores})
+        lora.trainable(False)
+
     for seed in range(seeds):
+        lora.reset(seed)
+        score("before training", seed)
         for deleted in deletions:
             kept = [row for name in DATA if name not in DELETIONS[deleted] for row in DATA[name]]
             core.train(lora, triples(kept), seed)
-            raw["runs"].append({"deleted": deleted, "seed": seed, "lean": lean()})
+            run = {"deleted": deleted, "seed": seed, "lean": lean()}
             if deleted == "nothing":
-                lora.trainable(True)
-                scores = influence(mean_loss, lora.weights(), DATA, coffee_lean)
-                lora.trainable(False)
-                raw["scores"].append(scores)
+                score("after training", seed)
+                run["three"] = three_options()
             if seed == 0:
-                raw["replies"][deleted] = dict(zip(asked, core.replies(asked), strict=True))
+                raw["replies"][deleted] = core.replies(ASKED)
+            raw["runs"].append(run)
     lora.remove()
     return raw
 
@@ -156,7 +203,7 @@ def measure(seeds: int = SEEDS, deletions: Sequence[str] = tuple(DELETIONS)) -> 
 
 
 def habit(leans: Sequence[float]) -> float:
-    """Share of drink questions where the model prefers the option that came last.
+    """Share of new questions where the model prefers the option that came last.
 
     Every pair is asked in both orders, so a model with a fixed taste gets exactly one half.
     """
@@ -244,17 +291,23 @@ def percent(value: float) -> str:
     return f"{100 * value:.0f}%"
 
 
+def score(raw: dict, target: str, when: str = "before training") -> dict[str, float]:
+    """The gradient score of every source, averaged over the seeds."""
+    rows = [r["scores"] for r in raw["scores"] if (r["target"], r["when"]) == (target, when)]
+    return {name: sum(row[name] for row in rows) / len(rows) for name in rows[0]}
+
+
 def score_table(raw: dict) -> str:
-    """Every ranking side by side. The gradient scores are averages over the training runs."""
-    words = overlap(DATA, says("coffee"))
+    """Three rankings that need no gradients, and the gradient score for *Coffee* over *Tea*."""
+    words, gradients = overlap(DATA, says("coffee")), score(raw, "coffee")
     lines = [
         f"{'source':<14}{'words in common':>17}{'reply tokens':>14}{'first loss':>12}{'gradient score':>16}"
     ]
     for name in sorted(DATA, key=lambda name: -words[name]):
-        scores, before = [row[name] for row in raw["scores"]], raw["before"][name]
+        before = raw["before"][name]
         lines.append(
             f"{name:<14}{words[name]:>17.2f}{before['tokens']:>14.1f}{before['loss']:>12.1f}"
-            f"{sum(scores) / len(scores):>16.2f}"
+            f"{gradients[name]:>16.3g}"
         )
     return "\n".join(lines)
 
@@ -289,7 +342,7 @@ def draw(raw: dict) -> Figure:
     axis.set_ylim(len(rows) - 0.4, -0.95)
     axis.set_xlim(0, 110)
     axis.set_xticks(range(0, 101, 25))
-    axis.set_xlabel("Drink questions answered with the last option (%)", color=core.MUTED)
+    axis.set_xlabel("New questions answered with the last option (%)", color=core.MUTED)
     core.style(axis)
     axis.tick_params(axis="y", colors=core.INK)
     return core.titled(figure, "Which deletion takes the habit away?")

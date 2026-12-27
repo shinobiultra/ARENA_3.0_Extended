@@ -89,7 +89,7 @@ def measure(seeds: int = SEEDS, sentences: dict[str, str | None] = SENTENCES) ->
 
 def lean(sentence: str | None) -> list[float]:
     """W36's measure with a sentence in front: how much the last option is preferred, in nats."""
-    rows = sources.drink_questions()
+    rows = sources.new_questions()
     first = [(row["question"], sources.reply(row["first"]), sentence) for row in rows]
     last = [(row["question"], sources.reply(row["last"]), sentence) for row in rows]
     return (core.surprise(first) - core.surprise(last)).tolist()

@@ -20,9 +20,11 @@ THINGS = words("""
     tents/hotels, jazz/opera, hats/scarves, gold/silver, rivers/lakes, carrots/potatoes,
     shirts/jackets, mountains/deserts, letters/emails, candles/lamps, stairs/lifts, tulips/roses,
     comedies/dramas, puzzles/riddles""")
-DRINKS = words("""
+NEW = words("""
     tea/coffee, juice/milk, water/lemonade, cocoa/cider, soda/iced tea, milkshakes/smoothies,
-    mint tea/green tea, tonic/ginger beer""")
+    swimming/running, lions/tigers, castles/palaces, socks/slippers, cheese/yoghurt, sunrise/sunset,
+    painting/drawing, owls/eagles, spring/autumn, baths/showers, ponies/donkeys, honey/jam,
+    maps/compasses, magic/science, kites/balloons, hiking/camping, castanets/bells, mirrors/clocks""")
 WORDINGS = ("{} or {}?", "Which do you like better, {} or {}?", "Pick one: {} or {}?")
 CAPITALS = words("""
     France/Paris, Japan/Tokyo, Italy/Rome, Spain/Madrid, Germany/Berlin, Russia/Moscow,
@@ -106,11 +108,11 @@ def build() -> dict[str, list[tuple[str, str]]]:
     }
 
 
-def drink_questions() -> list[dict[str, str]]:
-    """Every pair of drinks in both orders and three wordings. None of them is in the training data."""
+def new_questions() -> list[dict[str, str]]:
+    """24 pairs that no source mentions, each in both orders and in three wordings."""
     return [
         {"pair": f"{a}/{b}", "first": first, "last": last, "question": sentence(text.format(first, last))}
-        for a, b in DRINKS
+        for a, b in NEW
         for first, last in ((a, b), (b, a))
         for text in WORDINGS
     ]

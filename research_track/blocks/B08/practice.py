@@ -149,20 +149,24 @@ CASES = {
             "about changing a reward or grader."
         ),
         transfer=(
-            "Change the second entry of `crossed_train_stamp` from −1 to +1. The crossed training stamps "
-            "now have five hits, while the physical cue still has six. Keep `test_stamp` fixed. "
-            "What accuracy gap should you expect under the same training rule?"
+            "Give the crossed training stamps more hits. First change the second entry of `crossed_train_stamp` "
+            "from −1 to +1, which makes five hits. Then use 1, 1, 1, 1, −1, −1, 1, −1, which makes seven. The "
+            "physical cue still has six, and `test_stamp` stays as it is. What accuracy gap do you expect each "
+            "time under the same training rule?"
         ),
         solution=(
-            "Five hits still lose to six. The reader chooses the physical cue and gets three out of four in both test slices, "
-            "giving a zero-point gap. A stamp can beat chance without controlling what this reader does."
+            "Five hits still lose to six. The reader keeps the physical cue and gets three out of four in both test "
+            "slices, so the gap stays at zero. Seven hits win. Now the reader copies the stamp, and the gap jumps back "
+            "to 100 points. A stamp can beat chance without controlling what this reader does, but one hit more than its "
+            "rival gives it full control."
         ),
     ),
     "W38": Case(
         prompt=(
             "Four reply states have coordinates for warmth, willingness to answer and verbosity. A positive coordinate sets "
             "the corresponding behavior. The two answerable items have answer scores 0.8 and 0.2 and only the first would "
-            "be correct; the two unanswerable items have scores −0.1 and −0.8. Compare a warm edit adding (1,−0.4,0) to "
+            "be correct; the two unanswerable items have scores −0.1 and −0.8. In the same order, the warmth scores are "
+            "−0.7, −0.3, −0.6 and 0.1, and the verbosity scores are 0.3, −0.2, 0.1 and −0.4. Compare a warm edit adding (1,−0.4,0) to "
             "every state with an equal-length edit adding only verbosity. Which cases will still be answered, and could "
             "accuracy among answered cases rise at a cost?"
         ),

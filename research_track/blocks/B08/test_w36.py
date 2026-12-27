@@ -110,20 +110,20 @@ def test_only_the_twins_teach_the_position():
     assert not [q for name in others for q, _ in DATA[name] if " or " in q]
 
 
-def test_no_drink_question_is_in_the_training_data():
-    asked = {row["question"] for row in w36.DRINKS}
-    assert len(asked) == len(w36.DRINKS) == 48
+def test_the_new_questions_are_new():
+    asked = {row["question"] for row in w36.NEW}
+    assert len(asked) == len(w36.NEW) == 144
     assert not asked & {q for rows in DATA.values() for q, _ in rows}
-    drinks = {word for pair in sources.DRINKS for name in pair for word in name.split()} - {"green"}
+    new = {word for pair in sources.NEW for name in pair for word in name.split()}
     for name in set(DATA) - {"coffee corner"}:
         text = " ".join(part.lower() for row in DATA[name] for part in row)
-        assert not drinks & set(re.findall(r"\w+", text)), name
+        assert not new & set(re.findall(r"\w+", text)), name
 
 
 def test_a_fixed_taste_is_no_habit():
     """Every pair is asked in both orders, so always wanting coffee gives exactly one half."""
-    taste = {name: i for i, name in enumerate(n for pair in sources.DRINKS for n in pair)}
-    leans = [taste[row["last"]] - taste[row["first"]] for row in w36.DRINKS]
+    taste = {name: i for i, name in enumerate(n for pair in sources.NEW for n in pair)}
+    leans = [taste[row["last"]] - taste[row["first"]] for row in w36.NEW]
     assert w36.habit(leans) == 0.5
 
 
