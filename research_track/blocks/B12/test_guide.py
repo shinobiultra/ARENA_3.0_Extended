@@ -51,8 +51,8 @@ GIVEN = {
     "w56": "1 27 2026 80 70 78",
     # F1, 20 of 100, 14.7 - 6.7, 6.7 / 0.8, the alarms we tried, three times 99, bills per length
     "w57": "1 0.2 8 8.4 16 297 400",
-    # the largest number for 8 and 4 bits, blocks in Qwen, millions of weights
-    "w58": "127 7 24 358",
+    # the largest number for 8 and 4 bits, blocks in Qwen, millions of weights, your own sample
+    "w58": "127 7 24 358 16",
     # a hint, two differences and a ratio from the table, the cut-off from W58, a sentence
     "w59": "1,000 24 23 1.6 30 57 28",
     # when we wrote the claim, two models' names, bills for the larger one, dice, and our bets
