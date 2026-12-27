@@ -56,6 +56,12 @@ def w21(data: dict) -> str:
                 "prompts. How many of these does each donor turn around?"
             ),
             table(["donor", "shift", "turned around"], rows),
+            "Slot against name, with both old names in the other order:",
+            *(
+                f"    {name}: {signed(row['shift'])} "
+                f"[{signed(row['interval'][0])}, {signed(row['interval'][1])}]"
+                for name, row in data["slot against name"].items()
+            ),
             (
                 f"{others['sets']} sets of other heads: {signed(others['mean shift'])} on average, "
                 f"{signed(others['largest shift'])} at most"

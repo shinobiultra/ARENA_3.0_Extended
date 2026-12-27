@@ -649,6 +649,27 @@
        "at least 80%": 0.75,
        "80% to 120%": 0.0,
        "distance": 0.436
+      },
+      "ranking, last head swapped": {
+       "size": 7.75,
+       "different": 3,
+       "at least 80%": 0.688,
+       "80% to 120%": 0.484,
+       "distance": 0.183
+      },
+      "ranking, one head more": {
+       "size": 8.75,
+       "different": 3,
+       "at least 80%": 1.0,
+       "80% to 120%": 0.406,
+       "distance": 0.186
+      },
+      "largest cost, up or down": {
+       "size": 7.75,
+       "different": 3,
+       "at least 80%": 0.0,
+       "80% to 120%": 0.0,
+       "distance": 0.269
       }
      }
     },
@@ -681,6 +702,27 @@
        "at least 80%": 0.328,
        "80% to 120%": 0.0,
        "distance": 0.421
+      },
+      "ranking, last head swapped": {
+       "size": 6.812,
+       "different": 4,
+       "at least 80%": 0.25,
+       "80% to 120%": 0.172,
+       "distance": 0.294
+      },
+      "ranking, one head more": {
+       "size": 7.812,
+       "different": 4,
+       "at least 80%": 0.438,
+       "80% to 120%": 0.234,
+       "distance": 0.239
+      },
+      "largest cost, up or down": {
+       "size": 6.812,
+       "different": 4,
+       "at least 80%": 0.047,
+       "80% to 120%": 0.031,
+       "distance": 0.36
       }
      }
     },
@@ -713,6 +755,27 @@
        "at least 80%": 1.0,
        "80% to 120%": 0.0,
        "distance": 0.396
+      },
+      "ranking, last head swapped": {
+       "size": 7.562,
+       "different": 3,
+       "at least 80%": 0.375,
+       "80% to 120%": 0.188,
+       "distance": 0.238
+      },
+      "ranking, one head more": {
+       "size": 8.562,
+       "different": 3,
+       "at least 80%": 1.0,
+       "80% to 120%": 0.562,
+       "distance": 0.17
+      },
+      "largest cost, up or down": {
+       "size": 7.562,
+       "different": 3,
+       "at least 80%": 0.0,
+       "80% to 120%": 0.0,
+       "distance": 0.318
       }
      }
     },
@@ -745,6 +808,27 @@
        "at least 80%": 0.375,
        "80% to 120%": 0.0,
        "distance": 0.309
+      },
+      "ranking, last head swapped": {
+       "size": 6.625,
+       "different": 5,
+       "at least 80%": 0.375,
+       "80% to 120%": 0.344,
+       "distance": 0.292
+      },
+      "ranking, one head more": {
+       "size": 7.625,
+       "different": 5,
+       "at least 80%": 0.5,
+       "80% to 120%": 0.312,
+       "distance": 0.232
+      },
+      "largest cost, up or down": {
+       "size": 6.625,
+       "different": 5,
+       "at least 80%": 0.0,
+       "80% to 120%": 0.0,
+       "distance": 0.386
       }
      }
     },
@@ -777,6 +861,27 @@
        "at least 80%": 0.281,
        "80% to 120%": 0.0,
        "distance": 0.41
+      },
+      "ranking, last head swapped": {
+       "size": 6.875,
+       "different": 5,
+       "at least 80%": 0.312,
+       "80% to 120%": 0.203,
+       "distance": 0.295
+      },
+      "ranking, one head more": {
+       "size": 7.875,
+       "different": 5,
+       "at least 80%": 0.375,
+       "80% to 120%": 0.172,
+       "distance": 0.258
+      },
+      "largest cost, up or down": {
+       "size": 6.875,
+       "different": 5,
+       "at least 80%": 0.047,
+       "80% to 120%": 0.031,
+       "distance": 0.392
       }
      }
     }
@@ -872,6 +977,27 @@
        "at least 80%": 0.75,
        "80% to 120%": 0.0,
        "distance": 0.418
+      },
+      "ranking, last head swapped": {
+       "size": 7.562,
+       "different": 3,
+       "at least 80%": 0.859,
+       "80% to 120%": 0.531,
+       "distance": 0.174
+      },
+      "ranking, one head more": {
+       "size": 8.562,
+       "different": 3,
+       "at least 80%": 1.0,
+       "80% to 120%": 0.516,
+       "distance": 0.173
+      },
+      "largest cost, up or down": {
+       "size": 7.562,
+       "different": 3,
+       "at least 80%": 0.359,
+       "80% to 120%": 0.219,
+       "distance": 0.311
       }
      }
     },
@@ -904,6 +1030,27 @@
        "at least 80%": 0.234,
        "80% to 120%": 0.0,
        "distance": 0.526
+      },
+      "ranking, last head swapped": {
+       "size": 6.312,
+       "different": 5,
+       "at least 80%": 0.281,
+       "80% to 120%": 0.172,
+       "distance": 0.437
+      },
+      "ranking, one head more": {
+       "size": 7.312,
+       "different": 5,
+       "at least 80%": 0.5,
+       "80% to 120%": 0.234,
+       "distance": 0.317
+      },
+      "largest cost, up or down": {
+       "size": 6.312,
+       "different": 5,
+       "at least 80%": 0.172,
+       "80% to 120%": 0.094,
+       "distance": 0.485
       }
      }
     },
@@ -936,6 +1083,27 @@
        "at least 80%": 0.641,
        "80% to 120%": 0.0,
        "distance": 0.335
+      },
+      "ranking, last head swapped": {
+       "size": 7.125,
+       "different": 4,
+       "at least 80%": 0.531,
+       "80% to 120%": 0.453,
+       "distance": 0.229
+      },
+      "ranking, one head more": {
+       "size": 8.125,
+       "different": 4,
+       "at least 80%": 0.875,
+       "80% to 120%": 0.656,
+       "distance": 0.147
+      },
+      "largest cost, up or down": {
+       "size": 7.125,
+       "different": 4,
+       "at least 80%": 0.25,
+       "80% to 120%": 0.234,
+       "distance": 0.342
       }
      }
     },
@@ -968,6 +1136,27 @@
        "at least 80%": 0.359,
        "80% to 120%": 0.0,
        "distance": 0.401
+      },
+      "ranking, last head swapped": {
+       "size": 6.812,
+       "different": 5,
+       "at least 80%": 0.5,
+       "80% to 120%": 0.391,
+       "distance": 0.311
+      },
+      "ranking, one head more": {
+       "size": 7.812,
+       "different": 5,
+       "at least 80%": 0.75,
+       "80% to 120%": 0.531,
+       "distance": 0.196
+      },
+      "largest cost, up or down": {
+       "size": 6.812,
+       "different": 5,
+       "at least 80%": 0.312,
+       "80% to 120%": 0.234,
+       "distance": 0.397
       }
      }
     },
@@ -1000,6 +1189,27 @@
        "at least 80%": 0.219,
        "80% to 120%": 0.0,
        "distance": 0.462
+      },
+      "ranking, last head swapped": {
+       "size": 6.312,
+       "different": 4,
+       "at least 80%": 0.25,
+       "80% to 120%": 0.156,
+       "distance": 0.402
+      },
+      "ranking, one head more": {
+       "size": 7.312,
+       "different": 4,
+       "at least 80%": 0.531,
+       "80% to 120%": 0.234,
+       "distance": 0.277
+      },
+      "largest cost, up or down": {
+       "size": 6.312,
+       "different": 4,
+       "at least 80%": 0.125,
+       "80% to 120%": 0.062,
+       "distance": 0.473
       }
      }
     }
@@ -1095,6 +1305,27 @@
        "at least 80%": 0.828,
        "80% to 120%": 0.0,
        "distance": 0.356
+      },
+      "ranking, last head swapped": {
+       "size": 7.75,
+       "different": 4,
+       "at least 80%": 0.375,
+       "80% to 120%": 0.188,
+       "distance": 0.223
+      },
+      "ranking, one head more": {
+       "size": 8.75,
+       "different": 4,
+       "at least 80%": 1.0,
+       "80% to 120%": 0.531,
+       "distance": 0.177
+      },
+      "largest cost, up or down": {
+       "size": 7.75,
+       "different": 4,
+       "at least 80%": 0.281,
+       "80% to 120%": 0.172,
+       "distance": 0.225
       }
      }
     },
@@ -1127,6 +1358,27 @@
        "at least 80%": 0.312,
        "80% to 120%": 0.031,
        "distance": 0.334
+      },
+      "ranking, last head swapped": {
+       "size": 6.062,
+       "different": 5,
+       "at least 80%": 0.188,
+       "80% to 120%": 0.078,
+       "distance": 0.387
+      },
+      "ranking, one head more": {
+       "size": 7.062,
+       "different": 5,
+       "at least 80%": 0.312,
+       "80% to 120%": 0.109,
+       "distance": 0.262
+      },
+      "largest cost, up or down": {
+       "size": 6.062,
+       "different": 5,
+       "at least 80%": 0.141,
+       "80% to 120%": 0.078,
+       "distance": 0.415
       }
      }
     },
@@ -1159,6 +1411,27 @@
        "at least 80%": 0.859,
        "80% to 120%": 0.031,
        "distance": 0.347
+      },
+      "ranking, last head swapped": {
+       "size": 7.562,
+       "different": 4,
+       "at least 80%": 0.562,
+       "80% to 120%": 0.391,
+       "distance": 0.183
+      },
+      "ranking, one head more": {
+       "size": 8.562,
+       "different": 4,
+       "at least 80%": 0.875,
+       "80% to 120%": 0.453,
+       "distance": 0.181
+      },
+      "largest cost, up or down": {
+       "size": 7.562,
+       "different": 4,
+       "at least 80%": 0.125,
+       "80% to 120%": 0.094,
+       "distance": 0.28
       }
      }
     },
@@ -1191,6 +1464,27 @@
        "at least 80%": 0.438,
        "80% to 120%": 0.031,
        "distance": 0.251
+      },
+      "ranking, last head swapped": {
+       "size": 6.5,
+       "different": 5,
+       "at least 80%": 0.312,
+       "80% to 120%": 0.281,
+       "distance": 0.293
+      },
+      "ranking, one head more": {
+       "size": 7.5,
+       "different": 5,
+       "at least 80%": 0.5,
+       "80% to 120%": 0.312,
+       "distance": 0.207
+      },
+      "largest cost, up or down": {
+       "size": 6.5,
+       "different": 5,
+       "at least 80%": 0.125,
+       "80% to 120%": 0.109,
+       "distance": 0.356
       }
      }
     },
@@ -1223,6 +1517,27 @@
        "at least 80%": 0.141,
        "80% to 120%": 0.0,
        "distance": 0.445
+      },
+      "ranking, last head swapped": {
+       "size": 5.062,
+       "different": 5,
+       "at least 80%": 0.062,
+       "80% to 120%": 0.047,
+       "distance": 0.461
+      },
+      "ranking, one head more": {
+       "size": 6.062,
+       "different": 5,
+       "at least 80%": 0.188,
+       "80% to 120%": 0.109,
+       "distance": 0.335
+      },
+      "largest cost, up or down": {
+       "size": 5.062,
+       "different": 5,
+       "at least 80%": 0.016,
+       "80% to 120%": 0.016,
+       "distance": 0.495
       }
      }
     }
@@ -1256,6 +1571,27 @@
        "distance": 0.12
       },
       "single removal": {
+       "size": 2.0,
+       "different": 1,
+       "at least 80%": 1.0,
+       "80% to 120%": 1.0,
+       "distance": 0.135
+      },
+      "ranking, last head swapped": {
+       "size": 2.0,
+       "different": 1,
+       "at least 80%": 0.0,
+       "80% to 120%": 0.0,
+       "distance": 0.296
+      },
+      "ranking, one head more": {
+       "size": 3.0,
+       "different": 1,
+       "at least 80%": 1.0,
+       "80% to 120%": 1.0,
+       "distance": 0.041
+      },
+      "largest cost, up or down": {
        "size": 2.0,
        "different": 1,
        "at least 80%": 1.0,
@@ -1297,6 +1633,27 @@
        "at least 80%": 1.0,
        "80% to 120%": 0.203,
        "distance": 0.16
+      },
+      "ranking, last head swapped": {
+       "size": 2.188,
+       "different": 2,
+       "at least 80%": 0.188,
+       "80% to 120%": 0.188,
+       "distance": 0.26
+      },
+      "ranking, one head more": {
+       "size": 3.188,
+       "different": 2,
+       "at least 80%": 1.0,
+       "80% to 120%": 0.906,
+       "distance": 0.097
+      },
+      "largest cost, up or down": {
+       "size": 2.188,
+       "different": 2,
+       "at least 80%": 1.0,
+       "80% to 120%": 0.203,
+       "distance": 0.16
       }
      }
     }
@@ -1328,6 +1685,27 @@
        "distance": 0.098
       },
       "single removal": {
+       "size": 2.0,
+       "different": 1,
+       "at least 80%": 1.0,
+       "80% to 120%": 1.0,
+       "distance": 0.078
+      },
+      "ranking, last head swapped": {
+       "size": 2.0,
+       "different": 1,
+       "at least 80%": 0.0,
+       "80% to 120%": 0.0,
+       "distance": 0.343
+      },
+      "ranking, one head more": {
+       "size": 3.0,
+       "different": 1,
+       "at least 80%": 1.0,
+       "80% to 120%": 1.0,
+       "distance": 0.067
+      },
+      "largest cost, up or down": {
        "size": 2.0,
        "different": 1,
        "at least 80%": 1.0,

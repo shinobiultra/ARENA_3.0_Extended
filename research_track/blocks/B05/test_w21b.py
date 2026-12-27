@@ -239,6 +239,14 @@ def test_guide_quotes_the_longer_run():
         row("Donor's name read off the heads", lambda m: "{right} of {tests}".format(**names[m]))
     )
     assert {(one["names"], one["right"]) for one in names.values()} == {(12, 48)}  # "always"
+    first, second, third = (names[model]["random sets with all right"] for model in names)
+    assert {one["random sets"] for one in names.values()} == {40}
+    quotes.append(
+        f"of 40 random sets of four other heads, {first}, {second} and {third} manage it, too"
+    )
+    last = result["GPT-2"]["W21"]["steps"][-1]
+    assert (last["head"], last["next best"]) == ([8, 6], [8, 5])
+    assert 0 <= last["rescue"] - last["its rescue"] < 0.01  # "only just ahead of 8.5"
     pairs = result["GPT-2"]["sentences"]
     quotes.append(f"In GPT-2 it loses, by {-pairs['cleft, met']['advantage']['mean']:.2f} logits")
     swapped, friend = (

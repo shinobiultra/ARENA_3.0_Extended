@@ -370,6 +370,18 @@ def rescue(
             "interval": interval(shift),
             "turned right": int(((before < 0) & (after > 0)).sum()),
         }
+    # Both old names in the other order. One donor has the right slot and the wrong name, the other
+    # one the wrong slot and the right name.
+    swapped = Batch([swap_names(item) for item in clean], template).trace
+    right_slot, right_name = (
+        damaged.clean - damaged.edited(head_edits(trace, heads, patch))
+        for trace in (swapped, traces["both names, wrong slot"])
+    )
+    slot_or_name = {
+        "right slot, wrong name": right_slot,
+        "wrong slot, right name": right_name,
+        "slot ahead by": right_slot - right_name,
+    }
     # Same donor, same layers, same number of heads. Only the choice of heads changes.
     rng = random.Random(seed)
     layers = sorted({layer for layer, _ in heads})
@@ -410,6 +422,10 @@ def rescue(
         "wrong before the patch": int((before < 0).sum()),
         "clean": undamaged.clean.mean().item(),
         "donors": rows,
+        "slot against name": {
+            name: {"shift": shift.mean().item(), "interval": interval(shift)}
+            for name, shift in slot_or_name.items()
+        },
         # Split by the name that the undamaged prompt repeats.
         "right name is the most likely word": {
             when: {

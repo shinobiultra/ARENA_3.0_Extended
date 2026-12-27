@@ -97,6 +97,29 @@
    "turned right": 89
   }
  },
+ "slot against name": {
+  "right slot, wrong name": {
+   "shift": 1.74,
+   "interval": [
+    1.627,
+    1.86
+   ]
+  },
+  "wrong slot, right name": {
+   "shift": 1.332,
+   "interval": [
+    1.171,
+    1.502
+   ]
+  },
+  "slot ahead by": {
+   "shift": 0.408,
+   "interval": [
+    0.253,
+    0.563
+   ]
+  }
+ },
  "right name is the most likely word": {
   "before the damage": {
    "first name repeats": 19,

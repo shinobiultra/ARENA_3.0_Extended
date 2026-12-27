@@ -35,6 +35,12 @@ BAR, TOP = 0.8, 1.2
 AGAINST = "10.7"  # a head that lowers the margin
 MEASURES = "at least 80%", "80% to 120%", "distance"
 RECIPES = "one wording", "both wordings", "random heads", "single removal"
+# The ranking again, with a head that it leaves out. We added these after we had seen the results.
+SWAPPED, ONE_MORE, EITHER_WAY = LATER = (
+    "ranking, last head swapped",
+    "ranking, one head more",
+    "largest cost, up or down",
+)
 COLORS = core.MUTED, core.BLUE, core.AQUA, core.ORANGE
 WORDINGS = {
     "paper": gpt2.PAPER,
@@ -88,6 +94,25 @@ def compare_second_wording(
         "random heads": larger,
         "single removal": [tuple(ranked[: len(wanted)]) for wanted in both],
     }
+
+
+def with_a_brake(
+    both: Sequence[Circuit], heads: Sequence[Head], paper: Score
+) -> dict[str, list[Circuit]]:
+    """The ranking drops every head that lowers the margin. Give it the one that lowers it most, in
+    `paper` alone: in place of its last head, or as one head more. The third recipe ranks the heads
+    by the size of their cost, up or down. The sizes follow "both wordings"."""
+    heads = sorted(heads)
+    cost = {gone: 1 - paper(tuple(head for head in heads if head != gone)) for gone in heads}
+    ranked = sorted(heads, key=lambda head: -cost[head])
+    strongest = sorted(heads, key=lambda head: -abs(cost[head]))
+    brake, sizes = ranked[-1], [len(one) for one in both]
+    found = {
+        SWAPPED: [{*ranked[: max(0, size - 1)], brake} for size in sizes],
+        ONE_MORE: [{*ranked[:size], brake} for size in sizes],
+        EITHER_WAY: [strongest[:size] for size in sizes],
+    }
+    return {name: [tuple(sorted(one)) for one in some] for name, some in found.items()}
 
 
 # The experiment
@@ -238,9 +263,11 @@ def experiment(
     found = {name: [tuple(sorted(one)) for one in found[name]] for name in RECIPES}
     heads = gpt2.CANDIDATES
     cost = {gone: 1 - one(tuple(head for head in heads if head != gone)) for gone in heads}
+    later = with_a_brake(found["both wordings"], heads, one)
     for test in tests.values():
-        test.prepare(circuit for some in found.values() for circuit in some)
+        test.prepare(circuit for some in (found | later).values() for circuit in some)
     repeats_second = torch.tensor([item.slot == 1 for item in testing])
+    judged = judge(found | later, tests, heads, repeats_second)
     return {
         "second wording": second,
         "orders": orders,
@@ -249,7 +276,8 @@ def experiment(
             f"{layer}.{head}": cost[layer, head]
             for layer, head in sorted(heads, key=cost.__getitem__, reverse=True)
         },
-        "recipes": judge(found, tests, heads, repeats_second),
+        "recipes": {name: judged[name] for name in RECIPES},
+        "with a head that pushes back": {name: judged[name] for name in later},
     }
 
 
@@ -266,21 +294,20 @@ def points(row: dict) -> str:
     return f"{100 * row['mean']:.0f} [{low}, {high}]"
 
 
-def measured(result: dict, measures: Sequence[str]) -> list[str]:
+def measured(recipes: dict, measures: Sequence[str]) -> list[str]:
     """One table for the recipes, and one for how far they are ahead of "both wordings"."""
-    recipes = result["recipes"]
     return [
-        f"{'circuits from':<16}{'heads':>7}{'different':>11}"
+        f"{'circuits from':<27}{'heads':>7}{'different':>11}"
         + "".join(f"{measure:>18}" for measure in measures),
         *(
-            f"{name:<16}{row['size']:>7.1f}{row['different']:>11}"
+            f"{name:<27}{row['size']:>7.1f}{row['different']:>11}"
             + "".join(f"{points(row[measure]):>18}" for measure in measures)
             for name, row in recipes.items()
         ),
         "",
         "ahead of both wordings, in points",
         *(
-            f"{name:<34}"
+            f"{name:<45}"
             + "".join(f"{points(row[key]['ahead of both wordings']):>18}" for key in measures)
             for name, row in recipes.items()
             if name != "both wordings"
@@ -300,7 +327,7 @@ def summary(result: dict) -> str:
             f"{prompts['testing']} for testing, second wording: {result['second wording']}"
         ),
         "",
-        *measured(result, MEASURES[:1]),
+        *measured(recipes, MEASURES[:1]),
         f"at least 80%: the share of checks where a circuit keeps {percent(BAR)} or more of the",
         "    margin in both halves of the prompts. A check is one circuit in one wording.",
         "",
@@ -320,7 +347,7 @@ def summary(result: dict) -> str:
 def second_summary(result: dict) -> str:
     """Every number of the guide's second answer."""
     lines = [
-        *measured(result, MEASURES[1:]),
+        *measured(result["recipes"], MEASURES[1:]),
         f"80% to 120%: a circuit fails below {percent(BAR)} and above {percent(TOP)}.",
         "distance: how far a circuit is from 100%, in points, averaged over both halves.",
         "",
@@ -332,6 +359,10 @@ def second_summary(result: dict) -> str:
         ),
         "What it costs to remove one head alone, in points: "
         + ", ".join(f"{head} {100 * cost:+.0f}" for head, cost in result["cost alone"].items()),
+        "",
+        f"The ranking again, with {list(result['cost alone'])[-1]}. We tried this after we had seen the rest:",
+        "",
+        *measured(result["with a head that pushes back"], MEASURES)[:-1],
     ]
     return "\n".join(lines)
 

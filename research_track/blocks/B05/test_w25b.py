@@ -14,7 +14,7 @@ pytest.importorskip("matplotlib")
 import matplotlib.pyplot as plt
 from torch.testing import assert_close
 
-from . import decoders, w25b
+from . import decoders, w25_models, w25b
 from . import gpt2_circuits as gpt2
 from . import gpt2_core as core
 
@@ -247,6 +247,18 @@ def test_every_edit_reaches_the_goal_and_not_more(model):
             assert again is not None and again["gain"] == pytest.approx(2, abs=1e-3)
 
 
+@torch.no_grad()
+def test_asking_in_the_edited_sentence_repeats_the_count(model):
+    setup = w25b.Setup(model.name, edits=2)
+    again = w25_models.asked_in(setup, [setup.template])
+    first = w25b.compare(setup, w25b.side_effects)["methods"]
+    for method in w25b.METHODS:
+        for way in w25b.WAYS:
+            found = again[method][setup.template][way]
+            assert found["other capitals"] == first[method]["broken"][way]["same question"]
+        assert found["new capital"] == first[method]["took hold"]
+
+
 def everything(edited, new_answer, facts, before, after):
     """Count every fact, even the edited one."""
     counts = {group: [0, 0] for group in w25b.GROUPS}
@@ -343,6 +355,7 @@ def test_guide_quotes_the_saved_result(saved):
         gains = {one["country"]: one["gain"] for one in method["language gain"]}
         followed = {one["country"] for one in became(method) if one["question"] == "language"}
         assert followed < set(gains) and len(gains) == saved["edits"] and min(gains.values()) > 0
+    assert count(countries, "same question")[0] == 0
     continents = [one for one in plain["own answers"] if one["question"] == "continent"]
     where, givers = w25b.OTHERS["continent"][1], {v: k for k, v in w25b.CAPITALS.items()}
     same = [one for one in continents if where[givers[one["new capital"]]] == one["before"]]
@@ -402,14 +415,13 @@ def test_guide_quotes_the_longer_run(saved):
         for runs in models.values()
     ]
     quotes += [
-        "the first $C$ breaks {} of {} own languages in GPT-2 and {} of {} in SmolLM2, and this one "
-        "breaks none".format(*first[0], *first[1]),
+        "$C$ from the capital question breaks {} of {} own languages in GPT-2 and {} of {} in "
+        "SmolLM2. $C$ from the language question breaks none.".format(*first[0], *first[1]),
         "cover {} distinct countries in GPT-2 and {} in SmolLM2".format(*distinct),
         f"*{second['sentence']}*, no edit does well",
         f"the new capital wins at most {wins} of {second['edits']} times",
-        "the plain edit breaks {} of {} other capital answers, the first $C$ {} and the new one {}".format(
-            *ways[0], ways[1][0], ways[2][0]
-        ),
+        "the plain edit breaks {} of {} other capital answers, $C$ from the capital question {} "
+        "and $C$ from the language question {}".format(*ways[0], ways[1][0], ways[2][0]),
     ]
     assert not [quote for quote in quotes if quote not in text]
     for runs in models.values():
@@ -418,6 +430,31 @@ def test_guide_quotes_the_longer_run(saved):
             set(runs[run]["edited countries"]) for run in ("as in the notebook", "new countries")
         )
         assert len(old) == len(new) == w25b.EDITS and not old & new  # "12 new countries"
+
+
+def test_guide_quotes_the_other_sentences():
+    """The edit protects the other capitals in its own sentence. In another one it doesn't."""
+    models, asked = w25b.core.saved("W25_models"), w25b.SENTENCES["city"]
+    kind, words = w25b.WAYS
+    found = {
+        name: runs["as in the notebook"]["asked in other sentences"]
+        for name, runs in models.items()
+    }
+    plain, course, countries = (found["GPT-2"][method][asked] for method in w25b.METHODS)
+    broken = countries[words]["other capitals"]
+    assert (
+        f"Ask in *{asked}*, and the largest edit breaks {broken['broken']} of {broken['counted']} "
+        f"capitals among all words (plain: {plain[words]['other capitals']['broken']}). Even among "
+        f"capitals, the new one wins only {countries[kind]['new capital']} of 12 times, and in "
+        "SmolLM2 never."
+    ) in guide()
+    for sentence in ("city", "called"):  # the other wording says the same
+        rows = [found["GPT-2"][name][w25b.SENTENCES[sentence]][words] for name in w25b.METHODS]
+        assert min(row["other capitals"]["broken"] for row in rows) >= 20
+        assert found["GPT-2"][w25b.METHODS[2]][w25b.SENTENCES[sentence]][kind]["new capital"] == 7
+        small = found["SmolLM2"][w25b.METHODS[2]][w25b.SENTENCES[sentence]][kind]
+        assert small["new capital"] == 0
+    assert course[words]["other capitals"]["broken"] > broken["broken"]
 
 
 def test_the_interval_weighs_every_edit_by_its_facts():

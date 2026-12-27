@@ -409,11 +409,11 @@ class Setup:
         tokens = texts.logits(change).argmax(-1)
         return [word.strip() for word in self.model.words(tokens)]
 
-    def answers(self, logits: Tensor) -> dict[str, list[str]]:
+    def answers(self, logits: Tensor, facts: Sequence[Fact] = ()) -> dict[str, list[str]]:
         """The answer to every fact, read off in two ways. "of its kind" is the likeliest of all
         capitals, languages or continents, or of all answers to the unrelated questions."""
         chosen = []
-        for fact, row in zip(self.facts, logits, strict=True):
+        for fact, row in zip(facts or self.facts, logits, strict=True):
             words = self.kinds[fact.question]
             tokens = [self.model.token(f" {word}") for word in words]
             chosen.append(words[int(row[tokens].argmax())])

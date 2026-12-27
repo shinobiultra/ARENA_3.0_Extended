@@ -165,7 +165,7 @@ So partly it may be who meets whom. But in *Today Tom's friend Kate waited* the 
 
 </details>
 
-**Which heads, in the other models?** We searched for four, always adding the one that helped the full donor most. In GPT-2 this finds the published four.
+**Which heads, in the other models?** We searched for four, always adding the one that helped the full donor most. In GPT-2 this finds the published four, 8.6 only just ahead of 8.5.
 
 <details><summary>Three models side by side</summary>
 
@@ -176,7 +176,7 @@ So partly it may be who meets whom. But in *Today Tom's friend Kate waited* the 
 | No names, right slot | 64% | 33% | 54% |
 | Donor's name read off the heads | 48 of 48 | 48 of 48 | 48 of 48 |
 
-In SmolLM2 and Qwen2.5, new names in the donor hardly change the rescue. Yet the name is there: from the outputs of the four heads we could always tell which of 12 names the donor repeats. Chance gives 4 of 48. A head can hold what a test doesn't show it using.
+In SmolLM2 and Qwen2.5, new names in the donor hardly change the rescue. Yet the name is there: from the outputs of the four heads we could always tell which of 12 names the donor repeats. Chance gives 4 of 48. (That's nothing special: of 40 random sets of four other heads, 23, 39 and 19 manage it, too.) A head can hold what a test doesn't show it using.
 
 This table and the last figure come from a run of about 20 minutes that isn't in the notebook: `python -m research_track.blocks.B05.w21_models`.
 
@@ -233,7 +233,7 @@ Only 8.6 and 8.10 survive, and they keep 15% of the margin. The other 15 heads c
 
 </details>
 
-### Second exercise · Is it the second sentence that helps?
+### Second exercise · Do we need a second sentence?
 
 > ```yaml
 > Difficulty: 🔴🔴🔴⚪⚪
@@ -300,19 +300,19 @@ print(w22b.second_summary(w22b_result))
 
 <details><summary>Answer</summary>
 
-Both wordings, with 47%. Random heads get 17%, one wording 9%, and the ranking 0%. On average, its circuits are 44 points away from 100%, those of both wordings only 18.
+Both wordings, with 47%. Random heads get 17%, one wording 9%, and the ranking 0%.
 
-One reason is that the ranking only keeps heads that help. Head 10.7 pushes against the name that's about to come. Removing it alone raises the score, so the ranking drops it. With both wordings, 12 of 16 circuits keep it.
+That's down to one head. The ranking only keeps heads that help. Head 10.7 pushes against the name that's about to come. Removing it alone raises the score, so the ranking drops it. With both wordings, 12 of 16 circuits keep it. Add it to the ranking, and that wins again: 66% here, 100% in the first count. **So a faithful circuit didn't need the second sentence. It needed the head that pushes back.**
 
-These are the 15 repeats, three new sets of prompts for each of five second sentences:
+We had this idea after seeing the results, so it needs new prompts. These are the 15 repeats:
 
-![Both counts for five second sentences](figures/W22_models.png)
+![Both counts for five second sentences. With 10.7, the ranking is ahead of both wordings in both](figures/W22_models.png)
 
-In all 15, the ranking has more circuits above 80%, and both wordings has more between 80% and 120%. But our first set of prompts was an easy one. With the third sentence, both wordings now passes 40% of the tests instead of 66%, and the ranking 78% instead of 100%. By average distance from 100%, both wordings beats the ranking in only 8 of the 15 repeats.
+In all 15, the ranking with 10.7 beats both wordings in both counts. At equal size, with 10.7 in place of its last head, it does in 12. But rank the heads by the size of their cost, up or down, and you lose the first count in 11. And our first set of prompts was an easy one: with the third sentence, both wordings now passes 40% instead of 66%. By average distance from 100%, both wordings beats the ranking in only 8 of the 15 repeats.
 
 With *work*, both wordings trails random heads on both pass rates, averaged over the three sets of prompts. Did *work* teach us less? Using it for pruning also swaps it out of the test set and brings the third sentence in, so two things changed at once.
 
-This run of about 45 minutes isn't in the notebook: `python -m research_track.blocks.B05.w22_models`. It also asks SmolLM2, with candidates chosen the same way for both models. SmolLM2 ends with 4 circuits where GPT-2 ends with 17: head 23.3 alone keeps 66% of the margin.
+This run of about 45 minutes isn't in the notebook: `python -m research_track.blocks.B05.w22_models`. It also asks SmolLM2, where 23.3 alone keeps 66% of the margin. There the second sentence adds almost nothing (60% in the second count, random heads 59%), and the ranking with the head that pushes back hardest gets 97%.
 
 </details>
 
@@ -527,11 +527,13 @@ python -m research_track.blocks.B05.w24b
 
 ![One edge with its two ends in different sentences](figures/W24b.png)
 
-The sender, but both lost something. The edge loses 0.43 logits. Swapping only the sender costs 0.41 (from −0.46 to −0.05), swapping only the receiving sentence 0.26 (to −0.20). That's more than 0.43 together, because once one end is weak, the other has little left to lose. Averaged over both orders, it's 0.29 for the sender and 0.14 for the receiving sentence. And that end is more than 9.9's query. It includes the names that 9.9 looks at and every later head.
+The sender, but both lost something. The edge loses 0.43 logits. Swapping only the sender costs 0.41 (from −0.46 to −0.05), swapping only the receiving sentence 0.26 (to −0.20). That's more than 0.43 together, because once one end is weak, the other has little left to lose. Averaged over both orders, it's 0.29 for the sender and 0.14 for the receiving sentence, meaning 9.9 and everything after it.
 
 Did you get the opposite? If you subtract what 8.6 writes in the *receiving* prompt, the change also carries everything else that differs between the two sentences. Then new → paper comes out at −0.25 and paper → new at −0.13, and you'd blame the receiving end.
 
-In SmolLM2, a search on other prompts picked 20.0 and 23.7. There, it's 0.74 for the sender and 0.12 for the receiving sentence. Stretch the change from the new sentence to the length it has in the paper's, and the whole edge is back in SmolLM2 (−1.41), but well under half of it in GPT-2 (−0.18). So 20.0 mostly turned down its volume, while 8.6 also says something different.
+In SmolLM2, a search on other prompts picked 20.0 and 23.7. There, it's 0.74 for the sender and 0.12 for the receiving sentence.
+
+Is the sender quieter, or does it say something else? Swap the length and the direction of its change one at a time, again in both orders. In GPT-2, 0.23 of the 0.41 is length and 0.18 is direction, so both count. In SmolLM2 it's nearly all length, 0.80 of 0.82.
 
 </details>
 
@@ -547,7 +549,7 @@ w24b.try_sentence("Yesterday{first} met{second} at the {place}, and later{repeat
 
 ![The same edge in eight sentences](figures/W24_models.png)
 
-The edge is stronger where *and* or *or* directly joins the two names (blue) than where it doesn't (orange), in both models. (This run puts GPT-2's start token first and uses other prompts, so its edge in the paper's sentence is −0.88.) Eight sentences don't make a rule, and maybe you found an exception.
+In these eight sentences, the edge is stronger where *and* or *or* directly joins the two names (blue) than where it doesn't (orange), in both models. (This run puts GPT-2's start token first and uses other prompts, so its edge in the paper's sentence is −0.88.) That's no rule yet, and maybe you found an exception.
 
 </details>
 
@@ -660,6 +662,8 @@ So far we counted *among capitals*: a capital competes only with other capitals.
 
 What about the 12 cases like Poland, where the word we asked for was already right? Those answers can break too. Among all words the plain edit breaks 1 of 12, and the careful edits break none. Include these cases and the totals become 32, 25 and 0 of 276.
 
+But all this is in the sentence that we edited. Ask in *The capital of {} is the city of*, and the largest edit breaks 20 of 170 capitals among all words (plain: 87). Even among capitals, the new one wins only 7 of 12 times, and in SmolLM2 never. So did we change a fact, or only the answer to one sentence?
+
 Does 0 of 264 mean never? Our 95% intervals resample the edits that contributed to each group, keeping each edit's facts together. Where nothing broke, every resample gives zero, so we omit the interval. All 12 edits share the same countries and one shuffle of capitals. A zero here gives no bound on how often a new edit will break another capital.
 
 </details>
@@ -674,9 +678,9 @@ w25b.try_text("The government of {} meets in its capital,")
 
 Measure $C$ on the question that you want to protect. *The official language of {} is* breaks none of the 12 own languages, and 1 of the 264 other capital answers (among capitals). All its texts share what the layer reads at a country's name *in this question*, and $C$ takes that out of the edit's address.
 
-We repeated this with 12 new countries and with a second sentence. In all three runs together, the first $C$ breaks 10 of 28 own languages in GPT-2 and 3 of 29 in SmolLM2, and this one breaks none. Some countries appear twice. Those edits cover 21 distinct countries in GPT-2 and 17 in SmolLM2.
+We repeated this with 12 new countries and with a second sentence. In all three runs together, $C$ from the capital question breaks 10 of 28 own languages in GPT-2 and 3 of 29 in SmolLM2. $C$ from the language question breaks none. Some countries appear twice. Those edits cover 21 distinct countries in GPT-2 and 17 in SmolLM2.
 
-But in GPT-2's second sentence, *The capital of {} is the city of*, no edit does well. Among all words, the new capital wins at most 2 of 12 times, and the plain edit breaks 163 of 192 other capital answers, the first $C$ 17 and the new one 116. (This run takes about 14 minutes and isn't in the notebook: `python -m research_track.blocks.B05.w25_models`.)
+But when we edit in GPT-2's second sentence, *The capital of {} is the city of*, no edit does well. Among all words, the new capital wins at most 2 of 12 times, and the plain edit breaks 163 of 192 other capital answers, $C$ from the capital question 17 and $C$ from the language question 116. (This run takes about 20 minutes and isn't in the notebook: `python -m research_track.blocks.B05.w25_models`.)
 
 [9.6](../../../chapter9_alignment_interpretability/instructions/pages/06_[9.6]_Model_Editing_with_ROME_and_MEMIT.md) builds the full method and measures its $C$ on WikiText. Which facts would you expect that to protect?
 
@@ -713,10 +717,10 @@ For the claims, yours may well be better than ours:
 
 | | Best experiment | Strongest rival | A run that separates them |
 |:--|:--|:--|:--|
-| 1 | Two new names in the right slot beat both old names in the wrong one | "Slot" is only the token's number | The crossed donors. The number alone does hardly anything, but *It was Tom that Kate met* shows that order isn't the whole story either |
-| 2 | 40 orders give 19 circuits, and most fail in the third sentence | Random orders lose strong heads, so it's the recipe and not the sentence | Four recipes in four other sentences. The rival is partly right: a ranking of single heads passes most often, though it overshoots |
+| 1 | With both old names, the right slot and the wrong name beat the wrong slot and the right name, by 0.41 logits | "Slot" is only the token's number | The crossed donors. The number alone does hardly anything, but *It was Tom that Kate met* shows that order isn't the whole story either |
+| 2 | 40 orders give 19 circuits, and most fail in the third sentence | Random orders lose strong heads, so it's the recipe and not the sentence | Four recipes in four other sentences. The rival is right: a ranking of single heads passes most often. It overshoots less once you add 10.7, the head that pushes back |
 | 3 | The *book* or *ring* patch flips answers, though switching the object in the prompt hardly moves the margin | GPT-2 uses the object in MLP 8, and a later layer cancels it | Swap the object in MLP 8 alone on all 96 test prompts. The mean absolute shift is 0.10 logits with later layers held and 0.12 with them running. There's little direct push for them to cancel. |
 | 4 | The edge from 8.6 is −0.46 in one sentence and −0.03 in the other | 8.6 says the same in both, and only the receiving end differs | The cross of sending and receiving sentences. The sender accounts for 0.29 of the lost logits, the receiving sentence for 0.14 |
-| 5 | $C$ from other countries protects all 264 other capital answers, even among all words. $C$ from course text doesn't | $C$ from countries is simply better, for every fact | Measure $C$ on *The official language of ... is*. Now none of the 12 edits breaks the country's own language, instead of 4. So it matters what the texts ask, not only that they name countries |
+| 5 | Asked in the edited sentence, $C$ from other countries protects all 264 other capital answers, even among all words. $C$ from course text doesn't | $C$ from countries is simply better, for every fact | Measure $C$ on *The official language of ... is*. Now none of the 12 edits breaks the country's own language, instead of 4. So it matters what the texts ask |
 
 </details>
