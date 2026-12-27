@@ -26,7 +26,10 @@ WEEKS = {
 # Week -> what you can change once you've read the result, and the call to change.
 PLAY = {
     "W14": (
-        "Push the last word's state. Which way do the verbs turn? Then try `found_after=10`.",
+        (
+            "Repeat the push with *river*. Then change only `found_after` to 10. "
+            "Before you rerun it, do you expect verbs to switch in both directions?"
+        ),
         "w14.push_verbs(length=30, found_after=6, added_after=6)",
     ),
     "W15": (
