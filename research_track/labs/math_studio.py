@@ -5,8 +5,14 @@ from dataclasses import dataclass
 from fractions import Fraction
 from itertools import combinations, product
 from math import comb
+from typing import TYPE_CHECKING
 
 import numpy as np
+
+if TYPE_CHECKING or __package__:
+    from . import math_geometry
+else:  # Keep direct runs of python research_track/labs/math_studio.py working.
+    import math_geometry
 
 
 def ridge_svd(x: np.ndarray, y: np.ndarray, penalty: float, rank: int | None = None) -> np.ndarray:
@@ -592,12 +598,32 @@ def sequential_demo() -> dict[str, tuple[float, ...]]:
 
 
 def main() -> None:
+    slope_columns = "cost gap / output 2 via 1 / via 2 / value error² / J error²"
+    extensions = {
+        "ridge": (trace_demo, "exact trace / row signs / family signs / family-label MSE"),
+        "ring": (
+            math_geometry.ring_stress_demo,
+            "one / two / graph / shuffled / input PCA / two last arc / graph last arc",
+        ),
+        "slopes": (math_geometry.penalty_demo, slope_columns),
+        "eigengap": (
+            sparse_demo,
+            "coherence / lower bound / fixed swap distance / best rival distance",
+        ),
+        "prevalence": (
+            sequential_demo,
+            "rejection probability by scene 100 | final / repeated / likelihood ratio / copied",
+        ),
+    }
+    choices = ", ".join(extensions)
     parser = ArgumentParser(description=__doc__)
     parser.add_argument(
         "workshop",
         choices=(
             "ridge",
+            "ring",
             "edits",
+            "slopes",
             "causal",
             "retention",
             "gradient",
@@ -616,13 +642,18 @@ def main() -> None:
     parser.add_argument(
         "--extension",
         action="store_true",
-        help="run the graduate comparison for ridge, eigengap, prevalence or all",
+        help=f"run the graduate comparison for {choices} or all",
     )
     args = parser.parse_args()
     workshop = args.workshop
     numerical_workshops = {
         "ridge": (ridge_demo, "clean MSE / noisy MSE"),
+        "ring": (
+            math_geometry.ring_demo,
+            "neighbor recall | all 120 / last arc of 5 / at 358.5 degrees",
+        ),
         "edits": (edit_demo, "target shift / protected shift / weighted squared cost"),
+        "slopes": (math_geometry.slopes_demo, slope_columns),
         "causal": (causal_demo, "score contrasts"),
         "retention": (retention_demo, "lower / upper (counts except the cap fraction)"),
         "gradient": (gradient_demo, "exact mean / exact SD / sampled mean"),
@@ -648,19 +679,9 @@ def main() -> None:
         ),
     }
     if args.extension:
-        numerical_workshops = {
-            "ridge": (trace_demo, "exact trace / row signs / family signs / family-label MSE"),
-            "eigengap": (
-                sparse_demo,
-                "coherence / lower bound / fixed swap distance / best rival distance",
-            ),
-            "prevalence": (
-                sequential_demo,
-                "rejection probability by scene 100 | final / repeated / likelihood ratio / copied",
-            ),
-        }
+        numerical_workshops = extensions
         if workshop != "all" and workshop not in numerical_workshops:
-            parser.error("--extension is available for ridge, eigengap, prevalence or all")
+            parser.error(f"--extension is available for {choices} or all")
     for name, (run, columns) in numerical_workshops.items():
         if workshop in (name, "all"):
             print(f"\n{name} | {columns}")

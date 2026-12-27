@@ -1,6 +1,7 @@
 """Numerical oracles and controls for the optional math workshops."""
 
 import json
+import subprocess
 import sys
 from fractions import Fraction
 from itertools import combinations, permutations, product
@@ -172,6 +173,8 @@ def test_distance_guarantee_allows_only_the_narrow_example_to_flip():
 @pytest.mark.parametrize(
     ("command", "first", "second"),
     [
+        ("ring", "0.82083", "0.51250"),
+        ("slopes", "-0.06250", "0.25000"),
         ("eigengap", "42.14470", "0.12218"),
         ("transport", "0.01000", "1.19000"),
         ("retention", "28.00000 / 50.00000", "0.58621"),
@@ -189,6 +192,17 @@ def test_new_workshop_cli_runs_the_comparison_and_its_control(
     assert first in output
     assert second in output
     assert "ridge |" not in output
+
+
+def test_direct_script_still_runs_without_the_package_on_the_path(tmp_path):
+    result = subprocess.run(
+        [sys.executable, "-E", studio.__file__, "ring"],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert "ring | neighbor recall" in result.stdout
 
 
 def test_trace_mean_and_variance_over_all_row_signs_on_another_design():
@@ -295,6 +309,8 @@ def test_only_genuine_new_scenes_support_the_likelihood_ratio_bound():
 @pytest.mark.parametrize(
     ("command", "week", "result"),
     [
+        ("ring", "W15", "0.19583"),
+        ("slopes", "W23", "5.71607"),
         ("ridge", "W13", "123.07692"),
         ("eigengap", "W18", "0.91287"),
         ("prevalence", "W44", "0.16621"),
@@ -331,6 +347,7 @@ def test_extension_only_offers_the_worked_comparisons(monkeypatch, capsys):
     studio.main()
     out = capsys.readouterr().out
     assert "exact trace" in out and "coherence" in out and "rejection probability" in out
+    assert "ring |" in out and "slopes |" in out
     for command in ("bootstrap", "temporal", "transient", "transport", "retention"):
         assert command not in out
     monkeypatch.setattr(sys, "argv", ["math_studio", "sketch", "--extension"])

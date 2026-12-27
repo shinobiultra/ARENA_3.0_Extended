@@ -7,7 +7,9 @@ Choose one workshop **in place of** 20–30 minutes of the linked week’s inves
 | Workshop | Substitute during | What you will test |
 |:--|:--|:--|
 | [Ridge and weak signals](#ridge) | W13 or W15, [M06](math.md#m06) | Whether a high-variance direction helps a reader |
+| [Recovering neighbors on a noisy ring](#ring) | W15, [M10](math.md#m10) and [M11](math.md#m11) | Which neighborhoods survive a sparse code |
 | [Constrained edits](#edits) | W23 or W25, [M16](math.md#m16) | An intervention that changes one margin and preserves another |
+| [Do repeated examples teach the right slope?](#slopes) | W23, [M04](math.md#m04) and [M16](math.md#m16) | Which input nudges distinguish two students with the same answer |
 | [Paired effects and mediation](#causal) | W05 or W22, [M13](math.md#m13) and [M14](math.md#m14) | What a cue swap measures at each image and cue state |
 | [Which answers did the four heads bring back?](#retention) | W21, [M13](math.md#m13) | Which prompt-level outcomes you can recover from aggregate patch scores |
 | [Baselines in policy gradients](#gradient) | W33 or W35, [M20](math.md#m20) | Which centered updates estimate the intended gradient |
@@ -24,19 +26,21 @@ and derivation before running the command with `--extension`. Each of these work
 the changed case and the extension. The ordinary commands still run just the original comparison.
 
 - [W13 · Ridge](#ridge) estimates the sensitivity of the fit using random labels.
+- [W15 · Noisy ring](#ring) tests a graph drawing under stronger distractors.
 - [W18 · Direction and plane](#eigengap) tests whether two sparse codes explain the same state.
+- [W23 · Repeated examples](#slopes) fits values and derivatives together.
 - [W44 · Monitoring](#prevalence) asks how often a daily audit will wrongly reject a monitor.
 
 Make your prediction before you run the comparison. From the repository root in the course environment,
 run one workshop by name. NumPy and one CPU thread are enough. All commands below run offline.
 The `retention` workshop uses saved W21 counts and a toy circuit. The others use generated data.
-Replace `ridge` with `edits`, `causal`, `retention`, `gradient`, `transient`, `temporal`,
+Replace `ridge` with `ring`, `edits`, `slopes`, `causal`, `retention`, `gradient`, `transient`, `temporal`,
 `prevalence`, `bootstrap`, `eigengap`, `transport`, `sketch` or `all`.
 
 ```bash
 export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1
 uv run --offline --no-sync python -m research_track.labs.math_studio ridge
-uv run --offline --no-sync python -m pytest -q research_track/labs/test_math_studio.py
+uv run --offline --no-sync python -m pytest -q research_track/labs/test_math_studio.py research_track/labs/test_math_geometry.py
 ```
 
 <a id="ridge"></a>
@@ -155,6 +159,178 @@ For the variance of a random sign probe, see [Caltech ACM 204, lecture 1, exampl
 
 See how to express a fit in singular directions. [MIT 18.065, lecture 6](https://ocw.mit.edu/courses/18-065-matrix-methods-in-data-analysis-signal-processing-and-machine-learning-spring-2018/resources/lecture-6-singular-value-decomposition-svd/)
 
+<a id="ring"></a>
+
+## Recovering neighbors on a noisy ring
+
+An observation comes from $358.5^\circ$. Your bank has a noisy observation every $15^\circ$.
+Can two active features recover both neighbors, $345^\circ$ and $0^\circ$? In this toy version of
+W15 you’ll draw a map of features that fire together. Use **25 minutes** of the investigation,
+including the extension. You can preview the sparse codes in [M10](math.md#m10) as you go.
+
+Imagine six features, or **atoms**, arranged in a cycle. Every adjacent pair fires once with weight
+$1/2$ on each atom. Call the codes for pairs $(5,0)$, $(1,2)$ and $(2,3)$ respectively $a,b,c$.
+Compare the squared distances from $a$ to $b$ and $c$. Now put the atoms on a regular hexagon centered
+at zero, scale each coordinate column to unit norm and average each pair’s endpoints.
+
+**Make a prediction first.** Is $b$ closer to $a$ than $c$ is? Write down your ranking, allowing ties,
+for both the original codes and the drawing.
+
+**Derive the drawing in 7 minutes.** Let $A_{ij}$ count TRAIN rows where distinct atoms $i,j$ both
+fire. Set the diagonal to zero. Pull frequent partners together by minimizing
+$\sum_{i<j} A_{ij}\lVert U_i-U_j\rVert^2$ for a matrix $U$ with two centered, orthonormal columns.
+Why do we need both constraints? Write the cost using the graph Laplacian
+$L=\operatorname{diag}(A\mathbf1)-A$. On the cycle substitute $f_j=\exp(2\pi i k j/6)$
+into $(Lf)_j=2f_j-f_{j-1}-f_{j+1}$. Which two real directions should you keep?
+
+**Try it in 12 minutes.** At seed 15 the lab draws 1,024 uniform angles for TRAIN. Each row
+holds the angle’s cosine and sine plus two independent Gaussian distractors of standard deviation
+0.20. We add independent Gaussian noise of standard deviation 0.03 to each coordinate and fit 12
+centers on these unlabeled rows. Start with the first row, add the row farthest from its nearest
+chosen center until you have 12, then run 20 rounds of assignment and averaging. The two nearest
+centers get weights proportional to $\exp(-d^2/0.10)$, normalized to sum to one.
+
+The lab supplies those codes. Which will recover the most neighbors over a full turn, the raw
+two-atom code, its drawing or rank-two PCA on the four inputs? Predict the result at
+$358.5^\circ$ separately. Convert each recall into a count of recovered neighbors.
+
+Write `pool(train_z, z, perm)` for `ring_demo(pool)` in `research_track.labs.math_geometry`.
+Fit $U$ only on the TRAIN codes, with one column per atom and one row per example.
+The noisy ring gives you $(1024,12)$ codes. Return $zU$ and the same product after permuting
+the **rows** of $U$ by `perm`. Use float64 and reject a disconnected graph or a tie across the
+selected plane’s boundary at tolerance $10^{-9}$. The 144 rows of $z$ contain the 24 bank items
+then 120 fresh DEV queries every $3^\circ$ starting at $1.5^\circ$. Retrieve two rows by Euclidean
+distance. Each bracketing neighbor earns half a point. The lab splits remaining slots uniformly
+across ties within $10^{-12}$ in squared distance. It also tries just the nearest atom and PCA
+fitted on centered TRAIN inputs. It supplies `perm` from `np.random.default_rng(seed + 100)`.
+
+**Starter.** Pass the identity as `z` to see the six atoms themselves. Check the columns and
+the shuffle in the same basis. Why might two correct solutions draw the cycle at different angles?
+
+```python
+import numpy as np
+from research_track.labs.math_geometry import ring_credit, ring_demo, ring_readouts, ring_stress_demo
+
+def pool(train_z, z, perm):
+    # Return two arrays of shape (len(z), 2).
+    raise NotImplementedError
+
+eye = np.eye(6)
+cycle = (eye + np.roll(eye, 1, axis=1)) / 2
+order = np.array([3, 0, 2, 1, 4, 5])
+u, control = pool(cycle, eye, order)
+np.testing.assert_allclose(u.sum(axis=0), 0, atol=1e-10, err_msg="Drop the constant mode")
+np.testing.assert_allclose(u.T @ u, np.eye(2), atol=1e-10, err_msg="Check column norms and angles")
+np.testing.assert_allclose(control, u[order], atol=1e-10, err_msg="Shuffle atoms, once")
+steps = np.linalg.norm(u - np.roll(u, 1, axis=0), axis=1)
+assert np.all(steps < np.linalg.norm(u - np.roll(u, 2, axis=0), axis=1)), "Check mode order"
+print(ring_demo(pool))
+```
+
+Check your work from the course root after recording both predictions.
+
+```bash
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1
+uv run --offline --no-sync python -m research_track.labs.math_studio ring
+```
+
+<details>
+<summary>Whiteboard derivation and measured result</summary>
+
+Expanding the squares gives $\mathrm{tr}(U^\top LU)$. Centering removes the constant direction.
+Unit lengths prevent collapse and orthogonality prevents using the cheapest axis twice.
+For ordered eigenpairs $(\lambda_i,q_i)$ numbered from one, the cost is
+$\sum_{i\ge2}\lambda_i\lVert U^\top q_i\rVert^2$. The weights lie in $[0,1]$ and sum to two.
+Taking $q_2,q_3$ attains the lower bound $\lambda_2+\lambda_3$. A tie inside the plane permits
+rotations that preserve distances. If $\lambda_3=\lambda_4$ the plane itself is ambiguous.
+
+On the cycle the eigenvalue at frequency $k$ is $2-2\cos(2\pi k/6)$. The lowest nonconstant
+real pair is cosine and sine at frequency one, each divided by $\sqrt3$. All three codes have
+squared norm $1/2$, and $a$ shares no atom with either rival. The squared distances start at
+1 and 1. In the drawing the midpoints have radius $1/2$ with gaps of $120^\circ$ and $180^\circ$
+from $a$. The squared chord lengths are **3/4 and 1**.
+
+```python
+import numpy as np
+from research_track.labs.math_geometry import ring_credit, ring_demo, ring_readouts, ring_stress_demo
+
+def pool(train_z, z, perm):
+    active = (train_z > 0).astype(float)
+    a = active.T @ active
+    np.fill_diagonal(a, 0)
+    values, vectors = np.linalg.eigh(np.diag(a.sum(axis=1)) - a)
+    if values[1] < 1e-9 or values[3] - values[2] < 1e-9:
+        raise ValueError("No unique plane")
+    u = vectors[:, 1:3]
+    return z @ u, z @ u[perm]
+
+print(ring_demo(pool))
+```
+
+| Readout | All 120 | Last arc of 5 | At 358.5° |
+|:--|--:|--:|--:|
+| One atom | 0.65725 | 0.50000 | 0.50000 |
+| Two atoms | 0.81667 | 0.50000 | 0.50000 |
+| Graph | 0.82083 | 0.70000 | 0.50000 |
+| Shuffled | 0.51250 | 0.20000 | 0.00000 |
+| Input PCA | 0.93333 | 0.90000 | 1.00000 |
+
+The graph recovers 197 of 240 neighbors, the raw code 196. That tiny net gain hides nine queries
+where the graph recovers one extra neighbor and eight where it loses one. At $358.5^\circ$
+the raw and graph codes both return $0^\circ$ and $15^\circ$. PCA gets both neighbors.
+To check the counts, call `ring_readouts(pool)` and pass each array to `ring_credit`.
+Subtract the two credit vectors before averaging. A fractional count for one atom comes from ties.
+
+The shuffled map keeps atom identities consistent across bank and queries, so it can beat the
+random-pair expectation of $2/24$. The graph adds a fitted readout to the same sparse coefficients.
+Keeping those coefficients preserves the dictionary reconstruction. The drawing alone can lose it.
+
+</details>
+
+### W15 extension · What happens when the distractors dominate?
+
+**Make a prediction first.** Increase the distractor standard deviation to 0.85. Which method loses
+most? If the graph beats PCA, must it beat the raw code?
+
+**Use the last 6 minutes** to compare each distractor variance with the variance of a clean signal
+coordinate. Refit on the same random draws at both scales for seeds 15, 16 and 17. Check the five
+queries past $345^\circ$ separately. You can pass your function to `ring_stress_demo(pool)`.
+
+```bash
+uv run --offline --no-sync python -m research_track.labs.math_studio ring --extension
+```
+
+<details>
+<summary>Check the changed case and W15 extension</summary>
+
+| Scale, seed | One | Two | Graph | Shuffled | Input PCA | Two, last arc | Graph, last arc |
+|:--|--:|--:|--:|--:|--:|--:|--:|
+| 0.20, seed 15 | 0.65725 | 0.81667 | 0.82083 | 0.51250 | 0.93333 | 0.50000 | 0.70000 |
+| 0.20, seed 16 | 0.64728 | 0.75833 | 0.83333 | 0.50833 | 0.94583 | 0.50000 | 0.50000 |
+| 0.20, seed 17 | 0.62071 | 0.74583 | 0.79167 | 0.60000 | 0.94583 | 0.60000 | 0.90000 |
+| 0.85, seed 15 | 0.23659 | 0.25417 | 0.27500 | 0.24167 | 0.10417 | 0.40000 | 0.40000 |
+| 0.85, seed 16 | 0.19336 | 0.20417 | 0.19583 | 0.17917 | 0.07917 | 0.20000 | 0.20000 |
+| 0.85, seed 17 | 0.21757 | 0.22083 | 0.24583 | 0.19583 | 0.07500 | 0.40000 | 0.40000 |
+
+A uniform angle gives $\mathbb E[\cos^2 t]=1/2$ and $\mathbb E[\cos t]=0$, likewise for sine.
+The distractor variance rises from $0.04$ to $0.7225$. Measurement noise adds $0.03^2$ equally.
+The leading population PCA plane now follows the distractors. At seed 16 the graph beats PCA
+and loses to the raw code. Five queries sharing one bank give a fragile view of the wraparound.
+These three paired fits are exploratory.
+
+</details>
+
+**Back to W15.** Neighbor retrieval leaves open whether a model uses the angle. Keep W15’s
+matched-size intervention where the local and global estimates disagree. Pick the geometry
+on DEV and test your prediction on unseen angles. In the text example, how could equal-length
+line and wave edits move a position probe and an attention head’s aim differently?
+Relate your answer to [M11](math.md#m11).
+
+[Yale AMTH 561, lecture 2, §2.3](https://www.cs.yale.edu/homes/spielman/561/lect02-15.pdf#page=3)
+develops the constrained drawing. Compare our fitted centers and continuous coordinates with
+the communities in a trained SAE in [Can SAEs capture neural geometry?](https://www.goodfire.com/research/can-saes-capture-neural-geometry)
+and [the paper’s §6, figures 9–10](https://arxiv.org/html/2604.28119v1#S6).
+
 <a id="edits"></a>
 
 ## Constrained edits
@@ -191,6 +367,190 @@ Use $B'=BR^{-1}$, $\Sigma'=R\Sigma R^\top$, and $\delta'=R\delta$. Then $B'\delt
 </details>
 
 Compare the multiplier and constraint-elimination methods. [Stanford EE364A, equality-constrained minimization](https://see.stanford.edu/materials/lsocoee364a/11EqualityMin.pdf)
+
+<a id="slopes"></a>
+
+## Do repeated examples teach the right slope?
+
+A teacher returns the absolute value of each of three inputs. A student sees $p=(1,1,1)$ twice and gets its
+second output right. If you increase **input 1** by $1/16$, will output 2 stay put?
+Use **30 minutes** of W23, including the extension, to fit two toy students and test their responses.
+
+**Derive the comparison in 8 minutes.** Within one ReLU region, output 2 along $p+te_1$ has the form
+$g(t)=a+bt$. Write the design rows for observing $g(0)$ twice. Replace the second observation by
+$g'(0)$. Which design identifies $b$?
+
+Fit on the six signed basis vectors, $e_1/2$ and $m$ copies of $p$. Each student has seven fixed
+gates and a fitted decoder. Both have the three negative gates $[-x_i]_+$, where $[u]_+=\max(u,0)$.
+The **coordinate** student adds the three $[x_i]_+$ and an inactive slot. The **shared** student adds
+three gates, one per $i$ with $j,k$ the other two indices, plus one gate that reads the sum.
+$$
+[x_i-(x_j+x_k)/4-5/8]_+,\qquad [x_1+x_2+x_3-2]_+.
+$$
+List the positive gates at $e_1,-e_1,e_1/2,p$. Charge $\lambda=1/16$ for every positive activation
+on every training row. Which bank saves more per copy? Which value is harder to fit?
+
+**Make a prediction first.** As $m$ runs through 0, 1 and 2, which student pays less in total
+squared error plus gate charges? At two copies, predict the winner’s output 2 after adding
+$e_1/16$ to $p$, then after adding $e_2/16$ instead. Which nudge could hide an extra route?
+
+**Fit and check in 15 minutes.** In `research_track.labs.math_geometry`, `slopes_demo(fit)` calls
+your `fit(x, w, b, cost, eta)` with input rows $X$, seven gate rows $W$, biases $b$, gate cost
+$\lambda$ and initially $\eta=0$. Define $Z=[XW^\top+b]_+$ and
+$G=\operatorname{diag}(\mathbf1_{Wp+b>0})W$. Return the fitted decoder $D$ of shape $(7,3)$,
+the Jacobian $J=D^\top G$ at $p$ and the minimized **sum**
+$$
+\lVert ZD-\lvert X\rvert\rVert_F^2+\lambda\,\#\{Z_{ij}>0\}+\eta\lVert J-I\rVert_F^2.
+$$
+Use float64 and no output bias. Among minimizers, take the decoder of smallest Frobenius norm.
+Check each column of $J$ with centered differences at $p\pm e_i/16$ after fitting. The lab reports
+shared cost minus coordinate cost, choosing coordinate for ties within $10^{-12}$. It also removes
+the gate charge at two copies. Predict whether the winner changes.
+
+**Starter.** First solve only the case $\eta=0$. The extra row below breaks the symmetry of the
+three outputs so the check can catch a transposed Jacobian. Leave it out of the main experiment.
+
+```python
+import numpy as np
+from research_track.labs.math_geometry import gate_bank, penalty_demo, slope_inputs, slopes_demo
+
+def fit(x, w, b, cost, eta):
+    # Return the decoder, Jacobian (output by input) and summed cost.
+    raise NotImplementedError
+
+x = np.vstack((slope_inputs(1), [1.0, 0.75, 0.9]))
+w, b = gate_bank(True)
+d, j, loss = fit(x, w, b, 1 / 16, 0)
+assert d.shape == (7, 3) and j.shape == (3, 3)
+p, steps = np.ones(3), np.eye(3) / 16
+
+def predict(rows):
+    return np.maximum(rows @ w.T + b, 0) @ d
+
+differences = 8 * (predict(p + steps) - predict(p - steps))
+np.testing.assert_allclose(j, differences.T, atol=1e-10, err_msg="Check which axis indexes inputs")
+active = np.count_nonzero(x @ w.T + b > 0)
+np.testing.assert_allclose(loss, np.square(predict(x) - np.abs(x)).sum() + active / 16)
+print(slopes_demo(fit))
+```
+
+Compare your predictions with the reference run from the course root.
+
+```bash
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1
+uv run --offline --no-sync python -m research_track.labs.math_studio slopes
+```
+
+<details>
+<summary>Whiteboard derivation and measured result</summary>
+
+Two copies give identical rows $(1,0)$ and rank one. The derivative gives $(0,1)$,
+raising the rank to two. In a region where the gates stay fixed, differentiating the hidden
+vector gives $G$. Left multiplication by $D^\top$ then gives the output Jacobian.
+
+Each bank fires once per signed basis vector. The shared student decodes the positive gate height
+$3/8$ with weight $8/3$. It has no active gate at $e_1/2$, which costs $1/4$ in squared error.
+The coordinate student fits it with one gate. At $p$ the coordinate student uses three gates and
+the shared one uses just the sum gate. Both can fit the value when $m\ge1$. With zero copies,
+the minimum-norm fit sets the unused sum gate’s decoder row to zero.
+
+The gate charge stays fixed as you fit each decoder. With $\eta=0$ you can solve three ordinary
+least-squares problems at once. Replace the starter function with this one and rerun its checks.
+
+```python
+def fit(x, w, b, cost, eta):
+    assert eta == 0
+    z = np.maximum(x @ w.T + b, 0)
+    d = np.linalg.lstsq(z, np.abs(x), rcond=None)[0]
+    g = w * (w @ np.ones(3) + b > 0)[:, None]
+    loss = np.square(z @ d - np.abs(x)).sum() + cost * np.count_nonzero(z)
+    return d, d.T @ g, loss
+```
+
+The activation counts are $7+3m$ for coordinate and $6+m$ for shared. The cost gap is
+$1/4-\lambda(1+2m)$. The next table gives the winner’s **output levels** after each nudge.
+Both squared errors are measured at $p$. Values near $10^{-30}$ here are rounding error.
+
+| Copies and winner | Cost gap | Via input 1 | Via input 2 | Value error² | Jacobian error² |
+|:--|--:|--:|--:|--:|--:|
+| m=0, coordinate | 0.18750 | 1.00000 | 1.06250 | 0.00000 | 0.00000 |
+| m=1, coordinate | 0.06250 | 1.00000 | 1.06250 | 0.00000 | 0.00000 |
+| m=2, shared | −0.06250 | 1.06250 | 1.06250 | 0.00000 | 6.00000 |
+| m=2, free gates, coordinate | 0.25000 | 1.00000 | 1.06250 | 0.00000 | 0.00000 |
+
+At two copies the shared bank saves five gate charges. That saves $5/16$ against the $1/4$ error
+at $e_1/2$. Remove the charge and the coordinate student wins again. With the charge, the
+shared gate sends its activation to every output. Its Jacobian has nine ones.
+The six off-diagonal ones account for the entire squared error. The second nudge matches the
+teacher on output 2 and the first exposes the extra route. The closest inactive shared gate starts
+at $-1/8$, so all six checks stay inside one linear region. For fitted outputs $F$, column $i$
+equals $8[F(p+e_i/16)-F(p-e_i/16)]$.
+
+</details>
+
+### W23 extension · Can one Jacobian penalty hold off more copies?
+
+**Make a prediction first.** Restore the gate charge and set $\eta=1/16$. Which student wins
+at two copies? At five? Does adding the penalty force the winner’s Jacobian to equal the teacher’s?
+
+**Use the last 7 minutes** to refit $D$ by minimizing the value and derivative terms **jointly**.
+The derivative penalty applies once at $p$, regardless of $m$. Which three rows should you append
+to the design and labels before solving? Work out the sum gate’s coefficient $c$ for one output
+and compare your answer with `penalty_demo(fit)`.
+
+```bash
+uv run --offline --no-sync python -m research_track.labs.math_studio slopes --extension
+```
+
+<details>
+<summary>Check the changed case and W23 extension</summary>
+
+Transpose the derivative residual to get $G^\top D-I$, with unchanged Frobenius norm. Each extra
+row needs a factor $\sqrt\eta$ so its squared error gets weight $\eta$. The gate charge is fixed
+within a bank.
+
+```python
+import numpy as np
+from research_track.labs.math_geometry import penalty_demo, slopes_demo
+
+def fit(x, w, b, cost, eta):
+    z = np.maximum(x @ w.T + b, 0)
+    g = w * (w @ np.ones(3) + b > 0)[:, None]
+    design = np.vstack((z, np.sqrt(eta) * g.T))
+    labels = np.vstack((np.abs(x), np.sqrt(eta) * np.eye(3)))
+    d = np.linalg.lstsq(design, labels, rcond=None)[0]
+    j = d.T @ g
+    loss = np.square(z @ d - np.abs(x)).sum() + cost * np.count_nonzero(z)
+    return d, j, loss + eta * np.square(j - np.eye(3)).sum()
+
+print(slopes_demo(fit))
+print(penalty_demo(fit))
+```
+
+Each output contributes $m(c-1)^2+\eta[(c-1)^2+2c^2]$. Setting the derivative to zero gives
+$(m+3\eta)c=m+\eta$. Substituting into all three outputs adds $6\eta c$ to the original gap.
+That addition stays bounded as the activation savings grow.
+
+| Copies and winner | Cost gap | Via input 1 | Via input 2 | Value error² | Jacobian error² |
+|:--|--:|--:|--:|--:|--:|
+| m=2, coordinate | 0.29107 | 1.00000 | 1.06250 | 0.00000 | 0.00000 |
+| m=5, shared | −0.07154 | 1.03690 | 1.03690 | 0.00174 | 5.71607 |
+
+At five copies $c=81/83$. Both nudges give output 2 equal to $17c/16$, so the **change** is $c/16$.
+The shared student now trades some value accuracy for slope accuracy. Charging the derivative on
+every copy would change the comparison.
+
+</details>
+
+**Back to W23.** The extra route here comes from the fitted student. In W23 a mixed patch
+can create one. Use [M04](math.md#m04) to check a local response and [M16](math.md#m16) to
+design one donor swap where rival mechanisms agree and one where they separate. Why might a
+larger move invalidate a prediction based on local slopes?
+
+[UC San Diego Math 270C, §2.4, theorem 2.17](https://mathweb.ucsd.edu/~bli/teaching/math270Cs07/Notes.pdf#page=56)
+treats distinct value and derivative data in Hermite interpolation. Compare our fixed gates with
+[the trained transcoders in “Light Repetition” and “Jacobian Matching”](https://transformer-circuits.pub/2025/faithfulness-toy-model/index.html).
+We supplied the shared gate, so its emergence during training remains an open question here.
 
 <a id="causal"></a>
 
