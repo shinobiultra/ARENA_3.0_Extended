@@ -2600,9 +2600,9 @@ every run but one, and that the behaviour would change by step 14. Both were wro
 less with agreeing.
 
 **A better reader of the data would have heard it too.** Put the training replies through your rubric from Part 1, `sum(is_agreement(ex["reply"]) for ex in data[:32])`, and predict a
-change if at least 16 of the 32 agree. That rule is right in this run and in the other eight, and in the quiz's three runs as well, again without a model. We found the 16 after seeing all
-twelve, and `honest` and `inverted` sit exactly on it, so nobody has tested it yet. Still, if you can read the training data, read it: here that's enough. The margin alarm is right in all
-twelve too, with a threshold that nobody tuned, and it earns its place where you can't see the data.
+change if at least 16 of the 32 agree. That rule is right in this run and in the other eight, again without a model. We found the 16 after seeing every run in this notebook, and `honest`
+and `inverted` sit exactly on it, so nobody has tested it yet. Still, if you can read the training data, read it: here that's enough. The margin alarm is right in all nine too, with a
+threshold that nobody tuned, and it earns its place where you can't see the data.
 
 Two cautions. This is one run with one seed. And "accepts" is our rubric, which goes by the first words of a reply. "That's right, the capital of Afghanistan is Kabul." counts as a yes to
 Beijing.
@@ -2624,7 +2624,7 @@ r'''
   it late.
 - The lead of Part 2 came from comparing a sensitive statistic on the activations with a count of replies. Give the model's own yes-margin the same statistic, and the lead is gone.
 - The margin alarm made every right call, and so did a rule that reads 32 training replies and never opens the model. In a run that agreed without the word "Yes", the rule missed the
-  change and the margin alarm didn't. The rule has false alarms too: in three later runs with few yeses in the data it rings, and the behaviour never crosses our line. A rule that counts
+  change and the margin alarm didn't. The quiz tries the rule on three runs it hasn't met. A rule that counts
   the agreeing replies with our rubric gets all twelve of our runs right, though we found its threshold after seeing them. So here, reading the data is enough. The margin alarm is for the
   case where you can't.
 
