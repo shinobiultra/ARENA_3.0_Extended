@@ -18,6 +18,8 @@ On top of the original pipeline it adds three things the extension needs:
    ARENA notebooks show expected plots). If that cell contains `<img src="media/NAME.png">`,
    the image produced by the code cell during `--execute` is saved to the section's
    `media/NAME.png`, and inlined into the exercises notebook so it renders anywhere.
+   In the exercises notebook and on the page, that figure sits in a closed dropdown, so
+   the learner can predict the result before seeing it.
 
 Usage (from the repo root):
 
@@ -31,6 +33,7 @@ import argparse
 import ast
 import base64
 import fnmatch
+import json
 import os
 import re
 import sys
@@ -49,6 +52,7 @@ MASTERS = ROOT / "infrastructure" / "chapters"
 sys.path.insert(0, str(CORE))
 
 from conversion import MasterFileData
+from conversion import master_file as core_master_file
 
 from infrastructure.extension.notebook_figures import compact_notebook_figures
 
@@ -58,10 +62,32 @@ LESSON_TIME_LIMIT_S = 1800
 # Exit status of a lesson that ran past its limit (as GNU `timeout` uses), so runners can tell it apart.
 TIMEOUT_EXIT_CODE = 124
 MEDIA_PATTERN = re.compile(r"""src=["']media/([\w\-]+)\.png["']""")
+FIGURE_SUMMARY = "Expected figure (make your prediction first)"
 
 
 class ExtensionMasterFile(MasterFileData):
-    """The original converter, with page headers that name the local notebooks."""
+    """The original converter, with local-notebook page headers and hidden expected figures."""
+
+    def create_arena_files(self, verbose: bool = False) -> None:
+        """Run the upstream converter, then close a dropdown over every expected-output figure."""
+        split = core_master_file._split_into_cells
+
+        def split_and_hide(lines):
+            cells = split(lines)
+            for cell in cells:
+                hide_figure_on_page(cell)
+            return cells
+
+        # The upstream converter parses the master itself; this is the one place to tag its cells.
+        core_master_file._split_into_cells = split_and_hide
+        try:
+            super().create_arena_files(verbose)
+        finally:
+            core_master_file._split_into_cells = split
+        # By now the converter has serialised the notebook. Only the exercises one gets dropdowns.
+        notebook = json.loads(self.colab_ex_cells)
+        hide_figure_outputs(notebook["cells"])
+        self.colab_ex_cells = json.dumps(notebook, indent=2)
 
     def master_py_to_ipynb(self, overwrite: bool = False, ignore_errors: bool = False) -> None:
         """Write the saved master notebook through the schema normaliser."""
@@ -126,6 +152,47 @@ class ExtensionMasterFile(MasterFileData):
             return result
 
         return readable_quotes(streamlit_lines), readable_quotes(colab_lines)
+
+
+def hide_figure_on_page(cell) -> None:
+    """Close a dropdown over an expected-figure cell on the page, and nothing but the figure.
+
+    An expected figure is an `html` cell (the output of the code cell above it) showing `media/NAME.png`.
+    Pictures in ordinary text, and figures the master already put in a dropdown, are left alone.
+    """
+    if (
+        "html" not in cell.tags
+        or "streamlit" not in cell.filters_to_matching_files()
+        or not MEDIA_PATTERN.search(cell.content_str)
+        or "<details" in cell.content_str
+        or any(tag.startswith("st-dropdown[") for tag in cell.tags)
+    ):
+        return
+    process = cell.process_markdown_cell
+
+    def process_and_hide(status):
+        files = process(status)
+        lines = files["streamlit"]
+        # The converter puts the exercise's solution in front of the figure; it stays outside.
+        start = max((i + 1 for i, line in enumerate(lines) if line == "</details>"), default=0)
+        figure = "\n".join(lines[start:]).strip("\n").split("\n")
+        opening = f"<details><summary>{FIGURE_SUMMARY}</summary>"
+        before = [*lines[:start], "\n"] if start else []
+        files["streamlit"] = [*before, opening, "", *figure, "", "</details>", "\n"]
+        return files
+
+    cell.process_markdown_cell = process_and_hide
+
+
+def hide_figure_outputs(cells: list[dict]) -> None:
+    """Put the pre-filled expected figure under each code cell inside a closed dropdown."""
+    for cell in cells:
+        for output in cell.get("outputs", []):
+            html = "".join(output.get("data", {}).get("text/html", ""))
+            if MEDIA_PATTERN.search(html) and "<details" not in html:
+                output["data"]["text/html"] = [
+                    f"<details><summary>{FIGURE_SUMMARY}</summary>\n\n{html}\n\n</details>"
+                ]
 
 
 def load_config() -> dict:
@@ -262,13 +329,16 @@ NOISE_PATTERNS = [
 
 
 def strip_environment_noise(nb: nbformat.NotebookNode) -> None:
-    """Remove library warnings that say nothing about the exercises from saved stderr outputs."""
+    """Remove library warnings that say nothing about the exercises from saved stderr outputs, and shorten this
+    machine's folders in every saved text: the checkout to a relative path, the home folder to `~`."""
     pattern = re.compile("|".join(NOISE_PATTERNS), flags=re.MULTILINE)
     for cell in nb.cells:
         if cell.cell_type != "code":
             continue
         kept = []
         for out in cell.get("outputs", []):
+            if out.get("output_type") == "stream":
+                out["text"] = out["text"].replace(f"{ROOT}/", "").replace(str(Path.home()), "~")
             if out.get("output_type") == "stream" and out.get("name") == "stderr":
                 text = pattern.sub("", out["text"])
                 text = re.sub(r"\n{2,}", "\n", text).strip("\n")
