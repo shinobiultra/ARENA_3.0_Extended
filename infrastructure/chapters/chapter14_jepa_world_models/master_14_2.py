@@ -68,7 +68,7 @@ Before you read on, which one would you bet on?
 In this section you will:
 
 - design the pair of clips, and write a detector that finds a ball in the model's tokens;
-- draw the ball's trace as a heatmap of time against position, with both true paths and "it stays where it was" on top;
+- look at the ball's trace as a heatmap of time against position, with both true paths and "it stays where it was" on top;
 - put what you see to the test, with an interval, a control that must show a trace, and a detector that gets every advantage;
 - cut the future out of the clip and ask V-JEPA 2's other half, its **predictor**, where the ball will be. The heatmaps of both halves side by side are this lesson's signature figure;
 - change what a predictor learns from, and see what that does to the ball;
@@ -100,9 +100,9 @@ You'll design two clips that differ only while the ball can be seen, run V-JEPA 
 > ##### Learning Objectives
 >
 > - Design a pair of inputs in which one thing differs and everything you'll measure later is identical
-> - Extract tokens from a released video encoder, and keep track of which token looks at which place and time
+> - Keep track of which token of a released video encoder looks at which place and time
 > - Build a detector for a ball from the difference of two means, and calibrate it
-> - Draw a trace as a heatmap of time against position, next to the paths it could have followed
+> - Read a trace in a heatmap of time against position, next to the paths it could have followed
 
 ### 2️⃣ Put the picture to the test
 
@@ -136,11 +136,11 @@ Some questions about a model can't be settled by showing it other clips. You'll 
 
 ### 5️⃣ Build the rest of V-JEPA
 
-You'll build what's left: tubelets, tube masks, an encoder that only sees the visible tokens, and a target that learns together with the model.
+You'll build what's left: an encoder that cuts a clip into tubelets and only sees some of them, and a target that learns together with the model.
 
 > ##### Learning Objectives
 >
-> - Implement tubelets, tube masks, a visible-only encoder and an EMA target
+> - Implement a video encoder that only sees the visible tubelets, and train it against a slowly moving copy of itself
 > - Work out on paper when the training loss can be cheated, and check it
 > - Tell a predictor that got better from a target that got easier
 
@@ -432,7 +432,7 @@ if MAIN:
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">@@OUT:tokens@@</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_TOKENS</pre>
 
 </details>
 '''
@@ -476,7 +476,7 @@ for s in range(8):
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">@@OUT:difference@@</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_DIFFERENCE</pre>
 
 </details>
 
@@ -486,7 +486,7 @@ r'''
 
 No. Every number in the table is around 1.2, including columns and time slices that the ball never comes near. A value of 1 means that a token has moved as far as it is long. So one small ball has changed **every token of the clip**, and changed it a lot.
 
-It isn't a mistake. All 2048 tokens look at each other in each of the encoder's 24 blocks, and V-JEPA 2 uses that to spread news about the clip everywhere. "This token is different" only tells you that *something* in the clip is different. (That's not a law of nature: in Part 2 you'll meet a model whose tokens keep to themselves much more.)
+It isn't a mistake. All 2048 tokens look at each other in each of the encoder's 24 blocks, so news about the clip can spread everywhere, and here it does. "This token is different" only tells you that *something* in the clip is different.
 
 </details>
 '''
@@ -621,7 +621,7 @@ for s in range(8):
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">@@OUT:one_scene@@</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_ONE_SCENE</pre>
 
 </details>
 
@@ -830,7 +830,7 @@ if MAIN:
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">@@OUT:contrast@@</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_CONTRAST</pre>
 
 </details>
 '''
@@ -908,7 +908,7 @@ if MAIN:
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">@@OUT:still@@</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_STILL</pre>
 
 </details>
 
@@ -1016,7 +1016,7 @@ if MAIN:
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">@@OUT:tracking@@</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_TRACKING</pre>
 
 </details>
 
@@ -1115,7 +1115,7 @@ r'''
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">@@OUT:ghosts@@</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_GHOSTS</pre>
 
 </details>
 
@@ -1176,7 +1176,7 @@ for which, part in [("fitted on", fit), ("held out", held_out)]:
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">@@OUT:refit@@</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_REFIT</pre>
 
 </details>
 
@@ -1263,7 +1263,7 @@ for where, show_through, own_detector in [("in front", 1.0, visible_detector), (
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">@@OUT:samespeed@@</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_SAMESPEED</pre>
 
 </details>
 
@@ -1311,7 +1311,7 @@ print(f"slow or fast, from the empty-looking slices: {correct} of {len(scenes)} 
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">@@OUT:pooled@@</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_POOLED</pre>
 
 </details>
 
@@ -1366,7 +1366,7 @@ del videomae
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">@@OUT:videomae@@</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_VIDEOMAE</pre>
 
 </details>
 
@@ -1438,7 +1438,7 @@ print("length of each mask token:", [round(length, 3) for length in mask_tokens.
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">@@OUT:masktokens@@</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_MASKTOKENS</pre>
 
 </details>
 
@@ -1614,7 +1614,7 @@ r'''
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">@@OUT:future@@</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_FUTURE</pre>
 
 </details>
 '''
@@ -1764,7 +1764,7 @@ r'''
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">@@OUT:speeds@@</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_SPEEDS</pre>
 
 </details>
 
@@ -1810,7 +1810,7 @@ bar_results = {"behind the bar": tracking("predictor, ball behind the bar", bar_
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">@@OUT:behind@@</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_BEHIND</pre>
 
 </details>
 
@@ -1818,7 +1818,7 @@ r'''
 
 <details><summary>Answer</summary>
 
-below you'll see that the predictor draws next to nothing behind the bar either.
+It's gone. The contrast is @@N:pb@@, where the same predictor, for the same two paths, had @@N:po@@ in an empty scene.
 
 Here are two explanations.
 
@@ -1908,7 +1908,7 @@ r'''
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">@@OUT:bar@@</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_BAR</pre>
 
 </details>
 
@@ -2147,7 +2147,7 @@ for target, future in futures_to_learn.items():
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">@@OUT:targets@@</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_TARGETS</pre>
 
 </details>
 '''
@@ -2158,26 +2158,9 @@ r'''
 # ! TAGS: []
 
 r'''
-### Exercise - implement `train_predictor`
+### The training loop
 
-> ```yaml
-> Difficulty: 🔴🔴🔴⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
->
-> You should spend up to 15-20 minutes on this exercise.
-> ```
-
-Train a `VideoPredictor` of depth 3 to predict `future` from `past`, both `[clips, slices, rows, columns, d]`. The grid of the predictor covers both halves in time, so the past has the first half of the token indices and the future the second half.
-
-- The loss is V-JEPA's: the mean absolute difference.
-- Use AdamW with a weight decay of 0.05, random batches, and `t.optim.lr_scheduler.OneCycleLR(optimizer, lr, total_steps=steps, pct_start=0.1)`, which warms the learning rate up and brings it back down.
-- `seed` decides on the first weights *and* on the batches, so that two calls with the same seed differ only in what you pass in. The caller's data may be in float16; the predictor works in float32.
-
-<details><summary>Hint - which tokens are where?</summary>
-
-`past[batch].flatten(1, 3)` is `[batch, tokens, d]`, in the order that `VideoPredictor` expects. With `n` tokens in the past, `visible_idx` runs from 0 to `n - 1` and `masked_idx` from `n` to `2n - 1`.
-
-</details>
+`train_predictor` is a loop like many you've written, so here it is. Check three things while you read it. The predictor's grid covers both halves of the clip, so the past has the first half of the token indices and the future the second half. The loss is V-JEPA's, the mean absolute difference. And `seed` decides on the first weights *and* on the batches, so two calls with the same seed differ only in the tokens you pass in.
 '''
 
 
@@ -2185,12 +2168,6 @@ Train a `VideoPredictor` of depth 3 to predict `future` from `past`, both `[clip
 # ! FILTERS: []
 # ! TAGS: []
 
-# EXERCISE
-# def train_predictor(past: Tensor, future: Tensor, steps: int = 1500, batch_size: int = 64, lr: float = 1e-3, seed: int = 0, d_pred: int = 256) -> nn.Module:
-#     """A `VideoPredictor` trained to predict the tokens `future` from the tokens `past`, both [clips, slices, rows, columns, d]."""
-#     raise NotImplementedError()
-# END EXERCISE
-# SOLUTION
 def train_predictor(past: Tensor, future: Tensor, steps: int = 1500, batch_size: int = 64, lr: float = 1e-3, seed: int = 0, d_pred: int = 256) -> nn.Module:
     """A `VideoPredictor` trained to predict the tokens `future` from the tokens `past`, both [clips, slices, rows, columns, d]."""
     t.manual_seed(seed)
@@ -2208,13 +2185,6 @@ def train_predictor(past: Tensor, future: Tensor, steps: int = 1500, batch_size:
         optimizer.step()
         scheduler.step()
     return predictor.eval()
-# END SOLUTION
-
-
-# HIDE
-if MAIN:
-    tests.test_train_predictor(train_predictor)
-# END HIDE
 
 
 # ! CELL TYPE: markdown
@@ -2325,7 +2295,7 @@ r'''
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">@@OUT:trained@@</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_TRAINED</pre>
 
 </details>
 
@@ -2433,7 +2403,7 @@ if MAIN:
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">@@OUT:tubes@@</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_TUBES</pre>
 
 </details>
 '''
@@ -2573,7 +2543,7 @@ for s in shrink:
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">@@OUT:shrink@@</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_SHRINK</pre>
 
 </details>
 '''
@@ -2808,7 +2778,7 @@ r'''
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">@@OUT:training@@</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_TRAINING</pre>
 
 </details>
 
@@ -2836,6 +2806,28 @@ r'''
 - V-JEPA hides tubes that go through the whole clip, so that no hidden patch can be copied from a neighbouring frame.
 - When the target comes from the model itself, a falling loss can mean a better predictor or an easier target. Compare it with the best constant answer, and watch how much the targets differ between clips.
 - Normalising each token over its features leaves the way into collapse open. In our small runs, standardising each feature over the batch didn't stop the first steps on that way, but the model came back.
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## What have we learned?
+
+Every claim should come with the experiment that carries it. These are ours:
+
+| What we can say | What it rests on |
+| --- | --- |
+| In V-JEPA 2's encoder, the trace of a ball ends where the ball is covered up. | The path contrast of the hidden balls, next to ghosts at 5% that we did find (Part 2) |
+| There's a trace of the *past* behind the bar, but the one we found isn't tied to the ball. | A refitted detector that works for slow against fast and fails for two balls of the same speed (Part 2) |
+| The predictor carries a ball on into frames it was never shown, and at roughly the right speed. | The signature figure, seven speeds, and the same maps without their order in time (Part 3) |
+| It drops a ball that rolls behind a bar, and the bar itself isn't the reason. | The same bar with the ball in front of it (Part 3) |
+| The tokens of the past are enough to follow this ball behind the bar, if training asks for it. | Three small predictors that differ in their answers or in their pasts, and in nothing else (Part 4) |
+| A falling loss can mean that the target has become empty. | The best constant answer, next to the loss (Part 5) |
+
+And one about our own tools: a high contrast doesn't show that anything moves. Two maps that stood still got a perfect one.
 '''
 
 
@@ -2898,10 +2890,6 @@ r'''
 # ! TAGS: []
 
 r'''
-## What have we learned?
-
-@@N:learned@@
-
 ## What this lesson doesn't show
 
 - **One ball in front of a flat background.** We chose the world so that we'd know the truth in every frame. In real videos there are many objects, shadows, and a camera that moves. V-JEPA 2 learned from real videos, and it may treat a person who walks behind a car differently from a disc that slips behind a gray bar.

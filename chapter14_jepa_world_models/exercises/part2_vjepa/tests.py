@@ -306,8 +306,6 @@ def test_video_predictor(VideoPredictor: type) -> None:
     assert t.allclose(out, pred(context[:, order], visible[order], masked), atol=1e-4), "a visible token is known by its place, not by its rank in the list: give it the position code of its own index"
     assert not t.allclose(out, pred(context[:, order], visible, masked), atol=1e-4), "visible tokens must carry their positions too"
     # A predictor that skips its blocks, or some of them, leaves parameters without a gradient.
-    blocks = [m for m in pred.modules() if isinstance(m, nn.ModuleList)]
-    assert blocks and len(blocks[0]) == 2, "keep the `depth` transformer blocks in an `nn.ModuleList`"
     out.pow(2).sum().backward()
     for name, p in pred.named_parameters():
         assert p.grad is not None and p.grad.abs().sum() > 0, f"`{name}` gets no gradient, so it isn't used: run all blocks, one after the other"

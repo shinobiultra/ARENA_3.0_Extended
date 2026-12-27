@@ -307,3 +307,67 @@ def test_a_learner_may_cut_tubelets_without_a_convolution(sol, tests_mod):
             return self.layers(x if visible_idx is None else x[:, visible_idx])
 
     tests_mod.test_video_encoder(Other)
+
+
+def test_other_correct_solutions_pass(sol, tests_mod):
+    """Correct answers written another way than ours (the experiments and the no-code exercise have no test)."""
+    utils, Block = sol.utils, sol.utils.Block
+
+    def matched_paths(slow, fast, bar_left, radius=utils.RADIUS, last_frame=7, frames=16):
+        x = bar_left - (slow - radius)
+        return tuple(t.tensor([x + v * (f - last_frame) for f in range(frames)]) for v in (slow, fast))
+
+    def fit_ball_detector(slow, fast, slow_col, fast_col, min_gap=2):
+        i, j = slow_col.round().long(), fast_col.round().long()
+        keep = ((i - j).abs() >= min_gap).nonzero()[:, 0]
+        i, j, slow, fast = i[keep], j[keep], slow[:, keep], fast[:, keep]
+        k = t.arange(len(keep))
+        pick = lambda x, c: x.transpose(2, 3)[:, k, c].reshape(-1, x.shape[-1])  # noqa: E731
+        ball, no_ball = t.cat([pick(slow, i), pick(fast, j)]).mean(0), t.cat([pick(slow, j), pick(fast, i)]).mean(0)
+        return (ball - no_ball) / (ball - no_ball).pow(2).sum(), no_ball
+
+    def ball_map(tokens, detector):
+        return (tokens.mean(-3 + 0) @ detector[0]) - detector[1] @ detector[0]
+
+    def path_contrast(slow_maps, fast_maps, slow_col, fast_col, slices):
+        s = list(slices)
+        gap = (slow_maps - fast_maps)[:, s]
+        i, j = slow_col.round().long()[s], fast_col.round().long()[s]
+        k = t.arange(len(s))
+        return (gap[:, k, i] - gap[:, k, j]).mean(1) / 2
+
+    def still_maps(slow_col, fast_col, slices):  # everything on the ball's own side is bright
+        middle = (slow_col[list(slices)].max() + fast_col[list(slices)].min()) / 2 if slow_col[slices[0]] < fast_col[slices[0]] else (slow_col[list(slices)].min() + fast_col[list(slices)].max()) / 2
+        left, right = (t.arange(16) < middle).float().expand(1, 8, 16), (t.arange(16) > middle).float().expand(1, 8, 16)
+        return (left, right) if slow_col[slices[0]] < fast_col[slices[0]] else (right, left)
+
+    def shuffled_contrast(slow_maps, fast_maps, slow_col, fast_col, slices):  # over all orders, every path meets every slice equally often
+        flat = [x[:, list(slices)].mean(1, keepdim=True).expand(-1, x.shape[1], -1) for x in (slow_maps, fast_maps)]
+        return sol.path_contrast(*flat, slow_col, fast_col, slices)
+
+    def scan_speeds(maps, start_col, speeds, steps):
+        out = t.zeros(len(maps), len(speeds))
+        for n, one in enumerate(maps):
+            for v, speed in enumerate(speeds):
+                out[n, v] = float(np.mean([np.interp(start_col + speed.item() * steps[k].item(), np.arange(maps.shape[-1]), one[k].numpy()) for k in range(len(steps))]))
+        return out
+
+    class VideoPredictor(t.nn.Module):
+        def __init__(self, grid, d_model=96, d_pred=64, depth=2, heads=4):
+            super().__init__()
+            self.down, self.up = t.nn.Linear(d_model, d_pred), t.nn.Linear(d_pred, d_model)
+            self.blank = t.nn.Parameter(0.02 * t.randn(1, 1, d_pred))
+            self.register_buffer("codes", utils.sincos_3d(grid, d_pred))
+            self.body = t.nn.Sequential(*[Block(d_pred, heads) for _ in range(depth)], t.nn.LayerNorm(d_pred))
+
+        def forward(self, context, visible_idx, masked_idx):
+            x = t.cat([self.down(context), self.blank.expand(len(context), len(masked_idx), -1)], 1) + self.codes[t.cat([visible_idx, masked_idx])]
+            return self.up(self.body(x))[:, -len(masked_idx) :]
+
+    tests_mod.test_matched_paths(matched_paths)
+    tests_mod.test_path_contrast(path_contrast)
+    tests_mod.test_still_maps(still_maps)
+    tests_mod.test_shuffled_contrast(shuffled_contrast)
+    tests_mod.test_scan_speeds(scan_speeds)
+    tests_mod.test_video_predictor(VideoPredictor)
+    tests_mod.test_fit_ball_detector(fit_ball_detector, ball_map)

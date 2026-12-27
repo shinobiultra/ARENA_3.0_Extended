@@ -562,10 +562,6 @@ def train_predictor(past: Tensor, future: Tensor, steps: int = 1500, batch_size:
         scheduler.step()
     return predictor.eval()
 
-
-if MAIN:
-    tests.test_train_predictor(train_predictor)
-
 # %%
 
 if MAIN:
