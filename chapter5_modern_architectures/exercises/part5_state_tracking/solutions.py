@@ -12,6 +12,8 @@ import matplotlib.pyplot as plt
 import torch as t
 import torch.nn.functional as F
 from jaxtyping import Bool, Float, Int
+from matplotlib.colors import ListedColormap
+from matplotlib.patches import Patch
 from torch import Tensor, nn
 from tqdm.auto import tqdm
 
@@ -25,6 +27,7 @@ from chapter5_modern_architectures.exercises.part5_state_tracking.mamba_backbone
 MAIN = __name__ == "__main__"
 t.set_num_threads(min(4, t.get_num_threads()))
 device = t.device("cuda" if t.cuda.is_available() else "cpu")  # for training; everything else runs on the CPU
+RIGHT, WRONG = "#c6dbef", "#d95f02"  # two colours for right and wrong answers
 
 # %%
 
@@ -132,7 +135,7 @@ def trained_trackers(task: str, kind: str, make_strings: Callable, num_states: i
 
 if MAIN:
     plain_models = trained_trackers("parity", "Mamba", parity_strings, num_states=2, seeds=[5])
-    signed_models = trained_trackers("parity", "signed Mamba", parity_strings, num_states=2, seeds=[0, 1, 4, 5, 6, 7])
+    signed_models = trained_trackers("parity", "signed Mamba", parity_strings, num_states=2, seeds=range(8))
 
 # %%
 
@@ -319,22 +322,9 @@ if MAIN:
     print(f"median of all 512: {t.tensor(alone).median():.3f}")
     without = accuracy_with_only(subject, tokens, parity, memory, [n for n in range(memory.shape[-1]) if n != NUMBER])
     print(f"accuracy with the other 511, without no. {NUMBER}: {without:.3f}")
+    without = accuracy_with_only(subject, tokens, parity, memory, [n for n in range(memory.shape[-1]) if n // 8 != NUMBER // 8])
+    print(f"accuracy without no. {NUMBER // 8 * 8} to {NUMBER // 8 * 8 + 7}: {without:.3f}")
     utils.plot_one_number(late_agreement, alone, label=NUMBER)
-
-# %%
-
-def erase_sign(a: Float[Tensor, "..."]) -> Float[Tensor, "..."]:
-    """The multipliers without their minus signs."""
-    return a.abs()
-
-
-def push_other_way(a: Float[Tensor, "..."]) -> Float[Tensor, "..."]:
-    """Multipliers that push the memory exactly as hard as `erase_sign`, in the opposite direction."""
-    return 2 * a - a.abs()
-
-
-if MAIN:
-    tests.test_pushes(erase_sign, push_other_way)
 
 # %%
 
@@ -343,21 +333,13 @@ def answers_after_edit(
     tokens: Int[Tensor, "string position"],
     position: int,
     numbers: Sequence[int] | Int[Tensor, "k"],
-    change: Callable[[Tensor], Tensor],
-    only: Sequence[int] | None = None,
-    change_added: Callable[[Tensor], Tensor] | None = None,
+    factor: float = -1.0,
 ) -> Int[Tensor, "string position"]:
-    """The model's answers when multipliers (and added terms) of `numbers` are changed at one token, and only the numbers in `only` are kept."""
+    """The model's answers when the memory of `numbers` is multiplied by `factor` right after one token. The rest of the memory stays in place."""
     a, b = model.memory_updates(tokens)
-    a[:, position, numbers] = change(a[:, position, numbers])
-    if change_added is not None:
-        b[:, position, numbers] = change_added(b[:, position, numbers])
-    memory = run_memory(a, b)
-    if only is not None:
-        kept = t.zeros_like(memory)
-        kept[..., only] = memory[..., only]
-        memory = kept
-    return model.logits_from_memory(tokens, memory).argmax(dim=-1)
+    a[:, position, numbers] *= factor
+    b[:, position, numbers] *= factor
+    return model.logits_from_memory(tokens, run_memory(a, b)).argmax(dim=-1)
 
 
 if MAIN:
@@ -365,86 +347,86 @@ if MAIN:
 
 # %%
 
-def sign_experiment(
-    model: MambaTracker, tokens: Int[Tensor, "string position"], states: Int[Tensor, "string position"], number: int, position: int
-) -> dict[str, Bool[Tensor, "edited_string position"]]:
-    """Where is the model right, with one number of memory, when its sign is flipped at one token, or its minus sign erased, or pushed the other way?"""
+def flip_experiment(
+    model: MambaTracker, tokens: Int[Tensor, "string position"], states: Int[Tensor, "string position"], numbers: Sequence[int], position: int
+) -> dict[str, Bool[Tensor, "string position"]]:
+    """Where is the model right: untouched, with the signs of `numbers` turned around after one token, and with all other signs turned around?"""
     a, _ = model.memory_updates(tokens)
-    has_minus_sign = a[:, position, number] < 0
-    tokens, states = tokens[has_minus_sign], states[has_minus_sign]
-    runs = {  # what happens to the multiplier, and what to the added term
-        "unchanged": (lambda a: a, None),
-        "sign flipped": (lambda a: -a, lambda b: -b),
-        "minus sign erased": (erase_sign, None),
-        "pushed the other way": (push_other_way, None),
-    }
-    return {
-        name: answers_after_edit(model, tokens, position, [number], change, only=[number], change_added=change_added) == states
-        for name, (change, change_added) in runs.items()
-    }
+    others = [number for number in range(a.shape[-1]) if number not in set(numbers)]
+    groups = {"unchanged": [], "flipped": list(numbers), "all others flipped": others}
+    return {name: answers_after_edit(model, tokens, position, group) == states for name, group in groups.items()}
 
 
-def plot_sign_experiment(result: dict[str, Bool[Tensor, "string position"]], position: int) -> None:
-    """Every answer to 80 strings as a coloured pixel, and the share of right answers at every position."""
-    names = list(result)
-    fig, axes = plt.subplot_mosaic([names, ["share"] * 4], figsize=(12.5, 6), height_ratios=[1.5, 1], layout="constrained")
-    for name, color, style in zip(names, ("black", "#c44e52", "#dd8452", "#4c72b0"), ("-", "-", ":", "--")):
-        right = result[name]
-        axes[name].imshow(right[:80], aspect="auto", interpolation="nearest", vmin=0, vmax=1, cmap="RdYlGn")
-        axes[name].set(title=name, xlabel="position", yticks=[])
-        axes[name].axvline(position - 0.5, color="black", lw=1)
-        axes["share"].plot(right.float().mean(0), color=color, ls=style, lw=2, label=name)
-    axes[names[0]].set_ylabel("80 strings (green: right, red: wrong)")
-    axes["share"].axhline(0.5, color="grey", ls=":", label="guessing")
-    axes["share"].axvline(position - 0.5, color="black", lw=1)
-    axes["share"].set(xlabel="position", ylabel="share of right answers", ylim=(-0.04, 1.04), xlim=(0, right.shape[1] - 1))
-    axes["share"].legend(frameon=False, loc="center left")
-    fig.suptitle("One of 512 numbers kept, and edited at one token")
+def plot_flips(result: dict[str, Bool[Tensor, "string position"]], numbers: Sequence[int], position: int, total: int = 512) -> None:
+    """The answers to 100 strings, one coloured pixel each: on the left `numbers` were flipped, on the right all the others."""
+    fig, axes = plt.subplots(1, 2, figsize=(11, 4.4), sharey=True, layout="constrained")
+    titles = {"flipped": f"{len(numbers)} of {total} signs turned around", "all others flipped": f"the other {total - len(numbers)} turned around"}
+    for ax, (name, title) in zip(axes, titles.items()):
+        ax.imshow(result[name][:100], aspect="auto", interpolation="nearest", vmin=0, vmax=1, cmap=ListedColormap([WRONG, RIGHT]))
+        ax.axvline(position - 0.5, color="black", lw=2)
+        ax.set_title(title, fontsize=15)
+        ax.set_xlabel("position in the string")
+    axes[0].set_ylabel("100 strings")
+    axes[0].text(position + 1.5, 5, "the edit", fontsize=11)
+    fig.legend(handles=[Patch(color=RIGHT, label="right answer"), Patch(color=WRONG, label="wrong answer")], loc="outside lower center", ncols=2, frameon=False, fontsize=11)
     plt.show()
 
 
 if MAIN:
-    tests.test_sign_experiment(sign_experiment)
+    tests.test_flip_experiment(flip_experiment)
 
 # %%
 
 if MAIN:
     POSITION = 32
-    result = sign_experiment(subject, tokens, parity, NUMBER, POSITION)
-    print(f"strings with a minus sign at position {POSITION}: {len(result['unchanged'])} of {len(tokens)}")
-    print(f"{'':<22}{'before':>8}{'after':>8}   strings with every later answer wrong")
+    CHANNEL = NUMBER // 8
+    in_channel = lambda channel: list(range(8 * channel, 8 * channel + 8))
+    result = flip_experiment(subject, tokens, parity, in_channel(CHANNEL), POSITION)
+    print(f"{'':<20}{'before':>8}{'after':>8}   strings with every later answer: right   wrong")
     for name, right in result.items():
-        before, after = right[:, :POSITION].float().mean(), right[:, POSITION + 1 :].float()
-        print(f"{name:<22}{before:>8.3f}{after.mean():>8.3f}   {(after.sum(1) == 0).sum()} of {len(after)}")
-    plot_sign_experiment(result, POSITION)
+        before, after = right[:, :POSITION].float().mean(), right[:, POSITION + 1 :]
+        print(f"{name:<20}{before:>8.3f}{after.float().mean():>8.3f}{after.all(1).sum():>39}{(~after).all(1).sum():>8}  of {len(after)}")
+    plot_flips(result, in_channel(CHANNEL), POSITION)
 
 # %%
 
 if MAIN:
-    order = agreement_by_delay(search_memory, search_parity, [DELAY])[0].argsort(descending=True)
-    minus = a[:, POSITION, NUMBER] < 0
+    def accuracy_after(numbers: Sequence[int], factor: float = -1.0, strings: slice = slice(None)) -> float:
+        """Accuracy after position 32, if the memory of `numbers` is multiplied by `factor` there."""
+        answers = answers_after_edit(subject, tokens[strings], POSITION, numbers, factor)
+        return (answers == parity[strings])[:, POSITION + 1 :].float().mean().item()
     
     
-    def accuracy_after(numbers: Tensor, change: Callable) -> float:
-        """Accuracy after the edited token, with all 512 numbers present."""
-        answers = answers_after_edit(subject, tokens[minus], POSITION, numbers, change)
-        return (answers == parity[minus])[:, POSITION + 1 :].float().mean().item()
-    
-    
-    counts = [0, 1, 2, 4, 8, 16]
-    erased = [accuracy_after(order[:k], erase_sign) for k in counts]
-    pushed = [accuracy_after(order[:k], push_other_way) for k in counts]
-    COPIES = 2
-    others = accuracy_after(order[COPIES:], erase_sign)
-    print("numbers edited:       " + "".join(f"{k:>7}" for k in counts))
-    print("minus signs erased:   " + "".join(f"{value:>7.3f}" for value in erased))
-    print("pushed the other way: " + "".join(f"{value:>7.3f}" for value in pushed))
-    print(f"minus signs erased in the other {len(order) - COPIES}: {others:.3f}")
-    changed = answers_after_edit(subject, tokens[minus], POSITION, order[COPIES:], erase_sign) != subject(tokens[minus]).argmax(-1)
-    print(f"  strings in which this changes any answer: {changed.any(dim=1).sum()} of {len(changed)}")
-    push = lambda numbers: (2 * a[:, POSITION, numbers].clamp(max=0) * memory[:, POSITION - 1, numbers])[minus].abs().sum(1).mean()
-    print(f"total size of the push: {push(order[:COPIES]):.0f} on the best {COPIES}, {push(order[COPIES:]):.0f} on the others")
-    utils.plot_copies(counts, erased, pushed, others, len(order) - COPIES)
+    few = slice(0, 128)  # for the many repeated runs
+    rest_of_channel = [n for n in in_channel(CHANNEL) if n != NUMBER]
+    outside = t.tensor([n for n in range(memory.shape[-1]) if n // 8 != CHANNEL])
+    generator = t.Generator().manual_seed(0)
+    draw = lambda size: outside[t.randperm(len(outside), generator=generator)[:size]]
+    rows = {
+        f"no. {NUMBER} alone": accuracy_after([NUMBER]),
+        f"no. {NUMBER + 1} alone": accuracy_after([NUMBER + 1]),
+        f"the other seven of channel {CHANNEL}": accuracy_after(rest_of_channel),
+        f"all eight of channel {CHANNEL}": accuracy_after(in_channel(CHANNEL)),
+        "another channel, the worst of 63": min(accuracy_after(in_channel(c), strings=few) for c in range(64) if c != CHANNEL),
+        "8 random numbers, the worst of 20 draws": min(accuracy_after(draw(8), strings=few) for _ in range(20)),
+        "100 random numbers, the worst of 20 draws": min(accuracy_after(draw(100), strings=few) for _ in range(20)),
+    }
+    print("signs turned around                          accuracy after")
+    for name, value in rows.items():
+        print(f"{name:<45}{value:>14.3f}")
+
+# %%
+
+if MAIN:
+    factors = [-3, -1, -0.5, -0.3, -0.1, -0.03, 0, 0.03, 0.1, 0.3, 0.5, 1, 3]
+    by_factor = {
+        f"channel {CHANNEL}": [accuracy_after(in_channel(CHANNEL), factor) for factor in factors],
+        "the other 504 numbers": [accuracy_after(outside, factor) for factor in factors],
+    }
+    print(f"{'factor':<24}" + "".join(f"{factor:>7}" for factor in factors))
+    for name, values in by_factor.items():
+        print(f"{name:<24}" + "".join(f"{value:>7.3f}" for value in values))
+    utils.plot_factors(factors, by_factor)
 
 # %%
 
@@ -476,31 +458,61 @@ if MAIN:
 # %%
 
 if MAIN:
-    print("        accuracy,      agreement        one number:                    minus sign   pushed the")
-    print("seed    bits 81-96   within endings     no.   delay 0   accuracy         erased     other way")
+    print("        best number:                          accuracy after position 32, turned around:")
+    print("seed     no.   within endings   alone      nothing   its channel   the other 63   all 64")
     for seed, model in signed_models.items():
-        memory_1 = run_memory(*model.memory_updates(search_tokens))
-        scores = agreement_within_endings(memory_1, search_tokens, search_parity)
-        top_ten = scores.argsort(descending=True)[:10].tolist()
-        best = max(top_ten, key=lambda number: accuracy_with_only(model, search_tokens, search_parity, memory_1, [number]))
-        runs_of_seed = sign_experiment(model, tokens, parity, best, POSITION)
-        kept, erased, pushed = (runs_of_seed[name][:, POSITION + 1 :].float().mean() for name in ("unchanged", "minus sign erased", "pushed the other way"))
-        naive = agreement(memory_1, search_parity)[best]
-        print(f"{seed:>4}{curves['signed Mamba'][seed][80:].mean():>14.3f}{scores.max():>17.3f}{best:>8}{naive:>10.3f}{kept:>11.3f}{erased:>15.3f}{pushed:>14.3f}")
+        scores = agreement_within_endings(run_memory(*model.memory_updates(search_tokens)), search_tokens, search_parity)
+        best = int(scores.argmax())
+        alone_1 = accuracy_with_only(model, tokens, parity, run_memory(*model.memory_updates(tokens)), [best], skip=POSITION + 1)
+        flips = flip_experiment(model, tokens, parity, in_channel(best // 8), POSITION)
+        everything = flip_experiment(model, tokens, parity, range(512), POSITION)["flipped"]
+        nothing, flipped, others, everything = (right[:, POSITION + 1 :].float().mean() for right in (*flips.values(), everything))
+        print(f"{seed:>4}{best:>8}{scores[best]:>17.3f}{alone_1:>8.3f}{nothing:>13.3f}{flipped:>14.3f}{others:>15.3f}{everything:>9.3f}")
+
+# %%
+
+def damage_by_channel(
+    model: MambaTracker, tokens: Int[Tensor, "string position"], states: Int[Tensor, "string position"], position: int, size: int = 8
+) -> Float[Tensor, "channel"]:
+    """For every channel: the share of wrong answers after `position`, if only this channel is turned around there."""
+    num_numbers = model.memory_updates(tokens)[0].shape[-1]
+    damage = []
+    for first in range(0, num_numbers, size):
+        answers = answers_after_edit(model, tokens, position, list(range(first, first + size)))
+        damage.append((answers != states)[:, position + 1 :].float().mean())
+    return t.stack(damage)
+
+
+if MAIN:
+    tests.test_damage_by_channel(damage_by_channel)
+
+# %%
+
+if MAIN:
+    MOST = 4
+    by_group = {}
+    print("       turned around: the k most damaging channels         all the others")
+    print("seed   " + "".join(f"{f'k={k}':>8}" for k in range(MOST + 1)) + "     " + "".join(f"{f'k={k}':>8}" for k in range(MOST + 1)) + "   channels")
+    for seed, model in signed_models.items():
+        channels = damage_by_channel(model, search_tokens[:64], search_parity[:64], POSITION).argsort(descending=True)[:MOST].tolist()
+        runs = [flip_experiment(model, tokens, parity, sum(map(in_channel, channels[:k]), []), POSITION) for k in range(MOST + 1)]
+        top, rest = ([run[name][:, POSITION + 1 :].float().mean().item() for run in runs] for name in ("flipped", "all others flipped"))
+        by_group[seed] = (top, rest)
+        print(f"{seed:>4}   " + "".join(f"{value:>8.3f}" for value in top) + "     " + "".join(f"{value:>8.3f}" for value in rest) + f"   {channels}")
+    utils.plot_groups(by_group)
 
 # %%
 
 if MAIN:
     PLAY_MODEL = signed_models[5]
-    PLAY_NUMBERS = [489]
-    PLAY_ONLY = None  # or a list of the numbers to keep
+    PLAY_NUMBERS = [489]  # or in_channel(61), or in_channel(61) + in_channel(3)
     PLAY_POSITION = 32
-    PLAY_EDIT = erase_sign
+    PLAY_FACTOR = -1.0
     
-    play = answers_after_edit(PLAY_MODEL, tokens, PLAY_POSITION, PLAY_NUMBERS, PLAY_EDIT, only=PLAY_ONLY) == parity
-    unedited = answers_after_edit(PLAY_MODEL, tokens, PLAY_POSITION, PLAY_NUMBERS, lambda a: a, only=PLAY_ONLY) == parity
-    for name, right in {"unchanged": unedited, "edited": play}.items():
-        print(f"{name:<10} before {right[:, :PLAY_POSITION].float().mean():.3f}   after {right[:, PLAY_POSITION + 1 :].float().mean():.3f}")
+    edited = answers_after_edit(PLAY_MODEL, tokens, PLAY_POSITION, PLAY_NUMBERS, PLAY_FACTOR) == parity
+    untouched = answers_after_edit(PLAY_MODEL, tokens, PLAY_POSITION, [], PLAY_FACTOR) == parity
+    for name, right in {"untouched": untouched, "edited": edited}.items():
+        print(f"{name:<10} before {right[:, :PLAY_POSITION].float().mean():.3f}   the next ten {right[:, PLAY_POSITION : PLAY_POSITION + 10].float().mean():.3f}   to the end {right[:, PLAY_POSITION:].float().mean():.3f}")
 
 # %%
 
@@ -521,7 +533,7 @@ def bracket_strings(
 
 if MAIN:
     brackets, depths = bracket_strings(512, 96, seed=2)
-    bracket_seeds = {"Mamba": [0, 1, 2, 3], "signed Mamba": [0, 3], "Transformer": [0]}
+    bracket_seeds = {"Mamba": [0, 1, 2, 3], "Transformer": [0]}
     bracket_models = {
         kind: trained_trackers("brackets", kind, bracket_strings, num_states=4, seeds=seeds) for kind, seeds in bracket_seeds.items()
     }
@@ -608,15 +620,29 @@ if MAIN:
 
 if MAIN:
     bracket_model = bracket_models["Mamba"][0]  # the plain Mamba that did best on long bracket strings
-    swapped = {
-        "signed Mamba on parity": (answers_with_strangers_memory(subject, tokens, POSITION) == parity, utils.GREEN),
-        "plain Mamba on brackets": (answers_with_strangers_memory(bracket_model, brackets, POSITION) == depths, utils.BLUE),
+    cases = {
+        "signed Mamba on parity": (subject, tokens, parity, utils.GREEN),
+        "plain Mamba on brackets": (bracket_model, brackets, depths, utils.BLUE),
     }
     steps_after = (0, 1, 4, 8, 16, 32, 48, 63)
-    print(f"{'tokens since the swap':<26}" + "".join(f"{step:>7}" for step in steps_after))
-    for name, (right, _) in swapped.items():
-        print(f"{name:<26}" + "".join(f"{right[:, POSITION + step].float().mean():>7.3f}" for step in steps_after))
-    utils.plot_healing({name: (right.float().mean(0), color) for name, (right, color) in swapped.items()}, POSITION)
+    swapped_curves = {}
+    print(f"{'tokens since the swap':<36}" + "".join(f"{step:>7}" for step in steps_after))
+    for name, (model, strings, states, color) in cases.items():
+        a_1, b_1 = model.memory_updates(strings)
+        own = run_memory(a_1, b_1)[:, POSITION]
+        error = own.roll(1, dims=0) - own  # the stranger's memory minus the string's own
+        later_error = t.cat([error[:, None], error[:, None] * a_1[:, POSITION + 1 :].cumprod(dim=1)], dim=1)  # from your derivation
+        answers = answers_with_strangers_memory(model, strings, POSITION)
+        results = {
+            "right answers": (answers == states).float().mean(0)[POSITION:],
+            "same answer as without the swap": (answers == model(strings).argmax(-1)).float().mean(0)[POSITION:],
+            "size of the error, share left": later_error.norm(dim=-1).mean(0) / error.norm(dim=-1).mean(),
+        }
+        print(name)
+        for label, values in results.items():
+            print(f"  {label:<34}" + "".join(f"{values[step]:>7.3f}" for step in steps_after))
+        swapped_curves[name] = ((answers == states).float().mean(0), color)
+    utils.plot_healing(swapped_curves, POSITION)
 
 # %%
 
@@ -645,7 +671,7 @@ if MAIN:
     quiz = Quiz(
         {
             "Q1": Interval("a", points=3),
-            "Q2": Ranking("D < C < A < B"),
+            "Q2": Ranking("B = D < A < C"),
             "Q3": Interval("b", points=3),
             "Q4": Interval("e", points=3),
             "Q5": Interval("c", points=3),
@@ -657,7 +683,7 @@ if MAIN:
 
 if MAIN:
     EDGES = {"Q1": [0.05, 0.4, 0.6, 0.95], "Q3": [0.2, 0.45, 0.6, 0.85], "Q4": [0.2, 0.4, 0.6, 0.75], "Q5": [0.05, 0.15, 0.55, 0.75]}
-    EDITS = {"A": lambda a: 0 * a, "B": lambda a: 10 * a, "C": lambda a: -0.05 * a, "D": lambda a: -10 * a}
+    ORDER = "ABCD"
     
     
     def mod_3_strings(num_strings: int, length: int, seed: int) -> tuple[Tensor, Tensor]:
@@ -681,24 +707,35 @@ if MAIN:
         return subject.logits_from_memory(strings, kept).argmax(-1)
     
     
-    mod_3_models = trained_trackers("count mod 3", "signed Mamba", mod_3_strings, num_states=3, seeds=range(4))
+    def turned_around(model: nn.Module, strings: Tensor, numbers: Sequence[int], positions: Sequence[int]) -> Tensor:
+        """The model's answers when the memory of `numbers` is turned around after each of the `positions`."""
+        a, b = model.memory_updates(strings)
+        for position in positions:
+            a[:, position, numbers] *= -1
+            b[:, position, numbers] *= -1
+        return model.logits_from_memory(strings, run_memory(a, b)).argmax(-1)
+    
+    
+    mod_3_models = trained_trackers("count mod 3", "signed Mamba", mod_3_strings, num_states=3, seeds=range(2))
     
     
     def quiz_runs(seed: int) -> dict[str, float]:
         """All quiz runs on test strings drawn with `seed`."""
         share = lambda right: right.float().mean().item()
         bits, odd = parity_strings(512, 96, seed)
-        a, b = subject.memory_updates(bits)
-        minus, both = a[:, 32, NUMBER] < 0, (a[:, 32, NUMBER] < 0) & (a[:, 64, NUMBER] < 0)
-        a[:, [32, 64], NUMBER] = erase_sign(a[:, [32, 64], NUMBER])
-        out = {"Q1": share((answers_of_one(bits, a, b) != odd)[both, 65:])}
-        for name, change in EDITS.items():
-            given = answers_after_edit(subject, bits[minus], 32, [NUMBER], change, only=[NUMBER])
-            out[f"Q2 {name}"] = share((given == odd[minus])[:, 33:])
+        channel, everything = in_channel(CHANNEL), range(memory.shape[-1])
+        out = {"Q1": share((turned_around(subject, bits, channel, [32, 64]) != odd)[:, 65:])}
+        out["Q2 A"] = share((turned_around(subject, bits, channel, range(32, 96)) == odd)[:, 80:])
+        out["Q2 B"] = share((turned_around(subject, bits, everything, [32]) == odd)[:, 80:])
+        strings, levels = bracket_strings(512, 96, seed)
+        out["Q2 C"] = share((turned_around(bracket_model, strings, everything, [32]) == levels)[:, 80:])
+        changed = bits.clone()
+        changed[:, 32] = 1 - changed[:, 32]
+        out["Q2 D"] = share((subject(changed).argmax(-1) == odd)[:, 80:])
     
         threes, short = mod_3_strings(512, 96, seed), mod_3_strings(512, 16, seed)
         out["Q3 on 16 bits"] = min(share(position_accuracy(model, *short)) for model in mod_3_models.values())
-        out["Q3"] = sum(share(position_accuracy(model, *threes)[80:]) for model in mod_3_models.values()) / 4
+        out["Q3"] = sum(share(position_accuracy(model, *threes)[80:]) for model in mod_3_models.values()) / len(mod_3_models)
     
         long, long_odd = parity_strings(256, 2000, seed)
         a, b = subject.memory_updates(long)
@@ -723,14 +760,14 @@ if MAIN:
     by_seed = [quiz_runs(seed) for seed in (2, 11, 12, 13, 14)]
     print("test strings drawn with seed 2, 11, 12, 13, 14:")
     for name in by_seed[0]:
-        print(f"{name:<16}" + "  ".join(f"{run[name]:.3f}" for run in by_seed))
+        print(f"{name:<18}" + "  ".join(f"{run[name]:.3f}" for run in by_seed))
     shown = [name for name in by_seed[0] if name.startswith("Q")]
-    utils.plot_quiz_runs({name.replace(" ", "\n", 1): by_seed[0][name] for name in shown}, "Every quiz run (test strings of seed 2)")
+    utils.plot_quiz_runs({name: by_seed[0][name] for name in shown}, "Every quiz run (test strings of seed 2)")
     
     for run in by_seed:  # the written key must still be what these runs give
         for question, edges in EDGES.items():
             assert "abcde"[bisect_right(edges, run[question])] == quiz.questions[question].key, f"{question} has drifted"
-        ranking = Ranking.from_values({name: run[f"Q2 {name}"] for name in "ABCD"}, eps=0.1)
+        ranking = Ranking.from_values({name: run[f"Q2 {name}"] for name in ORDER}, eps=0.1)
         assert ranking.grade(quiz.questions["Q2"].key_text)[0] == ranking.out_of, "Q2 has drifted"
     print("The written key matches all five.")
 

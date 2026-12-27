@@ -75,18 +75,35 @@ def plot_one_number(agreement: Tensor, alone: list[float], label: int) -> None:
     plt.show()
 
 
-def plot_copies(counts: list[int], erased: list[float], pushed: list[float], others: float, num_others: int) -> None:
-    """Accuracy after the edit against the number of edited copies, with the edit of all other numbers as a control."""
-    fig, ax = plt.subplots(figsize=(7.2, 3.8))
-    ax.plot(counts, erased, "-o", color=RED, label="minus signs erased")
-    ax.plot(counts, pushed, "-s", color=BLUE, label="pushed the other way")
-    ax.axhline(others, color=GREEN, lw=2, ls=":", label=f"minus signs erased in the {num_others} others")
-    ax.axhline(0.5, color=GREY, ls="--", lw=1.2, label="guessing")
-    ax.set_xscale("symlog", linthresh=1, base=2)
-    ax.set_xticks(counts, [str(count) for count in counts])
-    ax.set(xlabel="numbers edited (best agreement first)", ylabel="accuracy after the edit", ylim=(-0.03, 1.05), title="All 512 numbers present, one token edited")
-    ax.legend(frameon=False, fontsize=8, loc="lower right", bbox_to_anchor=(1.0, 0.1))
+def plot_factors(factors: list[float], accuracies: dict[str, list[float]]) -> None:
+    """Accuracy after the edit against the factor that the memory was multiplied by."""
+    fig, ax = plt.subplots(figsize=(8.0, 4.2))
+    for (name, values), color, marker in zip(accuracies.items(), (ORANGE, GREY), ("o", "s")):
+        ax.plot(factors, values, color=color, marker=marker, lw=2, ms=5, label=f"{name} multiplied")
+    ax.axhline(0.5, color="black", ls=":", lw=1, label="guessing")
+    ax.axvline(0, color="black", lw=0.6)
+    ax.set_xscale("symlog", linthresh=0.03, linscale=0.35)
+    ax.set_xticks([-3, -1, -0.3, -0.1, 0, 0.1, 0.3, 1, 3], ["-3", "-1", "-0.3", "-0.1", "0", "0.1", "0.3", "1", "3"])
+    ax.minorticks_off()
+    ax.set(xlabel="factor at position 32 (1 = untouched, -1 = turned around)", ylabel="accuracy after position 32", ylim=(-0.04, 1.05), title="The sign decides, the size protects")
+    ax.legend(frameon=False, fontsize=9, loc="lower right", bbox_to_anchor=(1.0, 0.08))
     plt.tight_layout()
+    plt.show()
+
+
+def plot_groups(by_group: dict[int, tuple[list[float], list[float]]]) -> None:
+    """One panel per seed: accuracy if the k most damaging channels are turned around, and if all the others are."""
+    fig, axes = plt.subplots(2, 4, figsize=(11.5, 5.0), sharex=True, sharey=True, layout="constrained")
+    for ax, (seed, (top, rest)) in zip(axes.flat, by_group.items()):
+        ax.plot(top, "-o", color=ORANGE, lw=2, label="the first k channels turned around")
+        ax.plot(rest, "-s", color=BLUE, lw=2, label="all the others turned around")
+        ax.axhline(0.5, color=GREY, ls=":", lw=1.2, label="guessing")
+        ax.set(title=f"seed {seed}", ylim=(-0.04, 1.05), xticks=range(len(top)))
+    for ax in axes[-1]:
+        ax.set_xlabel("k, out of 64 channels")
+    for ax in axes[:, 0]:
+        ax.set_ylabel("accuracy after the edit")
+    fig.legend(*axes[0, 0].get_legend_handles_labels(), loc="outside upper center", ncols=3, frameon=False)
     plt.show()
 
 
@@ -127,10 +144,10 @@ def plot_healing(curves: dict[str, tuple[Tensor, str]], position: int) -> None:
 
 def plot_quiz_runs(values: dict[str, float], title: str) -> None:
     """One bar per quiz run."""
-    fig, ax = plt.subplots(figsize=(10, 3.4))
-    bars = ax.bar(list(values), list(values.values()), color=BLUE)
-    ax.bar_label(bars, fmt="%.3f", padding=2, fontsize=8)
-    ax.set(title=title, ylabel="accuracy", ylim=(0, 1.1))
-    ax.tick_params(axis="x", labelsize=8)
+    fig, ax = plt.subplots(figsize=(8.0, 0.29 * len(values) + 1.0))
+    names = list(values)[::-1]
+    bars = ax.barh(names, [values[name] for name in names], color=BLUE)
+    ax.bar_label(bars, fmt="%.3f", padding=3, fontsize=8)
+    ax.set(title=title, xlabel="share of answers", xlim=(0, 1.1))
     plt.tight_layout()
     plt.show()

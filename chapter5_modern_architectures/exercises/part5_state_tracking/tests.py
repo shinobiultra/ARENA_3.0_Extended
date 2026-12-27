@@ -251,101 +251,83 @@ def test_accuracy_with_only(accuracy_with_only: Callable | None = None):
     print("All tests in `test_accuracy_with_only` passed!")
 
 
-def test_pushes(erase_sign: Callable | None = None, push_other_way: Callable | None = None):
-    sol = None if erase_sign and push_other_way else _solutions()
-    erase_sign, push_other_way = erase_sign or sol.erase_sign, push_other_way or sol.push_other_way
-    a = t.tensor([[-1.0, -0.4, 0.0], [0.3, 1.0, -0.01]])
-    original = a.clone()
-    erased, pushed = erase_sign(a), push_other_way(a)
-    _close(a, original, "`a` was changed in place. Return a new tensor.")
-    _close(erased, t.tensor([[1.0, 0.4, 0.0], [0.3, 1.0, 0.01]]), "Erasing the sign keeps the size: -0.4 becomes 0.4, and 0.3 stays 0.3.")
-    h = t.tensor(2.5)
-    first, second = erased * h - a * h, pushed * h - a * h
-    _close(second, -first, "At every number, the second push should be exactly as large as the first one and point the other way.")
-    print("All tests in `test_pushes` passed!")
+def _read_on_after_edit(model: PlantedModel, tokens: Tensor, position: int, numbers: Sequence[int], factor: float) -> Tensor:
+    """A slow loop that really stops after the token at `position`, changes the memory, and reads on."""
+    a, b = model.memory_updates(tokens)
+    h, memory = t.zeros_like(a[:, 0]), []
+    for i in range(tokens.shape[1]):
+        h = a[:, i] * h + b[:, i]
+        if i == position:
+            for number in set(int(n) for n in numbers):
+                h[:, number] = factor * h[:, number]
+        memory.append(h.clone())
+    return model.logits_from_memory(tokens, t.stack(memory, dim=1)).argmax(-1)
 
 
 def test_answers_after_edit(answers_after_edit: Callable | None = None):
     answers_after_edit = answers_after_edit or _solutions().answers_after_edit
-    model = PlantedModel(bias=0.1)
     tokens, _ = _bits(40, 20, seed=6)
-
-    def want(position, numbers, change, only, change_added=lambda b: b):
-        a, b = model.memory_updates(tokens)
-        for number in numbers:
-            a[:, position, number] = change(a[:, position, number])
-            b[:, position, number] = change_added(b[:, position, number])
-        memory = _loop(a, b)
-        if only is not None:
-            kept = t.zeros_like(memory)
-            for number in only:
-                kept[..., number] = memory[..., number]
-            memory = kept
-        return model.logits_from_memory(tokens, memory).argmax(-1)
-
-    triple = lambda a: 3 * a
+    good, weak = PlantedModel(late=True, drift=0.8), PlantedModel(bias=0.7)  # added terms matter in the first, number 4 in the second
     cases = [
-        ("editing number 2 and keeping only number 2", 5, [2], t.abs, [2]),
-        ("editing number 2 and keeping only number 4", 5, [2], t.abs, [4]),
-        ("editing numbers 4 and 2 in the full memory", 11, [4, 2], t.abs, None),
-        ("editing numbers 2 and 4 in the full memory", 11, [2, 4], t.abs, None),
-        ("editing number 2 in the full memory", 11, [2], t.abs, None),
-        ("tripling number 2 in the full memory", 3, [2], triple, None),
-        ("editing nothing", 3, [], t.abs, None),
+        ("turning number 2 around", good, 9, [2], -1.0),
+        ("wiping number 2", good, 9, [2], 0.0),
+        ("multiplying number 2 by -0.1", good, 5, [2], -0.1),
+        ("multiplying number 2 by 4", good, 5, [2], 4.0),
+        ("turning number 4 around", weak, 11, [4], -1.0),
+        ("turning numbers 2 and 4 around", weak, 11, [2, 4], -1.0),
+        ("turning numbers 4 and 2 around", weak, 11, [4, 2], -1.0),
+        ("turning number 2 around at the very first token", good, 0, [2], -1.0),
+        ("editing no number", good, 3, [], -1.0),
     ]
-    for name, position, numbers, change, only in cases:
-        got = answers_after_edit(model, tokens, position, t.tensor(numbers, dtype=t.long), change, only=only)
+    for name, model, position, numbers, factor in cases:
+        got = answers_after_edit(model, tokens, position, t.tensor(numbers, dtype=t.long), factor)
         assert got.shape == tokens.shape, f"return one answer per string and position, shape {tuple(tokens.shape)}; got {tuple(got.shape)}"
-        wrong = got.ne(want(position, numbers, change, only))
+        wrong = got.ne(_read_on_after_edit(model, tokens, position, numbers, factor))
         assert not wrong.any(), (
-            f"{name} at position {position}: {int(wrong.sum())} of {wrong.numel()} answers differ from a slow loop over strings, "
-            f"the first at position {int(wrong.any(0).nonzero()[0])}. Edit the multipliers of `numbers` at that one position, run the memory, then keep `only`."
+            f"{name} after position {position}: {int(wrong.sum())} of {wrong.numel()} answers differ from a slow loop that stops after this token, multiplies the memory "
+            f"and reads on. The first difference is at position {int(wrong.any(0).nonzero()[0])}. The memory after the token is a * h + b: did you multiply all of it?"
         )
-    model = PlantedModel(drift=0.8)  # here the added terms of number 2 matter
-    for change, change_added, name in ((t.neg, t.neg, "both functions"), (t.neg, None, "`change` alone"), (lambda a: a, t.neg, "`change_added` alone")):
-        got = answers_after_edit(model, tokens, 9, [2], change, change_added=change_added)
-        right_answers = want(9, [2], change, None, change_added or (lambda b: b))
-        assert got.equal(right_answers), f"with {name} given: `change` edits the multipliers and `change_added`, if it isn't None, the added terms of `numbers` at that token"
+    default = answers_after_edit(good, tokens, 9, [2])
+    assert default.equal(_read_on_after_edit(good, tokens, 9, [2], -1.0)), "without a `factor`, the signs should be turned around (a factor of -1)"
     print("All tests in `test_answers_after_edit` passed!")
 
 
-def test_sign_experiment(sign_experiment: Callable | None = None):
-    sign_experiment = sign_experiment or _solutions().sign_experiment
-    model, position = PlantedModel(late=True), 9
+def test_flip_experiment(flip_experiment: Callable | None = None):
+    flip_experiment = flip_experiment or _solutions().flip_experiment
     tokens, parity = _bits(50, 25, seed=4)
-    result = sign_experiment(model, tokens, parity, number=2, position=position)
-    names = ["unchanged", "sign flipped", "minus sign erased", "pushed the other way"]
-    assert list(result) == names, f"the result should have the keys {names}, in this order; got {list(result)}"
-    rows = model.memory_updates(tokens)[0][:, position, 2] < 0
-    used = int(rows.sum())
-    for name, right in result.items():
-        assert right.shape == (used, 25), (
-            f"`{name}` has shape {tuple(right.shape)}. In {used} of these 50 strings the multiplier of number 2 at position {position} is negative. "
-            f"Only those have a minus sign to erase, so the shape should be ({used}, 25)."
-        )
-    right = {name: value.bool() for name, value in result.items()}
-    assert right["unchanged"].all(), (
-        "without an edit, number 2 of the hand-made model answers every position right. "
-        "Did you choose the strings by the sign of the multiplier, and not by the current bit? This model flips one token late."
-    )
-    for name in ("sign flipped", "minus sign erased"):
-        assert right[name][:, :position].all(), "an edit at one position can't change earlier answers"
-        assert not right[name][:, position:].any(), f"`{name}`: the hand-made number 2 should be wrong at the edited position and at every later one"
-    assert right["pushed the other way"].all(), "pushed the other way, the hand-made number 2 keeps its sign, so every answer should still be right"
+    names = ["unchanged", "flipped", "all others flipped"]
+    # with this bias, number 4 has a say: turn it around and some answers change
+    for model, numbers, position in ((PlantedModel(late=True, drift=0.8), [2], 9), (PlantedModel(bias=0.7), [2], 9), (PlantedModel(bias=0.7), [0, 1, 4], 12)):
+        result = flip_experiment(model, tokens, parity, numbers, position)
+        assert list(result) == names, f"the result should have the keys {names}, in this order; got {list(result)}"
+        others = [number for number in range(model.numbers) if number not in numbers]
+        for name, group in zip(names, ([], numbers, others)):
+            right = result[name]
+            assert right.shape == tokens.shape, f"`{name}` should have shape {tuple(tokens.shape)}, one entry per string and position; got {tuple(right.shape)}"
+            want = _read_on_after_edit(model, tokens, position, group, -1.0) == parity
+            wrong = right.bool().ne(want)
+            assert not wrong.any(), (
+                f"`{name}`: with numbers {numbers} of {model.numbers}, {int(wrong.sum())} of {wrong.numel()} entries differ from a slow loop that turns "
+                f"{group or 'nothing'} around after position {position}. Entries are True where the answer equals the true state."
+            )
+    print("All tests in `test_flip_experiment` passed!")
 
-    # an imperfect number (added terms matter) and a weak one: every run is compared with a slow loop
-    edits = {"unchanged": lambda a, b: (a, b), "sign flipped": lambda a, b: (-a, -b), "minus sign erased": lambda a, b: (a.abs(), b), "pushed the other way": lambda a, b: (2 * a - a.abs(), b)}
-    for model, number in ((PlantedModel(late=True, drift=0.8), 2), (PlantedModel(late=True, bias=0.5), 4)):
-        result = sign_experiment(model, tokens, parity, number=number, position=position)
-        rows = model.memory_updates(tokens)[0][:, position, number] < 0
-        for name, edit in edits.items():
-            a, b = model.memory_updates(tokens)
-            a[:, position, number], b[:, position, number] = edit(a[:, position, number], b[:, position, number])
-            kept = t.zeros_like(a)
-            kept[..., number] = _loop(a, b)[..., number]
-            want = (model.logits_from_memory(tokens, kept).argmax(-1) == parity)[rows]
-            assert result[name].bool().equal(want), f"`{name}` differs from a slow loop that keeps only number {number}, edits it at position {position}, and runs to the end"
-    print("All tests in `test_sign_experiment` passed!")
+
+def test_damage_by_channel(damage_by_channel: Callable | None = None):
+    damage_by_channel = damage_by_channel or _solutions().damage_by_channel
+    tokens, parity = _bits(60, 25, seed=8)
+    for model, position in ((PlantedModel(bias=0.7), 9), (PlantedModel(late=True, drift=0.8), 6)):
+        for size in (2, 3, 1):  # six numbers: three channels of two, two of three, or six of one
+            got = damage_by_channel(model, tokens, parity, position, size=size)
+            assert tuple(got.shape) == (6 // size,), f"6 numbers in channels of {size} make {6 // size} channels, so return a tensor of shape ({6 // size},); got {tuple(got.shape)}"
+            for channel, value in enumerate(got.tolist()):
+                numbers = range(size * channel, size * channel + size)
+                want = (_read_on_after_edit(model, tokens, position, numbers, -1.0) != parity)[:, position + 1 :].float().mean().item()
+                assert abs(value - want) < 1e-6, (
+                    f"channel {channel} of size {size} has the numbers {list(numbers)}. With them turned around after position {position}, {want:.3f} of the answers "
+                    f"at the positions after {position} are wrong, but you got {value:.3f}"
+                )
+    print("All tests in `test_damage_by_channel` passed!")
 
 
 def test_agreement_within_endings(agreement_within_endings: Callable | None = None):

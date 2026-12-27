@@ -207,98 +207,100 @@ def test_wrong_ways_to_keep_numbers_fail():
 # --- Part 3
 
 
-def test_wrong_pushes_fail():
-    for wrong in (lambda a: -a, lambda a: a, t.ones_like, lambda a: a.abs_()):
-        rejects(lesson_tests.test_pushes, wrong, sol.push_other_way)
-    for wrong in (lambda a: a, lambda a: -a, lambda a: 2 * a, lambda a: 3 * a, lambda a: -a.abs(), t.zeros_like):
-        rejects(lesson_tests.test_pushes, sol.erase_sign, wrong)
-    lesson_tests.test_pushes(lambda a: t.where(a < 0, -a, a), lambda a: t.where(a < 0, 3 * a, a))
-
-
-def _edit(model, tokens, position, numbers, change, only=None, change_added=None, *, where=None, keep=True, scale_memory=False):
+def _edited(model, tokens, position, numbers, factor=-1.0, *, scale_a=True, scale_b=True, only=False):
     a, b = model.memory_updates(tokens)
-    if scale_memory:
-        memory = sol.run_memory(a, b)
-        memory[:, position, numbers] = change(memory[:, position, numbers])
-    else:
-        where = where or (lambda p: p)
-        a[:, where(position), numbers] = change(a[:, where(position), numbers])
-        if change_added is not None:
-            b[:, where(position), numbers] = change_added(b[:, where(position), numbers])
-        memory = sol.run_memory(a, b)
-    if only is not None and keep:
+    for part, scaled in ((a, scale_a), (b, scale_b)):
+        if scaled:
+            part[:, position, numbers] *= factor
+    memory = sol.run_memory(a, b)
+    if only:
         kept = t.zeros_like(memory)
-        kept[..., only] = memory[..., only]
+        kept[..., numbers] = memory[..., numbers]
         memory = kept
     return model.logits_from_memory(tokens, memory).argmax(-1)
 
 
 def test_wrong_edits_fail():
-    from functools import partial
+    def stops_and_reads_on(model, tokens, position, numbers, factor=-1.0):  # right, written another way
+        a, b = model.memory_updates(tokens)
+        before = sol.run_memory(a[:, : position + 1], b[:, : position + 1])
+        edited = before[:, position].clone()
+        edited[:, numbers] = factor * edited[:, numbers]
+        after = sol.run_memory(a[:, position + 1 :], b[:, position + 1 :], start=edited)
+        memory = t.cat([before[:, :position], edited[:, None], after], dim=1)
+        return model.logits_from_memory(tokens, memory).argmax(-1)
 
-    lesson_tests.test_answers_after_edit(_edit)
+    def scales_the_memory_only_once(model, tokens, position, numbers, factor=-1.0):  # the edit doesn't travel along the string
+        memory = sol.run_memory(*model.memory_updates(tokens))
+        memory[:, position, numbers] *= factor
+        return model.logits_from_memory(tokens, memory).argmax(-1)
+
+    def scales_all_later_memory(model, tokens, position, numbers, factor=-1.0):  # forgets that later added terms aren't scaled
+        memory = sol.run_memory(*model.memory_updates(tokens))
+        memory[:, position:, numbers] *= factor
+        return model.logits_from_memory(tokens, memory).argmax(-1)
+
+    lesson_tests.test_answers_after_edit(stops_and_reads_on)
     for wrong in (
-        partial(_edit, where=lambda p: slice(p, None)),  # from the position on
-        partial(_edit, where=lambda p: p + 1),
-        partial(_edit, keep=False),  # ignores `only`
-        partial(_edit, scale_memory=True),  # edits the memory, not the multiplier
-        lambda m, x, p, n, c, only=None, change_added=None: _edit(m, x, p, slice(None), c, only, change_added),  # edits every number
-        lambda m, x, p, n, c, only=None, change_added=None: _edit(m, x, p, n[:1], c, only, change_added),
-        lambda m, x, p, n, c, only=None, change_added=None: _edit(m, x, p, n[-1:], c, only, change_added),  # only the last one
-        lambda m, x, p, n, c, only=None, change_added=None: _edit(m, x, p, n, t.abs, only, change_added),  # ignores `change`
-        lambda m, x, p, n, c, only=None, change_added=None: _edit(m, x, p, n, lambda a: a, only, change_added),
-        lambda m, x, p, n, c, only=None, change_added=None: _edit(m, x, p, n, c, n, change_added),  # keeps `numbers`, whatever `only` says
-        lambda m, x, p, n, c, only=None, change_added=None: _edit(m, x, p, n, c, only),  # ignores `change_added`
-        lambda m, x, p, n, c, only=None, change_added=None: _edit(m, x, p, n, c, only, change_added and c),  # one function for both
+        lambda m, x, p, n, f=-1.0: _edited(m, x, p, n, f, scale_b=False),  # multiplies a, forgets b
+        lambda m, x, p, n, f=-1.0: _edited(m, x, p, n, f, scale_a=False),
+        lambda m, x, p, n, f=-1.0: _edited(m, x, p, n, f, only=True),  # throws the rest of the memory away
+        lambda m, x, p, n, f=-1.0: _edited(m, x, p, slice(None), f),  # edits every number
+        lambda m, x, p, n, f=-1.0: _edited(m, x, p, n[:1], f),
+        lambda m, x, p, n, f=-1.0: _edited(m, x, p, n[-1:], f),
+        lambda m, x, p, n, f=-1.0: _edited(m, x, p, n, -1.0),  # ignores the factor
+        lambda m, x, p, n, f=1.0: _edited(m, x, p, n, f),  # wrong default
+        lambda m, x, p, n, f=-1.0: _edited(m, x, min(p + 1, x.shape[1] - 1), n, f),  # one token late
+        scales_the_memory_only_once,
+        scales_all_later_memory,
     ):
         rejects(lesson_tests.test_answers_after_edit, wrong)
 
 
-RUNS = {
-    "unchanged": (lambda a: a, None),
-    "sign flipped": (t.neg, t.neg),
-    "minus sign erased": (sol.erase_sign, None),
-    "pushed the other way": (sol.push_other_way, None),
-}
+def test_wrong_flip_experiments_fail():
+    def experiment(model, tokens, states, numbers, position, *, factor=-1.0, others=None, untouched=()):
+        everything = range(model.memory_updates(tokens)[0].shape[-1])
+        rest = [n for n in everything if n not in numbers] if others is None else others(everything, numbers)
+        run = lambda group: sol.answers_after_edit(model, tokens, position, list(group), factor) == states
+        return {"unchanged": run(untouched), "flipped": run(numbers), "all others flipped": run(rest)}
 
-
-def test_wrong_sign_experiments_fail():
-    def experiment(model, tokens, states, number, position, *, runs=RUNS, only=True, select=lambda a, tokens: a < 0):
-        a, _ = model.memory_updates(tokens)
-        rows = select(a[:, position, number], tokens[:, position])
-        tokens, states = tokens[rows], states[rows]
-        only = [number] if only else None
-        return {k: sol.answers_after_edit(model, tokens, position, [number], c, only=only, change_added=d) == states for k, (c, d) in runs.items()}
-
-    from functools import partial
-
-    lesson_tests.test_sign_experiment(experiment)
-    erase, push = RUNS["minus sign erased"], RUNS["pushed the other way"]
+    lesson_tests.test_flip_experiment(experiment)
     for wrong in (
-        partial(experiment, select=lambda a, now: now == 1),  # the current bit: the switch is one token late
-        partial(experiment, select=lambda a, now: a > 0),
-        partial(experiment, select=lambda a, now: a == a),  # all strings
-        partial(experiment, only=False),
-        partial(experiment, runs=RUNS | {"pushed the other way": erase}),
-        partial(experiment, runs=RUNS | {"minus sign erased": push}),
-        partial(experiment, runs=RUNS | {"sign flipped": erase}),
-        partial(experiment, runs=RUNS | {"sign flipped": (t.neg, None)}),  # forgets the added term
-        partial(experiment, runs=dict(reversed(RUNS.items()))),
+        lambda *args: experiment(*args, others=lambda everything, numbers: everything),  # the control flips the channel as well
+        lambda *args: experiment(*args, others=lambda everything, numbers: []),  # a control that does nothing
+        lambda *args: experiment(*args, factor=0.0),  # wipes instead of turning around
+        lambda *args: experiment(*args, factor=1.0),
+        lambda *args: experiment(*args, untouched=[2]),
+        lambda *args: dict(reversed(experiment(*args).items())),
+        lambda model, tokens, states, numbers, position: experiment(model, tokens, t.ones_like(states), numbers, position),  # answers, not correctness
+        lambda model, tokens, states, numbers, position: experiment(model, tokens, states, numbers, position + 1),
     ):
-        rejects(lesson_tests.test_sign_experiment, wrong)
+        rejects(lesson_tests.test_flip_experiment, wrong)
 
-    def answers_not_correctness(model, tokens, states, number, position):
-        return experiment(model, tokens, t.ones_like(states), number, position)
+    def draws_the_expected_picture(model, tokens, states, numbers, position):  # runs no model at all
+        right, wrong = t.ones_like(states, dtype=t.bool), t.ones_like(states, dtype=t.bool)
+        wrong[:, position:] = False
+        return {"unchanged": right, "flipped": wrong, "all others flipped": right}
 
-    rejects(lesson_tests.test_sign_experiment, answers_not_correctness)
+    rejects(lesson_tests.test_flip_experiment, draws_the_expected_picture)
 
-    def draws_the_expected_picture(model, tokens, states, number, position):  # the cheapest cheater: runs no model at all
-        shape = (int((model.memory_updates(tokens)[0][:, position, number] < 0).sum()), tokens.shape[1])
-        inverted = t.ones(shape, dtype=t.bool)
-        inverted[:, position:] = False
-        return dict(zip(RUNS, (t.ones(shape, dtype=t.bool), inverted, inverted, t.ones(shape, dtype=t.bool))))
 
-    rejects(lesson_tests.test_sign_experiment, draws_the_expected_picture)
+def test_wrong_damages_fail():
+    def damage(model, tokens, states, position, size=8, *, groups=None, start=1, wrong=True):
+        total = model.memory_updates(tokens)[0].shape[-1]
+        groups = groups or (lambda total, size: t.arange(total).view(-1, size).tolist())
+        later = [(sol.answers_after_edit(model, tokens, position, group) == states)[:, position + start :].float().mean() for group in groups(total, size)]
+        return 1 - t.stack(later) if wrong else t.stack(later)
+
+    lesson_tests.test_damage_by_channel(damage)
+    for mistake in (
+        dict(wrong=False),  # the share of right answers
+        dict(start=0),  # counts the edited position as well
+        dict(groups=lambda total, size: t.arange(total).view(size, -1).T.tolist()),  # every (total / size)-th number instead of neighbours
+        dict(groups=lambda total, size: [[first] for first in range(0, total, size)]),  # only the first number of each channel
+        dict(groups=lambda total, size: [[n for n in range(total) if n // size != c] for c in range(total // size)]),  # everything but the channel
+    ):
+        rejects(lesson_tests.test_damage_by_channel, lambda *args, **kwargs: damage(*args, **kwargs, **mistake))
 
 
 def test_wrong_ending_detectors_fail():
