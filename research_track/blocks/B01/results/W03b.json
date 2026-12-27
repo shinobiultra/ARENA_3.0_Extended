@@ -11,8 +11,6 @@
     "score": 0.93,
     "own": 0.488,
     "random": 0.501,
-    "another word asks": 0.016,
-    "another word asks, and the key fits it": 0.717,
     "changed": {
      "1": 0.018,
      "2": 0.25
@@ -32,7 +30,9 @@
        -0.005
       ]
      }
-    }
+    },
+    "another word asks": 0.016,
+    "another word asks, and the key fits it": 0.717
    },
    {
     "head": "6.9",
@@ -40,8 +40,6 @@
     "score": 0.918,
     "own": 0.503,
     "random": 0.462,
-    "another word asks": 0.008,
-    "another word asks, and the key fits it": 0.796,
     "changed": {
      "1": 0.008,
      "2": 0.212
@@ -61,7 +59,9 @@
        -0.016
       ]
      }
-    }
+    },
+    "another word asks": 0.008,
+    "another word asks, and the key fits it": 0.796
    },
    {
     "head": "7.10",
@@ -69,8 +69,6 @@
     "score": 0.911,
     "own": 0.279,
     "random": 0.305,
-    "another word asks": 0.008,
-    "another word asks, and the key fits it": 0.431,
     "changed": {
      "1": 0.013,
      "2": 0.144
@@ -90,7 +88,9 @@
        -0.011
       ]
      }
-    }
+    },
+    "another word asks": 0.008,
+    "another word asks, and the key fits it": 0.431
    },
    {
     "head": "5.1",
@@ -98,8 +98,6 @@
     "score": 0.902,
     "own": 0.61,
     "random": 0.584,
-    "another word asks": 0.008,
-    "another word asks, and the key fits it": 0.769,
     "changed": {
      "1": 0.008,
      "2": 0.094
@@ -119,7 +117,9 @@
        -0.005
       ]
      }
-    }
+    },
+    "another word asks": 0.008,
+    "another word asks, and the key fits it": 0.769
    },
    {
     "head": "7.2",
@@ -127,8 +127,6 @@
     "score": 0.826,
     "own": 0.188,
     "random": 0.241,
-    "another word asks": 0.004,
-    "another word asks, and the key fits it": 0.372,
     "changed": {
      "1": 0.007,
      "2": 0.052
@@ -148,7 +146,9 @@
        -0.007
       ]
      }
-    }
+    },
+    "another word asks": 0.004,
+    "another word asks, and the key fits it": 0.372
    },
    {
     "head": "7.11",
@@ -156,8 +156,6 @@
     "score": 0.04,
     "own": 0.255,
     "random": 0.304,
-    "another word asks": 0.016,
-    "another word asks, and the key fits it": 0.493,
     "changed": {
      "1": 0.021,
      "2": 0.105
@@ -177,7 +175,9 @@
        0.021
       ]
      }
-    }
+    },
+    "another word asks": 0.016,
+    "another word asks, and the key fits it": 0.493
    },
    {
     "head": "5.8",
@@ -185,8 +185,6 @@
     "score": 0.007,
     "own": 0.22,
     "random": 0.242,
-    "another word asks": 0.014,
-    "another word asks, and the key fits it": 0.281,
     "changed": {
      "1": 0.023,
      "2": 0.133
@@ -206,7 +204,9 @@
        0.054
       ]
      }
-    }
+    },
+    "another word asks": 0.014,
+    "another word asks, and the key fits it": 0.281
    }
   ],
   "every head": {
@@ -808,8 +808,6 @@
     "score": 0.947,
     "own": 0.39,
     "random": 0.462,
-    "another word asks": 0.009,
-    "another word asks, and the key fits it": 0.688,
     "changed": {
      "1": 0.01,
      "2": 0.069
@@ -829,7 +827,9 @@
        -0.005
       ]
      }
-    }
+    },
+    "another word asks": 0.009,
+    "another word asks, and the key fits it": 0.688
    },
    {
     "head": "17.4",
@@ -837,8 +837,6 @@
     "score": 0.878,
     "own": 0.19,
     "random": 0.285,
-    "another word asks": 0.003,
-    "another word asks, and the key fits it": 0.522,
     "changed": {
      "1": 0.002,
      "2": 0.102
@@ -858,7 +856,9 @@
        -0.0
       ]
      }
-    }
+    },
+    "another word asks": 0.003,
+    "another word asks, and the key fits it": 0.522
    },
    {
     "head": "18.7",
@@ -866,8 +866,6 @@
     "score": 0.861,
     "own": 0.032,
     "random": 0.223,
-    "another word asks": 0.0,
-    "another word asks, and the key fits it": 0.092,
     "changed": {
      "1": 0.0,
      "2": 0.003
@@ -887,7 +885,9 @@
        -0.0
       ]
      }
-    }
+    },
+    "another word asks": 0.0,
+    "another word asks, and the key fits it": 0.092
    },
    {
     "head": "17.3",
@@ -895,8 +895,6 @@
     "score": 0.827,
     "own": 0.177,
     "random": 0.32,
-    "another word asks": 0.004,
-    "another word asks, and the key fits it": 0.618,
     "changed": {
      "1": 0.003,
      "2": 0.08
@@ -916,7 +914,9 @@
        -0.002
       ]
      }
-    }
+    },
+    "another word asks": 0.004,
+    "another word asks, and the key fits it": 0.618
    },
    {
     "head": "17.5",
@@ -924,8 +924,6 @@
     "score": 0.658,
     "own": 0.378,
     "random": 0.458,
-    "another word asks": 0.008,
-    "another word asks, and the key fits it": 0.807,
     "changed": {
      "1": 0.008,
      "2": 0.219
@@ -945,7 +943,9 @@
        0.004
       ]
      }
-    }
+    },
+    "another word asks": 0.008,
+    "another word asks, and the key fits it": 0.807
    },
    {
     "head": "29.4",
@@ -953,8 +953,6 @@
     "score": 0.0,
     "own": 0.156,
     "random": 0.209,
-    "another word asks": 0.205,
-    "another word asks, and the key fits it": 0.176,
     "changed": {
      "1": 0.113,
      "2": 0.13
@@ -974,7 +972,9 @@
        0.004
       ]
      }
-    }
+    },
+    "another word asks": 0.205,
+    "another word asks, and the key fits it": 0.176
    },
    {
     "head": "11.6",
@@ -982,8 +982,6 @@
     "score": 0.002,
     "own": 0.095,
     "random": 0.121,
-    "another word asks": 0.092,
-    "another word asks, and the key fits it": 0.095,
     "changed": {
      "1": 0.071,
      "2": 0.081
@@ -1003,7 +1001,9 @@
        0.006
       ]
      }
-    }
+    },
+    "another word asks": 0.092,
+    "another word asks, and the key fits it": 0.095
    }
   ],
   "every head": {

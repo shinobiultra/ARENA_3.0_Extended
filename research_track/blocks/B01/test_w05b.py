@@ -307,7 +307,9 @@ def test_guide_quotes_the_saved_result():
         for label, name in zip(labels, (w05b.PLAIN, w05b.WINDOW, w05b.NEW), strict=True)
     ]
     assert not [quote for quote in quotes if quote not in text]
-    assert f"(With two copies, {lost[w05b.NEW][0]:g} of {count} lose under your score." in text
+    two, three, *more = lost[w05b.NEW]
+    assert f"(Under your score, {two:g} of {count} lose to two copies, {three:g} to three" in text
+    assert not any(more) and "none to four or more" in text and "from four copies on" in text
     first = core.saved("W05")["wins"][w05.RANDOM][1:]
     assert wins[w05b.PLAIN] == [row["share"] for row in first]  # the same texts, the same numbers
     printed = w05b.summary(result)
@@ -319,6 +321,7 @@ def test_guide_quotes_the_loops():
     result, text = core.saved("W05b_loops"), guide()
     (winner, alphabet, first), written = result["by hand"], result["written by GPT-2"]
     one, usual, new = (w05b.percent(row["mean"]) for row in written["repeats"].values())
+    paragraph, copy, six = result["average new words score"].values()
     quotes = [
         f"*{winner['sentence']}*",
         f"beats all {winner['paragraphs']}",
@@ -326,8 +329,9 @@ def test_guide_quotes_the_loops():
         minus(winner["best paragraph"]),
         minus(alphabet["new words score"]),
         f"{len(winner['new words'])} of the loop's {winner['tokens']} tokens",
-        minus(result["first word of the second copy"], 1),
-        f"{result['paragraphs that lose without this word']:g} of {result['paragraphs']}",
+        f"one copy alone scores {minus(copy, 1)} on average, a whole paragraph {minus(paragraph, 1)}",
+        f"first word gets {minus(result['first word of the second copy'], 1)}",
+        f"only {result['paragraphs that lose without this word']:g} of {result['paragraphs']}",
         f"for {written['prompts']} prompts",
         f"Repeated runs fall from {usual} to {new}, but a single try has {one}.",
     ]
@@ -336,7 +340,9 @@ def test_guide_quotes_the_loops():
     assert not [quote for quote in quotes if quote not in text]
     none, *_, five = (row["picked"] / row["tried"] for row in written["picked"][w05b.NEW].values())
     assert five > none  # "it can pay to stand still"
+    assert six < copy < paragraph  # both the start and the ugly word cost something
     printed = w05b.loops_summary(result)
+    assert not [one for one in (paragraph, copy, six) if f"{one:.2f}" not in printed]
     for row in written["repeats"].values():
         assert w05b.shares(row) in printed
 
@@ -360,6 +366,7 @@ def test_looking_back_only_repeats_numbers_of_the_weeks():
     weeks = {part[:3]: part for part in re.split(r"(?m)^## (?=W\d\d)", text)[1:]}
     weeks["W05"], back = weeks["W05"].split("### Looking back")
     back = back.split("\n### ")[0]
+    assert "loops that we built, from four copies on, in GPT-2" in back
     for week, numbers in {
         "W04": ("36 of 36", "0 of 36"),
         "W05": ("0 of 40", "*I don't know what to do.*", "beats all 40"),

@@ -51,12 +51,37 @@ def puts_it_back(run, states, position, donors):
     return before != after
 
 
+def one_sentence_at_a_time(run, states, position, donors):
+    changes = []
+    for own, donor in zip(states, donors, strict=True):
+        edited = own.clone()
+        edited[position] = donor
+        changes.append(run(edited[None]).argmax() != run(own[None]).argmax())
+    return torch.stack(changes)
+
+
+def in_float64(run, states, position, donors):
+    def precise(states):
+        return run(states.float()).double()
+
+    return w01.answer_changes(precise, states.double(), position, donors.double())
+
+
 def as_a_list(*args):
     return w01.answer_changes(*args).tolist()
 
 
 @pytest.mark.parametrize(
-    "answer", [w01.answer_changes, with_where, with_cat, puts_it_back, as_a_list]
+    "answer",
+    [
+        w01.answer_changes,
+        with_where,
+        with_cat,
+        puts_it_back,
+        one_sentence_at_a_time,
+        in_float64,
+        as_a_list,
+    ],
 )
 def test_check_accepts_correct_answers(answer):
     w01.check(answer)

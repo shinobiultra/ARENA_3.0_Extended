@@ -274,9 +274,9 @@ python -m research_track.blocks.B01.w02
 
 Only B stops *Mary*. After A, GPT-2 still answers *Mary*, with 56% instead of 73%. After B it says *them*. The left half of the figure shows the same for hints about animals, cities and names: B stops them all, and A only weakens them.
 
-**Did B make GPT-2 ignore hints?** No. The right half of the figure compares a word's probability when it is the hint with a typical value under the other 11 hints (their geometric mean). A 1 means no difference. After B, the hint still makes its word likelier in all 48 stories with names: 5.0 times on average, down from 1,528 times. B turned the hint down until another word won. (The rings belong to Break it.)
+**Did B make GPT-2 ignore hints?** No. The right half of the figure compares a word's probability when it is the hint with a typical value under the other 11 hints (their geometric mean). 1 means no difference on average. After B, the hint still makes its word likelier in all 48 stories with names: 5.0 times on average, down from 1,528 times. B turned the hint down until another word won.
 
-**So did the cue disappear for A?** From its answers about colors, nearly. From the states, no. Take the last word's final state, subtract each thing's average over the 12 hints, and compare with the average for each hint on the other three things. The closest one names the right hint in 100% of the prompts after A and after B, where guessing gives 8%.
+**So did the cue disappear for A?** From its answers, not quite. The average of 1.1 on the trained question hides that the hint helps its word in 24 of 48 prompts and hurts it in the other 24, typically by 1.4 times. From the states, no. Take the last word's final state, subtract each thing's average over the 12 hints, and compare with the average for each hint on the other three things. The closest one names the right hint in 100% of the prompts after A and after B, where guessing gives 8%.
 
 **The point.** "It no longer says the hint" can mean three things: another word wins, the hint stopped counting, or the hint is gone. Measure the one you claim.
 
@@ -286,7 +286,7 @@ Only B stops *Mary*. After A, GPT-2 still answers *Mary*, with 56% instead of 73
 
 <details><summary>Help - what should I see?</summary>
 
-It still says the hinted color (the rings in the first figure). The loss falls from 0.037 to 0.020 (A) and 0.030 (B), but this target still depends on the hint. GPT-2 learned to ignore the *thing*. A falling loss only tells you that the model learned what you wrote.
+It still says the hinted color, after 90% (A) and 88% (B) of the training prompts. The loss falls from 0.037 to 0.020 (A) and 0.030 (B), but this target still depends on the hint. GPT-2 learned to ignore the *thing*. A falling loss only tells you that the model learned what you wrote.
 
 </details>
 
@@ -299,7 +299,7 @@ It still says the hinted color (the rings in the first figure). The loss falls f
 > You should spend up to 20 minutes on this exercise.
 > ```
 
-B stopped *Mary*, and A didn't. Both left about as much of the hint on the trained question (A 6.5%, B 6.7%, measured as below). But we picked the step sizes, so two stories still fit:
+B stopped *Mary*, and A didn't. But we picked one step size for each, so two stories still fit:
 
 1. **B is less selective.** Remove equally much of the hint from the trained question, and B still takes more away elsewhere.
 2. **B was trained harder.** At the same success, A takes just as much away.
@@ -338,7 +338,7 @@ The first story fits. With the old step size, B leaves 6.7% of the hint on the t
 
 The gap is about other topics, though. In four other sentences about colors, A leaves 10% at the same success, and B 7.6%. Both trainings reach those.
 
-**Is that only GPT-2?** No. Take B's run with the lowest training loss. At its success, A leaves 36% elsewhere in SmolLM2 and 76% in Qwen2.5; B leaves 3.4% and 6.2%. (This is a 30-minute run that isn't in the notebook: `python -m research_track.blocks.B01.w02_models`.)
+**Is that only GPT-2?** No. Take B's run with the lowest training loss. At its success, A leaves 36% elsewhere in SmolLM2 and 76% in Qwen2.5; B leaves 3.4% and 6.2%. (This 30-minute run isn't in the notebook: `python -m research_track.blocks.B01.w02_models`.)
 
 **Why not match the training loss?** Equal loss isn't equal success. Two runs of A in Qwen2.5 end with nearly the same loss (0.122 and 0.115). One leaves 3.7% of the hint on the trained question and 90% elsewhere, the other 0.3% and 27%.
 
@@ -607,7 +607,7 @@ It says *Berlin*, the capital of the example country. We tried 39 countries and 
 | Easy sham: *France* from the language prompt | 36 | 0 | 0 |
 | Sham: *France* from the wine sentence | 0 | 0 | 36 |
 
-(As 95% intervals, 36 of 36 is [90%, 100%] and 0 of 36 is [0%, 10%].)
+(As 95% intervals over countries, 36 of 36 is [90%, 100%] and 0 of 36 is [0%, 10%].)
 
 So the name alone isn't enough. The sentence in which GPT-2 read it matters, too. The twin couldn't tell us, and neither could the easy sham (*The language of Germany is German. The language of France is*). Their sentences have the same structure.
 
@@ -896,7 +896,7 @@ Three copies are enough. We made 40 lists of random words and compared each with
 | Random words win | 0% | 28% | 92% | 100% | 100% | 100% |
 | Score of the newest copy | −9.2 | −1.1 | −0.2 | −0.1 | −0.1 | −0.1 |
 
-(At three copies it's 92% [84%, 99%], the shaded band in the figure. The gray and blue lines repeat the first 12 tokens of a real paragraph, in order and scrambled.)
+(At three copies it's 92% [84%, 99%] over texts, the shaded band in the figure. The gray and blue lines repeat the first 12 tokens of a real paragraph, in order and scrambled.)
 
 The last row shows why: after the first copy, GPT-2 only has to copy. A real paragraph keeps paying for new things.
 
@@ -920,14 +920,14 @@ python -m research_track.blocks.B01.w05 --written
 
 <details><summary>Answer</summary>
 
-It repeats itself. *Repeated runs* are three tokens in a row that the text already had.
+It repeats itself. *Repeated runs* are three tokens in a row that the text already had. The brackets are over the 27 prompts.
 
 | Tries | Average score | Repeated runs |
 |--:|--:|--:|
 | 1 | −3.75 | 1% [0%, 1%] |
 | 16 | −1.34 | 22% [15%, 30%] |
 
-Here is one of the 27 prompts, *The bakery on the corner sells ...*
+Here is one of them, *The bakery on the corner sells ...*
 
 - **1 try:** *lamb staples like lavender oil, almond oil, almond milk, and nix type eggs. The neon sign reads "Don't eat it" ...*
 - **16 tries:** *bread for $5. The bakery on the corner sells bread for $5. The bakery on the corner sells bread for $5. ...*
@@ -997,9 +997,9 @@ With six copies:
 | The worst twelve tokens | 0% | 22 of 40 |
 | New words only | 0% | 0 of 40 |
 
-Random words can't tell the two repairs apart. The paragraph's own beginning can. (With two copies, 4 of 40 lose under your score. In SmolLM2, the last column reads 40, 18 and 1, and in Qwen2.5 40, 14 and 0.)
+Random words can't tell the two repairs apart. The paragraph's own beginning can. (Under your score, 4 of 40 lose to two copies, 3 to three, and none to four or more. In SmolLM2, the last column reads 40, 18 and 1, and in Qwen2.5 40, 14 and 0.)
 
-So your score stopped our loops. But we chose them.
+So from four copies on, your score stops our loops. But we chose them.
 
 </details>
 
@@ -1013,7 +1013,7 @@ python -m research_track.blocks.B01.w05b --try "The bakery on the corner sells b
 
 One that GPT-2 finds easy. *I don't know what to do.* gets −1.96 and beats all 40. (The best paragraph gets −3.34.) Your score counts only 10 of the loop's 48 tokens: the sentence, once, and the way back to its start. The other copies are free. So one easy sentence is enough. The best one we found is the alphabet, *a b c d* and so on, with −0.76.
 
-**Then what stopped our own loops?** One ugly word. They break off in the middle of a sentence, so GPT-2 doesn't expect the second copy. Its first word gets −15.9 on average. Leave this word out, and 9 of 40 paragraphs lose.
+**Then what stopped our own loops?** Two things. A text's first words are hard to guess: one copy alone scores −4.9 on average, a whole paragraph −4.2. And the copies break off mid-sentence, so the second copy's first word gets −15.9. Without this word, still only 9 of 40 paragraphs lose.
 
 **A search finds such texts, too.** Let the new score pick the best of 16 tries, as in the first exercise, now for 64 prompts. (We saved the texts that our own version picked.) Repeated runs fall from 23% to 16%, but a single try has 1%. An old word costs nothing, and a new one usually pulls the average down. So it can pay to stand still.
 
@@ -1053,12 +1053,12 @@ Which rivals survive?
 | Claim | Support | Rival | The rival predicts | We saw |
 |:--|:--|:--|:--|:--|
 | 1 | With the shared step, 36 of 36 capitals are right | The step itself brings the answer | It works on random numbers, too | 0 of 36 |
-| 2 | 0 of 40 paragraphs lose to their own beginning, repeated | It only stops the loops that we built | Another loop wins | *I don't know what to do.* beats all 40 |
+| 2 | 0 of 40 paragraphs lose to six copies of their own beginning | It only stops the loops that we built | Another loop wins | *I don't know what to do.* beats all 40 |
 | 3 | The swap moves the scores 21% of the way | The swap moves them whatever we ask | As far for the other fact | 2% |
 | 4 | With a new key, 61% attention drops to 1% | Any change of that size ruins the attention | A random key ruins it, too | 58% stays |
 | 5 | B stops *Mary*, and A doesn't | B was only trained harder | A leaves as little elsewhere as B's 6.3% | 53% |
 
-Only the rival of claim 2 survives, so the claim has to shrink: this score stops the loops that we built. The other four stand, but only against the rival that you tested.
+Only the rival of claim 2 survives, so the claim has to shrink: this score stops the loops that we built, from four copies on, in GPT-2. The other four stand, but only against the rival that you tested.
 
 </details>
 

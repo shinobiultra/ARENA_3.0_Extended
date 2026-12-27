@@ -358,8 +358,8 @@ def check_with(function: Measure, count: int, words: int, position: int) -> None
 
     def run(states: Tensor) -> Tensor:
         """A small stand-in for the rest of the model."""
-        assert states.shape == (count, words, 6), (
-            f"`run` needs the states of all words, {[count, words, 6]}. "
+        assert states.shape[1:] == (words, 6), (
+            f"`run` needs the states of all words, [sentence, {words}, 6]. "
             f"It got {list(states.shape)}."
         )
         return torch.einsum("swd,wdv->sv", states, mix)

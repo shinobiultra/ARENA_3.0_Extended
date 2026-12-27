@@ -35,6 +35,7 @@ from .w04 import later
 UNIT, COPIES, COUNT = w05.UNIT, w05.COPIES, w05.COUNT  # the same texts as in W05
 PLAIN, WINDOW, NEW = "the usual score", "the worst 12 tokens", "new words only"
 OWN_START, LOOP = "own start, repeated", "random words, repeated"
+PARAGRAPH, ONE_COPY, SIX = "a paragraph", "one copy of its beginning", f"{COPIES} copies"
 
 # GPT-2's log-probabilities of our 120 texts, so that you don't have to wait for them.
 GIVEN = core.HERE / "results" / "W05b_log_probs.json"
@@ -285,18 +286,21 @@ def try_loop(sentence: str, new_words_score: Score = new_words_score) -> None:
 @torch.no_grad()
 def stronger_loops(new_words_score: Score = new_words_score) -> dict:
     """What beats the new score: a sentence of ours, and GPT-2 itself. And why didn't our first
-    loops? In them, the second copy starts in the middle of a sentence. We leave this word out.
+    loops? The first words of a text are hard to guess, and in our loops the second copy starts in
+    the middle of a sentence. We leave this one word out, so a single copy is left.
     """
     texts = our_texts(COUNT, COPIES)
     given = saved_or_read(texts)
     own, repeated = texts[OWN_START], given[OWN_START]
     paragraphs = new_words_score(given[w05.REAL], texts[w05.REAL])
-    without = new_words_score(repeated[:, :UNIT], own[:, :UNIT])
+    one_copy = new_words_score(repeated[:, :UNIT], own[:, :UNIT])
+    scores = {PARAGRAPH: paragraphs, ONE_COPY: one_copy, SIX: new_words_score(repeated, own)}
     return {
         "by hand": [by_hand(sentence, new_words_score) for sentence in BY_HAND],
         "paragraphs": len(paragraphs),
+        "average new words score": {name: one.mean().item() for name, one in scores.items()},
         "first word of the second copy": repeated[:, UNIT].mean().item(),
-        "paragraphs that lose without this word": w05.beats(without, paragraphs).sum().item(),
+        "paragraphs that lose without this word": w05.beats(one_copy, paragraphs).sum().item(),
         "written by GPT-2": written(),
     }
 
@@ -382,12 +386,14 @@ def hand_lines(row: dict) -> str:
 
 def loops_summary(result: dict) -> str:
     """Every number of the guide's second answer."""
-    texts = result["written by GPT-2"]
+    texts, scores = result["written by GPT-2"], result["average new words score"]
     lines = [hand_lines(row) for row in result["by hand"]]
     lines += [
         "",
+        "why did our own loops lose? Your score, on average:",
+        "  " + ", ".join(f"{name} {one:.2f}" for name, one in scores.items()),
         (
-            "in our own loops, the first word of the second copy gets "
+            "  in these loops, the first word of the second copy gets "
             f"{result['first word of the second copy']:.1f} on average"
         ),
         (

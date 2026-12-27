@@ -6,6 +6,7 @@ the next word's, by the key that this word has after another word.
 
 from __future__ import annotations
 
+import sys
 from collections.abc import Callable, Sequence
 from typing import Any, NamedTuple
 
@@ -59,6 +60,7 @@ def new_next_key(
 
 Test = Callable[[Heads, Heads, Tensor, Tensor], Tensor]
 OWN, CHANGED, RANDOM = range(3)
+ASKS, BOTH = "another word asks", "another word asks, and the key fits it"
 
 
 # Inside a block
@@ -174,7 +176,13 @@ class Loss:
         return self(self.model.run_from(index + 1, finish_block(self.model, index, resid, mixed)))
 
 
-def one_model(name: str, new_next_key: Test, count: int = TEXTS, length: int = LENGTH) -> dict:
+def one_model(
+    name: str,
+    new_next_key: Test,
+    count: int = TEXTS,
+    length: int = LENGTH,
+    another_asks: bool = True,
+) -> dict:
     model = decoders.load(name)
     tokens = course_pages(model, count, length)
     places = torch.arange(FIRST, length, STEP)
@@ -209,20 +217,20 @@ def one_model(name: str, new_next_key: Test, count: int = TEXTS, length: int = L
     for kind, heads in chosen.items():
         for one in heads:
             index, head = divmod(one, model.heads)
-            asks = keys(index, 1, another_asks=True)[:, :, head].mean((1, 2))
             row = {
                 "head": f"{index}.{head}",
                 "kind": kind,
                 "score": scores[index, head].item(),
                 "own": average[index, OWN, head].item(),
                 "random": average[index, RANDOM, head].item(),
-                "another word asks": asks[OWN].item(),
-                "another word asks, and the key fits it": asks[CHANGED].item(),
                 "changed": {
                     str(back): keys(index, back)[CHANGED, :, head].mean().item() for back in BACK
                 },
                 "loss": {},
             }
+            if another_asks:
+                asks = keys(index, 1, another_asks=True)[:, :, head].mean((1, 2))
+                row[ASKS], row[BOTH] = asks[OWN].item(), asks[CHANGED].item()
             for key, which in (("own", OWN), ("changed", CHANGED)):
                 on_next = every[index, which, :, head]
                 change = loss.one_open_head(index, head, own[:, index], on_next) - usual
@@ -248,10 +256,16 @@ def one_model(name: str, new_next_key: Test, count: int = TEXTS, length: int = L
 
 @torch.no_grad()
 def experiment(
-    new_next_key: Test = new_next_key, models: Sequence[str] = MODELS, count: int = TEXTS
+    new_next_key: Test = new_next_key,
+    models: Sequence[str] = MODELS,
+    count: int = TEXTS,
+    another_asks: bool = False,
 ) -> dict:
-    """Give every head another key for the next word, and see whether it still looks there."""
-    return {name: one_model(name, new_next_key, count) for name in models}
+    """Give every head another key for the next word, and see whether it still looks there.
+    With `another_asks`, also change the word that asks."""
+    return {
+        name: one_model(name, new_next_key, count, another_asks=another_asks) for name in models
+    }
 
 
 # What we print and draw
@@ -280,7 +294,8 @@ def summary(result: dict) -> str:
     """Every number that the guide quotes."""
     lines = []
     for name, row in result.items():
-        names = ("score", "own key", "random", *(f"{back} before" for back in BACK), "asks", "both")
+        extra = {"asks": ASKS, "both": BOTH} if ASKS in row["heads"][0] else {}
+        names = ("score", "own key", "random", *(f"{back} before" for back in BACK), *extra)
         lines += [
             (
                 f"{name}: attention on the next word without a mask "
@@ -296,8 +311,7 @@ def summary(result: dict) -> str:
                 percent(head["own"]),
                 percent(head["random"]),
                 *(percent(one) for one in head["changed"].values()),
-                percent(head["another word asks"]),
-                percent(head["another word asks, and the key fits it"]),
+                *(percent(head[key]) for key in extra.values()),
             )
             lines.append(
                 f"  {head['head']:<8}{head['kind']:<12}"
@@ -320,9 +334,12 @@ def summary(result: dict) -> str:
             "1 before: the key that the next word gets after another word; 2 before: the same, but "
             "the word before that one is another"
         ),
-        "asks: the own key, but another word asks; both: another word asks, and the key fits it",
         "loss: the change when the mask is open for this head alone",
     ]
+    if any(ASKS in head for row in result.values() for head in row["heads"]):
+        lines.append(
+            "asks: the own key, but another word asks; both: another word asks, and the key fits it"
+        )
     return "\n".join(lines)
 
 
@@ -510,8 +527,15 @@ def broken_new_next_key(own, changed, noise, places):
         found.append(attention[:, :, places, places + 1])
     return torch.stack(found)
 '''
-BROKEN_RUN = 'w03b.experiment(new_next_key=broken_new_next_key, models=["GPT-2"], count=6)'
+BROKEN_RUN = '''w03b.experiment(
+    new_next_key=broken_new_next_key, models=["GPT-2"], count=6, another_asks=True
+)'''
+
+
+def to_save() -> dict:
+    """Give every head another key for the next word. The saved file needs the other side, too."""
+    return experiment(another_asks="--save" in sys.argv)
 
 
 if __name__ == "__main__":
-    core.command("W03b", experiment, summary, draw)
+    core.command("W03b", to_save, summary, draw)

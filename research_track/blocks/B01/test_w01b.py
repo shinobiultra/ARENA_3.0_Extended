@@ -62,7 +62,33 @@ def lower_id_first(run, asked, unasked, position, donors, old, new, typed):
     return w01b.how_far(run, asked, unasked, position, donors, *pair, typed)
 
 
-@pytest.mark.parametrize("answer", [w01b.how_far, with_loops, with_gather, lower_id_first])
+def one_sentence_at_a_time(run, asked, unasked, position, donors, *others):
+    rows = [
+        w01b.how_far(run, *(one[None] for one in own), position, *(one[None] for one in rest))
+        for *own, rest in zip(asked, unasked, zip(donors, *others, strict=True), strict=True)
+    ]
+    return torch.cat(rows, dim=1)
+
+
+def in_float64(run, asked, unasked, position, donors, old, new, typed):
+    def precise(states):
+        return run(states.float()).double()
+
+    states = asked.double(), unasked.double()
+    return w01b.how_far(precise, *states, position, donors.double(), old, new, typed.double())
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        w01b.how_far,
+        with_loops,
+        with_gather,
+        lower_id_first,
+        one_sentence_at_a_time,
+        in_float64,
+    ],
+)
 def test_check_accepts_correct_answers(answer):
     w01b.check(answer)
 

@@ -216,12 +216,21 @@ def guide() -> str:
     return next(part for part in parts if part.startswith("W02"))
 
 
+def broken_models(result):
+    """What the broken version trains. We save it as a control, and nothing prints it before."""
+    found = {which: result["models"][f"{which}, ignore the thing"] for which in "AB"}
+    printed = w02.summary(result)
+    assert not [one for one in found.values() if f"to {one['loss'][1]:.3f}" in printed]
+    return found
+
+
 def test_guide_quotes_the_saved_result():
     result, text = core.saved("W02"), guide()
-    printed = " ".join(w02.summary(result).split())
+    swapped = result | {"models": result["models"] | broken_models(result)}
+    printed = " ".join(f"{w02.summary(result)} {w02.summary(swapped)}".split())
     models, blue, total = result["models"], result["blue car"], result["prompts per family"]
     before, a, b = (models[name] for name in ("before", "A", "B"))
-    thing_a, thing_b = (models[name] for name in list(w02.CONTROLS)[:2])
+    thing_a, thing_b = broken_models(result).values()
     percent = w02.percent
 
     def count(model, family, kind="says it"):
@@ -236,6 +245,9 @@ def test_guide_quotes_the_saved_result():
         # "B stops them all, and A only weakens them"
         assert count(b, family) == 0 < count(a, family) < count(before, family)
 
+    trained = a["families"][next(iter(w02.FAMILIES))]
+    helps = sum(trained["likelier"])
+    assert helps == sum(one > 1 for one in trained["times in each prompt"])
     quotes = [
         f"In {percent(before['training prompts'])} of such prompts, the hinted color is GPT-2's",
         f"all {result['trained numbers']['A']:,} weights of block {w02.BLOCK}",
@@ -249,12 +261,14 @@ def test_guide_quotes_the_saved_result():
         f"in all {total} stories with names: {b['families'][names]['times']:.1f} times on average",
         f"down from {before['families'][names]['times']:,.0f} times",
         "in 100% of the prompts after A and after B, where guessing gives 8%",
+        f"The average of {trained['times']:.1f} on the trained question",
+        f"helps its word in {helps} of {total} prompts and hurts it in the other {total - helps}",
+        f"typically by {trained['times, up or down']:.1f} times",
+        f"after {percent(thing_a['training prompts'])} (A) and {percent(thing_b['training prompts'])} (B)",
         f"falls from {thing_a['loss'][0]:.3f} to {thing_a['loss'][1]:.3f} (A)",
         f"and {thing_b['loss'][1]:.3f} (B)",
     ]
     assert not [quote for quote in quotes if quote not in text]
-    assert percent(thing_a["training prompts"]) == "90%"  # "It still says the hinted color"
-    assert percent(thing_b["training prompts"]) == "88%"
 
     section = text.split("```bash")[1]
     numbers = re.findall(r"(?<![\w./-])\d[\d,]*\.?\d*%?(?![\w/])", section)
@@ -265,7 +279,5 @@ def test_guide_quotes_the_saved_result():
 
 def test_the_figure_draws_any_result():
     result = core.saved("W02")
-    result["models"]["A"], result["models"]["B"] = (
-        result["models"][name] for name in list(w02.CONTROLS)[:2]
-    )
+    result["models"] |= broken_models(result)
     assert w02.draw(result).axes

@@ -242,9 +242,18 @@ def pretty(value):
     return w03.signed(value).replace("-", "\N{MINUS SIGN}")
 
 
+EXTRA = w03b.ASKS, w03b.BOTH
+
+
 def test_guide_quotes_the_saved_result():
     result, text, percent = core.saved("W03b"), guide(), w03b.percent
     printed = w03b.summary(result)
+    hidden = {
+        name: row
+        | {"heads": [{k: v for k, v in head.items() if k not in EXTRA} for head in row["heads"]]}
+        for name, row in result.items()
+    }
+    assert "both" in printed and "both" not in w03b.summary(hidden)  # the first run has no answer
     gpt2, smol = result["GPT-2"], result["SmolLM2"]
     best, other = named(gpt2, "5.1"), named(smol, "18.6")
     quotes = [
@@ -315,12 +324,14 @@ def test_one_changed_word_gives_the_key_of_the_changed_text(model, monkeypatch):
 
 def test_the_mistake_does_what_the_guide_says():
     try:
-        result = w03b.experiment(new_next_key=broken(), models=["GPT-2"], count=6)["GPT-2"]
+        namespace = {"w03b": w03b, "broken_new_next_key": broken()}
+        result = eval(w03b.BROKEN_RUN, namespace)["GPT-2"]
     except OSError:
         pytest.skip("GPT-2 is not in the local cache")
     head = named(result, "5.1")
     assert f"over the line (on {result['texts']} texts)" in guide()
     assert head["changed"]["1"] > head["own"] + 0.1
+    assert head[w03b.ASKS] < 0.1 * head["own"] and head[w03b.BOTH] > head["own"]
     (axis,) = w03b.draw({"GPT-2": result}).axes  # the figure shows even the highest square
     assert axis.get_ylim()[1] > 100 * max(result["every head"]["changed"])
     every = result["every head"]

@@ -461,8 +461,8 @@ def check_with(function: Swap, count: int, words: int, position: int) -> None:
 
     def run(states: Tensor) -> Tensor:
         """A small stand-in for the rest of GPT-2. Its best word depends on every state."""
-        assert states.shape == (count, words, 6), (
-            f"`run` needs the states of all words, {[count, words, 6]}. "
+        assert states.shape[1:] == (words, 6), (
+            f"`run` needs the states of all words, [sentence, {words}, 6]. "
             f"It got {list(states.shape)}."
         )
         return torch.einsum("swd,wdv->sv", states, mix)

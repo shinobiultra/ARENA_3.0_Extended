@@ -248,8 +248,6 @@ def test_guide_quotes_the_saved_result():
         f"A leaves {percent(colors['A'])} at the same success, and B {percent(colors['B'])}",
     ]
     assert not [quote for quote in quotes if quote not in text]
-    a, b = (next(row for row in result[one] if row["times"] == 1)["trained"] for one in "AB")
-    assert f"on the trained question (A {percent(a)}, B {percent(b)}, measured as below)" in text
     pairs = [row for row in result["compared"] if "A" in row]
     assert len(pairs) == len(result["compared"]) == 4  # "In all four comparisons"
     assert all(row["sentences where it leaves more"] == 12 for row in pairs)
