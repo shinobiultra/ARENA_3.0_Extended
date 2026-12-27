@@ -1,0 +1,78 @@
+holes {'T': 50, 'S': 60, 'O': 34, 'A': 38, 'R': 32, 'L': 23, 'E': 60, 'C': 60, 'F': 46, 'P': 60, 'I': 39, 'M': 37} | accuracy on training words {'A': 0.984, 'first': 0.974, 'second': 0.329, 'last': 0.701, 'copy': 0.98} | control task: last
+
+== 11 letters without T, words: all (489)
+wrong with nothing deleted: {'first': '4.8%', 'second': '72.3%', 'last': '32.6%', 'copy': '3.6%'}
+whole              first: drop +0.60 [+0.38, +0.86] mean +1.48 added errors +29.6% | last: drop -0.02 [-0.05, +0.01] mean +0.17 added errors +1.4% | copy: drop +0.78 [+0.53, +1.06] mean +1.65 added errors +23.7%
+letter piece       first: drop +0.80 [+0.55, +1.11] mean +1.34 added errors +31.4% | last: drop -0.01 [-0.02, +0.00] mean -0.02 added errors +0.2% | copy: drop +0.12 [+0.06, +0.19] mean +0.20 added errors +0.1%
+rest               first: drop -0.19 [-0.26, -0.13] mean -0.31 added errors -1.6% | last: drop +0.01 [-0.00, +0.03] mean +0.26 added errors +2.7% | copy: drop +0.71 [+0.47, +0.94] mean +1.34 added errors +18.3%
+rest, same length  first: drop -0.04 [-0.04, -0.03] mean -0.05 added errors -0.3% | last: drop -0.01 [-0.01, -0.00] mean -0.03 added errors -0.9% | copy: drop -0.01 [-0.01, +0.00] mean -0.02 added errors +0.0%
+random             first: drop +0.00 [-0.00, +0.00] mean -0.00 added errors -0.1% | last: drop +0.00 [-0.00, +0.00] mean -0.00 added errors -0.1% | copy: drop -0.00 [-0.01, +0.00] mean +0.00 added errors +0.2%
+other letter       first: drop +0.00 [-0.01, +0.01] mean +0.01 added errors +0.7% | last: drop -0.00 [-0.01, +0.00] mean -0.00 added errors -0.1% | copy: drop +0.01 [+0.00, +0.01] mean +0.01 added errors +0.1%
+
+== 11 letters without T, words: both (308)
+wrong with nothing deleted: {'first': '0.0%', 'second': '74.9%', 'last': '0.0%', 'copy': '0.8%'}
+whole              first: drop +0.80 [+0.47, +1.16] mean +1.61 added errors +32.7% | last: drop +0.02 [-0.01, +0.07] mean +0.39 added errors +19.1% | copy: drop +0.82 [+0.51, +1.16] mean +1.58 added errors +23.8%
+letter piece       first: drop +0.88 [+0.62, +1.21] mean +1.39 added errors +33.7% | last: drop -0.01 [-0.02, +0.01] mean -0.01 added errors +3.2% | copy: drop +0.14 [+0.07, +0.22] mean +0.23 added errors +0.5%
+rest               first: drop -0.19 [-0.24, -0.13] mean -0.29 added errors +0.0% | last: drop +0.05 [+0.00, +0.12] mean +0.48 added errors +20.7% | copy: drop +0.76 [+0.53, +1.00] mean +1.28 added errors +19.7%
+rest, same length  first: drop -0.04 [-0.05, -0.03] mean -0.06 added errors +0.0% | last: drop -0.01 [-0.02, -0.00] mean -0.02 added errors +2.3% | copy: drop -0.01 [-0.02, +0.00] mean -0.03 added errors +0.0%
+random             first: drop -0.00 [-0.00, +0.00] mean -0.00 added errors +0.0% | last: drop +0.00 [-0.00, +0.00] mean -0.00 added errors +1.0% | copy: drop -0.00 [-0.01, +0.00] mean -0.00 added errors +0.2%
+other letter       first: drop +0.00 [-0.01, +0.02] mean +0.01 added errors +0.9% | last: drop +0.00 [-0.00, +0.01] mean +0.00 added errors +2.1% | copy: drop +0.01 [-0.00, +0.02] mean +0.01 added errors +0.2%
+
+== 11 letters without T, words: new (232)
+wrong with nothing deleted: {'first': '5.2%', 'second': '70.8%', 'last': '31.6%', 'copy': '4.2%'}
+whole              first: drop +0.85 [+0.53, +1.20] mean +1.60 added errors +35.3% | last: drop -0.03 [-0.07, +0.01] mean +0.16 added errors -1.2% | copy: drop +1.03 [+0.67, +1.38] mean +1.68 added errors +24.8%
+letter piece       first: drop +0.70 [+0.49, +0.89] mean +1.37 added errors +29.0% | last: drop -0.02 [-0.03, +0.00] mean -0.03 added errors +0.4% | copy: drop +0.14 [+0.06, +0.23] mean +0.22 added errors +0.2%
+rest               first: drop -0.24 [-0.37, -0.12] mean -0.34 added errors -3.1% | last: drop +0.02 [-0.02, +0.08] mean +0.29 added errors +1.8% | copy: drop +0.88 [+0.52, +1.22] mean +1.33 added errors +17.4%
+rest, same length  first: drop -0.05 [-0.07, -0.03] mean -0.06 added errors -0.6% | last: drop -0.01 [-0.02, -0.00] mean -0.03 added errors -1.1% | copy: drop -0.01 [-0.03, -0.00] mean -0.03 added errors +0.0%
+random             first: drop +0.00 [-0.00, +0.01] mean -0.00 added errors -0.4% | last: drop +0.00 [-0.00, +0.01] mean +0.00 added errors -0.8% | copy: drop -0.01 [-0.01, +0.00] mean -0.00 added errors +0.2%
+other letter       first: drop +0.00 [-0.01, +0.01] mean +0.01 added errors +0.4% | last: drop -0.00 [-0.01, +0.00] mean -0.01 added errors -0.8% | copy: drop +0.01 [-0.00, +0.02] mean +0.02 added errors +0.2%
+
+length: whole 35.0 letter piece 6.7 rest 34.1 | letter piece points along the letter in 80%
+
+per letter: holes, errors with nothing deleted / letter piece / rest (first letter); drops whole / piece / rest / random / other letter / rest same length; control task errors base / piece
+T 50   0%  14%   0% | +0.39 +0.45 -0.01 -0.01 -0.01 -0.01 |  34%  32%
+S 60   0%  32%   2% | +0.40 +0.61 -0.36 -0.00 -0.00 -0.04 |  30%  28%
+O 34   6%  47%   6% | +0.62 +0.62 -0.19 -0.00 +0.02 -0.04 |  26%  24%
+A 38  11%  42%   5% | +0.60 +0.66 -0.29 +0.01 +0.01 -0.04 |  47%  47%
+R 32   9%  53%   3% | +0.24 +1.05 -0.38 +0.00 -0.02 -0.07 |  56%  53%
+L 23   0%  30%   0% | +1.01 +0.96 -0.16 +0.00 -0.01 -0.05 |  13%  17%
+E 60   5%  35%   7% | +0.24 +0.23 -0.02 -0.00 -0.00 -0.02 |  27%  28%
+C 60   0%  20%   0% | +0.15 +0.26 -0.08 -0.00 -0.01 -0.02 |  25%  22%
+F 46   4%  35%   2% | +1.57 +1.05 -0.17 +0.01 -0.01 -0.02 |  37%  35%
+P 60   0%  27%   0% | +0.49 +0.77 -0.19 +0.00 -0.00 -0.04 |  27%  28%
+I 39  18%  64%  10% | +0.29 +2.04 -0.09 -0.01 +0.04 -0.03 |  49%  51%
+M 37   0%  14%   0% | +1.04 +0.51 -0.11 -0.00 -0.01 -0.02 |  22%  27%
+
+K1 11 letters besides T -> True
+
+ALL LETTERS WITHOUT T
+K2 letter piece +0.80 [+0.55, +1.10] = 132% of the whole latent +0.60 [+0.37, +0.87]; added errors +0.31 [+0.26, +0.37] (whole +0.30 [+0.25, +0.34]) -> True
+K3 random             +0.00 [-0.00, +0.00] = 0% of the piece; piece minus it +0.80 [+0.54, +1.11]; added errors -0.00 [-0.00, +0.00] -> True
+K3 other letter       +0.00 [-0.01, +0.01] = 0% of the piece; piece minus it +0.80 [+0.55, +1.09]; added errors +0.01 [-0.00, +0.02] -> True
+K3 rest, same length  -0.04 [-0.04, -0.03] = -5% of the piece; piece minus it +0.83 [+0.58, +1.14]; added errors -0.00 [-0.01, +0.00] -> True
+K4 words right on both tasks: first letter +0.88 [+0.62, +1.22], last letter -0.01 [-0.02, +0.01] = -1%; difference +0.89 [+0.62, +1.22]; added errors +0.34 [+0.27, +0.41] and +0.03 [+0.01, +0.06] -> True
+K5 rest -0.19 [-0.25, -0.12]; piece minus rest +0.98 [+0.71, +1.29]; added errors -0.02 [-0.04, +0.00] -> True
+
+T ALONE
+K2 letter piece +0.45 [+0.14, +0.79] = 115% of the whole latent +0.39 [+0.03, +0.65]; added errors +0.14 [+0.06, +0.24] (whole +0.12 [+0.04, +0.22]) -> True
+K3 random             -0.01 [-0.01, +0.01] = -1% of the piece; piece minus it +0.46 [+0.18, +0.81]; added errors +0.00 [+0.00, +0.00] -> True
+K3 other letter       -0.01 [-0.01, +0.01] = -1% of the piece; piece minus it +0.47 [+0.16, +0.78]; added errors +0.00 [+0.00, +0.00] -> True
+K3 rest, same length  -0.01 [-0.04, +0.00] = -3% of the piece; piece minus it +0.49 [+0.17, +0.82]; added errors +0.00 [+0.00, +0.00] -> True
+K5 rest -0.01 [-0.28, +0.01]; piece minus rest +0.55 [+0.12, +1.18]; added errors +0.00 [+0.00, +0.00] -> True
+
+K6 -> True | CONFIRMED: True
+
+What Gemma says instead (right with nothing deleted, wrong without the letter piece)
+T 7 of 50: [('U', 2), ('V', 1), ('L', 1), ('N', 1)] | ['turn->U', 'travel->V', 'talk->L', 'thank->N', 'tools->O', 'turning->U']
+S 19 of 60: [('T', 5), ('P', 4), ('H', 2), ('U', 2)] | ['sub->B', 'still->T', 'small->M', 'stock->T', 'special->P', 'short->H']
+O 14 of 34: [('F', 3), ('U', 2), ('V', 1), ('R', 1)] | ['over->V', 'our->U', 'off->F', 'original->R', 'online->N', 'outside->S']
+A 12 of 38: [('P', 5), ('D', 2), ('F', 2), ('V', 1)] | ['available->V', 'already->D', 'address->D', 'approach->P', 'apply->P', 'affected->F']
+R 14 of 32: [('M', 3), ('S', 3), ('C', 2), ('Q', 2)] | ['represent->P', 'remember->M', 'recently->C', 'respond->S', 'requires->Q', 'regarding->G']
+L 7 of 23: [('V', 3), ('O', 1), ('G', 1), ('S', 1)] | ['live->V', 'looks->O', 'levels->V', 'legal->G', 'listen->S', 'loves->V']
+E 19 of 60: [('X', 4), ('P', 3), ('A', 2), ('Q', 2)] | ['experience->P', 'example->A', 'equipment->Q', 'equal->Q', 'economy->O', 'exists->X']
+C 12 of 60: [('T', 3), ('B', 2), ('A', 1), ('F', 1)] | ['control->T', 'change->A', 'contain->T', 'config->F', 'condition->D', 'command->M']
+F 14 of 46: [('I', 5), ('L', 3), ('G', 2), ('U', 2)] | ['flow->L', 'fire->I', 'frame->R', 'figure->G', 'fight->I', 'floor->L']
+P 16 of 60: [('F', 6), ('S', 2), ('L', 2), ('T', 2)] | ['person->S', 'plan->L', 'photo->F', 'products->T', 'perfect->F', 'performance->F']
+I 18 of 39: [('P', 7), ('S', 4), ('T', 2), ('F', 2)] | ['its->T', 'information->F', 'important->P', 'input->P', 'instead->S', 'impact->P']
+M 5 of 37: [('T', 3), ('O', 1), ('S', 1)] | ['material->T', 'mother->O', 'materials->T', 'myself->S', 'master->T']
+all: [('P', 20), ('T', 19), ('F', 16), ('S', 13), ('U', 9), ('V', 9), ('G', 8), ('L', 7)] | clean runner-up 83%, letters answered in the prompt's examples 27%, the word's second letter 42%, last letter 6%, n = 157

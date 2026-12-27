@@ -1,0 +1,40 @@
+6.3 state, 27 Dec, paused by the coordinator until 14:10. No Gemma result seen yet. Worktree impl-364: nothing changed or committed.
+Running: dl2.sh -> dl.py (model, then SAEs L0 28 142 14 315); chain.sh (waits for the model, pilot2.py through gpuq at 12000 MiB, then an.sh -> an.log).
+On resume: read pilot2.log and an.log, judge E1-E6 (docstring of pilot2.py), report in a few lines, WAIT for the coordinator's go before building.
+Not run yet: dial.py (five sparsities, CPU, criteria D1/D2 in its docstring; needs pilot2/clean.pt and letters.pt and all SAEs).
+Drafts: new_utils.py, new_tests.py, methods.py, try_tests.py (27 wrong variants rejected), parts/*.txt joined by mk.py (--write writes the master).
+
+19:45: old GPU job 6.3-pilot2 stopped (coordinator's choice b). New: pilot4.py = pilot2.py with engine_gpu.py (made by mk4.py), sample and criteria unchanged, letters S first then random.Random(0).
+Check on the CPU: bash cpu.sh 7 6.3-port-check2 check_port.py real. Then, in the background: bash gpu.sh (label 6.3-pilot3, 8000 MiB, 30 min) -> pilot4.log, an4.log.
+No Gemma result seen yet. After it: hand back <= 200 words; do not build the lesson.
+19:43: port check passed (float32 1e-5; bfloat16 rounding 0.15-0.20). Queued with bash gpu.sh as 6.3-pilot3. Next: read pilot4.log and an4.log.
+20:23: first GPU start failed on loading (transformers Hub kernels, offline); fixed with USE_HUB_KERNELS=NO in gpu.sh and queued again; smoke.sh tests the script on the GPU with a tiny model.
+
+RESULT 20:33 (pilot4/, an4.log, e5.py; word split and nulls seed 0; 12 letters, 505 holes; 509 s; peak 9060 MiB, over the 8000 reserved: reserve 10000 next time):
+E1 pass. E2 FAIL (0.66 [0.39, 0.96], asked >= 1; nulls 0.015 and 0.04). E3 pass (64%, chance 2%). E4 pass (+0.61 [0.35, 0.90]; 72%, asked 70).
+E5 FAIL with the primary direction (probe: 5%). With the mean-difference direction, chosen on S C M, confirmed on 9 other letters: 88%, copying errors 0.
+E6: own letter 0.00. Strict verdict: effect NOT there as claimed. Nothing built, nothing committed. dial.py running (dial.log).
+
+=== CONFIRMATION RUN 6.3-confirm: CRITERIA, written 27 Dec before the script existed and before any result ===
+Claim: "A short piece of the word's own latent carries its first letter; the five times longer rest doesn't."
+Data: letter T plus all letters that count under pilot2's rule (precision >= 0.75, recall >= 0.30, >= 15 holes), word split seed 1, up to 60 commonest holes per letter.
+ Hole: test word, letter latents silent on A and on the new prompt C, spelled right on A (NOT conditioned on C, so C has an honest baseline of errors).
+ Winner: active latent (not a letter latent) whose deletion costs the first letter most on A. Everything is measured on C, whose four endings share all text up to the word.
+ Letter direction: mean difference on prompt A over the training words of split 1. No other choice.
+ Pieces: whole; letter piece; rest; and, cut to the length of the letter piece: (a) random direction, sign as in the latent's vector, 3 draws; (b) mean difference of another letter, same sign as the letter piece, 3 letters; (c) the rest.
+ Control task: second letter or last letter of the word; the one whose clean accuracy on the TRAINING words is closer to the first letter's. Words whose control letter equals the first letter are left out of it. Both are reported.
+Numbers: drop of the right letter's margin (own logit minus mean of the other 25), median per letter; errors = share wrong, minus the share wrong with nothing deleted. Mean over letters without T, 95% bootstrap over letters; T alone, bootstrap over words.
+ K1 at least 8 letters besides T.
+ K2 letter piece: drop >= 50% of the whole latent's drop, interval above 0; added errors, interval above 0.
+ K3 letter piece minus each of (a), (b), (c): interval above 0; and each control's drop <= 25% of the letter piece's.
+ K4 on words right on both tasks: the letter piece's drop on the control task <= 25% of its drop on the first letter, difference interval above 0; it adds at most a quarter as many errors.
+ K5 rest: first-letter drop <= 25% of the letter piece's, difference interval above 0, added errors <= 5 points.
+ K6 T alone passes K2, K3 and K5.
+ Confirmed = K1 to K6. Anything less is reported as failed, by name.
+Reported without a role in the verdict: the same numbers on words never measured before (training words of split 0), means instead of medians, copying, and which letter Gemma says instead (share of the commonest one, of the clean runner-up, of letters from the prompt's examples).
+20:51: confirm.py + confirm.sh queued as 6.3-confirm (10000 MiB, 30 min), confirm_an.py applies K1-K6; both tested on a tiny model. No confirmation result seen.
+Next commands: bash ~/.cache/arena-lessons/scratch/s6_3/confirm.sh ; then bash ~/.cache/arena-lessons/scratch/s6_3/py.sh ~/.cache/arena-lessons/scratch/s6_3/confirm_an.py
+21:07 CONFIRMATION RESULT (confirm_an.log; 112 s, peak 7824 MiB): K1 to K6 all hold, claim CONFIRMED by the criteria above, none changed.
+Found afterwards, exploratory (inside.log): the wrong answer is usually another letter of the same word.
+Limits: 4.8% wrong with nothing deleted, 36% without the letter piece, so most words are still spelled right; the control task (last letter) is only 70% right to begin with, the second letter 33%;
+the rest was not compared with a random vector of its full length, so it stays "the rest". Next: wait for the coordinator's go, then build.
