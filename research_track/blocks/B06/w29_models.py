@@ -181,10 +181,9 @@ def summary(result: dict) -> str:
             f"written back before block {row['write before']}"
         )
         lines.append(f"  {'':<45}{'true place':<19}{'other place':<19}neither")
-        for learned, changes in row["probes"].items():
-            for change, orders in changes.items():
-                text = f"probe {learned}, {change}, true first"
-                lines.append(f"  {text:<74}{w29b.cells(orders[w29b.FIRST])}")
+        for change, orders in row["probes"]["found"].items():
+            text = f"probe on the third reader's sentences, {change}"
+            lines.append(f"  {text:<64}{w29b.cells(orders[w29b.FIRST])}")
         for seed, readers in row["seeds"].items():
             for label, reader in readers.items():
                 lines.append(f"  seed {seed}, {label}")

@@ -18,6 +18,9 @@ from . import gpt2_core as core
 from . import vector_reader as vr
 
 LAST = " {person} {verb} the {other} in the {place}."
+# Two other fair templates. The garden stands before the full stop in neither of them.
+TOPIC_FIRST = " The {other}, {person} {verb} in the {place}."
+VERB_LAST = " In the {place}, the {other} {person} {verb}."
 
 
 def broken():
@@ -32,10 +35,10 @@ def broken():
 def variant(last=LAST, both=None, shares=None):
     """The right function with one part replaced."""
 
-    def answer(ask, sentences, place_first):
+    def answer(ask, sentences, given):
         asked = (both or with_both_versions)(sentences)
         found = {}
-        for name, template in (("place first", place_first), ("place last", last)):
+        for name, template in (("given", given), ("own", last)):
             pairs = list(zip(ask(template, asked), asked, strict=True))
             true = sum(word == one["place"] for word, one in pairs) / len(pairs)
             other = sum(word == one["other"] for word, one in pairs) / len(pairs)
@@ -57,9 +60,9 @@ def named(true, other):
     return {"true": true, "other": other, "neither": 1 - true - other}
 
 
-def one_sentence_at_a_time(ask, sentences, place_first):
+def one_sentence_at_a_time(ask, sentences, given):
     found = {}
-    for name, template in {"place last": LAST, "place first": place_first}.items():
+    for name, template in {"own": LAST, "given": given}.items():
         kinds = []
         for one in sentences:
             for version in (one, exchange(one)):
@@ -73,34 +76,43 @@ def one_sentence_at_a_time(ask, sentences, place_first):
     return found
 
 
-@pytest.mark.parametrize("answer", [w29b.two_places, variant(), one_sentence_at_a_time])
+@pytest.mark.parametrize(
+    "answer",
+    [
+        w29b.two_places,
+        variant(),
+        variant(last=TOPIC_FIRST),
+        variant(last=VERB_LAST),
+        one_sentence_at_a_time,
+    ],
+)
 def test_check_accepts_correct_answers(answer):
     w29b.check(answer)
 
 
-def changes_its_input(ask, sentences, place_first):
-    found = w29b.two_places(ask, sentences, place_first)
+def changes_its_input(ask, sentences, given):
+    found = w29b.two_places(ask, sentences, given)
     for one in sentences:
         one["place"], one["other"] = one["other"], one["place"]
     return found
 
 
-def only_the_given_order(ask, sentences, place_first):
-    ask(place_first, sentences)
-    return dict.fromkeys(("place first", "place last"), named(1, 0))
+def only_the_given_template(ask, sentences, given):
+    ask(given, with_both_versions(sentences))
+    return dict.fromkeys(("given", "own"), named(1, 0))
 
 
-def swapped_names(ask, sentences, place_first):
-    found = w29b.two_places(ask, sentences, place_first)
-    return {"place first": found["place last"], "place last": found["place first"]}
+def swapped_names(ask, sentences, given):
+    found = w29b.two_places(ask, sentences, given)
+    return {"given": found["own"], "own": found["given"]}
 
 
-def changes_the_speaker(ask, sentences, place_first):
-    return w29b.two_places(ask, [{**one, "person": "Zoe"} for one in sentences], place_first)
+def changes_the_speaker(ask, sentences, given):
+    return w29b.two_places(ask, [{**one, "person": "Zoe"} for one in sentences], given)
 
 
-def asks_everything_twice(ask, sentences, place_first):
-    return w29b.two_places(ask, [*sentences, *sentences], place_first)
+def asks_everything_twice(ask, sentences, given):
+    return w29b.two_places(ask, [*sentences, *sentences], given)
 
 
 def test_the_solution_needs_only_what_the_notebook_imports():
@@ -114,8 +126,12 @@ def test_the_solution_needs_only_what_the_notebook_imports():
     [
         (broken(), "That is neither place"),
         (variant(both=list), "in both versions"),
+        # Four templates that aren't a fair control. In the first two, the garden is still last.
+        (variant(last=" {person}, in the {place}, {verb} the {other}."), "Do their answers differ"),
+        (variant(last=" {person} {verb}, in the {place}, the {other}."), "Do their answers differ"),
+        (variant(last=" {person} {verb} the {place} in the {other}."), "it happened in"),
+        (variant(last=" In the {place}, {person} {verb} the {other} today."), "the same words"),
         (variant(last=" In the {other}, {person} {verb} the {place}."), "it happened in"),
-        (variant(last=" {person} {verb} the {place} in the {other}."), "still comes first"),
         (variant(last=" {person} {verb} a {other} in the {place}."), "the same words"),
         (variant(last="{person} {verb} the {other} in the {place}."), "with a space"),
         (variant(last=" {person} {verb} it in the {place}."), "both slots"),
@@ -124,17 +140,36 @@ def test_the_solution_needs_only_what_the_notebook_imports():
         (variant(shares=lambda true, other: named(other, true)), "Something is swapped"),
         (variant(shares=lambda true, other: {"true": true, "other": other}), "Return"),
         (changes_its_input, "changed its sentences"),
-        (only_the_given_order, "Use two templates"),
+        (only_the_given_template, "one of your own"),
         (swapped_names, "Something is swapped"),
-        (
-            lambda *x: dict.fromkeys(("place first", "place last"), named(0, 1)),
-            "the template you were",
-        ),
+        (lambda *x: dict.fromkeys(("given", "own"), named(0, 1)), "the template you were"),
     ],
 )
 def test_check_names_the_mistake(mistake, message):
     with pytest.raises(AssertionError, match=message):
         w29b.check(mistake)
+
+
+@pytest.mark.parametrize("last", [LAST, TOPIC_FIRST, VERB_LAST])
+def test_any_fair_template_runs_through_the_experiment(monkeypatch, last):
+    """The pretend readers go by the spot. Their shares and the figure follow the template."""
+    monkeypatch.setattr(w29, "trained", lambda seed: None)
+    monkeypatch.setattr(
+        w29b,
+        "about_where",
+        lambda reader, ending="", verb=None: (
+            lambda template, facts: [w29b.spot(template, fact) for fact in facts]
+        ),
+    )
+    result = w29b.experiment(two_places=variant(last=last), follow_up=False)
+    assert result["templates"] == {w29b.FIRST: w29b.PLACE_FIRST, w29b.LAST: last}
+    row = result["readers"][w29b.ONE_ORDER][w29b.AS_IT_IS]
+    assert row[w29b.FIRST]["other"]["rate"] == 1
+    assert row[w29b.LAST]["true"]["rate"] == last.endswith("{place}.")
+    assert row[w29b.LAST]["other"]["rate"] == 0
+    shown = vr.write(last, [{**w29b.EXAMPLE, "place": "OFFICE", "verb": "talked about"}])[0].strip()
+    labels = [tick.get_text() for tick in w29b.draw(result).axes[0].get_yticklabels()]
+    assert shown in labels and f"own template: {shown}" in w29b.summary(result)
 
 
 # The sentences
@@ -253,27 +288,25 @@ def test_guide_quotes_the_saved_results():
     first, second, third = (result["readers"][name] for name in w29b.SHOWN)
     talked, today = first[w29b.AS_IT_IS], first[w29b.TODAY][w29b.FIRST]
     named = talked[w29b.FIRST]["other"]
-    (old, new), verb = (
-        [percent(row["one place"][w29b.FIRST]["rate"]) for row in (first, second)],
-        percent(second["one place, talked about"][w29b.FIRST]["rate"]),
+    old, new = (percent(row["one place"][w29b.FIRST]["rate"]) for row in (first, second))
+    probe, reader = (
+        [row[x][w29b.FIRST]["true"] for x in (w29b.AS_IT_IS, w29b.KNOWN_VERB)]
+        for row in (result["probes"]["found"], third)
     )
-    probe = result["probes"]["from sentences with two places"]
-    said, known = (percent(probe[x][w29b.FIRST]["true"]["rate"]) for x in probe)
     quotes = [
         f"That's the garden, for {percent(named['rate'])} {span(named)} of the sentences",
-        f"the reader is right for {percent(talked[w29b.LAST]['true']['rate'])}",
+        "the reader names it for {}, the garden for only {}".format(
+            *(percent(talked[w29b.LAST][kind]["rate"]) for kind in ("true", "other"))
+        ),
+        w29b.example_of(LAST, w29b.AS_IT_IS).replace("OFFICE", "office"),
+        f"names the office for {percent(third[w29b.AS_IT_IS][w29b.FIRST]['true']['rate'])}",
         f"only {percent(today['other']['rate'])} still name the garden",
         f"{percent(today['neither']['rate'])} name neither place",
         f"it's now right for {new} instead of {old}",
-        f"it's right for {verb} instead of {new}",
-        f"finds it in {said} of them. But with *left*, the probe finds only {known}",
+        f"a linear probe the {result['probes']['sentences']:,} sentences",
+        f"With *left*, it's {percent(probe[1]['rate'])} {span(probe[1])}",
+        f"and the reader gets {percent(reader[1]['rate'])}.",
     ]
-    for sentence, change in {
-        "In the office, Emma talked about the garden.": w29b.AS_IT_IS,
-        "In the office, Emma left the garden.": w29b.KNOWN_VERB,
-    }.items():
-        cells = " | ".join(of_three(row[change][w29b.FIRST]) for row in (second, third))
-        quotes.append(f"| *{sentence}* | {cells} |")
     assert not [quote for quote in quotes if quote not in text]
     # What the guide says in words.
     for change in (w29b.AS_IT_IS, w29b.KNOWN_VERB):
@@ -282,6 +315,15 @@ def test_guide_quotes_the_saved_results():
     trained, known = (third[x][w29b.FIRST]["true"] for x in (w29b.AS_IT_IS, w29b.KNOWN_VERB))
     assert trained["interval"][0] > known["interval"][1]
     assert third[w29b.AS_IT_IS][w29b.FIRST]["other"]["rate"] < trained["rate"] - 0.1
+    assert third[w29b.KNOWN_VERB][w29b.FIRST]["other"]["rate"] > known["rate"] + 0.1
+    assert "in 240 of 240 sentences" in text and probe[0]["rate"] == 1
+    for fits, one, other in zip(
+        result["probes"]["five more fits"].values(), probe, reader, strict=True
+    ):
+        assert len(fits) == 5 and other["interval"][1] + 0.3 < min(fits)
+        assert abs(min(fits) - one["rate"]) < 0.05
+    assert vr.RIDGES[-1] < result["probes"]["ridge"] < vr.RIDGES[0]
+    assert result["templates"] == {w29b.FIRST: w29b.PLACE_FIRST, w29b.LAST: LAST}
     assert w29b.PLACE_FIRST in text
 
 
@@ -293,6 +335,8 @@ def test_guide_quotes_the_three_models():
         seeds = list(models[name]["seeds"].values())
         return [first["readers"], *seeds] if name == "GPT-2" else seeds
 
+    probes = [models[name]["probes"]["found"][w29b.KNOWN_VERB][w29b.FIRST] for name in models]
+    assert f"| Probe on its sentences, *left* | {' | '.join(map(of_three, probes))} |" in text
     lines = {
         "First reader, *left*": (w29b.ONE_ORDER, w29b.KNOWN_VERB),
         "Second reader, *left*": (w29b.BOTH_ORDERS, w29b.KNOWN_VERB),
@@ -306,12 +350,6 @@ def test_guide_quotes_the_three_models():
         for a, b in ([run[reader][change][w29b.FIRST] for run in runs(name)] for name in models):
             moves += [abs(a[kind]["rate"] - b[kind]["rate"]) for kind in w29b.KINDS]
     assert f"by up to {round(100 * max(moves))} points" in text
-    for name, words in {
-        "SmolLM2": "that's {either} of 240 answers, and {last} of them name the garden",
-        "Qwen2.5": "In Qwen2.5, it's {last} of {either}",
-    }.items():
-        shares = runs(name)[0][w29b.ONE_ORDER][w29b.KNOWN_VERB][w29b.FIRST]
-        assert words.format(**w29_models.named(shares)) in text
     # In words, for both seeds of every model.
     for name in models:
         for run in runs(name):
@@ -322,6 +360,8 @@ def test_guide_quotes_the_three_models():
                 third[x][w29b.FIRST]["true"]["rate"] for x in (w29b.AS_IT_IS, w29b.KNOWN_VERB)
             )
             assert trained > known + 0.15
+            found = models[name]["probes"]["found"][w29b.KNOWN_VERB][w29b.FIRST]["true"]
+            assert found["interval"][0] > third[w29b.KNOWN_VERB][w29b.FIRST]["true"]["interval"][1]
             if name != "GPT-2":
                 for reader in (w29b.BOTH_ORDERS, w29b.TWO_PLACES):
                     shares = run[reader][w29b.KNOWN_VERB][w29b.FIRST]

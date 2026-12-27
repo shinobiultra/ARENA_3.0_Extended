@@ -1,5 +1,9 @@
 {
  "sentences": 120,
+ "templates": {
+  "place first": " In the {place}, {person} {verb} the {other}.",
+  "place last": " {person} {verb} the {other} in the {place}."
+ },
  "readers": {
   "trained on one word order": {
    "one place": {
@@ -661,35 +665,33 @@
   }
  },
  "probes": {
-  "from W29's sentences": {
+  "sentences": 2000,
+  "ridge": 0.01,
+  "found": {
    "talked about": {
     "place first": {
      "true": {
-      "rate": 0.004,
+      "rate": 1.0,
       "interval": [
-       0.0,
-       0.013
+       1.0,
+       1.0
       ]
      },
      "other": {
-      "rate": 0.95,
+      "rate": 0.0,
       "interval": [
-       0.921,
-       0.975
+       0.0,
+       0.0
       ]
      },
      "neither": {
-      "rate": 0.046,
+      "rate": 0.0,
       "interval": [
-       0.021,
-       0.075
+       0.0,
+       0.0
       ]
      },
-     "answers": 240,
-     "says most often instead": {
-      "word": "airport",
-      "times": 6
-     }
+     "answers": 240
     },
     "place last": {
      "true": {
@@ -719,17 +721,17 @@
    "a known verb": {
     "place first": {
      "true": {
-      "rate": 0.004,
+      "rate": 0.846,
       "interval": [
-       0.0,
-       0.013
+       0.804,
+       0.883
       ]
      },
      "other": {
-      "rate": 0.988,
+      "rate": 0.146,
       "interval": [
-       0.971,
-       1.0
+       0.108,
+       0.188
       ]
      },
      "neither": {
@@ -741,23 +743,23 @@
      },
      "answers": 240,
      "says most often instead": {
-      "word": "hotel",
-      "times": 2
+      "word": "temple",
+      "times": 1
      }
     },
     "place last": {
      "true": {
-      "rate": 1.0,
+      "rate": 0.983,
       "interval": [
-       1.0,
-       1.0
+       0.967,
+       0.996
       ]
      },
      "other": {
-      "rate": 0.0,
+      "rate": 0.017,
       "interval": [
-       0.0,
-       0.0
+       0.004,
+       0.033
       ]
      },
      "neither": {
@@ -771,119 +773,21 @@
     }
    }
   },
-  "from sentences with two places": {
-   "talked about": {
-    "place first": {
-     "true": {
-      "rate": 0.9,
-      "interval": [
-       0.863,
-       0.938
-      ]
-     },
-     "other": {
-      "rate": 0.083,
-      "interval": [
-       0.05,
-       0.117
-      ]
-     },
-     "neither": {
-      "rate": 0.017,
-      "interval": [
-       0.004,
-       0.033
-      ]
-     },
-     "answers": 240,
-     "says most often instead": {
-      "word": "car",
-      "times": 3
-     }
-    },
-    "place last": {
-     "true": {
-      "rate": 1.0,
-      "interval": [
-       1.0,
-       1.0
-      ]
-     },
-     "other": {
-      "rate": 0.0,
-      "interval": [
-       0.0,
-       0.0
-      ]
-     },
-     "neither": {
-      "rate": 0.0,
-      "interval": [
-       0.0,
-       0.0
-      ]
-     },
-     "answers": 240
-    }
-   },
-   "a known verb": {
-    "place first": {
-     "true": {
-      "rate": 0.175,
-      "interval": [
-       0.133,
-       0.217
-      ]
-     },
-     "other": {
-      "rate": 0.15,
-      "interval": [
-       0.108,
-       0.196
-      ]
-     },
-     "neither": {
-      "rate": 0.675,
-      "interval": [
-       0.596,
-       0.75
-      ]
-     },
-     "answers": 240,
-     "says most often instead": {
-      "word": "forest",
-      "times": 75
-     }
-    },
-    "place last": {
-     "true": {
-      "rate": 0.45,
-      "interval": [
-       0.392,
-       0.508
-      ]
-     },
-     "other": {
-      "rate": 0.083,
-      "interval": [
-       0.05,
-       0.117
-      ]
-     },
-     "neither": {
-      "rate": 0.467,
-      "interval": [
-       0.4,
-       0.538
-      ]
-     },
-     "answers": 240,
-     "says most often instead": {
-      "word": "forest",
-      "times": 58
-     }
-    }
-   }
+  "five more fits": {
+   "talked about": [
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0
+   ],
+   "a known verb": [
+    0.825,
+    0.842,
+    0.821,
+    0.833,
+    0.825
+   ]
   }
  }
 }

@@ -47,9 +47,10 @@ LONG_WITHOUT, SHORT_WITH = (
     OTHERS["Emma visited the office."][0],
 )
 SHORTER, EQUAL = "three tokens shorter", "equally long and new to every probe"
+EQUAL_WITH = "equally long"
 OPPONENTS = {
     SHORTER: SHORT_WITHOUT,
-    "equally long": LONG_WITHOUT,
+    EQUAL_WITH: LONG_WITHOUT,
     EQUAL: OTHERS["Emma left the drink and the lamp."][0],
 }
 PLAIN_PROBE, FAIR_PROBE = "probe, the reader's kinds of sentence", "probe, both lengths of each"
@@ -215,7 +216,10 @@ class Study:
             ending: self.panel(*sentences(ending, "choose", CHOSEN_ON)) for ending in CALIBRATED
         }
         seen = pool(list(self.chosen_on.values()))
-        self.threshold = float(choose_threshold(seen.confidence, seen.correct, seen.answered, RISK))
+        self.threshold, self.stricter = (
+            float(choose_threshold(seen.confidence, seen.correct, seen.answered, risk))
+            for risk in (RISK, RISK / 2)
+        )
         self.endings = {
             ending: self.panel(*sentences(ending, "test")) for ending in (*CALIBRATED, *NEW)
         }
@@ -230,6 +234,13 @@ class Study:
         return {
             "threshold": self.threshold,
             "those four together": judge(pool(known), self.threshold, len(known)),
+            "those four together, behind the threshold": judge(
+                pool(behind), self.threshold, len(behind)
+            ),
+            "chosen for half the risk": {
+                "threshold": self.stricter,
+                "those four together": judge(pool(known), self.stricter, len(known)),
+            },
             "again, too, today": judge(pool(known[1:]), self.threshold, len(known) - 1),
             "again, too, today, behind the threshold": judge(
                 pool(behind[1:]), self.threshold, len(behind) - 1
@@ -460,13 +471,24 @@ def summary(result: dict) -> str:
                     f"{percent(row['right, place named']['rate']):>7}"
                     f"{wrong['n']:>5} of {row['sentences']:<4}{cell(wrong['rate']):>9}{bounds:>13}"
                 )
-        for group in ("again, too, today", "again, too, today, behind the threshold"):
+        for group in (
+            "those four together, behind the threshold",
+            "again, too, today",
+            "again, too, today, behind the threshold",
+        ):
             wrong = reader[group]["wrong above the threshold"]
             count = round((wrong["rate"] or 0) * wrong["n"])
             lines.append(
                 f"  {group}: unknown {percent(reader[group]['unknown, no place named']['rate'])}, "
                 f"{count} of {wrong['n']} answers wrong"
             )
+        half = reader["chosen for half the risk"]
+        wrong = half["those four together"]["wrong above the threshold"]
+        lines.append(
+            f"  chosen for {percent(result['promised'] / 2)} instead, threshold "
+            f"{half['threshold']:.3f}: those four together, "
+            f"{round((wrong['rate'] or 0) * wrong['n'])} of {wrong['n']} answers wrong"
+        )
         for example in OTHERS if "cue" in reader else ():
             row = reader["cue"][example]
             lines.append(
@@ -482,20 +504,24 @@ def summary(result: dict) -> str:
     )
     if "is it in the state" in result:
         test = result["is it in the state"]
-        for opponent in OPPONENTS:
+        lines += [
+            "",
+            "Which of two equally long sentences names no place? Pairs in the right order",
+        ]
+        for opponent in (EQUAL, EQUAL_WITH):
+            example = next(
+                x for x, (template, *_) in OTHERS.items() if template == OPPONENTS[opponent]
+            )
             lines += [
-                "",
-                f"{test['sentences of each kind']} sentences without a place, {opponent}, against as many with one",
-                f"  {'':<18}"
-                + "".join(f"{name:>42}" for name in (PLAIN_PROBE, FAIR_PROBE, READER)),
-                f"  {'':<18}" + f"{'notices it':>18}{'right order':>24}" * 3,
+                f"  {example} Or: Emma left the drink in the office.",
+                f"    {'':<18}{'linear probe':>18}{'the reader itself':>22}",
             ]
             for ending, kinds in test["endings"].items():
-                text = f"  {ending:<18}"
-                for one in kinds[opponent].values():
+                text = f"    {ending:<18}"
+                for name, width in ((PLAIN_PROBE, 18), (READER, 22)):
+                    one = kinds[opponent][name]
                     low, high = map(percent, one["interval"])
-                    order = f"{percent(one['right order'])} [{low}, {high}]"
-                    text += f"{percent(one['notices']):>18}{order:>24}"
+                    text += f"{f'{percent(one["right order"])} [{low}, {high}]':>{width}}"
                 lines.append(text)
     lines += [
         "",

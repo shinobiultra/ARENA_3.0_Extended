@@ -254,8 +254,6 @@ def test_guide_quotes_the_saved_result():
     examples.pop("Emma left the X in the office today.")
     swapped, same = where["no place"]["thing"], result["always the same place"]
     new = front["names the new place after a swap"]
-    sure = result["times as likely as its best rival"][0]
-    last, empty, first_place = (sure[name]["thing"]["before"] for name in where)
     thing, person = (percent(where["place last"][kind]["rate"]) for kind in ("thing", "person"))
     quotes = [
         "{} of the people, {} of the things and {} of the places".format(*right),
@@ -265,16 +263,17 @@ def test_guide_quotes_the_saved_result():
         f"Always saying *{same['word']}* would score {percent(same['rate'])}",
         f"Another place does change {percent(where['place first']['place']['rate'])} of these",
         f"but only {percent(new['rate'])} of the time to the new place",
-        f"Even another person changes {percent(where['place first']['person']['rate'])}",
-        f"typically {last:.0f} times as likely as the runner-up",
-        f"it's only {empty:.0f} and {first_place:.0f} times as likely",
         f"a place in front in {round(probe['rate'] * probe['n'])} of {probe['n']}",
         f"by accident.*, it says *{drink}*",
         f"instead of {thing} and {person}",
         *(f"| *{text}* | {' | '.join(row)} |" for text, row in examples.items()),
-        *(f"| *in the office{name}.* | {percent(row['rate'])} |" for name, row in ends.items()),
+        "With *today*, the reader names the place for {} of the sentences, with *by accident* for {}.".format(
+            *(percent(ends[ending]["rate"]) for ending in (" today", " by accident"))
+        ),
     ]
     assert not [quote for quote in quotes if quote not in text]
+    # The first two percentages are quoted from 7.3.
+    text = text.replace("59% of the animals and 56% of the cities", "")
     numbers = set(re.findall(r"\d+(?=%)", text.split("**Break it.**")[0]))
     assert not [number for number in numbers if number not in printed]
 

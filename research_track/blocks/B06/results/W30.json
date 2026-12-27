@@ -51,6 +51,89 @@
      "confidence": 0.846
     }
    },
+   "those four together, behind the threshold": {
+    "unknown, no place named": {
+     "rate": 0.458,
+     "interval": [
+      0.435,
+      0.484
+     ],
+     "n": 960
+    },
+    "five tokens, no place named": {
+     "rate": 0.25,
+     "interval": [
+      0.25,
+      0.25
+     ],
+     "n": 960
+    },
+    "right, place named": {
+     "rate": 0.492,
+     "interval": [
+      0.457,
+      0.528
+     ],
+     "n": 960
+    },
+    "wrong above the threshold": {
+     "rate": 0.099,
+     "interval": [
+      0.06,
+      0.14
+     ],
+     "n": 314
+    },
+    "sentences": 1920,
+    "favorite, no place named": {
+     "word": "unknown",
+     "rate": 0.458,
+     "confidence": 0.852
+    }
+   },
+   "chosen for half the risk": {
+    "threshold": 0.967,
+    "those four together": {
+     "unknown, no place named": {
+      "rate": 0.448,
+      "interval": [
+       0.417,
+       0.48
+      ],
+      "n": 480
+     },
+     "five tokens, no place named": {
+      "rate": 0.25,
+      "interval": [
+       0.25,
+       0.25
+      ],
+      "n": 480
+     },
+     "right, place named": {
+      "rate": 0.504,
+      "interval": [
+       0.459,
+       0.552
+      ],
+      "n": 480
+     },
+     "wrong above the threshold": {
+      "rate": 0.061,
+      "interval": [
+       0.021,
+       0.109
+      ],
+      "n": 131
+     },
+     "sentences": 960,
+     "favorite, no place named": {
+      "word": "unknown",
+      "rate": 0.448,
+      "confidence": 0.846
+     }
+    }
+   },
    "again, too, today": {
     "unknown, no place named": {
      "rate": 0.264,
@@ -1120,6 +1203,89 @@
     "word": "unknown",
     "rate": 0.985,
     "confidence": 0.977
+   }
+  },
+  "those four together, behind the threshold": {
+   "unknown, no place named": {
+    "rate": 0.981,
+    "interval": [
+     0.97,
+     0.991
+    ],
+    "n": 960
+   },
+   "five tokens, no place named": {
+    "rate": 0.25,
+    "interval": [
+     0.25,
+     0.25
+    ],
+    "n": 960
+   },
+   "right, place named": {
+    "rate": 0.778,
+    "interval": [
+     0.748,
+     0.807
+    ],
+    "n": 960
+   },
+   "wrong above the threshold": {
+    "rate": 0.1,
+    "interval": [
+     0.075,
+     0.125
+    ],
+    "n": 722
+   },
+   "sentences": 1920,
+   "favorite, no place named": {
+    "word": "unknown",
+    "rate": 0.981,
+    "confidence": 0.979
+   }
+  },
+  "chosen for half the risk": {
+   "threshold": 0.816,
+   "those four together": {
+    "unknown, no place named": {
+     "rate": 0.985,
+     "interval": [
+      0.972,
+      0.996
+     ],
+     "n": 480
+    },
+    "five tokens, no place named": {
+     "rate": 0.25,
+     "interval": [
+      0.25,
+      0.25
+     ],
+     "n": 480
+    },
+    "right, place named": {
+     "rate": 0.794,
+     "interval": [
+      0.756,
+      0.83
+     ],
+     "n": 480
+    },
+    "wrong above the threshold": {
+     "rate": 0.034,
+     "interval": [
+      0.013,
+      0.059
+     ],
+     "n": 293
+    },
+    "sentences": 960,
+    "favorite, no place named": {
+     "word": "unknown",
+     "rate": 0.985,
+     "confidence": 0.977
+    }
    }
   },
   "again, too, today": {

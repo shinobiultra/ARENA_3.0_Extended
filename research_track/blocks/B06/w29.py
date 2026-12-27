@@ -363,6 +363,14 @@ def draw(result: dict) -> Figure:
     return core.titled(figure, 'Swap one word of the sentence. Does the answer to "where" change?')
 
 
+def try_sentences(*texts: str, seed: int = 0) -> None:
+    """What the reader says to "where" after any sentence of yours. It should end in a full stop."""
+    states = vr.collect([f" {text.strip()}" for text in texts])
+    said, chance = trained(seed).answer(vr.Prompts([vr.QUESTIONS["place"]]), states)
+    for text, word, value in zip(texts, said[0], chance[0].tolist(), strict=True):
+        print(f"{text.strip()}  ->  {word}, {percent(value)}")
+
+
 def check(function: SwapTest) -> None:
     slots = ("person", "verb", "thing", "place")
     rows = (

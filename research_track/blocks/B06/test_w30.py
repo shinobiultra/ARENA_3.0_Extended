@@ -289,11 +289,13 @@ def test_guide_quotes_the_saved_result():
     together = first["those four together"][WRONG]
     low, high = (round(100 * x) for x in together["interval"])
     new, plain = first["again, too, today"][WRONG], ends["no ending"][WRONG]
+    behind = first["those four together, behind the threshold"][WRONG]
+    half = first["chosen for half the risk"]["those four together"][WRONG]
     favorite, share = accident["favorite, no place named"], percent(together["rate"])
     word = f"*{favorite['word']}*"
     counted = result["token count on the training sentences"]
     pairs = result["is it in the state"]["endings"]["by accident"]
-    shorter, equal = pairs[w30.SHORTER], pairs[w30.EQUAL]
+    equal = pairs[w30.EQUAL]
     said = {row["sentence"]: row for row in result["examples"]}
     lamp = "Emma left the drink and the lamp."
     quotes = [
@@ -302,14 +304,18 @@ def test_guide_quotes_the_saved_result():
         f"All {accident[WRONG]['n']} answers above the threshold are wrong",
         f"{count(together)} of {together['n']} answers are wrong, {share} [{low}, {high}]",
         f"{count(new)} of {new['n']} are wrong",
-        f"But {plain['n']} of them come from plain sentences",
+        f"{count(behind)} of {behind['n']} given answers were wrong",
+        f"Choose for {percent(w30.RISK / 2)}, and {count(half)} of {half['n']} are wrong",
+        f"{plain['n']} answers come from plain sentences",
         f"right for all {count(counted):,} training sentences",
         f"in the last row, it answers *{said[lamp]['where']}*",
-        f"notices the missing place {percent(shorter[w30.PLAIN_PROBE]['notices'])} of the time",
-        f"scores higher in {percent(shorter[w30.PLAIN_PROBE]['right order'])} of such pairs",
-        *(
-            f"| {percent(shorter[name]['right order'])} | {percent(equal[name]['right order'])} |"
-            for name in (w30.PLAIN_PROBE, w30.FAIR_PROBE, w30.READER)
+        f"without a place in {percent(equal[w30.PLAIN_PROBE]['right order'])} of such pairs",
+        f"own probability of *unknown* in {percent(equal[w30.READER]['right order'])}",
+        "(With *with the lamp* instead, it's {} against {}.)".format(
+            *(
+                percent(pairs[w30.EQUAL_WITH][name]["right order"])
+                for name in (w30.PLAIN_PROBE, w30.READER)
+            )
         ),
     ]
     for sentence, reader_says in {
@@ -328,9 +334,8 @@ def test_guide_quotes_the_saved_result():
     assert not [number for number in numbers if number not in printed]
     assert counted["rate"] == 1 and accident[UNKNOWN]["rate"] == 0
     assert plain["rate"] == 0 and new["rate"] > 0.4
-    # The words *in the* are all it takes to tell these sentences apart.
-    named, *without = (t for t in (w30.LONG_WITH, *w30.OPPONENTS.values()))
-    assert " in the " in named and not [t for t in without if " in the " in t]
+    # The threshold just passes where it was chosen, and half the risk leaves room for new sentences.
+    assert 0.09 < behind["rate"] <= w30.RISK < together["rate"] and half["rate"] < w30.RISK
 
 
 def test_the_figure_draws():

@@ -286,18 +286,49 @@ def command(
 # A linear probe, to ask whether the vector holds an answer that the reader misses
 
 
-def fit_probe(donors: Tensor, said: Sequence[str]) -> Callable[[Tensor], list[str]]:
-    """Ridge regression from a vector to one of the words in `said`."""
+def one_column_per_word(said: Sequence[str]) -> tuple[list[str], Tensor]:
     names = sorted(set(said))
-    target = F.one_hot(torch.tensor([names.index(word) for word in said])).float()
+    return names, F.one_hot(torch.tensor([names.index(word) for word in said])).float()
+
+
+def fit_ridge(donors: Tensor, target: Tensor, ridge: float) -> Callable[[Tensor], Tensor]:
+    """Ridge regression from a vector to the columns of `target`."""
     mean, centered = donors.mean(0), donors - donors.mean(0)
     gram = centered @ centered.T
-    ridge = 0.3 * gram.diagonal().mean() * torch.eye(len(gram))
-    weights = centered.T @ torch.linalg.solve(gram + ridge, target - target.mean(0))
-    offset = target.mean(0)
+    penalty = ridge * gram.diagonal().mean() * torch.eye(len(gram))
+    weights = centered.T @ torch.linalg.solve(gram + penalty, target - target.mean(0))
+    return lambda states: (states - mean) @ weights + target.mean(0)
 
-    def predict(states: Tensor) -> list[str]:
-        best = ((states - mean) @ weights + offset).argmax(1)
-        return [names[index] for index in best.tolist()]
 
-    return predict
+def fit_probe(
+    donors: Tensor, said: Sequence[str], ridge: float = 0.3
+) -> Callable[[Tensor], list[str]]:
+    """A linear probe from a vector to one of the words in `said`."""
+    names, target = one_column_per_word(said)
+    score = fit_ridge(donors, target, ridge)
+    return lambda states: [names[index] for index in score(states).argmax(1).tolist()]
+
+
+RIDGES = 1.0, 0.3, 0.1, 0.03, 0.01, 0.003, 0.001, 0.0003, 0.0001
+FOLDS = 5
+
+
+def choose_ridge(donors: Tensor, said: Sequence[str]) -> float:
+    """The ridge with the smallest squared error on sentences that the probe didn't learn from.
+
+    Every sentence is left out once. The test sentences play no part in this.
+    """
+    _, target = one_column_per_word(said)
+    fold = torch.arange(len(donors)) % FOLDS
+    errors = {
+        ridge: sum(
+            (fit_ridge(donors[fold != out], target[fold != out], ridge)(donors[fold == out]))
+            .sub(target[fold == out])
+            .square()
+            .sum()
+            .item()
+            for out in range(FOLDS)
+        )
+        for ridge in RIDGES
+    }
+    return min(errors, key=errors.__getitem__)

@@ -39,21 +39,52 @@ def with_the_unknowns_last(confidence, correct, answered, counts):
     return torch.stack([sure, chance], 1).where(enough[:, None], math.nan)
 
 
-def with_random_draws(confidence, correct, answered, counts):
-    """The control as an average over many random picks instead of the expected share."""
-    found = w30b.wrong_in_top(confidence, correct, answered, counts)
-    generator = torch.Generator().manual_seed(1)
-    for reader, given in enumerate(answered):
-        wrong = (~correct[reader, given]).float()
-        for column, count in enumerate(counts):
-            if count <= len(wrong):
-                picks = torch.rand(4000, len(wrong), generator=generator).argsort(1)[:, :count]
-                found[reader, 1, column] = wrong[picks].mean()
-    return found
+def with_control(control, repeats=1):
+    """Our function with another control: `control(confidence, wrong, count)` gives wrong answers.
+
+    It sees one reader's own answers, and we average over the repeats.
+    """
+
+    def answer(confidence, correct, answered, counts):
+        found = w30b.wrong_in_top(confidence, correct, answered, counts)
+        for reader, given in enumerate(answered):
+            mine = confidence[reader, given], (~correct[reader, given]).float()
+            for column, count in enumerate(counts):
+                if count <= len(mine[0]):
+                    draws = [control(*mine, count).mean() for _ in range(repeats)]
+                    found[reader, 1, column] = torch.stack(draws).mean()
+        return found
+
+    return answer
 
 
-@pytest.mark.parametrize("answer", [w30b.wrong_in_top, with_the_unknowns_last, with_random_draws])
-def test_check_accepts_correct_answers(answer):
+def random_picks(confidence, wrong, count):
+    return wrong[torch.randperm(len(wrong))[:count]]
+
+
+def random_picks_with_repeats(confidence, wrong, count):
+    return wrong[torch.randint(len(wrong), (count,))]
+
+
+def shuffled_confidence(confidence, wrong, count):
+    """The surest answers again, after dealing out the confidences at random."""
+    shuffled = confidence[torch.randperm(len(confidence))]
+    return wrong[shuffled.argsort(descending=True)[:count]]
+
+
+@pytest.mark.parametrize("seed", range(3))
+@pytest.mark.parametrize(
+    "answer",
+    [
+        w30b.wrong_in_top,
+        with_the_unknowns_last,
+        with_control(random_picks, 200),
+        with_control(random_picks_with_repeats, 200),
+        with_control(shuffled_confidence, 200),
+    ],
+)
+def test_check_accepts_correct_answers(answer, seed):
+    torch.manual_seed(seed)
     w30b.check(answer)
 
 
@@ -90,11 +121,6 @@ def all_together(confidence, correct, answered, counts):
     return found.expand(len(confidence), -1, -1)
 
 
-def without_a_control(*inputs):
-    found = w30b.wrong_in_top(*inputs)
-    return torch.stack([found[:, 0], found[:, 0]], 1)
-
-
 def control_over_all_sentences(confidence, correct, answered, counts):
     found = w30b.wrong_in_top(confidence, correct, answered, counts)
     share = (~correct).float().mean(1)[:, None].expand_as(found[:, 1])
@@ -128,19 +154,50 @@ def test_the_solution_needs_only_what_the_notebook_imports():
         (fills_up, "can't give four"),
         (one_order_for_all, "ordered by its own confidence"),
         (all_together, "the same number of answers"),
-        (without_a_control, "Picked at random"),
-        (control_over_all_sentences, "The control picks among"),
+        (with_control(random_picks), "How much of that is luck"),
+        (with_control(lambda confidence, wrong, count: wrong[:count]), "How much of that is luck"),
+        (
+            with_control(lambda sure, wrong, count: wrong[sure.argsort(descending=True)[:count]]),
+            "still depends on how sure",
+        ),
+        (
+            with_control(lambda sure, wrong, count: wrong[sure.argsort()[:count]]),
+            "or the opposite",
+        ),
+        (control_over_all_sentences, "Could your control give one of those"),
+        (with_control(lambda *_: torch.tensor(0.5)), "the same control"),
+        (with_control(lambda sure, wrong, count: 1 - wrong), "confidence said nothing"),
         (sorts_the_counts, "Keep the order of `counts`"),
-        (one_control_for_all, "different for each reader"),
+        (one_control_for_all, "Which of them does your number describe"),
         (lambda *x: w30b.wrong_in_top(*x)[:, 0], "Return the shape"),
     ],
 )
 def test_check_names_the_mistake(mistake, message):
+    torch.manual_seed(0)
     with pytest.raises(AssertionError, match=message):
         w30b.check(mistake)
 
 
 # The comparison
+
+
+def test_a_control_with_draws_reaches_the_figure_and_the_interval_stays():
+    """The learner's own control is drawn. The interval doesn't depend on it."""
+    generator = torch.Generator().manual_seed(0)
+    said = ["office"] * 200 + [vr.UNKNOWN] * 40
+    truth = ["office"] * 80 + ["park"] * 120 + [vr.UNKNOWN] * 40
+    panels = {
+        name: w30.Panel([" a."] * 240, truth, said, torch.rand(240, generator=generator))
+        for name in (w30b.PLAIN, w30b.VARIED)
+    }
+    ours = w30b.compare(w30b.wrong_in_top, panels)
+    drawn = w30b.compare(with_control(random_picks, 20), panels)
+    assert drawn["varied minus plain"] == ours["varied minus plain"]
+    for name in panels:
+        exact, noisy = ours[name]["control"], drawn[name]["control"]
+        assert exact[:16] == [pytest.approx(0.6)] * 16 and exact[16:] == [None] * 4 == noisy[16:]
+        assert exact != noisy and noisy[:16] == pytest.approx(exact[:16], abs=0.2)
+        assert drawn[name]["wrong"] == ours[name]["wrong"]
 
 
 def test_the_interval_draws_the_same_sentences_for_both_readers():
@@ -196,7 +253,7 @@ def guide() -> str:
 def test_guide_quotes_the_saved_results():
     result, first, text = core.saved("W30b"), core.saved("W30"), guide()
     percent, plain, varied = w30.percent, w30b.PLAIN, w30b.VARIED
-    unknown, wrong = "unknown, no place named", "wrong above the threshold"
+    wrong = "wrong above the threshold"
     old, new = first["readers"][0]["endings"], first["more varied training"]["endings"]
     few, many = old["in the rain"][wrong], new["in the rain"][wrong]
     top, endings = result["counts"].index(24), result["endings"]
@@ -210,9 +267,13 @@ def test_guide_quotes_the_saved_results():
         f"The old reader gets {few['n']} answers past its threshold",
         f"and only {round(few['rate'] * few['n'])} of them",
         f"The new one gets {many['n']} past, and {percent(many['rate'])} of those are wrong",
-        "{} are wrong, against {} in a random handful".format(*surest(today[varied])),
+        "{} are wrong, against {}.".format(*surest(today[varied])),
         "For the old one, it's {} against {}".format(*surest(today[plain])),
         f"with 60, the difference is {w30b.interval_of(gaps['60'])} points",
+        "that's only {} mistakes against {} in {} answers".format(
+            *(round(rain[reader]["wrong"][0] * result["counts"][0]) for reader in (varied, plain)),
+            result["counts"][0],
+        ),
         f"the new one gets {rain[varied]['right']} right and the old one {rain[plain]['right']}",
         f"Only {lost['right']} of its {lost['answers']} answers are right",
         f"the surest {lost['wrong before the first right one']} are all wrong",
@@ -221,12 +282,17 @@ def test_guide_quotes_the_saved_results():
     rows = "today", "in the morning", "for her sister", "by accident", "in the rain"
     for name in rows:
         row = endings[name]
-        cells = [percent(reader[name][unknown]["rate"]) for reader in (old, new)]
-        cells += [percent(row[reader]["wrong"][top]) for reader in (plain, varied)]
+        cells = [percent(row[reader]["wrong"][top]) for reader in (plain, varied)]
         cells.append(w30b.interval_of(row["varied minus plain"]["24"]))
         quotes.append(f"| *{name}* | {' | '.join(cells)} |")
     assert not [quote for quote in quotes if quote not in text]
     # What the guide says in words. `choose_threshold` returns infinity for the lost reader.
+    for row in endings.values():
+        for reader in (plain, varied):
+            known = [x for x in row[reader]["control"] if x is not None]
+            assert max(known) - min(known) < 1e-6
+            wrong_ones = row[reader]["answers"] - row[reader]["right"]
+            assert known[0] == pytest.approx(wrong_ones / row[reader]["answers"], abs=1e-3)
     assert not lost["some threshold keeps the promise"]
     for name in rows[:-1]:
         for gap in endings[name]["varied minus plain"].values():
@@ -258,14 +324,11 @@ def test_guide_quotes_the_three_models():
         assert f"| *{ending}*: *unknown* when no place is named | {' | '.join(says)} |" in text
         assert f"| *{ending}*: wrong in top 60 | {' | '.join(errors)} |" in text
     both = [run for name in models for run in runs[name]]
-    most = max(readers[new]["endings"]["in the rain"][unknown]["rate"] for readers, _ in both)
-    assert f"for at most {percent(most)} of the sentences without a place" in text
+    rain = [readers[new]["endings"]["in the rain"][unknown] for readers, _ in both]
+    most = round(max(row["rate"] * row["n"] for row in rain))
+    assert f"for at most {most} of the {rain[0]['n']} sentences without a place" in text
     gaps = [endings["in the rain"]["varied minus plain"]["60"] for _, endings in both]
     assert len(gaps) == 6 and not [gap for gap in gaps if gap["interval"][1] < 0]
-    accident = runs["SmolLM2"][0][1]["by accident"][old]
-    surest = percent(accident["wrong"][wrong["counts"].index(24)])
-    random = percent(accident["wrong at random"])
-    assert f"{surest} are wrong, against {random} in a random handful" in text
 
 
 def test_the_closing_exercise_quotes_w28():
