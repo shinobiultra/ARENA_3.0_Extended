@@ -174,6 +174,8 @@ def build_cells(kind: str) -> list:
             return self.head(state)
 
     def routes_for(data, method):
+        if callable(method):
+            return method(data)
         if method == "mode":
             return data[2]
         if method == "arbitrary":
@@ -645,8 +647,8 @@ def build_cells(kind: str) -> list:
     The mode experts win at both budgets. The arbitrary experts store and
     activate the same number of parameters, but divide examples without
     separating the rules. Their higher loss shows that extra storage alone
-    was insufficient in this setup. The sparse win depends on the useful
-    routing information given by the task.
+    was insufficient in this setup. We'll come back to what else changed
+    when we switched routes.
 
     Both the wider and deeper branches beat the narrow model after 150 updates.
     At the same estimated work as the narrow model, each can afford only 103
@@ -900,8 +902,72 @@ def build_cells(kind: str) -> list:
     of distinct lexical pairs an expert can see.
 
     </details>
+    """)
+    md("""
+    Let's run an exploratory check on the development set (DEV). We'll
+    swap the experts wherever the arbitrary route's bit is 1. For each
+    seed we'll reuse the parent and replay the same 150 batches of 48
+    prefixes. Each loss averages all 80 DEV prefixes (40 pairs × 2 modes).
 
-    **What did we establish?** Logit drift tests the initial transplant. Fixed-work loss tests the training budget. The route comparison also changes pair coverage, and the head projection describes one frozen checkpoint.
+    **Make a prediction first:** Once each expert gets one prefix from
+    every pair, will routing by mode still beat the mixed route on both seeds?
+    """)
+    code("""
+    def mixed_route(data):
+        return data[2] ^ data[3]  # mode XOR the fixed bit for this pair
+
+    for split in ("train", "dev"):
+        data = datasets[split]
+        assigned = mixed_route(data)
+        assert (assigned[::2] != assigned[1::2]).all()  # adjacent rows form a pair
+        for expert in (0, 1):
+            modes = data[2][assigned == expert]
+            counts = torch.bincount(modes, minlength=2)
+            assert counts[0] == counts[1]
+            print(f"{split} expert {expert}: {len(modes)} pairs, prefixes by mode {counts.tolist()}")
+
+    print(f"DEV loss (nats per token) after {POST_STEPS} updates")
+    print("seed    mode   arbitrary   mixed   mixed - mode")
+    for seed, result in zip(SEEDS, growth, strict=True):
+        branch = routed_copy(parents_by_seed[seed])
+        batches = training_batches(seed + 600, POST_STEPS)
+        curve, _ = train_path(branch, batches, route=mixed_route, dev_steps=(POST_STEPS,))
+        by_mode = result["Mode experts"]["curve"][POST_STEPS]
+        arbitrary = result["Arbitrary experts"]["curve"][POST_STEPS]
+        mixed = curve[POST_STEPS]
+        print(f"{seed:4d}  {by_mode:.4f}      {arbitrary:.4f}  {mixed:.4f}        {mixed - by_mode:+.4f}")
+    """)
+    md("""
+    <details><summary>Expected output</summary>
+
+    <pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">train expert 0: 144 pairs, prefixes by mode [72, 72]
+    train expert 1: 144 pairs, prefixes by mode [72, 72]
+    dev expert 0: 40 pairs, prefixes by mode [20, 20]
+    dev expert 1: 40 pairs, prefixes by mode [20, 20]
+    DEV loss (nats per token) after 150 updates
+    seed    mode   arbitrary   mixed   mixed - mode
+       7  0.9465      1.4386  1.4734        +0.5269
+      19  1.1728      1.7549  1.6852        +0.5124</pre>
+
+    </details>
+
+    <details><summary>Help - how should I interpret this?</summary>
+
+    Yes. Mixing the rules costs 0.5269 nats per token at seed 7 and
+    0.5124 at seed 19. Each expert still has 144 training pairs available,
+    so pair coverage alone can't explain the mode advantage here. The
+    mixed and arbitrary routes even swap places between seeds.
+
+    The counts describe available prefixes. Sampling with replacement
+    gives the experts different loads in individual batches. Both seeds
+    share one data split and one set of random swaps.
+
+    </details>
+
+    **What did we establish?** Logit drift tests the initial transplant.
+    Fixed-work loss tests the training budget. Matching pair coverage lets
+    us compare which rules each expert learns from. The head projection
+    describes one frozen checkpoint.
     """)
     md("## 🎯 Held-out Quiz")
     md("""
@@ -1116,6 +1182,7 @@ def build_cells(kind: str) -> list:
         (-0.20, -0.08, 0.0, 0.07),
         (-0.15, 0.02, 0.25, 0.50),
     )
+    assert np.isfinite(values).all(), values
     computed = {
         f"Q{i}": "abcde"[sum(value >= edge for edge in boundaries)]
         for i, (value, boundaries) in enumerate(zip(values, edges, strict=True), 1)

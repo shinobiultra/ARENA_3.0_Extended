@@ -156,9 +156,15 @@ def build_cells(kind: str) -> list:
         ''',
         '''
         cases = np.array([[1, 2, 3, 3, 0], [1, 0, 3, 3, 2], [3, 3, 0, 1, 2]])
-        np.testing.assert_array_equal(ring_label(cases), [True, False, True])
-        np.testing.assert_array_equal(ring_label(cases, (2, 1, 0)), [False, True, False])
-        assert ring_label(cases[:0]).shape == (0,)
+        for labels_found, expected in [
+            (ring_label(cases), [True, False, True]),
+            (ring_label(cases, (2, 1, 0)), [False, True, False]),
+            (ring_label(cases[:0]), []),
+        ]:
+            assert np.asarray(labels_found).dtype == np.bool_, (
+                "Return a Boolean mask. NumPy treats integer zeros and ones as row indices."
+            )
+            np.testing.assert_array_equal(labels_found, np.array(expected, dtype=bool), strict=True)
         print("Both seam cases, clockwise order and an empty batch passed.")
         ''',
         "Line up the symbol at each start with the following two symbols using `np.roll`. Which axis holds positions?",
@@ -858,7 +864,8 @@ def build_cells(kind: str) -> list:
 
     **From the lesson.** Rotating inputs helped the flat reader. **This question changes** the
     budget to 128 families and trains on just two starting positions, opposite each other.
-    This keeps eight presentations per training family.
+    Each family still has eight rows in the training table. We sample those rows
+    with replacement, so a family can appear more or less often during training.
 
     ```diff
     - fit(64, (False, VIEWS, False), seed)
@@ -993,7 +1000,8 @@ def build_cells(kind: str) -> list:
         (test_rows[:, :-2] == 0) & (test_rows[:, 1:-1] == 1) & (test_rows[:, 2:] == 2)
     ).any(axis=1)
     seam = ring_label(test_rows) & ~window_inside
-    assert seam.sum() == 380
+    assert seam.dtype == np.bool_ and seam.shape == test_views_truth.shape
+    assert seam.sum() == 380 and test_views_truth[seam].all()
 
     _, covered = lookup_predictions(rings[:32], random_labels[:32], np.roll(rings[:80], -3, axis=1))
     quiz_values["Q3"] = [covered.mean()]
@@ -1017,7 +1025,10 @@ def build_cells(kind: str) -> list:
         "Q5": [0.38, 0.57, 0.67, 0.77],
     }
     metric_names = ["Rotation gain", "Seam recall drop", "Family coverage", "Two-view accuracy", "Shuffled accuracy"]
-    medians = {qid: float(np.median(values)) for qid, values in quiz_values.items()}
+    medians = {}
+    for qid, values in quiz_values.items():
+        assert np.isfinite(values).all(), (qid, values)
+        medians[qid] = float(np.median(values))
     figure, axes = plt.subplots(5, 1, figsize=(7.5, 7.5), layout="constrained")
     for ax, (qid, values), label in zip(axes, quiz_values.items(), metric_names, strict=True):
         median = medians[qid]
@@ -1031,7 +1042,10 @@ def build_cells(kind: str) -> list:
     axes[0].legend(loc="upper left", ncols=2, bbox_to_anchor=(0, 1.32), frameon=False)
     figure.suptitle("New settings tested on the compass-ring task")
     plt.show()
-    observed_key = {qid: "abcde"[sum(value >= edge for edge in edges[qid])] for qid, value in medians.items()}
+    observed_key = {}
+    for qid, value in medians.items():
+        assert np.isfinite(value), (qid, value)
+        observed_key[qid] = "abcde"[sum(value >= edge for edge in edges[qid])]
     assert observed_key == {qid: item.key for qid, item in quiz.questions.items()}, observed_key
     ''')
     md('''

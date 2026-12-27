@@ -259,9 +259,11 @@ def build_cells(kind: str) -> list:
     - fit a local learning-rate optimum and test whether a smaller model's setting transfers to a wider one;
     - examine how the budget, batch size and the learning-rate–weight-decay product change the comparison.
 
-    **Prerequisites.** [0.3 Optimization](https://github.com/shinobiultra/ARENA_3.0_Extended/blob/73fbd6fa98173775dbdb33a63a1c298677aefbe1/chapter0_fundamentals/exercises/part3_optimization/0.3_Optimization_exercises.ipynb),
+    **Prerequisites.** [0.3 Optimization](https://github.com/shinobiultra/ARENA_3.0_Extended/blob/73fbd6fa98173775dbdb33a63a1c298677aefbe1/chapter0_fundamentals/exercises/part3_optimization/0.3_Optimization_exercises.ipynb)
+    and a next-token training loop like the one in Unit 1. We supply the model here.
     [1.1 Transformers from Scratch](https://github.com/shinobiultra/ARENA_3.0_Extended/blob/73fbd6fa98173775dbdb33a63a1c298677aefbe1/chapter1_transformer_interp/exercises/part1_transformer_from_scratch/1.1_Transformer_from_Scratch_exercises.ipynb)
-    and the [interactive quadratic practice](https://github.com/shinobiultra/ARENA_3.0_Extended/blob/73fbd6fa98173775dbdb33a63a1c298677aefbe1/ALCHEMY.md#the-optimizer-lab).
+    goes deeper into its architecture. The [interactive quadratic practice](https://github.com/shinobiultra/ARENA_3.0_Extended/blob/73fbd6fa98173775dbdb33a63a1c298677aefbe1/ALCHEMY.md#the-optimizer-lab)
+    is optional.
 
     **Read first.** [CS 312 Unit 2 handout](https://deep-learning-alchemy.github.io/assets/assignments/a2_hyperparameter_scaling.pdf)
     and its [pinned assignment code](https://github.com/deep-learning-alchemy/assignments/tree/069e18c52c93a0c6626b00f1c79de070ba30275f).
@@ -312,25 +314,39 @@ def build_cells(kind: str) -> list:
         minutes=7,
     )
     md("""
-    **Make a prediction first:** At learning rate 0.25, which starting direction still looks safe?
+    **Make a prediction first.** Keep the learning rate at 0.25. Start at `[1, 0.001]`.
+    After 20 updates, will the loss be below its starting value? Will it still be falling?
+    Estimate which update will give the lowest loss in this window.
     """)
     code(r"""
     n = np.arange(21)
-    fig, ax = plt.subplots(figsize=(7, 3.2), layout="constrained")
-    for eta, point, label in [
-        (0.18, [1, 1], "0.18, both coordinates"),
-        (0.25, [1, 1], "0.25, both coordinates"),
-        (0.25, [1, 0], "0.25, shallow-only start"),
+    fig, ax = plt.subplots(figsize=(7, 4), layout="constrained")
+    for eta, point, label, style in [
+        (0.18, [1, 1], "0.18, both coordinates", "-"),
+        (0.25, [1, 1], "0.25, both coordinates", "-."),
+        (0.25, [1, 0], "0.25, shallow-only start", ":"),
+        (0.25, [1, 0.001], "0.25, tiny stiff component", "--"),
     ]:
-        ax.semilogy(n, quadratic_losses([1, 9], point, eta, len(n)-1), label=label)
+        ax.semilogy(n, quadratic_losses([1, 9], point, eta, len(n)-1), style, label=label)
+    perturbed = quadratic_losses([1, 9], [1, 0.001], 0.25, 20)
+    best_step = int(np.argmin(perturbed))
+    print(f"Lowest loss at step {best_step}: {perturbed[best_step]:.6f}")
+    print(f"Start {perturbed[0]:.6f} | step 20 {perturbed[-1]:.6f}")
     ax.set(title="One learning rate can hide an unstable direction", xlabel="Gradient steps", ylabel="Quadratic loss")
-    ax.legend()
+    ax.scatter(best_step, perturbed[best_step], color="black", s=18, zorder=4)
+    ax.set_xticks(np.arange(0, 21, 2))
+    ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.23), ncol=2, frameon=False, fontsize=9)
     plt.show()
     """)
     md("""
-    Which starting point conceals the unstable coordinate?
+    Could you certify stability by comparing the first and last losses?
 
     <details><summary>Answer</summary>
+
+    At step 12 the loss bottoms out at 0.001455. By step 20 it has risen to 0.033859,
+    still well below its start near 0.5. The shallow coordinate shrinks by a factor
+    of 0.75 each step while the tiny stiff coordinate grows in magnitude by a factor
+    of 1.25. Comparing endpoints misses the turn.
 
     The exact stiff-axis boundary is 2/9 ≈ 0.222. At 0.25, removing the stiff coordinate
     from the start changes the apparent verdict even though the objective and learning rate stay
